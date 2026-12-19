@@ -269,6 +269,11 @@ if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts
       ],
     },
     {
+      name: "formal models (tla-ts)",
+      program: "node",
+      args: ["templates/formal/verify-tla.ts"],
+    },
+    {
       name: "templates workflows (actionlint)",
       program: "actionlint",
       args: ["templates/workflows/verify.yml", "templates/workflows/publish-npm.yml", "templates/workflows/security.yml"],

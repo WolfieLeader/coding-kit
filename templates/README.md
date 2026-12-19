@@ -20,9 +20,10 @@ Every template is self-contained and dependency-free at runtime. Templates marke
 | [`githooks/pre-push`](githooks/pre-push) | `shellcheck` + `shfmt` | POSIX `sh` hook blocking direct `main` pushes, local-path/private-term leaks, and failing checks | `.githooks/pre-push` |
 | [`verification/feature-map.ts`](verification/feature-map.ts) | Typechecked | Typed feature-to-probe catalog for HTTP, CLI, and headless browser self-verification | `scripts/feature-map.ts` |
 | [`verification/verify-cli.ts`](verification/verify-cli.ts) | CI-tested (`verify-cli.test.ts`) | Zero-dependency probe runner writing deterministic proof artifacts and `summary.json` | `scripts/verify-cli.ts` |
-| [`formal/state-machine.tla`](formal/state-machine.tla) | Scaffold | TLA+ spec modeling a bounded idempotent request/claim lifecycle | `specs/state-machine.tla` |
-| [`formal/state-machine.cfg`](formal/state-machine.cfg) | Scaffold | TLC configuration checking safety invariants, monotonicity, and sticky terminal states | `specs/state-machine.cfg` |
-| [`formal/verify-tla.ts`](formal/verify-tla.ts) | CI-tested (`verify-tla.test.ts`) | Node 26 `tla-ts` (`*.tla.ts`/`*.tla`, fails on skipped functions) & Java TLC runner | `scripts/verify-tla.ts` |
+| [`formal/StateMachine.tla`](formal/StateMachine.tla) | CI-tested (`tla-ts`) | TLA+ spec modeling a bounded idempotent request/claim lifecycle | `specs/StateMachine.tla` |
+| [`formal/StateMachine.cfg`](formal/StateMachine.cfg) | CI-tested (`tla-ts`) | TLC configuration checking safety invariants, monotonicity, and sticky terminal states | `specs/StateMachine.cfg` |
+| [`formal/lease-lock.tla.ts`](formal/lease-lock.tla.ts) | CI-tested (`tla-ts`) | TypeScript-native `tla-ts` spec modeling bounded worker leases and fencing tokens | `specs/lease-lock.tla.ts` |
+| [`formal/verify-tla.ts`](formal/verify-tla.ts) | CI-tested (`verify-tla.test.ts` + live `tla-ts`) | Node 26 `tla-ts` (`*.tla.ts`/`*.tla`, fails on skipped functions) & Java TLC runner | `scripts/verify-tla.ts` |
 | [`formal/property.test.ts`](formal/property.test.ts) | CI-tested | Seeded PRNG Vitest property-test starter (round-trip, idempotency, state-machine safety) | `tests/property.test.ts` |
 | [`ts/`](ts/tsconfig.json) | CI-tested (`ts/tests/`) | 8 strict TS runtime helpers (including `effect-logger.ts` key redaction) + unit tests | `src/runtime/` |
 | [`testing/`](testing/vitest.config.ts) | Mixed (unit guards CI-tested; Playwright/`e2e`/`tear` scaffolds) | Vitest 5 (`shuffle: true`), workflow/ARM64/shared-DB guards, no-network setup, architecture & authz tests, Playwright, `e2e`, `@anomaly/tear` MBT | `vitest.config.ts`, `playwright.config.ts`, `e2e.config.ts`, `tests/` |

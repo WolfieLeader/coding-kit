@@ -1,8 +1,10 @@
 packages:
   - "packages/*"
 
-minimumReleaseAge: 1440
-minimumReleaseAgeStrict: true
+# Waived while tracking fast-moving TypeScript 7 (`tsrs` 7.1) pre-1.0; restore
+# `minimumReleaseAge: 1440` and `minimumReleaseAgeStrict: true` before 1.0.
+# Consumer `templates/pnpm-workspace.yaml` keeps the 1440-minute age gate.
+minimumReleaseAge: 0
 trustPolicy: no-downgrade
 strictDepBuilds: true
 dangerouslyAllowAllBuilds: false

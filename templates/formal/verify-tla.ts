@@ -29,7 +29,28 @@ function commandExists(name: string): boolean {
   return res.status === 0;
 }
 
+function findLocalBin(name: string, startDirs: readonly string[]): string | null {
+  for (const start of startDirs) {
+    let dir = resolve(start);
+    for (let depth = 0; depth < 8; depth += 1) {
+      const candidate = join(dir, "node_modules", ".bin", name);
+      if (existsSync(candidate)) {
+        return candidate;
+      }
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  return null;
+}
+
 export function resolveTlcCommand(env: Readonly<Record<string, string | undefined>> = process.env): TlcCommand | null {
+  const localTla = findLocalBin("tla", [process.cwd(), dirname(fileURLToPath(import.meta.url))]);
+  if (localTla !== null) {
+    return { kind: "tla-ts", program: localTla, baseArgs: [] };
+  }
+
   if (commandExists("tla")) {
     return { kind: "tla-ts", program: "tla", baseArgs: [] };
   }

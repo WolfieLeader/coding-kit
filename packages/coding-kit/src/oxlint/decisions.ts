@@ -1871,7 +1871,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
     },
     "void-dom-elements-no-children": {
       on: ["react"],
-      why: "React throws when a void element such as <img> or <br> gets children, and tsc lets it through (checked with tsrs 7.1.0-rc.4 and TypeScript 7.0.2).",
+      why: "React throws when a void element such as <img> or <br> gets children, and tsc lets it through (checked with tsrs 7.1.0 and TypeScript 7.0.2).",
       source:
         "https://github.com/oxc-project/oxc/blob/oxlint_v1.98.0/crates/oxc_linter/src/rules/react/void_dom_elements_no_children.rs",
     },

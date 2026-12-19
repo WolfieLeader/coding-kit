@@ -1,9 +1,10 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { evaluateTlaTsOutput, findTlaSpecs, runTlcSpec } from "./verify-tla.ts";
+import { evaluateTlaTsOutput, findTlaSpecs, resolveTlcCommand, runTlcSpec } from "./verify-tla.ts";
 
 describe("verify-tla", () => {
   it("discovers both .tla and .tla.ts specs in sorted order", () => {
@@ -35,5 +36,34 @@ describe("verify-tla", () => {
     const res = runTlcSpec({ kind: "tlc", program: "tlc", baseArgs: [] }, "/tmp/model.tla.ts");
     expect(res.ok).toBe(false);
     expect(res.output).toContain("tla-ts");
+  });
+
+  it("model-checks lease-lock.tla.ts cleanly and catches a planted invariant violation", () => {
+    const tlc = resolveTlcCommand();
+    expect(tlc?.kind).toBe("tla-ts");
+    if (tlc === null) return;
+
+    const formalDir = dirname(fileURLToPath(import.meta.url));
+    const good = runTlcSpec(tlc, join(formalDir, "lease-lock.tla.ts"));
+    expect(good.ok, good.output).toBe(true);
+
+    const dir = mkdtempSync(join(tmpdir(), "coding-kit-tla-bug-"));
+    try {
+      const broken = join(dir, "broken.tla.ts");
+      writeFileSync(
+        broken,
+        [
+          "let completed = 0;",
+          "export const finish = () => { completed += 1; };",
+          "export const atMostOnce = () => completed <= 1;",
+          "",
+        ].join("\n"),
+      );
+      const bad = runTlcSpec(tlc, broken);
+      expect(bad.ok).toBe(false);
+      expect(bad.output).toMatch(/violated|atMostOnce/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

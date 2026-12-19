@@ -16,7 +16,7 @@ The type checkers, linters, formatters, dead-code and dependency-graph tools, an
 | TypeScript `tsc` | 7.0.2 (2026-07-08) | Apache-2.0 | Go; npm `typescript` plus 20 optional `@typescript/typescript-<platform>` packages | no | 3 | 135 compiler options ([tsconfig.md](tsconfig.md)) | TypeScript 7 declared by 69; `@typescript/native-preview` declared by 17 |
 | oxlint | 1.97.0 (2026-12-07) | MIT | Rust; npm plus 19 binding packages; GitHub release assets | yes | 61 | 889 rules, 62 type-aware ([rules.md](rules.md)) | runs: 120 (9 through Vite+) |
 | oxlint-tsgolint | 7.0.2009 (2026-11-26) | MIT | Go on TypeScript 7.0; npm plus 6 platform packages | yes | 42 | runs oxlint's 62 type-aware rules | declares: 50; oxlint type-aware on: 52 |
-| tsrs | 7.1.0-rc.4 (2026-12-12) | Apache-2.0 | Rust port of TypeScript 7.1; npm | yes | — | second backend for oxlint's type-aware rules | declares: 23 |
+| tsrs | 7.1.0 (2026-12-18) | Apache-2.0 | Rust port of TypeScript 7.1; npm | yes | — | second backend for oxlint's type-aware rules | declares: 23 |
 | oxfmt | 0.82.0 (2026-12-07) | MIT | Rust; npm plus 19 binding packages | yes | 60 | formatter | runs: 97 |
 | Biome | 2.6.11 (2026-12-12) | MIT OR Apache-2.0 | Rust; npm `@biomejs/biome` plus 10 platform packages | yes | 50 | 895 lint rules in the schema, 402 of them nursery | runs: 40 as linter, 40 as formatter |
 | ESLint | 10.17.0 (2026-12-11) | MIT | JavaScript; npm | no | 28 | 269 core rules | runs: 195 |

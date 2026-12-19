@@ -10,5 +10,8 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "verify": "node scripts/verify.ts",
     "verify:full": "node scripts/verify.ts --full"
+  },
+  "devDependencies": {
+    "tla-ts": "0.0.22"
   }
 }
