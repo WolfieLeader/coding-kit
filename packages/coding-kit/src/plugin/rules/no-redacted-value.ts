@@ -61,14 +61,23 @@ function isTypeOnlyContext(node: AstNode): boolean {
   return false;
 }
 
-// `Config.Redacted` and `{ Redacted: 1 }` name a member or key; they do not reference the imported alias.
+const KEYED_NAME_PARENTS = new Set([
+  "Property",
+  "PropertyDefinition",
+  "MethodDefinition",
+  "AccessorProperty",
+  "TSPropertySignature",
+  "TSMethodSignature",
+]);
+
+// `Config.Redacted`, `{ Redacted: 1 }`, class/type members and enum members named `Redacted`
+// are names, not references to the imported alias.
 function isNonComputedName(node: AstNode): boolean {
   const parent = node.parent;
   if (parent === null || parent === undefined || parent.computed === true) return false;
-  return (
-    (parent.type === "MemberExpression" && parent.property === node) ||
-    (parent.type === "Property" && parent.key === node)
-  );
+  if (parent.type === "MemberExpression") return parent.property === node;
+  if (parent.type === "TSEnumMember") return parent.id === node;
+  return KEYED_NAME_PARENTS.has(parent.type) && parent.key === node;
 }
 
 function walkUpWrappers(node: AstNode): { readonly expr: AstNode; readonly parent: AstNode | null | undefined } {

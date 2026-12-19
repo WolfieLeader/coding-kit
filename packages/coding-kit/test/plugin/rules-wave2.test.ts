@@ -561,6 +561,13 @@ tsTester.run("no-redacted-value-regressions", getRule("no-redacted-value"), {
     'import { Redacted, Schema } from "effect"; Schema.Redacted(Schema.String);',
     'import { Config, Redacted } from "effect"; Config?.Redacted("API_KEY");',
     'import { Redacted } from "effect"; const o = { Redacted: 1 };',
+    'import { Redacted } from "effect"; class Box { Redacted = 1; }',
+    'import { Redacted } from "effect"; class Box { Redacted() {} }',
+    'import { Redacted } from "effect"; class Box { get Redacted() { return 1; } }',
+    'import { Redacted } from "effect"; class Box { accessor Redacted = 1; }',
+    'import { Redacted } from "effect"; interface Shape { Redacted: string }',
+    'import { Redacted } from "effect"; type Shape = { Redacted(): void };',
+    'import { Redacted } from "effect"; enum Kind { Redacted }',
   ],
   invalid: [
     {
@@ -581,6 +588,14 @@ tsTester.run("no-redacted-value-regressions", getRule("no-redacted-value"), {
     },
     {
       code: 'import { Redacted } from "effect"; const o = { [Redacted]: 1 };',
+      errors: [{ messageId: "whole" }],
+    },
+    {
+      code: 'import { Redacted } from "effect"; class Box { [Redacted] = 1; }',
+      errors: [{ messageId: "whole" }],
+    },
+    {
+      code: 'import { Redacted } from "effect"; class Box { value = Redacted; }',
       errors: [{ messageId: "whole" }],
     },
     {
