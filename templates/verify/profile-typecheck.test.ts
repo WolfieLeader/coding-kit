@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkTypecheckBudget, parseExtendedDiagnostics } from "./profile-typecheck.ts";
+import { checkTypecheckBudget, parseExtendedDiagnostics, parseProfileArgs } from "./profile-typecheck.ts";
 
 describe("profile-typecheck", () => {
   it("parses extendedDiagnostics output and enforces time, memory, and instantiation budgets", () => {
@@ -49,5 +49,21 @@ describe("profile-typecheck", () => {
     const nanBudget = checkTypecheckBudget({ totalTimeSeconds: 999 }, { maxTotalSeconds: Number.NaN });
     expect(nanBudget.ok).toBe(false);
     expect(nanBudget.violations[0]).toContain("invalid maxTotalSeconds");
+  });
+
+  it("parses --flag=value and --flag value, rejecting unknown flags and missing budgets", () => {
+    const eqParsed = parseProfileArgs(["--program=tsrs", "--project=tsconfig.json", "--max-total-s=2.5"]);
+    expect(eqParsed).toEqual({
+      ok: true,
+      program: "tsrs",
+      project: "tsconfig.json",
+      budget: { maxTotalSeconds: 2.5 },
+    });
+
+    const unknown = parseProfileArgs(["--bogus-flag", "--max-total-s=2"]);
+    expect(unknown.ok).toBe(false);
+
+    const noBudget = parseProfileArgs(["--project=tsconfig.json"]);
+    expect(noBudget.ok).toBe(false);
   });
 });

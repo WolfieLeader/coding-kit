@@ -35,20 +35,43 @@ export type DecoySuiteSummary = {
   readonly ok: boolean;
   readonly total: number;
   readonly passed: number;
+  readonly buggyCount: number;
+  readonly cleanCount: number;
+  readonly decoyCount: number;
   readonly recall: number;
+  readonly cleanFalsePositiveRate: number;
   readonly decoyFalsePositiveRate: number;
+  readonly error?: string;
   readonly results: readonly DecoyCaseResult[];
 };
 
 /**
- * Evaluate a check or detector across a suite of `(buggy, clean, decoy)` triples.
+ * Evaluate a check or detector across a non-empty suite of `(buggy, clean, decoy)` triples.
+ * An empty suite fails closed (`ok: false`) so vacuous evaluations can never pass CI.
  */
 export async function runDecoyEval<TInput>(
   cases: readonly DecoyCase<TInput>[],
   evaluate: (input: TInput) => VariantOutcome | Promise<VariantOutcome>,
 ): Promise<DecoySuiteSummary> {
+  if (cases.length === 0) {
+    return {
+      ok: false,
+      total: 0,
+      passed: 0,
+      buggyCount: 0,
+      cleanCount: 0,
+      decoyCount: 0,
+      recall: 0,
+      cleanFalsePositiveRate: 0,
+      decoyFalsePositiveRate: 0,
+      error: "decoy evaluation suite is empty; at least one (buggy, clean, decoy) case is required",
+      results: [],
+    };
+  }
+
   const results: DecoyCaseResult[] = [];
   let truePositives = 0;
+  let cleanFalsePositives = 0;
   let decoyFalsePositives = 0;
 
   for (const item of cases) {
@@ -63,6 +86,7 @@ export async function runDecoyEval<TInput>(
     const decoyPass = !decoyRes.detectedBug;
 
     if (truePositive) truePositives += 1;
+    if (!cleanPass) cleanFalsePositives += 1;
     if (!decoyPass) decoyFalsePositives += 1;
 
     const failures: string[] = [];
@@ -93,8 +117,12 @@ export async function runDecoyEval<TInput>(
     ok: passed === total,
     total,
     passed,
-    recall: total === 0 ? 1 : truePositives / total,
-    decoyFalsePositiveRate: total === 0 ? 0 : decoyFalsePositives / total,
+    buggyCount: total,
+    cleanCount: total,
+    decoyCount: total,
+    recall: truePositives / total,
+    cleanFalsePositiveRate: cleanFalsePositives / total,
+    decoyFalsePositiveRate: decoyFalsePositives / total,
     results,
   };
 }

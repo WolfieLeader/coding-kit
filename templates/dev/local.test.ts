@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   BROWSER_BLOCKED_PORTS,
@@ -5,6 +8,7 @@ import {
   isOwnedProcess,
   planWorktreeGc,
   portsOf,
+  reserveWorktreePorts,
 } from "./local.ts";
 
 describe("worktree local dev isolation", () => {
@@ -61,5 +65,41 @@ describe("worktree local dev isolation", () => {
     expect(isOwnedProcess({ pid: 42100, expectedCommandFragment: "" }, "anything")).toBe(false);
     expect(isOwnedProcess({ pid: 1, expectedCommandFragment: "init" }, "init")).toBe(false);
     expect(() => portsOf("/workspace/wt", 60_000)).toThrow(RangeError);
+    expect(BROWSER_BLOCKED_PORTS.has(6679)).toBe(true);
+  });
+
+  it("reserves collision-free ports via atomic lockfiles even when two worktree paths hash to the same slot", async () => {
+    const lockDir = mkdtempSync(path.join(tmpdir(), "coding-kit-slots-"));
+    try {
+      // Find two distinct paths that hash to the exact same slot (pigeonhole guarantees <= 801 tries).
+      const bySlot = new Map<number, string>();
+      let pathA = "";
+      let pathB = "";
+      for (let i = 0; i < 2_000; i += 1) {
+        const candidate = `/workspace/demo-${String(i)}`;
+        const slot = portsOf(candidate).slot;
+        const existing = bySlot.get(slot);
+        if (existing !== undefined) {
+          pathA = existing;
+          pathB = candidate;
+          break;
+        }
+        bySlot.set(slot, candidate);
+      }
+      expect(pathA).not.toBe("");
+      expect(pathB).not.toBe("");
+
+      const resA = await reserveWorktreePorts(pathA, { lockDir, probeTcp: false });
+      const resB = await reserveWorktreePorts(pathB, { lockDir, probeTcp: false });
+      try {
+        expect(resA.ports.web).not.toBe(resB.ports.web);
+        expect(resA.ports.slot).not.toBe(resB.ports.slot);
+      } finally {
+        resA.release();
+        resB.release();
+      }
+    } finally {
+      rmSync(lockDir, { recursive: true, force: true });
+    }
   });
 });

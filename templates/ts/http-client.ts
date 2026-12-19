@@ -11,8 +11,14 @@ export type HttpClientOptions = {
   readonly maxAttempts?: number;
   /** Initial backoff delay in milliseconds (default: 250). */
   readonly baseDelayMs?: number;
-  /** Maximum backoff delay in milliseconds (default: 5_000). */
+  /** Maximum exponential backoff delay in milliseconds (default: 5_000). */
   readonly maxDelayMs?: number;
+  /**
+   * Maximum `Retry-After` header duration the client will sleep for (default: `maxDelayMs`).
+   * If a server returns `429` with a `Retry-After` longer than this ceiling, the client
+   * returns the `429` response immediately instead of clamping and hammering the upstream early.
+   */
+  readonly maxRetryAfterMs?: number;
   /** Custom `fetch` implementation for testing. */
   readonly fetchImpl?: typeof fetch;
   /** Custom sleep implementation for deterministic tests. */
@@ -54,6 +60,28 @@ export function redactHeaders(headers: RequestInit["headers"] | undefined): Reco
 }
 
 /**
+ * Parse a raw `Retry-After` HTTP header (delta-seconds or HTTP-date) into non-negative
+ * milliseconds without clamping. Returns `undefined` if absent or invalid.
+ */
+export function parseRawRetryAfterMs(
+  headerValue: string | null,
+  nowMs: number = Date.now(),
+): number | undefined {
+  if (headerValue === null) {
+    return undefined;
+  }
+  const trimmed = headerValue.trim();
+  if (/^\d+$/.test(trimmed)) {
+    return Math.max(0, Number(trimmed) * 1_000);
+  }
+  const dateMs = Date.parse(trimmed);
+  if (!Number.isNaN(dateMs)) {
+    return Math.max(0, dateMs - nowMs);
+  }
+  return undefined;
+}
+
+/**
  * Parse a `Retry-After` HTTP header (delta-seconds or HTTP-date) into milliseconds,
  * clamped to `[0, maxDelayMs]`. Returns `undefined` if absent or invalid.
  */
@@ -62,19 +90,22 @@ export function parseRetryAfterMs(
   maxDelayMs: number,
   nowMs: number = Date.now(),
 ): number | undefined {
-  if (headerValue === null) {
-    return undefined;
-  }
-  const trimmed = headerValue.trim();
-  if (/^\d+$/.test(trimmed)) {
-    const seconds = Number(trimmed);
-    return Math.min(maxDelayMs, Math.max(0, seconds * 1_000));
-  }
-  const dateMs = Date.parse(trimmed);
-  if (!Number.isNaN(dateMs)) {
-    return Math.min(maxDelayMs, Math.max(0, dateMs - nowMs));
-  }
-  return undefined;
+  const raw = parseRawRetryAfterMs(headerValue, nowMs);
+  return raw === undefined ? undefined : Math.min(maxDelayMs, raw);
+}
+
+/**
+ * Allowlist check for request bodies that can safely be sent more than once.
+ * Excludes WHATWG `ReadableStream`, Node `Readable`, async iterables, and custom stream objects.
+ */
+export function isReplayableBody(body: unknown): boolean {
+  if (body === undefined || body === null) return true;
+  if (typeof body === "string") return true;
+  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return true;
+  if (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) return true;
+  if (typeof Blob !== "undefined" && body instanceof Blob) return true;
+  if (typeof FormData !== "undefined" && body instanceof FormData) return true;
+  return false;
 }
 
 async function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -112,8 +143,8 @@ function shouldRetryResponse(method: string, status: number): boolean {
  * Production HTTP client enforcing:
  * - Stable `x-client-request-id` UUID across retries for server-side log correlation.
  * - Per-attempt deadline via `AbortSignal.timeout` composed with any caller `AbortSignal`.
- * - Safe retry policy: retries ONLY idempotent reads (`GET`/`HEAD`/`OPTIONS`) on transient
- *   failures and explicit `429 Too Many Requests` (`Retry-After` + full jitter).
+ * - Safe retry policy: retries ONLY replayable bodies on idempotent reads (`GET`/`HEAD`/`OPTIONS`)
+ *   and explicit `429 Too Many Requests` whose `Retry-After` fits within `maxRetryAfterMs`.
  * - Automatic consumption/cancellation of retried response bodies so sockets never leak.
  * - `redirect: "manual"` by default to prevent cross-origin `Authorization` header leakage.
  */
@@ -122,6 +153,7 @@ export function createHttpClient(defaults: HttpClientOptions = {}) {
   const maxAttempts = Math.max(1, defaults.maxAttempts ?? 3);
   const baseDelayMs = defaults.baseDelayMs ?? 250;
   const maxDelayMs = defaults.maxDelayMs ?? 5_000;
+  const maxRetryAfterMs = defaults.maxRetryAfterMs ?? maxDelayMs;
   const fetchImpl = defaults.fetchImpl ?? fetch;
   const sleep = defaults.sleep ?? defaultSleep;
   const random = defaults.random ?? Math.random;
@@ -135,8 +167,7 @@ export function createHttpClient(defaults: HttpClientOptions = {}) {
       if (!headers.has("x-client-request-id")) {
         headers.set("x-client-request-id", requestId);
       }
-      const hasNonReplayableBody =
-        typeof ReadableStream !== "undefined" && init.body instanceof ReadableStream;
+      const canReplayBody = isReplayableBody(init.body);
 
       const {
         timeoutMs: _timeoutMs,
@@ -163,16 +194,17 @@ export function createHttpClient(defaults: HttpClientOptions = {}) {
             signal: combinedSignal,
           });
 
-          if (
-            attempt < maxAttempts &&
-            !hasNonReplayableBody &&
-            shouldRetryResponse(method, response.status)
-          ) {
-            const retryAfter = parseRetryAfterMs(response.headers.get("retry-after"), maxDelayMs);
+          if (attempt < maxAttempts && canReplayBody && shouldRetryResponse(method, response.status)) {
+            const rawRetryAfter = parseRawRetryAfterMs(response.headers.get("retry-after"));
+            if (rawRetryAfter !== undefined && rawRetryAfter > maxRetryAfterMs) {
+              // Respect upstream rate-limit window: return the 429 immediately rather than
+              // clamping the delay and retrying before the server's Retry-After window expires.
+              return { response, requestId, attempts: attempt };
+            }
             // Cancel/drain the discarded response body so the underlying connection returns to the pool.
             await response.body?.cancel().catch(() => undefined);
             const expDelay = Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1));
-            const delayMs = retryAfter ?? Math.floor(random() * expDelay);
+            const delayMs = rawRetryAfter ?? Math.floor(random() * expDelay);
             await sleep(delayMs, callerSignal ?? undefined);
             continue;
           }
@@ -180,7 +212,8 @@ export function createHttpClient(defaults: HttpClientOptions = {}) {
           return { response, requestId, attempts: attempt };
         } catch (err) {
           lastError = err;
-          const canRetryNetworkError = SAFE_READ_METHODS.has(method) && !(callerSignal?.aborted ?? false);
+          const canRetryNetworkError =
+            SAFE_READ_METHODS.has(method) && canReplayBody && !(callerSignal?.aborted ?? false);
           if (!canRetryNetworkError || attempt >= maxAttempts) {
             throw err;
           }

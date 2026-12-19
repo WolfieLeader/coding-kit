@@ -19,8 +19,20 @@ describe("runDecoyEval", () => {
 
     expect(summary.ok).toBe(true);
     expect(summary.passed).toBe(1);
+    expect(summary.buggyCount).toBe(1);
+    expect(summary.cleanCount).toBe(1);
+    expect(summary.decoyCount).toBe(1);
     expect(summary.recall).toBe(1);
+    expect(summary.cleanFalsePositiveRate).toBe(0);
     expect(summary.decoyFalsePositiveRate).toBe(0);
+  });
+
+  it("fails closed on an empty suite instead of reporting recall: 1", async () => {
+    const empty = await runDecoyEval([], () => ({ detectedBug: false }));
+    expect(empty.ok).toBe(false);
+    expect(empty.recall).toBe(0);
+    expect(empty.buggyCount).toBe(0);
+    expect(empty.error).toContain("empty");
   });
 
   it("fails loudly when a noisy detector cries wolf on the decoy variant", async () => {

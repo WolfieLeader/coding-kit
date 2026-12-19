@@ -49,20 +49,23 @@ type payload struct {
 	ToolInput jsontext.Value `json:"tool_input"`
 }
 
-// fileInput holds the path fields of Claude Code's file tools: file_path
-// for Read, notebook_path for NotebookRead, and path and glob for Grep.
+// fileInput holds the path fields of file tools: file_path for Read/Edit/Write/MultiEdit,
+// notebook_path for NotebookRead/NotebookEdit, path and glob for Grep, and optional
+// per-edit file_path entries for MultiEdit.
 type fileInput struct {
 	FilePath     string `json:"file_path"`
 	NotebookPath string `json:"notebook_path"`
 	Path         string `json:"path"`
 	Glob         string `json:"glob"`
+	Edits        []struct {
+		FilePath string `json:"file_path"`
+	} `json:"edits"`
 }
 
-// fileTools read files by path. Edit and Write need a Read first, and Glob
-// lists names, so they pass.
+// fileTools read or write files by path. Glob only lists names, so it passes.
 var (
-	fileTools = []string{"read", "notebookread", "grep"}
-	passTools = []string{"edit", "write", "multiedit", "notebookedit", "glob"}
+	fileTools = []string{"read", "notebookread", "grep", "edit", "write", "multiedit", "notebookedit"}
+	passTools = []string{"glob"}
 )
 
 // Run checks the hook payload on stdin, or the command of --command, and
@@ -131,12 +134,27 @@ func decideFile(ctx context.Context, stderr io.Writer, p payload) int {
 		return report(stderr, guard.Verdict{Family: "input", Reason: "parse tool_input of " + p.ToolName + ": " + err.Error()})
 	}
 
+	opts := guard.Options{Cwd: p.Cwd}
+
 	path := in.FilePath + in.NotebookPath
 	if path == "" {
 		path = in.Path
 	}
 
-	return report(stderr, guard.CheckFile(ctx, p.ToolName, path, in.Glob, guard.Options{Cwd: p.Cwd}))
+	if v := guard.CheckFile(ctx, p.ToolName, path, in.Glob, opts); !v.Allowed {
+		return report(stderr, v)
+	}
+
+	for _, e := range in.Edits {
+		if e.FilePath == "" {
+			continue
+		}
+		if v := guard.CheckFile(ctx, p.ToolName, e.FilePath, "", opts); !v.Allowed {
+			return report(stderr, v)
+		}
+	}
+
+	return Allow
 }
 
 // report prints the reason for a block and returns the exit code.

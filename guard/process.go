@@ -313,8 +313,13 @@ func (c *checker) killCmd(k *call) error {
 	// Parse kill options (`-s SIG`, `-n NUM`, `-q VAL`, `-SIG`, `-9`, `--`) to inspect PID operands.
 	pids := killPIDOperands(args)
 	for _, p := range pids {
-		if n, err := strconv.Atoi(p.s); err == nil && n <= 0 {
-			return deny(famProcess, "kill %s signals an entire process group or all processes; specify the exact PID you started", p.s)
+		if n, err := strconv.Atoi(p.s); err == nil {
+			if n <= 0 {
+				return deny(famProcess, "kill %s signals an entire process group or all processes; specify the exact PID you started", p.s)
+			}
+			if n == 1 {
+				return deny(famProcess, "kill %s targets PID 1 (init/container entrypoint); specify the exact PID you started", p.s)
+			}
 		}
 		if strings.HasPrefix(p.s, "-") && len(p.s) > 1 {
 			return deny(famProcess, "kill %s signals an entire process group or all processes; specify the exact PID you started", p.s)

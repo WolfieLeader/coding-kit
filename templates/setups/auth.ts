@@ -13,7 +13,9 @@ import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:c
 const DEFAULT_SCRYPT_N = 16_384;
 const DEFAULT_SCRYPT_R = 8;
 const DEFAULT_SCRYPT_P = 5;
-const MAX_SCRYPT_MEM = 64 * 1024 * 1024;
+const MIN_SCRYPT_MEM = 64 * 1024 * 1024;
+const MAX_SCRYPT_MEM = 256 * 1024 * 1024;
+const MIN_OWASP_WORK_FACTOR = 16_384 * 8 * 5;
 const KEY_BYTES = 64;
 const SALT_BYTES = 16;
 
@@ -33,13 +35,23 @@ function isPowerOfTwo(n: number): boolean {
   return Number.isInteger(n) && n > 0 && (n & (n - 1)) === 0;
 }
 
+/**
+ * Compute required OpenSSL scrypt `maxmem` dynamically (`256 * N * r`, floored at 64 MiB and
+ * capped at 256 MiB) so legitimate high-cost hashes (e.g. `N=131072, r=8`) succeed while
+ * tampered parameters cannot exhaust process memory.
+ */
+export function scryptMaxMemFor(n: number, r: number): number {
+  const needed = 256 * n * r;
+  return Math.min(MAX_SCRYPT_MEM, Math.max(MIN_SCRYPT_MEM, needed));
+}
+
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(SALT_BYTES);
   const derived = await deriveScrypt(password, salt, {
     N: DEFAULT_SCRYPT_N,
     r: DEFAULT_SCRYPT_R,
     p: DEFAULT_SCRYPT_P,
-    maxmem: MAX_SCRYPT_MEM,
+    maxmem: scryptMaxMemFor(DEFAULT_SCRYPT_N, DEFAULT_SCRYPT_R),
   });
   return `scrypt$${String(DEFAULT_SCRYPT_N)}$${String(DEFAULT_SCRYPT_R)}$${String(DEFAULT_SCRYPT_P)}$${salt.toString("base64url")}$${derived.toString("base64url")}`;
 }
@@ -52,7 +64,8 @@ export async function verifyPassword(password: string, storedHash: string): Prom
   const n = Number(parts[1]);
   const r = Number(parts[2]);
   const p = Number(parts[3]);
-  // Bound stored scrypt cost parameters so tampered hashes cannot weaken verification or trigger OOM DoS.
+  // Bound stored scrypt cost parameters so tampered hashes cannot weaken verification below
+  // the OWASP work factor or trigger OOM DoS.
   if (
     !isPowerOfTwo(n) ||
     n < 16_384 ||
@@ -62,7 +75,9 @@ export async function verifyPassword(password: string, storedHash: string): Prom
     r > 16 ||
     !Number.isInteger(p) ||
     p < 1 ||
-    p > 16
+    p > 16 ||
+    n * r * p < MIN_OWASP_WORK_FACTOR ||
+    128 * n * r >= MAX_SCRYPT_MEM
   ) {
     return false;
   }
@@ -76,13 +91,17 @@ export async function verifyPassword(password: string, storedHash: string): Prom
   if (salt.length < SALT_BYTES || expected.length !== KEY_BYTES) {
     return false;
   }
-  const derived = await deriveScrypt(password, salt, {
-    N: n,
-    r,
-    p,
-    maxmem: MAX_SCRYPT_MEM,
-  });
-  return timingSafeEqual(derived, expected);
+  try {
+    const derived = await deriveScrypt(password, salt, {
+      N: n,
+      r,
+      p,
+      maxmem: scryptMaxMemFor(n, r),
+    });
+    return timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
 }
 
 /** Constant-time string comparison for bearer tokens, webhook HMAC digests, and API keys. */

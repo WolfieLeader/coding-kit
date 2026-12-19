@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 /**
@@ -7,7 +10,7 @@ import path from "node:path";
  */
 export const BROWSER_BLOCKED_PORTS: ReadonlySet<number> = new Set([
   1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669,
-  6697, 10080,
+  6679, 6697, 10080,
 ]);
 
 export type WorktreePorts = {
@@ -19,10 +22,32 @@ export type WorktreePorts = {
   readonly otel: number;
 };
 
+function portsForSlot(slot: number, basePort: number): WorktreePorts {
+  const offset = basePort + slot * 10;
+  return {
+    slot,
+    web: offset,
+    api: offset + 1,
+    db: offset + 2,
+    cache: offset + 3,
+    otel: offset + 4,
+  };
+}
+
+function hasBrowserBlockedPort(ports: WorktreePorts): boolean {
+  return [ports.web, ports.api, ports.db, ports.cache, ports.otel].some((port) =>
+    BROWSER_BLOCKED_PORTS.has(port),
+  );
+}
+
 /**
  * Compute deterministic, collision-resistant local ports for any git worktree path so
  * multiple parallel agent worktrees can run dev servers, databases, and telemetry side by side
- * without port clashes or browser Fetch-blocked ports (such as `10080`).
+ * without port clashes or browser Fetch-blocked ports (such as `6679` or `10080`).
+ *
+ * For live multi-worktree execution, prefer `reserveWorktreePorts()` which additionally
+ * probes loopback TCP availability and writes an atomic `O_EXCL` slot reservation file so
+ * hash collisions (for example two worktree paths hashing to the same slot) never overlap.
  */
 export function portsOf(worktreePath: string, basePort: number = 10_000): WorktreePorts {
   if (!Number.isInteger(basePort) || basePort < 1024 || basePort + 8_000 > 65_535) {
@@ -35,17 +60,8 @@ export function portsOf(worktreePath: string, basePort: number = 10_000): Worktr
 
   let slot = rawSlot;
   for (let attempts = 0; attempts < 800; attempts += 1) {
-    const offset = basePort + slot * 10;
-    const candidate: WorktreePorts = {
-      slot,
-      web: offset,
-      api: offset + 1,
-      db: offset + 2,
-      cache: offset + 3,
-      otel: offset + 4,
-    };
-    const values = [candidate.web, candidate.api, candidate.db, candidate.cache, candidate.otel];
-    if (!values.some((port) => BROWSER_BLOCKED_PORTS.has(port))) {
+    const candidate = portsForSlot(slot, basePort);
+    if (!hasBrowserBlockedPort(candidate)) {
       return candidate;
     }
     slot = (slot + 1) % 800;
@@ -54,14 +70,112 @@ export function portsOf(worktreePath: string, basePort: number = 10_000): Worktr
   throw new Error(`Unable to allocate browser-safe ports starting from ${String(basePort)}`);
 }
 
+async function isPortAvailable(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.unref();
+    server.once("error", () => {
+      resolve(false);
+    });
+    server.listen(port, "127.0.0.1", () => {
+      server.close(() => {
+        resolve(true);
+      });
+    });
+  });
+}
+
+export type ReservedWorktreePorts = {
+  readonly ports: WorktreePorts;
+  readonly lockFile: string;
+  readonly release: () => void;
+};
+
+export type ReservePortsOptions = {
+  readonly basePort?: number;
+  readonly lockDir?: string;
+  /** Set `false` in restricted sandboxes that disallow loopback binds. Default: `true`. */
+  readonly probeTcp?: boolean;
+};
+
+/**
+ * Reserve a collision-free slot for `worktreePath` using both an atomic `O_CREAT | O_EXCL`
+ * lockfile in `lockDir` and live loopback TCP probes on every port in the slot.
+ * If another worktree already claimed the preferred hash slot (or a port is in use), linear
+ * probing advances deterministically to the next free browser-safe slot.
+ */
+export async function reserveWorktreePorts(
+  worktreePath: string,
+  options: ReservePortsOptions = {},
+): Promise<ReservedWorktreePorts> {
+  const basePort = options.basePort ?? 10_000;
+  const lockDir = options.lockDir ?? path.join(tmpdir(), "coding-kit-worktree-slots");
+  const probeTcp = options.probeTcp ?? true;
+  const preferred = portsOf(worktreePath, basePort);
+  const normalized = path.resolve(worktreePath);
+  mkdirSync(lockDir, { recursive: true });
+
+  for (let offset = 0; offset < 800; offset += 1) {
+    const slot = (preferred.slot + offset) % 800;
+    const candidate = portsForSlot(slot, basePort);
+    if (hasBrowserBlockedPort(candidate)) continue;
+
+    const lockFile = path.join(lockDir, `slot-${String(basePort)}-${String(slot)}.lock`);
+    let fd: number | undefined;
+    try {
+      fd = openSync(lockFile, "wx");
+      writeFileSync(fd, `${normalized}\n`, "utf8");
+      closeSync(fd);
+      fd = undefined;
+    } catch (err) {
+      if (fd !== undefined) closeSync(fd);
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EEXIST") {
+        // Allow idempotent re-reservation by the exact same worktree path.
+        const holder = readFileSync(lockFile, "utf8").trim();
+        if (holder !== normalized) {
+          continue;
+        }
+      } else {
+        throw err;
+      }
+    }
+
+    if (probeTcp) {
+      const checks = await Promise.all([
+        isPortAvailable(candidate.web),
+        isPortAvailable(candidate.api),
+        isPortAvailable(candidate.db),
+        isPortAvailable(candidate.cache),
+        isPortAvailable(candidate.otel),
+      ]);
+      if (checks.some((free) => !free)) {
+        rmSync(lockFile, { force: true });
+        continue;
+      }
+    }
+
+    return {
+      ports: candidate,
+      lockFile,
+      release: () => {
+        rmSync(lockFile, { force: true });
+      },
+    };
+  }
+
+  throw new Error(`Unable to reserve free ports for ${normalized}`);
+}
+
 /**
  * Produce a Compose-safe deterministic project name (`[a-z0-9_-]`) scoped to a worktree.
  */
 export function composeProjectOf(prefix: string, worktreePath: string): string {
-  const safePrefix = prefix
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "app";
+  const safePrefix =
+    prefix
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "app";
   const hash = createHash("sha256").update(path.resolve(worktreePath)).digest("hex").slice(0, 8);
   return `${safePrefix}-${hash}`;
 }

@@ -2,8 +2,12 @@
  * Copy-and-adapt queue starter for `pg-boss` (Node + PostgreSQL), BullMQ 6 (Node + Valkey),
  * and Cloudflare Queues (Workers).
  *
- * Every broker delivers at-least-once: handlers MUST be idempotent and keyed by a stable
- * caller-supplied `idempotencyKey` (for example, `invoice.paid:<invoiceId>`).
+ * Every broker delivers at-least-once and leases can expire during a slow GC pause or network
+ * stall. Preventing double-execution (such as double-charging a customer) requires BOTH:
+ * 1. A monotonic **fencing token** per lease attempt so a stale worker whose lease expired
+ *    cannot commit or release a newer worker's lease.
+ * 2. A **durable, non-expiring completion record** written atomically with (or immediately
+ *    fencing) the side effect, rather than relying on a TTL-expiring claim lock alone.
  */
 
 export interface QueueJob<TPayload> {
@@ -25,40 +29,152 @@ export interface QueueProducer<TPayload> {
   enqueue(payload: TPayload, options: EnqueueOptions): Promise<{ readonly jobId: string }>;
 }
 
+export type ClaimResult =
+  | { readonly status: "claimed"; readonly fencingToken: number }
+  | { readonly status: "completed" }
+  | { readonly status: "in-flight" };
+
 export interface IdempotencyStore {
-  /** Returns `true` if this key was newly claimed; `false` if already completed/in-flight. */
-  claim(key: string, ttlSeconds: number): Promise<boolean>;
-  release(key: string): Promise<void>;
+  /**
+   * Attempt to acquire a time-bounded lease for `key`.
+   * - Returns `{ status: "completed" }` if a durable completion record already exists.
+   * - Returns `{ status: "in-flight" }` if another worker holds an unexpired lease.
+   * - Returns `{ status: "claimed", fencingToken }` with a strictly increasing token otherwise.
+   */
+  claim(key: string, leaseTtlSeconds: number): Promise<ClaimResult>;
+
+  /**
+   * Persist a durable, non-expiring completion marker ONLY if `fencingToken` still matches
+   * the current active lease and the key is not already completed.
+   * Returns `false` if this worker was fenced out by a newer attempt or already completed.
+   */
+  complete(key: string, fencingToken: number): Promise<boolean>;
+
+  /**
+   * Release an active lease on transient failure ONLY if `fencingToken` matches,
+   * so a stalled worker can never release a newer worker's active lease.
+   */
+  release(key: string, fencingToken: number): Promise<void>;
+}
+
+export interface IdempotentWorkerContext {
+  /** Monotonic fencing token for this lease attempt; pass to downstream DB/payment calls. */
+  readonly fencingToken: number;
+  /**
+   * Explicitly commit durable completion inside the same transaction as the side effect.
+   * Returns `false` if this lease was superseded (abort/rollback the side effect!).
+   */
+  readonly commitComplete: () => Promise<boolean>;
 }
 
 export interface IdempotentWorkerOptions {
-  readonly claimTtlSeconds?: number;
-  readonly onDuplicate?: (key: string) => void;
+  readonly leaseTtlSeconds?: number;
+  readonly onDuplicate?: (key: string, reason: "completed" | "in-flight" | "fenced") => void;
 }
 
 /**
- * Wrap any queue consumer (pg-boss, BullMQ, or Cloudflare Queue batch handler) so duplicate
- * deliveries become safe no-ops and transient failures release the claim for retry.
+ * Wrap any queue consumer (pg-boss, BullMQ, or Cloudflare Queue batch handler) with fenced
+ * lease acquisition and durable completion tracking so duplicate or post-TTL redeliveries
+ * never double-execute side effects.
  */
 export function createIdempotentHandler<TPayload>(
   store: IdempotencyStore,
-  handler: (job: QueueJob<TPayload>) => Promise<void>,
+  handler: (job: QueueJob<TPayload>, ctx: IdempotentWorkerContext) => Promise<void>,
   options: IdempotentWorkerOptions = {},
-): (job: QueueJob<TPayload>) => Promise<"processed" | "duplicate"> {
-  const claimTtlSeconds = options.claimTtlSeconds ?? 300;
+): (job: QueueJob<TPayload>) => Promise<"processed" | "duplicate" | "in-flight" | "fenced"> {
+  const leaseTtlSeconds = options.leaseTtlSeconds ?? 300;
   return async (job) => {
-    const claimed = await store.claim(job.idempotencyKey, claimTtlSeconds);
-    if (!claimed) {
-      options.onDuplicate?.(job.idempotencyKey);
+    const claim = await store.claim(job.idempotencyKey, leaseTtlSeconds);
+    if (claim.status === "completed") {
+      options.onDuplicate?.(job.idempotencyKey, "completed");
       return "duplicate";
     }
+    if (claim.status === "in-flight") {
+      options.onDuplicate?.(job.idempotencyKey, "in-flight");
+      return "in-flight";
+    }
+
+    let committed = false;
+    let fenced = false;
+    const commitComplete = async (): Promise<boolean> => {
+      if (committed) return true;
+      const ok = await store.complete(job.idempotencyKey, claim.fencingToken);
+      if (ok) {
+        committed = true;
+      } else {
+        fenced = true;
+      }
+      return ok;
+    };
+
     try {
-      await handler(job);
+      await handler(job, { fencingToken: claim.fencingToken, commitComplete });
+      if (!committed && !fenced) {
+        await commitComplete();
+      }
+      if (fenced) {
+        options.onDuplicate?.(job.idempotencyKey, "fenced");
+        return "fenced";
+      }
       return "processed";
     } catch (err) {
-      await store.release(job.idempotencyKey);
+      if (!committed) {
+        await store.release(job.idempotencyKey, claim.fencingToken);
+      }
       throw err;
     }
+  };
+}
+
+type MemoryRecord =
+  | { readonly status: "completed"; readonly token: number }
+  | { readonly status: "leased"; readonly token: number; readonly expiresAtMs: number };
+
+/**
+ * Reference in-memory `IdempotencyStore` for unit tests and local harnesses.
+ * Production apps should back `IdempotencyStore` with a single PostgreSQL table using
+ * `INSERT ... ON CONFLICT` + `WHERE status = 'leased' AND fencing_token = $token`
+ * inside the same transaction as the domain mutation.
+ */
+export function createInMemoryIdempotencyStore(nowMs: () => number = Date.now): IdempotencyStore {
+  const records = new Map<string, MemoryRecord>();
+  let nextToken = 0;
+
+  return {
+    async claim(key, leaseTtlSeconds) {
+      const now = nowMs();
+      const existing = records.get(key);
+      if (existing?.status === "completed") {
+        return { status: "completed" };
+      }
+      if (existing?.status === "leased" && existing.expiresAtMs > now) {
+        return { status: "in-flight" };
+      }
+      nextToken += 1;
+      const fencingToken = nextToken;
+      records.set(key, {
+        status: "leased",
+        token: fencingToken,
+        expiresAtMs: now + leaseTtlSeconds * 1_000,
+      });
+      return { status: "claimed", fencingToken };
+    },
+
+    async complete(key, fencingToken) {
+      const existing = records.get(key);
+      if (existing === undefined || existing.status !== "leased" || existing.token !== fencingToken) {
+        return false;
+      }
+      records.set(key, { status: "completed", token: fencingToken });
+      return true;
+    },
+
+    async release(key, fencingToken) {
+      const existing = records.get(key);
+      if (existing?.status === "leased" && existing.token === fencingToken) {
+        records.delete(key);
+      }
+    },
   };
 }
 

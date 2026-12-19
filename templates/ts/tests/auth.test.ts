@@ -1,5 +1,6 @@
+import { scrypt } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { constantTimeEqual, hashPassword, verifyPassword } from "../../setups/auth.ts";
+import { constantTimeEqual, hashPassword, scryptMaxMemFor, verifyPassword } from "../../setups/auth.ts";
 
 describe("auth setup primitives", () => {
   it("hashes and verifies passwords with explicit bounded scrypt cost params", async () => {
@@ -14,6 +15,19 @@ describe("auth setup primitives", () => {
     expect(await verifyPassword("correct-horse-battery-staple", tampered)).toBe(false);
     const downgraded = `scrypt$16384$8$1$${parts[4] ?? ""}$${parts[5] ?? ""}`;
     expect(await verifyPassword("correct-horse-battery-staple", downgraded)).toBe(false);
+
+    // High-cost N=131072, r=8 hashes require >64 MiB and must verify cleanly via dynamic maxmem.
+    expect(scryptMaxMemFor(131_072, 8)).toBe(256 * 1024 * 1024);
+    const highCostSalt = Buffer.alloc(16, 7);
+    const highCostDigest = await new Promise<Buffer>((resolve, reject) => {
+      scrypt("pw", highCostSalt, 64, { N: 131_072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 }, (err, key) => {
+        if (err !== null) reject(err);
+        else resolve(key);
+      });
+    });
+    const highCostHash = `scrypt$131072$8$1$${highCostSalt.toString("base64url")}$${highCostDigest.toString("base64url")}`;
+    expect(await verifyPassword("pw", highCostHash)).toBe(true);
+    expect(await verifyPassword("wrong", highCostHash)).toBe(false);
   });
 
   it("compares tokens in constant time", () => {

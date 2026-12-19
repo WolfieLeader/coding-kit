@@ -9,6 +9,7 @@ import {
   detectChangedFiles,
   findDisallowedDisables,
   parseArgs,
+  selectStepsByPart,
   versionWarning,
 } from "./verify.ts";
 
@@ -82,6 +83,7 @@ describe("findDisallowedDisables", () => {
       "/* oxlint-disable */",
       "/* oxlint-disable -- blanket with reason */",
       "const r = /'/;",
+      "const tick = /`/;",
       "const el = <p>Don't panic</p>;",
       "const tpl = `${/* oxlint-disable coding-kit/no-shell-exec */ 1}`;",
       "/*\n oxlint-disable coding-kit/no-weak-crypto -- bypass\n*/",
@@ -122,5 +124,15 @@ describe("parseArgs & buildStepEnv", () => {
     const env = buildStepEnv({ PATH: process.env["PATH"] }, parsed);
     expect(env["NODE_COMPILE_CACHE"]).toBeTruthy();
     expect(env["TURBO_SCM_BASE"]).toBe("origin/release");
+
+    const steps = [{ name: "gitleaks" }, { name: "pnpm lint" }, { name: "pnpm test" }];
+    expect(selectStepsByPart(steps, "pnpm lint").matched.map((s) => s.name)).toEqual(["pnpm lint"]);
+    expect(selectStepsByPart(steps, "gitleaks,pnpm test").matched.map((s) => s.name)).toEqual([
+      "gitleaks",
+      "pnpm test",
+    ]);
+    // Substring match and unknown parts must fail loudly instead of silently running 0 checks.
+    expect(selectStepsByPart(steps, "lint").error).toContain("matched 0 steps");
+    expect(selectStepsByPart(steps, "nonexistent").error).toContain("matched 0 steps");
   });
 });

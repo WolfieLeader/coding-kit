@@ -81,10 +81,12 @@ var opRules = []opRule{
 	{"vercel", "promote|rm|remove|env rm", "", "", whyLive},
 	{"netlify", "deploy", "--prod", "", whyDeploy},
 	{"railway", "up", "", "", whyDeploy},
-	{"wrangler", "deploy|publish|secret put|pages deploy|versions deploy", "", "--dry-run", whyDeploy},
+	{"wrangler", "deploy|publish|pages deploy|versions deploy", "", "--dry-run", whyDeploy},
 	{"wrangler", "dev", "--remote", "", whyLive},
-	{"wrangler", "delete|rollback|kv namespace delete", "", "", whyLive},
-	{"wrangler", "d1 execute", "--remote", "", whyData},
+	{"wrangler", "delete|rollback|kv namespace delete|kv:namespace delete|kv key delete|kv:key delete|secret put|secret bulk|secret delete", "", "", whyLive},
+	{"wrangler", "r2 bucket delete", "", "", whyBucket},
+	{"wrangler", "d1 delete", "", "", whyData},
+	{"wrangler", "d1 execute|d1 migrations apply", "--remote", "", whyData},
 	{"alchemy", "apply|destroy|state", "", "", whyInfra},
 	{"pscale", "database create|database delete|database restore-dump|db create|db delete|db restore-dump|" +
 		"branch create|branch delete|branch promote|branch demote|branch safe-migrations|" +
@@ -149,27 +151,43 @@ var opTables = []struct {
 }{{famSecrets, credRules}, {famOps, opRules}}
 
 const (
-	cloudValues = "--profile --region --output --endpoint-url --query --project --format --subscription -g --resource-group " +
-		"--account --zone"
+	cloudValues = "--profile --region --output -o --endpoint-url --query --project --format --subscription -g --resource-group " +
+		"--account --zone --ca-bundle --cli-read-timeout --cli-connect-timeout --color --configuration " +
+		"--impersonate-service-account --verbosity --billing-project --universe-domain"
 	mvnValues    = "-P -pl -f -s -gs -T -rf -D -l"
 	gradleValues = "-p --project-dir -x --exclude-task -I --init-script -g --gradle-user-home -F -M --console --include-build --task"
 )
 
 // toolValues are the global options of a tool whose value is the next word.
 var toolValues = map[string]string{
-	"kubectl":        "-n --namespace --context --cluster --user --kubeconfig -s --server -l --selector -o --output -f --filename -c --container",
-	"helm":           "-n --namespace --kube-context --kubeconfig -f --values --set --set-string --version --repo",
-	"docker":         "-H --host --context --config -l --log-level -f --file -p --project-name --project-directory --env-file --profile",
+	"kubectl": "-n --namespace --context --cluster --user --kubeconfig -s --server -l --selector -o --output -f --filename -c --container " +
+		"--as --as-group --as-uid --token --certificate-authority --client-certificate --client-key --tls-server-name " +
+		"--request-timeout --cache-dir -v --v --vmodule --log-file --log-dir --username --password --profile --profile-output",
+	"helm": "-n --namespace --kube-context --kubeconfig -f --values --set --set-string --version --repo " +
+		"--kube-apiserver --kube-as-user --kube-as-group --kube-ca-file --kube-token --kube-tls-server-name " +
+		"--registry-config --repository-cache --repository-config --burst-limit --qps --timeout",
+	"docker": "-H --host --context --config -l --log-level -f --file -p --project-name --project-directory --env-file --profile " +
+		"--tlscacert --tlscert --tlskey",
 	"docker-compose": "-f --file -p --project-name --project-directory --env-file --profile",
-	"npm":            "-w --workspace --prefix", "pnpm": "-C --dir -F --filter", "yarn": "--cwd",
-	"supabase": "--workdir --profile -o --output", "goose": "-dir -table", "migrate": "-path -database -source",
+	"npm":            "-w --workspace --prefix -C --tag --registry --access --otp --userconfig --cache --loglevel --location --scope --provenance-file",
+	"pnpm":           "-C --dir -F --filter --tag --registry --access --otp --config --store-dir --workspace-concurrency --loglevel --reporter",
+	"yarn":           "--cwd --tag --access --otp --registry --mode",
+	"bun":            "--cwd --config -c --tag --access --otp --registry --env-file",
+	"cargo":          "--manifest-path --target-dir --config -Z --color --registry --token -p --package",
+	"supabase":       "--workdir --profile -o --output --project-ref", "goose": "-dir -table", "migrate": "-path -database -source",
 	"cdk": "-a --app -c --context --profile", "pulumi": "-s --stack -C --cwd", "firebase": "-P --project",
+	"vercel": "-t --token --scope -S -A --local-config -Q --global-config --cwd", "netlify": "--auth --site --filter",
+	"fly": "-a --app -c --config -t --access-token -o --org", "flyctl": "-a --app -c --config -t --access-token -o --org",
+	"heroku": "-a --app -r --remote", "prisma": "--schema --config", "drizzle-kit": "--config",
+	"cf": "-c --config -e --env --profile",
+	"argocd": "--server --auth-token --config --grpc-web-root-path --header --kube-context --port-forward-namespace",
 	"aws": cloudValues, "gcloud": cloudValues, "az": cloudValues, "gh": "-R --repo -h --hostname",
 	"redis-cli": "-h -p -s -a -u -n --user --pass", "dropdb": "-h --host -p --port -U --username", "gsutil": "-h -i -o -u",
-	"alembic": "-c --config -n --name -x", "helmfile": "-e --environment -f --file -l --selector", "wrangler": "-c --config -e --env",
+	"alembic": "-c --config -n --name -x", "helmfile": "-e --environment -f --file -l --selector",
+	"wrangler": "-c --config -e --env --cwd --env-file --var --define --name --compatibility-date --compatibility-flags",
 	"mvn": mvnValues, "mvnw": mvnValues, "gradle": gradleValues, "gradlew": gradleValues,
 	"dbmate": "-e --env -u --url -d --migrations-dir -s --schema-file",
-	"terraform": "-chdir", "tofu": "-chdir", "terragrunt": "--terragrunt-working-dir --working-dir",
+	"terraform": "-chdir", "tofu": "-chdir", "terragrunt": "--terragrunt-working-dir --working-dir --terragrunt-config --terragrunt-tfpath --terragrunt-iam-role",
 	"pscale": "--org --config --api-url --api-token --service-token --service-token-id --service-token-name -f --format",
 }
 
@@ -401,9 +419,9 @@ func (c *checker) cloud(k *call) error {
 }
 
 var (
-	// dropSQL finds the statements that delete a database, schema, or
+	// dropSQL finds the statements that delete or alter a database, schema, or
 	// table, or empty a table. TRUNCATE( is MySQL's number function.
-	dropSQL = regexp.MustCompile("(?i)\\b(drop\\s+(?:database|schema|table)|truncate)\\s+(?:table\\s+)?[\\w\"`]")
+	dropSQL = regexp.MustCompile("(?i)\\b(drop\\s+(?:database|schema|table)|truncate|alter\\s+(?:database|schema|table))\\s+(?:table\\s+)?[\\w\"`]")
 	// wipeSQL finds a DELETE or an UPDATE, which changes every row of the
 	// table when its statement has no WHERE.
 	wipeSQL  = regexp.MustCompile("(?i)\\b(delete)\\s+from\\s+[\\w.\"`]|\\b(update)\\s+[\\w.\"`]+\\s+set\\b")
@@ -414,11 +432,32 @@ var (
 
 // sql checks the SQL that psql, mysql, and mariadb run from their words,
 // as -c's, a here-document, or an echo, and the code mongosh runs from
-// --eval. Each word is a statement of its own.
+// --eval. SQL comments (-- and /* */) are stripped and single-quoted string
+// literals are blanked out before statement splitting and pattern checks.
 func (c *checker) sql(k *call) error {
-	parts := []string{k.input}
-	for _, w := range k.args() {
-		parts = append(parts, w.s)
+	parts := []string{stripSQL(k.input)}
+	a := k.args()
+	for i := 0; i < len(a); i++ {
+		s := a[i].s
+		switch {
+		case s == "-c" || s == "-e" || s == "--command" || s == "--execute" || s == "--eval":
+			if i+1 < len(a) {
+				i++
+				parts = append(parts, stripSQL(a[i].s))
+			}
+		case strings.HasPrefix(s, "--command="):
+			parts = append(parts, stripSQL(strings.TrimPrefix(s, "--command=")))
+		case strings.HasPrefix(s, "--execute="):
+			parts = append(parts, stripSQL(strings.TrimPrefix(s, "--execute=")))
+		case strings.HasPrefix(s, "--eval="):
+			parts = append(parts, stripSQL(strings.TrimPrefix(s, "--eval=")))
+		case strings.HasPrefix(s, "-c") && len(s) > 2:
+			parts = append(parts, stripSQL(s[2:]))
+		case strings.HasPrefix(s, "-e") && len(s) > 2:
+			parts = append(parts, stripSQL(s[2:]))
+		case !strings.HasPrefix(s, "-"):
+			parts = append(parts, stripSQL(s))
+		}
 	}
 
 	for stmt := range strings.SplitSeq(strings.Join(parts, ";"), ";") {
@@ -428,6 +467,60 @@ func (c *checker) sql(k *call) error {
 	}
 
 	return nil
+}
+
+// stripSQL removes SQL line comments (-- ...), block comments (/* ... */,
+// supporting nesting), and single-quoted string literal contents ('...' with
+// '' escapes) so comments cannot disguise destructive keywords or hide a
+// missing WHERE, and string literals do not trigger false positives.
+func stripSQL(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+
+	for i := 0; i < len(s); {
+		switch {
+		case s[i] == '\'':
+			b.WriteString("''")
+			i++
+			for i < len(s) {
+				if s[i] == '\'' {
+					i++
+					if i < len(s) && s[i] == '\'' {
+						i++
+						continue
+					}
+					break
+				}
+				i++
+			}
+		case s[i] == '-' && i+1 < len(s) && s[i+1] == '-':
+			b.WriteByte(' ')
+			i += 2
+			for i < len(s) && s[i] != '\n' {
+				i++
+			}
+		case s[i] == '/' && i+1 < len(s) && s[i+1] == '*':
+			b.WriteByte(' ')
+			i += 2
+			depth := 1
+			for i < len(s) && depth > 0 {
+				if s[i] == '/' && i+1 < len(s) && s[i+1] == '*' {
+					depth++
+					i += 2
+				} else if s[i] == '*' && i+1 < len(s) && s[i+1] == '/' {
+					depth--
+					i += 2
+				} else {
+					i++
+				}
+			}
+		default:
+			b.WriteByte(s[i])
+			i++
+		}
+	}
+
+	return b.String()
 }
 
 // sqlHarm names what one statement does that deletes data, or returns "".

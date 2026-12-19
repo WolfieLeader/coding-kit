@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -92,6 +92,15 @@ function toParsed(input: SemverTuple | ParsedSemver): ParsedSemver {
   return input as ParsedSemver;
 }
 
+function extractComparatorTarget(comp: string): ParsedSemver | undefined {
+  const trimmed = comp.trim();
+  if (trimmed === "*" || trimmed === "x" || trimmed === "X" || trimmed === "") {
+    return undefined;
+  }
+  const stripped = trimmed.replace(/^(?:>=|<=|>|<|\^|~|=)/, "");
+  return parseSemver(stripped);
+}
+
 /**
  * Evaluate whether a concrete version satisfies a single npm comparator
  * (`>=`, `>`, `<=`, `<`, `^`, `~`, `=`, x-range, or exact).
@@ -116,7 +125,15 @@ function satisfiesComparator(version: ParsedSemver, comp: string): boolean {
   }
   if (trimmed.startsWith(">")) {
     const target = parseSemver(trimmed.slice(1));
-    return target !== undefined && compareParsedSemver(version, target) > 0;
+    if (target === undefined) return false;
+    // Per npm node-semver: `>1` means `>=2.0.0`, and `>1.2` means `>=1.3.0`.
+    if (!target.hasMinor) {
+      return version.major >= target.major + 1;
+    }
+    if (!target.hasPatch) {
+      return version.major > target.major || (version.major === target.major && version.minor >= target.minor + 1);
+    }
+    return compareParsedSemver(version, target) > 0;
   }
   if (trimmed.startsWith("<")) {
     const target = parseSemver(trimmed.slice(1));
@@ -145,15 +162,39 @@ function satisfiesComparator(version: ParsedSemver, comp: string): boolean {
 }
 
 /**
+ * Per npm `node-semver` semantics, a prerelease version ONLY matches a comparator set if at
+ * least one comparator in that set specifies a prerelease on the exact same `[major, minor, patch]`.
+ */
+function prereleaseAllowedBySet(version: ParsedSemver, comparators: readonly string[]): boolean {
+  if (version.prerelease === undefined) {
+    return true;
+  }
+  return comparators.some((comp) => {
+    const target = extractComparatorTarget(comp);
+    return (
+      target !== undefined &&
+      target.prerelease !== undefined &&
+      target.major === version.major &&
+      target.minor === version.minor &&
+      target.patch === version.patch
+    );
+  });
+}
+
+/**
  * Check whether `version` satisfies an npm semver range (supporting `||`, hyphen ranges
- * `a - b`, operator whitespace `>= 1.0.0`, x-ranges `18.x`, and prerelease comparisons).
+ * `a - b`, operator whitespace `>= 1.0.0`, x-ranges `18.x`, partial `>` bounds, and
+ * strict npm prerelease opt-in rules).
  */
 export function satisfiesRange(version: SemverTuple | string, range: string): boolean {
   const parsedVersion = typeof version === "string" ? parseSemver(version) : toParsed(version);
   if (parsedVersion === undefined) {
     return false;
   }
-  const alternatives = range.split("||").map((part) => part.trim()).filter(Boolean);
+  const alternatives = range
+    .split("||")
+    .map((part) => part.trim())
+    .filter(Boolean);
   if (alternatives.length === 0) {
     return false;
   }
@@ -161,23 +202,92 @@ export function satisfiesRange(version: SemverTuple | string, range: string): bo
     // Expand npm hyphen ranges: `1.2.3 - 2.3.4` => `>=1.2.3 <=2.3.4`.
     const hyphen = /^(\S+)\s+-\s+(\S+)$/.exec(alt);
     if (hyphen?.[1] !== undefined && hyphen[2] !== undefined) {
+      const comps = [`>=${hyphen[1]}`, `<=${hyphen[2]}`];
       return (
-        satisfiesComparator(parsedVersion, `>=${hyphen[1]}`) &&
-        satisfiesComparator(parsedVersion, `<=${hyphen[2]}`)
+        prereleaseAllowedBySet(parsedVersion, comps) &&
+        comps.every((comp) => satisfiesComparator(parsedVersion, comp))
       );
     }
     // Collapse operator whitespace (`>= 18.0.0` => `>=18.0.0`) before splitting on spaces.
     const normalized = alt.replace(/([<>]=?|[~^=])\s+/g, "$1");
     const comparators = normalized.split(/\s+/).filter(Boolean);
-    return comparators.every((comp) => satisfiesComparator(parsedVersion, comp));
+    return (
+      prereleaseAllowedBySet(parsedVersion, comparators) &&
+      comparators.every((comp) => satisfiesComparator(parsedVersion, comp))
+    );
   });
 }
 
 /**
- * Ensure every `peerDependencies` range is satisfied by the package's own `devDependencies`
- * (or `dependencies`) version so published peer ranges never drift from what tests actually run.
+ * Extract resolved concrete package versions for a workspace importer from `pnpm-lock.yaml`
+ * (e.g. `packages/coding-kit` or `.`) so `catalog:` and caret ranges are checked against the
+ * actual locked version installed in `node_modules`.
  */
-export function checkPeerRanges(manifest: PackageManifest): readonly string[] {
+export function parsePnpmLockResolvedVersions(
+  lockfileContent: string,
+  importerKey: string,
+): Record<string, string> {
+  const resolved: Record<string, string> = {};
+  const lines = lockfileContent.split("\n");
+  let inImporters = false;
+  let inTargetImporter = false;
+  let inDepSection = false;
+  let currentPkg: string | undefined;
+
+  for (const line of lines) {
+    if (/^importers:\s*$/.test(line)) {
+      inImporters = true;
+      continue;
+    }
+    if (inImporters && /^\S/.test(line)) {
+      break;
+    }
+    if (!inImporters) continue;
+
+    const importerMatch = /^  (['"]?)([^\s:'"]+)\1:\s*$/.exec(line);
+    if (importerMatch?.[2] !== undefined) {
+      inTargetImporter = importerMatch[2] === importerKey;
+      inDepSection = false;
+      currentPkg = undefined;
+      continue;
+    }
+    if (!inTargetImporter) continue;
+
+    const sectionMatch = /^    (dependencies|devDependencies|optionalDependencies):\s*$/.exec(line);
+    if (sectionMatch !== null) {
+      inDepSection = true;
+      currentPkg = undefined;
+      continue;
+    }
+    if (/^    \S/.test(line)) {
+      inDepSection = false;
+      currentPkg = undefined;
+      continue;
+    }
+    if (!inDepSection) continue;
+
+    const pkgMatch = /^      (['"]?)([^\s:'"]+)\1:\s*$/.exec(line);
+    if (pkgMatch?.[2] !== undefined) {
+      currentPkg = pkgMatch[2];
+      continue;
+    }
+    const verMatch = /^        version:\s*['"]?([^'"\s(]+)/.exec(line);
+    if (currentPkg !== undefined && verMatch?.[1] !== undefined) {
+      resolved[currentPkg] = verMatch[1];
+    }
+  }
+  return resolved;
+}
+
+/**
+ * Ensure every `peerDependencies` range is satisfied by the package's resolved (locked) or
+ * declared `devDependencies` / `dependencies` version so published peer ranges never drift
+ * from what tests actually run.
+ */
+export function checkPeerRanges(
+  manifest: PackageManifest,
+  resolvedVersions: Readonly<Record<string, string>> = {},
+): readonly string[] {
   const violations: string[] = [];
   const peers = manifest.peerDependencies ?? {};
   const installed = {
@@ -193,7 +303,24 @@ export function checkPeerRanges(manifest: PackageManifest): readonly string[] {
       );
       continue;
     }
+
+    const lockedVersion = resolvedVersions[pkg];
+    if (lockedVersion !== undefined) {
+      if (lockedVersion.startsWith("link:")) {
+        continue;
+      }
+      if (!satisfiesRange(lockedVersion, peerRange)) {
+        violations.push(
+          `peerDependency "${pkg}": "${peerRange}" does not match locked installed version "${lockedVersion}" (declared "${devSpec}")`,
+        );
+      }
+      continue;
+    }
+
     if (devSpec.startsWith("workspace:") || devSpec.startsWith("catalog:")) {
+      violations.push(
+        `peerDependency "${pkg}": "${peerRange}" uses "${devSpec}" without a resolved version from pnpm-lock.yaml`,
+      );
       continue;
     }
     const cleanedDev = devSpec.trim().replace(/^[~^=]/, "").trim();
@@ -214,10 +341,30 @@ export function checkPeerRanges(manifest: PackageManifest): readonly string[] {
   return violations;
 }
 
+function findLockfile(startDir: string): { readonly lockPath: string; readonly importerKey: string } | undefined {
+  let dir = path.resolve(startDir);
+  for (let depth = 0; depth < 8; depth += 1) {
+    const candidate = path.join(dir, "pnpm-lock.yaml");
+    if (existsSync(candidate)) {
+      const rel = path.relative(dir, path.resolve(startDir)).split(path.sep).join("/");
+      return { lockPath: candidate, importerKey: rel.length === 0 ? "." : rel };
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return undefined;
+}
+
 function main(): void {
   const target = process.argv[2] ?? "package.json";
   const manifest = JSON.parse(readFileSync(target, "utf8")) as PackageManifest;
-  const violations = checkPeerRanges(manifest);
+  const lockInfo = findLockfile(path.dirname(path.resolve(target)));
+  const resolved =
+    lockInfo !== undefined
+      ? parsePnpmLockResolvedVersions(readFileSync(lockInfo.lockPath, "utf8"), lockInfo.importerKey)
+      : {};
+  const violations = checkPeerRanges(manifest, resolved);
   if (violations.length > 0) {
     for (const v of violations) {
       console.error(`peer-ranges: ${v}`);

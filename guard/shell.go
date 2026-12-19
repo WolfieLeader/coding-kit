@@ -444,6 +444,7 @@ func (c *checker) assign(vars map[string]string, a *syntax.Assign, persistPidVar
 // decl checks export, declare, local, readonly, and typeset.
 func (c *checker) decl(s *syntax.Stmt, d *syntax.DeclClause) error {
 	flags, names := "", 0
+	var printed []string
 
 	for _, a := range d.Args {
 		if a.Naked && a.Name == nil && a.Value != nil {
@@ -455,6 +456,15 @@ func (c *checker) decl(s *syntax.Stmt, d *syntax.DeclClause) error {
 		}
 
 		names++
+		if a.Naked {
+			if a.Name != nil {
+				printed = append(printed, a.Name.Value)
+			} else if a.Value != nil {
+				if v, ok := c.literal(a.Value); ok {
+					printed = append(printed, v)
+				}
+			}
+		}
 
 		c.assign(c.st.vars, a, true)
 	}
@@ -469,6 +479,15 @@ func (c *checker) decl(s *syntax.Stmt, d *syntax.DeclClause) error {
 	lists, ok := map[string]string{"export": "p", "declare": "px", "typeset": "px"}[d.Variant.Value]
 	if ok && names == 0 && (flags == "" || strings.ContainsAny(flags, lists)) {
 		return deny(famSecrets, "%s "+everyVar, label)
+	}
+
+	// declare -p NAME / typeset -p NAME prints the value of NAME.
+	if ok && !c.quiet && strings.ContainsRune(flags, 'p') {
+		for _, name := range printed {
+			if _, set := c.st.vars[name]; !set && secretVar.MatchString(name) {
+				return deny(famSecrets, "%s prints $%s, a secret; use it without printing it, or print its length with ${#%s}", label, name, name)
+			}
+		}
 	}
 
 	return c.redirects(s, &call{dir: c.st.dir})
@@ -823,6 +842,9 @@ func (c *checker) unwrap(k *call) (*call, error) {
 	}
 
 	n := k.with(dropAssigns(rest, k))
+	if name == "npx" || name == "bunx" || name == "pnpx" || name == "uvx" {
+		n.argv = stripRunnerPkgVersion(n.argv)
+	}
 	if name == "xargs" {
 		// xargs adds the words it reads to the command, whose standard
 		// input is /dev/null (GNU xargs(1), -a).
@@ -835,18 +857,68 @@ func (c *checker) unwrap(k *call) (*call, error) {
 	return n, nil
 }
 
+// stripPkgVersion removes a trailing @<version> suffix from a package name
+// passed to a package runner (e.g. wrangler@latest -> wrangler,
+// @scope/pkg@1.2.3 -> @scope/pkg).
+func stripPkgVersion(s string) string {
+	if strings.HasPrefix(s, "@") {
+		slash := strings.IndexByte(s, '/')
+		if slash <= 0 || strings.IndexByte(s[slash+1:], '/') >= 0 {
+			return s
+		}
+		if at := strings.IndexByte(s[slash+1:], '@'); at > 0 {
+			return s[:slash+1+at]
+		}
+		return s
+	}
+
+	if strings.ContainsRune(s, '/') {
+		return s
+	}
+	if base, _, ok := strings.Cut(s, "@"); ok && base != "" {
+		return base
+	}
+
+	return s
+}
+
+func stripRunnerPkgVersion(argv []word) []word {
+	if len(argv) == 0 || !argv[0].known {
+		return argv
+	}
+
+	stripped := stripPkgVersion(argv[0].s)
+	if stripped == argv[0].s {
+		return argv
+	}
+
+	out := slices.Clone(argv)
+	out[0].s = stripped
+
+	return out
+}
+
 // runner returns the program a runner runs, or k.
 func runner(k *call, subs string) *call {
 	name, words := k.name(), strings.Fields(subs)
 	rest := skipOpts(k.args(), "-C --dir -F --filter --cwd")
+	pkgRunner := name == "pnpm" || name == "npm" || name == "yarn" || name == "bun"
 
 	if len(rest) > 0 && slices.Contains(words, rest[0].s) {
 		after := rest[1:]
 		if i := slices.IndexFunc(after, func(w word) bool { return strings.HasPrefix(w.s, "-") && slices.Contains(words, w.s) }); i >= 0 {
-			return k.with(after[i+1:])
+			argv := after[i+1:]
+			if pkgRunner {
+				argv = stripRunnerPkgVersion(argv)
+			}
+			return k.with(argv)
 		}
 
-		return k.with(skipOpts(after, "--package -p --with --python --from"))
+		argv := skipOpts(after, "--package -p --with --python --from")
+		if pkgRunner {
+			argv = stripRunnerPkgVersion(argv)
+		}
+		return k.with(argv)
 	}
 
 	// pnpm, yarn, and bun also run a package's program by name, with or

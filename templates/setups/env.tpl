@@ -1,7 +1,7 @@
 # Copy to `.env.tpl` (safe to commit — contains secret references, never raw values).
 # Run commands with blind secret injection so agents and shell histories never see plaintext values:
 #   op run --env-file=.env.tpl -- pnpm dev
-#   2password run --env-file=.env.tpl -- pnpm test:integration
+#   2password env run .env.tpl -- pnpm test:integration
 
 DATABASE_URL="op://dev-vault/app-postgres/connection-url"
 VALKEY_URL="op://dev-vault/app-valkey/connection-url"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditDiffIntegrity } from "./check-diff-integrity.ts";
+import { auditDiffIntegrity, auditJsonConfigWeakening } from "./check-diff-integrity.ts";
 
 describe("auditDiffIntegrity", () => {
   it("flags deleted tests, newly skipped tests, and weakened lint/tsconfig configs", () => {
@@ -33,7 +33,39 @@ describe("auditDiffIntegrity", () => {
       "skipped-test",
       "weakened-config",
       "weakened-config",
+      "weakened-config",
     ]);
+  });
+
+  it("catches removed assertions, .fails/.fixme/.todo, strictNullChecks:false, oxlint allow, and ignores comments", () => {
+    const tricks = [
+      "diff --git a/src/a.test.ts b/src/a.test.ts",
+      "@@ -1,3 +1,4 @@",
+      "-  expect(result).toBe(true);",
+      "+  // mention test.skip( in a comment should not flag",
+      "+  it.fails('flaky', () => {});",
+      "+  test.fixme('later', () => {});",
+      "+  it.todo('unfinished');",
+      "diff --git a/tsconfig.json b/tsconfig.json",
+      "@@ -1,1 +1,1 @@",
+      '+  "strictNullChecks": false,',
+      "diff --git a/.oxlintrc.json b/.oxlintrc.json",
+      "@@ -1,1 +1,1 @@",
+      '+  "no-eval": "allow",',
+    ].join("\n");
+
+    const findings = auditDiffIntegrity(tricks);
+    expect(findings.filter((f) => f.kind === "skipped-test")).toHaveLength(3);
+    expect(findings.filter((f) => f.kind === "deleted-assertions")).toHaveLength(1);
+    expect(findings.filter((f) => f.kind === "weakened-config")).toHaveLength(2);
+
+    const jsonFindings = auditJsonConfigWeakening(
+      "tsconfig.json",
+      { compilerOptions: { strict: true, strictNullChecks: true } },
+      { compilerOptions: { strict: true, strictNullChecks: false } },
+    );
+    expect(jsonFindings).toHaveLength(1);
+    expect(jsonFindings[0]?.detail).toContain("strictNullChecks");
   });
 
   it("allows normal test additions and strict config hardening", () => {

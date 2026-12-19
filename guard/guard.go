@@ -90,10 +90,10 @@ func Check(ctx context.Context, command string, opts Options) Verdict {
 	})
 }
 
-// CheckFile decides whether Claude Code's Read, NotebookRead, or Grep may
-// open path: none may open a secret file, and Grep may not pick secret
-// files with its glob. Other tools need no check: Edit and Write need a
-// Read of the file first.
+// CheckFile decides whether a file tool (Read, NotebookRead, Grep, Edit,
+// Write, MultiEdit, or NotebookEdit) may access path: read/search tools may
+// not open or glob secret files, and write tools may not modify protected
+// guard/hook/config/git paths or secret files.
 func CheckFile(ctx context.Context, tool, path, glob string, opts Options) Verdict {
 	return verdict(func() error { return newChecker(ctx, opts).fileTool(tool, path, glob) })
 }

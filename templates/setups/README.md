@@ -12,8 +12,9 @@ Every TypeScript file here compiles cleanly under strict TypeScript 7 (`tsrs --n
 | [`hono-service.ts`](hono-service.ts) | Hono 5 + Effect 4 bridge | Security headers, request timeout, structured error mapping, `/healthz` + `/readyz`, Effect 4 service adapter |
 | [`tanstack-start.ts`](tanstack-start.ts) | TanStack Start + Query + React 19 | Vite 8 plugin ordering with React Compiler & Tailwind 4, SSR `QueryClient` defaults |
 | [`valkey.ts`](valkey.ts) | Valkey (`@valkey/valkey-glide` / `redis` v6) | Bounded request timeout, key-prefix isolation, fail-open cache helper, graceful shutdown hook |
-| [`queues.ts`](queues.ts) | `pg-boss` / BullMQ 6 / Cloudflare Queues | Idempotent job-claim wrapper and per-message Cloudflare Queue batch processor with capped exponential backoff |
-| [`auth.ts`](auth.ts) | `scrypt` / `crypto.argon2` + `jose` v6 | Constant-time password & token comparison + strict `jose` `jwtVerify` contract |
-| [`otel-local.ts`](otel-local.ts) | Local OTLP trace exporter (`motel`) | Zero-Docker OTLP HTTP/JSON emitter with `AbortSignal.timeout` and secret-key sanitization |
-| [`env.tpl`](env.tpl) | Blind secret injection (`op://`) | Safe-to-commit secret reference template for `op run` / `2password` so agents never read `.env` values |
+| [`queues.ts`](queues.ts) | `pg-boss` / BullMQ 6 / Cloudflare Queues | Fenced-lease + durable-completion idempotent handler and per-message Cloudflare Queue batch processor |
+| [`auth.ts`](auth.ts) | `scrypt` / `crypto.argon2` + `jose` v6 | Dynamic-`maxmem` OWASP `scrypt`, constant-time comparison, and strict `jose` `jwtVerify` contract |
+| [`env.tpl`](env.tpl) | Blind secret injection (`op://`) | Safe-to-commit secret reference template for `op run` / `2password env run` so agents never read `.env` values |
 | [`kits/go/templates/service/main.go.tmpl`](../../kits/go/templates/service/main.go.tmpl) | Go 1.27 service | `net/http` `ServeMux`, explicit `slog`, `signal.NotifyContext`, bounded HTTP timeouts, `pgxpool` + `valkey-go` hooks |
+
+> **Observability / OTLP:** Use the official `@opentelemetry/exporter-trace-otlp-http` package (pointed at `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` for local `motel`) rather than maintaining a custom OTLP JSON encoder.

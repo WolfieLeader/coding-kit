@@ -59,7 +59,36 @@ describe("CLS layout-stability gate", () => {
     expect(events).toEqual(["init", "goto:/inbox:load", "theme-toggle", "read"]);
     expect(MOBILE_VIEWPORT).toEqual({ width: 390, height: 844 });
     expect(CLS_BUDGET).toBe(0.001);
+    expect(report.supported).toBe(true);
     expect(report.passed).toBe(false);
     expect(report.cls).toBe(0.0032);
+  });
+
+  it("computes W3C max session windows (1s gap / 5s cap) and fails closed on unsupported engines", () => {
+    // Two 0.0008 shifts separated by >1000ms belong to separate session windows -> max window = 0.0008 (passes 0.001).
+    const splitWindows = evaluateCls([
+      { value: 0.0008, hadRecentInput: false, startTime: 100 },
+      { value: 0.0008, hadRecentInput: false, startTime: 1_500 },
+    ]);
+    expect(splitWindows.cls).toBe(0.0008);
+    expect(splitWindows.passed).toBe(true);
+
+    // Shifts spanning >5000ms from window start split into a fresh window.
+    const cappedWindow = evaluateCls([
+      { value: 0.0004, hadRecentInput: false, startTime: 0 },
+      { value: 0.0004, hadRecentInput: false, startTime: 900 },
+      { value: 0.0004, hadRecentInput: false, startTime: 1_800 },
+      { value: 0.0004, hadRecentInput: false, startTime: 2_700 },
+      { value: 0.0004, hadRecentInput: false, startTime: 3_600 },
+      { value: 0.0004, hadRecentInput: false, startTime: 4_500 },
+      { value: 0.0009, hadRecentInput: false, startTime: 5_200 },
+    ]);
+    expect(cappedWindow.cls).toBe(0.0024);
+
+    // Unsupported engine (e.g. WebKit without layout-shift PerformanceObserver) must NOT pass silently.
+    const unsupported = evaluateCls({ supported: false, entries: [] });
+    expect(unsupported.supported).toBe(false);
+    expect(unsupported.passed).toBe(false);
+    expect(unsupported.summary).toContain("unsupported");
   });
 });

@@ -22,17 +22,17 @@ var ghBlocked = map[string][]string{
 }
 
 // ghAPIValues are the gh api options whose value is the next word
-// (gh api --help).
+// (gh api --help, plus global -R/--repo/-h).
 var ghAPIValues = []string{
 	"-X", "--method", "-f", "--raw-field", "-F", "--field", "--input", "-H", "--header", "-q", "--jq", "-t",
-	"--template", "--cache", "-p", "--preview", "--hostname",
+	"--template", "--cache", "-p", "--preview", "-h", "--hostname", "-R", "--repo",
 }
 
-// ghMutations are the GraphQL mutations that merge, move or delete a
+// ghMutations are the GraphQL mutations that merge, commit, move or delete a
 // branch, or change a repository or its rules
 // (docs.github.com/en/graphql/reference/mutations).
 var ghMutations = []string{
-	"mergePullRequest", "enablePullRequestAutoMerge", "updateRefs", "updateRef", "deleteRef", "BranchProtectionRule", "Ruleset",
+	"mergePullRequest", "mergeBranch", "createCommitOnBranch", "enablePullRequestAutoMerge", "updateRefs", "updateRef", "deleteRef", "BranchProtectionRule", "Ruleset",
 	"deleteRepository", "updateRepository", "archiveRepository",
 }
 
@@ -529,8 +529,11 @@ func ghEndpoint(method, p, fields string) error {
 
 	if strings.HasSuffix(p, "/merge") || strings.HasSuffix(p, "/merges") || strings.Contains(p, "/protection") ||
 		strings.Contains(p, "/rulesets") || strings.HasSuffix(p, "/dispatches") || strings.Contains(p, "/git/refs") ||
+		strings.Contains(p+"/", "/contents/") || strings.Contains(p+"/", "/releases/") ||
+		strings.Contains(p+"/", "/actions/secrets/") || strings.Contains(p+"/", "/actions/variables/") ||
+		strings.Contains(p+"/", "/deployments/") ||
 		len(segs) == 3 && segs[0] == "repos" && method == "PATCH" || strings.HasPrefix(p, "graphql ") {
-		return deny(famGitHub, "gh api %s %s merges, dispatches, moves a branch, or changes the repository's rules; ask the user to do it", method, p)
+		return deny(famGitHub, "gh api %s %s merges, dispatches, moves a branch, or changes the repository's rules, contents, releases, deployments, or secrets; ask the user to do it", method, p)
 	}
 
 	return nil

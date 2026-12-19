@@ -1,10 +1,12 @@
-name: Promote to Production
+name: Production Readiness Gate
 
 # Copy to .github/workflows/promote-prod.yml.
-# Fast-forward green-SHA promotion workflow:
-# - Promotes ONLY a commit SHA already reachable on `main` whose required Verify check succeeded.
+# Fast-forward green-SHA readiness gate (adapt by appending your deploy step at the end):
+# - Verifies a commit SHA already reachable on `main` whose required Verify check succeeded.
 # - Protected by a repository variable freeze switch (`PROD_DEPLOY_ENABLED == 'true'`) and a
-#   GitHub `production` environment (configure required reviewers in repository settings).
+#   GitHub `production` environment.
+# - IMPORTANT: In GitHub repository settings for the `production` environment, restrict
+#   deployment branches to `main` only and require human reviewers.
 on:
   workflow_dispatch:
     inputs:

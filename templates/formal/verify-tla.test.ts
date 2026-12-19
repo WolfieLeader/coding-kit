@@ -38,14 +38,17 @@ describe("verify-tla", () => {
     expect(res.output).toContain("tla-ts");
   });
 
-  it("model-checks lease-lock.tla.ts cleanly and catches a planted invariant violation", () => {
+  it("model-checks lease-lock.tla.ts and idempotent-queue.tla.ts cleanly and catches a planted invariant violation", () => {
     const tlc = resolveTlcCommand();
     expect(tlc?.kind).toBe("tla-ts");
     if (tlc === null) return;
 
     const formalDir = dirname(fileURLToPath(import.meta.url));
-    const good = runTlcSpec(tlc, join(formalDir, "lease-lock.tla.ts"));
-    expect(good.ok, good.output).toBe(true);
+    const leaseResult = runTlcSpec(tlc, join(formalDir, "lease-lock.tla.ts"));
+    expect(leaseResult.ok, leaseResult.output).toBe(true);
+
+    const queueResult = runTlcSpec(tlc, join(formalDir, "idempotent-queue.tla.ts"));
+    expect(queueResult.ok, queueResult.output).toBe(true);
 
     const dir = mkdtempSync(join(tmpdir(), "coding-kit-tla-bug-"));
     try {

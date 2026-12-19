@@ -187,17 +187,33 @@ type ExtractedComment = {
   readonly text: string;
 };
 
+const REGEX_PRECEDING_KEYWORDS = new Set([
+  "return",
+  "case",
+  "throw",
+  "typeof",
+  "void",
+  "delete",
+  "in",
+  "instanceof",
+  "new",
+  "yield",
+  "await",
+  "of",
+  "else",
+  "do",
+]);
+
 /**
- * Extract JS/TS comments while skipping string and template literals (including nested
- * `${...}` template expressions) so test fixtures or error messages containing sample disable
- * comments do not false-positive, while multi-line block disables and comments inside template
- * interpolations are still caught. Single- and double-quoted strings terminate on unescaped
- * newlines so a JSX apostrophe (`Don't`) or regex (`/'/`) can never desynchronize scanning to EOF.
+ * Extract JS/TS comments while skipping string literals, regex literals, and template literals
+ * (including nested `${...}` template expressions) so test fixtures, regexes like `/\`/`, or
+ * error messages cannot desynchronize scanning or hide locked disable directives.
  */
 function extractComments(content: string): readonly ExtractedComment[] {
   const comments: ExtractedComment[] = [];
   let line = 1;
   let i = 0;
+  let canStartRegex = true;
   // Stack of open brace depths for active `${ ... }` template interpolations.
   const templateBraceDepths: number[] = [];
 
@@ -216,10 +232,12 @@ function extractComments(content: string): readonly ExtractedComment[] {
       }
       if (cur === "`") {
         i += 1;
+        canStartRegex = false;
         return;
       }
       if (cur === "$" && content[i + 1] === "{") {
         templateBraceDepths.push(0);
+        canStartRegex = true;
         i += 2;
         return;
       }
@@ -237,10 +255,16 @@ function extractComments(content: string): readonly ExtractedComment[] {
       continue;
     }
 
+    if (ch === " " || ch === "\t" || ch === "\r") {
+      i += 1;
+      continue;
+    }
+
     if (templateBraceDepths.length > 0) {
       if (ch === "{") {
         const top = templateBraceDepths[templateBraceDepths.length - 1] ?? 0;
         templateBraceDepths[templateBraceDepths.length - 1] = top + 1;
+        canStartRegex = true;
         i += 1;
         continue;
       }
@@ -253,13 +277,14 @@ function extractComments(content: string): readonly ExtractedComment[] {
           continue;
         }
         templateBraceDepths[templateBraceDepths.length - 1] = top - 1;
+        canStartRegex = true;
         i += 1;
         continue;
       }
     }
 
     // Single- and double-quoted JS strings cannot span unescaped newlines; stopping on `\n`
-    // prevents JSX apostrophes or regex literals containing quotes from swallowing later lines.
+    // prevents JSX apostrophes from swallowing later lines.
     if (ch === "'" || ch === '"') {
       const quote = ch;
       i += 1;
@@ -279,6 +304,7 @@ function extractComments(content: string): readonly ExtractedComment[] {
         }
         i += 1;
       }
+      canStartRegex = false;
       continue;
     }
 
@@ -312,6 +338,64 @@ function extractComments(content: string): readonly ExtractedComment[] {
       continue;
     }
 
+    // Regex literal: `/pattern/flags` cannot span an unescaped newline; track `[...]` classes
+    // so `/\`/` or `/[/"']/` never enters template or string scanning mode.
+    if (ch === "/" && canStartRegex && next !== "/" && next !== "*") {
+      i += 1;
+      let inCharClass = false;
+      while (i < content.length) {
+        const cur = content[i];
+        if (cur === "\\") {
+          i += 2;
+          continue;
+        }
+        if (cur === "\n") {
+          break;
+        }
+        if (cur === "[") {
+          inCharClass = true;
+          i += 1;
+          continue;
+        }
+        if (cur === "]" && inCharClass) {
+          inCharClass = false;
+          i += 1;
+          continue;
+        }
+        if (cur === "/" && !inCharClass) {
+          i += 1;
+          while (i < content.length && /[a-z]/i.test(content[i] ?? "")) {
+            i += 1;
+          }
+          break;
+        }
+        i += 1;
+      }
+      canStartRegex = false;
+      continue;
+    }
+
+    if (ch !== undefined && /[A-Za-z_$]/.test(ch)) {
+      const start = i;
+      i += 1;
+      while (i < content.length && /[A-Za-z0-9_$]/.test(content[i] ?? "")) {
+        i += 1;
+      }
+      const word = content.slice(start, i);
+      canStartRegex = REGEX_PRECEDING_KEYWORDS.has(word);
+      continue;
+    }
+
+    if (ch !== undefined && /[0-9]/.test(ch)) {
+      i += 1;
+      while (i < content.length && /[0-9a-fA-FxXoObBn._]/.test(content[i] ?? "")) {
+        i += 1;
+      }
+      canStartRegex = false;
+      continue;
+    }
+
+    canStartRegex = ch !== ")" && ch !== "]" && ch !== "}";
     i += 1;
   }
 
@@ -373,6 +457,30 @@ function warnOnToolVersionDrift(quiet: boolean): void {
       console.warn(warning);
     }
   }
+}
+
+export function selectStepsByPart<T extends { readonly name: string }>(
+  steps: readonly T[],
+  part: string | undefined,
+): { readonly matched: readonly T[]; readonly error?: string } {
+  if (part === undefined) {
+    return { matched: steps };
+  }
+  const wanted = new Set(
+    part
+      .split(",")
+      .map((item) => item.trim().toLowerCase())
+      .filter((item) => item.length > 0),
+  );
+  const matched = steps.filter((step) => wanted.has(step.name.toLowerCase()));
+  if (matched.length === 0) {
+    const available = steps.map((step) => step.name).join(", ") || "(none)";
+    return {
+      matched: [],
+      error: `verify: --part "${part}" matched 0 steps (available: ${available})`,
+    };
+  }
+  return { matched };
 }
 
 function runStep(step: Step, quiet: boolean, stepEnv: NodeJS.ProcessEnv): boolean {
@@ -599,14 +707,13 @@ async function main(): Promise<void> {
   }
 
   const stepEnv = buildStepEnv(process.env, options);
-  const allSteps = buildSteps(options);
-  const steps = allSteps.filter((step) => {
-    if (options.fast && step.heavy === true) return false;
-    if (options.part !== undefined && !step.name.toLowerCase().includes(options.part.toLowerCase())) {
-      return false;
-    }
-    return true;
-  });
+  const allSteps = buildSteps(options).filter((step) => !(options.fast && step.heavy === true));
+  const selection = selectStepsByPart(allSteps, options.part);
+  if (selection.error !== undefined) {
+    console.error(selection.error);
+    process.exit(2);
+  }
+  const steps = selection.matched;
   const lightSteps = steps.filter((step) => step.heavy !== true);
   const heavySteps = steps.filter((step) => step.heavy === true);
 

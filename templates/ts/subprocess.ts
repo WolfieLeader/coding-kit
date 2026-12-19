@@ -9,12 +9,13 @@ export type ProcessScopeOptions = {
 };
 
 /**
- * Enrolled child-process scope ensuring every spawned subprocess is terminated cleanly
- * on scope disposal or parent `SIGINT`/`SIGTERM` — preventing orphaned dev servers,
- * database proxies, or test runners.
+ * Enrolled child-process scope ensuring every spawned subprocess — including any grandchildren
+ * spawned inside its process group on POSIX — is terminated cleanly on scope disposal or parent
+ * `SIGINT`/`SIGTERM`.
  */
 export class ProcessScope {
   readonly #children = new Set<ChildProcess>();
+  readonly #detachedChildren = new WeakSet<ChildProcess>();
   readonly #graceMs: number;
   readonly #onSigInt: () => void;
   readonly #onSigTerm: () => void;
@@ -47,8 +48,8 @@ export class ProcessScope {
   }
 
   /**
-   * Spawn a child process without a shell (`shell: false` always enforced) and enroll it
-   * in this scope for automatic teardown.
+   * Spawn a child process without a shell (`shell: false` always enforced) in its own POSIX
+   * process group (`detached: true` on non-Windows) and enroll it in this scope for teardown.
    */
   spawn(
     command: string,
@@ -59,11 +60,16 @@ export class ProcessScope {
       throw new Error("ProcessScope has already been disposed");
     }
 
+    const useProcessGroup = options.detached ?? process.platform !== "win32";
     const child = spawn(command, [...args], {
       ...options,
+      detached: useProcessGroup,
       shell: false,
     });
     this.#children.add(child);
+    if (useProcessGroup) {
+      this.#detachedChildren.add(child);
+    }
 
     const untrack = () => {
       this.#children.delete(child);
@@ -75,8 +81,8 @@ export class ProcessScope {
   }
 
   /**
-   * Gracefully terminate every enrolled child (`SIGTERM`, then `SIGKILL` after `graceMs`).
-   * Safe to call multiple times.
+   * Gracefully terminate every enrolled child and its process group (`SIGTERM`, then `SIGKILL`
+   * after `graceMs`). Safe to call multiple times.
    */
   async dispose(): Promise<void> {
     if (this.#disposed) {
@@ -90,7 +96,9 @@ export class ProcessScope {
 
     const live = [...this.#children];
     this.#children.clear();
-    await Promise.all(live.map((child) => terminateChild(child, this.#graceMs)));
+    await Promise.all(
+      live.map((child) => terminateChild(child, this.#graceMs, this.#detachedChildren.has(child))),
+    );
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
@@ -98,7 +106,19 @@ export class ProcessScope {
   }
 }
 
-async function terminateChild(child: ChildProcess, graceMs: number): Promise<void> {
+function signalChildOrGroup(child: ChildProcess, signal: NodeJS.Signals, isProcessGroup: boolean): void {
+  if (isProcessGroup && process.platform !== "win32" && child.pid !== undefined) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      // Fall through to direct child kill if the group already exited or is unsupported.
+    }
+  }
+  child.kill(signal);
+}
+
+async function terminateChild(child: ChildProcess, graceMs: number, isProcessGroup: boolean): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) {
     return;
   }
@@ -119,7 +139,7 @@ async function terminateChild(child: ChildProcess, graceMs: number): Promise<voi
     child.once("error", finish);
 
     try {
-      child.kill("SIGTERM");
+      signalChildOrGroup(child, "SIGTERM", isProcessGroup);
     } catch {
       finish();
       return;
@@ -128,7 +148,7 @@ async function terminateChild(child: ChildProcess, graceMs: number): Promise<voi
     killTimer = setTimeout(() => {
       if (child.exitCode === null && child.signalCode === null) {
         try {
-          child.kill("SIGKILL");
+          signalChildOrGroup(child, "SIGKILL", isProcessGroup);
         } catch {
           // Process already exited between the check and kill().
         }

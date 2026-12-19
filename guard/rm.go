@@ -1,7 +1,9 @@
 package guard
 
 import (
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -61,12 +63,36 @@ func (c *checker) find(k *call) error {
 	return nil
 }
 
+var (
+	findSampleNames = []string{"main.go", "README.md", "index.ts", "Makefile", "package.json"}
+	findSamplePaths = []string{"./src/main.go", "./README.md", "./docs/guide.txt", "./Makefile", "./package.json"}
+	findNoArgTests  = []string{"-empty"}
+)
+
 // findExpr checks the commands of find's -exec, -execdir, -ok, and -okdir,
 // and reports whether a test narrows which files the expression picks.
 func (c *checker) findExpr(k *call, roots, expr []word) (narrowed bool, err error) {
 	for j := 0; j < len(expr); j++ {
 		s := expr[j].s
-		narrowed = narrowed || slices.Contains(findNarrows, s) && (j+1 >= len(expr) || expr[j+1].s != "*")
+
+		if s == "-o" || s == "-or" {
+			narrowed = false
+
+			continue
+		}
+
+		if slices.Contains(findNarrows, s) {
+			if slices.Contains(findNoArgTests, s) {
+				narrowed = true
+			} else if j+1 < len(expr) {
+				if !isFindMatchAll(s, expr[j+1]) {
+					narrowed = true
+				}
+				j++
+			}
+
+			continue
+		}
 
 		if !slices.Contains([]string{"-exec", "-execdir", "-ok", "-okdir"}, s) {
 			continue
@@ -85,6 +111,110 @@ func (c *checker) findExpr(k *call, roots, expr []word) (narrowed bool, err erro
 	}
 
 	return narrowed, nil
+}
+
+// isFindMatchAll reports whether a find name/path/regex predicate argument
+// matches essentially every file (such as '*', '?*', '**', './*', or '.*'),
+// or is an unknown expansion that could be one.
+func isFindMatchAll(pred string, w word) bool {
+	if !w.known {
+		return true
+	}
+
+	pat := w.s
+	switch pred {
+	case "-name", "-iname":
+		if strings.Contains(pat, "*") && strings.Trim(pat, "*?") == "" {
+			return true
+		}
+
+		p := strings.ReplaceAll(pat, "[!", "[^")
+		if pred == "-iname" {
+			p = strings.ToLower(p)
+		}
+
+		for _, sample := range findSampleNames {
+			if pred == "-iname" {
+				sample = strings.ToLower(sample)
+			}
+			if ok, err := path.Match(p, sample); err != nil || !ok {
+				return false
+			}
+		}
+
+		return true
+
+	case "-path", "-ipath", "-wholename", "-iwholename":
+		if strings.Contains(pat, "*") && strings.Trim(strings.TrimPrefix(pat, "./"), "*?/") == "" {
+			return true
+		}
+
+		re := findPathGlobRegex(pat, pred == "-ipath" || pred == "-iwholename")
+		if re == nil {
+			return false
+		}
+
+		for _, sample := range findSamplePaths {
+			if !re.MatchString(sample) && !re.MatchString(strings.TrimPrefix(sample, "./")) {
+				return false
+			}
+		}
+
+		return true
+
+	case "-regex", "-iregex":
+		prefix := ""
+		if pred == "-iregex" {
+			prefix = "(?i)"
+		}
+		re, err := regexp.Compile(prefix + "^(?:" + pat + ")$")
+		if err != nil {
+			return false
+		}
+
+		for _, sample := range findSamplePaths {
+			if !re.MatchString(sample) {
+				return false
+			}
+		}
+
+		return true
+	}
+
+	return false
+}
+
+// findPathGlobRegex converts a find -path/-wholename glob (where '*' crosses '/')
+// into an anchored regular expression.
+func findPathGlobRegex(pat string, nocase bool) *regexp.Regexp {
+	var b strings.Builder
+	if nocase {
+		b.WriteString("(?i)")
+	}
+	b.WriteString("^")
+	for i := 0; i < len(pat); i++ {
+		switch pat[i] {
+		case '*':
+			b.WriteString(".*")
+		case '?':
+			b.WriteString(".")
+		case '\\':
+			if i+1 < len(pat) {
+				i++
+				b.WriteString(regexp.QuoteMeta(pat[i : i+1]))
+			}
+		default:
+			b.WriteString(regexp.QuoteMeta(pat[i : i+1]))
+		}
+	}
+	b.WriteString("$")
+
+	re, err := regexp.Compile(b.String())
+	if err != nil {
+		return nil
+	}
+
+	return re
 }
 
 // findExec checks the command of an -exec action. With no test before it,
@@ -202,15 +332,20 @@ func agentDir(w word) bool {
 
 // writes checks the files a program writes or deletes: rm, mv, cp, ln,
 // tee, sponge, sed -i, perl -i, yq -i, chmod, truncate, install, dd of=,
-// and git rm and mv.
+// curl -o/--output, wget -O/-P, rsync, and git rm and mv.
 func (c *checker) writes(k *call) error {
 	a := k.args()
 
 	var targets []word
 
 	switch k.name() {
-	case "rm", "rimraf", "mv", "tee", "sponge", "chmod", "unlink":
+	case "rm", "rimraf", "tee", "sponge", "chmod", "unlink":
 		targets = operands(a, "")
+	case "mv":
+		srcs, dsts := copies(k)
+		targets = append(targets, operands(a, "-S --suffix -t --target-directory")...)
+		targets = append(targets, srcs...)
+		targets = append(targets, dsts...)
 	case "truncate":
 		targets = operands(a, "-s --size -r --reference")
 	case "cp", "ln", "install":
@@ -237,13 +372,176 @@ func (c *checker) writes(k *call) error {
 				targets = append(targets, word{s: v, known: w.known})
 			}
 		}
+	case "curl":
+		targets = curlOutputs(a)
+	case "wget":
+		targets = wgetOutputs(a)
+	case "rsync":
+		targets = rsyncTargets(a)
 	}
 
 	return c.wrote(k.name(), k.dir, targets)
 }
 
+// curlShortValFlags are curl short flags that consume an argument.
+const curlShortValFlags = "AabcDdEeFgHhmKoprTtuUwXx"
+
+// curlOutputs extracts output paths written by curl (-o/--output, clustered
+// short flags like -so/-fsSLo, and -O/--remote-name in the working directory).
+func curlOutputs(a []word) []word {
+	var out []word
+	remoteName := false
+
+	for i := 0; i < len(a); i++ {
+		s := a[i].s
+		if s == "--" {
+			break
+		}
+
+		switch {
+		case s == "-o" || s == "--output":
+			if i+1 < len(a) {
+				i++
+				out = append(out, a[i])
+			}
+		case strings.HasPrefix(s, "--output="):
+			out = append(out, word{s: strings.TrimPrefix(s, "--output="), known: a[i].known})
+		case s == "--remote-name" || s == "--remote-name-all":
+			remoteName = true
+		case len(s) > 1 && s[0] == '-' && s[1] != '-':
+			for j := 1; j < len(s); j++ {
+				ch := s[j]
+				if ch == 'O' {
+					remoteName = true
+					continue
+				}
+				if ch == 'o' {
+					if j+1 < len(s) {
+						out = append(out, word{s: strings.TrimPrefix(s[j+1:], "="), known: a[i].known})
+					} else if i+1 < len(a) {
+						i++
+						out = append(out, a[i])
+					}
+					break
+				}
+				if strings.ContainsRune(curlShortValFlags, rune(ch)) {
+					if j+1 == len(s) && i+1 < len(a) {
+						i++
+					}
+					break
+				}
+			}
+		}
+	}
+
+	if remoteName {
+		out = append(out, word{s: ".", known: true})
+	}
+
+	return out
+}
+
+// wgetOutputs extracts output paths written by wget (-O/--output-document,
+// -P/--directory-prefix, and default working-directory download).
+func wgetOutputs(a []word) []word {
+	var out []word
+	hasOutDoc := false
+
+	for i := 0; i < len(a); i++ {
+		s := a[i].s
+		if s == "--" {
+			break
+		}
+
+		switch {
+		case s == "-O" || s == "--output-document":
+			hasOutDoc = true
+			if i+1 < len(a) {
+				i++
+				if a[i].s != "-" {
+					out = append(out, a[i])
+				}
+			}
+		case strings.HasPrefix(s, "--output-document="):
+			hasOutDoc = true
+			if v := strings.TrimPrefix(s, "--output-document="); v != "-" {
+				out = append(out, word{s: v, known: a[i].known})
+			}
+		case s == "-P" || s == "--directory-prefix":
+			if i+1 < len(a) {
+				i++
+				out = append(out, a[i])
+			}
+		case strings.HasPrefix(s, "--directory-prefix="):
+			out = append(out, word{s: strings.TrimPrefix(s, "--directory-prefix="), known: a[i].known})
+		case len(s) > 1 && s[0] == '-' && s[1] != '-':
+			for j := 1; j < len(s); j++ {
+				ch := s[j]
+				if ch == 'O' || ch == 'P' {
+					if ch == 'O' {
+						hasOutDoc = true
+					}
+					var target word
+					if j+1 < len(s) {
+						target = word{s: strings.TrimPrefix(s[j+1:], "="), known: a[i].known}
+					} else if i+1 < len(a) {
+						i++
+						target = a[i]
+					}
+					if ch != 'O' || target.s != "-" {
+						out = append(out, target)
+					}
+					break
+				}
+			}
+		}
+	}
+
+	if !hasOutDoc {
+		out = append(out, word{s: ".", known: true})
+	}
+
+	return out
+}
+
+const rsyncValues = "-e --rsh --exclude --exclude-from --include --include-from -f --filter --bwlimit --chmod --chown " +
+	"--log-file --files-from --compare-dest --copy-dest --link-dest --backup-dir --suffix -T --temp-dir " +
+	"--out-format --max-size --min-size --timeout --contimeout --address --port --sockopts --password-file"
+
+// isRemoteSpec reports whether s looks like an scp/rsync remote target (host:path).
+func isRemoteSpec(s string) bool {
+	colon := strings.IndexByte(s, ':')
+	if colon <= 0 {
+		return false
+	}
+	slash := strings.IndexByte(s, '/')
+
+	return slash < 0 || colon < slash
+}
+
+func rsyncTargets(a []word) []word {
+	ops := operands(a, rsyncValues)
+	if len(ops) < 2 {
+		return nil
+	}
+
+	var out []word
+	if dst := ops[len(ops)-1]; !isRemoteSpec(dst.s) {
+		out = append(out, dst)
+	}
+	if hasWord(a, "--remove-source-files") {
+		for _, src := range ops[:len(ops)-1] {
+			if !isRemoteSpec(src.s) {
+				out = append(out, src)
+			}
+		}
+	}
+
+	return out
+}
+
 // wrote blocks writes to the guard's binary, the settings that run it,
-// and the repository's git hooks.
+// protected guard/hook/config directories, and the repository's git metadata.
 func (c *checker) wrote(by, dir string, targets []word) error {
 	for _, t := range targets {
 		// written notes each file, "" for one the guard cannot name.
@@ -255,18 +553,30 @@ func (c *checker) wrote(by, dir string, targets []word) error {
 
 		c.written = append(c.written, abs(dir, t.s))
 
-		p := abs(dir, t.s)
-		if p == "" {
-			p = "/" + filepath.Clean(t.s)
+		if err := c.checkProtectedWrite(by, dir, t.s, t.s); err != nil {
+			return err
 		}
+	}
 
-		if why := c.protected(p); why != "" {
-			return deny(famSelf, "%s writes %s, %s; ask the user to change it", by, t.s, why)
-		}
+	return nil
+}
 
-		if strings.Contains(p+"/", "/.git/hooks/") {
-			return deny(famGit, "%s writes %s, a git hook that runs on every commit or push; ask the user to change the hooks", by, t.s)
+// checkProtectedWrite blocks writing to the guard binary, .git/hooks/**,
+// .git/**, .githooks/**, .claude/**, .codex/**, or guard/**.
+func (c *checker) checkProtectedWrite(by, dir, shown, target string) error {
+	p := abs(dir, target)
+	if p == "" {
+		p = "/" + filepath.Clean(target)
+	}
+
+	for _, x := range []string{p, realPath(p)} {
+		if strings.Contains(x+"/", "/.git/hooks/") {
+			return deny(famGit, "%s writes %s, a git hook that runs on every commit or push; ask the user to change the hooks", by, shown)
 		}
+	}
+
+	if why := c.protected(p); why != "" {
+		return deny(famSelf, "%s writes %s, %s; ask the user to change it", by, shown, why)
 	}
 
 	return nil
@@ -282,8 +592,39 @@ func (c *checker) protected(p string) string {
 			return "Claude Code settings that run the guard"
 		case strings.HasSuffix(x, "/.codex/config.toml"), strings.HasSuffix(x, "/.codex/hooks.json"):
 			return "Codex settings that run the guard"
+		case strings.Contains(x+"/", "/.claude/"):
+			return "a protected .claude configuration path"
+		case strings.Contains(x+"/", "/.codex/"):
+			return "a protected .codex configuration path"
+		case strings.Contains(x+"/", "/.githooks/"):
+			return "a protected .githooks path"
+		case strings.Contains(x+"/", "/.git/"):
+			return "a protected .git repository metadata path"
+		case c.isGuardDir(x):
+			return "a protected guard module path"
 		}
 	}
 
 	return ""
+}
+
+// isGuardDir reports whether x is the repository-top (or start-dir) guard/ directory
+// or a file inside it, avoiding false positives on nested paths like src/guard/.
+func (c *checker) isGuardDir(x string) bool {
+	if c.start != "" {
+		if within(x, filepath.Join(c.start, "guard")) {
+			return true
+		}
+		if r, ok := findRepo(c.start); ok && within(x, filepath.Join(r.top, "guard")) {
+			return true
+		}
+	} else if within(x, "/guard") {
+		return true
+	}
+
+	if r, ok := findRepo(filepath.Dir(x)); ok && within(x, filepath.Join(r.top, "guard")) {
+		return true
+	}
+
+	return false
 }

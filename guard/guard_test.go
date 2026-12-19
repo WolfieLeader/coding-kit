@@ -247,6 +247,12 @@ var justified = map[string]string{
 	// tables and columns.
 	"rails db:rollback":                       "rails db:rollback",
 	"kill $(lsof -t -iTCP:3000 -sTCP:LISTEN)": "PIDs from a process search",
+
+	// Protected configuration and repository metadata paths (.claude/**, .git/**).
+	"mkdir -p .claude/skills/deploy && cat > .claude/skills/deploy/SKILL.md <<'EOF'\n---\nname: deploy\ndescription: Deploy the preview\n---\nRun pnpm build.\nEOF": "protected .claude configuration path",
+	"cat > .claude/agents/tester.md <<'EOF'\n---\nname: tester\ndescription: Runs the tests\ntools: Bash, Read\n---\nRun pnpm test.\nEOF":                            "protected .claude configuration path",
+	"cp -r .claude/skills/review .claude/skills/review2":                                                                                                             "protected .claude configuration path",
+	"echo .env >> .git/info/exclude":                                                                                                                                 "protected .git repository metadata path",
 }
 
 // onMain are the commands that block on main only: pushes of the default
@@ -483,12 +489,35 @@ func TestCheckFile(t *testing.T) {
 		{"Grep", "", "**/.env", false},
 		{"Read", feat + "/.env.example", "", true},
 		{"Read", feat + "/src/main.go", "", true},
+		{"Read", feat + "/guard/git.go", "", true},
 		{"Read", "~/.ssh/id_ed25519.pub", "", true},
 		{"Read", "", "", true},
 		{"Grep", feat, "", true},
 		{"Grep", feat, "*.go", true},
 		{"Grep", feat, "*", true},
 		{"Grep", feat, "**/*.{ts,tsx}", true},
+		{"Edit", feat + "/.env", "", false},
+		{"Edit", feat + "/cert.pem", "", false},
+		{"Edit", feat + "/server.key", "", false},
+		{"Edit", feat + "/.git/config", "", false},
+		{"Edit", feat + "/.git/hooks/pre-commit", "", false},
+		{"Edit", feat + "/.githooks/pre-commit", "", false},
+		{"Edit", feat + "/.claude/settings.json", "", false},
+		{"Edit", feat + "/.claude/rules.md", "", false},
+		{"Edit", feat + "/.codex/config.toml", "", false},
+		{"Edit", feat + "/guard/git.go", "", false},
+		{"Write", feat + "/.env", "", false},
+		{"Write", feat + "/.githooks/pre-push", "", false},
+		{"Write", feat + "/guard/guard.go", "", false},
+		{"Write", feat + "/.claude/settings.local.json", "", false},
+		{"Write", feat + "/.codex/hooks.json", "", false},
+		{"MultiEdit", feat + "/guard/shell.go", "", false},
+		{"MultiEdit", feat + "/.env.local", "", false},
+		{"NotebookEdit", feat + "/.claude/nb.ipynb", "", false},
+		{"Edit", feat + "/src/main.go", "", true},
+		{"Edit", feat + "/src/guard/helper.go", "", true},
+		{"Write", feat + "/.env.example", "", true},
+		{"MultiEdit", feat + "/docs/readme.md", "", true},
 	} {
 		v := guard.CheckFile(t.Context(), tc.tool, tc.path, tc.glob, f.opts("feat"))
 		if v.Allowed != tc.allowed {

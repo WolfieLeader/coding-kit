@@ -139,7 +139,11 @@ func (c *checker) readsSecret(k *call) error {
 	case name == "git":
 		a = gitReads(a)
 	case name == "curl":
-		a = curlFiles(a)
+		return c.checkCurlSecret(k)
+	case name == "scp":
+		a = scpFiles(a)
+	case name == "dd":
+		a = ddInputFiles(a)
 	case name == "openssl":
 		a = opensslFiles(a)
 	case name == "sed" && sedInPlace(a), !slices.Contains(printers, name):
@@ -209,13 +213,138 @@ func gitPath(s string) string {
 	return p
 }
 
-// curlFiles returns the words of a curl command that send a file: @file
-// in any word, as in -d @.env and -F f=@.env, and -T's value (curl(1)).
-func curlFiles(a []word) []word {
-	out := slices.DeleteFunc(slices.Clone(a), func(w word) bool { return !strings.Contains(w.s, "@") && !strings.HasPrefix(w.s, "-T") })
-	for _, opt := range []string{"-T", "--upload-file"} {
-		if v, ok := optValue(a, opt); ok {
-			out = append(out, v)
+// checkCurlSecret blocks curl from uploading/reading a secret file (-d @file,
+// -F name=@file, -F name=<file, --form, -T/--upload-file) or exfiltrating an
+// unset secret env var in a URL or request body/form field (while allowing
+// auth headers via -H/--header and -u/--user).
+func (c *checker) checkCurlSecret(k *call) error {
+	a := k.args()
+
+	for _, v := range optValues(a, "-T", "--upload-file") {
+		if v.known && c.isSecret(k.dir, v.s) {
+			return deny(famSecrets, "curl reads %s, a secret file, and puts its values in the output%s", v.s, readInstead)
+		}
+	}
+
+	for _, v := range optValues(a, "-F", "--form") {
+		if !v.known {
+			continue
+		}
+		_, rhs, hasEq := strings.Cut(v.s, "=")
+		if !hasEq {
+			rhs = v.s
+		}
+		rhs, _, _ = strings.Cut(rhs, ";")
+		if f, ok := strings.CutPrefix(rhs, "<"); ok && c.isSecret(k.dir, f) {
+			return deny(famSecrets, "curl reads %s, a secret file, and puts its values in the output%s", v.s, readInstead)
+		}
+		if f, ok := strings.CutPrefix(rhs, "@"); ok && c.isSecret(k.dir, f) {
+			return deny(famSecrets, "curl reads %s, a secret file, and puts its values in the output%s", v.s, readInstead)
+		}
+	}
+
+	for _, w := range a {
+		if !w.known || !strings.Contains(w.s, "@") {
+			continue
+		}
+		cand := w.s[strings.LastIndex(w.s, "@")+1:]
+		cand, _, _ = strings.Cut(cand, ";")
+		if c.isSecret(k.dir, cand) {
+			return deny(famSecrets, "curl reads %s, a secret file, and puts its values in the output%s", w.s, readInstead)
+		}
+	}
+
+	return c.curlSecretVars(k)
+}
+
+var (
+	curlDataFlags = []string{
+		"-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "--data-ascii",
+		"--json", "-F", "--form", "--form-string",
+	}
+	curlSkipValFlags = []string{
+		"-H", "--header", "-u", "--user", "-o", "--output", "-X", "--request", "-A", "--user-agent",
+		"-e", "--referer", "-w", "--write-out", "-m", "--max-time", "--connect-timeout",
+		"--cert", "--key", "-b", "--cookie", "-c", "--cookie-jar", "-x", "--proxy", "--resolve",
+		"-T", "--upload-file", "-E", "-K", "--config", "-D", "--dump-header", "-r", "--range",
+	}
+)
+
+// curlSecretVars blocks unset secret env vars in curl URLs and data/form fields,
+// while allowing auth headers (-H/--header, -u/--user).
+func (c *checker) curlSecretVars(k *call) error {
+	a := k.args()
+	var check []word
+
+	for i := 0; i < len(a); i++ {
+		s := a[i].s
+		if s == "--" {
+			check = append(check, a[i+1:]...)
+			break
+		}
+
+		name, val, hasEq := strings.Cut(s, "=")
+		switch {
+		case slices.Contains(curlSkipValFlags, name):
+			if !hasEq && i+1 < len(a) {
+				i++
+			}
+		case slices.Contains(curlDataFlags, name):
+			if hasEq {
+				check = append(check, word{s: val, known: a[i].known})
+			} else if i+1 < len(a) {
+				i++
+				check = append(check, a[i])
+			}
+		case strings.HasPrefix(s, "-d") && len(s) > 2, strings.HasPrefix(s, "-F") && len(s) > 2:
+			check = append(check, word{s: s[2:], known: a[i].known})
+		case !strings.HasPrefix(s, "-"):
+			check = append(check, a[i])
+		}
+	}
+
+	for _, w := range check {
+		if w.known {
+			continue
+		}
+		for _, m := range paramRef.FindAllStringSubmatch(w.s, -1) {
+			if m[3] != "" {
+				continue
+			}
+			v := m[1] + m[2]
+			if _, set := k.vars[v]; !set && secretVar.MatchString(v) {
+				return deny(famSecrets, "curl sends $%s, a secret, in a URL or request body; pass credentials only in auth headers or use a dedicated CLI", v)
+			}
+		}
+	}
+
+	return nil
+}
+
+// scpFiles returns the local source operands of an scp command, skipping scp's
+// value-taking options (such as -i identity_file).
+func scpFiles(a []word) []word {
+	ops := operands(a, "-c -D -F -i -J -l -o -P -S -X")
+	if len(ops) < 2 {
+		return nil
+	}
+
+	var out []word
+	for _, src := range ops[:len(ops)-1] {
+		if !isRemoteSpec(src.s) {
+			out = append(out, src)
+		}
+	}
+
+	return out
+}
+
+// ddInputFiles returns the if=<path> input files of a dd command.
+func ddInputFiles(a []word) []word {
+	var out []word
+	for _, w := range a {
+		if v, ok := strings.CutPrefix(w.s, "if="); ok {
+			out = append(out, word{s: v, known: w.known})
 		}
 	}
 
@@ -247,7 +376,7 @@ func gitReads(a []word) []word {
 	case len(ops) == 0:
 		return nil
 	case slices.Contains([]string{"show", "diff", "blame", "grep", "cat-file"}, ops[0].s),
-		ops[0].s == "log" && flag(a, "pu", "", "--patch"):
+		ops[0].s == "log" && flag(expandGitFlags("log", a), "pu", "", "--patch"):
 		return a
 	}
 
@@ -275,6 +404,9 @@ func copies(k *call) (srcs, dsts []word) {
 
 	dst, ok := optValue(k.args(), "-t")
 	if !ok {
+		dst, ok = optValue(k.args(), "--target-directory")
+	}
+	if !ok {
 		if len(srcs) < 2 {
 			return nil, nil
 		}
@@ -299,8 +431,8 @@ const everyVar = "prints every variable, tokens included; print a variable that 
 
 var (
 	// secretVar matches the names of variables that hold secrets: a word
-	// that ends the name or comes before an _, so not MAX_TOKENS.
-	secretVar = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|CREDENTIALS?|DATABASE_URL)(_|$)`)
+	// that ends the name or comes before an _, so not MAX_TOKENS, plus *_KEY.
+	secretVar = regexp.MustCompile(`(?i)((TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|CREDENTIALS?|DATABASE_URL)(_|$)|_KEY$)`)
 	// paramRef finds $NAME and ${NAME…} in a word's source. ${NAME:+x}
 	// and ${NAME+x} print x, and ${#NAME} a length.
 	paramRef = regexp.MustCompile(`\$(?:(\w+)|\{(\w+)(:?\+)?)`)
@@ -615,13 +747,26 @@ func reads(rel string, keep keepFunc) bool {
 	return true
 }
 
-// fileTool checks a Claude Code file tool.
+// fileTool checks a file-tool call (Read, NotebookRead, Grep, Edit, Write,
+// MultiEdit, NotebookEdit). Write tools are blocked from modifying protected
+// guard/hook/config/git paths as well as secret files; read/search tools are
+// blocked from opening or globbing secret files.
 func (c *checker) fileTool(tool, p, glob string) error {
 	if strings.HasPrefix(p, "~/") {
 		p = filepath.Join(c.home, p[2:])
 	}
 
+	isWrite := slices.Contains([]string{"edit", "write", "multiedit", "notebookedit"}, strings.ToLower(tool))
+	if isWrite && p != "" {
+		if err := c.checkProtectedWrite(tool, c.start, p, p); err != nil {
+			return err
+		}
+	}
+
 	if c.isSecret(c.start, p) {
+		if isWrite {
+			return deny(famSecrets, "%s of %s, a secret file, is blocked%s", tool, p, readInstead)
+		}
 		return deny(famSecrets, "%s of %s, a secret file, puts its values in the conversation%s", tool, p, readInstead)
 	}
 

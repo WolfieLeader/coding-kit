@@ -1,38 +1,78 @@
 // TypeScript-native TLA+ specification checked directly by `tla-ts` (`tla lease-lock.tla.ts`).
-// Models a bounded worker lease with monotonic fencing tokens and single-owner mutual exclusion.
+// Models a distributed lease lock with TTL expiry during worker pauses, competing workers,
+// and monotonic fencing tokens validated by the storage layer.
 
 type Worker = "w1" | "w2";
-type LeaseState = "idle" | "held" | "done";
 
-let state: LeaseState = "idle";
-let owner: Worker | "none" = "none";
-let token = 0;
-let attempts = 0;
-let completed = 0;
+let leaseOwner: Worker | "none" = "none";
+let leaseExpired = false;
+let currentToken = 0;
+let maxAcquires = 3;
+
+// Per-worker local view (a paused worker may still believe it holds an older token).
+let w1Token = 0;
+let w2Token = 0;
+
+// Storage server tracks the highest fencing token it has accepted.
+let storageMaxToken = 0;
+let staleWritesAccepted = 0;
+let validWrites = 0;
+
+const getWorkerToken = (worker: Worker): number => (worker === "w1" ? w1Token : w2Token);
+const setWorkerToken = (worker: Worker, token: number): void => {
+  if (worker === "w1") {
+    w1Token = token;
+  } else {
+    w2Token = token;
+  }
+};
 
 export const acquire = (worker: Worker) => {
-  if (state !== "idle" || attempts >= 2) return;
-  state = "held";
-  owner = worker;
-  token += 1;
-  attempts += 1;
+  if (currentToken >= maxAcquires) return;
+  if (leaseOwner !== "none" && !leaseExpired) return;
+  if (getWorkerToken(worker) !== 0) return;
+  currentToken += 1;
+  leaseOwner = worker;
+  leaseExpired = false;
+  setWorkerToken(worker, currentToken);
+};
+
+export const expireLease = () => {
+  if (leaseOwner === "none" || leaseExpired) return;
+  leaseExpired = true;
+};
+
+export const fencedWrite = (worker: Worker) => {
+  const tok = getWorkerToken(worker);
+  if (tok === 0 || validWrites >= maxAcquires) return;
+  if (tok < storageMaxToken) {
+    // Storage server rejects stale fencing token; worker aborts its local lease.
+    setWorkerToken(worker, 0);
+    return;
+  }
+  // Storage accepts only tokens >= its high-water mark and advances storageMaxToken.
+  if (tok < currentToken && storageMaxToken === currentToken) {
+    staleWritesAccepted += 1;
+  }
+  storageMaxToken = tok;
+  validWrites += 1;
 };
 
 export const release = (worker: Worker) => {
-  if (state !== "held" || owner !== worker) return;
-  state = "idle";
-  owner = "none";
+  const tok = getWorkerToken(worker);
+  if (tok === 0) return;
+  if (leaseOwner === worker && currentToken === tok) {
+    leaseOwner = "none";
+    leaseExpired = false;
+  }
+  setWorkerToken(worker, 0);
 };
 
-export const finish = (worker: Worker) => {
-  if (state !== "held" || owner !== worker) return;
-  state = "done";
-  owner = "none";
-  completed += 1;
-};
+export const noStaleWrites = () => staleWritesAccepted === 0;
 
-export const mutualExclusion = () => (state === "held") === (owner !== "none");
+export const monotonicStorageToken = () => storageMaxToken >= 0 && storageMaxToken <= currentToken;
 
-export const atMostOnceCompletion = () => completed <= 1 && (completed === 1) === (state === "done");
-
-export const boundedAttempts = () => attempts >= 0 && attempts <= 2 && token === attempts;
+export const activeLeaseMatchesToken = () =>
+  leaseOwner === "none" ||
+  leaseExpired ||
+  getWorkerToken(leaseOwner) === currentToken;

@@ -142,12 +142,11 @@ func hookEnv(vars map[string]string) error {
 			}
 		}
 		if name == "GIT_CONFIG_PARAMETERS" {
-			low := strings.ToLower(v)
-			if strings.Contains(low, "core.hookspath") {
-				return deny(famGit, "%s sets core.hooksPath, which skips the repository's hooks; %s", name, letHooksRun)
-			}
-			if strings.Contains(low, "alias.") {
-				return deny(famGit, "%s sets a git alias, which can run shell commands the guard cannot see; run the command directly", name)
+			if kind, blocked := blockedGitConfigParams(v); blocked {
+				if kind == "alias.*" {
+					return deny(famGit, "%s sets a git alias, which can run shell commands the guard cannot see; run the command directly", name)
+				}
+				return deny(famGit, "%s sets %s, which bypasses repository hooks or command checks; %s", name, kind, letHooksRun)
 			}
 		}
 	}
@@ -156,17 +155,178 @@ func hookEnv(vars map[string]string) error {
 }
 
 // blockedGitConfigKey reports whether a git config key (from -c, --config-env,
-// GIT_CONFIG_KEY_<n>, or git config) touches core.hooksPath or alias.*.
+// GIT_CONFIG_KEY_<n>, or git config) touches a sensitive setting that can bypass
+// hooks, redirect pushes, or execute arbitrary commands.
 func blockedGitConfigKey(s string) (string, bool) {
 	key, _, _ := strings.Cut(s, "=")
 	low := strings.ToLower(strings.TrimSpace(key))
-	if strings.Contains(low, "core.hookspath") {
+	switch {
+	case strings.Contains(low, "core.hookspath"):
 		return "core.hooksPath", true
-	}
-	if strings.HasPrefix(low, "alias.") {
+	case strings.HasPrefix(low, "alias."):
 		return "alias.*", true
+	case strings.HasPrefix(low, "remote."):
+		return "remote.*", true
+	case low == "push.default":
+		return "push.default", true
+	case low == "core.sshcommand":
+		return "core.sshCommand", true
+	case low == "core.pager":
+		return "core.pager", true
+	case low == "core.fsmonitor":
+		return "core.fsmonitor", true
+	case low == "core.editor":
+		return "core.editor", true
+	case low == "credential.helper" || (strings.HasPrefix(low, "credential.") && strings.HasSuffix(low, ".helper")):
+		return "credential.helper", true
 	}
 	return "", false
+}
+
+// blockedGitConfigParams checks GIT_CONFIG_PARAMETERS for any dangerous config key.
+func blockedGitConfigParams(v string) (string, bool) {
+	low := strings.ToLower(v)
+	for _, entry := range [][2]string{
+		{"core.hookspath", "core.hooksPath"},
+		{"alias.", "alias.*"},
+		{"remote.", "remote.*"},
+		{"push.default", "push.default"},
+		{"core.sshcommand", "core.sshCommand"},
+		{"core.pager", "core.pager"},
+		{"core.fsmonitor", "core.fsmonitor"},
+		{"core.editor", "core.editor"},
+		{"credential.helper", "credential.helper"},
+	} {
+		if strings.Contains(low, entry[0]) {
+			return entry[1], true
+		}
+	}
+	return "", false
+}
+
+// gitSubOpts lists canonical long options per git subcommand so unambiguous
+// abbreviated prefixes (as git's parse-options accepts) expand to their full
+// flag names before rules inspect them. Sibling options that share prefixes
+// with blocked flags are included so ambiguous or benign prefixes never
+// mis-expand.
+var gitSubOpts = map[string][]string{
+	"push": {
+		"--all", "--atomic", "--branches", "--delete", "--dry-run", "--exec", "--follow-tags",
+		"--force", "--force-if-includes", "--force-with-lease", "--ipv4", "--ipv6", "--mirror",
+		"--no-verbose", "--no-verify", "--porcelain", "--progress", "--prune", "--push-option",
+		"--quiet", "--receive-pack", "--recurse-submodules", "--repo", "--set-upstream",
+		"--signed", "--tags", "--thin", "--verbose", "--verify",
+	},
+	"reset": {
+		"--auto-advance", "--hard", "--intent-to-add", "--inter-hunk-context", "--keep",
+		"--merge", "--mixed", "--no-refresh", "--no-verbose", "--no-verify", "--patch",
+		"--pathspec-file-nul", "--pathspec-from-file", "--quiet", "--recurse-submodules",
+		"--refresh", "--soft", "--unified",
+	},
+	"clean": {
+		"--dry-run", "--exclude", "--force", "--interactive", "--no-verbose", "--no-verify", "--quiet",
+	},
+	"branch": {
+		"--abbrev", "--all", "--color", "--column", "--contains", "--copy", "--delete",
+		"--edit-description", "--force", "--format", "--list", "--merged", "--move",
+		"--no-contains", "--no-merged", "--no-verbose", "--no-verify", "--points-at",
+		"--quiet", "--recurse-submodules", "--remotes", "--set-upstream-to",
+		"--show-current", "--sort", "--track", "--unset-upstream", "--verbose",
+	},
+	"restore": {
+		"--conflict", "--ignore-skip-worktree-bits", "--ignore-unmerged", "--merge",
+		"--no-verbose", "--no-verify", "--ours", "--overlay", "--patch", "--pathspec-file-nul",
+		"--pathspec-from-file", "--progress", "--quiet", "--recurse-submodules", "--source",
+		"--staged", "--theirs", "--worktree",
+	},
+	"checkout": {
+		"--auto-advance", "--conflict", "--detach", "--force", "--guess",
+		"--ignore-other-worktrees", "--ignore-skip-worktree-bits", "--inter-hunk-context",
+		"--merge", "--no-verbose", "--no-verify", "--orphan", "--ours", "--overlay",
+		"--overwrite-ignore", "--patch", "--pathspec-file-nul", "--pathspec-from-file",
+		"--progress", "--quiet", "--recurse-submodules", "--theirs", "--track", "--unified",
+	},
+	"switch": {
+		"--conflict", "--create", "--detach", "--discard-changes", "--force", "--force-create",
+		"--guess", "--ignore-other-worktrees", "--merge", "--no-verbose", "--no-verify",
+		"--orphan", "--overwrite-ignore", "--progress", "--quiet", "--recurse-submodules", "--track",
+	},
+	"worktree": {
+		"--checkout", "--detach", "--dry-run", "--expire", "--force", "--guess-remote",
+		"--lock", "--no-verbose", "--no-verify", "--orphan", "--porcelain", "--quiet",
+		"--reason", "--track", "--verbose",
+	},
+	"config": {
+		"--add", "--blob", "--edit", "--file", "--get", "--get-all", "--get-regexp",
+		"--get-urlmatch", "--global", "--list", "--local", "--no-verbose", "--no-verify",
+		"--remove-section", "--rename-section", "--replace-all", "--system", "--unset",
+		"--unset-all", "--worktree",
+	},
+	"add": {
+		"--all", "--chmod", "--dry-run", "--edit", "--force", "--ignore-errors",
+		"--ignore-missing", "--intent-to-add", "--interactive", "--no-verbose", "--no-verify",
+		"--patch", "--pathspec-from-file", "--refresh", "--renormalize", "--update", "--verbose",
+	},
+	"rm": {
+		"--cached", "--dry-run", "--force", "--ignore-unmatch", "--no-verbose", "--no-verify",
+		"--pathspec-from-file", "--quiet", "--sparse",
+	},
+	"log": {
+		"--no-patch", "--no-verbose", "--no-verify", "--oneline", "--patch", "--pretty", "--stat",
+	},
+}
+
+var gitDefaultOpts = []string{"--no-verbose", "--no-verify", "--verbose", "--verify"}
+
+// expandGitFlags expands unambiguous long-option prefixes on a git subcommand
+// before "--" so abbreviated flags like --mirr, --har, --no-verif, --for, or
+// --del cannot slip past subcommand rules.
+func expandGitFlags(sub string, a []word) []word {
+	opts, ok := gitSubOpts[sub]
+	if !ok {
+		opts = gitDefaultOpts
+	}
+
+	var out []word
+	for i, w := range a {
+		if w.s == "--" {
+			break
+		}
+		if !w.known || !strings.HasPrefix(w.s, "--") || len(w.s) <= 2 {
+			continue
+		}
+
+		name, val, hasEq := strings.Cut(w.s, "=")
+		if slices.Contains(opts, name) {
+			continue
+		}
+
+		var match string
+		count := 0
+		for _, cand := range opts {
+			if strings.HasPrefix(cand, name) {
+				match = cand
+				count++
+			}
+		}
+
+		if count == 1 {
+			if out == nil {
+				out = slices.Clone(a)
+			}
+			if hasEq {
+				out[i].s = match + "=" + val
+			} else {
+				out[i].s = match
+			}
+		}
+	}
+
+	if out != nil {
+		return out
+	}
+
+	return a
 }
 
 // gitCmd checks a git command, and records the branch a checkout or
@@ -208,7 +368,7 @@ func (c *checker) gitCmd(k *call) error {
 		return nil
 	}
 
-	sub, rest := a[i].s, a[i+1:]
+	sub, rest := a[i].s, expandGitFlags(a[i].s, a[i+1:])
 	c.switchTo(dir, sub, rest)
 
 	return c.gitSub(dir, sub, rest)
@@ -328,7 +488,10 @@ func gitConfig(a []word) error {
 		if kind == "alias.*" {
 			return deny(famGit, "git config %s changes git aliases, which can execute shell commands the guard cannot see; run commands directly", a[i].s)
 		}
-		return deny(famGit, "git config core.hooksPath changes which hooks run; %s", letHooksRun)
+		if kind == "core.hooksPath" {
+			return deny(famGit, "git config core.hooksPath changes which hooks run; %s", letHooksRun)
+		}
+		return deny(famGit, "git config %s changes %s, which can redirect pushes or execute arbitrary commands; ask the user to change it", a[i].s, kind)
 	}
 
 	return nil
@@ -391,7 +554,11 @@ func (c *checker) pushRef(dir string, r word, del bool) error {
 		dst = r.s
 	}
 
-	dst = strings.TrimPrefix(dst, "refs/heads/")
+	if rest, ok := strings.CutPrefix(dst, "refs/heads/"); ok {
+		dst = rest
+	} else if rest, ok := strings.CutPrefix(dst, "heads/"); ok {
+		dst = rest
+	}
 	if dst == "HEAD" || dst == "@" {
 		b, ok := c.branch(dir)
 		if !ok {

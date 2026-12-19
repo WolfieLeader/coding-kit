@@ -1,5 +1,12 @@
+import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { createHttpClient, parseRetryAfterMs, redactHeaders, type RedirectMode } from "../http-client.ts";
+import {
+  createHttpClient,
+  isReplayableBody,
+  parseRetryAfterMs,
+  redactHeaders,
+  type RedirectMode,
+} from "../http-client.ts";
 
 describe("createHttpClient", () => {
   it("retries GET on 503 with a stable x-client-request-id across attempts", async () => {
@@ -82,6 +89,53 @@ describe("createHttpClient", () => {
     expect(post429Calls).toBe(2);
     expect(res429.response.status).toBe(201);
     expect(delays).toEqual([2_000]);
+  });
+
+  it("never retries non-replayable streams and returns 429 immediately when Retry-After exceeds maxRetryAfterMs", async () => {
+    expect(isReplayableBody("hello")).toBe(true);
+    expect(isReplayableBody(new Uint8Array([1, 2]))).toBe(true);
+    expect(isReplayableBody(Readable.from(["chunk"]))).toBe(false);
+    expect(
+      isReplayableBody({
+        async *[Symbol.asyncIterator]() {
+          yield "chunk";
+        },
+      }),
+    ).toBe(false);
+
+    let streamCalls = 0;
+    const streamClient = createHttpClient({
+      maxAttempts: 3,
+      sleep: async () => undefined,
+      fetchImpl: async () => {
+        streamCalls += 1;
+        return new Response("busy", { status: 429, headers: { "retry-after": "1" } });
+      },
+    });
+    const streamRes = await streamClient.request("https://api.example.test/upload", {
+      method: "POST",
+      body: Readable.from(["chunk"]) as unknown as NonNullable<RequestInit["body"]>,
+    });
+    expect(streamCalls).toBe(1);
+    expect(streamRes.response.status).toBe(429);
+
+    let longCalls = 0;
+    const sleeps: number[] = [];
+    const longClient = createHttpClient({
+      maxAttempts: 3,
+      maxRetryAfterMs: 5_000,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      fetchImpl: async () => {
+        longCalls += 1;
+        return new Response("rate limited", { status: 429, headers: { "retry-after": "120" } });
+      },
+    });
+    const longRes = await longClient.request("https://api.example.test/items");
+    expect(longCalls).toBe(1);
+    expect(longRes.response.status).toBe(429);
+    expect(sleeps).toEqual([]);
   });
 });
 
