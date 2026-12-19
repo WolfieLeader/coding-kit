@@ -105,3 +105,10 @@ Before calling adoption done:
 1. Run the full verification command (`pnpm verify --full` or `make verify`) and confirm a clean pass.
 2. Introduce one intentional violation (for example, a bare `fetch(url)` without `signal` in TypeScript or an unchecked `http.Client{}` in Go), run the check, and verify it fails with an actionable diagnostic.
 3. Revert the intentional violation and confirm the check passes cleanly.
+
+## 5. Upgrading copied templates cleanly
+
+Because templates (`scripts/verify.ts`, `.githooks/`, workflows, testing helpers) live in your repository so you can adapt them freely:
+
+1. Record the `coding-kit` commit SHA you copied from in a short comment at the top of copied files (or in `AGENTS.md`).
+2. When upgrading to a newer `coding-kit` SHA, run a 3-way merge (`git merge-file local-file old-template new-template`) or inspect `git diff <old-sha>..<new-sha> -- templates/<path>` so local customizations merge cleanly without overwriting repo-specific rules.

@@ -34,3 +34,6 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Run full offline verification
         run: pnpm verify:full
+      - name: Check for a clean worktree
+        if: always() && !cancelled()
+        run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }

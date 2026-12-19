@@ -6,6 +6,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 export type TlcCommand = {
+  readonly kind: "tla-ts" | "tlc";
   readonly program: string;
   readonly baseArgs: readonly string[];
 };
@@ -16,14 +17,25 @@ const DEFAULT_JAR_LOCATIONS: readonly string[] = [
   "/usr/share/java/tla2tools.jar",
 ];
 
+/**
+ * `tla-ts` (`npm` package `tla`) exits 0 even when it skips exported functions (`async`, `any`,
+ * or >1M argument combinations) as long as at least one other function ran. Treat any skip line
+ * as a hard failure so unchecked functions never pass silently in CI.
+ */
+const TLA_TS_SKIP_RE = /\btla-ts calls no\b/i;
+
 function commandExists(name: string): boolean {
   const res = spawnSync("sh", ["-c", `command -v "$1" >/dev/null 2>&1`, "_", name]);
   return res.status === 0;
 }
 
 export function resolveTlcCommand(env: Readonly<Record<string, string | undefined>> = process.env): TlcCommand | null {
+  if (commandExists("tla")) {
+    return { kind: "tla-ts", program: "tla", baseArgs: [] };
+  }
+
   if (commandExists("tlc")) {
-    return { program: "tlc", baseArgs: [] };
+    return { kind: "tlc", program: "tlc", baseArgs: [] };
   }
 
   const jarCandidates = [
@@ -33,6 +45,7 @@ export function resolveTlcCommand(env: Readonly<Record<string, string | undefine
   const jarPath = jarCandidates.find((candidate) => candidate.length > 0 && existsSync(candidate));
   if (jarPath !== undefined && commandExists("java")) {
     return {
+      kind: "tlc",
       program: "java",
       baseArgs: ["-XX:+UseParallelGC", "-cp", jarPath, "tlc2.TLC"],
     };
@@ -43,12 +56,47 @@ export function resolveTlcCommand(env: Readonly<Record<string, string | undefine
 
 export function findTlaSpecs(dir: string): readonly string[] {
   return readdirSync(dir)
-    .filter((entry) => entry.endsWith(".tla"))
+    .filter((entry) => entry.endsWith(".tla") || entry.endsWith(".tla.ts"))
     .sort()
     .map((entry) => join(dir, entry));
 }
 
+export function evaluateTlaTsOutput(
+  exitCode: number,
+  output: string,
+): { readonly ok: boolean; readonly output: string } {
+  if (exitCode !== 0) {
+    return { ok: false, output };
+  }
+  if (TLA_TS_SKIP_RE.test(output)) {
+    return {
+      ok: false,
+      output: `${output}\nverify-tla: tla-ts skipped one or more exported functions ("tla-ts calls no ..."); make checked transitions synchronous with bounded literal types.`,
+    };
+  }
+  return { ok: true, output };
+}
+
 export function runTlcSpec(tlc: TlcCommand, specPath: string): { readonly ok: boolean; readonly output: string } {
+  if (tlc.kind === "tla-ts") {
+    const res = spawnSync(tlc.program, [...tlc.baseArgs, specPath], {
+      cwd: dirname(specPath),
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+    const output = [res.stdout, res.stderr]
+      .filter((chunk) => (chunk ?? "").trim().length > 0)
+      .join("\n");
+    return evaluateTlaTsOutput(res.status ?? 1, output);
+  }
+
+  if (specPath.endsWith(".tla.ts")) {
+    return {
+      ok: false,
+      output: `cannot check TypeScript TLA+ spec ${basename(specPath)} with Java TLC; install \`tla\` (\`tla-ts\`) instead`,
+    };
+  }
+
   const cfgPath = specPath.replace(/\.tla$/, ".cfg");
   if (!existsSync(cfgPath)) {
     return { ok: false, output: `missing matching config file: ${cfgPath}` };
@@ -73,7 +121,7 @@ export function runTlcSpec(tlc: TlcCommand, specPath: string): { readonly ok: bo
       stdio: "pipe",
     });
     const output = [res.stdout, res.stderr]
-      .filter((chunk) => chunk.trim().length > 0)
+      .filter((chunk) => (chunk ?? "").trim().length > 0)
       .join("\n");
     return { ok: res.status === 0, output };
   } finally {
@@ -89,14 +137,14 @@ function main(): void {
 
   const specs = findTlaSpecs(targetDir);
   if (specs.length === 0) {
-    console.error(`verify-tla: no *.tla specs found in ${targetDir}`);
+    console.error(`verify-tla: no *.tla or *.tla.ts specs found in ${targetDir}`);
     process.exit(1);
   }
 
   const tlc = resolveTlcCommand();
   if (tlc === null) {
     console.error(
-      "verify-tla: TLC not found. Install `tlc` on PATH or set TLA2TOOLS_JAR=/path/to/tla2tools.jar with Java installed.",
+      "verify-tla: neither `tla` (`tla-ts`) nor `tlc` / TLA2TOOLS_JAR found. Install `tla` or TLC to run formal checks.",
     );
     process.exit(1);
   }
@@ -106,10 +154,10 @@ function main(): void {
     const result = runTlcSpec(tlc, spec);
     const label = basename(spec);
     if (result.ok) {
-      console.log(`ok    tlc ${label}`);
+      console.log(`ok    ${tlc.kind} ${label}`);
     } else {
       failed += 1;
-      console.error(`FAIL  tlc ${label}`);
+      console.error(`FAIL  ${tlc.kind} ${label}`);
       for (const line of result.output.trimEnd().split("\n")) {
         console.error(`  ${line}`);
       }

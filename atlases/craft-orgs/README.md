@@ -30,6 +30,7 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 | [kitlangton.md](kitlangton.md) | Kit Langton (`kitlangton`): Effect v4 skills and learning apps, agent-first CLIs (`scrawl`, `2password`, `stack`, `motel`, `ghui`, `psychopomp`), and documented safety/verification conventions. |
 | [e2e-and-oss.md](e2e-and-oss.md) | `e2e-inc` (`e2e`, `e2e-software-factory`, `e2e-bench`, `scout`, `unbox-ai`, `.dev/skills/writing-tests/SKILL.md`) and `EverythingOpenSource` (`our-community`, `open-source-events`, `open-source-sprints`). |
 | [codex-and-xai.md](codex-and-xai.md) | `openai/codex` (`clippy.toml`, `pnpm-workspace.yaml`), `xai-org` (`grok-build`, `x-algorithm`, `xai-sdk-ts`), and `biomejs/biome` (`@biomejs/biome@2.6.11` rule catalog). |
+| [formal-and-cross-language.md](formal-and-cross-language.md) | `aidenybai/tla-ts` (native TypeScript TLA+ checker, published benchmarks and skip/domain limits) and Rust/Clippy, Blood, Go (`staticcheck`/`gosec`/`kit-vet`), Biome, and `cargo-deny` rule sources. |
 | [cross-cutting-patterns.md](cross-cutting-patterns.md) | Matrix of recurring verification, linting, testing, release-security, and agent-ergonomics mechanisms observed across the surveyed organizations. |
 
 ## Method

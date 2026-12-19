@@ -57,12 +57,18 @@ Lean repository map for humans and coding agents.
 2. For user-visible flows or endpoints, run `node scripts/verify-cli.ts` and inspect generated proof artifacts in `.verify-artifacts/`.
 3. For bugs, reproduce first with a failing test (or planted-bug model test) before writing the fix; every new test must clear the 4-question gate in `skills/writing-tests/SKILL.md` (smallest check at the nearest owner, zero mock-plumbing slop).
 4. For state-machine or concurrency changes, update the TLA+ model or deterministic MBT suite and run `node scripts/verify-tla.ts`.
-5. When a reviewer corrects the same mistake twice, encode it in types/structure, lint/tests, or a skill (in that order).
-6. Run `pnpm verify --full` before opening or updating a pull request.
+5. When a reviewer corrects the same mistake twice, encode it in types/structure, lint/tests, or a skill (in that order) using `skills/add-check/SKILL.md`.
+6. Cap automated CI fix loops at **2 rounds**: if the same check fails twice in a row, stop churning and present the evidence, hypotheses, and options.
+7. Run `pnpm verify --full` before opening or updating a pull request.
+
+## Multi-Agent & Safety Posture
+
+- Every instruction, verify script, linter rule, and git hook in this repo is agent-agnostic and works identically across all coding agents and humans.
+- Rely on universal boundaries first: OS/container sandboxes, GitHub branch rulesets, `.githooks/`, least-privilege tokens, and `gitleaks`. Optional host-shell hook guards are an extra seatbelt, never the sole defense.
 
 ## Never
 
-- Never add lint-disable, type-cast (`as any`), or test-skip comments to bypass a failing check.
+- Never edit lint/typecheck configs, weaken rule severity, delete/skip tests, or add lint-disable / `as any` comments to make a failing check pass.
 - Never commit or push directly to `main` or `master`.
 - Never include AI/tool attribution trailers in commits, PRs, or code comments.
 - Never store or log secrets, tokens, passwords, cookies, or long-lived `NPM_TOKEN` credentials.

@@ -2,32 +2,34 @@
 
 Copy-and-adapt Agentic SDLC scaffolding designed for strict TypeScript (Node 26 + `tsrs`), POSIX shell hooks, deterministic runtime verification, formal modeling, and hardened GitHub Actions workflows.
 
-Every template is self-contained, dependency-free at runtime, and verified directly in CI.
+Every template is self-contained and dependency-free at runtime. Templates marked **CI-tested** below execute directly in this repository's `pnpm verify --full`; templates marked **Scaffold** are typechecked/linted in CI and run once copied into a target app with its runtime services or browser/mobile stack.
 
 ## Contents
 
-| Template | Purpose | Copy To |
-| --- | --- | --- |
-| [`AGENTS.md`](AGENTS.md) | Lean (~90-line) repository map implementing the inverted pyramid of constraints | `AGENTS.md` |
-| [`verify/verify.ts`](verify/verify.ts) | Zero-dependency Node 26 diff-aware verifier (`--full`, `--quiet`, Turborepo `--affected`) | `scripts/verify.ts` |
-| [`verify/suite-lock.ts`](verify/suite-lock.ts) | Atomic `O_CREAT \| O_EXCL` lockfile with PID staleness recovery for heavy test suites | `scripts/suite-lock.ts` |
-| [`verify/code-shape.ts`](verify/code-shape.ts) | Ratcheting non-test file-size ceiling guard (`warn > 800`, `fail > 1,500`; ceilings only drop) + Vitest suite | `scripts/code-shape.ts` |
-| [`verify/check-dist.ts`](verify/check-dist.ts) | Production bundle leak guard failing builds if dev-only or secret markers reach `dist/` + Vitest suite | `scripts/check-dist.ts` |
-| [`pnpm-workspace.yaml`](pnpm-workspace.yaml) | Hardened pnpm workspace defaults (7-day release age, `blockExoticSubdeps`, `strictDepBuilds`, `no-downgrade`) | `pnpm-workspace.yaml` |
-| [`githooks/commit-msg`](githooks/commit-msg) | POSIX `sh` hook enforcing feature branches, Conventional Commits, and no AI trailers | `.githooks/commit-msg` |
-| [`githooks/pre-push`](githooks/pre-push) | POSIX `sh` hook blocking direct `main` pushes, private-term leaks, and failing checks | `.githooks/pre-push` |
-| [`verification/feature-map.ts`](verification/feature-map.ts) | Typed feature-to-probe catalog for HTTP, CLI, and headless browser self-verification | `scripts/feature-map.ts` |
-| [`verification/verify-cli.ts`](verification/verify-cli.ts) | Zero-dependency probe runner writing deterministic proof artifacts and `summary.json` | `scripts/verify-cli.ts` |
-| [`formal/state-machine.tla`](formal/state-machine.tla) | TLA+ spec modeling a bounded idempotent request/claim lifecycle | `specs/state-machine.tla` |
-| [`formal/state-machine.cfg`](formal/state-machine.cfg) | TLC configuration checking safety invariants, monotonicity, and sticky terminal states | `specs/state-machine.cfg` |
-| [`formal/verify-tla.ts`](formal/verify-tla.ts) | Node 26 TLC runner executing all `*.tla` specs in a directory | `scripts/verify-tla.ts` |
-| [`formal/property.test.ts`](formal/property.test.ts) | Seeded PRNG Vitest property-test starter (round-trip, idempotency, state-machine safety) | `tests/property.test.ts` |
-| [`ts/`](ts/tsconfig.json) | 7 strict, dependency-free TS runtime helpers + Vitest unit tests (`tests/`) | `src/runtime/` |
-| [`testing/`](testing/vitest.config.ts) | Vitest 5, Playwright (Chromium + WebKit + Mobile), `e2e` (`--strict-cache`), `@anomaly/tear` MBT, architecture, and authz tests | `vitest.config.ts`, `playwright.config.ts`, `e2e.config.ts`, `tests/` |
-| [`setups/`](setups/README.md) | Recommended stack starters: PG 18 + Valkey 9 compose, Drizzle TLS pool, Hono + Effect bridge, TanStack Start + Query, Valkey cache | repo root / `src/` |
-| [`workflows/verify.yml`](workflows/verify.yml) | Hardened PR/push CI workflow (SHA-pinned checkout, `permissions: {}`, `pnpm verify --full`) | `.github/workflows/verify.yml` |
-| [`workflows/publish-npm.yml`](workflows/publish-npm.yml) | Two-stage secretless npm release workflow (secretless `build` packs `.tgz`; zero-checkout `publish` uses OIDC `--provenance`) | `.github/workflows/publish-npm.yml` |
-| [`workflows/security.yml`](workflows/security.yml) | Weekly + PR `gitleaks`, `osv-scanner`, `zizmor`, and `knip` dead-code workflow | `.github/workflows/security.yml` |
+| Template | Verification | Purpose | Copy To |
+| --- | --- | --- | --- |
+| [`AGENTS.md`](AGENTS.md) | Lint/docs | Lean repository map implementing the inverted pyramid of constraints | `AGENTS.md` |
+| [`verify/verify.ts`](verify/verify.ts) | CI-tested (`verify.test.ts`) | Zero-dependency Node 26 diff-aware verifier (`--full`, `--quiet`, Turborepo `--affected`) | `scripts/verify.ts` |
+| [`verify/suite-lock.ts`](verify/suite-lock.ts) | Typechecked | Atomic `O_CREAT \| O_EXCL` lockfile with PID staleness recovery for heavy test suites | `scripts/suite-lock.ts` |
+| [`verify/code-shape.ts`](verify/code-shape.ts) | CI-tested (`code-shape.test.ts`) | Ratcheting non-test file-size ceiling guard (`warn > 800`, `fail > 1,500`; ceilings only drop) | `scripts/code-shape.ts` |
+| [`verify/check-dist.ts`](verify/check-dist.ts) | CI-tested (`check-dist.test.ts`) | Production bundle leak guard failing builds if dev-only or secret markers reach `dist/` | `scripts/check-dist.ts` |
+| [`verify/check-unicode.ts`](verify/check-unicode.ts) | CI-tested (`check-unicode.test.ts` + repo scan) | Trojan Source BiDi, zero-width, and Unicode Tag block scanner across tracked files | `scripts/check-unicode.ts` |
+| [`verify/check-deps.ts`](verify/check-deps.ts) | CI-tested (`check-deps.test.ts`) | Exotic/wildcard direct-dep ban and singleton lockfile duplicate check (`cargo-deny` equivalent) | `scripts/check-deps.ts` |
+| [`pnpm-workspace.yaml`](pnpm-workspace.yaml) | Scaffold | Hardened pnpm v11+ workspace defaults (`minimumReleaseAge`, `blockExoticSubdeps`, `allowBuilds: {}`, `no-downgrade`) | `pnpm-workspace.yaml` |
+| [`githooks/commit-msg`](githooks/commit-msg) | `shellcheck` + `shfmt` | POSIX `sh` hook enforcing feature branches, Conventional Commits, and no AI trailers | `.githooks/commit-msg` |
+| [`githooks/pre-push`](githooks/pre-push) | `shellcheck` + `shfmt` | POSIX `sh` hook blocking direct `main` pushes, local-path/private-term leaks, and failing checks | `.githooks/pre-push` |
+| [`verification/feature-map.ts`](verification/feature-map.ts) | Typechecked | Typed feature-to-probe catalog for HTTP, CLI, and headless browser self-verification | `scripts/feature-map.ts` |
+| [`verification/verify-cli.ts`](verification/verify-cli.ts) | CI-tested (`verify-cli.test.ts`) | Zero-dependency probe runner writing deterministic proof artifacts and `summary.json` | `scripts/verify-cli.ts` |
+| [`formal/state-machine.tla`](formal/state-machine.tla) | Scaffold | TLA+ spec modeling a bounded idempotent request/claim lifecycle | `specs/state-machine.tla` |
+| [`formal/state-machine.cfg`](formal/state-machine.cfg) | Scaffold | TLC configuration checking safety invariants, monotonicity, and sticky terminal states | `specs/state-machine.cfg` |
+| [`formal/verify-tla.ts`](formal/verify-tla.ts) | CI-tested (`verify-tla.test.ts`) | Node 26 `tla-ts` (`*.tla.ts`/`*.tla`, fails on skipped functions) & Java TLC runner | `scripts/verify-tla.ts` |
+| [`formal/property.test.ts`](formal/property.test.ts) | CI-tested | Seeded PRNG Vitest property-test starter (round-trip, idempotency, state-machine safety) | `tests/property.test.ts` |
+| [`ts/`](ts/tsconfig.json) | CI-tested (`ts/tests/`) | 8 strict TS runtime helpers (including `effect-logger.ts` key redaction) + unit tests | `src/runtime/` |
+| [`testing/`](testing/vitest.config.ts) | Mixed (unit guards CI-tested; Playwright/`e2e`/`tear` scaffolds) | Vitest 5 (`shuffle: true`), workflow/ARM64/shared-DB guards, no-network setup, architecture & authz tests, Playwright, `e2e`, `@anomaly/tear` MBT | `vitest.config.ts`, `playwright.config.ts`, `e2e.config.ts`, `tests/` |
+| [`setups/`](setups/README.md) | Scaffold | Recommended stack starters: PG 18 + Valkey 9 compose, Drizzle TLS pool, Hono + Effect bridge, TanStack Start + Query, Valkey cache | repo root / `src/` |
+| [`workflows/verify.yml`](workflows/verify.yml) | `actionlint` + `zizmor` + `workflows.unit.test.ts` | Hardened ARM64 PR/push CI workflow (SHA-pinned, draft-PR skip, clean-worktree gate) | `.github/workflows/verify.yml` |
+| [`workflows/publish-npm.yml`](workflows/publish-npm.yml) | `actionlint` + `zizmor` | Two-stage secretless ARM64 npm release workflow (OIDC `--provenance`, Node 26) | `.github/workflows/publish-npm.yml` |
+| [`workflows/security.yml`](workflows/security.yml) | `actionlint` + `zizmor` | Weekly + PR `gitleaks`, `osv-scanner`, `zizmor`, and `knip` dead-code workflow | `.github/workflows/security.yml` |
 
 ## Runtime Helpers (`ts/`)
 
@@ -40,6 +42,7 @@ Every template is self-contained, dependency-free at runtime, and verified direc
 | [`ts/ids.ts`](ts/ids.ts) | Prefixed opaque external ID generator and validator backed by `crypto.getRandomValues` | [`ts/tests/ids.test.ts`](ts/tests/ids.test.ts) |
 | [`ts/client-ip.ts`](ts/client-ip.ts) | Right-to-left trusted-proxy `X-Forwarded-For` parser using `node:net` `isIP` | [`ts/tests/client-ip.test.ts`](ts/tests/client-ip.test.ts) |
 | [`ts/respond.ts`](ts/respond.ts) | JSON HTTP response helper setting `Cache-Control: no-store` on sensitive payloads and errors | [`ts/tests/respond.test.ts`](ts/tests/respond.test.ts) |
+| [`ts/effect-logger.ts`](ts/effect-logger.ts) | Plain-object secret-key redaction wrapper for `Effect.log` / `Logger.consoleJson` | [`ts/tests/effect-logger.test.ts`](ts/tests/effect-logger.test.ts) |
 
 ## Quick Adoption
 

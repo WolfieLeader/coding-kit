@@ -33,6 +33,6 @@
     "../setups/**/*.ts",
     "../verification/**/*.ts",
     "../verify/**/*.ts",
-    "../formal/verify-tla.ts"
+    "../formal/**/*.ts"
   ]
 }
