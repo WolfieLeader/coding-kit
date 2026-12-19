@@ -241,6 +241,17 @@ if (existsSync("scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|scri
   );
 }
 
+if (
+  existsSync("scripts/release-notes.ts") &&
+  matches(/^(?:scripts\/release-notes(?:\.test)?\.ts$|packages\/coding-kit\/(?:CHANGELOG\.md|package\.json)$)/)
+) {
+  steps.push({
+    name: "release notes unit tests",
+    program: "./packages/coding-kit/node_modules/.bin/vitest",
+    args: ["run", "--exclude", ".claude/**", "--exclude", ".local/**", "scripts/release-notes.test.ts"],
+  });
+}
+
 if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts\/|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$)/)) {
   steps.push(
     {
