@@ -1,3 +1,5 @@
+export { boundaries, domainPurity } from "./oxlint/boundaries.ts";
+export type { BoundaryRule, DomainPurityOptions } from "./oxlint/boundaries.ts";
 export {
   base,
   browser,

@@ -24,6 +24,7 @@ export interface AstNode {
   readonly parent?: AstNode | null;
   readonly name?: unknown;
   readonly value?: unknown;
+  readonly raw?: string;
   readonly operator?: string;
   readonly kind?: string;
   readonly computed?: boolean;
@@ -49,6 +50,7 @@ export interface AstNode {
   readonly param?: AstNode | null;
   readonly body?: AstNode | readonly AstNode[] | null;
   readonly specifiers?: readonly AstNode[];
+  readonly imported?: AstNode | null;
   readonly local?: AstNode | null;
   readonly source?: AstNode | null;
   readonly meta?: AstNode | null;
@@ -103,7 +105,8 @@ export interface RuleSourceCode {
 }
 
 export interface RuleReportDescriptor {
-  readonly node: AstNode | AstComment;
+  readonly node?: AstNode | AstComment;
+  readonly loc?: AstSourceLocation;
   readonly messageId: string;
   readonly data?: Record<string, string>;
 }
@@ -425,4 +428,104 @@ export function getBlockStatements(node: AstNode | null | undefined): readonly A
     return body;
   }
   return [];
+}
+
+export interface ModuleImportTracker {
+  /** Local namespace/default bindings pointing to a matching module (e.g. `fs`, `cp`, `zlib`). */
+  readonly namespaces: Set<string>;
+  /** Local identifier -> exported member name (e.g. `runExec` -> `exec`). */
+  readonly named: Map<string, string>;
+  /** True when the file imported or required at least one matching module. */
+  readonly hasImport: () => boolean;
+  /** Feed an ImportDeclaration into the tracker. */
+  readonly onImportDeclaration: (node: AstNode) => void;
+  /** Feed a VariableDeclarator (`const x = require(...)`) into the tracker. */
+  readonly onVariableDeclarator: (node: AstNode) => void;
+  /** Resolve a CallExpression callee to the exported function name if it targets a tracked module. */
+  readonly resolveCallName: (callee: AstNode | null | undefined) => string | undefined;
+}
+
+/** Track ESM imports and CJS `require(...)` bindings for a set of module specifiers. */
+export function createModuleImportTracker(specifiers: ReadonlySet<string>): ModuleImportTracker {
+  const namespaces = new Set<string>();
+  const named = new Map<string, string>();
+  let imported = false;
+
+  const onImportDeclaration = (node: AstNode): void => {
+    const src = getStringValue(node.source);
+    if (src === undefined || !specifiers.has(src)) return;
+    imported = true;
+    for (const spec of node.specifiers ?? []) {
+      const localName = getIdentifierName(spec.local);
+      if (localName === undefined) continue;
+      if (spec.type === "ImportNamespaceSpecifier" || spec.type === "ImportDefaultSpecifier") {
+        namespaces.add(localName);
+      } else if (spec.type === "ImportSpecifier") {
+        const exported = getPropertyName(spec.imported) ?? localName;
+        named.set(localName, exported);
+      }
+    }
+  };
+
+  const onVariableDeclarator = (node: AstNode): void => {
+    const init = unwrapExpression(node.init);
+    if (init?.type !== "CallExpression" || getIdentifierName(unwrapExpression(init.callee)) !== "require") {
+      return;
+    }
+    const src = getStringValue(init.arguments?.[0]);
+    if (src === undefined || !specifiers.has(src)) return;
+    imported = true;
+    const id = node.id;
+    if (id?.type === "Identifier") {
+      const name = getIdentifierName(id);
+      if (name !== undefined) namespaces.add(name);
+      return;
+    }
+    if (id?.type === "ObjectPattern") {
+      for (const prop of id.properties ?? []) {
+        if (prop.type !== "Property") continue;
+        const exported = getPropertyName(prop.key, Boolean(prop.computed));
+        const local = isAstNode(prop.value) ? getIdentifierName(prop.value) : undefined;
+        if (exported !== undefined && local !== undefined) {
+          named.set(local, exported);
+        }
+      }
+    }
+  };
+
+  const resolveCallName = (callee: AstNode | null | undefined): string | undefined => {
+    const target = unwrapExpression(callee);
+    if (target === undefined) return undefined;
+    if (target.type === "Identifier") {
+      const name = getIdentifierName(target);
+      return name !== undefined ? named.get(name) : undefined;
+    }
+    if (target.type === "MemberExpression") {
+      const obj = unwrapExpression(target.object);
+      const prop = getMemberPropertyName(target);
+      if (prop === undefined) return undefined;
+      const objName = getIdentifierName(obj);
+      if (objName !== undefined && namespaces.has(objName)) {
+        return prop;
+      }
+      // Handle `fs.promises.chmod(...)`
+      if (obj?.type === "MemberExpression") {
+        const root = getIdentifierName(unwrapExpression(obj.object));
+        const mid = getMemberPropertyName(obj);
+        if (root !== undefined && namespaces.has(root) && mid === "promises") {
+          return prop;
+        }
+      }
+    }
+    return undefined;
+  };
+
+  return {
+    namespaces,
+    named,
+    hasImport: () => imported,
+    onImportDeclaration,
+    onVariableDeclarator,
+    resolveCallName,
+  };
 }

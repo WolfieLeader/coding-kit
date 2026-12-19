@@ -190,6 +190,14 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     );
   }
 
+  if (existsSync("scripts/check-unicode.ts")) {
+    steps.push({
+      name: "unicode safety",
+      program: "node",
+      args: ["scripts/check-unicode.ts"],
+    });
+  }
+
   if (matches(/\.(?:md|mdx|txt)$/)) {
     const mdFiles = runFull ? gitLines(["ls-files", "*.md"]).lines : matchingFiles(/\.md$/);
     if (mdFiles.length > 0 && commandExists("lychee")) {

@@ -23,9 +23,9 @@ const tsxTester = new RuleTester({
 });
 
 describe("codingKitPlugin metadata", () => {
-  it("exports plugin name 'coding-kit' and all 20 rules with docs and messages", () => {
+  it("exports plugin name 'coding-kit' and all 33 rules with docs and messages", () => {
     expect(codingKitPlugin.meta.name).toBe("coding-kit");
-    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(20);
+    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(33);
     expect(codingKitPlugin.rules).toBe(codingKitRules);
 
     for (const [name, rule] of Object.entries(codingKitPlugin.rules)) {
@@ -825,6 +825,391 @@ tsTester.run("drizzle-no-outer-db-in-tx", getRule("drizzle-no-outer-db-in-tx"), 
     {
       code: "await db.transaction(async (tx) => { await tx.transaction(async (tx2) => { await tx.insert(items).values(row); }); });",
       errors: [{ messageId: "outerDbInTx", data: { outer: "tx", tx: "tx2" } }],
+    },
+  ],
+});
+
+// 21. structured-logs sensitive fields & raw headers (slogsafe extension)
+tsTester.run("structured-logs sensitive fields", getRule("structured-logs"), {
+  valid: [
+    'logger.info({ userId, status: 200 }, "request handled");',
+    'logger.info({ password: Redacted.make(pwd) }, "redacted");',
+    'logger.info({ token: "[REDACTED]" }, "redacted");',
+    'logger.info({ contentType: req.headers["content-type"] }, "picked header");',
+    "Effect.logInfo({ token: Redacted.make(t) });",
+  ],
+  invalid: [
+    {
+      code: 'logger.info({ password }, "login attempt");',
+      errors: [{ messageId: "sensitiveField", data: { field: "password" } }],
+    },
+    {
+      code: 'logger.warn({ api_key: key }, "auth failed");',
+      errors: [{ messageId: "sensitiveField", data: { field: "api_key" } }],
+    },
+    {
+      code: 'logger.info({ headers: req.headers }, "incoming");',
+      errors: [{ messageId: "rawHeaders" }],
+    },
+    {
+      code: "Effect.logInfo({ authorization: header });",
+      errors: [{ messageId: "sensitiveField", data: { field: "authorization" } }],
+    },
+  ],
+});
+
+// 22. disable-needs-reason
+tsTester.run("disable-needs-reason", getRule("disable-needs-reason"), {
+  valid: [
+    "// oxlint-disable-next-line no-console -- CLI banner intentionally writes to stdout\nconsole.log('hi');",
+    "/* eslint-disable-next-line no-bitwise -- binary wire protocol header mask */\nconst x = a & b;",
+    "// Regular comment mentioning eslint-disable in prose is ignored",
+  ],
+  invalid: [
+    {
+      code: "// oxlint-disable-next-line no-console\nconsole.log('hi');",
+      errors: [{ messageId: "missingReason" }],
+    },
+    {
+      code: "// eslint-disable-next-line no-console -- fix\nconsole.log('hi');",
+      errors: [{ messageId: "missingReason" }],
+    },
+    {
+      code: "/* oxlint-disable no-console */\nconsole.log('hi');",
+      errors: [{ messageId: "missingReason" }],
+    },
+    {
+      code: "// oxlint-disable-next-line coding-kit/disable-needs-reason -- trying to bypass\nconst x = 1;",
+      errors: [{ messageId: "selfSuppress" }],
+    },
+  ],
+});
+
+// 23. no-invisible-characters
+tsTester.run("no-invisible-characters", getRule("no-invisible-characters"), {
+  valid: [
+    '\uFEFFexport const ok = "hello";',
+    'export const emoji = "👩\u200D💻";',
+    'export const vs = "☀\uFE0F";',
+    'export const zwnj = "می\u200Cخواهم";',
+    'export const escaped = "\\u202E";',
+  ],
+  invalid: [
+    {
+      code: 'const role = "user\u202Eadmin";',
+      errors: [{ messageId: "invisibleChar", data: { codePoint: "U+202E" } }],
+    },
+    {
+      code: 'const zwsp = "a\u200Bb";',
+      errors: [{ messageId: "invisibleChar", data: { codePoint: "U+200B" } }],
+    },
+    {
+      code: 'const tag = "x\u{E0001}y";',
+      errors: [{ messageId: "invisibleChar", data: { codePoint: "U+E0001" } }],
+    },
+    {
+      code: "const a = 1;\n\uFEFFconst b = 2;",
+      errors: [{ messageId: "invisibleChar", data: { codePoint: "U+FEFF" } }],
+    },
+  ],
+});
+
+// 24. no-case-mismatched-compare
+tsTester.run("no-case-mismatched-compare", getRule("no-case-mismatched-compare"), {
+  valid: [
+    'if (ext.toLowerCase() === ".png") {}',
+    'if (code.toUpperCase() === "USD") {}',
+    'if (name.toLowerCase().startsWith("pre")) {}',
+    'if (word.toLocaleLowerCase("tr") === "\u0130") {}',
+    "if (ext.toLowerCase() === expected) {}",
+  ],
+  invalid: [
+    {
+      code: 'if (ext.toLowerCase() === ".PNG") {}',
+      errors: [{ messageId: "mismatchedCase", data: { direction: "lower" } }],
+    },
+    {
+      code: 'if ("Admin" === role.toLowerCase()) {}',
+      errors: [{ messageId: "mismatchedCase", data: { direction: "lower" } }],
+    },
+    {
+      code: 'if (code.toUpperCase() !== "usd") {}',
+      errors: [{ messageId: "mismatchedCase", data: { direction: "upper" } }],
+    },
+    {
+      code: 'if (path.toLowerCase().endsWith(".TSX")) {}',
+      errors: [{ messageId: "mismatchedCase", data: { direction: "lower" } }],
+    },
+  ],
+});
+
+// 25. no-decimal-file-mode
+tsTester.run("no-decimal-file-mode", getRule("no-decimal-file-mode"), {
+  valid: [
+    'import { chmodSync, fchmodSync, mkdirSync, writeFileSync } from "node:fs";\nchmodSync("a", 0o755); fchmodSync(3, 0o600); mkdirSync("d", { mode: 0o700 }); writeFileSync("f", "x", { mode: 0o644 });',
+    'import fs from "node:fs";\nfs.openSync("a", "w", 0o600);',
+    'db.open("a", "b", 755);',
+    'import { fchmod } from "node:fs";\nfchmod(42, 0o600, cb);',
+  ],
+  invalid: [
+    {
+      code: 'import { chmodSync } from "node:fs";\nchmodSync("a", 755);',
+      errors: [{ messageId: "nonOctalMode", data: { raw: "755" } }],
+    },
+    {
+      code: 'import { fchmodSync } from "node:fs";\nfchmodSync(3, 600);',
+      errors: [{ messageId: "nonOctalMode", data: { raw: "600" } }],
+    },
+    {
+      code: 'import fs from "node:fs";\nfs.promises.mkdir("d", { mode: 755 });',
+      errors: [{ messageId: "nonOctalMode", data: { raw: "755" } }],
+    },
+    {
+      code: 'import { writeFileSync } from "node:fs";\nwriteFileSync("f", "x", { mode: 0x1ed });',
+      errors: [{ messageId: "nonOctalMode", data: { raw: "0x1ed" } }],
+    },
+    {
+      code: 'const fs = require("node:fs");\nfs.openSync("a", "w", 644);',
+      errors: [{ messageId: "nonOctalMode", data: { raw: "644" } }],
+    },
+  ],
+});
+
+// 26. no-leaked-interval
+tsTester.run("no-leaked-interval", getRule("no-leaked-interval"), {
+  valid: [
+    "const timer = setInterval(tick, 1000);",
+    "const start = () => setInterval(tick, 1000);",
+    "setInterval(tick, 1000).unref();",
+    "function run(setInterval: (fn: () => void, ms: number) => void) { setInterval(tick, 1000); }",
+  ],
+  invalid: [
+    {
+      code: "setInterval(tick, 1000);",
+      errors: [{ messageId: "leakedInterval" }],
+    },
+    {
+      code: "globalThis.setInterval(() => poll(), 5000);",
+      errors: [{ messageId: "leakedInterval" }],
+    },
+  ],
+});
+
+// 27. no-leaky-test-globals
+tsTester.run("no-leaky-test-globals", getRule("no-leaky-test-globals"), {
+  valid: [
+    'vi.stubEnv("API_URL", "http://localhost");',
+    'vi.stubGlobal("fetch", mockFetch);',
+    "function test() { const window = { title: '' }; window.title = 'ok'; }",
+    "function test() { const self = { count: 0 }; self.count = 1; }",
+    "function test(process: { env: Record<string, string> }) { process.env.FOO = 'bar'; }",
+  ],
+  invalid: [
+    {
+      code: 'process.env.API_URL = "http://localhost";',
+      errors: [{ messageId: "leakyGlobal", data: { target: "process.env" } }],
+    },
+    {
+      code: "delete process.env.API_URL;",
+      errors: [{ messageId: "leakyGlobal", data: { target: "process.env" } }],
+    },
+    {
+      code: "globalThis.fetch = mockFetch;",
+      errors: [{ messageId: "leakyGlobal", data: { target: "globalThis" } }],
+    },
+    {
+      code: "window.location = fake;",
+      errors: [{ messageId: "leakyGlobal", data: { target: "window" } }],
+    },
+  ],
+});
+
+// 28. no-tls-verify-off
+tsTester.run("no-tls-verify-off", getRule("no-tls-verify-off"), {
+  valid: [
+    "const opts = { rejectUnauthorized: true };",
+    'process.env.NODE_TLS_REJECT_UNAUTHORIZED = "1";',
+    "const opts = { checkServerIdentity: (host, cert) => verifyPin(host, cert) };",
+  ],
+  invalid: [
+    {
+      code: "const opts = { rejectUnauthorized: false };",
+      errors: [{ messageId: "rejectUnauthorizedFalse" }],
+    },
+    {
+      code: 'process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";',
+      errors: [{ messageId: "tlsEnvDisabled" }],
+    },
+    {
+      code: "const opts = { checkServerIdentity: () => undefined };",
+      errors: [{ messageId: "noopServerIdentity" }],
+    },
+    {
+      code: "const opts = { checkServerIdentity: () => { return; } };",
+      errors: [{ messageId: "noopServerIdentity" }],
+    },
+  ],
+});
+
+// 29. no-shell-exec
+tsTester.run("no-shell-exec", getRule("no-shell-exec"), {
+  valid: [
+    'import { execFileSync, spawn } from "node:child_process";\nexecFileSync("git", ["status"]); spawn("git", ["status"], { shell: false });',
+    'const match = /foo/.exec("foobar");',
+  ],
+  invalid: [
+    {
+      code: 'import { exec } from "node:child_process";\nexec("ls -la");',
+      errors: [{ messageId: "noExec", data: { method: "exec" } }],
+    },
+    {
+      code: 'import cp from "node:child_process";\ncp.execSync("rm -rf tmp");',
+      errors: [{ messageId: "noExec", data: { method: "execSync" } }],
+    },
+    {
+      code: 'import { spawnSync } from "node:child_process";\nspawnSync("git", ["status"], { shell: true });',
+      errors: [{ messageId: "noShellOption", data: { method: "spawnSync" } }],
+    },
+    {
+      code: 'const { execFile } = require("child_process");\nexecFile("git", ["status"], { shell: "/bin/sh" });',
+      errors: [{ messageId: "noShellOption", data: { method: "execFile" } }],
+    },
+  ],
+});
+
+// 30. bounded-decompress
+tsTester.run("bounded-decompress", getRule("bounded-decompress"), {
+  valid: [
+    'import { gunzipSync, createGunzip } from "node:zlib";\ngunzipSync(buf, { maxOutputLength: 1024 * 1024 }); createGunzip({ maxOutputLength: 1024 });',
+    'import { gunzipSync } from "node:zlib";\nconst ZLIB_OPTS = { maxOutputLength: 1024 }; gunzipSync(buf, ZLIB_OPTS);',
+    'import { gunzip } from "node:zlib";\ngunzip(buf, { maxOutputLength: 1024 }, cb);',
+    "custom.gunzipSync(buf);",
+  ],
+  invalid: [
+    {
+      code: 'import { gunzipSync } from "node:zlib";\ngunzipSync(buf);',
+      errors: [{ messageId: "unboundedDecompress", data: { method: "gunzipSync" } }],
+    },
+    {
+      code: 'import { createBrotliDecompress } from "node:zlib";\ncreateBrotliDecompress();',
+      errors: [{ messageId: "unboundedDecompress", data: { method: "createBrotliDecompress" } }],
+    },
+    {
+      code: 'import { gunzip } from "node:zlib";\ngunzip(buf, (err, out) => out);',
+      errors: [{ messageId: "unboundedDecompress", data: { method: "gunzip" } }],
+    },
+    {
+      code: 'const zlib = require("node:zlib");\nzlib.inflateSync(buf, { chunkSize: 16384 });',
+      errors: [{ messageId: "unboundedDecompress", data: { method: "inflateSync" } }],
+    },
+  ],
+});
+
+// 31. shutdown-handles-sigterm
+tsTester.run("shutdown-handles-sigterm", getRule("shutdown-handles-sigterm"), {
+  valid: [
+    'process.on("SIGINT", shutdown); process.on("SIGTERM", shutdown);',
+    'process.once("SIGTERM", shutdown);',
+    'emitter.on("SIGINT", handler);',
+  ],
+  invalid: [
+    {
+      code: 'process.on("SIGINT", shutdown);',
+      errors: [{ messageId: "missingSigterm" }],
+    },
+    {
+      code: 'process.once("SIGINT", shutdown);',
+      errors: [{ messageId: "missingSigterm" }],
+    },
+  ],
+});
+
+// 32. safe-telemetry-keys
+tsTester.run("safe-telemetry-keys", getRule("safe-telemetry-keys"), {
+  valid: [
+    'span.setAttribute("http.route", "/users/:id");',
+    'span.setAttributes({ region: "us-east", status: "ok" });',
+    'requestCounter.inc({ method: "GET", status: "200" });',
+    'cache.set("user_id", id);',
+    'headers.set("email", value);',
+  ],
+  invalid: [
+    {
+      code: 'span.setAttribute("user_id", uid);',
+      errors: [{ messageId: "highCardinalityKey", data: { key: "user_id" } }],
+    },
+    {
+      code: 'span.setAttributes({ email: user.email, status: "ok" });',
+      errors: [{ messageId: "highCardinalityKey", data: { key: "email" } }],
+    },
+    {
+      code: 'Effect.withSpan("checkout", { attributes: { "user.id": uid } });',
+      errors: [{ messageId: "highCardinalityKey", data: { key: "user.id" } }],
+    },
+    {
+      code: "httpCounter.inc({ requestId: id });",
+      errors: [{ messageId: "highCardinalityKey", data: { key: "requestId" } }],
+    },
+  ],
+});
+
+// 33. no-write-only-collection
+tsTester.run("no-write-only-collection", getRule("no-write-only-collection"), {
+  valid: [
+    "function f(xs: number[]) { const out: number[] = []; for (const x of xs) out.push(x); return out; }",
+    "function f() { const seen = new Set<string>(); seen.add('a'); return seen.size; }",
+    "function f(sink: (m: Map<string, number>) => void) { const m = new Map<string, number>(); m.set('a', 1); sink(m); }",
+    "function f() { const _ignored: number[] = []; _ignored.push(1); }",
+  ],
+  invalid: [
+    {
+      code: "function f(xs: number[]) { const collected: number[] = []; for (const x of xs) { collected.push(x); } }",
+      errors: [{ messageId: "writeOnlyCollection", data: { name: "collected" } }],
+    },
+    {
+      code: "function f() { const seen = new Set<string>(); seen.add('a'); seen.delete('b'); }",
+      errors: [{ messageId: "writeOnlyCollection", data: { name: "seen" } }],
+    },
+    {
+      code: "function f() { const cache = new Map<string, number>(); cache.set('a', 1); }",
+      errors: [{ messageId: "writeOnlyCollection", data: { name: "cache" } }],
+    },
+  ],
+});
+
+// 34. no-constant-lookup
+tsTester.run("no-constant-lookup", getRule("no-constant-lookup"), {
+  valid: [
+    "const key = { id: 1 }; map.get(key);",
+    "if (arr.length === 0) {}",
+    "if (arr.length > 0) {}",
+    "if (arr.indexOf(x) !== -1) {}",
+    "if (arr.indexOf(x) >= 0) {}",
+  ],
+  invalid: [
+    {
+      code: "map.get({ id: 1 });",
+      errors: [{ messageId: "freshLiteralLookup", data: { method: "get" } }],
+    },
+    {
+      code: "set.has([1, 2]);",
+      errors: [{ messageId: "freshLiteralLookup", data: { method: "has" } }],
+    },
+    {
+      code: "if (arr.length < 0) {}",
+      errors: [{ messageId: "absurdLengthCompare", data: { op: "<" } }],
+    },
+    {
+      code: "if (arr.length >= 0) {}",
+      errors: [{ messageId: "absurdLengthCompare", data: { op: ">=" } }],
+    },
+    {
+      code: "if (arr.indexOf(x) >= -1) {}",
+      errors: [{ messageId: "absurdIndexOfCompare", data: { op: ">=" } }],
+    },
+    {
+      code: "if (0 > arr.size) {}",
+      errors: [{ messageId: "absurdLengthCompare", data: { op: ">" } }],
     },
   ],
 });

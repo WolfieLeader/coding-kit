@@ -1,0 +1,65 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { scanFilesForInvisibleChars, scanTextForInvisibleChars } from "./check-unicode.ts";
+
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "coding-kit-unicode-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("check-unicode", () => {
+  it("flags BiDi overrides, zero-width spaces, and Unicode Tag characters", () => {
+    const sample = [
+      "const ok = true;",
+      `const bidi = "safe\u202Eevil";`,
+      `const zwsp = "a\u200Bb";`,
+      `const tag = "x\u{E0001}y";`,
+    ].join("\n");
+
+    const findings = scanTextForInvisibleChars("src/a.ts", sample);
+    expect(findings).toEqual([
+      { file: "src/a.ts", line: 2, column: 19, codePoint: "U+202E" },
+      { file: "src/a.ts", line: 3, column: 16, codePoint: "U+200B" },
+      { file: "src/a.ts", line: 4, column: 15, codePoint: "U+E0001" },
+    ]);
+  });
+
+  it("allows UTF-8 BOM at offset 0, ZWJ emoji, ZWNJ, and Variation Selectors", () => {
+    const sample = "\uFEFFconst emoji = \"👩\u200D💻\";\nconst vs = \"☀\uFE0F\";\nconst zwnj = \"می\u200Cخواهم\";\n";
+    expect(scanTextForInvisibleChars("src/ok.ts", sample)).toEqual([]);
+  });
+
+  it("flags BOM after offset 0", () => {
+    const findings = scanTextForInvisibleChars("src/bom.ts", "const a = 1;\n\uFEFFconst b = 2;\n");
+    expect(findings).toEqual([{ file: "src/bom.ts", line: 2, column: 1, codePoint: "U+FEFF" }]);
+  });
+
+  it("skips directories (submodules), binary files, and ignored prefixes", () => {
+    const dir = makeTempDir();
+    mkdirSync(join(dir, "submodule-dir"), { recursive: true });
+    mkdirSync(join(dir, "locales"), { recursive: true });
+    writeFileSync(join(dir, "binary.bin"), Buffer.from([0x00, 0xe2, 0x80, 0xae]));
+    writeFileSync(join(dir, "locales/ar.json"), `{"rtl":"abc\u200F"}`);
+    writeFileSync(join(dir, "bad.ts"), `export const x = "a\u202Eb";\n`);
+
+    const findings = scanFilesForInvisibleChars(
+      dir,
+      ["submodule-dir", "binary.bin", "locales/ar.json", "bad.ts"],
+      ["locales/"],
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ file: "bad.ts", codePoint: "U+202E" });
+  });
+});

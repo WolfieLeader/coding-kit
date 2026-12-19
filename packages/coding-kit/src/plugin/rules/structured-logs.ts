@@ -1,11 +1,14 @@
 import {
   getIdentifierName,
   getMemberPropertyName,
+  getPropertyName,
   getStringValue,
+  isAstNode,
   isGlobalOrBareIdentifier,
   isStaticString,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -14,6 +17,70 @@ const LOGGER_METHODS = new Set(["trace", "debug", "info", "warn", "error", "fata
 const EFFECT_LOG_METHODS = new Set(["log", "logTrace", "logDebug", "logInfo", "logWarning", "logError", "logFatal"]);
 
 const LOGGER_RECEIVER_PATTERN = /^(?:logger|log|pino|consola)$|(?:Logger|Log)$/;
+
+const SENSITIVE_LOG_KEYS = new Set([
+  "password",
+  "passwd",
+  "secret",
+  "token",
+  "accesstoken",
+  "refreshtoken",
+  "apikey",
+  "privatekey",
+  "authorization",
+  "cookie",
+  "setcookie",
+  "creditcard",
+  "cvv",
+  "ssn",
+]);
+
+function isExplicitlyRedactedValue(node: AstNode | undefined): boolean {
+  const target = unwrapExpression(node);
+  if (target === undefined) return false;
+  const str = getStringValue(target);
+  if (str !== undefined && /redact/i.test(str)) return true;
+  if (target.type === "CallExpression") {
+    const callee = unwrapExpression(target.callee);
+    if (
+      callee?.type === "MemberExpression" &&
+      getIdentifierName(unwrapExpression(callee.object)) === "Redacted" &&
+      getMemberPropertyName(callee) === "make"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isRawRequestHeadersValue(node: AstNode | undefined): boolean {
+  const target = unwrapExpression(node);
+  if (target?.type !== "MemberExpression") return false;
+  const prop = getMemberPropertyName(target);
+  if (prop !== "headers") return false;
+  const objName = getIdentifierName(unwrapExpression(target.object));
+  return objName === "req" || objName === "request" || objName === "c";
+}
+
+function checkLogObjectForSecrets(context: RuleContext, objNode: AstNode | undefined): void {
+  const obj = unwrapExpression(objNode);
+  if (obj?.type !== "ObjectExpression") return;
+  for (const prop of obj.properties ?? []) {
+    if (prop.type !== "Property") continue;
+    const keyName = getPropertyName(prop.key, Boolean(prop.computed));
+    const valNode = isAstNode(prop.value) ? prop.value : undefined;
+    if (keyName !== undefined) {
+      const normalized = keyName.toLowerCase().replace(/[_-]/g, "");
+      if (SENSITIVE_LOG_KEYS.has(normalized) && !isExplicitlyRedactedValue(valNode)) {
+        context.report({ node: prop, messageId: "sensitiveField", data: { field: keyName } });
+        continue;
+      }
+    }
+    if (isRawRequestHeadersValue(valNode)) {
+      context.report({ node: prop, messageId: "rawHeaders" });
+    }
+  }
+}
 
 function containsStringPart(node: AstNode | null | undefined): boolean {
   const target = unwrapExpression(node);
@@ -57,6 +124,10 @@ export const structuredLogs: RuleModule = {
         "Avoid console.{{method}}() in production code; use the structured logger with a fields object and a static message string.",
       interpolatedLog:
         "Do not interpolate variables into log messages; pass structured fields as an object and a static message string (e.g., logger.info({ id }, 'user loaded')).",
+      sensitiveField:
+        "Do not log sensitive field `{{field}}` directly. Wrap secrets with `Redacted.make(...)`, redact keys before logging, or omit the field.",
+      rawHeaders:
+        "Do not log raw request headers (`req.headers` / `request.headers`), which contain Authorization tokens and cookies. Pick explicit non-sensitive headers instead.",
     },
     schema: [
       {
@@ -97,6 +168,9 @@ export const structuredLogs: RuleModule = {
           if (first !== undefined && isInterpolatedOrConcatenatedMessage(first)) {
             context.report({ node: first, messageId: "interpolatedLog" });
           }
+          for (const arg of args) {
+            checkLogObjectForSecrets(context, arg);
+          }
           return;
         }
 
@@ -111,6 +185,7 @@ export const structuredLogs: RuleModule = {
         }
 
         if (first?.type === "ObjectExpression") {
+          checkLogObjectForSecrets(context, first);
           const second = args[1];
           if (second !== undefined && isInterpolatedOrConcatenatedMessage(second)) {
             context.report({ node: second, messageId: "interpolatedLog" });

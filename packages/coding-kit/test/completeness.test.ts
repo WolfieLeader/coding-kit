@@ -11,6 +11,7 @@ import { oxlintDecisions, pendingOxlintPlugins } from "../src/oxlint/decisions.t
 import { effectDiagnostics } from "../src/oxlint/effect-diagnostics.ts";
 import { picks, regexp } from "../src/oxlint/index.ts";
 import type { OxlintPluginKey } from "../src/oxlint/types.ts";
+import { codingKitRules } from "../src/plugin/index.ts";
 import { baselineDecisions, stylelintDecisions } from "../src/stylelint/decisions.ts";
 
 interface OxlintRuleEntry {
@@ -197,5 +198,44 @@ describe("upstream rule completeness", () => {
       }
     }
     expect(unenforced, "pick.packages entries missing from pick.imports").toEqual([]);
+  });
+
+  it("keeps documented custom-rule and decided-rule counts in sync across repo docs", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "../../..");
+    const customRuleCount = Object.keys(codingKitRules).length;
+    const decidedOxlintCount = Object.values(oxlintDecisions).reduce(
+      (sum, rules) => sum + Object.keys(rules).length,
+      0,
+    );
+
+    const docChecks: readonly { readonly file: string; readonly expected: readonly string[] }[] = [
+      {
+        file: "README.md",
+        expected: [`${String(customRuleCount)} custom Oxlint`],
+      },
+      {
+        file: "packages/coding-kit/README.md",
+        expected: [
+          `${String(customRuleCount)} custom Oxlint AST rules`,
+          `${String(customRuleCount)} dependency-free AST rules`,
+          `${String(decidedOxlintCount)} decided Oxlint rules`,
+        ],
+      },
+      {
+        file: "ROADMAP.md",
+        expected: [`${String(customRuleCount)} custom Oxlint rules`],
+      },
+      {
+        file: "AGENTS.md",
+        expected: [`${String(customRuleCount)} custom Oxlint rules`],
+      },
+    ];
+
+    for (const check of docChecks) {
+      const content = fs.readFileSync(path.join(repoRoot, check.file), "utf8");
+      for (const phrase of check.expected) {
+        expect(content, `${check.file} must contain "${phrase}"`).toContain(phrase);
+      }
+    }
   });
 });

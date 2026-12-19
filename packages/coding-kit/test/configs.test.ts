@@ -12,9 +12,11 @@ import { knipConfig } from "../src/knip/index.ts";
 import { defaultOxfmtConfig, oxfmtConfig } from "../src/oxfmt/index.ts";
 import {
   base,
+  boundaries,
   browser,
   cli,
   defineCodingKitConfig,
+  domainPurity,
   effect,
   effectPluginConfig,
   library,
@@ -239,6 +241,45 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     const libEffect = effectPluginConfig(["effect", "library"]);
     expect(libEffect.diagnosticSeverity["apiStabilityLeak"]).toBe("error");
     expect(defaultEffect.diagnosticSeverity["apiStabilityLeak"]).toBe("off");
+  });
+
+  it("scopes shutdown-handles-sigterm strictly to service + node (not cli or workers)", () => {
+    const nodeService = defineCodingKitConfig({ layers: ["node", "service"] });
+    const nodeCli = defineCodingKitConfig({ layers: ["node", "cli"] });
+    const workerService = defineCodingKitConfig({ layers: ["workers", "service"] });
+
+    expect(nodeService.rules?.["coding-kit/shutdown-handles-sigterm"]).toBe("error");
+    expect(nodeCli.rules?.["coding-kit/shutdown-handles-sigterm"]).toBeUndefined();
+    expect(workerService.rules?.["coding-kit/shutdown-handles-sigterm"]).toBeUndefined();
+    expect(nodeService.rules?.["coding-kit/safe-telemetry-keys"]).toBe("error");
+    expect(workerService.rules?.["coding-kit/safe-telemetry-keys"]).toBe("error");
+  });
+
+  it("builds native Oxlint overrides from domainPurity() and boundaries()", () => {
+    const purity = domainPurity({
+      files: ["src/domain/**/*.ts"],
+      extraBannedImports: ["^drizzle-orm"],
+    });
+    expect(purity.files).toEqual(["src/domain/**/*.ts"]);
+    expect(purity.rules?.["eslint/no-restricted-imports"]).toBeDefined();
+    expect(purity.rules?.["eslint/no-restricted-globals"]).toBeDefined();
+    expect(purity.rules?.["eslint/no-restricted-properties"]).toBeDefined();
+
+    const boundaryOverrides = boundaries([
+      {
+        files: ["src/features/billing/**/*.ts"],
+        disallow: ["^\\.\\./auth/internal/"],
+        message: "Import auth public API instead.",
+      },
+    ]);
+    expect(boundaryOverrides).toHaveLength(1);
+    expect(boundaryOverrides[0]?.files).toEqual(["src/features/billing/**/*.ts"]);
+    expect(boundaryOverrides[0]?.rules?.["eslint/no-restricted-imports"]).toEqual([
+      "error",
+      {
+        patterns: [{ regex: "^\\.\\./auth/internal/", message: "Import auth public API instead." }],
+      },
+    ]);
   });
 });
 

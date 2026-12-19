@@ -209,6 +209,14 @@ if (matches(/^\.github\/workflows\//)) {
   );
 }
 
+if (existsSync("templates/verify/check-unicode.ts")) {
+  steps.push({
+    name: "unicode safety",
+    program: "node",
+    args: ["templates/verify/check-unicode.ts"],
+  });
+}
+
 if (existsSync("scripts/check-hooks.ts") && matches(/^(?:\.claude\/|\.codex\/|guard\/|scripts\/check-hooks\.ts$)/)) {
   steps.push({
     name: "agent hook parity",
@@ -227,7 +235,7 @@ if (existsSync("scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|scri
     {
       name: "skills & agents unit tests",
       program: "./packages/coding-kit/node_modules/.bin/vitest",
-      args: ["run", "--exclude", ".claude/**", "scripts/check-skills.test.ts"],
+      args: ["run", "--exclude", ".claude/**", "--exclude", ".local/**", "scripts/check-skills.test.ts"],
     },
   );
 }
@@ -246,6 +254,8 @@ if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts
         "run",
         "--exclude",
         ".claude/**",
+        "--exclude",
+        ".local/**",
         "templates/ts/tests",
         "templates/formal/property.test.ts",
         "templates/testing",
@@ -253,6 +263,7 @@ if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts
         "templates/verify/verify.test.ts",
         "templates/verify/code-shape.test.ts",
         "templates/verify/check-dist.test.ts",
+        "templates/verify/check-unicode.test.ts",
       ],
     },
     {

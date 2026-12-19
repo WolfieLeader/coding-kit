@@ -16,6 +16,8 @@ import type {
   RuleDecision,
 } from "./types.ts";
 
+export { boundaries, domainPurity } from "./boundaries.ts";
+export type { BoundaryRule, DomainPurityOptions } from "./boundaries.ts";
 export {
   DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS,
   effectDiagnostics,
@@ -81,17 +83,28 @@ const KIT_BASE_ALWAYS_RULES: readonly string[] = [
   "coding-kit/require-catch-binding",
   "coding-kit/no-junk-drawer-folders",
   "coding-kit/no-json-parse-cast",
+  "coding-kit/disable-needs-reason",
+  "coding-kit/no-invisible-characters",
+  "coding-kit/no-case-mismatched-compare",
+  "coding-kit/no-decimal-file-mode",
+  "coding-kit/no-write-only-collection",
+  "coding-kit/no-constant-lookup",
 ];
 
 const KIT_BASE_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/require-fetch-deadline",
   "coding-kit/no-module-state",
   "coding-kit/structured-logs",
+  "coding-kit/no-leaked-interval",
+  "coding-kit/no-tls-verify-off",
+  "coding-kit/no-shell-exec",
+  "coding-kit/bounded-decompress",
 ];
 
 const KIT_BASE_TEST_ONLY_RULES: readonly string[] = [
   "coding-kit/no-unfailable-test",
   "coding-kit/no-real-time-wait-in-tests",
+  "coding-kit/no-leaky-test-globals",
 ];
 
 const KIT_BACKEND_RULES: readonly string[] = [
@@ -100,6 +113,10 @@ const KIT_BACKEND_RULES: readonly string[] = [
   "coding-kit/drizzle-write-needs-where",
   "coding-kit/no-raw-sql-sinks",
 ];
+
+const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = ["coding-kit/safe-telemetry-keys"];
+
+const KIT_SERVICE_NODE_PROD_ONLY_RULES: readonly string[] = ["coding-kit/shutdown-handles-sigterm"];
 
 const KIT_EFFECT_RULES: readonly string[] = ["coding-kit/effect-pipe", "coding-kit/effect-error-channel"];
 
@@ -353,12 +370,28 @@ function addKitRulesForLayers(
     for (const name of KIT_BACKEND_RULES) {
       rules[name] = "error";
     }
+    for (const name of KIT_BACKEND_PROD_ONLY_RULES) {
+      rules[name] = "error";
+      prodOnlyRules.add(name);
+    }
+  }
+
+  if (layers.has("service") && layers.has("node")) {
+    usesKit = true;
+    for (const name of KIT_SERVICE_NODE_PROD_ONLY_RULES) {
+      rules[name] = "error";
+      prodOnlyRules.add(name);
+    }
   }
 
   if (layers.has("effect")) {
     usesKit = true;
     for (const name of KIT_EFFECT_RULES) {
       rules[name] = "error";
+    }
+    for (const name of KIT_BACKEND_PROD_ONLY_RULES) {
+      rules[name] = "error";
+      prodOnlyRules.add(name);
     }
   }
 

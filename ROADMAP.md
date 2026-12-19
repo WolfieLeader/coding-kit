@@ -55,7 +55,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | `agent-guard` standalone hook binary + checksum-verified `tools/` | done |
 | SQL, Docker, Kubernetes, Terraform, GitHub Actions rule decisions & fixtures | done |
 | Foundation & repo-owned `scripts/verify.ts` + `.githooks/` | done |
-| [`packages/coding-kit`](packages/coding-kit/README.md) npm package (composable TS + HTML/CSS configs + 20 custom Oxlint rules) | done |
+| [`packages/coding-kit`](packages/coding-kit/README.md) npm package (composable TS + HTML/CSS configs + 33 custom Oxlint rules) | done |
 | Retire `kits/cmd/kit`, isolate `guard/` & `kit-vet` Go modules, decouple infra kits | done |
 | Copyable SDLC [`templates/`](templates/README.md), curated [`skills/`](skills/README.md), fresh-context [`agents/`](agents/README.md) + consumer proof | done |
 

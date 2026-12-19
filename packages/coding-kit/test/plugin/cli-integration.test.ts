@@ -77,25 +77,40 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 20 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 33 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     writeFileSync(
       badFile,
       [
+        'import { chmodSync } from "node:fs";',
+        'import { exec } from "node:child_process";',
+        'import { gunzipSync } from "node:zlib";',
         'import { config } from "./config.ts";',
         'import { helper } from "./utils/format.ts";',
         "",
+        "// oxlint-disable-next-line no-console",
         'export const badDate = "2026-01-01T10:00";',
+        'export const hiddenChar = "a\u200Bb";',
         "export let leakedCounter = 0;",
         "export const envVal = process.env.SECRET_KEY;",
         "export const badRe = new RegExp(envVal);",
         'export const badJson = JSON.parse("{}") as { ok: boolean };',
         "",
-        "export async function runBad(db: any, users: any, c: any, sql: any, Effect: any, logger: any, expect: any, useEffect: any, setFullName: any, secret: string, expected: string, url: string) {",
+        "export async function runBad(db: any, users: any, c: any, sql: any, Effect: any, logger: any, expect: any, useEffect: any, setFullName: any, span: any, map: any, buf: any, secret: string, expected: string, url: string) {",
         "  expect(config.port).toBe(8080);",
         "  await fetch(url);",
         "  if (secret === expected) { c.redirect(url); }",
         "  setTimeout(() => {}, 50);",
+        "  setInterval(() => {}, 50);",
+        '  process.env.LEAKED = "1";',
+        '  if (url.toLowerCase() === "HTTPS") { chmodSync("a", 755); }',
+        "  void ({ rejectUnauthorized: false });",
+        '  exec("ls");',
+        "  gunzipSync(buf);",
+        '  process.on("SIGINT", () => {});',
+        '  span.setAttribute("user_id", url);',
+        "  const deadList: string[] = []; deadList.push(url);",
+        "  map.get({ id: url });",
         "  await db.update(users).set({ active: false });",
         "  await db.transaction(async (tx: any) => { await db.insert(users).values({ id: 1 }); return tx; });",
         "  sql.raw(url);",
@@ -122,8 +137,18 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
 
     const expectedCounts: Record<string, number> = {};
     for (const ruleName of Object.keys(codingKitRules)) {
-      // structured-logs intentionally fires twice in violations.tsx (raw console.log + interpolated logger.info).
-      expectedCounts[`coding-kit/${ruleName}`] = ruleName === "structured-logs" ? 2 : 1;
+      // structured-logs fires twice (console.log + interpolated logger.info);
+      // env-only-in-config fires twice (process.env.SECRET_KEY + process.env.LEAKED);
+      // no-real-time-wait-in-tests fires twice (setTimeout + setInterval).
+      if (
+        ruleName === "structured-logs" ||
+        ruleName === "env-only-in-config" ||
+        ruleName === "no-real-time-wait-in-tests"
+      ) {
+        expectedCounts[`coding-kit/${ruleName}`] = 2;
+      } else {
+        expectedCounts[`coding-kit/${ruleName}`] = 1;
+      }
     }
 
     expect(Object.fromEntries([...counts.entries()].sort())).toEqual(
@@ -131,22 +156,34 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     );
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 20 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 33 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
       [
+        'import { chmodSync } from "node:fs";',
+        'import { execFileSync } from "node:child_process";',
+        'import { gunzipSync } from "node:zlib";',
         'import { formatInvoice } from "./billing/invoice.ts";',
         "",
+        "// oxlint-disable-next-line no-bitwise -- protocol header bitmask requires bitwise OR",
         'export const ISO_DATE = "2026-01-01T10:00:00Z";',
         "export const DEFAULT_CONFIG = { retries: 3, timeoutMs: 5000 };",
         "export const EMPTY_TAGS = [] as const;",
         'const ALLOWED_ROLES = new Set(["admin", "member"]);',
         'export const SAFE_RE = new RegExp("^[a-z]+$", "i");',
         "",
-        "export async function runClean(db: any, users: any, eq: any, c: any, sql: any, Effect: any, logger: any, expect: any, useEffect: any, safeRedirectUrl: any, test: any, nextUrl: string, id: string) {",
+        "export async function runClean(db: any, users: any, eq: any, c: any, sql: any, Effect: any, logger: any, expect: any, useEffect: any, safeRedirectUrl: any, test: any, span: any, map: any, buf: any, nextUrl: string, id: string) {",
         '  if (!ALLOWED_ROLES.has("admin")) return null;',
         "  test.setTimeout(15_000);",
+        "  const tlsOpts = { rejectUnauthorized: true };",
+        '  if (nextUrl.toLowerCase().startsWith("https://")) { chmodSync("a", 0o600); }',
+        '  execFileSync("git", ["status"]);',
+        "  gunzipSync(buf, { maxOutputLength: 1024 * 1024 });",
+        '  process.on("SIGINT", () => {}); process.on("SIGTERM", () => {});',
+        '  span.setAttribute("http.route", "/health");',
+        "  const kept: string[] = []; kept.push(id);",
+        "  const lookupKey = kept[0]; map.get(lookupKey);",
         "  expect(formatInvoice(100)).toBe('$1.00');",
         "  await fetch('/api/health', { signal: AbortSignal.timeout(5000) });",
         "  const maxTokens = 4096;",
@@ -158,7 +195,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  const q = sql`SELECT * FROM users WHERE id = ${id}`;",
         "  const prog = Effect.succeed(q).pipe(Effect.map(formatInvoice));",
         "  const parsed = Effect.try({ try: () => JSON.parse('{}'), catch: (cause) => new Error('parse', { cause }) });",
-        '  logger.info({ id, prog, parsed, safeJson }, "request completed");',
+        '  logger.info({ id, prog, parsed, safeJson, tlsOpts }, "request completed");',
         "  try { formatInvoice(1); } catch (err) { throw new Error('failed', { cause: err }); }",
         "  useEffect(() => { const onResize = () => logger.info('resized'); window.addEventListener('resize', onResize); return () => window.removeEventListener('resize', onResize); }, []);",
         '  return <meta name="viewport" content="width=device-width, initial-scale=1" />;',

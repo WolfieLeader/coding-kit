@@ -1,0 +1,138 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/**
+ * Trojan Source (CVE-2021-42574) BiDi controls, zero-width formatting characters, and Unicode Tag
+ * block characters (U+E0000..U+E007F). Allows UTF-8 BOM at byte 0, ZWJ (U+200D), ZWNJ (U+200C),
+ * and Variation Selectors (U+FE00..U+FE0F).
+ */
+export const INVISIBLE_CHAR_RE =
+  /[\u00AD\u061C\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu;
+
+export interface UnicodeFinding {
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+  readonly codePoint: string;
+}
+
+function formatCodePoint(ch: string): string {
+  const cp = ch.codePointAt(0) ?? 0;
+  return `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
+}
+
+function isLikelyBinary(buf: Buffer): boolean {
+  const sampleLen = Math.min(buf.length, 8192);
+  for (let i = 0; i < sampleLen; i++) {
+    if (buf[i] === 0) return true;
+  }
+  return false;
+}
+
+export function scanTextForInvisibleChars(file: string, text: string): readonly UnicodeFinding[] {
+  const findings: UnicodeFinding[] = [];
+  INVISIBLE_CHAR_RE.lastIndex = 0;
+
+  let line = 1;
+  let lineStart = 0;
+  let cursor = 0;
+
+  let match = INVISIBLE_CHAR_RE.exec(text);
+  while (match !== null) {
+    const ch = match[0];
+    const offset = match.index;
+    while (cursor < offset) {
+      if (text.charCodeAt(cursor) === 10) {
+        line += 1;
+        lineStart = cursor + 1;
+      }
+      cursor += 1;
+    }
+
+    if (!(offset === 0 && ch === "\uFEFF")) {
+      findings.push({
+        file,
+        line,
+        column: offset - lineStart + 1,
+        codePoint: formatCodePoint(ch),
+      });
+    }
+    match = INVISIBLE_CHAR_RE.exec(text);
+  }
+
+  return findings;
+}
+
+export function scanFilesForInvisibleChars(
+  rootDir: string,
+  relFiles: readonly string[],
+  ignorePrefixes: readonly string[] = [],
+): readonly UnicodeFinding[] {
+  const findings: UnicodeFinding[] = [];
+  for (const rel of relFiles) {
+    if (ignorePrefixes.some((prefix) => rel === prefix || rel.startsWith(prefix))) {
+      continue;
+    }
+    const abs = resolve(rootDir, rel);
+    let stat;
+    try {
+      stat = statSync(abs);
+    } catch {
+      continue;
+    }
+    if (!stat.isFile()) continue;
+
+    const buf = readFileSync(abs);
+    if (isLikelyBinary(buf)) continue;
+
+    const text = buf.toString("utf8");
+    findings.push(...scanTextForInvisibleChars(rel, text));
+  }
+  return findings;
+}
+
+function listTrackedFiles(rootDir: string): readonly string[] {
+  const out = execFileSync("git", ["ls-files", "-z"], {
+    cwd: rootDir,
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  return out.split("\0").filter((entry) => entry.length > 0);
+}
+
+function parseArgs(argv: readonly string[]): { readonly ignore: readonly string[]; readonly files: readonly string[] } {
+  const ignore: string[] = [];
+  const files: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--ignore" && argv[i + 1] !== undefined) {
+      ignore.push(argv[i + 1]!);
+      i += 1;
+    } else if (arg !== undefined && !arg.startsWith("-")) {
+      files.push(arg);
+    }
+  }
+  return { ignore, files };
+}
+
+function runCli(): void {
+  const { ignore, files } = parseArgs(process.argv.slice(2));
+  const rootDir = process.cwd();
+  const targets = files.length > 0 ? files : listTrackedFiles(rootDir);
+  const findings = scanFilesForInvisibleChars(rootDir, targets, ignore);
+
+  if (findings.length > 0) {
+    for (const f of findings) {
+      console.error(`${f.file}:${String(f.line)}:${String(f.column)}: hidden Unicode character ${f.codePoint}`);
+    }
+    console.error(`Found ${String(findings.length)} hidden Unicode character(s).`);
+    process.exit(1);
+  }
+}
+
+const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  runCli();
+}
