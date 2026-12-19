@@ -32,25 +32,38 @@ function cleanGitEnv(): NodeJS.ProcessEnv {
 
 const STEP_ENV = cleanGitEnv();
 
-function gitLines(gitArgs: readonly string[]): string[] {
+function gitLines(gitArgs: readonly string[]): { readonly ok: boolean; readonly lines: string[] } {
   const res = spawnSync("git", gitArgs, { encoding: "utf8", env: STEP_ENV });
   if (res.status !== 0) {
-    return [];
+    return { ok: false, lines: [] };
   }
-  return res.stdout
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+  return {
+    ok: true,
+    lines: res.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0),
+  };
 }
 
-function changedFiles(): string[] {
+function changedFiles(): { readonly fallbackFull: boolean; readonly files: string[] } {
   const base = process.env["VERIFY_BASE"] ?? "origin/main";
-  const mergeBase = gitLines(["merge-base", base, "HEAD"])[0];
-  const tracked = mergeBase
-    ? gitLines(["diff", "--name-only", "--diff-filter=ACMR", mergeBase])
-    : gitLines(["diff", "--name-only", "--diff-filter=ACMR", "HEAD"]);
-  const untracked = gitLines(["ls-files", "--others", "--exclude-standard"]);
-  return [...new Set([...tracked, ...untracked])];
+  const mergeBaseRes = gitLines(["merge-base", base, "HEAD"]);
+  const mergeBase = mergeBaseRes.lines[0];
+  if (!mergeBaseRes.ok || mergeBase === undefined) {
+    return { fallbackFull: true, files: [] };
+  }
+  // `--no-renames` splits a rename into D + A so both old and new paths trigger checks;
+  // include D (deletions) so removing a file still triggers its suite.
+  const trackedRes = gitLines(["diff", "--name-only", "--no-renames", "--diff-filter=ACMRD", mergeBase]);
+  const untrackedRes = gitLines(["ls-files", "--others", "--exclude-standard"]);
+  if (!trackedRes.ok || !untrackedRes.ok) {
+    return { fallbackFull: true, files: [] };
+  }
+  return {
+    fallbackFull: false,
+    files: [...new Set([...trackedRes.lines, ...untrackedRes.lines])],
+  };
 }
 
 function commandExists(name: string): boolean {
@@ -58,24 +71,33 @@ function commandExists(name: string): boolean {
   return res.status === 0;
 }
 
+const MAX_FAILURE_LINES = 80;
+
 function runStep(step: Step): boolean {
   if (!commandExists(step.program)) {
     console.error(`FAIL  ${step.name}\n  missing required tool: ${step.program}`);
     return false;
   }
 
+  const started = Date.now();
   const res = spawnSync(step.program, step.args, {
     cwd: step.cwd ?? process.cwd(),
     env: STEP_ENV,
     encoding: "utf8",
     stdio: "pipe",
   });
+  const elapsedMs = Date.now() - started;
 
   if (res.status !== 0) {
-    console.error(`FAIL  ${step.name}`);
+    console.error(`FAIL  ${step.name} (${String(elapsedMs)}ms)`);
     const out = [res.stdout, res.stderr].filter((s) => s && s.trim().length > 0).join("\n");
     if (out.length > 0) {
-      for (const line of out.trimEnd().split("\n")) {
+      const lines = out.trimEnd().split("\n");
+      const shown = lines.length > MAX_FAILURE_LINES ? lines.slice(-MAX_FAILURE_LINES) : lines;
+      if (lines.length > MAX_FAILURE_LINES) {
+        console.error(`  ... (${String(lines.length - MAX_FAILURE_LINES)} earlier lines omitted)`);
+      }
+      for (const line of shown) {
         console.error(`  ${line}`);
       }
     }
@@ -83,35 +105,45 @@ function runStep(step: Step): boolean {
   }
 
   if (!quiet) {
-    console.log(`ok    ${step.name}`);
+    console.log(`ok    ${step.name} (${String(elapsedMs)}ms)`);
   }
   return true;
 }
 
-const files = full ? [] : changedFiles();
-const matches = (re: RegExp): boolean => full || files.some((file) => re.test(file));
+const detected = full ? { fallbackFull: true, files: [] as string[] } : changedFiles();
+const runFull = full || detected.fallbackFull;
+const files = detected.files;
+const matches = (re: RegExp): boolean => runFull || files.some((file) => re.test(file));
 const matchingFiles = (re: RegExp): string[] => files.filter((file) => re.test(file) && existsSync(file));
 
 const steps: Step[] = [];
 
-// Always run secret scan on staged/local changes or full history.
+// Always run secret scan on branch history (or full HEAD history); `--log-opts=HEAD` avoids
+// failing on unrelated local checkpoint refs outside HEAD.
 steps.push(
-  full
+  runFull
     ? {
         name: "gitleaks",
         program: "gitleaks",
-        args: ["git", "--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow"],
+        args: ["git", "--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow", "--log-opts=HEAD"],
       }
     : {
         name: "gitleaks",
         program: "gitleaks",
-        args: ["git", "--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow", "--log-opts=origin/main..HEAD"],
+        args: [
+          "git",
+          "--no-banner",
+          "--no-color",
+          "--redact",
+          "--ignore-gitleaks-allow",
+          `--log-opts=${process.env["VERIFY_BASE"] ?? "origin/main"}..HEAD`,
+        ],
       },
 );
 
 if (matches(/\.(?:md|mdx|txt)$/)) {
-  const mdFiles = full
-    ? gitLines(["ls-files", "*.md"])
+  const mdFiles = runFull
+    ? gitLines(["ls-files", "*.md"]).lines
     : matchingFiles(/\.md$/);
   if (mdFiles.length > 0) {
     steps.push({
@@ -121,8 +153,8 @@ if (matches(/\.(?:md|mdx|txt)$/)) {
     });
   }
 
-  const proseFiles = full
-    ? gitLines(["ls-files", "*.md", "*.txt"])
+  const proseFiles = runFull
+    ? gitLines(["ls-files", "*.md", "*.txt"]).lines
     : matchingFiles(/\.(?:md|mdx|txt)$/);
   if (proseFiles.length > 0) {
     steps.push({
@@ -134,11 +166,11 @@ if (matches(/\.(?:md|mdx|txt)$/)) {
 }
 
 if (matches(/(?:^(?:\.githooks|templates\/githooks)\/|\.(?:sh|bash)$)/)) {
-  const shFiles = full
+  const shFiles = runFull
     ? [
-        ...gitLines(["ls-files", "*.sh"]),
-        ...gitLines(["ls-files", ".githooks/*"]),
-        ...gitLines(["ls-files", "templates/githooks/*"]),
+        ...gitLines(["ls-files", "*.sh"]).lines,
+        ...gitLines(["ls-files", ".githooks/*"]).lines,
+        ...gitLines(["ls-files", "templates/githooks/*"]).lines,
       ].filter((f) => existsSync(f))
     : matchingFiles(/(?:^(?:\.githooks|templates\/githooks)\/|\.(?:sh|bash)$)/);
   if (shFiles.length > 0) {
@@ -185,15 +217,22 @@ if (existsSync("scripts/check-hooks.ts") && matches(/^(?:\.claude\/|\.codex\/|gu
   });
 }
 
-if (existsSync("scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|scripts\/check-skills\.ts$)/)) {
-  steps.push({
-    name: "skills & agents check",
-    program: "node",
-    args: ["scripts/check-skills.ts"],
-  });
+if (existsSync("scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|scripts\/check-skills(?:\.test)?\.ts$)/)) {
+  steps.push(
+    {
+      name: "skills & agents check",
+      program: "node",
+      args: ["scripts/check-skills.ts"],
+    },
+    {
+      name: "skills & agents unit tests",
+      program: "./packages/coding-kit/node_modules/.bin/vitest",
+      args: ["run", "--exclude", ".claude/**", "scripts/check-skills.test.ts"],
+    },
+  );
 }
 
-if (existsSync("templates/ts/tsconfig.json") && matches(/^templates\//)) {
+if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts\/verify\.ts$)/)) {
   steps.push(
     {
       name: "templates typecheck",
@@ -205,9 +244,13 @@ if (existsSync("templates/ts/tsconfig.json") && matches(/^templates\//)) {
       program: "./packages/coding-kit/node_modules/.bin/vitest",
       args: [
         "run",
+        "--exclude",
+        ".claude/**",
         "templates/ts/tests",
         "templates/formal/property.test.ts",
         "templates/testing",
+        "templates/verification/verify-cli.test.ts",
+        "templates/verify/verify.test.ts",
         "templates/verify/code-shape.test.ts",
         "templates/verify/check-dist.test.ts",
       ],
@@ -263,7 +306,7 @@ if (matches(/(?:\.go$|^go\.mod$|^go\.sum$|^kits\/|^guard\/)/)) {
     steps.push({
       name: `go test (${label})`,
       program: "go",
-      args: full ? ["test", "-race", "-count=1", "./..."] : ["test", "./..."],
+      args: runFull ? ["test", "-race", "-count=1", "./..."] : ["test", "./..."],
       cwd: dir,
     });
   }

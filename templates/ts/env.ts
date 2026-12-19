@@ -1,8 +1,8 @@
 export class EnvError extends Error {
   readonly variable: string;
 
-  constructor(variable: string, reason: string) {
-    super(`Invalid environment variable ${variable}: ${reason}`);
+  constructor(variable: string, reason: string, options?: ErrorOptions) {
+    super(`Invalid environment variable ${variable}: ${reason}`, options);
     this.name = "EnvError";
     this.variable = variable;
   }
@@ -95,8 +95,8 @@ export function requireUrl(
   let parsed: URL;
   try {
     parsed = new URL(raw);
-  } catch {
-    throw new EnvError(name, "invalid URL");
+  } catch (err: unknown) {
+    throw new EnvError(name, "invalid URL", { cause: err });
   }
   const allowed = options.protocols ?? DEFAULT_URL_PROTOCOLS;
   if (!allowed.includes(parsed.protocol)) {

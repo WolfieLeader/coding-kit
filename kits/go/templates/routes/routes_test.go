@@ -48,9 +48,12 @@ func TestUnreviewedFindsTheDifference(t *testing.T) {
 
 	mux := newHandler()
 	mux.Handle("DELETE /orders/{id}", http.NotFoundHandler())
+	mux.HandleFunc("GET /internal/debug", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
 
 	added, removed := routes.Unreviewed(mux.Patterns(), append(slices.Clone(reviewed), "GET /metrics"))
-	if !slices.Equal(added, []string{"DELETE /orders/{id}"}) || !slices.Equal(removed, []string{"GET /metrics"}) {
+	if !slices.Equal(added, []string{"DELETE /orders/{id}", "GET /internal/debug"}) || !slices.Equal(removed, []string{"GET /metrics"}) {
 		t.Errorf("added %q, removed %q", added, removed)
 	}
 }

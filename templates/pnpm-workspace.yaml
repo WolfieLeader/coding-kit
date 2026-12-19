@@ -19,5 +19,5 @@ strictDepBuilds: true
 trustPolicy: no-downgrade
 trustPolicyIgnoreAfter: 10080
 
-# Allow lifecycle build scripts only for explicitly audited packages:
-onlyBuiltDependencies: []
+# Allow lifecycle build scripts only for explicitly audited packages (pnpm v11+ replaced onlyBuiltDependencies with allowBuilds):
+allowBuilds: {}

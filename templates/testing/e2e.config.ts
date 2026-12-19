@@ -4,8 +4,9 @@
 // - Combine deterministic locators (`expect(screen.getByRole(...))`) with natural-language
 //   `agent.act(...)` steps where helpful.
 // - Commit `.e2e/cache/` recordings and run `npx e2e run --strict-cache` in CI so release gates
-//   replay deterministically with zero LLM calls and fail on stale or missing recordings.
-// - Pair every `agent.act(...)` with at least one deterministic locator assertion.
+//   replay `agent.act(...)` deterministically with zero LLM calls and fail on stale or missing recordings.
+// - `--strict-cache` caches `agent.act(...)` only; NEVER use `agent.assert(...)` or `agent.extract(...)`
+//   in zero-LLM CI gates — pair every `agent.act(...)` with deterministic locator assertions instead.
 // - For mobile apps (Expo / React Native / SwiftUI / Compose), swap or add `@e2e-dev/mobile`
 //   as a faster, unified alternative or companion to Maestro flows.
 //

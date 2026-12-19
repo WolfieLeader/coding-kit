@@ -22,7 +22,7 @@ Answer all four questions before writing a new test, adding a case, or keeping a
 - **Unit test (Vitest / `go test`):** Sequential logic, validation, authz matrices, error mapping, and single-example regressions.
 - **Property-based test (`fast-check` / `@anomaly/tear/pbt`):** Pure invariants for parsers, encoders, data structures, and normalizers (no shadow models).
 - **Stateful / deterministic simulation (`@anomaly/tear` MBT):** Multi-step workflows, concurrency races, retries, and protocol state machines driven against the real app with planted-bug verification (`--plant-bug` / `--fixed`).
-- **E2E (`@playwright/test` across Chromium + WebKit, or `e2e` with `--strict-cache`):** Real browser and mobile flows. Pair every natural-language `agent.act` step with a deterministic locator assertion so CI replays with zero model calls.
+- **E2E (`@playwright/test` across Chromium + WebKit, or `e2e` with `--strict-cache`):** Real browser and mobile flows. `--strict-cache` caches `agent.act` only — never use `agent.assert` in zero-LLM CI gates; pair every `agent.act` step with deterministic locator assertions.
 
 ## 3. Low-value test catalog (skip or prune)
 

@@ -48,12 +48,16 @@ export function parseId(value: string, expectedLength?: number): ParsedId | null
   if (!PREFIX_PATTERN.test(prefix)) {
     return null;
   }
+  if (token.length < MIN_ID_LENGTH || token.length > 64) {
+    return null;
+  }
   if (expectedLength !== undefined) {
+    if (!Number.isInteger(expectedLength) || expectedLength < MIN_ID_LENGTH || expectedLength > 64) {
+      return null;
+    }
     if (token.length !== expectedLength) {
       return null;
     }
-  } else if (token.length < MIN_ID_LENGTH || token.length > 64) {
-    return null;
   }
   if (!TOKEN_PATTERN.test(token)) {
     return null;

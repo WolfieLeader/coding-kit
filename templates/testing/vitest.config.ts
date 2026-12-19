@@ -11,6 +11,11 @@
 export const vitestConfig = {
   test: {
     environment: "node",
+    pool: "forks",
+    env: {
+      TZ: "UTC",
+      LC_ALL: "C",
+    },
     include: ["src/**/*.{test,spec}.ts", "test/**/*.{test,spec}.ts"],
     exclude: ["**/node_modules/**", "**/dist/**", "e2e/**"],
     clearMocks: true,
@@ -20,9 +25,9 @@ export const vitestConfig = {
     passWithNoTests: false,
     testTimeout: 10_000,
     hookTimeout: 15_000,
-    // Fail loudly on unhandled rejections and unawaited async assertions (Vitest 5 default).
+    // Shuffle test order to catch hidden cross-test state; replay failures with `--sequence.seed=<n>`.
     sequence: {
-      shuffle: false,
+      shuffle: true,
     },
   },
 } as const;

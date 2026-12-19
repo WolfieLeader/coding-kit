@@ -30,6 +30,12 @@ func (m *Mux) Handle(pattern string, handler http.Handler) {
 	m.patterns = append(m.patterns, pattern)
 }
 
+// HandleFunc serves the pattern with the handler function, as
+// http.ServeMux.HandleFunc does, and remembers the pattern.
+func (m *Mux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
+	m.Handle(pattern, http.HandlerFunc(handler))
+}
+
 // Patterns returns the patterns the Mux serves, sorted.
 func (m *Mux) Patterns() []string { return slices.Sorted(slices.Values(m.patterns)) }
 

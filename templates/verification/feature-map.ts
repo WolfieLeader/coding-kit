@@ -99,7 +99,7 @@ export const FEATURE_MAP: readonly FeatureSpec[] = [
         name: "home-desktop",
         path: "/",
         command: "pnpm",
-        args: ["exec", "playwright", "test", "tests/e2e/home.spec.ts", "--project=chromium"],
+        args: ["exec", "playwright", "test", "e2e/home.spec.ts", "--project=desktop-chromium"],
         screenshotFile: "home-desktop.png",
         timeoutMs: 30_000,
       },

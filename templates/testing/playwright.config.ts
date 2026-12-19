@@ -4,8 +4,10 @@
 // - Headless by default so automated runs never steal desktop focus.
 // - Never use `page.waitForTimeout(...)` (banned by `coding-kit/no-real-time-wait-in-tests`);
 //   rely on web-first assertions (`await expect(locator).toBeVisible()`).
-// - Include WebKit (iOS Safari engine) alongside Chromium for mobile/web apps: Safari catches
-//   viewport, safe-area, touch-callout, RTL, and secure-context bugs Chromium hides.
+// - Include WebKit alongside Chromium for mobile/web apps: desktop Playwright WebKit catches
+//   WebKit layout, CSS, RTL, SVG, date, and secure-context bugs Chromium hides. Real iOS Safari
+//   OS behaviors (virtual keyboard VisualViewport panning, hardware safe-area insets, dynamic
+//   browser chrome, touch-callout sheets, haptics) still require iOS Simulator or real-device QA.
 // - Reject stray `--` CLI separators: Playwright ignores arguments after `--` and would run
 //   the whole suite instead of a targeted file.
 //
@@ -27,6 +29,7 @@ export const playwrightConfig = {
   testDir: "./e2e",
   fullyParallel: true,
   forbidOnly: true,
+  failOnFlakyTests: isCi,
   retries: isCi ? 2 : 0,
   workers: isCi ? 2 : undefined,
   timeout: 30_000,

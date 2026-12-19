@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { withSuiteLock } from "./suite-lock.ts";
 
 type Step = {
@@ -35,29 +37,68 @@ function parseArgs(argv: readonly string[]): VerifyOptions {
   return { full, quiet, baseRef };
 }
 
-function gitLines(gitArgs: readonly string[]): string[] {
-  const res = spawnSync("git", gitArgs, { encoding: "utf8" });
-  if (res.status !== 0) {
-    return [];
+const MAX_FAILURE_LINES = 80;
+
+function cleanGitEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...baseEnv };
+  const res = spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8", env });
+  if (res.status === 0) {
+    for (const key of res.stdout.split("\n").map((s) => s.trim()).filter(Boolean)) {
+      delete env[key];
+    }
+  } else {
+    delete env["GIT_DIR"];
+    delete env["GIT_WORK_TREE"];
+    delete env["GIT_INDEX_FILE"];
+    delete env["GIT_COMMON_DIR"];
   }
-  return res.stdout
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+  return env;
 }
 
-function changedFiles(baseRef: string): string[] {
-  const mergeBase = gitLines(["merge-base", baseRef, "HEAD"])[0];
-  const tracked =
-    mergeBase !== undefined
-      ? gitLines(["diff", "--name-only", "--diff-filter=ACMR", mergeBase])
-      : gitLines(["diff", "--name-only", "--diff-filter=ACMR", "HEAD"]);
-  const untracked = gitLines(["ls-files", "--others", "--exclude-standard"]);
-  return [...new Set([...tracked, ...untracked])];
+const STEP_ENV = cleanGitEnv();
+
+function gitLines(
+  gitArgs: readonly string[],
+  cwd: string = process.cwd(),
+): { readonly ok: boolean; readonly lines: string[] } {
+  const res = spawnSync("git", gitArgs, { encoding: "utf8", cwd, env: STEP_ENV });
+  if (res.status !== 0) {
+    return { ok: false, lines: [] };
+  }
+  return {
+    ok: true,
+    lines: res.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0),
+  };
+}
+
+export type ChangedFilesResult = {
+  readonly fallbackFull: boolean;
+  readonly files: readonly string[];
+};
+
+export function detectChangedFiles(baseRef: string, cwd: string = process.cwd()): ChangedFilesResult {
+  const mergeBaseRes = gitLines(["merge-base", baseRef, "HEAD"], cwd);
+  const mergeBase = mergeBaseRes.lines[0];
+  if (!mergeBaseRes.ok || mergeBase === undefined) {
+    return { fallbackFull: true, files: [] };
+  }
+  // `--no-renames` reports both old and new paths; include `D` so deletions still trigger checks.
+  const trackedRes = gitLines(["diff", "--name-only", "--no-renames", "--diff-filter=ACMRD", mergeBase], cwd);
+  const untrackedRes = gitLines(["ls-files", "--others", "--exclude-standard"], cwd);
+  if (!trackedRes.ok || !untrackedRes.ok) {
+    return { fallbackFull: true, files: [] };
+  }
+  return {
+    fallbackFull: false,
+    files: [...new Set([...trackedRes.lines, ...untrackedRes.lines])],
+  };
 }
 
 function commandExists(name: string): boolean {
-  const res = spawnSync("sh", ["-c", `command -v "$1" >/dev/null 2>&1`, "_", name]);
+  const res = spawnSync("sh", ["-c", `command -v "$1" >/dev/null 2>&1`, "_", name], { env: STEP_ENV });
   return res.status === 0;
 }
 
@@ -81,19 +122,27 @@ function runStep(step: Step, quiet: boolean): boolean {
     return false;
   }
 
+  const started = Date.now();
   const res = spawnSync(step.program, step.args, {
     cwd: step.cwd ?? process.cwd(),
+    env: STEP_ENV,
     encoding: "utf8",
     stdio: "pipe",
   });
+  const elapsedMs = Date.now() - started;
 
   if (res.status !== 0) {
-    console.error(`FAIL  ${step.name}`);
+    console.error(`FAIL  ${step.name} (${String(elapsedMs)}ms)`);
     const out = [res.stdout, res.stderr]
       .filter((chunk) => chunk.trim().length > 0)
       .join("\n");
     if (out.length > 0) {
-      for (const line of out.trimEnd().split("\n")) {
+      const lines = out.trimEnd().split("\n");
+      const shown = lines.length > MAX_FAILURE_LINES ? lines.slice(-MAX_FAILURE_LINES) : lines;
+      if (lines.length > MAX_FAILURE_LINES) {
+        console.error(`  ... (${String(lines.length - MAX_FAILURE_LINES)} earlier lines omitted)`);
+      }
+      for (const line of shown) {
         console.error(`  ${line}`);
       }
     }
@@ -101,14 +150,18 @@ function runStep(step: Step, quiet: boolean): boolean {
   }
 
   if (!quiet) {
-    console.log(`ok    ${step.name}`);
+    console.log(`ok    ${step.name} (${String(elapsedMs)}ms)`);
   }
   return true;
 }
 
 function buildSteps(options: VerifyOptions): readonly Step[] {
-  const files = options.full ? [] : changedFiles(options.baseRef);
-  const matches = (re: RegExp): boolean => options.full || files.some((file) => re.test(file));
+  const detected = options.full
+    ? { fallbackFull: true, files: [] as readonly string[] }
+    : detectChangedFiles(options.baseRef);
+  const runFull = options.full || detected.fallbackFull;
+  const files = detected.files;
+  const matches = (re: RegExp): boolean => runFull || files.some((file) => re.test(file));
   const matchingFiles = (re: RegExp): string[] =>
     files.filter((file) => re.test(file) && existsSync(file));
 
@@ -116,11 +169,11 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
 
   if (commandExists("gitleaks")) {
     steps.push(
-      options.full
+      runFull
         ? {
             name: "gitleaks",
             program: "gitleaks",
-            args: ["git", "--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow"],
+            args: ["git", "--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow", "--log-opts=HEAD"],
           }
         : {
             name: "gitleaks",
@@ -138,7 +191,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
   }
 
   if (matches(/\.(?:md|mdx|txt)$/)) {
-    const mdFiles = options.full ? gitLines(["ls-files", "*.md"]) : matchingFiles(/\.md$/);
+    const mdFiles = runFull ? gitLines(["ls-files", "*.md"]).lines : matchingFiles(/\.md$/);
     if (mdFiles.length > 0 && commandExists("lychee")) {
       steps.push({
         name: "lychee",
@@ -147,8 +200,8 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
       });
     }
 
-    const proseFiles = options.full
-      ? gitLines(["ls-files", "*.md", "*.txt"])
+    const proseFiles = runFull
+      ? gitLines(["ls-files", "*.md", "*.txt"]).lines
       : matchingFiles(/\.(?:md|mdx|txt)$/);
     if (proseFiles.length > 0 && commandExists("typos")) {
       steps.push({
@@ -160,8 +213,8 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
   }
 
   if (matches(/(?:^\.githooks\/|\.(?:sh|bash)$)/)) {
-    const shFiles = options.full
-      ? [...gitLines(["ls-files", "*.sh"]), ...gitLines(["ls-files", ".githooks/*"])].filter((f) =>
+    const shFiles = runFull
+      ? [...gitLines(["ls-files", "*.sh"]).lines, ...gitLines(["ls-files", ".githooks/*"]).lines].filter((f) =>
           existsSync(f),
         )
       : matchingFiles(/(?:^\.githooks\/|\.(?:sh|bash)$)/);
@@ -253,4 +306,7 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+const invoked = process.argv[1];
+if (invoked !== undefined && path.resolve(invoked) === path.resolve(fileURLToPath(import.meta.url))) {
+  await main();
+}

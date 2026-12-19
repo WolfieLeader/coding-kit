@@ -49,7 +49,7 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
 2. **Install `kit-vet` (and `deadcode`) as Go tools** in `go.mod`:
 
    ```sh
-   go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/kit-vet@latest
+   go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/kit-vet@<tag-or-commit-sha>
    go get -tool golang.org/x/tools/cmd/deadcode@v0.54.0
    ```
 

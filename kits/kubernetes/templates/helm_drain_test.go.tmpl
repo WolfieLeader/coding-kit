@@ -87,14 +87,18 @@ func checkDrainBudget(t *testing.T, file string, values map[string]any) {
 		return
 	}
 
-	preStop, ok := intAt(values, "lifecycle", "preStopSleepSeconds")
-	if !ok || preStop <= 0 {
+	preStop, preStopOK := intAt(values, "lifecycle", "preStopSleepSeconds")
+	if !preStopOK || preStop <= 0 {
 		t.Errorf("%s: lifecycle.preStopSleepSeconds must be > 0 so endpoint removal propagates before SIGTERM", file)
 	}
 
-	drain, ok := intAt(values, "shutdown", "drainTimeoutSeconds")
-	if !ok || drain <= 0 {
+	drain, drainOK := intAt(values, "shutdown", "drainTimeoutSeconds")
+	if !drainOK || drain <= 0 {
 		t.Errorf("%s: shutdown.drainTimeoutSeconds must be > 0 so in-flight requests drain cleanly", file)
+	}
+
+	if !preStopOK || preStop <= 0 || !drainOK || drain <= 0 {
+		return
 	}
 
 	wantMin := preStop + drain + minHeadroomSeconds

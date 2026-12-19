@@ -11,7 +11,7 @@ It parses commands with [`mvdan.cc/sh/v3`](https://pkg.go.dev/mvdan.cc/sh/v3) v3
 ## Install
 
 ```sh
-go install github.com/WolfieLeader/coding-kit/guard/cmd/agent-guard@latest
+go install github.com/WolfieLeader/coding-kit/guard/cmd/agent-guard@<tag-or-commit-sha>
 ```
 
 ## Wire it in

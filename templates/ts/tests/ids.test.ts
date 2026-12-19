@@ -24,6 +24,9 @@ describe("ids", () => {
     expect(isValidId("usr_0123456789abcdefghjkmnpq_extra")).toBe(false);
     expect(isValidId("usr_0123456789abcdefghjkmnp!")).toBe(false);
     expect(isValidId("no_underscore_short")).toBe(false);
+    expect(parseId("usr_abcd", 4)).toBeNull();
+    expect(parseId(`usr_${"0".repeat(65)}`, 65)).toBeNull();
+    expect(parseId(id, 19.5)).toBeNull();
   });
 
   it("throws on invalid generator prefix or length bounds", () => {

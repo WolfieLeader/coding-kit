@@ -6,10 +6,10 @@ import { errorResponse, jsonResponse } from "../ts/respond.ts";
  * Copy-and-adapt Hono 5 service starter (+ optional Effect bridge).
  *
  * Wire into `new Hono()` in your service entrypoint:
- * - Register `securityHeadersMiddleware` on all routes.
+ * - Register `bodyLimit` (from `hono/body-limit`) and `securityHeadersMiddleware` on all routes.
  * - Register `createErrorHandler(logger)` via `app.onError(...)`.
  * - Expose `/healthz` (process alive) and `/readyz` (dependencies reachable).
- * - Use `runEffectHandler` when adopting Effect 4 incrementally inside Hono routes.
+ * - Use `runEffectHandler` (or `ManagedRuntime` in full-Effect services) to run Effect 4 inside Hono routes.
  */
 
 export interface ServiceHealthDeps {
@@ -58,7 +58,8 @@ export async function handleReadiness(deps: ServiceHealthDeps, timeoutMs = 2_000
       await deps.checkCache(signal);
     }
     return jsonResponse({ status: "ready" });
-  } catch {
+  } catch (err: unknown) {
+    void err;
     return jsonResponse(
       { error: { code: "UNAVAILABLE", message: "Dependency readiness check failed." } },
       { status: 503, sensitive: true },

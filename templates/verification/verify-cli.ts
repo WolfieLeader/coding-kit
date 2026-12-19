@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -13,10 +13,13 @@ import {
   type HttpProbe,
 } from "./feature-map.ts";
 
+export type ProbeStatus = "passed" | "failed" | "skipped";
+
 export type ProbeResult = {
   readonly featureId: string;
   readonly probeName: string;
   readonly kind: FeatureProbe["kind"];
+  readonly status: ProbeStatus;
   readonly ok: boolean;
   readonly durationMs: number;
   readonly detail: string;
@@ -30,6 +33,7 @@ export type VerificationSummary = {
   readonly total: number;
   readonly passed: number;
   readonly failed: number;
+  readonly skipped: number;
   readonly results: readonly ProbeResult[];
 };
 
@@ -42,6 +46,86 @@ export type RunVerificationOptions = {
 };
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+const MAX_BODY_BYTES = 256 * 1024;
+const SAFE_SEGMENT_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+const SECRET_VALUE_RE =
+  /((?:bearer|token|api[_-]?key|secret|password|authorization)\s*[:=]\s*["']?)[^\s"',;}]+/gi;
+
+function assertSafeSegment(value: string, label: string): string {
+  if (!SAFE_SEGMENT_RE.test(value) || value.includes("..")) {
+    throw new RangeError(`Unsafe ${label} path segment: ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+function sanitizeUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    parsed.username = "";
+    parsed.password = "";
+    parsed.search = parsed.search.length > 0 ? "?REDACTED" : "";
+    return parsed.toString();
+  } catch {
+    return "<invalid-url>";
+  }
+}
+
+function redactText(text: string): string {
+  return text.replace(SECRET_VALUE_RE, "$1[REDACTED]");
+}
+
+async function readBoundedText(response: Response, maxBytes: number): Promise<{ readonly text: string; readonly truncated: boolean }> {
+  if (response.body === null) {
+    return { text: "", truncated: false };
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let truncated = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (total + value.byteLength > maxBytes) {
+        const remaining = maxBytes - total;
+        if (remaining > 0) {
+          chunks.push(value.subarray(0, remaining));
+          total += remaining;
+        }
+        truncated = true;
+        await reader.cancel();
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { text: new TextDecoder().decode(combined), truncated };
+}
+
+function minimalBrowserEnv(targetUrl: string, screenshotPath: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    HEADLESS: "1",
+    VERIFY_TARGET_URL: targetUrl,
+    VERIFY_SCREENSHOT_PATH: screenshotPath,
+  };
+  for (const key of ["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "CI", "PLAYWRIGHT_BROWSERS_PATH", "NODE_OPTIONS"]) {
+    const val = process.env[key];
+    if (val !== undefined) {
+      env[key] = val;
+    }
+  }
+  return env;
+}
 
 async function runHttpProbe(
   featureId: string,
@@ -50,6 +134,7 @@ async function runHttpProbe(
   outDir: string,
 ): Promise<ProbeResult> {
   const started = Date.now();
+  const safeName = assertSafeSegment(probe.name, "probe name");
   const url = new URL(probe.path, baseUrl).toString();
 
   try {
@@ -60,11 +145,20 @@ async function runHttpProbe(
       signal: AbortSignal.timeout(probe.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
 
-    const bodyText = await response.text();
-    const artifactPath = join(outDir, `${probe.name}.json`);
+    const { text: bodyText, truncated } = await readBoundedText(response, MAX_BODY_BYTES);
+    const artifactPath = join(outDir, `${safeName}.json`);
     writeFileSync(
       artifactPath,
-      `${JSON.stringify({ url, status: response.status, body: bodyText }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          url: sanitizeUrl(url),
+          status: response.status,
+          truncated,
+          body: redactText(bodyText),
+        },
+        null,
+        2,
+      )}\n`,
       "utf8",
     );
 
@@ -82,6 +176,7 @@ async function runHttpProbe(
       featureId,
       probeName: probe.name,
       kind: probe.kind,
+      status: ok ? "passed" : "failed",
       ok,
       durationMs: Date.now() - started,
       detail,
@@ -92,6 +187,7 @@ async function runHttpProbe(
       featureId,
       probeName: probe.name,
       kind: probe.kind,
+      status: "failed",
       ok: false,
       durationMs: Date.now() - started,
       detail: error instanceof Error ? error.message : String(error),
@@ -101,17 +197,22 @@ async function runHttpProbe(
 
 function runCliProbe(featureId: string, probe: CliProbe, outDir: string): ProbeResult {
   const started = Date.now();
+  const safeName = assertSafeSegment(probe.name, "probe name");
   const res = spawnSync(probe.command, probe.args, {
     encoding: "utf8",
     timeout: probe.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    maxBuffer: MAX_BODY_BYTES,
   });
 
-  const artifactPath = join(outDir, `${probe.name}.txt`);
-  writeFileSync(artifactPath, `${res.stdout}${res.stderr}`, "utf8");
+  const stdout = res.stdout ?? "";
+  const stderr = res.stderr ?? "";
+  const artifactPath = join(outDir, `${safeName}.txt`);
+  const combined = redactText(`${stdout}${stderr}`).slice(0, MAX_BODY_BYTES);
+  writeFileSync(artifactPath, combined, "utf8");
 
   const exitOk = res.status === probe.expectExitCode;
   const stdoutOk =
-    probe.expectStdoutIncludes === undefined || res.stdout.includes(probe.expectStdoutIncludes);
+    probe.expectStdoutIncludes === undefined || stdout.includes(probe.expectStdoutIncludes);
   const ok = res.error === undefined && exitOk && stdoutOk;
   const detail = ok
     ? `exit ${String(res.status)}`
@@ -123,6 +224,7 @@ function runCliProbe(featureId: string, probe: CliProbe, outDir: string): ProbeR
     featureId,
     probeName: probe.name,
     kind: probe.kind,
+    status: ok ? "passed" : "failed",
     ok,
     durationMs: Date.now() - started,
     detail,
@@ -137,18 +239,17 @@ function runBrowserProbe(
   outDir: string,
 ): ProbeResult {
   const started = Date.now();
-  const screenshotPath = join(outDir, probe.screenshotFile);
+  const safeScreenshot = assertSafeSegment(probe.screenshotFile, "screenshot file");
+  const screenshotPath = join(outDir, safeScreenshot);
+  // Remove any stale screenshot from a previous run so only fresh output counts.
+  rmSync(screenshotPath, { force: true });
   const targetUrl = new URL(probe.path, baseUrl).toString();
 
   const res = spawnSync(probe.command, probe.args, {
     encoding: "utf8",
     timeout: probe.timeoutMs ?? 30_000,
-    env: {
-      ...process.env,
-      HEADLESS: "1",
-      VERIFY_TARGET_URL: targetUrl,
-      VERIFY_SCREENSHOT_PATH: screenshotPath,
-    },
+    maxBuffer: MAX_BODY_BYTES,
+    env: minimalBrowserEnv(targetUrl, screenshotPath),
   });
 
   let screenshotSize = 0;
@@ -165,12 +266,13 @@ function runBrowserProbe(
       ? res.error.message
       : res.status !== 0
         ? `browser command exited ${String(res.status)}`
-        : `missing or empty screenshot at ${screenshotPath}`;
+        : `missing or empty fresh screenshot at ${screenshotPath}`;
 
   return {
     featureId,
     probeName: probe.name,
     kind: probe.kind,
+    status: ok ? "passed" : "failed",
     ok,
     durationMs: Date.now() - started,
     detail,
@@ -190,8 +292,25 @@ export async function runVerification(
   const results: ProbeResult[] = [];
 
   for (const feature of selected) {
-    const featureDir = join(outDir, feature.id);
-    mkdirSync(featureDir, { recursive: true });
+    const safeFeatureId = assertSafeSegment(feature.id, "feature id");
+    const featureDir = join(outDir, safeFeatureId);
+    if (!dryRun) {
+      rmSync(featureDir, { recursive: true, force: true });
+      mkdirSync(featureDir, { recursive: true });
+    }
+
+    if (feature.probes.length === 0) {
+      results.push({
+        featureId: feature.id,
+        probeName: "<no-probes>",
+        kind: "cli",
+        status: "failed",
+        ok: false,
+        durationMs: 0,
+        detail: "feature declares zero probes",
+      });
+      continue;
+    }
 
     for (const probe of feature.probes) {
       if (dryRun) {
@@ -199,7 +318,8 @@ export async function runVerification(
           featureId: feature.id,
           probeName: probe.name,
           kind: probe.kind,
-          ok: true,
+          status: "skipped",
+          ok: false,
           durationMs: 0,
           detail: "dry-run (skipped execution)",
         });
@@ -214,20 +334,51 @@ export async function runVerification(
         results.push(runBrowserProbe(feature.id, probe, options.baseUrl, featureDir));
       }
     }
+
+    if (!dryRun) {
+      for (const artifact of feature.artifacts) {
+        if (!artifact.required) continue;
+        const safeArtifact = assertSafeSegment(artifact.name, "artifact name");
+        const artifactPath = join(featureDir, safeArtifact);
+        let size = 0;
+        try {
+          size = statSync(artifactPath).size;
+        } catch {
+          size = 0;
+        }
+        if (size <= 0) {
+          results.push({
+            featureId: feature.id,
+            probeName: `artifact:${artifact.name}`,
+            kind: "cli",
+            status: "failed",
+            ok: false,
+            durationMs: 0,
+            detail: `required ${artifact.kind} artifact missing or empty: ${artifactPath}`,
+            artifactPath,
+          });
+        }
+      }
+    }
   }
 
-  const passed = results.filter((r) => r.ok).length;
+  const passed = results.filter((r) => r.status === "passed").length;
+  const failed = results.filter((r) => r.status === "failed").length;
+  const skipped = results.filter((r) => r.status === "skipped").length;
   const summary: VerificationSummary = {
     generatedAt: new Date().toISOString(),
-    baseUrl: options.baseUrl,
+    baseUrl: sanitizeUrl(options.baseUrl),
     dryRun,
     total: results.length,
     passed,
-    failed: results.length - passed,
+    failed,
+    skipped,
     results,
   };
 
-  writeFileSync(join(outDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`, "utf8");
+  // Never let a dry-run overwrite a real verification summary.
+  const summaryName = dryRun ? "dry-run-summary.json" : "summary.json";
+  writeFileSync(join(outDir, summaryName), `${JSON.stringify(summary, null, 2)}\n`, "utf8");
   return summary;
 }
 
@@ -259,7 +410,7 @@ async function main(): Promise<void> {
 
   const summary = await runVerification({ featureIds, baseUrl, outDir, dryRun });
   for (const result of summary.results) {
-    const tag = result.ok ? "ok  " : "FAIL";
+    const tag = result.status === "passed" ? "ok  " : result.status === "skipped" ? "SKIP" : "FAIL";
     console.log(
       `${tag}  ${result.featureId}/${result.probeName} (${result.kind}) — ${result.detail}`,
     );

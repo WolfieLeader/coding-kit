@@ -173,6 +173,30 @@ func TestZizmorConfig(t *testing.T) {
 			t.Errorf("%s: settings %v, want %v", a.Name, r.Config, k.ZizmorSettings[a.Name])
 		}
 	}
+
+	// Verify the checked-in copyable zizmor.yml stays semantically aligned with decisions.yaml.
+	checkedIn, err := os.ReadFile("zizmor.yml")
+	if err != nil {
+		t.Fatalf("read zizmor.yml: %v", err)
+	}
+	var fileCfg struct {
+		Rules map[string]struct {
+			Disable bool           `yaml:"disable"`
+			Config  map[string]any `yaml:"config"`
+		} `yaml:"rules"`
+	}
+	if err = yaml.Unmarshal(checkedIn, &fileCfg); err != nil {
+		t.Fatalf("parse zizmor.yml: %v", err)
+	}
+	for _, a := range k.Audits {
+		r, present := fileCfg.Rules[a.Name]
+		if !a.On() && (!present || !r.Disable) {
+			t.Errorf("zizmor.yml missing disable: true for off audit %s", a.Name)
+		}
+		if a.On() && present && r.Disable {
+			t.Errorf("zizmor.yml disables active audit %s", a.Name)
+		}
+	}
 }
 
 // fixture is one file of testdata/fixtures, with where it goes in the

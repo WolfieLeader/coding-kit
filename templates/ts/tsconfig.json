@@ -31,9 +31,8 @@
     "./tests/**/*.ts",
     "../testing/**/*.ts",
     "../setups/**/*.ts",
-    "../verify/code-shape.ts",
-    "../verify/code-shape.test.ts",
-    "../verify/check-dist.ts",
-    "../verify/check-dist.test.ts"
+    "../verification/**/*.ts",
+    "../verify/**/*.ts",
+    "../formal/verify-tla.ts"
   ]
 }

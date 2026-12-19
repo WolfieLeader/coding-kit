@@ -67,28 +67,25 @@ done
 
 sort -u "$all_files" -o "$all_files"
 
-if [ ! -s "$all_files" ]; then
-	echo "ok: no SQL migration files found"
-	exit 0
-fi
-
 failed=0
 
-while IFS= read -r file; do
-	if grep -n 'squawk-ignore' "$file" >/dev/null 2>&1; then
-		echo "$file: squawk-ignore is not allowed; fix the migration or document an explicit review exception" >&2
-		failed=1
-	fi
-	if grep -E '^--[[:space:]]*\+goose[[:space:]]+Down([[:space:]]|$)' "$file" >/dev/null 2>&1; then
-		echo "$file: down migrations are disallowed (-- +goose Down); undo changes with a new forward migration" >&2
-		failed=1
-	fi
-	if grep -E '^--[[:space:]]*\+goose[[:space:]]+NO[[:space:]]+TRANSACTION([[:space:]]|$)' "$file" >/dev/null 2>&1; then
-		printf '%s\n' "$file" >>"$no_tx_files"
-	else
-		printf '%s\n' "$file" >>"$in_tx_files"
-	fi
-done <"$all_files"
+if [ -s "$all_files" ]; then
+	while IFS= read -r file; do
+		if grep -n 'squawk-ignore' "$file" >/dev/null 2>&1; then
+			echo "$file: squawk-ignore is not allowed; fix the migration or document an explicit review exception" >&2
+			failed=1
+		fi
+		if grep -E '^--[[:space:]]*\+goose[[:space:]]+Down([[:space:]]|$)' "$file" >/dev/null 2>&1; then
+			echo "$file: down migrations are disallowed (-- +goose Down); undo changes with a new forward migration" >&2
+			failed=1
+		fi
+		if grep -E '^--[[:space:]]*\+goose[[:space:]]+NO[[:space:]]+TRANSACTION([[:space:]]|$)' "$file" >/dev/null 2>&1; then
+			printf '%s\n' "$file" >>"$no_tx_files"
+		else
+			printf '%s\n' "$file" >>"$in_tx_files"
+		fi
+	done <"$all_files"
+fi
 
 run_squawk() {
 	tx_flag="$1"
