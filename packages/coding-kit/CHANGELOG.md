@@ -4,6 +4,10 @@ All notable changes to `coding-kit` are documented in this file.
 
 ## 0.2.0
 
+### Breaking Changes
+- **Single TypeScript style (`effect`):** Removed the `plain` style layer. Effect 4 (core + `HttpClient`, paired with React 19, TanStack Start/Query, Zod 4/`zod/mini`, Drizzle 1.0, and Hono 5) is the single TypeScript architecture. Effect custom rules activate automatically on files importing `"effect"` or `"effect/*"`, keeping config files and UI components zero-friction. Migration: replace `"plain"` / `plain` in `layers` with `"effect"` / `effect` (or drop it on UI/CLI configs).
+- **Reason-enforced config exceptions (K4):** `defineCodingKitConfig()` now requires every entry in `overrides` to come from `override({ files, rules, reason })`, `domainPurity()`, or `boundaries()` (typed as `ReasonedOverride`), and refuses top-level `rules` or custom layer overrides that change a rule configured by `coding-kit`. Migration: wrap raw overrides in `override({ files, rules, reason })` and move kit-rule changes out of `rules` into `override()`.
+
 ### Added
 - **13 new zero-dependency custom Oxlint AST rules** (33 total):
   - `coding-kit/disable-needs-reason` (`base`, always) — requires `-- <reason>` on lint disable comments and blocks self-suppression.
@@ -27,7 +31,6 @@ All notable changes to `coding-kit` are documented in this file.
 - `coding-kit/require-fetch-deadline` now rejects `signal: null`/`undefined`, respects spread ordering, and ignores locally shadowed `fetch`.
 - `coding-kit/no-real-time-wait-in-tests` now permits timeout-budget methods (`test.setTimeout()`, `socket.setTimeout()`) and catches aliased/namespace imports from `node:timers/promises`.
 - `coding-kit/no-module-state` now allows private read-only lookup `Set`/`Map` constants that are never mutated in scope.
-- `defineCodingKitConfig()` rejects combining mutually exclusive `plain` and `effect` layers.
 - Enabled `unicorn/no-abusive-eslint-disable`, Stylelint `report*Disables`, `html-validate` `no-unused-disable`, and `@effect/tsgo` `globalFetchInEffect` + `unstableApiUsage`.
 - Added `bundler`, `mikro-orm`, and `ts-jest` import bans to `picks.ts` so every `pick.packages` entry is enforced mechanically.
 

@@ -9,8 +9,8 @@ import { describe, expect, it } from "vitest";
 import { htmlValidateDecisions } from "../src/html-validate/decisions.ts";
 import { oxlintDecisions, pendingOxlintPlugins } from "../src/oxlint/decisions.ts";
 import { effectDiagnostics } from "../src/oxlint/effect-diagnostics.ts";
-import { picks, regexp } from "../src/oxlint/index.ts";
-import type { OxlintPluginKey } from "../src/oxlint/types.ts";
+import { defineCodingKitConfig, layerSpecs, picks, regexp } from "../src/oxlint/index.ts";
+import type { DecisionLayerName, OxlintPluginKey } from "../src/oxlint/types.ts";
 import { codingKitRules } from "../src/plugin/index.ts";
 import { baselineDecisions, stylelintDecisions } from "../src/stylelint/decisions.ts";
 
@@ -248,5 +248,97 @@ describe("upstream rule completeness", () => {
     const changelog = fs.readFileSync(path.join(repoRoot, "packages/coding-kit/CHANGELOG.md"), "utf8");
     const topHeading = /^## (\d+\.\d+\.\d+)/m.exec(changelog)?.[1];
     expect(topHeading, "CHANGELOG.md top heading must match package.json version").toBe(pkg.version);
+  });
+});
+
+function rulesOnInSomeLayer(): Set<string> {
+  const on = new Set<string>();
+  const combos: readonly (readonly (DecisionLayerName | "regexp")[])[] = [
+    ...(Object.keys(layerSpecs) as DecisionLayerName[]).map((layer) => [layer] as const),
+    ["regexp"],
+    ["node", "service"],
+  ];
+  for (const layers of combos) {
+    const config = defineCodingKitConfig({ layers });
+    for (const rules of [config.rules, ...(config.overrides ?? []).map((o) => o.rules)]) {
+      for (const [name, value] of Object.entries(rules ?? {})) {
+        if (value !== "off") on.add(name);
+      }
+    }
+  }
+  return on;
+}
+
+const RULE_PLUGIN_PREFIXES = new Set([
+  "eslint",
+  "import",
+  "jest",
+  "jsdoc",
+  "jsx-a11y",
+  "node",
+  "oxc",
+  "promise",
+  "react",
+  "react-perf",
+  "typescript",
+  "unicorn",
+  "vitest",
+  "coding-kit",
+  "regexp",
+  "kit",
+]);
+
+describe("decision texts", () => {
+  it("name only real rules, and an off reason names only rules some layer turns on", async () => {
+    const pluginMod = (await import("eslint-plugin-regexp")) as { default: { rules: Record<string, unknown> } };
+    const known = new Set<string>([
+      ...Object.keys(codingKitRules).map((name) => `coding-kit/${name}`),
+      ...Object.keys(pluginMod.default.rules).map((name) => `regexp/${name}`),
+    ]);
+    const texts: { readonly id: string; readonly text: string; readonly isOff: boolean }[] = [];
+    for (const [plugin, rules] of Object.entries(oxlintDecisions)) {
+      for (const [rule, decision] of Object.entries(rules)) {
+        const id = `${plugin.replaceAll("_", "-")}/${rule}`;
+        known.add(id);
+        if ("off" in decision) {
+          texts.push({ id, text: decision.off, isOff: true });
+          continue;
+        }
+        texts.push({ id, text: decision.why, isOff: false });
+        for (const note of [...(decision.args ?? []), ...Object.values(decision.options ?? {})]) {
+          texts.push({ id, text: note.why, isOff: false });
+        }
+      }
+    }
+    for (const [name, decision] of Object.entries(effectDiagnostics)) {
+      texts.push({
+        id: `effect/${name}`,
+        text: "off" in decision ? decision.off : decision.why,
+        isOff: "off" in decision,
+      });
+    }
+
+    const on = rulesOnInSomeLayer();
+    const unknown: string[] = [];
+    const offPointsAtOff: string[] = [];
+    for (const { id, text, isOff } of texts) {
+      for (const [, ref = ""] of text.matchAll(/`([a-z][a-z_-]*\/[a-z0-9-]+)`/g)) {
+        const prefix = ref.split("/")[0] ?? "";
+        if (!RULE_PLUGIN_PREFIXES.has(prefix)) continue;
+        if (!known.has(ref)) unknown.push(`${id} -> ${ref}`);
+        else if (isOff && !on.has(ref)) offPointsAtOff.push(`${id} -> ${ref}`);
+      }
+    }
+
+    expect(texts.length).toBeGreaterThan(500);
+    expect(unknown, "decision texts naming rules that do not exist").toEqual([]);
+    expect(offPointsAtOff, "off reasons that defer to a rule no layer turns on").toEqual([]);
+  });
+
+  it("every custom rule is on in some layer", () => {
+    const on = rulesOnInSomeLayer();
+    const unused = Object.keys(codingKitRules).filter((name) => !on.has(`coding-kit/${name}`));
+
+    expect(unused, "registered coding-kit rules no layer turns on").toEqual([]);
   });
 });

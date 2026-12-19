@@ -16,7 +16,6 @@ export {
   codingKitPlugin as codingKitPluginEntry,
   pendingOxlintPlugins,
   picks,
-  plain,
   react,
   regexp,
   service,
@@ -39,6 +38,7 @@ export type {
   CodingKitConfigOptions,
   CodingKitLayerName,
   PickSpec,
+  ReasonedOverride,
   RuleDecision,
 } from "./oxlint/index.ts";
 export { defaultOxfmtConfig, oxfmtConfig } from "./oxfmt/index.ts";

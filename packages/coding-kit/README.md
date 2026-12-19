@@ -22,7 +22,7 @@
 - **100% explicit rule coverage** — completeness-tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 158 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 16 `eslint-plugin-regexp` rules
 - **33 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts, plain secret comparisons, dynamic regexes, `JSON.parse() as T` casts, unguarded Drizzle writes, outer `db` inside Drizzle transactions, raw SQL sinks, module state leaks, Trojan Source Unicode, unreasoned lint disables, shell exec, disabled TLS, unbounded zlib decompression, high-cardinality telemetry keys, and more
 - **Reason-enforced exceptions** — `override({ files, rules, reason })` throws at config load if `reason` is missing or shorter than 10 characters
-- **Composable monorepo layers** — mix runtimes (`node`, `workers`, `browser`), UI (`react`, `tanstackStart`), styles (`effect`, `plain`), and roles (`service`, `webApp`, `library`, `cli`) per package
+- **Composable monorepo layers** — mix runtimes (`node`, `workers`, `browser`), UI (`react`, `tanstackStart`), Effect 4 (`effect`), and roles (`service`, `webApp`, `library`, `cli`) per package
 - **Peer version ranges** — never locks you to exact upstream patch releases; install only the optional tools you actually use
 - **Vendor-friendly** — every custom rule in `src/plugin/rules/` is self-contained if you prefer copying individual rules directly into your repo
 
@@ -71,7 +71,7 @@ Or use `defineCodingKitConfig()` to compose layers, rules, ignore patterns, and 
 import { defineCodingKitConfig, override } from "coding-kit";
 
 export default defineCodingKitConfig({
-  layers: ["node", "plain", "service", "regexp"],
+  layers: ["node", "effect", "service", "regexp"],
   ignorePatterns: ["dist/**"],
   overrides: [
     override({
@@ -134,7 +134,7 @@ Combine one layer per dimension — in monorepos, give each workspace package it
 | **Core** | `base` | Type-aware Oxlint, `denyWarnings: true`, unused-disable errors, core `coding-kit/*` rules, test-file overrides |
 | **Runtime** | `node`, `workers`, `browser` | Runtime globals, `node:` protocol, Worker/DOM rules, generated-file ignores (`worker-configuration.d.ts`) |
 | **UI & Framework** | `react`, `tanstackStart` | React 19 + React Compiler, JSX a11y, TanStack Start/Router/Query picks & route-tree ignores |
-| **Style** | `effect`, `plain` | Effect 4 rules & bans vs. plain TypeScript bans |
+| **Style** | `effect` | Single TypeScript application style (Effect 4 core + `HttpClient`, paired with Zod 4, Drizzle, Hono, and TanStack Start) |
 | **Role** | `service`, `webApp`, `library`, `cli` | Console/logging discipline, backend SQL/env guards, library stability rules |
 | **Regex safety** | `regexp` | Wires `eslint-plugin-regexp` super-linear backtracking guards |
 
@@ -142,7 +142,7 @@ Example monorepo layout:
 
 - `apps/api/oxlint.config.ts` → `extends: [base, workers, effect, service]`
 - `apps/web/oxlint.config.ts` → `extends: [base, browser, react, tanstackStart, webApp]`
-- `packages/lib/oxlint.config.ts` → `extends: [base, node, plain, library]`
+- `packages/lib/oxlint.config.ts` → `extends: [base, node, effect, library]`
 
 ## Custom Oxlint Rules 🛡️
 

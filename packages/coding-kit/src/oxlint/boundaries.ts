@@ -1,4 +1,7 @@
-import type { DummyRuleMap, OxlintOverride } from "oxlint";
+import type { DummyRuleMap } from "oxlint";
+
+import { MIN_OVERRIDE_REASON_LENGTH, overrideReason } from "./reason.ts";
+import type { ReasonedOverride } from "./types.ts";
 
 export interface DomainPurityOptions {
   /** Glob patterns matching pure domain modules (e.g. `["src/domain/**\/*.ts"]`). */
@@ -25,7 +28,7 @@ export interface BoundaryRule {
  * forbids `node:*` built-ins, `fetch`, `process`, timers, `Date.now`, and `Math.random` so domain
  * logic receives Clock/Rng/Store capabilities explicitly and tests run deterministically.
  */
-export function domainPurity(options: DomainPurityOptions): OxlintOverride {
+export function domainPurity(options: DomainPurityOptions): ReasonedOverride {
   const patterns: Record<string, unknown>[] = [
     {
       regex: "^node:",
@@ -88,6 +91,7 @@ export function domainPurity(options: DomainPurityOptions): OxlintOverride {
   return {
     files: [...options.files],
     rules,
+    [overrideReason]: "Enforces pure domain capability isolation without ambient I/O or globals.",
   };
 }
 
@@ -95,17 +99,24 @@ export function domainPurity(options: DomainPurityOptions): OxlintOverride {
  * Enforce architectural import boundaries across modules/slices using Oxlint's native
  * `eslint/no-restricted-imports` rule.
  */
-export function boundaries(rules: readonly BoundaryRule[]): OxlintOverride[] {
+export function boundaries(rules: readonly BoundaryRule[]): ReasonedOverride[] {
   return rules.map((rule) => {
-    const message =
+    const rawMessage =
       rule.message ??
       "Import violates architectural module boundary. Depend on the target module's public interface or invert the dependency.";
+    const message = rawMessage.trim();
+    if (message.length < MIN_OVERRIDE_REASON_LENGTH) {
+      throw new Error(
+        `coding-kit boundaries() requires a message of at least ${String(MIN_OVERRIDE_REASON_LENGTH)} non-whitespace characters (got ${String(message.length)}).`,
+      );
+    }
     const patterns = rule.disallow.map((regex) => ({ regex, message }));
     return {
       files: [...rule.files],
       rules: {
         "eslint/no-restricted-imports": ["error", { patterns }],
       },
+      [overrideReason]: message,
     };
   });
 }

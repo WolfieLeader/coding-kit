@@ -4,9 +4,8 @@ export const picks: readonly PickSpec[] = [
   {
     id: "schema",
     job: "Validating data that crosses a boundary (requests, files, environment, queues)",
-    effect: 'Effect Schema (`import { Schema } from "effect"`) or zod',
-    plain: "zod",
-    why: "One validator per project keeps one error shape and one way to derive types; zod 4.6.6 and later fix a memory exhaustion on oversized collections (GHSA-mrhx-c7xc-m3w5), and the Effect style may use Effect's own Schema.",
+    use: "zod 4.6.6+ (`zod/mini` in browser bundles)",
+    why: "One validator per project keeps one error shape and one way to derive types; zod 4.6.6 and later fix a memory exhaustion on oversized collections (GHSA-mrhx-c7xc-m3w5).",
     packages: [
       "yup",
       "joi",
@@ -80,8 +79,8 @@ export const picks: readonly PickSpec[] = [
   {
     id: "http-server",
     job: "Serving HTTP",
-    use: "Hono 5 (recommended); Effect's `effect/http` in the Effect style",
-    why: "Hono 5 runs on Node 26 and Cloudflare Workers with a small Web Standards core; Effect services may use `effect/http`. Both refuse older Node-only frameworks with separate middleware models.",
+    use: "Hono 5",
+    why: "Hono 5 runs on Node 26 and Cloudflare Workers with a small Web Standards core and refuses older Node-only frameworks with separate middleware models.",
     layers: ["service"],
     packages: ["express", "fastify", "koa", "@hapi/hapi", "restify", "@nestjs/core", "@nestjs/common"],
     imports: ["express", "fastify", "koa", "@hapi/hapi", "restify", "@nestjs/*"],
@@ -89,8 +88,8 @@ export const picks: readonly PickSpec[] = [
   {
     id: "http-client",
     job: "Calling HTTP APIs",
-    use: "built-in `fetch` with `AbortSignal.timeout` (recommended); Effect's `HttpClient` in the Effect style",
-    why: "Global `fetch` with `AbortSignal.timeout` works identically across Node 26, Workers, and browsers without third-party wrappers or supply-chain exposure (axios had MAL-2026-2307).",
+    use: "Effect `HttpClient` (`effect/http`) or built-in `fetch` with `AbortSignal.timeout`",
+    why: "Effect `HttpClient` and global `fetch` with `AbortSignal.timeout` work across Node 26, Workers, and browsers without third-party wrappers or supply-chain exposure (axios had MAL-2026-2307).",
     packages: [
       "axios",
       "node-fetch",
@@ -204,8 +203,7 @@ export const picks: readonly PickSpec[] = [
   {
     id: "dates",
     job: "Date and time handling",
-    effect: '`DateTime` from `"effect"` (or native `Temporal`)',
-    plain: "native `Temporal` (enabled by default in Node 26 and Workers >= 2026-12-01)",
+    use: '`DateTime` from `"effect"` (or native `Temporal`)',
     why: "`moment` is in maintenance mode and ships mutable date objects and un-treeshakable locales.",
     packages: ["moment"],
     imports: ["moment"],
@@ -213,8 +211,7 @@ export const picks: readonly PickSpec[] = [
   {
     id: "logging",
     job: "Structured application logging",
-    effect: "`Effect.log` (`Logger.consoleJson`)",
-    plain: "`pino` (Node) or JSON `console` with Workers Logs (Workers)",
+    use: "`Effect.log` (`Logger.consoleJson`) with sensitive-key redaction",
     why: "`winston` is CJS with 11 dependencies and had no release in 2026.",
     layers: ["service", "node"],
     packages: ["winston"],

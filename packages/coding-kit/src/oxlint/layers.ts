@@ -58,7 +58,7 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
   effect: {
     layer: "effect",
     axis: "style",
-    why: "The Effect style writes errors, dependencies, concurrency and resources as Effect values, and the kit holds code to Effect 4's own rules.",
+    why: "Effect 4 is the kit's single TypeScript application style for typed errors, dependencies, concurrency, and resources (paired with Zod 4, Drizzle, Hono, and TanStack Start).",
     bans: [
       {
         import: "@effect/schema",
@@ -189,28 +189,6 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
         import: "moment",
         use: 'DateTime from "effect"',
         why: "Effect's AGENTS.md says to use DateTime instead of Date, and a second date library gives two time models.",
-      },
-    ],
-  },
-  plain: {
-    layer: "plain",
-    axis: "style",
-    why: "The plain style writes async functions and thrown errors; Effect is not part of it, so its packages are banned.",
-    bans: [
-      {
-        import: "effect",
-        use: "async functions and the standard library",
-        why: "The project chose the plain style; Effect code would bring a second way to handle errors and concurrency. Switch the project to the effect style to use it.",
-      },
-      {
-        import: "effect/*",
-        use: "async functions and the standard library",
-        why: "The project chose the plain style; Effect code would bring a second way to handle errors and concurrency. Switch the project to the effect style to use it.",
-      },
-      {
-        import: "@effect/*",
-        use: "async functions and the standard library",
-        why: "The project chose the plain style; Effect code would bring a second way to handle errors and concurrency. Switch the project to the effect style to use it.",
       },
     ],
   },

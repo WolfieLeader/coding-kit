@@ -671,7 +671,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       off: "Since ES5 `parseInt` reads decimal unless the text starts with `0x`, and adding `10` changes exactly that case.",
     },
     "require-await": {
-      off: "`typescript/require-await` reports the same functions using types, and skips those that return a promise.",
+      off: "An `async` function without an `await` can implement a promise-returning interface, and dropping `async` makes a synchronous throw escape instead of rejecting; the typed rule is off for the same reason.",
     },
     "require-unicode-regexp": {
       off: "Adding the `u` flag changes what an expression means: `\\-` and other escapes become syntax errors.",
@@ -887,7 +887,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
     },
     "no-restricted-jest-methods": {
-      off: "It reads `jest.*`; `vitest/no-restricted-vi-methods` is the Vitest rule.",
+      off: "It reads `jest.*`, and the kit runs Vitest; the kit names no test method to refuse, so a project adds its own list to Vitest's rule.",
     },
     "no-restricted-matchers": {
       off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",

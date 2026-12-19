@@ -4,6 +4,7 @@ import { oxlintDecisions, pendingOxlintPlugins } from "./decisions.ts";
 import { DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS, effectDiagnostics, effectPluginConfig } from "./effect-diagnostics.ts";
 import { layerSpecs } from "./layers.ts";
 import { picks } from "./picks.ts";
+import { hasValidOverrideReason, MIN_OVERRIDE_REASON_LENGTH, overrideReason } from "./reason.ts";
 import type {
   BanSpec,
   BuiltinOxlintPlugin,
@@ -12,7 +13,7 @@ import type {
   OverrideInput,
   CodingKitConfigOptions,
   CodingKitLayerName,
-  PickSpec,
+  ReasonedOverride,
   RuleDecision,
 } from "./types.ts";
 
@@ -48,6 +49,7 @@ export type {
   PendingPluginDecision,
   PickSpec,
   PluginRuleDecisions,
+  ReasonedOverride,
   RuleArgDecision,
   RuleDecision,
   RuleOptionDecision,
@@ -70,6 +72,17 @@ const ALL_CATEGORIES_OFF: RuleCategories = {
 
 const DEFAULT_PLUGIN_SPECIFIER = "coding-kit/plugin";
 const REGEXP_PLUGIN_SPECIFIER = "eslint-plugin-regexp";
+const MIN_REASON_LENGTH = MIN_OVERRIDE_REASON_LENGTH;
+
+function canonicalizeOxlintRuleName(name: string): string {
+  if (name.startsWith("@typescript-eslint/")) {
+    return `typescript/${name.slice("@typescript-eslint/".length)}`;
+  }
+  if (!name.includes("/")) {
+    return `eslint/${name}`;
+  }
+  return name;
+}
 
 const RULE_IMPORTS = "eslint/no-restricted-imports";
 const RULE_GLOBALS = "eslint/no-restricted-globals";
@@ -191,18 +204,7 @@ function banMessage(ban: BanSpec): string {
   return `Use ${ban.use}. ${ban.why}`;
 }
 
-function pickUseFor(pick: PickSpec, style: "effect" | "plain" | ""): string {
-  if (style === "effect" && pick.effect !== undefined) return pick.effect;
-  if (style === "plain" && pick.plain !== undefined) return pick.plain;
-  if (pick.use !== undefined) return pick.use;
-  return `${pick.effect ?? ""} (Effect style) or ${pick.plain ?? ""} (plain style)`;
-}
-
-function collectBans(
-  layers: readonly DecisionLayerName[],
-  style: "effect" | "plain" | "",
-  includeGlobalPicks: boolean,
-): BanSpec[] {
+function collectBans(layers: readonly DecisionLayerName[], includeGlobalPicks: boolean): BanSpec[] {
   const result: BanSpec[] = [];
   const layerSet = new Set<DecisionLayerName>(layers);
 
@@ -221,9 +223,8 @@ function collectBans(
         : pickLayers.some((l) => layerSet.has(l));
     if (!matches || pick.imports === undefined) continue;
 
-    const use = pickUseFor(pick, style);
     for (const importSpec of pick.imports) {
-      result.push({ import: importSpec, use, why: pick.why });
+      result.push({ import: importSpec, use: pick.use, why: pick.why });
     }
   }
 
@@ -384,11 +385,15 @@ function addKitRulesForLayers(
     }
   }
 
-  if (layers.has("effect")) {
+  if (layers.has("base") || layers.has("effect")) {
     usesKit = true;
     for (const name of KIT_EFFECT_RULES) {
       rules[name] = "error";
     }
+  }
+
+  if (layers.has("effect")) {
+    usesKit = true;
     for (const name of KIT_BACKEND_PROD_ONLY_RULES) {
       rules[name] = "error";
       prodOnlyRules.add(name);
@@ -418,11 +423,6 @@ function buildConfigForLayers(
   },
 ): OxlintConfig {
   const layerSet = new Set<CodingKitLayerName>(kitLayers);
-  if (layerSet.has("plain") && layerSet.has("effect")) {
-    throw new Error(
-      'coding-kit: cannot enable both "plain" and "effect" style layers in the same config; pick one style per package.',
-    );
-  }
   const decisionLayers: DecisionLayerName[] = [];
   for (const layer of layerSet) {
     const decisionLayer = normalizeDecisionLayer(layer);
@@ -453,9 +453,7 @@ function buildConfigForLayers(
     }
   }
 
-  const style: "effect" | "plain" | "" = layerSet.has("effect") ? "effect" : layerSet.has("plain") ? "plain" : "";
-
-  const bans = collectBans(decisionLayers, style, options.isBaseIncluded);
+  const bans = collectBans(decisionLayers, options.isBaseIncluded);
   const hasImportBans = bans.some((b) => b.import !== undefined);
   const hasGlobalBans = bans.some((b) => b.global !== undefined);
   const hasPropertyBans = bans.some((b) => b.property !== undefined);
@@ -498,11 +496,27 @@ function buildConfigForLayers(
     addJsPlugin(entry);
   }
 
+  // What the layers set. A project changes one of these only through `override()`, which asks why:
+  // `"error"` with no options turns a ban list off as surely as `"off"` does, and Oxlint accepts
+  // unprefixed ESLint names (`no-eval`) and `@typescript-eslint/*` aliases.
+  const kitRules = new Map<string, string>(
+    Object.entries(rules).map(([name, value]) => [canonicalizeOxlintRuleName(name), JSON.stringify(value)]),
+  );
+  for (const name of testOnlyRules) kitRules.set(canonicalizeOxlintRuleName(name), JSON.stringify("error"));
+  const changesKitRule = (name: string, value: unknown): boolean => {
+    const canonical = canonicalizeOxlintRuleName(name);
+    return kitRules.has(canonical) && kitRules.get(canonical) !== JSON.stringify(value);
+  };
+
   if (options.extraRules !== undefined) {
     for (const [key, value] of Object.entries(options.extraRules)) {
-      if (value !== undefined) {
-        rules[key] = value;
+      if (value === undefined) continue;
+      if (changesKitRule(key, value)) {
+        throw new Error(
+          `coding-kit: a \`rules\` entry changes ${key}, which the kit sets. Use override({ files, rules, reason }) so the change says why.`,
+        );
       }
+      rules[key] = value;
     }
   }
 
@@ -537,8 +551,14 @@ function buildConfigForLayers(
       rules: testRules,
     });
   }
-  if (options.extraOverrides !== undefined) {
-    overrides.push(...options.extraOverrides);
+  for (const extra of options.extraOverrides ?? []) {
+    const changed = Object.entries(extra.rules ?? {}).find(([name, value]) => changesKitRule(name, value));
+    if (changed !== undefined && !hasValidOverrideReason(extra)) {
+      throw new Error(
+        `coding-kit: a custom layer's override changes ${changed[0]}, which the kit sets. Make it with override({ files, rules, reason }) so the change says why.`,
+      );
+    }
+    overrides.push(extra);
   }
 
   const config: OxlintConfig = {};
@@ -574,20 +594,21 @@ export function codingKitPlugin(specifier: string = DEFAULT_PLUGIN_SPECIFIER): E
   return specifier;
 }
 
-export function override(input: OverrideInput): OxlintOverride {
+export function override(input: OverrideInput): ReasonedOverride {
   const trimmedReason = typeof input.reason === "string" ? input.reason.trim() : "";
-  if (trimmedReason.length < 10) {
+  if (trimmedReason.length < MIN_REASON_LENGTH) {
     throw new Error(
-      `coding-kit override() requires a reason of at least 10 non-whitespace characters (got ${String(trimmedReason.length)}). Explain why these files need an exception.`,
+      `coding-kit override() requires a reason of at least ${String(MIN_REASON_LENGTH)} non-whitespace characters (got ${String(trimmedReason.length)}). Explain why these files need an exception.`,
     );
   }
   if (input.files.length === 0) {
     throw new Error("coding-kit override() requires at least one file glob pattern in `files`.");
   }
 
-  const result: OxlintOverride = {
+  const result: ReasonedOverride = {
     files: [...input.files],
     rules: input.rules,
+    [overrideReason]: trimmedReason,
   };
   if (input.excludeFiles !== undefined && input.excludeFiles.length > 0) {
     result.excludeFiles = [...input.excludeFiles];
@@ -604,7 +625,6 @@ export const tanstackStart: OxlintConfig = buildConfigForLayers(["tanstackStart"
   isBaseIncluded: false,
 });
 export const effect: OxlintConfig = buildConfigForLayers(["effect"], { isBaseIncluded: false });
-export const plain: OxlintConfig = buildConfigForLayers(["plain"], { isBaseIncluded: false });
 export const service: OxlintConfig = buildConfigForLayers(["service"], { isBaseIncluded: false });
 export const webApp: OxlintConfig = buildConfigForLayers(["webApp"], { isBaseIncluded: false });
 export const library: OxlintConfig = buildConfigForLayers(["library"], { isBaseIncluded: false });
@@ -619,7 +639,6 @@ const PRESET_TO_LAYER = new WeakMap<OxlintConfig, CodingKitLayerName>([
   [react, "react"],
   [tanstackStart, "tanstackStart"],
   [effect, "effect"],
-  [plain, "plain"],
   [service, "service"],
   [webApp, "webApp"],
   [library, "library"],
@@ -677,7 +696,14 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions = {}): Oxl
   }
 
   if (options.overrides !== undefined) {
-    extraOverrides.push(...options.overrides);
+    for (const entry of options.overrides) {
+      if (!hasValidOverrideReason(entry)) {
+        throw new Error(
+          "coding-kit: every entry in `overrides` must come from override({ files, rules, reason }), domainPurity(), or boundaries() so the exception says why.",
+        );
+      }
+      extraOverrides.push(entry);
+    }
   }
   if (options.rules !== undefined) {
     for (const [key, value] of Object.entries(options.rules)) {

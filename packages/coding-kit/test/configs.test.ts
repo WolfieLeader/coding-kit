@@ -23,7 +23,6 @@ import {
   node,
   override,
   codingKitPlugin,
-  plain,
   react,
   regexp,
   service,
@@ -32,6 +31,8 @@ import {
   webApp,
   workers,
 } from "../src/oxlint/index.ts";
+import { overrideReason } from "../src/oxlint/reason.ts";
+import type { ReasonedOverride } from "../src/oxlint/types.ts";
 import { stylelintConfig } from "../src/stylelint/index.ts";
 
 describe("oxlint override()", () => {
@@ -67,7 +68,7 @@ describe("oxlint override()", () => {
     ).toThrow(/at least one file glob/);
   });
 
-  it("strips reason and returns a valid OxlintOverride", () => {
+  it("keeps reason under a symbol key and strips plain reason property", () => {
     const result = override({
       files: ["src/config.ts"],
       excludeFiles: ["src/config.test.ts"],
@@ -79,8 +80,72 @@ describe("oxlint override()", () => {
       files: ["src/config.ts"],
       excludeFiles: ["src/config.test.ts"],
       rules: { "node/no-process-env": "off" },
+      [overrideReason]: "Central configuration loader reads environment variables once at boot.",
     });
     expect("reason" in result).toBe(false);
+    expect(result[overrideReason]).toBe("Central configuration loader reads environment variables once at boot.");
+    expect(JSON.parse(JSON.stringify(result))).toEqual({
+      files: ["src/config.ts"],
+      excludeFiles: ["src/config.test.ts"],
+      rules: { "node/no-process-env": "off" },
+    });
+  });
+
+  it("enforces K4: defineCodingKitConfig() rejects unreasoned overrides and rules changing kit rules", () => {
+    expect(() =>
+      defineCodingKitConfig({
+        overrides: [{ files: ["src/**"], rules: { "eslint/no-debugger": "off" } } as unknown as ReasonedOverride],
+      }),
+    ).toThrow(/override\(\{ files, rules, reason \}\)/);
+
+    expect(() => defineCodingKitConfig({ rules: { "eslint/no-debugger": "off" } })).toThrow(
+      /changes eslint\/no-debugger, which the kit sets/,
+    );
+
+    expect(() => defineCodingKitConfig({ rules: { "eslint/no-restricted-imports": "error" } })).toThrow(
+      /changes eslint\/no-restricted-imports, which the kit sets/,
+    );
+
+    const added = defineCodingKitConfig({
+      rules: { "eslint/curly": "error", "eslint/no-debugger": "error" },
+    });
+    expect((added.rules as Record<string, unknown>)["eslint/curly"]).toBe("error");
+
+    expect(() => defineCodingKitConfig({ layers: [{ rules: { "eslint/no-debugger": "off" } }] })).toThrow(
+      /changes eslint\/no-debugger/,
+    );
+
+    // Oxlint accepts unprefixed ESLint names and @typescript-eslint/* aliases — K4 catches those too.
+    expect(() => defineCodingKitConfig({ rules: { "no-eval": "off" } })).toThrow(/changes no-eval/);
+    expect(() => defineCodingKitConfig({ rules: { "@typescript-eslint/no-explicit-any": "off" } })).toThrow(
+      /changes @typescript-eslint\/no-explicit-any/,
+    );
+
+    // Forged Symbol.for or empty/short symbol reasons must fail K4.
+    const forged = {
+      files: ["**/*"],
+      rules: { "eslint/no-eval": "off" },
+      [Symbol.for("coding-kit/override-reason")]: "forged symbol bypass attempt",
+    } as unknown as ReasonedOverride;
+    expect(() => defineCodingKitConfig({ overrides: [forged] })).toThrow(/override\(\{ files, rules, reason \}\)/);
+
+    const emptyReason = {
+      files: ["**/*"],
+      rules: { "eslint/no-eval": "off" },
+      [overrideReason]: "   ",
+    } as unknown as ReasonedOverride;
+    expect(() => defineCodingKitConfig({ overrides: [emptyReason] })).toThrow(/override\(\{ files, rules, reason \}\)/);
+    expect(() => defineCodingKitConfig({ layers: [{ overrides: [emptyReason] }] })).toThrow(/changes eslint\/no-eval/);
+
+    expect(() => boundaries([{ files: ["src/**"], disallow: ["^$"], message: "" }])).toThrow(/at least 10/);
+
+    const debuggerOff = override({
+      files: ["scratch/**"],
+      rules: { "eslint/no-debugger": "off" },
+      reason: "Scratch files are run manually under a debugger.",
+    });
+    const customLayer = defineCodingKitConfig({ layers: [{ overrides: [debuggerOff] }] });
+    expect(customLayer.overrides).toContain(debuggerOff);
   });
 });
 
@@ -153,12 +218,12 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(importsJson).toContain('"name":"bcrypt"');
     expect(importsJson).toContain('"name":"winston"');
     expect(importsJson).toContain('"regex":"^fp-ts/"');
-    expect(importsJson).toContain("Effect Schema");
+    expect(importsJson).toContain("zod 4.6.6+");
     expect(importsJson).not.toContain('"name":"effect"');
   });
 
-  it("composes workers + plain + library with generated ignores and plain bans", () => {
-    const config = defineCodingKitConfig({ layers: [workers, plain, library] });
+  it("composes workers + effect + library with generated ignores and single-architecture Effect bans", () => {
+    const config = defineCodingKitConfig({ layers: [workers, effect, library] });
     const rules = config.rules as Record<string, unknown>;
 
     expect(config.ignorePatterns).toContain("worker-configuration.d.ts");
@@ -167,11 +232,10 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(rules["coding-kit/env-only-in-config"]).toBe("error");
 
     const importsJson = JSON.stringify(rules["eslint/no-restricted-imports"]);
-    expect(importsJson).toContain('"name":"effect"');
-    expect(importsJson).toContain('"regex":"^effect/"');
     expect(importsJson).toContain('"name":"@cloudflare/vitest-pool-workers"');
     expect(importsJson).toContain('"name":"moment"');
-    expect(importsJson).not.toContain('"name":"neverthrow"');
+    expect(importsJson).toContain('"name":"neverthrow"');
+    expect(importsJson).not.toContain('"name":"effect"');
   });
 
   it("composes browser + react + tanstackStart + webApp + regexp layers cleanly", () => {
@@ -210,17 +274,11 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
   });
 
   it("exports cli preset without breaking composition and allows console in structured-logs", () => {
-    const config = defineCodingKitConfig({ layers: [node, plain, cli] });
+    const config = defineCodingKitConfig({ layers: [node, cli] });
     const rules = config.rules as Record<string, unknown>;
     expect(rules["eslint/no-console"]).toBeUndefined();
     expect(rules["node/no-path-concat"]).toBe("error");
     expect(rules["coding-kit/structured-logs"]).toEqual(["error", { allowConsole: true }]);
-  });
-
-  it("rejects mutually exclusive plain and effect style layers", () => {
-    expect(() => defineCodingKitConfig({ layers: ["node", "plain", "effect"] })).toThrow(
-      /cannot enable both "plain" and "effect"/,
-    );
   });
 
   it("generates @effect/language-service plugin config from effect diagnostics", () => {

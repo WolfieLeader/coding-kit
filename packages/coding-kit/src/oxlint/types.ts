@@ -1,5 +1,7 @@
 import type { DummyRuleMap, ExternalPluginEntry, OxlintConfig, OxlintOverride } from "oxlint";
 
+import type { overrideReason } from "./reason.ts";
+
 export type BuiltinOxlintPlugin =
   | "eslint"
   | "import"
@@ -38,7 +40,6 @@ export type CodingKitLayerName =
   | "react"
   | "tanstackStart"
   | "effect"
-  | "plain"
   | "service"
   | "webApp"
   | "library"
@@ -53,7 +54,6 @@ export type DecisionLayerName =
   | "react"
   | "tanstack-start"
   | "effect"
-  | "plain"
   | "service"
   | "web-app"
   | "library"
@@ -141,9 +141,7 @@ export interface BanSpec {
 export interface PickSpec {
   readonly id: string;
   readonly job: string;
-  readonly use?: string;
-  readonly effect?: string;
-  readonly plain?: string;
+  readonly use: string;
   readonly why: string;
   readonly open?: boolean;
   readonly layers?: readonly DecisionLayerName[];
@@ -167,9 +165,13 @@ export interface OverrideInput {
   readonly excludeFiles?: readonly string[];
 }
 
+export interface ReasonedOverride extends OxlintOverride {
+  readonly [overrideReason]: string;
+}
+
 export interface CodingKitConfigOptions {
   readonly layers?: readonly (CodingKitLayerName | DecisionLayerName | OxlintConfig)[];
-  readonly overrides?: readonly OxlintOverride[];
+  readonly overrides?: readonly ReasonedOverride[];
   readonly ignorePatterns?: readonly string[];
   readonly plugins?: readonly BuiltinOxlintPlugin[];
   readonly jsPlugins?: readonly ExternalPluginEntry[];
