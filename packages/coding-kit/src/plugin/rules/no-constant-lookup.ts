@@ -1,6 +1,6 @@
 import { type AstNode, getMemberPropertyName, type RuleModule, unwrapExpression } from "../ast.ts";
 
-const REFERENCE_LOOKUP_METHODS = new Set(["has", "get", "delete", "includes", "indexOf", "lastIndexOf"]);
+const REFERENCE_LOOKUP_METHODS = new Set(["includes", "indexOf", "lastIndexOf"]);
 
 function isFreshCompositeLiteral(node: AstNode | null | undefined): boolean {
   const target = unwrapExpression(node);

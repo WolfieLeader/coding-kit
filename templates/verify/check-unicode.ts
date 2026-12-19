@@ -4,12 +4,13 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * Trojan Source (CVE-2021-42574) BiDi controls, zero-width formatting characters, and Unicode Tag
- * block characters (U+E0000..U+E007F). Allows UTF-8 BOM at byte 0, ZWJ (U+200D), ZWNJ (U+200C),
- * and Variation Selectors (U+FE00..U+FE0F).
+ * Trojan Source (CVE-2021-42574) BiDi controls, zero-width formatting characters, invisible Hangul
+ * fillers (U+034F, U+115F, U+1160, U+180E, U+3164, U+FFA0, U+FFF9..U+FFFB), Unicode Tag block
+ * characters (U+E0000..U+E007F), and 2+ consecutive Variation Selectors. Allows UTF-8 BOM at
+ * byte 0, ZWJ (U+200D), ZWNJ (U+200C), and a single Variation Selector (U+FE00..U+FE0F or IVS).
  */
 export const INVISIBLE_CHAR_RE =
-  /[\u00AD\u061C\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu;
+  /\u034F|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]|[\u{E0000}-\u{E007F}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]{2,}/gu;
 
 export interface UnicodeFinding {
   readonly file: string;
@@ -65,6 +66,11 @@ export function scanTextForInvisibleChars(file: string, text: string): readonly 
   return findings;
 }
 
+function matchesIgnorePrefix(rel: string, prefix: string): boolean {
+  const clean = prefix.replace(/\/+$/, "");
+  return rel === clean || rel.startsWith(`${clean}/`);
+}
+
 export function scanFilesForInvisibleChars(
   rootDir: string,
   relFiles: readonly string[],
@@ -72,7 +78,7 @@ export function scanFilesForInvisibleChars(
 ): readonly UnicodeFinding[] {
   const findings: UnicodeFinding[] = [];
   for (const rel of relFiles) {
-    if (ignorePrefixes.some((prefix) => rel === prefix || rel.startsWith(prefix))) {
+    if (ignorePrefixes.some((prefix) => matchesIgnorePrefix(rel, prefix))) {
       continue;
     }
     const abs = resolve(rootDir, rel);
@@ -94,7 +100,7 @@ export function scanFilesForInvisibleChars(
 }
 
 function listTrackedFiles(rootDir: string): readonly string[] {
-  const out = execFileSync("git", ["ls-files", "-z"], {
+  const out = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
     cwd: rootDir,
     encoding: "utf8",
     maxBuffer: 32 * 1024 * 1024,

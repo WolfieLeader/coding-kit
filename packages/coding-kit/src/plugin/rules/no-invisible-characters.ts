@@ -2,28 +2,18 @@ import type { RuleModule } from "../ast.ts";
 
 /**
  * Flags Trojan Source BiDi override characters (CVE-2021-42574), invisible zero-width formatting
- * characters, and Unicode Tag block characters (U+E0000..U+E007F).
- * Permits UTF-8 BOM at offset 0, ZWJ (U+200D), ZWNJ (U+200C), and Variation Selectors
- * (U+FE00..U+FE0F) so emoji sequences and Persian/Arabic/Indic text work cleanly.
+ * characters, Hangul fillers / invisible identifier chars (U+034F, U+115F, U+1160, U+180E,
+ * U+3164, U+FFA0, U+FFF9..U+FFFB), Unicode Tag block (U+E0000..U+E007F), and 2+ consecutive
+ * Variation Selectors (Unicode smuggling).
+ * Permits UTF-8 BOM at offset 0, ZWJ (U+200D), ZWNJ (U+200C), and a single Variation Selector
+ * (e.g. U+FE0F inside an emoji or a single IVS U+E0100..U+E01EF).
  */
 const INVISIBLE_CHAR_PATTERN =
-  /[\u00AD\u061C\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu;
+  /\u034F|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]|[\u{E0000}-\u{E007F}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]{2,}/gu;
 
 function formatCodePoint(ch: string): string {
   const cp = ch.codePointAt(0) ?? 0;
   return `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
-}
-
-function positionAt(text: string, offset: number): { line: number; column: number } {
-  let line = 1;
-  let lineStart = 0;
-  for (let i = 0; i < offset; i++) {
-    if (text.charCodeAt(i) === 10) {
-      line += 1;
-      lineStart = i + 1;
-    }
-  }
-  return { line, column: offset - lineStart };
 }
 
 export const noInvisibleCharacters: RuleModule = {
@@ -31,7 +21,7 @@ export const noInvisibleCharacters: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow BiDi override (Trojan Source), zero-width, and Unicode Tag block invisible characters in source files.",
+        "Disallow BiDi override (Trojan Source), zero-width, Hangul filler, Unicode Tag block, and stacked Variation Selector characters in source files.",
       recommended: true,
     },
     schema: [],
@@ -45,15 +35,30 @@ export const noInvisibleCharacters: RuleModule = {
       Program(node) {
         const text = context.sourceCode.text ?? context.sourceCode.getText(node);
         INVISIBLE_CHAR_PATTERN.lastIndex = 0;
+
+        let line = 1;
+        let lineStart = 0;
+        let cursor = 0;
+
         let match = INVISIBLE_CHAR_PATTERN.exec(text);
         while (match !== null) {
           const ch = match[0];
           const offset = match.index;
+          while (cursor < offset) {
+            if (text.charCodeAt(cursor) === 10) {
+              line += 1;
+              lineStart = cursor + 1;
+            }
+            cursor += 1;
+          }
+
           if (!(offset === 0 && ch === "\uFEFF")) {
-            const start = positionAt(text, offset);
-            const end = { line: start.line, column: start.column + ch.length };
+            const col = offset - lineStart;
             context.report({
-              loc: { start, end },
+              loc: {
+                start: { line, column: col },
+                end: { line, column: col + ch.length },
+              },
               messageId: "invisibleChar",
               data: { codePoint: formatCodePoint(ch) },
             });

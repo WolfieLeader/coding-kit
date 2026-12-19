@@ -69,8 +69,7 @@ export const noDecimalFileMode: RuleModule = {
         fsTracker.onVariableDeclarator(node);
       },
       CallExpression(node) {
-        if (!fsTracker.hasImport()) return;
-        const fnName = fsTracker.resolveCallName(node.callee);
+        const fnName = fsTracker.resolveCallName(node.callee, context);
         if (fnName === undefined) return;
         const args = node.arguments ?? [];
 

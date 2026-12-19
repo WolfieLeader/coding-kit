@@ -26,6 +26,8 @@ describe("check-unicode", () => {
       `const bidi = "safe\u202Eevil";`,
       `const zwsp = "a\u200Bb";`,
       `const tag = "x\u{E0001}y";`,
+      `const hangul = "a\u3164b";`,
+      `const stackedVs = "a\uFE00\uFE01b";`,
     ].join("\n");
 
     const findings = scanTextForInvisibleChars("src/a.ts", sample);
@@ -33,6 +35,8 @@ describe("check-unicode", () => {
       { file: "src/a.ts", line: 2, column: 19, codePoint: "U+202E" },
       { file: "src/a.ts", line: 3, column: 16, codePoint: "U+200B" },
       { file: "src/a.ts", line: 4, column: 15, codePoint: "U+E0001" },
+      { file: "src/a.ts", line: 5, column: 18, codePoint: "U+3164" },
+      { file: "src/a.ts", line: 6, column: 21, codePoint: "U+FE00" },
     ]);
   });
 

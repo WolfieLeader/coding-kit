@@ -195,7 +195,7 @@ func (c *checker) walk(node syntax.Node) {
 			if n.Op == syntax.Pipe || n.Op == syntax.PipeAll {
 				// A pipeline nests to the left: a | b | c is (a | b) | c.
 				c.feeds[n.X], c.piped[n.Y] = true, c.echoed(n.X)
-				if c.pidPiped[n.X] || stmtFindsPIDs(n.X) {
+				if c.pidPiped[n.X] || c.stmtFindsPIDs(n.X) {
 					c.pidPiped[n.Y] = true
 				}
 			}
@@ -251,7 +251,9 @@ func (c *checker) echoed(s *syntax.Stmt) string {
 func (c *checker) forLoop(f *syntax.ForClause, it *syntax.WordIter) {
 	c.walkWords(it.Items...)
 
-	findsPIDs := slices.ContainsFunc(it.Items, wordFindsPIDs)
+	findsPIDs := slices.ContainsFunc(it.Items, func(item *syntax.Word) bool {
+		return c.wordFindsPIDs(item) || wordUsesPidVar(item, c.st.pidVars)
+	})
 	savedPidVars := maps.Clone(c.st.pidVars)
 	if findsPIDs {
 		if c.st.pidVars == nil {
@@ -260,6 +262,12 @@ func (c *checker) forLoop(f *syntax.ForClause, it *syntax.WordIter) {
 		for _, n := range append([]*syntax.Lit{it.Name}, it.Names...) {
 			if n != nil {
 				c.st.pidVars[n.Value] = true
+			}
+		}
+	} else {
+		for _, n := range append([]*syntax.Lit{it.Name}, it.Names...) {
+			if n != nil {
+				delete(c.st.pidVars, n.Value)
 			}
 		}
 	}
@@ -304,7 +312,7 @@ func (c *checker) stmt(s *syntax.Stmt) {
 	defer func() { c.quiet, c.printing, c.inPidPipe = quiet, printing, inPidPipe }()
 
 	c.quiet, c.printing = quiet || c.feeds[s] || slices.ContainsFunc(s.Redirs, toFile), false
-	c.inPidPipe = inPidPipe || c.pidPiped[s]
+	c.inPidPipe = inPidPipe || c.pidPiped[s] || c.redirFindsPIDs(s.Redirs)
 	for _, r := range s.Redirs {
 		c.walkWords(r.Word, r.Hdoc)
 	}
@@ -363,14 +371,15 @@ func (c *checker) walkAssign(a *syntax.Assign) {
 // call checks a simple command: its assignments, redirects, and program.
 func (c *checker) call(s *syntax.Stmt, ce *syntax.CallExpr) error {
 	vars := c.st.vars
+	persistPidVars := len(ce.Args) == 0
 	if len(ce.Args) > 0 {
 		// Prefix assignments are for the program only; its words expand
-		// without them.
+		// without them and must not clobber shell-level pidVars.
 		vars = maps.Clone(vars)
 	}
 
 	for _, a := range ce.Assigns {
-		c.assign(vars, a)
+		c.assign(vars, a, persistPidVars)
 	}
 
 	input, piped := c.piped[s]
@@ -380,10 +389,10 @@ func (c *checker) call(s *syntax.Stmt, ce *syntax.CallExpr) error {
 		stdin: piped,
 		input: input,
 		quiet: c.quiet,
-		pids:  c.pidPiped[s] || c.inPidPipe || redirFindsPIDs(s.Redirs),
+		pids:  c.pidPiped[s] || c.inPidPipe || c.redirFindsPIDs(s.Redirs),
 	}
 	for _, w := range ce.Args {
-		if wordFindsPIDs(w) || wordUsesPidVar(w, c.st.pidVars) {
+		if c.wordFindsPIDs(w) || wordUsesPidVar(w, c.st.pidVars) {
 			k.pids = true
 		}
 		k.argv = append(k.argv, c.fields(w)...)
@@ -397,19 +406,21 @@ func (c *checker) call(s *syntax.Stmt, ce *syntax.CallExpr) error {
 }
 
 // assign records a variable assignment in vars.
-func (c *checker) assign(vars map[string]string, a *syntax.Assign) {
+func (c *checker) assign(vars map[string]string, a *syntax.Assign, persistPidVars bool) {
 	if a.Name == nil || a.Naked {
 		return
 	}
 
 	name := a.Name.Value
-	if a.Value != nil && wordFindsPIDs(a.Value) {
-		if c.st.pidVars == nil {
-			c.st.pidVars = map[string]bool{}
+	if persistPidVars {
+		if c.assignCarriesPIDs(a) {
+			if c.st.pidVars == nil {
+				c.st.pidVars = map[string]bool{}
+			}
+			c.st.pidVars[name] = true
+		} else {
+			delete(c.st.pidVars, name)
 		}
-		c.st.pidVars[name] = true
-	} else {
-		delete(c.st.pidVars, name)
 	}
 
 	v, ok := "", false
@@ -445,7 +456,7 @@ func (c *checker) decl(s *syntax.Stmt, d *syntax.DeclClause) error {
 
 		names++
 
-		c.assign(c.st.vars, a)
+		c.assign(c.st.vars, a, true)
 	}
 
 	label := d.Variant.Value
@@ -789,6 +800,12 @@ func (c *checker) unwrap(k *call) (*call, error) {
 		return c.env(k)
 	case name == "watch":
 		return c.watch(k)
+	case name == "parallel":
+		if len(rest) > 0 && rest[0].known && strings.ContainsAny(rest[0].s, " \t;|") {
+			c.nestedWithPIDs(rest[0].s, k.vars, k.pids)
+
+			return k.with(nil), nil
+		}
 	case name == "docker" || name == "docker-compose":
 		return dockerExec(k), nil
 	case !ok:

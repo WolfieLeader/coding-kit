@@ -332,16 +332,17 @@ export function isNullishOrEmpty(node: AstNode | null | undefined): boolean {
   return str === "";
 }
 
-/** Find a named property on an ObjectExpression. */
+/** Find the last (effective) named property on an ObjectExpression. */
 export function getObjectProperty(obj: AstNode, propName: string): AstNode | undefined {
   if (obj.type !== "ObjectExpression" || obj.properties === undefined) return undefined;
+  let found: AstNode | undefined;
   for (const prop of obj.properties) {
     if (prop.type !== "Property") continue;
     if (getPropertyName(prop.key, Boolean(prop.computed)) === propName) {
-      return prop;
+      found = prop;
     }
   }
-  return undefined;
+  return found;
 }
 
 /** True when an ObjectExpression contains a SpreadElement (`...rest`). */
@@ -435,21 +436,163 @@ export interface ModuleImportTracker {
   readonly namespaces: Set<string>;
   /** Local identifier -> exported member name (e.g. `runExec` -> `exec`). */
   readonly named: Map<string, string>;
+  /** Local identifiers created by wrapping a tracked function with `promisify(...)`. */
+  readonly promisified: Set<string>;
   /** True when the file imported or required at least one matching module. */
   readonly hasImport: () => boolean;
   /** Feed an ImportDeclaration into the tracker. */
   readonly onImportDeclaration: (node: AstNode) => void;
-  /** Feed a VariableDeclarator (`const x = require(...)`) into the tracker. */
+  /** Feed a VariableDeclarator (`const x = require(...)`, `await import(...)`, `promisify(...)`). */
   readonly onVariableDeclarator: (node: AstNode) => void;
   /** Resolve a CallExpression callee to the exported function name if it targets a tracked module. */
-  readonly resolveCallName: (callee: AstNode | null | undefined) => string | undefined;
+  readonly resolveCallName: (callee: AstNode | null | undefined, context?: RuleContext) => string | undefined;
+  /** True when `callee` is a promisified wrapper of a tracked module function. */
+  readonly isPromisifiedCall: (callee: AstNode | null | undefined) => boolean;
 }
 
-/** Track ESM imports and CJS `require(...)` bindings for a set of module specifiers. */
+function getDynamicImportOrRequireSource(node: AstNode | null | undefined): string | undefined {
+  let target = unwrapExpression(node);
+  if (target?.type === "AwaitExpression") {
+    target = unwrapExpression(target.argument);
+  }
+  if (target === undefined) return undefined;
+  if (target.type === "ImportExpression") {
+    return getStringValue(target.source);
+  }
+  if (target.type === "CallExpression" && getIdentifierName(unwrapExpression(target.callee)) === "require") {
+    return getStringValue(target.arguments?.[0]);
+  }
+  return undefined;
+}
+
+function unwrapPromisifyArg(node: AstNode | null | undefined): AstNode | undefined {
+  const target = unwrapExpression(node);
+  if (target?.type !== "CallExpression") return undefined;
+  const callee = unwrapExpression(target.callee);
+  if (getIdentifierName(callee) === "promisify") {
+    return target.arguments?.[0];
+  }
+  if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "promisify") {
+    return target.arguments?.[0];
+  }
+  return undefined;
+}
+
+function extractPatternIdentifier(node: AstNode | null | undefined): AstNode | undefined {
+  if (node === null || node === undefined) return undefined;
+  if (node.type === "Identifier") return node;
+  if (node.type === "AssignmentPattern") return extractPatternIdentifier(node.left);
+  return undefined;
+}
+
+/**
+ * Resolve `name` at `node` via scope analysis and check whether the resolved variable's
+ * declaration matches one of our tracked defining AST nodes. Returns `true` if `name` is
+ * shadowed by a DIFFERENT local binding. Works identically in ESM and CJS at any nesting depth.
+ */
+function isShadowedByUntrackedBinding(
+  context: RuleContext,
+  node: AstNode,
+  name: string,
+  trackedDefNodes: ReadonlySet<AstNode>,
+): boolean {
+  if (typeof context.sourceCode.getScope !== "function") return false;
+  let scope = context.sourceCode.getScope(node);
+  while (scope !== null && scope !== undefined) {
+    const variable = scope.variables.find((v) => v.name === name && (v.defs?.length ?? 0) > 0);
+    if (variable !== undefined) {
+      const defs = variable.defs ?? [];
+      return !defs.some((d) => d.node !== undefined && trackedDefNodes.has(d.node));
+    }
+    scope = scope.upper;
+  }
+  return false;
+}
+
+/** Track ESM imports, dynamic `await import()`, CJS `require()`, and `promisify()` bindings. */
 export function createModuleImportTracker(specifiers: ReadonlySet<string>): ModuleImportTracker {
   const namespaces = new Set<string>();
   const named = new Map<string, string>();
+  const promisified = new Set<string>();
+  const trackedDefNodes = new Set<AstNode>();
   let imported = false;
+
+  const bindPattern = (id: AstNode | null | undefined, defNode: AstNode): void => {
+    if (id?.type === "Identifier") {
+      const name = getIdentifierName(id);
+      if (name !== undefined) {
+        namespaces.add(name);
+        trackedDefNodes.add(defNode);
+        trackedDefNodes.add(id);
+      }
+      return;
+    }
+    if (id?.type === "ObjectPattern") {
+      for (const prop of id.properties ?? []) {
+        if (prop.type !== "Property") continue;
+        const exported = getPropertyName(prop.key, Boolean(prop.computed));
+        const localNode = isAstNode(prop.value) ? extractPatternIdentifier(prop.value) : undefined;
+        const local = getIdentifierName(localNode);
+        if (exported !== undefined && local !== undefined && localNode !== undefined) {
+          named.set(local, exported);
+          trackedDefNodes.add(defNode);
+          trackedDefNodes.add(localNode);
+        }
+      }
+    }
+  };
+
+  const resolveExprToExport = (expr: AstNode | null | undefined, context?: RuleContext): string | undefined => {
+    const target = unwrapExpression(expr);
+    if (target === undefined) return undefined;
+    if (target.type === "Identifier") {
+      const name = getIdentifierName(target);
+      if (name === undefined || !named.has(name)) return undefined;
+      if (context !== undefined && isShadowedByUntrackedBinding(context, target, name, trackedDefNodes)) {
+        return undefined;
+      }
+      return named.get(name);
+    }
+    if (target.type === "MemberExpression") {
+      const obj = unwrapExpression(target.object);
+      const prop = getMemberPropertyName(target);
+      if (prop === undefined) return undefined;
+
+      const inlineSrc = getDynamicImportOrRequireSource(obj);
+      if (inlineSrc !== undefined && specifiers.has(inlineSrc)) {
+        return prop;
+      }
+
+      const objName = getIdentifierName(obj);
+      if (objName !== undefined && namespaces.has(objName)) {
+        if (
+          context !== undefined &&
+          obj !== undefined &&
+          isShadowedByUntrackedBinding(context, obj, objName, trackedDefNodes)
+        ) {
+          return undefined;
+        }
+        return prop;
+      }
+
+      if (obj?.type === "MemberExpression") {
+        const rootNode = unwrapExpression(obj.object);
+        const root = getIdentifierName(rootNode);
+        const mid = getMemberPropertyName(obj);
+        if (root !== undefined && namespaces.has(root) && mid === "promises") {
+          if (
+            context !== undefined &&
+            rootNode !== undefined &&
+            isShadowedByUntrackedBinding(context, rootNode, root, trackedDefNodes)
+          ) {
+            return undefined;
+          }
+          return prop;
+        }
+      }
+    }
+    return undefined;
+  };
 
   const onImportDeclaration = (node: AstNode): void => {
     const src = getStringValue(node.source);
@@ -458,6 +601,10 @@ export function createModuleImportTracker(specifiers: ReadonlySet<string>): Modu
     for (const spec of node.specifiers ?? []) {
       const localName = getIdentifierName(spec.local);
       if (localName === undefined) continue;
+      trackedDefNodes.add(spec);
+      if (spec.local !== null && spec.local !== undefined) {
+        trackedDefNodes.add(spec.local);
+      }
       if (spec.type === "ImportNamespaceSpecifier" || spec.type === "ImportDefaultSpecifier") {
         namespaces.add(localName);
       } else if (spec.type === "ImportSpecifier") {
@@ -469,63 +616,68 @@ export function createModuleImportTracker(specifiers: ReadonlySet<string>): Modu
 
   const onVariableDeclarator = (node: AstNode): void => {
     const init = unwrapExpression(node.init);
-    if (init?.type !== "CallExpression" || getIdentifierName(unwrapExpression(init.callee)) !== "require") {
+    const src = getDynamicImportOrRequireSource(init);
+    if (src !== undefined && specifiers.has(src)) {
+      imported = true;
+      bindPattern(node.id, node);
       return;
     }
-    const src = getStringValue(init.arguments?.[0]);
-    if (src === undefined || !specifiers.has(src)) return;
-    imported = true;
-    const id = node.id;
-    if (id?.type === "Identifier") {
-      const name = getIdentifierName(id);
-      if (name !== undefined) namespaces.add(name);
-      return;
+
+    // Track `const exec = require("node:child_process").exec` or `(await import("node:zlib")).gunzip`
+    if (init?.type === "MemberExpression" && node.id?.type === "Identifier") {
+      const objSrc = getDynamicImportOrRequireSource(init.object);
+      const member = getMemberPropertyName(init);
+      const localName = getIdentifierName(node.id);
+      if (objSrc !== undefined && specifiers.has(objSrc) && member !== undefined && localName !== undefined) {
+        imported = true;
+        named.set(localName, member);
+        trackedDefNodes.add(node);
+        trackedDefNodes.add(node.id);
+        return;
+      }
     }
-    if (id?.type === "ObjectPattern") {
-      for (const prop of id.properties ?? []) {
-        if (prop.type !== "Property") continue;
-        const exported = getPropertyName(prop.key, Boolean(prop.computed));
-        const local = isAstNode(prop.value) ? getIdentifierName(prop.value) : undefined;
-        if (exported !== undefined && local !== undefined) {
-          named.set(local, exported);
-        }
+
+    // Track `const execAsync = promisify(exec)` / `const gunzipAsync = util.promisify(zlib.gunzip)`
+    const promisifiedTarget = unwrapPromisifyArg(init);
+    if (promisifiedTarget !== undefined && node.id?.type === "Identifier") {
+      const resolved = resolveExprToExport(promisifiedTarget);
+      const localName = getIdentifierName(node.id);
+      if (resolved !== undefined && localName !== undefined) {
+        imported = true;
+        named.set(localName, resolved);
+        promisified.add(localName);
+        trackedDefNodes.add(node);
+        trackedDefNodes.add(node.id);
       }
     }
   };
 
-  const resolveCallName = (callee: AstNode | null | undefined): string | undefined => {
+  const resolveCallName = (callee: AstNode | null | undefined, context?: RuleContext): string | undefined => {
     const target = unwrapExpression(callee);
     if (target === undefined) return undefined;
-    if (target.type === "Identifier") {
-      const name = getIdentifierName(target);
-      return name !== undefined ? named.get(name) : undefined;
+    const promisifiedArg = unwrapPromisifyArg(target);
+    if (promisifiedArg !== undefined) {
+      return resolveExprToExport(promisifiedArg, context);
     }
-    if (target.type === "MemberExpression") {
-      const obj = unwrapExpression(target.object);
-      const prop = getMemberPropertyName(target);
-      if (prop === undefined) return undefined;
-      const objName = getIdentifierName(obj);
-      if (objName !== undefined && namespaces.has(objName)) {
-        return prop;
-      }
-      // Handle `fs.promises.chmod(...)`
-      if (obj?.type === "MemberExpression") {
-        const root = getIdentifierName(unwrapExpression(obj.object));
-        const mid = getMemberPropertyName(obj);
-        if (root !== undefined && namespaces.has(root) && mid === "promises") {
-          return prop;
-        }
-      }
-    }
-    return undefined;
+    return resolveExprToExport(target, context);
+  };
+
+  const isPromisifiedCall = (callee: AstNode | null | undefined): boolean => {
+    const target = unwrapExpression(callee);
+    if (target === undefined) return false;
+    if (unwrapPromisifyArg(target) !== undefined) return true;
+    const name = getIdentifierName(target);
+    return name !== undefined && promisified.has(name);
   };
 
   return {
     namespaces,
     named,
+    promisified,
     hasImport: () => imported,
     onImportDeclaration,
     onVariableDeclarator,
     resolveCallName,
+    isPromisifiedCall,
   };
 }

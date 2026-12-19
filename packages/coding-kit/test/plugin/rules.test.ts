@@ -882,6 +882,18 @@ tsTester.run("disable-needs-reason", getRule("disable-needs-reason"), {
       code: "// oxlint-disable-next-line coding-kit/disable-needs-reason -- trying to bypass\nconst x = 1;",
       errors: [{ messageId: "selfSuppress" }],
     },
+    {
+      code: "/* oxlint-disable -- blanket disabling all rules */\nconst x = 1;",
+      errors: [{ messageId: "blanketDisable" }],
+    },
+    {
+      code: "// oxlint-disable-next-line no-console--not-a-reason\nconsole.log('hi');",
+      errors: [{ messageId: "missingReason" }],
+    },
+    {
+      code: "// oxlint-disable-next-line no-console -- ------\nconsole.log('hi');",
+      errors: [{ messageId: "missingReason" }],
+    },
   ],
 });
 
@@ -910,6 +922,14 @@ tsTester.run("no-invisible-characters", getRule("no-invisible-characters"), {
     {
       code: "const a = 1;\n\uFEFFconst b = 2;",
       errors: [{ messageId: "invisibleChar", data: { codePoint: "U+FEFF" } }],
+    },
+    {
+      code: "const { timeout, \u3164 } = req.query;",
+      errors: [{ messageId: "invisibleChar", data: { codePoint: "U+3164" } }],
+    },
+    {
+      code: 'const smuggled = "a\uFE00\uFE01b";',
+      errors: [{ messageId: "invisibleChar", data: { codePoint: "U+FE00" } }],
     },
   ],
 });
@@ -1048,6 +1068,30 @@ tsTester.run("no-tls-verify-off", getRule("no-tls-verify-off"), {
       code: "const opts = { checkServerIdentity: () => { return; } };",
       errors: [{ messageId: "noopServerIdentity" }],
     },
+    {
+      code: "const opts = { checkServerIdentity: () => false };",
+      errors: [{ messageId: "noopServerIdentity" }],
+    },
+    {
+      code: 'import { env } from "node:process";\nenv.NODE_TLS_REJECT_UNAUTHORIZED = "0";',
+      errors: [{ messageId: "tlsEnvDisabled" }],
+    },
+    {
+      code: 'globalThis.process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";',
+      errors: [{ messageId: "tlsEnvDisabled" }],
+    },
+    {
+      code: 'import proc from "node:process";\nproc.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";',
+      errors: [{ messageId: "tlsEnvDisabled" }],
+    },
+    {
+      code: 'const env = { ...process.env, NODE_TLS_REJECT_UNAUTHORIZED: "0" };',
+      errors: [{ messageId: "tlsEnvDisabled" }],
+    },
+    {
+      code: "tlsOpts.rejectUnauthorized = false;",
+      errors: [{ messageId: "rejectUnauthorizedFalse" }],
+    },
   ],
 });
 
@@ -1055,6 +1099,10 @@ tsTester.run("no-tls-verify-off", getRule("no-tls-verify-off"), {
 tsTester.run("no-shell-exec", getRule("no-shell-exec"), {
   valid: [
     'import { execFileSync, spawn } from "node:child_process";\nexecFileSync("git", ["status"]); spawn("git", ["status"], { shell: false });',
+    'import { spawn } from "node:child_process";\nspawn("sh", ["-c", "echo ok"]);',
+    'import { spawn } from "node:child_process";\nspawn("sh", ["-c", \'echo "$1"\', "_", userInput]);',
+    'import { exec } from "node:child_process";\nfunction run(exec: (cmd: string) => void) { exec("ls"); }',
+    'const { exec } = require("node:child_process");\nfunction run(exec: (cmd: string) => void) { exec("ls"); }',
     'const match = /foo/.exec("foobar");',
   ],
   invalid: [
@@ -1067,8 +1115,36 @@ tsTester.run("no-shell-exec", getRule("no-shell-exec"), {
       errors: [{ messageId: "noExec", data: { method: "execSync" } }],
     },
     {
+      code: 'import { exec } from "node:child_process";\nimport { promisify } from "node:util";\nconst execAsync = promisify(exec);\nexecAsync("ls");',
+      errors: [{ messageId: "noExec", data: { method: "exec" } }],
+    },
+    {
+      code: 'require("child_process").execSync("ls " + user);',
+      errors: [{ messageId: "noExec", data: { method: "execSync" } }],
+    },
+    {
+      code: 'const exec = require("node:child_process").exec;\nexec("ls");',
+      errors: [{ messageId: "noExec", data: { method: "exec" } }],
+    },
+    {
+      code: 'export async function f() { const { exec } = await import("node:child_process"); exec("ls"); }',
+      errors: [{ messageId: "noExec", data: { method: "exec" } }],
+    },
+    {
       code: 'import { spawnSync } from "node:child_process";\nspawnSync("git", ["status"], { shell: true });',
       errors: [{ messageId: "noShellOption", data: { method: "spawnSync" } }],
+    },
+    {
+      code: 'import { spawn } from "node:child_process";\nspawn("git", ["status"], { shell: process.platform === "win32" });',
+      errors: [{ messageId: "noShellOption", data: { method: "spawn" } }],
+    },
+    {
+      code: 'import { spawn } from "node:child_process";\nspawn("sh", ["-c", cmd]);',
+      errors: [{ messageId: "noDynamicShell", data: { method: "spawn" } }],
+    },
+    {
+      code: 'import { spawn } from "node:child_process";\nspawn("/usr/bin/zsh", ["-lc", cmd]);',
+      errors: [{ messageId: "noDynamicShell", data: { method: "spawn" } }],
     },
     {
       code: 'const { execFile } = require("child_process");\nexecFile("git", ["status"], { shell: "/bin/sh" });',
@@ -1080,9 +1156,10 @@ tsTester.run("no-shell-exec", getRule("no-shell-exec"), {
 // 30. bounded-decompress
 tsTester.run("bounded-decompress", getRule("bounded-decompress"), {
   valid: [
-    'import { gunzipSync, createGunzip } from "node:zlib";\ngunzipSync(buf, { maxOutputLength: 1024 * 1024 }); createGunzip({ maxOutputLength: 1024 });',
+    'import { gunzipSync, createGunzip } from "node:zlib";\ngunzipSync(buf, { maxOutputLength: 1024 * 1024 }); createGunzip();',
     'import { gunzipSync } from "node:zlib";\nconst ZLIB_OPTS = { maxOutputLength: 1024 }; gunzipSync(buf, ZLIB_OPTS);',
     'import { gunzip } from "node:zlib";\ngunzip(buf, { maxOutputLength: 1024 }, cb);',
+    'import zlib from "node:zlib";\nconst gunzipAsync = util.promisify(zlib.gunzip);\ngunzipAsync(buf, { maxOutputLength: 1024 });',
     "custom.gunzipSync(buf);",
   ],
   invalid: [
@@ -1091,8 +1168,28 @@ tsTester.run("bounded-decompress", getRule("bounded-decompress"), {
       errors: [{ messageId: "unboundedDecompress", data: { method: "gunzipSync" } }],
     },
     {
-      code: 'import { createBrotliDecompress } from "node:zlib";\ncreateBrotliDecompress();',
-      errors: [{ messageId: "unboundedDecompress", data: { method: "createBrotliDecompress" } }],
+      code: 'import { gunzipSync } from "node:zlib";\ngunzipSync(buf, { maxOutputLength: Infinity });',
+      errors: [{ messageId: "unboundedDecompress", data: { method: "gunzipSync" } }],
+    },
+    {
+      code: 'import { gunzipSync } from "node:zlib";\ngunzipSync(buf, { maxOutputLength: Number.POSITIVE_INFINITY });',
+      errors: [{ messageId: "unboundedDecompress", data: { method: "gunzipSync" } }],
+    },
+    {
+      code: 'require("node:zlib").gunzipSync(buf);',
+      errors: [{ messageId: "unboundedDecompress", data: { method: "gunzipSync" } }],
+    },
+    {
+      code: 'export async function f(b: Buffer) { const { gunzipSync } = await import("node:zlib"); return gunzipSync(b); }',
+      errors: [{ messageId: "unboundedDecompress", data: { method: "gunzipSync" } }],
+    },
+    {
+      code: 'import zlib from "node:zlib";\nconst gunzipAsync = util.promisify(zlib.gunzip);\ngunzipAsync(buf);',
+      errors: [{ messageId: "unboundedDecompress", data: { method: "gunzip" } }],
+    },
+    {
+      code: 'import { gunzip } from "node:zlib";\ngunzip(buf, cb);',
+      errors: [{ messageId: "unboundedDecompress", data: { method: "gunzip" } }],
     },
     {
       code: 'import { gunzip } from "node:zlib";\ngunzip(buf, (err, out) => out);',
@@ -1180,7 +1277,9 @@ tsTester.run("no-write-only-collection", getRule("no-write-only-collection"), {
 // 34. no-constant-lookup
 tsTester.run("no-constant-lookup", getRule("no-constant-lookup"), {
   valid: [
-    "const key = { id: 1 }; map.get(key);",
+    "const key = { id: 1 }; list.includes(key);",
+    "prisma.user.delete({ where: { id: 1 } });",
+    "httpClient.get({ url: '/health' });",
     "if (arr.length === 0) {}",
     "if (arr.length > 0) {}",
     "if (arr.indexOf(x) !== -1) {}",
@@ -1188,12 +1287,12 @@ tsTester.run("no-constant-lookup", getRule("no-constant-lookup"), {
   ],
   invalid: [
     {
-      code: "map.get({ id: 1 });",
-      errors: [{ messageId: "freshLiteralLookup", data: { method: "get" } }],
+      code: "list.includes({ id: 1 });",
+      errors: [{ messageId: "freshLiteralLookup", data: { method: "includes" } }],
     },
     {
-      code: "set.has([1, 2]);",
-      errors: [{ messageId: "freshLiteralLookup", data: { method: "has" } }],
+      code: "list.indexOf([1, 2]);",
+      errors: [{ messageId: "freshLiteralLookup", data: { method: "indexOf" } }],
     },
     {
       code: "if (arr.length < 0) {}",

@@ -1,5 +1,6 @@
 import {
   type AstNode,
+  createModuleImportTracker,
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
@@ -11,13 +12,15 @@ import {
   unwrapExpression,
 } from "../ast.ts";
 
+const PROCESS_SPECIFIERS = new Set(["node:process", "process"]);
+
 function isDisablingTlsEnvValue(node: AstNode | null | undefined): boolean {
   const val = unwrapExpression(node);
   if (val === undefined) return false;
   if (val.type === "Literal") {
     if (val.value === 0 || val.value === false || val.value === null) return true;
     if (typeof val.value === "string") {
-      // Only "1" enables TLS verification in Node; "0" or empty disables it.
+      // Any static string other than "0" and "" (e.g. "1") keeps TLS verification enabled.
       return val.value === "0" || val.value === "";
     }
     return false;
@@ -29,6 +32,16 @@ function isDisablingTlsEnvValue(node: AstNode | null | undefined): boolean {
   return isUndefinedNode(val);
 }
 
+function isFalsyLiteralOrUndefined(node: AstNode | null | undefined): boolean {
+  const val = unwrapExpression(node);
+  if (val === undefined) return false;
+  if (isUndefinedNode(val)) return true;
+  if (val.type === "Literal") {
+    return val.value === null || val.value === false || val.value === 0 || val.value === "";
+  }
+  return false;
+}
+
 function isNoopServerIdentityCheck(node: AstNode | null | undefined): boolean {
   const fn = unwrapExpression(node);
   if (fn === undefined) return false;
@@ -36,21 +49,46 @@ function isNoopServerIdentityCheck(node: AstNode | null | undefined): boolean {
   const body = fn.body;
   if (body === null || body === undefined) return false;
 
-  // Arrow expression body: `() => undefined` or `() => null`
   if ("type" in body && body.type !== "BlockStatement") {
-    return isUndefinedNode(body) || (body.type === "Literal" && body.value === null);
+    return isFalsyLiteralOrUndefined(body);
   }
 
-  // Block body: `() => {}`, `() => { return; }`, `() => { return undefined; }`, `() => { return null; }`
   if ("type" in body && body.type === "BlockStatement") {
     const stmts = getBlockStatements(body);
     if (stmts.length === 0) return true;
     if (stmts.length === 1 && stmts[0]?.type === "ReturnStatement") {
       const arg = stmts[0].argument;
       if (arg === null || arg === undefined) return true;
-      return (
-        isUndefinedNode(arg) || (unwrapExpression(arg)?.type === "Literal" && unwrapExpression(arg)?.value === null)
-      );
+      return isFalsyLiteralOrUndefined(arg);
+    }
+  }
+
+  return false;
+}
+
+function isProcessEnvObject(
+  node: AstNode | null | undefined,
+  envNames: ReadonlySet<string>,
+  processNamespaces: ReadonlySet<string>,
+): boolean {
+  const obj = unwrapExpression(node);
+  if (obj === undefined) return false;
+
+  const ident = getIdentifierName(obj);
+  if (ident !== undefined && envNames.has(ident)) return true;
+
+  if (obj.type === "MemberExpression" && getMemberPropertyName(obj) === "env") {
+    const root = unwrapExpression(obj.object);
+    const rootName = getIdentifierName(root);
+    if (rootName === "process" || (rootName !== undefined && processNamespaces.has(rootName))) {
+      return true;
+    }
+    if (
+      root?.type === "MemberExpression" &&
+      getIdentifierName(unwrapExpression(root.object)) === "globalThis" &&
+      getMemberPropertyName(root) === "process"
+    ) {
+      return true;
     }
   }
 
@@ -70,18 +108,37 @@ export const noTlsVerifyOff: RuleModule = {
       rejectUnauthorizedFalse:
         "Never disable TLS certificate verification with `rejectUnauthorized: false`. Provide the trusted CA certificate instead.",
       tlsEnvDisabled:
-        "Never disable TLS certificate verification via `process.env.NODE_TLS_REJECT_UNAUTHORIZED`. Configure `NODE_EXTRA_CA_CERTS` instead.",
+        "Never disable TLS certificate verification via `NODE_TLS_REJECT_UNAUTHORIZED`. Configure `NODE_EXTRA_CA_CERTS` instead.",
       noopServerIdentity:
         "No-op `checkServerIdentity` silently disables TLS hostname verification. Remove it or perform explicit pin/hostname validation.",
     },
   },
   create(context) {
+    const processTracker = createModuleImportTracker(PROCESS_SPECIFIERS);
+    const envBindings = new Set<string>();
+
     return {
+      ImportDeclaration(node) {
+        processTracker.onImportDeclaration(node);
+        for (const [local, exported] of processTracker.named) {
+          if (exported === "env") envBindings.add(local);
+        }
+      },
+      VariableDeclarator(node) {
+        processTracker.onVariableDeclarator(node);
+        for (const [local, exported] of processTracker.named) {
+          if (exported === "env") envBindings.add(local);
+        }
+      },
       Property(node) {
         const keyName = getPropertyName(node.key, Boolean(node.computed));
         const val = isAstNode(node.value) ? unwrapExpression(node.value) : undefined;
         if (keyName === "rejectUnauthorized" && val?.type === "Literal" && val.value === false) {
           context.report({ node, messageId: "rejectUnauthorizedFalse" });
+          return;
+        }
+        if (keyName === "NODE_TLS_REJECT_UNAUTHORIZED" && isDisablingTlsEnvValue(val)) {
+          context.report({ node, messageId: "tlsEnvDisabled" });
           return;
         }
         if (keyName === "checkServerIdentity" && isNoopServerIdentityCheck(val)) {
@@ -91,14 +148,21 @@ export const noTlsVerifyOff: RuleModule = {
       AssignmentExpression(node) {
         const left = unwrapExpression(node.left);
         if (left?.type !== "MemberExpression") return;
-        if (getMemberPropertyName(left) !== "NODE_TLS_REJECT_UNAUTHORIZED") return;
-        const obj = unwrapExpression(left.object);
-        if (obj?.type !== "MemberExpression") return;
-        if (getIdentifierName(unwrapExpression(obj.object)) !== "process") return;
-        if (getMemberPropertyName(obj) !== "env") return;
+        const propName = getMemberPropertyName(left);
 
-        if (isDisablingTlsEnvValue(node.right)) {
-          context.report({ node, messageId: "tlsEnvDisabled" });
+        if (propName === "rejectUnauthorized") {
+          const rhs = unwrapExpression(node.right);
+          if (rhs?.type === "Literal" && rhs.value === false) {
+            context.report({ node, messageId: "rejectUnauthorizedFalse" });
+          }
+          return;
+        }
+
+        if (propName === "NODE_TLS_REJECT_UNAUTHORIZED") {
+          if (!isProcessEnvObject(left.object, envBindings, processTracker.namespaces)) return;
+          if (isDisablingTlsEnvValue(node.right)) {
+            context.report({ node, messageId: "tlsEnvDisabled" });
+          }
         }
       },
     };

@@ -110,7 +110,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  process.on("SIGINT", () => {});',
         '  span.setAttribute("user_id", url);',
         "  const deadList: string[] = []; deadList.push(url);",
-        "  map.get({ id: url });",
+        "  map.includes({ id: url });",
         "  await db.update(users).set({ active: false });",
         "  await db.transaction(async (tx: any) => { await db.insert(users).values({ id: 1 }); return tx; });",
         "  sql.raw(url);",

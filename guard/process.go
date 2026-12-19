@@ -21,10 +21,10 @@ var pidFinders = map[string]bool{
 	"jps":     true,
 }
 
-// stmtFindsPIDs reports whether s (or any stage in its pipeline / subshell) runs a
-// process-lookup command like pgrep, lsof, pidof, or ps, seeing through wrappers such as
-// sudo, env, timeout, nice, and command.
-func stmtFindsPIDs(n syntax.Node) bool {
+// stmtFindsPIDs reports whether n (or any stage in its pipeline / subshell) runs a
+// process-lookup command like pgrep, lsof, pidof, or ps, OR prints/expands a variable
+// already known to hold PIDs from an earlier search (e.g. `echo "$pids" | xargs kill`).
+func (c *checker) stmtFindsPIDs(n syntax.Node) bool {
 	if n == nil {
 		return false
 	}
@@ -35,15 +35,19 @@ func stmtFindsPIDs(n syntax.Node) bool {
 			return false
 		}
 
-		ce, ok := node.(*syntax.CallExpr)
-		if !ok || len(ce.Args) == 0 {
-			return true
-		}
+		switch x := node.(type) {
+		case *syntax.CallExpr:
+			if len(x.Args) > 0 && finderName(x.Args) != "" {
+				found = true
 
-		if finderName(ce.Args) != "" {
-			found = true
+				return false
+			}
+		case *syntax.ParamExp:
+			if x.Param != nil && c.st.pidVars[x.Param.Value] {
+				found = true
 
-			return false
+				return false
+			}
 		}
 
 		return true
@@ -52,16 +56,41 @@ func stmtFindsPIDs(n syntax.Node) bool {
 	return found
 }
 
+// staticWordText extracts literal text from a shell word including single- and double-quoted
+// literals (e.g. `'pgrep'` or `"pgrep"`).
+func staticWordText(w *syntax.Word) string {
+	if w == nil {
+		return ""
+	}
+	if lit := w.Lit(); lit != "" {
+		return lit
+	}
+
+	var b strings.Builder
+	for _, part := range w.Parts {
+		switch p := part.(type) {
+		case *syntax.Lit:
+			b.WriteString(p.Value)
+		case *syntax.SglQuoted:
+			b.WriteString(p.Value)
+		case *syntax.DblQuoted:
+			for _, dp := range p.Parts {
+				if l, ok := dp.(*syntax.Lit); ok {
+					b.WriteString(l.Value)
+				}
+			}
+		}
+	}
+
+	return b.String()
+}
+
 // finderName unwraps leading wrapper commands and their option values/assignments to find
 // the real program name, returning it when it is in pidFinders.
 func finderName(args []*syntax.Word) string {
 	words := make([]word, len(args))
 	for i, w := range args {
-		lit := w.Lit()
-		if lit == "" {
-			lit = hdoc(w)
-		}
-		words[i] = word{s: lit, known: true}
+		words[i] = word{s: staticWordText(w), known: true}
 	}
 
 	for range maxWraps {
@@ -110,7 +139,7 @@ func skipEnvPrefix(a []word) []word {
 }
 
 // wordFindsPIDs reports whether any command substitution inside w searches for PIDs.
-func wordFindsPIDs(w *syntax.Word) bool {
+func (c *checker) wordFindsPIDs(w *syntax.Word) bool {
 	if w == nil {
 		return false
 	}
@@ -123,7 +152,7 @@ func wordFindsPIDs(w *syntax.Word) bool {
 
 		if cs, ok := n.(*syntax.CmdSubst); ok {
 			for _, st := range cs.Stmts {
-				if stmtFindsPIDs(st) {
+				if c.stmtFindsPIDs(st) {
 					found = true
 
 					return false
@@ -161,12 +190,34 @@ func wordUsesPidVar(w *syntax.Word, pidVars map[string]bool) bool {
 	return found
 }
 
-// redirFindsPIDs reports whether any redirect on s uses a process substitution
-// whose body runs a PID finder, such as `xargs kill < <(pgrep node)`.
-func redirFindsPIDs(redirs []*syntax.Redirect) bool {
+// assignCarriesPIDs reports whether an assignment's scalar value or array elements derive from
+// a PID finder or an already-tainted PID variable (e.g. `pids=($(pgrep node))`, `other=$pids`).
+func (c *checker) assignCarriesPIDs(a *syntax.Assign) bool {
+	if a.Value != nil && (c.wordFindsPIDs(a.Value) || wordUsesPidVar(a.Value, c.st.pidVars)) {
+		return true
+	}
+	if a.Array != nil {
+		for _, elem := range a.Array.Elems {
+			if elem.Value != nil && (c.wordFindsPIDs(elem.Value) || wordUsesPidVar(elem.Value, c.st.pidVars)) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// redirFindsPIDs reports whether any redirect on a statement feeds PIDs from a process
+// substitution (`< <(pgrep node)`), command substitution (`<<< "$(pgrep node)"`), or tainted
+// variable (`<<< "$pids"`).
+func (c *checker) redirFindsPIDs(redirs []*syntax.Redirect) bool {
 	for _, r := range redirs {
 		if r.Word == nil {
 			continue
+		}
+
+		if c.wordFindsPIDs(r.Word) || wordUsesPidVar(r.Word, c.st.pidVars) {
+			return true
 		}
 
 		found := false
@@ -177,7 +228,7 @@ func redirFindsPIDs(redirs []*syntax.Redirect) bool {
 
 			if ps, ok := n.(*syntax.ProcSubst); ok {
 				for _, st := range ps.Stmts {
-					if stmtFindsPIDs(st) {
+					if c.stmtFindsPIDs(st) {
 						found = true
 
 						return false
@@ -259,10 +310,13 @@ func (c *checker) killCmd(k *call) error {
 		return deny(famProcess, "kill on PIDs from a process search can terminate processes you did not start; record the PID when you launch it")
 	}
 
-	// Parse kill options (`-s SIG`, `-n NUM`, `-SIG`, `-9`, `--`) to inspect PID operands.
+	// Parse kill options (`-s SIG`, `-n NUM`, `-q VAL`, `-SIG`, `-9`, `--`) to inspect PID operands.
 	pids := killPIDOperands(args)
 	for _, p := range pids {
-		if p.s == "0" || p.s == "-1" || (strings.HasPrefix(p.s, "-") && len(p.s) > 1) {
+		if n, err := strconv.Atoi(p.s); err == nil && n <= 0 {
+			return deny(famProcess, "kill %s signals an entire process group or all processes; specify the exact PID you started", p.s)
+		}
+		if strings.HasPrefix(p.s, "-") && len(p.s) > 1 {
 			return deny(famProcess, "kill %s signals an entire process group or all processes; specify the exact PID you started", p.s)
 		}
 	}
@@ -270,8 +324,8 @@ func (c *checker) killCmd(k *call) error {
 	return nil
 }
 
-// killPIDOperands extracts target PID arguments from a kill invocation, skipping signal flags
-// such as `-9`, `-0`, `-TERM`, `-s KILL`, `-n 9`, and `--`.
+// killPIDOperands extracts target PID arguments from a kill invocation, skipping signal and
+// queue-value flags such as `-9`, `-0`, `-TERM`, `-s KILL`, `-n 9`, `-q 0`, and `--`.
 func killPIDOperands(args []word) []word {
 	var out []word
 
@@ -281,13 +335,12 @@ func killPIDOperands(args []word) []word {
 		switch {
 		case s == "--":
 			return append(out, args[i+1:]...)
-		case s == "-s" || s == "-n" || s == "--signal":
-			i++ // skip signal argument
-		case strings.HasPrefix(s, "--signal="):
+		case s == "-s" || s == "-n" || s == "-q" || s == "--signal" || s == "--queue":
+			i++ // skip option value
+		case strings.HasPrefix(s, "--signal=") || strings.HasPrefix(s, "--queue="):
 			continue
 		case i == 0 && len(s) > 1 && s[0] == '-' && isKillSignalFlag(s[1:]):
 			// Leading `-9`, `-0`, `-TERM`, `-SIGKILL` is a signal spec, not a PID.
-			// Note: `-1` as the ONLY arg is ambiguous (SIGHUP vs broadcast), handled below if followed by nothing.
 			if s == "-1" && len(args) == 1 {
 				out = append(out, args[i])
 			}
@@ -321,7 +374,6 @@ func isKillSignalFlag(s string) bool {
 		return true
 	}
 
-	// Named signals like TERM, KILL, HUP, INT, SIGTERM.
 	for _, r := range s {
 		if (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '+' && r != '-' {
 			return false

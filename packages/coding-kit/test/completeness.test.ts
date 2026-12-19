@@ -219,6 +219,10 @@ describe("upstream rule completeness", () => {
           `${String(customRuleCount)} custom Oxlint AST rules`,
           `${String(customRuleCount)} dependency-free AST rules`,
           `${String(decidedOxlintCount)} decided Oxlint rules`,
+          `${String(Object.keys(effectDiagnostics).length)} \`@effect/tsgo\` diagnostics`,
+          `${String(Object.keys(stylelintDecisions).length + Object.keys(baselineDecisions).length)} Stylelint rules`,
+          `${String(Object.keys(htmlValidateDecisions).length)} \`html-validate\` rules`,
+          `${String(Object.keys(regexp.rules ?? {}).length)} \`eslint-plugin-regexp\` rules`,
         ],
       },
       {
@@ -237,5 +241,12 @@ describe("upstream rule completeness", () => {
         expect(content, `${check.file} must contain "${phrase}"`).toContain(phrase);
       }
     }
+
+    const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "packages/coding-kit/package.json"), "utf8")) as {
+      readonly version: string;
+    };
+    const changelog = fs.readFileSync(path.join(repoRoot, "packages/coding-kit/CHANGELOG.md"), "utf8");
+    const topHeading = /^## (\d+\.\d+\.\d+)/m.exec(changelog)?.[1];
+    expect(topHeading, "CHANGELOG.md top heading must match package.json version").toBe(pkg.version);
   });
 });

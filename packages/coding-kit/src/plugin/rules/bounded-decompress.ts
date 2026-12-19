@@ -1,6 +1,8 @@
 import {
   type AstNode,
   createModuleImportTracker,
+  getIdentifierName,
+  getMemberPropertyName,
   getObjectProperty,
   hasSpreadElement,
   isAstNode,
@@ -11,7 +13,11 @@ import {
 
 const ZLIB_SPECIFIERS = new Set(["node:zlib", "zlib"]);
 
-/** Synchronous and callback decompression calls: (buf, options?, cb?). */
+/**
+ * Convenience buffer decompression methods where Node.js enforces `maxOutputLength`
+ * (see `@types/node/zlib.d.ts`: streaming constructors like `createGunzip` ignore
+ * `maxOutputLength` and require a byte-counting Transform / abort guard instead).
+ */
 const BUFFER_DECOMPRESS_SYNC = new Set([
   "gunzipSync",
   "inflateSync",
@@ -30,19 +36,23 @@ const BUFFER_DECOMPRESS_ASYNC = new Set([
   "zstdDecompress",
 ]);
 
-/** Streaming decompression constructors: (options?). */
-const STREAM_DECOMPRESS = new Set([
-  "createGunzip",
-  "createInflate",
-  "createInflateRaw",
-  "createUnzip",
-  "createBrotliDecompress",
-  "createZstdDecompress",
-]);
-
-function isFunctionNode(node: AstNode | undefined): boolean {
-  const target = unwrapExpression(node);
-  return target !== undefined && (target.type === "ArrowFunctionExpression" || target.type === "FunctionExpression");
+function isInfinityExpr(node: AstNode): boolean {
+  if (getIdentifierName(node) === "Infinity") return true;
+  if (
+    node.type === "UnaryExpression" &&
+    node.operator === "+" &&
+    getIdentifierName(unwrapExpression(node.argument)) === "Infinity"
+  ) {
+    return true;
+  }
+  if (
+    node.type === "MemberExpression" &&
+    getIdentifierName(unwrapExpression(node.object)) === "Number" &&
+    getMemberPropertyName(node) === "POSITIVE_INFINITY"
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function inlineOptionsHasMaxOutputLength(obj: AstNode): boolean {
@@ -51,7 +61,8 @@ function inlineOptionsHasMaxOutputLength(obj: AstNode): boolean {
   if (prop === undefined || !isAstNode(prop.value)) return false;
   const val = unwrapExpression(prop.value);
   if (val === undefined || isUndefinedNode(val)) return false;
-  if (val.type === "Literal" && (val.value === null || val.value === Infinity)) return false;
+  if (val.type === "Literal" && val.value === null) return false;
+  if (isInfinityExpr(val)) return false;
   return true;
 }
 
@@ -70,13 +81,13 @@ export const boundedDecompress: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Require an explicit `maxOutputLength` option on node:zlib decompression calls to prevent zip/gzip bomb memory exhaustion.",
+        "Require an explicit finite `maxOutputLength` option on node:zlib buffer decompression calls to prevent decompression bombs.",
       recommended: true,
     },
     schema: [],
     messages: {
       unboundedDecompress:
-        "`{{method}}()` without `maxOutputLength` is vulnerable to decompression bombs. Pass `{ maxOutputLength: ... }`.",
+        "`{{method}}()` without a finite `maxOutputLength` is vulnerable to decompression bombs. Pass `{ maxOutputLength: ... }`.",
     },
   },
   create(context) {
@@ -90,17 +101,9 @@ export const boundedDecompress: RuleModule = {
         zlibTracker.onVariableDeclarator(node);
       },
       CallExpression(node) {
-        if (!zlibTracker.hasImport()) return;
-        const fnName = zlibTracker.resolveCallName(node.callee);
+        const fnName = zlibTracker.resolveCallName(node.callee, context);
         if (fnName === undefined) return;
         const args = node.arguments ?? [];
-
-        if (STREAM_DECOMPRESS.has(fnName)) {
-          if (!checkOptionsArg(args[0])) {
-            context.report({ node, messageId: "unboundedDecompress", data: { method: fnName } });
-          }
-          return;
-        }
 
         if (BUFFER_DECOMPRESS_SYNC.has(fnName)) {
           if (!checkOptionsArg(args[1])) {
@@ -110,9 +113,15 @@ export const boundedDecompress: RuleModule = {
         }
 
         if (BUFFER_DECOMPRESS_ASYNC.has(fnName)) {
-          // Callback signature: `gunzip(buf, cb)` (missing options) or `gunzip(buf, opts, cb)` or promisified `gunzip(buf, opts)`.
-          const second = args[1];
-          if (second === undefined || isFunctionNode(second) || !checkOptionsArg(second)) {
+          if (zlibTracker.isPromisifiedCall(node.callee)) {
+            // Promisified signature: `gunzipAsync(buf, opts)`
+            if (!checkOptionsArg(args[1])) {
+              context.report({ node, messageId: "unboundedDecompress", data: { method: fnName } });
+            }
+            return;
+          }
+          // Callback signature: 2 args `gunzip(buf, cb)` always omits options; 3 args `gunzip(buf, opts, cb)` passes options at index 1.
+          if (args.length < 3 || !checkOptionsArg(args[1])) {
             context.report({ node, messageId: "unboundedDecompress", data: { method: fnName } });
           }
         }

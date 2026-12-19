@@ -162,14 +162,14 @@ Example monorepo layout:
 | `coding-kit/no-case-mismatched-compare` | Always | Refuse comparing `.toLowerCase()` against uppercase literals (or `.toUpperCase()` against lowercase) |
 | `coding-kit/no-decimal-file-mode` | Always | Require octal literals (`0o755`, `0o600`) for `node:fs` permission modes |
 | `coding-kit/no-write-only-collection` | Always | Refuse local arrays, Sets, or Maps that are populated but never read, returned, or passed |
-| `coding-kit/no-constant-lookup` | Always | Refuse `.get({})`/`.has([])` reference-identity traps and `.length < 0` / `indexOf() >= -1` constant comparisons |
+| `coding-kit/no-constant-lookup` | Always | Refuse `.includes({})`/`.indexOf([])` reference-identity traps and `.length < 0` / `indexOf() >= -1` constant comparisons |
 | `coding-kit/require-fetch-deadline` | Prod only | Require an explicit `signal` (e.g. `AbortSignal.timeout`) on `fetch()` |
 | `coding-kit/no-module-state` | Prod only | Refuse mutable module-scope state (`let`, mutable `Map`/`Set`, mutable arrays/objects) |
 | `coding-kit/structured-logs` | Prod only | Require structured fields + static messages, and refuse logging raw secrets or `req.headers` |
 | `coding-kit/no-leaked-interval` | Prod only | Require storing/returning or `.unref()`-ing `setInterval()` handles |
 | `coding-kit/no-tls-verify-off` | Prod only | Refuse `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED="0"`, and no-op `checkServerIdentity` |
 | `coding-kit/no-shell-exec` | Prod only | Refuse `child_process.exec`/`execSync` and `shell: true`; use `execFile`/`spawn` with argv arrays |
-| `coding-kit/bounded-decompress` | Prod only | Require `maxOutputLength` on `node:zlib` decompression calls to prevent zip/gzip bombs |
+| `coding-kit/bounded-decompress` | Prod only | Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform guard) |
 | `coding-kit/no-unfailable-test` | Tests only | Refuse assertions on constants or restated imported constants |
 | `coding-kit/no-real-time-wait-in-tests` | Tests only | Refuse `setTimeout` / `waitForTimeout` in tests; use fake timers or `TestClock` |
 | `coding-kit/no-leaky-test-globals` | Tests only | Refuse direct `process.env`/`globalThis`/`window` mutation in tests; use `vi.stubEnv`/`vi.stubGlobal` |

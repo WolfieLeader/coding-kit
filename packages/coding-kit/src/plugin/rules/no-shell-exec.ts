@@ -2,7 +2,10 @@ import {
   type AstNode,
   createModuleImportTracker,
   getObjectProperty,
+  getStringValue,
   isAstNode,
+  isStaticString,
+  isUndefinedNode,
   type RuleModule,
   unwrapExpression,
 } from "../ast.ts";
@@ -18,19 +21,69 @@ const SHELL_OPTION_METHODS: Readonly<Record<string, number>> = {
   execFileSync: 2,
 };
 
-function hasTruthyShellOption(optionsNode: AstNode | undefined): AstNode | undefined {
+const SHELL_BASENAMES = new Set([
+  "sh",
+  "bash",
+  "zsh",
+  "dash",
+  "ksh",
+  "ash",
+  "csh",
+  "tcsh",
+  "fish",
+  "cmd",
+  "cmd.exe",
+  "powershell",
+  "powershell.exe",
+  "pwsh",
+  "pwsh.exe",
+]);
+
+function executableBasename(program: string): string {
+  const normalized = program.replaceAll("\\", "/");
+  const idx = normalized.lastIndexOf("/");
+  return (idx === -1 ? normalized : normalized.slice(idx + 1)).toLowerCase();
+}
+
+function isShellCommandFlag(flag: string): boolean {
+  const lower = flag.toLowerCase();
+  if (lower === "/c" || lower === "-c" || lower === "-command" || lower === "-encodedcommand" || lower === "-enc") {
+    return true;
+  }
+  // Combined POSIX short flags like `-lc`, `-ec`, `-xc`.
+  return /^-[a-zA-Z]*c$/.test(flag);
+}
+
+function hasEnabledShellOption(optionsNode: AstNode | undefined): AstNode | undefined {
   const obj = unwrapExpression(optionsNode);
   if (obj?.type !== "ObjectExpression") return undefined;
   const shellProp = getObjectProperty(obj, "shell");
   if (shellProp === undefined || !isAstNode(shellProp.value)) return undefined;
   const val = unwrapExpression(shellProp.value);
-  if (val?.type === "Literal") {
-    if (val.value === true || (typeof val.value === "string" && val.value.length > 0)) {
-      return shellProp;
-    }
-    return undefined;
+  if (val === undefined || isUndefinedNode(val)) return undefined;
+  if (val.type === "Literal" && val.value === false) return undefined;
+  // Any literal true, non-empty string, or dynamic expression (e.g. process.platform === "win32") enables a shell.
+  return shellProp;
+}
+
+function isDynamicShellInvocation(args: readonly AstNode[]): boolean {
+  const program = getStringValue(args[0]);
+  if (program === undefined || !SHELL_BASENAMES.has(executableBasename(program))) {
+    return false;
   }
-  return undefined;
+  const argvNode = unwrapExpression(args[1]);
+  if (argvNode?.type !== "ArrayExpression") return false;
+  const elements = argvNode.elements ?? [];
+  for (let i = 0; i < elements.length; i++) {
+    const str = getStringValue(elements[i]);
+    if (str !== undefined && isShellCommandFlag(str)) {
+      // Only inspect the script argument immediately following `-c` / `/c` / `-Command`.
+      // Positional parameters after the script (e.g. `sh -c 'echo "$1"' _ userInput`) are safe.
+      const scriptArg = elements[i + 1];
+      return scriptArg !== null && scriptArg !== undefined && !isStaticString(scriptArg);
+    }
+  }
+  return false;
 }
 
 export const noShellExec: RuleModule = {
@@ -38,7 +91,7 @@ export const noShellExec: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow spawning a subshell via child_process.exec/execSync or shell: true; use execFile/spawn with an explicit argv array.",
+        "Disallow spawning a subshell via child_process.exec/execSync, enabled shell options, or spawn('sh', ['-c', dynamic]); use execFile/spawn with an explicit argv array.",
       recommended: true,
     },
     schema: [],
@@ -46,7 +99,9 @@ export const noShellExec: RuleModule = {
       noExec:
         "Avoid `{{method}}()` which invokes a subshell and enables command injection. Use `execFile`/`execFileSync` or `spawn` with an argv array.",
       noShellOption:
-        "Avoid `shell: true` (or a shell path) in `{{method}}()`. Pass the executable and argv array directly without a subshell.",
+        "Avoid enabling `shell` in `{{method}}()`. Pass the executable and argv array directly without a subshell.",
+      noDynamicShell:
+        "Avoid spawning a shell (`sh -c` / `cmd /c`) with a dynamic command string in `{{method}}()`. Invoke the target binary directly with an argv array or pass dynamic values as positional args.",
     },
   },
   create(context) {
@@ -60,8 +115,7 @@ export const noShellExec: RuleModule = {
         cpTracker.onVariableDeclarator(node);
       },
       CallExpression(node) {
-        if (!cpTracker.hasImport()) return;
-        const fnName = cpTracker.resolveCallName(node.callee);
+        const fnName = cpTracker.resolveCallName(node.callee, context);
         if (fnName === undefined) return;
 
         if (ALWAYS_SHELL_METHODS.has(fnName)) {
@@ -73,10 +127,15 @@ export const noShellExec: RuleModule = {
         if (optIndex === undefined) return;
         const args = node.arguments ?? [];
 
+        if (isDynamicShellInvocation(args)) {
+          context.report({ node, messageId: "noDynamicShell", data: { method: fnName } });
+          return;
+        }
+
         // `execFile(file, opts, cb)` or `spawn(cmd, args, opts)` can place options at index 1 or 2.
         const candidates = [args[optIndex], args[optIndex - 1]];
         for (const candidate of candidates) {
-          const shellProp = hasTruthyShellOption(candidate);
+          const shellProp = hasEnabledShellOption(candidate);
           if (shellProp !== undefined) {
             context.report({ node: shellProp, messageId: "noShellOption", data: { method: fnName } });
             return;
