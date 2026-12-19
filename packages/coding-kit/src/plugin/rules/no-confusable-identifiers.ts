@@ -1,0 +1,94 @@
+import { getIdentifierName, type AstNode, type RuleModule } from "../ast.ts";
+
+const HAS_LATIN = /\p{Script=Latin}/u;
+const HAS_CYRILLIC = /\p{Script=Cyrillic}/u;
+const HAS_GREEK = /\p{Script=Greek}/u;
+const HAS_ARMENIAN = /\p{Script=Armenian}/u;
+
+// Common Latin look-alikes from Cyrillic, Greek, Armenian, and Roman numeral blocks.
+const CONFUSABLE_CODEPOINTS = new Set([
+  // Greek upper & lower look-alikes
+  0x0391, 0x0392, 0x0395, 0x0396, 0x0397, 0x0399, 0x039a, 0x039c, 0x039d, 0x039f, 0x03a1, 0x03a4, 0x03a5, 0x03a7,
+  0x03b1, 0x03b9, 0x03ba, 0x03bd, 0x03bf, 0x03c1, 0x03c5, 0x03c7,
+  // Cyrillic upper & lower look-alikes
+  0x0410, 0x0412, 0x0415, 0x041a, 0x041c, 0x041d, 0x041e, 0x0420, 0x0421, 0x0422, 0x0425, 0x0430, 0x0435, 0x043e,
+  0x0440, 0x0441, 0x0443, 0x0445, 0x0455, 0x0456, 0x0458, 0x04bb, 0x04cf, 0x0501, 0x051b, 0x051d,
+  // Armenian look-alikes (հ, ո, ս, ց, օ)
+  0x0570, 0x0578, 0x057d, 0x0581, 0x0585,
+  // Roman numerals (Ⅰ..Ⅻ, ⅰ..ⅻ)
+  0x2160, 0x2161, 0x2162, 0x2163, 0x2164, 0x2165, 0x2166, 0x2167, 0x2168, 0x2169, 0x216a, 0x216b, 0x2170, 0x2171,
+  0x2172, 0x2173, 0x2174, 0x2175, 0x2176, 0x2177, 0x2178, 0x2179, 0x217a, 0x217b,
+]);
+
+function describeMixedScript(name: string): string | undefined {
+  // Fast ASCII path covers 99.9% of identifiers with zero regex cost.
+  let hasNonAscii = false;
+  for (let i = 0; i < name.length; i += 1) {
+    if (name.charCodeAt(i) > 0x7f) {
+      hasNonAscii = true;
+      break;
+    }
+  }
+  if (!hasNonAscii) return undefined;
+
+  const hasLatin = HAS_LATIN.test(name);
+  const hasCyrillic = HAS_CYRILLIC.test(name);
+  const hasGreek = HAS_GREEK.test(name);
+  const hasArmenian = HAS_ARMENIAN.test(name);
+
+  if (hasLatin && hasCyrillic) return "Latin + Cyrillic";
+  if (hasLatin && hasGreek) return "Latin + Greek";
+  if (hasLatin && hasArmenian) return "Latin + Armenian";
+  if (hasCyrillic && hasGreek) return "Cyrillic + Greek";
+
+  // Flag identifiers whose non-ASCII characters are ALL visually confusable with ASCII Latin letters
+  // (including Roman numerals like Ⅰ or pure Cyrillic/Greek/Armenian look-alikes).
+  let allConfusable = true;
+  for (const ch of name) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (cp <= 0x7f) continue;
+    if (!CONFUSABLE_CODEPOINTS.has(cp)) {
+      allConfusable = false;
+      break;
+    }
+  }
+  if (allConfusable) {
+    if (hasCyrillic) return "Cyrillic look-alike of ASCII Latin";
+    if (hasGreek) return "Greek look-alike of ASCII Latin";
+    if (hasArmenian) return "Armenian look-alike of ASCII Latin";
+    return "Unicode homoglyph look-alike of ASCII Latin";
+  }
+
+  return undefined;
+}
+
+export const noConfusableIdentifiers: RuleModule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow identifiers mixing Latin with Cyrillic/Greek scripts or composed exclusively of ASCII-confusable homoglyphs.",
+    },
+    messages: {
+      confusable:
+        "Identifier `{{name}}` uses {{scripts}} characters that visually spoof ASCII names. Use plain ASCII identifiers.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const checkName = (node: AstNode): void => {
+      const name = typeof node.name === "string" ? node.name : getIdentifierName(node);
+      if (name === undefined) return;
+      const scripts = describeMixedScript(name);
+      if (scripts !== undefined) {
+        context.report({ node, messageId: "confusable", data: { name, scripts } });
+      }
+    };
+
+    return {
+      Identifier: checkName,
+      PrivateIdentifier: checkName,
+      JSXIdentifier: checkName,
+    };
+  },
+};

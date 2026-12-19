@@ -27,6 +27,12 @@ export const DEFAULT_LOCKED_RULES: readonly string[] = [
   "coding-kit/require-select-columns",
   "coding-kit/bounded-decompress",
   "coding-kit/safe-redirect",
+  "coding-kit/no-weak-crypto",
+  "coding-kit/require-secure-cookie-flags",
+  "coding-kit/no-confusable-identifiers",
+  "coding-kit/no-sensitive-output",
+  "coding-kit/no-append-only-writes",
+  "coding-kit/no-redacted-value",
 ];
 
 interface DisableNeedsReasonOptions {

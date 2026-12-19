@@ -23,9 +23,9 @@ const tsxTester = new RuleTester({
 });
 
 describe("codingKitPlugin metadata", () => {
-  it("exports plugin name 'coding-kit' and all 43 rules with docs and messages", () => {
+  it("exports plugin name 'coding-kit' and all 63 rules with docs and messages", () => {
     expect(codingKitPlugin.meta.name).toBe("coding-kit");
-    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(43);
+    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(63);
     expect(codingKitPlugin.rules).toBe(codingKitRules);
 
     for (const [name, rule] of Object.entries(codingKitPlugin.rules)) {

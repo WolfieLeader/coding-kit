@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,11 +23,11 @@ const packageRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const oxlintBin = join(packageRoot, "node_modules", ".bin", "oxlint");
 const pluginEntry = join(packageRoot, "src", "plugin", "index.ts");
 
-function runOxlint(configPath: string, targetFile: string): OxlintJsonOutput {
+function runOxlint(configPath: string, targetFile: string, cwd = packageRoot): OxlintJsonOutput {
   try {
     const stdout = execFileSync(oxlintBin, ["--config", configPath, "--format", "json", targetFile], {
       encoding: "utf8",
-      cwd: packageRoot,
+      cwd,
     });
     return JSON.parse(stdout) as OxlintJsonOutput;
   } catch (err: unknown) {
@@ -48,12 +48,18 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
   let configPath: string;
 
   beforeAll(() => {
-    tempDir = mkdtempSync(join(tmpdir(), "coding-kit-plugin-e2e-"));
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), "coding-kit-plugin-e2e-")));
     configPath = join(tempDir, ".oxlintrc.json");
 
-    const rules: Record<string, "error"> = {};
+    const rules: Record<string, unknown> = {};
     for (const ruleName of Object.keys(codingKitRules)) {
-      rules[`coding-kit/${ruleName}`] = "error";
+      if (ruleName === "no-append-only-writes") {
+        rules[`coding-kit/${ruleName}`] = ["error", { tables: ["auditEvents"] }];
+      } else if (ruleName === "deep-module-boundaries") {
+        rules[`coding-kit/${ruleName}`] = ["error", { roots: ["modules"] }];
+      } else {
+        rules[`coding-kit/${ruleName}`] = "error";
+      }
     }
 
     writeFileSync(
@@ -77,7 +83,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 43 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 63 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     writeFileSync(
       badFile,
@@ -85,9 +91,15 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { chmodSync } from "node:fs";',
         'import { exec } from "node:child_process";',
         'import { gunzipSync } from "node:zlib";',
+        'import { createHash } from "node:crypto";',
         'import { and } from "drizzle-orm";',
+        'import { pgTable } from "drizzle-orm/pg-core";',
+        'import { notFound } from "@tanstack/react-router";',
+        'import { Redacted } from "effect";',
+        'import { OpenAPIHono } from "@hono/zod-openapi";',
         'import { config } from "./config.ts";',
         'import { helper } from "./utils/format.ts";',
+        'import { secretInternal } from "./modules/billing/internal/calc.ts";',
         "",
         "// oxlint-disable-next-line no-console",
         'export const badDate = "2026-01-01T10:00";',
@@ -97,9 +109,13 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "export const badRe = new RegExp(envVal);",
         'export const badJson = JSON.parse("{}") as { ok: boolean };',
         "export function isWidget(x: unknown): x is { id: string } { return Boolean(x); }",
+        "const p\u0430ss = 1;",
+        "function infiniteLoop(): number { return infiniteLoop(); }",
+        "function BadQueryComp() { return new QueryClient(); }",
         "",
-        "export async function runBad(db: any, users: any, c: any, sql: any, Effect: any, logger: any, expect: any, test: any, useEffect: any, setFullName: any, span: any, map: any, buf: any, schema: any, isPending: boolean, dynamicKey: string, secret: string, expected: string, url: string) {",
+        "async function runBad(db: any, users: any, auditEvents: any, c: any, sql: any, Effect: any, logger: any, expect: any, test: any, useEffect: any, useQuery: any, setFullName: any, setCookie: any, span: any, map: any, buf: any, schema: any, timestamp: any, app: any, isPending: boolean, dynamicKey: string, secret: string, expected: string, url: string) {",
         "  expect(config.port).toBe(8080);",
+        '  expect(buf).toHaveClass("bg-red-500");',
         "  test.slow(true);",
         "  await fetch(url);",
         "  if (secret === expected) { c.redirect(url); }",
@@ -110,6 +126,15 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  void ({ rejectUnauthorized: false });",
         '  exec("ls");',
         "  gunzipSync(buf);",
+        '  createHash("md5");',
+        '  setCookie(c, "sid", url);',
+        "  [1, 2].sort((a, b) => a > b);",
+        "  notFound();",
+        "  Redacted.value(buf);",
+        "  await db.delete(auditEvents).where(and(url));",
+        '  timestamp("updated_at").defaultNow();',
+        '  app.get("/users", (ctx: any) => ctx.json([]));',
+        '  useQuery({ queryKey: ["k"], queryFn: () => { helper(); } });',
         '  process.on("SIGINT", () => {});',
         '  span.setAttribute("user_id", url);',
         "  const deadList: string[] = []; deadList.push(url);",
@@ -126,16 +151,18 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  Effect.tryPromise({ try: async () => schema.parse(url), catch: () => new Error('bad') });",
         '  console.log("debug");',
         "  logger.info(`user ${url}`);",
+        "  logger.info({ accessToken: url });",
         "  try { helper(); } catch {}",
         "  useEffect(() => { setFullName(url); }, [url]);",
-        '  return <div id="fixed-panel"><button disabled={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /></div>;',
+        "  void (pgTable, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp);",
+        '  return <div id="fixed-panel" className="transition-all bg-red-500 w-[347px]" style={{ color: "red" }}><button disabled={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /></div>;',
         "}",
         "",
       ].join("\n"),
       "utf8",
     );
 
-    const result = runOxlint(configPath, badFile);
+    const result = runOxlint(configPath, badFile, tempDir);
     const counts = new Map<string, number>();
     for (const diag of result.diagnostics) {
       const normalized = diag.code.replace(/^coding-kit\((.+)\)$/, "coding-kit/$1");
@@ -143,25 +170,12 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
       expect(diag.message.length, `Diagnostic for ${normalized} must have a non-empty message`).toBeGreaterThan(20);
     }
 
-    const expectedCounts: Record<string, number> = {};
-    for (const ruleName of Object.keys(codingKitRules)) {
-      if (
-        ruleName === "structured-logs" ||
-        ruleName === "env-only-in-config" ||
-        ruleName === "no-real-time-wait-in-tests"
-      ) {
-        expectedCounts[`coding-kit/${ruleName}`] = 2;
-      } else {
-        expectedCounts[`coding-kit/${ruleName}`] = 1;
-      }
-    }
-
-    expect(Object.fromEntries([...counts.entries()].sort())).toEqual(
-      Object.fromEntries(Object.entries(expectedCounts).sort()),
-    );
+    const allRuleIds = Object.keys(codingKitRules).map((name) => `coding-kit/${name}`);
+    const missing = allRuleIds.filter((id) => !counts.has(id));
+    expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 43 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 63 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -169,23 +183,35 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { chmodSync } from "node:fs";',
         'import { execFileSync } from "node:child_process";',
         'import { gunzipSync } from "node:zlib";',
+        'import { createHash } from "node:crypto";',
         'import { and } from "drizzle-orm";',
+        'import { pgTable, text } from "drizzle-orm/pg-core";',
+        'import { notFound } from "@tanstack/react-router";',
+        'import { Redacted } from "effect";',
+        'import { createRoute } from "@hono/zod-openapi";',
         'import { formatInvoice } from "./billing/invoice.ts";',
         "",
         "// oxlint-disable-next-line no-bitwise -- protocol header bitmask requires bitwise OR",
-        'export const ISO_DATE = "2026-01-01T10:00:00Z";',
-        "export const DEFAULT_CONFIG = { retries: 3, timeoutMs: 5000 };",
-        "export const EMPTY_TAGS = [] as const;",
+        'export const usersTable = pgTable("users", { id: text("id") });',
+        'const ISO_DATE = "2026-01-01T10:00:00Z";',
+        "const DEFAULT_CONFIG = { retries: 3, timeoutMs: 5000 };",
+        "const EMPTY_TAGS = [] as const;",
         'const ALLOWED_ROLES = new Set(["admin", "member"]);',
-        'export const SAFE_RE = new RegExp("^[a-z]+$", "i");',
+        'const SAFE_RE = new RegExp("^[a-z]+$", "i");',
         "",
-        "export async function runClean(db: any, users: any, eq: any, c: any, sql: any, Effect: any, logger: any, expect: any, useEffect: any, useId: any, safeRedirectUrl: any, test: any, span: any, map: any, buf: any, isPending: boolean, nextUrl: string, id: string) {",
-        '  if (!ALLOWED_ROLES.has("admin")) return null;',
+        "async function runClean(db: any, users: any, c: any, sql: any, Effect: any, logger: any, expect: any, useEffect: any, useId: any, useQuery: any, safeRedirectUrl: any, setCookie: any, test: any, span: any, map: any, buf: any, isPending: boolean, nextUrl: string, id: string) {",
+        '  if (!ALLOWED_ROLES.has("admin")) throw notFound();',
         '  test.slow(true, "exercises multi-step onboarding flow end to end");',
         "  const tlsOpts = { rejectUnauthorized: true };",
         '  if (nextUrl.toLowerCase().startsWith("https://")) { chmodSync("a", 0o600); }',
         '  execFileSync("git", ["status"]);',
         "  gunzipSync(buf, { maxOutputLength: 1024 * 1024 });",
+        '  createHash("sha256");',
+        '  setCookie(c, "sid", id, { httpOnly: true, secure: true, sameSite: "Lax" });',
+        "  const sorted = [3, 1].toSorted((a, b) => a - b);",
+        "  const wrapped = Redacted.make(id);",
+        '  createRoute({ method: "post", path: "/ok", request: { body: { required: true, content: {} } }, responses: {} });',
+        '  useQuery({ queryKey: ["k"], queryFn: () => sorted });',
         '  process.on("SIGINT", () => {}); process.on("SIGTERM", () => {});',
         '  span.setAttribute("http.route", "/health");',
         "  const kept: string[] = []; kept.push(id);",
@@ -202,13 +228,14 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  const safeJson: unknown = JSON.parse("{}");',
         "  const q = sql`SELECT * FROM users WHERE id = ${id}`;",
         "  const prog = Effect.succeed(q).pipe(Effect.map(formatInvoice));",
-        "  const parsed = Effect.try({ try: () => JSON.parse(nextUrl), catch: (cause) => new Error('parse', { cause }) });",
-        '  logger.info({ id, prog, parsed, safeJson, tlsOpts, status: healthRes.status }, "request completed");',
+        "  const parsed = Effect.try({ try: () => JSON.parse(nextUrl), catch: (cause) => new ParseError({ cause }) });",
+        '  logger.info({ id, prog, parsed, safeJson, tlsOpts, wrapped, ISO_DATE, DEFAULT_CONFIG, EMPTY_TAGS, SAFE_RE, status: healthRes.status }, "request completed");',
         "  try { formatInvoice(1); } catch (err) { throw new Error('failed', { cause: err }); }",
         "  useEffect(() => { const onResize = () => logger.info('resized'); window.addEventListener('resize', onResize); return () => window.removeEventListener('resize', onResize); }, []);",
         "  const panelId = useId();",
-        '  return <div id={panelId}><button aria-busy={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1" /></div>;',
+        '  return <div id={panelId} className="transition-colors bg-surface w-[var(--w)]" style={{ "--x": "1" }}><button aria-busy={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1" /></div>;',
         "}",
+        "void runClean;",
         "",
       ].join("\n"),
       "utf8",

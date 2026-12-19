@@ -1,0 +1,468 @@
+import {
+  getIdentifierName,
+  getMemberPropertyName,
+  getPropertyName,
+  isAstNode,
+  unwrapExpression,
+  type AstNode,
+  type RuleModule,
+} from "../ast.ts";
+
+const LOG_OBJECTS = new Set(["console", "logger", "log", "pino", "Sentry"]);
+const LOG_METHODS = new Set([
+  "log",
+  "info",
+  "warn",
+  "error",
+  "debug",
+  "trace",
+  "fatal",
+  "captureException",
+  "captureMessage",
+]);
+const EFFECT_LOG_METHODS = new Set(["log", "logInfo", "logWarning", "logError", "logDebug", "logFatal", "logTrace"]);
+const DEFAULT_CONTEXT_NAMES = new Set(["c", "ctx", "context", "res", "response", "reply"]);
+const RESPONSE_METHODS = new Set(["json", "text", "html", "body", "send"]);
+
+const DEFAULT_SENSITIVE_WORDS = new Set([
+  "password",
+  "passwd",
+  "passphrase",
+  "secret",
+  "apikey",
+  "token",
+  "privatekey",
+  "clientsecret",
+  "authorization",
+  "cookie",
+  "jwt",
+  "credential",
+  "credentials",
+]);
+
+const SAFE_METADATA_WORDS = new Set([
+  "id",
+  "ids",
+  "count",
+  "length",
+  "size",
+  "type",
+  "kind",
+  "name",
+  "names",
+  "status",
+  "state",
+  "at",
+  "ms",
+  "sec",
+  "seconds",
+  "ttl",
+  "max",
+  "min",
+  "limit",
+  "total",
+  "prefix",
+  "suffix",
+  "hash",
+  "algo",
+  "algorithm",
+  "version",
+  "provider",
+  "header",
+  "headers",
+  "scheme",
+  "mode",
+  "format",
+  "scope",
+  "scopes",
+  "expiry",
+  "expires",
+  "expired",
+  "valid",
+  "invalid",
+  "present",
+  "missing",
+  "enabled",
+  "disabled",
+  "required",
+  "verified",
+  "configured",
+  "error",
+  "code",
+  "reason",
+  "url",
+  "uri",
+  "endpoint",
+  "path",
+  "route",
+]);
+
+const SAFE_FLAG_PREFIXES = new Set([
+  "is",
+  "has",
+  "can",
+  "should",
+  "did",
+  "was",
+  "will",
+  "allow",
+  "require",
+  "use",
+  "max",
+  "min",
+  "num",
+]);
+const ENV_SECRET_SUFFIX = /(?:_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_API_KEY)$/;
+const ERROR_NAME_PATTERN = /(?:^err$|^error$|^cause$|^ex$|^exception$|Error$|Err$)/;
+
+interface NoSensitiveOutputOptions {
+  readonly sensitiveWords?: readonly string[];
+  readonly contextNames?: readonly string[];
+  readonly forbidErrorInResponses?: boolean;
+  readonly forbidErrorMessageInLogs?: boolean;
+}
+
+function splitIdentifierWords(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .split(/[^a-zA-Z0-9]+/)
+    .filter((w) => w.length > 0)
+    .map((w) => w.toLowerCase());
+}
+
+function isSensitiveName(name: string, sensitiveWords: ReadonlySet<string>): boolean {
+  const words = splitIdentifierWords(name);
+  if (words.length === 0) return false;
+  const first = words[0];
+  const last = words[words.length - 1];
+  if (first !== undefined && SAFE_FLAG_PREFIXES.has(first)) return false;
+  if (last !== undefined && SAFE_METADATA_WORDS.has(last)) return false;
+
+  const joined = words.join("");
+  if (sensitiveWords.has(joined)) return true;
+  return words.some((w) => sensitiveWords.has(w));
+}
+
+function isWholeEnvNode(node: AstNode): boolean {
+  const name = getIdentifierName(node);
+  if (name === "env") return true;
+  if (node.type === "MemberExpression") {
+    const prop = getMemberPropertyName(node);
+    const objName = getIdentifierName(unwrapExpression(node.object));
+    return prop === "env" && (objName === "process" || objName === "c" || objName === "ctx" || objName === "context");
+  }
+  return false;
+}
+
+function isWholeRequestNode(node: AstNode): boolean {
+  const name = getIdentifierName(node);
+  if (name === "req" || name === "request") return true;
+  if (node.type === "MemberExpression") {
+    const prop = getMemberPropertyName(node);
+    const objName = getIdentifierName(unwrapExpression(node.object));
+    if (prop === "req" && (objName === "c" || objName === "ctx" || objName === "context")) return true;
+    if (prop === "raw" && objName === "req") return true;
+  }
+  return false;
+}
+
+function isEnvSecretMember(node: AstNode): boolean {
+  if (node.type !== "MemberExpression") return false;
+  const prop = getMemberPropertyName(node);
+  if (prop === undefined || !ENV_SECRET_SUFFIX.test(prop)) return false;
+  const obj = unwrapExpression(node.object);
+  return obj !== undefined && isWholeEnvNode(obj);
+}
+
+function isErrorValue(node: AstNode | null | undefined): boolean {
+  const target = unwrapExpression(node);
+  if (target === undefined) return false;
+  const name = getIdentifierName(target);
+  return name !== undefined && ERROR_NAME_PATTERN.test(name);
+}
+
+function isRedactedMakeCall(node: AstNode): boolean {
+  if (node.type !== "CallExpression") return false;
+  const callee = unwrapExpression(node.callee);
+  return (
+    callee?.type === "MemberExpression" &&
+    getIdentifierName(unwrapExpression(callee.object)) === "Redacted" &&
+    getMemberPropertyName(callee) === "make"
+  );
+}
+
+const FLUENT_RESPONSE_CHAIN = new Set(["status", "code", "header", "type", "setHeader"]);
+const TRANSPARENT_STRING_METHODS = new Set([
+  "toString",
+  "slice",
+  "substring",
+  "trim",
+  "concat",
+  "replace",
+  "toLowerCase",
+  "toUpperCase",
+]);
+
+function unwrapFluentReceiverName(rawObj: AstNode | null | undefined): string | undefined {
+  let cur = unwrapExpression(rawObj);
+  for (let depth = 0; depth < 5 && cur !== undefined; depth += 1) {
+    const id = getIdentifierName(cur);
+    if (id !== undefined) return id;
+    if (cur.type === "MemberExpression") {
+      return getMemberPropertyName(cur);
+    }
+    if (cur.type === "CallExpression") {
+      const innerCallee = unwrapExpression(cur.callee);
+      if (
+        innerCallee?.type === "MemberExpression" &&
+        FLUENT_RESPONSE_CHAIN.has(getMemberPropertyName(innerCallee) ?? "")
+      ) {
+        cur = unwrapExpression(innerCallee.object);
+        continue;
+      }
+    }
+    break;
+  }
+  return undefined;
+}
+
+function classifySink(node: AstNode, contextNames: ReadonlySet<string>): "log" | "response" | undefined {
+  if (node.type === "NewExpression" && getIdentifierName(unwrapExpression(node.callee)) === "Response") {
+    return "response";
+  }
+  if (node.type !== "CallExpression") return undefined;
+  const callee = unwrapExpression(node.callee);
+  if (callee?.type !== "MemberExpression") return undefined;
+
+  const prop = getMemberPropertyName(callee);
+  if (prop === undefined) return undefined;
+  const obj = unwrapExpression(callee.object);
+  const objName = getIdentifierName(obj);
+
+  if (objName === "Response" && prop === "json") return "response";
+  if (RESPONSE_METHODS.has(prop)) {
+    const rootName = unwrapFluentReceiverName(obj);
+    if (rootName !== undefined && contextNames.has(rootName)) return "response";
+  }
+  if (objName === "Effect" && EFFECT_LOG_METHODS.has(prop)) return "log";
+  if (LOG_METHODS.has(prop)) {
+    const logOwner = objName ?? (obj?.type === "MemberExpression" ? getMemberPropertyName(obj) : undefined);
+    if (logOwner !== undefined && LOG_OBJECTS.has(logOwner)) return "log";
+  }
+  if (
+    prop === "write" &&
+    obj?.type === "MemberExpression" &&
+    getIdentifierName(unwrapExpression(obj.object)) === "process" &&
+    (getMemberPropertyName(obj) === "stdout" || getMemberPropertyName(obj) === "stderr")
+  ) {
+    return "log";
+  }
+  return undefined;
+}
+
+interface InspectConfig {
+  readonly sink: "log" | "response";
+  readonly sensitiveWords: ReadonlySet<string>;
+  readonly forbidErrorInResponses: boolean;
+  readonly forbidErrorMessageInLogs: boolean;
+  readonly report: (node: AstNode, messageId: string, data?: Record<string, string>) => void;
+}
+
+const VALUELESS_BINARY_OPS = new Set(["===", "!==", "==", "!=", "<", "<=", ">", ">=", "in", "instanceof"]);
+
+function inspectMemberOutput(node: AstNode, cfg: InspectConfig): void {
+  const prop = getMemberPropertyName(node);
+  if ((prop === "message" || prop === "stack") && isErrorValue(node.object)) {
+    if (cfg.sink === "response" && cfg.forbidErrorInResponses) {
+      cfg.report(node, "errorResponse");
+      return;
+    }
+    if (cfg.sink === "log" && cfg.forbidErrorMessageInLogs) {
+      cfg.report(node, "errorTextInLog");
+      return;
+    }
+  }
+  if (prop !== undefined && isSensitiveName(prop, cfg.sensitiveWords)) {
+    cfg.report(node, "sensitiveValue", { name: prop });
+    return;
+  }
+  // Recurse into receiver (for example `user.credentials.raw`) unless accessing safe metadata (`.length`, `.id`).
+  if (prop !== undefined && !SAFE_METADATA_WORDS.has(prop.toLowerCase())) {
+    const obj = unwrapExpression(node.object);
+    if (obj !== undefined && !isWholeEnvNode(obj) && !isWholeRequestNode(obj)) {
+      inspectOutputExpr(obj, cfg);
+    }
+  }
+}
+
+function inspectObjectOutput(node: AstNode, cfg: InspectConfig): void {
+  for (const prop of node.properties ?? []) {
+    if (prop.type === "SpreadElement") {
+      inspectOutputExpr(prop.argument, cfg);
+      continue;
+    }
+    if (prop.type !== "Property") continue;
+    const unwrappedVal = isAstNode(prop.value) ? unwrapExpression(prop.value) : undefined;
+    if (unwrappedVal !== undefined && isRedactedMakeCall(unwrappedVal)) continue;
+    const key = getPropertyName(prop.key, Boolean(prop.computed));
+    if (key !== undefined && isSensitiveName(key, cfg.sensitiveWords)) {
+      cfg.report(prop, "sensitiveValue", { name: key });
+      continue;
+    }
+    if (unwrappedVal !== undefined) inspectOutputExpr(unwrappedVal, cfg);
+  }
+}
+
+function inspectCompoundOutput(node: AstNode, cfg: InspectConfig): void {
+  if (node.type === "ObjectExpression") {
+    inspectObjectOutput(node, cfg);
+    return;
+  }
+  if (node.type === "ArrayExpression") {
+    for (const el of node.elements ?? []) {
+      inspectOutputExpr(el?.type === "SpreadElement" ? el.argument : el, cfg);
+    }
+    return;
+  }
+  if (node.type === "TemplateLiteral") {
+    for (const expr of node.expressions ?? []) inspectOutputExpr(expr, cfg);
+    return;
+  }
+  if (node.type === "ConditionalExpression") {
+    if (isAstNode(node.consequent)) inspectOutputExpr(node.consequent, cfg);
+    inspectOutputExpr(node.alternate, cfg);
+    return;
+  }
+  if (node.type === "LogicalExpression" || node.type === "BinaryExpression") {
+    inspectOutputExpr(node.left, cfg);
+    inspectOutputExpr(node.right, cfg);
+    return;
+  }
+  if (node.type === "CallExpression") {
+    const callee = unwrapExpression(node.callee);
+    const calleeId = getIdentifierName(callee);
+    if (calleeId === "String") {
+      inspectOutputExpr(node.arguments?.[0], cfg);
+      return;
+    }
+    if (callee?.type === "MemberExpression") {
+      const method = getMemberPropertyName(callee);
+      if (getIdentifierName(unwrapExpression(callee.object)) === "JSON" && method === "stringify") {
+        inspectOutputExpr(node.arguments?.[0], cfg);
+        return;
+      }
+      if (method !== undefined && TRANSPARENT_STRING_METHODS.has(method)) {
+        inspectOutputExpr(callee.object, cfg);
+      }
+    }
+  }
+}
+
+function inspectOutputExpr(rawNode: AstNode | null | undefined, cfg: InspectConfig): void {
+  const node = unwrapExpression(rawNode);
+  if (node === undefined || isRedactedMakeCall(node)) return;
+  if (node.type === "UnaryExpression" && (node.operator === "typeof" || node.operator === "!")) return;
+  if (node.type === "BinaryExpression" && VALUELESS_BINARY_OPS.has(node.operator ?? "")) return;
+
+  if (isWholeEnvNode(node)) {
+    cfg.report(node, "wholeEnv");
+    return;
+  }
+  if (isEnvSecretMember(node)) {
+    cfg.report(node, "envSecret");
+    return;
+  }
+  if (isWholeRequestNode(node)) {
+    cfg.report(node, "wholeRequest");
+    return;
+  }
+  if (node.type === "MemberExpression") {
+    inspectMemberOutput(node, cfg);
+    return;
+  }
+  if (node.type === "Identifier") {
+    const name = getIdentifierName(node);
+    if (name !== undefined && isSensitiveName(name, cfg.sensitiveWords)) {
+      cfg.report(node, "sensitiveValue", { name });
+    }
+    return;
+  }
+  inspectCompoundOutput(node, cfg);
+}
+
+export const noSensitiveOutput: RuleModule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow leaking whole `env`, whole `req`, environment secrets, raw error internals in HTTP responses, or sensitive credentials into logs, telemetry, or responses.",
+    },
+    messages: {
+      wholeEnv:
+        "Do not pass the entire `env` object to logs or HTTP responses; it contains secrets and runtime credentials.",
+      envSecret:
+        "Do not emit an environment secret (`*_SECRET`, `*_TOKEN`, `*_KEY`, `*_PASSWORD`) into logs or HTTP responses.",
+      wholeRequest:
+        "Do not pass the entire request object (`req`/`request`) to logs or HTTP responses; it includes `Authorization` and `Cookie` headers. Pick explicit safe fields (`method`, `path`).",
+      errorResponse:
+        "Do not send internal `error.message` or `error.stack` directly in HTTP responses; map errors to a safe public code and message.",
+      errorTextInLog:
+        "Do not log raw `error.message` or `error.stack` directly when `forbidErrorMessageInLogs` is enabled; log a structured error code instead.",
+      sensitiveValue:
+        "Avoid emitting sensitive field or value `{{name}}` to logs or HTTP responses. Redact or omit it before output.",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: {
+          sensitiveWords: { type: "array", items: { type: "string" } },
+          contextNames: { type: "array", items: { type: "string" } },
+          forbidErrorInResponses: { type: "boolean" },
+          forbidErrorMessageInLogs: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+    ],
+  },
+  create(context) {
+    const options = (context.options?.[0] ?? {}) as NoSensitiveOutputOptions;
+    const sensitiveWords = new Set<string>(
+      options.sensitiveWords !== undefined
+        ? options.sensitiveWords.map((w) => w.toLowerCase())
+        : DEFAULT_SENSITIVE_WORDS,
+    );
+    const contextNames = new Set<string>(options.contextNames ?? DEFAULT_CONTEXT_NAMES);
+    const forbidErrorInResponses = options.forbidErrorInResponses !== false;
+    const forbidErrorMessageInLogs = options.forbidErrorMessageInLogs === true;
+
+    const visitSink = (node: AstNode): void => {
+      const sink = classifySink(node, contextNames);
+      if (sink === undefined) return;
+      const args = node.arguments ?? [];
+      // For `new Response(body, init)` and `c.json(body, status)`, inspect the body arg(s).
+      const inspectedArgs = sink === "response" ? args.slice(0, 1) : args;
+      const cfg: InspectConfig = {
+        sink,
+        sensitiveWords,
+        forbidErrorInResponses,
+        forbidErrorMessageInLogs,
+        report: (target, messageId, data) => {
+          if (data !== undefined) {
+            context.report({ node: target, messageId, data });
+          } else {
+            context.report({ node: target, messageId });
+          }
+        },
+      };
+      for (const arg of inspectedArgs) {
+        inspectOutputExpr(arg.type === "SpreadElement" ? arg.argument : arg, cfg);
+      }
+    };
+
+    return {
+      CallExpression: visitSink,
+      NewExpression: visitSink,
+    };
+  },
+};

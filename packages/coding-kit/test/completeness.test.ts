@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { htmlValidateDecisions } from "../src/html-validate/decisions.ts";
 import { oxlintDecisions, pendingOxlintPlugins } from "../src/oxlint/decisions.ts";
 import { effectDiagnostics } from "../src/oxlint/effect-diagnostics.ts";
-import { defineCodingKitConfig, layerSpecs, picks, regexp } from "../src/oxlint/index.ts";
+import { defineCodingKitConfig, layerSpecs, OPT_IN_KIT_RULES, picks, regexp } from "../src/oxlint/index.ts";
 import type { DecisionLayerName, OxlintPluginKey } from "../src/oxlint/types.ts";
 import { codingKitRules } from "../src/plugin/index.ts";
 import { baselineDecisions, stylelintDecisions } from "../src/stylelint/decisions.ts";
@@ -335,10 +335,15 @@ describe("decision texts", () => {
     expect(offPointsAtOff, "off reasons that defer to a rule no layer turns on").toEqual([]);
   });
 
-  it("every custom rule is on in some layer", () => {
+  it("every custom rule is on in some layer or listed in OPT_IN_KIT_RULES", () => {
     const on = rulesOnInSomeLayer();
-    const unused = Object.keys(codingKitRules).filter((name) => !on.has(`coding-kit/${name}`));
+    const optIn = new Set(OPT_IN_KIT_RULES);
+    const unused = Object.keys(codingKitRules).filter(
+      (name) => !on.has(`coding-kit/${name}`) && !optIn.has(`coding-kit/${name}`),
+    );
 
-    expect(unused, "registered coding-kit rules no layer turns on").toEqual([]);
+    expect(unused, "registered coding-kit rules neither enabled in any layer nor listed in OPT_IN_KIT_RULES").toEqual(
+      [],
+    );
   });
 });

@@ -3,6 +3,7 @@ import {
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
+  getPropertyName,
   getStringValue,
   hasSpreadElement,
   isAstNode,
@@ -15,8 +16,10 @@ import {
 
 const TRY_METHODS = new Set(["try", "tryPromise"]);
 const CATCH_METHODS = new Set(["catch", "catchAll", "catchAllCause", "catchCause", "catchTag", "catchSome"]);
+const CALLBACK_EFFECT_METHODS = new Set(["flatMap", "map", "sync", "promise", "tap", "andThen", "suspend"]);
 const GENERATOR_OWNERS = new Set(["gen", "fn", "fnUntraced", "fnUntracedEager"]);
 const EFFECT_RUNNERS = /^run(?:Promise|Sync|Fork|Callback)(?:Exit)?(?:With)?$/;
+const RECOVERY_PIPE_METHOD = /^(?:catch|orElse|match|ignore|option|result|exit|eventually|retry|sandbox)/;
 const VITEST_CALLERS = new Set(["it", "test", "beforeAll", "beforeEach", "afterAll", "afterEach"]);
 const BUILTIN_ERRORS = new Set(["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "AggregateError"]);
 const REJECTING_CALLS = new Set([
@@ -30,6 +33,11 @@ const REJECTING_CALLS = new Set([
   "execute",
   "query",
   "batch",
+  "read",
+  "cancel",
+  "returning",
+  "first",
+  "all",
 ]);
 const CONCURRENCY_METHODS = new Set(["all", "forEach", "allSuccesses", "filter", "partition", "validate"]);
 const FAIL_METHODS = new Set(["fail", "failSync", "failCause", "die"]);
@@ -37,97 +45,135 @@ const FAIL_METHODS = new Set(["fail", "failSync", "failCause", "die"]);
 function isStringOrTemplateNode(node: AstNode | null | undefined): boolean {
   const target = unwrapExpression(node);
   if (target === undefined) return false;
-  if (target.type === "Literal" && typeof target.value === "string") return true;
-  if (target.type === "TemplateLiteral") return true;
-  return false;
+  return (target.type === "Literal" && typeof target.value === "string") || target.type === "TemplateLiteral";
 }
 
-function isEffectVoidOrUndefined(node: AstNode | null | undefined): boolean {
-  const target = unwrapExpression(node);
-  if (target === undefined) return false;
-  if (
-    target.type === "MemberExpression" &&
-    getIdentifierName(unwrapExpression(target.object)) === "Effect" &&
-    getMemberPropertyName(target) === "void"
-  ) {
-    return true;
-  }
-  if (target.type === "CallExpression") {
-    const callee = unwrapExpression(target.callee);
-    if (
-      callee?.type === "MemberExpression" &&
-      getIdentifierName(unwrapExpression(callee.object)) === "Effect" &&
-      getMemberPropertyName(callee) === "succeed"
-    ) {
-      const arg = target.arguments?.[0];
-      return arg === undefined || isUndefinedNode(arg);
-    }
-  }
-  return false;
-}
-
-function isSilentSwallowHandler(node: AstNode | undefined): boolean {
-  const fn = unwrapExpression(node);
-  if (fn === undefined) return false;
-  if (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") return false;
-  const body = fn.body;
-  if (!isAstNode(body)) return false;
-  if (body.type !== "BlockStatement") {
-    return isEffectVoidOrUndefined(body);
-  }
-  const statements = getBlockStatements(body);
-  if (statements.length === 0) return true;
-  if (statements.length === 1 && statements[0]?.type === "ReturnStatement") {
-    return isEffectVoidOrUndefined(statements[0].argument);
-  }
-  return false;
-}
-
-function getEffectMethod(node: AstNode | null | undefined): string | undefined {
+function getEffectMethod(node: AstNode | null | undefined, effectNames: ReadonlySet<string>): string | undefined {
   const target = unwrapExpression(node);
   if (target?.type !== "CallExpression") return undefined;
   const callee = unwrapExpression(target.callee);
   if (callee?.type !== "MemberExpression") return undefined;
-  if (getIdentifierName(unwrapExpression(callee.object)) !== "Effect") return undefined;
+  const objName = getIdentifierName(unwrapExpression(callee.object));
+  if (objName === undefined || !effectNames.has(objName)) return undefined;
   return getMemberPropertyName(callee);
 }
 
-function isEffectGeneratorFunction(fn: AstNode): boolean {
+function unwrapPipeChain(
+  rawNode: AstNode | null | undefined,
+  effectNames: ReadonlySet<string>,
+): { readonly root: AstNode | undefined; readonly hasRecovery: boolean } {
+  let current = unwrapExpression(rawNode);
+  let hasRecovery = false;
+  while (current?.type === "CallExpression") {
+    const callee = unwrapExpression(current.callee);
+    if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "pipe") {
+      for (const arg of current.arguments ?? []) {
+        const pipeMethod = getEffectMethod(arg, effectNames);
+        if (pipeMethod !== undefined && RECOVERY_PIPE_METHOD.test(pipeMethod)) {
+          hasRecovery = true;
+        }
+      }
+      current = unwrapExpression(callee.object);
+      continue;
+    }
+    break;
+  }
+  return { root: current, hasRecovery };
+}
+
+function isEffectVoidOrUndefined(node: AstNode | null | undefined, effectNames: ReadonlySet<string>): boolean {
+  const target = unwrapExpression(node);
+  if (target === undefined) return false;
+  if (target.type === "MemberExpression" && getMemberPropertyName(target) === "void") {
+    const obj = getIdentifierName(unwrapExpression(target.object));
+    return obj !== undefined && effectNames.has(obj);
+  }
+  if (getEffectMethod(target, effectNames) === "succeed") {
+    const arg = target.arguments?.[0];
+    return arg === undefined || isUndefinedNode(arg);
+  }
+  return false;
+}
+
+function isSilentSwallowHandler(node: AstNode | undefined, effectNames: ReadonlySet<string>): boolean {
+  const fn = unwrapExpression(node);
+  if (fn === undefined || (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression")) return false;
+  const body = fn.body;
+  if (!isAstNode(body)) return false;
+  if (body.type !== "BlockStatement") return isEffectVoidOrUndefined(body, effectNames);
+  const statements = getBlockStatements(body);
+  if (statements.length === 0) return true;
+  if (statements.length === 1 && statements[0]?.type === "ReturnStatement") {
+    return isEffectVoidOrUndefined(statements[0].argument, effectNames);
+  }
+  return false;
+}
+
+function isEffectGeneratorFunction(fn: AstNode, effectNames: ReadonlySet<string>): boolean {
   if (fn.type !== "FunctionExpression" || fn.generator !== true) return false;
   const call = fn.parent;
   if (call?.type !== "CallExpression") return false;
-  const direct = getEffectMethod(call);
+  const direct = getEffectMethod(call, effectNames);
   if (direct !== undefined && GENERATOR_OWNERS.has(direct)) return true;
-  // `Effect.fn("span")(function* () { ... })`
   if (call.callee?.type === "CallExpression") {
-    const outer = getEffectMethod(call.callee);
+    const outer = getEffectMethod(call.callee, effectNames);
     return outer !== undefined && GENERATOR_OWNERS.has(outer);
   }
   return false;
 }
 
-function enclosingEffectGenerator(node: AstNode): AstNode | undefined {
+function enclosingEffectGenerator(node: AstNode, effectNames: ReadonlySet<string>): AstNode | undefined {
   for (let cur = node.parent; cur !== null && cur !== undefined; cur = cur.parent) {
     if (
       cur.type === "FunctionDeclaration" ||
       cur.type === "ArrowFunctionExpression" ||
       cur.type === "FunctionExpression"
     ) {
-      return isEffectGeneratorFunction(cur) ? cur : undefined;
+      return isEffectGeneratorFunction(cur, effectNames) ? cur : undefined;
     }
   }
   return undefined;
 }
 
-function isInsideLoopBeforeFunction(node: AstNode): boolean {
+function hasAnyEnclosingEffectGenerator(node: AstNode, effectNames: ReadonlySet<string>): boolean {
+  for (let cur = node.parent; cur !== null && cur !== undefined; cur = cur.parent) {
+    if (cur.type === "FunctionExpression" && isEffectGeneratorFunction(cur, effectNames)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isInsideEffectCallback(node: AstNode, effectNames: ReadonlySet<string>): boolean {
   for (let cur = node.parent; cur !== null && cur !== undefined; cur = cur.parent) {
     if (
-      cur.type === "ForStatement" ||
-      cur.type === "ForOfStatement" ||
-      cur.type === "ForInStatement" ||
-      cur.type === "WhileStatement" ||
-      cur.type === "DoWhileStatement"
+      cur.type === "FunctionDeclaration" ||
+      cur.type === "ArrowFunctionExpression" ||
+      cur.type === "FunctionExpression"
     ) {
+      const parent = cur.parent;
+      if (parent?.type !== "CallExpression") return false;
+      const method = getEffectMethod(parent, effectNames);
+      return method !== undefined && CALLBACK_EFFECT_METHODS.has(method);
+    }
+  }
+  return false;
+}
+
+function isInsideRepeatedLoopPart(node: AstNode): boolean {
+  let child: AstNode = node;
+  for (let cur = node.parent; cur !== null && cur !== undefined; child = cur, cur = cur.parent) {
+    if (cur.type === "ForOfStatement" || cur.type === "ForInStatement") {
+      // The iterable runs once for THIS loop, so keep walking up to check any enclosing loop.
+      if (cur.right === child) continue;
+      return true;
+    }
+    if (cur.type === "ForStatement") {
+      // The initializer runs once for THIS loop, so keep walking up to check any enclosing loop.
+      if (cur.init === child) continue;
+      return true;
+    }
+    if (cur.type === "WhileStatement" || cur.type === "DoWhileStatement") {
       return true;
     }
     if (
@@ -141,10 +187,13 @@ function isInsideLoopBeforeFunction(node: AstNode): boolean {
   return false;
 }
 
-function getUntypedFailureKind(node: AstNode | null | undefined): string | undefined {
+function getUntypedFailureKind(node: AstNode | null | undefined, rawParamName?: string): string | undefined {
   const target = unwrapExpression(node);
   if (target === undefined) return undefined;
   if (target.type === "Literal" || target.type === "TemplateLiteral") return "a raw literal";
+  if (rawParamName !== undefined && getIdentifierName(target) === rawParamName) {
+    return `the raw caught parameter \`${rawParamName}\``;
+  }
   if (target.type === "NewExpression") {
     const ctor = getIdentifierName(unwrapExpression(target.callee));
     if (ctor !== undefined && BUILTIN_ERRORS.has(ctor)) {
@@ -154,27 +203,73 @@ function getUntypedFailureKind(node: AstNode | null | undefined): string | undef
   return undefined;
 }
 
+function getCallbackReturnedExpressions(fn: AstNode | undefined): readonly AstNode[] {
+  const target = unwrapExpression(fn);
+  if (target === undefined || (target.type !== "ArrowFunctionExpression" && target.type !== "FunctionExpression")) {
+    return [];
+  }
+  const body = target.body;
+  if (!isAstNode(body)) return [];
+  if (body.type !== "BlockStatement") return [body];
+  const returns: AstNode[] = [];
+  walkAst(body, (child) => {
+    if (
+      child.type === "FunctionDeclaration" ||
+      child.type === "FunctionExpression" ||
+      child.type === "ArrowFunctionExpression"
+    ) {
+      return false;
+    }
+    if (child.type === "ReturnStatement" && child.argument !== null && child.argument !== undefined) {
+      returns.push(child.argument);
+    }
+    return undefined;
+  });
+  return returns;
+}
+
+function isCaughtByPromiseCatch(node: AstNode): boolean {
+  let prev: AstNode = node;
+  for (let cur = node.parent; cur !== null && cur !== undefined; prev = cur, cur = cur.parent) {
+    if (cur.type === "MemberExpression" && cur.object === prev) {
+      if (getMemberPropertyName(cur) === "catch") return true;
+      continue;
+    }
+    if (cur.type === "CallExpression" && cur.callee === prev) {
+      continue;
+    }
+    break;
+  }
+  return false;
+}
+
 function findRejectingCallInCallback(fn: AstNode | undefined): string | undefined {
   const target = unwrapExpression(fn);
-  if (target === undefined) return undefined;
-  if (target.type !== "ArrowFunctionExpression" && target.type !== "FunctionExpression") return undefined;
+  if (target === undefined || (target.type !== "ArrowFunctionExpression" && target.type !== "FunctionExpression")) {
+    return undefined;
+  }
   const body = target.body;
   if (!isAstNode(body)) return undefined;
 
-  let hit: string | undefined;
+  const state: { hit: string | undefined } = { hit: undefined };
   walkAst(body, (current) => {
-    if (hit !== undefined) return false;
+    if (state.hit !== undefined) return false;
+    // Code inside `try { ... } catch { ... }` handles rejections explicitly.
+    if (current.type === "TryStatement" && current.handler !== null && current.handler !== undefined) {
+      return false;
+    }
     if (current.type === "CallExpression") {
+      if (isCaughtByPromiseCatch(current)) return false;
       const callee = unwrapExpression(current.callee);
       const name = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
       if (name !== undefined && REJECTING_CALLS.has(name)) {
-        hit = name;
+        state.hit = name;
         return false;
       }
     }
     return undefined;
   });
-  return hit;
+  return state.hit;
 }
 
 function hasUnboundedConcurrency(args: readonly AstNode[]): AstNode | undefined {
@@ -196,6 +291,30 @@ function isArrayMapCall(node: AstNode | undefined): boolean {
   return callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "map";
 }
 
+function isOnExitOnlyOnFailure(fnNode: AstNode | undefined, effectNames: ReadonlySet<string>): boolean {
+  const fn = unwrapExpression(fnNode);
+  if (fn === undefined || (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression")) return false;
+  const body = fn.body;
+  if (!isAstNode(body)) return false;
+
+  const checkCond = (expr: AstNode | null | undefined): boolean => {
+    const target = unwrapExpression(expr);
+    if (target?.type !== "ConditionalExpression") return false;
+    const test = unwrapExpression(target.test);
+    if (test?.type !== "CallExpression") return false;
+    const testCallee = unwrapExpression(test.callee);
+    const isSuccessCheck =
+      testCallee?.type === "MemberExpression" &&
+      getIdentifierName(unwrapExpression(testCallee.object)) === "Exit" &&
+      getMemberPropertyName(testCallee) === "isSuccess";
+    return isSuccessCheck && isAstNode(target.consequent) && isEffectVoidOrUndefined(target.consequent, effectNames);
+  };
+
+  if (body.type !== "BlockStatement") return checkCond(body);
+  const stmts = getBlockStatements(body);
+  return stmts.length === 1 && stmts[0]?.type === "ReturnStatement" && checkCond(stmts[0].argument);
+}
+
 function isVitestCallback(fn: AstNode): boolean {
   const call = fn.parent;
   if (call?.type !== "CallExpression") return false;
@@ -209,12 +328,40 @@ function isVitestCallback(fn: AstNode): boolean {
   return root !== undefined && VITEST_CALLERS.has(root);
 }
 
+function inspectTryCall(
+  node: AstNode,
+  method: string,
+  firstArg: AstNode | undefined,
+  report: (target: AstNode, messageId: string, data: Record<string, string>) => void,
+): void {
+  const first = unwrapExpression(firstArg);
+  if (first === undefined) return;
+  if (first.type === "ArrowFunctionExpression" || first.type === "FunctionExpression") {
+    report(node, "missingCatchMapper", { method });
+    return;
+  }
+  if (first.type !== "ObjectExpression" || hasSpreadElement(first)) return;
+  const catchProp = getObjectProperty(first, "catch");
+  if (catchProp === undefined) {
+    report(node, "missingCatchMapper", { method });
+    return;
+  }
+  const catchFn = isAstNode(catchProp.value) ? unwrapExpression(catchProp.value) : undefined;
+  const firstParam = catchFn !== undefined ? getIdentifierName(catchFn.params?.[0]) : undefined;
+  for (const retExpr of getCallbackReturnedExpressions(catchFn)) {
+    const kind = getUntypedFailureKind(retExpr, firstParam);
+    if (kind !== undefined) {
+      report(retExpr, "untypedFail", { kind });
+    }
+  }
+}
+
 export const effectErrorChannel: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Enforce Effect 4 error-channel and concurrency discipline: typed Data.TaggedError failures, inline try/tryPromise catch mappers, no throw/plain yield/nested run* inside generators, no yield* loops, no unbounded concurrency, no rejecting calls in Effect.promise, and no unrun Effects.",
+        "Enforce Effect 4 error-channel and concurrency discipline: typed Data.TaggedError failures, inline try/tryPromise catch mappers, no throw/plain yield/return Effect/nested run* inside generators, no yield* loops, no unbounded concurrency, no rejecting calls in Effect.promise, and no unrun Effects.",
     },
     messages: {
       missingCatchMapper:
@@ -228,7 +375,11 @@ export const effectErrorChannel: RuleModule = {
       errorClass: "Declare expected Effect failures with `Data.TaggedError` from `effect`, not `extends {{name}}`.",
       throwInGenerator:
         "Throwing inside `Effect.gen` / `Effect.fn` creates a defect, not a typed error; write `return yield* new TaggedError(...)`.",
+      throwInCallback:
+        "Throwing inside an Effect combinator callback creates a defect instead of a typed error; return `Effect.fail(new TaggedError(...))` or wrap with `Effect.try`.",
       yieldWithoutStar: "Use `yield*` inside `Effect.gen` / `Effect.fn`; plain `yield` does not run the Effect.",
+      returnEffectInGenerator:
+        "Returning `Effect.{{method}}(...)` inside `Effect.gen`/`Effect.fn` yields a nested `Effect<Effect<...>>` instead of running it. Write `return yield* Effect.{{method}}(...)`.",
       nestedRun:
         "Calling `Effect.{{method}}()` inside an Effect generator starts a nested runtime and breaks interruption/error propagation; compose with `yield*`.",
       rejectingPromise:
@@ -239,6 +390,7 @@ export const effectErrorChannel: RuleModule = {
         "`yield*` inside a loop runs Effects sequentially (N+1 / serial I/O); use a batched query or `Effect.forEach(items, fn, { concurrency: N })`.",
       allOfMap:
         "Prefer `Effect.forEach(items, fn, { concurrency: N })` over `Effect.all(items.map(...))` so Effects are built lazily and fail fast.",
+      onExitOnlyOnFailure: "`Effect.onExit` that returns `Effect.void` on success is clearer as `Effect.onError`.",
       floatingEffect:
         "This `Effect.{{method}}(...)` expression is discarded and never runs; `yield*` it inside `Effect.gen`/`Effect.fn` or return it.",
       failWithoutReturn:
@@ -250,62 +402,93 @@ export const effectErrorChannel: RuleModule = {
   },
   create(context) {
     let importsEffect = false;
+    const effectNames = new Set<string>(["Effect"]);
+
+    const checkErrorClass = (node: AstNode): void => {
+      if (!importsEffect) return;
+      const superClass = (node as AstNode & { readonly superClass?: AstNode | null }).superClass;
+      const baseName = getIdentifierName(unwrapExpression(superClass));
+      if (baseName !== undefined && BUILTIN_ERRORS.has(baseName)) {
+        context.report({ node, messageId: "errorClass", data: { name: baseName } });
+      }
+    };
 
     return {
       ImportDeclaration(node) {
         const source = getStringValue(node.source);
-        if (
-          source === "effect" ||
-          (source !== undefined && source.startsWith("effect/") && source !== "effect/Redacted")
-        ) {
+        if (source === undefined) return;
+        if (source === "effect" || (source.startsWith("effect/") && source !== "effect/Redacted")) {
           importsEffect = true;
         }
-      },
-      ClassDeclaration(node) {
-        if (!importsEffect) return;
-        const superClass = (node as AstNode & { readonly superClass?: AstNode | null }).superClass;
-        const baseName = getIdentifierName(unwrapExpression(superClass));
-        if (baseName !== undefined && BUILTIN_ERRORS.has(baseName)) {
-          context.report({ node, messageId: "errorClass", data: { name: baseName } });
+        if (source === "effect") {
+          for (const spec of node.specifiers ?? []) {
+            if (spec.type === "ImportSpecifier" && getPropertyName(spec.imported) === "Effect") {
+              const local = getIdentifierName(spec.local);
+              if (local !== undefined) effectNames.add(local);
+            }
+          }
+        } else if (source === "effect/Effect") {
+          for (const spec of node.specifiers ?? []) {
+            if (spec.type === "ImportNamespaceSpecifier" || spec.type === "ImportDefaultSpecifier") {
+              const local = getIdentifierName(spec.local);
+              if (local !== undefined) effectNames.add(local);
+            }
+          }
         }
       },
+      ClassDeclaration: checkErrorClass,
+      ClassExpression: checkErrorClass,
       ThrowStatement(node) {
         if (!importsEffect) return;
-        if (enclosingEffectGenerator(node) !== undefined) {
+        if (enclosingEffectGenerator(node, effectNames) !== undefined) {
           context.report({ node, messageId: "throwInGenerator" });
+        } else if (isInsideEffectCallback(node, effectNames)) {
+          context.report({ node, messageId: "throwInCallback" });
         }
       },
       YieldExpression(node) {
         if (!importsEffect) return;
-        if (enclosingEffectGenerator(node) === undefined) return;
+        if (enclosingEffectGenerator(node, effectNames) === undefined) return;
         const delegate = (node as AstNode & { readonly delegate?: boolean }).delegate;
         if (delegate !== true) {
           context.report({ node, messageId: "yieldWithoutStar" });
           return;
         }
-        if (isInsideLoopBeforeFunction(node)) {
+        const isEarlyReturn = node.parent?.type === "ReturnStatement";
+        if (!isEarlyReturn && isInsideRepeatedLoopPart(node)) {
           context.report({ node, messageId: "yieldInLoop" });
         }
-        const yieldedMethod = getEffectMethod(node.argument);
-        if (
-          yieldedMethod !== undefined &&
-          FAIL_METHODS.has(yieldedMethod) &&
-          node.parent?.type === "ExpressionStatement"
-        ) {
-          context.report({ node, messageId: "failWithoutReturn", data: { method: yieldedMethod } });
+        if (node.parent?.type === "ExpressionStatement") {
+          const { root, hasRecovery } = unwrapPipeChain(node.argument, effectNames);
+          if (hasRecovery) return;
+          const yieldedMethod = getEffectMethod(root, effectNames);
+          if (yieldedMethod !== undefined && FAIL_METHODS.has(yieldedMethod)) {
+            context.report({ node, messageId: "failWithoutReturn", data: { method: yieldedMethod } });
+          } else if (root?.type === "NewExpression") {
+            const ctor = getIdentifierName(unwrapExpression(root.callee));
+            if (ctor !== undefined && /Error$/.test(ctor)) {
+              context.report({ node, messageId: "failWithoutReturn", data: { method: `fail(new ${ctor})` } });
+            }
+          }
         }
       },
       ExpressionStatement(node) {
         if (!importsEffect) return;
-        const method = getEffectMethod(node.expression);
+        const { root } = unwrapPipeChain(node.expression, effectNames);
+        const method = getEffectMethod(root, effectNames);
         if (method !== undefined && !EFFECT_RUNNERS.test(method)) {
           context.report({ node, messageId: "floatingEffect", data: { method } });
         }
       },
       ReturnStatement(node) {
         if (!importsEffect) return;
-        const method = getEffectMethod(node.argument);
+        const { root } = unwrapPipeChain(node.argument, effectNames);
+        const method = getEffectMethod(root, effectNames);
         if (method === undefined || EFFECT_RUNNERS.test(method)) return;
+        if (enclosingEffectGenerator(node, effectNames) !== undefined) {
+          context.report({ node, messageId: "returnEffectInGenerator", data: { method } });
+          return;
+        }
         for (let cur = node.parent; cur !== null && cur !== undefined; cur = cur.parent) {
           if (
             cur.type === "ArrowFunctionExpression" ||
@@ -327,36 +510,27 @@ export const effectErrorChannel: RuleModule = {
           node.body.type !== "BlockStatement" &&
           isVitestCallback(node)
         ) {
-          const method = getEffectMethod(node.body);
+          const { root } = unwrapPipeChain(node.body, effectNames);
+          const method = getEffectMethod(root, effectNames);
           if (method !== undefined && !EFFECT_RUNNERS.test(method)) {
             context.report({ node: node.body, messageId: "testReturnsEffect" });
           }
         }
       },
       CallExpression(node) {
-        const method = getEffectMethod(node);
+        const method = getEffectMethod(node, effectNames);
         if (method === undefined) return;
         const args = node.arguments ?? [];
 
-        if (EFFECT_RUNNERS.test(method) && enclosingEffectGenerator(node) !== undefined) {
+        if (EFFECT_RUNNERS.test(method) && hasAnyEnclosingEffectGenerator(node, effectNames)) {
           context.report({ node, messageId: "nestedRun", data: { method } });
           return;
         }
 
         if (TRY_METHODS.has(method)) {
-          const first = unwrapExpression(args[0]);
-          if (first === undefined) return;
-          if (first.type === "ArrowFunctionExpression" || first.type === "FunctionExpression") {
-            context.report({ node, messageId: "missingCatchMapper", data: { method } });
-            return;
-          }
-          if (
-            first.type === "ObjectExpression" &&
-            !hasSpreadElement(first) &&
-            getObjectProperty(first, "catch") === undefined
-          ) {
-            context.report({ node, messageId: "missingCatchMapper", data: { method } });
-          }
+          inspectTryCall(node, method, args[0], (target, messageId, data) => {
+            context.report({ node: target, messageId, data });
+          });
           return;
         }
 
@@ -370,8 +544,14 @@ export const effectErrorChannel: RuleModule = {
 
         if (method === "fail") {
           const kind = getUntypedFailureKind(args[0]);
-          if (kind !== undefined) {
-            context.report({ node, messageId: "untypedFail", data: { kind } });
+          if (kind !== undefined) context.report({ node, messageId: "untypedFail", data: { kind } });
+          return;
+        }
+
+        if (method === "failSync") {
+          for (const retExpr of getCallbackReturnedExpressions(args[0])) {
+            const kind = getUntypedFailureKind(retExpr);
+            if (kind !== undefined) context.report({ node: retExpr, messageId: "untypedFail", data: { kind } });
           }
           return;
         }
@@ -393,9 +573,14 @@ export const effectErrorChannel: RuleModule = {
           return;
         }
 
+        if (method === "onExit" && args.length > 0 && isOnExitOnlyOnFailure(args[args.length - 1], effectNames)) {
+          context.report({ node, messageId: "onExitOnlyOnFailure" });
+          return;
+        }
+
         if (CATCH_METHODS.has(method) && args.length > 0) {
           const handler = args[args.length - 1];
-          if (isSilentSwallowHandler(handler)) {
+          if (isSilentSwallowHandler(handler, effectNames)) {
             context.report({ node, messageId: "swallowedError", data: { method } });
           }
         }

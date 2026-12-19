@@ -1,5 +1,8 @@
 import type { CodingKitPlugin, RuleModule } from "./ast.ts";
 import { boundedDecompress } from "./rules/bounded-decompress.ts";
+import { databaseClock } from "./rules/database-clock.ts";
+import { deepModuleBoundaries } from "./rules/deep-module-boundaries.ts";
+import { designSystemFootguns } from "./rules/design-system-footguns.ts";
 import { disableNeedsReason } from "./rules/disable-needs-reason.ts";
 import { drizzleNoOuterDbInTx } from "./rules/drizzle-no-outer-db-in-tx.ts";
 import { drizzleSqlTraps } from "./rules/drizzle-sql-traps.ts";
@@ -8,11 +11,16 @@ import { effectErrorChannel } from "./rules/effect-error-channel.ts";
 import { effectPipe } from "./rules/effect-pipe.ts";
 import { envOnlyInConfig } from "./rules/env-only-in-config.ts";
 import { fetchBodyConsumed } from "./rules/fetch-body-consumed.ts";
+import { noAppendOnlyWrites } from "./rules/no-append-only-writes.ts";
+import { noArbitraryValues } from "./rules/no-arbitrary-values.ts";
+import { noBooleanSortComparator } from "./rules/no-boolean-sort-comparator.ts";
 import { noCaseMismatchedCompare } from "./rules/no-case-mismatched-compare.ts";
+import { noConfusableIdentifiers } from "./rules/no-confusable-identifiers.ts";
 import { noConstantLookup } from "./rules/no-constant-lookup.ts";
 import { noDecimalFileMode } from "./rules/no-decimal-file-mode.ts";
 import { noDynamicMemberWrite } from "./rules/no-dynamic-member-write.ts";
 import { noDynamicRegexp } from "./rules/no-dynamic-regexp.ts";
+import { noInlineStyles } from "./rules/no-inline-styles.ts";
 import { noInvisibleCharacters } from "./rules/no-invisible-characters.ts";
 import { noJsonParseCast } from "./rules/no-json-parse-cast.ts";
 import { noJunkDrawerFolders } from "./rules/no-junk-drawer-folders.ts";
@@ -22,26 +30,38 @@ import { noLocalDateString } from "./rules/no-local-date-string.ts";
 import { noModuleState } from "./rules/no-module-state.ts";
 import { noPendingDisabled } from "./rules/no-pending-disabled.ts";
 import { noPlainSecretCompare } from "./rules/no-plain-secret-compare.ts";
+import { noRawColors } from "./rules/no-raw-colors.ts";
 import { noRawSqlSinks } from "./rules/no-raw-sql-sinks.ts";
 import { noRealTimeWaitInTests } from "./rules/no-real-time-wait-in-tests.ts";
+import { noRedactedValue } from "./rules/no-redacted-value.ts";
+import { noSensitiveOutput } from "./rules/no-sensitive-output.ts";
 import { noShellExec } from "./rules/no-shell-exec.ts";
 import { noStaticElementId } from "./rules/no-static-element-id.ts";
+import { noStyleAssertions } from "./rules/no-style-assertions.ts";
+import { noTanstackQueryVoidQueryFn } from "./rules/no-tanstack-query-void-query-fn.ts";
 import { noTlsVerifyOff } from "./rules/no-tls-verify-off.ts";
 import { noTypePredicates } from "./rules/no-type-predicates.ts";
+import { noUnconditionalSelfRecursion } from "./rules/no-unconditional-self-recursion.ts";
 import { noUnfailableTest } from "./rules/no-unfailable-test.ts";
 import { noUnguardedThrowingBuiltin } from "./rules/no-unguarded-throwing-builtin.ts";
+import { noWeakCrypto } from "./rules/no-weak-crypto.ts";
 import { noWriteOnlyCollection } from "./rules/no-write-only-collection.ts";
 import { noZoomLock } from "./rules/no-zoom-lock.ts";
 import { reactEffectDiscipline } from "./rules/react-effect-discipline.ts";
 import { requireCatchBinding } from "./rules/require-catch-binding.ts";
 import { requireFetchDeadline } from "./rules/require-fetch-deadline.ts";
+import { requireOpenapiRoutes } from "./rules/require-openapi-routes.ts";
+import { requireSecureCookieFlags } from "./rules/require-secure-cookie-flags.ts";
 import { requireSelectColumns } from "./rules/require-select-columns.ts";
 import { safeRedirect } from "./rules/safe-redirect.ts";
 import { safeTelemetryKeys } from "./rules/safe-telemetry-keys.ts";
+import { schemaTableExports } from "./rules/schema-table-exports.ts";
 import { shutdownHandlesSigterm } from "./rules/shutdown-handles-sigterm.ts";
 import { slowTestReason } from "./rules/slow-test-reason.ts";
 import { structuredLogs } from "./rules/structured-logs.ts";
+import { throwRouteAnswers } from "./rules/throw-route-answers.ts";
 import { tryHoldsOnlyIo } from "./rules/try-holds-only-io.ts";
+import { useTanstackQueryStableClient } from "./rules/use-tanstack-query-stable-client.ts";
 
 export type {
   AstNode,
@@ -103,6 +123,26 @@ export const codingKitRules: Readonly<Record<string, RuleModule>> = {
   "safe-telemetry-keys": safeTelemetryKeys,
   "no-write-only-collection": noWriteOnlyCollection,
   "no-constant-lookup": noConstantLookup,
+  "throw-route-answers": throwRouteAnswers,
+  "no-boolean-sort-comparator": noBooleanSortComparator,
+  "no-weak-crypto": noWeakCrypto,
+  "require-secure-cookie-flags": requireSecureCookieFlags,
+  "no-confusable-identifiers": noConfusableIdentifiers,
+  "no-unconditional-self-recursion": noUnconditionalSelfRecursion,
+  "no-sensitive-output": noSensitiveOutput,
+  "use-tanstack-query-stable-client": useTanstackQueryStableClient,
+  "no-tanstack-query-void-query-fn": noTanstackQueryVoidQueryFn,
+  "design-system-footguns": designSystemFootguns,
+  "no-redacted-value": noRedactedValue,
+  "no-append-only-writes": noAppendOnlyWrites,
+  "database-clock": databaseClock,
+  "schema-table-exports": schemaTableExports,
+  "deep-module-boundaries": deepModuleBoundaries,
+  "no-style-assertions": noStyleAssertions,
+  "no-inline-styles": noInlineStyles,
+  "no-raw-colors": noRawColors,
+  "no-arbitrary-values": noArbitraryValues,
+  "require-openapi-routes": requireOpenapiRoutes,
 };
 
 export const codingKitPlugin: CodingKitPlugin = {

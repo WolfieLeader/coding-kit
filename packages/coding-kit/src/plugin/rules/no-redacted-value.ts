@@ -1,0 +1,191 @@
+import {
+  getIdentifierName,
+  getMemberPropertyName,
+  getPropertyName,
+  getStringValue,
+  isAllowedRelativePath,
+  isTransparentWrapper,
+  unwrapExpression,
+  type AstNode,
+  type RuleModule,
+} from "../ast.ts";
+
+const DEFAULT_REVEAL_METHODS = ["value", "makeEquivalence"];
+const SAFE_REDACTED_MEMBERS = new Set(["make", "isRedacted", "getEquivalence", "unsafeWipe"]);
+
+interface NoRedactedValueOptions {
+  readonly allowPaths?: readonly string[];
+  readonly revealMethods?: readonly string[];
+}
+
+function isTypeOnlyContext(node: AstNode): boolean {
+  let cur: AstNode | null | undefined = node.parent;
+  while (cur !== null && cur !== undefined) {
+    if (
+      cur.type === "TSTypeReference" ||
+      cur.type === "TSQualifiedName" ||
+      cur.type === "TSTypeQuery" ||
+      cur.type === "ImportSpecifier" ||
+      cur.type === "ImportNamespaceSpecifier" ||
+      cur.type === "ImportDefaultSpecifier"
+    ) {
+      return true;
+    }
+    if (!isTransparentWrapper(cur)) break;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+function walkUpWrappers(node: AstNode): { readonly expr: AstNode; readonly parent: AstNode | null | undefined } {
+  let expr: AstNode = node;
+  let parent = node.parent;
+  while (parent !== null && parent !== undefined && isTransparentWrapper(parent)) {
+    expr = parent;
+    parent = parent.parent;
+  }
+  return { expr, parent };
+}
+
+export const noRedactedValue: RuleModule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Restrict `Redacted.value()` and `Redacted.makeEquivalence()` secret unwrapping to configured core/provider boundary modules.",
+    },
+    messages: {
+      reveal:
+        "Do not unwrap a `Redacted` secret with `{{name}}` outside an allowlisted outbound adapter (`allowPaths`). Keep secrets wrapped across domain code.",
+      whole:
+        "Do not re-export or alias the `Redacted` module outside an allowlisted adapter, which can bypass secret-unwrapping checks.",
+      dynamic: "Do not dynamically import `effect/Redacted` outside an allowlisted adapter.",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: {
+          allowPaths: { type: "array", items: { type: "string" } },
+          revealMethods: { type: "array", items: { type: "string" } },
+        },
+        additionalProperties: false,
+      },
+    ],
+  },
+  create(context) {
+    const options = (context.options?.[0] ?? {}) as NoRedactedValueOptions;
+    const allowPaths = options.allowPaths ?? [];
+    if (allowPaths.length > 0 && isAllowedRelativePath(context, allowPaths)) {
+      return {};
+    }
+    const revealMethods = new Set<string>(options.revealMethods ?? DEFAULT_REVEAL_METHODS);
+    const redactedAliases = new Set<string>();
+    const effectNamespaces = new Set<string>();
+
+    const checkRedactedUsage = (node: AstNode, aliasName: string): void => {
+      if (isTypeOnlyContext(node)) return;
+      const { expr, parent } = walkUpWrappers(node);
+      if (parent?.type === "MemberExpression" && parent.object === expr) {
+        const prop = getMemberPropertyName(parent);
+        if (prop === undefined) {
+          context.report({ node: parent, messageId: "whole" });
+          return;
+        }
+        if (revealMethods.has(prop)) {
+          context.report({ node: parent, messageId: "reveal", data: { name: `${aliasName}.${prop}` } });
+          return;
+        }
+        if (!SAFE_REDACTED_MEMBERS.has(prop)) {
+          context.report({ node: parent, messageId: "whole" });
+        }
+        return;
+      }
+      // Default-deny any bare value use (aliasing, reassignment, export, passing to callbacks) outside safe member calls.
+      context.report({ node: expr, messageId: "whole" });
+    };
+
+    return {
+      ImportDeclaration(node) {
+        if ((node as AstNode & { readonly importKind?: string }).importKind === "type") return;
+        const source = getStringValue(node.source);
+        if (source !== "effect/Redacted" && source !== "effect") return;
+
+        for (const spec of node.specifiers ?? []) {
+          if ((spec as AstNode & { readonly importKind?: string }).importKind === "type") continue;
+          const local = getIdentifierName(spec.local);
+          if (local === undefined) continue;
+
+          if (source === "effect/Redacted") {
+            if (spec.type === "ImportSpecifier") {
+              const imported = getPropertyName(spec.imported) ?? local;
+              if (revealMethods.has(imported)) {
+                context.report({ node: spec, messageId: "reveal", data: { name: imported } });
+              }
+            } else {
+              redactedAliases.add(local);
+            }
+            continue;
+          }
+
+          if (spec.type === "ImportNamespaceSpecifier") {
+            effectNamespaces.add(local);
+          } else if (spec.type === "ImportSpecifier" && getPropertyName(spec.imported) === "Redacted") {
+            redactedAliases.add(local);
+          }
+        }
+      },
+      ExportAllDeclaration(node) {
+        const source = getStringValue(node.source);
+        if (source === "effect/Redacted") {
+          context.report({ node, messageId: "whole" });
+        }
+      },
+      ExportNamedDeclaration(node) {
+        const source = getStringValue(node.source);
+        if (source === "effect/Redacted") {
+          context.report({ node, messageId: "whole" });
+          return;
+        }
+        if (source === "effect") {
+          for (const spec of node.specifiers ?? []) {
+            if (getIdentifierName(spec.local) === "Redacted") {
+              context.report({ node: spec, messageId: "whole" });
+            }
+          }
+        }
+      },
+      ImportExpression(node) {
+        const src = getStringValue(node.source);
+        if (src === "effect/Redacted" || src === "effect") {
+          context.report({ node, messageId: "dynamic" });
+        }
+      },
+      CallExpression(node) {
+        if (getIdentifierName(unwrapExpression(node.callee)) === "require") {
+          const src = getStringValue(node.arguments?.[0]);
+          if (src === "effect/Redacted") {
+            context.report({ node, messageId: "dynamic" });
+          }
+        }
+      },
+      Identifier(node) {
+        const name = getIdentifierName(node);
+        if (name === undefined) return;
+        if (redactedAliases.has(name)) {
+          checkRedactedUsage(node, name);
+          return;
+        }
+        if (effectNamespaces.has(name)) {
+          const { expr, parent } = walkUpWrappers(node);
+          if (
+            parent?.type === "MemberExpression" &&
+            parent.object === expr &&
+            getMemberPropertyName(parent) === "Redacted"
+          ) {
+            checkRedactedUsage(parent, "Redacted");
+          }
+        }
+      },
+    };
+  },
+};

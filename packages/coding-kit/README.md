@@ -20,7 +20,7 @@
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules (~77 kB packed)
 - **One root import** — import every config helper directly from `"coding-kit"`; only `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist as tool-resolved subpaths
 - **100% explicit rule coverage** — completeness-tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 158 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 16 `eslint-plugin-regexp` rules
-- **43 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons, dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *` traps, raw SQL sinks, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib decompression, high-cardinality telemetry keys, React effect/a11y traps, and more
+- **63 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons, dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/append-only/clock/schema-export traps, raw SQL sinks, weak crypto, insecure cookies, sensitive output leaks, homoglyph identifiers, unconditional self-recursion, boolean sort comparators, TanStack Router/Query footguns, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib decompression, deep-module boundaries, Tailwind design-system rules, and more
 - **Reason-enforced exceptions** — `override({ files, rules, reason })` throws at config load if `reason` is missing or shorter than 10 characters
 - **Composable monorepo layers** — mix runtimes (`node`, `workers`, `browser`), UI (`react`, `tanstackStart`), Effect 4 (`effect`), and roles (`service`, `webApp`, `library`, `cli`) per package
 - **Peer version ranges** — never locks you to exact upstream patch releases; install only the optional tools you actually use
@@ -146,7 +146,7 @@ Example monorepo layout:
 
 ## Custom Oxlint Rules 🛡️
 
-43 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Go, gosec), and coding-agent failure modes:
+63 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes:
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
@@ -193,6 +193,26 @@ Example monorepo layout:
 | `coding-kit/no-static-element-id` | React (prod) | Refuse fixed JSX `id="..."` props; use React `useId()` |
 | `coding-kit/no-pending-disabled` | React (prod) | Refuse binding JSX `disabled` to pending/loading state (preserves keyboard focus) |
 | `coding-kit/no-dynamic-member-write` | Browser / React (prod) | Refuse computed `obj[key] = val` assignments outside allowlisted DOM modules |
+| `coding-kit/no-boolean-sort-comparator` | Always | Refuse boolean `.sort((a, b) => a > b)` / `.toSorted()` comparators |
+| `coding-kit/no-confusable-identifiers` | Always | Refuse mixed-script Latin/Cyrillic/Greek homoglyph identifiers |
+| `coding-kit/no-unconditional-self-recursion` | Always | Refuse functions whose unconditional entry path calls itself with no base case |
+| `coding-kit/no-weak-crypto` | Base (prod) | Refuse MD5/SHA-1 hashes, ECB/DES/RC4 ciphers, `createCipher`, and static/zero IVs |
+| `coding-kit/require-secure-cookie-flags` | Backend (prod) | Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers and `setCookie()` calls |
+| `coding-kit/no-sensitive-output` | Backend (prod) | Refuse emitting whole `env`, whole `req`, env secrets, error internals in HTTP responses, or credentials |
+| `coding-kit/use-tanstack-query-stable-client` | React (prod) | Refuse `new QueryClient()` inside React component render bodies |
+| `coding-kit/no-tanstack-query-void-query-fn` | React (prod) | Refuse TanStack Query `queryFn` callbacks returning `undefined` |
+| `coding-kit/throw-route-answers` | TanStack Start (prod) | Require `throw` on TanStack Router `notFound()` and `redirect()` (auto-fixable) |
+| `coding-kit/design-system-footguns` | Web App (prod) | Refuse `transition-all`, `h-screen`/`min-h-screen`, `overflow-x-hidden` (opt-in RTL & z-index) |
+| `coding-kit/no-redacted-value` | Opt-in (Effect) | Restrict `Redacted.value()` / `makeEquivalence()` to configured `allowPaths` adapters |
+| `coding-kit/no-append-only-writes` | Opt-in (Drizzle) | Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables |
+| `coding-kit/database-clock` | Opt-in (Drizzle) | Refuse app `new Date()`, tx-start `now()`, and non-creation `.defaultNow()` on DB writes |
+| `coding-kit/schema-table-exports` | Opt-in (Drizzle) | Restrict DB schema files to exporting Drizzle table/enum/schema/view/relation definitions and types |
+| `coding-kit/deep-module-boundaries` | Opt-in (Architecture) | Import modules only through root entry files; block cross-module test fixtures and `export *` internals |
+| `coding-kit/no-style-assertions` | Opt-in (UI Tests) | Refuse asserting Tailwind classes or CSS rules in UI tests |
+| `coding-kit/no-inline-styles` | Opt-in (Design System) | Allow only `--*` CSS custom properties and `style` passthrough in JSX `style` props |
+| `coding-kit/no-raw-colors` | Opt-in (Design System) | Refuse raw Tailwind palette colors and hex/rgb/hsl/oklch values in favor of semantic tokens |
+| `coding-kit/no-arbitrary-values` | Opt-in (Design System) | Refuse arbitrary Tailwind bracket values (`w-[347px]`) while permitting `var(--*)`/`--spacing()` |
+| `coding-kit/require-openapi-routes` | Opt-in (Hono OpenAPI) | Require `createRoute()` + `c.req.valid()` + `request.body.required: true` on Hono OpenAPI routes |
 
 Opt-in architectural boundary helpers exported from `"coding-kit"`:
 

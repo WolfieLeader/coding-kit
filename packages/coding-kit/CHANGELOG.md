@@ -9,7 +9,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **Reason-enforced config exceptions (K4):** `defineCodingKitConfig()` now requires every entry in `overrides` to come from `override({ files, rules, reason })`, `domainPurity()`, or `boundaries()` (typed as `ReasonedOverride`), and refuses top-level `rules` or custom layer overrides that change a rule configured by `coding-kit`. Migration: wrap raw overrides in `override({ files, rules, reason })` and move kit-rule changes out of `rules` into `override()`.
 
 ### Added
-- **23 new zero-dependency custom Oxlint AST rules** (43 total):
+- **43 new zero-dependency custom Oxlint AST rules** (63 total):
   - `coding-kit/disable-needs-reason` (`base`, always) — requires `-- <reason>` on single-line lint disables, refuses file-wide disables, locks critical security/data-integrity rules against inline suppression, and supports opt-in `disallowNonDirectiveComments`.
   - `coding-kit/no-invisible-characters` (`base`, always) — blocks Trojan Source BiDi controls, Hangul fillers (`U+3164`), zero-width chars, Unicode Tag block, and stacked variation selectors.
   - `coding-kit/no-case-mismatched-compare` (`base`, always) — catches `.toLowerCase()` compared to uppercase literals (and `.toUpperCase()` to lowercase).
@@ -33,6 +33,17 @@ All notable changes to `coding-kit` are documented in this file.
   - `coding-kit/slow-test-reason` (`base`, tests-only) — requires a >=10-char reason on `test.slow()` and disallows `test.setTimeout()`.
   - `coding-kit/safe-telemetry-keys` (`service`/`node`/`workers`/`effect`, prod-only) — blocks high-cardinality/PII keys on metrics and spans.
   - `coding-kit/shutdown-handles-sigterm` (`node` + `service`, prod-only) — requires a `SIGTERM` handler whenever a Node service listens for `SIGINT`.
+  - `coding-kit/no-boolean-sort-comparator` (`base`, always) — rejects boolean `.sort((a, b) => a > b)` / `.toSorted()` comparators.
+  - `coding-kit/no-confusable-identifiers` (`base`, always) — blocks mixed-script Latin/Cyrillic/Greek homoglyph identifiers.
+  - `coding-kit/no-unconditional-self-recursion` (`base`, always) — catches guaranteed infinite self-recursion with no base case.
+  - `coding-kit/no-weak-crypto` (`base`, prod-only) — bans MD5/SHA-1, ECB/DES/RC4, `createCipher`, and static/zero IVs.
+  - `coding-kit/require-secure-cookie-flags` (`service`/`node`/`workers`, prod-only) — requires `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers and `setCookie()`.
+  - `coding-kit/no-sensitive-output` (`service`/`node`/`workers`, prod-only) — blocks emitting whole `env`, whole `req`, env secrets, raw error internals in HTTP responses, or credentials.
+  - `coding-kit/use-tanstack-query-stable-client` (`react`, prod-only) — blocks `new QueryClient()` inside React component render bodies.
+  - `coding-kit/no-tanstack-query-void-query-fn` (`react`, prod-only) — rejects `queryFn` callbacks returning `undefined`.
+  - `coding-kit/throw-route-answers` (`tanstackStart`, prod-only, autofixable) — requires `throw` on TanStack Router `notFound()` and `redirect()`.
+  - `coding-kit/design-system-footguns` (`webApp`, prod-only) — bans `transition-all`, `h-screen`/`min-h-screen`/`max-h-screen`, and `overflow-x-hidden` (with opt-in logical RTL and numeric z-index checks).
+  - 10 configurable opt-in universal rules shipped in `coding-kit/plugin`: `no-redacted-value`, `no-append-only-writes`, `database-clock`, `schema-table-exports`, `deep-module-boundaries`, `no-style-assertions`, `no-inline-styles`, `no-raw-colors`, `no-arbitrary-values`, and `require-openapi-routes`.
 - **Opt-in architectural boundary helpers:** `domainPurity()` and `boundaries()` exported from `"coding-kit"`.
 - **Configurable Effect unstable API allowlist:** `DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS` (`["effect/http", "effect/observability"]`) and `EffectPluginConfigOptions` on `effectPluginConfig()`.
 

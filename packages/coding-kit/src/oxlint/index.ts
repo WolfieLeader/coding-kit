@@ -102,6 +102,9 @@ const KIT_BASE_ALWAYS_RULES: readonly string[] = [
   "coding-kit/no-decimal-file-mode",
   "coding-kit/no-write-only-collection",
   "coding-kit/no-constant-lookup",
+  "coding-kit/no-boolean-sort-comparator",
+  "coding-kit/no-confusable-identifiers",
+  "coding-kit/no-unconditional-self-recursion",
 ];
 
 const KIT_BASE_PROD_ONLY_RULES: readonly string[] = [
@@ -114,6 +117,7 @@ const KIT_BASE_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/bounded-decompress",
   "coding-kit/no-type-predicates",
   "coding-kit/no-unguarded-throwing-builtin",
+  "coding-kit/no-weak-crypto",
 ];
 
 const KIT_BASE_TEST_ONLY_RULES: readonly string[] = [
@@ -135,6 +139,8 @@ const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/safe-telemetry-keys",
   "coding-kit/require-select-columns",
   "coding-kit/fetch-body-consumed",
+  "coding-kit/require-secure-cookie-flags",
+  "coding-kit/no-sensitive-output",
 ];
 
 const KIT_SERVICE_NODE_PROD_ONLY_RULES: readonly string[] = ["coding-kit/shutdown-handles-sigterm"];
@@ -149,8 +155,26 @@ const KIT_REACT_RULES: readonly string[] = ["coding-kit/react-effect-discipline"
 const KIT_REACT_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/no-static-element-id",
   "coding-kit/no-pending-disabled",
+  "coding-kit/use-tanstack-query-stable-client",
+  "coding-kit/no-tanstack-query-void-query-fn",
 ];
+const KIT_TANSTACK_START_PROD_ONLY_RULES: readonly string[] = ["coding-kit/throw-route-answers"];
+const KIT_WEBAPP_PROD_ONLY_RULES: readonly string[] = ["coding-kit/design-system-footguns"];
 const KIT_BROWSER_PROD_ONLY_RULES: readonly string[] = ["coding-kit/no-dynamic-member-write"];
+
+/** Configurable opt-in rules shipped in `coding-kit/plugin` for explicit activation per project. */
+export const OPT_IN_KIT_RULES: readonly string[] = [
+  "coding-kit/no-redacted-value",
+  "coding-kit/no-append-only-writes",
+  "coding-kit/database-clock",
+  "coding-kit/schema-table-exports",
+  "coding-kit/deep-module-boundaries",
+  "coding-kit/no-style-assertions",
+  "coding-kit/no-inline-styles",
+  "coding-kit/no-raw-colors",
+  "coding-kit/no-arbitrary-values",
+  "coding-kit/require-openapi-routes",
+];
 
 const REGEXP_RULES: readonly string[] = [
   "regexp/no-super-linear-backtracking",
@@ -427,6 +451,22 @@ function addKitRulesForLayers(
       rules[name] = "error";
     }
     for (const name of KIT_REACT_PROD_ONLY_RULES) {
+      rules[name] = "error";
+      prodOnlyRules.add(name);
+    }
+  }
+
+  if (layers.has("tanstackStart")) {
+    usesKit = true;
+    for (const name of KIT_TANSTACK_START_PROD_ONLY_RULES) {
+      rules[name] = "error";
+      prodOnlyRules.add(name);
+    }
+  }
+
+  if (layers.has("webApp")) {
+    usesKit = true;
+    for (const name of KIT_WEBAPP_PROD_ONLY_RULES) {
       rules[name] = "error";
       prodOnlyRules.add(name);
     }
