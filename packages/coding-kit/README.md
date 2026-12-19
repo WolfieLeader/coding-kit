@@ -19,7 +19,7 @@
 
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules (~77 kB packed)
 - **One root import** — import every config helper directly from `"coding-kit"`; only `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist as tool-resolved subpaths
-- **100% explicit rule coverage** — completeness-tested against 889 Oxlint rules, 158 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 16 `eslint-plugin-regexp` rules
+- **100% explicit rule coverage** — completeness-tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 158 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 16 `eslint-plugin-regexp` rules
 - **20 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts, plain secret comparisons, dynamic regexes, `JSON.parse() as T` casts, unguarded Drizzle writes, outer `db` inside Drizzle transactions, raw SQL sinks, module state leaks, and more
 - **Reason-enforced exceptions** — `override({ files, rules, reason })` throws at config load if `reason` is missing or shorter than 10 characters
 - **Composable monorepo layers** — mix runtimes (`node`, `workers`, `browser`), UI (`react`, `tanstackStart`), styles (`effect`, `plain`), and roles (`service`, `webApp`, `library`, `cli`) per package

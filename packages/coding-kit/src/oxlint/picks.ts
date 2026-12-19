@@ -45,6 +45,7 @@ export const picks: readonly PickSpec[] = [
       "typeorm",
       "sequelize",
       "mikro-orm",
+      "mikro-orm",
       "@mikro-orm/core",
       "knex",
       "kysely",
@@ -59,6 +60,7 @@ export const picks: readonly PickSpec[] = [
       "@prisma/client",
       "typeorm",
       "sequelize",
+      "mikro-orm",
       "@mikro-orm/core",
       "knex",
       "kysely",
@@ -108,7 +110,7 @@ export const picks: readonly PickSpec[] = [
     use: "Vitest",
     why: "One runner per project; oxlint's vitest rules, `@effect/vitest` and the Workers pool all plug into Vitest.",
     packages: ["jest", "@jest/globals", "ts-jest", "mocha", "ava", "jasmine", "tap", "uvu"],
-    imports: ["jest", "@jest/globals", "mocha", "ava", "jasmine", "tap", "uvu", "node:test"],
+    imports: ["jest", "@jest/globals", "ts-jest", "mocha", "ava", "jasmine", "tap", "uvu", "node:test"],
   },
   {
     id: "react-data",
@@ -162,6 +164,7 @@ export const picks: readonly PickSpec[] = [
     why: "TanStack Start is a Vite plugin and needs Vite 8, and React Compiler runs through Vite's Babel plugin.",
     layers: ["web-app"],
     packages: ["webpack", "parcel", "@rsbuild/core", "@rspack/core"],
+    imports: ["webpack", "parcel", "@rsbuild/core", "@rspack/core"],
   },
   {
     id: "valkey",

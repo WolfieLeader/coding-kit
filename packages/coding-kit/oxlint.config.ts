@@ -1,0 +1,37 @@
+import { defineCodingKitConfig, override } from "./src/index.ts";
+
+export default defineCodingKitConfig({
+  layers: ["node", "plain", "library"],
+  pluginSpecifier: "./src/plugin/index.ts",
+  ignorePatterns: ["dist/**", "test/**"],
+  overrides: [
+    override({
+      files: ["src/tsconfig/local-time.d.ts"],
+      rules: {
+        "typescript/method-signature-style": "off",
+      },
+      reason: "Declaration merging into lib.es5 Date/DateConstructor requires method signature syntax.",
+    }),
+    override({
+      files: ["src/oxlint/index.ts"],
+      rules: {
+        "eslint/complexity": "off",
+      },
+      reason: "buildConfigForLayers and defineCodingKitConfig assemble all config sections in one linear pass.",
+    }),
+    override({
+      files: ["src/plugin/rules/structured-logs.ts", "src/plugin/rules/no-plain-secret-compare.ts"],
+      rules: {
+        "eslint/no-template-curly-in-string": "off",
+      },
+      reason: "Rule message templates intentionally document literal `${...}` placeholder syntax in diagnostics.",
+    }),
+    override({
+      files: ["src/oxlint/decisions.ts", "src/oxlint/effect-diagnostics.ts", "src/stylelint/decisions.ts"],
+      rules: {
+        "eslint/no-template-curly-in-string": "off",
+      },
+      reason: "Decision rationale strings describe literal template-string syntax examples.",
+    }),
+  ],
+});

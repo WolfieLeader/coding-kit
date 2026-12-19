@@ -62,76 +62,51 @@ function isVoidDiscardOnly(statements: readonly AstNode[], names: ReadonlySet<st
   return argName !== undefined && names.has(argName);
 }
 
+const FUNCTION_NODE_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
+
+function subtractShadowedNames(node: AstNode, names: ReadonlySet<string>, parent?: AstNode): ReadonlySet<string> {
+  const shadowed = new Set<string>();
+  if (FUNCTION_NODE_TYPES.has(node.type)) {
+    for (const param of node.params ?? []) {
+      collectPatternIdentifiers(param, shadowed);
+    }
+  } else if (node.type === "CatchClause" && parent !== undefined) {
+    collectPatternIdentifiers(node.param, shadowed);
+  }
+  if (shadowed.size === 0) return names;
+  const remaining = new Set<string>();
+  for (const n of names) {
+    if (!shadowed.has(n)) remaining.add(n);
+  }
+  return remaining;
+}
+
 function hasReferenceToAny(
   node: AstNode | null | undefined,
   names: ReadonlySet<string>,
   parent?: AstNode,
   key = "",
 ): boolean {
-  if (node === null || node === undefined) return false;
-  if (isTypeOnlyNode(node.type)) return false;
+  if (node === null || node === undefined || isTypeOnlyNode(node.type)) return false;
 
   if (node.type === "Identifier" && typeof node.name === "string") {
-    if (names.has(node.name) && !isNonReferenceIdentifier(node, parent, key)) {
-      return true;
-    }
-    return false;
+    return names.has(node.name) && !isNonReferenceIdentifier(node, parent, key);
   }
 
-  // Respect nested shadowing for functions and nested catch clauses.
-  let activeNames = names;
-  if (
-    node.type === "FunctionDeclaration" ||
-    node.type === "FunctionExpression" ||
-    node.type === "ArrowFunctionExpression"
-  ) {
-    const shadowed = new Set<string>();
-    for (const param of node.params ?? []) {
-      collectPatternIdentifiers(param, shadowed);
-    }
-    if (shadowed.size > 0) {
-      const remaining = new Set<string>();
-      for (const n of names) {
-        if (!shadowed.has(n)) remaining.add(n);
-      }
-      if (remaining.size === 0) return false;
-      activeNames = remaining;
-    }
-  } else if (node.type === "CatchClause" && parent !== undefined) {
-    const shadowed = new Set<string>();
-    collectPatternIdentifiers(node.param, shadowed);
-    if (shadowed.size > 0) {
-      const remaining = new Set<string>();
-      for (const n of names) {
-        if (!shadowed.has(n)) remaining.add(n);
-      }
-      if (remaining.size === 0) return false;
-      activeNames = remaining;
-    }
-  }
+  const activeNames = subtractShadowedNames(node, names, parent);
+  if (activeNames.size === 0) return false;
 
+  const isFn = FUNCTION_NODE_TYPES.has(node.type);
   for (const [childKey, value] of Object.entries(node)) {
     if (SKIP_KEYS.has(childKey) || value === null || value === undefined) continue;
-    if (
-      (node.type === "FunctionDeclaration" ||
-        node.type === "FunctionExpression" ||
-        node.type === "ArrowFunctionExpression") &&
-      childKey === "params"
-    ) {
-      continue;
-    }
-    if (node.type === "CatchClause" && childKey === "param") continue;
+    if ((isFn && childKey === "params") || (node.type === "CatchClause" && childKey === "param")) continue;
 
     if (Array.isArray(value)) {
-      for (const item of value) {
-        if (isAstNode(item) && hasReferenceToAny(item, activeNames, node, childKey)) {
-          return true;
-        }
-      }
-    } else if (isAstNode(value)) {
-      if (hasReferenceToAny(value, activeNames, node, childKey)) {
+      if (value.some((item) => isAstNode(item) && hasReferenceToAny(item, activeNames, node, childKey))) {
         return true;
       }
+    } else if (isAstNode(value) && hasReferenceToAny(value, activeNames, node, childKey)) {
+      return true;
     }
   }
 

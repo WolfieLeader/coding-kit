@@ -8,6 +8,47 @@ import {
 } from "../ast.ts";
 
 const MUTABLE_COLLECTIONS = new Set(["Map", "Set", "WeakMap", "WeakSet"]);
+const COLLECTION_MUTATORS = new Set(["add", "set", "delete", "clear"]);
+
+function isReadonlyLookupCollection(
+  declarator: AstNode,
+  init: AstNode,
+  context: {
+    readonly sourceCode: {
+      getDeclaredVariables?: (
+        node: AstNode,
+      ) => readonly { readonly references: readonly { readonly identifier: AstNode; readonly init?: boolean }[] }[];
+    };
+  },
+): boolean {
+  // Empty `new Set()` / `new Map()` at module scope has no static entries and only exists to be mutated.
+  const firstArg = init.arguments?.[0];
+  if (firstArg === undefined) return false;
+
+  // Exported collections can be mutated by importers outside this file.
+  const decl = declarator.parent;
+  if (decl?.parent?.type === "ExportNamedDeclaration") return false;
+
+  // If the runtime supports scope analysis, confirm no reference calls add/set/delete/clear.
+  if (typeof context.sourceCode.getDeclaredVariables === "function") {
+    const vars = context.sourceCode.getDeclaredVariables(declarator);
+    for (const v of vars) {
+      for (const ref of v.references) {
+        if (ref.init) continue;
+        const parent = ref.identifier.parent;
+        if (parent?.type === "MemberExpression" && parent.object === ref.identifier) {
+          const prop = getMemberPropertyName(parent);
+          if (prop !== undefined && COLLECTION_MUTATORS.has(prop)) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  return false;
+}
 
 function isModuleScopeDeclaration(node: AstNode): boolean {
   const parent = node.parent;
@@ -47,7 +88,10 @@ function isExplicitlyImmutable(node: AstNode | null | undefined): boolean {
   return false;
 }
 
-function declaratorLabel(id: AstNode | null | undefined, sourceCode: { getText(n?: AstNode): string }): string {
+function declaratorLabel(
+  id: AstNode | null | undefined,
+  sourceCode: { readonly getText: (n?: AstNode) => string },
+): string {
   const name = getIdentifierName(id);
   if (name !== undefined) return name;
   return id !== null && id !== undefined ? sourceCode.getText(id) : "<binding>";
@@ -104,11 +148,13 @@ export const noModuleState: RuleModule = {
           if (init.type === "NewExpression") {
             const ctor = getIdentifierName(unwrapExpression(init.callee));
             if (ctor !== undefined && MUTABLE_COLLECTIONS.has(ctor)) {
-              context.report({
-                node: declarator,
-                messageId: "mutableCollection",
-                data: { collection: ctor, name },
-              });
+              if (!isReadonlyLookupCollection(declarator, init, context)) {
+                context.report({
+                  node: declarator,
+                  messageId: "mutableCollection",
+                  data: { collection: ctor, name },
+                });
+              }
             }
             continue;
           }

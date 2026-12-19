@@ -58,9 +58,24 @@ export const structuredLogs: RuleModule = {
       interpolatedLog:
         "Do not interpolate variables into log messages; pass structured fields as an object and a static message string (e.g., logger.info({ id }, 'user loaded')).",
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: {
+          allowConsole: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
+    const firstOpt = context.options?.[0];
+    const allowConsole =
+      typeof firstOpt === "object" &&
+      firstOpt !== null &&
+      "allowConsole" in firstOpt &&
+      (firstOpt as { readonly allowConsole?: unknown }).allowConsole === true;
+
     return {
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
@@ -69,7 +84,7 @@ export const structuredLogs: RuleModule = {
         const method = getMemberPropertyName(callee);
         if (method === undefined) return;
 
-        if (isGlobalOrBareIdentifier(callee.object, "console") && CONSOLE_METHODS.has(method)) {
+        if (!allowConsole && isGlobalOrBareIdentifier(callee.object, "console") && CONSOLE_METHODS.has(method)) {
           context.report({ node, messageId: "noConsole", data: { method } });
           return;
         }

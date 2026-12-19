@@ -113,16 +113,22 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     );
 
     const result = runOxlint(configPath, badFile);
-    const reportedCodes = new Set(result.diagnostics.map((d) => d.code));
-
-    for (const ruleName of Object.keys(codingKitRules)) {
-      expect(
-        reportedCodes.has(`coding-kit(${ruleName})`) || reportedCodes.has(`coding-kit/${ruleName}`),
-        `Expected rule ${ruleName} in ${[...reportedCodes].join(", ")}`,
-      ).toBe(true);
+    const counts = new Map<string, number>();
+    for (const diag of result.diagnostics) {
+      const normalized = diag.code.replace(/^coding-kit\((.+)\)$/, "coding-kit/$1");
+      counts.set(normalized, (counts.get(normalized) ?? 0) + 1);
+      expect(diag.message.length, `Diagnostic for ${normalized} must have a non-empty message`).toBeGreaterThan(20);
     }
 
-    expect(result.diagnostics.length).toBeGreaterThanOrEqual(20);
+    const expectedCounts: Record<string, number> = {};
+    for (const ruleName of Object.keys(codingKitRules)) {
+      // structured-logs intentionally fires twice in violations.tsx (raw console.log + interpolated logger.info).
+      expectedCounts[`coding-kit/${ruleName}`] = ruleName === "structured-logs" ? 2 : 1;
+    }
+
+    expect(Object.fromEntries([...counts.entries()].sort())).toEqual(
+      Object.fromEntries(Object.entries(expectedCounts).sort()),
+    );
   });
 
   it("reports zero false positives on clean code using safe patterns for all 20 rules", () => {
@@ -135,9 +141,12 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'export const ISO_DATE = "2026-01-01T10:00:00Z";',
         "export const DEFAULT_CONFIG = { retries: 3, timeoutMs: 5000 };",
         "export const EMPTY_TAGS = [] as const;",
+        'const ALLOWED_ROLES = new Set(["admin", "member"]);',
         'export const SAFE_RE = new RegExp("^[a-z]+$", "i");',
         "",
-        "export async function runClean(db: any, users: any, eq: any, c: any, sql: any, Effect: any, logger: any, expect: any, useEffect: any, safeRedirectUrl: any, nextUrl: string, id: string) {",
+        "export async function runClean(db: any, users: any, eq: any, c: any, sql: any, Effect: any, logger: any, expect: any, useEffect: any, safeRedirectUrl: any, test: any, nextUrl: string, id: string) {",
+        '  if (!ALLOWED_ROLES.has("admin")) return null;',
+        "  test.setTimeout(15_000);",
         "  expect(formatInvoice(100)).toBe('$1.00');",
         "  await fetch('/api/health', { signal: AbortSignal.timeout(5000) });",
         "  const maxTokens = 4096;",

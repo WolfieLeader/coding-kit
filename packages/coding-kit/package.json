@@ -89,11 +89,11 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsrs --noEmit -p tsconfig.json",
-    "lint": "oxlint --type-aware",
+    "lint": "oxlint --type-aware -c oxlint.config.ts src",
     "fmt:check": "oxfmt --check src test",
     "fmt": "oxfmt --write src test",
     "check:pkg": "publint --strict && node -e 'import { execFileSync } from \"node:child_process\"; import { rmSync } from \"node:fs\"; const tgz = execFileSync(\"pnpm\", [\"pack\", \"--pack-destination\", \"/tmp\"], { encoding: \"utf8\" }).trim().split(\"\\n\").pop(); try { execFileSync(\"attw\", [tgz, \"--profile\", \"esm-only\"], { stdio: \"inherit\" }); } finally { rmSync(tgz, { force: true }); }'",
-    "check": "pnpm run typecheck && pnpm run fmt:check && pnpm run build && pnpm run check:pkg",
+    "check": "pnpm run typecheck && pnpm run fmt:check && pnpm run build && pnpm run lint && pnpm run check:pkg",
     "test": "vitest run"
   }
 }

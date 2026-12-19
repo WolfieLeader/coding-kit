@@ -2,8 +2,11 @@ import type {
   DecisionLayerName,
   EffectDiagnosticDecision,
   EffectLanguageServicePluginConfig,
+  EffectPluginConfigOptions,
   CodingKitLayerName,
 } from "./types.ts";
+
+export const DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS: readonly string[] = ["effect/http", "effect/observability"];
 
 export const effectDiagnostics: Readonly<Record<string, EffectDiagnosticDecision>> = {
   abortControllerInEffect: {
@@ -200,7 +203,8 @@ export const effectDiagnostics: Readonly<Record<string, EffectDiagnosticDecision
     off: "Code outside Effect, such as the entry point or a framework handler, runs before or without the Effect runtime; the `InEffect` variant covers Effect code.",
   },
   globalFetchInEffect: {
-    off: "The HTTP client pick is open, and `fetch` is one of its candidates.",
+    on: ["effect"],
+    why: "Effect code should call outbound HTTP through `HttpClient` (`effect/http`) so requests automatically inherit fiber interruption, deadlines, tracing, and test layers.",
   },
   globalJson: {
     off: "Code outside Effect, such as the entry point or a framework handler, runs before or without the Effect runtime; the `InEffect` variant covers Effect code.",
@@ -522,7 +526,8 @@ export const effectDiagnostics: Readonly<Record<string, EffectDiagnosticDecision
     off: "`typescript/no-unsafe-type-assertion` reports every narrowing assertion, these included.",
   },
   unstableApiUsage: {
-    off: "Effect 4 marks its HTTP, RPC and SQL modules unstable, and the Effect style uses them; `effect` is pinned exactly, so an unstable API changes only on a reviewed bump.",
+    on: ["effect"],
+    why: "Guard against accidentally importing experimental Effect 4 modules you did not opt into (such as `effect/ui` or `effect/sql`); approve specific subdirs (default `effect/http`, `effect/observability`) via `allowedUnstableApis`.",
   },
   yieldInCallArgument: {
     off: "Taste: another spelling of the same program, with no bug behind it.",
@@ -538,6 +543,7 @@ function normalizeLayer(layer: CodingKitLayerName | DecisionLayerName): Decision
 
 export function effectPluginConfig(
   layers: readonly (CodingKitLayerName | DecisionLayerName)[] = ["effect"],
+  options: EffectPluginConfigOptions = {},
 ): EffectLanguageServicePluginConfig {
   const active = new Set<DecisionLayerName>();
   for (const layer of layers) {
@@ -558,6 +564,7 @@ export function effectPluginConfig(
   return {
     name: "@effect/language-service",
     diagnosticSeverity,
+    allowedUnstableApis: [...(options.allowedUnstableApis ?? DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS)],
     ignoreEffectErrorsInTscExitCode: false,
     ignoreEffectWarningsInTscExitCode: false,
     ignoreEffectSuggestionsInTscExitCode: false,

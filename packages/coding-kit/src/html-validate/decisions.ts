@@ -346,7 +346,8 @@ export const htmlValidateDecisions: Readonly<Record<string, HtmlValidateRuleDeci
     off: "It reports every custom element until the project writes element metadata for it.",
   },
   "no-unused-disable": {
-    off: "Inline html-validate directive comments are disallowed by project policy; use htmlValidateConfig({ exceptions }) with a written reason instead.",
+    on: ["base"],
+    why: "An inline html-validate disable comment that no longer suppresses any finding is stale suppression debt and must be removed.",
   },
   "no-utf8-bom": {
     off: "Browsers read a UTF-8 byte order mark as the encoding and render the page the same.",

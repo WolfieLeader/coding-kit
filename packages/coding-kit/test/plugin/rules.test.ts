@@ -128,6 +128,7 @@ tsTester.run("require-fetch-deadline", getRule("require-fetch-deadline"), {
     "fetch(new Request(url, { signal: AbortSignal.timeout(3000) }));",
     'cache.fetch("key");',
     "db.fetch(query);",
+    "function load(fetch: (u: string) => Promise<void>) { return fetch(url); }",
   ],
   invalid: [
     {
@@ -148,6 +149,18 @@ tsTester.run("require-fetch-deadline", getRule("require-fetch-deadline"), {
     },
     {
       code: "fetch(url, undefined);",
+      errors: [{ messageId: "missingSignal" }],
+    },
+    {
+      code: "fetch(url, { signal: null });",
+      errors: [{ messageId: "missingSignal" }],
+    },
+    {
+      code: "fetch(url, { signal: undefined });",
+      errors: [{ messageId: "missingSignal" }],
+    },
+    {
+      code: "fetch(url, { ...init, signal: null });",
       errors: [{ messageId: "missingSignal" }],
     },
   ],
@@ -290,6 +303,9 @@ tsTester.run("no-real-time-wait-in-tests", getRule("no-real-time-wait-in-tests")
     'await TestClock.adjust("5 seconds");',
     'await page.waitForSelector("[data-ready]");',
     "await expect.poll(() => status).toBe('ready');",
+    "test.setTimeout(15_000);",
+    "socket.setTimeout(5_000);",
+    "function custom(setTimeout: (n: number) => void) { setTimeout(10); }",
   ],
   invalid: [
     {
@@ -310,6 +326,14 @@ tsTester.run("no-real-time-wait-in-tests", getRule("no-real-time-wait-in-tests")
     },
     {
       code: "globalThis.setTimeout(cb, 10);",
+      errors: [{ messageId: "realTimeWait", data: { name: "setTimeout" } }],
+    },
+    {
+      code: 'import { setTimeout as delay } from "node:timers/promises"; await delay(100);',
+      errors: [{ messageId: "realTimeWait", data: { name: "setTimeout" } }],
+    },
+    {
+      code: 'import * as timers from "node:timers/promises"; await timers.setTimeout(100);',
       errors: [{ messageId: "realTimeWait", data: { name: "setTimeout" } }],
     },
   ],

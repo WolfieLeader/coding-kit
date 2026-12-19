@@ -70,20 +70,49 @@ export interface AstNode {
   readonly label?: AstNode | null;
 }
 
+export interface AstComment {
+  readonly type: "Line" | "Block";
+  readonly value: string;
+  readonly range: [number, number];
+  readonly loc?: AstSourceLocation | null;
+}
+
+export interface ScopeReference {
+  readonly identifier: AstNode;
+  readonly init?: boolean;
+  readonly isWrite?: () => boolean;
+}
+
+export interface ScopeVariable {
+  readonly name: string;
+  readonly defs?: readonly { readonly node?: AstNode }[];
+  readonly references: readonly ScopeReference[];
+}
+
+export interface AstScope {
+  readonly upper?: AstScope | null;
+  readonly variables: readonly ScopeVariable[];
+}
+
 export interface RuleSourceCode {
-  getText(node?: AstNode): string;
+  readonly text?: string;
+  readonly getText: (node?: AstNode) => string;
+  readonly getAllComments?: () => readonly AstComment[];
+  readonly getDeclaredVariables?: (node: AstNode) => readonly ScopeVariable[];
+  readonly getScope?: (node: AstNode) => AstScope | null | undefined;
 }
 
 export interface RuleReportDescriptor {
-  readonly node: AstNode;
+  readonly node: AstNode | AstComment;
   readonly messageId: string;
   readonly data?: Record<string, string>;
 }
 
 export interface RuleContext {
   readonly filename?: string;
+  readonly options?: readonly unknown[];
   readonly sourceCode: RuleSourceCode;
-  report(descriptor: RuleReportDescriptor): void;
+  readonly report: (descriptor: RuleReportDescriptor) => void;
 }
 
 export interface RuleDocs {
@@ -96,14 +125,14 @@ export interface RuleMeta {
   readonly type: "problem" | "suggestion" | "layout";
   readonly docs: RuleDocs;
   readonly messages: Readonly<Record<string, string>>;
-  readonly schema: readonly [];
+  readonly schema: readonly Record<string, unknown>[];
 }
 
 export type RuleVisitor = Record<string, ((node: AstNode) => void) | undefined>;
 
 export interface RuleModule {
   readonly meta: RuleMeta;
-  create(context: RuleContext): RuleVisitor;
+  readonly create: (context: RuleContext) => RuleVisitor;
 }
 
 export interface CodingKitPlugin {
@@ -204,6 +233,71 @@ export function getRootIdentifierName(node: AstNode | null | undefined): string 
 
 const GLOBAL_RECEIVERS = new Set(["globalThis", "window", "self"]);
 
+/** Walk a Pattern (Identifier, AssignmentPattern, RestElement, Object/ArrayPattern) for bound names. */
+export function patternContainsName(pattern: AstNode | null | undefined, target: string): boolean {
+  if (pattern === null || pattern === undefined) return false;
+  if (pattern.type === "Identifier") return pattern.name === target;
+  if (pattern.type === "AssignmentPattern") return patternContainsName(pattern.left, target);
+  if (pattern.type === "RestElement") return patternContainsName(pattern.argument, target);
+  if (pattern.type === "ArrayPattern") {
+    return (pattern.elements ?? []).some((el) => patternContainsName(el, target));
+  }
+  if (pattern.type === "ObjectPattern") {
+    return (pattern.properties ?? []).some((prop) =>
+      prop.type === "RestElement"
+        ? patternContainsName(prop.argument, target)
+        : isAstNode(prop.value) && patternContainsName(prop.value, target),
+    );
+  }
+  return false;
+}
+
+function statementDeclaresName(stmt: AstNode, name: string): boolean {
+  if (stmt.type === "VariableDeclaration") {
+    return (stmt.declarations ?? []).some((decl) => patternContainsName(decl.id, name));
+  }
+  if (stmt.type === "FunctionDeclaration" || stmt.type === "ClassDeclaration") {
+    return getIdentifierName(stmt.id) === name;
+  }
+  if (stmt.type === "ImportDeclaration") {
+    return (stmt.specifiers ?? []).some((spec) => getIdentifierName(spec.local) === name);
+  }
+  return false;
+}
+
+/**
+ * True when an identifier name is lexically declared in an enclosing scope (parameter, local
+ * variable, function/class declaration, or import) rather than referring to a global binding.
+ */
+export function isShadowedIdentifier(context: RuleContext, node: AstNode, name: string): boolean {
+  if (typeof context.sourceCode.getScope === "function") {
+    let scope = context.sourceCode.getScope(node);
+    while (scope !== null && scope !== undefined) {
+      if (scope.variables.some((v) => v.name === name && (v.defs?.length ?? 0) > 0)) {
+        return true;
+      }
+      scope = scope.upper;
+    }
+    return false;
+  }
+
+  for (let cur = node.parent; cur !== null && cur !== undefined; cur = cur.parent) {
+    if (
+      cur.type === "FunctionDeclaration" ||
+      cur.type === "FunctionExpression" ||
+      cur.type === "ArrowFunctionExpression"
+    ) {
+      if (getIdentifierName(cur.id) === name) return true;
+      if ((cur.params ?? []).some((param) => patternContainsName(param, name))) return true;
+    } else if (cur.type === "CatchClause") {
+      if (patternContainsName(cur.param, name)) return true;
+    } else if (cur.type === "BlockStatement" || cur.type === "Program") {
+      if (getBlockStatements(cur).some((stmt) => statementDeclaresName(stmt, name))) return true;
+    }
+  }
+  return false;
+}
+
 /** True when node is `<name>` or `globalThis.<name>` / `window.<name>` / `self.<name>`. */
 export function isGlobalOrBareIdentifier(node: AstNode | null | undefined, expected: string): boolean {
   const target = unwrapExpression(node);
@@ -299,12 +393,7 @@ export function collectPatternIdentifiers(pattern: AstNode | null | undefined, o
 }
 
 export function isAstNode(value: unknown): value is AstNode {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "type" in value &&
-    typeof (value as { type: unknown }).type === "string"
-  );
+  return typeof value === "object" && value !== null && "type" in value && typeof value.type === "string";
 }
 
 const SKIP_WALK_KEYS = new Set(["parent", "loc", "range", "start", "end", "tokens", "comments"]);
@@ -331,6 +420,9 @@ export function walkAst(root: AstNode | null | undefined, visit: (node: AstNode)
 /** Return the statement array of a BlockStatement or Program. */
 export function getBlockStatements(node: AstNode | null | undefined): readonly AstNode[] {
   if (node === null || node === undefined) return [];
-  if (Array.isArray(node.body)) return node.body;
+  const body = node.body;
+  if (body !== null && body !== undefined && !("type" in body)) {
+    return body;
+  }
   return [];
 }

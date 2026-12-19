@@ -48,12 +48,12 @@ function hasCleanupOrExternalSideEffect(callback: AstNode): boolean {
   const body = callback.body;
   if (!isAstNode(body)) return false;
 
-  let found = false;
+  const found = { value: false };
 
   // Check direct return statements (cleanup functions) without descending into nested functions.
   if (body.type === "BlockStatement") {
     walkAst(body, (current) => {
-      if (found) return false;
+      if (found.value) return false;
       if (
         current !== body &&
         (current.type === "ArrowFunctionExpression" ||
@@ -63,34 +63,34 @@ function hasCleanupOrExternalSideEffect(callback: AstNode): boolean {
         return false;
       }
       if (current.type === "ReturnStatement" && current.argument !== null && current.argument !== undefined) {
-        found = true;
+        found.value = true;
         return false;
       }
       return undefined;
     });
   }
 
-  if (found) return true;
+  if (found.value) return true;
 
   // Check for async work, subscriptions, timers, observers, or network calls anywhere in effect.
   walkAst(body, (current) => {
-    if (found) return false;
+    if (found.value) return false;
     if (current.type === "AwaitExpression" || current.type === "ImportExpression") {
-      found = true;
+      found.value = true;
       return false;
     }
     if (current.type === "CallExpression" || current.type === "NewExpression") {
       const callee = unwrapExpression(current.callee);
       const name = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
       if (name !== undefined && ASYNC_OR_SUBSCRIPTION_NAMES.has(name)) {
-        found = true;
+        found.value = true;
         return false;
       }
     }
     return undefined;
   });
 
-  return found;
+  return found.value;
 }
 
 function findUnconditionalSetterCall(callback: AstNode): { node: AstNode; name: string } | undefined {

@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { htmlValidateDecisions } from "../src/html-validate/decisions.ts";
 import { oxlintDecisions, pendingOxlintPlugins } from "../src/oxlint/decisions.ts";
 import { effectDiagnostics } from "../src/oxlint/effect-diagnostics.ts";
-import { regexp } from "../src/oxlint/index.ts";
+import { picks, regexp } from "../src/oxlint/index.ts";
 import type { OxlintPluginKey } from "../src/oxlint/types.ts";
 import { baselineDecisions, stylelintDecisions } from "../src/stylelint/decisions.ts";
 
@@ -181,5 +181,21 @@ describe("upstream rule completeness", () => {
 
     expect(configured.length).toBeGreaterThan(0);
     expect(unknown, "unknown eslint-plugin-regexp rules").toEqual([]);
+  });
+
+  it("enforces every pick.packages entry via pick.imports", () => {
+    const unenforced: string[] = [];
+    for (const pick of picks) {
+      const imports = pick.imports ?? [];
+      for (const pkg of pick.packages ?? []) {
+        const covered = imports.some((spec) =>
+          spec.endsWith("/*") ? pkg.startsWith(spec.slice(0, -1)) : spec === pkg,
+        );
+        if (!covered) {
+          unenforced.push(`${pick.id}:${pkg}`);
+        }
+      }
+    }
+    expect(unenforced, "pick.packages entries missing from pick.imports").toEqual([]);
   });
 });

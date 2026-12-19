@@ -1,21 +1,41 @@
 import {
   getIdentifierName,
-  getObjectProperty,
-  hasSpreadElement,
+  getPropertyName,
+  isAstNode,
   isGlobalOrBareIdentifier,
+  isShadowedIdentifier,
   isUndefinedNode,
   unwrapExpression,
   type AstNode,
   type RuleModule,
 } from "../ast.ts";
 
-function optionsHaveSignalOrSpread(node: AstNode | undefined): "present" | "missing" | "unknown" {
+function isNullishNode(node: AstNode | null | undefined): boolean {
   const target = unwrapExpression(node);
-  if (target === undefined || isUndefinedNode(target)) return "missing";
-  if (target.type === "Literal" && target.value === null) return "missing";
+  if (target === undefined) return true;
+  if (isUndefinedNode(target)) return true;
+  return target.type === "Literal" && target.value === null;
+}
+
+function optionsSignalStatus(node: AstNode | undefined): "present" | "missing" | "unknown" {
+  const target = unwrapExpression(node);
+  if (target === undefined || isNullishNode(target)) return "missing";
   if (target.type !== "ObjectExpression") return "unknown";
-  if (hasSpreadElement(target)) return "present";
-  return getObjectProperty(target, "signal") !== undefined ? "present" : "missing";
+
+  // Walk properties in source order so `{ ...opts, signal: null }` stays missing
+  // while `{ signal: null, ...opts }` treats the later spread as unknown/present.
+  let status: "present" | "missing" = "missing";
+  for (const prop of target.properties ?? []) {
+    if (prop.type === "SpreadElement") {
+      status = "present";
+      continue;
+    }
+    if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "signal") {
+      const value = isAstNode(prop.value) ? prop.value : undefined;
+      status = isNullishNode(value) ? "missing" : "present";
+    }
+  }
+  return status;
 }
 
 function isRequestWithSignal(node: AstNode | undefined): boolean {
@@ -23,7 +43,7 @@ function isRequestWithSignal(node: AstNode | undefined): boolean {
   if (target?.type !== "NewExpression") return false;
   if (getIdentifierName(unwrapExpression(target.callee)) !== "Request") return false;
   const initArg = target.arguments?.[1];
-  return optionsHaveSignalOrSpread(initArg) !== "missing";
+  return optionsSignalStatus(initArg) !== "missing";
 }
 
 export const requireFetchDeadline: RuleModule = {
@@ -42,6 +62,10 @@ export const requireFetchDeadline: RuleModule = {
     return {
       CallExpression(node) {
         if (!isGlobalOrBareIdentifier(node.callee, "fetch")) return;
+        const callee = unwrapExpression(node.callee);
+        if (callee?.type === "Identifier" && isShadowedIdentifier(context, callee, "fetch")) {
+          return;
+        }
         const args = node.arguments ?? [];
         if (args.length === 0) return;
 
@@ -51,7 +75,7 @@ export const requireFetchDeadline: RuleModule = {
           return;
         }
 
-        const status = optionsHaveSignalOrSpread(args[1]);
+        const status = optionsSignalStatus(args[1]);
         if (status === "missing") {
           context.report({ node, messageId: "missingSignal" });
         }

@@ -58,17 +58,21 @@ const CSS_MODULE_OVERRIDE_OPTIONS: Readonly<Record<string, Readonly<Record<strin
   },
 };
 
+function cloneOptionValue(value: unknown): unknown {
+  return Array.isArray(value) ? Array.from<unknown>(value) : value;
+}
+
 function mergeOptionValue(existing: unknown, addition: unknown): unknown {
   if (Array.isArray(addition)) {
-    const base = Array.isArray(existing) ? existing : [];
-    return [...base, ...addition];
+    const base = Array.isArray(existing) ? Array.from<unknown>(existing) : [];
+    return [...base, ...Array.from<unknown>(addition)];
   }
   if (addition !== null && typeof addition === "object" && !Array.isArray(addition)) {
     const base =
       existing !== null && typeof existing === "object" && !Array.isArray(existing)
-        ? (existing as Record<string, unknown>)
+        ? Object.fromEntries(Object.entries(existing))
         : {};
-    return { ...base, ...(addition as Record<string, unknown>) };
+    return { ...base, ...Object.fromEntries(Object.entries(addition)) };
   }
   return addition;
 }
@@ -81,7 +85,7 @@ function buildRuleOptions(
   const opts: Record<string, unknown> = {};
   if (decision.options !== undefined) {
     for (const [key, entry] of Object.entries(decision.options)) {
-      opts[key] = Array.isArray(entry.value) ? [...entry.value] : entry.value;
+      opts[key] = cloneOptionValue(entry.value);
     }
   }
   if (tailwind) {
@@ -150,7 +154,7 @@ export function stylelintConfig(options: StylelintConfigOptions = {}): Stylelint
 
   const overrides: NonNullable<StylelintConfig["overrides"]> = [];
 
-  const cssModuleRules: Record<string, unknown> = {};
+  const cssModuleRules: NonNullable<StylelintConfig["rules"]> = {};
   for (const [ruleName, additions] of Object.entries(CSS_MODULE_OVERRIDE_OPTIONS)) {
     const decision = enabled.get(ruleName);
     if (decision === undefined) continue;
@@ -163,7 +167,7 @@ export function stylelintConfig(options: StylelintConfigOptions = {}): Stylelint
   if (Object.keys(cssModuleRules).length > 0) {
     overrides.push({
       files: ["**/*.module.css"],
-      rules: cssModuleRules as NonNullable<StylelintConfig["rules"]>,
+      rules: cssModuleRules,
     });
   }
 
@@ -187,7 +191,11 @@ export function stylelintConfig(options: StylelintConfigOptions = {}): Stylelint
 
   const config: StylelintConfig = {
     plugins: [BASELINE_PLUGIN],
-    rules: rules as NonNullable<StylelintConfig["rules"]>,
+    rules,
+    reportNeedlessDisables: true,
+    reportInvalidScopeDisables: true,
+    reportDescriptionlessDisables: true,
+    reportUnscopedDisables: true,
   };
 
   if (options.ignoreFiles !== undefined && options.ignoreFiles.length > 0) {

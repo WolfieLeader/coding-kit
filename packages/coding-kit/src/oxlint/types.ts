@@ -112,11 +112,21 @@ export type EffectDiagnosticDecision = EnabledEffectDiagnostic | DisabledEffectD
 export interface EffectLanguageServicePluginConfig {
   readonly name: "@effect/language-service";
   readonly diagnosticSeverity: Readonly<Record<string, "error" | "off">>;
+  readonly allowedUnstableApis?: readonly string[];
   readonly ignoreEffectErrorsInTscExitCode: false;
   readonly ignoreEffectWarningsInTscExitCode: false;
   readonly ignoreEffectSuggestionsInTscExitCode: false;
   readonly includeSuggestionsInTsc: false;
   readonly skipDisabledOptimization: false;
+}
+
+export interface EffectPluginConfigOptions {
+  /**
+   * Unstable Effect 4 subdirs explicitly approved for this project (for example `effect/http`
+   * for `HttpClient`). Defaults to `["effect/http", "effect/observability"]` so experimental
+   * modules you do not use (such as `effect/ui` or `effect/sql`) remain gated.
+   */
+  readonly allowedUnstableApis?: readonly string[];
 }
 
 export interface BanSpec {

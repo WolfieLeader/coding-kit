@@ -29,7 +29,7 @@ export function htmlValidateConfig(options: HtmlValidateConfigOptions = {}): Htm
     if (decision.options !== undefined && Object.keys(decision.options).length > 0) {
       const ruleOpts: RuleOptions = {};
       for (const [key, entry] of Object.entries(decision.options)) {
-        ruleOpts[key] = Array.isArray(entry.value) ? [...entry.value] : entry.value;
+        ruleOpts[key] = Array.isArray(entry.value) ? Array.from<unknown>(entry.value) : entry.value;
       }
       rules[name] = ["error", ruleOpts];
     } else {

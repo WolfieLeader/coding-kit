@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,11 +41,25 @@ describe("end-to-end consumer monorepo proof", () => {
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), "coding-kit-consumer-e2e-"));
 
-    // Simulate an installed consumer node_modules/coding-kit from built dist + package.json.
+    // Pack the real npm tarball and extract into consumer node_modules/coding-kit so tests
+    // exercise the published package layout and default `"coding-kit/plugin"` resolution.
+    const packDir = join(root, ".pack");
+    mkdirSync(packDir, { recursive: true });
+    const tgzName = execFileSync("pnpm", ["pack", "--pack-destination", packDir], {
+      cwd: pkgRoot,
+      encoding: "utf8",
+    })
+      .trim()
+      .split("\n")
+      .pop();
+    if (!tgzName) {
+      throw new Error("pnpm pack did not output a tarball path");
+    }
+    const tgzPath = tgzName.startsWith("/") ? tgzName : join(packDir, tgzName);
     const installedKit = join(root, "node_modules", "coding-kit");
     mkdirSync(installedKit, { recursive: true });
-    cpSync(join(pkgRoot, "package.json"), join(installedKit, "package.json"));
-    cpSync(join(pkgRoot, "dist"), join(installedKit, "dist"), { recursive: true });
+    execFileSync("tar", ["-xzf", tgzPath, "--strip-components=1", "-C", installedKit]);
+    rmSync(packDir, { recursive: true, force: true });
 
     writeFileSync(
       join(root, "package.json"),
@@ -61,7 +75,6 @@ describe("end-to-end consumer monorepo proof", () => {
         'import { defineCodingKitConfig, override } from "coding-kit";',
         "export default defineCodingKitConfig({",
         '  layers: ["workers", "effect", "service"],',
-        '  pluginSpecifier: "../../node_modules/coding-kit/dist/plugin/index.mjs",',
         "  overrides: [",
         "    override({",
         '      files: ["src/config.ts"],',
@@ -118,7 +131,6 @@ describe("end-to-end consumer monorepo proof", () => {
         'import { defineCodingKitConfig } from "coding-kit";',
         "export default defineCodingKitConfig({",
         '  layers: ["browser", "react", "tanstackStart", "webApp"],',
-        '  pluginSpecifier: "../../node_modules/coding-kit/dist/plugin/index.mjs",',
         "});",
         "",
       ].join("\n"),
@@ -154,6 +166,24 @@ describe("end-to-end consumer monorepo proof", () => {
       join(libDir, "index.ts"),
       "export function add(a: number, b: number): number {\n  return a + b;\n}\n",
     );
+
+    // 4. CLI app (Node + CLI) — proves console.log is permitted while interpolated logger calls still fail.
+    const cliDir = join(root, "apps", "cli", "src");
+    mkdirSync(cliDir, { recursive: true });
+    writeFileSync(
+      join(root, "apps", "cli", "oxlint.config.ts"),
+      [
+        'import { defineCodingKitConfig } from "coding-kit";',
+        "export default defineCodingKitConfig({",
+        '  layers: ["node", "cli"],',
+        "});",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(cliDir, "main.ts"),
+      ["export function runCli(name: string): void {", '  console.log("hello", name);', "}", ""].join("\n"),
+    );
   });
 
   afterAll(() => {
@@ -188,6 +218,11 @@ describe("end-to-end consumer monorepo proof", () => {
 
   it("typechecks a library package extending coding-kit/tsconfig/{base,node,library}.json with tsrs", () => {
     const res = runBin("tsrs", ["--noEmit", "-p", "tsconfig.json"], join(root, "packages", "lib"));
+    expect(res.status, res.output).toBe(0);
+  });
+
+  it("permits console.log in the CLI layer without contradicting coding-kit/structured-logs", () => {
+    const res = runBin("oxlint", ["-c", "oxlint.config.ts", "src/main.ts"], join(root, "apps", "cli"));
     expect(res.status, res.output).toBe(0);
   });
 });

@@ -1,7 +1,7 @@
 import type { DummyRuleMap, ExternalPluginEntry, OxlintConfig, OxlintOverride, RuleCategories } from "oxlint";
 
 import { oxlintDecisions, pendingOxlintPlugins } from "./decisions.ts";
-import { effectDiagnostics, effectPluginConfig } from "./effect-diagnostics.ts";
+import { DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS, effectDiagnostics, effectPluginConfig } from "./effect-diagnostics.ts";
 import { layerSpecs } from "./layers.ts";
 import { picks } from "./picks.ts";
 import type {
@@ -16,7 +16,15 @@ import type {
   RuleDecision,
 } from "./types.ts";
 
-export { effectDiagnostics, effectPluginConfig, layerSpecs, oxlintDecisions, pendingOxlintPlugins, picks };
+export {
+  DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS,
+  effectDiagnostics,
+  effectPluginConfig,
+  layerSpecs,
+  oxlintDecisions,
+  pendingOxlintPlugins,
+  picks,
+};
 
 export type {
   AllOxlintDecisions,
@@ -27,6 +35,7 @@ export type {
   DisabledRuleDecision,
   EffectDiagnosticDecision,
   EffectLanguageServicePluginConfig,
+  EffectPluginConfigOptions,
   EnabledEffectDiagnostic,
   EnabledRuleDecision,
   LayerSpec,
@@ -115,8 +124,46 @@ const REGEXP_RULES: readonly string[] = [
   "regexp/strict",
 ];
 
+const PLUGIN_KEY_TO_NAME: Readonly<Record<OxlintPluginKey, BuiltinOxlintPlugin>> = {
+  eslint: "eslint",
+  import: "import",
+  jest: "jest",
+  jsdoc: "jsdoc",
+  jsx_a11y: "jsx-a11y",
+  node: "node",
+  oxc: "oxc",
+  promise: "promise",
+  react: "react",
+  react_perf: "react-perf",
+  typescript: "typescript",
+  unicorn: "unicorn",
+  vitest: "vitest",
+};
+
+const BUILTIN_PLUGINS: ReadonlySet<BuiltinOxlintPlugin> = new Set(Object.values(PLUGIN_KEY_TO_NAME));
+
+function isBuiltinOxlintPlugin(value: string): value is BuiltinOxlintPlugin {
+  return (BUILTIN_PLUGINS as ReadonlySet<string>).has(value);
+}
+
+const OXLINT_PLUGIN_KEYS: readonly OxlintPluginKey[] = [
+  "eslint",
+  "import",
+  "jest",
+  "jsdoc",
+  "jsx_a11y",
+  "node",
+  "oxc",
+  "promise",
+  "react",
+  "react_perf",
+  "typescript",
+  "unicorn",
+  "vitest",
+];
+
 function configPluginName(plugin: OxlintPluginKey): BuiltinOxlintPlugin {
-  return plugin.replaceAll("_", "-") as BuiltinOxlintPlugin;
+  return PLUGIN_KEY_TO_NAME[plugin];
 }
 
 function escapeRegex(value: string): string {
@@ -166,7 +213,7 @@ function collectBans(
   return result;
 }
 
-function buildImportBanRuleValue(bans: readonly BanSpec[]): unknown {
+function buildImportBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string] {
   const paths: Record<string, unknown>[] = [];
   const patterns: Record<string, unknown>[] = [];
   const seenPaths = new Set<string>();
@@ -203,7 +250,7 @@ function buildImportBanRuleValue(bans: readonly BanSpec[]): unknown {
   return ["error", options];
 }
 
-function buildGlobalBanRuleValue(bans: readonly BanSpec[]): unknown {
+function buildGlobalBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string] {
   const entries: Record<string, unknown>[] = [];
   const seen = new Set<string>();
 
@@ -216,7 +263,7 @@ function buildGlobalBanRuleValue(bans: readonly BanSpec[]): unknown {
   return ["error", ...entries];
 }
 
-function buildPropertyBanRuleValue(bans: readonly BanSpec[]): unknown {
+function buildPropertyBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string] {
   const entries: Record<string, unknown>[] = [];
   const seen = new Set<string>();
 
@@ -232,7 +279,7 @@ function buildPropertyBanRuleValue(bans: readonly BanSpec[]): unknown {
   return ["error", ...entries];
 }
 
-function decisionRuleValue(decision: RuleDecision): unknown {
+function decisionRuleValue(decision: RuleDecision): DummyRuleMap[string] {
   if ("off" in decision) return "off";
   const args = decision.args ?? [];
   const options = decision.options;
@@ -242,7 +289,7 @@ function decisionRuleValue(decision: RuleDecision): unknown {
     return "error";
   }
 
-  const tuple: unknown[] = ["error"];
+  const tuple: ["error", ...unknown[]] = ["error"];
   for (const arg of args) {
     tuple.push(arg.value);
   }
@@ -273,7 +320,7 @@ function normalizeKitLayer(layer: CodingKitLayerName | DecisionLayerName): Codin
 
 function addKitRulesForLayers(
   layers: ReadonlySet<CodingKitLayerName>,
-  rules: Record<string, unknown>,
+  rules: DummyRuleMap,
   prodOnlyRules: Set<string>,
   testOnlyRules: Set<string>,
 ): boolean {
@@ -291,6 +338,14 @@ function addKitRulesForLayers(
     for (const name of KIT_BASE_TEST_ONLY_RULES) {
       testOnlyRules.add(name);
     }
+  }
+
+  // CLI tools intentionally write to stdout/stderr via console.*; keep interpolated
+  // structured-logger checks active while permitting console output.
+  if (layers.has("cli")) {
+    usesKit = true;
+    rules["coding-kit/structured-logs"] = ["error", { allowConsole: true }];
+    prodOnlyRules.add("coding-kit/structured-logs");
   }
 
   if (layers.has("service") || layers.has("node") || layers.has("workers")) {
@@ -330,6 +385,11 @@ function buildConfigForLayers(
   },
 ): OxlintConfig {
   const layerSet = new Set<CodingKitLayerName>(kitLayers);
+  if (layerSet.has("plain") && layerSet.has("effect")) {
+    throw new Error(
+      'coding-kit: cannot enable both "plain" and "effect" style layers in the same config; pick one style per package.',
+    );
+  }
   const decisionLayers: DecisionLayerName[] = [];
   for (const layer of layerSet) {
     const decisionLayer = normalizeDecisionLayer(layer);
@@ -340,14 +400,12 @@ function buildConfigForLayers(
   const decisionSet = new Set<DecisionLayerName>(decisionLayers);
 
   const plugins = new Set<BuiltinOxlintPlugin>(options.extraPlugins ?? []);
-  const rules: Record<string, unknown> = {};
+  const rules: DummyRuleMap = {};
   const prodOnlyRules = new Set<string>();
   const testOnlyRules = new Set<string>();
 
-  for (const [pluginKey, pluginRules] of Object.entries(oxlintDecisions) as [
-    OxlintPluginKey,
-    Readonly<Record<string, RuleDecision>>,
-  ][]) {
+  for (const pluginKey of OXLINT_PLUGIN_KEYS) {
+    const pluginRules = oxlintDecisions[pluginKey];
     const pluginName = configPluginName(pluginKey);
     for (const [ruleName, decision] of Object.entries(pluginRules)) {
       if ("off" in decision) continue;
@@ -434,16 +492,16 @@ function buildConfigForLayers(
 
   const overrides: OxlintOverride[] = [];
   if (prodOnlyRules.size > 0 || testOnlyRules.size > 0) {
-    const testRules: Record<string, unknown> = {};
-    for (const name of [...prodOnlyRules].sort()) {
+    const testRules: DummyRuleMap = {};
+    for (const name of [...prodOnlyRules].toSorted()) {
       testRules[name] = "off";
     }
-    for (const name of [...testOnlyRules].sort()) {
+    for (const name of [...testOnlyRules].toSorted()) {
       testRules[name] = "error";
     }
     overrides.push({
       files: [...TEST_FILES],
-      rules: testRules as DummyRuleMap,
+      rules: testRules,
     });
   }
   if (options.extraOverrides !== undefined) {
@@ -461,13 +519,13 @@ function buildConfigForLayers(
     };
   }
   if (plugins.size > 0) {
-    config.plugins = [...plugins].sort();
+    config.plugins = [...plugins].toSorted();
   }
   if (jsPlugins.length > 0) {
     config.jsPlugins = jsPlugins;
   }
   if (Object.keys(rules).length > 0) {
-    config.rules = rules as DummyRuleMap;
+    config.rules = rules;
   }
   if (ignorePatterns.length > 0) {
     config.ignorePatterns = ignorePatterns;
@@ -557,12 +615,14 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions = {}): Oxl
   const extraJsPlugins: ExternalPluginEntry[] = [...(options.jsPlugins ?? [])];
   const extraIgnorePatterns: string[] = [...(options.ignorePatterns ?? [])];
   const extraOverrides: OxlintOverride[] = [];
-  const mergedExtraRules: Record<string, unknown> = {};
+  const mergedExtraRules: DummyRuleMap = {};
 
   for (const custom of customConfigs) {
     if (custom.plugins !== undefined) {
       for (const p of custom.plugins) {
-        extraPlugins.push(p as BuiltinOxlintPlugin);
+        if (isBuiltinOxlintPlugin(p)) {
+          extraPlugins.push(p);
+        }
       }
     }
     if (custom.jsPlugins !== undefined && custom.jsPlugins !== null) {
@@ -600,7 +660,7 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions = {}): Oxl
     extraJsPlugins,
     extraIgnorePatterns,
     extraOverrides,
-    extraRules: mergedExtraRules as DummyRuleMap,
+    extraRules: mergedExtraRules,
   };
   if (options.pluginSpecifier !== undefined) {
     return buildConfigForLayers(kitLayers, {

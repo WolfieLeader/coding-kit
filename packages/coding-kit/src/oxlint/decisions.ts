@@ -315,6 +315,16 @@ export const oxlintDecisions: AllOxlintDecisions = {
     "no-irregular-whitespace": {
       on: ["base"],
       why: "A no-break or zero-width space in code looks like a space but is not one, and hides in strings and identifiers.",
+      options: {
+        skipStrings: {
+          value: false,
+          why: "Inspect string literals so invisible whitespace cannot hide in user-facing or security-sensitive strings.",
+        },
+        skipTemplates: {
+          value: false,
+          why: "Inspect template literals alongside string literals so invisible whitespace cannot hide there either.",
+        },
+      },
     },
     "no-iterator": {
       on: ["base"],
@@ -405,7 +415,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       off: "Taste: both forms run the same, so a finding is a rewrite with no bug behind it.",
     },
     "no-restricted-exports": {
-      off: "`kit/no-second-way` owns export names, type exports and `@deprecated` too, so this rule would report its findings twice.",
+      off: "Export hygiene is enforced by `knip` (unused exports) and `tsconfig/library.json` (`isolatedDeclarations`); banning specific export names is project-specific.",
     },
     "no-restricted-globals": {
       on: ["base"],
@@ -1805,7 +1815,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       off: "It is in oxlint's nursery category and checks class render methods, which prefer-function-component refuses outside error boundaries.",
     },
     "rule-suppression": {
-      off: "At oxlint 1.98.0 it reports nothing (its docs say so), and the kit refuses every inline suppression comment itself.",
+      off: "At oxlint 1.98.0 it reports nothing (its docs say so); `unicorn/no-abusive-eslint-disable` and `reportUnusedDisableDirectives` enforce suppression hygiene.",
     },
     "rules-of-hooks": {
       on: ["react"],
@@ -2382,7 +2392,8 @@ export const oxlintDecisions: AllOxlintDecisions = {
       off: "TypeScript types `Date()` as a string and refuses `Map()` without `new` (TS2348); the rest is taste.",
     },
     "no-abusive-eslint-disable": {
-      off: "The kit's suppression check refuses every `oxlint-disable` and `eslint-disable` comment.",
+      on: ["base"],
+      why: "A blanket `oxlint-disable` or `eslint-disable` comment without a specific rule name hides unrelated bugs introduced later on the same line or file.",
     },
     "no-accessor-recursion": {
       on: ["base"],

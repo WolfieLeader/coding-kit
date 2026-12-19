@@ -207,11 +207,18 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(importsJson).toContain('"name":"sanitize-html"');
   });
 
-  it("exports cli preset without breaking composition", () => {
+  it("exports cli preset without breaking composition and allows console in structured-logs", () => {
     const config = defineCodingKitConfig({ layers: [node, plain, cli] });
     const rules = config.rules as Record<string, unknown>;
     expect(rules["eslint/no-console"]).toBeUndefined();
     expect(rules["node/no-path-concat"]).toBe("error");
+    expect(rules["coding-kit/structured-logs"]).toEqual(["error", { allowConsole: true }]);
+  });
+
+  it("rejects mutually exclusive plain and effect style layers", () => {
+    expect(() => defineCodingKitConfig({ layers: ["node", "plain", "effect"] })).toThrow(
+      /cannot enable both "plain" and "effect"/,
+    );
   });
 
   it("generates @effect/language-service plugin config from effect diagnostics", () => {
@@ -220,8 +227,14 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(defaultEffect.ignoreEffectErrorsInTscExitCode).toBe(false);
     expect(defaultEffect.diagnosticSeverity["floatingEffect"]).toBe("error");
     expect(defaultEffect.diagnosticSeverity["missingEffectContext"]).toBe("error");
+    expect(defaultEffect.diagnosticSeverity["globalFetchInEffect"]).toBe("error");
+    expect(defaultEffect.diagnosticSeverity["unstableApiUsage"]).toBe("error");
     expect(defaultEffect.diagnosticSeverity["unnecessaryArrowBlock"]).toBe("off");
     expect(defaultEffect.diagnosticSeverity["preferSchemaOverJson"]).toBeUndefined();
+    expect(defaultEffect.allowedUnstableApis).toEqual(["effect/http", "effect/observability"]);
+
+    const customEffect = effectPluginConfig(["effect"], { allowedUnstableApis: ["effect/http"] });
+    expect(customEffect.allowedUnstableApis).toEqual(["effect/http"]);
 
     const libEffect = effectPluginConfig(["effect", "library"]);
     expect(libEffect.diagnosticSeverity["apiStabilityLeak"]).toBe("error");

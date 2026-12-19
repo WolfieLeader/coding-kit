@@ -28,7 +28,7 @@ function walkFluentChainMethods(callNode: AstNode): string[] {
   const methods: string[] = [];
   let current: AstNode = callNode;
 
-  while (true) {
+  for (;;) {
     let parent = current.parent;
     if (parent?.type === "ChainExpression") {
       parent = parent.parent;
