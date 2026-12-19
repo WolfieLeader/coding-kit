@@ -23,9 +23,9 @@ const tsxTester = new RuleTester({
 });
 
 describe("codingKitPlugin metadata", () => {
-  it("exports plugin name 'coding-kit' and all 33 rules with docs and messages", () => {
+  it("exports plugin name 'coding-kit' and all 43 rules with docs and messages", () => {
     expect(codingKitPlugin.meta.name).toBe("coding-kit");
-    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(33);
+    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(43);
     expect(codingKitPlugin.rules).toBe(codingKitRules);
 
     for (const [name, rule] of Object.entries(codingKitPlugin.rules)) {
@@ -524,6 +524,7 @@ tsTester.run("effect-pipe", getRule("effect-pipe"), {
     },
     {
       code: "const noop = pipe(value);",
+      output: "const noop = value;",
       errors: [{ messageId: "trivialPipe" }],
     },
     {
@@ -532,6 +533,7 @@ tsTester.run("effect-pipe", getRule("effect-pipe"), {
     },
     {
       code: "const noop = eff.pipe();",
+      output: "const noop = eff;",
       errors: [{ messageId: "trivialMethodPipe" }],
     },
   ],
@@ -696,7 +698,17 @@ tsTester.run("no-junk-drawer-folders", getRule("no-junk-drawer-folders"), {
     },
     {
       code: 'export { format } from "~/shared/utils";',
-      errors: [{ messageId: "junkDrawer", data: { source: "~/shared/utils", segment: "utils" } }],
+      errors: [{ messageId: "junkDrawer", data: { source: "~/shared/utils", segment: "shared" } }],
+    },
+    {
+      code: "export const x = 1;",
+      filename: "src/billing/utils.ts",
+      errors: [{ messageId: "junkFile", data: { name: "utils.ts" } }],
+    },
+    {
+      code: "export const x = 1;",
+      filename: "src/helpers/format.ts",
+      errors: [{ messageId: "junkFolder", data: { name: "helpers" } }],
     },
     {
       code: 'const mod = await import("./helpers/date.ts");',
@@ -710,10 +722,9 @@ tsxTester.run("react-effect-discipline", getRule("react-effect-discipline"), {
   valid: [
     "useEffect(() => { document.title = title; }, [title]);",
     "useEffect(() => { const onResize = () => setWidth(window.innerWidth); window.addEventListener('resize', onResize); return () => window.removeEventListener('resize', onResize); }, []);",
-    "useEffect(() => { const ctrl = new AbortController(); fetch(url, { signal: ctrl.signal }).then((r) => r.json()).then(setData); return () => ctrl.abort(); }, [url]);",
-    "useEffect(() => { setLoading(true); const ctrl = new AbortController(); fetch(url, { signal: ctrl.signal }).then(() => setLoading(false)); return () => ctrl.abort(); }, [url]);",
     "useEffect(() => { if (isOpen) { setFocused(true); } }, [isOpen]);",
     "React.useEffect(() => { const sub = store.subscribe(setState); return () => sub.unsubscribe(); }, [store]);",
+    "useEffect(() => { const ws = new WebSocket(wsUrl); return () => ws.close(); }, [wsUrl]);",
   ],
   invalid: [
     {
@@ -731,6 +742,18 @@ tsxTester.run("react-effect-discipline", getRule("react-effect-discipline"), {
     {
       code: "useEffect(() => setFiltered(items.filter(Boolean)), [items]);",
       errors: [{ messageId: "syncSetState", data: { setter: "setFiltered" } }],
+    },
+    {
+      code: "useEffect(() => { fetch(url).then((r) => r.json()).then(setData); }, [url]);",
+      errors: [{ messageId: "fetchInEffect" }],
+    },
+    {
+      code: "useEffect(() => { window.addEventListener('resize', onResize); }, []);",
+      errors: [{ messageId: "missingCleanup", data: { name: "addEventListener" } }],
+    },
+    {
+      code: "useEffect(() => { const obs = new ResizeObserver(cb); obs.observe(el); }, [el]);",
+      errors: [{ messageId: "missingCleanup", data: { name: "ResizeObserver" } }],
     },
   ],
 });
@@ -875,8 +898,17 @@ tsTester.run("disable-needs-reason", getRule("disable-needs-reason"), {
       errors: [{ messageId: "missingReason" }],
     },
     {
-      code: "/* oxlint-disable no-console */\nconsole.log('hi');",
-      errors: [{ messageId: "missingReason" }],
+      code: "/* oxlint-disable no-console -- file-wide suppress */\nconsole.log('hi');",
+      errors: [{ messageId: "restOfFileDisable" }],
+    },
+    {
+      code: "// oxlint-disable-next-line coding-kit/no-tls-verify-off -- dev proxy\nvoid 0;",
+      errors: [{ messageId: "lockedRule", data: { rule: "coding-kit/no-tls-verify-off" } }],
+    },
+    {
+      code: "// normal comment when opt-in comment policy enabled\nconst a = 1;",
+      options: [{ disallowNonDirectiveComments: true }],
+      errors: [{ messageId: "nonDirectiveComment" }],
     },
     {
       code: "// oxlint-disable-next-line coding-kit/disable-needs-reason -- trying to bypass\nconst x = 1;",
@@ -1309,6 +1341,463 @@ tsTester.run("no-constant-lookup", getRule("no-constant-lookup"), {
     {
       code: "if (0 > arr.size) {}",
       errors: [{ messageId: "absurdLengthCompare", data: { op: ">" } }],
+    },
+  ],
+});
+
+// 35. no-type-predicates
+tsTester.run("no-type-predicates", getRule("no-type-predicates"), {
+  valid: [
+    "function parseUser(x: unknown) { return userSchema.safeParse(x); }",
+    {
+      code: "export function isAstNode(x: unknown): x is { type: string } { return typeof x === 'object' && x !== null; }",
+      filename: "src/core/parser.ts",
+      options: [{ allowPaths: ["src/core"] }],
+    },
+  ],
+  invalid: [
+    {
+      code: "function isUser(x: unknown): x is { id: string } { return Boolean(x); }",
+      errors: [{ messageId: "typePredicate" }],
+    },
+    {
+      code: "function assertUser(x: unknown): asserts x is { id: string } { if (!x) throw new Error(); }",
+      errors: [{ messageId: "typePredicate" }],
+    },
+  ],
+});
+
+// 36. no-unguarded-throwing-builtin
+tsTester.run("no-unguarded-throwing-builtin", getRule("no-unguarded-throwing-builtin"), {
+  valid: [
+    'const fixed = JSON.parse("{}");',
+    "const fixedBig = BigInt(42);",
+    "try { JSON.parse(raw); } catch (e) { handle(e); }",
+    "Effect.try({ try: () => JSON.parse(raw), catch: (cause) => new ParseError({ cause }) });",
+    "Effect.tryPromise({ try: async () => decodeURIComponent(raw), catch: (cause) => new DecodeError({ cause }) });",
+    "function f(JSON: { parse(s: string): unknown }) { return JSON.parse(raw); }",
+  ],
+  invalid: [
+    {
+      code: "const data = JSON.parse(raw);",
+      errors: [{ messageId: "unguarded", data: { name: "JSON.parse" } }],
+    },
+    {
+      code: "const decoded = decodeURIComponent(param);",
+      errors: [{ messageId: "unguarded", data: { name: "decodeURIComponent" } }],
+    },
+    {
+      code: "const bytes = atob(b64);",
+      errors: [{ messageId: "unguarded", data: { name: "atob" } }],
+    },
+    {
+      code: "const n = BigInt(input);",
+      errors: [{ messageId: "unguarded", data: { name: "BigInt" } }],
+    },
+    {
+      code: "const parsed = items.map(JSON.parse);",
+      errors: [{ messageId: "unguarded", data: { name: "JSON.parse" } }],
+    },
+  ],
+});
+
+// 37. try-holds-only-io
+tsTester.run("try-holds-only-io", getRule("try-holds-only-io"), {
+  valid: [
+    "Effect.tryPromise({ try: () => fetch(url, { signal }), catch: (cause) => new NetError({ cause }) }).pipe(Effect.map((r) => userSchema.parse(r)));",
+    "Effect.tryPromise({ try: async () => JSON.parse(await res.text()), catch: (cause) => new ParseError({ cause }) });",
+  ],
+  invalid: [
+    {
+      code: "Effect.tryPromise({ try: async () => userSchema.parse(await res.json()), catch: (cause) => new DbError({ cause }) });",
+      errors: [{ messageId: "parsedInTry", data: { name: "parse" } }],
+    },
+    {
+      code: "Effect.tryPromise({ try: () => Effect.runPromise(inner), catch: (cause) => new DbError({ cause }) });",
+      errors: [{ messageId: "nestedRunInTry", data: { name: "runPromise" } }],
+    },
+  ],
+});
+
+// 38. drizzle-sql-traps
+tsTester.run("drizzle-sql-traps", getRule("drizzle-sql-traps"), {
+  valid: [
+    'import { and, eq } from "drizzle-orm";\nand(eq(users.id, id), eq(users.active, true));',
+    "const combined = and(...nonDrizzleList);",
+  ],
+  invalid: [
+    {
+      code: 'import { and } from "drizzle-orm";\nand(...filters);',
+      errors: [{ messageId: "spreadCondition", data: { name: "and" } }],
+    },
+    {
+      code: 'import * as d from "drizzle-orm";\nd.or(...predicates);',
+      errors: [{ messageId: "spreadCondition", data: { name: "or" } }],
+    },
+  ],
+});
+
+// 39. require-select-columns
+tsTester.run("require-select-columns", getRule("require-select-columns"), {
+  valid: [
+    'import { eq } from "drizzle-orm";\nawait db.select({ id: users.id }).from(users).where(eq(users.id, id));',
+    'import { eq } from "drizzle-orm";\nawait db.selectDistinctOn([users.email], { id: users.id }).from(users);',
+    'await qb.select("u.id").from("users", "u");',
+  ],
+  invalid: [
+    {
+      code: 'import { eq } from "drizzle-orm";\nawait db.select().from(users).where(eq(users.id, id));',
+      errors: [{ messageId: "selectStar", data: { name: "select" } }],
+    },
+    {
+      code: 'import { getTableColumns } from "drizzle-orm";\nawait db.select(getTableColumns(users)).from(users);',
+      errors: [{ messageId: "columnsHidden", data: { name: "select" } }],
+    },
+    {
+      code: 'import { eq } from "drizzle-orm";\nawait db.select({ ...cols }).from(users);',
+      errors: [{ messageId: "columnsHidden", data: { name: "select" } }],
+    },
+  ],
+});
+
+// 40. no-dynamic-member-write
+tsTester.run("no-dynamic-member-write", getRule("no-dynamic-member-write"), {
+  valid: [
+    'obj.title = "ok";',
+    'obj["title"] = "ok";',
+    "arr[0] = value;",
+    {
+      code: "el[prop] = val;",
+      filename: "src/core/dom/apply.ts",
+      options: [{ allowPaths: ["src/core/dom"] }],
+    },
+  ],
+  invalid: [
+    {
+      code: "el[prop] = val;",
+      errors: [{ messageId: "dynamicWrite" }],
+    },
+    {
+      code: "([obj[key]] = [1]);",
+      errors: [{ messageId: "dynamicWrite" }],
+    },
+  ],
+});
+
+// 41. no-static-element-id
+tsxTester.run("no-static-element-id", getRule("no-static-element-id"), {
+  valid: ["const el = <input id={fieldId} />;", "const el = <input id={`field-${suffix}`} />;"],
+  invalid: [
+    {
+      code: 'const el = <input id="email" />;',
+      errors: [{ messageId: "staticId" }],
+    },
+    {
+      code: 'const el = <div id={"static-modal"} />;',
+      errors: [{ messageId: "staticId" }],
+    },
+  ],
+});
+
+// 42. no-pending-disabled
+tsxTester.run("no-pending-disabled", getRule("no-pending-disabled"), {
+  valid: [
+    "const el = <button disabled={!isValid}>Save</button>;",
+    "const el = <button aria-busy={isPending}>Save</button>;",
+  ],
+  invalid: [
+    {
+      code: "const el = <button disabled={isPending}>Save</button>;",
+      errors: [{ messageId: "pendingDisabled" }],
+    },
+    {
+      code: "const el = <button disabled={mutation.isLoading || !ready}>Save</button>;",
+      errors: [{ messageId: "pendingDisabled" }],
+    },
+  ],
+});
+
+// 43. slow-test-reason
+tsTester.run("slow-test-reason", getRule("slow-test-reason"), {
+  valid: ['test.slow(true, "exercises multi-step signup with real database");', "socket.setTimeout(5000);"],
+  invalid: [
+    {
+      code: "test.slow();",
+      errors: [{ messageId: "missingReason" }],
+    },
+    {
+      code: 'test.slow(true, "slow");',
+      errors: [{ messageId: "missingReason" }],
+    },
+    {
+      code: "test.setTimeout(60_000);",
+      errors: [{ messageId: "setTimeoutDisallowed" }],
+    },
+  ],
+});
+
+// 44. fetch-body-consumed
+tsTester.run("fetch-body-consumed", getRule("fetch-body-consumed"), {
+  valid: [
+    "const res = await fetch(url, { signal }); const body = await res.json();",
+    "const res = await fetch(url, { signal }); await res.body?.cancel();",
+    'const res = await fetch(url, { method: "HEAD", signal }); return res.status;',
+    "const { text } = await fetch(url, { signal });",
+    "function f(fetch: (u: string) => Promise<void>) { return async () => { await fetch(url); }; }",
+  ],
+  invalid: [
+    {
+      code: 'async function f() { await fetch("https://example.com"); }',
+      errors: [{ messageId: "unread" }],
+    },
+    {
+      code: 'async function f() { const res = await fetch("https://example.com"); return res.status; }',
+      errors: [{ messageId: "unread" }],
+    },
+    {
+      code: 'async function f() { const { headers } = await fetch("https://example.com"); return headers; }',
+      errors: [{ messageId: "unread" }],
+    },
+  ],
+});
+
+// 45. Hardened existing rules (require-fetch-deadline redirect, effect-error-channel v4, no-raw-sql-sinks, no-module-state, no-real-time-wait-in-tests, safe-redirect, no-unfailable-test)
+tsTester.run("hardened require-fetch-deadline", getRule("require-fetch-deadline"), {
+  valid: [
+    {
+      code: 'fetch(url, { ...init, signal: AbortSignal.timeout(5000), redirect: "manual" });',
+      options: [{ requireManualRedirect: true }],
+    },
+  ],
+  invalid: [
+    {
+      code: "fetch(url, { signal: AbortSignal.timeout(5000) });",
+      options: [{ requireManualRedirect: true }],
+      errors: [{ messageId: "redirectNotManual" }],
+    },
+    {
+      code: 'fetch(url, { signal: AbortSignal.timeout(5000), redirect: "manual", ...init });',
+      options: [{ requireManualRedirect: true }],
+      errors: [{ messageId: "spreadAfter" }],
+    },
+  ],
+});
+
+tsTester.run("hardened effect-error-channel", getRule("effect-error-channel"), {
+  valid: [
+    'import { Effect } from "effect";\nconst p = Effect.forEach(items, (x) => work(x), { concurrency: 4 });',
+    'import { Effect } from "effect";\nconst p = Effect.gen(function* () { return yield* Effect.fail(new NotFoundError()); });',
+  ],
+  invalid: [
+    {
+      code: 'import { Effect } from "effect";\nclass MyErr extends Error {}',
+      errors: [{ messageId: "errorClass", data: { name: "Error" } }],
+    },
+    {
+      code: 'import { Effect } from "effect";\nconst p = Effect.fail("boom");',
+      errors: [{ messageId: "untypedFail", data: { kind: "a raw literal" } }],
+    },
+    {
+      code: 'import { Effect } from "effect";\nconst p = Effect.gen(function* () { throw new Error("bad"); });',
+      errors: [{ messageId: "throwInGenerator" }],
+    },
+    {
+      code: 'import { Effect } from "effect";\nconst p = Effect.gen(function* () { for (const x of items) { yield* work(x); } });',
+      errors: [{ messageId: "yieldInLoop" }],
+    },
+    {
+      code: 'import { Effect } from "effect";\nconst p = Effect.forEach(items, work, { concurrency: "unbounded" });',
+      errors: [{ messageId: "unboundedConcurrency", data: { method: "forEach" } }],
+    },
+    {
+      code: 'import { Effect } from "effect";\nconst p = Effect.all(items.map((x) => work(x)));',
+      errors: [{ messageId: "allOfMap" }],
+    },
+    {
+      code: 'import { Effect } from "effect";\nconst p = Effect.promise(() => fetch(url));',
+      errors: [{ messageId: "rejectingPromise", data: { name: "fetch" } }],
+    },
+    {
+      code: 'import { Effect } from "effect";\nit("runs", () => Effect.succeed(1));',
+      errors: [{ messageId: "testReturnsEffect" }],
+    },
+  ],
+});
+
+tsTester.run("hardened no-real-time-wait-in-tests", getRule("no-real-time-wait-in-tests"), {
+  valid: ['await page.goto("/home", { waitUntil: "domcontentloaded" });'],
+  invalid: [
+    {
+      code: 'await page.goto("/home", { waitUntil: "networkidle" });',
+      errors: [{ messageId: "networkIdle" }],
+    },
+  ],
+});
+
+tsTester.run("hardened safe-redirect", getRule("safe-redirect"), {
+  valid: [
+    "c.redirect(`/users/${id}`);",
+    {
+      code: "c.redirect(buildSafeUrl(next));",
+      options: [{ allow: ["buildSafeUrl"] }],
+    },
+  ],
+  invalid: [
+    {
+      code: "c.redirect(`/${userPath}`);",
+      errors: [{ messageId: "unsafeRedirect" }],
+    },
+    {
+      code: "new Response(null, { headers: { Location: userUrl } });",
+      errors: [{ messageId: "unsafeRedirect" }],
+    },
+    {
+      code: 'headers.set("Location", userUrl);',
+      errors: [{ messageId: "unsafeRedirect" }],
+    },
+  ],
+});
+
+tsTester.run("hardened no-unfailable-test", getRule("no-unfailable-test"), {
+  valid: ['test("computes total", () => { expect(total(1, 2)).toBe(3); });', 'test.todo("future case");'],
+  invalid: [
+    {
+      code: 'test("does nothing", () => { compute(); });',
+      errors: [{ messageId: "noAssertion" }],
+    },
+  ],
+});
+
+// 46. Security review regression cases across hardened and new rules
+tsTester.run("security review regressions: safe-redirect", getRule("safe-redirect"), {
+  valid: [
+    'const params = new URLSearchParams(); params.set("location", city);',
+    'const form = new FormData(); form.append("location", city);',
+    'Response.redirect(new URL("/ok", req.url));',
+  ],
+  invalid: [
+    { code: 'Response.redirect("/\\t/evil.com");', errors: [{ messageId: "unsafeRedirect" }] },
+    { code: "c.redirect(`/\\t${nextPath}`);", errors: [{ messageId: "unsafeRedirect" }] },
+    { code: 'res.setHeader("Location", userUrl);', errors: [{ messageId: "unsafeRedirect" }] },
+    { code: "res.writeHead(302, { Location: userUrl });", errors: [{ messageId: "unsafeRedirect" }] },
+    { code: 'new Headers([["Location", userUrl]]);', errors: [{ messageId: "unsafeRedirect" }] },
+    { code: "top.location.href = userUrl;", errors: [{ messageId: "unsafeRedirect" }] },
+    { code: "parent.location = userUrl;", errors: [{ messageId: "unsafeRedirect" }] },
+    { code: 'Response.redirect(new URL("/ok", userBase));', errors: [{ messageId: "unsafeRedirect" }] },
+  ],
+});
+
+tsTester.run("security review regressions: no-raw-sql-sinks", getRule("no-raw-sql-sinks"), {
+  valid: [
+    'import { eq } from "drizzle-orm"; job.execute(42); cmd.execute(true);',
+    'import { drizzle } from "drizzle-orm/postgres-js"; client.query("SELECT 1");',
+  ],
+  invalid: [
+    {
+      code: 'import { drizzle } from "drizzle-orm/postgres-js"; client.query("SELECT * FROM users WHERE id = " + id);',
+      errors: [{ messageId: "dynamicDriverQuery" }],
+    },
+    {
+      code: 'import { Pool } from "pg"; pool.query({ text: "SELECT * FROM users WHERE id = " + id });',
+      errors: [{ messageId: "dynamicDriverQuery" }],
+    },
+    {
+      code: 'import { sql } from "drizzle-orm"; const { "raw": r } = sql; r(userInput);',
+      errors: [{ messageId: "dynamicRawSql" }],
+    },
+    {
+      code: 'import { sql } from "drizzle-orm"; const idFn = sql.identifier; idFn(col);',
+      errors: [{ messageId: "dynamicIdentifier" }],
+    },
+    {
+      code: 'import { sql } from "drizzle-orm"; drizzle.sql.identifier(col);',
+      errors: [{ messageId: "dynamicIdentifier" }],
+    },
+    {
+      code: "const q = `update users set admin = ${v}`;",
+      errors: [{ messageId: "interpolatedSql" }],
+    },
+  ],
+});
+
+tsTester.run("security review regressions: require-select-columns", getRule("require-select-columns"), {
+  valid: ['import { eq } from "drizzle-orm"; helper(widget.select()).from(src);'],
+  invalid: [
+    {
+      code: 'import { db } from "./db"; db.select().from(users);',
+      errors: [{ messageId: "selectStar" }],
+    },
+    {
+      code: 'import { eq } from "drizzle-orm"; db.select()!.from(users);',
+      errors: [{ messageId: "selectStar" }],
+    },
+  ],
+});
+
+tsTester.run(
+  "security review regressions: throwing builtin, dynamic write, type predicates, fetch, drizzle",
+  getRule("no-unguarded-throwing-builtin"),
+  {
+    valid: [],
+    invalid: [
+      {
+        code: "try { items.map(async (raw) => JSON.parse(raw)); } catch (e) { handle(e); }",
+        errors: [{ messageId: "unguarded" }],
+      },
+    ],
+  },
+);
+
+tsTester.run("security review regressions: no-dynamic-member-write", getRule("no-dynamic-member-write"), {
+  valid: [
+    {
+      code: "el[prop] = val;",
+      filename: "src/core/dom/apply.ts",
+      options: [{ allowPaths: ["src/core/dom/apply.ts"] }],
+    },
+  ],
+  invalid: [
+    { code: "el[prop]! = val;", errors: [{ messageId: "dynamicWrite" }] },
+    { code: "obj[prop]++;", errors: [{ messageId: "dynamicWrite" }] },
+    { code: "for (el[prop] of [val]) {}", errors: [{ messageId: "dynamicWrite" }] },
+    {
+      code: "el[prop] = val;",
+      filename: "src/app/page.ts",
+      options: [{ allowPaths: ["core"] }],
+      errors: [{ messageId: "dynamicWrite" }],
+    },
+  ],
+});
+
+tsTester.run("security review regressions: no-type-predicates", getRule("no-type-predicates"), {
+  valid: [
+    {
+      code: "export function isRow(x: unknown): x is { id: string } { return Boolean(x); }",
+      filename: "src/core/parser.ts",
+      options: [{ allowPaths: ["src/core/parser.ts"] }],
+    },
+  ],
+  invalid: [
+    {
+      code: "export function isRow(x: unknown): x is { id: string } { return Boolean(x); }",
+      filename: "/workspace/core/my-app/src/app.ts",
+      options: [{ allowPaths: ["core"] }],
+      errors: [{ messageId: "typePredicate" }],
+    },
+  ],
+});
+
+tsTester.run("security review regressions: fetch-body-consumed", getRule("fetch-body-consumed"), {
+  valid: ['const res = await fetch(new Request(url, { method: "HEAD", signal })); return res.status;'],
+  invalid: [],
+});
+
+tsTester.run("security review regressions: drizzle-sql-traps", getRule("drizzle-sql-traps"), {
+  valid: [],
+  invalid: [
+    {
+      code: 'const { and } = require("drizzle-orm"); and(...filters);',
+      errors: [{ messageId: "spreadCondition" }],
     },
   ],
 });

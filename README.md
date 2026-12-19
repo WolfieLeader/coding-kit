@@ -34,7 +34,7 @@ Strongest layer first. Native tooling. Zero monolithic wrappers.</p>
 `coding-kit` enforces every invariant on the **strongest layer that holds it**:
 
 1. **Types & architecture** — strict TypeScript 7 (`tsrs`), Go 1.27 packages, deep modules, single config/error boundaries
-2. **Linters & custom AST rules** — every upstream rule explicitly decided with a reason and completeness-tested, plus 33 custom Oxlint rules and 20 custom Go analyzers
+2. **Linters & custom AST rules** — every upstream rule explicitly decided with a reason and completeness-tested, plus 43 custom Oxlint rules and 20 custom Go analyzers
 3. **Automated tests & formal checks** — unit, fixture, consumer E2E, property-based (`fast-check`), and TLA+ models
 4. **Prose last** — lean `AGENTS.md`, ablated skills, and read-only fresh-context reviewers only for judgment calls tools cannot check
 
@@ -50,7 +50,7 @@ Every ecosystem uses its **native tools directly** — no monolithic wrapper CLI
 One modular ESM package with **3 clean exports** (`"coding-kit"`, `"coding-kit/plugin"`, `"coding-kit/tsconfig/*"`) and peer version ranges.
 
 - **100% rule parity** — dynamically tested against 889 Oxlint rules, 158 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 16 `eslint-plugin-regexp` rules
-- **33 custom Oxlint AST rules** — zero runtime dependencies, self-contained and vendorable if you prefer owning rules locally
+- **43 custom Oxlint AST rules** — zero runtime dependencies, self-contained and vendorable if you prefer owning rules locally
 - **Reason-enforced overrides** — `override({ files, rules, reason })` throws if `reason` is missing or under 10 characters
 - **Composable monorepo layers** — `base`, `node`, `workers`, `browser`, `react`, `tanstackStart`, `effect`, `service`, `webApp`, `library`, `cli`, `regexp`
 - **All companion configs included** — `oxfmtConfig`, `stylelintConfig` (Baseline, Tailwind 4, logical RTL, motion), `htmlValidateConfig`, `knipConfig`, and 7 `tsconfig` bases

@@ -9,6 +9,32 @@ import {
 
 const MUTABLE_COLLECTIONS = new Set(["Map", "Set", "WeakMap", "WeakSet"]);
 const COLLECTION_MUTATORS = new Set(["add", "set", "delete", "clear"]);
+const GLOBAL_OBJECTS = new Set(["globalThis", "global", "window", "self"]);
+
+const DEFAULT_ALLOWED_CLASSES = [
+  "Hono",
+  "OpenAPIHono",
+  "TextEncoder",
+  "TextDecoder",
+  "RegExp",
+  "URL",
+  "URLSearchParams",
+  "Error",
+  "TypeError",
+  "RangeError",
+  "Intl.DateTimeFormat",
+  "Intl.NumberFormat",
+  "Intl.Collator",
+  "Intl.PluralRules",
+  "Intl.RelativeTimeFormat",
+  "Intl.Segmenter",
+  "Intl.ListFormat",
+] as const;
+
+interface NoModuleStateOptions {
+  readonly allowedClasses?: readonly string[];
+  readonly flagClassInstances?: boolean;
+}
 
 function isReadonlyLookupCollection(
   declarator: AstNode,
@@ -21,15 +47,12 @@ function isReadonlyLookupCollection(
     };
   },
 ): boolean {
-  // Empty `new Set()` / `new Map()` at module scope has no static entries and only exists to be mutated.
   const firstArg = init.arguments?.[0];
   if (firstArg === undefined) return false;
 
-  // Exported collections can be mutated by importers outside this file.
   const decl = declarator.parent;
   if (decl?.parent?.type === "ExportNamedDeclaration") return false;
 
-  // If the runtime supports scope analysis, confirm no reference calls add/set/delete/clear.
   if (typeof context.sourceCode.getDeclaredVariables === "function") {
     const vars = context.sourceCode.getDeclaredVariables(declarator);
     for (const v of vars) {
@@ -97,12 +120,23 @@ function declaratorLabel(
   return id !== null && id !== undefined ? sourceCode.getText(id) : "<binding>";
 }
 
+function writesGlobalObject(left: AstNode | null | undefined): string | undefined {
+  const target = unwrapExpression(left);
+  if (target?.type !== "MemberExpression") return undefined;
+  let obj = unwrapExpression(target.object);
+  while (obj?.type === "MemberExpression") {
+    obj = unwrapExpression(obj.object);
+  }
+  const root = getIdentifierName(obj);
+  return root !== undefined && GLOBAL_OBJECTS.has(root) ? root : undefined;
+}
+
 export const noModuleState: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Disallow mutable module-scope state that can leak across requests in serverless, SSR, and service runtimes.",
+        "Disallow mutable module-scope state, globalThis writes, and stateful top-level class instances that can leak across requests.",
     },
     messages: {
       topLevelLet:
@@ -111,11 +145,39 @@ export const noModuleState: RuleModule = {
         "Avoid module-scope mutable {{collection}} '{{name}}', which leaks state across requests; create it per request/instance or manage it via a service/Layer.",
       mutableLiteral:
         "Avoid empty mutable module-scope literal for '{{name}}', which is typically mutated across requests; freeze with Object.freeze(...), mark 'as const', or move state into request scope.",
+      mutableInstance:
+        "Avoid top-level mutable class instance `new {{className}}(...)` for '{{name}}'; build stateful clients/services inside a Layer or request handler.",
+      globalWrite:
+        "Avoid mutating `{{global}}` at runtime, which leaks state across requests and tests; pass dependencies via parameters or an Effect Layer.",
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: {
+          allowedClasses: {
+            type: "array",
+            items: { type: "string" },
+          },
+          flagClassInstances: {
+            type: "boolean",
+          },
+        },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
+    const options = (context.options?.[0] ?? {}) as NoModuleStateOptions;
+    const allowedClasses = new Set<string>([...DEFAULT_ALLOWED_CLASSES, ...(options.allowedClasses ?? [])]);
+    const flagClassInstances = options.flagClassInstances !== false;
+
     return {
+      AssignmentExpression(node) {
+        const globalName = writesGlobalObject(node.left);
+        if (globalName !== undefined) {
+          context.report({ node, messageId: "globalWrite", data: { global: globalName } });
+        }
+      },
       VariableDeclaration(node) {
         if (!isModuleScopeDeclaration(node)) return;
 
@@ -146,13 +208,25 @@ export const noModuleState: RuleModule = {
           const name = declaratorLabel(declarator.id, context.sourceCode);
 
           if (init.type === "NewExpression") {
-            const ctor = getIdentifierName(unwrapExpression(init.callee));
+            const callee = unwrapExpression(init.callee);
+            const ctor = getIdentifierName(callee);
             if (ctor !== undefined && MUTABLE_COLLECTIONS.has(ctor)) {
               if (!isReadonlyLookupCollection(declarator, init, context)) {
                 context.report({
                   node: declarator,
                   messageId: "mutableCollection",
                   data: { collection: ctor, name },
+                });
+              }
+              continue;
+            }
+            if (flagClassInstances && callee !== undefined) {
+              const className = context.sourceCode.getText(callee);
+              if (!allowedClasses.has(className)) {
+                context.report({
+                  node: declarator,
+                  messageId: "mutableInstance",
+                  data: { className, name },
                 });
               }
             }

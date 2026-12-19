@@ -77,7 +77,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 33 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 43 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     writeFileSync(
       badFile,
@@ -85,6 +85,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { chmodSync } from "node:fs";',
         'import { exec } from "node:child_process";',
         'import { gunzipSync } from "node:zlib";',
+        'import { and } from "drizzle-orm";',
         'import { config } from "./config.ts";',
         'import { helper } from "./utils/format.ts";',
         "",
@@ -95,9 +96,11 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "export const envVal = process.env.SECRET_KEY;",
         "export const badRe = new RegExp(envVal);",
         'export const badJson = JSON.parse("{}") as { ok: boolean };',
+        "export function isWidget(x: unknown): x is { id: string } { return Boolean(x); }",
         "",
-        "export async function runBad(db: any, users: any, c: any, sql: any, Effect: any, logger: any, expect: any, useEffect: any, setFullName: any, span: any, map: any, buf: any, secret: string, expected: string, url: string) {",
+        "export async function runBad(db: any, users: any, c: any, sql: any, Effect: any, logger: any, expect: any, test: any, useEffect: any, setFullName: any, span: any, map: any, buf: any, schema: any, isPending: boolean, dynamicKey: string, secret: string, expected: string, url: string) {",
         "  expect(config.port).toBe(8080);",
+        "  test.slow(true);",
         "  await fetch(url);",
         "  if (secret === expected) { c.redirect(url); }",
         "  setTimeout(() => {}, 50);",
@@ -111,16 +114,21 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  span.setAttribute("user_id", url);',
         "  const deadList: string[] = []; deadList.push(url);",
         "  map.includes({ id: url });",
+        "  JSON.parse(url);",
+        "  map[dynamicKey] = url;",
+        "  const conds: any[] = [url]; and(...conds);",
+        "  await db.select().from(users);",
         "  await db.update(users).set({ active: false });",
         "  await db.transaction(async (tx: any) => { await db.insert(users).values({ id: 1 }); return tx; });",
         "  sql.raw(url);",
         "  Effect.map(Effect.flatMap(url, helper), helper);",
         "  Effect.try(() => JSON.parse(url));",
+        "  Effect.tryPromise({ try: async () => schema.parse(url), catch: () => new Error('bad') });",
         '  console.log("debug");',
         "  logger.info(`user ${url}`);",
         "  try { helper(); } catch {}",
         "  useEffect(() => { setFullName(url); }, [url]);",
-        '  return <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />;',
+        '  return <div id="fixed-panel"><button disabled={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /></div>;',
         "}",
         "",
       ].join("\n"),
@@ -137,9 +145,6 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
 
     const expectedCounts: Record<string, number> = {};
     for (const ruleName of Object.keys(codingKitRules)) {
-      // structured-logs fires twice (console.log + interpolated logger.info);
-      // env-only-in-config fires twice (process.env.SECRET_KEY + process.env.LEAKED);
-      // no-real-time-wait-in-tests fires twice (setTimeout + setInterval).
       if (
         ruleName === "structured-logs" ||
         ruleName === "env-only-in-config" ||
@@ -156,7 +161,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     );
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 33 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 43 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -164,6 +169,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { chmodSync } from "node:fs";',
         'import { execFileSync } from "node:child_process";',
         'import { gunzipSync } from "node:zlib";',
+        'import { and } from "drizzle-orm";',
         'import { formatInvoice } from "./billing/invoice.ts";',
         "",
         "// oxlint-disable-next-line no-bitwise -- protocol header bitmask requires bitwise OR",
@@ -173,9 +179,9 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'const ALLOWED_ROLES = new Set(["admin", "member"]);',
         'export const SAFE_RE = new RegExp("^[a-z]+$", "i");',
         "",
-        "export async function runClean(db: any, users: any, eq: any, c: any, sql: any, Effect: any, logger: any, expect: any, useEffect: any, safeRedirectUrl: any, test: any, span: any, map: any, buf: any, nextUrl: string, id: string) {",
+        "export async function runClean(db: any, users: any, eq: any, c: any, sql: any, Effect: any, logger: any, expect: any, useEffect: any, useId: any, safeRedirectUrl: any, test: any, span: any, map: any, buf: any, isPending: boolean, nextUrl: string, id: string) {",
         '  if (!ALLOWED_ROLES.has("admin")) return null;',
-        "  test.setTimeout(15_000);",
+        '  test.slow(true, "exercises multi-step onboarding flow end to end");',
         "  const tlsOpts = { rejectUnauthorized: true };",
         '  if (nextUrl.toLowerCase().startsWith("https://")) { chmodSync("a", 0o600); }',
         '  execFileSync("git", ["status"]);',
@@ -185,20 +191,23 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  const kept: string[] = []; kept.push(id);",
         "  const lookupKey = kept[0]; map.get(lookupKey);",
         "  expect(formatInvoice(100)).toBe('$1.00');",
-        "  await fetch('/api/health', { signal: AbortSignal.timeout(5000) });",
+        '  const healthRes = await fetch("/api/health", { method: "HEAD", signal: AbortSignal.timeout(5000), redirect: "manual" });',
         "  const maxTokens = 4096;",
         "  if (maxTokens === 4096) { c.redirect(safeRedirectUrl(nextUrl)); }",
+        "  const filter = and(eq(users.id, id), eq(users.active, true));",
+        "  await db.select({ id: users.id }).from(users).where(filter);",
         "  await db.update(users).set({ active: true }).where(eq(users.id, id));",
         "  await db.delete(users).where(eq(users.id, id));",
         "  await db.transaction(async (tx: any) => { await tx.insert(users).values({ id }); });",
         '  const safeJson: unknown = JSON.parse("{}");',
         "  const q = sql`SELECT * FROM users WHERE id = ${id}`;",
         "  const prog = Effect.succeed(q).pipe(Effect.map(formatInvoice));",
-        "  const parsed = Effect.try({ try: () => JSON.parse('{}'), catch: (cause) => new Error('parse', { cause }) });",
-        '  logger.info({ id, prog, parsed, safeJson, tlsOpts }, "request completed");',
+        "  const parsed = Effect.try({ try: () => JSON.parse(nextUrl), catch: (cause) => new Error('parse', { cause }) });",
+        '  logger.info({ id, prog, parsed, safeJson, tlsOpts, status: healthRes.status }, "request completed");',
         "  try { formatInvoice(1); } catch (err) { throw new Error('failed', { cause: err }); }",
         "  useEffect(() => { const onResize = () => logger.info('resized'); window.addEventListener('resize', onResize); return () => window.removeEventListener('resize', onResize); }, []);",
-        '  return <meta name="viewport" content="width=device-width, initial-scale=1" />;',
+        "  const panelId = useId();",
+        '  return <div id={panelId}><button aria-busy={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1" /></div>;',
         "}",
         "",
       ].join("\n"),
@@ -207,5 +216,22 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
 
     const result = runOxlint(configPath, cleanFile);
     expect(result.diagnostics).toEqual([]);
+  });
+
+  it("cannot silence coding-kit/disable-needs-reason via an inline disable-line directive", () => {
+    const bypassFile = join(tempDir, "self-suppress.ts");
+    writeFileSync(
+      bypassFile,
+      [
+        "export const first = 1;",
+        "export const second = 2; // oxlint-disable-line coding-kit/disable-needs-reason -- trying to bypass",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const result = runOxlint(configPath, bypassFile);
+    const rules = result.diagnostics.map((d) => d.code.replace(/^coding-kit\((.+)\)$/, "coding-kit/$1"));
+    expect(rules).toContain("coding-kit/disable-needs-reason");
   });
 });

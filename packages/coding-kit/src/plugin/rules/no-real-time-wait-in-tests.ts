@@ -1,7 +1,9 @@
 import {
   getIdentifierName,
   getMemberPropertyName,
+  getPropertyName,
   getStringValue,
+  isAstNode,
   isGlobalOrBareIdentifier,
   isShadowedIdentifier,
   unwrapExpression,
@@ -17,11 +19,14 @@ export const noRealTimeWaitInTests: RuleModule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Disallow real-time timers and sleeps in tests to prevent flakiness and slow suites.",
+      description:
+        "Disallow real-time timers, sleeps, and Playwright `networkidle` waits in tests to prevent flakiness and slow suites.",
     },
     messages: {
       realTimeWait:
         "Avoid real-time waits ('{{name}}') in tests, which cause flakiness and slow suites; use fake timers (vi.useFakeTimers()), deterministic condition waits, or Effect TestClock instead.",
+      networkIdle:
+        '`waitUntil: "networkidle"` waits for 500ms of network silence rather than a concrete page state and is discouraged by Playwright. Wait for a web-first assertion, `waitForResponse`, or `waitForFunction` instead.',
     },
     schema: [],
   },
@@ -47,11 +52,16 @@ export const noRealTimeWaitInTests: RuleModule = {
           }
         }
       },
+      Property(node) {
+        const key = getPropertyName(node.key, Boolean(node.computed));
+        if (key === "waitUntil" && isAstNode(node.value) && getStringValue(node.value) === "networkidle") {
+          context.report({ node, messageId: "networkIdle" });
+        }
+      },
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
         if (callee === undefined) return;
 
-        // 1. Imported timer functions (`import { setTimeout as delay } from "node:timers/promises"`).
         const bareName = getIdentifierName(callee);
         if (bareName !== undefined) {
           const importedName = importedTimerFns.get(bareName);
@@ -65,8 +75,6 @@ export const noRealTimeWaitInTests: RuleModule = {
           }
         }
 
-        // 2. Global `setTimeout`/`setInterval` (or `globalThis|window|self.setTimeout|setInterval`),
-        //    skipping lexically shadowed local functions.
         for (const timer of TIMER_GLOBALS) {
           if (isGlobalOrBareIdentifier(callee, timer)) {
             if (callee.type === "Identifier" && isShadowedIdentifier(context, callee, timer)) {
@@ -81,8 +89,6 @@ export const noRealTimeWaitInTests: RuleModule = {
           }
         }
 
-        // 3. Browser sleep (`page.waitForTimeout(...)`) or namespace-imported `timers.setTimeout(...)`.
-        //    Do NOT flag test budget APIs such as Playwright's `test.setTimeout(15_000)` or `socket.setTimeout(...)`.
         if (callee.type === "MemberExpression") {
           const method = getMemberPropertyName(callee);
           if (method === "waitForTimeout") {

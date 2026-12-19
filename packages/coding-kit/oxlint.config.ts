@@ -27,6 +27,13 @@ export default defineCodingKitConfig({
       reason: "Rule message templates intentionally document literal `${...}` placeholder syntax in diagnostics.",
     }),
     override({
+      files: ["src/plugin/ast.ts"],
+      rules: {
+        "coding-kit/no-type-predicates": "off",
+      },
+      reason: "Central AST boundary helper owns the single runtime isAstNode narrowing predicate.",
+    }),
+    override({
       files: ["src/oxlint/decisions.ts", "src/oxlint/effect-diagnostics.ts", "src/stylelint/decisions.ts"],
       rules: {
         "eslint/no-template-curly-in-string": "off",

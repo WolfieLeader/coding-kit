@@ -30,6 +30,7 @@ export interface AstNode {
   readonly computed?: boolean;
   readonly shorthand?: boolean;
   readonly async?: boolean;
+  readonly generator?: boolean;
   readonly object?: AstNode | null;
   readonly property?: AstNode | null;
   readonly callee?: AstNode | null;
@@ -73,7 +74,7 @@ export interface AstNode {
 }
 
 export interface AstComment {
-  readonly type: "Line" | "Block";
+  readonly type: "Line" | "Block" | "Shebang";
   readonly value: string;
   readonly range: [number, number];
   readonly loc?: AstSourceLocation | null;
@@ -104,15 +105,21 @@ export interface RuleSourceCode {
   readonly getScope?: (node: AstNode) => AstScope | null | undefined;
 }
 
+export interface RuleFixer {
+  readonly replaceText: (node: AstNode, text: string) => unknown;
+}
+
 export interface RuleReportDescriptor {
   readonly node?: AstNode | AstComment;
   readonly loc?: AstSourceLocation;
   readonly messageId: string;
   readonly data?: Record<string, string>;
+  readonly fix?: (fixer: RuleFixer) => unknown;
 }
 
 export interface RuleContext {
   readonly filename?: string;
+  readonly cwd?: string;
   readonly options?: readonly unknown[];
   readonly sourceCode: RuleSourceCode;
   readonly report: (descriptor: RuleReportDescriptor) => void;
@@ -126,6 +133,7 @@ export interface RuleDocs {
 
 export interface RuleMeta {
   readonly type: "problem" | "suggestion" | "layout";
+  readonly fixable?: "code" | "whitespace";
   readonly docs: RuleDocs;
   readonly messages: Readonly<Record<string, string>>;
   readonly schema: readonly Record<string, unknown>[];
@@ -153,6 +161,34 @@ const TRANSPARENT_WRAPPERS = new Set([
   "TSSatisfiesExpression",
   "TSTypeAssertion",
 ]);
+
+/** True when a node is a transparent TS/grouping/optional-chain wrapper. */
+export function isTransparentWrapper(node: AstNode): boolean {
+  return TRANSPARENT_WRAPPERS.has(node.type);
+}
+
+/**
+ * Match `context.filename` relative to `context.cwd` against configured directory or file prefixes.
+ * Rejects ancestor directory matches outside the project root and supports single-file allowlists.
+ */
+export function isAllowedRelativePath(context: RuleContext, allowPaths: readonly string[]): boolean {
+  const rawFilename = context.filename ?? "";
+  if (rawFilename.length === 0) return false;
+  let rel = rawFilename.replaceAll("\\", "/");
+  const rawCwd = context.cwd?.replaceAll("\\", "/").replace(/\/+$/, "");
+  if (rawCwd !== undefined && rawCwd.length > 0 && rel.startsWith(`${rawCwd}/`)) {
+    rel = rel.slice(rawCwd.length + 1);
+  }
+  rel = rel.replace(/^\.\//, "").replace(/^\/+/, "");
+  return allowPaths.some((prefix) => {
+    const clean = prefix
+      .replaceAll("\\", "/")
+      .replace(/^\.\//, "")
+      .replace(/^\/+|\/+$/g, "");
+    if (clean.length === 0) return false;
+    return rel === clean || rel.startsWith(`${clean}/`);
+  });
+}
 
 /** Unwrap TypeScript type assertions, non-null assertions, and optional chain wrappers. */
 export function unwrapExpression(node: AstNode | null | undefined): AstNode | undefined {
@@ -510,7 +546,10 @@ function isShadowedByUntrackedBinding(
 }
 
 /** Track ESM imports, dynamic `await import()`, CJS `require()`, and `promisify()` bindings. */
-export function createModuleImportTracker(specifiers: ReadonlySet<string>): ModuleImportTracker {
+export function createModuleImportTracker(
+  specifiers: ReadonlySet<string> | ((source: string) => boolean),
+): ModuleImportTracker {
+  const matchesSource = typeof specifiers === "function" ? specifiers : (src: string) => specifiers.has(src);
   const namespaces = new Set<string>();
   const named = new Map<string, string>();
   const promisified = new Set<string>();
@@ -559,7 +598,7 @@ export function createModuleImportTracker(specifiers: ReadonlySet<string>): Modu
       if (prop === undefined) return undefined;
 
       const inlineSrc = getDynamicImportOrRequireSource(obj);
-      if (inlineSrc !== undefined && specifiers.has(inlineSrc)) {
+      if (inlineSrc !== undefined && matchesSource(inlineSrc)) {
         return prop;
       }
 
@@ -596,7 +635,7 @@ export function createModuleImportTracker(specifiers: ReadonlySet<string>): Modu
 
   const onImportDeclaration = (node: AstNode): void => {
     const src = getStringValue(node.source);
-    if (src === undefined || !specifiers.has(src)) return;
+    if (src === undefined || !matchesSource(src)) return;
     imported = true;
     for (const spec of node.specifiers ?? []) {
       const localName = getIdentifierName(spec.local);
@@ -617,7 +656,7 @@ export function createModuleImportTracker(specifiers: ReadonlySet<string>): Modu
   const onVariableDeclarator = (node: AstNode): void => {
     const init = unwrapExpression(node.init);
     const src = getDynamicImportOrRequireSource(init);
-    if (src !== undefined && specifiers.has(src)) {
+    if (src !== undefined && matchesSource(src)) {
       imported = true;
       bindPattern(node.id, node);
       return;
@@ -628,7 +667,7 @@ export function createModuleImportTracker(specifiers: ReadonlySet<string>): Modu
       const objSrc = getDynamicImportOrRequireSource(init.object);
       const member = getMemberPropertyName(init);
       const localName = getIdentifierName(node.id);
-      if (objSrc !== undefined && specifiers.has(objSrc) && member !== undefined && localName !== undefined) {
+      if (objSrc !== undefined && matchesSource(objSrc) && member !== undefined && localName !== undefined) {
         imported = true;
         named.set(localName, member);
         trackedDefNodes.add(node);

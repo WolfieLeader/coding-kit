@@ -43,7 +43,7 @@ function firstParamName(fnNode: AstNode): string | undefined {
   return undefined;
 }
 
-function isTxCallback(node: AstNode | undefined): node is AstNode {
+function isTxCallback(node: AstNode | undefined): boolean {
   return node !== undefined && (node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression");
 }
 
@@ -95,7 +95,7 @@ export const drizzleNoOuterDbInTx: RuleModule = {
         if (getMemberPropertyName(callee) !== "transaction") return;
 
         const callback = unwrapExpression(node.arguments?.[0]);
-        if (!isTxCallback(callback)) return;
+        if (callback === undefined || !isTxCallback(callback)) return;
 
         const outerKey = receiverPath(callee.object);
         if (outerKey === undefined) return;

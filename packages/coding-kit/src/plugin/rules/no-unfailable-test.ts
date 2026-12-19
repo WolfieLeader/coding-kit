@@ -2,8 +2,10 @@ import {
   getIdentifierName,
   getMemberPropertyName,
   getRootIdentifierName,
+  isAstNode,
   isConstantLiteral,
   unwrapExpression,
+  walkAst,
   type AstNode,
   type RuleModule,
 } from "../ast.ts";
@@ -17,6 +19,10 @@ const COMPARING_MATCHERS = new Set([
   "toContainEqual",
   "toHaveLength",
 ]);
+
+const TEST_CALL_NAMES = new Set(["test", "it"]);
+const SKIP_TEST_MODIFIERS = new Set(["todo", "skip", "fails"]);
+const ASSERTION_HELPER_PATTERN = /(?:^|[^a-z])(?:expect|assert|verify|check|should|must)/i;
 
 function findExpectCall(callee: AstNode): AstNode | undefined {
   let current = unwrapExpression(callee.object);
@@ -45,14 +51,63 @@ function isLiteralExpected(node: AstNode | undefined): boolean {
   return false;
 }
 
+function getTestCallback(node: AstNode): AstNode | undefined {
+  const callee = unwrapExpression(node.callee);
+  if (callee === undefined) return undefined;
+  const root = callee.type === "MemberExpression" ? getRootIdentifierName(callee) : getIdentifierName(callee);
+  if (root === undefined || !TEST_CALL_NAMES.has(root)) return undefined;
+
+  if (callee.type === "MemberExpression") {
+    const prop = getMemberPropertyName(callee);
+    if (prop !== undefined && SKIP_TEST_MODIFIERS.has(prop)) return undefined;
+  }
+
+  for (const arg of node.arguments ?? []) {
+    const target = unwrapExpression(arg);
+    if (target?.type === "ArrowFunctionExpression" || target?.type === "FunctionExpression") {
+      return target;
+    }
+  }
+  return undefined;
+}
+
+function hasAnyAssertionOrHelper(callback: AstNode): boolean {
+  const body = callback.body;
+  if (!isAstNode(body)) return true;
+  let found = false;
+  walkAst(body, (current) => {
+    if (found) return false;
+    if (current.type === "CallExpression") {
+      const callee = unwrapExpression(current.callee);
+      const root = callee?.type === "MemberExpression" ? getRootIdentifierName(callee) : getIdentifierName(callee);
+      const method = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : undefined;
+      if (
+        root === "expect" ||
+        root === "expectTypeOf" ||
+        root === "assert" ||
+        root === "assertType" ||
+        (root !== undefined && ASSERTION_HELPER_PATTERN.test(root)) ||
+        (method !== undefined && ASSERTION_HELPER_PATTERN.test(method))
+      ) {
+        found = true;
+        return false;
+      }
+    }
+    return undefined;
+  });
+  return found;
+}
+
 export const noUnfailableTest: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Disallow test assertions on constant values or imported constants compared directly against literals.",
+        "Require at least one assertion in every test and disallow constant or restated assertions that cannot fail.",
     },
     messages: {
+      noAssertion:
+        "This test has no `expect(...)` or assertion helper call, so it passes even if behavior breaks. Add a concrete assertion on the outcome.",
       constant:
         "expect() receives a constant value so this assertion cannot fail; pass the value computed by the code under test.",
       restated:
@@ -71,6 +126,12 @@ export const noUnfailableTest: RuleModule = {
         }
       },
       CallExpression(node) {
+        const testCallback = getTestCallback(node);
+        if (testCallback !== undefined && !hasAnyAssertionOrHelper(testCallback)) {
+          context.report({ node, messageId: "noAssertion" });
+          return;
+        }
+
         const callee = unwrapExpression(node.callee);
         if (callee?.type !== "MemberExpression") return;
         const matcherName = getMemberPropertyName(callee);

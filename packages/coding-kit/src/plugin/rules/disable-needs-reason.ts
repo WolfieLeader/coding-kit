@@ -1,41 +1,92 @@
 import type { AstComment, RuleModule } from "../ast.ts";
 
-const DISABLE_DIRECTIVE = /^\s*(?:eslint|oxlint)-disable(?:-(?:next-line|line))?(?:\s+([^]*))?$/;
-
-const SELF_RULE = /\bcoding-kit\/disable-needs-reason\b/;
+const DISABLE_DIRECTIVE = /^[\s*]*(?:eslint|oxlint)-disable(?:-(?:next-line|line))?(?:\s+([^]*))?$/;
+const REST_OF_FILE_DISABLE = /^[\s*]*(?:eslint|oxlint)-disable(?=\s|$)/;
 const REASON_SEPARATOR = /\s--\s+/;
 const ALNUM_CHAR = /[a-zA-Z0-9]/g;
-
 const MIN_REASON_ALNUM = 6;
 
-function inspectComment(comment: AstComment): "self" | "blanket" | "missingReason" | undefined {
+const ALLOWED_TOOL_DIRECTIVES: readonly RegExp[] = [
+  /^[\s*]*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?=\s|$)/,
+  /^[\s*]*@ts-expect-error\s+\S/,
+  /^[\s*]*@vitest-environment\s+\S/,
+  /^\*[\s*]*@public\b/,
+  /^\/\s*<reference\s/,
+];
+
+export const DEFAULT_LOCKED_RULES: readonly string[] = [
+  "coding-kit/disable-needs-reason",
+  "coding-kit/no-tls-verify-off",
+  "coding-kit/no-shell-exec",
+  "coding-kit/no-raw-sql-sinks",
+  "coding-kit/no-plain-secret-compare",
+  "coding-kit/no-invisible-characters",
+  "coding-kit/drizzle-write-needs-where",
+  "coding-kit/drizzle-no-outer-db-in-tx",
+  "coding-kit/drizzle-sql-traps",
+  "coding-kit/require-select-columns",
+  "coding-kit/bounded-decompress",
+  "coding-kit/safe-redirect",
+];
+
+interface DisableNeedsReasonOptions {
+  readonly lockedRules?: readonly string[];
+  readonly disallowNonDirectiveComments?: boolean;
+}
+
+function parseDisabledRuleNames(rulePart: string): string[] {
+  return rulePart
+    .split(/[\s,]+/)
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0);
+}
+
+function isAllowedDirectiveComment(comment: AstComment): boolean {
+  if (comment.type === "Shebang") return true;
+  return ALLOWED_TOOL_DIRECTIVES.some((pattern) => pattern.test(comment.value));
+}
+
+function inspectDisableComment(
+  comment: AstComment,
+  locked: ReadonlySet<string>,
+):
+  | { readonly kind: "self" | "locked" | "blanket" | "restOfFile" | "missingReason"; readonly rule?: string }
+  | undefined {
   const match = DISABLE_DIRECTIVE.exec(comment.value);
   if (match === null) return undefined;
 
   const rest = (match[1] ?? "").trim();
   if (rest.length === 0) {
-    return "blanket";
+    return { kind: "blanket" };
   }
 
   const sepMatch = REASON_SEPARATOR.exec(` ${rest}`);
-  if (sepMatch === null) {
-    if (SELF_RULE.test(rest)) return "self";
-    return "missingReason";
+  const rulePart = sepMatch === null ? rest : rest.slice(0, Math.max(0, sepMatch.index - 1)).trim();
+  if (rulePart.length === 0) {
+    return { kind: "blanket" };
   }
 
-  // Offset in `rest` (accounting for the single leading space added above).
-  const rulePart = rest.slice(0, Math.max(0, sepMatch.index - 1)).trim();
-  if (rulePart.length === 0) {
-    return "blanket";
+  const rules = parseDisabledRuleNames(rulePart);
+  if (rules.includes("coding-kit/disable-needs-reason")) {
+    return { kind: "self" };
   }
-  if (SELF_RULE.test(rulePart)) {
-    return "self";
+  const lockedHit = rules.find((name) => locked.has(name));
+  if (lockedHit !== undefined) {
+    return { kind: "locked", rule: lockedHit };
+  }
+
+  if (REST_OF_FILE_DISABLE.test(comment.value)) {
+    return { kind: "restOfFile" };
+  }
+
+  if (sepMatch === null) {
+    return { kind: "missingReason" };
   }
 
   const reason = rest.slice(sepMatch.index - 1 + sepMatch[0].length).trim();
   const alnumCount = (reason.match(ALNUM_CHAR) ?? []).length;
   if (alnumCount < MIN_REASON_ALNUM) {
-    return "missingReason";
+    return { kind: "missingReason" };
   }
 
   return undefined;
@@ -46,31 +97,70 @@ export const disableNeedsReason: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Require explicit rule names and a `-- <reason>` explanation on every eslint-disable / oxlint-disable comment, and refuse self-suppression.",
+        "Require explicit single-line rule names and `-- <reason>` on lint disables, refuse suppressing locked security rules, and optionally enforce directive-only comments.",
       recommended: true,
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: {
+          lockedRules: {
+            type: "array",
+            items: { type: "string" },
+          },
+          disallowNonDirectiveComments: {
+            type: "boolean",
+          },
+        },
+        additionalProperties: false,
+      },
+    ],
     messages: {
       missingReason:
         "Lint disable comments require an explanation after ` -- ` (at least 6 alphanumeric characters), e.g. `// oxlint-disable-next-line <rule> -- why this exception is safe`.",
       blanketDisable:
         "Blanket lint disable comments without explicit rule names are not allowed (they also suppress suppression guards). Name the specific rule and add ` -- <reason>`.",
+      restOfFileDisable:
+        "File-wide `disable` comments silence code nobody has written yet. Scope the exception to one line with `oxlint-disable-next-line <rule> -- <reason>` or `oxlint-disable-line`.",
       selfSuppress:
         "Do not suppress `coding-kit/disable-needs-reason`. Fix the underlying issue or document the exception reason with ` -- <reason>`.",
+      lockedRule:
+        "`{{rule}}` guards a security or data-integrity invariant and cannot be silenced with an inline disable comment. Fix the underlying code instead.",
+      nonDirectiveComment:
+        "Only tool directives belong in TypeScript comments when `disallowNonDirectiveComments` is enabled; move rationale into code names, test titles, or docs.",
     },
   },
   create(context) {
+    const options = (context.options?.[0] ?? {}) as DisableNeedsReasonOptions;
+    const locked = new Set<string>(options.lockedRules ?? DEFAULT_LOCKED_RULES);
+    locked.add("coding-kit/disable-needs-reason");
+    const disallowNonDirective = options.disallowNonDirectiveComments === true;
+
     return {
-      Program() {
+      Program(programNode) {
         const comments = context.sourceCode.getAllComments?.() ?? [];
         for (const comment of comments) {
-          const issue = inspectComment(comment);
-          if (issue === "self") {
-            context.report({ node: comment, messageId: "selfSuppress" });
-          } else if (issue === "blanket") {
-            context.report({ node: comment, messageId: "blanketDisable" });
-          } else if (issue === "missingReason") {
-            context.report({ node: comment, messageId: "missingReason" });
+          const issue = inspectDisableComment(comment, locked);
+          if (issue !== undefined) {
+            if (issue.kind === "self") {
+              // Report on the Program start when the self-suppressing directive sits on a later line
+              // so a `-line` or `-next-line` directive cannot swallow this diagnostic in real Oxlint.
+              const reportTarget = (comment.loc?.start.line ?? 1) > 1 ? programNode : comment;
+              context.report({ node: reportTarget, messageId: "selfSuppress" });
+            } else if (issue.kind === "locked") {
+              context.report({ node: comment, messageId: "lockedRule", data: { rule: issue.rule ?? "" } });
+            } else if (issue.kind === "blanket") {
+              context.report({ node: comment, messageId: "blanketDisable" });
+            } else if (issue.kind === "restOfFile") {
+              context.report({ node: comment, messageId: "restOfFileDisable" });
+            } else {
+              context.report({ node: comment, messageId: "missingReason" });
+            }
+            continue;
+          }
+
+          if (disallowNonDirective && !isAllowedDirectiveComment(comment)) {
+            context.report({ node: comment, messageId: "nonDirectiveComment" });
           }
         }
       },

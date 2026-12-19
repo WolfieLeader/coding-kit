@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { detectChangedFiles } from "./verify.ts";
+import { detectChangedFiles, findDisallowedDisables, versionWarning } from "./verify.ts";
 
 function git(cwd: string, args: readonly string[]): void {
   execFileSync("git", ["-c", "commit.gpgsign=false", ...args], {
@@ -53,5 +53,35 @@ describe("detectChangedFiles", () => {
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
+  });
+});
+
+describe("versionWarning", () => {
+  it("warns when local tool version diverges from CI workflow or tools.tsv pin and stays quiet when aligned", () => {
+    const workflow = "      - name: Install actionlint 1.7.12\n";
+    expect(versionWarning("actionlint", "1.7.12", workflow)).toBeUndefined();
+    expect(versionWarning("actionlint", "1.7.9", workflow)).toContain("1.7.12");
+    expect(versionWarning("zizmor", "1.33.1", workflow)).toBeUndefined();
+
+    const toolsTsv = "zizmor\t1.33.1\tsha256\n";
+    expect(versionWarning("zizmor", "zizmor 1.33.1", toolsTsv)).toBeUndefined();
+    expect(versionWarning("zizmor", "zizmor 1.30.0", toolsTsv)).toContain("1.33.1");
+  });
+});
+
+describe("findDisallowedDisables", () => {
+  it("catches blanket disables, self-suppression, and locked security rule disables outside Oxlint", () => {
+    const src = [
+      "/* oxlint-disable */",
+      "const a = 1; // oxlint-disable-line coding-kit/disable-needs-reason -- bypass",
+      "// oxlint-disable-next-line coding-kit/no-raw-sql-sinks -- bypass",
+      "// oxlint-disable-next-line eslint/no-bitwise -- protocol mask requires bitwise OR",
+    ].join("\n");
+
+    const findings = findDisallowedDisables("src/db.ts", src);
+    expect(findings).toHaveLength(3);
+    expect(findings[0]).toContain("blanket lint disable");
+    expect(findings[1]).toContain("coding-kit/disable-needs-reason");
+    expect(findings[2]).toContain("coding-kit/no-raw-sql-sinks");
   });
 });

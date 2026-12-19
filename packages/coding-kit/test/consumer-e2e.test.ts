@@ -100,7 +100,7 @@ describe("end-to-end consumer monorepo proof", () => {
       join(apiDir, "clean.ts"),
       [
         "export async function fetchStatus(url: string): Promise<number> {",
-        "  const res = await fetch(url, { signal: AbortSignal.timeout(5000) });",
+        '  const res = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(5000), redirect: "manual" });',
         "  return res.status;",
         "}",
         'export const RELEASE_AT = "2026-12-18T12:00:00Z";',

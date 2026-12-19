@@ -112,28 +112,45 @@ const KIT_BASE_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/no-tls-verify-off",
   "coding-kit/no-shell-exec",
   "coding-kit/bounded-decompress",
+  "coding-kit/no-type-predicates",
+  "coding-kit/no-unguarded-throwing-builtin",
 ];
 
 const KIT_BASE_TEST_ONLY_RULES: readonly string[] = [
   "coding-kit/no-unfailable-test",
   "coding-kit/no-real-time-wait-in-tests",
   "coding-kit/no-leaky-test-globals",
+  "coding-kit/slow-test-reason",
 ];
 
 const KIT_BACKEND_RULES: readonly string[] = [
   "coding-kit/env-only-in-config",
   "coding-kit/drizzle-no-outer-db-in-tx",
   "coding-kit/drizzle-write-needs-where",
+  "coding-kit/drizzle-sql-traps",
   "coding-kit/no-raw-sql-sinks",
 ];
 
-const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = ["coding-kit/safe-telemetry-keys"];
+const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/safe-telemetry-keys",
+  "coding-kit/require-select-columns",
+  "coding-kit/fetch-body-consumed",
+];
 
 const KIT_SERVICE_NODE_PROD_ONLY_RULES: readonly string[] = ["coding-kit/shutdown-handles-sigterm"];
 
-const KIT_EFFECT_RULES: readonly string[] = ["coding-kit/effect-pipe", "coding-kit/effect-error-channel"];
+const KIT_EFFECT_RULES: readonly string[] = [
+  "coding-kit/effect-pipe",
+  "coding-kit/effect-error-channel",
+  "coding-kit/try-holds-only-io",
+];
 
 const KIT_REACT_RULES: readonly string[] = ["coding-kit/react-effect-discipline", "coding-kit/no-zoom-lock"];
+const KIT_REACT_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/no-static-element-id",
+  "coding-kit/no-pending-disabled",
+];
+const KIT_BROWSER_PROD_ONLY_RULES: readonly string[] = ["coding-kit/no-dynamic-member-write"];
 
 const REGEXP_RULES: readonly string[] = [
   "regexp/no-super-linear-backtracking",
@@ -170,10 +187,12 @@ const PLUGIN_KEY_TO_NAME: Readonly<Record<OxlintPluginKey, BuiltinOxlintPlugin>>
   vitest: "vitest",
 };
 
-const BUILTIN_PLUGINS: ReadonlySet<BuiltinOxlintPlugin> = new Set(Object.values(PLUGIN_KEY_TO_NAME));
+const BUILTIN_PLUGINS: ReadonlyMap<string, BuiltinOxlintPlugin> = new Map(
+  Object.values(PLUGIN_KEY_TO_NAME).map((name) => [name, name]),
+);
 
-function isBuiltinOxlintPlugin(value: string): value is BuiltinOxlintPlugin {
-  return (BUILTIN_PLUGINS as ReadonlySet<string>).has(value);
+function asBuiltinOxlintPlugin(value: string): BuiltinOxlintPlugin | undefined {
+  return BUILTIN_PLUGINS.get(value);
 }
 
 const OXLINT_PLUGIN_KEYS: readonly OxlintPluginKey[] = [
@@ -375,6 +394,8 @@ function addKitRulesForLayers(
       rules[name] = "error";
       prodOnlyRules.add(name);
     }
+    rules["coding-kit/require-fetch-deadline"] = ["error", { requireManualRedirect: true }];
+    prodOnlyRules.add("coding-kit/require-fetch-deadline");
   }
 
   if (layers.has("service") && layers.has("node")) {
@@ -404,6 +425,18 @@ function addKitRulesForLayers(
     usesKit = true;
     for (const name of KIT_REACT_RULES) {
       rules[name] = "error";
+    }
+    for (const name of KIT_REACT_PROD_ONLY_RULES) {
+      rules[name] = "error";
+      prodOnlyRules.add(name);
+    }
+  }
+
+  if (layers.has("browser") || layers.has("react") || layers.has("webApp")) {
+    usesKit = true;
+    for (const name of KIT_BROWSER_PROD_ONLY_RULES) {
+      rules[name] = "error";
+      prodOnlyRules.add(name);
     }
   }
 
@@ -672,8 +705,9 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions = {}): Oxl
   for (const custom of customConfigs) {
     if (custom.plugins !== undefined) {
       for (const p of custom.plugins) {
-        if (isBuiltinOxlintPlugin(p)) {
-          extraPlugins.push(p);
+        const builtin = asBuiltinOxlintPlugin(p);
+        if (builtin !== undefined) {
+          extraPlugins.push(builtin);
         }
       }
     }

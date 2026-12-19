@@ -7,7 +7,7 @@ This repository is public. Keep all code, comments, fixtures, docs, commit messa
 | Path | Owns |
 | --- | --- |
 | `README.md`, `ROADMAP.md` | Purpose, architecture, locked v1 scope, toolchain picks |
-| `packages/coding-kit/` | Modular `coding-kit` npm package (TypeScript + HTML/CSS configs, tsconfigs, 33 custom Oxlint rules) |
+| `packages/coding-kit/` | Modular `coding-kit` npm package (TypeScript + HTML/CSS configs, tsconfigs, 43 custom Oxlint rules) |
 | `atlases/` | Facts-only, dated research catalogs (no decisions) |
 | `kits/` | Go, SQL, GitHub Actions, Docker, Kubernetes, and Terraform rule decisions, completeness tests, fixtures, templates |
 | `guard/` | Standalone `agent-guard` Go module (shell-hook seatbelt for Claude Code & Codex) |

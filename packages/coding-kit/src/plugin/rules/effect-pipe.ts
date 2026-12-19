@@ -55,6 +55,7 @@ function getEffectCombinatorName(node: AstNode | null | undefined): string | und
 export const effectPipe: RuleModule = {
   meta: {
     type: "suggestion",
+    fixable: "code",
     docs: {
       description:
         "Prefer .pipe(...) or Effect.gen(...) over nested Effect combinator calls, and disallow trivial pipe() calls.",
@@ -77,14 +78,32 @@ export const effectPipe: RuleModule = {
 
         if (getIdentifierName(callee) === "pipe") {
           if (!hasSpread && args.length <= 1) {
-            context.report({ node, messageId: "trivialPipe" });
+            const first = args[0];
+            context.report({
+              node,
+              messageId: "trivialPipe",
+              ...(first !== undefined
+                ? {
+                    fix: (fixer) => fixer.replaceText(node, context.sourceCode.getText(first)),
+                  }
+                : {}),
+            });
           }
           return;
         }
 
         if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "pipe") {
           if (!hasSpread && args.length === 0) {
-            context.report({ node, messageId: "trivialMethodPipe" });
+            const receiver = callee.object;
+            context.report({
+              node,
+              messageId: "trivialMethodPipe",
+              ...(receiver !== undefined && receiver !== null
+                ? {
+                    fix: (fixer) => fixer.replaceText(node, context.sourceCode.getText(receiver)),
+                  }
+                : {}),
+            });
           }
           return;
         }
@@ -95,7 +114,6 @@ export const effectPipe: RuleModule = {
         const innerMethod = getEffectCombinatorName(args[0]);
         if (innerMethod === undefined) return;
 
-        // Report once on the outermost nested combinator expression.
         const parent = node.parent;
         if (
           parent?.type === "CallExpression" &&

@@ -1,6 +1,7 @@
 import {
   getIdentifierName,
   getPropertyName,
+  getStringValue,
   isAstNode,
   isGlobalOrBareIdentifier,
   isShadowedIdentifier,
@@ -10,6 +11,10 @@ import {
   type RuleModule,
 } from "../ast.ts";
 
+interface RequireFetchDeadlineOptions {
+  readonly requireManualRedirect?: boolean;
+}
+
 function isNullishNode(node: AstNode | null | undefined): boolean {
   const target = unwrapExpression(node);
   if (target === undefined) return true;
@@ -17,48 +22,99 @@ function isNullishNode(node: AstNode | null | undefined): boolean {
   return target.type === "Literal" && target.value === null;
 }
 
-function optionsSignalStatus(node: AstNode | undefined): "present" | "missing" | "unknown" {
-  const target = unwrapExpression(node);
-  if (target === undefined || isNullishNode(target)) return "missing";
-  if (target.type !== "ObjectExpression") return "unknown";
+type OptionsProblem = "missingSignal" | "redirectNotManual" | "spreadAfter" | undefined;
 
-  // Walk properties in source order so `{ ...opts, signal: null }` stays missing
-  // while `{ signal: null, ...opts }` treats the later spread as unknown/present.
-  let status: "present" | "missing" = "missing";
-  for (const prop of target.properties ?? []) {
+function inspectInitObject(node: AstNode | undefined, requireManualRedirect: boolean): OptionsProblem {
+  const target = unwrapExpression(node);
+  if (target === undefined || isNullishNode(target)) return "missingSignal";
+  if (target.type !== "ObjectExpression") {
+    return requireManualRedirect ? "missingSignal" : undefined;
+  }
+
+  let signalAt = -1;
+  let signalValid = false;
+  let redirectAt = -1;
+  let redirectManual = false;
+  let lastSpreadAt = -1;
+
+  for (const [index, prop] of (target.properties ?? []).entries()) {
     if (prop.type === "SpreadElement") {
-      status = "present";
+      lastSpreadAt = index;
       continue;
     }
-    if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "signal") {
-      const value = isAstNode(prop.value) ? prop.value : undefined;
-      status = isNullishNode(value) ? "missing" : "present";
+    if (prop.type !== "Property") continue;
+    const key = getPropertyName(prop.key, Boolean(prop.computed));
+    const value = isAstNode(prop.value) ? prop.value : undefined;
+
+    if (key === "signal") {
+      signalAt = index;
+      signalValid = !isNullishNode(value);
+    } else if (key === "redirect") {
+      redirectAt = index;
+      redirectManual = getStringValue(value) === "manual";
     }
   }
-  return status;
+
+  // Without `requireManualRedirect`, an earlier spread like `{ ...opts }` supplies an unknown signal
+  // unless an explicit `signal: null`/`undefined` comes after it.
+  if (!requireManualRedirect) {
+    if (signalAt === -1) {
+      return lastSpreadAt >= 0 ? undefined : "missingSignal";
+    }
+    if (!signalValid && lastSpreadAt < signalAt) {
+      return "missingSignal";
+    }
+    return undefined;
+  }
+
+  if (signalAt === -1 || !signalValid) {
+    return "missingSignal";
+  }
+  if (redirectAt === -1 || !redirectManual) {
+    return "redirectNotManual";
+  }
+  if (lastSpreadAt > Math.min(signalAt, redirectAt)) {
+    return "spreadAfter";
+  }
+  return undefined;
 }
 
-function isRequestWithSignal(node: AstNode | undefined): boolean {
+function requestInitProblem(node: AstNode | undefined, requireManualRedirect: boolean): OptionsProblem {
   const target = unwrapExpression(node);
-  if (target?.type !== "NewExpression") return false;
-  if (getIdentifierName(unwrapExpression(target.callee)) !== "Request") return false;
-  const initArg = target.arguments?.[1];
-  return optionsSignalStatus(initArg) !== "missing";
+  if (target?.type !== "NewExpression") return "missingSignal";
+  if (getIdentifierName(unwrapExpression(target.callee)) !== "Request") return "missingSignal";
+  return inspectInitObject(target.arguments?.[1], requireManualRedirect);
 }
 
 export const requireFetchDeadline: RuleModule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Require an AbortSignal deadline on outbound fetch() calls to prevent unbounded hangs.",
+      description:
+        "Require an AbortSignal deadline (and optionally `redirect: 'manual'` on servers) on outbound fetch() calls.",
     },
     messages: {
       missingSignal:
         "Outbound fetch() call has no abort signal and can hang indefinitely; pass { signal: AbortSignal.timeout(ms) } or forward a caller AbortSignal.",
+      redirectNotManual:
+        'Server fetch() must set `redirect: "manual"` and inspect 3xx responses so credentials are never forwarded across redirects.',
+      spreadAfter:
+        'A spread after `signal` or `redirect` can overwrite them; put `...init` before `signal` and `redirect: "manual"`.',
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: {
+          requireManualRedirect: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
+    const options = (context.options?.[0] ?? {}) as RequireFetchDeadlineOptions;
+    const requireManualRedirect = options.requireManualRedirect === true;
+
     return {
       CallExpression(node) {
         if (!isGlobalOrBareIdentifier(node.callee, "fetch")) return;
@@ -69,15 +125,13 @@ export const requireFetchDeadline: RuleModule = {
         const args = node.arguments ?? [];
         if (args.length === 0) return;
 
-        if (args.length === 1) {
-          if (isRequestWithSignal(args[0])) return;
-          context.report({ node, messageId: "missingSignal" });
-          return;
-        }
+        const problem =
+          args.length === 1
+            ? requestInitProblem(args[0], requireManualRedirect)
+            : inspectInitObject(args[1], requireManualRedirect);
 
-        const status = optionsSignalStatus(args[1]);
-        if (status === "missing") {
-          context.report({ node, messageId: "missingSignal" });
+        if (problem !== undefined) {
+          context.report({ node, messageId: problem });
         }
       },
     };

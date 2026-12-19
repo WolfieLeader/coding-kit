@@ -20,7 +20,7 @@
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules (~77 kB packed)
 - **One root import** — import every config helper directly from `"coding-kit"`; only `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist as tool-resolved subpaths
 - **100% explicit rule coverage** — completeness-tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 158 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 16 `eslint-plugin-regexp` rules
-- **33 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts, plain secret comparisons, dynamic regexes, `JSON.parse() as T` casts, unguarded Drizzle writes, outer `db` inside Drizzle transactions, raw SQL sinks, module state leaks, Trojan Source Unicode, unreasoned lint disables, shell exec, disabled TLS, unbounded zlib decompression, high-cardinality telemetry keys, and more
+- **43 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons, dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *` traps, raw SQL sinks, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib decompression, high-cardinality telemetry keys, React effect/a11y traps, and more
 - **Reason-enforced exceptions** — `override({ files, rules, reason })` throws at config load if `reason` is missing or shorter than 10 characters
 - **Composable monorepo layers** — mix runtimes (`node`, `workers`, `browser`), UI (`react`, `tanstackStart`), Effect 4 (`effect`), and roles (`service`, `webApp`, `library`, `cli`) per package
 - **Peer version ranges** — never locks you to exact upstream patch releases; install only the optional tools you actually use
@@ -146,7 +146,7 @@ Example monorepo layout:
 
 ## Custom Oxlint Rules 🛡️
 
-33 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Go, gosec), and coding-agent failure modes:
+43 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Go, gosec), and coding-agent failure modes:
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
@@ -163,26 +163,36 @@ Example monorepo layout:
 | `coding-kit/no-decimal-file-mode` | Always | Require octal literals (`0o755`, `0o600`) for `node:fs` permission modes |
 | `coding-kit/no-write-only-collection` | Always | Refuse local arrays, Sets, or Maps that are populated but never read, returned, or passed |
 | `coding-kit/no-constant-lookup` | Always | Refuse `.includes({})`/`.indexOf([])` reference-identity traps and `.length < 0` / `indexOf() >= -1` constant comparisons |
-| `coding-kit/require-fetch-deadline` | Prod only | Require an explicit `signal` (e.g. `AbortSignal.timeout`) on `fetch()` |
-| `coding-kit/no-module-state` | Prod only | Refuse mutable module-scope state (`let`, mutable `Map`/`Set`, mutable arrays/objects) |
+| `coding-kit/require-fetch-deadline` | Prod only | Require an explicit `signal` on `fetch()` (and `redirect: "manual"` on server/service layers) |
+| `coding-kit/no-module-state` | Prod only | Refuse mutable module-scope state (`let`, mutable `Map`/`Set`, class instances, `globalThis` writes) |
 | `coding-kit/structured-logs` | Prod only | Require structured fields + static messages, and refuse logging raw secrets or `req.headers` |
 | `coding-kit/no-leaked-interval` | Prod only | Require storing/returning or `.unref()`-ing `setInterval()` handles |
 | `coding-kit/no-tls-verify-off` | Prod only | Refuse `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED="0"`, and no-op `checkServerIdentity` |
 | `coding-kit/no-shell-exec` | Prod only | Refuse `child_process.exec`/`execSync` and `shell: true`; use `execFile`/`spawn` with argv arrays |
 | `coding-kit/bounded-decompress` | Prod only | Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform guard) |
-| `coding-kit/no-unfailable-test` | Tests only | Refuse assertions on constants or restated imported constants |
-| `coding-kit/no-real-time-wait-in-tests` | Tests only | Refuse `setTimeout` / `waitForTimeout` in tests; use fake timers or `TestClock` |
+| `coding-kit/no-type-predicates` | Prod only | Refuse `x is T` / `asserts x is T` type predicates outside boundary dirs; parse with a schema instead |
+| `coding-kit/no-unguarded-throwing-builtin` | Prod only | Require `JSON.parse`, `decodeURIComponent`, `atob`, and `BigInt` inside `try/catch` or `Effect.try*` |
+| `coding-kit/no-unfailable-test` | Tests only | Require at least one assertion per test and refuse constant or restated assertions |
+| `coding-kit/no-real-time-wait-in-tests` | Tests only | Refuse `setTimeout`, `waitForTimeout`, and Playwright `waitUntil: "networkidle"` in tests |
 | `coding-kit/no-leaky-test-globals` | Tests only | Refuse direct `process.env`/`globalThis`/`window` mutation in tests; use `vi.stubEnv`/`vi.stubGlobal` |
+| `coding-kit/slow-test-reason` | Tests only | Require a >=10-char reason on `test.slow()` and disallow undocumented `test.setTimeout()` |
 | `coding-kit/env-only-in-config` | Backend | Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` reads to the config module |
 | `coding-kit/drizzle-no-outer-db-in-tx` | Backend | Refuse calling outer `db` inside `db.transaction((tx) => ...)` callbacks instead of `tx` |
 | `coding-kit/drizzle-write-needs-where` | Backend | Require `.where(...)` on Drizzle `update` and `delete` chains |
-| `coding-kit/no-raw-sql-sinks` | Backend | Refuse dynamic `sql.raw(...)` sinks |
+| `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates |
+| `coding-kit/require-select-columns` | Backend (prod) | Require an explicit literal column object on Drizzle `.select()` / `.selectDistinct()` / `.selectDistinctOn()` |
+| `coding-kit/fetch-body-consumed` | Backend (prod) | Require reading or cancelling every awaited `fetch` response body (except `HEAD`) |
+| `coding-kit/no-raw-sql-sinks` | Backend | Refuse dynamic `sql.raw(...)`/`sql.identifier(...)`, raw string `.execute()`, and interpolated SQL |
 | `coding-kit/safe-telemetry-keys` | Backend / Effect (prod) | Refuse high-cardinality/PII keys (`user_id`, `email`, `request_id`, `url.full`) on metrics and spans |
 | `coding-kit/shutdown-handles-sigterm` | Node + Service (prod) | Require a `SIGTERM` listener whenever a Node service listens for `SIGINT` |
-| `coding-kit/effect-pipe` | Effect | Enforce `.pipe(...)` / `Effect.gen` over nested Effect combinators |
-| `coding-kit/effect-error-channel` | Effect | Require explicit error mappers on `Effect.try*`, refuse silent `catchAll` swallowing, and refuse raw strings in `Effect.die()` |
-| `coding-kit/react-effect-discipline` | React | Require dependency arrays on `useEffect` and refuse synchronous derived-state syncing |
+| `coding-kit/effect-pipe` | Always (Effect files) | Enforce `.pipe(...)` / `Effect.gen` over nested combinators and auto-fix trivial `.pipe()` |
+| `coding-kit/effect-error-channel` | Always (Effect files) | Enforce `Data.TaggedError`, inline `Effect.try*` catch mappers, bounded concurrency, no `yield*` loops, no rejecting `Effect.promise`, no unrun Effects |
+| `coding-kit/try-holds-only-io` | Always (Effect files) | Keep schema `.parse()` and nested `Effect.run*()` out of `Effect.tryPromise({ try })` |
+| `coding-kit/react-effect-discipline` | React | Require deps & resource cleanups on `useEffect`, refuse `fetch` in effects and sync derived-state syncing |
 | `coding-kit/no-zoom-lock` | React | Refuse viewport meta tags that disable pinch-to-zoom |
+| `coding-kit/no-static-element-id` | React (prod) | Refuse fixed JSX `id="..."` props; use React `useId()` |
+| `coding-kit/no-pending-disabled` | React (prod) | Refuse binding JSX `disabled` to pending/loading state (preserves keyboard focus) |
+| `coding-kit/no-dynamic-member-write` | Browser / React (prod) | Refuse computed `obj[key] = val` assignments outside allowlisted DOM modules |
 
 Opt-in architectural boundary helpers exported from `"coding-kit"`:
 

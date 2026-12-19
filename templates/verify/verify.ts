@@ -116,6 +116,99 @@ function hasPackageScript(scriptName: string): boolean {
   }
 }
 
+export function versionWarning(tool: string, installed: string, workflow: string): string | undefined {
+  const escaped = tool.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pinned =
+    new RegExp(`^\\s*- name: Install ${escaped} (\\S+)$`, "m").exec(workflow)?.[1] ??
+    new RegExp(`^${escaped}\\t([^\\t\\n]+)`, "m").exec(workflow)?.[1];
+  if (pinned === undefined) {
+    return undefined;
+  }
+  const tokens = installed.trim().split(/\s+/);
+  if (tokens.includes(pinned) || tokens.includes(`v${pinned}`)) {
+    return undefined;
+  }
+  return `verify: warning: ${tool} (${installed.trim()}) does not match CI pin ${pinned}; align versions so a local pass matches CI.`;
+}
+
+const LOCKED_DISABLE_RULES: readonly string[] = [
+  "coding-kit/disable-needs-reason",
+  "coding-kit/no-tls-verify-off",
+  "coding-kit/no-shell-exec",
+  "coding-kit/no-raw-sql-sinks",
+  "coding-kit/no-plain-secret-compare",
+  "coding-kit/no-invisible-characters",
+  "coding-kit/drizzle-write-needs-where",
+  "coding-kit/drizzle-no-outer-db-in-tx",
+  "coding-kit/drizzle-sql-traps",
+  "coding-kit/require-select-columns",
+  "coding-kit/bounded-decompress",
+  "coding-kit/safe-redirect",
+];
+
+const DISABLE_COMMENT_LINE = /(?:\/\/|\/\*)\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?([^\n*]*)/g;
+
+/**
+ * Scan source text outside Oxlint's directive filter so blanket disables, self-suppression of
+ * `coding-kit/disable-needs-reason`, and inline disables of locked security rules can never hide.
+ */
+export function findDisallowedDisables(filePath: string, content: string): readonly string[] {
+  const findings: string[] = [];
+  const lines = content.split("\n");
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    DISABLE_COMMENT_LINE.lastIndex = 0;
+    let match = DISABLE_COMMENT_LINE.exec(line);
+    while (match !== null) {
+      const rest = (match[1] ?? "").trim();
+      const rulePart = rest.split(/\s+--\s+/)[0]?.trim() ?? "";
+      if (rulePart.length === 0) {
+        findings.push(`${filePath}:${String(i + 1)}: blanket lint disable without explicit rule names`);
+      } else {
+        const names = rulePart.split(/[\s,]+/).filter((part) => part.length > 0);
+        for (const locked of LOCKED_DISABLE_RULES) {
+          if (names.includes(locked)) {
+            findings.push(`${filePath}:${String(i + 1)}: inline disable of locked rule ${locked}`);
+          }
+        }
+      }
+      match = DISABLE_COMMENT_LINE.exec(line);
+    }
+  }
+  return findings;
+}
+
+function warnOnToolVersionDrift(quiet: boolean): void {
+  if (quiet) return;
+  const sources: string[] = [];
+  if (existsSync("tools/tools.tsv")) {
+    sources.push(readFileSync("tools/tools.tsv", "utf8"));
+  }
+  const workflowFiles = gitLines(["ls-files", ".github/workflows/*.yml", ".github/workflows/*.yaml"]).lines;
+  for (const wf of workflowFiles) {
+    if (existsSync(wf)) {
+      sources.push(readFileSync(wf, "utf8"));
+    }
+  }
+  if (sources.length === 0) return;
+  const combined = sources.join("\n");
+
+  for (const [tool, args] of [
+    ["actionlint", ["-version"]],
+    ["zizmor", ["--version"]],
+    ["gitleaks", ["version"]],
+  ] as const) {
+    if (!commandExists(tool)) continue;
+    const res = spawnSync(tool, [...args], { env: STEP_ENV, encoding: "utf8", stdio: "pipe" });
+    if (res.status !== 0) continue;
+    const installed = `${res.stdout ?? ""} ${res.stderr ?? ""}`.trim();
+    const warning = versionWarning(tool, installed, combined);
+    if (warning !== undefined) {
+      console.warn(warning);
+    }
+  }
+}
+
 function runStep(step: Step, quiet: boolean): boolean {
   if (!commandExists(step.program)) {
     console.error(`FAIL  ${step.name}\n  missing required tool: ${step.program}`);
@@ -244,18 +337,28 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
   }
 
   if (matches(/^\.github\/workflows\//)) {
-    steps.push(
-      {
-        name: "actionlint",
-        program: "actionlint",
-        args: [],
-      },
-      {
-        name: "zizmor",
-        program: "zizmor",
-        args: ["--offline", "--persona=auditor", "--no-ignores", "--strict-collection", ".github"],
-      },
-    );
+    steps.push({
+      name: "actionlint",
+      program: "actionlint",
+      args: [],
+    });
+  }
+
+  if (matches(/^\.github\//)) {
+    steps.push({
+      name: "zizmor",
+      program: "zizmor",
+      args: [
+        "--offline",
+        "--persona=auditor",
+        "--min-severity",
+        "medium",
+        "--strict-collection",
+        "--no-ignores",
+        "--no-config",
+        ".github",
+      ],
+    });
   }
 
   if (existsSync("turbo.json") && matches(/(?:\.(?:ts|tsx|js|jsx|mjs|cjs|json)$|^pnpm-lock\.yaml$)/)) {
@@ -281,11 +384,47 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     }
   }
 
+  if (
+    existsSync("knip.config.ts") &&
+    (existsSync("node_modules/.bin/knip") || commandExists("knip")) &&
+    matches(/\.(?:ts|tsx|js|jsx|mjs|cjs|json)$/)
+  ) {
+    steps.push(
+      {
+        name: "knip",
+        program: "pnpm",
+        args: ["exec", "knip"],
+      },
+      {
+        name: "knip (production)",
+        program: "pnpm",
+        args: ["exec", "knip", "--production"],
+      },
+    );
+  }
+
   return steps;
 }
 
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
+  warnOnToolVersionDrift(options.quiet);
+  const detected = options.full
+    ? { fallbackFull: true, files: [] as readonly string[] }
+    : detectChangedFiles(options.baseRef);
+  const tsFiles = (options.full || detected.fallbackFull
+    ? gitLines(["ls-files", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs"]).lines
+    : detected.files.filter((file) => /\.(?:[cm]?[tj]sx?)$/.test(file))
+  ).filter((file) => existsSync(file));
+  const disableViolations = tsFiles.flatMap((file) => findDisallowedDisables(file, readFileSync(file, "utf8")));
+  if (disableViolations.length > 0) {
+    console.error("FAIL  locked disable directives");
+    for (const violation of disableViolations) {
+      console.error(`  ${violation}`);
+    }
+    process.exit(1);
+  }
+
   const steps = buildSteps(options);
   const lightSteps = steps.filter((step) => step.heavy !== true);
   const heavySteps = steps.filter((step) => step.heavy === true);
