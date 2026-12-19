@@ -2,7 +2,7 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
-## Unreleased
+## 0.2.2
 
 ### Fixed
 - **`no-redacted-value`:** Stopped reporting non-computed member, key and type names that match a `Redacted` alias (`Config.Redacted("API_KEY")`, `Schema.Redacted(Schema.String)`, `{ Redacted: 1 }`, class members, interface/type-literal members, enum members) when `Redacted` is imported as a value, while still flagging bare, computed, and shorthand uses of the alias (#142).
