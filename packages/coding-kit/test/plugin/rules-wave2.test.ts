@@ -27,34 +27,28 @@ tsTester.run("throw-route-answers", getRule("throw-route-answers"), {
   valid: [
     'import { notFound, redirect } from "@tanstack/react-router"; function load() { throw notFound(); }',
     'import { redirect } from "@tanstack/router-core"; function load() { throw redirect({ to: "/login" }); }',
+    'import { redirect } from "@tanstack/react-router"; function load() { return redirect({ to: "/login" }); }',
+    'import { redirect } from "@tanstack/react-router"; function load() { redirect({ to: "/login", throw: true }); }',
     "function redirect() { return 1; } redirect();",
   ],
   invalid: [
     {
+      code: 'import { redirect } from "@tanstack/react-router"; function load() { redirect({ to: "/login" }); }',
+      output:
+        'import { redirect } from "@tanstack/react-router"; function load() { throw redirect({ to: "/login" }); }',
+      errors: [{ messageId: "discarded" }],
+    },
+    {
       code: 'import { notFound } from "@tanstack/react-router"; function load() { return notFound(); }',
+      options: [{ requireThrow: true }],
       output: 'import { notFound } from "@tanstack/react-router"; function load() { throw notFound(); }',
       errors: [{ messageId: "mustThrow" }],
     },
     {
-      code: 'import { redirect } from "@tanstack/react-router"; function load() { redirect({ to: "/login" }); }',
-      output:
-        'import { redirect } from "@tanstack/react-router"; function load() { throw redirect({ to: "/login" }); }',
+      // Inside a try block, requireThrow reports without applying a behavior-changing autofix.
+      code: 'import { redirect } from "@tanstack/react-router"; function load() { try { return redirect({ to: "/login" }); } catch { return null; } }',
+      options: [{ requireThrow: true }],
       errors: [{ messageId: "mustThrow" }],
-    },
-  ],
-});
-
-// 2. no-boolean-sort-comparator
-tsTester.run("no-boolean-sort-comparator", getRule("no-boolean-sort-comparator"), {
-  valid: ["nums.sort((a, b) => a - b);", "names.toSorted((a, b) => a.localeCompare(b));"],
-  invalid: [
-    {
-      code: "nums.sort((a, b) => a > b);",
-      errors: [{ messageId: "booleanComparator" }],
-    },
-    {
-      code: "nums.toSorted((a, b) => { return a < b; });",
-      errors: [{ messageId: "booleanComparator" }],
     },
   ],
 });
@@ -89,6 +83,7 @@ tsTester.run("no-weak-crypto", getRule("no-weak-crypto"), {
 tsTester.run("require-secure-cookie-flags", getRule("require-secure-cookie-flags"), {
   valid: [
     'setCookie(c, "sid", val, { httpOnly: true, secure: true, sameSite: "Lax" });',
+    'setCookie(c, "csrf", val, { httpOnly: false, secure: true, sameSite: "Strict" });',
     'setCookie(c, "sid", "", { maxAge: 0 });',
     'headers.append("Set-Cookie", "sid=abc; HttpOnly; Secure; SameSite=Strict");',
     'headers.append("Set-Cookie", "sid=; Max-Age=0");',

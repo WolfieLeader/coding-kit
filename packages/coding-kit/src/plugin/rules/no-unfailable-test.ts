@@ -71,7 +71,11 @@ function getTestCallback(node: AstNode): AstNode | undefined {
   return undefined;
 }
 
-function hasAnyAssertionOrHelper(callback: AstNode): boolean {
+interface NoUnfailableTestOptions {
+  readonly assertFunctionNames?: readonly string[];
+}
+
+function hasAnyAssertionOrHelper(callback: AstNode, extraAssertNames: ReadonlySet<string>): boolean {
   const body = callback.body;
   if (!isAstNode(body)) return true;
   let found = false;
@@ -86,8 +90,8 @@ function hasAnyAssertionOrHelper(callback: AstNode): boolean {
         root === "expectTypeOf" ||
         root === "assert" ||
         root === "assertType" ||
-        (root !== undefined && ASSERTION_HELPER_PATTERN.test(root)) ||
-        (method !== undefined && ASSERTION_HELPER_PATTERN.test(method))
+        (root !== undefined && (ASSERTION_HELPER_PATTERN.test(root) || extraAssertNames.has(root))) ||
+        (method !== undefined && (ASSERTION_HELPER_PATTERN.test(method) || extraAssertNames.has(method)))
       ) {
         found = true;
         return false;
@@ -113,9 +117,22 @@ export const noUnfailableTest: RuleModule = {
       restated:
         "This asserts that '{{name}}' equals a literal written in the test, which restates the constant rather than testing behavior; test the behavior '{{name}}' drives.",
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: {
+          assertFunctionNames: {
+            type: "array",
+            items: { type: "string" },
+          },
+        },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
+    const options = (context.options?.[0] ?? {}) as NoUnfailableTestOptions;
+    const extraAssertNames = new Set<string>(options.assertFunctionNames ?? []);
     const imported = new Set<string>();
 
     return {
@@ -127,7 +144,7 @@ export const noUnfailableTest: RuleModule = {
       },
       CallExpression(node) {
         const testCallback = getTestCallback(node);
-        if (testCallback !== undefined && !hasAnyAssertionOrHelper(testCallback)) {
+        if (testCallback !== undefined && !hasAnyAssertionOrHelper(testCallback, extraAssertNames)) {
           context.report({ node, messageId: "noAssertion" });
           return;
         }

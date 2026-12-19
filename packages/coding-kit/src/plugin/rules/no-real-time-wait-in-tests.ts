@@ -33,8 +33,15 @@ export const noRealTimeWaitInTests: RuleModule = {
   create(context) {
     const importedTimerFns = new Map<string, string>();
     const importedTimerNamespaces = new Set<string>();
+    let usesFakeTimers = false;
 
     return {
+      Program(node) {
+        const text = context.sourceCode.getText(node);
+        if (/\b(?:vi|jest)\.useFakeTimers\s*\(/.test(text)) {
+          usesFakeTimers = true;
+        }
+      },
       ImportDeclaration(node) {
         const source = getStringValue(node.source);
         if (source === undefined || !TIMER_MODULES.has(source)) return;
@@ -63,7 +70,7 @@ export const noRealTimeWaitInTests: RuleModule = {
         if (callee === undefined) return;
 
         const bareName = getIdentifierName(callee);
-        if (bareName !== undefined) {
+        if (!usesFakeTimers && bareName !== undefined) {
           const importedName = importedTimerFns.get(bareName);
           if (importedName !== undefined) {
             context.report({
@@ -75,17 +82,19 @@ export const noRealTimeWaitInTests: RuleModule = {
           }
         }
 
-        for (const timer of TIMER_GLOBALS) {
-          if (isGlobalOrBareIdentifier(callee, timer)) {
-            if (callee.type === "Identifier" && isShadowedIdentifier(context, callee, timer)) {
+        if (!usesFakeTimers) {
+          for (const timer of TIMER_GLOBALS) {
+            if (isGlobalOrBareIdentifier(callee, timer)) {
+              if (callee.type === "Identifier" && isShadowedIdentifier(context, callee, timer)) {
+                return;
+              }
+              context.report({
+                node,
+                messageId: "realTimeWait",
+                data: { name: timer },
+              });
               return;
             }
-            context.report({
-              node,
-              messageId: "realTimeWait",
-              data: { name: timer },
-            });
-            return;
           }
         }
 
@@ -99,7 +108,7 @@ export const noRealTimeWaitInTests: RuleModule = {
             });
             return;
           }
-          if (method !== undefined && TIMER_METHODS.has(method)) {
+          if (!usesFakeTimers && method !== undefined && TIMER_METHODS.has(method)) {
             const objName = getIdentifierName(unwrapExpression(callee.object));
             if (objName !== undefined && importedTimerNamespaces.has(objName)) {
               context.report({

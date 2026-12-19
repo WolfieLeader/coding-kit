@@ -18,12 +18,23 @@ function normalizePath(p: string): string {
   return p.replaceAll("\\", "/").replace(/^\.\//, "");
 }
 
-function relativeToCwd(filename: string, cwd: string | undefined): string {
+function relativeToRoot(filename: string, cwd: string | undefined, roots: readonly string[]): string {
   const normFile = normalizePath(filename);
   if (cwd !== undefined && cwd.length > 0) {
     const normCwd = normalizePath(cwd).replace(/\/+$/, "");
     if (normFile.startsWith(`${normCwd}/`)) {
       return normFile.slice(normCwd.length + 1);
+    }
+  }
+  // Fall back to matching the longest configured root segment inside absolute filenames so
+  // linting from a subdirectory produces identical coordinates to linting from the repo root.
+  for (const rawRoot of roots) {
+    const root = normalizePath(rawRoot).replace(/^\/+|\/+$/g, "");
+    if (root.length === 0) continue;
+    const marker = `/${root}/`;
+    const idx = normFile.indexOf(marker);
+    if (idx !== -1) {
+      return normFile.slice(idx + 1);
     }
   }
   return normFile.replace(/^\/+/, "");
@@ -110,7 +121,7 @@ export const deepModuleBoundaries: RuleModule = {
     const allowLooseFiles = options.allowLooseFiles === true;
     const allowDirectoryImports = options.allowDirectoryImports === true;
 
-    const currentFile = relativeToCwd(context.filename ?? "", context.cwd);
+    const currentFile = relativeToRoot(context.filename ?? "", context.cwd, roots);
     const fromCoords = locateInRoots(currentFile, roots);
     const fromIsTest = isTestPath(currentFile, testFolders);
 

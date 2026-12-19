@@ -8,6 +8,21 @@ import {
 } from "../ast.ts";
 
 const ENV_HOSTS = ["process", "Bun", "Deno"] as const;
+const CONFIG_FILE_RE = /(?:^|[\\/])[^\\/]+\.config\.[cm]?[tj]sx?$/i;
+
+function isSpreadForwardingEnv(node: AstNode): boolean {
+  let parent = node.parent;
+  while (
+    parent !== null &&
+    parent !== undefined &&
+    (parent.type === "ParenthesizedExpression" ||
+      parent.type === "TSAsExpression" ||
+      parent.type === "TSSatisfiesExpression")
+  ) {
+    parent = parent.parent;
+  }
+  return parent?.type === "SpreadElement";
+}
 
 function getEnvSource(node: AstNode): string | undefined {
   if (getMemberPropertyName(node) !== "env") return undefined;
@@ -40,13 +55,17 @@ export const envOnlyInConfig: RuleModule = {
     },
     messages: {
       envAccess:
-        "Do not read '{{source}}' directly outside the configuration module; parse and export typed config in a dedicated config module and lift this rule there via an override().",
+        "Do not read '{{source}}' directly outside the configuration module; parse and export typed config in a dedicated config module and lift this rule there via `paths.config` or `override()`.",
     },
     schema: [],
   },
   create(context) {
+    if (CONFIG_FILE_RE.test(context.filename ?? "")) {
+      return {};
+    }
     return {
       MemberExpression(node) {
+        if (isSpreadForwardingEnv(node)) return;
         const source = getEnvSource(node);
         if (source !== undefined) {
           context.report({

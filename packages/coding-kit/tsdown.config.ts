@@ -1,4 +1,8 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+
 import { defineConfig } from "tsdown";
+
+import { effectPluginConfig } from "./src/oxlint/effect-diagnostics.ts";
 
 export default defineConfig({
   entry: {
@@ -11,6 +15,16 @@ export default defineConfig({
   fixedExtension: true,
   outDir: "dist",
   copy: [{ from: "src/tsconfig", to: "dist" }],
+  onSuccess() {
+    mkdirSync("dist/tsconfig", { recursive: true });
+    const effectTsconfig = {
+      $schema: "https://json.schemastore.org/tsconfig",
+      compilerOptions: {
+        plugins: [effectPluginConfig(["effect", "service"])],
+      },
+    };
+    writeFileSync("dist/tsconfig/effect.json", `${JSON.stringify(effectTsconfig, null, 2)}\n`, "utf8");
+  },
   deps: {
     neverBundle: [
       "oxlint",

@@ -20,11 +20,11 @@
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules (~77 kB packed)
 - **One root import** — import every config helper directly from `"coding-kit"`; only `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist as tool-resolved subpaths
 - **100% explicit rule coverage** — completeness-tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 158 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 16 `eslint-plugin-regexp` rules
-- **63 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons, dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/append-only/clock/schema-export traps, raw SQL sinks, weak crypto, insecure cookies, sensitive output leaks, homoglyph identifiers, unconditional self-recursion, boolean sort comparators, TanStack Router/Query footguns, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib decompression, deep-module boundaries, Tailwind design-system rules, and more
-- **Reason-enforced exceptions** — `override({ files, rules, reason })` throws at config load if `reason` is missing or shorter than 10 characters
-- **Composable monorepo layers** — mix runtimes (`node`, `workers`, `browser`), UI (`react`, `tanstackStart`), Effect 4 (`effect`), and roles (`service`, `webApp`, `library`, `cli`) per package
-- **Peer version ranges** — never locks you to exact upstream patch releases; install only the optional tools you actually use
-- **Vendor-friendly** — every custom rule in `src/plugin/rules/` is self-contained if you prefer copying individual rules directly into your repo
+- **62 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons, dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/append-only/clock/schema-export traps, raw SQL sinks, weak crypto, insecure cookies, sensitive output leaks, homoglyph identifiers, unconditional self-recursion, TanStack Router/Query footguns, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib decompression, deep-module boundaries, Tailwind design-system rules, and more
+- **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
+- **Composable monorepo layers & scopes** — mix runtimes (`node`, `workers`, `browser`), UI (`react`, `tanstackStart`), Effect 4 (`effect`), and roles (`service`, `webApp`, `library`, `cli`) per package or via `scopes` + `paths` in one root config
+- **Peer version ranges** — tracks the newest stable toolchain releases while letting you install only the optional tools you actually use
+- **Vendor-friendly** — use `"coding-kit/plugin"` directly or copy rules together with `src/plugin/ast.ts` into a local plugin
 
 ## Installation 📦
 
@@ -49,45 +49,59 @@ Add optional peers only for the layers you use:
 
 ### `oxlint.config.ts`
 
-```typescript
-import { defineConfig } from "oxlint";
-import { base, effect, override, service, workers } from "coding-kit";
-
-export default defineConfig({
-  extends: [base, workers, effect, service],
-  overrides: [
-    override({
-      files: ["src/config.ts"],
-      rules: { "coding-kit/env-only-in-config": "off" },
-      reason: "The single configuration module reads environment variables at startup.",
-    }),
-  ],
-});
-```
-
-Or use `defineCodingKitConfig()` to compose layers, rules, ignore patterns, and overrides in one call:
+Always use `defineCodingKitConfig()` as the single entry point so cross-layer rules (like `node` + `service` SIGTERM enforcement), override reasons, `paths`, `scopes`, and `settings["coding-kit"].exceptions` stay active:
 
 ```typescript
 import { defineCodingKitConfig, override } from "coding-kit";
 
 export default defineCodingKitConfig({
-  layers: ["node", "effect", "service", "regexp"],
+  layers: ["workers", "effect", "service", "regexp"],
+  paths: {
+    config: ["src/config.ts"],
+    schemaBoundary: ["src/core/schemas/**"],
+  },
   ignorePatterns: ["dist/**"],
   overrides: [
     override({
-      files: ["src/config.ts"],
-      rules: { "coding-kit/env-only-in-config": "off" },
-      reason: "Central startup module validates environment variables.",
+      files: ["scripts/**/*.ts"],
+      rules: { "eslint/no-console": "off" },
+      reason: "CLI build scripts print progress to stdout.",
     }),
   ],
 });
 ```
 
+For single-root monorepos (`oxlint --disable-nested-config`), compose per-app `scopes` in one root config:
+
+```typescript
+import { defineCodingKitConfig } from "coding-kit";
+
+export default defineCodingKitConfig({
+  layers: ["effect", "regexp"],
+  scopes: [
+    { files: ["apps/api/**/*.ts"], layers: ["workers", "service"] },
+    { files: ["apps/web/**/*.{ts,tsx}"], layers: ["browser", "react", "tanstackStart", "webApp"] },
+  ],
+  paths: {
+    config: ["apps/api/src/config.ts"],
+    schemaBoundary: ["packages/shared/src/schemas/**"],
+    dom: ["apps/web/src/core/dom/**"],
+  },
+});
+```
+
 ### `tsconfig.json`
+
+Always declare explicit `"include"` globs for your workspace sources. Include `coding-kit/tsconfig/effect.json` and run `pnpm exec effect-tsgo tsrs --noEmit` to activate the 47+ Effect 4 type-aware compiler diagnostics (such as `floatingEffect`):
 
 ```json
 {
-  "extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/node.json"]
+  "extends": [
+    "coding-kit/tsconfig/base.json",
+    "coding-kit/tsconfig/node.json",
+    "coding-kit/tsconfig/effect.json"
+  ],
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
 }
 ```
 
@@ -138,21 +152,21 @@ Combine one layer per dimension — in monorepos, give each workspace package it
 | **Role** | `service`, `webApp`, `library`, `cli` | Console/logging discipline, backend SQL/env guards, library stability rules |
 | **Regex safety** | `regexp` | Wires `eslint-plugin-regexp` super-linear backtracking guards |
 
-Example monorepo layout:
+Example monorepo layout (either per-package configs or one root config with `scopes`):
 
-- `apps/api/oxlint.config.ts` → `extends: [base, workers, effect, service]`
-- `apps/web/oxlint.config.ts` → `extends: [base, browser, react, tanstackStart, webApp]`
-- `packages/lib/oxlint.config.ts` → `extends: [base, node, effect, library]`
+- `apps/api/oxlint.config.ts` → `defineCodingKitConfig({ layers: ["workers", "effect", "service"] })`
+- `apps/web/oxlint.config.ts` → `defineCodingKitConfig({ layers: ["browser", "react", "tanstackStart", "webApp"] })`
+- `packages/lib/oxlint.config.ts` → `defineCodingKitConfig({ layers: ["node", "effect", "library"] })`
 
 ## Custom Oxlint Rules 🛡️
 
-63 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes:
+62 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (50 default/scoped + 12 opt-in listed in `OPT_IN_KIT_RULES`):
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
 | `coding-kit/no-local-date-string` | Always | Refuse timezone-less date-time literals and ambiguous `Date` parsing |
 | `coding-kit/no-plain-secret-compare` | Always | Require `crypto.timingSafeEqual` for secret, token, and signature comparisons |
-| `coding-kit/no-dynamic-regexp` | Always | Refuse runtime-constructed `new RegExp(dynamic)` (ReDoS / injection) |
+| `coding-kit/no-dynamic-regexp` | Prod only | Refuse runtime-constructed `new RegExp(dynamic)` while allowing `RegExp.escape()` and static consts |
 | `coding-kit/safe-redirect` | Always | Refuse unvalidated dynamic redirect targets |
 | `coding-kit/require-catch-binding` | Always | Refuse empty or silently swallowed `catch` blocks |
 | `coding-kit/no-junk-drawer-folders` | Always | Refuse imports from vague `/utils`, `/helpers`, `/common`, `/misc` folders |
@@ -167,9 +181,9 @@ Example monorepo layout:
 | `coding-kit/no-module-state` | Prod only | Refuse mutable module-scope state (`let`, mutable `Map`/`Set`, class instances, `globalThis` writes) |
 | `coding-kit/structured-logs` | Prod only | Require structured fields + static messages, and refuse logging raw secrets or `req.headers` |
 | `coding-kit/no-leaked-interval` | Prod only | Require storing/returning or `.unref()`-ing `setInterval()` handles |
-| `coding-kit/no-tls-verify-off` | Prod only | Refuse `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED="0"`, and no-op `checkServerIdentity` |
-| `coding-kit/no-shell-exec` | Prod only | Refuse `child_process.exec`/`execSync` and `shell: true`; use `execFile`/`spawn` with argv arrays |
-| `coding-kit/bounded-decompress` | Prod only | Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform guard) |
+| `coding-kit/no-tls-verify-off` | Always | Refuse `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED="0"`, and no-op `checkServerIdentity` |
+| `coding-kit/no-shell-exec` | Always | Refuse `child_process.exec`/`execSync` and `shell: true`; use `execFile`/`spawn` with argv arrays |
+| `coding-kit/bounded-decompress` | Always | Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform guard) |
 | `coding-kit/no-type-predicates` | Prod only | Refuse `x is T` / `asserts x is T` type predicates outside boundary dirs; parse with a schema instead |
 | `coding-kit/no-unguarded-throwing-builtin` | Prod only | Require `JSON.parse`, `decodeURIComponent`, `atob`, and `BigInt` inside `try/catch` or `Effect.try*` |
 | `coding-kit/no-unfailable-test` | Tests only | Require at least one assertion per test and refuse constant or restated assertions |
@@ -182,7 +196,7 @@ Example monorepo layout:
 | `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates |
 | `coding-kit/require-select-columns` | Backend (prod) | Require an explicit literal column object on Drizzle `.select()` / `.selectDistinct()` / `.selectDistinctOn()` |
 | `coding-kit/fetch-body-consumed` | Backend (prod) | Require reading or cancelling every awaited `fetch` response body (except `HEAD`) |
-| `coding-kit/no-raw-sql-sinks` | Backend | Refuse dynamic `sql.raw(...)`/`sql.identifier(...)`, raw string `.execute()`, and interpolated SQL |
+| `coding-kit/no-raw-sql-sinks` | Backend (prod) | Refuse dynamic `sql.raw(...)`/`sql.identifier(...)`, raw string `.execute()`, and interpolated SQL |
 | `coding-kit/safe-telemetry-keys` | Backend / Effect (prod) | Refuse high-cardinality/PII keys (`user_id`, `email`, `request_id`, `url.full`) on metrics and spans |
 | `coding-kit/shutdown-handles-sigterm` | Node + Service (prod) | Require a `SIGTERM` listener whenever a Node service listens for `SIGINT` |
 | `coding-kit/effect-pipe` | Always (Effect files) | Enforce `.pipe(...)` / `Effect.gen` over nested combinators and auto-fix trivial `.pipe()` |
@@ -193,15 +207,14 @@ Example monorepo layout:
 | `coding-kit/no-static-element-id` | React (prod) | Refuse fixed JSX `id="..."` props; use React `useId()` |
 | `coding-kit/no-pending-disabled` | React (prod) | Refuse binding JSX `disabled` to pending/loading state (preserves keyboard focus) |
 | `coding-kit/no-dynamic-member-write` | Browser / React (prod) | Refuse computed `obj[key] = val` assignments outside allowlisted DOM modules |
-| `coding-kit/no-boolean-sort-comparator` | Always | Refuse boolean `.sort((a, b) => a > b)` / `.toSorted()` comparators |
 | `coding-kit/no-confusable-identifiers` | Always | Refuse mixed-script Latin/Cyrillic/Greek homoglyph identifiers |
 | `coding-kit/no-unconditional-self-recursion` | Always | Refuse functions whose unconditional entry path calls itself with no base case |
-| `coding-kit/no-weak-crypto` | Base (prod) | Refuse MD5/SHA-1 hashes, ECB/DES/RC4 ciphers, `createCipher`, and static/zero IVs |
-| `coding-kit/require-secure-cookie-flags` | Backend (prod) | Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers and `setCookie()` calls |
+| `coding-kit/no-weak-crypto` | Always | Refuse MD5/SHA-1 hashes, ECB/DES/RC4 ciphers, `createCipher`, and static/zero IVs |
+| `coding-kit/require-secure-cookie-flags` | Backend (prod) | Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers and `setCookie()` calls (allows CSRF double-submit with `secure: true` + `sameSite`) |
 | `coding-kit/no-sensitive-output` | Backend (prod) | Refuse emitting whole `env`, whole `req`, env secrets, error internals in HTTP responses, or credentials |
-| `coding-kit/use-tanstack-query-stable-client` | React (prod) | Refuse `new QueryClient()` inside React component render bodies |
-| `coding-kit/no-tanstack-query-void-query-fn` | React (prod) | Refuse TanStack Query `queryFn` callbacks returning `undefined` |
-| `coding-kit/throw-route-answers` | TanStack Start (prod) | Require `throw` on TanStack Router `notFound()` and `redirect()` (auto-fixable) |
+| `coding-kit/use-tanstack-query-stable-client` | Opt-in (React) | Refuse `new QueryClient()` inside React component render bodies |
+| `coding-kit/no-tanstack-query-void-query-fn` | Opt-in (React) | Refuse TanStack Query `queryFn` callbacks returning `undefined` |
+| `coding-kit/throw-route-answers` | TanStack Start (prod) | Catch discarded `notFound()` / `redirect()` calls (opt-in `{ requireThrow: true }` enforces `throw` over `return`) |
 | `coding-kit/design-system-footguns` | Web App (prod) | Refuse `transition-all`, `h-screen`/`min-h-screen`, `overflow-x-hidden` (opt-in RTL & z-index) |
 | `coding-kit/no-redacted-value` | Opt-in (Effect) | Restrict `Redacted.value()` / `makeEquivalence()` to configured `allowPaths` adapters |
 | `coding-kit/no-append-only-writes` | Opt-in (Drizzle) | Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables |
@@ -236,12 +249,14 @@ Compose strict TypeScript 7 (`tsrs`) configs via array `extends`:
 
 | Preset | Includes |
 | --- | --- |
-| `base.json` | `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `local-time.d.ts` |
+| `base.json` | `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `allowImportingTsExtensions`, `erasableSyntaxOnly` |
+| `effect.json` | Generated `@effect/language-service` plugin config (run with `effect-tsgo tsrs --noEmit`) |
+| `local-time.json` | Opt-in ambient `@deprecated` overloads for local-time `Date`/`Intl`/`Temporal` APIs (pair with explicit `"include"`) |
 | `node.json` | Node 26 `nodenext` resolution & types |
-| `workers.json` | Cloudflare Workers runtime & `worker-configuration.d.ts` |
-| `browser.json` | DOM + `esnext` browser bundle settings |
+| `workers.json` | Cloudflare Workers `esnext` runtime settings (declare your own generated types path in consumer `tsconfig.json`) |
+| `browser.json` | DOM + `esnext` + `isolatedModules` browser bundle settings |
 | `react.json` | React 19 `react-jsx` |
-| `tanstack-start.json` | TanStack Start bundler settings |
+| `tanstack-start.json` | TanStack Start bundler settings (`isolatedModules: true`, `verbatimModuleSyntax: false`) |
 | `library.json` | `isolatedDeclarations`, declaration emit, strict public API checks |
 
 ### Stylelint, html-validate, Knip & Effect

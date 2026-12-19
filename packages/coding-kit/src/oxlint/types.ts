@@ -169,12 +169,40 @@ export interface ReasonedOverride extends OxlintOverride {
   readonly [overrideReason]: string;
 }
 
+export interface CodingKitScope {
+  readonly files: readonly string[];
+  readonly excludeFiles?: readonly string[];
+  readonly layers: readonly (CodingKitLayerName | DecisionLayerName)[];
+  readonly rules?: DummyRuleMap;
+  readonly overrides?: readonly ReasonedOverride[];
+}
+
+export interface CodingKitPaths {
+  /** Override/extend test-file globs where test-only rules run and prod-only rules lift. */
+  readonly tests?: readonly string[];
+  /** Dedicated config modules allowed to read environment variables (`coding-kit/env-only-in-config`). */
+  readonly config?: readonly string[];
+  /** Schema/core boundary files allowed to declare TypeScript type predicates (`coding-kit/no-type-predicates`). */
+  readonly schemaBoundary?: readonly string[];
+  /** Browser DOM adapter files allowed dynamic member writes (`coding-kit/no-dynamic-member-write`). */
+  readonly dom?: readonly string[];
+}
+
+export interface CodingKitExceptionRecord {
+  readonly files: readonly string[];
+  readonly rules: readonly string[];
+  readonly reason: string;
+}
+
 export interface CodingKitConfigOptions {
   readonly layers?: readonly (CodingKitLayerName | DecisionLayerName | OxlintConfig)[];
+  readonly scopes?: readonly CodingKitScope[];
+  readonly paths?: CodingKitPaths;
   readonly overrides?: readonly ReasonedOverride[];
   readonly ignorePatterns?: readonly string[];
   readonly plugins?: readonly BuiltinOxlintPlugin[];
   readonly jsPlugins?: readonly ExternalPluginEntry[];
   readonly rules?: DummyRuleMap;
+  readonly settings?: OxlintConfig["settings"];
   readonly pluginSpecifier?: string;
 }

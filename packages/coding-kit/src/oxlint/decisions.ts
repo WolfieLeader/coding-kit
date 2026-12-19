@@ -2881,8 +2881,8 @@ export const oxlintDecisions: AllOxlintDecisions = {
       why: "An `expect` outside a test runs at import time or never, and its failure is not tied to a test.",
       options: {
         additionalTestBlockFunctions: {
-          value: ["it.effect", "it.live", "it.flakyTest", "it.prop", "it.effect.prop"],
-          why: "`@effect/vitest` 4.2.1 registers tests through these (packages/vitest/src/index.ts), and an `expect` inside one is inside a test.",
+          value: ["it.effect", "it.live", "it.flakyTest", "it.prop", "it.effect.prop", "propTest"],
+          why: "`@effect/vitest` 4.2.1 (`it.effect`, `it.live`, `it.flakyTest`, `it.prop`, `it.effect.prop`) and `@anomaly/tear` (`propTest`) register tests through these helpers.",
         },
       },
     },
@@ -3044,6 +3044,12 @@ export const oxlintDecisions: AllOxlintDecisions = {
     "valid-expect": {
       on: ["base"],
       why: "An `expect` with no matcher, or a `.resolves` nobody awaits, asserts nothing.",
+      options: {
+        maxArgs: {
+          value: 2,
+          why: "Vitest `expect(value, message)` accepts a second argument for a failure message.",
+        },
+      },
     },
     "valid-expect-in-promise": {
       on: ["base"],

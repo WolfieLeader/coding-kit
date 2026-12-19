@@ -5,7 +5,13 @@ export const overrideReason = Symbol("coding-kit/override-reason");
 export const MIN_OVERRIDE_REASON_LENGTH = 10;
 
 export function hasValidOverrideReason(entry: object): boolean {
-  if (!(overrideReason in entry)) return false;
+  return getOverrideReason(entry) !== undefined;
+}
+
+export function getOverrideReason(entry: object): string | undefined {
+  if (!(overrideReason in entry)) return undefined;
   const reason = (entry as { readonly [overrideReason]?: unknown })[overrideReason];
-  return typeof reason === "string" && reason.trim().length >= MIN_OVERRIDE_REASON_LENGTH;
+  if (typeof reason !== "string") return undefined;
+  const trimmed = reason.trim();
+  return trimmed.length >= MIN_OVERRIDE_REASON_LENGTH ? trimmed : undefined;
 }

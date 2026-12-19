@@ -81,6 +81,9 @@ function isAllowedSchemaInit(
     if (obj !== undefined && schemaVars.has(obj) && prop !== undefined && SCHEMA_BUILDER_METHODS.has(prop)) {
       return true;
     }
+    if (obj !== undefined && importedBuilders.has(obj) && prop !== undefined && CHAINED_SCHEMA_MODIFIERS.has(prop)) {
+      return true;
+    }
   }
   return false;
 }

@@ -33,6 +33,10 @@ const SENSITIVE_LOG_KEYS = new Set([
   "creditcard",
   "cvv",
   "ssn",
+  "jwt",
+  "bearer",
+  "sessiontoken",
+  "clientsecret",
 ]);
 
 function isExplicitlyRedactedValue(node: AstNode | undefined): boolean {
@@ -134,6 +138,7 @@ export const structuredLogs: RuleModule = {
         type: "object",
         properties: {
           allowConsole: { type: "boolean" },
+          allowStructuredConsole: { type: "boolean" },
         },
         additionalProperties: false,
       },
@@ -146,6 +151,11 @@ export const structuredLogs: RuleModule = {
       firstOpt !== null &&
       "allowConsole" in firstOpt &&
       (firstOpt as { readonly allowConsole?: unknown }).allowConsole === true;
+    const allowStructuredConsole =
+      typeof firstOpt === "object" &&
+      firstOpt !== null &&
+      "allowStructuredConsole" in firstOpt &&
+      (firstOpt as { readonly allowStructuredConsole?: unknown }).allowStructuredConsole === true;
 
     return {
       CallExpression(node) {
@@ -155,12 +165,18 @@ export const structuredLogs: RuleModule = {
         const method = getMemberPropertyName(callee);
         if (method === undefined) return;
 
+        const args = node.arguments ?? [];
+
         if (!allowConsole && isGlobalOrBareIdentifier(callee.object, "console") && CONSOLE_METHODS.has(method)) {
+          const firstArg = unwrapExpression(args[0]);
+          if (allowStructuredConsole && args.length === 1 && firstArg?.type === "ObjectExpression") {
+            checkLogObjectForSecrets(context, firstArg);
+            return;
+          }
           context.report({ node, messageId: "noConsole", data: { method } });
           return;
         }
 
-        const args = node.arguments ?? [];
         if (args.length === 0) return;
 
         if (getIdentifierName(unwrapExpression(callee.object)) === "Effect" && EFFECT_LOG_METHODS.has(method)) {

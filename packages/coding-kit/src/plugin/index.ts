@@ -13,7 +13,6 @@ import { envOnlyInConfig } from "./rules/env-only-in-config.ts";
 import { fetchBodyConsumed } from "./rules/fetch-body-consumed.ts";
 import { noAppendOnlyWrites } from "./rules/no-append-only-writes.ts";
 import { noArbitraryValues } from "./rules/no-arbitrary-values.ts";
-import { noBooleanSortComparator } from "./rules/no-boolean-sort-comparator.ts";
 import { noCaseMismatchedCompare } from "./rules/no-case-mismatched-compare.ts";
 import { noConfusableIdentifiers } from "./rules/no-confusable-identifiers.ts";
 import { noConstantLookup } from "./rules/no-constant-lookup.ts";
@@ -124,7 +123,6 @@ export const codingKitRules: Readonly<Record<string, RuleModule>> = {
   "no-write-only-collection": noWriteOnlyCollection,
   "no-constant-lookup": noConstantLookup,
   "throw-route-answers": throwRouteAnswers,
-  "no-boolean-sort-comparator": noBooleanSortComparator,
   "no-weak-crypto": noWeakCrypto,
   "require-secure-cookie-flags": requireSecureCookieFlags,
   "no-confusable-identifiers": noConfusableIdentifiers,

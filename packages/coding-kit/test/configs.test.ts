@@ -14,13 +14,16 @@ import {
   base,
   boundaries,
   browser,
+  checkEffectiveConfig,
   cli,
   defineCodingKitConfig,
   domainPurity,
   effect,
   effectPluginConfig,
   library,
+  LOCKED_KIT_RULES,
   node,
+  OPT_IN_KIT_RULES,
   override,
   codingKitPlugin,
   react,
@@ -227,7 +230,8 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     const rules = config.rules as Record<string, unknown>;
 
     expect(config.ignorePatterns).toContain("worker-configuration.d.ts");
-    expect(rules["eslint/no-console"]).toBe("error");
+    expect(rules["eslint/no-console"]).toBe("off");
+    expect(rules["coding-kit/structured-logs"]).toEqual(["error", { allowStructuredConsole: true }]);
     expect(rules["node/no-process-env"]).toBeUndefined();
     expect(rules["coding-kit/env-only-in-config"]).toBe("error");
 
@@ -236,6 +240,67 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(importsJson).toContain('"name":"moment"');
     expect(importsJson).toContain('"name":"neverthrow"');
     expect(importsJson).not.toContain('"name":"effect"');
+  });
+
+  it("supports monorepo scopes, typed paths, settings preservation, and effective-config checking", () => {
+    const config = defineCodingKitConfig({
+      layers: ["effect", "regexp"],
+      settings: { react: { version: "19" } },
+      scopes: [
+        { files: ["apps/api/**/*.ts"], layers: ["workers", "service"] },
+        { files: ["apps/web/**/*.{ts,tsx}"], layers: ["browser", "react", "tanstackStart", "webApp"] },
+      ],
+      paths: {
+        config: ["apps/api/src/config.ts"],
+        schemaBoundary: ["packages/shared/src/schemas/**"],
+        dom: ["apps/web/src/core/dom/**"],
+      },
+      overrides: [
+        override({
+          files: ["scripts/**/*.ts"],
+          rules: { "eslint/no-console": "off" },
+          reason: "CLI build scripts print progress to stdout.",
+        }),
+      ],
+    });
+
+    const settings = config.settings as Record<string, unknown>;
+    expect(settings["react"]).toEqual({ version: "19" });
+    expect(OPT_IN_KIT_RULES.length).toBeGreaterThanOrEqual(10);
+    expect(LOCKED_KIT_RULES.length).toBeGreaterThanOrEqual(15);
+
+    const rules = config.rules as Record<string, unknown>;
+    expect(rules["coding-kit/no-type-predicates"]).toEqual([
+      "error",
+      { allowPaths: ["packages/shared/src/schemas/**"] },
+    ]);
+
+    // Security rules must remain active in test overrides (never silently disabled via TEST_FILES).
+    const testOv = config.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
+    expect(testOv?.rules?.["coding-kit/no-shell-exec"]).toBeUndefined();
+    expect(testOv?.rules?.["coding-kit/no-weak-crypto"]).toBeUndefined();
+    expect(testOv?.rules?.["coding-kit/no-tls-verify-off"]).toBeUndefined();
+    expect(TEST_FILES.some((g) => g.includes("{test,tests"))).toBe(false);
+
+    // TanStack Start scope allows throwing Redirect and NotFoundError without contradicting only-throw-error.
+    const webScope = config.overrides?.find(
+      (ov) => JSON.stringify(ov.files) === JSON.stringify(["apps/web/**/*.{ts,tsx}"]),
+    );
+    expect(JSON.stringify(webScope?.rules?.["typescript/only-throw-error"])).toContain("@tanstack/router-core");
+
+    // checkEffectiveConfig passes on defineCodingKitConfig output and fails on unreasoned override or root disable.
+    const okResult = checkEffectiveConfig(JSON.parse(JSON.stringify(config)));
+    expect(okResult.ok, okResult.violations.join("\n")).toBe(true);
+    expect(okResult.exceptionCount).toBe(3);
+
+    const tampered = JSON.parse(JSON.stringify(config)) as Record<string, unknown>;
+    (tampered["overrides"] as unknown[]).push({
+      files: ["src/**"],
+      rules: { "coding-kit/no-shell-exec": "off" },
+    });
+    const badResult = checkEffectiveConfig(tampered);
+    expect(badResult.ok).toBe(false);
+    expect(badResult.violations.some((v) => v.includes("coding-kit/no-shell-exec"))).toBe(true);
   });
 
   it("composes browser + react + tanstackStart + webApp + regexp layers cleanly", () => {
@@ -481,8 +546,12 @@ describe("src/tsconfig presets", () => {
     "library.json",
   ];
 
-  it("ships valid JSON for every composable tsconfig preset and local-time.d.ts", () => {
+  it("ships valid JSON for every composable tsconfig preset and opt-in local-time.json", () => {
     expect(fs.existsSync(path.join(tsconfigDir, "local-time.d.ts"))).toBe(true);
+    const localTimePreset = JSON.parse(fs.readFileSync(path.join(tsconfigDir, "local-time.json"), "utf8")) as {
+      files?: string[];
+    };
+    expect(localTimePreset.files).toEqual(["./local-time.d.ts"]);
 
     for (const file of expectedFiles) {
       const parsed = JSON.parse(fs.readFileSync(path.join(tsconfigDir, file), "utf8")) as {
@@ -491,12 +560,13 @@ describe("src/tsconfig presets", () => {
       };
       expect(parsed.compilerOptions, `${file} compilerOptions`).toBeDefined();
       if (file === "base.json") {
-        expect(parsed.files).toEqual(["./local-time.d.ts"]);
+        expect(parsed.files).toBeUndefined();
+        expect(parsed.compilerOptions?.["allowImportingTsExtensions"]).toBe(true);
       }
     }
   });
 
-  it("resolves local-time.d.ts and composes layers cleanly under tsrs", () => {
+  it("typechecks consumer files even without explicit include and supports opt-in local-time.json under tsrs", () => {
     const tsrsBin = path.resolve(import.meta.dirname, "../node_modules/.bin/tsrs");
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "coding-kit-tsconfig-test-"));
     try {
@@ -506,10 +576,35 @@ describe("src/tsconfig presets", () => {
         path.join(tmp, "tsconfig.json"),
         JSON.stringify({
           extends: [path.join(tsconfigDir, "base.json"), path.join(tsconfigDir, "workers.json")],
+          compilerOptions: { types: ["./worker-configuration.d.ts"] },
+        }),
+      );
+      fs.writeFileSync(path.join(tmp, "src/index.ts"), 'export const broken: number = "wrong";\n');
+
+      // Without explicit "include", base.json must STILL check consumer files and catch TS2322.
+      let caught = "";
+      try {
+        execFileSync(tsrsBin, ["--noEmit", "-p", path.join(tmp, "tsconfig.json")], { encoding: "utf8" });
+      } catch (err: unknown) {
+        const e = err as { stdout?: string; stderr?: string };
+        caught = `${e.stdout ?? ""}\n${e.stderr ?? ""}`;
+      }
+      expect(caught).toContain("TS2322");
+
+      // Fix the error and also verify opt-in local-time.json resolves local-time.d.ts cleanly.
+      fs.writeFileSync(path.join(tmp, "src/index.ts"), "export const value: string = BINDING;\n");
+      fs.writeFileSync(
+        path.join(tmp, "tsconfig.json"),
+        JSON.stringify({
+          extends: [
+            path.join(tsconfigDir, "base.json"),
+            path.join(tsconfigDir, "workers.json"),
+            path.join(tsconfigDir, "local-time.json"),
+          ],
+          compilerOptions: { types: ["./worker-configuration.d.ts"] },
           include: ["src/**/*.ts"],
         }),
       );
-      fs.writeFileSync(path.join(tmp, "src/index.ts"), "export const value: string = BINDING;\n");
 
       const shown = execFileSync(tsrsBin, ["--showConfig", "-p", path.join(tmp, "tsconfig.json")], {
         encoding: "utf8",

@@ -2,17 +2,21 @@ import type { DummyRuleMap, ExternalPluginEntry, OxlintConfig, OxlintOverride, R
 
 import { oxlintDecisions, pendingOxlintPlugins } from "./decisions.ts";
 import { DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS, effectDiagnostics, effectPluginConfig } from "./effect-diagnostics.ts";
+import { checkEffectiveConfig, LOCKED_KIT_RULES } from "./effective-config.ts";
 import { layerSpecs } from "./layers.ts";
 import { picks } from "./picks.ts";
-import { hasValidOverrideReason, MIN_OVERRIDE_REASON_LENGTH, overrideReason } from "./reason.ts";
+import { getOverrideReason, hasValidOverrideReason, MIN_OVERRIDE_REASON_LENGTH, overrideReason } from "./reason.ts";
 import type {
   BanSpec,
   BuiltinOxlintPlugin,
+  CodingKitConfigOptions,
+  CodingKitExceptionRecord,
+  CodingKitLayerName,
+  CodingKitPaths,
+  CodingKitScope,
   DecisionLayerName,
   OxlintPluginKey,
   OverrideInput,
-  CodingKitConfigOptions,
-  CodingKitLayerName,
   ReasonedOverride,
   RuleDecision,
 } from "./types.ts";
@@ -20,19 +24,27 @@ import type {
 export { boundaries, domainPurity } from "./boundaries.ts";
 export type { BoundaryRule, DomainPurityOptions } from "./boundaries.ts";
 export {
+  checkEffectiveConfig,
   DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS,
   effectDiagnostics,
   effectPluginConfig,
   layerSpecs,
+  LOCKED_KIT_RULES,
   oxlintDecisions,
   pendingOxlintPlugins,
   picks,
 };
+export type { EffectiveConfigCheckOptions, EffectiveConfigCheckResult } from "./effective-config.ts";
 
 export type {
   AllOxlintDecisions,
   BanSpec,
   BuiltinOxlintPlugin,
+  CodingKitConfigOptions,
+  CodingKitExceptionRecord,
+  CodingKitLayerName,
+  CodingKitPaths,
+  CodingKitScope,
   DecisionLayerName,
   DisabledEffectDiagnostic,
   DisabledRuleDecision,
@@ -44,8 +56,6 @@ export type {
   LayerSpec,
   OverrideInput,
   OxlintPluginKey,
-  CodingKitConfigOptions,
-  CodingKitLayerName,
   PendingPluginDecision,
   PickSpec,
   PluginRuleDecisions,
@@ -57,7 +67,9 @@ export type {
 
 export const TEST_FILES: readonly string[] = [
   "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-  "**/{test,tests,__tests__}/**",
+  "**/__tests__/**",
+  "**/test-utils/**",
+  "**/e2e/**",
 ];
 
 const ALL_CATEGORIES_OFF: RuleCategories = {
@@ -91,7 +103,6 @@ const RULE_PROPERTIES = "eslint/no-restricted-properties";
 const KIT_BASE_ALWAYS_RULES: readonly string[] = [
   "coding-kit/no-local-date-string",
   "coding-kit/no-plain-secret-compare",
-  "coding-kit/no-dynamic-regexp",
   "coding-kit/safe-redirect",
   "coding-kit/require-catch-binding",
   "coding-kit/no-junk-drawer-folders",
@@ -102,22 +113,22 @@ const KIT_BASE_ALWAYS_RULES: readonly string[] = [
   "coding-kit/no-decimal-file-mode",
   "coding-kit/no-write-only-collection",
   "coding-kit/no-constant-lookup",
-  "coding-kit/no-boolean-sort-comparator",
   "coding-kit/no-confusable-identifiers",
   "coding-kit/no-unconditional-self-recursion",
+  "coding-kit/no-tls-verify-off",
+  "coding-kit/no-shell-exec",
+  "coding-kit/bounded-decompress",
+  "coding-kit/no-weak-crypto",
 ];
 
 const KIT_BASE_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/no-dynamic-regexp",
   "coding-kit/require-fetch-deadline",
   "coding-kit/no-module-state",
   "coding-kit/structured-logs",
   "coding-kit/no-leaked-interval",
-  "coding-kit/no-tls-verify-off",
-  "coding-kit/no-shell-exec",
-  "coding-kit/bounded-decompress",
   "coding-kit/no-type-predicates",
   "coding-kit/no-unguarded-throwing-builtin",
-  "coding-kit/no-weak-crypto",
 ];
 
 const KIT_BASE_TEST_ONLY_RULES: readonly string[] = [
@@ -132,10 +143,10 @@ const KIT_BACKEND_RULES: readonly string[] = [
   "coding-kit/drizzle-no-outer-db-in-tx",
   "coding-kit/drizzle-write-needs-where",
   "coding-kit/drizzle-sql-traps",
-  "coding-kit/no-raw-sql-sinks",
 ];
 
 const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/no-raw-sql-sinks",
   "coding-kit/safe-telemetry-keys",
   "coding-kit/require-select-columns",
   "coding-kit/fetch-body-consumed",
@@ -155,8 +166,6 @@ const KIT_REACT_RULES: readonly string[] = ["coding-kit/react-effect-discipline"
 const KIT_REACT_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/no-static-element-id",
   "coding-kit/no-pending-disabled",
-  "coding-kit/use-tanstack-query-stable-client",
-  "coding-kit/no-tanstack-query-void-query-fn",
 ];
 const KIT_TANSTACK_START_PROD_ONLY_RULES: readonly string[] = ["coding-kit/throw-route-answers"];
 const KIT_WEBAPP_PROD_ONLY_RULES: readonly string[] = ["coding-kit/design-system-footguns"];
@@ -174,6 +183,8 @@ export const OPT_IN_KIT_RULES: readonly string[] = [
   "coding-kit/no-raw-colors",
   "coding-kit/no-arbitrary-values",
   "coding-kit/require-openapi-routes",
+  "coding-kit/use-tanstack-query-stable-client",
+  "coding-kit/no-tanstack-query-void-query-fn",
 ];
 
 const REGEXP_RULES: readonly string[] = [
@@ -409,6 +420,15 @@ function addKitRulesForLayers(
     prodOnlyRules.add("coding-kit/structured-logs");
   }
 
+  // Cloudflare Workers Logs ingests single-object JSON console calls natively; let
+  // `coding-kit/structured-logs` enforce single-object structure + secret redaction as sole owner.
+  if (layers.has("workers") && !layers.has("cli")) {
+    usesKit = true;
+    rules["coding-kit/structured-logs"] = ["error", { allowStructuredConsole: true }];
+    prodOnlyRules.add("coding-kit/structured-logs");
+    rules["eslint/no-console"] = "off";
+  }
+
   if (layers.has("service") || layers.has("node") || layers.has("workers")) {
     usesKit = true;
     for (const name of KIT_BACKEND_RULES) {
@@ -462,6 +482,16 @@ function addKitRulesForLayers(
       rules[name] = "error";
       prodOnlyRules.add(name);
     }
+    // TanStack Router/Start intentionally throws Redirect and NotFoundError values from loaders/beforeLoad.
+    rules["typescript/only-throw-error"] = [
+      "error",
+      {
+        allow: [
+          { from: "package", package: "@tanstack/router-core", name: ["Redirect", "NotFoundError"] },
+          { from: "package", package: "@tanstack/react-router", name: ["Redirect", "NotFoundError"] },
+        ],
+      },
+    ];
   }
 
   if (layers.has("webApp")) {
@@ -488,11 +518,14 @@ function buildConfigForLayers(
   options: {
     readonly isBaseIncluded: boolean;
     readonly pluginSpecifier?: string;
+    readonly paths?: CodingKitPaths;
+    readonly scopes?: readonly CodingKitScope[];
     readonly extraPlugins?: readonly BuiltinOxlintPlugin[];
     readonly extraJsPlugins?: readonly ExternalPluginEntry[];
     readonly extraIgnorePatterns?: readonly string[];
     readonly extraOverrides?: readonly OxlintOverride[];
     readonly extraRules?: DummyRuleMap;
+    readonly extraSettings?: Record<string, unknown>;
   },
 ): OxlintConfig {
   const layerSet = new Set<CodingKitLayerName>(kitLayers);
@@ -565,6 +598,16 @@ function buildConfigForLayers(
     }
   }
 
+  // Typed architectural path configuration (`paths` is setup, not an exception).
+  const paths = options.paths;
+  if (
+    paths?.schemaBoundary !== undefined &&
+    paths.schemaBoundary.length > 0 &&
+    "coding-kit/no-type-predicates" in rules
+  ) {
+    rules["coding-kit/no-type-predicates"] = ["error", { allowPaths: [...paths.schemaBoundary] }];
+  }
+
   for (const entry of options.extraJsPlugins ?? []) {
     addJsPlugin(entry);
   }
@@ -595,22 +638,90 @@ function buildConfigForLayers(
 
   const ignorePatterns: string[] = [];
   const seenIgnores = new Set<string>();
-  for (const layerName of decisionLayers) {
-    for (const pattern of layerSpecs[layerName].generated ?? []) {
-      if (!seenIgnores.has(pattern)) {
-        seenIgnores.add(pattern);
-        ignorePatterns.push(pattern);
-      }
-    }
-  }
-  for (const pattern of options.extraIgnorePatterns ?? []) {
+  const addIgnore = (pattern: string): void => {
     if (!seenIgnores.has(pattern)) {
       seenIgnores.add(pattern);
       ignorePatterns.push(pattern);
     }
+  };
+  for (const layerName of decisionLayers) {
+    for (const pattern of layerSpecs[layerName].generated ?? []) {
+      addIgnore(pattern);
+    }
+  }
+  for (const pattern of options.extraIgnorePatterns ?? []) {
+    addIgnore(pattern);
   }
 
   const overrides: OxlintOverride[] = [];
+  const declaredExceptions: CodingKitExceptionRecord[] = [];
+  const recordException = (entry: OxlintOverride, reason: string): void => {
+    const ruleNames = Object.keys(entry.rules ?? {});
+    if (entry.files.length > 0 && ruleNames.length > 0) {
+      declaredExceptions.push({
+        files: [...entry.files],
+        rules: ruleNames,
+        reason,
+      });
+    }
+  };
+
+  // Apply monorepo `scopes` before test overrides so test-file lifts also cover scoped prod-only rules.
+  const scopeOverrides: OxlintOverride[] = [];
+  for (const scope of options.scopes ?? []) {
+    if (scope.files.length === 0) {
+      throw new Error("coding-kit: every scope in `scopes` requires at least one file glob pattern in `files`.");
+    }
+    const scopeLayers = scope.layers.map((l) => normalizeKitLayer(l));
+    const scopeCfg = buildConfigForLayers(scopeLayers, {
+      isBaseIncluded: false,
+      ...(options.pluginSpecifier !== undefined ? { pluginSpecifier: options.pluginSpecifier } : {}),
+      ...(scope.rules !== undefined ? { extraRules: scope.rules } : {}),
+    });
+
+    for (const p of scopeCfg.plugins ?? []) {
+      const builtin = asBuiltinOxlintPlugin(p);
+      if (builtin !== undefined) plugins.add(builtin);
+    }
+    for (const jp of scopeCfg.jsPlugins ?? []) {
+      addJsPlugin(jp);
+    }
+    for (const ign of scopeCfg.ignorePatterns ?? []) {
+      addIgnore(ign);
+    }
+
+    const scopeEntry: OxlintOverride = {
+      files: [...scope.files],
+      rules: scopeCfg.rules ?? {},
+    };
+    if (scope.excludeFiles !== undefined && scope.excludeFiles.length > 0) {
+      scopeEntry.excludeFiles = [...scope.excludeFiles];
+    }
+    scopeOverrides.push(scopeEntry);
+
+    // Collect prod-only rules introduced by this scope so the test-file override lifts them cleanly.
+    const scopeTestOv = scopeCfg.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
+    if (scopeTestOv?.rules !== undefined) {
+      for (const [ruleName, val] of Object.entries(scopeTestOv.rules)) {
+        if (val === "off") prodOnlyRules.add(ruleName);
+      }
+    }
+
+    for (const ov of scope.overrides ?? []) {
+      const reason = getOverrideReason(ov);
+      if (reason === undefined) {
+        throw new Error(
+          "coding-kit: every entry in scope `overrides` must come from override({ files, rules, reason }), domainPurity(), or boundaries() so the exception says why.",
+        );
+      }
+      scopeOverrides.push(ov);
+      recordException(ov, reason);
+    }
+  }
+
+  overrides.push(...scopeOverrides);
+
+  const effectiveTestFiles = paths?.tests !== undefined && paths.tests.length > 0 ? [...paths.tests] : [...TEST_FILES];
   if (prodOnlyRules.size > 0 || testOnlyRules.size > 0) {
     const testRules: DummyRuleMap = {};
     for (const name of [...prodOnlyRules].toSorted()) {
@@ -620,16 +731,41 @@ function buildConfigForLayers(
       testRules[name] = "error";
     }
     overrides.push({
-      files: [...TEST_FILES],
+      files: effectiveTestFiles,
       rules: testRules,
     });
   }
+
+  if (paths?.config !== undefined && paths.config.length > 0) {
+    const configOv = override({
+      files: paths.config,
+      rules: { "coding-kit/env-only-in-config": "off" },
+      reason: "Dedicated configuration boundary declared via coding-kit `paths.config`.",
+    });
+    overrides.push(configOv);
+    recordException(configOv, "Dedicated configuration boundary declared via coding-kit `paths.config`.");
+  }
+
+  if (paths?.dom !== undefined && paths.dom.length > 0) {
+    const domOv = override({
+      files: paths.dom,
+      rules: { "coding-kit/no-dynamic-member-write": "off" },
+      reason: "Dedicated browser DOM adapter boundary declared via coding-kit `paths.dom`.",
+    });
+    overrides.push(domOv);
+    recordException(domOv, "Dedicated browser DOM adapter boundary declared via coding-kit `paths.dom`.");
+  }
+
   for (const extra of options.extraOverrides ?? []) {
+    const reason = getOverrideReason(extra);
     const changed = Object.entries(extra.rules ?? {}).find(([name, value]) => changesKitRule(name, value));
-    if (changed !== undefined && !hasValidOverrideReason(extra)) {
+    if (changed !== undefined && reason === undefined) {
       throw new Error(
         `coding-kit: a custom layer's override changes ${changed[0]}, which the kit sets. Make it with override({ files, rules, reason }) so the change says why.`,
       );
+    }
+    if (reason !== undefined) {
+      recordException(extra, reason);
     }
     overrides.push(extra);
   }
@@ -658,6 +794,14 @@ function buildConfigForLayers(
   }
   if (overrides.length > 0) {
     config.overrides = overrides;
+  }
+
+  const mergedSettings: Record<string, unknown> = { ...options.extraSettings };
+  if (options.isBaseIncluded && (declaredExceptions.length > 0 || Object.keys(mergedSettings).length > 0)) {
+    mergedSettings["coding-kit"] = { exceptions: declaredExceptions };
+  }
+  if (Object.keys(mergedSettings).length > 0) {
+    config.settings = mergedSettings;
   }
 
   return config;
@@ -741,6 +885,7 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions = {}): Oxl
   const extraIgnorePatterns: string[] = [...(options.ignorePatterns ?? [])];
   const extraOverrides: OxlintOverride[] = [];
   const mergedExtraRules: DummyRuleMap = {};
+  const mergedExtraSettings: Record<string, unknown> = {};
 
   for (const custom of customConfigs) {
     if (custom.plugins !== undefined) {
@@ -767,6 +912,21 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions = {}): Oxl
         }
       }
     }
+    if (custom.settings !== undefined) {
+      for (const [key, value] of Object.entries(custom.settings as Record<string, unknown>)) {
+        if (value !== undefined) {
+          mergedExtraSettings[key] = value;
+        }
+      }
+    }
+  }
+
+  if (options.settings !== undefined) {
+    for (const [key, value] of Object.entries(options.settings as Record<string, unknown>)) {
+      if (value !== undefined) {
+        mergedExtraSettings[key] = value;
+      }
+    }
   }
 
   if (options.overrides !== undefined) {
@@ -787,20 +947,16 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions = {}): Oxl
     }
   }
 
-  const buildOpts: Parameters<typeof buildConfigForLayers>[1] = {
+  return buildConfigForLayers(kitLayers, {
     isBaseIncluded: true,
     extraPlugins,
     extraJsPlugins,
     extraIgnorePatterns,
     extraOverrides,
     extraRules: mergedExtraRules,
-  };
-  if (options.pluginSpecifier !== undefined) {
-    return buildConfigForLayers(kitLayers, {
-      ...buildOpts,
-      pluginSpecifier: options.pluginSpecifier,
-    });
-  }
-
-  return buildConfigForLayers(kitLayers, buildOpts);
+    extraSettings: mergedExtraSettings,
+    ...(options.paths !== undefined ? { paths: options.paths } : {}),
+    ...(options.scopes !== undefined ? { scopes: options.scopes } : {}),
+    ...(options.pluginSpecifier !== undefined ? { pluginSpecifier: options.pluginSpecifier } : {}),
+  });
 }

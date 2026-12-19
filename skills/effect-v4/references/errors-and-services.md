@@ -50,9 +50,10 @@ export function findUserById(db: AppDb, userId: string) {
 }
 ```
 
-## 3. Dependency Injection (`ServiceMap` / `Layer`)
+## 3. Dependency Injection (`Context.Service` / `Layer`)
 
-- Declare one capability per service tag (for example `UserRepo`, `BillingGateway`, `Clock`).
+- Declare one capability per `Context.Service` tag (for example `UserRepo`, `BillingGateway`, `Clock`).
 - Compose live implementations in a single `AppLayer` built once at startup (not per request) so connection pools and scoped finalizers are shared.
 - Avoid `Effect.catchAll` swallowing unknown errors into `Effect.void` or `null`; map only known tags with `Effect.catchTag` or `Effect.catchTags`.
 - Prefer `Effect.acquireRelease` + `Effect.scoped` for sockets, file handles, and locks instead of manual `try/finally`.
+- Extend `"coding-kit/tsconfig/effect.json"` and run `effect-tsgo tsrs --noEmit` in CI so the compiler enforces `floatingEffect`, `missingEffectContext`, and `missingEffectError`.

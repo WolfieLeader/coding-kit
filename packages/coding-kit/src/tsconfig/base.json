@@ -13,6 +13,7 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false,
     "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "noUncheckedSideEffectImports": true,
     "moduleDetection": "force",
@@ -23,6 +24,5 @@
     "lib": ["esnext"],
     "module": "preserve",
     "types": []
-  },
-  "files": ["./local-time.d.ts"]
+  }
 }

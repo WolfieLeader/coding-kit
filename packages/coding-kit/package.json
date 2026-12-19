@@ -58,7 +58,7 @@
     "oxlint": ">=1.98.0 <2",
     "stylelint": ">=18.0.0 <19",
     "stylelint-plugin-use-baseline": ">=1.5.0 <2",
-    "tsrs": ">=7.1.0-rc.4 <8"
+    "tsrs": ">=7.1.0 <8"
   },
   "peerDependenciesMeta": {
     "eslint-plugin-regexp": { "optional": true },

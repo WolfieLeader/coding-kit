@@ -32,7 +32,13 @@ export const drizzleSqlTraps: RuleModule = {
       CallExpression(node) {
         const combinator = tracker.resolveCallName(node.callee, context);
         if (combinator === undefined || !COMBINATORS.has(combinator)) return;
-        if ((node.arguments ?? []).some((arg) => arg.type === "SpreadElement")) {
+        const args = node.arguments ?? [];
+        const hasSpread = args.some((arg) => arg.type === "SpreadElement");
+        if (!hasSpread) return;
+        // A fixed leading non-spread predicate (e.g. `and(eq(t.orgId, id), ...filters)`) guarantees
+        // Drizzle never collapses the combinator to `undefined` even if `filters` is empty.
+        const hasFixedPredicate = args.some((arg) => arg.type !== "SpreadElement");
+        if (!hasFixedPredicate) {
           context.report({ node, messageId: "spreadCondition", data: { name: combinator } });
         }
       },

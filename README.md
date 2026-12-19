@@ -34,9 +34,9 @@ Strongest layer first. Native tooling. Zero monolithic wrappers.</p>
 `coding-kit` enforces every invariant on the **strongest layer that holds it**:
 
 1. **Types & architecture** — strict TypeScript 7 (`tsrs`), Go 1.27 packages, deep modules, single config/error boundaries
-2. **Linters & custom AST rules** — every upstream rule explicitly decided with a reason and completeness-tested, plus 63 custom Oxlint rules and 20 custom Go analyzers
-3. **Automated tests & formal checks** — unit, fixture, consumer E2E, property-based (`fast-check`), and TLA+ models
-4. **Prose last** — lean `AGENTS.md`, ablated skills, and read-only fresh-context reviewers only for judgment calls tools cannot check
+2. **Linters & custom AST rules** — every upstream rule explicitly decided with a reason and completeness-tested, plus 62 custom Oxlint rules and 20 custom Go analyzers
+3. **Automated tests & formal checks** — unit, fixture, consumer E2E, property-based (`fast-check`), and TLA+ models (`tla-ts`)
+4. **Prose last** — lean `AGENTS.md`, focused size-checked skills, and read-only fresh-context reviewers only for judgment calls tools cannot check
 
 Every ecosystem uses its **native tools directly** — no monolithic wrapper CLI, no hidden codegen, and no lock-in.
 
@@ -49,11 +49,11 @@ Every ecosystem uses its **native tools directly** — no monolithic wrapper CLI
 
 One modular ESM package with **3 clean exports** (`"coding-kit"`, `"coding-kit/plugin"`, `"coding-kit/tsconfig/*"`) and peer version ranges.
 
-- **100% rule parity** — dynamically tested against 889 Oxlint rules, 158 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 16 `eslint-plugin-regexp` rules
-- **63 custom Oxlint AST rules** — zero runtime dependencies, self-contained and vendorable if you prefer owning rules locally
-- **Reason-enforced overrides** — `override({ files, rules, reason })` throws if `reason` is missing or under 10 characters
-- **Composable monorepo layers** — `base`, `node`, `workers`, `browser`, `react`, `tanstackStart`, `effect`, `service`, `webApp`, `library`, `cli`, `regexp`
-- **All companion configs included** — `oxfmtConfig`, `stylelintConfig` (Baseline, Tailwind 4, logical RTL, motion), `htmlValidateConfig`, `knipConfig`, and 7 `tsconfig` bases
+- **100% rule parity** — dynamically tested against 889 Oxlint rules, 158 `@effect/tsgo` diagnostics (wired via `coding-kit/tsconfig/effect.json` + `effect-tsgo tsrs`), 154 Stylelint rules, 101 `html-validate` rules, and 16 `eslint-plugin-regexp` rules
+- **62 custom Oxlint AST rules** — zero runtime dependencies, self-contained and vendorable if you prefer owning rules locally
+- **Reason-enforced overrides** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })` and serializes exceptions to `settings["coding-kit"].exceptions` for `checkEffectiveConfig` (`oxlint --print-config`)
+- **Composable monorepo layers & scopes** — `base`, `node`, `workers`, `browser`, `react`, `tanstackStart`, `effect`, `service`, `webApp`, `library`, `cli`, `regexp` plus typed `scopes` and `paths`
+- **All companion configs included** — `oxfmtConfig`, `stylelintConfig` (Baseline, Tailwind 4, logical RTL, motion), `htmlValidateConfig`, `knipConfig`, and composable `tsconfig` bases (including `effect.json`)
 
 ```bash
 pnpm add -D coding-kit oxlint oxfmt tsrs
@@ -72,9 +72,9 @@ Visible, copy-and-adapt rule matrices, fixture proofs, configs, and scripts back
 | [**Go**](./kits/go/README.md) | Go 1.27, `golangci-lint` 2.16, [`kit-vet`](./kits/go/analyzers/README.md) | `service`, `library`, and `cli` profiles, 20 standalone `go/analysis` passes (`kits/go/analyzers`), parallel `Makefile`, route & architecture test templates |
 | [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, POSIX migration immutability checker, DB invariant SQL templates (`utc`, `roles`, `query-plans`) |
 | [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, copyable `zizmor.yml`, cross-workflow SHA/version pin-parity checker |
-| [**Docker**](./kits/docker/README.md) | `hadolint`, ShellCheck, BuildKit, Compose | Decided rules, distroless Go & Node Dockerfile templates + `.dockerignore` |
-| [**Kubernetes**](./kits/kubernetes/README.md) | Kubernetes 1.37, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values & graceful drain test templates |
-| [**Terraform**](./kits/terraform/README.md) | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, `.tflint.hcl`, lock/pin/state-locking guards |
+| [**Docker**](./kits/docker/README.md) *(experimental)* | `hadolint`, ShellCheck, BuildKit, Compose | Decided rules, distroless Go & Node Dockerfile templates + `.dockerignore` |
+| [**Kubernetes**](./kits/kubernetes/README.md) *(experimental)* | Kubernetes 1.37, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values & graceful drain test templates |
+| [**Terraform**](./kits/terraform/README.md) *(experimental)* | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, `.tflint.hcl`, lock/pin/state-locking guards |
 
 ---
 
@@ -95,27 +95,29 @@ Visible, copy-and-adapt rule matrices, fixture proofs, configs, and scripts back
 
 ```typescript
 // oxlint.config.ts
-import { defineConfig } from "oxlint";
-import { base, effect, override, service, workers } from "coding-kit";
+import { defineCodingKitConfig } from "coding-kit";
 
-export default defineConfig({
-  extends: [base, workers, effect, service],
-  overrides: [
-    override({
-      files: ["src/config.ts"],
-      rules: { "coding-kit/env-only-in-config": "off" },
-      reason: "Dedicated config module reads environment variables once at boot.",
-    }),
-  ],
+export default defineCodingKitConfig({
+  layers: ["workers", "effect", "service"],
+  paths: {
+    config: ["src/config.ts"],
+  },
 });
 ```
 
 ```json
 // tsconfig.json
 {
-  "extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/node.json"]
+  "extends": [
+    "coding-kit/tsconfig/base.json",
+    "coding-kit/tsconfig/node.json",
+    "coding-kit/tsconfig/effect.json"
+  ],
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
 }
 ```
+
+Run Effect type-aware diagnostics with `pnpm exec effect-tsgo tsrs --noEmit` (or plain `pnpm exec tsrs --noEmit` without Effect).
 
 ### Go
 

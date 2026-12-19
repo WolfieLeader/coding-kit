@@ -179,6 +179,26 @@ function findUnconditionalSetterCall(callback: AstNode): { node: AstNode; name: 
   return undefined;
 }
 
+function isRefSyncOnlyEffect(callback: AstNode | undefined): boolean {
+  if (callback === undefined) return false;
+  const body = callback.body;
+  if (!isAstNode(body)) return false;
+
+  const isRefCurrentAssign = (exprNode: AstNode | null | undefined): boolean => {
+    const expr = unwrapExpression(exprNode);
+    if (expr?.type !== "AssignmentExpression" || expr.operator !== "=") return false;
+    const left = unwrapExpression(expr.left);
+    return left?.type === "MemberExpression" && getMemberPropertyName(left) === "current";
+  };
+
+  if (body.type !== "BlockStatement") {
+    return isRefCurrentAssign(body);
+  }
+  const stmts = getBlockStatements(body);
+  if (stmts.length === 0) return false;
+  return stmts.every((stmt) => stmt.type === "ExpressionStatement" && isRefCurrentAssign(stmt.expression));
+}
+
 export const reactEffectDiscipline: RuleModule = {
   meta: {
     type: "problem",
@@ -205,12 +225,14 @@ export const reactEffectDiscipline: RuleModule = {
         const args = node.arguments ?? [];
         if (args.length === 0) return;
 
+        const callback = unwrapExpression(args[0]);
         if (args.length < 2 || isUndefinedNode(args[1])) {
+          // Updating `.current` on a ref after every commit intentionally omits the dependency array.
+          if (isRefSyncOnlyEffect(callback)) return;
           context.report({ node, messageId: "missingDeps" });
           return;
         }
 
-        const callback = unwrapExpression(args[0]);
         if (
           callback === undefined ||
           (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression")

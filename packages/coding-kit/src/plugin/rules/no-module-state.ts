@@ -36,6 +36,26 @@ interface NoModuleStateOptions {
   readonly flagClassInstances?: boolean;
 }
 
+const READONLY_TYPE_NAMES = new Set(["ReadonlySet", "ReadonlyMap", "ReadonlyArray", "Readonly"]);
+
+function hasReadonlyTypeAnnotation(id: AstNode | null | undefined): boolean {
+  if (id === null || id === undefined) return false;
+  const ann = (id as AstNode & { readonly typeAnnotation?: AstNode | null }).typeAnnotation;
+  if (ann?.type !== "TSTypeAnnotation") return false;
+  const inner = (ann as AstNode & { readonly typeAnnotation?: AstNode | null }).typeAnnotation;
+  if (inner === null || inner === undefined) return false;
+  if (inner.type === "TSTypeOperator" && (inner as AstNode & { readonly operator?: string }).operator === "readonly") {
+    return true;
+  }
+  if (inner.type === "TSTypeReference") {
+    const name = getIdentifierName((inner as AstNode & { readonly typeName?: AstNode | null }).typeName);
+    if (name !== undefined && READONLY_TYPE_NAMES.has(name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isReadonlyLookupCollection(
   declarator: AstNode,
   init: AstNode,
@@ -49,6 +69,10 @@ function isReadonlyLookupCollection(
 ): boolean {
   const firstArg = init.arguments?.[0];
   if (firstArg === undefined) return false;
+
+  if (hasReadonlyTypeAnnotation(declarator.id)) {
+    return true;
+  }
 
   const decl = declarator.parent;
   if (decl?.parent?.type === "ExportNamedDeclaration") return false;
@@ -234,6 +258,7 @@ export const noModuleState: RuleModule = {
           }
 
           if (init.type === "ArrayExpression" && (init.elements?.length ?? 0) === 0) {
+            if (hasReadonlyTypeAnnotation(declarator.id)) continue;
             context.report({
               node: declarator,
               messageId: "mutableLiteral",
@@ -243,6 +268,7 @@ export const noModuleState: RuleModule = {
           }
 
           if (init.type === "ObjectExpression" && (init.properties?.length ?? 0) === 0) {
+            if (hasReadonlyTypeAnnotation(declarator.id)) continue;
             context.report({
               node: declarator,
               messageId: "mutableLiteral",

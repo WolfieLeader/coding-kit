@@ -35,11 +35,18 @@ function missingCookieFlagsFromObject(optionsNode: AstNode | undefined): string[
 
   const explicitHttpOnlyFalse =
     httpOnly !== undefined && isAstNode(httpOnly.value) && isLiteralBooleanFalse(httpOnly.value);
+  const explicitSecureTrue = secure !== undefined && isAstNode(secure.value) && isLiteralBooleanTrue(secure.value);
   const explicitSecureFalse = secure !== undefined && isAstNode(secure.value) && isLiteralBooleanFalse(secure.value);
   const explicitSameSiteInvalid =
     sameSite !== undefined && isAstNode(sameSite.value) && isInvalidSameSite(sameSite.value);
+  const explicitSameSiteSafe =
+    sameSite !== undefined && isAstNode(sameSite.value) && isExplicitSameSiteSafe(sameSite.value);
 
-  if (explicitHttpOnlyFalse || (!hasSpread && httpOnly === undefined)) {
+  // Double-submit CSRF cookies intentionally set `httpOnly: false` while enforcing both
+  // `secure: true` and `sameSite: "Lax" | "Strict"`.
+  const isCsrfDoubleSubmit = explicitHttpOnlyFalse && explicitSecureTrue && explicitSameSiteSafe;
+
+  if (!isCsrfDoubleSubmit && (explicitHttpOnlyFalse || (!hasSpread && httpOnly === undefined))) {
     missing.push("httpOnly: true");
   }
   if (explicitSecureFalse || (!hasSpread && secure === undefined)) {
@@ -49,6 +56,18 @@ function missingCookieFlagsFromObject(optionsNode: AstNode | undefined): string[
     missing.push('sameSite: "Lax" | "Strict"');
   }
   return missing;
+}
+
+function isLiteralBooleanTrue(node: AstNode | null | undefined): boolean {
+  const target = unwrapExpression(node);
+  return target?.type === "Literal" && target.value === true;
+}
+
+function isExplicitSameSiteSafe(node: AstNode | null | undefined): boolean {
+  const target = unwrapExpression(node);
+  if (target?.type !== "Literal" || typeof target.value !== "string") return false;
+  const lower = target.value.trim().toLowerCase();
+  return lower === "lax" || lower === "strict";
 }
 
 function missingCookieFlagsFromHeaderValue(headerValue: string): string[] {

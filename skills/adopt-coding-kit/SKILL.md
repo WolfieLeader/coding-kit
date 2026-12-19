@@ -26,37 +26,32 @@ Choose either the composable npm package (recommended for full stacks and monore
    - Dead code: `knip`
    - Effect: `effect`, `@effect/tsgo`
 
-2. Create `oxlint.config.ts` by composing `base` + runtime (`node` | `workers` | `browser`) + style (`effect` | `plain`) + role (`service` | `webApp` | `library` | `cli`), plus `react` / `tanstackStart` when applicable:
+2. Create `oxlint.config.ts` using `defineCodingKitConfig()` with your runtime (`node` | `workers` | `browser`), `effect`, and role (`service` | `webApp` | `library` | `cli`), plus `react` / `tanstackStart` when applicable:
 
    ```ts
-   import { defineConfig } from "oxlint";
-   import { base, node, override, plain, service } from "coding-kit";
+   import { defineCodingKitConfig } from "coding-kit";
 
-   export default defineConfig({
-     extends: [base, node, plain, service],
-     overrides: [
-       override({
-         files: ["src/config.ts"],
-         rules: { "coding-kit/env-only-in-config": "off" },
-         reason: "Single startup module parses and validates environment variables.",
-       }),
-     ],
+   export default defineCodingKitConfig({
+     layers: ["node", "effect", "service"],
+     paths: {
+       config: ["src/config.ts"],
+     },
    });
    ```
 
-   In monorepos, give each workspace package its own `oxlint.config.ts` instead of flattening rules into one root config.
+   In monorepos, either give each workspace package its own `oxlint.config.ts` or use `scopes` in one root `oxlint.config.ts`. Verify the effective config in CI with `checkEffectiveConfig(JSON.parse(oxlintPrintConfig))`.
 
 3. Wire companion configs only for tools installed in step 1:
    - `oxfmt.config.ts`: `import { oxfmtConfig } from "coding-kit"; export default oxfmtConfig();`
-   - `tsconfig.json`: `"extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/node.json"]` (swap `node.json` for `workers.json`, `browser.json`, `react.json`, `tanstack-start.json`, or `library.json`)
+   - `tsconfig.json`: `"extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/node.json", "coding-kit/tsconfig/effect.json"]` plus explicit `"include": ["src/**/*.ts", "src/**/*.tsx"]` (swap `node.json` for `workers.json`, `browser.json`, `react.json`, `tanstack-start.json`, or `library.json`). Run `pnpm exec effect-tsgo tsrs --noEmit` to enforce Effect 4 diagnostics.
    - Optional: `stylelint.config.mjs` (`stylelintConfig`), `.htmlvalidate.mjs` (`htmlValidateConfig`), `knip.config.ts` (`knipConfig`) — all imported directly from `"coding-kit"`.
 
-### Path B: Vendor individual Oxlint rules
+### Path B: Use `"coding-kit/plugin"` directly (or vendor with `ast.ts`)
 
-When a repository already has its own linter config and only wants specific checks:
+When a repository already has its own linter config and only wants specific custom rules:
 
-1. Copy the desired self-contained rule files from `packages/coding-kit/src/plugin/rules/` (for example `require-fetch-deadline.ts`, `no-plain-secret-compare.ts`, `drizzle-write-needs-where.ts`) into a local directory such as `tools/oxlint-rules/`.
-2. Register them as a local JS plugin in `oxlint.config.ts` and add a positive + negative fixture test for each vendored rule.
+1. Prefer registering `"coding-kit/plugin"` directly in `jsPlugins` and enabling individual `coding-kit/<rule>` entries (including any rule in `OPT_IN_KIT_RULES`).
+2. If you vendor rules into a local directory (for example `tools/oxlint-rules/`), copy both the chosen files from `packages/coding-kit/src/plugin/rules/` and the shared `packages/coding-kit/src/plugin/ast.ts` helper, and add a positive + negative fixture test for each vendored rule.
 
 ### Incremental rollout in legacy TypeScript repos
 

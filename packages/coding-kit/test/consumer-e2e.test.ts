@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { checkEffectiveConfig } from "../src/oxlint/effective-config.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(here, "..");
@@ -184,6 +186,46 @@ describe("end-to-end consumer monorepo proof", () => {
       join(cliDir, "main.ts"),
       ["export function runCli(name: string): void {", '  console.log("hello", name);', "}", ""].join("\n"),
     );
+
+    // 5. Effect app extending coding-kit/tsconfig/effect.json — proves effect-tsgo tsrs catches floating Effects.
+    symlinkSync(join(pkgRoot, "node_modules", "effect"), join(root, "node_modules", "effect"), "dir");
+    const effectDir = join(root, "apps", "effect-app", "src");
+    mkdirSync(effectDir, { recursive: true });
+    writeFileSync(
+      join(root, "apps", "effect-app", "tsconfig.json"),
+      JSON.stringify(
+        {
+          extends: ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/effect.json"],
+          include: ["src/**/*.ts"],
+        },
+        null,
+        2,
+      ),
+    );
+    writeFileSync(
+      join(effectDir, "floating.ts"),
+      [
+        'import { Effect } from "effect";',
+        "const save = (id: number) => Effect.succeed(id);",
+        "export const program = Effect.gen(function* () {",
+        "  save(1);",
+        "  return yield* Effect.succeed(42);",
+        "});",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(effectDir, "clean.ts"),
+      [
+        'import { Effect } from "effect";',
+        "const save = (id: number) => Effect.succeed(id);",
+        "export const program = Effect.gen(function* () {",
+        "  yield* save(1);",
+        "  return yield* Effect.succeed(42);",
+        "});",
+        "",
+      ].join("\n"),
+    );
   });
 
   afterAll(() => {
@@ -224,5 +266,25 @@ describe("end-to-end consumer monorepo proof", () => {
   it("permits console.log in the CLI layer without contradicting coding-kit/structured-logs", () => {
     const res = runBin("oxlint", ["-c", "oxlint.config.ts", "src/main.ts"], join(root, "apps", "cli"));
     expect(res.status, res.output).toBe(0);
+  });
+
+  it("verifies effective oxlint --print-config output passes checkEffectiveConfig", () => {
+    const res = runBin("oxlint", ["-c", "oxlint.config.ts", "--print-config"], join(root, "apps", "api"));
+    expect(res.status, res.output).toBe(0);
+    const printed = JSON.parse(res.output) as unknown;
+    const checked = checkEffectiveConfig(printed);
+    expect(checked.ok, checked.violations.join("\n")).toBe(true);
+    expect(checked.exceptionCount).toBe(1);
+  });
+
+  it("catches a planted floating Effect via coding-kit/tsconfig/effect.json + effect-tsgo tsrs", () => {
+    const appDir = join(root, "apps", "effect-app");
+    const bad = runBin("effect-tsgo", ["tsrs", "--noEmit", "-p", "tsconfig.json"], appDir);
+    expect(bad.status).not.toBe(0);
+    expect(bad.output).toContain("floatingEffect");
+
+    rmSync(join(appDir, "src", "floating.ts"));
+    const good = runBin("effect-tsgo", ["tsrs", "--noEmit", "-p", "tsconfig.json"], appDir);
+    expect(good.status, good.output).toBe(0);
   });
 });

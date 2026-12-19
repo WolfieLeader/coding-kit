@@ -83,7 +83,7 @@ export const databaseClock: RuleModule = {
     },
     messages: {
       appClock:
-        "Column `{{column}}` uses app-server `new Date()`, which can skew against database lock order. Read time from the database clock instead.",
+        "Column `{{column}}` uses app-server `new Date()`, which can skew against database lock order. Read time from {{clock}} instead.",
       txStartClock:
         "Transaction-start SQL clocks (`now()`, `CURRENT_TIMESTAMP`, `transaction_timestamp()`) freeze before row locks are acquired. Read `clock_timestamp()` once after locks.",
       nonCreationDefaultNow:
@@ -105,6 +105,7 @@ export const databaseClock: RuleModule = {
   create(context) {
     const options = (context.options?.[0] ?? {}) as DatabaseClockOptions;
     const suffix = options.columnSuffix ?? "At";
+    const clock = options.clockIdentifier ?? "the database clock";
     const allowedDefaults = new Set<string>(options.allowDefaultNowColumns ?? ["created_at"]);
     const sqlTags = new Set<string>(options.sqlTags ?? ["sql"]);
 
@@ -132,7 +133,7 @@ export const databaseClock: RuleModule = {
           const val = isAstNode(prop.value) ? prop.value : undefined;
           for (const branch of unwrapBranchValues(val)) {
             if (isNewDateZeroArgs(branch)) {
-              context.report({ node: branch, messageId: "appClock", data: { column: key } });
+              context.report({ node: branch, messageId: "appClock", data: { column: key, clock } });
             } else if (isTxStartClockTemplate(branch, sqlTags)) {
               context.report({ node: branch, messageId: "txStartClock" });
             }

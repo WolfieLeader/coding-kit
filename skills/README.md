@@ -1,6 +1,6 @@
 # Curated Skills
 
-Lean, ablated, [`agentskills.io`](https://agentskills.io/specification)-compliant skills for engineering workflows and judgment calls that static linters cannot enforce.
+Lean, focused, [`agentskills.io`](https://agentskills.io/specification)-compliant skills for engineering workflows and judgment calls that static linters cannot enforce.
 
 Every skill in this directory is validated by `node scripts/check-skills.ts` for frontmatter compliance and security hygiene (no load-time shell execution, no unrestricted shell `allowed-tools`, no floating `latest` pins, no pipe-to-shell commands, no runtime remote prompt fetches, and no frontmatter hooks).
 
