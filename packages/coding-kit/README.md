@@ -141,7 +141,7 @@ import {
 
 ## Composable Layers 🧩
 
-Combine one layer per dimension — in monorepos, give each workspace package its own `oxlint.config.ts` instead of flattening rules globally:
+Combine one layer per dimension — in monorepos, either declare per-app `scopes` in one root `oxlint.config.ts` or give each workspace package its own `oxlint.config.ts` instead of flattening rules globally:
 
 | Dimension | Layers | Purpose |
 | --- | --- | --- |

@@ -2,10 +2,21 @@ import type { DummyRuleMap, ExternalPluginEntry, OxlintConfig, OxlintOverride, R
 
 import { oxlintDecisions, pendingOxlintPlugins } from "./decisions.ts";
 import { DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS, effectDiagnostics, effectPluginConfig } from "./effect-diagnostics.ts";
-import { checkEffectiveConfig, LOCKED_KIT_RULES } from "./effective-config.ts";
+import {
+  checkEffectiveConfig,
+  isCatchAllSourceGlob,
+  isSafeTestFileGlob,
+  LOCKED_KIT_RULES,
+} from "./effective-config.ts";
 import { layerSpecs } from "./layers.ts";
 import { picks } from "./picks.ts";
-import { getOverrideReason, hasValidOverrideReason, MIN_OVERRIDE_REASON_LENGTH, overrideReason } from "./reason.ts";
+import {
+  getOverrideReason,
+  hasValidOverrideReason,
+  MIN_OVERRIDE_REASON_LENGTH,
+  normalizeMeaningfulReason,
+  overrideReason,
+} from "./reason.ts";
 import type {
   BanSpec,
   BuiltinOxlintPlugin,
@@ -68,8 +79,13 @@ export type {
 export const TEST_FILES: readonly string[] = [
   "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
   "**/__tests__/**",
-  "**/test-utils/**",
-  "**/e2e/**",
+  "**/tests/**",
+  "e2e/**",
+  "apps/*/e2e/**",
+  "packages/*/e2e/**",
+  "test-utils/**",
+  "apps/*/test-utils/**",
+  "packages/*/test-utils/**",
 ];
 
 const ALL_CATEGORIES_OFF: RuleCategories = {
@@ -139,13 +155,13 @@ const KIT_BASE_TEST_ONLY_RULES: readonly string[] = [
 ];
 
 const KIT_BACKEND_RULES: readonly string[] = [
-  "coding-kit/env-only-in-config",
   "coding-kit/drizzle-no-outer-db-in-tx",
   "coding-kit/drizzle-write-needs-where",
   "coding-kit/drizzle-sql-traps",
 ];
 
 const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/env-only-in-config",
   "coding-kit/no-raw-sql-sinks",
   "coding-kit/safe-telemetry-keys",
   "coding-kit/require-select-columns",
@@ -517,6 +533,7 @@ function buildConfigForLayers(
   kitLayers: readonly CodingKitLayerName[],
   options: {
     readonly isBaseIncluded: boolean;
+    readonly isManaged?: boolean;
     readonly pluginSpecifier?: string;
     readonly paths?: CodingKitPaths;
     readonly scopes?: readonly CodingKitScope[];
@@ -754,6 +771,14 @@ function buildConfigForLayers(
 
   overrides.push(...scopeOverrides);
 
+  if (paths?.tests !== undefined && paths.tests.length > 0) {
+    const badGlob = paths.tests.find((g) => !isSafeTestFileGlob(g));
+    if (badGlob !== undefined) {
+      throw new Error(
+        `coding-kit: \`paths.tests\` glob '${badGlob}' is too broad or not an explicit test path. Use explicit test patterns (e.g. '**/*.test.ts', 'e2e/**') or override({ files, rules, reason }).`,
+      );
+    }
+  }
   const effectiveTestFiles = paths?.tests !== undefined && paths.tests.length > 0 ? [...paths.tests] : [...TEST_FILES];
   if (prodOnlyRules.size > 0 || testOnlyRules.size > 0) {
     const testRules: DummyRuleMap = {};
@@ -770,6 +795,12 @@ function buildConfigForLayers(
   }
 
   if (paths?.config !== undefined && paths.config.length > 0) {
+    const badGlob = paths.config.find((g) => isCatchAllSourceGlob(g));
+    if (badGlob !== undefined) {
+      throw new Error(
+        `coding-kit: \`paths.config\` glob '${badGlob}' is a catch-all pattern. Point \`paths.config\` only at dedicated config files (e.g. 'src/config.ts').`,
+      );
+    }
     const configOv = override({
       files: paths.config,
       rules: { "coding-kit/env-only-in-config": "off" },
@@ -780,6 +811,12 @@ function buildConfigForLayers(
   }
 
   if (paths?.dom !== undefined && paths.dom.length > 0) {
+    const badGlob = paths.dom.find((g) => isCatchAllSourceGlob(g));
+    if (badGlob !== undefined) {
+      throw new Error(
+        `coding-kit: \`paths.dom\` glob '${badGlob}' is a catch-all pattern. Point \`paths.dom\` only at dedicated DOM adapter files.`,
+      );
+    }
     const domOv = override({
       files: paths.dom,
       rules: { "coding-kit/no-dynamic-member-write": "off" },
@@ -787,6 +824,15 @@ function buildConfigForLayers(
     });
     overrides.push(domOv);
     recordException(domOv, "Dedicated browser DOM adapter boundary declared via coding-kit `paths.dom`.");
+  }
+
+  if (paths?.schemaBoundary !== undefined && paths.schemaBoundary.length > 0) {
+    const badGlob = paths.schemaBoundary.find((g) => isCatchAllSourceGlob(g));
+    if (badGlob !== undefined) {
+      throw new Error(
+        `coding-kit: \`paths.schemaBoundary\` path '${badGlob}' is a catch-all pattern. Point \`paths.schemaBoundary\` only at dedicated schema/core folders.`,
+      );
+    }
   }
 
   for (const extra of options.extraOverrides ?? []) {
@@ -830,7 +876,9 @@ function buildConfigForLayers(
   }
 
   const mergedSettings: Record<string, unknown> = { ...options.extraSettings };
-  if (options.isBaseIncluded && (declaredExceptions.length > 0 || Object.keys(mergedSettings).length > 0)) {
+  if (options.isManaged === true) {
+    mergedSettings["coding-kit"] = { managed: true, exceptions: declaredExceptions };
+  } else if (options.isBaseIncluded && (declaredExceptions.length > 0 || Object.keys(mergedSettings).length > 0)) {
     mergedSettings["coding-kit"] = { exceptions: declaredExceptions };
   }
   if (Object.keys(mergedSettings).length > 0) {
@@ -845,10 +893,10 @@ export function codingKitPlugin(specifier: string = DEFAULT_PLUGIN_SPECIFIER): E
 }
 
 export function override(input: OverrideInput): ReasonedOverride {
-  const trimmedReason = typeof input.reason === "string" ? input.reason.trim() : "";
-  if (trimmedReason.length < MIN_REASON_LENGTH) {
+  const trimmedReason = normalizeMeaningfulReason(input.reason);
+  if (trimmedReason === undefined) {
     throw new Error(
-      `coding-kit override() requires a reason of at least ${String(MIN_REASON_LENGTH)} non-whitespace characters (got ${String(trimmedReason.length)}). Explain why these files need an exception.`,
+      `coding-kit override() requires a meaningful reason of at least ${String(MIN_REASON_LENGTH)} characters and 2 distinct words (got ${JSON.stringify(input.reason)}). Explain why these files need an exception.`,
     );
   }
   if (input.files.length === 0) {
@@ -920,7 +968,22 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions = {}): Oxl
   const mergedExtraRules: DummyRuleMap = {};
   const mergedExtraSettings: Record<string, unknown> = {};
 
+  const SUPPORTED_CUSTOM_LAYER_KEYS = new Set([
+    "plugins",
+    "jsPlugins",
+    "ignorePatterns",
+    "overrides",
+    "rules",
+    "settings",
+  ]);
   for (const custom of customConfigs) {
+    for (const key of Object.keys(custom)) {
+      if (!SUPPORTED_CUSTOM_LAYER_KEYS.has(key)) {
+        throw new Error(
+          `coding-kit: custom layer field '${key}' is not supported in defineCodingKitConfig(). Only plugins, jsPlugins, ignorePatterns, overrides, rules, and settings are merged.`,
+        );
+      }
+    }
     if (custom.plugins !== undefined) {
       for (const p of custom.plugins) {
         const builtin = asBuiltinOxlintPlugin(p);
@@ -982,6 +1045,7 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions = {}): Oxl
 
   return buildConfigForLayers(kitLayers, {
     isBaseIncluded: true,
+    isManaged: true,
     extraPlugins,
     extraJsPlugins,
     extraIgnorePatterns,

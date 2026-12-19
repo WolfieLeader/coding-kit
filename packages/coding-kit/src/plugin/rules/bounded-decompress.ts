@@ -153,9 +153,9 @@ export const boundedDecompress: RuleModule = {
         }
       },
       CallExpression(node) {
-        const args = node.arguments ?? [];
-        const fnName = zlibTracker.resolveCallName(node.callee, context);
-        if (fnName !== undefined) {
+        const zlibCall = zlibTracker.resolveCall(node, context);
+        if (zlibCall !== undefined) {
+          const { name: fnName, args } = zlibCall;
           if (BUFFER_DECOMPRESS_SYNC.has(fnName)) {
             if (!checkOptionsArg(context, args[1])) {
               context.report({ node, messageId: "unboundedDecompress", data: { method: fnName } });
@@ -177,8 +177,9 @@ export const boundedDecompress: RuleModule = {
           return;
         }
 
-        const fflateName = fflateTracker.resolveCallName(node.callee, context);
-        if (fflateName === undefined) return;
+        const fflateCall = fflateTracker.resolveCall(node, context);
+        if (fflateCall === undefined) return;
+        const { name: fflateName, args } = fflateCall;
         if (FFLATE_DECOMPRESS_SYNC.has(fflateName)) {
           if (!checkFflateOptions(context, args[1])) {
             context.report({ node, messageId: "unboundedFflate", data: { method: fflateName } });

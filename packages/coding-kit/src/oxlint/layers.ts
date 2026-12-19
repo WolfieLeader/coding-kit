@@ -62,8 +62,8 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
     bans: [
       {
         import: "@effect/schema",
-        use: 'Schema from "effect"',
-        why: "Effect 4 moved Schema into the `effect` package; the old package is version 3.",
+        use: 'Zod 4 ("zod" / "zod/mini")',
+        why: "The kit uses Zod 4 as the single schema language across server, browser, and Effect boundaries.",
       },
       {
         import: "@effect/platform",
@@ -87,8 +87,8 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
       },
       {
         import: "@effect/sql",
-        use: 'the project\'s Drizzle pick, or the SQL modules under "effect/sql"',
-        why: "Effect 4 moved SQL into `effect`; the old package is version 3.",
+        use: "the project's Drizzle pick (`drizzle-orm/postgres`)",
+        why: "The kit uses Drizzle 1.0 as the single SQL layer wrapped in `Effect.tryPromise`.",
       },
       {
         import: "@effect/ai",

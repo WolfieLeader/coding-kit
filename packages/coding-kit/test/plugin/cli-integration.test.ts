@@ -83,7 +83,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 63 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 62 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     writeFileSync(
       badFile,
@@ -136,7 +136,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  app.get("/users", (ctx: any) => ctx.json([]));',
         '  useQuery({ queryKey: ["k"], queryFn: () => { helper(); } });',
         '  process.on("SIGINT", () => {});',
-        '  span.setAttribute("user_id", url);',
+        '  span.setAttribute("email", url);',
         "  const deadList: string[] = []; deadList.push(url);",
         "  map.includes({ id: url });",
         "  JSON.parse(url);",

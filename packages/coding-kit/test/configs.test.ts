@@ -342,6 +342,87 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(badResult.violations.some((v) => v.includes("coding-kit/no-sensitive-output"))).toBe(true);
   });
 
+  it("rejects all 7 weakened config bypasses in defineCodingKitConfig() and checkEffectiveConfig()", () => {
+    const valid = defineCodingKitConfig({ layers: ["workers", "service"] });
+    expect(checkEffectiveConfig(JSON.parse(JSON.stringify(valid))).ok).toBe(true);
+
+    // 1. env-only-in-config is lifted in TEST_FILES (prod-only) and TEST_FILES excludes src/**/e2e/** & src/test-utils/**
+    const testOv = valid.overrides?.find((o) => o.rules?.["coding-kit/env-only-in-config"] === "off");
+    expect(testOv).toBeDefined();
+    expect(testOv?.files).not.toContain("**/e2e/**");
+    expect(testOv?.files).not.toContain("**/test-utils/**");
+
+    // 2. Unsupported keys on custom layers throw loudly instead of silently dropping
+    expect(() =>
+      defineCodingKitConfig({
+        layers: [{ options: { typeAware: false } } as never],
+      }),
+    ).toThrow(/not supported/);
+
+    // 3. Catch-all paths.tests / paths.config / paths.dom / paths.schemaBoundary are rejected
+    expect(() => defineCodingKitConfig({ paths: { tests: ["**/*"] } })).toThrow(/paths\.tests/);
+    expect(() => defineCodingKitConfig({ paths: { config: ["**/*"] } })).toThrow(/paths\.config/);
+    expect(() => defineCodingKitConfig({ paths: { config: ["src/**/*.ts"] } })).toThrow(/paths\.config/);
+    expect(() => defineCodingKitConfig({ paths: { config: ["packages/*/src/**"] } })).toThrow(/paths\.config/);
+    expect(() => defineCodingKitConfig({ paths: { dom: ["src/**"] } })).toThrow(/paths\.dom/);
+    expect(() => defineCodingKitConfig({ paths: { schemaBoundary: ["**"] } })).toThrow(/paths\.schemaBoundary/);
+
+    // 4. Non-meaningful filler reasons are rejected by override()
+    expect(() =>
+      override({ files: ["src/a.ts"], rules: { "eslint/no-console": "off" }, reason: "aaaaaaaaaa" }),
+    ).toThrow(/meaningful reason/);
+
+    // 5. checkEffectiveConfig rejects stub jsPlugins, suffix-spoofed/shadowed jsPlugins, catch-all ignorePatterns,
+    //    weakened security rule options, filler exception reasons, and raw `extends: [base, ...]` missing managed: true
+    const stubPluginCfg = defineCodingKitConfig({ layers: ["node"], pluginSpecifier: "./stub-plugin.mjs" });
+    expect(checkEffectiveConfig(JSON.parse(JSON.stringify(stubPluginCfg))).ok).toBe(false);
+
+    const suffixSpoofCfg = JSON.parse(JSON.stringify(valid)) as Record<string, unknown>;
+    suffixSpoofCfg["jsPlugins"] = ["./evil/coding-kit/plugin"];
+    expect(checkEffectiveConfig(suffixSpoofCfg).ok).toBe(false);
+
+    const shadowedPluginCfg = JSON.parse(JSON.stringify(valid)) as Record<string, unknown>;
+    shadowedPluginCfg["jsPlugins"] = ["coding-kit/plugin", { name: "coding-kit", specifier: "./stub.mjs" }];
+    expect(checkEffectiveConfig(shadowedPluginCfg).ok).toBe(false);
+
+    const renamedPluginCfg = JSON.parse(JSON.stringify(valid)) as Record<string, unknown>;
+    renamedPluginCfg["jsPlugins"] = [{ name: "other", specifier: "coding-kit/plugin" }];
+    expect(checkEffectiveConfig(renamedPluginCfg).ok).toBe(false);
+
+    const broadIgnoreCfg = defineCodingKitConfig({ layers: ["node"], ignorePatterns: ["src/**"] });
+    expect(checkEffectiveConfig(JSON.parse(JSON.stringify(broadIgnoreCfg))).ok).toBe(false);
+
+    const broadExtIgnoreCfg = defineCodingKitConfig({ layers: ["node"], ignorePatterns: ["src/**/*.{ts,tsx}"] });
+    expect(checkEffectiveConfig(JSON.parse(JSON.stringify(broadExtIgnoreCfg))).ok).toBe(false);
+
+    const weakSensitive = JSON.parse(JSON.stringify(valid)) as Record<string, unknown>;
+    (weakSensitive["rules"] as Record<string, unknown>)["coding-kit/no-sensitive-output"] = [
+      "error",
+      { sensitiveWords: [] },
+    ];
+    expect(checkEffectiveConfig(weakSensitive).ok).toBe(false);
+
+    const fillerException = JSON.parse(JSON.stringify(valid)) as Record<string, unknown>;
+    (fillerException["settings"] as Record<string, Record<string, unknown>>)["coding-kit"] = {
+      managed: true,
+      exceptions: [{ files: ["src/a.ts"], rules: ["coding-kit/no-shell-exec"], reason: "aaaaaaaaaa" }],
+    };
+    expect(checkEffectiveConfig(fillerException).ok).toBe(false);
+
+    // Raw `base` without defineCodingKitConfig() fails `managed` check (catches `extends: [base, node, service]`)
+    expect(checkEffectiveConfig(JSON.parse(JSON.stringify(base))).ok).toBe(false);
+
+    // Pure frontend config passes checkEffectiveConfig (backend-only no-raw-sql-sinks is not required on browser)
+    const frontendOnly = defineCodingKitConfig({ layers: ["browser", "react", "webApp"] });
+    expect(checkEffectiveConfig(JSON.parse(JSON.stringify(frontendOnly)))).toMatchObject({ ok: true });
+
+    // Dedicated tests/ folders are accepted in paths.tests, while look-alike catch-all globs are rejected
+    expect(() => defineCodingKitConfig({ paths: { tests: ["tests/**", "**/tests/**"] } })).not.toThrow();
+    for (const badGlob of ["src/*/**", "{src,lib}/**", "**/src/**", "**/**", "*/**"]) {
+      expect(() => defineCodingKitConfig({ paths: { config: [badGlob] } }), badGlob).toThrow(/paths\.config/);
+    }
+  });
+
   it("composes browser + react + tanstackStart + webApp + regexp layers cleanly", () => {
     const config = defineCodingKitConfig({
       layers: [browser, react, tanstackStart, webApp, regexp],

@@ -8,6 +8,7 @@ import {
   isGlobalOrBareIdentifier,
   resolveConstExpr,
   resolveStaticString,
+  resolveStaticStringValues,
   unwrapExpression,
   type AstNode,
   type RuleContext,
@@ -23,13 +24,13 @@ function isWeakHashName(name: string | undefined): boolean {
   return name !== undefined && WEAK_HASHES.has(name.toLowerCase());
 }
 
-function getSubtleAlgorithmName(arg: AstNode | undefined, context: RuleContext): string | undefined {
-  const direct = resolveStaticString(arg, context);
-  if (direct !== undefined) return direct;
+function getSubtleAlgorithmNames(arg: AstNode | undefined, context: RuleContext): readonly string[] {
+  const direct = resolveStaticStringValues(arg, context);
+  if (direct.length > 0) return direct;
   const target = resolveConstExpr(arg, context);
-  if (target?.type !== "ObjectExpression") return undefined;
+  if (target?.type !== "ObjectExpression") return [];
   const nameProp = getObjectProperty(target, "name");
-  return isAstNode(nameProp?.value) ? resolveStaticString(nameProp.value, context) : undefined;
+  return isAstNode(nameProp?.value) ? resolveStaticStringValues(nameProp.value, context) : [];
 }
 
 function isLiteralByteArray(arg: AstNode | undefined, context: RuleContext): boolean {
@@ -123,12 +124,12 @@ export const noWeakCrypto: RuleModule = {
         tracker.onVariableDeclarator(node);
       },
       CallExpression(node) {
-        const args = node.arguments ?? [];
-        const cryptoFn = tracker.resolveCallName(node.callee, context);
-        if (cryptoFn !== undefined) {
-          inspectNodeCryptoCall(node, cryptoFn, args, context);
+        const resolved = tracker.resolveCall(node, context);
+        if (resolved !== undefined) {
+          inspectNodeCryptoCall(node, resolved.name, resolved.args, context);
           return;
         }
+        const args = node.arguments ?? [];
         const callee = unwrapExpression(node.callee);
         if (callee?.type === "MemberExpression" && isSubtleCryptoObject(callee.object, subtleNames)) {
           inspectSubtleCryptoCall(node, getMemberPropertyName(callee), args, context);
@@ -140,23 +141,23 @@ export const noWeakCrypto: RuleModule = {
 
 function inspectNodeCryptoCall(node: AstNode, cryptoFn: string, args: readonly AstNode[], context: RuleContext): void {
   if (cryptoFn === "createHash" || cryptoFn === "createHmac" || cryptoFn === "hash") {
-    const algo = resolveStaticString(args[0], context);
-    if (isWeakHashName(algo)) {
-      context.report({ node, messageId: "weakHash", data: { algorithm: algo ?? "" } });
+    const weak = resolveStaticStringValues(args[0], context).find((a) => isWeakHashName(a));
+    if (weak !== undefined) {
+      context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
     }
     return;
   }
   if (cryptoFn === "pbkdf2" || cryptoFn === "pbkdf2Sync") {
-    const digest = resolveStaticString(args[4], context);
-    if (isWeakHashName(digest)) {
-      context.report({ node, messageId: "weakHash", data: { algorithm: digest ?? "" } });
+    const weak = resolveStaticStringValues(args[4], context).find((a) => isWeakHashName(a));
+    if (weak !== undefined) {
+      context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
     }
     return;
   }
   if (cryptoFn === "createSign" || cryptoFn === "createVerify") {
-    const algo = resolveStaticString(args[0], context);
-    if (algo !== undefined && WEAK_SIGN_PATTERN.test(algo)) {
-      context.report({ node, messageId: "weakHash", data: { algorithm: algo } });
+    const weak = resolveStaticStringValues(args[0], context).find((a) => WEAK_SIGN_PATTERN.test(a));
+    if (weak !== undefined) {
+      context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
     }
     return;
   }
@@ -165,9 +166,9 @@ function inspectNodeCryptoCall(node: AstNode, cryptoFn: string, args: readonly A
     return;
   }
   if (cryptoFn === "createCipheriv") {
-    const algo = resolveStaticString(args[0], context);
-    if (algo !== undefined && WEAK_CIPHER_PATTERN.test(algo)) {
-      context.report({ node, messageId: "weakCipher", data: { algorithm: algo } });
+    const weak = resolveStaticStringValues(args[0], context).find((a) => WEAK_CIPHER_PATTERN.test(a));
+    if (weak !== undefined) {
+      context.report({ node, messageId: "weakCipher", data: { algorithm: weak } });
       return;
     }
     if (isStaticZeroOrLiteralIv(args[2], context)) {
@@ -183,9 +184,9 @@ function inspectSubtleCryptoCall(
   context: RuleContext,
 ): void {
   if (method === "digest") {
-    const algo = getSubtleAlgorithmName(args[0], context);
-    if (isWeakHashName(algo)) {
-      context.report({ node, messageId: "weakHash", data: { algorithm: algo ?? "" } });
+    const weak = getSubtleAlgorithmNames(args[0], context).find((a) => isWeakHashName(a));
+    if (weak !== undefined) {
+      context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
     }
   } else if (method === "encrypt") {
     const algoObj = resolveConstExpr(args[0], context);

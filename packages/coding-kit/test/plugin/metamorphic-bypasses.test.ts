@@ -209,6 +209,26 @@ tsTester.run("no-weak-crypto (subtle IV, pbkdf2, createSign & const folding)", g
       errors: [{ messageId: "weakHash" }],
     },
     {
+      code: 'import { createHash } from "node:crypto"; createHash("md" + "5");',
+      errors: [{ messageId: "weakHash" }],
+    },
+    {
+      code: 'import { createHash } from "node:crypto"; let alg = "sha1"; createHash(alg);',
+      errors: [{ messageId: "weakHash" }],
+    },
+    {
+      code: 'import { createHash } from "node:crypto"; let alg; alg = "md5"; createHash(alg);',
+      errors: [{ messageId: "weakHash" }],
+    },
+    {
+      code: 'import { createHash } from "node:crypto"; createHash(flag ? "md5" : "sha256");',
+      errors: [{ messageId: "weakHash" }],
+    },
+    {
+      code: 'import * as crypto from "node:crypto"; Reflect.apply(crypto.createHash, null, ["sha" + "1"]);',
+      errors: [{ messageId: "weakHash" }],
+    },
+    {
       code: 'import * as crypto from "node:crypto"; const { pbkdf2Sync } = crypto; pbkdf2Sync(pw, salt, 100000, 32, "sha1");',
       errors: [{ messageId: "weakHash" }],
     },
@@ -267,7 +287,7 @@ tsTester.run("env-only-in-config (import & Workers secret reads)", getRule("env-
   invalid: [
     {
       code: 'import { env } from "node:process"; import { z } from "zod"; const key = env.API_KEY; void z;',
-      errors: [{ messageId: "envAccess" }, { messageId: "envAccess" }],
+      errors: [{ messageId: "envAccess" }],
     },
     {
       code: 'import proc from "node:process"; const key = proc.env.API_KEY;',
@@ -275,15 +295,15 @@ tsTester.run("env-only-in-config (import & Workers secret reads)", getRule("env-
     },
     {
       code: 'const { env } = require("node:process"); const key = env.API_KEY;',
-      errors: [{ messageId: "envAccess" }, { messageId: "envAccess" }],
+      errors: [{ messageId: "envAccess" }],
     },
     {
       code: 'import { env } from "cloudflare:workers"; const key = env.STRIPE_SECRET;',
-      errors: [{ messageId: "envAccess" }, { messageId: "envAccess" }],
+      errors: [{ messageId: "envAccess" }],
     },
     {
       code: "const { env } = process; const key = env.DB_URL;",
-      errors: [{ messageId: "envAccess" }, { messageId: "envAccess" }],
+      errors: [{ messageId: "envAccess" }],
     },
     {
       code: "function handler(c: Context) { return c.env.STRIPE_SECRET; }",
@@ -364,10 +384,25 @@ tsTester.run("drizzle-no-outer-db-in-tx (widened methods & helper arg)", getRule
   ],
 });
 
-// 15. require-select-columns: db.query.users.findMany / findFirst without columns
-tsTester.run("require-select-columns (relational query API)", getRule("require-select-columns"), {
-  valid: ["db.query.users.findMany({ columns: { id: true, name: true } });"],
+// 15. require-select-columns: db.query.users.findMany / findFirst & bare .returning()
+tsTester.run("require-select-columns (relational query API & bare returning)", getRule("require-select-columns"), {
+  valid: [
+    "db.query.users.findMany({ columns: { id: true, name: true } });",
+    "db.insert(users).values(row).returning({ id: users.id });",
+  ],
   invalid: [
+    {
+      code: "db.insert(users).values(row).returning();",
+      errors: [{ messageId: "selectStar" }],
+    },
+    {
+      code: "db.update(users).set({ active: false }).where(eq(users.id, id)).returning();",
+      errors: [{ messageId: "selectStar" }],
+    },
+    {
+      code: "db.delete(users).where(eq(users.id, id)).returning();",
+      errors: [{ messageId: "selectStar" }],
+    },
     {
       code: "db.query.users.findMany();",
       errors: [{ messageId: "selectStar" }],
@@ -486,6 +521,33 @@ tsTester.run("effect-error-channel (Effect.ignore, DB promise & cursor paginatio
     {
       code: 'import { Effect } from "effect"; export const prog = Effect.promise(() => db.select().from(users));',
       errors: [{ messageId: "rejectingPromise" }],
+    },
+  ],
+});
+
+// 20. Resolver extensions: inline createRequire, Reflect.apply, .call, .bind, single-assigned let, concat
+tsTester.run("no-shell-exec (inline createRequire, Reflect.apply, call/bind & let)", getRule("no-shell-exec"), {
+  valid: ['import { spawn } from "node:child_process"; let bin = "git"; bin = "ls"; spawn(bin, ["-la"]);'],
+  invalid: [
+    {
+      code: 'import { createRequire } from "node:module"; createRequire(import.meta.url)("node:child_process").exec(cmd);',
+      errors: [{ messageId: "noExec" }],
+    },
+    {
+      code: 'import * as cp from "node:child_process"; Reflect.apply(cp.execSync, null, [cmd]);',
+      errors: [{ messageId: "noExec" }],
+    },
+    {
+      code: 'import * as cp from "node:child_process"; cp.execSync.call(null, cmd);',
+      errors: [{ messageId: "noExec" }],
+    },
+    {
+      code: 'import * as cp from "node:child_process"; const run = cp.exec.bind(null); run(cmd);',
+      errors: [{ messageId: "noExec" }],
+    },
+    {
+      code: 'import { spawn } from "node:child_process"; let sh = "s" + "h"; const flag = "-" + "c"; spawn(sh, [flag, cmd]);',
+      errors: [{ messageId: "noDynamicShell" }],
     },
   ],
 });

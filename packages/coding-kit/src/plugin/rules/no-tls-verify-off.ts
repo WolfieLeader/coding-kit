@@ -5,11 +5,11 @@ import {
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
-  getStringValue,
   isAstNode,
   isUndefinedNode,
   resolveConstExpr,
   resolveStaticBoolean,
+  resolveStaticStringValues,
   type RuleContext,
   type RuleModule,
   unwrapExpression,
@@ -30,14 +30,13 @@ function isDisablingTlsEnvValue(node: AstNode | null | undefined, context: RuleC
   if (val.type === "Literal") {
     if (val.value === 0 || val.value === false || val.value === null) return true;
     if (typeof val.value === "string") {
-      // Any static string other than "0" and "" (e.g. "1") keeps TLS verification enabled.
       return val.value === "0" || val.value === "";
     }
     return false;
   }
-  const str = getStringValue(val);
-  if (str !== undefined) {
-    return str === "0" || str === "";
+  const strs = resolveStaticStringValues(val, context);
+  if (strs.length > 0) {
+    return strs.some((s) => s === "0" || s === "");
   }
   return isUndefinedNode(val);
 }

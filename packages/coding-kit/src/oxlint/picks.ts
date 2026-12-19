@@ -44,7 +44,6 @@ export const picks: readonly PickSpec[] = [
       "typeorm",
       "sequelize",
       "mikro-orm",
-      "mikro-orm",
       "@mikro-orm/core",
       "knex",
       "kysely",

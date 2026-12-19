@@ -3,11 +3,11 @@ import {
   createModuleImportTracker,
   getObjectProperty,
   isAstNode,
-  isStaticString,
   isUndefinedNode,
   resolveConstExpr,
   resolveStaticBoolean,
   resolveStaticString,
+  resolveStaticStringValues,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
@@ -69,38 +69,41 @@ function hasEnabledShellOption(optionsNode: AstNode | undefined, context: RuleCo
 }
 
 function isDynamicShellInvocation(args: readonly AstNode[], context: RuleContext): boolean {
-  const program = resolveStaticString(args[0], context);
-  if (program === undefined) return false;
-  const base = executableBasename(program);
+  const programs = resolveStaticStringValues(args[0], context);
+  if (programs.length === 0) return false;
   const argvNode = resolveConstExpr(args[1], context);
   if (argvNode?.type !== "ArrayExpression") return false;
   const elements = argvNode.elements ?? [];
 
-  let startIdx = 0;
-  let isShell = SHELL_BASENAMES.has(base);
-  // Handle `/usr/bin/env sh -c ...` or `env VAR=1 bash -c ...` wrapper invocations.
-  if (!isShell && base === "env") {
-    while (startIdx < elements.length) {
-      const tok = resolveStaticString(elements[startIdx], context);
-      if (tok === undefined) break;
-      if (tok.startsWith("-") || tok.includes("=")) {
+  for (const program of programs) {
+    const base = executableBasename(program);
+    let startIdx = 0;
+    let isShell = SHELL_BASENAMES.has(base);
+    // Handle `/usr/bin/env sh -c ...` or `env VAR=1 bash -c ...` wrapper invocations.
+    if (!isShell && base === "env") {
+      while (startIdx < elements.length) {
+        const tok = resolveStaticString(elements[startIdx], context);
+        if (tok === undefined) break;
+        if (tok.startsWith("-") || tok.includes("=")) {
+          startIdx += 1;
+          continue;
+        }
+        isShell = SHELL_BASENAMES.has(executableBasename(tok));
         startIdx += 1;
-        continue;
+        break;
       }
-      isShell = SHELL_BASENAMES.has(executableBasename(tok));
-      startIdx += 1;
-      break;
     }
-  }
-  if (!isShell) return false;
+    if (!isShell) continue;
 
-  for (let i = startIdx; i < elements.length; i += 1) {
-    const str = resolveStaticString(elements[i], context);
-    if (str !== undefined && isShellCommandFlag(str)) {
-      const scriptArg = elements[i + 1];
-      if (scriptArg === null || scriptArg === undefined) return false;
-      const resolvedScript = resolveConstExpr(scriptArg, context);
-      return !isStaticString(resolvedScript);
+    for (let i = startIdx; i < elements.length; i += 1) {
+      const strs = resolveStaticStringValues(elements[i], context);
+      if (strs.some((s) => isShellCommandFlag(s))) {
+        const scriptArg = elements[i + 1];
+        if (scriptArg === null || scriptArg === undefined) continue;
+        if (resolveStaticString(scriptArg, context) === undefined) {
+          return true;
+        }
+      }
     }
   }
   return false;
@@ -138,8 +141,9 @@ export const noShellExec: RuleModule = {
         cpTracker.onVariableDeclarator(node);
       },
       CallExpression(node) {
-        const fnName = cpTracker.resolveCallName(node.callee, context);
-        if (fnName === undefined) return;
+        const resolved = cpTracker.resolveCall(node, context);
+        if (resolved === undefined) return;
+        const { name: fnName, args } = resolved;
 
         if (ALWAYS_SHELL_METHODS.has(fnName)) {
           context.report({ node, messageId: "noExec", data: { method: fnName } });
@@ -148,7 +152,6 @@ export const noShellExec: RuleModule = {
 
         const optIndex = SHELL_OPTION_METHODS[fnName];
         if (optIndex === undefined) return;
-        const args = node.arguments ?? [];
 
         if (isDynamicShellInvocation(args, context)) {
           context.report({ node, messageId: "noDynamicShell", data: { method: fnName } });

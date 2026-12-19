@@ -2,7 +2,7 @@
 
 ## 1. Running Effects at the Hono Route Edge
 
-Execute `Effect.runPromiseExit` **once** at the HTTP boundary (see `templates/setups/hono-effect.ts`) and map typed failures to deterministic HTTP statuses while keeping unexpected defects opaque (`500`, logged with request ID, zero stack trace in the response):
+Execute `Effect.runPromiseExit` **once** at the HTTP boundary (see `templates/setups/hono-service.ts`) and map typed failures to deterministic HTTP statuses while keeping unexpected defects opaque (`500`, logged with request ID, zero stack trace in the response):
 
 ```ts
 import { Cause, Effect, Exit } from "effect";
@@ -15,7 +15,7 @@ export async function runRouteEffect<A, E>(
   if (Exit.isSuccess(exit)) {
     return Response.json(exit.value, { status: 200 });
   }
-  const failure = Cause.failureOption(exit.cause);
+  const failure = Cause.findErrorOption(exit.cause);
   if (failure._tag === "Some") {
     return mapError(failure.value);
   }

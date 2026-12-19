@@ -45,6 +45,8 @@ export const DEFAULT_LOCKED_RULES: readonly string[] = [
   "coding-kit/no-sensitive-output",
   "coding-kit/no-append-only-writes",
   "coding-kit/no-redacted-value",
+  "coding-kit/no-json-parse-cast",
+  "coding-kit/no-dynamic-regexp",
 ];
 
 interface DisableNeedsReasonOptions {

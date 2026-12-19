@@ -201,8 +201,64 @@ export function unwrapExpression(node: AstNode | null | undefined): AstNode | un
 }
 
 /**
- * Resolve a local `const` identifier (via lexical scope analysis) to its initializer AST node.
- * Returns the original unwrapped node when `node` is not a single-assigned local `const` binding.
+ * Return the single static initializer expression of a local `const` or never-reassigned `let`
+ * binding (including `let x; x = expr;` with a single assignment in scope).
+ */
+function getSingleAssignedInit(
+  variable: { readonly defs?: readonly { readonly node?: AstNode }[]; readonly references: readonly ScopeReference[] },
+  visitedDefs: Set<AstNode>,
+): AstNode | undefined {
+  const defNode = variable.defs?.[0]?.node;
+  const declParent = defNode?.parent;
+  if (
+    defNode?.type !== "VariableDeclarator" ||
+    visitedDefs.has(defNode) ||
+    declParent?.type !== "VariableDeclaration" ||
+    defNode.id?.type !== "Identifier"
+  ) {
+    return undefined;
+  }
+
+  if (declParent.kind === "const") {
+    if (defNode.init === null || defNode.init === undefined) return undefined;
+    visitedDefs.add(defNode);
+    return unwrapExpression(defNode.init);
+  }
+
+  if (declParent.kind !== "let") return undefined;
+
+  const extraWrites = variable.references.filter(
+    (ref) => ref.init !== true && typeof ref.isWrite === "function" && ref.isWrite(),
+  );
+
+  if (defNode.init !== null && defNode.init !== undefined) {
+    // Effectively const `let x = expr` with zero subsequent writes.
+    if (extraWrites.length !== 0) return undefined;
+    visitedDefs.add(defNode);
+    return unwrapExpression(defNode.init);
+  }
+
+  // Deferred single-assignment `let x; x = expr;` with exactly one `=` write.
+  if (extraWrites.length === 1) {
+    const writeIdent = extraWrites[0]?.identifier;
+    const assign = writeIdent?.parent;
+    if (
+      assign?.type === "AssignmentExpression" &&
+      assign.operator === "=" &&
+      assign.left === writeIdent &&
+      assign.right !== null &&
+      assign.right !== undefined
+    ) {
+      visitedDefs.add(defNode);
+      return unwrapExpression(assign.right);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Resolve a local `const` or single-assigned `let` identifier (via lexical scope analysis) to its
+ * initializer AST node. Returns the original unwrapped node otherwise.
  */
 export function resolveConstExpr(
   node: AstNode | null | undefined,
@@ -224,20 +280,7 @@ export function resolveConstExpr(
     while (scope !== null && scope !== undefined) {
       const variable = scope.variables.find((v) => v.name === name && (v.defs?.length ?? 0) > 0);
       if (variable !== undefined) {
-        const defNode = variable.defs?.[0]?.node;
-        const declParent = defNode?.parent;
-        if (
-          defNode?.type === "VariableDeclarator" &&
-          !visitedDefs.has(defNode) &&
-          declParent?.type === "VariableDeclaration" &&
-          declParent.kind === "const" &&
-          defNode.id?.type === "Identifier" &&
-          defNode.init !== null &&
-          defNode.init !== undefined
-        ) {
-          visitedDefs.add(defNode);
-          foundInit = unwrapExpression(defNode.init);
-        }
+        foundInit = getSingleAssignedInit(variable, visitedDefs);
         break;
       }
       scope = scope.upper;
@@ -250,21 +293,156 @@ export function resolveConstExpr(
   return current;
 }
 
-/** Return the string value of a string literal, zero-expression template literal, or `const`-resolved string. */
-export function resolveStaticString(node: AstNode | null | undefined, context: RuleContext): string | undefined {
+function resolveStaticStringInner(
+  node: AstNode | null | undefined,
+  context: RuleContext,
+  depth: number,
+): string | undefined {
+  if (depth <= 0) return undefined;
   const resolved = resolveConstExpr(node, context);
-  return getStringValue(resolved);
+  if (resolved === undefined) return undefined;
+  const direct = getStringValue(resolved);
+  if (direct !== undefined) return direct;
+
+  if (resolved.type === "BinaryExpression" && resolved.operator === "+") {
+    const left = resolveStaticStringInner(resolved.left, context, depth - 1);
+    const right = resolveStaticStringInner(resolved.right, context, depth - 1);
+    if (left !== undefined && right !== undefined) return left + right;
+    return undefined;
+  }
+
+  if (resolved.type === "TemplateLiteral") {
+    const quasis = resolved.quasis ?? [];
+    const exprs = resolved.expressions ?? [];
+    let out = "";
+    for (let i = 0; i < quasis.length; i += 1) {
+      const quasi = quasis[i];
+      out += quasi?.value.cooked ?? quasi?.value.raw ?? "";
+      if (i < exprs.length) {
+        const part = resolveStaticStringInner(exprs[i], context, depth - 1);
+        if (part === undefined) return undefined;
+        out += part;
+      }
+    }
+    return out;
+  }
+
+  if (resolved.type === "ConditionalExpression") {
+    const consequent = isAstNode(resolved.consequent) ? resolved.consequent : undefined;
+    const cond = resolveStaticBoolean(resolved.test, context);
+    if (cond === true) return resolveStaticStringInner(consequent, context, depth - 1);
+    if (cond === false) return resolveStaticStringInner(resolved.alternate, context, depth - 1);
+    const c = resolveStaticStringInner(consequent, context, depth - 1);
+    const a = resolveStaticStringInner(resolved.alternate, context, depth - 1);
+    if (c !== undefined && c === a) return c;
+    return undefined;
+  }
+
+  return undefined;
 }
 
-/** Resolve boolean/falsy literal including `!0`, `!1`, and `const`-bound literals. */
-export function resolveStaticBoolean(node: AstNode | null | undefined, context: RuleContext): boolean | undefined {
+/** Return the string value of a static string, `+` concat, template literal, or `const`/single-assigned `let`. */
+export function resolveStaticString(node: AstNode | null | undefined, context: RuleContext): string | undefined {
+  return resolveStaticStringInner(node, context, 6);
+}
+
+/**
+ * Return all statically reachable string values of an expression (including branches of
+ * `ConditionalExpression` / `LogicalExpression`) so security rules catch `cond ? "md5" : "sha256"`.
+ */
+export function resolveStaticStringValues(
+  node: AstNode | null | undefined,
+  context: RuleContext,
+  depth = 5,
+): readonly string[] {
+  if (depth <= 0) return [];
+  const resolved = resolveConstExpr(node, context);
+  if (resolved === undefined) return [];
+  const exact = resolveStaticStringInner(resolved, context, depth);
+  if (exact !== undefined) return [exact];
+
+  if (resolved.type === "ConditionalExpression") {
+    const consequent = isAstNode(resolved.consequent) ? resolved.consequent : undefined;
+    const c = resolveStaticStringValues(consequent, context, depth - 1);
+    const a = resolveStaticStringValues(resolved.alternate, context, depth - 1);
+    return [...new Set([...c, ...a])];
+  }
+  if (resolved.type === "LogicalExpression" && (resolved.operator === "||" || resolved.operator === "??")) {
+    const l = resolveStaticStringValues(resolved.left, context, depth - 1);
+    const r = resolveStaticStringValues(resolved.right, context, depth - 1);
+    return [...new Set([...l, ...r])];
+  }
+  return [];
+}
+
+/**
+ * Strict variant for allowlists (such as `safe-redirect`): returns all static string branches
+ * ONLY when EVERY branch of a `ConditionalExpression` / `LogicalExpression` is statically known.
+ * Returns `undefined` if any branch is dynamic (e.g. `req.query.next || "/dashboard"`).
+ */
+export function resolveAllStaticStringValues(
+  node: AstNode | null | undefined,
+  context: RuleContext,
+  depth = 5,
+): readonly string[] | undefined {
+  if (depth <= 0) return undefined;
+  const resolved = resolveConstExpr(node, context);
+  if (resolved === undefined) return undefined;
+  const exact = resolveStaticStringInner(resolved, context, depth);
+  if (exact !== undefined) return [exact];
+
+  if (resolved.type === "ConditionalExpression") {
+    const consequent = isAstNode(resolved.consequent) ? resolved.consequent : undefined;
+    const c = resolveAllStaticStringValues(consequent, context, depth - 1);
+    const a = resolveAllStaticStringValues(resolved.alternate, context, depth - 1);
+    if (c === undefined || a === undefined) return undefined;
+    return [...new Set([...c, ...a])];
+  }
+  if (resolved.type === "LogicalExpression" && (resolved.operator === "||" || resolved.operator === "??")) {
+    const l = resolveAllStaticStringValues(resolved.left, context, depth - 1);
+    const r = resolveAllStaticStringValues(resolved.right, context, depth - 1);
+    if (l === undefined || r === undefined) return undefined;
+    return [...new Set([...l, ...r])];
+  }
+  return undefined;
+}
+
+/** Resolve boolean/falsy literal including `!0`, `!1`, conditionals, logical ops, and `const`/single-`let` bindings. */
+export function resolveStaticBoolean(
+  node: AstNode | null | undefined,
+  context: RuleContext,
+  depth = 5,
+): boolean | undefined {
+  if (depth <= 0) return undefined;
   const target = resolveConstExpr(node, context);
   if (target === undefined) return undefined;
   if (target.type === "Literal" && typeof target.value === "boolean") return target.value;
   if (target.type === "UnaryExpression" && target.operator === "!") {
+    const innerBool = resolveStaticBoolean(target.argument, context, depth - 1);
+    if (innerBool !== undefined) return !innerBool;
     const arg = resolveConstExpr(target.argument, context);
     if (arg?.type === "Literal") {
       return !arg.value;
+    }
+  }
+  if (target.type === "ConditionalExpression") {
+    const consequent = isAstNode(target.consequent) ? target.consequent : undefined;
+    const cond = resolveStaticBoolean(target.test, context, depth - 1);
+    if (cond === true) return resolveStaticBoolean(consequent, context, depth - 1);
+    if (cond === false) return resolveStaticBoolean(target.alternate, context, depth - 1);
+    const c = resolveStaticBoolean(consequent, context, depth - 1);
+    const a = resolveStaticBoolean(target.alternate, context, depth - 1);
+    if (c !== undefined && c === a) return c;
+  }
+  if (target.type === "LogicalExpression") {
+    const l = resolveStaticBoolean(target.left, context, depth - 1);
+    const r = resolveStaticBoolean(target.right, context, depth - 1);
+    if (target.operator === "&&") {
+      if (l === false || r === false) return false;
+      if (l === true && r === true) return true;
+    } else if (target.operator === "||") {
+      if (l === true || r === true) return true;
+      if (l === false && r === false) return false;
     }
   }
   return undefined;
@@ -555,6 +733,11 @@ export interface ModuleImportTracker {
   readonly onVariableDeclarator: (node: AstNode) => void;
   /** Resolve a CallExpression callee to the exported function name if it targets a tracked module. */
   readonly resolveCallName: (callee: AstNode | null | undefined, context?: RuleContext) => string | undefined;
+  /** Resolve a CallExpression (direct, `.call`, `.apply`, `.bind`, or `Reflect.apply`) to `{ name, args }`. */
+  readonly resolveCall: (
+    callNode: AstNode,
+    context?: RuleContext,
+  ) => { readonly name: string; readonly args: readonly AstNode[] } | undefined;
   /** True when `callee` is a promisified wrapper of a tracked module function. */
   readonly isPromisifiedCall: (callee: AstNode | null | undefined) => boolean;
 }
@@ -562,19 +745,28 @@ export interface ModuleImportTracker {
 function getDynamicImportOrRequireSource(
   node: AstNode | null | undefined,
   customRequireNames?: ReadonlySet<string>,
+  context?: RuleContext,
 ): string | undefined {
   let target = unwrapExpression(node);
   if (target?.type === "AwaitExpression") {
     target = unwrapExpression(target.argument);
   }
   if (target === undefined) return undefined;
+  const readStr = (expr: AstNode | null | undefined): string | undefined =>
+    context !== undefined ? resolveStaticString(expr, context) : getStringValue(expr);
+
   if (target.type === "ImportExpression") {
-    return getStringValue(target.source);
+    return readStr(target.source);
   }
   if (target.type === "CallExpression") {
-    const calleeName = getIdentifierName(unwrapExpression(target.callee));
-    if (calleeName === "require" || (calleeName !== undefined && customRequireNames?.has(calleeName) === true)) {
-      return getStringValue(target.arguments?.[0]);
+    const callee = unwrapExpression(target.callee);
+    const calleeName = getIdentifierName(callee);
+    if (
+      calleeName === "require" ||
+      (calleeName !== undefined && customRequireNames?.has(calleeName) === true) ||
+      isCreateRequireCall(callee)
+    ) {
+      return readStr(target.arguments?.[0]);
     }
   }
   return undefined;
@@ -596,7 +788,7 @@ function unwrapCalleeWrappers(callee: AstNode | null | undefined): AstNode | und
   }
   if (target?.type === "MemberExpression") {
     const prop = getMemberPropertyName(target);
-    if (prop === "call" || prop === "apply" || prop === "bind") {
+    if (prop === "call" || prop === "apply") {
       target = unwrapExpression(target.object);
     }
   }
@@ -700,7 +892,7 @@ export function createModuleImportTracker(
       const prop = getMemberPropertyName(target);
       if (prop === undefined) return undefined;
 
-      const inlineSrc = getDynamicImportOrRequireSource(obj, customRequireNames);
+      const inlineSrc = getDynamicImportOrRequireSource(obj, customRequireNames, context);
       if (inlineSrc !== undefined && matchesSource(inlineSrc)) {
         return prop;
       }
@@ -771,6 +963,52 @@ export function createModuleImportTracker(
     }
   };
 
+  const trackIdentifierAlias = (node: AstNode, localName: string, exported: string, isPromisified = false): void => {
+    imported = true;
+    named.set(localName, exported);
+    if (isPromisified) promisified.add(localName);
+    trackedDefNodes.add(node);
+    if (node.id !== null && node.id !== undefined) trackedDefNodes.add(node.id);
+  };
+
+  const trackWrapperInitializer = (node: AstNode, init: AstNode, localName: string): boolean => {
+    // Track `const exec = cp.exec`, `const exec = require("node:child_process").exec`, or `(await import(...)).exec`
+    if (init.type === "MemberExpression") {
+      const member = getMemberPropertyName(init);
+      if (member !== undefined) {
+        const objSrc = getDynamicImportOrRequireSource(init.object, customRequireNames);
+        const objName = getIdentifierName(unwrapExpression(init.object));
+        if ((objSrc !== undefined && matchesSource(objSrc)) || (objName !== undefined && namespaces.has(objName))) {
+          trackIdentifierAlias(node, localName, member);
+          return true;
+        }
+      }
+    }
+
+    // Track `const bound = cp.exec.bind(null)` / `const bound = exec.bind(undefined)`
+    if (init.type === "CallExpression") {
+      const bindCallee = unwrapExpression(init.callee);
+      if (bindCallee?.type === "MemberExpression" && getMemberPropertyName(bindCallee) === "bind") {
+        const resolved = resolveExprToExport(bindCallee.object);
+        if (resolved !== undefined) {
+          trackIdentifierAlias(node, localName, resolved);
+          return true;
+        }
+      }
+    }
+
+    // Track `const execAsync = promisify(exec)` / `const gunzipAsync = util.promisify(zlib.gunzip)`
+    const promisifiedTarget = unwrapPromisifyArg(init);
+    if (promisifiedTarget !== undefined) {
+      const resolved = resolveExprToExport(promisifiedTarget);
+      if (resolved !== undefined) {
+        trackIdentifierAlias(node, localName, resolved, true);
+        return true;
+      }
+    }
+    return false;
+  };
+
   const onVariableDeclarator = (node: AstNode): void => {
     const init = unwrapExpression(node.init);
     if (init === undefined) return;
@@ -797,47 +1035,16 @@ export function createModuleImportTracker(
         return;
       }
       const existingNamed = named.get(initIdent);
-      if (existingNamed !== undefined && node.id?.type === "Identifier") {
-        const localName = getIdentifierName(node.id);
-        if (localName !== undefined) {
-          named.set(localName, existingNamed);
-          if (promisified.has(initIdent)) promisified.add(localName);
-          trackedDefNodes.add(node);
-          trackedDefNodes.add(node.id);
-          return;
-        }
+      const localName = node.id?.type === "Identifier" ? getIdentifierName(node.id) : undefined;
+      if (existingNamed !== undefined && localName !== undefined) {
+        trackIdentifierAlias(node, localName, existingNamed, promisified.has(initIdent));
+        return;
       }
     }
 
-    // Track `const exec = cp.exec`, `const exec = require("node:child_process").exec`, or `(await import(...)).exec`
-    if (init.type === "MemberExpression" && node.id?.type === "Identifier") {
-      const member = getMemberPropertyName(init);
-      const localName = getIdentifierName(node.id);
-      if (member !== undefined && localName !== undefined) {
-        const objSrc = getDynamicImportOrRequireSource(init.object, customRequireNames);
-        const objName = getIdentifierName(unwrapExpression(init.object));
-        if ((objSrc !== undefined && matchesSource(objSrc)) || (objName !== undefined && namespaces.has(objName))) {
-          imported = true;
-          named.set(localName, member);
-          trackedDefNodes.add(node);
-          trackedDefNodes.add(node.id);
-          return;
-        }
-      }
-    }
-
-    // Track `const execAsync = promisify(exec)` / `const gunzipAsync = util.promisify(zlib.gunzip)`
-    const promisifiedTarget = unwrapPromisifyArg(init);
-    if (promisifiedTarget !== undefined && node.id?.type === "Identifier") {
-      const resolved = resolveExprToExport(promisifiedTarget);
-      const localName = getIdentifierName(node.id);
-      if (resolved !== undefined && localName !== undefined) {
-        imported = true;
-        named.set(localName, resolved);
-        promisified.add(localName);
-        trackedDefNodes.add(node);
-        trackedDefNodes.add(node.id);
-      }
+    const localName = node.id?.type === "Identifier" ? getIdentifierName(node.id) : undefined;
+    if (localName !== undefined) {
+      trackWrapperInitializer(node, init, localName);
     }
   };
 
@@ -849,6 +1056,68 @@ export function createModuleImportTracker(
       return resolveExprToExport(promisifiedArg, context);
     }
     return resolveExprToExport(target, context);
+  };
+
+  const extractArrayArgs = (arrNode: AstNode | undefined, context?: RuleContext): readonly AstNode[] => {
+    const resolved = context !== undefined ? resolveConstExpr(arrNode, context) : unwrapExpression(arrNode);
+    if (resolved?.type !== "ArrayExpression") return [];
+    const out: AstNode[] = [];
+    for (const el of resolved.elements ?? []) {
+      if (el !== null) out.push(el);
+    }
+    return out;
+  };
+
+  const resolveCall = (
+    callNode: AstNode,
+    context?: RuleContext,
+  ): { readonly name: string; readonly args: readonly AstNode[] } | undefined => {
+    const rawArgs = callNode.arguments ?? [];
+    const callee = unwrapExpression(callNode.callee);
+    if (callee === undefined) return undefined;
+
+    // Handle `Reflect.apply(fn, thisArg, argsArray)`
+    if (
+      callee.type === "MemberExpression" &&
+      isGlobalOrBareIdentifier(callee.object, "Reflect") &&
+      getMemberPropertyName(callee) === "apply"
+    ) {
+      const targetName = resolveCallName(rawArgs[0], context);
+      if (targetName === undefined) return undefined;
+      return { name: targetName, args: extractArrayArgs(rawArgs[2], context) };
+    }
+
+    // Handle `fn.call(thisArg, ...args)` and `fn.apply(thisArg, argsArray)`
+    if (callee.type === "MemberExpression") {
+      const method = getMemberPropertyName(callee);
+      if (method === "call") {
+        const targetName = resolveCallName(callee.object, context);
+        if (targetName !== undefined) {
+          return { name: targetName, args: rawArgs.slice(1) };
+        }
+      } else if (method === "apply") {
+        const targetName = resolveCallName(callee.object, context);
+        if (targetName !== undefined) {
+          return { name: targetName, args: extractArrayArgs(rawArgs[1], context) };
+        }
+      }
+    }
+
+    // Handle immediately invoked `fn.bind(thisArg, ...boundArgs)(...args)`
+    if (callee.type === "CallExpression") {
+      const innerCallee = unwrapExpression(callee.callee);
+      if (innerCallee?.type === "MemberExpression" && getMemberPropertyName(innerCallee) === "bind") {
+        const targetName = resolveCallName(innerCallee.object, context);
+        if (targetName !== undefined) {
+          const boundArgs = (callee.arguments ?? []).slice(1);
+          return { name: targetName, args: [...boundArgs, ...rawArgs] };
+        }
+      }
+    }
+
+    const directName = resolveCallName(callee, context);
+    if (directName === undefined) return undefined;
+    return { name: directName, args: rawArgs };
   };
 
   const isPromisifiedCall = (callee: AstNode | null | undefined): boolean => {
@@ -868,6 +1137,7 @@ export function createModuleImportTracker(
     onImportEqualsDeclaration,
     onVariableDeclarator,
     resolveCallName,
+    resolveCall,
     isPromisifiedCall,
   };
 }

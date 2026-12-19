@@ -322,12 +322,17 @@ if (matches(/^(?:tools\/|kits\/go\/decisions\.yaml$)/)) {
   });
 }
 
-if (existsSync("packages/coding-kit/package.json") && matches(/^(?:packages\/|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$)/)) {
+if (existsSync("packages/coding-kit/package.json") && matches(/^(?:packages\/|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|scripts\/check-effective-config\.ts$)/)) {
   steps.push(
     {
       name: "coding-kit package check",
       program: "pnpm",
       args: ["--filter", "coding-kit", "check"],
+    },
+    {
+      name: "coding-kit effective config",
+      program: "node",
+      args: ["scripts/check-effective-config.ts", "packages/coding-kit/oxlint.config.ts", "./src/plugin/index.ts"],
     },
     {
       name: "coding-kit package test",

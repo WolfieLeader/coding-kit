@@ -84,7 +84,6 @@ export const envOnlyInConfig: RuleModule = {
       return {};
     }
     const envTracker = createModuleImportTracker(ENV_IMPORT_MODULES);
-    const importedEnvNames = new Set<string>();
 
     return {
       ImportDeclaration(node) {
@@ -94,8 +93,7 @@ export const envOnlyInConfig: RuleModule = {
         if (modName === undefined || !ENV_IMPORT_MODULES.has(modName)) return;
         for (const spec of node.specifiers ?? []) {
           if (spec.type === "ImportSpecifier" && getPropertyName(spec.imported) === "env") {
-            const local = getIdentifierName(spec.local);
-            if (local !== undefined) importedEnvNames.add(local);
+            // Report once at the import binding rather than flooding every subsequent `env.X` read.
             context.report({ node: spec, messageId: "envAccess", data: { source: `${modName}.env` } });
           }
         }
@@ -111,7 +109,6 @@ export const envOnlyInConfig: RuleModule = {
             if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "env") {
               const local = isAstNode(prop.value) ? getIdentifierName(prop.value) : undefined;
               if (local !== undefined && envTracker.named.get(local) === "env") {
-                importedEnvNames.add(local);
                 context.report({ node: prop, messageId: "envAccess", data: { source: "env" } });
               }
             }
@@ -128,8 +125,6 @@ export const envOnlyInConfig: RuleModule = {
           for (const prop of node.id.properties ?? []) {
             if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "env") {
               context.report({ node: prop, messageId: "envAccess", data: { source: "process.env" } });
-              const local = isAstNode(prop.value) ? getIdentifierName(prop.value) : undefined;
-              if (local !== undefined) importedEnvNames.add(local);
             }
           }
         }
@@ -146,10 +141,6 @@ export const envOnlyInConfig: RuleModule = {
           return;
         }
         const objName = getIdentifierName(unwrapExpression(node.object));
-        if (objName !== undefined && importedEnvNames.has(objName)) {
-          context.report({ node, messageId: "envAccess", data: { source: objName } });
-          return;
-        }
         if (objName !== undefined && envTracker.namespaces.has(objName) && getMemberPropertyName(node) === "env") {
           context.report({ node, messageId: "envAccess", data: { source: `${objName}.env` } });
         }

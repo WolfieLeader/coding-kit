@@ -6,6 +6,7 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
+  resolveAllStaticStringValues,
   resolveConstExpr,
   unwrapExpression,
   type AstNode,
@@ -68,6 +69,10 @@ function isSafeRedirectTarget(
   const target = context !== undefined ? resolveConstExpr(node, context) : unwrapExpression(node);
   if (target === undefined) return true;
 
+  const staticValues = context !== undefined ? resolveAllStaticStringValues(target, context) : undefined;
+  if (staticValues !== undefined && staticValues.length > 0) {
+    return staticValues.every((text) => isSafeStaticRelativePath(text));
+  }
   const staticText = getStringValue(target);
   if (staticText !== undefined) {
     return isSafeStaticRelativePath(staticText);

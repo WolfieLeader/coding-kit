@@ -65,18 +65,62 @@ function isChainedWithFrom(node: AstNode): boolean {
   return false;
 }
 
+const DRIZZLE_WRITE_METHODS = new Set(["insert", "update", "delete"]);
+
+function isChainedFromWriteMethod(node: AstNode): { readonly fromWrite: boolean; readonly hasDrizzleHandle: boolean } {
+  let current: AstNode | undefined = unwrapExpression(node.callee);
+  let fromWrite = false;
+  let hasDrizzleHandle = false;
+  while (current !== undefined) {
+    if (current.type === "MemberExpression") {
+      const prop = getMemberPropertyName(current);
+      if (prop !== undefined && DRIZZLE_WRITE_METHODS.has(prop)) {
+        fromWrite = true;
+        if (isDrizzleReceiver(current.object)) hasDrizzleHandle = true;
+      }
+      current = unwrapExpression(current.object);
+      continue;
+    }
+    if (current.type === "CallExpression") {
+      current = unwrapExpression(current.callee);
+      continue;
+    }
+    break;
+  }
+  return { fromWrite, hasDrizzleHandle };
+}
+
+function reportMissingOrHiddenColumns(
+  context: {
+    readonly report: (descriptor: {
+      readonly node: AstNode;
+      readonly messageId: string;
+      readonly data: Record<string, string>;
+    }) => void;
+  },
+  node: AstNode,
+  fields: AstNode | undefined,
+  name: string,
+): void {
+  if (fields === undefined) {
+    context.report({ node, messageId: "selectStar", data: { name } });
+  } else if (!hasExplicitLiteralColumns(fields)) {
+    context.report({ node: fields, messageId: "columnsHidden", data: { name } });
+  }
+}
+
 export const requireSelectColumns: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Require an explicit literal column object on Drizzle `.select()`, `.selectDistinct()`, and `.selectDistinctOn()` calls to avoid `SELECT *` over-fetching.",
+        "Require an explicit literal column object on Drizzle `.select()`, `.selectDistinct()`, `.selectDistinctOn()`, relational `.find*()`, and `.returning()` calls to avoid `SELECT *` / `RETURNING *` over-fetching.",
     },
     messages: {
       selectStar:
-        "`.{{name}}()` without a column object runs `SELECT *` and can leak sensitive columns. Pass an explicit literal object naming each column, e.g. `.{{name}}({ id: users.id })`.",
+        "`.{{name}}()` without a column object runs `SELECT *` / `RETURNING *` and can leak sensitive columns. Pass an explicit literal object naming each column, e.g. `.{{name}}({ id: users.id })`.",
       columnsHidden:
-        "Pass `.{{name}}()` a non-empty literal object with no spreads or helpers like `getTableColumns()` so every selected column is explicit at the call site.",
+        "Pass `.{{name}}()` a non-empty literal object with no spreads or helpers like `getTableColumns()` so every returned column is explicit at the call site.",
     },
     schema: [],
   },
@@ -107,28 +151,21 @@ export const requireSelectColumns: RuleModule = {
           const opts = unwrapExpression(node.arguments?.[0]);
           const columnsProp = opts?.type === "ObjectExpression" ? getObjectProperty(opts, "columns") : undefined;
           const columnsVal = columnsProp !== undefined && isAstNode(columnsProp.value) ? columnsProp.value : undefined;
-          if (columnsVal === undefined) {
-            context.report({ node, messageId: "selectStar", data: { name } });
-          } else if (!hasExplicitLiteralColumns(columnsVal)) {
-            context.report({ node: columnsVal, messageId: "columnsHidden", data: { name } });
-          }
+          reportMissingOrHiddenColumns(context, node, columnsVal, name);
+          return;
+        }
+
+        if (name === "returning") {
+          const chain = isChainedFromWriteMethod(node);
+          if (!chain.fromWrite || (!usesDrizzle && !chain.hasDrizzleHandle)) return;
+          reportMissingOrHiddenColumns(context, node, node.arguments?.[0], name);
           return;
         }
 
         const argIndex = SELECT_COLUMNS_ARG_INDEX.get(name);
-        if (argIndex === undefined) return;
-
-        // Require a `.select(...).from(...)` chain AND either a `drizzle-orm` import in the file
-        // or a Drizzle-style `db`/`tx` handle so TypeORM/Knex/DOM/D3 `.select()` calls stay quiet.
-        if (!isChainedWithFrom(node)) return;
+        if (argIndex === undefined || !isChainedWithFrom(node)) return;
         if (!usesDrizzle && !isDrizzleReceiver(callee.object)) return;
-
-        const fields = node.arguments?.[argIndex];
-        if (fields === undefined) {
-          context.report({ node, messageId: "selectStar", data: { name } });
-        } else if (!hasExplicitLiteralColumns(fields)) {
-          context.report({ node: fields, messageId: "columnsHidden", data: { name } });
-        }
+        reportMissingOrHiddenColumns(context, node, node.arguments?.[argIndex], name);
       },
     };
   },

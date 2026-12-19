@@ -11,10 +11,30 @@ import {
 } from "../ast.ts";
 
 /**
- * High-cardinality label/attribute keys that cause metric cardinality explosions and leak PII
- * into observability backends (ported from the Go `telemetrykeys` analyzer).
+ * Raw PII / secret keys that must never appear on either metrics OR trace spans.
  */
-const HIGH_CARDINALITY_KEYS = new Set([
+const PII_OR_SECRET_KEYS = new Set([
+  "email",
+  "user.email",
+  "ip",
+  "ip_address",
+  "ipaddress",
+  "client_ip",
+  "clientip",
+  "client.address",
+  "full_url",
+  "fullurl",
+  "raw_url",
+  "rawurl",
+  "url.full",
+  "token",
+]);
+
+/**
+ * High-cardinality ID keys that explode metric time-series cardinality (allowed on sampled trace spans
+ * per OpenTelemetry guidance, but disallowed on metric labels).
+ */
+const METRIC_HIGH_CARDINALITY_KEYS = new Set([
   "user_id",
   "userid",
   "account_id",
@@ -29,51 +49,37 @@ const HIGH_CARDINALITY_KEYS = new Set([
   "traceid",
   "order_id",
   "orderid",
-  "email",
-  "ip",
-  "ip_address",
-  "ipaddress",
-  "client_ip",
-  "clientip",
-  "full_url",
-  "fullurl",
-  "raw_url",
-  "rawurl",
   "uuid",
-  "token",
+  "user.id",
+  "enduser.id",
+  "session.id",
+  "http.request.id",
 ]);
 
-/** Telemetry methods whose first string arg is a key (`fn(key, val)`) or object of keys (`fn({ key: val })`). */
-const SINGLE_KEY_OR_OBJECT_METHODS = new Set(["setAttribute", "annotateCurrentSpan", "annotateSpans", "tagged"]);
+/** Span methods where raw PII is forbidden, while correlation IDs (`user_id`, `request_id`) are permitted. */
+const SPAN_SINGLE_KEY_OR_OBJECT_METHODS = new Set(["setAttribute", "annotateCurrentSpan", "annotateSpans"]);
+const SPAN_OBJECT_ATTR_METHODS = new Set(["setAttributes", "withAttributes", "withSpan"]);
 
-/** Telemetry methods that take an attributes/labels object directly (`fn({ key: val })` or `fn(name, { attributes: ... })`). */
-const OBJECT_ATTR_METHODS = new Set(["setAttributes", "taggedWithLabels", "withAttributes", "withSpan"]);
-
+/** Metric-tagging methods (Effect Metric / Prometheus / OTel meters) where unbounded IDs explode cardinality. */
+const METRIC_TAG_METHODS = new Set(["tagged", "taggedWithLabels"]);
 const METRIC_RECEIVER_PATTERN =
   /(?:^|[_$])(?:metric|counter|gauge|histogram|summary|meter)$|(?:Counter|Gauge|Histogram|Summary|Metric)$/;
 const METRIC_LABEL_METHODS = new Set(["labels", "inc", "dec", "observe", "add", "record"]);
 
-function isHighCardinalityKey(key: string): boolean {
+function isDisallowedTelemetryKey(key: string, metricContext: boolean): boolean {
   const normalized = key.toLowerCase();
-  if (HIGH_CARDINALITY_KEYS.has(normalized)) return true;
-  // Also catch dot-separated OpenTelemetry keys like `user.id`, `user.email`, `client.address`, `url.full`
-  return (
-    normalized === "user.id" ||
-    normalized === "user.email" ||
-    normalized === "enduser.id" ||
-    normalized === "session.id" ||
-    normalized === "http.request.id" ||
-    normalized === "url.full"
-  );
+  if (PII_OR_SECRET_KEYS.has(normalized)) return true;
+  if (metricContext && METRIC_HIGH_CARDINALITY_KEYS.has(normalized)) return true;
+  return false;
 }
 
-function reportObjectKeys(context: RuleContext, objNode: AstNode | undefined): void {
+function reportObjectKeys(context: RuleContext, objNode: AstNode | undefined, metricContext: boolean): void {
   const obj = unwrapExpression(objNode);
   if (obj?.type !== "ObjectExpression") return;
   for (const prop of obj.properties ?? []) {
     if (prop.type !== "Property") continue;
     const keyName = getPropertyName(prop.key, Boolean(prop.computed));
-    if (keyName !== undefined && isHighCardinalityKey(keyName)) {
+    if (keyName !== undefined && isDisallowedTelemetryKey(keyName, metricContext)) {
       context.report({
         node: prop.key ?? prop,
         messageId: "highCardinalityKey",
@@ -96,13 +102,13 @@ export const safeTelemetryKeys: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow unbounded high-cardinality or PII keys (user_id, email, ip, request_id, url.full) in telemetry metric labels and span attributes.",
+        "Disallow unbounded high-cardinality IDs on metric labels and raw PII/secret keys (email, ip, token, url.full) on both metrics and trace spans.",
       recommended: true,
     },
     schema: [],
     messages: {
       highCardinalityKey:
-        "Telemetry key `{{key}}` has unbounded cardinality or PII. Use low-cardinality buckets/routes on metrics and keep IDs in structured logs or sampled traces.",
+        "Telemetry key `{{key}}` has unbounded cardinality or PII. Use low-cardinality buckets/routes on metrics and never emit raw PII/tokens on spans or metrics.",
     },
   },
   create(context) {
@@ -115,19 +121,30 @@ export const safeTelemetryKeys: RuleModule = {
         const args = node.arguments ?? [];
         if (args.length === 0) return;
 
-        if (SINGLE_KEY_OR_OBJECT_METHODS.has(method)) {
-          const firstStr = getStringValue(args[0]);
-          if (firstStr !== undefined && isHighCardinalityKey(firstStr) && args[0] !== undefined) {
-            context.report({ node: args[0], messageId: "highCardinalityKey", data: { key: firstStr } });
-            return;
+        if (METRIC_TAG_METHODS.has(method)) {
+          if (method === "tagged") {
+            const firstStr = getStringValue(args[0]);
+            if (firstStr !== undefined && isDisallowedTelemetryKey(firstStr, true) && args[0] !== undefined) {
+              context.report({ node: args[0], messageId: "highCardinalityKey", data: { key: firstStr } });
+              return;
+            }
           }
-          reportObjectKeys(context, args[0]);
+          reportObjectKeys(context, args[0], true);
           return;
         }
 
-        if (OBJECT_ATTR_METHODS.has(method)) {
+        if (SPAN_SINGLE_KEY_OR_OBJECT_METHODS.has(method)) {
+          const firstStr = getStringValue(args[0]);
+          if (firstStr !== undefined && isDisallowedTelemetryKey(firstStr, false) && args[0] !== undefined) {
+            context.report({ node: args[0], messageId: "highCardinalityKey", data: { key: firstStr } });
+            return;
+          }
+          reportObjectKeys(context, args[0], false);
+          return;
+        }
+
+        if (SPAN_OBJECT_ATTR_METHODS.has(method)) {
           if (method === "withSpan") {
-            // `Effect.withSpan("name", { attributes: { ... } })`
             const opts = unwrapExpression(args[1]);
             if (opts?.type === "ObjectExpression") {
               for (const prop of opts.properties ?? []) {
@@ -136,13 +153,16 @@ export const safeTelemetryKeys: RuleModule = {
                   getPropertyName(prop.key, Boolean(prop.computed)) === "attributes" &&
                   isAstNode(prop.value)
                 ) {
-                  reportObjectKeys(context, prop.value);
+                  reportObjectKeys(context, prop.value, false);
                 }
               }
             }
             return;
           }
-          reportObjectKeys(context, args[0]);
+          const receiver = extractReceiverName(callee.object);
+          const isMetricReceiver =
+            receiver !== undefined && (receiver === "Metric" || METRIC_RECEIVER_PATTERN.test(receiver));
+          reportObjectKeys(context, args[0], isMetricReceiver);
           return;
         }
 
@@ -150,7 +170,7 @@ export const safeTelemetryKeys: RuleModule = {
           const receiver = extractReceiverName(callee.object);
           if (receiver === undefined || !METRIC_RECEIVER_PATTERN.test(receiver)) return;
           for (const arg of args) {
-            reportObjectKeys(context, arg);
+            reportObjectKeys(context, arg, true);
           }
         }
       },

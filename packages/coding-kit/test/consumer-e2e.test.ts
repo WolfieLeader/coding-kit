@@ -227,6 +227,51 @@ describe("end-to-end consumer monorepo proof", () => {
         "",
       ].join("\n"),
     );
+
+    // 6. Synthetic Workers + tests app — verifies env-only-in-config lifts in tests, fires once per import in prod,
+    //    and passes checkEffectiveConfig on oxlint --print-config.
+    const workerSrc = join(root, "apps", "worker", "src");
+    const workerTest = join(root, "apps", "worker", "test");
+    mkdirSync(workerSrc, { recursive: true });
+    mkdirSync(workerTest, { recursive: true });
+    writeFileSync(
+      join(root, "apps", "worker", "oxlint.config.ts"),
+      [
+        'import { defineCodingKitConfig } from "coding-kit";',
+        "export default defineCodingKitConfig({",
+        '  layers: ["workers", "service"],',
+        '  paths: { config: ["src/config.ts"] },',
+        "});",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(root, "apps", "worker", "tsconfig.json"),
+      JSON.stringify(
+        {
+          extends: ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/workers.json"],
+          include: ["src/**/*.ts", "test/**/*.ts", "worker-env.d.ts"],
+        },
+        null,
+        2,
+      ),
+    );
+    writeFileSync(
+      join(root, "apps", "worker", "worker-env.d.ts"),
+      'declare module "cloudflare:workers" {\n  export const env: { readonly DB: string; readonly CACHE: string };\n}\n',
+    );
+    writeFileSync(
+      join(workerSrc, "config.ts"),
+      'import { env } from "cloudflare:workers";\nexport const dbBinding: string = env.DB;\n',
+    );
+    writeFileSync(
+      join(workerSrc, "handler.ts"),
+      'import { env } from "cloudflare:workers";\nexport function readTwo(): readonly string[] {\n  return [env.DB, env.CACHE];\n}\n',
+    );
+    writeFileSync(
+      join(workerTest, "worker.test.ts"),
+      'import { env } from "cloudflare:workers";\nexport function seedTest(): readonly string[] {\n  return [env.DB, env.CACHE];\n}\n',
+    );
   });
 
   afterAll(() => {
@@ -280,6 +325,10 @@ describe("end-to-end consumer monorepo proof", () => {
 
   it("catches a planted floating Effect via coding-kit/tsconfig/effect.json + effect-tsgo tsrs", () => {
     const appDir = join(root, "apps", "effect-app");
+    const tsrsVer = runBin("tsrs", ["--version"], appDir);
+    expect(tsrsVer.status, tsrsVer.output).toBe(0);
+    expect(tsrsVer.output).toMatch(/\b7\./);
+
     const bad = runBin("effect-tsgo", ["tsrs", "--noEmit", "-p", "tsconfig.json"], appDir);
     expect(bad.status).not.toBe(0);
     expect(bad.output).toContain("floatingEffect");
@@ -287,5 +336,22 @@ describe("end-to-end consumer monorepo proof", () => {
     rmSync(join(appDir, "src", "floating.ts"));
     const good = runBin("effect-tsgo", ["tsrs", "--noEmit", "-p", "tsconfig.json"], appDir);
     expect(good.status, good.output).toBe(0);
+  });
+
+  it("allows cloudflare:workers env reads in Workers tests and paths.config while flagging prod imports once", () => {
+    const workerDir = join(root, "apps", "worker");
+    const clean = runBin("oxlint", ["-c", "oxlint.config.ts", "src/config.ts", "test/worker.test.ts"], workerDir);
+    expect(clean.status, clean.output).toBe(0);
+
+    const flagged = runBin("oxlint", ["-c", "oxlint.config.ts", "src/handler.ts", "--format=json"], workerDir);
+    expect(flagged.status).not.toBe(0);
+    const parsed = JSON.parse(flagged.output) as { diagnostics: { code: string }[] };
+    const envHits = parsed.diagnostics.filter((d) => d.code === "coding-kit(env-only-in-config)");
+    expect(envHits).toHaveLength(1);
+
+    const printed = runBin("oxlint", ["-c", "oxlint.config.ts", "--print-config"], workerDir);
+    expect(printed.status, printed.output).toBe(0);
+    const checked = checkEffectiveConfig(JSON.parse(printed.output));
+    expect(checked.ok, checked.violations.join("\n")).toBe(true);
   });
 });

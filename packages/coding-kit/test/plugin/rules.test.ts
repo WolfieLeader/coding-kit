@@ -1257,6 +1257,8 @@ tsTester.run("shutdown-handles-sigterm", getRule("shutdown-handles-sigterm"), {
 tsTester.run("safe-telemetry-keys", getRule("safe-telemetry-keys"), {
   valid: [
     'span.setAttribute("http.route", "/users/:id");',
+    'span.setAttribute("user_id", uid);',
+    'Effect.withSpan("checkout", { attributes: { "user.id": uid } });',
     'span.setAttributes({ region: "us-east", status: "ok" });',
     'requestCounter.inc({ method: "GET", status: "200" });',
     'cache.set("user_id", id);',
@@ -1264,20 +1266,24 @@ tsTester.run("safe-telemetry-keys", getRule("safe-telemetry-keys"), {
   ],
   invalid: [
     {
-      code: 'span.setAttribute("user_id", uid);',
-      errors: [{ messageId: "highCardinalityKey", data: { key: "user_id" } }],
+      code: 'span.setAttribute("email", userEmail);',
+      errors: [{ messageId: "highCardinalityKey", data: { key: "email" } }],
     },
     {
       code: 'span.setAttributes({ email: user.email, status: "ok" });',
       errors: [{ messageId: "highCardinalityKey", data: { key: "email" } }],
     },
     {
-      code: 'Effect.withSpan("checkout", { attributes: { "user.id": uid } });',
-      errors: [{ messageId: "highCardinalityKey", data: { key: "user.id" } }],
+      code: 'Effect.withSpan("checkout", { attributes: { "user.email": userEmail } });',
+      errors: [{ messageId: "highCardinalityKey", data: { key: "user.email" } }],
     },
     {
       code: "httpCounter.inc({ requestId: id });",
       errors: [{ messageId: "highCardinalityKey", data: { key: "requestId" } }],
+    },
+    {
+      code: 'metric.tagged("user_id", uid);',
+      errors: [{ messageId: "highCardinalityKey", data: { key: "user_id" } }],
     },
   ],
 });
@@ -1684,6 +1690,10 @@ tsTester.run("security review regressions: safe-redirect", getRule("safe-redirec
     { code: "top.location.href = userUrl;", errors: [{ messageId: "unsafeRedirect" }] },
     { code: "parent.location = userUrl;", errors: [{ messageId: "unsafeRedirect" }] },
     { code: 'Response.redirect(new URL("/ok", userBase));', errors: [{ messageId: "unsafeRedirect" }] },
+    { code: 'res.redirect(req.query.next || "/dashboard");', errors: [{ messageId: "unsafeRedirect" }] },
+    { code: 'c.redirect(next ?? "/");', errors: [{ messageId: "unsafeRedirect" }] },
+    { code: 'res.redirect(ok ? userUrl : "/home");', errors: [{ messageId: "unsafeRedirect" }] },
+    { code: 'window.location.href = userUrl || "/home";', errors: [{ messageId: "unsafeRedirect" }] },
   ],
 });
 

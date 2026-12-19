@@ -1,3 +1,6 @@
+import { posix } from "node:path";
+
+import { normalizeMeaningfulReason } from "./reason.ts";
 import type { CodingKitExceptionRecord } from "./types.ts";
 
 /**
@@ -19,7 +22,9 @@ export const LOCKED_KIT_RULES: readonly string[] = [
   "coding-kit/no-redacted-value",
   "coding-kit/no-append-only-writes",
   "coding-kit/drizzle-write-needs-where",
+  "coding-kit/drizzle-no-outer-db-in-tx",
   "coding-kit/drizzle-sql-traps",
+  "coding-kit/require-select-columns",
   "coding-kit/no-json-parse-cast",
   "coding-kit/no-dynamic-regexp",
 ];
@@ -32,7 +37,6 @@ export const BASE_LOCKED_KIT_RULES: readonly string[] = [
   "coding-kit/no-invisible-characters",
   "coding-kit/no-confusable-identifiers",
   "coding-kit/no-plain-secret-compare",
-  "coding-kit/no-raw-sql-sinks",
   "coding-kit/safe-redirect",
   "coding-kit/no-shell-exec",
   "coding-kit/no-tls-verify-off",
@@ -56,6 +60,7 @@ const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
   "coding-kit/no-type-predicates",
   "coding-kit/no-unguarded-throwing-builtin",
   "coding-kit/no-dynamic-regexp",
+  "coding-kit/env-only-in-config",
   "coding-kit/no-raw-sql-sinks",
   "coding-kit/safe-telemetry-keys",
   "coding-kit/require-select-columns",
@@ -75,6 +80,8 @@ export interface EffectiveConfigCheckOptions {
   readonly requiredRules?: readonly string[];
   /** Test-file globs that are permitted to lift prod-only kit rules without a manual exception entry. */
   readonly testFiles?: readonly string[];
+  /** Expected coding-kit JS plugin specifier (defaults to `"coding-kit/plugin"`). */
+  readonly expectedPluginSpecifier?: string;
 }
 
 export interface EffectiveConfigCheckResult {
@@ -102,26 +109,84 @@ function asStringArray(value: unknown): string[] {
   return out;
 }
 
-function extractDeclaredExceptions(printedConfig: Record<string, unknown>): CodingKitExceptionRecord[] {
+/** Globs that effectively wipe out all or whole top-level source trees. */
+const CATCH_ALL_GLOB_RE =
+  /^(?:\.\/)?(?:\*\*|\*\*\/\*|\*\*\/\*\.[a-z0-9{},*]+|\*|\*\.[a-z0-9{},*]+|(?:(?:apps|packages)\/[^/]+\/)?(?:src|app|apps|packages|lib|server|web|api)(?:\/(?:\*\*|\*\*\/\*|\*\*\/\*\.[a-z0-9{},*]+|\*|\*\.[a-z0-9{},*]+))?)$/i;
+
+/** Sample production source paths used to catch look-alike catch-all globs such as `src/*\/**` or `{src,lib}/**`. */
+const SAMPLE_PROD_PATHS: readonly string[] = [
+  "src/index.ts",
+  "src/routes/auth.ts",
+  "src/core/db/client.ts",
+  "apps/server/src/index.ts",
+  "apps/server/src/routes/auth.ts",
+  "apps/server/src/core/db/client.ts",
+  "packages/api/src/index.ts",
+  "packages/api/src/routes/orders.ts",
+  "packages/api/src/core/client.ts",
+];
+
+function expandSimpleBraces(glob: string): readonly string[] {
+  const match = /\{([^{}]+)\}/.exec(glob);
+  if (match === null || match[1] === undefined) return [glob];
+  const prefix = glob.slice(0, match.index);
+  const suffix = glob.slice(match.index + match[0].length);
+  const out: string[] = [];
+  for (const alt of match[1].split(",")) {
+    out.push(...expandSimpleBraces(`${prefix}${alt}${suffix}`));
+  }
+  return out;
+}
+
+export function isCatchAllSourceGlob(glob: string): boolean {
+  const normalized = glob.trim().replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  if (normalized.length === 0) return true;
+  if (CATCH_ALL_GLOB_RE.test(normalized)) return true;
+  for (const variant of expandSimpleBraces(normalized)) {
+    const matched = SAMPLE_PROD_PATHS.filter((p) => posix.matchesGlob(p, variant));
+    if (matched.length >= 2) return true;
+  }
+  return false;
+}
+
+// Explicit test-only globs (supports `*.test.*`, `__tests__/**`, `tests/**`, `e2e/**`, and `test-utils/**`).
+export const SAFE_TEST_FILE_GLOB_RE =
+  /^(?:(?:\*\*\/)?(?:[^/*{}]+\/)*\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:\*\*\/)?(?:[^/*{}]+\/)*(?:__tests__|tests)\/\*\*|(?:(?:apps|packages)\/(?:\*|[^/*{}]+)\/)?(?:e2e|test-utils)\/\*\*)$/;
+
+export function isSafeTestFileGlob(glob: string): boolean {
+  if (glob.includes("..") || glob.startsWith("/") || isCatchAllSourceGlob(glob)) return false;
+  return SAFE_TEST_FILE_GLOB_RE.test(glob);
+}
+
+function extractKitSettings(printedConfig: Record<string, unknown>): {
+  readonly managed: boolean;
+  readonly exceptions: CodingKitExceptionRecord[];
+  readonly invalidReasonCount: number;
+} {
   const settings = asRecord(printedConfig["settings"]);
-  if (settings === undefined) return [];
+  if (settings === undefined) return { managed: false, exceptions: [], invalidReasonCount: 0 };
   const kitSettings = asRecord(settings["coding-kit"]);
-  if (kitSettings === undefined) return [];
+  if (kitSettings === undefined) return { managed: false, exceptions: [], invalidReasonCount: 0 };
+  const managed = kitSettings["managed"] === true;
   const raw = kitSettings["exceptions"];
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw)) return { managed, exceptions: [], invalidReasonCount: 0 };
 
   const result: CodingKitExceptionRecord[] = [];
+  let invalidReasonCount = 0;
   for (const item of raw) {
     const rec = asRecord(item);
     if (rec === undefined) continue;
     const files = asStringArray(rec["files"]);
     const rules = asStringArray(rec["rules"]);
-    const reason = typeof rec["reason"] === "string" ? rec["reason"].trim() : "";
-    if (files.length > 0 && rules.length > 0 && reason.length >= 10) {
-      result.push({ files, rules, reason });
+    if (files.length === 0 || rules.length === 0) continue;
+    const normalizedReason = normalizeMeaningfulReason(rec["reason"]);
+    if (normalizedReason === undefined) {
+      invalidReasonCount += 1;
+      continue;
     }
+    result.push({ files, rules, reason: normalizedReason });
   }
-  return result;
+  return { managed, exceptions: result, invalidReasonCount };
 }
 
 function sameStringList(a: readonly string[], b: readonly string[]): boolean {
@@ -132,13 +197,97 @@ function sameStringList(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
-const SAFE_TEST_FILE_GLOB_RE =
-  /^(?:\*\*\/)?(?:[^/*{}]+\/)*(?:\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:__tests__|test-utils|e2e)\/\*\*)$/;
-
 function isExplicitTestGlobSet(files: readonly string[], allowedTestSets: readonly (readonly string[])[]): boolean {
-  if (allowedTestSets.some((t) => sameStringList(files, t))) return true;
   if (files.length === 0) return false;
-  return files.every((glob) => !glob.includes("..") && SAFE_TEST_FILE_GLOB_RE.test(glob));
+  if (allowedTestSets.some((t) => sameStringList(files, t) && t.every((glob) => isSafeTestFileGlob(glob)))) {
+    return true;
+  }
+  return files.every((glob) => isSafeTestFileGlob(glob));
+}
+
+function checkSecurityRuleOptions(location: string, ruleName: string, value: unknown, violations: string[]): void {
+  if (!Array.isArray(value) || value.length < 2) return;
+  const opt = asRecord(value[1]);
+  if (opt === undefined) return;
+
+  if (ruleName === "coding-kit/no-sensitive-output") {
+    const words = opt["sensitiveWords"];
+    if (Array.isArray(words) && words.length === 0) {
+      violations.push(`${location} weakens '${ruleName}' by setting \`sensitiveWords: []\`.`);
+    }
+  } else if (ruleName === "coding-kit/disable-needs-reason") {
+    const minLen = opt["minReasonLength"];
+    if (typeof minLen === "number" && minLen < 10) {
+      violations.push(`${location} weakens '${ruleName}' by setting \`minReasonLength\` below 10 (${String(minLen)}).`);
+    }
+    const locked = opt["lockedRules"];
+    if (Array.isArray(locked) && locked.length === 0) {
+      violations.push(`${location} weakens '${ruleName}' by setting \`lockedRules: []\`.`);
+    }
+  } else if (ruleName === "coding-kit/no-type-predicates") {
+    const allowPaths = asStringArray(opt["allowPaths"]);
+    if (allowPaths.some((p) => isCatchAllSourceGlob(p))) {
+      violations.push(`${location} weakens '${ruleName}' with catch-all \`allowPaths\`: ${allowPaths.join(", ")}.`);
+    }
+  }
+}
+
+function checkEffectiveJsPlugins(
+  root: Record<string, unknown>,
+  expectedPluginSpecifier: string,
+  violations: string[],
+): void {
+  const rawPlugins = root["jsPlugins"];
+  if (!Array.isArray(rawPlugins)) {
+    violations.push(`Effective Oxlint config is missing \`jsPlugins\` with '${expectedPluginSpecifier}'.`);
+    return;
+  }
+  const specifiers: string[] = [];
+  let hasExpected = false;
+  for (const entry of rawPlugins) {
+    if (typeof entry === "string") {
+      specifiers.push(entry);
+      if (entry === expectedPluginSpecifier) {
+        hasExpected = true;
+      }
+      continue;
+    }
+    const rec = asRecord(entry);
+    const spec = typeof rec?.["specifier"] === "string" ? rec["specifier"] : undefined;
+    const name = typeof rec?.["name"] === "string" ? rec["name"] : undefined;
+    if (spec === undefined) continue;
+    specifiers.push(spec);
+    if (spec === expectedPluginSpecifier) {
+      if (name === undefined || name === "coding-kit") {
+        hasExpected = true;
+      } else {
+        violations.push(
+          `Effective Oxlint \`jsPlugins\` loads '${expectedPluginSpecifier}' under non-canonical name '${name}' instead of 'coding-kit'.`,
+        );
+      }
+    } else if (name === "coding-kit") {
+      violations.push(
+        `Effective Oxlint \`jsPlugins\` shadows plugin name 'coding-kit' with unexpected specifier '${spec}'.`,
+      );
+    }
+  }
+  if (!hasExpected) {
+    violations.push(
+      `Effective Oxlint \`jsPlugins\` does not load expected coding-kit plugin '${expectedPluginSpecifier}' (found: ${specifiers.join(", ") || "(none)"}).`,
+    );
+  }
+}
+
+function checkEffectiveIgnorePatterns(root: Record<string, unknown>, violations: string[]): void {
+  const rawIgnores = root["ignorePatterns"];
+  if (!Array.isArray(rawIgnores)) return;
+  for (const pattern of rawIgnores) {
+    if (typeof pattern === "string" && isCatchAllSourceGlob(pattern)) {
+      violations.push(
+        `Effective Oxlint \`ignorePatterns\` contains broad source-excluding pattern '${pattern}', which silently skips linting production code.`,
+      );
+    }
+  }
 }
 
 function checkEffectiveOverrides(
@@ -156,10 +305,19 @@ function checkEffectiveOverrides(
     if (rules === undefined) continue;
 
     const isTestOverride = isExplicitTestGlobSet(files, allowedTestSets);
+    const hasCatchAllGlob = files.some((glob) => isCatchAllSourceGlob(glob));
 
     for (const [ruleName, value] of Object.entries(rules)) {
+      checkSecurityRuleOptions(`overrides[${String(idx)}] (${files.join(", ")})`, ruleName, value, violations);
       if (!isRuleDisabledOrWarned(value)) continue;
       if (isTestOverride && BUILTIN_TEST_LIFTED_RULES.has(ruleName)) continue;
+
+      if (hasCatchAllGlob && (LOCKED_SET.has(ruleName) || ruleName.startsWith("coding-kit/"))) {
+        violations.push(
+          `overrides[${String(idx)}] (${files.join(", ")}) weakens '${ruleName}' over a catch-all source glob; narrow the override to specific boundary files.`,
+        );
+        continue;
+      }
 
       const hasMatchingException = exceptions.some(
         (ex) => sameStringList(ex.files, files) && ex.rules.includes(ruleName),
@@ -181,7 +339,8 @@ function checkEffectiveOverrides(
 
 /**
  * Verifies the effective configuration emitted by `oxlint --print-config`.
- * Catches raw `overrides`, `extends`-only bypasses, root rule weakenings, and disabled locked security rules.
+ * Catches raw `overrides`, `extends`-only bypasses, stub `jsPlugins`, catch-all `ignorePatterns`,
+ * weakened security rule options, root rule weakenings, and disabled locked security rules.
  */
 export function checkEffectiveConfig(
   printedConfig: unknown,
@@ -197,8 +356,23 @@ export function checkEffectiveConfig(
   }
 
   const violations: string[] = [];
-  const exceptions = extractDeclaredExceptions(root);
+  const { managed, exceptions, invalidReasonCount } = extractKitSettings(root);
   const required = new Set<string>(options.requiredRules ?? []);
+  const expectedPluginSpecifier = options.expectedPluginSpecifier ?? "coding-kit/plugin";
+
+  if (!managed) {
+    violations.push(
+      'Effective Oxlint config was not generated by defineCodingKitConfig() (missing `settings["coding-kit"].managed === true`). Do not bypass defineCodingKitConfig() with raw `extends`.',
+    );
+  }
+  if (invalidReasonCount > 0) {
+    violations.push(
+      `settings["coding-kit"].exceptions contains ${String(invalidReasonCount)} entry/entries with a missing or non-meaningful reason.`,
+    );
+  }
+
+  checkEffectiveJsPlugins(root, expectedPluginSpecifier, violations);
+  checkEffectiveIgnorePatterns(root, violations);
 
   const cfgOptions = asRecord(root["options"]);
   if (cfgOptions === undefined) {
@@ -233,6 +407,7 @@ export function checkEffectiveConfig(
       }
     }
     for (const [ruleName, value] of Object.entries(rootRules)) {
+      checkSecurityRuleOptions("Root config", ruleName, value, violations);
       if (!isRuleDisabledOrWarned(value)) continue;
       if (LOCKED_SET.has(ruleName)) {
         violations.push(`Root config disables or downgrades locked security rule '${ruleName}'.`);
