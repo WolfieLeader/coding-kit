@@ -405,7 +405,7 @@ var approveEvent = regexp.MustCompile(`(?im)[=:]\s*"?approve"?\s*([,)}\]]|$)`)
 // repository itself, and text that holds an AI attribution line. Reads,
 // comments, and labels pass.
 func (c *checker) ghAPI(k *call) error {
-	method, path, fields, files := ghAPIArgs(k.args())
+	method, path, fields, files, unknownQuery := ghAPIArgs(k.args())
 
 	switch method {
 	case "", "GET", "HEAD":
@@ -419,6 +419,9 @@ func (c *checker) ghAPI(k *call) error {
 	}
 
 	p := apiPath(path.s)
+	if p == "graphql" && unknownQuery {
+		return deny(famGitHub, "cannot read the GraphQL query or fields gh api graphql sends; pass them inline or from a readable file")
+	}
 
 	if err := ghEndpoint(method, p, fields); err != nil {
 		return err
@@ -537,15 +540,34 @@ func ghEndpoint(method, p, fields string) error {
 // values of its fields, and the files it sends: -F's @file, and --input's
 // file, - for standard input (pkg/cmd/api/fields.go:161 and
 // pkg/cmd/api/api.go:649 at gh v2.107.0).
-func ghAPIArgs(a []word) (method string, path *word, fields string, files []word) {
+func ghAPIArgs(a []word) (method string, path *word, fields string, files []word, unknownQuery bool) {
 	body := false
 
 	for i := 0; i < len(a); i++ {
 		s := a[i].s
 		name, val, attached := strings.Cut(s, "=")
 
+		// Walk clustered short flags (for example `-iF`, `-if`, `-iX`) so a boolean
+		// short flag like `-i` (`--include`) cannot hide a value-taking flag after it.
 		if !strings.HasPrefix(s, "--") && len(s) > 2 && s[0] == '-' {
-			name, val, attached = s[:2], s[2:], true
+			matched := false
+			for j := 1; j < len(s); j++ {
+				cand := "-" + s[j:j+1]
+				if slices.Contains(ghAPIValues, cand) {
+					name = cand
+					rest := s[j+1:]
+					if rest != "" {
+						val, attached = strings.TrimPrefix(rest, "="), true
+					} else {
+						val, attached = "", false
+					}
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				name, val, attached = s[:2], s[2:], true
+			}
 		}
 
 		if !slices.Contains(ghAPIValues, name) {
@@ -562,7 +584,7 @@ func ghAPIArgs(a []word) (method string, path *word, fields string, files []word
 			val, known = a[i].s, a[i].known
 		}
 
-		_, v, _ := strings.Cut(val, "=")
+		fieldKey, v, hasEq := strings.Cut(val, "=")
 
 		switch name {
 		case "-X", "--method":
@@ -576,6 +598,9 @@ func ghAPIArgs(a []word) (method string, path *word, fields string, files []word
 
 			fallthrough
 		case "-f", "--raw-field":
+			if !known && (!hasEq || strings.EqualFold(fieldKey, "query")) {
+				unknownQuery = true
+			}
 			body, fields = true, fields+val+"\n"
 		}
 	}
@@ -585,5 +610,5 @@ func ghAPIArgs(a []word) (method string, path *word, fields string, files []word
 		method = "POST"
 	}
 
-	return method, path, fields, files
+	return method, path, fields, files, unknownQuery
 }

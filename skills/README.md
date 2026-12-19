@@ -15,6 +15,7 @@ Every skill in this directory is validated by `node scripts/check-skills.ts` for
 | [`first-principles`](first-principles/SKILL.md) | Strip inherited assumptions to hard constraints, measured bottlenecks, and KISS/YAGNI core | When a proposal feels over-engineered or adds new infrastructure |
 | [`formal-verify`](formal-verify/SKILL.md) | Selective property-based testing and TLA+ modeling (skipping plain CRUD/UI) | State machines, concurrency, idempotency, retries, or parsers |
 | [`writing-tests`](writing-tests/SKILL.md) | Pre-write 4-question test value gate, planted-bug verification, and test-bloat pruning | Before writing, reviewing, or auditing unit, property, or E2E tests |
+| [`effect-v4`](effect-v4/SKILL.md) | Progressive-disclosure Effect 4 architecture & branch chooser paired with React 19, TanStack Start, Zod 4, Drizzle, and Hono | Writing Effect 4 services, tagged errors, Hono bridges, retries, or deterministic Effect tests |
 | [`upgrade-deps`](upgrade-deps/SKILL.md) | Safe dependency, toolchain, and CI pin upgrades honoring cooldowns and cross-file parity | Bumping npm/Go deps, linters, CLI tools, or GitHub Actions |
 
 ## Installing in a repository

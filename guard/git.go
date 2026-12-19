@@ -136,21 +136,37 @@ func hookEnv(vars map[string]string) error {
 	}
 
 	for name, v := range vars {
-		if strings.HasPrefix(name, "GIT_CONFIG_KEY_") && strings.EqualFold(v, "core.hooksPath") ||
-			name == "GIT_CONFIG_PARAMETERS" && strings.Contains(strings.ToLower(v), "core.hookspath") {
-			return deny(famGit, "%s sets core.hooksPath, which skips the repository's hooks; %s", name, letHooksRun)
+		if strings.HasPrefix(name, "GIT_CONFIG_KEY_") {
+			if kind, blocked := blockedGitConfigKey(v); blocked {
+				return deny(famGit, "%s sets %s, which bypasses repository hooks or command checks; %s", name, kind, letHooksRun)
+			}
+		}
+		if name == "GIT_CONFIG_PARAMETERS" {
+			low := strings.ToLower(v)
+			if strings.Contains(low, "core.hookspath") {
+				return deny(famGit, "%s sets core.hooksPath, which skips the repository's hooks; %s", name, letHooksRun)
+			}
+			if strings.Contains(low, "alias.") {
+				return deny(famGit, "%s sets a git alias, which can run shell commands the guard cannot see; run the command directly", name)
+			}
 		}
 	}
 
 	return nil
 }
 
-// hooksPathKey reports whether a -c value, known or not, sets
-// core.hooksPath.
-func hooksPathKey(s string) bool {
+// blockedGitConfigKey reports whether a git config key (from -c, --config-env,
+// GIT_CONFIG_KEY_<n>, or git config) touches core.hooksPath or alias.*.
+func blockedGitConfigKey(s string) (string, bool) {
 	key, _, _ := strings.Cut(s, "=")
-
-	return strings.Contains(strings.ToLower(key), "core.hookspath")
+	low := strings.ToLower(strings.TrimSpace(key))
+	if strings.Contains(low, "core.hookspath") {
+		return "core.hooksPath", true
+	}
+	if strings.HasPrefix(low, "alias.") {
+		return "alias.*", true
+	}
+	return "", false
 }
 
 // gitCmd checks a git command, and records the branch a checkout or
@@ -164,8 +180,10 @@ func (c *checker) gitCmd(k *call) error {
 	i := 0
 	for ; i < len(a) && strings.HasPrefix(a[i].s, "-"); i++ {
 		s := a[i].s
-		if v, ok := strings.CutPrefix(s, "--config-env="); ok && hooksPathKey(v) {
-			return deny(famGit, "git --config-env core.hooksPath skips the repository's hooks; %s", letHooksRun)
+		if v, ok := strings.CutPrefix(s, "--config-env="); ok {
+			if kind, blocked := blockedGitConfigKey(v); blocked {
+				return deny(famGit, "git --config-env %s bypasses repository hooks or command checks; %s", kind, letHooksRun)
+			}
 		}
 
 		if !slices.Contains(gitGlobals, s) || i+1 >= len(a) {
@@ -179,8 +197,10 @@ func (c *checker) gitCmd(k *call) error {
 			dir = abs(dir, v.s)
 		case s == "-C":
 			dir = ""
-		case (s == "-c" || s == "--config-env") && hooksPathKey(v.s):
-			return deny(famGit, "git %s core.hooksPath=… skips the repository's hooks; %s", s, letHooksRun)
+		case s == "-c" || s == "--config-env":
+			if kind, blocked := blockedGitConfigKey(v.s); blocked {
+				return deny(famGit, "git %s %s=… bypasses repository hooks or command checks; %s", s, kind, letHooksRun)
+			}
 		}
 	}
 
@@ -290,15 +310,24 @@ func checkout(dir string, a []word) error {
 	return nil
 }
 
-// gitConfig blocks git config that sets or unsets core.hooksPath, and lets
-// it be read.
+// gitConfig blocks git config that sets or unsets core.hooksPath or alias.*,
+// and lets them be read.
 func gitConfig(a []word) error {
-	i := slices.IndexFunc(a, func(w word) bool { return strings.EqualFold(w.s, "core.hooksPath") })
+	i := slices.IndexFunc(a, func(w word) bool {
+		_, blocked := blockedGitConfigKey(w.s)
+		return blocked
+	})
 	if i < 0 {
 		return nil
 	}
 
-	if i+1 < len(a) || hasWord(a, "--unset", "--unset-all", "unset", "set", "--add", "--replace-all") {
+	kind, _ := blockedGitConfigKey(a[i].s)
+	writeFlags := hasWord(a, "--unset", "--unset-all", "unset", "set", "--add", "--replace-all")
+	readFlags := hasWord(a, "--get", "--get-all", "--get-regexp", "get")
+	if writeFlags || (!readFlags && i+1 < len(a)) {
+		if kind == "alias.*" {
+			return deny(famGit, "git config %s changes git aliases, which can execute shell commands the guard cannot see; run commands directly", a[i].s)
+		}
 		return deny(famGit, "git config core.hooksPath changes which hooks run; %s", letHooksRun)
 	}
 

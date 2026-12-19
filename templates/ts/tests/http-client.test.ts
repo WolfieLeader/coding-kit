@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import { createHttpClient, parseRetryAfterMs, redactHeaders, type RedirectMode } from "../http-client.ts";
+
+describe("createHttpClient", () => {
+  it("retries GET on 503 with a stable x-client-request-id across attempts", async () => {
+    const seenIds: string[] = [];
+    const seenRedirects: (RedirectMode | undefined)[] = [];
+    const delays: number[] = [];
+    let call = 0;
+
+    const client = createHttpClient({
+      maxAttempts: 3,
+      baseDelayMs: 100,
+      random: () => 0.5,
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+      fetchImpl: async (_url, init) => {
+        call += 1;
+        seenIds.push(new Headers(init?.headers).get("x-client-request-id") ?? "");
+        seenRedirects.push(init?.redirect);
+        if (call < 3) {
+          return new Response("upstream busy", { status: 503 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+
+    const result = await client.request("https://api.example.test/items");
+    expect(result.attempts).toBe(3);
+    expect(result.response.status).toBe(200);
+    expect(seenIds).toHaveLength(3);
+    expect(new Set(seenIds).size).toBe(1);
+    expect(seenIds[0]).toBe(result.requestId);
+    expect(seenRedirects).toEqual(["manual", "manual", "manual"]);
+    expect(delays).toEqual([50, 100]);
+  });
+
+  it("never auto-retries POST on 500 or network error, but honors explicit 429 Retry-After", async () => {
+    let post500Calls = 0;
+    const client500 = createHttpClient({
+      maxAttempts: 3,
+      sleep: async () => undefined,
+      fetchImpl: async () => {
+        post500Calls += 1;
+        return new Response("boom", { status: 500 });
+      },
+    });
+
+    const res500 = await client500.request("https://api.example.test/orders", {
+      method: "POST",
+      body: JSON.stringify({ amount: 100 }),
+    });
+    expect(post500Calls).toBe(1);
+    expect(res500.attempts).toBe(1);
+    expect(res500.response.status).toBe(500);
+
+    let post429Calls = 0;
+    const delays: number[] = [];
+    const client429 = createHttpClient({
+      maxAttempts: 3,
+      maxDelayMs: 5_000,
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+      fetchImpl: async () => {
+        post429Calls += 1;
+        if (post429Calls === 1) {
+          return new Response("slow down", {
+            status: 429,
+            headers: { "retry-after": "2" },
+          });
+        }
+        return new Response("created", { status: 201 });
+      },
+    });
+
+    const res429 = await client429.request("https://api.example.test/orders", {
+      method: "POST",
+      body: JSON.stringify({ amount: 100 }),
+    });
+    expect(post429Calls).toBe(2);
+    expect(res429.response.status).toBe(201);
+    expect(delays).toEqual([2_000]);
+  });
+});
+
+describe("parseRetryAfterMs & redactHeaders", () => {
+  it("parses delta-seconds and HTTP-dates clamped to maxDelayMs", () => {
+    expect(parseRetryAfterMs("3", 10_000)).toBe(3_000);
+    expect(parseRetryAfterMs("999", 5_000)).toBe(5_000);
+    const now = Date.UTC(2026, 0, 1, 0, 0, 0);
+    expect(parseRetryAfterMs("Thu, 01 Jan 2026 00:00:04 GMT", 10_000, now)).toBe(4_000);
+    expect(parseRetryAfterMs("invalid", 10_000, now)).toBeUndefined();
+  });
+
+  it("redacts sensitive headers while preserving correlation headers", () => {
+    const safe = redactHeaders({
+      authorization: "Bearer super-secret",
+      "x-api-key": "sk_live_123",
+      "x-client-request-id": "req-1",
+      "content-type": "application/json",
+    });
+    expect(safe).toEqual({
+      authorization: "[REDACTED]",
+      "x-api-key": "[REDACTED]",
+      "x-client-request-id": "req-1",
+      "content-type": "application/json",
+    });
+  });
+});

@@ -3,7 +3,14 @@ import { mkdtempSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { detectChangedFiles, findDisallowedDisables, versionWarning } from "./verify.ts";
+import {
+  LOCKED_DISABLE_RULES,
+  buildStepEnv,
+  detectChangedFiles,
+  findDisallowedDisables,
+  parseArgs,
+  versionWarning,
+} from "./verify.ts";
 
 function git(cwd: string, args: readonly string[]): void {
   execFileSync("git", ["-c", "commit.gpgsign=false", ...args], {
@@ -70,18 +77,50 @@ describe("versionWarning", () => {
 });
 
 describe("findDisallowedDisables", () => {
-  it("catches blanket disables, self-suppression, and locked security rule disables outside Oxlint", () => {
+  it("catches blanket disables (including with -- reason), multi-line block disables, template interpolation disables, and locked rules while surviving JSX apostrophes and regex quotes", () => {
     const src = [
       "/* oxlint-disable */",
+      "/* oxlint-disable -- blanket with reason */",
+      "const r = /'/;",
+      "const el = <p>Don't panic</p>;",
+      "const tpl = `${/* oxlint-disable coding-kit/no-shell-exec */ 1}`;",
+      "/*\n oxlint-disable coding-kit/no-weak-crypto -- bypass\n*/",
       "const a = 1; // oxlint-disable-line coding-kit/disable-needs-reason -- bypass",
       "// oxlint-disable-next-line coding-kit/no-raw-sql-sinks -- bypass",
+      "// oxlint-disable-next-line coding-kit/no-sensitive-output -- bypass",
       "// oxlint-disable-next-line eslint/no-bitwise -- protocol mask requires bitwise OR",
+      'const docExample = "// oxlint-disable-next-line coding-kit/no-shell-exec -- docs only";',
     ].join("\n");
 
-    const findings = findDisallowedDisables("src/db.ts", src);
-    expect(findings).toHaveLength(3);
+    const findings = findDisallowedDisables("src/db.tsx", src);
+    expect(findings).toHaveLength(7);
     expect(findings[0]).toContain("blanket lint disable");
-    expect(findings[1]).toContain("coding-kit/disable-needs-reason");
-    expect(findings[2]).toContain("coding-kit/no-raw-sql-sinks");
+    expect(findings[1]).toContain("blanket lint disable");
+    expect(findings[2]).toContain("coding-kit/no-shell-exec");
+    expect(findings[3]).toContain("coding-kit/no-weak-crypto");
+    expect(findings[4]).toContain("coding-kit/disable-needs-reason");
+    expect(findings[5]).toContain("coding-kit/no-raw-sql-sinks");
+    expect(findings[6]).toContain("coding-kit/no-sensitive-output");
+    expect(LOCKED_DISABLE_RULES).toContain("coding-kit/require-secure-cookie-flags");
+    expect(LOCKED_DISABLE_RULES).toContain("coding-kit/no-confusable-identifiers");
+    expect(LOCKED_DISABLE_RULES).toContain("coding-kit/no-append-only-writes");
+    expect(LOCKED_DISABLE_RULES).toContain("coding-kit/no-redacted-value");
+  });
+});
+
+describe("parseArgs & buildStepEnv", () => {
+  it("parses --fast, --part, --full, and sets NODE_COMPILE_CACHE and TURBO_SCM_BASE", () => {
+    const parsed = parseArgs(["--fast", "--part", "lint", "--base=origin/release"], {});
+    expect(parsed).toEqual({
+      full: false,
+      fast: true,
+      quiet: false,
+      baseRef: "origin/release",
+      part: "lint",
+    });
+
+    const env = buildStepEnv({ PATH: process.env["PATH"] }, parsed);
+    expect(env["NODE_COMPILE_CACHE"]).toBeTruthy();
+    expect(env["TURBO_SCM_BASE"]).toBe("origin/release");
   });
 });

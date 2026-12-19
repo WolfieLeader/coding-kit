@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -13,33 +14,54 @@ type Step = {
   readonly heavy?: boolean;
 };
 
-type VerifyOptions = {
+export type VerifyOptions = {
   readonly full: boolean;
+  readonly fast: boolean;
   readonly quiet: boolean;
   readonly baseRef: string;
+  readonly part?: string;
 };
 
-function parseArgs(argv: readonly string[]): VerifyOptions {
+export function parseArgs(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): VerifyOptions {
   let full = false;
+  let fast = false;
   let quiet = false;
-  let baseRef = process.env["VERIFY_BASE"] ?? "origin/main";
+  let baseRef = env["VERIFY_BASE"] ?? "origin/main";
+  let part: string | undefined;
 
-  for (const arg of argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] ?? "";
     if (arg === "--full") {
       full = true;
+    } else if (arg === "--fast") {
+      fast = true;
     } else if (arg === "--quiet") {
       quiet = true;
     } else if (arg.startsWith("--base=")) {
       baseRef = arg.slice("--base=".length);
+    } else if (arg.startsWith("--part=")) {
+      part = arg.slice("--part=".length);
+    } else if (arg === "--part" && argv[i + 1] !== undefined) {
+      part = argv[i + 1];
+      i += 1;
     }
   }
 
-  return { full, quiet, baseRef };
+  return {
+    full,
+    fast,
+    quiet,
+    baseRef,
+    ...(part !== undefined && part.length > 0 ? { part } : {}),
+  };
 }
 
 const MAX_FAILURE_LINES = 80;
 
-function cleanGitEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function buildStepEnv(
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  options?: Pick<VerifyOptions, "full" | "baseRef">,
+): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...baseEnv };
   const res = spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8", env });
   if (res.status === 0) {
@@ -52,10 +74,16 @@ function cleanGitEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEn
     delete env["GIT_INDEX_FILE"];
     delete env["GIT_COMMON_DIR"];
   }
+  // Enable Node 26 bytecode compile cache across child invocations for faster repeated runs.
+  env["NODE_COMPILE_CACHE"] ??= path.join(tmpdir(), "node-compile-cache");
+  // Align Turborepo `--affected` base ref with verify's baseRef when running diff-aware.
+  if (options !== undefined && !options.full && env["TURBO_SCM_BASE"] === undefined) {
+    env["TURBO_SCM_BASE"] = options.baseRef;
+  }
   return env;
 }
 
-const STEP_ENV = cleanGitEnv();
+const STEP_ENV = buildStepEnv();
 
 function gitLines(
   gitArgs: readonly string[],
@@ -131,7 +159,7 @@ export function versionWarning(tool: string, installed: string, workflow: string
   return `verify: warning: ${tool} (${installed.trim()}) does not match CI pin ${pinned}; align versions so a local pass matches CI.`;
 }
 
-const LOCKED_DISABLE_RULES: readonly string[] = [
+export const LOCKED_DISABLE_RULES: readonly string[] = [
   "coding-kit/disable-needs-reason",
   "coding-kit/no-tls-verify-off",
   "coding-kit/no-shell-exec",
@@ -144,35 +172,173 @@ const LOCKED_DISABLE_RULES: readonly string[] = [
   "coding-kit/require-select-columns",
   "coding-kit/bounded-decompress",
   "coding-kit/safe-redirect",
+  "coding-kit/no-weak-crypto",
+  "coding-kit/require-secure-cookie-flags",
+  "coding-kit/no-confusable-identifiers",
+  "coding-kit/no-sensitive-output",
+  "coding-kit/no-append-only-writes",
+  "coding-kit/no-redacted-value",
 ];
 
-const DISABLE_COMMENT_LINE = /(?:\/\/|\/\*)\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?([^\n*]*)/g;
+const DISABLE_DIRECTIVE_RE = /^(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s+([\s\S]*))?$/;
+
+type ExtractedComment = {
+  readonly line: number;
+  readonly text: string;
+};
 
 /**
- * Scan source text outside Oxlint's directive filter so blanket disables, self-suppression of
+ * Extract JS/TS comments while skipping string and template literals (including nested
+ * `${...}` template expressions) so test fixtures or error messages containing sample disable
+ * comments do not false-positive, while multi-line block disables and comments inside template
+ * interpolations are still caught. Single- and double-quoted strings terminate on unescaped
+ * newlines so a JSX apostrophe (`Don't`) or regex (`/'/`) can never desynchronize scanning to EOF.
+ */
+function extractComments(content: string): readonly ExtractedComment[] {
+  const comments: ExtractedComment[] = [];
+  let line = 1;
+  let i = 0;
+  // Stack of open brace depths for active `${ ... }` template interpolations.
+  const templateBraceDepths: number[] = [];
+
+  const scanTemplateChunk = (): void => {
+    while (i < content.length) {
+      const cur = content[i];
+      if (cur === "\\") {
+        if (content[i + 1] === "\n") line += 1;
+        i += 2;
+        continue;
+      }
+      if (cur === "\n") {
+        line += 1;
+        i += 1;
+        continue;
+      }
+      if (cur === "`") {
+        i += 1;
+        return;
+      }
+      if (cur === "$" && content[i + 1] === "{") {
+        templateBraceDepths.push(0);
+        i += 2;
+        return;
+      }
+      i += 1;
+    }
+  };
+
+  while (i < content.length) {
+    const ch = content[i];
+    const next = content[i + 1];
+
+    if (ch === "\n") {
+      line += 1;
+      i += 1;
+      continue;
+    }
+
+    if (templateBraceDepths.length > 0) {
+      if (ch === "{") {
+        const top = templateBraceDepths[templateBraceDepths.length - 1] ?? 0;
+        templateBraceDepths[templateBraceDepths.length - 1] = top + 1;
+        i += 1;
+        continue;
+      }
+      if (ch === "}") {
+        const top = templateBraceDepths[templateBraceDepths.length - 1] ?? 0;
+        if (top === 0) {
+          templateBraceDepths.pop();
+          i += 1;
+          scanTemplateChunk();
+          continue;
+        }
+        templateBraceDepths[templateBraceDepths.length - 1] = top - 1;
+        i += 1;
+        continue;
+      }
+    }
+
+    // Single- and double-quoted JS strings cannot span unescaped newlines; stopping on `\n`
+    // prevents JSX apostrophes or regex literals containing quotes from swallowing later lines.
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      i += 1;
+      while (i < content.length) {
+        const cur = content[i];
+        if (cur === "\\") {
+          if (content[i + 1] === "\n") line += 1;
+          i += 2;
+          continue;
+        }
+        if (cur === "\n") {
+          break;
+        }
+        if (cur === quote) {
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+
+    if (ch === "`") {
+      i += 1;
+      scanTemplateChunk();
+      continue;
+    }
+
+    if (ch === "/" && next === "/") {
+      const startLine = line;
+      i += 2;
+      const start = i;
+      while (i < content.length && content[i] !== "\n") {
+        i += 1;
+      }
+      comments.push({ line: startLine, text: content.slice(start, i).trim() });
+      continue;
+    }
+
+    if (ch === "/" && next === "*") {
+      const startLine = line;
+      i += 2;
+      const start = i;
+      while (i < content.length && !(content[i] === "*" && content[i + 1] === "/")) {
+        if (content[i] === "\n") line += 1;
+        i += 1;
+      }
+      comments.push({ line: startLine, text: content.slice(start, i).trim() });
+      i += 2;
+      continue;
+    }
+
+    i += 1;
+  }
+
+  return comments;
+}
+
+/**
+ * Scan source comments outside Oxlint's directive filter so blanket disables, self-suppression of
  * `coding-kit/disable-needs-reason`, and inline disables of locked security rules can never hide.
  */
 export function findDisallowedDisables(filePath: string, content: string): readonly string[] {
   const findings: string[] = [];
-  const lines = content.split("\n");
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] ?? "";
-    DISABLE_COMMENT_LINE.lastIndex = 0;
-    let match = DISABLE_COMMENT_LINE.exec(line);
-    while (match !== null) {
-      const rest = (match[1] ?? "").trim();
-      const rulePart = rest.split(/\s+--\s+/)[0]?.trim() ?? "";
-      if (rulePart.length === 0) {
-        findings.push(`${filePath}:${String(i + 1)}: blanket lint disable without explicit rule names`);
-      } else {
-        const names = rulePart.split(/[\s,]+/).filter((part) => part.length > 0);
-        for (const locked of LOCKED_DISABLE_RULES) {
-          if (names.includes(locked)) {
-            findings.push(`${filePath}:${String(i + 1)}: inline disable of locked rule ${locked}`);
-          }
+  for (const comment of extractComments(content)) {
+    const match = DISABLE_DIRECTIVE_RE.exec(comment.text);
+    if (match === null) continue;
+    const rest = (match[1] ?? "").trim();
+    // Prepend a space so `-- reason` with no rule name still splits into an empty rule list.
+    const rulePart = ` ${rest}`.split(/\s+--(?:\s|$)/)[0]?.trim() ?? "";
+    if (rulePart.length === 0) {
+      findings.push(`${filePath}:${String(comment.line)}: blanket lint disable without explicit rule names`);
+    } else {
+      const names = rulePart.split(/[\s,]+/).filter((part) => part.length > 0);
+      for (const locked of LOCKED_DISABLE_RULES) {
+        if (names.includes(locked)) {
+          findings.push(`${filePath}:${String(comment.line)}: inline disable of locked rule ${locked}`);
         }
       }
-      match = DISABLE_COMMENT_LINE.exec(line);
     }
   }
   return findings;
@@ -209,7 +375,7 @@ function warnOnToolVersionDrift(quiet: boolean): void {
   }
 }
 
-function runStep(step: Step, quiet: boolean): boolean {
+function runStep(step: Step, quiet: boolean, stepEnv: NodeJS.ProcessEnv): boolean {
   if (!commandExists(step.program)) {
     console.error(`FAIL  ${step.name}\n  missing required tool: ${step.program}`);
     return false;
@@ -218,7 +384,7 @@ function runStep(step: Step, quiet: boolean): boolean {
   const started = Date.now();
   const res = spawnSync(step.program, step.args, {
     cwd: step.cwd ?? process.cwd(),
-    env: STEP_ENV,
+    env: stepEnv,
     encoding: "utf8",
     stdio: "pipe",
   });
@@ -413,7 +579,14 @@ async function main(): Promise<void> {
     ? { fallbackFull: true, files: [] as readonly string[] }
     : detectChangedFiles(options.baseRef);
   const tsFiles = (options.full || detected.fallbackFull
-    ? gitLines(["ls-files", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs"]).lines
+    ? [
+        ...new Set([
+          ...gitLines(["ls-files", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs", "*.cts", "*.cjs"]).lines,
+          ...gitLines(["ls-files", "--others", "--exclude-standard"]).lines.filter((file) =>
+            /\.(?:[cm]?[tj]sx?)$/.test(file),
+          ),
+        ]),
+      ]
     : detected.files.filter((file) => /\.(?:[cm]?[tj]sx?)$/.test(file))
   ).filter((file) => existsSync(file));
   const disableViolations = tsFiles.flatMap((file) => findDisallowedDisables(file, readFileSync(file, "utf8")));
@@ -425,14 +598,22 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const steps = buildSteps(options);
+  const stepEnv = buildStepEnv(process.env, options);
+  const allSteps = buildSteps(options);
+  const steps = allSteps.filter((step) => {
+    if (options.fast && step.heavy === true) return false;
+    if (options.part !== undefined && !step.name.toLowerCase().includes(options.part.toLowerCase())) {
+      return false;
+    }
+    return true;
+  });
   const lightSteps = steps.filter((step) => step.heavy !== true);
   const heavySteps = steps.filter((step) => step.heavy === true);
 
   let failed = 0;
 
   for (const step of lightSteps) {
-    if (!runStep(step, options.quiet)) {
+    if (!runStep(step, options.quiet, stepEnv)) {
       failed += 1;
     }
   }
@@ -440,7 +621,7 @@ async function main(): Promise<void> {
   if (heavySteps.length > 0) {
     await withSuiteLock({ name: "verify-full" }, () => {
       for (const step of heavySteps) {
-        if (!runStep(step, options.quiet)) {
+        if (!runStep(step, options.quiet, stepEnv)) {
           failed += 1;
         }
       }

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
+import { findDisallowedDisables } from "../templates/verify/verify.ts";
 
 type Step = {
   readonly name: string;
@@ -266,6 +267,11 @@ if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts
         "templates/verify/check-dist.test.ts",
         "templates/verify/check-unicode.test.ts",
         "templates/verify/check-deps.test.ts",
+        "templates/verify/profile-typecheck.test.ts",
+        "templates/verify/check-peer-ranges.test.ts",
+        "templates/verify/check-diff-integrity.test.ts",
+        "templates/evals/decoy-harness.test.ts",
+        "templates/dev/local.test.ts",
       ],
     },
     {
@@ -276,7 +282,12 @@ if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts
     {
       name: "templates workflows (actionlint)",
       program: "actionlint",
-      args: ["templates/workflows/verify.yml", "templates/workflows/publish-npm.yml", "templates/workflows/security.yml"],
+      args: [
+        "templates/workflows/verify.yml",
+        "templates/workflows/publish-npm.yml",
+        "templates/workflows/security.yml",
+        "templates/workflows/promote-prod.yml",
+      ],
     },
     {
       name: "templates workflows (zizmor)",
@@ -289,9 +300,18 @@ if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts
         "templates/workflows/verify.yml",
         "templates/workflows/publish-npm.yml",
         "templates/workflows/security.yml",
+        "templates/workflows/promote-prod.yml",
       ],
     },
   );
+}
+
+if (existsSync("packages/coding-kit/package.json") && matches(/^(?:packages\/coding-kit\/package\.json$|templates\/verify\/check-peer-ranges\.ts$)/)) {
+  steps.push({
+    name: "coding-kit peer ranges",
+    program: "node",
+    args: ["templates/verify/check-peer-ranges.ts", "packages/coding-kit/package.json"],
+  });
 }
 
 if (matches(/^(?:tools\/|kits\/go\/decisions\.yaml$)/)) {
@@ -330,7 +350,34 @@ if (matches(/(?:\.go$|^go\.mod$|^go\.sum$|^kits\/|^guard\/)/)) {
   }
 }
 
+// Scan TS/JS source comments outside Oxlint so blanket or locked-rule disables can never hide.
+const disableScanFiles = (
+  runFull
+    ? [
+        ...new Set([
+          ...gitLines(["ls-files", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs", "*.cts", "*.cjs"]).lines,
+          ...gitLines(["ls-files", "--others", "--exclude-standard"]).lines.filter((file) =>
+            /\.(?:[cm]?[tj]sx?)$/.test(file),
+          ),
+        ]),
+      ]
+    : matchingFiles(/\.(?:[cm]?[tj]sx?)$/)
+).filter((file) => existsSync(file));
+const disableViolations = disableScanFiles.flatMap((file) =>
+  findDisallowedDisables(file, readFileSync(file, "utf8")),
+);
+
 let failed = 0;
+if (disableViolations.length > 0) {
+  console.error("FAIL  locked disable directives");
+  for (const violation of disableViolations) {
+    console.error(`  ${violation}`);
+  }
+  failed += 1;
+} else if (!quiet) {
+  console.log(`ok    locked disable directives (${String(disableScanFiles.length)} files)`);
+}
+
 for (const step of steps) {
   if (!runStep(step)) {
     failed += 1;
@@ -338,6 +385,6 @@ for (const step of steps) {
 }
 
 if (failed > 0) {
-  console.error(`\nverify: ${failed} of ${steps.length} checks failed`);
+  console.error(`\nverify: ${failed} of ${steps.length + 1} checks failed`);
   process.exit(1);
 }

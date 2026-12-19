@@ -29,6 +29,8 @@
   "include": [
     "./*.ts",
     "./tests/**/*.ts",
+    "../dev/**/*.ts",
+    "../evals/**/*.ts",
     "../testing/**/*.ts",
     "../setups/**/*.ts",
     "../verification/**/*.ts",

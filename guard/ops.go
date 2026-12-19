@@ -50,6 +50,8 @@ var credRules = []opRule{
 	{"sops", "", "-d|--decrypt", "-i|--in-place", whyCred},
 	{"docker", "compose config", "", composeNames, whyCred},
 	{"docker-compose", "config", "", composeNames, whyCred},
+	{"terraform tofu terragrunt", "output|show|console|state pull|state show|" +
+		"run-all output|run-all show|run-all state pull|run output|run show|run state pull", "", "", whyCred},
 }
 
 // composeNames are the docker compose config options that print names,
@@ -59,7 +61,7 @@ const composeNames = "--services|--volumes|--images|--profiles|--networks|--mode
 
 var opRules = []opRule{
 	{"terraform tofu terragrunt", "apply|destroy|import|taint|force-unlock|state rm|state mv|state push|workspace delete|" +
-		"run-all apply|run-all destroy|apply-all|destroy-all", "", "", whyInfra},
+		"run-all apply|run-all destroy|run apply|run destroy|apply-all|destroy-all", "", "", whyInfra},
 	{
 		"kubectl", "apply|create|delete|edit|patch|replace|scale|set|drain|cordon|cp|run|debug|rollout restart|rollout undo",
 		"", "--dry-run", whyInfra,
@@ -80,8 +82,18 @@ var opRules = []opRule{
 	{"netlify", "deploy", "--prod", "", whyDeploy},
 	{"railway", "up", "", "", whyDeploy},
 	{"wrangler", "deploy|publish|secret put|pages deploy|versions deploy", "", "--dry-run", whyDeploy},
+	{"wrangler", "dev", "--remote", "", whyLive},
 	{"wrangler", "delete|rollback|kv namespace delete", "", "", whyLive},
 	{"wrangler", "d1 execute", "--remote", "", whyData},
+	{"alchemy", "apply|destroy|state", "", "", whyInfra},
+	{"pscale", "database create|database delete|database restore-dump|db create|db delete|db restore-dump|" +
+		"branch create|branch delete|branch promote|branch demote|branch safe-migrations|" +
+		"deploy-request create|deploy-request deploy|deploy-request apply|deploy-request force-cutover|" +
+		"deploy-request close|deploy-request cancel|deploy-request revert|deploy-request skip-revert|deploy-request unblock|" +
+		"dr create|dr deploy|dr apply|dr force-cutover|dr close|dr cancel|dr revert|dr skip-revert|dr unblock|" +
+		"password create|password delete|service-token create|service-token delete|" +
+		"role create|role delete|role reset|role reset-default|role reassign|" +
+		"backup create|backup delete|backup restore|sql|api|shell|connect", "", "", whyData},
 	// The Cloudflare CLI names wrangler's deploy cf deploy and its secret
 	// put cf workers secrets update, and runs cf d1 query, and cf d1 raw
 	// without --local, on the remote database
@@ -157,6 +169,8 @@ var toolValues = map[string]string{
 	"alembic": "-c --config -n --name -x", "helmfile": "-e --environment -f --file -l --selector", "wrangler": "-c --config -e --env",
 	"mvn": mvnValues, "mvnw": mvnValues, "gradle": gradleValues, "gradlew": gradleValues,
 	"dbmate": "-e --env -u --url -d --migrations-dir -s --schema-file",
+	"terraform": "-chdir", "tofu": "-chdir", "terragrunt": "--terragrunt-working-dir --working-dir",
+	"pscale": "--org --config --api-url --api-token --service-token --service-token-id --service-token-name -f --format",
 }
 
 // opsRule returns the rule for an infrastructure, deploy, publish,
@@ -265,10 +279,26 @@ func match(ops []string, subs string, n int) (string, bool) {
 }
 
 // hasOpt reports whether a holds one of opts, "-v|--volumes", alone or
-// with an attached =value.
+// with a truthy attached =value (rejecting =false, =0, =no, and =none so
+// `--dry-run=false` or `--dry-run=none` cannot disarm a block).
 func hasOpt(a []word, opts string) bool {
 	return slices.ContainsFunc(strings.Split(opts, "|"), func(o string) bool {
-		return hasWord(a, o) || hasPrefixWord(a, o+"=")
+		if hasWord(a, o) {
+			return true
+		}
+		prefix := o + "="
+		return slices.ContainsFunc(a, func(w word) bool {
+			v, ok := strings.CutPrefix(w.s, prefix)
+			if !ok {
+				return false
+			}
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "false", "0", "no", "none":
+				return false
+			default:
+				return true
+			}
+		})
 	})
 }
 

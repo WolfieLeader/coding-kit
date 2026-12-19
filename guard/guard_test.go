@@ -228,8 +228,10 @@ var justified = map[string]string{
 	// prints the values the compose file's env_file reads from .env.
 	"diff .env.example .env": "diff reads .env",
 	"cut -d= -f1 .env":       "cut reads .env",
-	"env | grep -i node":     "env with no command prints every variable",
-	"docker compose config":  "docker compose config prints a secret",
+	"env | grep -i node":                  "env with no command prints every variable",
+	"docker compose config":               "docker compose config prints a secret",
+	"terraform output":                    "terraform output prints a secret",
+	"terraform state show aws_instance.x": "terraform state show prints a secret",
 
 	// A recursive delete of a path the guard cannot read.
 	"rm -rf $(go env GOCACHE)": "cannot read the path",

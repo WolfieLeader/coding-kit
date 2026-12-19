@@ -1,0 +1,72 @@
+name: Promote to Production
+
+# Copy to .github/workflows/promote-prod.yml.
+# Fast-forward green-SHA promotion workflow:
+# - Promotes ONLY a commit SHA already reachable on `main` whose required Verify check succeeded.
+# - Protected by a repository variable freeze switch (`PROD_DEPLOY_ENABLED == 'true'`) and a
+#   GitHub `production` environment (configure required reviewers in repository settings).
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Full 40-character commit SHA from main to promote"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: promote-production
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  promote:
+    name: Promote verified SHA to production
+    if: github.ref == 'refs/heads/main' && vars.PROD_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read # Required to check out repository history and verify main ancestry.
+      checks: read # Required to confirm the Verify check run succeeded for the target SHA.
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Validate commit SHA is on main
+        env:
+          TARGET_SHA: ${{ inputs.sha }}
+        run: |
+          if [[ ! "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Expected a 40-character lowercase hex commit SHA."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$TARGET_SHA" HEAD; then
+            echo "::error::Commit $TARGET_SHA is not an ancestor of main."
+            exit 1
+          fi
+          git checkout --detach "$TARGET_SHA"
+
+      - name: Confirm Verify check passed on target SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ inputs.sha }}
+        run: |
+          summary=$(gh api --paginate "repos/$GH_REPO/commits/$TARGET_SHA/check-runs?check_name=Verify&per_page=100" \
+            --jq '.check_runs[] | select(.app.slug == "github-actions" and .name == "Verify") | "\(.status):\(.conclusion // "none")"')
+          total=$(printf '%s\n' "$summary" | sed '/^$/d' | wc -l | tr -d ' ')
+          non_success=$(printf '%s\n' "$summary" | sed '/^$/d' | grep -cv '^completed:success$' || true)
+          if [ "${total:-0}" -lt 1 ] || [ "${non_success:-0}" -gt 0 ]; then
+            echo "::error::Verify check runs for $TARGET_SHA are not all green (total=${total:-0}, non_success=${non_success:-0})."
+            exit 1
+          fi
+          echo "Verified green SHA $TARGET_SHA ($total passing Verify run(s)); ready for deployment step." >> "$GITHUB_STEP_SUMMARY"

@@ -84,7 +84,7 @@ Visible, copy-and-adapt rule matrices, fixture proofs, configs, and scripts back
 | --- | --- |
 | [**`guard/`**](./guard/README.md) | Standalone `agent-guard` Go module (1 dep: `mvdan.cc/sh/v3`) — AST shell-hook seatbelt for Claude Code & Codex |
 | [**`templates/`**](./templates/README.md) | Copyable lean `AGENTS.md`, diff-aware `verify.ts`, `.githooks/`, feature-map verification CLI, TLA+ & property-test starters, tested TS runtime helpers, and SHA-pinned OIDC CI workflows |
-| [**`skills/`**](./skills/README.md) | 7 `agentskills.io`-compliant skills (`adopt-coding-kit`, `add-check`, `codebase-design`, `grilling`, `first-principles`, `formal-verify`, `upgrade-deps`), validated by [`scripts/check-skills.ts`](./scripts/check-skills.ts) |
+| [**`skills/`**](./skills/README.md) | 9 `agentskills.io`-compliant skills (`adopt-coding-kit`, `add-check`, `codebase-design`, `grilling`, `first-principles`, `formal-verify`, `writing-tests`, `effect-v4`, `upgrade-deps`), validated by [`scripts/check-skills.ts`](./scripts/check-skills.ts) |
 | [**`agents/`**](./agents/README.md) | 5 read-only fresh-context reviewer agents (`security-auditor`, `data-integrity-reviewer`, `invariant-reviewer`, `plan-reviewer`, `code-reviewer`) |
 | [**`tools/`**](./tools/README.md) | Pinned, SHA-256 verified CLI installers for macOS (`macos.sh` / `Brewfile`) and Ubuntu (`ubuntu.sh` / `tools.tsv`) |
 | [**`atlases/`**](./atlases/README.md) | 13 dated, facts-only research catalogs (zero decisions) that every kit cites |

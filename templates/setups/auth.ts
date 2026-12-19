@@ -1,0 +1,115 @@
+import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
+
+/**
+ * Copy-and-adapt authentication primitives for Node 26+.
+ *
+ * - Passwords: use Node 26 native `crypto.argon2` when running on OpenSSL 3.2+ or `scrypt`
+ *   as shown below with explicit OWASP cost parameters (`N=16384, r=8, p=5`) and constant-time
+ *   digest comparison.
+ * - JWT / JWS: use `jose` v6 (`jwtVerify` with explicit `algorithms`, `issuer`, and `audience`).
+ * - Never use `bcrypt`/`bcryptjs` (72-byte silent truncation) or `jsonwebtoken`.
+ */
+
+const DEFAULT_SCRYPT_N = 16_384;
+const DEFAULT_SCRYPT_R = 8;
+const DEFAULT_SCRYPT_P = 5;
+const MAX_SCRYPT_MEM = 64 * 1024 * 1024;
+const KEY_BYTES = 64;
+const SALT_BYTES = 16;
+
+function deriveScrypt(password: string, salt: Buffer, options: ScryptOptions): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, KEY_BYTES, options, (err, derivedKey) => {
+      if (err !== null) {
+        reject(err);
+        return;
+      }
+      resolve(derivedKey);
+    });
+  });
+}
+
+function isPowerOfTwo(n: number): boolean {
+  return Number.isInteger(n) && n > 0 && (n & (n - 1)) === 0;
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(SALT_BYTES);
+  const derived = await deriveScrypt(password, salt, {
+    N: DEFAULT_SCRYPT_N,
+    r: DEFAULT_SCRYPT_R,
+    p: DEFAULT_SCRYPT_P,
+    maxmem: MAX_SCRYPT_MEM,
+  });
+  return `scrypt$${String(DEFAULT_SCRYPT_N)}$${String(DEFAULT_SCRYPT_R)}$${String(DEFAULT_SCRYPT_P)}$${salt.toString("base64url")}$${derived.toString("base64url")}`;
+}
+
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
+  const parts = storedHash.split("$");
+  if (parts.length !== 6 || parts[0] !== "scrypt") {
+    return false;
+  }
+  const n = Number(parts[1]);
+  const r = Number(parts[2]);
+  const p = Number(parts[3]);
+  // Bound stored scrypt cost parameters so tampered hashes cannot weaken verification or trigger OOM DoS.
+  if (
+    !isPowerOfTwo(n) ||
+    n < 16_384 ||
+    n > 131_072 ||
+    !Number.isInteger(r) ||
+    r < 8 ||
+    r > 16 ||
+    !Number.isInteger(p) ||
+    p < 1 ||
+    p > 16
+  ) {
+    return false;
+  }
+  const saltRaw = parts[4];
+  const digestRaw = parts[5];
+  if (saltRaw === undefined || digestRaw === undefined) {
+    return false;
+  }
+  const salt = Buffer.from(saltRaw, "base64url");
+  const expected = Buffer.from(digestRaw, "base64url");
+  if (salt.length < SALT_BYTES || expected.length !== KEY_BYTES) {
+    return false;
+  }
+  const derived = await deriveScrypt(password, salt, {
+    N: n,
+    r,
+    p,
+    maxmem: MAX_SCRYPT_MEM,
+  });
+  return timingSafeEqual(derived, expected);
+}
+
+/** Constant-time string comparison for bearer tokens, webhook HMAC digests, and API keys. */
+export function constantTimeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) {
+    return false;
+  }
+  return timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Minimal `jose` v6 verification contract — wire `jwtVerify` from `"jose"` at the app boundary:
+ *
+ * ```ts
+ * import { createRemoteJWKSet, jwtVerify } from "jose";
+ * const jwks = createRemoteJWKSet(new URL(config.jwksUrl));
+ * const { payload } = await jwtVerify(token, jwks, {
+ *   algorithms: ["EdDSA", "ES256"],
+ *   issuer: config.jwtIssuer,
+ *   audience: config.jwtAudience,
+ * });
+ * ```
+ */
+export interface JwtVerifyConfig {
+  readonly issuer: string;
+  readonly audience: string;
+  readonly algorithms: readonly ("EdDSA" | "ES256" | "RS256")[];
+}
