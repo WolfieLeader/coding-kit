@@ -531,9 +531,10 @@ func ghEndpoint(method, p, fields string) error {
 		strings.Contains(p, "/rulesets") || strings.HasSuffix(p, "/dispatches") || strings.Contains(p, "/git/refs") ||
 		strings.Contains(p+"/", "/contents/") || strings.Contains(p+"/", "/releases/") ||
 		strings.Contains(p+"/", "/actions/secrets/") || strings.Contains(p+"/", "/actions/variables/") ||
-		strings.Contains(p+"/", "/deployments/") ||
+		strings.Contains(p+"/", "/deployments/") || strings.Contains(p+"/", "/environments/") ||
+		strings.HasSuffix(p, "/transfer") || strings.Contains(p+"/", "/keys/") || strings.Contains(p+"/", "/hooks/") ||
 		len(segs) == 3 && segs[0] == "repos" && method == "PATCH" || strings.HasPrefix(p, "graphql ") {
-		return deny(famGitHub, "gh api %s %s merges, dispatches, moves a branch, or changes the repository's rules, contents, releases, deployments, or secrets; ask the user to do it", method, p)
+		return deny(famGitHub, "gh api %s %s merges, dispatches, moves a branch, or changes the repository's rules, contents, releases, deployments, keys, hooks, or secrets; ask the user to do it", method, p)
 	}
 
 	return nil

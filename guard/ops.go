@@ -273,6 +273,20 @@ func toolOps(k *call) []string {
 		ops = ops[1:]
 	}
 
+	// npm accepts unambiguous subcommand prefixes (e.g. `npm pub` -> `npm publish`).
+	if len(ops) > 0 && k.name() == "npm" {
+		switch {
+		case len(ops[0]) >= 3 && strings.HasPrefix("publish", ops[0]):
+			ops[0] = "publish"
+		case len(ops[0]) >= 3 && strings.HasPrefix("unpublish", ops[0]):
+			ops[0] = "unpublish"
+		case len(ops[0]) >= 3 && strings.HasPrefix("deprecate", ops[0]):
+			ops[0] = "deprecate"
+		case len(ops[0]) >= 5 && strings.HasPrefix("dist-tag", ops[0]):
+			ops[0] = "dist-tag"
+		}
+	}
+
 	return ops
 }
 

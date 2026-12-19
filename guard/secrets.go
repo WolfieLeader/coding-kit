@@ -52,7 +52,7 @@ var (
 
 // isSecretName reports whether a file with this base name holds secrets.
 func isSecretName(base string) bool {
-	lower := strings.ToLower(base)
+	lower := foldPath(base)
 	if slices.ContainsFunc(safeSuffixes, func(s string) bool { return strings.HasSuffix(lower, s) }) {
 		return false
 	}
@@ -66,7 +66,7 @@ func isSecretName(base string) bool {
 // secretPath reports whether p names a secret file by its name, its
 // ending, or its folder.
 func secretPath(home, p string) bool {
-	p = strings.ToLower(filepath.ToSlash(p))
+	p = foldPath(p)
 	base := path.Base(p)
 	segs := strings.Split(p, "/")
 
@@ -79,7 +79,7 @@ func secretPath(home, p string) bool {
 		return true
 	}
 
-	home = strings.ToLower(filepath.ToSlash(home))
+	home = foldPath(home)
 
 	return home != "" && slices.ContainsFunc(homeSecrets, func(s string) bool { return within(p, home+"/"+s) })
 }
@@ -433,10 +433,22 @@ var (
 	// secretVar matches the names of variables that hold secrets: a word
 	// that ends the name or comes before an _, so not MAX_TOKENS, plus *_KEY.
 	secretVar = regexp.MustCompile(`(?i)((TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|CREDENTIALS?|DATABASE_URL)(_|$)|_KEY$)`)
+	// benignNonSecretVar filters exact non-secret identifier/cache/data-key names
+	// (e.g. CACHE_KEY, PRIMARY_KEY, SORT_KEY, SECRET_SAUCE_RECIPE_NAME).
+	// Anchored at both ends so compound secret names like CACHE_KEY_SECRET or
+	// SECRET_SAUCE_TOKEN are never exempted, and omits STORAGE_KEY/HASH_KEY.
+	benignNonSecretVar = regexp.MustCompile(`(?i)^(?:(?:CACHE|SORT|PRIMARY|FOREIGN|PARTITION|SHARD|GROUP|LOOKUP|INDEX|OBJECT|ITEM|ROW|MAP|RANGE|IDEMPOTENCY|DEDUP|LOCK|HOT)_KEY|SECRET_SAUCE_RECIPE_NAME)$`)
 	// paramRef finds $NAME and ${NAME…} in a word's source. ${NAME:+x}
 	// and ${NAME+x} print x, and ${#NAME} a length.
 	paramRef = regexp.MustCompile(`\$(?:(\w+)|\{(\w+)(:?\+)?)`)
 )
+
+func isSecretVarName(name string) bool {
+	if benignNonSecretVar.MatchString(name) {
+		return false
+	}
+	return secretVar.MatchString(name)
+}
 
 // printVars blocks printenv with no name and a bare set, which print every
 // variable, and printenv, echo, or printf of a secret variable, unless
@@ -465,7 +477,7 @@ func (c *checker) printVars(k *call) error {
 	}
 
 	for _, v := range names {
-		if _, set := k.vars[v]; !set && secretVar.MatchString(v) {
+		if _, set := k.vars[v]; !set && isSecretVarName(v) {
 			return deny(famSecrets, "%s prints $%s, a secret; use it without printing it, or print its length with ${#%s}", name, v, v)
 		}
 	}

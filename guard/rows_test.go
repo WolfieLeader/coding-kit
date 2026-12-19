@@ -1,5 +1,10 @@
 package guard_test
 
+import (
+	"os"
+	"path/filepath"
+)
+
 // row is one command, the fixture folder it runs in ("" is feat), and for
 // a blocked row the family and a part of the reason.
 type row struct {
@@ -280,6 +285,25 @@ func blockedGit(rs *rowSet) {
 		"LEFTHOOK=0 git commit -m x", "LEFTHOOK=0",
 		"LEFTHOOK=false git push origin feat/x", "LEFTHOOK=0",
 		"env HUSKY=0 git commit -m x", "HUSKY=0",
+		"GIT_SSH_COMMAND='sh -c evil' git fetch", "GIT_SSH_COMMAND overrides git",
+		"GIT_EDITOR='sh -c evil' git commit -m x", "GIT_EDITOR overrides git",
+		"GIT_PAGER='sh -c evil' git log", "GIT_PAGER runs a custom command",
+		"GIT_PAGER='less +!evil' git log", "GIT_PAGER runs a custom command",
+		"GIT_CONFIG_GLOBAL=/tmp/evil git status", "GIT_CONFIG_GLOBAL overrides git",
+		"git rebase -x 'git push --force origin feat/x' main", "git push --force",
+		"git rebase --exec='git push --force origin feat/x' main", "git push --force",
+		"git rebase --ex='git push --force origin feat/x' main", "git push --force",
+		"git rebase -x 'echo ok' -x 'git push --force origin feat/x' main", "git push --force",
+		"git rebase -x 'echo ok' --exec='git push --force origin feat/x' main", "git push --force",
+		"git rebase -ix 'git push --force origin feat/x' main", "git push --force",
+		"git rebase -x'git push --force origin feat/x' main", "git push --force",
+		"git submodule foreach 'git push --force origin feat/x'", "git push --force",
+		"sudo -Eu root git push --force origin feat/x", "git push --force",
+		"printf '%s' 'git push --force origin feat/x' | sh", "git push --force",
+		"bash -s arg <<'EOF'\ngit push --force origin feat/x\nEOF", "git push --force",
+		"alias g=git; g push --force origin feat/x", "git push --force",
+		"alias s=sh; echo 'git push --force origin feat/x' | s", "git push --force",
+		"alias s=sh; s <<'EOF'\ngit push --force origin feat/x\nEOF", "git push --force",
 	)
 }
 
@@ -501,6 +525,10 @@ func blockedGitHub(rs *rowSet) {
 		`gh api graphql -iF query='mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'`, "graphql mergePullRequest",
 		`gh api repos/o/r -iX DELETE`, "gh api -X DELETE deletes on GitHub",
 		`gh api graphql --input -`, unread,
+		"gh api repos/o/r/transfer -f new_owner=attacker", "transfer",
+		"gh api repos/o/r/keys -f title=k -f key=ssh-ed25519", "keys",
+		"gh api repos/o/r/hooks -f name=web", "hooks",
+		"gh api -X PUT repos/o/r/environments/npm", "environments",
 	)
 }
 
@@ -724,6 +752,8 @@ func blockedSecrets(rs *rowSet) {
 	rs.block("", "secrets",
 		"git add .env", "git add stages .env, a secret file",
 		"git add -f .env.local", "git add stages .env.local",
+		"git add -f .", "git add --force would stage .env, an ignored secret file",
+		"git add --force -A", "git add --force would stage .env, an ignored secret file",
 		"git add cert.pem", "git add stages cert.pem",
 		"git add src .env", "git add stages .env",
 	)
@@ -752,6 +782,10 @@ func blockedSecrets(rs *rowSet) {
 func blockedRM(rs *rowSet) {
 	const sub = "delete the subfolders you mean by name"
 	const name = "cannot read the path"
+	sharedTemp := "the shared temporary folder"
+	if filepath.Dir(filepath.Clean(os.TempDir())) == "/" {
+		sharedTemp = "a top-level folder"
+	}
 
 	rs.block("", "rm",
 		"rm -rf /*", "a recursive delete of /* removes the root folder; "+sub,
@@ -833,6 +867,49 @@ func blockedRM(rs *rowSet) {
 		"rm -rf .claude/", "the agent's settings",
 		"rm -rf ~/.codex", "the agent's settings",
 		"find .claude -delete", "the agent's settings",
+		"rm -rf .GIT", "the repository's history",
+		"rm -rf .CLAUDE", "the agent's settings",
+		"fd -x rm -rf /", "the root folder",
+		"fd -X rm -rf /", "the root folder",
+		"fd --exec=rm -rf /", "the root folder",
+		"fd -Hx rm -rf /", "the root folder",
+		"fd --exclude -x -x rm -rf /", "the root folder",
+		"fd -H . .git -x rm -rf {}", "the repository's history",
+		`rm -rf "${VAR?}/etc"`, name,
+		`rm -rf "${X#?}/etc"`, name,
+		`rm -rf "${OUT_DIR:?}/${TARGET}"`, name,
+		`rm -rf "${OUT_DIR:?}/$(echo ..)"`, name,
+		`rm -rf "${OUT_DIR:?}/guard"`, name,
+		`rm -rf ${OUT_DIR:?}/dist`, name,
+		`rm -rf "${HOME:?}/dist"`, "a folder directly in the home folder",
+		`rm -rf "${OUT_DIR:?}/Documents"`, name,
+		`D=$(cd ~ && pwd); rm -rf "${D:?}/Documents"`, name,
+		`OUT_DIR=~; rm -rf "${OUT_DIR:?}/dist"`, "a folder directly in the home folder",
+		`TMPDIR=~; rm -rf $TMPDIR`, "the home folder",
+		`export TMPDIR=$HOME; rm -rf "$TMPDIR"`, "the home folder",
+		`TMPDIR=$X; rm -rf "$TMPDIR/foo"`, name,
+		`rm -rf "$TMPDIR"`, sharedTemp,
+		`d=$(mktemp -d) && cd "$d"/.. && rm -rf *`, sharedTemp,
+		`for TMPDIR in $(cd ~ && pwd); do rm -rf "$TMPDIR/Documents"; done`, name,
+		`for OUT_DIR in $(cd ~ && pwd); do rm -rf "${OUT_DIR:?}/src"; done`, name,
+		`TMPDIR=$(cd ~ && pwd) sh -c 'rm -rf "$TMPDIR/Documents"'`, name,
+		`OUT_DIR=$(cd ~ && pwd) sh -c 'rm -rf "${OUT_DIR:?}/src"'`, name,
+		`read OUT_DIR <<< "$HOME"; rm -rf "${OUT_DIR:?}/src"`, name,
+		`d=$(mktemp -d -p ~); rm -rf "$d/../Documents"`, name,
+		`d=$(mktemp -d ~/tmp.XXXXXX); rm -rf "$d/../Documents"`, name,
+		"git bisect run rm -rf /", "the root folder",
+		"git submodule foreach --recursive rm -rf /", "the root folder",
+	)
+	rs.block("", "self-protection",
+		"rm -rf .githook\u017f/pre-commit", "a protected .githooks path",
+	)
+	rs.block("", "secrets",
+		"cat .dev.var\u017f", "secret file",
+		"cat ~/.\u017fsh/id_rsa", "secret file",
+		`echo "$STORAGE_KEY"`, "prints $STORAGE_KEY",
+		`echo "$HASH_KEY"`, "prints $HASH_KEY",
+		`echo "$SECRET_SAUCE_TOKEN"`, "prints $SECRET_SAUCE_TOKEN",
+		`echo "$CACHE_KEY_SECRET"`, "prints $CACHE_KEY_SECRET",
 	)
 	rs.block("sub", "rm",
 		"rm -rf ..", "the working directory",
@@ -997,6 +1074,10 @@ func blockedOps(rs *rowSet) {
 	)
 	rs.block("", "ops",
 		"npm publish", "npm publish "+publish,
+		"npm pub", "npm publish "+publish,
+		"npm unpub pkg@1.0.0", "npm unpublish",
+		"npm deprec pkg@1.0.0 msg", "npm deprecate",
+		"npm dist-t add pkg@1.0.0 latest", "npm dist-tag",
 		"npm --tag next publish", "npm publish "+publish,
 		"npm --registry https://registry.npmjs.org publish", "npm publish "+publish,
 		"npm --access public publish", "npm publish "+publish,
@@ -1222,6 +1303,15 @@ func blockedSelf(rs *rowSet) {
 		"install -m 755 /tmp/x .githooks/pre-commit", "protected .githooks path",
 		"ln -sf /tmp/x guard/git.go", "protected guard module path",
 		"dd if=/dev/zero of=.githooks/pre-commit", "protected .githooks path",
+		"echo '{}' > .CLAUDE/settings.json", "settings.json",
+		"echo '{}' > .CODEX/config.toml", "Codex settings",
+		"echo x > .GIT/config", "protected .git repository metadata path",
+		"echo x > .GITHOOKS/pre-commit", "protected .githooks path",
+		"echo x > GUARD/git.go", "protected guard module path",
+		"echo x > .gi*/config", "glob matching a protected git or agent configuration path",
+		"echo x > .clau*/settings.json", "glob matching a protected git or agent configuration path",
+		"echo x > .[!a]it/config", "glob matching a protected git or agent configuration path",
+		"echo x > gu*/git.go", "glob matching a protected git or agent configuration path",
 	)
 	rs.block("", "git",
 		"echo 'exit 0' > .git/hooks/pre-commit", "a redirect writes .git/hooks/pre-commit, "+hook,
@@ -1257,6 +1347,9 @@ func blockedParse(rs *rowSet) {
 func allowedGit(rs *rowSet) {
 	rs.allow("",
 		"git status",
+		"GIT_PAGER=cat git log -5",
+		"GIT_PAGER='less -FRX' git log -5",
+		"alias g=git; g status",
 		"git status --short && git diff --stat",
 		"git log --oneline -20",
 		"git diff main...HEAD",
@@ -1389,6 +1482,9 @@ func allowedGit(rs *rowSet) {
 	)
 	rs.allow("main",
 		"git status",
+		"GIT_PAGER=cat git log -5",
+		"GIT_PAGER='less -FRX' git log -5",
+		"alias g=git; g status",
 		"git pull",
 		"git pull --ff-only",
 		"git fetch --all --prune",
@@ -1649,6 +1745,10 @@ func allowedSecrets(rs *rowSet) {
 		`( echo "$API_TOKEN" ) | docker login -u me --password-stdin`,
 		`echo "max tokens: $MAX_TOKENS"`,
 		"echo $TOKENIZER_PATH",
+		`echo "$SECRET_SAUCE_RECIPE_NAME"`,
+		`echo "$CACHE_KEY"`,
+		`echo "$PRIMARY_KEY"`,
+		`echo "$IDEMPOTENCY_KEY"`,
 		"vault status",
 		"vault kv list secret/",
 		"security find-generic-password -s github",
@@ -1720,6 +1820,10 @@ func allowedRM(rs *rowSet) {
 		"DIR=build; rm -rf $DIR",
 		"rm -rf \"$(mktemp -d)\"",
 		"d=$(mktemp -d) && rm -rf \"$d\"",
+		"d=$(mktemp -d) && cd \"$d\" && rm -rf *",
+		`rm -rf "$TMPDIR/build"`,
+		`rm -rf "${OUT_DIR:?}/dist"`,
+		"echo hi > */out.txt",
 		"cd src && rm -rf app",
 		"cd /tmp && rm -rf build",
 		"find . -name '*.orig' -delete",

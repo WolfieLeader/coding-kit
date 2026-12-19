@@ -1,7 +1,7 @@
-# The guard checks shell commands. Fail closed (exit 2) if git or go cannot
-# start the guard so a broken hook never lets commands pass silently.
+# The guard checks shell commands and apply_patch writes. Fail closed (exit 2)
+# if git or go cannot start the guard so a broken hook never lets calls pass silently.
 [[hooks.PreToolUse]]
-matcher = "^Bash$"
+matcher = "^(Bash|apply_patch)$"
 
 [[hooks.PreToolUse.hooks]]
 type = "command"

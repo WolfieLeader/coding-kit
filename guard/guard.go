@@ -133,8 +133,9 @@ type checker struct {
 	// ls lists, relative to dir, the files git does not track and
 	// .gitignore does not list, or with tracked the files git tracks. It
 	// reports false when git fails, as outside a repository.
-	ls    func(dir string, tracked bool) ([]string, bool)
-	home  string
+	ls        func(dir string, tracked bool) ([]string, bool)
+	lsIgnored func(dir string) ([]string, bool)
+	home      string
 	start string
 	// grepSkips is Options.GrepSkipsIgnored.
 	grepSkips bool
@@ -152,6 +153,9 @@ type checker struct {
 	// inPidPipe is true while checking nested shell code (e.g. xargs sh -c 'kill {}')
 	// invoked with input from a PID search.
 	inPidPipe bool
+	// aliasStdin/aliasInput carry piped or heredoc input into an expanded shell alias.
+	aliasStdin bool
+	aliasInput string
 	// quiet reports that the output of the statement being walked goes to
 	// a pipe, a file, or a $( ) instead of the terminal; printing, that the
 	// words being walked are ones echo or printf prints there.
@@ -181,6 +185,20 @@ func newChecker(ctx context.Context, opts Options) *checker {
 			cmd = exec.CommandContext(gctx, "git", "-c", "core.fsmonitor=false", "ls-files", "-z")
 		}
 
+		cmd.Dir = dir
+
+		out, err := cmd.Output()
+		if err != nil {
+			return nil, false
+		}
+
+		return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), true
+	}
+	c.lsIgnored = func(dir string) ([]string, bool) {
+		gctx, cancel := context.WithTimeout(ctx, gitTimeout)
+		defer cancel()
+
+		cmd := exec.CommandContext(gctx, "git", "-c", "core.fsmonitor=false", "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
 		cmd.Dir = dir
 
 		out, err := cmd.Output()

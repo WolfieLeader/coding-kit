@@ -37,6 +37,8 @@ type state struct {
 	dir string
 	// vars holds the variables whose value is known.
 	vars map[string]string
+	// assigned records variable names assigned in this command, even when their value is unknown.
+	assigned map[string]bool
 	// dirs is the pushd stack.
 	dirs []string
 	// branches holds, by a repository's top, the branch a git checkout or
@@ -44,15 +46,19 @@ type state struct {
 	branches map[string]string
 	// pidVars holds variable names populated from a PID search (e.g. `for p in $(pgrep x)` or `pids=$(lsof -t ...)`).
 	pidVars map[string]bool
+	// aliases holds shell aliases defined earlier in the command (e.g. `alias g=git`).
+	aliases map[string]string
 }
 
 func (s state) clone() state {
 	return state{
 		dir:      s.dir,
 		vars:     maps.Clone(s.vars),
+		assigned: maps.Clone(s.assigned),
 		dirs:     slices.Clone(s.dirs),
 		branches: maps.Clone(s.branches),
 		pidVars:  maps.Clone(s.pidVars),
+		aliases:  maps.Clone(s.aliases),
 	}
 }
 
@@ -71,7 +77,9 @@ type call struct {
 	// vars are the variables it sees: the shell's and its own prefix
 	// assignments.
 	vars map[string]string
-	dir  string
+	// assigned records variable names set via prefix assignments on this call.
+	assigned []string
+	dir      string
 	// stdin reports that standard input is a pipe, a file, or text in the
 	// command; input is that text when the command holds it.
 	stdin bool
@@ -130,16 +138,25 @@ func (c *checker) run(src string) {
 // nested checks shell code that a command runs, such as bash -c's, with
 // the variables the command sees.
 func (c *checker) nested(src string, vars map[string]string) {
-	c.nestedWithPIDs(src, vars, false)
+	c.nestedWithPIDs(src, vars, nil, false)
 }
 
-func (c *checker) nestedWithPIDs(src string, vars map[string]string, pids bool) {
+func (c *checker) nestedWithPIDs(src string, vars map[string]string, assigned []string, pids bool) {
 	saved := c.st.clone()
 	savedPid := c.inPidPipe
 	if pids {
 		c.inPidPipe = true
 	}
 	maps.Copy(c.st.vars, vars)
+	for _, name := range assigned {
+		if c.st.assigned == nil {
+			c.st.assigned = map[string]bool{}
+		}
+		c.st.assigned[name] = true
+		if _, ok := vars[name]; !ok {
+			delete(c.st.vars, name)
+		}
+	}
 	c.depth++
 	c.run(src)
 	c.depth--
@@ -242,7 +259,54 @@ func (c *checker) echoed(s *syntax.Stmt) string {
 		}
 	}
 
+	if ce.Args[0].Lit() == "printf" && len(parts) >= 2 && strings.Contains(parts[0], "%") {
+		return expandPrintf(parts[0], parts[1:])
+	}
+
 	return strings.Join(parts, " ")
+}
+
+// expandPrintf formats simple `printf '%s' 'cmd'` / `printf '%s\n' 'cmd'` pipes
+// so piped shell/SQL inspection sees the actual emitted command text.
+func expandPrintf(format string, args []string) string {
+	var b strings.Builder
+	argIdx := 0
+	for i := 0; i < len(format); i++ {
+		if format[i] == '\\' && i+1 < len(format) {
+			switch format[i+1] {
+			case 'n':
+				b.WriteByte('\n')
+			case 't':
+				b.WriteByte('\t')
+			case '\\':
+				b.WriteByte('\\')
+			default:
+				b.WriteByte(format[i+1])
+			}
+			i++
+			continue
+		}
+		if format[i] == '%' && i+1 < len(format) {
+			if format[i+1] == '%' {
+				b.WriteByte('%')
+				i++
+				continue
+			}
+			if (format[i+1] == 's' || format[i+1] == 'b') && argIdx < len(args) {
+				b.WriteString(args[argIdx])
+				argIdx++
+				i++
+				continue
+			}
+		}
+		b.WriteByte(format[i])
+	}
+	for argIdx < len(args) {
+		b.WriteByte('\n')
+		b.WriteString(args[argIdx])
+		argIdx++
+	}
+	return b.String()
 }
 
 // forLoop walks the body of a for loop once per item, with the variable
@@ -276,6 +340,15 @@ func (c *checker) forLoop(f *syntax.ForClause, it *syntax.WordIter) {
 	var values []word
 	for _, item := range it.Items {
 		values = append(values, c.fields(item)...)
+	}
+
+	for _, n := range append([]*syntax.Lit{it.Name}, it.Names...) {
+		if n != nil {
+			if c.st.assigned == nil {
+				c.st.assigned = map[string]bool{}
+			}
+			c.st.assigned[n.Value] = true
+		}
 	}
 
 	if c.unrolled += len(values); it.Name == nil || len(values) == 0 || len(values) > maxItems || c.unrolled > maxUnrolled ||
@@ -378,18 +451,30 @@ func (c *checker) call(s *syntax.Stmt, ce *syntax.CallExpr) error {
 		vars = maps.Clone(vars)
 	}
 
+	var prefixAssigned []string
 	for _, a := range ce.Assigns {
+		if !persistPidVars && a.Name != nil && !a.Naked {
+			prefixAssigned = append(prefixAssigned, a.Name.Value)
+		}
 		c.assign(vars, a, persistPidVars)
 	}
 
 	input, piped := c.piped[s]
+	if !piped && c.aliasStdin {
+		piped = true
+	}
+	if input == "" && c.aliasInput != "" {
+		input = c.aliasInput
+	}
+	c.aliasStdin, c.aliasInput = false, ""
 	k := &call{
-		vars:  vars,
-		dir:   c.st.dir,
-		stdin: piped,
-		input: input,
-		quiet: c.quiet,
-		pids:  c.pidPiped[s] || c.inPidPipe || c.redirFindsPIDs(s.Redirs),
+		vars:     vars,
+		assigned: prefixAssigned,
+		dir:      c.st.dir,
+		stdin:    piped,
+		input:    input,
+		quiet:    c.quiet,
+		pids:     c.pidPiped[s] || c.inPidPipe || c.redirFindsPIDs(s.Redirs),
 	}
 	for _, w := range ce.Args {
 		if c.wordFindsPIDs(w) || wordUsesPidVar(w, c.st.pidVars) {
@@ -413,6 +498,10 @@ func (c *checker) assign(vars map[string]string, a *syntax.Assign, persistPidVar
 
 	name := a.Name.Value
 	if persistPidVars {
+		if c.st.assigned == nil {
+			c.st.assigned = map[string]bool{}
+		}
+		c.st.assigned[name] = true
 		if c.assignCarriesPIDs(a) {
 			if c.st.pidVars == nil {
 				c.st.pidVars = map[string]bool{}
@@ -484,7 +573,7 @@ func (c *checker) decl(s *syntax.Stmt, d *syntax.DeclClause) error {
 	// declare -p NAME / typeset -p NAME prints the value of NAME.
 	if ok && !c.quiet && strings.ContainsRune(flags, 'p') {
 		for _, name := range printed {
-			if _, set := c.st.vars[name]; !set && secretVar.MatchString(name) {
+			if _, set := c.st.vars[name]; !set && isSecretVarName(name) {
 				return deny(famSecrets, "%s prints $%s, a secret; use it without printing it, or print its length with ${#%s}", label, name, name)
 			}
 		}
@@ -497,6 +586,7 @@ func (c *checker) decl(s *syntax.Stmt, d *syntax.DeclClause) error {
 // set, HOME, and PWD. Reading any other variable marks the word unknown.
 type shellEnv struct {
 	vars      map[string]string
+	assigned  map[string]bool
 	home, pwd string
 	unknown   *bool
 }
@@ -511,6 +601,13 @@ func (e shellEnv) Get(name string) expand.Variable {
 		v, ok = e.home, e.home != ""
 	case "PWD":
 		v, ok = e.pwd, true
+	case "TMPDIR":
+		if !ok && !e.assigned["TMPDIR"] {
+			tmp := filepath.Clean(os.TempDir())
+			if tmp != "" && tmp != "/" && tmp != e.home {
+				v, ok = tmp, true
+			}
+		}
 	}
 
 	if !ok {
@@ -531,7 +628,7 @@ func (c *checker) config(unknown *bool, glob bool) *expand.Config {
 	}
 
 	cfg := &expand.Config{
-		Env:       shellEnv{vars: c.st.vars, home: c.home, pwd: pwd, unknown: unknown},
+		Env:       shellEnv{vars: c.st.vars, assigned: c.st.assigned, home: c.home, pwd: pwd, unknown: unknown},
 		CmdSubst:  c.subst,
 		ProcSubst: func(*syntax.ProcSubst) (string, error) { return "/dev/fd/63", nil },
 	}
@@ -566,8 +663,7 @@ func (c *checker) expand(w *syntax.Word, glob bool) ([]string, bool) {
 func (c *checker) fields(w *syntax.Word) []word {
 	pats, ok := c.expand(w, false)
 	if ok && hasGlob(w) {
-		var files []string
-		if files, ok = c.expand(w, true); ok {
+		if files, globOK := c.expand(w, true); globOK {
 			out := make([]word, len(files))
 			for i, f := range files {
 				out[i] = word{s: f, known: true, pats: pats}
@@ -575,6 +671,14 @@ func (c *checker) fields(w *syntax.Word) []word {
 
 			return out
 		}
+		// Glob expansion failed on disk (e.g. inside a not-yet-created mktemp dir);
+		// keep the known pattern so rmTree still inspects `*` / `/*` against the target dir.
+		out := make([]word, len(pats))
+		for i, p := range pats {
+			out[i] = word{s: p, known: true, pats: pats}
+		}
+
+		return out
 	}
 
 	if !ok {
@@ -659,8 +763,11 @@ func (c *checker) subst(w io.Writer, cs *syntax.CmdSubst) error {
 	case "pwd":
 		out, ok = c.st.dir, c.st.dir != ""
 	default:
-		// mktemp makes a new file or folder in the temporary directory.
-		out, ok = filepath.Join(os.TempDir(), "tmp.agent-guard"), argv[0] == "mktemp"
+		// mktemp makes a new file or folder in the default temporary directory only when
+		// it does not override the target directory (-p/--tmpdir) or pass a path template with '/'.
+		if argv[0] == "mktemp" && isDefaultTempMktemp(argv[1:]) {
+			out, ok = filepath.Join(os.TempDir(), "tmp.agent-guard"), true
+		}
 	}
 
 	if !ok || out == "" {
@@ -702,14 +809,52 @@ func (c *checker) redirects(s *syntax.Stmt, k *call) error {
 }
 
 // redirectWrite checks the file a redirect writes; one the guard cannot
-// name may be any file.
+// name may be any file. Globs targeting protected folders (e.g. `.gi*/config`)
+// are matched both on disk and against canonical protected segment names.
 func (c *checker) redirectWrite(dir string, w *syntax.Word) error {
 	p, ok := c.literal(w)
 	if !ok || abs(dir, p) == "" {
 		c.changers = append(c.changers, nil)
 	}
 
-	return c.wrote("a redirect", dir, []word{{s: p, known: ok}})
+	targets := []word{{s: p, known: ok}}
+	if ok && strings.ContainsAny(p, "*?[") {
+		if pat := abs(dir, p); pat != "" {
+			if matches, err := filepath.Glob(pat); err == nil {
+				for _, m := range matches {
+					targets = append(targets, word{s: m, known: true})
+				}
+			}
+		}
+		if matchesProtectedGlob(p) {
+			return deny(famSelf, "a redirect writes %s, a glob matching a protected git or agent configuration path; ask the user to change it", p)
+		}
+	}
+
+	return c.wrote("a redirect", dir, targets)
+}
+
+func matchesProtectedGlob(raw string) bool {
+	dotProtected := []string{".git", ".claude", ".codex", ".githooks"}
+	for seg := range strings.SplitSeq(filepath.ToSlash(raw), "/") {
+		if seg == "" || !strings.ContainsAny(seg, "*?[") {
+			continue
+		}
+		low := strings.ReplaceAll(foldPath(seg), "[!", "[^")
+		// POSIX shell globs require a literal leading '.' to match dot-prefixed directories.
+		if strings.HasPrefix(low, ".") {
+			for _, target := range dotProtected {
+				if ok, err := filepath.Match(low, target); err == nil && ok {
+					return true
+				}
+			}
+		} else if low != "*" && low != "**" {
+			if ok, err := filepath.Match(low, "guard"); err == nil && ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // writeOps are the redirects that write a file, and inputOps those that
@@ -758,6 +903,32 @@ func (c *checker) command(k *call) error {
 			}
 
 			return nil
+		}
+
+		if len(k.argv) > 0 && k.argv[0].known && !strings.Contains(k.argv[0].s, "/") {
+			if exp, aliased := c.st.aliases[k.argv[0].s]; aliased && exp != "" {
+				var b strings.Builder
+				b.WriteString(exp)
+				for _, arg := range k.args() {
+					b.WriteByte(' ')
+					if arg.known {
+						b.WriteByte('\'')
+						b.WriteString(strings.ReplaceAll(arg.s, "'", `'\''`))
+						b.WriteByte('\'')
+					} else {
+						b.WriteString(arg.s)
+					}
+				}
+				// Temporarily remove this alias so self-referential aliases like `alias git='git -c ...'` don't loop.
+				name := k.argv[0].s
+				delete(c.st.aliases, name)
+				savedStdin, savedInput := c.aliasStdin, c.aliasInput
+				c.aliasStdin, c.aliasInput = k.stdin, k.input
+				c.nestedWithPIDs(b.String(), k.vars, k.assigned, k.pids)
+				c.aliasStdin, c.aliasInput = savedStdin, savedInput
+				c.st.aliases[name] = exp
+				return c.err
+			}
 		}
 
 		next, err := c.unwrap(k)
@@ -821,7 +992,7 @@ func (c *checker) unwrap(k *call) (*call, error) {
 		return c.watch(k)
 	case name == "parallel":
 		if len(rest) > 0 && rest[0].known && strings.ContainsAny(rest[0].s, " \t;|") {
-			c.nestedWithPIDs(rest[0].s, k.vars, k.pids)
+			c.nestedWithPIDs(rest[0].s, k.vars, k.assigned, k.pids)
 
 			return k.with(nil), nil
 		}
@@ -1053,7 +1224,8 @@ func isAssign(s string) bool {
 }
 
 // skipOpts returns the words after the leading options of a, skipping
-// the value of each option in values, a space-separated list.
+// the value of each option in values, a space-separated list. Also handles
+// clustered short flags whose final letter takes a value (e.g. `sudo -Eu root`).
 func skipOpts(a []word, values string) []word {
 	opts := strings.Fields(values)
 
@@ -1067,6 +1239,19 @@ func skipOpts(a []word, values string) []word {
 			return a[i:]
 		case slices.Contains(opts, s):
 			i++
+		case len(s) > 2 && s[0] == '-' && s[1] != '-':
+			// Walk clustered short flags: if an earlier letter takes a value, the rest
+			// of s is its attached argument; if the LAST letter takes a value, consume a[i+1].
+			attached := false
+			for j := 1; j < len(s)-1; j++ {
+				if slices.Contains(opts, "-"+s[j:j+1]) {
+					attached = true
+					break
+				}
+			}
+			if !attached && slices.Contains(opts, "-"+s[len(s)-1:]) {
+				i++
+			}
 		}
 	}
 
@@ -1149,9 +1334,9 @@ func optValue(a []word, name string) (word, bool) {
 }
 
 // shell checks the code given to sh, bash, zsh, or dash with -c, or as a
-// here-document. -o and -O take the next word, as in bash -o pipefail.
+// here-document (including `bash -s [args...] <<EOF`). -o and -O take the next word.
 func (c *checker) shell(k *call) error {
-	code, value := false, false
+	code, stdinScript, value := false, false, false
 
 	for _, w := range k.args() {
 		s := w.s
@@ -1165,20 +1350,106 @@ func (c *checker) shell(k *call) error {
 		case strings.HasPrefix(s, "--"):
 		case len(s) > 1 && (s[0] == '-' || s[0] == '+'):
 			code = code || strings.ContainsRune(s[1:], 'c')
+			stdinScript = stdinScript || strings.ContainsRune(s[1:], 's')
 			value = strings.ContainsAny(s[len(s)-1:], "oO")
 		case code:
-			c.nestedWithPIDs(s, k.vars, k.pids)
+			c.nestedWithPIDs(s, k.vars, k.assigned, k.pids)
 
 			return nil
+		case stdinScript:
+			// With -s, remaining operands are positional parameters ($1, ...), not a script file.
 		default:
 			return nil // a script on disk
 		}
 	}
 
 	if !code && k.input != "" {
-		c.nestedWithPIDs(k.input, k.vars, k.pids)
+		c.nestedWithPIDs(k.input, k.vars, k.assigned, k.pids)
 	}
 
+	return nil
+}
+
+// fdValueOpts are fd options that take a following argument, so values such as
+// `fd --exclude -x` are never mistaken for `-x` / `--exec`.
+var fdValueOpts = []string{
+	"-d", "--max-depth", "--min-depth", "--exact-depth",
+	"-E", "--exclude", "-t", "--type", "-e", "--extension",
+	"-S", "--size", "--changed-within", "--changed-before",
+	"--owner", "--base-directory", "--path-separator", "--search-path",
+	"-c", "--color", "-j", "--threads", "--max-results", "--format",
+	"--strip-cwd-prefix", "--and",
+}
+
+// fdCmd checks `fd -x/--exec` and `fd -X/--exec-batch` commands (including
+// `--exec=<cmd>`, clustered short flags like `-Hx`, multiple exec clauses, and
+// `{}` placeholder substitution with explicit search roots).
+func (c *checker) fdCmd(k *call) error {
+	a := k.args()
+	var positionals []word
+	var searchPaths []word
+	for i := 0; i < len(a); i++ {
+		s := a[i].s
+		if s == "--" {
+			positionals = append(positionals, a[i+1:]...)
+			break
+		}
+		var execHead []word
+		isExec := false
+		switch {
+		case s == "-x" || s == "--exec" || s == "-X" || s == "--exec-batch":
+			isExec = true
+		case strings.HasPrefix(s, "--exec="):
+			isExec = true
+			execHead = append(execHead, word{s: strings.TrimPrefix(s, "--exec="), known: a[i].known})
+		case strings.HasPrefix(s, "--exec-batch="):
+			isExec = true
+			execHead = append(execHead, word{s: strings.TrimPrefix(s, "--exec-batch="), known: a[i].known})
+		case len(s) > 2 && s[0] == '-' && s[1] != '-' && (strings.HasSuffix(s, "x") || strings.HasSuffix(s, "X")):
+			isExec = true
+		case slices.Contains(fdValueOpts, s):
+			if i+1 < len(a) {
+				if s == "--search-path" {
+					searchPaths = append(searchPaths, a[i+1])
+				}
+				i++
+			}
+			continue
+		case strings.HasPrefix(s, "--search-path="):
+			searchPaths = append(searchPaths, word{s: strings.TrimPrefix(s, "--search-path="), known: a[i].known})
+			continue
+		case !strings.HasPrefix(s, "-"):
+			positionals = append(positionals, a[i])
+			continue
+		}
+		if !isExec {
+			continue
+		}
+
+		run := append([]word(nil), execHead...)
+		j := i + 1
+		for ; j < len(a); j++ {
+			if a[j].s == ";" {
+				break
+			}
+			run = append(run, a[j])
+		}
+		i = j
+		if len(run) == 0 {
+			continue
+		}
+
+		roots := append([]word(nil), searchPaths...)
+		if len(positionals) >= 2 {
+			roots = append(roots, positionals[1:]...)
+		}
+		if len(roots) == 0 {
+			roots = []word{{s: "{}", known: true}}
+		}
+		if err := c.findExec(k, run, roots, false); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -1227,9 +1498,67 @@ func (c *checker) dispatch(k *call) error {
 	return c.writes(k)
 }
 
+// aliasCmd records shell aliases (`alias g=git`) or removes them (`unalias g`).
+func (c *checker) aliasCmd(k *call) {
+	if k.name() == "unalias" {
+		for _, w := range k.args() {
+			if w.s == "-a" {
+				clear(c.st.aliases)
+				return
+			}
+			delete(c.st.aliases, w.s)
+		}
+		return
+	}
+	for _, w := range operands(k.args(), "") {
+		if !w.known {
+			continue
+		}
+		name, val, ok := strings.Cut(w.s, "=")
+		if !ok || name == "" {
+			continue
+		}
+		if c.st.aliases == nil {
+			c.st.aliases = map[string]string{}
+		}
+		c.st.aliases[name] = val
+	}
+}
+
+// isDefaultTempMktemp reports whether mktemp creates its path inside the default
+// system temporary directory (no -p/--tmpdir override and no template containing '/').
+func isDefaultTempMktemp(args []string) bool {
+	for _, arg := range args {
+		if arg == "-p" || arg == "--tmpdir" || strings.HasPrefix(arg, "--tmpdir=") || strings.HasPrefix(arg, "-p") && len(arg) > 2 {
+			return false
+		}
+		if !strings.HasPrefix(arg, "-") && strings.Contains(arg, "/") {
+			return false
+		}
+	}
+	return true
+}
+
+// readCmd marks variable names populated by the shell builtin `read` as assigned with unknown values.
+func (c *checker) readCmd(k *call) {
+	if c.st.assigned == nil {
+		c.st.assigned = map[string]bool{}
+	}
+	for _, w := range operands(k.args(), "-a -d -i -n -N -p -t -u") {
+		if w.known && w.s != "" {
+			c.st.assigned[w.s] = true
+			delete(c.st.vars, w.s)
+		}
+	}
+}
+
 // rules returns the rule for a program, or nil.
 func rules(name string) func(*checker, *call) error {
 	switch name {
+	case "alias", "unalias":
+		return func(c *checker, k *call) error { c.aliasCmd(k); return nil }
+	case "read":
+		return func(c *checker, k *call) error { c.readCmd(k); return nil }
 	case "git":
 		return (*checker).gitCmd
 	case "gh":
@@ -1238,6 +1567,8 @@ func rules(name string) func(*checker, *call) error {
 		return (*checker).rm
 	case "find":
 		return (*checker).find
+	case "fd", "fdfind":
+		return (*checker).fdCmd
 	case "grep", "egrep", "fgrep", "rg":
 		return (*checker).search
 	case "bash", "sh", "zsh", "dash":

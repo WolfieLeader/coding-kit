@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -241,10 +242,87 @@ func (c *checker) findExec(k *call, run, roots []word, narrowed bool) error {
 	return nil
 }
 
+// foldPath normalizes a path for case-insensitive filesystems (APFS/NTFS),
+// folding ASCII case plus APFS Unicode case-fold equivalents (U+017F ſ -> s, U+212A K -> k).
+func foldPath(p string) string {
+	s := filepath.ToSlash(p)
+	s = strings.ReplaceAll(s, "\u017f", "s")
+	s = strings.ReplaceAll(s, "\u212a", "k")
+	return strings.ToLower(s)
+}
+
+// guardedSubpath reports whether w is a double-quoted ShellCheck SC2115 safe
+// guarded expansion like `"${OUT_DIR:?}/dist"` where the shell aborts if the
+// variable is unset or empty, the variable was NOT assigned in this command
+// (preventing `D=$(cd ~ && pwd); rm -rf "${D:?}/Documents"`), is not a generic
+// root/home variable, and the literal subpath has no expansions, globs, "..",
+// personal home folders, or protected directory segments.
+func guardedSubpath(raw string, assigned map[string]bool) bool {
+	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
+		return false
+	}
+	s := raw[1 : len(raw)-1]
+	if !strings.HasPrefix(s, "${") {
+		return false
+	}
+	closeIdx := strings.IndexByte(s, '}')
+	if closeIdx < 0 {
+		return false
+	}
+	expr := s[2:closeIdx]
+	rest := s[closeIdx+1:]
+	varName, _, hasColonQ := strings.Cut(expr, ":?")
+	if !hasColonQ || varName == "" {
+		return false
+	}
+	if assigned[varName] {
+		return false
+	}
+	switch strings.ToUpper(varName) {
+	case "HOME", "PWD", "OLDPWD", "TMPDIR", "USER", "LOGNAME", "DIR", "D", "ROOT", "BASE", "PREFIX":
+		return false
+	}
+	for i, r := range varName {
+		isLetter := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '_'
+		isDigit := r >= '0' && r <= '9'
+		if !isLetter && (i == 0 || !isDigit) {
+			return false
+		}
+	}
+	if !strings.HasPrefix(rest, "/") || len(rest) < 2 {
+		return false
+	}
+	if strings.ContainsAny(rest, "$`\\{}*?[") {
+		return false
+	}
+	sub := strings.Trim(rest[1:], "/")
+	if sub == "" {
+		return false
+	}
+	firstSeg := ""
+	for seg := range strings.SplitSeq(sub, "/") {
+		low := foldPath(seg)
+		if firstSeg == "" {
+			firstSeg = low
+		}
+		if seg == "" || seg == "." || seg == ".." || low == ".git" || low == ".claude" || low == ".codex" || low == ".githooks" || low == "guard" {
+			return false
+		}
+	}
+	switch firstSeg {
+	case "desktop", "documents", "downloads", "library", "movies", "music", "pictures", "public", "etc", "usr", "var", "bin", "sbin", "opt", "home", "users", ".ssh", ".aws", ".gnupg", ".config":
+		return false
+	}
+	return true
+}
+
 // rmTree blocks a recursive delete of w. narrowed lets it delete some
 // files of the working directory or its parents.
 func (c *checker) rmTree(dir string, w word, narrowed bool) error {
 	if !w.known {
+		if guardedSubpath(w.s, c.st.assigned) {
+			return nil
+		}
 		return deny(famRM, "cannot read the path %s a recursive delete removes; an empty variable can make it /, so name the path", w.s)
 	}
 
@@ -280,7 +358,7 @@ func (c *checker) tree(dir, p string) (why string, local bool) {
 		p = t
 	}
 
-	switch filepath.Base(p) {
+	switch foldPath(filepath.Base(p)) {
 	case ".git":
 		return "the repository's history", false
 	case ".claude", ".codex":
@@ -302,6 +380,9 @@ func (c *checker) tree(dir, p string) (why string, local bool) {
 		return "", false
 	}
 
+	tmpDir := filepath.Clean(os.TempDir())
+	tmpReal := realPath(tmpDir)
+
 	for _, x := range []string{full, realPath(full)} {
 		switch {
 		case x == "/":
@@ -312,6 +393,8 @@ func (c *checker) tree(dir, p string) (why string, local bool) {
 			return "the home folder", false
 		case filepath.Dir(x) == c.home:
 			return "a folder directly in the home folder", false
+		case tmpDir != "" && (x == tmpDir || (tmpReal != "" && x == tmpReal)):
+			return "the shared temporary folder", false
 		case c.start != "" && within(c.start, x):
 			// The folder the command started in; one it moved into with cd
 			// is a folder like any other.
@@ -325,7 +408,7 @@ func (c *checker) tree(dir, p string) (why string, local bool) {
 // agentDir reports whether w names a .claude or .codex folder, which
 // holds the settings that run the guard.
 func agentDir(w word) bool {
-	b := filepath.Base(w.s)
+	b := foldPath(filepath.Base(w.s))
 
 	return w.known && (b == ".claude" || b == ".codex")
 }
@@ -563,6 +646,7 @@ func (c *checker) wrote(by, dir string, targets []word) error {
 
 // checkProtectedWrite blocks writing to the guard binary, .git/hooks/**,
 // .git/**, .githooks/**, .claude/**, .codex/**, or guard/**.
+// Comparisons case-fold paths so case-insensitive filesystems (APFS/NTFS) cannot bypass.
 func (c *checker) checkProtectedWrite(by, dir, shown, target string) error {
 	p := abs(dir, target)
 	if p == "" {
@@ -570,7 +654,8 @@ func (c *checker) checkProtectedWrite(by, dir, shown, target string) error {
 	}
 
 	for _, x := range []string{p, realPath(p)} {
-		if strings.Contains(x+"/", "/.git/hooks/") {
+		lx := foldPath(x)
+		if strings.Contains(lx+"/", "/.git/hooks/") {
 			return deny(famGit, "%s writes %s, a git hook that runs on every commit or push; ask the user to change the hooks", by, shown)
 		}
 	}
@@ -585,20 +670,21 @@ func (c *checker) checkProtectedWrite(by, dir, shown, target string) error {
 // protected says why p must not change, or returns "".
 func (c *checker) protected(p string) string {
 	for _, x := range []string{p, realPath(p)} {
+		lx := foldPath(x)
 		switch {
-		case slices.Contains(c.guard, x):
+		case slices.ContainsFunc(c.guard, func(g string) bool { return foldPath(g) == lx }):
 			return "the guard's own binary"
-		case strings.HasSuffix(x, "/.claude/settings.json"), strings.HasSuffix(x, "/.claude/settings.local.json"):
+		case strings.HasSuffix(lx, "/.claude/settings.json"), strings.HasSuffix(lx, "/.claude/settings.local.json"):
 			return "Claude Code settings that run the guard"
-		case strings.HasSuffix(x, "/.codex/config.toml"), strings.HasSuffix(x, "/.codex/hooks.json"):
+		case strings.HasSuffix(lx, "/.codex/config.toml"), strings.HasSuffix(lx, "/.codex/hooks.json"):
 			return "Codex settings that run the guard"
-		case strings.Contains(x+"/", "/.claude/"):
+		case strings.Contains(lx+"/", "/.claude/"):
 			return "a protected .claude configuration path"
-		case strings.Contains(x+"/", "/.codex/"):
+		case strings.Contains(lx+"/", "/.codex/"):
 			return "a protected .codex configuration path"
-		case strings.Contains(x+"/", "/.githooks/"):
+		case strings.Contains(lx+"/", "/.githooks/"):
 			return "a protected .githooks path"
-		case strings.Contains(x+"/", "/.git/"):
+		case strings.Contains(lx+"/", "/.git/"):
 			return "a protected .git repository metadata path"
 		case c.isGuardDir(x):
 			return "a protected guard module path"
@@ -611,18 +697,22 @@ func (c *checker) protected(p string) string {
 // isGuardDir reports whether x is the repository-top (or start-dir) guard/ directory
 // or a file inside it, avoiding false positives on nested paths like src/guard/.
 func (c *checker) isGuardDir(x string) bool {
+	lx := foldPath(x)
+	withinFold := func(target, root string) bool {
+		return within(target, foldPath(root))
+	}
 	if c.start != "" {
-		if within(x, filepath.Join(c.start, "guard")) {
+		if withinFold(lx, filepath.Join(c.start, "guard")) {
 			return true
 		}
-		if r, ok := findRepo(c.start); ok && within(x, filepath.Join(r.top, "guard")) {
+		if r, ok := findRepo(c.start); ok && withinFold(lx, filepath.Join(r.top, "guard")) {
 			return true
 		}
-	} else if within(x, "/guard") {
+	} else if withinFold(lx, "/guard") {
 		return true
 	}
 
-	if r, ok := findRepo(filepath.Dir(x)); ok && within(x, filepath.Join(r.top, "guard")) {
+	if r, ok := findRepo(filepath.Dir(x)); ok && withinFold(lx, filepath.Join(r.top, "guard")) {
 		return true
 	}
 

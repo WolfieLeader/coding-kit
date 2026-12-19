@@ -50,13 +50,16 @@ type payload struct {
 }
 
 // fileInput holds the path fields of file tools: file_path for Read/Edit/Write/MultiEdit,
-// notebook_path for NotebookRead/NotebookEdit, path and glob for Grep, and optional
-// per-edit file_path entries for MultiEdit.
+// notebook_path for NotebookRead/NotebookEdit, path and glob for Grep, optional per-edit
+// file_path entries for MultiEdit, and patch/input text for Codex apply_patch.
 type fileInput struct {
 	FilePath     string `json:"file_path"`
 	NotebookPath string `json:"notebook_path"`
 	Path         string `json:"path"`
 	Glob         string `json:"glob"`
+	Input        string `json:"input"`
+	Patch        string `json:"patch"`
+	Command      string `json:"command"`
 	Edits        []struct {
 		FilePath string `json:"file_path"`
 	} `json:"edits"`
@@ -64,7 +67,7 @@ type fileInput struct {
 
 // fileTools read or write files by path. Glob only lists names, so it passes.
 var (
-	fileTools = []string{"read", "notebookread", "grep", "edit", "write", "multiedit", "notebookedit"}
+	fileTools = []string{"read", "notebookread", "grep", "edit", "write", "multiedit", "notebookedit", "apply_patch"}
 	passTools = []string{"glob"}
 )
 
@@ -128,20 +131,87 @@ func decide(ctx context.Context, stderr io.Writer, command string, opts guard.Op
 	return report(stderr, guard.Check(ctx, command, opts))
 }
 
+func extractApplyPatchPaths(text string) []string {
+	prefixes := []string{"*** Add File:", "*** Update File:", "*** Delete File:", "*** Move to:"}
+	var out []string
+	inHunk := false
+	for line := range strings.Lines(text) {
+		raw := strings.TrimRight(line, "\r\n")
+		trimmed := strings.TrimSpace(raw)
+		if inHunk {
+			if strings.HasPrefix(raw, "*** ") {
+				inHunk = false
+			} else if trimmed == "*** Begin Patch" || trimmed == "*** End Patch" {
+				inHunk = false
+				continue
+			} else if !strings.HasPrefix(raw, " *** ") && slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(trimmed, p) }) {
+				// Indented header (2+ spaces or tab) after a hunk is still a patch header, not a 1-space diff context line.
+				inHunk = false
+			} else {
+				continue
+			}
+		}
+		if strings.HasPrefix(raw, "@@") {
+			inHunk = true
+			continue
+		}
+		if trimmed == "*** Begin Patch" || trimmed == "*** End Patch" {
+			inHunk = false
+			continue
+		}
+		for _, pref := range prefixes {
+			if rest, ok := strings.CutPrefix(trimmed, pref); ok {
+				if target := strings.TrimSpace(rest); target != "" {
+					out = append(out, target)
+				}
+			}
+		}
+	}
+	return out
+}
+
 func decideFile(ctx context.Context, stderr io.Writer, p payload) int {
 	var in fileInput
 	if err := json.Unmarshal(p.ToolInput, &in); err != nil {
-		return report(stderr, guard.Verdict{Family: "input", Reason: "parse tool_input of " + p.ToolName + ": " + err.Error()})
+		// Codex apply_patch may pass tool_input as a raw JSON string containing the patch.
+		var rawPatch string
+		if strings.EqualFold(p.ToolName, "apply_patch") && json.Unmarshal(p.ToolInput, &rawPatch) == nil {
+			in.Input = rawPatch
+		} else {
+			return report(stderr, guard.Verdict{Family: "input", Reason: "parse tool_input of " + p.ToolName + ": " + err.Error()})
+		}
 	}
 
 	opts := guard.Options{Cwd: p.Cwd}
+
+	if strings.EqualFold(p.ToolName, "apply_patch") {
+		var targets []string
+		for _, text := range []string{in.Input, in.Patch, in.Command} {
+			if text != "" {
+				targets = append(targets, extractApplyPatchPaths(text)...)
+			}
+		}
+		if len(targets) == 0 && in.FilePath == "" && in.Path == "" {
+			return report(stderr, guard.Verdict{Family: "input", Reason: "apply_patch payload has no recognizable file paths"})
+		}
+		for _, target := range targets {
+			if v := guard.CheckFile(ctx, "Edit", target, "", opts); !v.Allowed {
+				return report(stderr, v)
+			}
+		}
+	}
 
 	path := in.FilePath + in.NotebookPath
 	if path == "" {
 		path = in.Path
 	}
 
-	if v := guard.CheckFile(ctx, p.ToolName, path, in.Glob, opts); !v.Allowed {
+	toolName := p.ToolName
+	if strings.EqualFold(toolName, "apply_patch") {
+		toolName = "Edit"
+	}
+
+	if v := guard.CheckFile(ctx, toolName, path, in.Glob, opts); !v.Allowed {
 		return report(stderr, v)
 	}
 
@@ -149,7 +219,7 @@ func decideFile(ctx context.Context, stderr io.Writer, p payload) int {
 		if e.FilePath == "" {
 			continue
 		}
-		if v := guard.CheckFile(ctx, p.ToolName, e.FilePath, "", opts); !v.Allowed {
+		if v := guard.CheckFile(ctx, toolName, e.FilePath, "", opts); !v.Allowed {
 			return report(stderr, v)
 		}
 	}

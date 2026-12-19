@@ -100,7 +100,7 @@ function main(): void {
       console.error(`FAIL ${check.label}: destructive command exited ${String(blocked.status)} (expected 2): ${blocked.stderr.trim()}`);
     }
 
-    // Fail-closed proof for .codex/config.toml when invoked outside any git repository.
+    // Fail-closed proof + apply_patch (tool_input.command) parity for .codex/config.toml.
     if (check.label.startsWith(".codex/")) {
       const outside = mkdtempSync(join(tmpdir(), "coding-kit-hook-outside-"));
       try {
@@ -113,6 +113,33 @@ function main(): void {
         }
       } finally {
         rmSync(outside, { recursive: true, force: true });
+      }
+
+      const runApplyPatch = (patch: string): { readonly status: number; readonly stderr: string } => {
+        const res = spawnSync("sh", ["-c", check.command], {
+          cwd: repoRoot,
+          env: check.env,
+          input: JSON.stringify({ tool_name: "apply_patch", tool_input: { command: patch }, cwd: repoRoot }),
+          encoding: "utf8",
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+        return { status: res.status ?? 1, stderr: res.stderr ?? "" };
+      };
+
+      const benignPatch = runApplyPatch("*** Begin Patch\n*** Update File: src/app.ts\n@@\n-a\n+b\n*** End Patch");
+      if (benignPatch.status !== 0) {
+        failed += 1;
+        console.error(
+          `FAIL ${check.label}: benign apply_patch exited ${String(benignPatch.status)}: ${benignPatch.stderr.trim()}`,
+        );
+      }
+
+      const protectedPatch = runApplyPatch("*** Begin Patch\n*** Update File: .git/config\n@@\n-a\n+b\n*** End Patch");
+      if (protectedPatch.status !== 2) {
+        failed += 1;
+        console.error(
+          `FAIL ${check.label}: protected apply_patch exited ${String(protectedPatch.status)} (expected 2): ${protectedPatch.stderr.trim()}`,
+        );
       }
     }
   }

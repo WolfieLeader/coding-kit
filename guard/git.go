@@ -130,12 +130,59 @@ const letHooksRun = "let the hooks run and fix what they report"
 // SKIP (pre-commit.com/#temporarily-disabling-hooks), and core.hooksPath
 // set through GIT_CONFIG_KEY_<n> or GIT_CONFIG_PARAMETERS (git(1)
 // ENVIRONMENT).
+// dangerousGitEnvVars execute arbitrary commands or redirect git config when set.
+var dangerousGitEnvVars = []string{
+	"GIT_SSH_COMMAND",
+	"GIT_SSH",
+	"GIT_EDITOR",
+	"GIT_SEQUENCE_EDITOR",
+	"GIT_ASKPASS",
+	"GIT_TEMPLATE_DIR",
+	"GIT_EXTERNAL_DIFF",
+	"GIT_CONFIG_GLOBAL",
+	"GIT_CONFIG_SYSTEM",
+}
+
+// isSafeGitPager allows standard read-only pagers such as `cat`, `more`, or
+// `less -FRX` while blocking arbitrary shell commands (e.g. `GIT_PAGER="sh -c ..."`
+// or `GIT_PAGER="less +!cmd"`).
+func isSafeGitPager(v string) bool {
+	fields := strings.Fields(v)
+	if len(fields) == 0 {
+		return true
+	}
+	switch fields[0] {
+	case "cat":
+		return len(fields) == 1
+	case "less", "more":
+		for _, arg := range fields[1:] {
+			if !strings.HasPrefix(arg, "-") || len(arg) < 2 {
+				return false
+			}
+			for _, r := range arg[1:] {
+				if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_') {
+					return false
+				}
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 func hookEnv(vars map[string]string) error {
 	if vars["HUSKY"] == "0" || vars["LEFTHOOK"] == "0" || vars["LEFTHOOK"] == "false" || vars["SKIP"] != "" {
 		return deny(famGit, "HUSKY=0, LEFTHOOK=0, and pre-commit's SKIP turn the git hooks off; %s", letHooksRun)
 	}
 
 	for name, v := range vars {
+		if name == "GIT_PAGER" && !isSafeGitPager(v) {
+			return deny(famGit, "GIT_PAGER runs a custom command; use a standard pager like cat or less instead")
+		}
+		if slices.Contains(dangerousGitEnvVars, name) && v != "" {
+			return deny(famGit, "%s overrides git command/config execution; run git without overriding %s", name, name)
+		}
 		if strings.HasPrefix(name, "GIT_CONFIG_KEY_") {
 			if kind, blocked := blockedGitConfigKey(v); blocked {
 				return deny(famGit, "%s sets %s, which bypasses repository hooks or command checks; %s", name, kind, letHooksRun)
@@ -274,6 +321,16 @@ var gitSubOpts = map[string][]string{
 	"log": {
 		"--no-patch", "--no-verbose", "--no-verify", "--oneline", "--patch", "--pretty", "--stat",
 	},
+	"rebase": {
+		"--abort", "--apply", "--autosquash", "--autostash", "--continue", "--edit-todo", "--empty",
+		"--exec", "--force-rebase", "--gpg-sign", "--ignore-date", "--ignore-whitespace", "--interactive",
+		"--keep-base", "--merge", "--no-autosquash", "--no-autostash", "--no-ff", "--no-gpg-sign",
+		"--no-keep-empty", "--no-reapply-cherry-picks", "--no-rerere-autoupdate", "--no-stat",
+		"--no-verbose", "--no-verify", "--onto", "--quiet", "--reapply-cherry-picks", "--rebase-merges",
+		"--rerere-autoupdate", "--reset-author-date", "--root", "--show-current-patch", "--signoff",
+		"--skip", "--stat", "--strategy", "--strategy-option", "--update-refs", "--verbose", "--verify",
+		"--whitespace",
+	},
 }
 
 var gitDefaultOpts = []string{"--no-verbose", "--no-verify", "--verbose", "--verify"}
@@ -371,7 +428,7 @@ func (c *checker) gitCmd(k *call) error {
 	sub, rest := a[i].s, expandGitFlags(a[i].s, a[i+1:])
 	c.switchTo(dir, sub, rest)
 
-	return c.gitSub(dir, sub, rest)
+	return c.gitSub(k, dir, sub, rest)
 }
 
 // switchTo records the branch git checkout or git switch leaves HEAD on,
@@ -402,12 +459,28 @@ func (c *checker) switchTo(dir, sub string, a []word) {
 	}
 }
 
-func (c *checker) gitSub(dir, sub string, a []word) error {
+func (c *checker) gitSub(k *call, dir, sub string, a []word) error {
 	ops := operands(a, "")
 
 	switch {
 	case hasWord(a, "--no-verify"):
 		return deny(famGit, "git %s --no-verify skips the hooks; %s", sub, letHooksRun)
+	case sub == "rebase":
+		return c.gitRebaseExec(k, a)
+	case sub == "bisect" && len(ops) >= 2 && ops[0].s == "run":
+		if idx := slices.IndexFunc(a, func(w word) bool { return w.s == "run" }); idx >= 0 && idx+1 < len(a) {
+			return c.command(k.with(a[idx+1:]))
+		}
+		return nil
+	case sub == "submodule" && len(ops) >= 2 && ops[0].s == "foreach":
+		if idx := slices.IndexFunc(a, func(w word) bool { return w.s == "foreach" }); idx >= 0 && idx+1 < len(a) {
+			rest := skipOpts(a[idx+1:], "")
+			if len(rest) > 0 {
+				c.script(k, rest)
+				return c.err
+			}
+		}
+		return nil
 	case sub == "push":
 		return c.push(dir, a)
 	case sub == "commit" && flag(a, "n", "mFCctSu"):
@@ -623,7 +696,24 @@ func (c *checker) gitAdd(dir string, a []word) error {
 		}
 
 		if slices.ContainsFunc(roots, func(root string) bool { return within(p, root) }) {
-			return deny(famSecrets, "git add would stage %s, a secret file that .gitignore does not list; add it to .gitignore first", f)
+			return deny(famSecrets, "git add would stage %s, a secret file that .gitignore does not list; list it in .gitignore and stage other files by name", f)
+		}
+	}
+
+	// `git add -f` / `--force` stages ignored files too (such as `.env` listed in .gitignore).
+	if flag(a, "f", "", "--force") {
+		ignored, ok := c.lsIgnored(r.top)
+		if !ok {
+			return deny(famSecrets, "cannot list ignored files for git add --force; stage files by name without -f")
+		}
+		for _, f := range ignored {
+			p := filepath.Join(r.top, f)
+			if f == "" || !secretPath(c.home, p) {
+				continue
+			}
+			if slices.ContainsFunc(roots, func(root string) bool { return within(p, root) }) {
+				return deny(famSecrets, "git add --force would stage %s, an ignored secret file; keep it ignored and stage other files by name", f)
+			}
 		}
 	}
 
@@ -657,6 +747,64 @@ func hasBranch(r repo, name string) bool {
 	return false
 }
 
+// gitRebaseExec checks every -x / --exec / -ix command passed to `git rebase`.
+func (c *checker) gitRebaseExec(k *call, a []word) error {
+	for i := 0; i < len(a); i++ {
+		w := a[i]
+		s := w.s
+		if s == "--" {
+			break
+		}
+		switch {
+		case s == "-x" || s == "--exec":
+			if i+1 >= len(a) {
+				continue
+			}
+			i++
+			if !a[i].known {
+				return deny(famGit, "cannot read the command git rebase %s runs; run it directly", s)
+			}
+			c.nested(a[i].s, k.vars)
+			if c.err != nil {
+				return c.err
+			}
+		case strings.HasPrefix(s, "--exec="):
+			cmd := strings.TrimPrefix(s, "--exec=")
+			if !w.known {
+				return deny(famGit, "cannot read the command git rebase --exec runs; run it directly")
+			}
+			c.nested(cmd, k.vars)
+			if c.err != nil {
+				return c.err
+			}
+		case len(s) > 2 && s[0] == '-' && s[1] != '-':
+			if xIdx := strings.IndexByte(s[1:], 'x'); xIdx >= 0 {
+				rest := s[1+xIdx+1:]
+				if rest != "" {
+					if !w.known {
+						return deny(famGit, "cannot read the command git rebase -x runs; run it directly")
+					}
+					c.nested(rest, k.vars)
+					if c.err != nil {
+						return c.err
+					}
+				} else if i+1 < len(a) {
+					i++
+					if !a[i].known {
+						return deny(famGit, "cannot read the command git rebase -x runs; run it directly")
+					}
+					c.nested(a[i].s, k.vars)
+					if c.err != nil {
+						return c.err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// isDir reports whether p is an existing directory.
 func isDir(p string) bool {
 	fi, err := os.Stat(p)
 

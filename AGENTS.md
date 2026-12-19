@@ -33,4 +33,4 @@ This repository is public. Keep all code, comments, fixtures, docs, commit messa
 - **Exact tool parity:** keep `kits/go/decisions.yaml`, `kits/go/checks.yaml`, and `tools/tools.tsv` pinned to the same `golangci-lint` release.
 - **Commits:** Conventional Commits, never on `main`, no AI/tool attribution lines.
 - **Agent guard:** requires Claude Code v2.1.332+ (`onFailure: block` + `PreSkillShellCommand`). When `agent-guard` blocks a command, follow its guidance instead of rewording around it.
-- **Codex note:** Codex runs hooks only before shell commands; never read secret files (`.env`, keys, credentials) or edit `.git/` with any tool.
+- **Codex note:** Codex `PreToolUse` hooks can match `Bash` and `apply_patch`, but non-exit-2 hook failures fail open and non-shell reads bypass hooks; never read secret files (`.env`, keys, credentials) or edit `.git/` with any tool.

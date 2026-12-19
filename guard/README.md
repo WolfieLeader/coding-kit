@@ -2,7 +2,7 @@
 
 A standalone Go binary that checks a shell command before a coding agent runs it, as an **optional** host-shell seatbelt for agents with PreToolUse shell hooks (such as Claude Code or Codex). It stops costly mistakes an honest agent makes with a plain command: a force push, a push to `main`, discarding uncommitted work, printing a secret, killing processes it did not start, a recursive delete of the home folder, a deploy, or a database reset. Each block says what to do instead.
 
-> **Multi-agent posture:** `agent-guard` is an optional local seatbelt, not a required repository dependency. Universal protection across all coding agents and humans lives in OS/container sandboxes, GitHub branch rulesets, `.githooks/`, least-privilege credentials, and `gitleaks`.
+> **Minimal, opt-in seatbelt:** `agent-guard` is strictly optional and intentionally kept light so fast multi-agent / swarm workflows do not stall on noisy prompts. Universal enforcement across all coding agents and humans lives in OS/container sandboxes, GitHub branch rulesets, `.githooks/`, least-privilege credentials, and `gitleaks`. If you want zero host-hook overhead in a sandboxed environment, omit the hooks and rely on `gitleaks` + branch rulesets + CI verification.
 
 ## Threat model: what it is and is not
 
@@ -58,7 +58,7 @@ In `~/.codex/hooks.json` or a trusted project's `.codex/hooks.json`:
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "^Bash$",
+        "matcher": "^(Bash|apply_patch)$",
         "hooks": [
           { "type": "command", "command": "agent-guard", "timeout": 10 }
         ]
@@ -70,8 +70,8 @@ In `~/.codex/hooks.json` or a trusted project's `.codex/hooks.json`:
 
 Hook scope and fail behavior:
 
-- Exit 2 blocks a `Bash` command ([hooks docs](https://developers.openai.com/codex/hooks)); do **not** add an `onFailure` field to `.codex/hooks.json` or `.codex/config.toml` (it is not a supported schema field there).
-- Hook execution applies to `Bash` shell tool calls only; built-in file-patch edits (`apply_patch`) and non-shell file reads bypass `PreToolUse`, so rely on OS/container sandboxing, `.githooks/`, and branch protection alongside the hook.
+- Exit 2 blocks a matched tool call ([hooks docs](https://developers.openai.com/codex/hooks)); do **not** add an `onFailure` field to `.codex/hooks.json` or `.codex/config.toml` (it is not a supported schema field there). Because Codex treats non-exit-2 hook failures (missing binary or timeout) as non-blocking, rely on OS/container sandboxing, `.githooks/`, and branch protection alongside the hook.
+- Matching `^(Bash|apply_patch)$` lets `agent-guard` inspect both shell commands and Codex `apply_patch` file edits (checking every `Add`/`Update`/`Delete`/`Move to` file target against protected and secret paths). Non-shell file reads outside `Bash` are still governed by OS/container sandboxing.
 
 ### By hand
 
@@ -141,4 +141,4 @@ It sees through `env`, `command`, `builtin`, `exec`, `time`, `nice`, `nohup`, `s
 - `grep -r` is judged as GNU grep, or with `--grep-skips-ignored` as Claude Code's ugrep; a `grep` that is neither, such as a Claude Code version without the embedded one, can read what the guard did not expect.
 - A symlink is followed when it exists as the hook runs; a link loop is read as the path itself.
 - `ssh` with a command and `kubectl exec` are blocked whatever the command; `docker exec` commands are read.
-- Codex file edits through `apply_patch` are not checked; only shell commands are.
+- Codex hook failures other than exit code 2 (such as a missing binary or hook timeout) fail open; wire `^(Bash|apply_patch)$` for shell and patch checks, and pair it with OS/container sandboxing, `.githooks/`, and branch protection.
