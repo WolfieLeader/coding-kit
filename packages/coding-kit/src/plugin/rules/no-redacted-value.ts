@@ -61,6 +61,25 @@ function isTypeOnlyContext(node: AstNode): boolean {
   return false;
 }
 
+const KEYED_NAME_PARENTS = new Set([
+  "Property",
+  "PropertyDefinition",
+  "MethodDefinition",
+  "AccessorProperty",
+  "TSPropertySignature",
+  "TSMethodSignature",
+]);
+
+// `Config.Redacted`, `{ Redacted: 1 }`, class/type members and enum members named `Redacted`
+// are names, not references to the imported alias.
+function isNonComputedName(node: AstNode): boolean {
+  const parent = node.parent;
+  if (parent === null || parent === undefined || parent.computed === true) return false;
+  if (parent.type === "MemberExpression") return parent.property === node;
+  if (parent.type === "TSEnumMember") return parent.id === node;
+  return KEYED_NAME_PARENTS.has(parent.type) && parent.key === node;
+}
+
 function walkUpWrappers(node: AstNode): { readonly expr: AstNode; readonly parent: AstNode | null | undefined } {
   let expr: AstNode = node;
   let parent = node.parent;
@@ -210,6 +229,7 @@ export const noRedactedValue: RuleModule = {
         const name = getIdentifierName(node);
         if (name === undefined) return;
         if (redactedAliases.has(name)) {
+          if (isNonComputedName(node)) return;
           checkRedactedUsage(node, name);
           return;
         }

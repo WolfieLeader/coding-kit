@@ -554,11 +554,49 @@ tsTester.run("no-sensitive-output-regressions", getRule("no-sensitive-output"), 
 });
 
 tsTester.run("no-redacted-value-regressions", getRule("no-redacted-value"), {
-  valid: ['import { Redacted } from "effect"; const wrapped = Redacted.make("secret");'],
+  valid: [
+    'import { Redacted } from "effect"; const wrapped = Redacted.make("secret");',
+    // A member or key named like the alias is a name, not a reference to the Redacted module.
+    'import { Config, Redacted } from "effect"; Config.Redacted("API_KEY"); Redacted.make("x");',
+    'import { Redacted, Schema } from "effect"; Schema.Redacted(Schema.String);',
+    'import { Config, Redacted } from "effect"; Config?.Redacted("API_KEY");',
+    'import { Redacted } from "effect"; const o = { Redacted: 1 };',
+    'import { Redacted } from "effect"; class Box { Redacted = 1; }',
+    'import { Redacted } from "effect"; class Box { Redacted() {} }',
+    'import { Redacted } from "effect"; class Box { get Redacted() { return 1; } }',
+    'import { Redacted } from "effect"; class Box { accessor Redacted = 1; }',
+    'import { Redacted } from "effect"; interface Shape { Redacted: string }',
+    'import { Redacted } from "effect"; type Shape = { Redacted(): void };',
+    'import { Redacted } from "effect"; enum Kind { Redacted }',
+  ],
   invalid: [
     {
       code: 'import { Redacted } from "effect"; (Redacted as unknown as { value(x: unknown): string }).value(s);',
       errors: [{ messageId: "reveal" }],
+    },
+    {
+      code: 'import { Redacted } from "effect"; const R = Redacted;',
+      errors: [{ messageId: "whole" }],
+    },
+    {
+      code: 'import { Redacted } from "effect"; Redacted[name](secret);',
+      errors: [{ messageId: "whole" }],
+    },
+    {
+      code: 'import { Redacted } from "effect"; const o = { Redacted };',
+      errors: [{ messageId: "whole" }],
+    },
+    {
+      code: 'import { Redacted } from "effect"; const o = { [Redacted]: 1 };',
+      errors: [{ messageId: "whole" }],
+    },
+    {
+      code: 'import { Redacted } from "effect"; class Box { [Redacted] = 1; }',
+      errors: [{ messageId: "whole" }],
+    },
+    {
+      code: 'import { Redacted } from "effect"; class Box { value = Redacted; }',
+      errors: [{ messageId: "whole" }],
     },
     {
       code: 'import { Redacted } from "effect"; let r; r = Redacted;',
