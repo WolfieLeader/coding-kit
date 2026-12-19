@@ -24,6 +24,9 @@ export interface WorkflowContract {
   readonly allowedRunners: readonly string[];
   readonly requireDraftSkip?: boolean;
   readonly requireCleanWorktreeStep?: boolean;
+  readonly requireJobTimeouts?: boolean;
+  readonly requireCheckoutNoPersistCredentials?: boolean;
+  readonly forbidWorkflowLevelPrPaths?: boolean;
 }
 
 export interface WorkflowViolation {
@@ -109,6 +112,49 @@ export function checkWorkflowContract(yaml: string, contract: WorkflowContract):
       rule: "clean-worktree-gate",
       detail: "workflow must verify `git status --porcelain` is empty after running checks",
     });
+  }
+
+  if (contract.forbidWorkflowLevelPrPaths === true && /^\s{4}paths(?:-ignore)?:/m.test(onSection)) {
+    violations.push({
+      rule: "workflow-level-pr-paths",
+      detail:
+        "avoid workflow-level `paths:` / `paths-ignore:` under `on.pull_request`, which causes required status checks to stay permanently pending",
+    });
+  }
+
+  if (contract.requireJobTimeouts === true) {
+    const jobBlocks = jobsSection.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m).filter((b) => /^  [a-zA-Z0-9_-]+:/.test(b));
+    for (const block of jobBlocks) {
+      const jobName = /^  ([a-zA-Z0-9_-]+):/.exec(block)?.[1] ?? "unknown";
+      if (!/^\s+timeout-minutes:\s*\d+/m.test(block)) {
+        violations.push({
+          rule: "job-timeout",
+          detail: `job "${jobName}" is missing an explicit timeout-minutes budget`,
+        });
+      }
+    }
+  }
+
+  if (contract.requireCheckoutNoPersistCredentials === true) {
+    const checkoutLines = yaml.split(/\r?\n/);
+    for (let i = 0; i < checkoutLines.length; i++) {
+      if (!/uses:\s*actions\/checkout@/.test(checkoutLines[i]!)) continue;
+      let hasNoPersist = false;
+      for (let j = i + 1; j < checkoutLines.length; j++) {
+        const next = checkoutLines[j]!;
+        if (/^\s*-\s/.test(next) || /^  [a-zA-Z0-9_-]+:/.test(next)) break;
+        if (/^\s+persist-credentials:\s*false\b/.test(next)) {
+          hasNoPersist = true;
+          break;
+        }
+      }
+      if (!hasNoPersist) {
+        violations.push({
+          rule: "checkout-persist-credentials",
+          detail: `line ${String(i + 1)}: actions/checkout must set persist-credentials: false`,
+        });
+      }
+    }
   }
 
   // Every actions/cache key and restore-keys block must include runner.arch.
@@ -202,15 +248,20 @@ describe("CI workflow & container guards", () => {
         allowedRunners: ["ubuntu-24.04-arm"],
         requireDraftSkip: true,
         requireCleanWorktreeStep: true,
+        requireJobTimeouts: true,
+        requireCheckoutNoPersistCredentials: true,
+        forbidWorkflowLevelPrPaths: true,
       }),
     ).toEqual([]);
   });
 
-  it("rejects x86 runners, missing runner.arch in cache keys, missing draft skip, and extra jobs", () => {
+  it("rejects x86 runners, missing runner.arch in cache keys, missing draft skip, missing timeouts/persist-credentials, workflow PR paths, and extra jobs", () => {
     const badYaml = [
       "name: Bad",
       "on:",
       "  pull_request:",
+      "    paths:",
+      "      - 'src/**'",
       "  workflow_dispatch:",
       "concurrency:",
       "  group: ci-${{ github.ref }}",
@@ -218,6 +269,7 @@ describe("CI workflow & container guards", () => {
       "  verify:",
       "    runs-on: ubuntu-latest",
       "    steps:",
+      "      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd",
       "      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830",
       "        with:",
       "          path: ~/.cache",
@@ -234,6 +286,9 @@ describe("CI workflow & container guards", () => {
       allowedRunners: ["ubuntu-24.04-arm"],
       requireDraftSkip: true,
       requireCleanWorktreeStep: true,
+      requireJobTimeouts: true,
+      requireCheckoutNoPersistCredentials: true,
+      forbidWorkflowLevelPrPaths: true,
     });
 
     const rules = new Set(violations.map((v) => v.rule));
@@ -245,6 +300,9 @@ describe("CI workflow & container guards", () => {
         "draft-concurrency-key",
         "draft-skip",
         "clean-worktree-gate",
+        "workflow-level-pr-paths",
+        "job-timeout",
+        "checkout-persist-credentials",
         "cache-key-arch",
         "cache-restore-key-arch",
       ]),

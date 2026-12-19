@@ -14,7 +14,7 @@ All notable changes to `coding-kit` are documented in this file.
   - `defineCodingKitConfig()` now supports `scopes` (`CodingKitScope[]`) for multi-app/monorepo configs, customizable `paths` (`tests`, `config`, `schemaBoundary`, `dom`), and preserves `settings` (serializing declared override reasons into `settings["coding-kit"].exceptions`).
   - Exported `checkEffectiveConfig()`, `LOCKED_KIT_RULES`, and `OPT_IN_KIT_RULES` so CI can validate `oxlint --print-config` output and catch any weakening of locked rules or unreasoned exceptions.
 - **Generated Effect compiler preset (`coding-kit/tsconfig/effect.json`):** Generated directly from `effectPluginConfig(["effect", "service"])` at build time so `effect-tsgo tsrs --noEmit` enforces Effect diagnostics (`floatingEffect`, `returnEffectInGen`, `globalFetchInEffect`, `unstableApiUsage`, etc.) out of the box.
-- **42 new zero-dependency custom Oxlint AST rules** (62 total) backed by a shared `const`/alias resolver (`resolveConstExpr`, `createModuleImportTracker`):
+- **57 new zero-dependency custom Oxlint AST rules** (77 total) backed by a shared `const`/alias resolver (`resolveConstExpr`, `createModuleImportTracker`):
   - `coding-kit/disable-needs-reason` (`base`, always) — requires meaningful `-- <reason>` on single-line lint disables (rejects placeholder/repeated filler), refuses file-wide disables, locks critical security/data-integrity rules against inline suppression, and supports opt-in `disallowNonDirectiveComments`.
   - `coding-kit/no-invisible-characters` (`base`, always) — blocks Trojan Source BiDi controls, Hangul fillers (`U+3164`), zero-width chars, Unicode Tag block, stacked variation selectors, and joiners/variation selectors inside identifiers.
   - `coding-kit/no-confusable-identifiers` (`base`, always) — blocks mixed-script Latin/Cyrillic/Greek and IPA/Latin-extended homoglyph identifiers.
@@ -45,8 +45,19 @@ All notable changes to `coding-kit` are documented in this file.
   - `coding-kit/no-sensitive-output` (`service`/`node`/`workers`, prod-only) — blocks emitting whole `env`, whole `req`, `req.headers`, env secrets, caught error internals (`catch (e)` / `String(e)`), or credentials into logs, `Console.log`, or HTTP responses (including `HttpServerResponse.json`), while exempting non-secret pagination tokens (`nextPageToken`, `cursorToken`).
   - `coding-kit/throw-route-answers` (`tanstackStart`, prod-only) — catches discarded `notFound()`/`redirect()` calls by default, with opt-in `requireThrow: true`.
   - `coding-kit/design-system-footguns` (`webApp`, prod-only) — bans `transition-all`, `h-screen`/`min-h-screen`/`max-h-screen`, and `overflow-x-hidden` (with opt-in logical RTL and numeric z-index checks).
-  - 12 configurable opt-in rules shipped in `coding-kit/plugin`: `use-tanstack-query-stable-client`, `no-tanstack-query-void-query-fn`, `no-redacted-value`, `no-append-only-writes`, `database-clock`, `schema-table-exports`, `deep-module-boundaries`, `no-style-assertions`, `no-inline-styles`, `no-raw-colors`, `no-arbitrary-values`, and `require-openapi-routes`.
-- **Opt-in architectural boundary helpers:** `domainPurity()` and `boundaries()` exported from `"coding-kit"`.
+  - `coding-kit/require-readable-spacing` (`base`, always, autofixable) — requires blank lines after imports and around major declarations (`function`, `class`, `interface`, `enum`, large multiline constants/types) while keeping consecutive single-line constants, types, and function-body statements tightly grouped.
+  - `coding-kit/no-boolean-sort-comparator` (`base`, always) — catches `.sort()`/`.toSorted()` comparators returning booleans (`a > b`).
+  - `coding-kit/no-identical-branches` (`base`, always) — catches identical `if`/`else` and ternary branches.
+  - `coding-kit/prefer-zod-validate` (`base`, prod-only) — prefers Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success` and flags deprecated Zod v3 1-arg `z.record`, `z.string().email()`/`uuid()`/`url()`, and `z.nativeEnum`.
+  - `coding-kit/no-mocked-api-in-journeys` (`base`, tests-only, E2E files) — blocks `page.route()`/`context.route()` mocking first-party APIs in E2E journey tests.
+  - `coding-kit/drizzle-no-legacy-v0-api` (`service`/`node`/`workers`, always) — flags removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`).
+  - `coding-kit/hono-security-and-rpc` (`service`/`node`/`workers`, prod-only) — blocks `cors({ origin: "*", credentials: true })`, `onError` handlers missing `HTTPException`, and removed Hono v4 runtime adapter imports (`hono/cloudflare-pages`, `hono/cloudflare-workers`, `hono/bun`, `hono/deno`, `hono/vercel`).
+  - `coding-kit/effect-no-legacy-v3` (`base`/`effect`, always) — flags `ServiceMap.Service`, `Context.Tag`, `Effect.Tag`, `Cause.failureOption`, and `Effect.catchAll` in Effect v4 codebases.
+  - `coding-kit/react-no-leaked-render`, `coding-kit/use-tanstack-query-stable-client`, `coding-kit/no-tanstack-query-void-query-fn` (`react`, prod-only) — prevents JSX `{count && <Comp />}` zero-leaks and TanStack Query client/queryFn footguns.
+  - `coding-kit/create-route-property-order` & `coding-kit/tanstack-start-server-fn-validator` (`tanstackStart`, prod-only) — enforces TanStack Router property order (TS 7 compatible) and Start v1 `.validator(...)` on `createServerFn`.
+  - `coding-kit/require-image-dimensions` (`webApp`, prod-only) — requires `width`/`height` or `aspect-*`/`size-*` on `<img>` and rejects `loading="lazy"` + `fetchPriority="high"`.
+  - 13 configurable opt-in rules shipped in `coding-kit/plugin`: `no-redacted-value`, `no-append-only-writes`, `database-clock`, `schema-table-exports`, `deep-module-boundaries`, `no-style-assertions`, `no-inline-styles`, `no-raw-colors`, `no-arbitrary-values`, `require-openapi-routes`, `zod-schema-name`, `prefer-lookup-object`, and `require-route-security-test`.
+- **Opt-in architectural boundary helpers:** `domainPurity()`, `boundaries()`, and `coreOnlyImports()` exported from `"coding-kit"`.
 - **Configurable Effect unstable API allowlist:** `DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS` (`["effect/http", "effect/observability"]`) and `EffectPluginConfigOptions` on `effectPluginConfig()`.
 
 ### Changed
@@ -65,7 +76,7 @@ All notable changes to `coding-kit` are documented in this file.
   - `coding-kit/no-module-state` now allows `ReadonlySet`/`ReadonlyMap`/`ReadonlyArray` and private non-mutated lookup constants.
   - `coding-kit/no-dynamic-regexp` now permits `RegExp.escape()` and static `const` patterns.
   - `coding-kit/react-effect-discipline` now allows ref-sync-only `useEffect(() => { ref.current = cb; })` without deps.
-- **Tightened `TEST_FILES` matching:** Removed the broad `**/tests/**` directory glob so production modules in a folder named `tests/` cannot lose production rules; matches `**/*.{test,spec}.*`, `**/__tests__/**`, `**/test-utils/**`, and `**/e2e/**`.
+- **Balanced `TEST_FILES` matching:** Matches `**/*.{test,spec}.*`, `**/__tests__/**`, `**/tests/**`, `**/test-utils/**`, and `**/e2e/**` so both co-located tests and dedicated `tests/` folders work seamlessly with `paths.tests` validation.
 - **Tsconfig presets:** Added `"allowImportingTsExtensions": true` to `base.json`, `"isolatedModules": true` to `browser.json` and `tanstack-start.json`, and removed hardcoded `"types": ["./worker-configuration.d.ts"]` from `workers.json`.
 - **Peer range:** Updated `peerDependencies.tsrs` to `>=7.1.0 <8`.
 - Enabled `unicorn/no-abusive-eslint-disable`, Stylelint `report*Disables`, `html-validate` `no-unused-disable`, and `@effect/tsgo` `globalFetchInEffect` + `unstableApiUsage`.

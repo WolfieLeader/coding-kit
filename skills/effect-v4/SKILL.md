@@ -13,10 +13,10 @@ Use Effect 4 as the **backend orchestration and typed-error runtime** — NOT as
 | Layer | Standard Tool | Role of Effect 4 |
 | --- | --- | --- |
 | UI & routing | React 19 + TanStack Start + TanStack Query | None (plain React + Query hooks) |
-| Boundary validation | Zod 4 | Parse at HTTP/queue/env edges, return typed domain values |
-| Database & SQL | Drizzle ORM (PostgreSQL 18 / SQLite) | Wrap Drizzle queries inside `Effect.tryPromise` with typed `Data.TaggedError` |
-| HTTP server | Hono | Run `Effect.runPromiseExit` **once** at the route boundary (`templates/setups/hono-service.ts`) |
-| Domain orchestration | **Effect 4** | Typed errors, retries, timeouts, scoped resources, structured concurrency, DI (`Layer`) |
+| Boundary validation | Zod 4.6+ (`.validate()`, `z.compile()` on Node) | Parse at HTTP/queue/env edges, return typed domain values (`z.compile()` uses `new Function()`, so use it only on Node/build-time, never Cloudflare Workers without `unsafe-eval`) |
+| Database & SQL | Drizzle ORM `1.0.0-rc.6` (PG 18/19, D1, SQLite/Turso) | Wrap Drizzle queries inside `Effect.tryPromise` with typed `Data.TaggedError` |
+| HTTP server | Hono 5 | Run `Effect.runPromiseExit` **once** at the route boundary (`templates/setups/hono-service.ts`) |
+| Domain orchestration | **Effect 4** | Typed errors, `.pipe()` flat pipelines, `Effect.all({ ... })` keyed concurrency, retries, timeouts, scoped resources, DI (`Layer`) |
 | Outbound HTTP | Effect `HttpClient` or hardened `fetch` (`templates/ts/http-client.ts`) | Per-attempt `AbortSignal.timeout`, `redirect: "manual"`, correlation IDs |
 
 ## Branch Chooser (Read Only What You Need)
@@ -27,7 +27,9 @@ Use Effect 4 as the **backend orchestration and typed-error runtime** — NOT as
 ## Non-Negotiable Invariants (Enforced by `coding-kit` + `@effect/tsgo`)
 
 1. **Always type the error channel:** use `Data.TaggedError("Name")<{ ... }>` — never `Effect.fail(new Error(...))`, never plain strings, and never `Effect.promise` for I/O that can reject.
-2. **Never `throw` inside `Effect.gen` or callbacks:** return `yield* Effect.fail(...)` or wrap throwing sync/async calls in `Effect.try` / `Effect.tryPromise`.
-3. **Never discard an Effect inside `Effect.gen`:** every Effect statement must be `yield*`ed or returned; never `return Effect.fail(...)` inside `Effect.gen` (use `return yield*`).
-4. **Run once at the edge:** `Effect.runPromise` / `Effect.runPromiseExit` belongs only in entrypoints (Hono middleware, queue consumers, CLI `main`, tests) — never nested inside another `Effect.gen` or service method.
-5. **Preserve structured logging:** pass plain objects through `redactLogData` (`templates/ts/effect-logger.ts`) so secrets never reach `Effect.log*`.
+2. **Wrap every unsafe throwing call in `Effect.try` / `Effect.tryPromise`:** never `throw` inside `Effect.gen` or callbacks; wrap `JSON.parse`, `new URL`, `decodeURIComponent`, crypto/codec calls, and SDK/DB I/O with `Effect.try({ try: ..., catch: ... })` or `Effect.tryPromise({ try: ..., catch: ... })` (`coding-kit/no-unguarded-throwing-builtin`).
+3. **Flatten nested transformations with `.pipe()` / `pipe(...)`:** avoid deeply nested `Effect.map(Effect.flatMap(...))` pyramids; chain linear stages with `.pipe(...)` (`coding-kit/effect-pipe`).
+4. **Use keyed concurrency instead of fragile tuple destructuring:** inside Effect, use `Effect.all({ user, billing }, { concurrency: "unbounded" })` (with structured cancellation & typed error union); outside Effect in TypeScript 7.1 (`esnext`), prefer `Promise.allKeyed({ ... })` / `Promise.allSettledKeyed({ ... })`.
+5. **Never discard an Effect inside `Effect.gen`:** every Effect statement must be `yield*`ed or returned; never `return Effect.fail(...)` inside `Effect.gen` (use `return yield*`).
+6. **Run once at the edge:** `Effect.runPromise` / `Effect.runPromiseExit` belongs only in entrypoints (Hono middleware, queue consumers, CLI `main`, tests) — never nested inside another `Effect.gen` or service method.
+7. **Preserve structured logging:** pass plain objects through `redactLogData` (`templates/ts/effect-logger.ts`) so secrets never reach `Effect.log*`.

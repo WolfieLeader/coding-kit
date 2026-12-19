@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+/**
+ * Copy-and-adapt npm library tarball smoke & Node.js floor check.
+ *
+ * Packs the workspace package with `pnpm pack`, extracts the exact tarball into a clean temporary
+ * directory outside the workspace (for packages with runtime `dependencies`, replace `tar -xzf`
+ * with `npm install --offline <tgz>` or a registry install), imports every public ESM export, and
+ * verifies the running Node.js version satisfies the declared `engines.node` floor.
+ *
+ * Usage: node templates/library/smoke-and-floor.ts <package-dir> <export-name> [...]
+ */
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+interface PackageJson {
+  readonly name: string;
+  readonly version: string;
+  readonly type?: string;
+  readonly engines?: { readonly node?: string };
+}
+
+function parseSemverTuple(raw: string): readonly [number, number, number] | undefined {
+  const match = /(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(raw);
+  if (match === null) return undefined;
+  return [Number(match[1]), Number(match[2] ?? "0"), Number(match[3] ?? "0")];
+}
+
+function assertNodeFloor(pkgName: string, enginesNode: string): void {
+  const floor = parseSemverTuple(enginesNode);
+  const current = parseSemverTuple(process.versions.node);
+  if (floor === undefined || current === undefined) {
+    throw new Error(`${pkgName}: unable to parse engines.node "${enginesNode}" against Node ${process.versions.node}.`);
+  }
+  const [fMaj, fMin, fPat] = floor;
+  const [cMaj, cMin, cPat] = current;
+  const below = cMaj < fMaj || (cMaj === fMaj && (cMin < fMin || (cMin === fMin && cPat < fPat)));
+  if (below) {
+    throw new Error(
+      `${pkgName}: running Node ${process.versions.node} is below declared engines.node floor "${enginesNode}".`,
+    );
+  }
+}
+
+function main(): void {
+  const [pkgDirArg, ...requiredExports] = process.argv.slice(2);
+  if (pkgDirArg === undefined) {
+    console.error("Usage: node smoke-and-floor.ts <package-dir> [exportName...]");
+    process.exit(2);
+  }
+
+  const pkgDir = resolve(pkgDirArg);
+  const pkg = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")) as PackageJson;
+  if (pkg.type !== "module") {
+    throw new Error(`${pkg.name}: package.json must declare "type": "module" (ESM-only).`);
+  }
+  if (pkg.engines?.node === undefined || pkg.engines.node.trim().length === 0) {
+    throw new Error(`${pkg.name}: package.json must declare an explicit "engines.node" floor.`);
+  }
+  assertNodeFloor(pkg.name, pkg.engines.node);
+
+  const sandbox = mkdtempSync(join(tmpdir(), "pkg-tarball-smoke-"));
+  try {
+    const packDir = join(sandbox, "pack");
+    mkdirSync(packDir, { recursive: true });
+
+    const packedLine = execFileSync("pnpm", ["pack", "--pack-destination", packDir], {
+      cwd: pkgDir,
+      encoding: "utf8",
+    })
+      .trim()
+      .split("\n")
+      .pop();
+
+    if (packedLine === undefined || packedLine.length === 0) {
+      throw new Error("pnpm pack did not output a tarball path.");
+    }
+
+    const tgzPath = packedLine.startsWith("/") ? packedLine : join(packDir, packedLine);
+    const installedDir = join(sandbox, "node_modules", pkg.name);
+    mkdirSync(installedDir, { recursive: true });
+    execFileSync("tar", ["-xzf", tgzPath, "--strip-components=1", "-C", installedDir]);
+
+    writeFileSync(
+      join(sandbox, "package.json"),
+      JSON.stringify({ name: "smoke-consumer", private: true, type: "module" }, null, 2),
+    );
+
+    const checkScript = [
+      `const mod = await import(${JSON.stringify(pkg.name)});`,
+      `const required = ${JSON.stringify(requiredExports)};`,
+      `const missing = required.filter((name) => !(name in mod));`,
+      `if (missing.length > 0) { console.error("Missing exports:", missing); process.exit(1); }`,
+      `console.log("PASS tarball smoke:", ${JSON.stringify(pkg.name)}, "exports:", Object.keys(mod).length);`,
+    ].join("\n");
+
+    execFileSync(process.execPath, ["--input-type=module", "-e", checkScript], {
+      cwd: sandbox,
+      stdio: "inherit",
+    });
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+}
+
+main();

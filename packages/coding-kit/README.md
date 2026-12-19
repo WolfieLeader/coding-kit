@@ -190,7 +190,7 @@ Example monorepo layout (either per-package configs or one root config with `sco
 | `coding-kit/no-real-time-wait-in-tests` | Tests only | Refuse `setTimeout`, `waitForTimeout`, and Playwright `waitUntil: "networkidle"` in tests |
 | `coding-kit/no-leaky-test-globals` | Tests only | Refuse direct `process.env`/`globalThis`/`window` mutation in tests; use `vi.stubEnv`/`vi.stubGlobal` |
 | `coding-kit/slow-test-reason` | Tests only | Require a >=10-char reason on `test.slow()` and disallow undocumented `test.setTimeout()` |
-| `coding-kit/env-only-in-config` | Backend | Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` reads to the config module |
+| `coding-kit/env-only-in-config` | Backend (prod) | Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` / Workers `c.env.*_SECRET` reads to the config module |
 | `coding-kit/drizzle-no-outer-db-in-tx` | Backend | Refuse calling outer `db` inside `db.transaction((tx) => ...)` callbacks instead of `tx` |
 | `coding-kit/drizzle-write-needs-where` | Backend | Require `.where(...)` on Drizzle `update` and `delete` chains |
 | `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates |
@@ -212,10 +212,22 @@ Example monorepo layout (either per-package configs or one root config with `sco
 | `coding-kit/no-weak-crypto` | Always | Refuse MD5/SHA-1 hashes, ECB/DES/RC4 ciphers, `createCipher`, and static/zero IVs |
 | `coding-kit/require-secure-cookie-flags` | Backend (prod) | Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers and `setCookie()` calls (allows CSRF double-submit with `secure: true` + `sameSite`) |
 | `coding-kit/no-sensitive-output` | Backend (prod) | Refuse emitting whole `env`, whole `req`, env secrets, error internals in HTTP responses, or credentials |
-| `coding-kit/use-tanstack-query-stable-client` | Opt-in (React) | Refuse `new QueryClient()` inside React component render bodies |
-| `coding-kit/no-tanstack-query-void-query-fn` | Opt-in (React) | Refuse TanStack Query `queryFn` callbacks returning `undefined` |
+| `coding-kit/use-tanstack-query-stable-client` | React (prod) | Refuse `new QueryClient()` inside React component render bodies |
+| `coding-kit/no-tanstack-query-void-query-fn` | React (prod) | Refuse TanStack Query `queryFn` callbacks returning `undefined` |
+| `coding-kit/react-no-leaked-render` | React (prod) | Refuse potentially numeric `{count && <Comp />}` / `{items.length && <Comp />}` expressions that leak `0` into HTML |
 | `coding-kit/throw-route-answers` | TanStack Start (prod) | Catch discarded `notFound()` / `redirect()` calls (opt-in `{ requireThrow: true }` enforces `throw` over `return`) |
+| `coding-kit/create-route-property-order` | TanStack Start (prod) | Enforce TanStack Router route option order (`params` -> `validateSearch` -> `beforeLoad` -> `loaderDeps` -> `loader`) without ESLint |
+| `coding-kit/tanstack-start-server-fn-validator` | TanStack Start (prod) | Require `.validator(...)` on `createServerFn` reading `data` and flag removed pre-1.0 `.inputValidator(...)` |
 | `coding-kit/design-system-footguns` | Web App (prod) | Refuse `transition-all`, `h-screen`/`min-h-screen`, `overflow-x-hidden` (opt-in RTL & z-index) |
+| `coding-kit/require-image-dimensions` | Web App (prod) | Require `width`/`height` or `aspect-*`/`size-*` on `<img>` and forbid `loading="lazy"` + `fetchPriority="high"` |
+| `coding-kit/require-readable-spacing` | Always (autofix) | Require blank lines after imports and around major declarations while keeping consecutive single-line constants/types grouped |
+| `coding-kit/no-boolean-sort-comparator` | Always | Refuse `.sort()`/`.toSorted()` comparators returning boolean comparisons (`a > b`) |
+| `coding-kit/no-identical-branches` | Always | Refuse `if`/`else` and ternary expressions with identical branches |
+| `coding-kit/prefer-zod-validate` | Prod only | Prefer Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success` and flag deprecated Zod v3 helpers |
+| `coding-kit/no-mocked-api-in-journeys` | Tests only (E2E) | Refuse `page.route()`/`context.route()` mocking first-party API endpoints in E2E journey tests |
+| `coding-kit/drizzle-no-legacy-v0-api` | Backend | Flag removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`) |
+| `coding-kit/hono-security-and-rpc` | Backend (prod) | Block `cors({ origin: "*", credentials: true })`, `onError` missing `HTTPException`, and removed Hono v4 adapters |
+| `coding-kit/effect-no-legacy-v3` | Always (Effect files) | Flag `ServiceMap.Service`, `Context.Tag`, `Effect.Tag`, `Cause.failureOption`, and `Effect.catchAll` in Effect v4 |
 | `coding-kit/no-redacted-value` | Opt-in (Effect) | Restrict `Redacted.value()` / `makeEquivalence()` to configured `allowPaths` adapters |
 | `coding-kit/no-append-only-writes` | Opt-in (Drizzle) | Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables |
 | `coding-kit/database-clock` | Opt-in (Drizzle) | Refuse app `new Date()`, tx-start `now()`, and non-creation `.defaultNow()` on DB writes |
@@ -226,16 +238,20 @@ Example monorepo layout (either per-package configs or one root config with `sco
 | `coding-kit/no-raw-colors` | Opt-in (Design System) | Refuse raw Tailwind palette colors and hex/rgb/hsl/oklch values in favor of semantic tokens |
 | `coding-kit/no-arbitrary-values` | Opt-in (Design System) | Refuse arbitrary Tailwind bracket values (`w-[347px]`) while permitting `var(--*)`/`--spacing()` |
 | `coding-kit/require-openapi-routes` | Opt-in (Hono OpenAPI) | Require `createRoute()` + `c.req.valid()` + `request.body.required: true` on Hono OpenAPI routes |
+| `coding-kit/zod-schema-name` | Opt-in (Zod) | Enforce `zPascalCase` naming on Zod schema declarations |
+| `coding-kit/prefer-lookup-object` | Opt-in (Style) | Suggest replacing long repetitive literal-mapping `if`/`switch` chains with a `const` lookup table |
+| `coding-kit/require-route-security-test` | Opt-in (Security) | Require a matching `.security.test.ts` file for every route module under a configured `routesDir` |
 
 Opt-in architectural boundary helpers exported from `"coding-kit"`:
 
 ```ts
-import { boundaries, defineCodingKitConfig, domainPurity } from "coding-kit";
+import { boundaries, coreOnlyImports, defineCodingKitConfig, domainPurity } from "coding-kit";
 
 export default defineCodingKitConfig({
   layers: ["node", "effect", "service"],
   overrides: [
     domainPurity({ files: ["src/domain/**/*.ts"], extraBannedImports: ["^drizzle-orm"] }),
+    coreOnlyImports({ files: ["src/**/*.ts"], excludeFiles: ["src/core/**"] }),
     ...boundaries([{ files: ["src/features/billing/**/*.ts"], disallow: ["^\\.\\./auth/internal/"] }]),
   ],
 });

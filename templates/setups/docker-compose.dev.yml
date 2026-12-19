@@ -1,10 +1,10 @@
-# Local development data stores: PostgreSQL 18 + Valkey 9.2 (BSD-3-Clause).
+# Local development data stores: PostgreSQL 19 + Valkey 9.2 (BSD-3-Clause), both in UTC.
 # Bind to 127.0.0.1 only so dev databases are never exposed on the LAN.
-# Note: When moving to PostgreSQL 19 once managed providers GA, swap `postgres:18-alpine` -> `postgres:19-alpine`.
+# Note: If your managed provider is still on PostgreSQL 18, pin `postgres:18-alpine`.
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: dev-only-password
@@ -23,6 +23,8 @@ services:
 
   valkey:
     image: valkey/valkey:9-alpine
+    environment:
+      TZ: UTC
     # Use `allkeys-lru` for pure caching; switch to `noeviction` if running BullMQ on this instance.
     command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     ports:
