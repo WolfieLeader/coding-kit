@@ -90,7 +90,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "go -C \"$CLAUDE_PROJECT_DIR\" tool agent-guard --grep-skips-ignored",
+            "command": "go -C \"$CLAUDE_PROJECT_DIR/guard\" tool agent-guard --grep-skips-ignored",
             "timeout": 10,
             "onFailure": "block"
           }
@@ -103,7 +103,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "go -C \"$CLAUDE_PROJECT_DIR\" tool agent-guard --grep-skips-ignored",
+            "command": "go -C \"$CLAUDE_PROJECT_DIR/guard\" tool agent-guard --grep-skips-ignored",
             "timeout": 10,
             "onFailure": "block"
           }

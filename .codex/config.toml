@@ -1,12 +1,12 @@
-# The guard checks shell commands. Codex has no onFailure: a hook that
-# fails or times out lets the command run.
+# The guard checks shell commands. Fail closed (exit 2) if git or go cannot
+# start the guard so a broken hook never lets commands pass silently.
 [[hooks.PreToolUse]]
 matcher = "^Bash$"
 
 [[hooks.PreToolUse.hooks]]
 type = "command"
-command = "go tool agent-guard"
-timeout = 10
+command = 'go -C "$(git rev-parse --show-toplevel)/guard" tool agent-guard; s=$?; case $s in 0|2) exit $s;; esac; echo "agent-guard [guard]: hook failed to run (exit $s)" >&2; exit 2'
+timeout = 60
 
 [mcp_servers.gopls]
 command = "go"

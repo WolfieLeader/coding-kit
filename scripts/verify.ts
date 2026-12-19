@@ -13,8 +13,27 @@ const args = new Set(process.argv.slice(2));
 const full = args.has("--full");
 const quiet = args.has("--quiet");
 
+function cleanGitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const res = spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" });
+  if (res.status === 0) {
+    for (const key of res.stdout.split("\n").map((s) => s.trim()).filter(Boolean)) {
+      delete env[key];
+    }
+  } else {
+    delete env["GIT_DIR"];
+    delete env["GIT_WORK_TREE"];
+    delete env["GIT_INDEX_FILE"];
+    delete env["GIT_COMMON_DIR"];
+  }
+  env["GOWORK"] = "off";
+  return env;
+}
+
+const STEP_ENV = cleanGitEnv();
+
 function gitLines(gitArgs: readonly string[]): string[] {
-  const res = spawnSync("git", gitArgs, { encoding: "utf8" });
+  const res = spawnSync("git", gitArgs, { encoding: "utf8", env: STEP_ENV });
   if (res.status !== 0) {
     return [];
   }
@@ -35,7 +54,7 @@ function changedFiles(): string[] {
 }
 
 function commandExists(name: string): boolean {
-  const res = spawnSync("sh", ["-c", `command -v "$1" >/dev/null 2>&1`, "_", name]);
+  const res = spawnSync("sh", ["-c", `command -v "$1" >/dev/null 2>&1`, "_", name], { env: STEP_ENV });
   return res.status === 0;
 }
 
@@ -47,6 +66,7 @@ function runStep(step: Step): boolean {
 
   const res = spawnSync(step.program, step.args, {
     cwd: step.cwd ?? process.cwd(),
+    env: STEP_ENV,
     encoding: "utf8",
     stdio: "pipe",
   });
@@ -155,6 +175,14 @@ if (matches(/^\.github\/workflows\//)) {
       args: ["kits/github-actions/scripts/check-pin-parity.ts", ".github"],
     },
   );
+}
+
+if (existsSync("scripts/check-hooks.ts") && matches(/^(?:\.claude\/|\.codex\/|guard\/|scripts\/check-hooks\.ts$)/)) {
+  steps.push({
+    name: "agent hook parity",
+    program: "node",
+    args: ["scripts/check-hooks.ts"],
+  });
 }
 
 if (existsSync("scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|scripts\/check-skills\.ts$)/)) {
