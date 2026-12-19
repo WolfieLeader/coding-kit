@@ -673,6 +673,15 @@ function buildConfigForLayers(
       throw new Error("coding-kit: every scope in `scopes` requires at least one file glob pattern in `files`.");
     }
     const scopeLayers = scope.layers.map((l) => normalizeKitLayer(l));
+    if (scope.rules !== undefined) {
+      for (const [key, value] of Object.entries(scope.rules)) {
+        if (value !== undefined && changesKitRule(key, value)) {
+          throw new Error(
+            `coding-kit: a scope \`rules\` entry changes ${key}, which the root kit sets. Use override({ files, rules, reason }) so the change says why.`,
+          );
+        }
+      }
+    }
     const scopeCfg = buildConfigForLayers(scopeLayers, {
       isBaseIncluded: false,
       ...(options.pluginSpecifier !== undefined ? { pluginSpecifier: options.pluginSpecifier } : {}),
@@ -690,9 +699,33 @@ function buildConfigForLayers(
       addIgnore(ign);
     }
 
+    // Oxlint overrides replace (not merge) rule options; merge root + scope bans so scoped
+    // files never silently lose base/global-pick import, global, or property bans.
+    const scopeRules: DummyRuleMap = { ...scopeCfg.rules };
+    const scopeDecisionLayers: DecisionLayerName[] = [];
+    for (const layer of scopeLayers) {
+      const decisionLayer = normalizeDecisionLayer(layer);
+      if (decisionLayer !== undefined) {
+        scopeDecisionLayers.push(decisionLayer);
+      }
+    }
+    const mergedScopeBans = collectBans(
+      [...new Set<DecisionLayerName>([...decisionLayers, ...scopeDecisionLayers])],
+      options.isBaseIncluded,
+    );
+    if (RULE_IMPORTS in scopeRules) {
+      scopeRules[RULE_IMPORTS] = buildImportBanRuleValue(mergedScopeBans);
+    }
+    if (RULE_GLOBALS in scopeRules) {
+      scopeRules[RULE_GLOBALS] = buildGlobalBanRuleValue(mergedScopeBans);
+    }
+    if (RULE_PROPERTIES in scopeRules) {
+      scopeRules[RULE_PROPERTIES] = buildPropertyBanRuleValue(mergedScopeBans);
+    }
+
     const scopeEntry: OxlintOverride = {
       files: [...scope.files],
-      rules: scopeCfg.rules ?? {},
+      rules: scopeRules,
     };
     if (scope.excludeFiles !== undefined && scope.excludeFiles.length > 0) {
       scopeEntry.excludeFiles = [...scope.excludeFiles];

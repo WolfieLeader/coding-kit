@@ -38,7 +38,7 @@ const STRICT_TSCONFIG_KEY_PATTERN = STRICT_TSCONFIG_KEYS.join("|");
 
 const WEAKENED_ADDED_CONFIG_RE = new RegExp(
   `"(?:${STRICT_TSCONFIG_KEY_PATTERN})"\\s*:\\s*false\\b|` +
-    `["'][^"'\\n]+["']\\s*:\\s*(?:["'](?:off|warn|allow)["']|\\[\\s*["'](?:off|warn|allow)["']|\\[\\s*[01]\\b|[01](?:\\s*[,}])\\b)|` +
+    `["'][^"'\\n]+["']\\s*:\\s*(?:["'](?:off|warn|allow)["']|\\[\\s*["'](?:off|warn|allow)["']|\\[\\s*[01]\\b|[01]\\b(?:\\s*(?:[,}]|$)))|` +
     `\\bignorePatterns\\b\\s*:`,
 );
 
@@ -56,13 +56,44 @@ function parseDiffPath(headerLine: string): string {
   return plain?.[2] ?? "";
 }
 
-/** Strip line and block comments on a single diff line so comments citing `test.skip(` do not false-positive. */
+/** Strip comments on a single diff line while preserving quoted string literals (e.g. `https://`). */
 function stripInlineComments(line: string): string {
   const trimmed = line.trim();
   if (trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*")) {
     return "";
   }
-  return line.replace(/\/\*.*?\*\//g, "").replace(/\/\/.*$/, "");
+  let out = "";
+  let quote: string | undefined;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i] ?? "";
+    const next = line[i + 1] ?? "";
+    if (quote !== undefined) {
+      out += ch;
+      if (ch === "\\" && i + 1 < line.length) {
+        out += next;
+        i += 1;
+      } else if (ch === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      quote = ch;
+      out += ch;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      break;
+    }
+    if (ch === "/" && next === "*") {
+      const end = line.indexOf("*/", i + 2);
+      if (end === -1) break;
+      i = end + 1;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
 }
 
 function countAssertions(line: string): number {

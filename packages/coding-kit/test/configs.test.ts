@@ -282,25 +282,64 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(testOv?.rules?.["coding-kit/no-tls-verify-off"]).toBeUndefined();
     expect(TEST_FILES.some((g) => g.includes("{test,tests"))).toBe(false);
 
-    // TanStack Start scope allows throwing Redirect and NotFoundError without contradicting only-throw-error.
+    // TanStack Start scope allows throwing Redirect and NotFoundError without contradicting only-throw-error,
+    // AND preserves root base/global-pick import bans (such as `axios` / `moment`) when emitting scope bans.
     const webScope = config.overrides?.find(
       (ov) => JSON.stringify(ov.files) === JSON.stringify(["apps/web/**/*.{ts,tsx}"]),
     );
     expect(JSON.stringify(webScope?.rules?.["typescript/only-throw-error"])).toContain("@tanstack/router-core");
+    const webImportsJson = JSON.stringify(webScope?.rules?.["eslint/no-restricted-imports"]);
+    expect(webImportsJson).toContain('"name":"axios"');
+    expect(webImportsJson).toContain('"name":"moment"');
 
-    // checkEffectiveConfig passes on defineCodingKitConfig output and fails on unreasoned override or root disable.
+    // scope.rules must not bypass K4 by weakening root/locked kit rules.
+    expect(() =>
+      defineCodingKitConfig({
+        layers: ["effect"],
+        scopes: [
+          {
+            files: ["apps/web/**"],
+            layers: ["react"],
+            rules: { "coding-kit/no-shell-exec": "off" },
+          },
+        ],
+      }),
+    ).toThrow(/scope `rules` entry changes coding-kit\/no-shell-exec/);
+
+    // checkEffectiveConfig passes on defineCodingKitConfig output, fails closed on `{}` or missing rules,
+    // and rejects spoofed test globs like `{src/**,e2e}` or `**/e2e/../**`.
     const okResult = checkEffectiveConfig(JSON.parse(JSON.stringify(config)));
     expect(okResult.ok, okResult.violations.join("\n")).toBe(true);
     expect(okResult.exceptionCount).toBe(3);
 
+    expect(checkEffectiveConfig({}).ok).toBe(false);
+    expect(
+      checkEffectiveConfig({
+        options: { typeAware: true, denyWarnings: true, reportUnusedDisableDirectives: "deny" },
+        rules: {},
+      }).ok,
+    ).toBe(false);
+
     const tampered = JSON.parse(JSON.stringify(config)) as Record<string, unknown>;
-    (tampered["overrides"] as unknown[]).push({
-      files: ["src/**"],
-      rules: { "coding-kit/no-shell-exec": "off" },
-    });
+    (tampered["overrides"] as unknown[]).push(
+      {
+        files: ["src/**"],
+        rules: { "coding-kit/no-shell-exec": "off" },
+      },
+      {
+        files: ["{src/**,e2e}"],
+        rules: { "coding-kit/no-raw-sql-sinks": "off" },
+      },
+      {
+        files: ["**/e2e/../**"],
+        rules: { "coding-kit/no-sensitive-output": "off" },
+      },
+    );
     const badResult = checkEffectiveConfig(tampered);
     expect(badResult.ok).toBe(false);
     expect(badResult.violations.some((v) => v.includes("coding-kit/no-shell-exec"))).toBe(true);
+    expect(badResult.violations.some((v) => v.includes("coding-kit/no-raw-sql-sinks"))).toBe(true);
+    expect(badResult.violations.some((v) => v.includes("coding-kit/no-sensitive-output"))).toBe(true);
   });
 
   it("composes browser + react + tanstackStart + webApp + regexp layers cleanly", () => {

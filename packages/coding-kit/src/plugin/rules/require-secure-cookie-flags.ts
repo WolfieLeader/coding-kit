@@ -6,6 +6,8 @@ import {
   getStringValue,
   isAstNode,
   resolveConstExpr,
+  resolveStaticBoolean,
+  resolveStaticString,
   unwrapExpression,
   type AstNode,
   type RuleContext,
@@ -15,12 +17,12 @@ import {
 const COOKIE_SETTERS = new Set(["setCookie", "setSignedCookie", "cookie"]);
 const HEADER_SETTERS = new Set(["set", "append", "header", "setHeader"]);
 
-function isInvalidSameSite(node: AstNode | null | undefined): boolean {
-  const target = unwrapExpression(node);
-  if (target === undefined) return false;
-  if (target.type === "Literal" && target.value === false) return true;
-  if (target.type === "Literal" && typeof target.value === "string") {
-    const lower = target.value.trim().toLowerCase();
+function isInvalidSameSite(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const boolVal = resolveStaticBoolean(node, context);
+  if (boolVal === false) return true;
+  const strVal = resolveStaticString(node, context);
+  if (strVal !== undefined) {
+    const lower = strVal.trim().toLowerCase();
     return lower !== "lax" && lower !== "strict" && lower !== "none";
   }
   return false;
@@ -36,14 +38,17 @@ function missingCookieFlagsFromObject(optionsNode: AstNode | undefined, context:
   const secure = getObjectProperty(obj, "secure");
   const sameSite = getObjectProperty(obj, "sameSite");
 
-  const explicitHttpOnlyFalse =
-    httpOnly !== undefined && isAstNode(httpOnly.value) && isLiteralBooleanFalse(httpOnly.value);
-  const explicitSecureTrue = secure !== undefined && isAstNode(secure.value) && isLiteralBooleanTrue(secure.value);
-  const explicitSecureFalse = secure !== undefined && isAstNode(secure.value) && isLiteralBooleanFalse(secure.value);
+  const httpOnlyBool =
+    httpOnly !== undefined && isAstNode(httpOnly.value) ? resolveStaticBoolean(httpOnly.value, context) : undefined;
+  const secureBool =
+    secure !== undefined && isAstNode(secure.value) ? resolveStaticBoolean(secure.value, context) : undefined;
+  const explicitHttpOnlyFalse = httpOnlyBool === false;
+  const explicitSecureTrue = secureBool === true;
+  const explicitSecureFalse = secureBool === false;
   const explicitSameSiteInvalid =
-    sameSite !== undefined && isAstNode(sameSite.value) && isInvalidSameSite(sameSite.value);
+    sameSite !== undefined && isAstNode(sameSite.value) && isInvalidSameSite(sameSite.value, context);
   const explicitSameSiteSafe =
-    sameSite !== undefined && isAstNode(sameSite.value) && isExplicitSameSiteSafe(sameSite.value);
+    sameSite !== undefined && isAstNode(sameSite.value) && isExplicitSameSiteSafe(sameSite.value, context);
 
   // Double-submit CSRF cookies intentionally set `httpOnly: false` while enforcing both
   // `secure: true` and `sameSite: "Lax" | "Strict"`.
@@ -61,15 +66,10 @@ function missingCookieFlagsFromObject(optionsNode: AstNode | undefined, context:
   return missing;
 }
 
-function isLiteralBooleanTrue(node: AstNode | null | undefined): boolean {
-  const target = unwrapExpression(node);
-  return target?.type === "Literal" && target.value === true;
-}
-
-function isExplicitSameSiteSafe(node: AstNode | null | undefined): boolean {
-  const target = unwrapExpression(node);
-  if (target?.type !== "Literal" || typeof target.value !== "string") return false;
-  const lower = target.value.trim().toLowerCase();
+function isExplicitSameSiteSafe(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const strVal = resolveStaticString(node, context);
+  if (strVal === undefined) return false;
+  const lower = strVal.trim().toLowerCase();
   return lower === "lax" || lower === "strict";
 }
 
@@ -83,11 +83,6 @@ function missingCookieFlagsFromHeaderValue(headerValue: string): string[] {
   if (!/;\s*secure(?:\s*;|\s*$)/.test(lower)) missing.push("Secure");
   if (!/;\s*samesite\s*=\s*(?:lax|strict|none)(?:\s*;|\s*$)/.test(lower)) missing.push("SameSite");
   return missing;
-}
-
-function isLiteralBooleanFalse(node: AstNode | null | undefined): boolean {
-  const target = unwrapExpression(node);
-  return target?.type === "Literal" && target.value === false;
 }
 
 function getHeaderStaticParts(node: AstNode | null | undefined): string | undefined {
@@ -199,6 +194,8 @@ export const requireSecureCookieFlags: RuleModule = {
 
         const fnName = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
         if (fnName !== undefined && COOKIE_SETTERS.has(fnName)) {
+          // 1-arg `req.cookie("sid")` is a getter (e.g. Hono), not a cookie setter.
+          if (fnName === "cookie" && args.length < 2) return;
           checkOptsObject(resolveCookieOptionsArg(fnName, args, context));
           return;
         }

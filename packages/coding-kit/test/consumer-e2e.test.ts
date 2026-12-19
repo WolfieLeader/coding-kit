@@ -155,6 +155,7 @@ describe("end-to-end consumer monorepo proof", () => {
             "../../node_modules/coding-kit/dist/tsconfig/library.json",
           ],
           compilerOptions: {
+            rootDir: "src",
             outDir: "dist",
             types: [],
           },
@@ -258,8 +259,8 @@ describe("end-to-end consumer monorepo proof", () => {
     expect(res.output).toContain("coding-kit(no-zoom-lock)");
   });
 
-  it("typechecks a library package extending coding-kit/tsconfig/{base,node,library}.json with tsrs", () => {
-    const res = runBin("tsrs", ["--noEmit", "-p", "tsconfig.json"], join(root, "packages", "lib"));
+  it("emits declarations for a library package extending coding-kit/tsconfig/{base,node,library}.json with tsrs (no TS5096)", () => {
+    const res = runBin("tsrs", ["-p", "tsconfig.json"], join(root, "packages", "lib"));
     expect(res.status, res.output).toBe(0);
   });
 

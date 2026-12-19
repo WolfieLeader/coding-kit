@@ -95,6 +95,13 @@ jobs:
             echo "::error::Unexpected package manifest: $pkg_name@$pkg_version."
             exit 1
           fi
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            tag_version="${GITHUB_REF_NAME#v}"
+            if [ "$tag_version" != "$pkg_version" ]; then
+              echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${pkg_version}."
+              exit 1
+            fi
+          fi
           if [ "$has_install_scripts" != "false" ]; then
             echo "::error::Refusing to publish $pkg_name@$pkg_version with lifecycle install scripts."
             exit 1

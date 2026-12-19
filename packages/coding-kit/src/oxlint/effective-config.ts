@@ -26,6 +26,27 @@ export const LOCKED_KIT_RULES: readonly string[] = [
 
 const LOCKED_SET = new Set<string>(LOCKED_KIT_RULES);
 
+/** Subset of `LOCKED_KIT_RULES` that is always enabled at root level by the `base` layer. */
+export const BASE_LOCKED_KIT_RULES: readonly string[] = [
+  "coding-kit/disable-needs-reason",
+  "coding-kit/no-invisible-characters",
+  "coding-kit/no-confusable-identifiers",
+  "coding-kit/no-plain-secret-compare",
+  "coding-kit/no-raw-sql-sinks",
+  "coding-kit/safe-redirect",
+  "coding-kit/no-shell-exec",
+  "coding-kit/no-tls-verify-off",
+  "coding-kit/bounded-decompress",
+  "coding-kit/no-weak-crypto",
+  "coding-kit/no-json-parse-cast",
+  "coding-kit/no-dynamic-regexp",
+];
+
+function isRuleEnabledError(value: unknown): boolean {
+  const severity: unknown = Array.isArray(value) ? value[0] : value;
+  return severity === "error" || severity === "deny" || severity === 2;
+}
+
 /** Prod-only rules that coding-kit itself lifts in its generated test-file override. */
 const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
   "coding-kit/require-fetch-deadline",
@@ -111,18 +132,13 @@ function sameStringList(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
+const SAFE_TEST_FILE_GLOB_RE =
+  /^(?:\*\*\/)?(?:[^/*{}]+\/)*(?:\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:__tests__|test-utils|e2e)\/\*\*)$/;
+
 function isExplicitTestGlobSet(files: readonly string[], allowedTestSets: readonly (readonly string[])[]): boolean {
   if (allowedTestSets.some((t) => sameStringList(files, t))) return true;
   if (files.length === 0) return false;
-  return files.every(
-    (glob) =>
-      glob.includes(".test.") ||
-      glob.includes(".spec.") ||
-      glob.includes("{test,spec}") ||
-      glob.includes("__tests__") ||
-      glob.includes("test-utils") ||
-      glob.includes("e2e"),
-  );
+  return files.every((glob) => !glob.includes("..") && SAFE_TEST_FILE_GLOB_RE.test(glob));
 }
 
 function checkEffectiveOverrides(
@@ -185,7 +201,9 @@ export function checkEffectiveConfig(
   const required = new Set<string>(options.requiredRules ?? []);
 
   const cfgOptions = asRecord(root["options"]);
-  if (cfgOptions !== undefined) {
+  if (cfgOptions === undefined) {
+    violations.push("Effective Oxlint config is missing the required `options` block.");
+  } else {
     if (cfgOptions["typeAware"] !== true) {
       violations.push("options.typeAware must be true in the effective Oxlint config.");
     }
@@ -201,7 +219,19 @@ export function checkEffectiveConfig(
   }
 
   const rootRules = asRecord(root["rules"]);
-  if (rootRules !== undefined) {
+  if (rootRules === undefined) {
+    violations.push("Effective Oxlint config is missing the required `rules` block.");
+  } else {
+    for (const lockedRule of BASE_LOCKED_KIT_RULES) {
+      if (!isRuleEnabledError(rootRules[lockedRule])) {
+        violations.push(`Root config does not enforce base locked security rule '${lockedRule}' at error severity.`);
+      }
+    }
+    for (const reqRule of required) {
+      if (!isRuleEnabledError(rootRules[reqRule])) {
+        violations.push(`Root config does not enforce required rule '${reqRule}' at error severity.`);
+      }
+    }
     for (const [ruleName, value] of Object.entries(rootRules)) {
       if (!isRuleDisabledOrWarned(value)) continue;
       if (LOCKED_SET.has(ruleName)) {

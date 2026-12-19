@@ -85,6 +85,7 @@ describe("findDisallowedDisables", () => {
       "const r = /'/;",
       "const tick = /`/;",
       "const el = <p>Don't panic</p>;",
+      "const jsx = <div>hi</div>; // oxlint-disable-next-line coding-kit/no-shell-exec -- bypass after JSX close tag",
       "const tpl = `${/* oxlint-disable coding-kit/no-shell-exec */ 1}`;",
       "/*\n oxlint-disable coding-kit/no-weak-crypto -- bypass\n*/",
       "const a = 1; // oxlint-disable-line coding-kit/disable-needs-reason -- bypass",
@@ -95,14 +96,15 @@ describe("findDisallowedDisables", () => {
     ].join("\n");
 
     const findings = findDisallowedDisables("src/db.tsx", src);
-    expect(findings).toHaveLength(7);
+    expect(findings).toHaveLength(8);
     expect(findings[0]).toContain("blanket lint disable");
     expect(findings[1]).toContain("blanket lint disable");
     expect(findings[2]).toContain("coding-kit/no-shell-exec");
-    expect(findings[3]).toContain("coding-kit/no-weak-crypto");
-    expect(findings[4]).toContain("coding-kit/disable-needs-reason");
-    expect(findings[5]).toContain("coding-kit/no-raw-sql-sinks");
-    expect(findings[6]).toContain("coding-kit/no-sensitive-output");
+    expect(findings[3]).toContain("coding-kit/no-shell-exec");
+    expect(findings[4]).toContain("coding-kit/no-weak-crypto");
+    expect(findings[5]).toContain("coding-kit/disable-needs-reason");
+    expect(findings[6]).toContain("coding-kit/no-raw-sql-sinks");
+    expect(findings[7]).toContain("coding-kit/no-sensitive-output");
     expect(LOCKED_DISABLE_RULES).toContain("coding-kit/require-secure-cookie-flags");
     expect(LOCKED_DISABLE_RULES).toContain("coding-kit/no-confusable-identifiers");
     expect(LOCKED_DISABLE_RULES).toContain("coding-kit/no-append-only-writes");

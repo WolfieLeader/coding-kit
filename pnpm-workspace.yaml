@@ -16,8 +16,6 @@ minimumReleaseAgeExclude:
   - "@tsrs/linux-x64-musl@7.1.0"
   - "@tsrs/win32-arm64@7.1.0"
   - "@tsrs/win32-x64@7.1.0"
-  # Verified release published 2026-12-18T02:52Z; remove after 2026-12-19T03:00Z.
-  - "tla-ts@0.0.22"
 trustPolicy: no-downgrade
 strictDepBuilds: true
 dangerouslyAllowAllBuilds: false

@@ -388,16 +388,21 @@ function isOnExitOnlyOnFailure(fnNode: AstNode | undefined, effectNames: Readonl
   return stmts.length === 1 && stmts[0]?.type === "ReturnStatement" && checkCond(stmts[0].argument);
 }
 
+const EFFECT_VITEST_METHODS = new Set(["effect", "live", "scoped", "scopedLive", "flakyTest", "layer", "prop"]);
+
 function isVitestCallback(fn: AstNode): boolean {
   const call = fn.parent;
   if (call?.type !== "CallExpression") return false;
   const callee = unwrapExpression(call.callee);
-  const root =
-    callee?.type === "Identifier"
-      ? getIdentifierName(callee)
-      : callee?.type === "MemberExpression"
-        ? getIdentifierName(unwrapExpression(callee.object))
-        : undefined;
+  if (callee?.type === "MemberExpression") {
+    const method = getMemberPropertyName(callee);
+    if (method !== undefined && EFFECT_VITEST_METHODS.has(method)) {
+      return false;
+    }
+    const root = getIdentifierName(unwrapExpression(callee.object));
+    return root !== undefined && VITEST_CALLERS.has(root);
+  }
+  const root = callee?.type === "Identifier" ? getIdentifierName(callee) : undefined;
   return root !== undefined && VITEST_CALLERS.has(root);
 }
 

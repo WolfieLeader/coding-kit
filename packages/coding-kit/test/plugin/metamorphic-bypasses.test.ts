@@ -168,12 +168,17 @@ tsTester.run(
   {
     valid: [
       'res.cookie("sid", val, { httpOnly: true, secure: true, sameSite: "lax" });',
+      'const sid = c.req.cookie("sid");',
       'const opts = { httpOnly: true, secure: true, sameSite: "strict" }; cookies().set("sid", val, opts);',
       'return new Response("ok", { headers: { "Set-Cookie": "sid=1; HttpOnly; Secure; SameSite=Lax" } });',
     ],
     invalid: [
       {
         code: 'res.cookie("sid", val, { httpOnly: true });',
+        errors: [{ messageId: "missingFlags" }],
+      },
+      {
+        code: 'const off = false; setCookie(c, "sid", val, { httpOnly: off, secure: !1, sameSite: "Lax" });',
         errors: [{ messageId: "missingFlags" }],
       },
       {
@@ -261,7 +266,15 @@ tsTester.run("env-only-in-config (import & Workers secret reads)", getRule("env-
   valid: ["const name = c.env.APP_NAME;", "const cfg = loadConfig();"],
   invalid: [
     {
-      code: 'import { env } from "node:process"; const key = env.API_KEY;',
+      code: 'import { env } from "node:process"; import { z } from "zod"; const key = env.API_KEY; void z;',
+      errors: [{ messageId: "envAccess" }, { messageId: "envAccess" }],
+    },
+    {
+      code: 'import proc from "node:process"; const key = proc.env.API_KEY;',
+      errors: [{ messageId: "envAccess" }],
+    },
+    {
+      code: 'const { env } = require("node:process"); const key = env.API_KEY;',
       errors: [{ messageId: "envAccess" }, { messageId: "envAccess" }],
     },
     {
@@ -458,6 +471,8 @@ tsTester.run("effect-error-channel (Effect.ignore, DB promise & cursor paginatio
   valid: [
     'import { Effect } from "effect"; export const prog = Effect.gen(function* () { let cursor: string | undefined = "a"; while (cursor !== undefined) { const page = yield* fetchPage(cursor); cursor = page.next; } });',
     'import { Effect } from "effect"; export const prog = eff.pipe(Effect.tapError(Effect.logError), Effect.ignore);',
+    'import { Effect } from "effect"; it.effect("runs effect natively", () => Effect.succeed(1));',
+    'import { Effect } from "effect"; it.live("runs live effect", () => Effect.gen(function* () { return 1; }));',
   ],
   invalid: [
     {

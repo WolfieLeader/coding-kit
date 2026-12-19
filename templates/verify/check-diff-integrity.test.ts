@@ -50,14 +50,18 @@ describe("auditDiffIntegrity", () => {
       "@@ -1,1 +1,1 @@",
       '+  "strictNullChecks": false,',
       "diff --git a/.oxlintrc.json b/.oxlintrc.json",
-      "@@ -1,1 +1,1 @@",
+      "@@ -1,1 +1,2 @@",
       '+  "no-eval": "allow",',
+      '+  "no-alert": 0,',
+      "diff --git a/src/url.test.ts b/src/url.test.ts",
+      "@@ -1,0 +1,1 @@",
+      '+  it.skip("https://example.com", () => {});',
     ].join("\n");
 
     const findings = auditDiffIntegrity(tricks);
-    expect(findings.filter((f) => f.kind === "skipped-test")).toHaveLength(3);
+    expect(findings.filter((f) => f.kind === "skipped-test")).toHaveLength(4);
     expect(findings.filter((f) => f.kind === "deleted-assertions")).toHaveLength(1);
-    expect(findings.filter((f) => f.kind === "weakened-config")).toHaveLength(2);
+    expect(findings.filter((f) => f.kind === "weakened-config")).toHaveLength(3);
 
     const jsonFindings = auditJsonConfigWeakening(
       "tsconfig.json",

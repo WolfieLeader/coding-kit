@@ -214,6 +214,7 @@ function extractComments(content: string): readonly ExtractedComment[] {
   let line = 1;
   let i = 0;
   let canStartRegex = true;
+  let prevNonWs = "";
   // Stack of open brace depths for active `${ ... }` template interpolations.
   const templateBraceDepths: number[] = [];
 
@@ -233,11 +234,13 @@ function extractComments(content: string): readonly ExtractedComment[] {
       if (cur === "`") {
         i += 1;
         canStartRegex = false;
+        prevNonWs = "`";
         return;
       }
       if (cur === "$" && content[i + 1] === "{") {
         templateBraceDepths.push(0);
         canStartRegex = true;
+        prevNonWs = "{";
         i += 2;
         return;
       }
@@ -339,8 +342,8 @@ function extractComments(content: string): readonly ExtractedComment[] {
     }
 
     // Regex literal: `/pattern/flags` cannot span an unescaped newline; track `[...]` classes
-    // so `/\`/` or `/[/"']/` never enters template or string scanning mode.
-    if (ch === "/" && canStartRegex && next !== "/" && next !== "*") {
+    // so `/\`/` or `/[/"']/` never enters template or string scanning mode, and ignore JSX `</`.
+    if (ch === "/" && canStartRegex && prevNonWs !== "<" && next !== "/" && next !== "*") {
       i += 1;
       let inCharClass = false;
       while (i < content.length) {
@@ -372,6 +375,7 @@ function extractComments(content: string): readonly ExtractedComment[] {
         i += 1;
       }
       canStartRegex = false;
+      prevNonWs = "/";
       continue;
     }
 
@@ -383,6 +387,7 @@ function extractComments(content: string): readonly ExtractedComment[] {
       }
       const word = content.slice(start, i);
       canStartRegex = REGEX_PRECEDING_KEYWORDS.has(word);
+      prevNonWs = word[word.length - 1] ?? "";
       continue;
     }
 
@@ -392,10 +397,12 @@ function extractComments(content: string): readonly ExtractedComment[] {
         i += 1;
       }
       canStartRegex = false;
+      prevNonWs = "0";
       continue;
     }
 
     canStartRegex = ch !== ")" && ch !== "]" && ch !== "}";
+    prevNonWs = ch ?? "";
     i += 1;
   }
 

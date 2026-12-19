@@ -89,21 +89,41 @@ export const envOnlyInConfig: RuleModule = {
     return {
       ImportDeclaration(node) {
         envTracker.onImportDeclaration(node);
-        for (const [local, exported] of envTracker.named) {
-          if (exported === "env") {
-            importedEnvNames.add(local);
-            context.report({ node, messageId: "envAccess", data: { source: "env" } });
+        const mod = unwrapExpression(node.source);
+        const modName = mod?.type === "Literal" && typeof mod.value === "string" ? mod.value : undefined;
+        if (modName === undefined || !ENV_IMPORT_MODULES.has(modName)) return;
+        for (const spec of node.specifiers ?? []) {
+          if (spec.type === "ImportSpecifier" && getPropertyName(spec.imported) === "env") {
+            const local = getIdentifierName(spec.local);
+            if (local !== undefined) importedEnvNames.add(local);
+            context.report({ node: spec, messageId: "envAccess", data: { source: `${modName}.env` } });
           }
         }
       },
+      TSImportEqualsDeclaration(node) {
+        envTracker.onImportEqualsDeclaration(node);
+      },
       VariableDeclarator(node) {
+        const beforeNamedSize = envTracker.named.size;
         envTracker.onVariableDeclarator(node);
+        if (envTracker.named.size > beforeNamedSize && node.id?.type === "ObjectPattern") {
+          for (const prop of node.id.properties ?? []) {
+            if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "env") {
+              const local = isAstNode(prop.value) ? getIdentifierName(prop.value) : undefined;
+              if (local !== undefined && envTracker.named.get(local) === "env") {
+                importedEnvNames.add(local);
+                context.report({ node: prop, messageId: "envAccess", data: { source: "env" } });
+              }
+            }
+          }
+        }
         // Catch `const { env } = process`
         const init = unwrapExpression(node.init);
         if (
           node.id?.type === "ObjectPattern" &&
           init !== undefined &&
-          ENV_HOSTS.some((host) => isGlobalOrBareIdentifier(init, host))
+          (ENV_HOSTS.some((host) => isGlobalOrBareIdentifier(init, host)) ||
+            (init.type === "Identifier" && envTracker.namespaces.has(getIdentifierName(init) ?? "")))
         ) {
           for (const prop of node.id.properties ?? []) {
             if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "env") {
@@ -128,6 +148,10 @@ export const envOnlyInConfig: RuleModule = {
         const objName = getIdentifierName(unwrapExpression(node.object));
         if (objName !== undefined && importedEnvNames.has(objName)) {
           context.report({ node, messageId: "envAccess", data: { source: objName } });
+          return;
+        }
+        if (objName !== undefined && envTracker.namespaces.has(objName) && getMemberPropertyName(node) === "env") {
+          context.report({ node, messageId: "envAccess", data: { source: `${objName}.env` } });
         }
       },
     };

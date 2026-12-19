@@ -13,9 +13,9 @@ let maxAcquires = 3;
 let w1Token = 0;
 let w2Token = 0;
 
-// Storage server tracks the highest fencing token it has accepted.
+// Storage server tracks the highest fencing token it has accepted and the token of the last write.
 let storageMaxToken = 0;
-let staleWritesAccepted = 0;
+let lastWriterToken = 0;
 let validWrites = 0;
 
 const getWorkerToken = (worker: Worker): number => (worker === "w1" ? w1Token : w2Token);
@@ -50,10 +50,8 @@ export const fencedWrite = (worker: Worker) => {
     setWorkerToken(worker, 0);
     return;
   }
-  // Storage accepts only tokens >= its high-water mark and advances storageMaxToken.
-  if (tok < currentToken && storageMaxToken === currentToken) {
-    staleWritesAccepted += 1;
-  }
+  // Storage accepts only tokens >= its high-water mark and records the writer token.
+  lastWriterToken = tok;
   storageMaxToken = tok;
   validWrites += 1;
 };
@@ -68,9 +66,8 @@ export const release = (worker: Worker) => {
   setWorkerToken(worker, 0);
 };
 
-export const noStaleWrites = () => staleWritesAccepted === 0;
-
-export const monotonicStorageToken = () => storageMaxToken >= 0 && storageMaxToken <= currentToken;
+export const storageMatchesLatestWriter = () =>
+  lastWriterToken === storageMaxToken && storageMaxToken >= 0 && storageMaxToken <= currentToken;
 
 export const activeLeaseMatchesToken = () =>
   leaseOwner === "none" ||

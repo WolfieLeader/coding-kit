@@ -16,7 +16,6 @@ let w2Token = 0;
 
 // Count of side effects (e.g. payment charges) committed atomically with `complete()`.
 let sideEffects = 0;
-let releasedByStaleWorker = 0;
 
 const workerToken = (worker: Worker): number => (worker === "w1" ? w1Token : w2Token);
 const setWorkerToken = (worker: Worker, token: number): void => {
@@ -50,8 +49,6 @@ export const workerCrashAndRelease = (worker: Worker) => {
   if (storeStatus === "leased" && storeToken === tok) {
     storeStatus = "none";
     leaseExpired = false;
-  } else if (storeStatus === "leased" && storeToken !== tok) {
-    // Stale worker cannot release a newer worker's lease.
   }
   setWorkerToken(worker, 0);
 };
@@ -72,4 +69,7 @@ export const atMostOnceSideEffect = () => sideEffects <= 1;
 
 export const completedMatchesSideEffect = () => (storeStatus === "completed") === (sideEffects === 1);
 
-export const staleWorkerNeverCorruptsLease = () => releasedByStaleWorker === 0;
+export const activeLeaseBelongsToCurrentHolder = () =>
+  storeStatus !== "leased" ||
+  leaseExpired ||
+  (storeToken === nextToken && (w1Token === storeToken || w2Token === storeToken));

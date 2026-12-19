@@ -214,11 +214,10 @@ export function resolveConstExpr(
     return current;
   }
 
-  const visited = new Set<string>();
+  const visitedDefs = new Set<AstNode>();
   for (let depth = 0; depth < maxDepth && current.type === "Identifier"; depth += 1) {
     const name = getIdentifierName(current);
-    if (name === undefined || visited.has(name)) break;
-    visited.add(name);
+    if (name === undefined) break;
 
     let scope = context.sourceCode.getScope(current);
     let foundInit: AstNode | undefined;
@@ -229,12 +228,14 @@ export function resolveConstExpr(
         const declParent = defNode?.parent;
         if (
           defNode?.type === "VariableDeclarator" &&
+          !visitedDefs.has(defNode) &&
           declParent?.type === "VariableDeclaration" &&
           declParent.kind === "const" &&
           defNode.id?.type === "Identifier" &&
           defNode.init !== null &&
           defNode.init !== undefined
         ) {
+          visitedDefs.add(defNode);
           foundInit = unwrapExpression(defNode.init);
         }
         break;
