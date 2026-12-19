@@ -52,6 +52,7 @@ One pick per job. What a pick replaces is banned, and the linter's message names
 | `default-http-client` | Send an HTTP request | an http.Client with a Timeout, passed in | `^http\.DefaultClient$` | http.DefaultClient has no timeout, and it is one variable shared by the whole process. | all | everywhere |  |
 | `local-time` | Time zones in a service or a library | time.UTC and t.UTC(), or a zone loaded by name with time.LoadLocation | `^time\.(Local\|Time\.Local)$` | The local zone is whatever the host is set to, so the same code gives different results on different machines. | service, library | everywhere |  |
 | `sleep-in-tests` | Wait in a test | testing/synctest (synctest.Sleep inside its bubble), or a wait on a channel with a deadline | `^time\.Sleep$` | A test that sleeps is slow when it passes and flaky when the machine is busy. | all | only in `_test\.go$` | ethereum-optimism/optimism, temporalio/temporal |
+| `env-only-in-config` | Read environment variables | a startup config struct loaded in main or a dedicated config package | `^os\.(Getenv\|LookupEnv)$` | Scattered os.Getenv calls create hidden runtime dependencies and prevent deterministic testing. | service, library | not in `(^\|/)main\.go$\|(^\|/)config/\|_test\.go$` |  |
 
 ## Choices
 

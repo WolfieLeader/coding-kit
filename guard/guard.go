@@ -61,6 +61,7 @@ const (
 	famSecrets = "secrets"
 	famRM      = "rm"
 	famOps     = "ops"
+	famProcess = "process"
 	famSelf    = "self-protection"
 	famParse   = "parse"
 	famGuard   = "guard"
@@ -143,9 +144,14 @@ type checker struct {
 	unrolled  int
 	err       error
 	// piped holds the statements whose standard input is a pipe, with the
-	// text an echo writes to it; feeds holds those that write to a pipe.
-	piped map[*syntax.Stmt]string
-	feeds map[*syntax.Stmt]bool
+	// text an echo writes to it; feeds holds those that write to a pipe;
+	// pidPiped holds statements whose pipeline upstream runs a PID search.
+	piped    map[*syntax.Stmt]string
+	feeds    map[*syntax.Stmt]bool
+	pidPiped map[*syntax.Stmt]bool
+	// inPidPipe is true while checking nested shell code (e.g. xargs sh -c 'kill {}')
+	// invoked with input from a PID search.
+	inPidPipe bool
 	// quiet reports that the output of the statement being walked goes to
 	// a pipe, a file, or a $( ) instead of the terminal; printing, that the
 	// words being walked are ones echo or printf prints there.
@@ -161,7 +167,7 @@ type checker struct {
 func newChecker(ctx context.Context, opts Options) *checker {
 	c := &checker{
 		home: opts.Home, start: opts.Cwd, grepSkips: opts.GrepSkipsIgnored, piped: map[*syntax.Stmt]string{},
-		feeds: map[*syntax.Stmt]bool{},
+		feeds: map[*syntax.Stmt]bool{}, pidPiped: map[*syntax.Stmt]bool{},
 	}
 	c.ls = func(dir string, tracked bool) ([]string, bool) {
 		gctx, cancel := context.WithTimeout(ctx, gitTimeout)

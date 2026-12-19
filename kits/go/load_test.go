@@ -111,7 +111,7 @@ func TestLoadRejects(t *testing.T) {
 		},
 		{
 			name: "a call with no package", file: "picks.yaml",
-			old: "    package: os\n", new: "",
+			old: "    call: ^os\\.Exit$\n    package: os\n", new: "    call: ^os\\.Exit$\n",
 			want: "os-exit: the call names something in a package: set package to its import path",
 		},
 		{

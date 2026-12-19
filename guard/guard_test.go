@@ -243,7 +243,8 @@ var justified = map[string]string{
 	"alembic downgrade -1":                              "alembic downgrade",
 	// db:rollback runs the last migration's down step, which can drop
 	// tables and columns.
-	"rails db:rollback": "rails db:rollback",
+	"rails db:rollback":                       "rails db:rollback",
+	"kill $(lsof -t -iTCP:3000 -sTCP:LISTEN)": "PIDs from a process search",
 }
 
 // onMain are the commands that block on main only: pushes of the default
@@ -523,6 +524,32 @@ func FuzzCheck(f *testing.F) {
 			t.Fatalf("reason spans lines: %q", v.Reason)
 		}
 	})
+}
+
+func TestCrashInputs(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	opts := f.opts("feat")
+	inputs := []struct {
+		name string
+		cmd  string
+	}{
+		{"empty", ""},
+		{"unterminated quote", `echo "unterminated`},
+		{"nul byte", "echo hi\x00there"},
+		{"large 1MiB", "echo " + strings.Repeat("a", 1<<20)},
+	}
+
+	for _, tc := range inputs {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			v := guard.Check(t.Context(), tc.cmd, opts)
+			if v.Family == "guard" {
+				t.Fatalf("internal error on %s: %s", tc.name, v.Reason)
+			}
+		})
+	}
 }
 
 func BenchmarkCheck(b *testing.B) {

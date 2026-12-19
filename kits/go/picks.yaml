@@ -397,3 +397,11 @@ picks:
     package: time
     only-in: _test\.go$
     seen: [ethereum-optimism/optimism, temporalio/temporal]
+  - id: env-only-in-config
+    job: Read environment variables
+    use: a startup config struct loaded in main or a dedicated config package
+    why: Scattered os.Getenv calls create hidden runtime dependencies and prevent deterministic testing.
+    call: ^os\.(Getenv|LookupEnv)$
+    package: os
+    allow-in: (^|/)main\.go$|(^|/)config/|_test\.go$
+    layers: [service, library]

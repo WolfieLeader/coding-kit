@@ -507,6 +507,9 @@ linters:
       - msg: use testing/synctest (synctest.Sleep inside its bubble), or a wait on a channel with a deadline. A test that sleeps is slow when it passes and flaky when the machine is busy.
         pattern: ^time\.Sleep$
         pkg: ^time$
+      - msg: use a startup config struct loaded in main or a dedicated config package. Scattered os.Getenv calls create hidden runtime dependencies and prevent deterministic testing.
+        pattern: ^os\.(Getenv|LookupEnv)$
+        pkg: ^os$
     gochecksumtype:
       default-signifies-exhaustive: false
     gocognit:
@@ -931,6 +934,10 @@ linters:
       - forbidigo
       path-except: _test\.go$
       text: use testing/synctest \(synctest\.Sleep inside its bubble\), or a wait on a channel with a deadline\. A test that sleeps is slow when it passes and flaky when the machine is busy\.
+    - linters:
+      - forbidigo
+      path: (^|/)main\.go$|(^|/)config/|_test\.go$
+      text: use a startup config struct loaded in main or a dedicated config package\. Scattered os\.Getenv calls create hidden runtime dependencies and prevent deterministic testing\.
 
 formatters:
   enable:

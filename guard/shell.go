@@ -42,10 +42,18 @@ type state struct {
 	// branches holds, by a repository's top, the branch a git checkout or
 	// switch in the command moved it to, or "" when the guard cannot tell.
 	branches map[string]string
+	// pidVars holds variable names populated from a PID search (e.g. `for p in $(pgrep x)` or `pids=$(lsof -t ...)`).
+	pidVars map[string]bool
 }
 
 func (s state) clone() state {
-	return state{dir: s.dir, vars: maps.Clone(s.vars), dirs: slices.Clone(s.dirs), branches: maps.Clone(s.branches)}
+	return state{
+		dir:      s.dir,
+		vars:     maps.Clone(s.vars),
+		dirs:     slices.Clone(s.dirs),
+		branches: maps.Clone(s.branches),
+		pidVars:  maps.Clone(s.pidVars),
+	}
 }
 
 // word is one expanded field of a command.
@@ -70,6 +78,9 @@ type call struct {
 	input string
 	// quiet reports that standard output goes to a pipe, a file, or a $( ).
 	quiet bool
+	// pids reports that this call received arguments or piped input from a PID search
+	// (e.g. pgrep, lsof, pidof, ps).
+	pids bool
 }
 
 func (k *call) name() string { return filepath.Base(k.argv[0].s) }
@@ -119,12 +130,21 @@ func (c *checker) run(src string) {
 // nested checks shell code that a command runs, such as bash -c's, with
 // the variables the command sees.
 func (c *checker) nested(src string, vars map[string]string) {
+	c.nestedWithPIDs(src, vars, false)
+}
+
+func (c *checker) nestedWithPIDs(src string, vars map[string]string, pids bool) {
 	saved := c.st.clone()
+	savedPid := c.inPidPipe
+	if pids {
+		c.inPidPipe = true
+	}
 	maps.Copy(c.st.vars, vars)
 	c.depth++
 	c.run(src)
 	c.depth--
 	c.st = saved
+	c.inPidPipe = savedPid
 }
 
 // scoped checks statements that run in a subshell, whose cd and
@@ -175,6 +195,9 @@ func (c *checker) walk(node syntax.Node) {
 			if n.Op == syntax.Pipe || n.Op == syntax.PipeAll {
 				// A pipeline nests to the left: a | b | c is (a | b) | c.
 				c.feeds[n.X], c.piped[n.Y] = true, c.echoed(n.X)
+				if c.pidPiped[n.X] || stmtFindsPIDs(n.X) {
+					c.pidPiped[n.Y] = true
+				}
 			}
 		case *syntax.ForClause:
 			if it, ok := n.Loop.(*syntax.WordIter); ok {
@@ -228,6 +251,20 @@ func (c *checker) echoed(s *syntax.Stmt) string {
 func (c *checker) forLoop(f *syntax.ForClause, it *syntax.WordIter) {
 	c.walkWords(it.Items...)
 
+	findsPIDs := slices.ContainsFunc(it.Items, wordFindsPIDs)
+	savedPidVars := maps.Clone(c.st.pidVars)
+	if findsPIDs {
+		if c.st.pidVars == nil {
+			c.st.pidVars = map[string]bool{}
+		}
+		for _, n := range append([]*syntax.Lit{it.Name}, it.Names...) {
+			if n != nil {
+				c.st.pidVars[n.Value] = true
+			}
+		}
+	}
+	defer func() { c.st.pidVars = savedPidVars }()
+
 	var values []word
 	for _, item := range it.Items {
 		values = append(values, c.fields(item)...)
@@ -262,11 +299,12 @@ func (c *checker) stmt(s *syntax.Stmt) {
 	}
 
 	// The statements in a { } or ( ) whose output goes to a pipe or a file
-	// are quiet too.
-	quiet, printing := c.quiet, c.printing
-	defer func() { c.quiet, c.printing = quiet, printing }()
+	// are quiet too; statements receiving a PID-search pipeline propagate inPidPipe.
+	quiet, printing, inPidPipe := c.quiet, c.printing, c.inPidPipe
+	defer func() { c.quiet, c.printing, c.inPidPipe = quiet, printing, inPidPipe }()
 
 	c.quiet, c.printing = quiet || c.feeds[s] || slices.ContainsFunc(s.Redirs, toFile), false
+	c.inPidPipe = inPidPipe || c.pidPiped[s]
 	for _, r := range s.Redirs {
 		c.walkWords(r.Word, r.Hdoc)
 	}
@@ -336,8 +374,18 @@ func (c *checker) call(s *syntax.Stmt, ce *syntax.CallExpr) error {
 	}
 
 	input, piped := c.piped[s]
-	k := &call{vars: vars, dir: c.st.dir, stdin: piped, input: input, quiet: c.quiet}
+	k := &call{
+		vars:  vars,
+		dir:   c.st.dir,
+		stdin: piped,
+		input: input,
+		quiet: c.quiet,
+		pids:  c.pidPiped[s] || c.inPidPipe || redirFindsPIDs(s.Redirs),
+	}
 	for _, w := range ce.Args {
+		if wordFindsPIDs(w) || wordUsesPidVar(w, c.st.pidVars) {
+			k.pids = true
+		}
 		k.argv = append(k.argv, c.fields(w)...)
 	}
 
@@ -355,6 +403,14 @@ func (c *checker) assign(vars map[string]string, a *syntax.Assign) {
 	}
 
 	name := a.Name.Value
+	if a.Value != nil && wordFindsPIDs(a.Value) {
+		if c.st.pidVars == nil {
+			c.st.pidVars = map[string]bool{}
+		}
+		c.st.pidVars[name] = true
+	} else {
+		delete(c.st.pidVars, name)
+	}
 
 	v, ok := "", false
 	if a.Array == nil && a.Index == nil {
@@ -693,12 +749,14 @@ func (c *checker) command(k *call) error {
 // with the options whose value is the next word. python runs a module
 // with -m, or a script, as in python manage.py flush.
 var wrappers = map[string]string{
-	"builtin": "", "command": "", "nohup": "", "exec": "-a", "time": "-f -o --format --output", "nice": "-n --adjustment",
+	"builtin": "", "command": "", "nohup": "", "busybox": "", "toybox": "",
+	"exec": "-a", "time": "-f -o --format --output", "nice": "-n --adjustment",
 	"doas": "-C -u", "stdbuf": "-i -o -e --input --output --error", "timeout": "-s -k --signal --kill-after",
 	"sudo": "-u -g -C -D -h -p -r -t -T -U -R --user --group --close-from --chdir --host --prompt --role --type " +
 		"--command-timeout --other-user --chroot",
-	"xargs": "-I -J -L -n -P -s -E -d -a -R -S --arg-file --delimiter --max-args --max-procs --max-chars --max-lines",
-	"npx":   "-p --package", "bunx": "-p --package", "pnpx": "--package", "uvx": "--from --with -p --python",
+	"xargs":    "-I -J -L -n -P -s -E -d -a -R -S --arg-file --delimiter --max-args --max-procs --max-chars --max-lines",
+	"parallel": "-j --jobs -I --replace -N --max-args --colsep",
+	"npx":      "-p --package", "bunx": "-p --package", "pnpx": "--package", "uvx": "--from --with -p --python",
 	"dotenv": "-e -v -c", "python": "-W -X", "python3": "-W -X",
 }
 
@@ -1020,7 +1078,7 @@ func (c *checker) shell(k *call) error {
 			code = code || strings.ContainsRune(s[1:], 'c')
 			value = strings.ContainsAny(s[len(s)-1:], "oO")
 		case code:
-			c.nested(s, k.vars)
+			c.nestedWithPIDs(s, k.vars, k.pids)
 
 			return nil
 		default:
@@ -1029,7 +1087,7 @@ func (c *checker) shell(k *call) error {
 	}
 
 	if !code && k.input != "" {
-		c.nested(k.input, k.vars)
+		c.nestedWithPIDs(k.input, k.vars, k.pids)
 	}
 
 	return nil
@@ -1101,6 +1159,10 @@ func rules(name string) func(*checker, *call) error {
 		return func(c *checker, k *call) error { c.cd(k); return nil }
 	case "printenv", "set", "echo", "printf":
 		return (*checker).printVars
+	}
+
+	if pr := processRule(name); pr != nil {
+		return pr
 	}
 
 	return opsRule(name)

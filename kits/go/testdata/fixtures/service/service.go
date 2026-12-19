@@ -3,6 +3,7 @@ package service
 
 import (
 	"fmt"
+	"os"
 	"time"
 )
 
@@ -19,4 +20,9 @@ func Zone() *time.Location {
 // Shown converts to the host's time zone, which differs from machine to machine.
 func Shown(t time.Time) time.Time {
 	return t.Local() // want forbidigo
+}
+
+// Port reads process env outside main/config, which a service must not do.
+func Port() string {
+	return os.Getenv("APP_PORT") // want forbidigo
 }

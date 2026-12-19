@@ -30,6 +30,7 @@ func blockedRows() []row {
 	blockedSecrets(&rs)
 	blockedRM(&rs)
 	blockedOps(&rs)
+	blockedProcess(&rs)
 	blockedSelf(&rs)
 	blockedParse(&rs)
 
@@ -44,6 +45,7 @@ func allowedRows() []row {
 	allowedSecrets(&rs)
 	allowedRM(&rs)
 	allowedOps(&rs)
+	allowedProcess(&rs)
 	allowedShell(&rs)
 
 	return rs
@@ -1747,5 +1749,75 @@ func allowedShell(rs *rowSet) {
 		"rm -rf a",
 		"git add -A",
 		"cp a b",
+	)
+}
+
+func blockedProcess(rs *rowSet) {
+	rs.block("", "process",
+		"pkill node", "pkill kills processes by name",
+		"pkill -9 -f 'vite'", "pkill kills processes by name",
+		"killall node", "killall kills processes by name",
+		"killall -9 postgres", "killall kills processes by name",
+		"killall5 -9", "killall5 kills processes by name",
+		"skill -KILL node", "skill kills processes by name",
+		"busybox pkill node", "pkill kills processes by name",
+		"toybox killall node", "killall kills processes by name",
+		"sudo pkill node", "pkill kills processes by name",
+		"kill-port 3000", "kill-port kills whatever process holds a port",
+		"npx kill-port 3000", "kill-port kills whatever process holds a port",
+		"npx fkill 3000", "fkill kills whatever process holds a port",
+		"fuser -k 3000/tcp", "fuser -k kills processes",
+		"fuser --kill /tmp/lock", "fuser -k kills processes",
+		"taskkill /IM node.exe /F", "taskkill /IM kills processes",
+		"taskkill -FI 'IMAGENAME eq node.exe'", "taskkill -FI kills processes",
+		"kill -1", "kill -1 signals",
+		"kill -9 -1", "kill -1 signals",
+		"kill -TERM 0", "kill 0 signals",
+		"kill -- -1", "kill -1 signals",
+		"kill -- -$$", "kill -$$ signals",
+		"kill -9 -12345", "kill -12345 signals",
+		"kill -s KILL -1", "kill -1 signals",
+		"kill 0", "kill 0 signals",
+		"kill $(pgrep node)", "PIDs from a process search",
+		"kill -9 $(lsof -t -i:3000)", "PIDs from a process search",
+		"kill $(pidof postgres)", "PIDs from a process search",
+		"kill $(ps aux | awk '/node/{print $2}')", "PIDs from a process search",
+		"kill $(sudo -u root lsof -t -i:3000)", "PIDs from a process search",
+		"kill $(env LC_ALL=C pgrep node)", "PIDs from a process search",
+		"kill $(timeout 5 pgrep node)", "PIDs from a process search",
+		"for p in $(pgrep node); do kill $p; done", "PIDs from a process search",
+		"for p in `lsof -ti:3000`; do kill $p; done", "PIDs from a process search",
+		"pids=$(pgrep node); kill $pids", "PIDs from a process search",
+		"pgrep node | xargs kill", "PIDs from a process search",
+		"pgrep node | (xargs kill)", "PIDs from a process search",
+		"pgrep node | { xargs kill; }", "PIDs from a process search",
+		"pgrep node | sh -c 'xargs kill'", "PIDs from a process search",
+		"pgrep node | parallel kill", "PIDs from a process search",
+		"xargs kill < <(pgrep node)", "PIDs from a process search",
+		"lsof -t -i:3000 | xargs kill -9", "PIDs from a process search",
+		"pgrep node | xargs -I{} sh -c 'kill {}'", "PIDs from a process search",
+		"ps aux | grep node | awk '{print $2}' | xargs kill -TERM", "PIDs from a process search",
+	)
+}
+
+func allowedProcess(rs *rowSet) {
+	rs.allow("",
+		"kill 12345",
+		"kill -TERM 12345",
+		"kill -9 12345",
+		"kill -0 12345",
+		"kill -s INT 12345",
+		"kill -l",
+		"kill %1",
+		"pkill --help",
+		"pkill -h",
+		"pkill -V",
+		"killall --help",
+		"kill-port --help",
+		"taskkill /PID 1234 /F",
+		"pgrep -fl node",
+		"lsof -iTCP:3000 -sTCP:LISTEN",
+		"ps aux",
+		"fuser 3000/tcp",
 	)
 }
