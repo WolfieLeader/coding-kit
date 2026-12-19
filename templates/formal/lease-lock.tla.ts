@@ -13,7 +13,10 @@ let maxAcquires = 3;
 let w1Token = 0;
 let w2Token = 0;
 
-// Storage server tracks the highest fencing token it has accepted and the token of the last write.
+// Storage server tracks the monotonic high-water mark and the token of the most recent write.
+// Crucially, `storageMaxToken` only ever moves forward (`Math.max`), while `lastWriterToken`
+// records whatever token actually wrote — so removing the fence guard lets a stale worker write
+// with `tok < storageMaxToken` and immediately violates `storageMatchesLatestWriter`.
 let storageMaxToken = 0;
 let lastWriterToken = 0;
 let validWrites = 0;
@@ -50,9 +53,11 @@ export const fencedWrite = (worker: Worker) => {
     setWorkerToken(worker, 0);
     return;
   }
-  // Storage accepts only tokens >= its high-water mark and records the writer token.
+  // Storage records the writer's token and updates its monotonic high-water mark.
   lastWriterToken = tok;
-  storageMaxToken = tok;
+  if (tok > storageMaxToken) {
+    storageMaxToken = tok;
+  }
   validWrites += 1;
 };
 
@@ -66,6 +71,7 @@ export const release = (worker: Worker) => {
   setWorkerToken(worker, 0);
 };
 
+// Non-tautological safety invariant: fails immediately if `if (tok < storageMaxToken)` is removed.
 export const storageMatchesLatestWriter = () =>
   lastWriterToken === storageMaxToken && storageMaxToken >= 0 && storageMaxToken <= currentToken;
 

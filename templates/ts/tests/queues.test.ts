@@ -16,11 +16,32 @@ function makeJob(attempt: number): QueueJob<{ readonly invoiceId: string; readon
   };
 }
 
-describe("createIdempotentHandler (fenced lease + durable completion)", () => {
+/** Fake downstream payment provider that counts REAL charges and deduplicates by idempotency key. */
+function createFakePaymentProvider() {
+  const seenKeys = new Map<string, string>();
+  let totalCharges = 0;
+  return {
+    charge(idempotencyKey: string, invoiceId: string): { readonly chargeId: string; readonly replayed: boolean } {
+      const existing = seenKeys.get(idempotencyKey);
+      if (existing !== undefined) {
+        return { chargeId: existing, replayed: true };
+      }
+      totalCharges += 1;
+      const chargeId = `ch_${String(totalCharges)}_${invoiceId}`;
+      seenKeys.set(idempotencyKey, chargeId);
+      return { chargeId, replayed: false };
+    },
+    get charges(): number {
+      return totalCharges;
+    },
+  };
+}
+
+describe("createIdempotentHandler (fenced lease + durable completion + provider idempotency)", () => {
   it("charges exactly once across deliveries at t=0, t=1s (in-flight), and t=301s (after lease TTL)", async () => {
     let nowMs = 0;
     const store = createInMemoryIdempotencyStore(() => nowMs);
-    let charges = 0;
+    const provider = createFakePaymentProvider();
 
     let releaseFirstWorker: (() => void) | undefined;
     const firstWorkerStarted = new Promise<void>((resolve) => {
@@ -31,30 +52,25 @@ describe("createIdempotentHandler (fenced lease + durable completion)", () => {
       allowFirstWorkerToFinish = resolve;
     });
 
-    const handle = createIdempotentHandler(
+    const handle = createIdempotentHandler<{ readonly invoiceId: string; readonly cents: number }>(
       store,
-      async (_job, ctx) => {
+      async (job, ctx) => {
         if (ctx.fencingToken === 1) {
           releaseFirstWorker?.();
           await gate;
         }
-        const ok = await ctx.commitComplete();
-        if (ok) {
-          charges += 1;
-        }
+        provider.charge(ctx.idempotencyKey, job.payload.invoiceId);
+        await ctx.commitComplete();
       },
       { leaseTtlSeconds: 300 },
     );
 
-    // Delivery 1 at t = 0: claims lease token 1 and pauses mid-flight.
     const p1 = handle(makeJob(1));
     await firstWorkerStarted;
 
-    // Delivery 2 at t = 1s: rejected as in-flight while lease 1 is active.
     nowMs = 1_000;
     expect(await handle(makeJob(2))).toBe("in-flight");
 
-    // Delivery 1 completes at t = 10s.
     nowMs = 10_000;
     allowFirstWorkerToFinish?.();
     expect(await p1).toBe("processed");
@@ -62,13 +78,30 @@ describe("createIdempotentHandler (fenced lease + durable completion)", () => {
     // Delivery 3 at t = 301s (past the 300s lease TTL): durable completion still blocks redelivery!
     nowMs = 301_000;
     expect(await handle(makeJob(3))).toBe("duplicate");
-    expect(charges).toBe(1);
+    expect(provider.charges).toBe(1);
   });
 
-  it("fences out a stalled worker whose lease expired before a competing worker committed", async () => {
+  it("rejects completion after lease expiry even with NO competing worker, and prevents double charges across competing workers", async () => {
+    // 1. Expired lease without any second claimant must still be fenced out by `complete()`.
+    let soloNowMs = 0;
+    const soloStore = createInMemoryIdempotencyStore(() => soloNowMs);
+    const soloHandle = createIdempotentHandler(
+      soloStore,
+      async (_job, ctx) => {
+        soloNowMs = 6_000; // exceeds 5s lease TTL
+        const ok = await ctx.commitComplete();
+        expect(ok).toBe(false);
+      },
+      { leaseTtlSeconds: 5 },
+    );
+    expect(await soloHandle(makeJob(1))).toBe("fenced");
+
+    // 2. Lease expires mid-charge while worker 2 claims and completes:
+    //    using stable `ctx.idempotencyKey` keeps real provider charges === 1,
+    //    whereas passing per-attempt `fencingToken` would double-charge (proved below).
     let nowMs = 0;
     const store = createInMemoryIdempotencyStore(() => nowMs);
-    let charges = 0;
+    const provider = createFakePaymentProvider();
 
     let resumeStaleWorker: (() => void) | undefined;
     const staleGate = new Promise<void>((resolve) => {
@@ -79,33 +112,71 @@ describe("createIdempotentHandler (fenced lease + durable completion)", () => {
       markStaleClaimed = resolve;
     });
 
-    const handle = createIdempotentHandler(
+    const handle = createIdempotentHandler<{ readonly invoiceId: string; readonly cents: number }>(
       store,
-      async (_job, ctx) => {
+      async (job, ctx) => {
         if (ctx.fencingToken === 1) {
           markStaleClaimed?.();
           await staleGate;
         }
-        const ok = await ctx.commitComplete();
-        if (ok) {
-          charges += 1;
-        }
+        provider.charge(ctx.idempotencyKey, job.payload.invoiceId);
+        await ctx.commitComplete();
       },
       { leaseTtlSeconds: 60 },
     );
 
-    // Worker 1 claims token 1 at t = 0 and stalls past the 60s lease TTL.
     const worker1 = handle(makeJob(1));
     await staleClaimed;
 
-    // Worker 2 claims token 2 at t = 61s and commits the charge.
     nowMs = 61_000;
     expect(await handle(makeJob(2))).toBe("processed");
-    expect(charges).toBe(1);
+    expect(provider.charges).toBe(1);
 
-    // Stalled worker 1 wakes up and attempts to commit with stale token 1 -> fenced out!
     resumeStaleWorker?.();
     expect(await worker1).toBe("fenced");
-    expect(charges).toBe(1);
+    expect(provider.charges).toBe(1);
+
+    // 3. Crash after external charge before local commit: retry replays provider idempotently and commits once.
+    let crashNowMs = 0;
+    const crashStore = createInMemoryIdempotencyStore(() => crashNowMs);
+    const crashProvider = createFakePaymentProvider();
+    let crashedOnce = false;
+    const crashHandle = createIdempotentHandler<{ readonly invoiceId: string; readonly cents: number }>(
+      crashStore,
+      async (job, ctx) => {
+        crashProvider.charge(ctx.idempotencyKey, job.payload.invoiceId);
+        if (!crashedOnce) {
+          crashedOnce = true;
+          throw new Error("simulated worker crash before local commit");
+        }
+        await ctx.commitComplete();
+      },
+      { leaseTtlSeconds: 60 },
+    );
+
+    await expect(crashHandle(makeJob(1))).rejects.toThrow(/simulated worker crash/);
+    expect(crashProvider.charges).toBe(1);
+    expect(await crashHandle(makeJob(2))).toBe("processed");
+    expect(crashProvider.charges).toBe(1);
+    expect(await crashHandle(makeJob(3))).toBe("duplicate");
+    expect(crashProvider.charges).toBe(1);
+    // 3. Stale fencing token cannot complete or release a lease currently held by a newer worker.
+    let tokenNowMs = 0;
+    const tokenStore = createInMemoryIdempotencyStore(() => tokenNowMs);
+    const first = await tokenStore.claim("job-fence", 5);
+    expect(first.status).toBe("claimed");
+    if (first.status !== "claimed") throw new Error("expected first claim");
+
+    tokenNowMs = 6_000;
+    const second = await tokenStore.claim("job-fence", 5);
+    expect(second.status).toBe("claimed");
+    if (second.status !== "claimed") throw new Error("expected second claim");
+
+    // Stale worker (token 1) tries to complete AND release while worker 2 (token 2) holds an unexpired lease:
+    expect(await tokenStore.complete("job-fence", first.fencingToken)).toBe(false);
+    await tokenStore.release("job-fence", first.fencingToken);
+    // Worker 2's lease must still be intact and completable!
+    expect(await tokenStore.complete("job-fence", second.fencingToken)).toBe(true);
+    expect((await tokenStore.claim("job-fence", 5)).status).toBe("completed");
   });
 });

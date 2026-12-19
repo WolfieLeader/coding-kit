@@ -41,13 +41,12 @@ function hasBrowserBlockedPort(ports: WorktreePorts): boolean {
 }
 
 /**
- * Compute deterministic, collision-resistant local ports for any git worktree path so
- * multiple parallel agent worktrees can run dev servers, databases, and telemetry side by side
- * without port clashes or browser Fetch-blocked ports (such as `6679` or `10080`).
+ * Compute a deterministic candidate port slot for any git worktree path while avoiding
+ * WHATWG Fetch browser-blocked ports (such as `6679` or `10080`).
  *
- * For live multi-worktree execution, prefer `reserveWorktreePorts()` which additionally
- * probes loopback TCP availability and writes an atomic `O_EXCL` slot reservation file so
- * hash collisions (for example two worktree paths hashing to the same slot) never overlap.
+ * Hash slots can collide across distinct paths (800 slots total). For live multi-worktree
+ * execution, always use `reserveWorktreePorts()`, which probes loopback TCP availability
+ * and acquires an atomic `O_EXCL` lockfile to guarantee collision-free ports.
  */
 export function portsOf(worktreePath: string, basePort: number = 10_000): WorktreePorts {
   if (!Number.isInteger(basePort) || basePort < 1024 || basePort + 8_000 > 65_535) {
@@ -70,19 +69,32 @@ export function portsOf(worktreePath: string, basePort: number = 10_000): Worktr
   throw new Error(`Unable to allocate browser-safe ports starting from ${String(basePort)}`);
 }
 
-async function isPortAvailable(port: number): Promise<boolean> {
+async function isHostPortAvailable(port: number, host: string, ignoreUnsupportedHost = false): Promise<boolean> {
   return new Promise((resolve) => {
     const server = createServer();
     server.unref();
-    server.once("error", () => {
+    server.once("error", (err: NodeJS.ErrnoException) => {
+      if (ignoreUnsupportedHost && (err.code === "EADDRNOTAVAIL" || err.code === "EAFNOSUPPORT")) {
+        resolve(true);
+        return;
+      }
       resolve(false);
     });
-    server.listen(port, "127.0.0.1", () => {
+    server.listen(port, host, () => {
       server.close(() => {
         resolve(true);
       });
     });
   });
+}
+
+async function isPortAvailable(port: number): Promise<boolean> {
+  const [v4Loopback, v4Wildcard, v6Loopback] = await Promise.all([
+    isHostPortAvailable(port, "127.0.0.1", false),
+    isHostPortAvailable(port, "0.0.0.0", false),
+    isHostPortAvailable(port, "::1", true),
+  ]);
+  return v4Loopback && v4Wildcard && v6Loopback;
 }
 
 export type ReservedWorktreePorts = {
@@ -122,6 +134,7 @@ export async function reserveWorktreePorts(
 
     const lockFile = path.join(lockDir, `slot-${String(basePort)}-${String(slot)}.lock`);
     let fd: number | undefined;
+    let alreadyOwnedBySelf = false;
     try {
       fd = openSync(lockFile, "wx");
       writeFileSync(fd, `${normalized}\n`, "utf8");
@@ -131,17 +144,19 @@ export async function reserveWorktreePorts(
       if (fd !== undefined) closeSync(fd);
       const code = (err as NodeJS.ErrnoException).code;
       if (code === "EEXIST") {
-        // Allow idempotent re-reservation by the exact same worktree path.
+        // Idempotent re-reservation by the exact same worktree path: preserve its existing lock
+        // and running servers rather than probing its own bound ports and deleting the lockfile.
         const holder = readFileSync(lockFile, "utf8").trim();
         if (holder !== normalized) {
           continue;
         }
+        alreadyOwnedBySelf = true;
       } else {
         throw err;
       }
     }
 
-    if (probeTcp) {
+    if (probeTcp && !alreadyOwnedBySelf) {
       const checks = await Promise.all([
         isPortAvailable(candidate.web),
         isPortAvailable(candidate.api),
@@ -159,7 +174,10 @@ export async function reserveWorktreePorts(
       ports: candidate,
       lockFile,
       release: () => {
-        rmSync(lockFile, { force: true });
+        // Only the handle that originally acquired the lock removes it; idempotent re-reservations leave it intact.
+        if (!alreadyOwnedBySelf) {
+          rmSync(lockFile, { force: true });
+        }
       },
     };
   }

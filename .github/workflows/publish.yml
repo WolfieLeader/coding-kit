@@ -9,7 +9,6 @@ on:
   push:
     tags:
       - "v*.*.*"
-  workflow_dispatch:
 
 permissions: {}
 
@@ -34,12 +33,18 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Restore pinned tools cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/tools
-          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/tools.tsv') }}
-      - name: Install pinned tools
+      - name: Verify tagged commit is on main
+        run: |
+          if [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then
+            echo "::error::Publish workflow must run from a release tag (got ${GITHUB_REF_TYPE:-unknown})."
+            exit 1
+          fi
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Refusing to publish tag ${GITHUB_REF_NAME}: commit ${GITHUB_SHA} is not on origin/main."
+            exit 1
+          fi
+      - name: Install pinned tools (fresh checksum-verified download)
         run: |
           PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
@@ -95,12 +100,14 @@ jobs:
             echo "::error::Unexpected package manifest: $pkg_name@$pkg_version."
             exit 1
           fi
-          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
-            tag_version="${GITHUB_REF_NAME#v}"
-            if [ "$tag_version" != "$pkg_version" ]; then
-              echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${pkg_version}."
-              exit 1
-            fi
+          if [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then
+            echo "::error::Refusing to publish from non-tag ref (${GITHUB_REF_TYPE:-unknown})."
+            exit 1
+          fi
+          tag_version="${GITHUB_REF_NAME#v}"
+          if [ "$tag_version" != "$pkg_version" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${pkg_version}."
+            exit 1
           fi
           if [ "$has_install_scripts" != "false" ]; then
             echo "::error::Refusing to publish $pkg_name@$pkg_version with lifecycle install scripts."
@@ -110,5 +117,11 @@ jobs:
       - name: Publish with OIDC provenance
         run: |
           tarball=$(find "$RUNNER_TEMP/package" -maxdepth 1 -name '*.tgz' -print -quit)
+          tag_version="${GITHUB_REF_NAME#v}"
+          base_version="${tag_version%%+*}"
+          dist_tag="latest"
+          if [[ "$base_version" == *-* ]]; then
+            dist_tag="next"
+          fi
           printf 'registry=https://registry.npmjs.org/\n' > "$RUNNER_TEMP/npmrc"
-          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm publish "$tarball" --provenance --access public
+          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm publish "$tarball" --provenance --access public --tag "$dist_tag"

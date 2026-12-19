@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { checkPeerRanges, parsePnpmLockResolvedVersions, satisfiesRange } from "./check-peer-ranges.ts";
 
@@ -101,5 +104,48 @@ describe("checkPeerRanges", () => {
         resolved,
       ),
     ).toHaveLength(1);
+  });
+
+  it("parses pnpm v12 multi-document lockfiles (packageManager doc followed by workspace doc) and reads all repo coding-kit deps", () => {
+    const multiDoc = [
+      "---",
+      "lockfileVersion: '9.0'",
+      "importers:",
+      "  .:",
+      "    packageManagerDependencies:",
+      "      pnpm:",
+      "        specifier: 12.29.0",
+      "        version: 12.29.0",
+      "packages:",
+      "  '@pnpm/exe@12.29.0': {}",
+      "---",
+      "lockfileVersion: '9.0'",
+      "importers:",
+      "  packages/coding-kit:",
+      "    devDependencies:",
+      "      tsrs:",
+      "        specifier: catalog:",
+      "        version: 7.1.0",
+      "packages:",
+    ].join("\n");
+
+    const parsed = parsePnpmLockResolvedVersions(multiDoc, "packages/coding-kit");
+    expect(parsed).toEqual({ tsrs: "7.1.0" });
+    expect(
+      checkPeerRanges({ peerDependencies: { tsrs: ">=7.1.0 <8" }, devDependencies: { tsrs: "catalog:" } }, parsed),
+    ).toEqual([]);
+    expect(
+      checkPeerRanges({ peerDependencies: { tsrs: ">=7.2.0 <8" }, devDependencies: { tsrs: "catalog:" } }, parsed),
+    ).toHaveLength(1);
+
+    // Also verify against the real workspace pnpm-lock.yaml when present so multi-doc drift never regresses.
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+    const realLockPath = path.join(repoRoot, "pnpm-lock.yaml");
+    if (existsSync(realLockPath)) {
+      const realLock = readFileSync(realLockPath, "utf8");
+      const realResolved = parsePnpmLockResolvedVersions(realLock, "packages/coding-kit");
+      expect(Object.keys(realResolved).length).toBeGreaterThanOrEqual(10);
+      expect(realResolved["tsrs"]).toMatch(/^\d+\.\d+\.\d+/);
+    }
   });
 });

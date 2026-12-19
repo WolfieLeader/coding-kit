@@ -8,12 +8,15 @@
  * import { expect, test } from "@playwright/test";
  * import { CLS_BUDGET, measurePageCls, MOBILE_VIEWPORT } from "./cls.ts";
  *
- * test("home stays jitter-free on cold load, theme switch, and slow API", async ({ page }) => {
+ * test("home stays jitter-free on cold load and slow API settlement", async ({ page }) => {
  *   await page.setViewportSize(MOBILE_VIEWPORT);
  *   const report = await measurePageCls(page, {
  *     url: "/",
  *     onLoaded: async (p) => {
- *       await p.getByRole("button", { name: /theme/i }).click();
+ *       // Wait for deferred API hydration / font swap (note: W3C CLS ignores shifts within
+ *       // 500ms of a user click via `hadRecentInput: true`, so test click-triggered layout
+ *       // stability separately via element bounding-box assertions).
+ *       await p.waitForSelector?.("[data-ready='true']");
  *     },
  *   });
  *   expect(report.supported, report.summary).toBe(true);
@@ -123,16 +126,30 @@ const SESSION_WINDOW_MAX_DURATION_MS = 5_000;
 
 /**
  * Compute Cumulative Layout Shift per the W3C Layout Instability / Core Web Vitals
- * maximum session window algorithm:
+ * maximum session window algorithm (matching `web-vitals` `LayoutShiftManager.ts`):
+ * - Fails closed when `supported: false` OR when passed a bare empty array `[]` (callers must
+ *   pass `{ supported: true, entries: [] }` from `CLS_READ_SCRIPT` to prove the observer ran).
  * - Ignores shifts with `hadRecentInput: true` or `value <= 0`.
- * - Groups shifts in chronological order into session windows separated by <= 1s gaps
- *   and bounded to a maximum duration of 5s from the first shift in the window.
- * - Reports the maximum session window sum (rather than an unbounded total sum).
+ * - Groups shifts in chronological order into session windows with gap `< 1000ms` and total
+ *   window span `< 5000ms` from the first shift in the window.
+ * - Compares the raw maximum session window sum against `budget` before rounding for display.
  */
 export function evaluateCls(
   input: readonly LayoutShiftRecord[] | ClsRawSnapshot,
   budget: number = CLS_BUDGET,
 ): ClsReport {
+  if (Array.isArray(input) && input.length === 0) {
+    return {
+      supported: false,
+      cls: Number.NaN,
+      shiftCount: 0,
+      passed: false,
+      budget,
+      shifts: [],
+      summary:
+        "CLS measurement unverified: bare empty array passed without `{ supported: true, entries: [] }` snapshot from CLS_READ_SCRIPT",
+    };
+  }
   const supported = Array.isArray(input) ? true : (input as ClsRawSnapshot).supported;
   const entries: readonly LayoutShiftRecord[] = Array.isArray(input) ? input : (input as ClsRawSnapshot).entries;
 
@@ -158,10 +175,11 @@ export function evaluateCls(
   let prevStart = 0;
 
   for (const entry of unexpected) {
+    // Strict `<` matches W3C / GoogleChrome/web-vitals LayoutShiftManager.ts (gap < 1000 && span < 5000).
     const continuesWindow =
       windowScore > 0 &&
-      entry.startTime - prevStart <= SESSION_WINDOW_MAX_GAP_MS &&
-      entry.startTime - windowStart <= SESSION_WINDOW_MAX_DURATION_MS;
+      entry.startTime - prevStart < SESSION_WINDOW_MAX_GAP_MS &&
+      entry.startTime - windowStart < SESSION_WINDOW_MAX_DURATION_MS;
     if (continuesWindow) {
       windowScore += entry.value;
     } else {
@@ -174,11 +192,12 @@ export function evaluateCls(
     }
   }
 
+  // Compare raw score against budget before display rounding so `0.0010004` never slips under `0.001`.
+  const passed = maxWindowScore <= budget;
   const cls = Number(maxWindowScore.toFixed(6));
-  const passed = cls <= budget;
   const summary = passed
     ? `CLS ${String(cls)} <= ${String(budget)} (${String(unexpected.length)} unexpected shifts)`
-    : `CLS ${String(cls)} exceeded budget ${String(budget)} across ${String(unexpected.length)} unexpected layout shifts`;
+    : `CLS ${String(maxWindowScore)} exceeded budget ${String(budget)} across ${String(unexpected.length)} unexpected layout shifts`;
 
   return {
     supported: true,

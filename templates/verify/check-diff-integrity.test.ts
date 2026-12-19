@@ -104,4 +104,64 @@ describe("auditDiffIntegrity", () => {
     ].join("\n");
     expect(auditDiffIntegrity(vitestBypass).map((f) => f.kind)).toEqual(["skipped-test", "skipped-test"]);
   });
+
+  it("catches quoted ignorePatterns, it.skip.each, aliased skip, go:build ignore, @ts-expect-error, weak matchers, retries, passWithNoTests, and lowered coverage", () => {
+    const sneaky = [
+      "diff --git a/.oxlintrc.json b/.oxlintrc.json",
+      "@@ -1,0 +1,1 @@",
+      '+  "ignorePatterns": ["src/**"],',
+      "diff --git a/oxlint.config.ts b/oxlint.config.ts",
+      "@@ -1,0 +1,1 @@",
+      '+  noConsole: "off",',
+      "diff --git a/src/foo.test.ts b/src/foo.test.ts",
+      "@@ -1,2 +1,4 @@",
+      "-  expect(total).toBe(42);",
+      "+  expect(total).toBeTruthy();",
+      "+  it.skip.each([1, 2])('case %i', () => {});",
+      "+  const s = describe.skip;",
+      "+  // @ts-expect-error bypass",
+      "diff --git a/pkg/foo_test.go b/pkg/foo_test.go",
+      "@@ -1,0 +1,1 @@",
+      "+//go:build ignore",
+      "diff --git a/vitest.config.ts b/vitest.config.ts",
+      "@@ -1,2 +1,3 @@",
+      "-  lines: 90,",
+      "+  lines: 40,",
+      "+  retry: 3,",
+      "+  passWithNoTests: true,",
+    ].join("\n");
+
+    const findings = auditDiffIntegrity(sneaky);
+    expect(findings.some((f) => f.file === ".oxlintrc.json" && f.kind === "weakened-config")).toBe(true);
+    expect(findings.some((f) => f.file === "oxlint.config.ts" && f.kind === "weakened-config")).toBe(true);
+    expect(findings.some((f) => f.file === "src/foo.test.ts" && f.kind === "deleted-assertions")).toBe(true);
+    expect(findings.filter((f) => f.file === "src/foo.test.ts" && f.kind === "skipped-test")).toHaveLength(2);
+    expect(findings.some((f) => f.file === "src/foo.test.ts" && f.detail.includes("@ts-expect-error"))).toBe(true);
+    expect(findings.some((f) => f.file === "pkg/foo_test.go" && f.kind === "skipped-test")).toBe(true);
+    expect(findings.some((f) => f.file === "vitest.config.ts" && f.detail.includes("lowered coverage"))).toBe(true);
+    expect(findings.some((f) => f.file === "vitest.config.ts" && f.detail.includes("retry"))).toBe(true);
+    expect(findings.some((f) => f.file === "vitest.config.ts" && f.detail.includes("passWithNoTests"))).toBe(true);
+  });
+
+  it("allows strict numeric rule options and catches deleted or JSON-quoted coverage thresholds", () => {
+    const cleanStrict = [
+      "diff --git a/oxlint.config.ts b/oxlint.config.ts",
+      "@@ -1,0 +1,2 @@",
+      '+  complexity: ["error", { max: 1 }],',
+      "+  ignoreCount: 0,",
+    ].join("\n");
+    expect(auditDiffIntegrity(cleanStrict)).toEqual([]);
+
+    const deletedCoverage = [
+      "diff --git a/vitest.config.ts b/vitest.config.ts",
+      "@@ -1,2 +1,0 @@",
+      "-  lines: 90,",
+      '-  "branches": 85,',
+    ].join("\n");
+    const findings = auditDiffIntegrity(deletedCoverage);
+    expect(findings.map((f) => f.detail)).toEqual([
+      'removed coverage threshold "lines" (was 90)',
+      'removed coverage threshold "branches" (was 85)',
+    ]);
+  });
 });

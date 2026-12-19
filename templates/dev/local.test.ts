@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -94,6 +94,11 @@ describe("worktree local dev isolation", () => {
       try {
         expect(resA.ports.web).not.toBe(resB.ports.web);
         expect(resA.ports.slot).not.toBe(resB.ports.slot);
+
+        // Idempotent re-reservation by the same worktree path keeps its lockfile intact.
+        const resAAgain = await reserveWorktreePorts(pathA, { lockDir, probeTcp: true });
+        expect(resAAgain.ports).toEqual(resA.ports);
+        expect(existsSync(resA.lockFile)).toBe(true);
       } finally {
         resA.release();
         resB.release();

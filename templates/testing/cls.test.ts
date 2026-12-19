@@ -90,5 +90,35 @@ describe("CLS layout-stability gate", () => {
     expect(unsupported.supported).toBe(false);
     expect(unsupported.passed).toBe(false);
     expect(unsupported.summary).toContain("unsupported");
+
+    // Bare empty array without explicit `{ supported: true, entries: [] }` must fail closed.
+    const bareEmpty = evaluateCls([]);
+    expect(bareEmpty.supported).toBe(false);
+    expect(bareEmpty.passed).toBe(false);
+    expect(evaluateCls({ supported: true, entries: [] }).passed).toBe(true);
+
+    // Exact 1,000ms gap starts a NEW session window (strict `< 1000`, matching web-vitals).
+    const exact1s = evaluateCls([
+      { value: 0.0007, hadRecentInput: false, startTime: 0 },
+      { value: 0.0007, hadRecentInput: false, startTime: 1_000 },
+    ]);
+    expect(exact1s.cls).toBe(0.0007);
+    expect(exact1s.passed).toBe(true);
+
+    // Exact 5,000ms span starts a NEW session window (strict `< 5000`, matching web-vitals).
+    const exact5s = evaluateCls([
+      { value: 0.0002, hadRecentInput: false, startTime: 0 },
+      { value: 0.0002, hadRecentInput: false, startTime: 900 },
+      { value: 0.0002, hadRecentInput: false, startTime: 1_800 },
+      { value: 0.0002, hadRecentInput: false, startTime: 2_700 },
+      { value: 0.0002, hadRecentInput: false, startTime: 3_600 },
+      { value: 0.0002, hadRecentInput: false, startTime: 4_500 },
+      { value: 0.0009, hadRecentInput: false, startTime: 5_000 },
+    ]);
+    expect(exact5s.cls).toBe(0.0012);
+
+    // Raw comparison before display rounding: 0.0010004 must FAIL a 0.001 budget.
+    const justOver = evaluateCls([{ value: 0.0010004, hadRecentInput: false, startTime: 100 }], 0.001);
+    expect(justOver.passed).toBe(false);
   });
 });

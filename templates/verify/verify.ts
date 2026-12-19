@@ -178,6 +178,8 @@ export const LOCKED_DISABLE_RULES: readonly string[] = [
   "coding-kit/no-sensitive-output",
   "coding-kit/no-append-only-writes",
   "coding-kit/no-redacted-value",
+  "coding-kit/no-json-parse-cast",
+  "coding-kit/no-dynamic-regexp",
 ];
 
 const DISABLE_DIRECTIVE_RE = /^(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s+([\s\S]*))?$/;
@@ -473,20 +475,28 @@ export function selectStepsByPart<T extends { readonly name: string }>(
   if (part === undefined) {
     return { matched: steps };
   }
-  const wanted = new Set(
-    part
-      .split(",")
-      .map((item) => item.trim().toLowerCase())
-      .filter((item) => item.length > 0),
-  );
-  const matched = steps.filter((step) => wanted.has(step.name.toLowerCase()));
-  if (matched.length === 0) {
+  const requested = part
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+  if (requested.length === 0) {
     const available = steps.map((step) => step.name).join(", ") || "(none)";
     return {
       matched: [],
-      error: `verify: --part "${part}" matched 0 steps (available: ${available})`,
+      error: `verify: --part "${part}" is empty (available: ${available})`,
     };
   }
+  const availableLower = new Set(steps.map((step) => step.name.toLowerCase()));
+  const unknown = requested.filter((item) => !availableLower.has(item.toLowerCase()));
+  if (unknown.length > 0) {
+    const available = steps.map((step) => step.name).join(", ") || "(none)";
+    return {
+      matched: [],
+      error: `verify: --part "${part}" contains unknown step(s): ${unknown.join(", ")} (available: ${available})`,
+    };
+  }
+  const wanted = new Set(requested.map((item) => item.toLowerCase()));
+  const matched = steps.filter((step) => wanted.has(step.name.toLowerCase()));
   return { matched };
 }
 
@@ -665,8 +675,19 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     }
   }
 
+  const hasKnipConfig = [
+    "knip.json",
+    "knip.jsonc",
+    ".knip.json",
+    ".knip.jsonc",
+    "knip.ts",
+    "knip.config.ts",
+    "knip.config.js",
+  ].some(
+    (name) => existsSync(name),
+  );
   if (
-    existsSync("knip.config.ts") &&
+    hasKnipConfig &&
     (existsSync("node_modules/.bin/knip") || commandExists("knip")) &&
     matches(/\.(?:ts|tsx|js|jsx|mjs|cjs|json)$/)
   ) {

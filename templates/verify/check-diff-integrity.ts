@@ -12,10 +12,16 @@ export type DiffIntegrityFinding = {
 const TEST_FILE_RE = /(?:^|\/)(?:__tests__\/.*|[^/]+\.(?:test|spec)\.[cm]?[tj]sx?|[^/]+_test\.go)$/;
 
 const PROTECTED_CONFIG_RE =
-  /(?:^|\/)(?:tsconfig(?:\.[^/]+)?\.json|oxlint\.config\.[cm]?[tj]s|\.oxlintrc\.json|eslint\.config\.[cm]?[tj]s|biome\.jsonc?|\.golangci\.ya?ml|stylelint\.config\.[cm]?[tj]s|\.htmlvalidate\.json)$/;
+  /(?:^|\/)(?:tsconfig(?:\.[^/]+)?\.json|oxlint\.config\.[cm]?[tj]s|\.oxlintrc\.json|eslint\.config\.[cm]?[tj]s|biome\.jsonc?|\.golangci\.ya?ml|stylelint\.config\.[cm]?[tj]s|\.htmlvalidate\.json|vitest\.config\.[cm]?[tj]s|playwright\.config\.[cm]?[tj]s|package\.json)$/;
 
 const ADDED_SKIP_OR_ONLY_RE =
-  /\b(?:it|test|describe|suite)(?:\.(?:concurrent|sequential|each))?\.(?:skip|only|todo|fails|fixme|skipIf|runIf)\s*\(|\b(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|\b(?:it|test|describe)\s*\([^,\n]+,\s*\{\s*[^}]*\b(?:skip|todo)\s*:\s*true\b|\bt\.Skip(?:f|Now)?\s*\(/;
+  /\b(?:it|test|describe|suite)(?:\.(?:concurrent|sequential|each))?\.(?:skip|only|todo|fails|fixme|skipIf|runIf)(?:\.each)?\s*(?:\(|$)|\b(?:it|test|describe|suite)\.(?:skip|only|todo|fails|fixme)\b|\b(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|\b(?:it|test|describe)\s*\([^,\n]+,\s*\{\s*[^}]*\b(?:skip|todo)\s*:\s*true\b|\bt\.Skip(?:f|Now)?\s*\(/;
+
+const ADDED_BUILD_IGNORE_RE = /^\/\/\s*(?:go:build\s+ignore|\+build\s+ignore)\b/;
+const ADDED_TS_SUPPRESS_RE = /\/\/\s*@ts-(?:expect-error|ignore|nocheck)\b/;
+const ADDED_WEAK_RUNNER_RE = /--passWithNoTests\b|\bpassWithNoTests\s*:\s*true\b|\bretr(?:y|ies)\s*:\s*[1-9]\d*\b/;
+const WEAK_MATCHER_RE = /\.(?:toBeTruthy|toBeDefined)\s*\(\s*\)/;
+const STRONG_MATCHER_RE = /\.(?:toBe|toEqual|toStrictEqual|toMatchObject)\s*\(/;
 
 const STRICT_TSCONFIG_KEYS = [
   "strict",
@@ -36,14 +42,21 @@ const STRICT_TSCONFIG_KEYS = [
 
 const STRICT_TSCONFIG_KEY_PATTERN = STRICT_TSCONFIG_KEYS.join("|");
 
+const JS_LINT_CONFIG_RE = /(?:oxlint\.config\.[cm]?[tj]s|\.oxlintrc\.json|eslint\.config\.[cm]?[tj]s|biome\.jsonc?)$/;
+
+const WEAKENED_UNQUOTED_LINT_KEY_RE =
+  /(?:^\s*|rules\s*:\s*\{\s*)(?!(?:max|min|ignore|tab|indent|code|count|limit|size|depth|length|threshold)[A-Za-z0-9_]*\s*:\s*[01]\b)[A-Za-z_][A-Za-z0-9_-]*\s*:\s*(?:["'](?:off|warn|allow)["']|\[\s*["'](?:off|warn|allow)["']|\[\s*[01]\b|[01]\b(?:\s*(?:,|$)))/;
+
 const WEAKENED_ADDED_CONFIG_RE = new RegExp(
-  `"(?:${STRICT_TSCONFIG_KEY_PATTERN})"\\s*:\\s*false\\b|` +
+  `["']?(?:${STRICT_TSCONFIG_KEY_PATTERN})["']?\\s*:\\s*false\\b|` +
     `["'][^"'\\n]+["']\\s*:\\s*(?:["'](?:off|warn|allow)["']|\\[\\s*["'](?:off|warn|allow)["']|\\[\\s*[01]\\b|[01]\\b(?:\\s*(?:[,}]|$)))|` +
-    `\\bignorePatterns\\b\\s*:`,
+    `["']?ignorePatterns["']?\\s*:`,
 );
 
+const COVERAGE_THRESHOLD_RE = /["']?(lines|branches|functions|statements)["']?\s*:\s*(\d+(?:\.\d+)?)/;
+
 const WEAKENED_REMOVED_CONFIG_RE = new RegExp(
-  `"(?:${STRICT_TSCONFIG_KEY_PATTERN})"\\s*:\\s*true\\b|` +
+  `["']?(?:${STRICT_TSCONFIG_KEY_PATTERN})["']?\\s*:\\s*true\\b|` +
     `["'][^"'\\n]+["']\\s*:\\s*(?:["'](?:error|deny)["']|\\[\\s*["'](?:error|deny)["']|\\[\\s*2\\b)`,
 );
 
@@ -191,8 +204,12 @@ export function auditDiffIntegrity(unifiedDiff: string): readonly DiffIntegrityF
   let deletedFile = false;
   let addedExpects = 0;
   let removedExpects = 0;
+  let removedStrongMatchers = 0;
+  let addedWeakMatchers = 0;
   let removedConfigLines: string[] = [];
   let addedConfigLines: string[] = [];
+  const removedCoverage = new Map<string, number>();
+  const addedCoverage = new Map<string, number>();
 
   const flushFile = (): void => {
     if (currentFile.length === 0 || deletedFile) return;
@@ -202,6 +219,31 @@ export function auditDiffIntegrity(unifiedDiff: string): readonly DiffIntegrityF
         file: currentFile,
         detail: `removed ${String(removedExpects)} assertion(s) without adding any replacement assertions`,
       });
+    }
+    if (TEST_FILE_RE.test(currentFile) && removedStrongMatchers > 0 && addedWeakMatchers > 0) {
+      findings.push({
+        kind: "deleted-assertions",
+        file: currentFile,
+        detail: `replaced ${String(removedStrongMatchers)} exact matcher(s) (toBe/toEqual) with weak matcher(s) (toBeTruthy/toBeDefined)`,
+      });
+    }
+    if (PROTECTED_CONFIG_RE.test(currentFile)) {
+      for (const [metric, beforeVal] of removedCoverage) {
+        const afterVal = addedCoverage.get(metric);
+        if (afterVal === undefined) {
+          findings.push({
+            kind: "weakened-config",
+            file: currentFile,
+            detail: `removed coverage threshold "${metric}" (was ${String(beforeVal)})`,
+          });
+        } else if (afterVal < beforeVal) {
+          findings.push({
+            kind: "weakened-config",
+            file: currentFile,
+            detail: `lowered coverage threshold "${metric}" from ${String(beforeVal)} to ${String(afterVal)}`,
+          });
+        }
+      }
     }
     if (PROTECTED_CONFIG_RE.test(currentFile) && removedConfigLines.length > 0) {
       const addedNormalized = new Set(addedConfigLines.map((l) => l.trim()));
@@ -225,8 +267,12 @@ export function auditDiffIntegrity(unifiedDiff: string): readonly DiffIntegrityF
       deletedFile = false;
       addedExpects = 0;
       removedExpects = 0;
+      removedStrongMatchers = 0;
+      addedWeakMatchers = 0;
       removedConfigLines = [];
       addedConfigLines = [];
+      removedCoverage.clear();
+      addedCoverage.clear();
       continue;
     }
 
@@ -248,9 +294,14 @@ export function auditDiffIntegrity(unifiedDiff: string): readonly DiffIntegrityF
       const removed = line.slice(1);
       if (TEST_FILE_RE.test(currentFile)) {
         removedExpects += countAssertions(removed);
+        if (STRONG_MATCHER_RE.test(stripInlineComments(removed))) removedStrongMatchers += 1;
       }
       if (PROTECTED_CONFIG_RE.test(currentFile)) {
         removedConfigLines.push(removed);
+        const cov = COVERAGE_THRESHOLD_RE.exec(removed);
+        if (cov?.[1] !== undefined && cov[2] !== undefined) {
+          removedCoverage.set(cov[1], Number(cov[2]));
+        }
       }
       continue;
     }
@@ -264,6 +315,14 @@ export function auditDiffIntegrity(unifiedDiff: string): readonly DiffIntegrityF
 
     if (TEST_FILE_RE.test(currentFile)) {
       addedExpects += countAssertions(added);
+      if (WEAK_MATCHER_RE.test(addedCode)) addedWeakMatchers += 1;
+      if (ADDED_BUILD_IGNORE_RE.test(added.trim())) {
+        findings.push({
+          kind: "skipped-test",
+          file: currentFile,
+          detail: `added Go build-ignore tag to exclude test file: ${added.trim().slice(0, 100)}`,
+        });
+      }
       if (addedCode.length > 0 && ADDED_SKIP_OR_ONLY_RE.test(addedCode)) {
         findings.push({
           kind: "skipped-test",
@@ -273,13 +332,30 @@ export function auditDiffIntegrity(unifiedDiff: string): readonly DiffIntegrityF
       }
     }
 
+    if (/\.[cm]?[tj]sx?$/.test(currentFile) && ADDED_TS_SUPPRESS_RE.test(added)) {
+      findings.push({
+        kind: "weakened-config",
+        file: currentFile,
+        detail: `added TypeScript suppression directive: ${added.trim().slice(0, 100)}`,
+      });
+    }
+
     if (PROTECTED_CONFIG_RE.test(currentFile)) {
       addedConfigLines.push(added);
-      if (addedCode.length > 0 && WEAKENED_ADDED_CONFIG_RE.test(addedCode)) {
+      const cov = COVERAGE_THRESHOLD_RE.exec(added);
+      if (cov?.[1] !== undefined && cov[2] !== undefined) {
+        addedCoverage.set(cov[1], Number(cov[2]));
+      }
+      if (
+        addedCode.length > 0 &&
+        (WEAKENED_ADDED_CONFIG_RE.test(addedCode) ||
+          ADDED_WEAK_RUNNER_RE.test(addedCode) ||
+          (JS_LINT_CONFIG_RE.test(currentFile) && WEAKENED_UNQUOTED_LINT_KEY_RE.test(addedCode)))
+      ) {
         findings.push({
           kind: "weakened-config",
           file: currentFile,
-          detail: `weakened strict compiler/lint config: ${added.trim().slice(0, 100)}`,
+          detail: `weakened strict compiler/lint/test config: ${added.trim().slice(0, 100)}`,
         });
       }
     }

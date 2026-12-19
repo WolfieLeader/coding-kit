@@ -235,12 +235,22 @@ export function parsePnpmLockResolvedVersions(
   let currentPkg: string | undefined;
 
   for (const line of lines) {
+    // pnpm v12+ lockfiles can contain multiple YAML documents (`---`): document 1 locks
+    // `packageManagerDependencies` and document 2 holds the workspace `importers:`.
+    // Reset state on any top-level key or document separator rather than breaking early.
     if (/^importers:\s*$/.test(line)) {
       inImporters = true;
+      inTargetImporter = false;
+      inDepSection = false;
+      currentPkg = undefined;
       continue;
     }
     if (inImporters && /^\S/.test(line)) {
-      break;
+      inImporters = false;
+      inTargetImporter = false;
+      inDepSection = false;
+      currentPkg = undefined;
+      continue;
     }
     if (!inImporters) continue;
 

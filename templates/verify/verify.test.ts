@@ -133,8 +133,11 @@ describe("parseArgs & buildStepEnv", () => {
       "gitleaks",
       "pnpm test",
     ]);
-    // Substring match and unknown parts must fail loudly instead of silently running 0 checks.
-    expect(selectStepsByPart(steps, "lint").error).toContain("matched 0 steps");
-    expect(selectStepsByPart(steps, "nonexistent").error).toContain("matched 0 steps");
+    // Substring match, unknown parts, and mixed valid+unknown parts must ALL fail loudly.
+    expect(selectStepsByPart(steps, "lint").error).toContain("unknown step");
+    expect(selectStepsByPart(steps, "nonexistent").error).toContain("unknown step");
+    const mixed = selectStepsByPart(steps, "pnpm lint,database-1");
+    expect(mixed.matched).toEqual([]);
+    expect(mixed.error).toContain("database-1");
   });
 });

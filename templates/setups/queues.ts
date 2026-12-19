@@ -3,11 +3,14 @@
  * and Cloudflare Queues (Workers).
  *
  * Every broker delivers at-least-once and leases can expire during a slow GC pause or network
- * stall. Preventing double-execution (such as double-charging a customer) requires BOTH:
- * 1. A monotonic **fencing token** per lease attempt so a stale worker whose lease expired
- *    cannot commit or release a newer worker's lease.
- * 2. A **durable, non-expiring completion record** written atomically with (or immediately
- *    fencing) the side effect, rather than relying on a TTL-expiring claim lock alone.
+ * stall. A lease lock alone CANNOT prevent double-execution of an external side effect if a
+ * worker's lease expires mid-call. Choose the contract that matches your side effect:
+ * 1. **Database-local mutations:** run the domain write and `ctx.commitComplete()` inside the
+ *    SAME database transaction, checking `status = 'leased' AND fencing_token = $token AND
+ *    expires_at > NOW()`, and roll back if `commitComplete()` returns `false`.
+ * 2. **External API side effects (e.g. Stripe charges):** pass the stable `job.idempotencyKey`
+ *    (NEVER the per-attempt `fencingToken`) as the downstream provider's idempotency key, then
+ *    call `ctx.commitComplete()` after the provider confirms success.
  */
 
 export interface QueueJob<TPayload> {
@@ -58,11 +61,13 @@ export interface IdempotencyStore {
 }
 
 export interface IdempotentWorkerContext {
-  /** Monotonic fencing token for this lease attempt; pass to downstream DB/payment calls. */
+  /** Monotonic fencing token for this lease attempt (for DB fencing; NOT an external idempotency key). */
   readonly fencingToken: number;
+  /** Stable logical idempotency key (`job.idempotencyKey`) to pass to external providers like Stripe. */
+  readonly idempotencyKey: string;
   /**
-   * Explicitly commit durable completion inside the same transaction as the side effect.
-   * Returns `false` if this lease was superseded (abort/rollback the side effect!).
+   * Explicitly commit durable completion (for DB mutations, call inside the same transaction
+   * as the write). Returns `false` if this lease expired or was superseded — roll back DB writes!
    */
   readonly commitComplete: () => Promise<boolean>;
 }
@@ -74,8 +79,9 @@ export interface IdempotentWorkerOptions {
 
 /**
  * Wrap any queue consumer (pg-boss, BullMQ, or Cloudflare Queue batch handler) with fenced
- * lease acquisition and durable completion tracking so duplicate or post-TTL redeliveries
- * never double-execute side effects.
+ * lease acquisition and durable completion tracking. Guarantees at-most-once execution ONLY
+ * when paired with either an atomic DB transaction (`commitComplete()` in the same tx) or a
+ * downstream provider idempotency key (`ctx.idempotencyKey`).
  */
 export function createIdempotentHandler<TPayload>(
   store: IdempotencyStore,
@@ -108,7 +114,11 @@ export function createIdempotentHandler<TPayload>(
     };
 
     try {
-      await handler(job, { fencingToken: claim.fencingToken, commitComplete });
+      await handler(job, {
+        fencingToken: claim.fencingToken,
+        idempotencyKey: job.idempotencyKey,
+        commitComplete,
+      });
       if (!committed && !fenced) {
         await commitComplete();
       }
@@ -161,8 +171,14 @@ export function createInMemoryIdempotencyStore(nowMs: () => number = Date.now): 
     },
 
     async complete(key, fencingToken) {
+      const now = nowMs();
       const existing = records.get(key);
-      if (existing === undefined || existing.status !== "leased" || existing.token !== fencingToken) {
+      if (
+        existing === undefined ||
+        existing.status !== "leased" ||
+        existing.token !== fencingToken ||
+        existing.expiresAtMs <= now
+      ) {
         return false;
       }
       records.set(key, { status: "completed", token: fencingToken });

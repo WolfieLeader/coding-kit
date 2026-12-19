@@ -10,7 +10,6 @@ on:
   push:
     tags:
       - "v*.*.*"
-  workflow_dispatch:
 
 permissions: {}
 
@@ -34,6 +33,18 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Verify tagged commit is on main
+        run: |
+          if [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then
+            echo "::error::Publish workflow must run from a release tag (got ${GITHUB_REF_TYPE:-unknown})."
+            exit 1
+          fi
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Refusing to publish tag ${GITHUB_REF_NAME}: commit ${GITHUB_SHA} is not on origin/main."
+            exit 1
+          fi
       - name: Install pinned toolchain
         run: |
           PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
@@ -42,7 +53,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Verify before packing
         run: pnpm verify --full
-      - name: Pack npm tarball
+      - name: Verify package exports (publint & attw) and pack tarball
         run: |
           mkdir -p "$RUNNER_TEMP/pack"
           npm pack --pack-destination "$RUNNER_TEMP/pack"
@@ -50,6 +61,13 @@ jobs:
           if [ "$count" -ne 1 ]; then
             echo "::error::Expected exactly 1 tarball, found $count."
             exit 1
+          fi
+          tarball=$(find "$RUNNER_TEMP/pack" -maxdepth 1 -name '*.tgz' -print -quit)
+          if pnpm exec publint --version >/dev/null 2>&1; then
+            pnpm exec publint --strict
+          fi
+          if pnpm exec attw --version >/dev/null 2>&1; then
+            pnpm exec attw "$tarball" --profile esm-only
           fi
       - name: Upload packed tarball
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -80,6 +98,10 @@ jobs:
           path: ${{ runner.temp }}/package
       - name: Inspect tarball manifest as data
         run: |
+          if [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then
+            echo "::error::Publish job must run from a release tag (got ${GITHUB_REF_TYPE:-unknown})."
+            exit 1
+          fi
           tarball=$(find "$RUNNER_TEMP/package" -maxdepth 1 -name '*.tgz' -print -quit)
           [ -n "$tarball" ] || { echo "::error::No tarball found in artifact."; exit 1; }
           IFS=$'\t' read -r pkg_name pkg_version has_install_scripts < <(
@@ -87,6 +109,11 @@ jobs:
               jq -r '[.name, .version, ((.scripts // {}) | (has("preinstall") or has("install") or has("postinstall")))] | @tsv'
           )
           [ -n "$pkg_name" ] && [ -n "$pkg_version" ] || { echo "::error::Invalid package.json in tarball."; exit 1; }
+          tag_version="${GITHUB_REF_NAME#v}"
+          if [ "$tag_version" != "$pkg_version" ]; then
+            echo "::error::Release tag ${GITHUB_REF_NAME} does not match tarball package.json version ${pkg_version}."
+            exit 1
+          fi
           if [ "$has_install_scripts" != "false" ]; then
             echo "::error::Refusing to publish $pkg_name@$pkg_version with lifecycle install scripts."
             exit 1
@@ -95,5 +122,11 @@ jobs:
       - name: Publish with OIDC provenance
         run: |
           tarball=$(find "$RUNNER_TEMP/package" -maxdepth 1 -name '*.tgz' -print -quit)
+          tag_version="${GITHUB_REF_NAME#v}"
+          base_version="${tag_version%%+*}"
+          dist_tag="latest"
+          if [[ "$base_version" == *-* ]]; then
+            dist_tag="next"
+          fi
           printf 'registry=https://registry.npmjs.org/\n' > "$RUNNER_TEMP/npmrc"
-          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm publish "$tarball" --provenance --access public
+          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm publish "$tarball" --provenance --access public --tag "$dist_tag"
