@@ -92,6 +92,7 @@ describe("end-to-end consumer monorepo proof", () => {
       join(apiDir, "config.ts"),
       [
         "declare const process: { readonly env: Readonly<Record<string, string | undefined>> };",
+        "",
         "export function readApiBase(): string {",
         '  return process.env["API_BASE"] ?? "https://api.example.com";',
         "}",
@@ -105,6 +106,7 @@ describe("end-to-end consumer monorepo proof", () => {
         '  const res = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(5000), redirect: "manual" });',
         "  return res.status;",
         "}",
+        "",
         'export const RELEASE_AT = "2026-12-18T12:00:00Z";',
         "",
       ].join("\n"),
@@ -262,15 +264,15 @@ describe("end-to-end consumer monorepo proof", () => {
     );
     writeFileSync(
       join(workerSrc, "config.ts"),
-      'import { env } from "cloudflare:workers";\nexport const dbBinding: string = env.DB;\n',
+      'import { env } from "cloudflare:workers";\n\nexport const dbBinding: string = env.DB;\n',
     );
     writeFileSync(
       join(workerSrc, "handler.ts"),
-      'import { env } from "cloudflare:workers";\nexport function readTwo(): readonly string[] {\n  return [env.DB, env.CACHE];\n}\n',
+      'import { env } from "cloudflare:workers";\n\nexport function readTwo(): readonly string[] {\n  return [env.DB, env.CACHE];\n}\n',
     );
     writeFileSync(
       join(workerTest, "worker.test.ts"),
-      'import { env } from "cloudflare:workers";\nexport function seedTest(): readonly string[] {\n  return [env.DB, env.CACHE];\n}\n',
+      'import { env } from "cloudflare:workers";\n\nexport function seedTest(): readonly string[] {\n  return [env.DB, env.CACHE];\n}\n',
     );
   });
 

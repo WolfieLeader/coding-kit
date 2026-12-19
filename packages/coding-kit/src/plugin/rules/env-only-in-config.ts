@@ -14,6 +14,8 @@ const ENV_HOSTS = ["process", "Bun", "Deno"] as const;
 const ENV_IMPORT_MODULES = new Set(["node:process", "process", "cloudflare:workers"]);
 const CONFIG_FILE_RE = /(?:^|[\\/])[^\\/]+\.config\.[cm]?[tj]sx?$/i;
 const WORKERS_SECRET_KEY_RE = /(?:_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_API_KEY|_SIGNING_KEY)$/;
+const VITE_BUILTIN_ENV_KEYS = new Set(["MODE", "DEV", "PROD", "SSR", "BASE_URL"]);
+const WORKERS_CONTEXT_NAMES = new Set(["c", "ctx", "context"]);
 
 function isSpreadForwardingEnv(node: AstNode): boolean {
   let parent = node.parent;
@@ -27,6 +29,12 @@ function isSpreadForwardingEnv(node: AstNode): boolean {
     parent = parent.parent;
   }
   return parent?.type === "SpreadElement";
+}
+
+function isWorkersEnvMember(node: AstNode): string | undefined {
+  if (node.type !== "MemberExpression" || getMemberPropertyName(node) !== "env") return undefined;
+  const rootName = getIdentifierName(unwrapExpression(node.object));
+  return rootName !== undefined && WORKERS_CONTEXT_NAMES.has(rootName) ? rootName : undefined;
 }
 
 function getEnvSource(node: AstNode): string | undefined {
@@ -46,25 +54,48 @@ function getEnvSource(node: AstNode): string | undefined {
       getIdentifierName(obj.meta) === "import" &&
       getIdentifierName(obj.property) === "meta"
     ) {
+      // Allow Vite's built-in compile-time flags (`import.meta.env.DEV`, `.PROD`, `.MODE`, `.SSR`, `.BASE_URL`).
+      const parent = node.parent;
+      if (parent?.type === "MemberExpression" && unwrapExpression(parent.object) === node) {
+        const accessedKey = getMemberPropertyName(parent);
+        if (accessedKey !== undefined && VITE_BUILTIN_ENV_KEYS.has(accessedKey)) {
+          return undefined;
+        }
+      }
       return "import.meta.env";
     }
     return undefined;
   }
 
-  // Catch Workers secret reads (`c.env.STRIPE_SECRET_KEY` / `ctx.env.API_TOKEN`) outside config boundaries.
-  if (
-    prop !== undefined &&
-    WORKERS_SECRET_KEY_RE.test(prop) &&
-    obj.type === "MemberExpression" &&
-    getMemberPropertyName(obj) === "env"
-  ) {
-    const rootName = getIdentifierName(unwrapExpression(obj.object));
-    if (rootName === "c" || rootName === "ctx" || rootName === "context") {
-      return `${rootName}.env.${prop}`;
+  // Catch Workers secret reads (`c.env.STRIPE_SECRET_KEY`) and dynamic `c.env[key]` outside config boundaries.
+  const workersRoot = isWorkersEnvMember(obj);
+  if (workersRoot !== undefined) {
+    if (prop === undefined && node.computed === true) {
+      return `${workersRoot}.env[...]`;
+    }
+    if (prop !== undefined && WORKERS_SECRET_KEY_RE.test(prop)) {
+      return `${workersRoot}.env.${prop}`;
     }
   }
 
   return undefined;
+}
+
+function reportWorkersEnvDestructuring(
+  pattern: AstNode,
+  workersRoot: string,
+  report: (node: AstNode, source: string) => void,
+): void {
+  for (const prop of pattern.properties ?? []) {
+    if (prop.type === "RestElement") {
+      report(prop, `${workersRoot}.env`);
+    } else if (prop.type === "Property") {
+      const key = getPropertyName(prop.key, Boolean(prop.computed));
+      if (key !== undefined && WORKERS_SECRET_KEY_RE.test(key)) {
+        report(prop, `${workersRoot}.env.${key}`);
+      }
+    }
+  }
 }
 
 export const envOnlyInConfig: RuleModule = {
@@ -126,6 +157,15 @@ export const envOnlyInConfig: RuleModule = {
             if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "env") {
               context.report({ node: prop, messageId: "envAccess", data: { source: "process.env" } });
             }
+          }
+        }
+        // Catch `const { API_SECRET, ...rest } = c.env` on Workers contexts
+        if (node.id?.type === "ObjectPattern" && init !== undefined) {
+          const workersRoot = isWorkersEnvMember(init);
+          if (workersRoot !== undefined) {
+            reportWorkersEnvDestructuring(node.id, workersRoot, (target, source) => {
+              context.report({ node: target, messageId: "envAccess", data: { source } });
+            });
           }
         }
       },

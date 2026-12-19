@@ -11,7 +11,7 @@ Lean repository map for humans and coding agents.
 | `src/runtime/` | Env parsing, typed errors, structured logging, lifecycle, IDs, client IP, JSON responses | Unit tests in `src/runtime/tests/` |
 | `scripts/verify.ts` | Diff-aware local verifier (`--full`, `--quiet`) and atomic `suite-lock.ts` | `pnpm verify` |
 | `scripts/verify-cli.ts` | Feature-map HTTP, CLI, and headless browser self-verification probes | `node scripts/verify-cli.ts` |
-| `specs/` | TLA+ models (`*.tla`, `*.cfg`) for concurrency and state machines | `node scripts/verify-tla.ts` |
+| `specs/` | TLA+ models (`*.tla.ts`, `*.tla`, `*.cfg`) for concurrency and state machines | `node scripts/verify-tla.ts` |
 | `.githooks/` | Conventional Commits, branch protection, private-term scan, pre-push verify | `shellcheck --norc`, `shfmt -d` |
 | `.github/workflows/` | Hardened SHA-pinned CI and OIDC release workflows | `actionlint`, `zizmor` |
 
@@ -23,7 +23,7 @@ Lean repository map for humans and coding agents.
 - `pnpm lint` — type-aware `oxlint` and formatting check.
 - `pnpm test` — Vitest unit and property-based test suites.
 - `node scripts/verify-cli.ts --feature=<id>` — run deterministic runtime probes and capture proof artifacts.
-- `node scripts/verify-tla.ts` — run TLC model checking over `specs/*.tla`.
+- `node scripts/verify-tla.ts` — run zero-JVM `tla-ts` (or TLC) model checking over `specs/*.tla.ts`.
 
 ## Invariants
 
@@ -56,10 +56,11 @@ Lean repository map for humans and coding agents.
 1. Run `pnpm verify` after each edit and fix root causes rather than silencing rules.
 2. For user-visible flows or endpoints, run `node scripts/verify-cli.ts` and inspect generated proof artifacts in `.verify-artifacts/`.
 3. For bugs, reproduce first with a failing test (or planted-bug model test) before writing the fix; every new test must clear the 4-question gate in `skills/writing-tests/SKILL.md` (smallest check at the nearest owner, zero mock-plumbing slop).
-4. For state-machine or concurrency changes, update the TLA+ model or deterministic MBT suite and run `node scripts/verify-tla.ts`.
+4. For state-machine or concurrency changes, update the TLA+ model (`*.tla.ts` via `tla-ts`) or deterministic MBT suite (`@anomaly/tear`) and run `node scripts/verify-tla.ts`.
 5. When a reviewer corrects the same mistake twice, encode it in types/structure, lint/tests, or a skill (in that order) using `skills/add-check/SKILL.md`.
-6. Cap automated CI fix loops at **2 rounds**: if the same check fails twice in a row, stop churning and present the evidence, hypotheses, and options.
-7. Run `pnpm verify --full` before opening or updating a pull request.
+6. When you hit a false positive or a universal rule/template gap in `coding-kit`, follow `skills/kit-feedback/SKILL.md` to file an anonymized issue or red-first PR upstream on `WolfieLeader/coding-kit` so every consumer repo improves together.
+7. Cap automated CI fix loops at **2 rounds**: if the same check fails twice in a row, stop churning and present the evidence, hypotheses, and options.
+8. Run `pnpm verify --full` before opening or updating a pull request.
 
 ## Multi-Agent & Safety Posture
 

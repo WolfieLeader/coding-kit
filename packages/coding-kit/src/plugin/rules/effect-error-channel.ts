@@ -22,6 +22,7 @@ const EFFECT_RUNNERS = /^run(?:Promise|Sync|Fork|Callback)(?:Exit)?(?:With)?$/;
 const RECOVERY_PIPE_METHOD = /^(?:catch|orElse|match|ignore|option|result|exit|eventually|retry|sandbox)/;
 const VITEST_CALLERS = new Set(["it", "test", "beforeAll", "beforeEach", "afterAll", "afterEach"]);
 const BUILTIN_ERRORS = new Set(["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "AggregateError"]);
+
 const REJECTING_CALLS = new Set([
   "fetch",
   "json",
@@ -39,6 +40,7 @@ const REJECTING_CALLS = new Set([
   "first",
   "all",
 ]);
+
 const DB_REJECTING_CALLS = new Set(["select", "selectDistinct", "insert", "update", "delete", "transaction"]);
 const DB_RECEIVER_PATTERN = /^(?:db|tx|trx|conn|database|drizzle|d1|r2|kv|bucket)$|(?:Db|Tx|Database|Bucket|Kv)$/;
 const CONCURRENCY_METHODS = new Set(["all", "forEach", "allSuccesses", "filter", "partition", "validate"]);

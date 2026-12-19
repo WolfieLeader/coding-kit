@@ -1,0 +1,45 @@
+name: Rule False Positive
+description: Report a false positive in a coding-kit lint rule, config, template, or guard.
+title: "fix(rule): false positive in <rule-name>"
+labels: ["false-positive"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is **public**. Replace all private project names, domain terms, URLs, ticket IDs, and secrets with generic placeholders before submitting.
+  - type: input
+    id: rule
+    attributes:
+      label: Rule / Component
+      placeholder: "e.g., coding-kit/no-type-predicates, coding-kit/structured-logs"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: coding-kit version
+      placeholder: "e.g., 0.2.0"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal anonymized reproduction (3–15 lines)
+      description: Self-contained snippet that falsely triggers the check.
+      render: ts
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Why this code is valid & proposed fix
+      description: Explain why the pattern is safe and how the rule should distinguish it without opening real bypasses.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Public isolation check
+      options:
+        - label: Verified zero private project names, ticket IDs, workstation paths, or secrets appear above.
+          required: true

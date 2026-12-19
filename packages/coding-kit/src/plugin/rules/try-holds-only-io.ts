@@ -19,6 +19,7 @@ const SCHEMA_PARSE_METHODS = new Set([
   "decodeEffect",
   "decodeUnknownEffect",
 ]);
+
 const NON_SCHEMA_PARSERS = new Set(["JSON", "URL", "Date", "Number", "DateTime", "path", "qs"]);
 const EFFECT_RUNNER = /^run(?:Promise|Sync|Fork|Callback)(?:Exit)?(?:With)?$/;
 

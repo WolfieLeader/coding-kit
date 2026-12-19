@@ -108,6 +108,7 @@ export interface RuleSourceCode {
 
 export interface RuleFixer {
   readonly replaceText: (node: AstNode, text: string) => unknown;
+  readonly insertTextBeforeRange?: (range: [number, number], text: string) => unknown;
 }
 
 export interface RuleReportDescriptor {
@@ -683,6 +684,15 @@ export function collectPatternIdentifiers(pattern: AstNode | null | undefined, o
 
 export function isAstNode(value: unknown): value is AstNode {
   return typeof value === "object" && value !== null && "type" in value && typeof value.type === "string";
+}
+
+export function asNodeList(value: AstNode | readonly AstNode[] | null | undefined): readonly AstNode[] {
+  if (!Array.isArray(value)) return [];
+  const out: AstNode[] = [];
+  for (const item of value) {
+    if (isAstNode(item)) out.push(item);
+  }
+  return out;
 }
 
 const SKIP_WALK_KEYS = new Set(["parent", "loc", "range", "start", "end", "tokens", "comments"]);

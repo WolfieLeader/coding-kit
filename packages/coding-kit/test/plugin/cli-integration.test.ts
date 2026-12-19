@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,9 +23,10 @@ const packageRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const oxlintBin = join(packageRoot, "node_modules", ".bin", "oxlint");
 const pluginEntry = join(packageRoot, "src", "plugin", "index.ts");
 
-function runOxlint(configPath: string, targetFile: string, cwd = packageRoot): OxlintJsonOutput {
+function runOxlint(configPath: string, targetFiles: string | readonly string[], cwd = packageRoot): OxlintJsonOutput {
+  const files = typeof targetFiles === "string" ? [targetFiles] : [...targetFiles];
   try {
-    const stdout = execFileSync(oxlintBin, ["--config", configPath, "--format", "json", targetFile], {
+    const stdout = execFileSync(oxlintBin, ["--config", configPath, "--format", "json", ...files], {
       encoding: "utf8",
       cwd,
     });
@@ -83,8 +84,18 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 62 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 77 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
+    const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
+    const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
+    mkdirSync(join(tempDir, "e2e"), { recursive: true });
+    mkdirSync(join(tempDir, "src", "routes"), { recursive: true });
+    writeFileSync(
+      e2eBadFile,
+      'export async function run(page: any) {\n  await page.route("**/api/orders", (r: any) => r.fulfill({ json: [] }));\n}\n',
+      "utf8",
+    );
+    writeFileSync(routeBadFile, "export const handler = () => true;\n", "utf8");
     writeFileSync(
       badFile,
       [
@@ -92,15 +103,16 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { exec } from "node:child_process";',
         'import { gunzipSync } from "node:zlib";',
         'import { createHash } from "node:crypto";',
-        'import { and } from "drizzle-orm";',
+        'import { and, relations } from "drizzle-orm";',
         'import { pgTable } from "drizzle-orm/pg-core";',
         'import { notFound } from "@tanstack/react-router";',
-        'import { Redacted } from "effect";',
+        'import { Redacted, ServiceMap } from "effect";',
         'import { OpenAPIHono } from "@hono/zod-openapi";',
+        'import { handle } from "hono/cloudflare-pages";',
+        'import { z } from "zod";',
         'import { config } from "./config.ts";',
         'import { helper } from "./utils/format.ts";',
         'import { secretInternal } from "./modules/billing/internal/calc.ts";',
-        "",
         "// oxlint-disable-next-line no-console",
         'export const badDate = "2026-01-01T10:00";',
         'export const hiddenChar = "a\u200Bb";',
@@ -109,11 +121,18 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "export const badRe = new RegExp(envVal);",
         'export const badJson = JSON.parse("{}") as { ok: boolean };',
         "export function isWidget(x: unknown): x is { id: string } { return Boolean(x); }",
+        "export const badSchemaName = z.object({ id: z.string() });",
+        'export const badRouteOrder = createFileRoute("/x")({ loader: () => null, beforeLoad: () => null });',
+        'export const badServerFn = createServerFn({ method: "POST" }).handler(async ({ data }: any) => data);',
         "const p\u0430ss = 1;",
         "function infiniteLoop(): number { return infiniteLoop(); }",
         "function BadQueryComp() { return new QueryClient(); }",
-        "",
+        "function lookupChain(k: string) {",
+        '  switch (k) { case "a": return 1; case "b": return 2; case "c": return 3; case "d": return 4; case "e": return 5; case "f": return 6; default: return 0; }',
+        "}",
         "async function runBad(db: any, users: any, auditEvents: any, c: any, sql: any, Effect: any, logger: any, expect: any, test: any, useEffect: any, useQuery: any, setFullName: any, setCookie: any, span: any, map: any, buf: any, schema: any, timestamp: any, app: any, isPending: boolean, dynamicKey: string, secret: string, expected: string, url: string) {",
+        "  if (url === 'a') { helper(); } else { helper(); }",
+        "  if (badSchemaName.safeParse(url).success) { helper(); }",
         "  expect(config.port).toBe(8080);",
         '  expect(buf).toHaveClass("bg-red-500");',
         "  test.slow(true);",
@@ -154,15 +173,15 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  logger.info({ accessToken: url });",
         "  try { helper(); } catch {}",
         "  useEffect(() => { setFullName(url); }, [url]);",
-        "  void (pgTable, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp);",
-        '  return <div id="fixed-panel" className="transition-all bg-red-500 w-[347px]" style={{ color: "red" }}><button disabled={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /></div>;',
+        "  void (pgTable, relations, ServiceMap, handle, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp, lookupChain);",
+        '  return <div id="fixed-panel" className="transition-all bg-red-500 w-[347px]" style={{ color: "red" }}>{users.length && <img src={url} alt="x" />}<button disabled={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /></div>;',
         "}",
         "",
       ].join("\n"),
       "utf8",
     );
 
-    const result = runOxlint(configPath, badFile, tempDir);
+    const result = runOxlint(configPath, [badFile, e2eBadFile, routeBadFile], tempDir);
     const counts = new Map<string, number>();
     for (const diag of result.diagnostics) {
       const normalized = diag.code.replace(/^coding-kit\((.+)\)$/, "coding-kit/$1");
@@ -175,7 +194,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 63 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 77 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -235,6 +254,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  const panelId = useId();",
         '  return <div id={panelId} className="transition-colors bg-surface w-[var(--w)]" style={{ "--x": "1" }}><button aria-busy={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1" /></div>;',
         "}",
+        "",
         "void runClean;",
         "",
       ].join("\n"),

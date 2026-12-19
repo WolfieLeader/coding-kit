@@ -41,6 +41,34 @@ const BUFFER_DECOMPRESS_ASYNC = new Set([
   "zstdDecompress",
 ]);
 
+const STREAM_DECOMPRESS_CTORS = new Set([
+  "createGunzip",
+  "createInflate",
+  "createInflateRaw",
+  "createUnzip",
+  "createBrotliDecompress",
+  "createZstdDecompress",
+]);
+
+function isNodeStreamBounded(node: AstNode): boolean {
+  // Recognize `src.pipe(createGunzip()).pipe(limitBytes)` or `pipeline(src, createGunzip(), limitBytes, dst)`.
+  const parent = node.parent;
+  if (parent?.type === "CallExpression") {
+    const callee = unwrapExpression(parent.callee);
+    const fnName = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
+    if (fnName === "pipe") {
+      const outer = parent.parent;
+      if (outer?.type === "MemberExpression" && outer.object === parent && getMemberPropertyName(outer) === "pipe") {
+        return true;
+      }
+    }
+    if (fnName === "pipeline" && (parent.arguments?.length ?? 0) >= 3) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isInfinityExpr(node: AstNode): boolean {
   if (getIdentifierName(node) === "Infinity") return true;
   if (
@@ -123,6 +151,8 @@ export const boundedDecompress: RuleModule = {
         "`fflate.{{method}}()` without a pre-allocated `{ out }` buffer cap is vulnerable to decompression bombs. Pass a bounded `{ out: new Uint8Array(MAX_BYTES) }` or use `node:zlib` with `maxOutputLength`.",
       unboundedWebStream:
         "`new DecompressionStream()` has no built-in byte limit and is vulnerable to decompression bombs. Pipe its output immediately through a byte-limiting `TransformStream` (`.pipeThrough(limitBytes(...))`).",
+      unboundedNodeStream:
+        "`{{method}}()` ignores `maxOutputLength` and is vulnerable to decompression bombs. Pipe its output through a byte-limiting `Transform` (`.pipe(limitBytes(...))` or `pipeline(..., limitBytes, ...)`), or use the buffer API with `maxOutputLength`.",
     },
   },
   create(context) {
@@ -173,6 +203,11 @@ export const boundedDecompress: RuleModule = {
             if (args.length < 3 || !checkOptionsArg(context, args[1])) {
               context.report({ node, messageId: "unboundedDecompress", data: { method: fnName } });
             }
+            return;
+          }
+
+          if (STREAM_DECOMPRESS_CTORS.has(fnName) && !isNodeStreamBounded(node)) {
+            context.report({ node, messageId: "unboundedNodeStream", data: { method: fnName } });
           }
           return;
         }

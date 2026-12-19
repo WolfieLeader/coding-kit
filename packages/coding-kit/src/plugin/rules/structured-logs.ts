@@ -116,6 +116,24 @@ function extractReceiverName(node: AstNode | null | undefined): string | undefin
   return undefined;
 }
 
+function checkRequiredConsoleFields(context: RuleContext, obj: AstNode, requiredFields: readonly string[]): void {
+  if (requiredFields.length === 0) return;
+  const props = obj.properties ?? [];
+  if (props.some((p) => p.type === "SpreadElement")) return;
+  const present = new Set<string>();
+  for (const prop of props) {
+    if (prop.type === "Property") {
+      const key = getPropertyName(prop.key, Boolean(prop.computed));
+      if (key !== undefined) present.add(key);
+    }
+  }
+  for (const field of requiredFields) {
+    if (!present.has(field)) {
+      context.report({ node: obj, messageId: "missingRequiredField", data: { field } });
+    }
+  }
+}
+
 export const structuredLogs: RuleModule = {
   meta: {
     type: "suggestion",
@@ -132,6 +150,7 @@ export const structuredLogs: RuleModule = {
         "Do not log sensitive field `{{field}}` directly. Wrap secrets with `Redacted.make(...)`, redact keys before logging, or omit the field.",
       rawHeaders:
         "Do not log raw request headers (`req.headers` / `request.headers`), which contain Authorization tokens and cookies. Pick explicit non-sensitive headers instead.",
+      missingRequiredField: "Structured console log object is missing required field `{{field}}`.",
     },
     schema: [
       {
@@ -139,6 +158,7 @@ export const structuredLogs: RuleModule = {
         properties: {
           allowConsole: { type: "boolean" },
           allowStructuredConsole: { type: "boolean" },
+          requiredFields: { type: "array", items: { type: "string" } },
         },
         additionalProperties: false,
       },
@@ -156,6 +176,16 @@ export const structuredLogs: RuleModule = {
       firstOpt !== null &&
       "allowStructuredConsole" in firstOpt &&
       (firstOpt as { readonly allowStructuredConsole?: unknown }).allowStructuredConsole === true;
+    const rawRequired =
+      typeof firstOpt === "object" && firstOpt !== null && "requiredFields" in firstOpt
+        ? (firstOpt as { readonly requiredFields?: unknown }).requiredFields
+        : undefined;
+    const requiredFields: string[] = [];
+    if (Array.isArray(rawRequired)) {
+      for (const f of rawRequired) {
+        if (typeof f === "string" && f.length > 0) requiredFields.push(f);
+      }
+    }
 
     return {
       CallExpression(node) {
@@ -171,6 +201,7 @@ export const structuredLogs: RuleModule = {
           const firstArg = unwrapExpression(args[0]);
           if (allowStructuredConsole && args.length === 1 && firstArg?.type === "ObjectExpression") {
             checkLogObjectForSecrets(context, firstArg);
+            checkRequiredConsoleFields(context, firstArg, requiredFields);
             return;
           }
           context.report({ node, messageId: "noConsole", data: { method } });

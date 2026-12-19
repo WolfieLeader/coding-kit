@@ -23,9 +23,9 @@ const tsxTester = new RuleTester({
 });
 
 describe("codingKitPlugin metadata", () => {
-  it("exports plugin name 'coding-kit' and all 62 rules with docs and messages", () => {
+  it("exports plugin name 'coding-kit' and all 77 rules with docs and messages", () => {
     expect(codingKitPlugin.meta.name).toBe("coding-kit");
-    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(62);
+    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(77);
     expect(codingKitPlugin.rules).toBe(codingKitRules);
 
     for (const [name, rule] of Object.entries(codingKitPlugin.rules)) {
@@ -414,7 +414,7 @@ tsTester.run("env-only-in-config", getRule("env-only-in-config"), {
       errors: [{ messageId: "envAccess", data: { source: "Deno.env" } }],
     },
     {
-      code: "const mode = import.meta.env.MODE;",
+      code: "const apiUrl = import.meta.env.VITE_API_URL;",
       errors: [{ messageId: "envAccess", data: { source: "import.meta.env" } }],
     },
     {
@@ -1188,7 +1188,7 @@ tsTester.run("no-shell-exec", getRule("no-shell-exec"), {
 // 30. bounded-decompress
 tsTester.run("bounded-decompress", getRule("bounded-decompress"), {
   valid: [
-    'import { gunzipSync, createGunzip } from "node:zlib";\ngunzipSync(buf, { maxOutputLength: 1024 * 1024 }); createGunzip();',
+    'import { gunzipSync, createGunzip } from "node:zlib";\ngunzipSync(buf, { maxOutputLength: 1024 * 1024 }); src.pipe(createGunzip()).pipe(limitBytes);',
     'import { gunzipSync } from "node:zlib";\nconst ZLIB_OPTS = { maxOutputLength: 1024 }; gunzipSync(buf, ZLIB_OPTS);',
     'import { gunzip } from "node:zlib";\ngunzip(buf, { maxOutputLength: 1024 }, cb);',
     'import zlib from "node:zlib";\nconst gunzipAsync = util.promisify(zlib.gunzip);\ngunzipAsync(buf, { maxOutputLength: 1024 });',

@@ -32,8 +32,8 @@ import type {
   RuleDecision,
 } from "./types.ts";
 
-export { boundaries, domainPurity } from "./boundaries.ts";
-export type { BoundaryRule, DomainPurityOptions } from "./boundaries.ts";
+export { boundaries, coreOnlyImports, domainPurity } from "./boundaries.ts";
+export type { BoundaryRule, CoreOnlyImportsOptions, DomainPurityOptions } from "./boundaries.ts";
 export {
   checkEffectiveConfig,
   DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS,
@@ -135,6 +135,9 @@ const KIT_BASE_ALWAYS_RULES: readonly string[] = [
   "coding-kit/no-shell-exec",
   "coding-kit/bounded-decompress",
   "coding-kit/no-weak-crypto",
+  "coding-kit/no-boolean-sort-comparator",
+  "coding-kit/no-identical-branches",
+  "coding-kit/require-readable-spacing",
 ];
 
 const KIT_BASE_PROD_ONLY_RULES: readonly string[] = [
@@ -145,6 +148,7 @@ const KIT_BASE_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/no-leaked-interval",
   "coding-kit/no-type-predicates",
   "coding-kit/no-unguarded-throwing-builtin",
+  "coding-kit/prefer-zod-validate",
 ];
 
 const KIT_BASE_TEST_ONLY_RULES: readonly string[] = [
@@ -152,12 +156,14 @@ const KIT_BASE_TEST_ONLY_RULES: readonly string[] = [
   "coding-kit/no-real-time-wait-in-tests",
   "coding-kit/no-leaky-test-globals",
   "coding-kit/slow-test-reason",
+  "coding-kit/no-mocked-api-in-journeys",
 ];
 
 const KIT_BACKEND_RULES: readonly string[] = [
   "coding-kit/drizzle-no-outer-db-in-tx",
   "coding-kit/drizzle-write-needs-where",
   "coding-kit/drizzle-sql-traps",
+  "coding-kit/drizzle-no-legacy-v0-api",
 ];
 
 const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
@@ -168,6 +174,7 @@ const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/fetch-body-consumed",
   "coding-kit/require-secure-cookie-flags",
   "coding-kit/no-sensitive-output",
+  "coding-kit/hono-security-and-rpc",
 ];
 
 const KIT_SERVICE_NODE_PROD_ONLY_RULES: readonly string[] = ["coding-kit/shutdown-handles-sigterm"];
@@ -176,15 +183,28 @@ const KIT_EFFECT_RULES: readonly string[] = [
   "coding-kit/effect-pipe",
   "coding-kit/effect-error-channel",
   "coding-kit/try-holds-only-io",
+  "coding-kit/effect-no-legacy-v3",
 ];
 
 const KIT_REACT_RULES: readonly string[] = ["coding-kit/react-effect-discipline", "coding-kit/no-zoom-lock"];
+
 const KIT_REACT_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/no-static-element-id",
   "coding-kit/no-pending-disabled",
+  "coding-kit/react-no-leaked-render",
+  "coding-kit/use-tanstack-query-stable-client",
+  "coding-kit/no-tanstack-query-void-query-fn",
 ];
-const KIT_TANSTACK_START_PROD_ONLY_RULES: readonly string[] = ["coding-kit/throw-route-answers"];
-const KIT_WEBAPP_PROD_ONLY_RULES: readonly string[] = ["coding-kit/design-system-footguns"];
+
+const KIT_TANSTACK_START_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/throw-route-answers",
+  "coding-kit/create-route-property-order",
+  "coding-kit/tanstack-start-server-fn-validator",
+];
+const KIT_WEBAPP_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/design-system-footguns",
+  "coding-kit/require-image-dimensions",
+];
 const KIT_BROWSER_PROD_ONLY_RULES: readonly string[] = ["coding-kit/no-dynamic-member-write"];
 
 /** Configurable opt-in rules shipped in `coding-kit/plugin` for explicit activation per project. */
@@ -199,8 +219,9 @@ export const OPT_IN_KIT_RULES: readonly string[] = [
   "coding-kit/no-raw-colors",
   "coding-kit/no-arbitrary-values",
   "coding-kit/require-openapi-routes",
-  "coding-kit/use-tanstack-query-stable-client",
-  "coding-kit/no-tanstack-query-void-query-fn",
+  "coding-kit/zod-schema-name",
+  "coding-kit/prefer-lookup-object",
+  "coding-kit/require-route-security-test",
 ];
 
 const REGEXP_RULES: readonly string[] = [
@@ -529,6 +550,50 @@ function addKitRulesForLayers(
   return usesKit;
 }
 
+function mergeRestrictionRuleWithRoot(
+  ruleName: string,
+  rootValue: DummyRuleMap[string],
+  overrideValue: DummyRuleMap[string],
+): DummyRuleMap[string] {
+  if (!Array.isArray(rootValue) || !Array.isArray(overrideValue)) return overrideValue;
+  if (overrideValue[0] !== "error" && overrideValue[0] !== "warn" && overrideValue[0] !== 2 && overrideValue[0] !== 1) {
+    return overrideValue;
+  }
+  if (ruleName === RULE_IMPORTS) {
+    const rootOpt = (rootValue[1] ?? {}) as {
+      readonly paths?: readonly unknown[];
+      readonly patterns?: readonly unknown[];
+    };
+    const ovOpt = (overrideValue[1] ?? {}) as {
+      readonly paths?: readonly unknown[];
+      readonly patterns?: readonly unknown[];
+    };
+    const merged: Record<string, unknown> = {};
+    const paths = [...(rootOpt.paths ?? []), ...(ovOpt.paths ?? [])];
+    const patterns = [...(rootOpt.patterns ?? []), ...(ovOpt.patterns ?? [])];
+    if (paths.length > 0) merged["paths"] = paths;
+    if (patterns.length > 0) merged["patterns"] = patterns;
+    return [overrideValue[0], merged];
+  }
+  if (ruleName === RULE_GLOBALS || ruleName === RULE_PROPERTIES) {
+    return [overrideValue[0], ...rootValue.slice(1), ...overrideValue.slice(1)];
+  }
+  return overrideValue;
+}
+
+function mergeExtraOverrideBans(extra: OxlintOverride, rootRules: DummyRuleMap): OxlintOverride {
+  const ovRules = extra.rules;
+  if (ovRules === undefined) return extra;
+  let mergedRules: DummyRuleMap | undefined;
+  for (const key of [RULE_IMPORTS, RULE_GLOBALS, RULE_PROPERTIES]) {
+    if (key in ovRules && key in rootRules) {
+      mergedRules ??= { ...ovRules };
+      mergedRules[key] = mergeRestrictionRuleWithRoot(key, rootRules[key], ovRules[key]);
+    }
+  }
+  return mergedRules === undefined ? extra : { ...extra, rules: mergedRules };
+}
+
 function buildConfigForLayers(
   kitLayers: readonly CodingKitLayerName[],
   options: {
@@ -846,7 +911,7 @@ function buildConfigForLayers(
     if (reason !== undefined) {
       recordException(extra, reason);
     }
-    overrides.push(extra);
+    overrides.push(mergeExtraOverrideBans(extra, rules));
   }
 
   const config: OxlintConfig = {};

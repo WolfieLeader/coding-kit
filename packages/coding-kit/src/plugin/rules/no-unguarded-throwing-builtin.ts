@@ -14,6 +14,7 @@ import {
 
 const THROWING_GLOBALS = new Set(["atob", "BigInt", "decodeURIComponent"]);
 const EFFECT_TRY_METHODS = new Set(["try", "tryPromise"]);
+
 const IN_PLACE_ARRAY_METHODS = new Set([
   "every",
   "filter",

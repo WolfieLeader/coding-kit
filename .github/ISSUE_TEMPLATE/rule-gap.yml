@@ -1,0 +1,49 @@
+name: Missing Enforcement / Rule Gap
+description: Propose a new mechanical check or tighten an existing rule after a real bug slipped through.
+title: "feat(rule): catch <failure-mode>"
+labels: ["rule-gap"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is **public**. Replace all private project names, domain terms, URLs, ticket IDs, and secrets with generic placeholders before submitting.
+  - type: dropdown
+    id: layer
+    attributes:
+      label: Strongest layer that can hold this invariant
+      options:
+        - TypeScript / tsconfig / types
+        - Oxlint custom AST rule
+        - Template test / property / TLA+ check
+        - Go analyzer / kit-vet
+        - CI workflow / guard / skill
+    validations:
+      required: true
+  - type: textarea
+    id: bad_code
+    attributes:
+      label: Anonymized failing example (should be caught)
+      render: ts
+    validations:
+      required: true
+  - type: textarea
+    id: good_code
+    attributes:
+      label: Anonymized valid example (must pass)
+      render: ts
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Real-world failure mode
+      description: What bug, security hole, leak, or broken contract does this prevent, and why is acting on it nearly always right?
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Public isolation check
+      options:
+        - label: Verified zero private project names, ticket IDs, workstation paths, or secrets appear above.
+          required: true

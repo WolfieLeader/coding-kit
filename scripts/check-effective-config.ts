@@ -11,7 +11,7 @@ import { checkEffectiveConfig } from "../packages/coding-kit/src/oxlint/effectiv
 const configArg = process.argv[2] ?? "packages/coding-kit/oxlint.config.ts";
 const configPath = resolve(configArg);
 const oxlintBin = resolve("packages/coding-kit/node_modules/.bin/oxlint");
-const expectedPlugin = process.argv[3] ?? "./dist/plugin/index.mjs";
+const expectedPlugin = process.argv[3] ?? "./src/plugin/index.ts";
 
 const res = spawnSync(oxlintBin, ["--print-config", "-c", configPath], {
   cwd: resolve("packages/coding-kit"),

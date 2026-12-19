@@ -120,3 +120,60 @@ export function boundaries(rules: readonly BoundaryRule[]): ReasonedOverride[] {
     };
   });
 }
+
+export interface CoreOnlyImportsOptions {
+  /** Glob patterns matching non-core application files (e.g. `["src/**\/*.ts"]`). */
+  readonly files: readonly string[];
+  /** Glob patterns matching the core/adapter boundary exempt from the restriction (e.g. `["src/core/**"]`). */
+  readonly excludeFiles?: readonly string[];
+  /** Additional infrastructure/SDK import regex patterns restricted to `core/`. */
+  readonly extraRestrictedImports?: readonly string[];
+  /** Allow Effect v4 `HttpClient` (`effect/unstable/http`) outside core (default: true). */
+  readonly allowEffectHttpClient?: boolean;
+}
+
+const DEFAULT_CORE_ONLY_PATTERNS: readonly string[] = [
+  "^pg$",
+  "^postgres$",
+  "^@neondatabase/",
+  "^@planetscale/",
+  "^@libsql/",
+  "^drizzle-orm/postgres",
+  "^drizzle-orm/node-postgres",
+  "^drizzle-orm/neon",
+  "^drizzle-orm/d1",
+  "^drizzle-orm/libsql",
+  "^ioredis$",
+  "^@upstash/redis$",
+  "^pg-boss$",
+  "^bullmq$",
+  "^stripe$",
+];
+
+/**
+ * Restrict raw database drivers, queue clients, and third-party infrastructure SDKs to a dedicated
+ * `core/` boundary while allowing Effect v4 core (`effect`, `Context.Service`, and optionally `HttpClient`)
+ * everywhere. Built on Oxlint's native `eslint/no-restricted-imports`.
+ */
+export function coreOnlyImports(options: CoreOnlyImportsOptions): ReasonedOverride {
+  const restricted = [...DEFAULT_CORE_ONLY_PATTERNS, ...(options.extraRestrictedImports ?? [])];
+  if (options.allowEffectHttpClient === false) {
+    restricted.push("^effect/unstable/http(?:/|$)");
+  }
+  const message =
+    "Import raw infrastructure drivers and third-party SDKs only inside the core/ adapter boundary; expose typed Effect Context.Service capabilities to application code.";
+  const patterns = restricted.map((regex) => ({ regex, message }));
+
+  const entry: ReasonedOverride = {
+    files: [...options.files],
+    ...(options.excludeFiles !== undefined && options.excludeFiles.length > 0
+      ? { excludeFiles: [...options.excludeFiles] }
+      : {}),
+    rules: {
+      "eslint/no-restricted-imports": ["error", { patterns }],
+    },
+    [overrideReason]: "Restricts raw infrastructure drivers and SDKs to the core/ boundary.",
+  };
+
+  return entry;
+}

@@ -238,6 +238,54 @@ export const noPlainSecretCompare: RuleModule = {
           });
         }
       },
+      CallExpression(node) {
+        const callee = unwrapExpression(node.callee);
+        if (callee?.type !== "MemberExpression") return;
+        const method = getMemberPropertyName(callee);
+        if (method === undefined) return;
+        const args = node.arguments ?? [];
+
+        let leftNode: AstNode | undefined;
+        let rightNode: AstNode | undefined;
+        let operatorLabel: string | undefined;
+
+        if ((method === "equals" || method === "localeCompare") && args.length >= 1) {
+          leftNode = callee.object ?? undefined;
+          rightNode = args[0];
+          operatorLabel = `.${method}()`;
+        } else if (
+          method === "compare" &&
+          getIdentifierName(unwrapExpression(callee.object)) === "Buffer" &&
+          args.length >= 2
+        ) {
+          leftNode = args[0];
+          rightNode = args[1];
+          operatorLabel = "Buffer.compare()";
+        } else {
+          return;
+        }
+
+        if (isBenignComparisonOperand(leftNode) || isBenignComparisonOperand(rightNode)) return;
+        const leftNames: string[] = [];
+        const rightNames: string[] = [];
+        extractComparableNames(leftNode, leftNames);
+        extractComparableNames(rightNode, rightNames);
+
+        if (
+          leftNames.some((n) => isExplicitlyNonSecretToken(n)) ||
+          rightNames.some((n) => isExplicitlyNonSecretToken(n))
+        ) {
+          return;
+        }
+        const secretName = leftNames.find((n) => isSecretLikeName(n)) ?? rightNames.find((n) => isSecretLikeName(n));
+        if (secretName !== undefined) {
+          context.report({
+            node,
+            messageId: "plainCompare",
+            data: { name: secretName, operator: operatorLabel },
+          });
+        }
+      },
     };
   },
 };

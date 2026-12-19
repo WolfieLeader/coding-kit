@@ -1,24 +1,30 @@
 import type { CodingKitPlugin, RuleModule } from "./ast.ts";
 import { boundedDecompress } from "./rules/bounded-decompress.ts";
+import { createRoutePropertyOrder } from "./rules/create-route-property-order.ts";
 import { databaseClock } from "./rules/database-clock.ts";
 import { deepModuleBoundaries } from "./rules/deep-module-boundaries.ts";
 import { designSystemFootguns } from "./rules/design-system-footguns.ts";
 import { disableNeedsReason } from "./rules/disable-needs-reason.ts";
+import { drizzleNoLegacyV0Api } from "./rules/drizzle-no-legacy-v0-api.ts";
 import { drizzleNoOuterDbInTx } from "./rules/drizzle-no-outer-db-in-tx.ts";
 import { drizzleSqlTraps } from "./rules/drizzle-sql-traps.ts";
 import { drizzleWriteNeedsWhere } from "./rules/drizzle-write-needs-where.ts";
 import { effectErrorChannel } from "./rules/effect-error-channel.ts";
+import { effectNoLegacyV3 } from "./rules/effect-no-legacy-v3.ts";
 import { effectPipe } from "./rules/effect-pipe.ts";
 import { envOnlyInConfig } from "./rules/env-only-in-config.ts";
 import { fetchBodyConsumed } from "./rules/fetch-body-consumed.ts";
+import { honoSecurityAndRpc } from "./rules/hono-security-and-rpc.ts";
 import { noAppendOnlyWrites } from "./rules/no-append-only-writes.ts";
 import { noArbitraryValues } from "./rules/no-arbitrary-values.ts";
+import { noBooleanSortComparator } from "./rules/no-boolean-sort-comparator.ts";
 import { noCaseMismatchedCompare } from "./rules/no-case-mismatched-compare.ts";
 import { noConfusableIdentifiers } from "./rules/no-confusable-identifiers.ts";
 import { noConstantLookup } from "./rules/no-constant-lookup.ts";
 import { noDecimalFileMode } from "./rules/no-decimal-file-mode.ts";
 import { noDynamicMemberWrite } from "./rules/no-dynamic-member-write.ts";
 import { noDynamicRegexp } from "./rules/no-dynamic-regexp.ts";
+import { noIdenticalBranches } from "./rules/no-identical-branches.ts";
 import { noInlineStyles } from "./rules/no-inline-styles.ts";
 import { noInvisibleCharacters } from "./rules/no-invisible-characters.ts";
 import { noJsonParseCast } from "./rules/no-json-parse-cast.ts";
@@ -26,6 +32,7 @@ import { noJunkDrawerFolders } from "./rules/no-junk-drawer-folders.ts";
 import { noLeakedInterval } from "./rules/no-leaked-interval.ts";
 import { noLeakyTestGlobals } from "./rules/no-leaky-test-globals.ts";
 import { noLocalDateString } from "./rules/no-local-date-string.ts";
+import { noMockedApiInJourneys } from "./rules/no-mocked-api-in-journeys.ts";
 import { noModuleState } from "./rules/no-module-state.ts";
 import { noPendingDisabled } from "./rules/no-pending-disabled.ts";
 import { noPlainSecretCompare } from "./rules/no-plain-secret-compare.ts";
@@ -46,10 +53,16 @@ import { noUnguardedThrowingBuiltin } from "./rules/no-unguarded-throwing-builti
 import { noWeakCrypto } from "./rules/no-weak-crypto.ts";
 import { noWriteOnlyCollection } from "./rules/no-write-only-collection.ts";
 import { noZoomLock } from "./rules/no-zoom-lock.ts";
+import { preferLookupObject } from "./rules/prefer-lookup-object.ts";
+import { preferZodValidate } from "./rules/prefer-zod-validate.ts";
 import { reactEffectDiscipline } from "./rules/react-effect-discipline.ts";
+import { reactNoLeakedRender } from "./rules/react-no-leaked-render.ts";
 import { requireCatchBinding } from "./rules/require-catch-binding.ts";
 import { requireFetchDeadline } from "./rules/require-fetch-deadline.ts";
+import { requireImageDimensions } from "./rules/require-image-dimensions.ts";
 import { requireOpenapiRoutes } from "./rules/require-openapi-routes.ts";
+import { requireReadableSpacing } from "./rules/require-readable-spacing.ts";
+import { requireRouteSecurityTest } from "./rules/require-route-security-test.ts";
 import { requireSecureCookieFlags } from "./rules/require-secure-cookie-flags.ts";
 import { requireSelectColumns } from "./rules/require-select-columns.ts";
 import { safeRedirect } from "./rules/safe-redirect.ts";
@@ -58,9 +71,11 @@ import { schemaTableExports } from "./rules/schema-table-exports.ts";
 import { shutdownHandlesSigterm } from "./rules/shutdown-handles-sigterm.ts";
 import { slowTestReason } from "./rules/slow-test-reason.ts";
 import { structuredLogs } from "./rules/structured-logs.ts";
+import { tanstackStartServerFnValidator } from "./rules/tanstack-start-server-fn-validator.ts";
 import { throwRouteAnswers } from "./rules/throw-route-answers.ts";
 import { tryHoldsOnlyIo } from "./rules/try-holds-only-io.ts";
 import { useTanstackQueryStableClient } from "./rules/use-tanstack-query-stable-client.ts";
+import { zodSchemaName } from "./rules/zod-schema-name.ts";
 
 export type {
   AstNode,
@@ -141,6 +156,21 @@ export const codingKitRules: Readonly<Record<string, RuleModule>> = {
   "no-raw-colors": noRawColors,
   "no-arbitrary-values": noArbitraryValues,
   "require-openapi-routes": requireOpenapiRoutes,
+  "require-readable-spacing": requireReadableSpacing,
+  "prefer-zod-validate": preferZodValidate,
+  "zod-schema-name": zodSchemaName,
+  "create-route-property-order": createRoutePropertyOrder,
+  "tanstack-start-server-fn-validator": tanstackStartServerFnValidator,
+  "no-mocked-api-in-journeys": noMockedApiInJourneys,
+  "no-boolean-sort-comparator": noBooleanSortComparator,
+  "no-identical-branches": noIdenticalBranches,
+  "react-no-leaked-render": reactNoLeakedRender,
+  "hono-security-and-rpc": honoSecurityAndRpc,
+  "effect-no-legacy-v3": effectNoLegacyV3,
+  "drizzle-no-legacy-v0-api": drizzleNoLegacyV0Api,
+  "require-image-dimensions": requireImageDimensions,
+  "prefer-lookup-object": preferLookupObject,
+  "require-route-security-test": requireRouteSecurityTest,
 };
 
 export const codingKitPlugin: CodingKitPlugin = {

@@ -2501,7 +2501,8 @@ export const oxlintDecisions: AllOxlintDecisions = {
       off: "Taste: both forms run the same, so a finding is a rewrite with no bug behind it.",
     },
     "no-process-exit": {
-      off: "A command-line tool ends with `process.exit` after printing why, to set its exit status.",
+      on: ["library"],
+      why: "Libraries must return typed errors or throw rather than terminating the host process with `process.exit()` (CLIs remain unrestricted).",
     },
     "no-single-promise-in-promise-methods": {
       on: ["base"],

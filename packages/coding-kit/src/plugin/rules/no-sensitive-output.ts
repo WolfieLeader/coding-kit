@@ -9,6 +9,7 @@ import {
 } from "../ast.ts";
 
 const LOG_OBJECTS = new Set(["console", "Console", "logger", "log", "pino", "Sentry"]);
+
 const LOG_METHODS = new Set([
   "log",
   "info",
@@ -20,6 +21,7 @@ const LOG_METHODS = new Set([
   "captureException",
   "captureMessage",
 ]);
+
 const EFFECT_LOG_METHODS = new Set(["log", "logInfo", "logWarning", "logError", "logDebug", "logFatal", "logTrace"]);
 const DEFAULT_CONTEXT_NAMES = new Set(["c", "ctx", "context", "res", "response", "reply", "HttpServerResponse"]);
 const RESPONSE_METHODS = new Set(["json", "text", "html", "body", "send", "unsafeJson", "raw"]);
@@ -112,6 +114,7 @@ const SAFE_FLAG_PREFIXES = new Set([
   "min",
   "num",
 ]);
+
 const SAFE_TOKEN_PREFIXES = new Set([
   "page",
   "next",
@@ -124,6 +127,7 @@ const SAFE_TOKEN_PREFIXES = new Set([
   "pagination",
   "scroll",
 ]);
+
 const ENV_SECRET_SUFFIX = /(?:_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_API_KEY)$/;
 const ERROR_NAME_PATTERN = /(?:^err$|^error$|^cause$|^ex$|^exception$|Error$|Err$)/;
 
@@ -208,6 +212,7 @@ function isRedactedMakeCall(node: AstNode): boolean {
 }
 
 const FLUENT_RESPONSE_CHAIN = new Set(["status", "code", "header", "type", "setHeader"]);
+
 const TRANSPARENT_STRING_METHODS = new Set([
   "toString",
   "slice",
@@ -287,11 +292,26 @@ interface InspectConfig {
 
 const VALUELESS_BINARY_OPS = new Set(["===", "!==", "==", "!=", "<", "<=", ">", ">=", "in", "instanceof"]);
 
+function isRawUrlLogAccess(prop: string | undefined, obj: AstNode | undefined): boolean {
+  if (prop === "searchParams") return true;
+  if (prop === "url") return obj !== undefined && isWholeRequestNode(obj);
+  if (prop === "href" || prop === "search") {
+    const isNewUrl = obj?.type === "NewExpression" && getIdentifierName(unwrapExpression(obj.callee)) === "URL";
+    const objName = getIdentifierName(obj)?.toLowerCase() ?? "";
+    return isNewUrl || objName.includes("url") || objName.includes("req") || objName === "location";
+  }
+  return false;
+}
+
 function inspectMemberOutput(node: AstNode, cfg: InspectConfig): void {
   const prop = getMemberPropertyName(node);
   const obj = unwrapExpression(node.object);
   if (prop === "headers" && obj !== undefined && isWholeRequestNode(obj)) {
     cfg.report(node, "wholeRequest");
+    return;
+  }
+  if (cfg.sink === "log" && isRawUrlLogAccess(prop, obj)) {
+    cfg.report(node, "rawUrlInLog");
     return;
   }
   if ((prop === "message" || prop === "stack") && isErrorValue(node.object, cfg.catchParams)) {
@@ -440,6 +460,8 @@ export const noSensitiveOutput: RuleModule = {
         "Do not emit an environment secret (`*_SECRET`, `*_TOKEN`, `*_KEY`, `*_PASSWORD`) into logs or HTTP responses.",
       wholeRequest:
         "Do not pass the entire request object (`req`/`request`) to logs or HTTP responses; it includes `Authorization` and `Cookie` headers. Pick explicit safe fields (`method`, `path`).",
+      rawUrlInLog:
+        "Do not log full request URLs or query strings (`req.url`, `.search`, `.searchParams`, `url.href`), which often carry OAuth codes, magic-link tokens, or signed credentials. Log `.pathname` or `c.req.path` instead.",
       errorResponse:
         "Do not send internal `error.message` or `error.stack` directly in HTTP responses; map errors to a safe public code and message.",
       errorTextInLog:

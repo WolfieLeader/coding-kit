@@ -12,6 +12,7 @@ import {
 
 const DEFAULT_REVEAL_METHODS = ["value", "makeEquivalence"];
 const SAFE_REDACTED_MEMBERS = new Set(["make", "isRedacted", "getEquivalence", "unsafeWipe", "wipeUnsafe"]);
+
 const SCHEMA_ENCODE_METHODS = new Set([
   "encode",
   "encodeSync",
@@ -22,6 +23,7 @@ const SCHEMA_ENCODE_METHODS = new Set([
   "encodePromise",
   "encodeUnknownPromise",
 ]);
+
 const REDACTED_SCHEMA_NAMES = new Set(["Redacted", "RedactedFromValue"]);
 
 function referencesRedactedSchema(node: AstNode | undefined): boolean {

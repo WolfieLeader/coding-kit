@@ -1,0 +1,101 @@
+import {
+  getIdentifierName,
+  getMemberPropertyName,
+  getPropertyName,
+  isAstNode,
+  unwrapExpression,
+  type AstNode,
+  type RuleModule,
+} from "../ast.ts";
+
+function handlerReadsDataParam(handlerArg: AstNode | undefined): boolean {
+  const fn = unwrapExpression(handlerArg);
+  if (fn === undefined) return false;
+  if (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") return false;
+  const firstParam = fn.params?.[0];
+  if (firstParam === undefined) return false;
+
+  if (firstParam.type === "ObjectPattern") {
+    for (const prop of firstParam.properties ?? []) {
+      if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "data") {
+        return true;
+      }
+      if (prop.type === "RestElement") return true;
+    }
+    return false;
+  }
+
+  // `handler((ctx) => ...)` — check if `ctx.data` is referenced via source text (cheap & safe).
+  const paramName = getIdentifierName(firstParam);
+  return paramName !== undefined;
+}
+
+export const tanstackStartServerFnValidator: RuleModule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Require `.validator(...)` on TanStack Start `createServerFn` handlers that read input `data`, and flag removed pre-1.0 `.inputValidator(...)`.",
+    },
+    messages: {
+      missingValidator:
+        "Server function `createServerFn().handler(...)` reads untrusted input without `.validator(...)`. Validate input with a Zod schema before `.handler(...)`.",
+      staleInputValidator:
+        "TanStack Start v1 stabilized `.validator(...)` (replacing `.inputValidator(...)`). Rename `.inputValidator(...)` to `.validator(...)`.",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const callee = unwrapExpression(node.callee);
+        if (callee?.type !== "MemberExpression") return;
+        const method = getMemberPropertyName(callee);
+        if (method !== "handler" && method !== "inputValidator") return;
+
+        // Walk the fluent chain back to find `createServerFn`.
+        let cur = unwrapExpression(callee.object);
+        let hasValidator = false;
+        let isServerFnChain = false;
+        for (let depth = 0; depth < 8 && cur !== undefined; depth += 1) {
+          if (cur.type === "CallExpression") {
+            const innerCallee = unwrapExpression(cur.callee);
+            if (getIdentifierName(innerCallee) === "createServerFn") {
+              isServerFnChain = true;
+              break;
+            }
+            if (innerCallee?.type === "MemberExpression") {
+              const chainMethod = getMemberPropertyName(innerCallee);
+              if (chainMethod === "validator" || chainMethod === "inputValidator") {
+                hasValidator = true;
+              }
+              cur = unwrapExpression(innerCallee.object);
+              continue;
+            }
+          }
+          break;
+        }
+
+        if (!isServerFnChain) return;
+
+        if (method === "inputValidator") {
+          context.report({ node: callee.property ?? node, messageId: "staleInputValidator" });
+          return;
+        }
+
+        if (!hasValidator && handlerReadsDataParam(node.arguments?.[0])) {
+          const fn = unwrapExpression(node.arguments?.[0]);
+          const firstParam = fn?.params?.[0];
+          if (firstParam?.type === "Identifier") {
+            const paramName = getIdentifierName(firstParam);
+            const bodyText = isAstNode(fn?.body) ? context.sourceCode.getText(fn.body) : "";
+            if (paramName !== undefined && !bodyText.includes(`${paramName}.data`)) {
+              return;
+            }
+          }
+          context.report({ node, messageId: "missingValidator" });
+        }
+      },
+    };
+  },
+};
