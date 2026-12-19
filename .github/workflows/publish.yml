@@ -1,0 +1,107 @@
+name: Publish
+
+# Two-stage secretless OIDC publishing for `coding-kit`:
+# - `build` verifies the full repository and packs `packages/coding-kit` with zero secrets.
+# - `publish` runs in the protected `npm` environment with `id-token: write`, never checks out
+#   untrusted code or runs lifecycle scripts, verifies the packed tarball manifest as data,
+#   and publishes directly via npm Trusted Publishing (`--provenance`).
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Verify and pack coding-kit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Restore pinned tools cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/tools.tsv') }}
+      - name: Install pinned tools
+        run: |
+          PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Install workspace packages
+        run: pnpm install --frozen-lockfile
+      - name: Run full offline verification
+        run: pnpm verify:full
+      - name: Pack coding-kit tarball
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          (cd packages/coding-kit && npm pack --pack-destination "$RUNNER_TEMP/pack")
+          count=$(find "$RUNNER_TEMP/pack" -maxdepth 1 -name '*.tgz' | wc -l)
+          if [ "$count" -ne 1 ]; then
+            echo "::error::Expected exactly 1 tarball, found $count."
+            exit 1
+          fi
+      - name: Upload packed tarball
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coding-kit-tarball
+          path: ${{ runner.temp }}/pack/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish coding-kit via OIDC
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      id-token: write # Required for npm OIDC Trusted Publishing and provenance attestation.
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Download packed tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coding-kit-tarball
+          path: ${{ runner.temp }}/package
+      - name: Inspect tarball manifest as data
+        run: |
+          tarball=$(find "$RUNNER_TEMP/package" -maxdepth 1 -name '*.tgz' -print -quit)
+          [ -n "$tarball" ] || { echo "::error::No tarball found in artifact."; exit 1; }
+          IFS=$'\t' read -r pkg_name pkg_version has_install_scripts < <(
+            tar -xzOf "$tarball" package/package.json |
+              jq -r '[.name, .version, ((.scripts // {}) | (has("preinstall") or has("install") or has("postinstall")))] | @tsv'
+          )
+          if [ "$pkg_name" != "coding-kit" ] || [ -z "$pkg_version" ]; then
+            echo "::error::Unexpected package manifest: $pkg_name@$pkg_version."
+            exit 1
+          fi
+          if [ "$has_install_scripts" != "false" ]; then
+            echo "::error::Refusing to publish $pkg_name@$pkg_version with lifecycle install scripts."
+            exit 1
+          fi
+          echo "Publishing $pkg_name@$pkg_version from $(basename "$tarball")." >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish with OIDC provenance
+        run: |
+          tarball=$(find "$RUNNER_TEMP/package" -maxdepth 1 -name '*.tgz' -print -quit)
+          printf 'registry=https://registry.npmjs.org/\n' > "$RUNNER_TEMP/npmrc"
+          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm publish "$tarball" --provenance --access public

@@ -241,7 +241,7 @@ if (existsSync("scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|scri
   );
 }
 
-if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts\/verify\.ts$)/)) {
+if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts\/|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$)/)) {
   steps.push(
     {
       name: "templates typecheck",

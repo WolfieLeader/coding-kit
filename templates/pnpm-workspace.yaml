@@ -1,6 +1,6 @@
 # Copy to your repository root as pnpm-workspace.yaml.
 # Supply-chain hardening defaults:
-# - 7-day release-age quarantine for new npm versions (`minimumReleaseAge: 10080` minutes).
+# - 1-day release-age quarantine for new npm versions (`minimumReleaseAge: 1440` minutes).
 # - Block exotic transitive dependency protocols (`blockExoticSubdeps: true`).
 # - Fail on unreviewed dependency build scripts (`strictDepBuilds: true`).
 # - Reject provenance/publisher trust downgrades (`trustPolicy: no-downgrade`).
@@ -8,7 +8,7 @@ packages:
   - "apps/*"
   - "packages/*"
 
-minimumReleaseAge: 10080
+minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
 # Add explicit, time-boxed exclusions only for reviewed releases or urgent CVE fixes:
 # minimumReleaseAgeExclude:
@@ -17,7 +17,7 @@ minimumReleaseAgeStrict: true
 blockExoticSubdeps: true
 strictDepBuilds: true
 trustPolicy: no-downgrade
-trustPolicyIgnoreAfter: 10080
+trustPolicyIgnoreAfter: 1440
 
 # Allow lifecycle build scripts only for explicitly audited packages (pnpm v11+ replaced onlyBuiltDependencies with allowBuilds):
 allowBuilds: {}

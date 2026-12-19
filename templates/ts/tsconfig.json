@@ -35,6 +35,7 @@
     "../setups/**/*.ts",
     "../verification/**/*.ts",
     "../verify/**/*.ts",
-    "../formal/**/*.ts"
+    "../formal/**/*.ts",
+    "../../scripts/*.ts"
   ]
 }

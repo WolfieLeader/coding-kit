@@ -26,10 +26,22 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Restore pinned tools cache
+        id: tools-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/tools.tsv') }}
       - name: Install pinned tools
         run: |
           PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Save pinned tools cache on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tools
+          key: ${{ steps.tools-cache.outputs.cache-primary-key }}
       - name: Install workspace packages
         run: pnpm install --frozen-lockfile
       - name: Run full offline verification

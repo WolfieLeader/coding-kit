@@ -31,7 +31,10 @@ direct() {
 	name="$1" version="$2" url="$3" sum="$4" member="$5"
 	file="$work/$name.download"
 
-	curl --fail --silent --show-error --location --max-time 300 --output "$file" "$url"
+	curl --fail --silent --show-error --location \
+		--connect-timeout 15 --max-time 120 \
+		--retry 4 --retry-delay 2 --retry-all-errors \
+		--output "$file" "$url"
 	if ! echo "$sum  $file" | shasum -a 256 --check --status; then
 		echo "macos.sh: $name $version: the download does not match its pinned sha256" >&2
 		exit 1

@@ -1,10 +1,23 @@
 packages:
   - "packages/*"
 
-# Waived while tracking fast-moving TypeScript 7 (`tsrs` 7.1) pre-1.0; restore
-# `minimumReleaseAge: 1440` and `minimumReleaseAgeStrict: true` before 1.0.
-# Consumer `templates/pnpm-workspace.yaml` keeps the 1440-minute age gate.
-minimumReleaseAge: 0
+# 1-day release-age quarantine matching consumer templates (`templates/pnpm-workspace.yaml`).
+# Add explicit, dated exclusions only for verified releases needed within 24 hours of publication.
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+minimumReleaseAgeExclude:
+  # Verified stable release published 2026-12-18T17:10Z–18:41Z with npm provenance; remove after 2026-12-19T18:41Z.
+  - "tsrs@7.1.0"
+  - "@tsrs/darwin-arm64@7.1.0"
+  - "@tsrs/darwin-x64@7.1.0"
+  - "@tsrs/linux-arm64-gnu@7.1.0"
+  - "@tsrs/linux-arm64-musl@7.1.0"
+  - "@tsrs/linux-x64-gnu@7.1.0"
+  - "@tsrs/linux-x64-musl@7.1.0"
+  - "@tsrs/win32-arm64@7.1.0"
+  - "@tsrs/win32-x64@7.1.0"
+  # Verified release published 2026-12-18T02:52Z; remove after 2026-12-19T03:00Z.
+  - "tla-ts@0.0.22"
 trustPolicy: no-downgrade
 strictDepBuilds: true
 dangerouslyAllowAllBuilds: false
