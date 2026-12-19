@@ -11,6 +11,16 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
         use: "crypto.getRandomValues or crypto.randomUUID",
         why: "`Math.random` is predictable, so an id, token or sample drawn from it can be guessed.",
       },
+      {
+        property: "Promise.allKeyed",
+        use: "`Effect.all({ ... }, { concurrency: N })` inside Effect, or `Promise.all([...])` outside Effect",
+        why: "TypeScript 7.1 includes `Promise.allKeyed` in `--lib esnext`, but Node 26 and current runtimes return `undefined` at runtime.",
+      },
+      {
+        property: "Promise.allSettledKeyed",
+        use: '`Effect.all({ ... }, { concurrency: N, mode: "either" })` inside Effect, or `Promise.allSettled([...])` outside Effect',
+        why: "TypeScript 7.1 includes `Promise.allSettledKeyed` in `--lib esnext`, but Node 26 and current runtimes return `undefined` at runtime.",
+      },
     ],
   },
   node: {

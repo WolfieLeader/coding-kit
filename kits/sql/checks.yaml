@@ -59,3 +59,7 @@ rules:
     state: on
     why: "goose's package-level functions run with no lock, so two deploys that migrate at once apply the same migration twice; a Provider with WithSessionLocker holds a PostgreSQL advisory lock for the run (provider_run.go, initialize, at v3.30.2)."
     message: "apply migrations with goose.NewProvider(goose.DialectPostgres, db, fsys, goose.WithSessionLocker(locker)), where locker comes from lock.NewPostgresSessionLocker"
+  - rule: view-security-invoker
+    state: on
+    why: "PostgreSQL views default to security_invoker = false and evaluate underlying table permissions and row-level security as the view owner rather than the querying user (PostgreSQL 19 docs, CREATE VIEW)."
+    message: "add WITH (security_invoker = true) before AS so the view enforces the caller's permissions and row-level security"

@@ -45,12 +45,21 @@ const DB_REJECTING_CALLS = new Set(["select", "selectDistinct", "insert", "updat
 const DB_RECEIVER_PATTERN = /^(?:db|tx|trx|conn|database|drizzle|d1|r2|kv|bucket)$|(?:Db|Tx|Database|Bucket|Kv)$/;
 const CONCURRENCY_METHODS = new Set(["all", "forEach", "allSuccesses", "filter", "partition", "validate"]);
 const FAIL_METHODS = new Set(["fail", "failSync", "failCause", "die"]);
+const PROMISE_CONCURRENCY_METHODS = new Set(["all", "allSettled", "race"]);
 const ERROR_OBSERVING_PIPE_METHOD = /^(?:tapError|tapCause|tapDefect|onError|logError|catch)/;
 
 function isStringOrTemplateNode(node: AstNode | null | undefined): boolean {
   const target = unwrapExpression(node);
   if (target === undefined) return false;
   return (target.type === "Literal" && typeof target.value === "string") || target.type === "TemplateLiteral";
+}
+
+function getPromiseConcurrencyMethod(node: AstNode): string | undefined {
+  const callee = unwrapExpression(node.callee);
+  if (callee?.type !== "MemberExpression") return undefined;
+  if (getIdentifierName(unwrapExpression(callee.object)) !== "Promise") return undefined;
+  const method = getMemberPropertyName(callee);
+  return method !== undefined && PROMISE_CONCURRENCY_METHODS.has(method) ? method : undefined;
 }
 
 function getEffectMethod(node: AstNode | null | undefined, effectNames: ReadonlySet<string>): string | undefined {
@@ -468,6 +477,8 @@ export const effectErrorChannel: RuleModule = {
         "Unbounded concurrency in `Effect.{{method}}` can exhaust outbound connections or DB pools; pass a numeric cap such as `{ concurrency: 4 }`.",
       yieldInLoop:
         "`yield*` inside a loop runs Effects sequentially (N+1 / serial I/O); use a batched query or `Effect.forEach(items, fn, { concurrency: N })`.",
+      promiseConcurrencyInEffect:
+        "Avoid `Promise.{{method}}()` inside Effect modules — it bypasses structured interruption, typed errors, and bounded concurrency. Use `Effect.all({ ... }, { concurrency: N })` or `Effect.race(...)` instead.",
       allOfMap:
         "Prefer `Effect.forEach(items, fn, { concurrency: N })` over `Effect.all(items.map(...))` so Effects are built lazily and fail fast.",
       onExitOnlyOnFailure: "`Effect.onExit` that returns `Effect.void` on success is clearer as `Effect.onError`.",
@@ -546,7 +557,7 @@ export const effectErrorChannel: RuleModule = {
             context.report({ node, messageId: "failWithoutReturn", data: { method: yieldedMethod } });
           } else if (root?.type === "NewExpression") {
             const ctor = getIdentifierName(unwrapExpression(root.callee));
-            if (ctor !== undefined && /Error$/.test(ctor)) {
+            if (ctor !== undefined && ctor.endsWith("Error")) {
               context.report({ node, messageId: "failWithoutReturn", data: { method: `fail(new ${ctor})` } });
             }
           }
@@ -598,6 +609,13 @@ export const effectErrorChannel: RuleModule = {
         }
       },
       CallExpression(node) {
+        if (importsEffect) {
+          const pMethod = getPromiseConcurrencyMethod(node);
+          if (pMethod !== undefined) {
+            context.report({ node, messageId: "promiseConcurrencyInEffect", data: { method: pMethod } });
+            return;
+          }
+        }
         const method = getEffectMethod(node, effectNames);
         if (method === undefined) return;
         const args = node.arguments ?? [];

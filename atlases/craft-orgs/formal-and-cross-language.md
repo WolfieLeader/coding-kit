@@ -6,9 +6,10 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 
 ## Snapshot
 
-- Date: 2026-12-18.
-- Primary sources fetched on 2026-12-18:
+- Date: 2026-12-19.
+- Primary sources fetched on 2026-12-18 and 2026-12-19:
   - `tla-ts` documentation (`https://www.tla-ts.com/llms.txt`, `https://www.tla-ts.com/docs/limits.md`, `https://www.tla-ts.com/docs/benchmarks.md`).
+  - Rattle repository (`https://github.com/anthropics/rattle`, pushed `2026-12-17`: `README.md`, `AGENTS.md`, `rattle/docs/THREAT_MODEL.md`).
   - Clippy lint catalog and testing docs (`https://doc.rust-lang.org/clippy/lints.html`, `https://doc.rust-lang.org/clippy/development/writing_tests.html`).
   - Rust diagnostics reference (`https://doc.rust-lang.org/reference/attributes/diagnostics.html`).
   - `openai/codex` Clippy config (`https://github.com/openai/codex/blob/main/codex-rs/clippy.toml`).
@@ -25,6 +26,20 @@ An atlas holds facts only. It makes no recommendation and records no decision.
   - Exported functions that are `async`, accept `any`, or exceed 1,000,000 argument combinations are skipped with a message of the form `tla-ts calls no ...`.
   - Exit status remains `0` when at least one exported function was checked even if other exported functions were skipped.
   - State space grows exponentially with unbounded parameter combinations (documented example: `7^5 = 19,608` states in ~17s).
+
+## Rattle (`github.com/anthropics/rattle`, research preview)
+
+- **Scope & status:** Apache-2.0 unmaintained research preview (Rust-like dependently-typed systems language targeting x86-64 Linux, pushed `2026-12-17`); explicitly unaudited and not for production deployment.
+- **Architecture (`README.md`, `rattle/docs/THREAT_MODEL.md`):**
+  - Functions declare `requires` and `ensures` contracts in **AnTT** (Cartesian cubical dependent type theory & proof assistant); proof obligations are lifted over MIR and preserved down to x86-64 machine bytes via a verified self-hosted O3 backend and formal x86/Linux models (`x86-model/`).
+  - **Untrusted generator, independent verifier:** neither the borrow checker nor the proof generator is part of the trusted computing base (TCB), because AnTT independently checks their output.
+  - **Specification/proof isolation:** proofs cannot contain holes or add axioms, and `specs/` cannot depend on `proofs/`, so reviewers inspect contracts/specs rather than proof bodies.
+  - **Explicit foreign-boundary axioms (`NAME.verdict.axioms`):** every foreign (FFI) contract becomes an axiom printed and written to `NAME.verdict.axioms`, because a single false axiom voids all downstream guarantees.
+  - **Documented verification hazards (`THREAT_MODEL.md`):**
+    1. *Crash-triviality:* a program that aborts via stack/heap overflow vacuously satisfies safety contracts, so live runtime execution is still required to prove progress.
+    2. *Misleading contracts:* subtle pattern-binding mistakes can make a contract weaker than intended without warning.
+    3. *Stale caches:* stale incremental proof caches previously allowed false statements to pass; `THREAT_MODEL.md` forbids sharing caches with untrusted jobs and requires clean rebuilds after structural changes.
+- **Repository agent ergonomics (`AGENTS.md`):** 10-line progressive-disclosure routing table pointing directly to `skills/rattle/SKILL.md` and `skills/antt/SKILL.md`.
 
 ## Cross-language lint and analyzer catalog
 

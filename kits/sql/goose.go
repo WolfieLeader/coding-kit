@@ -168,6 +168,8 @@ func (k *Kit) CheckStatements(file, content string, postgres int) []Finding {
 		switch {
 		case len(w) > 1 && w[0] == "ALTER" && w[1] == "TABLE" && setExpression(w):
 			found = append(found, k.Report(file, s.Line, "set-expression", ""))
+		case isCreateViewMissingSecurityInvoker(w):
+			found = append(found, k.Report(file, s.Line, "view-security-invoker", ""))
 		case postgres >= 19:
 		case len(w) > 0 && w[0] == "REPACK":
 			found = append(found, k.Report(file, s.Line, "postgres-19", ""))
@@ -188,6 +190,48 @@ func setExpression(w []string) bool {
 	}
 
 	return false
+}
+
+// isCreateViewMissingSecurityInvoker reports whether a statement is a non-materialized
+// CREATE [OR REPLACE] [TEMP|TEMPORARY] [RECURSIVE] VIEW without WITH (security_invoker = true)
+// before AS. Materialized views do not support security_invoker.
+func isCreateViewMissingSecurityInvoker(w []string) bool {
+	if len(w) < 3 || w[0] != "CREATE" {
+		return false
+	}
+
+	i := 1
+	if i+1 < len(w) && w[i] == "OR" && w[i+1] == "REPLACE" {
+		i += 2
+	}
+	if i < len(w) && (w[i] == "TEMP" || w[i] == "TEMPORARY") {
+		i++
+	}
+	if i < len(w) && w[i] == "RECURSIVE" {
+		i++
+	}
+	if i >= len(w) || w[i] != "VIEW" {
+		return false
+	}
+
+	header := w[i+1:]
+	if asIdx := slices.Index(header, "AS"); asIdx >= 0 {
+		header = header[:asIdx]
+	}
+
+	for j := range len(header) {
+		if header[j] == "SECURITY_INVOKER" {
+			if j+1 < len(header) {
+				v := header[j+1]
+				if v == "FALSE" || v == "OFF" || v == "0" {
+					return true
+				}
+			}
+			return false
+		}
+	}
+
+	return true
 }
 
 // UpDownName reports a name of golang-migrate's layout, which keeps the down

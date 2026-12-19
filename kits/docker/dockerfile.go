@@ -71,6 +71,7 @@ func (k *Kit) Dockerfile(ctx context.Context, file string, data []byte, deployed
 
 	for _, i := range d.deployed(deployed) {
 		d.user(i)
+		d.timezone(i)
 	}
 
 	return append(findings, d.findings...)
@@ -324,6 +325,47 @@ func nonRoot(user string) bool {
 	n, err := strconv.ParseUint(uid, 10, 32)
 
 	return err == nil && n != 0
+}
+
+// timezone checks that a deployed stage does not set ENV TZ to a non-UTC
+// timezone (walking inherited parent stages). Unset TZ defaults to UTC in
+// Linux/distroless images; explicit UTC/Etc/UTC/UTC0/GMT/GMT0 values pass.
+func (d *dockerfile) timezone(stage int) {
+	what := "the final stage"
+	if stage != len(d.stages)-1 {
+		what = "stage " + d.stages[stage].Name
+	}
+
+	for i := stage; i >= 0; i = d.parent(i) {
+		for n, cmd := range slices.Backward(d.stages[i].Commands) {
+			envCmd, ok := cmd.(*instructions.EnvCommand)
+			if !ok {
+				continue
+			}
+
+			for _, kv := range slices.Backward(envCmd.Env) {
+				if kv.Key != "TZ" {
+					continue
+				}
+
+				val := strings.TrimSpace(d.expand(kv.Value, d.env(i, n)))
+				if !isUTCTimezone(val) {
+					d.report("utc-timezone", line(envCmd.Location()), what+" sets ENV TZ="+val)
+				}
+
+				return
+			}
+		}
+	}
+}
+
+func isUTCTimezone(tz string) bool {
+	switch strings.ToUpper(strings.TrimPrefix(tz, ":")) {
+	case "UTC", "ETC/UTC", "UTC0", "GMT", "GMT0", "ETC/GMT", "ETC/GMT+0", "ETC/GMT-0", "ETC/GMT0", "Z":
+		return true
+	default:
+		return false
+	}
 }
 
 // Dockerignore checks that the build of a Dockerfile reads an ignore file:

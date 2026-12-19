@@ -491,4 +491,80 @@ describe("coreOnlyImports helper", () => {
     });
     expect(JSON.stringify(strictOv.rules?.["eslint/no-restricted-imports"])).toContain("effect/unstable/http");
   });
+
+  it("bans Promise.allKeyed in base and z.compile in workers layer", () => {
+    const baseCfg = defineCodingKitConfig({ layers: ["node"] });
+    const restrictedProps = JSON.stringify(baseCfg.rules?.["eslint/no-restricted-properties"]);
+    expect(restrictedProps).toContain("allKeyed");
+    expect(restrictedProps).toContain("allSettledKeyed");
+
+    const workersCfg = defineCodingKitConfig({ layers: ["workers", "service"] });
+    expect(workersCfg.rules?.["coding-kit/prefer-zod-validate"]).toEqual(["error", { disallowCompile: true }]);
+  });
+});
+
+tsTester.run("prefer-zod-validate (disallowCompile for Workers)", getRule("prefer-zod-validate"), {
+  valid: [
+    'import { z } from "zod"; const fast = z.compile(z.string());',
+    {
+      code: 'import { z } from "zod"; const ok = z.string().validate(input); const tpl = engine.compile(src);',
+      options: [{ disallowCompile: true }],
+    },
+  ],
+  invalid: [
+    {
+      code: 'import { z } from "zod"; const fast = z.compile(z.string());',
+      options: [{ disallowCompile: true }],
+      errors: [{ messageId: "disallowCompile" }],
+    },
+  ],
+});
+
+tsTester.run("effect-error-channel (Promise concurrency inside Effect modules)", getRule("effect-error-channel"), {
+  valid: [
+    "export const both = Promise.all([fetchA(), fetchB()]);",
+    'import { Effect } from "effect"; export const both = Effect.all({ a, b }, { concurrency: 4 });',
+  ],
+  invalid: [
+    {
+      code: 'import { Effect } from "effect"; export const both = Promise.all([a, b]);',
+      errors: [{ messageId: "promiseConcurrencyInEffect" }],
+    },
+    {
+      code: 'import { Effect } from "effect"; export const settled = Promise.allSettled([a, b]);',
+      errors: [{ messageId: "promiseConcurrencyInEffect" }],
+    },
+    {
+      code: 'import { Effect } from "effect"; export const first = Promise.race([a, b]);',
+      errors: [{ messageId: "promiseConcurrencyInEffect" }],
+    },
+  ],
+});
+
+describe("createOnce fast-skip optimization", () => {
+  it("exposes createOnce on unconditionally active rules and skips AST work when precheck returns false", () => {
+    const inv = getRule("no-invisible-characters") as unknown as {
+      readonly createOnce?: (ctx: unknown) => { readonly before?: () => boolean | undefined };
+    };
+    expect(typeof inv.createOnce).toBe("function");
+    const visitor = inv.createOnce?.({
+      filename: "src/plain.ts",
+      options: [],
+      sourceCode: { text: "export const x = 1;\n", getText: () => "export const x = 1;\n" },
+      report: () => {},
+    });
+    expect(visitor?.before?.()).toBe(false);
+
+    const eff = getRule("effect-error-channel") as unknown as {
+      readonly createOnce?: (ctx: unknown) => { readonly before?: () => boolean | undefined };
+    };
+    expect(typeof eff.createOnce).toBe("function");
+    const effVisitor = eff.createOnce?.({
+      filename: "src/plain.ts",
+      options: [],
+      sourceCode: { text: "export const sum = (a: number, b: number) => a + b;\n", getText: () => "" },
+      report: () => {},
+    });
+    expect(effVisitor?.before?.()).toBe(false);
+  });
 });

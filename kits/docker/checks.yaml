@@ -53,3 +53,7 @@ rules:
     state: on
     why: "BuildKit v0.35.2 cannot turn the Dockerfile into a build, so docker build fails on it the same way unless a # syntax= line names a newer frontend."
     message: "fix the Dockerfile so that it builds"
+  - rule: utc-timezone
+    state: on
+    why: "Setting TZ to a non-UTC timezone inside a container image causes DST transitions, log timestamp skew, and locale-dependent date bugs across regions."
+    message: "set ENV TZ=UTC (or omit TZ to inherit the container UTC default)"
