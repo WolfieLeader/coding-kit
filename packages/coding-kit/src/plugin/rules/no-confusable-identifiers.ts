@@ -5,8 +5,11 @@ const HAS_CYRILLIC = /\p{Script=Cyrillic}/u;
 const HAS_GREEK = /\p{Script=Greek}/u;
 const HAS_ARMENIAN = /\p{Script=Armenian}/u;
 
-// Common Latin look-alikes from Cyrillic, Greek, Armenian, and Roman numeral blocks.
+// Common Latin look-alikes from Cyrillic, Greek, Armenian, IPA/Latin-extended, and Roman numeral blocks.
 const CONFUSABLE_CODEPOINTS = new Set([
+  // Latin Extended / IPA look-alikes (ı, ɑ, ɡ, ɪ, ɯ, ɾ, ʋ, ᴄ, ᴇ, ᴏ, ᴘ, ᴛ, ᴠ, ᴡ, ᴢ)
+  0x0131, 0x0251, 0x0261, 0x026a, 0x026f, 0x027e, 0x028b, 0x1d04, 0x1d07, 0x1d0f, 0x1d18, 0x1d1b, 0x1d20, 0x1d21,
+  0x1d22,
   // Greek upper & lower look-alikes
   0x0391, 0x0392, 0x0395, 0x0396, 0x0397, 0x0399, 0x039a, 0x039c, 0x039d, 0x039f, 0x03a1, 0x03a4, 0x03a5, 0x03a7,
   0x03b1, 0x03b9, 0x03ba, 0x03bd, 0x03bf, 0x03c1, 0x03c5, 0x03c7,
@@ -19,6 +22,10 @@ const CONFUSABLE_CODEPOINTS = new Set([
   0x2160, 0x2161, 0x2162, 0x2163, 0x2164, 0x2165, 0x2166, 0x2167, 0x2168, 0x2169, 0x216a, 0x216b, 0x2170, 0x2171,
   0x2172, 0x2173, 0x2174, 0x2175, 0x2176, 0x2177, 0x2178, 0x2179, 0x217a, 0x217b,
 ]);
+
+function isFullwidthAsciiLetter(cp: number): boolean {
+  return (cp >= 0xff21 && cp <= 0xff3a) || (cp >= 0xff41 && cp <= 0xff5a);
+}
 
 function describeMixedScript(name: string): string | undefined {
   // Fast ASCII path covers 99.9% of identifiers with zero regex cost.
@@ -47,7 +54,7 @@ function describeMixedScript(name: string): string | undefined {
   for (const ch of name) {
     const cp = ch.codePointAt(0) ?? 0;
     if (cp <= 0x7f) continue;
-    if (!CONFUSABLE_CODEPOINTS.has(cp)) {
+    if (!CONFUSABLE_CODEPOINTS.has(cp) && !isFullwidthAsciiLetter(cp)) {
       allConfusable = false;
       break;
     }

@@ -1,14 +1,19 @@
 import {
+  createModuleImportTracker,
   getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
   getPropertyName,
   getStringValue,
   isAstNode,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
+const TANSTACK_ROUTER_PACKAGES = new Set(["@tanstack/react-router", "@tanstack/router-core"]);
 const REDIRECT_RECEIVERS = new Set(["Response", "NextResponse", "c", "ctx", "context", "res", "response", "reply"]);
 const HEADER_RECEIVER_NAME =
   /^(?:headers?|hdrs?|resHeaders?|responseHeaders?|replyHeaders?|outHeaders?|initHeaders?)$/i;
@@ -16,7 +21,8 @@ const LOCATION_METHODS = new Set(["assign", "replace"]);
 const SAFE_HELPER_PATTERN = /^(?:safe|validate|sanitize|toSafe|assertSafe)Redirect/i;
 const SAFE_SAME_SITE_PATH = /^\/(?![/\\\t\r\n])/;
 const WHATWG_STRIPPED_WS = /[\t\r\n]/;
-const TRUSTED_URL_BASE_PROPS = new Set(["url", "origin", "href"]);
+const TRUSTED_URL_BASE_OWNERS = new Set(["req", "request", "location"]);
+const TRUSTED_URL_BASE_PROPS = new Set(["url", "origin"]);
 
 interface SafeRedirectOptions {
   readonly allow?: readonly string[];
@@ -32,7 +38,10 @@ function isTrustedUrlBase(node: AstNode | undefined): boolean {
   if (getStringValue(base) !== undefined) return true;
   if (base.type === "MemberExpression") {
     const prop = getMemberPropertyName(base);
-    return prop !== undefined && TRUSTED_URL_BASE_PROPS.has(prop);
+    if (prop === undefined || !TRUSTED_URL_BASE_PROPS.has(prop)) return false;
+    const obj = unwrapExpression(base.object);
+    const ownerName = obj?.type === "MemberExpression" ? getMemberPropertyName(obj) : getIdentifierName(obj);
+    return ownerName !== undefined && TRUSTED_URL_BASE_OWNERS.has(ownerName);
   }
   return false;
 }
@@ -51,8 +60,12 @@ function isHeaderSetterReceiver(node: AstNode | null | undefined): boolean {
   return false;
 }
 
-function isSafeRedirectTarget(node: AstNode | undefined, allowBuilders: ReadonlySet<string>): boolean {
-  const target = unwrapExpression(node);
+function isSafeRedirectTarget(
+  node: AstNode | undefined,
+  allowBuilders: ReadonlySet<string>,
+  context?: RuleContext,
+): boolean {
+  const target = context !== undefined ? resolveConstExpr(node, context) : unwrapExpression(node);
   if (target === undefined) return true;
 
   const staticText = getStringValue(target);
@@ -179,8 +192,18 @@ export const safeRedirect: RuleModule = {
   create(context) {
     const options = (context.options?.[0] ?? {}) as SafeRedirectOptions;
     const allowBuilders = new Set<string>(options.allow ?? []);
+    const routerTracker = createModuleImportTracker(TANSTACK_ROUTER_PACKAGES);
 
     return {
+      ImportDeclaration(node) {
+        routerTracker.onImportDeclaration(node);
+      },
+      TSImportEqualsDeclaration(node) {
+        routerTracker.onImportEqualsDeclaration(node);
+      },
+      VariableDeclarator(node) {
+        routerTracker.onVariableDeclarator(node);
+      },
       ObjectExpression(node) {
         if (!isHeadersObjectContext(node)) return;
         for (const prop of node.properties ?? []) {
@@ -188,7 +211,7 @@ export const safeRedirect: RuleModule = {
           const key = getPropertyName(prop.key, Boolean(prop.computed));
           if (key?.toLowerCase() !== "location") continue;
           const val = isAstNode(prop.value) ? prop.value : undefined;
-          if (val !== undefined && !isSafeRedirectTarget(val, allowBuilders)) {
+          if (val !== undefined && !isSafeRedirectTarget(val, allowBuilders, context)) {
             context.report({ node: val, messageId: "unsafeRedirect" });
           }
         }
@@ -200,17 +223,36 @@ export const safeRedirect: RuleModule = {
           const pair = element.elements ?? [];
           const key = getStringValue(pair[0]);
           const val = pair[1] ?? undefined;
-          if (key?.toLowerCase() === "location" && val !== undefined && !isSafeRedirectTarget(val, allowBuilders)) {
+          if (
+            key?.toLowerCase() === "location" &&
+            val !== undefined &&
+            !isSafeRedirectTarget(val, allowBuilders, context)
+          ) {
             context.report({ node: val, messageId: "unsafeRedirect" });
           }
         }
       },
       CallExpression(node) {
+        const args = node.arguments ?? [];
+        if (args.length === 0) return;
+
+        // Check TanStack Router bare `redirect({ href: next })` or `redirect({ to: next })`.
+        if (routerTracker.resolveCallName(node.callee, context) === "redirect") {
+          const opts = resolveConstExpr(args[0], context);
+          if (opts?.type === "ObjectExpression") {
+            const hrefProp = getObjectProperty(opts, "href");
+            const hrefVal = isAstNode(hrefProp?.value) ? hrefProp.value : undefined;
+            if (hrefVal !== undefined && !isSafeRedirectTarget(hrefVal, allowBuilders, context)) {
+              context.report({ node: hrefVal, messageId: "unsafeRedirect" });
+            }
+          }
+          return;
+        }
+
         const callee = unwrapExpression(node.callee);
         if (callee?.type !== "MemberExpression") return;
         const propName = getMemberPropertyName(callee);
-        const args = node.arguments ?? [];
-        if (propName === undefined || args.length === 0) return;
+        if (propName === undefined) return;
 
         let target: AstNode | undefined;
         if (isLocationHeaderCall(propName, callee.object, args)) {
@@ -221,7 +263,7 @@ export const safeRedirect: RuleModule = {
           target = args[0];
         }
 
-        if (target !== undefined && !isSafeRedirectTarget(target, allowBuilders)) {
+        if (target !== undefined && !isSafeRedirectTarget(target, allowBuilders, context)) {
           context.report({ node: target, messageId: "unsafeRedirect" });
         }
       },
@@ -229,7 +271,7 @@ export const safeRedirect: RuleModule = {
         if (node.operator !== "=") return;
         if (!isLocationHrefTarget(node.left)) return;
         const rhs = node.right;
-        if (rhs !== null && rhs !== undefined && !isSafeRedirectTarget(rhs, allowBuilders)) {
+        if (rhs !== null && rhs !== undefined && !isSafeRedirectTarget(rhs, allowBuilders, context)) {
           context.report({ node: rhs, messageId: "unsafeRedirect" });
         }
       },

@@ -47,7 +47,7 @@ const HIGH_CARDINALITY_KEYS = new Set([
 const SINGLE_KEY_OR_OBJECT_METHODS = new Set(["setAttribute", "annotateCurrentSpan", "annotateSpans", "tagged"]);
 
 /** Telemetry methods that take an attributes/labels object directly (`fn({ key: val })` or `fn(name, { attributes: ... })`). */
-const OBJECT_ATTR_METHODS = new Set(["setAttributes", "taggedWithLabels", "withSpan"]);
+const OBJECT_ATTR_METHODS = new Set(["setAttributes", "taggedWithLabels", "withAttributes", "withSpan"]);
 
 const METRIC_RECEIVER_PATTERN =
   /(?:^|[_$])(?:metric|counter|gauge|histogram|summary|meter)$|(?:Counter|Gauge|Histogram|Summary|Metric)$/;

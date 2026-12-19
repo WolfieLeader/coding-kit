@@ -3,12 +3,22 @@ import {
   getMemberPropertyName,
   getPropertyName,
   getRootIdentifierName,
+  getStringValue,
   unwrapExpression,
   type AstNode,
   type RuleModule,
 } from "../ast.ts";
 
-const SCHEMA_PARSE_METHODS = new Set(["parse", "parseAsync"]);
+const SCHEMA_PARSE_METHODS = new Set([
+  "parse",
+  "parseAsync",
+  "decodeSync",
+  "decodeUnknownSync",
+  "decodePromise",
+  "decodeUnknownPromise",
+  "decodeEffect",
+  "decodeUnknownEffect",
+]);
 const NON_SCHEMA_PARSERS = new Set(["JSON", "URL", "Date", "Number", "DateTime", "path", "qs"]);
 const EFFECT_RUNNER = /^run(?:Promise|Sync|Fork|Callback)(?:Exit)?(?:With)?$/;
 
@@ -18,7 +28,7 @@ function isFunctionNode(node: AstNode): boolean {
   );
 }
 
-function isTryPropertyOfTryPromise(node: AstNode | null | undefined): boolean {
+function isTryPropertyOfTryPromise(node: AstNode | null | undefined, effectNames: ReadonlySet<string>): boolean {
   if (node?.type !== "Property" || getPropertyName(node.key, Boolean(node.computed)) !== "try") {
     return false;
   }
@@ -28,16 +38,18 @@ function isTryPropertyOfTryPromise(node: AstNode | null | undefined): boolean {
     return false;
   }
   const callee = unwrapExpression(call.callee);
+  const objName = callee?.type === "MemberExpression" ? getIdentifierName(unwrapExpression(callee.object)) : undefined;
   return (
     callee?.type === "MemberExpression" &&
-    getIdentifierName(unwrapExpression(callee.object)) === "Effect" &&
+    objName !== undefined &&
+    effectNames.has(objName) &&
     getMemberPropertyName(callee) === "tryPromise"
   );
 }
 
-function isInsideTryPromiseTry(node: AstNode): boolean {
+function isInsideTryPromiseTry(node: AstNode, effectNames: ReadonlySet<string>): boolean {
   for (let current = node.parent; current !== null && current !== undefined; current = current.parent) {
-    if (isFunctionNode(current) && isTryPropertyOfTryPromise(current.parent)) {
+    if (isFunctionNode(current) && isTryPropertyOfTryPromise(current.parent, effectNames)) {
       return true;
     }
   }
@@ -60,16 +72,37 @@ export const tryHoldsOnlyIo: RuleModule = {
     schema: [],
   },
   create(context) {
+    const effectNames = new Set<string>(["Effect"]);
+
     return {
+      ImportDeclaration(node) {
+        const source = getStringValue(node.source);
+        if (source === "effect") {
+          for (const spec of node.specifiers ?? []) {
+            if (spec.type === "ImportSpecifier" && getPropertyName(spec.imported) === "Effect") {
+              const local = getIdentifierName(spec.local);
+              if (local !== undefined) effectNames.add(local);
+            }
+          }
+        } else if (source === "effect/Effect") {
+          for (const spec of node.specifiers ?? []) {
+            if (spec.type === "ImportNamespaceSpecifier" || spec.type === "ImportDefaultSpecifier") {
+              const local = getIdentifierName(spec.local);
+              if (local !== undefined) effectNames.add(local);
+            }
+          }
+        }
+      },
       CallExpression(node) {
-        if (!isInsideTryPromiseTry(node)) return;
+        if (!isInsideTryPromiseTry(node, effectNames)) return;
 
         const callee = unwrapExpression(node.callee);
         if (callee?.type !== "MemberExpression") return;
         const method = getMemberPropertyName(callee);
         if (method === undefined) return;
 
-        if (getIdentifierName(unwrapExpression(callee.object)) === "Effect" && EFFECT_RUNNER.test(method)) {
+        const objName = getIdentifierName(unwrapExpression(callee.object));
+        if (objName !== undefined && effectNames.has(objName) && EFFECT_RUNNER.test(method)) {
           context.report({ node, messageId: "nestedRunInTry", data: { name: method } });
           return;
         }

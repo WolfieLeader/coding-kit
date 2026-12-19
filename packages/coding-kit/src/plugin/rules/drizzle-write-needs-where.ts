@@ -2,8 +2,11 @@ import {
   getIdentifierName,
   getMemberPropertyName,
   isConstantLiteral,
+  isUndefinedNode,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -24,8 +27,13 @@ function extractReceiverName(node: AstNode | null | undefined): string | undefin
   return undefined;
 }
 
-function walkFluentChainMethods(callNode: AstNode): string[] {
-  const methods: string[] = [];
+interface ChainStep {
+  readonly method: string;
+  readonly call: AstNode;
+}
+
+function walkFluentChainSteps(callNode: AstNode): ChainStep[] {
+  const steps: ChainStep[] = [];
   let current: AstNode = callNode;
 
   for (;;) {
@@ -40,14 +48,30 @@ function walkFluentChainMethods(callNode: AstNode): string[] {
       parent.parent.callee === parent
     ) {
       const method = getMemberPropertyName(parent);
-      if (method !== undefined) methods.push(method);
+      if (method !== undefined) steps.push({ method, call: parent.parent });
       current = parent.parent;
       continue;
     }
     break;
   }
 
-  return methods;
+  return steps;
+}
+
+function isNullishWhereArg(context: RuleContext, arg: AstNode | undefined): boolean {
+  const resolved = resolveConstExpr(arg, context);
+  if (resolved === undefined || isUndefinedNode(resolved)) return true;
+  if (resolved.type === "Literal" && resolved.value === null) return true;
+  return false;
+}
+
+function hasValidWhere(context: RuleContext, steps: readonly ChainStep[]): boolean {
+  return steps.some((step) => {
+    if (step.method !== "where") return false;
+    const args = step.call.arguments ?? [];
+    if (args.length === 0) return false;
+    return !isNullishWhereArg(context, args[0]);
+  });
 }
 
 export const drizzleWriteNeedsWhere: RuleModule = {
@@ -73,7 +97,7 @@ export const drizzleWriteNeedsWhere: RuleModule = {
         const method = getMemberPropertyName(callee);
 
         if (method === "set") {
-          const prevCall = unwrapExpression(callee.object);
+          const prevCall = resolveConstExpr(callee.object, context);
           if (prevCall?.type !== "CallExpression") return;
           const prevCallee = unwrapExpression(prevCall.callee);
           if (prevCallee?.type !== "MemberExpression" || getMemberPropertyName(prevCallee) !== "update") {
@@ -82,8 +106,8 @@ export const drizzleWriteNeedsWhere: RuleModule = {
           const updateArgs = prevCall.arguments ?? [];
           if (updateArgs.length !== 1 || isConstantLiteral(updateArgs[0])) return;
 
-          const chained = walkFluentChainMethods(node);
-          if (!chained.includes("where")) {
+          const steps = walkFluentChainSteps(node);
+          if (!hasValidWhere(context, steps)) {
             context.report({ node, messageId: "updateMissingWhere" });
           }
           return;
@@ -93,12 +117,12 @@ export const drizzleWriteNeedsWhere: RuleModule = {
           const deleteArgs = node.arguments ?? [];
           if (deleteArgs.length !== 1 || isConstantLiteral(deleteArgs[0])) return;
 
-          const chained = walkFluentChainMethods(node);
-          if (chained.includes("where")) return;
+          const steps = walkFluentChainSteps(node);
+          if (hasValidWhere(context, steps)) return;
 
           const receiverName = extractReceiverName(callee.object);
           const isDbReceiver = receiverName !== undefined && DRIZZLE_RECEIVER_PATTERN.test(receiverName);
-          const hasDrizzleHint = chained.some((m) => DRIZZLE_CHAIN_HINTS.has(m));
+          const hasDrizzleHint = steps.some((step) => DRIZZLE_CHAIN_HINTS.has(step.method));
 
           if (isDbReceiver || hasDrizzleHint) {
             context.report({ node, messageId: "deleteMissingWhere" });

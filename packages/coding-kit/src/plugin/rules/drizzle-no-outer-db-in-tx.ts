@@ -1,4 +1,11 @@
-import { getIdentifierName, getMemberPropertyName, unwrapExpression, type AstNode, type RuleModule } from "../ast.ts";
+import {
+  getIdentifierName,
+  getMemberPropertyName,
+  isAstNode,
+  unwrapExpression,
+  type AstNode,
+  type RuleModule,
+} from "../ast.ts";
 
 const DRIZZLE_DB_METHODS = new Set([
   "select",
@@ -9,9 +16,16 @@ const DRIZZLE_DB_METHODS = new Set([
   "delete",
   "execute",
   "batch",
+  "run",
+  "all",
+  "get",
+  "values",
+  "with",
   "$count",
   "transaction",
 ]);
+
+const NON_DB_CALL_OWNERS = new Set(["console", "expect", "assert", "Redacted", "Object", "Reflect"]);
 
 interface TxScope {
   readonly fnNode: AstNode;
@@ -91,20 +105,50 @@ export const drizzleNoOuterDbInTx: RuleModule = {
     return {
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
-        if (callee?.type !== "MemberExpression") return;
-        if (getMemberPropertyName(callee) !== "transaction") return;
+        if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "transaction") {
+          const callback = unwrapExpression(node.arguments?.[0]);
+          if (callback !== undefined && isTxCallback(callback)) {
+            const outerKey = receiverPath(callee.object);
+            const txParamName = firstParamName(callback);
+            if (outerKey !== undefined && (txParamName === undefined || txParamName !== outerKey)) {
+              pendingScopes.set(callback, { fnNode: callback, outerKey, txParamName });
+            }
+          }
+          return;
+        }
 
-        const callback = unwrapExpression(node.arguments?.[0]);
-        if (callback === undefined || !isTxCallback(callback)) return;
+        if (scopeStack.length === 0) return;
+        const calleeOwner =
+          callee?.type === "MemberExpression"
+            ? getIdentifierName(unwrapExpression(callee.object))
+            : getIdentifierName(callee);
+        if (calleeOwner !== undefined && NON_DB_CALL_OWNERS.has(calleeOwner)) return;
 
-        const outerKey = receiverPath(callee.object);
-        if (outerKey === undefined) return;
-
-        const txParamName = firstParamName(callback);
-        // If the transaction parameter intentionally shadows the outer identifier, skip.
-        if (txParamName !== undefined && txParamName === outerKey) return;
-
-        pendingScopes.set(callback, { fnNode: callback, outerKey, txParamName });
+        for (const rawArg of node.arguments ?? []) {
+          const arg = unwrapExpression(rawArg.type === "SpreadElement" ? rawArg.argument : rawArg);
+          if (arg === undefined) continue;
+          const candidates: AstNode[] =
+            arg.type === "ObjectExpression"
+              ? (arg.properties ?? []).flatMap((p) => (p.type === "Property" && isAstNode(p.value) ? [p.value] : []))
+              : [arg];
+          for (const candidate of candidates) {
+            const key = receiverPath(candidate);
+            if (key === undefined) continue;
+            for (let i = scopeStack.length - 1; i >= 0; i -= 1) {
+              const scope = scopeStack[i];
+              if (scope === undefined) continue;
+              if (scope.txParamName !== undefined && key === scope.txParamName) break;
+              if (key === scope.outerKey) {
+                context.report({
+                  node: candidate,
+                  messageId: "outerDbInTx",
+                  data: { outer: scope.outerKey, tx: scope.txParamName ?? "tx" },
+                });
+                break;
+              }
+            }
+          }
+        }
       },
 
       ArrowFunctionExpression: enterFn,

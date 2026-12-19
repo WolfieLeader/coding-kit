@@ -1,6 +1,7 @@
 import {
   getIdentifierName,
   getMemberPropertyName,
+  getStringValue,
   isNullishOrEmpty,
   unwrapExpression,
   type AstNode,
@@ -9,7 +10,17 @@ import {
 
 const EQUALITY_OPERATORS = new Set(["===", "!==", "==", "!="]);
 
-const SECRET_SINGLE_WORDS = new Set(["secret", "token", "password", "passwd", "signature", "hmac", "digest"]);
+const SECRET_SINGLE_WORDS = new Set([
+  "secret",
+  "token",
+  "password",
+  "passwd",
+  "signature",
+  "hmac",
+  "digest",
+  "authorization",
+  "bearer",
+]);
 
 const SECRET_COMPOUND_PAIRS: readonly (readonly [string, string])[] = [
   ["api", "key"],
@@ -132,15 +143,47 @@ function isSecretLikeName(name: string): boolean {
   return false;
 }
 
-function extractComparableName(node: AstNode | null | undefined): string | undefined {
+function extractComparableNames(node: AstNode | null | undefined, out: string[], depth = 0): void {
+  if (depth > 4) return;
   const target = unwrapExpression(node);
-  if (target === undefined) return undefined;
+  if (target === undefined) return;
   const ident = getIdentifierName(target);
-  if (ident !== undefined) return ident;
-  if (target.type === "MemberExpression") {
-    return getMemberPropertyName(target);
+  if (ident !== undefined) {
+    out.push(ident);
+    return;
   }
-  return undefined;
+  if (target.type === "MemberExpression") {
+    const prop = getMemberPropertyName(target);
+    if (prop !== undefined) out.push(prop);
+    return;
+  }
+  if (target.type === "TemplateLiteral") {
+    for (const q of target.quasis ?? []) {
+      const raw = (q.value.cooked ?? q.value.raw).trim();
+      if (/\bbearer\b/i.test(raw)) out.push("bearer");
+    }
+    for (const expr of target.expressions ?? []) {
+      extractComparableNames(expr, out, depth + 1);
+    }
+    return;
+  }
+  if (target.type === "BinaryExpression" && target.operator === "+") {
+    extractComparableNames(target.left, out, depth + 1);
+    extractComparableNames(target.right, out, depth + 1);
+    return;
+  }
+  if (target.type === "CallExpression") {
+    // e.g. `req.header("Authorization")` or `headers.get("authorization")`
+    const firstArgStr = getStringValue(target.arguments?.[0]);
+    if (firstArgStr !== undefined && /authorization|api[-_]?key|signature|secret|token/i.test(firstArgStr)) {
+      out.push(firstArgStr);
+    }
+    return;
+  }
+  const str = getStringValue(target);
+  if (str !== undefined && /\bbearer\s/i.test(str)) {
+    out.push("bearer");
+  }
 }
 
 function isBenignComparisonOperand(node: AstNode | null | undefined): boolean {
@@ -174,30 +217,24 @@ export const noPlainSecretCompare: RuleModule = {
         if (node.operator === undefined || !EQUALITY_OPERATORS.has(node.operator)) return;
         if (isBenignComparisonOperand(node.left) || isBenignComparisonOperand(node.right)) return;
 
-        const leftName = extractComparableName(node.left);
-        const rightName = extractComparableName(node.right);
+        const leftNames: string[] = [];
+        const rightNames: string[] = [];
+        extractComparableNames(node.left, leftNames);
+        extractComparableNames(node.right, rightNames);
 
         if (
-          (leftName !== undefined && isExplicitlyNonSecretToken(leftName)) ||
-          (rightName !== undefined && isExplicitlyNonSecretToken(rightName))
+          leftNames.some((n) => isExplicitlyNonSecretToken(n)) ||
+          rightNames.some((n) => isExplicitlyNonSecretToken(n))
         ) {
           return;
         }
 
-        if (leftName !== undefined && isSecretLikeName(leftName)) {
+        const secretName = leftNames.find((n) => isSecretLikeName(n)) ?? rightNames.find((n) => isSecretLikeName(n));
+        if (secretName !== undefined) {
           context.report({
             node,
             messageId: "plainCompare",
-            data: { name: leftName, operator: node.operator },
-          });
-          return;
-        }
-
-        if (rightName !== undefined && isSecretLikeName(rightName)) {
-          context.report({
-            node,
-            messageId: "plainCompare",
-            data: { name: rightName, operator: node.operator },
+            data: { name: secretName, operator: node.operator },
           });
         }
       },

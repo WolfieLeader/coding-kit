@@ -6,43 +6,47 @@ import {
   getStringValue,
   isAstNode,
   isGlobalOrBareIdentifier,
+  resolveConstExpr,
+  resolveStaticString,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
 const CRYPTO_MODULES = new Set(["crypto", "node:crypto"]);
 const WEAK_HASHES = new Set(["md4", "md5", "sha1", "sha-1", "ripemd160"]);
+const WEAK_SIGN_PATTERN = /(?:^|-)(?:md4|md5|sha1|sha-1)$/i;
 const WEAK_CIPHER_PATTERN = /(?:^|-)(?:ecb|des|rc2|rc4|bf)(?:$|-)/i;
 
 function isWeakHashName(name: string | undefined): boolean {
   return name !== undefined && WEAK_HASHES.has(name.toLowerCase());
 }
 
-function getSubtleAlgorithmName(arg: AstNode | undefined): string | undefined {
-  const direct = getStringValue(arg);
+function getSubtleAlgorithmName(arg: AstNode | undefined, context: RuleContext): string | undefined {
+  const direct = resolveStaticString(arg, context);
   if (direct !== undefined) return direct;
-  const target = unwrapExpression(arg);
+  const target = resolveConstExpr(arg, context);
   if (target?.type !== "ObjectExpression") return undefined;
   const nameProp = getObjectProperty(target, "name");
-  return isAstNode(nameProp?.value) ? getStringValue(nameProp.value) : undefined;
+  return isAstNode(nameProp?.value) ? resolveStaticString(nameProp.value, context) : undefined;
 }
 
-function isLiteralByteArray(arg: AstNode | undefined): boolean {
-  const target = unwrapExpression(arg);
+function isLiteralByteArray(arg: AstNode | undefined, context: RuleContext): boolean {
+  const target = resolveConstExpr(arg, context);
   if (target?.type !== "ArrayExpression") return false;
   const elements = target.elements ?? [];
   return elements.length > 0 && elements.every((el) => el !== null && unwrapExpression(el)?.type === "Literal");
 }
 
-function isStaticZeroOrLiteralIv(arg: AstNode | undefined): boolean {
-  const target = unwrapExpression(arg);
+function isStaticZeroOrLiteralIv(arg: AstNode | undefined, context: RuleContext): boolean {
+  const target = resolveConstExpr(arg, context);
   if (target === undefined) return false;
   if (getStringValue(target) !== undefined) return true;
   if (target.type === "NewExpression" && getIdentifierName(unwrapExpression(target.callee)) === "Uint8Array") {
-    const first = unwrapExpression(target.arguments?.[0]);
+    const first = resolveConstExpr(target.arguments?.[0], context);
     if (first?.type === "Literal" && typeof first.value === "number") return true;
-    if (isLiteralByteArray(first)) return true;
+    if (isLiteralByteArray(first, context)) return true;
   }
   if (target.type === "CallExpression") {
     const callee = unwrapExpression(target.callee);
@@ -53,12 +57,13 @@ function isStaticZeroOrLiteralIv(arg: AstNode | undefined): boolean {
       if (method === "alloc") return true;
       if (
         method === "from" &&
-        (getStringValue(target.arguments?.[0]) !== undefined || isLiteralByteArray(target.arguments?.[0]))
+        (resolveStaticString(target.arguments?.[0], context) !== undefined ||
+          isLiteralByteArray(target.arguments?.[0], context))
       ) {
         return true;
       }
     }
-    if (objName === "Uint8Array" && method === "from" && isLiteralByteArray(target.arguments?.[0])) {
+    if (objName === "Uint8Array" && method === "from" && isLiteralByteArray(target.arguments?.[0], context)) {
       return true;
     }
   }
@@ -111,50 +116,85 @@ export const noWeakCrypto: RuleModule = {
           }
         }
       },
+      TSImportEqualsDeclaration(node) {
+        tracker.onImportEqualsDeclaration(node);
+      },
       VariableDeclarator(node) {
         tracker.onVariableDeclarator(node);
       },
       CallExpression(node) {
         const args = node.arguments ?? [];
         const cryptoFn = tracker.resolveCallName(node.callee, context);
-
-        if (cryptoFn === "createHash" || cryptoFn === "createHmac" || cryptoFn === "hash") {
-          const algo = getStringValue(args[0]);
-          if (isWeakHashName(algo)) {
-            context.report({ node, messageId: "weakHash", data: { algorithm: algo ?? "" } });
-          }
+        if (cryptoFn !== undefined) {
+          inspectNodeCryptoCall(node, cryptoFn, args, context);
           return;
         }
-
-        if (cryptoFn === "createCipher" || cryptoFn === "createDecipher") {
-          context.report({ node, messageId: "deprecatedCreateCipher" });
-          return;
-        }
-
-        if (cryptoFn === "createCipheriv") {
-          const algo = getStringValue(args[0]);
-          if (algo !== undefined && WEAK_CIPHER_PATTERN.test(algo)) {
-            context.report({ node, messageId: "weakCipher", data: { algorithm: algo } });
-            return;
-          }
-          if (isStaticZeroOrLiteralIv(args[2])) {
-            context.report({ node: args[2] ?? node, messageId: "staticIv" });
-          }
-          return;
-        }
-
         const callee = unwrapExpression(node.callee);
-        if (
-          callee?.type === "MemberExpression" &&
-          getMemberPropertyName(callee) === "digest" &&
-          isSubtleCryptoObject(callee.object, subtleNames)
-        ) {
-          const algo = getSubtleAlgorithmName(args[0]);
-          if (isWeakHashName(algo)) {
-            context.report({ node, messageId: "weakHash", data: { algorithm: algo ?? "" } });
-          }
+        if (callee?.type === "MemberExpression" && isSubtleCryptoObject(callee.object, subtleNames)) {
+          inspectSubtleCryptoCall(node, getMemberPropertyName(callee), args, context);
         }
       },
     };
   },
 };
+
+function inspectNodeCryptoCall(node: AstNode, cryptoFn: string, args: readonly AstNode[], context: RuleContext): void {
+  if (cryptoFn === "createHash" || cryptoFn === "createHmac" || cryptoFn === "hash") {
+    const algo = resolveStaticString(args[0], context);
+    if (isWeakHashName(algo)) {
+      context.report({ node, messageId: "weakHash", data: { algorithm: algo ?? "" } });
+    }
+    return;
+  }
+  if (cryptoFn === "pbkdf2" || cryptoFn === "pbkdf2Sync") {
+    const digest = resolveStaticString(args[4], context);
+    if (isWeakHashName(digest)) {
+      context.report({ node, messageId: "weakHash", data: { algorithm: digest ?? "" } });
+    }
+    return;
+  }
+  if (cryptoFn === "createSign" || cryptoFn === "createVerify") {
+    const algo = resolveStaticString(args[0], context);
+    if (algo !== undefined && WEAK_SIGN_PATTERN.test(algo)) {
+      context.report({ node, messageId: "weakHash", data: { algorithm: algo } });
+    }
+    return;
+  }
+  if (cryptoFn === "createCipher" || cryptoFn === "createDecipher") {
+    context.report({ node, messageId: "deprecatedCreateCipher" });
+    return;
+  }
+  if (cryptoFn === "createCipheriv") {
+    const algo = resolveStaticString(args[0], context);
+    if (algo !== undefined && WEAK_CIPHER_PATTERN.test(algo)) {
+      context.report({ node, messageId: "weakCipher", data: { algorithm: algo } });
+      return;
+    }
+    if (isStaticZeroOrLiteralIv(args[2], context)) {
+      context.report({ node: args[2] ?? node, messageId: "staticIv" });
+    }
+  }
+}
+
+function inspectSubtleCryptoCall(
+  node: AstNode,
+  method: string | undefined,
+  args: readonly AstNode[],
+  context: RuleContext,
+): void {
+  if (method === "digest") {
+    const algo = getSubtleAlgorithmName(args[0], context);
+    if (isWeakHashName(algo)) {
+      context.report({ node, messageId: "weakHash", data: { algorithm: algo ?? "" } });
+    }
+  } else if (method === "encrypt") {
+    const algoObj = resolveConstExpr(args[0], context);
+    if (algoObj?.type === "ObjectExpression") {
+      const ivProp = getObjectProperty(algoObj, "iv") ?? getObjectProperty(algoObj, "counter");
+      const ivVal = isAstNode(ivProp?.value) ? ivProp.value : undefined;
+      if (isStaticZeroOrLiteralIv(ivVal, context)) {
+        context.report({ node: ivVal ?? node, messageId: "staticIv" });
+      }
+    }
+  }
+}

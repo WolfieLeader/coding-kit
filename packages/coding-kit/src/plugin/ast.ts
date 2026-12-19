@@ -71,6 +71,7 @@ export interface AstNode {
   readonly discriminant?: AstNode | null;
   readonly declaration?: AstNode | null;
   readonly label?: AstNode | null;
+  readonly moduleReference?: AstNode | null;
 }
 
 export interface AstComment {
@@ -197,6 +198,75 @@ export function unwrapExpression(node: AstNode | null | undefined): AstNode | un
     current = current.expression ?? undefined;
   }
   return current;
+}
+
+/**
+ * Resolve a local `const` identifier (via lexical scope analysis) to its initializer AST node.
+ * Returns the original unwrapped node when `node` is not a single-assigned local `const` binding.
+ */
+export function resolveConstExpr(
+  node: AstNode | null | undefined,
+  context: RuleContext,
+  maxDepth = 4,
+): AstNode | undefined {
+  let current = unwrapExpression(node);
+  if (current === undefined || typeof context.sourceCode.getScope !== "function") {
+    return current;
+  }
+
+  const visited = new Set<string>();
+  for (let depth = 0; depth < maxDepth && current.type === "Identifier"; depth += 1) {
+    const name = getIdentifierName(current);
+    if (name === undefined || visited.has(name)) break;
+    visited.add(name);
+
+    let scope = context.sourceCode.getScope(current);
+    let foundInit: AstNode | undefined;
+    while (scope !== null && scope !== undefined) {
+      const variable = scope.variables.find((v) => v.name === name && (v.defs?.length ?? 0) > 0);
+      if (variable !== undefined) {
+        const defNode = variable.defs?.[0]?.node;
+        const declParent = defNode?.parent;
+        if (
+          defNode?.type === "VariableDeclarator" &&
+          declParent?.type === "VariableDeclaration" &&
+          declParent.kind === "const" &&
+          defNode.id?.type === "Identifier" &&
+          defNode.init !== null &&
+          defNode.init !== undefined
+        ) {
+          foundInit = unwrapExpression(defNode.init);
+        }
+        break;
+      }
+      scope = scope.upper;
+    }
+
+    if (foundInit === undefined) break;
+    current = foundInit;
+  }
+
+  return current;
+}
+
+/** Return the string value of a string literal, zero-expression template literal, or `const`-resolved string. */
+export function resolveStaticString(node: AstNode | null | undefined, context: RuleContext): string | undefined {
+  const resolved = resolveConstExpr(node, context);
+  return getStringValue(resolved);
+}
+
+/** Resolve boolean/falsy literal including `!0`, `!1`, and `const`-bound literals. */
+export function resolveStaticBoolean(node: AstNode | null | undefined, context: RuleContext): boolean | undefined {
+  const target = resolveConstExpr(node, context);
+  if (target === undefined) return undefined;
+  if (target.type === "Literal" && typeof target.value === "boolean") return target.value;
+  if (target.type === "UnaryExpression" && target.operator === "!") {
+    const arg = resolveConstExpr(target.argument, context);
+    if (arg?.type === "Literal") {
+      return !arg.value;
+    }
+  }
+  return undefined;
 }
 
 /** Return the string value of a string literal or zero-expression template literal. */
@@ -478,7 +548,9 @@ export interface ModuleImportTracker {
   readonly hasImport: () => boolean;
   /** Feed an ImportDeclaration into the tracker. */
   readonly onImportDeclaration: (node: AstNode) => void;
-  /** Feed a VariableDeclarator (`const x = require(...)`, `await import(...)`, `promisify(...)`). */
+  /** Feed a TypeScript `import x = require("mod")` declaration into the tracker. */
+  readonly onImportEqualsDeclaration: (node: AstNode) => void;
+  /** Feed a VariableDeclarator (`const x = require(...)`, `await import(...)`, `promisify(...)`, aliases). */
   readonly onVariableDeclarator: (node: AstNode) => void;
   /** Resolve a CallExpression callee to the exported function name if it targets a tracked module. */
   readonly resolveCallName: (callee: AstNode | null | undefined, context?: RuleContext) => string | undefined;
@@ -486,7 +558,10 @@ export interface ModuleImportTracker {
   readonly isPromisifiedCall: (callee: AstNode | null | undefined) => boolean;
 }
 
-function getDynamicImportOrRequireSource(node: AstNode | null | undefined): string | undefined {
+function getDynamicImportOrRequireSource(
+  node: AstNode | null | undefined,
+  customRequireNames?: ReadonlySet<string>,
+): string | undefined {
   let target = unwrapExpression(node);
   if (target?.type === "AwaitExpression") {
     target = unwrapExpression(target.argument);
@@ -495,10 +570,36 @@ function getDynamicImportOrRequireSource(node: AstNode | null | undefined): stri
   if (target.type === "ImportExpression") {
     return getStringValue(target.source);
   }
-  if (target.type === "CallExpression" && getIdentifierName(unwrapExpression(target.callee)) === "require") {
-    return getStringValue(target.arguments?.[0]);
+  if (target.type === "CallExpression") {
+    const calleeName = getIdentifierName(unwrapExpression(target.callee));
+    if (calleeName === "require" || (calleeName !== undefined && customRequireNames?.has(calleeName) === true)) {
+      return getStringValue(target.arguments?.[0]);
+    }
   }
   return undefined;
+}
+
+function isCreateRequireCall(node: AstNode | null | undefined): boolean {
+  const target = unwrapExpression(node);
+  if (target?.type !== "CallExpression") return false;
+  const callee = unwrapExpression(target.callee);
+  if (getIdentifierName(callee) === "createRequire") return true;
+  return callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "createRequire";
+}
+
+function unwrapCalleeWrappers(callee: AstNode | null | undefined): AstNode | undefined {
+  let target = unwrapExpression(callee);
+  if (target?.type === "SequenceExpression") {
+    const exprs = target.expressions ?? [];
+    target = unwrapExpression(exprs[exprs.length - 1]);
+  }
+  if (target?.type === "MemberExpression") {
+    const prop = getMemberPropertyName(target);
+    if (prop === "call" || prop === "apply" || prop === "bind") {
+      target = unwrapExpression(target.object);
+    }
+  }
+  return target;
 }
 
 function unwrapPromisifyArg(node: AstNode | null | undefined): AstNode | undefined {
@@ -553,6 +654,7 @@ export function createModuleImportTracker(
   const namespaces = new Set<string>();
   const named = new Map<string, string>();
   const promisified = new Set<string>();
+  const customRequireNames = new Set<string>();
   const trackedDefNodes = new Set<AstNode>();
   let imported = false;
 
@@ -597,7 +699,7 @@ export function createModuleImportTracker(
       const prop = getMemberPropertyName(target);
       if (prop === undefined) return undefined;
 
-      const inlineSrc = getDynamicImportOrRequireSource(obj);
+      const inlineSrc = getDynamicImportOrRequireSource(obj, customRequireNames);
       if (inlineSrc !== undefined && matchesSource(inlineSrc)) {
         return prop;
       }
@@ -653,26 +755,73 @@ export function createModuleImportTracker(
     }
   };
 
+  const onImportEqualsDeclaration = (node: AstNode): void => {
+    const ref = node.moduleReference;
+    if (ref?.type !== "TSExternalModuleReference") return;
+    const src = getStringValue(ref.expression);
+    if (src === undefined || !matchesSource(src)) return;
+    const localName = getIdentifierName(node.id);
+    if (localName === undefined) return;
+    imported = true;
+    namespaces.add(localName);
+    trackedDefNodes.add(node);
+    if (node.id !== null && node.id !== undefined) {
+      trackedDefNodes.add(node.id);
+    }
+  };
+
   const onVariableDeclarator = (node: AstNode): void => {
     const init = unwrapExpression(node.init);
-    const src = getDynamicImportOrRequireSource(init);
+    if (init === undefined) return;
+
+    // Track `const req = createRequire(import.meta.url)`
+    if (isCreateRequireCall(init) && node.id?.type === "Identifier") {
+      const reqName = getIdentifierName(node.id);
+      if (reqName !== undefined) customRequireNames.add(reqName);
+      return;
+    }
+
+    const src = getDynamicImportOrRequireSource(init, customRequireNames);
     if (src !== undefined && matchesSource(src)) {
       imported = true;
       bindPattern(node.id, node);
       return;
     }
 
-    // Track `const exec = require("node:child_process").exec` or `(await import("node:zlib")).gunzip`
-    if (init?.type === "MemberExpression" && node.id?.type === "Identifier") {
-      const objSrc = getDynamicImportOrRequireSource(init.object);
+    // Track `const { exec } = cp` or `const cp2 = cp` or `const fn = exec`
+    const initIdent = getIdentifierName(init);
+    if (initIdent !== undefined) {
+      if (namespaces.has(initIdent)) {
+        bindPattern(node.id, node);
+        return;
+      }
+      const existingNamed = named.get(initIdent);
+      if (existingNamed !== undefined && node.id?.type === "Identifier") {
+        const localName = getIdentifierName(node.id);
+        if (localName !== undefined) {
+          named.set(localName, existingNamed);
+          if (promisified.has(initIdent)) promisified.add(localName);
+          trackedDefNodes.add(node);
+          trackedDefNodes.add(node.id);
+          return;
+        }
+      }
+    }
+
+    // Track `const exec = cp.exec`, `const exec = require("node:child_process").exec`, or `(await import(...)).exec`
+    if (init.type === "MemberExpression" && node.id?.type === "Identifier") {
       const member = getMemberPropertyName(init);
       const localName = getIdentifierName(node.id);
-      if (objSrc !== undefined && matchesSource(objSrc) && member !== undefined && localName !== undefined) {
-        imported = true;
-        named.set(localName, member);
-        trackedDefNodes.add(node);
-        trackedDefNodes.add(node.id);
-        return;
+      if (member !== undefined && localName !== undefined) {
+        const objSrc = getDynamicImportOrRequireSource(init.object, customRequireNames);
+        const objName = getIdentifierName(unwrapExpression(init.object));
+        if ((objSrc !== undefined && matchesSource(objSrc)) || (objName !== undefined && namespaces.has(objName))) {
+          imported = true;
+          named.set(localName, member);
+          trackedDefNodes.add(node);
+          trackedDefNodes.add(node.id);
+          return;
+        }
       }
     }
 
@@ -692,7 +841,7 @@ export function createModuleImportTracker(
   };
 
   const resolveCallName = (callee: AstNode | null | undefined, context?: RuleContext): string | undefined => {
-    const target = unwrapExpression(callee);
+    const target = unwrapCalleeWrappers(callee);
     if (target === undefined) return undefined;
     const promisifiedArg = unwrapPromisifyArg(target);
     if (promisifiedArg !== undefined) {
@@ -702,7 +851,7 @@ export function createModuleImportTracker(
   };
 
   const isPromisifiedCall = (callee: AstNode | null | undefined): boolean => {
-    const target = unwrapExpression(callee);
+    const target = unwrapCalleeWrappers(callee);
     if (target === undefined) return false;
     if (unwrapPromisifyArg(target) !== undefined) return true;
     const name = getIdentifierName(target);
@@ -715,6 +864,7 @@ export function createModuleImportTracker(
     promisified,
     hasImport: () => imported,
     onImportDeclaration,
+    onImportEqualsDeclaration,
     onVariableDeclarator,
     resolveCallName,
     isPromisifiedCall,

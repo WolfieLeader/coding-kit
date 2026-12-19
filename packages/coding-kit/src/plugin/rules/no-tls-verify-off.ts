@@ -8,15 +8,25 @@ import {
   getStringValue,
   isAstNode,
   isUndefinedNode,
+  resolveConstExpr,
+  resolveStaticBoolean,
+  type RuleContext,
   type RuleModule,
   unwrapExpression,
 } from "../ast.ts";
 
 const PROCESS_SPECIFIERS = new Set(["node:process", "process"]);
 
-function isDisablingTlsEnvValue(node: AstNode | null | undefined): boolean {
-  const val = unwrapExpression(node);
+function isFalsyRejectUnauthorized(node: AstNode | null | undefined, context: RuleContext): boolean {
+  if (resolveStaticBoolean(node, context) === false) return true;
+  const val = resolveConstExpr(node, context);
+  return val?.type === "Literal" && val.value === 0;
+}
+
+function isDisablingTlsEnvValue(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const val = resolveConstExpr(node, context);
   if (val === undefined) return false;
+  if (resolveStaticBoolean(val, context) === false) return true;
   if (val.type === "Literal") {
     if (val.value === 0 || val.value === false || val.value === null) return true;
     if (typeof val.value === "string") {
@@ -132,12 +142,12 @@ export const noTlsVerifyOff: RuleModule = {
       },
       Property(node) {
         const keyName = getPropertyName(node.key, Boolean(node.computed));
-        const val = isAstNode(node.value) ? unwrapExpression(node.value) : undefined;
-        if (keyName === "rejectUnauthorized" && val?.type === "Literal" && val.value === false) {
+        const val = isAstNode(node.value) ? resolveConstExpr(node.value, context) : undefined;
+        if (keyName === "rejectUnauthorized" && isFalsyRejectUnauthorized(val, context)) {
           context.report({ node, messageId: "rejectUnauthorizedFalse" });
           return;
         }
-        if (keyName === "NODE_TLS_REJECT_UNAUTHORIZED" && isDisablingTlsEnvValue(val)) {
+        if (keyName === "NODE_TLS_REJECT_UNAUTHORIZED" && isDisablingTlsEnvValue(val, context)) {
           context.report({ node, messageId: "tlsEnvDisabled" });
           return;
         }
@@ -151,8 +161,7 @@ export const noTlsVerifyOff: RuleModule = {
         const propName = getMemberPropertyName(left);
 
         if (propName === "rejectUnauthorized") {
-          const rhs = unwrapExpression(node.right);
-          if (rhs?.type === "Literal" && rhs.value === false) {
+          if (isFalsyRejectUnauthorized(node.right, context)) {
             context.report({ node, messageId: "rejectUnauthorizedFalse" });
           }
           return;
@@ -160,7 +169,7 @@ export const noTlsVerifyOff: RuleModule = {
 
         if (propName === "NODE_TLS_REJECT_UNAUTHORIZED") {
           if (!isProcessEnvObject(left.object, envBindings, processTracker.namespaces)) return;
-          if (isDisablingTlsEnvValue(node.right)) {
+          if (isDisablingTlsEnvValue(node.right, context)) {
             context.report({ node, messageId: "tlsEnvDisabled" });
           }
         }

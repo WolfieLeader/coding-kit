@@ -11,7 +11,29 @@ import {
 } from "../ast.ts";
 
 const DEFAULT_REVEAL_METHODS = ["value", "makeEquivalence"];
-const SAFE_REDACTED_MEMBERS = new Set(["make", "isRedacted", "getEquivalence", "unsafeWipe"]);
+const SAFE_REDACTED_MEMBERS = new Set(["make", "isRedacted", "getEquivalence", "unsafeWipe", "wipeUnsafe"]);
+const SCHEMA_ENCODE_METHODS = new Set([
+  "encode",
+  "encodeSync",
+  "encodeUnknown",
+  "encodeUnknownSync",
+  "encodeEffect",
+  "encodeUnknownEffect",
+  "encodePromise",
+  "encodeUnknownPromise",
+]);
+const REDACTED_SCHEMA_NAMES = new Set(["Redacted", "RedactedFromValue"]);
+
+function referencesRedactedSchema(node: AstNode | undefined): boolean {
+  const target = unwrapExpression(node);
+  if (target === undefined) return false;
+  if (target.type === "CallExpression") {
+    const callee = unwrapExpression(target.callee);
+    const name = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
+    if (name !== undefined && REDACTED_SCHEMA_NAMES.has(name)) return true;
+  }
+  return false;
+}
 
 interface NoRedactedValueOptions {
   readonly allowPaths?: readonly string[];
@@ -161,10 +183,24 @@ export const noRedactedValue: RuleModule = {
         }
       },
       CallExpression(node) {
-        if (getIdentifierName(unwrapExpression(node.callee)) === "require") {
+        const callee = unwrapExpression(node.callee);
+        if (getIdentifierName(callee) === "require") {
           const src = getStringValue(node.arguments?.[0]);
           if (src === "effect/Redacted") {
             context.report({ node, messageId: "dynamic" });
+          }
+          return;
+        }
+        if (callee?.type === "MemberExpression") {
+          const objName = getIdentifierName(unwrapExpression(callee.object));
+          const method = getMemberPropertyName(callee);
+          if (
+            objName === "Schema" &&
+            method !== undefined &&
+            SCHEMA_ENCODE_METHODS.has(method) &&
+            referencesRedactedSchema(node.arguments?.[0])
+          ) {
+            context.report({ node, messageId: "reveal", data: { name: `Schema.${method}(Redacted)` } });
           }
         }
       },

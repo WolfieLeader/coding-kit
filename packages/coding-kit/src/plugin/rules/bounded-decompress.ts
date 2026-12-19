@@ -7,11 +7,16 @@ import {
   hasSpreadElement,
   isAstNode,
   isUndefinedNode,
+  resolveConstExpr,
+  type RuleContext,
   type RuleModule,
   unwrapExpression,
 } from "../ast.ts";
 
 const ZLIB_SPECIFIERS = new Set(["node:zlib", "zlib"]);
+const FFLATE_SPECIFIERS = new Set(["fflate"]);
+const FFLATE_DECOMPRESS_SYNC = new Set(["gunzipSync", "inflateSync", "decompressSync", "unzlibSync"]);
+const FFLATE_DECOMPRESS_ASYNC = new Set(["gunzip", "inflate", "decompress", "unzlib"]);
 
 /**
  * Convenience buffer decompression methods where Node.js enforces `maxOutputLength`
@@ -66,14 +71,40 @@ function inlineOptionsHasMaxOutputLength(obj: AstNode): boolean {
   return true;
 }
 
-function checkOptionsArg(arg: AstNode | undefined): boolean {
-  const target = unwrapExpression(arg);
+function checkOptionsArg(context: RuleContext, arg: AstNode | undefined): boolean {
+  const target = resolveConstExpr(arg, context);
   if (target === undefined || isUndefinedNode(target)) return false;
   if (target.type === "ObjectExpression") {
     return inlineOptionsHasMaxOutputLength(target);
   }
-  // A non-literal variable (e.g. `ZLIB_LIMITS`) is allowed without type information.
+  // A non-literal variable (e.g. `ZLIB_LIMITS` parameter) is allowed without type information.
   return true;
+}
+
+function checkFflateOptions(context: RuleContext, arg: AstNode | undefined): boolean {
+  const target = resolveConstExpr(arg, context);
+  if (target === undefined || isUndefinedNode(target)) return false;
+  if (target.type === "ObjectExpression") {
+    if (hasSpreadElement(target)) return true;
+    const outProp = getObjectProperty(target, "out");
+    return outProp !== undefined && isAstNode(outProp.value) && !isUndefinedNode(unwrapExpression(outProp.value));
+  }
+  return true;
+}
+
+function isPipedIntoAnotherTransform(node: AstNode): boolean {
+  // Recognize `stream.pipeThrough(new DecompressionStream("gzip")).pipeThrough(byteLimitStream)`
+  const pipeCall = node.parent;
+  if (pipeCall?.type !== "CallExpression") return false;
+  const pipeCallee = unwrapExpression(pipeCall.callee);
+  if (pipeCallee?.type !== "MemberExpression" || getMemberPropertyName(pipeCallee) !== "pipeThrough") {
+    return false;
+  }
+  const outerMember = pipeCall.parent;
+  if (outerMember?.type === "MemberExpression" && outerMember.object === pipeCall) {
+    return getMemberPropertyName(outerMember) === "pipeThrough";
+  }
+  return false;
 }
 
 export const boundedDecompress: RuleModule = {
@@ -88,41 +119,75 @@ export const boundedDecompress: RuleModule = {
     messages: {
       unboundedDecompress:
         "`{{method}}()` without a finite `maxOutputLength` is vulnerable to decompression bombs. Pass `{ maxOutputLength: ... }`.",
+      unboundedFflate:
+        "`fflate.{{method}}()` without a pre-allocated `{ out }` buffer cap is vulnerable to decompression bombs. Pass a bounded `{ out: new Uint8Array(MAX_BYTES) }` or use `node:zlib` with `maxOutputLength`.",
+      unboundedWebStream:
+        "`new DecompressionStream()` has no built-in byte limit and is vulnerable to decompression bombs. Pipe its output immediately through a byte-limiting `TransformStream` (`.pipeThrough(limitBytes(...))`).",
     },
   },
   create(context) {
     const zlibTracker = createModuleImportTracker(ZLIB_SPECIFIERS);
+    const fflateTracker = createModuleImportTracker(FFLATE_SPECIFIERS);
 
     return {
       ImportDeclaration(node) {
         zlibTracker.onImportDeclaration(node);
+        fflateTracker.onImportDeclaration(node);
+      },
+      TSImportEqualsDeclaration(node) {
+        zlibTracker.onImportEqualsDeclaration(node);
+        fflateTracker.onImportEqualsDeclaration(node);
       },
       VariableDeclarator(node) {
         zlibTracker.onVariableDeclarator(node);
+        fflateTracker.onVariableDeclarator(node);
+      },
+      NewExpression(node) {
+        const callee = unwrapExpression(node.callee);
+        const ctor =
+          callee?.type === "MemberExpression" && getIdentifierName(unwrapExpression(callee.object)) === "globalThis"
+            ? getMemberPropertyName(callee)
+            : getIdentifierName(callee);
+        if (ctor === "DecompressionStream" && !isPipedIntoAnotherTransform(node)) {
+          context.report({ node, messageId: "unboundedWebStream" });
+        }
       },
       CallExpression(node) {
-        const fnName = zlibTracker.resolveCallName(node.callee, context);
-        if (fnName === undefined) return;
         const args = node.arguments ?? [];
-
-        if (BUFFER_DECOMPRESS_SYNC.has(fnName)) {
-          if (!checkOptionsArg(args[1])) {
-            context.report({ node, messageId: "unboundedDecompress", data: { method: fnName } });
-          }
-          return;
-        }
-
-        if (BUFFER_DECOMPRESS_ASYNC.has(fnName)) {
-          if (zlibTracker.isPromisifiedCall(node.callee)) {
-            // Promisified signature: `gunzipAsync(buf, opts)`
-            if (!checkOptionsArg(args[1])) {
+        const fnName = zlibTracker.resolveCallName(node.callee, context);
+        if (fnName !== undefined) {
+          if (BUFFER_DECOMPRESS_SYNC.has(fnName)) {
+            if (!checkOptionsArg(context, args[1])) {
               context.report({ node, messageId: "unboundedDecompress", data: { method: fnName } });
             }
             return;
           }
-          // Callback signature: 2 args `gunzip(buf, cb)` always omits options; 3 args `gunzip(buf, opts, cb)` passes options at index 1.
-          if (args.length < 3 || !checkOptionsArg(args[1])) {
-            context.report({ node, messageId: "unboundedDecompress", data: { method: fnName } });
+
+          if (BUFFER_DECOMPRESS_ASYNC.has(fnName)) {
+            if (zlibTracker.isPromisifiedCall(node.callee)) {
+              if (!checkOptionsArg(context, args[1])) {
+                context.report({ node, messageId: "unboundedDecompress", data: { method: fnName } });
+              }
+              return;
+            }
+            if (args.length < 3 || !checkOptionsArg(context, args[1])) {
+              context.report({ node, messageId: "unboundedDecompress", data: { method: fnName } });
+            }
+          }
+          return;
+        }
+
+        const fflateName = fflateTracker.resolveCallName(node.callee, context);
+        if (fflateName === undefined) return;
+        if (FFLATE_DECOMPRESS_SYNC.has(fflateName)) {
+          if (!checkFflateOptions(context, args[1])) {
+            context.report({ node, messageId: "unboundedFflate", data: { method: fflateName } });
+          }
+          return;
+        }
+        if (FFLATE_DECOMPRESS_ASYNC.has(fflateName)) {
+          if (args.length < 3 || !checkFflateOptions(context, args[1])) {
+            context.report({ node, messageId: "unboundedFflate", data: { method: fflateName } });
           }
         }
       },

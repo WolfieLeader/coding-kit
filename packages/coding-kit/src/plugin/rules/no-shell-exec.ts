@@ -2,12 +2,14 @@ import {
   type AstNode,
   createModuleImportTracker,
   getObjectProperty,
-  getStringValue,
   isAstNode,
   isStaticString,
   isUndefinedNode,
+  resolveConstExpr,
+  resolveStaticBoolean,
+  resolveStaticString,
+  type RuleContext,
   type RuleModule,
-  unwrapExpression,
 } from "../ast.ts";
 
 const CHILD_PROCESS_SPECIFIERS = new Set(["node:child_process", "child_process"]);
@@ -54,33 +56,51 @@ function isShellCommandFlag(flag: string): boolean {
   return /^-[a-zA-Z]*c$/.test(flag);
 }
 
-function hasEnabledShellOption(optionsNode: AstNode | undefined): AstNode | undefined {
-  const obj = unwrapExpression(optionsNode);
+function hasEnabledShellOption(optionsNode: AstNode | undefined, context: RuleContext): AstNode | undefined {
+  const obj = resolveConstExpr(optionsNode, context);
   if (obj?.type !== "ObjectExpression") return undefined;
   const shellProp = getObjectProperty(obj, "shell");
   if (shellProp === undefined || !isAstNode(shellProp.value)) return undefined;
-  const val = unwrapExpression(shellProp.value);
+  const val = resolveConstExpr(shellProp.value, context);
   if (val === undefined || isUndefinedNode(val)) return undefined;
-  if (val.type === "Literal" && val.value === false) return undefined;
+  if (resolveStaticBoolean(val, context) === false) return undefined;
   // Any literal true, non-empty string, or dynamic expression (e.g. process.platform === "win32") enables a shell.
   return shellProp;
 }
 
-function isDynamicShellInvocation(args: readonly AstNode[]): boolean {
-  const program = getStringValue(args[0]);
-  if (program === undefined || !SHELL_BASENAMES.has(executableBasename(program))) {
-    return false;
-  }
-  const argvNode = unwrapExpression(args[1]);
+function isDynamicShellInvocation(args: readonly AstNode[], context: RuleContext): boolean {
+  const program = resolveStaticString(args[0], context);
+  if (program === undefined) return false;
+  const base = executableBasename(program);
+  const argvNode = resolveConstExpr(args[1], context);
   if (argvNode?.type !== "ArrayExpression") return false;
   const elements = argvNode.elements ?? [];
-  for (let i = 0; i < elements.length; i++) {
-    const str = getStringValue(elements[i]);
+
+  let startIdx = 0;
+  let isShell = SHELL_BASENAMES.has(base);
+  // Handle `/usr/bin/env sh -c ...` or `env VAR=1 bash -c ...` wrapper invocations.
+  if (!isShell && base === "env") {
+    while (startIdx < elements.length) {
+      const tok = resolveStaticString(elements[startIdx], context);
+      if (tok === undefined) break;
+      if (tok.startsWith("-") || tok.includes("=")) {
+        startIdx += 1;
+        continue;
+      }
+      isShell = SHELL_BASENAMES.has(executableBasename(tok));
+      startIdx += 1;
+      break;
+    }
+  }
+  if (!isShell) return false;
+
+  for (let i = startIdx; i < elements.length; i += 1) {
+    const str = resolveStaticString(elements[i], context);
     if (str !== undefined && isShellCommandFlag(str)) {
-      // Only inspect the script argument immediately following `-c` / `/c` / `-Command`.
-      // Positional parameters after the script (e.g. `sh -c 'echo "$1"' _ userInput`) are safe.
       const scriptArg = elements[i + 1];
-      return scriptArg !== null && scriptArg !== undefined && !isStaticString(scriptArg);
+      if (scriptArg === null || scriptArg === undefined) return false;
+      const resolvedScript = resolveConstExpr(scriptArg, context);
+      return !isStaticString(resolvedScript);
     }
   }
   return false;
@@ -111,6 +131,9 @@ export const noShellExec: RuleModule = {
       ImportDeclaration(node) {
         cpTracker.onImportDeclaration(node);
       },
+      TSImportEqualsDeclaration(node) {
+        cpTracker.onImportEqualsDeclaration(node);
+      },
       VariableDeclarator(node) {
         cpTracker.onVariableDeclarator(node);
       },
@@ -127,7 +150,7 @@ export const noShellExec: RuleModule = {
         if (optIndex === undefined) return;
         const args = node.arguments ?? [];
 
-        if (isDynamicShellInvocation(args)) {
+        if (isDynamicShellInvocation(args, context)) {
           context.report({ node, messageId: "noDynamicShell", data: { method: fnName } });
           return;
         }
@@ -135,7 +158,7 @@ export const noShellExec: RuleModule = {
         // `execFile(file, opts, cb)` or `spawn(cmd, args, opts)` can place options at index 1 or 2.
         const candidates = [args[optIndex], args[optIndex - 1]];
         for (const candidate of candidates) {
-          const shellProp = hasEnabledShellOption(candidate);
+          const shellProp = hasEnabledShellOption(candidate, context);
           if (shellProp !== undefined) {
             context.report({ node: shellProp, messageId: "noShellOption", data: { method: fnName } });
             return;

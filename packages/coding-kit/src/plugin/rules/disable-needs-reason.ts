@@ -5,6 +5,18 @@ const REST_OF_FILE_DISABLE = /^[\s*]*(?:eslint|oxlint)-disable(?=\s|$)/;
 const REASON_SEPARATOR = /\s--\s+/;
 const ALNUM_CHAR = /[a-zA-Z0-9]/g;
 const MIN_REASON_ALNUM = 6;
+const PLACEHOLDER_REASON_RE =
+  /^(?:todo|fixme|fix\s+later|wip|temp|temporary|ignore|ignored|none|n\/a|na|tbd|later|placeholder|ok|because|reason|needed|required|legacy|hack|xxx|test|testing)$/i;
+
+function isPlaceholderReason(reason: string): boolean {
+  const cleaned = reason.replace(/^[:\-\s]+|[:\-\s.!?]+$/g, "").trim();
+  if (PLACEHOLDER_REASON_RE.test(cleaned)) return true;
+  if (/^(?:todo|fixme)\s*[:-]?\s*(?:fix\s+later|later|cleanup|remove)?$/i.test(cleaned)) return true;
+  const alnum = cleaned.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (alnum.length < MIN_REASON_ALNUM) return true;
+  // Reject repeated filler like `aaaaaa` or `111111` (fewer than 3 distinct characters).
+  return new Set(alnum).size < 3;
+}
 
 const ALLOWED_TOOL_DIRECTIVES: readonly RegExp[] = [
   /^[\s*]*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?=\s|$)/,
@@ -91,7 +103,7 @@ function inspectDisableComment(
 
   const reason = rest.slice(sepMatch.index - 1 + sepMatch[0].length).trim();
   const alnumCount = (reason.match(ALNUM_CHAR) ?? []).length;
-  if (alnumCount < MIN_REASON_ALNUM) {
+  if (alnumCount < MIN_REASON_ALNUM || isPlaceholderReason(reason)) {
     return { kind: "missingReason" };
   }
 

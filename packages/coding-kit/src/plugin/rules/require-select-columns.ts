@@ -1,7 +1,9 @@
 import {
   getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
   getStringValue,
+  isAstNode,
   isTransparentWrapper,
   unwrapExpression,
   type AstNode,
@@ -13,6 +15,8 @@ const SELECT_COLUMNS_ARG_INDEX = new Map<string, number>([
   ["selectDistinct", 0],
   ["selectDistinctOn", 1],
 ]);
+
+const RELATIONAL_FIND_METHODS = new Set(["findMany", "findFirst"]);
 
 const DRIZZLE_HANDLE_NAME = /^(?:db|tx|trx|drizzle|database)$|(?:Db|Tx)$/;
 
@@ -91,6 +95,26 @@ export const requireSelectColumns: RuleModule = {
         if (callee?.type !== "MemberExpression") return;
         const name = getMemberPropertyName(callee);
         if (name === undefined) return;
+
+        if (RELATIONAL_FIND_METHODS.has(name)) {
+          const tableMember = unwrapExpression(callee.object);
+          if (tableMember?.type !== "MemberExpression") return;
+          const queryMember = unwrapExpression(tableMember.object);
+          if (queryMember?.type !== "MemberExpression" || getMemberPropertyName(queryMember) !== "query") {
+            return;
+          }
+          if (!usesDrizzle && !isDrizzleReceiver(queryMember.object)) return;
+          const opts = unwrapExpression(node.arguments?.[0]);
+          const columnsProp = opts?.type === "ObjectExpression" ? getObjectProperty(opts, "columns") : undefined;
+          const columnsVal = columnsProp !== undefined && isAstNode(columnsProp.value) ? columnsProp.value : undefined;
+          if (columnsVal === undefined) {
+            context.report({ node, messageId: "selectStar", data: { name } });
+          } else if (!hasExplicitLiteralColumns(columnsVal)) {
+            context.report({ node: columnsVal, messageId: "columnsHidden", data: { name } });
+          }
+          return;
+        }
+
         const argIndex = SELECT_COLUMNS_ARG_INDEX.get(name);
         if (argIndex === undefined) return;
 

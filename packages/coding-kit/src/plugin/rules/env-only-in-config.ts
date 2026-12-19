@@ -1,6 +1,9 @@
 import {
+  createModuleImportTracker,
   getIdentifierName,
   getMemberPropertyName,
+  getPropertyName,
+  isAstNode,
   isGlobalOrBareIdentifier,
   unwrapExpression,
   type AstNode,
@@ -8,7 +11,9 @@ import {
 } from "../ast.ts";
 
 const ENV_HOSTS = ["process", "Bun", "Deno"] as const;
+const ENV_IMPORT_MODULES = new Set(["node:process", "process", "cloudflare:workers"]);
 const CONFIG_FILE_RE = /(?:^|[\\/])[^\\/]+\.config\.[cm]?[tj]sx?$/i;
+const WORKERS_SECRET_KEY_RE = /(?:_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_API_KEY|_SIGNING_KEY)$/;
 
 function isSpreadForwardingEnv(node: AstNode): boolean {
   let parent = node.parent;
@@ -25,23 +30,38 @@ function isSpreadForwardingEnv(node: AstNode): boolean {
 }
 
 function getEnvSource(node: AstNode): string | undefined {
-  if (getMemberPropertyName(node) !== "env") return undefined;
-
+  const prop = getMemberPropertyName(node);
   const obj = unwrapExpression(node.object);
   if (obj === undefined) return undefined;
 
-  for (const host of ENV_HOSTS) {
-    if (isGlobalOrBareIdentifier(obj, host)) {
-      return `${host}.env`;
+  if (prop === "env") {
+    for (const host of ENV_HOSTS) {
+      if (isGlobalOrBareIdentifier(obj, host)) {
+        return `${host}.env`;
+      }
     }
+
+    if (
+      obj.type === "MetaProperty" &&
+      getIdentifierName(obj.meta) === "import" &&
+      getIdentifierName(obj.property) === "meta"
+    ) {
+      return "import.meta.env";
+    }
+    return undefined;
   }
 
+  // Catch Workers secret reads (`c.env.STRIPE_SECRET_KEY` / `ctx.env.API_TOKEN`) outside config boundaries.
   if (
-    obj.type === "MetaProperty" &&
-    getIdentifierName(obj.meta) === "import" &&
-    getIdentifierName(obj.property) === "meta"
+    prop !== undefined &&
+    WORKERS_SECRET_KEY_RE.test(prop) &&
+    obj.type === "MemberExpression" &&
+    getMemberPropertyName(obj) === "env"
   ) {
-    return "import.meta.env";
+    const rootName = getIdentifierName(unwrapExpression(obj.object));
+    if (rootName === "c" || rootName === "ctx" || rootName === "context") {
+      return `${rootName}.env.${prop}`;
+    }
   }
 
   return undefined;
@@ -63,7 +83,37 @@ export const envOnlyInConfig: RuleModule = {
     if (CONFIG_FILE_RE.test(context.filename ?? "")) {
       return {};
     }
+    const envTracker = createModuleImportTracker(ENV_IMPORT_MODULES);
+    const importedEnvNames = new Set<string>();
+
     return {
+      ImportDeclaration(node) {
+        envTracker.onImportDeclaration(node);
+        for (const [local, exported] of envTracker.named) {
+          if (exported === "env") {
+            importedEnvNames.add(local);
+            context.report({ node, messageId: "envAccess", data: { source: "env" } });
+          }
+        }
+      },
+      VariableDeclarator(node) {
+        envTracker.onVariableDeclarator(node);
+        // Catch `const { env } = process`
+        const init = unwrapExpression(node.init);
+        if (
+          node.id?.type === "ObjectPattern" &&
+          init !== undefined &&
+          ENV_HOSTS.some((host) => isGlobalOrBareIdentifier(init, host))
+        ) {
+          for (const prop of node.id.properties ?? []) {
+            if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "env") {
+              context.report({ node: prop, messageId: "envAccess", data: { source: "process.env" } });
+              const local = isAstNode(prop.value) ? getIdentifierName(prop.value) : undefined;
+              if (local !== undefined) importedEnvNames.add(local);
+            }
+          }
+        }
+      },
       MemberExpression(node) {
         if (isSpreadForwardingEnv(node)) return;
         const source = getEnvSource(node);
@@ -73,6 +123,11 @@ export const envOnlyInConfig: RuleModule = {
             messageId: "envAccess",
             data: { source },
           });
+          return;
+        }
+        const objName = getIdentifierName(unwrapExpression(node.object));
+        if (objName !== undefined && importedEnvNames.has(objName)) {
+          context.report({ node, messageId: "envAccess", data: { source: objName } });
         }
       },
     };

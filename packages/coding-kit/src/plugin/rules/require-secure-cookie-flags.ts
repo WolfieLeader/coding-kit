@@ -2,14 +2,17 @@ import {
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
+  getPropertyName,
   getStringValue,
   isAstNode,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
-const COOKIE_SETTERS = new Set(["setCookie", "setSignedCookie"]);
+const COOKIE_SETTERS = new Set(["setCookie", "setSignedCookie", "cookie"]);
 const HEADER_SETTERS = new Set(["set", "append", "header", "setHeader"]);
 
 function isInvalidSameSite(node: AstNode | null | undefined): boolean {
@@ -23,8 +26,8 @@ function isInvalidSameSite(node: AstNode | null | undefined): boolean {
   return false;
 }
 
-function missingCookieFlagsFromObject(optionsNode: AstNode | undefined): string[] {
-  const obj = unwrapExpression(optionsNode);
+function missingCookieFlagsFromObject(optionsNode: AstNode | undefined, context: RuleContext): string[] {
+  const obj = resolveConstExpr(optionsNode, context);
   if (obj?.type !== "ObjectExpression") return [];
   const hasSpread = (obj.properties ?? []).some((p) => p.type === "SpreadElement");
 
@@ -102,22 +105,37 @@ function getHeaderStaticParts(node: AstNode | null | undefined): string | undefi
   return undefined;
 }
 
-function isCookieDeletionOptions(optionsNode: AstNode | undefined): boolean {
-  const obj = unwrapExpression(optionsNode);
+function isCookieDeletionOptions(optionsNode: AstNode | undefined, context: RuleContext): boolean {
+  const obj = resolveConstExpr(optionsNode, context);
   if (obj?.type !== "ObjectExpression") return false;
   const maxAge = getObjectProperty(obj, "maxAge");
-  const val = isAstNode(maxAge?.value) ? unwrapExpression(maxAge.value) : undefined;
+  const val = isAstNode(maxAge?.value) ? resolveConstExpr(maxAge.value, context) : undefined;
   return val?.type === "Literal" && val.value === 0;
 }
 
-function resolveCookieOptionsArg(fnName: string, args: readonly AstNode[]): AstNode | undefined {
+function resolveCookieOptionsArg(fnName: string, args: readonly AstNode[], context: RuleContext): AstNode | undefined {
   if (fnName === "setSignedCookie") {
-    return args[4] ?? (unwrapExpression(args[3])?.type === "ObjectExpression" ? args[3] : undefined);
+    return args[4] ?? (resolveConstExpr(args[3], context)?.type === "ObjectExpression" ? args[3] : undefined);
+  }
+  if (fnName === "cookie") {
+    return args[2];
   }
   // Support both 4-arg Hono `setCookie(c, name, val, opts)` and 3-arg `setCookie(name, val, opts)`.
   if (args[3] !== undefined) return args[3];
-  if (unwrapExpression(args[2])?.type === "ObjectExpression") return args[2];
+  if (resolveConstExpr(args[2], context)?.type === "ObjectExpression") return args[2];
   return undefined;
+}
+
+function isCookiesStoreSetCall(callee: AstNode): boolean {
+  if (callee.type !== "MemberExpression" || getMemberPropertyName(callee) !== "set") return false;
+  const obj = unwrapExpression(callee.object);
+  if (obj?.type === "Identifier" && getIdentifierName(obj) === "cookieStore") return true;
+  if (obj?.type === "CallExpression") {
+    const inner = unwrapExpression(obj.callee);
+    const name = inner?.type === "MemberExpression" ? getMemberPropertyName(inner) : getIdentifierName(inner);
+    return name === "cookies";
+  }
+  return false;
 }
 
 export const requireSecureCookieFlags: RuleModule = {
@@ -135,14 +153,25 @@ export const requireSecureCookieFlags: RuleModule = {
   },
   create(context) {
     return {
+      Property(node) {
+        const key = getPropertyName(node.key, Boolean(node.computed));
+        if (key?.toLowerCase() !== "set-cookie") return;
+        const val = isAstNode(node.value) ? resolveConstExpr(node.value, context) : undefined;
+        if (val === undefined) return;
+        const headerNodes: readonly (AstNode | null | undefined)[] =
+          val.type === "ArrayExpression" ? (val.elements ?? []) : [val];
+        for (const item of headerNodes) {
+          if (item === null || item === undefined) continue;
+          const text = getHeaderStaticParts(resolveConstExpr(item, context));
+          if (text === undefined) continue;
+          const missing = missingCookieFlagsFromHeaderValue(text);
+          if (missing.length > 0) {
+            context.report({ node: item, messageId: "missingFlags", data: { missing: missing.join(", ") } });
+          }
+        }
+      },
       CallExpression(node) {
-        const callee = unwrapExpression(node.callee);
-        const args = node.arguments ?? [];
-
-        const fnName = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
-
-        if (fnName !== undefined && COOKIE_SETTERS.has(fnName)) {
-          const optsNode = resolveCookieOptionsArg(fnName, args);
+        const checkOptsObject = (optsNode: AstNode | undefined): void => {
           if (optsNode === undefined) {
             context.report({
               node,
@@ -151,11 +180,26 @@ export const requireSecureCookieFlags: RuleModule = {
             });
             return;
           }
-          if (isCookieDeletionOptions(optsNode)) return;
-          const missing = missingCookieFlagsFromObject(optsNode);
+          if (isCookieDeletionOptions(optsNode, context)) return;
+          const missing = missingCookieFlagsFromObject(optsNode, context);
           if (missing.length > 0) {
             context.report({ node: optsNode, messageId: "missingFlags", data: { missing: missing.join(", ") } });
           }
+        };
+
+        const callee = unwrapExpression(node.callee);
+        const args = node.arguments ?? [];
+
+        if (callee !== undefined && isCookiesStoreSetCall(callee)) {
+          const optsNode =
+            args[2] ?? (resolveConstExpr(args[0], context)?.type === "ObjectExpression" ? args[0] : undefined);
+          checkOptsObject(optsNode);
+          return;
+        }
+
+        const fnName = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
+        if (fnName !== undefined && COOKIE_SETTERS.has(fnName)) {
+          checkOptsObject(resolveCookieOptionsArg(fnName, args, context));
           return;
         }
 
@@ -164,14 +208,14 @@ export const requireSecureCookieFlags: RuleModule = {
           fnName !== undefined &&
           HEADER_SETTERS.has(fnName) &&
           args.length >= 2 &&
-          getStringValue(args[0])?.toLowerCase() === "set-cookie"
+          getStringValue(resolveConstExpr(args[0], context))?.toLowerCase() === "set-cookie"
         ) {
-          const rawHeaderArg = unwrapExpression(args[1]);
+          const rawHeaderArg = resolveConstExpr(args[1], context);
           const headerNodes: readonly (AstNode | null | undefined)[] =
             rawHeaderArg?.type === "ArrayExpression" ? (rawHeaderArg.elements ?? []) : [args[1]];
           for (const item of headerNodes) {
             if (item === null || item === undefined) continue;
-            const text = getHeaderStaticParts(item);
+            const text = getHeaderStaticParts(resolveConstExpr(item, context));
             if (text === undefined) continue;
             const missing = missingCookieFlagsFromHeaderValue(text);
             if (missing.length > 0) {

@@ -6,8 +6,10 @@ import {
   getStringValue,
   isAstNode,
   isStaticString,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -52,12 +54,76 @@ function isQuerySinkCall(call: AstNode): boolean {
   return method !== undefined && QUERY_SINK_METHODS.has(method);
 }
 
-function looksLikeSqlTemplate(node: AstNode, insideSink: boolean): boolean {
-  const combined = (node.quasis ?? []).map((q) => q.value.cooked ?? q.value.raw).join(" $EXPR ");
-  if (insideSink && LOOSE_SQL_VERB_IN_SINK.test(combined)) {
+function collectDynamicStringText(
+  node: AstNode | null | undefined,
+  context: RuleContext,
+  depth = 0,
+): { readonly text: string; readonly hasDynamic: boolean } {
+  if (depth > 6) return { text: "", hasDynamic: true };
+  const target = resolveConstExpr(node, context);
+  if (target === undefined) return { text: "", hasDynamic: false };
+
+  const literal = getStringValue(target);
+  if (literal !== undefined) return { text: literal, hasDynamic: false };
+
+  if (target.type === "TemplateLiteral") {
+    const quasis = target.quasis ?? [];
+    const exprs = target.expressions ?? [];
+    let text = "";
+    let hasDynamic = false;
+    for (let i = 0; i < quasis.length; i += 1) {
+      text += quasis[i]?.value.cooked ?? quasis[i]?.value.raw ?? "";
+      if (i < exprs.length) {
+        const sub = collectDynamicStringText(exprs[i], context, depth + 1);
+        if (sub.hasDynamic) {
+          hasDynamic = true;
+          text += " $EXPR ";
+        } else {
+          text += sub.text;
+        }
+      }
+    }
+    return { text, hasDynamic };
+  }
+
+  if (target.type === "BinaryExpression" && target.operator === "+") {
+    const left = collectDynamicStringText(target.left, context, depth + 1);
+    const right = collectDynamicStringText(target.right, context, depth + 1);
+    return {
+      text: `${left.text}${right.text}`,
+      hasDynamic: left.hasDynamic || right.hasDynamic,
+    };
+  }
+
+  if (target.type === "CallExpression") {
+    const callee = unwrapExpression(target.callee);
+    if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "concat") {
+      const base = collectDynamicStringText(callee.object, context, depth + 1);
+      let text = base.text;
+      let hasDynamic = base.hasDynamic;
+      for (const arg of target.arguments ?? []) {
+        const sub = collectDynamicStringText(arg, context, depth + 1);
+        text += sub.text;
+        hasDynamic = hasDynamic || sub.hasDynamic;
+      }
+      return { text, hasDynamic };
+    }
+  }
+
+  return { text: " $EXPR ", hasDynamic: true };
+}
+
+function looksLikeSqlText(text: string, insideSink: boolean): boolean {
+  if (insideSink && LOOSE_SQL_VERB_IN_SINK.test(text)) {
     return true;
   }
-  return SQL_CLAUSE_PATTERNS.some((pattern) => pattern.test(combined));
+  return SQL_CLAUSE_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+function looksLikeSqlTemplate(node: AstNode, insideSink: boolean, context: RuleContext): boolean {
+  const { text, hasDynamic } = collectDynamicStringText(node, context);
+  if (!hasDynamic) return false;
+  return looksLikeSqlText(text, insideSink);
 }
 
 function isSqlTaggedExpression(node: AstNode | undefined, sqlTags: ReadonlySet<string>): boolean {
@@ -114,6 +180,7 @@ export const noRawSqlSinks: RuleModule = {
     const sqlRawAliases = new Set<string>();
     const sqlIdentifierAliases = new Set<string>();
     const sqlObjectAliases = new Set<string>(RAW_SQL_RECEIVERS);
+    const querySinkAliases = new Set<string>();
     let usesDrizzle = false;
     let usesPgDriver = false;
 
@@ -180,21 +247,24 @@ export const noRawSqlSinks: RuleModule = {
           return;
         }
 
-        // Track `const r = sql.raw;` and `const idFn = sql.identifier;`
+        // Track `const r = sql.raw;`, `const idFn = sql.identifier;`, and `const exec = db.execute;`
         if (init.type === "MemberExpression") {
           const prop = getMemberPropertyName(init);
           const obj = unwrapExpression(init.object);
           const objName = obj?.type === "MemberExpression" ? getMemberPropertyName(obj) : getIdentifierName(obj);
           const local = getIdentifierName(node.id);
-          if (objName !== undefined && sqlObjectAliases.has(objName) && local !== undefined) {
-            if (prop === "raw") sqlRawAliases.add(local);
-            if (prop === "identifier") sqlIdentifierAliases.add(local);
+          if (local !== undefined) {
+            if (objName !== undefined && sqlObjectAliases.has(objName)) {
+              if (prop === "raw") sqlRawAliases.add(local);
+              if (prop === "identifier") sqlIdentifierAliases.add(local);
+            } else if (prop !== undefined && QUERY_SINK_METHODS.has(prop)) {
+              querySinkAliases.add(local);
+            }
           }
         }
       },
       CallExpression(node) {
-        const args = node.arguments ?? [];
-        const firstArg = args[0];
+        const firstArg = node.arguments?.[0];
         if (firstArg === undefined) return;
 
         if (isRawSqlCall(node)) {
@@ -204,13 +274,27 @@ export const noRawSqlSinks: RuleModule = {
           return;
         }
 
+        const checkInterpolatedArg = (reportNode: AstNode, skipTemplateLiteral: boolean): void => {
+          const resolvedArg = resolveConstExpr(firstArg, context);
+          if (resolvedArg === undefined || isSqlTaggedExpression(resolvedArg, sqlTags)) return;
+          if (skipTemplateLiteral && resolvedArg.type === "TemplateLiteral") return;
+          const { text, hasDynamic } = collectDynamicStringText(resolvedArg, context);
+          if (hasDynamic && looksLikeSqlText(text, true)) {
+            context.report({ node: reportNode, messageId: "interpolatedSql" });
+          }
+        };
+
         const callee = unwrapExpression(node.callee);
         if (callee?.type === "Identifier") {
           const calleeName = getIdentifierName(callee);
           if (calleeName !== undefined && sqlIdentifierAliases.has(calleeName)) {
-            if (!isStaticString(firstArg)) {
+            if (!isStaticString(resolveConstExpr(firstArg, context))) {
               context.report({ node, messageId: "dynamicIdentifier" });
             }
+            return;
+          }
+          if (calleeName !== undefined && querySinkAliases.has(calleeName)) {
+            checkInterpolatedArg(node, false);
           }
           return;
         }
@@ -221,30 +305,46 @@ export const noRawSqlSinks: RuleModule = {
           calleeObj?.type === "MemberExpression" ? getMemberPropertyName(calleeObj) : getIdentifierName(calleeObj);
 
         if (method === "identifier" && objName !== undefined && sqlObjectAliases.has(objName)) {
-          if (!isStaticString(firstArg)) {
+          if (!isStaticString(resolveConstExpr(firstArg, context))) {
             context.report({ node, messageId: "dynamicIdentifier" });
           }
           return;
         }
 
-        if (usesDrizzle && method === "execute" && isRawExecuteArgument(firstArg, sqlTags)) {
+        const resolvedFirst = resolveConstExpr(firstArg, context) ?? firstArg;
+        if (usesDrizzle && method === "execute" && isRawExecuteArgument(resolvedFirst, sqlTags)) {
           context.report({ node, messageId: "rawExecute" });
           return;
         }
-
         if (
           usesPgDriver &&
           method !== undefined &&
           PG_DRIVER_METHODS.has(method) &&
-          isDynamicPgQueryArgument(firstArg, sqlTags)
+          isDynamicPgQueryArgument(resolvedFirst, sqlTags)
         ) {
           context.report({ node, messageId: "dynamicDriverQuery" });
+          return;
+        }
+        if (method !== undefined && QUERY_SINK_METHODS.has(method)) {
+          checkInterpolatedArg(firstArg, true);
         }
       },
       TemplateLiteral(node) {
         if ((node.expressions?.length ?? 0) === 0) return;
         const parent = node.parent;
-        if (parent?.type === "TaggedTemplateExpression") return;
+        if (parent?.type === "TaggedTemplateExpression") {
+          // Only skip parameterized `sql` tags; non-SQL tags like `dedent` / `String.raw` still interpolate raw SQL.
+          if (isSqlTaggedExpression(parent, sqlTags)) return;
+          const grandParent = parent.parent;
+          const insideSink =
+            grandParent?.type === "CallExpression" &&
+            grandParent.arguments?.[0] === parent &&
+            isQuerySinkCall(grandParent);
+          if (looksLikeSqlTemplate(node, insideSink, context)) {
+            context.report({ node: parent, messageId: "interpolatedSql" });
+          }
+          return;
+        }
 
         if (parent?.type === "CallExpression" && parent.arguments?.[0] === node && isRawSqlCall(parent)) {
           return;
@@ -253,7 +353,7 @@ export const noRawSqlSinks: RuleModule = {
         const insideSink =
           parent?.type === "CallExpression" && parent.arguments?.[0] === node && isQuerySinkCall(parent);
 
-        if (looksLikeSqlTemplate(node, insideSink)) {
+        if (looksLikeSqlTemplate(node, insideSink, context)) {
           context.report({ node, messageId: "interpolatedSql" });
         }
       },

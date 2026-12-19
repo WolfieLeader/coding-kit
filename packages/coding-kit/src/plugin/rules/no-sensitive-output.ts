@@ -8,7 +8,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 
-const LOG_OBJECTS = new Set(["console", "logger", "log", "pino", "Sentry"]);
+const LOG_OBJECTS = new Set(["console", "Console", "logger", "log", "pino", "Sentry"]);
 const LOG_METHODS = new Set([
   "log",
   "info",
@@ -21,8 +21,8 @@ const LOG_METHODS = new Set([
   "captureMessage",
 ]);
 const EFFECT_LOG_METHODS = new Set(["log", "logInfo", "logWarning", "logError", "logDebug", "logFatal", "logTrace"]);
-const DEFAULT_CONTEXT_NAMES = new Set(["c", "ctx", "context", "res", "response", "reply"]);
-const RESPONSE_METHODS = new Set(["json", "text", "html", "body", "send"]);
+const DEFAULT_CONTEXT_NAMES = new Set(["c", "ctx", "context", "res", "response", "reply", "HttpServerResponse"]);
+const RESPONSE_METHODS = new Set(["json", "text", "html", "body", "send", "unsafeJson", "raw"]);
 
 const DEFAULT_SENSITIVE_WORDS = new Set([
   "password",
@@ -112,6 +112,18 @@ const SAFE_FLAG_PREFIXES = new Set([
   "min",
   "num",
 ]);
+const SAFE_TOKEN_PREFIXES = new Set([
+  "page",
+  "next",
+  "prev",
+  "previous",
+  "cursor",
+  "continuation",
+  "sync",
+  "resume",
+  "pagination",
+  "scroll",
+]);
 const ENV_SECRET_SUFFIX = /(?:_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_API_KEY)$/;
 const ERROR_NAME_PATTERN = /(?:^err$|^error$|^cause$|^ex$|^exception$|Error$|Err$)/;
 
@@ -138,6 +150,9 @@ function isSensitiveName(name: string, sensitiveWords: ReadonlySet<string>): boo
   const last = words[words.length - 1];
   if (first !== undefined && SAFE_FLAG_PREFIXES.has(first)) return false;
   if (last !== undefined && SAFE_METADATA_WORDS.has(last)) return false;
+  if (last === "token" && words.length >= 2 && words.slice(0, -1).some((w) => SAFE_TOKEN_PREFIXES.has(w))) {
+    return false;
+  }
 
   const joined = words.join("");
   if (sensitiveWords.has(joined)) return true;
@@ -175,11 +190,11 @@ function isEnvSecretMember(node: AstNode): boolean {
   return obj !== undefined && isWholeEnvNode(obj);
 }
 
-function isErrorValue(node: AstNode | null | undefined): boolean {
+function isErrorValue(node: AstNode | null | undefined, catchParams: ReadonlySet<string>): boolean {
   const target = unwrapExpression(node);
   if (target === undefined) return false;
   const name = getIdentifierName(target);
-  return name !== undefined && ERROR_NAME_PATTERN.test(name);
+  return name !== undefined && (ERROR_NAME_PATTERN.test(name) || catchParams.has(name));
 }
 
 function isRedactedMakeCall(node: AstNode): boolean {
@@ -264,6 +279,7 @@ function classifySink(node: AstNode, contextNames: ReadonlySet<string>): "log" |
 interface InspectConfig {
   readonly sink: "log" | "response";
   readonly sensitiveWords: ReadonlySet<string>;
+  readonly catchParams: ReadonlySet<string>;
   readonly forbidErrorInResponses: boolean;
   readonly forbidErrorMessageInLogs: boolean;
   readonly report: (node: AstNode, messageId: string, data?: Record<string, string>) => void;
@@ -273,7 +289,12 @@ const VALUELESS_BINARY_OPS = new Set(["===", "!==", "==", "!=", "<", "<=", ">", 
 
 function inspectMemberOutput(node: AstNode, cfg: InspectConfig): void {
   const prop = getMemberPropertyName(node);
-  if ((prop === "message" || prop === "stack") && isErrorValue(node.object)) {
+  const obj = unwrapExpression(node.object);
+  if (prop === "headers" && obj !== undefined && isWholeRequestNode(obj)) {
+    cfg.report(node, "wholeRequest");
+    return;
+  }
+  if ((prop === "message" || prop === "stack") && isErrorValue(node.object, cfg.catchParams)) {
     if (cfg.sink === "response" && cfg.forbidErrorInResponses) {
       cfg.report(node, "errorResponse");
       return;
@@ -289,7 +310,6 @@ function inspectMemberOutput(node: AstNode, cfg: InspectConfig): void {
   }
   // Recurse into receiver (for example `user.credentials.raw`) unless accessing safe metadata (`.length`, `.id`).
   if (prop !== undefined && !SAFE_METADATA_WORDS.has(prop.toLowerCase())) {
-    const obj = unwrapExpression(node.object);
     if (obj !== undefined && !isWholeEnvNode(obj) && !isWholeRequestNode(obj)) {
       inspectOutputExpr(obj, cfg);
     }
@@ -343,7 +363,18 @@ function inspectCompoundOutput(node: AstNode, cfg: InspectConfig): void {
     const callee = unwrapExpression(node.callee);
     const calleeId = getIdentifierName(callee);
     if (calleeId === "String") {
-      inspectOutputExpr(node.arguments?.[0], cfg);
+      const firstArg = node.arguments?.[0];
+      if (isErrorValue(firstArg, cfg.catchParams)) {
+        if (cfg.sink === "response" && cfg.forbidErrorInResponses) {
+          cfg.report(node, "errorResponse");
+          return;
+        }
+        if (cfg.sink === "log" && cfg.forbidErrorMessageInLogs) {
+          cfg.report(node, "errorTextInLog");
+          return;
+        }
+      }
+      inspectOutputExpr(firstArg, cfg);
       return;
     }
     if (callee?.type === "MemberExpression") {
@@ -382,6 +413,10 @@ function inspectOutputExpr(rawNode: AstNode | null | undefined, cfg: InspectConf
     return;
   }
   if (node.type === "Identifier") {
+    if (cfg.sink === "response" && cfg.forbidErrorInResponses && isErrorValue(node, cfg.catchParams)) {
+      cfg.report(node, "errorResponse");
+      return;
+    }
     const name = getIdentifierName(node);
     if (name !== undefined && isSensitiveName(name, cfg.sensitiveWords)) {
       cfg.report(node, "sensitiveValue", { name });
@@ -435,6 +470,7 @@ export const noSensitiveOutput: RuleModule = {
     const contextNames = new Set<string>(options.contextNames ?? DEFAULT_CONTEXT_NAMES);
     const forbidErrorInResponses = options.forbidErrorInResponses !== false;
     const forbidErrorMessageInLogs = options.forbidErrorMessageInLogs === true;
+    const catchParamStack: (string | undefined)[] = [];
 
     const visitSink = (node: AstNode): void => {
       const sink = classifySink(node, contextNames);
@@ -442,9 +478,14 @@ export const noSensitiveOutput: RuleModule = {
       const args = node.arguments ?? [];
       // For `new Response(body, init)` and `c.json(body, status)`, inspect the body arg(s).
       const inspectedArgs = sink === "response" ? args.slice(0, 1) : args;
+      const catchParams = new Set<string>();
+      for (const name of catchParamStack) {
+        if (name !== undefined) catchParams.add(name);
+      }
       const cfg: InspectConfig = {
         sink,
         sensitiveWords,
+        catchParams,
         forbidErrorInResponses,
         forbidErrorMessageInLogs,
         report: (target, messageId, data) => {
@@ -461,6 +502,13 @@ export const noSensitiveOutput: RuleModule = {
     };
 
     return {
+      CatchClause(node) {
+        const param = (node as AstNode & { readonly param?: AstNode | null }).param;
+        catchParamStack.push(getIdentifierName(param));
+      },
+      "CatchClause:exit"() {
+        catchParamStack.pop();
+      },
       CallExpression: visitSink,
       NewExpression: visitSink,
     };

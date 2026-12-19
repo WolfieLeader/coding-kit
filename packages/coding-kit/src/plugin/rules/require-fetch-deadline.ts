@@ -6,8 +6,10 @@ import {
   isGlobalOrBareIdentifier,
   isShadowedIdentifier,
   isUndefinedNode,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -24,8 +26,12 @@ function isNullishNode(node: AstNode | null | undefined): boolean {
 
 type OptionsProblem = "missingSignal" | "redirectNotManual" | "spreadAfter" | undefined;
 
-function inspectInitObject(node: AstNode | undefined, requireManualRedirect: boolean): OptionsProblem {
-  const target = unwrapExpression(node);
+function inspectInitObject(
+  context: RuleContext,
+  node: AstNode | undefined,
+  requireManualRedirect: boolean,
+): OptionsProblem {
+  const target = resolveConstExpr(node, context);
   if (target === undefined || isNullishNode(target)) return "missingSignal";
   if (target.type !== "ObjectExpression") {
     return requireManualRedirect ? "missingSignal" : undefined;
@@ -44,7 +50,7 @@ function inspectInitObject(node: AstNode | undefined, requireManualRedirect: boo
     }
     if (prop.type !== "Property") continue;
     const key = getPropertyName(prop.key, Boolean(prop.computed));
-    const value = isAstNode(prop.value) ? prop.value : undefined;
+    const value = isAstNode(prop.value) ? resolveConstExpr(prop.value, context) : undefined;
 
     if (key === "signal") {
       signalAt = index;
@@ -79,11 +85,28 @@ function inspectInitObject(node: AstNode | undefined, requireManualRedirect: boo
   return undefined;
 }
 
-function requestInitProblem(node: AstNode | undefined, requireManualRedirect: boolean): OptionsProblem {
-  const target = unwrapExpression(node);
+function requestInitProblem(
+  context: RuleContext,
+  node: AstNode | undefined,
+  requireManualRedirect: boolean,
+): OptionsProblem {
+  const target = resolveConstExpr(node, context);
   if (target?.type !== "NewExpression") return "missingSignal";
   if (getIdentifierName(unwrapExpression(target.callee)) !== "Request") return "missingSignal";
-  return inspectInitObject(target.arguments?.[1], requireManualRedirect);
+  return inspectInitObject(context, target.arguments?.[1], requireManualRedirect);
+}
+
+function isFetchCallee(context: RuleContext, rawCallee: AstNode | null | undefined): boolean {
+  const callee = unwrapExpression(rawCallee);
+  if (callee === undefined) return false;
+  if (isGlobalOrBareIdentifier(callee, "fetch")) {
+    return !(callee.type === "Identifier" && isShadowedIdentifier(context, callee, "fetch"));
+  }
+  const resolved = resolveConstExpr(callee, context);
+  if (resolved !== undefined && resolved !== callee && isGlobalOrBareIdentifier(resolved, "fetch")) {
+    return !(resolved.type === "Identifier" && isShadowedIdentifier(context, resolved, "fetch"));
+  }
+  return false;
 }
 
 export const requireFetchDeadline: RuleModule = {
@@ -117,18 +140,14 @@ export const requireFetchDeadline: RuleModule = {
 
     return {
       CallExpression(node) {
-        if (!isGlobalOrBareIdentifier(node.callee, "fetch")) return;
-        const callee = unwrapExpression(node.callee);
-        if (callee?.type === "Identifier" && isShadowedIdentifier(context, callee, "fetch")) {
-          return;
-        }
+        if (!isFetchCallee(context, node.callee)) return;
         const args = node.arguments ?? [];
         if (args.length === 0) return;
 
         const problem =
           args.length === 1
-            ? requestInitProblem(args[0], requireManualRedirect)
-            : inspectInitObject(args[1], requireManualRedirect);
+            ? requestInitProblem(context, args[0], requireManualRedirect)
+            : inspectInitObject(context, args[1], requireManualRedirect);
 
         if (problem !== undefined) {
           context.report({ node, messageId: problem });

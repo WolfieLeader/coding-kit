@@ -6,6 +6,7 @@ import {
   isAstNode,
   isGlobalOrBareIdentifier,
   isShadowedIdentifier,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
   type RuleContext,
@@ -15,18 +16,18 @@ import {
 const READS_BODY = new Set(["arrayBuffer", "blob", "body", "bytes", "formData", "json", "text"]);
 const HEAD_ONLY = new Set(["headers", "ok", "redirected", "status", "statusText", "type", "url"]);
 
-function hasHeadMethodOption(init: AstNode | undefined): boolean {
-  const options = unwrapExpression(init);
+function hasHeadMethodOption(context: RuleContext, init: AstNode | undefined): boolean {
+  const options = resolveConstExpr(init, context);
   if (options === undefined) return false;
   const method = getObjectProperty(options, "method")?.value;
-  return isAstNode(method) && getStringValue(method)?.toUpperCase() === "HEAD";
+  return isAstNode(method) && getStringValue(resolveConstExpr(method, context))?.toUpperCase() === "HEAD";
 }
 
-function isHeadRequest(call: AstNode): boolean {
-  if (hasHeadMethodOption(call.arguments?.[1])) return true;
-  const firstArg = unwrapExpression(call.arguments?.[0]);
+function isHeadRequest(context: RuleContext, call: AstNode): boolean {
+  if (hasHeadMethodOption(context, call.arguments?.[1])) return true;
+  const firstArg = resolveConstExpr(call.arguments?.[0], context);
   if (firstArg?.type === "NewExpression" && isGlobalOrBareIdentifier(firstArg.callee, "Request")) {
-    return hasHeadMethodOption(firstArg.arguments?.[1]);
+    return hasHeadMethodOption(context, firstArg.arguments?.[1]);
   }
   return false;
 }
@@ -39,7 +40,7 @@ function isBodyFetch(context: RuleContext, node: AstNode | null | undefined): bo
   if (callee?.type === "Identifier" && isShadowedIdentifier(context, callee, "fetch")) {
     return false;
   }
-  return !isHeadRequest(call);
+  return !isHeadRequest(context, call);
 }
 
 function readsOnlyHead(reference: AstNode): boolean {
@@ -72,6 +73,14 @@ export const fetchBodyConsumed: RuleModule = {
           expression = unwrapExpression(expression.argument);
         }
         if (expression?.type === "AwaitExpression" && isBodyFetch(context, expression.argument)) {
+          context.report({ node, messageId: "unread" });
+        }
+      },
+      MemberExpression(node) {
+        const obj = unwrapExpression(node.object);
+        if (obj?.type !== "AwaitExpression" || !isBodyFetch(context, obj.argument)) return;
+        const prop = getMemberPropertyName(node);
+        if (prop !== undefined && HEAD_ONLY.has(prop)) {
           context.report({ node, messageId: "unread" });
         }
       },

@@ -39,8 +39,11 @@ const REJECTING_CALLS = new Set([
   "first",
   "all",
 ]);
+const DB_REJECTING_CALLS = new Set(["select", "selectDistinct", "insert", "update", "delete", "transaction"]);
+const DB_RECEIVER_PATTERN = /^(?:db|tx|trx|conn|database|drizzle|d1|r2|kv|bucket)$|(?:Db|Tx|Database|Bucket|Kv)$/;
 const CONCURRENCY_METHODS = new Set(["all", "forEach", "allSuccesses", "filter", "partition", "validate"]);
 const FAIL_METHODS = new Set(["fail", "failSync", "failCause", "die"]);
+const ERROR_OBSERVING_PIPE_METHOD = /^(?:tapError|tapCause|tapDefect|onError|logError|catch)/;
 
 function isStringOrTemplateNode(node: AstNode | null | undefined): boolean {
   const target = unwrapExpression(node);
@@ -160,6 +163,67 @@ function isInsideEffectCallback(node: AstNode, effectNames: ReadonlySet<string>)
   return false;
 }
 
+function collectTestIdentifiers(node: AstNode | null | undefined): Set<string> {
+  const names = new Set<string>();
+  if (node === null || node === undefined) return names;
+  walkAst(node, (child) => {
+    if (child.type === "Identifier") {
+      const name = getIdentifierName(child);
+      if (name !== undefined) names.add(name);
+    }
+    return undefined;
+  });
+  return names;
+}
+
+function isCursorPaginationLoop(loopNode: AstNode): boolean {
+  const testIds = collectTestIdentifiers((loopNode as AstNode & { readonly test?: AstNode | null }).test);
+  if (testIds.size === 0) return false;
+  const body = loopNode.body;
+  if (!isAstNode(body)) return false;
+
+  // Check whether the loop updates a condition variable (e.g. `cursor = page.nextCursor` or `hasMore = ...`)
+  // while depending on the prior iteration's yielded page, making pagination inherently sequential.
+  const declaredByYield = new Set<string>();
+  let updatesTestFromYield = false;
+  walkAst(body, (child) => {
+    if (
+      child.type === "FunctionDeclaration" ||
+      child.type === "FunctionExpression" ||
+      child.type === "ArrowFunctionExpression"
+    ) {
+      return false;
+    }
+    if (child.type === "VariableDeclarator" && unwrapExpression(child.init)?.type === "YieldExpression") {
+      const id = getIdentifierName(child.id);
+      if (id !== undefined) declaredByYield.add(id);
+      if (child.id?.type === "ObjectPattern") {
+        for (const prop of child.id.properties ?? []) {
+          if (prop.type === "Property" && isAstNode(prop.value)) {
+            const propName = getIdentifierName(prop.value);
+            if (propName !== undefined) declaredByYield.add(propName);
+          }
+        }
+      }
+    }
+    if (child.type === "AssignmentExpression") {
+      const lhs = getIdentifierName(child.left);
+      if (lhs !== undefined && testIds.has(lhs)) {
+        if (unwrapExpression(child.right)?.type === "YieldExpression") {
+          updatesTestFromYield = true;
+        } else {
+          const rhsIds = collectTestIdentifiers(child.right);
+          for (const id of rhsIds) {
+            if (declaredByYield.has(id)) updatesTestFromYield = true;
+          }
+        }
+      }
+    }
+    return undefined;
+  });
+  return updatesTestFromYield;
+}
+
 function isInsideRepeatedLoopPart(node: AstNode): boolean {
   let child: AstNode = node;
   for (let cur = node.parent; cur !== null && cur !== undefined; child = cur, cur = cur.parent) {
@@ -174,6 +238,7 @@ function isInsideRepeatedLoopPart(node: AstNode): boolean {
       return true;
     }
     if (cur.type === "WhileStatement" || cur.type === "DoWhileStatement") {
+      if (isCursorPaginationLoop(cur)) continue;
       return true;
     }
     if (
@@ -265,6 +330,14 @@ function findRejectingCallInCallback(fn: AstNode | undefined): string | undefine
       if (name !== undefined && REJECTING_CALLS.has(name)) {
         state.hit = name;
         return false;
+      }
+      if (name !== undefined && DB_REJECTING_CALLS.has(name) && callee?.type === "MemberExpression") {
+        const recv = unwrapExpression(callee.object);
+        const recvName = recv?.type === "MemberExpression" ? getMemberPropertyName(recv) : getIdentifierName(recv);
+        if (recvName !== undefined && DB_RECEIVER_PATTERN.test(recvName)) {
+          state.hit = name;
+          return false;
+        }
       }
     }
     return undefined;
@@ -583,6 +656,35 @@ export const effectErrorChannel: RuleModule = {
           if (isSilentSwallowHandler(handler, effectNames)) {
             context.report({ node, messageId: "swallowedError", data: { method } });
           }
+          return;
+        }
+
+        if (method === "ignore") {
+          context.report({ node, messageId: "swallowedError", data: { method: "ignore" } });
+        }
+      },
+      MemberExpression(node) {
+        if (!importsEffect) return;
+        const objName = getIdentifierName(unwrapExpression(node.object));
+        if (objName === undefined || !effectNames.has(objName) || getMemberPropertyName(node) !== "ignore") {
+          return;
+        }
+        // Only flag `Effect.ignore` passed as an uncalled pipe step when no prior step in the pipe observed errors.
+        const parent = node.parent;
+        if (parent?.type !== "CallExpression" || parent.callee === node) return;
+        const pipeCallee = unwrapExpression(parent.callee);
+        const isPipeCall =
+          getIdentifierName(pipeCallee) === "pipe" ||
+          (pipeCallee?.type === "MemberExpression" && getMemberPropertyName(pipeCallee) === "pipe");
+        if (!isPipeCall) return;
+        const args = parent.arguments ?? [];
+        const idx = args.indexOf(node);
+        const priorObserved = args.slice(0, idx).some((prev) => {
+          const prevMethod = getEffectMethod(prev, effectNames);
+          return prevMethod !== undefined && ERROR_OBSERVING_PIPE_METHOD.test(prevMethod);
+        });
+        if (!priorObserved) {
+          context.report({ node, messageId: "swallowedError", data: { method: "ignore" } });
         }
       },
     };
