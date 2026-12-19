@@ -88,3 +88,29 @@ func TestUpDownName(t *testing.T) {
 		t.Error("UpDownName misreads golang-migrate's layout")
 	}
 }
+
+func TestViewSecurityInvoker(t *testing.T) {
+	t.Parallel()
+
+	k := load(t)
+	cases := []struct {
+		name string
+		sql  string
+		want bool
+	}{
+		{"missing", "CREATE VIEW active_orders AS SELECT id FROM orders;", true},
+		{"false", "CREATE VIEW active_orders WITH (security_invoker = false) AS SELECT id FROM orders;", true},
+		{"true", "CREATE VIEW active_orders WITH (security_invoker = true) AS SELECT id FROM orders;", false},
+		{"on", "CREATE OR REPLACE VIEW active_orders WITH (security_invoker = on) AS SELECT id FROM orders;", false},
+		{"bare_option", "CREATE VIEW active_orders WITH (security_invoker) AS SELECT id FROM orders;", false},
+		{"materialized", "CREATE MATERIALIZED VIEW daily_totals AS SELECT count(*) FROM orders;", false},
+	}
+
+	for _, tc := range cases {
+		found := k.CheckStatements("001_view.sql", "-- +goose Up\n"+tc.sql+"\n", 19)
+		got := len(found) > 0 && found[0].Rule == "view-security-invoker"
+		if got != tc.want {
+			t.Errorf("%s: got flagged=%v (%v), want %v", tc.name, got, found, tc.want)
+		}
+	}
+}

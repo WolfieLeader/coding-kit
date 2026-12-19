@@ -143,9 +143,15 @@ export interface RuleMeta {
 
 export type RuleVisitor = Record<string, ((node: AstNode) => void) | undefined>;
 
+export type RuleVisitorWithHooks = RuleVisitor & {
+  readonly before?: () => boolean | undefined;
+  readonly after?: () => void;
+};
+
 export interface RuleModule {
   readonly meta: RuleMeta;
   readonly create: (context: RuleContext) => RuleVisitor;
+  readonly createOnce?: (context: RuleContext) => RuleVisitorWithHooks;
 }
 
 export interface CodingKitPlugin {

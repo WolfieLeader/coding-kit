@@ -459,11 +459,15 @@ function addKitRulesForLayers(
 
   // Cloudflare Workers Logs ingests single-object JSON console calls natively; let
   // `coding-kit/structured-logs` enforce single-object structure + secret redaction as sole owner.
-  if (layers.has("workers") && !layers.has("cli")) {
+  if (layers.has("workers")) {
     usesKit = true;
-    rules["coding-kit/structured-logs"] = ["error", { allowStructuredConsole: true }];
-    prodOnlyRules.add("coding-kit/structured-logs");
-    rules["eslint/no-console"] = "off";
+    rules["coding-kit/prefer-zod-validate"] = ["error", { disallowCompile: true }];
+    prodOnlyRules.add("coding-kit/prefer-zod-validate");
+    if (!layers.has("cli")) {
+      rules["coding-kit/structured-logs"] = ["error", { allowStructuredConsole: true }];
+      prodOnlyRules.add("coding-kit/structured-logs");
+      rules["eslint/no-console"] = "off";
+    }
   }
 
   if (layers.has("service") || layers.has("node") || layers.has("workers")) {

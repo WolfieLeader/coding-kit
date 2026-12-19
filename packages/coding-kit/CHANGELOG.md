@@ -48,7 +48,7 @@ All notable changes to `coding-kit` are documented in this file.
   - `coding-kit/require-readable-spacing` (`base`, always, autofixable) — requires blank lines after imports and around major declarations (`function`, `class`, `interface`, `enum`, large multiline constants/types) while keeping consecutive single-line constants, types, and function-body statements tightly grouped.
   - `coding-kit/no-boolean-sort-comparator` (`base`, always) — catches `.sort()`/`.toSorted()` comparators returning booleans (`a > b`).
   - `coding-kit/no-identical-branches` (`base`, always) — catches identical `if`/`else` and ternary branches.
-  - `coding-kit/prefer-zod-validate` (`base`, prod-only) — prefers Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success` and flags deprecated Zod v3 1-arg `z.record`, `z.string().email()`/`uuid()`/`url()`, and `z.nativeEnum`.
+  - `coding-kit/prefer-zod-validate` (`base`, prod-only) — prefers Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success`, flags deprecated Zod v3 1-arg `z.record`, `z.string().email()`/`uuid()`/`url()`, and `z.nativeEnum`, and blocks `z.compile()` (`unsafe-eval`) in the `workers` layer via `{ disallowCompile: true }`.
   - `coding-kit/no-mocked-api-in-journeys` (`base`, tests-only, E2E files) — blocks `page.route()`/`context.route()` mocking first-party APIs in E2E journey tests.
   - `coding-kit/drizzle-no-legacy-v0-api` (`service`/`node`/`workers`, always) — flags removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`).
   - `coding-kit/hono-security-and-rpc` (`service`/`node`/`workers`, prod-only) — blocks `cors({ origin: "*", credentials: true })`, `onError` handlers missing `HTTPException`, and removed Hono v4 runtime adapter imports (`hono/cloudflare-pages`, `hono/cloudflare-workers`, `hono/bun`, `hono/deno`, `hono/vercel`).
@@ -68,7 +68,7 @@ All notable changes to `coding-kit` are documented in this file.
   - `coding-kit/drizzle-write-needs-where` now rejects `.where(undefined)`/`.where(null)` and resolves const-held query builders.
   - `coding-kit/drizzle-no-outer-db-in-tx` now catches `db.run`/`all`/`get`/`values`/`with` and passing outer `db` into helper calls inside `.transaction()`.
   - `coding-kit/env-only-in-config` now catches `import { env } from "node:process" | "cloudflare:workers"`, destructured `const { env } = process`, and Workers `c.env.*_SECRET` reads while auto-exempting `*.config.*` and `{ ...process.env }`.
-  - `coding-kit/effect-error-channel` now catches bare `Effect.ignore` and `Effect.promise(() => db.select()...)`, while allowing sequential cursor-pagination `while` loops.
+  - `coding-kit/effect-error-channel` now catches bare `Effect.ignore`, `Effect.promise(() => db.select()...)`, and `Promise.all`/`Promise.allSettled`/`Promise.race` inside Effect modules, while allowing sequential cursor-pagination `while` loops.
   - `coding-kit/no-redacted-value` now supports Effect 4 `Redacted.wipeUnsafe` and blocks `Schema.encode*(Schema.RedactedFromValue(...))`.
   - `coding-kit/structured-logs` now accepts `{ allowConsole: true }` (`cli` layer) and `{ allowStructuredConsole: true }` (`workers` layer) and flags raw secrets (`password`, `token`, `jwt`, `bearer`, `apiKey`, `authorization`, `cookie`) and `req.headers`.
   - `coding-kit/require-fetch-deadline` now resolves const `init` objects, tracks `fetch` aliases, rejects `signal: null`/`undefined`, respects spread ordering, and ignores locally shadowed `fetch`.
@@ -78,7 +78,7 @@ All notable changes to `coding-kit` are documented in this file.
   - `coding-kit/react-effect-discipline` now allows ref-sync-only `useEffect(() => { ref.current = cb; })` without deps.
 - **Balanced `TEST_FILES` matching:** Matches `**/*.{test,spec}.*`, `**/__tests__/**`, `**/tests/**`, `**/test-utils/**`, and `**/e2e/**` so both co-located tests and dedicated `tests/` folders work seamlessly with `paths.tests` validation.
 - **Tsconfig presets:** Added `"allowImportingTsExtensions": true` to `base.json`, `"isolatedModules": true` to `browser.json` and `tanstack-start.json`, and removed hardcoded `"types": ["./worker-configuration.d.ts"]` from `workers.json`.
-- **Peer range:** Updated `peerDependencies.tsrs` to `>=7.1.0 <8`.
+- **Peer range & runtime guards:** Updated `peerDependencies.tsrs` to `>=7.1.0 <8`, banned `Promise.allKeyed` / `Promise.allSettledKeyed` in `base` until Node/workerd implement them at runtime, and optimized `coding-kit/plugin` with Oxlint's native `createOnce` + `before()` fast-skip hooks.
 - Enabled `unicorn/no-abusive-eslint-disable`, Stylelint `report*Disables`, `html-validate` `no-unused-disable`, and `@effect/tsgo` `globalFetchInEffect` + `unstableApiUsage`.
 - Added `bundler`, `mikro-orm`, and `ts-jest` import bans to `picks.ts` so every `pick.packages` entry is enforced mechanically.
 

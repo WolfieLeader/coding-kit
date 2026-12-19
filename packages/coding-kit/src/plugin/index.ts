@@ -1,4 +1,5 @@
 import type { CodingKitPlugin, RuleModule } from "./ast.ts";
+import { optimizeRule } from "./fast.ts";
 import { boundedDecompress } from "./rules/bounded-decompress.ts";
 import { createRoutePropertyOrder } from "./rules/create-route-property-order.ts";
 import { databaseClock } from "./rules/database-clock.ts";
@@ -93,7 +94,7 @@ export type {
   RuleVisitor,
 } from "./ast.ts";
 
-export const codingKitRules: Readonly<Record<string, RuleModule>> = {
+const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "no-local-date-string": noLocalDateString,
   "no-unfailable-test": noUnfailableTest,
   "require-fetch-deadline": requireFetchDeadline,
@@ -172,6 +173,10 @@ export const codingKitRules: Readonly<Record<string, RuleModule>> = {
   "prefer-lookup-object": preferLookupObject,
   "require-route-security-test": requireRouteSecurityTest,
 };
+
+export const codingKitRules: Readonly<Record<string, RuleModule>> = Object.fromEntries(
+  Object.entries(rawCodingKitRules).map(([name, rule]) => [name, optimizeRule(name, rule)]),
+);
 
 export const codingKitPlugin: CodingKitPlugin = {
   meta: {

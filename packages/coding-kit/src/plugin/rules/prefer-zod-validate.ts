@@ -26,7 +26,7 @@ export const preferZodValidate: RuleModule = {
     type: "suggestion",
     docs: {
       description:
-        "Prefer Zod 4.6 `.validate()` / `.validateAsync()` for boolean-only checks and modern Zod 4 top-level string formats and 2-arg `z.record(key, val)`.",
+        "Prefer Zod 4.6 `.validate()` / `.validateAsync()` for boolean-only checks, modern Zod 4 top-level string formats and 2-arg `z.record(key, val)`, and optionally disallow `z.compile()` on runtimes without `unsafe-eval` (e.g. Cloudflare Workers).",
     },
     messages: {
       useValidate:
@@ -35,10 +35,22 @@ export const preferZodValidate: RuleModule = {
         "Use two-argument `z.record(keySchema, valueSchema)` in Zod 4 instead of deprecated single-argument `z.record(valueSchema)`.",
       legacyStringFormat: "Use top-level `z.{{format}}()` in Zod 4 instead of deprecated `z.string().{{format}}()`.",
       legacyNativeEnum: "Use `z.enum(...)` in Zod 4 instead of deprecated `z.nativeEnum(...)`.",
+      disallowCompile:
+        "`z.compile()` uses `new Function()` (`unsafe-eval`), which throws `EvalError` in Cloudflare Workers and strict CSP environments. Use standard Zod 4 schemas with `.validate()` / `.parse()` instead.",
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: {
+          disallowCompile: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
+    const opts = (context.options?.[0] ?? {}) as { readonly disallowCompile?: boolean };
+    const disallowCompile = opts.disallowCompile === true;
     const zodTracker = createModuleImportTracker(ZOD_MODULES);
     const zodRoots = new Set<string>();
 
@@ -100,6 +112,10 @@ export const preferZodValidate: RuleModule = {
         }
         if (method === "nativeEnum") {
           context.report({ node, messageId: "legacyNativeEnum" });
+          return;
+        }
+        if (disallowCompile && method === "compile") {
+          context.report({ node, messageId: "disallowCompile" });
         }
       },
     };

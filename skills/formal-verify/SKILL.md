@@ -57,3 +57,12 @@ A spec that diverges from production code gives false confidence:
 - Keep the TLA+ file or property test right next to the module it verifies (e.g., `spec/` beside the subsystem).
 - Update the spec in the same PR whenever state transitions, locks, or retry semantics change.
 - Run fast property tests in the default verify suite and run heavier TLC sweeps in CI or whenever the modeled directory changes.
+
+## 4. Verification Hygiene & Trust Boundaries
+
+Adapted from formal-verification threat modeling (including end-to-end verified compiler systems such as Rattle):
+
+1. **Keep specifications independent of implementations:** acceptance specs, TLA+ models, Zod edge schemas, and security matrix tests must never import internal implementation helpers to "prove" themselves — reviewers must be able to trust the spec by reading the contract alone.
+2. **Treat every unverified boundary as an explicit axiom:** every `override()`, `allowPaths`, FFI/external API assumption, and mocked dependency is an axiom; one false axiom voids downstream invariants. Surface them mechanically (`checkEffectiveConfig()` prints every declared exception) and review every boundary change strictly.
+3. **Never trust vacuous proofs without mutant kills AND live execution:** safety models alone can pass trivially (e.g. a crashing process or a tautological invariant never violates a safety predicate). Always pair formal models with **mutant-kill tests** (`verify-tla.test.ts` / `--plant-bug`) AND real runtime/E2E progress tests.
+4. **Never trust stale caches for security or release verdicts:** run uncached full verification (`pnpm verify --full`, `go test -count=1`) in CI and before releases; treat code generators (human or automated) as untrusted and rely on a small, independent mechanical TCB (`tsrs`, `oxlint` + `checkEffectiveConfig`, `kit-vet`, `tla-ts`, `@anomaly/tear`).
