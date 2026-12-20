@@ -27,6 +27,9 @@ Bun 1.5's built-in toolchain: `bun check`, `bun lint`, `bun fmt`, `bun test`, `b
 | 15 | Slow patterns, with Bun's fix, from the compiler's `--explain` and types pages ([practices.md](practices.md#code-that-compiles-well)). |
 | 2.8x | Faster cold start of a compiled Hono + zod + Drizzle service than `bun run`, with throughput 0–7% lower under load ([aot-trial.md](aot-trial.md#findings)). |
 | 15x | Faster zod validation in a compiled CLI with a parser written to a source file at build time, against zod's default ([aot-trial.md](aot-trial.md#zod)). |
+| 4.4x | Slower row decoding in Drizzle's `/postgres` client in an AOT executable than under `bun run`, with its default `decode: 'auto'`. Building with `--disallow-code-generation-from-strings` made it 3.5x faster ([dependencies.md](dependencies.md#findings)). |
+| 3.1x | Faster Effect Schema decoding in an AOT executable with a decoder written at build time by Effect's unstable `SchemaAOTCompiler` ([dependencies.md](dependencies.md#effect)). |
+| 2.1x | Faster argon2id with `@node-rs/argon2` than with `Bun.password` at the same settings; 1.6x faster than `crypto.argon2` on Node 26 ([dependencies.md](dependencies.md#tokens-and-passwords)). |
 
 ## Files
 
@@ -36,6 +39,7 @@ Bun 1.5's built-in toolchain: `bun check`, `bun lint`, `bun fmt`, `bun test`, `b
 | [compile.md](compile.md) | `bun compile`: its experimental status, what changes against `bun run`, packages that don't work, what it doesn't support, the numbers Bun states, and the runtime's breaking changes in 1.5. |
 | [practices.md](practices.md) | What Bun's docs and lint rules tell you to do: when to compile ahead of time, code that compiles well, hardening, startup and size, testing compiled code, libraries, containers, the server, the recommended tsconfig, and the `bun` lint plugin, each with the closest coding-kit rule. |
 | [aot-trial.md](aot-trial.md) | `bun compile` on a small Hono + zod + Drizzle service and a CLI: build time, size, cold start, throughput, memory, `--aot-harden`, the `--explain` report, and four ways to speed up zod, with the source to repeat it. |
+| [dependencies.md](dependencies.md) | Drizzle, Effect, Hono, jose, argon2 and native add-ons under `bun run` and in `bun compile` executables, with Drizzle and argon2 on Node 26: code built from strings, the options that avoid it, timings, and what the build tools report, with the source to repeat it. |
 | [measurements.md](measurements.md) | Bun 1.5.0 against oxlint, oxfmt, tsrs and Vitest on `packages/coding-kit`: timings, rule support, custom-rule parity, format output, type errors and test results, with the commands to repeat them. |
 
 ## Method
@@ -49,7 +53,7 @@ Bun 1.5's built-in toolchain: `bun check`, `bun lint`, `bun fmt`, `bun test`, `b
 
 - One machine (Apple M5 Pro, 18 cores, macOS 27.0.1) and one codebase. `packages/coding-kit` is small: 103 files to lint and 111 to type check. Bun's own benchmarks use much larger codebases.
 - [compile.md](compile.md) comes from docs and the release post. `bun compile` was run on one small service and CLI ([aot-trial.md](aot-trial.md#not-checked)), not on a large codebase.
-- The Bun runtime APIs (`Bun.serve`, `Bun.SQL`, `bun:sqlite`, `Bun.redis`) are not covered beyond the trial's `Bun.serve` and in-memory `bun:sqlite`. [open-picks.md](../typescript/open-picks.md) has Hono and Effect facts for Bun.
+- The Bun runtime APIs (`Bun.serve`, `Bun.SQL`, `bun:sqlite`, `Bun.redis`) are not covered beyond the trial's `Bun.serve`, and in-memory `bun:sqlite` and `Bun.SQL` (SQLite) under Drizzle ([dependencies.md](dependencies.md#drizzle-query-builder-jit-and-prepare)). [open-picks.md](../typescript/open-picks.md) has Hono and Effect facts for Bun.
 - No public repositories were surveyed for Bun use.
 - Type errors were compared on two planted errors, not on a corpus.
 - `bun test` was compared on Node-targeted tests that spawn many child processes. Bun's own benchmark uses DOM tests.
