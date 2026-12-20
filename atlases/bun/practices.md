@@ -47,7 +47,7 @@ The practices that Bun 1.5.0's own docs and lint rules state: compiling ahead of
 
 ## Startup and size
 
-- `--aot-order` lays the executable out by a recorded start. One large CLI went from 1.67 s to 0.69 s cold start. Recording works on Linux; profiles survive code changes ([aot.mdx:145-176](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/aot.mdx#L145-L176)).
+- `--aot-order` lays the executable out by a recorded start. One large CLI went from 1.67 s to 0.69 s cold start. Recording works on Linux; profiles survive code changes ([aot.mdx:145-176](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/aot.mdx#L145-L176)). A small Hono service on Linux started 0.1 ms faster cold with a profile, inside the noise ([aot-trial.md](aot-trial.md#--aot-order-on-linux)).
 - `--trim` removes unused Bun and Node.js APIs; `--explain=trim` says what was kept and why. `eval`, `node:vm`, `bun:ffi`, computed imports, `--external` and `--compile-inspector` block it ([size.mdx:22-61](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/size.mdx#L22-L61)). `--trim-locales`, `--no-compile-function-source` and `--no-compile-runtime` shrink it further ([size.mdx:63-70](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/size.mdx#L63-L70)).
 - "`bun test` runs your source files and can't find these errors, so test the executable itself" ([size.mdx:86](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/size.mdx#L86)).
 - For JIT executables: `--bytecode` moves parsing to build time, and `--bytecode-order` lays bytecode out by a recorded run ([executables.mdx:290-400](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/executables.mdx#L290-L400)).

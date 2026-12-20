@@ -57,4 +57,4 @@ Bun 1.5's built-in toolchain: `bun check`, `bun lint`, `bun fmt`, `bun test`, `b
 - No public repositories were surveyed for Bun use.
 - Type errors were compared on two planted errors, not on a corpus.
 - `bun test` was compared on Node-targeted tests that spawn many child processes. Bun's own benchmark uses DOM tests.
-- Linux and Windows were not measured.
+- Linux was measured only for `--aot-order`, in a container on the same machine ([aot-trial.md](aot-trial.md#--aot-order-on-linux)). Windows was not measured.
