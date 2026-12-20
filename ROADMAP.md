@@ -50,7 +50,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 
 | Milestone | State |
 | --- | --- |
-| All 14 facts-only atlases (`atlases/`) | done |
+| All 15 facts-only atlases (`atlases/`) | done |
 | Go kit (`golangci-lint` profiles, `kit-vet` 20 analyzers, fixtures) | done |
 | `agent-guard` standalone hook binary + checksum-verified `tools/` | done |
 | SQL, Docker, Kubernetes, Terraform, GitHub Actions rule decisions & fixtures | done |

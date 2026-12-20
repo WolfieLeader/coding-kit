@@ -65,7 +65,7 @@ pnpm add -D coding-kit oxlint oxfmt tsrs
 
 ### Language & Infrastructure Kits 🛠️
 
-Visible, copy-and-adapt rule matrices, fixture proofs, configs, and scripts backed by 14 dated research [atlases](./atlases/README.md).
+Visible, copy-and-adapt rule matrices, fixture proofs, configs, and scripts backed by 15 dated research [atlases](./atlases/README.md).
 
 | Kit | Stack | What it ships |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ Visible, copy-and-adapt rule matrices, fixture proofs, configs, and scripts back
 | [**`skills/`**](./skills/README.md) | 16 `agentskills.io`-compliant skills (auto-discovered via `.agents/skills` across Claude Code, Codex, Antigravity, OpenCode, Pi & OMP — see [`skills/README.md`](./skills/README.md)), validated by [`scripts/check-skills.ts`](./scripts/check-skills.ts) |
 | [**`agents/`**](./agents/README.md) | 5 read-only fresh-context reviewer agents (`security-auditor`, `data-integrity-reviewer`, `invariant-reviewer`, `plan-reviewer`, `code-reviewer`) |
 | [**`tools/`**](./tools/README.md) | Pinned, SHA-256 verified CLI installers for macOS (`macos.sh` / `Brewfile`) and Ubuntu (`ubuntu.sh` / `tools.tsv`) |
-| [**`atlases/`**](./atlases/README.md) | 14 dated, facts-only research catalogs (zero decisions) that every kit cites |
+| [**`atlases/`**](./atlases/README.md) | 15 dated, facts-only research catalogs (zero decisions) that every kit cites |
 
 ## Quick Start 🚀
 
