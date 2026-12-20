@@ -146,3 +146,10 @@ exclusions:
   # Setting flag.Usage is how the flag package documents changing a command's help text.
   - linters: [reassign]
     text: reassigning variable Usage in other package flag
+  # Next.js Go routes: next dev and next build write a directory replacement of nextjs.org/go to
+  # the SDK inside the installed next package, and refresh it after every upgrade
+  # (nextjs.org/docs/app/api-reference/file-conventions/route-go#setup). gomoddirectives can
+  # allow a local replacement only for every module at once, so this lifts that one path.
+  - path: (^|/)go\.mod$
+    linters: [gomoddirectives]
+    text: '^local replacement are not allowed: nextjs\.org/go$'

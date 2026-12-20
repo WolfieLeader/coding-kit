@@ -66,6 +66,23 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
 
 5. **Install the pinned CLI tools** (`golangci-lint`, `gitleaks`, `govulncheck`, `actionlint`, `zizmor`, `hadolint`) using [tools/README.md](../../tools/README.md).
 
+## Next.js Go routes
+
+Next.js 16.5 compiles `route.go` and `proxy.go` (`experimental.goRoutes`) into one Go program. They are service code: lint them with `profiles/service.golangci.yml` and `kit-vet`. `TestNextGoRoutes` runs the profile over the docs' own examples in `testdata/nextjs/`.
+
+- **Next's conventions report nothing:** `package route` in every route folder, upper-case `GET` and `POST`, `const MaxDuration`, `var Config = proxy.Config{...}` and `func Proxy`. The `replace nextjs.org/go => ./node_modules/next/go` line that `next dev` and `next build` write into `go.mod` is the one local replacement the profiles allow ([route.go setup](https://nextjs.org/docs/app/api-reference/file-conventions/route-go#setup)).
+- **The kit's checks still apply** to the docs' examples: `encoding/json` (the pick is `encoding/json/v2`), an unchecked `json.NewEncoder(w).Encode`, `gosec` G705 (XSS) on a cookie or path value written into the response, G124 on a cookie without `Secure`, and `kit-vet`'s `boundedio` on a `r.Body` read without `http.MaxBytesReader`.
+- **`[slug]`, `[...slug]` and `(group)` folders are not import paths.** `go list ./...`, `go vet ./...`, `go mod tidy` and `golangci-lint run ./...` stop with `malformed import path "…/app/items/[slug]": invalid char '['` (`golangci-lint` exits 7 and lints nothing). Next compiles those folders from a virtual directory, so they build. Lint the other packages, then each such folder by its files:
+
+  ```sh
+  golangci-lint run $(go list -e -f '{{if not .Error}}{{.Dir}}{{end}}' ./...)
+  find app -path '*[[(]*' -name '*.go' -exec dirname {} \; | sort -u |
+    while read -r d; do golangci-lint run "$d"/*.go; done
+  ```
+
+- **`ParamValues` exists only in Next's build.** Next generates it in each route package, and "direct `go run` and `go test` do not inject" it, so a file that calls it fails type checking outside Next (`undefined: ParamValues`). `r.PathValue` type-checks everywhere.
+- **Keep `route.go` thin.** Put the logic in `<module>/internal/...` packages, which the docs allow route folders to import: `./...` loads them, and `go test` runs their tests.
+
 ## Change the kit
 
 1. Edit `decisions.yaml`, `checks.yaml`, `picks.yaml`, or `settings.yaml`.
