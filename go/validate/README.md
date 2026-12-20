@@ -27,10 +27,12 @@ func createUser(w http.ResponseWriter, r *http.Request) {
 | --- | --- |
 | **Every field is required** unless it is a pointer or an interface, or tagged `omitzero` or `omitempty`. Only pointers and interfaces accept `null`. | Go cannot tell a missing key from a zero value: a missing `"admin"` decodes as `false`, a missing `"quantity"` as `0`, and no `validate` tag sees it. |
 | **One JSON value**, sent as `application/json`, at most `MaxBody` (1 MiB), with no unknown or repeated keys. | A body over the limit answers 413 before it fills memory; an unknown key is a typo or a field the client should not set. |
-| **Each problem is a JSON Pointer and a code**, such as `{"path":"/name","code":"min","param":"1"}`. | The value sent is never echoed, and a path stops before a map key or an unknown member, which the client chose: an `Error` is safe to log and to send. |
+| **Each problem is a JSON Pointer and a code**, such as `{"path":"/name","code":"min","param":"1"}`, and an `Error` holds at most `MaxIssues` (100). | The value sent is never echoed, and a path stops before a map key or an unknown member, which the client chose: an `Error` is safe to log and to send. The cap keeps a 1 MiB body of bad items under 100 ms. |
 | **The zero `T` comes back with any error.** | A handler never holds a value that failed a check. |
 
-`Parse[T](v, data)` runs the same checks on JSON that is not a request body, such as a queue message.
+`T` is usually a struct; a slice, array or map of structs works too, and each element's tags run. `Parse[T](v, data)` runs the same checks on JSON that is not a request body, such as a queue message.
+
+The field rules follow `encoding/json/v2`: a `case:ignore` field is found in any case, an `embed` struct's fields sit in the parent object, and an `embed` map or `jsontext.Value` stays empty, because unknown keys are refused.
 
 ## Codes
 

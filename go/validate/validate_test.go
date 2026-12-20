@@ -1,6 +1,7 @@
 package validate_test
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"net/http"
@@ -199,5 +200,90 @@ func TestDecode(t *testing.T) {
 				t.Errorf("problem = %+v, want status %d code %s", problem, tt.status, tt.code)
 			}
 		})
+	}
+}
+
+// TestIssuesAreCapped sends thousands of bad elements: the answer stops at
+// MaxIssues, so the work stays linear in the body.
+func TestIssuesAreCapped(t *testing.T) {
+	t.Parallel()
+
+	v := validator.New(validator.WithRequiredStructEnabled())
+	for _, item := range []string{`{}`, `{"sku":"","qty":0}`} {
+		body := edit(t, `[{"sku":"A1","qty":2}]`, "["+strings.Repeat(item+",", 5000)+item+"]")
+		_, err := validate.Parse[Order](v, []byte(body))
+		e, ok := errors.AsType[*validate.Error](err)
+		if !ok {
+			t.Fatalf("%s: got %v, want an *Error", item, err)
+		}
+		if len(e.Issues) != validate.MaxIssues {
+			t.Errorf("%s: got %d issues, want %d", item, len(e.Issues), validate.MaxIssues)
+		}
+	}
+}
+
+type WithExtra struct {
+	Name  string         `json:"name"`
+	Extra map[string]any `json:",embed"`
+}
+
+type WithRaw struct {
+	Name string         `json:"name"`
+	Rest jsontext.Value `json:",embed"`
+}
+
+type Flags struct {
+	Admin bool `json:"admin,case:ignore"`
+}
+
+type Big struct {
+	N jsontext.Value `json:"n"`
+}
+
+// TestShapes covers targets beyond a plain struct: embedded fallbacks,
+// lists and maps of structs, case-insensitive names and numbers too large
+// for a float64.
+func TestShapes(t *testing.T) {
+	t.Parallel()
+
+	v := validator.New(validator.WithRequiredStructEnabled())
+	for _, tt := range []struct {
+		name  string
+		parse func([]byte) error
+		body  string
+		want  string
+	}{
+		{"map fallback", parse[WithExtra](v), `{"name":"a"}`, ""},
+		{"map fallback missing", parse[WithExtra](v), `{}`, "/name required"},
+		{"raw fallback", parse[WithRaw](v), `{"name":"a"}`, ""},
+		{"list", parse[[]Line](v), `[{"sku":"A","qty":1}]`, ""},
+		{"list rules", parse[[]Line](v), `[{"sku":"","qty":0}]`, "/0/sku min=1; /0/qty gte=1"},
+		{"list pointer", parse[*[]Line](v), `[{"sku":"A","qty":0}]`, "/0/qty gte=1"},
+		{"array rules", parse[[1]Line](v), `[{"sku":"","qty":1}]`, "/0/sku min=1"},
+		{"map rules", parse[map[string]Line](v), `{"k":{"sku":"","qty":1}}`, "(body) min=1"},
+		{"case ignore missing", parse[Flags](v), `{}`, "/admin required"},
+		{"case ignore other case", parse[Flags](v), `{"ADMIN":true}`, ""},
+		{"case ignore folded", parse[Flags](v), `{"ad_min":true}`, ""},
+		{"big number", parse[Big](v), `{"n":1e400}`, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := ""
+			if err := tt.parse([]byte(tt.body)); err != nil {
+				got = strings.TrimPrefix(err.Error(), "validate: ")
+			}
+			if got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func parse[T any](v *validator.Validate) func([]byte) error {
+	return func(data []byte) error {
+		_, err := validate.Parse[T](v, data)
+
+		return err
 	}
 }
