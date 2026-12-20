@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import process from "node:process";
 import { findDisallowedDisables } from "../templates/verify/verify.ts";
 
@@ -253,6 +253,11 @@ if (
 }
 
 if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts\/|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$)/)) {
+  // Every workflow template, so a new one can't skip the checks.
+  const workflowTemplates = readdirSync("templates/workflows")
+    .filter((name) => name.endsWith(".yml"))
+    .map((name) => `templates/workflows/${name}`)
+    .toSorted();
   steps.push(
     {
       name: "templates typecheck",
@@ -293,12 +298,7 @@ if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts
     {
       name: "templates workflows (actionlint)",
       program: "actionlint",
-      args: [
-        "templates/workflows/verify.yml",
-        "templates/workflows/publish-npm.yml",
-        "templates/workflows/security.yml",
-        "templates/workflows/promote-prod.yml",
-      ],
+      args: workflowTemplates,
     },
     {
       name: "templates workflows (zizmor)",
@@ -308,10 +308,7 @@ if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts
         "--persona=auditor",
         "--no-ignores",
         "--strict-collection",
-        "templates/workflows/verify.yml",
-        "templates/workflows/publish-npm.yml",
-        "templates/workflows/security.yml",
-        "templates/workflows/promote-prod.yml",
+        ...workflowTemplates,
       ],
     },
   );

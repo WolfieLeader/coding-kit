@@ -255,6 +255,23 @@ describe("CI workflow & container guards", () => {
     ).toEqual([]);
   });
 
+  it("verifies templates/workflows/image.yml honors ARM64 runner, triggers, draft skip, and timeouts", () => {
+    const imageYmlPath = resolve(fileURLToPath(new URL("../workflows/image.yml", import.meta.url)));
+    const yaml = readFileSync(imageYmlPath, "utf8");
+
+    expect(
+      checkWorkflowContract(yaml, {
+        expectedTriggers: ["merge_group", "pull_request", "push"],
+        expectedJobs: ["image"],
+        allowedRunners: ["ubuntu-24.04-arm"],
+        requireDraftSkip: true,
+        requireJobTimeouts: true,
+        requireCheckoutNoPersistCredentials: true,
+        forbidWorkflowLevelPrPaths: true,
+      }),
+    ).toEqual([]);
+  });
+
   it("rejects x86 runners, missing runner.arch in cache keys, missing draft skip, missing timeouts/persist-credentials, workflow PR paths, and extra jobs", () => {
     const badYaml = [
       "name: Bad",
