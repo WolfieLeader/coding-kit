@@ -52,7 +52,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | --- | --- |
 | All 17 facts-only atlases (`atlases/`) | done |
 | Go kit (`golangci-lint` profiles, `kit-vet` with 24 `go/analysis` passes, fixtures) | done |
-| Per-artifact releases: npm `coding-kit` (`vX.Y.Z`) and Go `kit-vet` (`go/vet/vX.Y.Z`), each with its own changelog | done |
+| Per-artifact releases: npm `coding-kit` (`vX.Y.Z`) and Go `kit-vet` (`go/vet/vX.Y.Z`) and `validate` (`go/validate/vX.Y.Z`), each with its own changelog | done |
 | Checksum-verified `tools/` | done |
 | Retire the `agent-guard` hook for tested Claude Code permission rules (`templates/claude/settings.json`) | done |
 | SQL, Docker, Kubernetes, Terraform, GitHub Actions rule decisions & fixtures | done |

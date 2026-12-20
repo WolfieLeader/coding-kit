@@ -27,7 +27,7 @@ Make `coding-kit` a zero-slop, paved-path enforcement framework and toolkit whos
 | Path | Owns |
 | --- | --- |
 | `README.md`, `ROADMAP.md` | Purpose, architecture, locked v1 scope, toolchain picks |
-| `go/`, `typescript/` | One folder per language kit: its decisions, configs and templates, and each package it publishes (`go/vet` is the `kit-vet` module; `typescript/coding-kit` is the `coding-kit` npm package with TypeScript + HTML/CSS configs, tsconfigs and 86 custom Oxlint rules). Python and Rust get `python/` and `rust/`. |
+| `go/`, `typescript/` | One folder per language kit: its decisions, configs and templates, and each package it publishes (`go/vet` is the `kit-vet` module, `go/validate` the `validate` module; `typescript/coding-kit` is the `coding-kit` npm package with TypeScript + HTML/CSS configs, tsconfigs and 86 custom Oxlint rules). Python and Rust get `python/` and `rust/`. |
 | `atlases/` | Facts-only, dated research catalogs (no decisions) |
 | `kits/` | The kits that are not a language: SQL, GitHub Actions, Docker, Kubernetes, and Terraform rule decisions, completeness tests, fixtures, templates |
 | `tools/` | Pinned, checksum-verified CLI installers (`tools.tsv`, `Brewfile`, `macos.sh`, `ubuntu.sh`) |
@@ -50,6 +50,6 @@ Make `coding-kit` a zero-slop, paved-path enforcement framework and toolkit whos
 - **No hand-editing generated files:** edit YAML sources and run `go run ./cmd/render` in `go`.
 - **Exact tool parity:** keep `go/decisions.yaml`, `go/checks.yaml`, and `tools/tools.tsv` pinned to the same `golangci-lint` release.
 - **Commits:** Conventional Commits, never on `main`, no AI/tool attribution lines.
-- **Releases:** a `vX.Y.Z` tag publishes the npm package (`publish.yml`) and a `go/vet/vX.Y.Z` tag releases `kit-vet` (`release-go.yml`); each needs a `## X.Y.Z` section in its `CHANGELOG.md`, and only maintainers push tags.
+- **Releases:** a `vX.Y.Z` tag publishes the npm package (`publish.yml`) and a `go/<module>/vX.Y.Z` tag releases that Go module, such as `kit-vet` (`release-go.yml`); each needs a `## X.Y.Z` section in its `CHANGELOG.md`, and only maintainers push tags.
 - **Agent permissions:** `.claude/settings.json` (a superset of `templates/claude/settings.json`) denies secret reads and `--no-verify`, and asks before destructive git, merge and deploy commands. When a rule denies or asks, take the safe path instead of rewording around it.
 - **Every harness:** never read secret files (`.env`, keys, credentials) or edit `.git/` with any tool; Codex has no permission rules here, only its sandbox.
