@@ -189,6 +189,7 @@ const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/require-secure-cookie-flags",
   "coding-kit/no-sensitive-output",
   "coding-kit/hono-security-and-rpc",
+  "coding-kit/effect-server-security",
 ];
 
 const KIT_SERVICE_PROCESS_PROD_ONLY_RULES: readonly string[] = [
@@ -224,6 +225,7 @@ const KIT_WEBAPP_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/require-image-dimensions",
 ];
 const KIT_BROWSER_PROD_ONLY_RULES: readonly string[] = ["coding-kit/no-dynamic-member-write"];
+const KIT_EFFECT_UI_PROD_ONLY_RULES: readonly string[] = ["coding-kit/effect-ui-security"];
 
 /** Configurable opt-in rules shipped in `coding-kit/plugin` for explicit activation per project. */
 export const OPT_IN_KIT_RULES: readonly string[] = [
@@ -555,6 +557,14 @@ function addKitRulesForLayers(
         ],
       },
     ];
+  }
+
+  if (layers.has("effect-ui")) {
+    usesKit = true;
+    for (const name of KIT_EFFECT_UI_PROD_ONLY_RULES) {
+      rules[name] = "error";
+      prodOnlyRules.add(name);
+    }
   }
 
   if (layers.has("web-app")) {

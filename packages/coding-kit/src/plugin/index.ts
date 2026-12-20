@@ -13,6 +13,8 @@ import { drizzleWriteNeedsWhere } from "./rules/drizzle-write-needs-where.ts";
 import { effectErrorChannel } from "./rules/effect-error-channel.ts";
 import { effectNoLegacyV3 } from "./rules/effect-no-legacy-v3.ts";
 import { effectPipe } from "./rules/effect-pipe.ts";
+import { effectServerSecurity } from "./rules/effect-server-security.ts";
+import { effectUiSecurity } from "./rules/effect-ui-security.ts";
 import { envOnlyInConfig } from "./rules/env-only-in-config.ts";
 import { fetchBodyConsumed } from "./rules/fetch-body-consumed.ts";
 import { honoSecurityAndRpc } from "./rules/hono-security-and-rpc.ts";
@@ -172,6 +174,8 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "no-identical-branches": noIdenticalBranches,
   "react-no-leaked-render": reactNoLeakedRender,
   "hono-security-and-rpc": honoSecurityAndRpc,
+  "effect-server-security": effectServerSecurity,
+  "effect-ui-security": effectUiSecurity,
   "effect-no-legacy-v3": effectNoLegacyV3,
   "drizzle-no-legacy-v0-api": drizzleNoLegacyV0Api,
   "require-image-dimensions": requireImageDimensions,

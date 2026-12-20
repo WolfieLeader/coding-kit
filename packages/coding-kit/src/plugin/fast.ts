@@ -62,7 +62,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "no-decimal-file-mode": (text) =>
     hasAnyOrUnicodeEscape(text, ["chmod", "mkdir", "open", "writeFile", "appendFile", "mkdtemp", "mode"]),
   "no-leaked-interval": (text) => hasAnyOrUnicodeEscape(text, ["setInterval"]),
-  "shutdown-handles-sigterm": (text) => hasAnyOrUnicodeEscape(text, ["SIGINT"]),
+  "shutdown-handles-sigterm": (text) => hasAnyOrUnicodeEscape(text, ["SIGINT", "launch"]),
   "no-blocking-kdf": (text) =>
     hasAnyOrUnicodeEscape(text, ["pbkdf2Sync", "scryptSync", "argon2Sync", "hashSync", "verifySync"]),
   "no-cwd-relative-read": (text) => hasAnyOrUnicodeEscape(text, ["fs", "Bun", "bun"]),
@@ -127,6 +127,8 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
     hasAnyOrUnicodeEscape(text, ["createFileRoute", "createRootRoute", "createLazyFileRoute", "createLazyRoute"]),
   "tanstack-start-server-fn-validator": (text) => hasAnyOrUnicodeEscape(text, ["createServerFn"]),
   "hono-security-and-rpc": (text) => hasAnyOrUnicodeEscape(text, ["hono", "cors", "onError"]),
+  "effect-server-security": (text) => hasAnyOrUnicodeEscape(text, ["cors", "toWebHandler", "BunHttpServer"]),
+  "effect-ui-security": (text) => hasAnyOrUnicodeEscape(text, ["effect/ui"]),
   "prefer-zod-validate": (text) => hasAnyOrUnicodeEscape(text, ["zod"]),
   "import-boundaries": (text) => hasAnyOrUnicodeEscape(text, ["import", "export", "require"]),
   "zod-schema-name": (text) => hasAnyOrUnicodeEscape(text, ["zod"]),
