@@ -227,6 +227,7 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(importsJson).toContain('"name":"express"');
     expect(importsJson).toContain('"name":"ioredis"');
     expect(importsJson).toContain('"name":"kafkajs"');
+    expect(importsJson).toContain('"name":"@grpc/grpc-js"');
     expect(importsJson).toContain('"name":"jsonwebtoken"');
     expect(importsJson).toContain('"name":"bcrypt"');
     expect(importsJson).toContain('"name":"winston"');

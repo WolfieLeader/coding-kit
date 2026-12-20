@@ -1,4 +1,5 @@
 import {
+  createModuleImportTracker,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -28,6 +29,11 @@ const UPSTASH_MODULES = new Map([
   ["@upstash/redis/fastly", 0],
   ["@upstash/redis/node", 0],
 ]);
+// Connect transports wait forever unless `defaultTimeoutMs` is set; a call passes `timeoutMs` to change
+// it, or `timeoutMs: 0` for a stream that must stay open (@connectrpc/connect 2.4.2,
+// dist/esm/call-options.d.ts:7-12 and dist/esm/protocol/signals.js:52-57).
+const CONNECT_TRANSPORT_MODULES = new Set(["@connectrpc/connect-node", "@connectrpc/connect-web"]);
+const CONNECT_TRANSPORTS = new Set(["createConnectTransport", "createGrpcTransport", "createGrpcWebTransport"]);
 const SCOPE_BOUNDARIES = new Set([
   "ArrowFunctionExpression",
   "FunctionDeclaration",
@@ -76,6 +82,27 @@ function isNullishNode(node: AstNode | null | undefined): boolean {
   if (target === undefined) return true;
   if (isUndefinedNode(target)) return true;
   return target.type === "Literal" && target.value === null;
+}
+
+/** Options of unknown shape, or a spread after the last `defaultTimeoutMs`, may carry a deadline. */
+function hasConnectDeadline(context: RuleContext, node: AstNode | undefined): boolean {
+  const options = resolveConstExpr(node, context);
+  if (options === undefined) return false;
+  if (options.type !== "ObjectExpression") return true;
+  let deadlineAt = -1;
+  let deadlineSet = false;
+  let lastSpreadAt = -1;
+  for (const [index, prop] of (options.properties ?? []).entries()) {
+    if (prop.type === "SpreadElement") {
+      lastSpreadAt = index;
+    } else if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "defaultTimeoutMs") {
+      const value = isAstNode(prop.value) ? resolveConstExpr(prop.value, context) : undefined;
+      deadlineAt = index;
+      deadlineSet =
+        !isNullishNode(value) && !(value?.type === "Literal" && typeof value.value === "number" && value.value <= 0);
+    }
+  }
+  return deadlineSet || lastSpreadAt > deadlineAt;
 }
 
 type OptionsProblem = "missingSignal" | "redirectNotManual" | "spreadAfter" | undefined;
@@ -168,7 +195,7 @@ export const requireFetchDeadline: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Require an AbortSignal deadline (and optionally `redirect: 'manual'` on servers) on outbound fetch() calls, and a per-command deadline on Upstash Redis clients.",
+        "Require an AbortSignal deadline (and optionally `redirect: 'manual'` on servers) on outbound fetch() calls, a per-command deadline on Upstash Redis clients, and `defaultTimeoutMs` on Connect transports.",
     },
     messages: {
       missingSignal:
@@ -179,6 +206,8 @@ export const requireFetchDeadline: RuleModule = {
         'A spread after `signal` or `redirect` can overwrite them; put `...init` before `signal` and `redirect: "manual"`.',
       upstashNoDeadline:
         "This Upstash client has no `signal`, and @upstash/redis sets no deadline of its own: a stalled command holds its request as long as the runtime lets it. Pass `signal: () => AbortSignal.timeout(ms)` so each command gets a fresh deadline.",
+      connectTransportNoDeadline:
+        "This Connect transport has no `defaultTimeoutMs`, so every call through it can wait forever. Set `defaultTimeoutMs`, and pass `timeoutMs: 0` only on a stream that must stay open.",
       upstashSignalOnce:
         "This Upstash client outlives its `signal`: once that one AbortSignal fires, every later command fails or returns `null`. Pass a function so each request gets a fresh deadline: `signal: () => AbortSignal.timeout(ms)`.",
     },
@@ -198,9 +227,17 @@ export const requireFetchDeadline: RuleModule = {
 
     // Local names bound to Upstash's `Redis` class, each with its `fromEnv` options argument.
     const upstashRedis = new Map<string, number>();
+    const connect = createModuleImportTracker(CONNECT_TRANSPORT_MODULES);
 
     return {
+      TSImportEqualsDeclaration(node) {
+        connect.onImportEqualsDeclaration(node);
+      },
+      VariableDeclarator(node) {
+        connect.onVariableDeclarator(node);
+      },
       ImportDeclaration(node) {
+        connect.onImportDeclaration(node);
         const src = getStringValue(node.source);
         const fromEnvOptions = src === undefined ? undefined : UPSTASH_MODULES.get(src);
         if (fromEnvOptions === undefined) return;
@@ -218,6 +255,13 @@ export const requireFetchDeadline: RuleModule = {
         if (problem !== undefined) context.report({ node, messageId: problem });
       },
       CallExpression(node) {
+        const connectCall = connect.resolveCall(node, context);
+        if (connectCall !== undefined) {
+          if (CONNECT_TRANSPORTS.has(connectCall.name) && !hasConnectDeadline(context, connectCall.args[0])) {
+            context.report({ node, messageId: "connectTransportNoDeadline" });
+          }
+          return;
+        }
         const callee = unwrapExpression(node.callee);
         if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "fromEnv") {
           const host = getIdentifierName(unwrapExpression(callee.object));

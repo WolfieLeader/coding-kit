@@ -7,6 +7,7 @@ import {
   hasSpreadElement,
   isAstNode,
   isUndefinedNode,
+  type ModuleImportTracker,
   resolveConstExpr,
   type RuleContext,
   type RuleModule,
@@ -39,6 +40,24 @@ const BUFFER_DECOMPRESS_ASYNC = new Set([
   "unzip",
   "brotliDecompress",
   "zstdDecompress",
+]);
+
+// A Connect server reads up to `readMaxBytes` per message, 0xffffffff (~4 GiB) unless set, and
+// connectNodeAdapter accepts gzip and brotli by default (@connectrpc/connect 2.4.2
+// dist/esm/protocol/limit-io.js:21; @connectrpc/connect-node 2.4.2 dist/esm/connect-node-adapter.js:25-27).
+// The express, fastify and Next.js adapters pass their options to createConnectRouter.
+const CONNECT_SERVER_MODULES = new Set([
+  "@connectrpc/connect",
+  "@connectrpc/connect-node",
+  "@connectrpc/connect-express",
+  "@connectrpc/connect-fastify",
+  "@connectrpc/connect-next",
+]);
+const CONNECT_SERVERS = new Set([
+  "createConnectRouter",
+  "connectNodeAdapter",
+  "expressConnectMiddleware",
+  "nextJsApiRouter",
 ]);
 
 const STREAM_DECOMPRESS_CTORS = new Set([
@@ -88,9 +107,9 @@ function isInfinityExpr(node: AstNode): boolean {
   return false;
 }
 
-function inlineOptionsHasMaxOutputLength(obj: AstNode): boolean {
+function inlineOptionsHasLimit(obj: AstNode, key: string): boolean {
   if (hasSpreadElement(obj)) return true;
-  const prop = getObjectProperty(obj, "maxOutputLength");
+  const prop = getObjectProperty(obj, key);
   if (prop === undefined || !isAstNode(prop.value)) return false;
   const val = unwrapExpression(prop.value);
   if (val === undefined || isUndefinedNode(val)) return false;
@@ -99,14 +118,31 @@ function inlineOptionsHasMaxOutputLength(obj: AstNode): boolean {
   return true;
 }
 
-function checkOptionsArg(context: RuleContext, arg: AstNode | undefined): boolean {
+function checkOptionsArg(context: RuleContext, arg: AstNode | undefined, key = "maxOutputLength"): boolean {
   const target = resolveConstExpr(arg, context);
   if (target === undefined || isUndefinedNode(target)) return false;
   if (target.type === "ObjectExpression") {
-    return inlineOptionsHasMaxOutputLength(target);
+    return inlineOptionsHasLimit(target, key);
   }
   // A non-literal variable (e.g. `ZLIB_LIMITS` parameter) is allowed without type information.
   return true;
+}
+
+/** A Connect server entry point and its options, including `server.register(fastifyConnectPlugin, options)`. */
+function resolveConnectServer(
+  node: AstNode,
+  tracker: ModuleImportTracker,
+  context: RuleContext,
+): { readonly name: string; readonly options: AstNode | undefined } | undefined {
+  const call = tracker.resolveCall(node, context);
+  if (call !== undefined) {
+    return CONNECT_SERVERS.has(call.name) ? { name: call.name, options: call.args[0] } : undefined;
+  }
+  const callee = unwrapExpression(node.callee);
+  if (callee?.type !== "MemberExpression" || getMemberPropertyName(callee) !== "register") return undefined;
+  const args = node.arguments ?? [];
+  if (tracker.resolveCallName(args[0], context) !== "fastifyConnectPlugin") return undefined;
+  return { name: "fastifyConnectPlugin", options: args[1] };
 }
 
 function checkFflateOptions(context: RuleContext, arg: AstNode | undefined): boolean {
@@ -140,7 +176,7 @@ export const boundedDecompress: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Require an explicit finite `maxOutputLength` option on node:zlib buffer decompression calls to prevent decompression bombs.",
+        "Require an explicit finite `maxOutputLength` option on node:zlib buffer decompression calls, and `readMaxBytes` on Connect servers, to prevent decompression bombs.",
       recommended: true,
     },
     schema: [],
@@ -151,6 +187,8 @@ export const boundedDecompress: RuleModule = {
         "`fflate.{{method}}()` without a pre-allocated `{ out }` buffer cap is vulnerable to decompression bombs. Pass a bounded `{ out: new Uint8Array(MAX_BYTES) }` or use `node:zlib` with `maxOutputLength`.",
       unboundedWebStream:
         "`new DecompressionStream()` has no built-in byte limit and is vulnerable to decompression bombs. Pipe its output immediately through a byte-limiting `TransformStream` (`.pipeThrough(limitBytes(...))`).",
+      unboundedConnectServer:
+        "`{{method}}` leaves Connect's `readMaxBytes` at ~4 GiB, so one request can make the server buffer a message that large, inflated from gzip or brotli. Pass `readMaxBytes` sized to your largest request.",
       unboundedNodeStream:
         "`{{method}}()` ignores `maxOutputLength` and is vulnerable to decompression bombs. Pipe its output through a byte-limiting `Transform` (`.pipe(limitBytes(...))` or `pipeline(..., limitBytes, ...)`), or use the buffer API with `maxOutputLength`.",
     },
@@ -158,19 +196,23 @@ export const boundedDecompress: RuleModule = {
   create(context) {
     const zlibTracker = createModuleImportTracker(ZLIB_SPECIFIERS);
     const fflateTracker = createModuleImportTracker(FFLATE_SPECIFIERS);
+    const connectTracker = createModuleImportTracker(CONNECT_SERVER_MODULES);
 
     return {
       ImportDeclaration(node) {
         zlibTracker.onImportDeclaration(node);
         fflateTracker.onImportDeclaration(node);
+        connectTracker.onImportDeclaration(node);
       },
       TSImportEqualsDeclaration(node) {
         zlibTracker.onImportEqualsDeclaration(node);
         fflateTracker.onImportEqualsDeclaration(node);
+        connectTracker.onImportEqualsDeclaration(node);
       },
       VariableDeclarator(node) {
         zlibTracker.onVariableDeclarator(node);
         fflateTracker.onVariableDeclarator(node);
+        connectTracker.onVariableDeclarator(node);
       },
       NewExpression(node) {
         const callee = unwrapExpression(node.callee);
@@ -210,6 +252,16 @@ export const boundedDecompress: RuleModule = {
             context.report({ node, messageId: "unboundedNodeStream", data: { method: fnName } });
           }
           return;
+        }
+
+        if (connectTracker.hasImport()) {
+          const connectServer = resolveConnectServer(node, connectTracker, context);
+          if (connectServer !== undefined) {
+            if (!checkOptionsArg(context, connectServer.options, "readMaxBytes")) {
+              context.report({ node, messageId: "unboundedConnectServer", data: { method: connectServer.name } });
+            }
+            return;
+          }
         }
 
         const fflateCall = fflateTracker.resolveCall(node, context);

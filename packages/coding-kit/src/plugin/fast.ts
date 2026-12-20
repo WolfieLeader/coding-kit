@@ -32,7 +32,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "no-invisible-characters": (text) => hasNonAscii(text) || text.includes("\\u"),
   "no-confusable-identifiers": (text) => hasNonAscii(text) || text.includes("\\u"),
   "no-local-date-string": (text) => hasAnyOrUnicodeEscape(text, ["Date"]),
-  "require-fetch-deadline": (text) => hasAnyOrUnicodeEscape(text, ["fetch", "upstash"]),
+  "require-fetch-deadline": (text) => hasAnyOrUnicodeEscape(text, ["fetch", "upstash", "connectrpc"]),
   "fetch-body-consumed": (text) => hasAnyOrUnicodeEscape(text, ["fetch"]),
   "no-dynamic-regexp": (text) => hasAnyOrUnicodeEscape(text, ["RegExp"]),
   "safe-redirect": (text) => hasAnyOrUnicodeEscape(text, ["redirect", "Redirect", "location", "Location", "href"]),
@@ -92,6 +92,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "Unzip",
       "unzlib",
       "Unzlib",
+      "connectrpc",
     ]),
   "no-weak-crypto": (text) =>
     hasAnyOrUnicodeEscape(text, [

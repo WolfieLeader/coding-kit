@@ -269,6 +269,14 @@ export const picks: readonly PickSpec[] = [
     imports: ["axios", "node-fetch", "got", "request", "superagent", "ky", "undici", "cross-fetch", "isomorphic-fetch"],
   },
   {
+    id: "rpc",
+    job: "Calling and serving gRPC",
+    use: "`@connectrpc/connect` with code from `protoc-gen-es`: `createGrpcTransport` and `connectNodeAdapter` from `@connectrpc/connect-node`",
+    why: "A `@grpc/grpc-js` call without its own `deadline` waits forever, and `@grpc/proto-loader` types messages only at run time; a Connect transport takes one `defaultTimeoutMs`, and Connect speaks gRPC, gRPC-Web and the Connect protocol. The unscoped `grpc` package is deprecated.",
+    packages: ["@grpc/grpc-js", "@grpc/proto-loader", "grpc"],
+    imports: ["@grpc/grpc-js", "@grpc/proto-loader", "grpc"],
+  },
+  {
     id: "test-runner",
     job: "Running tests",
     use: "Vitest",
