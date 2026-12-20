@@ -45,6 +45,7 @@ export default defineConfig({
       "knip",
       "tsrs",
       "zod",
+      "effect",
     ],
   },
 });

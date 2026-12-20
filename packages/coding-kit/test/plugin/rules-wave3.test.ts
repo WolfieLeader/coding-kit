@@ -609,6 +609,11 @@ describe("coreOnlyImports and additive import boundaries", () => {
     );
     // bunCompile includes bun, so a scope that lists only bunCompile keeps Bun's rules.
     expect(defineCodingKitConfig({ layers: ["bunCompile", "service"] })).toEqual(compiledCfg);
+
+    const schemaJit = /"name":"effect\/schema"[^}]*"importNames":\["SchemaJITCompiler"\]/u;
+    expect(JSON.stringify(workersCfg.rules?.["eslint/no-restricted-imports"])).toMatch(schemaJit);
+    expect(JSON.stringify(compiledCfg.rules?.["eslint/no-restricted-imports"])).toMatch(schemaJit);
+    expect(JSON.stringify(bunCfg.rules?.["eslint/no-restricted-imports"])).not.toMatch(schemaJit);
   });
 });
 

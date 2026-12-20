@@ -23,7 +23,7 @@
 - **79 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons (including `Buffer.compare`/`.equals`), dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/legacy-v0/append-only/clock/schema-export traps, raw SQL sinks, weak crypto, insecure cookies, sensitive output leaks (including raw URLs in logs), homoglyph identifiers, unconditional self-recursion, boolean sort comparators, identical branches, Zod 4.6 `.validate()` (classic + `zod/mini`) & schema naming, Hono v5 security/adapters, Effect v4 stale-v3 APIs, TanStack Start/Router/Query footguns, React leaked-zero renders, `<img>` CLS dimensions, E2E mocked-API traps, additive import boundaries (`domainPurity`/`coreOnlyImports`/`boundaries`), opt-in CRLF-safe readable spacing, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib/stream decompression, deep-module boundaries, Tailwind design-system rules, and more
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
 - **Composable monorepo layers & scopes** — mix runtimes (`node`, `bun`, `bunCompile`, `workers`, `browser`), UI (`react`, `tanstackStart`), Effect 4 (`effect`), and roles (`service`, `webApp`, `library`, `cli`) per package or via `scopes` + `paths` in one root config
-- **Prebuilt zod parsers** — `coding-kit zod-prebuild` writes zod's compiled parsers to a source file at build time, so they run without `new Function` on Cloudflare Workers and fast in `bun compile` executables
+- **Prebuilt zod parsers and Effect decoders** — `coding-kit zod-prebuild` and `coding-kit effect-prebuild` write compiled validators to a source file at build time, so they run without `new Function` on Cloudflare Workers and fast in `bun compile` executables
 - **Peer version ranges** — tracks the newest stable toolchain releases while letting you install only the optional tools you actually use
 - **Vendor-friendly** — use `"coding-kit/plugin"` directly or copy rules together with `src/plugin/ast.ts` into a local plugin
 
@@ -45,7 +45,7 @@ Add optional peers only for the layers you use:
 | **ReDoS-safe regexes** | `eslint-plugin-regexp` |
 | **Dead code** | `knip` |
 | **Prebuilt zod parsers** | `zod` 4.6.6+ |
-| **Effect** | `effect`, `@effect/tsgo` |
+| **Effect** | `effect` 4.2.1+, `@effect/tsgo` |
 
 ## Quick Start 🚀
 
@@ -148,7 +148,7 @@ Combine one layer per dimension — in monorepos, either declare per-app `scopes
 | Dimension | Layers | Purpose |
 | --- | --- | --- |
 | **Core** | `base` | Type-aware Oxlint, `denyWarnings: true`, unused-disable errors, core `coding-kit/*` rules, test-file overrides |
-| **Runtime** | `node`, `bun`, `bunCompile`, `workers`, `browser` | Runtime globals, `node:` protocol, Worker/DOM rules, no `z.compile()` or Drizzle `jit: true` where code built from strings throws or is interpreted (`workers`, `bunCompile`), generated-file ignores (`worker-configuration.d.ts`) |
+| **Runtime** | `node`, `bun`, `bunCompile`, `workers`, `browser` | Runtime globals, `node:` protocol, Worker/DOM rules, no `z.compile()`, Effect's `SchemaJITCompiler` or Drizzle `jit: true` where code built from strings throws or is interpreted (`workers`, `bunCompile`), generated-file ignores (`worker-configuration.d.ts`) |
 | **UI & Framework** | `react`, `tanstackStart` | React 19 + React Compiler, JSX a11y, TanStack Start/Router/Query picks & route-tree ignores |
 | **Style** | `effect` | Single TypeScript application style (Effect 4 core + `HttpClient`, paired with Zod 4, Drizzle, Hono, and TanStack Start) |
 | **Role** | `service`, `webApp`, `library`, `cli` | Console/logging discipline, backend SQL/env guards, library stability rules, Hono's default router in a `service` (no `hono/quick` or `hono/tiny`) |
@@ -350,6 +350,35 @@ const user = User.parse(body);
 - The default lint and format configs ignore `*.zod.gen.js` and `*.zod.gen.d.ts`.
 - Run it again after you change a schema or upgrade zod; the file records the zod version it was built with.
 
+## Prebuilt Effect decoders ⚡
+
+Effect's `SchemaJITCompiler` builds decoders with `new Function`, so Workers and a strict `bun compile` executable fall back to Effect's interpreter. `coding-kit effect-prebuild` writes the decoders Effect's `SchemaAOTCompiler` generates to a source file at build time, and the file installs them when it loads.
+
+| Decoding 100,000 records, `new Function` refused | Node 26 | `bun compile` |
+| --- | ---: | ---: |
+| Effect's interpreter | 24 ms | 21 ms |
+| Prebuilt by `coding-kit effect-prebuild` | 7.1 ms | 7.2 ms |
+
+```bash
+# Writes src/schemas.effect.gen.js and .d.ts from every schema src/schemas.ts exports
+pnpm exec coding-kit effect-prebuild src/schemas.ts --out src/schemas.effect.gen.js
+# In CI: exit 1 when the files no longer match the schemas or the installed effect
+pnpm exec coding-kit effect-prebuild src/schemas.ts --out src/schemas.effect.gen.js --check
+```
+
+Import the schemas from the generated file. It re-exports them unchanged, after installing their decoders for decoding, encoding, `Schema.is` and `make`:
+
+```typescript
+import { Schema } from "effect";
+import { User } from "./schemas.effect.gen.js";
+
+const decodeUser = Schema.decodeUnknownSync(User);
+```
+
+- Build parsers such as `Schema.decodeUnknownSync(User)` in modules that import from the generated file. A parser built before the file loads, such as one in the schemas module itself, keeps Effect's interpreter.
+- Effect marks `SchemaAOTCompiler` unstable. Run the command again after you change a schema or upgrade effect; the file records the effect version it was built with.
+- The default lint and format configs ignore `*.effect.gen.js` and `*.effect.gen.d.ts`, and the `workers` and `bunCompile` layers ban importing `SchemaJITCompiler`.
+
 ## Compiled Bun services 🥟
 
 The `bunCompile` layer is for programs built with `bun compile`. Three steps keep the build, the tests and production the same program:
@@ -367,7 +396,7 @@ The `bunCompile` layer is for programs built with `bun compile`. Three steps kee
 }
 ```
 
-`pnpm verify` runs both scripts. `bun check --aot` reports every error `bun compile` would, without building. Tests that import from `"vitest"` run unchanged under `bun test`. If you prebuild zod parsers, add the `zod-prebuild --check` command from the section above.
+`pnpm verify` runs both scripts. `bun check --aot` reports every error `bun compile` would, without building. Tests that import from `"vitest"` run unchanged under `bun test`. If you prebuild zod parsers or Effect decoders, add their `--check` commands from the sections above.
 
 | Copy | What it does |
 | --- | --- |
