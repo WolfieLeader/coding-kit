@@ -2,7 +2,7 @@
 
 All notable changes to the `kit-vet` Go module (`github.com/WolfieLeader/coding-kit/go/vet`) are documented in this file. A tag `go/vet/vX.Y.Z` releases the `## X.Y.Z` section.
 
-## Unreleased
+## 0.3.0
 
 ### Breaking
 - **New module path:** `github.com/WolfieLeader/coding-kit/go/vet`, moved from `kits/go/analyzers`. Install with `go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/kit-vet@<tag>`; tags are now `go/vet/vX.Y.Z`. The old path stops at v0.2.0.
