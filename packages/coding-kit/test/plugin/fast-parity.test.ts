@@ -130,6 +130,17 @@ describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
           'import { drizzle } from "drizzle-orm/bun-sqlite";\nexport const db = (client: unknown) => drizzle({ client, jit: true });\n',
       },
       {
+        name: "blocking-kdf.ts",
+        content: [
+          'import * as argon2 from "@node-rs/argon2";',
+          'import { pbkdf2Sync as derive } from "node:crypto";',
+          'export const a = (p: string) => derive(p, "s", 320000, 64, "sha512");',
+          "export const b = (p: string) => argon2.hashSync(p);",
+          'export const c = (p: string) => Bun.password.verifySync(p, "h");',
+          "",
+        ].join("\n"),
+      },
+      {
         name: "unicode-escape.ts",
         content: 'const d = new \\u0044ate("2026-06-15T10:30:00");\nexport { d };\n',
       },

@@ -96,7 +96,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 78 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 79 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
@@ -115,7 +115,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { Pool } from "pg";',
         'import { exec } from "node:child_process";',
         'import { gunzipSync } from "node:zlib";',
-        'import { createHash } from "node:crypto";',
+        'import { createHash, scryptSync } from "node:crypto";',
         'import { and, relations } from "drizzle-orm";',
         'import { pgTable } from "drizzle-orm/pg-core";',
         'import { notFound } from "@tanstack/react-router";',
@@ -159,6 +159,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  exec("ls");',
         "  gunzipSync(buf);",
         '  createHash("md5");',
+        '  scryptSync(url, "salt", 64);',
         '  setCookie(c, "sid", url);',
         "  [1, 2].sort((a, b) => a > b);",
         "  notFound();",
@@ -207,7 +208,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 78 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 79 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -215,7 +216,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { chmodSync } from "node:fs";',
         'import { execFileSync } from "node:child_process";',
         'import { gunzipSync } from "node:zlib";',
-        'import { createHash } from "node:crypto";',
+        'import { createHash, scrypt } from "node:crypto";',
         'import { and } from "drizzle-orm";',
         'import { pgTable, text } from "drizzle-orm/pg-core";',
         'import { notFound } from "@tanstack/react-router";',
@@ -239,6 +240,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  execFileSync("git", ["status"]);',
         "  gunzipSync(buf, { maxOutputLength: 1024 * 1024 });",
         '  createHash("sha256");',
+        '  scrypt(id, "salt", 64, () => {});',
         '  setCookie(c, "sid", id, { httpOnly: true, secure: true, sameSite: "Lax" });',
         "  const sorted = [3, 1].toSorted((a, b) => a - b);",
         "  const wrapped = Redacted.make(id);",

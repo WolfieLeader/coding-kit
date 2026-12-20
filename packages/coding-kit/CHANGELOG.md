@@ -18,6 +18,7 @@ All notable changes to `coding-kit` are documented in this file.
   - The `passwords` pick names `Bun.password` for Bun code.
 - **`drizzle-sql-traps`:** With `disallowJit` (on in `workers` and `bunCompile`), it flags `jit: true` in a `drizzle()` config. Workers refuse the row mappers it builds from strings, so Drizzle logs an error and falls back, and on Bun 1.5.0 a compiled executable ran all 6 measured queries 1.2x to 2.3x slower with it.
 - **`service` layer:** Bans `hono/quick` and `hono/tiny`. Hono's docs keep them for platforms that start the app on every request or have little memory; with 200 routes on Bun 1.5.0 a request took 23 µs and 4 µs against 0.8 µs with `hono`.
+- **`no-blocking-kdf`:** On in `service` with `node` or `bun`, outside test files. It flags `pbkdf2Sync`, `scryptSync`, `argon2Sync`, and the `hashSync` and `verifySync` of `@node-rs/argon2` and `Bun.password`, inside a function. With 4 logins at once at OWASP's settings, they stalled the event loop for 34 to 676 ms on Node 26 and Bun 1.5; their async forms stalled it for under 2 ms. Module-level calls, which run once at load, pass.
 - **Compiled Bun services (README):** The build flag, test and type-check scripts, Dockerfile and image smoke test for programs built with `bun compile`.
 
 ### Changed
