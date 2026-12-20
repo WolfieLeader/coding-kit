@@ -60,6 +60,8 @@ All notable changes to `coding-kit` are documented in this file.
 - **`passwords` pick:** `@node-rs/argon2` comes first, on Node and Bun. At OWASP's settings it ran 2.1x as fast as `Bun.password` and 1.6x as fast as Node's `crypto.argon2`, which returns raw bytes with no `verify`. The built-ins remain the choice where native add-ons are not allowed.
 
 ### Fixed
+- **`prefer-zod-validate` message:** It said `z.compile()` throws `EvalError` on Cloudflare Workers and under a strict CSP. zod 4.6.7 hands back the schema on its runtime parser there, so the call buys nothing; only `{ strict: true }` throws, with `ZodCompileUnsupportedError`. A test now runs `z.compile()` under `--disallow-code-generation-from-strings` and checks the message against what it does.
+- **The `sql` pick's advice:** It said to set the pool's TLS "on". In drizzle-orm 1.0.0-rc.6, `ssl: true` and `"require"` encrypt without checking the certificate (`rejectUnauthorized: false`), so the advice now names `ssl: "verify-full"`.
 - **`require-secure-cookie-flags`:** No longer flags Effect's `Cookies.setCookie(cookies, cookie)` and `setAllCookie`. They store a finished `Cookie`, whose flags were checked where `makeCookie` built it.
 - **Slow regexes in the kit's own rules:** 18 regexes in 13 files could take quadratic time on crafted text in the code being linted. On `"SET a ="` followed by 4,000 spaces, a `no-raw-sql-sinks` regex took 12 s, growing with the cube of the length; it now takes 0.2 ms on 40,000. Three others took 640 to 760 ms on 40,000 characters and now take 0.2 ms. The kit now lints itself with `eslint-plugin-regexp`.
 

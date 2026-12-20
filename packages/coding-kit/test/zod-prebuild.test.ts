@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
+import { codingKitRules } from "../src/plugin/index.ts";
 import { prebuildZodParsers } from "../src/zod/prebuild.ts";
 import * as schemas from "./fixtures/zod-prebuild/schemas.ts";
 import * as prebuilt from "./fixtures/zod-prebuild/schemas.zod.gen.js";
@@ -338,5 +339,29 @@ describe("coding-kit zod-prebuild", () => {
     const bad = run(["zod-prebuild", path.join(fixtureDir, "schemas.ts"), "--out", path.join(os.tmpdir(), "x.js")]);
     expect(bad.code).toBe(2);
     expect(bad.output).toContain(".zod.gen.js");
+  });
+});
+
+describe("why disallowCompile points to prebuilt parsers", () => {
+  it("z.compile() hands back the same schema where code generation is refused, and prefer-zod-validate says so", () => {
+    // `--disallow-code-generation-from-strings` refuses `new Function` the way Workers and a strict CSP do.
+    const probe = [
+      'import * as z from "zod";',
+      "const schema = z.object({ id: z.string() });",
+      'let strict = "no throw";',
+      "try { z.compile(schema, { strict: true }); } catch (error) { strict = error.constructor.name; }",
+      "console.log(JSON.stringify({ same: z.compile(schema) === schema, strict }));",
+    ].join("\n");
+    const output = execFileSync(
+      process.execPath,
+      ["--disallow-code-generation-from-strings", "--input-type=module", "-e", probe],
+      { cwd: path.resolve(import.meta.dirname, ".."), encoding: "utf8" },
+    );
+    expect(JSON.parse(output)).toEqual({ same: true, strict: "ZodCompileUnsupportedError" });
+
+    const message = codingKitRules["prefer-zod-validate"]?.meta.messages?.["disallowCompile"] ?? "";
+    expect(message).toContain("hands back the schema on its runtime parser");
+    expect(message).toContain("ZodCompileUnsupportedError");
+    expect(message).not.toContain("EvalError");
   });
 });
