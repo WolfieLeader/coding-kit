@@ -79,36 +79,30 @@
       "Read(~/.aws/cli/**)",
       "Edit(//**/.git/hooks/**)",
       "Edit(//**/.git/config)",
-      "Edit(//**/.git/agentic-kit/**)",
-      "mcp__gopls__go_vulncheck"
-    ]
-  },
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash|PowerShell|Read|Grep",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "go -C \"$CLAUDE_PROJECT_DIR/guard\" tool agent-guard --grep-skips-ignored",
-            "timeout": 10,
-            "onFailure": "block"
-          }
-        ]
-      }
+      "mcp__gopls__go_vulncheck",
+      "Bash(git * --no-verify*)",
+      "Bash(git -c core.hooksPath*)",
+      "Bash(gh pr merge *--admin*)"
     ],
-    "PreSkillShellCommand": [
-      {
-        "matcher": "Bash|PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "go -C \"$CLAUDE_PROJECT_DIR/guard\" tool agent-guard --grep-skips-ignored",
-            "timeout": 10,
-            "onFailure": "block"
-          }
-        ]
-      }
+    "ask": [
+      "Bash(git reset --hard*)",
+      "Bash(git clean -f*)",
+      "Bash(git stash drop*)",
+      "Bash(git stash clear*)",
+      "Bash(git worktree remove --force *)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git branch -D *)",
+      "Bash(git config *core.hooksPath*)",
+      "Bash(gh pr merge *)",
+      "Bash(gh repo delete *)",
+      "Bash(terraform apply*)",
+      "Bash(terraform destroy*)",
+      "Bash(kubectl apply *)",
+      "Bash(kubectl delete *)",
+      "Bash(helm install *)",
+      "Bash(helm upgrade *)",
+      "Bash(helm uninstall *)"
     ]
   }
 }
