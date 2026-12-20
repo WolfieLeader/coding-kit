@@ -33,6 +33,13 @@ const SECRET_KEYS = new Set([
   "totp",
 ]);
 const NON_TEXT_SCHEMAS = new Set(["Boolean", "Number", "BigInt", "Date", "DateTimeUtc"]);
+// `@effect/ui-devtools` 4.2.1 modules whose Layers run the inspector, its MCP server or its log socket.
+const DEVTOOLS_SOURCE = /^@effect\/ui-devtools(?:\/|$)/;
+const DEVTOOLS_MODULES = new Set(["DevTools", "DevToolsServer", "DevToolsHeadless"]);
+const DEVTOOLS_LAYERS = new Set(["layer", "layerWebSocket"]);
+// A development flag in a condition (Vite's `import.meta.env.DEV`, `NODE_ENV`, an `isDev` name), or a dev-only entry.
+const DEV_FLAG = /\bimport\.meta\.env\.DEV\b|\bNODE_ENV\b|\bisDev(?:elopment)?\b/;
+const DEV_ENTRY_FILE = /\.dev\.[cm]?[jt]sx?$/;
 const CAMEL_BOUNDARY = /([a-z\d])([A-Z])/g;
 const WORD_SEPARATORS = /[\s_-]+/;
 
@@ -54,6 +61,31 @@ function keepsSecretOutOfState(value: AstNode): boolean {
   return redacted;
 }
 
+function devtoolsModuleLocals(node: AstNode, source: string, out: Set<string>): void {
+  const module = source.split("/").at(-1) ?? "";
+  for (const spec of node.specifiers ?? []) {
+    const local = getIdentifierName(spec.local);
+    if (local === undefined) continue;
+    const imported = spec.type === "ImportSpecifier" ? getPropertyName(spec.imported) : module;
+    if (imported !== undefined && DEVTOOLS_MODULES.has(imported)) out.add(local);
+  }
+}
+
+/** True when a development flag chooses this call, or the file is a development-only entry. */
+function isDevelopmentOnly(node: AstNode, context: RuleContext): boolean {
+  if (DEV_ENTRY_FILE.test(context.filename ?? "")) return true;
+  for (let current = node.parent; current !== null && current !== undefined; current = current.parent) {
+    const condition =
+      current.type === "ConditionalExpression" || current.type === "IfStatement"
+        ? current.test
+        : current.type === "LogicalExpression"
+          ? current.left
+          : undefined;
+    if (isAstNode(condition) && DEV_FLAG.test(context.sourceCode.getText(condition))) return true;
+  }
+  return false;
+}
+
 function staticName(node: AstNode | null | undefined, context: RuleContext): string | undefined {
   return getStringValue(resolveConstExpr(node, context));
 }
@@ -63,7 +95,7 @@ export const effectUiSecurity: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Enforce Effect UI safety: no raw-HTML properties, inline event attributes or script and style elements built from strings, and secret fields kept as `Schema.Redacted`.",
+        "Enforce Effect UI safety: no raw-HTML properties, inline event attributes or script and style elements built from strings, secret fields kept as `Schema.Redacted`, and DevTools only in development.",
     },
     messages: {
       rawHtml:
@@ -74,11 +106,15 @@ export const effectUiSecurity: RuleModule = {
         '`h.el("{{name}}", …)` writes its text as an inline {{name}} with no escaping. Ship code and CSS as files, and set head entries through the component\'s `head` with `HtmlHead`.',
       secretNotRedacted:
         "`{{name}}` holds a secret, and Effect UI ships Model, props and message fields to the browser in the server-rendered state and restores them on back and forward. Use `Schema.Redacted(…)`.",
+      devtoolsInProduction:
+        "`{{name}}(…)` runs the Effect UI DevTools in production: an inspector for every visitor, page tools that read the app's state, and with `dispatch` on, tools that send it messages. Choose it with a development flag (`import.meta.env.DEV ? DevTools.layer() : Layer.empty`) or provide it from a development-only entry such as `main.dev.ts`.",
     },
     schema: [],
   },
   create(context) {
     let importsEffectUi = false;
+    // Local names bound to a DevTools module.
+    const devtools = new Set<string>();
 
     const checkObjectKeys = (object: AstNode | undefined, checkEvents: boolean): void => {
       if (object?.type !== "ObjectExpression") return;
@@ -94,16 +130,28 @@ export const effectUiSecurity: RuleModule = {
       }
     };
 
+    // True when the call is a DevTools Layer, reported unless development only.
+    const reportDevtoolsLayer = (node: AstNode, callee: AstNode, method: string | undefined): boolean => {
+      const host = getIdentifierName(unwrapExpression(callee.object));
+      if (host === undefined || !devtools.has(host) || !DEVTOOLS_LAYERS.has(method ?? "")) return false;
+      if (!isDevelopmentOnly(node, context)) {
+        context.report({ node, messageId: "devtoolsInProduction", data: { name: `${host}.${method ?? ""}` } });
+      }
+      return true;
+    };
+
     return {
       ImportDeclaration(node) {
         const source = getStringValue(node.source);
         if (source !== undefined && EFFECT_UI_SOURCE.test(source)) importsEffectUi = true;
+        if (source !== undefined && DEVTOOLS_SOURCE.test(source)) devtoolsModuleLocals(node, source, devtools);
       },
       CallExpression(node) {
-        if (!importsEffectUi) return;
         const callee = unwrapExpression(node.callee);
         if (callee?.type !== "MemberExpression") return;
         const method = getMemberPropertyName(callee);
+        if (reportDevtoolsLayer(node, callee, method)) return;
+        if (!importsEffectUi) return;
         const first = node.arguments?.[0];
 
         if (method === "prop" || method === "attr") {

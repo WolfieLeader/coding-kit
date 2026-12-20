@@ -184,6 +184,12 @@ Deep imports count: `effect/Schema` is banned wherever `Schema` from `"effect"` 
 
 Beyond the bans, each server and frontend brings its own security rule: `hono-security-and-rpc` for Hono, `effect-server-security` for Effect's HTTP server (CORS credentials, per-request web handlers, Bun idle timeout) and `effect-ui-security` for Effect UI (raw HTML, inline event attributes, unredacted secrets in server-rendered state). A full Effect stack, `effect-ui` in the browser and `effect-server` behind it, gets both, as in the monorepo below.
 
+Effect UI is a frontend library, in public preview, that also renders on the server: `HtmlServerVite.plugin` renders pages in `vite dev`, prerenders static routes and can emit a production web handler on `HttpRouter`. A package that serves those pages runs in both places, so it takes both keys:
+
+```typescript
+{ runtime: ["node", "browser"], style: "effect", frontend: "effect-ui", server: "effect-server" }
+```
+
 ### Monorepos
 
 List each package under `packages`, keyed by its folder relative to the config. Each file belongs to its nearest package, so a nested package wins over the one around it. The root's own keys cover only the files outside every package. Packages inherit `style` and `schema` from the root, and never `runtime`; a package that sets its own `style` gets that style's default `schema`. Root `rules` apply to every file and may only add rules the kit does not set; root `overrides` apply where their globs match.
@@ -288,7 +294,7 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/drizzle-no-legacy-v0-api` | Backend | Flag removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`) |
 | `coding-kit/hono-security-and-rpc` | Backend (prod) | Block `cors({ origin: "*", credentials: true })`, `onError` missing `HTTPException`, validators whose default 400 echoes the request (`sValidator`, `vValidator`, `arktypeValidator`, `hono-openapi`'s `validator`) without a hook, and removed Hono v4 adapters |
 | `coding-kit/effect-server-security` | Backend (prod) | Block Effect `cors` with `credentials: true` and any origin, `toWebHandler` built inside `fetch` (Layers rebuilt per request), and `BunHttpServer` without `idleTimeout` (Effect sets 0) |
-| `coding-kit/effect-ui-security` | Effect UI (prod) | Block `innerHTML`/`outerHTML`/`srcdoc` through `.prop`/`.props`/`.attr`/`.attrs`, inline `on*` attributes, `h.el("script" \| "style")`, and password, token and key fields in `Schema.Struct` that are not `Schema.Redacted` |
+| `coding-kit/effect-ui-security` | Effect UI (prod) | Block `innerHTML`/`outerHTML`/`srcdoc` through `.prop`/`.props`/`.attr`/`.attrs`, inline `on*` attributes, `h.el("script" \| "style")`, password, token and key fields in `Schema.Struct` that are not `Schema.Redacted`, and `@effect/ui-devtools` Layers outside a development flag or a `*.dev.*` entry |
 | `coding-kit/effect-no-legacy-v3` | Always (Effect files) | Flag `ServiceMap.Service`, `Context.Tag`, `Effect.Tag`, `Cause.failureOption`, and `Effect.catchAll` in Effect v4 |
 | `coding-kit/no-redacted-value` | Opt-in (Effect) | Restrict `Redacted.value()` / `makeEquivalence()` to configured `allowPaths` adapters |
 | `coding-kit/no-append-only-writes` | Opt-in (Drizzle) | Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables |

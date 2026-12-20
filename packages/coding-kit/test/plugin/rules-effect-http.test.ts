@@ -204,3 +204,31 @@ tester.run("require-secure-cookie-flags", getRule("require-secure-cookie-flags")
     },
   ],
 });
+
+const DEVTOOLS = 'import { DevTools } from "@effect/ui-devtools";\nimport { Layer } from "effect";\n';
+
+// Effect's DevTools docs: provide `DevTools.layer` only in development, by flag or from a dev-only entry.
+tester.run("effect-ui-security", getRule("effect-ui-security"), {
+  valid: [
+    `${DEVTOOLS}export const Tools = import.meta.env.DEV ? DevTools.layer({ position: "BottomRight" }) : Layer.empty;`,
+    `${DEVTOOLS}export const Tools = process.env.NODE_ENV === "production" ? Layer.empty : DevTools.layer();`,
+    `${DEVTOOLS}let tools = Layer.empty;\nif (import.meta.env.DEV) tools = DevTools.layer();`,
+    { code: `${DEVTOOLS}export const Tools = DevTools.layer();`, filename: "src/main.dev.ts" },
+    // Another library's DevTools.
+    'import { DevTools } from "./debug.ts";\nexport const Tools = DevTools.layer();',
+  ],
+  invalid: [
+    {
+      code: `${DEVTOOLS}export const Main = App.pipe(Layer.provide(DevTools.layer({ position: "BottomRight" })));`,
+      errors: [{ messageId: "devtoolsInProduction", data: { name: "DevTools.layer" } }],
+    },
+    {
+      code: 'import { DevToolsServer } from "@effect/ui-devtools/node";\nexport const Server = DevToolsServer.layer({ dispatch: true });',
+      errors: [{ messageId: "devtoolsInProduction", data: { name: "DevToolsServer.layer" } }],
+    },
+    {
+      code: 'import * as Headless from "@effect/ui-devtools/DevToolsHeadless";\nexport const Logs = Headless.layerWebSocket();',
+      errors: [{ messageId: "devtoolsInProduction", data: { name: "Headless.layerWebSocket" } }],
+    },
+  ],
+});
