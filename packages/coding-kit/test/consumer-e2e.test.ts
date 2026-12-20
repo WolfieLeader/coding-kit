@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { smokeTarball } from "../../../scripts/smoke-tarball.ts";
 import { checkEffectiveConfig } from "../src/oxlint/effective-config.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -294,6 +295,10 @@ describe("end-to-end consumer monorepo proof", () => {
     if (root.length > 0) {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("passes the release workflow's smoke check on the packed tarball", async () => {
+    await expect(smokeTarball(join(root, "node_modules", "coding-kit"))).resolves.toBeGreaterThanOrEqual(70);
   });
 
   it("passes clean API files and lifts env-only-in-config via override()", () => {

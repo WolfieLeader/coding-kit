@@ -68,16 +68,7 @@ jobs:
           tarball=$(find "$RUNNER_TEMP/pack" -maxdepth 1 -name '*.tgz' -print -quit)
           mkdir -p "$RUNNER_TEMP/smoke/node_modules/coding-kit"
           tar -xzf "$tarball" --strip-components=1 -C "$RUNNER_TEMP/smoke/node_modules/coding-kit"
-          node --input-type=module -e '
-            const root = await import(process.env.RUNNER_TEMP + "/smoke/node_modules/coding-kit/dist/index.mjs");
-            const plugin = await import(process.env.RUNNER_TEMP + "/smoke/node_modules/coding-kit/dist/plugin/index.mjs");
-            const cfg = root.defineCodingKitConfig({ layers: ["node", "effect", "service"] });
-            const ruleCount = Object.keys(plugin.codingKitPlugin.rules).length;
-            if (!cfg.settings?.["coding-kit"]?.managed || ruleCount < 70) {
-              throw new Error("Smoke check failed on packed tarball: rules=" + ruleCount);
-            }
-            console.log("ok: packed release tarball verified (" + ruleCount + " plugin rules)");
-          '
+          node scripts/smoke-tarball.ts "$RUNNER_TEMP/smoke/node_modules/coding-kit"
       - name: Upload packed tarball
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
