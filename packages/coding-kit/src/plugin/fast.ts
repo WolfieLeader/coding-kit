@@ -166,6 +166,12 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "timers/promises",
       "scheduler",
       "sleep",
+      "isVisible",
+      "isHidden",
+      "isEnabled",
+      "isDisabled",
+      "isChecked",
+      "isEditable",
     ]),
 };
 
