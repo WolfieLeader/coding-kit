@@ -4,6 +4,12 @@ import type * as schemas from "./schemas.ts";
 declare const $Even: typeof schemas.Even;
 declare const $Event: typeof schemas.Event;
 declare const $Named: typeof schemas.Named;
+declare const $Ok: typeof schemas.Ok;
+declare const $Paged: typeof schemas.Paged;
+declare const $Pending: typeof schemas.Pending;
+declare const $Profile: typeof schemas.Profile;
+declare const $ProfilePatch: typeof schemas.ProfilePatch;
+declare const $Tagged: typeof schemas.Tagged;
 declare const $Tree: typeof schemas.Tree;
 declare const $User: typeof schemas.User;
 declare const $Users: typeof schemas.Users;
@@ -12,6 +18,12 @@ export {
   $Even as Even,
   $Event as Event,
   $Named as Named,
+  $Ok as Ok,
+  $Paged as Paged,
+  $Pending as Pending,
+  $Profile as Profile,
+  $ProfilePatch as ProfilePatch,
+  $Tagged as Tagged,
   $Tree as Tree,
   $User as User,
   $Users as Users,

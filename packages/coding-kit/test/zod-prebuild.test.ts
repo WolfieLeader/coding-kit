@@ -52,8 +52,17 @@ function candidate(next: () => number, depth = 0): unknown {
       () => pick([null, true, false, 1n]),
       () => undefined,
     ])();
-  const user = (): Record<string, unknown> => {
-    const valid: Record<string, unknown> = {
+  const vary = (valid: Record<string, unknown>): Record<string, unknown> => {
+    if (next() < 0.5) {
+      const key = pick(Object.keys(valid));
+      valid[key] = next() < 0.2 ? candidate(next, depth + 1) : scalar();
+    }
+    if (next() < 0.1) delete valid[pick(Object.keys(valid))];
+    if (next() < 0.1) valid["extra"] = scalar();
+    return valid;
+  };
+  const user = (): Record<string, unknown> =>
+    vary({
       name: pick(["Ada", "A", "😀".repeat(100)]),
       email: pick(["ada@example.com", "a.b@c.io"]),
       age: pick([0, 36, 150]),
@@ -63,20 +72,23 @@ function candidate(next: () => number, depth = 0): unknown {
       website: next() < 0.5 ? undefined : pick(["https://example.com", "mailto:ada@example.com"]),
       tags: pick([[], ["x"], Array.from({ length: 10 }, () => "tag")]),
       address: pick([null, { city: "Paris", zip: "75001" }]),
-    };
-    if (next() < 0.5) {
-      const key = pick(Object.keys(valid));
-      valid[key] = next() < 0.2 ? candidate(next, depth + 1) : scalar();
-    }
-    if (next() < 0.1) delete valid[pick(Object.keys(valid))];
-    if (next() < 0.1) valid["extra"] = scalar();
-    return valid;
-  };
+    });
+  const profile = (): Record<string, unknown> =>
+    vary({
+      nickname: pick([" Ada ", "ADA", "ab", " a ", "", "😀😀"]),
+      visits: pick([0, 3, "3", " 7 ", "-1", "x", "", 1.5, null, true]),
+      theme: next() < 0.2 ? undefined : pick(["light", "dark", "blue", 1]),
+      color: pick(["#fff", "fff", "#", 1]),
+      since: pick([new Date(0), new Date(Number.NaN), "2020-01-01", 0]),
+    });
   if (depth > 2) return scalar();
   return pick<() => unknown>([
     scalar,
     user,
     user,
+    profile,
+    profile,
+    () => ({ profile: profile() }),
     () => Array.from({ length: Math.floor(next() * 4) }, user),
     () => (next() < 0.5 ? { kind: "click", x: scalar(), y: 2 } : { kind: pick(["key", "scroll"]), key: scalar() }),
     () => [candidate(next, depth + 1)],
@@ -97,50 +109,168 @@ describe("prebuildZodParsers", () => {
     expect(result.dts).toBe(fs.readFileSync(path.join(fixtureDir, "schemas.zod.gen.d.ts"), "utf8"));
   });
 
-  it("prebuilds the plain schemas and keeps zod's parser for a callback or a cycle", () => {
-    expect(result.built).toEqual(["Event", "Named", "User", "Users"]);
+  it("prebuilds schemas with callbacks and keeps zod's parser for a function zod builds or a cycle", () => {
+    expect(result.built).toEqual([
+      "Even",
+      "Event",
+      "Named",
+      "Ok",
+      "Pending",
+      "Profile",
+      "ProfilePatch",
+      "Tagged",
+      "User",
+      "Users",
+    ]);
     expect(result.skipped).toEqual([
-      { name: "Even", reason: expect.stringContaining("refine") },
+      { name: "Paged", reason: expect.stringContaining(".default()") },
       { name: "Tree", reason: expect.stringContaining("reference cycle") },
     ]);
-    expect(prebuilt.Even).toBe(schemas.Even);
+    expect(prebuilt.Paged).toBe(schemas.Paged);
     expect(prebuilt.Tree).toBe(schemas.Tree);
-    expect(Object.keys(prebuilt).sort()).toEqual(["Even", "Event", "Named", "Tree", "User", "Users"]);
+    expect(Object.keys(prebuilt).sort()).toEqual([
+      "Even",
+      "Event",
+      "Named",
+      "Ok",
+      "Paged",
+      "Pending",
+      "Profile",
+      "ProfilePatch",
+      "Tagged",
+      "Tree",
+      "User",
+      "Users",
+    ]);
     expect(result.js).not.toMatch(/new Function|\bFunction\(|\beval\(/);
   });
 
   it("gives the same result as zod on 5,000 seeded inputs, through the fast path and through safeParse", () => {
-    const pairs = [
-      [prebuilt.User, schemas.User],
-      [prebuilt.Users, schemas.Users],
-      [prebuilt.Event, schemas.Event],
-      [prebuilt.Named, schemas.Named],
-    ] as const;
-    let fastAccepted = 0;
+    const pairs = {
+      User: [prebuilt.User, schemas.User],
+      Users: [prebuilt.Users, schemas.Users],
+      Event: [prebuilt.Event, schemas.Event],
+      Named: [prebuilt.Named, schemas.Named],
+      Profile: [prebuilt.Profile, schemas.Profile],
+      ProfilePatch: [prebuilt.ProfilePatch, schemas.ProfilePatch],
+      Tagged: [prebuilt.Tagged, schemas.Tagged],
+      Even: [prebuilt.Even, schemas.Even],
+    } as const;
+    const accepted = new Map<string, number>(Object.keys(pairs).map((name) => [name, 0]));
     for (let seed = 1; seed <= 5000; seed++) {
       const input = candidate(mulberry32(seed));
-      for (const [fast, original] of pairs) {
+      for (const [name, [fast, original]] of Object.entries(pairs)) {
         const expected = original.safeParse(input);
         const actual = fast.safeParse(input);
         expect(actual, `seed ${String(seed)}`).toEqual(expected);
         const out = fastPath(fast)(input);
         if (out === z.INVALID) continue;
-        fastAccepted++;
+        accepted.set(name, (accepted.get(name) ?? 0) + 1);
         expect(expected.success, `seed ${String(seed)}: fast path accepted what zod rejects`).toBe(true);
         expect(out, `seed ${String(seed)}`).toEqual(expected.data);
       }
     }
-    expect(fastAccepted).toBeGreaterThan(1000);
+    // Every schema's fast path accepts enough inputs for the comparison to mean something.
+    for (const [name, count] of accepted) expect(count, name).toBeGreaterThan(20);
   });
 
-  it("keeps zod's parser for a RegExp subclass, whose own test() a copy would lose", () => {
-    class Exact extends RegExp {
-      override test(text: string): boolean {
-        return text === "ok";
-      }
-    }
-    const subclass = prebuildZodParsers({ Ok: z.string().regex(new Exact("^$")) }, { schemasImport: "./s.ts" });
-    expect(subclass.skipped).toEqual([{ name: "Ok", reason: expect.stringContaining("Exact") }]);
+  it("runs none of the schemas module's getters, so a throwing .default() or z.lazy() callback keeps one schema", () => {
+    let defaults = 0;
+    const run = prebuildZodParsers(
+      {
+        Plain: z.object({ id: z.string().refine((id) => id.length > 1) }),
+        Port: z.object({
+          port: z.number().default(() => {
+            defaults++;
+            throw new Error("PORT is not set");
+          }),
+        }),
+        Late: z.object({
+          value: z.lazy(() => {
+            throw new Error("not registered yet");
+          }),
+        }),
+      },
+      { schemasImport: "./s.ts" },
+    );
+    expect(run.built).toEqual(["Plain"]);
+    expect(run.skipped.map((skip) => skip.name)).toEqual(["Late", "Port"]);
+    expect(defaults).toBe(0);
+  });
+
+  it("ends on a z.lazy() that builds a new schema on every call", () => {
+    const node = (): z.ZodType => z.object({ children: z.array(z.lazy(node)) });
+    const run = prebuildZodParsers({ Node: node() }, { schemasImport: "./s.ts" });
+    expect(run.skipped).toEqual([{ name: "Node", reason: expect.stringContaining("reference cycle") }]);
+  });
+
+  it("writes the same file after something read and parsed with the schemas", () => {
+    const fresh = {
+      Named: z.object({
+        name: z
+          .string()
+          .trim()
+          .refine((name) => name.length > 0),
+      }),
+    };
+    const before = prebuildZodParsers(fresh, { schemasImport: "./s.ts" }).js;
+    expect(Object.keys(fresh.Named.shape)).toEqual(["name"]);
+    expect(fresh.Named.parse({ name: " Ada " })).toEqual({ name: "Ada" });
+    expect(prebuildZodParsers(fresh, { schemasImport: "./s.ts" }).js).toBe(before);
+  });
+
+  it("calls a RegExp subclass's own test(), which a copy would lose", () => {
+    expect(fastPath(prebuilt.Ok)("ok")).toBe("ok");
+    expect(fastPath(prebuilt.Ok)("")).toBe(z.INVALID);
+    expect(prebuilt.Ok.safeParse("").success).toBe(false);
+  });
+
+  it("throws for a check that hands back a promise, as zod does", () => {
+    expect(() => schemas.Pending.parse(2)).toThrow(z.core.$ZodAsyncError);
+    expect(() => fastPath(prebuilt.Pending)(2)).toThrow(z.core.$ZodAsyncError);
+  });
+
+  it("prebuilds every schema whose functions the schema holds, and keeps the ones zod builds while compiling", () => {
+    const field = (schema: z.ZodType): z.ZodType => z.object({ id: z.string(), field: schema });
+    const features = prebuildZodParsers(
+      {
+        refine: field(z.number().refine((n) => n > 0)),
+        custom: field(z.custom<string>((value) => typeof value === "string")),
+        instance: field(z.instanceof(Date)),
+        trim: field(z.string().trim().toLowerCase()),
+        overwrite: field(z.string().overwrite((text) => text.slice(1))),
+        coerce: field(z.coerce.number()),
+        catchValue: field(z.number().catch(0)),
+        lazy: field(z.lazy(() => z.string())),
+        unionRefine: field(z.union([z.string().refine((text) => text.length > 1), z.number()])),
+        defaultValue: field(z.number().default(1)),
+        prefault: field(z.number().prefault(1)),
+        transform: field(z.string().transform((text) => text.length)),
+        preprocess: field(z.preprocess(String, z.string())),
+        superRefine: field(z.number().superRefine(() => undefined)),
+        stringbool: field(z.stringbool()),
+      },
+      { schemasImport: "./s.ts" },
+    );
+    expect(features.built).toEqual([
+      "catchValue",
+      "coerce",
+      "custom",
+      "instance",
+      "lazy",
+      "overwrite",
+      "refine",
+      "trim",
+      "unionRefine",
+    ]);
+    expect(features.skipped.map((skip) => skip.name)).toEqual([
+      "defaultValue",
+      "prefault",
+      "preprocess",
+      "stringbool",
+      "superRefine",
+      "transform",
+    ]);
   });
 
   it("prebuilds schemas that use zod's own helper functions", () => {
