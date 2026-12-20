@@ -1,6 +1,6 @@
 # Bun atlas
 
-Bun 1.5's built-in toolchain: `bun check`, `bun lint`, `bun fmt`, `bun test`, `bun install` and `bun compile`. For each: what it ports, which upstream release it follows, how it differs from that tool, and how it ran on this repository's own TypeScript package.
+Bun 1.5's built-in toolchain: `bun check`, `bun lint`, `bun fmt`, `bun test`, `bun install` and `bun compile`. For each: what it ports, which upstream release it follows, how it differs from that tool, and how it ran on this repository's own TypeScript package. Also the practices Bun's own docs and lint rules state, above all for ahead-of-time compilation.
 
 ## Snapshot
 
@@ -23,6 +23,8 @@ Bun 1.5's built-in toolchain: `bun check`, `bun lint`, `bun fmt`, `bun test`, `b
 | 1.8x, 2.0x, 1.8x | Mean wall-time speed-up of `bun lint`, `bun fmt` and `bun check` over oxlint, oxfmt and tsrs on the package. |
 | 2.0x | Mean wall-time slow-down of `bun test` against Vitest on the same 9 files. |
 | 0 | Options in Bun's docs that match pnpm's `trustPolicy`, `blockExoticSubdeps`, `strictDepBuilds` or `minimumReleaseAgeStrict`. |
+| 29 | Rules in Bun's own `bun` lint plugin, all off by default. 7 of them overlap a coding-kit rule or pick ([practices.md](practices.md#buns-bun-lint-plugin)). |
+| 15 | Slow patterns, with Bun's fix, from the compiler's `--explain` and types pages ([practices.md](practices.md#code-that-compiles-well)). |
 
 ## Files
 
@@ -30,6 +32,7 @@ Bun 1.5's built-in toolchain: `bun check`, `bun lint`, `bun fmt`, `bun test`, `b
 | --- | --- |
 | [toolchain.md](toolchain.md) | `bun check`, `bun lint`, `bun fmt`, `bun test` and `bun install`: the upstream each follows, configs read, documented differences, exit codes, flags that mean something else, and Bun's own benchmark claims. |
 | [compile.md](compile.md) | `bun compile`: its experimental status, what changes against `bun run`, packages that don't work, what it doesn't support, the numbers Bun states, and the runtime's breaking changes in 1.5. |
+| [practices.md](practices.md) | What Bun's docs and lint rules tell you to do: when to compile ahead of time, code that compiles well, hardening, startup and size, testing compiled code, libraries, containers, the server, the recommended tsconfig, and the `bun` lint plugin, each with the closest coding-kit rule. |
 | [measurements.md](measurements.md) | Bun 1.5.0 against oxlint, oxfmt, tsrs and Vitest on `packages/coding-kit`: timings, rule support, custom-rule parity, format output, type errors and test results, with the commands to repeat them. |
 
 ## Method
