@@ -232,6 +232,16 @@ type WithRaw struct {
 	Rest jsontext.Value `json:",embed"`
 }
 
+type Outer struct {
+	ID int `json:"id"`
+	WithExtra
+}
+
+type FoldExtra struct {
+	Admin bool           `json:"admin,case:ignore"`
+	Extra map[string]any `json:",embed"`
+}
+
 type Flags struct {
 	Admin bool `json:"admin,case:ignore"`
 }
@@ -256,6 +266,14 @@ func TestShapes(t *testing.T) {
 		{"map fallback", parse[WithExtra](v), `{"name":"a"}`, ""},
 		{"map fallback missing", parse[WithExtra](v), `{}`, "/name required"},
 		{"raw fallback", parse[WithRaw](v), `{"name":"a"}`, ""},
+		{"map fallback unknown", parse[WithExtra](v), `{"name":"a","role":"root"}`, "(body) unknown_key"},
+		{"raw fallback unknown", parse[WithRaw](v), `{"name":"a","role":"root"}`, "(body) unknown_key"},
+		{"listed fallback unknown", parse[[]WithExtra](v), `[{"name":"a","role":"root"}]`, "/0 unknown_key"},
+		{"embedded fallback", parse[Outer](v), `{"id":1,"name":"a"}`, ""},
+		{"embedded fallback unknown", parse[Outer](v), `{"id":1,"name":"a","role":"root"}`, "(body) unknown_key"},
+		{"folded fallback", parse[FoldExtra](v), `{"ADMIN":true}`, ""},
+		{"null body pointer", parse[*Line](v), `null`, "(body) null"},
+		{"null body interface", parse[any](v), `null`, "(body) null"},
 		{"list", parse[[]Line](v), `[{"sku":"A","qty":1}]`, ""},
 		{"list rules", parse[[]Line](v), `[{"sku":"","qty":0}]`, "/0/sku min=1; /0/qty gte=1"},
 		{"list pointer", parse[*[]Line](v), `[{"sku":"A","qty":0}]`, "/0/qty gte=1"},

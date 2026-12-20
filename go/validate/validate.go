@@ -2,8 +2,9 @@
 // top of encoding/json/v2 and the application's own go-playground/validator.
 //
 // It adds what the two leave out:
-//   - The body is one JSON value, at most MaxBody bytes, sent as
-//     application/json, with no unknown or repeated keys.
+//   - The body is one JSON value other than null, at most MaxBody bytes,
+//     sent as application/json, with no unknown or repeated keys, even
+//     where T has an embed fallback.
 //   - Every field must be present unless it is a pointer or an interface, or
 //     is tagged omitzero or omitempty. Only those nillable fields accept null.
 //     Go cannot tell a missing key from a zero value: without this, a missing
@@ -117,7 +118,7 @@ func Parse[T any](v *validator.Validate, data []byte) (T, error) {
 	}
 
 	var issues []Issue
-	if tree == nil && !nillable(typ) {
+	if tree == nil {
 		issues = append(issues, Issue{Code: "null"})
 	}
 	presence(typ, tree, "", &issues)
@@ -195,6 +196,7 @@ type field struct {
 	optional bool // may be missing
 	nullable bool // may be null
 	embedded bool // its fields sit in the parent object
+	fallback bool // an embed map or jsontext.Value that holds unknown members
 	fold     bool // matches a key in any case, ignoring _ and - (case:ignore)
 }
 
@@ -242,7 +244,9 @@ func fieldsOf(t reflect.Type) []field {
 			continue
 		}
 		if slices.Contains(options, "embed") {
-			continue // a map or jsontext.Value that takes unknown members, which Parse rejects
+			fields = append(fields, field{index: i, fallback: true})
+
+			continue
 		}
 		if !sf.IsExported() {
 			continue
@@ -323,10 +327,7 @@ func memberType(t reflect.Type, name string) (reflect.Type, bool) {
 
 			continue
 		}
-		if ft.Kind() == reflect.Pointer {
-			ft = ft.Elem()
-		}
-		if member, ok := memberType(ft, name); ok {
+		if member, ok := memberType(deref(ft), name); ok {
 			return member, true
 		}
 	}
@@ -355,6 +356,7 @@ func presence(t reflect.Type, v any, path string, out *[]Issue) {
 		presence(t.Elem(), v, path, out)
 	case reflect.Struct:
 		if obj, ok := v.(map[string]any); ok {
+			unknown(t, obj, path, out)
 			members(t, obj, path, out)
 		}
 	case reflect.Slice, reflect.Array:
@@ -384,11 +386,11 @@ func members(t reflect.Type, obj map[string]any, path string, out *[]Issue) {
 	for _, f := range fieldsOf(t) {
 		ft := t.Field(f.index).Type
 		if f.embedded {
-			if ft.Kind() == reflect.Pointer {
-				ft = ft.Elem()
-			}
-			members(ft, obj, path, out)
+			members(deref(ft), obj, path, out)
 
+			continue
+		}
+		if f.fallback {
 			continue
 		}
 		child := path + "/" + pointerToken(f.name)
@@ -406,6 +408,60 @@ func members(t reflect.Type, obj map[string]any, path string, out *[]Issue) {
 			presence(ft, v, child, out)
 		}
 	}
+}
+
+// unknown reports a member of obj that no field of t takes, at the object's
+// path, since the client chose the name. encoding/json/v2 rejects one itself
+// unless t has an embed fallback, where it stores the member instead.
+func unknown(t reflect.Type, obj map[string]any, path string, out *[]Issue) {
+	if !hasFallback(t) {
+		return
+	}
+	for key := range obj {
+		if !claims(t, key) {
+			add(out, Issue{Path: path, Code: "unknown_key"})
+
+			return
+		}
+	}
+}
+
+// hasFallback reports whether t, or a struct embedded in it, has an embed
+// fallback.
+func hasFallback(t reflect.Type) bool {
+	for _, f := range fieldsOf(t) {
+		if f.fallback || (f.embedded && hasFallback(deref(t.Field(f.index).Type))) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// claims reports whether a field of t, or of a struct embedded in it, takes
+// the member key.
+func claims(t reflect.Type, key string) bool {
+	for _, f := range fieldsOf(t) {
+		switch {
+		case f.embedded:
+			if claims(deref(t.Field(f.index).Type), key) {
+				return true
+			}
+		case f.fallback:
+		case f.name == key, f.fold && foldName(f.name) == foldName(key):
+			return true
+		}
+	}
+
+	return false
+}
+
+func deref(t reflect.Type) reflect.Type {
+	if t.Kind() == reflect.Pointer {
+		return t.Elem()
+	}
+
+	return t
 }
 
 // member finds f's value in a JSON object as encoding/json/v2 does: by its
