@@ -218,14 +218,6 @@ if (existsSync("templates/verify/check-unicode.ts")) {
   });
 }
 
-if (existsSync("scripts/check-hooks.ts") && matches(/^(?:\.claude\/|\.codex\/|guard\/|scripts\/check-hooks\.ts$)/)) {
-  steps.push({
-    name: "agent hook parity",
-    program: "node",
-    args: ["scripts/check-hooks.ts"],
-  });
-}
-
 if (existsSync("scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|scripts\/check-skills(?:\.test)?\.ts$)/)) {
   steps.push(
     {
@@ -252,7 +244,7 @@ if (
   });
 }
 
-if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts\/|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$)/)) {
+if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts\/|\.claude\/settings\.json$|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$)/)) {
   // Every workflow template, so a new one can't skip the checks.
   const workflowTemplates = readdirSync("templates/workflows")
     .filter((name) => name.endsWith(".yml"))
@@ -288,6 +280,7 @@ if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts
         "templates/verify/check-diff-integrity.test.ts",
         "templates/evals/decoy-harness.test.ts",
         "templates/dev/local.test.ts",
+        "templates/claude/settings.test.ts",
       ],
     },
     {
@@ -350,8 +343,8 @@ if (existsSync("packages/coding-kit/package.json") && matches(/^(?:packages\/|pa
   );
 }
 
-if (matches(/(?:\.go$|^go\.mod$|^go\.sum$|^kits\/|^guard\/)/)) {
-  const goModules = [".", "guard", "kits/go/analyzers"].filter((dir) => existsSync(`${dir}/go.mod`));
+if (matches(/(?:\.go$|^go\.mod$|^go\.sum$|^kits\/)/)) {
+  const goModules = [".", "kits/go/analyzers"].filter((dir) => existsSync(`${dir}/go.mod`));
   for (const dir of goModules) {
     const label = dir === "." ? "root" : dir;
     steps.push({
