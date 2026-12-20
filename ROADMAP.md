@@ -39,7 +39,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | Packages | `pnpm` (release age, trust policy, strict dep builds) | npm, Yarn, Bun lockfiles |
 | Monorepo tasks | `pnpm` workspaces + Turborepo | Nx, Lerna, Rush |
 | Library builds | `tsdown` + `publint` + `@arethetypeswrong/cli` | Unchecked dual builds |
-| Schema | One per package (`schema`): `zod` 4.6.6+ (`zod/mini` in browser bundles) or Effect `Schema` | Yup, Joi, Valibot, ArkType, TypeBox, Ajv, class-validator |
+| Schema | One per package (`schema`): `zod` 4.6.6+ (`zod/mini` in browser bundles), Effect `Schema`, Valibot, ArkType or TypeBox 1.x | Yup, Joi, superstruct, io-ts, runtypes, Ajv, class-validator |
 | SQL & migrations | `drizzle-orm` 1.0 (`drizzle-orm/postgres` with TLS + bounded pool) + `squawk`; `goose` for Go / non-transactional SQL | Prisma, TypeORM, Sequelize, Knex, Kysely |
 | HTTP server | One per package (`server`): Hono or Effect `HttpApi` | Express, Fastify, Koa, NestJS |
 | HTTP client | Built-in `fetch` with `AbortSignal.timeout` (or Effect `HttpClient`) | Axios, got, node-fetch, ky, undici |
@@ -66,6 +66,5 @@ Not started until v1 is complete and proven in daily production use:
 
 - Additional `framework` values: `nextjs` and `astro` next, then Vue, Nuxt, Svelte, SvelteKit, SolidJS, Expo (React Native), NitroUI.
 - Additional `runtime` values: `convex`.
-- Additional `schema` values: `valibot`, `arktype`, `typebox`.
 - Additional language kits: Rust, Python, Swift, Kotlin.
 - Additional atlases: serverless/workers deep dive, cloud SDKs.

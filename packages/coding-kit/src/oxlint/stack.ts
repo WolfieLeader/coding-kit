@@ -5,7 +5,7 @@ export const STYLES = ["plain", "effect"] as const;
 export const FRONTENDS = ["react", "effect-ui"] as const;
 export const FRAMEWORKS = ["tanstack-start"] as const;
 export const SERVERS = ["hono", "effect-server"] as const;
-export const SCHEMAS = ["zod", "effect-schema", "none"] as const;
+export const SCHEMAS = ["zod", "effect-schema", "valibot", "arktype", "typebox", "none"] as const;
 export const KINDS = ["service", "library", "cli"] as const;
 
 export type CodingKitRuntime = (typeof RUNTIMES)[number];

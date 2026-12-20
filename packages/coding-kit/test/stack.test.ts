@@ -48,12 +48,15 @@ describe("stack keys", () => {
     const frontends = [undefined, "react", "effect-ui"] as const;
     const frameworks = [undefined, "tanstack-start"] as const;
     const servers = [undefined, "hono", "effect-server"] as const;
-    const schemas = [undefined, "zod", "effect-schema", "none"] as const;
+    const schemas = [undefined, "zod", "effect-schema", "valibot", "arktype", "typebox", "none"] as const;
     const kinds = [undefined, "service", "library", "cli"] as const;
 
     const probes = {
       zod: ["zod/mini", "z"],
       "effect-schema": ["effect", "Schema"],
+      valibot: ["valibot", "object"],
+      arktype: ["arktype", "type"],
+      typebox: ["typebox", "Type"],
       hono: ["hono", "Hono"],
       "effect-server": ["effect/http", "HttpRouter"],
       react: ["react", "useState"],
@@ -83,6 +86,8 @@ describe("stack keys", () => {
                     config = defineCodingKitConfig(options);
                   } catch (error) {
                     expect(String(error), JSON.stringify(options)).toMatch(/^Error: coding-kit: the root config: /);
+                    // Only contradictions are refused: every value tried here is a real one.
+                    expect(String(error), JSON.stringify(options)).not.toMatch(/is not one of/);
                     refused++;
                     continue;
                   }
@@ -96,7 +101,7 @@ describe("stack keys", () => {
                       : "zod");
                   const effectiveFrontend = frontend ?? (framework === undefined ? undefined : "react");
 
-                  for (const choice of ["zod", "effect-schema"] as const) {
+                  for (const choice of ["zod", "effect-schema", "valibot", "arktype", "typebox"] as const) {
                     const [specifier, name] = probes[choice];
                     expect(banned(rule, specifier, name), `${label} ${choice}`).toBe(choice !== effectiveSchema);
                   }
@@ -139,6 +144,36 @@ describe("stack keys", () => {
     expect(banned(workers, "effect/schema/SchemaJITCompiler")).toBe(true);
     expect(banned(workers, "effect/schema", "SchemaJITCompiler")).toBe(true);
     expect(banned(workers, "effect/schema", "SchemaAOTCompiler")).toBe(false);
+  });
+
+  it("bans each schema library's subpaths, companions and adapters, and the older TypeBox line", () => {
+    const zodPackage = importRule(defineCodingKitConfig({ runtime: ["node"], style: "plain" }).rules);
+    for (const specifier of [
+      "arktype/config",
+      "@ark/aot",
+      "arkregex",
+      "@hono/arktype-validator",
+      "@valibot/to-json-schema",
+      "@hono/valibot-validator",
+      "drizzle-valibot",
+      "@sinclair/typebox/compiler",
+      "typebox/schema",
+      "@hono/typebox-validator",
+    ]) {
+      expect(banned(zodPackage, specifier), specifier).toBe(true);
+    }
+
+    const typebox = importRule(defineCodingKitConfig({ runtime: ["node"], style: "plain", schema: "typebox" }).rules);
+    expect(banned(typebox, "typebox", "Type")).toBe(false);
+    expect(banned(typebox, "typebox/schema")).toBe(false);
+    expect(banOf(typebox, "@sinclair/typebox")).toMatch(/typebox/);
+    expect(banOf(typebox, "typebox/compile")).toMatch(/typebox\/schema/);
+    expect(banned(typebox, "zod")).toBe(true);
+
+    const arktype = importRule(defineCodingKitConfig({ runtime: ["node"], style: "effect", schema: "arktype" }).rules);
+    expect(banned(arktype, "@ark/aot")).toBe(false);
+    expect(banned(arktype, "effect", "Schema")).toBe(true);
+    expect(banned(arktype, "effect", "Effect")).toBe(false);
   });
 
   it("tells a plain package how to write Effect, and keeps the zod/mini rule to zod web apps", () => {

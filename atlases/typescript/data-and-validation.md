@@ -1,6 +1,6 @@
 # Data access and validation
 
-Facts on three SQL libraries (Drizzle, Kysely, Prisma 7) and four validation libraries (Zod, Valibot, ArkType, Effect Schema). Data as of 2026-12-13. Downloads are for the week of 2026-12-06 to 2026-12-12 (`api.npmjs.org/downloads/point/last-week`). Commit concentration uses the method in [open-picks.md](open-picks.md#method). Docs pages were read on 2026-12-13.
+Facts on three SQL libraries (Drizzle, Kysely, Prisma 7) and five validation libraries (Zod, Valibot, ArkType, TypeBox, Effect Schema). Data as of 2026-12-13; the trial section, as of 2026-12-20. Downloads are for the week of 2026-12-06 to 2026-12-12 (`api.npmjs.org/downloads/point/last-week`). Commit concentration uses the method in [open-picks.md](open-picks.md#method). Docs pages were read on 2026-12-13.
 
 ## SQL: Drizzle, Kysely and Prisma 7
 
@@ -41,7 +41,7 @@ Prisma 7.0.0 shipped on 2025-11-19 ([release](https://github.com/prisma/orm/rele
 | Standard Schema V1 (`~standard`) | Built in: `vendor: "zod"`, `version: 1` (ZNPM `v4/core/schemas.ts` L357) | Built in: `version: 1, vendor: 'valibot'` ([_standardSchema.ts L27-28](https://github.com/open-circle/valibot/blob/v1.6.0/library/src/utils/_standardSchema/_standardSchema.ts#L27-L28)) | Built in: `vendor: "arktype"`, `version: 1` ([root.ts L132-150](https://github.com/arktypeio/arktype/blob/arktype@3.0.6/ark/schema/roots/root.ts#L132-L150)) | Adapter: `Schema.toStandardSchemaV1()` ([Schema.ts L1397](https://github.com/Effect-TS/effect/blob/effect@4.2.1/packages/effect/src/Schema.ts#L1397)). Schemas carry no `~standard` of their own. standardschema.dev lists "Effect Schema (⚠️ via adapter)". |
 | Standard JSON Schema (`StandardJSONSchemaV1`) | Classic schemas add `jsonSchema` to `~standard` (ZNPM `v4/classic/schemas.ts` L284-292). Zod Mini schemas do not; `z.toJSONSchema()` output carries it. | Not in core. `toStandardJsonSchema()` comes from `@valibot/to-json-schema` 1.8.1 (2026-12-04), which "Defaults to 'draft-07'". | Built in (`jsonSchema` on `~standard`, same file) | Adapter: `Schema.toStandardJSONSchemaV1()` (L1418), for draft-2020-12 and draft-07; any other target throws. Its doc comment says "experimental Standard JSON Schema V1", but the tag is `@stability stable`. Not listed on standardschema.dev/json-schema. |
 | JSON Schema targets | draft-04, draft-07, draft-2020-12 (default), openapi-3.0 | draft-07 (default), draft-2020-12, openapi-3.0 (through `@valibot/to-json-schema`) | `target: "openapi-3.0"` added in 3.0; `fromJsonSchema` | draft-2020-12, draft-07 (Standard JSON Schema adapter); the `JsonSchema` module is `stable` |
-| Uses `new Function` | `z.compile()` (4.5+); `z.config({ jitless: true })` turns it off | Not checked | Precompile (`@ark/aot`) is a build step. Runtime JIT was not checked. | `SchemaJITCompiler` and `SchemaAOTCompiler` exist in `effect/schema` (`unstable`). Their runtime use was not checked. |
+| Uses `new Function` | `z.compile()` (4.5+); `z.config({ jitless: true })` turns it off | No: 0 hits in `dist/index.mjs` (1.6.0) | Compiles each Type with `new Function`, and falls back when that is refused (`jitless` defaults to a CSP probe). Precompile (`@ark/aot`) is a build step. | `SchemaJITCompiler` and `SchemaAOTCompiler` exist in `effect/schema` (`unstable`). Their runtime use was not checked. |
 
 Standard Schema spec 1.1.0 (`@standard-schema/spec`, 2025-12-15, 204,995,001 downloads/week):
 
@@ -62,9 +62,50 @@ ArkType 3.0 against 2.x ([CHANGELOG @arktype@3.0.6 L349-380](https://github.com/
   - "Unprecompiled, `arktype` bundles larger than 2.2.9"
   - "Install `arktype`, not `@ark/type`"
 
+## Trial: Zod, Valibot, ArkType and TypeBox on four runtimes (2026-12-20)
+
+Method: one User schema (6 fields: a string with length bounds, a string with a regex email check, a bounded integer, an enum, a string array, a nullable object), 100,000 seeded records of which all four libraries accept the same 5,995, median of 5 rounds after 2 warm-ups. Versions: zod 4.6.7, valibot 1.6.0, arktype 3.0.11, typebox 1.4.10; Node 26, Bun 1.5.0, `wrangler dev` 4.176.0 (local workerd 1.20261216.1). Calls: zod `safeParse`, valibot `v.safeParse`, calling the arktype Type, and `Check` on TypeBox's `Compile` from `typebox/compile`, which on Workers first ran inside the request. One busy macOS machine.
+
+| ms per 100,000 records | Node 26 | Node, `--disallow-code-generation-from-strings` | `bun run` | `bun compile` | `bun compile`, code generation refused | Workers |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| zod | 62.8 | 103.5 | 44.2 | 66.9 | 64.1 | 131 |
+| valibot | 68.7 | 70.3 | 35.4 | 48.2 | 48.0 | 68 |
+| arktype | 2.8 | 12.0 | 3.9 | 16.8 | 20.7 | 11 |
+| typebox | 5.5 | 114 | 4.6 | 10.0 | 84.1 | 105 |
+
+- `bun compile` here is Bun 1.5.0's default, which compiles ahead of time. A second run built with `bun build --compile`, which does not, ran ArkType at 3.7 ms against 3.9 ms under `bun run`, and TypeBox at 4.0 against 3.0 ms.
+- Workers: ArkType ran without its JIT (`jitless`). With types precompiled by `@ark/aot` it ran in 2 to 3 ms. TypeBox compiled at module scope ran in 4 ms. Since compatibility date 2025-06-01 Workers allow `new Function` while a Worker starts (`allow_eval_during_startup`, [compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)).
+- TypeBox on Workers: `Compile` at module scope, then `Compile` inside a request, threw `EvalError: Code generation from strings disallowed for this context`. TypeBox probes for `new Function` once and caches the answer (`build/system/environment/evaluate.mjs` L21-25 in typebox 1.4.10).
+
+Unknown keys, for `JSON.parse('{"name":"a","extra":1,"__proto__":{"admin":true}}')` against `{ name: string }`, each library's default:
+
+| | Keys in the output | `Object.assign({}, output)` gets the prototype `{ admin: true }` | Setting that drops them |
+| --- | --- | --- | --- |
+| zod `z.object` | `name` | no | (default) |
+| valibot `v.object` | `name` | no | (default) |
+| arktype `type({...})` | `name`, `extra`, `__proto__` | yes | `"+": "delete"`, or `configure({ onUndeclaredKey: "delete" })` ([configuration](https://arktype.io/docs/configuration)) |
+| typebox `Value.Parse`, `Compile(T).Parse` | `name`, `extra`, `__proto__` | yes | `additionalProperties: false` (rejects), or `Value.Clean` |
+
+Error text, for the string `"sk_live_SECRET123"` where a number is expected:
+
+| | Message | Raw value kept on the error |
+| --- | --- | --- |
+| zod | `Invalid input: expected number, received string` | no |
+| valibot | `Invalid type: Expected number but received "sk_live_SECRET123"` | yes: each issue's `input`, and the parent object on each `path` item |
+| arktype | `token must be a number` | `issue.data`, not in `JSON.stringify` of the Standard Schema issues |
+| typebox | `must be number` | the whole input, on the non-enumerable `cause` that `console.error` prints |
+
+Other facts (2026-12-20):
+
+- TypeBox 1.4.10 has no Standard Schema (`~standard` appears nowhere in `build/`). Its repository ships a copy-in adapter, `example/standard/`. `@sinclair/typemap`, which gave TypeBox 0.34 one, is deprecated on npm.
+- TypeBox's docs: the `typebox/compile` submodule "is being phased out in 1.x in favor of the more versatile `typebox/schema` compiler" (`docs/compile/overview.md`).
+- `@sinclair/typebox` 0.34.52 (2026-07-16) is TypeBox's long-term-support line; `typebox` 1.x is ESM only.
+- Advisories, 2025-2026, GitHub advisory database: valibot GHSA-vqpr-j7v3-hqw9 (ReDoS in `v.emoji()`, fixed in 1.2.0) and GHSA-5qjj-4xww-7phc (`record()` keys such as `toString` crash `flatten()`, fixed in 1.4.2). None for arktype, `@ark/*`, typebox or `@sinclair/typebox`.
+- `javascript:alert(1)` passes valibot `v.url()`, arktype `string.url` and typebox `format: "url"`. arktype `string.url.http` rejects it.
+
 ## Coverage limits
 
 - bundlejs figures were measured on 2026-12-13 with each query shown. Results depend on the exports named and are not comparable with the self-stated figures, which use other scripts and bundlers.
 - Whether Cloudflare's own docs list Drizzle, Kysely or Prisma was not checked.
-- Runtime use of `new Function` was checked for Zod only.
+- Workers timings come from local workerd through `wrangler dev`, not a deployed Worker.
 - Commit concentration counts only the default branch (see the Drizzle row).
