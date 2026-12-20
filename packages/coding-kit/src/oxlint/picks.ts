@@ -156,7 +156,7 @@ export const picks: readonly PickSpec[] = [
   {
     id: "sql",
     job: "Querying PostgreSQL",
-    use: "drizzle-orm 1.0.0-rc.6 with `drizzle-orm/postgres`, its pool set to TLS on and idle connections bounded",
+    use: 'drizzle-orm 1.0.0-rc.6 with `drizzle-orm/postgres`, TLS that checks the certificate (`ssl: "verify-full"`; `true` and `"require"` skip the check) and idle connections bounded',
     why: "The owner picked Drizzle; one query builder keeps one migration history and one way to write a transaction.",
     packages: [
       "prisma",

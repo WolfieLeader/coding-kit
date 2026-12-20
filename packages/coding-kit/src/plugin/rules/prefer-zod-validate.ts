@@ -42,7 +42,7 @@ export const preferZodValidate: RuleModule = {
     type: "suggestion",
     docs: {
       description:
-        "Prefer Zod 4.6 `.validate()` / `.validateAsync()` (or standalone `z.validate(schema, value)` / `z.validateAsync(schema, value)` for `zod/mini`) for boolean-only checks, modern Zod 4 top-level string formats and 2-arg `z.record(key, val)`, and optionally disallow `z.compile()` and `zod/compile` where code built from strings throws or runs slowly (Cloudflare Workers, strict CSP, `bun compile`).",
+        "Prefer Zod 4.6 `.validate()` / `.validateAsync()` (or standalone `z.validate(schema, value)` / `z.validateAsync(schema, value)` for `zod/mini`) for boolean-only checks, modern Zod 4 top-level string formats and 2-arg `z.record(key, val)`, and optionally disallow `z.compile()` and `zod/compile` where code built from strings is refused or runs slowly (Cloudflare Workers, strict CSP, `bun compile`).",
     },
     messages: {
       useValidate:
@@ -54,7 +54,7 @@ export const preferZodValidate: RuleModule = {
       legacyStringFormat: "Use top-level `z.{{format}}()` in Zod 4 instead of deprecated `z.string().{{format}}()`.",
       legacyNativeEnum: "Use `z.enum(...)` in Zod 4 instead of deprecated `z.nativeEnum(...)`.",
       disallowCompile:
-        "`z.compile()` and `zod/compile` build parsers with `new Function()`, which throws `EvalError` in Cloudflare Workers and under a strict CSP, and which a `bun compile` executable interprets instead of compiling ahead of time. Use zod's default `.parse()` / `.validate()`, or parsers prebuilt by `coding-kit zod-prebuild`, which build no code at run time.",
+        "`z.compile()` and `zod/compile` build parsers with `new Function()`. Cloudflare Workers and a strict CSP refuse it, and zod then hands back the schema on its runtime parser, so the call buys nothing (with `strict: true` it throws `ZodCompileUnsupportedError`). A `bun compile` executable interprets the generated code instead of compiling it ahead of time. Use zod's default `.parse()` / `.validate()`, or parsers prebuilt by `coding-kit zod-prebuild`, which build no code at run time.",
     },
     schema: [
       {
