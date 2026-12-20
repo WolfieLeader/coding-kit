@@ -34,7 +34,7 @@ Dependencies must form a strict DAG. Circular imports and upward calls destroy l
 
 - **Layered direction:** Keep dependencies flowing one way—for example `types -> config -> repo -> service -> runtime -> ui`—or split into vertical domain slices (`billing/`, `auth/`, `orders/`) that depend only on narrow shared core primitives, never on each other's internals.
 - **Functional core, imperative shell:** Push network calls, clock reads, randomness, env lookups, and DB handles to the edges. Pass plain data and explicit dependencies into pure domain functions so logic tests run in milliseconds with zero I/O.
-- **Lock the boundary mechanically:** Once a layer rule matters, enforce it with an architecture test (such as `kits/go/templates/architecture/`) or linter import restriction rather than comments.
+- **Lock the boundary mechanically:** Once a layer rule matters, enforce it with an architecture test (such as `go/templates/architecture/`) or linter import restriction rather than comments.
 
 ## 4. Eliminate junk-drawer folders
 

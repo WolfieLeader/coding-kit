@@ -2,7 +2,7 @@
 // configuration per role, the pages that explain every linter decision and
 // every pick, and the generated part of the fixtures.
 //
-// Run it from kits/go after changing decisions.yaml, checks.yaml, picks.yaml
+// Run it from go after changing decisions.yaml, checks.yaml, picks.yaml
 // or settings.yaml:
 //
 //	go run ./cmd/render
@@ -14,7 +14,7 @@ import (
 	"os"
 	"path"
 
-	kit "github.com/WolfieLeader/coding-kit/kits/go"
+	kit "github.com/WolfieLeader/coding-kit/go"
 )
 
 func main() {
@@ -25,7 +25,7 @@ func main() {
 }
 
 func run() error {
-	const repo = "../.."
+	const repo = ".."
 
 	k, err := kit.Load(os.DirFS(repo))
 	if err != nil {

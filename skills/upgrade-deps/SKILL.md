@@ -23,7 +23,7 @@ Treat every dependency or toolchain bump as a supply-chain and compatibility cha
 Keep PRs reviewable and bisectable:
 
 - **One major or risky upgrade per PR** (runtime, compiler, linter, framework, ORM, crypto/auth library).
-- **Tightly coupled tool groups together** (for example, `oxlint` + `tsrs`, or `golangci-lint` + `kits/go/decisions.yaml` + `tools/tools.tsv`).
+- **Tightly coupled tool groups together** (for example, `oxlint` + `tsrs`, or `golangci-lint` + `go/decisions.yaml` + `tools/tools.tsv`).
 - **Security patches isolated** from unrelated feature or refactor commits so they can merge and backport cleanly.
 
 ## 3. Inspect real changes before editing code
@@ -40,7 +40,7 @@ Keep PRs reviewable and bisectable:
 Update every file that pins the same runtime or tool in the same commit:
 
 - **Node / pnpm:** `.node-version`, `package.json` (`engines` / `packageManager`), `Dockerfile`, CI workflow setup steps.
-- **Go / linters:** `go.mod`, `kits/go/decisions.yaml`, `tools/tools.tsv`, `tools/Brewfile`, CI workflows. Run `sh tools/check.sh` where present.
+- **Go / linters:** `go.mod`, `go/decisions.yaml`, `tools/tools.tsv`, `tools/Brewfile`, CI workflows. Run `sh tools/check.sh` where present.
 - **Kit rule drift:** After upgrading a linter (`oxlint`, `golangci-lint`, `stylelint`, `squawk`, `zizmor`), run the kit's completeness tests to decide every newly added or removed rule explicitly instead of silently inheriting defaults.
 
 ## 5. Verify before opening the PR

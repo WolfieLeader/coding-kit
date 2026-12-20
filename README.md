@@ -16,7 +16,7 @@ Strongest layer first. Native tooling. Zero monolithic wrappers.</p>
 
 <p align="center">
   <a href="./packages/coding-kit/README.md"><img alt="TypeScript" src="https://img.shields.io/badge/typescript-2563EB?style=for-the-badge&logoColor=white"></a>
-  <a href="./kits/go/README.md"><img alt="Go" src="https://img.shields.io/badge/go-00ADD8?style=for-the-badge&logoColor=white"></a>
+  <a href="./go/README.md"><img alt="Go" src="https://img.shields.io/badge/go-00ADD8?style=for-the-badge&logoColor=white"></a>
   <a href="./kits/sql/README.md"><img alt="SQL" src="https://img.shields.io/badge/sql-336791?style=for-the-badge&logoColor=white"></a>
   <a href="./kits/github-actions/README.md"><img alt="Actions" src="https://img.shields.io/badge/github--actions-2088FF?style=for-the-badge&logoColor=white"></a>
   <a href="./kits/docker/README.md"><img alt="Docker" src="https://img.shields.io/badge/docker-2496ED?style=for-the-badge&logoColor=white"></a>
@@ -36,7 +36,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | Kit | Stack | What it ships | Get it |
 | --- | --- | --- | --- |
 | [**TypeScript, HTML & CSS**](./packages/coding-kit/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 843 decided Oxlint rules, 86 custom Oxlint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
-| [**Go**](./kits/go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [`kit-vet`](./go/vet/README.md) with 24 `go/analysis` passes (22 custom Go analyzers, 2 upstream); route and architecture test templates | Go module `kit-vet`, plus a copied profile |
+| [**Go**](./go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [`kit-vet`](./go/vet/README.md) with 24 `go/analysis` passes (22 custom Go analyzers, 2 upstream); route and architecture test templates | Go module `kit-vet`, plus a copied profile |
 | [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, migration immutability check, database invariant templates (`utc`, `roles`, `query-plans`) | Copy |
 | [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, `zizmor.yml`, cross-workflow pin-parity check | Copy |
 | [**Docker**](./kits/docker/README.md) *(experimental)* | `hadolint`, ShellCheck, BuildKit, Compose | Decided rules, distroless Go and Node Dockerfile templates, `.dockerignore` | Copy |
@@ -84,12 +84,12 @@ Run Effect type-aware diagnostics with `pnpm exec effect-tsgo tsrs --noEmit` (or
 ### Go
 
 ```bash
-cp kits/go/profiles/service.golangci.yml .golangci.yml
+cp go/profiles/service.golangci.yml .golangci.yml
 go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/kit-vet@latest
 go tool kit-vet ./...
 ```
 
-[Kit docs](./kits/go/README.md) · [Recommended stack](./kits/go/STACK.md)
+[Kit docs](./go/README.md) · [Recommended stack](./go/STACK.md)
 
 ### SQL, GitHub Actions, Docker, Kubernetes & Terraform
 

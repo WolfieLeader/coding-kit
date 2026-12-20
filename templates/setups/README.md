@@ -1,6 +1,6 @@
 # Recommended Stack Setups
 
-Copy-and-adapt golden-path starters matching [`packages/coding-kit/STACK.md`](../../packages/coding-kit/STACK.md) and [`kits/go/STACK.md`](../../kits/go/STACK.md).
+Copy-and-adapt golden-path starters matching [`packages/coding-kit/STACK.md`](../../packages/coding-kit/STACK.md) and [`go/STACK.md`](../../go/STACK.md).
 
 Every TypeScript file here compiles cleanly under strict TypeScript 7 (`tsrs --noEmit`) with zero hidden assumptions.
 
@@ -15,6 +15,6 @@ Every TypeScript file here compiles cleanly under strict TypeScript 7 (`tsrs --n
 | [`queues.ts`](queues.ts) | `pg-boss` / BullMQ 6 / Cloudflare Queues | Fenced-lease + durable-completion idempotent handler and per-message Cloudflare Queue batch processor |
 | [`auth.ts`](auth.ts) | `scrypt` / `crypto.argon2` + `jose` v6 | Dynamic-`maxmem` OWASP `scrypt`, constant-time comparison, and strict `jose` `jwtVerify` contract |
 | [`env.tpl`](env.tpl) | Blind secret injection (`op://`) | Safe-to-commit secret reference template for `op run` / `2password env run` so agents never read `.env` values |
-| [`kits/go/templates/service/main.go.tmpl`](../../kits/go/templates/service/main.go.tmpl) | Go 1.27 service | `net/http` `ServeMux`, explicit `slog`, `signal.NotifyContext`, bounded HTTP timeouts, `pgxpool` + `valkey-go` hooks |
+| [`go/templates/service/main.go.tmpl`](../../go/templates/service/main.go.tmpl) | Go 1.27 service | `net/http` `ServeMux`, explicit `slog`, `signal.NotifyContext`, bounded HTTP timeouts, `pgxpool` + `valkey-go` hooks |
 
 > **Observability / OTLP:** Use the official `@opentelemetry/exporter-trace-otlp-http` package (pointed at `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` for local `motel`) rather than maintaining a custom OTLP JSON encoder.

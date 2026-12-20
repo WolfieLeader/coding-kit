@@ -226,7 +226,7 @@ describe("upstream rule completeness", () => {
         expected: [`${String(customRuleCount)} custom Oxlint`, goPasses, goCustom],
       },
       { file: "kits/README.md", expected: [goPasses] },
-      { file: "kits/go/README.md", expected: [goPasses, goCustom] },
+      { file: "go/README.md", expected: [goPasses, goCustom] },
       { file: "skills/go-service-engineering/SKILL.md", expected: [goCustom] },
       {
         file: "packages/coding-kit/README.md",

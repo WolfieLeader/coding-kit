@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/WolfieLeader/coding-kit/kits/go/templates/routes"
+	"github.com/WolfieLeader/coding-kit/go/templates/routes"
 )
 
 // reviewed is every route the service serves. A change here is a change to

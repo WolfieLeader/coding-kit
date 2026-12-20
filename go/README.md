@@ -12,7 +12,7 @@ Targets Go 1.27 (`go1.27.5`) and `golangci-lint` v2.16.0, and nothing older.
 | `checks.yaml` | Every check inside the linters that have their own (`govet`, `staticcheck`, `gocritic`, `gosec`, `modernize`, `testifylint`, `revive`, `godoclint`), on or off with the reason. |
 | `settings.yaml` | Linter settings shared by every profile. |
 | `testdata/fixtures/` | A Go module the profiles are tested on: code that must be flagged, and code that must pass. |
-| [../../go/vet/](../../go/vet/README.md) | `kit-vet`: standalone Go module with 24 `go/analysis` passes: 22 custom Go analyzers and 2 upstream `x/tools` passes not wired into `golangci-lint`. |
+| [vet/](vet/README.md) | `kit-vet`: standalone Go module with 24 `go/analysis` passes: 22 custom Go analyzers and 2 upstream `x/tools` passes not wired into `golangci-lint`. |
 | `templates/Makefile` | Copy-and-adapt parallel verification Makefile (`make verify`, `make full`, `make fix`). |
 | `templates/routes/` | Copy-and-adapt HTTP route test that fails when served routes differ from a reviewed list. |
 | `templates/architecture/` | Copy-and-adapt plain `go test` architectural check for package folders, `doc.go`, and vertical slice import boundaries. |
@@ -53,7 +53,7 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
    go get -tool golang.org/x/tools/cmd/deadcode@v0.54.0
    ```
 
-   Run `kit-vet` directly with `go tool kit-vet ./...` (or `CODING_KIT_ROLE=cli go tool kit-vet ./...` for CLIs; see [go/vet/README.md](../../go/vet/README.md)).
+   Run `kit-vet` directly with `go tool kit-vet ./...` (or `CODING_KIT_ROLE=cli go tool kit-vet ./...` for CLIs; see [go/vet/README.md](vet/README.md)).
 
 3. **Copy the parallel `Makefile`** from `templates/Makefile` to your module root and adapt `ROLE` or `INTEGRATION_TAGS`:
    - `make verify` — fast offline checks in parallel after warming the Go cache (`golangci-lint`, `kit-vet`, build-tagged test compilation, `go test -race`, `go mod tidy -diff`, `gitleaks`, `actionlint`, `zizmor`).
@@ -64,7 +64,7 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
    - `templates/routes/` — copy `routes.go` and `routes_test.go` into your HTTP server package to fail tests whenever a route is added or removed without updating the reviewed list.
    - `templates/architecture/architecture_test.go.tmpl` — copy to your module root as `architecture_test.go`, set `repoLayout` (`folders`, `slicePatterns`, `edges`), and let plain `go test ./...` enforce package layout, `doc.go`, and vertical slice import boundaries.
 
-5. **Install the pinned CLI tools** (`golangci-lint`, `gitleaks`, `govulncheck`, `actionlint`, `zizmor`, `hadolint`) using [tools/README.md](../../tools/README.md).
+5. **Install the pinned CLI tools** (`golangci-lint`, `gitleaks`, `govulncheck`, `actionlint`, `zizmor`, `hadolint`) using [tools/README.md](../tools/README.md).
 
 ## Next.js Go routes
 
@@ -86,7 +86,7 @@ Next.js 16.5 compiles `route.go` and `proxy.go` (`experimental.goRoutes`) into o
 ## Change the kit
 
 1. Edit `decisions.yaml`, `checks.yaml`, `picks.yaml`, or `settings.yaml`.
-2. Run `go run ./cmd/render` in `kits/go`. It regenerates `profiles/`, `LINTERS.md`, `STACK.md`, and the generated part of `testdata/fixtures/`.
+2. Run `go run ./cmd/render` in `go`. It regenerates `profiles/`, `LINTERS.md`, `STACK.md`, and the generated part of `testdata/fixtures/`.
 3. Add a line to `testdata/fixtures/flagged/` that the change must report, ending in `// want <linter>`, and code to `testdata/fixtures/clean/` that it must accept.
 4. Run `go test ./...`. Run `KIT_ONLINE=1 go test ./...` after changing an import path in `picks.yaml`.
 
@@ -129,9 +129,9 @@ Inside those linters every check is decided by name in `checks.yaml`, and a prof
 - `errcheck` reports `defer f.Close()` on a file that was only read: it cannot tell that file from one that was written, where the error means lost data. Write `_ = f.Close()` with `//nolint:errcheck` and the reason.
 - `musttag` does not know `sigs.k8s.io/yaml`, the choice for types with JSON tags.
 - `rowserrcheck` reports rows from `pgx` only in a package that imports `github.com/jackc/pgx/v5` itself. A package that reaches `pgx` through `pgxpool` alone is not checked.
-- `a != b` on two `time.Time` values is not reported by `golangci-lint` alone (`staticcheck QF1009` knows `==` only, and `revive`'s `time-equal` is off for flaky type loading). [`kit-vet`](../../go/vet/README.md)'s `timeequal` reports it.
+- `a != b` on two `time.Time` values is not reported by `golangci-lint` alone (`staticcheck QF1009` knows `==` only, and `revive`'s `time-equal` is off for flaky type loading). [`kit-vet`](vet/README.md)'s `timeequal` reports it.
 - `musttag` v0.14.0 stops the whole run with an error on `json.Unmarshal(f())`, where `f` returns both arguments. Pass the two values as two arguments.
 
 ## Moving to a new `golangci-lint` or Go
 
-Change the version in `decisions.yaml` and in `tools/tools.tsv`, then run `go test ./...` in `kits/go`. The tests fail on every linter that is new or gone until it is decided, and on every check inside a linter that is new or gone.
+Change the version in `decisions.yaml` and in `tools/tools.tsv`, then run `go test ./...` in `go`. The tests fail on every linter that is new or gone until it is decided, and on every check inside a linter that is new or gone.

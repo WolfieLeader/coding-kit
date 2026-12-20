@@ -315,7 +315,7 @@ if (existsSync("packages/coding-kit/package.json") && matches(/^(?:packages\/cod
   });
 }
 
-if (matches(/^(?:tools\/|kits\/go\/decisions\.yaml$)/)) {
+if (matches(/^(?:tools\/|go\/decisions\.yaml$)/)) {
   steps.push({
     name: "tools parity",
     program: "sh",

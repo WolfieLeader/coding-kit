@@ -90,7 +90,7 @@ Start from verified, copy-and-adapt templates instead of hand-rolling boilerplat
 - **Hono 5 (+ optional Effect) service:** [`templates/setups/hono-service.ts`](../../templates/setups/hono-service.ts)
 - **TanStack Start + Query + React 19:** [`templates/setups/tanstack-start.ts`](../../templates/setups/tanstack-start.ts)
 - **Valkey client wrapper:** [`templates/setups/valkey.ts`](../../templates/setups/valkey.ts)
-- **Go 1.27 service & architecture test:** [`kits/go/templates/service/main.go.tmpl`](../../kits/go/templates/service/main.go.tmpl), [`templates/go/architecture_test.go`](../../templates/go/architecture_test.go)
+- **Go 1.27 service & architecture test:** [`go/templates/service/main.go.tmpl`](../../go/templates/service/main.go.tmpl), [`templates/go/architecture_test.go`](../../templates/go/architecture_test.go)
 - **npm library tarball smoke & Node floor check:** [`templates/library/smoke-and-floor.ts`](../../templates/library/smoke-and-floor.ts)
 
-For the Go equivalent of this document, see [`kits/go/STACK.md`](../../kits/go/STACK.md).
+For the Go equivalent of this document, see [`go/STACK.md`](../../go/STACK.md).
