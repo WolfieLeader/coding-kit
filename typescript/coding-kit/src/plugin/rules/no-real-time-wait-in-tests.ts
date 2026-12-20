@@ -1,5 +1,6 @@
 import {
   createBunTracker,
+  getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -34,6 +35,8 @@ const ONE_SHOT_CHECKS = new Map([
   ["isEditable", "toBeEditable"],
 ]);
 const TIMEOUT_IGNORED = new Set(["isVisible", "isHidden"]);
+/** Unit test runners: their files drive no browser, so an `isEnabled()` there is the code under test's. */
+const UNIT_TEST_MODULES = new Set(["vitest", "@jest/globals", "bun:test", "node:test"]);
 
 /** `expect(await locator.isVisible())` or `expect.soft(...)`: the read and its web-first assertion. */
 function oneShotAssertion(node: AstNode): { readonly method: string; readonly assertion: string } | undefined {
@@ -104,6 +107,7 @@ export const noRealTimeWaitInTests: RuleModule = {
     const schedulerWaitAliases = new Set<string>();
     const bunTracker = createBunTracker();
     let usesFakeTimers = false;
+    let unitTest = false;
 
     const isUnshadowedScheduler = (node: AstNode | null | undefined): boolean => {
       const target = resolveConstExpr(node, context);
@@ -120,6 +124,12 @@ export const noRealTimeWaitInTests: RuleModule = {
         if (/\b(?:vi|jest)\.useFakeTimers\s*\(/.test(text)) {
           usesFakeTimers = true;
         }
+        unitTest =
+          /\b(?:vi|jest)\.\w+\s*\(/.test(text) ||
+          getBlockStatements(node).some(
+            (statement) =>
+              statement.type === "ImportDeclaration" && UNIT_TEST_MODULES.has(getStringValue(statement.source) ?? ""),
+          );
       },
       VariableDeclarator(node) {
         bunTracker.onVariableDeclarator(node);
@@ -215,7 +225,7 @@ export const noRealTimeWaitInTests: RuleModule = {
           }
         }
 
-        const oneShot = oneShotProblem(node);
+        const oneShot = unitTest ? undefined : oneShotProblem(node);
         if (oneShot !== undefined) {
           context.report({ node, ...oneShot });
           return;

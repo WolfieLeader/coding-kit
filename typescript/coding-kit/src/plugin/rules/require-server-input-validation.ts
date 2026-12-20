@@ -177,6 +177,23 @@ export const requireServerInputValidation: RuleModule = {
       }
     };
 
+    // `export { save }` and `export default save` export a function the module declares
+    // elsewhere: find that declaration among the module's statements.
+    let program: AstNode | undefined;
+    const checkExportedName = (name: string | undefined): void => {
+      if (name === undefined) return;
+      for (const statement of program === undefined ? [] : getBlockStatements(program)) {
+        const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+        if (declaration?.type === "FunctionDeclaration" && getIdentifierName(declaration.id) === name) {
+          checkServerFunction(declaration);
+        }
+        if (declaration?.type !== "VariableDeclaration") continue;
+        for (const declarator of declaration.declarations ?? []) {
+          if (getIdentifierName(declarator.id) === name) checkServerFunction(declarator.init);
+        }
+      }
+    };
+
     const checkInline = (fn: AstNode): void => {
       if (
         isAstNode(fn.body) &&
@@ -189,10 +206,14 @@ export const requireServerInputValidation: RuleModule = {
 
     return {
       Program(node) {
+        program = node;
         fileIsServer = hasUseServerDirective(getBlockStatements(node));
       },
       ExportNamedDeclaration(node) {
         if (!fileIsServer) return;
+        if (node.source == null) {
+          for (const specifier of node.specifiers ?? []) checkExportedName(getIdentifierName(specifier.local));
+        }
         const declaration = node.declaration;
         if (declaration?.type === "VariableDeclaration") {
           for (const declarator of declaration.declarations ?? []) checkServerFunction(declarator.init);
@@ -201,7 +222,9 @@ export const requireServerInputValidation: RuleModule = {
         checkServerFunction(declaration);
       },
       ExportDefaultDeclaration(node) {
-        if (fileIsServer) checkServerFunction(node.declaration);
+        if (!fileIsServer) return;
+        if (node.declaration?.type === "Identifier") checkExportedName(getIdentifierName(node.declaration));
+        checkServerFunction(node.declaration);
       },
       FunctionDeclaration: checkInline,
       FunctionExpression: checkInline,

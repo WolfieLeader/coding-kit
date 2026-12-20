@@ -80,6 +80,13 @@ app.get("/ws", upgradeWebSocket((c: any) => {
   if (!allowed.has(c.req.header("Origin"))) throw new Error("forbidden");
   return { onMessage() {} };
 }));`,
+    // The header read by a computed key, and by Express's `req.get`.
+    `${WS}declare const server: any;
+const wss = new WebSocketServer({ noServer: true, maxPayload: 65_536 });${PING}
+server.on("upgrade", (req: any, socket: any, head: any) => {
+  if (req.headers["origin"] !== "https://app.example" || req.get("Origin") === undefined) return socket.destroy();
+  wss.handleUpgrade(req, socket, head, () => {});
+});`,
     // Workers: Origin checked before the pair is made.
     `export default {
   async fetch(request: Request) {
@@ -138,6 +145,31 @@ export class Room extends DurableObject {
 }`,
   ],
   invalid: [
+    {
+      // The page's own origin and a Vary header are not the request's Origin.
+      code: `Bun.serve({
+  fetch(req, server) {
+    const url = new URL(req.url);
+    console.log(url.origin, new URL(req.url).origin, location.origin, self.location.origin);
+    if (server.upgrade(req, { headers: { Vary: "Origin" } })) return;
+    return new Response("Upgrade required", { status: 426, headers: { "Access-Control-Allow-Origin": "*" } });
+  },
+  ${BUN_WS}
+});`,
+      errors: [{ messageId: "originNotChecked" }],
+    },
+    {
+      code: `declare const res: any;
+export default {
+  async fetch(request: Request) {
+    res.setHeader("Vary", "Origin");
+    const [client, server] = Object.values(new WebSocketPair());
+    server.accept();
+    return new Response(null, { status: 101, webSocket: client });
+  },
+};`,
+      errors: [{ messageId: "originNotChecked" }],
+    },
     {
       code: `${WS}const wss = new WebSocketServer({ port: 8080, verifyClient: verify });${PING}`,
       errors: [{ messageId: "unboundedPayload" }],

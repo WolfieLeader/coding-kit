@@ -75,13 +75,30 @@ function callNames(node: AstNode, pattern: RegExp): boolean {
   });
 }
 
+/** Calls that read a request header by name: `headers.get`, Hono's `header`, Express's `get`, uWS's `getHeader`. */
+const HEADER_READS = new Set(["get", "header", "getHeader"]);
+
+/** `location.origin` and `new URL(…).origin` are the page's or URL's own origin, not the request's header. */
+function isOwnOrigin(object: AstNode | null | undefined, context: RuleContext): boolean {
+  const value = resolveConstExpr(object, context);
+  if (value?.type === "NewExpression") return getIdentifierName(unwrapExpression(value.callee)) === "URL";
+  const name = value?.type === "MemberExpression" ? getMemberPropertyName(value) : getIdentifierName(value);
+  return name === "location";
+}
+
 /** A read of the `Origin` header, or a call, middleware or module named for an origin check. */
-function readsOrigin(node: AstNode): boolean {
+function readsOrigin(node: AstNode, context: RuleContext): boolean {
   switch (node.type) {
-    case "Literal":
-      return typeof node.value === "string" && node.value.toLowerCase() === "origin";
+    case "Literal": {
+      if (typeof node.value !== "string" || node.value.toLowerCase() !== "origin") return false;
+      const parent = node.parent;
+      if (parent?.type === "MemberExpression") return parent.computed === true && parent.property === node;
+      if (parent?.type !== "CallExpression" || parent.arguments?.[0] !== node) return false;
+      const callee = unwrapExpression(parent.callee);
+      return callee?.type === "MemberExpression" && HEADER_READS.has(getMemberPropertyName(callee) ?? "");
+    }
     case "MemberExpression":
-      return getMemberPropertyName(node) === "origin";
+      return getMemberPropertyName(node) === "origin" && !isOwnOrigin(node.object, context);
     case "Property":
       return node.parent?.type === "ObjectPattern" && getPropertyName(node.key, Boolean(node.computed)) === "origin";
     case "CallExpression":
@@ -192,7 +209,7 @@ export const websocketServerSecurity: RuleModule = {
       ImportDeclaration(node) {
         ws.onImportDeclaration(node);
         bun.onImportDeclaration(node);
-        if (!checksOrigin && readsOrigin(node)) checksOrigin = true;
+        if (!checksOrigin && readsOrigin(node, context)) checksOrigin = true;
         const source = getStringValue(node.source);
         if (source === undefined || !HONO_WS_MODULES.has(source)) return;
         honoWs = true;
@@ -209,13 +226,13 @@ export const websocketServerSecurity: RuleModule = {
         bun.onVariableDeclarator(node);
       },
       Literal(node) {
-        if (!checksOrigin && readsOrigin(node)) checksOrigin = true;
+        if (!checksOrigin && readsOrigin(node, context)) checksOrigin = true;
       },
       MemberExpression(node) {
-        if (!checksOrigin && readsOrigin(node)) checksOrigin = true;
+        if (!checksOrigin && readsOrigin(node, context)) checksOrigin = true;
       },
       Property(node) {
-        if (!checksOrigin && readsOrigin(node)) checksOrigin = true;
+        if (!checksOrigin && readsOrigin(node, context)) checksOrigin = true;
         if (
           node.parent?.type === "ObjectExpression" &&
           getPropertyName(node.key, Boolean(node.computed)) === "websocket"
@@ -241,7 +258,7 @@ export const websocketServerSecurity: RuleModule = {
         }
       },
       CallExpression(node) {
-        if (!checksOrigin && readsOrigin(node)) checksOrigin = true;
+        if (!checksOrigin && readsOrigin(node, context)) checksOrigin = true;
         if (!pings && callNames(node, HEARTBEAT_NAME)) pings = true;
         const callee = unwrapExpression(node.callee);
         const name = calleeName(callee);
