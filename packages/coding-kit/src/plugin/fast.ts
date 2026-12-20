@@ -59,7 +59,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
     hasAnyOrUnicodeEscape(text, ["maximum-scale", "user-scalable", "maximumScale", "userScalable"]),
   "no-case-mismatched-compare": (text) =>
     hasAnyOrUnicodeEscape(text, ["toLowerCase", "toUpperCase", "toLocaleLowerCase", "toLocaleUpperCase"]),
-  "no-decimal-file-mode": (text) =>
+  "safe-file-mode": (text) =>
     hasAnyOrUnicodeEscape(text, ["chmod", "mkdir", "open", "writeFile", "appendFile", "mkdtemp", "mode"]),
   "no-leaked-interval": (text) => hasAnyOrUnicodeEscape(text, ["setInterval"]),
   "shutdown-handles-sigterm": (text) => hasAnyOrUnicodeEscape(text, ["SIGINT", "launch"]),
@@ -96,6 +96,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
     ]),
   "no-weak-crypto": (text) =>
     hasAnyOrUnicodeEscape(text, [
+      "TLSv1",
       "crypto",
       "Crypto",
       "subtle",

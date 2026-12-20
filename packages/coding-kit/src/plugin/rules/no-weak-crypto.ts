@@ -4,6 +4,7 @@ import {
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
+  getPropertyName,
   getStringValue,
   isAstNode,
   isGlobalOrBareIdentifier,
@@ -24,6 +25,32 @@ const BUN_HASH_CLASSES = new Set(["CryptoHasher", "MD5", "SHA1"]);
 const WEAK_HASHES = new Set(["md4", "md5", "sha1", "sha-1", "ripemd160"]);
 const WEAK_SIGN_PATTERN = /(?:^|-)(?:md4|md5|sha1|sha-1)$/i;
 const WEAK_CIPHER_PATTERN = /(?:^|-)(?:ecb|des|rc2|rc4|bf)(?:$|-)/i;
+/** gosec v2.30.0 G403 holds Go's RSA keys to the same floor (`rules/rsa.go:51-53`). */
+const MIN_MODULUS_BITS = 2048;
+/** RFC 8996 deprecates TLS 1.0 and 1.1; Node's default floor is `TLSv1.2` (`tls.DEFAULT_MIN_VERSION`). */
+const OLD_TLS_VERSIONS = new Set(["TLSv1", "TLSv1.1"]);
+
+/** `modulusLength` below 2048 in `generateKeyPair` options or a WebCrypto RSA algorithm. */
+function shortModulus(arg: AstNode | undefined, context: RuleContext): number | undefined {
+  const options = resolveConstExpr(arg, context);
+  if (options?.type !== "ObjectExpression") return undefined;
+  const prop = getObjectProperty(options, "modulusLength");
+  const bits = isAstNode(prop?.value) ? resolveConstExpr(prop.value, context) : undefined;
+  if (bits?.type !== "Literal" || typeof bits.value !== "number") return undefined;
+  return bits.value < MIN_MODULUS_BITS ? bits.value : undefined;
+}
+
+function reportShortKey(node: AstNode, arg: AstNode | undefined, context: RuleContext): void {
+  const bits = shortModulus(arg, context);
+  if (bits !== undefined) context.report({ node, messageId: "shortKey", data: { bits: String(bits) } });
+}
+
+function reportOldTls(node: AstNode, value: AstNode | null | undefined, context: RuleContext): void {
+  const version = resolveStaticString(value, context);
+  if (version !== undefined && OLD_TLS_VERSIONS.has(version)) {
+    context.report({ node, messageId: "oldTls", data: { version } });
+  }
+}
 
 function isWeakHashName(name: string | undefined): boolean {
   return name !== undefined && WEAK_HASHES.has(name.toLowerCase());
@@ -91,7 +118,7 @@ export const noWeakCrypto: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow broken cryptographic primitives: MD5/SHA-1 hashes, ECB/DES/RC4 ciphers, deprecated `createCipher`, and static literal/zero IVs.",
+        "Disallow broken cryptographic primitives: MD5/SHA-1 hashes, ECB/DES/RC4 ciphers, deprecated `createCipher`, static literal/zero IVs, RSA and DSA keys under 2048 bits, and TLS 1.0/1.1.",
     },
     messages: {
       weakHash:
@@ -102,6 +129,10 @@ export const noWeakCrypto: RuleModule = {
         "`createCipher()` derives keys unsafely without an IV. Use `createCipheriv('aes-256-gcm', key, randomBytes(12))`.",
       staticIv:
         "Reusing a static or zero-filled IV breaks confidentiality (and destroys authenticity in GCM/CTR). Generate a fresh random IV with `crypto.randomBytes()` per encryption.",
+      shortKey:
+        "A {{bits}}-bit RSA or DSA key is too short to stay secret. Use `modulusLength: 3072` (2048 at the least).",
+      oldTls:
+        "`{{version}}` lets clients connect over TLS 1.0 or 1.1, which RFC 8996 deprecates. Remove it: Node's default minimum is `TLSv1.2`.",
     },
     schema: [],
   },
@@ -131,6 +162,17 @@ export const noWeakCrypto: RuleModule = {
       VariableDeclarator(node) {
         tracker.onVariableDeclarator(node);
         bunTracker.onVariableDeclarator(node);
+      },
+      // `{ minVersion: "TLSv1" }` in any TLS options: `tls.connect`, `https.Agent`, database clients.
+      Property(node) {
+        if (getPropertyName(node.key, Boolean(node.computed)) !== "minVersion") return;
+        reportOldTls(node, isAstNode(node.value) ? node.value : undefined, context);
+      },
+      AssignmentExpression(node) {
+        const left = unwrapExpression(node.left);
+        if (left?.type === "MemberExpression" && getMemberPropertyName(left) === "DEFAULT_MIN_VERSION") {
+          reportOldTls(node, node.right, context);
+        }
       },
       // `new Bun.CryptoHasher("md5")`, `new Bun.SHA1()`
       NewExpression(node) {
@@ -204,6 +246,10 @@ function inspectNodeCryptoCall(node: AstNode, cryptoFn: string, args: readonly A
     }
     return;
   }
+  if (cryptoFn === "generateKeyPair" || cryptoFn === "generateKeyPairSync") {
+    reportShortKey(node, args[1], context);
+    return;
+  }
   if (cryptoFn === "createCipher" || cryptoFn === "createDecipher") {
     context.report({ node, messageId: "deprecatedCreateCipher" });
     return;
@@ -231,6 +277,8 @@ function inspectSubtleCryptoCall(
     if (weak !== undefined) {
       context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
     }
+  } else if (method === "generateKey") {
+    reportShortKey(node, args[0], context);
   } else if (method === "encrypt") {
     const algoObj = resolveConstExpr(args[0], context);
     if (algoObj?.type === "ObjectExpression") {

@@ -1051,13 +1051,16 @@ tsTester.run("no-case-mismatched-compare", getRule("no-case-mismatched-compare")
   ],
 });
 
-// 25. no-decimal-file-mode
-tsTester.run("no-decimal-file-mode", getRule("no-decimal-file-mode"), {
+// 25. safe-file-mode
+tsTester.run("safe-file-mode", getRule("safe-file-mode"), {
   valid: [
     'import { chmodSync, fchmodSync, mkdirSync, writeFileSync } from "node:fs";\nchmodSync("a", 0o755); fchmodSync(3, 0o600); mkdirSync("d", { mode: 0o700 }); writeFileSync("f", "x", { mode: 0o644 });',
     'import fs from "node:fs";\nfs.openSync("a", "w", 0o600);',
     'db.open("a", "b", 755);',
     'import { fchmod } from "node:fs";\nfchmod(42, 0o600, cb);',
+    'import { chmodSync } from "node:fs";\nchmodSync("a", 0o775); chmodSync("b", "755");',
+    'import { mkdirSync, writeFileSync } from "node:fs";\nmkdirSync("d", { mode: 0o777 }); writeFileSync("f", "x", { mode: 0o666 });',
+    'import { chmodSync } from "node:fs";\nchmodSync("/srv/drop", 0o1777);',
   ],
   invalid: [
     {
@@ -1079,6 +1082,22 @@ tsTester.run("no-decimal-file-mode", getRule("no-decimal-file-mode"), {
     {
       code: 'const fs = require("node:fs");\nfs.openSync("a", "w", 644);',
       errors: [{ messageId: "nonOctalMode", data: { raw: "644" } }],
+    },
+    {
+      code: 'import { chmodSync } from "node:fs";\nchmodSync("a", 0o777);',
+      errors: [{ messageId: "worldWritableMode", data: { mode: "0o777" } }],
+    },
+    {
+      code: 'import fs from "node:fs";\nawait fs.promises.chmod("a", 0o666);',
+      errors: [{ messageId: "worldWritableMode", data: { mode: "0o666" } }],
+    },
+    {
+      code: 'import { chmodSync } from "node:fs";\nchmodSync("a", "777");',
+      errors: [{ messageId: "worldWritableMode", data: { mode: "0o777" } }],
+    },
+    {
+      code: 'import { fchmodSync } from "node:fs";\nconst MODE = 0o646;\nfchmodSync(3, MODE);',
+      errors: [{ messageId: "worldWritableMode", data: { mode: "0o646" } }],
     },
   ],
 });

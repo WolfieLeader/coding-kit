@@ -141,7 +141,7 @@ const KIT_BASE_ALWAYS_RULES: readonly string[] = [
   "coding-kit/disable-needs-reason",
   "coding-kit/no-invisible-characters",
   "coding-kit/no-case-mismatched-compare",
-  "coding-kit/no-decimal-file-mode",
+  "coding-kit/safe-file-mode",
   "coding-kit/no-write-only-collection",
   "coding-kit/no-constant-lookup",
   "coding-kit/no-confusable-identifiers",
