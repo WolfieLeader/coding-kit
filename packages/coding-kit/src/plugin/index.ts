@@ -24,6 +24,7 @@ import { noBooleanSortComparator } from "./rules/no-boolean-sort-comparator.ts";
 import { noCaseMismatchedCompare } from "./rules/no-case-mismatched-compare.ts";
 import { noConfusableIdentifiers } from "./rules/no-confusable-identifiers.ts";
 import { noConstantLookup } from "./rules/no-constant-lookup.ts";
+import { noCwdRelativeRead } from "./rules/no-cwd-relative-read.ts";
 import { noDecimalFileMode } from "./rules/no-decimal-file-mode.ts";
 import { noDynamicMemberWrite } from "./rules/no-dynamic-member-write.ts";
 import { noDynamicRegexp } from "./rules/no-dynamic-regexp.ts";
@@ -135,6 +136,7 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "no-tls-verify-off": noTlsVerifyOff,
   "no-shell-exec": noShellExec,
   "no-blocking-kdf": noBlockingKdf,
+  "no-cwd-relative-read": noCwdRelativeRead,
   "bounded-decompress": boundedDecompress,
   "fetch-body-consumed": fetchBodyConsumed,
   "shutdown-handles-sigterm": shutdownHandlesSigterm,

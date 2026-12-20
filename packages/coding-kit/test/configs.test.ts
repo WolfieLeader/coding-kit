@@ -547,6 +547,19 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(workerService.rules?.["coding-kit/safe-telemetry-keys"]).toBe("error");
   });
 
+  it("turns on no-cwd-relative-read for service + node or bun, and lifts it in test files", () => {
+    const rule = "coding-kit/no-cwd-relative-read";
+    const nodeService = defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" });
+    expect(nodeService.rules?.[rule]).toBe("error");
+    expect(defineCodingKitConfig({ runtime: ["bun"], style: "plain", kind: "service" }).rules?.[rule]).toBe("error");
+    expect(defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "cli" }).rules?.[rule]).toBeUndefined();
+    expect(
+      defineCodingKitConfig({ runtime: ["cloudflare-workers"], style: "plain", kind: "service" }).rules?.[rule],
+    ).toBeUndefined();
+    const testOv = nodeService.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
+    expect(testOv?.rules?.[rule]).toBe("off");
+  });
+
   it("turns on no-blocking-kdf for service + node or bun, and lifts it in test files", () => {
     const rule = "coding-kit/no-blocking-kdf";
     const nodeService = defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" });

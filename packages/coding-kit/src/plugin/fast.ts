@@ -65,6 +65,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "shutdown-handles-sigterm": (text) => hasAnyOrUnicodeEscape(text, ["SIGINT"]),
   "no-blocking-kdf": (text) =>
     hasAnyOrUnicodeEscape(text, ["pbkdf2Sync", "scryptSync", "argon2Sync", "hashSync", "verifySync"]),
+  "no-cwd-relative-read": (text) => hasAnyOrUnicodeEscape(text, ["fs", "Bun", "bun"]),
   "no-tls-verify-off": (text) =>
     hasAnyOrUnicodeEscape(text, ["rejectUnauthorized", "NODE_TLS_REJECT_UNAUTHORIZED", "checkServerIdentity"]),
   "no-shell-exec": (text) =>

@@ -130,6 +130,16 @@ describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
           'import { drizzle } from "drizzle-orm/bun-sqlite";\nexport const db = (client: unknown) => drizzle({ client, jit: true });\n',
       },
       {
+        name: "cwd-relative-read.ts",
+        content: [
+          'import * as fs from "node:fs";',
+          'import { join as joinPath } from "node:path";',
+          'export const a = () => fs.promises.readFile(joinPath("static", "a.html"));',
+          'export const b = () => Bun.file("./seed.json");',
+          "",
+        ].join("\n"),
+      },
+      {
         name: "blocking-kdf.ts",
         content: [
           'import * as argon2 from "@node-rs/argon2";',
