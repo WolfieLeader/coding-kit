@@ -463,8 +463,8 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(importsJson).toContain('"name":"sanitize-html"');
   });
 
-  it("skips the files coding-kit zod-prebuild writes in lint and format", () => {
-    for (const pattern of ["**/*.zod.gen.js", "**/*.zod.gen.d.ts"]) {
+  it("skips the files coding-kit zod-prebuild and effect-prebuild write in lint and format", () => {
+    for (const pattern of ["**/*.zod.gen.js", "**/*.zod.gen.d.ts", "**/*.effect.gen.js", "**/*.effect.gen.d.ts"]) {
       expect(base.ignorePatterns).toContain(pattern);
       expect(defineCodingKitConfig({ layers: ["workers"] }).ignorePatterns).toContain(pattern);
       expect(defaultOxfmtConfig.ignorePatterns).toContain(pattern);
@@ -576,7 +576,14 @@ describe("oxfmtConfig()", () => {
     expect(defaultOxfmtConfig).toEqual({
       printWidth: 120,
       sortImports: true,
-      ignorePatterns: ["**/*.md", "pnpm-lock.yaml", "**/*.zod.gen.js", "**/*.zod.gen.d.ts"],
+      ignorePatterns: [
+        "**/*.md",
+        "pnpm-lock.yaml",
+        "**/*.zod.gen.js",
+        "**/*.zod.gen.d.ts",
+        "**/*.effect.gen.js",
+        "**/*.effect.gen.d.ts",
+      ],
     });
   });
 
@@ -594,6 +601,8 @@ describe("oxfmtConfig()", () => {
         "pnpm-lock.yaml",
         "**/*.zod.gen.js",
         "**/*.zod.gen.d.ts",
+        "**/*.effect.gen.js",
+        "**/*.effect.gen.d.ts",
         "dist/**",
         "src/routeTree.gen.ts",
       ],

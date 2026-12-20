@@ -10,6 +10,8 @@ export const DEFAULT_IGNORE_PATTERNS: readonly string[] = [
   "pnpm-lock.yaml",
   "**/*.zod.gen.js",
   "**/*.zod.gen.d.ts",
+  "**/*.effect.gen.js",
+  "**/*.effect.gen.d.ts",
 ];
 
 function normalizeStylesheetPath(stylesheet: string): string {

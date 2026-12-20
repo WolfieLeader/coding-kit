@@ -1,11 +1,19 @@
-import type { DecisionLayerName, LayerSpec } from "./types.ts";
+import type { BanSpec, DecisionLayerName, LayerSpec } from "./types.ts";
+
+/** Effect's schema JIT builds decoders from strings, which Workers refuse and `bun compile` interprets. */
+const SCHEMA_JIT_BAN: BanSpec = {
+  import: "effect/schema",
+  names: ["SchemaJITCompiler"],
+  use: "`coding-kit effect-prebuild`, which writes Effect's `SchemaAOTCompiler` decoders to a source file at build time",
+  why: "`SchemaJITCompiler` builds decoders with `new Function`. Where that is refused, as on Workers, Effect falls back to its interpreter without a warning; in a `bun compile` executable on Bun 1.5.0 it decoded 100,000 records in 22.8 ms, against 9.0 ms for a module `SchemaAOTCompiler` wrote at build time.",
+};
 
 export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
   base: {
     layer: "base",
     axis: "base",
     why: "Every TypeScript project gets the compiler options, the formatter settings and the bans here.",
-    generated: ["**/*.zod.gen.js", "**/*.zod.gen.d.ts"],
+    generated: ["**/*.zod.gen.js", "**/*.zod.gen.d.ts", "**/*.effect.gen.js", "**/*.effect.gen.d.ts"],
     bans: [
       {
         property: "Math.random",
@@ -38,12 +46,14 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
     layer: "bun-compile",
     axis: "runtime",
     why: "A program built with `bun compile` interprets code that it builds from strings at run time instead of compiling it ahead of time, so in a 100k-record trial on Bun 1.5.0 `z.compile()` took 17 ms there and parsers prebuilt by `coding-kit zod-prebuild` took 3.3 ms. The layer includes the `bun` layer.",
+    bans: [SCHEMA_JIT_BAN],
   },
   workers: {
     layer: "workers",
     axis: "runtime",
     why: "Code that runs on Cloudflare Workers gets the runtime's generated types and no Node globals.",
     generated: ["worker-configuration.d.ts"],
+    bans: [SCHEMA_JIT_BAN],
   },
   react: {
     layer: "react",

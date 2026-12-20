@@ -4,10 +4,52 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { prebuildZodParsers } from "../zod/prebuild.ts";
+interface Generated {
+  readonly js: string;
+  readonly dts: string;
+  /** What the command prints after writing the files to `jsFile`. */
+  readonly report: (jsFile: string) => string;
+}
 
-const USAGE = "usage: coding-kit zod-prebuild <schemas-module> --out <file>.zod.gen.js [--check]";
-const OUT_SUFFIX = ".zod.gen.js";
+interface Command {
+  /** The output name the kit's lint and format configs ignore. */
+  readonly suffix: string;
+  /** Imports the generator on use, so each command needs only its own peer installed. */
+  readonly generate: (schemas: object, schemasImport: string) => Promise<Generated>;
+}
+
+const COMMANDS: Readonly<Record<string, Command>> = {
+  "zod-prebuild": {
+    suffix: ".zod.gen.js",
+    async generate(schemas, schemasImport) {
+      const { prebuildZodParsers } = await import("../zod/prebuild.ts");
+      const result = prebuildZodParsers(schemas, { schemasImport });
+      const kept = result.skipped.map((s) => `\n  ${s.name}: ${s.reason}`).join("");
+      return {
+        js: result.js,
+        dts: result.dts,
+        report: (jsFile) =>
+          `Prebuilt ${String(result.built.length)} parsers into ${jsFile}.${kept.length > 0 ? `\nKept zod's parser for:${kept}` : ""}`,
+      };
+    },
+  },
+  "effect-prebuild": {
+    suffix: ".effect.gen.js",
+    async generate(schemas, schemasImport) {
+      const { prebuildEffectDecoders } = await import("../effect/prebuild.ts");
+      const result = prebuildEffectDecoders(schemas, { schemasImport });
+      return {
+        js: result.js,
+        dts: result.dts,
+        report: (jsFile) => `Prebuilt the decoders of ${String(result.schemas.length)} schemas into ${jsFile}.`,
+      };
+    },
+  },
+};
+
+const USAGE = Object.entries(COMMANDS)
+  .map(([name, { suffix }]) => `usage: coding-kit ${name} <schemas-module> --out <file>${suffix} [--check]`)
+  .join("\n");
 
 function fail(message: string, code: number): never {
   process.stderr.write(`${message}\n`);
@@ -19,7 +61,7 @@ function importPath(fromFile: string, toFile: string): string {
   return relative.startsWith("../") ? relative : `./${relative}`;
 }
 
-async function zodPrebuild(args: readonly string[]): Promise<void> {
+async function prebuild(name: string, command: Command, args: readonly string[]): Promise<void> {
   const { values, positionals } = parseArgs({
     args: [...args],
     allowPositionals: true,
@@ -27,9 +69,9 @@ async function zodPrebuild(args: readonly string[]): Promise<void> {
   });
   const [schemasArg, ...extra] = positionals;
   if (schemasArg === undefined || extra.length > 0 || values.out === undefined) fail(USAGE, 2);
-  if (!values.out.endsWith(OUT_SUFFIX)) {
+  if (!values.out.endsWith(command.suffix)) {
     fail(
-      `--out must end with ${OUT_SUFFIX}, so the kit's lint and format configs skip the generated file.\n${USAGE}`,
+      `--out must end with ${command.suffix}, so the kit's lint and format configs skip the generated file.\n${USAGE}`,
       2,
     );
   }
@@ -40,7 +82,7 @@ async function zodPrebuild(args: readonly string[]): Promise<void> {
 
   const schemas: unknown = await import(pathToFileURL(schemasFile).href);
   if (typeof schemas !== "object" || schemas === null) fail(`${schemasArg} did not load as a module.`, 2);
-  const result = prebuildZodParsers(schemas, { schemasImport: importPath(jsFile, schemasFile) });
+  const result = await command.generate(schemas, importPath(jsFile, schemasFile));
   const files = [
     [jsFile, result.js],
     [dtsFile, result.dts],
@@ -50,19 +92,17 @@ async function zodPrebuild(args: readonly string[]): Promise<void> {
     const stale = files.filter(([file, text]) => !existsSync(file) || readFileSync(file, "utf8") !== text);
     if (stale.length > 0) {
       const names = stale.map(([file]) => path.relative(process.cwd(), file)).join(", ");
-      fail(`Out of date: ${names}. Run coding-kit zod-prebuild ${schemasArg} --out ${values.out}`, 1);
+      fail(`Out of date: ${names}. Run coding-kit ${name} ${schemasArg} --out ${values.out}`, 1);
     }
     process.stdout.write(`${path.relative(process.cwd(), jsFile)} is up to date.\n`);
     return;
   }
 
   for (const [file, text] of files) writeFileSync(file, text);
-  const kept = result.skipped.map((s) => `\n  ${s.name}: ${s.reason}`).join("");
-  process.stdout.write(
-    `Prebuilt ${String(result.built.length)} parsers into ${path.relative(process.cwd(), jsFile)}.${kept.length > 0 ? `\nKept zod's parser for:${kept}` : ""}\n`,
-  );
+  process.stdout.write(`${result.report(path.relative(process.cwd(), jsFile))}\n`);
 }
 
-const [command, ...rest] = process.argv.slice(2);
-if (command === "zod-prebuild") await zodPrebuild(rest);
-else fail(USAGE, 2);
+const [name, ...rest] = process.argv.slice(2);
+const command = name === undefined ? undefined : COMMANDS[name];
+if (name === undefined || command === undefined) fail(USAGE, 2);
+await prebuild(name, command, rest);

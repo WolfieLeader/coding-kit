@@ -55,6 +55,7 @@
     "node": ">=26.0.0"
   },
   "peerDependencies": {
+    "effect": ">=4.2.1 <5",
     "eslint-plugin-regexp": ">=3.0.0 <4",
     "html-validate": ">=11.0.0 <12",
     "knip": ">=6.0.0 <7",
@@ -66,6 +67,7 @@
     "zod": ">=4.6.6 <5"
   },
   "peerDependenciesMeta": {
+    "effect": { "optional": true },
     "eslint-plugin-regexp": { "optional": true },
     "html-validate": { "optional": true },
     "knip": { "optional": true },
