@@ -20,6 +20,7 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 | [ui-ux](ui-ux/README.md) | Mobile platform guidelines (Apple HIG, One UI, Material 3), interface writing, RTL mechanics, mobile browser quirks, and UI/motion libraries | 2026-12-18 |
 | [cli-tools](cli-tools/README.md) | Developer CLIs, agent harnesses and TUI tools, and empirical CLI-vs-MCP evidence | 2026-12-18 |
 | [craft-orgs](craft-orgs/README.md) | Anomaly (`anomalyco`), Blood, Kit Langton (`kitlangton`), `e2e-inc`, `EverythingOpenSource`, `openai/codex`, `xai-org`, and `biomejs/biome`: rewrites, harnesses, static rules, deterministic testing, release security, and agent workflows | 2026-12-18 |
+| [bun](bun/README.md) | Bun 1.5's built-in type checker, linter, formatter, test runner, package manager and AOT compiler: the upstream each follows, documented differences, the practices Bun states, and measurements against this repository's toolchain | 2026-12-20 |
 
 ## Conventions
 
