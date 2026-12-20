@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import * as z from "zod";
 import { compileFn } from "zod/v4/core";
 
@@ -92,9 +94,71 @@ function plainEntries(value: object): (readonly [string, unknown])[] {
   });
 }
 
+/**
+ * zod's private helpers that compiled parsers call (`zod/v4/core/compile.js`), keyed by the SHA-256 of their source, with
+ * the values that source reads. The generated module rebuilds a helper from its source in a scope that binds those
+ * values. A zod whose helper reads anything else has a different source, which matches no key: its schemas keep zod's
+ * parser.
+ */
+const ZOD_HELPERS = new Map<string, Readonly<Record<string, unknown>>>([
+  // zod 4.6.7 throwAsync: throws for a check that returned a promise, as zod's parser does.
+  ["de39efcdf5f8cf783d508f767abe23c0c109e4f78aab9559a7c2548412a3d537", { $ZodAsyncError: z.core.$ZodAsyncError }],
+  // zod 4.6.7 runtimeRun: runs a nested schema, such as a z.coerce field, on zod's parser.
+  ["5cb56dc5fbe2dcb672ebd1087bc7807a000e150dd1106dfd3ec5844429d291bf", { INVALID: z.INVALID }],
+  // zod 4.6.7 runtimeCatch: runs the schema inside a .catch() on zod's parser.
+  ["c3793ffbe19dc501c9293b4003f27df147d53b21591b95c5edd83135317d19d9", { INVALID: z.INVALID }],
+]);
+
+/** A property access that works after any expression: `.name` when it is an IdentifierName, else `["key"]`. */
+function member(key: string): string {
+  return IDENTIFIER_NAME.test(key) ? `.${key}` : `[${JSON.stringify(key)}]`;
+}
+
+/**
+ * Every object and function an exported schema holds in data properties, with the expression that reaches it from the
+ * generated module's `schemas` import: the shortest, so the output is stable. The walk reads no getter, so it runs none
+ * of the schemas module's code, such as a `.default()` or `z.lazy()` callback. On a zod schema or check it follows only
+ * `_zod`, so the instance's conveniences, which appear once read, cannot change a path. An object schema keeps its shape
+ * behind a getter that copies it on first read; the walk reads the data properties of the shape zod copies from
+ * (`util.rawShape`), which hold the same values. Taken before zod compiles anything, so it holds only what loading the
+ * schemas module creates, which the generated module reaches the same way when it loads.
+ */
+function reachable(schemas: object, names: readonly string[]): ReadonlyMap<unknown, string> {
+  const paths = new Map<unknown, string>();
+  const queue: (readonly [unknown, string])[] = names.map((name) => [
+    Reflect.get(schemas, name),
+    `schemas${member(name)}`,
+  ]);
+  const visit = (holder: object, prefix: string): void => {
+    for (const key of Reflect.ownKeys(holder)) {
+      const descriptor = typeof key === "string" ? Reflect.getOwnPropertyDescriptor(holder, key) : undefined;
+      if (descriptor !== undefined && "value" in descriptor)
+        queue.push([descriptor.value, `${prefix}${member(String(key))}`]);
+    }
+  };
+  for (const [value, expression] of queue) {
+    if (typeof value === "function" && !paths.has(value)) paths.set(value, expression);
+    if (typeof value !== "object" || value === null || paths.has(value)) continue;
+    paths.set(value, expression);
+    const internals = Reflect.getOwnPropertyDescriptor(value, "_zod");
+    if (internals !== undefined && "value" in internals) {
+      queue.push([internals.value, `${expression}._zod`]);
+      continue;
+    }
+    visit(value, expression);
+    if (Reflect.getOwnPropertyDescriptor(value, "shape")?.get !== undefined) {
+      const shape = z.util.rawShape(value);
+      if (shape !== undefined) visit(shape, `${expression}.shape`);
+    }
+  }
+  return paths;
+}
+
 interface Capture {
   readonly known: ReadonlyMap<unknown, Known>;
   readonly factories: ReadonlyMap<unknown, Factory>;
+  /** Values a copy cannot reproduce, such as callbacks and nested schemas, that the generated code reaches by path. */
+  readonly paths: ReadonlyMap<unknown, string>;
   /** The imports the written code uses. */
   readonly used: Set<string>;
 }
@@ -124,17 +188,31 @@ function serialize(value: unknown, capture: Capture): string {
   if (Array.isArray(value) && proto === Array.prototype && Reflect.ownKeys(value).length === value.length + 1) {
     return `[${value.map((item: unknown) => serialize(item, capture)).join(", ")}]`;
   }
+  const path = capture.paths.get(value);
   if ((proto === Object.prototype || proto === null) && typeof value === "object" && value !== null) {
-    return `{ ${plainEntries(value)
-      .map(([key, item]) => `${JSON.stringify(key)}: ${serialize(item, capture)}`)
-      .join(", ")} }`;
+    try {
+      return `{ ${plainEntries(value)
+        .map(([key, item]) => `${JSON.stringify(key)}: ${serialize(item, capture)}`)
+        .join(", ")} }`;
+    } catch (err: unknown) {
+      if (path === undefined || !(err instanceof Unsupported)) throw err;
+      return path;
+    }
   }
+  // A callback, a nested schema or an instance of another class: the generated code uses the schema's own.
+  if (path !== undefined) return path;
   if (value instanceof z.core.$ZodType) {
     throw new Unsupported("part of it runs on zod's runtime parser, which the generated code cannot reach");
   }
   if (typeof value === "function") {
+    const source = String(value);
+    const scope = ZOD_HELPERS.get(createHash("sha256").update(source).digest("hex"));
+    if (scope !== undefined) {
+      const args = Object.values(scope).map((item) => serialize(item, capture));
+      return `((${Object.keys(scope).join(", ")}) => ${source})(${args.join(", ")})`;
+    }
     throw new Unsupported(
-      "its parser calls a function from the schema, such as a refine, transform or default callback, which cannot be written to a file",
+      "its parser calls a function the schemas module does not hold in a data property, such as one zod builds while compiling a .default(), .transform() or .superRefine(), which cannot be written to a file",
     );
   }
   const kind = typeof value === "object" && value !== null ? value.constructor.name : typeof value;
@@ -146,7 +224,12 @@ function serialize(value: unknown, capture: Capture): string {
  * instead of evaluated. zod 4.6 builds every parser with `new Function(...constantNames, body)` and calls the result with
  * the constant values (`zod/v4/core/compile.js`).
  */
-function generateParser(schema: z.core.$ZodType, known: ReadonlyMap<unknown, Known>, used: Set<string>): string {
+function generateParser(
+  schema: z.core.$ZodType,
+  known: ReadonlyMap<unknown, Known>,
+  paths: ReadonlyMap<unknown, string>,
+  used: Set<string>,
+): string {
   const factories = new Map<unknown, Factory>();
   const realFunction = globalThis.Function;
   globalThis.Function = new Proxy(realFunction, {
@@ -176,7 +259,7 @@ function generateParser(schema: z.core.$ZodType, known: ReadonlyMap<unknown, Kno
   }
   // Collect imports in a copy, so a schema that turns out unsupported adds none.
   const usedHere = new Set<string>();
-  const code = serialize(parser, { known, factories, used: usedHere });
+  const code = serialize(parser, { known, factories, paths, used: usedHere });
   for (const owner of usedHere) used.add(owner);
   return code;
 }
@@ -200,6 +283,7 @@ export function prebuildZodParsers(schemas: object, options: PrebuildOptions): P
   const names = Object.keys(schemas)
     .filter((name): boolean => Reflect.get(schemas, name) instanceof z.core.$ZodType)
     .toSorted();
+  const paths = reachable(schemas, names);
   for (const name of names) {
     const schema: unknown = Reflect.get(schemas, name);
     if (!(schema instanceof z.core.$ZodType)) continue;
@@ -208,7 +292,7 @@ export function prebuildZodParsers(schemas: object, options: PrebuildOptions): P
     }
     // A `$` prefix makes every export name, `default` and other keywords included, a valid local name.
     try {
-      const parser = generateParser(schema, known, used);
+      const parser = generateParser(schema, known, paths, used);
       consts.push(`const $${name} = withParser(schemas.${name}, ${parser});`);
       built.push(name);
     } catch (err: unknown) {

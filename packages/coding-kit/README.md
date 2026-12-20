@@ -343,8 +343,10 @@ const user = User.parse(body);
 ```
 
 - Prebuilt: objects, arrays, tuples, records, unions, discriminated unions, intersections, enums, literals, numbers, dates, and string checks and formats (length, regex, `z.email()`, `z.url()`, `z.uuid()`, `z.iso.datetime()`).
-- Kept on zod's parser, with the reason in the file and in the command's output: a schema whose parser calls a function from the schema (`.refine()`, `.transform()`, `.default()`, `.trim()`, `.toLowerCase()`, `z.stringbool()`, `z.lazy()`), uses `.catch()` or `z.coerce`, or refers to itself. This applies to each exported schema as a whole: one such field keeps the whole object on zod's parser.
-- The command loads the schemas module with Node 26, so its relative imports need their file extensions (`./user.ts`).
+- Prebuilt with your functions: `.refine()`, `z.custom()`, `z.instanceof()`, `.trim()`, `.toLowerCase()`, `.overwrite()`, `.catch()`, `z.lazy()` and a nested `z.coerce` field. The generated parser calls the schema's own function or field through the schemas module, so nothing is copied.
+- Kept on zod's parser, with the reason in the file and in the command's output: a schema that uses a function zod builds while compiling (`.default()`, `.prefault()`, `.transform()`, `z.preprocess()`, `.superRefine()`, `z.stringbool()`), an async `.refine()`, a top-level `z.coerce`, or that refers to itself. This applies to each exported schema as a whole: one such field keeps the whole object on zod's parser.
+- The schemas module must build the same schemas wherever it loads. The generated parser is the one for the schemas as the build saw them, so a schema that changes with an environment variable keeps the build's version.
+- The command loads the schemas module with Node 26, so its relative imports need their file extensions (`./user.ts`). It reads no getter, so it runs none of the module's callbacks.
 - The default lint and format configs ignore `*.zod.gen.js` and `*.zod.gen.d.ts`.
 - Run it again after you change a schema or upgrade zod; the file records the zod version it was built with.
 

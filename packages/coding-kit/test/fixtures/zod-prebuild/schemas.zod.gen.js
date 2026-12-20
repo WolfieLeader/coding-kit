@@ -2,8 +2,17 @@
 import { INVALID, core, regexes, util, withParser } from "zod";
 import * as schemas from "./schemas.ts";
 
-// Keeps zod's parser: its parser calls a function from the schema, such as a refine, transform or default callback, which cannot be written to a file.
-const $Even = schemas.Even;
+const $Even = withParser(schemas.Even, (function (INVALID, c0, c1) {
+return (input) => {
+if (typeof input !== "number" || !Number.isFinite(input)) return INVALID;
+const v0 = c0(input);
+if (v0 instanceof Promise) c1();
+if (!v0) return INVALID;
+return input;
+}
+})(INVALID, schemas.Even._zod.def.checks["0"]._zod.def.fn, (($ZodAsyncError) => function throwAsync() {
+    throw new $ZodAsyncError();
+})(core.$ZodAsyncError)));
 
 const $Event = withParser(schemas.Event, (function (INVALID, c0) {
 return (input) => {
@@ -51,6 +60,266 @@ if (!v4.valid) return INVALID;
 return v4.data;
 }
 })(INVALID, core.mergeValues));
+
+const $Ok = withParser(schemas.Ok, (function (INVALID, c0) {
+return (input) => {
+if (typeof input !== "string") return INVALID;
+c0.lastIndex = 0;
+if (!c0.test(input)) return INVALID;
+return input;
+}
+})(INVALID, schemas.Ok._zod.def.checks["0"]._zod.def.pattern));
+
+// Keeps zod's parser: its parser calls a function the schemas module does not hold in a data property, such as one zod builds while compiling a .default(), .transform() or .superRefine(), which cannot be written to a file.
+const $Paged = schemas.Paged;
+
+const $Pending = withParser(schemas.Pending, (function (INVALID, c0, c1) {
+return (input) => {
+if (typeof input !== "number" || !Number.isFinite(input)) return INVALID;
+const v0 = c0(input);
+if (v0 instanceof Promise) c1();
+if (!v0) return INVALID;
+return input;
+}
+})(INVALID, schemas.Pending._zod.def.checks["0"]._zod.def.fn, (($ZodAsyncError) => function throwAsync() {
+    throw new $ZodAsyncError();
+})(core.$ZodAsyncError)));
+
+const $Profile = withParser(schemas.Profile, (function (INVALID, c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
+return (input) => {
+if (typeof input !== "object" || input === null || Array.isArray(input)) return INVALID;
+const v0 = input["nickname"];
+if (typeof v0 !== "string") return INVALID;
+const v1 = c0(v0);
+const v2 = c1(v1);
+const v3 = typeof v2 === "string" && v2.length >= 2 && v2.length < 4 ? c2(v2) : v2.length;
+if (v3 < 2) return INVALID;
+const v4 = input["visits"];
+if (!("visits" in input)) return INVALID;
+const v5 = c4(c3, v4);
+if (v5 === INVALID) return INVALID;
+const v6 = input["theme"];
+let v7 = (() => {
+  let v8 = (() => {
+    if (!c5.has(v6)) return INVALID;
+    return v6;
+  })();
+  if (v8 === INVALID) {
+    v8 = c8(c6, c7, v6);
+    if (v8 === INVALID) return INVALID;
+  }
+  return v8;
+})();
+if (v7 === INVALID) return INVALID;
+const v9 = input["color"];
+if (!("color" in input)) return INVALID;
+const v10 = c9(v9);
+if (v10 instanceof Promise) c10();
+if (!v10) return INVALID;
+const v11 = input["since"];
+if (!("since" in input)) return INVALID;
+const v12 = c11(v11);
+if (v12 instanceof Promise) c10();
+if (!v12) return INVALID;
+const v13 = {};
+v13["nickname"] = v2;
+v13["visits"] = v5;
+if (v7 !== undefined || "theme" in input) v13["theme"] = v7;
+if (v9 !== undefined || "color" in input) v13["color"] = v9;
+if (v11 !== undefined || "since" in input) v13["since"] = v11;
+return v13;
+}
+})(INVALID, schemas.Profile._zod.def.shape.nickname._zod.def.checks["0"]._zod.def.tx, schemas.Profile._zod.def.shape.nickname._zod.def.checks["1"]._zod.def.tx, util.codePointLength, schemas.Profile._zod.def.shape.visits, ((INVALID) => function runtimeRun(schema, value) {
+    const result = schema._zod.run({ value, issues: [] }, {});
+    if (result && typeof result.then === "function")
+        return INVALID;
+    const r = result;
+    return r.issues.length === 0 ? r.value : INVALID;
+})(INVALID), new Set(["light", "dark"]), schemas.Profile._zod.def.shape.theme._zod.def.innerType, schemas.Profile._zod.def.shape.theme._zod.def.catchValue, ((INVALID) => function runtimeCatch(innerSchema, catchValue, value) {
+    const result = innerSchema._zod.run({ value, issues: [] }, {});
+    if (result && typeof result.then === "function")
+        return INVALID;
+    const r = result;
+    if (r.issues.length === 0)
+        return r.value;
+    // Only reached for a catch value that ignores the parse context — codegen refuses the rest — so there are no issues to finalize and nothing here needs the caller's error map.
+    return catchValue();
+})(INVALID), schemas.Profile._zod.def.shape.color._zod.def.fn, (($ZodAsyncError) => function throwAsync() {
+    throw new $ZodAsyncError();
+})(core.$ZodAsyncError), schemas.Profile._zod.def.shape.since._zod.def.fn));
+
+const $ProfilePatch = withParser(schemas.ProfilePatch, (function (INVALID, c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
+return (input) => {
+if (typeof input !== "object" || input === null || Array.isArray(input)) return INVALID;
+const v0 = input["nickname"];
+let v1 = (() => {
+  let v2;
+  if (v0 !== undefined) {
+    if (typeof v0 !== "string") return INVALID;
+    const v3 = c0(v0);
+    const v4 = c1(v3);
+    const v5 = typeof v4 === "string" && v4.length >= 2 && v4.length < 4 ? c2(v4) : v4.length;
+    if (v5 < 2) return INVALID;
+    v2 = v4;
+  }
+  return v2;
+})();
+if (v1 === INVALID) {
+  if ("nickname" in input) return INVALID;
+  v1 = undefined;
+}
+const v6 = input["visits"];
+let v7 = (() => {
+  const v8 = c4(c3, v6);
+  if (v8 === INVALID) return INVALID;
+  return v8;
+})();
+if (v7 === INVALID) {
+  if ("visits" in input) return INVALID;
+  v7 = undefined;
+}
+const v9 = input["theme"];
+let v10 = (() => {
+  let v11;
+  if (v9 !== undefined) {
+    let v12 = (() => {
+      if (!c5.has(v9)) return INVALID;
+      return v9;
+    })();
+    if (v12 === INVALID) {
+      v12 = c8(c6, c7, v9);
+      if (v12 === INVALID) return INVALID;
+    }
+    v11 = v12;
+  }
+  return v11;
+})();
+if (v10 === INVALID) {
+  if ("theme" in input) return INVALID;
+  v10 = undefined;
+}
+const v13 = input["color"];
+let v14 = (() => {
+  let v15;
+  if (v13 !== undefined) {
+    const v16 = c9(v13);
+    if (v16 instanceof Promise) c10();
+    if (!v16) return INVALID;
+    v15 = v13;
+  }
+  return v15;
+})();
+if (v14 === INVALID) {
+  if ("color" in input) return INVALID;
+  v14 = undefined;
+}
+const v17 = input["since"];
+let v18 = (() => {
+  let v19;
+  if (v17 !== undefined) {
+    const v20 = c11(v17);
+    if (v20 instanceof Promise) c10();
+    if (!v20) return INVALID;
+    v19 = v17;
+  }
+  return v19;
+})();
+if (v18 === INVALID) {
+  if ("since" in input) return INVALID;
+  v18 = undefined;
+}
+const v21 = {};
+if ("nickname" in input) v21["nickname"] = v1;
+if ("visits" in input) v21["visits"] = v7;
+if ("theme" in input) v21["theme"] = v10;
+if ("color" in input) v21["color"] = v14;
+if ("since" in input) v21["since"] = v18;
+return v21;
+}
+})(INVALID, schemas.Profile._zod.def.shape.nickname._zod.def.checks["0"]._zod.def.tx, schemas.Profile._zod.def.shape.nickname._zod.def.checks["1"]._zod.def.tx, util.codePointLength, schemas.ProfilePatch._zod.def.shape.visits, ((INVALID) => function runtimeRun(schema, value) {
+    const result = schema._zod.run({ value, issues: [] }, {});
+    if (result && typeof result.then === "function")
+        return INVALID;
+    const r = result;
+    return r.issues.length === 0 ? r.value : INVALID;
+})(INVALID), new Set(["light", "dark"]), schemas.Profile._zod.def.shape.theme._zod.def.innerType, schemas.Profile._zod.def.shape.theme._zod.def.catchValue, ((INVALID) => function runtimeCatch(innerSchema, catchValue, value) {
+    const result = innerSchema._zod.run({ value, issues: [] }, {});
+    if (result && typeof result.then === "function")
+        return INVALID;
+    const r = result;
+    if (r.issues.length === 0)
+        return r.value;
+    // Only reached for a catch value that ignores the parse context — codegen refuses the rest — so there are no issues to finalize and nothing here needs the caller's error map.
+    return catchValue();
+})(INVALID), schemas.Profile._zod.def.shape.color._zod.def.fn, (($ZodAsyncError) => function throwAsync() {
+    throw new $ZodAsyncError();
+})(core.$ZodAsyncError), schemas.Profile._zod.def.shape.since._zod.def.fn));
+
+const $Tagged = withParser(schemas.Tagged, (function (INVALID, c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
+return (input) => {
+if (typeof input !== "object" || input === null || Array.isArray(input)) return INVALID;
+const v0 = input["profile"];
+if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return INVALID;
+const v1 = v0["nickname"];
+if (typeof v1 !== "string") return INVALID;
+const v2 = c0(v1);
+const v3 = c1(v2);
+const v4 = typeof v3 === "string" && v3.length >= 2 && v3.length < 4 ? c2(v3) : v3.length;
+if (v4 < 2) return INVALID;
+const v5 = v0["visits"];
+if (!("visits" in v0)) return INVALID;
+const v6 = c4(c3, v5);
+if (v6 === INVALID) return INVALID;
+const v7 = v0["theme"];
+let v8 = (() => {
+  let v9 = (() => {
+    if (!c5.has(v7)) return INVALID;
+    return v7;
+  })();
+  if (v9 === INVALID) {
+    v9 = c8(c6, c7, v7);
+    if (v9 === INVALID) return INVALID;
+  }
+  return v9;
+})();
+if (v8 === INVALID) return INVALID;
+const v10 = v0["color"];
+if (!("color" in v0)) return INVALID;
+const v11 = c9(v10);
+if (v11 instanceof Promise) c10();
+if (!v11) return INVALID;
+const v12 = v0["since"];
+if (!("since" in v0)) return INVALID;
+const v13 = c11(v12);
+if (v13 instanceof Promise) c10();
+if (!v13) return INVALID;
+const v14 = {};
+v14["nickname"] = v3;
+v14["visits"] = v6;
+if (v8 !== undefined || "theme" in v0) v14["theme"] = v8;
+if (v10 !== undefined || "color" in v0) v14["color"] = v10;
+if (v12 !== undefined || "since" in v0) v14["since"] = v12;
+const v15 = { "profile": v14 };
+return v15;
+}
+})(INVALID, schemas.Profile._zod.def.shape.nickname._zod.def.checks["0"]._zod.def.tx, schemas.Profile._zod.def.shape.nickname._zod.def.checks["1"]._zod.def.tx, util.codePointLength, schemas.Profile._zod.def.shape.visits, ((INVALID) => function runtimeRun(schema, value) {
+    const result = schema._zod.run({ value, issues: [] }, {});
+    if (result && typeof result.then === "function")
+        return INVALID;
+    const r = result;
+    return r.issues.length === 0 ? r.value : INVALID;
+})(INVALID), new Set(["light", "dark"]), schemas.Profile._zod.def.shape.theme._zod.def.innerType, schemas.Profile._zod.def.shape.theme._zod.def.catchValue, ((INVALID) => function runtimeCatch(innerSchema, catchValue, value) {
+    const result = innerSchema._zod.run({ value, issues: [] }, {});
+    if (result && typeof result.then === "function")
+        return INVALID;
+    const r = result;
+    if (r.issues.length === 0)
+        return r.value;
+    // Only reached for a catch value that ignores the parse context — codegen refuses the rest — so there are no issues to finalize and nothing here needs the caller's error map.
+    return catchValue();
+})(INVALID), schemas.Profile._zod.def.shape.color._zod.def.fn, (($ZodAsyncError) => function throwAsync() {
+    throw new $ZodAsyncError();
+})(core.$ZodAsyncError), schemas.Profile._zod.def.shape.since._zod.def.fn));
 
 // Keeps zod's parser: zod cannot compile it: z.compile does not support a schema whose subtree contains a reference cycle; this schema must use the runtime parser.
 const $Tree = schemas.Tree;
@@ -259,6 +528,12 @@ export {
   $Even as Even,
   $Event as Event,
   $Named as Named,
+  $Ok as Ok,
+  $Paged as Paged,
+  $Pending as Pending,
+  $Profile as Profile,
+  $ProfilePatch as ProfilePatch,
+  $Tagged as Tagged,
   $Tree as Tree,
   $User as User,
   $Users as Users,
