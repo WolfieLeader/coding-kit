@@ -15,14 +15,19 @@ import {
 
 const ASTRO_CONFIG_FILE = /(?:^|[\\/])astro\.config\.[cm]?[jt]s$/;
 const FUNCTION_TYPES = new Set(["ArrowFunctionExpression", "FunctionDeclaration", "FunctionExpression"]);
-const EQUALITY = new Set(["===", "!==", "==", "!="]);
+// Only a match that lets a path through counts: `!==` and `!` exempt a path, and an encoded path still meets the check.
+const EQUALITY = new Set(["===", "=="]);
 // `pathname.startsWith("/admin")`, and `pattern.test(pathname)` or `paths.includes(pathname)` the other way round.
 const PATHNAME_METHODS = new Set(["startsWith", "endsWith", "includes", "match"]);
 const PATHNAME_ARG_METHODS = new Set(["test", "includes", "has"]);
-// Names and strings that mark an access decision: who the user is, or a sign-in page to send them to.
-const ACCESS_SIGNAL =
-  /auth|session|token|jwt|login|logged|signin|sign-in|permission|credential|^(?:current)?user$|^roles?$|^isAdmin$/i;
+// Names that check who the user is.
+const USER_CHECK =
+  /auth|session|token|jwt|logged|signed_?in|permission|credential|^(?:current)?user$|^roles?$|^isAdmin$/i;
+// Names and strings of a denial: a sign-in page to send them to.
+const DENIAL = /log_?-?in|sign_?-?in|unauthori[sz]ed|forbidden/i;
 const DENIED_STATUSES = new Set([401, 403]);
+// The sign-in, sign-up and sign-out pages: a check on them guards nothing.
+const AUTH_PAGE = /log_?-?(?:in|out)|sign_?-?(?:in|out|up)/i;
 
 function isPathname(node: AstNode | null | undefined): boolean {
   const target = unwrapExpression(node);
@@ -45,28 +50,63 @@ function isPathnameMatch(node: AstNode): boolean {
 function findPathnameMatch(test: AstNode | null | undefined): AstNode | undefined {
   let found: AstNode | undefined;
   walkAst(test, (child) => {
-    if (found !== undefined) return false;
-    if (isPathnameMatch(child)) found = child;
+    if (found !== undefined || (child.type === "UnaryExpression" && child.operator === "!")) return false;
+    if (isPathnameMatch(child) && !someNode([child], namesAuthPage)) found = child;
     return found === undefined;
   });
   return found;
 }
 
-/** True when `nodes` name a user, session or token, send to a sign-in page, or answer 401 or 403. */
-function decidesAccess(nodes: readonly (AstNode | null | undefined)[]): boolean {
-  let signal = false;
-  for (const root of nodes) {
+function someNode(roots: readonly (AstNode | null | undefined)[], predicate: (node: AstNode) => boolean): boolean {
+  let found = false;
+  for (const root of roots) {
     walkAst(root, (child) => {
-      if (signal) return false;
-      const name = child.type === "Identifier" ? getIdentifierName(child) : getStringValue(child);
-      if (name !== undefined && ACCESS_SIGNAL.test(name)) signal = true;
-      if (child.type === "Literal" && typeof child.value === "number" && DENIED_STATUSES.has(child.value)) {
-        signal = true;
-      }
-      return !signal;
+      if (!found && predicate(child)) found = true;
+      return !found;
     });
   }
-  return signal;
+  return found;
+}
+
+function namesAuthPage(node: AstNode): boolean {
+  const text = node.type === "Identifier" ? getIdentifierName(node) : getStringValue(node);
+  return text !== undefined && AUTH_PAGE.test(text);
+}
+
+function checksUser(node: AstNode): boolean {
+  return node.type === "Identifier" && USER_CHECK.test(getIdentifierName(node) ?? "");
+}
+
+/** A 401 or 403, or a name or string that sends to a sign-in page. */
+function denies(node: AstNode): boolean {
+  if (node.type === "Literal" && typeof node.value === "number") return DENIED_STATUSES.has(node.value);
+  if (node.type === "TemplateLiteral") return (node.quasis ?? []).some((quasi) => DENIAL.test(quasi.value.raw));
+  const text = node.type === "Identifier" ? getIdentifierName(node) : getStringValue(node);
+  return text !== undefined && DENIAL.test(text);
+}
+
+/** `redirect(...)` or `new Response(...)`: the branch answers instead of going on with `next()`. */
+function answers(node: AstNode): boolean {
+  if (node.type === "NewExpression") return getIdentifierName(unwrapExpression(node.callee)) === "Response";
+  if (node.type !== "CallExpression") return false;
+  const callee = unwrapExpression(node.callee);
+  return (
+    (callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee)) === "redirect"
+  );
+}
+
+function branchOf(node: AstNode): AstNode | undefined {
+  return isAstNode(node.consequent) ? node.consequent : undefined;
+}
+
+/** `if (!user) return redirect("/")`: a branch taken when the user is missing that answers. */
+function deniesMissingUser(node: AstNode): boolean {
+  if (node.type !== "IfStatement" && node.type !== "ConditionalExpression") return false;
+  const missingUser = someNode(
+    [node.test],
+    (child) => child.type === "UnaryExpression" && child.operator === "!" && someNode([child.argument], checksUser),
+  );
+  return missingUser && someNode([branchOf(node)], answers);
 }
 
 /** `security.<key>` in an Astro config object. */
@@ -113,15 +153,16 @@ export const astroSecurity: RuleModule = {
       return false;
     };
 
+    // A path match whose branch turns away a missing user, or checks the user and sends to sign-in or answers 401 or 403.
     const checkBranch = (node: AstNode): void => {
       const match = findPathnameMatch(node.test);
-      if (
-        match !== undefined &&
-        inMiddleware(node) &&
-        decidesAccess([node.test, isAstNode(node.consequent) ? node.consequent : undefined])
-      ) {
-        context.report({ node: match, messageId: "pathnameAuth" });
-      }
+      if (match === undefined || !inMiddleware(node)) return;
+      const consequent = branchOf(node);
+      const turnsAway =
+        deniesMissingUser(node) ||
+        someNode([consequent], deniesMissingUser) ||
+        (someNode([consequent], denies) && someNode([node.test, consequent], checksUser));
+      if (turnsAway) context.report({ node: match, messageId: "pathnameAuth" });
     };
 
     return {

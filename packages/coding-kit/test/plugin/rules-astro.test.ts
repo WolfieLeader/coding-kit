@@ -42,6 +42,37 @@ tsTester.run("astro-security", getRule("astro-security"), {
       code: "export function onRequest(context, next) {\n  if (PUBLIC_PATHS.has(context.url.pathname)) return next();\n  return next();\n}",
       filename: MIDDLEWARE,
     },
+    // Shapes from public Astro middleware that match a path without letting anyone in.
+    // A signed-in user on the sign-in page is sent on.
+    {
+      code: 'export function onRequest(context, next) {\n  if (context.locals.user && context.url.pathname === "/login") return context.redirect("/dashboard");\n  return next();\n}',
+      filename: MIDDLEWARE,
+    },
+    // Access is already denied; the path only picks JSON or a redirect.
+    {
+      code: 'export function onRequest(context, next) {\n  const deny = () => {\n    if (context.url.pathname.startsWith("/api/")) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });\n    return context.redirect("/login");\n  };\n  return context.locals.user ? next() : deny();\n}',
+      filename: MIDDLEWARE,
+    },
+    // Exempting a path fails closed: an encoded `/health` still needs a user.
+    {
+      code: 'export function onRequest(context, next) {\n  if (context.url.pathname !== "/health" && !context.locals.user) return context.redirect("/login");\n  if (!PUBLIC.has(context.url.pathname) && !context.locals.session) return context.redirect("/login");\n  return next();\n}',
+      filename: MIDDLEWARE,
+    },
+    // Words such as "auth" or "tokens" in a docs redirect or a header name.
+    {
+      code: 'export function onRequest(context, next) {\n  if (context.url.pathname.startsWith("/docs/use-cases/")) return context.redirect("/docs/workflows/implementing-auth", 301);\n  if (context.url.pathname === "/") return new Response(home, { headers: { "x-markdown-tokens": count(home) } });\n  return next();\n}',
+      filename: MIDDLEWARE,
+    },
+    // A signed-out visitor on the home page goes on; a signed-in one is sent to the dashboard.
+    {
+      code: 'export async function onRequest(context, next) {\n  const user = await getUser(context.cookies);\n  if (context.url.pathname === "/") {\n    if (!user) return next();\n    return context.redirect("/dashboard");\n  }\n  return next();\n}',
+      filename: MIDDLEWARE,
+    },
+    // The sign-in and sign-out pages guard nothing.
+    {
+      code: 'export function onRequest(context, next) {\n  if (context.url.pathname === "/sign-out" && !context.locals.user) return context.redirect("/");\n  return next();\n}',
+      filename: MIDDLEWARE,
+    },
     // Outside middleware, a page may branch on its own path.
     {
       code: 'export function navClass(url: URL, user: User) {\n  if (url.pathname.startsWith("/admin") && user.isAdmin) return "admin";\n  return "";\n}',
@@ -75,6 +106,17 @@ tsTester.run("astro-security", getRule("astro-security"), {
     },
     {
       code: 'export const onRequest = async (context, next) => (/^\\/account/.test(context.url.pathname) && !context.locals.user ? context.redirect("/login") : next());',
+      filename: MIDDLEWARE,
+      errors: [{ messageId: "pathnameAuth" }],
+    },
+    {
+      code: 'export function onRequest(context, next) {\n  if (context.url.pathname.startsWith("/admin") && !context.locals.isSignedIn) {\n    return context.redirect(`/sign-in?next=${context.url.pathname}`);\n  }\n  return next();\n}',
+      filename: MIDDLEWARE,
+      errors: [{ messageId: "pathnameAuth" }],
+    },
+    // A missing user sent home, not to a sign-in page.
+    {
+      code: 'export async function onRequest(context, next) {\n  if (context.url.pathname === "/protected") {\n    const { data } = await supabase.auth.getUser();\n    if (!data.user) return context.redirect("/");\n  }\n  return next();\n}',
       filename: MIDDLEWARE,
       errors: [{ messageId: "pathnameAuth" }],
     },
