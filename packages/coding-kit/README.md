@@ -153,7 +153,7 @@ import {
 | `frontend` | `react`, `effect-ui` | None | React 19 with the React Compiler and JSX a11y, or Effect UI (`effect/ui`, experimental), which bans React. Makes the package a web app unless `kind: "library"` |
 | `framework` | `tanstack-start` | None | TanStack Start, Router and Query picks and route-tree ignores. Sets `frontend: "react"` |
 | `server` | `hono`, `effect-server` | None | Makes the package a service. Bans the other server and Express, Fastify, Koa, hapi, restify and NestJS |
-| `schema` | `zod`, `effect-schema`, `none` | `effect-schema` under `style: "effect"`, else `zod`; packages inherit it | Bans every other schema library |
+| `schema` | `zod`, `effect-schema`, `valibot`, `arktype`, `typebox`, `none` | `effect-schema` under `style: "effect"`, else `zod`; packages inherit it | Bans every other schema library |
 | `kind` | `service`, `library`, `cli` | Set by `server` (service) | Logging, shutdown, backend and library-stability rules |
 
 Every package also gets `eslint-plugin-regexp`'s checks, with no key: a regex that backtracks on crafted input freezes any runtime (ReDoS).
@@ -172,6 +172,9 @@ Some keys imply others, and a key that contradicts them fails when the config lo
 | `style: "plain"` | Plain TypeScript, `fetch` with `AbortSignal.timeout`, `Temporal`, a structured logger | `effect`, `effect/*`, `@effect/*` |
 | `schema: "zod"` | zod 4.6.6+ (`zod/mini` in web apps) | Effect's `Schema` exports and `effect/Schema*`, `valibot`, `arktype`, `typebox`, `yup`, `joi`, `ajv`, … |
 | `schema: "effect-schema"` | `Schema` from `"effect"` | `zod`, `@hono/zod-*`, and the rest above |
+| `schema: "valibot"` | Valibot 1.4.2+ | The other schema libraries, their subpaths and their Hono, Drizzle and form adapters |
+| `schema: "arktype"` | ArkType 3 (`onUndeclaredKey: "delete"`; `@ark/aot` for Workers and browsers) | The same |
+| `schema: "typebox"` | TypeBox 1.x (`typebox`, `typebox/schema`) | The same, plus `@sinclair/typebox` (0.34) and `typebox/compile` |
 | `server: "hono"` | Hono 5 (not `hono/quick` or `hono/tiny`) | `effect/http`'s `HttpRouter` and `HttpServer`, `HttpApiBuilder`, the platform HTTP servers |
 | `server: "effect-server"` | `HttpApi` served by `HttpApiBuilder` | `hono`, `hono/*`, `@hono/*` |
 | `frontend: "react"` | React 19 | `effect/ui` |
