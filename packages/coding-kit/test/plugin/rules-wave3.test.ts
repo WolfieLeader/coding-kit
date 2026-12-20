@@ -601,6 +601,9 @@ describe("coreOnlyImports and additive import boundaries", () => {
     expect(bunCfg.rules?.["coding-kit/prefer-zod-validate"]).toBe("error");
     const compiledCfg = defineCodingKitConfig({ layers: ["bun", "bunCompile", "service"] });
     expect(compiledCfg.rules?.["coding-kit/prefer-zod-validate"]).toEqual(["error", { disallowCompile: true }]);
+    expect(workersCfg.rules?.["coding-kit/drizzle-sql-traps"]).toEqual(["error", { disallowJit: true }]);
+    expect(bunCfg.rules?.["coding-kit/drizzle-sql-traps"]).toBe("error");
+    expect(compiledCfg.rules?.["coding-kit/drizzle-sql-traps"]).toEqual(["error", { disallowJit: true }]);
     expect(defineCodingKitConfig({ layers: ["bun", "bun-compile"] })).toEqual(
       defineCodingKitConfig({ layers: ["bun", "bunCompile"] }),
     );
@@ -631,6 +634,26 @@ tsTester.run("prefer-zod-validate (disallowCompile for Workers and bun compile)"
       errors: [{ messageId: "disallowCompile" }],
     },
   ],
+});
+
+tsTester.run("drizzle-sql-traps (disallowJit for Workers and bun compile)", getRule("drizzle-sql-traps"), {
+  valid: [
+    'import { drizzle } from "drizzle-orm/bun-sqlite"; const db = drizzle({ client, jit: true });',
+    ...[
+      'import { drizzle } from "drizzle-orm/bun-sqlite"; const db = drizzle({ client });',
+      'import { drizzle } from "drizzle-orm/bun-sqlite"; const db = drizzle({ client, jit: false });',
+      'import { drizzle } from "drizzle-orm/neon-http"; const db = drizzle(url, { jit: env.JIT === "1" });',
+      'import { drizzle } from "drizzle-orm/neon-http"; const db = drizzle(url, { jit: true, ...overrides });',
+      'import { drizzle } from "./db.ts"; const db = drizzle({ client, jit: true });',
+      'import { drizzle } from "drizzle-orm/bun-sqlite"; const tune = (opts) => opts; tune({ jit: true });',
+    ].map((code) => ({ code, options: [{ disallowJit: true }] })),
+  ],
+  invalid: [
+    'import { drizzle } from "drizzle-orm/bun-sqlite"; const db = drizzle({ client, jit: true });',
+    'import { drizzle } from "drizzle-orm/neon-http"; const db = drizzle(url, { ...base, jit: true });',
+    'import { drizzle as connect } from "drizzle-orm/postgres"; const config = { connection: url, jit: true }; const db = connect(config);',
+    'import * as pg from "drizzle-orm/node-postgres"; const db = pg.drizzle({ client: pool, jit: true });',
+  ].map((code) => ({ code, options: [{ disallowJit: true }], errors: [{ messageId: "jitMappers" }] })),
 });
 
 tsTester.run("effect-error-channel (Promise concurrency inside Effect modules)", getRule("effect-error-channel"), {

@@ -223,6 +223,8 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(importsJson).toContain('"name":"winston"');
     expect(importsJson).toContain('"regex":"^fp-ts/"');
     expect(importsJson).toContain("zod 4.6.6+");
+    expect(importsJson).toContain('"name":"hono/quick"');
+    expect(importsJson).toContain('"name":"hono/tiny"');
     expect(importsJson).not.toContain('"name":"effect"');
   });
 
@@ -241,6 +243,8 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(importsJson).toContain('"name":"moment"');
     expect(importsJson).toContain('"name":"neverthrow"');
     expect(importsJson).not.toContain('"name":"effect"');
+    // Only a service picks its HTTP router; a library may target a platform that starts per request.
+    expect(importsJson).not.toContain("hono/quick");
   });
 
   it("supports monorepo scopes, typed paths, settings preservation, and effective-config checking", () => {

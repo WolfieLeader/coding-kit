@@ -148,10 +148,10 @@ Combine one layer per dimension — in monorepos, either declare per-app `scopes
 | Dimension | Layers | Purpose |
 | --- | --- | --- |
 | **Core** | `base` | Type-aware Oxlint, `denyWarnings: true`, unused-disable errors, core `coding-kit/*` rules, test-file overrides |
-| **Runtime** | `node`, `bun`, `bunCompile`, `workers`, `browser` | Runtime globals, `node:` protocol, Worker/DOM rules, no `z.compile()` where code built from strings throws or is interpreted (`workers`, `bunCompile`), generated-file ignores (`worker-configuration.d.ts`) |
+| **Runtime** | `node`, `bun`, `bunCompile`, `workers`, `browser` | Runtime globals, `node:` protocol, Worker/DOM rules, no `z.compile()` or Drizzle `jit: true` where code built from strings throws or is interpreted (`workers`, `bunCompile`), generated-file ignores (`worker-configuration.d.ts`) |
 | **UI & Framework** | `react`, `tanstackStart` | React 19 + React Compiler, JSX a11y, TanStack Start/Router/Query picks & route-tree ignores |
 | **Style** | `effect` | Single TypeScript application style (Effect 4 core + `HttpClient`, paired with Zod 4, Drizzle, Hono, and TanStack Start) |
-| **Role** | `service`, `webApp`, `library`, `cli` | Console/logging discipline, backend SQL/env guards, library stability rules |
+| **Role** | `service`, `webApp`, `library`, `cli` | Console/logging discipline, backend SQL/env guards, library stability rules, Hono's default router in a `service` (no `hono/quick` or `hono/tiny`) |
 | **Regex safety** | `regexp` | Wires `eslint-plugin-regexp` super-linear backtracking guards |
 
 Example monorepo layout (either per-package configs or one root config with `scopes`):
@@ -195,7 +195,7 @@ Example monorepo layout (either per-package configs or one root config with `sco
 | `coding-kit/env-only-in-config` | Backend (prod) | Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` / Workers `c.env.*_SECRET` reads to the config module |
 | `coding-kit/drizzle-no-outer-db-in-tx` | Backend | Refuse calling outer `db` inside `db.transaction((tx) => ...)` callbacks instead of `tx` |
 | `coding-kit/drizzle-write-needs-where` | Backend | Require `.where(...)` on Drizzle `update` and `delete` chains |
-| `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates |
+| `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates; with `disallowJit` (on in `workers` and `bunCompile`), flag `jit: true` |
 | `coding-kit/require-select-columns` | Backend (prod) | Require an explicit literal column object on Drizzle `.select()` / `.selectDistinct()` / `.selectDistinctOn()` |
 | `coding-kit/fetch-body-consumed` | Backend (prod) | Require reading or cancelling every awaited `fetch` response body (except `HEAD`) |
 | `coding-kit/no-raw-sql-sinks` | Backend (prod) | Refuse dynamic `sql.raw(...)`/`sql.identifier(...)`, raw string `.execute()`, and interpolated SQL |
