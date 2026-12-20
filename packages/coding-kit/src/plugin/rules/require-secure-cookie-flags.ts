@@ -23,6 +23,8 @@ const EFFECT_SET_COOKIES = new Set(["setAll", "setAllUnsafe", "setCookies", "set
 // `Cookies.setCookie` and `setAllCookie` store a finished Cookie, whose flags came from `makeCookie`.
 const EFFECT_STORE_COOKIE = new Set(["setCookie", "setAllCookie"]);
 const HEADER_SETTERS = new Set(["set", "append", "header", "setHeader"]);
+// Astro's `Astro.cookies` and the `cookies` of an endpoint, middleware or Action context set no flags by default.
+const ASTRO_COOKIE_OWNERS = new Set(["Astro", "context", "ctx"]);
 
 function isInvalidSameSite(node: AstNode | null | undefined, context: RuleContext): boolean {
   const boolVal = resolveStaticBoolean(node, context);
@@ -132,6 +134,10 @@ function isCookiesStoreSetCall(callee: AstNode): boolean {
   if (callee.type !== "MemberExpression" || getMemberPropertyName(callee) !== "set") return false;
   const obj = unwrapExpression(callee.object);
   if (obj?.type === "Identifier" && getIdentifierName(obj) === "cookieStore") return true;
+  if (obj?.type === "MemberExpression" && getMemberPropertyName(obj) === "cookies") {
+    const owner = getIdentifierName(unwrapExpression(obj.object));
+    return owner !== undefined && ASTRO_COOKIE_OWNERS.has(owner);
+  }
   if (obj?.type === "CallExpression") {
     const inner = unwrapExpression(obj.callee);
     const name = inner?.type === "MemberExpression" ? getMemberPropertyName(inner) : getIdentifierName(inner);

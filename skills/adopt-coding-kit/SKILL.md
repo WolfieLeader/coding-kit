@@ -25,7 +25,7 @@ Choose either the composable npm package (recommended for full stacks and monore
    - Dead code: `knip`
    - Effect: `effect`, `@effect/tsgo`
 
-2. Create `oxlint.config.ts` using `defineCodingKitConfig()`. Name where the code runs (`runtime`, required) and how it is written (`style`: `"effect"`, recommended, or `"plain"`, required at the root), then what it uses: `server` (`"hono"` | `"effect-server"`), `frontend` (`"react"` | `"effect-ui"`), `framework` (`"tanstack-start"`), `schema` (`"zod"` | `"effect-schema"` | `"none"`), and `kind` (`"service"` | `"library"` | `"cli"`) when nothing else implies it:
+2. Create `oxlint.config.ts` using `defineCodingKitConfig()`. Name where the code runs (`runtime`, required) and how it is written (`style`: `"effect"`, recommended, or `"plain"`, required at the root), then what it uses: `server` (`"hono"` | `"effect-server"`), `frontend` (`"react"` | `"effect-ui"`), `framework` (`"tanstack-start"` | `"astro"`), `schema` (`"zod"` | `"effect-schema"` | `"none"`), and `kind` (`"service"` | `"library"` | `"cli"`) when nothing else implies it:
 
    ```ts
    import { defineCodingKitConfig } from "coding-kit";

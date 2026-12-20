@@ -518,6 +518,18 @@ describe("end-to-end consumer monorepo proof", () => {
       // A nested package is its own package: plain style, so `effect` is the second way to structure code.
       "apps/api/tools/gen/src/gen.ts":
         'import { Effect } from "effect";\nconsole.log("generated");\nexport const out = Effect;\n',
+      // Astro: zod comes from `astro/zod`, env from `astro:env`, and an Action that reads input declares `input`.
+      "apps/site/src/pages/index.astro":
+        '---\nimport { z } from "zod";\nconst key = import.meta.env.SECRET_KEY;\n---\n<p>{key}{z.string()}</p>\n',
+      "apps/site/src/actions/index.ts": [
+        'import { defineAction } from "astro:actions";',
+        'import { z } from "astro/zod";',
+        "export const server = {",
+        "  like: defineAction({ input: z.object({ id: z.string() }), handler: async ({ id }) => id }),",
+        "  unchecked: defineAction({ handler: async (input) => input }),",
+        "};",
+        "",
+      ].join("\n"),
     };
     for (const [file, text] of Object.entries(files)) {
       mkdirSync(dirname(join(stackDir, file)), { recursive: true });
@@ -537,6 +549,7 @@ describe("end-to-end consumer monorepo proof", () => {
         '    "apps/api/tools/gen": { runtime: ["node"], style: "plain", kind: "cli" },',
         '    "apps/effect-api": { runtime: ["bun"], server: "effect-server" },',
         '    "apps/ui": { runtime: ["browser"], frontend: "effect-ui" },',
+        '    "apps/site": { runtime: ["node", "browser"], framework: "astro" },',
         "  },",
         "});",
         "",
@@ -578,6 +591,17 @@ describe("end-to-end consumer monorepo proof", () => {
     const genDiags = lint("apps/api/tools/gen/src/gen.ts");
     expect(genDiags.map((d) => d.code)).toEqual(["eslint(no-restricted-imports)"]);
     expect(genDiags[0]?.message ?? "").toContain("effect");
+
+    const page = lint("apps/site/src/pages/index.astro");
+    expect(page.map((d) => d.code).toSorted()).toEqual([
+      "coding-kit(env-only-in-config)",
+      "eslint(no-restricted-imports)",
+    ]);
+    expect(bans("apps/site/src/pages/index.astro")[0]).toContain("astro/zod");
+    expect(page.find((d) => d.code === "coding-kit(env-only-in-config)")?.message).toContain("astro:env/server");
+    // `astro:actions` is not installed here, so only the kit's own rules are read.
+    const actions = lint("apps/site/src/actions/index.ts").filter((d) => d.code.startsWith("coding-kit("));
+    expect(actions.map((d) => d.code)).toEqual(["coding-kit(tanstack-start-server-fn-validator)"]);
   });
 
   it("bundles adopt-coding-kit and kit-feedback skills in the packed tarball in sync with repo skills/", () => {

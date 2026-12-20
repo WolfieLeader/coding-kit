@@ -577,6 +577,16 @@ function addKitRulesForLayers(
     }
   }
 
+  if (layers.has("astro")) {
+    usesKit = true;
+    // Astro inlines `import.meta.env` values into the build; `astro:env` is its typed config module.
+    rules["coding-kit/env-only-in-config"] = ["error", { astro: true }];
+    prodOnlyRules.add("coding-kit/env-only-in-config");
+    // Actions are public endpoints, checked by the same rule as TanStack Start server functions.
+    rules["coding-kit/tanstack-start-server-fn-validator"] = "error";
+    prodOnlyRules.add("coding-kit/tanstack-start-server-fn-validator");
+  }
+
   if (layers.has("effect-ui")) {
     usesKit = true;
     for (const name of KIT_EFFECT_UI_PROD_ONLY_RULES) {

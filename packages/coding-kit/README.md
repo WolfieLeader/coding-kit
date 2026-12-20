@@ -151,7 +151,7 @@ import {
 | `runtime` | `node`, `bun`, `bun-compile`, `cloudflare-workers`, `browser`, `universal` (one or more) | Required in every package | Runtime globals and rules. `bun-compile` includes `bun`. `universal` means standard JavaScript only and stands alone. `cloudflare-workers` and `bun-compile` ban `z.compile()`, Effect's `SchemaJITCompiler` and Drizzle `jit: true`, and Workers ignores `worker-configuration.d.ts` |
 | `style` | `effect` (recommended), `plain` | Required at the root; packages inherit it | `effect`: Effect 4 for errors, dependencies, concurrency and resources, plus the Effect rules. `plain`: plain TypeScript, and `effect` is banned |
 | `frontend` | `react`, `effect-ui` | None | React 19 with the React Compiler and JSX a11y, or Effect UI (`effect/ui`, experimental), which bans React. Makes the package a web app unless `kind: "library"` |
-| `framework` | `tanstack-start`, `nextjs` | None | TanStack Start, Router and Query picks and route-tree ignores; or Next.js 16 with the App Router, Next's lint rules, and Server Action and route-answer checks. Both set `frontend: "react"` |
+| `framework` | `tanstack-start`, `nextjs`, `astro` | None | `tanstack-start`: TanStack Start, Router and Query picks and route-tree ignores. `nextjs`: Next.js 16 with the App Router, Next's lint rules, and Server Action and route-answer checks. Both set `frontend: "react"`. `astro`: Astro 7 on `node` or `cloudflare-workers` (add `browser` for islands; `frontend` is optional), zod from `astro/zod`, Actions that declare `input`, env through `astro:env`, and `.astro/` ignored |
 | `server` | `hono`, `effect-server` | None | Makes the package a service. Bans the other server and Express, Fastify, Koa, hapi, restify and NestJS |
 | `schema` | `zod`, `effect-schema`, `valibot`, `arktype`, `typebox`, `none` | `effect-schema` under `style: "effect"`, else `zod`; packages inherit it | Bans every other schema library |
 | `kind` | `service`, `library`, `cli` | Set by `server` (service) | Logging, shutdown, backend and library-stability rules |
@@ -163,6 +163,8 @@ Some keys imply others, and a key that contradicts them fails when the config lo
 - `server: "effect-server"`, `frontend: "effect-ui"` or `schema: "effect-schema"` mean `style: "effect"`.
 - `server: "effect-server"` and `frontend: "effect-ui"` mean `schema: "effect-schema"`.
 - `framework: "tanstack-start"` and `framework: "nextjs"` mean `frontend: "react"`.
+- `framework: "astro"` means `schema: "zod"`, imported from `astro/zod` (Actions and content collections take zod 4 only); `zod`, its subpaths, `astro:schema` and `z` from `astro:content` are banned. It refuses `frontend: "effect-ui"`, `server: "effect-server"`, and runtimes other than `node`, `cloudflare-workers` and `browser`.
+- Oxlint lints an `.astro` file's frontmatter and `<script>` blocks, kit rules included, but not its template: `{expressions}` and `set:html` go unchecked. Run `astro check` for types.
 
 ### What each pick bans
 
@@ -180,6 +182,7 @@ Some keys imply others, and a key that contradicts them fails when the config lo
 | `frontend: "react"` | React 19 | `effect/ui` |
 | `frontend: "effect-ui"` | `effect/ui` | `react`, `react-dom` |
 | `framework: "nextjs"` | The App Router (`next/navigation`, `next/link`), the Metadata API, `next/image`, Turbopack | `next/router`, `next/head`, `next/document`, `next/app` (the Pages Router), `next/legacy/image`, `webpack`, `react-router`, `react-helmet` |
+| `framework: "astro"` | `z` from `astro/zod`, `astro:env` | `zod`, `zod/*`, `@zod/mini`, `astro:schema`, `z` from `astro:content`, and the other schema libraries |
 
 A Next.js app runs on the server and in the browser, so it takes both runtimes: `runtime: ["node", "browser"]` (`["bun", "browser"]` on Bun's verified adapter, `["cloudflare-workers", "browser"]` through `@opennextjs/cloudflare`), with `coding-kit/tsconfig/nextjs.json` beside `base.json` and `react.json`. `server: "hono"` or `"effect-server"` fits a Hono app or an Effect `HttpRouter.toWebHandler` mounted in a route handler. Go Route Handlers (`route.go`, `proxy.go`, Next 16.5 `experimental.goRoutes`) are linted by the [Go kit](https://github.com/WolfieLeader/coding-kit/blob/main/kits/go/README.md#nextjs-go-routes).
 
@@ -233,7 +236,7 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/no-local-date-string` | Always | Refuse timezone-less date-time literals and ambiguous `Date` parsing |
 | `coding-kit/no-plain-secret-compare` | Always | Require `crypto.timingSafeEqual` for secret, token, and signature comparisons |
 | `coding-kit/no-dynamic-regexp` | Prod only | Refuse runtime-constructed `new RegExp(dynamic)` while allowing `RegExp.escape()` and static consts |
-| `coding-kit/safe-redirect` | Always | Refuse unvalidated dynamic redirect targets |
+| `coding-kit/safe-redirect` | Always | Refuse unvalidated dynamic redirect targets, `Astro.redirect` and `context.redirect` included |
 | `coding-kit/require-catch-binding` | Always | Refuse empty or silently swallowed `catch` blocks |
 | `coding-kit/no-junk-drawer-folders` | Always | Refuse imports from vague `/utils`, `/helpers`, `/common`, `/misc` folders |
 | `coding-kit/no-json-parse-cast` | Always | Refuse `JSON.parse(...) as T` casts without runtime schema validation or narrowing from `unknown` |
@@ -256,7 +259,7 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/no-real-time-wait-in-tests` | Tests only | Refuse `setTimeout`, `waitForTimeout`, `Bun.sleep`, and Playwright `waitUntil: "networkidle"` in tests |
 | `coding-kit/no-leaky-test-globals` | Tests only | Refuse direct `process.env`/`globalThis`/`window` mutation in tests; use `vi.stubEnv`/`vi.stubGlobal` |
 | `coding-kit/slow-test-reason` | Tests only | Require a >=10-char reason on `test.slow()` and disallow undocumented `test.setTimeout()` |
-| `coding-kit/env-only-in-config` | Backend (prod) | Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` / Workers `c.env.*_SECRET` reads to the config module |
+| `coding-kit/env-only-in-config` | Backend (prod) | Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` / Workers `c.env.*_SECRET` reads to the config module; with `astro: true` (on under Astro), point to `astro:env`, since Astro writes `import.meta.env` values into the build |
 | `coding-kit/drizzle-no-outer-db-in-tx` | Backend | Refuse calling outer `db` inside `db.transaction((tx) => ...)` callbacks instead of `tx` |
 | `coding-kit/drizzle-write-needs-where` | Backend | Require `.where(...)` on Drizzle `update` and `delete` chains |
 | `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates; with `disallowJit` (on in `cloudflare-workers` and `bun-compile`), flag `jit: true` |
@@ -278,7 +281,7 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/no-confusable-identifiers` | Always | Refuse mixed-script Latin/Cyrillic/Greek homoglyph identifiers |
 | `coding-kit/no-unconditional-self-recursion` | Always | Refuse functions whose unconditional entry path calls itself with no base case |
 | `coding-kit/no-weak-crypto` | Always | Refuse MD5/SHA-1 hashes (including `Bun.CryptoHasher`, `Bun.MD5`, `Bun.SHA1`), ECB/DES/RC4 ciphers, `createCipher`, and static/zero IVs |
-| `coding-kit/require-secure-cookie-flags` | Backend (prod) | Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers, `setCookie()` calls and Effect's `Cookies.makeCookie`/`set`/`setAll` and `HttpServerResponse.setCookie`/`setCookies` (allows CSRF double-submit with `secure: true` + `sameSite`) |
+| `coding-kit/require-secure-cookie-flags` | Backend (prod) | Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers, `setCookie()` calls, Astro's `Astro.cookies.set` / `context.cookies.set` and Effect's `Cookies.makeCookie`/`set`/`setAll` and `HttpServerResponse.setCookie`/`setCookies` (allows CSRF double-submit with `secure: true` + `sameSite`) |
 | `coding-kit/no-sensitive-output` | Backend (prod) | Refuse emitting whole `env`, whole `req`, env secrets, error internals in HTTP responses (including `Bun.serve({ development: true })` without an `error` handler), or credentials |
 | `coding-kit/use-tanstack-query-stable-client` | React (prod) | Refuse `new QueryClient()` inside React component render bodies |
 | `coding-kit/no-tanstack-query-void-query-fn` | React (prod) | Refuse TanStack Query `queryFn` callbacks returning `undefined` |
@@ -286,7 +289,7 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/throw-route-answers` | TanStack Start, Next.js (prod) | Catch discarded TanStack `notFound()` / `redirect()` calls, and TanStack or `next/navigation` route answers (`redirect`, `permanentRedirect`, `notFound`, `forbidden`, `unauthorized`) thrown into a `catch` that neither rethrows nor calls `unstable_rethrow` (opt-in `{ requireThrow: true }` enforces `throw` over `return`) |
 | `coding-kit/server-action-unknown-input` | Next.js (prod) | Require `unknown` or `FormData` parameters on Server Actions (`"use server"` files' exports and inline `"use server"` functions): any client can POST any value to them |
 | `coding-kit/create-route-property-order` | TanStack Start (prod) | Enforce TanStack Router route option order (`params` -> `validateSearch` -> `beforeLoad` -> `loaderDeps` -> `loader`) without ESLint |
-| `coding-kit/tanstack-start-server-fn-validator` | TanStack Start (prod) | Require `.validator(...)` on `createServerFn` reading `data` and flag removed pre-1.0 `.inputValidator(...)` |
+| `coding-kit/tanstack-start-server-fn-validator` | TanStack Start, Astro (prod) | Require `.validator(...)` on `createServerFn` reading `data`, flag removed pre-1.0 `.inputValidator(...)`, and require `input` on Astro `defineAction` handlers that read their input |
 | `coding-kit/design-system-footguns` | Web App (prod) | Refuse `transition-all`, `h-screen`/`min-h-screen`, `overflow-x-hidden` (opt-in RTL & z-index) |
 | `coding-kit/require-image-dimensions` | Web App (prod) | Require `width`/`height` or `aspect-*`/`size-*` on `<img>` and forbid `loading="lazy"` + `fetchPriority="high"` |
 | `coding-kit/no-public-env-secret` | Web App (prod) | Refuse reading `NEXT_PUBLIC_*`, `VITE_*` or `PUBLIC_*` variables named like a secret (`SECRET`, `PASSWORD`, `PRIVATE_KEY`, `SERVICE_ROLE`): the bundler inlines them into browser code |

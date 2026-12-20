@@ -1,12 +1,40 @@
 import {
+  createModuleImportTracker,
   getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
   getPropertyName,
+  hasSpreadElement,
   isAstNode,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+
+const ASTRO_ACTIONS = new Set(["astro:actions"]);
+
+/** True when an Astro Action handler reads its first parameter, the request input. */
+function actionHandlerReadsInput(handler: AstNode | undefined, context: RuleContext): boolean {
+  const fn = unwrapExpression(handler);
+  if (fn?.type !== "ArrowFunctionExpression" && fn?.type !== "FunctionExpression") return false;
+  const input = fn.params?.[0];
+  if (input?.type === "ObjectPattern" || input?.type === "ArrayPattern") return true;
+  const name = getIdentifierName(input);
+  if (name === undefined || name.startsWith("_")) return false;
+  const variable = context.sourceCode.getDeclaredVariables?.(fn).find((v) => v.name === name);
+  return variable === undefined || variable.references.length > 0;
+}
+
+/** `defineAction({ handler })` with no `input`: Astro passes the raw JSON or FormData to the handler. */
+function isUnvalidatedAction(node: AstNode, context: RuleContext): boolean {
+  const options = resolveConstExpr(node.arguments?.[0], context);
+  if (options?.type !== "ObjectExpression" || hasSpreadElement(options)) return false;
+  if (getObjectProperty(options, "input") !== undefined) return false;
+  const handler = getObjectProperty(options, "handler")?.value;
+  return actionHandlerReadsInput(isAstNode(handler) ? handler : undefined, context);
+}
 
 function handlerReadsDataParam(handlerArg: AstNode | undefined): boolean {
   const fn = unwrapExpression(handlerArg);
@@ -35,19 +63,29 @@ export const tanstackStartServerFnValidator: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Require `.validator(...)` on TanStack Start `createServerFn` handlers that read input `data`, and flag removed pre-1.0 `.inputValidator(...)`.",
+        "Require `.validator(...)` on TanStack Start `createServerFn` handlers that read input `data`, flag removed pre-1.0 `.inputValidator(...)`, and require `input` on Astro Actions whose handler reads its input.",
     },
     messages: {
       missingValidator:
         "Server function `createServerFn().handler(...)` reads untrusted input without `.validator(...)`. Validate input with the package's schema before `.handler(...)`.",
+      missingActionInput:
+        "Astro Action `defineAction(...)` reads its input without `input`. Actions are public endpoints, so Astro passes the raw request to the handler; declare `input` with a schema from `astro/zod` so Astro validates it first.",
       staleInputValidator:
         "TanStack Start v1 stabilized `.validator(...)` (replacing `.inputValidator(...)`). Rename `.inputValidator(...)` to `.validator(...)`.",
     },
     schema: [],
   },
   create(context) {
+    const actions = createModuleImportTracker(ASTRO_ACTIONS);
     return {
+      ImportDeclaration(node) {
+        actions.onImportDeclaration(node);
+      },
       CallExpression(node) {
+        if (actions.resolveCallName(node.callee, context) === "defineAction") {
+          if (isUnvalidatedAction(node, context)) context.report({ node, messageId: "missingActionInput" });
+          return;
+        }
         const callee = unwrapExpression(node.callee);
         if (callee?.type !== "MemberExpression") return;
         const method = getMemberPropertyName(callee);

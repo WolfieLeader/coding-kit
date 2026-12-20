@@ -7,7 +7,8 @@ import {
   type RuleModule,
 } from "../ast.ts";
 
-const ZOD_CLASSIC_MODULES = new Set(["zod", "zod/v4"]);
+// `astro/zod` re-exports `zod/v4`.
+const ZOD_CLASSIC_MODULES = new Set(["zod", "zod/v4", "astro/zod"]);
 const ZOD_MINI_MODULES = new Set(["zod/mini", "zod/v4-mini"]);
 const LEGACY_STRING_FORMATS = new Set(["email", "uuid", "url", "cuid", "cuid2", "ulid", "ip", "ipv4", "ipv6", "cidr"]);
 

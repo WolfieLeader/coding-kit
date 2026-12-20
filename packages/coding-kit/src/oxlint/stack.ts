@@ -3,7 +3,7 @@ import type { DecisionLayerName } from "./types.ts";
 export const RUNTIMES = ["node", "bun", "bun-compile", "cloudflare-workers", "browser", "universal"] as const;
 export const STYLES = ["plain", "effect"] as const;
 export const FRONTENDS = ["react", "effect-ui"] as const;
-export const FRAMEWORKS = ["tanstack-start", "nextjs"] as const;
+export const FRAMEWORKS = ["tanstack-start", "nextjs", "astro"] as const;
 export const SERVERS = ["hono", "effect-server"] as const;
 export const SCHEMAS = ["zod", "effect-schema", "valibot", "arktype", "typebox", "none"] as const;
 export const KINDS = ["service", "library", "cli"] as const;
@@ -31,7 +31,10 @@ export interface CodingKitStack {
   readonly style?: CodingKitStyle;
   /** What renders the UI. Turns on the web-app rules unless `kind` is `"library"`. */
   readonly frontend?: CodingKitFrontend;
-  /** A full-stack framework. `"tanstack-start"` and `"nextjs"` set `frontend: "react"`. */
+  /**
+   * A full-stack framework. `"tanstack-start"` and `"nextjs"` set `frontend: "react"`. `"astro"` runs on `"node"` or
+   * `"cloudflare-workers"`, takes `frontend` only for islands, and validates with zod from `astro/zod`.
+   */
   readonly framework?: CodingKitFramework;
   /** What serves HTTP. Makes the package a service. `"effect-server"` needs Effect Schema. */
   readonly server?: CodingKitServer;
@@ -62,6 +65,7 @@ export interface InheritedStack {
 }
 
 const SERVER_RUNTIMES: ReadonlySet<CodingKitRuntime> = new Set(["node", "bun", "bun-compile", "cloudflare-workers"]);
+const ASTRO_RUNTIMES: ReadonlySet<CodingKitRuntime> = new Set(["node", "cloudflare-workers", "browser"]);
 
 /** Frameworks that render React, so they set `frontend: "react"`. */
 const REACT_FRAMEWORKS: ReadonlySet<CodingKitFramework> = new Set(["tanstack-start", "nextjs"]);
@@ -102,6 +106,7 @@ function checkKeys(stack: CodingKitStack, where: string, problem: Problem): void
   if (stack.framework !== undefined && REACT_FRAMEWORKS.has(stack.framework) && stack.frontend === "effect-ui") {
     throw problem(`framework "${stack.framework}" renders React, so it cannot take frontend "effect-ui".`);
   }
+  if (stack.framework === "astro") checkAstro(stack, problem);
   if (stack.server === undefined) return;
   if (stack.kind === "library" || stack.kind === "cli") {
     throw problem(`server "${stack.server}" makes this a service, so it cannot also be kind "${stack.kind}".`);
@@ -109,6 +114,25 @@ function checkKeys(stack: CodingKitStack, where: string, problem: Problem): void
   if (!stack.runtime.some((runtime) => SERVER_RUNTIMES.has(runtime))) {
     throw problem(
       `server "${stack.server}" needs a server runtime: "node", "bun", "bun-compile" or "cloudflare-workers".`,
+    );
+  }
+}
+
+/** Astro 7 has official adapters for Node and Cloudflare, no Effect UI integration, and its own request pipeline. */
+function checkAstro(stack: CodingKitStack, problem: Problem): void {
+  if (stack.frontend === "effect-ui") {
+    throw problem('framework "astro" has no Effect UI integration, so it cannot take frontend "effect-ui".');
+  }
+  if (stack.server === "effect-server") {
+    throw problem(
+      'framework "astro" serves requests through its own pipeline (Hono only through `astro/hono`), so it cannot take server "effect-server".',
+    );
+  }
+  const other = stack.runtime.find((runtime) => !ASTRO_RUNTIMES.has(runtime));
+  if (other !== undefined || !stack.runtime.some((runtime) => runtime !== "browser")) {
+    const why = other === "bun" || other === "bun-compile" ? ` Astro 7 has no official adapter for "${other}".` : "";
+    throw problem(
+      `framework "astro" renders on the server or at build time, so runtime needs "node" or "cloudflare-workers", plus "browser" for islands.${why}`,
     );
   }
 }
@@ -132,8 +156,18 @@ function resolveChoices(
   }
   // The root's schema goes with the root's style: a package that picks its own style gets that style's default.
   const inheritsSchema = effectPart === undefined && (stack.style === undefined || stack.style === inherited.style);
+  // Astro's Actions and content collections take zod 4 schemas only, so an Astro package always picks zod.
+  const astro = stack.framework === "astro";
   const schema =
-    stack.schema ?? (inheritsSchema ? inherited.schema : undefined) ?? (style === "effect" ? "effect-schema" : "zod");
+    stack.schema ??
+    (astro ? "zod" : undefined) ??
+    (inheritsSchema ? inherited.schema : undefined) ??
+    (style === "effect" ? "effect-schema" : "zod");
+  if (astro && schema !== "zod") {
+    throw problem(
+      `framework "astro" validates Actions and content collections with zod 4 only, so it needs schema "zod" (imported from \`astro/zod\`).`,
+    );
+  }
 
   const fromRoot = stack.schema === undefined ? `, and schema "${schema}" comes from the root config` : "";
   if (effectPart !== undefined && style !== "effect") {
