@@ -25,6 +25,7 @@ require (
 	github.com/bufbuild/connect-go v0.0.0
 	github.com/bytedance/sonic v0.0.0
 	github.com/cockroachdb/errors v0.0.0
+	github.com/coder/websocket v0.0.0
 	github.com/confluentinc/confluent-kafka-go v0.0.0
 	github.com/confluentinc/confluent-kafka-go/v2/kafka v0.0.0
 	github.com/dgrijalva/jwt-go v0.0.0
@@ -59,6 +60,7 @@ require (
 	github.com/google/uuid v0.0.0
 	github.com/google/wire v0.0.0
 	github.com/gorilla/mux v0.0.0
+	github.com/gorilla/websocket v0.0.0
 	github.com/hashicorp/go-multierror v0.0.0
 	github.com/jackc/pgx v0.0.0
 	github.com/jackc/pgx/v4 v4.0.0
@@ -125,6 +127,8 @@ require (
 	golang.org/x/exp/maps v0.0.0
 	golang.org/x/exp/slices v0.0.0
 	golang.org/x/exp/slog v0.0.0
+	golang.org/x/net/http2 v0.0.0
+	golang.org/x/net/websocket v0.0.0
 	golang.org/x/xerrors v0.0.0
 	google.golang.org/grpc v0.0.0
 	google.golang.org/grpc/codes v0.0.0

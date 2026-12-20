@@ -13,6 +13,7 @@ import (
 	_ "connectrpc.com/connect/v2"
 	_ "connectrpc.com/connect/v2/connecthttp"
 	_ "github.com/aws/aws-sdk-go-v2/aws"
+	_ "github.com/coder/websocket"
 	_ "github.com/golang-jwt/jwt/v5"
 	_ "github.com/jackc/pgx/v5"
 	_ "github.com/jackc/pgx/v5/pgxpool"
@@ -25,5 +26,6 @@ import (
 	_ "go.yaml.in/yaml/v4"
 	_ "golang.org/x/crypto/argon2"
 	_ "golang.org/x/exp/constraints"
+	_ "golang.org/x/net/http2"
 	_ "google.golang.org/protobuf/proto"
 )

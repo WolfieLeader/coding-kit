@@ -204,6 +204,15 @@ picks:
       - connectrpc.com/connect$
     covers: [google.golang.org/grpc/codes, google.golang.org/grpc/credentials/insecure]
     keep: [connectrpc.com/connect/v2, connectrpc.com/connect/v2/connecthttp]
+  # nhooyr.io/websocket, the same library's old path, is marked deprecated, so staticcheck reports it (SA1019).
+  - id: websocket
+    job: Serve WebSockets
+    use: github.com/coder/websocket
+    why: Accept rejects a cross-origin browser handshake and caps a message at 32 KiB by default, while gorilla/websocket reads a message of any size until SetReadLimit is called and golang.org/x/net/websocket accepts any Origin that parses.
+    imports:
+      - github.com/gorilla/websocket
+      - golang.org/x/net/websocket
+    keep: [github.com/coder/websocket, golang.org/x/net/http2]
   - id: sql
     job: Query PostgreSQL
     use: github.com/jackc/pgx/v5, with queries written in SQL and compiled by sqlc
