@@ -63,6 +63,8 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
     hasAnyOrUnicodeEscape(text, ["chmod", "mkdir", "open", "writeFile", "appendFile", "mkdtemp", "mode"]),
   "no-leaked-interval": (text) => hasAnyOrUnicodeEscape(text, ["setInterval"]),
   "shutdown-handles-sigterm": (text) => hasAnyOrUnicodeEscape(text, ["SIGINT"]),
+  "no-blocking-kdf": (text) =>
+    hasAnyOrUnicodeEscape(text, ["pbkdf2Sync", "scryptSync", "argon2Sync", "hashSync", "verifySync"]),
   "no-tls-verify-off": (text) =>
     hasAnyOrUnicodeEscape(text, ["rejectUnauthorized", "NODE_TLS_REJECT_UNAUTHORIZED", "checkServerIdentity"]),
   "no-shell-exec": (text) =>

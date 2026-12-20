@@ -178,7 +178,10 @@ const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/hono-security-and-rpc",
 ];
 
-const KIT_SERVICE_PROCESS_PROD_ONLY_RULES: readonly string[] = ["coding-kit/shutdown-handles-sigterm"];
+const KIT_SERVICE_PROCESS_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/shutdown-handles-sigterm",
+  "coding-kit/no-blocking-kdf",
+];
 
 const KIT_EFFECT_RULES: readonly string[] = [
   "coding-kit/effect-pipe",

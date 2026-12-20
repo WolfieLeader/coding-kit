@@ -531,6 +531,18 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(workerService.rules?.["coding-kit/safe-telemetry-keys"]).toBe("error");
   });
 
+  it("turns on no-blocking-kdf for service + node or bun, and lifts it in test files", () => {
+    const rule = "coding-kit/no-blocking-kdf";
+    const nodeService = defineCodingKitConfig({ layers: ["node", "service"] });
+    const bunService = defineCodingKitConfig({ layers: ["bun", "service"] });
+    expect(nodeService.rules?.[rule]).toBe("error");
+    expect(bunService.rules?.[rule]).toBe("error");
+    expect(defineCodingKitConfig({ layers: ["node", "cli"] }).rules?.[rule]).toBeUndefined();
+    expect(defineCodingKitConfig({ layers: ["workers", "service"] }).rules?.[rule]).toBeUndefined();
+    const testOv = nodeService.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
+    expect(testOv?.rules?.[rule]).toBe("off");
+  });
+
   it("builds native Oxlint overrides from domainPurity() and boundaries()", () => {
     const purity = domainPurity({
       files: ["src/domain/**/*.ts"],

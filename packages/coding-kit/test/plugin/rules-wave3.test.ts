@@ -704,3 +704,54 @@ describe("createOnce fast-skip optimization", () => {
     expect(effVisitor?.before?.()).toBe(false);
   });
 });
+
+tsTester.run("no-blocking-kdf", getRule("no-blocking-kdf"), {
+  valid: [
+    // Derived once at module load, before the service takes requests.
+    'import { scryptSync } from "node:crypto"; export const key = scryptSync(process.env.SECRET ?? "", "salt", 32);',
+    'import { pbkdf2 } from "node:crypto"; export const hash = (p: string) => new Promise((ok) => pbkdf2(p, "s", 320000, 64, "sha512", (_e, k) => ok(k)));',
+    'import { hash, verify } from "@node-rs/argon2"; export const login = async (h: string, p: string) => (await verify(h, p)) || hash(p);',
+    "export const hash = (p: string) => Bun.password.hash(p);",
+    'import { password } from "bun"; export const check = (h: string, p: string) => password.verify(p, h);',
+    // Not the runtime's functions: a local helper and a shadowed `Bun`.
+    'function pbkdf2Sync(x: string) { return x; } export const f = () => pbkdf2Sync("a");',
+    'export function f(Bun: { password: { hashSync(p: string): string } }) { return Bun.password.hashSync("x"); }',
+    'import { hashSync } from "bcrypt-like"; export const f = (p: string) => hashSync(p);',
+  ],
+  invalid: [
+    {
+      code: 'import { pbkdf2Sync } from "node:crypto"; export function hash(p: string) { return pbkdf2Sync(p, "s", 320000, 64, "sha512"); }',
+      errors: [{ messageId: "blockingKdf", data: { name: "pbkdf2Sync", replacement: "crypto.pbkdf2" } }],
+    },
+    {
+      code: 'import * as crypto from "node:crypto"; export const key = (p: string) => crypto.scryptSync(p, "s", 64);',
+      errors: [{ messageId: "blockingKdf", data: { name: "scryptSync", replacement: "crypto.scrypt" } }],
+    },
+    {
+      code: 'import crypto from "crypto"; export class Auth { hash(p: string) { return crypto.argon2Sync("argon2id", { message: p, nonce: "n", memory: 19456, passes: 2, parallelism: 1, tagLength: 32 }); } }',
+      errors: [{ messageId: "blockingKdf", data: { name: "argon2Sync", replacement: "crypto.argon2" } }],
+    },
+    {
+      code: 'const { scryptSync: derive } = require("node:crypto"); module.exports = (p: string) => derive(p, "s", 64);',
+      errors: [{ messageId: "blockingKdf", data: { name: "scryptSync", replacement: "crypto.scrypt" } }],
+    },
+    {
+      code: 'import { verifySync } from "@node-rs/argon2"; export const check = (h: string, p: string) => verifySync(h, p);',
+      errors: [{ messageId: "blockingKdf", data: { name: "verifySync", replacement: "verify" } }],
+    },
+    {
+      code: 'import * as argon2 from "@node-rs/argon2"; export const hash = (p: string) => argon2.hashSync(p);',
+      errors: [{ messageId: "blockingKdf", data: { name: "hashSync", replacement: "hash" } }],
+    },
+    {
+      code: "export const hash = (p: string) => Bun.password.hashSync(p);",
+      errors: [{ messageId: "blockingKdf", data: { name: "Bun.password.hashSync", replacement: "Bun.password.hash" } }],
+    },
+    {
+      code: 'import { password } from "bun"; export const check = (h: string, p: string) => password.verifySync(p, h);',
+      errors: [
+        { messageId: "blockingKdf", data: { name: "Bun.password.verifySync", replacement: "Bun.password.verify" } },
+      ],
+    },
+  ],
+});

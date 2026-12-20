@@ -19,6 +19,7 @@ import { honoSecurityAndRpc } from "./rules/hono-security-and-rpc.ts";
 import { importBoundaries } from "./rules/import-boundaries.ts";
 import { noAppendOnlyWrites } from "./rules/no-append-only-writes.ts";
 import { noArbitraryValues } from "./rules/no-arbitrary-values.ts";
+import { noBlockingKdf } from "./rules/no-blocking-kdf.ts";
 import { noBooleanSortComparator } from "./rules/no-boolean-sort-comparator.ts";
 import { noCaseMismatchedCompare } from "./rules/no-case-mismatched-compare.ts";
 import { noConfusableIdentifiers } from "./rules/no-confusable-identifiers.ts";
@@ -133,6 +134,7 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "slow-test-reason": slowTestReason,
   "no-tls-verify-off": noTlsVerifyOff,
   "no-shell-exec": noShellExec,
+  "no-blocking-kdf": noBlockingKdf,
   "bounded-decompress": boundedDecompress,
   "fetch-body-consumed": fetchBodyConsumed,
   "shutdown-handles-sigterm": shutdownHandlesSigterm,
