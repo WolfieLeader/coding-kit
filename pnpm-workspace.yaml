@@ -5,6 +5,16 @@ packages:
 # Add explicit, dated exclusions only for verified releases needed within 24 hours of publication.
 minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
+minimumReleaseAgeExclude:
+  # Verified stable release published 2026-12-19T17:29Z–17:33Z with npm provenance; remove after 2026-12-20T17:33Z.
+  - "@effect/tsgo@0.79.0"
+  - "@effect/tsgo-darwin-arm64@0.79.0"
+  - "@effect/tsgo-darwin-x64@0.79.0"
+  - "@effect/tsgo-linux-arm@0.79.0"
+  - "@effect/tsgo-linux-arm64@0.79.0"
+  - "@effect/tsgo-linux-x64@0.79.0"
+  - "@effect/tsgo-win32-arm64@0.79.0"
+  - "@effect/tsgo-win32-x64@0.79.0"
 trustPolicy: no-downgrade
 strictDepBuilds: true
 dangerouslyAllowAllBuilds: false

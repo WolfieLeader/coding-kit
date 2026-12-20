@@ -350,6 +350,12 @@ export const effectDiagnostics: Readonly<Record<string, EffectDiagnosticDecision
   onExitFailureToOnError: {
     off: "Taste: another spelling of the same program, with no bug behind it.",
   },
+  optionMatchBooleanToPredicate: {
+    off: "Taste: another spelling of the same program, with no bug behind it.",
+  },
+  optionMatchToCombinator: {
+    off: "Taste: another spelling of the same program, with no bug behind it.",
+  },
   optionMatchToFromOption: {
     off: "Taste: another spelling of the same program, with no bug behind it.",
   },
