@@ -418,6 +418,7 @@ function decisionRuleValue(decision: RuleDecision): DummyRuleMap[string] {
 }
 
 function normalizeDecisionLayer(layer: CodingKitLayerName | DecisionLayerName): DecisionLayerName | undefined {
+  if (layer === "bunCompile") return "bun-compile";
   if (layer === "tanstackStart") return "tanstack-start";
   if (layer === "webApp") return "web-app";
   if (layer === "regexp") return undefined;
@@ -425,6 +426,7 @@ function normalizeDecisionLayer(layer: CodingKitLayerName | DecisionLayerName): 
 }
 
 function normalizeKitLayer(layer: CodingKitLayerName | DecisionLayerName): CodingKitLayerName {
+  if (layer === "bun-compile") return "bunCompile";
   if (layer === "tanstack-start") return "tanstackStart";
   if (layer === "web-app") return "webApp";
   return layer;
@@ -460,12 +462,16 @@ function addKitRulesForLayers(
     prodOnlyRules.add("coding-kit/structured-logs");
   }
 
-  // Cloudflare Workers Logs ingests single-object JSON console calls natively; let
-  // `coding-kit/structured-logs` enforce single-object structure + secret redaction as sole owner.
-  if (layers.has("workers")) {
+  // zod's `new Function` parsers: Workers throw EvalError, and `bun compile` interprets them.
+  if (layers.has("workers") || layers.has("bunCompile")) {
     usesKit = true;
     rules["coding-kit/prefer-zod-validate"] = ["error", { disallowCompile: true }];
     prodOnlyRules.add("coding-kit/prefer-zod-validate");
+  }
+
+  // Cloudflare Workers Logs ingests single-object JSON console calls natively; let
+  // `coding-kit/structured-logs` enforce single-object structure + secret redaction as sole owner.
+  if (layers.has("workers")) {
     if (!layers.has("cli")) {
       rules["coding-kit/structured-logs"] = ["error", { allowStructuredConsole: true }];
       prodOnlyRules.add("coding-kit/structured-logs");
@@ -618,6 +624,7 @@ function buildConfigForLayers(
   },
 ): OxlintConfig {
   const layerSet = new Set<CodingKitLayerName>(kitLayers);
+  if (layerSet.has("bunCompile")) layerSet.add("bun");
   const decisionLayers: DecisionLayerName[] = [];
   for (const layer of layerSet) {
     const decisionLayer = normalizeDecisionLayer(layer);
@@ -1079,6 +1086,7 @@ export function override(input: OverrideInput): ReasonedOverride {
 export const base: OxlintConfig = buildConfigForLayers(["base"], { isBaseIncluded: true });
 export const node: OxlintConfig = buildConfigForLayers(["node"], { isBaseIncluded: false });
 export const bun: OxlintConfig = buildConfigForLayers(["bun"], { isBaseIncluded: false });
+export const bunCompile: OxlintConfig = buildConfigForLayers(["bunCompile"], { isBaseIncluded: false });
 export const workers: OxlintConfig = buildConfigForLayers(["workers"], { isBaseIncluded: false });
 export const browser: OxlintConfig = buildConfigForLayers(["browser"], { isBaseIncluded: false });
 export const react: OxlintConfig = buildConfigForLayers(["react"], { isBaseIncluded: false });
@@ -1096,6 +1104,7 @@ const PRESET_TO_LAYER = new WeakMap<OxlintConfig, CodingKitLayerName>([
   [base, "base"],
   [node, "node"],
   [bun, "bun"],
+  [bunCompile, "bunCompile"],
   [workers, "workers"],
   [browser, "browser"],
   [react, "react"],

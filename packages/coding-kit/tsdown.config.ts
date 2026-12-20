@@ -9,6 +9,7 @@ export default defineConfig({
   entry: {
     index: "src/index.ts",
     "plugin/index": "src/plugin/index.ts",
+    "bin/coding-kit": "src/bin/coding-kit.ts",
   },
   format: ["esm"],
   dts: true,
@@ -43,6 +44,7 @@ export default defineConfig({
       "eslint-plugin-regexp",
       "knip",
       "tsrs",
+      "zod",
     ],
   },
 });

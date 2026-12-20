@@ -5,7 +5,12 @@ export interface OxfmtConfigOptions {
   readonly ignorePatterns?: readonly string[];
 }
 
-export const DEFAULT_IGNORE_PATTERNS: readonly string[] = ["**/*.md", "pnpm-lock.yaml"];
+export const DEFAULT_IGNORE_PATTERNS: readonly string[] = [
+  "**/*.md",
+  "pnpm-lock.yaml",
+  "**/*.zod.gen.js",
+  "**/*.zod.gen.d.ts",
+];
 
 function normalizeStylesheetPath(stylesheet: string): string {
   if (stylesheet.startsWith("/") || stylesheet.startsWith("./") || stylesheet.startsWith("../")) {

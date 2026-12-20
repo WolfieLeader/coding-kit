@@ -596,12 +596,24 @@ describe("coreOnlyImports and additive import boundaries", () => {
 
     const workersCfg = defineCodingKitConfig({ layers: ["workers", "service"] });
     expect(workersCfg.rules?.["coding-kit/prefer-zod-validate"]).toEqual(["error", { disallowCompile: true }]);
+
+    const bunCfg = defineCodingKitConfig({ layers: ["bun", "service"] });
+    expect(bunCfg.rules?.["coding-kit/prefer-zod-validate"]).toBe("error");
+    const compiledCfg = defineCodingKitConfig({ layers: ["bun", "bunCompile", "service"] });
+    expect(compiledCfg.rules?.["coding-kit/prefer-zod-validate"]).toEqual(["error", { disallowCompile: true }]);
+    expect(defineCodingKitConfig({ layers: ["bun", "bun-compile"] })).toEqual(
+      defineCodingKitConfig({ layers: ["bun", "bunCompile"] }),
+    );
+    // bunCompile includes bun, so a scope that lists only bunCompile keeps Bun's rules.
+    expect(defineCodingKitConfig({ layers: ["bunCompile", "service"] })).toEqual(compiledCfg);
   });
 });
 
-tsTester.run("prefer-zod-validate (disallowCompile for Workers)", getRule("prefer-zod-validate"), {
+tsTester.run("prefer-zod-validate (disallowCompile for Workers and bun compile)", getRule("prefer-zod-validate"), {
   valid: [
     'import { z } from "zod"; const fast = z.compile(z.string());',
+    'import "zod/compile"; import { z } from "zod";',
+    { code: 'import "zod"; import { compile } from "./templates.ts";', options: [{ disallowCompile: true }] },
     {
       code: 'import { z } from "zod"; const ok = z.string().validate(input); const tpl = engine.compile(src);',
       options: [{ disallowCompile: true }],
@@ -610,6 +622,11 @@ tsTester.run("prefer-zod-validate (disallowCompile for Workers)", getRule("prefe
   invalid: [
     {
       code: 'import { z } from "zod"; const fast = z.compile(z.string());',
+      options: [{ disallowCompile: true }],
+      errors: [{ messageId: "disallowCompile" }],
+    },
+    {
+      code: 'import "zod/compile"; import { z } from "zod";',
       options: [{ disallowCompile: true }],
       errors: [{ messageId: "disallowCompile" }],
     },

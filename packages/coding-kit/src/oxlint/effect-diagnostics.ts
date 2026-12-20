@@ -535,6 +535,7 @@ export const effectDiagnostics: Readonly<Record<string, EffectDiagnosticDecision
 };
 
 function normalizeLayer(layer: CodingKitLayerName | DecisionLayerName): DecisionLayerName | undefined {
+  if (layer === "bunCompile") return "bun-compile";
   if (layer === "tanstackStart") return "tanstack-start";
   if (layer === "webApp") return "web-app";
   if (layer === "regexp") return undefined;

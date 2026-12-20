@@ -4,6 +4,7 @@ export {
   base,
   browser,
   bun,
+  bunCompile,
   checkEffectiveConfig,
   cli,
   DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS,

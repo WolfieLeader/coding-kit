@@ -5,6 +5,7 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
     layer: "base",
     axis: "base",
     why: "Every TypeScript project gets the compiler options, the formatter settings and the bans here.",
+    generated: ["**/*.zod.gen.js", "**/*.zod.gen.d.ts"],
     bans: [
       {
         property: "Math.random",
@@ -32,6 +33,11 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
     layer: "bun",
     axis: "runtime",
     why: "Code that runs on Bun 1.5, under `bun run` or compiled by `bun compile`, gets Bun's types and the backend rules that Node code gets.",
+  },
+  "bun-compile": {
+    layer: "bun-compile",
+    axis: "runtime",
+    why: "A program built with `bun compile` interprets code that it builds from strings at run time instead of compiling it ahead of time, so in a 100k-record trial on Bun 1.5.0 `z.compile()` took 17 ms there and parsers prebuilt by `coding-kit zod-prebuild` took 3.3 ms. The layer includes the `bun` layer.",
   },
   workers: {
     layer: "workers",

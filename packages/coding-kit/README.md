@@ -22,7 +22,8 @@
 - **100% explicit rule coverage** — completeness-tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 158 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 16 `eslint-plugin-regexp` rules
 - **78 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons (including `Buffer.compare`/`.equals`), dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/legacy-v0/append-only/clock/schema-export traps, raw SQL sinks, weak crypto, insecure cookies, sensitive output leaks (including raw URLs in logs), homoglyph identifiers, unconditional self-recursion, boolean sort comparators, identical branches, Zod 4.6 `.validate()` (classic + `zod/mini`) & schema naming, Hono v5 security/adapters, Effect v4 stale-v3 APIs, TanStack Start/Router/Query footguns, React leaked-zero renders, `<img>` CLS dimensions, E2E mocked-API traps, additive import boundaries (`domainPurity`/`coreOnlyImports`/`boundaries`), opt-in CRLF-safe readable spacing, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib/stream decompression, deep-module boundaries, Tailwind design-system rules, and more
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
-- **Composable monorepo layers & scopes** — mix runtimes (`node`, `bun`, `workers`, `browser`), UI (`react`, `tanstackStart`), Effect 4 (`effect`), and roles (`service`, `webApp`, `library`, `cli`) per package or via `scopes` + `paths` in one root config
+- **Composable monorepo layers & scopes** — mix runtimes (`node`, `bun`, `bunCompile`, `workers`, `browser`), UI (`react`, `tanstackStart`), Effect 4 (`effect`), and roles (`service`, `webApp`, `library`, `cli`) per package or via `scopes` + `paths` in one root config
+- **Prebuilt zod parsers** — `coding-kit zod-prebuild` writes zod's compiled parsers to a source file at build time, so they run without `new Function` on Cloudflare Workers and fast in `bun compile` executables
 - **Peer version ranges** — tracks the newest stable toolchain releases while letting you install only the optional tools you actually use
 - **Vendor-friendly** — use `"coding-kit/plugin"` directly or copy rules together with `src/plugin/ast.ts` into a local plugin
 
@@ -43,6 +44,7 @@ Add optional peers only for the layers you use:
 | **HTML & CSS** | `stylelint`, `stylelint-plugin-use-baseline`, `html-validate` |
 | **ReDoS-safe regexes** | `eslint-plugin-regexp` |
 | **Dead code** | `knip` |
+| **Prebuilt zod parsers** | `zod` 4.6.6+ |
 | **Effect** | `effect`, `@effect/tsgo` |
 
 ## Quick Start 🚀
@@ -146,7 +148,7 @@ Combine one layer per dimension — in monorepos, either declare per-app `scopes
 | Dimension | Layers | Purpose |
 | --- | --- | --- |
 | **Core** | `base` | Type-aware Oxlint, `denyWarnings: true`, unused-disable errors, core `coding-kit/*` rules, test-file overrides |
-| **Runtime** | `node`, `bun`, `workers`, `browser` | Runtime globals, `node:` protocol, Worker/DOM rules, generated-file ignores (`worker-configuration.d.ts`) |
+| **Runtime** | `node`, `bun`, `bunCompile`, `workers`, `browser` | Runtime globals, `node:` protocol, Worker/DOM rules, no `z.compile()` where code built from strings throws or is interpreted (`workers`, `bunCompile`), generated-file ignores (`worker-configuration.d.ts`) |
 | **UI & Framework** | `react`, `tanstackStart` | React 19 + React Compiler, JSX a11y, TanStack Start/Router/Query picks & route-tree ignores |
 | **Style** | `effect` | Single TypeScript application style (Effect 4 core + `HttpClient`, paired with Zod 4, Drizzle, Hono, and TanStack Start) |
 | **Role** | `service`, `webApp`, `library`, `cli` | Console/logging discipline, backend SQL/env guards, library stability rules |
@@ -224,7 +226,7 @@ Example monorepo layout (either per-package configs or one root config with `sco
 | `coding-kit/import-boundaries` | Auto (via helpers) | Enforce additive import restrictions from `domainPurity()`, `coreOnlyImports()`, and `boundaries()` without clobbering `eslint/no-restricted-imports` |
 | `coding-kit/no-boolean-sort-comparator` | Always | Refuse `.sort()`/`.toSorted()` comparators returning boolean comparisons (`a > b`) |
 | `coding-kit/no-identical-branches` | Always | Refuse `if`/`else` and ternary expressions with identical branches |
-| `coding-kit/prefer-zod-validate` | Prod only | Prefer Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success` and flag deprecated Zod v3 helpers |
+| `coding-kit/prefer-zod-validate` | Prod only | Prefer Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success` and flag deprecated Zod v3 helpers; with `disallowCompile` (on in `workers` and `bunCompile`), flag `z.compile()` and `import "zod/compile"` |
 | `coding-kit/no-mocked-api-in-journeys` | Tests only (E2E) | Refuse `page.route()`/`context.route()` mocking first-party API endpoints in E2E journey tests |
 | `coding-kit/drizzle-no-legacy-v0-api` | Backend | Flag removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`) |
 | `coding-kit/hono-security-and-rpc` | Backend (prod) | Block `cors({ origin: "*", credentials: true })`, `onError` missing `HTTPException`, and removed Hono v4 adapters |
@@ -311,6 +313,39 @@ import { effectPluginConfig } from "coding-kit";
 
 const plugin = effectPluginConfig(["effect", "service"]);
 ```
+
+## Prebuilt zod parsers ⚡
+
+`z.compile()` builds a fast parser with `new Function`. Cloudflare Workers and a strict CSP refuse that, and a `bun compile` executable interprets it instead of compiling it ahead of time. `coding-kit zod-prebuild` runs zod's compiler at build time and writes the parsers to a source file, so they ship as ordinary code.
+
+| Validating 100,000 records (Bun 1.5.0, macOS) | `bun run` | `bun compile` |
+| --- | ---: | ---: |
+| zod's default parser | 27 ms | 50 ms |
+| `z.compile()` | 2.8 ms | 17 ms |
+| Prebuilt by `coding-kit zod-prebuild` | 2.7 ms | 3.3 ms |
+
+Source: [Bun AOT trial](https://github.com/WolfieLeader/coding-kit/blob/main/atlases/bun/aot-trial.md).
+
+```bash
+# Writes src/schemas.zod.gen.js and src/schemas.zod.gen.d.ts from every zod schema src/schemas.ts exports
+pnpm exec coding-kit zod-prebuild src/schemas.ts --out src/schemas.zod.gen.js
+# In CI: exit 1 when the files no longer match the schemas or the installed zod
+pnpm exec coding-kit zod-prebuild src/schemas.ts --out src/schemas.zod.gen.js --check
+```
+
+Import the schemas from the generated file. Each export is a copy of your schema with the prebuilt parser attached through zod's `z.withParser()`, and keeps its type:
+
+```typescript
+import { User } from "./schemas.zod.gen.js";
+
+const user = User.parse(body);
+```
+
+- Prebuilt: objects, arrays, tuples, records, unions, discriminated unions, intersections, enums, literals, numbers, dates, and string checks and formats (length, regex, `z.email()`, `z.url()`, `z.uuid()`, `z.iso.datetime()`).
+- Kept on zod's parser, with the reason in the file and in the command's output: a schema whose parser calls a function from the schema (`.refine()`, `.transform()`, `.default()`, `.trim()`, `.toLowerCase()`, `z.stringbool()`, `z.lazy()`), uses `.catch()` or `z.coerce`, or refers to itself. This applies to each exported schema as a whole: one such field keeps the whole object on zod's parser.
+- The command loads the schemas module with Node 26, so its relative imports need their file extensions (`./user.ts`).
+- The default lint and format configs ignore `*.zod.gen.js` and `*.zod.gen.d.ts`.
+- Run it again after you change a schema or upgrade zod; the file records the zod version it was built with.
 
 ## Type Exports 🏷️
 

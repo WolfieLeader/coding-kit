@@ -1,0 +1,243 @@
+import * as z from "zod";
+import { compileFn } from "zod/v4/core";
+
+export interface PrebuildOptions {
+  /** How the generated module imports the schemas module, such as `"./schemas.ts"`. */
+  readonly schemasImport: string;
+}
+
+export interface SkippedSchema {
+  readonly name: string;
+  readonly reason: string;
+}
+
+export interface PrebuildResult {
+  readonly js: string;
+  readonly dts: string;
+  readonly built: readonly string[];
+  readonly skipped: readonly SkippedSchema[];
+}
+
+/** A `new Function(...names, body)` call that zod made, and the values it passed to the factory. */
+interface Factory {
+  readonly names: readonly string[];
+  readonly body: string;
+  readonly values: readonly unknown[];
+}
+
+class Unsupported extends Error {}
+
+/** An ECMAScript IdentifierName (ASCII), which covers keywords such as `default`: valid after `as` and after a dot. */
+const IDENTIFIER_NAME = /^[A-Za-z_$][\w$]*$/u;
+
+/** The zod exports a generated module can import, in import order. */
+const ZOD_IMPORTS = ["INVALID", "core", "regexes", "util"] as const;
+
+interface Known {
+  /** The import the expression needs, or none for a global. */
+  readonly owner: (typeof ZOD_IMPORTS)[number] | undefined;
+  readonly expression: string;
+}
+
+/** zod's own values that generated parsers reference, keyed by identity: the generated module imports them. */
+function zodValues(): ReadonlyMap<unknown, Known> {
+  const table = new Map<unknown, Known>([[z.INVALID, { owner: "INVALID", expression: "INVALID" }]]);
+  for (const [owner, values] of [
+    ["regexes", z.regexes],
+    ["util", z.util],
+    // zod's helpers, such as validateURL and mergeValues, which compiled parsers call.
+    ["core", z.core],
+  ] as const) {
+    for (const [key, value] of Object.entries<unknown>(values)) {
+      const isReference = (typeof value === "object" && value !== null) || typeof value === "function";
+      if (isReference && !table.has(value)) table.set(value, { owner, expression: `${owner}.${key}` });
+    }
+  }
+  const propertyIsEnumerable: unknown = Reflect.get(Object.prototype, "propertyIsEnumerable");
+  table.set(propertyIsEnumerable, { owner: undefined, expression: "Object.prototype.propertyIsEnumerable" });
+  return table;
+}
+
+function literal(value: unknown): string | undefined {
+  switch (typeof value) {
+    case "string":
+      return JSON.stringify(value);
+    case "boolean":
+      return String(value);
+    case "undefined":
+      return "undefined";
+    case "bigint":
+      return `${value.toString()}n`;
+    case "number":
+      if (Object.is(value, -0)) return "-0";
+      if (Number.isNaN(value)) return "Number.NaN";
+      if (value === Number.POSITIVE_INFINITY) return "Number.POSITIVE_INFINITY";
+      if (value === Number.NEGATIVE_INFINITY) return "Number.NEGATIVE_INFINITY";
+      return String(value);
+    default:
+      return value === null ? "null" : undefined;
+  }
+}
+
+/** The entries of a plain data object, or Unsupported when a copy would differ: a getter, a symbol or a hidden key. */
+function plainEntries(value: object): (readonly [string, unknown])[] {
+  return Reflect.ownKeys(value).map((key) => {
+    const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
+    if (typeof key !== "string" || descriptor === undefined || !("value" in descriptor) || !descriptor.enumerable) {
+      throw new Unsupported(
+        `its parser holds an object with a getter, a symbol or a hidden key, which a copy would lose`,
+      );
+    }
+    return [key, descriptor.value] as const;
+  });
+}
+
+interface Capture {
+  readonly known: ReadonlyMap<unknown, Known>;
+  readonly factories: ReadonlyMap<unknown, Factory>;
+  /** The imports the written code uses. */
+  readonly used: Set<string>;
+}
+
+function serialize(value: unknown, capture: Capture): string {
+  const known = capture.known.get(value);
+  if (known !== undefined) {
+    if (known.owner !== undefined) capture.used.add(known.owner);
+    return known.expression;
+  }
+  const plain = literal(value);
+  if (plain !== undefined) return plain;
+  const factory = capture.factories.get(value);
+  if (factory !== undefined) {
+    const args = factory.values.map((v) => serialize(v, capture)).join(", ");
+    return `(function (${factory.names.join(", ")}) {\n${factory.body}\n})(${args})`;
+  }
+  // Only the built-in classes: a copy of a subclass would lose its overrides, such as its own test().
+  const proto: unknown = typeof value === "object" && value !== null ? Object.getPrototypeOf(value) : undefined;
+  if (value instanceof RegExp && proto === RegExp.prototype) {
+    return `new RegExp(${JSON.stringify(value.source)}, ${JSON.stringify(value.flags)})`;
+  }
+  if (value instanceof Set && proto === Set.prototype) {
+    return `new Set([${[...value].map((item) => serialize(item, capture)).join(", ")}])`;
+  }
+  if (value instanceof Date && proto === Date.prototype) return `new Date(${String(value.getTime())})`;
+  if (Array.isArray(value) && proto === Array.prototype && Reflect.ownKeys(value).length === value.length + 1) {
+    return `[${value.map((item: unknown) => serialize(item, capture)).join(", ")}]`;
+  }
+  if ((proto === Object.prototype || proto === null) && typeof value === "object" && value !== null) {
+    return `{ ${plainEntries(value)
+      .map(([key, item]) => `${JSON.stringify(key)}: ${serialize(item, capture)}`)
+      .join(", ")} }`;
+  }
+  if (value instanceof z.core.$ZodType) {
+    throw new Unsupported("part of it runs on zod's runtime parser, which the generated code cannot reach");
+  }
+  if (typeof value === "function") {
+    throw new Unsupported(
+      "its parser calls a function from the schema, such as a refine, transform or default callback, which cannot be written to a file",
+    );
+  }
+  const kind = typeof value === "object" && value !== null ? value.constructor.name : typeof value;
+  throw new Unsupported(`its parser holds a value of class ${kind}, which cannot be written to a file`);
+}
+
+/**
+ * Runs zod's parser generator and records the `new Function` call it makes, so the same code can be written to a file
+ * instead of evaluated. zod 4.6 builds every parser with `new Function(...constantNames, body)` and calls the result with
+ * the constant values (`zod/v4/core/compile.js`).
+ */
+function generateParser(schema: z.core.$ZodType, known: ReadonlyMap<unknown, Known>, used: Set<string>): string {
+  const factories = new Map<unknown, Factory>();
+  const realFunction = globalThis.Function;
+  globalThis.Function = new Proxy(realFunction, {
+    construct(target, args: unknown[]) {
+      const made: unknown = Reflect.construct(target, args);
+      const names = args.slice(0, -1).map(String);
+      const body = String(args.at(-1));
+      return (...values: unknown[]): unknown => {
+        const produced: unknown = typeof made === "function" ? Reflect.apply(made, undefined, values) : undefined;
+        factories.set(produced, { names, body, values });
+        return produced;
+      };
+    },
+  });
+  let parser: unknown;
+  try {
+    parser = compileFn(schema);
+  } catch (err: unknown) {
+    throw new Unsupported(`zod cannot compile it: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    globalThis.Function = realFunction;
+  }
+  if (!factories.has(parser)) {
+    throw new Error(
+      `zod ${zodVersion()} built a parser without new Function; coding-kit zod-prebuild supports zod 4.6 and later 4.x`,
+    );
+  }
+  // Collect imports in a copy, so a schema that turns out unsupported adds none.
+  const usedHere = new Set<string>();
+  const code = serialize(parser, { known, factories, used: usedHere });
+  for (const owner of usedHere) used.add(owner);
+  return code;
+}
+
+function zodVersion(): string {
+  const { major, minor, patch } = z.core.version;
+  return `${String(major)}.${String(minor)}.${String(patch)}`;
+}
+
+/**
+ * Writes, for every zod schema a module exports, the parser zod would generate at runtime as source code, installed with
+ * `z.withParser`. A compiled program (`bun compile`) or a runtime without `eval` (Cloudflare Workers) then runs the fast
+ * parser as ordinary code. A schema whose parser holds a callback or refers to itself keeps zod's own parser.
+ */
+export function prebuildZodParsers(schemas: object, options: PrebuildOptions): PrebuildResult {
+  const known = zodValues();
+  const used = new Set<string>();
+  const built: string[] = [];
+  const skipped: SkippedSchema[] = [];
+  const consts: string[] = [];
+  const names = Object.keys(schemas)
+    .filter((name): boolean => Reflect.get(schemas, name) instanceof z.core.$ZodType)
+    .toSorted();
+  for (const name of names) {
+    const schema: unknown = Reflect.get(schemas, name);
+    if (!(schema instanceof z.core.$ZodType)) continue;
+    if (!IDENTIFIER_NAME.test(name)) {
+      throw new Error(`export ${JSON.stringify(name)} is not an identifier, so the generated module cannot export it`);
+    }
+    // A `$` prefix makes every export name, `default` and other keywords included, a valid local name.
+    try {
+      const parser = generateParser(schema, known, used);
+      consts.push(`const $${name} = withParser(schemas.${name}, ${parser});`);
+      built.push(name);
+    } catch (err: unknown) {
+      if (!(err instanceof Unsupported)) throw err;
+      consts.push(`// Keeps zod's parser: ${err.message}.\nconst $${name} = schemas.${name};`);
+      skipped.push({ name, reason: err.message });
+    }
+  }
+
+  const exportList = `export {\n${names.map((name) => `  $${name} as ${name},\n`).join("")}};`;
+  const body = [...consts, exportList].join("\n\n");
+  const imports = [...ZOD_IMPORTS.filter((id) => used.has(id)), ...(built.length > 0 ? ["withParser"] : [])];
+  const header = `// Generated by \`coding-kit zod-prebuild\` from zod ${zodVersion()}. Do not edit: run it again after you change the schemas or zod.`;
+  const js = [
+    header,
+    ...(imports.length > 0 ? [`import { ${imports.join(", ")} } from "zod";`] : []),
+    `import * as schemas from ${JSON.stringify(options.schemasImport)};`,
+    "",
+    body,
+    "",
+  ].join("\n");
+  const dts = [
+    header,
+    `import type * as schemas from ${JSON.stringify(options.schemasImport)};`,
+    "",
+    ...names.map((name) => `declare const $${name}: typeof schemas.${name};`),
+    "",
+    exportList,
+    "",
+  ].join("\n");
+  return { js, dts, built, skipped };
+}
