@@ -299,6 +299,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
           "templates/evals/decoy-harness.test.ts",
           "templates/dev/local.test.ts",
           "templates/claude/settings.test.ts",
+          "templates/githooks/hooks.test.ts",
         ],
       },
       {

@@ -25,7 +25,7 @@ Every template is self-contained and dependency-free at runtime, except the two 
 | [`evals/decoy-harness.ts`](evals/decoy-harness.ts) | CI-tested (`decoy-harness.test.ts`) | 3-variant (`buggy` / `clean` / `decoy`) verification harness measuring recall and decoy false-positive rate | `scripts/decoy-harness.ts` |
 | [`pnpm-workspace.yaml`](pnpm-workspace.yaml) | Scaffold | Hardened pnpm v11+ workspace defaults (`minimumReleaseAge`, `blockExoticSubdeps`, `allowBuilds: {}`, `no-downgrade`) | `pnpm-workspace.yaml` |
 | [`githooks/commit-msg`](githooks/commit-msg) | `shellcheck` + `shfmt` | POSIX `sh` hook enforcing feature branches, Conventional Commits, and no AI trailers | `.githooks/commit-msg` |
-| [`githooks/pre-push`](githooks/pre-push) | `shellcheck` + `shfmt` | POSIX `sh` hook blocking direct `main` pushes, local-path/private-term leaks, and failing checks | `.githooks/pre-push` |
+| [`githooks/pre-push`](githooks/pre-push) | `shellcheck` + `shfmt` | POSIX `sh` hook blocking direct `main` pushes, messages `commit-msg` refuses (`git commit -n` skips it), local-path/private-term leaks, and failing checks | `.githooks/pre-push` |
 | [`verification/feature-map.ts`](verification/feature-map.ts) | Typechecked | Typed feature-to-probe catalog for HTTP, CLI, and headless browser self-verification | `scripts/feature-map.ts` |
 | [`verification/verify-cli.ts`](verification/verify-cli.ts) | CI-tested (`verify-cli.test.ts`) | Zero-dependency probe runner writing deterministic proof artifacts and `summary.json` | `scripts/verify-cli.ts` |
 | [`formal/StateMachine.tla`](formal/StateMachine.tla) | CI-tested (`tla-ts`) | TLA+ spec modeling a bounded idempotent request/claim lifecycle | `specs/StateMachine.tla` |
