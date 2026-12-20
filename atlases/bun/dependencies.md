@@ -67,6 +67,8 @@ Times in ms; each cell is the median batch time described in [Method](#method). 
 | `interpreted`, object rows | 10.26 | 10.13 | 10.72 | 10.66 |
 | `interpreted`, array rows | 9.43 | 9.42 | 10.13 | 10.03 |
 
+Built with `--disallow-code-generation-from-strings=strict` instead, `auto` with object rows took 10.26 to 10.31 ms in 3 runs, against 35.23 to 37.80 ms for the default AOT build in 3 runs alongside (load before: 1.98).
+
 End to end: Drizzle on `drizzle-orm/postgres` over the Postgres wire protocol, with PGlite in the same process as the server, prepared `select … limit 1000` (20 per batch) and `limit 1` (500 per batch). Load before: 7.62 and 6.36. PGlite's wasm did not load in the `--no-aot` executable.
 
 | Case | bun run | AOT | AOT, no eval |
