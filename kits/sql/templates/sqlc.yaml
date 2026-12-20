@@ -1,0 +1,21 @@
+# sqlc configuration for a Go service on pgx v5: copy it to the repository root and adapt the
+# paths. `sqlc vet` runs the rules below with no database, so it runs offline in CI.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: migrations
+    queries: queries
+    gen:
+      go:
+        package: db
+        out: internal/db
+        sql_package: pgx/v5
+    rules:
+      - write-needs-where
+rules:
+  # A query that starts with UPDATE or DELETE (after any comment lines) and has no WHERE.
+  # A WHERE in a subquery or a CTE hides a missing one. When every row is meant, write WHERE true.
+  - name: write-needs-where
+    message: "UPDATE or DELETE with no WHERE changes every row: add a WHERE, or write WHERE true when every row is meant"
+    rule: |
+      query.sql.matches("(?i)^(\\s*--[^\\n]*\\n)*\\s*(update|delete)\\b") && !query.sql.matches("(?i)\\bwhere\\b")
