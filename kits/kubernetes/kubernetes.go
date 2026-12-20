@@ -32,7 +32,7 @@ const (
 var (
 	//go:embed decisions.yaml
 	decisionsYAML []byte
-	//go:embed schemas/v1.37.4-standalone-strict.tar.gz
+	//go:embed schemas/v1.38.0-standalone-strict.tar.gz
 	schemaArchive []byte
 )
 

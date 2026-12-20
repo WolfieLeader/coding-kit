@@ -15,13 +15,13 @@
 # kube-linter's list is testdata/kube-linter-checks.json, written by `go run ./cmd/refresh`;
 # the Pod Security checks are those of k8s.io/pod-security-admission/policy at the version go.mod pins.
 #
-# Sources: "PSS" is the Pod Security Standards page, kubernetes/website at 9ae9a38,
+# Sources: "PSS" is the Pod Security Standards page, kubernetes/website at 95ef12f,
 # content/en/docs/concepts/security/pod-security-standards.md. "kube-linter" is
 # stackrox/kube-linter@v0.8.3. Atlas figures are from atlases/kubernetes/.
 
 # The release every manifest and chart is checked against: kubeconform's schemas, Helm's
 # Capabilities.KubeVersion and the Pod Security Standards version.
-kubernetes: v1.37.4
+kubernetes: v1.38.0
 helm: v4.3.3
 kubeconform: v0.8.0
 kube-linter: v0.8.3
@@ -30,9 +30,9 @@ kube-linter: v0.8.3
 # standalone strict schema of every kind of the release, lists left out, as published here.
 schemas:
   repository: https://github.com/yannh/kubernetes-json-schema
-  commit: 8f3a9bddccbbf525cf0ec3580f752659011e1fa8
-  folder: v1.37.4-standalone-strict
-  archive: schemas/v1.37.4-standalone-strict.tar.gz
+  commit: d1c4696e4196b30341bd6831f1eaead0585ce936
+  folder: v1.38.0-standalone-strict
+  archive: schemas/v1.38.0-standalone-strict.tar.gz
 
 kube-linter-checks:
   - name: access-to-create-pods
@@ -124,7 +124,7 @@ kube-linter-checks:
     why: "It asks for podAntiAffinity on every workload with two replicas and does not accept topologySpreadConstraints, the newer way to spread pods (kube-linter pkg/templates/antiaffinity/template.go)."
   - name: no-extensions-v1beta
     state: off
-    why: "kubeconform owns removed API versions: Kubernetes v1.37.4 has no schema for extensions/v1beta1, so every such object already fails."
+    why: "kubeconform owns removed API versions: Kubernetes v1.38.0 has no schema for extensions/v1beta1, so every such object already fails."
   - name: no-liveness-probe
     state: off
     why: "The Kubernetes docs warn that liveness probes \"should be used with caution\" and that a wrong one \"can lead to cascading failures\" (kubernetes/website@9ae9a38 concepts/workloads/pods/probes.md L55-66); an application that exits when it breaks needs none."
@@ -232,16 +232,19 @@ kube-linter-checks:
 pod-security:
   - name: allowPrivilegeEscalation
     state: on
-    why: "PSS restricted, L384-386: \"Privilege escalation (such as via set-user-ID or set-group-ID file mode) should not be allowed.\""
+    why: "PSS restricted, L387-389: \"Privilege escalation (such as via set-user-ID or set-group-ID file mode) should not be allowed.\""
   - name: appArmorProfile
     state: on
-    why: "PSS baseline, L205-207: the policy \"should prevent overriding or disabling the default AppArmor profile\"."
+    why: "PSS baseline, L208-210: the policy \"should prevent overriding or disabling the default AppArmor profile\"."
   - name: capabilities_baseline
     state: off
     why: "At the restricted level capabilities_restricted runs in its place (OverrideCheckIDs in check_capabilities_restricted.go)."
   - name: capabilities_restricted
     state: on
-    why: "PSS restricted, L463-467: \"Containers must drop ALL capabilities, and are only permitted to add back the NET_BIND_SERVICE capability.\""
+    why: "PSS restricted, L466-470: \"Containers must drop ALL capabilities, and are only permitted to add back the NET_BIND_SERVICE capability.\""
+  - name: cgroupOptions
+    state: on
+    why: "PSS restricted, L497-499: \"Granting a container write access to its own cgroup subtree must be disallowed.\""
   - name: hostNamespaces
     state: on
     why: "PSS baseline, L76-78: \"Sharing the host namespaces must be disallowed.\""
@@ -250,40 +253,40 @@ pod-security:
     why: "At the restricted level restrictedVolumes runs in its place, and allows no hostPath volume either (OverrideCheckIDs in check_restrictedVolumes.go)."
   - name: hostPorts
     state: on
-    why: "PSS baseline, L153-155: \"HostPorts should be disallowed entirely (recommended)\"."
+    why: "PSS baseline, L156-158: \"HostPorts should be disallowed entirely (recommended)\"."
   - name: hostProbesAndHostLifecycle
     state: on
-    why: "PSS baseline, L171-173: \"The Host field in probes and lifecycle hooks must be disallowed.\""
+    why: "PSS baseline, L174-176: \"The Host field in probes and lifecycle hooks must be disallowed.\""
   - name: privileged
     state: on
-    why: "PSS baseline, L93-95: \"Privileged Pods disable most security mechanisms and must be disallowed.\""
+    why: "PSS baseline, L96-98: \"Privileged Pods disable most security mechanisms and must be disallowed.\""
   - name: procMount
     state: off
     why: "At the restricted level procMount_restricted runs in its place (OverrideCheckIDs in check_procMount_restricted.go)."
   - name: procMount_restricted
     state: on
-    why: "PSS baseline, L271-273: \"The default /proc masks are set up to reduce attack surface, and should be required.\""
+    why: "PSS baseline, L274-276: \"The default /proc masks are set up to reduce attack surface, and should be required.\""
   - name: restrictedVolumes
     state: on
-    why: "PSS restricted, L362-364: \"The Restricted policy only permits the following volume types\"; hostPath is not one of them (L141: \"HostPath volumes must be forbidden.\")."
+    why: "PSS restricted, L365-367: \"The Restricted policy only permits the following volume types\"; hostPath is not one of them (L144: \"HostPath volumes must be forbidden.\")."
   - name: runAsNonRoot
     state: on
-    why: "PSS restricted, L400-402: \"Containers must be required to run as non-root users.\""
+    why: "PSS restricted, L403-405: \"Containers must be required to run as non-root users.\""
   - name: runAsUser
     state: on
-    why: "PSS restricted, L421-423: \"Containers must not set runAsUser to 0\"."
+    why: "PSS restricted, L424-426: \"Containers must not set runAsUser to 0\"."
   - name: seccompProfile_baseline
     state: off
     why: "At the restricted level seccompProfile_restricted runs in its place (OverrideCheckIDs in check_seccompProfile_restricted.go)."
   - name: seccompProfile_restricted
     state: on
-    why: "PSS restricted, L439-441: \"Both the Unconfined profile and the absence of a profile are prohibited.\""
+    why: "PSS restricted, L442-444: \"Both the Unconfined profile and the absence of a profile are prohibited.\""
   - name: seLinuxOptions
     state: on
-    why: "PSS baseline, L234-236: \"setting a custom SELinux user or role option is forbidden.\""
+    why: "PSS baseline, L237-239: \"setting a custom SELinux user or role option is forbidden.\""
   - name: sysctls
     state: on
-    why: "PSS baseline, L307-309: sysctls \"should be disallowed except for an allowed safe subset\"."
+    why: "PSS baseline, L310-312: sysctls \"can disable security mechanisms or affect all containers on a host\"."
   - name: windowsHostProcess
     state: on
     why: "PSS baseline, L58-60: \"Privileged access to the host is disallowed in the Baseline policy.\""

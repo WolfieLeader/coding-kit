@@ -40,7 +40,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, migration immutability check, database invariant templates (`utc`, `roles`, `query-plans`) | Copy |
 | [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, `zizmor.yml`, cross-workflow pin-parity check | Copy |
 | [**Docker**](./kits/docker/README.md) *(experimental)* | `hadolint`, ShellCheck, BuildKit, Compose | Decided rules, distroless Go and Node Dockerfile templates, `.dockerignore` | Copy |
-| [**Kubernetes**](./kits/kubernetes/README.md) *(experimental)* | Kubernetes 1.37, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values and graceful-drain test templates | Copy |
+| [**Kubernetes**](./kits/kubernetes/README.md) *(experimental)* | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values and graceful-drain test templates | Copy |
 | [**Terraform**](./kits/terraform/README.md) *(experimental)* | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, `.tflint.hcl`, lock, pin and state-locking checks | Copy |
 | **Python** *(planned)* | — | — | — |
 | **Rust** *(planned)* | — | — | — |

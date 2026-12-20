@@ -1,6 +1,6 @@
 # Kubernetes kit
 
-Decided offline checks for Kubernetes manifests and Helm charts targeting Kubernetes `v1.37.4`, plus a Go test template for Helm drain budgets and value safety.
+Decided offline checks for Kubernetes manifests and Helm charts targeting Kubernetes `v1.38.0`, plus a Go test template for Helm drain budgets and value safety.
 The one rule: fix what a check reports in the manifest or chart rather than adding inline suppression annotations.
 
 ## Quick start
@@ -11,9 +11,9 @@ Render your Helm charts and run `helm lint`, `kubeconform`, and `kube-linter` di
 # 1. Lint Helm chart metadata, dependencies, and templates strictly
 helm lint --strict deploy/chart
 
-# 2. Render each environment values overlay and validate against strict Kubernetes v1.37.4 schemas
+# 2. Render each environment values overlay and validate against strict Kubernetes v1.38.0 schemas
 helm template shop deploy/chart -f deploy/values-prod.yaml \
-  | kubeconform -strict -kubernetes-version 1.37.4 -summary
+  | kubeconform -strict -kubernetes-version 1.38.0 -summary
 
 # 3. Run kube-linter with the 18 checks enabled in decisions.yaml
 helm template shop deploy/chart -f deploy/values-prod.yaml \
@@ -35,7 +35,7 @@ Copy [templates/helm_drain_test.go.tmpl](templates/helm_drain_test.go.tmpl) into
 | --- | --- | --- |
 | Render | Helm `v4.3.3` | `helm template` renders each chart per environment values file and fails on template errors. |
 | Chart lint | `helm lint --strict` | Invalid `Chart.yaml`, non-SemVer versions, missing vendored dependencies in `charts/`, and invalid object names. |
-| Schemas | `kubeconform` `v0.8.0` | Every manifest and rendered object against strict Kubernetes `v1.37.4` schemas (and repo CRDs): misspelt or unknown fields, wrong types, removed API versions. |
+| Schemas | `kubeconform` `v0.8.0` | Every manifest and rendered object against strict Kubernetes `v1.38.0` schemas (and repo CRDs): misspelt or unknown fields, wrong types, removed API versions. |
 | Policy lint | `kube-linter` `v0.8.3` | The 18 checks turned on in [decisions.yaml](decisions.yaml) with `doNotAutoAddDefaults: true`. |
 | Pod Security | `k8s.io/pod-security-admission` `v0.37.4` | The `restricted` Pod Security Standard evaluated by the API server's own admission code. |
 | Kit checks | this package | Inline suppressions, Services targeting pods without readiness probes, unstated `automountServiceAccountToken`, missing strict `values.schema.json`, dependency version ranges, and duplicate objects. Committed Secrets are caught by `gitleaks`. |
