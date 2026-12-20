@@ -191,6 +191,8 @@ const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/hono-security-and-rpc",
   "coding-kit/effect-server-security",
   "coding-kit/websocket-server-security",
+  // Connect servers here; the framework server functions come in through their own lists.
+  "coding-kit/require-server-input-validation",
 ];
 
 const KIT_SERVICE_PROCESS_PROD_ONLY_RULES: readonly string[] = [

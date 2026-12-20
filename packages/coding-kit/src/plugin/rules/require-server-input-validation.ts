@@ -5,6 +5,7 @@ import {
   getMemberPropertyName,
   getObjectProperty,
   getPropertyName,
+  getStringValue,
   hasSpreadElement,
   isAstNode,
   resolveConstExpr,
@@ -13,8 +14,11 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { CONNECT_SERVER_MODULES, resolveConnectServer } from "../connect.ts";
 
 const ASTRO_ACTIONS = new Set(["astro:actions"]);
+// `createValidateInterceptor` and per-handler `createValidator` come from these (@connectrpc/validate 0.2.0).
+const PROTOVALIDATE_MODULES = new Set(["@connectrpc/validate", "@bufbuild/protovalidate"]);
 
 const USE_SERVER = "use server";
 const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
@@ -100,12 +104,30 @@ function handlerReadsDataParam(handlerArg: AstNode | undefined): boolean {
   return paramName !== undefined;
 }
 
+/**
+ * Walks a fluent chain back to `createServerFn`: whether the chain calls `.validator(...)` (or the
+ * removed `.inputValidator(...)`), or undefined when it does not start at `createServerFn`.
+ */
+function serverFnChainValidates(start: AstNode | null | undefined): boolean | undefined {
+  let cur = unwrapExpression(start);
+  let hasValidator = false;
+  for (let depth = 0; depth < 8 && cur?.type === "CallExpression"; depth += 1) {
+    const innerCallee = unwrapExpression(cur.callee);
+    if (getIdentifierName(innerCallee) === "createServerFn") return hasValidator;
+    if (innerCallee?.type !== "MemberExpression") return undefined;
+    const chainMethod = getMemberPropertyName(innerCallee);
+    if (chainMethod === "validator" || chainMethod === "inputValidator") hasValidator = true;
+    cur = unwrapExpression(innerCallee.object);
+  }
+  return undefined;
+}
+
 export const requireServerInputValidation: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        'Require input validation on server functions that clients can call: `.validator(...)` on TanStack Start `createServerFn` handlers that read `data`, `input` on Astro Actions whose handler reads its input, and `unknown` or `FormData` parameters on `"use server"` functions (Next.js Server Actions). Also flags the removed pre-1.0 `.inputValidator(...)`.',
+        'Require input validation on server functions that clients can call: `.validator(...)` on TanStack Start `createServerFn` handlers that read `data`, `input` on Astro Actions whose handler reads its input, `unknown` or `FormData` parameters on `"use server"` functions (Next.js Server Actions), and a validation interceptor on Connect servers. Also flags the removed pre-1.0 `.inputValidator(...)`.',
     },
     messages: {
       missingValidator:
@@ -114,6 +136,8 @@ export const requireServerInputValidation: RuleModule = {
         "Astro Action `defineAction(...)` reads its input without `input`. Actions are public endpoints, so Astro passes the raw request to the handler; declare `input` with a schema from `astro/zod` so Astro validates it first.",
       typedInput:
         'A `"use server"` function is a public POST endpoint: any client can send any value as this argument, whatever its type says. Type it `unknown` (or `FormData`) and parse it with the package\'s schema before use.',
+      missingConnectValidation:
+        "`{{method}}` hands request messages to the handlers unchecked: the `buf.validate` rules in your `.proto` files run only when protovalidate is called. Add `interceptors: [createValidateInterceptor()]` from `@connectrpc/validate`, so every request message, streams included, is checked before its handler.",
       staleInputValidator:
         "TanStack Start v1 stabilized `.validator(...)` (replacing `.inputValidator(...)`). Rename `.inputValidator(...)` to `.validator(...)`.",
     },
@@ -123,6 +147,22 @@ export const requireServerInputValidation: RuleModule = {
     const actions = createModuleImportTracker(ASTRO_ACTIONS);
     let fileIsServer = false;
     const checked = new Set<AstNode>();
+    // A Connect server is reported only when the file sets no interceptors anywhere (a router, a
+    // service, or a helper may add validation) and never imports protovalidate.
+    const connect = createModuleImportTracker(CONNECT_SERVER_MODULES);
+    const connectServers: { readonly node: AstNode; readonly name: string }[] = [];
+    let validatesRpc = false;
+
+    const checkConnectServer = (node: AstNode): boolean => {
+      if (!connect.hasImport()) return false;
+      const server = resolveConnectServer(node, connect, context);
+      if (server === undefined) return false;
+      const options = server.options === undefined ? undefined : resolveConstExpr(server.options, context);
+      if (server.options === undefined || (options?.type === "ObjectExpression" && !hasSpreadElement(options))) {
+        connectServers.push({ node, name: server.name });
+      }
+      return true;
+    };
 
     // A `"use server"` function: every typed parameter must admit any value.
     const checkServerFunction = (fn: AstNode | null | undefined): void => {
@@ -168,41 +208,37 @@ export const requireServerInputValidation: RuleModule = {
       ArrowFunctionExpression: checkInline,
       ImportDeclaration(node) {
         actions.onImportDeclaration(node);
+        connect.onImportDeclaration(node);
+        if (PROTOVALIDATE_MODULES.has(getStringValue(node.source) ?? "")) validatesRpc = true;
+      },
+      TSImportEqualsDeclaration(node) {
+        connect.onImportEqualsDeclaration(node);
+      },
+      VariableDeclarator(node) {
+        connect.onVariableDeclarator(node);
+      },
+      Property(node) {
+        if (getPropertyName(node.key, Boolean(node.computed)) === "interceptors") validatesRpc = true;
+      },
+      "Program:exit"() {
+        if (validatesRpc) return;
+        for (const { node, name } of connectServers) {
+          context.report({ node, messageId: "missingConnectValidation", data: { method: name } });
+        }
       },
       CallExpression(node) {
         if (actions.resolveCallName(node.callee, context) === "defineAction") {
           if (isUnvalidatedAction(node, context)) context.report({ node, messageId: "missingActionInput" });
           return;
         }
+        if (checkConnectServer(node)) return;
         const callee = unwrapExpression(node.callee);
         if (callee?.type !== "MemberExpression") return;
         const method = getMemberPropertyName(callee);
         if (method !== "handler" && method !== "inputValidator") return;
 
-        // Walk the fluent chain back to find `createServerFn`.
-        let cur = unwrapExpression(callee.object);
-        let hasValidator = false;
-        let isServerFnChain = false;
-        for (let depth = 0; depth < 8 && cur !== undefined; depth += 1) {
-          if (cur.type === "CallExpression") {
-            const innerCallee = unwrapExpression(cur.callee);
-            if (getIdentifierName(innerCallee) === "createServerFn") {
-              isServerFnChain = true;
-              break;
-            }
-            if (innerCallee?.type === "MemberExpression") {
-              const chainMethod = getMemberPropertyName(innerCallee);
-              if (chainMethod === "validator" || chainMethod === "inputValidator") {
-                hasValidator = true;
-              }
-              cur = unwrapExpression(innerCallee.object);
-              continue;
-            }
-          }
-          break;
-        }
-
-        if (!isServerFnChain) return;
+        const hasValidator = serverFnChainValidates(callee.object);
+        if (hasValidator === undefined) return;
 
         if (method === "inputValidator") {
           context.report({ node: callee.property ?? node, messageId: "staleInputValidator" });
