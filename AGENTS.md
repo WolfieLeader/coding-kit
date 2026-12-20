@@ -27,9 +27,9 @@ Make `coding-kit` a zero-slop, paved-path enforcement framework and toolkit whos
 | Path | Owns |
 | --- | --- |
 | `README.md`, `ROADMAP.md` | Purpose, architecture, locked v1 scope, toolchain picks |
-| `typescript/coding-kit/` | Modular `coding-kit` npm package (TypeScript + HTML/CSS configs, tsconfigs, 86 custom Oxlint rules) |
+| `go/`, `typescript/` | One folder per language kit: its decisions, configs and templates, and each package it publishes (`go/vet` is the `kit-vet` module; `typescript/coding-kit` is the `coding-kit` npm package with TypeScript + HTML/CSS configs, tsconfigs and 86 custom Oxlint rules). Python and Rust get `python/` and `rust/`. |
 | `atlases/` | Facts-only, dated research catalogs (no decisions) |
-| `kits/` | Go, SQL, GitHub Actions, Docker, Kubernetes, and Terraform rule decisions, completeness tests, fixtures, templates |
+| `kits/` | The kits that are not a language: SQL, GitHub Actions, Docker, Kubernetes, and Terraform rule decisions, completeness tests, fixtures, templates |
 | `tools/` | Pinned, checksum-verified CLI installers (`tools.tsv`, `Brewfile`, `macos.sh`, `ubuntu.sh`) |
 | `templates/` | Copy-and-adapt scaffolding (`AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, `verify.ts`, `.githooks/`, feature-map verification, TLA+/property tests, TS helpers, CI workflows) |
 | `skills/`, `.agents/skills`, `agents/` | Curated `agentskills.io` skills (`.agents/skills -> ../skills` for multi-harness discovery) and read-only fresh-context reviewer agents |

@@ -2,7 +2,7 @@
 
 A kit turns an [atlas](../atlases/README.md) of researched facts into explicit, fixture-proved engineering decisions: every rule of every linter on or off with a one-sentence reason, one pick per job, and copyable configs, guards, and templates.
 
-TypeScript, HTML, and CSS live in the modular npm package [`typescript/coding-kit`](../typescript/coding-kit/README.md) (`coding-kit`). Go, SQL, and infrastructure kits live here; Python and Rust kits are planned and follow the same contract.
+Each language kit has its own top-level folder, holding its decisions and every package it publishes: [`go/`](../go/README.md) and [`typescript/`](../typescript/coding-kit/README.md), and later `python/` and `rust/`. The kits that are not a language (SQL and infrastructure) live here. All follow the same contract.
 
 | Kit | Owns |
 | --- | --- |
