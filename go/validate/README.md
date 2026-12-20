@@ -43,4 +43,4 @@ func createUser(w http.ResponseWriter, r *http.Request) {
 | `too_large` | 413 | The body is over `MaxBody`. |
 | `unsupported_media_type` | 415 | The `Content-Type` is not `application/json`. |
 
-`kit-vet`'s [`boundedio`](../vet/README.md) already flags a body read without `http.MaxBytesReader`; `Decode` is the paved path that passes it.
+`kit-vet`'s [`validatetag`](../vet/README.md) checks the tags `Decode` runs: typo'd rules, rules that panic on the field's kind, cross-field rules naming a missing field, and `required` after `omitempty`. Its [`boundedio`](../vet/README.md) flags a body read without `http.MaxBytesReader`; `Decode` is the paved path that passes it.
