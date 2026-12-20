@@ -560,6 +560,15 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(testOv?.rules?.[rule]).toBe("off");
   });
 
+  it("refuses module-scope socket clients only on cloudflare-workers, and lifts it in test files", () => {
+    const rule = "coding-kit/no-module-state";
+    const worker = defineCodingKitConfig({ runtime: ["cloudflare-workers"], style: "plain", kind: "service" });
+    expect(worker.rules?.[rule]).toEqual(["error", { socketClients: true }]);
+    expect(defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" }).rules?.[rule]).toBe("error");
+    const testOv = worker.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
+    expect(testOv?.rules?.[rule]).toBe("off");
+  });
+
   it("turns on effect-ui-security for effect-ui packages and effect-server-security for backends, both lifted in tests", () => {
     const ui = defineCodingKitConfig({ runtime: ["browser"], style: "effect", frontend: "effect-ui" });
     expect(ui.rules?.["coding-kit/effect-ui-security"]).toBe("error");

@@ -25,6 +25,9 @@ All notable changes to `coding-kit` are documented in this file.
 - **`style: "effect"` no longer adds the backend rules** (`env-only-in-config`, `no-raw-sql-sinks`, …) to browser or `universal` code; a server runtime or `kind: "service"` does.
 
 ### Added
+- **Hono validators that echo the request:** `hono-security-and-rpc` requires a hook on `sValidator`, `vValidator`, `arktypeValidator` and `hono-openapi`'s `validator`. Without one, a failed check answers with a 400 that carries the input back: a login body with its password, or the request headers with `authorization` (only `cookie` is stripped). `zValidator` and `tbValidator` return only their errors.
+- **Upstash signal that fires once:** `require-fetch-deadline` flags a module-scope `new Redis({ signal })` or `Redis.fromEnv({ signal })` from `@upstash/redis` whose `signal` is one AbortSignal. After it fires, every later command fails or returns `null`; `signal: () => AbortSignal.timeout(ms)` gives each request a fresh one.
+- **Socket clients at module scope on Workers:** with `runtime: "cloudflare-workers"`, `no-module-state` flags Drizzle (`drizzle-orm/postgres`, `node-postgres`, `postgres-js`, `mysql2`), `postgres`, `mysql2` and `redis` clients made at module scope. Workers tie a socket to the request that opened it, so the second request fails with "Cannot perform I/O on behalf of a different request".
 - **Effect choices:** `server: "effect-server"` (`HttpApi` served by `HttpApiBuilder`, bans Hono), `schema: "effect-schema"` (bans zod), and `frontend: "effect-ui"` (`effect/ui`, bans React). React packages ban `effect/ui`.
 - **Deep imports:** `effect/Schema`, `effect/schema/*`, `effect/http/HttpRouter` and the platform `*HttpServer` modules are banned wherever their root exports are.
 - **`schema: "valibot" | "arktype" | "typebox"`:** Each bans the other schema libraries with their subpaths, companions (`@valibot/*`, `@ark/*`, `arkregex`) and Hono, Drizzle and form adapters. `typebox` also bans TypeBox 0.34 (`@sinclair/typebox`), the deprecated `@sinclair/typemap`, and `typebox/compile`, which TypeBox's docs phase out for `typebox/schema`. The messages say what each needs: ArkType and TypeBox keep undeclared keys, `__proto__` included, unless configured not to, and Valibot's errors hold the raw input.
@@ -55,6 +58,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **Compiled Bun services (README):** The build flag, test and type-check scripts, Dockerfile and image smoke test for programs built with `bun compile`.
 
 ### Changed
+- **`http-client` pick under `style: "effect"`:** bound Effect `HttpClient` once with `HttpClient.timeout` in the Layer that provides it. `FetchHttpClient` adds no timeout, and `NodeHttpClient`'s undici client waits up to an hour for response headers. No lint rule: a client is often bounded in one file and used in another, so no single file shows whether it is bounded.
 - **`@effect/tsgo` 0.79.0:** 160 diagnostics, all decided. The two new ones, `optionMatchBooleanToPredicate` and `optionMatchToCombinator`, stay off as taste. 0.79.0 also stops `missingPipeableSignature` from flagging Effect UI components.
 - **Effect diagnostics:** The default `allowedUnstableApis` adds `effect/http-api`, `@effect/platform-node`, `@effect/platform-bun` and `@effect/platform-browser`. `effect/http` does not cover `effect/http-api`.
 - **Rule messages name no schema library:** `no-type-predicates` and `tanstack-start-server-fn-validator` point to the package's schema library.

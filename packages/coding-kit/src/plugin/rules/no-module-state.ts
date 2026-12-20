@@ -1,8 +1,12 @@
 import {
+  asNodeList,
   getIdentifierName,
   getMemberPropertyName,
+  getPropertyName,
+  getStringValue,
   isAsConstExpression,
   unwrapExpression,
+  walkAst,
   type AstNode,
   type RuleModule,
 } from "../ast.ts";
@@ -31,9 +35,85 @@ const DEFAULT_ALLOWED_CLASSES = [
   "Intl.ListFormat",
 ] as const;
 
+const POSTGRES_POOL = ["createPool", "connect"];
+const REDIS_FACTORIES = new Set([
+  "createClient",
+  "createClientPool",
+  "createCluster",
+  "createSentinel",
+  "createMultiDbClient",
+  "createMultiDbClientPool",
+  "createMultiDbCluster",
+  "createMultiDbSentinel",
+]);
+
+/**
+ * Factories that open a TCP socket, by module, from each package's exports (drizzle-orm 1.0.0-rc.6, postgres 4.3.0,
+ * mysql2 3.27.0, redis 6.4.0). `default` is a default import called directly. On Workers, a socket belongs to the
+ * request that opened it: "TCP sockets cannot be created in global scope and shared across requests".
+ */
+const SOCKET_FACTORIES: ReadonlyMap<string, ReadonlySet<string>> = new Map<string, ReadonlySet<string>>([
+  ["drizzle-orm/postgres", new Set(["drizzle", ...POSTGRES_POOL])],
+  ["drizzle-orm/postgres/cf", new Set(["drizzle", ...POSTGRES_POOL])],
+  ["drizzle-orm/postgres/client", new Set(POSTGRES_POOL)],
+  ["drizzle-orm/postgres/client/cf", new Set(POSTGRES_POOL)],
+  ["drizzle-orm/postgres/client/core", new Set(POSTGRES_POOL)],
+  ["drizzle-orm/postgres/client/node", new Set(POSTGRES_POOL)],
+  ["drizzle-orm/node-postgres", new Set(["drizzle"])],
+  ["drizzle-orm/postgres-js", new Set(["drizzle"])],
+  ["drizzle-orm/mysql2", new Set(["drizzle"])],
+  ["postgres", new Set(["default"])],
+  ["mysql2", new Set(["createConnection", "connect", "createPool", "createPoolCluster"])],
+  ["mysql2/promise", new Set(["createConnection", "createPool", "createPoolCluster"])],
+  ["redis", REDIS_FACTORIES],
+  ["@redis/client", REDIS_FACTORIES],
+]);
+
+const NESTED_SCOPES = new Set(["ArrowFunctionExpression", "FunctionExpression", "ClassExpression"]);
+
 interface NoModuleStateOptions {
   readonly allowedClasses?: readonly string[];
   readonly flagClassInstances?: boolean;
+  readonly socketClients?: boolean;
+}
+
+interface SocketImports {
+  // Local callee name -> the name to report.
+  readonly direct: Map<string, string>;
+  // Namespace import -> its socket factories.
+  readonly namespaces: Map<string, ReadonlySet<string>>;
+}
+
+function collectSocketImports(program: AstNode, out: SocketImports): void {
+  for (const statement of asNodeList(program.body)) {
+    if (statement.type !== "ImportDeclaration") continue;
+    const src = getStringValue(statement.source);
+    const factories = src === undefined ? undefined : SOCKET_FACTORIES.get(src);
+    if (src === undefined || factories === undefined) continue;
+    for (const spec of statement.specifiers ?? []) {
+      const local = getIdentifierName(spec.local);
+      if (local === undefined) continue;
+      // A default import of a CommonJS module (`import mysql from "mysql2/promise"`) is its namespace.
+      const callableDefault = spec.type === "ImportDefaultSpecifier" && factories.has("default");
+      if (spec.type === "ImportNamespaceSpecifier" || (spec.type === "ImportDefaultSpecifier" && !callableDefault)) {
+        out.namespaces.set(local, factories);
+        continue;
+      }
+      const imported = callableDefault ? "default" : getPropertyName(spec.imported);
+      if (imported !== undefined && factories.has(imported)) {
+        out.direct.set(local, imported === "default" ? src : imported);
+      }
+    }
+  }
+}
+
+function socketFactoryName(call: AstNode, imports: SocketImports): string | undefined {
+  const callee = unwrapExpression(call.callee);
+  if (callee?.type === "Identifier") return imports.direct.get(getIdentifierName(callee) ?? "");
+  if (callee?.type !== "MemberExpression") return undefined;
+  const factories = imports.namespaces.get(getIdentifierName(unwrapExpression(callee.object)) ?? "");
+  const name = getMemberPropertyName(callee);
+  return name !== undefined && factories?.has(name) === true ? name : undefined;
 }
 
 const READONLY_TYPE_NAMES = new Set(["ReadonlySet", "ReadonlyMap", "ReadonlyArray", "Readonly"]);
@@ -160,7 +240,7 @@ export const noModuleState: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow mutable module-scope state, globalThis writes, and stateful top-level class instances that can leak across requests.",
+        "Disallow mutable module-scope state, globalThis writes, and stateful top-level class instances that can leak across requests, and (with `socketClients`, on Workers) socket-backed database and Redis clients made at module scope.",
     },
     messages: {
       topLevelLet:
@@ -173,6 +253,8 @@ export const noModuleState: RuleModule = {
         "Avoid top-level mutable class instance `new {{className}}(...)` for '{{name}}'; build stateful clients/services inside a Layer or request handler.",
       globalWrite:
         "Avoid mutating `{{global}}` at runtime, which leaks state across requests and tests; pass dependencies via parameters or an Effect Layer.",
+      socketClient:
+        '`{{name}}(...)` at module scope opens a socket that Cloudflare Workers ties to the first request; the next request fails with "Cannot perform I/O on behalf of a different request". Create the client inside the handler (or a Durable Object) and close it with `ctx.waitUntil(...)`.',
     },
     schema: [
       {
@@ -185,6 +267,9 @@ export const noModuleState: RuleModule = {
           flagClassInstances: {
             type: "boolean",
           },
+          socketClients: {
+            type: "boolean",
+          },
         },
         additionalProperties: false,
       },
@@ -194,8 +279,24 @@ export const noModuleState: RuleModule = {
     const options = (context.options?.[0] ?? {}) as NoModuleStateOptions;
     const allowedClasses = new Set<string>([...DEFAULT_ALLOWED_CLASSES, ...(options.allowedClasses ?? [])]);
     const flagClassInstances = options.flagClassInstances !== false;
+    const sockets: SocketImports = { direct: new Map(), namespaces: new Map() };
+
+    const reportSocketClients = (declaration: AstNode): void => {
+      if (sockets.direct.size === 0 && sockets.namespaces.size === 0) return;
+      walkAst(declaration, (node) => {
+        if (NESTED_SCOPES.has(node.type)) return false;
+        const name = node.type === "CallExpression" ? socketFactoryName(node, sockets) : undefined;
+        if (name !== undefined) {
+          context.report({ node, messageId: "socketClient", data: { name } });
+        }
+        return undefined;
+      });
+    };
 
     return {
+      Program(node) {
+        if (options.socketClients === true) collectSocketImports(node, sockets);
+      },
       AssignmentExpression(node) {
         const globalName = writesGlobalObject(node.left);
         if (globalName !== undefined) {
@@ -204,6 +305,7 @@ export const noModuleState: RuleModule = {
       },
       VariableDeclaration(node) {
         if (!isModuleScopeDeclaration(node)) return;
+        reportSocketClients(node);
 
         if (node.kind === "let" || node.kind === "var") {
           for (const declarator of node.declarations ?? []) {
