@@ -465,6 +465,28 @@ func TestFIFO(t *testing.T) {
 	}
 }
 
+// A session that starts inside a worktree under .claude/worktrees runs that
+// worktree's guard, so its guard folder and binary stay protected.
+func TestCheckFileFromClaudeWorktree(t *testing.T) {
+	f := newFixture(t)
+	wt := filepath.Join(f.dirs["feat"], ".claude", "worktrees", "agent-a1")
+	opts := guard.Options{Cwd: wt, Home: f.home, Guard: filepath.Join(wt, "bin", "agent-guard")}
+	for _, tc := range []struct {
+		path    string
+		allowed bool
+	}{
+		{wt + "/guard/git.go", false},
+		{wt + "/bin/agent-guard", false},
+		{wt + "/.claude/settings.json", false},
+		{wt + "/src/main.go", true},
+	} {
+		v := guard.CheckFile(t.Context(), "Edit", tc.path, "", opts)
+		if v.Allowed != tc.allowed {
+			t.Errorf("Edit %q: allowed=%v [%s] %s, want %v", tc.path, v.Allowed, v.Family, v.Reason, tc.allowed)
+		}
+	}
+}
+
 func TestCheckFile(t *testing.T) {
 	t.Parallel()
 
@@ -521,6 +543,18 @@ func TestCheckFile(t *testing.T) {
 		{"Edit", feat + "/GUARD/rm.go", "", false},
 		{"Edit", feat + "/src/main.go", "", true},
 		{"Edit", feat + "/src/guard/helper.go", "", true},
+		{"Edit", f.dirs["main"] + "/guard/new.go", "", false},
+		// A worktree Claude Code makes under .claude/worktrees/<name> is a checkout: its files are
+		// checked like the main checkout's, and its own config, hooks and guard stay protected.
+		{"Edit", feat + "/.claude/worktrees/agent-a1/src/main.go", "", true},
+		{"Write", feat + "/.claude/worktrees/agent-a1/packages/kit/src/rule.ts", "", true},
+		{"Edit", feat + "/.claude/worktrees/agent-a1/.claude/settings.json", "", false},
+		{"Edit", feat + "/.claude/worktrees/agent-a1/.claude/rules.md", "", false},
+		{"Edit", feat + "/.claude/worktrees/agent-a1/.githooks/pre-push", "", false},
+		{"Write", feat + "/.claude/worktrees/agent-a1/.git", "", false},
+		{"Edit", feat + "/.claude/worktrees/agent-a1/guard/git.go", "", false},
+		{"Write", feat + "/.claude/worktrees/agent-a1", "", false},
+		{"Write", feat + "/.claude/worktrees", "", false},
 		{"Write", feat + "/.env.example", "", true},
 		{"MultiEdit", feat + "/docs/readme.md", "", true},
 	} {

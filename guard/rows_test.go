@@ -1305,6 +1305,9 @@ func blockedSelf(rs *rowSet) {
 		"git rm -rf .codex/", "git rm -r of a .claude or .codex folder",
 		"git rm -r .claude/skills", "protected .claude configuration path",
 		"rm -rf .claude/worktrees/x", "protected .claude configuration path",
+		"echo x > .claude/worktrees/x/.claude/settings.json", claude,
+		"sed -i 's/a/b/' .claude/worktrees/x/guard/git.go", "protected guard module path",
+		"echo x >> .claude/worktrees/x/.githooks/pre-commit", "protected .githooks path",
 		"rm -rf .git/rebase-merge", "protected .git repository metadata path",
 		"echo x > guard/git.go", "protected guard module path",
 		"echo x >> .githooks/pre-commit", "protected .githooks path",
@@ -1383,6 +1386,8 @@ func blockedParse(rs *rowSet) {
 
 func allowedGit(rs *rowSet) {
 	rs.allow("",
+		"sed -i 's/a/b/' .claude/worktrees/x/src/main.go",
+		"echo x > .claude/worktrees/x/notes.md",
 		"git status",
 		"GIT_PAGER=cat git log -5",
 		"GIT_PAGER='less -FRX' git log -5",

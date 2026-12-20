@@ -670,9 +670,10 @@ func (c *checker) checkProtectedWrite(by, dir, shown, target string) error {
 // protected says why p must not change, or returns "".
 func (c *checker) protected(p string) string {
 	for _, x := range []string{p, realPath(p)} {
-		lx := foldPath(x)
+		cx := checkoutPath(x)
+		raw, lx := foldPath(x), foldPath(cx)
 		switch {
-		case slices.ContainsFunc(c.guard, func(g string) bool { return foldPath(g) == lx }):
+		case slices.ContainsFunc(c.guard, func(g string) bool { return foldPath(g) == raw || foldPath(g) == lx }):
 			return "the guard's own binary"
 		case strings.HasSuffix(lx, "/.claude/settings.json"), strings.HasSuffix(lx, "/.claude/settings.local.json"):
 			return "Claude Code settings that run the guard"
@@ -690,12 +691,29 @@ func (c *checker) protected(p string) string {
 			return "a protected .githooks path"
 		case strings.Contains(lx+"/", "/.git/"):
 			return "a protected .git repository metadata path"
-		case c.isGuardDir(x):
+		case c.isGuardDir(x), c.isGuardDir(cx):
 			return "a protected guard module path"
 		}
 	}
 
 	return ""
+}
+
+// checkoutPath maps a file in a linked worktree that Claude Code makes under
+// .claude/worktrees/<name> to the same file in the main checkout, so it is
+// protected as a checkout file and not as .claude configuration: a worktree's
+// source is writable, and its own .claude, .git, .githooks, and guard are not.
+// The worktrees folder and each worktree folder itself stay protected. It keeps
+// the path's case, which isGuardDir needs on a case-sensitive file system.
+func checkoutPath(p string) string {
+	segs := strings.Split(p, "/")
+	for i := 0; i+3 < len(segs); i++ {
+		if foldPath(segs[i]) == ".claude" && foldPath(segs[i+1]) == "worktrees" && segs[i+2] != "" && segs[i+3] != "" {
+			return checkoutPath(strings.Join(append(segs[:i:i], segs[i+3:]...), "/"))
+		}
+	}
+
+	return p
 }
 
 // isGuardDir reports whether x is the repository-top (or start-dir) guard/ directory
