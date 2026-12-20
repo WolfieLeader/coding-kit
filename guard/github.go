@@ -12,11 +12,11 @@ import (
 
 // ghBlocked are the gh subcommands that change a shared repository, its
 // settings, releases, or secrets (cli.github.com/manual/gh). Every gh repo
-// edit flag changes a setting.
+// edit flag changes a setting. gh release create and edit are ghRelease's.
 var ghBlocked = map[string][]string{
 	"repo":     {"delete", "archive", "rename", "edit"},
 	"workflow": {"run", "enable", "disable"},
-	"release":  {"create", "edit", "delete", "upload"},
+	"release":  {"delete", "delete-asset", "upload"},
 	"secret":   {"set", "delete", "remove"},
 	"variable": {"set", "delete", "remove"},
 }
@@ -74,7 +74,9 @@ func (c *checker) gh(k *call) error {
 		// pkg/cmd/pr/review/review.go:182 at gh v2.107.0.
 		return deny(famGitHub, "gh pr review --approve %s; review with --comment, and let the user approve", approvesAs)
 	case slices.Contains([]string{"pr", "issue", "discussion"}, group) && slices.Contains(ghPosts, sub):
-		return c.ghText(k, "gh "+group+" "+sub)
+		return c.ghText(k, "gh "+group+" "+sub, [2]string{"-b", "--body"}, [2]string{"-F", "--body-file"})
+	case group == "release" && (sub == "create" || sub == "edit"):
+		return c.ghRelease(k, sub)
 	case group == "pr" && sub == "merge":
 		return deny(famGitHub, "gh pr merge merges into a shared branch; ask the user to review and merge it")
 	case slices.Contains(ghBlocked[group], sub):
@@ -260,18 +262,19 @@ var ghPosts = []string{"create", "edit", "comment", "review", "revert"}
 const maxBody = 1 << 20
 
 // ghText blocks a gh command whose title or body holds an AI attribution
-// line. -F reads a file, or standard input when it is - (gh help:
-// "Read body text from file (use "-" to read from standard input)").
-func (c *checker) ghText(k *call, verb string) error {
+// line: -t, the body option, and the file option, which reads a file, or
+// standard input when it is - (gh help: "Read body text from file (use
+// "-" to read from standard input)").
+func (c *checker) ghText(k *call, verb string, body, file [2]string) error {
 	var text strings.Builder
 
-	for _, opt := range [][2]string{{"-t", "--title"}, {"-b", "--body"}} {
+	for _, opt := range [][2]string{{"-t", "--title"}, body} {
 		for _, v := range optValues(k.args(), opt[0], opt[1]) {
 			text.WriteString(v.s + "\n") // an unknown word's source, as a here-document in $( )
 		}
 	}
 
-	for _, v := range optValues(k.args(), "-F", "--body-file") {
+	for _, v := range optValues(k.args(), file[0], file[1]) {
 		body, err := c.postedFile(k, v)
 		if err != nil {
 			return err
@@ -281,6 +284,61 @@ func (c *checker) ghText(k *call, verb string) error {
 	}
 
 	return attribution(verb, text.String())
+}
+
+// ghReleaseValues are the gh release create options whose value is the
+// next word, and gh's -R (cli.github.com/manual/gh_release_create at gh
+// 2.108.0). edit's are among them. Any other word that is not an option
+// is an operand: the tag, then files to upload.
+var ghReleaseValues = strings.Fields("--discussion-category -n --notes -F --notes-file --notes-start-tag --target -t --title -R --repo")
+
+// ghReleaseMoves are the gh release edit options that move the tag or
+// change which release users see as current, in either form, --draft or
+// --draft=false (cli.github.com/manual/gh_release_edit at gh 2.108.0).
+var ghReleaseMoves = []string{"--tag", "--target", "--draft", "--prerelease", "--latest"}
+
+// ghRelease lets gh release create and edit post a title and notes, and
+// blocks what changes what ships: a create without --verify-tag, which
+// creates a missing tag, a create that uploads files, and an edit that
+// sets one of ghReleaseMoves. pflag reads --verify-tag=v with
+// strconv.ParseBool, and the last one wins.
+func (c *checker) ghRelease(k *call, sub string) error {
+	a := k.args()
+	verified := false
+
+	var ops []word
+
+	for i := 0; i < len(a); i++ {
+		w := a[i]
+		name, v, _ := strings.Cut(w.s, "=")
+
+		switch {
+		case w.s == "--":
+			ops = append(ops, a[i+1:]...)
+			i = len(a)
+		case !w.known:
+			return deny(famGitHub, "cannot read %s in gh release %s; name it", w.s, sub)
+		case sub == "edit" && slices.Contains(ghReleaseMoves, name):
+			return deny(famGitHub, "gh release edit %s moves the tag or changes which release users see as current; ask the user to do it", name)
+		case slices.Contains(ghReleaseValues, w.s):
+			i++
+		case name == "--verify-tag":
+			b, err := strconv.ParseBool(v)
+			verified = w.s == name || err == nil && b
+		case !strings.HasPrefix(w.s, "-") || w.s == "-":
+			ops = append(ops, w)
+		}
+	}
+
+	// ops are release, create or edit, and the tag.
+	switch {
+	case sub == "create" && !verified:
+		return deny(famGitHub, "gh release create without --verify-tag can create the tag; push the tag, then pass --verify-tag")
+	case sub == "create" && len(ops) > 3:
+		return deny(famGitHub, "gh release create uploads %s, which others download; ask the user to upload it", ops[3].s)
+	}
+
+	return c.ghText(k, "gh release "+sub, [2]string{"-n", "--notes"}, [2]string{"-F", "--notes-file"})
 }
 
 func attribution(verb, text string) error {

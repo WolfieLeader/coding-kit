@@ -133,6 +133,7 @@ func (f *fixture) repo(t testing.TB, name, branch string) string {
 		".claude/settings.json":          "{}\n",
 		".claude/skills/review/SKILL.md": "---\nname: review\n---\n",
 		"pr.md":                          "Adds a parser.\n",
+		"notes.md":                       "Fixes a parser bug.\n",
 		"pr-ai.md":                       "Adds a parser.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",
 		"review.json":                    `{"event": "APPROVE"}` + "\n",
 		"comment.json":                   `{"body": "Looks good."}` + "\n",
