@@ -1,9 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { findDisallowedDisables } from "../templates/verify/verify.ts";
 
-type Step = {
+export type Step = {
   readonly name: string;
   readonly program: string;
   readonly args: readonly string[];
@@ -111,286 +113,316 @@ function runStep(step: Step): boolean {
   return true;
 }
 
-const detected = full ? { fallbackFull: true, files: [] as string[] } : changedFiles();
-const runFull = full || detected.fallbackFull;
-const files = detected.files;
-const matches = (re: RegExp): boolean => runFull || files.some((file) => re.test(file));
-const matchingFiles = (re: RegExp): string[] => files.filter((file) => re.test(file) && existsSync(file));
+// The directories of the repository's Go modules, leaving out test fixtures.
+const goModules = gitLines(["ls-files", "go.mod", "*/go.mod"])
+  .lines.filter((file) => !file.includes("testdata/"))
+  .map((file) => dirname(file));
 
-const steps: Step[] = [];
+// selectSteps picks the checks for the changed files, run from the
+// repository root; undefined means every check, on every file.
+export function selectSteps(changed: readonly string[] | undefined): Step[] {
+  const runFull = changed === undefined;
+  const files = changed ?? [];
+  const matches = (re: RegExp): boolean => runFull || files.some((file) => re.test(file));
+  const matchingFiles = (re: RegExp): string[] => files.filter((file) => re.test(file) && existsSync(file));
 
-// Always run secret scan on branch history (or full HEAD history); `--log-opts=HEAD` avoids
-// failing on unrelated local checkpoint refs outside HEAD.
-steps.push(
-  runFull
-    ? {
-        name: "gitleaks",
-        program: "gitleaks",
-        args: ["git", "--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow", "--log-opts=HEAD"],
-      }
-    : {
-        name: "gitleaks",
-        program: "gitleaks",
-        args: [
-          "git",
-          "--no-banner",
-          "--no-color",
-          "--redact",
-          "--ignore-gitleaks-allow",
-          `--log-opts=${process.env["VERIFY_BASE"] ?? "origin/main"}..HEAD`,
-        ],
-      },
-);
+  const steps: Step[] = [];
 
-if (matches(/\.(?:md|mdx|txt)$/)) {
-  const mdFiles = runFull
-    ? gitLines(["ls-files", "*.md"]).lines
-    : matchingFiles(/\.md$/);
-  if (mdFiles.length > 0) {
-    steps.push({
-      name: "lychee",
-      program: "lychee",
-      args: ["--offline", "--no-progress", "--include-fragments", ...mdFiles],
-    });
+  // Always run secret scan on branch history (or full HEAD history); `--log-opts=HEAD` avoids
+  // failing on unrelated local checkpoint refs outside HEAD.
+  steps.push(
+    runFull
+      ? {
+          name: "gitleaks",
+          program: "gitleaks",
+          args: ["git", "--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow", "--log-opts=HEAD"],
+        }
+      : {
+          name: "gitleaks",
+          program: "gitleaks",
+          args: [
+            "git",
+            "--no-banner",
+            "--no-color",
+            "--redact",
+            "--ignore-gitleaks-allow",
+            `--log-opts=${process.env["VERIFY_BASE"] ?? "origin/main"}..HEAD`,
+          ],
+        },
+  );
+
+  if (matches(/(?:\.(?:md|mdx|txt)$|^typos\.toml$)/)) {
+    const mdFiles = runFull
+      ? gitLines(["ls-files", "*.md"]).lines
+      : matchingFiles(/\.md$/);
+    if (mdFiles.length > 0) {
+      steps.push({
+        name: "lychee",
+        program: "lychee",
+        args: ["--offline", "--no-progress", "--include-fragments", ...mdFiles],
+      });
+    }
+
+    const proseFiles =
+      runFull || files.includes("typos.toml")
+        ? gitLines(["ls-files", "*.md", "*.txt"]).lines
+        : matchingFiles(/\.(?:md|mdx|txt)$/);
+    if (proseFiles.length > 0) {
+      steps.push({
+        name: "typos",
+        program: "typos",
+        args: ["--format", "brief", "--force-exclude", ...proseFiles],
+      });
+    }
   }
 
-  const proseFiles = runFull
-    ? gitLines(["ls-files", "*.md", "*.txt"]).lines
-    : matchingFiles(/\.(?:md|mdx|txt)$/);
-  if (proseFiles.length > 0) {
-    steps.push({
-      name: "typos",
-      program: "typos",
-      args: ["--format", "brief", "--force-exclude", ...proseFiles],
-    });
+  if (matches(/(?:^(?:\.githooks|templates\/githooks)\/|\.(?:sh|bash)$)/)) {
+    const shFiles = runFull
+      ? [
+          ...gitLines(["ls-files", "*.sh"]).lines,
+          ...gitLines(["ls-files", ".githooks/*"]).lines,
+          ...gitLines(["ls-files", "templates/githooks/*"]).lines,
+        ].filter((f) => existsSync(f))
+      : matchingFiles(/(?:^(?:\.githooks|templates\/githooks)\/|\.(?:sh|bash)$)/);
+    if (shFiles.length > 0) {
+      steps.push(
+        {
+          name: "shellcheck",
+          program: "shellcheck",
+          args: ["--norc", "--color=never", ...shFiles],
+        },
+        {
+          name: "shfmt",
+          program: "shfmt",
+          args: ["-d", ...shFiles],
+        },
+      );
+    }
   }
-}
 
-if (matches(/(?:^(?:\.githooks|templates\/githooks)\/|\.(?:sh|bash)$)/)) {
-  const shFiles = runFull
-    ? [
-        ...gitLines(["ls-files", "*.sh"]).lines,
-        ...gitLines(["ls-files", ".githooks/*"]).lines,
-        ...gitLines(["ls-files", "templates/githooks/*"]).lines,
-      ].filter((f) => existsSync(f))
-    : matchingFiles(/(?:^(?:\.githooks|templates\/githooks)\/|\.(?:sh|bash)$)/);
-  if (shFiles.length > 0) {
+  if (matches(/^\.github\/workflows\//)) {
     steps.push(
       {
-        name: "shellcheck",
-        program: "shellcheck",
-        args: ["--norc", "--color=never", ...shFiles],
+        name: "actionlint",
+        program: "actionlint",
+        args: [],
       },
       {
-        name: "shfmt",
-        program: "shfmt",
-        args: ["-d", ...shFiles],
+        name: "zizmor",
+        program: "zizmor",
+        args: ["--offline", "--persona=auditor", "--no-ignores", "--strict-collection", ".github"],
+      },
+      {
+        name: "workflow pin parity",
+        program: "node",
+        args: ["kits/github-actions/scripts/check-pin-parity.ts", ".github"],
       },
     );
   }
-}
 
-if (matches(/^\.github\/workflows\//)) {
-  steps.push(
-    {
-      name: "actionlint",
-      program: "actionlint",
-      args: [],
-    },
-    {
-      name: "zizmor",
-      program: "zizmor",
-      args: ["--offline", "--persona=auditor", "--no-ignores", "--strict-collection", ".github"],
-    },
-    {
-      name: "workflow pin parity",
-      program: "node",
-      args: ["kits/github-actions/scripts/check-pin-parity.ts", ".github"],
-    },
-  );
-}
-
-if (existsSync("templates/verify/check-unicode.ts")) {
-  steps.push({
-    name: "unicode safety",
-    program: "node",
-    args: ["templates/verify/check-unicode.ts"],
-  });
-}
-
-if (existsSync("scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|scripts\/check-skills(?:\.test)?\.ts$)/)) {
-  steps.push(
-    {
-      name: "skills & agents check",
-      program: "node",
-      args: ["scripts/check-skills.ts"],
-    },
-    {
-      name: "skills & agents unit tests",
-      program: "./typescript/coding-kit/node_modules/.bin/vitest",
-      args: ["run", "--exclude", ".claude/**", "--exclude", ".local/**", "scripts/check-skills.test.ts"],
-    },
-  );
-}
-
-if (
-  existsSync("scripts/release-notes.ts") &&
-  matches(/^(?:scripts\/release-notes(?:\.test)?\.ts$|typescript\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|go\/[a-z]+\/CHANGELOG\.md$)/)
-) {
-  steps.push({
-    name: "release notes unit tests",
-    program: "./typescript/coding-kit/node_modules/.bin/vitest",
-    args: ["run", "--exclude", ".claude/**", "--exclude", ".local/**", "scripts/release-notes.test.ts"],
-  });
-}
-
-if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts\/|\.claude\/settings\.json$|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$)/)) {
-  // Every workflow template, so a new one can't skip the checks.
-  const workflowTemplates = readdirSync("templates/workflows")
-    .filter((name) => name.endsWith(".yml"))
-    .map((name) => `templates/workflows/${name}`)
-    .toSorted();
-  steps.push(
-    {
-      name: "templates typecheck",
-      program: "pnpm",
-      args: ["--filter", "coding-kit", "exec", "tsrs", "--noEmit", "-p", "../../templates/ts/tsconfig.json"],
-    },
-    {
-      name: "templates tests",
-      program: "./typescript/coding-kit/node_modules/.bin/vitest",
-      args: [
-        "run",
-        "--exclude",
-        ".claude/**",
-        "--exclude",
-        ".local/**",
-        "templates/ts/tests",
-        "templates/formal/property.test.ts",
-        "templates/formal/verify-tla.test.ts",
-        "templates/testing",
-        "templates/verification/verify-cli.test.ts",
-        "templates/verify/verify.test.ts",
-        "templates/verify/code-shape.test.ts",
-        "templates/verify/check-dist.test.ts",
-        "templates/verify/check-unicode.test.ts",
-        "templates/verify/check-deps.test.ts",
-        "templates/verify/profile-typecheck.test.ts",
-        "templates/verify/check-peer-ranges.test.ts",
-        "templates/verify/check-diff-integrity.test.ts",
-        "templates/evals/decoy-harness.test.ts",
-        "templates/dev/local.test.ts",
-        "templates/claude/settings.test.ts",
-      ],
-    },
-    {
-      name: "formal models (tla-ts)",
-      program: "node",
-      args: ["templates/formal/verify-tla.ts"],
-    },
-    {
-      name: "templates workflows (actionlint)",
-      program: "actionlint",
-      args: workflowTemplates,
-    },
-    {
-      name: "templates workflows (zizmor)",
-      program: "zizmor",
-      args: [
-        "--offline",
-        "--persona=auditor",
-        "--no-ignores",
-        "--strict-collection",
-        ...workflowTemplates,
-      ],
-    },
-  );
-}
-
-if (existsSync("typescript/coding-kit/package.json") && matches(/^(?:typescript\/coding-kit\/package\.json$|templates\/verify\/check-peer-ranges\.ts$)/)) {
-  steps.push({
-    name: "coding-kit peer ranges",
-    program: "node",
-    args: ["templates/verify/check-peer-ranges.ts", "typescript/coding-kit/package.json"],
-  });
-}
-
-if (matches(/^(?:tools\/|go\/decisions\.yaml$)/)) {
-  steps.push({
-    name: "tools parity",
-    program: "sh",
-    args: ["tools/check.sh"],
-  });
-}
-
-if (existsSync("typescript/coding-kit/package.json") && matches(/^(?:packages\/|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|scripts\/check-effective-config\.ts$)/)) {
-  steps.push(
-    {
-      name: "coding-kit package check",
-      program: "pnpm",
-      args: ["--filter", "coding-kit", "check"],
-    },
-    {
-      name: "coding-kit effective config",
-      program: "node",
-      args: ["scripts/check-effective-config.ts", "typescript/coding-kit/oxlint.config.ts", "./src/plugin/index.ts"],
-    },
-    {
-      name: "coding-kit package test",
-      program: "pnpm",
-      args: ["--filter", "coding-kit", "test"],
-    },
-  );
-}
-
-if (matches(/(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^(?:kits|go)\/)/)) {
-  const goModules = [".", "go/validate", "go/vet"].filter((dir) => existsSync(`${dir}/go.mod`));
-  for (const dir of goModules) {
-    const label = dir === "." ? "root" : dir;
+  if (existsSync("templates/verify/check-unicode.ts")) {
     steps.push({
-      name: `go test (${label})`,
-      program: "go",
-      args: runFull ? ["test", "-race", "-count=1", "./..."] : ["test", "./..."],
-      cwd: dir,
+      name: "unicode safety",
+      program: "node",
+      args: ["templates/verify/check-unicode.ts"],
     });
   }
-}
 
-// Scan TS/JS source comments outside Oxlint so blanket or locked-rule disables can never hide.
-const disableScanFiles = (
-  runFull
-    ? [
-        ...new Set([
-          ...gitLines(["ls-files", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs", "*.cts", "*.cjs"]).lines,
-          ...gitLines(["ls-files", "--others", "--exclude-standard"]).lines.filter((file) =>
-            /\.(?:[cm]?[tj]sx?)$/.test(file),
-          ),
-        ]),
-      ]
-    : matchingFiles(/\.(?:[cm]?[tj]sx?)$/)
-).filter((file) => existsSync(file));
-const disableViolations = disableScanFiles.flatMap((file) =>
-  findDisallowedDisables(file, readFileSync(file, "utf8")),
-);
-
-let failed = 0;
-if (disableViolations.length > 0) {
-  console.error("FAIL  locked disable directives");
-  for (const violation of disableViolations) {
-    console.error(`  ${violation}`);
+  if (existsSync("scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|scripts\/check-skills(?:\.test)?\.ts$)/)) {
+    steps.push(
+      {
+        name: "skills & agents check",
+        program: "node",
+        args: ["scripts/check-skills.ts"],
+      },
+      {
+        name: "skills & agents unit tests",
+        program: "./typescript/coding-kit/node_modules/.bin/vitest",
+        args: ["run", "--exclude", ".claude/**", "--exclude", ".local/**", "scripts/check-skills.test.ts"],
+      },
+    );
   }
-  failed += 1;
-} else if (!quiet) {
-  console.log(`ok    locked disable directives (${String(disableScanFiles.length)} files)`);
+
+  if (matches(/^scripts\/verify(?:\.test)?\.ts$/)) {
+    steps.push({
+      name: "verify unit tests",
+      program: "./typescript/coding-kit/node_modules/.bin/vitest",
+      args: ["run", "--exclude", ".claude/**", "--exclude", ".local/**", "scripts/verify.test.ts"],
+    });
+  }
+
+  if (
+    existsSync("scripts/release-notes.ts") &&
+    matches(/^(?:scripts\/release-notes(?:\.test)?\.ts$|typescript\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|go\/[a-z]+\/CHANGELOG\.md$)/)
+  ) {
+    steps.push({
+      name: "release notes unit tests",
+      program: "./typescript/coding-kit/node_modules/.bin/vitest",
+      args: ["run", "--exclude", ".claude/**", "--exclude", ".local/**", "scripts/release-notes.test.ts"],
+    });
+  }
+
+  if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts\/|\.claude\/settings\.json$|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$)/)) {
+    // Every workflow template, so a new one can't skip the checks.
+    const workflowTemplates = readdirSync("templates/workflows")
+      .filter((name) => name.endsWith(".yml"))
+      .map((name) => `templates/workflows/${name}`)
+      .toSorted();
+    steps.push(
+      {
+        name: "templates typecheck",
+        program: "pnpm",
+        args: ["--filter", "coding-kit", "exec", "tsrs", "--noEmit", "-p", "../../templates/ts/tsconfig.json"],
+      },
+      {
+        name: "templates tests",
+        program: "./typescript/coding-kit/node_modules/.bin/vitest",
+        args: [
+          "run",
+          "--exclude",
+          ".claude/**",
+          "--exclude",
+          ".local/**",
+          "templates/ts/tests",
+          "templates/formal/property.test.ts",
+          "templates/formal/verify-tla.test.ts",
+          "templates/testing",
+          "templates/verification/verify-cli.test.ts",
+          "templates/verify/verify.test.ts",
+          "templates/verify/code-shape.test.ts",
+          "templates/verify/check-dist.test.ts",
+          "templates/verify/check-unicode.test.ts",
+          "templates/verify/check-deps.test.ts",
+          "templates/verify/profile-typecheck.test.ts",
+          "templates/verify/check-peer-ranges.test.ts",
+          "templates/verify/check-diff-integrity.test.ts",
+          "templates/evals/decoy-harness.test.ts",
+          "templates/dev/local.test.ts",
+          "templates/claude/settings.test.ts",
+        ],
+      },
+      {
+        name: "formal models (tla-ts)",
+        program: "node",
+        args: ["templates/formal/verify-tla.ts"],
+      },
+      {
+        name: "templates workflows (actionlint)",
+        program: "actionlint",
+        args: workflowTemplates,
+      },
+      {
+        name: "templates workflows (zizmor)",
+        program: "zizmor",
+        args: [
+          "--offline",
+          "--persona=auditor",
+          "--no-ignores",
+          "--strict-collection",
+          ...workflowTemplates,
+        ],
+      },
+    );
+  }
+
+  if (existsSync("typescript/coding-kit/package.json") && matches(/^(?:typescript\/coding-kit\/package\.json$|templates\/verify\/check-peer-ranges\.ts$)/)) {
+    steps.push({
+      name: "coding-kit peer ranges",
+      program: "node",
+      args: ["templates/verify/check-peer-ranges.ts", "typescript/coding-kit/package.json"],
+    });
+  }
+
+  if (matches(/^(?:tools\/|go\/decisions\.yaml$|\.node-version$)/)) {
+    steps.push({
+      name: "tools parity",
+      program: "sh",
+      args: ["tools/check.sh"],
+    });
+  }
+
+  if (existsSync("typescript/coding-kit/package.json") && matches(/^(?:typescript\/coding-kit\/|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|scripts\/check-effective-config\.ts$)/)) {
+    steps.push(
+      {
+        name: "coding-kit package check",
+        program: "pnpm",
+        args: ["--filter", "coding-kit", "check"],
+      },
+      {
+        name: "coding-kit effective config",
+        program: "node",
+        args: ["scripts/check-effective-config.ts", "typescript/coding-kit/oxlint.config.ts", "./src/plugin/index.ts"],
+      },
+      {
+        name: "coding-kit package test",
+        program: "pnpm",
+        args: ["--filter", "coding-kit", "test"],
+      },
+    );
+  }
+
+  if (matches(/(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^(?:kits|go)\/|^\.golangci\.yml$)/)) {
+    for (const dir of goModules) {
+      const label = dir === "." ? "root" : dir;
+      steps.push({
+        name: `go test (${label})`,
+        program: "go",
+        args: runFull ? ["test", "-race", "-count=1", "./..."] : ["test", "./..."],
+        cwd: dir,
+      });
+    }
+  }
+
+  return steps;
 }
 
-for (const step of steps) {
-  if (!runStep(step)) {
+function main(): void {
+  const detected = full ? { fallbackFull: true, files: [] as string[] } : changedFiles();
+  const runFull = full || detected.fallbackFull;
+  const files = detected.files;
+  const matchingFiles = (re: RegExp): string[] => files.filter((file) => re.test(file) && existsSync(file));
+  const steps = selectSteps(runFull ? undefined : files);
+
+  // Scan TS/JS source comments outside Oxlint so blanket or locked-rule disables can never hide.
+  const disableScanFiles = (
+    runFull
+      ? [
+          ...new Set([
+            ...gitLines(["ls-files", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs", "*.cts", "*.cjs"]).lines,
+            ...gitLines(["ls-files", "--others", "--exclude-standard"]).lines.filter((file) =>
+              /\.(?:[cm]?[tj]sx?)$/.test(file),
+            ),
+          ]),
+        ]
+      : matchingFiles(/\.(?:[cm]?[tj]sx?)$/)
+  ).filter((file) => existsSync(file));
+  const disableViolations = disableScanFiles.flatMap((file) =>
+    findDisallowedDisables(file, readFileSync(file, "utf8")),
+  );
+
+  let failed = 0;
+  if (disableViolations.length > 0) {
+    console.error("FAIL  locked disable directives");
+    for (const violation of disableViolations) {
+      console.error(`  ${violation}`);
+    }
     failed += 1;
+  } else if (!quiet) {
+    console.log(`ok    locked disable directives (${String(disableScanFiles.length)} files)`);
+  }
+
+  for (const step of steps) {
+    if (!runStep(step)) {
+      failed += 1;
+    }
+  }
+
+  if (failed > 0) {
+    console.error(`\nverify: ${failed} of ${steps.length + 1} checks failed`);
+    process.exit(1);
   }
 }
 
-if (failed > 0) {
-  console.error(`\nverify: ${failed} of ${steps.length + 1} checks failed`);
-  process.exit(1);
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
 }
