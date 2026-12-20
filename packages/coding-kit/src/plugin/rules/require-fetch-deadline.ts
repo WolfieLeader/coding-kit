@@ -1,5 +1,7 @@
 import {
   getIdentifierName,
+  getMemberPropertyName,
+  getObjectProperty,
   getPropertyName,
   getStringValue,
   isAstNode,
@@ -15,6 +17,44 @@ import {
 
 interface RequireFetchDeadlineOptions {
   readonly requireManualRedirect?: boolean;
+}
+
+// `@upstash/redis` entry points that export the `Redis` client.
+const UPSTASH_MODULES = new Set([
+  "@upstash/redis",
+  "@upstash/redis/cloudflare",
+  "@upstash/redis/fastly",
+  "@upstash/redis/nodejs",
+]);
+const SCOPE_BOUNDARIES = new Set([
+  "ArrowFunctionExpression",
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "PropertyDefinition",
+  "StaticBlock",
+]);
+
+function isModuleScope(node: AstNode): boolean {
+  for (let current = node.parent; current !== null && current !== undefined; current = current.parent) {
+    if (SCOPE_BOUNDARIES.has(current.type)) return false;
+  }
+  return true;
+}
+
+/**
+ * An Upstash client made at module scope with one AbortSignal (`AbortSignal.timeout(ms)`, `controller.signal`) rather
+ * than a function returning one. @upstash/redis 1.41.1 calls `signal()` per request only when it is a function; a
+ * plain signal, once aborted, turns every later command into an error or a `null` result.
+ */
+function hasOneShotUpstashSignal(context: RuleContext, node: AstNode, config: AstNode | null | undefined): boolean {
+  const options = resolveConstExpr(config, context);
+  if (options?.type !== "ObjectExpression" || !isModuleScope(node)) return false;
+  const signal = getObjectProperty(options, "signal");
+  const value = signal !== undefined && isAstNode(signal.value) ? resolveConstExpr(signal.value, context) : undefined;
+  if (value?.type === "MemberExpression") return getMemberPropertyName(value) === "signal";
+  if (value?.type !== "CallExpression") return false;
+  const callee = unwrapExpression(value.callee);
+  return callee?.type === "MemberExpression" && isGlobalOrBareIdentifier(callee.object, "AbortSignal");
 }
 
 function isNullishNode(node: AstNode | null | undefined): boolean {
@@ -114,7 +154,7 @@ export const requireFetchDeadline: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Require an AbortSignal deadline (and optionally `redirect: 'manual'` on servers) on outbound fetch() calls.",
+        "Require an AbortSignal deadline (and optionally `redirect: 'manual'` on servers) on outbound fetch() calls, and a per-request signal on module-scope Upstash Redis clients.",
     },
     messages: {
       missingSignal:
@@ -123,6 +163,8 @@ export const requireFetchDeadline: RuleModule = {
         'Server fetch() must set `redirect: "manual"` and inspect 3xx responses so credentials are never forwarded across redirects.',
       spreadAfter:
         'A spread after `signal` or `redirect` can overwrite them; put `...init` before `signal` and `redirect: "manual"`.',
+      upstashSignalOnce:
+        "This Upstash client outlives its `signal`: once that one AbortSignal fires, every later command fails or returns `null`. Pass a function so each request gets a fresh deadline: `signal: () => AbortSignal.timeout(ms)`.",
     },
     schema: [
       {
@@ -138,8 +180,43 @@ export const requireFetchDeadline: RuleModule = {
     const options = (context.options?.[0] ?? {}) as RequireFetchDeadlineOptions;
     const requireManualRedirect = options.requireManualRedirect === true;
 
+    // Local names bound to Upstash's `Redis` class.
+    const upstashRedis = new Set<string>();
+
     return {
+      ImportDeclaration(node) {
+        const src = getStringValue(node.source);
+        if (src === undefined || !UPSTASH_MODULES.has(src)) return;
+        for (const spec of node.specifiers ?? []) {
+          const local = getIdentifierName(spec.local);
+          if (spec.type === "ImportSpecifier" && local !== undefined && getPropertyName(spec.imported) === "Redis") {
+            upstashRedis.add(local);
+          }
+        }
+      },
+      NewExpression(node) {
+        const name = getIdentifierName(unwrapExpression(node.callee));
+        if (
+          name !== undefined &&
+          upstashRedis.has(name) &&
+          hasOneShotUpstashSignal(context, node, node.arguments?.[0])
+        ) {
+          context.report({ node, messageId: "upstashSignalOnce" });
+        }
+      },
       CallExpression(node) {
+        const callee = unwrapExpression(node.callee);
+        if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "fromEnv") {
+          const host = getIdentifierName(unwrapExpression(callee.object));
+          if (
+            host !== undefined &&
+            upstashRedis.has(host) &&
+            hasOneShotUpstashSignal(context, node, node.arguments?.[0])
+          ) {
+            context.report({ node, messageId: "upstashSignalOnce" });
+          }
+          return;
+        }
         if (!isFetchCallee(context, node.callee)) return;
         const args = node.arguments ?? [];
         if (args.length === 0) return;

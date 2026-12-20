@@ -234,8 +234,8 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/no-decimal-file-mode` | Always | Require octal literals (`0o755`, `0o600`) for `node:fs` permission modes |
 | `coding-kit/no-write-only-collection` | Always | Refuse local arrays, Sets, or Maps that are populated but never read, returned, or passed |
 | `coding-kit/no-constant-lookup` | Always | Refuse `.includes({})`/`.indexOf([])` reference-identity traps and `.length < 0` / `indexOf() >= -1` constant comparisons |
-| `coding-kit/require-fetch-deadline` | Prod only | Require an explicit `signal` on `fetch()` (and `redirect: "manual"` in services) |
-| `coding-kit/no-module-state` | Prod only | Refuse mutable module-scope state (`let`, mutable `Map`/`Set`, class instances, `globalThis` writes) |
+| `coding-kit/require-fetch-deadline` | Prod only | Require an explicit `signal` on `fetch()` (and `redirect: "manual"` in services), and a function `signal` on a module-scope Upstash `Redis` client |
+| `coding-kit/no-module-state` | Prod only | Refuse mutable module-scope state (`let`, mutable `Map`/`Set`, class instances, `globalThis` writes); on `cloudflare-workers`, also Postgres, MySQL and Redis clients made at module scope |
 | `coding-kit/structured-logs` | Prod only | Require structured fields + static messages, and refuse logging raw secrets or `req.headers` |
 | `coding-kit/no-leaked-interval` | Prod only | Require storing/returning or `.unref()`-ing `setInterval()` handles |
 | `coding-kit/no-tls-verify-off` | Always | Refuse `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED="0"`, and no-op `checkServerIdentity` |
@@ -286,7 +286,7 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/prefer-zod-validate` | Prod only | Prefer Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success` and flag deprecated Zod v3 helpers; with `disallowCompile` (on in `cloudflare-workers` and `bun-compile`), flag `z.compile()` and `import "zod/compile"` |
 | `coding-kit/no-mocked-api-in-journeys` | Tests only (E2E) | Refuse `page.route()`/`context.route()` mocking first-party API endpoints in E2E journey tests |
 | `coding-kit/drizzle-no-legacy-v0-api` | Backend | Flag removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`) |
-| `coding-kit/hono-security-and-rpc` | Backend (prod) | Block `cors({ origin: "*", credentials: true })`, `onError` missing `HTTPException`, and removed Hono v4 adapters |
+| `coding-kit/hono-security-and-rpc` | Backend (prod) | Block `cors({ origin: "*", credentials: true })`, `onError` missing `HTTPException`, validators whose default 400 echoes the request (`sValidator`, `vValidator`, `arktypeValidator`, `hono-openapi`'s `validator`) without a hook, and removed Hono v4 adapters |
 | `coding-kit/effect-server-security` | Backend (prod) | Block Effect `cors` with `credentials: true` and any origin, `toWebHandler` built inside `fetch` (Layers rebuilt per request), and `BunHttpServer` without `idleTimeout` (Effect sets 0) |
 | `coding-kit/effect-ui-security` | Effect UI (prod) | Block `innerHTML`/`outerHTML`/`srcdoc` through `.prop`/`.props`/`.attr`/`.attrs`, inline `on*` attributes, `h.el("script" \| "style")`, and password, token and key fields in `Schema.Struct` that are not `Schema.Redacted` |
 | `coding-kit/effect-no-legacy-v3` | Always (Effect files) | Flag `ServiceMap.Service`, `Context.Tag`, `Effect.Tag`, `Cause.failureOption`, and `Effect.catchAll` in Effect v4 |

@@ -2,6 +2,7 @@ import {
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
+  getPropertyName,
   getStringValue,
   isAstNode,
   unwrapExpression,
@@ -17,6 +18,18 @@ const LEGACY_HONO_ADAPTERS: Readonly<Record<string, string>> = {
   "hono/vercel": "@hono/vercel",
 };
 
+/**
+ * Validators that answer a failed check, when no hook is passed, with a 400 carrying the request input back
+ * (`sValidator` sends `data: value`; valibot issues hold `input`; arktype errors hold `data`). Each strips only
+ * the `cookie` header. `hono-openapi`'s `validator` wraps `sValidator`.
+ */
+const ECHOING_VALIDATORS: ReadonlyMap<string, string> = new Map([
+  ["@hono/standard-validator", "sValidator"],
+  ["@hono/valibot-validator", "vValidator"],
+  ["@hono/arktype-validator", "arktypeValidator"],
+  ["hono-openapi", "validator"],
+]);
+
 function isBooleanTrue(raw: AstNode | null | undefined): boolean {
   const node = unwrapExpression(raw);
   return node?.type === "Literal" && node.value === true;
@@ -27,7 +40,7 @@ export const honoSecurityAndRpc: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Enforce Hono v5 security and adapter hygiene: block `cors({ origin: '*', credentials: true })`, require `HTTPException` handling in `onError`, and flag removed Hono v4 runtime adapter imports.",
+        "Enforce Hono v5 security and adapter hygiene: block `cors({ origin: '*', credentials: true })`, require `HTTPException` handling in `onError`, require a hook on validators whose default 400 echoes the request, and flag removed Hono v4 runtime adapter imports.",
     },
     messages: {
       wildcardCorsCredentials:
@@ -36,11 +49,15 @@ export const honoSecurityAndRpc: RuleModule = {
         "Hono `onError` handler must check `err instanceof HTTPException` and return `err.getResponse()` so framework HTTP errors are not overwritten with 500s.",
       legacyAdapterImport:
         "Hono v5 moved `{{old}}` to `{{replacement}}`. Update the import to the standalone v5 adapter package.",
+      validatorEchoesInput:
+        "Without a hook, `{{name}}` answers a failed check with a 400 that carries the request back: the body as sent, or every header but `cookie`, `authorization` included. Pass a hook as the third argument that returns your own error, or wrap the validator once with one.",
     },
     schema: [],
   },
   create(context) {
     let importsHono = false;
+    // Local name -> validator export, for the validators that echo input.
+    const echoingValidators = new Map<string, string>();
 
     return {
       ImportDeclaration(node) {
@@ -48,6 +65,19 @@ export const honoSecurityAndRpc: RuleModule = {
         if (src === undefined) return;
         if (src === "hono" || src.startsWith("hono/") || src.startsWith("@hono/")) {
           importsHono = true;
+        }
+        const validatorName = ECHOING_VALIDATORS.get(src);
+        if (validatorName !== undefined) {
+          for (const spec of node.specifiers ?? []) {
+            const local = getIdentifierName(spec.local);
+            if (
+              spec.type === "ImportSpecifier" &&
+              local !== undefined &&
+              getPropertyName(spec.imported) === validatorName
+            ) {
+              echoingValidators.set(local, validatorName);
+            }
+          }
         }
         const replacement = LEGACY_HONO_ADAPTERS[src];
         if (replacement !== undefined) {
@@ -62,8 +92,19 @@ export const honoSecurityAndRpc: RuleModule = {
         const callee = unwrapExpression(node.callee);
         if (callee === undefined) return;
 
-        // 1. cors({ origin: "*", credentials: true })
         const directName = getIdentifierName(callee);
+
+        // 1. A validator whose default 400 echoes the request, called without a hook.
+        const validatorName = directName === undefined ? undefined : echoingValidators.get(directName);
+        if (validatorName !== undefined) {
+          const args = node.arguments ?? [];
+          if (args.length < 3 && !args.some((arg) => arg.type === "SpreadElement")) {
+            context.report({ node, messageId: "validatorEchoesInput", data: { name: validatorName } });
+          }
+          return;
+        }
+
+        // 2. cors({ origin: "*", credentials: true })
         if (directName === "cors") {
           const opt = unwrapExpression(node.arguments?.[0]);
           if (opt?.type === "ObjectExpression") {
@@ -80,7 +121,7 @@ export const honoSecurityAndRpc: RuleModule = {
           return;
         }
 
-        // 2. Hono `app.onError((err, c) => ...)` without `HTTPException` (never match `Effect.onError` or non-Hono files).
+        // 3. Hono `app.onError((err, c) => ...)` without `HTTPException` (never match `Effect.onError` or non-Hono files).
         if (importsHono && callee.type === "MemberExpression" && getMemberPropertyName(callee) === "onError") {
           const receiverName = getIdentifierName(unwrapExpression(callee.object));
           if (receiverName === "Effect") return;

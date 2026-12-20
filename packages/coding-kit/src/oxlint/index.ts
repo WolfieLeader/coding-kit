@@ -486,6 +486,9 @@ function addKitRulesForLayers(
   // Cloudflare Workers Logs ingests single-object JSON console calls natively; let
   // `coding-kit/structured-logs` enforce single-object structure + secret redaction as sole owner.
   if (layers.has("cloudflare-workers")) {
+    // A socket made at module scope is tied to the first request that uses it.
+    rules["coding-kit/no-module-state"] = ["error", { socketClients: true }];
+    prodOnlyRules.add("coding-kit/no-module-state");
     if (!layers.has("cli")) {
       rules["coding-kit/structured-logs"] = ["error", { allowStructuredConsole: true }];
       prodOnlyRules.add("coding-kit/structured-logs");
