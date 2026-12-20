@@ -1,0 +1,203 @@
+package validate_test
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-playground/validator/v10"
+
+	"github.com/WolfieLeader/coding-kit/go/validate"
+)
+
+type Meta struct {
+	Source string `json:"source"`
+}
+
+type Address struct {
+	City string `json:"city" validate:"min=1"`
+	Zip  string `json:"zip,omitzero"`
+}
+
+type Line struct {
+	SKU string `json:"sku" validate:"min=1"`
+	Qty int    `json:"qty" validate:"gte=1"`
+}
+
+type Order struct {
+	Meta
+
+	ID     int64          `json:"id"     validate:"gt=0"`
+	Email  string         `json:"email"  validate:"email"`
+	Active bool           `json:"active"`
+	Note   *string        `json:"note"`
+	Tags   []string       `json:"tags"   validate:"max=3,dive,min=1"`
+	Ship   Address        `json:"ship"`
+	Lines  []Line         `json:"lines"  validate:"min=1,dive"`
+	Labels map[string]int `json:"labels,omitzero"`
+	At     time.Time      `json:"at"`
+}
+
+const valid = `{"source":"web","id":7,"email":"a@example.com","active":false,"note":null,` +
+	`"tags":["x"],"ship":{"city":"Haifa"},"lines":[{"sku":"A1","qty":2}],"at":"2026-12-21T10:00:00Z"}`
+
+// edit replaces old with new in the valid body, once.
+func edit(t *testing.T, old, new string) string {
+	t.Helper()
+	if strings.Count(valid, old) != 1 {
+		t.Fatalf("%q is not in the valid body exactly once", old)
+	}
+
+	return strings.Replace(valid, old, new, 1)
+}
+
+func TestParse(t *testing.T) {
+	t.Parallel()
+
+	v := validator.New(validator.WithRequiredStructEnabled())
+	order, err := validate.Parse[Order](v, []byte(valid))
+	if err != nil {
+		t.Fatalf("valid body: %v", err)
+	}
+	if order.Source != "web" || order.ID != 7 || order.Lines[0].Qty != 2 || order.Note != nil {
+		t.Fatalf("valid body decoded to %+v", order)
+	}
+
+	for _, tt := range []struct {
+		name string
+		body string
+		want []validate.Issue
+	}{
+		{"missing bool", edit(t, `"active":false,`, ``), []validate.Issue{{Path: "/active", Code: "required"}}},
+		{"null bool", edit(t, `"active":false`, `"active":null`), []validate.Issue{{Path: "/active", Code: "null"}}},
+		{"missing pointer", edit(t, `"note":null,`, ``), nil},
+		{"missing omitzero", edit(t, `"ship":{"city":"Haifa"}`, `"ship":{"city":"Haifa","zip":"1"}`), nil},
+		{"missing embedded member", edit(t, `"source":"web",`, ``), []validate.Issue{{Path: "/source", Code: "required"}}},
+		{"missing time", edit(t, `,"at":"2026-12-21T10:00:00Z"`, ``), []validate.Issue{{Path: "/at", Code: "required"}}},
+		{"missing nested member hides its rule", edit(t, `{"city":"Haifa"}`, `{}`), []validate.Issue{{Path: "/ship/city", Code: "required"}}},
+		{"null list item", edit(t, `[{"sku":"A1","qty":2}]`, `[null]`), []validate.Issue{{Path: "/lines/0", Code: "null"}}},
+		{"null map value", edit(t, `"tags"`, `"labels":{"a":null,"b":null},"tags"`), []validate.Issue{{Path: "/labels", Code: "null"}}},
+		{"wrong type in a map", edit(t, `"tags"`, `"labels":{"a":"x"},"tags"`), []validate.Issue{{Path: "/labels", Code: "invalid_type"}}},
+		{"unknown key", edit(t, `"id":7`, `"id":7,"admin":true`), []validate.Issue{{Code: "unknown_key"}}},
+		{"unknown nested key", edit(t, `"city":"Haifa"`, `"city":"Haifa","admin":true`), []validate.Issue{{Path: "/ship", Code: "unknown_key"}}},
+		{"duplicate key", edit(t, `"id":7`, `"id":7,"id":8`), []validate.Issue{{Path: "/id", Code: "duplicate_key"}}},
+		{"string for int", edit(t, `"id":7`, `"id":"7"`), []validate.Issue{{Path: "/id", Code: "invalid_type"}}},
+		{"fraction for int", edit(t, `"id":7`, `"id":7.5`), []validate.Issue{{Path: "/id", Code: "invalid_type"}}},
+		{"trailing data", valid + `{}`, []validate.Issue{{Code: "malformed"}}},
+		{"rule on a list item", edit(t, `"qty":2`, `"qty":0`), []validate.Issue{{Path: "/lines/0/qty", Code: "gte", Param: "1"}}},
+		{"rule on a dive", edit(t, `["x"]`, `["x",""]`), []validate.Issue{{Path: "/tags/1", Code: "min", Param: "1"}}},
+		{"two rules", edit(t, `"id":7,"email":"a@example.com"`, `"id":0,"email":"a"`), []validate.Issue{
+			{Path: "/id", Code: "gt", Param: "0"}, {Path: "/email", Code: "email"},
+		}},
+		{"empty list", edit(t, `[{"sku":"A1","qty":2}]`, `[]`), []validate.Issue{{Path: "/lines", Code: "min", Param: "1"}}},
+		{"null body", `null`, []validate.Issue{{Code: "null"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := validate.Parse[Order](v, []byte(tt.body))
+			if tt.want == nil {
+				if err != nil {
+					t.Fatalf("got %v, want no error", err)
+				}
+
+				return
+			}
+			verr, ok := errors.AsType[*validate.Error](err)
+			if !ok {
+				t.Fatalf("got %v, want a *validate.Error", err)
+			}
+			if !slices.Equal(verr.Issues, tt.want) {
+				t.Errorf("issues = %+v, want %+v", verr.Issues, tt.want)
+			}
+			if got.ID != 0 || got.Source != "" {
+				t.Errorf("a failed Parse returned %+v, want the zero value", got)
+			}
+		})
+	}
+}
+
+// TestErrorsHoldNoInput plants a marker in every kind of bad input and checks
+// that neither an Error nor its issues repeat it.
+func TestErrorsHoldNoInput(t *testing.T) {
+	t.Parallel()
+
+	const marker = "S3CRET-7F2"
+	v := validator.New(validator.WithRequiredStructEnabled())
+	for _, body := range []string{
+		edit(t, `"a@example.com"`, `"`+marker+`"`),
+		edit(t, `"id":7`, `"id":"`+marker+`"`),
+		edit(t, `"id":7`, `"id":7,"`+marker+`":1`),
+		edit(t, `"id":7`, `"id":7,"x":"`+marker+`"`),
+		edit(t, `"sku":"A1"`, `"sku":["`+marker+`"]`),
+		edit(t, `"tags"`, `"labels":{"`+marker+`":null},"tags"`),
+		edit(t, `"tags"`, `"labels":{"`+marker+`":"x"},"tags"`),
+		`{"source":"` + marker,
+		valid + `"` + marker + `"`,
+	} {
+		_, err := validate.Parse[Order](v, []byte(body))
+		if err == nil {
+			t.Fatalf("%s: no error", body)
+		}
+		out, _ := json.Marshal(err)
+		if strings.Contains(err.Error(), marker) || strings.Contains(string(out), marker) {
+			t.Errorf("%s: the error repeats the input: %v", body, err)
+		}
+	}
+}
+
+func TestDecode(t *testing.T) {
+	t.Parallel()
+
+	v := validator.New(validator.WithRequiredStructEnabled())
+	for _, tt := range []struct {
+		name        string
+		contentType string
+		body        string
+		status      int
+		code        string
+	}{
+		{"valid", "application/json; charset=utf-8", valid, http.StatusOK, ""},
+		{"form post", "text/plain", valid, http.StatusUnsupportedMediaType, "unsupported_media_type"},
+		{"no content type", "", valid, http.StatusUnsupportedMediaType, "unsupported_media_type"},
+		{"too large", "application/json", `{"note":"` + strings.Repeat("x", validate.MaxBody) + `"}`, http.StatusRequestEntityTooLarge, "too_large"},
+		{"bad body", "application/json", `{`, http.StatusBadRequest, "malformed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(tt.body))
+			if tt.contentType != "" {
+				r.Header.Set("Content-Type", tt.contentType)
+			}
+			w := httptest.NewRecorder()
+			_, err := validate.Decode[Order](v, w, r)
+			if tt.status == http.StatusOK {
+				if err != nil {
+					t.Fatalf("got %v, want no error", err)
+				}
+
+				return
+			}
+			validate.WriteError(w, err)
+			if w.Code != tt.status || w.Header().Get("Content-Type") != "application/problem+json" {
+				t.Fatalf("status %d %q, want %d application/problem+json", w.Code, w.Header().Get("Content-Type"), tt.status)
+			}
+			var problem struct {
+				Status int              `json:"status"`
+				Issues []validate.Issue `json:"issues"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &problem); err != nil {
+				t.Fatal(err)
+			}
+			if problem.Status != tt.status || len(problem.Issues) != 1 || problem.Issues[0].Code != tt.code {
+				t.Errorf("problem = %+v, want status %d code %s", problem, tt.status, tt.code)
+			}
+		})
+	}
+}

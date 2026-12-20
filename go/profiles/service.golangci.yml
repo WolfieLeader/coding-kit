@@ -484,6 +484,7 @@ linters:
       default-signifies-exhaustive: false
       ignore-types:
       - ^encoding/json/jsontext\.Kind$
+      - ^reflect\.Kind$
       - ^time\.(Weekday|Month)$
     forbidigo:
       analyze-types: true
