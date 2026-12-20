@@ -176,14 +176,16 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     }
   }
 
-  if (matches(/(?:^(?:\.githooks|templates\/githooks)\/|\.(?:sh|bash)$)/)) {
+  // Git hooks are the extensionless files in the hook folders.
+  const shell = /(?:^(?:\.githooks|templates\/githooks)\/[^/.]+$|\.(?:sh|bash)$)/;
+  if (matches(shell)) {
     const shFiles = runFull
       ? [
           ...gitLines(["ls-files", "*.sh"]).lines,
           ...gitLines(["ls-files", ".githooks/*"]).lines,
           ...gitLines(["ls-files", "templates/githooks/*"]).lines,
-        ].filter((f) => existsSync(f))
-      : matchingFiles(/(?:^(?:\.githooks|templates\/githooks)\/|\.(?:sh|bash)$)/);
+        ].filter((f) => shell.test(f) && existsSync(f))
+      : matchingFiles(shell);
     if (shFiles.length > 0) {
       steps.push(
         {
