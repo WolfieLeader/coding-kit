@@ -96,7 +96,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 84 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 85 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
@@ -124,6 +124,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { Html } from "effect/ui/html";',
         'import { OpenAPIHono } from "@hono/zod-openapi";',
         'import { WebSocketServer } from "ws";',
+        'import { NextResponse } from "next/server";',
         'import { handle } from "hono/cloudflare-pages";',
         'import { z } from "zod";',
         'import { config } from "./config.ts";',
@@ -169,6 +170,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  setCookie(c, "sid", url);',
         "  HttpMiddleware.cors({ credentials: true });",
         "  void new WebSocketServer({ port: 8080 });",
+        "  NextResponse.next({ headers: buf });",
         '  app.div.prop("innerHTML", url);',
         "  [1, 2].sort((a, b) => a > b);",
         "  notFound();",
@@ -217,7 +219,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 84 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 85 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -234,6 +236,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { Html } from "effect/ui/html";',
         'import { createRoute } from "@hono/zod-openapi";',
         'import { WebSocketServer } from "ws";',
+        'import { NextResponse } from "next/server";',
         'import { formatInvoice } from "./billing/invoice.ts";',
         "",
         "// oxlint-disable-next-line no-bitwise -- protocol header bitmask requires bitwise OR",
@@ -258,6 +261,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  const corsMw = HttpMiddleware.cors({ allowedOrigins: ["https://app.example.com"], credentials: true });',
         '  const wss = new WebSocketServer({ port: 8080, maxPayload: 65_536, verifyClient: (info: { origin: string }) => info.origin === "https://app.example.com" });',
         "  for (const client of wss.clients) client.ping();",
+        '  const forwarded = NextResponse.next({ request: { headers: new Headers({ "x-request-id": id }) } });',
         '  const view = c.p.attr("title", id).children(id);',
         "  const sorted = [3, 1].toSorted((a, b) => a - b);",
         "  const wrapped = Redacted.make(id);",
@@ -280,7 +284,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  const q = sql`SELECT * FROM users WHERE id = ${id}`;",
         "  const prog = Effect.succeed(q).pipe(Effect.map(formatInvoice));",
         "  const parsed = Effect.try({ try: () => JSON.parse(nextUrl), catch: (cause) => new ParseError({ cause }) });",
-        '  logger.info({ id, corsMw, view, Html, prog, parsed, safeJson, tlsOpts, wrapped, ISO_DATE, DEFAULT_CONFIG, EMPTY_TAGS, SAFE_RE, status: healthRes.status }, "request completed");',
+        '  logger.info({ id, forwarded, corsMw, view, Html, prog, parsed, safeJson, tlsOpts, wrapped, ISO_DATE, DEFAULT_CONFIG, EMPTY_TAGS, SAFE_RE, status: healthRes.status }, "request completed");',
         "  try { formatInvoice(1); } catch (err) { throw new Error('failed', { cause: err }); }",
         "  useEffect(() => { const onResize = () => logger.info('resized'); window.addEventListener('resize', onResize); return () => window.removeEventListener('resize', onResize); }, []);",
         "  const panelId = useId();",
