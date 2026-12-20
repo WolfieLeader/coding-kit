@@ -64,6 +64,8 @@ describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
     for (const ruleName of Object.keys(codingKitRules)) {
       if (ruleName === "no-append-only-writes") {
         rulesConfig[`coding-kit/${ruleName}`] = ["error", { tables: ["auditEvents"] }];
+      } else if (ruleName === "drizzle-sql-traps") {
+        rulesConfig[`coding-kit/${ruleName}`] = ["error", { disallowJit: true }];
       } else if (ruleName === "deep-module-boundaries") {
         rulesConfig[`coding-kit/${ruleName}`] = ["error", { roots: ["modules"] }];
       } else if (ruleName === "import-boundaries") {
@@ -121,6 +123,11 @@ describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
         // Only the `$` tag and "bun" can tell the pre-check that this file needs no-shell-exec.
         name: "bun-shell.ts",
         content: 'import { $ } from "bun";\nexport const list = (name: string) => $`ls ${{ raw: name }}`;\n',
+      },
+      {
+        name: "drizzle-jit.ts",
+        content:
+          'import { drizzle } from "drizzle-orm/bun-sqlite";\nexport const db = (client: unknown) => drizzle({ client, jit: true });\n',
       },
       {
         name: "unicode-escape.ts",

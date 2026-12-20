@@ -218,6 +218,18 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
     axis: "role",
     why: "A service serves requests, so it reads its configuration once at start and takes the HTTP server pick.",
     needs: ["runtime"],
+    bans: [
+      {
+        import: "hono/quick",
+        use: '`import { Hono } from "hono"`',
+        why: "Hono's docs recommend `hono` for servers that stay up and keep `hono/quick` for platforms that start the app on every request; its LinearRouter checks routes one by one, so with 200 routes on Bun 1.5.0 a request took 23 µs against 0.8 µs.",
+      },
+      {
+        import: "hono/tiny",
+        use: '`import { Hono } from "hono"`',
+        why: "Hono's docs recommend `hono` for servers that stay up and keep `hono/tiny`, the smallest router, for platforms with limited resources; with 200 routes on Bun 1.5.0 a request took 4 µs against 0.8 µs.",
+      },
+    ],
   },
   "web-app": {
     layer: "web-app",

@@ -462,13 +462,6 @@ function addKitRulesForLayers(
     prodOnlyRules.add("coding-kit/structured-logs");
   }
 
-  // zod's `new Function` parsers: Workers throw EvalError, and `bun compile` interprets them.
-  if (layers.has("workers") || layers.has("bunCompile")) {
-    usesKit = true;
-    rules["coding-kit/prefer-zod-validate"] = ["error", { disallowCompile: true }];
-    prodOnlyRules.add("coding-kit/prefer-zod-validate");
-  }
-
   // Cloudflare Workers Logs ingests single-object JSON console calls natively; let
   // `coding-kit/structured-logs` enforce single-object structure + secret redaction as sole owner.
   if (layers.has("workers")) {
@@ -490,6 +483,15 @@ function addKitRulesForLayers(
     }
     rules["coding-kit/require-fetch-deadline"] = ["error", { requireManualRedirect: true }];
     prodOnlyRules.add("coding-kit/require-fetch-deadline");
+  }
+
+  // Code built from strings at run time (zod's `z.compile()`, Drizzle's `jit: true`): Workers refuse it,
+  // and `bun compile` interprets it. After the backend rules, which set the Drizzle rule without options.
+  if (layers.has("workers") || layers.has("bunCompile")) {
+    usesKit = true;
+    rules["coding-kit/prefer-zod-validate"] = ["error", { disallowCompile: true }];
+    prodOnlyRules.add("coding-kit/prefer-zod-validate");
+    rules["coding-kit/drizzle-sql-traps"] = ["error", { disallowJit: true }];
   }
 
   if (layers.has("service") && (layers.has("node") || layers.has("bun"))) {

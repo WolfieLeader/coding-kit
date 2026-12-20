@@ -16,6 +16,11 @@ All notable changes to `coding-kit` are documented in this file.
   - `no-sensitive-output` flags `Bun.serve({ development: true })` with no `error` handler, whose error page sends source code and file paths to the client.
   - `no-real-time-wait-in-tests` flags `Bun.sleep` in a file without fake timers, which drive it as they drive `setTimeout`, and `Bun.sleepSync` always, because it blocks for real.
   - The `passwords` pick names `Bun.password` for Bun code.
+- **`drizzle-sql-traps`:** With `disallowJit` (on in `workers` and `bunCompile`), it flags `jit: true` in a `drizzle()` config. Workers refuse the row mappers it builds from strings, so Drizzle logs an error and falls back, and on Bun 1.5.0 a compiled executable ran all 6 measured queries 1.2x to 2.3x slower with it.
+- **`service` layer:** Bans `hono/quick` and `hono/tiny`. Hono's docs keep them for platforms that start the app on every request or have little memory; with 200 routes on Bun 1.5.0 a request took 23 µs and 4 µs against 0.8 µs with `hono`.
+
+### Changed
+- **`passwords` pick:** `@node-rs/argon2` comes first, on Node and Bun. At OWASP's settings it ran 2.1x as fast as `Bun.password` and 1.6x as fast as Node's `crypto.argon2`, which returns raw bytes with no `verify`. The built-ins remain the choice where native add-ons are not allowed.
 
 ## 0.2.2
 
