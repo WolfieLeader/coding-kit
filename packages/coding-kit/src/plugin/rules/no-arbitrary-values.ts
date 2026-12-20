@@ -6,7 +6,7 @@ import {
   type ClassToken,
 } from "../class-lists.ts";
 
-const BRACKET_VALUE = /\[([^\]]+)\]/;
+const BRACKET_VALUE = /^[^[]*\[([^\]]+)\]/;
 const THEME_EXPR = /(?:var\(--[\w-]+(?:\s*,[^)]+)?\)|--spacing\([^)]+\)|env\(safe-area-inset-[a-z]+\))/g;
 const CUSTOM_PROP_DECL = /^--[\w-]+:/;
 const HAS_DIGIT = /\d/;

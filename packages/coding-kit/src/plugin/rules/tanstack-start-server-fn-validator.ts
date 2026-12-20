@@ -39,7 +39,7 @@ export const tanstackStartServerFnValidator: RuleModule = {
     },
     messages: {
       missingValidator:
-        "Server function `createServerFn().handler(...)` reads untrusted input without `.validator(...)`. Validate input with a Zod schema before `.handler(...)`.",
+        "Server function `createServerFn().handler(...)` reads untrusted input without `.validator(...)`. Validate input with the package's schema before `.handler(...)`.",
       staleInputValidator:
         "TanStack Start v1 stabilized `.validator(...)` (replacing `.inputValidator(...)`). Rename `.inputValidator(...)` to `.validator(...)`.",
     },

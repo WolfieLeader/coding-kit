@@ -49,14 +49,14 @@ Every ecosystem uses its **native tools directly** — no monolithic wrapper CLI
 
 One modular ESM package with **3 clean exports** (`"coding-kit"`, `"coding-kit/plugin"`, `"coding-kit/tsconfig/*"`) and peer version ranges.
 
-- **100% explicit rule coverage** — dynamically tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 158 `@effect/tsgo` diagnostics (wired via `coding-kit/tsconfig/effect.json` + `effect-tsgo tsrs`), 154 Stylelint rules, 101 `html-validate` rules, and 16 `eslint-plugin-regexp` rules
+- **100% explicit rule coverage** — dynamically tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 158 `@effect/tsgo` diagnostics (wired via `coding-kit/tsconfig/effect.json` + `effect-tsgo tsrs`), 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
 - **79 custom Oxlint AST rules** — zero runtime dependencies, self-contained and vendorable if you prefer owning rules locally
 - **Reason-enforced overrides** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })` and serializes exceptions to `settings["coding-kit"].exceptions` for `checkEffectiveConfig` (`oxlint --print-config`)
-- **Composable monorepo layers & scopes** — `base`, `node`, `workers`, `browser`, `react`, `tanstackStart`, `effect`, `service`, `webApp`, `library`, `cli`, `regexp` plus typed `scopes` and `paths`
+- **One stack, named keys** — `runtime`, `style` (`"effect"` or `"plain"`), `frontend`, `framework`, `server`, `schema` and `kind`; the kit bans every second way, per package in a monorepo, plus typed `paths`
 - **All companion configs included** — `oxfmtConfig`, `stylelintConfig` (Baseline, Tailwind 4, logical RTL, motion), `htmlValidateConfig`, `knipConfig`, and composable `tsconfig` bases (including `effect.json`)
 
 ```bash
-pnpm add -D coding-kit oxlint oxfmt tsrs
+pnpm add -D coding-kit oxlint oxfmt tsrs eslint-plugin-regexp
 ```
 
 [View package docs](./packages/coding-kit/README.md) · [View recommended TS stack](./packages/coding-kit/STACK.md)
@@ -98,7 +98,9 @@ Visible, copy-and-adapt rule matrices, fixture proofs, configs, and scripts back
 import { defineCodingKitConfig } from "coding-kit";
 
 export default defineCodingKitConfig({
-  layers: ["workers", "effect", "service"],
+  runtime: ["cloudflare-workers"],
+  style: "effect",
+  server: "hono",
   paths: {
     config: ["src/config.ts"],
   },

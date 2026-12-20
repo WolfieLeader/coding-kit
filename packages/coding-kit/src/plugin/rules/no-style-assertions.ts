@@ -11,7 +11,7 @@ const DEFAULT_MATCHERS = new Set(["toContain", "toMatch", "toHaveClass"]);
 const EXPECT_WRAPPED_STRING_METHODS = new Set(["includes", "match", "matchAll"]);
 
 const STYLESHEET_SYNTAX =
-  /@(?:keyframes|media|container|layer|starting-style)\b|\.[a-z][\w-]*:(?:hover|focus|active|before|after)|[a-z-]+\s*:\s*[^;\n]+;/i;
+  /@(?:keyframes|media|container|layer|starting-style)\b|\.[a-z][\w-]*:(?:hover|focus|active|before|after)|(?<![a-z-])[a-z-]+\s*:\s*[^\s;][^;\n]*;/i;
 
 // Parameterized Tailwind utility classes (excludes plain English words and avoids `order-123` ID FPs).
 const TAILWIND_PARAM_UTILITY =

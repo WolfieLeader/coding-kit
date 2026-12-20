@@ -69,7 +69,7 @@ function stripLeadingSqlPrefix(raw: string): string {
       rest = rest.slice(explainMatch[0].length).trimStart();
       continue;
     }
-    const txPrefix = /^(?:BEGIN(?:\s+TRANSACTION)?|SET\s+(?:LOCAL\s+)?[\w.]+\s*=\s*[^;]+|RESET\s+[\w.]+)\s*;\s*/i.exec(
+    const txPrefix = /^(?:BEGIN(?:\s+TRANSACTION)?\s*|SET\s+(?:LOCAL\s+)?[\w.]+\s*=[^;]+|RESET\s+[\w.]+\s*);\s*/i.exec(
       rest,
     );
     if (txPrefix !== null) {

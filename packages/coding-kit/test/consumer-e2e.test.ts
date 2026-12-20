@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { smokeTarball } from "../../../scripts/smoke-tarball.ts";
 import { checkEffectiveConfig } from "../src/oxlint/effective-config.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -82,7 +83,9 @@ describe("end-to-end consumer monorepo proof", () => {
       [
         'import { defineCodingKitConfig, override } from "coding-kit";',
         "export default defineCodingKitConfig({",
-        '  layers: ["workers", "effect", "service"],',
+        '  runtime: ["cloudflare-workers"],',
+        '  style: "effect",',
+        '  kind: "service",',
         "  overrides: [",
         "    override({",
         '      files: ["src/config.ts"],',
@@ -140,7 +143,9 @@ describe("end-to-end consumer monorepo proof", () => {
       [
         'import { defineCodingKitConfig } from "coding-kit";',
         "export default defineCodingKitConfig({",
-        '  layers: ["browser", "react", "tanstackStart", "webApp"],',
+        '  runtime: ["browser"],',
+        '  style: "plain",',
+        '  framework: "tanstack-start",',
         "});",
         "",
       ].join("\n"),
@@ -186,7 +191,9 @@ describe("end-to-end consumer monorepo proof", () => {
       [
         'import { defineCodingKitConfig } from "coding-kit";',
         "export default defineCodingKitConfig({",
-        '  layers: ["node", "cli"],',
+        '  runtime: ["node"],',
+        '  style: "plain",',
+        '  kind: "cli",',
         "});",
         "",
       ].join("\n"),
@@ -247,7 +254,9 @@ describe("end-to-end consumer monorepo proof", () => {
       [
         'import { defineCodingKitConfig } from "coding-kit";',
         "export default defineCodingKitConfig({",
-        '  layers: ["workers", "service"],',
+        '  runtime: ["cloudflare-workers"],',
+        '  style: "plain",',
+        '  kind: "service",',
         '  paths: { config: ["src/config.ts"] },',
         "});",
         "",
@@ -257,7 +266,7 @@ describe("end-to-end consumer monorepo proof", () => {
       join(root, "apps", "worker", "tsconfig.json"),
       JSON.stringify(
         {
-          extends: ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/workers.json"],
+          extends: ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/cloudflare-workers.json"],
           include: ["src/**/*.ts", "test/**/*.ts", "worker-env.d.ts"],
         },
         null,
@@ -286,6 +295,10 @@ describe("end-to-end consumer monorepo proof", () => {
     if (root.length > 0) {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("passes the release workflow's smoke check on the packed tarball", async () => {
+    await expect(smokeTarball(join(root, "node_modules", "coding-kit"))).resolves.toBeGreaterThanOrEqual(70);
   });
 
   it("passes clean API files and lifts env-only-in-config via override()", () => {
@@ -363,7 +376,7 @@ describe("end-to-end consumer monorepo proof", () => {
     expect(checked.ok, checked.violations.join("\n")).toBe(true);
   });
 
-  it("preserves every scope and overlapping boundary restriction (domainPurity + coreOnlyImports + boundaries) in real oxlint", () => {
+  it("preserves every package and overlapping boundary restriction (domainPurity + coreOnlyImports + boundaries) in real oxlint", () => {
     const monoDir = join(root, "mono-overlap");
     mkdirSync(join(monoDir, "apps", "web", "src", "core"), { recursive: true });
     mkdirSync(join(monoDir, "apps", "server", "src", "domain"), { recursive: true });
@@ -375,10 +388,12 @@ describe("end-to-end consumer monorepo proof", () => {
         'import { boundaries, coreOnlyImports, defineCodingKitConfig, domainPurity } from "coding-kit";',
         "",
         "export default defineCodingKitConfig({",
-        "  scopes: [",
-        '    { files: ["apps/web/**"], layers: ["browser", "react", "webApp"] },',
-        '    { files: ["apps/server/**"], layers: ["workers", "effect", "service"] },',
-        "  ],",
+        '  runtime: ["node"],',
+        '  style: "plain",',
+        "  packages: {",
+        '    "apps/web": { runtime: ["browser"], frontend: "react" },',
+        '    "apps/server": { runtime: ["cloudflare-workers"], style: "effect", kind: "service" },',
+        "  },",
         "  overrides: [",
         '    domainPurity({ files: ["apps/server/src/domain/**/*.ts"], extraBannedImports: ["^drizzle-orm"] }),',
         '    coreOnlyImports({ files: ["apps/*/src/**/*.{ts,tsx}"], excludeFiles: ["apps/*/src/core/**"] }),',
@@ -395,12 +410,12 @@ describe("end-to-end consumer monorepo proof", () => {
       ].join("\n"),
     );
 
-    // 1. Web non-core file: MUST keep web scope's `zod` -> `zod/mini` ban AND enforce coreOnlyImports (`pg`).
+    // 1. Web non-core file: MUST keep the web package's `zod` -> `zod/mini` ban AND enforce coreOnlyImports (`pg`).
     writeFileSync(
       join(monoDir, "apps", "web", "src", "page.tsx"),
       ['import { z } from "zod";', 'import { Pool } from "pg";', "export const out = [z, Pool];", ""].join("\n"),
     );
-    // 2. Web core file: exempt from coreOnlyImports (`pg`), STILL enforces web scope's `zod` ban.
+    // 2. Web core file: exempt from coreOnlyImports (`pg`), STILL enforces the web package's `zod` ban.
     writeFileSync(join(monoDir, "apps", "web", "src", "core", "db.ts"), ['export { Pool } from "pg";', ""].join("\n"));
     // 3. Domain file: matches BOTH domainPurity (`drizzle-orm`, `node:fs`) AND coreOnlyImports (`pg`).
     writeFileSync(
@@ -481,6 +496,88 @@ describe("end-to-end consumer monorepo proof", () => {
     expect(printed.status, printed.output).toBe(0);
     const checked = checkEffectiveConfig(JSON.parse(printed.output));
     expect(checked.ok, checked.violations.join("\n")).toBe(true);
+  });
+
+  it("enforces each package's own picks in real oxlint, nearest package wins, and root keys never leak", () => {
+    const stackDir = join(root, "mono-stack");
+    const files: Record<string, string> = {
+      // Root files outside every package: a plain Node CLI.
+      "scripts/build.ts": 'import { Effect } from "effect";\nconsole.log("built");\nexport const out = Effect;\n',
+      // Effect + zod + Hono: a deep `effect/Schema` import is the second way to validate.
+      "apps/api/src/schema.ts": 'import * as Schema from "effect/Schema";\nexport const out = Schema;\n',
+      "apps/api/src/ok.ts":
+        'import { Effect } from "effect";\nimport { Hono } from "hono";\nimport { z } from "zod";\nexport const out = [Effect, Hono, z];\n',
+      "apps/api/src/log.ts": 'export function hello(): void {\n  console.log("hello");\n}\n',
+      // Effect server: Hono is the second way to serve HTTP, zod the second schema library.
+      "apps/effect-api/src/server.ts":
+        'import { Hono } from "hono";\nimport { z } from "zod";\nexport const out = [Hono, z];\n',
+      "apps/effect-api/src/ok.ts":
+        'import { Schema } from "effect";\nimport { HttpRouter } from "effect/http";\nexport const out = [Schema, HttpRouter];\n',
+      // Effect UI: React is the second way to render.
+      "apps/ui/src/view.ts": 'import { useState } from "react";\nexport const out = useState;\n',
+      // A nested package is its own package: plain style, so `effect` is the second way to structure code.
+      "apps/api/tools/gen/src/gen.ts":
+        'import { Effect } from "effect";\nconsole.log("generated");\nexport const out = Effect;\n',
+    };
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(stackDir, file)), { recursive: true });
+      writeFileSync(join(stackDir, file), text);
+    }
+    writeFileSync(
+      join(stackDir, "oxlint.config.ts"),
+      [
+        'import { defineCodingKitConfig } from "coding-kit";',
+        "",
+        "export default defineCodingKitConfig({",
+        '  runtime: ["node"],',
+        '  style: "plain",',
+        '  kind: "cli",',
+        "  packages: {",
+        '    "apps/api": { runtime: ["node"], style: "effect", schema: "zod", server: "hono" },',
+        '    "apps/api/tools/gen": { runtime: ["node"], style: "plain", kind: "cli" },',
+        '    "apps/effect-api": { runtime: ["bun"], server: "effect-server" },',
+        '    "apps/ui": { runtime: ["browser"], frontend: "effect-ui" },',
+        "  },",
+        "});",
+        "",
+      ].join("\n"),
+    );
+
+    // One oxlint run over every file, then each file's diagnostics.
+    const res = runBin("oxlint", ["-c", "oxlint.config.ts", "--format=json", ...Object.keys(files)], stackDir);
+    const all = (
+      JSON.parse(res.output) as { diagnostics: { filename: string; code: string; message: string; help?: string }[] }
+    ).diagnostics;
+    const lint = (file: string): { code: string; message: string; help?: string }[] =>
+      all.filter((d) => d.filename === file);
+    const bans = (file: string): string[] =>
+      lint(file)
+        .filter((d) => d.code === "eslint(no-restricted-imports)")
+        .map((d) => `${d.message} ${d.help ?? ""}`);
+
+    const rootDiags = lint("scripts/build.ts");
+    expect(rootDiags.map((d) => d.code)).toEqual(["eslint(no-restricted-imports)"]);
+    expect(`${rootDiags[0]?.message} ${rootDiags[0]?.help ?? ""}`).toContain('style: "effect"');
+
+    expect(bans("apps/api/src/schema.ts").join("\n")).toContain("effect/Schema");
+    expect(lint("apps/api/src/ok.ts"), "effect + hono + zod are this package's picks").toEqual([]);
+    // The root's `kind: "cli"` allows console only in the root's own files.
+    expect(
+      lint("apps/api/src/log.ts")
+        .map((d) => d.code)
+        .toSorted(),
+    ).toEqual(["coding-kit(structured-logs)", "eslint(no-console)"]);
+
+    const effectServerBans = bans("apps/effect-api/src/server.ts");
+    expect(effectServerBans.some((b) => b.includes("'hono'"))).toBe(true);
+    expect(effectServerBans.some((b) => b.includes("'zod'"))).toBe(true);
+    expect(lint("apps/effect-api/src/ok.ts"), "Effect Schema and HttpRouter are this package's picks").toEqual([]);
+
+    expect(bans("apps/ui/src/view.ts").some((b) => b.includes("'react'"))).toBe(true);
+    // The nested CLI package wins over apps/api: plain style, and console allowed.
+    const genDiags = lint("apps/api/tools/gen/src/gen.ts");
+    expect(genDiags.map((d) => d.code)).toEqual(["eslint(no-restricted-imports)"]);
+    expect(genDiags[0]?.message ?? "").toContain("effect");
   });
 
   it("bundles adopt-coding-kit and kit-feedback skills in the packed tarball in sync with repo skills/", () => {

@@ -357,7 +357,7 @@ describe("no-dynamic-member-write workspace-root allowPaths (#137)", () => {
   });
 
   it("rejects global allowLiterals on no-plain-secret-compare and catch-all allowPaths on no-dynamic-member-write in checkEffectiveConfig", () => {
-    const cfg = defineCodingKitConfig({ layers: ["node", "service"] });
+    const cfg = defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" });
     const weakened = structuredClone(cfg) as unknown as Record<string, unknown>;
     (weakened["rules"] as Record<string, unknown>)["coding-kit/no-plain-secret-compare"] = [
       "error",

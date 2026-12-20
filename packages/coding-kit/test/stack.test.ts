@@ -1,0 +1,401 @@
+import type { OxlintConfig, OxlintOverride } from "oxlint";
+import { describe, expect, it } from "vitest";
+
+import { defineCodingKitConfig, domainPurity, effectPluginConfig, override } from "../src/oxlint/index.ts";
+import type { CodingKitConfigOptions } from "../src/oxlint/types.ts";
+
+interface ImportRule {
+  readonly paths?: readonly {
+    readonly name: string;
+    readonly importNames?: readonly string[];
+    readonly message: string;
+  }[];
+  readonly patterns?: readonly { readonly regex: string; readonly message: string }[];
+}
+
+const RULE = "eslint/no-restricted-imports";
+
+function importRule(rules: OxlintConfig["rules"]): ImportRule {
+  const value = (rules as Record<string, unknown> | undefined)?.[RULE];
+  if (!Array.isArray(value)) throw new Error(`${RULE} is not set`);
+  return (value[1] ?? {}) as ImportRule;
+}
+
+function unit(config: OxlintConfig, folder: string): OxlintOverride {
+  const found = config.overrides?.find((ov) => ov.files[0] === `${folder}/**`);
+  if (found === undefined) throw new Error(`no override for ${folder}`);
+  return found;
+}
+
+/** The message that bans `name` imported from `specifier`, or undefined when the import is allowed. */
+function banOf(rule: ImportRule, specifier: string, name?: string): string | undefined {
+  for (const entry of rule.paths ?? []) {
+    if (entry.name !== specifier) continue;
+    if (entry.importNames === undefined || (name !== undefined && entry.importNames.includes(name))) {
+      return entry.message;
+    }
+  }
+  return rule.patterns?.find((pattern) => new RegExp(pattern.regex).test(specifier))?.message;
+}
+
+const banned = (rule: ImportRule, specifier: string, name?: string): boolean =>
+  banOf(rule, specifier, name) !== undefined;
+
+describe("stack keys", () => {
+  it("bans every choice but the picked one, and never the picked one, in every valid combination", () => {
+    const runtimes = [["node"], ["cloudflare-workers"], ["browser"], ["universal"], ["bun-compile"]] as const;
+    const styles = ["plain", "effect"] as const;
+    const frontends = [undefined, "react", "effect-ui"] as const;
+    const frameworks = [undefined, "tanstack-start"] as const;
+    const servers = [undefined, "hono", "effect-server"] as const;
+    const schemas = [undefined, "zod", "effect-schema", "none"] as const;
+    const kinds = [undefined, "service", "library", "cli"] as const;
+
+    const probes = {
+      zod: ["zod/mini", "z"],
+      "effect-schema": ["effect", "Schema"],
+      hono: ["hono", "Hono"],
+      "effect-server": ["effect/http", "HttpRouter"],
+      react: ["react", "useState"],
+      "effect-ui": ["effect/ui", "Component"],
+    } as const;
+
+    let valid = 0;
+    let refused = 0;
+    for (const runtime of runtimes)
+      for (const style of styles)
+        for (const frontend of frontends)
+          for (const framework of frameworks)
+            for (const server of servers)
+              for (const schema of schemas)
+                for (const kind of kinds) {
+                  const options: CodingKitConfigOptions = {
+                    runtime,
+                    style,
+                    ...(frontend === undefined ? {} : { frontend }),
+                    ...(framework === undefined ? {} : { framework }),
+                    ...(server === undefined ? {} : { server }),
+                    ...(schema === undefined ? {} : { schema }),
+                    ...(kind === undefined ? {} : { kind }),
+                  };
+                  let config: OxlintConfig;
+                  try {
+                    config = defineCodingKitConfig(options);
+                  } catch (error) {
+                    expect(String(error), JSON.stringify(options)).toMatch(/^Error: coding-kit: the root config: /);
+                    refused++;
+                    continue;
+                  }
+                  valid++;
+                  const rule = importRule(config.rules);
+                  const label = JSON.stringify(options);
+                  const effectiveSchema =
+                    schema ??
+                    (server === "effect-server" || frontend === "effect-ui" || style === "effect"
+                      ? "effect-schema"
+                      : "zod");
+                  const effectiveFrontend = frontend ?? (framework === undefined ? undefined : "react");
+
+                  for (const choice of ["zod", "effect-schema"] as const) {
+                    const [specifier, name] = probes[choice];
+                    expect(banned(rule, specifier, name), `${label} ${choice}`).toBe(choice !== effectiveSchema);
+                  }
+                  expect(banned(rule, "effect", "Effect"), `${label} style`).toBe(style === "plain");
+                  expect(banned(rule, "express"), `${label} express`).toBe(server !== undefined || kind === "service");
+                  if (server !== undefined) {
+                    for (const choice of ["hono", "effect-server"] as const) {
+                      const [specifier, name] = probes[choice];
+                      expect(banned(rule, specifier, name), `${label} ${choice}`).toBe(choice !== server);
+                    }
+                  }
+                  if (effectiveFrontend !== undefined) {
+                    for (const choice of ["react", "effect-ui"] as const) {
+                      const [specifier, name] = probes[choice];
+                      expect(banned(rule, specifier, name), `${label} ${choice}`).toBe(choice !== effectiveFrontend);
+                    }
+                  }
+                }
+    expect(valid).toBeGreaterThan(500);
+    expect(refused).toBeGreaterThan(100);
+  });
+
+  it("catches deep imports of a choice that is not picked", () => {
+    const zodPackage = importRule(defineCodingKitConfig({ runtime: ["node"], style: "effect", schema: "zod" }).rules);
+    expect(banned(zodPackage, "effect/Schema")).toBe(true);
+    expect(banned(zodPackage, "effect/SchemaGetter")).toBe(true);
+    expect(banned(zodPackage, "effect/schema/SchemaAOTCompiler")).toBe(true);
+    expect(banned(zodPackage, "effect", "SchemaTransformation")).toBe(true);
+    expect(banned(zodPackage, "effect", "Effect")).toBe(false);
+
+    const honoService = importRule(defineCodingKitConfig({ runtime: ["bun"], style: "effect", server: "hono" }).rules);
+    expect(banned(honoService, "effect/http/HttpRouter")).toBe(true);
+    expect(banned(honoService, "effect/http-api/HttpApiBuilder")).toBe(true);
+    expect(banned(honoService, "@effect/platform-bun/BunHttpServer")).toBe(true);
+    expect(banned(honoService, "effect/http", "HttpClient")).toBe(false);
+    expect(banned(honoService, "hono/quick")).toBe(true);
+    expect(banned(honoService, "hono/cors")).toBe(false);
+
+    const workers = importRule(defineCodingKitConfig({ runtime: ["cloudflare-workers"], style: "effect" }).rules);
+    expect(banned(workers, "effect/schema/SchemaJITCompiler")).toBe(true);
+    expect(banned(workers, "effect/schema", "SchemaJITCompiler")).toBe(true);
+    expect(banned(workers, "effect/schema", "SchemaAOTCompiler")).toBe(false);
+  });
+
+  it("tells a plain package how to write Effect, and keeps the zod/mini rule to zod web apps", () => {
+    const plain = importRule(defineCodingKitConfig({ runtime: ["node"], style: "plain" }).rules);
+    expect(banOf(plain, "effect", "Effect")).toContain('style: "effect"');
+    expect(banOf(plain, "@effect/vitest")).toContain('style: "effect"');
+
+    const zodWeb = importRule(defineCodingKitConfig({ runtime: ["browser"], style: "plain", frontend: "react" }).rules);
+    expect(banOf(zodWeb, "zod")).toContain("zod/mini");
+    expect(banned(zodWeb, "zod/mini")).toBe(false);
+
+    const zodLibrary = importRule(
+      defineCodingKitConfig({ runtime: ["browser"], style: "plain", frontend: "react", kind: "library" }).rules,
+    );
+    expect(banned(zodLibrary, "zod")).toBe(false);
+
+    const none = importRule(defineCodingKitConfig({ runtime: ["node"], style: "plain", schema: "none" }).rules);
+    expect(banOf(none, "zod")).toContain("paths.schemaBoundary");
+    expect(banned(none, "valibot")).toBe(true);
+    expect(banned(none, "typebox")).toBe(true);
+  });
+
+  it("says what to use instead of an Effect-only answer in plain code", () => {
+    const plain = importRule(defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" }).rules);
+    expect(banOf(plain, "moment")).toContain("Temporal");
+    expect(banOf(plain, "moment")).not.toContain("DateTime");
+    expect(banOf(plain, "axios")).not.toContain("HttpClient");
+    expect(banOf(plain, "winston")).not.toContain("Effect.log");
+
+    const effect = importRule(defineCodingKitConfig({ runtime: ["node"], style: "effect", kind: "service" }).rules);
+    expect(banOf(effect, "axios")).toContain("HttpClient");
+    expect(banOf(effect, "winston")).toContain("Effect.log");
+  });
+
+  it("refuses contradictions when the config loads, naming where", () => {
+    const refuse = (options: unknown, message: RegExp): void => {
+      expect(() => defineCodingKitConfig(options as CodingKitConfigOptions)).toThrow(message);
+    };
+    refuse({ runtime: ["node"], style: "plain", server: "effect-server" }, /server "effect-server" .*style "effect"/);
+    refuse({ runtime: ["node"], style: "effect", server: "effect-server", schema: "zod" }, /schema "effect-schema"/);
+    refuse({ runtime: ["browser"], style: "effect", frontend: "effect-ui", schema: "zod" }, /schema "effect-schema"/);
+    refuse({ runtime: ["node"], style: "plain", schema: "effect-schema" }, /style "effect"/);
+    refuse(
+      { runtime: ["browser"], style: "plain", framework: "tanstack-start", frontend: "effect-ui" },
+      /tanstack-start/,
+    );
+    refuse({ runtime: ["node"], style: "plain", server: "hono", kind: "library" }, /kind "library"/);
+    refuse({ runtime: ["browser"], style: "plain", server: "hono" }, /server runtime/);
+    refuse({ runtime: [], style: "plain" }, /runtime/);
+    refuse({ runtime: ["universal", "node"], style: "plain" }, /universal/);
+    refuse({ runtime: ["workers"], style: "plain" }, /"cloudflare-workers"/);
+    refuse({ runtime: ["node"] }, /style/);
+    refuse({ runtime: ["node"], style: "plain", packages: { "../x": { runtime: ["node"] } } }, /packages\["\.\.\/x"\]/);
+    refuse({ runtime: ["node"], style: "plain", packages: { "apps/*": { runtime: ["node"] } } }, /folder/);
+    refuse(
+      { runtime: ["node"], style: "plain", packages: { "a/": { runtime: ["node"] }, "./a": { runtime: ["node"] } } },
+      /twice/,
+    );
+    refuse(
+      {
+        runtime: ["node"],
+        style: "plain",
+        packages: { "apps/web": { runtime: ["browser"], style: "plain", schema: "effect-schema" } },
+      },
+      /packages\["apps\/web"\]/,
+    );
+  });
+
+  it("rewrites a 0.2 layers config into the new keys in its error", () => {
+    expect(() =>
+      defineCodingKitConfig({ layers: ["node", "effect", "service"] } as unknown as CodingKitConfigOptions),
+    ).toThrow(/runtime: \["node"\], style: "effect", schema: "zod", server: "hono"/);
+    expect(() =>
+      defineCodingKitConfig({
+        layers: ["workers", "react", "tanstackStart", "webApp"],
+      } as unknown as CodingKitConfigOptions),
+    ).toThrow(/runtime: \["cloudflare-workers"\], style: "plain", framework: "tanstack-start"/);
+    expect(() =>
+      defineCodingKitConfig({ runtime: ["node"], style: "plain", scopes: [] } as unknown as CodingKitConfigOptions),
+    ).toThrow(/`scopes` became `packages`/);
+  });
+  it("suggests a 0.3 config that loads, for every 0.2 layers list", () => {
+    const names = ["node", "bun", "bunCompile", "workers", "browser", "react", "tanstackStart", "webApp", "effect"];
+    const roles = ["service", "library", "cli", "regexp"];
+    const lists: string[][] = [[]];
+    for (const name of [...names, ...roles]) {
+      for (const list of lists.slice()) if (list.length < 4) lists.push([...list, name]);
+    }
+    for (const layers of lists) {
+      let message = "";
+      try {
+        defineCodingKitConfig({ layers } as unknown as CodingKitConfigOptions);
+      } catch (error) {
+        message = error instanceof Error ? error.message : "";
+      }
+      const suggested = /Write (\{.*?\})\. /u.exec(message)?.[1];
+      expect(suggested, JSON.stringify(layers)).toBeDefined();
+      // oxlint-disable-next-line no-new-func -- reads back the config source the error itself wrote
+      const options = new Function(`return ${suggested ?? ""};`)() as CodingKitConfigOptions;
+      expect(() => defineCodingKitConfig(options), `${JSON.stringify(layers)} → ${suggested ?? ""}`).not.toThrow();
+    }
+  });
+});
+
+describe("packages", () => {
+  const config = defineCodingKitConfig({
+    runtime: ["cloudflare-workers"],
+    style: "effect",
+    schema: "zod",
+    packages: {
+      "apps/api": { runtime: ["bun"], server: "effect-server" },
+      "apps/web/": { runtime: ["browser"], frontend: "react" },
+      "./apps/web/src/legacy": { runtime: ["browser"], style: "plain" },
+      "packages/codes": { runtime: ["universal"], kind: "library" },
+    },
+  });
+
+  it("keeps root keys to files outside every package", () => {
+    // The Workers root turns console off for its own files only.
+    const rules = config.rules as Record<string, unknown>;
+    expect(rules["eslint/no-console"]).toBeUndefined();
+    expect(rules["coding-kit/structured-logs"]).toBe("error");
+
+    const root = config.overrides?.find((ov) => ov.files[0] === "**/*");
+    expect(root?.excludeFiles).toEqual(["apps/api/**", "apps/web/**", "packages/codes/**", "apps/web/src/legacy/**"]);
+    expect((root?.rules as Record<string, unknown>)["eslint/no-console"]).toBe("off");
+    expect((unit(config, "apps/web").rules as Record<string, unknown>)["eslint/no-console"]).not.toBe("off");
+  });
+
+  it("gives each file to its nearest package", () => {
+    expect(unit(config, "apps/web").excludeFiles).toEqual(["apps/web/src/legacy/**"]);
+    const order = (config.overrides ?? []).map((ov) => ov.files[0]);
+    expect(order.indexOf("apps/web/**")).toBeLessThan(order.indexOf("apps/web/src/legacy/**"));
+  });
+
+  it("inherits style and schema, and lets a package's own keys win", () => {
+    const api = importRule(unit(config, "apps/api").rules);
+    expect(banned(api, "zod")).toBe(true);
+    expect(banned(api, "effect", "Schema")).toBe(false);
+    expect(banned(api, "hono")).toBe(true);
+
+    const web = importRule(unit(config, "apps/web").rules);
+    expect(banned(web, "zod/mini")).toBe(false);
+    expect(banned(web, "effect", "Schema")).toBe(true);
+    expect(banned(web, "effect", "Effect")).toBe(false);
+    expect(banned(web, "effect/ui")).toBe(true);
+
+    const legacy = importRule(unit(config, "apps/web/src/legacy").rules);
+    expect(banned(legacy, "effect", "Effect")).toBe(true);
+
+    const codes = importRule(unit(config, "packages/codes").rules);
+    expect(banned(codes, "zod/mini")).toBe(false);
+    expect(banned(codes, "effect", "Effect")).toBe(false);
+  });
+
+  it("does not leak the root runtime's bans into a package", () => {
+    const root = config.overrides?.find((ov) => ov.files[0] === "**/*");
+    expect(banned(importRule(root?.rules), "@cloudflare/vitest-pool-workers")).toBe(true);
+    expect(banned(importRule(unit(config, "apps/web").rules), "@cloudflare/vitest-pool-workers")).toBe(false);
+  });
+  it("reads a package's own globs relative to its folder", () => {
+    const local = defineCodingKitConfig({
+      runtime: ["node"],
+      style: "plain",
+      packages: {
+        "apps/a": {
+          runtime: ["node"],
+          excludeFiles: ["src/generated/**"],
+          overrides: [
+            override({
+              files: ["src/**"],
+              rules: { "eslint/curly": "error" },
+              reason: "This package wants braces everywhere.",
+            }),
+            domainPurity({ files: ["src/domain/**"] }),
+          ],
+        },
+      },
+    });
+    const files = (local.overrides ?? []).map((ov) => ov.files.join(","));
+    expect(files).toContain("apps/a/src/**");
+    expect(files).not.toContain("src/**");
+    expect(unit(local, "apps/a").excludeFiles).toEqual(["apps/a/src/generated/**"]);
+    expect(JSON.stringify(local.rules?.["coding-kit/import-boundaries"])).toContain("apps/a/src/domain/**");
+    expect(JSON.stringify(local.rules?.["coding-kit/import-boundaries"])).not.toContain('"src/domain/**"');
+    expect(() =>
+      defineCodingKitConfig({
+        runtime: ["node"],
+        style: "plain",
+        packages: { "apps/a": { runtime: ["node"], excludeFiles: ["apps/a/src/**"] } },
+      }),
+    ).toThrow(/packages\["apps\/a"\]: "apps\/a\/src\/\*\*" already starts with the package folder/);
+  });
+
+  it("ignores a package's generated files in its own folder", () => {
+    const web = defineCodingKitConfig({
+      runtime: ["node"],
+      style: "plain",
+      packages: { "apps/web": { runtime: ["browser"], framework: "tanstack-start" } },
+    });
+    expect(web.ignorePatterns).toContain("apps/web/src/routeTree.gen.ts");
+    expect(web.ignorePatterns).not.toContain("src/routeTree.gen.ts");
+    expect(web.ignorePatterns).toContain("**/*.zod.gen.js");
+  });
+
+  it("lets a package's own style pick its default schema over the root's", () => {
+    const mixed = defineCodingKitConfig({
+      runtime: ["node"],
+      style: "effect",
+      schema: "effect-schema",
+      packages: { "apps/plain": { runtime: ["node"], style: "plain" } },
+    });
+    const plain = importRule(unit(mixed, "apps/plain").rules);
+    expect(banned(plain, "zod")).toBe(false);
+    expect(banned(plain, "effect", "Effect")).toBe(true);
+  });
+
+  it("refuses root rules that change a rule a package's stack sets", () => {
+    expect(() =>
+      defineCodingKitConfig({
+        runtime: ["node"],
+        style: "plain",
+        rules: { "coding-kit/no-sensitive-output": "off" },
+        packages: { "apps/web": { runtime: ["browser"] } },
+      }),
+    ).toThrow(/changes coding-kit\/no-sensitive-output, which the kit sets/);
+  });
+});
+
+describe("effect style", () => {
+  it("adds no backend rules to browser or standard-JavaScript code", () => {
+    for (const runtime of ["browser", "universal"] as const) {
+      const effect = defineCodingKitConfig({ runtime: [runtime], style: "effect" }).rules as Record<string, unknown>;
+      const plain = defineCodingKitConfig({ runtime: [runtime], style: "plain" }).rules as Record<string, unknown>;
+      for (const rule of [
+        "coding-kit/env-only-in-config",
+        "coding-kit/no-raw-sql-sinks",
+        "coding-kit/hono-security-and-rpc",
+      ]) {
+        expect(effect[rule], `${runtime} ${rule}`).toBe(plain[rule]);
+      }
+    }
+  });
+});
+
+describe("effectPluginConfig()", () => {
+  it("allows Effect's platform packages and HttpApi, and needs the Effect style", () => {
+    const plugin = effectPluginConfig({ runtime: ["node"], style: "effect", kind: "service" });
+    expect(plugin.allowedUnstableApis).toEqual([
+      "effect/http",
+      "effect/observability",
+      "effect/http-api",
+      "@effect/platform-node",
+      "@effect/platform-bun",
+      "@effect/platform-browser",
+    ]);
+    expect(plugin.diagnosticSeverity["floatingEffect"]).toBe("error");
+    expect(() => effectPluginConfig({ runtime: ["node"], style: "plain" })).toThrow(/style "effect"/);
+  });
+});

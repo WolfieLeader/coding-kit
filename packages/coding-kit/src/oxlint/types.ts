@@ -1,6 +1,7 @@
 import type { DummyRuleMap, ExternalPluginEntry, OxlintConfig, OxlintOverride } from "oxlint";
 
 import type { AttachedBoundaryPolicy, boundaryPolicySymbol, overrideReason } from "./reason.ts";
+import type { CodingKitSchema, CodingKitServer, CodingKitStack, CodingKitStyle } from "./stack.ts";
 
 export type BuiltinOxlintPlugin =
   | "eslint"
@@ -32,30 +33,16 @@ export type OxlintPluginKey =
   | "unicorn"
   | "vitest";
 
-export type CodingKitLayerName =
-  | "base"
-  | "node"
-  | "bun"
-  | "bunCompile"
-  | "workers"
-  | "browser"
-  | "react"
-  | "tanstackStart"
-  | "effect"
-  | "service"
-  | "webApp"
-  | "library"
-  | "cli"
-  | "regexp";
-
+/** The layers the kit's decision tables are keyed on. The stack keys in `stack.ts` resolve to these. */
 export type DecisionLayerName =
   | "base"
   | "node"
   | "bun"
   | "bun-compile"
-  | "workers"
+  | "cloudflare-workers"
   | "browser"
   | "react"
+  | "effect-ui"
   | "tanstack-start"
   | "effect"
   | "service"
@@ -126,32 +113,61 @@ export interface EffectLanguageServicePluginConfig {
 
 export interface EffectPluginConfigOptions {
   /**
-   * Unstable Effect 4 subdirs explicitly approved for this project (for example `effect/http`
-   * for `HttpClient`). Defaults to `["effect/http", "effect/observability"]` so experimental
-   * modules you do not use (such as `effect/ui` or `effect/sql`) remain gated.
+   * Unstable Effect 4 modules approved for this project. Defaults to `DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS`:
+   * `effect/http`, `effect/http-api`, `effect/observability` and the `@effect/platform-*` packages, so unstable
+   * modules a project did not choose (such as `effect/sql`) stay flagged.
    */
   readonly allowedUnstableApis?: readonly string[];
 }
 
 export interface BanSpec {
+  /** A module; a trailing `*` bans every specifier that starts with the rest (`effect/Schema*`, `fp-ts/*`). */
   readonly import?: string;
   readonly names?: readonly string[];
   readonly global?: string;
   readonly property?: string;
   readonly use: string;
   readonly why: string;
+  /** Only when one of these layers is on. */
+  readonly layers?: readonly DecisionLayerName[];
 }
 
-export interface PickSpec {
+/** An import that means a choice was made: a module, a `*` prefix, or some of a module's names. */
+export interface ImportTarget {
+  readonly import: string;
+  readonly names?: readonly string[];
+}
+
+export interface ChoiceSpec {
+  readonly use: string;
+  readonly why: string;
+  /** What importing this choice looks like; banned when a package picks another choice. */
+  readonly imports?: readonly ImportTarget[];
+  /** Bans that apply while this choice is picked. */
+  readonly bans?: readonly BanSpec[];
+}
+
+interface PickBase {
   readonly id: string;
   readonly job: string;
+  /** The answer when the pick has no choices, or when its stack key is not set. */
   readonly use: string;
   readonly why: string;
   readonly open?: boolean;
   readonly layers?: readonly DecisionLayerName[];
   readonly packages?: readonly string[];
+  /** Banned whatever the choice, with the picked choice's message. */
   readonly imports?: readonly string[];
 }
+
+/** A job the kit answers once, or once per value of the stack key named by `choose`: one row per value. */
+export type PickSpec = PickBase &
+  (
+    | { readonly choose?: undefined; readonly choices?: undefined }
+    | { readonly choose: "style"; readonly choices: Readonly<Record<CodingKitStyle, ChoiceSpec>> }
+    | { readonly choose: "schema"; readonly choices: Readonly<Record<CodingKitSchema, ChoiceSpec>> }
+    | { readonly choose: "server"; readonly choices: Readonly<Record<CodingKitServer, ChoiceSpec>> }
+  );
 
 export interface LayerSpec {
   readonly layer: DecisionLayerName;
@@ -174,10 +190,9 @@ export interface ReasonedOverride extends OxlintOverride {
   readonly [boundaryPolicySymbol]?: AttachedBoundaryPolicy;
 }
 
-export interface CodingKitScope {
-  readonly files: readonly string[];
+/** One folder of a monorepo, keyed by its path in `packages`. Inherits the root's `style` and `schema`. */
+export interface CodingKitPackage extends CodingKitStack {
   readonly excludeFiles?: readonly string[];
-  readonly layers: readonly (CodingKitLayerName | DecisionLayerName)[];
   readonly rules?: DummyRuleMap;
   readonly overrides?: readonly ReasonedOverride[];
 }
@@ -199,9 +214,14 @@ export interface CodingKitExceptionRecord {
   readonly reason: string;
 }
 
-export interface CodingKitConfigOptions {
-  readonly layers?: readonly (CodingKitLayerName | DecisionLayerName | OxlintConfig)[];
-  readonly scopes?: readonly CodingKitScope[];
+export interface CodingKitConfigOptions extends CodingKitStack {
+  /** How the code is written: `"plain"` or `"effect"` (Effect 4, the kit's recommended style). Packages inherit it. */
+  readonly style: CodingKitStyle;
+  /**
+   * Folders of a monorepo, each with its own keys. Every file belongs to its nearest package; the root's keys
+   * cover only files outside every package.
+   */
+  readonly packages?: Readonly<Record<string, CodingKitPackage>>;
   readonly paths?: CodingKitPaths;
   readonly overrides?: readonly ReasonedOverride[];
   readonly ignorePatterns?: readonly string[];
