@@ -1,6 +1,6 @@
 # Recommended Stack Setups
 
-Copy-and-adapt golden-path starters matching [`packages/coding-kit/STACK.md`](../../packages/coding-kit/STACK.md) and [`go/STACK.md`](../../go/STACK.md).
+Copy-and-adapt golden-path starters matching [`typescript/coding-kit/STACK.md`](../../typescript/coding-kit/STACK.md) and [`go/STACK.md`](../../go/STACK.md).
 
 Every TypeScript file here compiles cleanly under strict TypeScript 7 (`tsrs --noEmit`) with zero hidden assumptions.
 

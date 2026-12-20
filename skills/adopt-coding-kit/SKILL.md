@@ -54,7 +54,7 @@ Choose either the composable npm package (recommended for full stacks and monore
 When a repository already has its own linter config and only wants specific custom rules:
 
 1. Prefer registering `"coding-kit/plugin"` directly in `jsPlugins` and enabling individual `coding-kit/<rule>` entries (including any rule in `OPT_IN_KIT_RULES`).
-2. If you vendor rules into a local directory (for example `tools/oxlint-rules/`), copy both the chosen files from `packages/coding-kit/src/plugin/rules/` and the shared `packages/coding-kit/src/plugin/ast.ts` helper, and add a positive + negative fixture test for each vendored rule.
+2. If you vendor rules into a local directory (for example `tools/oxlint-rules/`), copy both the chosen files from `typescript/coding-kit/src/plugin/rules/` and the shared `typescript/coding-kit/src/plugin/ast.ts` helper, and add a positive + negative fixture test for each vendored rule.
 
 ### Incremental rollout in legacy TypeScript repos
 

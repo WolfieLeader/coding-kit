@@ -15,7 +15,7 @@ Strongest layer first. Native tooling. Zero monolithic wrappers.</p>
 </p>
 
 <p align="center">
-  <a href="./packages/coding-kit/README.md"><img alt="TypeScript" src="https://img.shields.io/badge/typescript-2563EB?style=for-the-badge&logoColor=white"></a>
+  <a href="./typescript/coding-kit/README.md"><img alt="TypeScript" src="https://img.shields.io/badge/typescript-2563EB?style=for-the-badge&logoColor=white"></a>
   <a href="./go/README.md"><img alt="Go" src="https://img.shields.io/badge/go-00ADD8?style=for-the-badge&logoColor=white"></a>
   <a href="./kits/sql/README.md"><img alt="SQL" src="https://img.shields.io/badge/sql-336791?style=for-the-badge&logoColor=white"></a>
   <a href="./kits/github-actions/README.md"><img alt="Actions" src="https://img.shields.io/badge/github--actions-2088FF?style=for-the-badge&logoColor=white"></a>
@@ -35,7 +35,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 
 | Kit | Stack | What it ships | Get it |
 | --- | --- | --- | --- |
-| [**TypeScript, HTML & CSS**](./packages/coding-kit/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 843 decided Oxlint rules, 86 custom Oxlint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
+| [**TypeScript, HTML & CSS**](./typescript/coding-kit/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 843 decided Oxlint rules, 86 custom Oxlint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
 | [**Go**](./go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [`kit-vet`](./go/vet/README.md) with 24 `go/analysis` passes (22 custom Go analyzers, 2 upstream); route and architecture test templates | Go module `kit-vet`, plus a copied profile |
 | [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, migration immutability check, database invariant templates (`utc`, `roles`, `query-plans`) | Copy |
 | [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, `zizmor.yml`, cross-workflow pin-parity check | Copy |
@@ -79,7 +79,7 @@ export default defineCodingKitConfig({
 }
 ```
 
-Run Effect type-aware diagnostics with `pnpm exec effect-tsgo tsrs --noEmit` (or plain `pnpm exec tsrs --noEmit` without Effect). [Package docs](./packages/coding-kit/README.md) · [Recommended stack](./packages/coding-kit/STACK.md)
+Run Effect type-aware diagnostics with `pnpm exec effect-tsgo tsrs --noEmit` (or plain `pnpm exec tsrs --noEmit` without Effect). [Package docs](./typescript/coding-kit/README.md) · [Recommended stack](./typescript/coding-kit/STACK.md)
 
 ### Go
 
@@ -116,7 +116,7 @@ Each released artifact has its own tag, changelog and workflow. The workflow ref
 
 | Artifact | Tag | Published to | Changelog |
 | --- | --- | --- | --- |
-| `coding-kit` (npm) | `vX.Y.Z` | npm, with provenance ([`publish.yml`](./.github/workflows/publish.yml)) | [CHANGELOG.md](./packages/coding-kit/CHANGELOG.md) |
+| `coding-kit` (npm) | `vX.Y.Z` | npm, with provenance ([`publish.yml`](./.github/workflows/publish.yml)) | [CHANGELOG.md](./typescript/coding-kit/CHANGELOG.md) |
 | `kit-vet` (Go module) | `go/vet/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./go/vet/CHANGELOG.md) |
 
 The copy-and-adapt kits, templates and skills ship no package: copy them from a tagged commit. Python and Rust kits will release the same way, to PyPI and crates.io.

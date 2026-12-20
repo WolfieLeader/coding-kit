@@ -21,9 +21,9 @@
     "moduleResolution": "nodenext",
     "rewriteRelativeImportExtensions": true,
     "types": ["node"],
-    "typeRoots": ["./node_modules/@types", "../../packages/coding-kit/node_modules/@types"],
+    "typeRoots": ["./node_modules/@types", "../../typescript/coding-kit/node_modules/@types"],
     "paths": {
-      "vitest": ["../../packages/coding-kit/node_modules/vitest/dist/index.d.ts"]
+      "vitest": ["../../typescript/coding-kit/node_modules/vitest/dist/index.d.ts"]
     }
   },
   "include": [

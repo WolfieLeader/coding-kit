@@ -227,7 +227,7 @@ if (existsSync("scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|scri
     },
     {
       name: "skills & agents unit tests",
-      program: "./packages/coding-kit/node_modules/.bin/vitest",
+      program: "./typescript/coding-kit/node_modules/.bin/vitest",
       args: ["run", "--exclude", ".claude/**", "--exclude", ".local/**", "scripts/check-skills.test.ts"],
     },
   );
@@ -235,11 +235,11 @@ if (existsSync("scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|scri
 
 if (
   existsSync("scripts/release-notes.ts") &&
-  matches(/^(?:scripts\/release-notes(?:\.test)?\.ts$|packages\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|go\/vet\/CHANGELOG\.md$)/)
+  matches(/^(?:scripts\/release-notes(?:\.test)?\.ts$|typescript\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|go\/vet\/CHANGELOG\.md$)/)
 ) {
   steps.push({
     name: "release notes unit tests",
-    program: "./packages/coding-kit/node_modules/.bin/vitest",
+    program: "./typescript/coding-kit/node_modules/.bin/vitest",
     args: ["run", "--exclude", ".claude/**", "--exclude", ".local/**", "scripts/release-notes.test.ts"],
   });
 }
@@ -258,7 +258,7 @@ if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts
     },
     {
       name: "templates tests",
-      program: "./packages/coding-kit/node_modules/.bin/vitest",
+      program: "./typescript/coding-kit/node_modules/.bin/vitest",
       args: [
         "run",
         "--exclude",
@@ -307,11 +307,11 @@ if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts
   );
 }
 
-if (existsSync("packages/coding-kit/package.json") && matches(/^(?:packages\/coding-kit\/package\.json$|templates\/verify\/check-peer-ranges\.ts$)/)) {
+if (existsSync("typescript/coding-kit/package.json") && matches(/^(?:typescript\/coding-kit\/package\.json$|templates\/verify\/check-peer-ranges\.ts$)/)) {
   steps.push({
     name: "coding-kit peer ranges",
     program: "node",
-    args: ["templates/verify/check-peer-ranges.ts", "packages/coding-kit/package.json"],
+    args: ["templates/verify/check-peer-ranges.ts", "typescript/coding-kit/package.json"],
   });
 }
 
@@ -323,7 +323,7 @@ if (matches(/^(?:tools\/|go\/decisions\.yaml$)/)) {
   });
 }
 
-if (existsSync("packages/coding-kit/package.json") && matches(/^(?:packages\/|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|scripts\/check-effective-config\.ts$)/)) {
+if (existsSync("typescript/coding-kit/package.json") && matches(/^(?:packages\/|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|scripts\/check-effective-config\.ts$)/)) {
   steps.push(
     {
       name: "coding-kit package check",
@@ -333,7 +333,7 @@ if (existsSync("packages/coding-kit/package.json") && matches(/^(?:packages\/|pa
     {
       name: "coding-kit effective config",
       program: "node",
-      args: ["scripts/check-effective-config.ts", "packages/coding-kit/oxlint.config.ts", "./src/plugin/index.ts"],
+      args: ["scripts/check-effective-config.ts", "typescript/coding-kit/oxlint.config.ts", "./src/plugin/index.ts"],
     },
     {
       name: "coding-kit package test",

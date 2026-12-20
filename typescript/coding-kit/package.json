@@ -18,9 +18,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/WolfieLeader/coding-kit.git",
-    "directory": "packages/coding-kit"
+    "directory": "typescript/coding-kit"
   },
-  "homepage": "https://github.com/WolfieLeader/coding-kit/tree/main/packages/coding-kit#readme",
+  "homepage": "https://github.com/WolfieLeader/coding-kit/tree/main/typescript/coding-kit#readme",
   "bugs": {
     "url": "https://github.com/WolfieLeader/coding-kit/issues"
   },

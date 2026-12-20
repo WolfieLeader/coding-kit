@@ -6,15 +6,15 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
-import { checkEffectiveConfig } from "../packages/coding-kit/src/oxlint/effective-config.ts";
+import { checkEffectiveConfig } from "../typescript/coding-kit/src/oxlint/effective-config.ts";
 
-const configArg = process.argv[2] ?? "packages/coding-kit/oxlint.config.ts";
+const configArg = process.argv[2] ?? "typescript/coding-kit/oxlint.config.ts";
 const configPath = resolve(configArg);
-const oxlintBin = resolve("packages/coding-kit/node_modules/.bin/oxlint");
+const oxlintBin = resolve("typescript/coding-kit/node_modules/.bin/oxlint");
 const expectedPlugin = process.argv[3] ?? "./src/plugin/index.ts";
 
 const res = spawnSync(oxlintBin, ["--print-config", "-c", configPath], {
-  cwd: resolve("packages/coding-kit"),
+  cwd: resolve("typescript/coding-kit"),
   encoding: "utf8",
 });
 
