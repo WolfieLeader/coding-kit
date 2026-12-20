@@ -36,6 +36,10 @@ How open-source TypeScript projects and companies type-check, lint, format and t
 | [layers.md](layers.md) | Node 26, Cloudflare Workers, React 19, Effect 4.2 and Zod 4.6, each with the lint rules and checks that exist for it. |
 | [data-and-validation.md](data-and-validation.md) | Drizzle, Kysely and Prisma 7; Zod, Valibot, ArkType and Effect Schema. |
 | [effect-stack.md](effect-stack.md) | Effect 4.2.1 module by module with its stability, the platform package for each runtime, `HttpClient` defaults, Effect's HTTP server against Hono 5 (run on Node, Bun and `workerd`), `effect/ui`, and monorepo constraints. Dated 2026-12-20. |
+| [effect-ui-and-server.md](effect-ui-and-server.md) | `effect/ui` SSR, hydration, escaping and resource lifetimes; Effect's HTTP server errors, logs, body limits, shutdown and client timeouts (probed on Node 26); Effect on each runtime; Effect advisories. Dated 2026-12-20. |
+| [schema-libraries.md](schema-libraries.md) | Valibot, ArkType and TypeBox beyond the trial in data-and-validation.md: cadence, package names, unknown keys, coercion, error contents, eval and precompile, extra speed and bundle rows, framework adapters, maintainer quotes. Dated 2026-12-20. |
+| [nextjs.md](nextjs.md) | Next.js 16.5: versions and support, what changed in 16, runtimes, the server and client boundary in Next's words, 73 advisories from 2025 and 2026, and the ESLint and Oxlint Next rules. Dated 2026-12-20. |
+| [astro.md](astro.md) | Astro 7.5: versions and support, what changed in 6 and 7, islands, zod-only Actions and collections, `astro:env`, runtimes, Oxlint on `.astro` files (run), TypeScript 7 support, and 43 advisories from 2025 and 2026. Dated 2026-12-20. |
 
 ## Method
 
