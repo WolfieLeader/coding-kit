@@ -46,7 +46,7 @@ describe("stack keys", () => {
     const runtimes = [["node"], ["cloudflare-workers"], ["browser"], ["universal"], ["bun-compile"]] as const;
     const styles = ["plain", "effect"] as const;
     const frontends = [undefined, "react", "effect-ui"] as const;
-    const frameworks = [undefined, "tanstack-start"] as const;
+    const frameworks = [undefined, "tanstack-start", "nextjs"] as const;
     const servers = [undefined, "hono", "effect-server"] as const;
     const schemas = [undefined, "zod", "effect-schema", "valibot", "arktype", "typebox", "none"] as const;
     const kinds = [undefined, "service", "library", "cli"] as const;
@@ -219,6 +219,10 @@ describe("stack keys", () => {
     refuse(
       { runtime: ["browser"], style: "plain", framework: "tanstack-start", frontend: "effect-ui" },
       /tanstack-start/,
+    );
+    refuse(
+      { runtime: ["node", "browser"], style: "plain", framework: "nextjs", frontend: "effect-ui" },
+      /framework "nextjs" renders React/,
     );
     refuse({ runtime: ["node"], style: "plain", server: "hono", kind: "library" }, /kind "library"/);
     refuse({ runtime: ["browser"], style: "plain", server: "hono" }, /server runtime/);

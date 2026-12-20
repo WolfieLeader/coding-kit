@@ -470,6 +470,61 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(importsJson).toContain('"name":"sanitize-html"');
   });
 
+  it("composes a Next.js app with the App Router picks, Next's lint rules and the Server Action checks", () => {
+    const config = defineCodingKitConfig({ runtime: ["node", "browser"], style: "plain", framework: "nextjs" });
+    const rules = config.rules as Record<string, unknown>;
+
+    expect(config.plugins).toContain("nextjs");
+    expect(config.plugins).toContain("react");
+    expect(config.ignorePatterns).toContain("next-env.d.ts");
+    expect(config.ignorePatterns).not.toContain("src/routeTree.gen.ts");
+    expect(rules["nextjs/no-async-client-component"]).toBe("error");
+    expect(rules["nextjs/inline-script-id"]).toBe("error");
+    expect(rules["nextjs/no-img-element"]).toBeUndefined();
+    expect(rules["coding-kit/throw-route-answers"]).toBe("error");
+    expect(rules["coding-kit/server-action-unknown-input"]).toBe("error");
+    expect(rules["coding-kit/no-public-env-secret"]).toBe("error");
+    expect(rules["coding-kit/react-effect-discipline"]).toBe("error");
+    expect(rules["coding-kit/env-only-in-config"]).toBe("error");
+    // TanStack Start's own checks stay with TanStack Start.
+    expect(rules["coding-kit/tanstack-start-server-fn-validator"]).toBeUndefined();
+    expect(rules["coding-kit/create-route-property-order"]).toBeUndefined();
+
+    const testOverride = config.overrides?.find((o) =>
+      o.files.includes("**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"),
+    );
+    expect(testOverride?.rules?.["coding-kit/server-action-unknown-input"]).toBe("off");
+
+    const importRule = rules["eslint/no-restricted-imports"] as [
+      string,
+      { paths: { name: string; importNames?: string[]; message: string }[] },
+    ];
+    const message = (name: string): string | undefined =>
+      importRule[1].paths.find((p) => p.name === name && p.importNames === undefined)?.message;
+    for (const pagesRouter of [
+      "next/router",
+      "next/head",
+      "next/document",
+      "next/app",
+      "react-router",
+      "react-helmet",
+    ]) {
+      expect(message(pagesRouter), pagesRouter).toBeDefined();
+    }
+    expect(message("next/navigation")).toBeUndefined();
+    expect(message("next/legacy/image")).toContain("`next/image`");
+    expect(message("webpack")).toContain("Turbopack");
+    expect(message("swr")).toBeDefined();
+
+    // A TanStack Start app keeps TanStack's router, so Next's bans stay out.
+    const start = JSON.stringify(
+      defineCodingKitConfig({ runtime: ["browser"], style: "plain", framework: "tanstack-start" }).rules?.[
+        "eslint/no-restricted-imports"
+      ],
+    );
+    expect(start).not.toContain('"name":"next/router"');
+  });
+
   it("skips the files coding-kit zod-prebuild and effect-prebuild write in lint and format", () => {
     for (const pattern of ["**/*.zod.gen.js", "**/*.zod.gen.d.ts", "**/*.effect.gen.js", "**/*.effect.gen.d.ts"]) {
       expect(base.ignorePatterns).toContain(pattern);
@@ -783,6 +838,7 @@ describe("src/tsconfig presets", () => {
     "browser.json",
     "react.json",
     "tanstack-start.json",
+    "nextjs.json",
     "library.json",
   ];
 

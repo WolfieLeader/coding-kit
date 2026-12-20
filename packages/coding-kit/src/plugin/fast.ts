@@ -113,7 +113,8 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "encrypt",
     ]),
   "require-secure-cookie-flags": (text) => hasAnyOrUnicodeEscape(text, ["cookie", "Cookie", "COOKIE"]),
-  "throw-route-answers": (text) => hasAnyOrUnicodeEscape(text, ["redirect", "notFound"]),
+  "throw-route-answers": (text) =>
+    hasAnyOrUnicodeEscape(text, ["redirect", "Redirect", "notFound", "forbidden", "unauthorized"]),
   "use-tanstack-query-stable-client": (text) => hasAnyOrUnicodeEscape(text, ["QueryClient"]),
   "no-tanstack-query-void-query-fn": (text) =>
     hasAnyOrUnicodeEscape(text, [
@@ -126,6 +127,8 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "create-route-property-order": (text) =>
     hasAnyOrUnicodeEscape(text, ["createFileRoute", "createRootRoute", "createLazyFileRoute", "createLazyRoute"]),
   "tanstack-start-server-fn-validator": (text) => hasAnyOrUnicodeEscape(text, ["createServerFn"]),
+  "server-action-unknown-input": (text) => hasAnyOrUnicodeEscape(text, ["use server"]),
+  "no-public-env-secret": (text) => hasAnyOrUnicodeEscape(text, ["PUBLIC_", "VITE_"]),
   "hono-security-and-rpc": (text) => hasAnyOrUnicodeEscape(text, ["hono", "cors", "onError"]),
   "effect-server-security": (text) => hasAnyOrUnicodeEscape(text, ["cors", "toWebHandler", "BunHttpServer"]),
   "effect-ui-security": (text) => hasAnyOrUnicodeEscape(text, ["effect/ui"]),

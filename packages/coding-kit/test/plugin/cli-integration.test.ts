@@ -96,7 +96,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 82 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 84 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
@@ -133,6 +133,8 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'export const hiddenChar = "a\u200Bb";',
         "export let leakedCounter = 0;",
         "export const envVal = process.env.SECRET_KEY;",
+        "export const publicSecret = process.env.NEXT_PUBLIC_API_SECRET;",
+        'async function inlineAction(id: string) { "use server"; return id; }',
         "export const badRe = new RegExp(envVal);",
         'export const badJson = JSON.parse("{}") as { ok: boolean };',
         "export function isWidget(x: unknown): x is { id: string } { return Boolean(x); }",
@@ -192,7 +194,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  logger.info({ accessToken: url });",
         "  try { helper(); } catch {}",
         "  useEffect(() => { setFullName(url); }, [url]);",
-        "  void (Pool, pgTable, relations, ServiceMap, handle, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp, lookupChain, Html);",
+        "  void (Pool, pgTable, relations, ServiceMap, handle, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp, lookupChain, Html, inlineAction);",
         '  return <div id="fixed-panel" className="transition-all bg-red-500 w-[347px]" style={{ color: "red" }}>{users.length && <img src={url} alt="x" />}<button disabled={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /></div>;',
         "}",
         "",
@@ -213,7 +215,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 82 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 84 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -280,7 +282,10 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  return <div id={panelId} className="transition-colors bg-surface w-[var(--w)]" style={{ "--x": "1" }}><button aria-busy={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1" /></div>;',
         "}",
         "",
+        'async function saveAction(formData: FormData) { "use server"; return formData.get("id"); }',
+        "",
         "void runClean;",
+        "void saveAction;",
         "",
       ].join("\n"),
       "utf8",

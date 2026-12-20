@@ -2,10 +2,6 @@ import type { AllOxlintDecisions, PendingPluginDecision } from "./types.ts";
 
 export const pendingOxlintPlugins: readonly PendingPluginDecision[] = [
   {
-    plugin: "nextjs",
-    why: "The Next.js layer decides it, and is planned for the second slice.",
-  },
-  {
     plugin: "vue",
     why: "The Vue layer decides it, and is planned for the second slice.",
   },
@@ -1321,6 +1317,80 @@ export const oxlintDecisions: AllOxlintDecisions = {
       why: "A positive tabIndex moves the element ahead of the page's order, so keyboard focus jumps around the page (WCAG 2.4.3).",
       source:
         "https://github.com/oxc-project/oxc/blob/oxlint_v1.98.0/crates/oxc_linter/src/rules/jsx_a11y/tabindex_no_positive.rs",
+    },
+  },
+  nextjs: {
+    "google-font-display": {
+      off: "A speed hint for a hand-written Google Fonts `<link>`; `next/font` self-hosts fonts, and a missing `display` value is not a bug.",
+    },
+    "google-font-preconnect": {
+      off: "A speed hint for a hand-written Google Fonts `<link>`; `next/font` self-hosts fonts, so there is no origin to preconnect to.",
+    },
+    "inline-script-id": {
+      on: ["nextjs"],
+      why: 'Next\'s scripts guide: "An `id` property must be assigned for inline scripts in order for Next.js to track and optimize the script."',
+      source:
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.98.0/crates/oxc_linter/src/rules/nextjs/inline_script_id.rs",
+    },
+    "next-script-for-ga": {
+      off: "A speed hint to load Google Analytics through `next/script` or `@next/third-parties`; an inline tag still records the visit.",
+    },
+    "no-assign-module-variable": {
+      on: ["nextjs"],
+      why: "Next's bundlers reserve `module`; Next's message says assigning it is highly likely to cause errors, and renaming the variable is always safe. `eslint-config-next` sets it to error.",
+      source:
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.98.0/crates/oxc_linter/src/rules/nextjs/no_assign_module_variable.rs",
+    },
+    "no-async-client-component": {
+      on: ["nextjs"],
+      why: 'React does not support async Client Components, so Next\'s message says an `async` component in a `"use client"` file "will cause an error"; TypeScript accepts it.',
+      source:
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.98.0/crates/oxc_linter/src/rules/nextjs/no_async_client_component.rs",
+    },
+    "no-before-interactive-script-outside-document": {
+      off: "Pages Router only: the App Router places `beforeInteractive` scripts in the root layout, and the `nextjs-router` pick bans `next/document`.",
+    },
+    "no-css-tags": {
+      off: 'A speed hint against `<link rel="stylesheet">`; the stylesheet still applies.',
+    },
+    "no-document-import-in-page": {
+      off: "Pages Router only (`pages/_document`); the `nextjs-router` pick bans `next/document` everywhere.",
+    },
+    "no-duplicate-head": {
+      off: "Pages Router only (`pages/_document`); the `nextjs-router` pick bans `next/document`.",
+    },
+    "no-head-element": {
+      off: "Pages Router only: it checks `pages/`, and the App Router's root layout writes `<head>` on purpose.",
+    },
+    "no-head-import-in-document": {
+      off: "Pages Router only (`pages/_document`); the `nextjs-head` pick bans `next/head`.",
+    },
+    "no-html-link-for-pages": {
+      off: "Pages Router only: it reads the `pages/` folder, and an `<a>` to an internal page still navigates, with a full load.",
+    },
+    "no-img-element": {
+      off: "A speed hint for `next/image`; `<img>` is right for SVGs, static exports and images the optimizer does not serve, and `coding-kit/require-image-dimensions` keeps the layout-shift check.",
+    },
+    "no-page-custom-font": {
+      off: "Pages Router only (`pages/_document`), and a speed hint; `next/font` loads fonts in the App Router.",
+    },
+    "no-script-component-in-head": {
+      off: "Pages Router only: it needs `next/head`, which the `nextjs-head` pick bans.",
+    },
+    "no-styled-jsx-in-document": {
+      off: "Pages Router only (`pages/_document`); the `nextjs-router` pick bans `next/document`.",
+    },
+    "no-sync-scripts": {
+      off: "A speed hint: a script without `async` or `defer` blocks rendering but runs correctly, and some (consent managers) must run before the page.",
+    },
+    "no-title-in-document-head": {
+      off: "Pages Router only: it needs `Head` from `next/document`, which the `nextjs-router` pick bans.",
+    },
+    "no-typos": {
+      off: "Pages Router only: it checks the names of `getStaticProps`, `getStaticPaths` and `getServerSideProps` exports under `pages/`, which the App Router does not call.",
+    },
+    "no-unwanted-polyfillio": {
+      off: "It reports a Polyfill.io feature that Next already ships, a duplicate download, not the compromised domain itself.",
     },
   },
   node: {

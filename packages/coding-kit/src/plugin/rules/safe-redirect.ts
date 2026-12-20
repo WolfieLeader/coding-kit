@@ -15,6 +15,9 @@ import {
 } from "../ast.ts";
 
 const TANSTACK_ROUTER_PACKAGES = new Set(["@tanstack/react-router", "@tanstack/router-core"]);
+// next/navigation's `redirect` and `permanentRedirect` take the target URL first, and accept absolute URLs.
+const NEXT_NAVIGATION_PACKAGES = new Set(["next/navigation"]);
+const NEXT_REDIRECTS = new Set(["redirect", "permanentRedirect"]);
 const REDIRECT_RECEIVERS = new Set(["Response", "NextResponse", "c", "ctx", "context", "res", "response", "reply"]);
 const HEADER_RECEIVER_NAME =
   /^(?:headers?|hdrs?|resHeaders?|responseHeaders?|replyHeaders?|outHeaders?|initHeaders?)$/i;
@@ -198,16 +201,20 @@ export const safeRedirect: RuleModule = {
     const options = (context.options?.[0] ?? {}) as SafeRedirectOptions;
     const allowBuilders = new Set<string>(options.allow ?? []);
     const routerTracker = createModuleImportTracker(TANSTACK_ROUTER_PACKAGES);
+    const nextTracker = createModuleImportTracker(NEXT_NAVIGATION_PACKAGES);
 
     return {
       ImportDeclaration(node) {
         routerTracker.onImportDeclaration(node);
+        nextTracker.onImportDeclaration(node);
       },
       TSImportEqualsDeclaration(node) {
         routerTracker.onImportEqualsDeclaration(node);
+        nextTracker.onImportEqualsDeclaration(node);
       },
       VariableDeclarator(node) {
         routerTracker.onVariableDeclarator(node);
+        nextTracker.onVariableDeclarator(node);
       },
       ObjectExpression(node) {
         if (!isHeadersObjectContext(node)) return;
@@ -250,6 +257,14 @@ export const safeRedirect: RuleModule = {
             if (hrefVal !== undefined && !isSafeRedirectTarget(hrefVal, allowBuilders, context)) {
               context.report({ node: hrefVal, messageId: "unsafeRedirect" });
             }
+          }
+          return;
+        }
+
+        const nextName = nextTracker.resolveCallName(node.callee, context);
+        if (nextName !== undefined) {
+          if (NEXT_REDIRECTS.has(nextName) && !isSafeRedirectTarget(args[0], allowBuilders, context)) {
+            context.report({ node: args[0] ?? node, messageId: "unsafeRedirect" });
           }
           return;
         }

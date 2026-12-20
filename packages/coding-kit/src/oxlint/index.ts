@@ -220,9 +220,14 @@ const KIT_TANSTACK_START_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/create-route-property-order",
   "coding-kit/tanstack-start-server-fn-validator",
 ];
+const KIT_NEXTJS_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/throw-route-answers",
+  "coding-kit/server-action-unknown-input",
+];
 const KIT_WEBAPP_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/design-system-footguns",
   "coding-kit/require-image-dimensions",
+  "coding-kit/no-public-env-secret",
 ];
 const KIT_BROWSER_PROD_ONLY_RULES: readonly string[] = ["coding-kit/no-dynamic-member-write"];
 const KIT_EFFECT_UI_PROD_ONLY_RULES: readonly string[] = ["coding-kit/effect-ui-security"];
@@ -270,6 +275,7 @@ const PLUGIN_KEY_TO_NAME: Readonly<Record<OxlintPluginKey, BuiltinOxlintPlugin>>
   jest: "jest",
   jsdoc: "jsdoc",
   jsx_a11y: "jsx-a11y",
+  nextjs: "nextjs",
   node: "node",
   oxc: "oxc",
   promise: "promise",
@@ -294,6 +300,7 @@ const OXLINT_PLUGIN_KEYS: readonly OxlintPluginKey[] = [
   "jest",
   "jsdoc",
   "jsx_a11y",
+  "nextjs",
   "node",
   "oxc",
   "promise",
@@ -560,6 +567,14 @@ function addKitRulesForLayers(
         ],
       },
     ];
+  }
+
+  if (layers.has("nextjs")) {
+    usesKit = true;
+    for (const name of KIT_NEXTJS_PROD_ONLY_RULES) {
+      rules[name] = "error";
+      prodOnlyRules.add(name);
+    }
   }
 
   if (layers.has("effect-ui")) {
