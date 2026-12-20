@@ -247,8 +247,8 @@ export const picks: readonly PickSpec[] = [
     choose: "style",
     choices: {
       effect: {
-        use: "Effect `HttpClient` (`effect/http`) or built-in `fetch` with `AbortSignal.timeout`",
-        why: "Effect `HttpClient` and global `fetch` with `AbortSignal.timeout` work across Node 26, Bun, Workers and browsers without third-party wrappers or supply-chain exposure (axios had MAL-2026-2307).",
+        use: "Effect `HttpClient` (`effect/http`), bounded once with `HttpClient.timeout` in the Layer that provides it, or built-in `fetch` with `AbortSignal.timeout`",
+        why: "Effect `HttpClient` and global `fetch` with `AbortSignal.timeout` work across Node 26, Bun, Workers and browsers without third-party wrappers or supply-chain exposure (axios had MAL-2026-2307). The bound has to be set: `FetchHttpClient` adds no timeout, and `NodeHttpClient`'s undici client waits up to an hour for response headers.",
       },
       plain: {
         use: "built-in `fetch` with `AbortSignal.timeout`",
