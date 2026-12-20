@@ -62,7 +62,7 @@ The practices that Bun 1.5.0's own docs and lint rules state: compiling ahead of
 
 ## Libraries in compiled code
 
-- zod 4 generates its hot path with `new Function`, which an executable interprets: "Call `z.config({ jitless: true })` before you create a schema" ([compatibility.mdx:315-319](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/compatibility.mdx#L315-L319)).
+- zod 4 generates its hot path with `new Function`, which an executable interprets: "Call `z.config({ jitless: true })` before you create a schema" ([compatibility.mdx:315-319](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/compatibility.mdx#L315-L319)). In the trial, `jitless` made validation about 11% faster, and a parser written to a source file at build time made it 15x faster ([aot-trial.md](aot-trial.md#zod)).
 - Tracers that patch modules as they load, like OpenTelemetry's, "Instrument nothing" ([compatibility.mdx:356](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/compatibility.mdx#L356)).
 - `"sideEffects": false` is followed, for your own `package.json` too. `--ignore-dce-annotations` restores a package that does work on load ([compatibility.mdx:376-386](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/compatibility.mdx#L376-L386)).
 - Library authors: an `"aot"` condition in `exports` lets `bun compile` use the typed `index.aot.ts` that `bun build --dts` writes (the post; [libraries.mdx:66](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/libraries.mdx#L66)).
