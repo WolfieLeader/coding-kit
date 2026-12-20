@@ -3,8 +3,9 @@
 // Important operational defaults (see atlases/picks/data-and-infra.md):
 // 1. `drizzle-orm/postgres` defaults to `ssl: false` and `idleTimeoutMillis: 0` (never evict).
 //    Always set both explicitly so production enforces TLS and releases idle connections.
-// 2. On Cloudflare Workers with Hyperdrive: Hyperdrive recommends `pg` (`node-postgres`)
-//    created per request rather than a long-lived global pool.
+//    An explicit `ssl` also overrides the URL's `sslmode`, where `require` skips the certificate check.
+// 2. The field is `url` (drizzle-orm 1.0.0-rc.6 `PoolConfig`); an unknown `connectionString` key is ignored.
+// 3. On Cloudflare Workers, create the client per request: a socket made at module scope serves one request.
 
 export interface PgPoolOptions {
   readonly connectionString: string;
@@ -16,7 +17,7 @@ export interface PgPoolOptions {
 }
 
 export interface BuiltPgPoolConfig {
-  readonly connectionString: string;
+  readonly url: string;
   readonly ssl: "verify-full" | false;
   readonly max: number;
   readonly idleTimeoutMillis: number;
@@ -30,7 +31,7 @@ export function buildPgPoolConfig(options: PgPoolOptions): BuiltPgPoolConfig {
   }
 
   return {
-    connectionString: options.connectionString,
+    url: options.connectionString,
     ssl: options.requireTls ? "verify-full" : false,
     max: options.maxConnections ?? 10,
     idleTimeoutMillis: options.idleTimeoutMillis ?? 30_000,

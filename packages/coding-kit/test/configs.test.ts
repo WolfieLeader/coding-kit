@@ -623,6 +623,20 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(testOv?.rules?.[rule]).toBe("off");
   });
 
+  it("requires an explicit Drizzle `ssl` on Node and Bun, where the URL would otherwise decide", () => {
+    const rule = "coding-kit/no-tls-verify-off";
+    const explicit = ["error", { drizzleExplicitSsl: true }];
+    expect(defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" }).rules?.[rule]).toEqual(
+      explicit,
+    );
+    expect(defineCodingKitConfig({ runtime: ["bun-compile"], style: "plain", kind: "cli" }).rules?.[rule]).toEqual(
+      explicit,
+    );
+    expect(
+      defineCodingKitConfig({ runtime: ["cloudflare-workers"], style: "plain", kind: "service" }).rules?.[rule],
+    ).toBe("error");
+  });
+
   it("turns on effect-ui-security for effect-ui packages and effect-server-security for backends, both lifted in tests", () => {
     const ui = defineCodingKitConfig({ runtime: ["browser"], style: "effect", frontend: "effect-ui" });
     expect(ui.rules?.["coding-kit/effect-ui-security"]).toBe("error");

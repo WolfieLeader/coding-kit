@@ -212,3 +212,62 @@ tester.run("no-tls-verify-off", getRule("no-tls-verify-off"), {
     },
   ],
 });
+
+// On Node and Bun, a drizzle-orm/postgres client with no `ssl` takes its TLS mode from the URL: none means plaintext,
+// `sslmode=require` skips the certificate check.
+const explicitSsl = [{ drizzleExplicitSsl: true }];
+
+tester.run("no-tls-verify-off", getRule("no-tls-verify-off"), {
+  valid: [
+    {
+      code: 'import { drizzle } from "drizzle-orm/postgres";\nexport const db = drizzle({ connection: { url: process.env.DATABASE_URL, ssl: "verify-full" } });',
+      options: explicitSsl,
+    },
+    {
+      code: 'import { createPool } from "drizzle-orm/postgres/client";\nexport const pool = createPool({ url, ssl: isProd ? "verify-full" : false });',
+      options: explicitSsl,
+    },
+    // A pool built elsewhere, or options spread in.
+    {
+      code: 'import { drizzle } from "drizzle-orm/postgres";\nexport const db = drizzle({ client: pool });',
+      options: explicitSsl,
+    },
+    {
+      code: 'import { createPool } from "drizzle-orm/postgres/client";\nexport const pool = createPool({ ...base, url });',
+      options: explicitSsl,
+    },
+    // Off by default: Workers check the certificate in startTls.
+    'import { drizzle } from "drizzle-orm/postgres";\nexport const db = drizzle(process.env.DATABASE_URL);',
+    {
+      code: 'import { drizzle } from "drizzle-orm/postgres/cf";\nexport const db = drizzle(env.HYPERDRIVE.connectionString);',
+      options: explicitSsl,
+    },
+  ],
+  invalid: [
+    {
+      code: 'import { drizzle } from "drizzle-orm/postgres";\nexport const db = drizzle(process.env.DATABASE_URL);',
+      options: explicitSsl,
+      errors: [{ messageId: "drizzleSslFromUrl" }],
+    },
+    {
+      code: 'import { drizzle } from "drizzle-orm/postgres";\nconst url = process.env["DATABASE_URL"]!;\nexport const db = drizzle({ connection: url });',
+      options: explicitSsl,
+      errors: [{ messageId: "drizzleSslFromUrl" }],
+    },
+    {
+      code: 'import { drizzle } from "drizzle-orm/postgres";\nexport const db = drizzle({ connection: { url: Bun.env.DATABASE_URL, max: 10 } });',
+      options: explicitSsl,
+      errors: [{ messageId: "drizzleSslFromUrl" }],
+    },
+    {
+      code: 'import { createPool as pool } from "drizzle-orm/postgres/client/node";\nexport const db = pool("postgres://db.internal:5432/app?sslmode=require");',
+      options: explicitSsl,
+      errors: [{ messageId: "drizzleSslFromUrl" }],
+    },
+    {
+      code: 'import { connect } from "drizzle-orm/postgres/client";\nexport const conn = await connect({ url: `${base}/app` });',
+      options: explicitSsl,
+      errors: [{ messageId: "drizzleSslFromUrl" }],
+    },
+  ],
+});
