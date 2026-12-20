@@ -50,5 +50,6 @@ Make `coding-kit` a zero-slop, paved-path enforcement framework and toolkit whos
 - **No hand-editing generated files:** edit YAML sources and run `go run ./cmd/render` in `kits/go`.
 - **Exact tool parity:** keep `kits/go/decisions.yaml`, `kits/go/checks.yaml`, and `tools/tools.tsv` pinned to the same `golangci-lint` release.
 - **Commits:** Conventional Commits, never on `main`, no AI/tool attribution lines.
+- **Releases:** a `vX.Y.Z` tag publishes the npm package (`publish.yml`) and a `kits/go/analyzers/vX.Y.Z` tag releases `kit-vet` (`release-go.yml`); each needs a `## X.Y.Z` section in its `CHANGELOG.md`, and only maintainers push tags.
 - **Agent permissions:** `.claude/settings.json` (a superset of `templates/claude/settings.json`) denies secret reads and `--no-verify`, and asks before destructive git, merge and deploy commands. When a rule denies or asks, take the safe path instead of rewording around it.
 - **Every harness:** never read secret files (`.env`, keys, credentials) or edit `.git/` with any tool; Codex has no permission rules here, only its sandbox.

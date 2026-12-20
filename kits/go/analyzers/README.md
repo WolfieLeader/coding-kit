@@ -1,6 +1,6 @@
 # Go kit analyzers (`kit-vet`)
 
-Custom `go/analysis` passes and upstream `golang.org/x/tools` passes not yet wired into `golangci-lint`'s `govet`. They ship as a standalone Go module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`).
+Custom `go/analysis` passes and upstream `golang.org/x/tools` passes not yet wired into `golangci-lint`'s `govet`. They ship as a standalone Go module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`), released by `kits/go/analyzers/vX.Y.Z` tags with notes in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Install
 
