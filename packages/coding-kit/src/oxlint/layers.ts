@@ -28,6 +28,11 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
     axis: "runtime",
     why: "Code that runs on Node 26 gets Node's module resolution and Node's types.",
   },
+  bun: {
+    layer: "bun",
+    axis: "runtime",
+    why: "Code that runs on Bun 1.5, under `bun run` or compiled by `bun compile`, gets Bun's types and the backend rules that Node code gets.",
+  },
   workers: {
     layer: "workers",
     axis: "runtime",

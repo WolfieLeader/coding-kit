@@ -14,6 +14,7 @@ import {
   base,
   boundaries,
   browser,
+  bun,
   checkEffectiveConfig,
   cli,
   defineCodingKitConfig,
@@ -458,6 +459,22 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(importsJson).toContain('"name":"sanitize-html"');
   });
 
+  it("composes bun + service like node + service, by name or by preset reference", () => {
+    const byName = defineCodingKitConfig({ layers: ["bun", "service"] });
+    expect(byName).toEqual(defineCodingKitConfig({ layers: [bun, service] }));
+
+    const rules = byName.rules as Record<string, unknown>;
+    expect(rules["node/no-path-concat"]).toBe("error");
+    expect(rules["coding-kit/drizzle-write-needs-where"]).toBe("error");
+    expect(rules["coding-kit/env-only-in-config"]).toBe("error");
+    expect(rules["coding-kit/require-fetch-deadline"]).toEqual(["error", { requireManualRedirect: true }]);
+
+    const bunCli = defineCodingKitConfig({ layers: ["bun", "cli"] }).rules as Record<string, unknown>;
+    expect(bunCli["node/no-path-concat"]).toBe("error");
+    expect(bunCli["coding-kit/drizzle-write-needs-where"]).toBe("error");
+    expect(bunCli["coding-kit/structured-logs"]).toEqual(["error", { allowConsole: true }]);
+  });
+
   it("exports cli preset without breaking composition and allows console in structured-logs", () => {
     const config = defineCodingKitConfig({ layers: [node, cli] });
     const rules = config.rules as Record<string, unknown>;
@@ -486,13 +503,17 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(defaultEffect.diagnosticSeverity["apiStabilityLeak"]).toBe("off");
   });
 
-  it("scopes shutdown-handles-sigterm strictly to service + node (not cli or workers)", () => {
+  it("scopes shutdown-handles-sigterm strictly to service + node or bun (not cli or workers)", () => {
     const nodeService = defineCodingKitConfig({ layers: ["node", "service"] });
+    const bunService = defineCodingKitConfig({ layers: ["bun", "service"] });
+    const bunCli = defineCodingKitConfig({ layers: ["bun", "cli"] });
     const nodeCli = defineCodingKitConfig({ layers: ["node", "cli"] });
     const workerService = defineCodingKitConfig({ layers: ["workers", "service"] });
 
     expect(nodeService.rules?.["coding-kit/shutdown-handles-sigterm"]).toBe("error");
     expect(nodeCli.rules?.["coding-kit/shutdown-handles-sigterm"]).toBeUndefined();
+    expect(bunService.rules?.["coding-kit/shutdown-handles-sigterm"]).toBe("error");
+    expect(bunCli.rules?.["coding-kit/shutdown-handles-sigterm"]).toBeUndefined();
     expect(workerService.rules?.["coding-kit/shutdown-handles-sigterm"]).toBeUndefined();
     expect(nodeService.rules?.["coding-kit/safe-telemetry-keys"]).toBe("error");
     expect(workerService.rules?.["coding-kit/safe-telemetry-keys"]).toBe("error");
@@ -659,6 +680,7 @@ describe("src/tsconfig presets", () => {
   const expectedFiles = [
     "base.json",
     "node.json",
+    "bun.json",
     "workers.json",
     "browser.json",
     "react.json",
@@ -679,6 +701,9 @@ describe("src/tsconfig presets", () => {
         files?: string[];
       };
       expect(parsed.compilerOptions, `${file} compilerOptions`).toBeDefined();
+      if (file === "bun.json") {
+        expect(parsed.compilerOptions?.["types"]).toEqual(["bun"]);
+      }
       if (file === "base.json") {
         expect(parsed.files).toBeUndefined();
         expect(parsed.compilerOptions?.["allowImportingTsExtensions"]).toBe(true);

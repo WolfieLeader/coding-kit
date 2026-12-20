@@ -14,7 +14,7 @@ export const shutdownHandlesSigterm: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Require Node.js services that handle SIGINT to also handle SIGTERM so container orchestrators can drain cleanly.",
+        "Require Node.js and Bun services that handle SIGINT to also handle SIGTERM so container orchestrators can drain cleanly.",
       recommended: true,
     },
     schema: [],

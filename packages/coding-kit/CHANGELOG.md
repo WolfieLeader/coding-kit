@@ -2,6 +2,11 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## Unreleased
+
+### Added
+- **`bun` runtime layer and `tsconfig/bun.json`:** Code that runs on Bun 1.5 (under `bun run` or compiled by `bun compile`) gets the backend rules, `node/no-path-concat`, and, with `service`, `shutdown-handles-sigterm`, as Node code does. `bun.json` adds Bun's types (`@types/bun`) on top of `base.json`.
+
 ## 0.2.2
 
 ### Fixed
