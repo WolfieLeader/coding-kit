@@ -16,7 +16,7 @@ func TestSqlcVetTemplate(t *testing.T) {
 	t.Parallel()
 
 	if _, err := exec.LookPath("sqlc"); err != nil {
-		t.Skip("sqlc not on PATH")
+		t.Fatalf("sqlc is not installed (tools/tools.tsv pins it): %v", err)
 	}
 
 	dir := t.TempDir()

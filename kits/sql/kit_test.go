@@ -239,7 +239,7 @@ func TestCheckMigrationsScriptParity(t *testing.T) {
 	}
 
 	if _, err := exec.LookPath("squawk"); err != nil {
-		t.Skip("squawk not on PATH")
+		t.Fatalf("squawk is not installed (tools/tools.tsv pins it): %v", err)
 	}
 
 	// Prove deleting the last merged SQL migration fails check-migrations.sh.
