@@ -4,8 +4,11 @@
 // test validates panics in production.
 //
 // It reports:
-//   - a rule name one edit from a built-in rule ("requried"), unless this
-//     package registers it with RegisterValidation or RegisterAlias;
+//   - a rule name one edit from a built-in rule ("requried"), or one that
+//     differs only in case ("Required"), unless this package or a package it
+//     imports registers it with RegisterValidation or RegisterAlias. A name
+//     shorter than four letters counts only with two letters swapped ("lne"),
+//     since a short custom rule ("zip") is one edit from many built-ins;
 //   - an empty rule (",,"), a space around a rule ("required, email"),
 //     "keys" not right after "dive", "endkeys" with no "keys", and "dive" on
 //     a field that is not a slice, array or map;
@@ -31,6 +34,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -47,11 +51,20 @@ import (
 
 // Analyzer reports validate struct tags that panic or never check what they say.
 var Analyzer = &analysis.Analyzer{
-	Name:     "validatetag",
-	Doc:      "report go-playground/validator struct tags that panic or never check what they say",
-	Requires: []*analysis.Analyzer{inspect.Analyzer},
-	Run:      run,
+	Name:      "validatetag",
+	Doc:       "report go-playground/validator struct tags that panic or never check what they say",
+	Requires:  []*analysis.Analyzer{inspect.Analyzer},
+	Run:       run,
+	FactTypes: []analysis.Fact{new(customRules)},
 }
+
+// customRules holds the rule names a package registers with validator, for
+// the packages that import it.
+type customRules struct{ Names []string }
+
+func (*customRules) AFact() {}
+
+func (f *customRules) String() string { return "customRules(" + strings.Join(f.Names, ", ") + ")" }
 
 const (
 	validatorPath = "github.com/go-playground/validator/v10"
@@ -65,6 +78,16 @@ var splitParams = regexp.MustCompile(`'[^']*'|\S+`)
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
 		custom := registered(pass, insp)
+		if len(custom) > 0 {
+			pass.ExportPackageFact(&customRules{Names: slices.Sorted(maps.Keys(custom))})
+		}
+		for _, f := range pass.AllPackageFacts() {
+			if rules, ok := f.Fact.(*customRules); ok {
+				for _, name := range rules.Names {
+					custom[name] = true
+				}
+			}
+		}
 		nodes := []ast.Node{(*ast.File)(nil), (*ast.StructType)(nil)}
 
 		insp.WithStack(nodes, func(n ast.Node, push bool, _ []ast.Node) bool {
@@ -322,11 +345,14 @@ func (c *checker) pairs(name, param string) {
 			continue
 		}
 		value := strings.ReplaceAll(ps[i+1], "'", "")
-		if value == "nil" && nillable(t) {
+		k := kindOf(t)
+		// validator matches nil against a nil field, but reads a set pointer's
+		// value, and a number or an array's length cannot read nil.
+		if value == "nil" && nillable(t) && k != kInt && k != kUint && k != kFloat && k != kArray {
 			continue
 		}
 		var err error
-		switch k := kindOf(t); k {
+		switch k {
 		case kInt, kSlice, kArray, kMap:
 			_, err = strconv.ParseInt(value, 0, 64)
 		case kUint:
@@ -460,23 +486,41 @@ func tagKeys(tag string) []string {
 	return keys
 }
 
-// nearest lists the built-in rules and keywords one edit from name. A
-// difference in digits alone is a different rule ("uuid8"), not a typo.
+// nearest lists the built-in rules and keywords that name looks like a
+// misspelling of.
 func nearest(name string) []string {
 	var near []string
-	for known := range rules {
-		if distance(name, known) == 1 && stripDigits(name) != stripDigits(known) {
-			near = append(near, strconv.Quote(known))
-		}
-	}
-	for _, known := range keywords {
-		if distance(name, known) == 1 {
+	for _, known := range slices.Concat(slices.Collect(maps.Keys(rules)), keywords) {
+		if typo(name, known) {
 			near = append(near, strconv.Quote(known))
 		}
 	}
 	slices.Sort(near)
 
 	return near
+}
+
+// typo reports whether name looks like a misspelling of known: the same in
+// another case, two letters swapped, or for a name of four letters or more,
+// one edit other than a digit.
+func typo(name, known string) bool {
+	switch {
+	case strings.EqualFold(name, known):
+		return true
+	case distance(name, known) != 1, stripDigits(name) == stripDigits(known):
+		return false
+	case len(name) >= 4:
+		return true
+	default:
+		return len(name) == len(known) && sorted(name) == sorted(known)
+	}
+}
+
+func sorted(s string) string {
+	b := []byte(s)
+	slices.Sort(b)
+
+	return string(b)
 }
 
 func stripDigits(s string) string {

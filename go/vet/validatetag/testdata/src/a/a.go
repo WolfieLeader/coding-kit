@@ -1,4 +1,4 @@
-package a
+package a // want package:`customRules\(emails, urls\)`
 
 import (
 	"time"
@@ -56,6 +56,7 @@ type Good struct {
 	Escaped  string   `validate:"oneof=a0x2Cb c"`
 	Cross    string   `validate:"eqcsfield=Anything.Else"`
 	Flag     bool     `validate:"required_if=Active true"`
+	NoPhone  string   `validate:"required_if=Phone nil"`
 	NotKey   string   `validation:"required"`
 }
 
@@ -95,4 +96,8 @@ type Bad struct {
 	AC    *bool          `validate:"len=1"`                          // want `"len" on a field of type \*bool: validator panics`
 	AD    string         `validate:"eqfield="`                       // want `eqfield needs a field name`
 	AE    string         `validate:"required|emial"`                 // want `unknown rule "emial", did you mean "email"\?`
+	AI    *int
+	AJ    string `validate:"required_if=AI nil"` // want `required_if AI nil: validator panics, it cannot read "nil" as AI's kind`
+	AK    [2]int
+	AL    string `validate:"required_if=AK nil"` // want `required_if AK nil: validator panics, it cannot read "nil" as AK's kind`
 }
