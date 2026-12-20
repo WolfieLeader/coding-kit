@@ -1,6 +1,6 @@
 # AOT trial
 
-A small Hono + zod + Drizzle service and a CLI, built three ways (`bun run`, `bun compile --no-aot`, `bun compile`) and measured for build time, size, cold start, throughput, memory and zod validation speed. Run on 2026-12-20. Snapshot basis: [README.md](README.md).
+A small Hono + zod + Drizzle service and a CLI, built three ways (`bun run`, `bun compile --no-aot`, `bun compile`) and measured for build time, size, cold start, throughput, memory and zod validation speed. Run on 2026-12-20. The same service was built with `--aot-order` on Linux the same day ([`--aot-order` on Linux](#--aot-order-on-linux)). Snapshot basis: [README.md](README.md).
 
 ## Findings
 
@@ -14,10 +14,11 @@ A small Hono + zod + Drizzle service and a CLI, built three ways (`bun run`, `bu
 | 15x | Faster zod validation in the AOT executable with a parser written to a source file at build time, against zod's default (3.3 against 50 ms for 100,000 records, medians). |
 | 6x | Slower `z.compile()` in the AOT executable than under `bun run` (17 against 2.8 ms, medians), because the AOT executable interprets the parser zod builds with `new Function`. |
 | 2 | `--explain` warnings in the service's own code that remain after every query is prepared once. Both are Drizzle query-builder calls. |
+| −0.10 ms | Median change in cold start from `--aot-order` on Linux, over 100 interleaved pairs (17.04 against 17.27 ms). The ordered build was faster in 54 of 100. Bun's docs report 1.67 s to 0.69 s for one large CLI. |
 
 ## Method
 
-- Machine: Apple M5 Pro, 18 cores, macOS 27.0.1. Linux was not measured.
+- Machine: Apple M5 Pro, 18 cores, macOS 27.0.1. Linux only for `--aot-order` ([`--aot-order` on Linux](#--aot-order-on-linux)).
 - Bun: the darwin-arm64 binary from npm `@oven/bun-darwin-aarch64@1.5.0` (`bun --revision`: `1.5.0+9749a871a`).
 - Packages: `hono` 5.0.3, `zod` 4.6.7, `drizzle-orm` 0.45.4 and `@types/bun` 1.5.0, the `latest` npm tags on 2026-12-20, each published more than 24 hours before.
 - The service: `Bun.serve` with `idleTimeout: 30` around a Hono app, and Drizzle on an in-memory `bun:sqlite` database seeded with 1,000 rows. Routes: `GET /health`, `GET /user/:id`, `GET /users?limit=50`, `POST /validate` (zod `safeParse` of a 4-field object) and `POST /users` (validate and insert). The `app` variant builds each query per request; the `prepared` variant builds and prepares each query once at startup. Source: [Reproduce](#reproduce).
@@ -116,12 +117,47 @@ The whole CLI on 100,000 records, cold:
 - The report also listed 13 `TS100058` warnings ("the pattern of this regular expression isn't a constant") in `hono` and `zod`, and left out 859 places in packages (zod 403, drizzle-orm 295, hono 161).
 - Preparing the queries left the warning count at 2 and raised `/user/42` from 65,533 to 181,455 requests per second.
 
+## `--aot-order` on Linux
+
+Run on 2026-12-20 in a container from `oven/bun:1.5.0` (Debian 13, arm64, `bun --revision`: `1.5.0+9749a871a`) on Linux 7.0.12-linuxkit, with 18 CPUs and 8 GB, in Docker Desktop 29.8.0 on the machine above. Same packages and service, the variant that builds each query per request. The server exits as soon as `Bun.serve` returns.
+
+```sh
+bun compile src/server.ts --outfile out/server-aot
+bun compile src/server.ts --aot-record-order --outfile out/server-recording
+EXIT_AFTER_LISTEN=1 PORT=0 BUN_AOT_ORDER_OUT=prof/server.order ./out/server-recording
+bun compile src/server.ts --aot-order=prof/server.order --outfile out/server-ordered
+```
+
+| | `bun compile` | `--aot-order` |
+| --- | ---: | ---: |
+| Executable | 73,584,304 B | 73,584,304 B |
+| Warm start, median of 200 | 5.67 ms | 5.57 ms |
+| Cold start, median of 120 | 18.25 ms | 17.43 ms |
+| Cold start, mean ± sd of 120 | 18.63 ± 3.14 ms | 17.57 ± 1.24 ms |
+| Cold start, median of 100 interleaved pairs | 17.27 ms | 17.04 ms |
+| Peak memory, mean of the 120 cold starts | 30.9 MiB | 30.0 MiB |
+| Disk blocks read per cold start, median | 142,400 | 142,400 |
+
+- The profile was 11,473 bytes: `aot-order v1`, 98 module lines and 276 function lines.
+- The two builds differed in 2,205,651 bytes. Two plain builds made back to back differed in 21 bytes, the build id. Both map a 2,555,904-byte program section at file offset `0x43a0000` (`strace`). The rest of the file is the Bun runtime.
+- Warm and cold: `hyperfine 2.0.0 -N`, 4 rounds with the order swapped each round, 50 warm runs after 5 warm-ups, and 30 cold runs with `--prepare 'sync; echo 3 > /proc/sys/vm/drop_caches'`, per build and round. Round medians ranged 5.34 to 6.83 ms warm and 16.43 to 18.58 ms cold, for either build.
+- Interleaved pairs: drop the page cache, start one build, drop it again, start the other, alternating which goes first. Ordered minus plain: median −0.10 ms (p25 −0.82, p75 0.43).
+- On an ext4 volume instead of the overlay filesystem: −0.41 ms with the default 8 MiB readahead (ordered faster in 60 of 100), and −0.18 ms with 128 KiB (58 of 100). At 128 KiB the ordered build read 2.1% fewer blocks (51,104 against 52,192) and left 24.0 against 24.6 MiB of the executable in the page cache after one start (`fincore`).
+- The 1-minute load average stayed between 0.14 and 0.51.
+- `drop_caches` empties the Linux page cache. Docker Desktop's disk image sits in the macOS page cache, so a cold read here comes from host memory, not from the SSD.
+
+| Bun's docs | In this trial |
+| --- | --- |
+| "In one large CLI application, cold start went from 1.67s to 0.69s and memory at startup dropped by 66 MB." ([aot.mdx:149](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/aot.mdx#L149)) | A small service started 0.1 to 0.4 ms faster, inside the spread of the runs, with 0.9 MiB less peak memory. |
+| "builds stay reproducible" ([aot.mdx:174](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/aot.mdx#L174)) | Two plain builds of the same source, made back to back, differ in 21 bytes, the build id. |
+| "A recording run is several times slower." ([aot.mdx:175](https://github.com/oven-sh/bun/blob/bun-v1.5.0/docs/compiler/aot.mdx#L175)) | One recording start took 47 ms, against about 6 ms warm for the plain build. |
+
 ## Not checked
 
-- Linux, a cold disk cache and `--aot-order`, which records on Linux only.
+- A disk cache that is cold on the host as well, x86-64 Linux, and a large program, where Bun's docs report the `--aot-order` gain.
 - Node.js 26 as a baseline.
 - A real database over the network. SQLite in memory makes the database cost small and the framework cost large.
-- Schemas with `refine`, `transform` or other callbacks, whose generated parser holds functions that cannot be written to a file.
+- Timed schemas with callbacks such as `refine` or `transform`. The timed schema has none.
 
 ## Reproduce
 
