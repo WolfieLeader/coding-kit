@@ -193,9 +193,9 @@ export const picks: readonly PickSpec[] = [
   {
     id: "passwords",
     job: "Password hashing",
-    use: "Node 26 native `crypto.argon2` (or `@node-rs/argon2` for PHC strings)",
-    why: "`bcrypt` and `bcryptjs` silently truncate passwords at 72 bytes and had no releases in 2026; Argon2id is OWASP's current recommendation and native in Node 26.",
-    layers: ["service", "node"],
+    use: "Node 26 native `crypto.argon2` (or `@node-rs/argon2` for PHC strings); on Bun, `Bun.password`",
+    why: "`bcrypt` and `bcryptjs` silently truncate passwords at 72 bytes and had no releases in 2026; Argon2id is OWASP's current recommendation, native in Node 26 and the default of Bun's `Bun.password.hash`.",
+    layers: ["service", "node", "bun"],
     packages: ["bcrypt", "bcryptjs"],
     imports: ["bcrypt", "bcryptjs"],
   },

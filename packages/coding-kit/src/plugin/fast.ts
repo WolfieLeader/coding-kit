@@ -65,7 +65,10 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "shutdown-handles-sigterm": (text) => hasAnyOrUnicodeEscape(text, ["SIGINT"]),
   "no-tls-verify-off": (text) =>
     hasAnyOrUnicodeEscape(text, ["rejectUnauthorized", "NODE_TLS_REJECT_UNAUTHORIZED", "checkServerIdentity"]),
-  "no-shell-exec": (text) => hasAnyOrUnicodeEscape(text, ["child_process", "exec", "spawn", "shell"]),
+  "no-shell-exec": (text) =>
+    hasAnyOrUnicodeEscape(text, ["child_process", "exec", "spawn", "shell"]) ||
+    // Bun Shell: a `$` tag imported from "bun" or read from `Bun`.
+    (text.includes("$") && (text.includes("bun") || text.includes("Bun"))),
   "bounded-decompress": (text) =>
     hasAnyOrUnicodeEscape(text, [
       "zlib",
@@ -135,6 +138,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "networkidle",
       "timers/promises",
       "scheduler",
+      "sleep",
     ]),
 };
 

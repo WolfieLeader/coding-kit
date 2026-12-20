@@ -377,3 +377,140 @@ describe("no-dynamic-member-write workspace-root allowPaths (#137)", () => {
     expect(res2.violations.some((v) => v.includes("coding-kit/no-dynamic-member-write"))).toBe(true);
   });
 });
+
+// Bun 1.5 APIs get the same shell, hash, wait and error-page checks as their Node.js counterparts.
+tsTester.run("no-shell-exec (Bun.spawn and Bun Shell)", getRule("no-shell-exec"), {
+  valid: [
+    'Bun.spawn(["git", "status"]);',
+    'Bun.spawn(["sh", "-c", "echo hi"]);',
+    "Bun.spawnSync({ cmd: ['ls', dir] });",
+    'import { $ } from "bun"; await $`ls ${dir}`;',
+    'import { $ } from "bun"; await $`echo ${{ raw: "*.ts" }}`;',
+    'import { $ } from "bun"; await $`bash -c "echo hi"`;',
+    "const Bun = { spawn: (x: string[]) => x }; Bun.spawn(['sh', '-c', cmd]);",
+    "function $(s: TemplateStringsArray, ...v: unknown[]) { return v; } $`echo ${{ raw: x }}`;",
+    // The value is a redirect target or a script's own flag, not the shell's script.
+    'import { $ } from "bun"; await $`sh -c "make build" > ${logFile}`;',
+    'import { $ } from "bun"; await $`bash ./deploy.sh -c ${configPath}`;',
+  ],
+  invalid: [
+    { code: 'Bun.spawn(["sh", "-c", cmd]);', errors: [{ messageId: "noDynamicShell" }] },
+    { code: 'Bun.spawnSync({ cmd: ["bash", "-lc", `deploy ${env}`] });', errors: [{ messageId: "noDynamicShell" }] },
+    {
+      code: 'import { spawn } from "bun"; spawn({ cmd: ["/bin/sh", "-c", cmd], stdout: "pipe" });',
+      errors: [{ messageId: "noDynamicShell" }],
+    },
+    { code: 'import * as bun from "bun"; bun.spawn(["sh", "-c", cmd]);', errors: [{ messageId: "noDynamicShell" }] },
+    { code: 'import { $ } from "bun"; await $`ls ${{ raw: userInput }}`;', errors: [{ messageId: "noRawShell" }] },
+    { code: "await Bun.$`echo ${{ raw: name }}`.text();", errors: [{ messageId: "noRawShell" }] },
+    {
+      code: 'import { $ } from "bun"; await $`bash -c "echo ${userInput}"`;',
+      errors: [{ messageId: "noDynamicShell" }],
+    },
+    { code: 'import { $ as sh } from "bun"; await sh`sh -c ${script}`;', errors: [{ messageId: "noDynamicShell" }] },
+    {
+      code: 'import { $ } from "bun"; await $`docker exec ${id} sh -c ${script}`;',
+      errors: [{ messageId: "noDynamicShell" }],
+    },
+    { code: 'const { spawn } = Bun; spawn(["sh", "-c", cmd]);', errors: [{ messageId: "noDynamicShell" }] },
+    { code: 'const run = Bun.spawn; run(["sh", "-c", cmd]);', errors: [{ messageId: "noDynamicShell" }] },
+    { code: "const sh = Bun.$; await sh`ls ${{ raw: name }}`;", errors: [{ messageId: "noRawShell" }] },
+  ],
+});
+
+tsTester.run("no-weak-crypto (Bun.CryptoHasher, Bun.MD5 and Bun.SHA1)", getRule("no-weak-crypto"), {
+  valid: [
+    'new Bun.CryptoHasher("sha256");',
+    'Bun.CryptoHasher.hash("sha512", data);',
+    "Bun.hash(data);",
+    "const Bun = { MD5: class {} }; new Bun.MD5();",
+  ],
+  invalid: [
+    { code: 'new Bun.CryptoHasher("md5");', errors: [{ messageId: "weakHash", data: { algorithm: "md5" } }] },
+    { code: 'new Bun.CryptoHasher("sha1", key);', errors: [{ messageId: "weakHash", data: { algorithm: "sha1" } }] },
+    { code: 'Bun.CryptoHasher.hash("sha1", data);', errors: [{ messageId: "weakHash", data: { algorithm: "sha1" } }] },
+    { code: "new Bun.MD5();", errors: [{ messageId: "weakHash", data: { algorithm: "MD5" } }] },
+    { code: 'Bun.SHA1.hash(data, "hex");', errors: [{ messageId: "weakHash", data: { algorithm: "SHA1" } }] },
+    {
+      code: 'import { CryptoHasher } from "bun"; new CryptoHasher("md4");',
+      errors: [{ messageId: "weakHash", data: { algorithm: "md4" } }],
+    },
+    {
+      code: 'import { MD5 } from "bun"; MD5.hash(x);',
+      errors: [{ messageId: "weakHash", data: { algorithm: "MD5" } }],
+    },
+    {
+      code: 'const { CryptoHasher } = Bun; new CryptoHasher("md5");',
+      errors: [{ messageId: "weakHash", data: { algorithm: "md5" } }],
+    },
+    {
+      code: 'const H = Bun.CryptoHasher; new H("sha1");',
+      errors: [{ messageId: "weakHash", data: { algorithm: "sha1" } }],
+    },
+  ],
+});
+
+tsTester.run("no-real-time-wait-in-tests (Bun.sleep)", getRule("no-real-time-wait-in-tests"), {
+  valid: [
+    "const sleep = (ms: number) => ms; sleep(5);",
+    "function t(Bun: { sleep(ms: number): void }) { Bun.sleep(5); }",
+    // On Bun 1.5.0, fake timers drive Bun.sleep: jest.advanceTimersByTime(60_000) resolved Bun.sleep(60_000) at once.
+    "jest.useFakeTimers(); await Bun.sleep(100);",
+  ],
+  invalid: [
+    { code: "await Bun.sleep(100);", errors: [{ messageId: "realTimeWait", data: { name: "Bun.sleep" } }] },
+    { code: "Bun.sleepSync(5);", errors: [{ messageId: "realTimeWait", data: { name: "Bun.sleepSync" } }] },
+    {
+      code: 'import { sleep } from "bun"; await sleep(10);',
+      errors: [{ messageId: "realTimeWait", data: { name: "Bun.sleep" } }],
+    },
+    {
+      code: "const { sleep } = Bun; await sleep(5);",
+      errors: [{ messageId: "realTimeWait", data: { name: "Bun.sleep" } }],
+    },
+    // Bun.sleepSync blocks the thread for real even under fake timers.
+    {
+      code: "jest.useFakeTimers(); Bun.sleepSync(5);",
+      errors: [{ messageId: "realTimeWait", data: { name: "Bun.sleepSync" } }],
+    },
+  ],
+});
+
+tsTester.run("no-sensitive-output (Bun.serve development error page)", getRule("no-sensitive-output"), {
+  valid: [
+    'Bun.serve({ fetch: () => new Response("ok") });',
+    "Bun.serve({ development: false, fetch });",
+    "Bun.serve({ development: isLocal, fetch });",
+    "export default { development: true };",
+    // An `error` handler's response replaces the development error page.
+    'Bun.serve({ development: true, fetch, error: () => new Response("Internal error", { status: 500 }) });',
+    'import { serve } from "./server.ts"; serve({ development: true });',
+    // A spread may bring an `error` handler or turn `development` off.
+    "const base = { error }; Bun.serve({ ...base, development: true, fetch });",
+    "Bun.serve({ development: true, ...opts });",
+  ],
+  invalid: [
+    { code: "Bun.serve({ development: true, fetch });", errors: [{ messageId: "bunDevelopmentServer" }] },
+    { code: "Bun.serve({ development: { hmr: true }, routes });", errors: [{ messageId: "bunDevelopmentServer" }] },
+    {
+      code: 'import { serve } from "bun"; serve({ fetch, development: true });',
+      errors: [{ messageId: "bunDevelopmentServer" }],
+    },
+    {
+      code: "const options = { fetch, development: true }; Bun.serve(options);",
+      errors: [{ messageId: "bunDevelopmentServer" }],
+    },
+    {
+      code: "export default { fetch(req: Request) { return new Response(req.url); }, development: true };",
+      errors: [{ messageId: "bunDevelopmentServer" }],
+    },
+    {
+      code: "const { serve } = Bun; serve({ fetch, development: true });",
+      errors: [{ messageId: "bunDevelopmentServer" }],
+    },
+    {
+      code: "const server = { fetch, development: true }; export default server;",
+      errors: [{ messageId: "bunDevelopmentServer" }],
+    },
+  ],
+});

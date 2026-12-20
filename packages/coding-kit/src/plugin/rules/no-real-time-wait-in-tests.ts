@@ -1,4 +1,5 @@
 import {
+  createBunTracker,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
@@ -6,6 +7,7 @@ import {
   isAstNode,
   isGlobalOrBareIdentifier,
   isShadowedIdentifier,
+  resolveBunApi,
   resolveConstExpr,
   unwrapExpression,
   type AstNode,
@@ -15,6 +17,8 @@ import {
 const TIMER_GLOBALS = ["setTimeout", "setInterval"] as const;
 const TIMER_MODULES = new Set(["node:timers", "timers", "node:timers/promises", "timers/promises"]);
 const TIMER_METHODS = new Set(["setTimeout", "setInterval"]);
+/** Bun's sleeps. On Bun 1.5.0 fake timers drive `Bun.sleep` like setTimeout, but `Bun.sleepSync` blocks for real. */
+const BUN_SLEEPS = new Set(["sleep", "sleepSync"]);
 
 export const noRealTimeWaitInTests: RuleModule = {
   meta: {
@@ -25,7 +29,7 @@ export const noRealTimeWaitInTests: RuleModule = {
     },
     messages: {
       realTimeWait:
-        "Avoid real-time waits ('{{name}}') in tests, which cause flakiness and slow suites; use fake timers (vi.useFakeTimers()), deterministic condition waits, or Effect TestClock instead.",
+        "Avoid real-time waits ('{{name}}') in tests, which cause flakiness and slow suites; use fake timers (`vi.useFakeTimers()`, or `jest.useFakeTimers()` in `bun:test`), deterministic condition waits, or Effect TestClock instead.",
       networkIdle:
         '`waitUntil: "networkidle"` waits for 500ms of network silence rather than a concrete page state and is discouraged by Playwright. Wait for a web-first assertion, `waitForResponse`, or `waitForFunction` instead.',
     },
@@ -35,6 +39,7 @@ export const noRealTimeWaitInTests: RuleModule = {
     const importedTimerFns = new Map<string, string>();
     const importedTimerNamespaces = new Set<string>();
     const schedulerWaitAliases = new Set<string>();
+    const bunTracker = createBunTracker();
     let usesFakeTimers = false;
 
     const isUnshadowedScheduler = (node: AstNode | null | undefined): boolean => {
@@ -54,6 +59,7 @@ export const noRealTimeWaitInTests: RuleModule = {
         }
       },
       VariableDeclarator(node) {
+        bunTracker.onVariableDeclarator(node);
         const init = unwrapExpression(node.init);
         if (init === undefined) return;
         if (node.id?.type === "ObjectPattern" && isUnshadowedScheduler(init)) {
@@ -76,6 +82,7 @@ export const noRealTimeWaitInTests: RuleModule = {
         }
       },
       ImportDeclaration(node) {
+        bunTracker.onImportDeclaration(node);
         const source = getStringValue(node.source);
         if (source === undefined || !TIMER_MODULES.has(source)) return;
         for (const spec of node.specifiers ?? []) {
@@ -101,6 +108,12 @@ export const noRealTimeWaitInTests: RuleModule = {
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
         if (callee === undefined) return;
+
+        const bunMethod = resolveBunApi(callee, bunTracker, context);
+        if (bunMethod !== undefined && BUN_SLEEPS.has(bunMethod) && (bunMethod === "sleepSync" || !usesFakeTimers)) {
+          context.report({ node, messageId: "realTimeWait", data: { name: `Bun.${bunMethod}` } });
+          return;
+        }
 
         const bareName = getIdentifierName(callee);
         if (bareName !== undefined && schedulerWaitAliases.has(bareName)) {

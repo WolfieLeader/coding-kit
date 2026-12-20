@@ -1,9 +1,11 @@
 import {
   type AstNode,
+  createBunTracker,
   createModuleImportTracker,
   getObjectProperty,
   isAstNode,
   isUndefinedNode,
+  resolveBunApi,
   resolveConstExpr,
   resolveStaticBoolean,
   resolveStaticString,
@@ -13,6 +15,7 @@ import {
 } from "../ast.ts";
 
 const CHILD_PROCESS_SPECIFIERS = new Set(["node:child_process", "child_process"]);
+const BUN_SPAWN_METHODS = new Set(["spawn", "spawnSync"]);
 
 const ALWAYS_SHELL_METHODS = new Set(["exec", "execSync"]);
 
@@ -69,11 +72,19 @@ function hasEnabledShellOption(optionsNode: AstNode | undefined, context: RuleCo
 }
 
 function isDynamicShellInvocation(args: readonly AstNode[], context: RuleContext): boolean {
-  const programs = resolveStaticStringValues(args[0], context);
-  if (programs.length === 0) return false;
   const argvNode = resolveConstExpr(args[1], context);
   if (argvNode?.type !== "ArrayExpression") return false;
-  const elements = argvNode.elements ?? [];
+  return isDynamicShellCommand(args[0], argvNode.elements ?? [], context);
+}
+
+/** True when `program` is a shell (directly or through `env`) and the script after its `-c` flag is not static. */
+function isDynamicShellCommand(
+  program: AstNode | null | undefined,
+  elements: readonly (AstNode | null)[],
+  context: RuleContext,
+): boolean {
+  const programs = resolveStaticStringValues(program, context);
+  if (programs.length === 0) return false;
 
   for (const program of programs) {
     const base = executableBasename(program);
@@ -109,6 +120,51 @@ function isDynamicShellInvocation(args: readonly AstNode[], context: RuleContext
   return false;
 }
 
+/** The argv of `Bun.spawn(argv, options)` or `Bun.spawn({ cmd: argv })`. */
+function bunSpawnArgv(arg: AstNode | undefined, context: RuleContext): readonly (AstNode | null)[] | undefined {
+  let target = resolveConstExpr(arg, context);
+  if (target?.type === "ObjectExpression") {
+    const cmd = getObjectProperty(target, "cmd");
+    target = isAstNode(cmd?.value) ? resolveConstExpr(cmd.value, context) : undefined;
+  }
+  return target?.type === "ArrayExpression" ? (target.elements ?? []) : undefined;
+}
+
+/** Where an unclosed quote opens in Bun Shell text, or -1 when every quote is closed. */
+function openQuoteIndex(text: string): number {
+  let open = -1;
+  let quote = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "\\" && quote !== "'") {
+      i += 1;
+    } else if (quote === "" && (ch === '"' || ch === "'")) {
+      quote = ch;
+      open = i;
+    } else if (ch === quote) {
+      quote = "";
+      open = -1;
+    }
+  }
+  return open;
+}
+
+/**
+ * True when Bun Shell text ends where a shell takes its script: right after `<shell> [-flags] -c`, or inside a quote
+ * opened there, as in `bash -c "echo `. A value interpolated at that point runs as shell code.
+ */
+function endsInShellScript(text: string): boolean {
+  const open = openQuoteIndex(text);
+  const head = open === -1 ? text : text.slice(0, open);
+  if (open === -1 && !/\s$/u.test(text)) return false;
+  const tokens = head.trim().split(/\s+/u);
+  let i = tokens.length - 1;
+  if (!isShellCommandFlag(tokens[i] ?? "")) return false;
+  i -= 1;
+  while (i >= 0 && (tokens[i] ?? "").startsWith("-")) i -= 1;
+  return i >= 0 && SHELL_BASENAMES.has(executableBasename(tokens[i] ?? ""));
+}
+
 export const noShellExec: RuleModule = {
   meta: {
     type: "problem",
@@ -125,22 +181,64 @@ export const noShellExec: RuleModule = {
         "Avoid enabling `shell` in `{{method}}()`. Pass the executable and argv array directly without a subshell.",
       noDynamicShell:
         "Avoid spawning a shell (`sh -c` / `cmd /c`) with a dynamic command string in `{{method}}()`. Invoke the target binary directly with an argv array or pass dynamic values as positional args.",
+      noRawShell:
+        "Avoid `{ raw: ... }` with a dynamic value in Bun Shell: it turns off escaping, so the value runs as shell code. Interpolate the value directly, which Bun escapes.",
     },
   },
   create(context) {
     const cpTracker = createModuleImportTracker(CHILD_PROCESS_SPECIFIERS);
+    const bunTracker = createBunTracker();
 
     return {
       ImportDeclaration(node) {
         cpTracker.onImportDeclaration(node);
+        bunTracker.onImportDeclaration(node);
       },
       TSImportEqualsDeclaration(node) {
         cpTracker.onImportEqualsDeclaration(node);
+        bunTracker.onImportEqualsDeclaration(node);
       },
       VariableDeclarator(node) {
         cpTracker.onVariableDeclarator(node);
+        bunTracker.onVariableDeclarator(node);
+      },
+      TaggedTemplateExpression(node) {
+        if (resolveBunApi(node.tag, bunTracker, context) !== "$") return;
+        const expressions = node.quasi?.expressions ?? [];
+        for (const expression of expressions) {
+          const value = resolveConstExpr(expression, context);
+          const raw = value?.type === "ObjectExpression" ? getObjectProperty(value, "raw") : undefined;
+          if (isAstNode(raw?.value) && resolveStaticString(raw.value, context) === undefined) {
+            context.report({ node: expression, messageId: "noRawShell" });
+            return;
+          }
+        }
+        // Each dynamic value, checked against the shell text before it; a static value is part of that text.
+        let text = "";
+        const quasis = node.quasi?.quasis ?? [];
+        for (const [index, expression] of expressions.entries()) {
+          const quasi = quasis[index];
+          text += quasi === undefined ? "" : (quasi.value.cooked ?? quasi.value.raw);
+          const value = resolveStaticString(expression, context);
+          if (value !== undefined) {
+            text += value;
+          } else if (endsInShellScript(text)) {
+            context.report({ node, messageId: "noDynamicShell", data: { method: "$" } });
+            return;
+          } else {
+            text += "value";
+          }
+        }
       },
       CallExpression(node) {
+        const bunMethod = resolveBunApi(node.callee, bunTracker, context);
+        if (bunMethod !== undefined && BUN_SPAWN_METHODS.has(bunMethod)) {
+          const argv = bunSpawnArgv(node.arguments?.[0], context);
+          if (argv !== undefined && isDynamicShellCommand(argv[0], argv.slice(1), context)) {
+            context.report({ node, messageId: "noDynamicShell", data: { method: `Bun.${bunMethod}` } });
+          }
+          return;
+        }
         const resolved = cpTracker.resolveCall(node, context);
         if (resolved === undefined) return;
         const { name: fnName, args } = resolved;

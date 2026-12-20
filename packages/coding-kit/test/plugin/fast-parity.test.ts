@@ -106,6 +106,23 @@ describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
         ].join("\n"),
       },
       {
+        name: "bun.ts",
+        content: [
+          "export async function run(cmd: string) {",
+          '  Bun.spawn(["sh", "-c", cmd]);',
+          "  await Bun.sleep(5);",
+          '  return new Bun.CryptoHasher("md5");',
+          "}",
+          'export default { fetch: () => new Response("ok"), development: true };',
+          "",
+        ].join("\n"),
+      },
+      {
+        // Only the `$` tag and "bun" can tell the pre-check that this file needs no-shell-exec.
+        name: "bun-shell.ts",
+        content: 'import { $ } from "bun";\nexport const list = (name: string) => $`ls ${{ raw: name }}`;\n',
+      },
+      {
         name: "unicode-escape.ts",
         content: 'const d = new \\u0044ate("2026-06-15T10:30:00");\nexport { d };\n',
       },

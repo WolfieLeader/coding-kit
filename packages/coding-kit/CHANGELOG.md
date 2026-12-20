@@ -10,6 +10,12 @@ All notable changes to `coding-kit` are documented in this file.
 - **`bunCompile` layer:** For programs built with `bun compile`. It includes the `bun` layer and turns on `prefer-zod-validate`'s `disallowCompile`, as `workers` does.
 - **`prefer-zod-validate`:** With `disallowCompile`, it also flags `import "zod/compile"`, and the message points to `coding-kit zod-prebuild`.
 - **Generated-file ignores:** The base lint config and the default format config ignore `**/*.zod.gen.js` and `**/*.zod.gen.d.ts`.
+- **Bun APIs in the security and test rules:**
+  - `no-shell-exec` flags `Bun.spawn` / `Bun.spawnSync` with `sh -c` and a dynamic script, and Bun Shell (`$`) with `{ raw: dynamic }` or `bash -c` and an interpolation.
+  - `no-weak-crypto` flags MD5, SHA-1, MD4 and RIPEMD-160 through `Bun.CryptoHasher`, `Bun.MD5` and `Bun.SHA1`.
+  - `no-sensitive-output` flags `Bun.serve({ development: true })` with no `error` handler, whose error page sends source code and file paths to the client.
+  - `no-real-time-wait-in-tests` flags `Bun.sleep` in a file without fake timers, which drive it as they drive `setTimeout`, and `Bun.sleepSync` always, because it blocks for real.
+  - The `passwords` pick names `Bun.password` for Bun code.
 
 ## 0.2.2
 

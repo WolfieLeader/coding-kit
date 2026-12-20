@@ -677,6 +677,34 @@ export function isGlobalOrBareIdentifier(node: AstNode | null | undefined, expec
   return false;
 }
 
+/**
+ * Tracks the "bun" module and the `Bun` global as one namespace, so `import { spawn } from "bun"`,
+ * `const { spawn } = Bun` and `const run = Bun.spawn` all resolve to `spawn`.
+ */
+export function createBunTracker(): ModuleImportTracker {
+  const tracker = createModuleImportTracker(new Set(["bun"]));
+  tracker.namespaces.add("Bun");
+  return tracker;
+}
+
+/**
+ * The Bun API an expression names: `Bun.<name>` (also through `globalThis`) when `Bun` is not a local binding, or a
+ * binding from "bun" or the `Bun` global, tracked by `createBunTracker()`.
+ */
+export function resolveBunApi(
+  node: AstNode | null | undefined,
+  bunTracker: ModuleImportTracker,
+  context: RuleContext,
+): string | undefined {
+  const target = unwrapExpression(node);
+  if (target?.type === "MemberExpression" && isGlobalOrBareIdentifier(target.object, "Bun")) {
+    const host = unwrapExpression(target.object);
+    if (host?.type === "Identifier" && isShadowedIdentifier(context, host, "Bun")) return undefined;
+    return getMemberPropertyName(target);
+  }
+  return bunTracker.resolveCallName(target, context);
+}
+
 /** True when node is `undefined` identifier or `void <expr>`. */
 export function isUndefinedNode(node: AstNode | null | undefined): boolean {
   const target = unwrapExpression(node);
