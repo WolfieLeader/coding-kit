@@ -1,6 +1,6 @@
 # Runtimes atlas
 
-Node 26, Bun 1.5 and Cloudflare Workers side by side: what each ships with no package installed, how each restricts code, Workers' limits, and how Node and Bun compare on one machine for startup, memory, CPU work and HTTP throughput.
+Node 26, Bun 1.5 and Cloudflare Workers side by side: what each ships with no package installed, how each restricts code, Workers' limits, how Node and Bun compare on one machine for startup, memory, CPU work and HTTP throughput, and how common service dependencies behave on each.
 
 ## Snapshot
 
@@ -31,6 +31,7 @@ Node 26, Bun 1.5 and Cloudflare Workers side by side: what each ships with no pa
 | --- | --- |
 | [built-ins.md](built-ins.md) | Engines and support windows; what each runtime has built in for TypeScript, tests, packages, executables, HTTP, WebSockets, databases, storage, passwords, processes, native code, threads, env and debugging; the permission model and code from strings; Workers' limits. |
 | [measurements.md](measurements.md) | Node 26, `bun run` and `bun compile` on one machine: startup, memory, CPU work and HTTP throughput, with the source to repeat it. |
+| [dependencies.md](dependencies.md) | Hono 5, zod 4.6, Drizzle 1.0 `/postgres`, the Valkey and Redis clients, TanStack Start and Vite 8 on Node 26, `bun run`, `bun compile`, Workers and browsers: entry points, defaults that change behaviour, runtime advisories, and four probes (module-scope clients on `workerd`, Bun's idle timeout on SSE, Upstash signals, Drizzle and KV load against real Postgres and Valkey), with the source to repeat them. |
 
 ## Method
 
@@ -41,7 +42,7 @@ Node 26, Bun 1.5 and Cloudflare Workers side by side: what each ships with no pa
 
 ## Coverage limits
 
-- Workers were not measured. Their numbers here are Cloudflare's documented limits, not timings.
+- Workers were not measured. Their numbers here are Cloudflare's documented limits, not timings. [dependencies.md](dependencies.md) probed behaviour on local `workerd` through `wrangler dev`, not on hosted Workers.
 - One machine, one small service and one CPU script. A larger service, other libraries or Linux may rank the runtimes differently.
 - The machine was shared with other work during the runs; [measurements.md](measurements.md#method) gives the load average for each.
 - Other runtimes are not covered.
