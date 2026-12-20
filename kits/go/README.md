@@ -12,7 +12,7 @@ Targets Go 1.27 (`go1.27.5`) and `golangci-lint` v2.16.0, and nothing older.
 | `checks.yaml` | Every check inside the linters that have their own (`govet`, `staticcheck`, `gocritic`, `gosec`, `modernize`, `testifylint`, `revive`, `godoclint`), on or off with the reason. |
 | `settings.yaml` | Linter settings shared by every profile. |
 | `testdata/fixtures/` | A Go module the profiles are tested on: code that must be flagged, and code that must pass. |
-| [analyzers/](analyzers/README.md) | `kit-vet`: standalone Go module with 20 `go/analysis` passes (`18` custom + `2` upstream `x/tools` passes not wired into `golangci-lint`). |
+| [analyzers/](analyzers/README.md) | `kit-vet`: standalone Go module with 22 `go/analysis` passes: 20 custom Go analyzers and 2 upstream `x/tools` passes not wired into `golangci-lint`. |
 | `templates/Makefile` | Copy-and-adapt parallel verification Makefile (`make verify`, `make full`, `make fix`). |
 | `templates/routes/` | Copy-and-adapt HTTP route test that fails when served routes differ from a reviewed list. |
 | `templates/architecture/` | Copy-and-adapt plain `go test` architectural check for package folders, `doc.go`, and vertical slice import boundaries. |
@@ -30,7 +30,7 @@ Targets Go 1.27 (`go1.27.5`) and `golangci-lint` v2.16.0, and nothing older.
 
 The roles differ in a few rules: a `cli` may print and use the local time zone; a `library`'s doc comments are checked with `godoclint`.
 
-## Use the kit in a project
+## Quick start
 
 The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
 

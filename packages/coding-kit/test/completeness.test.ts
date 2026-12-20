@@ -211,12 +211,22 @@ describe("upstream rule completeness", () => {
       (sum, rules) => sum + Object.keys(rules).length,
       0,
     );
+    // kit-vet's README has one row per pass; TestREADMEListsEveryAnalyzer in kits/go/analyzers checks them.
+    const analyzerRows = [
+      ...fs
+        .readFileSync(path.join(repoRoot, "kits/go/analyzers/README.md"), "utf8")
+        .matchAll(/^\| `[a-z0-9]+` \| (custom|`golang\.org\/x\/tools`) \|/gm),
+    ];
+    const goPasses = `${String(analyzerRows.length)} \`go/analysis\` passes`;
+    const goCustom = `${String(analyzerRows.filter((row) => row[1] === "custom").length)} custom Go analyzers`;
 
     const docChecks: readonly { readonly file: string; readonly expected: readonly string[] }[] = [
       {
         file: "README.md",
-        expected: [`${String(customRuleCount)} custom Oxlint`],
+        expected: [`${String(customRuleCount)} custom Oxlint`, goPasses, goCustom],
       },
+      { file: "kits/README.md", expected: [goPasses] },
+      { file: "kits/go/README.md", expected: [goPasses, goCustom] },
       {
         file: "packages/coding-kit/README.md",
         expected: [
@@ -231,7 +241,7 @@ describe("upstream rule completeness", () => {
       },
       {
         file: "ROADMAP.md",
-        expected: [`${String(customRuleCount)} custom Oxlint rules`],
+        expected: [`${String(customRuleCount)} custom Oxlint rules`, goPasses],
       },
       {
         file: "AGENTS.md",
@@ -252,6 +262,23 @@ describe("upstream rule completeness", () => {
     const changelog = fs.readFileSync(path.join(repoRoot, "packages/coding-kit/CHANGELOG.md"), "utf8");
     const topHeading = /^## (\d+\.\d+\.\d+)/m.exec(changelog)?.[1];
     expect(topHeading, "CHANGELOG.md top heading must match package.json version").toBe(pkg.version);
+  });
+
+  it("links every kit from the root README and kits/README.md, each with a quick start", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "../../..");
+    const readme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
+    const kitsReadme = fs.readFileSync(path.join(repoRoot, "kits/README.md"), "utf8");
+    const kits = fs
+      .readdirSync(path.join(repoRoot, "kits"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+    expect(kits.length).toBeGreaterThan(0);
+    for (const kit of kits) {
+      expect(readme, `README.md must link kits/${kit}`).toContain(`(./kits/${kit}/README.md)`);
+      expect(kitsReadme, `kits/README.md must link ${kit}`).toContain(`(${kit}/README.md)`);
+      const kitReadme = fs.readFileSync(path.join(repoRoot, "kits", kit, "README.md"), "utf8");
+      expect(kitReadme, `kits/${kit}/README.md needs a quick start`).toMatch(/^## Quick start$/m);
+    }
   });
 });
 
