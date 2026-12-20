@@ -202,7 +202,7 @@ picks:
       - github.com/twitchtv/twirp
       - github.com/bufbuild/connect-go
       - connectrpc.com/connect$
-    covers: [google.golang.org/grpc/codes]
+    covers: [google.golang.org/grpc/codes, google.golang.org/grpc/credentials/insecure]
     keep: [connectrpc.com/connect/v2, connectrpc.com/connect/v2/connecthttp]
   - id: sql
     job: Query PostgreSQL

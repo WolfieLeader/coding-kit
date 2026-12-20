@@ -358,6 +358,9 @@ google.golang.org/grpc
 # google.golang.org/grpc/codes v0.0.0
 ## explicit; go 1.27
 google.golang.org/grpc/codes
+# google.golang.org/grpc/credentials/insecure v0.0.0
+## explicit; go 1.27
+google.golang.org/grpc/credentials/insecure
 # google.golang.org/protobuf/proto v0.0.0
 ## explicit; go 1.27
 google.golang.org/protobuf/proto
