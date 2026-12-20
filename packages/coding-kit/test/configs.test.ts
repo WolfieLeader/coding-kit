@@ -560,6 +560,24 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(testOv?.rules?.[rule]).toBe("off");
   });
 
+  it("turns on effect-ui-security for effect-ui packages and effect-server-security for backends, both lifted in tests", () => {
+    const ui = defineCodingKitConfig({ runtime: ["browser"], style: "effect", frontend: "effect-ui" });
+    expect(ui.rules?.["coding-kit/effect-ui-security"]).toBe("error");
+    expect(ui.rules?.["coding-kit/effect-server-security"]).toBeUndefined();
+    const react = defineCodingKitConfig({ runtime: ["browser"], style: "effect", frontend: "react" });
+    expect(react.rules?.["coding-kit/effect-ui-security"]).toBeUndefined();
+    const api = defineCodingKitConfig({ runtime: ["bun"], style: "effect", server: "effect-server" });
+    expect(api.rules?.["coding-kit/effect-server-security"]).toBe("error");
+    expect(api.rules?.["coding-kit/effect-ui-security"]).toBeUndefined();
+    for (const [config, rule] of [
+      [ui, "coding-kit/effect-ui-security"],
+      [api, "coding-kit/effect-server-security"],
+    ] as const) {
+      const testOv = config.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
+      expect(testOv?.rules?.[rule]).toBe("off");
+    }
+  });
+
   it("turns on no-blocking-kdf for service + node or bun, and lifts it in test files", () => {
     const rule = "coding-kit/no-blocking-kdf";
     const nodeService = defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" });

@@ -130,6 +130,32 @@ describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
           'import { drizzle } from "drizzle-orm/bun-sqlite";\nexport const db = (client: unknown) => drizzle({ client, jit: true });\n',
       },
       {
+        name: "effect-http.ts",
+        content: [
+          'import { Effect, Layer } from "effect";',
+          'import { Cookies, HttpMiddleware, HttpRouter } from "effect/http";',
+          'import { BunHttpServer } from "@effect/platform-bun";',
+          "declare const App: any;",
+          "export const mw = HttpMiddleware.cors({ allowedOrigins: () => true, credentials: true });",
+          "export const server = BunHttpServer.layer({ port: 3000 });",
+          'export const cookie = Cookies.makeCookie("sid", "v");',
+          "export default { fetch: (request: Request) => HttpRouter.toWebHandler(App).handler(request) };",
+          "Effect.runFork(Layer.launch(App));",
+          "",
+        ].join("\n"),
+      },
+      {
+        name: "effect-ui.ts",
+        content: [
+          'import { Schema } from "effect";',
+          'import { Html } from "effect/ui/html";',
+          "declare const h: any;",
+          'export const v = [Html, h.div.prop("innerHTML", "<b>x</b>"), h.a.attr("onclick", "x()"), h.el("script", "x()")];',
+          "export const Model = Schema.Struct({ password: Schema.String });",
+          "",
+        ].join("\n"),
+      },
+      {
         name: "cwd-relative-read.ts",
         content: [
           'import * as fs from "node:fs";',

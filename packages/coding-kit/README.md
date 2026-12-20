@@ -20,7 +20,7 @@
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules
 - **One root import** — import every config helper directly from `"coding-kit"`; only `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist as tool-resolved subpaths
 - **100% explicit rule coverage** — completeness-tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 158 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
-- **80 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons (including `Buffer.compare`/`.equals`), dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/legacy-v0/append-only/clock/schema-export traps, raw SQL sinks, weak crypto, insecure cookies, sensitive output leaks (including raw URLs in logs), homoglyph identifiers, unconditional self-recursion, boolean sort comparators, identical branches, Zod 4.6 `.validate()` (classic + `zod/mini`) & schema naming, Hono v5 security/adapters, Effect v4 stale-v3 APIs, TanStack Start/Router/Query footguns, React leaked-zero renders, `<img>` CLS dimensions, E2E mocked-API traps, additive import boundaries (`domainPurity`/`coreOnlyImports`/`boundaries`), opt-in CRLF-safe readable spacing, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib/stream decompression, deep-module boundaries, Tailwind design-system rules, and more
+- **82 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons (including `Buffer.compare`/`.equals`), dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/legacy-v0/append-only/clock/schema-export traps, raw SQL sinks, weak crypto, insecure cookies, sensitive output leaks (including raw URLs in logs), homoglyph identifiers, unconditional self-recursion, boolean sort comparators, identical branches, Zod 4.6 `.validate()` (classic + `zod/mini`) & schema naming, Hono v5 security/adapters, Effect HTTP server and Effect UI security (credentialed CORS to any origin, per-request web handlers, Bun idle timeout, raw HTML, unredacted secrets in UI state), Effect v4 stale-v3 APIs, TanStack Start/Router/Query footguns, React leaked-zero renders, `<img>` CLS dimensions, E2E mocked-API traps, additive import boundaries (`domainPurity`/`coreOnlyImports`/`boundaries`), opt-in CRLF-safe readable spacing, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib/stream decompression, deep-module boundaries, Tailwind design-system rules, and more
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
 - **One stack, named keys** — say where code runs (`runtime`), how it is written (`style: "plain" | "effect"`), and what it uses (`frontend`, `framework`, `server`, `schema`); the kit bans every second way. A monorepo lists its `packages` by folder in one root config
 - **Prebuilt zod parsers and Effect decoders** — `coding-kit zod-prebuild` and `coding-kit effect-prebuild` write compiled validators to a source file at build time, so they run without `new Function` on Cloudflare Workers and fast in `bun compile` executables
@@ -182,6 +182,8 @@ Some keys imply others, and a key that contradicts them fails when the config lo
 
 Deep imports count: `effect/Schema` is banned wherever `Schema` from `"effect"` is.
 
+Beyond the bans, each server and frontend brings its own security rule: `hono-security-and-rpc` for Hono, `effect-server-security` for Effect's HTTP server (CORS credentials, per-request web handlers, Bun idle timeout) and `effect-ui-security` for Effect UI (raw HTML, inline event attributes, unredacted secrets in server-rendered state). A full Effect stack, `effect-ui` in the browser and `effect-server` behind it, gets both, as in the monorepo below.
+
 ### Monorepos
 
 List each package under `packages`, keyed by its folder relative to the config. Each file belongs to its nearest package, so a nested package wins over the one around it. The root's own keys cover only the files outside every package. Packages inherit `style` and `schema` from the root, and never `runtime`; a package that sets its own `style` gets that style's default `schema`. Root `rules` apply to every file and may only add rules the kit does not set; root `overrides` apply where their globs match.
@@ -215,7 +217,7 @@ const plugin = effectPluginConfig(stack);
 
 ## Custom Oxlint Rules 🛡️
 
-80 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (64 default/scoped + 15 opt-in/helper-driven listed in `OPT_IN_KIT_RULES`):
+82 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (64 default/scoped + 15 opt-in/helper-driven listed in `OPT_IN_KIT_RULES`):
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
@@ -253,7 +255,7 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/fetch-body-consumed` | Backend (prod) | Require reading or cancelling every awaited `fetch` response body (except `HEAD`) |
 | `coding-kit/no-raw-sql-sinks` | Backend (prod) | Refuse dynamic `sql.raw(...)`/`sql.identifier(...)`, raw string `.execute()`, and interpolated SQL |
 | `coding-kit/safe-telemetry-keys` | Backend / Effect (prod) | Refuse high-cardinality/PII keys (`user_id`, `email`, `request_id`, `url.full`) on metrics and spans |
-| `coding-kit/shutdown-handles-sigterm` | Node + Service (prod) | Require a `SIGTERM` listener whenever a Node service listens for `SIGINT` |
+| `coding-kit/shutdown-handles-sigterm` | Node or Bun + Service (prod) | Require a `SIGTERM` listener whenever a service listens for `SIGINT`, and refuse `Effect.runFork`/`runPromise` of `Layer.launch(...)`: on `SIGTERM` it exits without running the Layer's finalizers, so use `NodeRuntime.runMain`/`BunRuntime.runMain` |
 | `coding-kit/no-blocking-kdf` | Node or Bun + Service (prod) | Refuse `pbkdf2Sync`, `scryptSync`, `argon2Sync`, `@node-rs/argon2` `hashSync`/`verifySync` and `Bun.password.hashSync`/`verifySync` inside functions: with 4 logins at once they stalled the event loop for 34 to 676 ms, and their async forms for under 2 ms |
 | `coding-kit/no-cwd-relative-read` | Node or Bun + Service (prod) | Refuse a relative path in `node:fs`, `fs/promises`, `fs-extra` and `Bun.file` reads, also through `path.join`/`path.resolve` and `const`s: it resolves against the start directory, so the service reads another file when started elsewhere. Start from `import.meta.dirname`, or write `process.cwd()` when the start directory is meant |
 | `coding-kit/effect-pipe` | Always (Effect files) | Enforce `.pipe(...)` / `Effect.gen` over nested combinators and auto-fix trivial `.pipe()` |
@@ -267,7 +269,7 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/no-confusable-identifiers` | Always | Refuse mixed-script Latin/Cyrillic/Greek homoglyph identifiers |
 | `coding-kit/no-unconditional-self-recursion` | Always | Refuse functions whose unconditional entry path calls itself with no base case |
 | `coding-kit/no-weak-crypto` | Always | Refuse MD5/SHA-1 hashes (including `Bun.CryptoHasher`, `Bun.MD5`, `Bun.SHA1`), ECB/DES/RC4 ciphers, `createCipher`, and static/zero IVs |
-| `coding-kit/require-secure-cookie-flags` | Backend (prod) | Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers and `setCookie()` calls (allows CSRF double-submit with `secure: true` + `sameSite`) |
+| `coding-kit/require-secure-cookie-flags` | Backend (prod) | Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers, `setCookie()` calls and Effect's `Cookies.makeCookie`/`set`/`setAll` and `HttpServerResponse.setCookie`/`setCookies` (allows CSRF double-submit with `secure: true` + `sameSite`) |
 | `coding-kit/no-sensitive-output` | Backend (prod) | Refuse emitting whole `env`, whole `req`, env secrets, error internals in HTTP responses (including `Bun.serve({ development: true })` without an `error` handler), or credentials |
 | `coding-kit/use-tanstack-query-stable-client` | React (prod) | Refuse `new QueryClient()` inside React component render bodies |
 | `coding-kit/no-tanstack-query-void-query-fn` | React (prod) | Refuse TanStack Query `queryFn` callbacks returning `undefined` |
@@ -285,6 +287,8 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/no-mocked-api-in-journeys` | Tests only (E2E) | Refuse `page.route()`/`context.route()` mocking first-party API endpoints in E2E journey tests |
 | `coding-kit/drizzle-no-legacy-v0-api` | Backend | Flag removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`) |
 | `coding-kit/hono-security-and-rpc` | Backend (prod) | Block `cors({ origin: "*", credentials: true })`, `onError` missing `HTTPException`, and removed Hono v4 adapters |
+| `coding-kit/effect-server-security` | Backend (prod) | Block Effect `cors` with `credentials: true` and any origin, `toWebHandler` built inside `fetch` (Layers rebuilt per request), and `BunHttpServer` without `idleTimeout` (Effect sets 0) |
+| `coding-kit/effect-ui-security` | Effect UI (prod) | Block `innerHTML`/`outerHTML`/`srcdoc` through `.prop`/`.props`/`.attr`/`.attrs`, inline `on*` attributes, `h.el("script" \| "style")`, and password, token and key fields in `Schema.Struct` that are not `Schema.Redacted` |
 | `coding-kit/effect-no-legacy-v3` | Always (Effect files) | Flag `ServiceMap.Service`, `Context.Tag`, `Effect.Tag`, `Cause.failureOption`, and `Effect.catchAll` in Effect v4 |
 | `coding-kit/no-redacted-value` | Opt-in (Effect) | Restrict `Redacted.value()` / `makeEquivalence()` to configured `allowPaths` adapters |
 | `coding-kit/no-append-only-writes` | Opt-in (Drizzle) | Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables |

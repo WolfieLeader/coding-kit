@@ -15,6 +15,13 @@ import {
 } from "../ast.ts";
 
 const COOKIE_SETTERS = new Set(["setCookie", "setSignedCookie", "cookie"]);
+// Effect's `Cookies` and `HttpServerResponse` modules: where each call takes its cookie options.
+const EFFECT_COOKIE_MODULES = new Set(["Cookies", "HttpServerResponse"]);
+const EFFECT_MAKE_COOKIE = new Set(["makeCookie", "makeCookieUnsafe"]);
+const EFFECT_SET_COOKIE = new Set(["set", "setUnsafe", "setCookie", "setCookieUnsafe"]);
+const EFFECT_SET_COOKIES = new Set(["setAll", "setAllUnsafe", "setCookies", "setCookiesUnsafe"]);
+// `Cookies.setCookie` and `setAllCookie` store a finished Cookie, whose flags came from `makeCookie`.
+const EFFECT_STORE_COOKIE = new Set(["setCookie", "setAllCookie"]);
 const HEADER_SETTERS = new Set(["set", "append", "header", "setHeader"]);
 
 function isInvalidSameSite(node: AstNode | null | undefined, context: RuleContext): boolean {
@@ -133,6 +140,42 @@ function isCookiesStoreSetCall(callee: AstNode): boolean {
   return false;
 }
 
+type CheckOptions = (optsNode: AstNode | undefined, at?: AstNode) => void;
+
+/**
+ * Effect's `Cookies` and `HttpServerResponse` calls. Returns true when the call was one of theirs, so the
+ * generic setter checks below do not read it a second time.
+ */
+function checkEffectCookieCall(
+  callee: AstNode,
+  args: readonly AstNode[],
+  context: RuleContext,
+  checkOptions: CheckOptions,
+): boolean {
+  if (callee.type !== "MemberExpression") return false;
+  const owner = getIdentifierName(unwrapExpression(callee.object));
+  const method = getMemberPropertyName(callee);
+  if (owner === undefined || method === undefined || !EFFECT_COOKIE_MODULES.has(owner)) return false;
+  if (owner === "Cookies" && EFFECT_STORE_COOKIE.has(method)) return true;
+  if (owner === "Cookies" && EFFECT_MAKE_COOKIE.has(method)) {
+    checkOptions(args[2]);
+    return true;
+  }
+  if (EFFECT_SET_COOKIE.has(method)) {
+    // Dual API: (name, value, options) or (self, name, value, options).
+    const dataFirst = getStringValue(resolveConstExpr(args[0], context)) === undefined;
+    checkOptions(dataFirst ? args[3] : args[2]);
+    return true;
+  }
+  if (!EFFECT_SET_COOKIES.has(method)) return false;
+  const tuples = resolveConstExpr(args.at(-1), context);
+  for (const tuple of tuples?.type === "ArrayExpression" ? (tuples.elements ?? []) : []) {
+    const entry = resolveConstExpr(tuple, context);
+    if (entry?.type === "ArrayExpression") checkOptions(entry.elements?.[2] ?? undefined, entry);
+  }
+  return true;
+}
+
 export const requireSecureCookieFlags: RuleModule = {
   meta: {
     type: "problem",
@@ -166,10 +209,10 @@ export const requireSecureCookieFlags: RuleModule = {
         }
       },
       CallExpression(node) {
-        const checkOptsObject = (optsNode: AstNode | undefined): void => {
+        const checkOptsObject = (optsNode: AstNode | undefined, at: AstNode = node): void => {
           if (optsNode === undefined) {
             context.report({
-              node,
+              node: at,
               messageId: "missingFlags",
               data: { missing: 'httpOnly: true, secure: true, sameSite: "Lax" | "Strict"' },
             });
@@ -184,6 +227,8 @@ export const requireSecureCookieFlags: RuleModule = {
 
         const callee = unwrapExpression(node.callee);
         const args = node.arguments ?? [];
+
+        if (callee !== undefined && checkEffectCookieCall(callee, args, context, checkOptsObject)) return;
 
         if (callee !== undefined && isCookiesStoreSetCall(callee)) {
           const optsNode =

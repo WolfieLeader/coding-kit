@@ -96,7 +96,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 80 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 82 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
@@ -120,6 +120,8 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { pgTable } from "drizzle-orm/pg-core";',
         'import { notFound } from "@tanstack/react-router";',
         'import { Redacted, ServiceMap } from "effect";',
+        'import { HttpMiddleware } from "effect/http";',
+        'import { Html } from "effect/ui/html";',
         'import { OpenAPIHono } from "@hono/zod-openapi";',
         'import { handle } from "hono/cloudflare-pages";',
         'import { z } from "zod";',
@@ -162,6 +164,8 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  scryptSync(url, "salt", 64);',
         '  readFileSync("static/error.html");',
         '  setCookie(c, "sid", url);',
+        "  HttpMiddleware.cors({ credentials: true });",
+        '  app.div.prop("innerHTML", url);',
         "  [1, 2].sort((a, b) => a > b);",
         "  notFound();",
         "  Redacted.value(buf);",
@@ -188,7 +192,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  logger.info({ accessToken: url });",
         "  try { helper(); } catch {}",
         "  useEffect(() => { setFullName(url); }, [url]);",
-        "  void (Pool, pgTable, relations, ServiceMap, handle, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp, lookupChain);",
+        "  void (Pool, pgTable, relations, ServiceMap, handle, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp, lookupChain, Html);",
         '  return <div id="fixed-panel" className="transition-all bg-red-500 w-[347px]" style={{ color: "red" }}>{users.length && <img src={url} alt="x" />}<button disabled={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /></div>;',
         "}",
         "",
@@ -209,7 +213,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 80 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 82 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -222,6 +226,8 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { pgTable, text } from "drizzle-orm/pg-core";',
         'import { notFound } from "@tanstack/react-router";',
         'import { Redacted } from "effect";',
+        'import { HttpMiddleware } from "effect/http";',
+        'import { Html } from "effect/ui/html";',
         'import { createRoute } from "@hono/zod-openapi";',
         'import { formatInvoice } from "./billing/invoice.ts";',
         "",
@@ -244,6 +250,8 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  scrypt(id, "salt", 64, () => {});',
         '  readFileSync(new URL("./error.html", import.meta.url));',
         '  setCookie(c, "sid", id, { httpOnly: true, secure: true, sameSite: "Lax" });',
+        '  const corsMw = HttpMiddleware.cors({ allowedOrigins: ["https://app.example.com"], credentials: true });',
+        '  const view = c.p.attr("title", id).children(id);',
         "  const sorted = [3, 1].toSorted((a, b) => a - b);",
         "  const wrapped = Redacted.make(id);",
         '  createRoute({ method: "post", path: "/ok", request: { body: { required: true, content: {} } }, responses: {} });',
@@ -265,7 +273,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  const q = sql`SELECT * FROM users WHERE id = ${id}`;",
         "  const prog = Effect.succeed(q).pipe(Effect.map(formatInvoice));",
         "  const parsed = Effect.try({ try: () => JSON.parse(nextUrl), catch: (cause) => new ParseError({ cause }) });",
-        '  logger.info({ id, prog, parsed, safeJson, tlsOpts, wrapped, ISO_DATE, DEFAULT_CONFIG, EMPTY_TAGS, SAFE_RE, status: healthRes.status }, "request completed");',
+        '  logger.info({ id, corsMw, view, Html, prog, parsed, safeJson, tlsOpts, wrapped, ISO_DATE, DEFAULT_CONFIG, EMPTY_TAGS, SAFE_RE, status: healthRes.status }, "request completed");',
         "  try { formatInvoice(1); } catch (err) { throw new Error('failed', { cause: err }); }",
         "  useEffect(() => { const onResize = () => logger.info('resized'); window.addEventListener('resize', onResize); return () => window.removeEventListener('resize', onResize); }, []);",
         "  const panelId = useId();",
