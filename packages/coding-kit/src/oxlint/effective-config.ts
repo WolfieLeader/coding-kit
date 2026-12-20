@@ -71,6 +71,7 @@ const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
   "coding-kit/hono-security-and-rpc",
   "coding-kit/shutdown-handles-sigterm",
   "coding-kit/no-blocking-kdf",
+  "coding-kit/no-cwd-relative-read",
   "coding-kit/no-static-element-id",
   "coding-kit/no-pending-disabled",
   "coding-kit/react-no-leaked-render",

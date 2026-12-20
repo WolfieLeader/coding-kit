@@ -96,7 +96,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 79 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 80 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
@@ -111,7 +111,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     writeFileSync(
       badFile,
       [
-        'import { chmodSync } from "node:fs";',
+        'import { chmodSync, readFileSync } from "node:fs";',
         'import { Pool } from "pg";',
         'import { exec } from "node:child_process";',
         'import { gunzipSync } from "node:zlib";',
@@ -160,6 +160,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  gunzipSync(buf);",
         '  createHash("md5");',
         '  scryptSync(url, "salt", 64);',
+        '  readFileSync("static/error.html");',
         '  setCookie(c, "sid", url);',
         "  [1, 2].sort((a, b) => a > b);",
         "  notFound();",
@@ -208,12 +209,12 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 79 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 80 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
       [
-        'import { chmodSync } from "node:fs";',
+        'import { chmodSync, readFileSync } from "node:fs";',
         'import { execFileSync } from "node:child_process";',
         'import { gunzipSync } from "node:zlib";',
         'import { createHash, scrypt } from "node:crypto";',
@@ -241,6 +242,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  gunzipSync(buf, { maxOutputLength: 1024 * 1024 });",
         '  createHash("sha256");',
         '  scrypt(id, "salt", 64, () => {});',
+        '  readFileSync(new URL("./error.html", import.meta.url));',
         '  setCookie(c, "sid", id, { httpOnly: true, secure: true, sameSite: "Lax" });',
         "  const sorted = [3, 1].toSorted((a, b) => a - b);",
         "  const wrapped = Redacted.make(id);",

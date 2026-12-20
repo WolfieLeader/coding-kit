@@ -194,6 +194,7 @@ const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
 const KIT_SERVICE_PROCESS_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/shutdown-handles-sigterm",
   "coding-kit/no-blocking-kdf",
+  "coding-kit/no-cwd-relative-read",
 ];
 
 const KIT_EFFECT_RULES: readonly string[] = [

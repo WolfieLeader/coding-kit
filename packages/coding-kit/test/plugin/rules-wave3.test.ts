@@ -761,3 +761,80 @@ tsTester.run("no-blocking-kdf", getRule("no-blocking-kdf"), {
     },
   ],
 });
+
+tsTester.run("no-cwd-relative-read", getRule("no-cwd-relative-read"), {
+  valid: [
+    // A file that ships with the code, found from this module's folder.
+    'import { readFileSync } from "node:fs"; import { join } from "node:path"; export const page = readFileSync(join(import.meta.dirname, "error.html"), "utf8");',
+    'import { readFile } from "node:fs/promises"; export const load = () => readFile(new URL("./error.html", import.meta.url), "utf8");',
+    'import fs from "fs"; import path from "path"; export const pkg = fs.readFileSync(path.resolve(__dirname, "package.json"), "utf8");',
+    // The start directory on purpose, said out loud.
+    'import { readFileSync } from "node:fs"; import path from "node:path"; export const pkg = readFileSync(path.join(process.cwd(), "package.json"), "utf8");',
+    // Absolute paths, and paths from a variable or the environment.
+    'import { readFileSync } from "node:fs"; export const hosts = readFileSync("/etc/hosts", "utf8");',
+    'import { readFileSync } from "node:fs"; export const key = readFileSync("C:\\\\keys\\\\a.pem");',
+    'import { readFile } from "node:fs/promises"; export const read = (root: string) => readFile(`${root}/config.json`, "utf8");',
+    'import { readFile } from "node:fs/promises"; export const read = () => readFile(process.env.CONFIG_PATH ?? "/etc/app.json", "utf8");',
+    // `resolve` with a variable after the literal can end up absolute.
+    'import { existsSync } from "node:fs"; import { resolve } from "node:path"; export const has = (name: string) => existsSync(resolve("data", name));',
+    // Writes and folder creation: logs, uploads and caches usually belong to the start directory.
+    'import { mkdirSync, writeFileSync } from "node:fs"; export const save = () => { mkdirSync("logs", { recursive: true }); writeFileSync("logs/last.json", "{}"); };',
+    // Not the runtime's functions: a local reader, a promise `resolve`, a shadowed `fs`, an array `join`.
+    'import { readFile } from "./storage.ts"; export const load = () => readFile("avatars/a.png");',
+    'import { readFile } from "node:fs/promises"; export const wait = () => new Promise<string>((resolve) => resolve("timeout")).then((name) => readFile(name));',
+    'export const read = (fs: { readFileSync(p: string): string }) => fs.readFileSync("config.json");',
+    'import { readFileSync } from "node:fs"; export const read = (dir: string) => readFileSync([dir, "a.json"].join("/"));',
+    'export const read = (file: (p: string) => unknown) => file("seed.json");',
+  ],
+  invalid: [
+    {
+      // Module load fails with ENOENT unless the process starts in the package folder.
+      code: 'import { readFileSync } from "node:fs"; export const page = readFileSync("static/html/error.html", "utf8");',
+      errors: [{ messageId: "cwdRelativeRead", data: { name: "readFileSync" } }],
+    },
+    {
+      code: 'import fs from "node:fs"; import path from "node:path"; const PROMPT = path.resolve("packages/api/src/assets/prompts/agent.md"); export const load = () => fs.readFileSync(PROMPT, "utf8");',
+      errors: [{ messageId: "cwdRelativeRead", data: { name: "readFileSync" } }],
+    },
+    {
+      code: 'import { readFile } from "node:fs/promises"; export const schema = (name: string) => readFile(`schemas/${name}.json`, "utf8");',
+      errors: [{ messageId: "cwdRelativeRead", data: { name: "readFile" } }],
+    },
+    {
+      code: 'import { readdir } from "fs/promises"; const DIR = "./locales/"; export const list = (lang: string) => readdir(DIR + lang);',
+      errors: [{ messageId: "cwdRelativeRead", data: { name: "readdir" } }],
+    },
+    {
+      code: 'import { promises as fsp } from "fs"; export const skills = () => fsp.readdir("server/mcp/skills");',
+      errors: [{ messageId: "cwdRelativeRead", data: { name: "readdir" } }],
+    },
+    {
+      code: 'import * as fs from "node:fs"; export const size = () => fs.promises.stat("./uploads");',
+      errors: [{ messageId: "cwdRelativeRead", data: { name: "stat" } }],
+    },
+    {
+      code: 'const fs = require("fs-extra"); module.exports = () => fs.readJson("./config.json");',
+      errors: [{ messageId: "cwdRelativeRead", data: { name: "readJson" } }],
+    },
+    {
+      code: 'import { createReadStream } from "node:fs"; import { join } from "node:path"; export const key = (id: string) => createReadStream(join("tmp", "keys", id));',
+      errors: [{ messageId: "cwdRelativeRead", data: { name: "createReadStream" } }],
+    },
+    {
+      code: 'import { existsSync } from "fs"; import { resolve as resolvePath } from "path"; export const cached = () => existsSync(resolvePath("node_modules", ".cache"));',
+      errors: [{ messageId: "cwdRelativeRead", data: { name: "existsSync" } }],
+    },
+    {
+      code: 'import fs from "node:fs"; import { promisify } from "node:util"; const read = promisify(fs.readFile); export const note = () => read("./public/note.txt");',
+      errors: [{ messageId: "cwdRelativeRead", data: { name: "readFile" } }],
+    },
+    {
+      code: 'export const seed = () => Bun.file("./data/seed.json").json();',
+      errors: [{ messageId: "cwdRelativeRead", data: { name: "Bun.file" } }],
+    },
+    {
+      code: 'import { file } from "bun"; export const seed = () => file("seed.json").text();',
+      errors: [{ messageId: "cwdRelativeRead", data: { name: "Bun.file" } }],
+    },
+  ],
+});
