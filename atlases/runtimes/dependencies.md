@@ -229,7 +229,7 @@ import { drizzle } from "drizzle-orm/postgres";
 import { sql } from "drizzle-orm";
 import { createClient } from "redis";
 
-const PG = "postgres://postgres:bench@127.0.0.1:54329/postgres";
+const PG = "postgres://postgres:<password>@127.0.0.1:54329/postgres";
 const VK = "redis://127.0.0.1:63799";
 const moduleEnv = process.env.PROBE_VAR ?? "undefined";
 const globalDb = drizzle(PG);
@@ -306,7 +306,7 @@ const users = pgTable("users", {
   active: boolean("active").notNull(), score: doublePrecision("score").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(), meta: jsonb("meta").notNull(),
 });
-const db = drizzle({ connection: { url: "postgres://postgres:bench@127.0.0.1:54329/postgres", max: 10, ssl: false } });
+const db = drizzle({ connection: { url: "postgres://postgres:<password>@127.0.0.1:54329/postgres", max: 10, ssl: false } });
 const byId = db.select().from(users).where(eq(users.id, sql.placeholder("id"))).prepare("user_by_id");
 const page = db.select().from(users).where(gt(users.id, sql.placeholder("after"))).orderBy(users.id).limit(50).prepare("users_page");
 export const app = new Hono();
