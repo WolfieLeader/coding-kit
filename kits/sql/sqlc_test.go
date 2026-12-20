@@ -54,7 +54,7 @@ func TestSqlcVetTemplate(t *testing.T) {
 	}
 	slices.Sort(flagged)
 
-	want := []string{"CommentedDelete", "DeactivateAll", "DeleteAll"}
+	want := []string{"BlockCommentDelete", "CommentWhere", "CommentedDelete", "DeactivateAll", "DeleteAll", "InlineCommentWhere", "StringWhere"}
 	if !slices.Equal(flagged, want) {
 		t.Errorf("write-needs-where reported %v, want %v\n%s", flagged, want, out)
 	}
