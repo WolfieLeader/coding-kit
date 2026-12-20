@@ -220,7 +220,7 @@ func TestCheckMigrationsScriptParity(t *testing.T) {
 			// check-migrations.sh runs squawk directly without a separate Go transaction checker,
 			// so ban-concurrent-index-creation-in-transaction stays enabled in the script.
 			var kept []string
-			for _, name := range strings.Split(args[i+1], ",") {
+			for name := range strings.SplitSeq(args[i+1], ",") {
 				if name != "ban-concurrent-index-creation-in-transaction" {
 					kept = append(kept, name)
 				}

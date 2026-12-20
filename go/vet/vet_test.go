@@ -1,4 +1,4 @@
-package analyzers_test
+package vet_test
 
 import (
 	"os"
@@ -14,7 +14,7 @@ import (
 func TestAllAnalyzersValid(t *testing.T) {
 	t.Parallel()
 
-	all := analyzers.All()
+	all := vet.All()
 	if err := analysis.Validate(all); err != nil {
 		t.Fatalf("analysis.Validate(All()): %v", err)
 	}
@@ -50,9 +50,9 @@ func TestREADMEListsEveryAnalyzer(t *testing.T) {
 		got = append(got, m[1]+" "+m[2])
 	}
 
-	custom := analyzers.Custom()
-	want := make([]string, 0, len(analyzers.All()))
-	for _, a := range analyzers.All() {
+	custom := vet.Custom()
+	want := make([]string, 0, len(vet.All()))
+	for _, a := range vet.All() {
 		kind := "`golang.org/x/tools`"
 		if slices.Contains(custom, a) {
 			kind = "custom"

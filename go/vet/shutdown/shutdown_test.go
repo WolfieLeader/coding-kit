@@ -20,10 +20,10 @@ func TestAnalyzer(t *testing.T) {
 // TestCLI checks that a cli's SIGINT-only handler passes, and that the same
 // package is flagged in a service.
 func TestCLI(t *testing.T) {
-	t.Setenv(analyzers.RoleEnv, "cli")
+	t.Setenv(vet.RoleEnv, "cli")
 	analysistest.Run(t, analysistest.TestData(), shutdown.Analyzer, "sigcli")
 
-	t.Setenv(analyzers.RoleEnv, "service")
+	t.Setenv(vet.RoleEnv, "service")
 
 	var service errors
 	analysistest.Run(&service, analysistest.TestData(), shutdown.Analyzer, "sigcli")

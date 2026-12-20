@@ -454,10 +454,68 @@ func TestChoices(t *testing.T) {
 	}
 }
 
-// TestKitPassesItsOwnConfig lints the kit's own code with the repository's
-// .golangci.yml configuration.
+// TestKitPassesItsOwnConfig lints each Go module of the repository with its
+// configuration and runs kit-vet on it.
 func TestKitPassesItsOwnConfig(t *testing.T) {
-	for _, r := range lint(t, filepath.Join(repoRoot, ConfigFile), ".", "./...") {
-		t.Errorf("%s: %s", r.finding, r.text)
+	configs := map[string]string{
+		".":           ConfigFile,
+		"go/validate": "go/" + ProfilePath("library"),
+		"go/vet":      ConfigFile,
 	}
+
+	vet := filepath.Join(t.TempDir(), "kit-vet")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", vet, "./cmd/kit-vet")
+	build.Dir = filepath.Join(repoRoot, "go", "vet")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build kit-vet: %v\n%s", err, out)
+	}
+
+	for _, module := range goModules(t) {
+		config, ok := configs[module]
+		if !ok {
+			t.Errorf("%s/go.mod: give the module a golangci-lint configuration here", module)
+
+			continue
+		}
+
+		dir := filepath.Join(repoRoot, module)
+		for _, r := range lint(t, filepath.Join(repoRoot, config), dir, "./...") {
+			t.Errorf("%s: %s:%d: %s", module, r.file, r.line, r.text)
+		}
+
+		cmd := exec.CommandContext(t.Context(), vet, "./...")
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("kit-vet in %s: %v\n%s", module, err, out)
+		}
+	}
+}
+
+// goModules lists the directories of the repository's Go modules, relative to
+// its root, leaving out test fixtures.
+func goModules(t *testing.T) []string {
+	t.Helper()
+
+	var modules []string
+
+	err := filepath.WalkDir(repoRoot, func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && (d.Name() == "testdata" || d.Name() == "node_modules" || strings.HasPrefix(d.Name(), ".") && path != repoRoot):
+			return filepath.SkipDir
+		case d.Name() == "go.mod":
+			rel, err := filepath.Rel(repoRoot, filepath.Dir(path))
+			modules = append(modules, filepath.ToSlash(rel))
+
+			return err
+		default:
+			return nil
+		}
+	})
+	if err != nil {
+		t.Fatalf("find the Go modules: %v", err)
+	}
+
+	return modules
 }

@@ -1,5 +1,5 @@
-// Package analyzers exports the Go static analyzers bundled into kit-vet.
-package analyzers
+// Package vet exports the Go static analyzers bundled into kit-vet.
+package vet
 
 import (
 	"golang.org/x/tools/go/analysis"

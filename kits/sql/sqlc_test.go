@@ -22,7 +22,7 @@ func TestSqlcVetTemplate(t *testing.T) {
 	dir := t.TempDir()
 	copyFile(t, "templates/sqlc.yaml", filepath.Join(dir, "sqlc.yaml"))
 	for _, sub := range []string{"migrations", "queries"} {
-		files, err := filepath.Glob(filepath.Join("testdata/sqlc", sub, "*.sql"))
+		files, err := filepath.Glob(filepath.Join("testdata", "sqlc", sub, "*.sql"))
 		if err != nil || len(files) == 0 {
 			t.Fatalf("no fixtures in testdata/sqlc/%s: %v", sub, err)
 		}
