@@ -138,6 +138,16 @@ tester.run("no-module-state", getRule("no-module-state"), {
     },
     // Off unless the runtime is Workers: a long-lived process keeps one pool.
     'import { drizzle } from "drizzle-orm/postgres";\nexport const db = drizzle(process.env.DATABASE_URL);',
+    // Neon over WebSocket, made per request and closed after the response.
+    {
+      code: 'import { Pool } from "@neondatabase/serverless";\nexport default { async fetch(req, env, ctx) { const pool = new Pool({ connectionString: env.DATABASE_URL }); ctx.waitUntil(pool.end()); return handle(pool); } };',
+      options: workers,
+    },
+    // Neon over HTTP: each query is its own fetch.
+    {
+      code: 'import { neon } from "@neondatabase/serverless";\nexport const sql = neon(process.env.DATABASE_URL);',
+      options: workers,
+    },
   ],
   invalid: [
     {
@@ -168,6 +178,19 @@ tester.run("no-module-state", getRule("no-module-state"), {
     {
       // A default import of a CommonJS module is its namespace.
       code: 'import mysql from "mysql2/promise";\nexport const pool = mysql.createPool(process.env.DATABASE_URL);',
+      options: workers,
+      errors: [{ messageId: "socketClient", data: { name: "createPool" } }],
+    },
+    {
+      // Neon over WebSocket on workerd: the 2nd request hangs on "Cannot perform I/O on behalf of a different request".
+      // Its `Pool` and `Client` are classes, so the module-scope instance check reports them.
+      code: 'import { Pool, Client } from "@neondatabase/serverless";\nexport const pool = new Pool({ connectionString: process.env.DATABASE_URL });\nconst client = new Client(process.env.DATABASE_URL);',
+      options: workers,
+      errors: [{ messageId: "mutableInstance" }, { messageId: "mutableInstance" }],
+    },
+    {
+      // The same with Drizzle's Neon client: the 2nd request fails at once.
+      code: 'import { createPool } from "drizzle-orm/postgres/client/neon-ws";\nexport const pool = createPool({ url: process.env.DATABASE_URL });',
       options: workers,
       errors: [{ messageId: "socketClient", data: { name: "createPool" } }],
     },
