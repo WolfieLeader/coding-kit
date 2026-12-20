@@ -145,6 +145,11 @@ describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
         ].join("\n"),
       },
       {
+        // The default `ws` import reaches the pre-check only through `"ws"` and `Server`.
+        name: "websocket.ts",
+        content: ['import ws from "ws";', "export const wss = new ws.Server({ port: 8080 });", ""].join("\n"),
+      },
+      {
         name: "effect-ui.ts",
         content: [
           'import { Schema } from "effect";',

@@ -190,6 +190,7 @@ const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/no-sensitive-output",
   "coding-kit/hono-security-and-rpc",
   "coding-kit/effect-server-security",
+  "coding-kit/websocket-server-security",
 ];
 
 const KIT_SERVICE_PROCESS_PROD_ONLY_RULES: readonly string[] = [

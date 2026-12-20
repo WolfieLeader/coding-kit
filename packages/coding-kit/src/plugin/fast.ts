@@ -137,6 +137,10 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "no-public-env-secret": (text) => hasAnyOrUnicodeEscape(text, ["PUBLIC_", "VITE_"]),
   "hono-security-and-rpc": (text) => hasAnyOrUnicodeEscape(text, ["hono", "cors", "onError"]),
   "effect-server-security": (text) => hasAnyOrUnicodeEscape(text, ["cors", "toWebHandler", "BunHttpServer"]),
+  "websocket-server-security": (text) =>
+    hasAnyOrUnicodeEscape(text, ["upgrade", "Upgrade", "WebSocket"]) ||
+    // `new ws.Server()` from `import ws from "ws"`.
+    (text.includes("Server") && hasAny(text, ['"ws"', "'ws'", "`ws`"])),
   "effect-ui-security": (text) => hasAnyOrUnicodeEscape(text, ["effect/ui"]),
   "prefer-zod-validate": (text) => hasAnyOrUnicodeEscape(text, ["zod"]),
   "import-boundaries": (text) => hasAnyOrUnicodeEscape(text, ["import", "export", "require"]),

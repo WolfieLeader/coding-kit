@@ -96,7 +96,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 83 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 84 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
@@ -123,6 +123,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { HttpMiddleware } from "effect/http";',
         'import { Html } from "effect/ui/html";',
         'import { OpenAPIHono } from "@hono/zod-openapi";',
+        'import { WebSocketServer } from "ws";',
         'import { handle } from "hono/cloudflare-pages";',
         'import { z } from "zod";',
         'import { config } from "./config.ts";',
@@ -167,6 +168,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  readFileSync("static/error.html");',
         '  setCookie(c, "sid", url);',
         "  HttpMiddleware.cors({ credentials: true });",
+        "  void new WebSocketServer({ port: 8080 });",
         '  app.div.prop("innerHTML", url);',
         "  [1, 2].sort((a, b) => a > b);",
         "  notFound();",
@@ -215,7 +217,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 83 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 84 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -231,6 +233,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { HttpMiddleware } from "effect/http";',
         'import { Html } from "effect/ui/html";',
         'import { createRoute } from "@hono/zod-openapi";',
+        'import { WebSocketServer } from "ws";',
         'import { formatInvoice } from "./billing/invoice.ts";',
         "",
         "// oxlint-disable-next-line no-bitwise -- protocol header bitmask requires bitwise OR",
@@ -253,6 +256,8 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  readFileSync(new URL("./error.html", import.meta.url));',
         '  setCookie(c, "sid", id, { httpOnly: true, secure: true, sameSite: "Lax" });',
         '  const corsMw = HttpMiddleware.cors({ allowedOrigins: ["https://app.example.com"], credentials: true });',
+        '  const wss = new WebSocketServer({ port: 8080, maxPayload: 65_536, verifyClient: (info: { origin: string }) => info.origin === "https://app.example.com" });',
+        "  for (const client of wss.clients) client.ping();",
         '  const view = c.p.attr("title", id).children(id);',
         "  const sorted = [3, 1].toSorted((a, b) => a - b);",
         "  const wrapped = Redacted.make(id);",
