@@ -601,7 +601,7 @@ describe("end-to-end consumer monorepo proof", () => {
     expect(page.find((d) => d.code === "coding-kit(env-only-in-config)")?.message).toContain("astro:env/server");
     // `astro:actions` is not installed here, so only the kit's own rules are read.
     const actions = lint("apps/site/src/actions/index.ts").filter((d) => d.code.startsWith("coding-kit("));
-    expect(actions.map((d) => d.code)).toEqual(["coding-kit(tanstack-start-server-fn-validator)"]);
+    expect(actions.map((d) => d.code)).toEqual(["coding-kit(require-server-input-validation)"]);
   });
 
   it("bundles adopt-coding-kit and kit-feedback skills in the packed tarball in sync with repo skills/", () => {

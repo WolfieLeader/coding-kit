@@ -126,8 +126,8 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
     ]),
   "create-route-property-order": (text) =>
     hasAnyOrUnicodeEscape(text, ["createFileRoute", "createRootRoute", "createLazyFileRoute", "createLazyRoute"]),
-  "tanstack-start-server-fn-validator": (text) => hasAnyOrUnicodeEscape(text, ["createServerFn", "defineAction"]),
-  "server-action-unknown-input": (text) => hasAnyOrUnicodeEscape(text, ["use server"]),
+  "require-server-input-validation": (text) =>
+    hasAnyOrUnicodeEscape(text, ["createServerFn", "defineAction", "use server"]),
   "no-public-env-secret": (text) => hasAnyOrUnicodeEscape(text, ["PUBLIC_", "VITE_"]),
   "hono-security-and-rpc": (text) => hasAnyOrUnicodeEscape(text, ["hono", "cors", "onError"]),
   "effect-server-security": (text) => hasAnyOrUnicodeEscape(text, ["cors", "toWebHandler", "BunHttpServer"]),

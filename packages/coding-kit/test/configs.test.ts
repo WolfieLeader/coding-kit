@@ -482,18 +482,17 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(rules["nextjs/inline-script-id"]).toBe("error");
     expect(rules["nextjs/no-img-element"]).toBeUndefined();
     expect(rules["coding-kit/throw-route-answers"]).toBe("error");
-    expect(rules["coding-kit/server-action-unknown-input"]).toBe("error");
+    expect(rules["coding-kit/require-server-input-validation"]).toBe("error");
     expect(rules["coding-kit/no-public-env-secret"]).toBe("error");
     expect(rules["coding-kit/react-effect-discipline"]).toBe("error");
     expect(rules["coding-kit/env-only-in-config"]).toBe("error");
-    // TanStack Start's own checks stay with TanStack Start.
-    expect(rules["coding-kit/tanstack-start-server-fn-validator"]).toBeUndefined();
+    // TanStack Start's route-order check stays with TanStack Start.
     expect(rules["coding-kit/create-route-property-order"]).toBeUndefined();
 
     const testOverride = config.overrides?.find((o) =>
       o.files.includes("**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"),
     );
-    expect(testOverride?.rules?.["coding-kit/server-action-unknown-input"]).toBe("off");
+    expect(testOverride?.rules?.["coding-kit/require-server-input-validation"]).toBe("off");
 
     const importRule = rules["eslint/no-restricted-imports"] as [
       string,

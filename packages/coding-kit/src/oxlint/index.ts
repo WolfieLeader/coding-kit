@@ -218,11 +218,11 @@ const KIT_REACT_PROD_ONLY_RULES: readonly string[] = [
 const KIT_TANSTACK_START_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/throw-route-answers",
   "coding-kit/create-route-property-order",
-  "coding-kit/tanstack-start-server-fn-validator",
+  "coding-kit/require-server-input-validation",
 ];
 const KIT_NEXTJS_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/throw-route-answers",
-  "coding-kit/server-action-unknown-input",
+  "coding-kit/require-server-input-validation",
 ];
 const KIT_WEBAPP_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/design-system-footguns",
@@ -582,9 +582,9 @@ function addKitRulesForLayers(
     // Astro inlines `import.meta.env` values into the build; `astro:env` is its typed config module.
     rules["coding-kit/env-only-in-config"] = ["error", { astro: true }];
     prodOnlyRules.add("coding-kit/env-only-in-config");
-    // Actions are public endpoints, checked by the same rule as TanStack Start server functions.
-    rules["coding-kit/tanstack-start-server-fn-validator"] = "error";
-    prodOnlyRules.add("coding-kit/tanstack-start-server-fn-validator");
+    // Actions are public endpoints, checked by the same rule as TanStack Start and Next.js server functions.
+    rules["coding-kit/require-server-input-validation"] = "error";
+    prodOnlyRules.add("coding-kit/require-server-input-validation");
   }
 
   if (layers.has("effect-ui")) {

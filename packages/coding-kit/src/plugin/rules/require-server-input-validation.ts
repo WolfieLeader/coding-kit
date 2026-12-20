@@ -1,5 +1,6 @@
 import {
   createModuleImportTracker,
+  getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -14,6 +15,47 @@ import {
 } from "../ast.ts";
 
 const ASTRO_ACTIONS = new Set(["astro:actions"]);
+
+const USE_SERVER = "use server";
+const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
+
+/** True when the statements open with a `"use server"` directive (a directive prologue holds only string statements). */
+function hasUseServerDirective(statements: readonly AstNode[]): boolean {
+  for (const statement of statements) {
+    const expression = statement.type === "ExpressionStatement" ? statement.expression : undefined;
+    if (expression?.type !== "Literal" || typeof expression.value !== "string") return false;
+    if (expression.value === USE_SERVER) return true;
+  }
+  return false;
+}
+
+/** The type written on a parameter, through defaults and rest elements, or undefined when none is written. */
+function getParamType(param: AstNode): AstNode | undefined {
+  const target = param.type === "AssignmentPattern" ? param.left : param;
+  const annotation =
+    target?.typeAnnotation ?? (target?.type === "RestElement" ? target.argument?.typeAnnotation : undefined);
+  return isAstNode(annotation?.typeAnnotation) ? annotation.typeAnnotation : undefined;
+}
+
+/** `unknown`, `FormData`, `unknown[]`, or a union of those with `undefined` or `null`. */
+function isUntrustedType(type: AstNode | null | undefined): boolean {
+  switch (type?.type) {
+    case "TSUnknownKeyword":
+    case "TSUndefinedKeyword":
+    case "TSNullKeyword":
+      return true;
+    case "TSTypeReference":
+      return getIdentifierName(type.typeName) === "FormData" && !isAstNode(type.typeArguments);
+    case "TSArrayType":
+      return type.elementType?.type === "TSUnknownKeyword";
+    case "TSTypeOperator":
+      return isUntrustedType(type.typeAnnotation);
+    case "TSUnionType":
+      return (type.types ?? []).every((member) => isUntrustedType(member));
+    default:
+      return false;
+  }
+}
 
 /** True when an Astro Action handler reads its first parameter, the request input. */
 function actionHandlerReadsInput(handler: AstNode | undefined, context: RuleContext): boolean {
@@ -58,18 +100,20 @@ function handlerReadsDataParam(handlerArg: AstNode | undefined): boolean {
   return paramName !== undefined;
 }
 
-export const tanstackStartServerFnValidator: RuleModule = {
+export const requireServerInputValidation: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Require `.validator(...)` on TanStack Start `createServerFn` handlers that read input `data`, flag removed pre-1.0 `.inputValidator(...)`, and require `input` on Astro Actions whose handler reads its input.",
+        'Require input validation on server functions that clients can call: `.validator(...)` on TanStack Start `createServerFn` handlers that read `data`, `input` on Astro Actions whose handler reads its input, and `unknown` or `FormData` parameters on `"use server"` functions (Next.js Server Actions). Also flags the removed pre-1.0 `.inputValidator(...)`.',
     },
     messages: {
       missingValidator:
         "Server function `createServerFn().handler(...)` reads untrusted input without `.validator(...)`. Validate input with the package's schema before `.handler(...)`.",
       missingActionInput:
         "Astro Action `defineAction(...)` reads its input without `input`. Actions are public endpoints, so Astro passes the raw request to the handler; declare `input` with a schema from `astro/zod` so Astro validates it first.",
+      typedInput:
+        'A `"use server"` function is a public POST endpoint: any client can send any value as this argument, whatever its type says. Type it `unknown` (or `FormData`) and parse it with the package\'s schema before use.',
       staleInputValidator:
         "TanStack Start v1 stabilized `.validator(...)` (replacing `.inputValidator(...)`). Rename `.inputValidator(...)` to `.validator(...)`.",
     },
@@ -77,7 +121,51 @@ export const tanstackStartServerFnValidator: RuleModule = {
   },
   create(context) {
     const actions = createModuleImportTracker(ASTRO_ACTIONS);
+    let fileIsServer = false;
+    const checked = new Set<AstNode>();
+
+    // A `"use server"` function: every typed parameter must admit any value.
+    const checkServerFunction = (fn: AstNode | null | undefined): void => {
+      const target = unwrapExpression(fn);
+      if (target === undefined || !FUNCTION_TYPES.has(target.type) || checked.has(target)) return;
+      checked.add(target);
+      for (const param of target.params ?? []) {
+        const type = getParamType(param);
+        if (type !== undefined && !isUntrustedType(type)) {
+          context.report({ node: param, messageId: "typedInput" });
+        }
+      }
+    };
+
+    const checkInline = (fn: AstNode): void => {
+      if (
+        isAstNode(fn.body) &&
+        fn.body.type === "BlockStatement" &&
+        hasUseServerDirective(getBlockStatements(fn.body))
+      ) {
+        checkServerFunction(fn);
+      }
+    };
+
     return {
+      Program(node) {
+        fileIsServer = hasUseServerDirective(getBlockStatements(node));
+      },
+      ExportNamedDeclaration(node) {
+        if (!fileIsServer) return;
+        const declaration = node.declaration;
+        if (declaration?.type === "VariableDeclaration") {
+          for (const declarator of declaration.declarations ?? []) checkServerFunction(declarator.init);
+          return;
+        }
+        checkServerFunction(declaration);
+      },
+      ExportDefaultDeclaration(node) {
+        if (fileIsServer) checkServerFunction(node.declaration);
+      },
+      FunctionDeclaration: checkInline,
+      FunctionExpression: checkInline,
+      ArrowFunctionExpression: checkInline,
       ImportDeclaration(node) {
         actions.onImportDeclaration(node);
       },

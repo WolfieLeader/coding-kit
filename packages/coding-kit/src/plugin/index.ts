@@ -72,14 +72,13 @@ import { requireReadableSpacing } from "./rules/require-readable-spacing.ts";
 import { requireRouteSecurityTest } from "./rules/require-route-security-test.ts";
 import { requireSecureCookieFlags } from "./rules/require-secure-cookie-flags.ts";
 import { requireSelectColumns } from "./rules/require-select-columns.ts";
+import { requireServerInputValidation } from "./rules/require-server-input-validation.ts";
 import { safeRedirect } from "./rules/safe-redirect.ts";
 import { safeTelemetryKeys } from "./rules/safe-telemetry-keys.ts";
 import { schemaTableExports } from "./rules/schema-table-exports.ts";
-import { serverActionUnknownInput } from "./rules/server-action-unknown-input.ts";
 import { shutdownHandlesSigterm } from "./rules/shutdown-handles-sigterm.ts";
 import { slowTestReason } from "./rules/slow-test-reason.ts";
 import { structuredLogs } from "./rules/structured-logs.ts";
-import { tanstackStartServerFnValidator } from "./rules/tanstack-start-server-fn-validator.ts";
 import { throwRouteAnswers } from "./rules/throw-route-answers.ts";
 import { tryHoldsOnlyIo } from "./rules/try-holds-only-io.ts";
 import { useTanstackQueryStableClient } from "./rules/use-tanstack-query-stable-client.ts";
@@ -170,7 +169,7 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "prefer-zod-validate": preferZodValidate,
   "zod-schema-name": zodSchemaName,
   "create-route-property-order": createRoutePropertyOrder,
-  "tanstack-start-server-fn-validator": tanstackStartServerFnValidator,
+  "require-server-input-validation": requireServerInputValidation,
   "no-mocked-api-in-journeys": noMockedApiInJourneys,
   "no-boolean-sort-comparator": noBooleanSortComparator,
   "no-identical-branches": noIdenticalBranches,
@@ -184,7 +183,6 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "prefer-lookup-object": preferLookupObject,
   "require-route-security-test": requireRouteSecurityTest,
   "import-boundaries": importBoundaries,
-  "server-action-unknown-input": serverActionUnknownInput,
   "no-public-env-secret": noPublicEnvSecret,
 };
 

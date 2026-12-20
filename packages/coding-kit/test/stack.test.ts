@@ -434,7 +434,7 @@ describe('framework: "astro"', () => {
 
     const rules = site.rules as Record<string, unknown>;
     expect(rules["coding-kit/env-only-in-config"]).toEqual(["error", { astro: true }]);
-    expect(rules["coding-kit/tanstack-start-server-fn-validator"]).toBe("error");
+    expect(rules["coding-kit/require-server-input-validation"]).toBe("error");
     expect(rules["coding-kit/design-system-footguns"]).toBeUndefined();
   });
 
