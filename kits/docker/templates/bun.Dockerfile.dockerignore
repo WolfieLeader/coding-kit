@@ -1,0 +1,7 @@
+# Keep dependencies, builds, secrets and history out of the build.
+.git
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!**/.env.example

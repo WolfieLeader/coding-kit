@@ -347,6 +347,34 @@ const user = User.parse(body);
 - The default lint and format configs ignore `*.zod.gen.js` and `*.zod.gen.d.ts`.
 - Run it again after you change a schema or upgrade zod; the file records the zod version it was built with.
 
+## Compiled Bun services 🥟
+
+The `bunCompile` layer is for programs built with `bun compile`. Three steps keep the build, the tests and production the same program:
+
+1. **Build with `--disallow-code-generation-from-strings=strict`.** Only the code inside the executable runs, and a library that tries `new Function` takes its plain-code path, which the executable compiles ahead of time. Drizzle's `/postgres` client decoded rows 3.5x faster that way.
+2. **Test under the same flag, compiled.** A library that needs code built from strings then fails in CI, not in production.
+3. **Start the image in CI the way production runs it.** A missing system library shows only at start: on distroless `base`, `@node-rs/argon2` exits with `libgcc_s.so.1: cannot open shared object file`.
+
+```json
+{
+  "scripts": {
+    "typecheck": "tsrs --noEmit && bun check --aot src/server.ts",
+    "test": "bun test --aot --disallow-code-generation-from-strings=strict"
+  }
+}
+```
+
+`pnpm verify` runs both scripts. `bun check --aot` reports every error `bun compile` would, without building. Tests that import from `"vitest"` run unchanged under `bun test`. If you prebuild zod parsers, add the `zod-prebuild --check` command from the section above.
+
+| Copy | What it does |
+| --- | --- |
+| [`kits/docker/templates/bun.Dockerfile`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/docker/templates/bun.Dockerfile) | Installs with pnpm, builds the executable with the flag, and ships it alone on distroless `cc` as user `65532` |
+| [`templates/workflows/image.yml`](https://github.com/WolfieLeader/coding-kit/blob/main/templates/workflows/image.yml) | Builds the image, starts it read-only with no Linux capabilities, and waits for its health route |
+
+For a CPU-bound Effect program, also measure `bun compile --no-aot`: on Bun 1.5.0, Effect programs ran 1.3x to 2x slower compiled ahead of time.
+
+Source: [Bun dependency survey](https://github.com/WolfieLeader/coding-kit/blob/main/atlases/bun/dependencies.md).
+
 ## Type Exports 🏷️
 
 ```typescript

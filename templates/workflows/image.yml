@@ -1,0 +1,51 @@
+name: Image
+
+# Copy to .github/workflows/image.yml, next to a Dockerfile from kits/docker/templates.
+# Builds the image and starts it as production runs it: read-only, as its non-root user, with no
+# Linux capabilities. A missing system library or code a build flag refuses fails only when the
+# program starts, so an image that builds can still exit at once.
+# No paths filter so a required status check never stalls a pull request.
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: image-${{ github.ref }}-${{ github.event.pull_request.draft || false }}
+  cancel-in-progress: true
+
+env:
+  # The port the program listens on, and a route that answers 200 once it is ready.
+  PORT: "3000"
+  HEALTH_PATH: /health
+
+jobs:
+  image:
+    name: Image
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read # Required to check out repository source code.
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build --tag app:ci .
+      - name: Start the image as production runs it
+        # Add --tmpfs /tmp if the program writes temporary files.
+        run: >-
+          docker run --detach --name app --read-only --cap-drop ALL
+          --security-opt no-new-privileges --publish "127.0.0.1:8080:$PORT" app:ci
+      - name: Wait for the health route
+        run: >-
+          curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1
+          --max-time 2 "http://127.0.0.1:8080$HEALTH_PATH"
+      - name: Print the program's output
+        if: always() && !cancelled()
+        run: docker logs app

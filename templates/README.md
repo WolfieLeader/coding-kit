@@ -37,6 +37,7 @@ Every template is self-contained and dependency-free at runtime. Templates marke
 | [`setups/`](setups/README.md) | Typechecked (`queues.ts` & `auth.ts` CI-tested; DB/Valkey/Hono/TanStack scaffolds) | Recommended stack starters: PG 18 + Valkey 9 compose, Drizzle TLS pool, Hono + Effect bridge, TanStack Start + Query, Valkey cache, fenced queues, auth/JWT, `op://` `env.tpl` | repo root / `src/` |
 | [`workflows/verify.yml`](workflows/verify.yml) | `actionlint` + `zizmor` + `workflows.unit.test.ts` | Hardened ARM64 PR/push CI workflow (SHA-pinned, draft-PR skip, clean-worktree gate) | `.github/workflows/verify.yml` |
 | [`workflows/publish-npm.yml`](workflows/publish-npm.yml) | `actionlint` + `zizmor` | Two-stage secretless ARM64 npm release workflow (OIDC `--provenance`, Node 26) | `.github/workflows/publish-npm.yml` |
+| [`workflows/image.yml`](workflows/image.yml) | `actionlint` + `zizmor` + `workflows.unit.test.ts` | ARM64 PR/push workflow that builds the Dockerfile and starts the image read-only, non-root and with no capabilities until its health route answers | `.github/workflows/image.yml` |
 | [`workflows/security.yml`](workflows/security.yml) | `actionlint` + `zizmor` | Weekly + PR `gitleaks`, `osv-scanner`, `zizmor`, and `knip` dead-code workflow | `.github/workflows/security.yml` |
 | [`workflows/promote-prod.yml`](workflows/promote-prod.yml) | `actionlint` + `zizmor` | Fast-forward green-SHA production readiness gate with `PROD_DEPLOY_ENABLED` freeze switch (append your deploy step) | `.github/workflows/promote-prod.yml` |
 
