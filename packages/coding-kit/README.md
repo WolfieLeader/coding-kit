@@ -22,7 +22,7 @@
 - **100% explicit rule coverage** — completeness-tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 158 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 16 `eslint-plugin-regexp` rules
 - **78 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons (including `Buffer.compare`/`.equals`), dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/legacy-v0/append-only/clock/schema-export traps, raw SQL sinks, weak crypto, insecure cookies, sensitive output leaks (including raw URLs in logs), homoglyph identifiers, unconditional self-recursion, boolean sort comparators, identical branches, Zod 4.6 `.validate()` (classic + `zod/mini`) & schema naming, Hono v5 security/adapters, Effect v4 stale-v3 APIs, TanStack Start/Router/Query footguns, React leaked-zero renders, `<img>` CLS dimensions, E2E mocked-API traps, additive import boundaries (`domainPurity`/`coreOnlyImports`/`boundaries`), opt-in CRLF-safe readable spacing, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib/stream decompression, deep-module boundaries, Tailwind design-system rules, and more
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
-- **Composable monorepo layers & scopes** — mix runtimes (`node`, `workers`, `browser`), UI (`react`, `tanstackStart`), Effect 4 (`effect`), and roles (`service`, `webApp`, `library`, `cli`) per package or via `scopes` + `paths` in one root config
+- **Composable monorepo layers & scopes** — mix runtimes (`node`, `bun`, `workers`, `browser`), UI (`react`, `tanstackStart`), Effect 4 (`effect`), and roles (`service`, `webApp`, `library`, `cli`) per package or via `scopes` + `paths` in one root config
 - **Peer version ranges** — tracks the newest stable toolchain releases while letting you install only the optional tools you actually use
 - **Vendor-friendly** — use `"coding-kit/plugin"` directly or copy rules together with `src/plugin/ast.ts` into a local plugin
 
@@ -146,7 +146,7 @@ Combine one layer per dimension — in monorepos, either declare per-app `scopes
 | Dimension | Layers | Purpose |
 | --- | --- | --- |
 | **Core** | `base` | Type-aware Oxlint, `denyWarnings: true`, unused-disable errors, core `coding-kit/*` rules, test-file overrides |
-| **Runtime** | `node`, `workers`, `browser` | Runtime globals, `node:` protocol, Worker/DOM rules, generated-file ignores (`worker-configuration.d.ts`) |
+| **Runtime** | `node`, `bun`, `workers`, `browser` | Runtime globals, `node:` protocol, Worker/DOM rules, generated-file ignores (`worker-configuration.d.ts`) |
 | **UI & Framework** | `react`, `tanstackStart` | React 19 + React Compiler, JSX a11y, TanStack Start/Router/Query picks & route-tree ignores |
 | **Style** | `effect` | Single TypeScript application style (Effect 4 core + `HttpClient`, paired with Zod 4, Drizzle, Hono, and TanStack Start) |
 | **Role** | `service`, `webApp`, `library`, `cli` | Console/logging discipline, backend SQL/env guards, library stability rules |
@@ -270,6 +270,7 @@ Compose strict TypeScript 7 (`tsrs`) configs via array `extends`:
 | `effect.json` | Generated `@effect/language-service` plugin config (run with `effect-tsgo tsrs --noEmit`) |
 | `local-time.json` | Opt-in ambient `@deprecated` overloads for local-time `Date`/`Intl`/`Temporal` APIs (pair with explicit `"include"`) |
 | `node.json` | Node 26 `nodenext` resolution & types |
+| `bun.json` | Bun 1.5 types (`@types/bun`), on `base.json`'s `module: preserve` bundler resolution |
 | `workers.json` | Cloudflare Workers `esnext` runtime settings (declare your own generated types path in consumer `tsconfig.json`) |
 | `browser.json` | DOM + `esnext` + `isolatedModules` browser bundle settings |
 | `react.json` | React 19 `react-jsx` |

@@ -1346,7 +1346,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       off: "`import/no-commonjs` refuses CommonJS, the only code this rule reads.",
     },
     "no-path-concat": {
-      on: ["node"],
+      on: ["node", "bun"],
       why: '`dirname + "/file"` breaks on Windows and on a trailing slash; `path.join(import.meta.dirname, "file")` does not.',
     },
     "no-process-env": {

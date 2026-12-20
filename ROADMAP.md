@@ -56,6 +56,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | SQL, Docker, Kubernetes, Terraform, GitHub Actions rule decisions & fixtures | done |
 | Foundation & repo-owned `scripts/verify.ts` + `.githooks/` | done |
 | [`packages/coding-kit`](packages/coding-kit/README.md) npm package (composable TS + HTML/CSS configs + 78 custom Oxlint rules) | done |
+| Bun 1.5 runtime: `bun` layer and `tsconfig/bun.json`; `bun compile` rules and prebuilt zod parsers ([atlas](atlases/bun/README.md)) | in progress |
 | Retire `kits/cmd/kit`, isolate `guard/` & `kit-vet` Go modules, decouple infra kits | done |
 | Copyable SDLC [`templates/`](templates/README.md), curated [`skills/`](skills/README.md), fresh-context [`agents/`](agents/README.md) + consumer proof | done |
 
@@ -63,6 +64,6 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 
 Not started until v1 is complete and proven in daily production use:
 
-- Additional TypeScript runtimes & frameworks: Astro, Next.js, Vue, Nuxt, Svelte, SvelteKit, SolidJS, Convex, Bun, Expo (React Native), NitroUI, Effect UI.
+- Additional TypeScript runtimes & frameworks: Astro, Next.js, Vue, Nuxt, Svelte, SvelteKit, SolidJS, Convex, Expo (React Native), NitroUI, Effect UI.
 - Additional language kits: Rust, Python, Swift, Kotlin.
 - Additional atlases: serverless/workers deep dive, cloud SDKs.

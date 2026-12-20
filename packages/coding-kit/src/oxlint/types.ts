@@ -35,6 +35,7 @@ export type OxlintPluginKey =
 export type CodingKitLayerName =
   | "base"
   | "node"
+  | "bun"
   | "workers"
   | "browser"
   | "react"
@@ -49,6 +50,7 @@ export type CodingKitLayerName =
 export type DecisionLayerName =
   | "base"
   | "node"
+  | "bun"
   | "workers"
   | "browser"
   | "react"

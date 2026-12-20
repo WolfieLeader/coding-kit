@@ -178,7 +178,7 @@ const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/hono-security-and-rpc",
 ];
 
-const KIT_SERVICE_NODE_PROD_ONLY_RULES: readonly string[] = ["coding-kit/shutdown-handles-sigterm"];
+const KIT_SERVICE_PROCESS_PROD_ONLY_RULES: readonly string[] = ["coding-kit/shutdown-handles-sigterm"];
 
 const KIT_EFFECT_RULES: readonly string[] = [
   "coding-kit/effect-pipe",
@@ -473,7 +473,7 @@ function addKitRulesForLayers(
     }
   }
 
-  if (layers.has("service") || layers.has("node") || layers.has("workers")) {
+  if (layers.has("service") || layers.has("node") || layers.has("bun") || layers.has("workers")) {
     usesKit = true;
     for (const name of KIT_BACKEND_RULES) {
       rules[name] = "error";
@@ -486,9 +486,9 @@ function addKitRulesForLayers(
     prodOnlyRules.add("coding-kit/require-fetch-deadline");
   }
 
-  if (layers.has("service") && layers.has("node")) {
+  if (layers.has("service") && (layers.has("node") || layers.has("bun"))) {
     usesKit = true;
-    for (const name of KIT_SERVICE_NODE_PROD_ONLY_RULES) {
+    for (const name of KIT_SERVICE_PROCESS_PROD_ONLY_RULES) {
       rules[name] = "error";
       prodOnlyRules.add(name);
     }
@@ -1078,6 +1078,7 @@ export function override(input: OverrideInput): ReasonedOverride {
 
 export const base: OxlintConfig = buildConfigForLayers(["base"], { isBaseIncluded: true });
 export const node: OxlintConfig = buildConfigForLayers(["node"], { isBaseIncluded: false });
+export const bun: OxlintConfig = buildConfigForLayers(["bun"], { isBaseIncluded: false });
 export const workers: OxlintConfig = buildConfigForLayers(["workers"], { isBaseIncluded: false });
 export const browser: OxlintConfig = buildConfigForLayers(["browser"], { isBaseIncluded: false });
 export const react: OxlintConfig = buildConfigForLayers(["react"], { isBaseIncluded: false });
@@ -1094,6 +1095,7 @@ export const regexp: OxlintConfig = buildConfigForLayers(["regexp"], { isBaseInc
 const PRESET_TO_LAYER = new WeakMap<OxlintConfig, CodingKitLayerName>([
   [base, "base"],
   [node, "node"],
+  [bun, "bun"],
   [workers, "workers"],
   [browser, "browser"],
   [react, "react"],

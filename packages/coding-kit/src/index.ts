@@ -3,6 +3,7 @@ export type { BoundaryRule, CoreOnlyImportsOptions, DomainPurityOptions } from "
 export {
   base,
   browser,
+  bun,
   checkEffectiveConfig,
   cli,
   DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS,
