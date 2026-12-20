@@ -11,33 +11,34 @@ import { htmlValidateConfig } from "../src/html-validate/index.ts";
 import { knipConfig } from "../src/knip/index.ts";
 import { defaultOxfmtConfig, oxfmtConfig } from "../src/oxfmt/index.ts";
 import {
-  base,
   boundaries,
-  browser,
-  bun,
   checkEffectiveConfig,
-  cli,
   defineCodingKitConfig,
+  DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS,
   domainPurity,
-  effect,
   effectPluginConfig,
-  library,
   LOCKED_KIT_RULES,
-  node,
   OPT_IN_KIT_RULES,
   override,
   codingKitPlugin,
-  react,
-  regexp,
-  service,
-  tanstackStart,
   TEST_FILES,
-  webApp,
-  workers,
 } from "../src/oxlint/index.ts";
 import { overrideReason } from "../src/oxlint/reason.ts";
 import type { ReasonedOverride } from "../src/oxlint/types.ts";
 import { stylelintConfig } from "../src/stylelint/index.ts";
+
+const NODE = { runtime: ["node"], style: "plain" } as const;
+// Standard JavaScript only, so the config holds just the base layer.
+const base = defineCodingKitConfig({ runtime: ["universal"], style: "plain" });
+
+/** The `eslint/no-restricted-imports` entries that ban the whole `name`, not only some of its exports. */
+function wholeImportBans(config: ReturnType<typeof defineCodingKitConfig>): string[] {
+  const value = config.rules?.["eslint/no-restricted-imports"] as [
+    string,
+    { paths: { name: string; importNames?: string[] }[] },
+  ];
+  return value[1].paths.filter((entry) => entry.importNames === undefined).map((entry) => entry.name);
+}
 
 describe("oxlint override()", () => {
   it("throws when reason is missing, whitespace, or shorter than 10 characters", () => {
@@ -98,30 +99,35 @@ describe("oxlint override()", () => {
   it("enforces K4: defineCodingKitConfig() rejects unreasoned overrides and rules changing kit rules", () => {
     expect(() =>
       defineCodingKitConfig({
+        ...NODE,
         overrides: [{ files: ["src/**"], rules: { "eslint/no-debugger": "off" } } as unknown as ReasonedOverride],
       }),
     ).toThrow(/override\(\{ files, rules, reason \}\)/);
 
-    expect(() => defineCodingKitConfig({ rules: { "eslint/no-debugger": "off" } })).toThrow(
+    expect(() => defineCodingKitConfig({ ...NODE, rules: { "eslint/no-debugger": "off" } })).toThrow(
       /changes eslint\/no-debugger, which the kit sets/,
     );
 
-    expect(() => defineCodingKitConfig({ rules: { "eslint/no-restricted-imports": "error" } })).toThrow(
+    expect(() => defineCodingKitConfig({ ...NODE, rules: { "eslint/no-restricted-imports": "error" } })).toThrow(
       /changes eslint\/no-restricted-imports, which the kit sets/,
     );
 
     const added = defineCodingKitConfig({
+      ...NODE,
       rules: { "eslint/curly": "error", "eslint/no-debugger": "error" },
     });
     expect((added.rules as Record<string, unknown>)["eslint/curly"]).toBe("error");
 
-    expect(() => defineCodingKitConfig({ layers: [{ rules: { "eslint/no-debugger": "off" } }] })).toThrow(
-      /changes eslint\/no-debugger/,
-    );
+    expect(() =>
+      defineCodingKitConfig({
+        ...NODE,
+        packages: { "apps/web": { runtime: ["browser"], rules: { "eslint/no-debugger": "off" } } },
+      }),
+    ).toThrow(/a package `rules` entry changes eslint\/no-debugger/);
 
     // Oxlint accepts unprefixed ESLint names and @typescript-eslint/* aliases — K4 catches those too.
-    expect(() => defineCodingKitConfig({ rules: { "no-eval": "off" } })).toThrow(/changes no-eval/);
-    expect(() => defineCodingKitConfig({ rules: { "@typescript-eslint/no-explicit-any": "off" } })).toThrow(
+    expect(() => defineCodingKitConfig({ ...NODE, rules: { "no-eval": "off" } })).toThrow(/changes no-eval/);
+    expect(() => defineCodingKitConfig({ ...NODE, rules: { "@typescript-eslint/no-explicit-any": "off" } })).toThrow(
       /changes @typescript-eslint\/no-explicit-any/,
     );
 
@@ -131,15 +137,21 @@ describe("oxlint override()", () => {
       rules: { "eslint/no-eval": "off" },
       [Symbol.for("coding-kit/override-reason")]: "forged symbol bypass attempt",
     } as unknown as ReasonedOverride;
-    expect(() => defineCodingKitConfig({ overrides: [forged] })).toThrow(/override\(\{ files, rules, reason \}\)/);
+    expect(() => defineCodingKitConfig({ ...NODE, overrides: [forged] })).toThrow(
+      /override\(\{ files, rules, reason \}\)/,
+    );
 
     const emptyReason = {
       files: ["**/*"],
       rules: { "eslint/no-eval": "off" },
       [overrideReason]: "   ",
     } as unknown as ReasonedOverride;
-    expect(() => defineCodingKitConfig({ overrides: [emptyReason] })).toThrow(/override\(\{ files, rules, reason \}\)/);
-    expect(() => defineCodingKitConfig({ layers: [{ overrides: [emptyReason] }] })).toThrow(/changes eslint\/no-eval/);
+    expect(() => defineCodingKitConfig({ ...NODE, overrides: [emptyReason] })).toThrow(
+      /override\(\{ files, rules, reason \}\)/,
+    );
+    expect(() =>
+      defineCodingKitConfig({ ...NODE, packages: { "apps/web": { runtime: ["browser"], overrides: [emptyReason] } } }),
+    ).toThrow(/override\(\{ files, rules, reason \}\)/);
 
     expect(() => boundaries([{ files: ["src/**"], disallow: ["^$"], message: "" }])).toThrow(/at least 10/);
 
@@ -148,12 +160,11 @@ describe("oxlint override()", () => {
       rules: { "eslint/no-debugger": "off" },
       reason: "Scratch files are run manually under a debugger.",
     });
-    const customLayer = defineCodingKitConfig({ layers: [{ overrides: [debuggerOff] }] });
-    expect(customLayer.overrides).toContain(debuggerOff);
+    expect(defineCodingKitConfig({ ...NODE, overrides: [debuggerOff] }).overrides).toContainEqual(debuggerOff);
   });
 });
 
-describe("oxlint layers and defineCodingKitConfig()", () => {
+describe("oxlint stacks and defineCodingKitConfig()", () => {
   it("configures base with all categories off, strict options, coding-kit plugin, and test overrides", () => {
     expect(base.categories).toEqual({
       correctness: "off",
@@ -172,7 +183,8 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
       reportUnusedDisableDirectives: "error",
     });
 
-    expect(base.jsPlugins).toEqual([codingKitPlugin()]);
+    expect(base.jsPlugins).toEqual([codingKitPlugin(), "eslint-plugin-regexp"]);
+    expect(base.rules?.["regexp/no-super-linear-backtracking"]).toBe("error");
 
     const rules = base.rules as Record<string, unknown>;
     expect(rules["eslint/no-debugger"]).toBe("error");
@@ -197,12 +209,9 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(testRules["coding-kit/no-real-time-wait-in-tests"]).toBe("error");
   });
 
-  it("composes node + effect + service layers by name or by preset reference identically", () => {
-    const byName = defineCodingKitConfig({ layers: ["node", "effect", "service"] });
-    const byPreset = defineCodingKitConfig({ layers: [node, effect, service] });
-    expect(byName).toEqual(byPreset);
-
-    const rules = byName.rules as Record<string, unknown>;
+  it("composes a Node Effect service with zod and Hono", () => {
+    const config = defineCodingKitConfig({ runtime: ["node"], style: "effect", schema: "zod", server: "hono" });
+    const rules = config.rules as Record<string, unknown>;
     expect(rules["node/no-path-concat"]).toBe("error");
     expect(rules["node/no-process-env"]).toBeUndefined();
     expect(rules["eslint/no-console"]).toBe("error");
@@ -225,11 +234,13 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(importsJson).toContain("zod 4.6.6+");
     expect(importsJson).toContain('"name":"hono/quick"');
     expect(importsJson).toContain('"name":"hono/tiny"');
-    expect(importsJson).not.toContain('"name":"effect"');
+    // zod is the schema choice, so only effect's Schema exports are banned, never effect itself.
+    expect(importsJson).toMatch(/"name":"effect","message":"Use zod 4\.6\.6\+[^}]*"importNames":\["Schema",/u);
+    expect(wholeImportBans(config)).not.toContain("effect");
   });
 
-  it("composes workers + effect + library with generated ignores and single-architecture Effect bans", () => {
-    const config = defineCodingKitConfig({ layers: [workers, effect, library] });
+  it("composes a Cloudflare Workers Effect library with generated ignores and single-architecture Effect bans", () => {
+    const config = defineCodingKitConfig({ runtime: ["cloudflare-workers"], style: "effect", kind: "library" });
     const rules = config.rules as Record<string, unknown>;
 
     expect(config.ignorePatterns).toContain("worker-configuration.d.ts");
@@ -247,14 +258,15 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(importsJson).not.toContain("hono/quick");
   });
 
-  it("supports monorepo scopes, typed paths, settings preservation, and effective-config checking", () => {
+  it("supports monorepo packages, typed paths, settings preservation, and effective-config checking", () => {
     const config = defineCodingKitConfig({
-      layers: ["effect", "regexp"],
+      runtime: ["node"],
+      style: "effect",
       settings: { react: { version: "19" } },
-      scopes: [
-        { files: ["apps/api/**/*.ts"], layers: ["workers", "service"] },
-        { files: ["apps/web/**/*.{ts,tsx}"], layers: ["browser", "react", "tanstackStart", "webApp"] },
-      ],
+      packages: {
+        "apps/api": { runtime: ["cloudflare-workers"], kind: "service" },
+        "apps/web": { runtime: ["browser"], framework: "tanstack-start" },
+      },
       paths: {
         config: ["apps/api/src/config.ts"],
         schemaBoundary: ["packages/shared/src/schemas/**"],
@@ -287,29 +299,24 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(testOv?.rules?.["coding-kit/no-tls-verify-off"]).toBeUndefined();
     expect(TEST_FILES.some((g) => g.includes("{test,tests"))).toBe(false);
 
-    // TanStack Start scope allows throwing Redirect and NotFoundError without contradicting only-throw-error,
-    // AND preserves root base/global-pick import bans (such as `axios` / `moment`) when emitting scope bans.
-    const webScope = config.overrides?.find(
-      (ov) => JSON.stringify(ov.files) === JSON.stringify(["apps/web/**/*.{ts,tsx}"]),
-    );
-    expect(JSON.stringify(webScope?.rules?.["typescript/only-throw-error"])).toContain("@tanstack/router-core");
-    const webImportsJson = JSON.stringify(webScope?.rules?.["eslint/no-restricted-imports"]);
+    // A TanStack Start package allows throwing Redirect and NotFoundError without contradicting only-throw-error,
+    // AND keeps the base/global-pick import bans (such as `axios` / `moment`) in its own bans.
+    const webPackage = config.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(["apps/web/**"]));
+    expect(JSON.stringify(webPackage?.rules?.["typescript/only-throw-error"])).toContain("@tanstack/router-core");
+    const webImportsJson = JSON.stringify(webPackage?.rules?.["eslint/no-restricted-imports"]);
     expect(webImportsJson).toContain('"name":"axios"');
     expect(webImportsJson).toContain('"name":"moment"');
 
-    // scope.rules must not bypass K4 by weakening root/locked kit rules.
+    // A package's rules must not bypass K4 by weakening root/locked kit rules.
     expect(() =>
       defineCodingKitConfig({
-        layers: ["effect"],
-        scopes: [
-          {
-            files: ["apps/web/**"],
-            layers: ["react"],
-            rules: { "coding-kit/no-shell-exec": "off" },
-          },
-        ],
+        runtime: ["node"],
+        style: "effect",
+        packages: {
+          "apps/web": { runtime: ["browser"], frontend: "react", rules: { "coding-kit/no-shell-exec": "off" } },
+        },
       }),
-    ).toThrow(/scope `rules` entry changes coding-kit\/no-shell-exec/);
+    ).toThrow(/a package `rules` entry changes coding-kit\/no-shell-exec/);
 
     // checkEffectiveConfig passes on defineCodingKitConfig output, fails closed on `{}` or missing rules,
     // and rejects spoofed test globs like `{src/**,e2e}` or `**/e2e/../**`.
@@ -347,8 +354,8 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(badResult.violations.some((v) => v.includes("coding-kit/no-sensitive-output"))).toBe(true);
   });
 
-  it("rejects all 7 weakened config bypasses in defineCodingKitConfig() and checkEffectiveConfig()", () => {
-    const valid = defineCodingKitConfig({ layers: ["workers", "service"] });
+  it("rejects weakened config bypasses in defineCodingKitConfig() and checkEffectiveConfig()", () => {
+    const valid = defineCodingKitConfig({ runtime: ["cloudflare-workers"], style: "plain", kind: "service" });
     expect(checkEffectiveConfig(JSON.parse(JSON.stringify(valid))).ok).toBe(true);
 
     // 1. env-only-in-config is lifted in TEST_FILES (prod-only) and TEST_FILES excludes src/**/e2e/** & src/test-utils/**
@@ -357,29 +364,24 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(testOv?.files).not.toContain("**/e2e/**");
     expect(testOv?.files).not.toContain("**/test-utils/**");
 
-    // 2. Unsupported keys on custom layers throw loudly instead of silently dropping
-    expect(() =>
-      defineCodingKitConfig({
-        layers: [{ options: { typeAware: false } } as never],
-      }),
-    ).toThrow(/not supported/);
+    // 2. Catch-all paths.tests / paths.config / paths.dom / paths.schemaBoundary are rejected
+    expect(() => defineCodingKitConfig({ ...NODE, paths: { tests: ["**/*"] } })).toThrow(/paths\.tests/);
+    expect(() => defineCodingKitConfig({ ...NODE, paths: { config: ["**/*"] } })).toThrow(/paths\.config/);
+    expect(() => defineCodingKitConfig({ ...NODE, paths: { config: ["src/**/*.ts"] } })).toThrow(/paths\.config/);
+    expect(() => defineCodingKitConfig({ ...NODE, paths: { config: ["packages/*/src/**"] } })).toThrow(/paths\.config/);
+    expect(() => defineCodingKitConfig({ ...NODE, paths: { dom: ["src/**"] } })).toThrow(/paths\.dom/);
+    expect(() => defineCodingKitConfig({ ...NODE, paths: { schemaBoundary: ["**"] } })).toThrow(
+      /paths\.schemaBoundary/,
+    );
 
-    // 3. Catch-all paths.tests / paths.config / paths.dom / paths.schemaBoundary are rejected
-    expect(() => defineCodingKitConfig({ paths: { tests: ["**/*"] } })).toThrow(/paths\.tests/);
-    expect(() => defineCodingKitConfig({ paths: { config: ["**/*"] } })).toThrow(/paths\.config/);
-    expect(() => defineCodingKitConfig({ paths: { config: ["src/**/*.ts"] } })).toThrow(/paths\.config/);
-    expect(() => defineCodingKitConfig({ paths: { config: ["packages/*/src/**"] } })).toThrow(/paths\.config/);
-    expect(() => defineCodingKitConfig({ paths: { dom: ["src/**"] } })).toThrow(/paths\.dom/);
-    expect(() => defineCodingKitConfig({ paths: { schemaBoundary: ["**"] } })).toThrow(/paths\.schemaBoundary/);
-
-    // 4. Non-meaningful filler reasons are rejected by override()
+    // 3. Non-meaningful filler reasons are rejected by override()
     expect(() =>
       override({ files: ["src/a.ts"], rules: { "eslint/no-console": "off" }, reason: "aaaaaaaaaa" }),
     ).toThrow(/meaningful reason/);
 
-    // 5. checkEffectiveConfig rejects stub jsPlugins, suffix-spoofed/shadowed jsPlugins, catch-all ignorePatterns,
-    //    weakened security rule options, filler exception reasons, and raw `extends: [base, ...]` missing managed: true
-    const stubPluginCfg = defineCodingKitConfig({ layers: ["node"], pluginSpecifier: "./stub-plugin.mjs" });
+    // 4. checkEffectiveConfig rejects stub jsPlugins, suffix-spoofed/shadowed jsPlugins, catch-all ignorePatterns,
+    //    weakened security rule options, filler exception reasons, and configs missing managed: true
+    const stubPluginCfg = defineCodingKitConfig({ ...NODE, pluginSpecifier: "./stub-plugin.mjs" });
     expect(checkEffectiveConfig(JSON.parse(JSON.stringify(stubPluginCfg))).ok).toBe(false);
 
     const suffixSpoofCfg = JSON.parse(JSON.stringify(valid)) as Record<string, unknown>;
@@ -394,10 +396,10 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     renamedPluginCfg["jsPlugins"] = [{ name: "other", specifier: "coding-kit/plugin" }];
     expect(checkEffectiveConfig(renamedPluginCfg).ok).toBe(false);
 
-    const broadIgnoreCfg = defineCodingKitConfig({ layers: ["node"], ignorePatterns: ["src/**"] });
+    const broadIgnoreCfg = defineCodingKitConfig({ ...NODE, ignorePatterns: ["src/**"] });
     expect(checkEffectiveConfig(JSON.parse(JSON.stringify(broadIgnoreCfg))).ok).toBe(false);
 
-    const broadExtIgnoreCfg = defineCodingKitConfig({ layers: ["node"], ignorePatterns: ["src/**/*.{ts,tsx}"] });
+    const broadExtIgnoreCfg = defineCodingKitConfig({ ...NODE, ignorePatterns: ["src/**/*.{ts,tsx}"] });
     expect(checkEffectiveConfig(JSON.parse(JSON.stringify(broadExtIgnoreCfg))).ok).toBe(false);
 
     const weakSensitive = JSON.parse(JSON.stringify(valid)) as Record<string, unknown>;
@@ -414,23 +416,28 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     };
     expect(checkEffectiveConfig(fillerException).ok).toBe(false);
 
-    // Raw `base` without defineCodingKitConfig() fails `managed` check (catches `extends: [base, node, service]`)
-    expect(checkEffectiveConfig(JSON.parse(JSON.stringify(base))).ok).toBe(false);
+    // A config not built by defineCodingKitConfig() (no `managed: true`) fails the check.
+    const unmanaged = JSON.parse(JSON.stringify(base)) as Record<string, unknown>;
+    delete (unmanaged["settings"] as Record<string, unknown>)["coding-kit"];
+    expect(checkEffectiveConfig(JSON.parse(JSON.stringify(base))).ok).toBe(true);
+    expect(checkEffectiveConfig(unmanaged).ok).toBe(false);
 
     // Pure frontend config passes checkEffectiveConfig (backend-only no-raw-sql-sinks is not required on browser)
-    const frontendOnly = defineCodingKitConfig({ layers: ["browser", "react", "webApp"] });
+    const frontendOnly = defineCodingKitConfig({ runtime: ["browser"], style: "plain", frontend: "react" });
     expect(checkEffectiveConfig(JSON.parse(JSON.stringify(frontendOnly)))).toMatchObject({ ok: true });
 
     // Dedicated tests/ folders are accepted in paths.tests, while look-alike catch-all globs are rejected
-    expect(() => defineCodingKitConfig({ paths: { tests: ["tests/**", "**/tests/**"] } })).not.toThrow();
+    expect(() => defineCodingKitConfig({ ...NODE, paths: { tests: ["tests/**", "**/tests/**"] } })).not.toThrow();
     for (const badGlob of ["src/*/**", "{src,lib}/**", "**/src/**", "**/**", "*/**"]) {
-      expect(() => defineCodingKitConfig({ paths: { config: [badGlob] } }), badGlob).toThrow(/paths\.config/);
+      expect(() => defineCodingKitConfig({ ...NODE, paths: { config: [badGlob] } }), badGlob).toThrow(/paths\.config/);
     }
   });
 
-  it("composes browser + react + tanstackStart + webApp + regexp layers cleanly", () => {
+  it("composes a browser TanStack Start app with regexp checks cleanly", () => {
     const config = defineCodingKitConfig({
-      layers: [browser, react, tanstackStart, webApp, regexp],
+      runtime: ["browser"],
+      style: "plain",
+      framework: "tanstack-start",
       ignorePatterns: ["dist/**"],
       overrides: [
         override({
@@ -466,29 +473,34 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
   it("skips the files coding-kit zod-prebuild and effect-prebuild write in lint and format", () => {
     for (const pattern of ["**/*.zod.gen.js", "**/*.zod.gen.d.ts", "**/*.effect.gen.js", "**/*.effect.gen.d.ts"]) {
       expect(base.ignorePatterns).toContain(pattern);
-      expect(defineCodingKitConfig({ layers: ["workers"] }).ignorePatterns).toContain(pattern);
+      expect(defineCodingKitConfig({ runtime: ["cloudflare-workers"], style: "plain" }).ignorePatterns).toContain(
+        pattern,
+      );
       expect(defaultOxfmtConfig.ignorePatterns).toContain(pattern);
     }
   });
 
-  it("composes bun + service like node + service, by name or by preset reference", () => {
-    const byName = defineCodingKitConfig({ layers: ["bun", "service"] });
-    expect(byName).toEqual(defineCodingKitConfig({ layers: [bun, service] }));
-
-    const rules = byName.rules as Record<string, unknown>;
+  it("composes a Bun service like a Node service", () => {
+    const rules = defineCodingKitConfig({ runtime: ["bun"], style: "plain", kind: "service" }).rules as Record<
+      string,
+      unknown
+    >;
     expect(rules["node/no-path-concat"]).toBe("error");
     expect(rules["coding-kit/drizzle-write-needs-where"]).toBe("error");
     expect(rules["coding-kit/env-only-in-config"]).toBe("error");
     expect(rules["coding-kit/require-fetch-deadline"]).toEqual(["error", { requireManualRedirect: true }]);
 
-    const bunCli = defineCodingKitConfig({ layers: ["bun", "cli"] }).rules as Record<string, unknown>;
+    const bunCli = defineCodingKitConfig({ runtime: ["bun"], style: "plain", kind: "cli" }).rules as Record<
+      string,
+      unknown
+    >;
     expect(bunCli["node/no-path-concat"]).toBe("error");
     expect(bunCli["coding-kit/drizzle-write-needs-where"]).toBe("error");
     expect(bunCli["coding-kit/structured-logs"]).toEqual(["error", { allowConsole: true }]);
   });
 
-  it("exports cli preset without breaking composition and allows console in structured-logs", () => {
-    const config = defineCodingKitConfig({ layers: [node, cli] });
+  it("composes a Node CLI and allows console in structured-logs", () => {
+    const config = defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "cli" });
     const rules = config.rules as Record<string, unknown>;
     expect(rules["eslint/no-console"]).toBeUndefined();
     expect(rules["node/no-path-concat"]).toBe("error");
@@ -496,7 +508,7 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
   });
 
   it("generates @effect/language-service plugin config from effect diagnostics", () => {
-    const defaultEffect = effectPluginConfig();
+    const defaultEffect = effectPluginConfig({ runtime: ["node"], style: "effect" });
     expect(defaultEffect.name).toBe("@effect/language-service");
     expect(defaultEffect.ignoreEffectErrorsInTscExitCode).toBe(false);
     expect(defaultEffect.diagnosticSeverity["floatingEffect"]).toBe("error");
@@ -505,22 +517,26 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(defaultEffect.diagnosticSeverity["unstableApiUsage"]).toBe("error");
     expect(defaultEffect.diagnosticSeverity["unnecessaryArrowBlock"]).toBe("off");
     expect(defaultEffect.diagnosticSeverity["preferSchemaOverJson"]).toBeUndefined();
-    expect(defaultEffect.allowedUnstableApis).toEqual(["effect/http", "effect/observability"]);
+    expect(defaultEffect.allowedUnstableApis).toEqual([...DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS]);
+    expect(DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS).toContain("effect/http-api");
 
-    const customEffect = effectPluginConfig(["effect"], { allowedUnstableApis: ["effect/http"] });
+    const customEffect = effectPluginConfig(
+      { runtime: ["node"], style: "effect" },
+      { allowedUnstableApis: ["effect/http"] },
+    );
     expect(customEffect.allowedUnstableApis).toEqual(["effect/http"]);
 
-    const libEffect = effectPluginConfig(["effect", "library"]);
+    const libEffect = effectPluginConfig({ runtime: ["node"], style: "effect", kind: "library" });
     expect(libEffect.diagnosticSeverity["apiStabilityLeak"]).toBe("error");
     expect(defaultEffect.diagnosticSeverity["apiStabilityLeak"]).toBe("off");
   });
 
-  it("scopes shutdown-handles-sigterm strictly to service + node or bun (not cli or workers)", () => {
-    const nodeService = defineCodingKitConfig({ layers: ["node", "service"] });
-    const bunService = defineCodingKitConfig({ layers: ["bun", "service"] });
-    const bunCli = defineCodingKitConfig({ layers: ["bun", "cli"] });
-    const nodeCli = defineCodingKitConfig({ layers: ["node", "cli"] });
-    const workerService = defineCodingKitConfig({ layers: ["workers", "service"] });
+  it("turns on shutdown-handles-sigterm only for Node or Bun services (not CLIs or Workers)", () => {
+    const nodeService = defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" });
+    const bunService = defineCodingKitConfig({ runtime: ["bun"], style: "plain", kind: "service" });
+    const bunCli = defineCodingKitConfig({ runtime: ["bun"], style: "plain", kind: "cli" });
+    const nodeCli = defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "cli" });
+    const workerService = defineCodingKitConfig({ runtime: ["cloudflare-workers"], style: "plain", kind: "service" });
 
     expect(nodeService.rules?.["coding-kit/shutdown-handles-sigterm"]).toBe("error");
     expect(nodeCli.rules?.["coding-kit/shutdown-handles-sigterm"]).toBeUndefined();
@@ -533,12 +549,14 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
 
   it("turns on no-blocking-kdf for service + node or bun, and lifts it in test files", () => {
     const rule = "coding-kit/no-blocking-kdf";
-    const nodeService = defineCodingKitConfig({ layers: ["node", "service"] });
-    const bunService = defineCodingKitConfig({ layers: ["bun", "service"] });
+    const nodeService = defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" });
+    const bunService = defineCodingKitConfig({ runtime: ["bun"], style: "plain", kind: "service" });
     expect(nodeService.rules?.[rule]).toBe("error");
     expect(bunService.rules?.[rule]).toBe("error");
-    expect(defineCodingKitConfig({ layers: ["node", "cli"] }).rules?.[rule]).toBeUndefined();
-    expect(defineCodingKitConfig({ layers: ["workers", "service"] }).rules?.[rule]).toBeUndefined();
+    expect(defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "cli" }).rules?.[rule]).toBeUndefined();
+    expect(
+      defineCodingKitConfig({ runtime: ["cloudflare-workers"], style: "plain", kind: "service" }).rules?.[rule],
+    ).toBeUndefined();
     const testOv = nodeService.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
     expect(testOv?.rules?.[rule]).toBe("off");
   });
@@ -721,7 +739,7 @@ describe("src/tsconfig presets", () => {
     "base.json",
     "node.json",
     "bun.json",
-    "workers.json",
+    "cloudflare-workers.json",
     "browser.json",
     "react.json",
     "tanstack-start.json",
@@ -760,7 +778,7 @@ describe("src/tsconfig presets", () => {
       fs.writeFileSync(
         path.join(tmp, "tsconfig.json"),
         JSON.stringify({
-          extends: [path.join(tsconfigDir, "base.json"), path.join(tsconfigDir, "workers.json")],
+          extends: [path.join(tsconfigDir, "base.json"), path.join(tsconfigDir, "cloudflare-workers.json")],
           compilerOptions: { types: ["./worker-configuration.d.ts"] },
         }),
       );
@@ -783,7 +801,7 @@ describe("src/tsconfig presets", () => {
         JSON.stringify({
           extends: [
             path.join(tsconfigDir, "base.json"),
-            path.join(tsconfigDir, "workers.json"),
+            path.join(tsconfigDir, "cloudflare-workers.json"),
             path.join(tsconfigDir, "local-time.json"),
           ],
           compilerOptions: { types: ["./worker-configuration.d.ts"] },

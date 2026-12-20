@@ -39,9 +39,9 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | Packages | `pnpm` (release age, trust policy, strict dep builds) | npm, Yarn, Bun lockfiles |
 | Monorepo tasks | `pnpm` workspaces + Turborepo | Nx, Lerna, Rush |
 | Library builds | `tsdown` + `publint` + `@arethetypeswrong/cli` | Unchecked dual builds |
-| Schema | `zod` 4.6.6+ (`zod/mini` in browser bundles); Effect `Schema` allowed in Effect HTTP endpoints | Yup, Joi, Valibot, ArkType, TypeBox, Ajv, class-validator |
+| Schema | One per package (`schema`): `zod` 4.6.6+ (`zod/mini` in browser bundles) or Effect `Schema` | Yup, Joi, Valibot, ArkType, TypeBox, Ajv, class-validator |
 | SQL & migrations | `drizzle-orm` 1.0 (`drizzle-orm/postgres` with TLS + bounded pool) + `squawk`; `goose` for Go / non-transactional SQL | Prisma, TypeORM, Sequelize, Knex, Kysely |
-| HTTP server | Hono (or Effect HTTP in Effect services) | Express, Fastify, Koa, NestJS |
+| HTTP server | One per package (`server`): Hono or Effect `HttpApi` | Express, Fastify, Koa, NestJS |
 | HTTP client | Built-in `fetch` with `AbortSignal.timeout` (or Effect `HttpClient`) | Axios, got, node-fetch, ky, undici |
 | Testing | Vitest 5 (+ Playwright for E2E) | Jest, Mocha, Ava, Tap |
 | React data / forms / routing | TanStack Query, React 19 form actions, TanStack Router/Start, DOMPurify, Vite 8 | SWR, Redux, Zustand, react-hook-form, Formik, React Router, Webpack |
@@ -56,7 +56,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | SQL, Docker, Kubernetes, Terraform, GitHub Actions rule decisions & fixtures | done |
 | Foundation & repo-owned `scripts/verify.ts` + `.githooks/` | done |
 | [`packages/coding-kit`](packages/coding-kit/README.md) npm package (composable TS + HTML/CSS configs + 79 custom Oxlint rules) | done |
-| Bun 1.5 runtime: `bun` layer and `tsconfig/bun.json`; `bun compile` rules and prebuilt zod parsers ([atlas](atlases/bun/README.md)) | in progress |
+| Bun 1.5 runtime: `bun` and `bun-compile` runtimes and `tsconfig/bun.json`; `bun compile` rules and prebuilt zod parsers ([atlas](atlases/bun/README.md)) | in progress |
 | Retire `kits/cmd/kit`, isolate `guard/` & `kit-vet` Go modules, decouple infra kits | done |
 | Copyable SDLC [`templates/`](templates/README.md), curated [`skills/`](skills/README.md), fresh-context [`agents/`](agents/README.md) + consumer proof | done |
 
@@ -64,6 +64,8 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 
 Not started until v1 is complete and proven in daily production use:
 
-- Additional TypeScript runtimes & frameworks: Astro, Next.js, Vue, Nuxt, Svelte, SvelteKit, SolidJS, Convex, Expo (React Native), NitroUI, Effect UI.
+- Additional `framework` values: `nextjs` and `astro` next, then Vue, Nuxt, Svelte, SvelteKit, SolidJS, Expo (React Native), NitroUI.
+- Additional `runtime` values: `convex`.
+- Additional `schema` values: `valibot`, `arktype`, `typebox`.
 - Additional language kits: Rust, Python, Swift, Kotlin.
 - Additional atlases: serverless/workers deep dive, cloud SDKs.

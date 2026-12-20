@@ -144,9 +144,9 @@ export const noTypePredicates: RuleModule = {
     },
     messages: {
       typePredicate:
-        "Type predicates and assertion signatures tell TypeScript a value has a type without runtime proof. Validate with a Zod 4.6 schema (`schema.validate(x)` / `schema.safeParse(x)`) or isolate the parser inside an allowlisted boundary module.",
+        "Type predicates and assertion signatures tell TypeScript a value has a type without runtime proof. Validate with the package's schema library (zod `schema.validate(x)`, Effect `Schema.is(schema)(x)`) or isolate the parser inside an allowlisted boundary module.",
       isHelper:
-        "Hand-written `{{name}}(value)` type/pattern check duplicates schema validation. Validate with a Zod 4.6 schema (`schema.validate(value)`) instead.",
+        "Hand-written `{{name}}(value)` type/pattern check duplicates schema validation. Validate with the package's schema library instead.",
     },
     schema: [
       {

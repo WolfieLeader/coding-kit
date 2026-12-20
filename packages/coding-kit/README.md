@@ -19,10 +19,10 @@
 
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules
 - **One root import** — import every config helper directly from `"coding-kit"`; only `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist as tool-resolved subpaths
-- **100% explicit rule coverage** — completeness-tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 158 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 16 `eslint-plugin-regexp` rules
+- **100% explicit rule coverage** — completeness-tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 158 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
 - **79 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons (including `Buffer.compare`/`.equals`), dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/legacy-v0/append-only/clock/schema-export traps, raw SQL sinks, weak crypto, insecure cookies, sensitive output leaks (including raw URLs in logs), homoglyph identifiers, unconditional self-recursion, boolean sort comparators, identical branches, Zod 4.6 `.validate()` (classic + `zod/mini`) & schema naming, Hono v5 security/adapters, Effect v4 stale-v3 APIs, TanStack Start/Router/Query footguns, React leaked-zero renders, `<img>` CLS dimensions, E2E mocked-API traps, additive import boundaries (`domainPurity`/`coreOnlyImports`/`boundaries`), opt-in CRLF-safe readable spacing, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib/stream decompression, deep-module boundaries, Tailwind design-system rules, and more
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
-- **Composable monorepo layers & scopes** — mix runtimes (`node`, `bun`, `bunCompile`, `workers`, `browser`), UI (`react`, `tanstackStart`), Effect 4 (`effect`), and roles (`service`, `webApp`, `library`, `cli`) per package or via `scopes` + `paths` in one root config
+- **One stack, named keys** — say where code runs (`runtime`), how it is written (`style: "plain" | "effect"`), and what it uses (`frontend`, `framework`, `server`, `schema`); the kit bans every second way. A monorepo lists its `packages` by folder in one root config
 - **Prebuilt zod parsers and Effect decoders** — `coding-kit zod-prebuild` and `coding-kit effect-prebuild` write compiled validators to a source file at build time, so they run without `new Function` on Cloudflare Workers and fast in `bun compile` executables
 - **Peer version ranges** — tracks the newest stable toolchain releases while letting you install only the optional tools you actually use
 - **Vendor-friendly** — use `"coding-kit/plugin"` directly or copy rules together with `src/plugin/ast.ts` into a local plugin
@@ -32,17 +32,16 @@
 Requires Node.js 26 or later (ESM-only). Install the core peers alongside `coding-kit`:
 
 ```bash
-pnpm add -D coding-kit oxlint oxfmt tsrs
+pnpm add -D coding-kit oxlint oxfmt tsrs eslint-plugin-regexp
 # or
-npm install -D coding-kit oxlint oxfmt tsrs
+npm install -D coding-kit oxlint oxfmt tsrs eslint-plugin-regexp
 ```
 
-Add optional peers only for the layers you use:
+Add optional peers only for the tools you use:
 
 | Layer | Optional peer packages |
 | --- | --- |
 | **HTML & CSS** | `stylelint`, `stylelint-plugin-use-baseline`, `html-validate` |
-| **ReDoS-safe regexes** | `eslint-plugin-regexp` |
 | **Dead code** | `knip` |
 | **Prebuilt zod parsers** | `zod` 4.6.6+ |
 | **Effect** | `effect` 4.2.1+, `@effect/tsgo` |
@@ -51,13 +50,15 @@ Add optional peers only for the layers you use:
 
 ### `oxlint.config.ts`
 
-Always use `defineCodingKitConfig()` as the single entry point so cross-layer rules (like `node` + `service` SIGTERM enforcement), override reasons, `paths`, `scopes`, and `settings["coding-kit"].exceptions` stay active:
+Always use `defineCodingKitConfig()` as the single entry point, so the rules that depend on more than one key (like SIGTERM handling in a Node service), override reasons, `paths`, `packages`, and `settings["coding-kit"].exceptions` stay active:
 
 ```typescript
 import { defineCodingKitConfig, override } from "coding-kit";
 
 export default defineCodingKitConfig({
-  layers: ["workers", "effect", "service", "regexp"],
+  runtime: ["cloudflare-workers"],
+  style: "effect",
+  server: "hono",
   paths: {
     config: ["src/config.ts"],
     schemaBoundary: ["src/core/schemas/**"],
@@ -73,17 +74,18 @@ export default defineCodingKitConfig({
 });
 ```
 
-For single-root monorepos (`oxlint --disable-nested-config`), compose per-app `scopes` in one root config:
+For a monorepo with one root config (`oxlint --disable-nested-config`), list each package by folder:
 
 ```typescript
 import { defineCodingKitConfig } from "coding-kit";
 
 export default defineCodingKitConfig({
-  layers: ["effect", "regexp"],
-  scopes: [
-    { files: ["apps/api/**/*.ts"], layers: ["workers", "service"] },
-    { files: ["apps/web/**/*.{ts,tsx}"], layers: ["browser", "react", "tanstackStart", "webApp"] },
-  ],
+  runtime: ["node"],
+  style: "effect",
+  packages: {
+    "apps/api": { runtime: ["cloudflare-workers"], server: "hono" },
+    "apps/web": { runtime: ["browser"], framework: "tanstack-start" },
+  },
   paths: {
     config: ["apps/api/src/config.ts"],
     schemaBoundary: ["packages/shared/src/schemas/**"],
@@ -124,7 +126,6 @@ Only **3 entry points** exist — no tool-by-tool subpath guessing:
 ```typescript
 // 1. Everything for JS/TS config files (Oxlint, Oxfmt, Stylelint, html-validate, Knip, plugin)
 import {
-  base,
   defineCodingKitConfig,
   effectPluginConfig,
   htmlValidateConfig,
@@ -134,31 +135,80 @@ import {
   stylelintConfig,
 } from "coding-kit";
 
-// 2. Oxlint JS plugin entrypoint (wired automatically by `base`, or register manually)
+// 2. Oxlint JS plugin entrypoint (wired automatically by defineCodingKitConfig(), or register manually)
 // jsPlugins: ["coding-kit/plugin"]
 
 // 3. TypeScript JSON bases (for tsconfig.json `extends`)
-// "extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/workers.json"]
+// "extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/cloudflare-workers.json"]
 ```
 
-## Composable Layers 🧩
+## Stack 🧩
 
-Combine one layer per dimension — in monorepos, either declare per-app `scopes` in one root `oxlint.config.ts` or give each workspace package its own `oxlint.config.ts` instead of flattening rules globally:
+**One rule: say where the code runs and what it uses, and the kit bans every second way.** Each package picks one tool per job, so people and coding agents never keep two schema libraries, two servers or two error models side by side.
 
-| Dimension | Layers | Purpose |
+| Key | Values | Default | What it does |
+| --- | --- | --- | --- |
+| `runtime` | `node`, `bun`, `bun-compile`, `cloudflare-workers`, `browser`, `universal` (one or more) | Required in every package | Runtime globals and rules. `bun-compile` includes `bun`. `universal` means standard JavaScript only and stands alone. `cloudflare-workers` and `bun-compile` ban `z.compile()`, Effect's `SchemaJITCompiler` and Drizzle `jit: true`, and Workers ignores `worker-configuration.d.ts` |
+| `style` | `effect` (recommended), `plain` | Required at the root; packages inherit it | `effect`: Effect 4 for errors, dependencies, concurrency and resources, plus the Effect rules. `plain`: plain TypeScript, and `effect` is banned |
+| `frontend` | `react`, `effect-ui` | None | React 19 with the React Compiler and JSX a11y, or Effect UI (`effect/ui`, experimental), which bans React. Makes the package a web app unless `kind: "library"` |
+| `framework` | `tanstack-start` | None | TanStack Start, Router and Query picks and route-tree ignores. Sets `frontend: "react"` |
+| `server` | `hono`, `effect-server` | None | Makes the package a service. Bans the other server and Express, Fastify, Koa, hapi, restify and NestJS |
+| `schema` | `zod`, `effect-schema`, `none` | `effect-schema` under `style: "effect"`, else `zod`; packages inherit it | Bans every other schema library |
+| `kind` | `service`, `library`, `cli` | Set by `server` (service) | Logging, shutdown, backend and library-stability rules |
+
+Every package also gets `eslint-plugin-regexp`'s checks, with no key: a regex that backtracks on crafted input freezes any runtime (ReDoS).
+
+Some keys imply others, and a key that contradicts them fails when the config loads, naming the package:
+
+- `server: "effect-server"`, `frontend: "effect-ui"` or `schema: "effect-schema"` mean `style: "effect"`.
+- `server: "effect-server"` and `frontend: "effect-ui"` mean `schema: "effect-schema"`.
+- `framework: "tanstack-start"` means `frontend: "react"`.
+
+### What each pick bans
+
+| Pick | Use | Banned |
 | --- | --- | --- |
-| **Core** | `base` | Type-aware Oxlint, `denyWarnings: true`, unused-disable errors, core `coding-kit/*` rules, test-file overrides |
-| **Runtime** | `node`, `bun`, `bunCompile`, `workers`, `browser` | Runtime globals, `node:` protocol, Worker/DOM rules, no `z.compile()`, Effect's `SchemaJITCompiler` or Drizzle `jit: true` where code built from strings throws or is interpreted (`workers`, `bunCompile`), generated-file ignores (`worker-configuration.d.ts`) |
-| **UI & Framework** | `react`, `tanstackStart` | React 19 + React Compiler, JSX a11y, TanStack Start/Router/Query picks & route-tree ignores |
-| **Style** | `effect` | Single TypeScript application style (Effect 4 core + `HttpClient`, paired with Zod 4, Drizzle, Hono, and TanStack Start) |
-| **Role** | `service`, `webApp`, `library`, `cli` | Console/logging discipline, backend SQL/env guards, library stability rules, Hono's default router in a `service` (no `hono/quick` or `hono/tiny`) |
-| **Regex safety** | `regexp` | Wires `eslint-plugin-regexp` super-linear backtracking guards |
+| `style: "effect"` | `effect`, Effect `HttpClient`, `DateTime`, `Effect.log` | `fp-ts`, `neverthrow`, Effect 3's `@effect/schema` |
+| `style: "plain"` | Plain TypeScript, `fetch` with `AbortSignal.timeout`, `Temporal`, a structured logger | `effect`, `effect/*`, `@effect/*` |
+| `schema: "zod"` | zod 4.6.6+ (`zod/mini` in web apps) | Effect's `Schema` exports and `effect/Schema*`, `valibot`, `arktype`, `typebox`, `yup`, `joi`, `ajv`, … |
+| `schema: "effect-schema"` | `Schema` from `"effect"` | `zod`, `@hono/zod-*`, and the rest above |
+| `server: "hono"` | Hono 5 (not `hono/quick` or `hono/tiny`) | `effect/http`'s `HttpRouter` and `HttpServer`, `HttpApiBuilder`, the platform HTTP servers |
+| `server: "effect-server"` | `HttpApi` served by `HttpApiBuilder` | `hono`, `hono/*`, `@hono/*` |
+| `frontend: "react"` | React 19 | `effect/ui` |
+| `frontend: "effect-ui"` | `effect/ui` | `react`, `react-dom` |
 
-Example monorepo layout (either per-package configs or one root config with `scopes`):
+Deep imports count: `effect/Schema` is banned wherever `Schema` from `"effect"` is.
 
-- `apps/api/oxlint.config.ts` → `defineCodingKitConfig({ layers: ["workers", "effect", "service"] })`
-- `apps/web/oxlint.config.ts` → `defineCodingKitConfig({ layers: ["browser", "react", "tanstackStart", "webApp"] })`
-- `packages/lib/oxlint.config.ts` → `defineCodingKitConfig({ layers: ["node", "effect", "library"] })`
+### Monorepos
+
+List each package under `packages`, keyed by its folder relative to the config. Each file belongs to its nearest package, so a nested package wins over the one around it. The root's own keys cover only the files outside every package. Packages inherit `style` and `schema` from the root, and never `runtime`; a package that sets its own `style` gets that style's default `schema`. Root `rules` apply to every file and may only add rules the kit does not set; root `overrides` apply where their globs match.
+
+```typescript
+export default defineCodingKitConfig({
+  runtime: ["node"],
+  style: "effect",
+  kind: "cli", // scripts/ and other root files
+  packages: {
+    "apps/api": { runtime: ["bun-compile"], server: "effect-server" },
+    "apps/web": { runtime: ["browser"], frontend: "effect-ui" },
+    "apps/edge": { runtime: ["cloudflare-workers"], server: "hono", schema: "zod" },
+    "packages/codes": { runtime: ["universal"], kind: "library" },
+  },
+});
+```
+
+A package also takes `excludeFiles`, `rules` and `overrides`, with globs relative to its folder. Files in its `excludeFiles` get only the kit's base rules. Giving each workspace package its own `oxlint.config.ts` works too.
+
+### Effect diagnostics
+
+`effectPluginConfig()` takes the same stack, so share one object between the lint config and the TypeScript plugin:
+
+```typescript
+import { effectPluginConfig, type CodingKitStack } from "coding-kit";
+
+export const stack = { runtime: ["node"], style: "effect", kind: "library" } satisfies CodingKitStack;
+const plugin = effectPluginConfig(stack);
+```
 
 ## Custom Oxlint Rules 🛡️
 
@@ -179,7 +229,7 @@ Example monorepo layout (either per-package configs or one root config with `sco
 | `coding-kit/no-decimal-file-mode` | Always | Require octal literals (`0o755`, `0o600`) for `node:fs` permission modes |
 | `coding-kit/no-write-only-collection` | Always | Refuse local arrays, Sets, or Maps that are populated but never read, returned, or passed |
 | `coding-kit/no-constant-lookup` | Always | Refuse `.includes({})`/`.indexOf([])` reference-identity traps and `.length < 0` / `indexOf() >= -1` constant comparisons |
-| `coding-kit/require-fetch-deadline` | Prod only | Require an explicit `signal` on `fetch()` (and `redirect: "manual"` on server/service layers) |
+| `coding-kit/require-fetch-deadline` | Prod only | Require an explicit `signal` on `fetch()` (and `redirect: "manual"` in services) |
 | `coding-kit/no-module-state` | Prod only | Refuse mutable module-scope state (`let`, mutable `Map`/`Set`, class instances, `globalThis` writes) |
 | `coding-kit/structured-logs` | Prod only | Require structured fields + static messages, and refuse logging raw secrets or `req.headers` |
 | `coding-kit/no-leaked-interval` | Prod only | Require storing/returning or `.unref()`-ing `setInterval()` handles |
@@ -195,7 +245,7 @@ Example monorepo layout (either per-package configs or one root config with `sco
 | `coding-kit/env-only-in-config` | Backend (prod) | Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` / Workers `c.env.*_SECRET` reads to the config module |
 | `coding-kit/drizzle-no-outer-db-in-tx` | Backend | Refuse calling outer `db` inside `db.transaction((tx) => ...)` callbacks instead of `tx` |
 | `coding-kit/drizzle-write-needs-where` | Backend | Require `.where(...)` on Drizzle `update` and `delete` chains |
-| `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates; with `disallowJit` (on in `workers` and `bunCompile`), flag `jit: true` |
+| `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates; with `disallowJit` (on in `cloudflare-workers` and `bun-compile`), flag `jit: true` |
 | `coding-kit/require-select-columns` | Backend (prod) | Require an explicit literal column object on Drizzle `.select()` / `.selectDistinct()` / `.selectDistinctOn()` |
 | `coding-kit/fetch-body-consumed` | Backend (prod) | Require reading or cancelling every awaited `fetch` response body (except `HEAD`) |
 | `coding-kit/no-raw-sql-sinks` | Backend (prod) | Refuse dynamic `sql.raw(...)`/`sql.identifier(...)`, raw string `.execute()`, and interpolated SQL |
@@ -227,7 +277,7 @@ Example monorepo layout (either per-package configs or one root config with `sco
 | `coding-kit/import-boundaries` | Auto (via helpers) | Enforce additive import restrictions from `domainPurity()`, `coreOnlyImports()`, and `boundaries()` without clobbering `eslint/no-restricted-imports` |
 | `coding-kit/no-boolean-sort-comparator` | Always | Refuse `.sort()`/`.toSorted()` comparators returning boolean comparisons (`a > b`) |
 | `coding-kit/no-identical-branches` | Always | Refuse `if`/`else` and ternary expressions with identical branches |
-| `coding-kit/prefer-zod-validate` | Prod only | Prefer Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success` and flag deprecated Zod v3 helpers; with `disallowCompile` (on in `workers` and `bunCompile`), flag `z.compile()` and `import "zod/compile"` |
+| `coding-kit/prefer-zod-validate` | Prod only | Prefer Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success` and flag deprecated Zod v3 helpers; with `disallowCompile` (on in `cloudflare-workers` and `bun-compile`), flag `z.compile()` and `import "zod/compile"` |
 | `coding-kit/no-mocked-api-in-journeys` | Tests only (E2E) | Refuse `page.route()`/`context.route()` mocking first-party API endpoints in E2E journey tests |
 | `coding-kit/drizzle-no-legacy-v0-api` | Backend | Flag removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`) |
 | `coding-kit/hono-security-and-rpc` | Backend (prod) | Block `cors({ origin: "*", credentials: true })`, `onError` missing `HTTPException`, and removed Hono v4 adapters |
@@ -252,7 +302,9 @@ Opt-in architectural boundary helpers exported from `"coding-kit"`:
 import { boundaries, coreOnlyImports, defineCodingKitConfig, domainPurity } from "coding-kit";
 
 export default defineCodingKitConfig({
-  layers: ["node", "effect", "service"],
+  runtime: ["node"],
+  style: "effect",
+  server: "hono",
   overrides: [
     domainPurity({ files: ["src/domain/**/*.ts"], extraBannedImports: ["^drizzle-orm"] }),
     coreOnlyImports({ files: ["src/**/*.ts"], excludeFiles: ["src/core/**"] }),
@@ -274,7 +326,7 @@ Compose strict TypeScript 7 (`tsrs`) configs via array `extends`:
 | `local-time.json` | Opt-in ambient `@deprecated` overloads for local-time `Date`/`Intl`/`Temporal` APIs (pair with explicit `"include"`) |
 | `node.json` | Node 26 `nodenext` resolution & types |
 | `bun.json` | Bun 1.5 types (`@types/bun`), on `base.json`'s `module: preserve` bundler resolution |
-| `workers.json` | Cloudflare Workers `esnext` runtime settings (declare your own generated types path in consumer `tsconfig.json`) |
+| `cloudflare-workers.json` | Cloudflare Workers `esnext` runtime settings (declare your own generated types path in consumer `tsconfig.json`) |
 | `browser.json` | DOM + `esnext` + `isolatedModules` browser bundle settings |
 | `react.json` | React 19 `react-jsx` |
 | `tanstack-start.json` | TanStack Start bundler settings (`isolatedModules: true`, `verbatimModuleSyntax: false`) |
@@ -312,7 +364,7 @@ export default knipConfig();
 // Generate @effect/language-service plugin config from decided diagnostics
 import { effectPluginConfig } from "coding-kit";
 
-const plugin = effectPluginConfig(["effect", "service"]);
+const plugin = effectPluginConfig({ runtime: ["node"], style: "effect", server: "effect-server" });
 ```
 
 ## Prebuilt zod parsers ⚡
@@ -377,11 +429,11 @@ const decodeUser = Schema.decodeUnknownSync(User);
 
 - Build parsers such as `Schema.decodeUnknownSync(User)` in modules that import from the generated file. A parser built before the file loads, such as one in the schemas module itself, keeps Effect's interpreter.
 - Effect marks `SchemaAOTCompiler` unstable. Run the command again after you change a schema or upgrade effect; the file records the effect version it was built with.
-- The default lint and format configs ignore `*.effect.gen.js` and `*.effect.gen.d.ts`, and the `workers` and `bunCompile` layers ban importing `SchemaJITCompiler`.
+- The default lint and format configs ignore `*.effect.gen.js` and `*.effect.gen.d.ts`, and `cloudflare-workers` and `bun-compile` ban importing `SchemaJITCompiler`.
 
 ## Compiled Bun services 🥟
 
-The `bunCompile` layer is for programs built with `bun compile`. Three steps keep the build, the tests and production the same program:
+`runtime: ["bun-compile"]` is for programs built with `bun compile`. Three steps keep the build, the tests and production the same program:
 
 1. **Build with `--disallow-code-generation-from-strings=strict`.** Only the code inside the executable runs, and a library that tries `new Function` takes its plain-code path, which the executable compiles ahead of time. Drizzle's `/postgres` client decoded rows 3.5x faster that way.
 2. **Test under the same flag, compiled.** A library that needs code built from strings then fails in CI, not in production.
@@ -414,8 +466,9 @@ import type {
   AllOxlintDecisions,
   BuiltinOxlintPlugin,
   CodingKitConfigOptions,
-  CodingKitLayerName,
+  CodingKitPackage,
   CodingKitPlugin,
+  CodingKitStack,
   EffectDiagnosticDecision,
   EffectLanguageServicePluginConfig,
   HtmlValidateConfigOptions,

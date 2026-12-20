@@ -21,7 +21,7 @@ function normalizePath(p: string): string {
 function relativeToRoot(filename: string, cwd: string | undefined, roots: readonly string[]): string {
   const normFile = normalizePath(filename);
   if (cwd !== undefined && cwd.length > 0) {
-    const normCwd = normalizePath(cwd).replace(/\/+$/, "");
+    const normCwd = normalizePath(cwd).replace(/(?<!\/)\/+$/, "");
     if (normFile.startsWith(`${normCwd}/`)) {
       return normFile.slice(normCwd.length + 1);
     }
@@ -29,7 +29,7 @@ function relativeToRoot(filename: string, cwd: string | undefined, roots: readon
   // Fall back to matching the longest configured root segment inside absolute filenames so
   // linting from a subdirectory produces identical coordinates to linting from the repo root.
   for (const rawRoot of roots) {
-    const root = normalizePath(rawRoot).replace(/^\/+|\/+$/g, "");
+    const root = normalizePath(rawRoot).replace(/^\/+|(?<!\/)\/+$/g, "");
     if (root.length === 0) continue;
     const marker = `/${root}/`;
     const idx = normFile.indexOf(marker);
@@ -58,7 +58,7 @@ function resolveRelativePath(fromFile: string, specifier: string): string | unde
 
 function locateInRoots(relPath: string, roots: readonly string[]): ModuleCoords | undefined {
   for (const rawRoot of roots) {
-    const root = normalizePath(rawRoot).replace(/^\/+|\/+$/g, "");
+    const root = normalizePath(rawRoot).replace(/^\/+|(?<!\/)\/+$/g, "");
     if (root.length === 0) continue;
     if (!relPath.startsWith(`${root}/`)) continue;
     const rest = relPath

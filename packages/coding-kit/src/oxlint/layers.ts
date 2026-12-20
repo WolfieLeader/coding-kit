@@ -1,12 +1,15 @@
 import type { BanSpec, DecisionLayerName, LayerSpec } from "./types.ts";
 
+const SCHEMA_JIT_USE =
+  "`coding-kit effect-prebuild`, which writes Effect's `SchemaAOTCompiler` decoders to a source file at build time";
+const SCHEMA_JIT_WHY =
+  "`SchemaJITCompiler` builds decoders with `new Function`. Where that is refused, as on Workers, Effect falls back to its interpreter without a warning; in a `bun compile` executable on Bun 1.5.0 it decoded 100,000 records in 22.8 ms, against 9.0 ms for a module `SchemaAOTCompiler` wrote at build time.";
+
 /** Effect's schema JIT builds decoders from strings, which Workers refuse and `bun compile` interprets. */
-const SCHEMA_JIT_BAN: BanSpec = {
-  import: "effect/schema",
-  names: ["SchemaJITCompiler"],
-  use: "`coding-kit effect-prebuild`, which writes Effect's `SchemaAOTCompiler` decoders to a source file at build time",
-  why: "`SchemaJITCompiler` builds decoders with `new Function`. Where that is refused, as on Workers, Effect falls back to its interpreter without a warning; in a `bun compile` executable on Bun 1.5.0 it decoded 100,000 records in 22.8 ms, against 9.0 ms for a module `SchemaAOTCompiler` wrote at build time.",
-};
+const SCHEMA_JIT_BANS: readonly BanSpec[] = [
+  { import: "effect/schema", names: ["SchemaJITCompiler"], use: SCHEMA_JIT_USE, why: SCHEMA_JIT_WHY },
+  { import: "effect/schema/SchemaJITCompiler", use: SCHEMA_JIT_USE, why: SCHEMA_JIT_WHY },
+];
 
 export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
   base: {
@@ -46,14 +49,14 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
     layer: "bun-compile",
     axis: "runtime",
     why: "A program built with `bun compile` interprets code that it builds from strings at run time instead of compiling it ahead of time, so in a 100k-record trial on Bun 1.5.0 `z.compile()` took 17 ms there and parsers prebuilt by `coding-kit zod-prebuild` took 3.3 ms. The layer includes the `bun` layer.",
-    bans: [SCHEMA_JIT_BAN],
+    bans: SCHEMA_JIT_BANS,
   },
-  workers: {
-    layer: "workers",
+  "cloudflare-workers": {
+    layer: "cloudflare-workers",
     axis: "runtime",
     why: "Code that runs on Cloudflare Workers gets the runtime's generated types and no Node globals.",
     generated: ["worker-configuration.d.ts"],
-    bans: [SCHEMA_JIT_BAN],
+    bans: SCHEMA_JIT_BANS,
   },
   react: {
     layer: "react",
@@ -77,7 +80,27 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
         use: "TypeScript prop types",
         why: "React 19 removed propTypes checks, so they are silently ignored and check nothing.",
       },
+      {
+        import: "effect/ui",
+        use: 'React, this package\'s `frontend`, or `frontend: "effect-ui"` in a package of its own',
+        why: "Effect UI renders its own component tree, so one package with both gets two renderers and two state models.",
+      },
+      {
+        import: "effect/ui/*",
+        use: 'React, this package\'s `frontend`, or `frontend: "effect-ui"` in a package of its own',
+        why: "Effect UI renders its own component tree, so one package with both gets two renderers and two state models.",
+      },
     ],
+  },
+  "effect-ui": {
+    layer: "effect-ui",
+    axis: "ui",
+    why: "Effect UI (`effect/ui`, marked experimental in Effect 4.2) renders components, routes and queries as Effects, with Effect Schema fields, and renders on the server with `HtmlServer` (`HtmlServerVite` for Vite).",
+    bans: ["react", "react-dom", "react/*", "react-dom/*"].map((specifier) => ({
+      import: specifier,
+      use: 'Effect UI (`effect/ui`), this package\'s `frontend`, or `frontend: "react"` in a package of its own',
+      why: "React renders its own component tree, so one package with both gets two renderers and two state models.",
+    })),
   },
   "tanstack-start": {
     layer: "tanstack-start",
@@ -89,12 +112,12 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
   effect: {
     layer: "effect",
     axis: "style",
-    why: "Effect 4 is the kit's single TypeScript application style for typed errors, dependencies, concurrency, and resources (paired with Zod 4, Drizzle, Hono, and TanStack Start).",
+    why: "Effect 4 is the kit's recommended application style: typed errors, dependencies, concurrency and resources in one model.",
     bans: [
       {
         import: "@effect/schema",
-        use: 'Zod 4 ("zod" / "zod/mini")',
-        why: "The kit uses Zod 4 as the single schema language across server, browser, and Effect boundaries.",
+        use: '`Schema` from "effect", or the package\'s `schema` choice',
+        why: "Effect 4 moved Schema into `effect`; `@effect/schema` is version 3.",
       },
       {
         import: "@effect/platform",
@@ -228,46 +251,12 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
     axis: "role",
     why: "A service serves requests, so it reads its configuration once at start and takes the HTTP server pick.",
     needs: ["runtime"],
-    bans: [
-      {
-        import: "hono/quick",
-        use: '`import { Hono } from "hono"`',
-        why: "Hono's docs recommend `hono` for servers that stay up and keep `hono/quick` for platforms that start the app on every request; its LinearRouter checks routes one by one, so with 200 routes on Bun 1.5.0 a request took 23 µs against 0.8 µs.",
-      },
-      {
-        import: "hono/tiny",
-        use: '`import { Hono } from "hono"`',
-        why: "Hono's docs recommend `hono` for servers that stay up and keep `hono/tiny`, the smallest router, for platforms with limited resources; with 200 routes on Bun 1.5.0 a request took 4 µs against 0.8 µs.",
-      },
-    ],
   },
   "web-app": {
     layer: "web-app",
     axis: "role",
     why: "A web app ships its code to every reader's browser, so it needs the DOM types and pays for every byte of its bundle.",
     needs: ["ui"],
-    bans: [
-      {
-        import: "zod",
-        use: "zod/mini",
-        why: "Zod Mini has the same validation as zod with a function API that bundlers can tree-shake; zod's own example bundles to 2.12 kB gzip with zod/mini and 5.91 kB with zod.",
-      },
-      {
-        import: "zod/v4",
-        use: "zod/mini",
-        why: "The zod/v4 path is the full zod API under another path, so it ships the same methods that bundlers cannot tree-shake.",
-      },
-      {
-        import: "zod/v3",
-        use: "zod/mini",
-        why: "The zod/v3 path is the zod 3 API, kept in the package so libraries can still support zod 3 users, and it cannot be tree-shaken.",
-      },
-      {
-        import: "@zod/mini",
-        use: "zod/mini",
-        why: "The @zod/mini package only re-exports zod/mini from its zod peer, so it is a second package to keep on zod's version.",
-      },
-    ],
   },
   library: {
     layer: "library",

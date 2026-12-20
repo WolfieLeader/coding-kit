@@ -148,7 +148,11 @@ function expandSimpleBraces(glob: string): readonly string[] {
 }
 
 export function isCatchAllSourceGlob(glob: string): boolean {
-  const normalized = glob.trim().replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  const normalized = glob
+    .trim()
+    .replaceAll("\\", "/")
+    .replace(/^\.\//, "")
+    .replace(/(?<!\/)\/+$/, "");
   if (normalized.length === 0) return true;
   if (CATCH_ALL_GLOB_RE.test(normalized)) return true;
   for (const variant of expandSimpleBraces(normalized)) {

@@ -2,10 +2,29 @@ import type { PickSpec } from "./types.ts";
 
 export const picks: readonly PickSpec[] = [
   {
+    id: "style",
+    job: "Writing application code",
+    use: "the package's `style`",
+    why: "One style per package keeps one way to model errors, dependencies and concurrency.",
+    choose: "style",
+    choices: {
+      effect: {
+        use: "Effect 4",
+        why: "Effect carries typed errors, dependencies, concurrency and resources in one model.",
+        imports: [{ import: "effect" }, { import: "effect/*" }, { import: "@effect/*" }],
+      },
+      plain: {
+        use: 'plain TypeScript here, or set `style: "effect"` for this package',
+        why: 'The kit checks Effect code only where the style is "effect": the Effect type checker\'s diagnostics and the bans on libraries that Effect replaces.',
+      },
+    },
+  },
+  {
     id: "schema",
     job: "Validating data that crosses a boundary (requests, files, environment, queues)",
-    use: "zod 4.6.6+ (`zod/mini` in browser bundles)",
-    why: "One validator per project keeps one error shape and one way to derive types; zod 4.6.6 and later fix a memory exhaustion on oversized collections (GHSA-mrhx-c7xc-m3w5).",
+    use: "the package's `schema` choice",
+    why: "One validator per package keeps one error shape and one way to derive types.",
+    choose: "schema",
     packages: [
       "yup",
       "joi",
@@ -15,9 +34,9 @@ export const picks: readonly PickSpec[] = [
       "io-ts",
       "runtypes",
       "@sinclair/typebox",
+      "typebox",
       "ajv",
       "class-validator",
-      "@effect/schema",
     ],
     imports: [
       "yup",
@@ -28,10 +47,75 @@ export const picks: readonly PickSpec[] = [
       "io-ts",
       "runtypes",
       "@sinclair/typebox",
+      "typebox",
+      "typebox/*",
       "ajv",
       "class-validator",
-      "@effect/schema",
     ],
+    choices: {
+      zod: {
+        use: "zod 4.6.6+ (`zod/mini` in browser bundles)",
+        why: "zod 4.6.6 and later fix a memory exhaustion on oversized collections (GHSA-mrhx-c7xc-m3w5).",
+        imports: [
+          { import: "zod" },
+          { import: "zod/*" },
+          { import: "@zod/mini" },
+          { import: "@hono/zod-openapi" },
+          { import: "@hono/zod-validator" },
+        ],
+        bans: [
+          {
+            import: "zod",
+            use: "zod/mini",
+            why: "Zod Mini has the same validation as zod with a function API that bundlers can tree-shake; zod's own example bundles to 2.12 kB gzip with zod/mini and 5.91 kB with zod.",
+            layers: ["web-app"],
+          },
+          {
+            import: "zod/v4",
+            use: "zod/mini",
+            why: "The zod/v4 path is the full zod API under another path, so it ships the same methods that bundlers cannot tree-shake.",
+            layers: ["web-app"],
+          },
+          {
+            import: "zod/v3",
+            use: "zod/mini",
+            why: "The zod/v3 path is the zod 3 API, kept in the package so libraries can still support zod 3 users, and it cannot be tree-shaken.",
+            layers: ["web-app"],
+          },
+          {
+            import: "@zod/mini",
+            use: "zod/mini",
+            why: "The @zod/mini package only re-exports zod/mini from its zod peer, so it is a second package to keep on zod's version.",
+            layers: ["web-app"],
+          },
+        ],
+      },
+      "effect-schema": {
+        use: '`Schema` from `"effect"`',
+        why: "Effect's own schema: `HttpApi` endpoints and Effect UI routes take its fields, decoding fails with typed errors, and `coding-kit effect-prebuild` writes its decoders at build time.",
+        imports: [
+          {
+            import: "effect",
+            names: [
+              "Schema",
+              "SchemaAST",
+              "SchemaGetter",
+              "SchemaIssue",
+              "SchemaParser",
+              "SchemaRepresentation",
+              "SchemaTransformation",
+            ],
+          },
+          { import: "effect/Schema*" },
+          { import: "effect/schema" },
+          { import: "effect/schema/*" },
+        ],
+      },
+      none: {
+        use: "hand-written checks in the files listed in `paths.schemaBoundary`",
+        why: "This package takes no validation library, so it adds no dependency for the projects that install it.",
+      },
+    },
   },
   {
     id: "sql",
@@ -76,19 +160,65 @@ export const picks: readonly PickSpec[] = [
     ],
   },
   {
-    id: "http-server",
+    id: "server",
     job: "Serving HTTP",
-    use: "Hono 5",
-    why: "Hono 5 runs on Node 26 and Cloudflare Workers with a small Web Standards core and refuses older Node-only frameworks with separate middleware models.",
+    use: 'Hono 5 or Effect\'s HTTP server: set `server: "hono"` or `server: "effect-server"`',
+    why: "Both run on Node 26, Bun and Cloudflare Workers with Web Standard requests; the refused frameworks are Node-first, each with its own middleware model.",
     layers: ["service"],
+    choose: "server",
     packages: ["express", "fastify", "koa", "@hapi/hapi", "restify", "@nestjs/core", "@nestjs/common"],
     imports: ["express", "fastify", "koa", "@hapi/hapi", "restify", "@nestjs/*"],
+    choices: {
+      hono: {
+        use: "Hono 5",
+        why: "Hono 5 runs on Node 26, Bun and Cloudflare Workers with a small Web Standards core; one HTTP framework per service keeps one middleware and error model.",
+        imports: [{ import: "hono" }, { import: "hono/*" }, { import: "@hono/*" }],
+        bans: [
+          {
+            import: "hono/quick",
+            use: '`import { Hono } from "hono"`',
+            why: "Hono's docs recommend `hono` for servers that stay up and keep `hono/quick` for platforms that start the app on every request; its LinearRouter checks routes one by one, so with 200 routes on Bun 1.5.0 a request took 23 µs against 0.8 µs.",
+          },
+          {
+            import: "hono/tiny",
+            use: '`import { Hono } from "hono"`',
+            why: "Hono's docs recommend `hono` for servers that stay up and keep `hono/tiny`, the smallest router, for platforms with limited resources; with 200 routes on Bun 1.5.0 a request took 4 µs against 0.8 µs.",
+          },
+        ],
+      },
+      "effect-server": {
+        use: "Effect's HTTP server: `HttpApi` served by `HttpApiBuilder`",
+        why: "`HttpApi` declares each endpoint once, so request decoding, typed errors and the OpenAPI document share one definition; one HTTP framework per service keeps one middleware and error model.",
+        imports: [
+          { import: "effect/http", names: ["HttpRouter", "HttpServer"] },
+          { import: "effect/http/HttpRouter" },
+          { import: "effect/http/HttpServer" },
+          { import: "effect/http-api", names: ["HttpApiBuilder"] },
+          { import: "effect/http-api/HttpApiBuilder" },
+          { import: "@effect/platform-node", names: ["NodeHttpServer"] },
+          { import: "@effect/platform-node/NodeHttpServer*" },
+          { import: "@effect/platform-bun", names: ["BunHttpServer"] },
+          { import: "@effect/platform-bun/BunHttpServer*" },
+        ],
+      },
+    },
   },
   {
     id: "http-client",
     job: "Calling HTTP APIs",
-    use: "Effect `HttpClient` (`effect/http`) or built-in `fetch` with `AbortSignal.timeout`",
-    why: "Effect `HttpClient` and global `fetch` with `AbortSignal.timeout` work across Node 26, Workers, and browsers without third-party wrappers or supply-chain exposure (axios had MAL-2026-2307).",
+    use: "built-in `fetch` with `AbortSignal.timeout`",
+    why: "Global `fetch` with `AbortSignal.timeout` works across Node 26, Bun, Workers and browsers without third-party wrappers or supply-chain exposure (axios had MAL-2026-2307).",
+    choose: "style",
+    choices: {
+      effect: {
+        use: "Effect `HttpClient` (`effect/http`) or built-in `fetch` with `AbortSignal.timeout`",
+        why: "Effect `HttpClient` and global `fetch` with `AbortSignal.timeout` work across Node 26, Bun, Workers and browsers without third-party wrappers or supply-chain exposure (axios had MAL-2026-2307).",
+      },
+      plain: {
+        use: "built-in `fetch` with `AbortSignal.timeout`",
+        why: "Global `fetch` with `AbortSignal.timeout` works across Node 26, Bun, Workers and browsers without third-party wrappers or supply-chain exposure (axios had MAL-2026-2307).",
+      },
+    },
     packages: [
       "axios",
       "node-fetch",
@@ -122,7 +252,7 @@ export const picks: readonly PickSpec[] = [
   {
     id: "react-forms",
     job: "Forms in React",
-    use: "React 19 form actions (`<form action>`, `useActionState`, `useFormStatus`) with zod/mini",
+    use: "React 19 form actions (`<form action>`, `useActionState`, `useFormStatus`) with the package's schema library",
     why: "React 19 builds form submission and pending state in, and react-hook-form 7.73.0 was published with malicious code (OSV MAL-2026-2853).",
     layers: ["react"],
     packages: ["react-hook-form", "@tanstack/react-form", "@conform-to/react", "formik"],
@@ -202,16 +332,38 @@ export const picks: readonly PickSpec[] = [
   {
     id: "dates",
     job: "Date and time handling",
-    use: '`DateTime` from `"effect"` (or native `Temporal`)',
+    use: "native `Temporal`",
     why: "`moment` is in maintenance mode and ships mutable date objects and un-treeshakable locales.",
+    choose: "style",
+    choices: {
+      effect: {
+        use: '`DateTime` from `"effect"` (or native `Temporal`)',
+        why: "`moment` is in maintenance mode and ships mutable date objects and un-treeshakable locales.",
+      },
+      plain: {
+        use: "native `Temporal`",
+        why: "`moment` is in maintenance mode and ships mutable date objects and un-treeshakable locales.",
+      },
+    },
     packages: ["moment"],
     imports: ["moment"],
   },
   {
     id: "logging",
     job: "Structured application logging",
-    use: "`Effect.log` (`Logger.consoleJson`) with sensitive-key redaction",
+    use: 'a structured logger that takes one object of fields and a fixed message (`logger.info({ id }, "user loaded")`), with sensitive keys redacted',
     why: "`winston` is CJS with 11 dependencies and had no release in 2026.",
+    choose: "style",
+    choices: {
+      effect: {
+        use: "`Effect.log` (`Logger.consoleJson`) with sensitive-key redaction",
+        why: "`winston` is CJS with 11 dependencies and had no release in 2026.",
+      },
+      plain: {
+        use: 'a structured logger that takes one object of fields and a fixed message (`logger.info({ id }, "user loaded")`), with sensitive keys redacted',
+        why: "`winston` is CJS with 11 dependencies and had no release in 2026.",
+      },
+    },
     layers: ["service", "node"],
     packages: ["winston"],
     imports: ["winston"],
@@ -221,7 +373,7 @@ export const picks: readonly PickSpec[] = [
     job: "Running Vitest tests on Cloudflare Workers",
     use: "`@cloudflare/vitest-plugin`",
     why: "`@cloudflare/vitest-pool-workers` is deprecated in favor of `@cloudflare/vitest-plugin`.",
-    layers: ["workers"],
+    layers: ["cloudflare-workers"],
     packages: ["@cloudflare/vitest-pool-workers"],
     imports: ["@cloudflare/vitest-pool-workers"],
   },

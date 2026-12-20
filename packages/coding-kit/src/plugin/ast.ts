@@ -215,7 +215,7 @@ function matchesAllowPrefix(relPath: string, allowPaths: readonly string[]): boo
     const clean = prefix
       .replaceAll("\\", "/")
       .replace(/^\.\//, "")
-      .replace(/^\/+|\/+$/g, "");
+      .replace(/^\/+|(?<!\/)\/+$/g, "");
     if (clean.length === 0) return false;
     return normalized === clean || normalized.startsWith(`${clean}/`);
   });

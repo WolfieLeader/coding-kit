@@ -1,12 +1,24 @@
+import { resolveStack } from "./stack.ts";
+import type { CodingKitStack } from "./stack.ts";
 import type {
-  DecisionLayerName,
   EffectDiagnosticDecision,
   EffectLanguageServicePluginConfig,
   EffectPluginConfigOptions,
-  CodingKitLayerName,
 } from "./types.ts";
 
-export const DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS: readonly string[] = ["effect/http", "effect/observability"];
+/**
+ * Unstable Effect 4 modules the kit uses. The platform packages hold `runMain` and the HTTP servers, so without
+ * them every Effect service on Node or Bun fails `unstableApiUsage`. A module entry covers its descendants.
+ */
+export const DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS: readonly string[] = [
+  "effect/http",
+  "effect/observability",
+  // Before an `@` entry: gitleaks reads `"…-api", "<module path>"` as an API key and its value.
+  "effect/http-api",
+  "@effect/platform-node",
+  "@effect/platform-bun",
+  "@effect/platform-browser",
+];
 
 export const effectDiagnostics: Readonly<Record<string, EffectDiagnosticDecision>> = {
   abortControllerInEffect: {
@@ -527,30 +539,23 @@ export const effectDiagnostics: Readonly<Record<string, EffectDiagnosticDecision
   },
   unstableApiUsage: {
     on: ["effect"],
-    why: "Guard against accidentally importing experimental Effect 4 modules you did not opt into (such as `effect/ui` or `effect/sql`); approve specific subdirs (default `effect/http`, `effect/observability`) via `allowedUnstableApis`.",
+    why: "Flags `@stability unstable` Effect 4 modules a project did not approve (such as `effect/sql` or `effect/cluster`); approve one through `allowedUnstableApis`. `effect/ui` is marked experimental, not unstable, so the `effect-ui` frontend's import bans keep it out of React packages.",
   },
   yieldInCallArgument: {
     off: "Taste: another spelling of the same program, with no bug behind it.",
   },
 };
 
-function normalizeLayer(layer: CodingKitLayerName | DecisionLayerName): DecisionLayerName | undefined {
-  if (layer === "bunCompile") return "bun-compile";
-  if (layer === "tanstackStart") return "tanstack-start";
-  if (layer === "webApp") return "web-app";
-  if (layer === "regexp") return undefined;
-  return layer;
-}
-
+/** The `@effect/language-service` plugin entry for a tsconfig, from the same keys as `defineCodingKitConfig()`. */
 export function effectPluginConfig(
-  layers: readonly (CodingKitLayerName | DecisionLayerName)[] = ["effect"],
+  stack: CodingKitStack,
   options: EffectPluginConfigOptions = {},
 ): EffectLanguageServicePluginConfig {
-  const active = new Set<DecisionLayerName>();
-  for (const layer of layers) {
-    const normalized = normalizeLayer(layer);
-    if (normalized !== undefined) active.add(normalized);
+  const resolved = resolveStack(stack, {}, "effectPluginConfig()");
+  if (resolved.style !== "effect") {
+    throw new Error('coding-kit: effectPluginConfig(): the Effect diagnostics are for style "effect" code.');
   }
+  const active = new Set<string>(resolved.layers);
 
   const diagnosticSeverity: Record<string, "error" | "off"> = {};
   for (const [name, decision] of Object.entries(effectDiagnostics)) {

@@ -12,6 +12,7 @@ import {
 import { layerSpecs } from "./layers.ts";
 import { picks } from "./picks.ts";
 import {
+  boundaryPolicySymbol,
   getBoundaryPolicy,
   getOverrideReason,
   hasValidOverrideReason,
@@ -19,14 +20,15 @@ import {
   normalizeMeaningfulReason,
   overrideReason,
 } from "./reason.ts";
+import { assertNoLegacyKeys, packageFolder, resolveStack } from "./stack.ts";
+import type { ResolvedStack, StackChoices } from "./stack.ts";
 import type {
   BanSpec,
   BuiltinOxlintPlugin,
+  ChoiceSpec,
   CodingKitConfigOptions,
   CodingKitExceptionRecord,
-  CodingKitLayerName,
   CodingKitPaths,
-  CodingKitScope,
   DecisionLayerName,
   OxlintPluginKey,
   OverrideInput,
@@ -48,16 +50,26 @@ export {
   picks,
 };
 export type { EffectiveConfigCheckOptions, EffectiveConfigCheckResult } from "./effective-config.ts";
+export type {
+  CodingKitFramework,
+  CodingKitFrontend,
+  CodingKitKind,
+  CodingKitRuntime,
+  CodingKitSchema,
+  CodingKitServer,
+  CodingKitStack,
+  CodingKitStyle,
+} from "./stack.ts";
 
 export type {
   AllOxlintDecisions,
   BanSpec,
   BuiltinOxlintPlugin,
+  ChoiceSpec,
   CodingKitConfigOptions,
   CodingKitExceptionRecord,
-  CodingKitLayerName,
+  CodingKitPackage,
   CodingKitPaths,
-  CodingKitScope,
   DecisionLayerName,
   DisabledEffectDiagnostic,
   DisabledRuleDecision,
@@ -66,6 +78,7 @@ export type {
   EffectPluginConfigOptions,
   EnabledEffectDiagnostic,
   EnabledRuleDecision,
+  ImportTarget,
   LayerSpec,
   OverrideInput,
   OxlintPluginKey,
@@ -230,6 +243,8 @@ export const OPT_IN_KIT_RULES: readonly string[] = [
   "coding-kit/import-boundaries",
 ];
 
+// Not regexp/no-invalid-regexp, no-empty-character-class or no-useless-backreference: the base layer turns on
+// Oxlint's own rules of those names.
 const REGEXP_RULES: readonly string[] = [
   "regexp/no-super-linear-backtracking",
   "regexp/no-super-linear-move",
@@ -238,13 +253,10 @@ const REGEXP_RULES: readonly string[] = [
   "regexp/no-dupe-characters-character-class",
   "regexp/no-misleading-capturing-group",
   "regexp/no-obscure-range",
-  "regexp/no-invalid-regexp",
   "regexp/no-contradiction-with-assertion",
-  "regexp/no-empty-character-class",
   "regexp/no-empty-capturing-group",
   "regexp/no-empty-lookarounds-assertion",
   "regexp/no-potentially-useless-backreference",
-  "regexp/no-useless-backreference",
   "regexp/no-zero-quantifier",
   "regexp/strict",
 ];
@@ -301,15 +313,16 @@ function banMessage(ban: BanSpec): string {
   return `Use ${ban.use}. ${ban.why}`;
 }
 
-function collectBans(layers: readonly DecisionLayerName[], includeGlobalPicks: boolean): BanSpec[] {
+function collectBans(
+  layers: readonly DecisionLayerName[],
+  includeGlobalPicks: boolean,
+  choices: StackChoices,
+): BanSpec[] {
   const result: BanSpec[] = [];
   const layerSet = new Set<DecisionLayerName>(layers);
 
   for (const layerName of layers) {
-    const spec = layerSpecs[layerName];
-    if (spec.bans !== undefined) {
-      result.push(...spec.bans);
-    }
+    result.push(...(layerSpecs[layerName].bans ?? []));
   }
 
   for (const pick of picks) {
@@ -318,10 +331,28 @@ function collectBans(layers: readonly DecisionLayerName[], includeGlobalPicks: b
       pickLayers === undefined || pickLayers.length === 0
         ? includeGlobalPicks
         : pickLayers.some((l) => layerSet.has(l));
-    if (!matches || pick.imports === undefined) continue;
+    if (!matches) continue;
 
-    for (const importSpec of pick.imports) {
-      result.push({ import: importSpec, use: pick.use, why: pick.why });
+    const picked = pick.choose === undefined ? undefined : choices[pick.choose];
+    const choiceEntries: [string, ChoiceSpec][] = Object.entries(pick.choices ?? {});
+    const chosen = choiceEntries.find(([key]) => key === picked)?.[1];
+    const use = chosen?.use ?? pick.use;
+    const why = chosen?.why ?? pick.why;
+
+    for (const importSpec of pick.imports ?? []) {
+      result.push({ import: importSpec, use, why });
+    }
+    if (picked === undefined) continue;
+    for (const [key, choice] of choiceEntries) {
+      if (key === picked) continue;
+      for (const target of choice.imports ?? []) {
+        result.push({ ...target, use, why });
+      }
+    }
+    for (const ban of chosen?.bans ?? []) {
+      if (ban.layers === undefined || ban.layers.some((l) => layerSet.has(l))) {
+        result.push(ban);
+      }
     }
   }
 
@@ -338,9 +369,8 @@ function buildImportBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string]
     if (ban.import === undefined) continue;
     const message = banMessage(ban);
 
-    if (ban.import.endsWith("/*")) {
-      const prefix = ban.import.slice(0, -2);
-      const regex = `^${escapeRegex(prefix)}/`;
+    if (ban.import.endsWith("*")) {
+      const regex = `^${escapeRegex(ban.import.slice(0, -1))}`;
       if (seenPatterns.has(regex)) continue;
       seenPatterns.add(regex);
       patterns.push({ regex, message });
@@ -420,23 +450,8 @@ function decisionRuleValue(decision: RuleDecision): DummyRuleMap[string] {
   return tuple;
 }
 
-function normalizeDecisionLayer(layer: CodingKitLayerName | DecisionLayerName): DecisionLayerName | undefined {
-  if (layer === "bunCompile") return "bun-compile";
-  if (layer === "tanstackStart") return "tanstack-start";
-  if (layer === "webApp") return "web-app";
-  if (layer === "regexp") return undefined;
-  return layer;
-}
-
-function normalizeKitLayer(layer: CodingKitLayerName | DecisionLayerName): CodingKitLayerName {
-  if (layer === "bun-compile") return "bunCompile";
-  if (layer === "tanstack-start") return "tanstackStart";
-  if (layer === "web-app") return "webApp";
-  return layer;
-}
-
 function addKitRulesForLayers(
-  layers: ReadonlySet<CodingKitLayerName>,
+  layers: ReadonlySet<DecisionLayerName>,
   rules: DummyRuleMap,
   prodOnlyRules: Set<string>,
   testOnlyRules: Set<string>,
@@ -467,7 +482,7 @@ function addKitRulesForLayers(
 
   // Cloudflare Workers Logs ingests single-object JSON console calls natively; let
   // `coding-kit/structured-logs` enforce single-object structure + secret redaction as sole owner.
-  if (layers.has("workers")) {
+  if (layers.has("cloudflare-workers")) {
     if (!layers.has("cli")) {
       rules["coding-kit/structured-logs"] = ["error", { allowStructuredConsole: true }];
       prodOnlyRules.add("coding-kit/structured-logs");
@@ -475,7 +490,7 @@ function addKitRulesForLayers(
     }
   }
 
-  if (layers.has("service") || layers.has("node") || layers.has("bun") || layers.has("workers")) {
+  if (layers.has("service") || layers.has("node") || layers.has("bun") || layers.has("cloudflare-workers")) {
     usesKit = true;
     for (const name of KIT_BACKEND_RULES) {
       rules[name] = "error";
@@ -490,7 +505,7 @@ function addKitRulesForLayers(
 
   // Code built from strings at run time (zod's `z.compile()`, Drizzle's `jit: true`): Workers refuse it,
   // and `bun compile` interprets it. After the backend rules, which set the Drizzle rule without options.
-  if (layers.has("workers") || layers.has("bunCompile")) {
+  if (layers.has("cloudflare-workers") || layers.has("bun-compile")) {
     usesKit = true;
     rules["coding-kit/prefer-zod-validate"] = ["error", { disallowCompile: true }];
     prodOnlyRules.add("coding-kit/prefer-zod-validate");
@@ -512,14 +527,6 @@ function addKitRulesForLayers(
     }
   }
 
-  if (layers.has("effect")) {
-    usesKit = true;
-    for (const name of KIT_BACKEND_PROD_ONLY_RULES) {
-      rules[name] = "error";
-      prodOnlyRules.add(name);
-    }
-  }
-
   if (layers.has("react")) {
     usesKit = true;
     for (const name of KIT_REACT_RULES) {
@@ -531,7 +538,7 @@ function addKitRulesForLayers(
     }
   }
 
-  if (layers.has("tanstackStart")) {
+  if (layers.has("tanstack-start")) {
     usesKit = true;
     for (const name of KIT_TANSTACK_START_PROD_ONLY_RULES) {
       rules[name] = "error";
@@ -549,7 +556,7 @@ function addKitRulesForLayers(
     ];
   }
 
-  if (layers.has("webApp")) {
+  if (layers.has("web-app")) {
     usesKit = true;
     for (const name of KIT_WEBAPP_PROD_ONLY_RULES) {
       rules[name] = "error";
@@ -557,7 +564,7 @@ function addKitRulesForLayers(
     }
   }
 
-  if (layers.has("browser") || layers.has("react") || layers.has("webApp")) {
+  if (layers.has("browser") || layers.has("react") || layers.has("effect-ui") || layers.has("web-app")) {
     usesKit = true;
     for (const name of KIT_BROWSER_PROD_ONLY_RULES) {
       rules[name] = "error";
@@ -612,14 +619,27 @@ function mergeExtraOverrideBans(extra: OxlintOverride, rootRules: DummyRuleMap):
   return mergedRules === undefined ? extra : { ...extra, rules: mergedRules };
 }
 
+/** A set of files with its own layers and choices: the root's own files, or one package. */
+interface ConfigUnit {
+  /** The package folder; undefined for the root's own files. */
+  readonly folder?: string;
+  readonly files: readonly string[];
+  readonly excludeFiles?: readonly string[];
+  readonly layers: readonly DecisionLayerName[];
+  readonly choices: StackChoices;
+  readonly rules?: DummyRuleMap;
+  readonly overrides?: readonly ReasonedOverride[];
+}
+
 function buildConfigForLayers(
-  kitLayers: readonly CodingKitLayerName[],
+  kitLayers: readonly DecisionLayerName[],
   options: {
     readonly isBaseIncluded: boolean;
+    readonly choices: StackChoices;
     readonly isManaged?: boolean;
     readonly pluginSpecifier?: string;
     readonly paths?: CodingKitPaths;
-    readonly scopes?: readonly CodingKitScope[];
+    readonly units?: readonly ConfigUnit[];
     readonly extraPlugins?: readonly BuiltinOxlintPlugin[];
     readonly extraJsPlugins?: readonly ExternalPluginEntry[];
     readonly extraIgnorePatterns?: readonly string[];
@@ -628,16 +648,8 @@ function buildConfigForLayers(
     readonly extraSettings?: Record<string, unknown>;
   },
 ): OxlintConfig {
-  const layerSet = new Set<CodingKitLayerName>(kitLayers);
-  if (layerSet.has("bunCompile")) layerSet.add("bun");
-  const decisionLayers: DecisionLayerName[] = [];
-  for (const layer of layerSet) {
-    const decisionLayer = normalizeDecisionLayer(layer);
-    if (decisionLayer !== undefined) {
-      decisionLayers.push(decisionLayer);
-    }
-  }
-  const decisionSet = new Set<DecisionLayerName>(decisionLayers);
+  const layerSet = new Set<DecisionLayerName>(kitLayers);
+  const decisionLayers = [...layerSet];
 
   const plugins = new Set<BuiltinOxlintPlugin>(options.extraPlugins ?? []);
   const rules: DummyRuleMap = {};
@@ -649,7 +661,7 @@ function buildConfigForLayers(
     const pluginName = configPluginName(pluginKey);
     for (const [ruleName, decision] of Object.entries(pluginRules)) {
       if ("off" in decision) continue;
-      if (!decision.on.some((l) => decisionSet.has(l))) continue;
+      if (!decision.on.some((l) => layerSet.has(l))) continue;
 
       plugins.add(pluginName);
       const fullName = `${pluginName}/${ruleName}`;
@@ -660,7 +672,7 @@ function buildConfigForLayers(
     }
   }
 
-  const bans = collectBans(decisionLayers, options.isBaseIncluded);
+  const bans = collectBans(decisionLayers, options.isBaseIncluded, options.choices);
   const hasImportBans = bans.some((b) => b.import !== undefined);
   const hasGlobalBans = bans.some((b) => b.global !== undefined);
   const hasPropertyBans = bans.some((b) => b.property !== undefined);
@@ -692,7 +704,8 @@ function buildConfigForLayers(
     addJsPlugin(codingKitPlugin(options.pluginSpecifier));
   }
 
-  if (layerSet.has("regexp")) {
+  // Regex backtracking (ReDoS) checks run everywhere: a regex can freeze any runtime, and code rarely says when.
+  if (options.isBaseIncluded) {
     addJsPlugin(REGEXP_PLUGIN_SPECIFIER);
     for (const ruleName of REGEXP_RULES) {
       rules[ruleName] = "error";
@@ -767,10 +780,10 @@ function buildConfigForLayers(
     }
   };
 
-  // Apply monorepo `scopes` before test overrides so test-file lifts also cover scoped prod-only rules.
-  const scopeOverrides: OxlintOverride[] = [];
+  // Apply package units before test overrides so test-file lifts also cover each package's prod-only rules.
+  const unitOverrides: OxlintOverride[] = [];
   const boundaryPolicies: ImportBoundaryPolicy[] = [];
-  const scopeRestrictedRules = new Set<string>();
+  const unitRestrictedRules = new Set<string>();
   const extraRestrictedRules = new Set<string>();
 
   const stripImportRule = (ov: OxlintOverride): OxlintOverride | undefined => {
@@ -787,123 +800,125 @@ function buildConfigForLayers(
     return { ...ov, rules: rest };
   };
 
-  for (const scope of options.scopes ?? []) {
-    if (scope.files.length === 0) {
-      throw new Error("coding-kit: every scope in `scopes` requires at least one file glob pattern in `files`.");
-    }
-    const scopeLayers = scope.layers.map((l) => normalizeKitLayer(l));
-    if (scope.rules !== undefined) {
-      for (const [key, value] of Object.entries(scope.rules)) {
+  for (const unit of options.units ?? []) {
+    const unitLayers = unit.layers.filter((layer) => layer !== "base");
+    if (unit.rules !== undefined) {
+      for (const [key, value] of Object.entries(unit.rules)) {
         if (value !== undefined && changesKitRule(key, value)) {
           throw new Error(
-            `coding-kit: a scope \`rules\` entry changes ${key}, which the root kit sets. Use override({ files, rules, reason }) so the change says why.`,
+            `coding-kit: a package \`rules\` entry changes ${key}, which the root kit sets. Use override({ files, rules, reason }) so the change says why.`,
           );
         }
       }
     }
-    const scopeCfg = buildConfigForLayers(scopeLayers, {
+    const unitCfg = buildConfigForLayers(unitLayers, {
       isBaseIncluded: false,
+      choices: unit.choices,
       ...(options.pluginSpecifier !== undefined ? { pluginSpecifier: options.pluginSpecifier } : {}),
-      ...(scope.rules !== undefined ? { extraRules: scope.rules } : {}),
+      ...(unit.rules !== undefined ? { extraRules: unit.rules } : {}),
     });
 
-    for (const p of scopeCfg.plugins ?? []) {
+    // Root `rules` cover every file, so they may not change a rule a package's stack sets either.
+    const unitKitRules = new Map(
+      Object.entries(unitCfg.rules ?? {})
+        .filter(([name]) => !(name in (unit.rules ?? {})))
+        .map(([name, value]) => [canonicalizeOxlintRuleName(name), JSON.stringify(value)]),
+    );
+    for (const [key, value] of Object.entries(options.extraRules ?? {})) {
+      const kitValue = unitKitRules.get(canonicalizeOxlintRuleName(key));
+      if (value !== undefined && kitValue !== undefined && kitValue !== JSON.stringify(value)) {
+        throw new Error(
+          `coding-kit: a \`rules\` entry changes ${key}, which the kit sets. Use override({ files, rules, reason }) so the change says why.`,
+        );
+      }
+    }
+
+    for (const p of unitCfg.plugins ?? []) {
       const builtin = asBuiltinOxlintPlugin(p);
       if (builtin !== undefined) plugins.add(builtin);
     }
-    for (const jp of scopeCfg.jsPlugins ?? []) {
+    for (const jp of unitCfg.jsPlugins ?? []) {
       addJsPlugin(jp);
     }
-    for (const ign of scopeCfg.ignorePatterns ?? []) {
-      addIgnore(ign);
+    for (const ign of unitCfg.ignorePatterns ?? []) {
+      // Generated-file patterns are relative to the package, except those that match at any depth.
+      addIgnore(unit.folder === undefined || ign.startsWith("**/") ? ign : `${unit.folder}/${ign}`);
     }
 
-    // Oxlint overrides replace (not merge) rule options; merge root + scope bans so scoped
-    // files never silently lose base/global-pick import, global, or property bans.
-    const scopeRules: DummyRuleMap = { ...scopeCfg.rules };
-    const scopeDecisionLayers: DecisionLayerName[] = [];
-    for (const layer of scopeLayers) {
-      const decisionLayer = normalizeDecisionLayer(layer);
-      if (decisionLayer !== undefined) {
-        scopeDecisionLayers.push(decisionLayer);
-      }
+    // Oxlint overrides replace (not merge) rule options, so each unit carries the base bans and its own.
+    // Units cover disjoint files, and their choices differ, so every unit sets its import bans.
+    const unitRules: DummyRuleMap = { ...unitCfg.rules };
+    const mergedUnitBans = collectBans(["base", ...unitLayers], options.isBaseIncluded, unit.choices);
+    unitRules[RULE_IMPORTS] = buildImportBanRuleValue(mergedUnitBans);
+    unitRestrictedRules.add(RULE_IMPORTS);
+    if (RULE_GLOBALS in unitRules) {
+      unitRules[RULE_GLOBALS] = buildGlobalBanRuleValue(mergedUnitBans);
+      unitRestrictedRules.add(RULE_GLOBALS);
     }
-    const mergedScopeBans = collectBans(
-      [...new Set<DecisionLayerName>([...decisionLayers, ...scopeDecisionLayers])],
-      options.isBaseIncluded,
-    );
-    if (RULE_IMPORTS in scopeRules) {
-      scopeRules[RULE_IMPORTS] = buildImportBanRuleValue(mergedScopeBans);
-      scopeRestrictedRules.add(RULE_IMPORTS);
-    }
-    if (RULE_GLOBALS in scopeRules) {
-      scopeRules[RULE_GLOBALS] = buildGlobalBanRuleValue(mergedScopeBans);
-      scopeRestrictedRules.add(RULE_GLOBALS);
-    }
-    if (RULE_PROPERTIES in scopeRules) {
-      scopeRules[RULE_PROPERTIES] = buildPropertyBanRuleValue(mergedScopeBans);
-      scopeRestrictedRules.add(RULE_PROPERTIES);
+    if (RULE_PROPERTIES in unitRules) {
+      unitRules[RULE_PROPERTIES] = buildPropertyBanRuleValue(mergedUnitBans);
+      unitRestrictedRules.add(RULE_PROPERTIES);
     }
 
-    const scopeEntry: OxlintOverride = {
-      files: [...scope.files],
-      rules: scopeRules,
+    const unitEntry: OxlintOverride = {
+      files: [...unit.files],
+      rules: unitRules,
     };
-    if (scope.excludeFiles !== undefined && scope.excludeFiles.length > 0) {
-      scopeEntry.excludeFiles = [...scope.excludeFiles];
+    if (unit.excludeFiles !== undefined && unit.excludeFiles.length > 0) {
+      unitEntry.excludeFiles = [...unit.excludeFiles];
     }
-    scopeOverrides.push(scopeEntry);
+    unitOverrides.push(unitEntry);
 
-    // Collect prod-only rules introduced by this scope so the test-file override lifts them cleanly.
-    const scopeTestOv = scopeCfg.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
-    if (scopeTestOv?.rules !== undefined) {
-      for (const [ruleName, val] of Object.entries(scopeTestOv.rules)) {
+    // Collect prod-only rules introduced by this unit so the test-file override lifts them cleanly.
+    const unitTestOv = unitCfg.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
+    if (unitTestOv?.rules !== undefined) {
+      for (const [ruleName, val] of Object.entries(unitTestOv.rules)) {
         if (val === "off") prodOnlyRules.add(ruleName);
       }
     }
 
-    const scopeExtraRestricted = new Set<string>();
-    for (const ov of scope.overrides ?? []) {
+    const unitExtraRestricted = new Set<string>();
+    for (const ov of unit.overrides ?? []) {
       const reason = getOverrideReason(ov);
       if (reason === undefined) {
         throw new Error(
-          "coding-kit: every entry in scope `overrides` must come from override({ files, rules, reason }), domainPurity(), coreOnlyImports(), or boundaries() so the exception says why.",
+          "coding-kit: every entry in a package's `overrides` must come from override({ files, rules, reason }), domainPurity(), coreOnlyImports(), or boundaries() so the exception says why.",
         );
       }
       const policy = getBoundaryPolicy(ov);
       if (policy !== undefined) {
         boundaryPolicies.push({
           ...policy,
-          scopeFiles: [...scope.files],
-          ...(scope.excludeFiles !== undefined && scope.excludeFiles.length > 0
-            ? { scopeExcludeFiles: [...scope.excludeFiles] }
+          scopeFiles: [...unit.files],
+          ...(unit.excludeFiles !== undefined && unit.excludeFiles.length > 0
+            ? { scopeExcludeFiles: [...unit.excludeFiles] }
             : {}),
         });
         const remainder = stripImportRule(ov);
         if (remainder !== undefined) {
-          const mergedRemainder = mergeExtraOverrideBans(remainder, { ...rules, ...scopeRules });
-          scopeOverrides.push(mergedRemainder);
+          const mergedRemainder = mergeExtraOverrideBans(remainder, { ...rules, ...unitRules });
+          unitOverrides.push(mergedRemainder);
           recordException(mergedRemainder, reason);
         }
         continue;
       }
       for (const key of [RULE_IMPORTS, RULE_GLOBALS, RULE_PROPERTIES]) {
         if (key in (ov.rules ?? {})) {
-          if (scopeExtraRestricted.has(key)) {
+          if (unitExtraRestricted.has(key)) {
             throw new Error(
-              `coding-kit: multiple scope overrides set '${key}', which causes Oxlint to replace earlier restriction options on overlapping files. Use boundaries(), coreOnlyImports(), or domainPurity() for additive import boundaries, or combine into one override.`,
+              `coding-kit: multiple overrides in one package set '${key}', which causes Oxlint to replace earlier restriction options on overlapping files. Use boundaries(), coreOnlyImports(), or domainPurity() for additive import boundaries, or combine into one override.`,
             );
           }
-          scopeExtraRestricted.add(key);
+          unitExtraRestricted.add(key);
         }
       }
-      const mergedScopeOv = mergeExtraOverrideBans(ov, { ...rules, ...scopeRules });
-      scopeOverrides.push(mergedScopeOv);
-      recordException(mergedScopeOv, reason);
+      const mergedUnitOv = mergeExtraOverrideBans(ov, { ...rules, ...unitRules });
+      unitOverrides.push(mergedUnitOv);
+      recordException(mergedUnitOv, reason);
     }
   }
 
-  overrides.push(...scopeOverrides);
+  overrides.push(...unitOverrides);
 
   if (paths?.tests !== undefined && paths.tests.length > 0) {
     const badGlob = paths.tests.find((g) => !isSafeTestFileGlob(g));
@@ -983,9 +998,9 @@ function buildConfigForLayers(
       const remainder = stripImportRule(extra);
       if (remainder !== undefined) {
         for (const key of [RULE_GLOBALS, RULE_PROPERTIES]) {
-          if (key in (remainder.rules ?? {}) && scopeRestrictedRules.has(key)) {
+          if (key in (remainder.rules ?? {}) && unitRestrictedRules.has(key)) {
             throw new Error(
-              `coding-kit: top-level override sets '${key}' while \`scopes\` also configure '${key}'. Move domainPurity() into the matching scope's \`overrides\` so scope restrictions are not replaced.`,
+              `coding-kit: top-level override sets '${key}' while \`packages\` also configure '${key}'. Move domainPurity() into the matching package's \`overrides\` so its restrictions are not replaced.`,
             );
           }
         }
@@ -999,9 +1014,9 @@ function buildConfigForLayers(
     }
     for (const key of [RULE_IMPORTS, RULE_GLOBALS, RULE_PROPERTIES]) {
       if (key in (extra.rules ?? {})) {
-        if (scopeRestrictedRules.has(key)) {
+        if (unitRestrictedRules.has(key)) {
           throw new Error(
-            `coding-kit: top-level override sets '${key}' while \`scopes\` also configure '${key}'. Because Oxlint overrides replace restriction options rather than merging them, this would drop scope restrictions. Use boundaries(), coreOnlyImports(), or domainPurity() for additive import boundaries, or move the override into the matching scope's \`overrides\`.`,
+            `coding-kit: top-level override sets '${key}' while \`packages\` also configure '${key}'. Because Oxlint overrides replace restriction options rather than merging them, this would drop the packages' restrictions. Use boundaries(), coreOnlyImports(), or domainPurity() for additive import boundaries, or move the override into the matching package's \`overrides\`.`,
           );
         }
         if (extraRestrictedRules.has(key)) {
@@ -1088,112 +1103,99 @@ export function override(input: OverrideInput): ReasonedOverride {
   return result;
 }
 
-export const base: OxlintConfig = buildConfigForLayers(["base"], { isBaseIncluded: true });
-export const node: OxlintConfig = buildConfigForLayers(["node"], { isBaseIncluded: false });
-export const bun: OxlintConfig = buildConfigForLayers(["bun"], { isBaseIncluded: false });
-export const bunCompile: OxlintConfig = buildConfigForLayers(["bunCompile"], { isBaseIncluded: false });
-export const workers: OxlintConfig = buildConfigForLayers(["workers"], { isBaseIncluded: false });
-export const browser: OxlintConfig = buildConfigForLayers(["browser"], { isBaseIncluded: false });
-export const react: OxlintConfig = buildConfigForLayers(["react"], { isBaseIncluded: false });
-export const tanstackStart: OxlintConfig = buildConfigForLayers(["tanstackStart"], {
-  isBaseIncluded: false,
-});
-export const effect: OxlintConfig = buildConfigForLayers(["effect"], { isBaseIncluded: false });
-export const service: OxlintConfig = buildConfigForLayers(["service"], { isBaseIncluded: false });
-export const webApp: OxlintConfig = buildConfigForLayers(["webApp"], { isBaseIncluded: false });
-export const library: OxlintConfig = buildConfigForLayers(["library"], { isBaseIncluded: false });
-export const cli: OxlintConfig = buildConfigForLayers(["cli"], { isBaseIncluded: false });
-export const regexp: OxlintConfig = buildConfigForLayers(["regexp"], { isBaseIncluded: false });
-
-const PRESET_TO_LAYER = new WeakMap<OxlintConfig, CodingKitLayerName>([
-  [base, "base"],
-  [node, "node"],
-  [bun, "bun"],
-  [bunCompile, "bunCompile"],
-  [workers, "workers"],
-  [browser, "browser"],
-  [react, "react"],
-  [tanstackStart, "tanstackStart"],
-  [effect, "effect"],
-  [service, "service"],
-  [webApp, "webApp"],
-  [library, "library"],
-  [cli, "cli"],
-  [regexp, "regexp"],
-]);
-
-export function defineCodingKitConfig(options: CodingKitConfigOptions = {}): OxlintConfig {
-  const kitLayers: CodingKitLayerName[] = ["base"];
-  const customConfigs: OxlintConfig[] = [];
-
-  for (const item of options.layers ?? []) {
-    if (typeof item === "string") {
-      kitLayers.push(normalizeKitLayer(item));
-    } else {
-      const knownLayer = PRESET_TO_LAYER.get(item);
-      if (knownLayer !== undefined) {
-        kitLayers.push(knownLayer);
-      } else {
-        customConfigs.push(item);
-      }
+/**
+ * One unit per package, shallowest first, each excluding the packages nested in it, so every file belongs to its
+ * nearest package. With packages, the root's own keys cover only files outside all of them.
+ */
+function packageUnits(options: CodingKitConfigOptions, root: ResolvedStack): ConfigUnit[] {
+  const folders = new Map<string, string>();
+  for (const key of Object.keys(options.packages ?? {})) {
+    const folder = packageFolder(key);
+    const earlier = folders.get(folder);
+    if (earlier !== undefined) {
+      throw new Error(
+        `coding-kit: packages[${JSON.stringify(key)}] and packages[${JSON.stringify(earlier)}] name folder "${folder}" twice.`,
+      );
     }
+    folders.set(folder, key);
   }
+  if (folders.size === 0) return [];
 
-  const extraPlugins: BuiltinOxlintPlugin[] = [...(options.plugins ?? [])];
-  const extraJsPlugins: ExternalPluginEntry[] = [...(options.jsPlugins ?? [])];
-  const extraIgnorePatterns: string[] = [...(options.ignorePatterns ?? [])];
+  const sorted = [...folders.keys()].toSorted(
+    (a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b),
+  );
+  const inherited = { style: options.style, schema: options.schema };
+  const units: ConfigUnit[] = [];
+  if (root.layers.some((layer) => layer !== "base")) {
+    units.push({
+      files: ["**/*"],
+      excludeFiles: sorted.map((folder) => `${folder}/**`),
+      layers: root.layers,
+      choices: root,
+    });
+  }
+  for (const folder of sorted) {
+    const key = folders.get(folder) ?? folder;
+    const entry = options.packages?.[key];
+    if (entry === undefined) continue;
+    const where = `packages[${JSON.stringify(key)}]`;
+    const resolved = resolveStack(entry, inherited, where);
+    const nested = sorted.filter((other) => other.startsWith(`${folder}/`)).map((other) => `${other}/**`);
+    const excludeFiles = [...nested, ...inFolder(folder, where, entry.excludeFiles ?? [])];
+    units.push({
+      folder,
+      files: [`${folder}/**`],
+      ...(excludeFiles.length > 0 ? { excludeFiles } : {}),
+      layers: resolved.layers,
+      choices: resolved,
+      ...(entry.rules !== undefined ? { rules: entry.rules } : {}),
+      ...(entry.overrides !== undefined
+        ? { overrides: entry.overrides.map((ov) => overrideInFolder(ov, folder, where)) }
+        : {}),
+    });
+  }
+  return units;
+}
+
+/** A package's globs are relative to its folder. */
+function inFolder(folder: string, where: string, globs: readonly string[]): string[] {
+  return globs.map((glob) => {
+    if (glob.startsWith(`${folder}/`)) {
+      throw new Error(
+        `coding-kit: ${where}: "${glob}" already starts with the package folder; write it relative to "${folder}".`,
+      );
+    }
+    return `${folder}/${glob.startsWith("./") ? glob.slice(2) : glob}`;
+  });
+}
+
+function overrideInFolder(ov: ReasonedOverride, folder: string, where: string): ReasonedOverride {
+  const policy = getBoundaryPolicy(ov);
+  return {
+    ...ov,
+    files: inFolder(folder, where, ov.files),
+    ...(ov.excludeFiles !== undefined ? { excludeFiles: inFolder(folder, where, ov.excludeFiles) } : {}),
+    ...(policy !== undefined
+      ? {
+          [boundaryPolicySymbol]: {
+            ...policy,
+            files: inFolder(folder, where, policy.files),
+            ...(policy.excludeFiles !== undefined
+              ? { excludeFiles: inFolder(folder, where, policy.excludeFiles) }
+              : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+export function defineCodingKitConfig(options: CodingKitConfigOptions): OxlintConfig {
+  assertNoLegacyKeys(options);
+  const root = resolveStack(options, {}, "the root config");
+
   const extraOverrides: OxlintOverride[] = [];
   const mergedExtraRules: DummyRuleMap = {};
   const mergedExtraSettings: Record<string, unknown> = {};
-
-  const SUPPORTED_CUSTOM_LAYER_KEYS = new Set([
-    "plugins",
-    "jsPlugins",
-    "ignorePatterns",
-    "overrides",
-    "rules",
-    "settings",
-  ]);
-  for (const custom of customConfigs) {
-    for (const key of Object.keys(custom)) {
-      if (!SUPPORTED_CUSTOM_LAYER_KEYS.has(key)) {
-        throw new Error(
-          `coding-kit: custom layer field '${key}' is not supported in defineCodingKitConfig(). Only plugins, jsPlugins, ignorePatterns, overrides, rules, and settings are merged.`,
-        );
-      }
-    }
-    if (custom.plugins !== undefined) {
-      for (const p of custom.plugins) {
-        const builtin = asBuiltinOxlintPlugin(p);
-        if (builtin !== undefined) {
-          extraPlugins.push(builtin);
-        }
-      }
-    }
-    if (custom.jsPlugins !== undefined && custom.jsPlugins !== null) {
-      extraJsPlugins.push(...custom.jsPlugins);
-    }
-    if (custom.ignorePatterns !== undefined) {
-      extraIgnorePatterns.push(...custom.ignorePatterns);
-    }
-    if (custom.overrides !== undefined) {
-      extraOverrides.push(...custom.overrides);
-    }
-    if (custom.rules !== undefined) {
-      for (const [key, value] of Object.entries(custom.rules)) {
-        if (value !== undefined) {
-          mergedExtraRules[key] = value;
-        }
-      }
-    }
-    if (custom.settings !== undefined) {
-      for (const [key, value] of Object.entries(custom.settings as Record<string, unknown>)) {
-        if (value !== undefined) {
-          mergedExtraSettings[key] = value;
-        }
-      }
-    }
-  }
 
   if (options.settings !== undefined) {
     for (const [key, value] of Object.entries(options.settings as Record<string, unknown>)) {
@@ -1221,17 +1223,19 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions = {}): Oxl
     }
   }
 
-  return buildConfigForLayers(kitLayers, {
+  const units = packageUnits(options, root);
+  return buildConfigForLayers(units.length === 0 ? root.layers : ["base"], {
     isBaseIncluded: true,
     isManaged: true,
-    extraPlugins,
-    extraJsPlugins,
-    extraIgnorePatterns,
+    choices: root,
+    extraPlugins: [...(options.plugins ?? [])],
+    extraJsPlugins: [...(options.jsPlugins ?? [])],
+    extraIgnorePatterns: [...(options.ignorePatterns ?? [])],
     extraOverrides,
     extraRules: mergedExtraRules,
     extraSettings: mergedExtraSettings,
+    ...(units.length > 0 ? { units } : {}),
     ...(options.paths !== undefined ? { paths: options.paths } : {}),
-    ...(options.scopes !== undefined ? { scopes: options.scopes } : {}),
     ...(options.pluginSpecifier !== undefined ? { pluginSpecifier: options.pluginSpecifier } : {}),
   });
 }

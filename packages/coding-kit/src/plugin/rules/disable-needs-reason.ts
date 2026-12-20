@@ -1,6 +1,6 @@
 import type { AstComment, RuleModule } from "../ast.ts";
 
-const DISABLE_DIRECTIVE = /^[\s*]*(?:eslint|oxlint)-disable(?:-(?:next-line|line))?(?:\s+([^]*))?$/;
+const DISABLE_DIRECTIVE = /^[\s*]*(?:eslint|oxlint)-disable(?:-(?:next-line|line))?(?:\s([^]*))?$/;
 const REST_OF_FILE_DISABLE = /^[\s*]*(?:eslint|oxlint)-disable(?=\s|$)/;
 const REASON_SEPARATOR = /\s--\s+/;
 const ALNUM_CHAR = /[a-zA-Z0-9]/g;
@@ -9,9 +9,9 @@ const PLACEHOLDER_REASON_RE =
   /^(?:todo|fixme|fix\s+later|wip|temp|temporary|ignore|ignored|none|n\/a|na|tbd|later|placeholder|ok|because|reason|needed|required|legacy|hack|xxx|test|testing)$/i;
 
 function isPlaceholderReason(reason: string): boolean {
-  const cleaned = reason.replace(/^[:\-\s]+|[:\-\s.!?]+$/g, "").trim();
+  const cleaned = reason.replace(/^[:\-\s]+|(?<![:\-\s.!?])[:\-\s.!?]+$/g, "").trim();
   if (PLACEHOLDER_REASON_RE.test(cleaned)) return true;
-  if (/^(?:todo|fixme)\s*[:-]?\s*(?:fix\s+later|later|cleanup|remove)?$/i.test(cleaned)) return true;
+  if (/^(?:todo|fixme)\s*(?:[:-]\s*)?(?:fix\s+later|later|cleanup|remove)?$/i.test(cleaned)) return true;
   const alnum = cleaned.toLowerCase().replace(/[^a-z0-9]/g, "");
   if (alnum.length < MIN_REASON_ALNUM) return true;
   // Reject repeated filler like `aaaaaa` or `111111` (fewer than 3 distinct characters).

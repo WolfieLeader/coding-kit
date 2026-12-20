@@ -12,38 +12,39 @@ Adopt `coding-kit` through each ecosystem's native tooling rather than a monolit
 
 Choose either the composable npm package (recommended for full stacks and monorepos) or direct rule vendoring (recommended when adopting only a few AST checks).
 
-### Path A: Install `coding-kit` and compose layers
+### Path A: Install `coding-kit` and name your stack
 
 1. Install the core peers (pin exact versions; honor your `pnpm-workspace.yaml` release-age policy):
 
    ```sh
-   pnpm add -D coding-kit oxlint oxfmt tsrs
+   pnpm add -D coding-kit oxlint oxfmt tsrs eslint-plugin-regexp
    ```
 
-   Add optional peers only for layers you use:
+   Add optional peers only for tools you use:
    - HTML/CSS: `stylelint`, `stylelint-plugin-use-baseline`, `html-validate`
-   - Regex safety: `eslint-plugin-regexp`
    - Dead code: `knip`
    - Effect: `effect`, `@effect/tsgo`
 
-2. Create `oxlint.config.ts` using `defineCodingKitConfig()` with your runtime (`node` | `workers` | `browser`), `effect`, and role (`service` | `webApp` | `library` | `cli`), plus `react` / `tanstackStart` when applicable:
+2. Create `oxlint.config.ts` using `defineCodingKitConfig()`. Name where the code runs (`runtime`, required) and how it is written (`style`: `"effect"`, recommended, or `"plain"`, required at the root), then what it uses: `server` (`"hono"` | `"effect-server"`), `frontend` (`"react"` | `"effect-ui"`), `framework` (`"tanstack-start"`), `schema` (`"zod"` | `"effect-schema"` | `"none"`), and `kind` (`"service"` | `"library"` | `"cli"`) when nothing else implies it:
 
    ```ts
    import { defineCodingKitConfig } from "coding-kit";
 
    export default defineCodingKitConfig({
-     layers: ["node", "effect", "service"],
+     runtime: ["node"],
+     style: "effect",
+     server: "hono",
      paths: {
        config: ["src/config.ts"],
      },
    });
    ```
 
-   In monorepos, either give each workspace package its own `oxlint.config.ts` or use `scopes` in one root `oxlint.config.ts`. Verify the effective config in CI with `checkEffectiveConfig(JSON.parse(oxlintPrintConfig))`.
+   In monorepos, list each package by folder in one root config (`packages: { "apps/api": { runtime: ["node"], server: "hono" } }`); each file belongs to its nearest package, and packages inherit `style` and `schema`. A config per workspace package works too. Verify the effective config in CI with `checkEffectiveConfig(JSON.parse(oxlintPrintConfig))`.
 
 3. Wire companion configs only for tools installed in step 1:
    - `oxfmt.config.ts`: `import { oxfmtConfig } from "coding-kit"; export default oxfmtConfig();`
-   - `tsconfig.json`: `"extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/node.json", "coding-kit/tsconfig/effect.json"]` plus explicit `"include": ["src/**/*.ts", "src/**/*.tsx"]` (swap `node.json` for `workers.json`, `browser.json`, `react.json`, `tanstack-start.json`, or `library.json`). Run `pnpm exec effect-tsgo tsrs --noEmit` to enforce Effect 4 diagnostics.
+   - `tsconfig.json`: `"extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/node.json", "coding-kit/tsconfig/effect.json"]` plus explicit `"include": ["src/**/*.ts", "src/**/*.tsx"]` (swap `node.json` for `cloudflare-workers.json`, `bun.json`, `browser.json`, `react.json`, `tanstack-start.json`, or `library.json`). Run `pnpm exec effect-tsgo tsrs --noEmit` to enforce Effect 4 diagnostics.
    - Optional: `stylelint.config.mjs` (`stylelintConfig`), `.htmlvalidate.mjs` (`htmlValidateConfig`), `knip.config.ts` (`knipConfig`) — all imported directly from `"coding-kit"`.
 
 ### Path B: Use `"coding-kit/plugin"` directly (or vendor with `ast.ts`)

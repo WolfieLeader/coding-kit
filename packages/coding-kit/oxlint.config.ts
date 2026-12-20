@@ -1,7 +1,12 @@
 import { defineCodingKitConfig, override } from "./src/index.ts";
 
 export default defineCodingKitConfig({
-  layers: ["node", "effect", "library"],
+  runtime: ["node"],
+  style: "plain",
+  kind: "library",
+  packages: {
+    "src/effect": { runtime: ["node"], style: "effect", kind: "library" },
+  },
   pluginSpecifier: "./src/plugin/index.ts",
   ignorePatterns: ["dist/**", "test/**"],
   overrides: [

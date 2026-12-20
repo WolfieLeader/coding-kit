@@ -22,7 +22,7 @@ export default defineConfig({
     const effectTsconfig = {
       $schema: "https://json.schemastore.org/tsconfig",
       compilerOptions: {
-        plugins: [effectPluginConfig(["effect", "service"])],
+        plugins: [effectPluginConfig({ runtime: ["universal"], style: "effect" })],
       },
     };
     writeFileSync("dist/tsconfig/effect.json", `${JSON.stringify(effectTsconfig, null, 2)}\n`, "utf8");

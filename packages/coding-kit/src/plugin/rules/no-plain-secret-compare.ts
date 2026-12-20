@@ -99,7 +99,7 @@ const NON_SECRET_TOKEN_QUALIFIERS = new Set([
 function splitNameIntoWords(raw: string): string[] {
   const spaced = raw
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/(?<![A-Z])([A-Z]+)([A-Z][a-z])/g, "$1 $2")
     .replace(/[^a-zA-Z0-9]+/g, " ")
     .trim();
   if (spaced.length === 0) return [];

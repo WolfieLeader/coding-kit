@@ -515,10 +515,12 @@ describe("coreOnlyImports and additive import boundaries", () => {
     expect(ov.excludeFiles).toEqual(["apps/*/src/core/**"]);
 
     const cfg = defineCodingKitConfig({
-      scopes: [
-        { files: ["apps/web/**"], layers: ["browser", "react", "webApp"] },
-        { files: ["apps/server/**"], layers: ["workers", "effect", "service"] },
-      ],
+      runtime: ["node"],
+      style: "plain",
+      packages: {
+        "apps/web": { runtime: ["browser"], frontend: "react" },
+        "apps/server": { runtime: ["cloudflare-workers"], style: "effect", schema: "zod", server: "hono" },
+      },
       overrides: [
         domainPurity({ files: ["apps/server/src/domain/**/*.ts"], extraBannedImports: ["^drizzle-orm"] }),
         ov,
@@ -532,11 +534,11 @@ describe("coreOnlyImports and additive import boundaries", () => {
       ],
     });
 
-    // Scopes keep their full eslint/no-restricted-imports bans untouched (zero clobbering overrides!).
+    // The root's own files and each package keep their full eslint/no-restricted-imports bans (no clobbering overrides).
     const importOverrides = (cfg.overrides ?? []).filter(
       (entry) => "eslint/no-restricted-imports" in (entry.rules ?? {}),
     );
-    expect(importOverrides).toHaveLength(2);
+    expect(importOverrides.map((entry) => entry.files[0])).toEqual(["**/*", "apps/server/**", "apps/web/**"]);
     const webOv = importOverrides.find((entry) => entry.files.includes("apps/web/**"));
     expect(JSON.stringify(webOv?.rules?.["eslint/no-restricted-imports"])).toContain('"name":"zod"');
 
@@ -558,10 +560,12 @@ describe("coreOnlyImports and additive import boundaries", () => {
     expect(JSON.stringify(strictOv.rules?.["eslint/no-restricted-imports"])).toContain("effect/unstable/http");
   });
 
-  it("rejects raw top-level eslint/no-restricted-imports overrides that would clobber scopes", () => {
+  it("rejects raw top-level eslint/no-restricted-imports overrides that would clobber packages", () => {
     expect(() =>
       defineCodingKitConfig({
-        scopes: [{ files: ["apps/web/**"], layers: ["browser", "react", "webApp"] }],
+        runtime: ["node"],
+        style: "plain",
+        packages: { "apps/web": { runtime: ["browser"], frontend: "react" } },
         overrides: [
           override({
             files: ["apps/*/src/**/*.ts"],
@@ -588,27 +592,24 @@ describe("coreOnlyImports and additive import boundaries", () => {
   });
 
   it("keeps require-readable-spacing opt-in (out of default base) and bans Promise.allKeyed / Workers z.compile", () => {
-    const baseCfg = defineCodingKitConfig({ layers: ["node"] });
+    const baseCfg = defineCodingKitConfig({ runtime: ["node"], style: "plain" });
     expect(baseCfg.rules?.["coding-kit/require-readable-spacing"]).toBeUndefined();
     const restrictedProps = JSON.stringify(baseCfg.rules?.["eslint/no-restricted-properties"]);
     expect(restrictedProps).toContain("allKeyed");
     expect(restrictedProps).toContain("allSettledKeyed");
 
-    const workersCfg = defineCodingKitConfig({ layers: ["workers", "service"] });
+    const workersCfg = defineCodingKitConfig({ runtime: ["cloudflare-workers"], style: "plain", kind: "service" });
     expect(workersCfg.rules?.["coding-kit/prefer-zod-validate"]).toEqual(["error", { disallowCompile: true }]);
 
-    const bunCfg = defineCodingKitConfig({ layers: ["bun", "service"] });
+    const bunCfg = defineCodingKitConfig({ runtime: ["bun"], style: "plain", kind: "service" });
     expect(bunCfg.rules?.["coding-kit/prefer-zod-validate"]).toBe("error");
-    const compiledCfg = defineCodingKitConfig({ layers: ["bun", "bunCompile", "service"] });
+    const compiledCfg = defineCodingKitConfig({ runtime: ["bun", "bun-compile"], style: "plain", kind: "service" });
     expect(compiledCfg.rules?.["coding-kit/prefer-zod-validate"]).toEqual(["error", { disallowCompile: true }]);
     expect(workersCfg.rules?.["coding-kit/drizzle-sql-traps"]).toEqual(["error", { disallowJit: true }]);
     expect(bunCfg.rules?.["coding-kit/drizzle-sql-traps"]).toBe("error");
     expect(compiledCfg.rules?.["coding-kit/drizzle-sql-traps"]).toEqual(["error", { disallowJit: true }]);
-    expect(defineCodingKitConfig({ layers: ["bun", "bun-compile"] })).toEqual(
-      defineCodingKitConfig({ layers: ["bun", "bunCompile"] }),
-    );
-    // bunCompile includes bun, so a scope that lists only bunCompile keeps Bun's rules.
-    expect(defineCodingKitConfig({ layers: ["bunCompile", "service"] })).toEqual(compiledCfg);
+    // bun-compile includes bun, so a package that lists only bun-compile keeps Bun's rules.
+    expect(defineCodingKitConfig({ runtime: ["bun-compile"], style: "plain", kind: "service" })).toEqual(compiledCfg);
 
     const schemaJit = /"name":"effect\/schema"[^}]*"importNames":\["SchemaJITCompiler"\]/u;
     expect(JSON.stringify(workersCfg.rules?.["eslint/no-restricted-imports"])).toMatch(schemaJit);

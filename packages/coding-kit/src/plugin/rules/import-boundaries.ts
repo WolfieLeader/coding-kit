@@ -360,7 +360,7 @@ function normalizePosix(value: string): string {
 function toRelativePosixPath(filename: string, cwd: string | undefined): string {
   const normFile = normalizePosix(filename);
   if (cwd !== undefined && cwd.length > 0) {
-    const normCwd = normalizePosix(cwd).replace(/\/+$/, "");
+    const normCwd = normalizePosix(cwd).replace(/(?<!\/)\/+$/, "");
     if (normFile.startsWith(`${normCwd}/`)) {
       return normFile.slice(normCwd.length + 1);
     }

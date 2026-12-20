@@ -4,12 +4,35 @@ All notable changes to `coding-kit` are documented in this file.
 
 ## Unreleased
 
+### Breaking
+- **The config names the stack instead of listing layers.** `defineCodingKitConfig()` takes `runtime`, `style`, `frontend`, `framework`, `server`, `schema` and `kind`, and bans every second way to do each job. `runtime` is required in every package, and `style` (`"effect"` or `"plain"`) at the root. A config that still sets `layers` or `scopes` fails with the new shape written out.
+
+  | 0.2 | 0.3 |
+  | --- | --- |
+  | `layers: ["node", "effect", "service"]` | `runtime: ["node"], style: "effect", schema: "zod", server: "hono"` (or `kind: "service"` with no HTTP server) |
+  | `layers: ["workers", ...]` | `runtime: ["cloudflare-workers"]` |
+  | `layers: ["bun", "bunCompile", ...]` | `runtime: ["bun-compile"]` |
+  | `layers: ["browser", "react", "tanstackStart", "webApp"]` | `runtime: ["browser"], style: "plain", framework: "tanstack-start"` |
+  | `layers: ["node", "cli"]` (no `effect`) | `runtime: ["node"], style: "plain", kind: "cli"` |
+  | `scopes: [{ files: ["apps/api/**"], layers: [...] }]` | `packages: { "apps/api": { runtime: [...], ... } }` |
+  | `effectPluginConfig(["effect", "library"])` | `effectPluginConfig({ runtime: ["node"], style: "effect", kind: "library" })` |
+  | `import { node, service, ... } from "coding-kit"` | Removed: the 14 layer presets, `CodingKitLayerName` and `CodingKitScope` |
+  | `coding-kit/tsconfig/workers.json` | `coding-kit/tsconfig/cloudflare-workers.json` |
+
+- **`eslint-plugin-regexp` runs in every config.** The `regexp` layer is gone: install `eslint-plugin-regexp` beside `oxlint`. Its 13 rules, which catch regexes that backtrack on crafted input (ReDoS), added 0.14 s to linting this package's 121 files. `regexp/no-invalid-regexp`, `regexp/no-empty-character-class` and `regexp/no-useless-backreference` are dropped: Oxlint's own rules of those names already run.
+- **`style: "plain"` bans `effect`**, and `style: "effect"` with `schema: "zod"` bans Effect's `Schema` exports, so one package keeps one schema library.
+- **Each package's file set is its own.** With `packages`, each file belongs to its nearest package, and the root's own keys cover only the files outside every package. Packages inherit `style` and `schema`, and a package's `excludeFiles` and `overrides` globs are relative to its folder.
+- **`style: "effect"` no longer adds the backend rules** (`env-only-in-config`, `no-raw-sql-sinks`, …) to browser or `universal` code; a server runtime or `kind: "service"` does.
+
 ### Added
-- **`bun` runtime layer and `tsconfig/bun.json`:** Code that runs on Bun 1.5 (under `bun run` or compiled by `bun compile`) gets the backend rules, `node/no-path-concat`, and, with `service`, `shutdown-handles-sigterm`, as Node code does. `bun.json` adds Bun's types (`@types/bun`) on top of `base.json`.
+- **Effect choices:** `server: "effect-server"` (`HttpApi` served by `HttpApiBuilder`, bans Hono), `schema: "effect-schema"` (bans zod), and `frontend: "effect-ui"` (`effect/ui`, bans React). React packages ban `effect/ui`.
+- **Deep imports:** `effect/Schema`, `effect/schema/*`, `effect/http/HttpRouter` and the platform `*HttpServer` modules are banned wherever their root exports are.
+- **`typebox`:** The `typebox` package (TypeBox 1.x) is banned beside `@sinclair/typebox` when another schema library is the pick.
+- **`bun` runtime and `tsconfig/bun.json`:** Code that runs on Bun 1.5 (under `bun run` or compiled by `bun compile`) gets the backend rules, `node/no-path-concat`, and, in a service, `shutdown-handles-sigterm`, as Node code does. `bun.json` adds Bun's types (`@types/bun`) on top of `base.json`.
 - **`coding-kit zod-prebuild` command:** Writes the parsers zod 4.6.6+ compiles (`z.compile()`) to `<name>.zod.gen.js` and `.zod.gen.d.ts` at build time and attaches them with `z.withParser()`, so they run without `new Function`. The generated parsers call the schema's own functions, such as `.refine()`, `.catch()` and `.trim()` callbacks, through the schemas module. Schemas that zod cannot compile, or whose parser calls a function zod builds while compiling (`.default()`, `.transform()`), keep zod's parser. `--check` exits 1 when the files are out of date. `zod` is a new optional peer.
 - **`coding-kit effect-prebuild` command:** Writes the decoders Effect 4.2's `SchemaAOTCompiler` generates for every exported schema to `<name>.effect.gen.js` and `.effect.gen.d.ts`, covering decoding, encoding, `Schema.is` and `make`. The file installs them when it loads and re-exports the schemas. With `new Function` refused, they decoded 100,000 records in 7.1 ms on Node 26 and 7.2 ms in a `bun compile` executable, against 24 ms and 21 ms for Effect's interpreter. `--check` exits 1 when the files are out of date. `effect` is a new optional peer. Each `coding-kit` command now loads only its own peer.
-- **`workers` and `bunCompile` layers:** Ban importing `SchemaJITCompiler` from `effect/schema`. It builds decoders with `new Function`: on Workers Effect falls back to its interpreter without a warning, and in a `bun compile` executable on Bun 1.5.0 it decoded 100,000 records in 22.8 ms against 9.0 ms for a module `SchemaAOTCompiler` wrote at build time.
-- **`bunCompile` layer:** For programs built with `bun compile`. It includes the `bun` layer and turns on `prefer-zod-validate`'s `disallowCompile`, as `workers` does.
+- **`cloudflare-workers` and `bun-compile` runtimes:** Ban importing `SchemaJITCompiler` from `effect/schema`. It builds decoders with `new Function`: on Workers Effect falls back to its interpreter without a warning, and in a `bun compile` executable on Bun 1.5.0 it decoded 100,000 records in 22.8 ms against 9.0 ms for a module `SchemaAOTCompiler` wrote at build time.
+- **`bun-compile` runtime:** For programs built with `bun compile`. It includes `bun` and turns on `prefer-zod-validate`'s `disallowCompile`, as `cloudflare-workers` does.
 - **`prefer-zod-validate`:** With `disallowCompile`, it also flags `import "zod/compile"`, and the message points to `coding-kit zod-prebuild`.
 - **Generated-file ignores:** The base lint config and the default format config ignore `**/*.zod.gen.js`, `**/*.zod.gen.d.ts`, `**/*.effect.gen.js` and `**/*.effect.gen.d.ts`.
 - **Bun APIs in the security and test rules:**
@@ -18,13 +41,18 @@ All notable changes to `coding-kit` are documented in this file.
   - `no-sensitive-output` flags `Bun.serve({ development: true })` with no `error` handler, whose error page sends source code and file paths to the client.
   - `no-real-time-wait-in-tests` flags `Bun.sleep` in a file without fake timers, which drive it as they drive `setTimeout`, and `Bun.sleepSync` always, because it blocks for real.
   - The `passwords` pick names `Bun.password` for Bun code.
-- **`drizzle-sql-traps`:** With `disallowJit` (on in `workers` and `bunCompile`), it flags `jit: true` in a `drizzle()` config. Workers refuse the row mappers it builds from strings, so Drizzle logs an error and falls back, and on Bun 1.5.0 a compiled executable ran all 6 measured queries 1.2x to 2.3x slower with it.
-- **`service` layer:** Bans `hono/quick` and `hono/tiny`. Hono's docs keep them for platforms that start the app on every request or have little memory; with 200 routes on Bun 1.5.0 a request took 23 µs and 4 µs against 0.8 µs with `hono`.
-- **`no-blocking-kdf`:** On in `service` with `node` or `bun`, outside test files. It flags `pbkdf2Sync`, `scryptSync`, `argon2Sync`, and the `hashSync` and `verifySync` of `@node-rs/argon2` and `Bun.password`, inside a function. With 4 logins at once at OWASP's settings, they stalled the event loop for 34 to 676 ms on Node 26 and Bun 1.5; their async forms stalled it for under 2 ms. Module-level calls, which run once at load, pass.
+- **`drizzle-sql-traps`:** With `disallowJit` (on in `cloudflare-workers` and `bun-compile`), it flags `jit: true` in a `drizzle()` config. Workers refuse the row mappers it builds from strings, so Drizzle logs an error and falls back, and on Bun 1.5.0 a compiled executable ran all 6 measured queries 1.2x to 2.3x slower with it.
+- **`server: "hono"`:** Bans `hono/quick` and `hono/tiny`. Hono's docs keep them for platforms that start the app on every request or have little memory; with 200 routes on Bun 1.5.0 a request took 23 µs and 4 µs against 0.8 µs with `hono`.
+- **`no-blocking-kdf`:** On in services on `node` or `bun`, outside test files. It flags `pbkdf2Sync`, `scryptSync`, `argon2Sync`, and the `hashSync` and `verifySync` of `@node-rs/argon2` and `Bun.password`, inside a function. With 4 logins at once at OWASP's settings, they stalled the event loop for 34 to 676 ms on Node 26 and Bun 1.5; their async forms stalled it for under 2 ms. Module-level calls, which run once at load, pass.
 - **Compiled Bun services (README):** The build flag, test and type-check scripts, Dockerfile and image smoke test for programs built with `bun compile`.
 
 ### Changed
+- **Effect diagnostics:** The default `allowedUnstableApis` adds `effect/http-api`, `@effect/platform-node`, `@effect/platform-bun` and `@effect/platform-browser`. `effect/http` does not cover `effect/http-api`.
+- **Rule messages name no schema library:** `no-type-predicates` and `tanstack-start-server-fn-validator` point to the package's schema library.
 - **`passwords` pick:** `@node-rs/argon2` comes first, on Node and Bun. At OWASP's settings it ran 2.1x as fast as `Bun.password` and 1.6x as fast as Node's `crypto.argon2`, which returns raw bytes with no `verify`. The built-ins remain the choice where native add-ons are not allowed.
+
+### Fixed
+- **Slow regexes in the kit's own rules:** 18 regexes in 13 files could take quadratic time on crafted text in the code being linted. On `"SET a ="` followed by 4,000 spaces, a `no-raw-sql-sinks` regex took 12 s, growing with the cube of the length; it now takes 0.2 ms on 40,000. Three others took 640 to 760 ms on 40,000 characters and now take 0.2 ms. The kit now lints itself with `eslint-plugin-regexp`.
 
 ## 0.2.2
 

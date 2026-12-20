@@ -9,8 +9,9 @@ import { describe, expect, it } from "vitest";
 import { htmlValidateDecisions } from "../src/html-validate/decisions.ts";
 import { oxlintDecisions, pendingOxlintPlugins } from "../src/oxlint/decisions.ts";
 import { effectDiagnostics } from "../src/oxlint/effect-diagnostics.ts";
-import { defineCodingKitConfig, layerSpecs, OPT_IN_KIT_RULES, picks, regexp } from "../src/oxlint/index.ts";
-import type { DecisionLayerName, OxlintPluginKey } from "../src/oxlint/types.ts";
+import { defineCodingKitConfig, layerSpecs, OPT_IN_KIT_RULES, picks } from "../src/oxlint/index.ts";
+import { resolveStack } from "../src/oxlint/stack.ts";
+import type { CodingKitConfigOptions, OxlintPluginKey } from "../src/oxlint/types.ts";
 import { codingKitRules } from "../src/plugin/index.ts";
 import { baselineDecisions, stylelintDecisions } from "../src/stylelint/decisions.ts";
 
@@ -177,7 +178,10 @@ describe("upstream rule completeness", () => {
       default: { rules: Record<string, unknown> };
     };
     const upstream = new Set(Object.keys(pluginMod.default.rules));
-    const configured = Object.keys(regexp.rules ?? {}).map((name) => name.replace(/^regexp\//, ""));
+    const config = defineCodingKitConfig({ runtime: ["universal"], style: "plain" });
+    const configured = Object.keys(config.rules ?? {})
+      .filter((name) => name.startsWith("regexp/"))
+      .map((name) => name.replace(/^regexp\//, ""));
     const unknown = configured.filter((name) => !upstream.has(name));
 
     expect(configured.length).toBeGreaterThan(0);
@@ -222,7 +226,7 @@ describe("upstream rule completeness", () => {
           `${String(Object.keys(effectDiagnostics).length)} \`@effect/tsgo\` diagnostics`,
           `${String(Object.keys(stylelintDecisions).length + Object.keys(baselineDecisions).length)} Stylelint rules`,
           `${String(Object.keys(htmlValidateDecisions).length)} \`html-validate\` rules`,
-          `${String(Object.keys(regexp.rules ?? {}).length)} \`eslint-plugin-regexp\` rules`,
+          `${String(regexpRuleCount())} \`eslint-plugin-regexp\` rules`,
         ],
       },
       {
@@ -251,15 +255,26 @@ describe("upstream rule completeness", () => {
   });
 });
 
+function regexpRuleCount(): number {
+  const config = defineCodingKitConfig({ runtime: ["universal"], style: "plain" });
+  return Object.keys(config.rules ?? {}).filter((name) => name.startsWith("regexp/")).length;
+}
+
+/** Stacks that between them turn on every layer (checked below), so a rule some layer turns on shows up here. */
+const EVERY_LAYER: readonly CodingKitConfigOptions[] = [
+  { runtime: ["node"], style: "plain", kind: "service" },
+  { runtime: ["bun-compile"], style: "effect", server: "effect-server" },
+  { runtime: ["cloudflare-workers"], style: "plain", server: "hono" },
+  { runtime: ["browser"], style: "plain", framework: "tanstack-start" },
+  { runtime: ["browser"], style: "effect", frontend: "effect-ui" },
+  { runtime: ["node"], style: "plain", kind: "library" },
+  { runtime: ["node"], style: "plain", kind: "cli" },
+];
+
 function rulesOnInSomeLayer(): Set<string> {
   const on = new Set<string>();
-  const combos: readonly (readonly (DecisionLayerName | "regexp")[])[] = [
-    ...(Object.keys(layerSpecs) as DecisionLayerName[]).map((layer) => [layer] as const),
-    ["regexp"],
-    ["node", "service"],
-  ];
-  for (const layers of combos) {
-    const config = defineCodingKitConfig({ layers });
+  for (const stack of EVERY_LAYER) {
+    const config = defineCodingKitConfig(stack);
     for (const rules of [config.rules, ...(config.overrides ?? []).map((o) => o.rules)]) {
       for (const [name, value] of Object.entries(rules ?? {})) {
         if (value !== "off") on.add(name);
@@ -268,6 +283,14 @@ function rulesOnInSomeLayer(): Set<string> {
   }
   return on;
 }
+
+describe("EVERY_LAYER", () => {
+  it("turns on every layer between its stacks", () => {
+    const covered = new Set<string>(EVERY_LAYER.flatMap((stack) => resolveStack(stack, {}, "test").layers));
+    const missing = Object.keys(layerSpecs).filter((layer) => !covered.has(layer));
+    expect(missing, "layers no stack in EVERY_LAYER turns on").toEqual([]);
+  });
+});
 
 const RULE_PLUGIN_PREFIXES = new Set([
   "eslint",
