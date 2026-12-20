@@ -35,6 +35,7 @@ How open-source TypeScript projects and companies type-check, lint, format and t
 | [open-picks.md](open-picks.md) | Facts for the open HTTP server and HTTP client choices: versions, downloads, commit concentration, advisories, bundle size and benchmarks. |
 | [layers.md](layers.md) | Node 26, Cloudflare Workers, React 19, Effect 4.2 and Zod 4.6, each with the lint rules and checks that exist for it. |
 | [data-and-validation.md](data-and-validation.md) | Drizzle, Kysely and Prisma 7; Zod, Valibot, ArkType and Effect Schema. |
+| [effect-stack.md](effect-stack.md) | Effect 4.2.1 module by module with its stability, the platform package for each runtime, `HttpClient` defaults, Effect's HTTP server against Hono 5 (run on Node, Bun and `workerd`), `effect/ui`, and monorepo constraints. Dated 2026-12-20. |
 
 ## Method
 
