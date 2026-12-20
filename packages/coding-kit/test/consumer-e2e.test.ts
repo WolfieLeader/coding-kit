@@ -538,11 +538,13 @@ describe("end-to-end consumer monorepo proof", () => {
       ].join("\n"),
     );
 
-    const lint = (file: string): { code: string; message: string; help?: string }[] => {
-      const res = runBin("oxlint", ["-c", "oxlint.config.ts", "--format=json", file], stackDir);
-      return (JSON.parse(res.output) as { diagnostics: { code: string; message: string; help?: string }[] })
-        .diagnostics;
-    };
+    // One oxlint run over every file, then each file's diagnostics.
+    const res = runBin("oxlint", ["-c", "oxlint.config.ts", "--format=json", ...Object.keys(files)], stackDir);
+    const all = (
+      JSON.parse(res.output) as { diagnostics: { filename: string; code: string; message: string; help?: string }[] }
+    ).diagnostics;
+    const lint = (file: string): { code: string; message: string; help?: string }[] =>
+      all.filter((d) => d.filename === file);
     const bans = (file: string): string[] =>
       lint(file)
         .filter((d) => d.code === "eslint(no-restricted-imports)")
