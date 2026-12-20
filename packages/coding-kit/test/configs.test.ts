@@ -459,6 +459,14 @@ describe("oxlint layers and defineCodingKitConfig()", () => {
     expect(importsJson).toContain('"name":"sanitize-html"');
   });
 
+  it("skips the files coding-kit zod-prebuild writes in lint and format", () => {
+    for (const pattern of ["**/*.zod.gen.js", "**/*.zod.gen.d.ts"]) {
+      expect(base.ignorePatterns).toContain(pattern);
+      expect(defineCodingKitConfig({ layers: ["workers"] }).ignorePatterns).toContain(pattern);
+      expect(defaultOxfmtConfig.ignorePatterns).toContain(pattern);
+    }
+  });
+
   it("composes bun + service like node + service, by name or by preset reference", () => {
     const byName = defineCodingKitConfig({ layers: ["bun", "service"] });
     expect(byName).toEqual(defineCodingKitConfig({ layers: [bun, service] }));
@@ -552,7 +560,7 @@ describe("oxfmtConfig()", () => {
     expect(defaultOxfmtConfig).toEqual({
       printWidth: 120,
       sortImports: true,
-      ignorePatterns: ["**/*.md", "pnpm-lock.yaml"],
+      ignorePatterns: ["**/*.md", "pnpm-lock.yaml", "**/*.zod.gen.js", "**/*.zod.gen.d.ts"],
     });
   });
 
@@ -565,7 +573,14 @@ describe("oxfmtConfig()", () => {
     expect(config).toEqual({
       printWidth: 120,
       sortImports: true,
-      ignorePatterns: ["**/*.md", "pnpm-lock.yaml", "dist/**", "src/routeTree.gen.ts"],
+      ignorePatterns: [
+        "**/*.md",
+        "pnpm-lock.yaml",
+        "**/*.zod.gen.js",
+        "**/*.zod.gen.d.ts",
+        "dist/**",
+        "src/routeTree.gen.ts",
+      ],
       sortTailwindcss: {
         stylesheet: "./src/styles/app.css",
       },

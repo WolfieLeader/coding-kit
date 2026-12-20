@@ -13,6 +13,14 @@ export default defineCodingKitConfig({
       reason: "Declaration merging into lib.es5 Date/DateConstructor requires method signature syntax.",
     }),
     override({
+      files: ["src/zod/prebuild.ts"],
+      rules: {
+        "coding-kit/no-module-state": "off",
+      },
+      reason:
+        "Build-time generator: zod's compileFn reads the global Function, so prebuild swaps it synchronously around that one call to record the parser source, and restores it in finally.",
+    }),
+    override({
       files: ["src/oxlint/index.ts"],
       rules: {
         "eslint/complexity": "off",

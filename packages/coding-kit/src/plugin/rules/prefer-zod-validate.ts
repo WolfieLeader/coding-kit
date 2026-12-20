@@ -42,7 +42,7 @@ export const preferZodValidate: RuleModule = {
     type: "suggestion",
     docs: {
       description:
-        "Prefer Zod 4.6 `.validate()` / `.validateAsync()` (or standalone `z.validate(schema, value)` / `z.validateAsync(schema, value)` for `zod/mini`) for boolean-only checks, modern Zod 4 top-level string formats and 2-arg `z.record(key, val)`, and optionally disallow `z.compile()` on runtimes without `unsafe-eval` (e.g. Cloudflare Workers).",
+        "Prefer Zod 4.6 `.validate()` / `.validateAsync()` (or standalone `z.validate(schema, value)` / `z.validateAsync(schema, value)` for `zod/mini`) for boolean-only checks, modern Zod 4 top-level string formats and 2-arg `z.record(key, val)`, and optionally disallow `z.compile()` and `zod/compile` where code built from strings throws or runs slowly (Cloudflare Workers, strict CSP, `bun compile`).",
     },
     messages: {
       useValidate:
@@ -54,7 +54,7 @@ export const preferZodValidate: RuleModule = {
       legacyStringFormat: "Use top-level `z.{{format}}()` in Zod 4 instead of deprecated `z.string().{{format}}()`.",
       legacyNativeEnum: "Use `z.enum(...)` in Zod 4 instead of deprecated `z.nativeEnum(...)`.",
       disallowCompile:
-        "`z.compile()` uses `new Function()` (`unsafe-eval`), which throws `EvalError` in Cloudflare Workers and strict CSP environments. Use standard Zod 4 schemas with `.validate()` / `.parse()` instead.",
+        "`z.compile()` and `zod/compile` build parsers with `new Function()`, which throws `EvalError` in Cloudflare Workers and under a strict CSP, and which a `bun compile` executable interprets instead of compiling ahead of time. Use zod's default `.parse()` / `.validate()`, or parsers prebuilt by `coding-kit zod-prebuild`, which build no code at run time.",
     },
     schema: [
       {
@@ -104,6 +104,9 @@ export const preferZodValidate: RuleModule = {
 
     return {
       ImportDeclaration(node) {
+        if (disallowCompile && node.source?.value === "zod/compile") {
+          context.report({ node, messageId: "disallowCompile" });
+        }
         classicTracker.onImportDeclaration(node);
         miniTracker.onImportDeclaration(node);
         syncTrackers();
