@@ -1,8 +1,13 @@
 import {
+  createBunTracker,
   getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
   getPropertyName,
   isAstNode,
+  resolveBunApi,
+  resolveConstExpr,
+  resolveStaticBoolean,
   isTransparentWrapper,
   unwrapExpression,
   type AstNode,
@@ -512,6 +517,8 @@ export const noSensitiveOutput: RuleModule = {
         "Do not log full request URLs or query strings (`req.url`, `.search`, `.searchParams`, `url.href`), which often carry OAuth codes, magic-link tokens, or signed credentials. Log `.pathname` or `c.req.path` instead.",
       errorResponse:
         "Do not send internal `error.message` or `error.stack` directly in HTTP responses; map errors to a safe public code and message.",
+      bunDevelopmentServer:
+        "`development` turns on Bun's development error page, which sends the error message, stack trace, source code and file paths to whoever made the request. Run `bun --hot` locally instead, which turns development mode on for that run only, or set an `error` handler, whose response replaces the page.",
       errorTextInLog:
         "Do not log raw `error.message` or `error.stack` directly when `forbidErrorMessageInLogs` is enabled; log a structured error code instead.",
       sensitiveValue:
@@ -572,7 +579,46 @@ export const noSensitiveOutput: RuleModule = {
       }
     };
 
+    // `Bun.serve({ development: true })` with no `error` handler answers a thrown error with source code and paths.
+    const bunTracker = createBunTracker();
+    const checkBunServer = (optionsNode: AstNode | null | undefined): void => {
+      const serverOptions = resolveConstExpr(optionsNode, context);
+      if (serverOptions?.type !== "ObjectExpression" || getObjectProperty(serverOptions, "error") !== undefined) return;
+      // A spread may bring an `error` handler or turn `development` off.
+      if ((serverOptions.properties ?? []).some((property) => property.type === "SpreadElement")) return;
+      const development = getObjectProperty(serverOptions, "development");
+      if (!isAstNode(development?.value)) return;
+      const value = resolveConstExpr(development.value, context);
+      if (value?.type === "ObjectExpression" || resolveStaticBoolean(value, context) === true) {
+        context.report({ node: development, messageId: "bunDevelopmentServer" });
+      }
+    };
+
     return {
+      ImportDeclaration(node) {
+        bunTracker.onImportDeclaration(node);
+      },
+      VariableDeclarator(node) {
+        bunTracker.onVariableDeclarator(node);
+      },
+      // `export default { fetch, development: true }` is a Bun server when the file is the entry point.
+      ExportDefaultDeclaration(node) {
+        const declaration = resolveConstExpr(node.declaration, context);
+        if (
+          forbidErrorInResponses &&
+          declaration?.type === "ObjectExpression" &&
+          (getObjectProperty(declaration, "fetch") !== undefined ||
+            getObjectProperty(declaration, "routes") !== undefined)
+        ) {
+          checkBunServer(declaration);
+        }
+      },
+      CallExpression(node) {
+        if (forbidErrorInResponses && resolveBunApi(node.callee, bunTracker, context) === "serve") {
+          checkBunServer(node.arguments?.[0]);
+        }
+        visitSink(node);
+      },
       CatchClause(node) {
         const param = (node as AstNode & { readonly param?: AstNode | null }).param;
         catchParamStack.push(getIdentifierName(param));
@@ -580,7 +626,6 @@ export const noSensitiveOutput: RuleModule = {
       "CatchClause:exit"() {
         catchParamStack.pop();
       },
-      CallExpression: visitSink,
       NewExpression: visitSink,
     };
   },

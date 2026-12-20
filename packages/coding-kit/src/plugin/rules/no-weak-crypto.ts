@@ -1,4 +1,5 @@
 import {
+  createBunTracker,
   createModuleImportTracker,
   getIdentifierName,
   getMemberPropertyName,
@@ -6,6 +7,8 @@ import {
   getStringValue,
   isAstNode,
   isGlobalOrBareIdentifier,
+  type ModuleImportTracker,
+  resolveBunApi,
   resolveConstExpr,
   resolveStaticString,
   resolveStaticStringValues,
@@ -16,6 +19,8 @@ import {
 } from "../ast.ts";
 
 const CRYPTO_MODULES = new Set(["crypto", "node:crypto"]);
+/** Bun's hashing classes: `CryptoHasher` takes the algorithm, and `MD5` / `SHA1` are one each. */
+const BUN_HASH_CLASSES = new Set(["CryptoHasher", "MD5", "SHA1"]);
 const WEAK_HASHES = new Set(["md4", "md5", "sha1", "sha-1", "ripemd160"]);
 const WEAK_SIGN_PATTERN = /(?:^|-)(?:md4|md5|sha1|sha-1)$/i;
 const WEAK_CIPHER_PATTERN = /(?:^|-)(?:ecb|des|rc2|rc4|bf)(?:$|-)/i;
@@ -90,7 +95,7 @@ export const noWeakCrypto: RuleModule = {
     },
     messages: {
       weakHash:
-        "`{{algorithm}}` is cryptographically broken. Use `sha256` or `sha512` for integrity hashes and `crypto.argon2` / `scrypt` for passwords.",
+        "`{{algorithm}}` is cryptographically broken. Use `sha256` or `sha512` for integrity hashes and `crypto.argon2` / `scrypt` (`Bun.password` on Bun) for passwords.",
       weakCipher:
         "Cipher `{{algorithm}}` is insecure (ECB leaks patterns; DES/RC4 are broken). Use authenticated encryption such as `aes-256-gcm` or `chacha20-poly1305`.",
       deprecatedCreateCipher:
@@ -102,11 +107,13 @@ export const noWeakCrypto: RuleModule = {
   },
   create(context) {
     const tracker = createModuleImportTracker(CRYPTO_MODULES);
+    const bunTracker = createBunTracker();
     const subtleNames = new Set<string>();
 
     return {
       ImportDeclaration(node) {
         tracker.onImportDeclaration(node);
+        bunTracker.onImportDeclaration(node);
         const src = getStringValue(node.source);
         if (src !== undefined && CRYPTO_MODULES.has(src)) {
           for (const spec of node.specifiers ?? []) {
@@ -119,11 +126,26 @@ export const noWeakCrypto: RuleModule = {
       },
       TSImportEqualsDeclaration(node) {
         tracker.onImportEqualsDeclaration(node);
+        bunTracker.onImportEqualsDeclaration(node);
       },
       VariableDeclarator(node) {
         tracker.onVariableDeclarator(node);
+        bunTracker.onVariableDeclarator(node);
+      },
+      // `new Bun.CryptoHasher("md5")`, `new Bun.SHA1()`
+      NewExpression(node) {
+        inspectBunHasher(node, bunHashClass(node.callee, bunTracker, context), node.arguments ?? [], context);
       },
       CallExpression(node) {
+        // `Bun.CryptoHasher.hash("sha1", data)`, `Bun.MD5.hash(data)`
+        const hashCallee = unwrapExpression(node.callee);
+        if (hashCallee?.type === "MemberExpression" && getMemberPropertyName(hashCallee) === "hash") {
+          const bunClass = bunHashClass(hashCallee.object, bunTracker, context);
+          if (bunClass !== undefined) {
+            inspectBunHasher(node, bunClass, node.arguments ?? [], context);
+            return;
+          }
+        }
         const resolved = tracker.resolveCall(node, context);
         if (resolved !== undefined) {
           inspectNodeCryptoCall(node, resolved.name, resolved.args, context);
@@ -138,6 +160,27 @@ export const noWeakCrypto: RuleModule = {
     };
   },
 };
+
+function bunHashClass(
+  node: AstNode | null | undefined,
+  bunTracker: ModuleImportTracker,
+  context: RuleContext,
+): string | undefined {
+  const name = resolveBunApi(node, bunTracker, context);
+  return name !== undefined && BUN_HASH_CLASSES.has(name) ? name : undefined;
+}
+
+function inspectBunHasher(
+  node: AstNode,
+  bunClass: string | undefined,
+  args: readonly AstNode[],
+  context: RuleContext,
+): void {
+  if (bunClass === undefined) return;
+  const algorithm =
+    bunClass === "CryptoHasher" ? resolveStaticStringValues(args[0], context).find((a) => isWeakHashName(a)) : bunClass;
+  if (algorithm !== undefined) context.report({ node, messageId: "weakHash", data: { algorithm } });
+}
 
 function inspectNodeCryptoCall(node: AstNode, cryptoFn: string, args: readonly AstNode[], context: RuleContext): void {
   if (cryptoFn === "createHash" || cryptoFn === "createHmac" || cryptoFn === "hash") {
