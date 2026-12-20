@@ -12,6 +12,7 @@
     "verify:full": "node scripts/verify.ts --full"
   },
   "devDependencies": {
+    "effect": "4.2.1",
     "tla-ts": "0.0.22"
   }
 }
