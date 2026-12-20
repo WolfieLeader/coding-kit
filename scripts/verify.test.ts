@@ -11,13 +11,14 @@ const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" 
 const always = new Set(["gitleaks", "unicode safety"]);
 
 // Files that only the checks every run gets read, or that no check reads:
-// agent harness settings, issue forms, the exported ruleset and the banner.
+// agent harness settings, issue forms, the exported rulesets and the banner.
 const unchecked = new Set([
   ".agents/skills",
   ".codex/config.toml",
   ".github/ISSUE_TEMPLATE/false-positive.yml",
   ".github/ISSUE_TEMPLATE/rule-gap.yml",
   ".github/rulesets/main.json",
+  ".github/rulesets/release-tags.json",
   ".gitignore",
   ".gitleaksignore",
   ".mcp.json",
