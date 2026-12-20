@@ -64,6 +64,8 @@ tester.run("require-fetch-deadline", getRule("require-fetch-deadline"), {
     `${UPSTASH}export const redis = Redis.fromEnv({ signal: () => AbortSignal.timeout(2_000) });`,
     // A function reference built elsewhere.
     `${UPSTASH}export const redis = new Redis({ url, token, signal: makeDeadline });`,
+    // A client made per request may share that request's signal.
+    `${UPSTASH}export default { fetch: (req) => new Redis({ url, token, signal: req.signal }).get("k") };`,
     // Another library's Redis class.
     'import { Redis } from "ioredis"; const redis = new Redis({ signal: AbortSignal.timeout(2_000) });',
   ],
