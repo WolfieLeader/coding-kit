@@ -6,7 +6,7 @@ license: MIT
 
 # Go 1.27 Service Engineering
 
-Pair this skill with `kits/go/STACK.md`, `golangci-lint`, and `kit-vet` (22 custom Go analyzers in `kits/go/analyzers/`).
+Pair this skill with `kits/go/STACK.md`, `golangci-lint`, and `kit-vet` (22 custom Go analyzers in `go/vet/`).
 
 ## 1. Stdlib-First Go 1.27
 

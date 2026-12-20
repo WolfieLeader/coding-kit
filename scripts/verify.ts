@@ -235,7 +235,7 @@ if (existsSync("scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|scri
 
 if (
   existsSync("scripts/release-notes.ts") &&
-  matches(/^(?:scripts\/release-notes(?:\.test)?\.ts$|packages\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|kits\/go\/analyzers\/CHANGELOG\.md$)/)
+  matches(/^(?:scripts\/release-notes(?:\.test)?\.ts$|packages\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|go\/vet\/CHANGELOG\.md$)/)
 ) {
   steps.push({
     name: "release notes unit tests",
@@ -343,8 +343,8 @@ if (existsSync("packages/coding-kit/package.json") && matches(/^(?:packages\/|pa
   );
 }
 
-if (matches(/(?:\.go$|^go\.mod$|^go\.sum$|^kits\/)/)) {
-  const goModules = [".", "kits/go/analyzers"].filter((dir) => existsSync(`${dir}/go.mod`));
+if (matches(/(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^(?:kits|go)\/)/)) {
+  const goModules = [".", "go", "go/vet"].filter((dir) => existsSync(`${dir}/go.mod`));
   for (const dir of goModules) {
     const label = dir === "." ? "root" : dir;
     steps.push({

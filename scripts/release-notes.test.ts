@@ -81,13 +81,13 @@ describe("scripts/release-notes.ts", () => {
   it("reads a Go module tag's notes from the module's changelog", () => {
     const run = (tag: string) =>
       spawnSync("node", ["scripts/release-notes.ts", tag], { cwd: root, encoding: "utf8" });
-    const goChangelog = readFileSync(resolve(root, "kits/go/analyzers/CHANGELOG.md"), "utf8");
-    const ok = run("kits/go/analyzers/v0.2.0");
+    const goChangelog = readFileSync(resolve(root, "go/vet/CHANGELOG.md"), "utf8");
+    const ok = run("go/vet/v0.2.0");
     expect(ok.status).toBe(0);
     expect(ok.stdout).toBe(releaseNotes({ tag: "v0.2.0", version: "0.2.0", changelog: goChangelog }));
-    const missing = run("kits/go/analyzers/v9.9.9");
+    const missing = run("go/vet/v9.9.9");
     expect(missing.status).toBe(1);
-    expect(missing.stderr).toContain('kits/go/analyzers/CHANGELOG.md has no "## 9.9.9" section');
+    expect(missing.stderr).toContain('go/vet/CHANGELOG.md has no "## 9.9.9" section');
     const notModule = run("packages/coding-kit/v1.0.0");
     expect(notModule.status).toBe(1);
     expect(notModule.stderr).toContain("packages/coding-kit/go.mod");

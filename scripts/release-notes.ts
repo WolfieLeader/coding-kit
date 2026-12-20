@@ -58,7 +58,7 @@ function notesForTag(tag: string): string {
 function runCli(): void {
   const tag = process.argv[2];
   if (tag === undefined) {
-    console.error("usage: node scripts/release-notes.ts <tag>  (for example v0.2.2 or kits/go/analyzers/v0.3.0)");
+    console.error("usage: node scripts/release-notes.ts <tag>  (for example v0.2.2 or go/vet/v0.3.0)");
     process.exit(2);
   }
   try {

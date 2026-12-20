@@ -12,7 +12,7 @@ Targets Go 1.27 (`go1.27.5`) and `golangci-lint` v2.16.0, and nothing older.
 | `checks.yaml` | Every check inside the linters that have their own (`govet`, `staticcheck`, `gocritic`, `gosec`, `modernize`, `testifylint`, `revive`, `godoclint`), on or off with the reason. |
 | `settings.yaml` | Linter settings shared by every profile. |
 | `testdata/fixtures/` | A Go module the profiles are tested on: code that must be flagged, and code that must pass. |
-| [analyzers/](analyzers/README.md) | `kit-vet`: standalone Go module with 24 `go/analysis` passes: 22 custom Go analyzers and 2 upstream `x/tools` passes not wired into `golangci-lint`. |
+| [../../go/vet/](../../go/vet/README.md) | `kit-vet`: standalone Go module with 24 `go/analysis` passes: 22 custom Go analyzers and 2 upstream `x/tools` passes not wired into `golangci-lint`. |
 | `templates/Makefile` | Copy-and-adapt parallel verification Makefile (`make verify`, `make full`, `make fix`). |
 | `templates/routes/` | Copy-and-adapt HTTP route test that fails when served routes differ from a reviewed list. |
 | `templates/architecture/` | Copy-and-adapt plain `go test` architectural check for package folders, `doc.go`, and vertical slice import boundaries. |
@@ -49,11 +49,11 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
 2. **Install `kit-vet` (and `deadcode`) as Go tools** in `go.mod`:
 
    ```sh
-   go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/kit-vet@<tag-or-commit-sha>
+   go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/kit-vet@<tag-or-commit-sha>
    go get -tool golang.org/x/tools/cmd/deadcode@v0.54.0
    ```
 
-   Run `kit-vet` directly with `go tool kit-vet ./...` (or `AGENTIC_KIT_ROLE=cli go tool kit-vet ./...` for CLIs; see [analyzers/README.md](analyzers/README.md)).
+   Run `kit-vet` directly with `go tool kit-vet ./...` (or `CODING_KIT_ROLE=cli go tool kit-vet ./...` for CLIs; see [go/vet/README.md](../../go/vet/README.md)).
 
 3. **Copy the parallel `Makefile`** from `templates/Makefile` to your module root and adapt `ROLE` or `INTEGRATION_TAGS`:
    - `make verify` — fast offline checks in parallel after warming the Go cache (`golangci-lint`, `kit-vet`, build-tagged test compilation, `go test -race`, `go mod tidy -diff`, `gitleaks`, `actionlint`, `zizmor`).
@@ -129,7 +129,7 @@ Inside those linters every check is decided by name in `checks.yaml`, and a prof
 - `errcheck` reports `defer f.Close()` on a file that was only read: it cannot tell that file from one that was written, where the error means lost data. Write `_ = f.Close()` with `//nolint:errcheck` and the reason.
 - `musttag` does not know `sigs.k8s.io/yaml`, the choice for types with JSON tags.
 - `rowserrcheck` reports rows from `pgx` only in a package that imports `github.com/jackc/pgx/v5` itself. A package that reaches `pgx` through `pgxpool` alone is not checked.
-- `a != b` on two `time.Time` values is not reported by `golangci-lint` alone (`staticcheck QF1009` knows `==` only, and `revive`'s `time-equal` is off for flaky type loading). [`kit-vet`](analyzers/README.md)'s `timeequal` reports it.
+- `a != b` on two `time.Time` values is not reported by `golangci-lint` alone (`staticcheck QF1009` knows `==` only, and `revive`'s `time-equal` is off for flaky type loading). [`kit-vet`](../../go/vet/README.md)'s `timeequal` reports it.
 - `musttag` v0.14.0 stops the whole run with an error on `json.Unmarshal(f())`, where `f` returns both arguments. Pass the two values as two arguments.
 
 ## Moving to a new `golangci-lint` or Go
