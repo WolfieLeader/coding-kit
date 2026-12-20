@@ -55,6 +55,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **Compiled Bun services (README):** The build flag, test and type-check scripts, Dockerfile and image smoke test for programs built with `bun compile`.
 
 ### Changed
+- **`@effect/tsgo` 0.79.0:** 160 diagnostics, all decided. The two new ones, `optionMatchBooleanToPredicate` and `optionMatchToCombinator`, stay off as taste. 0.79.0 also stops `missingPipeableSignature` from flagging Effect UI components.
 - **Effect diagnostics:** The default `allowedUnstableApis` adds `effect/http-api`, `@effect/platform-node`, `@effect/platform-bun` and `@effect/platform-browser`. `effect/http` does not cover `effect/http-api`.
 - **Rule messages name no schema library:** `no-type-predicates` and `tanstack-start-server-fn-validator` point to the package's schema library.
 - **`passwords` pick:** `@node-rs/argon2` comes first, on Node and Bun. At OWASP's settings it ran 2.1x as fast as `Bun.password` and 1.6x as fast as Node's `crypto.argon2`, which returns raw bytes with no `verify`. The built-ins remain the choice where native add-ons are not allowed.

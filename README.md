@@ -49,7 +49,7 @@ Every ecosystem uses its **native tools directly** — no monolithic wrapper CLI
 
 One modular ESM package with **3 clean exports** (`"coding-kit"`, `"coding-kit/plugin"`, `"coding-kit/tsconfig/*"`) and peer version ranges.
 
-- **100% explicit rule coverage** — dynamically tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 158 `@effect/tsgo` diagnostics (wired via `coding-kit/tsconfig/effect.json` + `effect-tsgo tsrs`), 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
+- **100% explicit rule coverage** — dynamically tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 160 `@effect/tsgo` diagnostics (wired via `coding-kit/tsconfig/effect.json` + `effect-tsgo tsrs`), 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
 - **82 custom Oxlint AST rules** — zero runtime dependencies, self-contained and vendorable if you prefer owning rules locally
 - **Reason-enforced overrides** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })` and serializes exceptions to `settings["coding-kit"].exceptions` for `checkEffectiveConfig` (`oxlint --print-config`)
 - **One stack, named keys** — `runtime`, `style` (`"effect"` or `"plain"`), `frontend`, `framework`, `server`, `schema` and `kind`; the kit bans every second way, per package in a monorepo, plus typed `paths`
