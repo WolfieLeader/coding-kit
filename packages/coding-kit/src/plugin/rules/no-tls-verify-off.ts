@@ -5,6 +5,7 @@ import {
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
+  getStringValue,
   isAstNode,
   isUndefinedNode,
   resolveConstExpr,
@@ -16,6 +17,20 @@ import {
 } from "../ast.ts";
 
 const PROCESS_SPECIFIERS = new Set(["node:process", "process"]);
+
+// drizzle-orm 1.0.0-rc.6 entry points that dial with node:tls on Node and Bun, where `ssl: true` and `"require"` become
+// `rejectUnauthorized: false` (postgres/client/dist/transport-node.js). The Workers entries use `startTls`, which checks.
+const DRIZZLE_NODE_POSTGRES = new Set([
+  "drizzle-orm/postgres",
+  "drizzle-orm/postgres/client",
+  "drizzle-orm/postgres/client/node",
+  "drizzle-orm/postgres/client/effect",
+  "drizzle-orm/postgres/client/effect/node",
+]);
+
+function isUnverifiedDrizzleSsl(node: AstNode | null | undefined, context: RuleContext): boolean {
+  return resolveStaticBoolean(node, context) === true || resolveStaticStringValues(node, context).includes("require");
+}
 
 function isFalsyRejectUnauthorized(node: AstNode | null | undefined, context: RuleContext): boolean {
   if (resolveStaticBoolean(node, context) === false) return true;
@@ -109,7 +124,7 @@ export const noTlsVerifyOff: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow disabling TLS certificate or hostname verification via rejectUnauthorized: false, NODE_TLS_REJECT_UNAUTHORIZED='0', or no-op checkServerIdentity.",
+        "Disallow disabling TLS certificate or hostname verification via rejectUnauthorized: false, NODE_TLS_REJECT_UNAUTHORIZED='0', a no-op checkServerIdentity, or drizzle-orm/postgres `ssl: true` | `\"require\"`.",
       recommended: true,
     },
     schema: [],
@@ -120,14 +135,19 @@ export const noTlsVerifyOff: RuleModule = {
         "Never disable TLS certificate verification via `NODE_TLS_REJECT_UNAUTHORIZED`. Configure `NODE_EXTRA_CA_CERTS` instead.",
       noopServerIdentity:
         "No-op `checkServerIdentity` silently disables TLS hostname verification. Remove it or perform explicit pin/hostname validation.",
+      drizzleSslUnverified:
+        'In drizzle-orm/postgres on Node and Bun, `ssl: true` and `"require"` encrypt without checking the certificate (`rejectUnauthorized: false`). Use `ssl: "verify-full"`, or `ssl: { ca }` for a provider with its own CA; the same goes for `sslmode=require` in a connection string.',
     },
   },
   create(context) {
     const processTracker = createModuleImportTracker(PROCESS_SPECIFIERS);
     const envBindings = new Set<string>();
+    let importsDrizzlePostgres = false;
 
     return {
       ImportDeclaration(node) {
+        const source = getStringValue(node.source);
+        if (source !== undefined && DRIZZLE_NODE_POSTGRES.has(source)) importsDrizzlePostgres = true;
         processTracker.onImportDeclaration(node);
         for (const [local, exported] of processTracker.named) {
           if (exported === "env") envBindings.add(local);
@@ -152,6 +172,10 @@ export const noTlsVerifyOff: RuleModule = {
         }
         if (keyName === "checkServerIdentity" && isNoopServerIdentityCheck(val)) {
           context.report({ node, messageId: "noopServerIdentity" });
+          return;
+        }
+        if (keyName === "ssl" && importsDrizzlePostgres && isUnverifiedDrizzleSsl(val, context)) {
+          context.report({ node, messageId: "drizzleSslUnverified" });
         }
       },
       AssignmentExpression(node) {

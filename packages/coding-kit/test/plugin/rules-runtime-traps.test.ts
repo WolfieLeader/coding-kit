@@ -68,8 +68,39 @@ tester.run("require-fetch-deadline", getRule("require-fetch-deadline"), {
     `${UPSTASH}export default { fetch: (req) => new Redis({ url, token, signal: req.signal }).get("k") };`,
     // Another library's Redis class.
     'import { Redis } from "ioredis"; const redis = new Redis({ signal: AbortSignal.timeout(2_000) });',
+    // On Workers, `Redis.fromEnv` takes the options second.
+    'import { Redis } from "@upstash/redis/cloudflare";\nexport default { fetch: (req, env) => Redis.fromEnv(env, { signal: () => AbortSignal.timeout(2_000) }).get("k") };',
+    // Options built elsewhere, or spread in, may carry the signal.
+    `${UPSTASH}export const redis = new Redis(config);`,
+    `${UPSTASH}export const redis = new Redis({ ...base, url });`,
   ],
   invalid: [
+    // No deadline at all: a stalled command holds its request.
+    {
+      code: `${UPSTASH}export const redis = new Redis({ url, token });`,
+      errors: [{ messageId: "upstashNoDeadline" }],
+    },
+    {
+      code: `${UPSTASH}export const redis = Redis.fromEnv();`,
+      errors: [{ messageId: "upstashNoDeadline" }],
+    },
+    {
+      code: `${UPSTASH}export default { fetch: (req) => new Redis({ url, token }).get("k") };`,
+      errors: [{ messageId: "upstashNoDeadline" }],
+    },
+    {
+      code: 'import { Redis } from "@upstash/redis/cloudflare";\nexport default { fetch: (req, env) => Redis.fromEnv(env).get("k") };',
+      errors: [{ messageId: "upstashNoDeadline" }],
+    },
+    // `@upstash/redis/node` is the Node entry point.
+    {
+      code: 'import { Redis } from "@upstash/redis/node";\nexport const redis = new Redis({ url, token, signal: AbortSignal.timeout(2_000) });',
+      errors: [{ messageId: "upstashSignalOnce" }],
+    },
+    {
+      code: 'import { Redis } from "@upstash/redis/cloudflare";\nimport { env } from "cloudflare:workers";\nexport const redis = Redis.fromEnv(env, { signal: AbortSignal.timeout(2_000) });',
+      errors: [{ messageId: "upstashSignalOnce" }],
+    },
     {
       code: `${UPSTASH}export const redis = new Redis({ url, token, signal: AbortSignal.timeout(2_000) });`,
       errors: [{ messageId: "upstashSignalOnce" }],
@@ -148,6 +179,36 @@ tester.run("no-module-state", getRule("no-module-state"), {
         { messageId: "socketClient", data: { name: "drizzle" } },
         { messageId: "socketClient", data: { name: "drizzle" } },
       ],
+    },
+  ],
+});
+
+// drizzle-orm/postgres on Node and Bun maps `ssl: true` and `"require"` to `rejectUnauthorized: false`.
+tester.run("no-tls-verify-off", getRule("no-tls-verify-off"), {
+  valid: [
+    'import { drizzle } from "drizzle-orm/postgres";\nexport const db = drizzle({ connection: { url, ssl: "verify-full" } });',
+    'import { createPool } from "drizzle-orm/postgres/client";\nexport const pool = createPool({ url, ssl: { ca } });',
+    // Workers' startTls always checks the certificate.
+    'import { drizzle } from "drizzle-orm/postgres/cf";\nexport const db = drizzle({ connection: { url, ssl: true } });',
+    // node-postgres checks the certificate when `ssl` is true.
+    'import { Pool } from "pg";\nexport const pool = new Pool({ ssl: true });',
+  ],
+  invalid: [
+    {
+      code: 'import { drizzle } from "drizzle-orm/postgres";\nexport const db = drizzle({ connection: { url, ssl: true } });',
+      errors: [{ messageId: "drizzleSslUnverified" }],
+    },
+    {
+      code: 'import { createPool } from "drizzle-orm/postgres/client";\nexport const pool = createPool({ url, ssl: "require" });',
+      errors: [{ messageId: "drizzleSslUnverified" }],
+    },
+    {
+      code: 'import type { PoolConfig } from "drizzle-orm/postgres/client/node";\nexport const config: PoolConfig = { url, ssl: isProd ? "require" : false };',
+      errors: [{ messageId: "drizzleSslUnverified" }],
+    },
+    {
+      code: 'import { DrizzlePostgresClient } from "drizzle-orm/postgres/client/effect";\nexport const Live = DrizzlePostgresClient.layer({ url, ssl: true });',
+      errors: [{ messageId: "drizzleSslUnverified" }],
     },
   ],
 });
