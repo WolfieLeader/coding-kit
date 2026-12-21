@@ -248,6 +248,36 @@ tsTester.run("effect-error-channel (catchTag undefined fallback #136)", getRule(
   ],
 });
 
+describe("no-type-predicates allowPaths", () => {
+  it("resolves the file's path only when the file has a type predicate", () => {
+    let filenameReads = 0;
+    const reports: unknown[] = [];
+    const context = {
+      get filename() {
+        filenameReads += 1;
+        return "/repo/src/schemas/user.ts";
+      },
+      cwd: "/repo",
+      options: [{ allowPaths: ["src/schemas"] }],
+      sourceCode: {
+        text: "",
+        getText: () => "",
+        getAllComments: () => [],
+        getDeclaredVariables: () => [],
+        getScope: () => undefined,
+      },
+      report: (descriptor: unknown) => reports.push(descriptor),
+    } satisfies RuleContext;
+    const visitor = plugin.rules["no-type-predicates"]?.create(context);
+    expect(filenameReads).toBe(0);
+    const predicate = { type: "TSTypePredicate", range: [0, 0] } as const;
+    visitor?.["TSTypePredicate"]?.(predicate as never);
+    visitor?.["TSTypePredicate"]?.(predicate as never);
+    expect(filenameReads).toBe(1);
+    expect(reports).toEqual([]);
+  });
+});
+
 // #137 + security audit: isAllowedRelativePath & checkEffectiveConfig guards
 const packageRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const oxlintBin = join(packageRoot, "node_modules", ".bin", "oxlint");
