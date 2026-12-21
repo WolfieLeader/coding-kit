@@ -22,17 +22,21 @@ Copy [`actionlint.yaml`](actionlint.yaml) to `.github/actionlint.yaml`, and [`zi
 #    reads .github/actionlint.yaml)
 actionlint -pyflakes=
 
-# 2. Offline security audits (no inline ignores allowed)
-zizmor --offline --config zizmor.yml --persona=auditor --no-ignores --strict-collection .github
+# 2. Offline security audits (no inline ignores allowed), each at its decided persona
+zizmor --offline --config zizmor.yml --persona=auditor --no-ignores --strict-collection \
+  --no-exit-codes --format=json .github | node scripts/check-workflows.ts --zizmor
 
 # 3. Kit checks: pin parity, job timeouts, update bot (Node 26+, zero dependencies)
 node scripts/check-workflows.ts .github
 ```
 
+`zizmor` takes one persona for all audits, so it runs at `auditor`, the most cautious, and `check-workflows.ts --zizmor` keeps each audit's findings up to the persona [`decisions.yaml`](decisions.yaml) gives it.
+
 For scheduled or PR-gated online audits (`impostor-commit`, `known-vulnerable-actions`, `ref-confusion`, `ref-version-mismatch`), pass a GitHub token (`GH_TOKEN` or `GITHUB_TOKEN`) and omit `--offline`:
 
 ```sh
-zizmor --config zizmor.yml --persona=auditor --no-ignores --strict-collection .github
+zizmor --config zizmor.yml --persona=auditor --no-ignores --strict-collection \
+  --no-exit-codes --format=json .github | node scripts/check-workflows.ts --zizmor
 ```
 
 If your repository uses self-hosted runners or wants `vars.*` names checked, add those keys to your `.github/actionlint.yaml` beside the kit's `paths`, as its commented example shows:

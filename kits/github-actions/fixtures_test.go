@@ -165,9 +165,9 @@ func rule(k *Kit, name string) (Rule, bool) {
 	return Rule{}, false
 }
 
-// run runs a tool in dir and returns what it printed, failing the test when it
-// cannot start or exits with a code it does not use for findings.
-func run(t *testing.T, dir string, env []string, findings int, name string, args ...string) (stdout, stderr string, found bool) {
+// run runs a tool in dir and returns what it printed on stdout, failing the
+// test when it cannot start or exits with a code it does not use for findings.
+func run(t *testing.T, dir string, env []string, findings int, name string, args ...string) string {
 	t.Helper()
 
 	var out, errOut bytes.Buffer
@@ -184,7 +184,7 @@ func run(t *testing.T, dir string, env []string, findings int, name string, args
 		t.Fatalf("%s: %v\n%s%s", name, err, out.String(), errOut.String())
 	}
 
-	return out.String(), errOut.String(), err != nil
+	return out.String()
 }
 
 // lint runs actionlint as the kit's README says, in JSON.
@@ -192,7 +192,7 @@ func lint(t *testing.T, dir string) []finding {
 	t.Helper()
 
 	// 1: it found something (docs/usage.md, Exit status).
-	stdout, _, _ := run(t, dir, nil, 1, "actionlint", "-pyflakes=", "-no-color", "-format", "{{json .}}")
+	stdout := run(t, dir, nil, 1, "actionlint", "-pyflakes=", "-no-color", "-format", "{{json .}}")
 
 	var found []struct {
 		Message  string `json:"message"`
@@ -215,12 +215,12 @@ func lint(t *testing.T, dir string) []finding {
 }
 
 // audit runs zizmor as the kit's README says, with the zizmor.yml the
-// repository holds, in JSON; online, with a GitHub token and without
-// --offline.
+// repository holds, in JSON piped through scripts/check-workflows.ts --zizmor;
+// online, with a GitHub token and without --offline.
 func audit(t *testing.T, dir string, online bool) []finding {
 	t.Helper()
 
-	args := []string{"--config", "zizmor.yml", "--persona=auditor", "--no-ignores", "--strict-collection", "--no-progress", "--format", "json", "--no-exit-codes", ".github"}
+	args := []string{"--config", "zizmor.yml", "--persona=auditor", "--no-ignores", "--strict-collection", "--no-progress", "--no-exit-codes", "--format=json", ".github"}
 
 	var env []string
 	if online {
@@ -229,65 +229,50 @@ func audit(t *testing.T, dir string, online bool) []finding {
 		args = append([]string{"--offline"}, args...)
 	}
 
-	stdout, _, _ := run(t, dir, env, 0, "zizmor", args...)
+	stdout := run(t, dir, env, 0, "zizmor", args...)
 
-	var found []struct {
-		Ident     string `json:"ident"`
-		Desc      string `json:"desc"`
-		Locations []struct {
-			Symbolic struct {
-				Key struct {
-					Local struct {
-						Path string `json:"verbatim_path"`
-					} `json:"Local"`
-				} `json:"key"`
-			} `json:"symbolic"`
-			Concrete struct {
-				Location struct {
-					Start struct {
-						Row int `json:"row"`
-					} `json:"start_point"`
-				} `json:"location"`
-			} `json:"concrete"`
-		} `json:"locations"`
-	}
-	if err := json.Unmarshal([]byte(stdout), &found); err != nil {
-		t.Fatalf("read zizmor's findings: %v", err)
-	}
-
-	out := make([]finding, 0, len(found))
-
-	for _, z := range found {
-		x := finding{rule: z.Ident, message: z.Desc}
-		if len(z.Locations) > 0 {
-			x.file, x.line = z.Locations[0].Symbolic.Key.Local.Path, z.Locations[0].Concrete.Location.Start.Row+1
-		}
-
-		out = append(out, x)
-	}
-
-	return out
+	return script(t, dir, stdout, "--zizmor")
 }
 
 // scriptLine is one line check-workflows.ts reports: file:line: rule: message.
 var scriptLine = regexp.MustCompile(`^(.+?):([0-9]+): ([a-z-]+): (.+)$`)
 
 // checkWorkflows runs scripts/check-workflows.ts over .github as a project
-// runs its copy. It fails the test when the script prints a line that is not
-// a finding, or its exit status disagrees with its findings.
+// runs its copy.
 func checkWorkflows(t *testing.T, dir string) []finding {
 	t.Helper()
 
-	script, err := filepath.Abs(filepath.Join("scripts", "check-workflows.ts"))
+	return script(t, dir, "", ".github")
+}
+
+// script runs scripts/check-workflows.ts in dir with stdin as its input. It
+// fails the test when the script prints a line that is not a finding, or its
+// exit status disagrees with its findings.
+func script(t *testing.T, dir, stdin string, args ...string) []finding {
+	t.Helper()
+
+	path, err := filepath.Abs(filepath.Join("scripts", "check-workflows.ts"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, stderr, failed := run(t, dir, nil, 1, "node", script, ".github")
+	var errOut bytes.Buffer
+
+	cmd := exec.CommandContext(t.Context(), "node", append([]string{path}, args...)...)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(stdin)
+	cmd.Stderr = &errOut
+
+	err = cmd.Run()
+
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+		t.Fatalf("check-workflows.ts %s: %v\n%s", strings.Join(args, " "), err, errOut.String())
+	}
 
 	var out []finding
 
-	for line := range strings.Lines(stderr) {
+	for line := range strings.Lines(errOut.String()) {
 		m := scriptLine.FindStringSubmatch(strings.TrimSuffix(line, "\n"))
 		if m == nil {
 			t.Errorf("check-workflows.ts printed a line that is not a finding: %q", line)
@@ -299,8 +284,8 @@ func checkWorkflows(t *testing.T, dir string) []finding {
 		out = append(out, finding{m[1], n, m[3], m[4]})
 	}
 
-	if failed != (len(out) > 0) {
-		t.Errorf("check-workflows.ts failed %t with findings %v", failed, out)
+	if (err != nil) != (len(out) > 0) {
+		t.Errorf("check-workflows.ts failed %t with findings %v", err != nil, out)
 	}
 
 	return out
@@ -328,7 +313,7 @@ func pinned(t *testing.T, k *Kit) {
 	t.Helper()
 
 	for _, tool := range []struct{ name, flag, want string }{{"actionlint", "-version", k.Actionlint}, {"zizmor", "--version", k.Zizmor}} {
-		stdout, _, _ := run(t, ".", nil, 0, tool.name, tool.flag)
+		stdout := run(t, ".", nil, 0, tool.name, tool.flag)
 
 		first, _, _ := strings.Cut(strings.TrimSpace(stdout), "\n")
 		if got := strings.TrimPrefix(strings.TrimPrefix(first, tool.name+" "), "v"); got != strings.TrimPrefix(tool.want, "v") {

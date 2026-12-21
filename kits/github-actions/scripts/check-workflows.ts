@@ -25,6 +25,14 @@
 // A merge key (`<<: *defaults`) is not followed: GitHub does not support it, and
 // actionlint reports it (rhysd/actionlint v1.7.12 parse.go:336), so the job is
 // checked by the keys it writes itself.
+//
+// zizmor has one persona for every audit, so run it at the most cautious one and pipe its
+// JSON here, which keeps each audit's findings up to the persona the kit decided for it:
+//   zizmor --offline --config zizmor.yml --persona=auditor --no-ignores --strict-collection \
+//     --no-exit-codes --format=json .github | node scripts/check-workflows.ts --zizmor
+// --no-exit-codes leaves the verdict to this script, also in a shell with pipefail set.
+// It prints each kept finding as `file:line: audit: message` and exits 1 when it keeps any,
+// or 2 when stdin is not zizmor's JSON (as when zizmor fails and prints nothing).
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
@@ -41,6 +49,19 @@ type Finding = {
   readonly line: number;
   readonly rule: string;
   readonly message: string;
+};
+
+// The audits the kit keeps above zizmor's default persona (kits/github-actions/decisions.yaml);
+// every other audit keeps only what zizmor shows by default.
+const PERSONAS = ["regular", "pedantic", "auditor"];
+const AUDIT_PERSONAS: Readonly<Record<string, string>> = {
+  artipacked: "auditor",
+  "concurrency-limits": "pedantic",
+  "excessive-permissions": "auditor",
+  "ref-version-mismatch": "pedantic",
+  "secrets-outside-env": "auditor",
+  "template-injection": "auditor",
+  "unpinned-images": "auditor",
 };
 
 const COMMIT_SHA_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
@@ -327,7 +348,77 @@ function checkParity(pins: Map<string, Occurrence[]>, findings: Finding[]): void
   }
 }
 
+/** The value at a path of keys in parsed JSON, or undefined where the path leaves it. */
+function at(value: unknown, ...keys: readonly string[]): unknown {
+  let current = value;
+  for (const key of keys) {
+    if (typeof current !== "object" || current === null) {
+      return undefined;
+    }
+    current = Reflect.get(current, key);
+  }
+  return current;
+}
+
+function personaRank(persona: unknown): number {
+  return PERSONAS.indexOf(typeof persona === "string" ? persona.toLowerCase() : "");
+}
+
+function filterZizmor(): void {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(0, "utf8"));
+  } catch {
+    parsed = undefined;
+  }
+  if (!Array.isArray(parsed)) {
+    console.error("error: --zizmor reads the JSON that zizmor --format=json prints on stdin");
+    process.exit(2);
+  }
+
+  const items: unknown[] = parsed;
+  const findings: Finding[] = [];
+  for (const item of items) {
+    const ident = at(item, "ident");
+    const audit = typeof ident === "string" ? ident : "?";
+    const rank = personaRank(at(item, "determinations", "persona"));
+    if (rank < 0 || rank > personaRank(AUDIT_PERSONAS[audit] ?? "regular")) {
+      continue;
+    }
+    const locations = at(item, "locations");
+    const list: unknown[] = Array.isArray(locations) ? locations : [];
+    const primary = list.find((l) => at(l, "symbolic", "kind") === "Primary") ?? list[0];
+    const file = at(primary, "symbolic", "key", "Local", "verbatim_path");
+    const row = at(primary, "concrete", "location", "start_point", "row");
+    const desc = at(item, "desc");
+    findings.push({
+      file: typeof file === "string" ? file : "?",
+      line: typeof row === "number" ? row + 1 : 0,
+      rule: audit,
+      message: typeof desc === "string" ? desc : "",
+    });
+  }
+
+  report(findings);
+  console.log(`ok: ${String(items.length)} zizmor findings read, none at the kit's personas`);
+}
+
+function report(findings: Finding[]): void {
+  if (findings.length === 0) {
+    return;
+  }
+  findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
+  for (const f of findings) {
+    console.error(`${f.file}:${String(f.line)}: ${f.rule}: ${f.message}`);
+  }
+  process.exit(1);
+}
+
 function main(): void {
+  if (process.argv[2] === "--zizmor") {
+    filterZizmor();
+    return;
+  }
   const targetDir = process.argv[2] ?? ".github";
   if (!existsSync(targetDir)) {
     console.error(`error: directory not found: ${targetDir}`);
@@ -356,14 +447,7 @@ function main(): void {
 
   checkParity(pins, findings);
 
-  if (findings.length > 0) {
-    findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
-    for (const f of findings) {
-      console.error(`${f.file}:${String(f.line)}: ${f.rule}: ${f.message}`);
-    }
-    process.exit(1);
-  }
-
+  report(findings);
   console.log(`ok: ${String(files.length)} workflow and action files checked`);
 }
 

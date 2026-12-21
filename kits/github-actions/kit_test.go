@@ -2,9 +2,11 @@ package githubactions
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -183,6 +185,53 @@ func TestZizmorConfig(t *testing.T) {
 
 	for name := range got.Rules {
 		t.Errorf("zizmor.yml names %q, which decisions.yaml does not decide", name)
+	}
+}
+
+// personaEntry is one entry of AUDIT_PERSONAS in scripts/check-workflows.ts.
+var personaEntry = regexp.MustCompile(`^  "?([a-z-]+)"?: "([a-z]+)",$`)
+
+// TestZizmorPersonas holds the personas check-workflows.ts keeps zizmor's
+// findings at to the decisions: an audit that is on and kept above regular is
+// listed with its persona, and no other audit is.
+func TestZizmorPersonas(t *testing.T) {
+	t.Parallel()
+
+	k := load(t)
+
+	data, err := os.ReadFile(filepath.Join("scripts", "check-workflows.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, table, found := strings.Cut(string(data), "const AUDIT_PERSONAS: Readonly<Record<string, string>> = {\n")
+	table, _, closed := strings.Cut(table, "};\n")
+
+	if !found || !closed {
+		t.Fatal("check-workflows.ts has no AUDIT_PERSONAS table")
+	}
+
+	got := map[string]string{}
+
+	for line := range strings.Lines(table) {
+		m := personaEntry.FindStringSubmatch(strings.TrimSuffix(line, "\n"))
+		if m == nil {
+			t.Fatalf("AUDIT_PERSONAS: a line that is not an entry: %q", line)
+		}
+
+		got[m[1]] = m[2]
+	}
+
+	want := map[string]string{}
+
+	for _, a := range k.Audits {
+		if a.On() && a.Persona != "regular" {
+			want[a.Name] = a.Persona
+		}
+	}
+
+	if !maps.Equal(got, want) {
+		t.Errorf("check-workflows.ts keeps zizmor's audits at %v, and decisions.yaml at %v", got, want)
 	}
 }
 
