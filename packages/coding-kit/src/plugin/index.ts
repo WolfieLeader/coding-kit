@@ -82,6 +82,7 @@ import { structuredLogs } from "./rules/structured-logs.ts";
 import { throwRouteAnswers } from "./rules/throw-route-answers.ts";
 import { tryHoldsOnlyIo } from "./rules/try-holds-only-io.ts";
 import { useTanstackQueryStableClient } from "./rules/use-tanstack-query-stable-client.ts";
+import { websocketServerSecurity } from "./rules/websocket-server-security.ts";
 import { zodSchemaName } from "./rules/zod-schema-name.ts";
 
 export type {
@@ -176,6 +177,7 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "react-no-leaked-render": reactNoLeakedRender,
   "hono-security-and-rpc": honoSecurityAndRpc,
   "effect-server-security": effectServerSecurity,
+  "websocket-server-security": websocketServerSecurity,
   "effect-ui-security": effectUiSecurity,
   "effect-no-legacy-v3": effectNoLegacyV3,
   "drizzle-no-legacy-v0-api": drizzleNoLegacyV0Api,

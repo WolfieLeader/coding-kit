@@ -656,6 +656,17 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     }
   });
 
+  it("turns on websocket-server-security on every server runtime, not in the browser, and lifts it in tests", () => {
+    const rule = "coding-kit/websocket-server-security";
+    for (const runtime of ["node", "bun", "bun-compile", "cloudflare-workers"] as const) {
+      const config = defineCodingKitConfig({ runtime: [runtime], style: "plain", kind: "service" });
+      expect(config.rules?.[rule], runtime).toBe("error");
+      const testOv = config.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
+      expect(testOv?.rules?.[rule], runtime).toBe("off");
+    }
+    expect(defineCodingKitConfig({ runtime: ["browser"], style: "plain" }).rules?.[rule]).toBeUndefined();
+  });
+
   it("turns on no-blocking-kdf for service + node or bun, and lifts it in test files", () => {
     const rule = "coding-kit/no-blocking-kdf";
     const nodeService = defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" });

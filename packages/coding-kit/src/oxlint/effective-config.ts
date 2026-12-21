@@ -70,6 +70,7 @@ const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
   "coding-kit/no-sensitive-output",
   "coding-kit/hono-security-and-rpc",
   "coding-kit/effect-server-security",
+  "coding-kit/websocket-server-security",
   "coding-kit/effect-ui-security",
   "coding-kit/shutdown-handles-sigterm",
   "coding-kit/no-blocking-kdf",

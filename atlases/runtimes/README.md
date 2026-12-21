@@ -31,6 +31,7 @@ Node 26, Bun 1.5 and Cloudflare Workers side by side: what each ships with no pa
 | --- | --- |
 | [built-ins.md](built-ins.md) | Engines and support windows; what each runtime has built in for TypeScript, tests, packages, executables, HTTP, WebSockets, databases, storage, passwords, processes, native code, threads, env and debugging; the permission model and code from strings; Workers' limits. |
 | [measurements.md](measurements.md) | Node 26, `bun run` and `bun compile` on one machine: startup, memory, CPU work and HTTP throughput, with the source to repeat it. |
+| [websockets.md](websockets.md) | WebSocket servers on `ws`, `@hono/node-ws`, Effect, Bun, Workers and Durable Objects, and the browser client: message size, `Origin`, auth at the upgrade, idle connections, backpressure, compression and hibernation, with a lint run over 38 public server files. |
 | [dependencies.md](dependencies.md) | Hono 5, zod 4.6, Drizzle 1.0 `/postgres`, the Valkey and Redis clients, TanStack Start and Vite 8 on Node 26, `bun run`, `bun compile`, Workers and browsers: entry points, defaults that change behaviour, runtime advisories, and four probes (module-scope clients on `workerd`, Bun's idle timeout on SSE, Upstash signals, Drizzle and KV load against real Postgres and Valkey), with the source to repeat them. |
 
 ## Method
