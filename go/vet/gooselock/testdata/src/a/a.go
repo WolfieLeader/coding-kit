@@ -30,7 +30,7 @@ func providers(db *sql.DB, fsys fs.FS, dialect goose.Dialect, locker goose.Sessi
 	_, _ = goose.NewProvider(goose.DialectPostgres, db, fsys, goose.WithVerbose(true), goose.WithLocker(nil))
 	_, _ = goose.NewProvider(goose.DialectPostgres, db, fsys, opt)
 	_, _ = goose.NewProvider(goose.DialectPostgres, db, fsys, opts...)
-	_, _ = goose.NewProvider(goose.DialectMySQL, db, fsys) // want `without WithSessionLocker or WithLocker`
+	_, _ = goose.NewProvider(goose.DialectMySQL, db, fsys) // want `pass goose\.WithLocker\(locker\), with locker from lock\.NewMySQLTableLocker`
 	_, _ = goose.NewProvider("postgres", db, fsys)         // want `without WithSessionLocker or WithLocker`
 
 	// goose has no locker for SQLite, and a dialect from a variable may be one.

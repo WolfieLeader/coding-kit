@@ -1,6 +1,7 @@
-// Package c sets goose's dialect from a variable, which may name one goose
+package c // want package:"noLocker"
+
+// This package sets goose's dialect from a variable, which may name one goose
 // has no locker for.
-package c
 
 import (
 	"database/sql"

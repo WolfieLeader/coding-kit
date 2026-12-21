@@ -11,5 +11,5 @@ import (
 func TestAnalyzer(t *testing.T) {
 	t.Parallel()
 
-	analysistest.Run(t, analysistest.TestData(), gooselock.Analyzer, "a", "b", "c")
+	analysistest.Run(t, analysistest.TestData(), gooselock.Analyzer, "a", "b", "c", "d")
 }

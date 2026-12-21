@@ -1,5 +1,6 @@
-// Package b runs goose on SQLite, which goose has no locker for.
-package b
+package b // want package:"noLocker"
+
+// This package runs goose on SQLite, which goose has no locker for.
 
 import (
 	"database/sql"
