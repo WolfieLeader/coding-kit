@@ -284,6 +284,14 @@ linters:
             pkg: github.com/bufbuild/connect-go/
           - desc: use connectrpc.com/connect/v2. connecthttp serves the Connect, gRPC and gRPC-Web protocols on one net/http handler.
             pkg: connectrpc.com/connect$
+          - desc: use github.com/coder/websocket. Accept rejects a cross-origin browser handshake and caps a message at 32 KiB by default, while gorilla/websocket reads a message of any size until SetReadLimit is called and golang.org/x/net/websocket accepts any Origin that parses.
+            pkg: github.com/gorilla/websocket$
+          - desc: use github.com/coder/websocket. Accept rejects a cross-origin browser handshake and caps a message at 32 KiB by default, while gorilla/websocket reads a message of any size until SetReadLimit is called and golang.org/x/net/websocket accepts any Origin that parses.
+            pkg: github.com/gorilla/websocket/
+          - desc: use github.com/coder/websocket. Accept rejects a cross-origin browser handshake and caps a message at 32 KiB by default, while gorilla/websocket reads a message of any size until SetReadLimit is called and golang.org/x/net/websocket accepts any Origin that parses.
+            pkg: golang.org/x/net/websocket$
+          - desc: use github.com/coder/websocket. Accept rejects a cross-origin browser handshake and caps a message at 32 KiB by default, while gorilla/websocket reads a message of any size until SetReadLimit is called and golang.org/x/net/websocket accepts any Origin that parses.
+            pkg: golang.org/x/net/websocket/
           - desc: use github.com/jackc/pgx/v5, with queries written in SQL and compiled by sqlc. sqlc checks each query against the schema when it generates code, and the code it generates imports only pgx; an ORM or a query builder finds the same mistakes at run time.
             pkg: github.com/lib/pq$
           - desc: use github.com/jackc/pgx/v5, with queries written in SQL and compiled by sqlc. sqlc checks each query against the schema when it generates code, and the code it generates imports only pgx; an ORM or a query builder finds the same mistakes at run time.

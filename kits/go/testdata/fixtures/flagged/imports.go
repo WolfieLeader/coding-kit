@@ -54,6 +54,7 @@ import (
 	_ "github.com/google/uuid"                              // want depguard
 	_ "github.com/google/wire"                              // want depguard
 	_ "github.com/gorilla/mux"                              // want depguard
+	_ "github.com/gorilla/websocket"                        // want depguard
 	_ "github.com/hashicorp/go-multierror"                  // want depguard
 	_ "github.com/jackc/pgx"                                // want depguard
 	_ "github.com/jackc/pgx/v4"                             // want depguard
@@ -108,6 +109,7 @@ import (
 	_ "golang.org/x/exp/maps"                               // want depguard
 	_ "golang.org/x/exp/slices"                             // want depguard
 	_ "golang.org/x/exp/slog"                               // want depguard
+	_ "golang.org/x/net/websocket"                          // want depguard
 	_ "golang.org/x/xerrors"                                // want depguard
 	_ "google.golang.org/grpc"                              // want depguard
 	_ "google.golang.org/grpc/codes"                        // want depguard

@@ -7,6 +7,7 @@ import (
 	"golang.org/x/tools/go/analysis/passes/sqlrowserr"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/boundedio"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/connectvalidate"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/connstream"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/franzgo"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/httpclienttimeout"
@@ -24,6 +25,7 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/timeequal"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/txscope"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/unfailabletest"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/websocketorigin"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/wirealloc"
 )
 
@@ -44,6 +46,7 @@ func All() []*analysis.Analyzer {
 func Custom() []*analysis.Analyzer {
 	return []*analysis.Analyzer{
 		boundedio.Analyzer,
+		connectvalidate.Analyzer,
 		connstream.Analyzer,
 		franzgo.Analyzer,
 		httpclienttimeout.Analyzer,
@@ -61,5 +64,6 @@ func Custom() []*analysis.Analyzer {
 		testclock.Analyzer,
 		timeequal.Analyzer,
 		txscope.Analyzer,
+		websocketorigin.Analyzer,
 	}
 }

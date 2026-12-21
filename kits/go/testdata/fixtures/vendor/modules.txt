@@ -49,6 +49,9 @@ github.com/bytedance/sonic
 # github.com/cockroachdb/errors v0.0.0
 ## explicit; go 1.27
 github.com/cockroachdb/errors
+# github.com/coder/websocket v0.0.0
+## explicit; go 1.27
+github.com/coder/websocket
 # github.com/confluentinc/confluent-kafka-go v0.0.0
 ## explicit; go 1.27
 github.com/confluentinc/confluent-kafka-go
@@ -151,6 +154,9 @@ github.com/google/wire
 # github.com/gorilla/mux v0.0.0
 ## explicit; go 1.27
 github.com/gorilla/mux
+# github.com/gorilla/websocket v0.0.0
+## explicit; go 1.27
+github.com/gorilla/websocket
 # github.com/hashicorp/go-multierror v0.0.0
 ## explicit; go 1.27
 github.com/hashicorp/go-multierror
@@ -349,6 +355,12 @@ golang.org/x/exp/slices
 # golang.org/x/exp/slog v0.0.0
 ## explicit; go 1.27
 golang.org/x/exp/slog
+# golang.org/x/net/http2 v0.0.0
+## explicit; go 1.27
+golang.org/x/net/http2
+# golang.org/x/net/websocket v0.0.0
+## explicit; go 1.27
+golang.org/x/net/websocket
 # golang.org/x/xerrors v0.0.0
 ## explicit; go 1.27
 golang.org/x/xerrors
