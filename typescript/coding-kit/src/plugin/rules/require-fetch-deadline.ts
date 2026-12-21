@@ -138,7 +138,9 @@ function inspectInitObject(
       signalValid = !isNullishNode(value);
     } else if (key === "redirect") {
       redirectAt = index;
-      redirectManual = getStringValue(value) === "manual";
+      // "manual" hands the 3xx to the caller; "error" rejects it. Either way nothing is followed.
+      const mode = getStringValue(value);
+      redirectManual = mode === "manual" || mode === "error";
     }
   }
 
@@ -201,7 +203,7 @@ export const requireFetchDeadline: RuleModule = {
       missingSignal:
         "Outbound fetch() call has no abort signal and can hang indefinitely; pass { signal: AbortSignal.timeout(ms) } or forward a caller AbortSignal.",
       redirectNotManual:
-        'Server fetch() must set `redirect: "manual"` and inspect 3xx responses so credentials are never forwarded across redirects.',
+        'Server fetch() must set `redirect: "error"`, or `redirect: "manual"` and check each 3xx: a followed redirect keeps headers such as `x-api-key` on another host, and can reach internal addresses.',
       spreadAfter:
         'A spread after `signal` or `redirect` can overwrite them; put `...init` before `signal` and `redirect: "manual"`.',
       upstashNoDeadline:

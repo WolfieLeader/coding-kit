@@ -1700,10 +1700,20 @@ tsTester.run("hardened require-fetch-deadline", getRule("require-fetch-deadline"
       code: 'fetch(url, { ...init, signal: AbortSignal.timeout(5000), redirect: "manual" });',
       options: [{ requireManualRedirect: true }],
     },
+    {
+      // "error" never follows a redirect: the fetch rejects instead.
+      code: 'fetch(url, { signal: AbortSignal.timeout(5000), redirect: "error" });',
+      options: [{ requireManualRedirect: true }],
+    },
   ],
   invalid: [
     {
       code: "fetch(url, { signal: AbortSignal.timeout(5000) });",
+      options: [{ requireManualRedirect: true }],
+      errors: [{ messageId: "redirectNotManual" }],
+    },
+    {
+      code: 'fetch(url, { signal: AbortSignal.timeout(5000), redirect: "follow" });',
       options: [{ requireManualRedirect: true }],
       errors: [{ messageId: "redirectNotManual" }],
     },
