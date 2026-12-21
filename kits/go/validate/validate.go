@@ -21,6 +21,7 @@
 package validate
 
 import (
+	"cmp"
 	"encoding"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -585,7 +586,8 @@ func foldName(s string) string {
 
 // ruleIssues runs v's rules on a struct, or on the elements of a list or map,
 // and reports each failure at its JSON path, skipping paths the presence
-// check already reported, up to MaxIssues in all.
+// check already reported, up to MaxIssues in all. validator walks a map in
+// random order, so each map's issues are read in full and sorted by path.
 func ruleIssues(v *validator.Validate, t reflect.Type, value reflect.Value, seen []Issue) []Issue {
 	for value.Kind() == reflect.Pointer {
 		if value.IsNil() {
@@ -611,21 +613,36 @@ func ruleIssues(v *validator.Validate, t reflect.Type, value reflect.Value, seen
 		reported[issue.Path] = true
 	}
 	var issues []Issue
+	start, inMap, mapPath := 0, false, "" // the issues of the map being read start at issues[start]
 	for _, fe := range errs {
-		if len(seen)+len(issues) >= MaxIssues {
-			break
-		}
 		namespace := fe.StructNamespace()
 		if t.Kind() == reflect.Struct {
 			_, namespace, _ = strings.Cut(namespace, ".") // drop the struct's own name
 		}
-		path := jsonPath(t, namespace)
+		path, key := jsonPath(t, namespace)
+		if !inMap || key < 0 || path[:key] != mapPath {
+			sortByPath(issues[start:])
+			if len(seen)+len(issues) >= MaxIssues {
+				break
+			}
+			start, inMap = len(issues), key >= 0
+			if inMap {
+				mapPath = path[:key]
+			}
+		}
 		if !covered(path, reported) {
 			issues = append(issues, Issue{Path: path, Code: fe.Tag(), Param: fe.Param()})
 		}
 	}
+	sortByPath(issues[start:])
 
-	return issues
+	return issues[:min(len(issues), MaxIssues-len(seen))]
+}
+
+func sortByPath(issues []Issue) {
+	slices.SortFunc(issues, func(a, b Issue) int {
+		return cmp.Or(strings.Compare(a.Path, b.Path), strings.Compare(a.Code, b.Code), strings.Compare(a.Param, b.Param))
+	})
 }
 
 // covered reports whether path or a parent of it was already reported.
@@ -643,11 +660,13 @@ func covered(path string, reported map[string]bool) bool {
 }
 
 // jsonPath turns validator's namespace of Go names below t ("Lines[0].SKU")
-// into a JSON Pointer ("/lines/0/sku").
-func jsonPath(t reflect.Type, namespace string) string {
+// into a JSON Pointer ("/lines/0/sku"), and returns where its first map key
+// starts in it, or -1.
+func jsonPath(t reflect.Type, namespace string) (string, int) {
 	var b strings.Builder
+	mapKey := -1
 	for segment := range strings.SplitSeq(namespace, ".") {
-		name, keys, _ := strings.Cut(segment, "[")
+		name, keys, bracketed := strings.Cut(segment, "[")
 		for t.Kind() == reflect.Pointer {
 			t = t.Elem()
 		}
@@ -660,11 +679,14 @@ func jsonPath(t reflect.Type, namespace string) string {
 			}
 		}
 		for key := range strings.SplitSeq(strings.TrimSuffix(keys, "]"), "][") {
-			if key == "" {
-				continue
+			if !bracketed {
+				break
 			}
 			for t.Kind() == reflect.Pointer {
 				t = t.Elem()
+			}
+			if t.Kind() == reflect.Map && mapKey < 0 {
+				mapKey = b.Len()
 			}
 			b.WriteString("/" + pointerToken(key))
 			if t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
@@ -673,7 +695,7 @@ func jsonPath(t reflect.Type, namespace string) string {
 		}
 	}
 
-	return b.String()
+	return b.String(), mapKey
 }
 
 // lookup finds t's own member at Go field index, not one of an embedded struct.

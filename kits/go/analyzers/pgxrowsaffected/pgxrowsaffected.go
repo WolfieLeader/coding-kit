@@ -118,8 +118,9 @@ func isUpdateCall(info *types.Info, call *ast.CallExpr) bool {
 // column equal to a parameter or a literal, or IS [NOT] NULL, and at least
 // one term pins a column to a parameter: WHERE id = $1 AND status = 'pending'.
 const (
+	quoted   = `'(?:[^']|'')*'`
 	param    = `(?:\$\d+|\?|@\w+)(?:::\w+)?`
-	literal  = `(?:'(?:[^']|'')*'|-?\d+(?:\.\d+)?|true|false)(?:::\w+)?`
+	literal  = `(?:` + quoted + `|-?\d+(?:\.\d+)?|true|false)(?:::\w+)?`
 	column   = `[\w."]+`
 	term     = column + `\s*(?:=\s*(?:` + param + `|` + literal + `)|IS\s+(?:NOT\s+)?NULL)`
 	keyParam = column + `\s*=\s*` + param
@@ -129,13 +130,22 @@ var (
 	// keyedWhere matches a statement that ends in such a WHERE clause.
 	keyedWhere = regexp.MustCompile(`(?is)\sWHERE\s+(` + term + `(?:\s+AND\s+` + term + `)*)\s*;?\s*$`)
 	keyed      = regexp.MustCompile(`(?i)` + keyParam)
-	comments   = regexp.MustCompile(`(?s)--[^\n]*|/\*.*?\*/`)
+	strs       = regexp.MustCompile(quoted)
+	// comments matches a comment, or a string literal to keep, since a
+	// comment marker in one is text.
+	comments = regexp.MustCompile(`(?s)` + quoted + `|--[^\n]*|/\*.*?\*/`)
 )
 
 // keyedUpdate says whether sql is an UPDATE of the rows one set of key
 // values picks.
 func keyedUpdate(sql string) bool {
-	s := strings.TrimSpace(comments.ReplaceAllString(sql, " "))
+	s := strings.TrimSpace(comments.ReplaceAllStringFunc(sql, func(m string) string {
+		if m[0] == '\'' {
+			return m
+		}
+
+		return " "
+	}))
 	upper := strings.ToUpper(s)
 	if !strings.HasPrefix(upper, "UPDATE ") && !strings.HasPrefix(upper, "UPDATE\t") && !strings.HasPrefix(upper, "UPDATE\n") {
 		return false
@@ -143,5 +153,6 @@ func keyedUpdate(sql string) bool {
 
 	m := keyedWhere.FindStringSubmatch(s)
 
-	return len(m) == 2 && keyed.MatchString(m[1])
+	// A literal's text is not a term: 'id = $1' is not a key.
+	return len(m) == 2 && keyed.MatchString(strs.ReplaceAllString(m[1], "''"))
 }

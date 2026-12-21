@@ -550,11 +550,11 @@ func tagKeys(tag string) []string {
 		if i == 0 || i+1 >= len(tag) || tag[i] != ':' || tag[i+1] != '"' {
 			break
 		}
-		keys = append(keys, tag[:i])
 		value, err := strconv.QuotedPrefix(tag[i+1:])
 		if err != nil {
 			break
 		}
+		keys = append(keys, tag[:i])
 		tag = tag[i+1+len(value):]
 	}
 
