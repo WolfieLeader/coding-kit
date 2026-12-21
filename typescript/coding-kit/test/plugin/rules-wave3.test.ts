@@ -1,5 +1,9 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
 import { RuleTester } from "oxlint/plugins-dev";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { boundaries, coreOnlyImports, defineCodingKitConfig, domainPurity, override } from "../../src/oxlint/index.ts";
 import { RULE_PRECHECKS } from "../../src/plugin/fast.ts";
@@ -1140,6 +1144,94 @@ tsTester.run("no-restricted-import-names", getRule("no-restricted-import-names")
       code: 'export * from "react";',
       options: reactNames,
       errors: [{ messageId: "restricted" }, { messageId: "restricted" }],
+    },
+  ],
+});
+
+// import-boundaries: a policy restricts the files its globs match, and every import form in them.
+const boundaryOptions = [
+  { policies: [{ files: ["src/web/**"], patterns: [{ regex: "^pg$", message: "Import pg only inside core/." }] }] },
+];
+const restricted = { messageId: "restricted", data: { specifier: "pg", message: "Import pg only inside core/." } };
+tsTester.run("import-boundaries", getRule("import-boundaries"), {
+  valid: [
+    { code: 'import { Pool } from "pg";', filename: "src/core/db.ts", options: boundaryOptions },
+    { code: 'import format from "pg-format";', filename: "src/web/page.tsx", options: boundaryOptions },
+    { code: 'import { Pool } from "pg";', filename: "src/web/page.tsx" },
+  ],
+  invalid: [
+    {
+      code: 'import { Pool } from "pg";',
+      filename: "src/web/page.tsx",
+      options: boundaryOptions,
+      errors: [restricted],
+    },
+    { code: 'export * from "pg";', filename: "src/web/db.ts", options: boundaryOptions, errors: [restricted] },
+    {
+      code: 'const pg = await import("pg");',
+      filename: "src/web/load.ts",
+      options: boundaryOptions,
+      errors: [restricted],
+    },
+    {
+      code: 'const pg = require("pg");',
+      filename: "src/web/legacy.ts",
+      options: boundaryOptions,
+      errors: [restricted],
+    },
+  ],
+});
+
+// require-route-security-test reads the disk, so its routes and security tests live in a temporary tree.
+const routeRoot = realpathSync(mkdtempSync(join(tmpdir(), "coding-kit-route-tests-")));
+afterAll(() => {
+  rmSync(routeRoot, { recursive: true, force: true });
+});
+for (const file of [
+  "src/routes/orders.security.test.ts",
+  "tests/security/items/list.security.test.ts",
+  "tests/security/audit.security.test.ts",
+  "test/sec/pay.sec.ts",
+]) {
+  mkdirSync(dirname(join(routeRoot, file)), { recursive: true });
+  writeFileSync(join(routeRoot, file), "", "utf8");
+}
+const route = (file: string): string => join(routeRoot, file);
+const customRoutes = [{ routesDir: "app/api", testsDir: "test/sec", testSuffix: ".sec.ts" }];
+const handler = "export const handler = () => true;";
+tsTester.run("require-route-security-test", getRule("require-route-security-test"), {
+  valid: [
+    { code: handler, filename: route("src/routes/orders.ts") },
+    { code: handler, filename: route("src/routes/items/list.ts") },
+    { code: handler, filename: route("src/routes/index.ts") },
+    { code: handler, filename: route("src/routes/carts.security.test.ts") },
+    { code: handler, filename: route("src/lib/money.ts") },
+    { code: handler, filename: route("app/api/pay.ts"), options: customRoutes },
+  ],
+  invalid: [
+    {
+      code: handler,
+      filename: route("src/routes/carts.ts"),
+      errors: [
+        { messageId: "missingSecurityTest", data: { routeFile: "carts.ts", expected: "carts.security.test.ts" } },
+      ],
+    },
+    {
+      // A security test must mirror the route's folders: tests/security/audit.security.test.ts is not admin/audit's.
+      code: handler,
+      filename: route("src/routes/admin/audit.ts"),
+      errors: [
+        {
+          messageId: "missingSecurityTest",
+          data: { routeFile: "admin/audit.ts", expected: "admin/audit.security.test.ts" },
+        },
+      ],
+    },
+    {
+      code: handler,
+      filename: route("app/api/refund.ts"),
+      options: customRoutes,
+      errors: [{ messageId: "missingSecurityTest", data: { routeFile: "refund.ts", expected: "refund.sec.ts" } }],
     },
   ],
 });
