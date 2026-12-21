@@ -1,6 +1,6 @@
 ---
 name: adopt-coding-kit
-description: Step-by-step workflow to adopt coding-kit in a TypeScript, HTML/CSS, or Go repository (npm package extends, vendored Oxlint rules, Go profiles and analyzers, verify scripts, and git hooks). Use when onboarding a new or existing repo onto coding-kit tooling.
+description: Step-by-step workflow to adopt coding-kit in a repository (npm package extends, vendored Oxlint rules, Go profiles and analyzers, the SQL, GitHub Actions, Docker, Kubernetes, and Terraform kits, verify scripts, and git hooks). Use when onboarding a new or existing repo onto coding-kit tooling.
 license: MIT
 ---
 
@@ -82,7 +82,21 @@ When a repository already has its own linter config and only wants specific cust
    - `go/templates/routes/` to fail tests on unreviewed HTTP route drift.
    - `go/templates/architecture/architecture_test.go.tmpl` to enforce package layout and slice boundaries via plain `go test ./...`.
 
-## 3. Verification script, hooks, and pinned CLI tools
+## 3. SQL and infrastructure kits
+
+Set up each kit whose files the repository has. Copy the kit's files from the same tagged `coding-kit` commit, and follow its `## Quick start` exactly:
+
+| The repository has | Kit |
+| --- | --- |
+| SQL migrations (goose or Drizzle) | `kits/sql/README.md` |
+| `.github/workflows/` | `kits/github-actions/README.md` |
+| A `Dockerfile` or a Compose file | `kits/docker/README.md` |
+| A Helm chart (`Chart.yaml`) or Kubernetes manifests | `kits/kubernetes/README.md` |
+| `.tf` files | `kits/terraform/README.md` |
+
+Run each kit's checks in the verify script and in CI. Keep the copied configs as they are; to turn a rule off, edit the copy with a comment that says why.
+
+## 4. Verification script, hooks, and pinned CLI tools
 
 1. **CLI tools:** Install pinned offline tools (`gitleaks`, `actionlint`, `zizmor`, `shellcheck`, `shfmt`, `typos`, `lychee`, `osv-scanner`, `squawk`) using `sh tools/macos.sh` (macOS) or `sh tools/ubuntu.sh` (Ubuntu) backed by `tools/tools.tsv`.
 
@@ -96,7 +110,7 @@ When a repository already has its own linter config and only wants specific cust
 
 4. **CI parity:** Wire `pnpm verify --full` (or `make full` for Go) in CI using the exact same tool versions as local development.
 
-## 4. Close the feedback loop (optional)
+## 5. Close the feedback loop (optional)
 
 `coding-kit` ships zero telemetry and never posts externally on its own. To help improve shared rules and templates for every adopting repo:
 
@@ -107,15 +121,15 @@ When a repository already has its own linter config and only wants specific cust
    - When `coding-kit` reports a false positive or misses a universal bug/check, strip all private names, paths, and secrets and draft an anonymized issue or red-first PR for `WolfieLeader/coding-kit` (ask a maintainer before posting); consult `WolfieLeader/coding-kit/atlases/` when auditing checks or skills.
    ```
 
-## 5. Prove the setup works
+## 6. Prove the setup works
 
 Before calling adoption done:
 
 1. Run the full verification command (`pnpm verify --full` or `make verify`) and confirm a clean pass.
-2. Introduce one intentional violation (for example, a bare `fetch(url)` without `signal` in TypeScript or an unchecked `http.Client{}` in Go), run the check, and verify it fails with an actionable diagnostic.
+2. Introduce one intentional violation (for example, a bare `fetch(url)` without `signal` in TypeScript, an unchecked `http.Client{}` in Go, or a workflow action pinned to a tag instead of a commit), run the check, and verify it fails with an actionable diagnostic.
 3. Revert the intentional violation and confirm the check passes cleanly.
 
-## 6. Upgrading copied templates cleanly
+## 7. Upgrading copied templates cleanly
 
 Because templates (`scripts/verify.ts`, `.githooks/`, workflows, testing helpers) live in your repository so you can adapt them freely:
 

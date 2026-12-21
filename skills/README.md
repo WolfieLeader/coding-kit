@@ -31,20 +31,20 @@ This repository exposes `.agents/skills` (symlinked to `skills/`) so workspace-l
 
 ## Installing in a repository
 
-Install skills into `.agents/skills/` (or symlink `.agents/skills -> ../skills`) so every harness finds them automatically. Pin skills to a full 40-character commit SHA and disable installer telemetry:
+Install skills into `.agents/skills/` (or symlink `.agents/skills -> ../skills`) so every harness finds them automatically. Pin a release tag or a full 40-character commit SHA.
 
 ### Using `npx skills` (`vercel-labs/skills`)
 
 ```sh
-DISABLE_TELEMETRY=1 npx skills add WolfieLeader/coding-kit
+npx skills add WolfieLeader/coding-kit@v0.3.0 --skill adopt-coding-kit
 ```
 
-Commit the generated `skills-lock.json` so every skill is locked to a commit and content hash.
+Pass `--skill '*'` for every skill. Commit the generated `skills-lock.json` so every skill is locked to a commit and content hash. The installer sends an anonymous install count (skill name, files and time) to [skills.sh](https://www.skills.sh/docs/cli), which ranks skills by it; `DISABLE_TELEMETRY=1` turns that off. `coding-kit` itself sends nothing.
 
 ### Using `gh skill install`
 
 ```sh
-gh skill install WolfieLeader/coding-kit --pin <40-char-commit-sha>
+gh skill install WolfieLeader/coding-kit adopt-coding-kit@v0.3.0
 ```
 
 ### Validating locally
