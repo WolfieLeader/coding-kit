@@ -31,10 +31,15 @@ func bad(r *http.Request, u User) {
 }
 
 func badURL(r *http.Request, u *url.URL, v url.URL) {
-	slog.Info("req", "url", r.URL)     // want "logging raw URL or query string"
-	slog.Info("req", slog.Any("u", u)) // want "logging raw URL or query string"
-	slog.Info("req", "u", v)           // want "logging raw URL or query string"
-	slog.Info("req", "form", r.Form)   // want "logging raw URL or query string"
+	slog.Info("req", "url", r.URL)              // want "logging raw URL or query string"
+	slog.Info("req", slog.Any("u", u))          // want "logging raw URL or query string"
+	slog.Info("req", "u", v)                    // want "logging raw URL or query string"
+	slog.Info("req", "form", r.Form)            // want "logging raw URL or query string"
+	slog.Info("req", "form", &r.Form)           // want "logging raw URL or query string"
+	slog.Info("req", "user", u.User)            // want "logging raw URL or query string"
+	slog.Info("req", "url", u.Redacted())       // want "logging raw URL or query string"
+	slog.Info("req", "form", r.Form.Encode())   // want "logging raw URL or query string"
+	slog.Info("req", "name", u.User.Username()) // a user name alone holds no secret
 }
 
 func good(r *http.Request, u SafeUser, err error) {
