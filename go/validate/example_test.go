@@ -47,3 +47,25 @@ func Example() {
 	// 400 {"title":"Bad Request","status":400,"issues":[{"path":"/email","code":"email"},{"path":"/name","code":"min","param":"1"}]}
 	// 400 {"title":"Bad Request","status":400,"issues":[{"path":"","code":"unknown_key"}]}
 }
+
+func ExampleParseXML() {
+	type Order struct {
+		ID   int      `json:"id"`
+		Tags []string `json:"tags" validate:"max=2"`
+	}
+	v := validator.New(validator.WithRequiredStructEnabled())
+	for _, doc := range []string{
+		`<order id="7"><tags>new</tags><tags>gift</tags></order>`,
+		`<order><id>seven</id><tags>new</tags></order>`,
+		`<order id="7"><id>8</id><tags>new</tags></order>`,
+		`<order id="7"><tags>a</tags><tags>b</tags><tags>c</tags></order>`,
+	} {
+		order, err := validate.ParseXML[Order](v, []byte(doc))
+		fmt.Println(order, err)
+	}
+	// Output:
+	// {7 [new gift]} <nil>
+	// {0 []} validate: /id invalid_type
+	// {0 []} validate: /id duplicate_key
+	// {0 []} validate: /tags max=2
+}

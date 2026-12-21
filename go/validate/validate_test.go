@@ -412,6 +412,7 @@ func TestShapes(t *testing.T) {
 		{"case ignore missing", parse[Flags](v), `{}`, "/admin required"},
 		{"case ignore other case", parse[Flags](v), `{"ADMIN":true}`, ""},
 		{"case ignore folded", parse[Flags](v), `{"ad_min":true}`, ""},
+		{"case ignore wrong type", parse[Flags](v), `{"ADMIN":"yes"}`, "/admin invalid_type"},
 		{"big number", parse[Big](v), `{"n":1e400}`, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

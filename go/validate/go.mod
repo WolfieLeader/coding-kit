@@ -2,7 +2,12 @@ module github.com/WolfieLeader/coding-kit/go/validate
 
 go 1.27.0
 
-require github.com/go-playground/validator/v10 v10.30.6
+require (
+	github.com/go-playground/validator/v10 v10.30.6
+	github.com/pelletier/go-toml/v2 v2.4.3
+	github.com/toon-format/toon-go v1.0.1
+	go.yaml.in/yaml/v4 v4.0.0
+)
 
 require (
 	github.com/gabriel-vasile/mimetype v1.4.16 // indirect

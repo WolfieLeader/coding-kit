@@ -21,6 +21,28 @@ func createUser(w http.ResponseWriter, r *http.Request) {
 
 [`example_test.go`](example_test.go) runs this handler and shows each answer.
 
+## Formats
+
+One set of `json` tags serves five formats. Each document is turned into the JSON it means, and `Parse` runs every check below on it, with the same paths and codes.
+
+```go
+cfg, err := yaml.Parse[Config](v, data) // github.com/WolfieLeader/coding-kit/go/validate/yaml
+```
+
+| Format | Call | Read by | What to know |
+| --- | --- | --- | --- |
+| JSON | `validate.Decode[T](v, w, r)`, `validate.Parse[T](v, data)` | `encoding/json/v2` | The reference the other rows follow. |
+| XML | `validate.ParseXML[T](v, data)` | `encoding/xml` | The root element is the `T`, and attributes and child elements are its members. A list member is its element repeated: `<tags>a</tags><tags>b</tags>`, and a lone `<tags/>` is the empty list. Text fills a number or a bool field when it spells one. A DOCTYPE is `malformed`. |
+| YAML | `yaml.Parse[T](v, data)` | `go.yaml.in/yaml/v4`, YAML 1.2 | `no` is a string, not `false`. A date or a `!!binary` value stays the text written: a string field keeps `2026-12-21`, not a midnight time. One document only; an alias bomb is `malformed`. |
+| TOML | `toml.Parse[T](v, data)` | `github.com/pelletier/go-toml/v2` | A local date or time stays the text written; an offset date-time becomes RFC 3339 text. |
+| TOON | `toon.Parse[T](v, data)` | `github.com/toon-format/toon-go`, strict mode | A row count that does not match its rows is `malformed`. A whole number past 2^53 may have been rounded, so it fills only a float field. |
+| Any other | `validate.ParseValue[T](v, doc)` | your decoder, into an `any` | Hand integers over as `int64`: a `float64` or `float32` fills only a float field. |
+
+- **A float never fills an integer field** in XML, YAML or TOML: `8080.0` is `invalid_type` for an `int`, as it is in JSON. TOON is the exception, since it has one number type, as JavaScript does.
+- **Cap the input** before `ParseXML` or a format's `Parse`, as `Decode` does with `MaxBody`: they read all they are given.
+- **A repeated key** is `malformed` in YAML, TOML and TOON, which forbid it, and `duplicate_key` with its path in JSON and XML.
+- **Only the standard library's formats are in `validate`.** YAML, TOML and TOON are sub-packages, so a service that reads only JSON or XML builds none of their decoders.
+
 ## What it adds
 
 | Rule | Why |
@@ -39,7 +61,7 @@ The field rules follow `encoding/json/v2`: a `case:ignore` field is found in any
 | Code | Status | Meaning |
 | --- | --- | --- |
 | `required`, `null` | 400 | A field is missing, or `null` where it cannot be. |
-| `unknown_key`, `duplicate_key`, `invalid_type`, `malformed` | 400 | The JSON does not fit `T`. |
+| `unknown_key`, `duplicate_key`, `invalid_type`, `malformed` | 400 | The document does not fit `T`, or is not valid in its format. |
 | any `validate` tag, such as `email` or `min` | 400 | The tag failed; `param` holds its parameter. |
 | `unreadable` | 400 | The body could not be read. |
 | `too_large` | 413 | The body is over `MaxBody`. |

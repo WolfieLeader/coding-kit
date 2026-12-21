@@ -1,5 +1,8 @@
 // Package validate decodes a JSON body into a typed value and checks it, on
 // top of encoding/json/v2 and the application's own go-playground/validator.
+// ParseXML and the yaml, toml and toon packages turn their documents into the
+// same JSON, so one set of json tags gets every check below; ParseValue does it
+// for any other decoder's output.
 //
 // It adds what the two leave out:
 //   - The body is one JSON value other than null, at most MaxBody bytes,
@@ -339,11 +342,11 @@ func safePath(t reflect.Type, path jsontext.Pointer) string {
 		case opaque(t):
 			return b.String()
 		case t.Kind() == reflect.Struct:
-			member, ok := memberType(t, token)
+			member, name, ok := memberType(t, token)
 			if !ok {
 				return b.String()
 			}
-			b.WriteString("/" + pointerToken(token))
+			b.WriteString("/" + pointerToken(name)) // a case:ignore key as T names it, not as sent
 			t = member
 		case t.Kind() == reflect.Slice || t.Kind() == reflect.Array:
 			if _, err := strconv.Atoi(token); err != nil {
@@ -375,19 +378,30 @@ func safeIssues(t reflect.Type, issues []Issue) []Issue {
 	return out
 }
 
-// memberType finds the type of t's member name.
-func memberType(t reflect.Type, name string) (reflect.Type, bool) {
-	for _, f := range fieldsOf(t) {
-		if !f.fallback && f.name == name {
-			return f.typ, true
+// memberType finds t's member for key as encoding/json/v2 matches it: by its
+// exact name, else by the folded name of a case:ignore field. It returns the
+// member's type and its own name.
+func memberType(t reflect.Type, key string) (reflect.Type, string, bool) {
+	fields := fieldsOf(t)
+	for _, f := range fields {
+		if !f.fallback && f.name == key {
+			return f.typ, f.name, true
+		}
+	}
+	folded := foldName(key)
+	for _, f := range fields {
+		if f.fold && foldName(f.name) == folded {
+			return f.typ, f.name, true
 		}
 	}
 
-	return nil, false
+	return nil, "", false
 }
 
+var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
+
 func pointerToken(s string) string {
-	return strings.NewReplacer("~", "~0", "/", "~1").Replace(s)
+	return pointerEscaper.Replace(s)
 }
 
 // add appends an issue while out holds fewer than MaxIssues.
