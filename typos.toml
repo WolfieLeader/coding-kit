@@ -1,4 +1,4 @@
-# Spelling, checked by typos over the Markdown and text files of the repository (`kit check`).
+# Spelling, checked by typos over the Markdown and text files of the repository (`pnpm verify`).
 
 [files]
 # The atlases quote other projects word for word, misspellings included,

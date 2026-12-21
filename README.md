@@ -99,7 +99,7 @@ Copy the kit's files into your repository and run its tools directly:
 | --- | --- | --- |
 | SQL | `sh scripts/check-migrations.sh migrations` | [Quick start](./kits/sql/README.md#quick-start) |
 | GitHub Actions | `zizmor --offline --config zizmor.yml --persona=auditor --no-ignores --strict-collection .github` | [Quick start](./kits/github-actions/README.md#quick-start) |
-| Docker | `hadolint --failure-threshold style --no-fail=false Dockerfile` | [Quick start](./kits/docker/README.md#quick-start) |
+| Docker | `hadolint --config .hadolint.yaml Dockerfile` | [Quick start](./kits/docker/README.md#quick-start) |
 | Kubernetes | `helm lint --strict deploy/chart` | [Quick start](./kits/kubernetes/README.md#quick-start) |
 | Terraform | `tofu fmt -check -recursive -diff` | [Quick start](./kits/terraform/README.md#quick-start) |
 
