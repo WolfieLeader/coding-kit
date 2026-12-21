@@ -1,0 +1,24 @@
+# The actionlint settings of kits/github-actions/decisions.yaml (actionlint v1.7.12); its tests keep
+# the two equal. Copy to .github/actionlint.yaml, where actionlint reads it, and add your own keys:
+#
+#   self-hosted-runner:
+#     labels:
+#       - builder-arm64   # your self-hosted runners' labels
+#   config-variables:
+#     - DEPLOY_REGION     # set to check every vars.* name; an empty list allows none
+#
+# actionlint matches each ignore pattern against a finding's message alone, not its [kind]
+# (config.go:20-27 at v1.7.12), so each pattern matches a check's whole message.
+paths:
+  "**":
+    ignore:
+      # Checks that are off.
+      - '^(?:"password" section in .* should be specified via secrets\. do not put password value directly)$' # credentials
+      - '^(?:pyflakes reported issue in this script: .*)$' # pyflakes
+      # actionlint-gaps: GitHub syntax newer than actionlint v1.7.12.
+      - '^(?:specifying action "\$/[^"]*" in invalid format because ref is missing\. .*)$' # action
+      - '^(?:reusable workflow call "\$/\.github/workflows/[^"]*" at "uses" is not following the format .*)$' # workflow-call
+      - '^(?:unexpected key "cache-mode" for "(workflow|job)" section\. .*)$' # syntax-check
+      - '^(?:unexpected key "queue" for "concurrency" section\. .*)$' # syntax-check
+      - '^(?:label "ubuntu-26\.04(-arm)?" is unknown\. .*)$' # runner-label
+      - '^(?:property "workflow_(ref|sha|repository|file_path)" is not defined in object type \{check_run_id: .*)$' # expression

@@ -29,7 +29,10 @@ type Rule struct {
 	// Persona and Online are zizmor's alone.
 	Persona string `yaml:"persona"`
 	Online  bool   `yaml:"online"`
-	Why     string `yaml:"why"`
+	// Match is an actionlint check's that is off: every message of it
+	// matches, and actionlint.yaml ignores it.
+	Match string `yaml:"match"`
+	Why   string `yaml:"why"`
 }
 
 // On reports whether the rule runs.
@@ -89,6 +92,10 @@ func (k *Kit) validate() error {
 			seen[r.Name] = true
 
 			problems = append(problems, r.problems(group.what, group.zizmor)...)
+
+			if _, err := regexp.Compile(r.Match); err != nil || (r.Match != "") != (group.what == "actionlint check" && !r.On()) {
+				problems = append(problems, fmt.Errorf("%s %q: an actionlint check that is off, and only it, has a match, a regular expression: %q", group.what, r.Name, r.Match))
+			}
 		}
 	}
 

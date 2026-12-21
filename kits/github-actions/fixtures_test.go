@@ -94,11 +94,11 @@ func (f finding) String() string {
 }
 
 // findings writes the fixture into a new repository and runs there what a
-// project runs: actionlint, zizmor with the kit's zizmor.yml (online when
-// online is set), and scripts/check-workflows.ts. It returns their findings,
-// less those of a rule the decisions turn off, the kit's actionlint gaps and
-// the rules the fixture lifts.
-func (f fixture) findings(t *testing.T, k *Kit, online bool) []finding {
+// project runs: actionlint with the kit's actionlint.yaml (unless settings is
+// false), zizmor with the kit's zizmor.yml (online when online is set), and
+// scripts/check-workflows.ts. It returns their findings, less those of the
+// rules the fixture lifts.
+func (f fixture) findings(t *testing.T, online, settings bool) []finding {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -125,6 +125,10 @@ func (f fixture) findings(t *testing.T, k *Kit, online bool) []finding {
 	put(f.file, f.path)
 	put("zizmor.yml", "zizmor.yml")
 
+	if settings {
+		put("actionlint.yaml", ".github/actionlint.yaml")
+	}
+
 	files := []string{f.path}
 
 	for _, with := range f.with {
@@ -147,13 +151,7 @@ func (f fixture) findings(t *testing.T, k *Kit, online bool) []finding {
 
 	all = append(all, checkWorkflows(t, dir)...)
 
-	return slices.DeleteFunc(all, func(x finding) bool {
-		r, known := rule(k, x.rule)
-
-		return (known && !r.On()) || slices.Contains(f.lift, x.rule) || slices.ContainsFunc(k.Gaps, func(g Gap) bool {
-			return g.Check == x.rule && g.match.MatchString(x.message)
-		})
-	})
+	return slices.DeleteFunc(all, func(x finding) bool { return slices.Contains(f.lift, x.rule) })
 }
 
 // rule finds a decided rule by its name.
@@ -378,7 +376,7 @@ func TestFixtures(t *testing.T) {
 		t.Run(f.file, func(t *testing.T) {
 			t.Parallel()
 
-			found := f.findings(t, k, r.Online)
+			found := f.findings(t, r.Online, true)
 
 			if strings.Contains(f.file, "flagged") {
 				if !slices.ContainsFunc(found, func(x finding) bool { return x.rule == f.rule && strings.Contains(x.message, f.want) }) {
@@ -396,17 +394,14 @@ func TestFixtures(t *testing.T) {
 }
 
 // TestGapsStillApply runs the clean fixtures named <check>.gap-<what>.yml
-// without the kit's actionlint gaps: each finding there must be one a gap
-// drops, and each gap must drop one, so a gap goes once actionlint reads the
-// syntax.
+// without actionlint.yaml: each finding there must be one a gap matches, and
+// each gap must match one, so a gap goes once actionlint reads the syntax.
 func TestGapsStillApply(t *testing.T) {
 	t.Parallel()
 
 	k := load(t)
 	pinned(t, k)
 
-	gapless := *k
-	gapless.Gaps = nil
 	used := make([]bool, len(k.Gaps))
 
 	for _, f := range fixtures(t, "clean") {
@@ -414,7 +409,7 @@ func TestGapsStillApply(t *testing.T) {
 			continue
 		}
 
-		for _, x := range f.findings(t, &gapless, false) {
+		for _, x := range f.findings(t, false, false) {
 			i := slices.IndexFunc(k.Gaps, func(g Gap) bool { return g.Check == x.rule && g.match.MatchString(x.message) })
 			if i < 0 {
 				t.Errorf("%s: no gap drops %s", f.file, x)
@@ -501,5 +496,67 @@ jobs:
 
 	if got := strings.Split(joined(checkWorkflows(t, dir)), "\n"); !slices.Equal(got, want) {
 		t.Errorf("check-workflows.ts reported\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestActionlintConfigIgnores runs actionlint over a workflow with a
+// credentials finding, a gap and an expression error: without actionlint.yaml
+// it reports all three, and with it the expression error alone.
+func TestActionlintConfigIgnores(t *testing.T) {
+	t.Parallel()
+
+	k := load(t)
+	pinned(t, k)
+
+	workflow := `on: push
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    container:
+      image: golang:1.27
+      credentials:
+        username: builder
+        password: plain-text
+    steps:
+      - run: echo "${{ github.nope }}"
+`
+
+	for _, tt := range []struct {
+		settings bool
+		want     []string
+	}{{false, []string{"credentials", "expression", "runner-label"}}, {true, []string{"expression"}}} {
+		dir := t.TempDir()
+
+		files := map[string]string{".git/HEAD": "", ".github/workflows/a.yml": workflow}
+		if tt.settings {
+			data, err := os.ReadFile("actionlint.yaml")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			files[".github/actionlint.yaml"] = string(data)
+		}
+
+		for name, content := range files {
+			if err := os.MkdirAll(filepath.Join(dir, path.Dir(name)), 0o750); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		var got []string
+		for _, x := range lint(t, dir) {
+			got = append(got, x.rule)
+		}
+
+		slices.Sort(got)
+
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("actionlint.yaml in place %t: reported %v, want %v", tt.settings, got, tt.want)
+		}
 	}
 }

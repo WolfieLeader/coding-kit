@@ -14,6 +14,8 @@
 #             zizmor shows by default; pedantic and auditor add the findings zizmor holds back.
 #   online    zizmor only: the audit asks the GitHub API, so it runs only without --offline and with a
 #             GitHub token.
+#   match     actionlint only, for a check that is off: a regular expression every whole message of
+#             the check matches. actionlint.yaml ignores it, since actionlint has no switch per check.
 #   why       one sentence of fact.
 #
 # Sources: zizmor's audits are https://github.com/zizmorcore/zizmor/blob/v1.33.1/docs/audits.md and
@@ -216,6 +218,7 @@ actionlint-checks:
     why: "It reports a uses: in a form GitHub does not accept, an input the repository's own action does not declare or a required one left out, and, for a popular action named by tag, a wrong input or a runtime GitHub no longer runs; its data is keyed by tag, so it reads a hash-pinned remote action for its form alone (rule_action.go:375)."
   - name: credentials
     state: off
+    match: '"password" section in .* should be specified via secrets\. do not put password value directly'
     why: "zizmor's hardcoded-container-credentials reports the same findings: a password that is not an expression in a container's or a service's credentials (rule_credentials.go and hardcoded_container_credentials.rs)."
   - name: deprecated-commands
     state: on
@@ -249,7 +252,8 @@ actionlint-checks:
     why: "A permission scope or level that does not exist, such as check: write, fails the workflow."
   - name: pyflakes
     state: off
-    why: "pyflakes is not one of the kit's pinned tools, and actionlint runs it only when it is on PATH, so its findings would depend on the machine; the step passes -pyflakes= to turn it off."
+    match: 'pyflakes reported issue in this script: .*'
+    why: "pyflakes is not one of the kit's pinned tools, and actionlint runs it only when it is on PATH, so its findings would depend on the machine; the quick start passes -pyflakes= so it never runs."
   - name: runner-label
     state: on
     why: "A misspelled or retired runs-on label leaves the job waiting for a runner that never comes; a project names its self-hosted labels in its .github/actionlint.yaml."
@@ -266,10 +270,10 @@ actionlint-checks:
     state: on
     why: "A call to a reusable workflow with an input it does not declare, a required input left out, or an output it does not have fails only on the run."
 
-# What actionlint v1.7.12 reports about GitHub syntax newer than its release. The kit drops each
-# finding of the check whose whole message matches; each gap is open in actionlint's tracker. A test
-# runs the clean fixtures named <check>.gap-<what>.yml without these and fails once a gap matches
-# nothing there, so an actionlint release that reads the syntax retires its gap.
+# What actionlint v1.7.12 reports about GitHub syntax newer than its release. actionlint.yaml ignores
+# each message that matches whole; each gap is open in actionlint's tracker. A test runs the clean
+# fixtures named <check>.gap-<what>.yml without actionlint.yaml and fails once a gap matches nothing
+# there, so an actionlint release that reads the syntax retires its gap.
 #
 #   check   the actionlint check that reports it.
 #   match   a regular expression the whole message must match.

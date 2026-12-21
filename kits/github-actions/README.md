@@ -7,17 +7,19 @@ The one rule: every `zizmor` audit, every `actionlint` check, and every kit chec
 | File | What it is |
 | --- | --- |
 | [`decisions.yaml`](decisions.yaml) | The 42 `zizmor` audits, 18 `actionlint` checks, and 3 kit checks, on or off with reasons; `zizmor` settings; and `actionlint-gaps` where the pinned release predates GitHub syntax. |
+| [`actionlint.yaml`](actionlint.yaml) | Copyable `actionlint` config matching [`decisions.yaml`](decisions.yaml): it ignores the messages of the checks that are off and of the `actionlint-gaps`. |
 | [`zizmor.yml`](zizmor.yml) | Copyable `zizmor` config matching [`decisions.yaml`](decisions.yaml) (both offline and online audits). |
 | [`scripts/check-workflows.ts`](scripts/check-workflows.ts) | Dependency-free Node 26 TypeScript script running the kit checks: `pin-parity` (action SHA, version comment, toolchain version, and container image across workflows), `timeout-minutes`, and `update-bot`. Each finding prints as `file:line: rule: message`. |
 | [`rules.sh`](rules.sh) | Writes `testdata/zizmor-audits.txt` (from `zizmor`'s source at the pinned tag) and `testdata/actionlint-checks.txt` (from the installed `actionlint`). Tests fail on any undecided or removed rule. |
-| [`testdata/fixtures/`](testdata/fixtures) | Flagged and clean fixtures per active rule. `go test ./kits/github-actions/...` runs the pinned `actionlint`, `zizmor` with [`zizmor.yml`](zizmor.yml), and [`check-workflows.ts`](scripts/check-workflows.ts) over each, as the quick start does. |
+| [`testdata/fixtures/`](testdata/fixtures) | Flagged and clean fixtures per active rule. `go test ./kits/github-actions/...` runs the pinned `actionlint` with [`actionlint.yaml`](actionlint.yaml), `zizmor` with [`zizmor.yml`](zizmor.yml), and [`check-workflows.ts`](scripts/check-workflows.ts) over each, as the quick start does. |
 
 ## Quick start
 
-Copy [`zizmor.yml`](zizmor.yml) and [`scripts/check-workflows.ts`](scripts/check-workflows.ts) into your repository and run the three checks directly in CI and locally:
+Copy [`actionlint.yaml`](actionlint.yaml) to `.github/actionlint.yaml`, and [`zizmor.yml`](zizmor.yml) and [`scripts/check-workflows.ts`](scripts/check-workflows.ts) into your repository, then run the three checks directly in CI and locally:
 
 ```sh
-# 1. Static workflow syntax, expressions, and embedded shell scripts (requires shellcheck on PATH)
+# 1. Static workflow syntax, expressions, and embedded shell scripts (requires shellcheck on PATH;
+#    reads .github/actionlint.yaml)
 actionlint -pyflakes=
 
 # 2. Offline security audits (no inline ignores allowed)
@@ -33,7 +35,7 @@ For scheduled or PR-gated online audits (`impostor-commit`, `known-vulnerable-ac
 zizmor --config zizmor.yml --persona=auditor --no-ignores --strict-collection .github
 ```
 
-`actionlint` reads `.github/actionlint.yaml` when it exists. Add one if your repository uses self-hosted runners or wants `vars.*` names checked:
+If your repository uses self-hosted runners or wants `vars.*` names checked, add those keys to your `.github/actionlint.yaml` beside the kit's `paths`, as its commented example shows:
 
 ```yaml
 self-hosted-runner:
@@ -56,11 +58,11 @@ config-variables:
 | Update bot | Renovate, self-hosted and run by CI. Avoid `.github/dependabot.yml`; Dependabot security alerts need no file. | [`check-workflows.ts`](scripts/check-workflows.ts) `update-bot`. |
 | Own actions | `uses: $/path` loads actions/workflows from the repository at the running commit instead of `./path` from the workspace. | `zizmor` `self-repository`. |
 
-Everything else active across `zizmor` and `actionlint`: template injection via `${{ }}` in `run:` scripts, cache poisoning, secrets outside an `environment`, unpinned container images, expression and type errors, unknown keys, runner labels and inputs, and `shellcheck` over every `run:` script. Turned off in [`zizmor.yml`](zizmor.yml) / [`decisions.yaml`](decisions.yaml), each with its reason: `zizmor`'s `anonymous-definition`, `forbidden-uses`, `insecure-url-scheme`, `self-hosted-runner`, `stale-action-refs`, `undocumented-permissions`, and `actionlint`'s `credentials` (owned by `zizmor`'s `hardcoded-container-credentials`) and `pyflakes`.
+Everything else active across `zizmor` and `actionlint`: template injection via `${{ }}` in `run:` scripts, cache poisoning, secrets outside an `environment`, unpinned container images, expression and type errors, unknown keys, runner labels and inputs, and `shellcheck` over every `run:` script. Turned off in [`zizmor.yml`](zizmor.yml), [`actionlint.yaml`](actionlint.yaml) and [`decisions.yaml`](decisions.yaml), each with its reason: `zizmor`'s `anonymous-definition`, `forbidden-uses`, `insecure-url-scheme`, `self-hosted-runner`, `stale-action-refs`, `undocumented-permissions`, and `actionlint`'s `credentials` (owned by `zizmor`'s `hardcoded-container-credentials`) and `pyflakes`.
 
 ## `actionlint` lags GitHub
 
-`actionlint` v1.7.12 (March 2026) does not yet recognize five newer GitHub Actions features: `uses: $/…`, `cache-mode`, `concurrency.queue`, the `ubuntu-26.04` / `ubuntu-26.04-arm` labels, and `job.workflow_ref` with its three siblings. Each is listed under `actionlint-gaps` in [`decisions.yaml`](decisions.yaml). `TestGapsStillApply` runs clean fixtures for each gap and fails as soon as a newer `actionlint` release supports the syntax, ensuring stale gaps are retired on upgrade.
+`actionlint` v1.7.12 (March 2026) does not yet recognize five newer GitHub Actions features: `uses: $/…`, `cache-mode`, `concurrency.queue`, the `ubuntu-26.04` / `ubuntu-26.04-arm` labels, and `job.workflow_ref` with its three siblings. Each is listed under `actionlint-gaps` in [`decisions.yaml`](decisions.yaml), and [`actionlint.yaml`](actionlint.yaml) ignores its message. `TestGapsStillApply` runs clean fixtures for each gap and fails as soon as a newer `actionlint` release supports the syntax, ensuring stale gaps are retired on upgrade.
 
 `zizmor` documents one audit as `dangerous-checkout` and reports it as `unsafe-checkout` (`crates/zizmor/src/audit/dangerous_checkout.rs:33` at v1.33.1). This kit names it as `zizmor` reports it.
 
@@ -68,5 +70,5 @@ Everything else active across `zizmor` and `actionlint`: template injection via 
 
 1. Pin the new release in `tools/tools.tsv` and [`decisions.yaml`](decisions.yaml).
 2. Run `sh kits/github-actions/rules.sh`, then `go test ./kits/github-actions/...`: every new audit or check fails until decided, and every gap closed by the release fails until removed.
-3. Update [`zizmor.yml`](zizmor.yml) if any `zizmor` audit decision or setting changed.
+3. Update [`zizmor.yml`](zizmor.yml) and [`actionlint.yaml`](actionlint.yaml) if a decision, a setting or a gap changed; the tests fail until they match.
 4. Add a flagged and a clean fixture for each newly enabled rule. `KIT_ONLINE=1 go test ./kits/github-actions/...` also runs the online audit fixtures.

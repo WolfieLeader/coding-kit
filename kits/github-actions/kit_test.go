@@ -88,7 +88,11 @@ func TestDecisionsAreWhole(t *testing.T) {
 			{Name: "b", State: "maybe", Why: ""},
 			{Name: "c", State: "off", Persona: "regular", Why: "x"},
 		},
-		Checks:         []Rule{{Name: "a", State: "on", Online: true, Why: "x"}},
+		Checks: []Rule{
+			{Name: "a", State: "on", Online: true, Why: "x"},
+			{Name: "d", State: "off", Why: "x"},
+			{Name: "e", State: "on", Match: "x", Why: "x"},
+		},
 		ZizmorSettings: map[string]map[string]any{"c": {"x": 1}},
 	}
 
@@ -100,6 +104,8 @@ func TestDecisionsAreWhole(t *testing.T) {
 		`only a zizmor audit that is on has a persona`,
 		`actionlint check "a" is decided twice`,
 		`zizmor-settings: "c" is no zizmor audit that is on`,
+		`actionlint check "d": an actionlint check that is off, and only it, has a match`,
+		`actionlint check "e": an actionlint check that is off, and only it, has a match`,
 	} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("validate() = %v, want it to say %s", err, want)
@@ -177,5 +183,67 @@ func TestZizmorConfig(t *testing.T) {
 
 	for name := range got.Rules {
 		t.Errorf("zizmor.yml names %q, which decisions.yaml does not decide", name)
+	}
+}
+
+// TestActionlintConfig holds the copyable actionlint.yaml to the decisions:
+// it ignores the whole messages of every check that is off and of every gap,
+// in every file, and nothing else.
+func TestActionlintConfig(t *testing.T) {
+	t.Parallel()
+
+	k := load(t)
+
+	data, err := os.ReadFile("actionlint.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got struct {
+		Paths map[string]struct {
+			Ignore []string `yaml:"ignore"`
+		} `yaml:"paths"`
+	}
+
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+
+	if err = decoder.Decode(&got); err != nil {
+		t.Fatalf("actionlint.yaml: %v", err)
+	}
+
+	var want, have []string
+
+	for _, c := range k.Checks {
+		if !c.On() {
+			want = append(want, "^(?:"+c.Match+")$")
+		}
+	}
+
+	for _, g := range k.Gaps {
+		want = append(want, "^(?:"+g.Match+")$")
+	}
+
+	for glob, p := range got.Paths {
+		if glob != "**" {
+			t.Errorf("actionlint.yaml: paths names %q, and the kit's ignores hold in every file (**)", glob)
+		}
+
+		have = append(have, p.Ignore...)
+	}
+
+	slices.Sort(want)
+	slices.Sort(have)
+
+	for _, w := range want {
+		if !slices.Contains(have, w) {
+			t.Errorf("actionlint.yaml does not ignore %s", w)
+		}
+	}
+
+	for _, h := range have {
+		if !slices.Contains(want, h) {
+			t.Errorf("actionlint.yaml ignores %s, which no decision names", h)
+		}
 	}
 }
