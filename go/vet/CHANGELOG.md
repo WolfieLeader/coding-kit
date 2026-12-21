@@ -23,6 +23,7 @@ All notable changes to the `kit-vet` Go module (`github.com/WolfieLeader/coding-
 - **`testclock`:** reads `//go:build` lines as build constraints, so a file marked `//go:build !integration` is checked as the unit test it is; before, any line that held the text `integration` or `e2e` skipped the file.
 - **`txscope`:** reads `pgx.BeginFunc` callbacks, as it did `BeginTxFunc`. A call counts as a database call only on a type whose `Exec` or `Query` takes a context or the SQL first, or on sqlc's `Queries`/`Querier`, so a field named `q` or `conn` that holds a queue or a WebSocket, and `r.URL.Query()`, are no longer reported. A `context.Context` parameter is no longer taken for the transaction because `ctx` ends in `tx`.
 - **`wirealloc`:** `make([]byte, min(n, maxFrame))` counts as bounded, and `if n > 0` no longer counts as a check against a maximum.
+- **`protojson`:** skips a message with its own `MarshalJSON` or `UnmarshalJSON` (and, for `encoding/json/v2`, `MarshalJSONTo` or `UnmarshalJSONFrom`): that method decides the JSON, often with protojson itself.
 
 ## 0.2.0
 
