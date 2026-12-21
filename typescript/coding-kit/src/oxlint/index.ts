@@ -96,7 +96,6 @@ export const TEST_FILES: readonly string[] = [
   "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
   "**/__tests__/**",
   "**/tests/**",
-  "**/test/**",
   "e2e/**",
   "apps/*/e2e/**",
   "packages/*/e2e/**",

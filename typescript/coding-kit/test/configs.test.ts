@@ -441,7 +441,8 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     ]) {
       expect(() => defineCodingKitConfig({ ...NODE, paths: { tests: [testGlob] } }), testGlob).not.toThrow();
     }
-    expect(TEST_FILES).toContain("**/test/**");
+    // A route folder named test (`app/api/test/route.ts`) is production code, so only `paths.tests` opts it in.
+    expect(TEST_FILES).not.toContain("**/test/**");
     for (const badGlob of ["src/**", "**/*.ts", "src/**/*.ts", "**/e2e/**", "**/src/**", "src/**/test*", "**"]) {
       expect(() => defineCodingKitConfig({ ...NODE, paths: { tests: [badGlob] } }), badGlob).toThrow(/paths\.tests/);
     }
