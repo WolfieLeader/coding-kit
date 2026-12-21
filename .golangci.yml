@@ -925,10 +925,6 @@ linters:
       text: use testing/synctest \(synctest\.Sleep inside its bubble\), or a wait on a channel with a deadline\. A test that sleeps is slow when it passes and flaky when the machine is busy\.
     - linters:
       - gosec
-      path: ^kits/kubernetes/run\.go$
-      text: ^G204
-    - linters:
-      - gosec
       path: ^kits/kubernetes/cmd/refresh/main\.go$
       text: ^G204
 
