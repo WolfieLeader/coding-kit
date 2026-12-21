@@ -27,6 +27,7 @@ All notable changes to the `kit-vet` Go module (`github.com/WolfieLeader/coding-
 - **`shutdown`:** a wrapper's `Close` that calls `http.Server.Close` passes when another method of the same type drains with `Shutdown`.
 - **`jsonduration`:** an untagged exported `time.Duration` field of the package's own struct is reported at the `encoding/json/v2` `Marshal` or `Unmarshal` call that reaches it, as another package's already was; v2 fails on it at run time ("no default representation"). An untagged field no v2 call reaches is still left alone.
 - **`telemetrykeys`:** reads the labels of `promauto.With(reg).NewCounterVec` and the other `Factory` methods. A `Bool` attribute (`email.verified`) and a key with a qualifier after the word (`password.length`, `email.template`, an `email_type` label) are no longer reported: they cannot hold the data.
+- **`franzgo`:** a `Close` or `LeaveGroup` in a partition callback now advises `go cl.LeaveGroup()`, not `LeaveGroupContext(nil)`, which staticcheck's SA1012 (on in every profile) reports.
 
 ## 0.2.0
 

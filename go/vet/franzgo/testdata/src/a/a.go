@@ -96,7 +96,7 @@ func badCallbacks(cl *kgo.Client) []kgo.Opt {
 			_ = c.LeaveGroupContext(ctx) // want "LeaveGroupContext inside a partition callback deadlocks the client"
 		}),
 		kgo.OnPartitionsAssigned(func(ctx context.Context, c *kgo.Client, _ map[string][]int32) {
-			c.LeaveGroup() // want "LeaveGroup inside a partition callback deadlocks the client"
+			c.LeaveGroup() // want `LeaveGroup inside a partition callback deadlocks the client: .*; leave or close from another goroutine: go cl.LeaveGroup\(\)$`
 		}),
 	}
 }
