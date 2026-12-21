@@ -117,6 +117,12 @@ func goodBulk(ctx context.Context, p Pool, db *sql.DB) error {
 	}
 
 	_, err = p.Exec(ctx, "UPDATE jobs SET state = 'stale' WHERE status = 'pending' AND deleted_at IS NULL", 1)
+	if err != nil {
+		return err
+	}
+
+	// The key in the literal is text, not a term.
+	_, err = p.Exec(ctx, "UPDATE notes SET body = $1 WHERE body = 'id = $1'", 1)
 
 	return err
 }
@@ -129,6 +135,12 @@ func badGuarded(ctx context.Context, p Pool) error {
 	}
 
 	_, err = p.Exec(ctx, "UPDATE users SET name = $2 WHERE id = $1 AND deleted_at IS NULL", 1, "a") // want "discarding pgconn.CommandTag from UPDATE"
+	if err != nil {
+		return err
+	}
+
+	// A comment marker inside a string literal is text, not a comment.
+	_, err = p.Exec(ctx, "UPDATE notes SET body = '-- todo /* later' WHERE id = $1", 1) // want "discarding pgconn.CommandTag from UPDATE"
 	if err != nil {
 		return err
 	}
