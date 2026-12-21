@@ -1,3 +1,4 @@
+# clean: pinned-image
 # syntax=docker/dockerfile:1.20.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 ARG BASE=registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 FROM $BASE AS build

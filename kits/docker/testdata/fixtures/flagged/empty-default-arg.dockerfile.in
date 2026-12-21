@@ -1,4 +1,4 @@
-# flags: dockerfile-build
+# flags: buildkit-error
 ARG IMAGE
 FROM ${IMAGE}
 USER 65532:65532

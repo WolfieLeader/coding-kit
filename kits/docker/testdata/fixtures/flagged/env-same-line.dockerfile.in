@@ -1,4 +1,4 @@
-# flags: DL3044
+# flags: DL3044,UndefinedVar
 FROM registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 ENV A=1 B=${A}
 USER 65532:65532

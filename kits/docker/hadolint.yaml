@@ -8,7 +8,7 @@
 #   state   on or off.
 #   why     one sentence of fact.
 #
-# hadolint's ShellCheck codes are in shellcheck.yaml. The rendered .hadolint.yaml lists every rule
+# hadolint's ShellCheck codes are in shellcheck.yaml. The kit's .hadolint.yaml lists every rule
 # that is off under `ignored:`, fails on every level (`failure-threshold: style`), so a rule that is
 # on always fails, and turns inline `# hadolint` comments off (`disable-ignore-pragma: true`).
 # Sources: rule files at https://github.com/hadolint/hadolint/tree/v2.16.1/src/Hadolint/Rule, and
@@ -53,7 +53,7 @@ rules:
     why: "It asks for ADD to unpack archives, which DL3020 and CIS 4.9 advise against; either form builds the same files."
   - rule: DL3011
     state: off
-    why: "The kit's dockerfile-build check owns it: BuildKit refuses a port outside 0 to 65535 (invalid containerPort)."
+    why: "BuildKit owns it as an error, which docker buildx build --check fails with: it refuses a port outside 0 to 65535 (invalid containerPort)."
   - rule: DL3012
     state: on
     why: "Only the last HEALTHCHECK of a stage takes effect, so an earlier one is dead code that reads as live; it owns what BuildKit's MultipleInstructionsDisallowed reports for HEALTHCHECK."
@@ -86,7 +86,7 @@ rules:
     why: "COPY --from a name that is no earlier stage and carries no tag is a misspelled stage or an image pulled at an unpinned version."
   - rule: DL3023
     state: off
-    why: "The kit's dockerfile-build check owns it: BuildKit refuses a stage that copies from itself (circular dependency detected on stage)."
+    why: "BuildKit owns it as an error, which docker buildx build --check fails with: it refuses a stage that copies from itself (circular dependency detected on stage)."
   - rule: DL3024
     state: on
     why: "Two stages with one name make COPY --from and --target refer to only one of them; it owns BuildKit's DuplicateStageName."
@@ -140,7 +140,7 @@ rules:
     why: "The pip cache costs image size, not correctness."
   - rule: DL3043
     state: off
-    why: "The kit's dockerfile-build check owns it: BuildKit refuses ONBUILD, FROM and MAINTAINER as ONBUILD triggers."
+    why: "BuildKit owns it as an error, which docker buildx build --check fails with: it refuses ONBUILD, FROM and MAINTAINER as ONBUILD triggers."
   - rule: DL3044
     state: on
     why: "In ENV A=1 B=$A, B gets the value A had before the line, not 1: the line does not do what it reads as."
@@ -194,7 +194,7 @@ rules:
     why: "The yarn cache costs image size, not correctness."
   - rule: DL3061
     state: off
-    why: "The kit's dockerfile-build check owns it: BuildKit refuses a Dockerfile whose first instruction is not FROM or ARG (no build stage in current context)."
+    why: "BuildKit owns it as an error, which docker buildx build --check fails with: it refuses a Dockerfile whose first instruction is not FROM or ARG (no build stage in current context)."
   - rule: DL3062
     state: off
     why: "Inside a module, go install without @version builds the version go.mod requires, which is already pinned, and the rule also reports go run main.go."

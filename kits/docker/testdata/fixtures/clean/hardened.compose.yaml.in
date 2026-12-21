@@ -1,0 +1,22 @@
+# clean: compose-privileged,compose-unconfined,compose-docker-socket,compose-host-namespace,compose-inline-dockerfile
+# A service that keeps the capabilities, filters and namespaces it needs, and one built from a file.
+services:
+  db:
+    image: postgres:18.1-alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    privileged: false
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+      - apparmor=docker-default
+    volumes:
+      - ./data:/var/lib/postgresql/data
+      - /run/postgresql/.s.PGSQL.5432:/run/postgresql/.s.PGSQL.5432
+    network_mode: bridge
+    ipc: private
+    post_start:
+      - command: ["pg_isready"]
+  web:
+    build:
+      context: .
+      dockerfile: web.Dockerfile
