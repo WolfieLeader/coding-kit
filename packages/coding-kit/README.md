@@ -243,7 +243,7 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/disable-needs-reason` | Always | Require `-- <reason>` on every lint disable comment and refuse self-suppression |
 | `coding-kit/no-invisible-characters` | Always | Refuse Trojan Source BiDi controls, zero-width chars, and Unicode Tag characters |
 | `coding-kit/no-case-mismatched-compare` | Always | Refuse comparing `.toLowerCase()` against uppercase literals (or `.toUpperCase()` against lowercase) |
-| `coding-kit/no-decimal-file-mode` | Always | Require octal literals (`0o755`, `0o600`) for `node:fs` permission modes |
+| `coding-kit/safe-file-mode` | Always | Require octal literals (`0o755`, `0o600`) for `node:fs` permission modes, and refuse `chmod` to a world-writable mode |
 | `coding-kit/no-write-only-collection` | Always | Refuse local arrays, Sets, or Maps that are populated but never read, returned, or passed |
 | `coding-kit/no-constant-lookup` | Always | Refuse `.includes({})`/`.indexOf([])` reference-identity traps and `.length < 0` / `indexOf() >= -1` constant comparisons |
 | `coding-kit/require-fetch-deadline` | Prod only | Require an explicit `signal` on `fetch()` (and `redirect: "manual"` in services), a `signal` on every Upstash `Redis` client (a function at module scope), and `defaultTimeoutMs` on Connect transports |
@@ -280,7 +280,7 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/no-dynamic-member-write` | Browser / React (prod) | Refuse computed `obj[key] = val` assignments outside allowlisted DOM modules |
 | `coding-kit/no-confusable-identifiers` | Always | Refuse mixed-script Latin/Cyrillic/Greek homoglyph identifiers |
 | `coding-kit/no-unconditional-self-recursion` | Always | Refuse functions whose unconditional entry path calls itself with no base case |
-| `coding-kit/no-weak-crypto` | Always | Refuse MD5/SHA-1 hashes (including `Bun.CryptoHasher`, `Bun.MD5`, `Bun.SHA1`), ECB/DES/RC4 ciphers, `createCipher`, and static/zero IVs |
+| `coding-kit/no-weak-crypto` | Always | Refuse MD5/SHA-1 hashes (including `Bun.CryptoHasher`, `Bun.MD5`, `Bun.SHA1`), ECB/DES/RC4 ciphers, `createCipher`, static/zero IVs, RSA and DSA keys under 2048 bits, and `minVersion` `TLSv1` or `TLSv1.1` |
 | `coding-kit/require-secure-cookie-flags` | Backend (prod) | Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers, `setCookie()` calls, Astro's `Astro.cookies.set` / `context.cookies.set` and Effect's `Cookies.makeCookie`/`set`/`setAll` and `HttpServerResponse.setCookie`/`setCookies` (allows CSRF double-submit with `secure: true` + `sameSite`) |
 | `coding-kit/no-sensitive-output` | Backend (prod) | Refuse emitting whole `env`, whole `req`, env secrets, error internals in HTTP responses (including `Bun.serve({ development: true })` without an `error` handler), or credentials |
 | `coding-kit/use-tanstack-query-stable-client` | React (prod) | Refuse `new QueryClient()` inside React component render bodies |

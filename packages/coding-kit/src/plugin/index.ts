@@ -29,7 +29,6 @@ import { noCaseMismatchedCompare } from "./rules/no-case-mismatched-compare.ts";
 import { noConfusableIdentifiers } from "./rules/no-confusable-identifiers.ts";
 import { noConstantLookup } from "./rules/no-constant-lookup.ts";
 import { noCwdRelativeRead } from "./rules/no-cwd-relative-read.ts";
-import { noDecimalFileMode } from "./rules/no-decimal-file-mode.ts";
 import { noDynamicMemberWrite } from "./rules/no-dynamic-member-write.ts";
 import { noDynamicRegexp } from "./rules/no-dynamic-regexp.ts";
 import { noIdenticalBranches } from "./rules/no-identical-branches.ts";
@@ -75,6 +74,7 @@ import { requireRouteSecurityTest } from "./rules/require-route-security-test.ts
 import { requireSecureCookieFlags } from "./rules/require-secure-cookie-flags.ts";
 import { requireSelectColumns } from "./rules/require-select-columns.ts";
 import { requireServerInputValidation } from "./rules/require-server-input-validation.ts";
+import { safeFileMode } from "./rules/safe-file-mode.ts";
 import { safeRedirect } from "./rules/safe-redirect.ts";
 import { safeTelemetryKeys } from "./rules/safe-telemetry-keys.ts";
 import { schemaTableExports } from "./rules/schema-table-exports.ts";
@@ -135,7 +135,7 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "disable-needs-reason": disableNeedsReason,
   "no-invisible-characters": noInvisibleCharacters,
   "no-case-mismatched-compare": noCaseMismatchedCompare,
-  "no-decimal-file-mode": noDecimalFileMode,
+  "safe-file-mode": safeFileMode,
   "no-leaked-interval": noLeakedInterval,
   "no-leaky-test-globals": noLeakyTestGlobals,
   "slow-test-reason": slowTestReason,

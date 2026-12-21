@@ -681,6 +681,47 @@ tsTester.run("no-weak-crypto-regressions", getRule("no-weak-crypto"), {
   ],
 });
 
+tsTester.run("no-weak-crypto (short keys and TLS before 1.2)", getRule("no-weak-crypto"), {
+  valid: [
+    'import { generateKeyPairSync } from "node:crypto"; generateKeyPairSync("rsa", { modulusLength: 2048 });',
+    'import { generateKeyPair } from "node:crypto"; generateKeyPair("ec", { namedCurve: "P-256" }, cb);',
+    'import { generateKeyPairSync } from "node:crypto"; generateKeyPairSync(type, { modulusLength: bits });',
+    'await crypto.subtle.generateKey({ name: "RSA-PSS", modulusLength: 3072, publicExponent, hash: "SHA-256" }, true, ["sign"]);',
+    'import tls from "node:tls"; tls.connect({ host, minVersion: "TLSv1.2" });',
+    "const plan = { minVersion: 1 };",
+  ],
+  invalid: [
+    {
+      code: 'import { generateKeyPairSync } from "node:crypto"; generateKeyPairSync("rsa", { modulusLength: 1024 });',
+      errors: [{ messageId: "shortKey", data: { bits: "1024" } }],
+    },
+    {
+      code: 'import crypto from "node:crypto"; crypto.generateKeyPair("rsa-pss", { modulusLength: 1536 }, cb);',
+      errors: [{ messageId: "shortKey", data: { bits: "1536" } }],
+    },
+    {
+      code: 'import { generateKeyPairSync } from "node:crypto"; const BITS = 1024; generateKeyPairSync("dsa", { modulusLength: BITS });',
+      errors: [{ messageId: "shortKey", data: { bits: "1024" } }],
+    },
+    {
+      code: 'await crypto.subtle.generateKey({ name: "RSA-OAEP", modulusLength: 1024, publicExponent, hash: "SHA-256" }, true, ["encrypt"]);',
+      errors: [{ messageId: "shortKey", data: { bits: "1024" } }],
+    },
+    {
+      code: 'import https from "node:https"; new https.Agent({ minVersion: "TLSv1" });',
+      errors: [{ messageId: "oldTls", data: { version: "TLSv1" } }],
+    },
+    {
+      code: 'import tls from "node:tls"; const MIN = "TLSv1.1"; tls.createServer({ key, cert, minVersion: MIN });',
+      errors: [{ messageId: "oldTls", data: { version: "TLSv1.1" } }],
+    },
+    {
+      code: 'import tls from "node:tls"; tls.DEFAULT_MIN_VERSION = "TLSv1";',
+      errors: [{ messageId: "oldTls", data: { version: "TLSv1" } }],
+    },
+  ],
+});
+
 tsTester.run("no-confusable-identifiers-regressions", getRule("no-confusable-identifiers"), {
   valid: [],
   invalid: [
