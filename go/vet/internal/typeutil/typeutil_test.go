@@ -61,7 +61,12 @@ func TestHasBuildTag(t *testing.T) {
 		{"!(integration || e2e)", false},
 		{"!(!integration && linux)", true},
 		{"nointegration", false},
-		{"integration_slow", false},
+		{"integration_slow", true},
+		{"integration_tests", true},
+		{"integrationtest", true},
+		{"e2e_test", true},
+		{"slow_e2e", true},
+		{"!integration_tests", false},
 	} {
 		f := parse(t, "//go:build "+tc.build+"\n\npackage a\n")
 		if got := typeutil.HasBuildTag(f, "integration", "e2e"); got != tc.want {

@@ -85,8 +85,9 @@ func IsTestFile(pass *analysis.Pass, f *ast.File) bool {
 }
 
 // HasBuildTag reports whether f has a //go:build constraint that names any of
-// tags as a positive term: "integration" and "linux && integration" do, while
-// "!integration" (a file left out of integration builds) does not.
+// tags as a positive term: "integration", "linux && integration" and
+// "integration_tests" do, while "!integration" (a file left out of
+// integration builds) and "nointegration" do not.
 func HasBuildTag(f *ast.File, tags ...string) bool {
 	for _, group := range f.Comments {
 		if group.Pos() >= f.Package {
@@ -108,10 +109,17 @@ func HasBuildTag(f *ast.File, tags ...string) bool {
 	return false
 }
 
+// namesTag reports whether build tag name stands for tag: equal to it,
+// starting with it (integrationtest), or holding it as a part between _ or -
+// (integration_slow, slow_e2e).
+func namesTag(name, tag string) bool {
+	return strings.HasPrefix(name, tag) || slices.Contains(strings.FieldsFunc(name, func(r rune) bool { return r == '_' || r == '-' }), tag)
+}
+
 func hasPositiveTag(expr constraint.Expr, negated bool, tags []string) bool {
 	switch x := expr.(type) {
 	case *constraint.TagExpr:
-		return !negated && slices.Contains(tags, x.Tag)
+		return !negated && slices.ContainsFunc(tags, func(tag string) bool { return namesTag(x.Tag, tag) })
 	case *constraint.NotExpr:
 		return hasPositiveTag(x.X, !negated, tags)
 	case *constraint.AndExpr:

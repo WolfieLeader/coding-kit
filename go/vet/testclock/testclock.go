@@ -4,7 +4,7 @@
 // forbidigo catches time.Sleep in tests, but agents routinely disguise sleeps
 // as <-time.After(...), time.Tick(...), or polling time.NewTicker(...) loops.
 // Integration and end-to-end tests are skipped: files marked with
-// //go:build integration or e2e, files named *_integration_test.go or
+// //go:build integration or e2e (or a tag built on one, integration_tests), files named *_integration_test.go or
 // *_e2e_test.go, and packages with a folder named integration or e2e below
 // the module root (caddytest/integration, test/e2e/apps).
 package testclock
