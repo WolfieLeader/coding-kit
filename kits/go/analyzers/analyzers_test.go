@@ -1,0 +1,69 @@
+package analyzers_test
+
+import (
+	"os"
+	"regexp"
+	"slices"
+	"testing"
+
+	"golang.org/x/tools/go/analysis"
+
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers"
+)
+
+func TestAllAnalyzersValid(t *testing.T) {
+	t.Parallel()
+
+	all := analyzers.All()
+	if err := analysis.Validate(all); err != nil {
+		t.Fatalf("analysis.Validate(All()): %v", err)
+	}
+
+	var names []string
+	for _, a := range all {
+		if slices.Contains(names, a.Name) {
+			t.Errorf("duplicate analyzer name %q", a.Name)
+		}
+
+		names = append(names, a.Name)
+	}
+
+	for _, want := range []string{"scannererr", "sqlrowserr", "timeequal", "txscope"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("All() is missing %q (got %v)", want, names)
+		}
+	}
+}
+
+// TestREADMEListsEveryAnalyzer keeps the README table in step with All(): one row per pass, marked
+// custom for Custom() and `golang.org/x/tools` for the upstream passes. The repository docs count these rows.
+func TestREADMEListsEveryAnalyzer(t *testing.T) {
+	t.Parallel()
+
+	readme, err := os.ReadFile("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	for _, m := range regexp.MustCompile("(?m)^\\| `([a-z0-9]+)` \\| (custom|`golang\\.org/x/tools`) \\|").FindAllStringSubmatch(string(readme), -1) {
+		got = append(got, m[1]+" "+m[2])
+	}
+
+	custom := analyzers.Custom()
+	want := make([]string, 0, len(analyzers.All()))
+	for _, a := range analyzers.All() {
+		kind := "`golang.org/x/tools`"
+		if slices.Contains(custom, a) {
+			kind = "custom"
+		}
+
+		want = append(want, a.Name+" "+kind)
+	}
+
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("README.md analyzer rows:\n got %v\nwant %v", got, want)
+	}
+}

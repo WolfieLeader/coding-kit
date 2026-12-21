@@ -80,14 +80,14 @@ func TestEveryRuleIsDecided(t *testing.T) {
 	}
 }
 
-// TestPinsMatchTools checks that tools/tools.tsv installs the releases the
+// TestPinsMatchTools checks that kits/repo/tools/tools.tsv installs the releases the
 // kit decides.
 func TestPinsMatchTools(t *testing.T) {
 	t.Parallel()
 
 	k := built(t)
 
-	f, err := os.Open("../../tools/tools.tsv")
+	f, err := os.Open("../repo/tools/tools.tsv")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestPinsMatchTools(t *testing.T) {
 
 	for _, tool := range slices.Sorted(maps.Keys(want)) {
 		if pinned[tool] != want[tool] {
-			t.Errorf("tools/tools.tsv pins %s at %q, and the kit decides %q", tool, pinned[tool], want[tool])
+			t.Errorf("kits/repo/tools/tools.tsv pins %s at %q, and the kit decides %q", tool, pinned[tool], want[tool])
 		}
 	}
 }

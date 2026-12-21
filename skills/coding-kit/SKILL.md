@@ -54,7 +54,7 @@ Copy every file from one tagged `coding-kit` commit, and record that commit (sec
 When a repository keeps its own linter config and wants specific custom rules:
 
 1. Register `"coding-kit/plugin"` in `jsPlugins` and turn on individual `coding-kit/<rule>` entries, including any rule in `OPT_IN_KIT_RULES`.
-2. To vendor rules into a local folder (for example `tools/oxlint-rules/`), copy the chosen files from `typescript/coding-kit/src/plugin/rules/` with the shared `typescript/coding-kit/src/plugin/ast.ts`, and add a flagged and a clean fixture test for each.
+2. To vendor rules into a local folder (for example `tools/oxlint-rules/`), copy the chosen files from `kits/typescript/coding-kit/src/plugin/rules/` with the shared `kits/typescript/coding-kit/src/plugin/ast.ts`, and add a flagged and a clean fixture test for each.
 
 ### Legacy repositories
 
@@ -63,24 +63,24 @@ When a repository keeps its own linter config and wants specific custom rules:
 
 ## 2. Go
 
-1. Copy the matching profile from `go/profiles/` (`service.golangci.yml`, `library.golangci.yml` or `cli.golangci.yml`) to `.golangci.yml` beside `go.mod`.
+1. Copy the matching profile from `kits/go/profiles/` (`service.golangci.yml`, `library.golangci.yml` or `cli.golangci.yml`) to `.golangci.yml` beside `go.mod`.
    - In an existing repository, set `issues.new-from-rev: <40-char-commit-sha>` so only new lines fail while old debt is paid down.
-   - Swap a `depguard` entry only for an infrastructure choice documented in `go/STACK.md`.
+   - Swap a `depguard` entry only for an infrastructure choice documented in `kits/go/STACK.md`.
 
 2. Pin the Go analyzers and `deadcode` as Go tools at explicit versions:
 
    ```sh
-   go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/coding-kit@v0.3.0
+   go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.3.0
    go get -tool golang.org/x/tools/cmd/deadcode@v0.54.0
    ```
 
    Run `go tool coding-kit ./...` (prefix `CODING_KIT_ROLE=cli` for a CLI module).
 
-3. Copy `go/templates/Makefile` to the module root (`make verify`, `make full`, `make fix`) and set `ROLE` and `INTEGRATION_TAGS`.
+3. Copy `kits/go/templates/Makefile` to the module root (`make verify`, `make full`, `make fix`) and set `ROLE` and `INTEGRATION_TAGS`.
 
 4. Copy the structural templates that apply:
-   - `go/templates/routes/`: tests fail on unreviewed HTTP route drift.
-   - `go/templates/architecture/architecture_test.go.tmpl`: holds package layout and slice boundaries in plain `go test ./...`.
+   - `kits/go/templates/routes/`: tests fail on unreviewed HTTP route drift.
+   - `kits/go/templates/architecture/architecture_test.go.tmpl`: holds package layout and slice boundaries in plain `go test ./...`.
 
 ## 3. SQL and infrastructure kits
 
@@ -98,15 +98,15 @@ Run each kit's checks in the verify script and in CI. Keep the copied configs as
 
 ## 4. Verify script, hooks and pinned tools
 
-1. **Tools:** install the pinned tools (`gitleaks`, `actionlint`, `zizmor`, `shellcheck`, `shfmt`, `typos`, `lychee`, `osv-scanner`, `squawk`) with `sh tools/macos.sh` or `sh tools/ubuntu.sh`, which read `tools/tools.tsv` and check each sha256.
-2. **Verify script:** copy and adapt `templates/verify/verify.ts` (Node 26 runs TypeScript as is). A default run checks the files changed since `origin/main`; `--full` runs the whole offline suite, in CI too.
-3. **Git hooks:** copy `templates/githooks/commit-msg` (Conventional Commits, no commits on `main`) and `templates/githooks/pre-push` (no pushes to `main`, runs verify) into `.githooks/`, then run:
+1. **Tools:** install the pinned tools (`gitleaks`, `actionlint`, `zizmor`, `shellcheck`, `shfmt`, `typos`, `lychee`, `osv-scanner`, `squawk`) with `sh kits/repo/tools/macos.sh` or `sh kits/repo/tools/ubuntu.sh`, which read `kits/repo/tools/tools.tsv` and check each sha256.
+2. **Verify script:** copy and adapt `kits/repo/verify/verify.ts` (Node 26 runs TypeScript as is). A default run checks the files changed since `origin/main`; `--full` runs the whole offline suite, in CI too.
+3. **Git hooks:** copy `kits/repo/githooks/commit-msg` (Conventional Commits, no commits on `main`) and `kits/repo/githooks/pre-push` (no pushes to `main`, runs verify) into `.githooks/`, then run:
 
    ```sh
    git config core.hooksPath .githooks
    ```
 
-4. **Agent setup:** copy `templates/AGENTS.md`, `templates/CLAUDE.md` and `templates/claude/settings.json`, and adapt the map and commands to the repository.
+4. **Agent setup:** copy `kits/repo/AGENTS.md`, `kits/repo/CLAUDE.md` and `kits/repo/claude/settings.json`, and adapt the map and commands to the repository.
 5. **CI parity:** run `pnpm verify --full` (or `make full` in Go) in CI with the same tool versions as local runs.
 
 ## 5. Tests the kit is built around
@@ -115,9 +115,9 @@ Add the kinds the repository needs. Each one counts only after it has failed on 
 
 | Kind | Use it for | Set it up | Prove it |
 | --- | --- | --- | --- |
-| End-to-end | User-visible flows in a real browser or app | `templates/testing/playwright.config.ts`, or `templates/testing/e2e.config.ts` for `@e2e-dev/web` | Break one flow (a wrong label, a dropped route), see the test fail, revert, see it pass |
-| Model-based (`@anomaly/tear`) | Multi-step workflows, retries, races, queues, ledgers | `pnpm add -D @anomaly/tear`; its own skill ships at `node_modules/@anomaly/tear/skills/tear/SKILL.md`. Start from `templates/testing/tear-model.ts` | Declare `bug: "name"` in `test({...})`: `npx tear test FILE --plant-bug` must fail and `npx tear test FILE --fixed` must pass. Run `npx tear doctor` once |
-| TLA+ (`tla-ts`) | Protocols, leases, idempotency, anything where an interleaving can corrupt state | `templates/formal/` into `specs/` and `scripts/`; run `node scripts/verify-tla.ts` | Remove one guard (a fencing token, a lease check), see a counterexample, restore it. Keep that mutant as a test (`templates/formal/verify-tla.test.ts`) |
+| End-to-end | User-visible flows in a real browser or app | `kits/typescript/templates/testing/playwright.config.ts`, or `kits/typescript/templates/testing/e2e.config.ts` for `@e2e-dev/web` | Break one flow (a wrong label, a dropped route), see the test fail, revert, see it pass |
+| Model-based (`@anomaly/tear`) | Multi-step workflows, retries, races, queues, ledgers | `pnpm add -D @anomaly/tear`; its own skill ships at `node_modules/@anomaly/tear/skills/tear/SKILL.md`. Start from `kits/typescript/templates/testing/tear-model.ts` | Declare `bug: "name"` in `test({...})`: `npx tear test FILE --plant-bug` must fail and `npx tear test FILE --fixed` must pass. Run `npx tear doctor` once |
+| TLA+ (`tla-ts`) | Protocols, leases, idempotency, anything where an interleaving can corrupt state | `kits/typescript/templates/formal/` into `specs/` and `scripts/`; run `node scripts/verify-tla.ts` | Remove one guard (a fencing token, a lease check), see a counterexample, restore it. Keep that mutant as a test (`kits/typescript/templates/formal/verify-tla.test.ts`) |
 | Property | Parsers, encoders, round trips, arithmetic | `fast-check`, or `@anomaly/tear/pbt` | Commit each shrunk counterexample as a plain regression test |
 
 Skip these for plain CRUD, configuration wiring and layout code: unit and integration tests give a better signal there.

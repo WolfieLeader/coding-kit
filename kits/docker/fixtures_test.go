@@ -75,7 +75,7 @@ func hadolint(t *testing.T, dir, file string) []finding {
 
 	got := strings.TrimPrefix(strings.TrimSpace(string(version)), "Haskell Dockerfile Linter ")
 	if want := strings.TrimPrefix(load(t).Hadolint, "v"); got != want {
-		t.Fatalf("hadolint is %s, and the Docker kit pins %s: tools/README.md says how to install it", got, want)
+		t.Fatalf("hadolint is %s, and the Docker kit pins %s: kits/repo/tools/README.md says how to install it", got, want)
 	}
 
 	config, err := filepath.Abs(".hadolint.yaml")

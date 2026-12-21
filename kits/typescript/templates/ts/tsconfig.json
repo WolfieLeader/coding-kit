@@ -1,0 +1,43 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "noUncheckedSideEffectImports": true,
+    "moduleDetection": "force",
+    "libReplacement": false,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "target": "esnext",
+    "lib": ["esnext"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "rewriteRelativeImportExtensions": true,
+    "types": ["node"],
+    "typeRoots": ["./node_modules/@types", "../../coding-kit/node_modules/@types"],
+    "paths": {
+      "vitest": ["../../coding-kit/node_modules/vitest/dist/index.d.ts"]
+    }
+  },
+  "include": [
+    "./*.ts",
+    "./tests/**/*.ts",
+    "../../../repo/claude/**/*.ts",
+    "../dev/**/*.ts",
+    "../evals/**/*.ts",
+    "../testing/**/*.ts",
+    "../setups/**/*.ts",
+    "../verification/**/*.ts",
+    "../../../repo/verify/**/*.ts",
+    "../formal/**/*.ts",
+    "../../../../.github/scripts/*.ts",
+    "../../../*/scripts/*.ts"
+  ]
+}

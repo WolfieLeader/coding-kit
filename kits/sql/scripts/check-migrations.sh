@@ -59,7 +59,7 @@ set_expression="SET EXPRESSION changes what existing clients read: add a new gen
 view_security_invoker="add WITH (security_invoker = true) before AS so the view enforces the caller's permissions and row-level security"
 
 if ! command -v squawk >/dev/null 2>&1; then
-	echo "error: squawk is not installed (see tools/tools.tsv for the pinned release)" >&2
+	echo "error: squawk is not installed (see kits/repo/tools/tools.tsv for the pinned release)" >&2
 	exit 1
 fi
 

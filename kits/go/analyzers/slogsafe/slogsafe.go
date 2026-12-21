@@ -1,0 +1,213 @@
+// Package slogsafe reports structured-logging calls that risk leaking secrets
+// or PII through log/slog:
+//
+//  1. Logging raw URLs or query parameters (r.URL, r.URL.String(),
+//     r.URL.Redacted(), r.URL.RawQuery, r.URL.Query(), r.URL.User, r.Form,
+//     r.Form.Encode(), r.RequestURI), which routinely carry tokens, OAuth
+//     codes, signed parameters or a password. Log r.URL.Path instead.
+//  2. Logging net/http.Header directly (leaks Authorization and Cookie headers).
+//  3. Logging a whole struct value that does not implement slog.LogValuer,
+//     error, or fmt.Stringer (dumps all fields including secrets/PII).
+package slogsafe
+
+import (
+	"go/ast"
+	"go/types"
+	"slices"
+
+	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/inspect"
+	"golang.org/x/tools/go/ast/inspector"
+
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
+)
+
+// Analyzer reports unsafe log/slog attribute values (raw URLs/queries, http.Header, raw structs).
+var Analyzer = &analysis.Analyzer{
+	Name:     "slogsafe",
+	Doc:      "report log/slog calls logging raw URL queries, http.Header, or structs without LogValuer",
+	Requires: []*analysis.Analyzer{inspect.Analyzer},
+	Run:      run,
+}
+
+var (
+	kvFuncsNoCtx   = []string{"Debug", "Info", "Warn", "Error"}
+	kvFuncsWithCtx = []string{"DebugContext", "InfoContext", "WarnContext", "ErrorContext"}
+)
+
+func run(pass *analysis.Pass) (any, error) {
+	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
+		insp.WithStack([]ast.Node{(*ast.File)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node, push bool, _ []ast.Node) bool {
+			if !push {
+				return false
+			}
+
+			if f, isFile := n.(*ast.File); isFile {
+				return !typeutil.IsGenerated(f) && !typeutil.IsTestFile(pass, f)
+			}
+
+			call, isCall := n.(*ast.CallExpr)
+			if !isCall {
+				return true
+			}
+
+			fn := typeutil.CalleeFunc(pass.TypesInfo, call)
+			if fn == nil {
+				return true
+			}
+
+			for _, expr := range slogValueArgs(pass.TypesInfo, fn, call) {
+				checkLoggedValue(pass, expr)
+			}
+
+			return true
+		})
+	})
+}
+
+// slogValueArgs extracts the value expressions logged by a log/slog function or Logger method.
+func slogValueArgs(info *types.Info, fn *types.Func, call *ast.CallExpr) []ast.Expr {
+	if typeutil.IsFunc(fn, "log/slog", "Any") || typeutil.IsFunc(fn, "log/slog", "String") {
+		if len(call.Args) == 2 {
+			return []ast.Expr{call.Args[1]}
+		}
+
+		return nil
+	}
+
+	isPkg := fn.Pkg() != nil && fn.Pkg().Path() == "log/slog"
+	isLogger := typeutil.IsMethod(fn, "log/slog", "Logger", fn.Name())
+	if !isPkg && !isLogger {
+		return nil
+	}
+
+	var start int
+
+	switch {
+	case slices.Contains(kvFuncsNoCtx, fn.Name()):
+		start = 1 // (msg, args...)
+	case slices.Contains(kvFuncsWithCtx, fn.Name()):
+		start = 2 // (ctx, msg, args...)
+	case fn.Name() == "Log":
+		start = 3 // (ctx, level, msg, args...)
+	case fn.Name() == "With":
+		start = 0 // (args...)
+	case fn.Name() == "Group" && isPkg:
+		start = 1 // (name, args...)
+	default:
+		return nil
+	}
+
+	if start >= len(call.Args) {
+		return nil
+	}
+
+	// Walk slog alternating key-value pairs; slog.Attr arguments consume 1 slot
+	// (their inner values are checked at the slog.Any/slog.String call site).
+	var vals []ast.Expr
+
+	args := call.Args[start:]
+	for i := 0; i < len(args); {
+		if typeutil.IsNamedType(info.TypeOf(args[i]), "log/slog", "Attr") {
+			i++
+
+			continue
+		}
+
+		if i+1 < len(args) {
+			vals = append(vals, args[i+1])
+		}
+
+		i += 2
+	}
+
+	return vals
+}
+
+func checkLoggedValue(pass *analysis.Pass, expr ast.Expr) {
+	if isUnsafeURLExpr(pass.TypesInfo, expr) {
+		pass.Reportf(expr.Pos(), "logging raw URL or query string may leak tokens/credentials; log URL.Path instead")
+
+		return
+	}
+
+	t := pass.TypesInfo.TypeOf(expr)
+	if t == nil {
+		return
+	}
+
+	if typeutil.IsNamedType(t, "net/http", "Header") {
+		pass.Reportf(expr.Pos(), "logging net/http.Header may leak Authorization/Cookie headers; log specific safe header values instead")
+
+		return
+	}
+
+	if isUnsafeStruct(t) {
+		pass.Reportf(expr.Pos(), "logging struct %s directly may leak sensitive fields; implement slog.LogValuer or log explicit fields",
+			types.TypeString(t, func(p *types.Package) string { return p.Name() }))
+	}
+}
+
+func isUnsafeURLExpr(info *types.Info, expr ast.Expr) bool {
+	// A url.URL is a fmt.Stringer whose String keeps the userinfo password and
+	// the query, a url.Userinfo's String keeps the password, and url.Values
+	// is the query itself.
+	t := info.TypeOf(expr)
+	if typeutil.IsNamedOrPtr(t, "net/url", "URL") || typeutil.IsNamedOrPtr(t, "net/url", "Userinfo") ||
+		typeutil.IsNamedOrPtr(t, "net/url", "Values") {
+		return true
+	}
+
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.SelectorExpr:
+		if e.Sel.Name == "RequestURI" && typeutil.IsNamedOrPtr(info.TypeOf(e.X), "net/http", "Request") {
+			return true
+		}
+
+		if e.Sel.Name == "RawQuery" && typeutil.IsNamedOrPtr(info.TypeOf(e.X), "net/url", "URL") {
+			return true
+		}
+	case *ast.CallExpr:
+		fn := typeutil.CalleeFunc(info, e)
+		// Redacted hides only the password, not the query.
+		if typeutil.IsMethod(fn, "net/url", "URL", "String") || typeutil.IsMethod(fn, "net/url", "URL", "Redacted") ||
+			typeutil.IsMethod(fn, "net/url", "Values", "Encode") {
+			return true
+		}
+	}
+
+	return false
+}
+
+func isUnsafeStruct(t types.Type) bool {
+	if typeutil.IsNamedType(t, "log/slog", "Attr") || typeutil.IsNamedType(t, "log/slog", "Value") {
+		return false
+	}
+
+	if hasSafeFormatting(t) {
+		return false
+	}
+
+	base := types.Unalias(t)
+	if ptr, ok := base.(*types.Pointer); ok {
+		base = types.Unalias(ptr.Elem())
+	}
+
+	_, isStruct := base.Underlying().(*types.Struct)
+
+	return isStruct
+}
+
+// hasSafeFormatting reports whether t (or *t) implements slog.LogValuer, error, or fmt.Stringer.
+func hasSafeFormatting(t types.Type) bool {
+	for _, candidate := range []types.Type{t, types.NewPointer(t)} {
+		mset := types.NewMethodSet(candidate)
+		if mset.Lookup(nil, "LogValue") != nil ||
+			mset.Lookup(nil, "Error") != nil ||
+			mset.Lookup(nil, "String") != nil {
+			return true
+		}
+	}
+
+	return false
+}

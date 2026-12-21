@@ -43,7 +43,7 @@ tflint --init --config "$PWD/.tflint.hcl"
 tflint --recursive --config "$PWD/.tflint.hcl"
 ```
 
-`--recursive` reads a relative `--config` in each directory it enters, so pass an absolute path ([working-directory.md](https://github.com/terraform-linters/tflint/blob/v0.66.0/docs/user-guide/working-directory.md)). `tflint --init` downloads each ruleset at the `version` its `plugin` block pins; a ruleset binary installed by [`tools/`](../../tools) works too, at `~/.tflint.d/plugins/<source>/<version>/tflint-ruleset-<name>` or under `TFLINT_PLUGIN_DIR` ([plugin/discovery.go:94-100](https://github.com/terraform-linters/tflint/blob/v0.66.0/plugin/discovery.go#L94-L100)).
+`--recursive` reads a relative `--config` in each directory it enters, so pass an absolute path ([working-directory.md](https://github.com/terraform-linters/tflint/blob/v0.66.0/docs/user-guide/working-directory.md)). `tflint --init` downloads each ruleset at the `version` its `plugin` block pins; a ruleset binary installed by [`tools/`](../repo/tools) works too, at `~/.tflint.d/plugins/<source>/<version>/tflint-ruleset-<name>` or under `TFLINT_PLUGIN_DIR` ([plugin/discovery.go:94-100](https://github.com/terraform-linters/tflint/blob/v0.66.0/plugin/discovery.go#L94-L100)).
 
 Every rule in [`tflint/`](tflint) is on with `ignorable = false`, and every other rule is off (`disabled_by_default = true`), so no inline `# tflint-ignore` comment silences a check. To turn a rule off, set `enabled = false` in your `.tflint.hcl` and say why beside it; to turn one of the script's checks off, remove it from `CHECKS` in your copy of `check-terraform.ts` and say why there. `--platforms=linux_amd64,darwin_arm64` replaces the platforms a lock file must cover.
 
@@ -109,7 +109,7 @@ The `inline-suppression` check already bans all candidate suppression comments (
 
 ## Change a pin
 
-1. Update the release in [`decisions.yaml`](decisions.yaml) or `rules/<ruleset>.yaml`, and in [`tools/tools.tsv`](../../tools/tools.tsv) and [`tools/macos.sh`](../../tools/macos.sh).
+1. Update the release in [`decisions.yaml`](decisions.yaml) or `rules/<ruleset>.yaml`, and in [`kits/repo/tools/tools.tsv`](../repo/tools/tools.tsv) and [`kits/repo/tools/macos.sh`](../repo/tools/macos.sh).
 2. Install the new release and run `sh kits/terraform/refresh-rules.sh`.
 3. Run `go test ./kits/terraform/...`: every added or removed rule fails until decided.
 4. Run `go test ./kits/terraform -run TestTFLintConfig -update` to rewrite [`tflint/`](tflint) from [`rules/`](rules).

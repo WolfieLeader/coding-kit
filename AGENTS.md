@@ -20,36 +20,33 @@ Make `coding-kit` a zero-slop, paved-path enforcement framework and toolkit whos
 - **Reproduce first, verify once, stop churning:** prove red before green (every bug repro and every new check/rule/guard/model must be seen to fail before it passes). Verify your own change works end to end once so reviewers never babysit, then move on. If cycling on failed variations of the same fix, stop churning and present what you tried, the evidence, and your leading hypotheses.
 - **Fresh-context review on risky logic:** have a fresh-context reviewer critique risky plans and diffs (auth, security, guards, publish/CI, migrations, infra) when adding unverified logic on that path; skip for reverts, docs, or code already tested end to end. Fix, contest with evidence, or escalate every finding.
 - **Fast, clean, non-blocking execution:** keep Oxlint rules fast (`createOnce` + sound `before()` fast-skip, zero per-file `RegExp` compilation, no AST walks on irrelevant files), keep agent permission rules few enough that they never bottleneck multi-agent workflows, keep `main` worth copying, and stop any background process/container/browser you start (never kill processes you didn't start).
-- **Feedback loop (reinforcement learning):** when a fix repeats an earlier mistake (`git log`) or a consumer hits a false positive or universal rule gap, turn it into an anonymized red-first check/fixture (via the feedback steps of `skills/coding-kit/SKILL.md`) so every repo improves together. Keep `atlases/` strictly dated facts — opinions and decisions belong in `typescript/coding-kit/` and `kits/`.
+- **Feedback loop (reinforcement learning):** when a fix repeats an earlier mistake (`git log`) or a consumer hits a false positive or universal rule gap, turn it into an anonymized red-first check/fixture (via the feedback steps of `skills/coding-kit/SKILL.md`) so every repo improves together. Keep `atlases/` strictly dated facts — opinions and decisions belong in `kits/typescript/coding-kit/` and `kits/`.
 
 ## Map
 
 | Path | Owns |
 | --- | --- |
 | `README.md`, `ROADMAP.md` | Purpose, architecture, locked v1 scope, toolchain picks |
-| `go/`, `typescript/` | One folder per language kit: its decisions, configs and templates, and each package it publishes (`go/vet` is the Go analyzers module, run as `go tool coding-kit`, `go/validate` the `validate` module; `typescript/coding-kit` is the `coding-kit` npm package with TypeScript + HTML/CSS configs, tsconfigs and 88 custom Oxlint rules). Python and Rust get `python/` and `rust/`. |
+| `kits/` | One folder per stack: its decisions, configs and templates, fixtures, completeness tests, and each package it publishes. `kits/go` holds the Go analyzers module (`kits/go/analyzers`, run as `go tool coding-kit`) and the `validate` module (`kits/go/validate`); `kits/typescript/coding-kit` is the `coding-kit` npm package with TypeScript + HTML/CSS configs, tsconfigs and 88 custom Oxlint rules; `kits/repo` is what every repository gets (`AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, `verify.ts`, git hooks, and the pinned, checksum-verified CLI installers in `kits/repo/tools/`); then SQL, GitHub Actions, Docker, Kubernetes, and Terraform. Python and Rust get `kits/python/` and `kits/rust/`. |
 | `atlases/` | Facts-only, dated research catalogs (no decisions) |
-| `kits/` | The kits that are not a language: SQL, GitHub Actions, Docker, Kubernetes, and Terraform rule decisions, completeness tests, fixtures, templates |
-| `tools/` | Pinned, checksum-verified CLI installers (`tools.tsv`, `Brewfile`, `macos.sh`, `ubuntu.sh`) |
-| `templates/` | Copy-and-adapt scaffolding (`AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, `verify.ts`, `.githooks/`, feature-map verification, TLA+/property tests, TS helpers, CI workflows) |
 | `skills/`, `.agents/skills`, `agents/` | The one `coding-kit` skill (`.agents/skills -> ../skills` for multi-harness discovery) and read-only fresh-context reviewer agents |
-| `scripts/verify.ts`, `scripts/check-skills.ts` | Diff-aware (`pnpm verify`) & full (`pnpm verify --full`) verification and skill security/frontmatter validation |
-| `.githooks/` | A link to `templates/githooks/`, so the repo runs the hooks it ships: `commit-msg` (Conventional Commits, no AI trailers, no `main`) and `pre-push` (each outgoing message again, private-name scan, verify) |
+| `.github/scripts/verify.ts`, `.github/scripts/check-skills.ts` | Diff-aware (`pnpm verify`) & full (`pnpm verify --full`) verification and skill security/frontmatter validation |
+| `.githooks/` | A link to `kits/repo/githooks/`, so the repo runs the hooks it ships: `commit-msg` (Conventional Commits, no AI trailers, no `main`) and `pre-push` (each outgoing message again, private-name scan, verify) |
 | `SKILLS.md` | How to install the `coding-kit` skill, the recommended external skills, the catalog and the vetting checklist |
 
 ## Commands
 
 - `pnpm verify` — fast, diff-aware offline checks on changed files. Run after every edit.
 - `pnpm verify --full` — full offline suite across docs, shell, workflows, packages, and Go tests.
-- `sh tools/check.sh` — verify `tools/tools.tsv`, `tools/Brewfile`, `tools/macos.sh`, and Go pins agree.
+- `sh kits/repo/tools/check.sh` — verify `kits/repo/tools/tools.tsv`, `kits/repo/tools/Brewfile`, `kits/repo/tools/macos.sh`, and Go pins agree.
 - `KIT_ONLINE=1 go test ./...` — online checks (Go proxy pick verification, `govulncheck`, online audits).
-- In `go`: `go run ./cmd/render` — regenerate `profiles/`, `LINTERS.md`, `STACK.md`, and generated fixtures after changing YAML sources.
+- In `kits/go`: `go run ./cmd/render` — regenerate `profiles/`, `LINTERS.md`, `STACK.md`, and generated fixtures after changing YAML sources.
 
 ## Rules
 
-- **No hand-editing generated files:** edit YAML sources and run `go run ./cmd/render` in `go`.
-- **Exact tool parity:** keep `go/decisions.yaml` and `tools/tools.tsv` pinned to the same Go and `golangci-lint` releases (`sh tools/check.sh` fails otherwise); `go/checks.yaml` lists the checks that release has.
+- **No hand-editing generated files:** edit YAML sources and run `go run ./cmd/render` in `kits/go`.
+- **Exact tool parity:** keep `kits/go/decisions.yaml` and `kits/repo/tools/tools.tsv` pinned to the same Go and `golangci-lint` releases (`sh kits/repo/tools/check.sh` fails otherwise); `kits/go/checks.yaml` lists the checks that release has.
 - **Commits:** Conventional Commits, never on `main`, no AI/tool attribution lines.
-- **Releases:** a `vX.Y.Z` tag publishes the npm package (`publish.yml`) and a `go/<module>/vX.Y.Z` tag releases that Go module, such as `go/vet` (`release-go.yml`); each needs a `## X.Y.Z` section in its `CHANGELOG.md`, and only maintainers push tags. A merge to `main` never releases: only a workflow that runs on a pushed tag alone may publish (`scripts/release-workflows.test.ts`), so a new registry such as PyPI or crates.io gets its own tag workflow.
-- **Agent permissions:** `.claude/settings.json` (a superset of `templates/claude/settings.json`) denies secret reads and `--no-verify`, and asks before destructive git, merge and deploy commands. When a rule denies or asks, take the safe path instead of rewording around it.
+- **Releases:** a `vX.Y.Z` tag publishes the npm package (`publish.yml`) and a `kits/go/<module>/vX.Y.Z` tag releases that Go module, such as `kits/go/analyzers/v0.3.0` (`release-go.yml`); each needs a `## X.Y.Z` section in its `CHANGELOG.md`, and only maintainers push tags. A merge to `main` never releases: only a workflow that runs on a pushed tag alone may publish (`.github/scripts/release-workflows.test.ts`), so a new registry such as PyPI or crates.io gets its own tag workflow.
+- **Agent permissions:** `.claude/settings.json` (a superset of `kits/repo/claude/settings.json`) denies secret reads and `--no-verify`, and asks before destructive git, merge and deploy commands. When a rule denies or asks, take the safe path instead of rewording around it.
 - **Every harness:** never read secret files (`.env`, keys, credentials) or edit `.git/` with any tool; Codex has no permission rules here, only its sandbox.

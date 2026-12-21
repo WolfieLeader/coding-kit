@@ -2,11 +2,13 @@
 
 A kit turns an [atlas](../atlases/README.md) of researched facts into explicit, fixture-proved engineering decisions: every rule of every linter on or off with a one-sentence reason, one pick per job, and copyable configs, guards, and templates.
 
-Each language kit has its own top-level folder, holding its decisions and every package it publishes: [`go/`](../go/README.md) and [`typescript/`](../typescript/coding-kit/README.md), and later `python/` and `rust/`. The kits that are not a language (SQL and infrastructure) live here. All follow the same contract.
+Every kit lives here, one folder per stack, with its decisions, its configs and templates, and every package it publishes. A new language, such as Python or Rust, gets its own folder here. All follow the same contract.
 
 | Kit | Owns |
 | --- | --- |
-| [Go](../go/README.md) | `golangci-lint` profiles (`service`, `library`, `cli`), [Go analyzers](../go/vet/README.md) (26 `go/analysis` passes), completeness/fixture tests, parallel `Makefile`, route & architecture templates |
+| [Repo](repo/README.md) | What every repository gets, whatever its stack: `AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, the diff-aware `verify.ts` and its guards, git hooks, and the pinned, checksum-verified CLI installers (`tools/`) |
+| [TypeScript, HTML & CSS](typescript/README.md) | The `coding-kit` npm package (Oxlint rules and configs, `tsconfig` bases, Stylelint, `html-validate`), and [TypeScript templates](typescript/templates/README.md): runtime helpers, tests, TLA+ models and stack starters |
+| [Go](go/README.md) | `golangci-lint` profiles (`service`, `library`, `cli`), [Go analyzers](go/analyzers/README.md) (26 `go/analysis` passes), the [`validate`](go/validate/README.md) module, completeness/fixture tests, parallel `Makefile`, route, architecture and `buf` templates |
 | [SQL](sql/README.md) | PostgreSQL 18/19 `squawk` decisions, completeness/fixture tests, standalone migration-check script, and database invariant SQL templates (`utc.sql`, `roles.sql`, `query-plans.sql`) |
 | [GitHub Actions](github-actions/README.md) | Every `zizmor` audit and `actionlint` check decided, fixtures, copyable `zizmor.yml`, and the `check-workflows.ts` script for pin parity, job timeouts and the update bot |
 | [Docker](docker/README.md) | `hadolint`, ShellCheck, BuildKit, and Compose decisions, fixtures, copyable `.hadolint.yaml`, the `check-docker.ts` script for pinning, users, UTC, `.dockerignore` and Compose security, and distroless Go & Node Dockerfile templates |
@@ -23,7 +25,7 @@ A new kit, such as Python or Rust, is done when it has each of these. The root R
 | Decisions | Every rule of every tool on or off with a one-sentence reason, in YAML beside the kit |
 | Completeness test | Fails when a tool adds or removes a rule, until the rule is decided |
 | Fixtures | Bad and good examples, run against the decided config by the kit's tests |
-| Pins | Each tool's version in [`tools/tools.tsv`](../tools/tools.tsv) (checksum-verified), and the kit names the same version |
+| Pins | Each tool's version in [`kits/repo/tools/tools.tsv`](repo/tools/tools.tsv) (checksum-verified), and the kit names the same version |
 | Atlas | The dated facts its decisions cite, in [`atlases/`](../atlases/README.md) |
 | Release, if it ships a package | Its own `CHANGELOG.md`, a `<dir>/vX.Y.Z` tag, a workflow that refuses a tag off `main` or without notes, and a row in the root README's Releases table |
 

@@ -4,14 +4,14 @@ Command-line tools used by coding agents and human developers across search, str
 
 ## Snapshot
 
-- Date: 2026-12-18, for live GitHub API metadata (stars, SPDX license, primary language, last push date, description) and pinned release versions in [tools/tools.tsv](../../tools/tools.tsv).
+- Date: 2026-12-18, for live GitHub API metadata (stars, SPDX license, primary language, last push date, description) and pinned release versions in [kits/repo/tools/tools.tsv](../../kits/repo/tools/tools.tsv).
 
 ## Numbers
 
 | Count | What was counted |
 | ---: | --- |
 | 33 | Public CLI tools inventoried with live GitHub API metadata on 2026-12-18 ([developer-clis.md](developer-clis.md) and [agent-clis.md](agent-clis.md)). |
-| 28 | Binaries currently pinned with SHA-256 checksums for Linux in [tools/tools.tsv](../../tools/tools.tsv). |
+| 28 | Binaries currently pinned with SHA-256 checksums for Linux in [kits/repo/tools/tools.tsv](../../kits/repo/tools/tools.tsv). |
 | 4 | Primary engineering sources comparing CLI invocation, Code Mode, and MCP servers ([cli-vs-mcp.md](cli-vs-mcp.md)). |
 
 ## Files
@@ -25,7 +25,7 @@ Command-line tools used by coding agents and human developers across search, str
 ## Method
 
 - Repository stars, SPDX license IDs, primary languages, descriptions, and latest push dates were queried through the GitHub REST API on 2026-12-18.
-- Pinned versions in [tools/tools.tsv](../../tools/tools.tsv) are cross-referenced where a tool is already installed by `agentic-kit`.
+- Pinned versions in [kits/repo/tools/tools.tsv](../../kits/repo/tools/tools.tsv) are cross-referenced where a tool is already installed by `agentic-kit`.
 - Quotes in [cli-vs-mcp.md](cli-vs-mcp.md) are verbatim from the primary posts read on 2026-12-18 or 2026-12-13 (dated beside each quote).
 
 ## Coverage limits

@@ -1,7 +1,7 @@
 packages:
-  - "typescript/*"
+  - "kits/typescript/*"
 
-# 1-day release-age quarantine matching consumer templates (`templates/pnpm-workspace.yaml`).
+# 1-day release-age quarantine matching consumer templates (`kits/typescript/templates/pnpm-workspace.yaml`).
 # Add explicit, dated exclusions only for verified releases needed within 24 hours of publication.
 minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true

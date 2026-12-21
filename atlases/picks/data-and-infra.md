@@ -2,7 +2,7 @@
 
 Facts for choosing one library or service per data and infrastructure job, for the TypeScript kit (Node 26, Cloudflare Workers, React 19 in the browser) and the Go kit. This atlas records no decision and makes no recommendation.
 
-Context the facts are read against: the TypeScript layers already chosen are Drizzle ORM 1.0 (`drizzle-orm` 1.0.0-rc.6) and Zod 4.6. The Go kit's stack line lists pgx with sqlc, goose, connect, franz-go and valkey-go ([go/README.md](../../go/README.md)).
+Context the facts are read against: the TypeScript layers already chosen are Drizzle ORM 1.0 (`drizzle-orm` 1.0.0-rc.6) and Zod 4.6. The Go kit's stack line lists pgx with sqlc, goose, connect, franz-go and valkey-go ([kits/go/README.md](../../kits/go/README.md)).
 
 Data as of 2026-12-14. Sources: the npm registry and downloads API, proxy.golang.org, pkg.go.dev, the OSV API, the GitHub API, and the files and pages linked in each row. How each number was collected is in [Method](#method); what was not checked is in [Coverage limits](#coverage-limits).
 
@@ -259,7 +259,7 @@ Cloudflare Workers context for every TCP client: `node:net` is supported and bui
 | Owner, license | Valkey project, Apache-2.0 | Redis Ltd., BSD-2-Clause; "official Redis client library for the Go programming language" | Valkey project, Apache-2.0 |
 | `go` directive | 1.26.0 | 1.26.0; "supports 2 last Go versions" | 1.22 |
 | Servers stated | No version statement in the README | "aiming to support the last three releases of Redis"; lists CE 8.0 to 8.12; "should be able to work with any Redis 7.0+" ([README L17-L31](https://github.com/redis/go-redis/blob/v9.24.1/README.md?plain=1#L17-L31)). No Valkey statement. | Same table as the Node client |
-| cgo | No | No | Yes: "Valkey GLIDE uses CGO to interface with its Rust-based core" ([go/README.md L368](https://github.com/valkey-io/valkey-glide/blob/go/v2.6.1/go/README.md?plain=1#L368)). The README says both "Alpine Linux / MUSL is NOT supported" (L34) and to use `-tags=musl` (L57-L63). |
+| cgo | No | No | Yes: "Valkey GLIDE uses CGO to interface with its Rust-based core" ([kits/go/README.md L368](https://github.com/valkey-io/valkey-glide/blob/go/v2.6.1/go/README.md?plain=1#L368)). The README says both "Alpine Linux / MUSL is NOT supported" (L34) and to use `-tags=musl` (L57-L63). |
 | Cluster / Sentinel | Yes / yes | Yes / yes | Yes / not checked |
 | RESP3 | "Valkey RESP3 client"; `AlwaysRESP2` forces RESP2 | `Protocol` defaults to 3 ([options.go L84-L90](https://github.com/redis/go-redis/blob/v9.24.1/options.go#L84-L90)) | Default |
 | Client-side caching | Server-assisted, "enabled by default"; `DisableCache` for providers without it, such as Google Cloud Memorystore | "Experimental", "requires RESP3 and database 0" | Yes |
@@ -514,7 +514,7 @@ A durable workflow engine records each step's result and replays the function af
 
 | Format | Facts |
 | --- | --- |
-| Protobuf | Field numbers "cannot be changed once your message type is in use" ([proto3 guide](https://protobuf.dev/programming-guides/proto3/)). "For data that exceeds a few megabytes, consider a different solution"; "Protobuf is not a formal standard of any organization." ([overview](https://protobuf.dev/overview/)). TypeScript: `@bufbuild/protobuf` (protobuf-es) 2.17.0: "First-class TypeScript support … 100% conformance" ([README](https://github.com/bufbuild/protobuf-es/blob/v2.17.0/README.md?plain=1#L11-L13)); npm license "(Apache-2.0 AND BSD-3-Clause)". The Go kit picks `connectrpc.com/connect/v2` ([picks.yaml](../../go/picks.yaml)). |
+| Protobuf | Field numbers "cannot be changed once your message type is in use" ([proto3 guide](https://protobuf.dev/programming-guides/proto3/)). "For data that exceeds a few megabytes, consider a different solution"; "Protobuf is not a formal standard of any organization." ([overview](https://protobuf.dev/overview/)). TypeScript: `@bufbuild/protobuf` (protobuf-es) 2.17.0: "First-class TypeScript support … 100% conformance" ([README](https://github.com/bufbuild/protobuf-es/blob/v2.17.0/README.md?plain=1#L11-L13)); npm license "(Apache-2.0 AND BSD-3-Clause)". The Go kit picks `connectrpc.com/connect/v2` ([picks.yaml](../../kits/go/picks.yaml)). |
 | JSON Schema | "The current version is 2020-12! The previous version was 2019-09." ([specification](https://json-schema.org/specification)). Zod 4's `z.toJSONSchema()` targets draft-04, draft-07, draft-2020-12 (default) and openapi-3.0 (TypeScript atlas `data-and-validation.md`, branch `atlas/typescript`). |
 | CloudEvents (envelope) | CNCF project, "moved to the Graduated maturity level on January 25, 2024" ([cncf.io](https://www.cncf.io/projects/cloudevents/)). Spec "Version 1.0.2" ([spec](https://github.com/cloudevents/spec/blob/ce@v1.0.2/cloudevents/spec.md?plain=1#L1)); main reads "1.0.3-wip". JSON format "MUST use the media type `application/cloudevents+json`" ([json-format](https://github.com/cloudevents/spec/blob/ce@v1.0.2/cloudevents/formats/json-format.md?plain=1#L118)); a Protobuf format uses `application/cloudevents+protobuf` ([protobuf-format](https://github.com/cloudevents/spec/blob/ce@v1.0.2/cloudevents/formats/protobuf-format.md?plain=1#L133)). |
 
