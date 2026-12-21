@@ -159,14 +159,30 @@ function bytesSource(node: AstNode | undefined, context: RuleContext): AstNode |
     : undefined;
 }
 
+/** The value behind bytes from `Buffer.from(x)` or `encode(x)`, inline or held in a const. */
+function heldBytesSource(node: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
+  const target = unwrapExpression(node);
+  return bytesSource(getIdentifierName(target) === undefined ? target : resolveConstExpr(target, context), context);
+}
+
+/** The value behind `bytes.toString(...)` when the bytes come from `Buffer.from(x)` or `encode(x)`. */
+function stringifiedBytesSource(call: AstNode, context: RuleContext): AstNode | undefined {
+  const callee = unwrapExpression(call.callee);
+  return callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "toString"
+    ? heldBytesSource(callee.object, context)
+    : undefined;
+}
+
 /**
- * Collect the names that say what an operand holds. With `bytesContext` (byte comparisons such as `.equals()`), look
+ * Collect the names that say what an operand holds. With `throughBytes` (byte comparisons such as `.equals()`), look
  * through `Buffer.from(x)` and `encode(x)`, also when a const holds them: `const a = Buffer.from(token); a.equals(b)`.
+ * Either way, `.toString()` of such bytes names `x`: `Buffer.from(token).toString("hex") === expected`.
  */
 function extractComparableNames(
   node: AstNode | null | undefined,
   out: string[],
-  bytesContext?: RuleContext,
+  context: RuleContext,
+  throughBytes = false,
   depth = 0,
 ): void {
   if (depth > 4) return;
@@ -175,16 +191,16 @@ function extractComparableNames(
   const ident = getIdentifierName(target);
   if (ident !== undefined) {
     out.push(ident);
-    if (bytesContext !== undefined) {
-      const init = resolveConstExpr(target, bytesContext);
-      const source = init === target ? undefined : bytesSource(init, bytesContext);
-      if (source !== undefined) extractComparableNames(source, out, bytesContext, depth + 1);
+    if (throughBytes) {
+      const init = resolveConstExpr(target, context);
+      const source = init === target ? undefined : bytesSource(init, context);
+      if (source !== undefined) extractComparableNames(source, out, context, throughBytes, depth + 1);
     }
     return;
   }
-  const source = bytesContext === undefined ? undefined : bytesSource(target, bytesContext);
+  const source = throughBytes ? bytesSource(target, context) : undefined;
   if (source !== undefined) {
-    extractComparableNames(source, out, bytesContext, depth + 1);
+    extractComparableNames(source, out, context, throughBytes, depth + 1);
     return;
   }
   if (target.type === "MemberExpression") {
@@ -198,16 +214,21 @@ function extractComparableNames(
       if (/\bbearer\b/i.test(raw)) out.push("bearer");
     }
     for (const expr of target.expressions ?? []) {
-      extractComparableNames(expr, out, bytesContext, depth + 1);
+      extractComparableNames(expr, out, context, throughBytes, depth + 1);
     }
     return;
   }
   if (target.type === "BinaryExpression" && target.operator === "+") {
-    extractComparableNames(target.left, out, bytesContext, depth + 1);
-    extractComparableNames(target.right, out, bytesContext, depth + 1);
+    extractComparableNames(target.left, out, context, throughBytes, depth + 1);
+    extractComparableNames(target.right, out, context, throughBytes, depth + 1);
     return;
   }
   if (target.type === "CallExpression") {
+    const bytes = stringifiedBytesSource(target, context);
+    if (bytes !== undefined) {
+      extractComparableNames(bytes, out, context, true, depth + 1);
+      return;
+    }
     // e.g. `req.header("Authorization")` or `headers.get("authorization")`
     const firstArgStr = getStringValue(target.arguments?.[0]);
     if (firstArgStr !== undefined && /authorization|api[-_]?key|signature|secret|token/i.test(firstArgStr)) {
@@ -323,8 +344,8 @@ export const noPlainSecretCompare: RuleModule = {
 
         const leftNames: string[] = [];
         const rightNames: string[] = [];
-        extractComparableNames(node.left, leftNames);
-        extractComparableNames(node.right, rightNames);
+        extractComparableNames(node.left, leftNames, context);
+        extractComparableNames(node.right, rightNames, context);
 
         if (
           leftNames.some((n) => isExplicitlyNonSecretToken(n)) ||
@@ -365,6 +386,11 @@ export const noPlainSecretCompare: RuleModule = {
           leftNode = args[0];
           rightNode = args[1];
           operatorLabel = "Buffer.compare()";
+        } else if (method === "compare" && args.length === 1 && heldBytesSource(callee.object, context) !== undefined) {
+          // `buf.compare(other)`, on bytes whose source shows, since other APIs have a `compare` method too.
+          leftNode = callee.object ?? undefined;
+          rightNode = args[0];
+          operatorLabel = ".compare()";
         } else {
           return;
         }
@@ -374,8 +400,8 @@ export const noPlainSecretCompare: RuleModule = {
         }
         const leftNames: string[] = [];
         const rightNames: string[] = [];
-        extractComparableNames(leftNode, leftNames, context);
-        extractComparableNames(rightNode, rightNames, context);
+        extractComparableNames(leftNode, leftNames, context, true);
+        extractComparableNames(rightNode, rightNames, context, true);
 
         if (
           leftNames.some((n) => isExplicitlyNonSecretToken(n)) ||
