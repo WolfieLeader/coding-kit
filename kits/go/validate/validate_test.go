@@ -222,6 +222,29 @@ func TestIssuesAreCapped(t *testing.T) {
 	}
 }
 
+// TestMapIssuesInOneOrder parses one body with two bad map entries many
+// times: validator walks a map in random order, and the answer must not.
+func TestMapIssuesInOneOrder(t *testing.T) {
+	t.Parallel()
+
+	type Doc struct {
+		ByKey map[string]Line `json:"by_key" validate:"dive"`
+	}
+	v := validator.New(validator.WithRequiredStructEnabled())
+	want := []validate.Issue{{Path: "/by_key", Code: "min", Param: "1"}, {Path: "/by_key", Code: "gte", Param: "1"}}
+	for _, body := range []string{
+		`{"by_key":{"a":{"sku":"","qty":1},"b":{"sku":"x","qty":0}}}`,
+		`{"by_key":{"":{"sku":"","qty":8},"7":{"sku":"","qty":0}}}`, // the empty key is a key too
+	} {
+		for range 100 {
+			_, err := validate.Parse[Doc](v, []byte(body))
+			if e, ok := errors.AsType[*validate.Error](err); !ok || !slices.Equal(e.Issues, want) {
+				t.Fatalf("%s: got %v, want %v", body, err, want)
+			}
+		}
+	}
+}
+
 type WithExtra struct {
 	Name  string         `json:"name"`
 	Extra map[string]any `json:",embed"`
