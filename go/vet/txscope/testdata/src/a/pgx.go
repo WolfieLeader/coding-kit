@@ -1,0 +1,67 @@
+package a
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type Queue struct{}
+
+func (*Queue) Enqueue(context.Context, string) error { return nil }
+
+// Conn is a WebSocket connection, not a database one.
+type Conn struct{}
+
+func (*Conn) Write(context.Context, []byte) error { return nil }
+
+type Service struct {
+	conn *pgx.Conn
+	q    *Queue
+	ws   *Conn
+}
+
+func (s *Service) BadBeginFunc(ctx context.Context) error {
+	return pgx.BeginFunc(ctx, s.conn, func(tx pgx.Tx) error {
+		_, err := s.conn.Exec(ctx, "UPDATE users SET active = true") // want "uses outer s.conn instead of transaction parameter tx"
+
+		return err
+	})
+}
+
+func (s *Service) BadBeginTxFunc(ctx context.Context) error {
+	return pgx.BeginTxFunc(ctx, s.conn, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		_, err := s.conn.Exec(ctx, "UPDATE users SET active = true") // want "uses outer s.conn instead of transaction parameter tx"
+
+		return err
+	})
+}
+
+// Work that is not a database call runs inside the callback.
+func (s *Service) GoodOtherWork(ctx context.Context, r *http.Request) error {
+	return pgx.BeginTxFunc(ctx, s.conn, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := s.q.Enqueue(ctx, r.URL.Query().Get("job")); err != nil {
+			return err
+		}
+		if err := s.ws.Write(ctx, nil); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE users SET active = true")
+
+		return err
+	})
+}
+
+// A callback that takes the context first still runs on its transaction.
+func InTx(ctx context.Context, conn *pgx.Conn, fn func(ctx context.Context, tx pgx.Tx) error) error {
+	return nil
+}
+
+func (s *Service) BadCtxFirst(ctx context.Context) error {
+	return InTx(ctx, s.conn, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := s.conn.Exec(ctx, "UPDATE users SET active = true") // want "uses outer s.conn instead of transaction parameter tx"
+
+		return err
+	})
+}
