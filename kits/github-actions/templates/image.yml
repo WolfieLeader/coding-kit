@@ -1,9 +1,19 @@
 name: Image
 
-# Copy to .github/workflows/image.yml, next to a Dockerfile from kits/docker/templates.
-# Builds the image and starts it as production runs it: read-only, as its non-root user, with no
-# Linux capabilities. A missing system library or code a build flag refuses fails only when the
-# program starts, so an image that builds can still exit at once.
+# Copy to .github/workflows/image.yml, next to a Dockerfile from kits/docker/templates, with
+# kits/docker/scripts/check-docker.ts copied to scripts/check-docker.ts.
+# Builds the image, then:
+# - fails on each vulnerability the image's own distribution has fixed (osv-scanner, then
+#   check-docker.ts keeps only those a newer base image removes);
+# - starts it as production runs it: read-only, as its non-root user, with no Linux capabilities.
+#   A missing system library or code a build flag refuses fails only when the program starts, so
+#   an image that builds can still exit at once;
+# - sends Schemathesis's generated requests to every operation in its OpenAPI document, and fails
+#   on a server error or a response the document does not allow.
+# On a push to main the publish job pushes that same image to GitHub Container Registry as
+# ghcr.io/<owner>/<repo>:<commit> and signs its build provenance; promote-prod.yml checks that
+# signature before a deploy. Signing works in public repositories on every plan, and in private
+# ones only on GitHub Enterprise Cloud: elsewhere delete the signing step and its check.
 # No paths filter so a required status check never stalls a pull request.
 on:
   pull_request:
@@ -15,12 +25,15 @@ permissions: {}
 
 concurrency:
   group: image-${{ github.ref }}-${{ github.event.pull_request.draft || false }}
-  cancel-in-progress: true
+  # Each commit on main keeps its image, so promote-prod.yml can deploy any of them.
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
-  # The port the program listens on, and a route that answers 200 once it is ready.
+  # The port the program listens on, a route that answers 200 once it is ready, and the route that
+  # serves its OpenAPI document.
   PORT: "3000"
   HEALTH_PATH: /health
+  OPENAPI_PATH: /openapi.json
 
 jobs:
   image:
@@ -35,8 +48,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install pinned CLI tools
+        run: |
+          PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - name: Build the image
         run: docker build --tag app:ci .
+      - name: Fail on vulnerabilities the image's distribution has fixed
+        # kits/docker/README.md says why osv-scanner reads no config and its exit code is dropped.
+        run: |
+          osv-scanner scan image --format=json --config=/dev/stdin --allow-no-lockfiles app:ci </dev/null >"$RUNNER_TEMP/osv.json" || true
+          node scripts/check-docker.ts --vulnerabilities app:ci <"$RUNNER_TEMP/osv.json"
       - name: Start the image as production runs it
         # Add --tmpfs /tmp if the program writes temporary files.
         run: >-
@@ -46,6 +68,63 @@ jobs:
         run: >-
           curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1
           --max-time 2 "http://127.0.0.1:8080$HEALTH_PATH"
+      # Delete this step if the program serves no OpenAPI document. Schemathesis sends real requests
+      # that create, change and delete data, so it runs only against this throwaway container, in
+      # its network. --origin keeps the document's base path and replaces its host.
+      - name: Send generated requests to every API operation (Schemathesis)
+        run: >-
+          docker run --rm --network container:app
+          schemathesis/schemathesis:v4.36.4@sha256:b1974efe09adc29826a6cf7377bc972504c8f138a814706fb43bf86bc737073c
+          run --origin "http://127.0.0.1:$PORT" "http://127.0.0.1:$PORT$OPENAPI_PATH"
       - name: Print the program's output
         if: always() && !cancelled()
         run: docker logs app
+      - name: Save the image for the publish job
+        if: github.event_name == 'push'
+        run: docker save app:ci --output "$RUNNER_TEMP/image.tar"
+      - name: Upload the image
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the registry and signing permissions, and runs no repository code: it pushes the image the
+  # image job tested.
+  publish:
+    name: Publish and sign the image
+    needs: image
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      attestations: write # Required to store the signed build provenance.
+      id-token: write # Required to sign it with a short-lived certificate naming this workflow.
+      packages: write # Required to push the image to GitHub Container Registry.
+    steps:
+      - name: Download the image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/image
+      - name: Push the image
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker load --input "$RUNNER_TEMP/image/image.tar"
+          docker tag app:ci "$image:$GITHUB_SHA"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$image:$GITHUB_SHA"
+          # Ask the registry: with Docker's containerd image store, docker inspect's RepoDigests can
+          # name another repository's digest.
+          digest=$(docker buildx imagetools inspect "$image:$GITHUB_SHA" --format '{{.Manifest.Digest}}')
+          { echo "name=$image"; echo "digest=$digest"; } >> "$GITHUB_OUTPUT"
+      - name: Sign the image's build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}

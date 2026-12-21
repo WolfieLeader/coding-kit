@@ -255,14 +255,14 @@ describe("CI workflow & container guards", () => {
     ).toEqual([]);
   });
 
-  it("verifies kits/github-actions/templates/image.yml honors ARM64 runner, triggers, draft skip, and timeouts", () => {
+  it("verifies kits/github-actions/templates/image.yml honors ARM64 runner, triggers, draft skip, timeouts, and a separate publish job", () => {
     const imageYmlPath = resolve(fileURLToPath(new URL("../../../github-actions/templates/image.yml", import.meta.url)));
     const yaml = readFileSync(imageYmlPath, "utf8");
 
     expect(
       checkWorkflowContract(yaml, {
         expectedTriggers: ["merge_group", "pull_request", "push"],
-        expectedJobs: ["image"],
+        expectedJobs: ["image", "publish"],
         allowedRunners: ["ubuntu-24.04-arm"],
         requireDraftSkip: true,
         requireJobTimeouts: true,

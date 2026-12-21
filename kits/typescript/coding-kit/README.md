@@ -499,7 +499,7 @@ const decodeUser = Schema.decodeUnknownSync(User);
 | Copy | What it does |
 | --- | --- |
 | [`kits/docker/templates/bun.Dockerfile`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/docker/templates/bun.Dockerfile) | Installs with pnpm, builds the executable with the flag, and ships it alone on distroless `cc` as user `65532` |
-| [`kits/github-actions/templates/image.yml`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/github-actions/templates/image.yml) | Builds the image, starts it read-only with no Linux capabilities, and waits for its health route |
+| [`kits/github-actions/templates/image.yml`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/github-actions/templates/image.yml) | Builds the image, fails on vulnerabilities its distribution has fixed, starts it read-only with no Linux capabilities, waits for its health route, and fuzzes its OpenAPI operations; on `main` it pushes the image and signs its build provenance |
 
 For a CPU-bound Effect program, also measure `bun compile --no-aot`: on Bun 1.5.0, Effect programs ran 1.3x to 2x slower compiled ahead of time.
 

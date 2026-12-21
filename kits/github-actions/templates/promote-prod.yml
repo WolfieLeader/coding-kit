@@ -3,6 +3,9 @@ name: Production Readiness Gate
 # Copy to .github/workflows/promote-prod.yml.
 # Fast-forward green-SHA readiness gate (adapt by appending your deploy step at the end):
 # - Verifies a commit SHA already reachable on `main` whose required Verify check succeeded.
+# - Checks that the commit's image, ghcr.io/<owner>/<repo>:<sha> from image.yml, carries build
+#   provenance image.yml signed on `main` from that commit on a GitHub-hosted runner, and hands its
+#   digest to the deploy step as `steps.image.outputs.ref`. Deploy that digest, never the tag.
 # - Protected by a repository variable freeze switch (`PROD_DEPLOY_ENABLED == 'true'`) and a
 #   GitHub `production` environment.
 # - IMPORTANT: In GitHub repository settings for the `production` environment, restrict
@@ -35,6 +38,8 @@ jobs:
     permissions:
       contents: read # Required to check out repository history and verify main ancestry.
       checks: read # Required to confirm the Verify check run succeeded for the target SHA.
+      attestations: read # Required to fetch the image's signed build provenance.
+      packages: read # Required to read the image from GitHub Container Registry.
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,3 +77,19 @@ jobs:
             exit 1
           fi
           echo "Verified green SHA $TARGET_SHA ($total passing Verify run(s)); ready for deployment step." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the image was built and signed by image.yml from this commit on main
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ inputs.sha }}
+        run: |
+          image="ghcr.io/${GH_REPO,,}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          digest=$(docker buildx imagetools inspect "$image:$TARGET_SHA" --format '{{.Manifest.Digest}}')
+          gh attestation verify "oci://$image@$digest" --repo "$GH_REPO" \
+            --signer-workflow "$GH_REPO/.github/workflows/image.yml" \
+            --source-ref refs/heads/main --source-digest "$TARGET_SHA" --deny-self-hosted-runners
+          echo "ref=$image@$digest" >> "$GITHUB_OUTPUT"
+          echo "Verified image $image@$digest." >> "$GITHUB_STEP_SUMMARY"
