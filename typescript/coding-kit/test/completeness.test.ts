@@ -451,4 +451,28 @@ describe("decision texts", () => {
       [],
     );
   });
+
+  // The CLI test proves each rule flags something; this proves each one also has its own RuleTester run with code it
+  // must pass and code it must flag, so a rule that reports everything cannot hide.
+  it("every custom rule has a RuleTester run with valid and invalid cases", () => {
+    const dir = path.resolve(import.meta.dirname, "plugin");
+    const sources = fs
+      .readdirSync(dir)
+      .filter((file) => file.endsWith(".test.ts"))
+      .map((file) => fs.readFileSync(path.join(dir, file), "utf8"))
+      .join("\n");
+    const hasCases = (call: string, key: string): boolean => {
+      const at = call.indexOf(`${key}: [`);
+      return at !== -1 && call.slice(at + key.length + 3).trimStart()[0] !== "]";
+    };
+    const untested = Object.keys(codingKitRules).filter((name) => {
+      const start = sources.indexOf(`.run("${name}"`);
+      if (start === -1) return true;
+      const next = sources.indexOf(".run(", start + 1);
+      const call = sources.slice(start, next === -1 ? undefined : next);
+      return !hasCases(call, "valid") || !hasCases(call, "invalid");
+    });
+
+    expect(untested, "coding-kit rules with no RuleTester run holding both valid and invalid cases").toEqual([]);
+  });
 });

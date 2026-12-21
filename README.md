@@ -198,7 +198,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | 🔏 **Signed releases** | npm Trusted Publishing with provenance ([`publish.yml`](./.github/workflows/publish.yml)); each release tag must sit on `main` and have changelog notes |
 | 📦 **Zero runtime dependencies** | The npm package declares peers only. Nothing extra lands in your tree |
 | ⚖️ **Every rule decided** | 843 upstream Oxlint rules, and every rule of every kit's tools, each on or off with a reason. A test fails when a tool release adds a rule with no decision |
-| 🧪 **Proved on code** | Each kit runs its decided configs over bad and good fixtures in CI, and tests keep the rule counts in these docs true |
+| 🧪 **Proved on code** | Every custom rule has its own tests on code it must flag and code it must pass, and a test fails when one has none. Each kit runs its decided configs over bad and good fixtures |
 | 📌 **Pinned tools** | CLI installers verify SHA-256 checksums, and CI pins every action to a commit |
 | 📚 **Sourced** | [Dated, facts-only research atlases](./atlases/README.md) behind each decision |
 | 🧾 **MIT** | Fork it, vendor it, change it |
