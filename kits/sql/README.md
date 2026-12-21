@@ -106,7 +106,7 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 
 | Rule | Fails on |
 | --- | --- |
-| `write-needs-where` | a query that starts with `UPDATE` or `DELETE` (after any comment lines) and has no `WHERE`. Write `WHERE true` when every row is meant. A `WHERE` inside a subquery or a CTE hides a missing one. The TypeScript kit's `drizzle-write-needs-where` holds the same rule for Drizzle. |
+| `write-needs-where` | a query that starts with `UPDATE` or `DELETE` (after any comments) and has no `WHERE` outside its strings and comments. Write `WHERE true` when every row is meant. A `WHERE` inside a subquery or a CTE hides a missing one. The TypeScript kit's `drizzle-write-needs-where` holds the same rule for Drizzle. |
 
 `go test -run TestSqlcVetTemplate ./kits/sql/` runs the pinned `sqlc` on [testdata/sqlc](testdata/sqlc) and checks which queries it reports.
 

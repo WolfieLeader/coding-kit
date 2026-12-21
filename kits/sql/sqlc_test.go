@@ -16,13 +16,13 @@ func TestSqlcVetTemplate(t *testing.T) {
 	t.Parallel()
 
 	if _, err := exec.LookPath("sqlc"); err != nil {
-		t.Skip("sqlc not on PATH")
+		t.Fatalf("sqlc is not installed (tools/tools.tsv pins it): %v", err)
 	}
 
 	dir := t.TempDir()
 	copyFile(t, "templates/sqlc.yaml", filepath.Join(dir, "sqlc.yaml"))
 	for _, sub := range []string{"migrations", "queries"} {
-		files, err := filepath.Glob(filepath.Join("testdata/sqlc", sub, "*.sql"))
+		files, err := filepath.Glob(filepath.Join("testdata", "sqlc", sub, "*.sql"))
 		if err != nil || len(files) == 0 {
 			t.Fatalf("no fixtures in testdata/sqlc/%s: %v", sub, err)
 		}
@@ -54,7 +54,7 @@ func TestSqlcVetTemplate(t *testing.T) {
 	}
 	slices.Sort(flagged)
 
-	want := []string{"CommentedDelete", "DeactivateAll", "DeleteAll"}
+	want := []string{"BlockCommentDelete", "CommentWhere", "CommentedDelete", "DeactivateAll", "DeleteAll", "InlineCommentWhere", "StringWhere"}
 	if !slices.Equal(flagged, want) {
 		t.Errorf("write-needs-where reported %v, want %v\n%s", flagged, want, out)
 	}

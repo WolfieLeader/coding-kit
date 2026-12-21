@@ -117,6 +117,9 @@ tsTester.run("require-server-input-validation", getRule("require-server-input-va
     '"use server"; export type Result = { ok: boolean };',
     // Not exported: not an action.
     '"use server"; async function helper(id: string) {} export async function save(input: unknown) {}',
+    '"use server"; async function save(input: unknown) {} export { save };',
+    // A re-export from another module is checked in that module.
+    '"use server"; export { save } from "./actions";',
     // No directive: an ordinary module.
     "export async function save(id: string) {}",
     // A directive that is not the first statement is a string.
@@ -163,6 +166,22 @@ tsTester.run("require-server-input-validation", getRule("require-server-input-va
     },
     {
       code: '"use server"; export const save = async function (input: Input) {};',
+      errors: [{ messageId: "typedInput" }],
+    },
+    {
+      code: '"use server"; async function save(id: string) {} export { save };',
+      errors: [{ messageId: "typedInput" }],
+    },
+    {
+      code: '"use server"; const remove = async (id: number) => {}; export { remove as destroy };',
+      errors: [{ messageId: "typedInput" }],
+    },
+    {
+      code: '"use server"; async function save(input: Input) {} export default save;',
+      errors: [{ messageId: "typedInput" }],
+    },
+    {
+      code: '"use server"; export async function save(id: string) {} export { save as alias };',
       errors: [{ messageId: "typedInput" }],
     },
     {

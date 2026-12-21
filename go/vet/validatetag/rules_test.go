@@ -2,9 +2,11 @@ package validatetag
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -22,18 +24,8 @@ import (
 func TestRulesMatchValidator(t *testing.T) {
 	t.Parallel()
 
-	module := validatorPath + "@" + validatorVersion
-	out, err := exec.CommandContext(t.Context(), "go", "mod", "download", "-json", module).Output()
-	if err != nil {
-		t.Fatalf("go mod download %s: %v", module, err)
-	}
-	var dl struct {
-		Dir string `json:"Dir"`
-	}
-	if err := json.Unmarshal(out, &dl); err != nil {
-		t.Fatal(err)
-	}
-	file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dl.Dir, "baked_in.go"), nil, 0)
+	dir := validatorSource(t)
+	file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, "baked_in.go"), nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +44,7 @@ func TestRulesMatchValidator(t *testing.T) {
 		return false
 	})
 	if len(want) < 100 {
-		t.Fatalf("read %d rules from %s: the source layout changed", len(want), dl.Dir)
+		t.Fatalf("read %d rules from %s: the source layout changed", len(want), dir)
 	}
 	for name := range want {
 		if _, ok := rules[name]; !ok {
@@ -66,10 +58,41 @@ func TestRulesMatchValidator(t *testing.T) {
 	}
 
 	mod, err := os.ReadFile("../../validate/go.mod")
+	if errors.Is(err, fs.ErrNotExist) {
+		return // a copy of the module outside the repository
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(mod), validatorPath+" "+validatorVersion+"\n") {
 		t.Errorf("go/validate/go.mod does not require %s %s; move validatorVersion and rules with it", validatorPath, validatorVersion)
 	}
+}
+
+// validatorSource finds validator's source at validatorVersion in the module
+// cache, where testing go/validate puts it, and downloads it only when
+// KIT_ONLINE is set.
+func validatorSource(t *testing.T) string {
+	t.Helper()
+
+	module := validatorPath + "@" + validatorVersion
+	cmd := exec.CommandContext(t.Context(), "go", "mod", "download", "-json", module)
+	if os.Getenv("KIT_ONLINE") == "" {
+		cmd.Env = append(os.Environ(), "GOPROXY=off")
+	}
+	out, err := cmd.Output()
+	if err != nil && os.Getenv("KIT_ONLINE") == "" {
+		t.Skipf("%s is not in the module cache: run go test in go/validate first, or set KIT_ONLINE=1", module)
+	}
+	if err != nil {
+		t.Fatalf("go mod download %s: %v", module, err)
+	}
+	var dl struct {
+		Dir string `json:"Dir"`
+	}
+	if err := json.Unmarshal(out, &dl); err != nil {
+		t.Fatal(err)
+	}
+
+	return dl.Dir
 }

@@ -1,0 +1,52 @@
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+import process from "node:process";
+import { describe, expect, it } from "vitest";
+import { selectSteps } from "./verify.ts";
+
+const root = resolve(import.meta.dirname, "..");
+const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
+
+// Steps every run gets, whatever changed.
+const always = new Set(["gitleaks", "unicode safety"]);
+
+// Files that only the checks every run gets read, or that no check reads:
+// agent harness settings, issue forms, the exported rulesets and the banner.
+const unchecked = new Set([
+  ".agents/skills",
+  ".codex/config.toml",
+  ".github/ISSUE_TEMPLATE/false-positive.yml",
+  ".github/ISSUE_TEMPLATE/rule-gap.yml",
+  ".github/rulesets/main.json",
+  ".github/rulesets/release-tags.json",
+  ".gitignore",
+  ".gitleaksignore",
+  ".mcp.json",
+  "LICENSE",
+  "assets/coding-kit-banner.svg",
+]);
+
+describe("selectSteps", () => {
+  it("runs from the repository root", () => {
+    expect(process.cwd()).toBe(root);
+  });
+
+  // A matcher that names a moved folder runs nothing, and the diff-aware run
+  // before a push then skips that folder's checks without a word.
+  it("gives every tracked file a check of its own", () => {
+    const missed = tracked.filter(
+      (file) => !unchecked.has(file) && selectSteps([file]).every((step) => always.has(step.name)),
+    );
+    expect(missed).toEqual([]);
+  });
+
+  it("lists only tracked files as unchecked", () => {
+    expect([...unchecked].filter((file) => !tracked.includes(file))).toEqual([]);
+  });
+
+  it("runs every check on a full run", () => {
+    const names = selectSteps(undefined).map((step) => step.name);
+    const changed = new Set(tracked.flatMap((file) => selectSteps([file]).map((step) => step.name)));
+    expect(names.filter((name) => !changed.has(name))).toEqual([]);
+  });
+});

@@ -474,7 +474,7 @@ linters:
       - mapliteral
       default-signifies-exhaustive: false
       only-types:
-      - ^github\.com/WolfieLeader/agentic-kit[/.]
+      - ^github\.com/WolfieLeader/coding-kit[/.]
     forbidigo:
       analyze-types: true
       forbid:

@@ -34,7 +34,7 @@ Make `coding-kit` a zero-slop, paved-path enforcement framework and toolkit whos
 | `templates/` | Copy-and-adapt scaffolding (`AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, `verify.ts`, `.githooks/`, feature-map verification, TLA+/property tests, TS helpers, CI workflows) |
 | `skills/`, `.agents/skills`, `agents/` | Curated `agentskills.io` skills (`.agents/skills -> ../skills` for multi-harness discovery) and read-only fresh-context reviewer agents |
 | `scripts/verify.ts`, `scripts/check-skills.ts` | Diff-aware (`pnpm verify`) & full (`pnpm verify --full`) verification and skill security/frontmatter validation |
-| `.githooks/` | `commit-msg` (Conventional Commits, no AI trailers, no `main`) and `pre-push` (private-name scan, verify) |
+| `.githooks/` | `commit-msg` (Conventional Commits, no AI trailers, no `main`) and `pre-push` (each outgoing message again, private-name scan, verify) |
 | `SKILLS.md` | Curated external skills catalog and vetting checklist |
 
 ## Commands

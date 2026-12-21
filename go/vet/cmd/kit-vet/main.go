@@ -13,5 +13,5 @@ import (
 )
 
 func main() {
-	multichecker.Main(analyzers.All()...)
+	multichecker.Main(vet.All()...)
 }

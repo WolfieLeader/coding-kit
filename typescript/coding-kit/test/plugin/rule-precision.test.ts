@@ -486,8 +486,17 @@ tsTester.run("no-real-time-wait-in-tests (Playwright one-shot checks)", getRule(
     // Vue Test Utils' isVisible() is synchronous.
     "expect(wrapper.isVisible()).toBe(true);",
     'expect(await page.title()).toBe("Home");',
+    // A unit test runs no browser: a feature flag's isEnabled() is not Playwright's.
+    'import { expect, test } from "vitest";\ntest("beta", async () => { expect(await flags.isEnabled("beta")).toBe(true); });',
+    'import { expect, test } from "bun:test";\ntest("open", async () => { expect(await gate.isHidden({ timeout: 1 })).toBe(false); });',
+    'vi.mock("./flags");\nexpect(await flags.isEnabled("beta")).toBe(true);',
   ],
   invalid: [
+    {
+      // Playwright tests often import `test` and `expect` from their own fixtures.
+      code: 'import { expect, test } from "./fixtures";\ntest("save", async ({ page }) => { expect(await page.getByRole("button").isEnabled()).toBe(true); });',
+      errors: [{ messageId: "oneShotAssertion", data: { method: "isEnabled", assertion: "toBeEnabled" } }],
+    },
     {
       code: 'if (await page.getByText("Saved").isVisible({ timeout: 5_000 })) done();',
       errors: [{ messageId: "ignoredTimeout", data: { method: "isVisible", assertion: "toBeVisible" } }],

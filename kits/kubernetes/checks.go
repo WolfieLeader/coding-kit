@@ -226,6 +226,7 @@ func serviceAccountToken(objects []*object, pods map[*object]*pod) []Finding {
 			continue
 		}
 
+		//nolint:staticcheck // The API server still runs the pod as serviceAccount when serviceAccountName is empty.
 		account := cmpOr(p.spec.ServiceAccountName, p.spec.DeprecatedServiceAccount, "default")
 		decided := slices.ContainsFunc(objects, func(o *object) bool {
 			_, set := lookup(o.data, "automountServiceAccountToken").(bool)

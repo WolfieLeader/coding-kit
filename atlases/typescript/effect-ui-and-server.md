@@ -126,7 +126,7 @@ A Reference with a default raises no type error when it is missing, so the `Laye
 | Graceful shutdown (Bun) | `server.stop()`, with the same 20 s wait, then `stop(true)` | `@effect/platform-bun/src/BunHttpServer.ts:247-255` |
 | Interruption on client abort | `HttpRouter` routes are interruptible by default (`uninterruptible ?? false`). A raw `HttpServer.serve`/`HttpEffect` app runs uninterruptibly, so a disconnect does not stop it. | `effect/src/http/HttpRouter.ts:203,269-272`; `HttpEffect.ts:47-50` |
 | Proxy headers | `X-Forwarded-*` are ignored unless the transport peer is in `trustedProxies` (`xForwardedHeaders`). | `HttpMiddleware.ts:451-513` |
-| Rate limit | `HttpMiddleware.rateLimit` (since 4.1.8). The caller supplies `key`, and the docs warn to prefix it per rule. | `HttpMiddleware.ts:740-790` |
+| Rate limit | `HttpMiddleware.rateLimit` (first published in 4.2.0; its doc comment says `@since 4.1.8`, a version npm never had). The caller supplies `key`, and the docs warn to prefix it per rule. | `HttpMiddleware.ts:740-790` |
 | CORS | Defaults: `allowedOrigins: []` gives `*`. A predicate, or two or more origins, reflects the request `Origin`. With `credentials: true`, a predicate that accepts everything reflects any origin with credentials. | `HttpMiddleware.ts:591-640` |
 | Cookies | `secure` and `httpOnly` are written only when passed; there are no secure defaults. `HttpApiBuilder.securitySetCookie` defaults both to `true`. | `effect/src/http/Cookies.ts:1062-1067`; effect-stack §4 |
 | Header logging | Span header capture is opt-in. Captured `authorization`, `cookie`, `set-cookie` and `x-api-key` are redacted. | `HttpMiddleware.ts:195-211`; `Headers.ts` |

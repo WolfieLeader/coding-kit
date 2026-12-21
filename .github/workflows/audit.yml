@@ -45,8 +45,8 @@ jobs:
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           govulncheck="$(go env GOPATH)/bin/govulncheck"
-          for dir in . go/validate go/vet; do
-            (cd "$dir" && "$govulncheck" ./...)
+          for mod in $(git ls-files go.mod '*/go.mod' | grep -v testdata/); do
+            (cd "$(dirname "$mod")" && "$govulncheck" ./...)
           done
       - name: Online GitHub Actions audit with zizmor
         run: zizmor --persona=auditor --no-ignores --strict-collection .github

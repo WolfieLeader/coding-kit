@@ -1,13 +1,16 @@
 #!/bin/sh
 set -eu
 
-branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
-case "$branch" in
-main | master)
-	echo "commit-msg: refusing to commit directly on $branch; create a feature branch" >&2
-	exit 1
-	;;
-esac
+# pre-push sets COMMIT_MSG_ONLY to read a message already committed.
+if [ -z "${COMMIT_MSG_ONLY:-}" ]; then
+	branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
+	case "$branch" in
+	main | master)
+		echo "commit-msg: refusing to commit directly on $branch; create a feature branch" >&2
+		exit 1
+		;;
+	esac
+fi
 
 msg_file=$1
 first_line=$(awk '!/^#/ && NF { print; exit }' "$msg_file")

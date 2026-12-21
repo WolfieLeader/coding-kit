@@ -13,9 +13,11 @@ sql:
     rules:
       - write-needs-where
 rules:
-  # A query that starts with UPDATE or DELETE (after any comment lines) and has no WHERE.
-  # A WHERE in a subquery or a CTE hides a missing one. When every row is meant, write WHERE true.
+  # A query that starts with UPDATE or DELETE (after any comments) and has no WHERE outside its
+  # strings and comments. sqlc drops the -- lines above a query and keeps the rest. A WHERE in a
+  # subquery or a CTE hides a missing one. When every row is meant, write WHERE true.
   - name: write-needs-where
     message: "UPDATE or DELETE with no WHERE changes every row: add a WHERE, or write WHERE true when every row is meant"
     rule: |
-      query.sql.matches("(?i)^(\\s*--[^\\n]*\\n)*\\s*(update|delete)\\b") && !query.sql.matches("(?i)\\bwhere\\b")
+      query.sql.matches(r"""(?is)^(?:\s+|--[^\n]*\n|/\*.*?\*/)*(?:update|delete)\b""") &&
+      !query.sql.matches(r"""(?is)^(?:[^'"/-]|'[^']*'|"[^"]*"|--[^\n]*(?:\n|$)|/\*.*?\*/|-[^-'"]|/[^*'"])*?\bwhere\b""")

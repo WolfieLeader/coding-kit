@@ -2,8 +2,9 @@
 // top of encoding/json/v2 and the application's own go-playground/validator.
 //
 // It adds what the two leave out:
-//   - The body is one JSON value, at most MaxBody bytes, sent as
-//     application/json, with no unknown or repeated keys.
+//   - The body is one JSON value other than null, at most MaxBody bytes,
+//     sent as application/json, with no unknown or repeated keys, even
+//     where T has an embed fallback.
 //   - Every field must be present unless it is a pointer or an interface, or
 //     is tagged omitzero or omitempty. Only those nillable fields accept null.
 //     Go cannot tell a missing key from a zero value: without this, a missing
@@ -111,13 +112,16 @@ func Parse[T any](v *validator.Validate, data []byte) (T, error) {
 	if err := json.Unmarshal(data, &out, json.RejectUnknownMembers(true)); err != nil {
 		return zero, decodeError(typ, err)
 	}
+	if path, ok := leftover(reflect.ValueOf(&out).Elem()); ok {
+		return zero, fail(http.StatusBadRequest, path, "unknown_key")
+	}
 	var tree any
 	if err := json.Unmarshal(data, &tree, numberLeaves); err != nil {
 		return zero, decodeError(typ, err)
 	}
 
 	var issues []Issue
-	if tree == nil && !nillable(typ) {
+	if tree == nil {
 		issues = append(issues, Issue{Code: "null"})
 	}
 	presence(typ, tree, "", &issues)
@@ -195,6 +199,7 @@ type field struct {
 	optional bool // may be missing
 	nullable bool // may be null
 	embedded bool // its fields sit in the parent object
+	fallback bool // an embed map or jsontext.Value that holds unknown members
 	fold     bool // matches a key in any case, ignoring _ and - (case:ignore)
 }
 
@@ -242,7 +247,9 @@ func fieldsOf(t reflect.Type) []field {
 			continue
 		}
 		if slices.Contains(options, "embed") {
-			continue // a map or jsontext.Value that takes unknown members, which Parse rejects
+			fields = append(fields, field{index: i, fallback: true})
+
+			continue
 		}
 		if !sf.IsExported() {
 			continue
@@ -277,7 +284,7 @@ func safePath(t reflect.Type, path jsontext.Pointer) string {
 		case opaque(t):
 			return b.String()
 		case t.Kind() == reflect.Struct:
-			member, ok := memberType(t, token)
+			member, ok := memberType(t, token, nil)
 			if !ok {
 				return b.String()
 			}
@@ -313,7 +320,10 @@ func safeIssues(t reflect.Type, issues []Issue) []Issue {
 	return out
 }
 
-func memberType(t reflect.Type, name string) (reflect.Type, bool) {
+// memberType finds the type of t's member name. outer lists the structs that
+// embed t: like encoding/json/v2, it walks into each struct once, so a struct
+// that embeds itself through a pointer ends.
+func memberType(t reflect.Type, name string, outer []reflect.Type) (reflect.Type, bool) {
 	for _, f := range fieldsOf(t) {
 		ft := t.Field(f.index).Type
 		if !f.embedded {
@@ -323,11 +333,10 @@ func memberType(t reflect.Type, name string) (reflect.Type, bool) {
 
 			continue
 		}
-		if ft.Kind() == reflect.Pointer {
-			ft = ft.Elem()
-		}
-		if member, ok := memberType(ft, name); ok {
-			return member, true
+		if inner := deref(ft); inner != t && !slices.Contains(outer, inner) {
+			if member, ok := memberType(inner, name, append(outer, t)); ok {
+				return member, true
+			}
 		}
 	}
 
@@ -355,7 +364,7 @@ func presence(t reflect.Type, v any, path string, out *[]Issue) {
 		presence(t.Elem(), v, path, out)
 	case reflect.Struct:
 		if obj, ok := v.(map[string]any); ok {
-			members(t, obj, path, out)
+			members(t, obj, path, out, nil)
 		}
 	case reflect.Slice, reflect.Array:
 		items, _ := v.([]any)
@@ -380,15 +389,19 @@ func element(t reflect.Type, v any, path string, out *[]Issue) {
 	presence(t, v, path, out)
 }
 
-func members(t reflect.Type, obj map[string]any, path string, out *[]Issue) {
+// members reports t's missing and null members in obj. outer is as for
+// memberType.
+func members(t reflect.Type, obj map[string]any, path string, out *[]Issue, outer []reflect.Type) {
 	for _, f := range fieldsOf(t) {
 		ft := t.Field(f.index).Type
 		if f.embedded {
-			if ft.Kind() == reflect.Pointer {
-				ft = ft.Elem()
+			if inner := deref(ft); inner != t && !slices.Contains(outer, inner) {
+				members(inner, obj, path, out, append(outer, t))
 			}
-			members(ft, obj, path, out)
 
+			continue
+		}
+		if f.fallback {
 			continue
 		}
 		child := path + "/" + pointerToken(f.name)
@@ -406,6 +419,85 @@ func members(t reflect.Type, obj map[string]any, path string, out *[]Issue) {
 			presence(ft, v, child, out)
 		}
 	}
+}
+
+// leftover finds a member that encoding/json/v2 stored in an embed fallback,
+// which it does instead of failing RejectUnknownMembers, and returns the
+// path of the object that held it. A path ends at a map, since the client
+// chose its keys.
+func leftover(v reflect.Value) (string, bool) {
+	if opaque(v.Type()) {
+		return "", false
+	}
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			return leftover(v.Elem())
+		}
+	case reflect.Struct:
+		return memberLeftover(v)
+	case reflect.Slice, reflect.Array:
+		if !nested(v.Type().Elem()) {
+			return "", false
+		}
+		for i := range v.Len() {
+			if path, ok := leftover(v.Index(i)); ok {
+				return "/" + strconv.Itoa(i) + path, true
+			}
+		}
+	case reflect.Map:
+		if !nested(v.Type().Elem()) {
+			return "", false
+		}
+		for iter := v.MapRange(); iter.Next(); {
+			if _, ok := leftover(iter.Value()); ok {
+				return "", true
+			}
+		}
+	default:
+	}
+
+	return "", false
+}
+
+func memberLeftover(v reflect.Value) (string, bool) {
+	for _, f := range fieldsOf(v.Type()) {
+		fv := v.Field(f.index)
+		if f.fallback {
+			if fv = reflect.Indirect(fv); fv.IsValid() && fv.Len() > 0 {
+				return "", true
+			}
+
+			continue
+		}
+		if path, ok := leftover(fv); ok {
+			if !f.embedded {
+				path = "/" + pointerToken(f.name) + path
+			}
+
+			return path, true
+		}
+	}
+
+	return "", false
+}
+
+// nested reports a type whose values can hold a struct, and so a fallback.
+func nested(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Struct, reflect.Slice, reflect.Array, reflect.Map:
+		return true
+	default:
+		return false
+	}
+}
+
+func deref(t reflect.Type) reflect.Type {
+	if t.Kind() == reflect.Pointer {
+		return t.Elem()
+	}
+
+	return t
 }
 
 // member finds f's value in a JSON object as encoding/json/v2 does: by its

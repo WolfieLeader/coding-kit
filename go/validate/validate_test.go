@@ -232,6 +232,65 @@ type WithRaw struct {
 	Rest jsontext.Value `json:",embed"`
 }
 
+type Outer struct {
+	ID int `json:"id"`
+	WithExtra
+}
+
+type FoldExtra struct {
+	Admin bool           `json:"admin,case:ignore"`
+	Extra map[string]any `json:",embed"`
+}
+
+// Twins and Shadow hold a field encoding/json/v2 drops: two of one name at
+// one depth, or a deeper one a shallower field hides. Their members go to
+// the fallback. go vet reports twins only when both tags name them.
+type Twins struct {
+	Name string `json:"name"`
+	RoleA
+	RoleB
+	Extra map[string]any `json:",embed"`
+}
+
+type RoleA struct {
+	Role string `json:",omitzero"`
+}
+
+type RoleB struct {
+	Role string `json:",omitzero"`
+}
+
+type Shadow struct {
+	Role string `json:"role,omitzero"`
+	Deep
+	Rest jsontext.Value `json:",embed"`
+}
+
+type Deep struct {
+	Role string `json:"role,case:ignore,omitzero"`
+}
+
+type PointerExtra struct {
+	Name  string          `json:"name"`
+	Extra *map[string]any `json:",embed"`
+}
+
+type Wrap struct {
+	In WithExtra `json:"in"`
+}
+
+// Loop and Back embed each other through pointers. encoding/json/v2 walks
+// into each struct once.
+type Loop struct {
+	*Back
+	Name string `json:"name"`
+}
+
+type Back struct {
+	*Loop
+	Note string `json:"note,omitzero"`
+}
+
 type Flags struct {
 	Admin bool `json:"admin,case:ignore"`
 }
@@ -256,6 +315,24 @@ func TestShapes(t *testing.T) {
 		{"map fallback", parse[WithExtra](v), `{"name":"a"}`, ""},
 		{"map fallback missing", parse[WithExtra](v), `{}`, "/name required"},
 		{"raw fallback", parse[WithRaw](v), `{"name":"a"}`, ""},
+		{"map fallback unknown", parse[WithExtra](v), `{"name":"a","role":"root"}`, "(body) unknown_key"},
+		{"raw fallback unknown", parse[WithRaw](v), `{"name":"a","role":"root"}`, "(body) unknown_key"},
+		{"listed fallback unknown", parse[[]WithExtra](v), `[{"name":"a","role":"root"}]`, "/0 unknown_key"},
+		{"embedded fallback", parse[Outer](v), `{"id":1,"name":"a"}`, ""},
+		{"embedded fallback unknown", parse[Outer](v), `{"id":1,"name":"a","role":"root"}`, "(body) unknown_key"},
+		{"folded fallback", parse[FoldExtra](v), `{"ADMIN":true}`, ""},
+		{"twin fallback unknown", parse[Twins](v), `{"name":"a","Role":"root"}`, "(body) unknown_key"},
+		{"shadow fallback unknown", parse[Shadow](v), `{"ROLE":"root"}`, "(body) unknown_key"},
+		{"shadow fallback", parse[Shadow](v), `{"role":"a"}`, ""},
+		{"pointer fallback", parse[PointerExtra](v), `{"name":"a"}`, ""},
+		{"pointer fallback unknown", parse[PointerExtra](v), `{"name":"a","role":"root"}`, "(body) unknown_key"},
+		{"nested fallback unknown", parse[Wrap](v), `{"in":{"name":"a","role":"root"}}`, "/in unknown_key"},
+		{"mapped fallback unknown", parse[map[string]WithExtra](v), `{"k":{"name":"a","role":"root"}}`, "(body) unknown_key"},
+		{"embed loop", parse[Loop](v), `{"name":"a","note":"b"}`, ""},
+		{"embed loop missing", parse[Loop](v), `{}`, "/name required"},
+		{"embed loop unknown", parse[Loop](v), `{"name":"a","x":1}`, "(body) unknown_key"},
+		{"null body pointer", parse[*Line](v), `null`, "(body) null"},
+		{"null body interface", parse[any](v), `null`, "(body) null"},
 		{"list", parse[[]Line](v), `[{"sku":"A","qty":1}]`, ""},
 		{"list rules", parse[[]Line](v), `[{"sku":"","qty":0}]`, "/0/sku min=1; /0/qty gte=1"},
 		{"list pointer", parse[*[]Line](v), `[{"sku":"A","qty":0}]`, "/0/qty gte=1"},
