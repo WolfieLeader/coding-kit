@@ -204,7 +204,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  logger.info(`user ${url}`);",
         "  logger.info({ accessToken: url });",
         "  try { helper(); } catch {}",
-        "  useEffect(() => { setFullName(url); }, [url]);",
+        "  useEffect(() => { setFullName(url); });",
         "  void (Pool, pgTable({ n: integer() }), relations, ServiceMap, handle, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp, lookupChain, Html, inlineAction);",
         '  return <div id="fixed-panel" className="transition-all bg-red-500 w-[347px]" style={{ color: "red" }}>{users.length && <img src={url} alt="x" />}<button disabled={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /></div>;',
         "}",

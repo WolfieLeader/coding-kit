@@ -8,7 +8,9 @@ import {
   hasSpreadElement,
   isAstNode,
   unwrapExpression,
+  walkAst,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -35,6 +37,33 @@ const ECHOING_VALIDATORS: ReadonlyMap<string, string> = new Map([
 function isBooleanTrue(raw: AstNode | null | undefined): boolean {
   const node = unwrapExpression(raw);
   return node?.type === "Literal" && node.value === true;
+}
+
+/**
+ * Whether an `onError` handler builds the answer without reading `HTTPException`'s own. `"getResponse" in err` is how
+ * Hono's default handler reads it, and a handler that returns `toResponse(err, c)` leaves that to the function it calls.
+ */
+function answersEveryErrorItself(handler: AstNode, context: RuleContext): boolean {
+  const text = context.sourceCode.getText(handler);
+  if (/\b(?:HTTPException|getResponse)\b/.test(text)) return false;
+  const params = (handler.params ?? []).map((param) => getIdentifierName(param));
+  // With no `c`, only a handler that makes a Response is Hono's: `stream.onError((err) => report(err))` is not.
+  if (params.length < 2) return /\bnew Response\(|\bResponse\.json\(/.test(text);
+  return ![handler.body, ...returnedValues(handler)].some((value) => {
+    const answer = isAstNode(value) ? unwrapExpression(value) : undefined;
+    const args = answer?.type === "CallExpression" ? (answer.arguments ?? []).map((arg) => getIdentifierName(arg)) : [];
+    return params.every((param) => param !== undefined && args.includes(param));
+  });
+}
+
+function returnedValues(fn: AstNode): (AstNode | null | undefined)[] {
+  const values: (AstNode | null | undefined)[] = [];
+  walkAst(isAstNode(fn.body) ? fn.body : undefined, (node) => {
+    if (node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression") return false;
+    if (node.type === "ReturnStatement") values.push(node.argument);
+    return undefined;
+  });
+  return values;
 }
 
 export const honoSecurityAndRpc: RuleModule = {
@@ -132,12 +161,9 @@ export const honoSecurityAndRpc: RuleModule = {
           if (
             handler !== undefined &&
             (handler.type === "ArrowFunctionExpression" || handler.type === "FunctionExpression") &&
-            (handler.params?.length ?? 0) === 2
+            answersEveryErrorItself(handler, context)
           ) {
-            const bodyText = context.sourceCode.getText(handler);
-            if (!/\bHTTPException\b/.test(bodyText)) {
-              context.report({ node: handler, messageId: "onErrorMissingHttpException" });
-            }
+            context.report({ node: handler, messageId: "onErrorMissingHttpException" });
           }
         }
       },

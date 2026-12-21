@@ -104,11 +104,44 @@ function handlerReadsDataParam(handlerArg: AstNode | undefined): boolean {
   return paramName !== undefined;
 }
 
+/** Whether a middleware validates the input: its chain calls `.validator(...)`, or it is imported under a name that says so. */
+function middlewareValidates(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const target = resolveConstExpr(node, context);
+  if (target?.type === "ArrayExpression") {
+    return (target.elements ?? []).some((element) => middlewareValidates(element, context));
+  }
+  const name = getIdentifierName(target);
+  if (name !== undefined) return /valid|schema|parse/i.test(name);
+  let cur = target;
+  while (cur?.type === "CallExpression") {
+    const callee = unwrapExpression(cur.callee);
+    if (callee?.type !== "MemberExpression") return false;
+    if (getMemberPropertyName(callee) === "validator") return true;
+    cur = unwrapExpression(callee.object);
+  }
+  return false;
+}
+
+/** `(d: { id: string }) => d` or `(d) => d as T`: it gives the input a type and checks nothing. */
+function isEmptyValidator(node: AstNode | undefined): boolean {
+  const fn = unwrapExpression(node);
+  if (fn?.type !== "ArrowFunctionExpression" && fn?.type !== "FunctionExpression") return false;
+  const param = fn.params?.[0];
+  const body = isAstNode(fn.body) ? fn.body : undefined;
+  const statements = body?.type === "BlockStatement" ? getBlockStatements(body) : undefined;
+  const returned = statements === undefined ? body : statements.length === 1 ? statements[0]?.argument : undefined;
+  const name = getIdentifierName(param);
+  if (param === undefined || name === undefined || getIdentifierName(unwrapExpression(returned)) !== name) return false;
+  const type = getParamType(param);
+  // Returned as `unknown`, it still has to be parsed in the handler.
+  return returned?.type === "Identifier" ? type !== undefined && !isUntrustedType(type) : true;
+}
+
 /**
- * Walks a fluent chain back to `createServerFn`: whether the chain calls `.validator(...)` (or the
- * removed `.inputValidator(...)`), or undefined when it does not start at `createServerFn`.
+ * Walks a fluent chain back to `createServerFn`: whether the chain, or a middleware in it, validates the
+ * input, or undefined when it does not start at `createServerFn`.
  */
-function serverFnChainValidates(start: AstNode | null | undefined): boolean | undefined {
+function serverFnChainValidates(start: AstNode | null | undefined, context: RuleContext): boolean | undefined {
   let cur = unwrapExpression(start);
   let hasValidator = false;
   for (let depth = 0; depth < 8 && cur?.type === "CallExpression"; depth += 1) {
@@ -117,6 +150,7 @@ function serverFnChainValidates(start: AstNode | null | undefined): boolean | un
     if (innerCallee?.type !== "MemberExpression") return undefined;
     const chainMethod = getMemberPropertyName(innerCallee);
     if (chainMethod === "validator" || chainMethod === "inputValidator") hasValidator = true;
+    if (chainMethod === "middleware" && middlewareValidates(cur.arguments?.[0], context)) hasValidator = true;
     cur = unwrapExpression(innerCallee.object);
   }
   return undefined;
@@ -132,6 +166,8 @@ export const requireServerInputValidation: RuleModule = {
     messages: {
       missingValidator:
         "Server function `createServerFn().handler(...)` reads untrusted input without `.validator(...)`. Validate input with the package's schema before `.handler(...)`.",
+      emptyValidator:
+        "This `.validator(...)` returns its input unchecked, so any client can send any value whatever the type says. Pass the package's schema, or return `schema.parse(input)`.",
       missingActionInput:
         "Astro Action `defineAction(...)` reads its input without `input`. Actions are public endpoints, so Astro passes the raw request to the handler; declare `input` with a schema from `astro/zod` so Astro validates it first.",
       typedInput:
@@ -258,10 +294,15 @@ export const requireServerInputValidation: RuleModule = {
         const callee = unwrapExpression(node.callee);
         if (callee?.type !== "MemberExpression") return;
         const method = getMemberPropertyName(callee);
-        if (method !== "handler" && method !== "inputValidator") return;
+        if (method !== "handler" && method !== "validator" && method !== "inputValidator") return;
 
-        const hasValidator = serverFnChainValidates(callee.object);
+        const hasValidator = serverFnChainValidates(callee.object, context);
         if (hasValidator === undefined) return;
+
+        if (method === "validator") {
+          if (isEmptyValidator(node.arguments?.[0])) context.report({ node, messageId: "emptyValidator" });
+          return;
+        }
 
         if (method === "inputValidator") {
           context.report({ node: callee.property ?? node, messageId: "staleInputValidator" });

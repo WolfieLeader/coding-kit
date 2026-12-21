@@ -290,6 +290,8 @@ export const noModuleState: RuleModule = {
     ],
   },
   create(context) {
+    // A tla-ts model declares its state as top-level `let`s; `tla` checks it and no program runs it.
+    if (context.filename?.endsWith(".tla.ts") === true) return {};
     const options = (context.options?.[0] ?? {}) as NoModuleStateOptions;
     const allowedClasses = new Set<string>([...DEFAULT_ALLOWED_CLASSES, ...(options.allowedClasses ?? [])]);
     const flagClassInstances = options.flagClassInstances !== false;

@@ -192,6 +192,25 @@ function isFetchCallee(context: RuleContext, rawCallee: AstNode | null | undefin
   return false;
 }
 
+const FUNCTIONS = new Set(["ArrowFunctionExpression", "FunctionExpression", "FunctionDeclaration"]);
+
+/**
+ * `fetch(request)` in a Worker's own `fetch(request)` handler passes the visitor's request on to the origin: it already
+ * carries `redirect: "manual"`, and it ends when the visitor leaves.
+ */
+function isWorkerPassthrough(arg: AstNode | undefined, call: AstNode): boolean {
+  let fn = call.parent;
+  while (fn !== null && fn !== undefined && !FUNCTIONS.has(fn.type)) fn = fn.parent;
+  const owner = fn?.parent;
+  const name = getIdentifierName(unwrapExpression(arg));
+  return (
+    name !== undefined &&
+    getIdentifierName(fn?.params?.[0]) === name &&
+    owner?.type === "Property" &&
+    getPropertyName(owner.key, Boolean(owner.computed)) === "fetch"
+  );
+}
+
 export const requireFetchDeadline: RuleModule = {
   meta: {
     type: "problem",
@@ -276,6 +295,7 @@ export const requireFetchDeadline: RuleModule = {
         if (!isFetchCallee(context, node.callee)) return;
         const args = node.arguments ?? [];
         if (args.length === 0) return;
+        if (args.length === 1 && isWorkerPassthrough(args[0], node)) return;
 
         const problem =
           args.length === 1

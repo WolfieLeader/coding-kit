@@ -154,6 +154,22 @@ It fixes both, and the run passes:
 
 Without the check, this call can hang a request forever, or follow a redirect and send the API key to another host. You never see either bug in review.
 
+### What it catches, by stack
+
+One example each, from the 89 custom TypeScript rules and the 24 custom Go analyzers:
+
+| Stack | A bug it stops |
+| --- | --- |
+| [Hono](./kits/typescript/coding-kit/README.md#hono-rules) | `cors({ origin: (o) => o, credentials: true })` lets any site read a signed-in user's answers |
+| [Effect and Effect UI](./kits/typescript/coding-kit/README.md#effect-and-effect-ui-rules) | `Effect.ignore(save)` drops the error with no log |
+| [React](./kits/typescript/coding-kit/README.md#react-rules) | a timer or listener that `useEffect` starts and never stops |
+| [TanStack](./kits/typescript/coding-kit/README.md#tanstack-rules) | a `redirect()` that is built and never thrown, so nobody is redirected |
+| [Next.js and Astro](./kits/typescript/coding-kit/README.md#nextjs-and-astro-rules) | middleware that protects pages by matching their path, which other spellings of the path get around |
+| [Drizzle](./kits/typescript/coding-kit/README.md#drizzle-rules) | `db.delete(users).where(and(undefined))` deletes every row |
+| [Security](./kits/typescript/coding-kit/README.md#security-rules) | `token === expected` leaks the token through timing |
+| [Tests](./kits/typescript/coding-kit/README.md#tests-rules) | a test with no assertion, which can never fail |
+| [Go](./kits/go/analyzers/README.md) | goose migrations that two deploys run at once, because neither takes a lock |
+
 ## Products 📦
 
 | | Product | What you get | Get it |

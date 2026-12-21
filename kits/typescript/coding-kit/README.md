@@ -20,7 +20,7 @@
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules
 - **One root import** — import every config helper directly from `"coding-kit"`; only `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist as tool-resolved subpaths
 - **100% explicit rule coverage** — completeness-tested against 843 decided Oxlint rules (889 total with deferred framework plugins), 160 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
-- **89 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons (including `Buffer.compare`/`.equals`), dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/legacy-v0/column-type/append-only/clock/schema-export traps, raw SQL sinks, DOM HTML sinks (`innerHTML`, `insertAdjacentHTML`, `document.write`) fed a dynamic string, weak crypto, insecure cookies, sensitive output leaks (including raw URLs in logs), homoglyph identifiers, unconditional self-recursion, boolean sort comparators, identical branches, Zod 4.6 `.validate()` (classic + `zod/mini`) & schema naming, Hono v5 security/adapters, Effect HTTP server and Effect UI security (credentialed CORS to any origin, per-request web handlers, Bun idle timeout, raw HTML, unredacted secrets in UI state), WebSocket upgrades without an `Origin` check, uncapped or unpinged `ws` servers and Durable Object socket state lost to hibernation, Astro middleware that authorizes by URL path and `astro.config` CSRF or host checks turned off, Effect v4 stale-v3 APIs, TanStack Start/Router/Query footguns, Next.js Server Actions trusting typed input, route answers swallowed by `catch`, request APIs in `"use cache"`, response-header forwarding and unsafe `next.config` literals, secrets under public env prefixes, React leaked-zero renders, `<img>` CLS dimensions, E2E mocked-API traps, additive import boundaries (`domainPurity`/`coreOnlyImports`/`boundaries`), opt-in CRLF-safe readable spacing, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib/stream decompression, deep-module boundaries, Tailwind design-system rules, and more
+- **89 custom Oxlint AST rules, listed by stack** — each stops a bug, a leak or a security hole that upstream rules miss: [Security](#security-rules), [Hono](#hono-rules), [Effect and Effect UI](#effect-and-effect-ui-rules), [React](#react-rules), [TanStack](#tanstack-rules), [Next.js and Astro](#nextjs-and-astro-rules), [Drizzle](#drizzle-rules), [Zod](#zod-rules), [Tests](#tests-rules) and [core TypeScript](#core-typescript-rules)
 - **2 Opengrep taint rules** — follow request input across functions and files to an outbound request's host (SSRF) or a `node:fs` path (path traversal), which a rule that reads one file cannot see
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })` and `ignorePatterns: [{ files, reason }]`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
 - **One stack, named keys** — say where code runs (`runtime`), how it is written (`style: "plain" | "effect"`), and what it uses (`frontend`, `framework`, `server`, `schema`); the kit bans every second way. A monorepo lists its `packages` by folder in one root config
@@ -46,6 +46,8 @@ Add optional peers only for the tools you use:
 | **Dead code** | `knip` |
 | **Prebuilt zod parsers** | `zod` 4.6.6+ |
 | **Effect** | `effect` 4.2.1+, `@effect/tsgo` |
+
+**Coming from 0.2?** `layers` and `scopes` are gone. Name your stack with `runtime`, `style`, `server` and the other [stack keys](#stack-); the [0.3.0 changelog](./CHANGELOG.md#030) maps each old setting to its new one.
 
 ## Quick Start 🚀
 
@@ -232,97 +234,177 @@ const plugin = effectPluginConfig(stack);
 
 89 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (74 default/scoped + 15 opt-in/helper-driven listed in `OPT_IN_KIT_RULES`):
 
+Each rule is listed once, under the stack it is about. **Scope** says where it runs.
+
+| Stack | Rules |
+| --- | --- |
+| [Security](#security-rules) | 17 |
+| [Core TypeScript](#core-typescript-rules) | 17 |
+| [Services](#services-rules) | 8 |
+| [Hono](#hono-rules) | 2 |
+| [Effect and Effect UI](#effect-and-effect-ui-rules) | 7 |
+| [React](#react-rules) | 6 |
+| [TanStack](#tanstack-rules) | 4 |
+| [Next.js and Astro](#nextjs-and-astro-rules) | 2 |
+| [Drizzle](#drizzle-rules) | 9 |
+| [Zod](#zod-rules) | 2 |
+| [Design system](#design-system-rules) | 5 |
+| [Tests](#tests-rules) | 6 |
+| [Architecture](#architecture-rules) | 4 |
+
+### Security rules
+
+| Rule | Scope | What it enforces |
+| --- | --- | --- |
+| `coding-kit/no-plain-secret-compare` | Always | Require `crypto.timingSafeEqual` for secret, token, and signature comparisons |
+| `coding-kit/safe-redirect` | Always | Refuse unvalidated dynamic redirect targets, `Astro.redirect` and `context.redirect` included |
+| `coding-kit/no-tls-verify-off` | Always | Refuse `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED="0"`, no-op `checkServerIdentity`, and `drizzle-orm/postgres` `ssl: true` or `"require"` (on Node and Bun, also a connection with no `ssl`) |
+| `coding-kit/no-shell-exec` | Always | Refuse `child_process.exec`/`execSync`, `shell: true`, and `sh -c` with a dynamic script, including `Bun.spawn` and Bun Shell (`$`) with `{ raw: dynamic }`; use `execFile`/`spawn` with argv arrays |
+| `coding-kit/no-weak-crypto` | Always | Refuse MD5/SHA-1 hashes (including `Bun.CryptoHasher`, `Bun.MD5`, `Bun.SHA1`), ECB/DES/RC4 ciphers, `createCipher`, static/zero IVs, RSA and DSA keys under 2048 bits, and `minVersion` `TLSv1` or `TLSv1.1` |
+| `coding-kit/bounded-decompress` | Always | Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform guard), and `readMaxBytes` on Connect servers (default ~4 GiB per message) |
+| `coding-kit/safe-file-mode` | Always | Require octal literals (`0o755`, `0o600`) for `node:fs` permission modes, and refuse `chmod` to a world-writable mode |
+| `coding-kit/no-raw-sql-sinks` | Backend (prod) | Refuse dynamic `sql.raw(...)`/`sql.identifier(...)`, raw string `.execute()`, and interpolated SQL |
+| `coding-kit/no-raw-html-sinks` | Browser / React / Effect UI / Astro (prod) | Refuse a dynamic string in a DOM API that parses HTML: `innerHTML`, `outerHTML` and `srcdoc` (also through `setAttribute`), `insertAdjacentHTML`, `document.write`/`writeln`, `createContextualFragment`, `setHTMLUnsafe` and `parseHTMLUnsafe`. Static strings, `textContent` and the Sanitizer API's `setHTML` pass; the one module that renders HTML through DOMPurify lifts it with `override()`, as with `react/no-danger` |
+| `coding-kit/require-secure-cookie-flags` | Backend (prod) | Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers, `setCookie()` calls, Astro's `Astro.cookies.set` / `context.cookies.set` and Effect's `Cookies.makeCookie`/`set`/`setAll` and `HttpServerResponse.setCookie`/`setCookies` (allows CSRF double-submit with `secure: true` + `sameSite`) |
+| `coding-kit/no-sensitive-output` | Backend (prod) | Refuse emitting whole `env`, whole `req`, env secrets, error internals in HTTP responses (including `Bun.serve({ development: true })` without an `error` handler), or credentials |
+| `coding-kit/no-public-env-secret` | Web App (prod) | Refuse reading `NEXT_PUBLIC_*`, `VITE_*` or `PUBLIC_*` variables named like a secret (`SECRET`, `PASSWORD`, `PRIVATE_KEY`, `SERVICE_ROLE`): the bundler inlines them into browser code |
+| `coding-kit/websocket-server-security` | Backend (prod) | Block WebSocket upgrades (`ws`, Bun `server.upgrade`, Hono `upgradeWebSocket`, Workers `WebSocketPair`) in a file that never checks `Origin`, `ws` servers without `maxPayload` (100 MiB default) or a ping heartbeat, and Durable Object sockets kept in `this.*` collections that hibernation empties |
+| `coding-kit/require-server-input-validation` | Backend, TanStack Start, Next.js, Astro (prod) | Validate what clients send to server functions: `.validator(...)` on `createServerFn` reading `data` (and flag the removed pre-1.0 `.inputValidator(...)`), `input` on Astro `defineAction` handlers that read their input, `unknown` or `FormData` parameters on `"use server"` functions (Next.js Server Actions), and `createValidateInterceptor()` on a Connect server whose file sets no `interceptors` and never imports protovalidate |
+| `coding-kit/no-invisible-characters` | Always | Refuse Trojan Source BiDi controls, zero-width chars, and Unicode Tag characters |
+| `coding-kit/no-confusable-identifiers` | Always | Refuse mixed-script Latin/Cyrillic/Greek homoglyph identifiers |
+| `coding-kit/require-route-security-test` | Opt-in (Security) | Require a matching `.security.test.ts` file for every route module under a configured `routesDir` |
+
+### Core TypeScript rules
+
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
 | `coding-kit/no-local-date-string` | Always | Refuse timezone-less date-time literals and ambiguous `Date` parsing |
-| `coding-kit/no-plain-secret-compare` | Always | Require `crypto.timingSafeEqual` for secret, token, and signature comparisons |
 | `coding-kit/no-dynamic-regexp` | Prod only | Refuse runtime-constructed `new RegExp(dynamic)`, and `match`, `matchAll` or `search` on a string with a string from input, while allowing `RegExp.escape()` and static consts |
-| `coding-kit/safe-redirect` | Always | Refuse unvalidated dynamic redirect targets, `Astro.redirect` and `context.redirect` included |
 | `coding-kit/require-catch-binding` | Always | Refuse empty or silently swallowed `catch` blocks |
-| `coding-kit/no-junk-drawer-folders` | Always | Refuse imports from vague `/utils`, `/helpers`, `/common`, `/misc` folders |
 | `coding-kit/no-json-parse-cast` | Always | Refuse `JSON.parse(...) as T` casts without runtime schema validation or narrowing from `unknown` |
-| `coding-kit/disable-needs-reason` | Always | Require `-- <reason>` on every lint disable comment and refuse self-suppression |
-| `coding-kit/no-invisible-characters` | Always | Refuse Trojan Source BiDi controls, zero-width chars, and Unicode Tag characters |
-| `coding-kit/no-case-mismatched-compare` | Always | Refuse comparing `.toLowerCase()` against uppercase literals (or `.toUpperCase()` against lowercase) |
-| `coding-kit/safe-file-mode` | Always | Require octal literals (`0o755`, `0o600`) for `node:fs` permission modes, and refuse `chmod` to a world-writable mode |
-| `coding-kit/no-write-only-collection` | Always | Refuse local arrays, Sets, or Maps that are populated but never read, returned, or passed |
-| `coding-kit/no-constant-lookup` | Always | Refuse `.includes({})`/`.indexOf([])` reference-identity traps and `.length < 0` / `indexOf() >= -1` constant comparisons |
-| `coding-kit/require-fetch-deadline` | Prod only | Require an explicit `signal` on `fetch()` (and `redirect: "error"` or `"manual"` in services), a `signal` on every Upstash `Redis` client (a function at module scope), and `defaultTimeoutMs` on Connect transports |
-| `coding-kit/no-module-state` | Prod only | Refuse mutable module-scope state (`let`, mutable `Map`/`Set`, class instances except in browser-only packages, `globalThis` writes); on `cloudflare-workers`, also Postgres, MySQL and Redis clients made at module scope |
-| `coding-kit/structured-logs` | Prod only | Require structured fields + static messages, and refuse logging raw secrets or `req.headers` |
-| `coding-kit/no-leaked-interval` | Prod only | Require storing/returning or `.unref()`-ing `setInterval()` handles |
-| `coding-kit/no-tls-verify-off` | Always | Refuse `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED="0"`, no-op `checkServerIdentity`, and `drizzle-orm/postgres` `ssl: true` or `"require"` (on Node and Bun, also a connection with no `ssl`) |
-| `coding-kit/no-shell-exec` | Always | Refuse `child_process.exec`/`execSync`, `shell: true`, and `sh -c` with a dynamic script, including `Bun.spawn` and Bun Shell (`$`) with `{ raw: dynamic }`; use `execFile`/`spawn` with argv arrays |
-| `coding-kit/bounded-decompress` | Always | Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform guard), and `readMaxBytes` on Connect servers (default ~4 GiB per message) |
 | `coding-kit/no-type-predicates` | Prod only | Refuse `x is T` / `asserts x is T` type predicates outside boundary dirs; parse with a schema instead |
 | `coding-kit/no-unguarded-throwing-builtin` | Prod only | Require `JSON.parse`, `decodeURIComponent`, `atob`, and `BigInt` inside `try/catch` or `Effect.try*` |
+| `coding-kit/no-module-state` | Prod only | Refuse mutable module-scope state (`let`, mutable `Map`/`Set`, class instances except in browser-only packages, `globalThis` writes); on `cloudflare-workers`, also Postgres, MySQL and Redis clients made at module scope |
+| `coding-kit/no-leaked-interval` | Prod only | Require storing/returning or `.unref()`-ing `setInterval()` handles |
+| `coding-kit/no-case-mismatched-compare` | Always | Refuse comparing `.toLowerCase()` against uppercase literals (or `.toUpperCase()` against lowercase) |
+| `coding-kit/no-write-only-collection` | Always | Refuse local arrays, Sets, or Maps that are populated but never read, returned, or passed |
+| `coding-kit/no-constant-lookup` | Always | Refuse `.includes({})`/`.indexOf([])` reference-identity traps and `.length < 0` / `indexOf() >= -1` constant comparisons |
+| `coding-kit/no-boolean-sort-comparator` | Always | Refuse `.sort()`/`.toSorted()` comparators returning boolean comparisons (`a > b`) |
+| `coding-kit/no-identical-branches` | Always | Refuse `if`/`else` and ternary expressions with identical branches |
+| `coding-kit/no-unconditional-self-recursion` | Always | Refuse functions whose unconditional entry path calls itself with no base case |
+| `coding-kit/disable-needs-reason` | Always | Require `-- <reason>` on every lint disable comment and refuse self-suppression |
+| `coding-kit/prefer-lookup-object` | Opt-in (Style) | Suggest replacing long repetitive literal-mapping `if`/`switch` chains with a `const` lookup table |
+| `coding-kit/require-readable-spacing` | Opt-in (autofix) | Require blank lines after imports and around major declarations while keeping consecutive single-line constants/types grouped (CRLF-safe) |
+
+### Services rules
+
+| Rule | Scope | What it enforces |
+| --- | --- | --- |
+| `coding-kit/require-fetch-deadline` | Prod only | Require an explicit `signal` on `fetch()` (and `redirect: "error"` or `"manual"` in services), a `signal` on every Upstash `Redis` client (a function at module scope), and `defaultTimeoutMs` on Connect transports |
+| `coding-kit/fetch-body-consumed` | Backend (prod) | Require reading or cancelling every awaited `fetch` response body (except `HEAD`) |
+| `coding-kit/structured-logs` | Prod only | Require structured fields + static messages, and refuse logging raw secrets or `req.headers` |
+| `coding-kit/safe-telemetry-keys` | Backend (prod) | Refuse high-cardinality/PII keys (`user_id`, `email`, `request_id`, `url.full`) on metrics and spans |
+| `coding-kit/env-only-in-config` | Backend (prod) | Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` / Workers `c.env.*_SECRET` reads to the config module; with `astro: true` (on under Astro), point to `astro:env`, since Astro writes `import.meta.env` values into the build |
+| `coding-kit/shutdown-handles-sigterm` | Node or Bun + Service (prod) | Require a `SIGTERM` listener whenever a service listens for `SIGINT`, and refuse `Effect.runFork`/`runPromise` of `Layer.launch(...)`: on `SIGTERM` it exits without running the Layer's finalizers, so use `NodeRuntime.runMain`/`BunRuntime.runMain` |
+| `coding-kit/no-blocking-kdf` | Node or Bun + Service (prod) | Refuse `pbkdf2Sync`, `scryptSync`, `argon2Sync`, `@node-rs/argon2` `hashSync`/`verifySync` and `Bun.password.hashSync`/`verifySync` inside functions: with 4 logins at once they stalled the event loop for 34 to 676 ms, and their async forms for under 2 ms |
+| `coding-kit/no-cwd-relative-read` | Node or Bun + Service (prod) | Refuse a relative path in `node:fs`, `fs/promises`, `fs-extra` and `Bun.file` reads, also through `path.join`/`path.resolve` and `const`s: it resolves against the start directory, so the service reads another file when started elsewhere. Start from `import.meta.dirname`, or write `process.cwd()` when the start directory is meant |
+
+### Hono rules
+
+| Rule | Scope | What it enforces |
+| --- | --- | --- |
+| `coding-kit/hono-security-and-rpc` | Backend (prod) | Block `cors()` that sends credentials to any origin (`"*"`, or a function that echoes the origin), `onError` missing `HTTPException`, validators whose default 400 echoes the request (`sValidator`, `vValidator`, `arktypeValidator`, `hono-openapi`'s `validator`) without a hook, and removed Hono v4 adapters |
+| `coding-kit/require-openapi-routes` | Opt-in (Hono OpenAPI) | Require `createRoute()` + `c.req.valid()` + `request.body.required: true` on Hono OpenAPI routes |
+
+### Effect and Effect UI rules
+
+| Rule | Scope | What it enforces |
+| --- | --- | --- |
+| `coding-kit/effect-error-channel` | Always (Effect files) | Enforce `Data.TaggedError`, inline `Effect.try*` catch mappers, bounded concurrency, no `yield*` per list item (queue, polling and first-match loops pass), no rejecting `Effect.promise`, no unrun Effects |
+| `coding-kit/try-holds-only-io` | Always (Effect files) | Keep schema `.parse()` and nested `Effect.run*()` out of `Effect.tryPromise({ try })` |
+| `coding-kit/effect-pipe` | Always (Effect files) | Enforce `.pipe(...)` / `Effect.gen` over nested combinators and auto-fix trivial `.pipe()` |
+| `coding-kit/effect-no-legacy-v3` | Always (Effect files) | Flag `ServiceMap.Service`, `Context.Tag`, `Effect.Tag`, `Cause.failureOption`, and `Effect.catchAll` in Effect v4 |
+| `coding-kit/no-redacted-value` | Opt-in (Effect) | Restrict `Redacted.value()` / `makeEquivalence()` to configured `allowPaths` adapters |
+| `coding-kit/effect-server-security` | Backend (prod) | Block Effect `cors` with `credentials: true` and any origin, `toWebHandler` built inside `fetch` (Layers rebuilt per request), and `BunHttpServer` without `idleTimeout` (Effect sets 0) |
+| `coding-kit/effect-ui-security` | Effect UI (prod) | Block `innerHTML`/`outerHTML`/`srcdoc` through `.prop`/`.props`/`.attr`/`.attrs`, inline `on*` attributes, `h.el("script" \| "style")`, password, token and key fields in `Schema.Struct` that are not `Schema.Redacted`, and `@effect/ui-devtools` Layers outside a development flag or a `*.dev.*` entry |
+
+### React rules
+
+| Rule | Scope | What it enforces |
+| --- | --- | --- |
+| `coding-kit/react-effect-discipline` | React | Require deps & resource cleanups on `useEffect`, refuse loading data in effects |
+| `coding-kit/react-no-leaked-render` | React (prod) | Refuse potentially numeric `{count && <Comp />}` / `{items.length && <Comp />}` expressions that leak `0` into HTML |
+| `coding-kit/no-static-element-id` | React (prod) | Refuse fixed `id="..."` props on DOM elements; use React `useId()`. Link targets (`main`, `section`, headings) keep theirs |
+| `coding-kit/no-pending-disabled` | React (prod) | Refuse binding JSX `disabled` to pending/loading state (preserves keyboard focus) |
+| `coding-kit/no-zoom-lock` | React | Refuse viewport meta tags that disable pinch-to-zoom |
+| `coding-kit/no-dynamic-member-write` | Browser / React (prod) | Refuse computed `obj[key] = val` assignments outside allowlisted DOM modules |
+
+### TanStack rules
+
+| Rule | Scope | What it enforces |
+| --- | --- | --- |
+| `coding-kit/throw-route-answers` | TanStack Start, Next.js (prod) | Catch discarded TanStack `notFound()` / `redirect()` calls, and TanStack or `next/navigation` route answers (`redirect`, `permanentRedirect`, `notFound`, `forbidden`, `unauthorized`) thrown into a `catch` that neither rethrows nor calls `unstable_rethrow` (opt-in `{ requireThrow: true }` enforces `throw` over `return`) |
+| `coding-kit/create-route-property-order` | TanStack Start (prod) | Enforce TanStack Router route option order (`validateSearch` -> `search` -> `loaderDeps` -> `context` -> `beforeLoad` -> `loader` -> `head`) without ESLint |
+| `coding-kit/use-tanstack-query-stable-client` | React (prod) | Refuse `new QueryClient()` inside React component render bodies |
+| `coding-kit/no-tanstack-query-void-query-fn` | React (prod) | Refuse TanStack Query `queryFn` callbacks returning `undefined` |
+
+### Next.js and Astro rules
+
+| Rule | Scope | What it enforces |
+| --- | --- | --- |
+| `coding-kit/nextjs-security` | Next.js (prod) | Refuse `cookies()`, `headers()` or `connection()` inside a `"use cache"` function (only `connection()` under `"use cache: private"`) and `searchParams` read by a cached page, `NextResponse.next({ headers })`, `export const runtime = "edge"`, and in `next.config.*`: `"null"` in `serverActions.allowedOrigins`, inline SVG pass-through with a policy that lets scripts run, and a literal `exposeTestingApiInProductionBuild: true` |
+| `coding-kit/astro-security` | Astro (prod) | Refuse middleware that decides access by matching `url.pathname` (Astro's docs say not to; four advisories bypassed it), `security.checkOrigin: false`, and `security.allowedDomains: [{}]` in `astro.config` |
+
+### Drizzle rules
+
+| Rule | Scope | What it enforces |
+| --- | --- | --- |
+| `coding-kit/drizzle-write-needs-where` | Backend | Require `.where(...)` on Drizzle `update` and `delete` chains, with a condition that cannot be `undefined` |
+| `coding-kit/drizzle-no-outer-db-in-tx` | Backend | Refuse calling outer `db` inside `db.transaction((tx) => ...)` callbacks instead of `tx` |
+| `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates; with `disallowJit` (on in `cloudflare-workers` and `bun-compile`), flag `jit: true` |
+| `coding-kit/drizzle-column-types` | Backend | Refuse `timestamp()` without `withTimezone: true` and the 32-bit and 16-bit `integer()`, `smallint()`, `serial()` and `smallserial()` from `drizzle-orm/pg-core`, which squawk otherwise sees only in the generated SQL |
+| `coding-kit/drizzle-no-legacy-v0-api` | Backend | Flag removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`) |
+| `coding-kit/require-select-columns` | Backend (prod) | Require an explicit literal column object on Drizzle `.select()` / `.selectDistinct()` / `.selectDistinctOn()` |
+| `coding-kit/no-append-only-writes` | Opt-in (Drizzle) | Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables |
+| `coding-kit/database-clock` | Opt-in (Drizzle) | Refuse app `new Date()`, tx-start `now()`, and non-creation `.defaultNow()` on DB writes |
+| `coding-kit/schema-table-exports` | Opt-in (Drizzle) | Restrict DB schema files to exporting Drizzle table/enum/schema/view/relation definitions and types |
+
+### Zod rules
+
+| Rule | Scope | What it enforces |
+| --- | --- | --- |
+| `coding-kit/prefer-zod-validate` | Prod only | Prefer Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success` and flag deprecated Zod v3 helpers; with `disallowCompile` (on in `cloudflare-workers` and `bun-compile`), flag `z.compile()` and `import "zod/compile"` |
+| `coding-kit/zod-schema-name` | Opt-in (Zod) | Enforce `zPascalCase` naming on Zod schema declarations |
+
+### Design system rules
+
+| Rule | Scope | What it enforces |
+| --- | --- | --- |
+| `coding-kit/design-system-footguns` | Web App (prod) | Refuse `transition-all`, `h-screen`/`min-h-screen`, `overflow-x-hidden` (opt-in RTL & z-index) |
+| `coding-kit/require-image-dimensions` | Web App (prod) | Require `width`/`height` or `aspect-*`/`size-*` on `<img>` and forbid `loading="lazy"` + `fetchPriority="high"` |
+| `coding-kit/no-inline-styles` | Opt-in (Design System) | Allow only `--*` CSS custom properties and `style` passthrough in JSX `style` props |
+| `coding-kit/no-raw-colors` | Opt-in (Design System) | Refuse raw Tailwind palette colors and hex/rgb/hsl/oklch values in favor of semantic tokens |
+| `coding-kit/no-arbitrary-values` | Opt-in (Design System) | Refuse arbitrary Tailwind bracket values (`w-[347px]`) while permitting `var(--*)`/`--spacing()` |
+
+### Tests rules
+
+| Rule | Scope | What it enforces |
+| --- | --- | --- |
 | `coding-kit/no-unfailable-test` | Tests only | Require at least one assertion per test and refuse constant or restated assertions |
 | `coding-kit/no-real-time-wait-in-tests` | Tests only | Refuse `setTimeout`, `waitForTimeout`, `Bun.sleep`, Playwright `waitUntil: "networkidle"`, and one-shot Playwright checks (`isVisible({ timeout })`, `expect(await locator.isVisible())`) in tests |
 | `coding-kit/no-leaky-test-globals` | Tests only | Refuse direct `process.env`/`globalThis`/`window` mutation in tests; use `vi.stubEnv`/`vi.stubGlobal`. Playwright's browser callbacks may set page globals |
 | `coding-kit/slow-test-reason` | Tests only | Require a >=10-char reason on `test.slow()` and disallow undocumented `test.setTimeout()` |
-| `coding-kit/env-only-in-config` | Backend (prod) | Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` / Workers `c.env.*_SECRET` reads to the config module; with `astro: true` (on under Astro), point to `astro:env`, since Astro writes `import.meta.env` values into the build |
-| `coding-kit/drizzle-no-outer-db-in-tx` | Backend | Refuse calling outer `db` inside `db.transaction((tx) => ...)` callbacks instead of `tx` |
-| `coding-kit/drizzle-write-needs-where` | Backend | Require `.where(...)` on Drizzle `update` and `delete` chains, with a condition that cannot be `undefined` |
-| `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates; with `disallowJit` (on in `cloudflare-workers` and `bun-compile`), flag `jit: true` |
-| `coding-kit/require-select-columns` | Backend (prod) | Require an explicit literal column object on Drizzle `.select()` / `.selectDistinct()` / `.selectDistinctOn()` |
-| `coding-kit/fetch-body-consumed` | Backend (prod) | Require reading or cancelling every awaited `fetch` response body (except `HEAD`) |
-| `coding-kit/no-raw-sql-sinks` | Backend (prod) | Refuse dynamic `sql.raw(...)`/`sql.identifier(...)`, raw string `.execute()`, and interpolated SQL |
-| `coding-kit/safe-telemetry-keys` | Backend (prod) | Refuse high-cardinality/PII keys (`user_id`, `email`, `request_id`, `url.full`) on metrics and spans |
-| `coding-kit/shutdown-handles-sigterm` | Node or Bun + Service (prod) | Require a `SIGTERM` listener whenever a service listens for `SIGINT`, and refuse `Effect.runFork`/`runPromise` of `Layer.launch(...)`: on `SIGTERM` it exits without running the Layer's finalizers, so use `NodeRuntime.runMain`/`BunRuntime.runMain` |
-| `coding-kit/no-blocking-kdf` | Node or Bun + Service (prod) | Refuse `pbkdf2Sync`, `scryptSync`, `argon2Sync`, `@node-rs/argon2` `hashSync`/`verifySync` and `Bun.password.hashSync`/`verifySync` inside functions: with 4 logins at once they stalled the event loop for 34 to 676 ms, and their async forms for under 2 ms |
-| `coding-kit/no-cwd-relative-read` | Node or Bun + Service (prod) | Refuse a relative path in `node:fs`, `fs/promises`, `fs-extra` and `Bun.file` reads, also through `path.join`/`path.resolve` and `const`s: it resolves against the start directory, so the service reads another file when started elsewhere. Start from `import.meta.dirname`, or write `process.cwd()` when the start directory is meant |
-| `coding-kit/effect-pipe` | Always (Effect files) | Enforce `.pipe(...)` / `Effect.gen` over nested combinators and auto-fix trivial `.pipe()` |
-| `coding-kit/effect-error-channel` | Always (Effect files) | Enforce `Data.TaggedError`, inline `Effect.try*` catch mappers, bounded concurrency, no `yield*` per list item (queue, polling and first-match loops pass), no rejecting `Effect.promise`, no unrun Effects |
-| `coding-kit/try-holds-only-io` | Always (Effect files) | Keep schema `.parse()` and nested `Effect.run*()` out of `Effect.tryPromise({ try })` |
-| `coding-kit/react-effect-discipline` | React | Require deps & resource cleanups on `useEffect`, refuse `fetch` in effects and sync derived-state syncing |
-| `coding-kit/no-zoom-lock` | React | Refuse viewport meta tags that disable pinch-to-zoom |
-| `coding-kit/no-static-element-id` | React (prod) | Refuse fixed `id="..."` props on DOM elements; use React `useId()`. Link targets (`main`, `section`, headings) keep theirs |
-| `coding-kit/no-pending-disabled` | React (prod) | Refuse binding JSX `disabled` to pending/loading state (preserves keyboard focus) |
-| `coding-kit/no-dynamic-member-write` | Browser / React (prod) | Refuse computed `obj[key] = val` assignments outside allowlisted DOM modules |
-| `coding-kit/no-raw-html-sinks` | Browser / React / Effect UI / Astro (prod) | Refuse a dynamic string in a DOM API that parses HTML: `innerHTML`, `outerHTML` and `srcdoc` (also through `setAttribute`), `insertAdjacentHTML`, `document.write`/`writeln`, `createContextualFragment`, `setHTMLUnsafe` and `parseHTMLUnsafe`. Static strings, `textContent` and the Sanitizer API's `setHTML` pass; the one module that renders HTML through DOMPurify lifts it with `override()`, as with `react/no-danger` |
-| `coding-kit/no-confusable-identifiers` | Always | Refuse mixed-script Latin/Cyrillic/Greek homoglyph identifiers |
-| `coding-kit/no-unconditional-self-recursion` | Always | Refuse functions whose unconditional entry path calls itself with no base case |
-| `coding-kit/no-weak-crypto` | Always | Refuse MD5/SHA-1 hashes (including `Bun.CryptoHasher`, `Bun.MD5`, `Bun.SHA1`), ECB/DES/RC4 ciphers, `createCipher`, static/zero IVs, RSA and DSA keys under 2048 bits, and `minVersion` `TLSv1` or `TLSv1.1` |
-| `coding-kit/require-secure-cookie-flags` | Backend (prod) | Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers, `setCookie()` calls, Astro's `Astro.cookies.set` / `context.cookies.set` and Effect's `Cookies.makeCookie`/`set`/`setAll` and `HttpServerResponse.setCookie`/`setCookies` (allows CSRF double-submit with `secure: true` + `sameSite`) |
-| `coding-kit/no-sensitive-output` | Backend (prod) | Refuse emitting whole `env`, whole `req`, env secrets, error internals in HTTP responses (including `Bun.serve({ development: true })` without an `error` handler), or credentials |
-| `coding-kit/use-tanstack-query-stable-client` | React (prod) | Refuse `new QueryClient()` inside React component render bodies |
-| `coding-kit/no-tanstack-query-void-query-fn` | React (prod) | Refuse TanStack Query `queryFn` callbacks returning `undefined` |
-| `coding-kit/react-no-leaked-render` | React (prod) | Refuse potentially numeric `{count && <Comp />}` / `{items.length && <Comp />}` expressions that leak `0` into HTML |
-| `coding-kit/throw-route-answers` | TanStack Start, Next.js (prod) | Catch discarded TanStack `notFound()` / `redirect()` calls, and TanStack or `next/navigation` route answers (`redirect`, `permanentRedirect`, `notFound`, `forbidden`, `unauthorized`) thrown into a `catch` that neither rethrows nor calls `unstable_rethrow` (opt-in `{ requireThrow: true }` enforces `throw` over `return`) |
-| `coding-kit/create-route-property-order` | TanStack Start (prod) | Enforce TanStack Router route option order (`validateSearch` -> `search` -> `loaderDeps` -> `context` -> `beforeLoad` -> `loader` -> `head`) without ESLint |
-| `coding-kit/require-server-input-validation` | Backend, TanStack Start, Next.js, Astro (prod) | Validate what clients send to server functions: `.validator(...)` on `createServerFn` reading `data` (and flag the removed pre-1.0 `.inputValidator(...)`), `input` on Astro `defineAction` handlers that read their input, `unknown` or `FormData` parameters on `"use server"` functions (Next.js Server Actions), and `createValidateInterceptor()` on a Connect server whose file sets no `interceptors` and never imports protovalidate |
-| `coding-kit/nextjs-security` | Next.js (prod) | Refuse `cookies()`, `headers()` or `connection()` inside a `"use cache"` function (only `connection()` under `"use cache: private"`) and `searchParams` read by a cached page, `NextResponse.next({ headers })`, `export const runtime = "edge"`, and in `next.config.*`: `"null"` in `serverActions.allowedOrigins`, inline SVG pass-through with a policy that lets scripts run, and a literal `exposeTestingApiInProductionBuild: true` |
-| `coding-kit/astro-security` | Astro (prod) | Refuse middleware that decides access by matching `url.pathname` (Astro's docs say not to; four advisories bypassed it), `security.checkOrigin: false`, and `security.allowedDomains: [{}]` in `astro.config` |
-| `coding-kit/design-system-footguns` | Web App (prod) | Refuse `transition-all`, `h-screen`/`min-h-screen`, `overflow-x-hidden` (opt-in RTL & z-index) |
-| `coding-kit/require-image-dimensions` | Web App (prod) | Require `width`/`height` or `aspect-*`/`size-*` on `<img>` and forbid `loading="lazy"` + `fetchPriority="high"` |
-| `coding-kit/no-public-env-secret` | Web App (prod) | Refuse reading `NEXT_PUBLIC_*`, `VITE_*` or `PUBLIC_*` variables named like a secret (`SECRET`, `PASSWORD`, `PRIVATE_KEY`, `SERVICE_ROLE`): the bundler inlines them into browser code |
-| `coding-kit/require-readable-spacing` | Opt-in (autofix) | Require blank lines after imports and around major declarations while keeping consecutive single-line constants/types grouped (CRLF-safe) |
-| `coding-kit/no-restricted-import-names` | Auto (via the stack) | Ban some of a module's exports (`forwardRef` and `createElement` from `react`, Effect's `Schema` under `schema: "zod"`) where they are read: a named import or re-export, or a member of a namespace or default import, `import()` or `require()`. Oxlint's `importNames` would also reject every `import * as React from "react"` |
-| `coding-kit/import-boundaries` | Auto (via helpers) | Enforce additive import restrictions from `domainPurity()`, `coreOnlyImports()`, and `boundaries()` without clobbering `eslint/no-restricted-imports` |
-| `coding-kit/no-boolean-sort-comparator` | Always | Refuse `.sort()`/`.toSorted()` comparators returning boolean comparisons (`a > b`) |
-| `coding-kit/no-identical-branches` | Always | Refuse `if`/`else` and ternary expressions with identical branches |
-| `coding-kit/prefer-zod-validate` | Prod only | Prefer Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success` and flag deprecated Zod v3 helpers; with `disallowCompile` (on in `cloudflare-workers` and `bun-compile`), flag `z.compile()` and `import "zod/compile"` |
 | `coding-kit/no-mocked-api-in-journeys` | Tests only (E2E) | Refuse `page.route()`/`context.route()` answering first-party API endpoints with an invented success in E2E journey tests; injected faults and changed copies of a real answer pass |
-| `coding-kit/drizzle-no-legacy-v0-api` | Backend | Flag removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`) |
-| `coding-kit/drizzle-column-types` | Backend | Refuse `timestamp()` without `withTimezone: true` and the 32-bit and 16-bit `integer()`, `smallint()`, `serial()` and `smallserial()` from `drizzle-orm/pg-core`, which squawk otherwise sees only in the generated SQL |
-| `coding-kit/hono-security-and-rpc` | Backend (prod) | Block `cors()` that sends credentials to any origin (`"*"`, or a function that echoes the origin), `onError` missing `HTTPException`, validators whose default 400 echoes the request (`sValidator`, `vValidator`, `arktypeValidator`, `hono-openapi`'s `validator`) without a hook, and removed Hono v4 adapters |
-| `coding-kit/effect-server-security` | Backend (prod) | Block Effect `cors` with `credentials: true` and any origin, `toWebHandler` built inside `fetch` (Layers rebuilt per request), and `BunHttpServer` without `idleTimeout` (Effect sets 0) |
-| `coding-kit/websocket-server-security` | Backend (prod) | Block WebSocket upgrades (`ws`, Bun `server.upgrade`, Hono `upgradeWebSocket`, Workers `WebSocketPair`) in a file that never checks `Origin`, `ws` servers without `maxPayload` (100 MiB default) or a ping heartbeat, and Durable Object sockets kept in `this.*` collections that hibernation empties |
-| `coding-kit/effect-ui-security` | Effect UI (prod) | Block `innerHTML`/`outerHTML`/`srcdoc` through `.prop`/`.props`/`.attr`/`.attrs`, inline `on*` attributes, `h.el("script" \| "style")`, password, token and key fields in `Schema.Struct` that are not `Schema.Redacted`, and `@effect/ui-devtools` Layers outside a development flag or a `*.dev.*` entry |
-| `coding-kit/effect-no-legacy-v3` | Always (Effect files) | Flag `ServiceMap.Service`, `Context.Tag`, `Effect.Tag`, `Cause.failureOption`, and `Effect.catchAll` in Effect v4 |
-| `coding-kit/no-redacted-value` | Opt-in (Effect) | Restrict `Redacted.value()` / `makeEquivalence()` to configured `allowPaths` adapters |
-| `coding-kit/no-append-only-writes` | Opt-in (Drizzle) | Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables |
-| `coding-kit/database-clock` | Opt-in (Drizzle) | Refuse app `new Date()`, tx-start `now()`, and non-creation `.defaultNow()` on DB writes |
-| `coding-kit/schema-table-exports` | Opt-in (Drizzle) | Restrict DB schema files to exporting Drizzle table/enum/schema/view/relation definitions and types |
-| `coding-kit/deep-module-boundaries` | Opt-in (Architecture) | Import modules only through root entry files; block cross-module test fixtures and `export *` internals |
 | `coding-kit/no-style-assertions` | Opt-in (UI Tests) | Refuse asserting Tailwind classes or CSS rules in UI tests |
-| `coding-kit/no-inline-styles` | Opt-in (Design System) | Allow only `--*` CSS custom properties and `style` passthrough in JSX `style` props |
-| `coding-kit/no-raw-colors` | Opt-in (Design System) | Refuse raw Tailwind palette colors and hex/rgb/hsl/oklch values in favor of semantic tokens |
-| `coding-kit/no-arbitrary-values` | Opt-in (Design System) | Refuse arbitrary Tailwind bracket values (`w-[347px]`) while permitting `var(--*)`/`--spacing()` |
-| `coding-kit/require-openapi-routes` | Opt-in (Hono OpenAPI) | Require `createRoute()` + `c.req.valid()` + `request.body.required: true` on Hono OpenAPI routes |
-| `coding-kit/zod-schema-name` | Opt-in (Zod) | Enforce `zPascalCase` naming on Zod schema declarations |
-| `coding-kit/prefer-lookup-object` | Opt-in (Style) | Suggest replacing long repetitive literal-mapping `if`/`switch` chains with a `const` lookup table |
-| `coding-kit/require-route-security-test` | Opt-in (Security) | Require a matching `.security.test.ts` file for every route module under a configured `routesDir` |
+
+### Architecture rules
+
+| Rule | Scope | What it enforces |
+| --- | --- | --- |
+| `coding-kit/import-boundaries` | Auto (via helpers) | Enforce additive import restrictions from `domainPurity()`, `coreOnlyImports()`, and `boundaries()` without clobbering `eslint/no-restricted-imports` |
+| `coding-kit/no-restricted-import-names` | Auto (via the stack) | Ban some of a module's exports (`forwardRef` and `createElement` from `react`, Effect's `Schema` under `schema: "zod"`) where they are read: a named import or re-export, or a member of a namespace or default import, `import()` or `require()`. Oxlint's `importNames` would also reject every `import * as React from "react"` |
+| `coding-kit/deep-module-boundaries` | Opt-in (Architecture) | Import modules only through root entry files; block cross-module test fixtures and `export *` internals |
+| `coding-kit/no-junk-drawer-folders` | Always | Refuse imports from vague `/utils`, `/helpers`, `/common`, `/misc` folders |
 
 Opt-in architectural boundary helpers exported from `"coding-kit"`:
 

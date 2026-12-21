@@ -5,8 +5,11 @@ import {
   getStringValue,
   isAstNode,
   isTransparentWrapper,
+  resolveConstExpr,
+  resolveStaticBoolean,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -38,31 +41,45 @@ function hasExplicitLiteralColumns(node: AstNode | undefined): boolean {
   return props.length > 0 && props.every((prop) => prop.type === "Property");
 }
 
-function isChainedWithFrom(node: AstNode): boolean {
+const JOINS = new Set(["leftJoin", "innerJoin", "rightJoin", "fullJoin", "crossJoin"]);
+
+/** The tables a `.select()` reads, from `.from(t)` and the joins after it, or undefined when it has no `.from()`. */
+function selectSources(node: AstNode): readonly AstNode[] | undefined {
+  const sources: AstNode[] = [];
+  let hasFrom = false;
   let prev: AstNode = node;
   let current: AstNode | null | undefined = node.parent;
   while (current !== null && current !== undefined) {
-    if (isTransparentWrapper(current)) {
-      prev = current;
-      current = current.parent;
-      continue;
-    }
-    if (current.type === "MemberExpression" && current.object === prev) {
-      if (getMemberPropertyName(current) === "from") {
-        return true;
-      }
-      prev = current;
-      current = current.parent;
-      continue;
-    }
     if (current.type === "CallExpression" && current.callee === prev) {
-      prev = current;
-      current = current.parent;
-      continue;
+      const method = getMemberPropertyName(unwrapExpression(current.callee));
+      const source = current.arguments?.[0];
+      if (method === "from") hasFrom = true;
+      if (source !== undefined && (method === "from" || JOINS.has(method ?? ""))) sources.push(source);
+    } else if (!isTransparentWrapper(current) && !(current.type === "MemberExpression" && current.object === prev)) {
+      break;
     }
-    break;
+    prev = current;
+    current = current.parent;
   }
-  return false;
+  return hasFrom ? sources : undefined;
+}
+
+/** A subquery or CTE, `query.as("sq")` or `db.$with("sq").as(query)`: its own `.select()` names the columns. */
+function isSubquery(source: AstNode, context: RuleContext): boolean {
+  const target = resolveConstExpr(source, context);
+  const callee = target?.type === "CallExpression" ? unwrapExpression(target.callee) : undefined;
+  return callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "as";
+}
+
+/** `{ u: users }` over `.from(users)` selects every column of the table. */
+function namesWholeTable(fields: AstNode | undefined, sources: readonly AstNode[], context: RuleContext): boolean {
+  const tables = new Set(
+    sources.filter((source) => !isSubquery(source, context)).map((source) => getIdentifierName(source)),
+  );
+  return (unwrapExpression(fields)?.properties ?? []).some((prop) => {
+    const name = isAstNode(prop.value) ? getIdentifierName(unwrapExpression(prop.value)) : undefined;
+    return name !== undefined && tables.has(name);
+  });
 }
 
 const DRIZZLE_WRITE_METHODS = new Set(["insert", "update", "delete"]);
@@ -91,13 +108,7 @@ function isChainedFromWriteMethod(node: AstNode): { readonly fromWrite: boolean;
 }
 
 function reportMissingOrHiddenColumns(
-  context: {
-    readonly report: (descriptor: {
-      readonly node: AstNode;
-      readonly messageId: string;
-      readonly data: Record<string, string>;
-    }) => void;
-  },
+  context: RuleContext,
   node: AstNode,
   fields: AstNode | undefined,
   name: string,
@@ -107,6 +118,37 @@ function reportMissingOrHiddenColumns(
   } else if (!hasExplicitLiteralColumns(fields)) {
     context.report({ node: fields, messageId: "columnsHidden", data: { name } });
   }
+}
+
+/** `db.query.users.findMany({ columns })`. */
+function checkRelationalFind(context: RuleContext, node: AstNode, name: string, usesDrizzle: boolean): void {
+  const tableMember = unwrapExpression(unwrapExpression(node.callee)?.object);
+  if (tableMember?.type !== "MemberExpression") return;
+  const queryMember = unwrapExpression(tableMember.object);
+  if (queryMember?.type !== "MemberExpression" || getMemberPropertyName(queryMember) !== "query") return;
+  if (!usesDrizzle && !isDrizzleReceiver(queryMember.object)) return;
+
+  const opts = unwrapExpression(node.arguments?.[0]);
+  const value = opts?.type === "ObjectExpression" ? getObjectProperty(opts, "columns")?.value : undefined;
+  const columns = isAstNode(value) ? value : undefined;
+  const picks = (unwrapExpression(columns)?.properties ?? []).map((prop) => prop.value);
+  // `{ password: false }` alone returns every other column, new ones included.
+  if (picks.length > 0 && picks.every((pick) => isAstNode(pick) && resolveStaticBoolean(pick, context) === false)) {
+    context.report({ node: columns ?? node, messageId: "columnsHidden", data: { name } });
+    return;
+  }
+  reportMissingOrHiddenColumns(context, node, columns, name);
+}
+
+function checkSelect(context: RuleContext, node: AstNode, fields: AstNode | undefined, name: string): void {
+  const sources = selectSources(node);
+  if (sources === undefined) return;
+  if (fields === undefined && sources.every((source) => isSubquery(source, context))) return;
+  if (fields !== undefined && namesWholeTable(fields, sources, context)) {
+    context.report({ node: fields, messageId: "columnsHidden", data: { name } });
+    return;
+  }
+  reportMissingOrHiddenColumns(context, node, fields, name);
 }
 
 export const requireSelectColumns: RuleModule = {
@@ -120,7 +162,7 @@ export const requireSelectColumns: RuleModule = {
       selectStar:
         "`.{{name}}()` without a column object runs `SELECT *` / `RETURNING *` and can leak sensitive columns. Pass an explicit literal object naming each column, e.g. `.{{name}}({ id: users.id })`.",
       columnsHidden:
-        "Pass `.{{name}}()` a non-empty literal object with no spreads or helpers like `getTableColumns()` so every returned column is explicit at the call site.",
+        "Pass `.{{name}}()` a non-empty literal object of columns, with no spreads, whole tables, `false`-only picks or helpers like `getTableColumns()`, so every returned column is explicit at the call site.",
     },
     schema: [],
   },
@@ -141,17 +183,7 @@ export const requireSelectColumns: RuleModule = {
         if (name === undefined) return;
 
         if (RELATIONAL_FIND_METHODS.has(name)) {
-          const tableMember = unwrapExpression(callee.object);
-          if (tableMember?.type !== "MemberExpression") return;
-          const queryMember = unwrapExpression(tableMember.object);
-          if (queryMember?.type !== "MemberExpression" || getMemberPropertyName(queryMember) !== "query") {
-            return;
-          }
-          if (!usesDrizzle && !isDrizzleReceiver(queryMember.object)) return;
-          const opts = unwrapExpression(node.arguments?.[0]);
-          const columnsProp = opts?.type === "ObjectExpression" ? getObjectProperty(opts, "columns") : undefined;
-          const columnsVal = columnsProp !== undefined && isAstNode(columnsProp.value) ? columnsProp.value : undefined;
-          reportMissingOrHiddenColumns(context, node, columnsVal, name);
+          checkRelationalFind(context, node, name, usesDrizzle);
           return;
         }
 
@@ -163,9 +195,8 @@ export const requireSelectColumns: RuleModule = {
         }
 
         const argIndex = SELECT_COLUMNS_ARG_INDEX.get(name);
-        if (argIndex === undefined || !isChainedWithFrom(node)) return;
-        if (!usesDrizzle && !isDrizzleReceiver(callee.object)) return;
-        reportMissingOrHiddenColumns(context, node, node.arguments?.[argIndex], name);
+        if (argIndex === undefined || (!usesDrizzle && !isDrizzleReceiver(callee.object))) return;
+        checkSelect(context, node, node.arguments?.[argIndex], name);
       },
     };
   },
