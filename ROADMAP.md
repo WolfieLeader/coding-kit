@@ -25,7 +25,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | **Docker** | `hadolint` (+ ShellCheck), BuildKit, Compose Spec | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates. | [docker](atlases/docker/README.md) |
 | **Kubernetes** | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter`, Pod Security Admission | Decided checks, Pod Security restricted, Helm values & drain test templates. | [kubernetes](atlases/kubernetes/README.md) |
 | **Terraform** | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets. | [terraform](atlases/terraform/README.md) |
-| **Agent settings & Tools** | [`kits/repo/claude/settings.json`](kits/repo/claude/settings.json), `kits/repo/tools/tools.tsv` | Claude Code permission rules (secret reads denied, destructive git and deploy commands ask first, attribution off); checksum-verified macOS & Ubuntu CLI installers (`rg`, `fd`, `jq`, `yq`, `ast-grep`, `gh`, `gitleaks`, `osv-scanner`, `typos`, `lychee`, `rumdl`, `scc`, `shellcheck`, `shfmt`). | [cli-tools](atlases/cli-tools/README.md) |
+| **Agent settings & Tools** | [`kits/repo/claude/settings.json`](kits/repo/claude/settings.json), `kits/repo/tools/tools.tsv` | Claude Code permission rules (secret reads denied, destructive git and deploy commands ask first, attribution off); checksum-verified macOS & Ubuntu CLI installers (`rg`, `fd`, `jq`, `yq`, `ast-grep`, `gh`, `betterleaks`, `osv-scanner`, `typos`, `lychee`, `rumdl`, `scc`, `shellcheck`, `shfmt`). | [cli-tools](atlases/cli-tools/README.md) |
 | **SDLC Templates, Skills & Reviewers** | `agentskills.io` spec, `SkillSpector` | Copyable lean `AGENTS.md`, diff-aware `.github/scripts/verify.ts`, `.githooks/`, feature-map verification CLI starter, TLA+ & property-test starters, tested TS runtime helpers, curated skills, fresh-context reviewer agents. | [agent-sdlc](atlases/agent-sdlc/README.md), [skills](atlases/skills/README.md) |
 
 ## TypeScript & HTML/CSS toolchain picks
@@ -57,7 +57,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | Retire the `agent-guard` hook for tested Claude Code permission rules (`kits/repo/claude/settings.json`) | done |
 | SQL, Docker, Kubernetes, Terraform, GitHub Actions rule decisions & fixtures | done |
 | Foundation & repo-owned `.github/scripts/verify.ts` + `.githooks/` | done |
-| [`kits/typescript/coding-kit`](kits/typescript/coding-kit/README.md) npm package (composable TS + HTML/CSS configs + 88 custom Oxlint rules) | done |
+| [`kits/typescript/coding-kit`](kits/typescript/coding-kit/README.md) npm package (composable TS + HTML/CSS configs + 89 custom Oxlint rules) | done |
 | Bun 1.5 runtime: `bun` and `bun-compile` runtimes and `tsconfig/bun.json`; `bun compile` rules and prebuilt zod parsers ([atlas](atlases/bun/README.md)) | in progress |
 | Retire `kits/cmd/kit`, isolate the Go analyzers module, decouple infra kits | done |
 | Copyable SDLC templates in each kit ([`kits/repo/`](kits/repo/README.md), [`kits/typescript/templates/`](kits/typescript/templates/README.md)), the [`coding-kit` skill](skills/coding-kit/SKILL.md) with [recommended external skills](SKILLS.md), fresh-context [`agents/`](agents/README.md) + consumer proof | done |

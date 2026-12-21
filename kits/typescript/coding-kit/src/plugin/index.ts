@@ -46,6 +46,7 @@ import { noPendingDisabled } from "./rules/no-pending-disabled.ts";
 import { noPlainSecretCompare } from "./rules/no-plain-secret-compare.ts";
 import { noPublicEnvSecret } from "./rules/no-public-env-secret.ts";
 import { noRawColors } from "./rules/no-raw-colors.ts";
+import { noRawHtmlSinks } from "./rules/no-raw-html-sinks.ts";
 import { noRawSqlSinks } from "./rules/no-raw-sql-sinks.ts";
 import { noRealTimeWaitInTests } from "./rules/no-real-time-wait-in-tests.ts";
 import { noRedactedValue } from "./rules/no-redacted-value.ts";
@@ -134,6 +135,7 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "no-static-element-id": noStaticElementId,
   "no-pending-disabled": noPendingDisabled,
   "no-dynamic-member-write": noDynamicMemberWrite,
+  "no-raw-html-sinks": noRawHtmlSinks,
   "disable-needs-reason": disableNeedsReason,
   "no-invisible-characters": noInvisibleCharacters,
   "no-case-mismatched-compare": noCaseMismatchedCompare,

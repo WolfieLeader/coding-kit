@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs the tools on macOS: Homebrew formulae from Brewfile, plus direct
-# checksum-verified releases for tools not in Homebrew core (squawk) and for
+# checksum-verified releases for tools not in Homebrew core (squawk, opengrep) and for
 # the Terraform kit's tools, which its checks run at the exact releases it pins.
 #
 #   sh kits/repo/tools/macos.sh                      installs direct binaries into $HOME/.local/bin
@@ -52,12 +52,14 @@ direct() {
 }
 
 squawk=https://github.com/sbdchd/squawk/releases/download/v2.75.0
+opengrep=https://github.com/opengrep/opengrep/releases/download/v2.2.0
 terraform=https://releases.hashicorp.com/terraform/1.17.3
 tofu=https://github.com/opentofu/opentofu/releases/download/v1.13.12
 linters=https://github.com/terraform-linters
 
 if [ "$arch" = arm64 ]; then
 	direct squawk v2.75.0 "$squawk/squawk-darwin-arm64" 7bf59e81ba20e523cf31bfad4cb2664fec300456bf9014b35cba6d49e5d5c5aa ""
+	direct opengrep v2.2.0 "$opengrep/opengrep_osx_arm64" d7883ca87e3f6370cf3c86719ac478c688bbc91a6a959b52ed513b4e55f26618 ""
 	direct terraform 1.17.3 "$terraform/terraform_1.17.3_darwin_arm64.zip" 1ec818694f4905a016f34daf131ea6e8a058d1c8fb031eca3b63a19d1f22d184 terraform
 	direct opentofu 1.13.12 "$tofu/tofu_1.13.12_darwin_arm64.tar.gz" 12f61c1179823f2026f62c98c47bbb1a877e6a0b31a895adb864ede393dab655 tofu
 	direct tflint 0.66.0 "$linters/tflint/releases/download/v0.66.0/tflint_darwin_arm64.zip" 859b26af07ead7e65cee7eec9d050b2e2571dc28395b7a39191cae088cd67803 tflint
@@ -66,6 +68,7 @@ if [ "$arch" = arm64 ]; then
 	direct tflint-ruleset-azurerm 0.33.0 "$linters/tflint-ruleset-azurerm/releases/download/v0.33.0/tflint-ruleset-azurerm_darwin_arm64.zip" af434684e202bdac741bff19425417b2848f807624be130877a0e3fe7a1ed531 tflint-ruleset-azurerm
 else
 	direct squawk v2.75.0 "$squawk/squawk-darwin-x64" d688d4940b29f08a138ffe5a133e781593d790c2b5f8f301865ddbcc4c90fc2f ""
+	direct opengrep v2.2.0 "$opengrep/opengrep_osx_x86" 764387bef0eab6ce0ce211c4e7c515530a772c1bd08c28e6863963bbe77035fc ""
 	direct terraform 1.17.3 "$terraform/terraform_1.17.3_darwin_amd64.zip" f5dc415ff9368b0856f3c97c90191bf4715f9f9cfcbd6e9c9926515cd1f9f2c4 terraform
 	direct opentofu 1.13.12 "$tofu/tofu_1.13.12_darwin_amd64.tar.gz" b6c95b9491f2c724a9a74c654e71a627a3a81a347543733f47bc2c9bce7e51ac tofu
 	direct tflint 0.66.0 "$linters/tflint/releases/download/v0.66.0/tflint_darwin_amd64.zip" e2d98b60adb2602a252ee9efb036e237edf13c8fda91f4d513d3357e1a01a889 tflint

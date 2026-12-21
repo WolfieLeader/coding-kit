@@ -25,7 +25,7 @@ Targets Go 1.27 (`go1.27.5`) and `golangci-lint` v2.16.0, and nothing older.
 - **The stack:** the standard library first (`errors`, `slices`, `log/slog`, `uuid`, `encoding/json/v2`, `net/http` routing), then one library per job (`pgx` with `sqlc`, `goose`, `connect`, `franz-go`, `valkey-go`, `testify` for assertions, `go.uber.org/mock` for mocks, `goleak` for goroutine leaks). Alternatives are banned via `depguard`, and the error message names the pick.
 - **Choices:** where the pick depends on your infrastructure, swap the `depguard` rules in your copied `.golangci.yml` (for example, `go-redis` instead of `valkey-go`). See [STACK.md](STACK.md#choices).
 - **Calls:** no `panic` outside `_test.go` files, no `os.Exit` outside `main`, no root context outside `main` and tests, no process-wide logger or HTTP client, no `time.Sleep` in tests.
-- **Security:** `gosec` (SAST) in `golangci-lint`, `gitleaks` for secrets in `make verify`, and `govulncheck` (SCA) in `make full`.
+- **Security:** `gosec` (SAST) in `golangci-lint`, `betterleaks` for secrets in `make verify`, and `govulncheck` (SCA) in `make full`.
 - **Suppressions:** `nolintlint` requires every `//nolint` comment to name specific linters and explain why.
 - **Errors nobody can act on:** `errcheck` is told which calls those are (`Close` on an `io.ReadCloser`, `Rollback` after `Commit`, writes to `http.ResponseWriter`), each with its reason in `settings.yaml`. Any other dropped error is written `_ = f()` with `//nolint:errcheck` and the reason.
 - **Go 1.27** in `go.mod`, with `exclude`, `godebug`, and `ignore` directives forbidden via `gomoddirectives`.
@@ -58,7 +58,7 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
    Run the analyzers directly with `go tool coding-kit ./...` (or `CODING_KIT_ROLE=cli go tool coding-kit ./...` for CLIs; see [kits/go/analyzers/README.md](analyzers/README.md)).
 
 3. **Copy the parallel `Makefile`** from `templates/Makefile` to your module root and adapt `ROLE` or `INTEGRATION_TAGS`:
-   - `make verify` — fast offline checks in parallel after warming the Go cache (`golangci-lint`, the Go analyzers, build-tagged test compilation, `go test -race`, `go mod tidy -diff`, `gitleaks`, `actionlint`, `zizmor`).
+   - `make verify` — fast offline checks in parallel after warming the Go cache (`golangci-lint`, the Go analyzers, build-tagged test compilation, `go test -race`, `go mod tidy -diff`, `betterleaks`, `actionlint`, `zizmor`).
    - `make full` — everything in `verify` plus `-shuffle=on`, 1x benchmarks, integration tests, `deadcode`, `go fix -diff`, `govulncheck`, and `hadolint`.
    - `make fix` — safe mechanical fixes (`golangci-lint run --fix`, `go fix ./...`, `go mod tidy`).
    - `make fuzz` — run each `Fuzz*` target for `FUZZ_TIME` (60s) to find new failing inputs; plain `go test` already replays the seeds and `testdata/fuzz/`.
@@ -67,7 +67,7 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
    - `templates/routes/` — copy `routes.go` and `routes_test.go` into your HTTP server package to fail tests whenever a route is added or removed without updating the reviewed list.
    - `templates/architecture/architecture_test.go.tmpl` — copy to your module root as `architecture_test.go`, set `repoLayout` (`folders`, `slicePatterns`, `edges`), and let plain `go test ./...` enforce package layout, `doc.go`, and vertical slice import boundaries.
 
-5. **Install the pinned CLI tools** (`golangci-lint`, `gitleaks`, `govulncheck`, `actionlint`, `zizmor`, `hadolint`) using [kits/repo/tools/README.md](../repo/tools/README.md).
+5. **Install the pinned CLI tools** (`golangci-lint`, `betterleaks`, `govulncheck`, `actionlint`, `zizmor`, `hadolint`) using [kits/repo/tools/README.md](../repo/tools/README.md).
 
 ## Next.js Go routes
 

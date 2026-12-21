@@ -54,7 +54,7 @@ Copy [templates/helm_drain_test.go.tmpl](templates/helm_drain_test.go.tmpl) into
 | Schemas | `kubeconform` `v0.8.0` | Every manifest and rendered object against strict Kubernetes `v1.38.0` schemas: misspelt or unknown fields, wrong types, removed API versions. |
 | Policy lint | `kube-linter` `v0.8.3` | The 18 checks turned on in [decisions.yaml](decisions.yaml) with `doNotAutoAddDefaults: true`. |
 | Pod Security | `k8s.io/pod-security-admission` `v0.38.0`, in the template | The `restricted` Pod Security Standard evaluated by the API server's own admission code. |
-| Kit checks | the template | Inline suppressions, Services targeting pods without readiness probes, unstated `automountServiceAccountToken`, missing strict `values.schema.json`, dependency version ranges, and duplicate objects. Committed Secrets are caught by `gitleaks`. |
+| Kit checks | the template | Inline suppressions, Services targeting pods without readiness probes, unstated `automountServiceAccountToken`, missing strict `values.schema.json`, dependency version ranges, and duplicate objects. Committed Secrets are caught by `betterleaks`. |
 
 Every check is decided in [decisions.yaml](decisions.yaml): all 63 `kube-linter` checks, all 19 Pod Security checks, and 7 kit checks, each on or off with a reason. `go test ./kits/kubernetes/...` fails whenever `kube-linter` or `k8s.io/pod-security-admission` gains or drops a check, when [kube-linter.yaml](kube-linter.yaml) strays from the decisions, and when the flagged fixture misses a check that is on or reports one that is off.
 

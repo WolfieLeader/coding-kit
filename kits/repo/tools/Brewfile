@@ -15,7 +15,7 @@ brew "shellcheck"
 brew "shfmt"
 brew "hadolint"
 brew "checkmake"
-brew "gitleaks"
+brew "betterleaks"
 brew "typos-cli"
 brew "lychee"
 brew "rumdl"
@@ -30,6 +30,7 @@ brew "kube-linter"
 brew "node"
 brew "pnpm"
 # direct: squawk
+# direct: opengrep
 # direct: terraform
 # direct: opentofu
 # direct: tflint

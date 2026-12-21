@@ -701,6 +701,21 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     }
   });
 
+  it("turns on no-raw-html-sinks wherever code runs in the browser, Astro pages included, and lifts it in tests", () => {
+    const rule = "coding-kit/no-raw-html-sinks";
+    for (const config of [
+      defineCodingKitConfig({ runtime: ["browser"], style: "plain" }),
+      defineCodingKitConfig({ runtime: ["browser"], style: "plain", frontend: "react" }),
+      defineCodingKitConfig({ runtime: ["browser"], style: "effect", frontend: "effect-ui" }),
+      defineCodingKitConfig({ runtime: ["node"], style: "plain", framework: "astro" }),
+    ]) {
+      expect(config.rules?.[rule]).toBe("error");
+      const testOv = config.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
+      expect(testOv?.rules?.[rule]).toBe("off");
+    }
+    expect(defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" }).rules?.[rule]).toBeUndefined();
+  });
+
   it("turns on the WebSocket and Connect server checks on every server runtime, not in the browser, and lifts them in tests", () => {
     for (const rule of ["coding-kit/websocket-server-security", "coding-kit/require-server-input-validation"]) {
       for (const runtime of ["node", "bun", "bun-compile", "cloudflare-workers"] as const) {

@@ -240,7 +240,10 @@ const KIT_WEBAPP_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/require-image-dimensions",
   "coding-kit/no-public-env-secret",
 ];
-const KIT_BROWSER_PROD_ONLY_RULES: readonly string[] = ["coding-kit/no-dynamic-member-write"];
+const KIT_BROWSER_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/no-dynamic-member-write",
+  "coding-kit/no-raw-html-sinks",
+];
 const KIT_EFFECT_UI_PROD_ONLY_RULES: readonly string[] = ["coding-kit/effect-ui-security"];
 
 /** Configurable opt-in rules shipped in `coding-kit/plugin` for explicit activation per project. */
@@ -612,6 +615,9 @@ function addKitRulesForLayers(
     // Path-matched access checks in middleware, and the CSRF and host checks in astro.config.
     rules["coding-kit/astro-security"] = "error";
     prodOnlyRules.add("coding-kit/astro-security");
+    // A page's `<script>` runs in the browser even when no island does, and Oxlint lints it.
+    rules["coding-kit/no-raw-html-sinks"] = "error";
+    prodOnlyRules.add("coding-kit/no-raw-html-sinks");
   }
 
   if (layers.has("effect-ui")) {

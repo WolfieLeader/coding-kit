@@ -456,7 +456,7 @@ function warnOnToolVersionDrift(quiet: boolean): void {
   for (const [tool, args] of [
     ["actionlint", ["-version"]],
     ["zizmor", ["--version"]],
-    ["gitleaks", ["version"]],
+    ["betterleaks", ["version"]],
   ] as const) {
     if (!commandExists(tool)) continue;
     const res = spawnSync(tool, [...args], { env: STEP_ENV, encoding: "utf8", stdio: "pipe" });
@@ -571,27 +571,23 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
 
   const steps: Step[] = [];
 
-  if (commandExists("gitleaks")) {
-    steps.push(
-      runFull
-        ? {
-            name: "gitleaks",
-            program: "gitleaks",
-            args: ["git", "--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow", "--log-opts=HEAD"],
-          }
-        : {
-            name: "gitleaks",
-            program: "gitleaks",
-            args: [
-              "git",
-              "--no-banner",
-              "--no-color",
-              "--redact",
-              "--ignore-gitleaks-allow",
-              `--log-opts=${options.baseRef}..HEAD`,
-            ],
-          },
-    );
+  // Secrets in the branch's commits (HEAD's whole history with --full). Allow comments are off, so a
+  // finding is waved only through .betterleaks.toml or a hashed .betterleaksignore entry.
+  if (commandExists("betterleaks")) {
+    steps.push({
+      name: "betterleaks",
+      program: "betterleaks",
+      args: [
+        "git",
+        "--no-banner",
+        "--no-color",
+        "--redact",
+        "--no-allow-signatures",
+        ...(existsSync(".betterleaks.toml") ? ["--config", ".betterleaks.toml"] : []),
+        ...(existsSync(".betterleaksignore") ? ["--ignore-file", ".betterleaksignore"] : []),
+        `--revision=${runFull ? "HEAD" : `${options.baseRef}..HEAD`}`,
+      ],
+    });
   }
 
   if (existsSync("scripts/check-unicode.ts")) {
@@ -670,6 +666,23 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
         ".github",
       ],
     });
+  }
+
+  // The coding-kit package's Opengrep taint rules (SSRF, path traversal). A full run follows request
+  // input across files; a diff-aware run reads each changed file on its own, and --force-exclude
+  // keeps named files under the same ignores (test folders, .semgrepignore) as a full run.
+  const opengrepRules = "node_modules/coding-kit/opengrep";
+  const scriptFile = /\.[cm]?[jt]sx?$/;
+  if (existsSync(opengrepRules) && commandExists("opengrep") && matches(scriptFile)) {
+    const changed = matchingFiles(scriptFile);
+    const targets = runFull ? ["--enable-interfile", "."] : changed.length > 0 ? ["--force-exclude", ...changed] : [];
+    if (targets.length > 0) {
+      steps.push({
+        name: "opengrep",
+        program: "opengrep",
+        args: ["scan", "--config", opengrepRules, "--no-rewrite-rule-ids", "--error", "--quiet", ...targets],
+      });
+    }
   }
 
   if (existsSync("buf.yaml") && matches(/(?:\.proto|(?:^|\/)buf\.(?:yaml|lock))$/)) {
