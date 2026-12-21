@@ -33,6 +33,7 @@ All notable changes to the `kit-vet` Go module (`github.com/WolfieLeader/coding-
 - **`unfailabletest`:** an assertion on an enum of the package under test (a constant whose type is declared beside it, `assert.Equal(t, 1, int(StatusPaid))`) is no longer reported: pinning its value guards the numbers stored or sent.
 - **`secretequal`:** reports an HMAC's `Sum` (from `hmac.New`), or a variable set from one, compared in variable time, also through one `hex`/`base64` `EncodeToString` or `string(...)` and a constant prefix: `bytes.Equal(messageMAC, expectedMAC)` after `expectedMAC := mac.Sum(nil)` (`crypto/hmac`'s own example with `hmac.Equal` swapped out), and a webhook's `sig == "sha256="+hex.EncodeToString(mac.Sum(nil))`. A plain hash's `Sum` (`sha256.New`, `crc32`) is a checksum anyone can compute, so it passes. Two fields of one value (`r.Password != r.PasswordConfirm`) are no longer reported: the caller sent both.
 - **`jsonv2omitempty`:** gates by package, as `jsonduration` does: a struct declared in a file without the `encoding/json/v2` import is checked when another file of the package imports it. A file that imports `encoding/json` (v1) and not v2 is still left alone.
+- **`go 1.27.0`:** the module asks for Go 1.27.0, not 1.27.5, so adding it leaves a consumer's `go` line alone; nothing it uses needs a patch release.
 
 ## 0.2.0
 
