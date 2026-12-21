@@ -112,6 +112,9 @@ func Parse[T any](v *validator.Validate, data []byte) (T, error) {
 	if err := json.Unmarshal(data, &out, json.RejectUnknownMembers(true)); err != nil {
 		return zero, decodeError(typ, err)
 	}
+	if path, ok := leftover(reflect.ValueOf(&out).Elem()); ok {
+		return zero, fail(http.StatusBadRequest, path, "unknown_key")
+	}
 	var tree any
 	if err := json.Unmarshal(data, &tree, numberLeaves); err != nil {
 		return zero, decodeError(typ, err)
@@ -356,7 +359,6 @@ func presence(t reflect.Type, v any, path string, out *[]Issue) {
 		presence(t.Elem(), v, path, out)
 	case reflect.Struct:
 		if obj, ok := v.(map[string]any); ok {
-			unknown(t, obj, path, out)
 			members(t, obj, path, out)
 		}
 	case reflect.Slice, reflect.Array:
@@ -410,50 +412,75 @@ func members(t reflect.Type, obj map[string]any, path string, out *[]Issue) {
 	}
 }
 
-// unknown reports a member of obj that no field of t takes, at the object's
-// path, since the client chose the name. encoding/json/v2 rejects one itself
-// unless t has an embed fallback, where it stores the member instead.
-func unknown(t reflect.Type, obj map[string]any, path string, out *[]Issue) {
-	if !hasFallback(t) {
-		return
+// leftover finds a member that encoding/json/v2 stored in an embed fallback,
+// which it does instead of failing RejectUnknownMembers, and returns the
+// path of the object that held it. A path ends at a map, since the client
+// chose its keys.
+func leftover(v reflect.Value) (string, bool) {
+	if opaque(v.Type()) {
+		return "", false
 	}
-	for key := range obj {
-		if !claims(t, key) {
-			add(out, Issue{Path: path, Code: "unknown_key"})
-
-			return
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			return leftover(v.Elem())
 		}
-	}
-}
-
-// hasFallback reports whether t, or a struct embedded in it, has an embed
-// fallback.
-func hasFallback(t reflect.Type) bool {
-	for _, f := range fieldsOf(t) {
-		if f.fallback || (f.embedded && hasFallback(deref(t.Field(f.index).Type))) {
-			return true
+	case reflect.Struct:
+		return memberLeftover(v)
+	case reflect.Slice, reflect.Array:
+		if !nested(v.Type().Elem()) {
+			return "", false
 		}
-	}
-
-	return false
-}
-
-// claims reports whether a field of t, or of a struct embedded in it, takes
-// the member key.
-func claims(t reflect.Type, key string) bool {
-	for _, f := range fieldsOf(t) {
-		switch {
-		case f.embedded:
-			if claims(deref(t.Field(f.index).Type), key) {
-				return true
+		for i := range v.Len() {
+			if path, ok := leftover(v.Index(i)); ok {
+				return "/" + strconv.Itoa(i) + path, true
 			}
-		case f.fallback:
-		case f.name == key, f.fold && foldName(f.name) == foldName(key):
-			return true
+		}
+	case reflect.Map:
+		if !nested(v.Type().Elem()) {
+			return "", false
+		}
+		for iter := v.MapRange(); iter.Next(); {
+			if _, ok := leftover(iter.Value()); ok {
+				return "", true
+			}
+		}
+	default:
+	}
+
+	return "", false
+}
+
+func memberLeftover(v reflect.Value) (string, bool) {
+	for _, f := range fieldsOf(v.Type()) {
+		fv := v.Field(f.index)
+		if f.fallback {
+			if fv = reflect.Indirect(fv); fv.IsValid() && fv.Len() > 0 {
+				return "", true
+			}
+
+			continue
+		}
+		if path, ok := leftover(fv); ok {
+			if !f.embedded {
+				path = "/" + pointerToken(f.name) + path
+			}
+
+			return path, true
 		}
 	}
 
-	return false
+	return "", false
+}
+
+// nested reports a type whose values can hold a struct, and so a fallback.
+func nested(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Struct, reflect.Slice, reflect.Array, reflect.Map:
+		return true
+	default:
+		return false
+	}
 }
 
 func deref(t reflect.Type) reflect.Type {
