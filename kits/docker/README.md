@@ -10,7 +10,7 @@ Run `hadolint` and BuildKit checks directly against your Dockerfiles, and valida
 
 ```sh
 # 1. Lint Dockerfiles with hadolint v2.16.1 (fails on style and disables inline ignores)
-hadolint --failure-threshold style --no-fail=false Dockerfile
+hadolint --failure-threshold style --disable-ignore-pragma Dockerfile
 
 # 2. Run BuildKit static checks without executing build steps
 docker buildx build --check .

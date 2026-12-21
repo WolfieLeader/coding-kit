@@ -2473,7 +2473,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       off: "A Workers entry point (`export default { fetch }`) is an anonymous default export by contract.",
     },
     "no-array-callback-reference": {
-      off: "Point-free callbacks are Effect's style (1,338 findings in effect), and TypeScript checks each callback against the arguments it receives.",
+      off: 'Point-free callbacks are Effect\'s style (1,338 findings in effect). The cost: TypeScript accepts a callback whose optional parameter takes the index, so `["1", "2"].map(parseInt)` gives `[1, NaN]` with no error.',
     },
     "no-array-fill-with-reference-type": {
       on: ["base"],
