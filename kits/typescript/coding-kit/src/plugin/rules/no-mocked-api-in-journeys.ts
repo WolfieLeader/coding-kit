@@ -1,11 +1,15 @@
 import {
   getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
   getStringValue,
+  hasSpreadElement,
   isAstNode,
+  resolveConstExpr,
   unwrapExpression,
   walkAst,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -40,60 +44,78 @@ function extractRoutePatternText(arg: AstNode | undefined): string | undefined {
   return undefined;
 }
 
-const PASSTHROUGH_ROUTE_METHODS = new Set(["continue", "fallback"]);
-const OBSERVATION_ROUTE_METHODS = new Set(["request"]);
+/** `await route.fetch()`, directly or through a const: the real server's answer. */
+function isRealResponse(node: AstNode | undefined, routeName: string, context: RuleContext): boolean {
+  const awaited = resolveConstExpr(node, context);
+  if (awaited?.type !== "AwaitExpression") return false;
+  const call = unwrapExpression(awaited.argument);
+  const callee = unwrapExpression(call?.callee);
+  return (
+    callee?.type === "MemberExpression" &&
+    getMemberPropertyName(callee) === "fetch" &&
+    getIdentifierName(unwrapExpression(callee.object)) === routeName
+  );
+}
+
+/** A failure (`status` 400 or above) or a changed copy of the real server's answer, never an invented success. */
+function isAllowedFulfill(call: AstNode, routeName: string, context: RuleContext): boolean {
+  const options = unwrapExpression(call.arguments?.[0]);
+  if (options?.type !== "ObjectExpression" || hasSpreadElement(options)) return false;
+  const response = getObjectProperty(options, "response")?.value;
+  if (isAstNode(response)) return isRealResponse(response, routeName, context);
+  const rawStatus = getObjectProperty(options, "status")?.value;
+  const status = isAstNode(rawStatus) ? resolveConstExpr(rawStatus, context)?.value : undefined;
+  return typeof status === "number" && status >= 400;
+}
+
+function isAllowedRouteCall(
+  call: AstNode,
+  method: string | undefined,
+  routeName: string,
+  context: RuleContext,
+): boolean {
+  switch (method) {
+    case "request":
+    case "abort":
+      return true;
+    case "fulfill":
+      return isAllowedFulfill(call, routeName, context);
+    case "continue":
+    case "fallback":
+    case "fetch":
+      // With arguments these change the request, so the server never sees the one the app sent.
+      return (call.arguments ?? []).length === 0;
+    default:
+      return false;
+  }
+}
 
 /**
- * Returns true when the second argument to `page.route(pattern, handler)` is an inline function
- * that only observes the request and forwards it unmodified via `route.continue()` or
- * `route.fallback()` (with zero arguments and no `fulfill`/`abort`/escaping reference).
+ * Returns true when the handler given to `page.route(pattern, handler)` only observes the request, forwards it
+ * unmodified, or injects a fault a real server cannot be told to produce. A handler that hands `route` to another
+ * function is not proven, because that function could fulfill it.
  */
-function isPurePassthroughHandler(handlerArg: AstNode | undefined): boolean {
-  const handler = unwrapExpression(handlerArg);
-  if (handler === undefined) return false;
-  if (handler.type !== "ArrowFunctionExpression" && handler.type !== "FunctionExpression") {
-    return false;
-  }
-  const firstParam = handler.params?.[0];
-  const routeParamName = getIdentifierName(unwrapExpression(firstParam));
-  if (routeParamName === undefined) return false;
+function isAllowedHandler(handlerArg: AstNode | undefined, context: RuleContext): boolean {
+  const handler = resolveConstExpr(handlerArg, context);
+  if (handler?.type !== "ArrowFunctionExpression" && handler?.type !== "FunctionExpression") return false;
+  const routeName = getIdentifierName(unwrapExpression(handler.params?.[0]));
+  if (routeName === undefined || !isAstNode(handler.body)) return false;
 
-  if (!isAstNode(handler.body)) return false;
-
-  const state = { sawPassthroughCall: false, unsafe: false };
-
+  const state = { settles: false, allowed: true };
   walkAst(handler.body, (child) => {
-    if (state.unsafe) return false;
-    if (child.type === "CallExpression") {
-      const callee = unwrapExpression(child.callee);
-      if (callee?.type === "MemberExpression") {
-        const objName = getIdentifierName(unwrapExpression(callee.object));
-        if (objName === routeParamName) {
-          const method = getMemberPropertyName(callee);
-          const args = child.arguments ?? [];
-          if (method !== undefined && PASSTHROUGH_ROUTE_METHODS.has(method) && args.length === 0) {
-            state.sawPassthroughCall = true;
-            return undefined;
-          }
-          if (method !== undefined && OBSERVATION_ROUTE_METHODS.has(method)) {
-            return undefined;
-          }
-          state.unsafe = true;
-          return false;
-        }
-      }
-      // Passing `route` to another helper function could call `fulfill`/`abort` indirectly.
-      for (const arg of child.arguments ?? []) {
-        if (getIdentifierName(unwrapExpression(arg)) === routeParamName) {
-          state.unsafe = true;
-          return false;
-        }
-      }
+    if (!state.allowed) return false;
+    if (child.type !== "CallExpression") return undefined;
+    const callee = unwrapExpression(child.callee);
+    if (callee?.type === "MemberExpression" && getIdentifierName(unwrapExpression(callee.object)) === routeName) {
+      const method = getMemberPropertyName(callee);
+      state.allowed = isAllowedRouteCall(child, method, routeName, context);
+      state.settles ||= method !== "request" && method !== "fetch";
+    } else if ((child.arguments ?? []).some((arg) => getIdentifierName(unwrapExpression(arg)) === routeName)) {
+      state.allowed = false;
     }
     return undefined;
   });
-
-  return state.sawPassthroughCall && !state.unsafe;
+  return state.settles && state.allowed;
 }
 
 export const noMockedApiInJourneys: RuleModule = {
@@ -101,11 +123,11 @@ export const noMockedApiInJourneys: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow `page.route()` / `context.route()` mocking first-party API endpoints in E2E journey tests so journeys exercise real backend contracts.",
+        "Disallow `page.route()` / `context.route()` answering first-party API endpoints with an invented success in E2E journey tests, so journeys exercise real backend contracts. Fault injection stays allowed.",
     },
     messages: {
       mockedApi:
-        "Do not mock first-party API routes (`{{pattern}}`) via `{{receiver}}.route()` in E2E journey tests — exercise the real server/database contract or move mocked tests to unit/component tests.",
+        "Do not mock first-party API routes (`{{pattern}}`) via `{{receiver}}.route()` in E2E journey tests — exercise the real server/database contract or move mocked tests to unit/component tests. To test a failure, use `route.abort()` or `route.fulfill({ status: 503 })`; to change part of a real answer, pass `route.fetch()`'s result as `response`.",
     },
     schema: [
       {
@@ -141,7 +163,7 @@ export const noMockedApiInJourneys: RuleModule = {
             ? customPrefixes.some((p) => patternText.includes(p))
             : !isExternalThirdPartyUrl(patternText) && DEFAULT_API_RE.test(patternText);
         if (!matchesApi) return;
-        if (isPurePassthroughHandler(node.arguments?.[1])) return;
+        if (isAllowedHandler(node.arguments?.[1], context)) return;
 
         context.report({
           node,

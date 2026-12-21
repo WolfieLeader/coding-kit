@@ -153,14 +153,18 @@ function splitIdentifierWords(name: string): string[] {
     .map((w) => w.toLowerCase());
 }
 
+/** `length`, `secret_name`, `expiresAt`: the field describes the value it belongs to and does not hold it. */
+function describesValue(words: readonly string[]): boolean {
+  return SAFE_METADATA_WORDS.has(words.at(-1) ?? "");
+}
+
 function isSensitiveName(name: string, sensitiveWords: ReadonlySet<string>): boolean {
   const words = splitIdentifierWords(name);
   if (words.length === 0) return false;
   const first = words[0];
-  const last = words[words.length - 1];
   if (first !== undefined && SAFE_FLAG_PREFIXES.has(first)) return false;
-  if (last !== undefined && SAFE_METADATA_WORDS.has(last)) return false;
-  if (last === "token" && words.length >= 2 && words.slice(0, -1).some((w) => SAFE_TOKEN_PREFIXES.has(w))) {
+  if (describesValue(words)) return false;
+  if (words.at(-1) === "token" && words.length >= 2 && words.slice(0, -1).some((w) => SAFE_TOKEN_PREFIXES.has(w))) {
     return false;
   }
 
@@ -380,8 +384,8 @@ function inspectMemberOutput(node: AstNode, cfg: InspectConfig): void {
     cfg.report(node, "sensitiveValue", { name: prop });
     return;
   }
-  // Recurse into receiver (for example `user.credentials.raw`) unless accessing safe metadata (`.length`, `.id`).
-  if (prop !== undefined && !SAFE_METADATA_WORDS.has(prop.toLowerCase())) {
+  // Recurse into receiver (for example `user.credentials.raw`) unless accessing safe metadata (`.length`, `.store_id`).
+  if (prop !== undefined && !describesValue(splitIdentifierWords(prop))) {
     if (obj !== undefined && !isWholeEnvNode(obj) && !isWholeRequestNode(obj)) {
       inspectOutputExpr(obj, cfg);
     }

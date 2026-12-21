@@ -1,5 +1,5 @@
 import { existsSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 
 export interface AstPosition {
   readonly line: number;
@@ -205,7 +205,10 @@ function findWorkspaceRoot(startDir: string): string | undefined {
   return firstGitRoot;
 }
 
-function matchesAllowPrefix(relPath: string, allowPaths: readonly string[]): boolean {
+const GLOB_CHARS = /[*?{[]/;
+
+/** Each entry is a file, a folder (`src/core/schemas`) or a glob (`src/core/schemas/**`). */
+function matchesAllowPath(relPath: string, allowPaths: readonly string[]): boolean {
   const normalized = relPath.replaceAll("\\", "/").replace(/^\.\//, "");
   if (
     normalized.length === 0 ||
@@ -216,12 +219,13 @@ function matchesAllowPrefix(relPath: string, allowPaths: readonly string[]): boo
   ) {
     return false;
   }
-  return allowPaths.some((prefix) => {
-    const clean = prefix
+  return allowPaths.some((entry) => {
+    const clean = entry
       .replaceAll("\\", "/")
       .replace(/^\.\//, "")
       .replace(/^\/+|(?<!\/)\/+$/g, "");
     if (clean.length === 0) return false;
+    if (GLOB_CHARS.test(clean)) return posix.matchesGlob(normalized, clean);
     return normalized === clean || normalized.startsWith(`${clean}/`);
   });
 }
@@ -249,13 +253,13 @@ export function isAllowedRelativePath(context: RuleContext, allowPaths: readonly
   if (rawCwd !== undefined && rawCwd.length > 0) {
     const absFile = isAbsolute(rawFilename) ? resolve(rawFilename) : resolve(rawCwd, rawFilename);
     const relFromCwd = relativeInsideBase(rawCwd, absFile);
-    if (relFromCwd !== undefined && matchesAllowPrefix(relFromCwd, allowPaths)) {
+    if (relFromCwd !== undefined && matchesAllowPath(relFromCwd, allowPaths)) {
       return true;
     }
     const workspaceRoot = findWorkspaceRoot(rawCwd);
     if (workspaceRoot !== undefined) {
       const relFromWorkspace = relativeInsideBase(workspaceRoot, absFile);
-      if (relFromWorkspace !== undefined && matchesAllowPrefix(relFromWorkspace, allowPaths)) {
+      if (relFromWorkspace !== undefined && matchesAllowPath(relFromWorkspace, allowPaths)) {
         return true;
       }
     }
@@ -267,11 +271,11 @@ export function isAllowedRelativePath(context: RuleContext, allowPaths: readonly
     const workspaceRoot = findWorkspaceRoot(dirname(absFile));
     if (workspaceRoot === undefined) return false;
     const relFromWorkspace = relativeInsideBase(workspaceRoot, absFile);
-    return relFromWorkspace !== undefined && matchesAllowPrefix(relFromWorkspace, allowPaths);
+    return relFromWorkspace !== undefined && matchesAllowPath(relFromWorkspace, allowPaths);
   }
 
   const normalizedRel = relative(".", resolve(".", rawFilename)).replaceAll("\\", "/");
-  return matchesAllowPrefix(normalizedRel, allowPaths);
+  return matchesAllowPath(normalizedRel, allowPaths);
 }
 
 /** Unwrap TypeScript type assertions, non-null assertions, and optional chain wrappers. */

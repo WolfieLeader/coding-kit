@@ -660,3 +660,171 @@ tsTester.run("no-sensitive-output (Bun.serve development error page)", getRule("
     },
   ],
 });
+
+describe("path boundaries accept folders and globs", () => {
+  const at = (filename: string, allowPaths: readonly string[]): boolean =>
+    isAllowedRelativePath(
+      {
+        filename,
+        sourceCode: { getText: () => "", getLocFromIndex: () => ({ line: 1, column: 0 }) },
+        report: () => {},
+      },
+      allowPaths,
+    );
+
+  it("matches the README's `src/core/schemas/**` the same as the bare folder", () => {
+    for (const entry of ["src/core/schemas", "src/core/schemas/", "src/core/schemas/**", "src/core/schemas/**/*"]) {
+      expect(at("src/core/schemas/user.ts", [entry]), entry).toBe(true);
+      expect(at("src/core/schemas/ids/user.ts", [entry]), entry).toBe(true);
+      expect(at("src/core/schemas-old/user.ts", [entry]), entry).toBe(false);
+      expect(at("src/features/user.ts", [entry]), entry).toBe(false);
+    }
+  });
+
+  it("matches a glob in the middle of the path", () => {
+    expect(at("packages/shared/src/schemas/user.ts", ["packages/*/src/schemas/**"])).toBe(true);
+    expect(at("packages/shared/src/user.ts", ["packages/*/src/schemas/**"])).toBe(false);
+    expect(at("src/core/dom/../../features/page.ts", ["src/core/dom/**"])).toBe(false);
+  });
+
+  it("lifts no-type-predicates in the files `paths.schemaBoundary` names, in real oxlint", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ck-boundary-")));
+    try {
+      const code = "export const isName = (value: unknown): value is string => check(value);\n";
+      for (const folder of ["src/core/schemas", "src/features"]) {
+        mkdirSync(join(dir, folder), { recursive: true });
+        writeFileSync(join(dir, folder, "name.ts"), code, "utf8");
+      }
+      writeFileSync(join(dir, "pnpm-workspace.yaml"), "packages: []\n", "utf8");
+      const config = defineCodingKitConfig({
+        runtime: ["node"],
+        style: "plain",
+        paths: { schemaBoundary: ["src/core/schemas/**"] },
+      });
+      const cfg = join(dir, "boundary.oxlintrc.json");
+      const rule = "coding-kit/no-type-predicates";
+      writeFileSync(
+        cfg,
+        JSON.stringify({ plugins: [], jsPlugins: [pluginEntry], rules: { [rule]: config.rules?.[rule] } }),
+        "utf8",
+      );
+      expect(runOxlintJson(cfg, ["src/core/schemas/name.ts"], dir)).toEqual([]);
+      expect(runOxlintJson(cfg, ["src/features/name.ts"], dir)).toHaveLength(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+const JOURNEY = "/repo/e2e/journeys/orders.e2e.test.ts";
+const MOCKED = [{ messageId: "mockedApi" }];
+
+// A real server cannot be told to drop a connection or answer 503, so a journey may inject the fault.
+tsTester.run("no-mocked-api-in-journeys (fault injection)", getRule("no-mocked-api-in-journeys"), {
+  valid: [
+    { filename: JOURNEY, code: 'await page.route("**/api/orders", (route) => route.abort("internetdisconnected"));' },
+    {
+      filename: JOURNEY,
+      code: 'await page.route("**/api/orders", (route) => route.fulfill({ status: 503, json: {} }));',
+    },
+    {
+      filename: JOURNEY,
+      code: 'await page.route("**/api/orders", async (route) => { if (failing) { await route.abort(); return; } await route.continue(); });',
+    },
+    {
+      // The real server answered; the journey changes only part of its answer.
+      filename: JOURNEY,
+      code: 'await page.route("**/api/orders", async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()), late: true } }); });',
+    },
+    {
+      filename: JOURNEY,
+      code: 'const offline = (route) => route.abort(); await page.route("**/api/orders", offline);',
+    },
+  ],
+  invalid: [
+    { filename: JOURNEY, code: 'await page.route("**/api/orders", (route) => route.fulfill());', errors: MOCKED },
+    {
+      filename: JOURNEY,
+      code: 'await page.route("**/api/orders", (route) => route.fulfill({ status: 200, json: [] }));',
+      errors: MOCKED,
+    },
+    {
+      filename: JOURNEY,
+      code: 'await page.route("**/api/orders", (route) => route.fulfill({ status, json: [] }));',
+      errors: MOCKED,
+    },
+    {
+      // One faked success is enough, whatever the other branch does.
+      filename: JOURNEY,
+      code: 'await page.route("**/api/orders", (route) => failing ? route.abort() : route.fulfill({ json: [] }));',
+      errors: MOCKED,
+    },
+    {
+      // A spread may set or replace the status.
+      filename: JOURNEY,
+      code: 'await page.route("**/api/orders", (route) => route.fulfill({ status: 503, ...answer }));',
+      errors: MOCKED,
+    },
+    {
+      // `response` built by the test never reached the server.
+      filename: JOURNEY,
+      code: 'await page.route("**/api/orders", (route) => route.fulfill({ response: fake }));',
+      errors: MOCKED,
+    },
+  ],
+});
+
+// Playwright runs these callbacks in the page, where the test process's globals do not exist.
+tsTester.run("no-leaky-test-globals (browser callbacks)", getRule("no-leaky-test-globals"), {
+  valid: [
+    "await page.evaluate(() => { window.layoutShift = 0; });",
+    "await page.addInitScript(() => { new PerformanceObserver(() => { window.layoutShift += 1; }).observe({}); });",
+    "await page.waitForFunction(() => { globalThis.ready = true; return true; });",
+    "await page.locator('main').evaluateAll(() => { delete window.layoutShift; });",
+  ],
+  invalid: [
+    {
+      code: "await page.evaluate(() => { process.env.API_URL = 'x'; });",
+      errors: [{ messageId: "leakyGlobal", data: { target: "process.env" } }],
+    },
+    {
+      code: "await run(() => { window.layoutShift = 0; });",
+      errors: [{ messageId: "leakyGlobal", data: { target: "window" } }],
+    },
+    {
+      code: "await page.evaluate(window.layoutShift = 0);",
+      errors: [{ messageId: "leakyGlobal", data: { target: "window" } }],
+    },
+  ],
+});
+
+// The name or ID of a secret is what an operator needs in a log; the value still never belongs there.
+tsTester.run("no-sensitive-output (fields that describe a secret)", getRule("no-sensitive-output"), {
+  valid: [
+    "console.log(`Loaded ${secret.secret_name} into ${secret.store_id}.`);",
+    "console.log({ expires: token.expiresAt, id: credential.keyId });",
+  ],
+  invalid: [
+    { code: "console.log(secret.raw);", errors: [{ messageId: "sensitiveValue" }] },
+    { code: "console.log(credentials.signing_key);", errors: [{ messageId: "sensitiveValue" }] },
+    { code: "console.log(session.token);", errors: [{ messageId: "sensitiveValue" }] },
+  ],
+});
+
+// A test starts Effects with `runPromise`, so several of them meet as Promises.
+tsTester.run("effect-error-channel (Promise.all in tests)", getRule("effect-error-channel"), {
+  valid: [
+    'import { Effect } from "effect"; import { it } from "vitest"; it("counts once", async () => { await Promise.all([Effect.runPromise(claim), Effect.runPromise(claim)]); });',
+    'import { Effect } from "effect"; import { expect } from "bun:test"; const seedAll = async () => Promise.all(seeds.map(seed));',
+  ],
+  invalid: [
+    {
+      code: 'import { Effect } from "effect"; import { it } from "vitest"; it("x", async () => { await Effect.runPromise(Effect.gen(function* () { const all = Promise.all([a, b]); })); });',
+      errors: [{ messageId: "promiseConcurrencyInEffect", data: { method: "all" } }],
+    },
+    {
+      code: 'import { Effect } from "effect"; const seedAll = async () => Promise.all(seeds.map(seed));',
+      errors: [{ messageId: "promiseConcurrencyInEffect", data: { method: "all" } }],
+    },
+  ],
+});

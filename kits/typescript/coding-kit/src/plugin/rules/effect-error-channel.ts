@@ -20,6 +20,7 @@ const CALLBACK_EFFECT_METHODS = new Set(["flatMap", "map", "sync", "promise", "t
 const GENERATOR_OWNERS = new Set(["gen", "fn", "fnUntraced", "fnUntracedEager"]);
 const EFFECT_RUNNERS = /^run(?:Promise|Sync|Fork|Callback)(?:Exit)?(?:With)?$/;
 const RECOVERY_PIPE_METHOD = /^(?:catch|orElse|match|ignore|option|result|exit|eventually|retry|sandbox)/;
+const TEST_RUNNERS = new Set(["vitest", "@effect/vitest", "bun:test", "node:test", "@playwright/test"]);
 const VITEST_CALLERS = new Set(["it", "test", "beforeAll", "beforeEach", "afterAll", "afterEach"]);
 const BUILTIN_ERRORS = new Set(["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "AggregateError"]);
 
@@ -537,6 +538,7 @@ export const effectErrorChannel: RuleModule = {
   },
   create(context) {
     let importsEffect = false;
+    let importsTestRunner = false;
     const effectNames = new Set<string>(["Effect"]);
 
     const checkErrorClass = (node: AstNode): void => {
@@ -552,6 +554,7 @@ export const effectErrorChannel: RuleModule = {
       ImportDeclaration(node) {
         const source = getStringValue(node.source);
         if (source === undefined) return;
+        if (TEST_RUNNERS.has(source)) importsTestRunner = true;
         if (source === "effect" || (source.startsWith("effect/") && source !== "effect/Redacted")) {
           importsEffect = true;
         }
@@ -655,7 +658,13 @@ export const effectErrorChannel: RuleModule = {
       CallExpression(node) {
         if (importsEffect) {
           const pMethod = getPromiseConcurrencyMethod(node);
-          if (pMethod !== undefined) {
+          // A test starts Effects with `runPromise`, so outside an Effect it can only join them as Promises.
+          if (
+            pMethod !== undefined &&
+            (!importsTestRunner ||
+              enclosingEffectGenerator(node, effectNames) !== undefined ||
+              isInsideEffectCallback(node, effectNames))
+          ) {
             context.report({ node, messageId: "promiseConcurrencyInEffect", data: { method: pMethod } });
             return;
           }
