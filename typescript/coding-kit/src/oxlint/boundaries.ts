@@ -1,5 +1,6 @@
 import type { DummyRuleMap } from "oxlint";
 
+import { unsupportedPatternSyntax } from "../plugin/rules/import-boundaries.ts";
 import { boundaryPolicySymbol, MIN_OVERRIDE_REASON_LENGTH, overrideReason } from "./reason.ts";
 import type { ReasonedOverride } from "./types.ts";
 
@@ -23,6 +24,18 @@ export interface BoundaryRule {
   readonly message?: string;
 }
 
+/** Refuse a pattern that `coding-kit/import-boundaries` would read as literal text and so never match. */
+function assertLinearPatterns(helper: string, regexes: readonly string[]): void {
+  for (const regex of regexes) {
+    const problem = unsupportedPatternSyntax(regex);
+    if (problem !== undefined) {
+      throw new Error(
+        `coding-kit ${helper}: pattern ${JSON.stringify(regex)} uses ${problem}, which coding-kit/import-boundaries cannot match. Write it with literals, \`.\`, \`[...]\`, \`\\d\`, \`\\w\`, \`\\s\`, \`(?:...)\`, \`|\`, \`^\`, \`$\` and \`*\`, \`+\`, \`?\`.`,
+      );
+    }
+  }
+}
+
 /**
  * Enforce explicit capabilities inside pure domain modules using Oxlint's native restriction rules:
  * forbids `node:*` built-ins, `fetch`, `process`, timers, `Date.now`, and `Math.random` so domain
@@ -36,6 +49,7 @@ export function domainPurity(options: DomainPurityOptions): ReasonedOverride {
     },
   ];
 
+  assertLinearPatterns("domainPurity()", options.extraBannedImports ?? []);
   for (const extra of options.extraBannedImports ?? []) {
     patterns.push({
       regex: extra,
@@ -114,6 +128,7 @@ export function boundaries(rules: readonly BoundaryRule[]): ReasonedOverride[] {
         `coding-kit boundaries() requires a message of at least ${String(MIN_OVERRIDE_REASON_LENGTH)} non-whitespace characters (got ${String(message.length)}).`,
       );
     }
+    assertLinearPatterns("boundaries()", rule.disallow);
     const patterns = rule.disallow.map((regex) => ({ regex, message }));
     return {
       files: [...rule.files],
@@ -164,6 +179,7 @@ const DEFAULT_CORE_ONLY_PATTERNS: readonly string[] = [
  * everywhere. Built on Oxlint's native `eslint/no-restricted-imports`.
  */
 export function coreOnlyImports(options: CoreOnlyImportsOptions): ReasonedOverride {
+  assertLinearPatterns("coreOnlyImports()", options.extraRestrictedImports ?? []);
   const restricted = [...DEFAULT_CORE_ONLY_PATTERNS, ...(options.extraRestrictedImports ?? [])];
   if (options.allowEffectHttpClient === false) {
     restricted.push("^effect/http(?:/|$)");

@@ -322,6 +322,66 @@ function isAccepting(nfa: CompiledNfa, states: ReadonlySet<number>): boolean {
   return false;
 }
 
+const ESCAPE_LETTER_OR_DIGIT = /[a-z0-9]/i;
+
+/** An escape the matcher reads as written: `\d`, `\w`, `\s`, or a symbol such as `\.` or `\/`. */
+function unsupportedEscape(esc: string | undefined): string | undefined {
+  if (esc === undefined) return "a trailing `\\`";
+  return ESCAPE_LETTER_OR_DIGIT.test(esc) && esc !== "d" && esc !== "w" && esc !== "s" ? `\`\\${esc}\`` : undefined;
+}
+
+/**
+ * What in `source` the linear matcher cannot run, or undefined when it can. It reads literals, `.`, `[...]`,
+ * `\d`, `\w`, `\s`, escaped symbols, `(...)`, `(?:...)`, `|`, `^`, `$` and `*`, `+`, `?` (lazy too); anything else
+ * it would take as literal text, so the pattern would silently never match.
+ */
+export function unsupportedPatternSyntax(source: string): string | undefined {
+  let depth = 0;
+  let canRepeat = false;
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    if (ch === "\\") {
+      const problem = unsupportedEscape(source[i + 1]);
+      if (problem !== undefined) return problem;
+      i += 1;
+      canRepeat = true;
+    } else if (ch === "[") {
+      let j = i + 1;
+      while (j < source.length && source[j] !== "]") {
+        if (source[j] === "\\") {
+          const problem = unsupportedEscape(source[j + 1]);
+          if (problem !== undefined) return problem;
+          j += 1;
+        }
+        j += 1;
+      }
+      if (j >= source.length) return "an unclosed `[`";
+      i = j;
+      canRepeat = true;
+    } else if (ch === "(") {
+      if (source[i + 1] === "?") {
+        if (source[i + 2] !== ":") return `\`(?${source[i + 2] ?? ""}\``;
+        i += 2;
+      }
+      depth += 1;
+      canRepeat = false;
+    } else if (ch === ")") {
+      if (depth === 0) return "an unmatched `)`";
+      depth -= 1;
+      canRepeat = true;
+    } else if (ch === "*" || ch === "+" || ch === "?") {
+      if (!canRepeat) return `a \`${ch}\` with nothing to repeat`;
+      if (source[i + 1] === "?") i += 1;
+      canRepeat = false;
+    } else if (ch === "{" || ch === "}") {
+      return "a `{n,m}` count";
+    } else {
+      canRepeat = ch !== "|" && ch !== "^" && ch !== "$";
+    }
+  }
+  return depth === 0 ? undefined : "an unclosed `(`";
+}
+
 export function testLinearPattern(pattern: string, input: string): boolean {
   return runCompiledNfa(compileLinearPattern(pattern), input);
 }

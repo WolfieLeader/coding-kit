@@ -107,6 +107,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **Secrets compared as bytes:** `no-plain-secret-compare` missed `Buffer.from(token).equals(Buffer.from(expected))`, `const a = Buffer.from(token); a.equals(b)` and the same through a `TextEncoder`'s `encode()`. It now looks through `Buffer.from()` and `encode()` in `.equals()`, `.localeCompare()` and `Buffer.compare()`.
 - **`paths.tests` takes folder-scoped globs:** it refused `src/**/*.spec.ts`, `apps/web/**/*.test.tsx`, `**/test/**` and `services/api/e2e/**`. Test-file patterns may now follow any folders, `test/` counts as a test folder, and `e2e/**` and `test-utils/**` may follow named folders. Catch-all globs are still refused. The default test files add `**/test/**`.
 - **`no-type-predicates` file-system reads:** with `allowPaths` (`paths.schemaBoundary`) it resolved every file's real path and searched for the workspace root before reading the file. It now does that only in a file with a type predicate, once.
+- **Boundary patterns that never matched:** `import-boundaries` runs patterns from `boundaries({ disallow })`, `domainPurity({ extraBannedImports })` and `coreOnlyImports({ extraRestrictedImports })` on a linear-time matcher, which read lookarounds, `\b`, `{n,m}`, named groups and `\S`, `\D`, `\W` as literal text, so those bans silently never fired. The helpers now throw on such a pattern and name what to write instead.
 
 ## 0.2.2
 

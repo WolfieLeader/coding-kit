@@ -637,6 +637,34 @@ describe("coreOnlyImports and additive import boundaries", () => {
     ).toThrow(/replace restriction options/i);
   });
 
+  it("refuses boundary patterns the linear matcher would read as literal text", () => {
+    const message = "Import violates the module boundary; use the public interface.";
+    for (const regex of [
+      "^(?!@app/)",
+      "\\bpg\\b",
+      "^a{2,3}$",
+      "^(?<scope>@app)/",
+      "^\\S+$",
+      "^\\D",
+      "^\\W",
+      "^a(",
+      "^a)",
+      "*a",
+      "^[a-z",
+    ]) {
+      expect(() => boundaries([{ files: ["src/**"], disallow: [regex], message }]), regex).toThrow(
+        /coding-kit\/import-boundaries cannot match/,
+      );
+      expect(() => domainPurity({ files: ["src/**"], extraBannedImports: [regex] }), regex).toThrow(/cannot match/);
+      expect(() => coreOnlyImports({ files: ["src/**"], extraRestrictedImports: [regex] }), regex).toThrow(
+        /cannot match/,
+      );
+    }
+    for (const regex of ["^@app/(?:db|cache)(?:/|$)", "^\\.\\./[a-z_-]+/internal/", "^node:", "^pg$", "^@scope/.+?$"]) {
+      expect(() => boundaries([{ files: ["src/**"], disallow: [regex], message }]), regex).not.toThrow();
+    }
+  });
+
   it("matches linear-time NFA patterns accurately without catastrophic backtracking", () => {
     expect(testLinearPattern("^pg$", "pg")).toBe(true);
     expect(testLinearPattern("^pg$", "pg-boss")).toBe(false);
