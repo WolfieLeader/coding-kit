@@ -3,7 +3,11 @@
 //
 // In PostgreSQL, an UPDATE matching zero rows succeeds with nil error.
 // Discarding the result with `_, err := ...` hides missing-row bugs and
-// stale-version race losses. DELETE is left out on purpose: a delete that
+// stale-version race losses. Only an UPDATE of one row counts: SQL text whose
+// WHERE clause is only column = parameter terms joined by AND (WHERE id = $1
+// AND version = $2), or an Update* method, whose SQL is not in sight. A bulk
+// or sweeper UPDATE (no WHERE, WHERE expires_at < now(), id = ANY($1)) may
+// match no row, and that is fine. DELETE is left out on purpose: a delete that
 // matches no row usually is the result the caller wants (idempotent cleanup,
 // logout, expiry), and an agent told to check it returns not-found there.
 package pgxrowsaffected
@@ -12,6 +16,7 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/types"
+	"regexp"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -99,7 +104,7 @@ func isUpdateCall(info *types.Info, call *ast.CallExpr) bool {
 			continue
 		}
 
-		if startsWithUpdate(constant.StringVal(tv.Value)) {
+		if keyedUpdate(constant.StringVal(tv.Value)) {
 			return true
 		}
 	}
@@ -107,7 +112,16 @@ func isUpdateCall(info *types.Info, call *ast.CallExpr) bool {
 	return false
 }
 
-func startsWithUpdate(sql string) bool {
+// keyTerm is one "column = parameter" term: id = $1, "version" = ?, id = $2::uuid.
+const keyTerm = `[\w."]+\s*=\s*(?:\$\d+|\?)(?:::\w+)?`
+
+// keyedWhere matches a statement that ends in a WHERE clause of keyTerms
+// joined by AND.
+var keyedWhere = regexp.MustCompile(`(?is)\sWHERE\s+` + keyTerm + `(?:\s+AND\s+` + keyTerm + `)*\s*;?\s*$`)
+
+// keyedUpdate says whether sql, after leading comments, is an UPDATE of the
+// rows one set of key values picks.
+func keyedUpdate(sql string) bool {
 	s := strings.TrimSpace(sql)
 	for {
 		switch {
@@ -127,9 +141,10 @@ func startsWithUpdate(sql string) bool {
 			s = strings.TrimSpace(rest)
 		default:
 			upper := strings.ToUpper(s)
-
-			return strings.HasPrefix(upper, "UPDATE ") || strings.HasPrefix(upper, "UPDATE\t") ||
+			update := strings.HasPrefix(upper, "UPDATE ") || strings.HasPrefix(upper, "UPDATE\t") ||
 				strings.HasPrefix(upper, "UPDATE\n")
+
+			return update && keyedWhere.MatchString(s)
 		}
 	}
 }

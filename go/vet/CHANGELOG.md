@@ -29,6 +29,7 @@ All notable changes to the `kit-vet` Go module (`github.com/WolfieLeader/coding-
 - **`telemetrykeys`:** reads the labels of `promauto.With(reg).NewCounterVec` and the other `Factory` methods. A `Bool` attribute (`email.verified`) and a key with a qualifier after the word (`password.length`, `email.template`, an `email_type` label) are no longer reported: they cannot hold the data.
 - **`franzgo`:** a `Close` or `LeaveGroup` in a partition callback now advises `go cl.LeaveGroup()`, not `LeaveGroupContext(nil)`, which staticcheck's SA1012 (on in every profile) reports.
 - **`mainrootctx`:** reads only `main.go`, the file `forbidigo` allows a root context in, so a `package main` helper in another file is no longer reported twice. Its message now names `context.WithTimeout(context.WithoutCancel(ctx), d)` for shutdown work: a timeout taken from the signal context, already canceled, drains nothing.
+- **`pgxrowsaffected`:** reads only an `UPDATE` of one row: SQL whose `WHERE` clause is only `column = $n` (or `?`) terms joined by `AND`, such as `WHERE id = $1 AND version = $2`. A bulk or sweeper update (no `WHERE`, `WHERE expires_at < now()`, `id = ANY($1)`) may match no row, so it is no longer reported. `Update*` methods are still read, since their SQL is not in sight.
 
 ## 0.2.0
 
