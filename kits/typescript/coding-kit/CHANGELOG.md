@@ -133,6 +133,16 @@ All notable changes to `coding-kit` are documented in this file.
 - **`no-module-state` flagged correct instances:** `new AsyncLocalStorage()`, `new Date("2026-01-01")` and `new Uint8Array([1, 2])` now pass, and a browser-only app with no server framework may keep a client at module scope, as `use-tanstack-query-stable-client` asks.
 - **`react-no-leaked-render`:** `hasTotal && ...` and `showBalance && ...` are booleans and now pass. `user && items.length && ...` and `Number(x) && ...` render `0` and are now flagged. A prop such as `disabled={items.length && busy}` renders nothing and passes.
 - **`no-static-element-id` broke skip links:** `useId()` cannot serve `<main id="main-content">` or `/#pricing`, so sectioning elements and headings keep a fixed `id`, unless an `htmlFor` or ARIA attribute in the same file names it. A component's `id` prop, such as `<FormattedMessage id>`, is not a DOM ID and passes.
+- **`react-effect-discipline` repeated another rule and flagged sends:** `react/set-state-in-effect` already reports a synchronous `setState`, so this rule no longer does. A `POST` from an effect (a page view), a `fetch` inside an event listener, and listeners added with `{ once: true }` or a `signal` now pass.
+- **`no-pending-disabled` matched text, not names:** `order.status === "pending"`, `!checking.accountId` and `!isPending` now pass. `isFetchingNextPage` and `uploadPending` are now flagged.
+- **`require-select-columns`:** `db.select().from(sq)` passes when `sq` is a subquery or CTE, whose own `.select()` names the columns. `select({ u: users })` over that table and `columns: { password: false }` return every column and are now flagged.
+- **`require-server-input-validation`:** a `createServerFn` whose middleware validates the input passes. A validator that checks nothing, `(d: { id: string }) => d` or `(d) => d as Order`, is now flagged.
+- **`hono-security-and-rpc` flagged Hono's own `onError`:** a handler that reads `"getResponse" in err`, or returns `toResponse(err, c)`, now passes. One that makes a `Response` without taking `c` is now flagged.
+- **`effect-error-channel`:** `Effect.ignore({ log: "Warn" })` logs the error and passes; `Effect.ignoreCause` without `log`, which drops defects too, is now flagged. `concurrency: "unbounded"` passes over a list written out in the call.
+- **`drizzle-write-needs-where`** passes a query held in a variable that gets its `.where(...)` later, and a key-value store's `kvDb.delete(id)`.
+- **`require-fetch-deadline`** passes `fetch(request)` in a Worker's own `fetch(request)` handler, which hands the visitor's request to the origin.
+- **`no-plain-secret-compare`** passes a command-line argument, read from `process.argv` or tested with `.startsWith("-")`.
+- **`no-module-state`** skips `*.tla.ts` models, whose state is top-level `let`s.
 
 ## 0.2.2
 

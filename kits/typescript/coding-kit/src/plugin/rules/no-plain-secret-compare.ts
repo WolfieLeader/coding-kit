@@ -2,12 +2,14 @@ import {
   getIdentifierName,
   getMemberPropertyName,
   getStringValue,
+  isAstNode,
   isNullishOrEmpty,
   resolveConstExpr,
   unwrapExpression,
   type AstNode,
   type RuleContext,
   type RuleModule,
+  type ScopeVariable,
 } from "../ast.ts";
 
 const EQUALITY_OPERATORS = new Set(["===", "!==", "==", "!="]);
@@ -157,6 +159,31 @@ function bytesSource(node: AstNode | undefined, context: RuleContext): AstNode |
   return encoder?.type === "NewExpression" && getIdentifierName(unwrapExpression(encoder.callee)) === "TextEncoder"
     ? node.arguments?.[0]
     : undefined;
+}
+
+/** A command-line argument: read from `process.argv`, or tested for a leading dash. Whoever runs the command typed it. */
+function isCommandLineArgument(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const target = unwrapExpression(node);
+  const name = getIdentifierName(target);
+  if (target === undefined || name === undefined) return false;
+  let scope = context.sourceCode.getScope?.(target);
+  let variable: ScopeVariable | undefined;
+  while (scope !== null && scope !== undefined && variable === undefined) {
+    variable = scope.variables.find((candidate) => candidate.name === name);
+    scope = scope.upper;
+  }
+  const init = variable?.defs?.[0]?.node?.init;
+  if (isAstNode(init) && /^(?:globalThis\.)?process\.argv\b/.test(context.sourceCode.getText(init))) return true;
+  return (variable?.references ?? []).some(({ identifier }) => {
+    const member = identifier.parent;
+    if (member?.type !== "MemberExpression" || member.object !== identifier) return false;
+    const call = member.parent;
+    return (
+      getMemberPropertyName(member) === "startsWith" &&
+      call?.type === "CallExpression" &&
+      getStringValue(call.arguments?.[0])?.startsWith("-") === true
+    );
+  });
 }
 
 /** The value behind bytes from `Buffer.from(x)` or `encode(x)`, inline or held in a const. */
@@ -337,7 +364,9 @@ export const noPlainSecretCompare: RuleModule = {
         if (node.operator === undefined || !EQUALITY_OPERATORS.has(node.operator)) return;
         if (
           isBenignComparisonOperand(node.left, allowLiterals) ||
-          isBenignComparisonOperand(node.right, allowLiterals)
+          isBenignComparisonOperand(node.right, allowLiterals) ||
+          isCommandLineArgument(node.left, context) ||
+          isCommandLineArgument(node.right, context)
         ) {
           return;
         }

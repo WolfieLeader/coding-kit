@@ -1,7 +1,50 @@
-import { isAstNode, type AstNode, type RuleModule } from "../ast.ts";
+import {
+  getIdentifierName,
+  getMemberPropertyName,
+  isAstNode,
+  unwrapExpression,
+  type AstNode,
+  type RuleModule,
+} from "../ast.ts";
 
-const PENDING_WORDS =
-  /\b(?:is|has)?(?:pending|busy|loading|sending|saving|verifying|checking|retrying|submitting|uploading|fetching|mutating|deleting|creating|removing|archiving|signing|refreshing|waiting)\b/i;
+const ACTIVITY =
+  "loading|sending|saving|verifying|checking|retrying|submitting|uploading|fetching|mutating|deleting|creating|removing|archiving|signing|refreshing";
+// `saving`, `isPending`, `uploadPending`; and `isFetchingNextPage`, but not `isPendingApproval`, a state of the record.
+const PENDING_NAME = new RegExp(`^(?:.*[a-z\\d])??(?:pending|busy|waiting|${ACTIVITY})$|^is(?:${ACTIVITY})[A-Z]`, "i");
+const SET_READS = new Set(["has", "includes", "get"]);
+
+function isPendingName(name: string | undefined): boolean {
+  return name !== undefined && PENDING_NAME.test(name);
+}
+
+/** Whether the value is truthy while an action runs. `negated` is true under a `!`, where a pending name means "idle". */
+function readsPending(expression: AstNode | null | undefined, negated = false): boolean {
+  const node = unwrapExpression(expression);
+  switch (node?.type) {
+    case "UnaryExpression":
+      return node.operator === "!" && readsPending(node.argument, !negated);
+    case "LogicalExpression":
+    case "BinaryExpression":
+      return readsPending(node.left, negated) || readsPending(node.right, negated);
+    case "ConditionalExpression":
+      return [node.test, node.consequent, node.alternate].some(
+        (part) => isAstNode(part) && readsPending(part, negated),
+      );
+    case "CallExpression": {
+      const callee = unwrapExpression(node.callee);
+      const readsSet = callee?.type === "MemberExpression" && SET_READS.has(getMemberPropertyName(callee) ?? "");
+      return readsPending(readsSet ? callee.object : callee, negated);
+    }
+    case "MemberExpression":
+      return node.computed === true
+        ? readsPending(node.object, negated)
+        : !negated && isPendingName(getMemberPropertyName(node));
+    case "Identifier":
+      return !negated && isPendingName(getIdentifierName(node));
+    default:
+      return false;
+  }
+}
 
 export const noPendingDisabled: RuleModule = {
   meta: {
@@ -23,11 +66,7 @@ export const noPendingDisabled: RuleModule = {
         const attrValue = isAstNode(node.value) ? node.value : undefined;
         if (attrName?.type !== "JSXIdentifier" || attrName.name !== "disabled") return;
         if (attrValue?.type !== "JSXExpressionContainer") return;
-        const expr = attrValue.expression;
-        if (expr === null || expr === undefined || expr.type === "JSXEmptyExpression") return;
-
-        const text = context.sourceCode.getText(expr);
-        if (PENDING_WORDS.test(text)) {
+        if (readsPending(attrValue.expression)) {
           context.report({ node, messageId: "pendingDisabled" });
         }
       },

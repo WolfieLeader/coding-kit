@@ -274,7 +274,7 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/effect-pipe` | Always (Effect files) | Enforce `.pipe(...)` / `Effect.gen` over nested combinators and auto-fix trivial `.pipe()` |
 | `coding-kit/effect-error-channel` | Always (Effect files) | Enforce `Data.TaggedError`, inline `Effect.try*` catch mappers, bounded concurrency, no `yield*` per list item (queue, polling and first-match loops pass), no rejecting `Effect.promise`, no unrun Effects |
 | `coding-kit/try-holds-only-io` | Always (Effect files) | Keep schema `.parse()` and nested `Effect.run*()` out of `Effect.tryPromise({ try })` |
-| `coding-kit/react-effect-discipline` | React | Require deps & resource cleanups on `useEffect`, refuse `fetch` in effects and sync derived-state syncing |
+| `coding-kit/react-effect-discipline` | React | Require deps & resource cleanups on `useEffect`, refuse loading data in effects |
 | `coding-kit/no-zoom-lock` | React | Refuse viewport meta tags that disable pinch-to-zoom |
 | `coding-kit/no-static-element-id` | React (prod) | Refuse fixed `id="..."` props on DOM elements; use React `useId()`. Link targets (`main`, `section`, headings) keep theirs |
 | `coding-kit/no-pending-disabled` | React (prod) | Refuse binding JSX `disabled` to pending/loading state (preserves keyboard focus) |

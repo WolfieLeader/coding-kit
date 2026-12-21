@@ -2,15 +2,19 @@ import {
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
+  getStringValue,
   isAstNode,
   isUndefinedNode,
+  resolveConstExpr,
+  resolveStaticBoolean,
   unwrapExpression,
   walkAst,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
-const SETTER_PATTERN = /^set[A-Z]/;
 const EFFECT_HOOKS = new Set(["useEffect", "useLayoutEffect"]);
 
 const RESOURCE_STARTERS = new Set([
@@ -34,17 +38,6 @@ const RESOURCE_CONSTRUCTORS = new Set([
   "EventSource",
   "BroadcastChannel",
   "Worker",
-]);
-
-const CLIENT_FETCH_VERBS = new Set(["$get", "$post", "$put", "$patch", "$delete"]);
-
-const ASYNC_OR_SUBSCRIPTION_NAMES = new Set([
-  ...RESOURCE_STARTERS,
-  ...RESOURCE_CONSTRUCTORS,
-  "on",
-  "connect",
-  "fetch",
-  "then",
 ]);
 
 function isEffectHookCall(node: AstNode): boolean {
@@ -72,16 +65,7 @@ function hasDirectCleanupReturn(callback: AstNode): boolean {
   const body = callback.body;
   if (!isAstNode(body)) return false;
 
-  if (body.type !== "BlockStatement") {
-    const target = unwrapExpression(body);
-    if (target?.type === "CallExpression") {
-      const name = getIdentifierName(unwrapExpression(target.callee));
-      if (name !== undefined && SETTER_PATTERN.test(name)) {
-        return false;
-      }
-    }
-    return returnsCleanupValue(body);
-  }
+  if (body.type !== "BlockStatement") return returnsCleanupValue(body);
 
   let found = false;
   walkAst(body, (current) => {
@@ -103,80 +87,61 @@ function hasDirectCleanupReturn(callback: AstNode): boolean {
   return found;
 }
 
-function findFetchOrResourceStart(callback: AstNode): {
+/** A listener that removes itself: `{ once: true }`, or `{ signal }`, whose owner aborts it. */
+function removesItself(call: AstNode, context: RuleContext): boolean {
+  const options = resolveConstExpr(call.arguments?.[2], context);
+  if (options?.type !== "ObjectExpression") return false;
+  const once = getObjectProperty(options, "once")?.value;
+  return (
+    getObjectProperty(options, "signal") !== undefined ||
+    (isAstNode(once) && resolveStaticBoolean(once, context) === true)
+  );
+}
+
+/** `fetch(url)` or a Hono client's `$get`, which load data. A POST from an effect sends some, such as a page view. */
+function loadsData(call: AstNode, name: string, context: RuleContext): boolean {
+  if (name === "$get") return true;
+  if (name !== "fetch") return false;
+  const init = resolveConstExpr(call.arguments?.[1], context);
+  const method = init?.type === "ObjectExpression" ? getObjectProperty(init, "method")?.value : undefined;
+  const verb = isAstNode(method) ? getStringValue(method) : undefined;
+  return verb === undefined || verb.toUpperCase() === "GET";
+}
+
+function findFetchOrResourceStart(
+  callback: AstNode,
+  context: RuleContext,
+): {
   readonly fetchNode: AstNode | undefined;
   readonly started: { readonly node: AstNode; readonly name: string } | undefined;
-  readonly hasAnyExternalSideEffect: boolean;
 } {
-  const body = callback.body;
-  if (!isAstNode(body)) return { fetchNode: undefined, started: undefined, hasAnyExternalSideEffect: false };
-
   let fetchNode: AstNode | undefined;
   let started: { readonly node: AstNode; readonly name: string } | undefined;
-  let hasAnyExternalSideEffect = false;
+  const listeners = new Set<AstNode>();
 
-  walkAst(body, (current) => {
-    if (current.type === "AwaitExpression" || current.type === "ImportExpression") {
-      hasAnyExternalSideEffect = true;
-      return undefined;
-    }
-    if (current.type === "CallExpression") {
-      const callee = unwrapExpression(current.callee);
-      const name = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
-      if (name !== undefined) {
-        if (ASYNC_OR_SUBSCRIPTION_NAMES.has(name)) {
-          hasAnyExternalSideEffect = true;
-        }
-        if (fetchNode === undefined && (name === "fetch" || CLIENT_FETCH_VERBS.has(name))) {
-          fetchNode = current;
-        }
-        if (started === undefined && RESOURCE_STARTERS.has(name)) {
-          started = { node: current, name };
-        }
-      }
-      return undefined;
-    }
+  walkAst(isAstNode(callback.body) ? callback.body : undefined, (current) => {
+    // A listener runs on its event, not when the effect does.
+    if (listeners.has(current)) return false;
+    if (current.type !== "CallExpression" && current.type !== "NewExpression") return undefined;
+    const callee = unwrapExpression(current.callee);
+    const name = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
+    if (name === undefined) return undefined;
+
     if (current.type === "NewExpression") {
-      const callee = unwrapExpression(current.callee);
-      const name = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
-      if (name !== undefined && RESOURCE_CONSTRUCTORS.has(name)) {
-        hasAnyExternalSideEffect = true;
-        if (started === undefined) {
-          started = { node: current, name };
-        }
-      }
+      if (RESOURCE_CONSTRUCTORS.has(name)) started ??= { node: current, name };
+      return undefined;
     }
+    if (loadsData(current, name, context)) fetchNode ??= current;
+    if (name === "addEventListener") {
+      const listener = unwrapExpression(current.arguments?.[1]);
+      if (listener !== undefined) listeners.add(listener);
+      if (removesItself(current, context)) return undefined;
+    }
+    if (RESOURCE_STARTERS.has(name)) started ??= { node: current, name };
     return undefined;
   });
 
-  return { fetchNode, started, hasAnyExternalSideEffect };
-}
-
-function findUnconditionalSetterCall(callback: AstNode): { node: AstNode; name: string } | undefined {
-  const body = callback.body;
-  if (!isAstNode(body)) return undefined;
-
-  const checkExpression = (exprNode: AstNode | null | undefined): { node: AstNode; name: string } | undefined => {
-    const expr = unwrapExpression(exprNode);
-    if (expr?.type !== "CallExpression") return undefined;
-    const name = getIdentifierName(unwrapExpression(expr.callee));
-    if (name !== undefined && SETTER_PATTERN.test(name)) {
-      return { node: expr, name };
-    }
-    return undefined;
-  };
-
-  if (body.type !== "BlockStatement") {
-    return checkExpression(body);
-  }
-
-  for (const stmt of getBlockStatements(body)) {
-    if (stmt.type !== "ExpressionStatement") continue;
-    const hit = checkExpression(stmt.expression);
-    if (hit !== undefined) return hit;
-  }
-
-  return undefined;
+  return { fetchNode, started };
 }
 
 function isRefSyncOnlyEffect(callback: AstNode | undefined): boolean {
@@ -204,13 +169,11 @@ export const reactEffectDiscipline: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Require dependency arrays on useEffect/useLayoutEffect, require cleanup for timers/listeners/observers, disallow fetching in effects, and disallow unconditional sync setState.",
+        "Require dependency arrays on useEffect/useLayoutEffect, require cleanup for timers/listeners/observers, and disallow loading data in effects.",
     },
     messages: {
       missingDeps:
         "useEffect is missing a dependency array and will re-run on every render; pass an explicit dependency array (e.g., [] or [dep]).",
-      syncSetState:
-        "Avoid synchronously calling '{{setter}}' unconditionally inside useEffect; compute derived state during render or update state in the event handler instead.",
       fetchInEffect:
         "Do not fetch data inside useEffect; load data in a route loader or TanStack Query so caching, cancellation, and error states are handled consistently.",
       missingCleanup:
@@ -240,28 +203,15 @@ export const reactEffectDiscipline: RuleModule = {
           return;
         }
 
-        const hasCleanup = hasDirectCleanupReturn(callback);
-        const { fetchNode, started, hasAnyExternalSideEffect } = findFetchOrResourceStart(callback);
+        const { fetchNode, started } = findFetchOrResourceStart(callback, context);
 
         if (fetchNode !== undefined) {
           context.report({ node: fetchNode, messageId: "fetchInEffect" });
           return;
         }
 
-        if (started !== undefined && !hasCleanup) {
+        if (started !== undefined && !hasDirectCleanupReturn(callback)) {
           context.report({ node: started.node, messageId: "missingCleanup", data: { name: started.name } });
-          return;
-        }
-
-        if (callback.async === true || hasCleanup || hasAnyExternalSideEffect) return;
-
-        const setterCall = findUnconditionalSetterCall(callback);
-        if (setterCall !== undefined) {
-          context.report({
-            node: setterCall.node,
-            messageId: "syncSetState",
-            data: { setter: setterCall.name },
-          });
         }
       },
     };

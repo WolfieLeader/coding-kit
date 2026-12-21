@@ -66,6 +66,7 @@ const DB_REJECTING_CALLS = new Set(["select", "selectDistinct", "insert", "updat
 const DB_RECEIVER_PATTERN = /^(?:db|tx|trx|conn|database|drizzle|d1|r2|kv|bucket)$|(?:Db|Tx|Database|Bucket|Kv)$/;
 const CONCURRENCY_METHODS = new Set(["all", "forEach", "allSuccesses", "filter", "partition", "validate"]);
 const FAIL_METHODS = new Set(["fail", "failSync", "failCause", "die"]);
+const IGNORE_METHODS = new Set(["ignore", "ignoreCause"]);
 const PROMISE_CONCURRENCY_METHODS = new Set(["all", "allSettled", "race"]);
 const ERROR_OBSERVING_PIPE_METHOD = /^(?:tapError|tapCause|tapDefect|onError|logError|catch)/;
 
@@ -354,7 +355,25 @@ function findRejectingCallInCallback(fn: AstNode | undefined): string | undefine
   return state.hit;
 }
 
+/** `[a, b]` or `{ a, b }` written out, so its length is the bound. */
+function isFixedList(node: AstNode | undefined): boolean {
+  const target = unwrapExpression(node);
+  const items = target?.type === "ArrayExpression" ? target.elements : target?.properties;
+  return items !== undefined && items.every((item) => item !== null && item.type !== "SpreadElement");
+}
+
+/** `Effect.ignore(...)` with no `{ log: true }` or level, which would still send the error to the log. */
+function swallowsError(method: string, args: readonly AstNode[]): boolean {
+  if (!IGNORE_METHODS.has(method)) return false;
+  return !args.some((arg) => {
+    const target = unwrapExpression(arg);
+    const log = target?.type === "ObjectExpression" ? getObjectProperty(target, "log")?.value : undefined;
+    return isAstNode(log) && !isUndefinedNode(log) && unwrapExpression(log)?.value !== false;
+  });
+}
+
 function hasUnboundedConcurrency(args: readonly AstNode[]): AstNode | undefined {
+  if (args.length > 1 && isFixedList(args[0])) return undefined;
   for (const arg of args) {
     const target = unwrapExpression(arg);
     if (target?.type !== "ObjectExpression") continue;
@@ -722,14 +741,15 @@ export const effectErrorChannel: RuleModule = {
           return;
         }
 
-        if (method === "ignore") {
-          context.report({ node, messageId: "swallowedError", data: { method: "ignore" } });
+        if (swallowsError(method, args)) {
+          context.report({ node, messageId: "swallowedError", data: { method } });
         }
       },
       MemberExpression(node) {
         if (!importsEffect) return;
         const objName = getIdentifierName(unwrapExpression(node.object));
-        if (objName === undefined || !effectNames.has(objName) || getMemberPropertyName(node) !== "ignore") {
+        const method = getMemberPropertyName(node);
+        if (objName === undefined || !effectNames.has(objName) || method === undefined || !IGNORE_METHODS.has(method)) {
           return;
         }
         // Only flag `Effect.ignore` passed as an uncalled pipe step when no prior step in the pipe observed errors.
@@ -747,7 +767,7 @@ export const effectErrorChannel: RuleModule = {
           return prevMethod !== undefined && ERROR_OBSERVING_PIPE_METHOD.test(prevMethod);
         });
         if (!priorObserved) {
-          context.report({ node, messageId: "swallowedError", data: { method: "ignore" } });
+          context.report({ node, messageId: "swallowedError", data: { method } });
         }
       },
     };

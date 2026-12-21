@@ -834,14 +834,6 @@ tsxTester.run("react-effect-discipline", getRule("react-effect-discipline"), {
       errors: [{ messageId: "missingDeps" }],
     },
     {
-      code: "useEffect(() => { setFullName(`${first} ${last}`); }, [first, last]);",
-      errors: [{ messageId: "syncSetState", data: { setter: "setFullName" } }],
-    },
-    {
-      code: "useEffect(() => setFiltered(items.filter(Boolean)), [items]);",
-      errors: [{ messageId: "syncSetState", data: { setter: "setFiltered" } }],
-    },
-    {
       code: "useEffect(() => { fetch(url).then((r) => r.json()).then(setData); }, [url]);",
       errors: [{ messageId: "fetchInEffect" }],
     },

@@ -15,6 +15,8 @@ import {
 
 const DRIZZLE_RECEIVER_PATTERN = /^(?:db|tx|trx|conn|database|drizzle)$|(?:Db|Tx|Trx|Database|Drizzle)$/;
 
+const RECORD_KEY_NAME = /^(?:id|key)$|(?:Id|Key)$/;
+
 const DRIZZLE_CHAIN_HINTS = new Set(["returning", "execute", "prepare", "$dynamic"]);
 
 function extractReceiverName(node: AstNode | null | undefined): string | undefined {
@@ -120,6 +122,15 @@ function hasValidWhere(context: RuleContext, steps: readonly ChainStep[]): boole
   });
 }
 
+/** `const query = db.delete(t)`, given its condition later: `query.where(eq(...))`. */
+function getsWhereLater(context: RuleContext, write: AstNode, steps: readonly ChainStep[]): boolean {
+  const declarator = (steps.at(-1)?.call ?? write).parent;
+  if (declarator?.type !== "VariableDeclarator") return false;
+  const references =
+    context.sourceCode.getDeclaredVariables?.(declarator).flatMap((variable) => variable.references) ?? [];
+  return references.some((reference) => hasValidWhere(context, walkFluentChainSteps(reference.identifier)));
+}
+
 export const drizzleWriteNeedsWhere: RuleModule = {
   meta: {
     type: "problem",
@@ -153,7 +164,7 @@ export const drizzleWriteNeedsWhere: RuleModule = {
           if (updateArgs.length !== 1 || isConstantLiteral(updateArgs[0])) return;
 
           const steps = walkFluentChainSteps(node);
-          if (!hasValidWhere(context, steps)) {
+          if (!hasValidWhere(context, steps) && !getsWhereLater(context, node, steps)) {
             context.report({ node, messageId: "updateMissingWhere" });
           }
           return;
@@ -162,9 +173,11 @@ export const drizzleWriteNeedsWhere: RuleModule = {
         if (method === "delete") {
           const deleteArgs = node.arguments ?? [];
           if (deleteArgs.length !== 1 || isConstantLiteral(deleteArgs[0])) return;
+          // A key-value store's `kvDb.delete(id)` takes a key; Drizzle's takes a table.
+          if (RECORD_KEY_NAME.test(extractReceiverName(deleteArgs[0]) ?? "")) return;
 
           const steps = walkFluentChainSteps(node);
-          if (hasValidWhere(context, steps)) return;
+          if (hasValidWhere(context, steps) || getsWhereLater(context, node, steps)) return;
 
           const receiverName = extractReceiverName(callee.object);
           const isDbReceiver = receiverName !== undefined && DRIZZLE_RECEIVER_PATTERN.test(receiverName);
