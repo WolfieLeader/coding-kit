@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
 import { describe, expect, it } from "vitest";
@@ -36,6 +37,15 @@ describe("selectSteps", () => {
 
   it("runs from the repository root", () => {
     expect(process.cwd()).toBe(root);
+  });
+
+  // tools/check.sh compares the pins these files hold, so a change to any of them runs it.
+  it("runs the tools parity check when a file it reads changes", () => {
+    const read = [...readFileSync(resolve(root, "tools/check.sh"), "utf8").matchAll(/\$here\/\.\.\/([\w./-]+)/g)].map(
+      (match) => match[1] ?? "",
+    );
+    expect(read).toContain("kits/sql/squawk.yaml");
+    expect(read.filter((file) => !selectSteps([file]).some((step) => step.name === "tools parity"))).toEqual([]);
   });
 
   // A matcher that names a moved folder runs nothing, and the diff-aware run

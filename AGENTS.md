@@ -48,7 +48,7 @@ Make `coding-kit` a zero-slop, paved-path enforcement framework and toolkit whos
 ## Rules
 
 - **No hand-editing generated files:** edit YAML sources and run `go run ./cmd/render` in `go`.
-- **Exact tool parity:** keep `go/decisions.yaml`, `go/checks.yaml`, and `tools/tools.tsv` pinned to the same `golangci-lint` release.
+- **Exact tool parity:** keep `go/decisions.yaml` and `tools/tools.tsv` pinned to the same Go and `golangci-lint` releases (`sh tools/check.sh` fails otherwise); `go/checks.yaml` lists the checks that release has.
 - **Commits:** Conventional Commits, never on `main`, no AI/tool attribution lines.
 - **Releases:** a `vX.Y.Z` tag publishes the npm package (`publish.yml`) and a `go/<module>/vX.Y.Z` tag releases that Go module, such as `kit-vet` (`release-go.yml`); each needs a `## X.Y.Z` section in its `CHANGELOG.md`, and only maintainers push tags.
 - **Agent permissions:** `.claude/settings.json` (a superset of `templates/claude/settings.json`) denies secret reads and `--no-verify`, and asks before destructive git, merge and deploy commands. When a rule denies or asks, take the safe path instead of rewording around it.

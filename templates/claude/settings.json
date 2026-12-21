@@ -57,13 +57,13 @@
       "Bash(git config *core.hooksPath*)",
       "Bash(gh pr merge *)",
       "Bash(gh repo delete *)",
-      "Bash(terraform apply*)",
-      "Bash(terraform destroy*)",
-      "Bash(kubectl apply *)",
-      "Bash(kubectl delete *)",
-      "Bash(helm install *)",
-      "Bash(helm upgrade *)",
-      "Bash(helm uninstall *)"
+      "Bash(terraform *apply*)",
+      "Bash(terraform *destroy*)",
+      "Bash(kubectl *apply*)",
+      "Bash(kubectl *delete*)",
+      "Bash(helm *install*)",
+      "Bash(helm *upgrade*)",
+      "Bash(helm *uninstall*)"
     ]
   }
 }
