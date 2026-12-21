@@ -117,14 +117,32 @@ const DEFAULT_PLUGIN_SPECIFIER = "coding-kit/plugin";
 const REGEXP_PLUGIN_SPECIFIER = "eslint-plugin-regexp";
 const MIN_REASON_LENGTH = MIN_OVERRIDE_REASON_LENGTH;
 
+/** Plugin prefixes Oxlint 1.98 reads as another plugin's (checked with `oxlint --print-config`). */
+const OXLINT_PLUGIN_ALIASES: Readonly<Record<string, string>> = {
+  "@typescript-eslint": "typescript",
+  "react-hooks": "react",
+  "import-x": "import",
+  "jsx-a11y": "jsx_a11y",
+  "jsx-a11y-x": "jsx_a11y",
+  "@next/next": "nextjs",
+};
+
 function canonicalizeOxlintRuleName(name: string): string {
-  if (name.startsWith("@typescript-eslint/")) {
-    return `typescript/${name.slice("@typescript-eslint/".length)}`;
-  }
-  if (!name.includes("/")) {
-    return `eslint/${name}`;
-  }
-  return name;
+  const slash = name.lastIndexOf("/");
+  if (slash === -1) return `eslint/${name}`;
+  const plugin = OXLINT_PLUGIN_ALIASES[name.slice(0, slash)];
+  return plugin === undefined ? name : `${plugin}/${name.slice(slash + 1)}`;
+}
+
+/**
+ * The kit rule that `name` set to `value` would change, if any. Oxlint resolves an unprefixed name to whichever
+ * plugin has that rule (`rules-of-hooks` is `react/rules-of-hooks`), so it matches every kit rule of that name.
+ */
+function changedKitRule(kitRules: ReadonlyMap<string, string>, name: string, value: unknown): boolean {
+  const json = JSON.stringify(value);
+  const differs = (canonical: string): boolean => kitRules.has(canonical) && kitRules.get(canonical) !== json;
+  if (name.includes("/")) return differs(canonicalizeOxlintRuleName(name));
+  return [...kitRules.keys()].some((kitName) => kitName.endsWith(`/${name}`) && differs(kitName));
 }
 
 const RULE_IMPORTS = "eslint/no-restricted-imports";
@@ -627,6 +645,44 @@ function addKitRulesForLayers(
   return usesKit;
 }
 
+/**
+ * The bans in either of ESLint's option forms, `["error", { paths, patterns }]` or `["error", "lodash", { name }]`,
+ * with each bare module name written as a `{ name }` entry.
+ */
+function restrictedImportLists(value: readonly unknown[]): { paths: unknown[]; patterns: unknown[] } {
+  const paths: unknown[] = [];
+  const patterns: unknown[] = [];
+  for (const entry of value.slice(1)) {
+    if (typeof entry === "object" && entry !== null && ("paths" in entry || "patterns" in entry)) {
+      if ("paths" in entry && Array.isArray(entry.paths)) paths.push(...(entry.paths as unknown[]));
+      if ("patterns" in entry && Array.isArray(entry.patterns)) patterns.push(...(entry.patterns as unknown[]));
+    } else {
+      paths.push(entry);
+    }
+  }
+  return { paths: paths.map((entry) => (typeof entry === "string" ? { name: entry } : entry)), patterns };
+}
+
+const RESTRICTION_RULES: ReadonlySet<string> = new Set([RULE_IMPORTS, RULE_GLOBALS, RULE_PROPERTIES]);
+
+/**
+ * Spell the restriction rules the kit's way, so `no-restricted-imports` merges with the stack's bans instead of
+ * replacing them in Oxlint, and the one-override-per-rule checks see it.
+ */
+function canonicalRestrictionKeys<T extends OxlintOverride>(ov: T): T {
+  if (ov.rules === undefined) return ov;
+  const rules: DummyRuleMap = {};
+  for (const [key, value] of Object.entries(ov.rules)) {
+    const canonical = canonicalizeOxlintRuleName(key);
+    const name = RESTRICTION_RULES.has(canonical) ? canonical : key;
+    if (name in rules) {
+      throw new Error(`coding-kit: an override sets '${name}' twice under different names; keep one.`);
+    }
+    rules[name] = value;
+  }
+  return { ...ov, rules };
+}
+
 function mergeRestrictionRuleWithRoot(
   ruleName: string,
   rootValue: DummyRuleMap[string],
@@ -637,17 +693,11 @@ function mergeRestrictionRuleWithRoot(
     return overrideValue;
   }
   if (ruleName === RULE_IMPORTS) {
-    const rootOpt = (rootValue[1] ?? {}) as {
-      readonly paths?: readonly unknown[];
-      readonly patterns?: readonly unknown[];
-    };
-    const ovOpt = (overrideValue[1] ?? {}) as {
-      readonly paths?: readonly unknown[];
-      readonly patterns?: readonly unknown[];
-    };
+    const rootLists = restrictedImportLists(rootValue);
+    const ovLists = restrictedImportLists(overrideValue);
     const merged: Record<string, unknown> = {};
-    const paths = [...(rootOpt.paths ?? []), ...(ovOpt.paths ?? [])];
-    const patterns = [...(rootOpt.patterns ?? []), ...(ovOpt.patterns ?? [])];
+    const paths = [...rootLists.paths, ...ovLists.paths];
+    const patterns = [...rootLists.patterns, ...ovLists.patterns];
     if (paths.length > 0) merged["paths"] = paths;
     if (patterns.length > 0) merged["patterns"] = patterns;
     return [overrideValue[0], merged];
@@ -785,10 +835,7 @@ function buildConfigForLayers(
     Object.entries(rules).map(([name, value]) => [canonicalizeOxlintRuleName(name), JSON.stringify(value)]),
   );
   for (const name of testOnlyRules) kitRules.set(canonicalizeOxlintRuleName(name), JSON.stringify("error"));
-  const changesKitRule = (name: string, value: unknown): boolean => {
-    const canonical = canonicalizeOxlintRuleName(name);
-    return kitRules.has(canonical) && kitRules.get(canonical) !== JSON.stringify(value);
-  };
+  const changesKitRule = (name: string, value: unknown): boolean => changedKitRule(kitRules, name, value);
 
   if (options.extraRules !== undefined) {
     for (const [key, value] of Object.entries(options.extraRules)) {
@@ -877,8 +924,7 @@ function buildConfigForLayers(
         .map(([name, value]) => [canonicalizeOxlintRuleName(name), JSON.stringify(value)]),
     );
     for (const [key, value] of Object.entries(options.extraRules ?? {})) {
-      const kitValue = unitKitRules.get(canonicalizeOxlintRuleName(key));
-      if (value !== undefined && kitValue !== undefined && kitValue !== JSON.stringify(value)) {
+      if (value !== undefined && changedKitRule(unitKitRules, key, value)) {
         throw new Error(
           `coding-kit: a \`rules\` entry changes ${key}, which the kit sets. Use override({ files, rules, reason }) so the change says why.`,
         );
@@ -930,7 +976,8 @@ function buildConfigForLayers(
     }
 
     const unitExtraRestricted = new Set<string>();
-    for (const ov of unit.overrides ?? []) {
+    for (const unitOv of unit.overrides ?? []) {
+      const ov = canonicalRestrictionKeys(unitOv);
       const reason = getOverrideReason(ov);
       if (reason === undefined) {
         throw new Error(
@@ -1036,7 +1083,8 @@ function buildConfigForLayers(
     }
   }
 
-  for (const extra of options.extraOverrides ?? []) {
+  for (const extraOv of options.extraOverrides ?? []) {
+    const extra = canonicalRestrictionKeys(extraOv);
     const reason = getOverrideReason(extra);
     const changed = Object.entries(extra.rules ?? {}).find(([name, value]) => changesKitRule(name, value));
     if (changed !== undefined && reason === undefined) {

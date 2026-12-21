@@ -419,6 +419,69 @@ describe("packages", () => {
     expect(banned(plain, "effect", "Effect")).toBe(true);
   });
 
+  it("merges an override's import bans with the stack's, whatever spelling and option form it uses", () => {
+    const reason = "Legacy reports module keeps its own extra bans.";
+    const kitRule = importRule(defineCodingKitConfig({ runtime: ["node"], style: "plain" }).rules);
+    const kitBan = kitRule.paths?.find((entry) => entry.importNames === undefined)?.name ?? "";
+    expect(banned(kitRule, kitBan)).toBe(true);
+    for (const key of ["eslint/no-restricted-imports", "no-restricted-imports"]) {
+      const forms: NonNullable<OxlintOverride["rules"]>[string][] = [
+        ["error", "lodash", { name: "pg", message: "Use the shared pool." }],
+        ["error", { paths: ["lodash", { name: "pg", message: "Use the shared pool." }] }],
+      ];
+      for (const value of forms) {
+        const ruleSet = { [key]: value };
+        const root = defineCodingKitConfig({
+          runtime: ["node"],
+          style: "plain",
+          overrides: [override({ files: ["src/legacy/**"], rules: ruleSet, reason })],
+        });
+        const pkg = defineCodingKitConfig({
+          runtime: ["node"],
+          style: "plain",
+          packages: {
+            "apps/a": {
+              runtime: ["node"],
+              overrides: [override({ files: ["src/legacy/**"], rules: ruleSet, reason })],
+            },
+          },
+        });
+        for (const [config, files] of [
+          [root, "src/legacy/**"],
+          [pkg, "apps/a/src/legacy/**"],
+        ] as const) {
+          const legacy = config.overrides?.find((ov) => ov.files[0] === files);
+          expect(Object.keys(legacy?.rules ?? {}), key).toEqual(["eslint/no-restricted-imports"]);
+          const rule = importRule(legacy?.rules);
+          const names = rule.paths?.map((entry) => entry.name);
+          expect(names, key).toEqual(expect.arrayContaining(["lodash", "pg", kitBan]));
+        }
+      }
+    }
+    expect(() =>
+      defineCodingKitConfig({
+        runtime: ["node"],
+        style: "plain",
+        overrides: [
+          override({ files: ["a/**"], rules: { "eslint/no-restricted-imports": ["error", "lodash"] }, reason }),
+          override({ files: ["b/**"], rules: { "no-restricted-imports": ["error", "pg"] }, reason }),
+        ],
+      }),
+    ).toThrow(/multiple overrides set 'eslint\/no-restricted-imports'/);
+  });
+
+  it("refuses rules that change a kit rule through an Oxlint alias or an unprefixed name", () => {
+    const react = { runtime: ["browser"], style: "plain", frontend: "react" } as const;
+    for (const key of ["react-hooks/rules-of-hooks", "rules-of-hooks", "react/rules-of-hooks"]) {
+      expect(() => defineCodingKitConfig({ ...react, rules: { [key]: "off" } }), key).toThrow(/which the kit sets/);
+    }
+    for (const key of ["import-x/no-cycle", "no-cycle"]) {
+      expect(() => defineCodingKitConfig({ runtime: ["node"], style: "plain", rules: { [key]: "off" } }), key).toThrow(
+        /which the kit sets/,
+      );
+    }
+  });
+
   it("refuses root rules that change a rule a package's stack sets", () => {
     expect(() =>
       defineCodingKitConfig({

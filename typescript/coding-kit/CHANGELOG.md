@@ -99,6 +99,8 @@ All notable changes to `coding-kit` are documented in this file.
 - **`require-secure-cookie-flags`:** No longer flags Effect's `Cookies.setCookie(cookies, cookie)` and `setAllCookie`. They store a finished `Cookie`, whose flags were checked where `makeCookie` built it.
 - **Slow regexes in the kit's own rules:** 18 regexes in 13 files could take quadratic time on crafted text in the code being linted. On `"SET a ="` followed by 4,000 spaces, a `no-raw-sql-sinks` regex took 12 s, growing with the cube of the length; it now takes 0.2 ms on 40,000. Three others took 640 to 760 ms on 40,000 characters and now take 0.2 ms. The kit now lints itself with `eslint-plugin-regexp`.
 - **Locked rules behind an unspaced `--`:** `disable-needs-reason` split the rule list only at ` -- `, but Oxlint ends it at the first `--`. So `// oxlint-disable-next-line coding-kit/no-shell-exec-- -- reason` silenced a locked rule with no error. The rule now reads the names the way Oxlint does.
+- **Import bans in overrides keep the stack's:** an override's `no-restricted-imports` under its unprefixed name replaced the stack's bans in Oxlint instead of joining them, and ESLint's list form (`["error", "lodash", { name: "pg" }]`) lost every ban it named. Both now merge with the stack's bans, and the one-override-per-rule check sees every spelling.
+- **Kit rules changed through an alias:** `rules` could change a kit rule under a name Oxlint reads as another (`react-hooks/`, `import-x/`, `jsx-a11y/`, `jsx-a11y-x/`, `@next/next/`, or no prefix, as in `rules-of-hooks`) without `override()`. Those spellings now count as the kit rule.
 
 ## 0.2.2
 
