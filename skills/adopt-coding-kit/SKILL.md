@@ -88,7 +88,7 @@ When a repository already has its own linter config and only wants specific cust
 
 2. **Diff-aware verify script:** Copy and adapt `scripts/verify.ts` (Node 26 native TypeScript) so default runs check only files changed since `origin/main` and `--full` runs the entire offline suite in CI.
 
-3. **Git hooks:** Copy `.githooks/commit-msg` (Conventional Commits, blocks commits on `main`) and `.githooks/pre-push` (blocks direct `main` pushes and runs `verify`), then activate with:
+3. **Git hooks:** Copy `templates/githooks/commit-msg` (Conventional Commits, blocks commits on `main`) and `templates/githooks/pre-push` (blocks direct `main` pushes and runs `verify`) into `.githooks/`, then activate with:
 
    ```sh
    git config core.hooksPath .githooks

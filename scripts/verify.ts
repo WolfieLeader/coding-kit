@@ -176,13 +176,12 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     }
   }
 
-  // Git hooks are the extensionless files in the hook folders.
-  const shell = /(?:^(?:\.githooks|templates\/githooks)\/[^/.]+$|\.(?:sh|bash)$)/;
+  // Git hooks are the extensionless files in templates/githooks, which .githooks links to.
+  const shell = /(?:^templates\/githooks\/[^/.]+$|\.(?:sh|bash)$)/;
   if (matches(shell)) {
     const shFiles = runFull
       ? [
           ...gitLines(["ls-files", "*.sh"]).lines,
-          ...gitLines(["ls-files", ".githooks/*"]).lines,
           ...gitLines(["ls-files", "templates/githooks/*"]).lines,
         ].filter((f) => shell.test(f) && existsSync(f))
       : matchingFiles(shell);
