@@ -5,6 +5,7 @@ import {
   getObjectProperty,
   getPropertyName,
   getStringValue,
+  hasSpreadElement,
   isAstNode,
   unwrapExpression,
   type AstNode,
@@ -41,11 +42,11 @@ export const honoSecurityAndRpc: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Enforce Hono v5 security and adapter hygiene: block `cors()` that sends credentials to any origin (`*`, or a function that echoes it), require `HTTPException` handling in `onError`, require a hook on validators whose default 400 echoes the request, and flag removed Hono v4 runtime adapter imports.",
+        "Enforce Hono v5 security and adapter hygiene: block `cors()` with credentials whose `origin` names no site (left out, `*`, or a function that echoes it), require `HTTPException` handling in `onError`, require a hook on validators whose default 400 echoes the request, and flag removed Hono v4 runtime adapter imports.",
     },
     messages: {
       wildcardCorsCredentials:
-        "This `cors()` sends credentials to every origin. An `origin` function that returns its argument lets any site read a signed-in user's responses, and browsers refuse `*` with credentials. List the allowed origins.",
+        'This `cors()` sends credentials but names no site. An `origin` function that returns its argument lets any site read a signed-in user\'s responses, and with `*` (the default), `["*"]` or `true` browsers refuse every response. List the allowed origins.',
       onErrorMissingHttpException:
         "Hono `onError` handler must check `err instanceof HTTPException` and return `err.getResponse()` so framework HTTP errors are not overwritten with 500s.",
       legacyAdapterImport:
@@ -113,8 +114,10 @@ export const honoSecurityAndRpc: RuleModule = {
             const credsProp = getObjectProperty(opt, "credentials");
             const credsVal =
               credsProp !== undefined && isAstNode(credsProp.value) ? isBooleanTrue(credsProp.value) : false;
-            const allowsAll = isAstNode(originProp?.value) && allowsAnyOrigin(originProp.value, context);
-            if (allowsAll && credsVal) {
+            const namesNoSite = isAstNode(originProp?.value)
+              ? allowsAnyOrigin(originProp.value, context)
+              : !hasSpreadElement(opt);
+            if (namesNoSite && credsVal) {
               context.report({ node: opt, messageId: "wildcardCorsCredentials" });
             }
           }

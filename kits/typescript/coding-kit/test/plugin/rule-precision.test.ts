@@ -687,6 +687,13 @@ describe("path boundaries accept folders and globs", () => {
     expect(at("src/core/dom/../../features/page.ts", ["src/core/dom/**"])).toBe(false);
   });
 
+  it("reads a route folder such as `[slug]` as its name, not as a character class", () => {
+    for (const entry of ["src/app/[slug]/schemas", "src/app/[slug]/schemas/**", "src/app/*/schemas"]) {
+      expect(at("src/app/[slug]/schemas/a.ts", [entry]), entry).toBe(true);
+    }
+    expect(at("src/app/s/schemas/a.ts", ["src/app/[slug]/schemas/**"])).toBe(false);
+  });
+
   it("lifts no-type-predicates in the files `paths.schemaBoundary` names, in real oxlint", () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "ck-boundary-")));
     try {
@@ -740,6 +747,14 @@ tsTester.run("no-mocked-api-in-journeys (fault injection)", getRule("no-mocked-a
       filename: JOURNEY,
       code: 'const offline = (route) => route.abort(); await page.route("**/api/orders", offline);',
     },
+    {
+      filename: JOURNEY,
+      code: 'await page.route("**/api/orders", async (route) => { const response = await route.fetch(); const { items } = await response.json(); await route.fulfill({ response, json: { items: items.slice(1) } }); });',
+    },
+    {
+      filename: JOURNEY,
+      code: 'await page.route("**/api/orders", async (route) => { const response = await route.fetch(); await route.fulfill({ response, status: 500, json: { error: "down" } }); });',
+    },
   ],
   invalid: [
     { filename: JOURNEY, code: 'await page.route("**/api/orders", (route) => route.fulfill());', errors: MOCKED },
@@ -771,6 +786,21 @@ tsTester.run("no-mocked-api-in-journeys (fault injection)", getRule("no-mocked-a
       code: 'await page.route("**/api/orders", (route) => route.fulfill({ response: fake }));',
       errors: MOCKED,
     },
+    ...[
+      // The body or the status the journey sees is the test's own, not the server's.
+      "const response = await route.fetch(); await route.fulfill({ response, json: { paid: true } });",
+      "const response = await route.fetch(); await route.fulfill({ response, body: JSON.stringify({ paid: true }) });",
+      'const response = await route.fetch(); await route.fulfill({ response, path: "orders.json" });',
+      "const response = await route.fetch(); await route.fulfill({ response, status: 200 });",
+      // `route` leaves the handler's sight, so another call may fulfill it.
+      "const r = route; if (x) { await route.abort(); return; } await r.fulfill({ status: 200, json: {} });",
+      "if (x) { await route.abort(); return; } await mockIt({ route });",
+      "if (x) { await route.abort(); return; } await mockIt(route);",
+    ].map((body) => ({
+      filename: JOURNEY,
+      code: `await page.route("**/api/orders", async (route) => { ${body} });`,
+      errors: MOCKED,
+    })),
   ],
 });
 
@@ -808,6 +838,14 @@ tsTester.run("no-sensitive-output (fields that describe a secret)", getRule("no-
     { code: "console.log(secret.raw);", errors: [{ messageId: "sensitiveValue" }] },
     { code: "console.log(credentials.signing_key);", errors: [{ messageId: "sensitiveValue" }] },
     { code: "console.log(session.token);", errors: [{ messageId: "sensitiveValue" }] },
+    // A code, a link, a header or a hash made from a secret often is the secret.
+    ...[
+      "credentials.databaseUrl",
+      "credentials.authCode",
+      "credentials.authHeader",
+      "token.magicUrl",
+      "user.password.passwordHash",
+    ].map((value) => ({ code: `console.log(${value});`, errors: [{ messageId: "sensitiveValue" }] })),
   ],
 });
 
@@ -826,6 +864,13 @@ tsTester.run("effect-error-channel (Promise.all in tests)", getRule("effect-erro
       code: 'import { Effect } from "effect"; const seedAll = async () => Promise.all(seeds.map(seed));',
       errors: [{ messageId: "promiseConcurrencyInEffect", data: { method: "all" } }],
     },
+    ...[
+      "Effect.tryPromise({ try: () => Promise.all([f(), g()]), catch: (cause) => new Failed({ cause }) })",
+      "Effect.callback((resume) => { Promise.all([f(), g()]).then(done, fail); })",
+    ].map((effect) => ({
+      code: `import { Effect } from "effect"; import { it } from "vitest"; const both = ${effect};`,
+      errors: [{ messageId: "promiseConcurrencyInEffect", data: { method: "all" } }],
+    })),
   ],
 });
 
@@ -867,6 +912,9 @@ tsTester.run("effect-error-channel (loops that must wait)", getRule("effect-erro
     inGen("for (const item of items) { yield* Console.log(item.title); yield* Effect.logInfo('sent'); }"),
     inGen("for (const host of hosts) { const hit = yield* probe(host); if (hit) return hit; }"),
     inGen("for (const host of hosts) { if (yield* probe(host)) { found = host; break; } }"),
+    inGen(
+      "scan: for (const h of hosts) { const open = yield* probe(h); for (const p of open) { if (p.ok) break scan; } }",
+    ),
   ],
   invalid: [
     { code: inGen("for (const id of ids) { yield* load(id); }"), errors: [{ messageId: "yieldInLoop" }] },
@@ -881,6 +929,14 @@ tsTester.run("effect-error-channel (loops that must wait)", getRule("effect-erro
       ),
       errors: [{ messageId: "yieldInLoop" }],
     },
+    ...[
+      // Failing on a bad item is what `Effect.forEach` does too.
+      "for (const id of ids) { const user = yield* find(id); if (!user) return yield* Effect.fail(new NotFound({ id })); }",
+      "for (const id of ids) { const user = yield* find(id); if (!user) return yield* new NotFound({ id }); }",
+      // The `break` ends the `switch` or the inner loop, not this one.
+      "for (const e of events) { switch (e.kind) { case 'a': yield* insert(e); break; default: skip(e); } }",
+      "for (const o of orders) { yield* save(o); for (const l of o.lines) { if (l.bad) break; } }",
+    ].map((loop) => ({ code: inGen(loop), errors: [{ messageId: "yieldInLoop" }] })),
     {
       code: inGen("while (true) { for (const id of yield* Queue.takeAll(q)) { yield* load(id); } }"),
       errors: [{ messageId: "yieldInLoop" }],
@@ -913,6 +969,8 @@ describe("no-module-state per stack", () => {
 
   it("still flags it where a server renders the app", () => {
     expect(optionsOf({ framework: "tanstack-start" })).toBe("error");
+    // A server-rendered app may import the library.
+    expect(optionsOf({ frontend: "react", kind: "library" })).toBe("error");
     expect(optionsOf({ runtime: ["node", "browser"], frontend: "react" })).toBe("error");
   });
 });
@@ -923,6 +981,8 @@ tsxTester.run("react-no-leaked-render (booleans and chains)", getRule("react-no-
     "const el = <div>{showBalance && <Balance />}</div>;",
     "const el = <div>{isInCount && needsAmount && <Amount />}</div>;",
     "const el = <div>{user && items.length > 0 && <List />}</div>;",
+    // A prop value is not rendered, so no `0` shows.
+    "const el = <Button disabled={!ready && selected.length && saving} />;",
   ],
   invalid: [
     {
@@ -938,6 +998,7 @@ tsxTester.run("react-no-leaked-render (booleans and chains)", getRule("react-no-
       errors: [{ messageId: "leakedZero", data: { expr: "Number(input)" } }],
     },
     { code: "const el = <div>{issueCount && <List />}</div>;", errors: [{ messageId: "leakedZero" }] },
+    { code: "const el = <Panel footer={issueCount && <Total />} />;", errors: [{ messageId: "leakedZero" }] },
   ],
 });
 
@@ -957,6 +1018,11 @@ tsxTester.run("no-static-element-id (link targets and component props)", getRule
       errors: [{ messageId: "staticId" }],
     },
     { code: 'const el = <input id="email" />;', errors: [{ messageId: "staticId" }] },
+    {
+      // Two open dialogs, one name: a screen reader reads the first title for both.
+      code: 'const el = <div role="dialog" aria-labelledby="title hint"><h2 id="title">Delete?</h2></div>;',
+      errors: [{ messageId: "staticId" }],
+    },
   ],
 });
 
@@ -967,6 +1033,7 @@ const REFLECTED = [{ messageId: "wildcardCorsCredentials" }];
 tsTester.run("hono-security-and-rpc (reflected origin)", getRule("hono-security-and-rpc"), {
   valid: [
     `${HONO}app.use(cors({ origin: (o) => o }));`,
+    `${HONO}app.use(cors({ ...options, credentials: true }));`,
     `${HONO}app.use(cors({ origin: (o) => (allowed.has(o) ? o : null), credentials: true }));`,
     `${HONO}app.use(cors({ origin: (o) => { if (!allowed.has(o)) return null; return o; }, credentials: true }));`,
   ],
@@ -976,6 +1043,9 @@ tsTester.run("hono-security-and-rpc (reflected origin)", getRule("hono-security-
     { code: `${HONO}app.use(cors({ origin: (o) => o || "*", credentials: true }));`, errors: REFLECTED },
     { code: `${HONO}const echo = (o) => o; app.use(cors({ origin: echo, credentials: true }));`, errors: REFLECTED },
     { code: `${HONO}app.use(cors({ origin: ["*"], credentials: true }));`, errors: REFLECTED },
+    // Left out, `origin` is `*`.
+    { code: `${HONO}app.use(cors({ credentials: true }));`, errors: REFLECTED },
+    { code: `${HONO}app.use(cors({ origin: () => "*", credentials: true }));`, errors: REFLECTED },
   ],
 });
 
@@ -987,6 +1057,14 @@ tsTester.run("drizzle-write-needs-where (conditions that can all vanish)", getRu
     "db.delete(users).where(and(...conditions));",
     "db.update(users).set({ name }).where(or(eq(users.id, id), org && eq(users.org, org)));",
     "const where = eq(users.id, id); db.delete(users).where(where);",
+    // The code already handles the missing condition.
+    ...[
+      "if (!where) return; await db.delete(users).where(where);",
+      "if (where === undefined) throw new Error('no filter'); await db.delete(users).where(where);",
+      "if (where) { await db.delete(users).where(where); }",
+      "return where ? db.delete(users).where(where) : 0;",
+      "if (!where) return; await db.transaction(async (tx) => { await tx.delete(users).where(where); });",
+    ].map((body) => `async function f() { const where = id ? eq(users.id, id) : undefined; ${body} }`),
   ],
   invalid: [
     {
@@ -1006,5 +1084,11 @@ tsTester.run("drizzle-write-needs-where (conditions that can all vanish)", getRu
       errors: [{ messageId: "deleteMissingWhere" }],
     },
     { code: "db.delete(users).where(and());", errors: [{ messageId: "deleteMissingWhere" }] },
+    { code: "db.delete(users).where(filter ?? undefined);", errors: [{ messageId: "deleteMissingWhere" }] },
+    {
+      // This check does not stop the write.
+      code: "const where = id ? eq(users.id, id) : undefined; if (where) log(where); db.delete(users).where(where);",
+      errors: [{ messageId: "deleteMissingWhere" }],
+    },
   ],
 });

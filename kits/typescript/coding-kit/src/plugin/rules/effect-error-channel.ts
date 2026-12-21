@@ -16,11 +16,30 @@ import {
 
 const TRY_METHODS = new Set(["try", "tryPromise"]);
 const CATCH_METHODS = new Set(["catch", "catchAll", "catchAllCause", "catchCause", "catchTag", "catchSome"]);
-const CALLBACK_EFFECT_METHODS = new Set(["flatMap", "map", "sync", "promise", "tap", "andThen", "suspend"]);
+const CALLBACK_EFFECT_METHODS = new Set([
+  ...TRY_METHODS,
+  "flatMap",
+  "map",
+  "sync",
+  "promise",
+  "tap",
+  "andThen",
+  "suspend",
+  "async",
+  "callback",
+]);
 const GENERATOR_OWNERS = new Set(["gen", "fn", "fnUntraced", "fnUntracedEager"]);
 const EFFECT_RUNNERS = /^run(?:Promise|Sync|Fork|Callback)(?:Exit)?(?:With)?$/;
 const RECOVERY_PIPE_METHOD = /^(?:catch|orElse|match|ignore|option|result|exit|eventually|retry|sandbox)/;
 const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
+const BREAK_OWNERS = new Set([
+  "SwitchStatement",
+  "ForOfStatement",
+  "ForInStatement",
+  "ForStatement",
+  "WhileStatement",
+  "DoWhileStatement",
+]);
 const TEST_RUNNERS = new Set(["vitest", "@effect/vitest", "bun:test", "node:test", "@playwright/test"]);
 const VITEST_CALLERS = new Set(["it", "test", "beforeAll", "beforeEach", "afterAll", "afterEach"]);
 const BUILTIN_ERRORS = new Set(["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "AggregateError"]);
@@ -179,21 +198,39 @@ function isInsideEffectCallback(node: AstNode, effectNames: ReadonlySet<string>)
       cur.type === "ArrowFunctionExpression" ||
       cur.type === "FunctionExpression"
     ) {
-      const parent = cur.parent;
-      if (parent?.type !== "CallExpression") return false;
-      const method = getEffectMethod(parent, effectNames);
+      // `Effect.tryPromise({ try: () => ... })` holds its callback in an options object.
+      const call = cur.parent?.type === "Property" ? cur.parent.parent?.parent : cur.parent;
+      if (call?.type !== "CallExpression") return false;
+      const method = getEffectMethod(call, effectNames);
       return method !== undefined && CALLBACK_EFFECT_METHODS.has(method);
     }
   }
   return false;
 }
 
-/** The loop stops at its first match (`break`, or a `return` of its own), so its steps cannot run together. */
-function stopsEarly(loop: AstNode): boolean {
+/** A `break` ends the nearest loop or `switch`; one with a label is taken to end the loop we ask about. */
+function endsLoop(node: AstNode, loop: AstNode): boolean {
+  if (node.label !== null && node.label !== undefined) return true;
+  let owner = node.parent;
+  while (owner !== null && owner !== undefined && !BREAK_OWNERS.has(owner.type)) owner = owner.parent;
+  return owner === loop;
+}
+
+/** `return yield* Effect.fail(...)` or `return yield* new NotFound()`: `Effect.forEach` stops at a failure too. */
+function returnsFailure(node: AstNode, effectNames: ReadonlySet<string>): boolean {
+  const yielded = unwrapExpression(node.argument);
+  if (yielded?.type !== "YieldExpression") return false;
+  const { root } = unwrapPipeChain(yielded.argument, effectNames);
+  return root?.type === "NewExpression" || FAIL_METHODS.has(getEffectMethod(root, effectNames) ?? "");
+}
+
+/** The loop stops at its first match (a `break` or `return` of its own), so its steps cannot run together. */
+function stopsEarly(loop: AstNode, effectNames: ReadonlySet<string>): boolean {
   let stops = false;
   walkAst(isAstNode(loop.body) ? loop.body : undefined, (child) => {
-    if (FUNCTION_TYPES.has(child.type)) return false;
-    if (child.type === "BreakStatement" || child.type === "ReturnStatement") stops = true;
+    if (stops || FUNCTION_TYPES.has(child.type)) return false;
+    if (child.type === "BreakStatement") stops = endsLoop(child, loop);
+    if (child.type === "ReturnStatement") stops = !returnsFailure(child, effectNames);
     return !stops;
   });
   return stops;
@@ -211,7 +248,7 @@ function isLogCall(node: AstNode | null | undefined): boolean {
  * True when `node` runs once per item of a list. A `while`, `do` or `for (;;)` loop (queue worker, polling, paging)
  * has no list, and each round depends on the one before.
  */
-function runsOncePerItem(node: AstNode): boolean {
+function runsOncePerItem(node: AstNode, effectNames: ReadonlySet<string>): boolean {
   let child: AstNode = node;
   for (let cur = node.parent; cur !== null && cur !== undefined; child = cur, cur = cur.parent) {
     if (FUNCTION_TYPES.has(cur.type)) return false;
@@ -219,7 +256,7 @@ function runsOncePerItem(node: AstNode): boolean {
     const isListLoop =
       ((cur.type === "ForOfStatement" || cur.type === "ForInStatement") && cur.right !== child) ||
       (cur.type === "ForStatement" && cur.init !== child && test !== null && test !== undefined);
-    if (isListLoop && !stopsEarly(cur)) return true;
+    if (isListLoop && !stopsEarly(cur, effectNames)) return true;
   }
   return false;
 }
@@ -541,7 +578,7 @@ export const effectErrorChannel: RuleModule = {
           return;
         }
         const isEarlyReturn = node.parent?.type === "ReturnStatement";
-        if (!isEarlyReturn && !isLogCall(node.argument) && runsOncePerItem(node)) {
+        if (!isEarlyReturn && !isLogCall(node.argument) && runsOncePerItem(node, effectNames)) {
           context.report({ node, messageId: "yieldInLoop" });
         }
         if (node.parent?.type === "ExpressionStatement") {

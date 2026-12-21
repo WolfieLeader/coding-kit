@@ -61,6 +61,8 @@ export const reactNoLeakedRender: RuleModule = {
       JSXExpressionContainer(node) {
         const expr = unwrapExpression(node.expression);
         if (expr?.type !== "LogicalExpression" || expr.operator !== "&&") return;
+        // React renders a child. A prop such as `disabled={count && busy}` shows no `0`, unless the prop takes JSX.
+        if (node.parent?.type === "JSXAttribute" && !unwrapExpression(expr.right)?.type.startsWith("JSX")) return;
         const left = guards(expr.left).find((guard) => isPotentiallyNumericOperand(guard));
         if (left === undefined) return;
         context.report({

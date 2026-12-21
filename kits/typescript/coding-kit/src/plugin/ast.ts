@@ -205,9 +205,7 @@ function findWorkspaceRoot(startDir: string): string | undefined {
   return firstGitRoot;
 }
 
-const GLOB_CHARS = /[*?{[]/;
-
-/** Each entry is a file, a folder (`src/core/schemas`) or a glob (`src/core/schemas/**`). */
+/** Each entry is a file, a folder (`src/core/schemas`) or a glob of either (`src/core/schemas/**`, `src/*\/schemas`). */
 function matchesAllowPath(relPath: string, allowPaths: readonly string[]): boolean {
   const normalized = relPath.replaceAll("\\", "/").replace(/^\.\//, "");
   if (
@@ -225,8 +223,9 @@ function matchesAllowPath(relPath: string, allowPaths: readonly string[]): boole
       .replace(/^\.\//, "")
       .replace(/^\/+|(?<!\/)\/+$/g, "");
     if (clean.length === 0) return false;
-    if (GLOB_CHARS.test(clean)) return posix.matchesGlob(normalized, clean);
-    return normalized === clean || normalized.startsWith(`${clean}/`);
+    // Brackets are part of a route folder's name (`[slug]`). Node's matcher has no backslash escape, so `[[]` stands for `[`.
+    const glob = clean.replace(/[[\]]/g, "[$&]");
+    return posix.matchesGlob(normalized, glob) || posix.matchesGlob(normalized, `${glob}/**`);
   });
 }
 
@@ -1276,8 +1275,8 @@ function onlyReturnedValue(fn: AstNode): AstNode | undefined {
 }
 
 /**
- * True for a CORS origin option that lets every site in: `"*"`, a list with `"*"`, a function that returns `true`, or
- * one that returns the origin it was given (`(o) => o`, `(o) => o || "*"`).
+ * True for a CORS origin option that names no site: `"*"`, a list with `"*"`, a function that returns `true` or `"*"`,
+ * or one that returns the origin it was given (`(o) => o`, `(o) => o || "*"`).
  */
 export function allowsAnyOrigin(node: AstNode | null | undefined, context: RuleContext): boolean {
   const value = resolveConstExpr(node, context);
@@ -1288,7 +1287,7 @@ export function allowsAnyOrigin(node: AstNode | null | undefined, context: RuleC
   }
   let returned = onlyReturnedValue(value);
   if (returned?.type === "LogicalExpression" && returned.operator !== "&&") returned = unwrapExpression(returned.left);
-  if (returned?.type === "Literal") return returned.value === true;
+  if (returned?.type === "Literal") return returned.value === true || returned.value === "*";
   const given = getIdentifierName(unwrapExpression(value.params?.[0]));
   return given !== undefined && getIdentifierName(returned) === given;
 }

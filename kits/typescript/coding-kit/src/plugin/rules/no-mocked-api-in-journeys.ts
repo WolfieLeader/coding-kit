@@ -44,28 +44,57 @@ function extractRoutePatternText(arg: AstNode | undefined): string | undefined {
   return undefined;
 }
 
-/** `await route.fetch()`, directly or through a const: the real server's answer. */
-function isRealResponse(node: AstNode | undefined, routeName: string, context: RuleContext): boolean {
-  const awaited = resolveConstExpr(node, context);
-  if (awaited?.type !== "AwaitExpression") return false;
-  const call = unwrapExpression(awaited.argument);
-  const callee = unwrapExpression(call?.callee);
-  return (
-    callee?.type === "MemberExpression" &&
-    getMemberPropertyName(callee) === "fetch" &&
-    getIdentifierName(unwrapExpression(callee.object)) === routeName
+/** False for a name that is only a label: the `route` of `{ route: 1 }` and `x.route`. */
+function readsVariable(node: AstNode): boolean {
+  if (node.type !== "Identifier") return false;
+  const { parent } = node;
+  if (parent?.computed === true || parent?.shorthand === true) return true;
+  return !(
+    (parent?.type === "MemberExpression" && parent.property === node) ||
+    (parent?.type === "Property" && parent.key === node)
   );
+}
+
+/** What the variable was declared from, also through `const { items } = ...`. */
+function declaredFrom(identifier: AstNode, context: RuleContext): AstNode | null | undefined {
+  const name = getIdentifierName(identifier);
+  for (let scope = context.sourceCode.getScope?.(identifier); scope; scope = scope.upper) {
+    const variable = scope.variables.find((v) => v.name === name);
+    if (variable !== undefined) return variable.defs?.[0]?.node?.init;
+  }
+  return undefined;
+}
+
+/** `response`, `await response.json()` and `{ ...json, late: true }` all come from `await route.fetch()`. */
+function comesFromServer(value: AstNode, routeName: string, context: RuleContext, depth = 4): boolean {
+  let found = false;
+  walkAst(value, (node) => {
+    if (found || !readsVariable(node)) return !found;
+    if (getIdentifierName(node) === routeName) {
+      found = node.parent?.type === "MemberExpression" && getMemberPropertyName(node.parent) === "fetch";
+      return !found;
+    }
+    const source = depth > 0 ? declaredFrom(node, context) : undefined;
+    found = isAstNode(source) && comesFromServer(source, routeName, context, depth - 1);
+    return !found;
+  });
+  return found;
 }
 
 /** A failure (`status` 400 or above) or a changed copy of the real server's answer, never an invented success. */
 function isAllowedFulfill(call: AstNode, routeName: string, context: RuleContext): boolean {
   const options = unwrapExpression(call.arguments?.[0]);
   if (options?.type !== "ObjectExpression" || hasSpreadElement(options)) return false;
-  const response = getObjectProperty(options, "response")?.value;
-  if (isAstNode(response)) return isRealResponse(response, routeName, context);
-  const rawStatus = getObjectProperty(options, "status")?.value;
-  const status = isAstNode(rawStatus) ? resolveConstExpr(rawStatus, context)?.value : undefined;
-  return typeof status === "number" && status >= 400;
+  const option = (name: string): AstNode | undefined => {
+    const value = getObjectProperty(options, name)?.value;
+    return isAstNode(value) ? value : undefined;
+  };
+  const status = resolveConstExpr(option("status"), context)?.value;
+  if (typeof status === "number" && status >= 400) return true;
+  if (option("response") === undefined) return false;
+  return ["response", "status", "json", "body", "path"]
+    .map((name) => option(name))
+    .every((value) => value === undefined || comesFromServer(value, routeName, context));
 }
 
 function isAllowedRouteCall(
@@ -92,8 +121,8 @@ function isAllowedRouteCall(
 
 /**
  * Returns true when the handler given to `page.route(pattern, handler)` only observes the request, forwards it
- * unmodified, or injects a fault a real server cannot be told to produce. A handler that hands `route` to another
- * function is not proven, because that function could fulfill it.
+ * unmodified, or injects a fault a real server cannot be told to produce. Any other use of `route` (an alias, an
+ * argument) is not proven, because that code could fulfill it.
  */
 function isAllowedHandler(handlerArg: AstNode | undefined, context: RuleContext): boolean {
   const handler = resolveConstExpr(handlerArg, context);
@@ -104,15 +133,16 @@ function isAllowedHandler(handlerArg: AstNode | undefined, context: RuleContext)
   const state = { settles: false, allowed: true };
   walkAst(handler.body, (child) => {
     if (!state.allowed) return false;
-    if (child.type !== "CallExpression") return undefined;
-    const callee = unwrapExpression(child.callee);
-    if (callee?.type === "MemberExpression" && getIdentifierName(unwrapExpression(callee.object)) === routeName) {
-      const method = getMemberPropertyName(callee);
-      state.allowed = isAllowedRouteCall(child, method, routeName, context);
-      state.settles ||= method !== "request" && method !== "fetch";
-    } else if ((child.arguments ?? []).some((arg) => getIdentifierName(unwrapExpression(arg)) === routeName)) {
+    if (getIdentifierName(child) !== routeName || !readsVariable(child)) return undefined;
+    const callee = child.parent;
+    const call = callee?.parent;
+    if (callee?.type !== "MemberExpression" || call?.type !== "CallExpression" || call.callee !== callee) {
       state.allowed = false;
+      return false;
     }
+    const method = getMemberPropertyName(callee);
+    state.allowed = isAllowedRouteCall(call, method, routeName, context);
+    state.settles ||= method !== "request" && method !== "fetch";
     return undefined;
   });
   return state.settles && state.allowed;

@@ -548,9 +548,10 @@ function addKitRulesForLayers(
     prodOnlyRules.add("coding-kit/require-fetch-deadline");
   }
 
-  // One page load has one user, so a client at module scope is shared with nobody. A framework renders on a server.
-  const rendersOnServer = [...SERVER_LAYERS].some((layer) => layers.has(layer));
-  if (layers.has("browser") && !rendersOnServer) {
+  // One page load has one user, so a client at module scope is shared with nobody. A framework renders on a server,
+  // and a server-rendered app may import a library.
+  const mayRunOnServer = layers.has("library") || [...SERVER_LAYERS].some((layer) => layers.has(layer));
+  if (layers.has("browser") && !mayRunOnServer) {
     rules["coding-kit/no-module-state"] = ["error", { flagClassInstances: false }];
   }
 
