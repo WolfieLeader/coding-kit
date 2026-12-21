@@ -19,6 +19,8 @@ type Item struct{ SKU string }
 
 type Base struct{ Name string }
 
+type Tagged struct{ Tags []string }
+
 type Good struct {
 	Base
 	Name     string            `json:"name" validate:"required,min=1,max=100"`
@@ -58,6 +60,14 @@ type Good struct {
 	Flag     bool     `validate:"required_if=Active true"`
 	NoPhone  string   `validate:"required_if=Phone nil"`
 	NotKey   string   `validation:"required"`
+	Spice    string   `validate:"spicedb=permission,spicedb"`
+	Currency uint16   `validate:"iso4217_numeric"`
+	Country  string   `validate:"iso3166_1_alpha_numeric"`
+	Lang     string   `validate:"bcp47_language_tag"`
+	Max      uint64   `validate:"oneof=18446744073709551615 0"`
+	Other    string   `validate:"unique=Name"`
+	PtrItems []*Item  `validate:"unique"`
+	lower    string   `validate:"requried,min=1.5"`
 }
 
 type Bad struct {
@@ -99,5 +109,17 @@ type Bad struct {
 	AI    *int
 	AJ    string `validate:"required_if=AI nil"` // want `required_if AI nil: validator panics, it cannot read "nil" as AI's kind`
 	AK    [2]int
-	AL    string `validate:"required_if=AK nil"` // want `required_if AK nil: validator panics, it cannot read "nil" as AK's kind`
+	AL    string           `validate:"required_if=AK nil"`      // want `required_if AK nil: validator panics, it cannot read "nil" as AK's kind`
+	AM    int              `validate:"bcp47_language_tag"`      // want `"bcp47_language_tag" on a field of type int: validator panics`
+	AN    string           `validate:"iso4217_numeric"`         // want `"iso4217_numeric" on a field of type string: validator panics`
+	AO    []byte           `validate:"image"`                   // want `"image" on a field of type \[\]byte: validator panics`
+	AP    int              `validate:"urn_rfc2141"`             // want `"urn_rfc2141" on a field of type int: validator panics`
+	AQ    float64          `validate:"iso3166_1_alpha_numeric"` // want `"iso3166_1_alpha_numeric" on a field of type float64: validator panics`
+	AR    string           `validate:"spicedb=perm"`            // want `spicedb=perm: validator panics; write spicedb=permission, spicedb=type or spicedb=id`
+	AS    [][]string       `validate:"unique"`                  // want `"unique" on a list of \[\]string: validator panics, it cannot hash them`
+	AT    string           `validate:"unique=Nope"`             // want `unique=Nope: this struct has no field Nope: validator panics`
+	AU    string           `validate:"unique=AI"`               // want `unique=AI on a field of type string: AI is a \*int, and validator panics on a different kind`
+	AV    map[string][]int `validate:"unique"`                  // want `"unique" on a list of \[\]int: validator panics, it cannot hash them`
+	AW    []Tagged         `validate:"unique=Tags"`             // want `unique=Tags on a list of a.Tagged: Tags is a \[\]string, and validator panics, it cannot hash it`
+	AX    uint             `validate:"oneof=1 -1"`              // want `oneof value "-1" never equals an integer field`
 }
