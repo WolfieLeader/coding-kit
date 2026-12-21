@@ -48,9 +48,11 @@ const REDIS_FACTORIES = new Set([
 ]);
 
 /**
- * Factories that open a TCP socket, by module, from each package's exports (drizzle-orm 1.0.0-rc.6, postgres 4.3.0,
- * mysql2 3.27.0, redis 6.4.0). `default` is a default import called directly. On Workers, a socket belongs to the
- * request that opened it: "TCP sockets cannot be created in global scope and shared across requests".
+ * Factories that open a TCP socket or a WebSocket, by module, from each package's exports (drizzle-orm 1.0.0-rc.6,
+ * postgres 4.3.0, mysql2 3.27.0, redis 6.4.0). `default` is a default import called directly. On Workers, a socket
+ * belongs to the request that opened it: "TCP sockets cannot be created in global scope and shared across requests".
+ * On workerd a module-scope Drizzle `neon-ws` pool fails the 2nd request with "Cannot perform I/O on behalf of a
+ * different request". Neon's own `new Pool()` and `new Client()` are class instances, reported as such.
  */
 const SOCKET_FACTORIES: ReadonlyMap<string, ReadonlySet<string>> = new Map<string, ReadonlySet<string>>([
   ["drizzle-orm/postgres", new Set(["drizzle", ...POSTGRES_POOL])],
@@ -59,6 +61,7 @@ const SOCKET_FACTORIES: ReadonlyMap<string, ReadonlySet<string>> = new Map<strin
   ["drizzle-orm/postgres/client/cf", new Set(POSTGRES_POOL)],
   ["drizzle-orm/postgres/client/core", new Set(POSTGRES_POOL)],
   ["drizzle-orm/postgres/client/node", new Set(POSTGRES_POOL)],
+  ["drizzle-orm/postgres/client/neon-ws", new Set(POSTGRES_POOL)],
   ["drizzle-orm/node-postgres", new Set(["drizzle"])],
   ["drizzle-orm/postgres-js", new Set(["drizzle"])],
   ["drizzle-orm/mysql2", new Set(["drizzle"])],
