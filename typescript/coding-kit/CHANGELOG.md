@@ -105,6 +105,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **`coreOnlyImports({ allowEffectHttpClient: false })` banned nothing:** it banned `effect/unstable/http`, which effect 4.2.1 no longer exports. It now bans `effect/http`, where `HttpClient` lives.
 - **Strings compiled as regexes:** `no-dynamic-regexp` checked only the `RegExp` constructor, but `s.match(q)`, `s.matchAll(q)` and `s.search(q)` compile a string `q` the same way. It now flags them when `q` is a template or `+` concatenation with a non-constant part, or, for `match` and `matchAll`, a `q: string` binding. A `RegExp` value passes, and so does `search` on a plain `string` binding, the call search libraries such as Fuse.js take.
 - **Secrets compared as bytes:** `no-plain-secret-compare` missed `Buffer.from(token).equals(Buffer.from(expected))`, `const a = Buffer.from(token); a.equals(b)` and the same through a `TextEncoder`'s `encode()`. It now looks through `Buffer.from()` and `encode()` in `.equals()`, `.localeCompare()` and `Buffer.compare()`.
+- **`paths.tests` takes folder-scoped globs:** it refused `src/**/*.spec.ts`, `apps/web/**/*.test.tsx`, `**/test/**` and `services/api/e2e/**`. Test-file patterns may now follow any folders, `test/` counts as a test folder, and `e2e/**` and `test-utils/**` may follow named folders. Catch-all globs are still refused. The default test files add `**/test/**`.
 
 ## 0.2.2
 

@@ -429,6 +429,20 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
 
     // Dedicated tests/ folders are accepted in paths.tests, while look-alike catch-all globs are rejected
     expect(() => defineCodingKitConfig({ ...NODE, paths: { tests: ["tests/**", "**/tests/**"] } })).not.toThrow();
+    for (const testGlob of [
+      "src/**/*.spec.ts",
+      "apps/web/**/*.test.tsx",
+      "**/test/**",
+      "test/**",
+      "services/api/e2e/**",
+      "apps/*/src/**/*.test.{ts,tsx}",
+    ]) {
+      expect(() => defineCodingKitConfig({ ...NODE, paths: { tests: [testGlob] } }), testGlob).not.toThrow();
+    }
+    expect(TEST_FILES).toContain("**/test/**");
+    for (const badGlob of ["src/**", "**/*.ts", "src/**/*.ts", "**/e2e/**", "**/src/**", "src/**/test*", "**"]) {
+      expect(() => defineCodingKitConfig({ ...NODE, paths: { tests: [badGlob] } }), badGlob).toThrow(/paths\.tests/);
+    }
     for (const badGlob of ["src/*/**", "{src,lib}/**", "**/src/**", "**/**", "*/**"]) {
       expect(() => defineCodingKitConfig({ ...NODE, paths: { config: [badGlob] } }), badGlob).toThrow(/paths\.config/);
     }

@@ -169,9 +169,10 @@ export function isCatchAllSourceGlob(glob: string): boolean {
   return false;
 }
 
-// Explicit test-only globs (supports `*.test.*`, `__tests__/**`, `tests/**`, `e2e/**`, and `test-utils/**`).
+// Explicit test-only globs: `*.test.*` files and `__tests__/**`, `tests/**` or `test/**` folders under any folders
+// (`src/**/*.spec.ts`), and `e2e/**` or `test-utils/**` under named or `*` folders (`services/api/e2e/**`).
 export const SAFE_TEST_FILE_GLOB_RE =
-  /^(?:(?:\*\*\/)?(?:[^/*{}]+\/)*\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:\*\*\/)?(?:[^/*{}]+\/)*(?:__tests__|tests)\/\*\*|(?:(?:apps|packages)\/(?:\*|[^/*{}]+)\/)?(?:e2e|test-utils)\/\*\*)$/;
+  /^(?:(?:[^/*{}]+\/|\*\*?\/)*(?:\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:__tests__|tests?)\/\*\*)|(?:(?:[^/*{}]+|\*)\/)*(?:e2e|test-utils)\/\*\*)$/;
 
 export function isSafeTestFileGlob(glob: string): boolean {
   if (glob.includes("..") || glob.startsWith("/") || isCatchAllSourceGlob(glob)) return false;
