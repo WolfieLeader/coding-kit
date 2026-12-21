@@ -29,7 +29,7 @@ Opinionated paved paths for TypeScript projects across **Node 26**, **Cloudflare
 | **Forms** | React 19 form actions (`<form action>`, `useActionState`) + `zod/mini` | — | `react-hook-form`, `formik`, `@conform-to/react` | Built into React 19; avoids `react-hook-form` malware incident (`MAL-2026-2853`) |
 | **Styling & HTML** | **Tailwind CSS 4** + Stylelint 18 (Baseline + logical RTL + motion) + `html-validate` | — | Viewport zoom locks (`coding-kit/no-zoom-lock`) | Configured via `stylelintConfig()` and `htmlValidateConfig()` |
 | **HTML sanitizing** | `dompurify` (browser) | — | `sanitize-html`, `isomorphic-dompurify` | Call from one dedicated sanitizer module |
-| **Bundler** | **Vite 8** | — | `webpack`, `parcel`, `@rsbuild/core`, `@rspack/core` | Required by TanStack Start and React Compiler |
+| **Bundler** | **Vite 8** (TanStack Start, Astro) · **Turbopack** (Next.js) | — | `webpack`, `parcel`, `@rsbuild/core`, `@rspack/core` | The framework's own bundler; a second one is a second build to keep in step |
 
 ## Data, Cache, Queues & Messaging
 
