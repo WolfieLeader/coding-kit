@@ -258,12 +258,22 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
 
   if (
     existsSync("scripts/release-notes.ts") &&
-    matches(/^(?:scripts\/release-notes(?:\.test)?\.ts$|typescript\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|go\/[a-z]+\/CHANGELOG\.md$)/)
+    matches(
+      /^(?:scripts\/release-(?:notes|workflows)(?:\.test)?\.ts$|typescript\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|go\/[a-z]+\/CHANGELOG\.md$|(?:\.github|templates)\/workflows\/)/,
+    )
   ) {
     steps.push({
-      name: "release notes unit tests",
+      name: "release unit tests",
       program: "./typescript/coding-kit/node_modules/.bin/vitest",
-      args: ["run", "--exclude", ".claude/**", "--exclude", ".local/**", "scripts/release-notes.test.ts"],
+      args: [
+        "run",
+        "--exclude",
+        ".claude/**",
+        "--exclude",
+        ".local/**",
+        "scripts/release-notes.test.ts",
+        "scripts/release-workflows.test.ts",
+      ],
     });
   }
 
