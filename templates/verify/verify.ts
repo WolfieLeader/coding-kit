@@ -539,6 +539,21 @@ function runStep(step: Step, quiet: boolean, stepEnv: NodeJS.ProcessEnv): boolea
   return true;
 }
 
+/**
+ * `buf lint`, and `buf breaking` against the merge base: a removed, renumbered or renamed field breaks
+ * every client already deployed. A base without `buf.yaml` has nothing to break (buf would read no
+ * `.proto` file there and fail). An unknown base is passed on, so buf fails loudly on it.
+ */
+export function bufSteps(baseRef: string, cwd: string = process.cwd()): Step[] {
+  const steps: Step[] = [{ name: "buf lint", program: "buf", args: ["lint"], cwd }];
+  const base = gitLines(["merge-base", baseRef, "HEAD"], cwd).lines[0];
+  if (base !== undefined && !gitLines(["cat-file", "-e", `${base}:buf.yaml`], cwd).ok) {
+    return steps;
+  }
+  steps.push({ name: "buf breaking", program: "buf", args: ["breaking", "--against", `.git#ref=${base ?? baseRef}`], cwd });
+  return steps;
+}
+
 function buildSteps(options: VerifyOptions): readonly Step[] {
   const detected = options.full
     ? { fallbackFull: true, files: [] as readonly string[] }
@@ -650,6 +665,10 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
         ".github",
       ],
     });
+  }
+
+  if (existsSync("buf.yaml") && matches(/(?:\.proto|(?:^|\/)buf\.(?:yaml|lock))$/)) {
+    steps.push(...bufSteps(options.baseRef));
   }
 
   if (existsSync("turbo.json") && matches(/(?:\.(?:ts|tsx|js|jsx|mjs|cjs|json)$|^pnpm-lock\.yaml$)/)) {

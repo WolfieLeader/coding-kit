@@ -1,10 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   LOCKED_DISABLE_RULES,
+  bufSteps,
   buildStepEnv,
   detectChangedFiles,
   findDisallowedDisables,
@@ -58,6 +59,50 @@ describe("detectChangedFiles", () => {
       // Missing base ref must fall back to full verification instead of returning empty.
       const missingBase = detectChangedFiles("origin/does-not-exist", repo);
       expect(missingBase.fallbackFull).toBe(true);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("bufSteps", () => {
+  const userProto = (fields: string): string =>
+    `syntax = "proto3";\n\npackage acme.user.v1;\n\nmessage User {\n${fields}}\n`;
+  const run = (repo: string): Record<string, number | null> =>
+    Object.fromEntries(
+      bufSteps("main", repo).map((step) => [
+        step.name,
+        spawnSync(step.program, [...step.args], { cwd: step.cwd, stdio: "pipe" }).status,
+      ]),
+    );
+
+  it("passes an added field and fails a renumbered one against the merge base, with the template buf.yaml", () => {
+    const repo = mkdtempSync(join(tmpdir(), "coding-kit-buf-"));
+    try {
+      git(repo, ["init", "-b", "main"]);
+      // No buf.yaml on the base: nothing to break yet, so only lint runs.
+      writeFileSync(join(repo, "README.md"), "app\n");
+      git(repo, ["add", "."]);
+      git(repo, ["commit", "-m", "init"]);
+      git(repo, ["checkout", "-b", "feat/proto"]);
+      copyFileSync(new URL("../proto/buf.yaml", import.meta.url), join(repo, "buf.yaml"));
+      mkdirSync(join(repo, "proto", "acme", "user", "v1"), { recursive: true });
+      const proto = join(repo, "proto", "acme", "user", "v1", "user.proto");
+      writeFileSync(proto, userProto("  string id = 1;\n  string email = 2;\n"));
+      git(repo, ["add", "."]);
+      git(repo, ["commit", "-m", "add proto"]);
+      expect(run(repo)).toEqual({ "buf lint": 0 });
+
+      git(repo, ["checkout", "main"]);
+      git(repo, ["merge", "--ff-only", "feat/proto"]);
+      git(repo, ["checkout", "-b", "feat/change"]);
+      writeFileSync(proto, userProto("  string id = 1;\n  string email = 2;\n  string name = 3;\n"));
+      git(repo, ["commit", "-am", "add a field"]);
+      expect(run(repo)).toEqual({ "buf lint": 0, "buf breaking": 0 });
+
+      writeFileSync(proto, userProto("  string id = 1;\n  string email = 4;\n  string name = 3;\n"));
+      git(repo, ["commit", "-am", "renumber a field"]);
+      expect(run(repo)).toEqual({ "buf lint": 0, "buf breaking": 100 });
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

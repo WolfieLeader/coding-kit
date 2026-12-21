@@ -10,7 +10,8 @@ Every template is self-contained and dependency-free at runtime, except the two 
 | --- | --- | --- | --- |
 | [`AGENTS.md`](AGENTS.md) | Lint/docs | Lean repository map, craft bar, and inverted pyramid of constraints | `AGENTS.md` |
 | [`CLAUDE.md`](CLAUDE.md) | Lint/docs | Single-line `@AGENTS.md` pointer keeping one canonical instruction file | `CLAUDE.md` |
-| [`verify/verify.ts`](verify/verify.ts) | CI-tested (`verify.test.ts`) | Zero-dependency Node 26 diff-aware verifier (`--full`, `--fast`, `--part`, `--quiet`, `NODE_COMPILE_CACHE`, `TURBO_SCM_BASE`, locked-disable scan) | `scripts/verify.ts` |
+| [`verify/verify.ts`](verify/verify.ts) | CI-tested (`verify.test.ts`) | Zero-dependency Node 26 diff-aware verifier (`--full`, `--fast`, `--part`, `--quiet`, `NODE_COMPILE_CACHE`, `TURBO_SCM_BASE`, locked-disable scan, `buf lint` and `buf breaking` when `buf.yaml` exists) | `scripts/verify.ts` |
+| [`proto/buf.yaml`](proto/buf.yaml) | CI-tested (`verify.test.ts`, live `buf`) | `buf` v2 config (`STANDARD` lint with `PROTOVALIDATE`, `FILE` breaking); with it at the root, `verify.ts` runs `buf lint` and `buf breaking` against the merge base, so a removed or renumbered field fails | `buf.yaml` |
 | [`verify/suite-lock.ts`](verify/suite-lock.ts) | Typechecked | Atomic `O_CREAT \| O_EXCL` lockfile with PID staleness recovery for heavy test suites | `scripts/suite-lock.ts` |
 | [`verify/code-shape.ts`](verify/code-shape.ts) | CI-tested (`code-shape.test.ts`) | Ratcheting non-test file-size ceiling guard (`warn > 800`, `fail > 1,500`; ceilings only drop) | `scripts/code-shape.ts` |
 | [`verify/check-dist.ts`](verify/check-dist.ts) | CI-tested (`check-dist.test.ts`) | Production bundle leak guard failing builds if dev-only or secret markers reach `dist/` | `scripts/check-dist.ts` |

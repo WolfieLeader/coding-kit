@@ -22,6 +22,7 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 | [craft-orgs](craft-orgs/README.md) | Anomaly (`anomalyco`), Blood, Kit Langton (`kitlangton`), `e2e-inc`, `EverythingOpenSource`, `openai/codex`, `xai-org`, and `biomejs/biome`: rewrites, harnesses, static rules, deterministic testing, release security, and agent workflows | 2026-12-18 |
 | [bun](bun/README.md) | Bun 1.5's built-in type checker, linter, formatter, test runner, package manager and AOT compiler: the upstream each follows, documented differences, the practices Bun states, measurements against this repository's toolchain, and how common service dependencies run under it | 2026-12-20 |
 | [runtimes](runtimes/README.md) | Node 26, Bun 1.5 and Cloudflare Workers side by side: built-ins, permission models, Workers' limits, Node against Bun for startup, memory, CPU work and HTTP throughput, and how common service dependencies behave on each | 2026-12-20 |
+| [rpc](rpc/README.md) | Protobuf schema changes (`buf`), and deadlines, message sizes, plaintext transport and request validation in Connect and gRPC for Go and TypeScript | 2026-12-20 |
 
 ## Conventions
 

@@ -128,6 +128,7 @@ require (
 	golang.org/x/xerrors v0.0.0
 	google.golang.org/grpc v0.0.0
 	google.golang.org/grpc/codes v0.0.0
+	google.golang.org/grpc/credentials/insecure v0.0.0
 	google.golang.org/protobuf/proto v0.0.0
 	gopkg.in/yaml.v2 v2.0.0
 	gopkg.in/yaml.v3 v3.0.0

@@ -111,6 +111,7 @@ import (
 	_ "golang.org/x/xerrors"                                // want depguard
 	_ "google.golang.org/grpc"                              // want depguard
 	_ "google.golang.org/grpc/codes"                        // want depguard
+	_ "google.golang.org/grpc/credentials/insecure"         // want depguard
 	_ "gopkg.in/yaml.v2"                                    // want depguard
 	_ "gopkg.in/yaml.v3"                                    // want depguard
 	_ "gorm.io/gorm"                                        // want depguard

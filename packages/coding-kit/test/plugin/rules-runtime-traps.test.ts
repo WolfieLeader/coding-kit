@@ -271,3 +271,72 @@ tester.run("no-tls-verify-off", getRule("no-tls-verify-off"), {
     },
   ],
 });
+
+// A Connect transport has no deadline unless one is set: `defaultTimeoutMs` bounds every call through it.
+tester.run("require-fetch-deadline (Connect transports)", getRule("require-fetch-deadline"), {
+  valid: [
+    'import { createConnectTransport } from "@connectrpc/connect-web";\nexport const t = createConnectTransport({ baseUrl, defaultTimeoutMs: 5_000 });',
+    'import { createGrpcTransport } from "@connectrpc/connect-node";\nconst options = { baseUrl, defaultTimeoutMs: 5_000 };\nexport const t = createGrpcTransport(options);',
+    // Options built elsewhere may carry the deadline.
+    'import { createGrpcWebTransport } from "@connectrpc/connect-node";\nexport const t = createGrpcWebTransport({ ...shared, baseUrl });',
+    'import { createConnectTransport } from "@connectrpc/connect-node";\nexport const make = (options) => createConnectTransport(options);',
+    // Another module's function of the same name.
+    'import { createConnectTransport } from "./transport.ts";\nexport const t = createConnectTransport({ baseUrl });',
+  ],
+  invalid: [
+    {
+      code: 'import { createConnectTransport } from "@connectrpc/connect-web";\nexport const t = createConnectTransport({ baseUrl });',
+      errors: [{ messageId: "connectTransportNoDeadline" }],
+    },
+    {
+      code: 'import { createGrpcTransport as grpc } from "@connectrpc/connect-node";\nexport const t = grpc({ baseUrl, defaultTimeoutMs: undefined });',
+      errors: [{ messageId: "connectTransportNoDeadline" }],
+    },
+    {
+      // A timeout of 0 or less turns the deadline off.
+      code: 'import * as connect from "@connectrpc/connect-node";\nexport const t = connect.createGrpcWebTransport({ baseUrl, defaultTimeoutMs: 0 });',
+      errors: [{ messageId: "connectTransportNoDeadline" }],
+    },
+    {
+      // The last key wins.
+      code: 'import { createConnectTransport } from "@connectrpc/connect-node";\nexport const t = createConnectTransport({ defaultTimeoutMs: 5_000, ...overrides, defaultTimeoutMs: null });',
+      errors: [{ messageId: "connectTransportNoDeadline" }],
+    },
+  ],
+});
+
+// A Connect server reads up to ~4 GiB per message by default, after gzip or brotli inflation.
+tester.run("bounded-decompress (Connect servers)", getRule("bounded-decompress"), {
+  valid: [
+    'import { connectNodeAdapter } from "@connectrpc/connect-node";\nexport const handler = connectNodeAdapter({ routes, readMaxBytes: 1 << 20 });',
+    'import { expressConnectMiddleware } from "@connectrpc/connect-express";\nconst options = { routes, readMaxBytes: 1 << 20 };\napp.use(expressConnectMiddleware(options));',
+    'import { fastifyConnectPlugin } from "@connectrpc/connect-fastify";\nawait server.register(fastifyConnectPlugin, { routes, readMaxBytes: 1 << 20 });',
+    // Options built elsewhere may carry the limit.
+    'import { nextJsApiRouter } from "@connectrpc/connect-next";\nexport const { handler, config } = nextJsApiRouter({ ...limits, routes });',
+    'import { createConnectRouter } from "@connectrpc/connect";\nexport const make = (options) => createConnectRouter(options);',
+    // Another plugin registered on the same server.
+    'import cors from "@fastify/cors";\nawait server.register(cors, { origin: true });',
+  ],
+  invalid: [
+    {
+      code: 'import { connectNodeAdapter } from "@connectrpc/connect-node";\nhttp2.createServer(connectNodeAdapter({ routes })).listen(8080);',
+      errors: [{ messageId: "unboundedConnectServer", data: { method: "connectNodeAdapter" } }],
+    },
+    {
+      code: 'import { createConnectRouter } from "@connectrpc/connect";\nexport const router = createConnectRouter();',
+      errors: [{ messageId: "unboundedConnectServer", data: { method: "createConnectRouter" } }],
+    },
+    {
+      code: 'import { expressConnectMiddleware as connect } from "@connectrpc/connect-express";\napp.use(connect({ routes, readMaxBytes: undefined }));',
+      errors: [{ messageId: "unboundedConnectServer", data: { method: "expressConnectMiddleware" } }],
+    },
+    {
+      code: 'import { fastifyConnectPlugin } from "@connectrpc/connect-fastify";\nawait server.register(fastifyConnectPlugin, { routes });',
+      errors: [{ messageId: "unboundedConnectServer", data: { method: "fastifyConnectPlugin" } }],
+    },
+    {
+      code: 'import { nextJsApiRouter } from "@connectrpc/connect-next";\nexport const { handler, config } = nextJsApiRouter({ routes });',
+      errors: [{ messageId: "unboundedConnectServer", data: { method: "nextJsApiRouter" } }],
+    },
+  ],
+});

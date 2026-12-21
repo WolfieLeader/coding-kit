@@ -1,0 +1,14 @@
+# Copy to buf.yaml at the repository root, with the .proto files under proto/.
+# scripts/verify.ts then runs `buf lint` and `buf breaking` against the merge base.
+version: v2
+modules:
+  - path: proto
+lint:
+  use:
+    # STANDARD includes PROTOVALIDATE: every protovalidate rule must be valid and its CEL compile.
+    - STANDARD
+breaking:
+  use:
+    # FILE, buf's default and strictest: also fails a message moved to another file, which
+    # breaks code generated per file (protoc-gen-es).
+    - FILE
