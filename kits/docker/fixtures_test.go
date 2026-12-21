@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/moby/buildkit/client/llb"
@@ -56,10 +57,26 @@ func run(t *testing.T, dir string, found int, name string, args ...string) (stdo
 	return out.String(), errOut.String()
 }
 
+// hadolintVersion is what hadolint --version prints, read once for every test.
+var hadolintVersion = sync.OnceValues(func() ([]byte, error) {
+	return exec.CommandContext(context.Background(), "hadolint", "--version").Output()
+})
+
 // hadolint runs the pinned hadolint over a file in dir with the kit's
-// .hadolint.yaml, as the README's quick start does.
+// .hadolint.yaml, as the README's quick start does: another release decides
+// other rules, so it fails the test first.
 func hadolint(t *testing.T, dir, file string) []finding {
 	t.Helper()
+
+	version, err := hadolintVersion()
+	if err != nil {
+		t.Fatalf("hadolint --version: %v", err)
+	}
+
+	got := strings.TrimPrefix(strings.TrimSpace(string(version)), "Haskell Dockerfile Linter ")
+	if want := strings.TrimPrefix(load(t).Hadolint, "v"); got != want {
+		t.Fatalf("hadolint is %s, and the Docker kit pins %s: tools/README.md says how to install it", got, want)
+	}
 
 	config, err := filepath.Abs(".hadolint.yaml")
 	if err != nil {

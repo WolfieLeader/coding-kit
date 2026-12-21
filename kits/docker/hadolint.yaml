@@ -1,23 +1,23 @@
-# Every DL rule of hadolint v2.16.1, decided.
+# Every DL rule of hadolint v2.17.0, decided.
 #
 # A rule is on when what it reports is a bug, a leak, or a break of something the build relies on,
 # and the fix its message names is right in nearly every case it fires on. Where BuildKit's checks
 # (buildkit.yaml) report the same construct, one of the two owns it and the other is off.
 #
-#   rule    the DL code. testdata/rules/hadolint.txt lists the rules hadolint v2.16.1 has.
+#   rule    the DL code. testdata/rules/hadolint.txt lists the rules hadolint v2.17.0 has.
 #   state   on or off.
 #   why     one sentence of fact.
 #
 # hadolint's ShellCheck codes are in shellcheck.yaml. The kit's .hadolint.yaml lists every rule
 # that is off under `ignored:`, fails on every level (`failure-threshold: style`), so a rule that is
 # on always fails, and turns inline `# hadolint` comments off (`disable-ignore-pragma: true`).
-# Sources: rule files at https://github.com/hadolint/hadolint/tree/v2.16.1/src/Hadolint/Rule, and
+# Sources: rule files at https://github.com/hadolint/hadolint/tree/v2.17.0/src/Hadolint/Rule, and
 # the survey in atlases/docker/repos.md (36 repos with a hadolint config).
-hadolint: v2.16.1
+hadolint: v2.17.0
 rules:
   - rule: DL1000
     state: on
-    why: "It is hadolint's parse error: hadolint checks nothing else in a file it cannot parse, and reports it whatever its settings say (src/Hadolint/Formatter/Json.hs at v2.16.1)."
+    why: "It is hadolint's parse error: hadolint checks nothing else in a file it cannot parse, and reports it whatever its settings say (src/Hadolint/Formatter/Json.hs at v2.17.0)."
   - rule: DL1001
     state: off
     why: "The kit already refuses every # hadolint comment, the global and stage forms DL1001 misses included, and hadolint runs with disable-ignore-pragma."
@@ -219,6 +219,9 @@ rules:
   - rule: DL3069
     state: on
     why: "Packagist keeps published versions, so a pin holds the build, while an unpinned composer require takes the newest release when the image builds."
+  - rule: DL3070
+    state: on
+    why: "PIE resolves vendor/package:constraint against Packagist's releases as Composer does, so a pin holds the build, while a bare vendor/package takes the newest release when the image builds."
   - rule: DL4000
     state: on
     why: "MAINTAINER is deprecated; a LABEL holds the author; it owns BuildKit's MaintainerDeprecated."

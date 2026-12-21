@@ -12,7 +12,7 @@
 # checks are the rules of frontend/dockerfile/linter/ruleset.go in the module go.mod pins.
 set -eu
 
-hadolint=v2.16.1
+hadolint=v2.17.0
 shellcheck=v0.12.0
 
 kit=$(cd "$(dirname "$0")" && pwd)

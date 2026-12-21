@@ -5,7 +5,7 @@
 # GitHub's digest for the asset and the publisher's checksum file (ast-grep publishes none). squawk's rows
 # use its static musl builds: the glibc ones need glibc 2.34 or newer. They match GitHub's digests; squawk
 # publishes no checksum file. The Terraform, OpenTofu, TFLint and TFLint ruleset rows were added on 2026-12-15
-# from the publishers' checksum files (terraform_1.17.3_SHA256SUMS, tofu_1.13.11_SHA256SUMS and each
+# from the publishers' checksum files (terraform_1.17.3_SHA256SUMS, tofu_1.13.12_SHA256SUMS and each
 # release's checksums.txt). The helm and kubeconform rows match the publishers' checksum files
 # (get.helm.sh/*.sha256sum, kubeconform's CHECKSUMS); kube-linter publishes none, and its rows match
 # GitHub's digests for the assets. All three were checked on 2026-12-15.
@@ -13,6 +13,9 @@
 # asset, and the amd64 one was computed from the download too. pnpm's archive holds the pnpm binary and the dist
 # folder beside it, so ubuntu.sh installs it as a tree, as it does Go.
 # goose's rows (added 2026-12-15) match GitHub's digests for the assets.
+# The gh, delve, hadolint, rumdl, osv-scanner, opentofu, node and pnpm rows were moved to their newest
+# releases on 2026-12-21: each sha256 matches GitHub's digest for the asset and the publisher's checksum
+# file (node's SHASUMS256.txt). rumdl and pnpm publish none; theirs were also computed from the downloads.
 go	go1.27.5	amd64	https://go.dev/dl/go1.27.5.linux-amd64.tar.gz	174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91	go
 go	go1.27.5	arm64	https://go.dev/dl/go1.27.5.linux-arm64.tar.gz	6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb	go
 ripgrep	16.0.0	amd64	https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz	54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0	ripgrep-16.0.0-x86_64-unknown-linux-musl/rg
@@ -23,14 +26,14 @@ jq	jq-1.8.2	amd64	https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-lin
 jq	jq-1.8.2	arm64	https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-arm64	8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309	
 yq	v4.55.1	amd64	https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64	6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9	
 yq	v4.55.1	arm64	https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_arm64	69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9	
-gh	v2.107.0	amd64	https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_linux_amd64.tar.gz	3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270	gh_2.107.0_linux_amd64/bin/gh
-gh	v2.107.0	arm64	https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_linux_arm64.tar.gz	2aa49071b5cc4665ae6f3af7d513f874fa9a648daf0aa4107f0630444ffbca1f	gh_2.107.0_linux_arm64/bin/gh
+gh	v2.108.0	amd64	https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz	09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e	gh_2.108.0_linux_amd64/bin/gh
+gh	v2.108.0	arm64	https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_arm64.tar.gz	46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02	gh_2.108.0_linux_arm64/bin/gh
 ast-grep	0.51.4	amd64	https://github.com/ast-grep/ast-grep/releases/download/0.51.4/app-x86_64-unknown-linux-gnu.zip	d45e3e09868fe7feda84a8d3ea507529c651b5a251e4a39b628a4030180b02e1	ast-grep
 ast-grep	0.51.4	arm64	https://github.com/ast-grep/ast-grep/releases/download/0.51.4/app-aarch64-unknown-linux-gnu.zip	f69f77886e2facaf1ef953566f2dc50cbdc8a6ee0f491d77bbb213443fc7113b	ast-grep
 golangci-lint	v2.16.0	amd64	https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz	9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758	golangci-lint-2.16.0-linux-amd64/golangci-lint
 golangci-lint	v2.16.0	arm64	https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-arm64.tar.gz	528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066	golangci-lint-2.16.0-linux-arm64/golangci-lint
-delve	v1.27.2	amd64	https://github.com/go-delve/delve/releases/download/v1.27.2/dlv_1.27.2_linux_amd64.tar.gz	30783eb68dc1598d965491cc97762270cd63ce13f09d0cac22faa7e3eafc1b9c	dlv
-delve	v1.27.2	arm64	https://github.com/go-delve/delve/releases/download/v1.27.2/dlv_1.27.2_linux_arm64.tar.gz	b2969e00711f905d189784654e485ea5bc6c2eaa8c5d3effcb646487f4e0bb2f	dlv
+delve	v1.28.0	amd64	https://github.com/go-delve/delve/releases/download/v1.28.0/dlv_1.28.0_linux_amd64.tar.gz	e73b870f10846ac04b96539f81a51f3ff7e55afd24b0488ee9ffc3d82d5dc420	dlv
+delve	v1.28.0	arm64	https://github.com/go-delve/delve/releases/download/v1.28.0/dlv_1.28.0_linux_arm64.tar.gz	8d122bb7b517088bd8557b85effd92d54cb151cf42067fd5b6dcfa998470d18a	dlv
 actionlint	v1.7.12	amd64	https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz	8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8	actionlint
 actionlint	v1.7.12	arm64	https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_arm64.tar.gz	325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6	actionlint
 zizmor	v1.33.1	amd64	https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz	3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43	zizmor
@@ -39,8 +42,8 @@ shellcheck	v0.12.0	amd64	https://github.com/koalaman/shellcheck/releases/downloa
 shellcheck	v0.12.0	arm64	https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.aarch64.tar.gz	67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed	shellcheck-v0.12.0/shellcheck
 shfmt	v3.15.0	amd64	https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_amd64	f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41	
 shfmt	v3.15.0	arm64	https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_arm64	80d76b688845a088c186a33842ab92678de473535e8c4a52a8777d0c69bd435a	
-hadolint	v2.16.1	amd64	https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-x86_64	a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244	
-hadolint	v2.16.1	arm64	https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-arm64	1456de767eff1cdd566a4a2f73d600f98d9f7af7e010212de98b40a02e02802e	
+hadolint	v2.17.0	amd64	https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-linux-x86_64	f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3	
+hadolint	v2.17.0	arm64	https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-linux-arm64	10253e832d05a2a0abeae267260d2b046517b7e6249340f55672b6eb300f6ecf	
 checkmake	v0.3.2	amd64	https://github.com/checkmake/checkmake/releases/download/v0.3.2/checkmake-v0.3.2.linux.amd64	e2effb876913f3ee2caef0ba35f6202c5e8a3cd55a077d8d2b9ce2034257b6af	
 checkmake	v0.3.2	arm64	https://github.com/checkmake/checkmake/releases/download/v0.3.2/checkmake-v0.3.2.linux.arm64	409167c4abb99407bd232c3bbd351b8a39df57997feafde5a08bddffb0f2dcb4	
 gitleaks	v8.30.1	amd64	https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz	551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb	gitleaks
@@ -49,8 +52,8 @@ typos-cli	v1.53.0	amd64	https://github.com/crate-ci/typos/releases/download/v1.5
 typos-cli	v1.53.0	arm64	https://github.com/crate-ci/typos/releases/download/v1.53.0/typos-v1.53.0-aarch64-unknown-linux-musl.tar.gz	836dc050ba38f728ec8ed35ecb6d47d2959a8a6a9f22003c2dac0e08e605f7e6	./typos
 lychee	lychee-v0.24.2	amd64	https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-musl.tar.gz	73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5	lychee-x86_64-unknown-linux-musl/lychee
 lychee	lychee-v0.24.2	arm64	https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-aarch64-unknown-linux-musl.tar.gz	5d0b0e3aeab240f41920c633a6eaf97599be6eedda034b36e858ede7dba5e535	lychee-aarch64-unknown-linux-musl/lychee
-rumdl	v0.4.2	amd64	https://github.com/rvben/rumdl/releases/download/v0.4.2/rumdl-v0.4.2-x86_64-unknown-linux-musl.tar.gz	0e095a6c1f26f59fb9afbd5e330ace2fb6a389f8b04faa808d562d02bd95ea35	rumdl
-rumdl	v0.4.2	arm64	https://github.com/rvben/rumdl/releases/download/v0.4.2/rumdl-v0.4.2-aarch64-unknown-linux-musl.tar.gz	a38b39d67e650c1e8133df66a0eed2406a7ed441aec0cd12e4e1381ef8b4c810	rumdl
+rumdl	v0.4.3	amd64	https://github.com/rvben/rumdl/releases/download/v0.4.3/rumdl-v0.4.3-x86_64-unknown-linux-musl.tar.gz	e414f025a8577a63c4b635ecce610a40a28f3de7dc6a378f6ee08af5ae321431	rumdl
+rumdl	v0.4.3	arm64	https://github.com/rvben/rumdl/releases/download/v0.4.3/rumdl-v0.4.3-aarch64-unknown-linux-musl.tar.gz	117b1350cd8ca846ebf93160c88940acbbbc2e6d7d7b4b69d92ef1b275ed468c	rumdl
 buf	v1.76.0	amd64	https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64	a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8	
 buf	v1.76.0	arm64	https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-aarch64	fdb1d5ab6aedbc5b87974e6266ac45c34335fc68675682809871185d0df8ed49	
 sqlc	v1.31.1	amd64	https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_amd64.tar.gz	497ae4fcdfa64c5b0c311ffe4c2bd991e43991e82e5367792ed78bc2dca27354	sqlc
@@ -59,8 +62,8 @@ goose	v3.30.2	amd64	https://github.com/pressly/goose/releases/download/v3.30.2/g
 goose	v3.30.2	arm64	https://github.com/pressly/goose/releases/download/v3.30.2/goose_linux_arm64	405956e6af9cfc4d585423eadccdce74c337b51d632986c83bbeeb763d235730	
 squawk	v2.75.0	amd64	https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-linux-musl-x64	52aca7f94616f2fee276d6815ed96d34f307e74227166a20ff3f7318d56369ca	
 squawk	v2.75.0	arm64	https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-linux-musl-arm64	a41d3d0d4ef76ff2408e03723c90bdd2ee413f51f1103fc0ec2c1f59eee632c0	
-osv-scanner	v2.7.1	amd64	https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64	fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8	
-osv-scanner	v2.7.1	arm64	https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_arm64	983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81	
+osv-scanner	v2.8.0	amd64	https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_amd64	8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494	
+osv-scanner	v2.8.0	arm64	https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_arm64	ec0fa80a543d7d932b9dbc2e8dab5ccf683a10ca236dde51070509bb04a43f63	
 scc	v4.1.0	amd64	https://github.com/boyter/scc/releases/download/v4.1.0/scc_Linux_x86_64.tar.gz	c7328436d3027f4357d3d7853f7dc3ac2bbcb4ca08f1adad91a27c593884079b	scc
 scc	v4.1.0	arm64	https://github.com/boyter/scc/releases/download/v4.1.0/scc_Linux_arm64.tar.gz	6e0d2a1f8d3540ba7df185477dec40bb7340f1b214bfd303147de5cad2bd7b8b	scc
 helm	v4.3.3	amd64	https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz	6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656	linux-amd64/helm
@@ -71,8 +74,8 @@ kube-linter	v0.8.3	amd64	https://github.com/stackrox/kube-linter/releases/downlo
 kube-linter	v0.8.3	arm64	https://github.com/stackrox/kube-linter/releases/download/v0.8.3/kube-linter-linux_arm64	9c39d35252e0dcafb16b26197b9e93ba578e44eb402c3c6660fc94e08f94094f	
 terraform	1.17.3	amd64	https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip	c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510	terraform
 terraform	1.17.3	arm64	https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_arm64.zip	f776c79bfd8ab9c2ddef36a2a2c27b8b44f9cd0ab56f7e6ce1e39e5884a985db	terraform
-opentofu	1.13.11	amd64	https://github.com/opentofu/opentofu/releases/download/v1.13.11/tofu_1.13.11_linux_amd64.tar.gz	a1a6709a90d0e83a8ad8108df9a1aeec7e9d33127670e5a4ccbe244125a79e44	tofu
-opentofu	1.13.11	arm64	https://github.com/opentofu/opentofu/releases/download/v1.13.11/tofu_1.13.11_linux_arm64.tar.gz	f161e2190a1b1c743748bc73acb2a0d9f139e01334d10fbf5213ced0cf7484aa	tofu
+opentofu	1.13.12	amd64	https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_amd64.tar.gz	febcebe26ebe2929634b30af516666aa37ca41a96d327c05282180e3f135eaa7	tofu
+opentofu	1.13.12	arm64	https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_arm64.tar.gz	527353c62e14b9204064511e0b41edf01891e920f4ae916bf729513ac850ddc1	tofu
 tflint	0.66.0	amd64	https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_amd64.zip	22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e	tflint
 tflint	0.66.0	arm64	https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_arm64.zip	1105a0a5ddee7cdac7957a3475571a946b839192ea1bc0c722c6c4686001067e	tflint
 tflint-ruleset-aws	0.50.0	amd64	https://github.com/terraform-linters/tflint-ruleset-aws/releases/download/v0.50.0/tflint-ruleset-aws_linux_amd64.zip	cdd433fdbc0929e7b9f9709dd9e72237fdfe1fc235674445c284b1e4b94a5c26	tflint-ruleset-aws
@@ -81,7 +84,7 @@ tflint-ruleset-google	0.41.0	amd64	https://github.com/terraform-linters/tflint-r
 tflint-ruleset-google	0.41.0	arm64	https://github.com/terraform-linters/tflint-ruleset-google/releases/download/v0.41.0/tflint-ruleset-google_linux_arm64.zip	d6a527cf803feb46d50e2052f85f5497875a6807040e56e64c26637cfa14b13d	tflint-ruleset-google
 tflint-ruleset-azurerm	0.33.0	amd64	https://github.com/terraform-linters/tflint-ruleset-azurerm/releases/download/v0.33.0/tflint-ruleset-azurerm_linux_amd64.zip	cd372389bd9ef17096ed7a9fbd856c0122521df141301685e974b269322819a8	tflint-ruleset-azurerm
 tflint-ruleset-azurerm	0.33.0	arm64	https://github.com/terraform-linters/tflint-ruleset-azurerm/releases/download/v0.33.0/tflint-ruleset-azurerm_linux_arm64.zip	defe24ecc0b7d86629e1e9cb949e95b8cafc775bacd8d916f6d67a1b8c5b0928	tflint-ruleset-azurerm
-node	v26.15.0	amd64	https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.gz	a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0	node-v26.15.0-linux-x64/bin/node
-node	v26.15.0	arm64	https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-arm64.tar.gz	7fee839b2ac4e5f1ed4cf56c2e484b317e9ca8e06b7829fa10ba465a98251e67	node-v26.15.0-linux-arm64/bin/node
-pnpm	v12.29.0	amd64	https://github.com/pnpm/pnpm/releases/download/v12.29.0/pnpm-linux-x64.tar.gz	a53b536f534d100d1b1d7e7409495910bd52b2014a73156ae1dd463db8b61eaf	pnpm
-pnpm	v12.29.0	arm64	https://github.com/pnpm/pnpm/releases/download/v12.29.0/pnpm-linux-arm64.tar.gz	62da1af9a1f23233c9871b5501cfc5ba380d985f9e584018871314d7359780e2	pnpm
+node	v26.15.1	amd64	https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.gz	1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd	node-v26.15.1-linux-x64/bin/node
+node	v26.15.1	arm64	https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-arm64.tar.gz	445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5	node-v26.15.1-linux-arm64/bin/node
+pnpm	v12.30.1	amd64	https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-linux-x64.tar.gz	49bb526fbc273538be733746d044ac016f20b12c74bf57dd35f5296c433ca2c2	pnpm
+pnpm	v12.30.1	arm64	https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-linux-arm64.tar.gz	678a1e17b3c7e2c47222b6b0c64e461bac9aa5a392c093fe86842591a9c48322	pnpm

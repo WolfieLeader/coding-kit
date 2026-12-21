@@ -183,7 +183,7 @@ func matches(got, want []string) bool {
 	})
 }
 
-// TestCheckDockerVulnerabilities feeds the script the JSON osv-scanner v2.7.1
+// TestCheckDockerVulnerabilities feeds the script the JSON osv-scanner v2.8.0
 // prints with --format=json, cut to the fields it reads: it reports the
 // vulnerability Debian 13 has fixed, and leaves out the one fixed only in
 // another release.
