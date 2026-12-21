@@ -2,11 +2,11 @@
 extra.tofu:1: tofu-files
 main.tf:11: state-locking
 main.tf:14: secret-variables
-main.tf:21: secret-variables
-main.tf:30: module-source-pin
-main.tf:34: literal-pins
-main.tf:37: inline-suppression
-main.tf:39: aws_instance_invalid_type
+main.tf:23: secret-variables
+main.tf:33: module-source-pin
+main.tf:37: literal-pins
+main.tf:41: inline-suppression
+main.tf:42: aws_instance_invalid_type
 modules/empty/main.tf:1: terraform_required_version
 s3/.terraform.lock.hcl:1: lock-file
 s3/.terraform.lock.hcl:1: lock-file

@@ -17,8 +17,9 @@ terraform {
 }
 
 variable "admin_password" {
-  type      = string
-  sensitive = true
+  description = "The password nobody prints."
+  type        = string
+  sensitive   = true
 }
 
 module "bucket" {
@@ -38,5 +39,6 @@ module "label" {
 }
 
 output "bucket_arn" {
-  value = module.bucket.arn
+  description = "The bucket's ARN."
+  value       = module.bucket.arn
 }

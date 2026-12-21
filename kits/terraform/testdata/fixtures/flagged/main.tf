@@ -12,18 +12,21 @@ terraform {
 }
 
 variable "db_password" {
-  type = string
+  type        = string
+  description = "The database password."
 }
 
 variable "api_token" {
-  type      = string
-  sensitive = true
-  default   = "not-a-real-token"
+  type        = string
+  description = "The API token."
+  sensitive   = true
+  default     = "not-a-real-token"
 }
 
 variable "module_source" {
-  type    = string
-  default = "./modules/empty"
+  type        = string
+  description = "Where the module is."
+  default     = "./modules/empty"
 }
 
 module "network" {
@@ -34,8 +37,8 @@ module "dynamic" {
   source = var.module_source
 }
 
-# tflint-ignore: aws_instance_invalid_type
 resource "aws_instance" "web" {
+  # tflint-ignore: aws_instance_invalid_type
   instance_type = "t9.nope"
   user_data     = var.db_password
   tags          = { token = var.api_token }

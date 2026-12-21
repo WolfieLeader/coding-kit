@@ -4,8 +4,8 @@
 # newest stable release on 2026-12-15, pinned exactly; tools/tools.tsv pins the same releases by
 # sha256, and the tests fail when the two disagree.
 engines:
-  # A project names one engine in its terraform section. The lock file's providers must come from
-  # that engine's registry, so a project never runs both.
+  # A project names one engine, with check-terraform.ts --engine (its binary). The lock file's
+  # providers must come from that engine's registry, so a project never runs both.
   opentofu:
     version: 1.13.11
     binary: tofu
@@ -18,15 +18,16 @@ engines:
     why: "Business Source License 1.1 (LICENSE at v1.17.3); 117 of 150 surveyed repositories run it. init writes the checksums of its own platform alone, so terraform providers lock -platform adds the others."
 tflint: 0.66.0
 # The platforms whose h1: checksum a lock file must hold for each provider, unless a project names
-# its own: the ones tools/ubuntu.sh and tools/macos.sh install the kit on.
+# its own with check-terraform.ts --platforms: the ones tools/ubuntu.sh and tools/macos.sh install
+# the kit on.
 platforms: [linux_amd64, linux_arm64, darwin_arm64]
-# The kit's own checks, for what no tool reports. Each one is on; a project lifts one finding with
-# an exception in its terraform section that names the check, a path or a text, and why.
+# The checks of scripts/check-terraform.ts, for what no tool reports. Each one is on; a project that
+# needs one off removes it from CHECKS in its copy of the script and says why there.
 checks:
   - id: tofu-files
     why: "TFLint reads .tf and .tf.json files alone (terraform/parser.go:326 at v0.66.0) and OpenTofu reads a .tofu file in place of the .tf of the same name, so the code that runs would go unlinted; .tftest.hcl serves both engines."
   - id: inline-suppression
-    why: "An exception lives in agentic-kit.yaml with its reason; tflint-ignore, trivy:ignore, tfsec:ignore, checkov:skip (and its bridgecrew: and cortex: forms) and kics-scan comments hide a finding inside the code, and none of 316 surveyed tflint-ignore comments gives a reason."
+    why: "tflint-ignore, trivy:ignore, tfsec:ignore, checkov:skip (and its bridgecrew: and cortex: forms) and kics-scan comments hide a finding inside the code, and none of 316 surveyed tflint-ignore comments gives a reason; a rule a project turns off is turned off in its .tflint.hcl, with the reason beside it."
   - id: module-source-pin
     why: "A git or Mercurial module source runs whatever its ref names at init and the lock file does not record modules, so only a full commit ID names the same code every time; 464 surveyed root module calls pin a commit, 124 a tag."
   - id: literal-pins
@@ -37,7 +38,8 @@ checks:
     why: "Two applies against one state without a lock corrupt it; local and inmem state live on one machine, the s3, http and oss backends lock only when told to (use_lockfile, lock_address, tablestore_table), and consul can be told not to (lock = false)."
   - id: state-in-git
     why: "Local state is plain-text JSON holding every attribute a resource returns, initial passwords among them (website/docs/language/state/sensitive-data.mdx:8-12 at OpenTofu v1.13.11), and .terraform holds provider binaries and the backend settings."
-  - id: validate
-    why: "The engine's validate reads every provider's schema, so an unknown argument, a wrong type or a missing required one fails in the check instead of at plan; its warnings (deprecated arguments among them) fail too, and an exception names the text of one."
   - id: secret-variables
     why: "A sensitive or ephemeral variable with a default puts the secret in the code, and a variable named like a secret that is neither sensitive nor ephemeral shows its value in every plan."
+# The engine's own validate, which the quick start runs in each root module after init: it reads
+# the schema of every provider init installs, and check-terraform.ts reads files alone.
+validate: "An unknown argument, a wrong type or a missing required one fails before plan; validate exits 0 on a warning (a deprecated argument among them), so the quick start also fails on a warning_count of validate -json above 0."

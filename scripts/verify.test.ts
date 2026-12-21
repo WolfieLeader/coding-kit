@@ -54,6 +54,13 @@ describe("selectSteps", () => {
     expect(names).toEqual(expect.arrayContaining(["go test (root)", "workflow checks"]));
   });
 
+  // A kit script is copied into other repositories, so it is typechecked as strictly as the templates.
+  it("typechecks a kit's script when it changes", () => {
+    for (const file of ["kits/github-actions/scripts/check-workflows.ts", "kits/terraform/scripts/check-terraform.ts"]) {
+      expect(selectSteps([file]).map((step) => step.name)).toContain("templates typecheck");
+    }
+  });
+
   // A matcher that names a moved folder runs nothing, and the diff-aware run
   // before a push then skips that folder's checks without a word.
   it("gives every tracked file a check of its own", () => {
