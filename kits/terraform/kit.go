@@ -32,6 +32,8 @@ type Kit struct {
 	TFLint    string            `yaml:"tflint"`
 	Platforms []string          `yaml:"platforms"`
 	Checks    []Check           `yaml:"checks"`
+	// Validate is why the quick start runs the engine's validate.
+	Validate string `yaml:"validate"`
 	// Rulesets are the TFLint rulesets by name, from rules/<name>.yaml.
 	Rulesets map[string]*Ruleset `yaml:"-"`
 }
@@ -141,8 +143,8 @@ func (k *Kit) check() error {
 		}
 	}
 
-	if k.TFLint == "" || len(k.Platforms) == 0 {
-		problems = append(problems, errors.New("decisions.yaml: tflint and platforms are required"))
+	if k.TFLint == "" || len(k.Platforms) == 0 || k.Validate == "" {
+		problems = append(problems, errors.New("decisions.yaml: tflint, platforms and validate are required"))
 	}
 
 	seen := map[string]bool{}

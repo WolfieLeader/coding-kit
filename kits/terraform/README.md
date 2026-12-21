@@ -6,7 +6,7 @@ Decided rules, a copyable TFLint config, and a standalone check script for Terra
 
 | File | What it is |
 | --- | --- |
-| [`decisions.yaml`](decisions.yaml) | Engine pins, `tflint` pin, target lockfile platforms, and the checks of `check-terraform.ts`, each with a reason. |
+| [`decisions.yaml`](decisions.yaml) | Engine pins, `tflint` pin, target lockfile platforms, the checks of `check-terraform.ts`, and why the quick start runs `validate`, each with a reason. |
 | [`rules/`](rules) | Every rule of each `tflint` ruleset, decided on or off with a reason: `terraform` (20), `aws` (1,584), `google` (393), `azurerm` (188). |
 | [`tflint/`](tflint) | Copyable TFLint config applying [`rules/`](rules): `terraform.hcl` for every project, plus `aws.hcl`, `google.hcl`, `azurerm.hcl` per cloud ruleset. |
 | [`scripts/check-terraform.ts`](scripts/check-terraform.ts) | Dependency-free Node 26 TypeScript script running the kit's 8 structural checks below. Each finding prints as `file:line: check: message`. |
@@ -34,8 +34,9 @@ node scripts/check-terraform.ts --engine=tofu
 # 3. In each root module: init offline from the committed lock file (never modifies it)
 tofu -chdir=live/prod init -backend=false -input=false -lockfile=readonly
 
-# 4. Validate it offline
+# 4. Validate it; validate exits 0 on a warning, so the second line fails on one
 tofu -chdir=live/prod validate
+tofu -chdir=live/prod validate -json | grep -q '"warning_count": 0,'
 
 # 5. Install the pinned rulesets, then run TFLint in every directory
 tflint --init --config "$PWD/.tflint.hcl"
@@ -70,7 +71,7 @@ In addition to the TFLint rulesets in [`rules/`](rules), [`check-terraform.ts`](
 | `inline-suppression` | `tflint-ignore`, `trivy:ignore`, `tfsec:ignore`, `checkov:skip`, `bridgecrew:skip`, `cortex:skip`, and `kics-scan` comments. |
 | `tofu-files` | `.tofu`, `.tofu.json`, and `.tofutest.hcl` files, which `tflint` does not read. |
 
-The engine's own `validate` (quick start step 4) needs `init`'s providers, so it runs beside the script, not in it.
+The engine's own `validate` (quick start step 4) fails on errors and warnings. It needs `init`'s providers, so it runs beside the script, not in it.
 
 ## Security coverage
 

@@ -40,3 +40,6 @@ checks:
     why: "Local state is plain-text JSON holding every attribute a resource returns, initial passwords among them (website/docs/language/state/sensitive-data.mdx:8-12 at OpenTofu v1.13.11), and .terraform holds provider binaries and the backend settings."
   - id: secret-variables
     why: "A sensitive or ephemeral variable with a default puts the secret in the code, and a variable named like a secret that is neither sensitive nor ephemeral shows its value in every plan."
+# The engine's own validate, which the quick start runs in each root module after init: it reads
+# the schema of every provider init installs, and check-terraform.ts reads files alone.
+validate: "An unknown argument, a wrong type or a missing required one fails before plan; validate exits 0 on a warning (a deprecated argument among them), so the quick start also fails on a warning_count of validate -json above 0."

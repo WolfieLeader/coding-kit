@@ -492,3 +492,36 @@ func TestCheckTerraformReport(t *testing.T) {
 		run(t, tc.dir, []string{"GIT_CEILING_DIRECTORIES=" + filepath.Dir(tc.dir)}, []int{2}, "node", append([]string{script}, tc.args...)...)
 	}
 }
+
+// validate runs the engine's validate in each root module as the quick start
+// does: a warning fails too, which validate alone passes with exit 0.
+const validate = `tofu -chdir="$1" validate -no-color
+tofu -chdir="$1" validate -json | grep -q '"warning_count": 0,'`
+
+// TestValidate runs the quick start's init and validate over a module with
+// no providers, offline: an error and a warning fail, and a clean one passes.
+func TestValidate(t *testing.T) {
+	t.Parallel()
+
+	k := built(t)
+	pinned(t, "OpenTofu v"+k.Engines["opentofu"].Version, "tofu", "version")
+
+	child := "variable \"x\" {\n  type        = number\n  description = \"x\"\n  default     = 1\n  deprecated  = \"x is going\"\n}\n"
+
+	for _, tc := range []struct {
+		name, call string
+		code       int
+	}{
+		{"clean", "module \"m\" {\n  source = \"./m\"\n}\n", 0},
+		{"warning", "module \"m\" {\n  source = \"./m\"\n  x      = 2\n}\n", 1},
+		{"error", "module \"m\" {\n  source = \"./m\"\n  y      = 2\n}\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := project(t, map[string]string{"live/main.tf": tc.call, "live/m/main.tf": child})
+			run(t, dir, nil, []int{0}, "tofu", "-chdir=live", "init", "-backend=false", "-input=false", "-lockfile=readonly", "-no-color")
+			run(t, dir, nil, []int{tc.code}, "sh", "-ec", validate, "validate", "live")
+		})
+	}
+}
