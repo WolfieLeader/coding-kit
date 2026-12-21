@@ -11,8 +11,6 @@ require (
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/zclconf/go-cty v1.20.1
 	go.yaml.in/yaml/v4 v4.0.0
-	k8s.io/api v0.38.0
-	k8s.io/apimachinery v0.38.0
 	k8s.io/pod-security-admission v0.38.0
 )
 
@@ -80,6 +78,8 @@ require (
 	google.golang.org/grpc v1.85.1 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
+	k8s.io/api v0.38.0 // indirect
+	k8s.io/apimachinery v0.38.0 // indirect
 	k8s.io/component-base v0.38.0 // indirect
 	k8s.io/klog/v2 v2.140.0 // indirect
 	k8s.io/utils v0.0.0-20260626114624-be93311217bd // indirect

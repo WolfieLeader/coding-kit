@@ -26,8 +26,9 @@ helm: v4.3.3
 kubeconform: v0.8.0
 kube-linter: v0.8.3
 
-# kubeconform's schemas, vendored so that `kit check` asks no network. The archive holds the
-# standalone strict schema of every kind of the release, lists left out, as published here.
+# kubeconform's schemas, vendored so that kubeconform asks no network: the quick start extracts the
+# archive and points -schema-location at it. The archive holds the standalone strict schema of every
+# kind of the release, lists left out, as published here.
 schemas:
   repository: https://github.com/yannh/kubernetes-json-schema
   commit: d1c4696e4196b30341bd6831f1eaead0585ce936
@@ -291,11 +292,11 @@ pod-security:
     state: on
     why: "PSS baseline, L58-60: \"Privileged access to the host is disallowed in the Baseline policy.\""
 
-# The kit's own checks, written in Go, for what no tool above reports.
+# The checks of templates/kubernetes_test.go.tmpl, for what no tool above reports.
 kit:
   - name: suppression
     state: on
-    why: "An inline suppression (an ignore annotation of kube-linter, kube-score, Polaris, Checkov or Kubescape, a trivy:ignore or checkov:skip comment) hides a finding where no reviewer looks; an exception lives in agentic-kit.yaml with its reason."
+    why: "An inline suppression (an ignore annotation of kube-linter, kube-score, Polaris, Checkov or Kubescape, a trivy:ignore or checkov:skip comment) hides a finding where no reviewer looks; a check that is wrong for a project is turned off in its copy of kube-linter.yaml or of the test, with the reason."
   - name: service-readiness-probe
     state: on
     why: "A container that receives a Service's traffic and has no readiness probe gets requests before it listens, on every rollout; the Kubernetes docs: \"To start sending traffic to a Pod only when a probe succeeds, specify a readiness probe\" (probes.md L127-128)."
@@ -313,4 +314,4 @@ kit:
     why: "Two objects of one kind, namespace and name in one file or one chart render overwrite each other at apply, and the schema checks each alone."
   - name: secret-in-manifest
     state: off
-    why: "gitleaks, which kit check runs over every file and the history, reports a Secret with data or stringData in YAML by its kubernetes-secret-yaml rule (observed with gitleaks v8.30.1 on this kit's fixture)."
+    why: "gitleaks, run over every file and the history, reports a Secret with data or stringData in YAML by its kubernetes-secret-yaml rule (observed with gitleaks v8.30.1 on this kit's fixture)."

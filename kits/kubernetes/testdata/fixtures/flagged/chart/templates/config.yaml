@@ -4,3 +4,10 @@ metadata:
   name: Shop_Config
 data:
   mode: {{ .Values.mode | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-sub
+data:
+  mode: parent

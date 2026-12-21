@@ -1,0 +1,372 @@
+package kubernetes
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json/v2"
+	"errors"
+	"flag"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+var update = flag.Bool("update", false, "rewrite testdata/fixtures/want-flagged.txt")
+
+// project makes a repository that has adopted the kit as the README quick
+// start says: kube-linter.yaml and the schema archive at the top, the
+// template as deploy/kubernetes_test.go in a Go module, and the fixture's
+// chart and manifests beside it in deploy/.
+func project(t *testing.T, fixture string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	put := func(from, to string) {
+		data, err := os.ReadFile(from)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err = os.MkdirAll(filepath.Join(dir, filepath.Dir(to)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+
+		if err = os.WriteFile(filepath.Join(dir, to), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	from := filepath.Join("testdata", "fixtures", fixture)
+
+	err := filepath.WalkDir(from, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+
+		rel, err := filepath.Rel(from, file)
+		put(file, filepath.Join("deploy", rel))
+
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	put("kube-linter.yaml", "kube-linter.yaml")
+	put(load(t).Schemas.Archive, filepath.Base(load(t).Schemas.Archive))
+	put(filepath.Join("templates", "kubernetes_test.go.tmpl"), filepath.Join("deploy", "kubernetes_test.go"))
+	// The repository's own requirements, which hold the template's.
+	put(filepath.Join("..", "..", "go.sum"), "go.sum")
+
+	mod, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mod = regexp.MustCompile(`(?m)^module .*$`).ReplaceAll(mod, []byte("module example.com/project"))
+	if err = os.WriteFile(filepath.Join(dir, "go.mod"), mod, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return dir
+}
+
+// run runs a tool in dir with stdin and returns what it printed, failing the
+// test when it cannot start or exits with a code it does not use for
+// findings.
+func run(t *testing.T, dir, stdin string, findings int, name string, args ...string) string {
+	t.Helper()
+
+	var out, errOut bytes.Buffer
+
+	cmd := exec.CommandContext(t.Context(), name, args...)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(stdin)
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+
+	var exit *exec.ExitError
+	if err := cmd.Run(); err != nil && (!errors.As(err, &exit) || exit.ExitCode() != findings) {
+		t.Fatalf("%s %s: %v\n%s%s", name, strings.Join(args, " "), err, out.String(), errOut.String())
+	}
+
+	return out.String()
+}
+
+// quickStart runs over a fixture what the README quick start runs, and
+// returns each finding as `tool input: finding`.
+func quickStart(t *testing.T, fixture string) []string {
+	t.Helper()
+
+	k := load(t)
+	dir := project(t, fixture)
+	if err := os.Mkdir(filepath.Join(dir, ".schemas"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	run(t, dir, "", 0, "tar", "-xzf", filepath.Base(k.Schemas.Archive), "-C", ".schemas")
+
+	overlays, err := filepath.Glob(filepath.Join(dir, "deploy", "chart", "values-*.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var found []string
+
+	for _, overlay := range append([]string{""}, overlays...) {
+		input, values := "chart", []string{}
+		if overlay != "" {
+			input, values = "chart -f "+filepath.Base(overlay), []string{"-f", filepath.Join("deploy", "chart", filepath.Base(overlay))}
+		}
+
+		lint := run(t, dir, "", 1, "helm", append([]string{"lint", "--strict", "--kube-version", k.Kubernetes, "deploy/chart"}, values...)...)
+		for line := range strings.Lines(lint) {
+			if strings.HasPrefix(line, "[ERROR]") || strings.HasPrefix(line, "[WARNING]") {
+				found = append(found, "helm lint "+input+": "+strings.TrimSpace(line))
+			}
+		}
+
+		rendered := run(t, dir, "", 0, "helm", append([]string{"template", "shop", "deploy/chart", "--kube-version", k.Kubernetes}, values...)...)
+		found = append(found, kubeconform(t, dir, input, rendered)...)
+		found = append(found, kubeLinter(t, dir, input, rendered)...)
+	}
+
+	found = append(found, kubeconform(t, dir, "manifests", "", "deploy/manifests")...)
+	found = append(found, kubeLinter(t, dir, "manifests", "", "deploy/manifests")...)
+	found = append(found, goTest(t, dir)...)
+	slices.Sort(found)
+
+	return found
+}
+
+// kubeconform runs kubeconform as the quick start does, in JSON, over the
+// files given or else stdin.
+func kubeconform(t *testing.T, dir, input, stdin string, files ...string) []string {
+	t.Helper()
+
+	args := []string{"-strict", "-skip", "CustomResourceDefinition", "-schema-location", ".schemas/{{ .ResourceKind }}{{ .KindSuffix }}.json", "-output", "json"}
+	args = append(args, files...)
+
+	var out struct {
+		Resources []struct {
+			Filename         string `json:"filename"`
+			Kind             string `json:"kind"`
+			Name             string `json:"name"`
+			Msg              string `json:"msg"`
+			ValidationErrors []struct {
+				Path string `json:"path"`
+				Msg  string `json:"msg"`
+			} `json:"validationErrors"`
+		} `json:"resources"`
+	}
+
+	if err := json.Unmarshal([]byte(run(t, dir, stdin, 1, "kubeconform", args...)), &out); err != nil {
+		t.Fatalf("read kubeconform's findings: %v", err)
+	}
+
+	var found []string
+
+	for _, r := range out.Resources {
+		message := r.Msg
+		if len(r.ValidationErrors) > 0 {
+			var parts []string
+			for _, v := range r.ValidationErrors {
+				parts = append(parts, v.Path+": "+v.Msg)
+			}
+
+			message = strings.Join(parts, "; ")
+		}
+
+		found = append(found, "kubeconform "+input+": "+strings.TrimPrefix(r.Filename, "deploy/")+": "+r.Kind+"/"+r.Name+": "+message)
+	}
+
+	return found
+}
+
+// kubeLinter runs kube-linter with kube-linter.yaml as the quick start does,
+// in JSON, over the files given or else stdin.
+func kubeLinter(t *testing.T, dir, input, stdin string, files ...string) []string {
+	t.Helper()
+
+	if len(files) == 0 {
+		files = []string{"-"}
+	}
+
+	var out struct {
+		Reports []struct {
+			Check       string `json:"Check"`
+			Remediation string `json:"Remediation"`
+			Diagnostic  struct {
+				Message string `json:"Message"`
+			} `json:"Diagnostic"`
+			Object struct {
+				Metadata struct {
+					FilePath string `json:"FilePath"`
+				} `json:"Metadata"`
+				K8sObject struct {
+					Name             string `json:"Name"`
+					GroupVersionKind struct {
+						Kind string `json:"Kind"`
+					} `json:"GroupVersionKind"`
+				} `json:"K8sObject"`
+			} `json:"Object"`
+		} `json:"Reports"`
+	}
+
+	stdout := run(t, dir, stdin, 1, "kube-linter", append([]string{"lint", "--config", "kube-linter.yaml", "--format", "json"}, files...)...)
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+		t.Fatalf("read kube-linter's findings: %v", err)
+	}
+
+	found := make([]string, 0, len(out.Reports))
+
+	for _, r := range out.Reports {
+		o := r.Object
+		// kube-linter prints a file by its absolute path.
+		found = append(found, "kube-linter "+input+": "+strings.TrimPrefix(o.Metadata.FilePath, filepath.Join(dir, "deploy")+"/")+": "+
+			o.K8sObject.GroupVersionKind.Kind+"/"+o.K8sObject.Name+": "+r.Check+": "+r.Diagnostic.Message+": "+r.Remediation)
+	}
+
+	return found
+}
+
+// templateLine is a finding the template reports with t.Errorf.
+var templateLine = regexp.MustCompile(`^ +kubernetes_test\.go:[0-9]+: (.+)\n$`)
+
+// goTest runs the copied template as the quick start does, and returns its
+// findings. It fails the test when the template does not run, or its exit
+// status disagrees with its findings.
+func goTest(t *testing.T, dir string) []string {
+	t.Helper()
+
+	stdout := run(t, dir, "", 1, "go", "test", "-count=1", "-json", "./deploy/")
+
+	var (
+		found       []string
+		ran, failed bool
+	)
+
+	for scanner := bufio.NewScanner(strings.NewReader(stdout)); scanner.Scan(); {
+		var event struct {
+			Action string `json:"Action"`
+			Test   string `json:"Test"`
+			Output string `json:"Output"`
+		}
+
+		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil {
+			t.Fatalf("read go test's events: %v: %s", err, scanner.Text())
+		}
+
+		if event.Test == "TestKubernetes" && (event.Action == "pass" || event.Action == "fail") {
+			ran, failed = true, event.Action == "fail"
+		}
+
+		if m := templateLine.FindStringSubmatch(event.Output); m != nil {
+			// encoding/json/v2 picks "cannot" or "unable to" at random once per
+			// process, on purpose (errors.go, errorModalVerb).
+			finding := strings.Replace(m[1], "json: unable to ", "json: cannot ", 1)
+			found = append(found, "go test "+strings.TrimPrefix(event.Test, "TestKubernetes/")+": "+finding)
+		}
+	}
+
+	if !ran || failed != (len(found) > 0) {
+		t.Fatalf("go test ran TestKubernetes: %t, failed: %t, with findings %v:\n%s", ran, failed, found, stdout)
+	}
+
+	return found
+}
+
+// TestFlagged runs the quick start over manifests and a chart that break
+// every check that is on, and compares the findings with want-flagged.txt;
+// every check that is on must report, and none that is off.
+func TestFlagged(t *testing.T) {
+	t.Parallel()
+
+	k := load(t)
+	pinned(t, k)
+
+	found := quickStart(t, "flagged")
+	got := strings.Join(found, "\n") + "\n"
+	want := filepath.Join("testdata", "fixtures", "want-flagged.txt")
+
+	if *update {
+		if err := os.WriteFile(want, []byte(got), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	data, err := os.ReadFile(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(data) != got {
+		t.Errorf("findings differ from %s (go test -run TestFlagged -update rewrites it):\n%s", want, got)
+	}
+
+	for _, group := range []struct {
+		prefix, tool string
+		list         []Decision
+	}{{"", "kube-linter", k.Linter}, {"pod-security/", "go test", k.PodSecurity}, {"", "go test", k.Own}} {
+		for _, d := range group.list {
+			reports := slices.ContainsFunc(found, func(line string) bool {
+				return strings.HasPrefix(line, group.tool+" ") && strings.Contains(line, ": "+group.prefix+d.Name+": ")
+			})
+			if reports != (d.State == stateOn) {
+				t.Errorf("%s%s is %s, and the flagged fixture reports it: %t", group.prefix, d.Name, d.State, reports)
+			}
+		}
+	}
+}
+
+// TestClean runs the quick start over manifests and a chart, rendered with
+// each of its values files, that pass every check.
+func TestClean(t *testing.T) {
+	t.Parallel()
+
+	pinned(t, load(t))
+
+	if found := quickStart(t, "clean"); len(found) > 0 {
+		t.Errorf("the clean fixture has findings:\n%s", strings.Join(found, "\n"))
+	}
+}
+
+// pinned fails the test when an installed tool is not the release the kit
+// decided: another release has other checks.
+func pinned(t *testing.T, k *Kit) {
+	t.Helper()
+
+	for _, tool := range []struct {
+		name, want string
+		args       []string
+	}{
+		{"helm", k.Helm, []string{"version", "--short"}},
+		{"kubeconform", k.Kubeconform, []string{"-v"}},
+		{"kube-linter", strings.TrimPrefix(k.KubeLinter, "v"), []string{"version"}},
+	} {
+		got, _, _ := strings.Cut(strings.TrimSpace(run(t, ".", "", 0, tool.name, tool.args...)), "+")
+		if got != tool.want {
+			t.Fatalf("%s is %s, and the Kubernetes kit pins %s: tools/README.md says how to install it", tool.name, got, tool.want)
+		}
+	}
+}
+
+// TestTemplateVersion holds the template's Kubernetes release to the one
+// decisions.yaml pins, which its Pod Security checks are decided for.
+func TestTemplateVersion(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile(filepath.Join("templates", "kubernetes_test.go.tmpl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := "const kubernetesVersion = \"" + load(t).Kubernetes + "\"\n"; !strings.Contains(string(data), want) {
+		t.Errorf("templates/kubernetes_test.go.tmpl does not hold %q", want)
+	}
+}

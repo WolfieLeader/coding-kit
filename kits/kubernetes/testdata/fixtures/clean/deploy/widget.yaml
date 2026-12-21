@@ -1,9 +1,0 @@
-apiVersion: example.com/v1
-kind: Widget
-metadata:
-  name: blue
-spec:
-  size: 3
-  labels:
-    anything: goes
-  note: null
