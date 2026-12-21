@@ -98,7 +98,7 @@ Run each kit's checks in the verify script and in CI. Keep the copied configs as
 
 ## 4. Verify script, hooks and pinned tools
 
-1. **Tools:** install the pinned tools (`gitleaks`, `actionlint`, `zizmor`, `shellcheck`, `shfmt`, `typos`, `lychee`, `osv-scanner`, `squawk`) with `sh kits/repo/tools/macos.sh` or `sh kits/repo/tools/ubuntu.sh`, which read `kits/repo/tools/tools.tsv` and check each sha256.
+1. **Tools:** install the pinned tools (`betterleaks`, `actionlint`, `zizmor`, `shellcheck`, `shfmt`, `typos`, `lychee`, `osv-scanner`, `squawk`) with `sh kits/repo/tools/macos.sh` or `sh kits/repo/tools/ubuntu.sh`, which read `kits/repo/tools/tools.tsv` and check each sha256.
 2. **Verify script:** copy and adapt `kits/repo/verify/verify.ts` (Node 26 runs TypeScript as is). A default run checks the files changed since `origin/main`; `--full` runs the whole offline suite, in CI too.
 3. **Git hooks:** copy `kits/repo/githooks/commit-msg` (Conventional Commits, no commits on `main`) and `kits/repo/githooks/pre-push` (no pushes to `main`, runs verify) into `.githooks/`, then run:
 

@@ -17,7 +17,7 @@ MAKEFLAGS += -j$(JOBS) -k --no-print-directory
 .DEFAULT_GOAL := verify
 
 .PHONY: all verify full fix clean prepare
-.PHONY: lint coding-kit tagged-tests test tidy gitleaks actionlint zizmor
+.PHONY: lint coding-kit tagged-tests test tidy betterleaks actionlint zizmor
 .PHONY: test-shuffle bench integration deadcode go-fix govulncheck docker
 
 all: verify
@@ -26,7 +26,7 @@ all: verify
 prepare:
 	@go test -exec=true ./...
 
-verify: lint coding-kit tagged-tests test tidy gitleaks actionlint zizmor
+verify: lint coding-kit tagged-tests test tidy betterleaks actionlint zizmor
 
 full: verify test-shuffle bench integration deadcode go-fix govulncheck docker
 
@@ -54,8 +54,8 @@ test: prepare
 tidy:
 	go mod tidy -diff
 
-gitleaks:
-	gitleaks git --no-banner
+betterleaks:
+	betterleaks git --no-banner --redact --no-allow-signatures --config .betterleaks.toml
 
 actionlint:
 	@if [ -d .github/workflows ]; then actionlint; fi
