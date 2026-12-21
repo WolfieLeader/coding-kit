@@ -34,8 +34,8 @@ module "dynamic" {
   source = var.module_source
 }
 
-# tflint-ignore: aws_instance_invalid_type
 resource "aws_instance" "web" {
+  # tflint-ignore: aws_instance_invalid_type
   instance_type = "t9.nope"
   user_data     = var.db_password
   tags          = { token = var.api_token }

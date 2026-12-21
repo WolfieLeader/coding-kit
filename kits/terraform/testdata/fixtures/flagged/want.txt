@@ -5,7 +5,7 @@ main.tf:14: secret-variables
 main.tf:21: secret-variables
 main.tf:30: module-source-pin
 main.tf:34: literal-pins
-main.tf:37: inline-suppression
+main.tf:38: inline-suppression
 main.tf:39: aws_instance_invalid_type
 modules/empty/main.tf:1: terraform_required_version
 s3/.terraform.lock.hcl:1: lock-file
