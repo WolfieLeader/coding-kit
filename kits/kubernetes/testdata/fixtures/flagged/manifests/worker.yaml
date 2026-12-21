@@ -14,6 +14,8 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsUser: 0
+        seccompProfile:
+          type: Unconfined
         seLinuxOptions:
           user: root
         sysctls:
@@ -45,6 +47,8 @@ spec:
           securityContext:
             appArmorProfile:
               type: Unconfined
+            capabilities:
+              add: [SYS_ADMIN]
             cgroupOptions:
               mountMode: ReadWrite
             procMount: Unmasked

@@ -1,19 +1,19 @@
 package kubernetes
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"encoding/json/v2"
-	"flag"
-	"io/fs"
+	"errors"
+	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"k8s.io/pod-security-admission/api"
 	"k8s.io/pod-security-admission/policy"
 )
-
-var update = flag.Bool("update", false, "rewrite testdata/fixtures/flagged/want.txt")
 
 func load(t *testing.T) *Kit {
 	t.Helper()
@@ -86,37 +86,40 @@ func TestEveryPodSecurityCheckDecided(t *testing.T) {
 		t.Errorf("decisions.yaml pod-security:\n%v\nthe admission's checks:\n%v", decided, all)
 	}
 
-	version, err := podSecurityVersion(k.Kubernetes)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var restricted []string
-	for id := range podSecurityChecks(version) {
-		restricted = append(restricted, id)
-	}
-
-	slices.Sort(restricted)
+	restricted := restrictedChecks(t, k.Kubernetes)
 
 	if on := On(k.PodSecurity); !slices.Equal(on, restricted) {
 		t.Errorf("pod-security checks on:\n%v\nthe restricted level at %s runs:\n%v", on, k.Kubernetes, restricted)
 	}
 }
 
-func TestConfig(t *testing.T) {
+// TestKubeLinterConfig holds the copyable kube-linter.yaml to the decisions:
+// it adds no default check and includes exactly the checks that are on.
+func TestKubeLinterConfig(t *testing.T) {
 	t.Parallel()
 
-	k := load(t)
-	config := string(k.Config())
-
-	if !strings.HasPrefix(config, ConfigMarker) || !strings.Contains(config, "doNotAutoAddDefaults: true") {
-		t.Errorf("config does not start with the marker or adds kube-linter's defaults:\n%s", config)
+	data, err := os.ReadFile("kube-linter.yaml")
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	for _, d := range k.Linter {
-		if listed := strings.Contains(config, "    - "+d.Name+"\n"); listed != (d.State == stateOn) {
-			t.Errorf("%s is %s, and listed in the config: %v", d.Name, d.State, listed)
-		}
+	var got struct {
+		Checks struct {
+			DoNotAutoAddDefaults bool     `yaml:"doNotAutoAddDefaults"`
+			Include              []string `yaml:"include"`
+		} `yaml:"checks"`
+	}
+
+	if err = decodeOne(data, "kube-linter.yaml", &got); err != nil {
+		t.Fatal(err)
+	}
+
+	if !got.Checks.DoNotAutoAddDefaults {
+		t.Error("kube-linter.yaml: doNotAutoAddDefaults is not true, so kube-linter adds its default checks")
+	}
+
+	if want := On(load(t).Linter); !slices.Equal(got.Checks.Include, want) {
+		t.Errorf("kube-linter.yaml includes\n%v\nand the checks that are on in decisions.yaml are\n%v", got.Checks.Include, want)
 	}
 }
 
@@ -138,221 +141,80 @@ func TestVendoredSchema(t *testing.T) {
 	}
 }
 
-func TestProjectValidate(t *testing.T) {
+// TestVendoredArchive reads the schema archive the quick start extracts:
+// each entry is a regular file named as the schema of a kind, and nothing
+// that would land outside the folder it is extracted to.
+func TestVendoredArchive(t *testing.T) {
 	t.Parallel()
 
-	k := load(t)
-
-	for _, tc := range []struct {
-		yaml, want string
-	}{
-		{"go:\n  role: service\n", ""},
-		{"kubernetes:\n  exceptions:\n    - check: latest-tag\n      object: Deployment/web\n      why: pinned at deploy time\n", ""},
-		{"kubernetes:\n  exceptions:\n    - check: latest-tag\n      object: Deployment/web\n", "why is required"},
-		{"kubernetes:\n  exceptions:\n    - check: latest-tag\n      why: x\n", "name an object, a path or both"},
-		{"kubernetes:\n  exceptions:\n    - check: no-liveness-probe\n      path: a\n      why: x\n", `check "no-liveness-probe" is not on`},
-		{"kubernetes:\n  exceptions:\n    - check: suppression\n      path: a\n      why: x\n", "suppression cannot be excepted"},
-		{"kubernetes:\n  exceptions:\n    - check: latest-tag\n      path: .*\n      why: x\n", "matches every path"},
-		{"kubernetes:\n  exceptions:\n    - check: latest-tag\n      object: web\n      why: x\n", "is not Kind/name"},
-		{"kubernetes:\n  skip:\n    - path: kind/\n", "skip 1: why is required"},
-		{"kubernetes:\n  charts:\n    - path: c\n    - path: c\n", "listed in charts 1 already"},
-		{"kubernetes:\n  unknown: 1\n", "field unknown not found"},
-	} {
-		p, err := ParseProject([]byte(tc.yaml))
-		if err == nil {
-			err = p.Validate(k)
-		}
-
-		switch {
-		case tc.want == "" && err != nil:
-			t.Errorf("%q: %v", tc.yaml, err)
-		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
-			t.Errorf("%q: got %v, want %q", tc.yaml, err, tc.want)
-		}
-	}
-}
-
-// TestExceptions checks that an exception lifts the findings it names and no
-// other, and that one that lifts nothing fails the run.
-func TestExceptions(t *testing.T) {
-	t.Parallel()
-
-	r := &run{
-		project: &Project{Exceptions: []Exception{
-			{Check: "latest-tag", Object: "Deployment/web", Why: "x"},
-			{Check: "latest-tag", Path: "^old/", Why: "x"},
-		}},
-		found: []Finding{
-			{Path: "a.yaml", Check: "latest-tag", Object: "Deployment/web"},
-			{Path: "a.yaml", Check: "latest-tag", Object: "Deployment/api"},
-			{Path: "a.yaml", Check: "unset-cpu-requirements", Object: "Deployment/web"},
-		},
-	}
-
-	kept, err := r.except()
-	if len(kept) != 2 || kept[0].Object != "Deployment/api" || kept[1].Check != "unset-cpu-requirements" {
-		t.Errorf("kept %v", kept)
-	}
-
-	if err == nil || !strings.Contains(err.Error(), "exception 2 (latest-tag ^old/) lifts no finding") {
-		t.Errorf("err = %v, want exception 2 to lift nothing", err)
-	}
-}
-
-func TestCRDSchema(t *testing.T) {
-	t.Parallel()
-
-	got := crdSchema(map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"spec": map[string]any{"type": "object", "properties": map[string]any{
-				"size":  map[string]any{"x-kubernetes-int-or-string": true},
-				"free":  map[string]any{"type": "object", "x-kubernetes-preserve-unknown-fields": true, "properties": map[string]any{}},
-				"note":  map[string]any{"type": "string", "nullable": true},
-				"items": map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{}}},
-				"properties": map[string]any{"type": "object", "default": map[string]any{
-					"properties": map[string]any{},
-				}},
-			}},
-		},
-	})
-
-	data, err := json.Marshal(got, json.Deterministic(true))
+	f, err := os.Open(load(t).Schemas.Archive)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := `{"additionalProperties":false,"properties":{"apiVersion":{"type":"string"},"kind":{"type":"string"},"metadata":{"type":"object"},` +
-		`"spec":{"additionalProperties":false,"properties":{"free":{"properties":{},"type":"object","x-kubernetes-preserve-unknown-fields":true},` +
-		`"items":{"items":{"additionalProperties":false,"properties":{},"type":"object"},"type":"array"},` +
-		`"note":{"nullable":true,"type":["string","null"]},` +
-		`"properties":{"default":{"properties":{}},"type":"object"},` +
-		`"size":{"oneOf":[{"type":"string"},{"type":"integer"}],"x-kubernetes-int-or-string":true}},"type":"object"}},"type":"object"}`
-	if string(data) != want {
-		t.Errorf("crdSchema =\n%s\nwant\n%s", data, want)
-	}
-}
+	defer func() { _ = f.Close() }()
 
-func TestParseObjects(t *testing.T) {
-	t.Parallel()
-
-	objects, err := parseObjects("a.yaml", []byte("# head\n---\napiVersion: v1\nkind: List\nitems:\n"+
-		"  - apiVersion: v1\n    kind: ConfigMap\n    metadata:\n      name: one\n      namespace: ns\n"+
-		"---\nnot: an object\n---\napiVersion: v1\nkind: Secret\nmetadata:\n  generateName: two-\n"))
+	zr, err := gzip.NewReader(f)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var got []string
-	for _, o := range objects {
-		got = append(got, o.id()+"@"+strings.Repeat("|", o.line))
+	kinds := 0
+
+	for tr := tar.NewReader(zr); ; kinds++ {
+		header, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if header.Typeflag != tar.TypeReg || strings.Contains(header.Name, "/") || !VendoredSchema(header.Name) {
+			t.Errorf("the archive holds %q, which is no schema of a kind", header.Name)
+		}
 	}
 
-	if want := []string{"ConfigMap/ns/one@" + strings.Repeat("|", 6), "Secret/two-@" + strings.Repeat("|", 14)}; !slices.Equal(got, want) {
-		t.Errorf("got %v, want %v", got, want)
+	if kinds == 0 {
+		t.Error("the archive holds no schema")
 	}
 }
 
-// fixture runs the kit over a folder of testdata/fixtures as a repository.
-func fixture(t *testing.T, name string) []string {
+// restrictedChecks are the checks the Pod Security admission runs at the
+// restricted level of a Kubernetes release: each check's newest revision for
+// the release's minor, less the baseline checks a restricted one overrides
+// (k8s.io/pod-security-admission/policy/registry.go).
+func restrictedChecks(t *testing.T, release string) []string {
 	t.Helper()
 
-	dir, err := filepath.Abs(filepath.Join("testdata", "fixtures", name))
+	version, err := api.ParseVersion(release[:strings.LastIndex(release, ".")])
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var files []string
+	var ids, overridden []string
 
-	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
+	for _, check := range policy.DefaultChecks() {
+		var newest *policy.VersionedCheck
+
+		for i := range check.Versions {
+			if !version.Older(check.Versions[i].MinimumVersion) {
+				newest = &check.Versions[i]
+			}
 		}
 
-		rel, err := filepath.Rel(dir, path)
-		files = append(files, filepath.ToSlash(rel))
+		if newest != nil {
+			ids = append(ids, string(check.ID))
 
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	project := &Project{}
-
-	if data, readErr := os.ReadFile(filepath.Join(dir, "agentic-kit.yaml")); readErr == nil {
-		if project, err = ParseProject(data); err != nil {
-			t.Fatal(err)
+			for _, id := range newest.OverrideCheckIDs {
+				overridden = append(overridden, string(id))
+			}
 		}
 	}
 
-	found, err := Run(t.Context(), dir, files, project)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return slices.Contains(overridden, id) })
+	slices.Sort(ids)
 
-	lines := make([]string, 0, len(found))
-	for _, f := range found {
-		lines = append(lines, f.String())
-	}
-
-	return lines
-}
-
-// TestFlagged runs the pinned tools over manifests and a chart that break
-// every check that is on, and compares the findings with want.txt; every
-// check must report at least once.
-func TestFlagged(t *testing.T) {
-	t.Parallel()
-
-	lines := fixture(t, "flagged")
-	got := strings.Join(lines, "\n") + "\n"
-	want := filepath.Join("testdata", "fixtures", "want-flagged.txt")
-
-	if *update {
-		if err := os.WriteFile(want, []byte(got), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	data, err := os.ReadFile(want)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if string(data) != got {
-		t.Errorf("findings differ from %s (go test -run TestFlagged -update rewrites it):\n%s", want, got)
-	}
-
-	for _, check := range load(t).Checks() {
-		if !slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(line, ": "+check+": ") }) {
-			t.Errorf("no flagged fixture reports %s", check)
-		}
-	}
-}
-
-// TestClean runs the pinned tools over manifests, a CRD with a custom
-// resource, and a chart rendered twice, that pass every check.
-func TestClean(t *testing.T) {
-	t.Parallel()
-
-	if lines := fixture(t, "clean"); len(lines) > 0 {
-		t.Errorf("the clean fixture has findings:\n%s", strings.Join(lines, "\n"))
-	}
-}
-
-// TestTemporaryFolderWithHash runs the clean fixture with a temporary folder
-// whose path holds a #, as the folder of a subtest named name#01 does:
-// kubeconform reads a schema path as a URL, where # starts the fragment.
-func TestTemporaryFolderWithHash(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "run#01")
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Setenv("TMPDIR", dir)
-
-	if lines := fixture(t, "clean"); len(lines) > 0 {
-		t.Errorf("the clean fixture has findings:\n%s", strings.Join(lines, "\n"))
-	}
+	return ids
 }

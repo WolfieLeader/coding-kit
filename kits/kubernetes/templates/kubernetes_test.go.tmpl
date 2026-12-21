@@ -1,0 +1,629 @@
+// The Kubernetes kit's Pod Security and own checks of Helm charts and
+// manifests (kits/kubernetes of github.com/WolfieLeader/coding-kit).
+//
+// Copy into the folder that holds your charts and manifests (for example
+// deploy/kubernetes_test.go), set chartDirs and manifestDirs below, and run
+// `go test ./deploy/`. It needs helm v4 on PATH, and these in go.mod:
+//
+//	go get go.yaml.in/yaml/v4@v4.0.0 k8s.io/api@v0.38.0 \
+//	  k8s.io/apimachinery@v0.38.0 k8s.io/pod-security-admission@v0.38.0
+//
+// Each chart renders with `helm template` once with its values.yaml, and once
+// more for each values-*.yaml beside it. Each manifest folder is read as it
+// is. Every finding fails the test as `file: Kind/name: check: message`:
+//
+//	pod-security/<id>         the restricted Pod Security Standard, as the API
+//	                          server's admission runs it for kubernetesVersion
+//	suppression               an inline ignore of kube-linter, kube-score,
+//	                          Polaris, Kubescape, Checkov or Trivy
+//	service-readiness-probe   a container a Service sends traffic to has no
+//	                          readinessProbe
+//	service-account-token     neither the pod nor its ServiceAccount sets
+//	                          automountServiceAccountToken
+//	values-schema             a chart has no values.schema.json, or one that
+//	                          takes values it does not list
+//	chart-dependency-version  a chart dependency takes a version range
+//	duplicate-object          two objects of one kind, namespace and name in
+//	                          one manifest folder or render
+//
+// A check that is wrong for the project goes in off, with the reason.
+//
+// Limits: a pod template inside a custom resource (such as an Argo Rollout)
+// is not checked. A Service and the pods it selects, and a pod and its
+// ServiceAccount, are matched only within one manifest folder or one render.
+// A finding in a render names the chart template, not a line. A chart's
+// dependencies must be in its charts/ folder (helm dependency build), since
+// helm template does not fetch them.
+package deploy_test
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v4"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/pod-security-admission/api"
+	"k8s.io/pod-security-admission/policy"
+)
+
+// kubernetesVersion is the release the cluster runs: Helm renders for it,
+// and the Pod Security checks are those of its minor version.
+const kubernetesVersion = "v1.38.0"
+
+var (
+	// chartDirs are the Helm charts, relative to this file's folder.
+	chartDirs = []string{"chart"}
+	// manifestDirs are folders of plain manifests: every .yaml and .yml file
+	// directly in each, applied together.
+	manifestDirs = []string{"manifests"}
+	// off turns checks off, by the name their findings carry, each with the
+	// reason, for example:
+	//	"pod-security/hostNamespaces": "node-exporter reads the host's network",
+	off = map[string]string{}
+)
+
+// nodeAgent is the case where a Pod Security finding's fix is wrong.
+const nodeAgent = "a node agent that reads the host on purpose is the exception: turn the check off and say why"
+
+// notes name the cases where a finding's fix is wrong, found by applying
+// each fix to public charts.
+var notes = map[string]string{
+	"pod-security/runAsNonRoot":            "an image whose user is root also needs runAsUser set to another UID",
+	"pod-security/capabilities_restricted": "a container that binds a port below 1024 adds NET_BIND_SERVICE back",
+	"pod-security/hostNamespaces":          nodeAgent,
+	"pod-security/hostPorts":               nodeAgent,
+	"pod-security/privileged":              nodeAgent,
+	"pod-security/restrictedVolumes":       nodeAgent,
+	"pod-security/runAsUser":               nodeAgent,
+	"pod-security/windowsHostProcess":      nodeAgent,
+}
+
+func TestKubernetes(t *testing.T) {
+	t.Parallel()
+
+	podSecurity := podSecurityChecks(t)
+
+	for _, dir := range manifestDirs {
+		t.Run(dir, func(t *testing.T) {
+			t.Parallel()
+
+			files, err := filepath.Glob(filepath.Join(dir, "*.y*ml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(files) == 0 {
+				t.Fatalf("%s holds no .yaml or .yml file", dir)
+			}
+
+			var objects []object
+
+			for _, file := range files {
+				data := read(t, file)
+				suppressions(t, file, data)
+				objects = append(objects, parse(t, file, data)...)
+			}
+
+			checkObjects(t, objects, podSecurity)
+		})
+	}
+
+	for _, dir := range chartDirs {
+		t.Run(dir, func(t *testing.T) {
+			t.Parallel()
+
+			checkChartFiles(t, dir)
+
+			overlays, err := filepath.Glob(filepath.Join(dir, "values-*.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, values := range append([]string{""}, overlays...) {
+				name := "values.yaml"
+				if values != "" {
+					name = filepath.Base(values)
+				}
+
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					checkObjects(t, render(t, dir, values), podSecurity)
+				})
+			}
+		})
+	}
+}
+
+// report fails the test with one finding, unless its check is off.
+func report(t *testing.T, at, check, message string) {
+	t.Helper()
+
+	if _, isOff := off[check]; !isOff {
+		t.Errorf("%s: %s: %s", at, check, message)
+	}
+}
+
+func read(t *testing.T, file string) []byte {
+	t.Helper()
+
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return data
+}
+
+// object is one Kubernetes object, from a manifest or a chart template.
+type object struct {
+	file string
+	data map[string]any
+}
+
+func (o object) kind() string      { return str(o.data, "kind") }
+func (o object) name() string      { return str(o.data, "metadata", "name") }
+func (o object) namespace() string { return str(o.data, "metadata", "namespace") }
+
+// group is the object's API group, empty for the core group.
+func (o object) group() string {
+	group, _, versioned := strings.Cut(str(o.data, "apiVersion"), "/")
+	if !versioned {
+		return ""
+	}
+
+	return group
+}
+
+// at is where a finding about the object points.
+func (o object) at() string {
+	if o.namespace() == "" {
+		return o.file + ": " + o.kind() + "/" + o.name()
+	}
+
+	return o.file + ": " + o.kind() + "/" + o.namespace() + "/" + o.name()
+}
+
+// lookup returns the value at a path of keys, or nil.
+func lookup(data any, keys ...string) any {
+	for _, key := range keys {
+		m, _ := data.(map[string]any)
+		data = m[key]
+	}
+
+	return data
+}
+
+func str(data any, keys ...string) string {
+	s, _ := lookup(data, keys...).(string)
+
+	return s
+}
+
+// parse reads the objects of a YAML stream; the items of a List are objects
+// of their own, as kubectl applies them.
+func parse(t *testing.T, file string, data []byte) []object {
+	t.Helper()
+
+	var objects []object
+
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+
+	for {
+		var doc any
+
+		err := decoder.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return objects
+		}
+
+		if err != nil {
+			t.Errorf("%s: %v", file, err)
+
+			return objects
+		}
+
+		objects = append(objects, items(file, doc)...)
+	}
+}
+
+func items(file string, doc any) []object {
+	m, _ := doc.(map[string]any)
+	if str(m, "apiVersion") == "" || str(m, "kind") == "" {
+		return nil
+	}
+
+	if list, isList := m["items"].([]any); isList && strings.HasSuffix(str(m, "kind"), "List") {
+		var objects []object
+		for _, item := range list {
+			objects = append(objects, items(file, item)...)
+		}
+
+		return objects
+	}
+
+	return []object{{file: file, data: m}}
+}
+
+// helmSource is the comment helm template writes before the documents of
+// each template: the template's path under the chart's name.
+var (
+	helmDocument = regexp.MustCompile(`(?m)^---[ \t]*$`)
+	helmSource   = regexp.MustCompile(`(?m)^# Source: [^/\n]+/(.+)$`)
+)
+
+// render runs helm template on a chart, with a values file on top of its
+// own when values is set, and reads the objects it prints.
+func render(t *testing.T, dir, values string) []object {
+	t.Helper()
+
+	args := []string{"template", filepath.Base(dir), dir, "--kube-version", kubernetesVersion}
+	if values != "" {
+		args = append(args, "--values", values)
+	}
+
+	var stderr bytes.Buffer
+
+	cmd := exec.CommandContext(t.Context(), "helm", args...)
+	cmd.Stderr = &stderr
+
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("helm %s: %v\n%s", strings.Join(args, " "), err, stderr.String())
+	}
+
+	var objects []object
+
+	for _, doc := range helmDocument.Split(string(out), -1) {
+		if source := helmSource.FindStringSubmatch(doc); source != nil {
+			objects = append(objects, parse(t, filepath.Join(dir, source[1]), []byte(doc))...)
+		}
+	}
+
+	return objects
+}
+
+// podSecurityChecks are the checks the API server's Pod Security admission
+// runs at the restricted level for kubernetesVersion, by ID: each check's
+// newest revision for the version, less the baseline checks a restricted
+// one overrides (k8s.io/pod-security-admission/policy/registry.go).
+func podSecurityChecks(t *testing.T) map[string]policy.CheckPodFn {
+	t.Helper()
+
+	version, err := api.ParseVersion(kubernetesVersion[:strings.LastIndex(kubernetesVersion, ".")])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checks := map[string]policy.CheckPodFn{}
+
+	var overridden []policy.CheckID
+
+	for _, check := range policy.DefaultChecks() {
+		var newest *policy.VersionedCheck
+
+		for i := range check.Versions {
+			if !version.Older(check.Versions[i].MinimumVersion) {
+				newest = &check.Versions[i]
+			}
+		}
+
+		if newest != nil {
+			checks[string(check.ID)] = newest.CheckPod
+			overridden = append(overridden, newest.OverrideCheckIDs...)
+		}
+	}
+
+	for _, id := range overridden {
+		delete(checks, string(id))
+	}
+
+	return checks
+}
+
+// podTemplates is where each kind that makes pods keeps its pod template.
+var podTemplates = map[string][]string{
+	"Pod":                   nil,
+	"PodTemplate":           {"template"},
+	"Deployment":            {"spec", "template"},
+	"StatefulSet":           {"spec", "template"},
+	"DaemonSet":             {"spec", "template"},
+	"ReplicaSet":            {"spec", "template"},
+	"ReplicationController": {"spec", "template"},
+	"Job":                   {"spec", "template"},
+	"CronJob":               {"spec", "jobTemplate", "spec", "template"},
+}
+
+// pod is the pod a workload makes.
+type pod struct {
+	workload object
+	meta     metav1.ObjectMeta
+	spec     corev1.PodSpec
+	// account is the service account the pod runs as.
+	account string
+}
+
+// podOf reads the pod template of an object of the core, apps or batch
+// group that makes pods.
+func podOf(t *testing.T, o object) (pod, bool) {
+	t.Helper()
+
+	path, makesPods := podTemplates[o.kind()]
+	if !makesPods || !slices.Contains([]string{"", "apps", "batch"}, o.group()) {
+		return pod{}, false
+	}
+
+	template, _ := lookup(o.data, path...).(map[string]any)
+	p := pod{workload: o}
+
+	for into, key := range map[any]string{&p.meta: "metadata", &p.spec: "spec"} {
+		data, err := json.Marshal(template[key])
+		if err == nil {
+			err = json.Unmarshal(data, into)
+		}
+
+		if err != nil {
+			t.Errorf("%s: read the pod %s: %v", o.at(), key, err)
+
+			return pod{}, false
+		}
+	}
+
+	// serviceAccount is the deprecated spelling, which the API server still
+	// takes when serviceAccountName is empty.
+	p.account = cmp.Or(p.spec.ServiceAccountName, str(template, "spec", "serviceAccount"), "default")
+
+	return p, true
+}
+
+// checkObjects runs the checks on the objects that are applied together:
+// one manifest folder, or one render of a chart.
+func checkObjects(t *testing.T, objects []object, podSecurity map[string]policy.CheckPodFn) {
+	t.Helper()
+
+	var pods []pod
+
+	for _, o := range objects {
+		p, isPod := podOf(t, o)
+		if !isPod {
+			continue
+		}
+
+		pods = append(pods, p)
+
+		for _, id := range slices.Sorted(maps.Keys(podSecurity)) {
+			if result := podSecurity[id](&p.meta, &p.spec); !result.Allowed {
+				check, message := "pod-security/"+id, result.ForbiddenReason+": "+result.ForbiddenDetail
+				if note := notes[check]; note != "" {
+					message += "; " + note
+				}
+
+				report(t, o.at(), check, message)
+			}
+		}
+
+		serviceAccountToken(t, p, objects)
+	}
+
+	serviceReadiness(t, objects, pods)
+	duplicates(t, objects)
+}
+
+// serviceAccountToken reports a pod that leaves the mount of its service
+// account token to the default, which mounts it.
+func serviceAccountToken(t *testing.T, p pod, objects []object) {
+	t.Helper()
+
+	if p.spec.AutomountServiceAccountToken != nil {
+		return
+	}
+
+	if slices.ContainsFunc(objects, func(o object) bool {
+		_, set := o.data["automountServiceAccountToken"].(bool)
+
+		return set && o.kind() == "ServiceAccount" && o.group() == "" && o.namespace() == p.workload.namespace() && o.name() == p.account
+	}) {
+		return
+	}
+
+	report(t, p.workload.at(), "service-account-token", fmt.Sprintf("the pod gets a token of service account %s because nothing says otherwise: "+
+		"set automountServiceAccountToken: false on the pod, or true when it calls the Kubernetes API", p.account))
+}
+
+// serviceReadiness reports a container that a Service sends traffic to and
+// that has no readiness probe: without one the pod is ready as soon as its
+// containers start, before the server listens.
+func serviceReadiness(t *testing.T, objects []object, pods []pod) {
+	t.Helper()
+
+	for _, service := range objects {
+		selector, _ := lookup(service.data, "spec", "selector").(map[string]any)
+		// A Service that publishes pods before they are ready, such as the
+		// headless Service of a StatefulSet's peers, does not wait for one.
+		publishes, _ := lookup(service.data, "spec", "publishNotReadyAddresses").(bool)
+
+		if service.kind() != "Service" || service.group() != "" || len(selector) == 0 || publishes {
+			continue
+		}
+
+		ports, _ := lookup(service.data, "spec", "ports").([]any)
+
+		for _, p := range pods {
+			if p.workload.namespace() != service.namespace() || !selects(selector, p.meta.Labels) {
+				continue
+			}
+
+			for _, c := range p.spec.Containers {
+				if port := servedPort(ports, c); port != "" && c.ReadinessProbe == nil {
+					report(t, p.workload.at(), "service-readiness-probe", fmt.Sprintf("container %q receives the traffic of Service %s on port %s "+
+						"and has no readinessProbe: add one that succeeds once the container serves", c.Name, service.name(), port))
+				}
+			}
+		}
+	}
+}
+
+// selects reports whether a Service's selector matches a pod's labels.
+func selects(selector map[string]any, labels map[string]string) bool {
+	for key, value := range selector {
+		if label, has := labels[key]; !has || fmt.Sprint(value) != label {
+			return false
+		}
+	}
+
+	return true
+}
+
+// servedPort returns the first target of a Service's ports that the
+// container declares, by number or by name, or "".
+func servedPort(ports []any, c corev1.Container) string {
+	for _, port := range ports {
+		target := fmt.Sprint(cmp.Or(lookup(port, "targetPort"), lookup(port, "port")))
+
+		for _, declared := range c.Ports {
+			if target == strconv.Itoa(int(declared.ContainerPort)) || declared.Name != "" && target == declared.Name {
+				return target
+			}
+		}
+	}
+
+	return ""
+}
+
+// duplicates reports a second object of the same group, kind, namespace and
+// name: applying both keeps one.
+func duplicates(t *testing.T, objects []object) {
+	t.Helper()
+
+	first := map[string]object{}
+
+	for _, o := range objects {
+		key := strings.Join([]string{o.group(), o.kind(), o.namespace(), o.name()}, "\x00")
+		if prior, seen := first[key]; seen {
+			report(t, o.at(), "duplicate-object", "an object of the same kind, namespace and name is in "+prior.file+": applying both keeps one; "+
+				"rename or remove one; files that are applied one at a time, as alternatives, go in folders of their own")
+
+			continue
+		}
+
+		first[key] = o
+	}
+}
+
+// checkChartFiles runs the checks on the files of a chart and of the charts
+// in its charts/ folder: suppressions, values schemas and dependency versions.
+func checkChartFiles(t *testing.T, dir string) {
+	t.Helper()
+
+	err := filepath.WalkDir(dir, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+
+		data := read(t, file)
+		suppressions(t, file, data)
+
+		if entry.Name() == "Chart.yaml" {
+			chartFile(t, file, data)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// exactVersion is a SemVer 2 version, with an optional leading v as Helm
+// takes it.
+var exactVersion = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+
+// chartFile checks a Chart.yaml: a values schema beside it that takes no
+// value it does not list, and an exact version for each dependency.
+func chartFile(t *testing.T, file string, data []byte) {
+	t.Helper()
+
+	var chart struct {
+		Type         string `yaml:"type"`
+		Dependencies []struct {
+			Name    string `yaml:"name"`
+			Version string `yaml:"version"`
+		} `yaml:"dependencies"`
+	}
+
+	if err := yaml.Unmarshal(data, &chart); err != nil {
+		t.Errorf("%s: %v", file, err)
+
+		return
+	}
+
+	for _, d := range chart.Dependencies {
+		if !exactVersion.MatchString(d.Version) {
+			report(t, file, "chart-dependency-version", fmt.Sprintf("dependency %s takes version %q, "+
+				"which resolves to another release when the lock is rebuilt: pin one exact version", d.Name, d.Version))
+		}
+	}
+
+	// A library chart has no values of its own.
+	if chart.Type == "library" {
+		return
+	}
+
+	schema := filepath.Join(filepath.Dir(file), "values.schema.json")
+
+	data, err := os.ReadFile(schema)
+	if errors.Is(err, fs.ErrNotExist) {
+		report(t, file, "values-schema", "the chart has no values.schema.json, so Helm takes any value, a misspelt one too: "+
+			"add one that lists each value the chart reads, with additionalProperties: false at the top")
+
+		return
+	}
+
+	var top struct {
+		AdditionalProperties any `json:"additionalProperties"`
+	}
+
+	if err != nil || json.Unmarshal(data, &top) != nil || top.AdditionalProperties != false {
+		report(t, schema, "values-schema", "the schema takes values it does not list, so a misspelt value passes: "+
+			"set additionalProperties: false at the top, and list the subcharts' and global values the chart passes on")
+	}
+}
+
+// suppression matches the inline ways of the Kubernetes linters to hide a
+// finding, refused wherever they stand: a manifest, a template, a values file.
+var suppression = regexp.MustCompile(`(?i)` + strings.Join([]string{
+	`ignore-check\.kube-linter\.io/`,           // kube-linter pkg/ignore/ignore.go:9-12
+	`kube-linter\.io/ignore-all`,               // kube-linter pkg/ignore/ignore.go:9-12
+	`kube-score/ignore`,                        // kube-score scorecard/scorecard.go:12
+	`polaris\.fairwinds\.com/[a-z0-9-]*exempt`, // Polaris pkg/validator/schema.go:154-166
+	`kubescape\.io/skip-controls`,              // Kubescape processorhandlerutils.go:231
+	`(checkov|bridgecrew|cortex)\.io/skip`,     // Checkov kubernetes_utils.py:27
+	`#.*\b(checkov|bridgecrew|cortex):skip=`,   // Checkov common/comment/enum.py:3
+	`#.*\b(trivy|tfsec):ignore:`,               // Trivy pkg/iac/ignore/parse.go:75-84
+}, "|"))
+
+// suppressions reports each line of a file that holds an inline suppression.
+func suppressions(t *testing.T, file string, data []byte) {
+	t.Helper()
+
+	for i, line := range strings.Split(string(data), "\n") {
+		if match := suppression.FindString(line); match != "" {
+			report(t, file+":"+strconv.Itoa(i+1), "suppression", fmt.Sprintf("%q hides a finding where no reviewer looks: "+
+				"remove it and fix the cause; a check that is wrong for the project is turned off in kube-linter.yaml or in off of this test, with the reason", match))
+		}
+	}
+}
