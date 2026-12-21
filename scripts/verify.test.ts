@@ -48,6 +48,12 @@ describe("selectSteps", () => {
     expect(read.filter((file) => !selectSteps([file]).some((step) => step.name === "tools parity"))).toEqual([]);
   });
 
+  // go test runs the script on the kit's fixtures; the repository's own workflows run it too.
+  it("tests the GitHub Actions kit when its script changes", () => {
+    const names = selectSteps(["kits/github-actions/scripts/check-workflows.ts"]).map((step) => step.name);
+    expect(names).toEqual(expect.arrayContaining(["go test (root)", "workflow checks"]));
+  });
+
   // A matcher that names a moved folder runs nothing, and the diff-aware run
   // before a push then skips that folder's checks without a word.
   it("gives every tracked file a check of its own", () => {

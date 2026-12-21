@@ -12,7 +12,10 @@
 #   state     on or off.
 #   persona   zizmor only: the most cautious persona whose findings the kit keeps. regular keeps what
 #             zizmor shows by default; pedantic and auditor add the findings zizmor holds back.
-#   online    zizmor only: the audit asks the GitHub API, so it runs in `kit audit`, not `kit check`.
+#   online    zizmor only: the audit asks the GitHub API, so it runs only without --offline and with a
+#             GitHub token.
+#   match     actionlint only, for a check that is off: a regular expression every whole message of
+#             the check matches. actionlint.yaml ignores it, since actionlint has no switch per check.
 #   why       one sentence of fact.
 #
 # Sources: zizmor's audits are https://github.com/zizmorcore/zizmor/blob/v1.33.1/docs/audits.md and
@@ -35,7 +38,7 @@ zizmor-settings:
   # set 7.
   dependabot-cooldown:
     days: 7
-  # No secret name and no advisory is exempt: a project lifts one finding in agentic-kit.yaml.
+  # No secret name and no advisory is exempt.
   secrets-outside-env:
     allow: []
   known-vulnerable-actions:
@@ -56,7 +59,7 @@ zizmor-audits:
   - name: artipacked
     state: on
     persona: auditor
-    why: "actions/checkout keeps the job's token on disk unless persist-credentials is false, where a later step or an uploaded artifact can read it; the auditor persona also reports an explicit persist-credentials: true, so a job that pushes says so in agentic-kit.yaml with its reason."
+    why: "actions/checkout keeps the job's token on disk unless persist-credentials is false, where a later step or an uploaded artifact can read it; the auditor persona also reports an explicit persist-credentials: true."
   - name: bot-conditions
     state: on
     persona: regular
@@ -146,7 +149,7 @@ zizmor-audits:
   - name: secrets-outside-env
     state: on
     persona: auditor
-    why: "A repository secret reaches any job of any branch a writer pushes, while an environment secret reaches only jobs its protection rules let through; zizmor shows this at the auditor persona alone since 1.24, and a reusable workflow that needs a caller's secrets is an exception in agentic-kit.yaml."
+    why: "A repository secret reaches any job of any branch a writer pushes, while an environment secret reaches only jobs its protection rules let through; zizmor shows this at the auditor persona alone since 1.24."
   - name: self-hosted-runner
     state: off
     why: "A self-hosted runner is a project's choice of infrastructure, not a mistake, and the audit reports every one."
@@ -215,6 +218,7 @@ actionlint-checks:
     why: "It reports a uses: in a form GitHub does not accept, an input the repository's own action does not declare or a required one left out, and, for a popular action named by tag, a wrong input or a runtime GitHub no longer runs; its data is keyed by tag, so it reads a hash-pinned remote action for its form alone (rule_action.go:375)."
   - name: credentials
     state: off
+    match: '"password" section in .* should be specified via secrets\. do not put password value directly'
     why: "zizmor's hardcoded-container-credentials reports the same findings: a password that is not an expression in a container's or a service's credentials (rule_credentials.go and hardcoded_container_credentials.rs)."
   - name: deprecated-commands
     state: on
@@ -248,10 +252,11 @@ actionlint-checks:
     why: "A permission scope or level that does not exist, such as check: write, fails the workflow."
   - name: pyflakes
     state: off
-    why: "pyflakes is not one of the kit's pinned tools, and actionlint runs it only when it is on PATH, so its findings would depend on the machine; the step passes -pyflakes= to turn it off."
+    match: 'pyflakes reported issue in this script: .*'
+    why: "pyflakes is not one of the kit's pinned tools, and actionlint runs it only when it is on PATH, so its findings would depend on the machine; the quick start passes -pyflakes= so it never runs."
   - name: runner-label
     state: on
-    why: "A misspelled or retired runs-on label leaves the job waiting for a runner that never comes; a project names its self-hosted labels in agentic-kit.yaml."
+    why: "A misspelled or retired runs-on label leaves the job waiting for a runner that never comes; a project names its self-hosted labels in its .github/actionlint.yaml."
   - name: shell-name
     state: on
     why: "A shell: GitHub does not know fails the step."
@@ -265,10 +270,10 @@ actionlint-checks:
     state: on
     why: "A call to a reusable workflow with an input it does not declare, a required input left out, or an output it does not have fails only on the run."
 
-# What actionlint v1.7.12 reports about GitHub syntax newer than its release. The kit drops each
-# finding of the check whose whole message matches; each gap is open in actionlint's tracker. A test
-# runs the clean fixtures named <check>.gap-<what>.yml without these and fails once a gap matches
-# nothing there, so an actionlint release that reads the syntax retires its gap.
+# What actionlint v1.7.12 reports about GitHub syntax newer than its release. actionlint.yaml ignores
+# each message that matches whole; each gap is open in actionlint's tracker. A test runs the clean
+# fixtures named <check>.gap-<what>.yml without actionlint.yaml and fails once a gap matches nothing
+# there, so an actionlint release that reads the syntax retires its gap.
 #
 #   check   the actionlint check that reports it.
 #   match   a regular expression the whole message must match.
@@ -293,14 +298,14 @@ actionlint-gaps:
     match: 'property "workflow_(ref|sha|repository|file_path)" is not defined in object type \{check_run_id: .*'
     why: "job.workflow_ref, workflow_sha, workflow_repository and workflow_file_path name the workflow file that defines the job (docs.github.com/en/actions/reference/workflows-and-actions/contexts, job context); actionlint issue #705."
 
-# The kit's own checks: what no tool above reports.
+# The kit's own checks: what no tool above reports. scripts/check-workflows.ts runs them.
 kit-checks:
+  - name: pin-parity
+    state: on
+    why: "Two pins of one action, toolchain or image drift apart when an update reaches some workflows and misses others, and zizmor checks each pin alone; a remote action pinned to anything but a full commit hash has no commit to compare, so it is reported too."
   - name: timeout-minutes
     state: on
     why: "A job without timeout-minutes runs for up to 360 minutes when a step hangs, holding a runner and the pull request's status; 36.8% of 6,860 surveyed jobs set one, and no linter above checks it."
   - name: update-bot
     state: on
     why: "The kit's pick for dependency update pull requests is Renovate, self-hosted and run by the project's CI, so a .github/dependabot.yml is a second bot for the same job; Dependabot alerts and security updates need no such file."
-  - name: tool-settings
-    state: on
-    why: "The kit renders actionlint's and zizmor's settings from agentic-kit.yaml and hands them to the tools, so a .github/actionlint.yaml or zizmor.yml in the repository would be a second place for exceptions that nothing reads."

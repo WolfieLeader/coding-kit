@@ -2,38 +2,44 @@
 
 Targets `actionlint` v1.7.12, `zizmor` v1.33.1, and GitHub.com as of December 2026, and nothing older. It covers workflows (`.github/workflows/*.y*ml`), composite actions (`.github/actions/**/action.y*ml`), and `.github/dependabot.y*ml`. The facts behind it are in the [atlas](../../atlases/github-actions/README.md).
 
-The one rule: every `zizmor` audit, every `actionlint` check, and every kit rule is decided on or off in [`decisions.yaml`](decisions.yaml) with a one-sentence reason.
+The one rule: every `zizmor` audit, every `actionlint` check, and every kit check is decided on or off in [`decisions.yaml`](decisions.yaml) with a one-sentence reason.
 
 | File | What it is |
 | --- | --- |
 | [`decisions.yaml`](decisions.yaml) | The 42 `zizmor` audits, 18 `actionlint` checks, and 3 kit checks, on or off with reasons; `zizmor` settings; and `actionlint-gaps` where the pinned release predates GitHub syntax. |
+| [`actionlint.yaml`](actionlint.yaml) | Copyable `actionlint` config matching [`decisions.yaml`](decisions.yaml): it ignores the messages of the checks that are off and of the `actionlint-gaps`. |
 | [`zizmor.yml`](zizmor.yml) | Copyable `zizmor` config matching [`decisions.yaml`](decisions.yaml) (both offline and online audits). |
-| [`scripts/check-pin-parity.ts`](scripts/check-pin-parity.ts) | Dependency-free Node 26 TypeScript script checking action SHA, version comment, toolchain version, and container image pin parity across workflows. |
+| [`scripts/check-workflows.ts`](scripts/check-workflows.ts) | Dependency-free Node 26 TypeScript script running the kit checks: `pin-parity` (action SHA, version comment, toolchain version, and container image across workflows), `timeout-minutes`, and `update-bot`. Each finding prints as `file:line: rule: message`. |
 | [`rules.sh`](rules.sh) | Writes `testdata/zizmor-audits.txt` (from `zizmor`'s source at the pinned tag) and `testdata/actionlint-checks.txt` (from the installed `actionlint`). Tests fail on any undecided or removed rule. |
-| [`testdata/fixtures/`](testdata/fixtures) | Flagged and clean workflow fixtures per active rule, executed against the pinned tools in `go test ./kits/github-actions/...`. |
+| [`testdata/fixtures/`](testdata/fixtures) | Flagged and clean fixtures per active rule. `go test ./kits/github-actions/...` runs the pinned `actionlint` with [`actionlint.yaml`](actionlint.yaml), `zizmor` with [`zizmor.yml`](zizmor.yml), and [`check-workflows.ts`](scripts/check-workflows.ts) over each, as the quick start does. |
 
 ## Quick start
 
-Copy [`zizmor.yml`](zizmor.yml) and [`scripts/check-pin-parity.ts`](scripts/check-pin-parity.ts) into your repository and run the three checks directly in CI and locally:
+Copy [`actionlint.yaml`](actionlint.yaml) to `.github/actionlint.yaml`, and [`zizmor.yml`](zizmor.yml) and [`scripts/check-workflows.ts`](scripts/check-workflows.ts) into your repository, then run the three checks directly in CI and locally:
 
 ```sh
-# 1. Static workflow syntax, expressions, and embedded shell scripts (requires shellcheck on PATH)
+# 1. Static workflow syntax, expressions, and embedded shell scripts (requires shellcheck on PATH;
+#    reads .github/actionlint.yaml)
 actionlint -pyflakes=
 
-# 2. Offline security audits (no inline ignores allowed)
-zizmor --offline --config zizmor.yml --persona=auditor --no-ignores --strict-collection .github
+# 2. Offline security audits (no inline ignores allowed), each at its decided persona
+zizmor --offline --config zizmor.yml --persona=auditor --no-ignores --strict-collection \
+  --no-exit-codes --format=json .github | node scripts/check-workflows.ts --zizmor
 
-# 3. Cross-workflow SHA and toolchain pin parity (Node 26+, zero dependencies)
-node scripts/check-pin-parity.ts .github
+# 3. Kit checks: pin parity, job timeouts, update bot (Node 26+, zero dependencies)
+node scripts/check-workflows.ts .github
 ```
+
+`zizmor` takes one persona for all audits, so it runs at `auditor`, the most cautious, and `check-workflows.ts --zizmor` keeps each audit's findings up to the persona [`decisions.yaml`](decisions.yaml) gives it.
 
 For scheduled or PR-gated online audits (`impostor-commit`, `known-vulnerable-actions`, `ref-confusion`, `ref-version-mismatch`), pass a GitHub token (`GH_TOKEN` or `GITHUB_TOKEN`) and omit `--offline`:
 
 ```sh
-zizmor --config zizmor.yml --persona=auditor --no-ignores --strict-collection .github
+zizmor --config zizmor.yml --persona=auditor --no-ignores --strict-collection \
+  --no-exit-codes --format=json .github | node scripts/check-workflows.ts --zizmor
 ```
 
-If your repository uses self-hosted runners or checks `vars.*` names, add `.github/actionlint.yaml`:
+If your repository uses self-hosted runners or wants `vars.*` names checked, add those keys to your `.github/actionlint.yaml` beside the kit's `paths`, as its commented example shows:
 
 ```yaml
 self-hosted-runner:
@@ -47,20 +53,20 @@ config-variables:
 
 | Job | The pick | Who checks it |
 | --- | --- | --- |
-| Pin actions | Full commit hash with the release in a comment: `uses: actions/checkout@3d3c42e… # v7.0.1`. | `zizmor` `unpinned-uses` (`hash-pin`), `ref-version-mismatch` (online), and [`check-pin-parity.ts`](scripts/check-pin-parity.ts) across workflows. |
+| Pin actions | Full commit hash with the release in a comment: `uses: actions/checkout@3d3c42e… # v7.0.1`. | `zizmor` `unpinned-uses` (`hash-pin`), `ref-version-mismatch` (online), and [`check-workflows.ts`](scripts/check-workflows.ts) `pin-parity` across workflows. |
 | Token permissions | `permissions: {}` or read-only at the top; each job asks only for what it needs. | `zizmor` `excessive-permissions` (`auditor`). |
 | Checkout credentials | `persist-credentials: false` on every `actions/checkout`. | `zizmor` `artipacked` (`auditor`: explicit `true` fails too). |
 | Pull request code | No `pull_request_target` or `workflow_run` unless strictly required, and never `allow-unsafe-pr-checkout`. | `zizmor` `dangerous-triggers`, `unsafe-checkout`. |
 | Concurrency | A `concurrency` group on every workflow, with `cancel-in-progress`. | `zizmor` `concurrency-limits` (`pedantic`). |
-| Timeouts | `timeout-minutes` on every job that runs steps (a reusable workflow call inherits the callee's). | Kit check `timeout-minutes`. |
-| Update bot | Renovate, self-hosted and run by CI. Avoid `.github/dependabot.yml`; Dependabot security alerts need no file. | Kit check `update-bot`. |
+| Timeouts | `timeout-minutes` on every job that runs steps (a reusable workflow call inherits the callee's). | [`check-workflows.ts`](scripts/check-workflows.ts) `timeout-minutes`. |
+| Update bot | Renovate, self-hosted and run by CI. Avoid `.github/dependabot.yml`; Dependabot security alerts need no file. | [`check-workflows.ts`](scripts/check-workflows.ts) `update-bot`. |
 | Own actions | `uses: $/path` loads actions/workflows from the repository at the running commit instead of `./path` from the workspace. | `zizmor` `self-repository`. |
 
-Everything else active across `zizmor` and `actionlint`: template injection via `${{ }}` in `run:` scripts, cache poisoning, secrets outside an `environment`, unpinned container images, expression and type errors, unknown keys, runner labels and inputs, and `shellcheck` over every `run:` script. Turned off in [`zizmor.yml`](zizmor.yml) / [`decisions.yaml`](decisions.yaml), each with its reason: `zizmor`'s `anonymous-definition`, `forbidden-uses`, `insecure-url-scheme`, `self-hosted-runner`, `stale-action-refs`, `undocumented-permissions`, and `actionlint`'s `credentials` (owned by `zizmor`'s `hardcoded-container-credentials`) and `pyflakes`.
+Everything else active across `zizmor` and `actionlint`: template injection via `${{ }}` in `run:` scripts, cache poisoning, secrets outside an `environment`, unpinned container images, expression and type errors, unknown keys, runner labels and inputs, and `shellcheck` over every `run:` script. Turned off in [`zizmor.yml`](zizmor.yml), [`actionlint.yaml`](actionlint.yaml) and [`decisions.yaml`](decisions.yaml), each with its reason: `zizmor`'s `anonymous-definition`, `forbidden-uses`, `insecure-url-scheme`, `self-hosted-runner`, `stale-action-refs`, `undocumented-permissions`, and `actionlint`'s `credentials` (owned by `zizmor`'s `hardcoded-container-credentials`) and `pyflakes`.
 
 ## `actionlint` lags GitHub
 
-`actionlint` v1.7.12 (March 2026) does not yet recognize five newer GitHub Actions features: `uses: $/…`, `cache-mode`, `concurrency.queue`, the `ubuntu-26.04` / `ubuntu-26.04-arm` labels, and `job.workflow_ref` with its three siblings. Each is listed under `actionlint-gaps` in [`decisions.yaml`](decisions.yaml). `TestGapsStillApply` runs clean fixtures for each gap and fails as soon as a newer `actionlint` release supports the syntax, ensuring stale gaps are retired on upgrade.
+`actionlint` v1.7.12 (March 2026) does not yet recognize five newer GitHub Actions features: `uses: $/…`, `cache-mode`, `concurrency.queue`, the `ubuntu-26.04` / `ubuntu-26.04-arm` labels, and `job.workflow_ref` with its three siblings. Each is listed under `actionlint-gaps` in [`decisions.yaml`](decisions.yaml), and [`actionlint.yaml`](actionlint.yaml) ignores its message. `TestGapsStillApply` runs clean fixtures for each gap and fails as soon as a newer `actionlint` release supports the syntax, ensuring stale gaps are retired on upgrade.
 
 `zizmor` documents one audit as `dangerous-checkout` and reports it as `unsafe-checkout` (`crates/zizmor/src/audit/dangerous_checkout.rs:33` at v1.33.1). This kit names it as `zizmor` reports it.
 
@@ -68,5 +74,5 @@ Everything else active across `zizmor` and `actionlint`: template injection via 
 
 1. Pin the new release in `tools/tools.tsv` and [`decisions.yaml`](decisions.yaml).
 2. Run `sh kits/github-actions/rules.sh`, then `go test ./kits/github-actions/...`: every new audit or check fails until decided, and every gap closed by the release fails until removed.
-3. Update [`zizmor.yml`](zizmor.yml) if any `zizmor` audit decision or setting changed.
+3. Update [`zizmor.yml`](zizmor.yml) and [`actionlint.yaml`](actionlint.yaml) if a decision, a setting or a gap changed; the tests fail until they match.
 4. Add a flagged and a clean fixture for each newly enabled rule. `KIT_ONLINE=1 go test ./kits/github-actions/...` also runs the online audit fixtures.
