@@ -20,6 +20,7 @@ import {
   normalizeMeaningfulReason,
   overrideReason,
 } from "./reason.ts";
+import { canonicalizeOxlintRuleName } from "./rule-names.ts";
 import { assertNoLegacyKeys, packageFolder, resolveStack } from "./stack.ts";
 import type { ResolvedStack, StackChoices } from "./stack.ts";
 import type {
@@ -117,23 +118,6 @@ const ALL_CATEGORIES_OFF: RuleCategories = {
 const DEFAULT_PLUGIN_SPECIFIER = "coding-kit/plugin";
 const REGEXP_PLUGIN_SPECIFIER = "eslint-plugin-regexp";
 const MIN_REASON_LENGTH = MIN_OVERRIDE_REASON_LENGTH;
-
-/** Plugin prefixes Oxlint 1.98 reads as another plugin's (checked with `oxlint --print-config`). */
-const OXLINT_PLUGIN_ALIASES: Readonly<Record<string, string>> = {
-  "@typescript-eslint": "typescript",
-  "react-hooks": "react",
-  "import-x": "import",
-  "jsx-a11y": "jsx_a11y",
-  "jsx-a11y-x": "jsx_a11y",
-  "@next/next": "nextjs",
-};
-
-function canonicalizeOxlintRuleName(name: string): string {
-  const slash = name.lastIndexOf("/");
-  if (slash === -1) return `eslint/${name}`;
-  const plugin = OXLINT_PLUGIN_ALIASES[name.slice(0, slash)];
-  return plugin === undefined ? name : `${plugin}/${name.slice(slash + 1)}`;
-}
 
 /**
  * The kit rule that `name` set to `value` would change, if any. Oxlint resolves an unprefixed name to whichever

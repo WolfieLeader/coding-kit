@@ -497,11 +497,39 @@ describe("packages", () => {
     for (const key of ["react-hooks/rules-of-hooks", "rules-of-hooks", "react/rules-of-hooks"]) {
       expect(() => defineCodingKitConfig({ ...react, rules: { [key]: "off" } }), key).toThrow(/which the kit sets/);
     }
-    for (const key of ["import-x/no-cycle", "no-cycle"]) {
-      expect(() => defineCodingKitConfig({ runtime: ["node"], style: "plain", rules: { [key]: "off" } }), key).toThrow(
+    for (const key of [
+      "import-x/no-cycle",
+      "no-cycle",
+      "eslint-plugin-import/no-cycle",
+      "eslint-plugin-react-hooks/rules-of-hooks",
+      "typescript-eslint/no-explicit-any",
+      "@typescript-eslint/eslint-plugin/no-explicit-any",
+      "eslint-plugin-eslint/no-debugger",
+      "@typescript-eslint/no-restricted-imports",
+      "typescript/no-restricted-imports",
+      "eslint-plugin-eslint/no-restricted-imports",
+    ]) {
+      const config = { runtime: ["node"], style: "plain", frontend: "react" } as const;
+      expect(() => defineCodingKitConfig({ ...config, runtime: ["browser"], rules: { [key]: "off" } }), key).toThrow(
         /which the kit sets/,
       );
     }
+    // A restriction rule under another spelling still joins the stack's bans, and still cannot sit beside packages.
+    const reason = "Legacy reports module keeps its own extra bans.";
+    expect(() =>
+      defineCodingKitConfig({
+        runtime: ["node"],
+        style: "plain",
+        packages: { "apps/a": { runtime: ["node"] } },
+        overrides: [
+          override({
+            files: ["apps/a/src/**"],
+            rules: { "typescript/no-restricted-imports": ["error", "pg"] },
+            reason,
+          }),
+        ],
+      }),
+    ).toThrow(/top-level override sets 'eslint\/no-restricted-imports'/);
   });
 
   it("lets a package's own overrides win over the test-file override", () => {
