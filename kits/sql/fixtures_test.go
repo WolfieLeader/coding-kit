@@ -1,6 +1,7 @@
 package sql
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -77,6 +78,35 @@ var finding = regexp.MustCompile(`^migrations/[^:]+:[0-9]+:(?:[0-9]+: [a-z]+:)? 
 func runScript(t *testing.T, postgres string, files map[string]string) []string {
 	t.Helper()
 
+	out, err := execScript(t, postgres, files)
+
+	var rules []string
+
+	for line := range strings.Lines(out) {
+		m := finding.FindStringSubmatch(line)
+		if m == nil {
+			t.Errorf("check-migrations.sh printed a line that is not a finding: %q", line)
+
+			continue
+		}
+
+		rules = append(rules, m[1])
+	}
+
+	if failed := err != nil; failed != (len(rules) > 0) {
+		t.Errorf("check-migrations.sh failed %v with findings %v", failed, rules)
+	}
+
+	slices.Sort(rules)
+
+	return slices.Compact(rules)
+}
+
+// execScript runs scripts/check-migrations.sh on the files in a folder named
+// migrations, with squawk's gcc report and no history check.
+func execScript(t *testing.T, postgres string, files map[string]string) (string, error) {
+	t.Helper()
+
 	script, err := filepath.Abs(filepath.Join("scripts", "check-migrations.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -112,26 +142,7 @@ func runScript(t *testing.T, postgres string, files map[string]string) []string 
 		t.Fatalf("check-migrations.sh: %v", err)
 	}
 
-	var rules []string
-
-	for line := range strings.Lines(string(out)) {
-		m := finding.FindStringSubmatch(line)
-		if m == nil {
-			t.Errorf("check-migrations.sh printed a line that is not a finding: %q", line)
-
-			continue
-		}
-
-		rules = append(rules, m[1])
-	}
-
-	if failed := err != nil; failed != (len(rules) > 0) {
-		t.Errorf("check-migrations.sh failed %v with findings %v", failed, rules)
-	}
-
-	slices.Sort(rules)
-
-	return slices.Compact(rules)
+	return string(out), err
 }
 
 func TestMigrationFixtures(t *testing.T) {
@@ -219,4 +230,176 @@ func TestDrizzleMigrations(t *testing.T) {
 	}
 }
 
+// TestReportLines holds that squawk's findings and the script's own name the
+// same 1-based line, the way editors read file:line:column: squawk v2.75.0's
+// gcc report counts lines and columns from 0.
+func TestReportLines(t *testing.T) {
+	t.Parallel()
+
+	out, _ := execScript(t, "", map[string]string{"001_a.sql": "-- +goose Up\nSET lock_timeout = '1s';\nSET statement_timeout = '5s';\nDROP INDEX a;\nVACUUM FULL a;\n"})
+	for _, want := range []string{"migrations/001_a.sql:4:1: warning: ban-drop-index ", "migrations/001_a.sql:5: table-rewrite: "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+}
+
+// TestViewSecurityInvoker holds that the check reads security_invoker's
+// value as PostgreSQL 18 reads a boolean: any prefix of true, yes, false or
+// no, on, of or off, 1 or 0, in any case and quoted or not (bool.c,
+// parse_bool_with_len).
+func TestViewSecurityInvoker(t *testing.T) {
+	t.Parallel()
+
+	const view = "-- +goose Up\nSET lock_timeout = '1s';\nSET statement_timeout = '5s';\nCREATE VIEW v WITH (security_invoker%s) AS SELECT 1;\n"
+
+	for _, value := range []string{"", " = true", " = 'TRUE'", " = t", " = yes", " = y", " = on", " = 1"} {
+		if got := runScript(t, "", map[string]string{"001_v.sql": fmt.Sprintf(view, value)}); len(got) > 0 {
+			t.Errorf("security_invoker%s broke %v, want none", value, got)
+		}
+	}
+
+	for _, value := range []string{" = false", " = 'False'", " = f", " = fal", " = no", " = n", " = off", " = of", " = 0"} {
+		got := runScript(t, "", map[string]string{"001_v.sql": fmt.Sprintf(view, value)})
+		if !slices.Equal(got, []string{"view-security-invoker"}) {
+			t.Errorf("security_invoker%s broke %v, want view-security-invoker", value, got)
+		}
+	}
+}
+
 var migrationChecks = []string{"squawk-ignore", "no-down", "transaction", "no-transaction", "table-rewrite", "postgres-19", "set-expression", "view-security-invoker"}
+
+// TestMigrationHistory runs the script the way CI runs it: in a repository
+// whose origin/main holds the merged migrations, with the history check on.
+func TestMigrationHistory(t *testing.T) {
+	t.Parallel()
+
+	script, err := filepath.Abs(filepath.Join("scripts", "check-migrations.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	table := "-- +goose Up\nSET lock_timeout = '1s';\nSET statement_timeout = '5s';\nCREATE TABLE %s (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY);\n"
+
+	for _, tt := range []struct {
+		name   string
+		change func(t *testing.T, root string)
+		cwd    string
+		arg    string
+		base   string
+		want   string // a line of the output when the script fails, "" when it passes
+	}{
+		{name: "unchanged"},
+		{name: "edited", change: write("svc/migrations/9_b.sql", fmt.Sprintf(table, "edited")), want: "svc/migrations/9_b.sql: modified"},
+		{name: "removed", change: remove("svc/migrations/9_b.sql"), want: "svc/migrations/9_b.sql: removed"},
+		{name: "newer version", change: write("svc/migrations/10_c.sql", fmt.Sprintf(table, "c"))},
+		{name: "older version", change: write("svc/migrations/7_a.sql", fmt.Sprintf(table, "a")), want: "svc/migrations/7_a.sql: sorts before or equal to svc/migrations/9_b.sql"},
+		{name: "edited, from the service folder", change: write("svc/migrations/9_b.sql", fmt.Sprintf(table, "edited")), cwd: "svc", arg: "migrations", want: "svc/migrations/9_b.sql: modified"},
+		{name: "no merge base", base: "orphan", want: "HEAD shares no history with orphan"},
+		{name: "absolute folder", arg: "/svc/migrations"},
+		{name: "linked folder", change: link("svc/linked", "migrations", "svc/migrations/10_v.sql", "-- +goose Up\nVACUUM b;\n"), arg: "svc/linked", want: "this statement cannot run in a transaction"},
+		{name: "no migrations", change: mkdir("svc/empty"), arg: "svc/empty", want: "no .sql files under svc/empty"},
+	} {
+		root := historyRepo(t, fmt.Sprintf(table, "a"), fmt.Sprintf(table, "b"))
+		if tt.change != nil {
+			tt.change(t, root)
+		}
+
+		arg := cmp.Or(tt.arg, "svc/migrations")
+		if strings.HasPrefix(arg, "/") {
+			arg = root + arg
+		}
+
+		cmd := exec.CommandContext(t.Context(), "sh", script, arg)
+		cmd.Dir = filepath.Join(root, tt.cwd)
+		cmd.Env = append(os.Environ(), "BASE_REF="+cmp.Or(tt.base, "origin/main"), "SQUAWK_REPORTER=gcc")
+		out, err := cmd.CombinedOutput()
+
+		if (err != nil) != (tt.want != "") || !strings.Contains(string(out), tt.want) {
+			t.Errorf("%s: got %v, want %q:\n%s", tt.name, err, tt.want, out)
+		}
+	}
+}
+
+// historyRepo makes a repository whose origin/main holds two merged
+// migrations, svc/migrations/8_a.sql and 9_b.sql, and a ref "orphan" to a
+// commit that shares no history with it.
+func historyRepo(t *testing.T, a, b string) string {
+	t.Helper()
+
+	root := t.TempDir()
+	write("svc/migrations/8_a.sql", a)(t, root)
+	write("svc/migrations/9_b.sql", b)(t, root)
+	git(t, root, "init", "-q", "-b", "main")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-q", "-m", "merged")
+	git(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+	orphan := git(t, root, "commit-tree", "HEAD^{tree}", "-m", "orphan")
+	git(t, root, "update-ref", "refs/heads/orphan", orphan)
+
+	return root
+}
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+
+	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com", "GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com")
+
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+
+	return strings.TrimSpace(string(out))
+}
+
+func write(name, content string) func(*testing.T, string) {
+	return func(t *testing.T, root string) {
+		t.Helper()
+
+		file := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func remove(name string) func(*testing.T, string) {
+	return func(t *testing.T, root string) {
+		t.Helper()
+
+		if err := os.Remove(filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func mkdir(name string) func(*testing.T, string) {
+	return func(t *testing.T, root string) {
+		t.Helper()
+
+		if err := os.MkdirAll(filepath.Join(root, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// link adds file and makes name a symbolic link to target, a folder beside it.
+func link(name, target, file, content string) func(*testing.T, string) {
+	return func(t *testing.T, root string) {
+		t.Helper()
+
+		write(file, content)(t, root)
+
+		if err := os.Symlink(target, filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

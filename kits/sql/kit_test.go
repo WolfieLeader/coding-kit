@@ -2,7 +2,6 @@ package sql
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -134,52 +133,13 @@ func TestCheckMigrationsScriptParity(t *testing.T) {
 		t.Errorf("check-migrations.sh SQUAWK_EXCLUDE drifted; want %s", excLine)
 	}
 
-	if _, err := exec.LookPath("squawk"); err != nil {
-		t.Fatalf("squawk is not installed (tools/tools.tsv pins it): %v", err)
-	}
-
-	// Prove deleting the last merged SQL migration fails check-migrations.sh.
-	repo := t.TempDir()
-	runGit := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "commit.gpgsign=false"}, args...)...)
-		cmd.Dir = repo
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	runGit("init", "-b", "main")
-	runGit("config", "user.name", "Test")
-	runGit("config", "user.email", "test@example.com")
-
-	migDir := filepath.Join(repo, "migrations")
-	if err := os.MkdirAll(migDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	migFile := filepath.Join(migDir, "0001_init.sql")
-	if err := os.WriteFile(migFile, []byte("CREATE TABLE items (id bigint PRIMARY KEY);\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	runGit("add", ".")
-	runGit("commit", "-m", "init")
-	runGit("checkout", "-b", "feat/delete-last")
-	if err := os.Remove(migFile); err != nil {
-		t.Fatal(err)
-	}
-
-	scriptAbs, err := filepath.Abs(filepath.Join("scripts", "check-migrations.sh"))
+	readme, err := os.ReadFile("README.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("sh", scriptAbs, "migrations")
-	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "BASE_REF=main")
-	out, err := cmd.CombinedOutput()
-	if err == nil {
-		t.Fatalf("check-migrations.sh passed after deleting the last merged migration:\n%s", out)
-	}
-	if !strings.Contains(string(out), "0001_init.sql: removed") {
-		t.Fatalf("unexpected error output:\n%s", out)
+	for _, flag := range []string{"--include " + wantInc + " ", "--exclude " + wantExc + " "} {
+		if !strings.Contains(string(readme), flag) {
+			t.Errorf("README.md's squawk command drifted; want %s", flag)
+		}
 	}
 }

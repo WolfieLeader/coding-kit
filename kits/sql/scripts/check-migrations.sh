@@ -23,7 +23,7 @@
 #
 # Environment variables:
 #   PG_VERSION          oldest PostgreSQL the migrations run on (default: 18.0)
-#   SQUAWK_REPORTER     squawk's report: tty (default), gcc, json or gitlab
+#   SQUAWK_REPORTER     squawk's report: tty (default) or gcc, one line a finding
 #   BASE_REF            Git ref for immutability check (default: origin/main)
 #   SKIP_HISTORY_CHECK  Set to 1 to skip the git immutability check
 set -eu
@@ -81,7 +81,13 @@ for dir in "$@"; do
 		echo "error: migration directory not found: $clean_dir" >&2
 		exit 1
 	fi
-	find "$clean_dir" -type f -name '*.sql' | sed 's|^\./||' >>"$all_files"
+	# -H follows a folder that is a symbolic link.
+	found=$(find -H "$clean_dir" -type f -name '*.sql' | sed 's|^\./||')
+	if [ -z "$found" ]; then
+		echo "error: no .sql files under $clean_dir" >&2
+		exit 1
+	fi
+	printf '%s\n' "$found" >>"$all_files"
 done
 
 sort -u "$all_files" -o "$all_files"
@@ -165,7 +171,8 @@ statements() {
 		token[1] == "EXPRESSION_KW" && previous == "SET_KW" { setexpression = 1 }
 		kind == "CREATE_VIEW" && !after {
 			# The options before the view query decide: security_invoker
-			# alone, or with any value but false, off or 0.
+			# alone, or with any value PostgreSQL does not read as false: a
+			# prefix of false or no, of or off, or 0 (bool.c).
 			value = tolower($2)
 			gsub(/[^a-z0-9_]/, "", value)
 			if (token[1] == "AS_KW") {
@@ -175,7 +182,7 @@ statements() {
 				watch = 1
 			} else if (watch && token[1] != "EQ") {
 				watch = 0
-				if (value == "false" || value == "off" || value == "0") invoker = "off"
+				if (value ~ /^(f(a(l(se?)?)?)?|no?|off?|0)$/) invoker = "off"
 			}
 		}
 		{ previous = token[1] }
@@ -194,58 +201,70 @@ finding() {
 	failed=1
 }
 
-if [ -s "$all_files" ]; then
-	while IFS= read -r file; do
-		ignore=$(awk '/squawk-ignore/ { print NR; exit }' "$file")
-		if [ -n "$ignore" ]; then
-			finding "$file" "$ignore" squawk-ignore "$squawk_ignore"
-		fi
-		marks=$(annotations "$file")
-		notx=${marks% *}
-		down=${marks#* }
-		drizzle=0
-		case $file in */migration.sql)
-			# Drizzle's migrator reads no goose annotation.
-			drizzle=1
-			notx=0
-			;;
-		esac
-		if [ "$down" -gt 0 ]; then
-			finding "$file" "$down" no-down "$no_down"
-		fi
+while IFS= read -r file; do
+	ignore=$(awk '/squawk-ignore/ { print NR; exit }' "$file")
+	if [ -n "$ignore" ]; then
+		finding "$file" "$ignore" squawk-ignore "$squawk_ignore"
+	fi
+	marks=$(annotations "$file")
+	notx=${marks% *}
+	down=${marks#* }
+	drizzle=0
+	case $file in */migration.sql)
+		# Drizzle's migrator reads no goose annotation.
+		drizzle=1
+		notx=0
+		;;
+	esac
+	if [ "$down" -gt 0 ]; then
+		finding "$file" "$down" no-down "$no_down"
+	fi
 
-		squawk --pg-version "$PG_VERSION" --debug parse "./$file" >"$work/parse"
-		own=$(statements "$file" "$notx" "$down" "$drizzle")
-		if [ -n "$own" ]; then
-			printf '%s\n' "$own"
-			failed=1
-		fi
+	# ./ keeps a name that starts with - from reading as an option.
+	case $file in
+	/*) path=$file ;;
+	*) path=./$file ;;
+	esac
+	squawk --pg-version "$PG_VERSION" --debug parse "$path" >"$work/parse"
+	own=$(statements "$file" "$notx" "$down" "$drizzle")
+	if [ -n "$own" ]; then
+		printf '%s\n' "$own"
+		failed=1
+	fi
 
-		tx=--assume-in-transaction
-		exclude=$SQUAWK_EXCLUDE
-		if [ "$drizzle" -eq 1 ]; then
-			exclude="$exclude,require-concurrent-index-creation,require-concurrent-index-deletion,require-concurrent-partition-detach,require-concurrent-reindex"
+	tx=--assume-in-transaction
+	exclude=$SQUAWK_EXCLUDE
+	if [ "$drizzle" -eq 1 ]; then
+		exclude="$exclude,require-concurrent-index-creation,require-concurrent-index-deletion,require-concurrent-partition-detach,require-concurrent-reindex"
+	fi
+	if [ "$notx" -gt 0 ]; then
+		tx=--no-assume-in-transaction
+		# A concurrent build runs with no timeout, which the file sets to 0:
+		# one that stops it part way leaves an INVALID index behind.
+		if grep '^ *CONCURRENTLY_KW@' "$work/parse" >/dev/null; then
+			exclude="$exclude,require-lock-timeout,require-statement-timeout"
 		fi
-		if [ "$notx" -gt 0 ]; then
-			tx=--no-assume-in-transaction
-			# A concurrent build runs with no timeout, which the file sets to 0:
-			# one that stops it part way leaves an INVALID index behind.
-			if grep '^ *CONCURRENTLY_KW@' "$work/parse" >/dev/null; then
-				exclude="$exclude,require-lock-timeout,require-statement-timeout"
-			fi
-		fi
-		if ! squawk \
-			--config /dev/null \
-			--pg-version "$PG_VERSION" \
-			--reporter "$SQUAWK_REPORTER" \
-			"$tx" \
-			--include "$SQUAWK_INCLUDE" \
-			--exclude "$exclude" \
-			"./$file"; then
-			failed=1
-		fi
-	done <"$all_files"
-fi
+	fi
+	report=$(squawk \
+		--config /dev/null \
+		--pg-version "$PG_VERSION" \
+		--reporter "$SQUAWK_REPORTER" \
+		"$tx" \
+		--include "$SQUAWK_INCLUDE" \
+		--exclude "$exclude" \
+		"$path") || failed=1
+	if [ "$SQUAWK_REPORTER" = gcc ]; then
+		# squawk v2.75.0's gcc report counts lines and columns from 0; editors
+		# and this script's own findings count from 1.
+		report=$(printf '%s\n' "$report" | awk 'match($0, /:[0-9]+:[0-9]+: /) {
+			split(substr($0, RSTART + 1, RLENGTH - 3), at, ":")
+			$0 = substr($0, 1, RSTART) (at[1] + 1) ":" (at[2] + 1) substr($0, RSTART + RLENGTH - 2)
+		} { print }')
+	fi
+	if [ -n "$report" ]; then
+		printf '%s\n' "$report"
+	fi
+done <"$all_files"
 
 # goose reads a version from the number before the first underscore of a file
 # name, so 001_a.sql and 1_b.sql share version 1, and it refuses such a folder.
@@ -267,18 +286,26 @@ while IFS= read -r file; do
 	finding "$file" 1 migration-version "$migration_version"
 done <"$work/versions"
 
-# Return "<group>\t<order_key>" for a migration path.
-# Drizzle stores migrations as <dir>/<timestamp>_<name>/migration.sql, so the
-# ordering key is the parent folder name; goose stores <dir>/<version>_<name>.sql.
-migration_key() {
-	p="$1"
-	base=$(basename "$p")
-	parent=$(dirname "$p")
-	if [ "$base" = "migration.sql" ]; then
-		printf '%s\t%s\n' "$(dirname "$parent")" "$(basename "$parent")"
-	else
-		printf '%s\t%s\n' "$parent" "$base"
-	fi
+# repo_path prints a file's path from the repository root, whatever path
+# names it: relative, absolute or through a linked folder.
+repo_path() {
+	(cd "$(dirname "$1")" && printf '%s%s\n' "$(git rev-parse --show-prefix)" "$(basename "$1")")
+}
+
+# order prints a migration's folder and its version, the number before the
+# first underscore of its name: goose's file (<version>_<name>.sql) or
+# Drizzle's folder (<timestamp>_<name>/migration.sql).
+order() {
+	awk -F '\t' '{
+		path = $1
+		if (path ~ /\/migration\.sql$/) sub(/\/migration\.sql$/, "", path)
+		name = path
+		sub(/.*\//, "", name)
+		folder = substr(path, 1, length(path) - length(name))
+		version = name
+		sub(/_.*/, "", version)
+		print folder "\t" (version + 0) "\t" $1
+	}'
 }
 
 check_history() {
@@ -297,69 +324,46 @@ check_history() {
 		echo "error: base ref '$BASE_REF' not found; fetch it (git fetch origin main) or set BASE_REF" >&2
 		return 1
 	fi
+	if ! merge_base=$(git merge-base HEAD "$BASE_REF"); then
+		echo "error: HEAD shares no history with $BASE_REF; fetch the full history (fetch-depth: 0) or set BASE_REF" >&2
+		return 1
+	fi
+	top=$(git rev-parse --show-toplevel)
 
-	merge_base=$(git merge-base HEAD "$BASE_REF")
-	base_list="$work/base_migrations.tsv"
-	: >"$base_list"
-
+	# The current migrations and the merged ones, by their path from the root.
+	while IFS= read -r file; do
+		repo_path "$file"
+	done <"$all_files" | sort -u >"$work/current"
+	: >"$work/merged"
 	for dir in "$@"; do
-		clean_dir=$(printf '%s\n' "$dir" | sed 's|^\./||; s|/*$||')
-		git -c core.quotePath=false ls-tree -r --full-tree "$merge_base" -- "$clean_dir" |
-			awk -F '\t' '$1 ~ / blob / && $2 ~ /\.sql$/ {
-				split($1, meta, " ")
-				print meta[3] "\t" $2
-			}' >>"$base_list"
+		prefix=$(cd "$dir" && git rev-parse --show-prefix)
+		git -c core.quotePath=false ls-tree -r --full-tree "$merge_base" -- "$prefix" |
+			awk -F '\t' '$1 ~ / blob / && $2 ~ /\.sql$/ { split($1, meta, " "); print $2 "\t" meta[3] }' >>"$work/merged"
 	done
+	sort -u "$work/merged" -o "$work/merged"
 
-	sort -u -k2,2 "$base_list" -o "$base_list"
-	[ -s "$base_list" ] || return 0
-
-	# Track the latest merged migration key per directory group.
-	latest_keys="$work/latest_keys.tsv"
-	: >"$latest_keys"
-
-	while IFS='	' read -r base_hash base_path; do
-		if [ ! -f "$base_path" ]; then
-			echo "$base_path: removed, but $BASE_REF already has it; add a new forward migration instead" >&2
+	while IFS='	' read -r merged hash; do
+		if [ ! -f "$top/$merged" ]; then
+			echo "$merged: removed, but $BASE_REF already has it; add a new forward migration instead" >&2
 			failed=1
-		else
-			cur_hash=$(git hash-object "$base_path")
-			if [ "$cur_hash" != "$base_hash" ]; then
-				echo "$base_path: modified, but $BASE_REF already has it; put the change in a new migration" >&2
-				failed=1
-			fi
-		fi
-
-		key_line=$(migration_key "$base_path")
-		printf '%s\n' "$key_line" >>"$latest_keys"
-	done <"$base_list"
-
-	max_keys="$work/max_keys.tsv"
-	awk -F '\t' '{
-		if (!($1 in max) || $2 > max[$1]) {
-			max[$1] = $2
-		}
-	} END {
-		for (g in max) {
-			print g "\t" max[g]
-		}
-	}' "$latest_keys" >"$max_keys"
-
-	while IFS= read -r cur_path; do
-		# Skip files that already existed in the base ref.
-		if awk -F '\t' -v p="$cur_path" '$2 == p { found = 1; exit } END { exit !found }' "$base_list"; then
-			continue
-		fi
-
-		key_line=$(migration_key "$cur_path")
-		group=$(printf '%s\n' "$key_line" | cut -f1)
-		key=$(printf '%s\n' "$key_line" | cut -f2)
-		last=$(awk -F '\t' -v g="$group" '$1 == g { print $2; exit }' "$max_keys")
-		if [ -n "$last" ] && [ "$(printf '%s\n%s\n' "$key" "$last" | LC_ALL=C sort | head -n 1)" = "$key" ]; then
-			echo "$cur_path: sorts before or equal to '$last', the latest migration on $BASE_REF; rename with a newer timestamp" >&2
+		elif [ "$(git hash-object "$top/$merged")" != "$hash" ]; then
+			echo "$merged: modified, but $BASE_REF already has it; put the change in a new migration" >&2
 			failed=1
 		fi
-	done <"$all_files"
+	done <"$work/merged"
+
+	# A new migration must come after every merged one in its folder: goose
+	# refuses one older than the database's newest (up.go), and Drizzle's
+	# migrator runs it after the newer ones, an order a fresh database never
+	# sees (migrator.utils.js, getMigrationsToRun).
+	cut -f1 "$work/merged" | order >"$work/merged_order"
+	cut -f1 "$work/merged" | sort | comm -13 - "$work/current" | order |
+		awk -F '\t' -v base="$BASE_REF" 'NR == FNR { if (!($1 in last) || $2 > last[$1]) { last[$1] = $2; name[$1] = $3 } next }
+			($1 in last) && $2 <= last[$1] {
+				printf "%s: sorts before or equal to %s, the latest migration on %s; give it a newer version\n", $3, name[$1], base
+				bad = 1
+			}
+			END { exit bad }' "$work/merged_order" - >&2 || failed=1
 }
 
 if ! check_history "$@"; then
