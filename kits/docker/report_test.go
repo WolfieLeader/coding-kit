@@ -227,8 +227,9 @@ func TestBuildKitSetting(t *testing.T) {
 
 // dockerCases are Dockerfiles that pull nothing, for step 2 of the quick start
 // with the running Docker. They prove what the in-process run cannot:
-// CopyIgnoredFile needs the build context's .dockerignore, and Docker fails on
-// a blank base name with InvalidDefaultArgInFrom skipped.
+// CopyIgnoredFile needs the build context's .dockerignore (and BuildKit
+// v0.27.0 or later), and Docker fails on a blank base name with
+// InvalidDefaultArgInFrom skipped.
 var dockerCases = []struct {
 	name    string
 	files   map[string]string

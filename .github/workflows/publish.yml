@@ -50,6 +50,9 @@ jobs:
         run: |
           PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Use the BuildKit release the Docker kit decides for
+        # CopyIgnoredFile reports from BuildKit v0.27.0 on; the runner's Docker may ship an older one.
+        run: docker buildx create --use --driver docker-container --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       - name: Verify tag matches package version and has changelog notes
         run: node scripts/release-notes.ts "$GITHUB_REF_NAME" > /dev/null
       - name: Install workspace packages
