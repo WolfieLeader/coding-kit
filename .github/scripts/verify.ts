@@ -131,28 +131,22 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
 
   const steps: Step[] = [];
 
-  // Always run secret scan on branch history (or full HEAD history); `--log-opts=HEAD` avoids
-  // failing on unrelated local checkpoint refs outside HEAD.
-  steps.push(
-    runFull
-      ? {
-          name: "gitleaks",
-          program: "gitleaks",
-          args: ["git", "--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow", "--log-opts=HEAD"],
-        }
-      : {
-          name: "gitleaks",
-          program: "gitleaks",
-          args: [
-            "git",
-            "--no-banner",
-            "--no-color",
-            "--redact",
-            "--ignore-gitleaks-allow",
-            `--log-opts=${process.env["VERIFY_BASE"] ?? "origin/main"}..HEAD`,
-          ],
-        },
-  );
+  // Always scan the branch's commits for secrets (HEAD's whole history on a full run); `--revision`
+  // keeps out unrelated local refs. Allow comments are off, so only .betterleaks.toml can wave a finding.
+  steps.push({
+    name: "betterleaks",
+    program: "betterleaks",
+    args: [
+      "git",
+      "--no-banner",
+      "--no-color",
+      "--redact",
+      "--no-allow-signatures",
+      "--config",
+      ".betterleaks.toml",
+      `--revision=${runFull ? "HEAD" : `${process.env["VERIFY_BASE"] ?? "origin/main"}..HEAD`}`,
+    ],
+  });
 
   // A link breaks when the file or heading it points to moves or goes, in a Markdown file the diff
   // never touched, so every run checks every Markdown file's links (offline, about 150 ms).
@@ -230,6 +224,32 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       name: "unicode safety",
       program: "node",
       args: ["kits/repo/verify/check-unicode.ts"],
+    });
+  }
+
+  // The TypeScript kit's Opengrep taint rules: their cases when they change, and a scan that follows
+  // request input across this repository's files on any JavaScript or TypeScript change. The cases
+  // are planted bugs, so the scan leaves their folder out.
+  const opengrepRules = "kits/typescript/coding-kit/opengrep";
+  if (matches(/^kits\/typescript\/coding-kit\/opengrep\//)) {
+    steps.push({ name: "opengrep rules", program: "opengrep", args: ["test", opengrepRules] });
+  }
+  if (matches(/(?:\.[cm]?[jt]sx?$|^kits\/typescript\/coding-kit\/opengrep\/)/)) {
+    steps.push({
+      name: "opengrep",
+      program: "opengrep",
+      args: [
+        "scan",
+        "--config",
+        opengrepRules,
+        "--enable-interfile",
+        "--no-rewrite-rule-ids",
+        "--error",
+        "--quiet",
+        "--exclude",
+        opengrepRules,
+        ".",
+      ],
     });
   }
 

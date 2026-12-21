@@ -13,7 +13,6 @@ import type {
 export const DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS: readonly string[] = [
   "effect/http",
   "effect/observability",
-  // Before an `@` entry: gitleaks reads `"…-api", "<module path>"` as an API key and its value.
   "effect/http-api",
   "@effect/platform-node",
   "@effect/platform-bun",

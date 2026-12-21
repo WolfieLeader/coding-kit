@@ -20,7 +20,8 @@
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules
 - **One root import** — import every config helper directly from `"coding-kit"`; only `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist as tool-resolved subpaths
 - **100% explicit rule coverage** — completeness-tested against 843 decided Oxlint rules (889 total with deferred framework plugins), 160 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
-- **88 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons (including `Buffer.compare`/`.equals`), dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/legacy-v0/column-type/append-only/clock/schema-export traps, raw SQL sinks, weak crypto, insecure cookies, sensitive output leaks (including raw URLs in logs), homoglyph identifiers, unconditional self-recursion, boolean sort comparators, identical branches, Zod 4.6 `.validate()` (classic + `zod/mini`) & schema naming, Hono v5 security/adapters, Effect HTTP server and Effect UI security (credentialed CORS to any origin, per-request web handlers, Bun idle timeout, raw HTML, unredacted secrets in UI state), WebSocket upgrades without an `Origin` check, uncapped or unpinged `ws` servers and Durable Object socket state lost to hibernation, Astro middleware that authorizes by URL path and `astro.config` CSRF or host checks turned off, Effect v4 stale-v3 APIs, TanStack Start/Router/Query footguns, Next.js Server Actions trusting typed input, route answers swallowed by `catch`, request APIs in `"use cache"`, response-header forwarding and unsafe `next.config` literals, secrets under public env prefixes, React leaked-zero renders, `<img>` CLS dimensions, E2E mocked-API traps, additive import boundaries (`domainPurity`/`coreOnlyImports`/`boundaries`), opt-in CRLF-safe readable spacing, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib/stream decompression, deep-module boundaries, Tailwind design-system rules, and more
+- **89 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons (including `Buffer.compare`/`.equals`), dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/legacy-v0/column-type/append-only/clock/schema-export traps, raw SQL sinks, DOM HTML sinks (`innerHTML`, `insertAdjacentHTML`, `document.write`) fed a dynamic string, weak crypto, insecure cookies, sensitive output leaks (including raw URLs in logs), homoglyph identifiers, unconditional self-recursion, boolean sort comparators, identical branches, Zod 4.6 `.validate()` (classic + `zod/mini`) & schema naming, Hono v5 security/adapters, Effect HTTP server and Effect UI security (credentialed CORS to any origin, per-request web handlers, Bun idle timeout, raw HTML, unredacted secrets in UI state), WebSocket upgrades without an `Origin` check, uncapped or unpinged `ws` servers and Durable Object socket state lost to hibernation, Astro middleware that authorizes by URL path and `astro.config` CSRF or host checks turned off, Effect v4 stale-v3 APIs, TanStack Start/Router/Query footguns, Next.js Server Actions trusting typed input, route answers swallowed by `catch`, request APIs in `"use cache"`, response-header forwarding and unsafe `next.config` literals, secrets under public env prefixes, React leaked-zero renders, `<img>` CLS dimensions, E2E mocked-API traps, additive import boundaries (`domainPurity`/`coreOnlyImports`/`boundaries`), opt-in CRLF-safe readable spacing, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib/stream decompression, deep-module boundaries, Tailwind design-system rules, and more
+- **2 Opengrep taint rules** — follow request input across functions and files to an outbound request's host (SSRF) or a `node:fs` path (path traversal), which a rule that reads one file cannot see
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })` and `ignorePatterns: [{ files, reason }]`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
 - **One stack, named keys** — say where code runs (`runtime`), how it is written (`style: "plain" | "effect"`), and what it uses (`frontend`, `framework`, `server`, `schema`); the kit bans every second way. A monorepo lists its `packages` by folder in one root config
 - **Prebuilt zod parsers and Effect decoders** — `coding-kit zod-prebuild` and `coding-kit effect-prebuild` write compiled validators to a source file at build time, so they run without `new Function` on Cloudflare Workers and fast in `bun compile` executables
@@ -188,7 +189,7 @@ A Next.js app runs on the server and in the browser, so it takes both runtimes: 
 
 Deep imports count: `effect/Schema` is banned wherever `Schema` from `"effect"` is.
 
-Beyond the bans, each server and frontend brings its own security rule: `hono-security-and-rpc` for Hono, `effect-server-security` for Effect's HTTP server (CORS credentials, per-request web handlers, Bun idle timeout) and `effect-ui-security` for Effect UI (raw HTML, inline event attributes, unredacted secrets in server-rendered state). Every server runtime also gets `websocket-server-security` for WebSocket upgrades on `ws`, Bun, Hono and Workers. A full Effect stack, `effect-ui` in the browser and `effect-server` behind it, gets both, as in the monorepo below.
+Beyond the bans, each server and frontend brings its own security rule: `hono-security-and-rpc` for Hono, `effect-server-security` for Effect's HTTP server (CORS credentials, per-request web handlers, Bun idle timeout) and `effect-ui-security` for Effect UI (raw HTML, inline event attributes, unredacted secrets in server-rendered state). Every server runtime also gets `websocket-server-security` for WebSocket upgrades on `ws`, Bun, Hono and Workers. Every browser package, and every Astro page's `<script>`, gets `no-raw-html-sinks` for `innerHTML`, `insertAdjacentHTML`, `document.write` and the other DOM APIs that parse a dynamic string as HTML. A full Effect stack, `effect-ui` in the browser and `effect-server` behind it, gets both, as in the monorepo below.
 
 Effect UI is a frontend library, in public preview, that also renders on the server: `HtmlServerVite.plugin` renders pages in `vite dev`, prerenders static routes and can emit a production web handler on `HttpRouter`. A package that serves those pages runs in both places, so it takes both keys:
 
@@ -229,7 +230,7 @@ const plugin = effectPluginConfig(stack);
 
 ## Custom Oxlint Rules 🛡️
 
-88 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (73 default/scoped + 15 opt-in/helper-driven listed in `OPT_IN_KIT_RULES`):
+89 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (74 default/scoped + 15 opt-in/helper-driven listed in `OPT_IN_KIT_RULES`):
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
@@ -278,6 +279,7 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/no-static-element-id` | React (prod) | Refuse fixed JSX `id="..."` props; use React `useId()` |
 | `coding-kit/no-pending-disabled` | React (prod) | Refuse binding JSX `disabled` to pending/loading state (preserves keyboard focus) |
 | `coding-kit/no-dynamic-member-write` | Browser / React (prod) | Refuse computed `obj[key] = val` assignments outside allowlisted DOM modules |
+| `coding-kit/no-raw-html-sinks` | Browser / React / Effect UI / Astro (prod) | Refuse a dynamic string in a DOM API that parses HTML: `innerHTML`, `outerHTML` and `srcdoc` (also through `setAttribute`), `insertAdjacentHTML`, `document.write`/`writeln`, `createContextualFragment`, `setHTMLUnsafe` and `parseHTMLUnsafe`. Static strings, `textContent` and the Sanitizer API's `setHTML` pass; the one module that renders HTML through DOMPurify lifts it with `override()`, as with `react/no-danger` |
 | `coding-kit/no-confusable-identifiers` | Always | Refuse mixed-script Latin/Cyrillic/Greek homoglyph identifiers |
 | `coding-kit/no-unconditional-self-recursion` | Always | Refuse functions whose unconditional entry path calls itself with no base case |
 | `coding-kit/no-weak-crypto` | Always | Refuse MD5/SHA-1 hashes (including `Bun.CryptoHasher`, `Bun.MD5`, `Bun.SHA1`), ECB/DES/RC4 ciphers, `createCipher`, static/zero IVs, RSA and DSA keys under 2048 bits, and `minVersion` `TLSv1` or `TLSv1.1` |
@@ -338,6 +340,23 @@ export default defineCodingKitConfig({
   ],
 });
 ```
+
+## Opengrep Taint Rules 🔍
+
+The Oxlint rules read one file at a time. `opengrep/request-input.yaml` holds two [Opengrep](https://github.com/opengrep/opengrep) taint rules that follow request input through functions and files to the call that misuses it. Request input is Hono's `c.req`, what an Effect `HttpApi` handler receives, a TanStack Start server function's `data`, and a `req` or `request`: a web `Request` (Next.js, Astro, Workers, Bun) or `node:http`'s `req.url`.
+
+| Rule | Reports | Passes |
+| --- | --- | --- |
+| `coding-kit.ssrf` | The input decides where `fetch`, `WebSocket`, `EventSource` or Effect's `HttpClient` connects | A written-out origin or first path segment, `encodeURIComponent`, a check of `url.hostname`, or a helper named like `safeUrl` |
+| `coding-kit.path-traversal` | The input reaches a `node:fs` path, `Bun.file` or `Bun.write` | `path.basename`, a `p.startsWith(root)` check, or a helper named like `resolveInside` |
+
+Install Opengrep with the kit's [pinned installers](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/tools/README.md), then scan:
+
+```sh
+opengrep scan --config node_modules/coding-kit/opengrep --enable-interfile --no-rewrite-rule-ids --error .
+```
+
+Opengrep skips `test/` and `tests/` folders unless a `.semgrepignore` says otherwise. A false positive takes `// nosemgrep: coding-kit.ssrf -- reason` at the end of its line. The repository template's [`verify.ts`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/verify/verify.ts) runs these rules on changed files, and across the whole repository with `--full`; the [`security.yml`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/github-actions/templates/security.yml) workflow template runs them in CI.
 
 ## Companion Configs 📖
 
@@ -480,7 +499,7 @@ const decodeUser = Schema.decodeUnknownSync(User);
 | Copy | What it does |
 | --- | --- |
 | [`kits/docker/templates/bun.Dockerfile`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/docker/templates/bun.Dockerfile) | Installs with pnpm, builds the executable with the flag, and ships it alone on distroless `cc` as user `65532` |
-| [`kits/github-actions/templates/image.yml`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/github-actions/templates/image.yml) | Builds the image, starts it read-only with no Linux capabilities, and waits for its health route |
+| [`kits/github-actions/templates/image.yml`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/github-actions/templates/image.yml) | Builds the image, fails on vulnerabilities its distribution has fixed, starts it read-only with no Linux capabilities, waits for its health route, and fuzzes its OpenAPI operations; on `main` it pushes the image and signs its build provenance |
 
 For a CPU-bound Effect program, also measure `bun compile --no-aot`: on Bun 1.5.0, Effect programs ran 1.3x to 2x slower compiled ahead of time.
 

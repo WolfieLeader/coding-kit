@@ -75,7 +75,7 @@ The engine's own `validate` (quick start step 4) fails on errors and warnings. I
 
 ## Security coverage
 
-What holds today: `secret-variables`, `state-in-git`, `state-locking`, and `inline-suppression` above, plus `gitleaks` for secret scanning. The pinned TFLint rulesets validate provider inputs and catch a few high-signal security issues:
+What holds today: `secret-variables`, `state-in-git`, `state-locking`, and `inline-suppression` above, plus `betterleaks` for secret scanning. The pinned TFLint rulesets validate provider inputs and catch a few high-signal security issues:
 
 | Rule | What it stops |
 | --- | --- |

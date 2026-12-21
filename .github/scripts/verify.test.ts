@@ -9,7 +9,7 @@ const root = resolve(import.meta.dirname, "..", "..");
 const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
 
 // Steps every run gets, whatever changed.
-const always = new Set(["gitleaks", "lychee", "unicode safety"]);
+const always = new Set(["betterleaks", "lychee", "unicode safety"]);
 
 // Files that only the checks every run gets read, or that no check reads:
 // agent harness settings, issue forms, the exported rulesets and the banner.
@@ -21,8 +21,8 @@ const unchecked = new Set([
   ".github/ISSUE_TEMPLATE/rule-gap.yml",
   ".github/rulesets/main.json",
   ".github/rulesets/release-tags.json",
+  ".betterleaks.toml",
   ".gitignore",
-  ".gitleaksignore",
   ".mcp.json",
   "LICENSE",
   ".github/assets/coding-kit-banner.svg",
