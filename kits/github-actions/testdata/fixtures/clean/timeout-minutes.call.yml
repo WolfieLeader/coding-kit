@@ -1,0 +1,16 @@
+name: Check
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  call:
+    permissions:
+      contents: read
+    uses: example/workflows/.github/workflows/build.yml@3d3c42e5aac5ba805825da76410c181273ba90b1 # v1.0.0

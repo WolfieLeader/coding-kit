@@ -1,6 +1,7 @@
-// Package githubactions is the GitHub Actions kit: every zizmor audit and
-// every actionlint check decided, the settings the two tools get, the kit's
-// own checks of workflows, and a project's exceptions.
+// Package githubactions holds the GitHub Actions kit's decisions: every
+// zizmor audit, every actionlint check and every check of
+// scripts/check-workflows.ts, each on or off with its reason. The tests run
+// the pinned tools and the script over the fixtures the way a project does.
 package githubactions
 
 import (
@@ -18,9 +19,7 @@ import (
 //go:embed decisions.yaml
 var decisionsFile []byte
 
-// The personas of zizmor, from the most cautious to the least. A finding
-// carries the persona that shows it; the kit keeps a finding of an audit when
-// that persona is no further down this list than the audit's decision.
+// The personas of zizmor, from the most cautious to the least.
 var personas = []string{"regular", "pedantic", "auditor"}
 
 // Rule is one decided audit or check.
@@ -82,7 +81,7 @@ func (k *Kit) validate() error {
 		zizmor bool
 	}{{"zizmor audit", k.Audits, true}, {"actionlint check", k.Checks, false}, {"kit check", k.Own, false}} {
 		for _, r := range group.rules {
-			// One namespace: an exception names a rule by its name alone.
+			// One namespace: a fixture names a rule by its name alone.
 			if seen[r.Name] {
 				problems = append(problems, fmt.Errorf("%s %q is decided twice, or shares its name with another tool's", group.what, r.Name))
 			}
@@ -139,91 +138,4 @@ func (r Rule) problems(what string, zizmor bool) []error {
 	}
 
 	return problems
-}
-
-// rule finds a decided rule by its name.
-func (k *Kit) rule(name string) (Rule, bool) {
-	for _, rules := range [][]Rule{k.Audits, k.Checks, k.Own} {
-		if i := slices.IndexFunc(rules, func(r Rule) bool { return r.Name == name }); i >= 0 {
-			return rules[i], true
-		}
-	}
-
-	return Rule{}, false
-}
-
-// ZizmorConfig renders the settings zizmor reads: every audit that is off is
-// disabled, and the settings of the audits that take some are written out.
-func (k *Kit) ZizmorConfig() (string, error) {
-	rules := map[string]any{}
-
-	for _, a := range k.Audits {
-		switch {
-		case !a.On():
-			rules[a.Name] = map[string]any{"disable": true}
-		case k.ZizmorSettings[a.Name] != nil:
-			rules[a.Name] = map[string]any{"config": k.ZizmorSettings[a.Name]}
-		}
-	}
-
-	out, err := yaml.Marshal(map[string]any{"rules": rules})
-	if err != nil {
-		return "", fmt.Errorf("render zizmor's settings: %w", err)
-	}
-
-	return "# Rendered by the GitHub Actions kit from its decisions.yaml.\n" + string(out), nil
-}
-
-// ActionlintConfig renders the settings actionlint reads: the project's
-// self-hosted runner labels, and its configuration variables when it names
-// them. actionlint checks vars.* names only when the list is set.
-func ActionlintConfig(p *Project) (string, error) {
-	config := map[string]any{"self-hosted-runner": map[string]any{"labels": cmpList(p.RunnerLabels)}}
-	if p.ConfigVariables != nil {
-		config["config-variables"] = p.ConfigVariables
-	}
-
-	out, err := yaml.Marshal(config)
-	if err != nil {
-		return "", fmt.Errorf("render actionlint's settings: %w", err)
-	}
-
-	return "# Rendered by the GitHub Actions kit from agentic-kit.yaml.\n" + string(out), nil
-}
-
-func cmpList(list []string) []string {
-	if list == nil {
-		return []string{}
-	}
-
-	return list
-}
-
-// keeps reports whether the kit keeps a zizmor finding of the audit at the
-// persona that showed it.
-func (k *Kit) keeps(audit, persona string, online bool) bool {
-	i := slices.IndexFunc(k.Audits, func(a Rule) bool { return a.Name == audit })
-	if i < 0 {
-		// An audit the kit has not decided: a release the kit does not pin.
-		return true
-	}
-
-	a := k.Audits[i]
-
-	return a.On() && a.Online == online &&
-		slices.Index(personas, strings.ToLower(persona)) <= slices.Index(personas, a.Persona)
-}
-
-// gap reports whether a finding of an actionlint check is one of the kit's
-// gaps.
-func (k *Kit) gap(check, message string) bool {
-	return slices.ContainsFunc(k.Gaps, func(g Gap) bool { return g.Check == check && g.match.MatchString(message) })
-}
-
-// checkOn reports whether an actionlint check is on.
-func (k *Kit) checkOn(name string) bool {
-	i := slices.IndexFunc(k.Checks, func(c Rule) bool { return c.Name == name })
-
-	// A check the kit has not decided is reported: a release the kit does not pin.
-	return i < 0 || k.Checks[i].On()
 }

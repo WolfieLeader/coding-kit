@@ -1,4 +1,4 @@
-# Rendered from kits/github-actions/decisions.yaml (zizmor v1.33.1).
+# The zizmor settings of kits/github-actions/decisions.yaml (zizmor v1.33.1); its tests keep the two equal.
 # Copy to your repository (for example .github/zizmor.yml or zizmor.yml) and run:
 #   zizmor --offline --config zizmor.yml --persona=auditor --no-ignores --strict-collection .github
 # Online audits (requires GH_TOKEN):

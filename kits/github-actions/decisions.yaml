@@ -12,7 +12,8 @@
 #   state     on or off.
 #   persona   zizmor only: the most cautious persona whose findings the kit keeps. regular keeps what
 #             zizmor shows by default; pedantic and auditor add the findings zizmor holds back.
-#   online    zizmor only: the audit asks the GitHub API, so it runs in `kit audit`, not `kit check`.
+#   online    zizmor only: the audit asks the GitHub API, so it runs only without --offline and with a
+#             GitHub token.
 #   why       one sentence of fact.
 #
 # Sources: zizmor's audits are https://github.com/zizmorcore/zizmor/blob/v1.33.1/docs/audits.md and
@@ -35,7 +36,7 @@ zizmor-settings:
   # set 7.
   dependabot-cooldown:
     days: 7
-  # No secret name and no advisory is exempt: a project lifts one finding in agentic-kit.yaml.
+  # No secret name and no advisory is exempt.
   secrets-outside-env:
     allow: []
   known-vulnerable-actions:
@@ -56,7 +57,7 @@ zizmor-audits:
   - name: artipacked
     state: on
     persona: auditor
-    why: "actions/checkout keeps the job's token on disk unless persist-credentials is false, where a later step or an uploaded artifact can read it; the auditor persona also reports an explicit persist-credentials: true, so a job that pushes says so in agentic-kit.yaml with its reason."
+    why: "actions/checkout keeps the job's token on disk unless persist-credentials is false, where a later step or an uploaded artifact can read it; the auditor persona also reports an explicit persist-credentials: true."
   - name: bot-conditions
     state: on
     persona: regular
@@ -146,7 +147,7 @@ zizmor-audits:
   - name: secrets-outside-env
     state: on
     persona: auditor
-    why: "A repository secret reaches any job of any branch a writer pushes, while an environment secret reaches only jobs its protection rules let through; zizmor shows this at the auditor persona alone since 1.24, and a reusable workflow that needs a caller's secrets is an exception in agentic-kit.yaml."
+    why: "A repository secret reaches any job of any branch a writer pushes, while an environment secret reaches only jobs its protection rules let through; zizmor shows this at the auditor persona alone since 1.24."
   - name: self-hosted-runner
     state: off
     why: "A self-hosted runner is a project's choice of infrastructure, not a mistake, and the audit reports every one."
@@ -251,7 +252,7 @@ actionlint-checks:
     why: "pyflakes is not one of the kit's pinned tools, and actionlint runs it only when it is on PATH, so its findings would depend on the machine; the step passes -pyflakes= to turn it off."
   - name: runner-label
     state: on
-    why: "A misspelled or retired runs-on label leaves the job waiting for a runner that never comes; a project names its self-hosted labels in agentic-kit.yaml."
+    why: "A misspelled or retired runs-on label leaves the job waiting for a runner that never comes; a project names its self-hosted labels in its .github/actionlint.yaml."
   - name: shell-name
     state: on
     why: "A shell: GitHub does not know fails the step."
@@ -293,14 +294,14 @@ actionlint-gaps:
     match: 'property "workflow_(ref|sha|repository|file_path)" is not defined in object type \{check_run_id: .*'
     why: "job.workflow_ref, workflow_sha, workflow_repository and workflow_file_path name the workflow file that defines the job (docs.github.com/en/actions/reference/workflows-and-actions/contexts, job context); actionlint issue #705."
 
-# The kit's own checks: what no tool above reports.
+# The kit's own checks: what no tool above reports. scripts/check-workflows.ts runs them.
 kit-checks:
+  - name: pin-parity
+    state: on
+    why: "Two pins of one action, toolchain or image drift apart when an update reaches some workflows and misses others, and zizmor checks each pin alone; a remote action pinned to anything but a full commit hash has no commit to compare, so it is reported too."
   - name: timeout-minutes
     state: on
     why: "A job without timeout-minutes runs for up to 360 minutes when a step hangs, holding a runner and the pull request's status; 36.8% of 6,860 surveyed jobs set one, and no linter above checks it."
   - name: update-bot
     state: on
     why: "The kit's pick for dependency update pull requests is Renovate, self-hosted and run by the project's CI, so a .github/dependabot.yml is a second bot for the same job; Dependabot alerts and security updates need no such file."
-  - name: tool-settings
-    state: on
-    why: "The kit renders actionlint's and zizmor's settings from agentic-kit.yaml and hands them to the tools, so a .github/actionlint.yaml or zizmor.yml in the repository would be a second place for exceptions that nothing reads."

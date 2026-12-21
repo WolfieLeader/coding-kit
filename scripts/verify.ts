@@ -214,9 +214,9 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
         args: ["--offline", "--persona=auditor", "--no-ignores", "--strict-collection", ".github"],
       },
       {
-        name: "workflow pin parity",
+        name: "workflow checks",
         program: "node",
-        args: ["kits/github-actions/scripts/check-pin-parity.ts", ".github"],
+        args: ["kits/github-actions/scripts/check-workflows.ts", ".github"],
       },
     );
   }
