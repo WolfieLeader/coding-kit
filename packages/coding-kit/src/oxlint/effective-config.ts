@@ -83,6 +83,7 @@ const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
   "coding-kit/throw-route-answers",
   "coding-kit/create-route-property-order",
   "coding-kit/require-server-input-validation",
+  "coding-kit/nextjs-security",
   "coding-kit/design-system-footguns",
   "coding-kit/require-image-dimensions",
   "coding-kit/no-public-env-secret",

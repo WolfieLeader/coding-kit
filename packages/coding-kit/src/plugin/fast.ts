@@ -134,6 +134,15 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
     hasAnyOrUnicodeEscape(text, ["createFileRoute", "createRootRoute", "createLazyFileRoute", "createLazyRoute"]),
   "require-server-input-validation": (text) =>
     hasAnyOrUnicodeEscape(text, ["createServerFn", "defineAction", "use server"]),
+  "nextjs-security": (text) =>
+    hasAnyOrUnicodeEscape(text, [
+      "use cache",
+      "NextResponse",
+      "runtime",
+      "allowedOrigins",
+      "exposeTestingApiInProductionBuild",
+      "dangerouslyAllowSVG",
+    ]),
   "no-public-env-secret": (text) => hasAnyOrUnicodeEscape(text, ["PUBLIC_", "VITE_"]),
   "hono-security-and-rpc": (text) => hasAnyOrUnicodeEscape(text, ["hono", "cors", "onError"]),
   "effect-server-security": (text) => hasAnyOrUnicodeEscape(text, ["cors", "toWebHandler", "BunHttpServer"]),

@@ -208,3 +208,174 @@ tsTester.run("no-public-env-secret", getRule("no-public-env-secret"), {
     },
   ],
 });
+
+const HEADERS = 'import { cookies, draftMode, headers } from "next/headers";';
+const SERVER = 'import { connection, NextResponse } from "next/server";';
+const PAGE = "app/products/page.tsx";
+const CONFIG = "next.config.ts";
+
+tsTester.run("nextjs-security", getRule("nextjs-security"), {
+  valid: [
+    // Request APIs outside any cached scope.
+    `${HEADERS} export default async function Page() { const theme = (await cookies()).get("theme"); return theme; }`,
+    // Read outside, pass the value in: the documented fix.
+    `${HEADERS} async function greet(loggedIn: boolean) { "use cache"; return loggedIn; } export async function Page() { return greet((await cookies()).has("token")); }`,
+    // `'use cache: private'` may read cookies, headers and searchParams.
+    `${HEADERS} async function recs() { "use cache: private"; return (await cookies()).get("session"); }`,
+    `${HEADERS} async function recs() { "use cache: private"; return (await headers()).get("accept-language"); }`,
+    {
+      code: 'export default async function Page({ searchParams }: Props) { "use cache: private"; return (await searchParams).q; }',
+      filename: PAGE,
+    },
+    // `draftMode().isEnabled` is allowed in a cached scope.
+    `${HEADERS} async function posts() { "use cache"; const { isEnabled } = await draftMode(); return isEnabled; }`,
+    // A Server Action defined inside a cached component runs per request.
+    `${HEADERS} async function Form() { "use cache"; async function save() { "use server"; (await cookies()).set("a", "b"); } return save; }`,
+    // Not Next's `cookies`.
+    'import { cookies } from "./session"; async function load() { "use cache"; return cookies(); }',
+    'async function load(headers: () => Headers) { "use cache"; return headers(); }',
+    // A directive must open the body.
+    `${HEADERS} async function load() { await setup(); "use cache"; return cookies(); }`,
+    // `searchParams` outside a page's segment function, or in a page that is not cached.
+    { code: 'async function List({ searchParams }: Props) { "use cache"; return searchParams.q; }', filename: PAGE },
+    {
+      code: "export default async function Page({ searchParams }: Props) { return (await searchParams).q; }",
+      filename: PAGE,
+    },
+    {
+      code: 'export default async function Page({ searchParams }: Props) { "use cache"; return searchParams; }',
+      filename: "components/list.tsx",
+    },
+    {
+      code: '"use cache"; export default async function Page(props: Props) { return list.map((props) => props.searchParams); }',
+      filename: PAGE,
+    },
+    // Forwarding headers upstream is the documented pattern.
+    `${SERVER} export function proxy(request: Request) { return NextResponse.next({ request: { headers: new Headers(request.headers) } }); }`,
+    `${SERVER} export function proxy() { const res = NextResponse.next(); res.headers.set("x-frame-options", "DENY"); return res; }`,
+    'import { NextResponse } from "./next-shim"; export function proxy(h: Headers) { return NextResponse.next({ headers: h }); }',
+    `${SERVER} export function proxy(h: Headers) { return NextResponse.json({ headers: h }); }`,
+    // The Node.js runtime, or a `runtime` that is not the segment export.
+    'export const runtime = "nodejs";',
+    'const runtime = "edge"; export const label = runtime;',
+    'export const config = { runtime: "edge" };',
+    // next.config.* literals that are safe or not static.
+    {
+      code: 'export default { experimental: { serverActions: { allowedOrigins: ["my-proxy.com", "*.my-proxy.com"] } } };',
+      filename: CONFIG,
+    },
+    {
+      code: "export default { experimental: { exposeTestingApiInProductionBuild: process.env.EXPOSE_TESTING_API === '1' } };",
+      filename: CONFIG,
+    },
+    { code: "export default { images: { dangerouslyAllowSVG: true } };", filename: CONFIG },
+    {
+      code: 'export default { images: { dangerouslyAllowSVG: true, contentDispositionType: "attachment" } };',
+      filename: CONFIG,
+    },
+    {
+      code: 'export default { images: { dangerouslyAllowSVG: false, contentDispositionType: "inline" } };',
+      filename: CONFIG,
+    },
+    // The default policy still sandboxes an SVG opened inline.
+    {
+      code: 'export default { images: { dangerouslyAllowSVG: true, contentDispositionType: "inline" } };',
+      filename: CONFIG,
+    },
+    {
+      code: "export default { images: { dangerouslyAllowSVG: true, contentDispositionType: \"inline\", contentSecurityPolicy: \"default-src 'self'; script-src 'none'; sandbox;\" } };",
+      filename: CONFIG,
+    },
+    // Outside next.config.*, the same keys belong to something else.
+    { code: 'export const opts = { serverActions: { allowedOrigins: ["null"] } };', filename: "src/opts.ts" },
+    { code: "export const flags = { exposeTestingApiInProductionBuild: true };", filename: "src/flags.ts" },
+  ],
+  invalid: [
+    {
+      // Next's own example in the `next-request-in-use-cache` message.
+      code: `${HEADERS} async function getGreeting() { "use cache"; const isLoggedIn = (await cookies()).has("token"); return isLoggedIn; }`,
+      errors: [{ messageId: "requestApiInCache", data: { name: "cookies", directive: "use cache" } }],
+    },
+    {
+      code: `${HEADERS} export const load = async () => { "use cache: remote"; return (await headers()).get("x-id"); };`,
+      errors: [{ messageId: "requestApiInCache", data: { name: "headers", directive: "use cache: remote" } }],
+    },
+    {
+      code: `${SERVER} async function stats() { "use cache"; await connection(); return 1; }`,
+      errors: [{ messageId: "requestApiInCache", data: { name: "connection", directive: "use cache" } }],
+    },
+    {
+      // `connection()` throws in a private cache too.
+      code: `${SERVER} async function stats() { "use cache: private"; await connection(); return 1; }`,
+      errors: [{ messageId: "requestApiInCache", data: { name: "connection", directive: "use cache: private" } }],
+    },
+    {
+      // A file-level directive caches every export, and the helpers they call.
+      code: `"use cache"; ${HEADERS} function theme() { return cookies(); } export async function load() { return theme(); }`,
+      errors: [{ messageId: "requestApiInCache" }],
+    },
+    {
+      // A callback inside the cached function still runs in its scope.
+      code: `${HEADERS} async function load(ids: string[]) { "use cache"; return Promise.all(ids.map(async () => (await headers()).get("x"))); }`,
+      errors: [{ messageId: "requestApiInCache" }],
+    },
+    {
+      code: 'import { cookies as readCookies } from "next/headers"; async function load() { "use cache"; return readCookies(); }',
+      errors: [{ messageId: "requestApiInCache", data: { name: "cookies", directive: "use cache" } }],
+    },
+    {
+      code: 'import * as nh from "next/headers"; async function load() { "use cache"; return nh.headers(); }',
+      errors: [{ messageId: "requestApiInCache", data: { name: "headers", directive: "use cache" } }],
+    },
+    {
+      code: 'export default async function Page({ searchParams }: Props) { "use cache"; const { q } = await searchParams; return q; }',
+      filename: PAGE,
+      errors: [{ messageId: "searchParamsInCache" }],
+    },
+    {
+      code: '"use cache"; export default async function Page(props: Props) { return (await props.searchParams).q; }',
+      filename: "app/page.tsx",
+      errors: [{ messageId: "searchParamsInCache" }],
+    },
+    {
+      code: 'export async function generateMetadata({ searchParams }: Props) { "use cache"; return { title: (await searchParams).q }; }',
+      filename: PAGE,
+      errors: [{ messageId: "searchParamsInCache" }],
+    },
+    {
+      // The docs' "DO NOT forward headers like this".
+      code: `${SERVER} async function proxy(request: Request) { const headers = await injectAuth(request.headers); return NextResponse.next({ headers }); }`,
+      errors: [{ messageId: "responseHeaders" }],
+    },
+    {
+      code: 'import { NextResponse as Res } from "next/server"; export function proxy(request: Request) { const init = { headers: request.headers }; return Res.next(init); }',
+      errors: [{ messageId: "responseHeaders" }],
+    },
+    {
+      code: 'import * as server from "next/server"; export function proxy(request: Request) { return server.NextResponse.next({ status: 200, headers: request.headers }); }',
+      errors: [{ messageId: "responseHeaders" }],
+    },
+    { code: 'export const runtime = "edge";', errors: [{ messageId: "edgeRuntime" }] },
+    { code: "export const runtime = 'experimental-edge';", errors: [{ messageId: "edgeRuntime" }] },
+    {
+      code: 'export default { experimental: { serverActions: { allowedOrigins: ["app.example.com", "null"] } } };',
+      filename: CONFIG,
+      errors: [{ messageId: "nullOrigin" }],
+    },
+    {
+      code: 'const origins = ["null"]; module.exports = { experimental: { serverActions: { allowedOrigins: origins } } };',
+      filename: "next.config.js",
+      errors: [{ messageId: "nullOrigin" }],
+    },
+    {
+      code: "const nextConfig = { experimental: { exposeTestingApiInProductionBuild: true } }; export default nextConfig;",
+      filename: "apps/web/next.config.mjs",
+      errors: [{ messageId: "testingApiInProduction" }],
+    },
+    {
+      code: 'const csp = "default-src \'self\'"; export default withAnalyzer({ images: { dangerouslyAllowSVG: true, contentDispositionType: "inline", contentSecurityPolicy: csp } });',
+      filename: CONFIG,
+      errors: [{ messageId: "inlineSvg" }],
+    },
+  ],
+});

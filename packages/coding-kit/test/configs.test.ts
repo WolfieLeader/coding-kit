@@ -484,6 +484,7 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(rules["nextjs/no-img-element"]).toBeUndefined();
     expect(rules["coding-kit/throw-route-answers"]).toBe("error");
     expect(rules["coding-kit/require-server-input-validation"]).toBe("error");
+    expect(rules["coding-kit/nextjs-security"]).toBe("error");
     expect(rules["coding-kit/no-public-env-secret"]).toBe("error");
     expect(rules["coding-kit/react-effect-discipline"]).toBe("error");
     expect(rules["coding-kit/env-only-in-config"]).toBe("error");
@@ -494,6 +495,11 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
       o.files.includes("**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"),
     );
     expect(testOverride?.rules?.["coding-kit/require-server-input-validation"]).toBe("off");
+    expect(testOverride?.rules?.["coding-kit/nextjs-security"]).toBe("off");
+    // Next.js-only: off without the framework.
+    expect(
+      defineCodingKitConfig({ runtime: ["node", "browser"], style: "plain" }).rules?.["coding-kit/nextjs-security"],
+    ).toBeUndefined();
 
     const importRule = rules["eslint/no-restricted-imports"] as [
       string,

@@ -224,6 +224,7 @@ const KIT_TANSTACK_START_PROD_ONLY_RULES: readonly string[] = [
 const KIT_NEXTJS_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/throw-route-answers",
   "coding-kit/require-server-input-validation",
+  "coding-kit/nextjs-security",
 ];
 const KIT_WEBAPP_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/design-system-footguns",

@@ -19,6 +19,7 @@ import { envOnlyInConfig } from "./rules/env-only-in-config.ts";
 import { fetchBodyConsumed } from "./rules/fetch-body-consumed.ts";
 import { honoSecurityAndRpc } from "./rules/hono-security-and-rpc.ts";
 import { importBoundaries } from "./rules/import-boundaries.ts";
+import { nextjsSecurity } from "./rules/nextjs-security.ts";
 import { noAppendOnlyWrites } from "./rules/no-append-only-writes.ts";
 import { noArbitraryValues } from "./rules/no-arbitrary-values.ts";
 import { noBlockingKdf } from "./rules/no-blocking-kdf.ts";
@@ -171,6 +172,7 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "zod-schema-name": zodSchemaName,
   "create-route-property-order": createRoutePropertyOrder,
   "require-server-input-validation": requireServerInputValidation,
+  "nextjs-security": nextjsSecurity,
   "no-mocked-api-in-journeys": noMockedApiInJourneys,
   "no-boolean-sort-comparator": noBooleanSortComparator,
   "no-identical-branches": noIdenticalBranches,
