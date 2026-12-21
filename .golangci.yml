@@ -1,4 +1,4 @@
-# Role: cli. golangci-lint v2.16.0. Base profile from go/profiles/cli.golangci.yml
+# Role: cli. golangci-lint v2.16.0. Base profile from kits/go/profiles/cli.golangci.yml
 # with repository-specific exclusions for kits/kubernetes subprocess wrappers.
 version: "2"
 

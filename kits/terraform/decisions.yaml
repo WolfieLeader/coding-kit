@@ -1,7 +1,7 @@
 # The Terraform kit's pins, its engines and its own checks, decided.
 #
 # The rules of TFLint and its rulesets are decided in rules/<ruleset>.yaml. Every version is the
-# newest stable release on 2026-12-15, pinned exactly; tools/tools.tsv pins the same releases by
+# newest stable release on 2026-12-15, pinned exactly; kits/repo/tools/tools.tsv pins the same releases by
 # sha256, and the tests fail when the two disagree.
 engines:
   # A project names one engine, with check-terraform.ts --engine (its binary). The lock file's
@@ -18,7 +18,7 @@ engines:
     why: "Business Source License 1.1 (LICENSE at v1.17.3); 117 of 150 surveyed repositories run it. init writes the checksums of its own platform alone, so terraform providers lock -platform adds the others."
 tflint: 0.66.0
 # The platforms whose h1: checksum a lock file must hold for each provider, unless a project names
-# its own with check-terraform.ts --platforms: the ones tools/ubuntu.sh and tools/macos.sh install
+# its own with check-terraform.ts --platforms: the ones kits/repo/tools/ubuntu.sh and kits/repo/tools/macos.sh install
 # the kit on.
 platforms: [linux_amd64, linux_arm64, darwin_arm64]
 # The checks of scripts/check-terraform.ts, for what no tool reports. Each one is on; a project that

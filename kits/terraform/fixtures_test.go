@@ -179,7 +179,7 @@ func pinned(t *testing.T, want string, name string, args ...string) {
 
 	stdout, _, _ := run(t, ".", nil, []int{0}, name, args...)
 	if first, _, _ := strings.Cut(stdout, "\n"); first != want {
-		t.Fatalf("%s reports %q, and the Terraform kit pins %q: tools/README.md says how to install it", name, first, want)
+		t.Fatalf("%s reports %q, and the Terraform kit pins %q: kits/repo/tools/README.md says how to install it", name, first, want)
 	}
 }
 

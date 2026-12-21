@@ -96,4 +96,4 @@ Each active check was run across 67 charts and manifest folders from 9 public re
 1. Update the version in [decisions.yaml](decisions.yaml) (and the commit/folder of [yannh/kubernetes-json-schema](https://github.com/yannh/kubernetes-json-schema) for schemas).
 2. Install the pinned `kube-linter`, then run `go run ./cmd/refresh` inside `kits/kubernetes/` to regenerate [testdata/kube-linter-checks.json](testdata/kube-linter-checks.json) and the schema archive reproducibly.
 3. Run `go test ./kits/kubernetes/...`: any added or removed check fails until decided. For Pod Security, bump `k8s.io/pod-security-admission` in root `go.mod`, and the versions in the header of [templates/kubernetes_test.go.tmpl](templates/kubernetes_test.go.tmpl); for Kubernetes, its `kubernetesVersion` and the quick start's `--kube-version`.
-4. Update the pins in [tools/tools.tsv](../../tools/tools.tsv).
+4. Update the pins in [kits/repo/tools/tools.tsv](../repo/tools/tools.tsv).

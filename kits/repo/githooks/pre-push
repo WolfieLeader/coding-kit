@@ -1,0 +1,49 @@
+#!/bin/sh
+set -eu
+
+# Always-on hygiene check for public repositories: catch leaked local workstation paths or tailnet
+# hostnames in outgoing diffs (excluding the hook scripts themselves).
+HYGIENE_RE='/(Users/[A-Za-z0-9._-]+/|private/(var|tmp)/[A-Za-z0-9._-]+)|[A-Za-z0-9-]+\.ts\.net\b'
+# On Linux the workstation path is the pusher's own home: /home/node and the like are containers'.
+case ${HOME:-} in
+/home/?*) HYGIENE_RE="$HYGIENE_RE|$(printf '%s' "$HOME" | sed 's/[][\.^$*+?(){}|]/\\&/g')/" ;;
+esac
+# A linked worktree keeps info/ in the main repository's git folder.
+terms="$(git rev-parse --git-common-dir)/info/private-terms"
+hooks=$(dirname "$0")
+msg=$(mktemp)
+trap 'rm -f "$msg"' EXIT
+
+while read -r local_ref local_sha remote_ref _remote_sha; do
+	case "$remote_ref" in
+	refs/heads/main | refs/heads/master)
+		echo "pre-push: refusing to push directly to $remote_ref" >&2
+		exit 1
+		;;
+	esac
+	if [ "$local_sha" = "0000000000000000000000000000000000000000" ]; then
+		continue
+	fi
+	if [ -n "$local_ref" ]; then
+		# git commit -n skips commit-msg, so read each outgoing message again.
+		for commit in $(git rev-list "$local_sha" --not --remotes); do
+			git log -1 --format=%B "$commit" >"$msg"
+			if ! COMMIT_MSG_ONLY=1 sh "$hooks/commit-msg" "$msg"; then
+				echo "pre-push: commit $(printf '%.12s' "$commit") has a message commit-msg refuses; reword it with git rebase -i" >&2
+				exit 1
+			fi
+		done
+		if git log -p "$local_sha" --not --remotes -- . ':!.githooks/pre-push' ':!kits/repo/githooks/pre-push' | grep -E '^\+' | grep -E "$HYGIENE_RE" >/dev/null 2>&1; then
+			echo "pre-push: outgoing diff contains a local workstation path or tailnet host" >&2
+			exit 1
+		fi
+		if [ -f "$terms" ]; then
+			if git log -p "$local_sha" --not --remotes | grep -Eif "$terms" >/dev/null 2>&1; then
+				echo "pre-push: outgoing commits matched a private term in .git/info/private-terms" >&2
+				exit 1
+			fi
+		fi
+	fi
+done
+
+node --run verify -- --quiet

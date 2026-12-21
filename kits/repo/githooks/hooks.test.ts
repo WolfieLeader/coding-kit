@@ -1,0 +1,135 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+
+const hooks = resolve(import.meta.dirname);
+const dirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function git(dir: string, ...args: string[]): string {
+  return execFileSync("git", args, {
+    cwd: dir,
+    encoding: "utf8",
+    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
+  }).trim();
+}
+
+// repo makes a repository with the hooks installed and one commit on a
+// feature branch, committed with -n so commit-msg never saw its message.
+function repo(message: string): { readonly dir: string; readonly sha: string } {
+  const dir = mkdtempSync(join(tmpdir(), "hooks-"));
+  dirs.push(dir);
+  mkdirSync(join(dir, ".githooks"));
+  for (const hook of ["commit-msg", "pre-push"]) {
+    copyFileSync(join(hooks, hook), join(dir, ".githooks", hook));
+  }
+  git(dir, "init", "-q", "-b", "feature");
+  git(dir, "config", "user.name", "Test");
+  git(dir, "config", "user.email", "test@example.com");
+  git(dir, "config", "core.hooksPath", ".githooks");
+  git(dir, "commit", "-q", "-n", "--allow-empty", "-m", message);
+
+  return { dir, sha: git(dir, "rev-parse", "HEAD") };
+}
+
+function prePush(
+  dir: string,
+  sha: string,
+  hook = join(dir, ".githooks", "pre-push"),
+  env: NodeJS.ProcessEnv = process.env,
+): { readonly status: number | null; readonly stderr: string } {
+  const res = spawnSync("sh", [hook, "origin", "git@example.com:repo.git"], {
+    cwd: dir,
+    encoding: "utf8",
+    env,
+    input: `refs/heads/feature ${sha} refs/heads/feature ${"0".repeat(40)}\n`,
+  });
+
+  return { status: res.status, stderr: res.stderr };
+}
+
+describe("pre-push", () => {
+  // git commit -n skips commit-msg, so pre-push reads each message again.
+  it("refuses a commit whose message commit-msg would refuse", () => {
+    const { dir, sha } = repo("wip");
+    const res = prePush(dir, sha);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain(`commit ${sha.slice(0, 12)}`);
+  });
+
+  it("refuses an attribution trailer", () => {
+    const { dir, sha } = repo("fix: a\n\nCo-Authored-By: Claude <noreply@example.com>");
+    expect(prePush(dir, sha).stderr).toContain("attribution trailers are not allowed");
+  });
+
+  it("passes a good message on to the next check", () => {
+    const { dir, sha } = repo("fix(hooks): check messages again");
+    const res = prePush(dir, sha);
+    expect(res.stderr).not.toContain("commit-msg");
+    expect(res.stderr).toContain("Can't find package.json");
+  });
+
+  it("scans for private terms from a linked worktree", () => {
+    const { dir } = repo("fix: a");
+    writeFileSync(join(dir, ".git", "info", "private-terms"), "acme-internal\n");
+    const worktree = join(dir, "..", `${basename(dir)}-wt`);
+    dirs.push(worktree);
+    git(dir, "worktree", "add", "-q", "-b", "other", worktree);
+    git(worktree, "commit", "-q", "-n", "--allow-empty", "-m", "fix: name acme-internal");
+
+    const res = prePush(worktree, git(worktree, "rev-parse", "HEAD"), join(dir, ".githooks", "pre-push"));
+    expect(res.stderr).toContain("matched a private term");
+  });
+
+  it("refuses the pusher's own home folder, and passes a container's", () => {
+    const { dir } = repo("fix: a");
+    const home = "/home/alice";
+    writeFileSync(join(dir, "Dockerfile"), "WORKDIR /home/node/app\n");
+    git(dir, "add", "Dockerfile");
+    git(dir, "commit", "-q", "-m", "build: add a Dockerfile");
+    const clean = prePush(dir, git(dir, "rev-parse", "HEAD"), undefined, { ...process.env, HOME: home });
+    expect(clean.stderr).not.toContain("workstation path");
+
+    writeFileSync(join(dir, "notes.txt"), `see ${home}/src/app\n`);
+    git(dir, "add", "notes.txt");
+    git(dir, "commit", "-q", "-m", "docs: add notes");
+    const leaked = prePush(dir, git(dir, "rev-parse", "HEAD"), undefined, { ...process.env, HOME: home });
+    expect(leaked.stderr).toContain("workstation path");
+  });
+});
+
+describe("commit-msg", () => {
+  function commitMsg(message: string): { readonly status: number | null; readonly stderr: string } {
+    const { dir } = repo("fix: a");
+    writeFileSync(join(dir, "MSG"), message);
+    const res = spawnSync("sh", [join(dir, ".githooks", "commit-msg"), "MSG"], { cwd: dir, encoding: "utf8" });
+
+    return { status: res.status, stderr: res.stderr };
+  }
+
+  it.each([
+    "fix(hooks): a\n\nCo-authored-by: Jane Abbott <jane@example.com>",
+    "Merge branch 'main' into feature",
+    "Merge remote-tracking branch 'origin/main' into feature",
+    'Revert "fix(hooks): a"\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567.',
+  ])("accepts %j", (message) => {
+    expect(commitMsg(message)).toEqual({ status: 0, stderr: "" });
+  });
+
+  it.each([
+    "fix: a\n\nCo-authored-by: renovate[bot] <bot@example.com>",
+    "Merge",
+    'Revert "wip',
+    "update stuff",
+  ])("refuses %j", (message) => {
+    expect(commitMsg(message).status).toBe(1);
+  });
+});
+

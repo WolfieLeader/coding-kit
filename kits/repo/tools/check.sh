@@ -1,0 +1,109 @@
+#!/bin/sh
+# Checks the two tool lists.
+#
+#   sh kits/repo/tools/check.sh             the lists agree with each other and with the kits' pins
+#   sh kits/repo/tools/check.sh installed   every tool is on PATH and answers
+#   sh kits/repo/tools/check.sh installed <folder>   and is the one in that folder
+set -eu
+
+here="$(dirname "$0")"
+root="$here/../../.."
+tab="$(printf '\t')"
+bad=0
+
+fail() {
+	echo "check.sh: $*" >&2
+	bad=1
+}
+
+rows() { grep -v -e '^#' -e '^$' "$here/tools.tsv"; }
+
+names="$(rows | cut -f1 | sort -u)"
+
+if [ "${1:-}" = installed ]; then
+	for name in $names; do
+		bin="$name"
+		[ "$name" = delve ] && bin=dlv
+		[ "$name" = ripgrep ] && bin=rg
+		[ "$name" = typos-cli ] && bin=typos
+		[ "$name" = opentofu ] && bin=tofu
+
+		# A TFLint ruleset is a plugin: it runs only under TFLint, and answers nothing.
+		case "$name" in
+		tflint-ruleset-*)
+			command -v "$bin" >/dev/null 2>&1 || fail "$bin is not installed"
+			[ -z "${2:-}" ] || [ "$(command -v "$bin")" = "$2/$bin" ] || fail "$bin runs from $(command -v "$bin"), not from $2"
+			continue
+			;;
+		esac
+
+		# Most tools answer --version; go answers version. kubeconform answers
+		# -v alone (pkg/config/config.go:102 at v0.8.0) and reads any other word
+		# as a file to validate.
+		if [ "$name" = kubeconform ]; then
+			probe=-v
+		else
+			probe=--version
+		fi
+
+		if ! "$bin" "$probe" >/dev/null 2>&1 && ! "$bin" version >/dev/null 2>&1; then
+			fail "$bin is not installed or does not run"
+		elif [ -n "${2:-}" ] && [ "$(command -v "$bin")" != "$2/$bin" ]; then
+			fail "$bin runs from $(command -v "$bin"), not from $2"
+		fi
+	done
+
+	exit "$bad"
+fi
+
+brewed="$(sed -n -e 's/^brew "\(.*\)"$/\1/p' -e 's/^# direct: \(.*\)$/\1/p' "$here/Brewfile" | sort -u)"
+if [ "$names" != "$brewed" ]; then
+	fail "Brewfile and tools.tsv name different tools:"
+	echo "$names" >"${TMPDIR:-/tmp}/check.$$.tsv"
+	echo "$brewed" | diff "${TMPDIR:-/tmp}/check.$$.tsv" - >&2 || true
+	rm -f "${TMPDIR:-/tmp}/check.$$.tsv"
+fi
+
+for name in $names; do
+	for arch in amd64 arm64; do
+		found="$(rows | awk -F "$tab" -v n="$name" -v a="$arch" '$1 == n && $3 == a' | wc -l | tr -d ' ')"
+		[ "$found" = 1 ] || fail "$name has $found rows for $arch, want 1"
+	done
+done
+
+rows | while IFS="$tab" read -r name version _arch url sum _member; do
+	case "$url" in https://*) ;; *) echo "check.sh: $name $version: the URL is not https" >&2 && exit 1 ;; esac
+	[ "${#sum}" = 64 ] || { echo "check.sh: $name $version: the sha256 is not 64 characters" >&2 && exit 1; }
+done || bad=1
+
+# The Go kit pins the same Go release and the same golangci-lint.
+kit="$root/kits/go/decisions.yaml"
+go_release="$(sed -n 's/^go: "\(.*\)"$/\1/p' "$kit")"
+lint="$(sed -n 's/^golangci-lint: \(.*\)$/\1/p' "$kit")"
+
+rows | awk -F "$tab" '$1 == "go" { print $2 }' | sort -u | grep -q "^go$go_release\.[0-9][0-9]*$" ||
+	fail "tools.tsv does not pin a Go $go_release release, which kits/go/decisions.yaml targets"
+[ "$(rows | awk -F "$tab" '$1 == "golangci-lint" { print $2 }' | sort -u)" = "$lint" ] ||
+	fail "tools.tsv does not pin golangci-lint $lint, which kits/go/decisions.yaml pins"
+
+# The root workspace pins the same Node.js (.node-version) and pnpm (package.json packageManager).
+want_node="v$(tr -d '[:space:]' <"$root/.node-version")"
+[ "$(rows | awk -F "$tab" '$1 == "node" { print $2 }' | sort -u)" = "$want_node" ] ||
+	fail "tools.tsv does not pin node $want_node, which .node-version pins"
+want_pnpm="v$(sed -n 's/.*"packageManager": "pnpm@\([^"]*\)".*/\1/p' "$root/package.json")"
+[ "$(rows | awk -F "$tab" '$1 == "pnpm" { print $2 }' | sort -u)" = "$want_pnpm" ] ||
+	fail "tools.tsv does not pin pnpm $want_pnpm, which package.json pins"
+
+# macos.sh installs each direct tool at the release tools.tsv pins, once per architecture.
+direct="$(sed -n 's/^# direct: \(.*\)$/\1/p' "$here/Brewfile")"
+while read -r name; do
+	version="$(rows | awk -F "$tab" -v n="$name" '$1 == n { print $2 }' | sort -u)"
+	found="$(grep -c "^	direct $name $version " "$here/macos.sh" || true)"
+	[ "$found" = 2 ] || fail "macos.sh installs $name $version $found times, want 2: once per architecture"
+done <<EOF
+$direct
+EOF
+[ "$(sed -n 's/^squawk: \(.*\)$/\1/p' "$root/kits/sql/squawk.yaml")" = "$(rows | awk -F "$tab" '$1 == "squawk" { print $2 }' | sort -u)" ] ||
+	fail "kits/sql/squawk.yaml does not decide the rules of the squawk release tools.tsv pins"
+
+exit "$bad"

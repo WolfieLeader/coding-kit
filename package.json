@@ -8,8 +8,8 @@
   },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
-    "verify": "node scripts/verify.ts",
-    "verify:full": "node scripts/verify.ts --full"
+    "verify": "node .github/scripts/verify.ts",
+    "verify:full": "node .github/scripts/verify.ts --full"
   },
   "devDependencies": {
     "effect": "4.2.1",

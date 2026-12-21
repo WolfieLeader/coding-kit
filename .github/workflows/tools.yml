@@ -3,16 +3,16 @@ name: Tools
 on:
   pull_request:
     paths:
-      - tools/**
-      - go/decisions.yaml
+      - kits/repo/tools/**
+      - kits/go/decisions.yaml
       - .node-version
       - package.json
       - .github/workflows/tools.yml
   push:
     branches: [main]
     paths:
-      - tools/**
-      - go/decisions.yaml
+      - kits/repo/tools/**
+      - kits/go/decisions.yaml
       - .node-version
       - package.json
       - .github/workflows/tools.yml
@@ -39,15 +39,15 @@ jobs:
         with:
           persist-credentials: false
       - name: Check tool parity
-        run: sh tools/check.sh
+        run: sh kits/repo/tools/check.sh
       - name: Install pinned tools
         run: |
-          PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
+          PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - name: Check that every tool runs
-        run: sh tools/check.sh installed "$RUNNER_TEMP/tools/bin"
+        run: sh kits/repo/tools/check.sh installed "$RUNNER_TEMP/tools/bin"
       - name: Lint scripts and workflows
         run: |
-          shellcheck tools/*.sh
-          shfmt -d tools/*.sh
+          shellcheck kits/repo/tools/*.sh
+          shfmt -d kits/repo/tools/*.sh
           actionlint

@@ -115,14 +115,14 @@ func TestDecisionsAreWhole(t *testing.T) {
 	}
 }
 
-// TestToolsArePinned checks that tools/tools.tsv installs the releases the
+// TestToolsArePinned checks that kits/repo/tools/tools.tsv installs the releases the
 // decisions are about.
 func TestToolsArePinned(t *testing.T) {
 	t.Parallel()
 
 	k := load(t)
 
-	data, err := os.ReadFile(filepath.Join("..", "..", "tools", "tools.tsv"))
+	data, err := os.ReadFile(filepath.Join("..", "repo", "tools", "tools.tsv"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestToolsArePinned(t *testing.T) {
 
 	for tool, want := range map[string]string{"actionlint": k.Actionlint, "zizmor": k.Zizmor} {
 		if got := pinned[tool]; len(got) == 0 || slices.ContainsFunc(got, func(v string) bool { return v != want }) {
-			t.Errorf("tools/tools.tsv pins %s at %v, and decisions.yaml at %s", tool, got, want)
+			t.Errorf("kits/repo/tools/tools.tsv pins %s at %v, and decisions.yaml at %s", tool, got, want)
 		}
 	}
 }

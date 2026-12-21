@@ -39,7 +39,7 @@ node scripts/check-docker.ts --vulnerabilities <image> <osv.json
 | Node.js + pnpm service | [templates/node.Dockerfile](templates/node.Dockerfile) | [templates/node.Dockerfile.dockerignore](templates/node.Dockerfile.dockerignore) | `gcr.io/distroless/nodejs26-debian13:nonroot` |
 | Bun service compiled by `bun compile` | [templates/bun.Dockerfile](templates/bun.Dockerfile) | [templates/bun.Dockerfile.dockerignore](templates/bun.Dockerfile.dockerignore) | `gcr.io/distroless/cc-debian13:nonroot` (`libgcc_s` for native add-ons) |
 
-Copy the Dockerfile next to `go.mod` or `package.json` as `Dockerfile` and the ignore file as `.dockerignore`, then set the Go package path or the Node or Bun entry point. [templates/workflows/image.yml](../../templates/workflows/image.yml) builds the image in CI and starts it read-only to check that it comes up.
+Copy the Dockerfile next to `go.mod` or `package.json` as `Dockerfile` and the ignore file as `.dockerignore`, then set the Go package path or the Node or Bun entry point. [kits/github-actions/templates/image.yml](../github-actions/templates/image.yml) builds the image in CI and starts it read-only to check that it comes up.
 
 ## Decided rules
 

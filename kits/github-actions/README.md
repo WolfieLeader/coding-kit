@@ -49,6 +49,18 @@ config-variables:
   - DEPLOY_REGION
 ```
 
+## Workflow templates
+
+Copy-and-adapt workflows that pass this kit's checks. They install the pinned tools with `tools/ubuntu.sh` from [`kits/repo/tools/`](../repo/tools/README.md). In GitHub repository settings, configure the `npm` environment and npm Trusted Publisher binding before enabling `publish-npm.yml`.
+
+| Template | Verification | Purpose | Copy To |
+| --- | --- | --- | --- |
+| [`templates/verify.yml`](templates/verify.yml) | `actionlint` + `zizmor` + `workflows.unit.test.ts` | Hardened ARM64 PR/push CI workflow (SHA-pinned, draft-PR skip, clean-worktree gate) | `.github/workflows/verify.yml` |
+| [`templates/publish-npm.yml`](templates/publish-npm.yml) | `actionlint` + `zizmor` | Two-stage secretless ARM64 npm release workflow (OIDC `--provenance`, Node 26) | `.github/workflows/publish-npm.yml` |
+| [`templates/image.yml`](templates/image.yml) | `actionlint` + `zizmor` + `workflows.unit.test.ts` | ARM64 PR/push workflow that builds the Dockerfile and starts the image read-only, non-root and with no capabilities until its health route answers | `.github/workflows/image.yml` |
+| [`templates/security.yml`](templates/security.yml) | `actionlint` + `zizmor` | Weekly + PR `gitleaks`, `osv-scanner`, `zizmor`, and `knip` dead-code workflow | `.github/workflows/security.yml` |
+| [`templates/promote-prod.yml`](templates/promote-prod.yml) | `actionlint` + `zizmor` | Fast-forward green-SHA production readiness gate with `PROD_DEPLOY_ENABLED` freeze switch (append your deploy step) | `.github/workflows/promote-prod.yml` |
+
 ## What it enforces
 
 | Job | The pick | Who checks it |
@@ -72,7 +84,7 @@ Everything else active across `zizmor` and `actionlint`: template injection via 
 
 ## Upgrade a tool
 
-1. Pin the new release in `tools/tools.tsv` and [`decisions.yaml`](decisions.yaml).
+1. Pin the new release in `kits/repo/tools/tools.tsv` and [`decisions.yaml`](decisions.yaml).
 2. Run `sh kits/github-actions/rules.sh`, then `go test ./kits/github-actions/...`: every new audit or check fails until decided, and every gap closed by the release fails until removed.
 3. Update [`zizmor.yml`](zizmor.yml) and [`actionlint.yaml`](actionlint.yaml) if a decision, a setting or a gap changed; the tests fail until they match.
 4. Add a flagged and a clean fixture for each newly enabled rule. `KIT_ONLINE=1 go test ./kits/github-actions/...` also runs the online audit fixtures.

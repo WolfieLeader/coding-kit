@@ -1,17 +1,17 @@
 name: Release Go module
 
-# A tag `go/<module>/vX.Y.Z` releases that Go module (`go/vet` is the Go analyzers, `go tool coding-kit`).
+# A tag `kits/go/<module>/vX.Y.Z` releases that Go module (`kits/go/analyzers` is the Go analyzers, `go tool coding-kit`).
 # Go has no upload step: the tag is the release, and proxy.golang.org serves it once asked (https://go.dev/doc/modules/publishing).
 # - `module` refuses a tag whose commit is not on main or whose module changelog has no `## X.Y.Z`
 #   notes, tests the module at the tag, then asks proxy.golang.org for the version so `go get` and
 #   the checksum database have it at once.
-# - `release` writes the GitHub Release `coding-kit-go@vX.Y.Z` (or `go/<module>@vX.Y.Z`) from those notes, never
+# - `release` writes the GitHub Release `coding-kit-go@vX.Y.Z` (or `kits/go/<module>@vX.Y.Z`) from those notes, never
 #   marked Latest (the npm package keeps it); the README's Go module badge finds it by that name.
 # npm releases stay in publish.yml, the file npm Trusted Publishing is bound to.
 on:
   push:
     tags:
-      - "go/*/v*.*.*"
+      - "kits/go/*/v*.*.*"
 
 permissions: {}
 
@@ -45,10 +45,10 @@ jobs:
           fi
       - name: Install pinned tools (fresh checksum-verified download)
         run: |
-          PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
+          PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - name: Verify the module changelog has notes for the tag
-        run: node scripts/release-notes.ts "$GITHUB_REF_NAME" > /dev/null
+        run: node .github/scripts/release-notes.ts "$GITHUB_REF_NAME" > /dev/null
       - name: Test the module
         run: cd "${GITHUB_REF_NAME%/v*}" && go test ./...
       - name: Publish the version to proxy.golang.org
@@ -75,7 +75,7 @@ jobs:
           node-version: "26"
           package-manager-cache: false
       - name: Extract release notes
-        run: node scripts/release-notes.ts "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+        run: node .github/scripts/release-notes.ts "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -84,7 +84,7 @@ jobs:
           version="${GITHUB_REF_NAME##*/}"
           module="${GITHUB_REF_NAME%/v*}"
           title="$module@$version"
-          if [[ "$module" == go/vet ]]; then
+          if [[ "$module" == kits/go/analyzers ]]; then
             title="coding-kit-go@$version"
           fi
           args=(--verify-tag --latest=false --title "$title" --notes-file "$RUNNER_TEMP/notes.md")

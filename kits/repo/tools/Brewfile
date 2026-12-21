@@ -1,0 +1,38 @@
+# The command-line tools the kits and their agents use, for macOS:
+#   sh kits/repo/tools/macos.sh  (runs brew bundle and installs direct release binaries)
+brew "go"
+brew "ripgrep"
+brew "fd"
+brew "jq"
+brew "yq"
+brew "gh"
+brew "ast-grep"
+brew "golangci-lint"
+brew "delve"
+brew "actionlint"
+brew "zizmor"
+brew "shellcheck"
+brew "shfmt"
+brew "hadolint"
+brew "checkmake"
+brew "gitleaks"
+brew "typos-cli"
+brew "lychee"
+brew "rumdl"
+brew "buf"
+brew "sqlc"
+brew "goose"
+brew "osv-scanner"
+brew "scc"
+brew "helm"
+brew "kubeconform"
+brew "kube-linter"
+brew "node"
+brew "pnpm"
+# direct: squawk
+# direct: terraform
+# direct: opentofu
+# direct: tflint
+# direct: tflint-ruleset-aws
+# direct: tflint-ruleset-google
+# direct: tflint-ruleset-azurerm

@@ -7,7 +7,7 @@
 **/.claude/settings.local.json
 node_modules/
 dist/
-typescript/coding-kit/skills/
+kits/typescript/coding-kit/skills/
 coverage/
 .turbo/
 .local/

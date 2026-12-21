@@ -351,7 +351,7 @@ func pinned(t *testing.T, k *Kit) {
 	} {
 		got, _, _ := strings.Cut(strings.TrimSpace(run(t, ".", "", 0, tool.name, tool.args...)), "+")
 		if got != tool.want {
-			t.Fatalf("%s is %s, and the Kubernetes kit pins %s: tools/README.md says how to install it", tool.name, got, tool.want)
+			t.Fatalf("%s is %s, and the Kubernetes kit pins %s: kits/repo/tools/README.md says how to install it", tool.name, got, tool.want)
 		}
 	}
 }

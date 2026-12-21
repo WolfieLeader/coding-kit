@@ -1,0 +1,82 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import process from "node:process";
+import { describe, expect, it } from "vitest";
+import { selectSteps } from "./verify.ts";
+
+const root = resolve(import.meta.dirname, "..", "..");
+const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
+
+// Steps every run gets, whatever changed.
+const always = new Set(["gitleaks", "lychee", "unicode safety"]);
+
+// Files that only the checks every run gets read, or that no check reads:
+// agent harness settings, issue forms, the exported rulesets and the banner.
+const unchecked = new Set([
+  ".agents/skills",
+  ".githooks",
+  ".codex/config.toml",
+  ".github/ISSUE_TEMPLATE/false-positive.yml",
+  ".github/ISSUE_TEMPLATE/rule-gap.yml",
+  ".github/rulesets/main.json",
+  ".github/rulesets/release-tags.json",
+  ".gitignore",
+  ".gitleaksignore",
+  ".mcp.json",
+  "LICENSE",
+  ".github/assets/coding-kit-banner.svg",
+]);
+
+describe("selectSteps", () => {
+  // A link breaks when the file it points to goes, in a Markdown file the diff never touched.
+  it("checks every Markdown file's links, whatever changed", () => {
+    const lychee = selectSteps(["kits/sql/kit.go"]).find((step) => step.name === "lychee");
+    expect(lychee?.args).toContain("atlases/sql/postgres-18-19.md");
+  });
+
+  it("runs from the repository root", () => {
+    expect(process.cwd()).toBe(root);
+  });
+
+  // kits/repo/tools/check.sh compares the pins these files hold, so a change to any of them runs it.
+  it("runs the tools parity check when a file it reads changes", () => {
+    const read = [...readFileSync(resolve(root, "kits/repo/tools/check.sh"), "utf8").matchAll(/\$root\/([\w./-]+)/g)].map(
+      (match) => match[1] ?? "",
+    );
+    expect(read).toContain("kits/sql/squawk.yaml");
+    expect(read.filter((file) => !selectSteps([file]).some((step) => step.name === "tools parity"))).toEqual([]);
+  });
+
+  // go test runs the script on the kit's fixtures; the repository's own workflows run it too.
+  it("tests the GitHub Actions kit when its script changes", () => {
+    const names = selectSteps(["kits/github-actions/scripts/check-workflows.ts"]).map((step) => step.name);
+    expect(names).toEqual(expect.arrayContaining(["go test (root)", "workflow checks"]));
+  });
+
+  // A kit script is copied into other repositories, so it is typechecked as strictly as the templates.
+  it("typechecks a kit's script when it changes", () => {
+    for (const file of ["kits/github-actions/scripts/check-workflows.ts", "kits/terraform/scripts/check-terraform.ts"]) {
+      expect(selectSteps([file]).map((step) => step.name)).toContain("templates typecheck");
+    }
+  });
+
+  // A matcher that names a moved folder runs nothing, and the diff-aware run
+  // before a push then skips that folder's checks without a word.
+  it("gives every tracked file a check of its own", () => {
+    const missed = tracked.filter(
+      (file) => !unchecked.has(file) && selectSteps([file]).every((step) => always.has(step.name)),
+    );
+    expect(missed).toEqual([]);
+  });
+
+  it("lists only tracked files as unchecked", () => {
+    expect([...unchecked].filter((file) => !tracked.includes(file))).toEqual([]);
+  });
+
+  it("runs every check on a full run", () => {
+    const names = selectSteps(undefined).map((step) => step.name);
+    const changed = new Set(tracked.flatMap((file) => selectSteps([file]).map((step) => step.name)));
+    expect(names.filter((name) => !changed.has(name))).toEqual([]);
+  });
+});

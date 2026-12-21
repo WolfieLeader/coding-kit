@@ -1,5 +1,5 @@
 <div align="center">
-<img src="./assets/coding-kit-banner.svg" align="center" alt="coding-kit banner" />
+<img src="./.github/assets/coding-kit-banner.svg" align="center" alt="coding-kit banner" />
 
 <br/><br/>
 
@@ -80,7 +80,7 @@ export default defineCodingKitConfig({
 }
 ```
 
-Run Effect type-aware diagnostics with `pnpm exec effect-tsgo tsrs --noEmit` (or plain `pnpm exec tsrs --noEmit` without Effect). [Package docs](./typescript/coding-kit/README.md) · [Recommended stack](./typescript/coding-kit/STACK.md)
+Run Effect type-aware diagnostics with `pnpm exec effect-tsgo tsrs --noEmit` (or plain `pnpm exec tsrs --noEmit` without Effect). [Package docs](./kits/typescript/coding-kit/README.md) · [Recommended stack](./kits/typescript/coding-kit/STACK.md)
 
 </details>
 
@@ -88,12 +88,12 @@ Run Effect type-aware diagnostics with `pnpm exec effect-tsgo tsrs --noEmit` (or
 <summary><b>By hand: Go</b></summary>
 
 ```bash
-cp go/profiles/service.golangci.yml .golangci.yml
-go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/coding-kit@v0.3.0
+cp kits/go/profiles/service.golangci.yml .golangci.yml
+go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.3.0
 go tool coding-kit ./...
 ```
 
-[Kit docs](./go/README.md) · [Recommended stack](./go/STACK.md)
+[Kit docs](./kits/go/README.md) · [Recommended stack](./kits/go/STACK.md)
 
 </details>
 
@@ -116,8 +116,8 @@ Copy the kit's files from a tagged commit into your repository and run its tools
 <summary><b>By hand: agent settings & CLI tools</b></summary>
 
 ```bash
-mkdir -p .claude && cp templates/claude/settings.json .claude/settings.json
-sh tools/macos.sh   # or: sh tools/ubuntu.sh
+mkdir -p .claude && cp kits/repo/claude/settings.json .claude/settings.json
+sh kits/repo/tools/macos.sh   # or: sh kits/repo/tools/ubuntu.sh
 ```
 
 </details>
@@ -158,12 +158,12 @@ Without the check, this call can hang a request forever, or follow a redirect an
 
 | | Product | What you get | Get it |
 | --- | --- | --- | --- |
-| 🤖 | **Agent setup** | Lean [`AGENTS.md`](./templates/AGENTS.md), Claude Code [`settings.json`](./templates/claude/settings.json) (secret reads denied, destructive commands ask first), [git hooks](./templates/githooks), a diff-aware [`verify.ts`](./templates/verify), the [`coding-kit` skill](./skills/coding-kit/SKILL.md), [recommended skills](./SKILLS.md#recommended) and [5 read-only reviewers](./agents/README.md) | Copy |
-| 🟦 | [**TypeScript, HTML & CSS**](./typescript/coding-kit/README.md) | 843 decided Oxlint rules, 88 custom Oxlint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
-| 🐹 | [**Go analyzers**](./go/vet/README.md) | 26 `go/analysis` passes (24 custom Go analyzers, 2 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
-| 🐹 | [**Go input validation**](./go/validate/README.md) | Untrusted JSON, XML, YAML, TOML or TOON into a typed value, checked by your go-playground/validator: unknown or repeated keys, missing fields and oversized bodies are errors, and errors are safe to log | `go get` (`validate`) |
+| 🤖 | **Agent setup** | Lean [`AGENTS.md`](./kits/repo/AGENTS.md), Claude Code [`settings.json`](./kits/repo/claude/settings.json) (secret reads denied, destructive commands ask first), [git hooks](./kits/repo/githooks), a diff-aware [`verify.ts`](./kits/repo/verify), the [`coding-kit` skill](./skills/coding-kit/SKILL.md), [recommended skills](./SKILLS.md#recommended) and [5 read-only reviewers](./agents/README.md) | Copy |
+| 🟦 | [**TypeScript, HTML & CSS**](./kits/typescript/coding-kit/README.md) | 843 decided Oxlint rules, 88 custom Oxlint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
+| 🐹 | [**Go analyzers**](./kits/go/analyzers/README.md) | 26 `go/analysis` passes (24 custom Go analyzers, 2 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
+| 🐹 | [**Go input validation**](./kits/go/validate/README.md) | Untrusted JSON, XML, YAML, TOML or TOON into a typed value, checked by your go-playground/validator: unknown or repeated keys, missing fields and oversized bodies are errors, and errors are safe to log | `go get` (`validate`) |
 | 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes and Terraform: every rule decided, copyable configs and checks | Copy |
-| 🔧 | [**CLI tools**](./tools/README.md) | Pinned, SHA-256-verified installers for the tools the kits run, on macOS and Ubuntu | `sh tools/macos.sh` |
+| 🔧 | [**CLI tools**](./kits/repo/tools/README.md) | Pinned, SHA-256-verified installers for the tools the kits run, on macOS and Ubuntu | `sh kits/repo/tools/macos.sh` |
 
 ## Kits 🧰
 
@@ -171,8 +171,9 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 
 | Kit | Stack | What it ships | Get it |
 | --- | --- | --- | --- |
-| [**TypeScript, HTML & CSS**](./typescript/coding-kit/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 843 decided Oxlint rules, 88 custom Oxlint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
-| [**Go**](./go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [Go analyzers](./go/vet/README.md) (`go tool coding-kit`) with 26 `go/analysis` passes (24 custom Go analyzers, 2 upstream); [`validate`](./go/validate/README.md) for typed, checked JSON, XML, YAML, TOML and TOON; route and architecture test templates | Go modules `go/vet` and `validate`, plus a copied profile |
+| [**TypeScript, HTML & CSS**](./kits/typescript/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 843 decided Oxlint rules, 88 custom Oxlint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
+| [**Go**](./kits/go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [Go analyzers](./kits/go/analyzers/README.md) (`go tool coding-kit`) with 26 `go/analysis` passes (24 custom Go analyzers, 2 upstream); [`validate`](./kits/go/validate/README.md) for typed, checked JSON, XML, YAML, TOML and TOON; route and architecture test templates | Go modules `kits/go/analyzers` and `validate`, plus a copied profile |
+| [**Repo**](./kits/repo/README.md) | Any stack | `AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, diff-aware `verify.ts` and its guards, git hooks, pinned CLI installers | Copy |
 | [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, migration immutability check, database invariant templates (`utc`, `roles`, `query-plans`) | Copy |
 | [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, `zizmor.yml`, `check-workflows.ts` for pin parity, job timeouts and the update bot | Copy |
 | [**Docker**](./kits/docker/README.md) *(experimental)* | `hadolint`, ShellCheck, BuildKit, Compose | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates | Copy |
@@ -222,9 +223,9 @@ A merge to `main` releases nothing. Each artifact releases only when a maintaine
 
 | Artifact | Tag | Published to | Changelog |
 | --- | --- | --- | --- |
-| `coding-kit` (npm) | `vX.Y.Z` | npm, with provenance ([`publish.yml`](./.github/workflows/publish.yml)) | [CHANGELOG.md](./typescript/coding-kit/CHANGELOG.md) |
-| Go analyzers (`go/vet` module) | `go/vet/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./go/vet/CHANGELOG.md) |
-| `validate` (Go module) | `go/validate/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./go/validate/CHANGELOG.md) |
+| `coding-kit` (npm) | `vX.Y.Z` | npm, with provenance ([`publish.yml`](./.github/workflows/publish.yml)) | [CHANGELOG.md](./kits/typescript/coding-kit/CHANGELOG.md) |
+| Go analyzers (`kits/go/analyzers` module) | `kits/go/analyzers/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./kits/go/analyzers/CHANGELOG.md) |
+| `validate` (Go module) | `kits/go/validate/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./kits/go/validate/CHANGELOG.md) |
 
 The copy-and-adapt kits, templates and skills ship no package: copy them from a tagged commit. Python and Rust kits will release the same way, to PyPI and crates.io.
 

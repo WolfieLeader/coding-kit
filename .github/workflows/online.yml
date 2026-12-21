@@ -28,10 +28,10 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tools
-          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/tools.tsv') }}
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kits/repo/tools/tools.tsv') }}
       - name: Install pinned tools
         run: |
-          PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
+          PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - name: Use the BuildKit release the Docker kit decides for
         # CopyIgnoredFile reports from BuildKit v0.27.0 on; the runner's Docker may ship an older one.
@@ -56,10 +56,10 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tools
-          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/tools.tsv') }}
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kits/repo/tools/tools.tsv') }}
       - name: Install pinned tools
         run: |
-          PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
+          PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - name: Run PostgreSQL invariant templates
         run: go test -count=1 -run TestTemplates ./kits/sql/

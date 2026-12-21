@@ -317,7 +317,7 @@ func pinned(t *testing.T, k *Kit) {
 
 		first, _, _ := strings.Cut(strings.TrimSpace(stdout), "\n")
 		if got := strings.TrimPrefix(strings.TrimPrefix(first, tool.name+" "), "v"); got != strings.TrimPrefix(tool.want, "v") {
-			t.Fatalf("%s is %s, and the GitHub Actions kit pins %s: tools/README.md says how to install it", tool.name, got, tool.want)
+			t.Fatalf("%s is %s, and the GitHub Actions kit pins %s: kits/repo/tools/README.md says how to install it", tool.name, got, tool.want)
 		}
 	}
 }
