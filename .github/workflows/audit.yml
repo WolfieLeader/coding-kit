@@ -41,6 +41,8 @@ jobs:
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - name: Scan npm lockfile with osv-scanner
         run: osv-scanner scan source --lockfile=pnpm-lock.yaml
+      - name: Check each locked npm package against its registry signature
+        run: pnpm audit signatures
       - name: Scan Go modules with govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0

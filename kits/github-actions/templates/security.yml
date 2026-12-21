@@ -1,8 +1,8 @@
 name: Security & Dead Code
 
 # Copy-and-adapt security and hygiene workflow.
-# Runs gitleaks, osv-scanner, zizmor (offline), the coding-kit Opengrep taint rules, and knip
-# on PRs and weekly.
+# Runs gitleaks, osv-scanner, npm registry signatures, zizmor (with its online audits), the
+# coding-kit Opengrep taint rules, and knip on PRs and weekly.
 # Keep action SHAs in sync with .github/workflows/verify.yml.
 
 on:
@@ -41,11 +41,18 @@ jobs:
       - name: Scan lockfiles for known vulnerabilities (osv-scanner)
         run: osv-scanner scan source --lockfile=pnpm-lock.yaml
 
+      # The job's token lets zizmor ask GitHub whether each pinned SHA belongs to the action's own
+      # repository (impostor-commit), whether its comment names the right tag, and whether it has advisories.
       - name: Audit GitHub Actions workflows (zizmor)
-        run: zizmor --offline --persona=auditor --no-ignores --strict-collection .github
+        run: zizmor --persona=auditor --no-ignores --strict-collection .github
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Check each locked npm package against its registry signature
+        run: pnpm audit signatures
 
       - name: Follow request input to SSRF and path traversal (Opengrep)
         run: opengrep scan --config node_modules/coding-kit/opengrep --enable-interfile --no-rewrite-rule-ids --error .
