@@ -672,6 +672,23 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     });
   }
 
+  // The coding-kit package's Opengrep taint rules (SSRF, path traversal). A full run follows request
+  // input across files; a diff-aware run reads each changed file on its own, and --force-exclude
+  // keeps named files under the same ignores (test folders, .semgrepignore) as a full run.
+  const opengrepRules = "node_modules/coding-kit/opengrep";
+  const scriptFile = /\.[cm]?[jt]sx?$/;
+  if (existsSync(opengrepRules) && commandExists("opengrep") && matches(scriptFile)) {
+    const changed = matchingFiles(scriptFile);
+    const targets = runFull ? ["--enable-interfile", "."] : changed.length > 0 ? ["--force-exclude", ...changed] : [];
+    if (targets.length > 0) {
+      steps.push({
+        name: "opengrep",
+        program: "opengrep",
+        args: ["scan", "--config", opengrepRules, "--no-rewrite-rule-ids", "--error", "--quiet", ...targets],
+      });
+    }
+  }
+
   if (existsSync("buf.yaml") && matches(/(?:\.proto|(?:^|\/)buf\.(?:yaml|lock))$/)) {
     steps.push(...bufSteps(options.baseRef));
   }

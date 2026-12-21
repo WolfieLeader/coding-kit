@@ -30,6 +30,7 @@ brew "kube-linter"
 brew "node"
 brew "pnpm"
 # direct: squawk
+# direct: opengrep
 # direct: terraform
 # direct: opentofu
 # direct: tflint

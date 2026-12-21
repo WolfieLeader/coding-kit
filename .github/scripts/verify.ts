@@ -233,6 +233,32 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     });
   }
 
+  // The TypeScript kit's Opengrep taint rules: their cases when they change, and a scan that follows
+  // request input across this repository's files on any JavaScript or TypeScript change. The cases
+  // are planted bugs, so the scan leaves their folder out.
+  const opengrepRules = "kits/typescript/coding-kit/opengrep";
+  if (matches(/^kits\/typescript\/coding-kit\/opengrep\//)) {
+    steps.push({ name: "opengrep rules", program: "opengrep", args: ["test", opengrepRules] });
+  }
+  if (matches(/(?:\.[cm]?[jt]sx?$|^kits\/typescript\/coding-kit\/opengrep\/)/)) {
+    steps.push({
+      name: "opengrep",
+      program: "opengrep",
+      args: [
+        "scan",
+        "--config",
+        opengrepRules,
+        "--enable-interfile",
+        "--no-rewrite-rule-ids",
+        "--error",
+        "--quiet",
+        "--exclude",
+        opengrepRules,
+        ".",
+      ],
+    });
+  }
+
   if (existsSync(".github/scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|\.github\/scripts\/check-skills(?:\.test)?\.ts$)/)) {
     steps.push(
       {

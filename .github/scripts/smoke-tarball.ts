@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -14,6 +15,10 @@ export async function smokeTarball(packageDir: string): Promise<number> {
   const ruleCount = Object.keys(plugin.codingKitPlugin.rules).length;
   if (config.settings?.["coding-kit"]?.managed !== true || ruleCount < 70) {
     throw new Error(`Smoke check failed on packed tarball: rules=${ruleCount}`);
+  }
+  // The README and the verify and security templates point Opengrep at this folder.
+  if (!existsSync(join(packageDir, "opengrep", "request-input.yaml"))) {
+    throw new Error("Smoke check failed on packed tarball: opengrep/request-input.yaml is missing");
   }
   return ruleCount;
 }
