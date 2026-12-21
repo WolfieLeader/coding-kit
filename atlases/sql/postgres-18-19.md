@@ -4,7 +4,7 @@ What PostgreSQL 18 and 19 change about how agents write schema, migrations and q
 
 | | |
 | --- | --- |
-| ⚠️ | The kit lints every project as PostgreSQL 19 unless its `.squawk.toml` sets `pg_version`. On 18, which is what RDS, Cloud SQL, PlanetScale and Hyperdrive run in production, squawk's `prefer-repack` then recommends a command 18 doesn't have. |
+| ✅ | The kit lints every project as PostgreSQL 18, which is what RDS, Cloud SQL, PlanetScale and Hyperdrive run in production, unless `PG_VERSION` says 19, so squawk's `prefer-repack` never recommends a command 18 doesn't have. |
 | ⚠️ | Drizzle 1.0.0-rc.6 can't express four of the new features (virtual generated columns, `RETURNING old/new`, `uuidv7()` as a helper, temporal keys). sqlc v1.31.1 uses a PostgreSQL 17 parser and rejects 18 syntax. |
 | ✅ | squawk v2.75.0 accepts `pg_version` 18, 19 and higher, parses all the new syntax tested, and handles the 18 `NOT NULL ... NOT VALID` pattern. |
 
@@ -52,7 +52,7 @@ Kit impact uses these names: **squawk** (the `squawk` step and its rules), **his
 
 | Change | In | Source | Agent should | Kit impact |
 | --- | --- | --- | --- | --- |
-| `REPACK` replaces `VACUUM FULL` and `CLUSTER`; `REPACK (CONCURRENTLY)` avoids the `ACCESS EXCLUSIVE` lock | 19 | [REPACK](https://www.postgresql.org/docs/19/sql-repack.html) | On 19, use `REPACK (CONCURRENTLY)`. On 18 there is no `REPACK`. | **squawk** `prefer-repack` (on by default) fires only when `pg_version >= 19` ([prefer_repack.rs L60-L63](https://github.com/sbdchd/squawk/blob/v2.75.0/crates/squawk_linter/src/rules/prefer_repack.rs#L60-L63)). The kit passes `--pg-version` with the project's `sql.postgres`, 18 when it is not set, and squawk reads no `.squawk.toml` ([kits/sql/kit.go L178-L196](../../kits/sql/kit.go#L178-L196), [project.go L110](../../kits/sql/project.go#L110)), so an 18 project is told to use a command it doesn't have. On 18, no squawk rule flags `VACUUM FULL` or `CLUSTER` (run). |
+| `REPACK` replaces `VACUUM FULL` and `CLUSTER`; `REPACK (CONCURRENTLY)` avoids the `ACCESS EXCLUSIVE` lock | 19 | [REPACK](https://www.postgresql.org/docs/19/sql-repack.html) | On 19, use `REPACK (CONCURRENTLY)`. On 18 there is no `REPACK`. | **squawk** `prefer-repack` (on by default) fires only when `pg_version >= 19` ([prefer_repack.rs L60-L63](https://github.com/sbdchd/squawk/blob/v2.75.0/crates/squawk_linter/src/rules/prefer_repack.rs#L60-L63)). The kit's `check-migrations.sh` passes `--pg-version` from `PG_VERSION`, `18.0` when it is not set, and `--config /dev/null`, so squawk reads no `.squawk.toml` ([check-migrations.sh L31](../../kits/sql/scripts/check-migrations.sh#L31), [L238-L239](../../kits/sql/scripts/check-migrations.sh#L238-L239)); a project that sets 19 before every database runs 19 is told to use a command it doesn't have. On 18, no squawk rule flags `VACUUM FULL` or `CLUSTER` (run). |
 | `log_lock_waits` on by default | 19 | [runtime config](https://www.postgresql.org/docs/19/runtime-config-logging.html#GUC-LOG-LOCK-WAITS) | Lock waits longer than `deadlock_timeout` now show in the server log without setup. | **template**: on 18, set it, as one surveyed repo does ([repos.md](repos.md#typescript)). |
 | `max_locks_per_transaction` default 64 → 128, and "settings must now be doubled to match their capacity in previous releases" | 19 | [release 19, migration](https://www.postgresql.org/docs/19/release-19.html#RELEASE-19-MIGRATION) | A tuned value carried over from 18 halves the capacity. | **none** |
 | `pg_upgrade` keeps optimizer statistics, but not extended statistics | 18 | [pg_upgrade](https://www.postgresql.org/docs/18/pgupgrade.html) | After a major upgrade, run the regeneration it prints instead of a blanket `ANALYZE`. | **none** |
@@ -140,7 +140,7 @@ The kit requires 18 and supports 19.
 - **Why not 19.** Only Neon runs 19 in production. RDS and PlanetScale offer it as a preview; Cloud SQL and Hyperdrive don't list it ([table below](#3-what-each-managed-service-offers-today)).
 - **Why not 17.** The 18 features agents should use by default need 18: `uuidv7()`, explicit `VIRTUAL` columns, `NOT NULL ... NOT VALID`, `RETURNING old/new`, temporal keys, skip scan. MD5 deprecation and default checksums also start in 18.
 - **Supabase is the exception.** It offers 17 at most. A Supabase project can't meet an 18 floor until Supabase ships 18; the scope decision is in [open-questions.md](open-questions.md#9-mysql-and-sqlite).
-- **Declared minimum.** `sql.postgres` in `agentic-kit.yaml` is the project's oldest major, 18 by default, and the kit passes it to squawk as `--pg-version` ([kits/sql/project.go L110](../../kits/sql/project.go#L110), [kit.go L195](../../kits/sql/kit.go#L195)).
+- **Declared minimum.** `PG_VERSION` in `check-migrations.sh` is the project's oldest release, `18.0` by default, and the script passes it to squawk as `--pg-version` ([check-migrations.sh L31](../../kits/sql/scripts/check-migrations.sh#L31), [L238-L239](../../kits/sql/scripts/check-migrations.sh#L238-L239)).
 
 ### 2. Gated on a declared minimum of 19
 
