@@ -2,16 +2,30 @@
 
 A kit turns an [atlas](../atlases/README.md) of researched facts into explicit, fixture-proved engineering decisions: every rule of every linter on or off with a one-sentence reason, one pick per job, and copyable configs, guards, and templates.
 
-TypeScript, HTML, and CSS live in the modular npm package [`packages/coding-kit`](../packages/coding-kit/README.md) (`coding-kit`). Go, SQL, and infrastructure kits live here:
+TypeScript, HTML, and CSS live in the modular npm package [`packages/coding-kit`](../packages/coding-kit/README.md) (`coding-kit`). Go, SQL, and infrastructure kits live here; Python and Rust kits are planned and follow the same contract.
 
 | Kit | Owns |
 | --- | --- |
-| [Go](go/README.md) | `golangci-lint` profiles (`service`, `library`, `cli`), [`kit-vet`](go/analyzers/README.md) (20 standalone `go/analysis` passes), completeness/fixture tests, parallel `Makefile`, route & architecture templates |
+| [Go](go/README.md) | `golangci-lint` profiles (`service`, `library`, `cli`), [`kit-vet`](go/analyzers/README.md) (22 `go/analysis` passes), completeness/fixture tests, parallel `Makefile`, route & architecture templates |
 | [SQL](sql/README.md) | PostgreSQL 18/19 `squawk` decisions, completeness/fixture tests, standalone migration-check script, and database invariant SQL templates (`utc.sql`, `roles.sql`, `query-plans.sql`) |
 | [GitHub Actions](github-actions/README.md) | Every `zizmor` audit and `actionlint` check decided, fixtures, copyable `zizmor.yml`, and cross-workflow pin-parity script |
 | [Docker](docker/README.md) | `hadolint`, ShellCheck, BuildKit, and Compose decisions, fixtures, and distroless Go & Node Dockerfile templates |
 | [Kubernetes](kubernetes/README.md) | `kubeconform`, `kube-linter`, and Pod Security Admission decisions, fixtures, and Helm drain-budget test template |
 | [Terraform](terraform/README.md) | OpenTofu/Terraform and TFLint (4 rulesets) decisions, own checks, and fixtures |
+
+## What every kit ships
+
+A new kit, such as Python or Rust, is done when it has each of these. The root README's Kits table and this table link every folder in `kits/`, which `completeness.test.ts` checks along with each README's `## Quick start`.
+
+| Part | What it holds |
+| --- | --- |
+| `README.md` | A `## Quick start` with the exact commands, what each check catches, and its known limits |
+| Decisions | Every rule of every tool on or off with a one-sentence reason, in YAML beside the kit |
+| Completeness test | Fails when a tool adds or removes a rule, until the rule is decided |
+| Fixtures | Bad and good examples, run against the decided config by the kit's tests |
+| Pins | Each tool's version in [`tools/tools.tsv`](../tools/tools.tsv) (checksum-verified), and the kit names the same version |
+| Atlas | The dated facts its decisions cite, in [`atlases/`](../atlases/README.md) |
+| Release, if it ships a package | Its own `CHANGELOG.md`, a `<dir>/vX.Y.Z` tag, a workflow that refuses a tag off `main` or without notes, and a row in the root README's Releases table |
 
 ## How a kit decides
 
