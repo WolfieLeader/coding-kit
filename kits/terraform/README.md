@@ -28,7 +28,7 @@ Then run, in CI and locally, from the repository's root:
 tofu fmt -check -recursive -diff
 # (or: terraform fmt -check -recursive -diff)
 
-# 2. Kit checks: lock files, state locking, pins, secrets, state in git, suppressions (Node 26+)
+# 2. The script's checks: lock files, state locking, pins, secrets, state in git, suppressions (Node 26+)
 node scripts/check-terraform.ts --engine=tofu
 
 # 3. In each root module: init offline from the committed lock file (never modifies it)
@@ -45,7 +45,7 @@ tflint --recursive --config "$PWD/.tflint.hcl"
 
 `--recursive` reads a relative `--config` in each directory it enters, so pass an absolute path ([working-directory.md](https://github.com/terraform-linters/tflint/blob/v0.66.0/docs/user-guide/working-directory.md)). `tflint --init` downloads each ruleset at the `version` its `plugin` block pins; a ruleset binary installed by [`tools/`](../../tools) works too, at `~/.tflint.d/plugins/<source>/<version>/tflint-ruleset-<name>` or under `TFLINT_PLUGIN_DIR` ([plugin/discovery.go:94-100](https://github.com/terraform-linters/tflint/blob/v0.66.0/plugin/discovery.go#L94-L100)).
 
-Every rule in [`tflint/`](tflint) is on with `ignorable = false`, and every other rule is off (`disabled_by_default = true`), so no inline `# tflint-ignore` comment silences a check. To turn a rule off, set `enabled = false` in your `.tflint.hcl` and say why beside it; to turn a kit check off, remove it from `CHECKS` in your copy of `check-terraform.ts` and say why there. `--platforms=linux_amd64,darwin_arm64` replaces the platforms a lock file must cover.
+Every rule in [`tflint/`](tflint) is on with `ignorable = false`, and every other rule is off (`disabled_by_default = true`), so no inline `# tflint-ignore` comment silences a check. To turn a rule off, set `enabled = false` in your `.tflint.hcl` and say why beside it; to turn one of the script's checks off, remove it from `CHECKS` in your copy of `check-terraform.ts` and say why there. `--platforms=linux_amd64,darwin_arm64` replaces the platforms a lock file must cover.
 
 When locking providers across developer and CI platforms (`linux_amd64`, `linux_arm64`, `darwin_arm64`):
 
