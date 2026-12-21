@@ -1,6 +1,6 @@
 module github.com/WolfieLeader/coding-kit/go/validate
 
-go 1.27.5
+go 1.27.0
 
 require github.com/go-playground/validator/v10 v10.30.6
 

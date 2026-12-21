@@ -192,13 +192,15 @@ func decodeError(t reflect.Type, err error) *Error {
 	return fail(http.StatusBadRequest, "", "malformed")
 }
 
-// field is one JSON member of a struct, as encoding/json/v2 names it.
+// field is one JSON member of a struct, as encoding/json/v2 names it, or an
+// embed fallback. Fields of embedded structs sit in their parent's list.
 type field struct {
-	index    int
+	index    []int // the Go field path, through embedded structs
+	typ      reflect.Type
 	name     string
+	tagged   bool // its json tag names it
 	optional bool // may be missing
 	nullable bool // may be null
-	embedded bool // its fields sit in the parent object
 	fallback bool // an embed map or jsontext.Value that holds unknown members
 	fold     bool // matches a key in any case, ignoring _ and - (case:ignore)
 }
@@ -223,52 +225,105 @@ func opaque(t reflect.Type) bool {
 	return p.Implements(jsonUnmarshaler) || p.Implements(jsonFrom) || p.Implements(textUnmarshaler)
 }
 
+// fieldsOf lists t's JSON members as encoding/json/v2 does (fields.go
+// makeStructFields): breadth-first through embedded structs, walking into
+// each struct type once. Of the fields that share a name, the shallowest
+// wins, then the one its tag names; when that leaves a tie, v2 drops them all.
 func fieldsOf(t reflect.Type) []field {
 	if cached, ok := fieldCache.Load(t); ok {
 		return cached.([]field) //nolint:forcetypeassert // fieldCache holds only []field.
 	}
-	var fields []field
-	for i := range t.NumField() {
-		sf := t.Field(i)
-		tag, hasTag := sf.Tag.Lookup("json")
-		if tag == "-" || (!sf.IsExported() && !sf.Anonymous) {
-			continue
-		}
-		name, opts, _ := strings.Cut(tag, ",")
-		options := strings.Split(opts, ",")
-		ft := sf.Type
-		if ft.Kind() == reflect.Pointer {
-			ft = ft.Elem()
-		}
-		isStruct := ft.Kind() == reflect.Struct && !opaque(ft)
-		if isStruct && (slices.Contains(options, "embed") || (sf.Anonymous && name == "")) {
-			fields = append(fields, field{index: i, embedded: true})
-
-			continue
-		}
-		if slices.Contains(options, "embed") {
-			fields = append(fields, field{index: i, fallback: true})
-
-			continue
-		}
-		if !sf.IsExported() {
-			continue
-		}
-		if !hasTag || name == "" {
-			name = sf.Name
-		}
-		fields = append(fields, field{
-			index: i,
-			name:  name,
-			optional: nillable(sf.Type) || slices.Contains(options, "omitzero") ||
-				slices.Contains(options, "omitempty"),
-			nullable: nillable(sf.Type),
-			fold:     slices.Contains(options, "case:ignore"),
-		})
+	type entry struct {
+		typ   reflect.Type
+		index []int
+		visit bool // walk into its embedded structs
+		unset bool // behind a nil pointer to an unexported struct, which v2 cannot allocate
 	}
+	var all []field
+	queue := []entry{{t, nil, true, false}}
+	seen := map[reflect.Type]bool{t: true}
+	for len(queue) > 0 {
+		e := queue[0]
+		queue = queue[1:]
+		for i := range e.typ.NumField() {
+			index := append(slices.Clip(e.index), i)
+			sf := e.typ.Field(i)
+			f, embed, ok := fieldOf(sf, index)
+			switch {
+			case !ok:
+			case embed != nil:
+				if e.visit {
+					unset := e.unset || !sf.IsExported() && sf.Type.Kind() == reflect.Pointer
+					queue = append(queue, entry{embed, index, !seen[embed], unset})
+				}
+				seen[embed] = true
+			default:
+				// v2 fails a body that sets such a field (errNilField), so
+				// it may only be missing.
+				f.optional = f.optional || e.unset
+				all = append(all, f)
+			}
+		}
+	}
+	fields := slices.DeleteFunc(slices.Clone(all), func(f field) bool {
+		return !f.fallback && !dominant(f, all)
+	})
 	fieldCache.Store(t, fields)
 
 	return fields
+}
+
+// fieldOf reads one struct field: a member or a fallback, or an embedded
+// struct to walk into, or nothing (ok false).
+func fieldOf(sf reflect.StructField, index []int) (f field, embed reflect.Type, ok bool) {
+	tag, hasTag := sf.Tag.Lookup("json")
+	if tag == "-" || (!sf.IsExported() && !sf.Anonymous) {
+		return field{}, nil, false
+	}
+	name, opts, _ := strings.Cut(tag, ",")
+	options := strings.Split(opts, ",")
+	ft := deref(sf.Type)
+	isStruct := ft.Kind() == reflect.Struct && !opaque(ft)
+	switch {
+	case isStruct && (slices.Contains(options, "embed") || (sf.Anonymous && name == "")):
+		return field{}, ft, true
+	case slices.Contains(options, "embed"):
+		return field{index: index, typ: sf.Type, fallback: true}, nil, true
+	case !sf.IsExported() && ft.Kind() != reflect.Struct:
+		// Of the unexported fields, only an embedded struct with a JSON name
+		// is a member (v2 fields.go handleField).
+		return field{}, nil, false
+	}
+	tagged := hasTag && name != ""
+	if !tagged {
+		name = sf.Name
+	}
+
+	return field{
+		index:  index,
+		typ:    sf.Type,
+		name:   name,
+		tagged: tagged,
+		optional: nillable(sf.Type) || slices.Contains(options, "omitzero") ||
+			slices.Contains(options, "omitempty"),
+		nullable: nillable(sf.Type),
+		fold:     slices.Contains(options, "case:ignore"),
+	}, nil, true
+}
+
+// dominant reports whether no other member named like f is as shallow and as
+// well tagged as f.
+func dominant(f field, all []field) bool {
+	for _, g := range all {
+		if g.fallback || g.name != f.name || slices.Equal(g.index, f.index) {
+			continue
+		}
+		if len(g.index) < len(f.index) || len(g.index) == len(f.index) && (g.tagged || !f.tagged) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // safePath keeps the part of a path that names t's own structure, its struct
@@ -284,7 +339,7 @@ func safePath(t reflect.Type, path jsontext.Pointer) string {
 		case opaque(t):
 			return b.String()
 		case t.Kind() == reflect.Struct:
-			member, ok := memberType(t, token, nil)
+			member, ok := memberType(t, token)
 			if !ok {
 				return b.String()
 			}
@@ -320,23 +375,11 @@ func safeIssues(t reflect.Type, issues []Issue) []Issue {
 	return out
 }
 
-// memberType finds the type of t's member name. outer lists the structs that
-// embed t: like encoding/json/v2, it walks into each struct once, so a struct
-// that embeds itself through a pointer ends.
-func memberType(t reflect.Type, name string, outer []reflect.Type) (reflect.Type, bool) {
+// memberType finds the type of t's member name.
+func memberType(t reflect.Type, name string) (reflect.Type, bool) {
 	for _, f := range fieldsOf(t) {
-		ft := t.Field(f.index).Type
-		if !f.embedded {
-			if f.name == name {
-				return ft, true
-			}
-
-			continue
-		}
-		if inner := deref(ft); inner != t && !slices.Contains(outer, inner) {
-			if member, ok := memberType(inner, name, append(outer, t)); ok {
-				return member, true
-			}
+		if !f.fallback && f.name == name {
+			return f.typ, true
 		}
 	}
 
@@ -364,7 +407,7 @@ func presence(t reflect.Type, v any, path string, out *[]Issue) {
 		presence(t.Elem(), v, path, out)
 	case reflect.Struct:
 		if obj, ok := v.(map[string]any); ok {
-			members(t, obj, path, out, nil)
+			members(t, obj, path, out)
 		}
 	case reflect.Slice, reflect.Array:
 		items, _ := v.([]any)
@@ -389,23 +432,15 @@ func element(t reflect.Type, v any, path string, out *[]Issue) {
 	presence(t, v, path, out)
 }
 
-// members reports t's missing and null members in obj. outer is as for
-// memberType.
-func members(t reflect.Type, obj map[string]any, path string, out *[]Issue, outer []reflect.Type) {
-	for _, f := range fieldsOf(t) {
-		ft := t.Field(f.index).Type
-		if f.embedded {
-			if inner := deref(ft); inner != t && !slices.Contains(outer, inner) {
-				members(inner, obj, path, out, append(outer, t))
-			}
-
-			continue
-		}
+// members reports t's missing and null members in obj.
+func members(t reflect.Type, obj map[string]any, path string, out *[]Issue) {
+	fields := fieldsOf(t)
+	for _, f := range fields {
 		if f.fallback {
 			continue
 		}
 		child := path + "/" + pointerToken(f.name)
-		v, ok := member(obj, f)
+		v, ok := member(obj, f, fields)
 		switch {
 		case !ok:
 			if !f.optional {
@@ -416,7 +451,7 @@ func members(t reflect.Type, obj map[string]any, path string, out *[]Issue, oute
 				add(out, Issue{Path: child, Code: "null"})
 			}
 		default:
-			presence(ft, v, child, out)
+			presence(f.typ, v, child, out)
 		}
 	}
 }
@@ -462,7 +497,10 @@ func leftover(v reflect.Value) (string, bool) {
 
 func memberLeftover(v reflect.Value) (string, bool) {
 	for _, f := range fieldsOf(v.Type()) {
-		fv := v.Field(f.index)
+		fv, err := v.FieldByIndexErr(f.index)
+		if err != nil {
+			continue // a nil embedded pointer, which decoding left empty
+		}
 		if f.fallback {
 			if fv = reflect.Indirect(fv); fv.IsValid() && fv.Len() > 0 {
 				return "", true
@@ -471,11 +509,7 @@ func memberLeftover(v reflect.Value) (string, bool) {
 			continue
 		}
 		if path, ok := leftover(fv); ok {
-			if !f.embedded {
-				path = "/" + pointerToken(f.name) + path
-			}
-
-			return path, true
+			return "/" + pointerToken(f.name) + path, true
 		}
 	}
 
@@ -501,14 +535,16 @@ func deref(t reflect.Type) reflect.Type {
 }
 
 // member finds f's value in a JSON object as encoding/json/v2 does: by its
-// exact name, or for case:ignore by a name equal after folding.
-func member(obj map[string]any, f field) (any, bool) {
+// exact name, or for case:ignore by a name equal after folding that is not
+// another member's exact name (v2 matches exact names first).
+func member(obj map[string]any, f field, fields []field) (any, bool) {
 	if v, ok := obj[f.name]; ok || !f.fold {
 		return v, ok
 	}
 	want := foldName(f.name)
 	for key, v := range obj {
-		if foldName(key) == want {
+		exact := slices.ContainsFunc(fields, func(g field) bool { return !g.fallback && g.name == key })
+		if !exact && foldName(key) == want {
 			return v, true
 		}
 	}
@@ -603,7 +639,7 @@ func jsonPath(t reflect.Type, namespace string) string {
 		}
 		if t.Kind() == reflect.Struct {
 			if sf, ok := t.FieldByName(name); ok {
-				if f, found := lookup(t, sf.Index[len(sf.Index)-1]); found && !f.embedded {
+				if f, found := lookup(t, sf.Index[len(sf.Index)-1]); found && !f.fallback {
 					b.WriteString("/" + pointerToken(f.name))
 				}
 				t = sf.Type
@@ -626,9 +662,10 @@ func jsonPath(t reflect.Type, namespace string) string {
 	return b.String()
 }
 
+// lookup finds t's own member at Go field index, not one of an embedded struct.
 func lookup(t reflect.Type, index int) (field, bool) {
 	for _, f := range fieldsOf(t) {
-		if f.index == index {
+		if slices.Equal(f.index, []int{index}) {
 			return f, true
 		}
 	}

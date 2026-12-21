@@ -3,7 +3,7 @@
 `Decode[T]` reads a JSON request body into a typed value and checks it, on top of `encoding/json/v2` and your own [go-playground/validator](https://github.com/go-playground/validator) instance. It does not replace either: you keep your `*validator.Validate`, its custom rules and your version of it (Go's minimal version selection picks the newer of yours and this module's).
 
 ```sh
-go get github.com/WolfieLeader/coding-kit/go/validate@<tag-or-commit-sha>
+go get github.com/WolfieLeader/coding-kit/go/validate@v0.1.0
 ```
 
 ```go
@@ -32,7 +32,7 @@ func createUser(w http.ResponseWriter, r *http.Request) {
 
 `T` is usually a struct; a slice, array or map of structs works too, and each element's tags run. `Parse[T](v, data)` runs the same checks on JSON that is not a request body, such as a queue message.
 
-The field rules follow `encoding/json/v2`: a `case:ignore` field is found in any case, an `embed` struct's fields sit in the parent object, and an `embed` map or `jsontext.Value` stays empty, because unknown keys are refused. Give free-form data a named field, such as `Meta jsontext.Value` with the tag `json:"meta"`.
+The field rules follow `encoding/json/v2`: a `case:ignore` field is found in any case, an `embed` struct's fields sit in the parent object, a field that shares its name with a shallower or tagged one is not required (v2 never fills it, and drops both of a tie), a `case:ignore` field does not take a key another field names exactly, a field behind a pointer to an unexported embedded struct may be missing (v2 cannot allocate it, and fails a body that sets it), an unexported embedded struct with a JSON name is a member, and an `embed` map or `jsontext.Value` stays empty, because unknown keys are refused. Give free-form data a named field, such as `Meta jsontext.Value` with the tag `json:"meta"`.
 
 ## Codes
 

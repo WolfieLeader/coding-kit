@@ -1,6 +1,6 @@
 module github.com/WolfieLeader/coding-kit/go/vet
 
-go 1.27.5
+go 1.27.0
 
 require golang.org/x/tools v0.54.0
 

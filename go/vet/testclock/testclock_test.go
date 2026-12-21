@@ -1,6 +1,7 @@
 package testclock_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -16,9 +17,18 @@ func TestAnalyzer(t *testing.T) {
 }
 
 // TestModulePath checks that a module whose own path holds e2e is still
-// unit-tested, while its integration folder is skipped.
+// unit-tested, while its integration folder is skipped. Its go.mod is stored
+// as go.mod.test: a folder with a go.mod is left out of this module's zip.
 func TestModulePath(t *testing.T) {
 	t.Parallel()
 
-	analysistest.Run(t, filepath.Join(analysistest.TestData(), "e2emod"), testclock.Analyzer, "./...")
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join(analysistest.TestData(), "e2emod"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "go.mod.test"), filepath.Join(dir, "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+
+	analysistest.Run(t, dir, testclock.Analyzer, "./...")
 }

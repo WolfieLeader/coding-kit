@@ -270,6 +270,66 @@ type Deep struct {
 	Role string `json:"role,case:ignore,omitzero"`
 }
 
+// TwinsRequired, ShadowOptional and TaggedWins hold required fields
+// encoding/json/v2 never fills: same-depth twins it drops, a deeper field a
+// shallower one hides, and an untagged field a tagged one of the same name
+// and depth hides. They must not be required.
+type TwinsRequired struct {
+	Name string `json:"name"`
+	ReqA
+	ReqB
+}
+
+type ReqA struct {
+	Role string
+}
+
+type ReqB struct {
+	Role string
+}
+
+type ShadowOptional struct {
+	Role string `json:"Role,omitzero"`
+	ReqA
+}
+
+type TaggedWins struct {
+	OptTagged
+	ReqA
+}
+
+type OptTagged struct {
+	Role string `json:"Role,omitzero"`
+}
+
+// FoldShadow's userName folds like user_name, but encoding/json/v2 gives a
+// key to the field it names exactly before it folds.
+type FoldShadow struct {
+	A string `json:"userName,case:ignore"`
+	B string `json:"user_name"`
+}
+
+// HiddenBase embeds a pointer to an unexported struct: encoding/json/v2
+// cannot allocate it, so its fields can never be set.
+type HiddenBase struct {
+	*base
+	Name string `json:"name"`
+}
+
+type base struct {
+	ID string
+}
+
+// NamedHidden names an unexported embedded struct, which makes it a member.
+type NamedHidden struct {
+	meta `json:"meta"`
+	Name string `json:"name"`
+}
+
+type meta struct {
+	Source string `json:"source"`
+}
+
 type PointerExtra struct {
 	Name  string          `json:"name"`
 	Extra *map[string]any `json:",embed"`
@@ -324,6 +384,17 @@ func TestShapes(t *testing.T) {
 		{"twin fallback unknown", parse[Twins](v), `{"name":"a","Role":"root"}`, "(body) unknown_key"},
 		{"shadow fallback unknown", parse[Shadow](v), `{"ROLE":"root"}`, "(body) unknown_key"},
 		{"shadow fallback", parse[Shadow](v), `{"role":"a"}`, ""},
+		{"twins dropped", parse[TwinsRequired](v), `{"name":"a"}`, ""},
+		{"twins unknown", parse[TwinsRequired](v), `{"name":"a","Role":"x"}`, "(body) unknown_key"},
+		{"shadowed not required", parse[ShadowOptional](v), `{}`, ""},
+		{"shadow decoded", parse[ShadowOptional](v), `{"Role":"x"}`, ""},
+		{"tagged wins", parse[TaggedWins](v), `{}`, ""},
+		{"fold yields to exact", parse[FoldShadow](v), `{"user_name":"x"}`, "/userName required"},
+		{"fold beside exact", parse[FoldShadow](v), `{"USERNAME":"x","user_name":"y"}`, ""},
+		{"unexported pointer embed", parse[HiddenBase](v), `{"name":"a"}`, ""},
+		{"unexported pointer embed set", parse[HiddenBase](v), `{"name":"a","ID":"x"}`, "/ID invalid_type"},
+		{"named unexported embed", parse[NamedHidden](v), `{"name":"a","meta":{"source":"web"}}`, ""},
+		{"named unexported embed missing", parse[NamedHidden](v), `{"name":"a"}`, "/meta required"},
 		{"pointer fallback", parse[PointerExtra](v), `{"name":"a"}`, ""},
 		{"pointer fallback unknown", parse[PointerExtra](v), `{"name":"a","role":"root"}`, "(body) unknown_key"},
 		{"nested fallback unknown", parse[Wrap](v), `{"in":{"name":"a","role":"root"}}`, "/in unknown_key"},
