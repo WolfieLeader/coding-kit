@@ -4,6 +4,7 @@ All notable changes to `coding-kit` are documented in this file.
 
 ## 0.3.0
 
+### Highlights
 - **Name your stack once.** `defineCodingKitConfig()` now takes `runtime`, `style`, `server` and a few more keys instead of `layers`. This breaks every 0.2 config; the first table below maps each old setting to its new one.
 - **New stacks:** Next.js, Astro, Bun, Effect HTTP servers, Effect UI, Valibot, ArkType and TypeBox.
 - **Fewer false reports.** Rules that flagged correct code were run against real applications and fixed. Several also catch bugs they used to miss, such as CORS that lets any site in and a `DELETE` whose `WHERE` vanishes.
