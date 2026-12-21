@@ -233,6 +233,7 @@ describe("upstream rule completeness", () => {
         expected: [
           `${String(customRuleCount)} custom Oxlint AST rules`,
           `${String(customRuleCount)} dependency-free AST rules`,
+          `${String(customRuleCount - OPT_IN_KIT_RULES.length)} default/scoped + ${String(OPT_IN_KIT_RULES.length)} opt-in`,
           `${String(decidedOxlintCount)} decided Oxlint rules`,
           `${String(Object.keys(effectDiagnostics).length)} \`@effect/tsgo\` diagnostics`,
           `${String(Object.keys(stylelintDecisions).length + Object.keys(baselineDecisions).length)} Stylelint rules`,
