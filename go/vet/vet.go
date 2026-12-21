@@ -10,6 +10,7 @@ import (
 	"github.com/WolfieLeader/coding-kit/go/vet/connectvalidate"
 	"github.com/WolfieLeader/coding-kit/go/vet/connstream"
 	"github.com/WolfieLeader/coding-kit/go/vet/franzgo"
+	"github.com/WolfieLeader/coding-kit/go/vet/gooselock"
 	"github.com/WolfieLeader/coding-kit/go/vet/httpclienttimeout"
 	"github.com/WolfieLeader/coding-kit/go/vet/httperrortext"
 	"github.com/WolfieLeader/coding-kit/go/vet/internal/typeutil"
@@ -52,6 +53,7 @@ func Custom() []*analysis.Analyzer {
 		connectvalidate.Analyzer,
 		connstream.Analyzer,
 		franzgo.Analyzer,
+		gooselock.Analyzer,
 		httpclienttimeout.Analyzer,
 		httperrortext.Analyzer,
 		invisiblechar.Analyzer,

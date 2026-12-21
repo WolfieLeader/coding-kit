@@ -32,7 +32,7 @@ Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an anal
 CODING_KIT_ROLE=cli kit-vet ./...
 ```
 
-## Included analyzers (20)
+## Included analyzers (26)
 
 | Analyzer | Source | What it catches |
 | --- | --- | --- |
@@ -42,6 +42,7 @@ CODING_KIT_ROLE=cli kit-vet ./...
 | `connectvalidate` | custom | `connect.NewServer()` (connect-go v2) with no interceptors, in a package that never imports `connectrpc.com/validate` or `buf.build/go/protovalidate`: each handler gets its request message unchecked, and the `buf.validate` rules in the `.proto` files never run. Fix: `connect.NewServer(validate.NewServerInterceptor())`. A server with any interceptor is trusted, since a helper may validate. |
 | `connstream` | custom | `json`, `jsontext`, `gob` or `xml` decoders and `io.ReadAll` reading straight from a `net.Conn` (or `bufio.NewReader` of one): the peer decides how much is buffered. Fix: a length-prefixed frame capped at a maximum, or `io.LimitReader` for one message per connection. |
 | `franzgo` | custom | franz-go (the kit's Kafka pick): `Produce`/`TryProduce` with a nil promise, a dropped `ProduceSync` result, `Fetches` whose errors are never read, `CommitRecords` before the loop that applies the records, and `Close`/`LeaveGroup` in a partition callback or `Flush`/`ProduceSync`/`Produce` in a promise (both deadlock the client per franz-go v1.22.4's docs). Work started with `go` is skipped. |
+| `gooselock` | custom | goose (the kit's migration runner) runs that take no lock, so two deploys that migrate at once both apply the same migration: the package-level `Up`, `Down`, `Redo`, `Reset` and `Run` functions (and their `To`, `ByOne` and `Context` forms), and `NewProvider` with no `WithSessionLocker` or `WithLocker` option ("If WithSessionLocker is not called, locking is disabled", goose v3.30.2). Options passed in a variable or a slice are trusted, and test files are skipped. Fix: `goose.WithSessionLocker(locker)`, with `locker` from `lock.NewPostgresSessionLocker`. |
 | `httpclienttimeout` | custom | `http.Client{}` / `new(http.Client)` / zero-value `http.Client` with missing or zero `Timeout` (clients setting a custom `Transport` are allowed unless `Timeout: 0` is explicit). |
 | `httperrortext` | custom | `http.Error(w, msg, code)` with a constant 5xx `code` and a `msg` that holds an error's text (`err.Error()`, or an error passed to `fmt.Sprint`, `Sprintf` or `Sprintln`): a server error's text can name hosts, users, paths, SQL or secrets. Fix: log the error and send `http.StatusText(code)`. A 4xx (the caller's own mistake) and a status known only at run time are not reported. |
 | `invisiblechar` | custom | Characters that render as nothing, anywhere in a Go file: zero-width space, soft hyphen, LRM/RLM/ALM marks, Hangul fillers, invisible operators, tag characters (U+E0000-E007F) and two or more stacked variation selectors. In a string the program sees a byte the reviewer does not (`"admin\u200b"` is not `"admin"`). bidichk holds the bidi controls, asciicheck the identifiers and the Go scanner a misplaced BOM; zero-width joiners and one variation selector (emoji, Persian) are text. Fix: delete it, or write it as an escape. |
