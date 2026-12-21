@@ -1,7 +1,7 @@
 name: Security & Dead Code
 
 # Copy-and-adapt security and hygiene workflow.
-# Runs gitleaks, osv-scanner, npm registry signatures, zizmor (with its online audits), the
+# Runs betterleaks, osv-scanner, npm registry signatures, zizmor (with its online audits), the
 # coding-kit Opengrep taint rules, and knip on PRs and weekly.
 # Keep action SHAs in sync with .github/workflows/verify.yml.
 
@@ -35,8 +35,8 @@ jobs:
           PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
 
-      - name: Scan git history for secrets (gitleaks)
-        run: gitleaks git --no-banner --no-color --redact --ignore-gitleaks-allow
+      - name: Scan git history for secrets (betterleaks)
+        run: betterleaks git --no-banner --no-color --redact --no-allow-signatures --config .betterleaks.toml
 
       - name: Scan lockfiles for known vulnerabilities (osv-scanner)
         run: osv-scanner scan source --lockfile=pnpm-lock.yaml

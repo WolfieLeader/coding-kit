@@ -190,10 +190,10 @@ describe("parseArgs & buildStepEnv", () => {
     expect(env["NODE_COMPILE_CACHE"]).toBeTruthy();
     expect(env["TURBO_SCM_BASE"]).toBe("origin/release");
 
-    const steps = [{ name: "gitleaks" }, { name: "pnpm lint" }, { name: "pnpm test" }];
+    const steps = [{ name: "betterleaks" }, { name: "pnpm lint" }, { name: "pnpm test" }];
     expect(selectStepsByPart(steps, "pnpm lint").matched.map((s) => s.name)).toEqual(["pnpm lint"]);
-    expect(selectStepsByPart(steps, "gitleaks,pnpm test").matched.map((s) => s.name)).toEqual([
-      "gitleaks",
+    expect(selectStepsByPart(steps, "betterleaks,pnpm test").matched.map((s) => s.name)).toEqual([
+      "betterleaks",
       "pnpm test",
     ]);
     // Substring match, unknown parts, and mixed valid+unknown parts must ALL fail loudly.

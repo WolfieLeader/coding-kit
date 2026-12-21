@@ -86,7 +86,7 @@ kube-linter-checks:
     why: "It reports every Secret or ConfigMap that is not in the same files, which is every Secret an external secret store or another chart writes."
   - name: env-var-secret
     state: off
-    why: "It matches names only, (?i).*secret.*: it reports SECRET_NAME set to a ConfigMap's name and misses DB_PASSWORD set to a password; gitleaks owns secrets written in files."
+    why: "It matches names only, (?i).*secret.*: it reports SECRET_NAME set to a ConfigMap's name and misses DB_PASSWORD set to a password; betterleaks owns secrets written in files."
   - name: exposed-services
     state: off
     why: "A LoadBalancer or NodePort Service is how a service is meant to be reached from outside the cluster; which one a service needs is a design choice."
@@ -314,4 +314,4 @@ kit:
     why: "Two objects of one kind, namespace and name in one file or one chart render overwrite each other at apply, and the schema checks each alone."
   - name: secret-in-manifest
     state: off
-    why: "gitleaks, run over every file and the history, reports a Secret with data or stringData in YAML by its kubernetes-secret-yaml rule (observed with gitleaks v8.30.1 on this kit's fixture)."
+    why: "betterleaks, run over the history, reports a Secret with data or stringData in YAML by its kubernetes-secret-yaml rule at high confidence, under testdata/ too (observed with betterleaks v2.0.3 and the kit's .betterleaks.toml on this kit's former cluster.yaml fixture, commit 0641c0c)."
