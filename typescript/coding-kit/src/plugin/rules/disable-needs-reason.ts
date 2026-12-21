@@ -80,8 +80,9 @@ function inspectDisableComment(
     return { kind: "blanket" };
   }
 
-  const sepMatch = REASON_SEPARATOR.exec(` ${rest}`);
-  const rulePart = sepMatch === null ? rest : rest.slice(0, Math.max(0, sepMatch.index - 1)).trim();
+  // Oxlint ends the rule list at the first `--`, spaced or not (`rule-- reason` still names `rule`).
+  const ruleEnd = rest.indexOf("--");
+  const rulePart = (ruleEnd === -1 ? rest : rest.slice(0, ruleEnd)).trim();
   if (rulePart.length === 0) {
     return { kind: "blanket" };
   }
@@ -99,6 +100,7 @@ function inspectDisableComment(
     return { kind: "restOfFile" };
   }
 
+  const sepMatch = REASON_SEPARATOR.exec(` ${rest}`);
   if (sepMatch === null) {
     return { kind: "missingReason" };
   }

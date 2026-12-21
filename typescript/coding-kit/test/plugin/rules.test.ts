@@ -962,6 +962,15 @@ tsTester.run("disable-needs-reason", getRule("disable-needs-reason"), {
       errors: [{ messageId: "lockedRule", data: { rule: "coding-kit/no-tls-verify-off" } }],
     },
     {
+      // Oxlint ends the rule list at the first `--`, spaced or not, so this still silences no-shell-exec.
+      code: "// oxlint-disable-next-line coding-kit/no-shell-exec-- -- the input comes from a fixed allowlist\nvoid 0;",
+      errors: [{ messageId: "lockedRule", data: { rule: "coding-kit/no-shell-exec" } }],
+    },
+    {
+      code: "// oxlint-disable-next-line coding-kit/no-shell-exec--the input comes from a fixed allowlist\nvoid 0;",
+      errors: [{ messageId: "lockedRule", data: { rule: "coding-kit/no-shell-exec" } }],
+    },
+    {
       code: "// normal comment when opt-in comment policy enabled\nconst a = 1;",
       options: [{ disallowNonDirectiveComments: true }],
       errors: [{ messageId: "nonDirectiveComment" }],
