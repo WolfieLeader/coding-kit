@@ -1265,3 +1265,30 @@ export function createModuleImportTracker(
     isPromisifiedCall,
   };
 }
+
+/** The value a one-expression function returns: `(o) => o`, or a body that is a single `return`. */
+function onlyReturnedValue(fn: AstNode): AstNode | undefined {
+  const body = isAstNode(fn.body) ? unwrapExpression(fn.body) : undefined;
+  if (body?.type !== "BlockStatement") return body;
+  const statements = getBlockStatements(body);
+  const only = statements.length === 1 ? statements[0] : undefined;
+  return only?.type === "ReturnStatement" ? unwrapExpression(only.argument) : undefined;
+}
+
+/**
+ * True for a CORS origin option that lets every site in: `"*"`, a list with `"*"`, a function that returns `true`, or
+ * one that returns the origin it was given (`(o) => o`, `(o) => o || "*"`).
+ */
+export function allowsAnyOrigin(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const value = resolveConstExpr(node, context);
+  if (value === undefined) return false;
+  if (value.type === "ArrayExpression") return (value.elements ?? []).some((el) => getStringValue(el) === "*");
+  if (value.type !== "ArrowFunctionExpression" && value.type !== "FunctionExpression") {
+    return getStringValue(value) === "*";
+  }
+  let returned = onlyReturnedValue(value);
+  if (returned?.type === "LogicalExpression" && returned.operator !== "&&") returned = unwrapExpression(returned.left);
+  if (returned?.type === "Literal") return returned.value === true;
+  const given = getIdentifierName(unwrapExpression(value.params?.[0]));
+  return given !== undefined && getIdentifierName(returned) === given;
+}

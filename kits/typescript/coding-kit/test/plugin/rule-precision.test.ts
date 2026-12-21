@@ -828,3 +828,183 @@ tsTester.run("effect-error-channel (Promise.all in tests)", getRule("effect-erro
     },
   ],
 });
+
+const tsxTester = new RuleTester({ languageOptions: { parserOptions: { lang: "tsx" } } });
+const EFFECT = 'import { Effect } from "effect"; ';
+const inGen = (body: string): string => `${EFFECT}const p = Effect.gen(function* () { ${body} });`;
+
+// TanStack infers each option from the ones above it, so a wrong order loses the type:
+// `sortRules` in @tanstack/eslint-plugin-router's create-route-property-order.
+tsTester.run("create-route-property-order (TanStack's own order)", getRule("create-route-property-order"), {
+  valid: [
+    'createFileRoute("/u")({ params: p, validateSearch: v, search: s, loaderDeps: d, context: c, beforeLoad: b, loader: l, head: h });',
+    'createFileRoute("/u")({ validateSearch: v, params: p, ssr: false, loaderDeps: d, context: c });',
+    'createFileRoute("/u")({ component: C, loader: l, onLeave: o, onEnter: e, scripts: s, head: h });',
+  ],
+  invalid: [
+    {
+      code: 'createFileRoute("/u")({ beforeLoad: b, context: c });',
+      errors: [{ messageId: "outOfOrder", data: { current: "context", previous: "beforeLoad" } }],
+    },
+    {
+      code: 'createFileRoute("/u")({ beforeLoad: b, loaderDeps: d });',
+      errors: [{ messageId: "outOfOrder", data: { current: "loaderDeps", previous: "beforeLoad" } }],
+    },
+    {
+      code: 'createFileRoute("/u")({ head: h, loader: l });',
+      errors: [{ messageId: "outOfOrder", data: { current: "loader", previous: "head" } }],
+    },
+  ],
+});
+
+// Queue workers, polling and paging wait for the round before, so there is no list to batch.
+tsTester.run("effect-error-channel (loops that must wait)", getRule("effect-error-channel"), {
+  valid: [
+    inGen("while (true) { const job = yield* Queue.take(jobs); yield* run(job); }"),
+    inGen("for (;;) { yield* Effect.log('tick'); yield* Effect.sleep('1 second'); }"),
+    inGen("while (true) { const page = yield* load(cursor); if (page.next === null) break; cursor = page.next; }"),
+    inGen("do { yield* poll(); } while (!done);"),
+    inGen("for (const item of items) { yield* Console.log(item.title); yield* Effect.logInfo('sent'); }"),
+    inGen("for (const host of hosts) { const hit = yield* probe(host); if (hit) return hit; }"),
+    inGen("for (const host of hosts) { if (yield* probe(host)) { found = host; break; } }"),
+  ],
+  invalid: [
+    { code: inGen("for (const id of ids) { yield* load(id); }"), errors: [{ messageId: "yieldInLoop" }] },
+    {
+      code: inGen("for (let i = 0; i < ids.length; i += 1) { yield* load(ids[i]); }"),
+      errors: [{ messageId: "yieldInLoop" }],
+    },
+    {
+      // The `return` belongs to the callback, so the loop still visits every item.
+      code: inGen(
+        "for (const id of ids) { const row = yield* load(id); names.push(row.map((r) => { return r.name; })); }",
+      ),
+      errors: [{ messageId: "yieldInLoop" }],
+    },
+    {
+      code: inGen("while (true) { for (const id of yield* Queue.takeAll(q)) { yield* load(id); } }"),
+      errors: [{ messageId: "yieldInLoop" }],
+    },
+  ],
+});
+
+tsTester.run("no-module-state (constants and per-request stores)", getRule("no-module-state"), {
+  valid: [
+    "const requestStore = new AsyncLocalStorage();",
+    'const LAUNCH = new Date("2026-01-01T00:00:00Z");',
+    "const PNG_HEADER = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);",
+    { code: "const queryClient = new QueryClient();", options: [{ flagClassInstances: false }] },
+  ],
+  invalid: [
+    { code: "const startedAt = new Date();", errors: [{ messageId: "mutableInstance" }] },
+    { code: "const scratch = new Uint8Array(1024);", errors: [{ messageId: "mutableInstance" }] },
+    { code: "const queryClient = new QueryClient();", errors: [{ messageId: "mutableInstance" }] },
+    { code: 'export const LIMITS = new Set(["a", "b"]);', errors: [{ messageId: "mutableCollection" }] },
+  ],
+});
+
+describe("no-module-state per stack", () => {
+  const optionsOf = (stack: Partial<Parameters<typeof defineCodingKitConfig>[0]>): unknown =>
+    defineCodingKitConfig({ runtime: ["browser"], style: "plain", ...stack }).rules?.["coding-kit/no-module-state"];
+
+  it("lets a browser-only package keep one client per page load, which no request shares", () => {
+    expect(optionsOf({ frontend: "react" })).toEqual(["error", { flagClassInstances: false }]);
+  });
+
+  it("still flags it where a server renders the app", () => {
+    expect(optionsOf({ framework: "tanstack-start" })).toBe("error");
+    expect(optionsOf({ runtime: ["node", "browser"], frontend: "react" })).toBe("error");
+  });
+});
+
+tsxTester.run("react-no-leaked-render (booleans and chains)", getRule("react-no-leaked-render"), {
+  valid: [
+    "const el = <div>{hasTotal && <Total />}</div>;",
+    "const el = <div>{showBalance && <Balance />}</div>;",
+    "const el = <div>{isInCount && needsAmount && <Amount />}</div>;",
+    "const el = <div>{user && items.length > 0 && <List />}</div>;",
+  ],
+  invalid: [
+    {
+      code: "const el = <div>{user && items.length && <List />}</div>;",
+      errors: [{ messageId: "leakedZero", data: { expr: "items.length" } }],
+    },
+    {
+      code: "const el = <div>{items.length && user && <List />}</div>;",
+      errors: [{ messageId: "leakedZero", data: { expr: "items.length" } }],
+    },
+    {
+      code: "const el = <div>{Number(input) && <List />}</div>;",
+      errors: [{ messageId: "leakedZero", data: { expr: "Number(input)" } }],
+    },
+    { code: "const el = <div>{issueCount && <List />}</div>;", errors: [{ messageId: "leakedZero" }] },
+  ],
+});
+
+// `useId()` returns a new value per mount, so it breaks a skip link and a URL such as /#pricing.
+tsxTester.run("no-static-element-id (link targets and component props)", getRule("no-static-element-id"), {
+  valid: [
+    'const el = <main id="main-content" />;',
+    'const el = <section id="pricing" />;',
+    'const el = <h2 id="refunds">Refunds</h2>;',
+    'const el = <FormattedMessage id="home.title" />;',
+    'const el = <Form.Field id="email" />;',
+  ],
+  invalid: [
+    {
+      // Two inline SVGs with one gradient ID: hiding the first unpaints the second.
+      code: 'const el = <linearGradient id="g" />;',
+      errors: [{ messageId: "staticId" }],
+    },
+    { code: 'const el = <input id="email" />;', errors: [{ messageId: "staticId" }] },
+  ],
+});
+
+const HONO = 'import { Hono } from "hono"; import { cors } from "hono/cors"; ';
+const REFLECTED = [{ messageId: "wildcardCorsCredentials" }];
+
+// Browsers refuse `*` with credentials but accept an echoed origin, so the echo is the exploitable one.
+tsTester.run("hono-security-and-rpc (reflected origin)", getRule("hono-security-and-rpc"), {
+  valid: [
+    `${HONO}app.use(cors({ origin: (o) => o }));`,
+    `${HONO}app.use(cors({ origin: (o) => (allowed.has(o) ? o : null), credentials: true }));`,
+    `${HONO}app.use(cors({ origin: (o) => { if (!allowed.has(o)) return null; return o; }, credentials: true }));`,
+  ],
+  invalid: [
+    { code: `${HONO}app.use(cors({ origin: (o) => o, credentials: true }));`, errors: REFLECTED },
+    { code: `${HONO}app.use(cors({ origin: (o, c) => { return o; }, credentials: true }));`, errors: REFLECTED },
+    { code: `${HONO}app.use(cors({ origin: (o) => o || "*", credentials: true }));`, errors: REFLECTED },
+    { code: `${HONO}const echo = (o) => o; app.use(cors({ origin: echo, credentials: true }));`, errors: REFLECTED },
+    { code: `${HONO}app.use(cors({ origin: ["*"], credentials: true }));`, errors: REFLECTED },
+  ],
+});
+
+// Drizzle drops undefined conditions: `and(undefined, undefined)` sends `delete from "users"` with no WHERE.
+tsTester.run("drizzle-write-needs-where (conditions that can all vanish)", getRule("drizzle-write-needs-where"), {
+  valid: [
+    "db.delete(users).where(and(eq(users.id, id), org ? eq(users.org, org) : undefined));",
+    "db.delete(users).where(org ? eq(users.org, org) : eq(users.id, id));",
+    "db.delete(users).where(and(...conditions));",
+    "db.update(users).set({ name }).where(or(eq(users.id, id), org && eq(users.org, org)));",
+    "const where = eq(users.id, id); db.delete(users).where(where);",
+  ],
+  invalid: [
+    {
+      code: "db.delete(users).where(and(a ? eq(users.a, a) : undefined, b ? eq(users.b, b) : undefined));",
+      errors: [{ messageId: "deleteMissingWhere" }],
+    },
+    {
+      code: "db.update(users).set({ name }).where(id ? eq(users.id, id) : undefined);",
+      errors: [{ messageId: "updateMissingWhere" }],
+    },
+    {
+      code: "db.delete(users).where(and(id && eq(users.id, id)));",
+      errors: [{ messageId: "deleteMissingWhere" }],
+    },
+    {
+      code: "const where = or(a ? eq(users.a, a) : undefined); db.delete(users).where(where);",
+      errors: [{ messageId: "deleteMissingWhere" }],
+    },
+    { code: "db.delete(users).where(and());", errors: [{ messageId: "deleteMissingWhere" }] },
+  ],
+});

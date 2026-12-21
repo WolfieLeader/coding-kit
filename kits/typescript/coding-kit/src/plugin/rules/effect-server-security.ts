@@ -1,5 +1,5 @@
 import {
-  getBlockStatements,
+  allowsAnyOrigin,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -34,23 +34,10 @@ function calleeOwnerAndMethod(node: AstNode): {
   return { owner: getIdentifierName(unwrapExpression(callee.object)), method: getMemberPropertyName(callee) };
 }
 
-/** A predicate whose body is the literal `true` accepts every origin. */
+/** Effect reads an empty `allowedOrigins` list as every origin. */
 function acceptsEveryOrigin(node: AstNode | null | undefined, context: RuleContext): boolean {
   const value = resolveConstExpr(node, context);
-  if (value === undefined) return false;
-  if (value.type === "ArrayExpression") {
-    const elements = value.elements ?? [];
-    return elements.length === 0 || elements.some((el) => getStringValue(el) === "*");
-  }
-  if (value.type === "ArrowFunctionExpression" || value.type === "FunctionExpression") {
-    const body = isAstNode(value.body) ? unwrapExpression(value.body) : undefined;
-    if (body?.type === "Literal") return body.value === true;
-    const statements = getBlockStatements(body);
-    const only = statements.length === 1 ? statements[0] : undefined;
-    const returned = only?.type === "ReturnStatement" ? unwrapExpression(only.argument) : undefined;
-    return returned?.type === "Literal" && returned.value === true;
-  }
-  return false;
+  return (value?.type === "ArrayExpression" && (value.elements ?? []).length === 0) || allowsAnyOrigin(value, context);
 }
 
 /** True inside a `fetch` method or property function, which runs once per request. */

@@ -20,6 +20,7 @@ const CALLBACK_EFFECT_METHODS = new Set(["flatMap", "map", "sync", "promise", "t
 const GENERATOR_OWNERS = new Set(["gen", "fn", "fnUntraced", "fnUntracedEager"]);
 const EFFECT_RUNNERS = /^run(?:Promise|Sync|Fork|Callback)(?:Exit)?(?:With)?$/;
 const RECOVERY_PIPE_METHOD = /^(?:catch|orElse|match|ignore|option|result|exit|eventually|retry|sandbox)/;
+const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 const TEST_RUNNERS = new Set(["vitest", "@effect/vitest", "bun:test", "node:test", "@playwright/test"]);
 const VITEST_CALLERS = new Set(["it", "test", "beforeAll", "beforeEach", "afterAll", "afterEach"]);
 const BUILTIN_ERRORS = new Set(["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "AggregateError"]);
@@ -187,91 +188,38 @@ function isInsideEffectCallback(node: AstNode, effectNames: ReadonlySet<string>)
   return false;
 }
 
-function collectTestIdentifiers(node: AstNode | null | undefined): Set<string> {
-  const names = new Set<string>();
-  if (node === null || node === undefined) return names;
-  walkAst(node, (child) => {
-    if (child.type === "Identifier") {
-      const name = getIdentifierName(child);
-      if (name !== undefined) names.add(name);
-    }
-    return undefined;
+/** The loop stops at its first match (`break`, or a `return` of its own), so its steps cannot run together. */
+function stopsEarly(loop: AstNode): boolean {
+  let stops = false;
+  walkAst(isAstNode(loop.body) ? loop.body : undefined, (child) => {
+    if (FUNCTION_TYPES.has(child.type)) return false;
+    if (child.type === "BreakStatement" || child.type === "ReturnStatement") stops = true;
+    return !stops;
   });
-  return names;
+  return stops;
 }
 
-function isCursorPaginationLoop(loopNode: AstNode): boolean {
-  const testIds = collectTestIdentifiers((loopNode as AstNode & { readonly test?: AstNode | null }).test);
-  if (testIds.size === 0) return false;
-  const body = loopNode.body;
-  if (!isAstNode(body)) return false;
-
-  // Check whether the loop updates a condition variable (e.g. `cursor = page.nextCursor` or `hasMore = ...`)
-  // while depending on the prior iteration's yielded page, making pagination inherently sequential.
-  const declaredByYield = new Set<string>();
-  let updatesTestFromYield = false;
-  walkAst(body, (child) => {
-    if (
-      child.type === "FunctionDeclaration" ||
-      child.type === "FunctionExpression" ||
-      child.type === "ArrowFunctionExpression"
-    ) {
-      return false;
-    }
-    if (child.type === "VariableDeclarator" && unwrapExpression(child.init)?.type === "YieldExpression") {
-      const id = getIdentifierName(child.id);
-      if (id !== undefined) declaredByYield.add(id);
-      if (child.id?.type === "ObjectPattern") {
-        for (const prop of child.id.properties ?? []) {
-          if (prop.type === "Property" && isAstNode(prop.value)) {
-            const propName = getIdentifierName(prop.value);
-            if (propName !== undefined) declaredByYield.add(propName);
-          }
-        }
-      }
-    }
-    if (child.type === "AssignmentExpression") {
-      const lhs = getIdentifierName(child.left);
-      if (lhs !== undefined && testIds.has(lhs)) {
-        if (unwrapExpression(child.right)?.type === "YieldExpression") {
-          updatesTestFromYield = true;
-        } else {
-          const rhsIds = collectTestIdentifiers(child.right);
-          for (const id of rhsIds) {
-            if (declaredByYield.has(id)) updatesTestFromYield = true;
-          }
-        }
-      }
-    }
-    return undefined;
-  });
-  return updatesTestFromYield;
+/** `Console.log(...)` or `Effect.logInfo(...)`: printing a list is not a query per item. */
+function isLogCall(node: AstNode | null | undefined): boolean {
+  const callee = unwrapExpression(unwrapExpression(node)?.callee);
+  if (callee?.type !== "MemberExpression") return false;
+  const owner = getIdentifierName(unwrapExpression(callee.object));
+  return owner === "Console" || (owner === "Effect" && getMemberPropertyName(callee)?.startsWith("log") === true);
 }
 
-function isInsideRepeatedLoopPart(node: AstNode): boolean {
+/**
+ * True when `node` runs once per item of a list. A `while`, `do` or `for (;;)` loop (queue worker, polling, paging)
+ * has no list, and each round depends on the one before.
+ */
+function runsOncePerItem(node: AstNode): boolean {
   let child: AstNode = node;
   for (let cur = node.parent; cur !== null && cur !== undefined; child = cur, cur = cur.parent) {
-    if (cur.type === "ForOfStatement" || cur.type === "ForInStatement") {
-      // The iterable runs once for THIS loop, so keep walking up to check any enclosing loop.
-      if (cur.right === child) continue;
-      return true;
-    }
-    if (cur.type === "ForStatement") {
-      // The initializer runs once for THIS loop, so keep walking up to check any enclosing loop.
-      if (cur.init === child) continue;
-      return true;
-    }
-    if (cur.type === "WhileStatement" || cur.type === "DoWhileStatement") {
-      if (isCursorPaginationLoop(cur)) continue;
-      return true;
-    }
-    if (
-      cur.type === "FunctionDeclaration" ||
-      cur.type === "ArrowFunctionExpression" ||
-      cur.type === "FunctionExpression"
-    ) {
-      return false;
-    }
+    if (FUNCTION_TYPES.has(cur.type)) return false;
+    const { test } = cur as AstNode & { readonly test?: AstNode | null };
+    const isListLoop =
+      ((cur.type === "ForOfStatement" || cur.type === "ForInStatement") && cur.right !== child) ||
+      (cur.type === "ForStatement" && cur.init !== child && test !== null && test !== undefined);
+    if (isListLoop && !stopsEarly(cur)) return true;
   }
   return false;
 }
@@ -521,7 +469,7 @@ export const effectErrorChannel: RuleModule = {
       unboundedConcurrency:
         "Unbounded concurrency in `Effect.{{method}}` can exhaust outbound connections or DB pools; pass a numeric cap such as `{ concurrency: 4 }`.",
       yieldInLoop:
-        "`yield*` inside a loop runs Effects sequentially (N+1 / serial I/O); use a batched query or `Effect.forEach(items, fn, { concurrency: N })`.",
+        "`yield*` once per item runs one query or request at a time (N+1). Use one batched query or `Effect.forEach(items, fn, { concurrency: N })`; without `concurrency` it keeps the order.",
       promiseConcurrencyInEffect:
         "Avoid `Promise.{{method}}()` inside Effect modules — it bypasses structured interruption, typed errors, and bounded concurrency. Use `Effect.all({ ... }, { concurrency: N })` or `Effect.race(...)` instead.",
       allOfMap:
@@ -593,7 +541,7 @@ export const effectErrorChannel: RuleModule = {
           return;
         }
         const isEarlyReturn = node.parent?.type === "ReturnStatement";
-        if (!isEarlyReturn && isInsideRepeatedLoopPart(node)) {
+        if (!isEarlyReturn && !isLogCall(node.argument) && runsOncePerItem(node)) {
           context.report({ node, messageId: "yieldInLoop" });
         }
         if (node.parent?.type === "ExpressionStatement") {

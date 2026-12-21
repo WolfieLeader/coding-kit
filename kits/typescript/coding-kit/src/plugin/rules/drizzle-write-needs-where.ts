@@ -1,6 +1,7 @@
 import {
   getIdentifierName,
   getMemberPropertyName,
+  isAstNode,
   isConstantLiteral,
   isUndefinedNode,
   resolveConstExpr,
@@ -58,10 +59,22 @@ function walkFluentChainSteps(callNode: AstNode): ChainStep[] {
   return steps;
 }
 
-function isNullishWhereArg(context: RuleContext, arg: AstNode | undefined): boolean {
-  const resolved = resolveConstExpr(arg, context);
-  if (resolved === undefined || isUndefinedNode(resolved)) return true;
-  if (resolved.type === "Literal" && resolved.value === null) return true;
+const CONDITION_JOINERS = new Set(["and", "or"]);
+
+/** Drizzle drops an undefined condition, and `and()`/`or()` of only undefined ones, and then writes every row. */
+function canVanish(context: RuleContext, arg: AstNode | null | undefined): boolean {
+  const node = resolveConstExpr(arg, context);
+  if (node === undefined || isUndefinedNode(node)) return true;
+  if (node.type === "Literal") return node.value === null;
+  if (node.type === "ConditionalExpression") {
+    return (
+      canVanish(context, isAstNode(node.consequent) ? node.consequent : undefined) || canVanish(context, node.alternate)
+    );
+  }
+  if (node.type === "LogicalExpression" && node.operator === "&&") return true;
+  if (node.type === "CallExpression" && CONDITION_JOINERS.has(getIdentifierName(unwrapExpression(node.callee)) ?? "")) {
+    return (node.arguments ?? []).every((condition) => canVanish(context, condition));
+  }
   return false;
 }
 
@@ -70,7 +83,7 @@ function hasValidWhere(context: RuleContext, steps: readonly ChainStep[]): boole
     if (step.method !== "where") return false;
     const args = step.call.arguments ?? [];
     if (args.length === 0) return false;
-    return !isNullishWhereArg(context, args[0]);
+    return !canVanish(context, args[0]);
   });
 }
 
@@ -83,9 +96,9 @@ export const drizzleWriteNeedsWhere: RuleModule = {
     },
     messages: {
       updateMissingWhere:
-        "Drizzle update().set() chain has no .where(...) clause and will overwrite every row in the table; add .where(...) to scope the update.",
+        "Drizzle update().set() chain has no .where(...) clause, or one whose conditions can all be undefined, and will overwrite every row in the table; add a condition that is always set.",
       deleteMissingWhere:
-        "Drizzle delete() chain has no .where(...) clause and will delete every row in the table; add .where(...) to scope the delete.",
+        "Drizzle delete() chain has no .where(...) clause, or one whose conditions can all be undefined, and will delete every row in the table; add a condition that is always set.",
     },
     schema: [],
   },

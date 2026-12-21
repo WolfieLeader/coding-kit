@@ -16,6 +16,8 @@ const COLLECTION_MUTATORS = new Set(["add", "set", "delete", "clear"]);
 const GLOBAL_OBJECTS = new Set(["globalThis", "global", "window", "self"]);
 
 const DEFAULT_ALLOWED_CLASSES = [
+  // Keeps state per request, and only one shared instance can do that.
+  "AsyncLocalStorage",
   "Hono",
   "OpenAPIHono",
   "TextEncoder",
@@ -34,6 +36,15 @@ const DEFAULT_ALLOWED_CLASSES = [
   "Intl.Segmenter",
   "Intl.ListFormat",
 ] as const;
+
+const TYPED_ARRAY = /^(?:Big)?(?:Uint|Int|Float)\d+(?:Clamped)?Array$/;
+
+/** `new Date("2026-01-01")` and `new Uint8Array([1, 2])` hold a fixed value; `new Date()` and a buffer do not. */
+function isFixedValue(className: string, init: AstNode): boolean {
+  const firstArg = unwrapExpression(init.arguments?.[0]);
+  if (firstArg === undefined) return false;
+  return className === "Date" || (TYPED_ARRAY.test(className) && firstArg.type === "ArrayExpression");
+}
 
 const POSTGRES_POOL = ["createPool", "connect"];
 const REDIS_FACTORIES = new Set([
@@ -249,7 +260,7 @@ export const noModuleState: RuleModule = {
       topLevelLet:
         "Avoid module-scope '{{kind}}' declaration '{{name}}', which leaks mutable state across requests; pass state via parameters, request context, or an Effect Ref/Layer.",
       mutableCollection:
-        "Avoid module-scope mutable {{collection}} '{{name}}', which leaks state across requests; create it per request/instance or manage it via a service/Layer.",
+        "Avoid module-scope mutable {{collection}} '{{name}}', which leaks state across requests; create it per request or in a service/Layer, or type a fixed lookup as `ReadonlySet` or `ReadonlyMap`.",
       mutableLiteral:
         "Avoid empty mutable module-scope literal for '{{name}}', which is typically mutated across requests; freeze with Object.freeze(...), mark 'as const', or move state into request scope.",
       mutableInstance:
@@ -283,6 +294,14 @@ export const noModuleState: RuleModule = {
     const allowedClasses = new Set<string>([...DEFAULT_ALLOWED_CLASSES, ...(options.allowedClasses ?? [])]);
     const flagClassInstances = options.flagClassInstances !== false;
     const sockets: SocketImports = { direct: new Map(), namespaces: new Map() };
+
+    const checkInstance = (declarator: AstNode, init: AstNode, name: string): void => {
+      const callee = unwrapExpression(init.callee);
+      if (!flagClassInstances || callee === undefined) return;
+      const className = context.sourceCode.getText(callee);
+      if (allowedClasses.has(className) || isFixedValue(className, init)) return;
+      context.report({ node: declarator, messageId: "mutableInstance", data: { className, name } });
+    };
 
     const reportSocketClients = (declaration: AstNode): void => {
       if (sockets.direct.size === 0 && sockets.namespaces.size === 0) return;
@@ -349,16 +368,7 @@ export const noModuleState: RuleModule = {
               }
               continue;
             }
-            if (flagClassInstances && callee !== undefined) {
-              const className = context.sourceCode.getText(callee);
-              if (!allowedClasses.has(className)) {
-                context.report({
-                  node: declarator,
-                  messageId: "mutableInstance",
-                  data: { className, name },
-                });
-              }
-            }
+            checkInstance(declarator, init, name);
             continue;
           }
 
