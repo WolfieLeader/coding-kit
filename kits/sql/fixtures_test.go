@@ -1,11 +1,12 @@
 package sql
 
 import (
-	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,11 +15,11 @@ import (
 
 // migrationFixture is a goose migration of testdata/fixtures, the rules its
 // "-- want:" line says it breaks, and the PostgreSQL major its
-// "-- postgres:" line declares, 18 without one.
+// "-- postgres:" line declares, or "" for the script's default.
 type migrationFixture struct {
 	name, path, content string
 	want                []string
-	postgres            int
+	postgres            string
 }
 
 func migrationFixtures(t *testing.T, kind string) []migrationFixture {
@@ -37,7 +38,7 @@ func migrationFixtures(t *testing.T, kind string) []migrationFixture {
 			t.Fatal(err)
 		}
 
-		f := migrationFixture{name: filepath.Base(file), path: file, content: string(data), postgres: oldestPostgres}
+		f := migrationFixture{name: filepath.Base(file), path: file, content: string(data)}
 
 		for line := range strings.Lines(f.content) {
 			line = strings.TrimSpace(line)
@@ -46,9 +47,11 @@ func migrationFixtures(t *testing.T, kind string) []migrationFixture {
 			}
 
 			if v, ok := strings.CutPrefix(line, "-- postgres: "); ok {
-				if f.postgres, err = strconv.Atoi(v); err != nil {
+				if _, err := strconv.Atoi(v); err != nil {
 					t.Fatalf("%s: %v", file, err)
 				}
+
+				f.postgres = v
 			}
 		}
 
@@ -65,48 +68,63 @@ func migrationFixtures(t *testing.T, kind string) []migrationFixture {
 // check runs squawk with the kit's decisions on the Up section, as goose runs
 // it, and the kit's own checks, as kit check does, and returns the rules that
 // fire.
-func (f migrationFixture) check(t *testing.T, k *Kit) []string {
+// finding reads one line the script prints: squawk's gcc report
+// ("file:line:col: warning: rule text") or the script's own
+// ("file:line: rule: text").
+var finding = regexp.MustCompile(`^migrations/[^:]+:[0-9]+:(?:[0-9]+: [a-z]+:)? ([a-z0-9-]+)[: ]`)
+
+// runScript runs scripts/check-migrations.sh on the files, as a consumer runs
+// their copy, and returns the rules it reports. It fails the test when the
+// script's exit status disagrees with its findings, or prints a line that is
+// not a finding.
+func runScript(t *testing.T, postgres string, files map[string]string) []string {
 	t.Helper()
 
-	m := ReadMigration(f.content)
-	up := filepath.Join(t.TempDir(), f.name)
-
-	if err := os.WriteFile(up, []byte(m.Up), 0o600); err != nil {
+	script, err := filepath.Abs(filepath.Join("scripts", "check-migrations.sh"))
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	transaction := "--assume-in-transaction"
-	if !m.Transaction {
-		transaction = "--no-assume-in-transaction"
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "migrations"), 0o700); err != nil {
+		t.Fatal(err)
 	}
 
-	args := append([]string{"--config", os.DevNull, "--reporter", "json", transaction}, k.SquawkArgs(f.postgres)...)
-	out, err := exec.CommandContext(t.Context(), "squawk", append(args, up)...).Output()
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, "migrations", name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cmd := exec.CommandContext(t.Context(), "sh", script, "migrations")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "SKIP_HISTORY_CHECK=1", "SQUAWK_REPORTER=gcc")
+	if postgres != "" {
+		cmd.Env = append(cmd.Env, "PG_VERSION="+postgres+".0")
+	}
+
+	out, err := cmd.CombinedOutput()
 
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
-		t.Fatalf("squawk: %v", err)
-	}
-
-	var report []struct {
-		Line int    `json:"line"`
-		Rule string `json:"rule_name"`
-	}
-
-	if err := json.Unmarshal(out, &report); err != nil {
-		t.Fatalf("squawk's report: %v\n%s", err, out)
+		t.Fatalf("check-migrations.sh: %v", err)
 	}
 
 	var rules []string
 
-	for _, r := range report {
-		if !ConcurrentTimeout(f.content, r.Line+1, r.Rule) {
-			rules = append(rules, r.Rule)
+	for line := range strings.Lines(string(out)) {
+		m := finding.FindStringSubmatch(line)
+		if m == nil {
+			t.Errorf("check-migrations.sh printed a line that is not a finding: %q", line)
+
+			continue
 		}
+
+		rules = append(rules, m[1])
 	}
 
-	for _, found := range slices.Concat(k.CheckMigration(f.name, f.content), k.CheckStatements(f.name, f.content, f.postgres)) {
-		rules = append(rules, found.Rule)
+	if failed := err != nil; failed != (len(rules) > 0) {
+		t.Errorf("check-migrations.sh failed %v with findings %v", failed, rules)
 	}
 
 	slices.Sort(rules)
@@ -114,10 +132,6 @@ func (f migrationFixture) check(t *testing.T, k *Kit) []string {
 	return slices.Compact(rules)
 }
 
-// TestMigrationFixtures runs the pinned squawk and the kit's own checks over
-// every fixture: a flagged one breaks exactly the rules it names, a clean
-// one, written the way the messages say, breaks none, and every rule that is
-// on is broken by some flagged fixture.
 func TestMigrationFixtures(t *testing.T) {
 	t.Parallel()
 
@@ -125,7 +139,7 @@ func TestMigrationFixtures(t *testing.T) {
 	covered := map[string]bool{}
 
 	for _, f := range migrationFixtures(t, "flagged") {
-		got := f.check(t, k)
+		got := runScript(t, f.postgres, map[string]string{f.name: f.content})
 		want := slices.Sorted(slices.Values(f.want))
 
 		if !slices.Equal(got, want) {
@@ -138,7 +152,7 @@ func TestMigrationFixtures(t *testing.T) {
 	}
 
 	for _, f := range migrationFixtures(t, "clean") {
-		if got := f.check(t, k); len(got) > 0 {
+		if got := runScript(t, f.postgres, map[string]string{f.name: f.content}); len(got) > 0 {
 			t.Errorf("%s: broke %v, want none", f.name, got)
 		}
 	}
@@ -148,7 +162,33 @@ func TestMigrationFixtures(t *testing.T) {
 			t.Errorf("no flagged fixture breaks %s", r)
 		}
 	}
+
+	for r := range covered {
+		if !k.On(r) {
+			t.Errorf("a fixture breaks %s, which no decision turns on", r)
+		}
+	}
 }
 
-// migrationChecks are the kit's own checks of one migration file.
-var migrationChecks = []string{"no-down", "transaction", "no-transaction", "table-rewrite", "postgres-19", "set-expression"}
+// TestMigrationVersions holds goose's reading of a version: the number
+// before the first underscore, so 001 and 1 are one version.
+func TestMigrationVersions(t *testing.T) {
+	t.Parallel()
+
+	table := "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\nCREATE TABLE %s (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY);\n"
+	got := runScript(t, "", map[string]string{
+		"001_a.sql": fmt.Sprintf(table, "a"),
+		"1_b.sql":   fmt.Sprintf(table, "b"),
+		"002_c.sql": fmt.Sprintf(table, "c"),
+	})
+
+	if !slices.Equal(got, []string{"migration-version"}) {
+		t.Errorf("broke %v, want [migration-version]", got)
+	}
+
+	if got := runScript(t, "", map[string]string{"001_a.sql": fmt.Sprintf(table, "a"), "002_c.sql": fmt.Sprintf(table, "c")}); len(got) > 0 {
+		t.Errorf("distinct versions broke %v", got)
+	}
+}
+
+var migrationChecks = []string{"squawk-ignore", "no-down", "transaction", "no-transaction", "table-rewrite", "postgres-19", "set-expression", "view-security-invoker"}

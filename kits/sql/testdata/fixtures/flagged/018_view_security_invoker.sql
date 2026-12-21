@@ -6,3 +6,5 @@ CREATE VIEW active_orders AS
 SELECT id, tenant_id, status
 FROM orders
 WHERE deleted_at IS NULL;
+CREATE VIEW open_orders WITH (security_invoker = off) AS
+SELECT id FROM orders WHERE status = 'open';

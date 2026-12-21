@@ -113,7 +113,7 @@ rules:
   - rule: ban-concurrent-index-creation-in-transaction
     default: on
     state: off
-    why: "The kit's transaction check owns it: it reports CREATE INDEX CONCURRENTLY in a transaction and every other statement that cannot run in one, which this rule does not."
+    why: "check-migrations.sh's transaction check owns it: it reports CREATE INDEX CONCURRENTLY in a transaction and every other statement that cannot run in one, such as VACUUM and CREATE DATABASE, which this rule does not."
   - rule: ban-create-domain-with-constraint
     default: on
     state: on

@@ -2,11 +2,16 @@
 # apply every migration. Each is on, says why in one sentence of fact, and prints its message, which
 # says what to write instead.
 #
-#   rule      the name kit check prints, and the name an exception in agentic-kit.yaml lifts.
+#   rule      the name the check prints: scripts/check-migrations.sh for a migration, else the code
+#             that reports it.
 #   state     on or off.
 #   why       one sentence of fact.
-#   message   what kit check prints after the file and line.
+#   message   what the check prints after the file, the line and the rule.
 rules:
+  - rule: squawk-ignore
+    state: on
+    why: "An inline squawk-ignore hides a finding from every later reader with no reason written down, while the kit's rule decisions live in squawk.yaml, where each says why."
+    message: "squawk-ignore is not allowed: fix the migration, or turn the rule off in your copy of this script and say why"
   - rule: no-down
     state: on
     why: "The kit writes no down migrations (README.md, decision 3): a Down section is code no test runs, and running one on a database with data loses what was written since the Up section ran."
@@ -26,11 +31,11 @@ rules:
   - rule: table-rewrite
     state: on
     why: "VACUUM FULL and CLUSTER hold an ACCESS EXCLUSIVE lock for the whole rewrite, PostgreSQL 18 has no online form of either, and squawk's prefer-repack reports them only from 19 on (crates/squawk_linter/src/rules/prefer_repack.rs:61 at v2.75.0)."
-    message: "VACUUM FULL and CLUSTER block reads and writes for the whole rewrite: take it out of the migrations, or declare sql.postgres: 19 and write REPACK (CONCURRENTLY) in a NO TRANSACTION file"
+    message: "VACUUM FULL and CLUSTER block reads and writes for the whole rewrite: take it out of the migrations, or set PG_VERSION=19.0 and write REPACK (CONCURRENTLY) in a NO TRANSACTION file"
   - rule: postgres-19
     state: on
     why: "REPACK is new in PostgreSQL 19 (PostgreSQL 19 docs, REPACK), so on a project that declares 18, the oldest release it runs on, the migration fails with a syntax error."
-    message: "REPACK needs PostgreSQL 19: declare sql.postgres: 19 in agentic-kit.yaml once every database the project runs on is 19"
+    message: "REPACK needs PostgreSQL 19: set PG_VERSION=19.0 once every database the migrations run on is 19"
   - rule: set-expression
     state: on
     why: "ALTER COLUMN ... SET EXPRESSION changes the values existing clients read, and on a STORED column rewrites the table under an ACCESS EXCLUSIVE lock (PostgreSQL 19 docs, ALTER TABLE)."

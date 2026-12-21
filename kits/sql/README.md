@@ -14,8 +14,8 @@ sh scripts/check-migrations.sh migrations
 
 What `scripts/check-migrations.sh` runs:
 
-- Refuses inline `squawk-ignore` comments and `-- +goose Down` sections.
-- Runs `squawk` v2.75.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a file declares `-- +goose NO TRANSACTION`). Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`).
+- Runs `squawk` v2.75.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a file declares `-- +goose NO TRANSACTION`). Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
+- Runs the kit's own migration checks below on `squawk`'s parse of each file (`squawk --debug parse`), so a string or a comment never reads as a statement.
 - Verifies migration immutability against `origin/main` (or `origin/$GITHUB_BASE_REF` in GitHub Actions, configurable via `BASE_REF`): fails if a merged migration was modified or deleted, or if a new migration sorts before the latest merged migration.
 
 To run `squawk` directly on a single file:
@@ -53,17 +53,19 @@ squawk --config /dev/null --pg-version 18.0 --assume-in-transaction \
 
 `squawk` v2.75.0 has 78 rules, all decided in [squawk.yaml](squawk.yaml): 65 on (47 of 51 default-on, 18 of 27 opt-in) and 13 off.
 
-The kit's additional checks in [checks.yaml](checks.yaml) (verified by Go tests in this package):
+The kit's own checks in [checks.yaml](checks.yaml). `scripts/check-migrations.sh` runs the ones on migrations, from `squawk-ignore` to `view-security-invoker`, and the fixture tests run the script itself on [testdata/fixtures](testdata/fixtures):
 
 | Check | Fails on |
 | --- | --- |
-| `no-down` | a `-- +goose Down` section |
+| `squawk-ignore` | an inline `squawk-ignore` comment |
+| `no-down` | a `-- +goose Down` section, in any case, as goose reads it |
 | `transaction` | a statement PostgreSQL refuses in a transaction block (`CONCURRENTLY`, `VACUUM`, `ALTER SYSTEM`, ...) in a transactional file |
 | `no-transaction` | a `NO TRANSACTION` file with anything other than `SET` and one non-transactional statement |
 | `migration-version` | two files in a folder with the same goose version |
 | `table-rewrite` | `VACUUM FULL` or `CLUSTER` on PostgreSQL 18 (`squawk`'s `prefer-repack` reports them from 19) |
 | `postgres-19` | `REPACK` when targeting PostgreSQL 18 |
 | `set-expression` | `ALTER COLUMN ... SET EXPRESSION` |
+| `view-security-invoker` | a `CREATE VIEW` without `WITH (security_invoker = true)`, which checks the view owner's permissions and row-level security instead of the caller's |
 | `drizzle-timestamptz` | `timestamp()` without `withTimezone: true` |
 | `drizzle-bigint` | `integer()`, `smallint()`, `serial()`, `smallserial()` |
 | `drizzle-migrator` | an import of `drizzle-orm/.../migrator` |

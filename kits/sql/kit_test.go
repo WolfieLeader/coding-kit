@@ -99,9 +99,16 @@ func TestEveryOwnCheckIsDeclared(t *testing.T) {
 		}
 	}
 
+	script, err := os.ReadFile(filepath.Join("scripts", "check-migrations.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// check-migrations.sh holds each message of its checks once, beside the
+	// rule's name, so a check that the code does not report is the script's.
 	for _, r := range k.Own {
-		if !used[r.Rule] {
-			t.Errorf("checks.yaml declares %s, which nothing reports", r.Rule)
+		if !used[r.Rule] && !strings.Contains(string(script), `"`+r.Message+`"`) {
+			t.Errorf("checks.yaml declares %s, which nothing reports with its message", r.Rule)
 		}
 	}
 }
@@ -217,15 +224,7 @@ func TestCheckMigrationsScriptParity(t *testing.T) {
 		case "--include":
 			wantInc = args[i+1]
 		case "--exclude":
-			// check-migrations.sh runs squawk directly without a separate Go transaction checker,
-			// so ban-concurrent-index-creation-in-transaction stays enabled in the script.
-			var kept []string
-			for name := range strings.SplitSeq(args[i+1], ",") {
-				if name != "ban-concurrent-index-creation-in-transaction" {
-					kept = append(kept, name)
-				}
-			}
-			wantExc = strings.Join(kept, ",")
+			wantExc = args[i+1]
 		}
 	}
 
