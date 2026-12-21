@@ -59,6 +59,7 @@ Copy-and-adapt workflows that pass this kit's checks. They install the pinned to
 | [`templates/publish-npm.yml`](templates/publish-npm.yml) | `actionlint` + `zizmor` | Two-stage secretless ARM64 npm release workflow (OIDC `--provenance`, Node 26) | `.github/workflows/publish-npm.yml` |
 | [`templates/image.yml`](templates/image.yml) | `actionlint` + `zizmor` + `workflows.unit.test.ts` | ARM64 PR/push workflow that builds the Dockerfile and starts the image read-only, non-root and with no capabilities until its health route answers | `.github/workflows/image.yml` |
 | [`templates/security.yml`](templates/security.yml) | `actionlint` + `zizmor` | Weekly + PR `gitleaks`, `osv-scanner`, `zizmor`, and `knip` dead-code workflow | `.github/workflows/security.yml` |
+| [`templates/codeql.yml`](templates/codeql.yml) | `actionlint` + `zizmor` | ARM64 PR, `main` and weekly CodeQL code scanning with the `security-extended` queries (free on public repositories; private ones need GitHub Code Security) | `.github/workflows/codeql.yml` |
 | [`templates/promote-prod.yml`](templates/promote-prod.yml) | `actionlint` + `zizmor` | Fast-forward green-SHA production readiness gate with `PROD_DEPLOY_ENABLED` freeze switch (append your deploy step) | `.github/workflows/promote-prod.yml` |
 
 ## What it enforces
