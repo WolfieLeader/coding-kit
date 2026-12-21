@@ -3,8 +3,10 @@
 
 <br/><br/>
 
-<p>Opinionated paved paths, deterministic checks, and copy-and-adapt scaffolding for humans and coding agents.<br/>
-Strongest layer first. Native tooling. Zero monolithic wrappers.</p>
+<h3>Guardrails for coding agents.</h3>
+
+<p>Your agent writes the code. These checks catch its bugs, and it fixes them before you review.<br/>
+They run inside the tools you already use: no wrapper, no service, no telemetry.</p>
 
 <p align="center">
   <a href="https://opensource.org/licenses/MIT" rel="nofollow"><img src="https://img.shields.io/github/license/WolfieLeader/coding-kit?color=DC343B" alt="License"></a>
@@ -15,39 +17,40 @@ Strongest layer first. Native tooling. Zero monolithic wrappers.</p>
 </p>
 
 <p align="center">
-  <a href="./typescript/coding-kit/README.md"><img alt="TypeScript" src="https://img.shields.io/badge/typescript-2563EB?style=for-the-badge&logoColor=white"></a>
-  <a href="./go/README.md"><img alt="Go" src="https://img.shields.io/badge/go-00ADD8?style=for-the-badge&logoColor=white"></a>
-  <a href="./kits/sql/README.md"><img alt="SQL" src="https://img.shields.io/badge/sql-336791?style=for-the-badge&logoColor=white"></a>
-  <a href="./kits/github-actions/README.md"><img alt="Actions" src="https://img.shields.io/badge/github--actions-2088FF?style=for-the-badge&logoColor=white"></a>
-  <a href="./kits/docker/README.md"><img alt="Docker" src="https://img.shields.io/badge/docker-2496ED?style=for-the-badge&logoColor=white"></a>
-  <a href="./kits/kubernetes/README.md"><img alt="Kubernetes" src="https://img.shields.io/badge/kubernetes-326CE5?style=for-the-badge&logoColor=white"></a>
-  <a href="./kits/terraform/README.md"><img alt="Terraform" src="https://img.shields.io/badge/terraform-7B42BC?style=for-the-badge&logoColor=white"></a>
-  <a href="./templates/README.md"><img alt="templates" src="https://img.shields.io/badge/templates-059669?style=for-the-badge&logoColor=white"></a>
-  <a href="./skills/README.md"><img alt="skills" src="https://img.shields.io/badge/skills-D97706?style=for-the-badge&logoColor=white"></a>
-  <a href="./agents/README.md"><img alt="agents" src="https://img.shields.io/badge/reviewers-7C3AED?style=for-the-badge&logoColor=white"></a>
+  <a href="#quick-start-"><b>Quick start</b></a> ·
+  <a href="#what-your-agent-sees-"><b>What your agent sees</b></a> ·
+  <a href="#products-"><b>Products</b></a> ·
+  <a href="#why-trust-it-"><b>Why trust it</b></a> ·
+  <a href="#for-coding-agents-"><b>For coding agents</b></a>
 </p>
 
 </div>
 
-## Kits 🧰
+## How It Works 🔁
 
-A kit holds the decisions for one language or platform: every rule of its tools on or off with a reason, one pick per job, and fixtures that prove both. It plugs into the tools you already run and wraps none of them. [How a kit decides](./kits/README.md#how-a-kit-decides).
+```mermaid
+flowchart TD
+    A["🤖 Your agent writes code"] --> B["It runs the checks you already use<br/>Oxlint · go vet · squawk · zizmor · hadolint · TFLint"]
+    B -->|"a check fails"| C["❌ The message names the bug and the fix"]
+    C -->|"it fixes the code"| A
+    B -->|"all pass"| D["✅ You review code that already passed"]
+```
 
-| Kit | Stack | What it ships | Get it |
-| --- | --- | --- | --- |
-| [**TypeScript, HTML & CSS**](./typescript/coding-kit/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 843 decided Oxlint rules, 88 custom Oxlint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
-| [**Go**](./go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [Go analyzers](./go/vet/README.md) (`go tool coding-kit`) with 26 `go/analysis` passes (24 custom Go analyzers, 2 upstream); [`validate`](./go/validate/README.md) for typed, checked JSON bodies; route and architecture test templates | Go modules `go/vet` and `validate`, plus a copied profile |
-| [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, migration immutability check, database invariant templates (`utc`, `roles`, `query-plans`) | Copy |
-| [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, `zizmor.yml`, `check-workflows.ts` for pin parity, job timeouts and the update bot | Copy |
-| [**Docker**](./kits/docker/README.md) *(experimental)* | `hadolint`, ShellCheck, BuildKit, Compose | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates | Copy |
-| [**Kubernetes**](./kits/kubernetes/README.md) *(experimental)* | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values and graceful-drain test templates | Copy |
-| [**Terraform**](./kits/terraform/README.md) *(experimental)* | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets | Copy |
-| **Python** *(planned)* | — | — | — |
-| **Rust** *(planned)* | — | — | — |
+Each kit decides every rule of its tools, on or off, with a one-sentence reason. Each message says what breaks and how to fix it, so an agent can act on it without asking you.
 
 ## Quick Start 🚀
 
-### TypeScript, HTML & CSS
+> [!TIP]
+> Let your agent do it. Install the skill, then tell your agent: **"Adopt coding-kit in this repo."**
+
+```bash
+npx skills add WolfieLeader/coding-kit@v0.3.0 --skill adopt-coding-kit
+```
+
+[`adopt-coding-kit`](./skills/adopt-coding-kit/SKILL.md) finds your stack, sets up each product that fits it, and plants a bug to prove the checks catch it before it calls the job done. The command installs into Claude Code, Codex, Cursor, Copilot and [other agents](https://www.skills.sh/agent); commit the `skills-lock.json` it writes. [Other ways to install](./skills/README.md#installing-in-a-repository).
+
+<details>
+<summary><b>By hand: TypeScript, HTML & CSS</b></summary>
 
 ```bash
 pnpm add -D coding-kit oxlint oxfmt tsrs eslint-plugin-regexp
@@ -81,38 +84,143 @@ export default defineCodingKitConfig({
 
 Run Effect type-aware diagnostics with `pnpm exec effect-tsgo tsrs --noEmit` (or plain `pnpm exec tsrs --noEmit` without Effect). [Package docs](./typescript/coding-kit/README.md) · [Recommended stack](./typescript/coding-kit/STACK.md)
 
-### Go
+</details>
+
+<details>
+<summary><b>By hand: Go</b></summary>
 
 ```bash
 cp go/profiles/service.golangci.yml .golangci.yml
-go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/coding-kit@latest
+go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/coding-kit@v0.3.0
 go tool coding-kit ./...
 ```
 
 [Kit docs](./go/README.md) · [Recommended stack](./go/STACK.md)
 
-### SQL, GitHub Actions, Docker, Kubernetes & Terraform
+</details>
 
-Copy the kit's files into your repository and run its tools directly:
+<details>
+<summary><b>By hand: SQL, GitHub Actions, Docker, Kubernetes & Terraform</b></summary>
+
+Copy the kit's files from a tagged commit into your repository and run its tools directly:
 
 | Kit | First check | All steps |
 | --- | --- | --- |
 | SQL | `sh scripts/check-migrations.sh migrations` | [Quick start](./kits/sql/README.md#quick-start) |
-| GitHub Actions | `zizmor --offline --config zizmor.yml --persona=auditor --no-ignores --strict-collection .github` | [Quick start](./kits/github-actions/README.md#quick-start) |
+| GitHub Actions | `actionlint` | [Quick start](./kits/github-actions/README.md#quick-start) |
 | Docker | `hadolint --config .hadolint.yaml Dockerfile` | [Quick start](./kits/docker/README.md#quick-start) |
 | Kubernetes | `helm lint --strict deploy/chart` | [Quick start](./kits/kubernetes/README.md#quick-start) |
 | Terraform | `tofu fmt -check -recursive -diff` | [Quick start](./kits/terraform/README.md#quick-start) |
 
-### Agent Settings & CLI Tools
+</details>
+
+<details>
+<summary><b>By hand: agent settings & CLI tools</b></summary>
 
 ```bash
 mkdir -p .claude && cp templates/claude/settings.json .claude/settings.json
 sh tools/macos.sh   # or: sh tools/ubuntu.sh
 ```
 
+</details>
+
+## What Your Agent Sees 👀
+
+An agent writes a call to a payment API:
+
+```typescript
+const res = await fetch(`https://api.example.com/charges/${id}`, {
+  headers: { "x-api-key": apiKey },
+});
+```
+
+It runs Oxlint, and `coding-kit` stops it twice. Each message names the bug and the fix:
+
+```console
+$ pnpm exec oxlint src
+src/billing.ts:2:21: error coding-kit(require-fetch-deadline): Outbound fetch() call has no abort signal and can hang indefinitely; pass { signal: AbortSignal.timeout(ms) } or forward a caller AbortSignal.
+
+$ pnpm exec oxlint src
+src/billing.ts:2:21: error coding-kit(require-fetch-deadline): Server fetch() must set `redirect: "error"`, or `redirect: "manual"` and check each 3xx: a followed redirect keeps headers such as `x-api-key` on another host, and can reach internal addresses.
+```
+
+It fixes both, and the run passes:
+
+```diff
+ const res = await fetch(`https://api.example.com/charges/${id}`, {
+   headers: { "x-api-key": apiKey },
++  signal: AbortSignal.timeout(5_000),
++  redirect: "error",
+ });
+```
+
+Without the check, this call can hang a request forever, or follow a redirect and send the API key to another host. You never see either bug in review.
+
+## Products 📦
+
+| | Product | What you get | Get it |
+| --- | --- | --- | --- |
+| 🤖 | **Agent setup** | Lean [`AGENTS.md`](./templates/AGENTS.md), Claude Code [`settings.json`](./templates/claude/settings.json) (secret reads denied, destructive commands ask first), [git hooks](./templates/githooks), a diff-aware [`verify.ts`](./templates/verify), [16 skills](./skills/README.md) and [5 read-only reviewers](./agents/README.md) | Copy |
+| 🟦 | [**TypeScript, HTML & CSS**](./typescript/coding-kit/README.md) | 843 decided Oxlint rules, 88 custom Oxlint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
+| 🐹 | [**Go analyzers**](./go/vet/README.md) | 26 `go/analysis` passes (24 custom Go analyzers, 2 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
+| 🐹 | [**Go input validation**](./go/validate/README.md) | Untrusted JSON into a typed value, checked by your go-playground/validator: unknown or repeated keys, missing fields and oversized bodies are errors, and errors are safe to log | `go get` (`validate`) |
+| 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes and Terraform: every rule decided, copyable configs and checks | Copy |
+| 🔧 | [**CLI tools**](./tools/README.md) | Pinned, SHA-256-verified installers for the tools the kits run, on macOS and Ubuntu | `sh tools/macos.sh` |
+
+## Kits 🧰
+
+A kit holds the decisions for one language or platform: every rule of its tools on or off with a reason, one pick per job, and fixtures that prove both. It plugs into the tools you already run and wraps none of them. [How a kit decides](./kits/README.md#how-a-kit-decides).
+
+| Kit | Stack | What it ships | Get it |
+| --- | --- | --- | --- |
+| [**TypeScript, HTML & CSS**](./typescript/coding-kit/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 843 decided Oxlint rules, 88 custom Oxlint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
+| [**Go**](./go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [Go analyzers](./go/vet/README.md) (`go tool coding-kit`) with 26 `go/analysis` passes (24 custom Go analyzers, 2 upstream); [`validate`](./go/validate/README.md) for typed, checked JSON bodies; route and architecture test templates | Go modules `go/vet` and `validate`, plus a copied profile |
+| [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, migration immutability check, database invariant templates (`utc`, `roles`, `query-plans`) | Copy |
+| [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, `zizmor.yml`, `check-workflows.ts` for pin parity, job timeouts and the update bot | Copy |
+| [**Docker**](./kits/docker/README.md) *(experimental)* | `hadolint`, ShellCheck, BuildKit, Compose | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates | Copy |
+| [**Kubernetes**](./kits/kubernetes/README.md) *(experimental)* | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values and graceful-drain test templates | Copy |
+| [**Terraform**](./kits/terraform/README.md) *(experimental)* | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets | Copy |
+| **Python** *(planned)* | — | — | — |
+| **Rust** *(planned)* | — | — | — |
+
+## What It Is, and What It Isn't 🧭
+
+| ✅ It is | ❌ It isn't |
+| --- | --- |
+| Decisions and checks for tools you already run: Oxlint, `tsrs`, `golangci-lint`, `go vet`, `squawk`, `zizmor`, `hadolint`, `kube-linter`, TFLint | A wrapper CLI: each tool runs as itself, with a config you can read |
+| Files your agent follows: `AGENTS.md`, settings, git hooks, skills, reviewers | An agent, an account or a hosted service. It sends no telemetry |
+| A dev dependency and files you copy and own | An SDK or framework: the few pieces that run in your app (`validate`, prebuilt parsers) are opt-in |
+
+## Why Trust It 🔒
+
+| | |
+| --- | --- |
+| 🔏 **Signed releases** | npm Trusted Publishing with provenance ([`publish.yml`](./.github/workflows/publish.yml)); each release tag must sit on `main` and have changelog notes |
+| 📦 **Zero runtime dependencies** | The npm package declares peers only. Nothing extra lands in your tree |
+| ⚖️ **Every rule decided** | 843 upstream Oxlint rules, and every rule of every kit's tools, each on or off with a reason. A test fails when a tool release adds a rule with no decision |
+| 🧪 **Proved on code** | Each kit runs its decided configs over bad and good fixtures in CI, and tests keep the rule counts in these docs true |
+| 📌 **Pinned tools** | CLI installers verify SHA-256 checksums, and CI pins every action to a commit |
+| 📚 **Sourced** | [Dated, facts-only research atlases](./atlases/README.md) behind each decision |
+| 🧾 **MIT** | Fork it, vendor it, change it |
+
+## For Coding Agents 🤖
+
+If you are a coding agent working with `coding-kit`:
+
+1. **To adopt it,** follow [`skills/adopt-coding-kit/SKILL.md`](./skills/adopt-coding-kit/SKILL.md). In a TypeScript repo, the same file ships in the npm package at `node_modules/coding-kit/skills/adopt-coding-kit/SKILL.md`.
+2. **When a check fails, fix the cause.** The message names the fix. A lint disable needs `-- <reason>`, and the locked security rules refuse one.
+3. **Before you hand work back, run the repo's verify** (`pnpm verify`, or `make verify` in Go) and report what failed.
+4. **On a false positive or a missed bug,** draft an anonymized report with [`skills/kit-feedback/SKILL.md`](./skills/kit-feedback/SKILL.md), and ask a maintainer before you post it.
+
+To make this a standing rule, add this line to your repository's `AGENTS.md` (optional, zero telemetry):
+
+```markdown
+- When `coding-kit` reports a false positive or misses a universal bug/check, strip all private names, paths, and secrets and draft an anonymized issue or red-first PR for `WolfieLeader/coding-kit` (ask a maintainer before posting); consult `WolfieLeader/coding-kit/atlases/` when auditing checks or skills.
+```
+
 ## Releases 🏷️
 
-Each released artifact has its own tag, changelog and workflow. The workflow refuses a tag whose commit is not on `main` or whose changelog has no `## X.Y.Z` section.
+A merge to `main` releases nothing. Each artifact releases only when a maintainer pushes its tag, and its workflow refuses a tag whose commit is not on `main` or whose changelog has no `## X.Y.Z` section.
 
 | Artifact | Tag | Published to | Changelog |
 | --- | --- | --- | --- |
@@ -121,16 +229,6 @@ Each released artifact has its own tag, changelog and workflow. The workflow ref
 | `validate` (Go module) | `go/validate/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./go/validate/CHANGELOG.md) |
 
 The copy-and-adapt kits, templates and skills ship no package: copy them from a tagged commit. Python and Rust kits will release the same way, to PyPI and crates.io.
-
-## Shared Tooling 🤖
-
-| Path | Purpose |
-| --- | --- |
-| [**`templates/`**](./templates/README.md) | Copyable lean `AGENTS.md`, tested Claude Code `settings.json` (secret reads denied, destructive commands ask first), diff-aware `verify.ts`, `.githooks/`, feature-map verification CLI, TLA+ & property-test starters, tested TS runtime helpers, and SHA-pinned OIDC CI workflows |
-| [**`skills/`**](./skills/README.md) | 16 `agentskills.io`-compliant skills (auto-discovered via `.agents/skills` across Claude Code, Codex, Antigravity, OpenCode, Pi & OMP), validated by [`scripts/check-skills.ts`](./scripts/check-skills.ts) |
-| [**`agents/`**](./agents/README.md) | 5 read-only fresh-context reviewer agents (`security-auditor`, `data-integrity-reviewer`, `invariant-reviewer`, `plan-reviewer`, `code-reviewer`) |
-| [**`tools/`**](./tools/README.md) | Pinned, SHA-256 verified CLI installers for macOS (`macos.sh` / `Brewfile`) and Ubuntu (`ubuntu.sh` / `tools.tsv`) |
-| [**`atlases/`**](./atlases/README.md) | 17 dated, facts-only research catalogs (zero decisions) that every kit cites |
 
 ## Philosophy ✨
 
@@ -143,7 +241,11 @@ The copy-and-adapt kits, templates and skills ship no package: copy them from a 
 
 Every ecosystem uses its **native tools directly** — no monolithic wrapper CLI, no hidden codegen, and no lock-in.
 
-## Verification ⚒️
+## Contributing 🤝
+
+- Open an [issue](https://github.com/WolfieLeader/coding-kit/issues) or feature request
+- Submit a PR to improve a kit, rule, template, or atlas
+- Star the repo if you find it useful
 
 Run the diff-aware offline verifier after edits, or `--full` for the complete CI suite:
 
@@ -153,18 +255,6 @@ pnpm verify --full  # full offline suite across docs, shell, workflows, packages
 ```
 
 See [ROADMAP.md](./ROADMAP.md) for the locked v1 scope and toolchain picks, [SKILLS.md](./SKILLS.md) for vetted external skills, and [AGENTS.md](./AGENTS.md) for repo rules.
-
-## Contributions 🤝
-
-- Open an [issue](https://github.com/WolfieLeader/coding-kit/issues) or feature request
-- Submit a PR to improve a kit, rule, template, or atlas
-- Star the repo if you find it useful
-
-**Help improve `coding-kit` from adopting repos (optional, zero telemetry):** `coding-kit` bundles [`skills/kit-feedback/SKILL.md`](./skills/kit-feedback/SKILL.md) and [`skills/adopt-coding-kit/SKILL.md`](./skills/adopt-coding-kit/SKILL.md) in its npm package (`skills/`). Add this line to your `AGENTS.md` so agents flag false positives or missed checks for maintainer review:
-
-```markdown
-- When `coding-kit` reports a false positive or misses a universal bug/check, strip all private names, paths, and secrets and draft an anonymized issue or red-first PR for `WolfieLeader/coding-kit` (ask a maintainer before posting); consult `WolfieLeader/coding-kit/atlases/` when auditing checks or skills.
-```
 
 <div align="center">
 <br/>
