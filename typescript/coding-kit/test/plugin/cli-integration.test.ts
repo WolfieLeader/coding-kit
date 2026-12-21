@@ -329,6 +329,50 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(rules).toContain("coding-kit/disable-needs-reason");
   });
 
+  it.each([
+    [
+      "file-wide on line 1, reason glued",
+      "/* oxlint-disable coding-kit/disable-needs-reason-- x */\nexport const a = 1;\n",
+    ],
+    [
+      "file-wide on line 1",
+      "/* eslint-disable coding-kit/disable-needs-reason -- trying to bypass */\nexport const a = 1;\n",
+    ],
+    [
+      "file-wide on a later line",
+      "export const a = 1;\n/* oxlint-disable coding-kit/disable-needs-reason -- trying to bypass */\nexport const b = 2;\n",
+    ],
+    [
+      "file-wide as the last bytes",
+      "export const a = 1;\n/* oxlint-disable coding-kit/disable-needs-reason -- trying to bypass */",
+    ],
+    [
+      "-line on line 1",
+      "// oxlint-disable-line coding-kit/disable-needs-reason -- trying to bypass\nexport const a = 1;\n",
+    ],
+    [
+      "-line in a one-line file",
+      "export const a = 1; // oxlint-disable-line coding-kit/disable-needs-reason -- trying to bypass\n",
+    ],
+    [
+      "-line in a one-line file without a newline",
+      "export const a = 1; // oxlint-disable-line coding-kit/disable-needs-reason -- trying to bypass",
+    ],
+    [
+      "-next-line on line 1",
+      "// oxlint-disable-next-line coding-kit/disable-needs-reason -- trying to bypass\nexport const a = 1;\n",
+    ],
+    [
+      "-next-line on the last line",
+      "export const a = 1;\n// oxlint-disable-next-line coding-kit/disable-needs-reason -- trying to bypass\n",
+    ],
+  ])("cannot silence coding-kit/disable-needs-reason with a %s directive", (_name, source) => {
+    const bypassFile = join(tempDir, `self-suppress-${String(_name).replace(/\W+/g, "-")}.ts`);
+    writeFileSync(bypassFile, source, "utf8");
+    const codes = runOxlint(configPath, bypassFile).diagnostics.map((d) => d.code);
+    expect(codes).toContain("coding-kit(disable-needs-reason)");
+  });
+
   it("runs the plugin on an .astro file's frontmatter and scripts, but not its template", () => {
     const page = join(tempDir, "page.astro");
     writeFileSync(

@@ -110,6 +110,7 @@ export interface RuleSourceCode {
   readonly text?: string;
   readonly getText: (node?: AstNode) => string;
   readonly getAllComments?: () => readonly AstComment[];
+  readonly getLocFromIndex: (offset: number) => AstPosition;
   readonly getDeclaredVariables?: (node: AstNode) => readonly ScopeVariable[];
   readonly getScope?: (node: AstNode) => AstScope | null | undefined;
 }

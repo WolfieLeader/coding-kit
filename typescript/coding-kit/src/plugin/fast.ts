@@ -187,6 +187,7 @@ const DISCOVERY_STUB_CONTEXT: RuleContext = {
     text: "",
     getText: () => "",
     getAllComments: () => [],
+    getLocFromIndex: () => ({ line: 1, column: 0 }),
     getDeclaredVariables: () => [],
     getScope: () => undefined,
   },

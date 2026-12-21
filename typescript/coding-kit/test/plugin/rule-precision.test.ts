@@ -263,6 +263,7 @@ describe("no-type-predicates allowPaths", () => {
         text: "",
         getText: () => "",
         getAllComments: () => [],
+        getLocFromIndex: () => ({ line: 1, column: 0 }),
         getDeclaredVariables: () => [],
         getScope: () => undefined,
       },
@@ -374,7 +375,7 @@ describe("no-dynamic-member-write workspace-root allowPaths (#137)", () => {
     const makeCtx = (filename: string, cwd?: string): RuleContext => ({
       filename,
       ...(cwd !== undefined ? { cwd } : {}),
-      sourceCode: { getText: () => "" },
+      sourceCode: { getText: () => "", getLocFromIndex: () => ({ line: 1, column: 0 }) },
       report: () => {},
     });
 
