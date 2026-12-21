@@ -10,7 +10,7 @@
 #   codes   ShellCheck codes, without the SC. A code is in exactly one group.
 #
 # testdata/rules/shellcheck.txt lists the codes of ShellCheck 0.12.0, and the tests fail when a code
-# is missing here or the other way round. The codes that are off are rendered under hadolint's
+# is missing here or the other way round. The codes that are off are listed under .hadolint.yaml's
 # `ignored:` as SC<code>.
 shellcheck: v0.12.0
 groups:

@@ -8,7 +8,7 @@
 #   state   on or off.
 #   why     one sentence of fact.
 #
-# hadolint's ShellCheck codes are in shellcheck.yaml. The rendered .hadolint.yaml lists every rule
+# hadolint's ShellCheck codes are in shellcheck.yaml. The kit's .hadolint.yaml lists every rule
 # that is off under `ignored:`, fails on every level (`failure-threshold: style`), so a rule that is
 # on always fails, and turns inline `# hadolint` comments off (`disable-ignore-pragma: true`).
 # Sources: rule files at https://github.com/hadolint/hadolint/tree/v2.16.1/src/Hadolint/Rule, and

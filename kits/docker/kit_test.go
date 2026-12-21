@@ -110,22 +110,35 @@ func TestExperimentalChecksAreOff(t *testing.T) {
 	}
 }
 
+// TestHadolintConfig holds the copyable .hadolint.yaml to the decisions: it
+// ignores every rule and ShellCheck code that is off and nothing else, fails
+// on every level, and reads no inline ignore comment.
 func TestHadolintConfig(t *testing.T) {
 	t.Parallel()
 
 	k := load(t)
-	config := string(k.HadolintConfig())
 
-	for _, want := range []string{"failure-threshold: style\n", "disable-ignore-pragma: true\n", "  - DL3008\n", "  - SC2016\n"} {
-		if !strings.Contains(config, want) {
-			t.Errorf("the settings lack %q:\n%s", want, config)
-		}
+	data, err := os.ReadFile(".hadolint.yaml")
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	for _, on := range []string{"DL3013", "DL3016", "SC2086"} {
-		if strings.Contains(config, "- "+on+"\n") {
-			t.Errorf("the settings ignore %s, which is on", on)
-		}
+	var got struct {
+		FailureThreshold    string   `yaml:"failure-threshold"`
+		DisableIgnorePragma bool     `yaml:"disable-ignore-pragma"`
+		Ignored             []string `yaml:"ignored"`
+	}
+
+	if err = decodeOne(data, ".hadolint.yaml", &got); err != nil {
+		t.Fatal(err)
+	}
+
+	if got.FailureThreshold != "style" || !got.DisableIgnorePragma {
+		t.Errorf(".hadolint.yaml: failure-threshold %q and disable-ignore-pragma %t, want style and true", got.FailureThreshold, got.DisableIgnorePragma)
+	}
+
+	if want := append(Named(k.Rules, stateOff), k.Codes(stateOff)...); !slices.Equal(got.Ignored, want) {
+		t.Errorf(".hadolint.yaml ignores\n%v\nwant the rules and codes that are off, in order:\n%v", got.Ignored, want)
 	}
 }
 

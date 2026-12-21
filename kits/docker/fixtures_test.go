@@ -2,6 +2,7 @@ package docker
 
 import (
 	"bytes"
+	"encoding/json/v2"
 	"errors"
 	"os"
 	"os/exec"
@@ -11,13 +12,18 @@ import (
 	"testing"
 )
 
-// hadolint runs the pinned hadolint over files in dir with the kit's settings.
-func hadolint(t *testing.T, k *Kit, dir string, files ...string) []Finding {
+// hadolint runs the pinned hadolint over files in dir with the kit's
+// .hadolint.yaml, as the README's quick start does.
+func hadolint(t *testing.T, dir string, files ...string) []Finding {
 	t.Helper()
 
-	cmd := exec.CommandContext(t.Context(), "hadolint", append([]string{"--no-color", "--format", "json", "--config", "/dev/stdin"}, files...)...)
+	config, err := filepath.Abs(".hadolint.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.CommandContext(t.Context(), "hadolint", append([]string{"--config", config, "--no-color", "--format", "json"}, files...)...)
 	cmd.Dir = dir
-	cmd.Stdin = bytes.NewReader(k.HadolintConfig())
 
 	var stderr bytes.Buffer
 
@@ -30,12 +36,24 @@ func hadolint(t *testing.T, k *Kit, dir string, files ...string) []Finding {
 		t.Fatalf("hadolint: %v\n%s", err, stderr.String())
 	}
 
-	found, err := HadolintFindings(out)
-	if err != nil {
-		t.Fatal(err)
+	var found []struct {
+		Code    string `json:"code"`
+		File    string `json:"file"`
+		Line    int    `json:"line"`
+		Level   string `json:"level"`
+		Message string `json:"message"`
 	}
 
-	return found
+	if err := json.Unmarshal(out, &found); err != nil {
+		t.Fatalf("read hadolint's findings: %v\n%s", err, out)
+	}
+
+	findings := make([]Finding, 0, len(found))
+	for _, f := range found {
+		findings = append(findings, Finding{File: strings.TrimPrefix(f.File, "./"), Line: f.Line, Rule: f.Code, Message: f.Message + " (hadolint " + f.Level + ")"})
+	}
+
+	return findings
 }
 
 // fixture is a file of testdata/fixtures, and the rules its first comment
@@ -104,7 +122,7 @@ func (f fixture) check(t *testing.T, k *Kit) []Finding {
 		return k.Compose(t.Context(), f.dir, f.name, f.data, has).Findings
 	}
 
-	return append(k.Dockerfile(t.Context(), f.name, f.data, nil), hadolint(t, k, f.dir, f.name)...)
+	return append(k.Dockerfile(t.Context(), f.name, f.data, nil), hadolint(t, f.dir, f.name)...)
 }
 
 func rules(found []Finding) []string {
@@ -188,7 +206,7 @@ func TestTemplates(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		found := slices.Concat(k.Dockerfile(t.Context(), e.Name(), data, nil), k.Dockerignore(e.Name(), has), hadolint(t, k, "templates", e.Name()))
+		found := slices.Concat(k.Dockerfile(t.Context(), e.Name(), data, nil), k.Dockerignore(e.Name(), has), hadolint(t, "templates", e.Name()))
 		if len(found) > 0 {
 			t.Errorf("%s: %v", e.Name(), found)
 		}

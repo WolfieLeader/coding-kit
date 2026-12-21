@@ -9,8 +9,8 @@ The one rule: pin every image by tag and digest, run deployed stages as a numeri
 Run `hadolint` and BuildKit checks directly against your Dockerfiles, and validate Compose files and base images:
 
 ```sh
-# 1. Lint Dockerfiles with hadolint v2.16.1 (fails on style and disables inline ignores)
-hadolint --failure-threshold style --disable-ignore-pragma Dockerfile
+# 1. Lint Dockerfiles with hadolint v2.16.1 and the kit's settings (copy .hadolint.yaml first)
+hadolint --config .hadolint.yaml Dockerfile
 
 # 2. Run BuildKit static checks without executing build steps
 docker buildx build --check .
@@ -22,7 +22,7 @@ docker compose config --no-interpolate --quiet
 osv-scanner scan image --format=table --config=/dev/stdin --allow-no-lockfiles <image> </dev/null
 ```
 
-To generate a `.hadolint.yaml` matching every rule decision in [hadolint.yaml](hadolint.yaml) and [shellcheck.yaml](shellcheck.yaml), inspect `(*Kit).HadolintConfig()` in [hadolint.go](hadolint.go): it sets `failure-threshold: style`, `disable-ignore-pragma: true`, and lists the exact rules turned off in this kit.
+[.hadolint.yaml](.hadolint.yaml) applies every decision in [hadolint.yaml](hadolint.yaml) and [shellcheck.yaml](shellcheck.yaml): it fails on every level, turns inline `# hadolint ignore=` comments off, and ignores exactly the rules and codes the kit turns off. The tests hold it equal to the decisions.
 
 ## Templates
 
