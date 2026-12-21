@@ -45,5 +45,7 @@ spec:
           securityContext:
             appArmorProfile:
               type: Unconfined
+            cgroupOptions:
+              mountMode: ReadWrite
             procMount: Unmasked
             readOnlyRootFilesystem: true
