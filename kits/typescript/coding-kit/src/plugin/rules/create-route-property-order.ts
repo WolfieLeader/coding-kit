@@ -9,20 +9,20 @@ const ROUTE_CREATORS = new Set([
 ]);
 
 /**
- * Canonical execution & type-inference order required by TanStack Router so TypeScript
- * infers search params, route context, and loaderDeps without circular inference errors.
+ * TypeScript infers each option from the ones above it, so `context` before `loaderDeps` or after `beforeLoad` loses
+ * its type. From `sortRules` in `@tanstack/eslint-plugin-router` 1.163.0; options in one group take any order.
  */
-const PROPERTY_ORDER: readonly string[] = [
-  "params",
-  "validateSearch",
-  "search",
-  "beforeLoad",
-  "loaderDeps",
-  "context",
-  "loader",
+const PROPERTY_ORDER: readonly (readonly string[])[] = [
+  ["params", "validateSearch"],
+  ["search"],
+  ["loaderDeps", "ssr"],
+  ["context"],
+  ["beforeLoad"],
+  ["loader"],
+  ["onEnter", "onStay", "onLeave", "head", "scripts", "headers", "remountDeps"],
 ];
 
-const ORDER_INDEX = new Map<string, number>(PROPERTY_ORDER.map((key, idx) => [key, idx]));
+const ORDER_INDEX = new Map<string, number>(PROPERTY_ORDER.flatMap((group, idx) => group.map((key) => [key, idx])));
 
 function isRouteOptionsCall(node: AstNode): AstNode | undefined {
   const callee = unwrapExpression(node.callee);
@@ -52,11 +52,11 @@ export const createRoutePropertyOrder: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Enforce TanStack Router route option property order (`params` -> `validateSearch` -> `search` -> `beforeLoad` -> `loaderDeps` -> `context` -> `loader`) so TypeScript infers route types cleanly.",
+        "Enforce TanStack Router route option property order (`params`/`validateSearch` -> `search` -> `loaderDeps`/`ssr` -> `context` -> `beforeLoad` -> `loader` -> `head` and the rest) so TypeScript infers route types cleanly.",
     },
     messages: {
       outOfOrder:
-        "Route option `{{current}}` must appear before `{{previous}}` in TanStack Router route definitions (`params` -> `validateSearch` -> `search` -> `beforeLoad` -> `loaderDeps` -> `context` -> `loader`).",
+        "Route option `{{current}}` must appear before `{{previous}}` in TanStack Router route definitions (`params`/`validateSearch` -> `search` -> `loaderDeps`/`ssr` -> `context` -> `beforeLoad` -> `loader` -> `head` and the rest).",
     },
     schema: [],
   },

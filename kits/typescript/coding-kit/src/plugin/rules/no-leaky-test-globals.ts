@@ -10,6 +10,34 @@ import {
 
 const GLOBAL_OBJECTS = new Set(["globalThis", "global", "window", "self"]);
 
+/** Playwright methods that send their callback to the browser, where the test process's globals do not exist. */
+const BROWSER_CALLBACK_METHODS = new Set([
+  "$eval",
+  "$$eval",
+  "addInitScript",
+  "evaluate",
+  "evaluateAll",
+  "evaluateHandle",
+  "waitForFunction",
+]);
+
+function isInBrowserCallback(node: AstNode): boolean {
+  let child = node;
+  let parent = node.parent;
+  while (parent !== null && parent !== undefined) {
+    if (
+      (child.type === "ArrowFunctionExpression" || child.type === "FunctionExpression") &&
+      parent.type === "CallExpression" &&
+      BROWSER_CALLBACK_METHODS.has(getMemberPropertyName(unwrapExpression(parent.callee)) ?? "")
+    ) {
+      return true;
+    }
+    child = parent;
+    parent = parent.parent;
+  }
+  return false;
+}
+
 function getLeakedGlobalTarget(context: RuleContext, target: AstNode | null | undefined): string | undefined {
   const node = unwrapExpression(target);
   if (node?.type !== "MemberExpression") return undefined;
@@ -28,7 +56,12 @@ function getLeakedGlobalTarget(context: RuleContext, target: AstNode | null | un
 
   // `globalThis.foo = ...`, `window.foo = ...`, `global.foo = ...`, `self.foo = ...`
   const objName = getIdentifierName(obj);
-  if (objName !== undefined && GLOBAL_OBJECTS.has(objName) && !isShadowedIdentifier(context, node, objName)) {
+  if (
+    objName !== undefined &&
+    GLOBAL_OBJECTS.has(objName) &&
+    !isShadowedIdentifier(context, node, objName) &&
+    !isInBrowserCallback(node)
+  ) {
     return objName;
   }
 

@@ -152,7 +152,7 @@ tsTester.run("zod-schema-name", getRule("zod-schema-name"), {
 // 4. create-route-property-order
 tsTester.run("create-route-property-order", getRule("create-route-property-order"), {
   valid: [
-    'export const Route = createFileRoute("/users")({ validateSearch: s, beforeLoad: b, loaderDeps: d, loader: l });',
+    'export const Route = createFileRoute("/users")({ validateSearch: s, loaderDeps: d, beforeLoad: b, loader: l });',
     "export const Route = createRootRoute({ beforeLoad: b, loader: l });",
   ],
   invalid: [

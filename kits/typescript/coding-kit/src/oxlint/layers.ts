@@ -73,7 +73,7 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
         import: "react",
         names: ["createElement"],
         use: "JSX",
-        why: "React lists createElement under legacy APIs, and the kit's JSX rules do not read it: on oxlint 1.98.0, jsx-key, jsx-no-script-url and alt-text reported a missing key, a javascript: URL and an image without alt written in JSX, and none of the three written with createElement.",
+        why: "React lists createElement under legacy APIs, and the kit's JSX rules do not read it: on oxlint 1.99.0, jsx-key, jsx-no-script-url and alt-text reported a missing key, a javascript: URL and an image without alt written in JSX, and none of the three written with createElement.",
       },
       {
         import: "prop-types",

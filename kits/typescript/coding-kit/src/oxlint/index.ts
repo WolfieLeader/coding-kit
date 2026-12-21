@@ -137,6 +137,16 @@ const RULE_PROPERTIES = "eslint/no-restricted-properties";
 // Bans on some of a module's names: Oxlint's `importNames` would also reject every namespace import of the module.
 const RULE_IMPORT_NAMES = "coding-kit/no-restricted-import-names";
 
+const SERVER_LAYERS: ReadonlySet<DecisionLayerName> = new Set<DecisionLayerName>([
+  "node",
+  "bun",
+  "cloudflare-workers",
+  "service",
+  "tanstack-start",
+  "nextjs",
+  "astro",
+]);
+
 const KIT_BASE_ALWAYS_RULES: readonly string[] = [
   "coding-kit/no-local-date-string",
   "coding-kit/no-plain-secret-compare",
@@ -536,6 +546,13 @@ function addKitRulesForLayers(
     }
     rules["coding-kit/require-fetch-deadline"] = ["error", { requireManualRedirect: true }];
     prodOnlyRules.add("coding-kit/require-fetch-deadline");
+  }
+
+  // One page load has one user, so a client at module scope is shared with nobody. A framework renders on a server,
+  // and a server-rendered app may import a library.
+  const mayRunOnServer = layers.has("library") || [...SERVER_LAYERS].some((layer) => layers.has(layer));
+  if (layers.has("browser") && !mayRunOnServer) {
+    rules["coding-kit/no-module-state"] = ["error", { flagClassInstances: false }];
   }
 
   // Code built from strings at run time (zod's `z.compile()`, Drizzle's `jit: true`): Workers refuse it,

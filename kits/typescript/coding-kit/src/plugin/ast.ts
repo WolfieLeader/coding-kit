@@ -1,5 +1,5 @@
 import { existsSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 
 export interface AstPosition {
   readonly line: number;
@@ -205,7 +205,8 @@ function findWorkspaceRoot(startDir: string): string | undefined {
   return firstGitRoot;
 }
 
-function matchesAllowPrefix(relPath: string, allowPaths: readonly string[]): boolean {
+/** Each entry is a file, a folder (`src/core/schemas`) or a glob of either (`src/core/schemas/**`, `src/*\/schemas`). */
+function matchesAllowPath(relPath: string, allowPaths: readonly string[]): boolean {
   const normalized = relPath.replaceAll("\\", "/").replace(/^\.\//, "");
   if (
     normalized.length === 0 ||
@@ -216,13 +217,15 @@ function matchesAllowPrefix(relPath: string, allowPaths: readonly string[]): boo
   ) {
     return false;
   }
-  return allowPaths.some((prefix) => {
-    const clean = prefix
+  return allowPaths.some((entry) => {
+    const clean = entry
       .replaceAll("\\", "/")
       .replace(/^\.\//, "")
       .replace(/^\/+|(?<!\/)\/+$/g, "");
     if (clean.length === 0) return false;
-    return normalized === clean || normalized.startsWith(`${clean}/`);
+    // Brackets are part of a route folder's name (`[slug]`). Node's matcher has no backslash escape, so `[[]` stands for `[`.
+    const glob = clean.replace(/[[\]]/g, "[$&]");
+    return posix.matchesGlob(normalized, glob) || posix.matchesGlob(normalized, `${glob}/**`);
   });
 }
 
@@ -249,13 +252,13 @@ export function isAllowedRelativePath(context: RuleContext, allowPaths: readonly
   if (rawCwd !== undefined && rawCwd.length > 0) {
     const absFile = isAbsolute(rawFilename) ? resolve(rawFilename) : resolve(rawCwd, rawFilename);
     const relFromCwd = relativeInsideBase(rawCwd, absFile);
-    if (relFromCwd !== undefined && matchesAllowPrefix(relFromCwd, allowPaths)) {
+    if (relFromCwd !== undefined && matchesAllowPath(relFromCwd, allowPaths)) {
       return true;
     }
     const workspaceRoot = findWorkspaceRoot(rawCwd);
     if (workspaceRoot !== undefined) {
       const relFromWorkspace = relativeInsideBase(workspaceRoot, absFile);
-      if (relFromWorkspace !== undefined && matchesAllowPrefix(relFromWorkspace, allowPaths)) {
+      if (relFromWorkspace !== undefined && matchesAllowPath(relFromWorkspace, allowPaths)) {
         return true;
       }
     }
@@ -267,11 +270,11 @@ export function isAllowedRelativePath(context: RuleContext, allowPaths: readonly
     const workspaceRoot = findWorkspaceRoot(dirname(absFile));
     if (workspaceRoot === undefined) return false;
     const relFromWorkspace = relativeInsideBase(workspaceRoot, absFile);
-    return relFromWorkspace !== undefined && matchesAllowPrefix(relFromWorkspace, allowPaths);
+    return relFromWorkspace !== undefined && matchesAllowPath(relFromWorkspace, allowPaths);
   }
 
   const normalizedRel = relative(".", resolve(".", rawFilename)).replaceAll("\\", "/");
-  return matchesAllowPrefix(normalizedRel, allowPaths);
+  return matchesAllowPath(normalizedRel, allowPaths);
 }
 
 /** Unwrap TypeScript type assertions, non-null assertions, and optional chain wrappers. */
@@ -1260,4 +1263,31 @@ export function createModuleImportTracker(
     resolveCall,
     isPromisifiedCall,
   };
+}
+
+/** The value a one-expression function returns: `(o) => o`, or a body that is a single `return`. */
+function onlyReturnedValue(fn: AstNode): AstNode | undefined {
+  const body = isAstNode(fn.body) ? unwrapExpression(fn.body) : undefined;
+  if (body?.type !== "BlockStatement") return body;
+  const statements = getBlockStatements(body);
+  const only = statements.length === 1 ? statements[0] : undefined;
+  return only?.type === "ReturnStatement" ? unwrapExpression(only.argument) : undefined;
+}
+
+/**
+ * True for a CORS origin option that names no site: `"*"`, a list with `"*"`, a function that returns `true` or `"*"`,
+ * or one that returns the origin it was given (`(o) => o`, `(o) => o || "*"`).
+ */
+export function allowsAnyOrigin(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const value = resolveConstExpr(node, context);
+  if (value === undefined) return false;
+  if (value.type === "ArrayExpression") return (value.elements ?? []).some((el) => getStringValue(el) === "*");
+  if (value.type !== "ArrowFunctionExpression" && value.type !== "FunctionExpression") {
+    return getStringValue(value) === "*";
+  }
+  let returned = onlyReturnedValue(value);
+  if (returned?.type === "LogicalExpression" && returned.operator !== "&&") returned = unwrapExpression(returned.left);
+  if (returned?.type === "Literal") return returned.value === true || returned.value === "*";
+  const given = getIdentifierName(unwrapExpression(value.params?.[0]));
+  return given !== undefined && getIdentifierName(returned) === given;
 }

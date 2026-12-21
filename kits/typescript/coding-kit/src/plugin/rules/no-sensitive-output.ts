@@ -105,6 +105,22 @@ const SAFE_METADATA_WORDS = new Set([
   "route",
 ]);
 
+/** Metadata words that hold the secret itself in a longer name: `token.magicUrl`, `credentials.authCode`. */
+const VALUE_WORDS = new Set([
+  "code",
+  "endpoint",
+  "hash",
+  "header",
+  "headers",
+  "path",
+  "prefix",
+  "route",
+  "state",
+  "suffix",
+  "uri",
+  "url",
+]);
+
 const SAFE_FLAG_PREFIXES = new Set([
   "is",
   "has",
@@ -153,14 +169,20 @@ function splitIdentifierWords(name: string): string[] {
     .map((w) => w.toLowerCase());
 }
 
+/** `secret.secret_name`, `token.expiresAt`: the field describes the secret it belongs to and does not hold it. */
+function describesValue(name: string): boolean {
+  const words = splitIdentifierWords(name);
+  const last = words.at(-1) ?? "";
+  return SAFE_METADATA_WORDS.has(last) && (words.length === 1 || !VALUE_WORDS.has(last));
+}
+
 function isSensitiveName(name: string, sensitiveWords: ReadonlySet<string>): boolean {
   const words = splitIdentifierWords(name);
   if (words.length === 0) return false;
   const first = words[0];
-  const last = words[words.length - 1];
   if (first !== undefined && SAFE_FLAG_PREFIXES.has(first)) return false;
-  if (last !== undefined && SAFE_METADATA_WORDS.has(last)) return false;
-  if (last === "token" && words.length >= 2 && words.slice(0, -1).some((w) => SAFE_TOKEN_PREFIXES.has(w))) {
+  if (SAFE_METADATA_WORDS.has(words.at(-1) ?? "")) return false;
+  if (words.at(-1) === "token" && words.length >= 2 && words.slice(0, -1).some((w) => SAFE_TOKEN_PREFIXES.has(w))) {
     return false;
   }
 
@@ -380,8 +402,8 @@ function inspectMemberOutput(node: AstNode, cfg: InspectConfig): void {
     cfg.report(node, "sensitiveValue", { name: prop });
     return;
   }
-  // Recurse into receiver (for example `user.credentials.raw`) unless accessing safe metadata (`.length`, `.id`).
-  if (prop !== undefined && !SAFE_METADATA_WORDS.has(prop.toLowerCase())) {
+  // Recurse into receiver (for example `user.credentials.raw`) unless accessing safe metadata (`.length`, `.store_id`).
+  if (prop !== undefined && !describesValue(prop)) {
     if (obj !== undefined && !isWholeEnvNode(obj) && !isWholeRequestNode(obj)) {
       inspectOutputExpr(obj, cfg);
     }
