@@ -8,7 +8,7 @@ const root = resolve(import.meta.dirname, "..");
 const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
 
 // Steps every run gets, whatever changed.
-const always = new Set(["gitleaks", "unicode safety"]);
+const always = new Set(["gitleaks", "lychee", "unicode safety"]);
 
 // Files that only the checks every run gets read, or that no check reads:
 // agent harness settings, issue forms, the exported rulesets and the banner.
@@ -28,6 +28,12 @@ const unchecked = new Set([
 ]);
 
 describe("selectSteps", () => {
+  // A link breaks when the file it points to goes, in a Markdown file the diff never touched.
+  it("checks every Markdown file's links, whatever changed", () => {
+    const lychee = selectSteps(["kits/sql/kit.go"]).find((step) => step.name === "lychee");
+    expect(lychee?.args).toContain("atlases/sql/postgres-18-19.md");
+  });
+
   it("runs from the repository root", () => {
     expect(process.cwd()).toBe(root);
   });

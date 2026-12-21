@@ -120,6 +120,9 @@ const goModules = gitLines(["ls-files", "go.mod", "*/go.mod"])
 
 // selectSteps picks the checks for the changed files, run from the
 // repository root; undefined means every check, on every file.
+// The tracked Markdown files, listed once per process.
+let markdown: readonly string[] | undefined;
+
 export function selectSteps(changed: readonly string[] | undefined): Step[] {
   const runFull = changed === undefined;
   const files = changed ?? [];
@@ -151,18 +154,15 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
         },
   );
 
-  if (matches(/(?:\.(?:md|mdx|txt)$|^typos\.toml$)/)) {
-    const mdFiles = runFull
-      ? gitLines(["ls-files", "*.md"]).lines
-      : matchingFiles(/\.md$/);
-    if (mdFiles.length > 0) {
-      steps.push({
-        name: "lychee",
-        program: "lychee",
-        args: ["--offline", "--no-progress", "--include-fragments", ...mdFiles],
-      });
-    }
+  // A link breaks when the file or heading it points to moves or goes, in a Markdown file the diff
+  // never touched, so every run checks every Markdown file's links (offline, about 150 ms).
+  steps.push({
+    name: "lychee",
+    program: "lychee",
+    args: ["--offline", "--no-progress", "--include-fragments", ...(markdown ??= gitLines(["ls-files", "*.md"]).lines)],
+  });
 
+  if (matches(/(?:\.(?:md|mdx|txt)$|^typos\.toml$)/)) {
     const proseFiles =
       runFull || files.includes("typos.toml")
         ? gitLines(["ls-files", "*.md", "*.txt"]).lines
