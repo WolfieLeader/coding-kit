@@ -236,7 +236,9 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(importsJson).toContain('"name":"hono/quick"');
     expect(importsJson).toContain('"name":"hono/tiny"');
     // zod is the schema choice, so only effect's Schema exports are banned, never effect itself.
-    expect(importsJson).toMatch(/"name":"effect","message":"Use zod 4\.6\.6\+[^}]*"importNames":\["Schema",/u);
+    expect(JSON.stringify(rules["coding-kit/no-restricted-import-names"])).toMatch(
+      /"name":"effect","importNames":\["Schema",[^}]*"message":"Use zod 4\.6\.6\+/u,
+    );
     expect(wholeImportBans(config)).not.toContain("effect");
   });
 

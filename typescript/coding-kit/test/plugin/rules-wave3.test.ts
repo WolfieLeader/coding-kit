@@ -699,10 +699,12 @@ describe("coreOnlyImports and additive import boundaries", () => {
     // bun-compile includes bun, so a package that lists only bun-compile keeps Bun's rules.
     expect(defineCodingKitConfig({ runtime: ["bun-compile"], style: "plain", kind: "service" })).toEqual(compiledCfg);
 
-    const schemaJit = /"name":"effect\/schema"[^}]*"importNames":\["SchemaJITCompiler"\]/u;
-    expect(JSON.stringify(workersCfg.rules?.["eslint/no-restricted-imports"])).toMatch(schemaJit);
-    expect(JSON.stringify(compiledCfg.rules?.["eslint/no-restricted-imports"])).toMatch(schemaJit);
-    expect(JSON.stringify(bunCfg.rules?.["eslint/no-restricted-imports"])).not.toMatch(schemaJit);
+    const schemaJit = /"name":"effect\/schema","importNames":\["SchemaJITCompiler"\]/u;
+    const nameBans = (cfg: typeof bunCfg): string =>
+      String(JSON.stringify(cfg.rules?.["coding-kit/no-restricted-import-names"]));
+    expect(nameBans(workersCfg)).toMatch(schemaJit);
+    expect(nameBans(compiledCfg)).toMatch(schemaJit);
+    expect(nameBans(bunCfg)).not.toMatch(schemaJit);
   });
 });
 
@@ -978,6 +980,76 @@ export const t = pgTable("t", { a: int4() });`,
       code: `import * as pg from "drizzle-orm/pg-core";
 export const t = pg.pgTable("t", { a: pg.integer(), at: pg.timestamp() });`,
       errors: [{ messageId: "narrow" }, { messageId: "timestamp" }],
+    },
+  ],
+});
+
+const reactNames = [
+  {
+    paths: [
+      { name: "react", importNames: ["forwardRef"], message: "Pass ref as a prop." },
+      { name: "react", importNames: ["createElement"], message: "Use JSX." },
+    ],
+  },
+];
+tsTester.run("no-restricted-import-names", getRule("no-restricted-import-names"), {
+  valid: [
+    { code: 'import * as React from "react"; export const s = React.useState;', options: reactNames },
+    { code: 'import React, { useState } from "react"; export const s = [React.memo, useState];', options: reactNames },
+    { code: 'export * as React from "react";', options: reactNames },
+    { code: 'import * as Preact from "preact"; export const r = Preact.createElement;', options: reactNames },
+    { code: "const React = { forwardRef: 1 }; export const r = React.forwardRef;", options: reactNames },
+    'import { forwardRef } from "react"; export const r = forwardRef;',
+  ],
+  invalid: [
+    {
+      code: 'import { forwardRef as fr } from "react"; export const r = fr;',
+      options: reactNames,
+      errors: [
+        {
+          messageId: "restricted",
+          data: { importName: "forwardRef", source: "react", message: "Pass ref as a prop." },
+        },
+      ],
+    },
+    {
+      code: 'import * as React from "react"; export const r = React.forwardRef(() => null);',
+      options: reactNames,
+      errors: [
+        {
+          messageId: "restricted",
+          data: { importName: "forwardRef", source: "react", message: "Pass ref as a prop." },
+        },
+      ],
+    },
+    {
+      code: 'import React from "react"; export const e = React["createElement"]("div");',
+      options: reactNames,
+      errors: [
+        { messageId: "restricted", data: { importName: "createElement", source: "react", message: "Use JSX." } },
+      ],
+    },
+    {
+      code: 'import * as R from "react"; const { createElement: h } = R; export const e = h;',
+      options: reactNames,
+      errors: [
+        { messageId: "restricted", data: { importName: "createElement", source: "react", message: "Use JSX." } },
+      ],
+    },
+    {
+      code: 'export { forwardRef } from "react";',
+      options: reactNames,
+      errors: [
+        {
+          messageId: "restricted",
+          data: { importName: "forwardRef", source: "react", message: "Pass ref as a prop." },
+        },
+      ],
+    },
+    {
+      code: 'export * from "react";',
+      options: reactNames,
+      errors: [{ messageId: "restricted" }, { messageId: "restricted" }],
     },
   ],
 });

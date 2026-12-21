@@ -3,7 +3,13 @@ import { matchesGlob } from "node:path";
 import type { OxlintConfig, OxlintOverride } from "oxlint";
 import { describe, expect, it } from "vitest";
 
-import { defineCodingKitConfig, domainPurity, effectPluginConfig, override } from "../src/oxlint/index.ts";
+import {
+  checkEffectiveConfig,
+  defineCodingKitConfig,
+  domainPurity,
+  effectPluginConfig,
+  override,
+} from "../src/oxlint/index.ts";
 import type { CodingKitConfigOptions } from "../src/oxlint/types.ts";
 
 interface ImportRule {
@@ -17,10 +23,14 @@ interface ImportRule {
 
 const RULE = "eslint/no-restricted-imports";
 
+/** The module bans, with the bans on some of a module's names from `coding-kit/no-restricted-import-names`. */
 function importRule(rules: OxlintConfig["rules"]): ImportRule {
   const value = (rules as Record<string, unknown> | undefined)?.[RULE];
   if (!Array.isArray(value)) throw new Error(`${RULE} is not set`);
-  return (value[1] ?? {}) as ImportRule;
+  const own = (value[1] ?? {}) as ImportRule;
+  const names = (rules as Record<string, unknown> | undefined)?.["coding-kit/no-restricted-import-names"];
+  const named = Array.isArray(names) ? (((names[1] ?? {}) as ImportRule).paths ?? []) : [];
+  return { ...own, paths: [...(own.paths ?? []), ...named] };
 }
 
 function unit(config: OxlintConfig, folder: string): OxlintOverride {
@@ -419,6 +429,16 @@ describe("packages", () => {
     const plain = importRule(unit(mixed, "apps/plain").rules);
     expect(banned(plain, "zod")).toBe(false);
     expect(banned(plain, "effect", "Effect")).toBe(true);
+
+    // The root bans Effect's Schema exports (zod is its schema); an Effect package must not inherit that ban.
+    const effectPackage = defineCodingKitConfig({
+      runtime: ["node"],
+      style: "plain",
+      packages: { "apps/effect": { runtime: ["node"], style: "effect" } },
+    });
+    expect(banned(importRule(unit(effectPackage, "apps/effect").rules), "effect", "Schema")).toBe(false);
+    const { violations } = checkEffectiveConfig(JSON.parse(JSON.stringify(effectPackage)));
+    expect(violations.filter((v) => v.includes("no-restricted-import-names"))).toEqual([]);
   });
 
   it("merges an override's import bans with the stack's, whatever spelling and option form it uses", () => {

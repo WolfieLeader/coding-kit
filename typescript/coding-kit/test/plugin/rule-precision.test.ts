@@ -408,6 +408,46 @@ describe("no-dynamic-member-write workspace-root allowPaths (#137)", () => {
   });
 });
 
+describe("bans on some of a module's names in real oxlint", () => {
+  let dir = "";
+  beforeAll(() => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "ck-import-names-")));
+  });
+  afterAll(() => {
+    if (dir.length > 0) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("allows a namespace import and flags only the banned names read through it", () => {
+    const kit = defineCodingKitConfig({ runtime: ["browser"], style: "plain", frontend: "react" });
+    const rules = kit.rules as Record<string, unknown>;
+    const cfg = join(dir, "react.oxlintrc.json");
+    writeFileSync(
+      cfg,
+      JSON.stringify({
+        plugins: ["eslint"],
+        jsPlugins: [pluginEntry],
+        rules: Object.fromEntries(
+          ["eslint/no-restricted-imports", "coding-kit/no-restricted-import-names"].map((name) => [name, rules[name]]),
+        ),
+      }),
+      "utf8",
+    );
+    const sources: Record<string, string> = {
+      "button.tsx": 'import * as React from "react";\nexport const Button = () => React.useState(0);\n',
+      "legacy.tsx": 'import * as React from "react";\nexport const Input = React.forwardRef(() => null);\n',
+      "named.tsx": 'import { createElement as h, useState } from "react";\nexport const out = [h, useState];\n',
+      "destructured.tsx": 'import React from "react";\nconst { forwardRef } = React;\nexport const out = forwardRef;\n',
+    };
+    for (const [file, text] of Object.entries(sources)) writeFileSync(join(dir, file), text, "utf8");
+    const diags = runOxlintJson(cfg, Object.keys(sources), dir);
+    const codes = (file: string): string[] => diags.filter((d) => d.filename === file).map((d) => d.code);
+    expect(codes("button.tsx")).toEqual([]);
+    expect(codes("legacy.tsx")).toEqual(["coding-kit(no-restricted-import-names)"]);
+    expect(codes("named.tsx")).toEqual(["coding-kit(no-restricted-import-names)"]);
+    expect(codes("destructured.tsx")).toEqual(["coding-kit(no-restricted-import-names)"]);
+  });
+});
+
 // Bun 1.5 APIs get the same shell, hash, wait and error-page checks as their Node.js counterparts.
 tsTester.run("no-shell-exec (Bun.spawn and Bun Shell)", getRule("no-shell-exec"), {
   valid: [

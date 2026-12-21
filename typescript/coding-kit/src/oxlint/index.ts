@@ -149,6 +149,8 @@ function changedKitRule(kitRules: ReadonlyMap<string, string>, name: string, val
 const RULE_IMPORTS = "eslint/no-restricted-imports";
 const RULE_GLOBALS = "eslint/no-restricted-globals";
 const RULE_PROPERTIES = "eslint/no-restricted-properties";
+// Bans on some of a module's names: Oxlint's `importNames` would also reject every namespace import of the module.
+const RULE_IMPORT_NAMES = "coding-kit/no-restricted-import-names";
 
 const KIT_BASE_ALWAYS_RULES: readonly string[] = [
   "coding-kit/no-local-date-string",
@@ -400,7 +402,7 @@ function buildImportBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string]
   const seenPatterns = new Set<string>();
 
   for (const ban of bans) {
-    if (ban.import === undefined) continue;
+    if (ban.import === undefined || ban.names !== undefined) continue;
     const message = banMessage(ban);
 
     if (ban.import.endsWith("*")) {
@@ -411,15 +413,9 @@ function buildImportBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string]
       continue;
     }
 
-    const key = `${ban.import}::${(ban.names ?? []).join(",")}`;
-    if (seenPaths.has(key)) continue;
-    seenPaths.add(key);
-
-    const entry: Record<string, unknown> = { name: ban.import, message };
-    if (ban.names !== undefined && ban.names.length > 0) {
-      entry["importNames"] = [...ban.names];
-    }
-    paths.push(entry);
+    if (seenPaths.has(ban.import)) continue;
+    seenPaths.add(ban.import);
+    paths.push({ name: ban.import, message });
   }
 
   const options: Record<string, unknown> = {};
@@ -427,6 +423,20 @@ function buildImportBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string]
   if (patterns.length > 0) options["patterns"] = patterns;
 
   return ["error", options];
+}
+
+/** The bans on some of a module's names, or undefined when there are none. */
+function buildImportNameBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string] | undefined {
+  const paths: { name: string; importNames: string[]; message: string }[] = [];
+  const seen = new Set<string>();
+  for (const ban of bans) {
+    if (ban.import === undefined || ban.names === undefined) continue;
+    const key = `${ban.import}::${ban.names.join(",")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    paths.push({ name: ban.import, importNames: [...ban.names], message: banMessage(ban) });
+  }
+  return paths.length === 0 ? undefined : ["error", { paths }];
 }
 
 function buildGlobalBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string] {
@@ -784,6 +794,10 @@ function buildConfigForLayers(
     plugins.add("eslint");
     rules[RULE_IMPORTS] = buildImportBanRuleValue(bans);
   }
+  const importNameBans = buildImportNameBanRuleValue(bans);
+  if (importNameBans !== undefined) {
+    rules[RULE_IMPORT_NAMES] = importNameBans;
+  }
   if (options.isBaseIncluded || hasGlobalBans) {
     plugins.add("eslint");
     rules[RULE_GLOBALS] = buildGlobalBanRuleValue(bans);
@@ -803,7 +817,7 @@ function buildConfigForLayers(
   };
 
   const usesKit = addKitRulesForLayers(layerSet, rules, prodOnlyRules, testOnlyRules);
-  if (usesKit) {
+  if (usesKit || importNameBans !== undefined) {
     addJsPlugin(codingKitPlugin(options.pluginSpecifier));
   }
 
@@ -952,6 +966,14 @@ function buildConfigForLayers(
     const mergedUnitBans = collectBans(["base", ...unitLayers], options.isBaseIncluded, unit.choices);
     unitRules[RULE_IMPORTS] = buildImportBanRuleValue(mergedUnitBans);
     unitRestrictedRules.add(RULE_IMPORTS);
+    const unitImportNameBans = buildImportNameBanRuleValue(mergedUnitBans);
+    if (unitImportNameBans !== undefined) {
+      unitRules[RULE_IMPORT_NAMES] = unitImportNameBans;
+      addJsPlugin(codingKitPlugin(options.pluginSpecifier));
+    } else if (RULE_IMPORT_NAMES in rules) {
+      // No bans of its own: replace the root's, as "off" would read as a weakened kit rule.
+      unitRules[RULE_IMPORT_NAMES] = ["error", { paths: [] }];
+    }
     if (RULE_GLOBALS in unitRules) {
       unitRules[RULE_GLOBALS] = buildGlobalBanRuleValue(mergedUnitBans);
       unitRestrictedRules.add(RULE_GLOBALS);
