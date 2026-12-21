@@ -185,6 +185,7 @@ tester.run("no-plain-secret-compare (command-line arguments)", getRule("no-plain
   valid: [
     "const [, , token] = process.argv; if (token === current) run();",
     "const token = process.argv[2]; if (token !== current) stop();",
+    { code: "let owner = 0; const free = () => currentToken === ownerToken;", filename: "formal/lock.tla.ts" },
   ],
   invalid: [
     {

@@ -142,7 +142,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **`drizzle-write-needs-where`** passes a query held in a variable that gets its `.where(...)` later, and a key-value store's `kvDb.delete(id)`.
 - **`require-fetch-deadline`** passes `fetch(request)` in a Worker's own `fetch(request)` handler, which hands the visitor's request to the origin.
 - **`no-plain-secret-compare`** passes a command-line argument, read from `process.argv` or tested with `.startsWith("-")`.
-- **`no-module-state`** skips `*.tla.ts` models, whose state is top-level `let`s.
+- **`no-module-state` and `no-plain-secret-compare`** skip `*.tla.ts` models: their state is top-level `let`s and their fencing tokens are counters.
 
 ## 0.2.2
 

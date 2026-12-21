@@ -356,6 +356,8 @@ export const noPlainSecretCompare: RuleModule = {
     ],
   },
   create(context) {
+    // A tla-ts model's tokens are counters, and no program runs it.
+    if (context.filename?.endsWith(".tla.ts") === true) return {};
     const options = (context.options?.[0] ?? {}) as NoPlainSecretCompareOptions;
     const allowLiterals = new Set<string>(options.allowLiterals ?? []);
 
