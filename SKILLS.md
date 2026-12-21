@@ -1,6 +1,6 @@
 # Skills
 
-`coding-kit` ships curated first-party skills in [`skills/`](skills/README.md) alongside mechanical checks (`coding-kit`, `golangci-lint`, [`kit-vet`](kits/go/analyzers/README.md)). This catalog tracks third-party public skill, testing, and agent repositories worth consulting or selectively adopting. Metadata verified on 2026-12-19, and the Next.js, Buf and Cloudflare rows on 2026-12-20; research notes and rule-to-enforcement extractions live in [atlases/go-lint/skills-and-harnesses.md](atlases/go-lint/skills-and-harnesses.md) and [atlases/craft-orgs/README.md](atlases/craft-orgs/README.md).
+`coding-kit` ships curated first-party skills in [`skills/`](skills/README.md) alongside mechanical checks (`coding-kit`, `golangci-lint`, [`kit-vet`](go/vet/README.md)). This catalog tracks third-party public skill, testing, and agent repositories worth consulting or selectively adopting. Metadata verified on 2026-12-19, and the Next.js, Buf and Cloudflare rows on 2026-12-20; research notes and rule-to-enforcement extractions live in [atlases/go-lint/skills-and-harnesses.md](atlases/go-lint/skills-and-harnesses.md) and [atlases/craft-orgs/README.md](atlases/craft-orgs/README.md).
 
 ## Go debugging, profiling, and idioms
 

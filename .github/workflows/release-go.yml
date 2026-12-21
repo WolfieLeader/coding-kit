@@ -1,6 +1,6 @@
 name: Release Go module
 
-# A tag `kits/go/analyzers/vX.Y.Z` releases the `kit-vet` Go module. Go has no upload step: the tag is
+# A tag `go/vet/vX.Y.Z` releases the `kit-vet` Go module. Go has no upload step: the tag is
 # the release, and proxy.golang.org serves it once asked (https://go.dev/doc/modules/publishing).
 # - `module` refuses a tag whose commit is not on main or whose module changelog has no `## X.Y.Z`
 #   notes, tests the module at the tag, then asks proxy.golang.org for the version so `go get` and
@@ -11,7 +11,7 @@ name: Release Go module
 on:
   push:
     tags:
-      - "kits/go/analyzers/v*.*.*"
+      - "go/vet/v*.*.*"
 
 permissions: {}
 

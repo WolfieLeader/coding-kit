@@ -1,0 +1,312 @@
+// Package txscope reports database or query calls inside a transaction
+// callback closure that use an outer pool, database, or query handle instead
+// of the callback's transaction parameter.
+//
+// Using the outer handle inside a transaction silently executes statements
+// outside the transaction (and can deadlock when the connection pool is full).
+package txscope
+
+import (
+	"go/ast"
+	"go/types"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/inspect"
+	"golang.org/x/tools/go/ast/inspector"
+
+	"github.com/WolfieLeader/coding-kit/go/vet/internal/typeutil"
+)
+
+// Analyzer reports outer DB/pool/query calls inside transaction callbacks.
+var Analyzer = &analysis.Analyzer{
+	Name:     "txscope",
+	Doc:      "report outer database/pool/query calls inside a transaction callback closure",
+	Requires: []*analysis.Analyzer{inspect.Analyzer},
+	Run:      run,
+}
+
+var txHelperNames = []string{
+	"tx", "intx", "withtx", "transaction", "runintx", "transact",
+	"begintxfunc", "txfunc", "inreadtx", "inwritetx", "withreadtx", "withwritetx",
+}
+
+var dbMethodNames = []string{
+	"Exec", "ExecContext",
+	"Query", "QueryContext",
+	"QueryRow", "QueryRowContext",
+	"SendBatch", "CopyFrom",
+	"Prepare", "PrepareContext",
+}
+
+var dbFieldNames = []string{
+	"db", "pool", "conn", "queries", "q", "querier", "sql",
+}
+
+func run(pass *analysis.Pass) (any, error) {
+	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
+		insp.WithStack([]ast.Node{(*ast.File)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node, push bool, _ []ast.Node) bool {
+			if !push {
+				return false
+			}
+
+			if f, isFile := n.(*ast.File); isFile {
+				return !typeutil.IsGenerated(f)
+			}
+
+			if call, isCall := n.(*ast.CallExpr); isCall && isTxHelperCall(call) {
+				checkTxCall(pass, call)
+			}
+
+			return true
+		})
+	})
+}
+
+func checkTxCall(pass *analysis.Pass, call *ast.CallExpr) {
+	for _, arg := range call.Args {
+		fnLit, ok := ast.Unparen(arg).(*ast.FuncLit)
+		if !ok || fnLit.Body == nil {
+			continue
+		}
+
+		if txParam := findTxParam(pass.TypesInfo, fnLit); txParam != nil {
+			checkTxBody(pass, fnLit, txParam)
+		}
+	}
+}
+
+func isTxHelperCall(call *ast.CallExpr) bool {
+	var name string
+
+	switch fn := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		name = fn.Name
+	case *ast.SelectorExpr:
+		name = fn.Sel.Name
+	default:
+		return false
+	}
+
+	return slices.Contains(txHelperNames, strings.ToLower(name))
+}
+
+func findTxParam(info *types.Info, fn *ast.FuncLit) *types.Var {
+	if fn.Type == nil || fn.Type.Params == nil {
+		return nil
+	}
+
+	for _, field := range fn.Type.Params.List {
+		t := info.TypeOf(field.Type)
+		typeMatch := looksLikeTxType(t)
+
+		for _, id := range field.Names {
+			if id.Name == "_" {
+				continue
+			}
+
+			lower := strings.ToLower(id.Name)
+			nameMatch := lower == "tx" || strings.HasSuffix(lower, "tx") || lower == "q" || lower == "queries"
+
+			if nameMatch || typeMatch {
+				if v, ok := info.Defs[id].(*types.Var); ok {
+					return v
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func looksLikeTxType(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+
+	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = ptr.Elem()
+	}
+
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok || named.Obj() == nil {
+		return false
+	}
+
+	name := named.Obj().Name()
+
+	return strings.Contains(name, "Tx") || strings.Contains(name, "Queries") ||
+		strings.Contains(name, "Querier") || name == "DBTX"
+}
+
+func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var) {
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+
+		sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+
+		methodName := sel.Sel.Name
+		// Deriving a tx-bound handle like s.queries.WithTx(tx) or db.New(tx) is safe.
+		if methodName == "WithTx" || methodName == "New" {
+			return true
+		}
+
+		// If any receiver sub-expression already derived a handle from txParam
+		// (e.g. s.queries.WithTx(tx).CreateUser(ctx, ...)), the call is scoped to tx.
+		if exprUsesObj(pass.TypesInfo, sel.X, txParam) {
+			return true
+		}
+
+		rootObj, rootName := rootOuterObject(pass.TypesInfo, fn, sel.X)
+		if rootObj == nil {
+			return true
+		}
+
+		if isOuterDBCall(pass.TypesInfo, sel, call) {
+			pass.Reportf(call.Pos(), "call %s inside transaction callback uses outer %s instead of transaction parameter %s",
+				methodName, rootName, txParam.Name())
+		}
+
+		return true
+	})
+}
+
+func exprUsesObj(info *types.Info, expr ast.Expr, target types.Object) bool {
+	found := false
+
+	ast.Inspect(expr, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+
+		if id, ok := n.(*ast.Ident); ok && info.Uses[id] == target {
+			found = true
+
+			return false
+		}
+
+		return true
+	})
+
+	return found
+}
+
+// rootOuterObject returns the root identifier's object and printable receiver name
+// if expr starts at a variable/receiver declared outside fn.
+func rootOuterObject(info *types.Info, fn *ast.FuncLit, expr ast.Expr) (types.Object, string) {
+	cur := ast.Unparen(expr)
+	for {
+		switch e := cur.(type) {
+		case *ast.SelectorExpr:
+			cur = ast.Unparen(e.X)
+		case *ast.Ident:
+			obj := info.Uses[e]
+			if obj == nil || obj.Pos() >= fn.Pos() && obj.Pos() <= fn.End() {
+				return nil, ""
+			}
+
+			// Package names are not outer variables (e.g. db.New(tx)).
+			if _, isPkg := obj.(*types.PkgName); isPkg {
+				return nil, ""
+			}
+
+			return obj, exprSummary(expr)
+		default:
+			return nil, ""
+		}
+	}
+}
+
+func exprSummary(expr ast.Expr) string {
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.Ident:
+		return e.Name
+	case *ast.SelectorExpr:
+		return exprSummary(e.X) + "." + e.Sel.Name
+	default:
+		return "outer handle"
+	}
+}
+
+func isOuterDBCall(info *types.Info, sel *ast.SelectorExpr, call *ast.CallExpr) bool {
+	// Standard DB execution methods (Exec, Query, QueryRow, SendBatch, etc.).
+	if slices.Contains(dbMethodNames, sel.Sel.Name) && hasDBMethodSet(info.TypeOf(sel.X)) {
+		return true
+	}
+
+	// Generated query-object method calls like s.queries.CreateUser(ctx, ...):
+	// receiver selector or identifier has a DB/query name AND first arg is context.Context.
+	if hasContextFirstArg(info, call) && looksLikeDBReceiver(info.TypeOf(sel.X), sel.X) {
+		return true
+	}
+
+	return false
+}
+
+func hasDBMethodSet(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+
+	mset := types.NewMethodSet(t)
+	if mset.Len() == 0 {
+		mset = types.NewMethodSet(types.NewPointer(t))
+	}
+
+	for name := range slices.Values([]string{"Exec", "ExecContext", "Query", "QueryContext", "QueryRow", "QueryRowContext"}) {
+		if mset.Lookup(nil, name) != nil {
+			return true
+		}
+	}
+
+	return false
+}
+
+func looksLikeDBReceiver(t types.Type, expr ast.Expr) bool {
+	if hasDBMethodSet(t) {
+		return true
+	}
+
+	var name string
+
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.Ident:
+		name = e.Name
+	case *ast.SelectorExpr:
+		name = e.Sel.Name
+	}
+
+	if slices.Contains(dbFieldNames, strings.ToLower(name)) {
+		return true
+	}
+
+	if t != nil {
+		if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+			t = ptr.Elem()
+		}
+
+		if named, ok := types.Unalias(t).(*types.Named); ok && named.Obj() != nil {
+			n := named.Obj().Name()
+			if n == "Queries" || n == "Pool" || n == "DB" || n == "Conn" {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func hasContextFirstArg(info *types.Info, call *ast.CallExpr) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+
+	return typeutil.IsNamedType(info.TypeOf(call.Args[0]), "context", "Context")
+}

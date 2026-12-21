@@ -4,7 +4,7 @@
 
 ## Design principles
 
-- **Native-first, zero monolithic runner.** Each ecosystem uses its own tools and fast, diff-aware verification (`scripts/verify.ts` + Turborepo for TypeScript; parallel `Makefile` for Go). The only compiled Go binary is [`kit-vet`](kits/go/analyzers/README.md) (`go/analysis` passes).
+- **Native-first, zero monolithic runner.** Each ecosystem uses its own tools and fast, diff-aware verification (`scripts/verify.ts` + Turborepo for TypeScript; parallel `Makefile` for Go). The only compiled Go binary is [`kit-vet`](go/vet/README.md) (`go/analysis` passes).
 - **Hybrid distribution.** Heavy, composable rule matrices (TypeScript, HTML, CSS) ship as one npm package (`coding-kit`) using peer version ranges — never rigid exact-patch lock-in — with `extends` support for monorepos and project-local plugins. Templates, scripts, hooks, infra configs, and skills are visible, copy-and-adapt files owned by each repository.
 - **Atlas first.** An [atlas](atlases/README.md) records verifiable facts with sources. Kits cite the atlas and decide every upstream rule explicitly with a reason; completeness tests fail when a tool adds or drops a rule.
 - **Newest stable release.** Target the newest stable release of each language, runtime, and framework (`tsrs` 7.1.0 stable; only `drizzle-orm` 1.0.0-rc.6 remains an approved RC). Both root and consumer `pnpm-workspace.yaml` enforce `minimumReleaseAge: 1440` (1 day) + `minimumReleaseAgeStrict: true` with explicit dated `minimumReleaseAgeExclude` entries when needed.
@@ -52,7 +52,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | --- | --- |
 | All 17 facts-only atlases (`atlases/`) | done |
 | Go kit (`golangci-lint` profiles, `kit-vet` with 24 `go/analysis` passes, fixtures) | done |
-| Per-artifact releases: npm `coding-kit` (`vX.Y.Z`) and Go `kit-vet` (`kits/go/analyzers/vX.Y.Z`), each with its own changelog | done |
+| Per-artifact releases: npm `coding-kit` (`vX.Y.Z`) and Go `kit-vet` (`go/vet/vX.Y.Z`), each with its own changelog | done |
 | Checksum-verified `tools/` | done |
 | Retire the `agent-guard` hook for tested Claude Code permission rules (`templates/claude/settings.json`) | done |
 | SQL, Docker, Kubernetes, Terraform, GitHub Actions rule decisions & fixtures | done |

@@ -70,11 +70,11 @@ When a repository already has its own linter config and only wants specific cust
 2. Pin `kit-vet` and `deadcode` as Go tools in `go.mod` using explicit versions or commits:
 
    ```sh
-   go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/kit-vet@<tag-or-commit-sha>
+   go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/kit-vet@<tag-or-commit-sha>
    go get -tool golang.org/x/tools/cmd/deadcode@v0.54.0
    ```
 
-   Run with `go tool kit-vet ./...` (prefix `AGENTIC_KIT_ROLE=cli` for CLI modules).
+   Run with `go tool kit-vet ./...` (prefix `CODING_KIT_ROLE=cli` for CLI modules).
 
 3. Copy `kits/go/templates/Makefile` to the module root (`make verify`, `make full`, `make fix`) and adjust `ROLE` and `INTEGRATION_TAGS`.
 
