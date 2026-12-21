@@ -28,6 +28,7 @@ All notable changes to the `kit-vet` Go module (`github.com/WolfieLeader/coding-
 - **`jsonduration`:** an untagged exported `time.Duration` field of the package's own struct is reported at the `encoding/json/v2` `Marshal` or `Unmarshal` call that reaches it, as another package's already was; v2 fails on it at run time ("no default representation"). An untagged field no v2 call reaches is still left alone.
 - **`telemetrykeys`:** reads the labels of `promauto.With(reg).NewCounterVec` and the other `Factory` methods. A `Bool` attribute (`email.verified`) and a key with a qualifier after the word (`password.length`, `email.template`, an `email_type` label) are no longer reported: they cannot hold the data.
 - **`franzgo`:** a `Close` or `LeaveGroup` in a partition callback now advises `go cl.LeaveGroup()`, not `LeaveGroupContext(nil)`, which staticcheck's SA1012 (on in every profile) reports.
+- **`mainrootctx`:** reads only `main.go`, the file `forbidigo` allows a root context in, so a `package main` helper in another file is no longer reported twice. Its message now names `context.WithTimeout(context.WithoutCancel(ctx), d)` for shutdown work: a timeout taken from the signal context, already canceled, drains nothing.
 
 ## 0.2.0
 
