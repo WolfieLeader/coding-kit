@@ -806,6 +806,10 @@ describe("createOnce fast-skip optimization", () => {
       (name) => (codingKitRules[name] as { readonly createOnce?: unknown } | undefined)?.createOnce === undefined,
     );
     expect(unwrapped).toEqual([]);
+    // A CommonJS file can load a module with neither `import` nor `export` in its text.
+    expect(RULE_PRECHECKS["no-restricted-import-names"]?.('const h = require("react").createElement;', "a.js")).toBe(
+      true,
+    );
   });
 
   it("skips the AST when a rule's options give it nothing to check in this file", () => {
@@ -1027,8 +1031,67 @@ tsTester.run("no-restricted-import-names", getRule("no-restricted-import-names")
     { code: 'import * as Preact from "preact"; export const r = Preact.createElement;', options: reactNames },
     { code: "const React = { forwardRef: 1 }; export const r = React.forwardRef;", options: reactNames },
     'import { forwardRef } from "react"; export const r = forwardRef;',
+    // A parameter or local that shadows the namespace is another value.
+    {
+      code: 'import * as R from "react"; export function g(R: { forwardRef: 1 }) { return R.forwardRef; }',
+      options: reactNames,
+    },
+    {
+      code: 'import R from "react"; export function g() { const R = { createElement: 1 }; const { createElement } = R; return createElement; }',
+      options: reactNames,
+    },
+    {
+      code: 'export const load = () => import("react").then((m) => m.useState); export const f = (m: { forwardRef: 1 }) => m.forwardRef;',
+      options: reactNames,
+    },
+    { code: 'export const s = require("react").useState;', options: reactNames },
   ],
   invalid: [
+    {
+      code: 'import { default as React } from "react"; export const r = React.forwardRef;',
+      options: reactNames,
+      errors: [
+        {
+          messageId: "restricted",
+          data: { importName: "forwardRef", source: "react", message: "Pass ref as a prop." },
+        },
+      ],
+    },
+    {
+      code: 'export async function f() { const { forwardRef } = await import("react"); return forwardRef; }',
+      options: reactNames,
+      errors: [
+        {
+          messageId: "restricted",
+          data: { importName: "forwardRef", source: "react", message: "Pass ref as a prop." },
+        },
+      ],
+    },
+    {
+      code: 'export async function f() { const R = await import("react"); return [R.forwardRef, (await import("react")).createElement]; }',
+      options: reactNames,
+      errors: [{ messageId: "restricted" }, { messageId: "restricted" }],
+    },
+    {
+      code: 'export const a = import("react").then((m) => m.forwardRef); export const b = import("react").then(({ createElement }) => createElement);',
+      options: reactNames,
+      errors: [{ messageId: "restricted" }, { messageId: "restricted" }],
+    },
+    {
+      code: 'const R = require("react"); export const r = [require("react").forwardRef, R.createElement];',
+      options: reactNames,
+      errors: [{ messageId: "restricted" }, { messageId: "restricted" }],
+    },
+    {
+      code: 'module.exports = require("react").forwardRef;',
+      options: reactNames,
+      errors: [{ messageId: "restricted" }],
+    },
+    {
+      code: 'const { forwardRef } = require("react"); export const r = forwardRef;',
+      options: reactNames,
+      errors: [{ messageId: "restricted" }],
+    },
     {
       code: 'import { forwardRef as fr } from "react"; export const r = fr;',
       options: reactNames,
