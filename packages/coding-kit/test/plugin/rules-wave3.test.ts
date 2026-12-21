@@ -162,8 +162,8 @@ tsTester.run("create-route-property-order", getRule("create-route-property-order
   ],
 });
 
-// 5. tanstack-start-server-fn-validator
-tsTester.run("tanstack-start-server-fn-validator", getRule("tanstack-start-server-fn-validator"), {
+// 5. require-server-input-validation
+tsTester.run("require-server-input-validation", getRule("require-server-input-validation"), {
   valid: [
     'const fn = createServerFn({ method: "POST" }).validator(zInput).handler(async ({ data }) => data);',
     'const fn = createServerFn({ method: "GET" }).handler(async () => ({ ok: true }));',

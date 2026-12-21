@@ -106,7 +106,7 @@ tsTester.run("safe-redirect (Next.js)", getRule("safe-redirect"), {
   ],
 });
 
-tsTester.run("server-action-unknown-input", getRule("server-action-unknown-input"), {
+tsTester.run("require-server-input-validation", getRule("require-server-input-validation"), {
   valid: [
     '"use server"; export async function save(input: unknown) { return parse(input); }',
     '"use server"; export async function save(formData: FormData) { return formData.get("name"); }',
