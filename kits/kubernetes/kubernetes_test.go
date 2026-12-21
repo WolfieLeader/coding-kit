@@ -120,6 +120,36 @@ func TestConfig(t *testing.T) {
 	}
 }
 
+// TestKubeLinterConfig holds the copyable kube-linter.yaml to the decisions:
+// it adds no default check and includes exactly the checks that are on.
+func TestKubeLinterConfig(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("kube-linter.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got struct {
+		Checks struct {
+			DoNotAutoAddDefaults bool     `yaml:"doNotAutoAddDefaults"`
+			Include              []string `yaml:"include"`
+		} `yaml:"checks"`
+	}
+
+	if err = decodeOne(data, "kube-linter.yaml", &got); err != nil {
+		t.Fatal(err)
+	}
+
+	if !got.Checks.DoNotAutoAddDefaults {
+		t.Error("kube-linter.yaml: doNotAutoAddDefaults is not true, so kube-linter adds its default checks")
+	}
+
+	if want := On(load(t).Linter); !slices.Equal(got.Checks.Include, want) {
+		t.Errorf("kube-linter.yaml includes\n%v\nand the checks that are on in decisions.yaml are\n%v", got.Checks.Include, want)
+	}
+}
+
 func TestVendoredSchema(t *testing.T) {
 	t.Parallel()
 

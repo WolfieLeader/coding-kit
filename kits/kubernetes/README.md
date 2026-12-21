@@ -20,7 +20,7 @@ helm template shop deploy/chart -f deploy/values-prod.yaml \
   | kube-linter lint --config kube-linter.yaml -
 ```
 
-To generate a `kube-linter.yaml` matching every rule decision in [decisions.yaml](decisions.yaml), inspect `(*Kit).Config()` in [kubernetes.go](kubernetes.go) (`doNotAutoAddDefaults: true` plus the exact 18 enabled checks).
+Copy [kube-linter.yaml](kube-linter.yaml) into your repository first: it turns on exactly the 18 checks that are on in [decisions.yaml](decisions.yaml), with `doNotAutoAddDefaults: true`, and the kit's tests keep the two equal.
 
 ### Helm drain budget & safety test template
 
