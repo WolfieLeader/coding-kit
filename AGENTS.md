@@ -20,7 +20,7 @@ Make `coding-kit` a zero-slop, paved-path enforcement framework and toolkit whos
 - **Reproduce first, verify once, stop churning:** prove red before green (every bug repro and every new check/rule/guard/model must be seen to fail before it passes). Verify your own change works end to end once so reviewers never babysit, then move on. If cycling on failed variations of the same fix, stop churning and present what you tried, the evidence, and your leading hypotheses.
 - **Fresh-context review on risky logic:** have a fresh-context reviewer critique risky plans and diffs (auth, security, guards, publish/CI, migrations, infra) when adding unverified logic on that path; skip for reverts, docs, or code already tested end to end. Fix, contest with evidence, or escalate every finding.
 - **Fast, clean, non-blocking execution:** keep Oxlint rules fast (`createOnce` + sound `before()` fast-skip, zero per-file `RegExp` compilation, no AST walks on irrelevant files), keep agent permission rules few enough that they never bottleneck multi-agent workflows, keep `main` worth copying, and stop any background process/container/browser you start (never kill processes you didn't start).
-- **Feedback loop (reinforcement learning):** when a fix repeats an earlier mistake (`git log`) or a consumer hits a false positive or universal rule gap, turn it into an anonymized red-first check/fixture (via `skills/kit-feedback/SKILL.md`) so every repo improves together. Keep `atlases/` strictly dated facts — opinions and decisions belong in `typescript/coding-kit/` and `kits/`.
+- **Feedback loop (reinforcement learning):** when a fix repeats an earlier mistake (`git log`) or a consumer hits a false positive or universal rule gap, turn it into an anonymized red-first check/fixture (via the feedback steps of `skills/coding-kit/SKILL.md`) so every repo improves together. Keep `atlases/` strictly dated facts — opinions and decisions belong in `typescript/coding-kit/` and `kits/`.
 
 ## Map
 
@@ -32,10 +32,10 @@ Make `coding-kit` a zero-slop, paved-path enforcement framework and toolkit whos
 | `kits/` | The kits that are not a language: SQL, GitHub Actions, Docker, Kubernetes, and Terraform rule decisions, completeness tests, fixtures, templates |
 | `tools/` | Pinned, checksum-verified CLI installers (`tools.tsv`, `Brewfile`, `macos.sh`, `ubuntu.sh`) |
 | `templates/` | Copy-and-adapt scaffolding (`AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, `verify.ts`, `.githooks/`, feature-map verification, TLA+/property tests, TS helpers, CI workflows) |
-| `skills/`, `.agents/skills`, `agents/` | Curated `agentskills.io` skills (`.agents/skills -> ../skills` for multi-harness discovery) and read-only fresh-context reviewer agents |
+| `skills/`, `.agents/skills`, `agents/` | The one `coding-kit` skill (`.agents/skills -> ../skills` for multi-harness discovery) and read-only fresh-context reviewer agents |
 | `scripts/verify.ts`, `scripts/check-skills.ts` | Diff-aware (`pnpm verify`) & full (`pnpm verify --full`) verification and skill security/frontmatter validation |
 | `.githooks/` | A link to `templates/githooks/`, so the repo runs the hooks it ships: `commit-msg` (Conventional Commits, no AI trailers, no `main`) and `pre-push` (each outgoing message again, private-name scan, verify) |
-| `SKILLS.md` | Curated external skills catalog and vetting checklist |
+| `SKILLS.md` | How to install the `coding-kit` skill, the recommended external skills, the catalog and the vetting checklist |
 
 ## Commands
 

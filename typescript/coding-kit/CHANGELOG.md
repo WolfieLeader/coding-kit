@@ -26,6 +26,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **`tanstack-start-server-fn-validator` is now `require-server-input-validation`.** One rule holds one invariant, "a server function that clients can call validates its input", for TanStack Start (`createServerFn().validator`), Astro (`defineAction({ input })`) and `"use server"` functions (Next.js Server Actions). Rename it in `// oxlint-disable` comments and `override()` rule keys.
 - **`no-decimal-file-mode` is now `safe-file-mode`**, because it also flags world-writable modes (see Added). Rename it in `// oxlint-disable` comments and `override()` rule keys.
 - **`ignorePatterns` takes a reason:** each entry is `{ files, reason }`, as an override's is, and lands in `settings["coding-kit"].exceptions` with `rules: ["*"]`. An ignore turns off every rule in those files, locked ones included, so it needed the reason an override already needed. Files your `.gitignore` lists need no entry: Oxlint skips them.
+- **One bundled skill:** `skills/coding-kit/SKILL.md` replaces `skills/adopt-coding-kit/SKILL.md` and `skills/kit-feedback/SKILL.md`. It adopts the kit, proves the setup on planted bugs (end-to-end, `@anomaly/tear` and `tla-ts` included), and reports what the kit gets wrong. Point anything that read the two old paths at the new one.
 
 ### Added
 - **Migration runners:** the `migrations` pick bans `dbmate` and `graphile-migrate`, which keep a migration history of their own. A TypeScript service applies migrations with Drizzle's migrator, once per deploy.

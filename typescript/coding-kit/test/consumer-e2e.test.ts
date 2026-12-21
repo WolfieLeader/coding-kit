@@ -606,13 +606,12 @@ describe("end-to-end consumer monorepo proof", () => {
     expect(actions.map((d) => d.code)).toEqual(["coding-kit(require-server-input-validation)"]);
   });
 
-  it("bundles adopt-coding-kit and kit-feedback skills in the packed tarball in sync with repo skills/", () => {
-    const repoRoot = resolve(pkgRoot, "../..");
-    const installedKit = join(root, "node_modules", "coding-kit");
-    for (const skill of ["adopt-coding-kit", "kit-feedback"] as const) {
-      const packagedSkill = readFileSync(join(installedKit, "skills", skill, "SKILL.md"), "utf8");
-      const sourceSkill = readFileSync(join(repoRoot, "skills", skill, "SKILL.md"), "utf8");
-      expect(packagedSkill).toBe(sourceSkill);
-    }
+  it("bundles the coding-kit skill in the packed tarball in sync with repo skills/", () => {
+    const packagedSkill = readFileSync(
+      join(root, "node_modules", "coding-kit", "skills", "coding-kit", "SKILL.md"),
+      "utf8",
+    );
+    const sourceSkill = readFileSync(join(resolve(pkgRoot, "../.."), "skills", "coding-kit", "SKILL.md"), "utf8");
+    expect(packagedSkill).toBe(sourceSkill);
   });
 });

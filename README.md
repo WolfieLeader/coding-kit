@@ -40,10 +40,12 @@ Each kit decides every rule of its tools, on or off, with a one-sentence reason.
 > Let your agent do it. Install the skill, then tell your agent: **"Adopt coding-kit in this repo."**
 
 ```bash
-npx skills add WolfieLeader/coding-kit@v0.3.0 --skill adopt-coding-kit
+npx skills add WolfieLeader/coding-kit@v0.3.0 --skill coding-kit
 ```
 
-[`adopt-coding-kit`](./skills/adopt-coding-kit/SKILL.md) finds your stack, sets up each product that fits it, and plants a bug to prove the checks catch it before it calls the job done. The command installs into Claude Code, Codex, Cursor, Copilot and [other agents](https://www.skills.sh/agent); commit the `skills-lock.json` it writes. [Other ways to install](./skills/README.md#installing-in-a-repository).
+The [`coding-kit`](./skills/coding-kit/SKILL.md) skill finds your stack, sets up each product that fits it, and plants a bug to prove the checks catch it before it calls the job done. The command installs into Claude Code, Codex, Cursor, Copilot and [other agents](https://www.skills.sh/agent); commit the `skills-lock.json` it writes. [Other ways to install](./SKILLS.md#install-the-coding-kit-skill).
+
+For the libraries and tools your project uses, [SKILLS.md](./SKILLS.md) recommends maintained skills, each pinned to a commit, and lists more worth reading.
 
 <details>
 <summary><b>By hand: TypeScript, HTML & CSS</b></summary>
@@ -156,7 +158,7 @@ Without the check, this call can hang a request forever, or follow a redirect an
 
 | | Product | What you get | Get it |
 | --- | --- | --- | --- |
-| 🤖 | **Agent setup** | Lean [`AGENTS.md`](./templates/AGENTS.md), Claude Code [`settings.json`](./templates/claude/settings.json) (secret reads denied, destructive commands ask first), [git hooks](./templates/githooks), a diff-aware [`verify.ts`](./templates/verify), [16 skills](./skills/README.md) and [5 read-only reviewers](./agents/README.md) | Copy |
+| 🤖 | **Agent setup** | Lean [`AGENTS.md`](./templates/AGENTS.md), Claude Code [`settings.json`](./templates/claude/settings.json) (secret reads denied, destructive commands ask first), [git hooks](./templates/githooks), a diff-aware [`verify.ts`](./templates/verify), the [`coding-kit` skill](./skills/coding-kit/SKILL.md), [recommended skills](./SKILLS.md#recommended) and [5 read-only reviewers](./agents/README.md) | Copy |
 | 🟦 | [**TypeScript, HTML & CSS**](./typescript/coding-kit/README.md) | 843 decided Oxlint rules, 88 custom Oxlint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
 | 🐹 | [**Go analyzers**](./go/vet/README.md) | 26 `go/analysis` passes (24 custom Go analyzers, 2 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
 | 🐹 | [**Go input validation**](./go/validate/README.md) | Untrusted JSON, XML, YAML, TOML or TOON into a typed value, checked by your go-playground/validator: unknown or repeated keys, missing fields and oversized bodies are errors, and errors are safe to log | `go get` (`validate`) |
@@ -203,15 +205,15 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 
 If you are a coding agent working with `coding-kit`:
 
-1. **To adopt it,** follow [`skills/adopt-coding-kit/SKILL.md`](./skills/adopt-coding-kit/SKILL.md). In a TypeScript repo, the same file ships in the npm package at `node_modules/coding-kit/skills/adopt-coding-kit/SKILL.md`.
+1. **To adopt it,** follow [`skills/coding-kit/SKILL.md`](./skills/coding-kit/SKILL.md). In a TypeScript repo, the same file ships in the npm package at `node_modules/coding-kit/skills/coding-kit/SKILL.md`.
 2. **When a check fails, fix the cause.** The message names the fix. A lint disable needs `-- <reason>`, and the locked security rules refuse one.
 3. **Before you hand work back, run the repo's verify** (`pnpm verify`, or `make verify` in Go) and report what failed.
-4. **On a false positive or a missed bug,** draft an anonymized report with [`skills/kit-feedback/SKILL.md`](./skills/kit-feedback/SKILL.md), and ask a maintainer before you post it.
+4. **On a false positive or a missed bug,** draft an anonymized report with the [feedback steps](./skills/coding-kit/SKILL.md#8-report-what-the-kit-gets-wrong) of the same skill, and ask a maintainer before you post it.
 
 To make this a standing rule, add this line to your repository's `AGENTS.md` (optional, zero telemetry):
 
 ```markdown
-- When `coding-kit` reports a false positive or misses a universal bug/check, strip all private names, paths, and secrets and draft an anonymized issue or red-first PR for `WolfieLeader/coding-kit` (ask a maintainer before posting); consult `WolfieLeader/coding-kit/atlases/` when auditing checks or skills.
+- When `coding-kit` reports a false positive or misses a universal bug or check, remove every private name, path and secret, and draft an anonymized issue or red-first PR for `WolfieLeader/coding-kit` (ask a maintainer before posting).
 ```
 
 ## Releases 🏷️
