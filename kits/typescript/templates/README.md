@@ -10,7 +10,7 @@ Every template is self-contained and dependency-free at runtime, except the two 
 | --- | --- | --- | --- |
 | [`dev/local.ts`](dev/local.ts) | CI-tested (`local.test.ts`) | Deterministic worktree port allocator (skips Fetch-blocked `10080`), Compose project hash, dry-run GC, PID ownership check | `scripts/local.ts` |
 | [`evals/decoy-harness.ts`](evals/decoy-harness.ts) | CI-tested (`decoy-harness.test.ts`) | 3-variant (`buggy` / `clean` / `decoy`) verification harness measuring recall and decoy false-positive rate | `scripts/decoy-harness.ts` |
-| [`pnpm-workspace.yaml`](pnpm-workspace.yaml) | Scaffold | Hardened pnpm v11+ workspace defaults (`minimumReleaseAge`, `blockExoticSubdeps`, `allowBuilds: {}`, `no-downgrade`) | `pnpm-workspace.yaml` |
+| [`pnpm-workspace.yaml`](pnpm-workspace.yaml) | Scaffold | Hardened pnpm v11+ workspace defaults (`minimumReleaseAge` that fails on metadata without publish times, `blockExoticSubdeps`, `allowBuilds: {}`, `no-downgrade`) and links the kit's agent skill by name | `pnpm-workspace.yaml` |
 | [`verification/feature-map.ts`](verification/feature-map.ts) | Typechecked | Typed feature-to-probe catalog for HTTP, CLI, and headless browser self-verification | `scripts/feature-map.ts` |
 | [`verification/verify-cli.ts`](verification/verify-cli.ts) | CI-tested (`verify-cli.test.ts`) | Zero-dependency probe runner writing deterministic proof artifacts and `summary.json` | `scripts/verify-cli.ts` |
 | [`formal/StateMachine.tla`](formal/StateMachine.tla) | CI-tested (`tla-ts`) | TLA+ spec modeling a bounded idempotent request/claim lifecycle | `specs/StateMachine.tla` |
