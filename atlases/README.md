@@ -24,6 +24,7 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 | [runtimes](runtimes/README.md) | Node 26, Bun 1.5 and Cloudflare Workers side by side: built-ins, permission models, Workers' limits, Node against Bun for startup, memory, CPU work and HTTP throughput, and how common service dependencies behave on each | 2026-12-20 |
 | [rpc](rpc/README.md) | Protobuf schema changes (`buf`), and deadlines, message sizes, plaintext transport and request validation in Connect and gRPC for Go and TypeScript | 2026-12-20 |
 | [laravel](laravel/README.md) | What a batteries-included web framework ships: Laravel PHP 13.x's first-party components, and how its official Go and Rust ports (v0.4.0) do validation, request binding, models, migrations, the CLI, testing, and their own lint, CI and release setup | 2026-12-20 |
+| [repo-layouts](repo-layouts/README.md) | How 17 public repositories that ship rules, linter configs, templates or agent skills arrange their top-level folders | 2026-12-21 |
 
 ## Conventions
 
