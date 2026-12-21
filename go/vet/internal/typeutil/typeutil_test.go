@@ -46,3 +46,26 @@ func TestIsGenerated(t *testing.T) {
 		}
 	}
 }
+
+func TestHasBuildTag(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		build string
+		want  bool
+	}{
+		{"integration", true},
+		{"linux && integration", true},
+		{"e2e || integration", true},
+		{"!integration", false},
+		{"!(integration || e2e)", false},
+		{"!(!integration && linux)", true},
+		{"nointegration", false},
+		{"integration_slow", false},
+	} {
+		f := parse(t, "//go:build "+tc.build+"\n\npackage a\n")
+		if got := typeutil.HasBuildTag(f, "integration", "e2e"); got != tc.want {
+			t.Errorf("//go:build %s: HasBuildTag = %v, want %v", tc.build, got, tc.want)
+		}
+	}
+}

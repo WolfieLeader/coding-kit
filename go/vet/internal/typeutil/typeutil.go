@@ -3,6 +3,7 @@ package typeutil
 
 import (
 	"go/ast"
+	"go/build/constraint"
 	"go/token"
 	"go/types"
 	"os"
@@ -83,7 +84,9 @@ func IsTestFile(pass *analysis.Pass, f *ast.File) bool {
 	return strings.HasSuffix(name, "_test.go")
 }
 
-// HasBuildTag reports whether f has a //go:build directive naming any of tags.
+// HasBuildTag reports whether f has a //go:build constraint that names any of
+// tags as a positive term: "integration" and "linux && integration" do, while
+// "!integration" (a file left out of integration builds) does not.
 func HasBuildTag(f *ast.File, tags ...string) bool {
 	for _, group := range f.Comments {
 		if group.Pos() >= f.Package {
@@ -91,18 +94,30 @@ func HasBuildTag(f *ast.File, tags ...string) bool {
 		}
 
 		for _, comment := range group.List {
-			rest, ok := strings.CutPrefix(comment.Text, "//go:build ")
-			if !ok {
+			if !constraint.IsGoBuild(comment.Text) {
 				continue
 			}
 
-			lower := strings.ToLower(rest)
-			for _, tag := range tags {
-				if strings.Contains(lower, strings.ToLower(tag)) {
-					return true
-				}
+			expr, err := constraint.Parse(comment.Text)
+			if err == nil && hasPositiveTag(expr, false, tags) {
+				return true
 			}
 		}
+	}
+
+	return false
+}
+
+func hasPositiveTag(expr constraint.Expr, negated bool, tags []string) bool {
+	switch x := expr.(type) {
+	case *constraint.TagExpr:
+		return !negated && slices.Contains(tags, x.Tag)
+	case *constraint.NotExpr:
+		return hasPositiveTag(x.X, !negated, tags)
+	case *constraint.AndExpr:
+		return hasPositiveTag(x.X, negated, tags) || hasPositiveTag(x.Y, negated, tags)
+	case *constraint.OrExpr:
+		return hasPositiveTag(x.X, negated, tags) || hasPositiveTag(x.Y, negated, tags)
 	}
 
 	return false
