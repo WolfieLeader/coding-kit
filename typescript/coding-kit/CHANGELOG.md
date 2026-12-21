@@ -101,6 +101,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **Locked rules behind an unspaced `--`:** `disable-needs-reason` split the rule list only at ` -- `, but Oxlint ends it at the first `--`. So `// oxlint-disable-next-line coding-kit/no-shell-exec-- -- reason` silenced a locked rule with no error. The rule now reads the names the way Oxlint does.
 - **Import bans in overrides keep the stack's:** an override's `no-restricted-imports` under its unprefixed name replaced the stack's bans in Oxlint instead of joining them, and ESLint's list form (`["error", "lodash", { name: "pg" }]`) lost every ban it named. Both now merge with the stack's bans, and the one-override-per-rule check sees every spelling.
 - **Kit rules changed through an alias:** `rules` could change a kit rule under a name Oxlint reads as another (`react-hooks/`, `import-x/`, `jsx-a11y/`, `jsx-a11y-x/`, `@next/next/`, or no prefix, as in `rules-of-hooks`) without `override()`. Those spellings now count as the kit rule.
+- **A package's overrides on test files:** they came before the test-file override, which set the test-only rules again, so a package override that turned `no-real-time-wait-in-tests` off for `test/**` did nothing. A package's overrides now follow it, as the root's do.
 
 ## 0.2.2
 

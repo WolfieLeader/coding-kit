@@ -1,3 +1,5 @@
+import { matchesGlob } from "node:path";
+
 import type { OxlintConfig, OxlintOverride } from "oxlint";
 import { describe, expect, it } from "vitest";
 
@@ -480,6 +482,37 @@ describe("packages", () => {
         /which the kit sets/,
       );
     }
+  });
+
+  it("lets a package's own overrides win over the test-file override", () => {
+    const rule = "coding-kit/no-real-time-wait-in-tests";
+    const config = defineCodingKitConfig({
+      runtime: ["node"],
+      style: "plain",
+      packages: {
+        "apps/a": {
+          runtime: ["node"],
+          overrides: [
+            override({
+              files: ["test/**"],
+              rules: { [rule]: "off" },
+              reason: "These suites time a real network retry on purpose.",
+            }),
+          ],
+        },
+      },
+    });
+    // Oxlint applies overrides in order, so the last one that matches the file sets the rule.
+    const file = "apps/a/test/retry.test.ts";
+    const value = (config.overrides ?? [])
+      .filter(
+        (ov) =>
+          ov.files.some((glob) => matchesGlob(file, glob)) &&
+          !(ov.excludeFiles ?? []).some((glob) => matchesGlob(file, glob)) &&
+          ov.rules?.[rule] !== undefined,
+      )
+      .at(-1)?.rules?.[rule];
+    expect(value).toBe("off");
   });
 
   it("refuses root rules that change a rule a package's stack sets", () => {

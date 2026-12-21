@@ -881,6 +881,8 @@ function buildConfigForLayers(
 
   // Apply package units before test overrides so test-file lifts also cover each package's prod-only rules.
   const unitOverrides: OxlintOverride[] = [];
+  // A package's own overrides follow the test-file override, as the root's do, so they can change test-only rules.
+  const unitUserOverrides: OxlintOverride[] = [];
   const boundaryPolicies: ImportBoundaryPolicy[] = [];
   const unitRestrictedRules = new Set<string>();
   const extraRestrictedRules = new Set<string>();
@@ -996,7 +998,7 @@ function buildConfigForLayers(
         const remainder = stripImportRule(ov);
         if (remainder !== undefined) {
           const mergedRemainder = mergeExtraOverrideBans(remainder, { ...rules, ...unitRules });
-          unitOverrides.push(mergedRemainder);
+          unitUserOverrides.push(mergedRemainder);
           recordException(mergedRemainder, reason);
         }
         continue;
@@ -1012,7 +1014,7 @@ function buildConfigForLayers(
         }
       }
       const mergedUnitOv = mergeExtraOverrideBans(ov, { ...rules, ...unitRules });
-      unitOverrides.push(mergedUnitOv);
+      unitUserOverrides.push(mergedUnitOv);
       recordException(mergedUnitOv, reason);
     }
   }
@@ -1041,6 +1043,7 @@ function buildConfigForLayers(
       rules: testRules,
     });
   }
+  overrides.push(...unitUserOverrides);
 
   if (paths?.config !== undefined && paths.config.length > 0) {
     const badGlob = paths.config.find((g) => isCatchAllSourceGlob(g));
