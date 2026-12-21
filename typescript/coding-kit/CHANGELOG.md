@@ -2,7 +2,7 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
-## Unreleased
+## 0.3.0
 
 ### Breaking
 - **The config names the stack instead of listing layers.** `defineCodingKitConfig()` takes `runtime`, `style`, `frontend`, `framework`, `server`, `schema` and `kind`, and bans every second way to do each job. `runtime` is required in every package, and `style` (`"effect"` or `"plain"`) at the root. A config that still sets `layers` or `scopes` fails with the new shape written out.
