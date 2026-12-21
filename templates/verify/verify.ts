@@ -540,12 +540,16 @@ function runStep(step: Step, quiet: boolean, stepEnv: NodeJS.ProcessEnv): boolea
 }
 
 /**
- * `buf lint`, and `buf breaking` against the merge base: a removed, renumbered or renamed field breaks
- * every client already deployed. A base without `buf.yaml` has nothing to break (buf would read no
- * `.proto` file there and fail). An unknown base is passed on, so buf fails loudly on it.
+ * `buf format` (fails on a file `buf format -w` would change), `buf lint`, and `buf breaking` against
+ * the merge base: a removed, renumbered or renamed field breaks every client already deployed. A base
+ * without `buf.yaml` has nothing to break (buf would read no `.proto` file there and fail). An unknown
+ * base is passed on, so buf fails loudly on it.
  */
 export function bufSteps(baseRef: string, cwd: string = process.cwd()): Step[] {
-  const steps: Step[] = [{ name: "buf lint", program: "buf", args: ["lint"], cwd }];
+  const steps: Step[] = [
+    { name: "buf format", program: "buf", args: ["format", "--diff", "--exit-code"], cwd },
+    { name: "buf lint", program: "buf", args: ["lint"], cwd },
+  ];
   const base = gitLines(["merge-base", baseRef, "HEAD"], cwd).lines[0];
   if (base !== undefined && !gitLines(["cat-file", "-e", `${base}:buf.yaml`], cwd).ok) {
     return steps;

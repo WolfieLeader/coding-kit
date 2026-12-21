@@ -76,7 +76,7 @@ describe("bufSteps", () => {
       ]),
     );
 
-  it("passes an added field and fails a renumbered one against the merge base, with the template buf.yaml", () => {
+  it("passes an added field and fails a renumbered one against the merge base, and fails an unformatted file, with the template buf.yaml", () => {
     const repo = mkdtempSync(join(tmpdir(), "coding-kit-buf-"));
     try {
       git(repo, ["init", "-b", "main"]);
@@ -91,18 +91,22 @@ describe("bufSteps", () => {
       writeFileSync(proto, userProto("  string id = 1;\n  string email = 2;\n"));
       git(repo, ["add", "."]);
       git(repo, ["commit", "-m", "add proto"]);
-      expect(run(repo)).toEqual({ "buf lint": 0 });
+      expect(run(repo)).toEqual({ "buf format": 0, "buf lint": 0 });
 
       git(repo, ["checkout", "main"]);
       git(repo, ["merge", "--ff-only", "feat/proto"]);
       git(repo, ["checkout", "-b", "feat/change"]);
       writeFileSync(proto, userProto("  string id = 1;\n  string email = 2;\n  string name = 3;\n"));
       git(repo, ["commit", "-am", "add a field"]);
-      expect(run(repo)).toEqual({ "buf lint": 0, "buf breaking": 0 });
+      expect(run(repo)).toEqual({ "buf format": 0, "buf lint": 0, "buf breaking": 0 });
 
       writeFileSync(proto, userProto("  string id = 1;\n  string email = 4;\n  string name = 3;\n"));
       git(repo, ["commit", "-am", "renumber a field"]);
-      expect(run(repo)).toEqual({ "buf lint": 0, "buf breaking": 100 });
+      expect(run(repo)).toEqual({ "buf format": 0, "buf lint": 0, "buf breaking": 100 });
+
+      writeFileSync(proto, userProto("  string id = 1;\n  string   email = 4;\n  string name = 3;\n"));
+      git(repo, ["commit", "-am", "misformat a field"]);
+      expect(run(repo)["buf format"]).not.toBe(0);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

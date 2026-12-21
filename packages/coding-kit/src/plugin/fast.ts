@@ -133,7 +133,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "create-route-property-order": (text) =>
     hasAnyOrUnicodeEscape(text, ["createFileRoute", "createRootRoute", "createLazyFileRoute", "createLazyRoute"]),
   "require-server-input-validation": (text) =>
-    hasAnyOrUnicodeEscape(text, ["createServerFn", "defineAction", "use server"]),
+    hasAnyOrUnicodeEscape(text, ["createServerFn", "defineAction", "use server", "connectrpc"]),
   "nextjs-security": (text) =>
     hasAnyOrUnicodeEscape(text, [
       "use cache",

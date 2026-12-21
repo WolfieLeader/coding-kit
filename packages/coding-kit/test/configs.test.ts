@@ -662,15 +662,16 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     }
   });
 
-  it("turns on websocket-server-security on every server runtime, not in the browser, and lifts it in tests", () => {
-    const rule = "coding-kit/websocket-server-security";
-    for (const runtime of ["node", "bun", "bun-compile", "cloudflare-workers"] as const) {
-      const config = defineCodingKitConfig({ runtime: [runtime], style: "plain", kind: "service" });
-      expect(config.rules?.[rule], runtime).toBe("error");
-      const testOv = config.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
-      expect(testOv?.rules?.[rule], runtime).toBe("off");
+  it("turns on the WebSocket and Connect server checks on every server runtime, not in the browser, and lifts them in tests", () => {
+    for (const rule of ["coding-kit/websocket-server-security", "coding-kit/require-server-input-validation"]) {
+      for (const runtime of ["node", "bun", "bun-compile", "cloudflare-workers"] as const) {
+        const config = defineCodingKitConfig({ runtime: [runtime], style: "plain", kind: "service" });
+        expect(config.rules?.[rule], `${rule} ${runtime}`).toBe("error");
+        const testOv = config.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
+        expect(testOv?.rules?.[rule], `${rule} ${runtime}`).toBe("off");
+      }
+      expect(defineCodingKitConfig({ runtime: ["browser"], style: "plain" }).rules?.[rule], rule).toBeUndefined();
     }
-    expect(defineCodingKitConfig({ runtime: ["browser"], style: "plain" }).rules?.[rule]).toBeUndefined();
   });
 
   it("turns on astro-security only under framework astro, and lifts it in tests", () => {

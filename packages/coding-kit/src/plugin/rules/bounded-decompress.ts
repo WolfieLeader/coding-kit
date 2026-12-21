@@ -7,12 +7,12 @@ import {
   hasSpreadElement,
   isAstNode,
   isUndefinedNode,
-  type ModuleImportTracker,
   resolveConstExpr,
   type RuleContext,
   type RuleModule,
   unwrapExpression,
 } from "../ast.ts";
+import { CONNECT_SERVER_MODULES, resolveConnectServer } from "../connect.ts";
 
 const ZLIB_SPECIFIERS = new Set(["node:zlib", "zlib"]);
 const FFLATE_SPECIFIERS = new Set(["fflate"]);
@@ -40,24 +40,6 @@ const BUFFER_DECOMPRESS_ASYNC = new Set([
   "unzip",
   "brotliDecompress",
   "zstdDecompress",
-]);
-
-// A Connect server reads up to `readMaxBytes` per message, 0xffffffff (~4 GiB) unless set, and
-// connectNodeAdapter accepts gzip and brotli by default (@connectrpc/connect 2.4.2
-// dist/esm/protocol/limit-io.js:21; @connectrpc/connect-node 2.4.2 dist/esm/connect-node-adapter.js:25-27).
-// The express, fastify and Next.js adapters pass their options to createConnectRouter.
-const CONNECT_SERVER_MODULES = new Set([
-  "@connectrpc/connect",
-  "@connectrpc/connect-node",
-  "@connectrpc/connect-express",
-  "@connectrpc/connect-fastify",
-  "@connectrpc/connect-next",
-]);
-const CONNECT_SERVERS = new Set([
-  "createConnectRouter",
-  "connectNodeAdapter",
-  "expressConnectMiddleware",
-  "nextJsApiRouter",
 ]);
 
 const STREAM_DECOMPRESS_CTORS = new Set([
@@ -126,23 +108,6 @@ function checkOptionsArg(context: RuleContext, arg: AstNode | undefined, key = "
   }
   // A non-literal variable (e.g. `ZLIB_LIMITS` parameter) is allowed without type information.
   return true;
-}
-
-/** A Connect server entry point and its options, including `server.register(fastifyConnectPlugin, options)`. */
-function resolveConnectServer(
-  node: AstNode,
-  tracker: ModuleImportTracker,
-  context: RuleContext,
-): { readonly name: string; readonly options: AstNode | undefined } | undefined {
-  const call = tracker.resolveCall(node, context);
-  if (call !== undefined) {
-    return CONNECT_SERVERS.has(call.name) ? { name: call.name, options: call.args[0] } : undefined;
-  }
-  const callee = unwrapExpression(node.callee);
-  if (callee?.type !== "MemberExpression" || getMemberPropertyName(callee) !== "register") return undefined;
-  const args = node.arguments ?? [];
-  if (tracker.resolveCallName(args[0], context) !== "fastifyConnectPlugin") return undefined;
-  return { name: "fastifyConnectPlugin", options: args[1] };
 }
 
 function checkFflateOptions(context: RuleContext, arg: AstNode | undefined): boolean {
@@ -254,6 +219,9 @@ export const boundedDecompress: RuleModule = {
           return;
         }
 
+        // A Connect server reads up to `readMaxBytes` per message, 0xffffffff (~4 GiB) unless set, and
+        // connectNodeAdapter accepts gzip and brotli by default (@connectrpc/connect 2.4.2
+        // dist/esm/protocol/limit-io.js:21; @connectrpc/connect-node 2.4.2 dist/esm/connect-node-adapter.js:25-27).
         if (connectTracker.hasImport()) {
           const connectServer = resolveConnectServer(node, connectTracker, context);
           if (connectServer !== undefined) {

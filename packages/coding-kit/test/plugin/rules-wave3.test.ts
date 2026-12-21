@@ -174,6 +174,13 @@ tsTester.run("require-server-input-validation", getRule("require-server-input-va
     'import { defineAction } from "astro:actions"; export const server = { me: defineAction({ handler: async (_input, context) => context.locals.user }) };',
     'import { defineAction } from "astro:actions"; const base = { input: zInput }; export const server = { a: defineAction({ ...base, handler: async (input) => input }) };',
     "function defineAction(o: object) { return o; } export const a = defineAction({ handler: async (input: unknown) => input });",
+    // Connect servers: an interceptor list, the validate interceptor, or protovalidate in the file.
+    'import { connectNodeAdapter } from "@connectrpc/connect-node"; import { createValidateInterceptor } from "@connectrpc/validate"; http2.createServer(connectNodeAdapter({ routes, readMaxBytes: 1e6, interceptors: [createValidateInterceptor()] }));',
+    'import { connectNodeAdapter } from "@connectrpc/connect-node"; import { validation } from "./interceptors.ts"; http2.createServer(connectNodeAdapter({ routes, interceptors: [auth(), validation()] }));',
+    'import { fastifyConnectPlugin } from "@connectrpc/connect-fastify"; import { createValidator } from "@bufbuild/protovalidate"; await server.register(fastifyConnectPlugin, { routes: (r) => r.service(S, impl(createValidator())) });',
+    'import { createConnectRouter } from "@connectrpc/connect"; const router = createConnectRouter(); router.service(S, impl, { interceptors: [check()] });',
+    'import { connectNodeAdapter } from "@connectrpc/connect-node"; http2.createServer(connectNodeAdapter(options));',
+    'import { connectNodeAdapter } from "@connectrpc/connect-node"; http2.createServer(connectNodeAdapter({ ...base, routes }));',
   ],
   invalid: [
     {
@@ -199,6 +206,26 @@ tsTester.run("require-server-input-validation", getRule("require-server-input-va
     {
       code: 'import { defineAction as action } from "astro:actions"; export const server = { del: action({ handler: async ({ id }) => db.delete(id) }) };',
       errors: [{ messageId: "missingActionInput" }],
+    },
+    {
+      code: 'import { connectNodeAdapter } from "@connectrpc/connect-node"; http2.createServer(connectNodeAdapter({ routes, readMaxBytes: 1e6 }));',
+      errors: [{ messageId: "missingConnectValidation", data: { method: "connectNodeAdapter" } }],
+    },
+    {
+      code: 'import { fastifyConnectPlugin } from "@connectrpc/connect-fastify"; await server.register(fastifyConnectPlugin, { routes });',
+      errors: [{ messageId: "missingConnectValidation", data: { method: "fastifyConnectPlugin" } }],
+    },
+    {
+      code: 'import { expressConnectMiddleware } from "@connectrpc/connect-express"; const options = { routes }; app.use(expressConnectMiddleware(options));',
+      errors: [{ messageId: "missingConnectValidation", data: { method: "expressConnectMiddleware" } }],
+    },
+    {
+      code: 'import { nextJsApiRouter } from "@connectrpc/connect-next"; const { handler, config } = nextJsApiRouter({ routes });',
+      errors: [{ messageId: "missingConnectValidation", data: { method: "nextJsApiRouter" } }],
+    },
+    {
+      code: 'import { createConnectRouter } from "@connectrpc/connect"; const router = createConnectRouter(); router.service(S, impl);',
+      errors: [{ messageId: "missingConnectValidation", data: { method: "createConnectRouter" } }],
     },
   ],
 });
