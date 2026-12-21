@@ -104,6 +104,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **A package's overrides on test files:** they came before the test-file override, which set the test-only rules again, so a package override that turned `no-real-time-wait-in-tests` off for `test/**` did nothing. A package's overrides now follow it, as the root's do.
 - **`coreOnlyImports({ allowEffectHttpClient: false })` banned nothing:** it banned `effect/unstable/http`, which effect 4.2.1 no longer exports. It now bans `effect/http`, where `HttpClient` lives.
 - **Strings compiled as regexes:** `no-dynamic-regexp` checked only the `RegExp` constructor, but `s.match(q)`, `s.matchAll(q)` and `s.search(q)` compile a string `q` the same way. It now flags them when `q` is a template or `+` concatenation with a non-constant part, or, for `match` and `matchAll`, a `q: string` binding. A `RegExp` value passes, and so does `search` on a plain `string` binding, the call search libraries such as Fuse.js take.
+- **Secrets compared as bytes:** `no-plain-secret-compare` missed `Buffer.from(token).equals(Buffer.from(expected))`, `const a = Buffer.from(token); a.equals(b)` and the same through a `TextEncoder`'s `encode()`. It now looks through `Buffer.from()` and `encode()` in `.equals()`, `.localeCompare()` and `Buffer.compare()`.
 
 ## 0.2.2
 

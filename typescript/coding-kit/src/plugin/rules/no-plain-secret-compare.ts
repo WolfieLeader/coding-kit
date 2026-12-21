@@ -3,8 +3,10 @@ import {
   getMemberPropertyName,
   getStringValue,
   isNullishOrEmpty,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -143,13 +145,46 @@ function isSecretLikeName(name: string): boolean {
   return false;
 }
 
-function extractComparableNames(node: AstNode | null | undefined, out: string[], depth = 0): void {
+/** The value that `Buffer.from(x)` or a `TextEncoder`'s `encode(x)` turns into bytes, so the secret's name shows. */
+function bytesSource(node: AstNode | undefined, context: RuleContext): AstNode | undefined {
+  if (node?.type !== "CallExpression") return undefined;
+  const callee = unwrapExpression(node.callee);
+  if (callee?.type !== "MemberExpression") return undefined;
+  const method = getMemberPropertyName(callee);
+  if (method === "from" && getIdentifierName(unwrapExpression(callee.object)) === "Buffer") return node.arguments?.[0];
+  if (method !== "encode") return undefined;
+  const encoder = resolveConstExpr(callee.object, context);
+  return encoder?.type === "NewExpression" && getIdentifierName(unwrapExpression(encoder.callee)) === "TextEncoder"
+    ? node.arguments?.[0]
+    : undefined;
+}
+
+/**
+ * Collect the names that say what an operand holds. With `bytesContext` (byte comparisons such as `.equals()`), look
+ * through `Buffer.from(x)` and `encode(x)`, also when a const holds them: `const a = Buffer.from(token); a.equals(b)`.
+ */
+function extractComparableNames(
+  node: AstNode | null | undefined,
+  out: string[],
+  bytesContext?: RuleContext,
+  depth = 0,
+): void {
   if (depth > 4) return;
   const target = unwrapExpression(node);
   if (target === undefined) return;
   const ident = getIdentifierName(target);
   if (ident !== undefined) {
     out.push(ident);
+    if (bytesContext !== undefined) {
+      const init = resolveConstExpr(target, bytesContext);
+      const source = init === target ? undefined : bytesSource(init, bytesContext);
+      if (source !== undefined) extractComparableNames(source, out, bytesContext, depth + 1);
+    }
+    return;
+  }
+  const source = bytesContext === undefined ? undefined : bytesSource(target, bytesContext);
+  if (source !== undefined) {
+    extractComparableNames(source, out, bytesContext, depth + 1);
     return;
   }
   if (target.type === "MemberExpression") {
@@ -163,13 +198,13 @@ function extractComparableNames(node: AstNode | null | undefined, out: string[],
       if (/\bbearer\b/i.test(raw)) out.push("bearer");
     }
     for (const expr of target.expressions ?? []) {
-      extractComparableNames(expr, out, depth + 1);
+      extractComparableNames(expr, out, bytesContext, depth + 1);
     }
     return;
   }
   if (target.type === "BinaryExpression" && target.operator === "+") {
-    extractComparableNames(target.left, out, depth + 1);
-    extractComparableNames(target.right, out, depth + 1);
+    extractComparableNames(target.left, out, bytesContext, depth + 1);
+    extractComparableNames(target.right, out, bytesContext, depth + 1);
     return;
   }
   if (target.type === "CallExpression") {
@@ -339,8 +374,8 @@ export const noPlainSecretCompare: RuleModule = {
         }
         const leftNames: string[] = [];
         const rightNames: string[] = [];
-        extractComparableNames(leftNode, leftNames);
-        extractComparableNames(rightNode, rightNames);
+        extractComparableNames(leftNode, leftNames, context);
+        extractComparableNames(rightNode, rightNames, context);
 
         if (
           leftNames.some((n) => isExplicitlyNonSecretToken(n)) ||
