@@ -30,6 +30,7 @@ All notable changes to the `kit-vet` Go module (`github.com/WolfieLeader/coding-
 - **`franzgo`:** a `Close` or `LeaveGroup` in a partition callback now advises `go cl.LeaveGroup()`, not `LeaveGroupContext(nil)`, which staticcheck's SA1012 (on in every profile) reports.
 - **`mainrootctx`:** reads only `main.go`, the file `forbidigo` allows a root context in, so a `package main` helper in another file is no longer reported twice. Its message now names `context.WithTimeout(context.WithoutCancel(ctx), d)` for shutdown work: a timeout taken from the signal context, already canceled, drains nothing.
 - **`pgxrowsaffected`:** reads only an `UPDATE` of one row: SQL whose `WHERE` clause is only `column = $n` (or `?`) terms joined by `AND`, such as `WHERE id = $1 AND version = $2`. A bulk or sweeper update (no `WHERE`, `WHERE expires_at < now()`, `id = ANY($1)`) may match no row, so it is no longer reported. `Update*` methods are still read, since their SQL is not in sight.
+- **`unfailabletest`:** an assertion on an enum of the package under test (a constant whose type is declared beside it, `assert.Equal(t, 1, int(StatusPaid))`) is no longer reported: pinning its value guards the numbers stored or sent.
 
 ## 0.2.0
 

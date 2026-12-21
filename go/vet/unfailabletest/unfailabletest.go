@@ -12,7 +12,10 @@
 //     passes until someone edits it on purpose and then fails for no bug.
 //     The if form counts only when its body does nothing but fail t. Sizes
 //     and offsets from package unsafe, and runtime.GOOS and GOARCH, are left
-//     out: they check a layout the compiler chooses, or gate by platform.
+//     out: they check a layout the compiler chooses, or gate by platform. So
+//     is a constant of the package under test whose type is declared there
+//     too, an enum such as StatusPaid: pinning its value guards the numbers
+//     stored or sent.
 package unfailabletest
 
 import (
@@ -140,7 +143,7 @@ func checkAssertion(pass *analysis.Pass, call *ast.CallExpr) {
 		args = args[1:]
 	}
 
-	if len(args) >= 2 && constant(pass.TypesInfo, args[0]) && constant(pass.TypesInfo, args[1]) {
+	if len(args) >= 2 && constant(pass, args[0]) && constant(pass, args[1]) {
 		pass.Reportf(call.Pos(), message)
 	}
 }
@@ -152,7 +155,7 @@ func checkIf(pass *analysis.Pass, stmt *ast.IfStmt) {
 		return
 	}
 
-	if constant(pass.TypesInfo, cond.X) && constant(pass.TypesInfo, cond.Y) && onlyFails(pass.TypesInfo, stmt.Body) {
+	if constant(pass, cond.X) && constant(pass, cond.Y) && onlyFails(pass.TypesInfo, stmt.Body) {
 		pass.Reportf(stmt.Pos(), message)
 	}
 }
@@ -161,33 +164,41 @@ const message = "this assertion compares two constants: it restates the code and
 	"the constant on purpose; delete it, or assert behavior that uses the constant"
 
 // constant says whether e is a compile-time constant that does not come from
-// package unsafe (a layout the compiler picks) or runtime (GOOS and GOARCH,
-// which gate a block by platform).
-func constant(info *types.Info, e ast.Expr) bool {
+// package unsafe (a layout the compiler picks), runtime (GOOS and GOARCH,
+// which gate a block by platform), or an enum of the package under test (a
+// constant of a type declared beside it, whose value is a wire contract).
+func constant(pass *analysis.Pass, e ast.Expr) bool {
+	info := pass.TypesInfo
+	tested := strings.TrimSuffix(pass.Pkg.Path(), "_test")
+
 	tv, ok := info.Types[e]
 	if !ok || tv.Value == nil {
 		return false
 	}
 
-	fromUnsafe := false
+	skip := false
 
 	ast.Inspect(e, func(n ast.Node) bool {
 		if sel, ok := n.(*ast.SelectorExpr); ok {
 			if obj := info.Uses[sel.Sel]; obj != nil && obj.Pkg() != nil && (obj.Pkg() == types.Unsafe || obj.Pkg().Path() == "runtime") {
-				fromUnsafe = true
+				skip = true
 			}
 		}
 
 		if id, ok := n.(*ast.Ident); ok {
-			if obj, isBuiltin := info.Uses[id].(*types.Builtin); isBuiltin && obj.Pkg() == types.Unsafe {
-				fromUnsafe = true
+			switch obj := info.Uses[id].(type) {
+			case *types.Builtin:
+				skip = obj.Pkg() == types.Unsafe
+			case *types.Const:
+				named, isNamed := types.Unalias(obj.Type()).(*types.Named)
+				skip = isNamed && obj.Pkg() != nil && obj.Pkg().Path() == tested && named.Obj().Pkg() == obj.Pkg()
 			}
 		}
 
-		return !fromUnsafe
+		return !skip
 	})
 
-	return !fromUnsafe
+	return !skip
 }
 
 // onlyFails says whether every statement in body fails the test: the
