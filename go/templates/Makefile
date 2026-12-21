@@ -17,7 +17,7 @@ MAKEFLAGS += -j$(JOBS) -k --no-print-directory
 .DEFAULT_GOAL := verify
 
 .PHONY: all verify full fix clean prepare
-.PHONY: lint kit-vet tagged-tests test tidy gitleaks actionlint zizmor
+.PHONY: lint coding-kit tagged-tests test tidy gitleaks actionlint zizmor
 .PHONY: test-shuffle bench integration deadcode go-fix govulncheck docker
 
 all: verify
@@ -26,7 +26,7 @@ all: verify
 prepare:
 	@go test -exec=true ./...
 
-verify: lint kit-vet tagged-tests test tidy gitleaks actionlint zizmor
+verify: lint coding-kit tagged-tests test tidy gitleaks actionlint zizmor
 
 full: verify test-shuffle bench integration deadcode go-fix govulncheck docker
 
@@ -41,8 +41,8 @@ clean:
 lint: prepare
 	golangci-lint run ./...
 
-kit-vet: prepare
-	CODING_KIT_ROLE=$(ROLE) go tool kit-vet ./...
+coding-kit: prepare
+	CODING_KIT_ROLE=$(ROLE) go tool coding-kit ./...
 
 # Compile build-tagged tests without running them so they never bit-rot.
 tagged-tests: prepare

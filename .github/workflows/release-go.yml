@@ -1,12 +1,12 @@
 name: Release Go module
 
-# A tag `go/<module>/vX.Y.Z` releases that Go module (`go/vet` is `kit-vet`). Go has no upload step: the tag is
-# the release, and proxy.golang.org serves it once asked (https://go.dev/doc/modules/publishing).
+# A tag `go/<module>/vX.Y.Z` releases that Go module (`go/vet` is the Go analyzers, `go tool coding-kit`).
+# Go has no upload step: the tag is the release, and proxy.golang.org serves it once asked (https://go.dev/doc/modules/publishing).
 # - `module` refuses a tag whose commit is not on main or whose module changelog has no `## X.Y.Z`
 #   notes, tests the module at the tag, then asks proxy.golang.org for the version so `go get` and
 #   the checksum database have it at once.
-# - `release` writes the GitHub Release `kit-vet@vX.Y.Z` (or `go/<module>@vX.Y.Z`) from those notes, never
-#   marked Latest (the npm package keeps it); the README's kit-vet badge finds it by that name.
+# - `release` writes the GitHub Release `coding-kit-go@vX.Y.Z` (or `go/<module>@vX.Y.Z`) from those notes, never
+#   marked Latest (the npm package keeps it); the README's Go module badge finds it by that name.
 # npm releases stay in publish.yml, the file npm Trusted Publishing is bound to.
 on:
   push:
@@ -85,7 +85,7 @@ jobs:
           module="${GITHUB_REF_NAME%/v*}"
           title="$module@$version"
           if [[ "$module" == go/vet ]]; then
-            title="kit-vet@$version"
+            title="coding-kit-go@$version"
           fi
           args=(--verify-tag --latest=false --title "$title" --notes-file "$RUNNER_TEMP/notes.md")
           if [[ "${version%%+*}" == *-* ]]; then

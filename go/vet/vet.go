@@ -1,4 +1,4 @@
-// Package vet exports the Go static analyzers bundled into kit-vet.
+// Package vet exports the Go static analyzers bundled into the coding-kit command.
 package vet
 
 import (
@@ -37,7 +37,7 @@ import (
 // project's role (service, library, or cli).
 const RoleEnv = typeutil.RoleEnv
 
-// All returns every analyzer run by kit-vet: upstream x/tools passes not yet
+// All returns every analyzer the coding-kit command runs: upstream x/tools passes not yet
 // wired into golangci-lint's govet plus the kit's custom analyzers.
 func All() []*analysis.Analyzer {
 	all := make([]*analysis.Analyzer, 0, 2+len(Custom()))

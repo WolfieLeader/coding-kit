@@ -455,7 +455,7 @@ func TestChoices(t *testing.T) {
 }
 
 // TestKitPassesItsOwnConfig lints each Go module of the repository with its
-// configuration and runs kit-vet on it.
+// configuration and runs the analyzers on it.
 func TestKitPassesItsOwnConfig(t *testing.T) {
 	configs := map[string]string{
 		".":           ConfigFile,
@@ -463,11 +463,11 @@ func TestKitPassesItsOwnConfig(t *testing.T) {
 		"go/vet":      ConfigFile,
 	}
 
-	vet := filepath.Join(t.TempDir(), "kit-vet")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", vet, "./cmd/kit-vet")
+	vet := filepath.Join(t.TempDir(), "coding-kit")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", vet, "./cmd/coding-kit")
 	build.Dir = filepath.Join(repoRoot, "go", "vet")
 	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build kit-vet: %v\n%s", err, out)
+		t.Fatalf("build coding-kit: %v\n%s", err, out)
 	}
 
 	for _, module := range goModules(t) {
@@ -486,7 +486,7 @@ func TestKitPassesItsOwnConfig(t *testing.T) {
 		cmd := exec.CommandContext(t.Context(), vet, "./...")
 		cmd.Dir = dir
 		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Errorf("kit-vet in %s: %v\n%s", module, err, out)
+			t.Errorf("coding-kit in %s: %v\n%s", module, err, out)
 		}
 	}
 }

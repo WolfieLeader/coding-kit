@@ -9,7 +9,7 @@ Strongest layer first. Native tooling. Zero monolithic wrappers.</p>
 <p align="center">
   <a href="https://opensource.org/licenses/MIT" rel="nofollow"><img src="https://img.shields.io/github/license/WolfieLeader/coding-kit?color=DC343B" alt="License"></a>
   <a href="https://www.npmjs.com/package/coding-kit" rel="nofollow"><img src="https://img.shields.io/npm/v/coding-kit?label=npm%20coding-kit&color=0078D4" alt="npm version"></a>
-  <a href="https://github.com/WolfieLeader/coding-kit/releases?q=kit-vet" rel="nofollow"><img src="https://img.shields.io/github/v/release/WolfieLeader/coding-kit?filter=kit-vet%40*&display_name=release&label=go%20module&color=00ADD8" alt="kit-vet version"></a>
+  <a href="https://github.com/WolfieLeader/coding-kit/releases?q=coding-kit-go" rel="nofollow"><img src="https://img.shields.io/github/v/release/WolfieLeader/coding-kit?filter=coding-kit-go%40*&display_name=release&label=go%20module&color=00ADD8" alt="Go module version"></a>
   <a href="https://www.npmjs.com/package/coding-kit" rel="nofollow"><img src="https://img.shields.io/npm/dt/coding-kit.svg?color=03C03C" alt="npm downloads"></a>
   <a href="https://github.com/WolfieLeader/coding-kit" rel="nofollow"><img src="https://img.shields.io/github/stars/WolfieLeader/coding-kit" alt="stars"></a>
 </p>
@@ -36,7 +36,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | Kit | Stack | What it ships | Get it |
 | --- | --- | --- | --- |
 | [**TypeScript, HTML & CSS**](./typescript/coding-kit/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 843 decided Oxlint rules, 88 custom Oxlint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
-| [**Go**](./go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [`kit-vet`](./go/vet/README.md) with 26 `go/analysis` passes (24 custom Go analyzers, 2 upstream); [`validate`](./go/validate/README.md) for typed, checked JSON bodies; route and architecture test templates | Go modules `kit-vet` and `validate`, plus a copied profile |
+| [**Go**](./go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [Go analyzers](./go/vet/README.md) (`go tool coding-kit`) with 26 `go/analysis` passes (24 custom Go analyzers, 2 upstream); [`validate`](./go/validate/README.md) for typed, checked JSON bodies; route and architecture test templates | Go modules `go/vet` and `validate`, plus a copied profile |
 | [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, migration immutability check, database invariant templates (`utc`, `roles`, `query-plans`) | Copy |
 | [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, `zizmor.yml`, `check-workflows.ts` for pin parity, job timeouts and the update bot | Copy |
 | [**Docker**](./kits/docker/README.md) *(experimental)* | `hadolint`, ShellCheck, BuildKit, Compose | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates | Copy |
@@ -85,8 +85,8 @@ Run Effect type-aware diagnostics with `pnpm exec effect-tsgo tsrs --noEmit` (or
 
 ```bash
 cp go/profiles/service.golangci.yml .golangci.yml
-go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/kit-vet@latest
-go tool kit-vet ./...
+go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/coding-kit@latest
+go tool coding-kit ./...
 ```
 
 [Kit docs](./go/README.md) · [Recommended stack](./go/STACK.md)
@@ -117,7 +117,7 @@ Each released artifact has its own tag, changelog and workflow. The workflow ref
 | Artifact | Tag | Published to | Changelog |
 | --- | --- | --- | --- |
 | `coding-kit` (npm) | `vX.Y.Z` | npm, with provenance ([`publish.yml`](./.github/workflows/publish.yml)) | [CHANGELOG.md](./typescript/coding-kit/CHANGELOG.md) |
-| `kit-vet` (Go module) | `go/vet/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./go/vet/CHANGELOG.md) |
+| Go analyzers (`go/vet` module) | `go/vet/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./go/vet/CHANGELOG.md) |
 | `validate` (Go module) | `go/validate/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./go/validate/CHANGELOG.md) |
 
 The copy-and-adapt kits, templates and skills ship no package: copy them from a tagged commit. Python and Rust kits will release the same way, to PyPI and crates.io.

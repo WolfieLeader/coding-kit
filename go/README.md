@@ -12,7 +12,7 @@ Targets Go 1.27 (`go1.27.5`) and `golangci-lint` v2.16.0, and nothing older.
 | `checks.yaml` | Every check inside the linters that have their own (`govet`, `staticcheck`, `gocritic`, `gosec`, `modernize`, `testifylint`, `revive`, `godoclint`), on or off with the reason. |
 | `settings.yaml` | Linter settings shared by every profile. |
 | `testdata/fixtures/` | A Go module the profiles are tested on: code that must be flagged, and code that must pass. |
-| [vet/](vet/README.md) | `kit-vet`: standalone Go module with 26 `go/analysis` passes: 24 custom Go analyzers and 2 upstream `x/tools` passes not wired into `golangci-lint`. |
+| [vet/](vet/README.md) | Go analyzers (`go tool coding-kit`): standalone Go module with 26 `go/analysis` passes: 24 custom Go analyzers and 2 upstream `x/tools` passes not wired into `golangci-lint`. |
 | [validate/](validate/README.md) | `validate`: Go module whose `Decode[T]` reads a JSON body with `encoding/json/v2`, requires every non-optional field and runs your own go-playground/validator, answering with JSON Pointer problems that never echo the input. |
 | `templates/Makefile` | Copy-and-adapt parallel verification Makefile (`make verify`, `make full`, `make fix`). |
 | `templates/routes/` | Copy-and-adapt HTTP route test that fails when served routes differ from a reviewed list. |
@@ -47,17 +47,17 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
 
    Every profile sets `run.relative-path-mode: gomod`, so paths stay relative to `go.mod`.
 
-2. **Install `kit-vet` (and `deadcode`) as Go tools** in `go.mod`:
+2. **Install the Go analyzers (and `deadcode`) as Go tools** in `go.mod`:
 
    ```sh
-   go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/kit-vet@v0.3.0
+   go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/coding-kit@v0.3.0
    go get -tool golang.org/x/tools/cmd/deadcode@v0.54.0
    ```
 
-   Run `kit-vet` directly with `go tool kit-vet ./...` (or `CODING_KIT_ROLE=cli go tool kit-vet ./...` for CLIs; see [go/vet/README.md](vet/README.md)).
+   Run the analyzers directly with `go tool coding-kit ./...` (or `CODING_KIT_ROLE=cli go tool coding-kit ./...` for CLIs; see [go/vet/README.md](vet/README.md)).
 
 3. **Copy the parallel `Makefile`** from `templates/Makefile` to your module root and adapt `ROLE` or `INTEGRATION_TAGS`:
-   - `make verify` — fast offline checks in parallel after warming the Go cache (`golangci-lint`, `kit-vet`, build-tagged test compilation, `go test -race`, `go mod tidy -diff`, `gitleaks`, `actionlint`, `zizmor`).
+   - `make verify` — fast offline checks in parallel after warming the Go cache (`golangci-lint`, the Go analyzers, build-tagged test compilation, `go test -race`, `go mod tidy -diff`, `gitleaks`, `actionlint`, `zizmor`).
    - `make full` — everything in `verify` plus `-shuffle=on`, 1x benchmarks, integration tests, `deadcode`, `go fix -diff`, `govulncheck`, and `hadolint`.
    - `make fix` — safe mechanical fixes (`golangci-lint run --fix`, `go fix ./...`, `go mod tidy`).
 
@@ -69,10 +69,10 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
 
 ## Next.js Go routes
 
-Next.js 16.5 compiles `route.go` and `proxy.go` (`experimental.goRoutes`) into one Go program. They are service code: lint them with `profiles/service.golangci.yml` and `kit-vet`. `TestNextGoRoutes` runs the profile over the docs' own examples in `testdata/nextjs/`.
+Next.js 16.5 compiles `route.go` and `proxy.go` (`experimental.goRoutes`) into one Go program. They are service code: lint them with `profiles/service.golangci.yml` and the Go analyzers. `TestNextGoRoutes` runs the profile over the docs' own examples in `testdata/nextjs/`.
 
 - **Next's conventions report nothing:** `package route` in every route folder, upper-case `GET` and `POST`, `const MaxDuration`, `var Config = proxy.Config{...}` and `func Proxy`. The `replace nextjs.org/go => ./node_modules/next/go` line that `next dev` and `next build` write into `go.mod` is the one local replacement the profiles allow ([route.go setup](https://nextjs.org/docs/app/api-reference/file-conventions/route-go#setup)).
-- **The kit's checks still apply** to the docs' examples: `encoding/json` (the pick is `encoding/json/v2`), an unchecked `json.NewEncoder(w).Encode`, `gosec` G705 (XSS) on a cookie or path value written into the response, G124 on a cookie without `Secure`, and `kit-vet`'s `boundedio` on a `r.Body` read without `http.MaxBytesReader`.
+- **The kit's checks still apply** to the docs' examples: `encoding/json` (the pick is `encoding/json/v2`), an unchecked `json.NewEncoder(w).Encode`, `gosec` G705 (XSS) on a cookie or path value written into the response, G124 on a cookie without `Secure`, and the Go analyzers' `boundedio` on a `r.Body` read without `http.MaxBytesReader`.
 - **`[slug]`, `[...slug]` and `(group)` folders are not import paths.** `go list ./...`, `go vet ./...`, `go mod tidy` and `golangci-lint run ./...` stop with `malformed import path "…/app/items/[slug]": invalid char '['` (`golangci-lint` exits 7 and lints nothing). Next compiles those folders from a virtual directory, so they build. Lint the other packages, then each such folder by its files:
 
   ```sh
@@ -130,7 +130,7 @@ Inside those linters every check is decided by name in `checks.yaml`, and a prof
 - `errcheck` reports `defer f.Close()` on a file that was only read: it cannot tell that file from one that was written, where the error means lost data. Write `_ = f.Close()` with `//nolint:errcheck` and the reason.
 - `musttag` does not know `sigs.k8s.io/yaml`, the choice for types with JSON tags.
 - `rowserrcheck` reports rows from `pgx` only in a package that imports `github.com/jackc/pgx/v5` itself. A package that reaches `pgx` through `pgxpool` alone is not checked.
-- `a != b` on two `time.Time` values is not reported by `golangci-lint` alone (`staticcheck QF1009` knows `==` only, and `revive`'s `time-equal` is off for flaky type loading). [`kit-vet`](vet/README.md)'s `timeequal` reports it.
+- `a != b` on two `time.Time` values is not reported by `golangci-lint` alone (`staticcheck QF1009` knows `==` only, and `revive`'s `time-equal` is off for flaky type loading). The [Go analyzers](vet/README.md)' `timeequal` reports it.
 - `musttag` v0.14.0 stops the whole run with an error on `json.Unmarshal(f())`, where `f` returns both arguments. Pass the two values as two arguments.
 
 ## Moving to a new `golangci-lint` or Go

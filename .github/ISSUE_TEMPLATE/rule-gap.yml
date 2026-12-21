@@ -15,7 +15,7 @@ body:
         - TypeScript / tsconfig / types
         - Oxlint custom AST rule
         - Template test / property / TLA+ check
-        - Go analyzer / kit-vet
+        - Go analyzer (go tool coding-kit)
         - CI workflow / skill
     validations:
       required: true
