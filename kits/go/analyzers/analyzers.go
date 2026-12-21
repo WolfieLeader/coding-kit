@@ -11,7 +11,9 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/connstream"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/franzgo"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/httpclienttimeout"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/httperrortext"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/invisiblechar"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/jsonduration"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/jsonv2omitempty"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/mainrootctx"
@@ -50,6 +52,8 @@ func Custom() []*analysis.Analyzer {
 		connstream.Analyzer,
 		franzgo.Analyzer,
 		httpclienttimeout.Analyzer,
+		httperrortext.Analyzer,
+		invisiblechar.Analyzer,
 		jsonduration.Analyzer,
 		protojson.Analyzer,
 		unfailabletest.Analyzer,

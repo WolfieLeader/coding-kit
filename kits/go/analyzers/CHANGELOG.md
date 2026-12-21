@@ -6,6 +6,8 @@ All notable changes to the `kit-vet` Go module (`github.com/WolfieLeader/coding-
 
 ### Added
 - **`connectvalidate`:** flags `connect.NewServer()` (connect-go v2) with no interceptors in a package that never imports `connectrpc.com/validate` or `buf.build/go/protovalidate`, so each handler gets its request message unchecked and the `buf.validate` rules never run. Fix: `connect.NewServer(validate.NewServerInterceptor())`.
+- **`httperrortext`:** flags `http.Error` with a constant 5xx status and a message built from an error's text (`err.Error()`, or an error in `fmt.Sprint`/`Sprintf`/`Sprintln`). A server error's text can name hosts, users, paths, SQL or secrets. Fix: log the error and send `http.StatusText(code)`. The TypeScript kit's `no-sensitive-output` holds the same line for responses.
+- **`invisiblechar`:** flags characters that render as nothing in Go source: zero-width space, soft hyphen, direction marks, Hangul fillers, invisible operators, tag characters and stacked variation selectors. It reads the characters bidichk, asciicheck and the Go scanner leave out, the same set as the TypeScript kit's `no-invisible-characters`.
 - **`websocketorigin`:** flags `github.com/coder/websocket` `AcceptOptions` with `InsecureSkipVerify: true` or an `OriginPatterns` entry `"*"`, which let any web page open the socket with a visitor's cookies (cross-site WebSocket hijacking).
 
 ## 0.2.0
