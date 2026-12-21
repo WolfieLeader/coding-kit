@@ -12,7 +12,10 @@
 // word are not secrets either: a token after page, next or continuation is a
 // pagination cursor (nextPageToken, NextToken), and a secret word followed by
 // name, type, kind or id labels a secret without holding it (secretName,
-// tokenType). A comparison with a constant is not reported.
+// tokenType). A hash.Hash's Sum, such as an HMAC, is a secret too, and so is
+// a variable set from one (expectedMAC := mac.Sum(nil)). A comparison with a
+// constant is not reported, nor one of two fields of the same value
+// (r.Password != r.PasswordConfirm): the caller sent both.
 package secretequal
 
 import (
@@ -52,6 +55,7 @@ const message = "compare secrets in constant time with subtle.ConstantTimeCompar
 
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
+		sums := hashSums(pass.TypesInfo, insp)
 		nodes := []ast.Node{(*ast.File)(nil), (*ast.BinaryExpr)(nil), (*ast.CallExpr)(nil)}
 
 		insp.WithStack(nodes, func(n ast.Node, push bool, _ []ast.Node) bool {
@@ -64,13 +68,13 @@ func run(pass *analysis.Pass) (any, error) {
 				// A test compares what it made itself; nothing there is timed by an attacker.
 				return !typeutil.IsGenerated(n) && !typeutil.IsTestFile(pass, n)
 			case *ast.BinaryExpr:
-				if (n.Op == token.EQL || n.Op == token.NEQ) && comparesSecret(pass, n.X, n.Y) {
+				if (n.Op == token.EQL || n.Op == token.NEQ) && comparesSecret(pass, sums, n.X, n.Y) {
 					pass.Reportf(n.OpPos, message)
 				}
 			case *ast.CallExpr:
 				fn := typeutil.CalleeFunc(pass.TypesInfo, n)
 				if (typeutil.IsFunc(fn, "bytes", "Equal") || typeutil.IsFunc(fn, "strings", "EqualFold")) &&
-					len(n.Args) == 2 && comparesSecret(pass, n.Args[0], n.Args[1]) {
+					len(n.Args) == 2 && comparesSecret(pass, sums, n.Args[0], n.Args[1]) {
 					pass.Reportf(n.Pos(), message)
 				}
 			}
@@ -80,14 +84,101 @@ func run(pass *analysis.Pass) (any, error) {
 	})
 }
 
-// comparesSecret says whether x and y are text or bytes, neither a constant,
-// and one of them named like a secret.
-func comparesSecret(pass *analysis.Pass, x, y ast.Expr) bool {
-	if constant(pass, x) || constant(pass, y) || !textual(pass.TypesInfo.TypeOf(x)) || !textual(pass.TypesInfo.TypeOf(y)) {
+// hashSums returns the variables set from a hash.Hash's Sum.
+func hashSums(info *types.Info, insp *inspector.Inspector) map[types.Object]bool {
+	sums := map[types.Object]bool{}
+	record := func(lhs []*ast.Ident, rhs []ast.Expr) {
+		for i, id := range lhs {
+			if id == nil || len(lhs) != len(rhs) || !isHashSum(info, rhs[i]) {
+				continue
+			}
+
+			if obj := info.ObjectOf(id); obj != nil {
+				sums[obj] = true
+			}
+		}
+	}
+
+	insp.Preorder([]ast.Node{(*ast.AssignStmt)(nil), (*ast.ValueSpec)(nil)}, func(n ast.Node) {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			var ids []*ast.Ident
+			for _, l := range n.Lhs {
+				id, _ := ast.Unparen(l).(*ast.Ident)
+				ids = append(ids, id)
+			}
+
+			record(ids, n.Rhs)
+		case *ast.ValueSpec:
+			record(n.Names, n.Values)
+		}
+	})
+
+	return sums
+}
+
+// isHashSum says whether e calls Sum on a hash.Hash (a type that also has
+// BlockSize, Size and Reset).
+func isHashSum(info *types.Info, e ast.Expr) bool {
+	call, ok := ast.Unparen(e).(*ast.CallExpr)
+	if !ok {
 		return false
 	}
 
-	return secretName(pass, x) || secretName(pass, y)
+	fn := typeutil.CalleeFunc(info, call)
+	if fn == nil || fn.Name() != "Sum" || fn.Signature().Recv() == nil {
+		return false
+	}
+
+	mset := types.NewMethodSet(fn.Signature().Recv().Type())
+
+	return mset.Lookup(nil, "BlockSize") != nil && mset.Lookup(nil, "Size") != nil && mset.Lookup(nil, "Reset") != nil
+}
+
+// comparesSecret says whether x and y are text or bytes, neither a constant
+// nor both fields of one value, and one of them a secret.
+func comparesSecret(pass *analysis.Pass, sums map[types.Object]bool, x, y ast.Expr) bool {
+	if constant(pass, x) || constant(pass, y) || !textual(pass.TypesInfo.TypeOf(x)) || !textual(pass.TypesInfo.TypeOf(y)) ||
+		sameValueFields(pass.TypesInfo, x, y) {
+		return false
+	}
+
+	return secret(pass, sums, x) || secret(pass, sums, y)
+}
+
+// sameValueFields says whether x and y are fields of the same value, such as
+// r.Password and r.PasswordConfirm.
+func sameValueFields(info *types.Info, x, y ast.Expr) bool {
+	sx, okX := ast.Unparen(x).(*ast.SelectorExpr)
+	sy, okY := ast.Unparen(y).(*ast.SelectorExpr)
+	if !okX || !okY {
+		return false
+	}
+
+	selX, selY := info.Selections[sx], info.Selections[sy]
+
+	return selX != nil && selY != nil && selX.Kind() == types.FieldVal && selY.Kind() == types.FieldVal &&
+		types.ExprString(sx.X) == types.ExprString(sy.X)
+}
+
+// secret says whether e is named like a secret, or holds a hash.Hash's Sum.
+func secret(pass *analysis.Pass, sums map[types.Object]bool, e ast.Expr) bool {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		if sums[pass.TypesInfo.Uses[e]] {
+			return true
+		}
+	case *ast.CallExpr:
+		if tv, ok := pass.TypesInfo.Types[e.Fun]; ok && tv.IsType() && len(e.Args) == 1 {
+			return secret(pass, sums, e.Args[0])
+		}
+
+		if isHashSum(pass.TypesInfo, e) {
+			return true
+		}
+	}
+
+	return secretName(pass, e)
 }
 
 func constant(pass *analysis.Pass, e ast.Expr) bool {
