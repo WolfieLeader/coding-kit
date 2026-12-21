@@ -37,6 +37,7 @@
     "../verification/**/*.ts",
     "../verify/**/*.ts",
     "../formal/**/*.ts",
-    "../../scripts/*.ts"
+    "../../scripts/*.ts",
+    "../../kits/*/scripts/*.ts"
   ]
 }

@@ -267,7 +267,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     });
   }
 
-  if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts\/|\.claude\/settings\.json$|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$)/)) {
+  if (existsSync("templates/ts/tsconfig.json") && matches(/^(?:templates\/|scripts\/|kits\/[^/]+\/scripts\/|\.claude\/settings\.json$|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$)/)) {
     // Every workflow template, so a new one can't skip the checks.
     const workflowTemplates = readdirSync("templates/workflows")
       .filter((name) => name.endsWith(".yml"))
