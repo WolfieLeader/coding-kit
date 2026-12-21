@@ -28,15 +28,11 @@ They run inside the tools you already use: no wrapper, no service, no telemetry.
 
 ## How It Works 🔁
 
-```mermaid
-flowchart TD
-    A["🤖 Your agent writes code"] --> B["It runs the checks you already use<br/>Oxlint · go vet · squawk · zizmor · hadolint · TFLint"]
-    B -->|"a check fails"| C["❌ The message names the bug and the fix"]
-    C -->|"it fixes the code"| A
-    B -->|"all pass"| D["✅ You review code that already passed"]
-```
+1. Your agent writes code and runs the checks you already use: Oxlint, `go vet`, squawk, zizmor, hadolint, TFLint.
+2. A failing check names the bug and the fix, so the agent fixes it without asking you.
+3. You review code that already passed.
 
-Each kit decides every rule of its tools, on or off, with a one-sentence reason. Each message says what breaks and how to fix it, so an agent can act on it without asking you.
+Each kit decides every rule of its tools, on or off, with a one-sentence reason.
 
 ## Quick Start 🚀
 
