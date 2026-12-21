@@ -3,8 +3,9 @@
 // Migration discipline:
 // - Lint every generated migration with `squawk` before committing.
 // - Never edit a migration that has already been applied (enforce via `kits/sql/scripts/check-migrations.sh`).
-// - Drizzle 1.0 applies pending migrations inside one transaction; for `CREATE INDEX CONCURRENTLY`
-//   or other non-transactional DDL, run a `goose` `-- +goose NO TRANSACTION` migration instead.
+// - Drizzle 1.0 applies pending migrations inside one transaction, where `CREATE INDEX CONCURRENTLY`
+//   and other non-transactional DDL fail (`check-migrations.sh` reports them as `drizzle-transaction`),
+//   so an index build blocks writes on its table until it ends. Run the migrator once per deploy.
 //
 // In your repo, wrap with `defineConfig` from "drizzle-kit":
 //   import { defineConfig } from "drizzle-kit";

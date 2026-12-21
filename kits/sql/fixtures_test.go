@@ -65,9 +65,6 @@ func migrationFixtures(t *testing.T, kind string) []migrationFixture {
 	return all
 }
 
-// check runs squawk with the kit's decisions on the Up section, as goose runs
-// it, and the kit's own checks, as kit check does, and returns the rules that
-// fire.
 // finding reads one line the script prints: squawk's gcc report
 // ("file:line:col: warning: rule text") or the script's own
 // ("file:line: rule: text").
@@ -91,7 +88,12 @@ func runScript(t *testing.T, postgres string, files map[string]string) []string 
 	}
 
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(dir, "migrations", name), []byte(content), 0o600); err != nil {
+		file := filepath.Join(dir, "migrations", name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -188,6 +190,32 @@ func TestMigrationVersions(t *testing.T) {
 
 	if got := runScript(t, "", map[string]string{"001_a.sql": fmt.Sprintf(table, "a"), "002_c.sql": fmt.Sprintf(table, "c")}); len(got) > 0 {
 		t.Errorf("distinct versions broke %v", got)
+	}
+}
+
+// TestDrizzleMigrations holds that a Drizzle migration runs in one
+// transaction: an index build that locks passes, since CONCURRENTLY cannot run
+// there, and a statement PostgreSQL refuses in a transaction fails, whatever
+// goose annotation the file holds.
+func TestDrizzleMigrations(t *testing.T) {
+	t.Parallel()
+
+	const timeouts = "SET lock_timeout = '1s';\n--> statement-breakpoint\nSET statement_timeout = '5s';\n--> statement-breakpoint\n"
+
+	for _, tt := range []struct {
+		name, sql string
+		want      []string
+	}{
+		{"locking index", "CREATE INDEX orders_at ON orders (at);\n", nil},
+		{"locking drop", "DROP INDEX orders_at;\n", []string{"ban-drop-index"}},
+		{"concurrent index", "CREATE INDEX CONCURRENTLY orders_at ON orders (at);\n", []string{"drizzle-transaction"}},
+		{"goose annotation", "-- +goose NO TRANSACTION\nCREATE INDEX CONCURRENTLY orders_at ON orders (at);\n", []string{"drizzle-transaction"}},
+		{"vacuum", "VACUUM orders;\n", []string{"drizzle-transaction"}},
+	} {
+		got := runScript(t, "", map[string]string{"20260101000000_orders/migration.sql": timeouts + tt.sql})
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: broke %v, want %v", tt.name, got, tt.want)
+		}
 	}
 }
 

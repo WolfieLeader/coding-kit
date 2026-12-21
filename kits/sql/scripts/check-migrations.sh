@@ -6,8 +6,11 @@
 #
 # What it checks:
 #   1. Runs squawk with the SQL kit's decided ruleset (kits/sql/squawk.yaml),
-#      passing --assume-in-transaction unless a file declares
-#      "-- +goose NO TRANSACTION".
+#      passing --assume-in-transaction unless a goose file declares
+#      "-- +goose NO TRANSACTION". A Drizzle migration
+#      (<dir>/<timestamp>_<name>/migration.sql) always runs in one transaction,
+#      where CONCURRENTLY fails, so squawk's require-concurrent-* rules are
+#      off for it.
 #   2. Runs the kit's own checks (kits/sql/checks.yaml) on squawk's parse of
 #      each file: no squawk-ignore and no Down section, nothing a transaction
 #      refuses in a file that runs in one, one such statement alone in a NO
@@ -45,6 +48,7 @@ SQUAWK_EXCLUDE="ban-concurrent-index-creation-in-transaction,prefer-robust-stmts
 squawk_ignore="squawk-ignore is not allowed: fix the migration, or turn the rule off in your copy of this script and say why"
 no_down="a migration has no Down section: remove it, and undo a change with a new migration that goes forward"
 transaction="this statement cannot run in a transaction: move it to a file of its own that starts with -- +goose Up and -- +goose NO TRANSACTION"
+drizzle_transaction="Drizzle's migrator runs every migration in one transaction, and PostgreSQL refuses this statement in one: write it without CONCURRENTLY, or run it outside the migrations"
 no_transaction="a NO TRANSACTION file holds SET statements and one statement that cannot run in a transaction, and nothing else: move the rest to a file goose runs in a transaction"
 migration_version="two migrations in this folder have the same version: give this one a version after the folder's newest"
 table_rewrite="VACUUM FULL and CLUSTER block reads and writes for the whole rewrite: take it out of the migrations, or set PG_VERSION=19.0 and write REPACK (CONCURRENTLY) in a NO TRANSACTION file"
@@ -107,6 +111,7 @@ annotations() {
 statements() {
 	LC_ALL=C awk -v file="$1" -v notx="$2" -v down="$3" -v major="$major" \
 		-v m_transaction="$transaction" -v m_no_transaction="$no_transaction" \
+		-v drizzle="$4" -v m_drizzle_transaction="$drizzle_transaction" \
 		-v m_table_rewrite="$table_rewrite" -v m_postgres_19="$postgres_19" \
 		-v m_set_expression="$set_expression" -v m_view="$view_security_invoker" '
 		BEGIN {
@@ -126,7 +131,8 @@ statements() {
 			}
 			outside = (concurrent && kind != "REFRESH") || (kind == "REINDEX" && whole) ||
 				kind ~ /^(VACUUM|CREATE_DATABASE|DROP_DATABASE|CREATE_TABLESPACE|DROP_TABLESPACE|ALTER_SYSTEM)$/
-			if (!notx && outside) report(line, "transaction", m_transaction)
+			if (!notx && outside && drizzle) report(line, "drizzle-transaction", m_drizzle_transaction)
+			if (!notx && outside && !drizzle) report(line, "transaction", m_transaction)
 			if (notx && kind !~ /^(SET|RESET)(_|$)/) {
 				work++
 				workline = line
@@ -197,12 +203,19 @@ if [ -s "$all_files" ]; then
 		marks=$(annotations "$file")
 		notx=${marks% *}
 		down=${marks#* }
+		drizzle=0
+		case $file in */migration.sql)
+			# Drizzle's migrator reads no goose annotation.
+			drizzle=1
+			notx=0
+			;;
+		esac
 		if [ "$down" -gt 0 ]; then
 			finding "$file" "$down" no-down "$no_down"
 		fi
 
 		squawk --pg-version "$PG_VERSION" --debug parse "./$file" >"$work/parse"
-		own=$(statements "$file" "$notx" "$down")
+		own=$(statements "$file" "$notx" "$down" "$drizzle")
 		if [ -n "$own" ]; then
 			printf '%s\n' "$own"
 			failed=1
@@ -210,6 +223,9 @@ if [ -s "$all_files" ]; then
 
 		tx=--assume-in-transaction
 		exclude=$SQUAWK_EXCLUDE
+		if [ "$drizzle" -eq 1 ]; then
+			exclude="$exclude,require-concurrent-index-creation,require-concurrent-index-deletion,require-concurrent-partition-detach,require-concurrent-reindex"
+		fi
 		if [ "$notx" -gt 0 ]; then
 			tx=--no-assume-in-transaction
 			# A concurrent build runs with no timeout, which the file sets to 0:

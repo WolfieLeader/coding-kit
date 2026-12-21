@@ -14,7 +14,7 @@ sh scripts/check-migrations.sh migrations
 
 What `scripts/check-migrations.sh` runs:
 
-- Runs `squawk` v2.75.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a file declares `-- +goose NO TRANSACTION`). Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
+- Runs `squawk` v2.75.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) always runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it. Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
 - Runs the kit's own migration checks below on `squawk`'s parse of each file (`squawk --debug parse`), so a string or a comment never reads as a statement.
 - Verifies migration immutability against `origin/main` (or `origin/$GITHUB_BASE_REF` in GitHub Actions, configurable via `BASE_REF`): fails if a merged migration was modified or deleted, or if a new migration sorts before the latest merged migration.
 
@@ -30,22 +30,22 @@ squawk --config /dev/null --pg-version 18.0 --assume-in-transaction \
 ### Applying migrations
 
 - **Go services (goose):** validate migrations offline with `goose -env none -dir migrations validate` and apply them in Go using `goose.NewProvider(goose.DialectPostgres, db, fsys, goose.WithSessionLocker(locker))` with `lock.NewPostgresSessionLocker` so two deploys cannot race.
-- **TypeScript services (Drizzle + goose or drizzle-kit):** generate SQL migrations with `drizzle-kit generate` (use `drizzle-kit generate --custom` for `CREATE INDEX CONCURRENTLY` or other non-transactional statements), lint them with `scripts/check-migrations.sh drizzle`, and apply migrations from a single migrate job per deploy (never `drizzle-kit push` against shared environments, and never at replica startup without an advisory lock).
+- **TypeScript services (Drizzle):** generate SQL migrations with `drizzle-kit generate`, lint them with `scripts/check-migrations.sh drizzle`, and apply them with Drizzle's migrator (`migrate()` from `drizzle-orm/<driver>/migrator`, or `drizzle-kit migrate`) in one migrate job per deploy, never at replica startup. Never `drizzle-kit push`.
 
 ## Decisions
 
 | # | Decision | Why |
 | --- | --- | --- |
-| 1 | **One migration history per database.** Use `goose` in Go services and either `goose` (in a single migrate job) or generated SQL migrations in TypeScript services. Never mix runners (`dbmate`, Atlas, `graphile-migrate`) or run `drizzle-kit push` on shared databases. | Each runner tracks its own history table; `goose` also supports `-- +goose NO TRANSACTION` for `CREATE INDEX CONCURRENTLY` ([goose README at v3.30.2](https://github.com/pressly/goose/blob/v3.30.2/README.md#L314)). |
+| 1 | **One migration history per database.** Go services apply migrations with `goose`; TypeScript services with Drizzle's migrator, on the SQL `drizzle-kit generate` writes. Never mix in another runner (`dbmate`, Atlas, `graphile-migrate`) or run `drizzle-kit push`. | Each runner tracks its own history table, and `drizzle-kit push` changes the database with no migration at all. |
 | 2 | **Timeouts live in each migration.** `squawk`'s `require-lock-timeout` and `require-statement-timeout` stay on. | A migration that waits for a lock queues every query behind it; the file that takes the lock is where its limit is read and reviewed. |
 | 3 | **No down migrations.** A `-- +goose Down` section fails `no-down`. | A Down section is code no test runs, and running one on a database with data loses what was written since the Up section ran. |
-| 4 | **`timestamptz` and `bigint`**, in SQL (`squawk`'s `prefer-timestamp-tz`, `prefer-bigint-over-int`, `prefer-bigint-over-smallint`) and in Drizzle schemas (`drizzle-timestamptz`, `drizzle-bigint`). | A timestamp without a zone stores a wall-clock time from no known zone, and a 32-bit key runs out; catching it in the schema avoids rewriting generated SQL. |
+| 4 | **`timestamptz` and `bigint`**, in SQL (`squawk`'s `prefer-timestamp-tz`, `prefer-bigint-over-int`, `prefer-bigint-over-smallint`) and in Drizzle schemas (the TypeScript kit's `coding-kit/drizzle-column-types`). | A timestamp without a zone stores a wall-clock time from no known zone, and a 32-bit key runs out; catching it in the schema avoids rewriting generated SQL. |
 | 5 | **`squawk` is the only migration linter.** Every one of its 78 rules is decided in [squawk.yaml](squawk.yaml). | One owner per finding. |
 | 6 | **Database tests are templates** (UTC, role posture, query plans), each of which plants its violations first and fails unless it catches them. | 0 of 28 surveyed repos assert their runtime role or session time zone ([atlas](../../atlases/sql/README.md)). |
 | 7 | **Migration lint stays offline.** The DB invariant templates run in the project's own database tests. | A static lint check that needs a live database gives a different answer on each machine. |
 | 8 | **No query linter.** `sqlc` checks Go queries (`sqlc vet` with the kit's [sqlc.yaml](templates/sqlc.yaml)), and Drizzle builds TypeScript queries from the schema. | Both read the schema the migrations make, which a text linter does not. |
 | 9 | **PostgreSQL only.** | Every rule above is PostgreSQL's. |
-| 10 | **One migrator at a time.** Go services apply migrations with goose's `Provider` and a session lock (`goose-provider`). Another runtime runs `goose -env none -dir migrations up` once per deploy, in a single migrate job, never at the start of each replica. | `goose`'s package functions and its command line take no lock; `goose.WithSessionLocker` ([provider_options.go:74](https://github.com/pressly/goose/blob/v3.30.2/provider_options.go#L74)) with `lock.NewPostgresSessionLocker` ([lock/postgres.go:71](https://github.com/pressly/goose/blob/v3.30.2/lock/postgres.go#L71)) does. |
+| 10 | **One migrator at a time.** Go services apply migrations with goose's `Provider` and a session lock (`kit-vet`'s `gooselock`). TypeScript services run Drizzle's migrator once per deploy, in a single migrate job, never at the start of each replica. | `goose`'s package functions take no lock; `goose.WithSessionLocker` ([provider_options.go:74](https://github.com/pressly/goose/blob/v3.30.2/provider_options.go#L74)) with `lock.NewPostgresSessionLocker` ([lock/postgres.go:71](https://github.com/pressly/goose/blob/v3.30.2/lock/postgres.go#L71)) does. Drizzle's migrator takes no lock (`drizzle-orm/up-migrations/pg-program.js` at 1.0.0-rc.6). |
 | 11 | **PostgreSQL 18 is the floor, 19 is opt-in.** Target PostgreSQL 18 by default (`PG_VERSION=18.0`), and switch to `19.0` once every database runs 19. | Only one managed service ran 19 in production on 2026-12-15, and 19's `REPACK` is a syntax error on 18 ([postgres-18-19.md](../../atlases/sql/postgres-18-19.md#recommendation)). |
 | 12 | **Files `sqlc` reads keep to PostgreSQL 17 syntax.** `sqlc`'s own syntax error enforces it; the table below gives the 17 form. | `sqlc` v1.31.1 parses with PostgreSQL 17's parser and refuses `VIRTUAL`, `WITHOUT OVERLAPS`, `NOT NULL ... NOT VALID`, `ON CONFLICT DO SELECT`, and `RETURNING old/new`. |
 
@@ -53,28 +53,35 @@ squawk --config /dev/null --pg-version 18.0 --assume-in-transaction \
 
 `squawk` v2.75.0 has 78 rules, all decided in [squawk.yaml](squawk.yaml): 65 on (47 of 51 default-on, 18 of 27 opt-in) and 13 off.
 
-The kit's own checks in [checks.yaml](checks.yaml). `scripts/check-migrations.sh` runs the ones on migrations, from `squawk-ignore` to `view-security-invoker`, and the fixture tests run the script itself on [testdata/fixtures](testdata/fixtures):
+The kit's own checks are in [checks.yaml](checks.yaml). `scripts/check-migrations.sh` runs them, and the fixture tests run the script itself on [testdata/fixtures](testdata/fixtures):
 
 | Check | Fails on |
 | --- | --- |
 | `squawk-ignore` | an inline `squawk-ignore` comment |
 | `no-down` | a `-- +goose Down` section, in any case, as goose reads it |
-| `transaction` | a statement PostgreSQL refuses in a transaction block (`CONCURRENTLY`, `VACUUM`, `ALTER SYSTEM`, ...) in a transactional file |
+| `transaction` | a statement PostgreSQL refuses in a transaction block (`CONCURRENTLY`, `VACUUM`, `ALTER SYSTEM`, ...) in a goose file that runs in one |
+| `drizzle-transaction` | the same statements in a Drizzle migration, which always runs in one transaction |
 | `no-transaction` | a `NO TRANSACTION` file with anything other than `SET` and one non-transactional statement |
 | `migration-version` | two files in a folder with the same goose version |
 | `table-rewrite` | `VACUUM FULL` or `CLUSTER` on PostgreSQL 18 (`squawk`'s `prefer-repack` reports them from 19) |
 | `postgres-19` | `REPACK` when targeting PostgreSQL 18 |
 | `set-expression` | `ALTER COLUMN ... SET EXPRESSION` |
 | `view-security-invoker` | a `CREATE VIEW` without `WITH (security_invoker = true)`, which checks the view owner's permissions and row-level security instead of the caller's |
-| `drizzle-timestamptz` | `timestamp()` without `withTimezone: true` |
-| `drizzle-bigint` | `integer()`, `smallint()`, `serial()`, `smallserial()` |
-| `drizzle-migrator` | an import of `drizzle-orm/.../migrator` |
-| `drizzle-kit-apply` | `drizzle-kit migrate` or `drizzle-kit push` in scripts, CI, or Makefiles |
-| `migration-runner` | `dbmate`, `graphile-migrate`, or Atlas dependencies, commands, or config files |
-| `goose-provider` | `goose` package-level `Up`, `Down`, `Run`, ... or `NewProvider` without `goose.WithSessionLocker(...)` outside tests |
+
+The linters a project already runs hold the rest of the decisions, in its code:
+
+| Check | Runs in | Fails on |
+| --- | --- | --- |
+| `coding-kit/drizzle-column-types` | Oxlint (TypeScript kit) | `timestamp()` without `withTimezone: true`; `integer()`, `smallint()`, `serial()`, `smallserial()` |
+| `migrations` pick | Oxlint's `no-restricted-imports` (TypeScript kit) | an import of `dbmate` or `graphile-migrate` |
+| `migrations` pick | `depguard` (Go kit) | an import of `golang-migrate`, Atlas, `sql-migrate` or `dbmate` |
+| `gooselock` | `kit-vet` (Go kit) | goose's package-level `Up`, `Down`, `Run`, ... or `NewProvider` without `WithSessionLocker` or `WithLocker`, outside tests |
+
+No tool checks for `drizzle-kit push` in scripts and CI; decision 1 rules it out.
 
 ## Calls a project may notice
 
+- **A Drizzle migration builds an index with a lock.** Drizzle's migrator runs every migration in one transaction, where `CONCURRENTLY` fails, so `require-concurrent-index-creation`, `-index-deletion`, `-partition-detach` and `-reindex` are off for Drizzle files. An index build on a large table blocks writes until it ends.
 - **A concurrent build has no timeout.** For a `CONCURRENTLY` statement in a `NO TRANSACTION` file, set `lock_timeout` and `statement_timeout` to `0`: the build blocks no reads or writes, and a timeout that interrupts it leaves an `INVALID` index behind.
 - **`prefer-robust-stmts` is off.** Its fix, `IF NOT EXISTS`, keeps the `INVALID` index a failed concurrent build left, so a retry reports success with no usable index.
 - **`prefer-text-field` is off.** Its fix drops the length limit, and 3 of 5 surveyed configs turn it off.
@@ -133,7 +140,8 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 
 | Job | Pick | Refused |
 | --- | --- | --- |
-| Apply migrations | `goose` v3.30.2 | `dbmate`, Atlas, `graphile-migrate`, `drizzle-kit push` |
+| Apply Go migrations | `goose` v3.30.2 | `golang-migrate`, Atlas, `sql-migrate`, `dbmate` |
+| Apply TypeScript migrations | Drizzle's migrator (drizzle-orm 1.0.0-rc.6) | `dbmate`, `graphile-migrate`, `drizzle-kit push` |
 | Generate TypeScript migrations | `drizzle-kit` 1.0.0-rc.6 | unreviewed schema pushes |
 | Lint migrations | `squawk` v2.75.0 | a second migration linter |
 | Check Go queries | `sqlc` v1.31.1 | a SQL text linter |

@@ -241,7 +241,8 @@ picks:
       - github.com/golang-migrate/migrate
       - ariga.io/atlas
       - github.com/rubenv/sql-migrate
-    covers: [github.com/golang-migrate/migrate/v4]
+      - github.com/amacneil/dbmate
+    covers: [github.com/golang-migrate/migrate/v4, github.com/amacneil/dbmate/v2/pkg/dbmate]
     keep: [github.com/pressly/goose/v3]
   - id: sql-tests
     job: Test code that uses a database

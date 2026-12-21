@@ -1,5 +1,5 @@
-// Package sql holds the SQL kit: its decision on every squawk rule and its
-// own checks of goose migrations, Drizzle schemas, and migration runners.
+// Package sql holds the SQL kit: its decision on every squawk rule, and the
+// checks of goose migrations that scripts/check-migrations.sh runs.
 // PostgreSQL only.
 package sql
 
@@ -194,27 +194,4 @@ func (k *Kit) SquawkArgs(postgres int) []string {
 		"--include", strings.Join(include, ","), "--exclude", strings.Join(exclude, ","),
 		"--pg-version", fmt.Sprintf("%d.0", postgres),
 	}
-}
-
-// own returns the kit's own check by name. Every name the code passes is in
-// checks.yaml, which a test holds.
-func (k *Kit) own(name string) Rule {
-	i := slices.IndexFunc(k.Own, func(r Rule) bool { return r.Rule == name })
-	if i < 0 {
-		return Rule{Rule: name, State: stateOn, Message: name}
-	}
-
-	return k.Own[i]
-}
-
-// Report reports one of the kit's own checks at a line of a file.
-func (k *Kit) Report(file string, line int, name, detail string) Finding {
-	r := k.own(name)
-	message := r.Message
-
-	if detail != "" {
-		message = detail + ": " + message
-	}
-
-	return Finding{File: file, Line: line, Rule: name, Message: message}
 }

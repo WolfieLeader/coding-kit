@@ -355,6 +355,10 @@ linters:
             pkg: github.com/rubenv/sql-migrate$
           - desc: use github.com/pressly/goose/v3, with migrations written in SQL. A schema has one migration history, so a project has one migration tool; goose runs plain SQL files in order.
             pkg: github.com/rubenv/sql-migrate/
+          - desc: use github.com/pressly/goose/v3, with migrations written in SQL. A schema has one migration history, so a project has one migration tool; goose runs plain SQL files in order.
+            pkg: github.com/amacneil/dbmate$
+          - desc: use github.com/pressly/goose/v3, with migrations written in SQL. A schema has one migration history, so a project has one migration tool; goose runs plain SQL files in order.
+            pkg: github.com/amacneil/dbmate/
           - desc: use a real PostgreSQL, started by github.com/testcontainers/testcontainers-go. A mocked database accepts SQL that PostgreSQL rejects, so the test says nothing about the query.
             pkg: github.com/DATA-DOG/go-sqlmock$
           - desc: use a real PostgreSQL, started by github.com/testcontainers/testcontainers-go. A mocked database accepts SQL that PostgreSQL rejects, so the test says nothing about the query.

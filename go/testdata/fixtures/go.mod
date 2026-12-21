@@ -18,6 +18,8 @@ require (
 	github.com/Masterminds/squirrel v0.0.0
 	github.com/Shopify/sarama v0.0.0
 	github.com/aarondl/sqlboiler v0.0.0
+	github.com/amacneil/dbmate v0.0.0
+	github.com/amacneil/dbmate/v2/pkg/dbmate v0.0.0
 	github.com/apex/log v0.0.0
 	github.com/aws/aws-sdk-go v0.0.0
 	github.com/aws/aws-sdk-go-v2/aws v0.0.0
