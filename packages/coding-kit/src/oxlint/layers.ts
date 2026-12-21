@@ -128,6 +128,27 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
       },
     ],
   },
+  astro: {
+    layer: "astro",
+    axis: "framework",
+    why: "Astro 7 renders pages on Node or Workers and hydrates islands from any UI integration; its Actions and content collections validate with the zod 4 that `astro/zod` re-exports.",
+    needs: ["runtime"],
+    generated: [".astro/**"],
+    // The paths as well as `zod/*`: they replace the web-app layer's `zod/mini` bans of the same paths.
+    bans: [
+      ...["zod", "zod/*", "zod/v4", "zod/v3", "@zod/mini", "astro:schema"].map((specifier) => ({
+        import: specifier,
+        use: "`z` from `astro/zod`",
+        why: "`astro/zod` re-exports the zod 4 that Astro's Actions and content collections were built against, so schemas match the version Astro parses them with; `astro:schema` is deprecated and goes away in Astro 8.",
+      })),
+      {
+        import: "astro:content",
+        names: ["z"],
+        use: "`z` from `astro/zod`",
+        why: "`z` from `astro:content` is deprecated since Astro 6 and goes away in Astro 8.",
+      },
+    ],
+  },
   effect: {
     layer: "effect",
     axis: "style",

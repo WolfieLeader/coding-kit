@@ -259,6 +259,7 @@ tsTester.run("safe-redirect", getRule("safe-redirect"), {
     'Response.redirect(new URL("/dashboard", request.url));',
     'c.redirect("/settings", 302);',
     'res.redirect(302, "/home");',
+    'return Astro.redirect("/login", 303);',
     "res.redirect(safeRedirectUrl(nextUrl));",
     "c.redirect(validateRedirectTarget(req.query.next));",
     'window.location.href = "/checkout";',
@@ -293,6 +294,10 @@ tsTester.run("safe-redirect", getRule("safe-redirect"), {
     },
     {
       code: 'window.location.replace("https://untrusted.example");',
+      errors: [{ messageId: "unsafeRedirect" }],
+    },
+    {
+      code: 'const next = Astro.url.searchParams.get("next") ?? "/"; return Astro.redirect(next);',
       errors: [{ messageId: "unsafeRedirect" }],
     },
   ],
@@ -423,6 +428,33 @@ tsTester.run("env-only-in-config", getRule("env-only-in-config"), {
     {
       code: "const { NODE_ENV } = globalThis.process.env;",
       errors: [{ messageId: "envAccess", data: { source: "process.env" } }],
+    },
+  ],
+});
+
+// Astro inlines `import.meta.env` values into the build output; its typed config module is `astro:env`.
+tsTester.run("env-only-in-config (astro)", getRule("env-only-in-config"), {
+  valid: [
+    {
+      code: 'import { API_SECRET } from "astro:env/server"; const auth = `Bearer ${API_SECRET}`;',
+      options: [{ astro: true }],
+    },
+    { code: "const site = import.meta.env.SITE; const base = import.meta.env.BASE_URL;", options: [{ astro: true }] },
+  ],
+  invalid: [
+    {
+      code: "const key = import.meta.env.STRIPE_SECRET_KEY;",
+      options: [{ astro: true }],
+      errors: [{ messageId: "astroEnvAccess", data: { source: "import.meta.env" } }],
+    },
+    {
+      code: "const key = process.env.STRIPE_SECRET_KEY;",
+      options: [{ astro: true }],
+      errors: [{ messageId: "astroEnvAccess", data: { source: "process.env" } }],
+    },
+    {
+      code: "const site = import.meta.env.SITE;",
+      errors: [{ messageId: "envAccess", data: { source: "import.meta.env" } }],
     },
   ],
 });

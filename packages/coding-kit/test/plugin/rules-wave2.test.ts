@@ -87,10 +87,21 @@ tsTester.run("require-secure-cookie-flags", getRule("require-secure-cookie-flags
     'setCookie(c, "sid", "", { maxAge: 0 });',
     'headers.append("Set-Cookie", "sid=abc; HttpOnly; Secure; SameSite=Strict");',
     'headers.append("Set-Cookie", "sid=; Max-Age=0");',
+    'Astro.cookies.set("sid", val, { httpOnly: true, secure: true, sameSite: "lax", path: "/" });',
+    'context.cookies.set("sid", "", { maxAge: 0 });',
+    'request.cookies.set("theme", "dark");',
   ],
   invalid: [
     {
       code: 'setCookie(c, "sid", val);',
+      errors: [{ messageId: "missingFlags" }],
+    },
+    {
+      code: 'Astro.cookies.set("sid", val);',
+      errors: [{ messageId: "missingFlags" }],
+    },
+    {
+      code: 'context.cookies.set("sid", val, { path: "/" });',
       errors: [{ messageId: "missingFlags" }],
     },
     {

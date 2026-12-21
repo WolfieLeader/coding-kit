@@ -114,6 +114,11 @@ tsTester.run("prefer-zod-validate", getRule("prefer-zod-validate"), {
       code: 'import { z } from "zod"; const zRole = z.nativeEnum(Role);',
       errors: [{ messageId: "legacyNativeEnum" }],
     },
+    {
+      // Astro re-exports zod 4 from `astro/zod`.
+      code: 'import { z } from "astro/zod"; const zMail = z.string().email();',
+      errors: [{ messageId: "legacyStringFormat" }],
+    },
   ],
 });
 
@@ -130,6 +135,10 @@ tsTester.run("zod-schema-name", getRule("zod-schema-name"), {
     },
     {
       code: 'import * as z from "zod/v4"; const email = z.email().trim();',
+      errors: [{ messageId: "invalidName" }],
+    },
+    {
+      code: 'import { z } from "astro/zod"; const likeInput = z.object({ postId: z.string() });',
       errors: [{ messageId: "invalidName" }],
     },
   ],
@@ -159,6 +168,12 @@ tsTester.run("tanstack-start-server-fn-validator", getRule("tanstack-start-serve
     'const fn = createServerFn({ method: "POST" }).validator(zInput).handler(async ({ data }) => data);',
     'const fn = createServerFn({ method: "GET" }).handler(async () => ({ ok: true }));',
     'const fn = createServerFn({ method: "GET" }).handler(async (ctx) => ctx.signal);',
+    // Astro Actions: `input` validates before the handler runs.
+    'import { defineAction } from "astro:actions"; import { z } from "astro/zod"; export const server = { like: defineAction({ input: z.object({ postId: z.string() }), handler: async (input) => input.postId }) };',
+    'import { defineAction } from "astro:actions"; export const server = { ping: defineAction({ handler: async () => "pong" }) };',
+    'import { defineAction } from "astro:actions"; export const server = { me: defineAction({ handler: async (_input, context) => context.locals.user }) };',
+    'import { defineAction } from "astro:actions"; const base = { input: zInput }; export const server = { a: defineAction({ ...base, handler: async (input) => input }) };',
+    "function defineAction(o: object) { return o; } export const a = defineAction({ handler: async (input: unknown) => input });",
   ],
   invalid: [
     {
@@ -172,6 +187,18 @@ tsTester.run("tanstack-start-server-fn-validator", getRule("tanstack-start-serve
     {
       code: 'const fn = createServerFn({ method: "POST" }).inputValidator(zInput).handler(async ({ data }) => data);',
       errors: [{ messageId: "staleInputValidator" }],
+    },
+    {
+      code: 'import { defineAction } from "astro:actions"; export const server = { like: defineAction({ handler: async (input) => db.like(input.postId) }) };',
+      errors: [{ messageId: "missingActionInput" }],
+    },
+    {
+      code: 'import { defineAction } from "astro:actions"; export const server = { save: defineAction({ accept: "form", async handler(form) { return form.get("name"); } }) };',
+      errors: [{ messageId: "missingActionInput" }],
+    },
+    {
+      code: 'import { defineAction as action } from "astro:actions"; export const server = { del: action({ handler: async ({ id }) => db.delete(id) }) };',
+      errors: [{ messageId: "missingActionInput" }],
     },
   ],
 });

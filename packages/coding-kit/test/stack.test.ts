@@ -46,7 +46,7 @@ describe("stack keys", () => {
     const runtimes = [["node"], ["cloudflare-workers"], ["browser"], ["universal"], ["bun-compile"]] as const;
     const styles = ["plain", "effect"] as const;
     const frontends = [undefined, "react", "effect-ui"] as const;
-    const frameworks = [undefined, "tanstack-start", "nextjs"] as const;
+    const frameworks = [undefined, "tanstack-start", "nextjs", "astro"] as const;
     const servers = [undefined, "hono", "effect-server"] as const;
     const schemas = [undefined, "zod", "effect-schema", "valibot", "arktype", "typebox", "none"] as const;
     const kinds = [undefined, "service", "library", "cli"] as const;
@@ -96,13 +96,17 @@ describe("stack keys", () => {
                   const label = JSON.stringify(options);
                   const effectiveSchema =
                     schema ??
-                    (server === "effect-server" || frontend === "effect-ui" || style === "effect"
+                    (framework !== "astro" &&
+                    (server === "effect-server" || frontend === "effect-ui" || style === "effect")
                       ? "effect-schema"
                       : "zod");
-                  const effectiveFrontend = frontend ?? (framework === undefined ? undefined : "react");
+                  const effectiveFrontend = frontend ?? (framework === "tanstack-start" ? "react" : undefined);
 
+                  // Under Astro, zod comes from `astro/zod`, and every other zod path is banned.
+                  if (framework === "astro") expect(banned(rule, "zod/mini"), `${label} zod/mini`).toBe(true);
                   for (const choice of ["zod", "effect-schema", "valibot", "arktype", "typebox"] as const) {
-                    const [specifier, name] = probes[choice];
+                    const [specifier, name] =
+                      framework === "astro" && choice === "zod" ? (["astro/zod", "z"] as const) : probes[choice];
                     expect(banned(rule, specifier, name), `${label} ${choice}`).toBe(choice !== effectiveSchema);
                   }
                   expect(banned(rule, "effect", "Effect"), `${label} style`).toBe(style === "plain");
@@ -224,6 +228,12 @@ describe("stack keys", () => {
       { runtime: ["node", "browser"], style: "plain", framework: "nextjs", frontend: "effect-ui" },
       /framework "nextjs" renders React/,
     );
+    refuse({ runtime: ["node"], style: "plain", framework: "astro", frontend: "effect-ui" }, /astro.*effect-ui/);
+    refuse({ runtime: ["node"], style: "effect", framework: "astro", server: "effect-server" }, /astro.*effect-server/);
+    refuse({ runtime: ["browser"], style: "plain", framework: "astro" }, /astro.*"node" or "cloudflare-workers"/);
+    refuse({ runtime: ["bun"], style: "plain", framework: "astro" }, /astro.*"bun"/);
+    refuse({ runtime: ["node"], style: "plain", framework: "astro", schema: "valibot" }, /astro\/zod/);
+    refuse({ runtime: ["node"], style: "effect", framework: "astro", schema: "effect-schema" }, /astro\/zod/);
     refuse({ runtime: ["node"], style: "plain", server: "hono", kind: "library" }, /kind "library"/);
     refuse({ runtime: ["browser"], style: "plain", server: "hono" }, /server runtime/);
     refuse({ runtime: [], style: "plain" }, /runtime/);
@@ -404,6 +414,61 @@ describe("packages", () => {
         packages: { "apps/web": { runtime: ["browser"] } },
       }),
     ).toThrow(/changes coding-kit\/no-sensitive-output, which the kit sets/);
+  });
+});
+
+describe('framework: "astro"', () => {
+  it("takes zod from astro/zod, bans the other zod paths and keeps islands optional", () => {
+    const site = defineCodingKitConfig({ runtime: ["node", "browser"], style: "effect", framework: "astro" });
+    const rule = importRule(site.rules);
+    expect(banned(rule, "astro/zod", "z")).toBe(false);
+    for (const specifier of ["zod", "zod/mini", "zod/v4", "zod/v4/core", "@zod/mini", "astro:schema"]) {
+      expect(banOf(rule, specifier), specifier).toContain("astro/zod");
+    }
+    expect(banOf(rule, "astro:content", "z")).toContain("astro/zod");
+    expect(banned(rule, "astro:content", "getCollection")).toBe(false);
+    expect(banned(rule, "effect", "Schema")).toBe(true);
+    expect(banned(rule, "effect", "Effect")).toBe(false);
+    expect(banned(rule, "react", "useState")).toBe(false);
+    expect(site.ignorePatterns).toContain(".astro/**");
+
+    const rules = site.rules as Record<string, unknown>;
+    expect(rules["coding-kit/env-only-in-config"]).toEqual(["error", { astro: true }]);
+    expect(rules["coding-kit/tanstack-start-server-fn-validator"]).toBe("error");
+    expect(rules["coding-kit/design-system-footguns"]).toBeUndefined();
+  });
+
+  it("gives React islands the astro/zod message, not the zod/mini one", () => {
+    const islands = importRule(
+      defineCodingKitConfig({
+        runtime: ["cloudflare-workers", "browser"],
+        style: "plain",
+        framework: "astro",
+        frontend: "react",
+      }).rules,
+    );
+    expect(banOf(islands, "zod")).toContain("astro/zod");
+    expect(banOf(islands, "zod/v4")).toContain("astro/zod");
+    expect(banOf(islands, "effect/ui")).toBeDefined();
+  });
+
+  it("keeps the other packages' own schema pick", () => {
+    const mono = defineCodingKitConfig({
+      runtime: ["node"],
+      style: "plain",
+      schema: "valibot",
+      packages: {
+        "apps/site": { runtime: ["node"], framework: "astro" },
+        "apps/api": { runtime: ["node"], server: "hono" },
+      },
+    });
+    const site = importRule(unit(mono, "apps/site").rules);
+    expect(banned(site, "astro/zod", "z")).toBe(false);
+    expect(banned(site, "valibot")).toBe(true);
+    const api = importRule(unit(mono, "apps/api").rules);
+    expect(banned(api, "valibot")).toBe(false);
+    expect(banOf(api, "zod")).not.toContain("astro/zod");
+    expect(mono.ignorePatterns).toContain("apps/site/.astro/**");
   });
 });
 

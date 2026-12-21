@@ -18,7 +18,17 @@ const TANSTACK_ROUTER_PACKAGES = new Set(["@tanstack/react-router", "@tanstack/r
 // next/navigation's `redirect` and `permanentRedirect` take the target URL first, and accept absolute URLs.
 const NEXT_NAVIGATION_PACKAGES = new Set(["next/navigation"]);
 const NEXT_REDIRECTS = new Set(["redirect", "permanentRedirect"]);
-const REDIRECT_RECEIVERS = new Set(["Response", "NextResponse", "c", "ctx", "context", "res", "response", "reply"]);
+const REDIRECT_RECEIVERS = new Set([
+  "Response",
+  "NextResponse",
+  "Astro",
+  "c",
+  "ctx",
+  "context",
+  "res",
+  "response",
+  "reply",
+]);
 const HEADER_RECEIVER_NAME =
   /^(?:headers?|hdrs?|resHeaders?|responseHeaders?|replyHeaders?|outHeaders?|initHeaders?)$/i;
 const LOCATION_METHODS = new Set(["assign", "replace"]);

@@ -15,6 +15,8 @@ const ENV_IMPORT_MODULES = new Set(["node:process", "process", "cloudflare:worke
 const CONFIG_FILE_RE = /(?:^|[\\/])[^\\/]+\.config\.[cm]?[tj]sx?$/i;
 const WORKERS_SECRET_KEY_RE = /(?:_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_API_KEY|_SIGNING_KEY)$/;
 const VITE_BUILTIN_ENV_KEYS = new Set(["MODE", "DEV", "PROD", "SSR", "BASE_URL"]);
+const ASTRO_BUILTIN_ENV_KEYS = new Set([...VITE_BUILTIN_ENV_KEYS, "SITE", "ASSETS_PREFIX"]);
+const ASTRO_ENV_SOURCES = new Set(["import.meta.env", "process.env", "node:process.env"]);
 const WORKERS_CONTEXT_NAMES = new Set(["c", "ctx", "context"]);
 
 function isSpreadForwardingEnv(node: AstNode): boolean {
@@ -37,7 +39,7 @@ function isWorkersEnvMember(node: AstNode): string | undefined {
   return rootName !== undefined && WORKERS_CONTEXT_NAMES.has(rootName) ? rootName : undefined;
 }
 
-function getEnvSource(node: AstNode): string | undefined {
+function getEnvSource(node: AstNode, builtinKeys: ReadonlySet<string>): string | undefined {
   const prop = getMemberPropertyName(node);
   const obj = unwrapExpression(node.object);
   if (obj === undefined) return undefined;
@@ -58,7 +60,7 @@ function getEnvSource(node: AstNode): string | undefined {
       const parent = node.parent;
       if (parent?.type === "MemberExpression" && unwrapExpression(parent.object) === node) {
         const accessedKey = getMemberPropertyName(parent);
-        if (accessedKey !== undefined && VITE_BUILTIN_ENV_KEYS.has(accessedKey)) {
+        if (accessedKey !== undefined && builtinKeys.has(accessedKey)) {
           return undefined;
         }
       }
@@ -107,13 +109,27 @@ export const envOnlyInConfig: RuleModule = {
     messages: {
       envAccess:
         "Do not read '{{source}}' directly outside the configuration module; parse and export typed config in a dedicated config module and lift this rule there via `paths.config` or `override()`.",
+      astroEnvAccess:
+        "Do not read '{{source}}' in Astro code: Astro writes `import.meta.env` values into the build output. Declare the variable with `envField` under `env.schema` in the Astro config and import it from `astro:env/server` (secrets stay out of the bundle) or `astro:env/client`.",
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: { astro: { type: "boolean" } },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
     if (CONFIG_FILE_RE.test(context.filename ?? "")) {
       return {};
     }
+    const opts = (context.options?.[0] ?? {}) as { readonly astro?: boolean };
+    const astro = opts.astro === true;
+    // Workers bindings (`cloudflare:workers`, `c.env`) are not strings, so `astro:env` cannot replace them.
+    const messageIdFor = (source: string): "astroEnvAccess" | "envAccess" =>
+      astro && ASTRO_ENV_SOURCES.has(source) ? "astroEnvAccess" : "envAccess";
+    const builtinKeys = astro ? ASTRO_BUILTIN_ENV_KEYS : VITE_BUILTIN_ENV_KEYS;
     const envTracker = createModuleImportTracker(ENV_IMPORT_MODULES);
 
     return {
@@ -125,7 +141,8 @@ export const envOnlyInConfig: RuleModule = {
         for (const spec of node.specifiers ?? []) {
           if (spec.type === "ImportSpecifier" && getPropertyName(spec.imported) === "env") {
             // Report once at the import binding rather than flooding every subsequent `env.X` read.
-            context.report({ node: spec, messageId: "envAccess", data: { source: `${modName}.env` } });
+            const source = `${modName}.env`;
+            context.report({ node: spec, messageId: messageIdFor(source), data: { source } });
           }
         }
       },
@@ -140,7 +157,7 @@ export const envOnlyInConfig: RuleModule = {
             if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "env") {
               const local = isAstNode(prop.value) ? getIdentifierName(prop.value) : undefined;
               if (local !== undefined && envTracker.named.get(local) === "env") {
-                context.report({ node: prop, messageId: "envAccess", data: { source: "env" } });
+                context.report({ node: prop, messageId: messageIdFor("env"), data: { source: "env" } });
               }
             }
           }
@@ -155,7 +172,7 @@ export const envOnlyInConfig: RuleModule = {
         ) {
           for (const prop of node.id.properties ?? []) {
             if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "env") {
-              context.report({ node: prop, messageId: "envAccess", data: { source: "process.env" } });
+              context.report({ node: prop, messageId: messageIdFor("process.env"), data: { source: "process.env" } });
             }
           }
         }
@@ -164,25 +181,26 @@ export const envOnlyInConfig: RuleModule = {
           const workersRoot = isWorkersEnvMember(init);
           if (workersRoot !== undefined) {
             reportWorkersEnvDestructuring(node.id, workersRoot, (target, source) => {
-              context.report({ node: target, messageId: "envAccess", data: { source } });
+              context.report({ node: target, messageId: messageIdFor(source), data: { source } });
             });
           }
         }
       },
       MemberExpression(node) {
         if (isSpreadForwardingEnv(node)) return;
-        const source = getEnvSource(node);
+        const source = getEnvSource(node, builtinKeys);
         if (source !== undefined) {
           context.report({
             node,
-            messageId: "envAccess",
+            messageId: messageIdFor(source),
             data: { source },
           });
           return;
         }
         const objName = getIdentifierName(unwrapExpression(node.object));
         if (objName !== undefined && envTracker.namespaces.has(objName) && getMemberPropertyName(node) === "env") {
-          context.report({ node, messageId: "envAccess", data: { source: `${objName}.env` } });
+          const namespaceSource = `${objName}.env`;
+          context.report({ node, messageId: messageIdFor(namespaceSource), data: { source: namespaceSource } });
         }
       },
     };

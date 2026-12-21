@@ -311,4 +311,33 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     const rules = result.diagnostics.map((d) => d.code.replace(/^coding-kit\((.+)\)$/, "coding-kit/$1"));
     expect(rules).toContain("coding-kit/disable-needs-reason");
   });
+
+  it("runs the plugin on an .astro file's frontmatter and scripts, but not its template", () => {
+    const page = join(tempDir, "page.astro");
+    writeFileSync(
+      page,
+      [
+        "---",
+        'const next = Astro.url.searchParams.get("next") ?? "/";',
+        'Astro.cookies.set("sid", crypto.randomUUID());',
+        "if (next) return Astro.redirect(next);",
+        "---",
+        "<p>{Astro.redirect(next)}</p>",
+        "<script>",
+        "  const user = process.env.SECRET_KEY;",
+        "</script>",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const lines = runOxlint(configPath, page)
+      .diagnostics.map((d) => `${d.code}:${(d as { labels?: { span: { line: number } }[] }).labels?.[0]?.span.line}`)
+      .toSorted();
+    expect(lines).toEqual([
+      "coding-kit(env-only-in-config):8",
+      "coding-kit(require-secure-cookie-flags):3",
+      "coding-kit(safe-redirect):4",
+    ]);
+  });
 });

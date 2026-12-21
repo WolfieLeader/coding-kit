@@ -267,6 +267,7 @@ const EVERY_LAYER: readonly CodingKitConfigOptions[] = [
   { runtime: ["cloudflare-workers"], style: "plain", server: "hono" },
   { runtime: ["browser"], style: "plain", framework: "tanstack-start" },
   { runtime: ["node", "browser"], style: "plain", framework: "nextjs" },
+  { runtime: ["node", "browser"], style: "plain", framework: "astro" },
   { runtime: ["browser"], style: "effect", frontend: "effect-ui" },
   { runtime: ["node"], style: "plain", kind: "library" },
   { runtime: ["node"], style: "plain", kind: "cli" },

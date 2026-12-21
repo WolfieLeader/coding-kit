@@ -7,7 +7,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 
-const ZOD_MODULES = new Set(["zod", "zod/v4", "zod/mini", "zod/v4-mini"]);
+const ZOD_MODULES = new Set(["zod", "zod/v4", "zod/mini", "zod/v4-mini", "astro/zod"]);
 
 const VALUE_PRODUCING_METHODS = new Set([
   "parse",

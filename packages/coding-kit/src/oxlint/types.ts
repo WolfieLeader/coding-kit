@@ -47,6 +47,7 @@ export type DecisionLayerName =
   | "effect-ui"
   | "tanstack-start"
   | "nextjs"
+  | "astro"
   | "effect"
   | "service"
   | "web-app"
