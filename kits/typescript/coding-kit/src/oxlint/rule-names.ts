@@ -1,7 +1,7 @@
 import { oxlintDecisions } from "./decisions.ts";
 
 /**
- * Oxlint's `normalizePluginName` (oxlint 1.98.0 `dist/lint.js:15474`, mirrored by `normalize_plugin_name` in Rust):
+ * Oxlint's `normalizePluginName` (oxlint 1.99.0 `dist/lint.js:15147`, mirrored by `normalize_plugin_name` in Rust):
  * `eslint-plugin-foo` and `oxlint-plugin-foo` are `foo`, `@scope/eslint-plugin` is `@scope`, and
  * `@scope/eslint-plugin-foo` is `@scope/foo`.
  */
@@ -20,7 +20,7 @@ function normalizePluginName(name: string): string {
 }
 
 /**
- * Plugin names Oxlint 1.98 reads as one of its own plugins, after `normalizePluginName`. A test runs each through
+ * Plugin names Oxlint 1.99 reads as one of its own plugins, after `normalizePluginName`. A test runs each through
  * `oxlint --print-config`, so the list cannot drift from what Oxlint does.
  */
 const PLUGIN_ALIASES: Readonly<Record<string, string>> = {
