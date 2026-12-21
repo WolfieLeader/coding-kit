@@ -358,6 +358,8 @@ func TestGoModIsChecked(t *testing.T) {
 		"exclude":          current + "\nexclude example.com/other v1.0.0\n",
 		"godebug":          current + "\ngodebug http2client=0\n",
 		"ignore":           current + "\nignore ./legacy\n",
+		"local replace":    current + "\nreplace example.com/other => ./other\n",
+		"nextjs.org/gox":   current + "\nreplace nextjs.org/gox => ./node_modules/next/go\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -376,6 +378,34 @@ func TestGoModIsChecked(t *testing.T) {
 				t.Errorf("want one gomoddirectives finding on go.mod, got %v", got)
 			}
 		})
+	}
+}
+
+// TestNextGoRoutes lints a Next.js app's Go Route Handlers and Go Proxy,
+// written as the Next.js 16.5 docs write them, with the service profile. What
+// Next requires (the nextjs.org/go replacement next build writes into go.mod,
+// package route in every route folder, upper-case method functions, a
+// package-level Config) must report nothing, and the kit's real checks must
+// still report. A folder whose name is not a valid import path, such as
+// [slug] or (group), cannot be loaded as a package, so it is linted by its
+// files.
+func TestNextGoRoutes(t *testing.T) {
+	const dir = "testdata/nextjs"
+
+	got := lint(t, ProfilePath("service"), dir, ".", "./app/api/...")
+	got = append(got, lint(t, ProfilePath("service"), dir, "app/items/[slug]/route.go")...)
+	want := wants(t, dir, "app", "proxy.go")
+
+	for _, f := range want {
+		if !slices.ContainsFunc(got, func(r reported) bool { return r.finding == f }) {
+			t.Errorf("not reported: %s", f)
+		}
+	}
+
+	for _, r := range got {
+		if !slices.Contains(want, r.finding) {
+			t.Errorf("reported and not expected: %s: %s", r.finding, r.text)
+		}
 	}
 }
 

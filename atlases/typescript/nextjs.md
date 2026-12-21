@@ -1,6 +1,6 @@
 # Next.js 16.5: versions, runtimes, data boundary, advisories, lint
 
-What changed in Next.js 16 that touches config and linting, where Next runs, what its docs say about the server and client boundary, which advisories hit it in 2025 and 2026, and what its lint plugins cover. Facts only, dated 2026-12-20. Read from installed packages, docs and the GitHub advisory API; nothing here was run except `oxlint --rules`.
+What changed in Next.js 16 that touches config and linting, where Next runs, what its docs say about the server and client boundary, which advisories hit it in 2025 and 2026, and what its lint plugins cover. Facts only, dated 2026-12-20. Read from installed packages, docs and the GitHub advisory API; nothing here was run except `oxlint --rules` and the Go route trial in [Go Route Handlers](#go-route-handlers-165-experimental).
 
 - **Versions:** `npm view <pkg> version time --json` on 2026-12-20.
 - **Installed and read:** in a scratch folder (pnpm, `minimumReleaseAge: 1440`, build scripts ignored): `next@16.5.3`, `@next/eslint-plugin-next@16.5.3`, `eslint-config-next@16.5.3`, `@opennextjs/cloudflare@1.21.2`, `react@19.3.1`, `server-only@0.0.1`, `client-only@0.0.1`. Read the docs Next ships in `next/dist/docs/` (756 files; the same tree as nextjs.org/docs), the ESLint plugin source, and `next/dist/lib/typescript/writeConfigurationDefaults.js`.
@@ -123,6 +123,36 @@ From `app/guides/data-security.md` and `app/guides/server-actions.md`, unless a 
 | Effect | `HttpRouter.toWebHandler(layer)` returns `{ handler(request) }` (`effect@4.2.1 src/http/HttpRouter.ts:1585`), usable as a route handler. Typed Effect errors do not survive the `use cache` boundary (see [Data boundary](#data-boundary-what-nexts-docs-say)). | — |
 | `effect/ui` | `effect/ui` has no React API ([effect-stack.md](effect-stack.md)); Next renders React. | — |
 | Validation | Next names "zod or similar" for action input and ships no validator hook. | `data-security.md`, `server-actions.md` |
+
+## Go Route Handlers (16.5, experimental)
+
+From `app/api-reference/file-conventions/route-go.md`, `proxy-go.md` and `dist/lib/go-sdk.js` in `next@16.5.3`, and the blog post nextjs.org/blog/native-languages-in-nextjs (read 2026-12-20).
+
+| Topic | Fact | Cite |
+| --- | --- | --- |
+| Setup | `experimental: { goRoutes: true }`, Turbopack only ("Webpack is unsupported"), Go 1.24+ on `PATH` or `TURBOPACK_GO`; `go.mod` with `go 1.21` or newer when the SDK is imported. `next start` runs the compiled executable without Go. | `route-go.md:25,49-51` |
+| `go.mod` | `next dev` and `next build` add `require nextjs.org/go v0.0.0` and a directory replacement to `<next>/go`, refreshed "when the installed SDK moves"; "This can update a committed `go.mod` during CI builds." The blog: "keeping editors, linters, and coding agents in sync". | `route-go.md:51-53`; `go-sdk.js:83-90,319-324`; blog line 152 |
+| Handlers | Top-level `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS` taking `(http.ResponseWriter, *http.Request)` and returning nothing; `HEAD` falls back to `GET`, `OPTIONS` is automatic. | `route-go.md:59-70` |
+| Package | "Each route directory is an ordinary Go package, such as `package route`. It cannot be `package main`"; handlers must be in `route.go`; `zz_next_route_*.go` names are reserved. | `route-go.md:130` |
+| Folder names | "Brackets, parentheses, and other characters in route directory names do not need to form valid Go import paths: Next.js compiles the route package from a virtual directory". "Direct `go run` and `go test` do not inject the generated wrapper or `ParamValues` helper." | `route-go.md:134` |
+| One process | `next build` compiles every route directory into one executable with one main module; package initialization of every route runs at server start; registrations on `http.DefaultServeMux`, `flag` or a global metrics registry "conflict when two routes make the same one". | `route-go.md:136-138` |
+| `MaxDuration` | A positive integer literal `const` or `var`; a `time.Duration` type, calls, arithmetic and environment reads are build errors. JS segment config (`dynamic`, `revalidate`, `runtime`) does not apply. | `route-go.md:465-473` |
+| Adapters | The platform selects a Go output by `x-matched-path` and "must set `x-matched-path` and remove any value the client sent; otherwise a client could select any Go output". | `route-go.md:483` |
+| Limits | No WebSocket upgrades or HTTP trailers; runtime file reads are not traced (use `go:embed`); `next.config` env inlining does not apply; CGO disabled; no Go workspaces, vendoring or cross-compilation; `page.go` and `layout.go` unsupported. | `route-go.md:487-494` |
+| `proxy.go` | `package proxy` with `func Proxy(w, r)`; `proxy.Next`, `proxy.Rewrite`, `proxy.WithRequestHeaders` from `nextjs.org/go/proxy`; `var Config = proxy.Config{Matcher: ...}` read statically from `proxy.go` only, literals only. One proxy file per project. A build fails when the project also has Pages Router routes or `i18n`. | `proxy-go.md:17-61,120,128` |
+| Performance | Blog: cumulative CPU over 200 requests 23.412 s (`route.ts`) to 4.546 s (`route.go`); with `--experimental-new-server`, 5,956 to 25,818 requests/s. | blog lines 84, 170 |
+
+Trial, 2026-12-20, Go 1.27.5 and `golangci-lint` v2.16.0 with this repository's `kits/go/profiles/service.golangci.yml`, on the docs' examples in one module (`app/api/*`, `app/items/[slug]`, `app/blog/[...slug]`, `app/(admin)/stats`, root `proxy.go`, `replace nextjs.org/go => ./node_modules/next/go`):
+
+| Command | Result |
+| --- | --- |
+| `go list ./...`, `go vet ./...`, `go mod tidy -diff` | Exit 1: `malformed import path "example.com/app/app/items/[slug]": invalid char '['` (and `'('` for the route group). |
+| `golangci-lint run ./...` | Exit 7, "0 issues": a typechecking error per such folder, nothing linted. |
+| `golangci-lint run 'app/items/[slug]/route.go'` | Lints the file (G705 reported). |
+| The same on `app/blog/[...slug]/route.go` | `undefined: ParamValues (typecheck)`. |
+| `golangci-lint run . ./app/api/...` | `gomoddirectives` "local replacement are not allowed: nextjs.org/go"; `depguard` on `encoding/json`; `errcheck` on `json.NewEncoder(w).Encode`; `gosec` G705 on `fmt.Fprint(w, cookie.Value)` and G124 on the docs' cookie (no `Secure`). Nothing on `package route`, `GET`, `MaxDuration`, `var Config` or `func Proxy`. |
+| `kit-vet` | Nothing on the docs' examples; `boundedio` on an `io.ReadAll(r.Body)` without `http.MaxBytesReader`. |
+| `gomoddirectives` v0.10.0 source | A local replacement passes only with `replace-local: true`, for every module; `replace-allow-list` is checked only for non-local ones (`gomoddirectives.go:274-292`). |
 
 ## Not determined
 

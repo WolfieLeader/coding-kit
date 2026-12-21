@@ -109,6 +109,25 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
     needs: ["react", "runtime"],
     generated: ["src/routeTree.gen.ts"],
   },
+  nextjs: {
+    layer: "nextjs",
+    axis: "framework",
+    why: "Next.js 16 with the App Router: Server Components, Server Actions that take untrusted input, and route answers (`redirect`, `notFound`) that throw. `next start` runs on Node, Bun is a verified adapter, and Cloudflare Workers runs it through `@opennextjs/cloudflare`.",
+    needs: ["react", "runtime"],
+    generated: ["next-env.d.ts"],
+    bans: [
+      {
+        import: "next/legacy/image",
+        use: "`next/image`",
+        why: "Next 16 deprecates `next/legacy/image`; its upgrade guide replaces it with `next/image`.",
+      },
+      {
+        import: "webpack",
+        use: "Turbopack, configured under `turbopack` in next.config",
+        why: "Next 16 builds with Turbopack, and `next build` fails on a custom webpack config unless run with `--webpack`.",
+      },
+    ],
+  },
   effect: {
     layer: "effect",
     axis: "style",

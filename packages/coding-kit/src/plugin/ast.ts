@@ -63,6 +63,9 @@ export interface AstNode {
   readonly quasi?: AstNode | null;
   readonly typeAnnotation?: AstNode | null;
   readonly typeName?: AstNode | null;
+  readonly typeArguments?: AstNode | null;
+  readonly types?: readonly AstNode[];
+  readonly elementType?: AstNode | null;
   readonly attributes?: readonly AstNode[];
   readonly openingElement?: AstNode | null;
   readonly test?: AstNode | null;

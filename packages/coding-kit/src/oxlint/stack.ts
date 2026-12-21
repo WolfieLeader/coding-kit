@@ -3,7 +3,7 @@ import type { DecisionLayerName } from "./types.ts";
 export const RUNTIMES = ["node", "bun", "bun-compile", "cloudflare-workers", "browser", "universal"] as const;
 export const STYLES = ["plain", "effect"] as const;
 export const FRONTENDS = ["react", "effect-ui"] as const;
-export const FRAMEWORKS = ["tanstack-start"] as const;
+export const FRAMEWORKS = ["tanstack-start", "nextjs"] as const;
 export const SERVERS = ["hono", "effect-server"] as const;
 export const SCHEMAS = ["zod", "effect-schema", "valibot", "arktype", "typebox", "none"] as const;
 export const KINDS = ["service", "library", "cli"] as const;
@@ -31,7 +31,7 @@ export interface CodingKitStack {
   readonly style?: CodingKitStyle;
   /** What renders the UI. Turns on the web-app rules unless `kind` is `"library"`. */
   readonly frontend?: CodingKitFrontend;
-  /** A full-stack framework. `"tanstack-start"` sets `frontend: "react"`. */
+  /** A full-stack framework. `"tanstack-start"` and `"nextjs"` set `frontend: "react"`. */
   readonly framework?: CodingKitFramework;
   /** What serves HTTP. Makes the package a service. `"effect-server"` needs Effect Schema. */
   readonly server?: CodingKitServer;
@@ -62,6 +62,9 @@ export interface InheritedStack {
 }
 
 const SERVER_RUNTIMES: ReadonlySet<CodingKitRuntime> = new Set(["node", "bun", "bun-compile", "cloudflare-workers"]);
+
+/** Frameworks that render React, so they set `frontend: "react"`. */
+const REACT_FRAMEWORKS: ReadonlySet<CodingKitFramework> = new Set(["tanstack-start", "nextjs"]);
 
 const RENAMED_RUNTIMES: Readonly<Record<string, CodingKitRuntime>> = {
   workers: "cloudflare-workers",
@@ -96,8 +99,8 @@ function checkKeys(stack: CodingKitStack, where: string, problem: Problem): void
   if (stack.runtime.includes("universal") && stack.runtime.length > 1) {
     throw problem('runtime "universal" means standard JavaScript only, so it cannot be listed with other runtimes.');
   }
-  if (stack.framework === "tanstack-start" && stack.frontend === "effect-ui") {
-    throw problem('framework "tanstack-start" renders React, so it cannot take frontend "effect-ui".');
+  if (stack.framework !== undefined && REACT_FRAMEWORKS.has(stack.framework) && stack.frontend === "effect-ui") {
+    throw problem(`framework "${stack.framework}" renders React, so it cannot take frontend "effect-ui".`);
   }
   if (stack.server === undefined) return;
   if (stack.kind === "library" || stack.kind === "cli") {
@@ -146,7 +149,8 @@ function resolveChoices(
 }
 
 function stackLayers(stack: CodingKitStack, style: CodingKitStyle): DecisionLayerName[] {
-  const frontend = stack.frontend ?? (stack.framework === "tanstack-start" ? "react" : undefined);
+  const frontend =
+    stack.frontend ?? (stack.framework !== undefined && REACT_FRAMEWORKS.has(stack.framework) ? "react" : undefined);
   const layers = new Set<DecisionLayerName>(["base"]);
   for (const runtime of stack.runtime) {
     if (runtime === "universal") continue;

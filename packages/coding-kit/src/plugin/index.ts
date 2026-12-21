@@ -42,6 +42,7 @@ import { noMockedApiInJourneys } from "./rules/no-mocked-api-in-journeys.ts";
 import { noModuleState } from "./rules/no-module-state.ts";
 import { noPendingDisabled } from "./rules/no-pending-disabled.ts";
 import { noPlainSecretCompare } from "./rules/no-plain-secret-compare.ts";
+import { noPublicEnvSecret } from "./rules/no-public-env-secret.ts";
 import { noRawColors } from "./rules/no-raw-colors.ts";
 import { noRawSqlSinks } from "./rules/no-raw-sql-sinks.ts";
 import { noRealTimeWaitInTests } from "./rules/no-real-time-wait-in-tests.ts";
@@ -74,6 +75,7 @@ import { requireSelectColumns } from "./rules/require-select-columns.ts";
 import { safeRedirect } from "./rules/safe-redirect.ts";
 import { safeTelemetryKeys } from "./rules/safe-telemetry-keys.ts";
 import { schemaTableExports } from "./rules/schema-table-exports.ts";
+import { serverActionUnknownInput } from "./rules/server-action-unknown-input.ts";
 import { shutdownHandlesSigterm } from "./rules/shutdown-handles-sigterm.ts";
 import { slowTestReason } from "./rules/slow-test-reason.ts";
 import { structuredLogs } from "./rules/structured-logs.ts";
@@ -182,6 +184,8 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "prefer-lookup-object": preferLookupObject,
   "require-route-security-test": requireRouteSecurityTest,
   "import-boundaries": importBoundaries,
+  "server-action-unknown-input": serverActionUnknownInput,
+  "no-public-env-secret": noPublicEnvSecret,
 };
 
 export const codingKitRules: Readonly<Record<string, RuleModule>> = Object.fromEntries(

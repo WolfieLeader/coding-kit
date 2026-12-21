@@ -19,8 +19,8 @@
 
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules
 - **One root import** — import every config helper directly from `"coding-kit"`; only `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist as tool-resolved subpaths
-- **100% explicit rule coverage** — completeness-tested against 822 decided Oxlint rules (889 total with deferred framework plugins), 160 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
-- **82 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons (including `Buffer.compare`/`.equals`), dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/legacy-v0/append-only/clock/schema-export traps, raw SQL sinks, weak crypto, insecure cookies, sensitive output leaks (including raw URLs in logs), homoglyph identifiers, unconditional self-recursion, boolean sort comparators, identical branches, Zod 4.6 `.validate()` (classic + `zod/mini`) & schema naming, Hono v5 security/adapters, Effect HTTP server and Effect UI security (credentialed CORS to any origin, per-request web handlers, Bun idle timeout, raw HTML, unredacted secrets in UI state), Effect v4 stale-v3 APIs, TanStack Start/Router/Query footguns, React leaked-zero renders, `<img>` CLS dimensions, E2E mocked-API traps, additive import boundaries (`domainPurity`/`coreOnlyImports`/`boundaries`), opt-in CRLF-safe readable spacing, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib/stream decompression, deep-module boundaries, Tailwind design-system rules, and more
+- **100% explicit rule coverage** — completeness-tested against 843 decided Oxlint rules (889 total with deferred framework plugins), 160 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
+- **84 custom Oxlint AST rules** — catches timezone-less dates, missing `fetch` timeouts & manual redirects, unconsumed `fetch` bodies, plain secret comparisons (including `Buffer.compare`/`.equals`), dynamic regexes, `JSON.parse() as T` casts, unguarded throwing builtins, type predicates outside boundaries, Drizzle missing-WHERE/outer-`db`/empty-spread/`SELECT *`/legacy-v0/append-only/clock/schema-export traps, raw SQL sinks, weak crypto, insecure cookies, sensitive output leaks (including raw URLs in logs), homoglyph identifiers, unconditional self-recursion, boolean sort comparators, identical branches, Zod 4.6 `.validate()` (classic + `zod/mini`) & schema naming, Hono v5 security/adapters, Effect HTTP server and Effect UI security (credentialed CORS to any origin, per-request web handlers, Bun idle timeout, raw HTML, unredacted secrets in UI state), Effect v4 stale-v3 APIs, TanStack Start/Router/Query footguns, Next.js Server Actions trusting typed input and route answers swallowed by `catch`, secrets under public env prefixes, React leaked-zero renders, `<img>` CLS dimensions, E2E mocked-API traps, additive import boundaries (`domainPurity`/`coreOnlyImports`/`boundaries`), opt-in CRLF-safe readable spacing, module state leaks, Trojan Source Unicode, locked security disables, shell exec, disabled TLS, unbounded zlib/stream decompression, deep-module boundaries, Tailwind design-system rules, and more
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
 - **One stack, named keys** — say where code runs (`runtime`), how it is written (`style: "plain" | "effect"`), and what it uses (`frontend`, `framework`, `server`, `schema`); the kit bans every second way. A monorepo lists its `packages` by folder in one root config
 - **Prebuilt zod parsers and Effect decoders** — `coding-kit zod-prebuild` and `coding-kit effect-prebuild` write compiled validators to a source file at build time, so they run without `new Function` on Cloudflare Workers and fast in `bun compile` executables
@@ -151,7 +151,7 @@ import {
 | `runtime` | `node`, `bun`, `bun-compile`, `cloudflare-workers`, `browser`, `universal` (one or more) | Required in every package | Runtime globals and rules. `bun-compile` includes `bun`. `universal` means standard JavaScript only and stands alone. `cloudflare-workers` and `bun-compile` ban `z.compile()`, Effect's `SchemaJITCompiler` and Drizzle `jit: true`, and Workers ignores `worker-configuration.d.ts` |
 | `style` | `effect` (recommended), `plain` | Required at the root; packages inherit it | `effect`: Effect 4 for errors, dependencies, concurrency and resources, plus the Effect rules. `plain`: plain TypeScript, and `effect` is banned |
 | `frontend` | `react`, `effect-ui` | None | React 19 with the React Compiler and JSX a11y, or Effect UI (`effect/ui`, experimental), which bans React. Makes the package a web app unless `kind: "library"` |
-| `framework` | `tanstack-start` | None | TanStack Start, Router and Query picks and route-tree ignores. Sets `frontend: "react"` |
+| `framework` | `tanstack-start`, `nextjs` | None | TanStack Start, Router and Query picks and route-tree ignores; or Next.js 16 with the App Router, Next's lint rules, and Server Action and route-answer checks. Both set `frontend: "react"` |
 | `server` | `hono`, `effect-server` | None | Makes the package a service. Bans the other server and Express, Fastify, Koa, hapi, restify and NestJS |
 | `schema` | `zod`, `effect-schema`, `valibot`, `arktype`, `typebox`, `none` | `effect-schema` under `style: "effect"`, else `zod`; packages inherit it | Bans every other schema library |
 | `kind` | `service`, `library`, `cli` | Set by `server` (service) | Logging, shutdown, backend and library-stability rules |
@@ -162,7 +162,7 @@ Some keys imply others, and a key that contradicts them fails when the config lo
 
 - `server: "effect-server"`, `frontend: "effect-ui"` or `schema: "effect-schema"` mean `style: "effect"`.
 - `server: "effect-server"` and `frontend: "effect-ui"` mean `schema: "effect-schema"`.
-- `framework: "tanstack-start"` means `frontend: "react"`.
+- `framework: "tanstack-start"` and `framework: "nextjs"` mean `frontend: "react"`.
 
 ### What each pick bans
 
@@ -179,6 +179,9 @@ Some keys imply others, and a key that contradicts them fails when the config lo
 | `server: "effect-server"` | `HttpApi` served by `HttpApiBuilder` | `hono`, `hono/*`, `@hono/*` |
 | `frontend: "react"` | React 19 | `effect/ui` |
 | `frontend: "effect-ui"` | `effect/ui` | `react`, `react-dom` |
+| `framework: "nextjs"` | The App Router (`next/navigation`, `next/link`), the Metadata API, `next/image`, Turbopack | `next/router`, `next/head`, `next/document`, `next/app` (the Pages Router), `next/legacy/image`, `webpack`, `react-router`, `react-helmet` |
+
+A Next.js app runs on the server and in the browser, so it takes both runtimes: `runtime: ["node", "browser"]` (`["bun", "browser"]` on Bun's verified adapter, `["cloudflare-workers", "browser"]` through `@opennextjs/cloudflare`), with `coding-kit/tsconfig/nextjs.json` beside `base.json` and `react.json`. `server: "hono"` or `"effect-server"` fits a Hono app or an Effect `HttpRouter.toWebHandler` mounted in a route handler. Go Route Handlers (`route.go`, `proxy.go`, Next 16.5 `experimental.goRoutes`) are linted by the [Go kit](https://github.com/WolfieLeader/coding-kit/blob/main/kits/go/README.md#nextjs-go-routes).
 
 Deep imports count: `effect/Schema` is banned wherever `Schema` from `"effect"` is.
 
@@ -223,7 +226,7 @@ const plugin = effectPluginConfig(stack);
 
 ## Custom Oxlint Rules 🛡️
 
-82 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (64 default/scoped + 15 opt-in/helper-driven listed in `OPT_IN_KIT_RULES`):
+84 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (66 default/scoped + 15 opt-in/helper-driven listed in `OPT_IN_KIT_RULES`):
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
@@ -280,11 +283,13 @@ const plugin = effectPluginConfig(stack);
 | `coding-kit/use-tanstack-query-stable-client` | React (prod) | Refuse `new QueryClient()` inside React component render bodies |
 | `coding-kit/no-tanstack-query-void-query-fn` | React (prod) | Refuse TanStack Query `queryFn` callbacks returning `undefined` |
 | `coding-kit/react-no-leaked-render` | React (prod) | Refuse potentially numeric `{count && <Comp />}` / `{items.length && <Comp />}` expressions that leak `0` into HTML |
-| `coding-kit/throw-route-answers` | TanStack Start (prod) | Catch discarded `notFound()` / `redirect()` calls (opt-in `{ requireThrow: true }` enforces `throw` over `return`) |
+| `coding-kit/throw-route-answers` | TanStack Start, Next.js (prod) | Catch discarded TanStack `notFound()` / `redirect()` calls, and TanStack or `next/navigation` route answers (`redirect`, `permanentRedirect`, `notFound`, `forbidden`, `unauthorized`) thrown into a `catch` that neither rethrows nor calls `unstable_rethrow` (opt-in `{ requireThrow: true }` enforces `throw` over `return`) |
+| `coding-kit/server-action-unknown-input` | Next.js (prod) | Require `unknown` or `FormData` parameters on Server Actions (`"use server"` files' exports and inline `"use server"` functions): any client can POST any value to them |
 | `coding-kit/create-route-property-order` | TanStack Start (prod) | Enforce TanStack Router route option order (`params` -> `validateSearch` -> `beforeLoad` -> `loaderDeps` -> `loader`) without ESLint |
 | `coding-kit/tanstack-start-server-fn-validator` | TanStack Start (prod) | Require `.validator(...)` on `createServerFn` reading `data` and flag removed pre-1.0 `.inputValidator(...)` |
 | `coding-kit/design-system-footguns` | Web App (prod) | Refuse `transition-all`, `h-screen`/`min-h-screen`, `overflow-x-hidden` (opt-in RTL & z-index) |
 | `coding-kit/require-image-dimensions` | Web App (prod) | Require `width`/`height` or `aspect-*`/`size-*` on `<img>` and forbid `loading="lazy"` + `fetchPriority="high"` |
+| `coding-kit/no-public-env-secret` | Web App (prod) | Refuse reading `NEXT_PUBLIC_*`, `VITE_*` or `PUBLIC_*` variables named like a secret (`SECRET`, `PASSWORD`, `PRIVATE_KEY`, `SERVICE_ROLE`): the bundler inlines them into browser code |
 | `coding-kit/require-readable-spacing` | Opt-in (autofix) | Require blank lines after imports and around major declarations while keeping consecutive single-line constants/types grouped (CRLF-safe) |
 | `coding-kit/import-boundaries` | Auto (via helpers) | Enforce additive import restrictions from `domainPurity()`, `coreOnlyImports()`, and `boundaries()` without clobbering `eslint/no-restricted-imports` |
 | `coding-kit/no-boolean-sort-comparator` | Always | Refuse `.sort()`/`.toSorted()` comparators returning boolean comparisons (`a > b`) |
@@ -344,6 +349,7 @@ Compose strict TypeScript 7 (`tsrs`) configs via array `extends`:
 | `browser.json` | DOM + `esnext` + `isolatedModules` browser bundle settings |
 | `react.json` | React 19 `react-jsx` |
 | `tanstack-start.json` | TanStack Start bundler settings (`isolatedModules: true`, `verbatimModuleSyntax: false`) |
+| `nextjs.json` | Next.js DOM `lib` and the `next` editor plugin, with no Vite types; `base.json` and `react.json` already meet what `next build` requires (`module: preserve`, `jsx: react-jsx`), and Next leaves an extending tsconfig alone. Include `next-env.d.ts` and `.next/types/**/*.ts` |
 | `library.json` | `isolatedDeclarations`, declaration emit, strict public API checks |
 
 ### Stylelint, html-validate, Knip & Effect
