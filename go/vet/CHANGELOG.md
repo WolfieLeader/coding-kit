@@ -17,6 +17,9 @@ All notable changes to the `kit-vet` Go module (`github.com/WolfieLeader/coding-
 - **`validatetag`:** flags go-playground/validator `validate` struct tags that panic the first time validator checks the type, or that never check what they say. It reads typo'd rule names (`Required` for `required`) that neither the package nor one it imports registers, empty rules, spaces around a rule (`required, email`), `keys`/`endkeys` out of place, `dive` on a non-list, rules on a kind they panic on (`min` on a bool, `datetime` on a `time.Time`), numbers they cannot read (`max=1.5` on an int, `gte=-1` on a uint), `oneof` values an int never equals, cross-field rules (`eqfield`, `required_if`, `required_with`, …) that name a missing field, often its JSON name, `required_if=Count nil` on a number, which panics once `Count` is set, `required` after `omitempty` or `omitzero`, and tag keys one or two edits from `validate`. Each finding was checked against validator v10.30.6; on validator's own test suite it reports the 27 tags the suite expects to panic or never check, and nothing else.
 - **`websocketorigin`:** flags `github.com/coder/websocket` `AcceptOptions` with `InsecureSkipVerify: true` or an `OriginPatterns` entry `"*"`, which let any web page open the socket with a visitor's cookies (cross-site WebSocket hijacking).
 
+### Fixed
+- **`slogsafe`:** reports a logged `url.URL`, `*url.URL` (`r.URL`) or `url.Values` (`r.Form`). A URL is a `fmt.Stringer`, so it passed as safe, yet `String` keeps the userinfo password and the query, and `slog.TextHandler` prints it.
+
 ## 0.2.0
 
 ### Added

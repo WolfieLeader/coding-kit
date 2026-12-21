@@ -3,6 +3,7 @@ package a
 import (
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -20,13 +21,20 @@ func (u SafeUser) LogValue() slog.Value {
 }
 
 func bad(r *http.Request, u User) {
-	slog.Info("req", "url", r.URL.String())            // want "logging raw URL or query string"
-	slog.Info("req", "query", r.URL.RawQuery)          // want "logging raw URL or query string"
-	slog.Info("req", "uri", r.RequestURI)              // want "logging raw URL or query string"
+	slog.Info("req", "url", r.URL.String())             // want "logging raw URL or query string"
+	slog.Info("req", "query", r.URL.RawQuery)           // want "logging raw URL or query string"
+	slog.Info("req", "uri", r.RequestURI)               // want "logging raw URL or query string"
 	slog.Info("req", slog.Any("params", r.URL.Query())) // want "logging raw URL or query string"
-	slog.Info("req", "headers", r.Header)              // want "logging net/http.Header"
-	slog.Info("user", slog.Any("user", u))             // want "logging struct a.User directly"
-	slog.Info("user", "user", &u)                      // want "logging struct \\*a.User directly"
+	slog.Info("req", "headers", r.Header)               // want "logging net/http.Header"
+	slog.Info("user", slog.Any("user", u))              // want "logging struct a.User directly"
+	slog.Info("user", "user", &u)                       // want "logging struct \\*a.User directly"
+}
+
+func badURL(r *http.Request, u *url.URL, v url.URL) {
+	slog.Info("req", "url", r.URL)     // want "logging raw URL or query string"
+	slog.Info("req", slog.Any("u", u)) // want "logging raw URL or query string"
+	slog.Info("req", "u", v)           // want "logging raw URL or query string"
+	slog.Info("req", "form", r.Form)   // want "logging raw URL or query string"
 }
 
 func good(r *http.Request, u SafeUser, err error) {

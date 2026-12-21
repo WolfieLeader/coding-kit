@@ -1,8 +1,8 @@
 // Package slogsafe reports structured-logging calls that risk leaking secrets
 // or PII through log/slog:
 //
-//  1. Logging raw URL strings or query parameters (r.URL.String(),
-//     r.URL.RawQuery, r.URL.Query(), r.RequestURI), which routinely carry
+//  1. Logging raw URLs or query parameters (r.URL, r.URL.String(),
+//     r.URL.RawQuery, r.URL.Query(), r.Form, r.RequestURI), which routinely carry
 //     tokens, OAuth codes, or signed parameters. Log r.URL.Path instead.
 //  2. Logging net/http.Header directly (leaks Authorization and Cookie headers).
 //  3. Logging a whole struct value that does not implement slog.LogValuer,
@@ -148,6 +148,13 @@ func checkLoggedValue(pass *analysis.Pass, expr ast.Expr) {
 }
 
 func isUnsafeURLExpr(info *types.Info, expr ast.Expr) bool {
+	// A url.URL is a fmt.Stringer whose String keeps the userinfo password and
+	// the query, and url.Values is the query itself.
+	t := info.TypeOf(expr)
+	if typeutil.IsNamedOrPtr(t, "net/url", "URL") || typeutil.IsNamedType(t, "net/url", "Values") {
+		return true
+	}
+
 	switch e := ast.Unparen(expr).(type) {
 	case *ast.SelectorExpr:
 		if e.Sel.Name == "RequestURI" && typeutil.IsNamedOrPtr(info.TypeOf(e.X), "net/http", "Request") {
@@ -159,7 +166,7 @@ func isUnsafeURLExpr(info *types.Info, expr ast.Expr) bool {
 		}
 	case *ast.CallExpr:
 		fn := typeutil.CalleeFunc(info, e)
-		if typeutil.IsMethod(fn, "net/url", "URL", "String") || typeutil.IsMethod(fn, "net/url", "URL", "Query") {
+		if typeutil.IsMethod(fn, "net/url", "URL", "String") {
 			return true
 		}
 	}
