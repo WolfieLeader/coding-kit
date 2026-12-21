@@ -88,6 +88,9 @@ describe("scripts/release-notes.ts", () => {
     const missing = run("go/vet/v9.9.9");
     expect(missing.status).toBe(1);
     expect(missing.stderr).toContain('go/vet/CHANGELOG.md has no "## 9.9.9" section');
+    const otherModule = run("go/validate/v9.9.9");
+    expect(otherModule.status).toBe(1);
+    expect(otherModule.stderr).toContain('go/validate/CHANGELOG.md has no "## 9.9.9" section');
     const notModule = run("typescript/coding-kit/v1.0.0");
     expect(notModule.status).toBe(1);
     expect(notModule.stderr).toContain("typescript/coding-kit/go.mod");

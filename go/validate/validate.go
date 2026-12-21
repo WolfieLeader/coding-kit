@@ -1,0 +1,545 @@
+// Package validate decodes a JSON body into a typed value and checks it, on
+// top of encoding/json/v2 and the application's own go-playground/validator.
+//
+// It adds what the two leave out:
+//   - The body is one JSON value, at most MaxBody bytes, sent as
+//     application/json, with no unknown or repeated keys.
+//   - Every field must be present unless it is a pointer or an interface, or
+//     is tagged omitzero or omitempty. Only those nillable fields accept null.
+//     Go cannot tell a missing key from a zero value: without this, a missing
+//     "active" is false and a missing "quantity" is 0, and no rule sees it.
+//   - The validate tags run on a value that decoded cleanly, and each problem
+//     comes back as a JSON Pointer and a code, never the value sent, so an
+//     Error is safe to log and to send. An Error holds at most MaxIssues.
+//
+// Decode returns the zero T with any error: a handler never holds a value
+// that failed a check.
+package validate
+
+import (
+	"encoding"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"maps"
+	"mime"
+	"net/http"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode"
+
+	"github.com/go-playground/validator/v10"
+)
+
+// MaxBody is the largest request body Decode reads, in bytes. A handler that
+// takes more reads the body itself and calls Parse.
+const MaxBody = 1 << 20
+
+// MaxIssues is the most issues an Error holds. A body with more problems
+// gets the first ones; the cap keeps the work linear in the body's size.
+const MaxIssues = 100
+
+// Issue is one problem with the input: where it is, as a JSON Pointer ("" is
+// the whole body), and what it is. Code is required, null, unknown_key,
+// duplicate_key, invalid_type, malformed, too_large, unreadable,
+// unsupported_media_type, or the validate tag that failed, with its parameter.
+type Issue struct {
+	Path  string `json:"path"`
+	Code  string `json:"code"`
+	Param string `json:"param,omitzero"`
+}
+
+// Error is the input's problems and the HTTP status that answers them.
+type Error struct {
+	Status int
+	Issues []Issue
+}
+
+func (e *Error) Error() string {
+	var b strings.Builder
+	b.WriteString("validate:")
+	for _, issue := range e.Issues {
+		b.WriteString(" ")
+		if issue.Path == "" {
+			b.WriteString("(body)")
+		} else {
+			b.WriteString(issue.Path)
+		}
+		b.WriteString(" " + issue.Code)
+		if issue.Param != "" {
+			b.WriteString("=" + issue.Param)
+		}
+		b.WriteString(";")
+	}
+
+	return strings.TrimSuffix(b.String(), ";")
+}
+
+func fail(status int, path, code string) *Error {
+	return &Error{Status: status, Issues: []Issue{{Path: path, Code: code}}}
+}
+
+// Decode reads r's body into a T and checks it with v. It answers a body that
+// is not application/json with 415, one over MaxBody with 413, and every other
+// problem with 400. Send the error with WriteError.
+func Decode[T any](v *validator.Validate, w http.ResponseWriter, r *http.Request) (T, error) {
+	var zero T
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		return zero, fail(http.StatusUnsupportedMediaType, "", "unsupported_media_type")
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBody))
+	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			return zero, fail(http.StatusRequestEntityTooLarge, "", "too_large")
+		}
+
+		return zero, fail(http.StatusBadRequest, "", "unreadable")
+	}
+
+	return Parse[T](v, data)
+}
+
+// Parse is Decode for JSON that is not a request body, such as a queue message.
+func Parse[T any](v *validator.Validate, data []byte) (T, error) {
+	var out, zero T
+	typ := reflect.TypeFor[T]()
+	if err := json.Unmarshal(data, &out, json.RejectUnknownMembers(true)); err != nil {
+		return zero, decodeError(typ, err)
+	}
+	var tree any
+	if err := json.Unmarshal(data, &tree, numberLeaves); err != nil {
+		return zero, decodeError(typ, err)
+	}
+
+	var issues []Issue
+	if tree == nil && !nillable(typ) {
+		issues = append(issues, Issue{Code: "null"})
+	}
+	presence(typ, tree, "", &issues)
+	if len(issues) < MaxIssues {
+		issues = append(issues, ruleIssues(v, typ, reflect.ValueOf(&out).Elem(), issues)...)
+	}
+	if len(issues) > 0 {
+		return zero, &Error{Status: http.StatusBadRequest, Issues: safeIssues(typ, issues)}
+	}
+
+	return out, nil
+}
+
+// WriteError answers with an Error from Decode as RFC 9457 problem details,
+// and with a bare 500 for any other error.
+func WriteError(w http.ResponseWriter, err error) {
+	e, ok := errors.AsType[*Error](err)
+	if !ok {
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
+		return
+	}
+	body, err := json.Marshal(struct {
+		Title  string  `json:"title"`
+		Status int     `json:"status"`
+		Issues []Issue `json:"issues"`
+	}{http.StatusText(e.Status), e.Status, e.Issues})
+	if err != nil {
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
+		return
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(e.Status)
+	_, _ = w.Write(body)
+}
+
+// numberLeaves decodes every number of the presence tree as a leaf without
+// reading it: presence needs only where values are, and a number too large
+// for a float64 can still fit T, such as a jsontext.Value or a big.Int.
+var numberLeaves = json.WithUnmarshalers(json.UnmarshalFromFunc(func(dec *jsontext.Decoder, v *any) error {
+	if dec.PeekKind() != '0' {
+		return errors.ErrUnsupported
+	}
+	*v = struct{}{}
+
+	return dec.SkipValue()
+}))
+
+func decodeError(t reflect.Type, err error) *Error {
+	if syn, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
+		code := "malformed"
+		if errors.Is(err, jsontext.ErrDuplicateName) {
+			code = "duplicate_key"
+		}
+
+		return fail(http.StatusBadRequest, safePath(t, syn.JSONPointer), code)
+	}
+	if sem, ok := errors.AsType[*json.SemanticError](err); ok {
+		code := "invalid_type"
+		if errors.Is(err, json.ErrUnknownName) {
+			code = "unknown_key"
+		}
+
+		return fail(http.StatusBadRequest, safePath(t, sem.JSONPointer), code)
+	}
+
+	return fail(http.StatusBadRequest, "", "malformed")
+}
+
+// field is one JSON member of a struct, as encoding/json/v2 names it.
+type field struct {
+	index    int
+	name     string
+	optional bool // may be missing
+	nullable bool // may be null
+	embedded bool // its fields sit in the parent object
+	fold     bool // matches a key in any case, ignoring _ and - (case:ignore)
+}
+
+var fieldCache sync.Map // reflect.Type -> []field
+
+var (
+	jsonUnmarshaler = reflect.TypeFor[json.Unmarshaler]()
+	jsonFrom        = reflect.TypeFor[json.UnmarshalerFrom]()
+	textUnmarshaler = reflect.TypeFor[encoding.TextUnmarshaler]()
+)
+
+func nillable(t reflect.Type) bool {
+	return t.Kind() == reflect.Pointer || t.Kind() == reflect.Interface
+}
+
+// opaque reports a type that decodes itself, such as time.Time: its JSON is
+// not a Go struct's members.
+func opaque(t reflect.Type) bool {
+	p := reflect.PointerTo(t)
+
+	return p.Implements(jsonUnmarshaler) || p.Implements(jsonFrom) || p.Implements(textUnmarshaler)
+}
+
+func fieldsOf(t reflect.Type) []field {
+	if cached, ok := fieldCache.Load(t); ok {
+		return cached.([]field) //nolint:forcetypeassert // fieldCache holds only []field.
+	}
+	var fields []field
+	for i := range t.NumField() {
+		sf := t.Field(i)
+		tag, hasTag := sf.Tag.Lookup("json")
+		if tag == "-" || (!sf.IsExported() && !sf.Anonymous) {
+			continue
+		}
+		name, opts, _ := strings.Cut(tag, ",")
+		options := strings.Split(opts, ",")
+		ft := sf.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		isStruct := ft.Kind() == reflect.Struct && !opaque(ft)
+		if isStruct && (slices.Contains(options, "embed") || (sf.Anonymous && name == "")) {
+			fields = append(fields, field{index: i, embedded: true})
+
+			continue
+		}
+		if slices.Contains(options, "embed") {
+			continue // a map or jsontext.Value that takes unknown members, which Parse rejects
+		}
+		if !sf.IsExported() {
+			continue
+		}
+		if !hasTag || name == "" {
+			name = sf.Name
+		}
+		fields = append(fields, field{
+			index: i,
+			name:  name,
+			optional: nillable(sf.Type) || slices.Contains(options, "omitzero") ||
+				slices.Contains(options, "omitempty"),
+			nullable: nillable(sf.Type),
+			fold:     slices.Contains(options, "case:ignore"),
+		})
+	}
+	fieldCache.Store(t, fields)
+
+	return fields
+}
+
+// safePath keeps the part of a path that names t's own structure, its struct
+// members and list indexes, and stops before a map key or an unknown member:
+// those the client chose, and they can hold a secret or a line break.
+func safePath(t reflect.Type, path jsontext.Pointer) string {
+	var b strings.Builder
+	for token := range path.Tokens() {
+		for t.Kind() == reflect.Pointer {
+			t = t.Elem()
+		}
+		switch {
+		case opaque(t):
+			return b.String()
+		case t.Kind() == reflect.Struct:
+			member, ok := memberType(t, token)
+			if !ok {
+				return b.String()
+			}
+			b.WriteString("/" + pointerToken(token))
+			t = member
+		case t.Kind() == reflect.Slice || t.Kind() == reflect.Array:
+			if _, err := strconv.Atoi(token); err != nil {
+				return b.String()
+			}
+			b.WriteString("/" + token)
+			t = t.Elem()
+		default:
+			return b.String()
+		}
+	}
+
+	return b.String()
+}
+
+// safeIssues passes every path through safePath and drops the repeats that
+// leaves, such as two null values in one map.
+func safeIssues(t reflect.Type, issues []Issue) []Issue {
+	out := make([]Issue, 0, len(issues))
+	seen := make(map[Issue]bool, len(issues))
+	for _, issue := range issues {
+		issue.Path = safePath(t, jsontext.Pointer(issue.Path))
+		if !seen[issue] {
+			seen[issue] = true
+			out = append(out, issue)
+		}
+	}
+
+	return out
+}
+
+func memberType(t reflect.Type, name string) (reflect.Type, bool) {
+	for _, f := range fieldsOf(t) {
+		ft := t.Field(f.index).Type
+		if !f.embedded {
+			if f.name == name {
+				return ft, true
+			}
+
+			continue
+		}
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if member, ok := memberType(ft, name); ok {
+			return member, true
+		}
+	}
+
+	return nil, false
+}
+
+func pointerToken(s string) string {
+	return strings.NewReplacer("~", "~0", "/", "~1").Replace(s)
+}
+
+// add appends an issue while out holds fewer than MaxIssues.
+func add(out *[]Issue, issue Issue) {
+	if len(*out) < MaxIssues {
+		*out = append(*out, issue)
+	}
+}
+
+// presence reports missing and null members of v, the decoded JSON, against t.
+func presence(t reflect.Type, v any, path string, out *[]Issue) {
+	if v == nil || opaque(t) || len(*out) >= MaxIssues {
+		return
+	}
+	switch t.Kind() {
+	case reflect.Pointer:
+		presence(t.Elem(), v, path, out)
+	case reflect.Struct:
+		if obj, ok := v.(map[string]any); ok {
+			members(t, obj, path, out)
+		}
+	case reflect.Slice, reflect.Array:
+		items, _ := v.([]any)
+		for i, item := range items {
+			element(t.Elem(), item, path+"/"+strconv.Itoa(i), out)
+		}
+	case reflect.Map:
+		obj, _ := v.(map[string]any)
+		for _, key := range slices.Sorted(maps.Keys(obj)) {
+			element(t.Elem(), obj[key], path+"/"+pointerToken(key), out)
+		}
+	default:
+	}
+}
+
+func element(t reflect.Type, v any, path string, out *[]Issue) {
+	if v == nil && !nillable(t) {
+		add(out, Issue{Path: path, Code: "null"})
+
+		return
+	}
+	presence(t, v, path, out)
+}
+
+func members(t reflect.Type, obj map[string]any, path string, out *[]Issue) {
+	for _, f := range fieldsOf(t) {
+		ft := t.Field(f.index).Type
+		if f.embedded {
+			if ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			members(ft, obj, path, out)
+
+			continue
+		}
+		child := path + "/" + pointerToken(f.name)
+		v, ok := member(obj, f)
+		switch {
+		case !ok:
+			if !f.optional {
+				add(out, Issue{Path: child, Code: "required"})
+			}
+		case v == nil:
+			if !f.nullable {
+				add(out, Issue{Path: child, Code: "null"})
+			}
+		default:
+			presence(ft, v, child, out)
+		}
+	}
+}
+
+// member finds f's value in a JSON object as encoding/json/v2 does: by its
+// exact name, or for case:ignore by a name equal after folding.
+func member(obj map[string]any, f field) (any, bool) {
+	if v, ok := obj[f.name]; ok || !f.fold {
+		return v, ok
+	}
+	want := foldName(f.name)
+	for key, v := range obj {
+		if foldName(key) == want {
+			return v, true
+		}
+	}
+
+	return nil, false
+}
+
+// foldName folds a name as encoding/json/v2 does for case:ignore: case-blind,
+// with _ and - removed (encoding/json/v2/fold.go).
+func foldName(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '_' || r == '-' {
+			return -1
+		}
+		for {
+			next := unicode.SimpleFold(r)
+			if next <= r {
+				return next
+			}
+			r = next
+		}
+	}, s)
+}
+
+// ruleIssues runs v's rules on a struct, or on the elements of a list or map,
+// and reports each failure at its JSON path, skipping paths the presence
+// check already reported, up to MaxIssues in all.
+func ruleIssues(v *validator.Validate, t reflect.Type, value reflect.Value, seen []Issue) []Issue {
+	for value.Kind() == reflect.Pointer {
+		if value.IsNil() {
+			return nil
+		}
+		value, t = value.Elem(), t.Elem()
+	}
+	var err error
+	switch t.Kind() {
+	case reflect.Struct:
+		err = v.Struct(value.Addr().Interface())
+	case reflect.Slice, reflect.Array, reflect.Map:
+		err = v.Var(value.Interface(), "dive")
+	default:
+		return nil
+	}
+	errs, ok := errors.AsType[validator.ValidationErrors](err)
+	if !ok {
+		return nil
+	}
+	reported := make(map[string]bool, len(seen))
+	for _, issue := range seen {
+		reported[issue.Path] = true
+	}
+	var issues []Issue
+	for _, fe := range errs {
+		if len(seen)+len(issues) >= MaxIssues {
+			break
+		}
+		namespace := fe.StructNamespace()
+		if t.Kind() == reflect.Struct {
+			_, namespace, _ = strings.Cut(namespace, ".") // drop the struct's own name
+		}
+		path := jsonPath(t, namespace)
+		if !covered(path, reported) {
+			issues = append(issues, Issue{Path: path, Code: fe.Tag(), Param: fe.Param()})
+		}
+	}
+
+	return issues
+}
+
+// covered reports whether path or a parent of it was already reported.
+func covered(path string, reported map[string]bool) bool {
+	for {
+		if reported[path] {
+			return true
+		}
+		i := strings.LastIndexByte(path, '/')
+		if i < 0 {
+			return false
+		}
+		path = path[:i]
+	}
+}
+
+// jsonPath turns validator's namespace of Go names below t ("Lines[0].SKU")
+// into a JSON Pointer ("/lines/0/sku").
+func jsonPath(t reflect.Type, namespace string) string {
+	var b strings.Builder
+	for segment := range strings.SplitSeq(namespace, ".") {
+		name, keys, _ := strings.Cut(segment, "[")
+		for t.Kind() == reflect.Pointer {
+			t = t.Elem()
+		}
+		if t.Kind() == reflect.Struct {
+			if sf, ok := t.FieldByName(name); ok {
+				if f, found := lookup(t, sf.Index[len(sf.Index)-1]); found && !f.embedded {
+					b.WriteString("/" + pointerToken(f.name))
+				}
+				t = sf.Type
+			}
+		}
+		for key := range strings.SplitSeq(strings.TrimSuffix(keys, "]"), "][") {
+			if key == "" {
+				continue
+			}
+			for t.Kind() == reflect.Pointer {
+				t = t.Elem()
+			}
+			b.WriteString("/" + pointerToken(key))
+			if t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
+				t = t.Elem()
+			}
+		}
+	}
+
+	return b.String()
+}
+
+func lookup(t reflect.Type, index int) (field, bool) {
+	for _, f := range fieldsOf(t) {
+		if f.index == index {
+			return f, true
+		}
+	}
+
+	return field{}, false
+}

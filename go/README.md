@@ -12,7 +12,8 @@ Targets Go 1.27 (`go1.27.5`) and `golangci-lint` v2.16.0, and nothing older.
 | `checks.yaml` | Every check inside the linters that have their own (`govet`, `staticcheck`, `gocritic`, `gosec`, `modernize`, `testifylint`, `revive`, `godoclint`), on or off with the reason. |
 | `settings.yaml` | Linter settings shared by every profile. |
 | `testdata/fixtures/` | A Go module the profiles are tested on: code that must be flagged, and code that must pass. |
-| [vet/](vet/README.md) | `kit-vet`: standalone Go module with 24 `go/analysis` passes: 22 custom Go analyzers and 2 upstream `x/tools` passes not wired into `golangci-lint`. |
+| [vet/](vet/README.md) | `kit-vet`: standalone Go module with 25 `go/analysis` passes: 23 custom Go analyzers and 2 upstream `x/tools` passes not wired into `golangci-lint`. |
+| [validate/](validate/README.md) | `validate`: Go module whose `Decode[T]` reads a JSON body with `encoding/json/v2`, requires every non-optional field and runs your own go-playground/validator, answering with JSON Pointer problems that never echo the input. |
 | `templates/Makefile` | Copy-and-adapt parallel verification Makefile (`make verify`, `make full`, `make fix`). |
 | `templates/routes/` | Copy-and-adapt HTTP route test that fails when served routes differ from a reviewed list. |
 | `templates/architecture/` | Copy-and-adapt plain `go test` architectural check for package folders, `doc.go`, and vertical slice import boundaries. |

@@ -57,11 +57,12 @@ settings:
     # A project cannot add a member to another package's enum, so a profile skips these enums of
     # the standard library (projects can also set only-types to their own module path in
     # .golangci.yml). A Go release may add a jsontext.Kind, so the default branch is how a caller
-    # stays right; and a switch that names a few weekdays or months and a default is how such
-    # code is written.
+    # stays right; a switch that names a few weekdays or months and a default is how such
+    # code is written; and reflection code handles the few of reflect.Kind's 26 members it
+    # walks, with a default for the rest.
     # The reference file names this option ignore-enum-types. v2.16.0 reads that name with a
     # warning that ignore-types replaced it, and `config verify` refuses it.
-    ignore-types: ['^encoding/json/jsontext\.Kind$', '^time\.(Weekday|Month)$']
+    ignore-types: ['^encoding/json/jsontext\.Kind$', '^reflect\.Kind$', '^time\.(Weekday|Month)$']
   gochecksumtype:
     # A default branch does not excuse a missing variant, as for exhaustive. The linter's own default is true.
     default-signifies-exhaustive: false

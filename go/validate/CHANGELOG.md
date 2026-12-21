@@ -1,0 +1,11 @@
+# Changelog
+
+All notable changes to the `validate` Go module (`github.com/WolfieLeader/coding-kit/go/validate`) are documented in this file. A tag `go/validate/vX.Y.Z` releases the `## X.Y.Z` section.
+
+## Unreleased
+
+### Added
+- **`Decode[T]` and `Parse[T]`:** decode one JSON value into `T` with `encoding/json/v2` (no unknown or repeated keys, at most `MaxBody`, `application/json` only), require every field that is not a pointer, an interface, `omitzero` or `omitempty`, then run the application's own `*validator.Validate`. Each problem is a JSON Pointer and a code, never the value sent.
+- **`MaxIssues`:** an `Error` holds at most 100 issues, which keeps the work linear: a 1 MiB body of bad list items answers in under 100 ms.
+- **Lists and maps:** a slice, array or map `T` runs each struct element's tags.
+- **`WriteError`:** answers an `*Error` as RFC 9457 problem details (`application/problem+json`) with its status, and any other error with a bare 500.

@@ -36,7 +36,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | Kit | Stack | What it ships | Get it |
 | --- | --- | --- | --- |
 | [**TypeScript, HTML & CSS**](./typescript/coding-kit/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 843 decided Oxlint rules, 86 custom Oxlint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
-| [**Go**](./go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [`kit-vet`](./go/vet/README.md) with 24 `go/analysis` passes (22 custom Go analyzers, 2 upstream); route and architecture test templates | Go module `kit-vet`, plus a copied profile |
+| [**Go**](./go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [`kit-vet`](./go/vet/README.md) with 25 `go/analysis` passes (23 custom Go analyzers, 2 upstream); [`validate`](./go/validate/README.md) for typed, checked JSON bodies; route and architecture test templates | Go modules `kit-vet` and `validate`, plus a copied profile |
 | [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, migration immutability check, database invariant templates (`utc`, `roles`, `query-plans`) | Copy |
 | [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, `zizmor.yml`, cross-workflow pin-parity check | Copy |
 | [**Docker**](./kits/docker/README.md) *(experimental)* | `hadolint`, ShellCheck, BuildKit, Compose | Decided rules, distroless Go and Node Dockerfile templates, `.dockerignore` | Copy |
@@ -118,6 +118,7 @@ Each released artifact has its own tag, changelog and workflow. The workflow ref
 | --- | --- | --- | --- |
 | `coding-kit` (npm) | `vX.Y.Z` | npm, with provenance ([`publish.yml`](./.github/workflows/publish.yml)) | [CHANGELOG.md](./typescript/coding-kit/CHANGELOG.md) |
 | `kit-vet` (Go module) | `go/vet/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./go/vet/CHANGELOG.md) |
+| `validate` (Go module) | `go/validate/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./go/validate/CHANGELOG.md) |
 
 The copy-and-adapt kits, templates and skills ship no package: copy them from a tagged commit. Python and Rust kits will release the same way, to PyPI and crates.io.
 
@@ -136,7 +137,7 @@ The copy-and-adapt kits, templates and skills ship no package: copy them from a 
 `coding-kit` enforces every invariant on the **strongest layer that holds it**:
 
 1. **Types & architecture** — strict TypeScript 7 (`tsrs`), Go 1.27 packages, deep modules, single config/error boundaries
-2. **Linters & custom AST rules** — 843 upstream Oxlint rules explicitly decided across 14 plugins (46 Vue deferred) and completeness-tested, plus 86 custom Oxlint rules and 22 custom Go analyzers
+2. **Linters & custom AST rules** — 843 upstream Oxlint rules explicitly decided across 14 plugins (46 Vue deferred) and completeness-tested, plus 86 custom Oxlint rules and 23 custom Go analyzers
 3. **Automated tests & formal checks** — unit, fixture, consumer E2E, property-based (`fast-check`), and TLA+ models (`tla-ts`)
 4. **Prose last** — lean `AGENTS.md`, focused size-checked skills, and read-only fresh-context reviewers only for judgment calls tools cannot check
 

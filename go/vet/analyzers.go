@@ -27,6 +27,7 @@ import (
 	"github.com/WolfieLeader/coding-kit/go/vet/timeequal"
 	"github.com/WolfieLeader/coding-kit/go/vet/txscope"
 	"github.com/WolfieLeader/coding-kit/go/vet/unfailabletest"
+	"github.com/WolfieLeader/coding-kit/go/vet/validatetag"
 	"github.com/WolfieLeader/coding-kit/go/vet/websocketorigin"
 	"github.com/WolfieLeader/coding-kit/go/vet/wirealloc"
 )
@@ -68,6 +69,7 @@ func Custom() []*analysis.Analyzer {
 		testclock.Analyzer,
 		timeequal.Analyzer,
 		txscope.Analyzer,
+		validatetag.Analyzer,
 		websocketorigin.Analyzer,
 	}
 }
