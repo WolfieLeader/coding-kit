@@ -20,3 +20,7 @@ type Event struct {
 func Encode(e Event) ([]byte, error) {
 	return json.Marshal(e)
 }
+
+func EncodeOrder(o Order) ([]byte, error) {
+	return json.Marshal(o)
+}
