@@ -237,24 +237,30 @@ func fieldsOf(t reflect.Type) []field {
 		typ   reflect.Type
 		index []int
 		visit bool // walk into its embedded structs
+		unset bool // behind a nil pointer to an unexported struct, which v2 cannot allocate
 	}
 	var all []field
-	queue := []entry{{t, nil, true}}
+	queue := []entry{{t, nil, true, false}}
 	seen := map[reflect.Type]bool{t: true}
 	for len(queue) > 0 {
 		e := queue[0]
 		queue = queue[1:]
 		for i := range e.typ.NumField() {
 			index := append(slices.Clip(e.index), i)
-			f, embed, ok := fieldOf(e.typ.Field(i), index)
+			sf := e.typ.Field(i)
+			f, embed, ok := fieldOf(sf, index)
 			switch {
 			case !ok:
 			case embed != nil:
 				if e.visit {
-					queue = append(queue, entry{embed, index, !seen[embed]})
+					unset := e.unset || !sf.IsExported() && sf.Type.Kind() == reflect.Pointer
+					queue = append(queue, entry{embed, index, !seen[embed], unset})
 				}
 				seen[embed] = true
 			default:
+				// v2 fails a body that sets such a field (errNilField), so
+				// it may only be missing.
+				f.optional = f.optional || e.unset
 				all = append(all, f)
 			}
 		}
@@ -283,7 +289,9 @@ func fieldOf(sf reflect.StructField, index []int) (f field, embed reflect.Type, 
 		return field{}, ft, true
 	case slices.Contains(options, "embed"):
 		return field{index: index, typ: sf.Type, fallback: true}, nil, true
-	case !sf.IsExported():
+	case !sf.IsExported() && ft.Kind() != reflect.Struct:
+		// Of the unexported fields, only an embedded struct with a JSON name
+		// is a member (v2 fields.go handleField).
 		return field{}, nil, false
 	}
 	tagged := hasTag && name != ""
@@ -426,12 +434,13 @@ func element(t reflect.Type, v any, path string, out *[]Issue) {
 
 // members reports t's missing and null members in obj.
 func members(t reflect.Type, obj map[string]any, path string, out *[]Issue) {
-	for _, f := range fieldsOf(t) {
+	fields := fieldsOf(t)
+	for _, f := range fields {
 		if f.fallback {
 			continue
 		}
 		child := path + "/" + pointerToken(f.name)
-		v, ok := member(obj, f)
+		v, ok := member(obj, f, fields)
 		switch {
 		case !ok:
 			if !f.optional {
@@ -526,14 +535,16 @@ func deref(t reflect.Type) reflect.Type {
 }
 
 // member finds f's value in a JSON object as encoding/json/v2 does: by its
-// exact name, or for case:ignore by a name equal after folding.
-func member(obj map[string]any, f field) (any, bool) {
+// exact name, or for case:ignore by a name equal after folding that is not
+// another member's exact name (v2 matches exact names first).
+func member(obj map[string]any, f field, fields []field) (any, bool) {
 	if v, ok := obj[f.name]; ok || !f.fold {
 		return v, ok
 	}
 	want := foldName(f.name)
 	for key, v := range obj {
-		if foldName(key) == want {
+		exact := slices.ContainsFunc(fields, func(g field) bool { return !g.fallback && g.name == key })
+		if !exact && foldName(key) == want {
 			return v, true
 		}
 	}
