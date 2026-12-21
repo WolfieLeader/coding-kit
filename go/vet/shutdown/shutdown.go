@@ -9,7 +9,8 @@
 //  2. (*http.Server).Shutdown called with context.Background() or context.TODO()
 //     instead of a bounded context.WithTimeout.
 //  3. (*http.Server).Close called outside tests in a function that does not
-//     also drain with Shutdown.
+//     also drain with Shutdown, unless it is a method of a type whose other
+//     methods drain with Shutdown (a wrapper's Close beside its Shutdown).
 package shutdown
 
 import (
@@ -34,7 +35,11 @@ var Analyzer = &analysis.Analyzer{
 
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
-		var signals signalCalls
+		var (
+			signals signalCalls
+			closes  []serverClose
+			drains  = map[*types.TypeName]bool{} // receiver types with a method that calls Shutdown
+		)
 
 		nodes := []ast.Node{
 			(*ast.File)(nil),
@@ -65,15 +70,51 @@ func run(pass *analysis.Pass) (any, error) {
 				signals.add(pass, call)
 			case typeutil.IsMethod(fn, "net/http", "Server", "Shutdown"):
 				checkServerShutdown(pass, call)
+				if recv := receiver(pass.TypesInfo, stack); recv != nil {
+					drains[recv] = true
+				}
 			case typeutil.IsMethod(fn, "net/http", "Server", "Close"):
-				checkServerClose(pass, call, stack)
+				closes = append(closes, serverClose{call, enclosingFunc(stack), receiver(pass.TypesInfo, stack)})
 			}
 
 			return true
 		})
 
 		signals.report(pass)
+
+		for _, c := range closes {
+			checkServerClose(pass, c, drains)
+		}
 	})
+}
+
+// serverClose is an http.Server.Close call, the function it is in, and that
+// function's receiver type, if it is a method.
+type serverClose struct {
+	call *ast.CallExpr
+	fn   ast.Node
+	recv *types.TypeName
+}
+
+// receiver returns the receiver type of the method the stack is in, or nil.
+func receiver(info *types.Info, stack []ast.Node) *types.TypeName {
+	for _, n := range stack {
+		decl, ok := n.(*ast.FuncDecl)
+		if !ok || decl.Recv == nil || len(decl.Recv.List) == 0 {
+			continue
+		}
+
+		t := info.TypeOf(decl.Recv.List[0].Type)
+		if ptr, isPtr := types.Unalias(t).(*types.Pointer); isPtr {
+			t = ptr.Elem()
+		}
+
+		if named, isNamed := types.Unalias(t).(*types.Named); isNamed {
+			return named.Origin().Obj()
+		}
+	}
+
+	return nil
 }
 
 // signalCalls gathers a package's signal.Notify and NotifyContext calls.
@@ -143,15 +184,15 @@ func checkServerShutdown(pass *analysis.Pass, call *ast.CallExpr) {
 	}
 }
 
-func checkServerClose(pass *analysis.Pass, call *ast.CallExpr, stack []ast.Node) {
+func checkServerClose(pass *analysis.Pass, c serverClose, drains map[*types.TypeName]bool) {
 	// Allow Close() when the enclosing function also calls Shutdown() (e.g.
-	// fallback hard-close after a timed-out graceful drain).
-	enclosing := enclosingFunc(stack)
-	if enclosing != nil && callsServerShutdown(pass.TypesInfo, enclosing) {
+	// fallback hard-close after a timed-out graceful drain), or when another
+	// method of the same type drains with Shutdown.
+	if c.fn != nil && callsServerShutdown(pass.TypesInfo, c.fn) || c.recv != nil && drains[c.recv] {
 		return
 	}
 
-	pass.Reportf(call.Pos(), "http.Server.Close immediately terminates active connections; prefer Shutdown with a timeout")
+	pass.Reportf(c.call.Pos(), "http.Server.Close immediately terminates active connections; prefer Shutdown with a timeout")
 }
 
 func enclosingFunc(stack []ast.Node) ast.Node {
