@@ -40,6 +40,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "drizzle-write-needs-where": (text) => hasAnyOrUnicodeEscape(text, ["update", "delete"]),
   "drizzle-sql-traps": (text) => hasAnyOrUnicodeEscape(text, ["and", "or"]),
   "drizzle-no-legacy-v0-api": (text) => hasAnyOrUnicodeEscape(text, ["relations", "enableRLS"]),
+  "drizzle-column-types": (text) => hasAnyOrUnicodeEscape(text, ["pg-core"]),
   "require-select-columns": (text) => hasAnyOrUnicodeEscape(text, ["select", "findMany", "findFirst", "returning"]),
   "effect-pipe": (text) => hasAnyOrUnicodeEscape(text, ["pipe", "Effect", "effect", "Option", "Exit"]),
   "effect-error-channel": (text) => hasAnyOrUnicodeEscape(text, ["effect", "Effect"]),

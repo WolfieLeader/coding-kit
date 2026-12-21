@@ -15,6 +15,8 @@ import (
 	_ "github.com/Masterminds/squirrel"                     // want depguard
 	_ "github.com/Shopify/sarama"                           // want depguard
 	_ "github.com/aarondl/sqlboiler"                        // want depguard
+	_ "github.com/amacneil/dbmate"                          // want depguard
+	_ "github.com/amacneil/dbmate/v2/pkg/dbmate"            // want depguard
 	_ "github.com/apex/log"                                 // want depguard
 	_ "github.com/aws/aws-sdk-go"                           // want depguard
 	_ "github.com/aws/aws-sdk-go/aws/session"               // want depguard

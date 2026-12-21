@@ -2,9 +2,9 @@
 #
 # squawk lints PostgreSQL migrations for statements that lock, rewrite, or break the code that is
 # still running while a deploy rolls out. A rule is on when what it reports is one of those and the
-# fix its message names is right wherever it fires. kit check hands squawk these decisions on the
-# command line (--include for the opt-in rules that are on, --exclude for the default rules that
-# are off) and never reads a .squawk.toml.
+# fix its message names is right wherever it fires. scripts/check-migrations.sh hands squawk these
+# decisions on the command line (--include for the opt-in rules that are on, --exclude for the default
+# rules that are off) and reads no .squawk.toml.
 #
 #   rule      the name squawk reports. testdata/rules/squawk.txt lists the rules squawk v2.75.0 has.
 #   default   on when squawk runs the rule unless told not to, off for an opt-in rule
@@ -113,7 +113,7 @@ rules:
   - rule: ban-concurrent-index-creation-in-transaction
     default: on
     state: off
-    why: "The kit's transaction check owns it: it reports CREATE INDEX CONCURRENTLY in a transaction and every other statement that cannot run in one, which this rule does not."
+    why: "check-migrations.sh's transaction check owns it: it reports CREATE INDEX CONCURRENTLY in a transaction and every other statement that cannot run in one, such as VACUUM and CREATE DATABASE, which this rule does not."
   - rule: ban-create-domain-with-constraint
     default: on
     state: on

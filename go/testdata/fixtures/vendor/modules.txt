@@ -28,6 +28,12 @@ github.com/Shopify/sarama
 # github.com/aarondl/sqlboiler v0.0.0
 ## explicit; go 1.27
 github.com/aarondl/sqlboiler
+# github.com/amacneil/dbmate v0.0.0
+## explicit; go 1.27
+github.com/amacneil/dbmate
+# github.com/amacneil/dbmate/v2/pkg/dbmate v0.0.0
+## explicit; go 1.27
+github.com/amacneil/dbmate/v2/pkg/dbmate
 # github.com/apex/log v0.0.0
 ## explicit; go 1.27
 github.com/apex/log

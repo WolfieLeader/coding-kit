@@ -19,7 +19,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | --- | --- | --- | --- |
 | **TypeScript (`coding-kit` npm package)** | Node 26, TypeScript 7 (`tsrs`), Oxlint, Oxfmt, Vitest 5, Knip, React 19 (+ React Compiler), TanStack Start / Router / Query, Effect 4, Zod 4, Hono, Drizzle ORM | Runtime: `node`, `workers`, `browser`. UI: `react`. Framework: `tanstack-start`. Style: `effect` (single style). Role: `service`, `web-app`, `library` (`tsdown` + `publint` + `attw`), `cli`. Custom Oxlint plugin (`coding-kit/plugin`) + `eslint-plugin-regexp`. | [typescript](atlases/typescript/README.md), [picks](atlases/picks/README.md) |
 | **HTML & CSS (`coding-kit` npm package)** | Stylelint 18, `stylelint-plugin-use-baseline`, `html-validate`, Oxfmt, Tailwind CSS 4 | `base` (Baseline target), `tailwind`, `logical` (RTL/flow-relative), motion/UI static checks. | [html-css](atlases/html-css/README.md), [ui-ux](atlases/ui-ux/README.md) |
-| **Go** | Go 1.27, `golangci-lint` 2.16, `kit-vet` | Roles: `service`, `library`, `cli`. 25 `go/analysis` passes, parallel `Makefile`, architecture & route test templates. | [go-lint](atlases/go-lint/README.md) |
+| **Go** | Go 1.27, `golangci-lint` 2.16, `kit-vet` | Roles: `service`, `library`, `cli`. 26 `go/analysis` passes, parallel `Makefile`, architecture & route test templates. | [go-lint](atlases/go-lint/README.md) |
 | **SQL** | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Decided `squawk` rules, migration immutability & runner checks, DB invariant SQL templates (`utc`, `roles`, `query-plans`). | [sql](atlases/sql/README.md) |
 | **GitHub Actions** | `actionlint`, `zizmor` | Decided audits, `zizmor.yml`, reusable CI templates, cross-workflow version-pin parity check. | [github-actions](atlases/github-actions/README.md) |
 | **Docker** | `hadolint` (+ ShellCheck), BuildKit, Compose Spec | Decided rules, distroless Go & Node Dockerfile templates + `.dockerignore`. | [docker](atlases/docker/README.md) |
@@ -51,13 +51,13 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | Milestone | State |
 | --- | --- |
 | All 17 facts-only atlases (`atlases/`) | done |
-| Go kit (`golangci-lint` profiles, `kit-vet` with 25 `go/analysis` passes, fixtures) | done |
+| Go kit (`golangci-lint` profiles, `kit-vet` with 26 `go/analysis` passes, fixtures) | done |
 | Per-artifact releases: npm `coding-kit` (`vX.Y.Z`) and Go `kit-vet` (`go/vet/vX.Y.Z`) and `validate` (`go/validate/vX.Y.Z`), each with its own changelog | done |
 | Checksum-verified `tools/` | done |
 | Retire the `agent-guard` hook for tested Claude Code permission rules (`templates/claude/settings.json`) | done |
 | SQL, Docker, Kubernetes, Terraform, GitHub Actions rule decisions & fixtures | done |
 | Foundation & repo-owned `scripts/verify.ts` + `.githooks/` | done |
-| [`typescript/coding-kit`](typescript/coding-kit/README.md) npm package (composable TS + HTML/CSS configs + 86 custom Oxlint rules) | done |
+| [`typescript/coding-kit`](typescript/coding-kit/README.md) npm package (composable TS + HTML/CSS configs + 87 custom Oxlint rules) | done |
 | Bun 1.5 runtime: `bun` and `bun-compile` runtimes and `tsconfig/bun.json`; `bun compile` rules and prebuilt zod parsers ([atlas](atlases/bun/README.md)) | in progress |
 | Retire `kits/cmd/kit`, isolate the `kit-vet` Go module, decouple infra kits | done |
 | Copyable SDLC [`templates/`](templates/README.md), curated [`skills/`](skills/README.md), fresh-context [`agents/`](agents/README.md) + consumer proof | done |

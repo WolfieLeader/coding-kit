@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -26,6 +26,8 @@ function runBin(
       env: {
         ...process.env,
         NODE_PATH: join(pkgRoot, "node_modules"),
+        // oxlint finds the type-aware linter (`tsrs-lint`) on PATH, which pnpm sets and a bare vitest run does not.
+        PATH: `${binDir}${delimiter}${process.env["PATH"] ?? ""}`,
       },
     });
     return { status: 0, output: stdout };

@@ -1,12 +1,15 @@
-# The SQL kit's own checks: what squawk, goose and sqlc do not check, and what makes one runner
-# apply every migration. Each is on, says why in one sentence of fact, and prints its message, which
-# says what to write instead.
+# The SQL kit's own checks of goose migrations: what squawk and goose do not check. scripts/check-migrations.sh
+# runs each, and prints its message. Each is on, and says why in one sentence of fact.
 #
-#   rule      the name kit check prints, and the name an exception in agentic-kit.yaml lifts.
+#   rule      the name the check prints.
 #   state     on or off.
 #   why       one sentence of fact.
-#   message   what kit check prints after the file and line.
+#   message   what the check prints after the file, the line and the rule.
 rules:
+  - rule: squawk-ignore
+    state: on
+    why: "An inline squawk-ignore hides a finding from every later reader with no reason written down, while the kit's rule decisions live in squawk.yaml, where each says why."
+    message: "squawk-ignore is not allowed: fix the migration, or turn the rule off in your copy of this script and say why"
   - rule: no-down
     state: on
     why: "The kit writes no down migrations (README.md, decision 3): a Down section is code no test runs, and running one on a database with data loses what was written since the Up section ran."
@@ -15,6 +18,10 @@ rules:
     state: on
     why: "goose runs a file in one transaction unless it says NO TRANSACTION, and PostgreSQL refuses CREATE INDEX CONCURRENTLY, VACUUM and the other statements that cannot run in a transaction block, so the migration fails when it runs."
     message: "this statement cannot run in a transaction: move it to a file of its own that starts with -- +goose Up and -- +goose NO TRANSACTION"
+  - rule: drizzle-transaction
+    state: on
+    why: "Drizzle's migrator applies every pending migration in one transaction (drizzle-orm/up-migrations/pg-program.js at 1.0.0-rc.6), and PostgreSQL refuses CREATE INDEX CONCURRENTLY, VACUUM and the other statements that cannot run in a transaction block, so the deploy's migration fails."
+    message: "Drizzle's migrator runs every migration in one transaction, and PostgreSQL refuses this statement in one: write it without CONCURRENTLY, or run it outside the migrations"
   - rule: no-transaction
     state: on
     why: "goose runs a NO TRANSACTION file one statement at a time with nothing to roll back, so a second statement that fails leaves the first applied and the version unrecorded, and the next run applies the first again."
@@ -26,39 +33,15 @@ rules:
   - rule: table-rewrite
     state: on
     why: "VACUUM FULL and CLUSTER hold an ACCESS EXCLUSIVE lock for the whole rewrite, PostgreSQL 18 has no online form of either, and squawk's prefer-repack reports them only from 19 on (crates/squawk_linter/src/rules/prefer_repack.rs:61 at v2.75.0)."
-    message: "VACUUM FULL and CLUSTER block reads and writes for the whole rewrite: take it out of the migrations, or declare sql.postgres: 19 and write REPACK (CONCURRENTLY) in a NO TRANSACTION file"
+    message: "VACUUM FULL and CLUSTER block reads and writes for the whole rewrite: take it out of the migrations, or set PG_VERSION=19.0 and write REPACK (CONCURRENTLY) in a NO TRANSACTION file"
   - rule: postgres-19
     state: on
     why: "REPACK is new in PostgreSQL 19 (PostgreSQL 19 docs, REPACK), so on a project that declares 18, the oldest release it runs on, the migration fails with a syntax error."
-    message: "REPACK needs PostgreSQL 19: declare sql.postgres: 19 in agentic-kit.yaml once every database the project runs on is 19"
+    message: "REPACK needs PostgreSQL 19: set PG_VERSION=19.0 once every database the migrations run on is 19"
   - rule: set-expression
     state: on
     why: "ALTER COLUMN ... SET EXPRESSION changes the values existing clients read, and on a STORED column rewrites the table under an ACCESS EXCLUSIVE lock (PostgreSQL 19 docs, ALTER TABLE)."
     message: "SET EXPRESSION changes what existing clients read: add a new generated column with the new expression and move the readers to it"
-  - rule: drizzle-timestamptz
-    state: on
-    why: "Drizzle's timestamp() is timestamp without time zone unless withTimezone is true (drizzle-orm/src/pg-core/columns/timestamp.ts at v1.0.0-rc.6), and squawk's prefer-timestamp-tz would report it only in the generated SQL, after drizzle-kit wrote it."
-    message: "timestamp() without withTimezone: true stores a time with no offset: write timestamp(name, { withTimezone: true })"
-  - rule: drizzle-bigint
-    state: on
-    why: "Drizzle's integer(), smallint(), serial() and smallserial() are 32-bit and 16-bit columns (drizzle-orm/src/pg-core/columns at v1.0.0-rc.6), and squawk's prefer-bigint rules would report them only in the generated SQL, after drizzle-kit wrote it."
-    message: "a 32-bit or 16-bit column runs out of values: write bigint(name, { mode: 'number' }), with .generatedAlwaysAsIdentity() for a key"
-  - rule: drizzle-migrator
-    state: on
-    why: "Drizzle's migrator runs every pending migration in one transaction, so it cannot run CREATE INDEX CONCURRENTLY, and it takes no lock against a second runner (atlases/sql/open-questions.md, decision 1)."
-    message: "goose applies the migrations (README.md, decision 1): remove the drizzle-orm migrator import, and run goose up in the deploy's migrate job"
-  - rule: drizzle-kit-apply
-    state: on
-    why: "drizzle-kit migrate runs Drizzle's migrator, and drizzle-kit push changes the database from the schema with no migration file, so neither leaves a history goose can apply elsewhere."
-    message: "goose applies the migrations (README.md, decision 1): run drizzle-kit generate to write a migration, and goose up to apply it"
-  - rule: migration-runner
-    state: on
-    why: "A schema has one migration history, so one runner applies it; dbmate, Atlas and graphile-migrate each keep a history of their own that goose does not read."
-    message: "goose applies the migrations (README.md, decision 1): remove this runner"
-  - rule: goose-provider
-    state: on
-    why: "goose's package-level functions run with no lock, so two deploys that migrate at once apply the same migration twice; a Provider with WithSessionLocker holds a PostgreSQL advisory lock for the run (provider_run.go, initialize, at v3.30.2)."
-    message: "apply migrations with goose.NewProvider(goose.DialectPostgres, db, fsys, goose.WithSessionLocker(locker)), where locker comes from lock.NewPostgresSessionLocker"
   - rule: view-security-invoker
     state: on
     why: "PostgreSQL views default to security_invoker = false and evaluate underlying table permissions and row-level security as the view owner rather than the querying user (PostgreSQL 19 docs, CREATE VIEW)."

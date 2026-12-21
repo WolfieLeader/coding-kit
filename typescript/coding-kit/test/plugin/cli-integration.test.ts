@@ -96,7 +96,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 86 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 87 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
@@ -117,7 +117,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { gunzipSync } from "node:zlib";',
         'import { createHash, scryptSync } from "node:crypto";',
         'import { and, relations } from "drizzle-orm";',
-        'import { pgTable } from "drizzle-orm/pg-core";',
+        'import { integer, pgTable } from "drizzle-orm/pg-core";',
         'import { notFound } from "@tanstack/react-router";',
         'import { Redacted, ServiceMap } from "effect";',
         'import { HttpMiddleware } from "effect/http";',
@@ -199,7 +199,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  logger.info({ accessToken: url });",
         "  try { helper(); } catch {}",
         "  useEffect(() => { setFullName(url); }, [url]);",
-        "  void (Pool, pgTable, relations, ServiceMap, handle, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp, lookupChain, Html, inlineAction);",
+        "  void (Pool, pgTable({ n: integer() }), relations, ServiceMap, handle, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp, lookupChain, Html, inlineAction);",
         '  return <div id="fixed-panel" className="transition-all bg-red-500 w-[347px]" style={{ color: "red" }}>{users.length && <img src={url} alt="x" />}<button disabled={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /></div>;',
         "}",
         "",
@@ -220,7 +220,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 86 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 87 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -230,7 +230,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { gunzipSync } from "node:zlib";',
         'import { createHash, scrypt } from "node:crypto";',
         'import { and } from "drizzle-orm";',
-        'import { pgTable, text } from "drizzle-orm/pg-core";',
+        'import { pgTable, text, timestamp } from "drizzle-orm/pg-core";',
         'import { notFound } from "@tanstack/react-router";',
         'import { Redacted } from "effect";',
         'import { HttpMiddleware } from "effect/http";',
@@ -242,7 +242,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { formatInvoice } from "./billing/invoice.ts";',
         "",
         "// oxlint-disable-next-line no-bitwise -- protocol header bitmask requires bitwise OR",
-        'export const usersTable = pgTable("users", { id: text("id") });',
+        'export const usersTable = pgTable("users", { id: text("id"), at: timestamp("at", { withTimezone: true }) });',
         'const ISO_DATE = "2026-01-01T10:00:00Z";',
         "const DEFAULT_CONFIG = { retries: 3, timeoutMs: 5000 };",
         "const EMPTY_TAGS = [] as const;",

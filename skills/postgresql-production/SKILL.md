@@ -15,7 +15,7 @@ Mechanical checks enforce query safety (`coding-kit/drizzle-*`, `coding-kit/no-r
   1. Add nullable column or `CHECK (...) NOT VALID`.
   2. Backfill in bounded batches.
   3. Run `ALTER TABLE ... VALIDATE CONSTRAINT ...` (takes `SHARE UPDATE EXCLUSIVE`, non-blocking for reads/writes).
-- Always create indexes on live tables with `CREATE INDEX CONCURRENTLY` (use `goose` or non-transactional migration mode when `drizzle-kit`'s single-transaction runner cannot run `CONCURRENTLY`).
+- Create indexes on live tables with `CREATE INDEX CONCURRENTLY` in a goose `-- +goose NO TRANSACTION` file (Go). Drizzle's migrator (TypeScript) runs every migration in one transaction, where `CONCURRENTLY` fails, so a Drizzle index build blocks writes on the table until it ends.
 - **Schema & query craft:**
   - Prefer **`CHECK (status IN (...))`** (or a lookup table with a natural primary key) over PostgreSQL `ENUM` types, which cannot easily drop or reorder values in migrations.
   - Use **cursor (keyset) pagination** instead of `LIMIT`/`OFFSET` on large datasets.
