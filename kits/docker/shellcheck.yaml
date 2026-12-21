@@ -1,6 +1,6 @@
-# Every ShellCheck code hadolint v2.16.1 can report for a RUN instruction, decided.
+# Every ShellCheck code hadolint v2.17.0 can report for a RUN instruction, decided.
 #
-# hadolint v2.16.1 runs the ShellCheck library it is built with over the shell form of each RUN.
+# hadolint v2.17.0 runs the ShellCheck library it is built with over the shell form of each RUN.
 # Its release binaries embed ShellCheck 0.12.0 (the version string in the binary, checked
 # 2026-12-15). A code is decided like a rule (hadolint.yaml): on when what it reports is a bug
 # and its fix is right in nearly every case.
@@ -52,15 +52,15 @@ groups:
          3051, 3052, 3053, 3054, 3055, 3056, 3057, 3058, 3059, 3060, 3061, 3062, 3063, 3064, 3065,
          3066, 3067, 3426]
   - state: off
-    why: "hadolint never reports these: it leaves SC1090, SC1091 and SC2187 out of every run (src/Hadolint/Shell.hs, lines 111 to 113 at v2.16.1)."
+    why: "hadolint never reports these: it leaves SC1090, SC1091 and SC2187 out of every run (src/Hadolint/Shell.hs, lines 111 to 113 at v2.17.0)."
     codes:
         [1090, 1091, 2187]
   - state: off
-    why: "hadolint never reports it: it writes a shebang for the RUN's shell before the script it hands to ShellCheck (src/Hadolint/Shell.hs at v2.16.1)."
+    why: "hadolint never reports it: it writes a shebang for the RUN's shell before the script it hands to ShellCheck (src/Hadolint/Shell.hs at v2.17.0)."
     codes:
         [2148]
   - state: off
-    why: "Only ShellCheck's optional checks report these, and hadolint turns none of them on (csOptionalChecks is empty in src/Hadolint/Shell.hs at v2.16.1)."
+    why: "Only ShellCheck's optional checks report these, and hadolint turns none of them on (csOptionalChecks is empty in src/Hadolint/Shell.hs at v2.17.0)."
     codes:
         [2002, 2243, 2244, 2248, 2249, 2250, 2292, 2310, 2311, 2312, 2335, 2338]
   - state: off

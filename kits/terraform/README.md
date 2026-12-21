@@ -1,6 +1,6 @@
 # Terraform kit
 
-Decided rules, a copyable TFLint config, and a standalone check script for Terraform and OpenTofu code: modules, providers, and root modules holding state. Targets OpenTofu `1.13.11` or Terraform `1.17.3`, `tflint` `0.66.0`, and its AWS, Azure, and Google rulesets, and nothing older.
+Decided rules, a copyable TFLint config, and a standalone check script for Terraform and OpenTofu code: modules, providers, and root modules holding state. Targets OpenTofu `1.13.12` or Terraform `1.17.3`, `tflint` `0.66.0`, and its AWS, Azure, and Google rulesets, and nothing older.
 
 **The one rule:** everything that runs at apply is pinned and reviewed in code. Providers live in a committed `.terraform.lock.hcl`, modules at an exact version or commit SHA, and state in a backend that locks.
 

@@ -6,7 +6,7 @@
 
 | Repository / URL | License | What it brings | How to use with `coding-kit` |
 | --- | --- | --- | --- |
-| [go-delve/delve](https://github.com/go-delve/delve) | MIT | Standard Go source-level debugger (`dlv v1.27.2`), including built-in DAP server (`dlv dap`). | Pinned in [tools/tools.tsv](tools/tools.tsv) for breakpoint debugging without print statements. |
+| [go-delve/delve](https://github.com/go-delve/delve) | MIT | Standard Go source-level debugger (`dlv v1.28.0`), including built-in DAP server (`dlv dap`). | Pinned in [tools/tools.tsv](tools/tools.tsv) for breakpoint debugging without print statements. |
 | [go-delve/mcp-dap-server](https://github.com/go-delve/mcp-dap-server) | MIT | Official Delve MCP bridge to DAP (13 tools, loopback-only socket, `source`/`binary`/`core`/`attach` modes, 4 debug playbooks in `skills/`). | Add as a local stdio MCP server and adopt its upstream `skills/debug-*.md` playbooks directly. |
 | [JetBrains/go-modern-guidelines](https://github.com/JetBrains/go-modern-guidelines) | Apache-2.0 | 54 versioned Go 1.18–1.27 guidelines with `FEATURES.md` mapping which items `modernize` covers. | Reference for non-lintable Go 1.27 idioms (`encoding/json/v2`, stdlib `uuid`, generic methods); mechanical rewrites are enforced by `golangci-lint` + the Go analyzers. |
 | [JetBrains GoLand `goland-debugger`](https://blog.jetbrains.com/go/2026/12/09/goland-debugger-skill/) | IDE skill | Breakpoint-first debugging protocol over GoLand/Delve MCP tools; sample setup at [goland-documentation-samples](https://github.com/JetBrains/goland-documentation-samples/tree/main/debuggerSkillSetup). | Use directly inside GoLand 2026.3.1+ (or pair with `go-delve/mcp-dap-server` outside GoLand). |
