@@ -213,12 +213,16 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
         program: "zizmor",
         args: ["--offline", "--persona=auditor", "--no-ignores", "--strict-collection", ".github"],
       },
-      {
-        name: "workflow checks",
-        program: "node",
-        args: ["kits/github-actions/scripts/check-workflows.ts", ".github"],
-      },
     );
+  }
+
+  // The kit's script over the repository's own .github, also when the script changes.
+  if (matches(/^(?:\.github\/(?:workflows\/|actions\/|dependabot\.ya?ml$)|kits\/github-actions\/scripts\/)/)) {
+    steps.push({
+      name: "workflow checks",
+      program: "node",
+      args: ["kits/github-actions/scripts/check-workflows.ts", ".github"],
+    });
   }
 
   if (existsSync("templates/verify/check-unicode.ts")) {
