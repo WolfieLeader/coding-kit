@@ -235,7 +235,7 @@ if (existsSync("scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|scri
 
 if (
   existsSync("scripts/release-notes.ts") &&
-  matches(/^(?:scripts\/release-notes(?:\.test)?\.ts$|packages\/coding-kit\/(?:CHANGELOG\.md|package\.json)$)/)
+  matches(/^(?:scripts\/release-notes(?:\.test)?\.ts$|packages\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|kits\/go\/analyzers\/CHANGELOG\.md$)/)
 ) {
   steps.push({
     name: "release notes unit tests",
