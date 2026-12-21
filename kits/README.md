@@ -11,7 +11,7 @@ Each language kit has its own top-level folder, holding its decisions and every 
 | [GitHub Actions](github-actions/README.md) | Every `zizmor` audit and `actionlint` check decided, fixtures, copyable `zizmor.yml`, and the `check-workflows.ts` script for pin parity, job timeouts and the update bot |
 | [Docker](docker/README.md) | `hadolint`, ShellCheck, BuildKit, and Compose decisions, fixtures, and distroless Go & Node Dockerfile templates |
 | [Kubernetes](kubernetes/README.md) | `kubeconform`, `kube-linter`, and Pod Security Admission decisions, fixtures, and Helm drain-budget test template |
-| [Terraform](terraform/README.md) | OpenTofu/Terraform and TFLint (4 rulesets) decisions, own checks, and fixtures |
+| [Terraform](terraform/README.md) | OpenTofu/Terraform and TFLint (4 rulesets) decisions, copyable `tflint/*.hcl`, the `check-terraform.ts` script, and fixtures |
 
 ## What every kit ships
 
