@@ -2,9 +2,8 @@
 
 [files]
 # The atlases quote other projects word for word, misspellings included,
-# the guard's replay lists quote commands as agents type them, and
-# kube-linter's list of checks is its own output.
-extend-exclude = ["atlases/", "guard/testdata/", "kits/kubernetes/testdata/kube-linter-checks.json"]
+# and kube-linter's list of checks is its own output.
+extend-exclude = ["atlases/", "kits/kubernetes/testdata/kube-linter-checks.json"]
 
 [default.extend-words]
 # Azure HDInsight, in the names of tflint-ruleset-azurerm's rules.

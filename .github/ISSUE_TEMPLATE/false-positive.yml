@@ -1,5 +1,5 @@
 name: Rule False Positive
-description: Report a false positive in a coding-kit lint rule, config, template, or guard.
+description: Report a false positive in a coding-kit lint rule, config, or template.
 title: "fix(rule): false positive in <rule-name>"
 labels: ["false-positive"]
 body:

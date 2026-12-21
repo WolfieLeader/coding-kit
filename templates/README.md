@@ -10,6 +10,7 @@ Every template is self-contained and dependency-free at runtime, except the two 
 | --- | --- | --- | --- |
 | [`AGENTS.md`](AGENTS.md) | Lint/docs | Lean repository map, craft bar, and inverted pyramid of constraints | `AGENTS.md` |
 | [`CLAUDE.md`](CLAUDE.md) | Lint/docs | Single-line `@AGENTS.md` pointer keeping one canonical instruction file | `CLAUDE.md` |
+| [`claude/settings.json`](claude/settings.json) | CI-tested (`settings.test.ts`) | Claude Code settings: deny reads of secret files, `--no-verify` and `gh pr merge --admin`; ask before `reset --hard`, force pushes, merges and `terraform`/`kubectl`/`helm` changes; empty commit and PR attribution | `.claude/settings.json` |
 | [`verify/verify.ts`](verify/verify.ts) | CI-tested (`verify.test.ts`) | Zero-dependency Node 26 diff-aware verifier (`--full`, `--fast`, `--part`, `--quiet`, `NODE_COMPILE_CACHE`, `TURBO_SCM_BASE`, locked-disable scan, `buf format`, `buf lint` and `buf breaking` when `buf.yaml` exists) | `scripts/verify.ts` |
 | [`proto/buf.yaml`](proto/buf.yaml) | CI-tested (`verify.test.ts`, live `buf`) | `buf` v2 config (`STANDARD` lint with `PROTOVALIDATE`, `FILE` breaking); with it at the root, `verify.ts` runs `buf format`, `buf lint` and `buf breaking` against the merge base, so a removed or renumbered field fails | `buf.yaml` |
 | [`verify/suite-lock.ts`](verify/suite-lock.ts) | Typechecked | Atomic `O_CREAT \| O_EXCL` lockfile with PID staleness recovery for heavy test suites | `scripts/suite-lock.ts` |

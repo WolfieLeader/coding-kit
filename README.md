@@ -21,7 +21,6 @@ Strongest layer first. Native tooling. Zero monolithic wrappers.</p>
   <a href="./kits/docker/README.md"><img alt="Docker" src="https://img.shields.io/badge/docker-2496ED?style=for-the-badge&logoColor=white"></a>
   <a href="./kits/kubernetes/README.md"><img alt="Kubernetes" src="https://img.shields.io/badge/kubernetes-326CE5?style=for-the-badge&logoColor=white"></a>
   <a href="./kits/terraform/README.md"><img alt="Terraform" src="https://img.shields.io/badge/terraform-7B42BC?style=for-the-badge&logoColor=white"></a>
-  <a href="./guard/README.md"><img alt="agent-guard" src="https://img.shields.io/badge/agent--guard-DC2626?style=for-the-badge&logoColor=white"></a>
   <a href="./templates/README.md"><img alt="templates" src="https://img.shields.io/badge/templates-059669?style=for-the-badge&logoColor=white"></a>
   <a href="./skills/README.md"><img alt="skills" src="https://img.shields.io/badge/skills-D97706?style=for-the-badge&logoColor=white"></a>
   <a href="./agents/README.md"><img alt="agents" src="https://img.shields.io/badge/reviewers-7C3AED?style=for-the-badge&logoColor=white"></a>
@@ -78,12 +77,11 @@ Visible, copy-and-adapt rule matrices, fixture proofs, configs, and scripts back
 
 ---
 
-### Agent Seatbelt, Templates, Skills & Reviewers 🤖
+### Agent Settings, Templates, Skills & Reviewers 🤖
 
 | Path | Purpose |
 | --- | --- |
-| [**`guard/`**](./guard/README.md) | Standalone `agent-guard` Go module (1 dep: `mvdan.cc/sh/v3`) — AST shell-hook seatbelt for Claude Code, Codex, Antigravity, OpenCode, Pi & OMP |
-| [**`templates/`**](./templates/README.md) | Copyable lean `AGENTS.md`, diff-aware `verify.ts`, `.githooks/`, feature-map verification CLI, TLA+ & property-test starters, tested TS runtime helpers, and SHA-pinned OIDC CI workflows |
+| [**`templates/`**](./templates/README.md) | Copyable lean `AGENTS.md`, tested Claude Code `settings.json` (secret reads denied, destructive commands ask first), diff-aware `verify.ts`, `.githooks/`, feature-map verification CLI, TLA+ & property-test starters, tested TS runtime helpers, and SHA-pinned OIDC CI workflows |
 | [**`skills/`**](./skills/README.md) | 16 `agentskills.io`-compliant skills (auto-discovered via `.agents/skills` across Claude Code, Codex, Antigravity, OpenCode, Pi & OMP — see [`skills/README.md`](./skills/README.md)), validated by [`scripts/check-skills.ts`](./scripts/check-skills.ts) |
 | [**`agents/`**](./agents/README.md) | 5 read-only fresh-context reviewer agents (`security-auditor`, `data-integrity-reviewer`, `invariant-reviewer`, `plan-reviewer`, `code-reviewer`) |
 | [**`tools/`**](./tools/README.md) | Pinned, SHA-256 verified CLI installers for macOS (`macos.sh` / `Brewfile`) and Ubuntu (`ubuntu.sh` / `tools.tsv`) |
@@ -128,10 +126,10 @@ cp kits/go/profiles/service.golangci.yml .golangci.yml
 go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/kit-vet@latest
 ```
 
-### Agent Guard & CLI Tools
+### Agent Settings & CLI Tools
 
 ```bash
-go install github.com/WolfieLeader/coding-kit/guard/cmd/agent-guard@latest
+mkdir -p .claude && cp templates/claude/settings.json .claude/settings.json
 sh tools/macos.sh   # or: sh tools/ubuntu.sh
 ```
 

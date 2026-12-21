@@ -29,6 +29,7 @@
   "include": [
     "./*.ts",
     "./tests/**/*.ts",
+    "../claude/**/*.ts",
     "../dev/**/*.ts",
     "../evals/**/*.ts",
     "../testing/**/*.ts",

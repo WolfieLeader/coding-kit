@@ -7,7 +7,7 @@ license: MIT
 # Upstream Kit Feedback (`coding-kit`)
 
 Use this skill whenever you work in a consumer repository and hit:
-1. A **false positive** in a `coding-kit` lint rule, tsconfig, template, or guard.
+1. A **false positive** in a `coding-kit` lint rule, tsconfig, or template.
 2. A **missed check** — a real bug, security issue, or recurring agent mistake that `coding-kit` should have caught mechanically.
 3. A **template or skill drift** — a newer upstream API or broken workflow/script pattern.
 

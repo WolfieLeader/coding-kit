@@ -219,6 +219,6 @@ groups:
     rules:
       - azurerm_resource_missing_tags
   - state: off
-    why: "prevent_destroy on every data resource is a policy that also blocks intended deletes; the agent guard owns destructive commands."
+    why: "prevent_destroy on every data resource is a policy that also blocks intended deletes; the plan review before apply owns destructive changes."
     rules:
       - azurerm_resources_missing_prevent_destroy

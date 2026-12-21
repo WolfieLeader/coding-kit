@@ -1,13 +1,3 @@
-# The guard checks shell commands and apply_patch writes. Fail closed (exit 2)
-# if git or go cannot start the guard so a broken hook never lets calls pass silently.
-[[hooks.PreToolUse]]
-matcher = "^(Bash|apply_patch)$"
-
-[[hooks.PreToolUse.hooks]]
-type = "command"
-command = 'go -C "$(git rev-parse --show-toplevel)/guard" tool agent-guard; s=$?; case $s in 0|2) exit $s;; esac; echo "agent-guard [guard]: hook failed to run (exit $s)" >&2; exit 2'
-timeout = 60
-
 [mcp_servers.gopls]
 command = "go"
 args = ["run", "golang.org/x/tools/gopls@v0.25.0", "mcp"]

@@ -16,7 +16,7 @@ body:
         - Oxlint custom AST rule
         - Template test / property / TLA+ check
         - Go analyzer / kit-vet
-        - CI workflow / guard / skill
+        - CI workflow / skill
     validations:
       required: true
   - type: textarea
