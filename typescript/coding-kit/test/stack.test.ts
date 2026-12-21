@@ -150,6 +150,20 @@ describe("stack keys", () => {
     expect(banned(workers, "effect/schema", "SchemaAOTCompiler")).toBe(false);
   });
 
+  it("bans the migration runners that keep a history of their own, and keeps Drizzle's migrator", () => {
+    const node = importRule(defineCodingKitConfig({ runtime: ["node"], style: "plain" }).rules);
+    for (const runner of ["dbmate", "graphile-migrate"]) {
+      expect(banned(node, runner), runner).toBe(true);
+    }
+    for (const kept of [
+      "drizzle-orm/migrator",
+      "drizzle-orm/node-postgres/migrator",
+      "drizzle-orm/postgres/migrator",
+    ]) {
+      expect(banned(node, kept), kept).toBe(false);
+    }
+  });
+
   it("bans each schema library's subpaths, companions and adapters, and the older TypeBox line", () => {
     const zodPackage = importRule(defineCodingKitConfig({ runtime: ["node"], style: "plain" }).rules);
     for (const specifier of [

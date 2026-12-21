@@ -178,6 +178,7 @@ const KIT_BACKEND_RULES: readonly string[] = [
   "coding-kit/drizzle-write-needs-where",
   "coding-kit/drizzle-sql-traps",
   "coding-kit/drizzle-no-legacy-v0-api",
+  "coding-kit/drizzle-column-types",
 ];
 
 const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [

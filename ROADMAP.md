@@ -57,7 +57,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | Retire the `agent-guard` hook for tested Claude Code permission rules (`templates/claude/settings.json`) | done |
 | SQL, Docker, Kubernetes, Terraform, GitHub Actions rule decisions & fixtures | done |
 | Foundation & repo-owned `scripts/verify.ts` + `.githooks/` | done |
-| [`typescript/coding-kit`](typescript/coding-kit/README.md) npm package (composable TS + HTML/CSS configs + 86 custom Oxlint rules) | done |
+| [`typescript/coding-kit`](typescript/coding-kit/README.md) npm package (composable TS + HTML/CSS configs + 87 custom Oxlint rules) | done |
 | Bun 1.5 runtime: `bun` and `bun-compile` runtimes and `tsconfig/bun.json`; `bun compile` rules and prebuilt zod parsers ([atlas](atlases/bun/README.md)) | in progress |
 | Retire `kits/cmd/kit`, isolate the `kit-vet` Go module, decouple infra kits | done |
 | Copyable SDLC [`templates/`](templates/README.md), curated [`skills/`](skills/README.md), fresh-context [`agents/`](agents/README.md) + consumer proof | done |

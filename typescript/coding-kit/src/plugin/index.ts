@@ -7,6 +7,7 @@ import { databaseClock } from "./rules/database-clock.ts";
 import { deepModuleBoundaries } from "./rules/deep-module-boundaries.ts";
 import { designSystemFootguns } from "./rules/design-system-footguns.ts";
 import { disableNeedsReason } from "./rules/disable-needs-reason.ts";
+import { drizzleColumnTypes } from "./rules/drizzle-column-types.ts";
 import { drizzleNoLegacyV0Api } from "./rules/drizzle-no-legacy-v0-api.ts";
 import { drizzleNoOuterDbInTx } from "./rules/drizzle-no-outer-db-in-tx.ts";
 import { drizzleSqlTraps } from "./rules/drizzle-sql-traps.ts";
@@ -185,6 +186,7 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "effect-ui-security": effectUiSecurity,
   "effect-no-legacy-v3": effectNoLegacyV3,
   "drizzle-no-legacy-v0-api": drizzleNoLegacyV0Api,
+  "drizzle-column-types": drizzleColumnTypes,
   "require-image-dimensions": requireImageDimensions,
   "prefer-lookup-object": preferLookupObject,
   "require-route-security-test": requireRouteSecurityTest,

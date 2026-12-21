@@ -892,3 +892,58 @@ tsTester.run("no-cwd-relative-read", getRule("no-cwd-relative-read"), {
     },
   ],
 });
+
+// drizzle-column-types: the cases the SQL kit's Go check held before it moved here.
+tsTester.run("drizzle-column-types", getRule("drizzle-column-types"), {
+  valid: [
+    `import { bigint, pgTable, timestamp } from "drizzle-orm/pg-core";
+export const t = pgTable("t", {
+  id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  at: timestamp({ withTimezone: true, mode: "date" }).notNull(),
+  on: timestamp("on", { mode: "string", withTimezone: true }),
+});`,
+    `import { pgTable, text } from "drizzle-orm/pg-core";
+// integer() was here
+export const t = pgTable("t", { a: text("integer()") });`,
+    `import { integer } from "./mine";
+export const a = integer();`,
+    `import { integer, pgTable } from "drizzle-orm/pg-core";
+export const n = Number.integer(1);`,
+    `import { timestamp } from "drizzle-orm/pg-core";
+const tz = { withTimezone: true } as const;
+export const at = timestamp("at", tz);`,
+  ],
+  invalid: [
+    {
+      code: `import { pgTable, timestamp } from "drizzle-orm/pg-core";
+export const t = pgTable("t", {
+  at: timestamp(),
+  on: timestamp("on", { withTimezone: false }),
+});`,
+      errors: [
+        { messageId: "timestamp", line: 3 },
+        { messageId: "timestamp", line: 4 },
+      ],
+    },
+    {
+      code: `import { integer, pgTable, serial, smallint, smallserial } from "drizzle-orm/pg-core";
+export const t = pgTable("t", { a: integer(), b: smallint(), c: serial(), d: smallserial() });`,
+      errors: [
+        { messageId: "narrow", data: { name: "integer" } },
+        { messageId: "narrow", data: { name: "smallint" } },
+        { messageId: "narrow", data: { name: "serial" } },
+        { messageId: "narrow", data: { name: "smallserial" } },
+      ],
+    },
+    {
+      code: `import { integer as int4, pgTable } from "drizzle-orm/pg-core";
+export const t = pgTable("t", { a: int4() });`,
+      errors: [{ messageId: "narrow", data: { name: "integer" } }],
+    },
+    {
+      code: `import * as pg from "drizzle-orm/pg-core";
+export const t = pg.pgTable("t", { a: pg.integer(), at: pg.timestamp() });`,
+      errors: [{ messageId: "narrow" }, { messageId: "timestamp" }],
+    },
+  ],
+});

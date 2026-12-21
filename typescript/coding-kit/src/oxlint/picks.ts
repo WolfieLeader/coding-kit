@@ -196,6 +196,14 @@ export const picks: readonly PickSpec[] = [
     ],
   },
   {
+    id: "migrations",
+    job: "Applying database migrations",
+    use: "Drizzle's migrator (`migrate()` from `drizzle-orm/<driver>/migrator`, or `drizzle-kit migrate`), run once per deploy in one migrate job",
+    why: "A schema has one migration history, so one runner applies it; dbmate and graphile-migrate each keep a history of their own that Drizzle's migrator does not read.",
+    packages: ["dbmate", "graphile-migrate"],
+    imports: ["dbmate", "graphile-migrate"],
+  },
+  {
     id: "server",
     job: "Serving HTTP",
     use: 'Hono 5 or Effect\'s HTTP server: set `server: "hono"` or `server: "effect-server"`',
