@@ -8,8 +8,8 @@ import { fileURLToPath } from "node:url";
 // A `v<version>` tag releases the npm package; a `<dir>/v<version>` tag releases the Go module in
 // `<dir>` (https://go.dev/ref/mod#vcs-version), whose notes live in `<dir>/CHANGELOG.md`.
 
-const PACKAGE_JSON = "packages/coding-kit/package.json";
-const CHANGELOG = "packages/coding-kit/CHANGELOG.md";
+const PACKAGE_JSON = "typescript/coding-kit/package.json";
+const CHANGELOG = "typescript/coding-kit/CHANGELOG.md";
 
 export function releaseNotes(input: {
   readonly tag: string;

@@ -226,10 +226,10 @@ describe("upstream rule completeness", () => {
         expected: [`${String(customRuleCount)} custom Oxlint`, goPasses, goCustom],
       },
       { file: "kits/README.md", expected: [goPasses] },
-      { file: "kits/go/README.md", expected: [goPasses, goCustom] },
+      { file: "go/README.md", expected: [goPasses, goCustom] },
       { file: "skills/go-service-engineering/SKILL.md", expected: [goCustom] },
       {
-        file: "packages/coding-kit/README.md",
+        file: "typescript/coding-kit/README.md",
         expected: [
           `${String(customRuleCount)} custom Oxlint AST rules`,
           `${String(customRuleCount)} dependency-free AST rules`,
@@ -257,10 +257,10 @@ describe("upstream rule completeness", () => {
       }
     }
 
-    const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "packages/coding-kit/package.json"), "utf8")) as {
+    const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "typescript/coding-kit/package.json"), "utf8")) as {
       readonly version: string;
     };
-    const changelog = fs.readFileSync(path.join(repoRoot, "packages/coding-kit/CHANGELOG.md"), "utf8");
+    const changelog = fs.readFileSync(path.join(repoRoot, "typescript/coding-kit/CHANGELOG.md"), "utf8");
     const topHeading = /^## (\d+\.\d+\.\d+)/m.exec(changelog)?.[1];
     expect(topHeading, "CHANGELOG.md top heading must match package.json version").toBe(pkg.version);
   });

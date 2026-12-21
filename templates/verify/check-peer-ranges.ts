@@ -220,7 +220,7 @@ export function satisfiesRange(version: SemverTuple | string, range: string): bo
 
 /**
  * Extract resolved concrete package versions for a workspace importer from `pnpm-lock.yaml`
- * (e.g. `packages/coding-kit` or `.`) so `catalog:` and caret ranges are checked against the
+ * (e.g. `typescript/coding-kit` or `.`) so `catalog:` and caret ranges are checked against the
  * actual locked version installed in `node_modules`.
  */
 export function parsePnpmLockResolvedVersions(

@@ -2,7 +2,7 @@
 
 Facts for choosing one library per job in the TypeScript kit's first slice: Node 26, Cloudflare Workers, and React 19 in the browser, with Effect 4.2 as an optional style layer. Each job starts with what the platforms provide built in, then lists the candidates.
 
-Already decided and not covered: Zod 4.6 (`zod/mini` in browser bundles), Drizzle ORM 1.0, oxlint, oxfmt, TypeScript 7, and pnpm with Turborepo. The Go kit's stack is in [kits/go/README.md](../../kits/go/README.md); Go facts appear where a job has a Go side.
+Already decided and not covered: Zod 4.6 (`zod/mini` in browser bundles), Drizzle ORM 1.0, oxlint, oxfmt, TypeScript 7, and pnpm with Turborepo. The Go kit's stack is in [go/README.md](../../go/README.md); Go facts appear where a job has a Go side.
 
 Data as of 2026-12-14. Sources: the npm registry, the npm downloads API, the OSV API, the bundlephobia API, `gh api`, proxy.golang.org, and the pinned pages below. Short names used in this file:
 

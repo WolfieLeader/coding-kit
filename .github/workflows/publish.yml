@@ -1,7 +1,7 @@
 name: Publish
 
 # Secretless OIDC publishing for `coding-kit`:
-# - `build` refuses a tag whose version differs from `packages/coding-kit/package.json` or that has no
+# - `build` refuses a tag whose version differs from `typescript/coding-kit/package.json` or that has no
 #   `## <version>` changelog section, then verifies the full repository and packs with zero secrets.
 # - `publish` runs in the protected `npm` environment with `id-token: write`, never checks out
 #   untrusted code or runs lifecycle scripts, verifies the packed tarball manifest as data,
@@ -59,7 +59,7 @@ jobs:
       - name: Pack and smoke-test exact release tarball
         run: |
           mkdir -p "$RUNNER_TEMP/pack" "$RUNNER_TEMP/smoke"
-          (cd packages/coding-kit && npm pack --pack-destination "$RUNNER_TEMP/pack")
+          (cd typescript/coding-kit && npm pack --pack-destination "$RUNNER_TEMP/pack")
           count=$(find "$RUNNER_TEMP/pack" -maxdepth 1 -name '*.tgz' | wc -l)
           if [ "$count" -ne 1 ]; then
             echo "::error::Expected exactly 1 tarball, found $count."

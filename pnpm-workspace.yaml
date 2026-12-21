@@ -1,5 +1,5 @@
 packages:
-  - "packages/*"
+  - "typescript/*"
 
 # 1-day release-age quarantine matching consumer templates (`templates/pnpm-workspace.yaml`).
 # Add explicit, dated exclusions only for verified releases needed within 24 hours of publication.

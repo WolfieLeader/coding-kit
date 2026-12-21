@@ -22,7 +22,7 @@ const (
 	stateOn   = "on"
 	stateOff  = "off"
 
-	dir       = "kits/go"
+	dir       = "go"
 	atlasPath = "atlases/go-lint/linters.md"
 )
 

@@ -17,7 +17,7 @@ import (
 	"testing"
 )
 
-const repoRoot = "../.."
+const repoRoot = ".."
 
 func load(t *testing.T) *Kit {
 	t.Helper()
@@ -126,7 +126,7 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 		}
 
 		if !bytes.Equal(onDisk, files[name]) {
-			t.Errorf("%s is stale: run `go run ./cmd/render` in kits/go", name)
+			t.Errorf("%s is stale: run `go run ./cmd/render` in go", name)
 		}
 	}
 

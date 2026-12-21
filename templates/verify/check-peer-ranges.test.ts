@@ -71,7 +71,7 @@ describe("checkPeerRanges", () => {
     const lock = [
       "lockfileVersion: '9.0'",
       "importers:",
-      "  packages/coding-kit:",
+      "  typescript/coding-kit:",
       "    devDependencies:",
       "      oxlint:",
       "        specifier: catalog:",
@@ -82,7 +82,7 @@ describe("checkPeerRanges", () => {
       "packages:",
     ].join("\n");
 
-    const resolved = parsePnpmLockResolvedVersions(lock, "packages/coding-kit");
+    const resolved = parsePnpmLockResolvedVersions(lock, "typescript/coding-kit");
     expect(resolved).toEqual({ oxlint: "1.98.0", tsrs: "7.1.0" });
 
     expect(
@@ -121,7 +121,7 @@ describe("checkPeerRanges", () => {
       "---",
       "lockfileVersion: '9.0'",
       "importers:",
-      "  packages/coding-kit:",
+      "  typescript/coding-kit:",
       "    devDependencies:",
       "      tsrs:",
       "        specifier: catalog:",
@@ -129,7 +129,7 @@ describe("checkPeerRanges", () => {
       "packages:",
     ].join("\n");
 
-    const parsed = parsePnpmLockResolvedVersions(multiDoc, "packages/coding-kit");
+    const parsed = parsePnpmLockResolvedVersions(multiDoc, "typescript/coding-kit");
     expect(parsed).toEqual({ tsrs: "7.1.0" });
     expect(
       checkPeerRanges({ peerDependencies: { tsrs: ">=7.1.0 <8" }, devDependencies: { tsrs: "catalog:" } }, parsed),
@@ -143,7 +143,7 @@ describe("checkPeerRanges", () => {
     const realLockPath = path.join(repoRoot, "pnpm-lock.yaml");
     if (existsSync(realLockPath)) {
       const realLock = readFileSync(realLockPath, "utf8");
-      const realResolved = parsePnpmLockResolvedVersions(realLock, "packages/coding-kit");
+      const realResolved = parsePnpmLockResolvedVersions(realLock, "typescript/coding-kit");
       expect(Object.keys(realResolved).length).toBeGreaterThanOrEqual(10);
       expect(realResolved["tsrs"]).toMatch(/^\d+\.\d+\.\d+/);
     }

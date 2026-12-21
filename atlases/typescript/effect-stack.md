@@ -6,7 +6,7 @@ What each part of Effect 4.2.1 does, where it runs, how its HTTP server and clie
 - **Hono:** `hono@5.0.3` (npm `latest`), git tag `v5.0.3`, commit `046600606d8022e313104beba4afcc04a25ec2d3`. Also `@hono/node-server@2.1.13` and `@hono/zod-validator@0.9.1`.
 - **npm release dates for `effect`:** 4.0.0 on 2026-10-01, 4.1.0 on 2026-10-29, 4.2.0 on 2026-12-02, 4.2.1 on 2026-12-06 (`npm view effect time`). The repository field is `Effect-TS/effect`, directory `packages/effect`.
 - **Installed code checked:** `effect@4.2.1` in the kit's `node_modules`. In a scratch folder, installed with `--ignore-scripts`: `@effect/platform-{node,bun,browser,cloudflare}` and `@effect/vitest`, all 4.2.1. The `@stability` tags in the installed `dist/*.d.ts` match the tagged source (17 modules spot-checked).
-- **Kit citations:** `src/...:line` in `packages/coding-kit` at kit commit `c22e0fc`.
+- **Kit citations:** `src/...:line` in `typescript/coding-kit` at kit commit `c22e0fc`.
 - **Method:** code, docs and manifests were read. Sections 1 to 6 are traced, not run. The [Measured](#measured) section was run.
 
 What the stability tags mean, per [MIGRATION.md#L46-L51](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/MIGRATION.md#L46-L51):

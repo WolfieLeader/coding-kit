@@ -4,8 +4,8 @@ The command-line tools the kits call and agents work with, the same set on macOS
 
 | Tool | For |
 | --- | --- |
-| `go`, `golangci-lint`, `delve` (`dlv`) | The [Go kit](../kits/go/README.md): compiler, linter, and debugger, at the versions it pins. |
-| `node`, `pnpm` | The [`coding-kit` package](../packages/coding-kit/README.md) (TypeScript, HTML, CSS): the runtime its tools and tests run on, and the package manager that installs them. |
+| `go`, `golangci-lint`, `delve` (`dlv`) | The [Go kit](../go/README.md): compiler, linter, and debugger, at the versions it pins. |
+| `node`, `pnpm` | The [`coding-kit` package](../typescript/coding-kit/README.md) (TypeScript, HTML, CSS): the runtime its tools and tests run on, and the package manager that installs them. |
 | `rg`, `fd`, `ast-grep` | Search: text, files, syntax. |
 | `jq`, `yq` | Read and change JSON and YAML. |
 | `gh` | GitHub. |

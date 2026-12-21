@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 import { releaseNotes } from "./release-notes.ts";
 
 const root = resolve(import.meta.dirname, "..");
-const changelog = readFileSync(resolve(root, "packages/coding-kit/CHANGELOG.md"), "utf8");
+const changelog = readFileSync(resolve(root, "typescript/coding-kit/CHANGELOG.md"), "utf8");
 const pkg: { readonly version: string } = JSON.parse(
-  readFileSync(resolve(root, "packages/coding-kit/package.json"), "utf8"),
+  readFileSync(resolve(root, "typescript/coding-kit/package.json"), "utf8"),
 );
 
 const fixture = [
@@ -62,7 +62,7 @@ describe("scripts/release-notes.ts", () => {
 
   it("refuses a tag that does not match the package version", () => {
     expect(() => releaseNotes({ tag: "v1.1.0", version: "1.0.0", changelog: fixture })).toThrow(
-      "Tag v1.1.0 does not match packages/coding-kit/package.json version 1.0.0.",
+      "Tag v1.1.0 does not match typescript/coding-kit/package.json version 1.0.0.",
     );
     expect(() => releaseNotes({ tag: "1.0.0", version: "1.0.0", changelog: fixture })).toThrow("does not match");
   });
@@ -88,8 +88,8 @@ describe("scripts/release-notes.ts", () => {
     const missing = run("go/vet/v9.9.9");
     expect(missing.status).toBe(1);
     expect(missing.stderr).toContain('go/vet/CHANGELOG.md has no "## 9.9.9" section');
-    const notModule = run("packages/coding-kit/v1.0.0");
+    const notModule = run("typescript/coding-kit/v1.0.0");
     expect(notModule.status).toBe(1);
-    expect(notModule.stderr).toContain("packages/coding-kit/go.mod");
+    expect(notModule.stderr).toContain("typescript/coding-kit/go.mod");
   });
 });

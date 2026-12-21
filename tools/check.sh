@@ -76,14 +76,14 @@ rows | while IFS="$tab" read -r name version _arch url sum _member; do
 done || bad=1
 
 # The Go kit pins the same Go release and the same golangci-lint.
-kit="$here/../kits/go/decisions.yaml"
+kit="$here/../go/decisions.yaml"
 go_release="$(sed -n 's/^go: "\(.*\)"$/\1/p' "$kit")"
 lint="$(sed -n 's/^golangci-lint: \(.*\)$/\1/p' "$kit")"
 
 rows | awk -F "$tab" '$1 == "go" { print $2 }' | sort -u | grep -q "^go$go_release\.[0-9][0-9]*$" ||
-	fail "tools.tsv does not pin a Go $go_release release, which kits/go/decisions.yaml targets"
+	fail "tools.tsv does not pin a Go $go_release release, which go/decisions.yaml targets"
 [ "$(rows | awk -F "$tab" '$1 == "golangci-lint" { print $2 }' | sort -u)" = "$lint" ] ||
-	fail "tools.tsv does not pin golangci-lint $lint, which kits/go/decisions.yaml pins"
+	fail "tools.tsv does not pin golangci-lint $lint, which go/decisions.yaml pins"
 
 # The root workspace pins the same Node.js (.node-version) and pnpm (package.json packageManager).
 want_node="v$(tr -d '[:space:]' <"$here/../.node-version")"

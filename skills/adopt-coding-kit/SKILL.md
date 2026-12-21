@@ -54,7 +54,7 @@ Choose either the composable npm package (recommended for full stacks and monore
 When a repository already has its own linter config and only wants specific custom rules:
 
 1. Prefer registering `"coding-kit/plugin"` directly in `jsPlugins` and enabling individual `coding-kit/<rule>` entries (including any rule in `OPT_IN_KIT_RULES`).
-2. If you vendor rules into a local directory (for example `tools/oxlint-rules/`), copy both the chosen files from `packages/coding-kit/src/plugin/rules/` and the shared `packages/coding-kit/src/plugin/ast.ts` helper, and add a positive + negative fixture test for each vendored rule.
+2. If you vendor rules into a local directory (for example `tools/oxlint-rules/`), copy both the chosen files from `typescript/coding-kit/src/plugin/rules/` and the shared `typescript/coding-kit/src/plugin/ast.ts` helper, and add a positive + negative fixture test for each vendored rule.
 
 ### Incremental rollout in legacy TypeScript repos
 
@@ -63,9 +63,9 @@ When a repository already has its own linter config and only wants specific cust
 
 ## 2. Go repositories
 
-1. Copy the matching profile from `kits/go/profiles/` (`service.golangci.yml`, `library.golangci.yml`, or `cli.golangci.yml`) to `.golangci.yml` beside `go.mod`.
+1. Copy the matching profile from `go/profiles/` (`service.golangci.yml`, `library.golangci.yml`, or `cli.golangci.yml`) to `.golangci.yml` beside `go.mod`.
    - For existing repos, set `issues.new-from-rev: <40-char-commit-sha>` so only newly touched lines fail while old debt is burned down.
-   - Swap `depguard` entries only for documented infrastructure choices in `kits/go/STACK.md`.
+   - Swap `depguard` entries only for documented infrastructure choices in `go/STACK.md`.
 
 2. Pin `kit-vet` and `deadcode` as Go tools in `go.mod` using explicit versions or commits:
 
@@ -76,11 +76,11 @@ When a repository already has its own linter config and only wants specific cust
 
    Run with `go tool kit-vet ./...` (prefix `CODING_KIT_ROLE=cli` for CLI modules).
 
-3. Copy `kits/go/templates/Makefile` to the module root (`make verify`, `make full`, `make fix`) and adjust `ROLE` and `INTEGRATION_TAGS`.
+3. Copy `go/templates/Makefile` to the module root (`make verify`, `make full`, `make fix`) and adjust `ROLE` and `INTEGRATION_TAGS`.
 
 4. Copy optional structural templates where applicable:
-   - `kits/go/templates/routes/` to fail tests on unreviewed HTTP route drift.
-   - `kits/go/templates/architecture/architecture_test.go.tmpl` to enforce package layout and slice boundaries via plain `go test ./...`.
+   - `go/templates/routes/` to fail tests on unreviewed HTTP route drift.
+   - `go/templates/architecture/architecture_test.go.tmpl` to enforce package layout and slice boundaries via plain `go test ./...`.
 
 ## 3. Verification script, hooks, and pinned CLI tools
 

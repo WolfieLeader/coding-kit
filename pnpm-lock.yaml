@@ -192,7 +192,7 @@ importers:
         specifier: 0.0.22
         version: 0.0.22
 
-  packages/coding-kit:
+  typescript/coding-kit:
     devDependencies:
       '@arethetypeswrong/cli':
         specifier: 0.18.6
