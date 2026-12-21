@@ -4,6 +4,7 @@
 #   make verify  — fast offline checks (default)
 #   make full    — verify + shuffle tests, benchmarks (1x), integration, deadcode, go fix, govulncheck, docker
 #   make fix     — safe mechanical fixes (golangci-lint --fix, go fix, go mod tidy)
+#   make fuzz    — run each fuzz target for FUZZ_TIME to find new failing inputs
 #   make clean   — clear the Go test cache
 
 JOBS                ?= $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
@@ -11,12 +12,13 @@ ROLE                ?= service
 INTEGRATION_TAGS    ?= integration
 TEST_TIMEOUT        ?= 2m
 INTEGRATION_TIMEOUT ?= 5m
+FUZZ_TIME           ?= 60s
 
 MAKEFLAGS += -j$(JOBS) -k --no-print-directory
 
 .DEFAULT_GOAL := verify
 
-.PHONY: all verify full fix clean prepare
+.PHONY: all verify full fix fuzz clean prepare
 .PHONY: lint coding-kit tagged-tests test tidy gitleaks actionlint zizmor
 .PHONY: test-shuffle bench integration deadcode go-fix govulncheck docker
 
@@ -37,6 +39,15 @@ fix:
 
 clean:
 	go clean -testcache
+
+# go test already replays each target's seeds and testdata/fuzz; this searches
+# for new failing inputs, one target at a time, as go test -fuzz requires.
+fuzz: prepare
+	@for pkg in $$(go list ./...); do \
+		for target in $$(go test -list='^Fuzz' $$pkg | grep '^Fuzz'); do \
+			go test -run='^$$' -fuzz="^$${target}\$$" -fuzztime=$(FUZZ_TIME) $$pkg || exit 1; \
+		done; \
+	done
 
 lint: prepare
 	golangci-lint run ./...

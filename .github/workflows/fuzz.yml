@@ -1,0 +1,57 @@
+name: Fuzz
+
+# Every go test already replays each Go fuzz target's seeds and its saved
+# testdata/fuzz inputs. This searches for new failing inputs once a week, and
+# uploads any it finds for a maintainer to commit as a regression test.
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: Fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore pinned tools cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kits/repo/tools/tools.tsv') }}
+      - name: Install pinned tools
+        run: |
+          PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Fuzz each target for 90 seconds
+        run: |
+          status=0
+          for dir in $(git grep -l '^func Fuzz' -- '*_test.go' | xargs -n1 dirname | sort -u); do
+            for target in $(cd "$dir" && go test -list '^Fuzz' . | grep '^Fuzz'); do
+              (cd "$dir" && go test -run '^$' -fuzz "^${target}\$" -fuzztime 90s .) || status=1
+            done
+          done
+          exit "$status"
+      - name: Collect new failing inputs
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/fuzz"
+          git ls-files -z --others --exclude-standard -- '*/testdata/fuzz/*' | xargs -0 -r cp --parents -t "$RUNNER_TEMP/fuzz"
+      - name: Upload new failing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failures
+          path: ${{ runner.temp }}/fuzz
+          if-no-files-found: ignore

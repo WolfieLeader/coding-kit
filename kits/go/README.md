@@ -61,6 +61,7 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
    - `make verify` — fast offline checks in parallel after warming the Go cache (`golangci-lint`, the Go analyzers, build-tagged test compilation, `go test -race`, `go mod tidy -diff`, `gitleaks`, `actionlint`, `zizmor`).
    - `make full` — everything in `verify` plus `-shuffle=on`, 1x benchmarks, integration tests, `deadcode`, `go fix -diff`, `govulncheck`, and `hadolint`.
    - `make fix` — safe mechanical fixes (`golangci-lint run --fix`, `go fix ./...`, `go mod tidy`).
+   - `make fuzz` — run each `Fuzz*` target for `FUZZ_TIME` (60s) to find new failing inputs; plain `go test` already replays the seeds and `testdata/fuzz/`.
 
 4. **Copy structural templates** where they fit:
    - `templates/routes/` — copy `routes.go` and `routes_test.go` into your HTTP server package to fail tests whenever a route is added or removed without updating the reviewed list.
