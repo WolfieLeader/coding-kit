@@ -27,6 +27,8 @@
 #   BASE_REF            Git ref for immutability check (default: origin/main)
 #   SKIP_HISTORY_CHECK  Set to 1 to skip the git immutability check
 set -eu
+# A cd through CDPATH prints the folder it enters, into whatever reads cd's output.
+unset CDPATH
 
 PG_VERSION="${PG_VERSION:-18.0}"
 SQUAWK_REPORTER="${SQUAWK_REPORTER:-tty}"
@@ -308,6 +310,13 @@ order() {
 	}'
 }
 
+# sql_blobs prints the .sql files a tree holds under a folder, given by its
+# path from the root, with their blob hashes.
+sql_blobs() {
+	git -c core.quotePath=false ls-tree -r --full-tree "$1" -- "${2:-.}" >"$work/tree" || return 1
+	awk -F '\t' '$1 ~ / blob / && $2 ~ /\.sql$/ { split($1, meta, " "); print $2 "\t" meta[3] }' "$work/tree"
+}
+
 check_history() {
 	if [ "${SKIP_HISTORY_CHECK:-0}" = "1" ]; then
 		return 0
@@ -330,15 +339,20 @@ check_history() {
 	fi
 	top=$(git rev-parse --show-toplevel)
 
-	# The current migrations and the merged ones, by their path from the root.
+	# The current migrations, and the merged ones at the merge base and on
+	# BASE_REF, by their path from the root.
 	while IFS= read -r file; do
 		repo_path "$file"
 	done <"$all_files" | sort -u >"$work/current"
 	: >"$work/merged"
+	: >"$work/latest"
 	for dir in "$@"; do
-		prefix=$(cd "$dir" && git rev-parse --show-prefix)
-		git -c core.quotePath=false ls-tree -r --full-tree "$merge_base" -- "$prefix" |
-			awk -F '\t' '$1 ~ / blob / && $2 ~ /\.sql$/ { split($1, meta, " "); print $2 "\t" meta[3] }' >>"$work/merged"
+		if ! prefix=$(cd "$dir" && git rev-parse --show-prefix 2>/dev/null); then
+			echo "error: $dir is outside the repository" >&2
+			return 1
+		fi
+		sql_blobs "$merge_base" "$prefix" >>"$work/merged" || return 1
+		sql_blobs "$BASE_REF" "$prefix" >>"$work/latest" || return 1
 	done
 	sort -u "$work/merged" -o "$work/merged"
 
@@ -352,12 +366,12 @@ check_history() {
 		fi
 	done <"$work/merged"
 
-	# A new migration must come after every merged one in its folder: goose
-	# refuses one older than the database's newest (up.go), and Drizzle's
-	# migrator runs it after the newer ones, an order a fresh database never
-	# sees (migrator.utils.js, getMigrationsToRun).
-	cut -f1 "$work/merged" | order >"$work/merged_order"
-	cut -f1 "$work/merged" | sort | comm -13 - "$work/current" | order |
+	# A new migration must come after every merged one in its folder, on
+	# BASE_REF too: goose refuses one older than the database's newest
+	# (up.go), and Drizzle's migrator runs it after the newer ones, an order a
+	# fresh database never sees (migrator.utils.js, getMigrationsToRun).
+	cut -f1 "$work/merged" "$work/latest" | order >"$work/merged_order"
+	cut -f1 "$work/merged" "$work/latest" | sort -u | comm -13 - "$work/current" | order |
 		awk -F '\t' -v base="$BASE_REF" 'NR == FNR { if (!($1 in last) || $2 > last[$1]) { last[$1] = $2; name[$1] = $3 } next }
 			($1 in last) && $2 <= last[$1] {
 				printf "%s: sorts before or equal to %s, the latest migration on %s; give it a newer version\n", $3, name[$1], base

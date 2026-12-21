@@ -287,6 +287,7 @@ func TestMigrationHistory(t *testing.T) {
 		cwd    string
 		arg    string
 		base   string
+		env    string
 		want   string // a line of the output when the script fails, "" when it passes
 	}{
 		{name: "unchanged"},
@@ -299,6 +300,11 @@ func TestMigrationHistory(t *testing.T) {
 		{name: "absolute folder", arg: "/svc/migrations"},
 		{name: "linked folder", change: link("svc/linked", "migrations", "svc/migrations/10_v.sql", "-- +goose Up\nVACUUM b;\n"), arg: "svc/linked", want: "this statement cannot run in a transaction"},
 		{name: "no migrations", change: mkdir("svc/empty"), arg: "svc/empty", want: "no .sql files under svc/empty"},
+		{name: "edited, the repository root as the folder", change: write("svc/migrations/9_b.sql", fmt.Sprintf(table, "edited")), arg: ".", want: "svc/migrations/9_b.sql: modified"},
+		{name: "edited, with CDPATH set", change: write("svc/migrations/9_b.sql", fmt.Sprintf(table, "edited")), env: "CDPATH=.:/nonexistent", want: "svc/migrations/9_b.sql: modified"},
+		{name: "older than a migration main merged since", change: mainMovesOn("svc/migrations/20_m.sql", "svc/migrations/10_c.sql", fmt.Sprintf(table, "m")), want: "svc/migrations/10_c.sql: sorts before or equal to svc/migrations/20_m.sql"},
+		{name: "the migration main merged since, on the branch too", change: mainMovesOn("svc/migrations/20_m.sql", "svc/migrations/20_m.sql", fmt.Sprintf(table, "m"))},
+		{name: "linked folder outside the repository", change: outside("svc/out", "1_x.sql", fmt.Sprintf(table, "x")), arg: "svc/out", want: "svc/out is outside the repository"},
 	} {
 		root := historyRepo(t, fmt.Sprintf(table, "a"), fmt.Sprintf(table, "b"))
 		if tt.change != nil {
@@ -313,6 +319,9 @@ func TestMigrationHistory(t *testing.T) {
 		cmd := exec.CommandContext(t.Context(), "sh", script, arg)
 		cmd.Dir = filepath.Join(root, tt.cwd)
 		cmd.Env = append(os.Environ(), "BASE_REF="+cmp.Or(tt.base, "origin/main"), "SQUAWK_REPORTER=gcc")
+		if tt.env != "" {
+			cmd.Env = append(cmd.Env, tt.env)
+		}
 		out, err := cmd.CombinedOutput()
 
 		if (err != nil) != (tt.want != "") || !strings.Contains(string(out), tt.want) {
@@ -386,6 +395,36 @@ func mkdir(name string) func(*testing.T, string) {
 		t.Helper()
 
 		if err := os.MkdirAll(filepath.Join(root, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// mainMovesOn merges merged into origin/main after the branch point, and adds
+// file, a new migration, to the branch.
+func mainMovesOn(merged, file, content string) func(*testing.T, string) {
+	return func(t *testing.T, root string) {
+		t.Helper()
+
+		write(merged, content)(t, root)
+		git(t, root, "add", ".")
+		git(t, root, "commit", "-q", "-m", "main")
+		git(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+		git(t, root, "reset", "-q", "--hard", "HEAD~1")
+		write(file, content)(t, root)
+	}
+}
+
+// outside makes name a symbolic link to a folder outside the repository that
+// holds file.
+func outside(name, file, content string) func(*testing.T, string) {
+	return func(t *testing.T, root string) {
+		t.Helper()
+
+		dir := t.TempDir()
+		write(file, content)(t, dir)
+
+		if err := os.Symlink(dir, filepath.Join(root, name)); err != nil {
 			t.Fatal(err)
 		}
 	}
