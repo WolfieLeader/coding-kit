@@ -236,6 +236,11 @@ tsTester.run("no-dynamic-regexp", getRule("no-dynamic-regexp"), {
     "export const j = pipe(value, Effect.match({ onFailure: () => 0, onSuccess: (n) => n }));",
     "export const k = (q: string) => fuse.search(q);",
     'export const l = (q: string) => s.match(q, "extra");',
+    // Only a provably string receiver compiles its argument: caches, routers and search indexes take plain strings.
+    "export const m = (url: string, id: string) => [caches.match(url), caches.match(`/api/${id}`)];",
+    "export const n = (id: string) => router.match(`/items/${id}`);",
+    "export const o = (q: string) => fuse.search(`${q} tag`);",
+    "export const p = (s: unknown, q: string) => s.match(q);",
   ],
   invalid: [
     {
@@ -253,6 +258,18 @@ tsTester.run("no-dynamic-regexp", getRule("no-dynamic-regexp"), {
     {
       code: 'export const f = (s: string, q: unknown) => { const p = "^" + q; return s.match(p); };',
       errors: [{ messageId: "dynamicStringPattern", data: { method: "match" } }],
+    },
+    {
+      code: 'export const f = (q: string) => ["a-b".match(q), `${q}`.search(q)];',
+      errors: [{ messageId: "dynamicStringPattern" }, { messageId: "dynamicStringPattern" }],
+    },
+    {
+      code: "export const f = (x: number, q: string) => [String(x).match(`^${q}`), x.toString().matchAll(q)];",
+      errors: [{ messageId: "dynamicStringPattern" }, { messageId: "dynamicStringPattern" }],
+    },
+    {
+      code: "export const f = (s: string, q: string) => [s.search(q), s.trim().toLowerCase().match(q)];",
+      errors: [{ messageId: "dynamicStringPattern" }, { messageId: "dynamicStringPattern" }],
     },
     {
       code: "const re = new RegExp(userInput);",

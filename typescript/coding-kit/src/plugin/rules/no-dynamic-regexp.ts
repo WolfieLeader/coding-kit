@@ -78,6 +78,40 @@ function isDeclaredString(node: AstNode, context: RuleContext): boolean {
   return false;
 }
 
+/** Methods that exist only on strings and return a string, so their result is a string. */
+const STRING_RESULT_METHODS: ReadonlySet<string> = new Set([
+  "toString",
+  "trim",
+  "trimStart",
+  "trimEnd",
+  "toLowerCase",
+  "toUpperCase",
+  "toLocaleLowerCase",
+  "toLocaleUpperCase",
+  "normalize",
+  "padStart",
+  "padEnd",
+  "repeat",
+  "replaceAll",
+  "substring",
+]);
+
+/**
+ * True when an expression is provably a string: a string or template literal, a `: string` binding, `String(x)`,
+ * or a string method's result. Caches, routers and search indexes have `match` or `search` methods too.
+ */
+function isStringValued(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const target = unwrapExpression(node);
+  if (target === undefined) return false;
+  if (target.type === "TemplateLiteral" || (target.type === "Literal" && typeof target.value === "string")) return true;
+  if (target.type === "Identifier") return isDeclaredString(target, context);
+  if (target.type !== "CallExpression") return false;
+  const callee = unwrapExpression(target.callee);
+  if (isGlobalOrBareIdentifier(callee, "String")) return true;
+  const method = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : undefined;
+  return method !== undefined && STRING_RESULT_METHODS.has(method);
+}
+
 export const noDynamicRegexp: RuleModule = {
   meta: {
     type: "problem",
@@ -102,8 +136,8 @@ export const noDynamicRegexp: RuleModule = {
       const method = getMemberPropertyName(callee);
       const arg = node.arguments[0];
       if (method === undefined || !STRING_PATTERN_METHODS.has(method) || arg === undefined) return;
-      // Search libraries (`fuse.search(query)`) take a plain string, so `.search` counts only strings built here.
-      if (isBuiltFromInput(arg, staticConsts, context) || (method !== "search" && isDeclaredString(arg, context))) {
+      if (!isStringValued(callee.object, context)) return;
+      if (isBuiltFromInput(arg, staticConsts, context) || isDeclaredString(arg, context)) {
         context.report({ node, messageId: "dynamicStringPattern", data: { method } });
       }
     };

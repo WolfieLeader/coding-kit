@@ -235,7 +235,7 @@ const plugin = effectPluginConfig(stack);
 | --- | --- | --- |
 | `coding-kit/no-local-date-string` | Always | Refuse timezone-less date-time literals and ambiguous `Date` parsing |
 | `coding-kit/no-plain-secret-compare` | Always | Require `crypto.timingSafeEqual` for secret, token, and signature comparisons |
-| `coding-kit/no-dynamic-regexp` | Prod only | Refuse runtime-constructed `new RegExp(dynamic)`, and `match`, `matchAll` or `search` with a string built from input, while allowing `RegExp.escape()` and static consts |
+| `coding-kit/no-dynamic-regexp` | Prod only | Refuse runtime-constructed `new RegExp(dynamic)`, and `match`, `matchAll` or `search` on a string with a string from input, while allowing `RegExp.escape()` and static consts |
 | `coding-kit/safe-redirect` | Always | Refuse unvalidated dynamic redirect targets, `Astro.redirect` and `context.redirect` included |
 | `coding-kit/require-catch-binding` | Always | Refuse empty or silently swallowed `catch` blocks |
 | `coding-kit/no-junk-drawer-folders` | Always | Refuse imports from vague `/utils`, `/helpers`, `/common`, `/misc` folders |
