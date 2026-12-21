@@ -225,44 +225,69 @@ func TestBuildKitSetting(t *testing.T) {
 	}
 }
 
+// dockerCases are Dockerfiles that pull nothing, for step 2 of the quick start
+// with the running Docker. They prove what the in-process run cannot:
+// CopyIgnoredFile needs the build context's .dockerignore, and Docker fails on
+// a blank base name with InvalidDefaultArgInFrom skipped.
+var dockerCases = []struct {
+	name    string
+	files   map[string]string
+	setting bool // pass the README's BUILDKIT_DOCKERFILE_CHECK
+	want    []string
+	err     string
+}{
+	{"no setting", map[string]string{"Dockerfile": "FROM scratch AS Build\nENV MODE production\n"}, false, []string{"LegacyKeyValueFormat", "StageNameCasing"}, ""},
+	{"setting skips the off check", map[string]string{"Dockerfile": "FROM scratch AS Build\nENV MODE production\n"}, true, []string{"LegacyKeyValueFormat"}, ""},
+	{"wildcard copy of ignored files", map[string]string{"Dockerfile": "FROM scratch\nCOPY *.env /app/\n", ".dockerignore": "*.env\n", "a.env": ""}, true, []string{"CopyIgnoredFile"}, ""},
+	{"misspelled variable", map[string]string{"Dockerfile": "FROM scratch\nENV PATH=/app/bin:$PATHH\n"}, true, []string{"UndefinedVar"}, ""},
+	{"blank base name", map[string]string{"Dockerfile": "ARG IMAGE\nFROM ${IMAGE}\n"}, true, nil, "base name (${IMAGE}) should not be blank"},
+}
+
 // TestBuildKitSettingInDocker runs the quick start's docker buildx build
-// --check, with its output in JSON, over a Dockerfile that breaks a check
-// that is on and one that is off: with the README's setting, Docker reports
-// the first alone. It needs a running Docker daemon, and pulls nothing.
+// --check, with its output in JSON, over dockerCases. It needs a running
+// Docker daemon.
 func TestBuildKitSettingInDocker(t *testing.T) {
 	t.Parallel()
 
-	for _, tt := range []struct {
-		args []string
-		want []string
-	}{
-		{nil, []string{"LegacyKeyValueFormat", "StageNameCasing"}},
-		{[]string{"--build-arg", "BUILDKIT_DOCKERFILE_CHECK=" + buildKitSetting(t)}, []string{"LegacyKeyValueFormat"}},
-	} {
-		dir := t.TempDir()
-		write(t, dir, map[string]string{"Dockerfile": "FROM scratch AS Build\nENV MODE production\n", ".dockerignore": "*\n"})
+	setting := []string{"--build-arg", "BUILDKIT_DOCKERFILE_CHECK=" + buildKitSetting(t)}
 
-		// 1: a check reported something.
-		stdout, _ := run(t, dir, 1, "docker", append(append([]string{"buildx", "build", "--call", "check,format=json"}, tt.args...), ".")...)
+	for _, tt := range dockerCases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		var out struct {
-			Warnings []struct {
-				RuleName string `json:"ruleName"`
-			} `json:"warnings"`
-		}
-		if err := json.Unmarshal([]byte(stdout), &out); err != nil {
-			t.Fatalf("read docker buildx's check: %v\n%s", err, stdout)
-		}
+			dir := t.TempDir()
+			write(t, dir, tt.files)
 
-		var got []string
-		for _, w := range out.Warnings {
-			got = append(got, w.RuleName)
-		}
+			args := []string{"buildx", "build", "--call", "check,format=json"}
+			if tt.setting {
+				args = append(args, setting...)
+			}
 
-		slices.Sort(got)
+			// 1: a check reported something, or the build failed.
+			stdout, _ := run(t, dir, 1, "docker", append(args, ".")...)
 
-		if !slices.Equal(got, tt.want) {
-			t.Errorf("docker buildx build --check %v: reported %v, want %v", tt.args, got, tt.want)
-		}
+			var out struct {
+				Warnings []struct {
+					RuleName string `json:"ruleName"`
+				} `json:"warnings"`
+				BuildError struct {
+					Message string `json:"message"`
+				} `json:"buildError"`
+			}
+			if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+				t.Fatalf("read docker buildx's check: %v\n%s", err, stdout)
+			}
+
+			var got []string
+			for _, w := range out.Warnings {
+				got = append(got, w.RuleName)
+			}
+
+			slices.Sort(got)
+
+			if !slices.Equal(got, tt.want) || out.BuildError.Message != tt.err {
+				t.Errorf("reported %v and error %q, want %v and %q", got, out.BuildError.Message, tt.want, tt.err)
+			}
+		})
 	}
 }

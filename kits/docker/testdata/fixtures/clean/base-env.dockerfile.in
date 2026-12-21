@@ -1,4 +1,4 @@
-# The golang image sets GOPATH, which BuildKit cannot see with no network: UndefinedVar is off.
+# RUN's shell expands $GOPATH, which the golang image sets, and UndefinedVar leaves a shell-form RUN to the shell.
 FROM golang:1.27.5-trixie@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef AS build
 WORKDIR /src
 RUN go env -w GOFLAGS=-mod=mod && ls "$GOPATH"

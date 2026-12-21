@@ -2,10 +2,8 @@
 #
 # BuildKit checks a Dockerfile while it turns it into a build. A project runs the checks with
 # `docker buildx build --check` and the BUILDKIT_DOCKERFILE_CHECK setting of the README's quick
-# start, which skips the checks that are off. The tests run v0.35.2's conversion in their own
-# process, with no Docker daemon and no network: an image it would pull reads as an empty one, and
-# the reasons below that say a check never reports are about that run. A check is decided like a
-# hadolint rule (hadolint.yaml), and where the two report the same construct one owns it.
+# start, which skips the checks that are off. A check is decided like a hadolint rule
+# (hadolint.yaml), and where the two report the same construct one owns it.
 #
 #   rule    the check's name. testdata/rules/buildkit.txt lists the checks v0.35.2 has.
 #   state   on or off.
@@ -19,8 +17,8 @@ rules:
     state: off
     why: "Instruction case is layout: Docker reads FROM and from alike."
   - rule: CopyIgnoredFile
-    state: off
-    why: "It reads the build context's .dockerignore through a build client, which a check with no daemon does not have, so it never reports."
+    state: on
+    why: "A COPY or ADD source that .dockerignore excludes is not in the build context, so the build fails on a named file or, with a wildcard, copies nothing and passes."
   - rule: DuplicateStageName
     state: off
     why: "hadolint DL3024 owns it."
@@ -38,7 +36,7 @@ rules:
     why: "FROM --platform with a constant builds that platform whatever the build asks for, and it passes a stage whose name names the platform, where that is the intent."
   - rule: InvalidBaseImagePlatform
     state: off
-    why: "It compares the platform of the pulled base image with the build's, and a check with no network pulls no image, so it never reports."
+    why: "It reports only a base image pulled from a registry whose platform differs from the build's, and no test here can pull one, so the kit cannot hold a fixture to it."
   - rule: InvalidDefaultArgInFrom
     state: off
     why: "BuildKit owns it as an error: it builds with the defaults, then fails on the blank or invalid base name this check reports, and docker buildx build --check fails with it."
@@ -76,8 +74,8 @@ rules:
     state: on
     why: "A FROM that names an ARG declared nowhere before it expands to an empty string, and the build pulls the wrong image or fails."
   - rule: UndefinedVar
-    state: off
-    why: "With no base image to read, it reports every variable the base image sets, such as GOPATH in golang images: a check with no network reports these on correct Dockerfiles (testdata/fixtures/clean/base-env.dockerfile.in)."
+    state: on
+    why: "A variable set nowhere, in the Dockerfile or its base image, expands to an empty string, so a typo such as $PATHH builds and leaves the setting wrong."
   - rule: WorkdirRelativePath
     state: on
     why: "A relative WORKDIR with no absolute one before it in the build resolves against the base image's WORKDIR, which changes when the base does."

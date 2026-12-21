@@ -337,7 +337,8 @@ func rules(found []finding) []string {
 }
 
 // TestFlagged: each flagged fixture breaks exactly the rules its comment
-// names, and every rule that is on is broken by one of them.
+// names, and every rule that is on is broken by one of them or by a
+// dockerCases Dockerfile that Docker checks with the README's setting.
 func TestFlagged(t *testing.T) {
 	t.Parallel()
 
@@ -356,6 +357,14 @@ func TestFlagged(t *testing.T) {
 				t.Errorf("got %v, want %v\n%v", rules(got), f.flags, got)
 			}
 		})
+	}
+
+	for _, c := range dockerCases {
+		if c.setting {
+			for _, r := range c.want {
+				covered[r] = true
+			}
+		}
 	}
 
 	for _, rules := range [][]Rule{k.Rules, k.Checks, k.Own} {

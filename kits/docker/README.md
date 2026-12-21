@@ -13,7 +13,7 @@ Copy [.hadolint.yaml](.hadolint.yaml) to the top of your repository and [scripts
 hadolint --config .hadolint.yaml Dockerfile
 
 # 2. BuildKit's checks, less those the kit turns off, without running a build step
-docker buildx build --check --build-arg BUILDKIT_DOCKERFILE_CHECK=skip=ConsistentInstructionCasing,CopyIgnoredFile,DuplicateStageName,ExposeProtoCasing,FromAsCasing,InvalidBaseImagePlatform,InvalidDefaultArgInFrom,InvalidDefinitionDescription,JSONArgsRecommended,MaintainerDeprecated,MultipleInstructionsDisallowed,RedundantTargetPlatform,ReservedStageName,StageNameCasing,UndefinedVar .
+docker buildx build --check --build-arg BUILDKIT_DOCKERFILE_CHECK=skip=ConsistentInstructionCasing,DuplicateStageName,ExposeProtoCasing,FromAsCasing,InvalidBaseImagePlatform,InvalidDefaultArgInFrom,InvalidDefinitionDescription,JSONArgsRecommended,MaintainerDeprecated,MultipleInstructionsDisallowed,RedundantTargetPlatform,ReservedStageName,StageNameCasing .
 
 # 3. The kit's own checks (Node 26+; Compose files through docker compose config)
 node scripts/check-docker.ts Dockerfile compose.yaml
@@ -88,4 +88,4 @@ The facts behind each refusal are in [atlases/docker/tools.md](../../atlases/doc
 
 ## Upgrades
 
-`sh kits/docker/rules.sh` writes the rules `hadolint`, ShellCheck, and BuildKit ship at the pinned releases into [testdata/rules](testdata/rules). `go test ./kits/docker/...` fails when a rule has no decision or a decision names a removed rule. It runs hadolint with `.hadolint.yaml`, BuildKit v0.35.2's checks with the quick start's setting (offline, in the test process), and the script over every fixture in [testdata/fixtures](testdata/fixtures) and the templates, and it runs step 2 once with the running Docker over a `FROM scratch` Dockerfile. The tests need hadolint, Node 26+, and `docker` with Compose and a running daemon.
+`sh kits/docker/rules.sh` writes the rules `hadolint`, ShellCheck, and BuildKit ship at the pinned releases into [testdata/rules](testdata/rules). `go test ./kits/docker/...` fails when a rule has no decision or a decision names a removed rule. It runs hadolint with `.hadolint.yaml`, BuildKit v0.35.2's checks with the quick start's setting (offline, in the test process), and the script over every fixture in [testdata/fixtures](testdata/fixtures) and the templates, and it runs step 2 with the running Docker over Dockerfiles that pull nothing, which hold the setting and `CopyIgnoredFile`, a check that needs the build context. The tests need hadolint, Node 26+, and `docker` with Compose and a running daemon.

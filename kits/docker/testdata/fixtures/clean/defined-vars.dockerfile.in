@@ -1,0 +1,8 @@
+# UndefinedVar passes a variable that an ENV of a parent stage, an ARG, or BuildKit's default PATH sets.
+FROM registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef AS base
+ENV APP_HOME=/app
+FROM base
+ARG VERSION=1.0
+ENV PATH=$APP_HOME/bin:$PATH APP_VERSION=$VERSION
+WORKDIR $APP_HOME
+USER 65532:65532
