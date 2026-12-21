@@ -1,4 +1,5 @@
-# Every rule of tflint-ruleset-terraform, the ruleset built into TFLint, decided.
+# Every rule of tflint-ruleset-terraform, the ruleset built into TFLint, decided. tflint/terraform.hcl
+# applies them, and every project starts its .tflint.hcl from that file.
 #
 # A rule is on when what it reports is a bug, a leak, unfinished work, or a break of something the
 # kit relies on, and the fix its message names is right in nearly every case it fires on. The
@@ -7,8 +8,6 @@
 #
 #   state    on or off.
 #   why      one sentence of fact.
-#   layers   where an on rule runs: every directory (the default) or `module`, a directory with
-#            no backend block (a module others call).
 #   rules    the rules, by the names the ruleset gives them. A rule is in exactly one group.
 #
 # The tests ask the pinned TFLint for its rule names (testdata/rules/terraform.txt, refreshed by
@@ -49,8 +48,7 @@ groups:
     why: "A variable, local or data source nobody reads is leftover work, and an unused data source still calls the provider's API on every plan."
     rules: [terraform_unused_declarations]
   - state: on
-    layers: [module]
-    why: "A module's variables and outputs are its interface, and the registry and terraform-docs (run by 116 of 150 surveyed repositories) render their descriptions as its reference."
+    why: "A module's variables and outputs are its interface, and the registry and terraform-docs (run by 116 of 150 surveyed repositories) render their descriptions as its reference; a TFLint rule block names no directory (tflint/config.go:116-121 at v0.66.0), so root modules describe theirs too."
     rules: [terraform_documented_outputs, terraform_documented_variables]
   - state: off
     why: "Whether a comment starts with # or // is layout; no bug follows from it, and terraform fmt does not own it either."

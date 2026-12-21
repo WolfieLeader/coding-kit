@@ -1,36 +1,50 @@
 # Terraform kit
 
-Decided rules and standalone checks for Terraform and OpenTofu code: modules, providers, and root modules holding state. Targets OpenTofu `1.13.11` or Terraform `1.17.3`, `tflint` `0.66.0`, and its AWS, Azure, and Google rulesets, and nothing older.
+Decided rules, a copyable TFLint config, and a standalone check script for Terraform and OpenTofu code: modules, providers, and root modules holding state. Targets OpenTofu `1.13.11` or Terraform `1.17.3`, `tflint` `0.66.0`, and its AWS, Azure, and Google rulesets, and nothing older.
 
 **The one rule:** everything that runs at apply is pinned and reviewed in code. Providers live in a committed `.terraform.lock.hcl`, modules at an exact version or commit SHA, and state in a backend that locks.
 
 | File | What it is |
 | --- | --- |
-| [`decisions.yaml`](decisions.yaml) | Engine pins, `tflint` pin, target lockfile platforms, and kit checks, each with a reason. |
+| [`decisions.yaml`](decisions.yaml) | Engine pins, `tflint` pin, target lockfile platforms, and the checks of `check-terraform.ts`, each with a reason. |
 | [`rules/`](rules) | Every rule of each `tflint` ruleset, decided on or off with a reason: `terraform` (20), `aws` (1,584), `google` (393), `azurerm` (188). |
+| [`tflint/`](tflint) | Copyable TFLint config applying [`rules/`](rules): `terraform.hcl` for every project, plus `aws.hcl`, `google.hcl`, `azurerm.hcl` per cloud ruleset. |
+| [`scripts/check-terraform.ts`](scripts/check-terraform.ts) | Dependency-free Node 26 TypeScript script running the kit's 8 structural checks below. Each finding prints as `file:line: check: message`. |
 | [`testdata/rules/`](testdata/rules) | Rule names reported by each pinned binary. [`refresh-rules.sh`](refresh-rules.sh) regenerates them; tests fail on any undecided or removed rule. |
-| [`testdata/fixtures/`](testdata/fixtures) | Flagged project (`want.txt` lists every expected finding) and clean project verified by `go test ./kits/terraform/...`. |
+| [`testdata/fixtures/`](testdata/fixtures) | Flagged project (`want.txt` lists every expected finding) and clean project. `go test ./kits/terraform/...` runs `check-terraform.ts` and TFLint with [`tflint/`](tflint) over each, as the quick start does. |
 
 ## Quick start
 
-Pick one engine (`tofu` recommended for new projects — MPL-2.0, multi-platform lockfile hashes, native state/plan encryption; or `terraform`) and run formatting, linting, and validation directly:
+Pick one engine (`tofu` recommended for new projects — MPL-2.0, multi-platform lockfile hashes, native state/plan encryption; or `terraform`). Write `.tflint.hcl` from [`tflint/terraform.hcl`](tflint/terraform.hcl) and the file of each cloud ruleset you use, and copy [`scripts/check-terraform.ts`](scripts/check-terraform.ts) into your repository:
+
+```sh
+cat terraform.hcl aws.hcl > .tflint.hcl
+```
+
+Then run, in CI and locally, from the repository's root:
 
 ```sh
 # 1. Check formatting across tracked HCL files
 tofu fmt -check -recursive -diff
 # (or: terraform fmt -check -recursive -diff)
 
-# 2. Initialize providers offline from the committed lock file (never modifies .terraform.lock.hcl)
+# 2. Kit checks: lock files, state locking, pins, secrets, state in git, suppressions (Node 26+)
+node scripts/check-terraform.ts --engine=tofu
+
+# 3. In each root module: init offline from the committed lock file (never modifies it)
 tofu -chdir=live/prod init -backend=false -input=false -lockfile=readonly
 
-# 3. Validate root modules offline
+# 4. Validate it offline
 tofu -chdir=live/prod validate
 
-# 4. Run TFLint in every directory containing Terraform configuration
-tflint --recursive --config .tflint.hcl
+# 5. Install the pinned rulesets, then run TFLint in every directory
+tflint --init --config "$PWD/.tflint.hcl"
+tflint --recursive --config "$PWD/.tflint.hcl"
 ```
 
-To generate a `.tflint.hcl` matching every enabled rule in [`rules/`](rules) (with `disabled_by_default = true` and `ignorable = false` on every enabled rule so inline `# tflint-ignore` comments cannot silence checks), inspect `(*Kit).Config(...)` in [kit.go](kit.go).
+`--recursive` reads a relative `--config` in each directory it enters, so pass an absolute path ([working-directory.md](https://github.com/terraform-linters/tflint/blob/v0.66.0/docs/user-guide/working-directory.md)). `tflint --init` downloads each ruleset at the `version` its `plugin` block pins; a ruleset binary installed by [`tools/`](../../tools) works too, at `~/.tflint.d/plugins/<source>/<version>/tflint-ruleset-<name>` or under `TFLINT_PLUGIN_DIR` ([plugin/discovery.go:94-100](https://github.com/terraform-linters/tflint/blob/v0.66.0/plugin/discovery.go#L94-L100)).
+
+Every rule in [`tflint/`](tflint) is on with `ignorable = false`, and every other rule is off (`disabled_by_default = true`), so no inline `# tflint-ignore` comment silences a check. To turn a rule off, set `enabled = false` in your `.tflint.hcl` and say why beside it; to turn a kit check off, remove it from `CHECKS` in your copy of `check-terraform.ts` and say why there. `--platforms=linux_amd64,darwin_arm64` replaces the platforms a lock file must cover.
 
 When locking providers across developer and CI platforms (`linux_amd64`, `linux_arm64`, `darwin_arm64`):
 
@@ -43,11 +57,11 @@ tofu providers lock \
 
 ## Decided checks
 
-In addition to the TFLint rulesets in [`rules/`](rules), the kit defines 9 structural checks in [`decisions.yaml`](decisions.yaml) (verified against fixtures in `go test ./kits/terraform/...`):
+In addition to the TFLint rulesets in [`rules/`](rules), [`check-terraform.ts`](scripts/check-terraform.ts) runs 8 structural checks decided in [`decisions.yaml`](decisions.yaml) over the files git tracks (a root module is a directory with a `backend` or `cloud` block):
 
 | Check | Fails on |
 | --- | --- |
-| `lock-file` | A root module (directory with a `backend` or `cloud` block) using providers without a tracked `.terraform.lock.hcl`, a provider from the other engine's registry, or fewer `h1:` checksums than target platforms. |
+| `lock-file` | A root module using providers or modules without a tracked `.terraform.lock.hcl`, a provider from the other engine's registry, or fewer `h1:` checksums than target platforms. |
 | `state-locking` | `local` and `inmem` backends; `s3` without `use_lockfile = true`; `http` without `lock_address`; `oss` without `tablestore_table`; `consul` with `lock = false`. Partial backend blocks pass when every sibling `*.tfbackend` file configures locking. |
 | `module-source-pin` | A Git or Mercurial module source without `?ref=` pinned to a full commit ID. |
 | `literal-pins` | Variables, locals, or functions in module `source`/`version`, provider requirements, or `required_version`. |
@@ -55,7 +69,8 @@ In addition to the TFLint rulesets in [`rules/`](rules), the kit defines 9 struc
 | `state-in-git` | Tracked state files, state backups, or anything under `.terraform/`. |
 | `inline-suppression` | `tflint-ignore`, `trivy:ignore`, `tfsec:ignore`, `checkov:skip`, `bridgecrew:skip`, `cortex:skip`, and `kics-scan` comments. |
 | `tofu-files` | `.tofu`, `.tofu.json`, and `.tofutest.hcl` files, which `tflint` does not read. |
-| `validate` | `tofu validate` / `terraform validate` errors and warnings. |
+
+The engine's own `validate` (quick start step 4) needs `init`'s providers, so it runs beside the script, not in it.
 
 ## Security coverage
 
@@ -86,6 +101,7 @@ The `inline-suppression` check already bans all candidate suppression comments (
 
 - The `h1:` count checks how many platforms a lock file covers, not which specific ones; `validate` proves the host platform.
 - Modules unreferenced by any root module are formatted and linted, not validated.
+- `check-terraform.ts` reads HCL with its own small reader: it does not check syntax (`fmt` and `validate` do) and evaluates nothing, so a pin is literal only when it is written as a value.
 - AWS, Azure, and Google TFLint rulesets validate against their bundled provider SDK versions; newer resource attributes may flag until the ruleset is bumped.
 - Archive module sources (HTTP, S3, GCS) are not checked for pins.
 - `terraform test` / `tofu test` is not run by static checks because real providers create infrastructure.
@@ -95,3 +111,4 @@ The `inline-suppression` check already bans all candidate suppression comments (
 1. Update the release in [`decisions.yaml`](decisions.yaml) or `rules/<ruleset>.yaml`, and in [`tools/tools.tsv`](../../tools/tools.tsv) and [`tools/macos.sh`](../../tools/macos.sh).
 2. Install the new release and run `sh kits/terraform/refresh-rules.sh`.
 3. Run `go test ./kits/terraform/...`: every added or removed rule fails until decided.
+4. Run `go test ./kits/terraform -run TestTFLintConfig -update` to rewrite [`tflint/`](tflint) from [`rules/`](rules).

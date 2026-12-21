@@ -12,18 +12,21 @@ terraform {
 }
 
 variable "db_password" {
-  type = string
+  type        = string
+  description = "The database password."
 }
 
 variable "api_token" {
-  type      = string
-  sensitive = true
-  default   = "not-a-real-token"
+  type        = string
+  description = "The API token."
+  sensitive   = true
+  default     = "not-a-real-token"
 }
 
 variable "module_source" {
-  type    = string
-  default = "./modules/empty"
+  type        = string
+  description = "Where the module is."
+  default     = "./modules/empty"
 }
 
 module "network" {

@@ -9,10 +9,6 @@ terraform {
   }
 }
 
-resource "aws_s3_bucket" "this" {
-  bucket = "Not_A_Valid_Bucket_Name"
-}
-
 resource "aws_s3_bucket" "named" {
   bucket = var.name
 }

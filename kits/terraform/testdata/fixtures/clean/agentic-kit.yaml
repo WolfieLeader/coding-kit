@@ -1,7 +1,0 @@
-terraform:
-  engine: opentofu
-  rulesets: [aws]
-  exceptions:
-    - rule: aws_s3_bucket_name
-      path: ^modules/bucket/main\.tf$
-      why: The fixture shows an exception that lifts a finding in one file.

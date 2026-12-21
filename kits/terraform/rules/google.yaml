@@ -1,10 +1,10 @@
-# Every rule of tflint-ruleset-google v0.41.0, decided. A project turns the ruleset on with
-# `rulesets: [google]` in the terraform section of agentic-kit.yaml.
+# Every rule of tflint-ruleset-google v0.41.0, decided. tflint/google.hcl applies them: a project turns
+# the ruleset on by appending that file to its .tflint.hcl.
 #
 # The same bar as rules/terraform.yaml: a rule is on when what it reports fails at apply, leaks,
 # or breaks what the kit relies on, and the fix its message names is right in nearly every case.
 # Rules that call the cloud's API ("deep checking") are off: they need credentials and the
-# network, and kit check runs offline.
+# network, and the kit's lint runs offline.
 #
 # The tests ask the pinned plugin binary for its rule names (testdata/rules/google.txt, refreshed by
 # refresh-rules.sh) and fail when one is missing here or the other way round.
