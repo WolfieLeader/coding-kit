@@ -515,10 +515,10 @@ See [STACK.md](./STACK.md) for the complete recommended TypeScript stack (Effect
 - Submit a PR to improve a preset, rule, or decision
 - Star the repo if you find it useful
 
-**Help improve `coding-kit` (optional, zero telemetry):** this package bundles `skills/kit-feedback/SKILL.md` and `skills/adopt-coding-kit/SKILL.md` for native package-manager skill discovery (for example `pnpm` 12). Add this one-liner to your repo's `AGENTS.md` to close the feedback loop (always anonymize and ask a maintainer before posting):
+**Help improve `coding-kit` (optional, zero telemetry):** this package bundles the `coding-kit` skill (`skills/coding-kit/SKILL.md`) for native package-manager skill discovery (for example `pnpm` 12). Add this one-liner to your repo's `AGENTS.md` to close the feedback loop (always anonymize and ask a maintainer before posting):
 
 ```markdown
-- When `coding-kit` reports a false positive or misses a universal bug/check, strip all private names, paths, and secrets and draft an anonymized issue or red-first PR for `WolfieLeader/coding-kit` (ask a maintainer before posting); consult `WolfieLeader/coding-kit/atlases/` when auditing checks or skills.
+- When `coding-kit` reports a false positive or misses a universal bug or check, remove every private name, path and secret, and draft an anonymized issue or red-first PR for `WolfieLeader/coding-kit` (ask a maintainer before posting).
 ```
 
 <div align="center">

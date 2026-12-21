@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { defineConfig } from "tsdown";
@@ -28,11 +28,7 @@ export default defineConfig({
     writeFileSync("dist/tsconfig/effect.json", `${JSON.stringify(effectTsconfig, null, 2)}\n`, "utf8");
 
     rmSync("skills", { recursive: true, force: true });
-    for (const skill of ["adopt-coding-kit", "kit-feedback"] as const) {
-      const targetDir = join("skills", skill);
-      mkdirSync(targetDir, { recursive: true });
-      copyFileSync(join("..", "..", "skills", skill, "SKILL.md"), join(targetDir, "SKILL.md"));
-    }
+    cpSync(join("..", "..", "skills", "coding-kit"), join("skills", "coding-kit"), { recursive: true });
   },
   deps: {
     neverBundle: [

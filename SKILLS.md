@@ -1,8 +1,52 @@
 # Skills
 
-`coding-kit` ships curated first-party skills in [`skills/`](skills/README.md) alongside mechanical checks (`coding-kit`, `golangci-lint`, the [Go analyzers](go/vet/README.md)). This catalog tracks third-party public skill, testing, and agent repositories worth consulting or selectively adopting. Metadata verified on 2026-12-19, and the Next.js, Buf and Cloudflare rows on 2026-12-20; research notes and rule-to-enforcement extractions live in [atlases/go-lint/skills-and-harnesses.md](atlases/go-lint/skills-and-harnesses.md) and [atlases/craft-orgs/README.md](atlases/craft-orgs/README.md).
+`coding-kit` ships one skill, [`coding-kit`](skills/coding-kit/SKILL.md): adopt the kit, prove the setup catches planted bugs, and report what the kit gets wrong. For everything else, install maintained skills from the people who build each library or tool.
 
-## Go debugging, profiling, and idioms
+**The one rule:** install a skill only for a library or tool the project uses, pinned to a commit. Skip process and workflow skills (planning, TDD, debugging routines): the repository's `AGENTS.md` and its checks hold those rules, and every installed skill's description takes context in every session.
+
+## Install the `coding-kit` skill
+
+```sh
+npx skills add WolfieLeader/coding-kit@v0.3.0 --skill coding-kit
+```
+
+Commit the `skills-lock.json` it writes, which locks the skill to a commit and a content hash. The installer sends an anonymous install count to [skills.sh](https://www.skills.sh/docs/cli); `DISABLE_TELEMETRY=1` turns that off. `coding-kit` itself sends nothing. Two other ways:
+
+- `gh skill install WolfieLeader/coding-kit coding-kit@v0.3.0`
+- In a TypeScript repository, the npm package ships the same file at `node_modules/coding-kit/skills/coding-kit/SKILL.md`.
+
+`node scripts/check-skills.ts` validates the skill and the [reviewer agents](agents/README.md): frontmatter, and no load-time shell commands, `Bash` grants, floating `latest` pins, pipe-to-shell commands, remote instructions or frontmatter hooks.
+
+## Recommended
+
+Pin the commit given, the one the catalog's row names, and read the folder at that commit before installing (see the [adoption checklist](#adoption-checklist)). The catalog has the caveats.
+
+| The project uses | Install | Pin |
+| --- | --- | --- |
+| Effect 4 | [Effect-TS/skills](https://github.com/Effect-TS/skills) | `155c50c` |
+| Hono | [honojs/skills](https://github.com/honojs/skills) | `e54ce51` |
+| Next.js | [vercel/next.js](https://github.com/vercel/next.js/tree/canary/skills) `skills/` | `7d0d4a8` |
+| `@anomaly/tear` | Its own skill ships in the package: `node_modules/@anomaly/tear/skills/tear/SKILL.md` | The package version |
+| Playwright | [microsoft/playwright-cli](https://github.com/microsoft/playwright-cli), with the `@playwright/cli` version it calls | `9d4d8e9` |
+| A move from ESLint or Prettier | [oxc-project/oxc](https://github.com/oxc-project/oxc/tree/main/.agents/skills) `migrate-oxlint`, `migrate-oxfmt` | `f6bebcc` |
+| Protobuf, gRPC or Connect | [bufbuild/claude-plugins](https://github.com/bufbuild/claude-plugins) `plugins/protobuf` | `f11bef1` |
+| GitHub Actions | [basecamp/house-skills](https://github.com/basecamp/house-skills) `harden-github-actions`, a fix-or-suppress policy for each zizmor audit | `e57c404` |
+| Terraform or OpenTofu | [hashicorp/agent-skills](https://github.com/hashicorp/agent-skills) | `5e30fa5` |
+| Docker or Compose | [docker/skills](https://github.com/docker/skills): the skill folders, not the plugin | `8dda034` |
+| Cloudflare Durable Objects | [cloudflare/skills](https://github.com/cloudflare/skills) `skills/durable-objects`: the folder, not the plugin | `632f781` |
+| A security review | [trailofbits/skills](https://github.com/trailofbits/skills), unedited (CC-BY-SA-4.0) | `c8b8821` |
+| Web UI | [anthropics/skills](https://github.com/anthropics/skills/tree/main/skills/frontend-design) `frontend-design`, and [addyosmani/web-quality-skills](https://github.com/addyosmani/web-quality-skills) with the large-text fix noted below | `c82f95b`, `afa8da9` |
+| shadcn/ui | [shadcn-ui/ui](https://github.com/shadcn-ui/ui/tree/main/skills/shadcn) `skills/shadcn`, with the CLI pinned first | `c666d3c` |
+| Expo or React Native | [expo/skills](https://github.com/expo/skills) without the MCP server and EAS skills, and [callstackincubator/agent-skills](https://github.com/callstackincubator/agent-skills) | `6ec5639`, `59e9d17` |
+| User docs | [canonical/copilot-collections](https://github.com/canonical/copilot-collections) `documentation-diataxis`, `documentation-verify` | `481cc93` |
+
+Go, TanStack Start and PostgreSQL have no pick yet. The [Go analyzers](go/vet/README.md) and `golangci-lint` profiles, the package's TanStack rules and the [SQL kit](kits/sql/README.md) check what a check can hold, and the catalog lists skills worth reading.
+
+## Catalog
+
+The rest is worth reading, and adopting in part where its row says so. Metadata verified on 2026-12-19, and the Next.js, Buf and Cloudflare rows on 2026-12-20; research notes and rule-to-enforcement extractions live in [atlases/go-lint/skills-and-harnesses.md](atlases/go-lint/skills-and-harnesses.md) and [atlases/craft-orgs/README.md](atlases/craft-orgs/README.md).
+
+### Go debugging, profiling, and idioms
 
 | Repository / URL | License | What it brings | How to use with `coding-kit` |
 | --- | --- | --- | --- |
@@ -13,7 +57,7 @@
 | [samber/cc-skills-golang](https://github.com/samber/cc-skills-golang) | MIT | 46 modular Go skills routed by `golang-how-to` covering safety, concurrency, database, testing, performance/profiling, troubleshooting, and `gopls`. | Use selectively for workflow/profiling guidance; static rules are already enforced by `golangci-lint` and the Go analyzers. |
 | [cxuu/golang-skills](https://github.com/cxuu/golang-skills) | Apache-2.0 | 16 Go skills distilled from Google/Uber/Effective Go with single-owner rule mapping (`docs/RULE_OWNERSHIP.md`) and AST helper scripts. | Reference for single-owner rule discipline when extending custom checks. |
 
-## Cross-language engineering workflows and agents
+### Cross-language engineering workflows and agents
 
 | Repository / URL | License | Notable skills / focus | Best fit |
 | --- | --- | --- | --- |
@@ -28,7 +72,7 @@
 | [bookingcom/temper](https://github.com/bookingcom/temper) | Apache-2.0 | Claude Code plugin with a Python standard-library CLI (read at commit `9cb7ce2`). Intent, plan, build, review, check and finish, with three human approvals. Each test must fail before it passes, and a script judges every check from recorded evidence. A `PreToolUse` hold denies project edits until the plan is approved, a `pre-commit` gate refuses commits while a check fails, and a failed check gets at most two agent retries. | Reference design for evidence-judged gates and plan-approval holds. Its hooks fail open and its README says it is not a sandbox, so permission rules, git hooks and `pnpm verify` stay the enforcement. |
 | [tankpkg/packages](https://github.com/tankpkg/packages) ([`@tank/bulletproof`](https://www.tankpkg.dev/skills/%40tank/bulletproof)) | MIT | 131 skills, each with a `tank.json` permission manifest (read at commit `cde3054`). `@tank/bulletproof` (registry v1.1.0) joins intent-driven development (`skills/idd`: `INTENT.md`, critique, section locking, drift checks) with real-system BDD end-to-end tests (`skills/bdd-e2e-testing`). The repository has no `bulletproof` folder; its bridge between the two is `skills/idd-bdd-pack`. | The intent, failing scenario, code loop for features. Its "no mocking" rule conflicts with the kit's `go.uber.org/mock` pick, and its `name: "@tank/..."` frontmatter fails the `SKILL.md` validator: rename it when vendoring. |
 
-## TypeScript, Effect and web frameworks
+### TypeScript, Effect and web frameworks
 
 | Repository / URL | License | What it brings | How to use with `coding-kit` |
 | --- | --- | --- | --- |
@@ -42,7 +86,7 @@
 | [antfu/skills](https://github.com/antfu/skills) | MIT | Skills generated from upstream docs, each recording its source commit (`vitest`, `pnpm`), plus ESLint-based house skills. | Reference the `vitest` and `pnpm` skills; the house skills assume ESLint. |
 | [vercel/ai](https://github.com/vercel/ai) (`ai-sdk`) | Apache-2.0 | AI SDK usage and a v6-to-v7 migration skill. | Reference; the usage skill steers toward Vercel's AI Gateway. |
 
-## Infrastructure, security and databases
+### Infrastructure, security and databases
 
 | Repository / URL | License | What it brings | How to use with `coding-kit` |
 | --- | --- | --- | --- |
@@ -58,7 +102,7 @@
 | [wshobson/agents](https://github.com/wshobson/agents) | MIT | 186 skills, among them `bash-defensive-patterns`, `shellcheck-configuration`, `k8s-security-policies` and `helm-chart-scaffolding`. | Reference. |
 | [RedHatProductSecurity/prodsec-skills](https://github.com/RedHatProductSecurity/prodsec-skills) | Apache-2.0 | 147 product-security skills; no code. | Reference. |
 
-## Frontend, design and SEO
+### Frontend, design and SEO
 
 | Repository / URL | License | What it brings | How to use with `coding-kit` |
 | --- | --- | --- | --- |
@@ -72,7 +116,7 @@
 | [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) | MIT | A marketing suite whose SEO audit and schema skills cite Google's guidance. | Reference; do not install its vendor API tools. |
 | [illyism/seo-skills](https://github.com/illyism/seo-skills) | MIT | SEO audit and migration playbooks. | Reference only. Several skills fetch instructions from remote URLs at run time and promote paid services. Its soft-404, redirect-chain and robots checks are worth rewriting as tests. |
 
-## Docs, testing and mobile
+### Docs, testing and mobile
 
 | Repository / URL | License | What it brings | How to use with `coding-kit` |
 | --- | --- | --- | --- |

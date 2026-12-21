@@ -14,7 +14,7 @@ Lean repository map for humans and coding agents (`CLAUDE.md` delegates here via
 - **Reproduce first, verify once, stop churning:** reproduce bugs with a failing test (or planted-bug mutant) first so the same repro proves the fix. Verify your own changes work end to end once so reviewers never babysit, then move on. If cycling on failed variations of the same fix, stop churning and present what you tried, the evidence, and your leading hypotheses.
 - **Fresh-context review on risky logic:** have a fresh-context reviewer critique risky plans and diffs (auth, data, money, security, migrations, infra) when adding unverified logic on that path; skip for reverts, docs, or code already tested end to end. Fix, contest with evidence, or escalate each finding.
 - **Clean up what you start:** reuse running local services/simulators when present, stop any server, container, tunnel, or headless browser you start, and never kill a process you didn't start.
-- **Reinforcement loop:** when a fix repeats an earlier mistake (`git log`), extend an existing check before adding a new one; when a framework check misses a universal bug or causes a false positive, upstream an anonymized fix via `skills/kit-feedback/SKILL.md`.
+- **Reinforcement loop:** when a fix repeats an earlier mistake (`git log`), extend an existing check before adding a new one; when a framework check misses a universal bug or causes a false positive, upstream an anonymized fix with the feedback steps of the `coding-kit` skill.
 
 ## Map
 
@@ -68,10 +68,14 @@ Lean repository map for humans and coding agents (`CLAUDE.md` delegates here via
 
 1. Run `pnpm verify` after each edit and fix root causes rather than silencing rules.
 2. For user-visible flows or endpoints, run `node scripts/verify-cli.ts` and inspect generated proof artifacts in `.verify-artifacts/`.
-3. For bugs, reproduce first with a failing test (or planted-bug model test) before writing the fix; every new test must clear the 4-question gate in `skills/writing-tests/SKILL.md` (smallest check at the nearest owner, zero mock-plumbing slop).
+3. For bugs, reproduce first with a failing test (or planted-bug model test) before writing the fix. A new test earns its place only when all four hold, else fold it into an existing test or skip it:
+   - it guards a regression a real caller, peer or OS can hit, not coverage or an input no caller can produce;
+   - strict types, lint rules and wire schemas do not already prevent it;
+   - it is a case in the owning module's existing test, unless no suite there fits;
+   - it drives the real public boundary, asserts literal outcomes, and fails with the bug planted.
 4. For state-machine or concurrency changes, update the TLA+ model (`*.tla.ts` via `tla-ts`) or deterministic MBT suite (`@anomaly/tear`) and run `node scripts/verify-tla.ts`.
-5. When a reviewer corrects the same mistake twice, encode it in types/structure, lint/tests, or a skill (in that order) using `skills/add-check/SKILL.md`.
-6. When you hit a false positive or a universal rule/template gap in `coding-kit`, follow `skills/kit-feedback/SKILL.md` to file an anonymized issue or red-first PR upstream on `WolfieLeader/coding-kit` so every consumer repo improves together.
+5. When a reviewer corrects the same mistake twice, encode it on the strongest layer that holds it (types and structure, then lint, then tests, then prose), with a planted-bad case, a valid case and a near-miss decoy, and see it fail before it passes.
+6. When you hit a false positive or a universal rule/template gap in `coding-kit`, follow the feedback steps of the `coding-kit` skill to draft an anonymized issue or red-first PR for `WolfieLeader/coding-kit`, so every consumer repo improves together.
 7. Cap automated CI fix loops at **2 rounds**: if the same check fails twice in a row, stop churning and present the evidence, hypotheses, and options.
 8. Run `pnpm verify --full` before opening or updating a pull request.
 

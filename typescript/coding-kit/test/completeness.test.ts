@@ -277,7 +277,6 @@ describe("upstream rule completeness", () => {
       },
       { file: "kits/README.md", expected: [goPasses] },
       { file: "go/README.md", expected: [goPasses, goCustom] },
-      { file: "skills/go-service-engineering/SKILL.md", expected: [goCustom] },
       {
         file: "typescript/coding-kit/README.md",
         expected: [
