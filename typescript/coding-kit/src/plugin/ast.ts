@@ -57,6 +57,7 @@ export interface AstNode {
   readonly specifiers?: readonly AstNode[];
   readonly imported?: AstNode | null;
   readonly local?: AstNode | null;
+  readonly exported?: AstNode | null;
   readonly source?: AstNode | null;
   readonly meta?: AstNode | null;
   readonly tag?: AstNode | null;
@@ -96,7 +97,7 @@ export interface ScopeReference {
 
 export interface ScopeVariable {
   readonly name: string;
-  readonly defs?: readonly { readonly node?: AstNode }[];
+  readonly defs?: readonly { readonly node?: AstNode; readonly name?: AstNode }[];
   readonly references: readonly ScopeReference[];
 }
 
@@ -109,6 +110,7 @@ export interface RuleSourceCode {
   readonly text?: string;
   readonly getText: (node?: AstNode) => string;
   readonly getAllComments?: () => readonly AstComment[];
+  readonly getLocFromIndex: (offset: number) => AstPosition;
   readonly getDeclaredVariables?: (node: AstNode) => readonly ScopeVariable[];
   readonly getScope?: (node: AstNode) => AstScope | null | undefined;
 }

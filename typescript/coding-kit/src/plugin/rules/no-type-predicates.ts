@@ -167,11 +167,13 @@ export const noTypePredicates: RuleModule = {
   create(context) {
     const options = (context.options?.[0] ?? {}) as NoTypePredicatesOptions;
     const allowPaths = options.allowPaths ?? [];
-    const inAllowedPath = allowPaths.length > 0 && isAllowedRelativePath(context, allowPaths);
+    // Resolved on the first predicate: the path check reads the file system, and most files have no predicate.
+    let inAllowedPath: boolean | undefined;
     const disallowIsHelpers = options.disallowIsHelpers === true;
 
     return {
       TSTypePredicate(node: AstNode) {
+        inAllowedPath ??= allowPaths.length > 0 && isAllowedRelativePath(context, allowPaths);
         if (inAllowedPath) return;
         context.report({ node, messageId: "typePredicate" });
       },

@@ -27,7 +27,7 @@ Make `coding-kit` a zero-slop, paved-path enforcement framework and toolkit whos
 | Path | Owns |
 | --- | --- |
 | `README.md`, `ROADMAP.md` | Purpose, architecture, locked v1 scope, toolchain picks |
-| `go/`, `typescript/` | One folder per language kit: its decisions, configs and templates, and each package it publishes (`go/vet` is the `kit-vet` module, `go/validate` the `validate` module; `typescript/coding-kit` is the `coding-kit` npm package with TypeScript + HTML/CSS configs, tsconfigs and 87 custom Oxlint rules). Python and Rust get `python/` and `rust/`. |
+| `go/`, `typescript/` | One folder per language kit: its decisions, configs and templates, and each package it publishes (`go/vet` is the `kit-vet` module, `go/validate` the `validate` module; `typescript/coding-kit` is the `coding-kit` npm package with TypeScript + HTML/CSS configs, tsconfigs and 88 custom Oxlint rules). Python and Rust get `python/` and `rust/`. |
 | `atlases/` | Facts-only, dated research catalogs (no decisions) |
 | `kits/` | The kits that are not a language: SQL, GitHub Actions, Docker, Kubernetes, and Terraform rule decisions, completeness tests, fixtures, templates |
 | `tools/` | Pinned, checksum-verified CLI installers (`tools.tsv`, `Brewfile`, `macos.sh`, `ubuntu.sh`) |

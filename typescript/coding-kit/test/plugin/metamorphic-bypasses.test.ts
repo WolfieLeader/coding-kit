@@ -54,8 +54,48 @@ tsTester.run("no-confusable-identifiers (IPA & Latin-extended)", getRule("no-con
 
 // 3. no-plain-secret-compare: Bearer templates, concat, header getters
 tsTester.run("no-plain-secret-compare (template & header bypasses)", getRule("no-plain-secret-compare"), {
-  valid: ["const ok = timingSafeEqual(a, b);", "const hasToken = token !== undefined;"],
+  valid: [
+    "const ok = timingSafeEqual(a, b);",
+    "const hasToken = token !== undefined;",
+    "const same = Buffer.from(name).equals(Buffer.from(other));",
+    "const data = Buffer.from(payload); const same = data.equals(other);",
+    'const same = Buffer.from(name).toString("hex") === other;',
+    "const same = Buffer.from(name).compare(other) === 0;",
+    "const order = list.compare(token);",
+  ],
   invalid: [
+    {
+      code: "const ok = Buffer.from(token).compare(Buffer.from(expected)) === 0;",
+      errors: [{ messageId: "plainCompare", data: { name: "token", operator: ".compare()" } }],
+    },
+    {
+      code: "const sig = Buffer.from(signature); const ok = sig.compare(received) === 0;",
+      errors: [{ messageId: "plainCompare", data: { name: "signature", operator: ".compare()" } }],
+    },
+    {
+      code: 'const ok = Buffer.from(token).toString("base64") === expected;',
+      errors: [{ messageId: "plainCompare", data: { name: "token", operator: "===" } }],
+    },
+    {
+      code: 'const bytes = new TextEncoder().encode(apiKey); const ok = expected !== Buffer.from(bytes).toString("hex");',
+      errors: [{ messageId: "plainCompare", data: { name: "apiKey", operator: "!==" } }],
+    },
+    {
+      code: "const ok = Buffer.from(token).equals(Buffer.from(expected));",
+      errors: [{ messageId: "plainCompare", data: { name: "token", operator: ".equals()" } }],
+    },
+    {
+      code: "const a = Buffer.from(token); const ok = a.equals(Buffer.from(expected));",
+      errors: [{ messageId: "plainCompare", data: { name: "token", operator: ".equals()" } }],
+    },
+    {
+      code: "const ok = Buffer.compare(new TextEncoder().encode(signature), received) === 0;",
+      errors: [{ messageId: "plainCompare", data: { name: "signature", operator: "Buffer.compare()" } }],
+    },
+    {
+      code: "const encoder = new TextEncoder(); const ok = Buffer.from(expected).equals(encoder.encode(apiKey));",
+      errors: [{ messageId: "plainCompare", data: { name: "apiKey", operator: ".equals()" } }],
+    },
     {
       code: "const ok = authHeader === `Bearer ${expectedSecret}`;",
       errors: [{ messageId: "plainCompare" }],

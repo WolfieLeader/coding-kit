@@ -23,9 +23,9 @@ const tsxTester = new RuleTester({
 });
 
 describe("codingKitPlugin metadata", () => {
-  it("exports plugin name 'coding-kit' and all 87 rules with docs and messages", () => {
+  it("exports plugin name 'coding-kit' and all 88 rules with docs and messages", () => {
     expect(codingKitPlugin.meta.name).toBe("coding-kit");
-    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(87);
+    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(88);
     expect(codingKitPlugin.rules).toBe(codingKitRules);
 
     for (const [name, rule] of Object.entries(codingKitPlugin.rules)) {
@@ -227,8 +227,50 @@ tsTester.run("no-dynamic-regexp", getRule("no-dynamic-regexp"), {
     'const re = RegExp("foo" + "bar", "g");',
     "const re = new RegExp(/abc/, 'g');",
     "const re = new RegExp();",
+    // A RegExp value or a static string is not built from input.
+    "export const f = (s: string, re: RegExp) => s.match(re) ?? s.search(EMAIL_RE) ?? s.matchAll(/a/g);",
+    'export const g = (s: string) => s.match("^a+$") ?? s.search(`x`);',
+    "const RE = /^a/; export const h = (s: string) => s.match(RE);",
+    // Not String.prototype: Effect's matchers and search libraries take no pattern.
+    "export const i = Option.match(value, { onNone: () => 0, onSome: (n) => n });",
+    "export const j = pipe(value, Effect.match({ onFailure: () => 0, onSuccess: (n) => n }));",
+    "export const k = (q: string) => fuse.search(q);",
+    'export const l = (q: string) => s.match(q, "extra");',
+    // Only a provably string receiver compiles its argument: caches, routers and search indexes take plain strings.
+    "export const m = (url: string, id: string) => [caches.match(url), caches.match(`/api/${id}`)];",
+    "export const n = (id: string) => router.match(`/items/${id}`);",
+    "export const o = (q: string) => fuse.search(`${q} tag`);",
+    "export const p = (s: unknown, q: string) => s.match(q);",
   ],
   invalid: [
+    {
+      code: "export const f = (s: string, q: string) => s.match(q);",
+      errors: [{ messageId: "dynamicStringPattern", data: { method: "match" } }],
+    },
+    {
+      code: "export const f = (s: string, q: string) => [...s.matchAll(q)];",
+      errors: [{ messageId: "dynamicStringPattern", data: { method: "matchAll" } }],
+    },
+    {
+      code: "export const f = (s: string, q: string) => s.search(`^${q}`);",
+      errors: [{ messageId: "dynamicStringPattern", data: { method: "search" } }],
+    },
+    {
+      code: 'export const f = (s: string, q: unknown) => { const p = "^" + q; return s.match(p); };',
+      errors: [{ messageId: "dynamicStringPattern", data: { method: "match" } }],
+    },
+    {
+      code: 'export const f = (q: string) => ["a-b".match(q), `${q}`.search(q)];',
+      errors: [{ messageId: "dynamicStringPattern" }, { messageId: "dynamicStringPattern" }],
+    },
+    {
+      code: "export const f = (x: number, q: string) => [String(x).match(`^${q}`), x.toString().matchAll(q)];",
+      errors: [{ messageId: "dynamicStringPattern" }, { messageId: "dynamicStringPattern" }],
+    },
+    {
+      code: "export const f = (s: string, q: string) => [s.search(q), s.trim().toLowerCase().match(q)];",
+      errors: [{ messageId: "dynamicStringPattern" }, { messageId: "dynamicStringPattern" }],
+    },
     {
       code: "const re = new RegExp(userInput);",
       errors: [{ messageId: "dynamic" }],
@@ -962,6 +1004,15 @@ tsTester.run("disable-needs-reason", getRule("disable-needs-reason"), {
       errors: [{ messageId: "lockedRule", data: { rule: "coding-kit/no-tls-verify-off" } }],
     },
     {
+      // Oxlint ends the rule list at the first `--`, spaced or not, so this still silences no-shell-exec.
+      code: "// oxlint-disable-next-line coding-kit/no-shell-exec-- -- the input comes from a fixed allowlist\nvoid 0;",
+      errors: [{ messageId: "lockedRule", data: { rule: "coding-kit/no-shell-exec" } }],
+    },
+    {
+      code: "// oxlint-disable-next-line coding-kit/no-shell-exec--the input comes from a fixed allowlist\nvoid 0;",
+      errors: [{ messageId: "lockedRule", data: { rule: "coding-kit/no-shell-exec" } }],
+    },
+    {
       code: "// normal comment when opt-in comment policy enabled\nconst a = 1;",
       options: [{ disallowNonDirectiveComments: true }],
       errors: [{ messageId: "nonDirectiveComment" }],
@@ -1649,10 +1700,20 @@ tsTester.run("hardened require-fetch-deadline", getRule("require-fetch-deadline"
       code: 'fetch(url, { ...init, signal: AbortSignal.timeout(5000), redirect: "manual" });',
       options: [{ requireManualRedirect: true }],
     },
+    {
+      // "error" never follows a redirect: the fetch rejects instead.
+      code: 'fetch(url, { signal: AbortSignal.timeout(5000), redirect: "error" });',
+      options: [{ requireManualRedirect: true }],
+    },
   ],
   invalid: [
     {
       code: "fetch(url, { signal: AbortSignal.timeout(5000) });",
+      options: [{ requireManualRedirect: true }],
+      errors: [{ messageId: "redirectNotManual" }],
+    },
+    {
+      code: 'fetch(url, { signal: AbortSignal.timeout(5000), redirect: "follow" });',
       options: [{ requireManualRedirect: true }],
       errors: [{ messageId: "redirectNotManual" }],
     },

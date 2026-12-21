@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -10,6 +11,7 @@ import { htmlValidateDecisions } from "../src/html-validate/decisions.ts";
 import { oxlintDecisions, pendingOxlintPlugins } from "../src/oxlint/decisions.ts";
 import { effectDiagnostics } from "../src/oxlint/effect-diagnostics.ts";
 import { defineCodingKitConfig, layerSpecs, OPT_IN_KIT_RULES, picks } from "../src/oxlint/index.ts";
+import { canonicalizeOxlintRuleName } from "../src/oxlint/rule-names.ts";
 import { resolveStack } from "../src/oxlint/stack.ts";
 import type { CodingKitConfigOptions, OxlintPluginKey } from "../src/oxlint/types.ts";
 import { codingKitRules } from "../src/plugin/index.ts";
@@ -39,6 +41,54 @@ function getInstalledOxlintRules(): Map<string, Set<string>> {
   }
   return byPlugin;
 }
+
+describe("rule name spellings", () => {
+  it("canonicalizes every plugin spelling the way oxlint --print-config resolves it", () => {
+    const plugins = ["eslint", "typescript", "react", "react-perf", "import", "jsx-a11y", "nextjs"];
+    plugins.push("unicorn", "oxc", "jest", "vitest", "promise", "node", "jsdoc");
+    // An unprefixed name is ESLint's here; Oxlint resolves other unprefixed names by search (see changedKitRule).
+    const keys: string[] = ["no-debugger", "@typescript-eslint/no-restricted-imports"];
+    keys.push("typescript/no-unused-vars", "typescript/consistent-return", "eslint-plugin-typescript/no-shadow");
+    for (const [plugin, rules] of Object.entries(oxlintDecisions)) {
+      const rule = Object.keys(rules)[0] ?? "";
+      for (const prefix of ["", "eslint-plugin-", "oxlint-plugin-"]) keys.push(`${prefix}${plugin}/${rule}`);
+    }
+    const aliases: Record<string, string> = {
+      "react-hooks": "rules-of-hooks",
+      "import-x": "no-cycle",
+      "jsx-a11y": "alt-text",
+      "jsx-a11y-x": "alt-text",
+      "react-perf": "jsx-no-new-object-as-prop",
+      "typescript-eslint": "no-explicit-any",
+      "@typescript-eslint": "no-explicit-any",
+      "@typescript-eslint/eslint-plugin": "no-explicit-any",
+      "@next/next": "no-img-element",
+      "@next/eslint-plugin-next": "no-img-element",
+    };
+    for (const [alias, rule] of Object.entries(aliases)) {
+      for (const prefix of ["", ...(alias.startsWith("@") ? [] : ["eslint-plugin-"])])
+        keys.push(`${prefix}${alias}/${rule}`);
+    }
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ck-rule-names-"));
+    try {
+      const configPath = path.join(dir, ".oxlintrc.json");
+      const overrides = keys.map((key, i) => ({ files: [`f${String(i)}.ts`], rules: { [key]: "warn" } }));
+      fs.writeFileSync(configPath, JSON.stringify({ plugins, overrides }));
+      const binPath = path.resolve(import.meta.dirname, "../node_modules/.bin/oxlint");
+      const printed = JSON.parse(execFileSync(binPath, ["-c", configPath, "--print-config"], { encoding: "utf8" })) as {
+        overrides: { files: string[]; rules: Record<string, unknown> }[];
+      };
+      const resolved = keys.map((key, i) => {
+        const names = Object.keys(printed.overrides.find((ov) => ov.files[0] === `**/f${String(i)}.ts`)?.rules ?? {});
+        return `${key} -> ${canonicalizeOxlintRuleName(names[0] ?? "")}`;
+      });
+      expect(resolved).toEqual(keys.map((key) => `${key} -> ${canonicalizeOxlintRuleName(key)}`));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("upstream rule completeness", () => {
   it("decides every rule in installed oxlint with no stale entries", () => {
@@ -233,6 +283,7 @@ describe("upstream rule completeness", () => {
         expected: [
           `${String(customRuleCount)} custom Oxlint AST rules`,
           `${String(customRuleCount)} dependency-free AST rules`,
+          `${String(customRuleCount - OPT_IN_KIT_RULES.length)} default/scoped + ${String(OPT_IN_KIT_RULES.length)} opt-in`,
           `${String(decidedOxlintCount)} decided Oxlint rules`,
           `${String(Object.keys(effectDiagnostics).length)} \`@effect/tsgo\` diagnostics`,
           `${String(Object.keys(stylelintDecisions).length + Object.keys(baselineDecisions).length)} Stylelint rules`,

@@ -2,6 +2,7 @@ import { RuleTester } from "oxlint/plugins-dev";
 import { describe, expect, it } from "vitest";
 
 import { boundaries, coreOnlyImports, defineCodingKitConfig, domainPurity, override } from "../../src/oxlint/index.ts";
+import { RULE_PRECHECKS } from "../../src/plugin/fast.ts";
 import { codingKitRules } from "../../src/plugin/index.ts";
 import { testLinearPattern } from "../../src/plugin/rules/import-boundaries.ts";
 
@@ -605,13 +606,19 @@ describe("coreOnlyImports and additive import boundaries", () => {
     expect(json).toContain("^drizzle-orm");
     expect(json).toContain("^node:");
     expect(json).toContain("auth/internal/");
-    expect(json).not.toContain("effect/unstable/http");
+    expect(json).not.toContain("effect/http");
 
     const strictOv = coreOnlyImports({
       files: ["src/**/*.ts"],
       allowEffectHttpClient: false,
     });
-    expect(JSON.stringify(strictOv.rules?.["eslint/no-restricted-imports"])).toContain("effect/unstable/http");
+    // effect 4.2.1 exports HttpClient from `effect/http`; `effect/unstable/*` is no longer a path.
+    const strictRule = strictOv.rules?.["eslint/no-restricted-imports"] as [string, { patterns: { regex: string }[] }];
+    const strictMatches = (specifier: string): boolean =>
+      strictRule[1].patterns.some((pattern) => testLinearPattern(pattern.regex, specifier));
+    expect(strictMatches("effect/http")).toBe(true);
+    expect(strictMatches("effect/http-api")).toBe(false);
+    expect(strictMatches("effect")).toBe(false);
   });
 
   it("rejects raw top-level eslint/no-restricted-imports overrides that would clobber packages", () => {
@@ -631,12 +638,40 @@ describe("coreOnlyImports and additive import boundaries", () => {
     ).toThrow(/replace restriction options/i);
   });
 
+  it("refuses boundary patterns the linear matcher would read as literal text", () => {
+    const message = "Import violates the module boundary; use the public interface.";
+    for (const regex of [
+      "^(?!@app/)",
+      "\\bpg\\b",
+      "^a{2,3}$",
+      "^(?<scope>@app)/",
+      "^\\S+$",
+      "^\\D",
+      "^\\W",
+      "^a(",
+      "^a)",
+      "*a",
+      "^[a-z",
+    ]) {
+      expect(() => boundaries([{ files: ["src/**"], disallow: [regex], message }]), regex).toThrow(
+        /coding-kit\/import-boundaries cannot match/,
+      );
+      expect(() => domainPurity({ files: ["src/**"], extraBannedImports: [regex] }), regex).toThrow(/cannot match/);
+      expect(() => coreOnlyImports({ files: ["src/**"], extraRestrictedImports: [regex] }), regex).toThrow(
+        /cannot match/,
+      );
+    }
+    for (const regex of ["^@app/(?:db|cache)(?:/|$)", "^\\.\\./[a-z_-]+/internal/", "^node:", "^pg$", "^@scope/.+?$"]) {
+      expect(() => boundaries([{ files: ["src/**"], disallow: [regex], message }]), regex).not.toThrow();
+    }
+  });
+
   it("matches linear-time NFA patterns accurately without catastrophic backtracking", () => {
     expect(testLinearPattern("^pg$", "pg")).toBe(true);
     expect(testLinearPattern("^pg$", "pg-boss")).toBe(false);
-    expect(testLinearPattern("^effect/unstable/http(?:/|$)", "effect/unstable/http")).toBe(true);
-    expect(testLinearPattern("^effect/unstable/http(?:/|$)", "effect/unstable/http/HttpClient")).toBe(true);
-    expect(testLinearPattern("^effect/unstable/http(?:/|$)", "effect/unstable/httpclient")).toBe(false);
+    expect(testLinearPattern("^effect/http(?:/|$)", "effect/http")).toBe(true);
+    expect(testLinearPattern("^effect/http(?:/|$)", "effect/http/internal/client")).toBe(true);
+    expect(testLinearPattern("^effect/http(?:/|$)", "effect/http-api")).toBe(false);
     expect(testLinearPattern("^\\.\\./auth/internal/", "../auth/internal/secret.ts")).toBe(true);
     expect(testLinearPattern("^\\.\\./auth/internal/", "./auth/internal/secret.ts")).toBe(false);
     // Classic ReDoS pattern finishes instantaneously in linear time:
@@ -665,10 +700,12 @@ describe("coreOnlyImports and additive import boundaries", () => {
     // bun-compile includes bun, so a package that lists only bun-compile keeps Bun's rules.
     expect(defineCodingKitConfig({ runtime: ["bun-compile"], style: "plain", kind: "service" })).toEqual(compiledCfg);
 
-    const schemaJit = /"name":"effect\/schema"[^}]*"importNames":\["SchemaJITCompiler"\]/u;
-    expect(JSON.stringify(workersCfg.rules?.["eslint/no-restricted-imports"])).toMatch(schemaJit);
-    expect(JSON.stringify(compiledCfg.rules?.["eslint/no-restricted-imports"])).toMatch(schemaJit);
-    expect(JSON.stringify(bunCfg.rules?.["eslint/no-restricted-imports"])).not.toMatch(schemaJit);
+    const schemaJit = /"name":"effect\/schema","importNames":\["SchemaJITCompiler"\]/u;
+    const nameBans = (cfg: typeof bunCfg): string =>
+      String(JSON.stringify(cfg.rules?.["coding-kit/no-restricted-import-names"]));
+    expect(nameBans(workersCfg)).toMatch(schemaJit);
+    expect(nameBans(compiledCfg)).toMatch(schemaJit);
+    expect(nameBans(bunCfg)).not.toMatch(schemaJit);
   });
 });
 
@@ -762,6 +799,36 @@ describe("createOnce fast-skip optimization", () => {
       report: () => {},
     });
     expect(effVisitor?.before?.()).toBe(false);
+  });
+
+  it("wraps every rule that has a precheck, even one whose visitor depends on its options", () => {
+    const unwrapped = Object.keys(RULE_PRECHECKS).filter(
+      (name) => (codingKitRules[name] as { readonly createOnce?: unknown } | undefined)?.createOnce === undefined,
+    );
+    expect(unwrapped).toEqual([]);
+    // A CommonJS file can load a module with neither `import` nor `export` in its text.
+    expect(RULE_PRECHECKS["no-restricted-import-names"]?.('const h = require("react").createElement;', "a.js")).toBe(
+      true,
+    );
+  });
+
+  it("skips the AST when a rule's options give it nothing to check in this file", () => {
+    const boundaries = getRule("import-boundaries") as unknown as {
+      readonly createOnce: (ctx: unknown) => { readonly before?: () => boolean | undefined };
+    };
+    const source = 'import pg from "pg";\n';
+    const before = (filename: string): boolean | undefined =>
+      boundaries
+        .createOnce({
+          filename,
+          cwd: "/repo",
+          options: [{ policies: [{ files: ["src/core/**"], patterns: [{ regex: "^pg$", message: "core only" }] }] }],
+          sourceCode: { text: source, getText: () => source },
+          report: () => {},
+        })
+        .before?.();
+    expect(before("/repo/src/web/page.ts")).toBe(false);
+    expect(before("/repo/src/core/db.ts")).toBeUndefined();
   });
 });
 
@@ -944,6 +1011,135 @@ export const t = pgTable("t", { a: int4() });`,
       code: `import * as pg from "drizzle-orm/pg-core";
 export const t = pg.pgTable("t", { a: pg.integer(), at: pg.timestamp() });`,
       errors: [{ messageId: "narrow" }, { messageId: "timestamp" }],
+    },
+  ],
+});
+
+const reactNames = [
+  {
+    paths: [
+      { name: "react", importNames: ["forwardRef"], message: "Pass ref as a prop." },
+      { name: "react", importNames: ["createElement"], message: "Use JSX." },
+    ],
+  },
+];
+tsTester.run("no-restricted-import-names", getRule("no-restricted-import-names"), {
+  valid: [
+    { code: 'import * as React from "react"; export const s = React.useState;', options: reactNames },
+    { code: 'import React, { useState } from "react"; export const s = [React.memo, useState];', options: reactNames },
+    { code: 'export * as React from "react";', options: reactNames },
+    { code: 'import * as Preact from "preact"; export const r = Preact.createElement;', options: reactNames },
+    { code: "const React = { forwardRef: 1 }; export const r = React.forwardRef;", options: reactNames },
+    'import { forwardRef } from "react"; export const r = forwardRef;',
+    // A parameter or local that shadows the namespace is another value.
+    {
+      code: 'import * as R from "react"; export function g(R: { forwardRef: 1 }) { return R.forwardRef; }',
+      options: reactNames,
+    },
+    {
+      code: 'import R from "react"; export function g() { const R = { createElement: 1 }; const { createElement } = R; return createElement; }',
+      options: reactNames,
+    },
+    {
+      code: 'export const load = () => import("react").then((m) => m.useState); export const f = (m: { forwardRef: 1 }) => m.forwardRef;',
+      options: reactNames,
+    },
+    { code: 'export const s = require("react").useState;', options: reactNames },
+  ],
+  invalid: [
+    {
+      code: 'import { default as React } from "react"; export const r = React.forwardRef;',
+      options: reactNames,
+      errors: [
+        {
+          messageId: "restricted",
+          data: { importName: "forwardRef", source: "react", message: "Pass ref as a prop." },
+        },
+      ],
+    },
+    {
+      code: 'export async function f() { const { forwardRef } = await import("react"); return forwardRef; }',
+      options: reactNames,
+      errors: [
+        {
+          messageId: "restricted",
+          data: { importName: "forwardRef", source: "react", message: "Pass ref as a prop." },
+        },
+      ],
+    },
+    {
+      code: 'export async function f() { const R = await import("react"); return [R.forwardRef, (await import("react")).createElement]; }',
+      options: reactNames,
+      errors: [{ messageId: "restricted" }, { messageId: "restricted" }],
+    },
+    {
+      code: 'export const a = import("react").then((m) => m.forwardRef); export const b = import("react").then(({ createElement }) => createElement);',
+      options: reactNames,
+      errors: [{ messageId: "restricted" }, { messageId: "restricted" }],
+    },
+    {
+      code: 'const R = require("react"); export const r = [require("react").forwardRef, R.createElement];',
+      options: reactNames,
+      errors: [{ messageId: "restricted" }, { messageId: "restricted" }],
+    },
+    {
+      code: 'module.exports = require("react").forwardRef;',
+      options: reactNames,
+      errors: [{ messageId: "restricted" }],
+    },
+    {
+      code: 'const { forwardRef } = require("react"); export const r = forwardRef;',
+      options: reactNames,
+      errors: [{ messageId: "restricted" }],
+    },
+    {
+      code: 'import { forwardRef as fr } from "react"; export const r = fr;',
+      options: reactNames,
+      errors: [
+        {
+          messageId: "restricted",
+          data: { importName: "forwardRef", source: "react", message: "Pass ref as a prop." },
+        },
+      ],
+    },
+    {
+      code: 'import * as React from "react"; export const r = React.forwardRef(() => null);',
+      options: reactNames,
+      errors: [
+        {
+          messageId: "restricted",
+          data: { importName: "forwardRef", source: "react", message: "Pass ref as a prop." },
+        },
+      ],
+    },
+    {
+      code: 'import React from "react"; export const e = React["createElement"]("div");',
+      options: reactNames,
+      errors: [
+        { messageId: "restricted", data: { importName: "createElement", source: "react", message: "Use JSX." } },
+      ],
+    },
+    {
+      code: 'import * as R from "react"; const { createElement: h } = R; export const e = h;',
+      options: reactNames,
+      errors: [
+        { messageId: "restricted", data: { importName: "createElement", source: "react", message: "Use JSX." } },
+      ],
+    },
+    {
+      code: 'export { forwardRef } from "react";',
+      options: reactNames,
+      errors: [
+        {
+          messageId: "restricted",
+          data: { importName: "forwardRef", source: "react", message: "Pass ref as a prop." },
+        },
+      ],
+    },
+    {
+      code: 'export * from "react";',
+      options: reactNames,
+      errors: [{ messageId: "restricted" }, { messageId: "restricted" }],
     },
   ],
 });

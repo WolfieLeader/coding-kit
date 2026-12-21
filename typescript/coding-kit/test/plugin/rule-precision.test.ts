@@ -248,6 +248,37 @@ tsTester.run("effect-error-channel (catchTag undefined fallback #136)", getRule(
   ],
 });
 
+describe("no-type-predicates allowPaths", () => {
+  it("resolves the file's path only when the file has a type predicate", () => {
+    let filenameReads = 0;
+    const reports: unknown[] = [];
+    const context = {
+      get filename() {
+        filenameReads += 1;
+        return "/repo/src/schemas/user.ts";
+      },
+      cwd: "/repo",
+      options: [{ allowPaths: ["src/schemas"] }],
+      sourceCode: {
+        text: "",
+        getText: () => "",
+        getAllComments: () => [],
+        getLocFromIndex: () => ({ line: 1, column: 0 }),
+        getDeclaredVariables: () => [],
+        getScope: () => undefined,
+      },
+      report: (descriptor: unknown) => reports.push(descriptor),
+    } satisfies RuleContext;
+    const visitor = plugin.rules["no-type-predicates"]?.create(context);
+    expect(filenameReads).toBe(0);
+    const predicate = { type: "TSTypePredicate", range: [0, 0] } as const;
+    visitor?.["TSTypePredicate"]?.(predicate as never);
+    visitor?.["TSTypePredicate"]?.(predicate as never);
+    expect(filenameReads).toBe(1);
+    expect(reports).toEqual([]);
+  });
+});
+
 // #137 + security audit: isAllowedRelativePath & checkEffectiveConfig guards
 const packageRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const oxlintBin = join(packageRoot, "node_modules", ".bin", "oxlint");
@@ -344,7 +375,7 @@ describe("no-dynamic-member-write workspace-root allowPaths (#137)", () => {
     const makeCtx = (filename: string, cwd?: string): RuleContext => ({
       filename,
       ...(cwd !== undefined ? { cwd } : {}),
-      sourceCode: { getText: () => "" },
+      sourceCode: { getText: () => "", getLocFromIndex: () => ({ line: 1, column: 0 }) },
       report: () => {},
     });
 
@@ -375,6 +406,73 @@ describe("no-dynamic-member-write workspace-root allowPaths (#137)", () => {
     const res2 = checkEffectiveConfig(weakened2);
     expect(res2.ok).toBe(false);
     expect(res2.violations.some((v) => v.includes("coding-kit/no-dynamic-member-write"))).toBe(true);
+  });
+});
+
+describe("checkEffectiveConfig on real oxlint --print-config output", () => {
+  it("reads the unprefixed and aliased rule names oxlint prints", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ck-printed-")));
+    try {
+      const built = JSON.parse(
+        JSON.stringify(defineCodingKitConfig({ runtime: ["node"], style: "plain", pluginSpecifier: pluginEntry })),
+      ) as { rules: Record<string, unknown>; overrides: { files: string[]; rules: Record<string, unknown> }[] };
+      built.overrides.push({
+        files: ["src/legacy/**"],
+        rules: { "eslint/no-restricted-imports": ["error", { paths: [{ name: "lodash" }] }] },
+      });
+      built.rules["@typescript-eslint/no-explicit-any"] = "off";
+      const cfg = join(dir, "printed.oxlintrc.json");
+      writeFileSync(cfg, JSON.stringify(built), "utf8");
+      const printed: unknown = JSON.parse(execFileSync(oxlintBin, ["-c", cfg, "--print-config"], { encoding: "utf8" }));
+      const { violations } = checkEffectiveConfig(printed, {
+        expectedPluginSpecifier: pluginEntry,
+        requiredRules: ["typescript/no-explicit-any"],
+      });
+      expect(violations.join("\n")).toContain("replaces 'eslint/no-restricted-imports'");
+      expect(violations.join("\n")).toContain("'typescript/no-explicit-any'");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("bans on some of a module's names in real oxlint", () => {
+  let dir = "";
+  beforeAll(() => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "ck-import-names-")));
+  });
+  afterAll(() => {
+    if (dir.length > 0) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("allows a namespace import and flags only the banned names read through it", () => {
+    const kit = defineCodingKitConfig({ runtime: ["browser"], style: "plain", frontend: "react" });
+    const rules = kit.rules as Record<string, unknown>;
+    const cfg = join(dir, "react.oxlintrc.json");
+    writeFileSync(
+      cfg,
+      JSON.stringify({
+        plugins: ["eslint"],
+        jsPlugins: [pluginEntry],
+        rules: Object.fromEntries(
+          ["eslint/no-restricted-imports", "coding-kit/no-restricted-import-names"].map((name) => [name, rules[name]]),
+        ),
+      }),
+      "utf8",
+    );
+    const sources: Record<string, string> = {
+      "button.tsx": 'import * as React from "react";\nexport const Button = () => React.useState(0);\n',
+      "legacy.tsx": 'import * as React from "react";\nexport const Input = React.forwardRef(() => null);\n',
+      "named.tsx": 'import { createElement as h, useState } from "react";\nexport const out = [h, useState];\n',
+      "destructured.tsx": 'import React from "react";\nconst { forwardRef } = React;\nexport const out = forwardRef;\n',
+    };
+    for (const [file, text] of Object.entries(sources)) writeFileSync(join(dir, file), text, "utf8");
+    const diags = runOxlintJson(cfg, Object.keys(sources), dir);
+    const codes = (file: string): string[] => diags.filter((d) => d.filename === file).map((d) => d.code);
+    expect(codes("button.tsx")).toEqual([]);
+    expect(codes("legacy.tsx")).toEqual(["coding-kit(no-restricted-import-names)"]);
+    expect(codes("named.tsx")).toEqual(["coding-kit(no-restricted-import-names)"]);
+    expect(codes("destructured.tsx")).toEqual(["coding-kit(no-restricted-import-names)"]);
   });
 });
 

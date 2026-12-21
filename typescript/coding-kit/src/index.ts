@@ -43,6 +43,7 @@ export type {
   OverrideInput,
   OxlintPluginKey,
   PickSpec,
+  ReasonedIgnore,
   ReasonedOverride,
   RuleDecision,
 } from "./oxlint/index.ts";

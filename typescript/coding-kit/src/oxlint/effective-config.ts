@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 
 import { normalizeMeaningfulReason } from "./reason.ts";
+import { canonicalizeOxlintRuleName } from "./rule-names.ts";
 import type { CodingKitExceptionRecord } from "./types.ts";
 
 /**
@@ -116,6 +117,16 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return Object.fromEntries(Object.entries(value));
 }
 
+/**
+ * A rule map keyed the kit's way: `oxlint --print-config` writes ESLint's rules unprefixed (`no-restricted-imports`)
+ * and resolves aliases, while a config built here writes `eslint/no-restricted-imports`.
+ */
+function asCanonicalRules(value: unknown): Record<string, unknown> | undefined {
+  const rules = asRecord(value);
+  if (rules === undefined) return undefined;
+  return Object.fromEntries(Object.entries(rules).map(([name, rule]) => [canonicalizeOxlintRuleName(name), rule]));
+}
+
 function asStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const out: string[] = [];
@@ -169,27 +180,43 @@ export function isCatchAllSourceGlob(glob: string): boolean {
   return false;
 }
 
-// Explicit test-only globs (supports `*.test.*`, `__tests__/**`, `tests/**`, `e2e/**`, and `test-utils/**`).
+// Explicit test-only globs: `*.test.*` files and `__tests__/**`, `tests/**` or `test/**` folders under any folders
+// (`src/**/*.spec.ts`), and `e2e/**` or `test-utils/**` under named or `*` folders (`services/api/e2e/**`).
 export const SAFE_TEST_FILE_GLOB_RE =
-  /^(?:(?:\*\*\/)?(?:[^/*{}]+\/)*\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:\*\*\/)?(?:[^/*{}]+\/)*(?:__tests__|tests)\/\*\*|(?:(?:apps|packages)\/(?:\*|[^/*{}]+)\/)?(?:e2e|test-utils)\/\*\*)$/;
+  /^(?:(?:[^/*{}]+\/|\*\*?\/)*(?:\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:__tests__|tests?)\/\*\*)|(?:(?:[^/*{}]+|\*)\/)*(?:e2e|test-utils)\/\*\*)$/;
 
 export function isSafeTestFileGlob(glob: string): boolean {
   if (glob.includes("..") || glob.startsWith("/") || isCatchAllSourceGlob(glob)) return false;
   return SAFE_TEST_FILE_GLOB_RE.test(glob);
 }
 
+/** Each package override's files, keyed as JSON, with the root import bans its own stack allows. */
+function extractPackageLifts(kitSettings: Record<string, unknown>): Map<string, ReadonlySet<string>> {
+  const lifts = new Map<string, ReadonlySet<string>>();
+  const raw = kitSettings["packageLifts"];
+  if (!Array.isArray(raw)) return lifts;
+  for (const item of raw) {
+    const rec = asRecord(item);
+    if (rec !== undefined) lifts.set(JSON.stringify(asStringArray(rec["files"])), new Set(asStringArray(rec["lifts"])));
+  }
+  return lifts;
+}
+
 function extractKitSettings(printedConfig: Record<string, unknown>): {
   readonly managed: boolean;
   readonly exceptions: CodingKitExceptionRecord[];
   readonly invalidReasonCount: number;
+  readonly packageLifts: ReadonlyMap<string, ReadonlySet<string>>;
 } {
   const settings = asRecord(printedConfig["settings"]);
-  if (settings === undefined) return { managed: false, exceptions: [], invalidReasonCount: 0 };
-  const kitSettings = asRecord(settings["coding-kit"]);
-  if (kitSettings === undefined) return { managed: false, exceptions: [], invalidReasonCount: 0 };
+  const kitSettings = settings === undefined ? undefined : asRecord(settings["coding-kit"]);
+  if (kitSettings === undefined) {
+    return { managed: false, exceptions: [], invalidReasonCount: 0, packageLifts: new Map() };
+  }
   const managed = kitSettings["managed"] === true;
+  const packageLifts = extractPackageLifts(kitSettings);
   const raw = kitSettings["exceptions"];
-  if (!Array.isArray(raw)) return { managed, exceptions: [], invalidReasonCount: 0 };
+  if (!Array.isArray(raw)) return { managed, exceptions: [], invalidReasonCount: 0, packageLifts };
 
   const result: CodingKitExceptionRecord[] = [];
   let invalidReasonCount = 0;
@@ -197,7 +224,7 @@ function extractKitSettings(printedConfig: Record<string, unknown>): {
     const rec = asRecord(item);
     if (rec === undefined) continue;
     const files = asStringArray(rec["files"]);
-    const rules = asStringArray(rec["rules"]);
+    const rules = asStringArray(rec["rules"]).map(canonicalizeOxlintRuleName);
     if (files.length === 0 || rules.length === 0) continue;
     const normalizedReason = normalizeMeaningfulReason(rec["reason"]);
     if (normalizedReason === undefined) {
@@ -206,7 +233,7 @@ function extractKitSettings(printedConfig: Record<string, unknown>): {
     }
     result.push({ files, rules, reason: normalizedReason });
   }
-  return { managed, exceptions: result, invalidReasonCount };
+  return { managed, exceptions: result, invalidReasonCount, packageLifts };
 }
 
 function sameStringList(a: readonly string[], b: readonly string[]): boolean {
@@ -348,6 +375,7 @@ function checkEffectiveOverrides(
   required: ReadonlySet<string>,
   allowedTestSets: readonly (readonly string[])[],
   rootRules: Record<string, unknown> | undefined,
+  packageLifts: ReadonlyMap<string, ReadonlySet<string>>,
   violations: string[],
 ): void {
   const rootImportPaths = extractRestrictedImportPathNames(rootRules?.["eslint/no-restricted-imports"]);
@@ -355,14 +383,15 @@ function checkEffectiveOverrides(
     const entry = asRecord(overrides[idx]);
     if (entry === undefined) continue;
     const files = asStringArray(entry["files"]);
-    const rules = asRecord(entry["rules"]);
+    const rules = asCanonicalRules(entry["rules"]);
     if (rules === undefined) continue;
 
     if (rootImportPaths.size > 0 && "eslint/no-restricted-imports" in rules) {
       const ovImportRule = rules["eslint/no-restricted-imports"];
       if (isRuleEnabledError(ovImportRule)) {
         const ovPaths = extractRestrictedImportPathNames(ovImportRule);
-        const missingPaths = [...rootImportPaths].filter((p) => !ovPaths.has(p));
+        const lifted = packageLifts.get(JSON.stringify(files));
+        const missingPaths = [...rootImportPaths].filter((p) => !ovPaths.has(p) && lifted?.has(p) !== true);
         const hasMatchingException = exceptions.some(
           (ex) => sameStringList(ex.files, files) && ex.rules.includes("eslint/no-restricted-imports"),
         );
@@ -445,8 +474,8 @@ export function checkEffectiveConfig(
   }
 
   const violations: string[] = [];
-  const { managed, exceptions, invalidReasonCount } = extractKitSettings(root);
-  const required = new Set<string>(options.requiredRules ?? []);
+  const { managed, exceptions, invalidReasonCount, packageLifts } = extractKitSettings(root);
+  const required = new Set<string>((options.requiredRules ?? []).map(canonicalizeOxlintRuleName));
   const expectedPluginSpecifier = options.expectedPluginSpecifier ?? "coding-kit/plugin";
 
   if (!managed) {
@@ -481,7 +510,7 @@ export function checkEffectiveConfig(
     }
   }
 
-  const rootRules = asRecord(root["rules"]);
+  const rootRules = asCanonicalRules(root["rules"]);
   if (rootRules === undefined) {
     violations.push("Effective Oxlint config is missing the required `rules` block.");
   } else {
@@ -511,7 +540,7 @@ export function checkEffectiveConfig(
   const overrides = root["overrides"];
   if (Array.isArray(overrides)) {
     const allowedTestSets: readonly (readonly string[])[] = options.testFiles !== undefined ? [options.testFiles] : [];
-    checkEffectiveOverrides(overrides, exceptions, required, allowedTestSets, rootRules, violations);
+    checkEffectiveOverrides(overrides, exceptions, required, allowedTestSets, rootRules, packageLifts, violations);
   }
 
   return {

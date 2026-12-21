@@ -80,8 +80,9 @@ function inspectDisableComment(
     return { kind: "blanket" };
   }
 
-  const sepMatch = REASON_SEPARATOR.exec(` ${rest}`);
-  const rulePart = sepMatch === null ? rest : rest.slice(0, Math.max(0, sepMatch.index - 1)).trim();
+  // Oxlint ends the rule list at the first `--`, spaced or not (`rule-- reason` still names `rule`).
+  const ruleEnd = rest.indexOf("--");
+  const rulePart = (ruleEnd === -1 ? rest : rest.slice(0, ruleEnd)).trim();
   if (rulePart.length === 0) {
     return { kind: "blanket" };
   }
@@ -99,6 +100,7 @@ function inspectDisableComment(
     return { kind: "restOfFile" };
   }
 
+  const sepMatch = REASON_SEPARATOR.exec(` ${rest}`);
   if (sepMatch === null) {
     return { kind: "missingReason" };
   }
@@ -143,7 +145,7 @@ export const disableNeedsReason: RuleModule = {
       restOfFileDisable:
         "File-wide `disable` comments silence code nobody has written yet. Scope the exception to one line with `oxlint-disable-next-line <rule> -- <reason>` or `oxlint-disable-line`.",
       selfSuppress:
-        "Do not suppress `coding-kit/disable-needs-reason`. Fix the underlying issue or document the exception reason with ` -- <reason>`.",
+        "Do not suppress `coding-kit/disable-needs-reason` (line {{line}}). Fix the underlying issue or document the exception reason with ` -- <reason>`.",
       lockedRule:
         "`{{rule}}` guards a security or data-integrity invariant and cannot be silenced with an inline disable comment. Fix the underlying code instead.",
       nonDirectiveComment:
@@ -157,16 +159,20 @@ export const disableNeedsReason: RuleModule = {
     const disallowNonDirective = options.disallowNonDirectiveComments === true;
 
     return {
-      Program(programNode) {
+      Program() {
         const comments = context.sourceCode.getAllComments?.() ?? [];
         for (const comment of comments) {
           const issue = inspectDisableComment(comment, locked);
           if (issue !== undefined) {
             if (issue.kind === "self") {
-              // Report on the Program start when the self-suppressing directive sits on a later line
-              // so a `-line` or `-next-line` directive cannot swallow this diagnostic in real Oxlint.
-              const reportTarget = (comment.loc?.start.line ?? 1) > 1 ? programNode : comment;
-              context.report({ node: reportTarget, messageId: "selfSuppress" });
+              // Oxlint drops reports on the directive's own comment and on the Program, but no
+              // disable directive reaches the end of the file, so report there and name the line.
+              const end = context.sourceCode.getLocFromIndex(context.sourceCode.text?.length ?? 0);
+              context.report({
+                loc: { start: end, end },
+                messageId: "selfSuppress",
+                data: { line: String(comment.loc?.start.line ?? 1) },
+              });
             } else if (issue.kind === "locked") {
               context.report({ node: comment, messageId: "lockedRule", data: { rule: issue.rule ?? "" } });
             } else if (issue.kind === "blanket") {

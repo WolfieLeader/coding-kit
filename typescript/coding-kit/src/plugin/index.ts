@@ -49,6 +49,7 @@ import { noRawColors } from "./rules/no-raw-colors.ts";
 import { noRawSqlSinks } from "./rules/no-raw-sql-sinks.ts";
 import { noRealTimeWaitInTests } from "./rules/no-real-time-wait-in-tests.ts";
 import { noRedactedValue } from "./rules/no-redacted-value.ts";
+import { noRestrictedImportNames } from "./rules/no-restricted-import-names.ts";
 import { noSensitiveOutput } from "./rules/no-sensitive-output.ts";
 import { noShellExec } from "./rules/no-shell-exec.ts";
 import { noStaticElementId } from "./rules/no-static-element-id.ts";
@@ -192,6 +193,7 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "require-route-security-test": requireRouteSecurityTest,
   "import-boundaries": importBoundaries,
   "no-public-env-secret": noPublicEnvSecret,
+  "no-restricted-import-names": noRestrictedImportNames,
 };
 
 export const codingKitRules: Readonly<Record<string, RuleModule>> = Object.fromEntries(

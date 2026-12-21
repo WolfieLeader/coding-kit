@@ -8,7 +8,6 @@ export default defineCodingKitConfig({
     "src/effect": { runtime: ["node"], style: "effect", kind: "library" },
   },
   pluginSpecifier: "./src/plugin/index.ts",
-  ignorePatterns: ["dist/**", "test/**"],
   overrides: [
     override({
       files: ["src/tsconfig/local-time.d.ts"],

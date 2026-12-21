@@ -20,6 +20,7 @@ import {
   normalizeMeaningfulReason,
   overrideReason,
 } from "./reason.ts";
+import { canonicalizeOxlintRuleName } from "./rule-names.ts";
 import { assertNoLegacyKeys, packageFolder, resolveStack } from "./stack.ts";
 import type { ResolvedStack, StackChoices } from "./stack.ts";
 import type {
@@ -32,6 +33,7 @@ import type {
   DecisionLayerName,
   OxlintPluginKey,
   OverrideInput,
+  ReasonedIgnore,
   ReasonedOverride,
   RuleDecision,
 } from "./types.ts";
@@ -85,6 +87,7 @@ export type {
   PendingPluginDecision,
   PickSpec,
   PluginRuleDecisions,
+  ReasonedIgnore,
   ReasonedOverride,
   RuleArgDecision,
   RuleDecision,
@@ -117,19 +120,22 @@ const DEFAULT_PLUGIN_SPECIFIER = "coding-kit/plugin";
 const REGEXP_PLUGIN_SPECIFIER = "eslint-plugin-regexp";
 const MIN_REASON_LENGTH = MIN_OVERRIDE_REASON_LENGTH;
 
-function canonicalizeOxlintRuleName(name: string): string {
-  if (name.startsWith("@typescript-eslint/")) {
-    return `typescript/${name.slice("@typescript-eslint/".length)}`;
-  }
-  if (!name.includes("/")) {
-    return `eslint/${name}`;
-  }
-  return name;
+/**
+ * The kit rule that `name` set to `value` would change, if any. Oxlint resolves an unprefixed name to whichever
+ * plugin has that rule (`rules-of-hooks` is `react/rules-of-hooks`), so it matches every kit rule of that name.
+ */
+function changedKitRule(kitRules: ReadonlyMap<string, string>, name: string, value: unknown): boolean {
+  const json = JSON.stringify(value);
+  const differs = (canonical: string): boolean => kitRules.has(canonical) && kitRules.get(canonical) !== json;
+  if (name.includes("/")) return differs(canonicalizeOxlintRuleName(name));
+  return [...kitRules.keys()].some((kitName) => kitName.endsWith(`/${name}`) && differs(kitName));
 }
 
 const RULE_IMPORTS = "eslint/no-restricted-imports";
 const RULE_GLOBALS = "eslint/no-restricted-globals";
 const RULE_PROPERTIES = "eslint/no-restricted-properties";
+// Bans on some of a module's names: Oxlint's `importNames` would also reject every namespace import of the module.
+const RULE_IMPORT_NAMES = "coding-kit/no-restricted-import-names";
 
 const KIT_BASE_ALWAYS_RULES: readonly string[] = [
   "coding-kit/no-local-date-string",
@@ -381,7 +387,7 @@ function buildImportBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string]
   const seenPatterns = new Set<string>();
 
   for (const ban of bans) {
-    if (ban.import === undefined) continue;
+    if (ban.import === undefined || ban.names !== undefined) continue;
     const message = banMessage(ban);
 
     if (ban.import.endsWith("*")) {
@@ -392,15 +398,9 @@ function buildImportBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string]
       continue;
     }
 
-    const key = `${ban.import}::${(ban.names ?? []).join(",")}`;
-    if (seenPaths.has(key)) continue;
-    seenPaths.add(key);
-
-    const entry: Record<string, unknown> = { name: ban.import, message };
-    if (ban.names !== undefined && ban.names.length > 0) {
-      entry["importNames"] = [...ban.names];
-    }
-    paths.push(entry);
+    if (seenPaths.has(ban.import)) continue;
+    seenPaths.add(ban.import);
+    paths.push({ name: ban.import, message });
   }
 
   const options: Record<string, unknown> = {};
@@ -408,6 +408,20 @@ function buildImportBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string]
   if (patterns.length > 0) options["patterns"] = patterns;
 
   return ["error", options];
+}
+
+/** The bans on some of a module's names, or undefined when there are none. */
+function buildImportNameBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string] | undefined {
+  const paths: { name: string; importNames: string[]; message: string }[] = [];
+  const seen = new Set<string>();
+  for (const ban of bans) {
+    if (ban.import === undefined || ban.names === undefined) continue;
+    const key = `${ban.import}::${ban.names.join(",")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    paths.push({ name: ban.import, importNames: [...ban.names], message: banMessage(ban) });
+  }
+  return paths.length === 0 ? undefined : ["error", { paths }];
 }
 
 function buildGlobalBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string] {
@@ -627,6 +641,54 @@ function addKitRulesForLayers(
   return usesKit;
 }
 
+/**
+ * The bans in either of ESLint's option forms, `["error", { paths, patterns }]` or `["error", "lodash", { name }]`,
+ * with each bare module name written as a `{ name }` entry.
+ */
+function restrictedImportLists(value: readonly unknown[]): { paths: unknown[]; patterns: unknown[] } {
+  const paths: unknown[] = [];
+  const patterns: unknown[] = [];
+  for (const entry of value.slice(1)) {
+    if (typeof entry === "object" && entry !== null && ("paths" in entry || "patterns" in entry)) {
+      if ("paths" in entry && Array.isArray(entry.paths)) paths.push(...(entry.paths as unknown[]));
+      if ("patterns" in entry && Array.isArray(entry.patterns)) patterns.push(...(entry.patterns as unknown[]));
+    } else {
+      paths.push(entry);
+    }
+  }
+  return { paths: paths.map((entry) => (typeof entry === "string" ? { name: entry } : entry)), patterns };
+}
+
+/** The modules a `no-restricted-imports` value bans by name. */
+function importBanNames(value: DummyRuleMap[string]): string[] {
+  if (!Array.isArray(value)) return [];
+  return restrictedImportLists(value).paths.flatMap((entry) =>
+    typeof entry === "object" && entry !== null && "name" in entry && typeof entry.name === "string"
+      ? [entry.name]
+      : [],
+  );
+}
+
+const RESTRICTION_RULES: ReadonlySet<string> = new Set([RULE_IMPORTS, RULE_GLOBALS, RULE_PROPERTIES]);
+
+/**
+ * Spell the restriction rules the kit's way, so `no-restricted-imports` merges with the stack's bans instead of
+ * replacing them in Oxlint, and the one-override-per-rule checks see it.
+ */
+function canonicalRestrictionKeys<T extends OxlintOverride>(ov: T): T {
+  if (ov.rules === undefined) return ov;
+  const rules: DummyRuleMap = {};
+  for (const [key, value] of Object.entries(ov.rules)) {
+    const canonical = canonicalizeOxlintRuleName(key);
+    const name = RESTRICTION_RULES.has(canonical) ? canonical : key;
+    if (name in rules) {
+      throw new Error(`coding-kit: an override sets '${name}' twice under different names; keep one.`);
+    }
+    rules[name] = value;
+  }
+  return { ...ov, rules };
+}
+
 function mergeRestrictionRuleWithRoot(
   ruleName: string,
   rootValue: DummyRuleMap[string],
@@ -637,17 +699,11 @@ function mergeRestrictionRuleWithRoot(
     return overrideValue;
   }
   if (ruleName === RULE_IMPORTS) {
-    const rootOpt = (rootValue[1] ?? {}) as {
-      readonly paths?: readonly unknown[];
-      readonly patterns?: readonly unknown[];
-    };
-    const ovOpt = (overrideValue[1] ?? {}) as {
-      readonly paths?: readonly unknown[];
-      readonly patterns?: readonly unknown[];
-    };
+    const rootLists = restrictedImportLists(rootValue);
+    const ovLists = restrictedImportLists(overrideValue);
     const merged: Record<string, unknown> = {};
-    const paths = [...(rootOpt.paths ?? []), ...(ovOpt.paths ?? [])];
-    const patterns = [...(rootOpt.patterns ?? []), ...(ovOpt.patterns ?? [])];
+    const paths = [...rootLists.paths, ...ovLists.paths];
+    const patterns = [...rootLists.patterns, ...ovLists.patterns];
     if (paths.length > 0) merged["paths"] = paths;
     if (patterns.length > 0) merged["patterns"] = patterns;
     return [overrideValue[0], merged];
@@ -694,7 +750,7 @@ function buildConfigForLayers(
     readonly units?: readonly ConfigUnit[];
     readonly extraPlugins?: readonly BuiltinOxlintPlugin[];
     readonly extraJsPlugins?: readonly ExternalPluginEntry[];
-    readonly extraIgnorePatterns?: readonly string[];
+    readonly extraIgnores?: readonly ReasonedIgnore[];
     readonly extraOverrides?: readonly OxlintOverride[];
     readonly extraRules?: DummyRuleMap;
     readonly extraSettings?: Record<string, unknown>;
@@ -733,6 +789,10 @@ function buildConfigForLayers(
     plugins.add("eslint");
     rules[RULE_IMPORTS] = buildImportBanRuleValue(bans);
   }
+  const importNameBans = buildImportNameBanRuleValue(bans);
+  if (importNameBans !== undefined) {
+    rules[RULE_IMPORT_NAMES] = importNameBans;
+  }
   if (options.isBaseIncluded || hasGlobalBans) {
     plugins.add("eslint");
     rules[RULE_GLOBALS] = buildGlobalBanRuleValue(bans);
@@ -752,7 +812,7 @@ function buildConfigForLayers(
   };
 
   const usesKit = addKitRulesForLayers(layerSet, rules, prodOnlyRules, testOnlyRules);
-  if (usesKit) {
+  if (usesKit || importNameBans !== undefined) {
     addJsPlugin(codingKitPlugin(options.pluginSpecifier));
   }
 
@@ -785,10 +845,7 @@ function buildConfigForLayers(
     Object.entries(rules).map(([name, value]) => [canonicalizeOxlintRuleName(name), JSON.stringify(value)]),
   );
   for (const name of testOnlyRules) kitRules.set(canonicalizeOxlintRuleName(name), JSON.stringify("error"));
-  const changesKitRule = (name: string, value: unknown): boolean => {
-    const canonical = canonicalizeOxlintRuleName(name);
-    return kitRules.has(canonical) && kitRules.get(canonical) !== JSON.stringify(value);
-  };
+  const changesKitRule = (name: string, value: unknown): boolean => changedKitRule(kitRules, name, value);
 
   if (options.extraRules !== undefined) {
     for (const [key, value] of Object.entries(options.extraRules)) {
@@ -815,12 +872,15 @@ function buildConfigForLayers(
       addIgnore(pattern);
     }
   }
-  for (const pattern of options.extraIgnorePatterns ?? []) {
-    addIgnore(pattern);
-  }
 
   const overrides: OxlintOverride[] = [];
   const declaredExceptions: CodingKitExceptionRecord[] = [];
+  // Root import bans a package's own stack allows, so checkEffectiveConfig() can tell them from a dropped ban.
+  const packageLifts: { files: string[]; lifts: string[] }[] = [];
+  for (const ignore of options.extraIgnores ?? []) {
+    for (const pattern of ignore.files) addIgnore(pattern);
+    declaredExceptions.push({ files: [...ignore.files], rules: ["*"], reason: ignore.reason });
+  }
   const recordException = (entry: OxlintOverride, reason: string): void => {
     const ruleNames = Object.keys(entry.rules ?? {});
     if (entry.files.length > 0 && ruleNames.length > 0) {
@@ -834,6 +894,8 @@ function buildConfigForLayers(
 
   // Apply package units before test overrides so test-file lifts also cover each package's prod-only rules.
   const unitOverrides: OxlintOverride[] = [];
+  // A package's own overrides follow the test-file override, as the root's do, so they can change test-only rules.
+  const unitUserOverrides: OxlintOverride[] = [];
   const boundaryPolicies: ImportBoundaryPolicy[] = [];
   const unitRestrictedRules = new Set<string>();
   const extraRestrictedRules = new Set<string>();
@@ -877,8 +939,7 @@ function buildConfigForLayers(
         .map(([name, value]) => [canonicalizeOxlintRuleName(name), JSON.stringify(value)]),
     );
     for (const [key, value] of Object.entries(options.extraRules ?? {})) {
-      const kitValue = unitKitRules.get(canonicalizeOxlintRuleName(key));
-      if (value !== undefined && kitValue !== undefined && kitValue !== JSON.stringify(value)) {
+      if (value !== undefined && changedKitRule(unitKitRules, key, value)) {
         throw new Error(
           `coding-kit: a \`rules\` entry changes ${key}, which the kit sets. Use override({ files, rules, reason }) so the change says why.`,
         );
@@ -903,6 +964,17 @@ function buildConfigForLayers(
     const mergedUnitBans = collectBans(["base", ...unitLayers], options.isBaseIncluded, unit.choices);
     unitRules[RULE_IMPORTS] = buildImportBanRuleValue(mergedUnitBans);
     unitRestrictedRules.add(RULE_IMPORTS);
+    const unitBanNames = new Set(importBanNames(unitRules[RULE_IMPORTS]));
+    const lifts = importBanNames(rules[RULE_IMPORTS]).filter((name) => !unitBanNames.has(name));
+    if (lifts.length > 0) packageLifts.push({ files: [...unit.files], lifts });
+    const unitImportNameBans = buildImportNameBanRuleValue(mergedUnitBans);
+    if (unitImportNameBans !== undefined) {
+      unitRules[RULE_IMPORT_NAMES] = unitImportNameBans;
+      addJsPlugin(codingKitPlugin(options.pluginSpecifier));
+    } else if (RULE_IMPORT_NAMES in rules) {
+      // No bans of its own: replace the root's, as "off" would read as a weakened kit rule.
+      unitRules[RULE_IMPORT_NAMES] = ["error", { paths: [] }];
+    }
     if (RULE_GLOBALS in unitRules) {
       unitRules[RULE_GLOBALS] = buildGlobalBanRuleValue(mergedUnitBans);
       unitRestrictedRules.add(RULE_GLOBALS);
@@ -930,7 +1002,8 @@ function buildConfigForLayers(
     }
 
     const unitExtraRestricted = new Set<string>();
-    for (const ov of unit.overrides ?? []) {
+    for (const unitOv of unit.overrides ?? []) {
+      const ov = canonicalRestrictionKeys(unitOv);
       const reason = getOverrideReason(ov);
       if (reason === undefined) {
         throw new Error(
@@ -949,7 +1022,7 @@ function buildConfigForLayers(
         const remainder = stripImportRule(ov);
         if (remainder !== undefined) {
           const mergedRemainder = mergeExtraOverrideBans(remainder, { ...rules, ...unitRules });
-          unitOverrides.push(mergedRemainder);
+          unitUserOverrides.push(mergedRemainder);
           recordException(mergedRemainder, reason);
         }
         continue;
@@ -965,7 +1038,7 @@ function buildConfigForLayers(
         }
       }
       const mergedUnitOv = mergeExtraOverrideBans(ov, { ...rules, ...unitRules });
-      unitOverrides.push(mergedUnitOv);
+      unitUserOverrides.push(mergedUnitOv);
       recordException(mergedUnitOv, reason);
     }
   }
@@ -994,6 +1067,7 @@ function buildConfigForLayers(
       rules: testRules,
     });
   }
+  overrides.push(...unitUserOverrides);
 
   if (paths?.config !== undefined && paths.config.length > 0) {
     const badGlob = paths.config.find((g) => isCatchAllSourceGlob(g));
@@ -1036,7 +1110,8 @@ function buildConfigForLayers(
     }
   }
 
-  for (const extra of options.extraOverrides ?? []) {
+  for (const extraOv of options.extraOverrides ?? []) {
+    const extra = canonicalRestrictionKeys(extraOv);
     const reason = getOverrideReason(extra);
     const changed = Object.entries(extra.rules ?? {}).find(([name, value]) => changesKitRule(name, value));
     if (changed !== undefined && reason === undefined) {
@@ -1118,7 +1193,11 @@ function buildConfigForLayers(
 
   const mergedSettings: Record<string, unknown> = { ...options.extraSettings };
   if (options.isManaged === true) {
-    mergedSettings["coding-kit"] = { managed: true, exceptions: declaredExceptions };
+    mergedSettings["coding-kit"] = {
+      managed: true,
+      exceptions: declaredExceptions,
+      ...(packageLifts.length > 0 ? { packageLifts } : {}),
+    };
   } else if (options.isBaseIncluded && (declaredExceptions.length > 0 || Object.keys(mergedSettings).length > 0)) {
     mergedSettings["coding-kit"] = { exceptions: declaredExceptions };
   }
@@ -1241,6 +1320,19 @@ function overrideInFolder(ov: ReasonedOverride, folder: string, where: string): 
   };
 }
 
+function reasonedIgnore(ignore: ReasonedIgnore): ReasonedIgnore {
+  const reason = normalizeMeaningfulReason(ignore.reason);
+  if (reason === undefined) {
+    throw new Error(
+      `coding-kit ignorePatterns requires a meaningful reason of at least ${String(MIN_REASON_LENGTH)} characters and 2 distinct words (got ${JSON.stringify(ignore.reason)}): an ignore turns off every rule in those files.`,
+    );
+  }
+  if (ignore.files.length === 0) {
+    throw new Error("coding-kit ignorePatterns requires at least one file glob in `files`.");
+  }
+  return { files: [...ignore.files], reason };
+}
+
 export function defineCodingKitConfig(options: CodingKitConfigOptions): OxlintConfig {
   assertNoLegacyKeys(options);
   const root = resolveStack(options, {}, "the root config");
@@ -1282,7 +1374,7 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions): OxlintCo
     choices: root,
     extraPlugins: [...(options.plugins ?? [])],
     extraJsPlugins: [...(options.jsPlugins ?? [])],
-    extraIgnorePatterns: [...(options.ignorePatterns ?? [])],
+    extraIgnores: (options.ignorePatterns ?? []).map(reasonedIgnore),
     extraOverrides,
     extraRules: mergedExtraRules,
     extraSettings: mergedExtraSettings,
