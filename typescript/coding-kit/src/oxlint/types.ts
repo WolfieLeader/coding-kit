@@ -189,6 +189,12 @@ export interface OverrideInput {
   readonly excludeFiles?: readonly string[];
 }
 
+/** Files Oxlint skips, with why: an ignore turns off every rule there, locked ones included. */
+export interface ReasonedIgnore {
+  readonly files: readonly string[];
+  readonly reason: string;
+}
+
 export interface ReasonedOverride extends OxlintOverride {
   readonly [overrideReason]: string;
   readonly [boundaryPolicySymbol]?: AttachedBoundaryPolicy;
@@ -228,7 +234,7 @@ export interface CodingKitConfigOptions extends CodingKitStack {
   readonly packages?: Readonly<Record<string, CodingKitPackage>>;
   readonly paths?: CodingKitPaths;
   readonly overrides?: readonly ReasonedOverride[];
-  readonly ignorePatterns?: readonly string[];
+  readonly ignorePatterns?: readonly ReasonedIgnore[];
   readonly plugins?: readonly BuiltinOxlintPlugin[];
   readonly jsPlugins?: readonly ExternalPluginEntry[];
   readonly rules?: DummyRuleMap;

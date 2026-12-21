@@ -33,6 +33,7 @@ import type {
   DecisionLayerName,
   OxlintPluginKey,
   OverrideInput,
+  ReasonedIgnore,
   ReasonedOverride,
   RuleDecision,
 } from "./types.ts";
@@ -86,6 +87,7 @@ export type {
   PendingPluginDecision,
   PickSpec,
   PluginRuleDecisions,
+  ReasonedIgnore,
   ReasonedOverride,
   RuleArgDecision,
   RuleDecision,
@@ -748,7 +750,7 @@ function buildConfigForLayers(
     readonly units?: readonly ConfigUnit[];
     readonly extraPlugins?: readonly BuiltinOxlintPlugin[];
     readonly extraJsPlugins?: readonly ExternalPluginEntry[];
-    readonly extraIgnorePatterns?: readonly string[];
+    readonly extraIgnores?: readonly ReasonedIgnore[];
     readonly extraOverrides?: readonly OxlintOverride[];
     readonly extraRules?: DummyRuleMap;
     readonly extraSettings?: Record<string, unknown>;
@@ -870,14 +872,15 @@ function buildConfigForLayers(
       addIgnore(pattern);
     }
   }
-  for (const pattern of options.extraIgnorePatterns ?? []) {
-    addIgnore(pattern);
-  }
 
   const overrides: OxlintOverride[] = [];
   const declaredExceptions: CodingKitExceptionRecord[] = [];
   // Root import bans a package's own stack allows, so checkEffectiveConfig() can tell them from a dropped ban.
   const packageLifts: { files: string[]; lifts: string[] }[] = [];
+  for (const ignore of options.extraIgnores ?? []) {
+    for (const pattern of ignore.files) addIgnore(pattern);
+    declaredExceptions.push({ files: [...ignore.files], rules: ["*"], reason: ignore.reason });
+  }
   const recordException = (entry: OxlintOverride, reason: string): void => {
     const ruleNames = Object.keys(entry.rules ?? {});
     if (entry.files.length > 0 && ruleNames.length > 0) {
@@ -1317,6 +1320,19 @@ function overrideInFolder(ov: ReasonedOverride, folder: string, where: string): 
   };
 }
 
+function reasonedIgnore(ignore: ReasonedIgnore): ReasonedIgnore {
+  const reason = normalizeMeaningfulReason(ignore.reason);
+  if (reason === undefined) {
+    throw new Error(
+      `coding-kit ignorePatterns requires a meaningful reason of at least ${String(MIN_REASON_LENGTH)} characters and 2 distinct words (got ${JSON.stringify(ignore.reason)}): an ignore turns off every rule in those files.`,
+    );
+  }
+  if (ignore.files.length === 0) {
+    throw new Error("coding-kit ignorePatterns requires at least one file glob in `files`.");
+  }
+  return { files: [...ignore.files], reason };
+}
+
 export function defineCodingKitConfig(options: CodingKitConfigOptions): OxlintConfig {
   assertNoLegacyKeys(options);
   const root = resolveStack(options, {}, "the root config");
@@ -1358,7 +1374,7 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions): OxlintCo
     choices: root,
     extraPlugins: [...(options.plugins ?? [])],
     extraJsPlugins: [...(options.jsPlugins ?? [])],
-    extraIgnorePatterns: [...(options.ignorePatterns ?? [])],
+    extraIgnores: (options.ignorePatterns ?? []).map(reasonedIgnore),
     extraOverrides,
     extraRules: mergedExtraRules,
     extraSettings: mergedExtraSettings,

@@ -399,10 +399,16 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     renamedPluginCfg["jsPlugins"] = [{ name: "other", specifier: "coding-kit/plugin" }];
     expect(checkEffectiveConfig(renamedPluginCfg).ok).toBe(false);
 
-    const broadIgnoreCfg = defineCodingKitConfig({ ...NODE, ignorePatterns: ["src/**"] });
+    const broadIgnoreCfg = defineCodingKitConfig({
+      ...NODE,
+      ignorePatterns: [{ files: ["src/**"], reason: "testing that a catch-all ignore fails the check" }],
+    });
     expect(checkEffectiveConfig(JSON.parse(JSON.stringify(broadIgnoreCfg))).ok).toBe(false);
 
-    const broadExtIgnoreCfg = defineCodingKitConfig({ ...NODE, ignorePatterns: ["src/**/*.{ts,tsx}"] });
+    const broadExtIgnoreCfg = defineCodingKitConfig({
+      ...NODE,
+      ignorePatterns: [{ files: ["src/**/*.{ts,tsx}"], reason: "testing that a catch-all ignore fails the check" }],
+    });
     expect(checkEffectiveConfig(JSON.parse(JSON.stringify(broadExtIgnoreCfg))).ok).toBe(false);
 
     const weakSensitive = JSON.parse(JSON.stringify(valid)) as Record<string, unknown>;
@@ -451,12 +457,28 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     }
   });
 
+  it("requires a reason for each ignore, which turns off every rule there, and records it", () => {
+    expect(() =>
+      defineCodingKitConfig({ ...NODE, ignorePatterns: [{ files: ["src/legacy/**"], reason: "old" }] }),
+    ).toThrow(/ignorePatterns requires a meaningful reason/);
+    expect(() =>
+      defineCodingKitConfig({ ...NODE, ignorePatterns: [{ files: [], reason: "vendored copy of a parser we patch" }] }),
+    ).toThrow(/ignorePatterns requires at least one file glob/);
+
+    const reason = "vendored copy of a parser we patch by hand";
+    const config = defineCodingKitConfig({ ...NODE, ignorePatterns: [{ files: ["src/vendor/**"], reason }] });
+    expect(config.ignorePatterns).toContain("src/vendor/**");
+    const kit = (config.settings as Record<string, { exceptions: unknown[] }>)["coding-kit"];
+    expect(kit?.exceptions).toContainEqual({ files: ["src/vendor/**"], rules: ["*"], reason });
+    expect(checkEffectiveConfig(JSON.parse(JSON.stringify(config))).ok).toBe(true);
+  });
+
   it("composes a browser TanStack Start app with regexp checks cleanly", () => {
     const config = defineCodingKitConfig({
       runtime: ["browser"],
       style: "plain",
       framework: "tanstack-start",
-      ignorePatterns: ["dist/**"],
+      ignorePatterns: [{ files: ["dist/**"], reason: "build output the bundler writes, checked in for deploys" }],
       overrides: [
         override({
           files: ["scripts/**/*.ts"],
