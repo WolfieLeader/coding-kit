@@ -102,6 +102,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **Import bans in overrides keep the stack's:** an override's `no-restricted-imports` under its unprefixed name replaced the stack's bans in Oxlint instead of joining them, and ESLint's list form (`["error", "lodash", { name: "pg" }]`) lost every ban it named. Both now merge with the stack's bans, and the one-override-per-rule check sees every spelling.
 - **Kit rules changed through an alias:** `rules` could change a kit rule under a name Oxlint reads as another (`react-hooks/`, `import-x/`, `jsx-a11y/`, `jsx-a11y-x/`, `@next/next/`, or no prefix, as in `rules-of-hooks`) without `override()`. Those spellings now count as the kit rule.
 - **A package's overrides on test files:** they came before the test-file override, which set the test-only rules again, so a package override that turned `no-real-time-wait-in-tests` off for `test/**` did nothing. A package's overrides now follow it, as the root's do.
+- **`coreOnlyImports({ allowEffectHttpClient: false })` banned nothing:** it banned `effect/unstable/http`, which effect 4.2.1 no longer exports. It now bans `effect/http`, where `HttpClient` lives.
 
 ## 0.2.2
 

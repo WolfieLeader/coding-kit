@@ -605,13 +605,19 @@ describe("coreOnlyImports and additive import boundaries", () => {
     expect(json).toContain("^drizzle-orm");
     expect(json).toContain("^node:");
     expect(json).toContain("auth/internal/");
-    expect(json).not.toContain("effect/unstable/http");
+    expect(json).not.toContain("effect/http");
 
     const strictOv = coreOnlyImports({
       files: ["src/**/*.ts"],
       allowEffectHttpClient: false,
     });
-    expect(JSON.stringify(strictOv.rules?.["eslint/no-restricted-imports"])).toContain("effect/unstable/http");
+    // effect 4.2.1 exports HttpClient from `effect/http`; `effect/unstable/*` is no longer a path.
+    const strictRule = strictOv.rules?.["eslint/no-restricted-imports"] as [string, { patterns: { regex: string }[] }];
+    const strictMatches = (specifier: string): boolean =>
+      strictRule[1].patterns.some((pattern) => testLinearPattern(pattern.regex, specifier));
+    expect(strictMatches("effect/http")).toBe(true);
+    expect(strictMatches("effect/http-api")).toBe(false);
+    expect(strictMatches("effect")).toBe(false);
   });
 
   it("rejects raw top-level eslint/no-restricted-imports overrides that would clobber packages", () => {
@@ -634,9 +640,9 @@ describe("coreOnlyImports and additive import boundaries", () => {
   it("matches linear-time NFA patterns accurately without catastrophic backtracking", () => {
     expect(testLinearPattern("^pg$", "pg")).toBe(true);
     expect(testLinearPattern("^pg$", "pg-boss")).toBe(false);
-    expect(testLinearPattern("^effect/unstable/http(?:/|$)", "effect/unstable/http")).toBe(true);
-    expect(testLinearPattern("^effect/unstable/http(?:/|$)", "effect/unstable/http/HttpClient")).toBe(true);
-    expect(testLinearPattern("^effect/unstable/http(?:/|$)", "effect/unstable/httpclient")).toBe(false);
+    expect(testLinearPattern("^effect/http(?:/|$)", "effect/http")).toBe(true);
+    expect(testLinearPattern("^effect/http(?:/|$)", "effect/http/internal/client")).toBe(true);
+    expect(testLinearPattern("^effect/http(?:/|$)", "effect/http-api")).toBe(false);
     expect(testLinearPattern("^\\.\\./auth/internal/", "../auth/internal/secret.ts")).toBe(true);
     expect(testLinearPattern("^\\.\\./auth/internal/", "./auth/internal/secret.ts")).toBe(false);
     // Classic ReDoS pattern finishes instantaneously in linear time:

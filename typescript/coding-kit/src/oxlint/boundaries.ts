@@ -136,7 +136,7 @@ export interface CoreOnlyImportsOptions {
   readonly excludeFiles?: readonly string[];
   /** Additional infrastructure/SDK import regex patterns restricted to `core/`. */
   readonly extraRestrictedImports?: readonly string[];
-  /** Allow Effect v4 `HttpClient` (`effect/unstable/http`) outside core (default: true). */
+  /** Allow Effect v4 `HttpClient` (`effect/http`) outside core (default: true). */
   readonly allowEffectHttpClient?: boolean;
 }
 
@@ -166,7 +166,7 @@ const DEFAULT_CORE_ONLY_PATTERNS: readonly string[] = [
 export function coreOnlyImports(options: CoreOnlyImportsOptions): ReasonedOverride {
   const restricted = [...DEFAULT_CORE_ONLY_PATTERNS, ...(options.extraRestrictedImports ?? [])];
   if (options.allowEffectHttpClient === false) {
-    restricted.push("^effect/unstable/http(?:/|$)");
+    restricted.push("^effect/http(?:/|$)");
   }
   const message =
     "Import raw infrastructure drivers and third-party SDKs only inside the core/ adapter boundary; expose typed Effect Context.Service capabilities to application code.";
