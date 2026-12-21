@@ -159,6 +159,20 @@ describe("findDisallowedDisables", () => {
     expect(LOCKED_DISABLE_RULES).toContain("coding-kit/no-append-only-writes");
     expect(LOCKED_DISABLE_RULES).toContain("coding-kit/no-redacted-value");
   });
+
+  it("ends the rule list at the first -- like Oxlint, so `rule-- reason` still names the rule", () => {
+    const findings = findDisallowedDisables(
+      "src/a.ts",
+      [
+        "// oxlint-disable-next-line coding-kit/no-shell-exec-- glued reason",
+        "/* oxlint-disable coding-kit/no-weak-crypto--reason */",
+        "// oxlint-disable-next-line eslint/no-bitwise-- protocol mask",
+      ].join("\n"),
+    );
+    expect(findings).toHaveLength(2);
+    expect(findings[0]).toContain("coding-kit/no-shell-exec");
+    expect(findings[1]).toContain("coding-kit/no-weak-crypto");
+  });
 });
 
 describe("parseArgs & buildStepEnv", () => {

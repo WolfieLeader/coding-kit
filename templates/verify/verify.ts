@@ -421,8 +421,9 @@ export function findDisallowedDisables(filePath: string, content: string): reado
     const match = DISABLE_DIRECTIVE_RE.exec(comment.text);
     if (match === null) continue;
     const rest = (match[1] ?? "").trim();
-    // Prepend a space so `-- reason` with no rule name still splits into an empty rule list.
-    const rulePart = ` ${rest}`.split(/\s+--(?:\s|$)/)[0]?.trim() ?? "";
+    // Oxlint ends the rule list at the first `--`, even one glued to a rule name (`rule-- why`).
+    const reasonStart = rest.indexOf("--");
+    const rulePart = (reasonStart === -1 ? rest : rest.slice(0, reasonStart)).trim();
     if (rulePart.length === 0) {
       findings.push(`${filePath}:${String(comment.line)}: blanket lint disable without explicit rule names`);
     } else {
