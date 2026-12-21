@@ -279,6 +279,18 @@ type Wrap struct {
 	In WithExtra `json:"in"`
 }
 
+// Loop and Back embed each other through pointers. encoding/json/v2 walks
+// into each struct once.
+type Loop struct {
+	*Back
+	Name string `json:"name"`
+}
+
+type Back struct {
+	*Loop
+	Note string `json:"note,omitzero"`
+}
+
 type Flags struct {
 	Admin bool `json:"admin,case:ignore"`
 }
@@ -316,6 +328,9 @@ func TestShapes(t *testing.T) {
 		{"pointer fallback unknown", parse[PointerExtra](v), `{"name":"a","role":"root"}`, "(body) unknown_key"},
 		{"nested fallback unknown", parse[Wrap](v), `{"in":{"name":"a","role":"root"}}`, "/in unknown_key"},
 		{"mapped fallback unknown", parse[map[string]WithExtra](v), `{"k":{"name":"a","role":"root"}}`, "(body) unknown_key"},
+		{"embed loop", parse[Loop](v), `{"name":"a","note":"b"}`, ""},
+		{"embed loop missing", parse[Loop](v), `{}`, "/name required"},
+		{"embed loop unknown", parse[Loop](v), `{"name":"a","x":1}`, "(body) unknown_key"},
 		{"null body pointer", parse[*Line](v), `null`, "(body) null"},
 		{"null body interface", parse[any](v), `null`, "(body) null"},
 		{"list", parse[[]Line](v), `[{"sku":"A","qty":1}]`, ""},

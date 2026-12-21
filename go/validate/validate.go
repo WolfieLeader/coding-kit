@@ -284,7 +284,7 @@ func safePath(t reflect.Type, path jsontext.Pointer) string {
 		case opaque(t):
 			return b.String()
 		case t.Kind() == reflect.Struct:
-			member, ok := memberType(t, token)
+			member, ok := memberType(t, token, nil)
 			if !ok {
 				return b.String()
 			}
@@ -320,7 +320,10 @@ func safeIssues(t reflect.Type, issues []Issue) []Issue {
 	return out
 }
 
-func memberType(t reflect.Type, name string) (reflect.Type, bool) {
+// memberType finds the type of t's member name. outer lists the structs that
+// embed t: like encoding/json/v2, it walks into each struct once, so a struct
+// that embeds itself through a pointer ends.
+func memberType(t reflect.Type, name string, outer []reflect.Type) (reflect.Type, bool) {
 	for _, f := range fieldsOf(t) {
 		ft := t.Field(f.index).Type
 		if !f.embedded {
@@ -330,8 +333,10 @@ func memberType(t reflect.Type, name string) (reflect.Type, bool) {
 
 			continue
 		}
-		if member, ok := memberType(deref(ft), name); ok {
-			return member, true
+		if inner := deref(ft); inner != t && !slices.Contains(outer, inner) {
+			if member, ok := memberType(inner, name, append(outer, t)); ok {
+				return member, true
+			}
 		}
 	}
 
@@ -359,7 +364,7 @@ func presence(t reflect.Type, v any, path string, out *[]Issue) {
 		presence(t.Elem(), v, path, out)
 	case reflect.Struct:
 		if obj, ok := v.(map[string]any); ok {
-			members(t, obj, path, out)
+			members(t, obj, path, out, nil)
 		}
 	case reflect.Slice, reflect.Array:
 		items, _ := v.([]any)
@@ -384,11 +389,15 @@ func element(t reflect.Type, v any, path string, out *[]Issue) {
 	presence(t, v, path, out)
 }
 
-func members(t reflect.Type, obj map[string]any, path string, out *[]Issue) {
+// members reports t's missing and null members in obj. outer is as for
+// memberType.
+func members(t reflect.Type, obj map[string]any, path string, out *[]Issue, outer []reflect.Type) {
 	for _, f := range fieldsOf(t) {
 		ft := t.Field(f.index).Type
 		if f.embedded {
-			members(deref(ft), obj, path, out)
+			if inner := deref(ft); inner != t && !slices.Contains(outer, inner) {
+				members(inner, obj, path, out, append(outer, t))
+			}
 
 			continue
 		}
