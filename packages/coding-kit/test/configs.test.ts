@@ -673,6 +673,20 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(defineCodingKitConfig({ runtime: ["browser"], style: "plain" }).rules?.[rule]).toBeUndefined();
   });
 
+  it("turns on astro-security only under framework astro, and lifts it in tests", () => {
+    const rule = "coding-kit/astro-security";
+    for (const runtime of ["node", "cloudflare-workers"] as const) {
+      const config = defineCodingKitConfig({ runtime: [runtime, "browser"], style: "plain", framework: "astro" });
+      expect(config.rules?.[rule], runtime).toBe("error");
+      const testOv = config.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
+      expect(testOv?.rules?.[rule], runtime).toBe("off");
+    }
+    expect(defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" }).rules?.[rule]).toBeUndefined();
+    expect(
+      defineCodingKitConfig({ runtime: ["node", "browser"], style: "plain", framework: "nextjs" }).rules?.[rule],
+    ).toBeUndefined();
+  });
+
   it("turns on no-blocking-kdf for service + node or bun, and lifts it in test files", () => {
     const rule = "coding-kit/no-blocking-kdf";
     const nodeService = defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" });

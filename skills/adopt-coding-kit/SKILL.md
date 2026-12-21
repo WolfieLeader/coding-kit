@@ -25,7 +25,7 @@ Choose either the composable npm package (recommended for full stacks and monore
    - Dead code: `knip`
    - Effect: `effect`, `@effect/tsgo`
 
-2. Create `oxlint.config.ts` using `defineCodingKitConfig()`. Name where the code runs (`runtime`, required) and how it is written (`style`: `"effect"`, recommended, or `"plain"`, required at the root), then what it uses: `server` (`"hono"` | `"effect-server"`), `frontend` (`"react"` | `"effect-ui"`), `framework` (`"tanstack-start"` | `"astro"`), `schema` (`"zod"` | `"effect-schema"` | `"none"`), and `kind` (`"service"` | `"library"` | `"cli"`) when nothing else implies it:
+2. Create `oxlint.config.ts` using `defineCodingKitConfig()`. Name where the code runs (`runtime`, required) and how it is written (`style`: `"effect"`, recommended, or `"plain"`, required at the root), then what it uses: `server` (`"hono"` | `"effect-server"`), `frontend` (`"react"` | `"effect-ui"`), `framework` (`"tanstack-start"` | `"nextjs"` | `"astro"`), `schema` (`"zod"` | `"effect-schema"` | `"none"`), and `kind` (`"service"` | `"library"` | `"cli"`) when nothing else implies it:
 
    ```ts
    import { defineCodingKitConfig } from "coding-kit";
@@ -45,6 +45,7 @@ Choose either the composable npm package (recommended for full stacks and monore
 3. Wire companion configs only for tools installed in step 1:
    - `oxfmt.config.ts`: `import { oxfmtConfig } from "coding-kit"; export default oxfmtConfig();`
    - `tsconfig.json`: `"extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/node.json", "coding-kit/tsconfig/effect.json"]` plus explicit `"include": ["src/**/*.ts", "src/**/*.tsx"]` (swap `node.json` for `cloudflare-workers.json`, `bun.json`, `browser.json`, `react.json`, `tanstack-start.json`, or `library.json`). Run `pnpm exec effect-tsgo tsrs --noEmit` to enforce Effect 4 diagnostics.
+   - Astro packages: make the `typecheck` script `astro check`. `tsc` skips `.astro` files entirely, so only `astro check` type-checks their frontmatter and templates.
    - Optional: `stylelint.config.mjs` (`stylelintConfig`), `.htmlvalidate.mjs` (`htmlValidateConfig`), `knip.config.ts` (`knipConfig`) — all imported directly from `"coding-kit"`.
 
 ### Path B: Use `"coding-kit/plugin"` directly (or vendor with `ast.ts`)

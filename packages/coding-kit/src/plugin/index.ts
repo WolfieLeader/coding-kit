@@ -1,5 +1,6 @@
 import type { CodingKitPlugin, RuleModule } from "./ast.ts";
 import { optimizeRule } from "./fast.ts";
+import { astroSecurity } from "./rules/astro-security.ts";
 import { boundedDecompress } from "./rules/bounded-decompress.ts";
 import { createRoutePropertyOrder } from "./rules/create-route-property-order.ts";
 import { databaseClock } from "./rules/database-clock.ts";
@@ -180,6 +181,7 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "hono-security-and-rpc": honoSecurityAndRpc,
   "effect-server-security": effectServerSecurity,
   "websocket-server-security": websocketServerSecurity,
+  "astro-security": astroSecurity,
   "effect-ui-security": effectUiSecurity,
   "effect-no-legacy-v3": effectNoLegacyV3,
   "drizzle-no-legacy-v0-api": drizzleNoLegacyV0Api,

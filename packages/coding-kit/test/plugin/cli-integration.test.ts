@@ -96,7 +96,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 85 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 86 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
@@ -143,6 +143,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "export const badSchemaName = z.object({ id: z.string() });",
         'export const badRouteOrder = createFileRoute("/x")({ loader: () => null, beforeLoad: () => null });',
         'export const badServerFn = createServerFn({ method: "POST" }).handler(async ({ data }: any) => data);',
+        'export function onRequest(context: any, next: any) { if (context.url.pathname.startsWith("/admin") && !context.locals.user) return context.redirect("/login"); return next(); }',
         "const p\u0430ss = 1;",
         "function infiniteLoop(): number { return infiniteLoop(); }",
         "function BadQueryComp() { return new QueryClient(); }",
@@ -219,7 +220,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 85 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 86 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -237,6 +238,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { createRoute } from "@hono/zod-openapi";',
         'import { WebSocketServer } from "ws";',
         'import { NextResponse } from "next/server";',
+        'import { defineMiddleware } from "astro:middleware";',
         'import { formatInvoice } from "./billing/invoice.ts";',
         "",
         "// oxlint-disable-next-line no-bitwise -- protocol header bitmask requires bitwise OR",
@@ -246,6 +248,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "const EMPTY_TAGS = [] as const;",
         'const ALLOWED_ROLES = new Set(["admin", "member"]);',
         'const SAFE_RE = new RegExp("^[a-z]+$", "i");',
+        'void defineMiddleware((context: any, next: any) => (context.url.pathname === "/" ? context.redirect("/en") : next()));',
         "",
         "async function runClean(db: any, users: any, c: any, sql: any, Effect: any, logger: any, expect: any, useEffect: any, useId: any, useQuery: any, safeRedirectUrl: any, setCookie: any, test: any, span: any, map: any, buf: any, isPending: boolean, nextUrl: string, id: string) {",
         '  if (!ALLOWED_ROLES.has("admin")) throw notFound();',

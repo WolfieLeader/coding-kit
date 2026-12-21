@@ -20,7 +20,8 @@ import { describe, expect, it } from "vitest";
  * routed app pass `Router.props(AppRoute)` and provide `Router.memory`.
  *
  * Keep one element around the view's content, as `h.main` does here: in
- * effect 4.2.1, `ssr` misses a change to the view's top-level element itself.
+ * effect 4.2.1, `ssr` misses a change to the view's top-level element itself
+ * (https://github.com/Effect-TS/effect/issues/12068).
  */
 
 const Page = Html.component({

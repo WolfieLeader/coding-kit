@@ -34,7 +34,7 @@ Strongest layer first. Native tooling. Zero monolithic wrappers.</p>
 `coding-kit` enforces every invariant on the **strongest layer that holds it**:
 
 1. **Types & architecture** — strict TypeScript 7 (`tsrs`), Go 1.27 packages, deep modules, single config/error boundaries
-2. **Linters & custom AST rules** — 843 upstream Oxlint rules explicitly decided across 14 plugins (46 Vue deferred) and completeness-tested, plus 85 custom Oxlint rules and 20 custom Go analyzers
+2. **Linters & custom AST rules** — 843 upstream Oxlint rules explicitly decided across 14 plugins (46 Vue deferred) and completeness-tested, plus 86 custom Oxlint rules and 20 custom Go analyzers
 3. **Automated tests & formal checks** — unit, fixture, consumer E2E, property-based (`fast-check`), and TLA+ models (`tla-ts`)
 4. **Prose last** — lean `AGENTS.md`, focused size-checked skills, and read-only fresh-context reviewers only for judgment calls tools cannot check
 
@@ -50,7 +50,7 @@ Every ecosystem uses its **native tools directly** — no monolithic wrapper CLI
 One modular ESM package with **3 clean exports** (`"coding-kit"`, `"coding-kit/plugin"`, `"coding-kit/tsconfig/*"`) and peer version ranges.
 
 - **100% explicit rule coverage** — dynamically tested against 843 decided Oxlint rules (889 total with deferred framework plugins), 160 `@effect/tsgo` diagnostics (wired via `coding-kit/tsconfig/effect.json` + `effect-tsgo tsrs`), 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
-- **85 custom Oxlint AST rules** — zero runtime dependencies, self-contained and vendorable if you prefer owning rules locally
+- **86 custom Oxlint AST rules** — zero runtime dependencies, self-contained and vendorable if you prefer owning rules locally
 - **Reason-enforced overrides** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })` and serializes exceptions to `settings["coding-kit"].exceptions` for `checkEffectiveConfig` (`oxlint --print-config`)
 - **One stack, named keys** — `runtime`, `style` (`"effect"` or `"plain"`), `frontend`, `framework`, `server`, `schema` and `kind`; the kit bans every second way, per package in a monorepo, plus typed `paths`
 - **All companion configs included** — `oxfmtConfig`, `stylelintConfig` (Baseline, Tailwind 4, logical RTL, motion), `htmlValidateConfig`, `knipConfig`, and composable `tsconfig` bases (including `effect.json`)

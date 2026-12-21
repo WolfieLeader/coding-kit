@@ -476,6 +476,45 @@ tsTester.run("no-real-time-wait-in-tests (Bun.sleep)", getRule("no-real-time-wai
   ],
 });
 
+// Playwright's isVisible/isHidden ignore `timeout` and return at once; web-first assertions retry.
+tsTester.run("no-real-time-wait-in-tests (Playwright one-shot checks)", getRule("no-real-time-wait-in-tests"), {
+  valid: [
+    'await expect(page.getByRole("button")).toBeVisible();',
+    'await expect(page.getByRole("dialog")).toBeHidden({ timeout: 5_000 });',
+    // Branching on the current state is a read, not an assertion.
+    'if (await banner.isVisible()) await banner.getByRole("button").click();',
+    // Vue Test Utils' isVisible() is synchronous.
+    "expect(wrapper.isVisible()).toBe(true);",
+    'expect(await page.title()).toBe("Home");',
+  ],
+  invalid: [
+    {
+      code: 'if (await page.getByText("Saved").isVisible({ timeout: 5_000 })) done();',
+      errors: [{ messageId: "ignoredTimeout", data: { method: "isVisible", assertion: "toBeVisible" } }],
+    },
+    {
+      code: 'await page.isHidden(".spinner", { timeout: 10_000 });',
+      errors: [{ messageId: "ignoredTimeout", data: { method: "isHidden", assertion: "toBeHidden" } }],
+    },
+    {
+      code: 'expect(await page.getByRole("alert").isVisible()).toBe(true);',
+      errors: [{ messageId: "oneShotAssertion", data: { method: "isVisible", assertion: "toBeVisible" } }],
+    },
+    {
+      code: "expect(await submit.isEnabled()).toBeTruthy();",
+      errors: [{ messageId: "oneShotAssertion", data: { method: "isEnabled", assertion: "toBeEnabled" } }],
+    },
+    {
+      code: 'expect(await (await page.$("#terms")).isChecked()).toBe(false);',
+      errors: [{ messageId: "oneShotAssertion", data: { method: "isChecked", assertion: "toBeChecked" } }],
+    },
+    {
+      code: "expect.soft(await field.isEditable()).toEqual(true);",
+      errors: [{ messageId: "oneShotAssertion", data: { method: "isEditable", assertion: "toBeEditable" } }],
+    },
+  ],
+});
+
 tsTester.run("no-sensitive-output (Bun.serve development error page)", getRule("no-sensitive-output"), {
   valid: [
     'Bun.serve({ fetch: () => new Response("ok") });',

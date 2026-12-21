@@ -146,6 +146,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "no-public-env-secret": (text) => hasAnyOrUnicodeEscape(text, ["PUBLIC_", "VITE_"]),
   "hono-security-and-rpc": (text) => hasAnyOrUnicodeEscape(text, ["hono", "cors", "onError"]),
   "effect-server-security": (text) => hasAnyOrUnicodeEscape(text, ["cors", "toWebHandler", "BunHttpServer"]),
+  "astro-security": (text) => hasAnyOrUnicodeEscape(text, ["pathname", "checkOrigin", "allowedDomains"]),
   "websocket-server-security": (text) =>
     hasAnyOrUnicodeEscape(text, ["upgrade", "Upgrade", "WebSocket"]) ||
     // `new ws.Server()` from `import ws from "ws"`.
@@ -166,6 +167,12 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "timers/promises",
       "scheduler",
       "sleep",
+      "isVisible",
+      "isHidden",
+      "isEnabled",
+      "isDisabled",
+      "isChecked",
+      "isEditable",
     ]),
 };
 

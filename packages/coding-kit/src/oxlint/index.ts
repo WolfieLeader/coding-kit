@@ -592,6 +592,9 @@ function addKitRulesForLayers(
     // Actions are public endpoints, checked by the same rule as TanStack Start and Next.js server functions.
     rules["coding-kit/require-server-input-validation"] = "error";
     prodOnlyRules.add("coding-kit/require-server-input-validation");
+    // Path-matched access checks in middleware, and the CSRF and host checks in astro.config.
+    rules["coding-kit/astro-security"] = "error";
+    prodOnlyRules.add("coding-kit/astro-security");
   }
 
   if (layers.has("effect-ui")) {
