@@ -4,19 +4,28 @@
 //
 //  1. The package-level functions that apply or roll back migrations (Up,
 //     Down, Redo, Reset, Run and their To, ByOne and Context forms) lock
-//     nothing.
+//     nothing. Each use is reported, a call or a function value, unless Run
+//     is given a constant command that applies nothing (status, version,
+//     create, fix), or the package sets a dialect goose has no locker for.
 //  2. A Provider locks only with WithSessionLocker or WithLocker: "If
 //     WithSessionLocker is not called, locking is disabled"
-//     (provider_options.go:70-73). A NewProvider call is reported when every
-//     option it passes is a goose option call and none of them is a locker;
-//     options passed as a variable or a slice are trusted.
+//     (provider_options.go:70-73). A NewProvider call is reported when its
+//     dialect is a constant goose has a locker for, every option it passes is
+//     a goose option call, and none of them is a locker; options passed as a
+//     variable or a slice are trusted.
+//  3. goose has lockers for PostgreSQL and MySQL only (lock/postgres.go,
+//     lock/mysql.go), and the package-level functions run on postgres until
+//     SetDialect names another (dialect.go).
 //
 // Test files are skipped: a test migrates a database of its own.
 package gooselock
 
 import (
 	"go/ast"
+	"go/constant"
+	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -35,6 +44,14 @@ var runners = []string{
 	"Run", "RunContext", "RunWithOptions", "RunWithOptionsContext",
 }
 
+// applying are the Run commands that apply or roll back migrations (goose.go,
+// run).
+var applying = []string{"up", "up-by-one", "up-to", "down", "down-to", "redo", "reset"}
+
+// lockable are the dialects goose has a locker for, as SetDialect and the
+// Dialect constants spell them (dialect.go, database/dialects.go).
+var lockable = []string{"postgres", "pgx", "mysql"}
+
 // Analyzer reports goose migration runs that take no lock.
 var Analyzer = &analysis.Analyzer{
 	Name:     "gooselock",
@@ -45,44 +62,107 @@ var Analyzer = &analysis.Analyzer{
 
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
-		insp.WithStack([]ast.Node{(*ast.File)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node, push bool, _ []ast.Node) bool {
-			if !push {
-				return false
+		// The package-level functions run on the dialect SetDialect sets.
+		locks := true
+		visit(pass, insp, (*ast.CallExpr)(nil), func(n ast.Node, _ []ast.Node) {
+			call, _ := n.(*ast.CallExpr)
+			if typeutil.IsFunc(typeutil.CalleeFunc(pass.TypesInfo, call), goose, "SetDialect") && len(call.Args) == 1 {
+				locks = locks && hasLocker(pass, call.Args[0])
 			}
+		})
 
-			switch n := n.(type) {
-			case *ast.File:
-				return !typeutil.IsGenerated(n) && !typeutil.IsTestFile(pass, n)
-			case *ast.CallExpr:
-				checkCall(pass, n)
-			}
-
-			return true
+		visit(pass, insp, (*ast.Ident)(nil), func(n ast.Node, stack []ast.Node) {
+			id, _ := n.(*ast.Ident)
+			checkUse(pass, id, stack, locks)
 		})
 	})
 }
 
-func checkCall(pass *analysis.Pass, call *ast.CallExpr) {
-	fn := typeutil.CalleeFunc(pass.TypesInfo, call)
-	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != goose {
+// visit calls f on each node of the type outside generated and test files.
+func visit(pass *analysis.Pass, insp *inspector.Inspector, typ ast.Node, f func(ast.Node, []ast.Node)) {
+	insp.WithStack([]ast.Node{(*ast.File)(nil), typ}, func(n ast.Node, push bool, stack []ast.Node) bool {
+		if !push {
+			return false
+		}
+
+		if file, ok := n.(*ast.File); ok {
+			return !typeutil.IsGenerated(file) && !typeutil.IsTestFile(pass, file)
+		}
+
+		f(n, stack)
+
+		return true
+	})
+}
+
+// checkUse reports a use of a goose runner, or a NewProvider call that takes
+// no lock. stack ends with id.
+func checkUse(pass *analysis.Pass, id *ast.Ident, stack []ast.Node, locks bool) {
+	fn, ok := pass.TypesInfo.Uses[id].(*types.Func)
+	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != goose {
 		return
 	}
 
+	// The expression that names fn, goose.Up or a dot-imported Up, and the
+	// call it makes, if any.
+	var expr ast.Expr = id
+	parent := stack[len(stack)-2]
+	if sel, ok := parent.(*ast.SelectorExpr); ok && sel.Sel == id {
+		expr, parent = sel, stack[len(stack)-3]
+	}
+	call, ok := parent.(*ast.CallExpr)
+	if ok && call.Fun != expr {
+		call = nil
+	}
+
 	switch {
-	case slices.ContainsFunc(runners, func(name string) bool { return typeutil.IsFunc(fn, goose, name) }):
-		pass.Reportf(call.Pos(), "goose.%s takes no lock, so two deploys that migrate at once apply the same migration twice: "+
+	case locks && slices.ContainsFunc(runners, func(name string) bool { return typeutil.IsFunc(fn, goose, name) }) && applies(pass, fn, call):
+		pass.Reportf(expr.Pos(), "goose.%s takes no lock, so two deploys that migrate at once apply the same migration twice: "+
 			"run goose.NewProvider(..., goose.WithSessionLocker(locker)), with locker from lock.NewPostgresSessionLocker", fn.Name())
-	case typeutil.IsFunc(fn, goose, "NewProvider") && unlocked(pass, call):
+	case typeutil.IsFunc(fn, goose, "NewProvider") && call != nil && unlocked(pass, call):
 		pass.Reportf(call.Pos(), "a goose Provider without WithSessionLocker or WithLocker takes no lock, so two deploys that migrate "+
 			"at once apply the same migration twice: pass goose.WithSessionLocker(locker), with locker from lock.NewPostgresSessionLocker")
 	}
 }
 
-// unlocked reports whether a NewProvider call's options are all goose option
-// calls and none of them is a locker. The options start at the fourth
-// argument: dialect, db, fsys, opts...
+// applies reports whether a runner may apply a migration: any runner but a
+// Run call whose command is a constant that applies none.
+func applies(pass *analysis.Pass, fn *types.Func, call *ast.CallExpr) bool {
+	if call == nil || !strings.HasPrefix(fn.Name(), "Run") {
+		return true
+	}
+
+	at := 0
+	if strings.HasSuffix(fn.Name(), "Context") {
+		at = 1
+	}
+
+	command, ok := constString(pass, call.Args[at])
+
+	return !ok || slices.Contains(applying, command)
+}
+
+// hasLocker reports whether a dialect is a constant goose has a locker for.
+func hasLocker(pass *analysis.Pass, dialect ast.Expr) bool {
+	name, ok := constString(pass, dialect)
+
+	return ok && slices.Contains(lockable, name)
+}
+
+func constString(pass *analysis.Pass, expr ast.Expr) (string, bool) {
+	value := pass.TypesInfo.Types[expr].Value
+	if value == nil || value.Kind() != constant.String {
+		return "", false
+	}
+
+	return constant.StringVal(value), true
+}
+
+// unlocked reports whether a NewProvider call's dialect has a locker, and its
+// options are all goose option calls and none of them is a locker. The
+// options start at the fourth argument: dialect, db, fsys, opts...
 func unlocked(pass *analysis.Pass, call *ast.CallExpr) bool {
-	if len(call.Args) < 3 {
+	if len(call.Args) < 3 || !hasLocker(pass, call.Args[0]) {
 		return false
 	}
 
