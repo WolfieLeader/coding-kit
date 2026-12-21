@@ -113,6 +113,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **`checkEffectiveConfig()` on real `oxlint --print-config` output:** Oxlint prints ESLint's rules without the `eslint/` prefix and resolves aliases, so the check that an override keeps the root's import bans, and every check of a named rule, never matched printed config. It now reads rule names the way Oxlint resolves them.
 - **Packages whose stack allows a root ban:** `checkEffectiveConfig()` reported that a package override drops root import bans its own stack allows, such as `effect` in a `style: "effect"` package under a `style: "plain"` root. The config now records those lifts in `settings["coding-kit"].packageLifts`, and the check accepts exactly them.
 - **A directive that disables `disable-needs-reason` itself:** the rule reported it on the comment, or on the whole file, and Oxlint drops both when that directive covers them. So `/* oxlint-disable coding-kit/disable-needs-reason-- x */` on line 1, or any file-wide one, passed with no error. The rule now reports at the end of the file, which no directive reaches, and names the directive's line. The repo's `verify.ts` backstop also ends rule names at the first `--` now.
+- **Prechecks that never ran:** `import-boundaries` and `no-restricted-import-names` build no visitor without options, so the fast path never saw their handlers and walked every file. Both now skip files their text rules out, and any rule whose options leave nothing to check in a file skips that file's AST.
 
 ## 0.2.2
 

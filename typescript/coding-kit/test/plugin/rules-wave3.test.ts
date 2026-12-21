@@ -2,6 +2,7 @@ import { RuleTester } from "oxlint/plugins-dev";
 import { describe, expect, it } from "vitest";
 
 import { boundaries, coreOnlyImports, defineCodingKitConfig, domainPurity, override } from "../../src/oxlint/index.ts";
+import { RULE_PRECHECKS } from "../../src/plugin/fast.ts";
 import { codingKitRules } from "../../src/plugin/index.ts";
 import { testLinearPattern } from "../../src/plugin/rules/import-boundaries.ts";
 
@@ -798,6 +799,32 @@ describe("createOnce fast-skip optimization", () => {
       report: () => {},
     });
     expect(effVisitor?.before?.()).toBe(false);
+  });
+
+  it("wraps every rule that has a precheck, even one whose visitor depends on its options", () => {
+    const unwrapped = Object.keys(RULE_PRECHECKS).filter(
+      (name) => (codingKitRules[name] as { readonly createOnce?: unknown } | undefined)?.createOnce === undefined,
+    );
+    expect(unwrapped).toEqual([]);
+  });
+
+  it("skips the AST when a rule's options give it nothing to check in this file", () => {
+    const boundaries = getRule("import-boundaries") as unknown as {
+      readonly createOnce: (ctx: unknown) => { readonly before?: () => boolean | undefined };
+    };
+    const source = 'import pg from "pg";\n';
+    const before = (filename: string): boolean | undefined =>
+      boundaries
+        .createOnce({
+          filename,
+          cwd: "/repo",
+          options: [{ policies: [{ files: ["src/core/**"], patterns: [{ regex: "^pg$", message: "core only" }] }] }],
+          sourceCode: { text: source, getText: () => source },
+          report: () => {},
+        })
+        .before?.();
+    expect(before("/repo/src/web/page.ts")).toBe(false);
+    expect(before("/repo/src/core/db.ts")).toBeUndefined();
   });
 });
 

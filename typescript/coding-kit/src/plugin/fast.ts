@@ -179,6 +179,15 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
     ]),
 };
 
+/**
+ * Options that make a rule with an empty default visitor show its handlers to discovery. Each covers
+ * `src/app.tsx`, the stub's file, so the rule builds its full visitor.
+ */
+const DISCOVERY_OPTIONS: Readonly<Record<string, readonly unknown[]>> = {
+  "import-boundaries": [{ policies: [{ files: ["**"], patterns: [{ regex: "^x$", message: "x" }] }] }],
+  "no-restricted-import-names": [{ paths: [{ name: "x", importNames: ["x"], message: "x" }] }],
+};
+
 const DISCOVERY_STUB_CONTEXT: RuleContext = {
   filename: "src/app.tsx",
   cwd: "/tmp",
@@ -205,7 +214,10 @@ const DISCOVERY_STUB_CONTEXT: RuleContext = {
 export function optimizeRule(name: string, rule: RuleModule): RuleModule {
   if (rule.createOnce !== undefined) return rule;
   const precheck = RULE_PRECHECKS[name];
-  const sample = rule.create(DISCOVERY_STUB_CONTEXT);
+  const discoveryOptions = DISCOVERY_OPTIONS[name];
+  const sample = rule.create(
+    discoveryOptions === undefined ? DISCOVERY_STUB_CONTEXT : { ...DISCOVERY_STUB_CONTEXT, options: discoveryOptions },
+  );
   const keys = Object.keys(sample);
   if (keys.length === 0) return rule;
 
@@ -232,6 +244,11 @@ export function optimizeRule(name: string, rule: RuleModule): RuleModule {
             }
           }
           active = rule.create(context);
+          // A rule with nothing to check in this file returns no handlers, so skip its AST walk.
+          if (Object.keys(active).length === 0) {
+            active = undefined;
+            return false;
+          }
           return undefined;
         },
         after(): void {
