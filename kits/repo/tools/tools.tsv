@@ -16,6 +16,8 @@
 # The gh, delve, hadolint, rumdl, osv-scanner, opentofu, node and pnpm rows were moved to their newest
 # releases on 2026-12-21: each sha256 matches GitHub's digest for the asset and the publisher's checksum
 # file (node's SHASUMS256.txt). rumdl and pnpm publish none; theirs were also computed from the downloads.
+# The opengrep rows (2026-12-21) match GitHub's digest for each asset and were computed from the downloads;
+# Opengrep publishes no checksum file, only a Cosign signature per binary.
 go	go1.27.5	amd64	https://go.dev/dl/go1.27.5.linux-amd64.tar.gz	174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91	go
 go	go1.27.5	arm64	https://go.dev/dl/go1.27.5.linux-arm64.tar.gz	6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb	go
 ripgrep	16.0.0	amd64	https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz	54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0	ripgrep-16.0.0-x86_64-unknown-linux-musl/rg
@@ -64,6 +66,8 @@ squawk	v2.75.0	amd64	https://github.com/sbdchd/squawk/releases/download/v2.75.0/
 squawk	v2.75.0	arm64	https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-linux-musl-arm64	a41d3d0d4ef76ff2408e03723c90bdd2ee413f51f1103fc0ec2c1f59eee632c0	
 osv-scanner	v2.8.0	amd64	https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_amd64	8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494	
 osv-scanner	v2.8.0	arm64	https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_arm64	ec0fa80a543d7d932b9dbc2e8dab5ccf683a10ca236dde51070509bb04a43f63	
+opengrep	v2.2.0	amd64	https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_x86	c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74	
+opengrep	v2.2.0	arm64	https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_aarch64	135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca	
 scc	v4.1.0	amd64	https://github.com/boyter/scc/releases/download/v4.1.0/scc_Linux_x86_64.tar.gz	c7328436d3027f4357d3d7853f7dc3ac2bbcb4ca08f1adad91a27c593884079b	scc
 scc	v4.1.0	arm64	https://github.com/boyter/scc/releases/download/v4.1.0/scc_Linux_arm64.tar.gz	6e0d2a1f8d3540ba7df185477dec40bb7340f1b214bfd303147de5cad2bd7b8b	scc
 helm	v4.3.3	amd64	https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz	6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656	linux-amd64/helm

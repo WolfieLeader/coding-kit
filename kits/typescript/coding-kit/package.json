@@ -32,6 +32,7 @@
   "files": [
     "dist",
     "skills",
+    "opengrep/*.yaml",
     "CHANGELOG.md",
     "README.md",
     "STACK.md",

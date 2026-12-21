@@ -16,6 +16,7 @@ The command-line tools the kits call and agents work with, the same set on macOS
 | `buf` | Lint Protocol Buffers (`.proto`) and fail breaking schema changes ([`kits/go/templates/proto/buf.yaml`](../../go/templates/proto/buf.yaml)). |
 | `sqlc`, `squawk` | Vet SQL queries (`sqlc vet`) and lint PostgreSQL migrations (`squawk`). |
 | `gitleaks`, `osv-scanner` | Find secrets and scan multi-ecosystem dependency vulnerabilities. |
+| `opengrep` | Follow request input to SSRF and path traversal with the [TypeScript kit's taint rules](../../typescript/coding-kit/README.md#opengrep-taint-rules-). |
 | `typos`, `lychee`, `rumdl` | Spelling, offline Markdown links, and Markdown linting. |
 | `scc` | Count code. |
 
@@ -23,7 +24,7 @@ Two Go tools come from the project's `go.mod` instead, at the version it require
 
 ## Install
 
-macOS (Homebrew + direct checksum-verified releases for tools not in Homebrew core, such as `squawk`):
+macOS (Homebrew + direct checksum-verified releases for tools not in Homebrew core, such as `squawk` and `opengrep`):
 
 ```sh
 sh kits/repo/tools/macos.sh

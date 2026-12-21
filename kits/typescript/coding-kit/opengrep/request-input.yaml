@@ -1,0 +1,189 @@
+# Taint rules for request input that the per-file Oxlint rules cannot follow: they track a value
+# from the request it came in on, through functions and files, to the call that misuses it.
+# Both rules share one model of request input (the `sources` anchor) for the kit's servers: Hono,
+# Effect's HttpApi, TanStack Start server functions, and any web `Request` named `req` or `request`
+# (Next.js, Astro, Workers, Bun, node:http).
+#
+#   opengrep scan --config node_modules/coding-kit/opengrep --enable-interfile --no-rewrite-rule-ids --error .
+#
+# `request-input.ts` beside this file holds each rule's cases: `opengrep test` checks them.
+rules:
+  - id: coding-kit.ssrf
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Request input decides where this request goes (SSRF), so a caller can reach internal
+      services or cloud metadata. Keep the origin fixed and put the input in the path only
+      (`new URL("/items/" + encodeURIComponent(id), origin)`, or set `url.pathname`), or check
+      `url.hostname` against an allowlist before the request (or in a helper named like `safeUrl`).
+    metadata:
+      category: security
+      cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+    mode: taint
+    options: &options
+      taint_intrafile: true
+      taint_interfile: true
+      taint_interfile_depth: -1
+    pattern-sources: &sources
+      # Hono: `c.req.query("url")`, `await c.req.json()`, `c.req.raw`
+      - pattern: $C.req.$M(...)
+      - pattern: $C.req.url
+      - pattern: $C.req.path
+      - pattern: $C.req.raw
+      # A web Request: `new URL(request.url).searchParams`, `await request.json()`, headers
+      - patterns:
+          - pattern-either:
+              - pattern: $R.url
+              - pattern: $R.json()
+              - pattern: $R.formData()
+              - pattern: $R.text()
+              - pattern: $R.headers.get(...)
+              - pattern: $R.nextUrl
+          - metavariable-regex:
+              metavariable: $R
+              regex: ^(?:req|request)$
+      # TanStack Start: the `data` a server function's handler receives. A validated value is
+      # still the caller's.
+      - patterns:
+          - pattern-inside: $SF.handler(({ ..., data, ... }) => $BODY)
+          - metavariable-regex: &server-fn
+              metavariable: $SF
+              regex: ^createServerFn\b
+          - pattern: data
+      - patterns:
+          - pattern-inside: '$SF.handler(({ ..., data, ... }: $TYPE) => $BODY)'
+          - metavariable-regex: *server-fn
+          - pattern: data
+      - patterns:
+          - pattern-inside: $SF.handler(($CTX) => $BODY)
+          - metavariable-regex: *server-fn
+          - pattern: $CTX.data
+      # Effect HttpApi: what `handlers.handle("name", ({ params, query, payload }) => ...)` receives
+      - patterns:
+          - pattern-inside: $H.handle($ID, ({ ..., $FIELD, ... }) => $BODY)
+          - pattern: $FIELD
+          - metavariable-regex: &endpoint-input
+              metavariable: $FIELD
+              regex: ^(?:params|query|payload|headers|request)$
+      - patterns:
+          - pattern-inside: '$H.handle($ID, ({ ..., $FIELD, ... }: $TYPE) => $BODY)'
+          - pattern: $FIELD
+          - metavariable-regex: *endpoint-input
+      - patterns:
+          - pattern-inside: $H.handle($ID, ($ARGS) => $BODY)
+          - pattern: $ARGS.$FIELD
+          - metavariable-regex: *endpoint-input
+    pattern-sanitizers:
+      # A URL whose origin is written out (`https://api.example.com/...`), or a path with a first
+      # segment written out (`/items/...`): input after it cannot change the host. A path that
+      # starts with input (`/${p}`) can, as `//evil.example`.
+      - patterns:
+          - pattern: $T
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?:`|["'])(?:https?://[^/${}`"'\s]+/|/[^/${}`"'\s])
+      - pattern: encodeURIComponent(...)
+      # Code that branches on the URL's host checked it.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $U.$PART ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $U.$PART ...>) { ... }
+          - metavariable-regex:
+              metavariable: $PART
+              regex: ^(?:host|hostname|origin)$
+          - pattern: $U
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?:safe|allowed|assertAllowed|assertSafe|toSafe)(?:Url|Origin|Host)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($U, ...)
+              - pattern: new WebSocket($U, ...)
+              - pattern: new EventSource($U, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: HttpClientRequest.$M($U, ...)
+                      - pattern: HttpClient.$M($U, ...)
+                      - patterns:
+                          - pattern: $CLIENT.$M($U, ...)
+                          - metavariable-regex:
+                              metavariable: $CLIENT
+                              regex: ^(?:client|httpClient)$
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(?:get|post|put|patch|del|head|options|setUrl|prependUrl)$
+              - pattern: HttpClientRequest.make($METHOD)($U, ...)
+              - pattern: HttpClientRequest.setUrl($REQUEST, $U)
+              - pattern: HttpClientRequest.prependUrl($REQUEST, $U)
+          - focus-metavariable: $U
+
+  - id: coding-kit.path-traversal
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Request input reaches this file path (path traversal), so `../` reads or writes outside
+      the folder you meant. Use `path.basename(input)` for a file name, or resolve the path and
+      check `resolved.startsWith(root + path.sep)` before you use it (or in a helper named like
+      `resolveInside`).
+    metadata:
+      category: security
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
+    mode: taint
+    options: *options
+    pattern-sources: *sources
+    pattern-sanitizers:
+      - pattern: path.basename(...)
+      - pattern: basename(...)
+      # Code that branches on `p.startsWith(...)` checked where `p` points.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $P.startsWith(...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $P.startsWith(...) ...>) { ... }
+          - pattern: $P
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?:safePath|resolveInside|resolveWithin|assertInside|assertWithin)$
+    pattern-sinks:
+      # The path argument of a node:fs function, imported by name, by default or as a namespace.
+      # `existsSync` is left out: it is how code checks a path before it uses it.
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      import { ..., $F, ... } from "$MOD";
+                      ...
+                  - pattern: $F($P, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          import $FS from "$MOD";
+                          ...
+                      - pattern-inside: |
+                          import * as $FS from "$MOD";
+                          ...
+                  - pattern-either:
+                      - pattern: $FS.$F($P, ...)
+                      - pattern: $FS.promises.$F($P, ...)
+          - metavariable-regex:
+              metavariable: $MOD
+              regex: ^(?:node:)?fs(?:/promises)?$
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?:readFile|writeFile|appendFile|createReadStream|createWriteStream|open|opendir|readdir|rm|rmdir|unlink|stat|lstat|access|mkdir|rename|copyFile|cp|readlink|realpath|truncate|symlink|link|chmod|chown|utimes|watch)(?:Sync)?$
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: Bun.file($P, ...)
+              - pattern: Bun.write($P, ...)
+          - focus-metavariable: $P
