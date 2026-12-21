@@ -6,6 +6,7 @@ name: Production Readiness Gate
 # - Checks that the commit's image, ghcr.io/<owner>/<repo>:<sha> from image.yml, carries build
 #   provenance image.yml signed on `main` from that commit on a GitHub-hosted runner, and hands its
 #   digest to the deploy step as `steps.image.outputs.ref`. Deploy that digest, never the tag.
+#   image.yml builds the last commit of each push, for linux/arm64 only, so promote one of those.
 # - Protected by a repository variable freeze switch (`PROD_DEPLOY_ENABLED == 'true'`) and a
 #   GitHub `production` environment.
 # - IMPORTANT: In GitHub repository settings for the `production` environment, restrict

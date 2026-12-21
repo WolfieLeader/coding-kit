@@ -9,11 +9,14 @@ name: Image
 #   A missing system library or code a build flag refuses fails only when the program starts, so
 #   an image that builds can still exit at once;
 # - sends Schemathesis's generated requests to every operation in its OpenAPI document, and fails
-#   on a server error or a response the document does not allow.
-# On a push to main the publish job pushes that same image to GitHub Container Registry as
-# ghcr.io/<owner>/<repo>:<commit> and signs its build provenance; promote-prod.yml checks that
-# signature before a deploy. Signing works in public repositories on every plan, and in private
-# ones only on GitHub Enterprise Cloud: elsewhere delete the signing step and its check.
+#   on any of its checks, all on by default: a server error, a response the document does not
+#   allow, invalid input accepted, and more.
+# On a push to main the publish job pushes that same image, built for linux/arm64 like the runner,
+# to GitHub Container Registry as ghcr.io/<owner>/<repo>:<commit>, the push's last commit, and
+# signs its build provenance; promote-prod.yml checks that signature before a deploy. Signing works
+# in public repositories on every plan, and in private ones only on GitHub Enterprise Cloud:
+# elsewhere delete the signing step, the publish job's id-token and attestations permissions, and
+# promote-prod.yml's gh attestation verify command.
 # No paths filter so a required status check never stalls a pull request.
 on:
   pull_request:
@@ -24,8 +27,9 @@ on:
 permissions: {}
 
 concurrency:
-  group: image-${{ github.ref }}-${{ github.event.pull_request.draft || false }}
-  # Each commit on main keeps its image, so promote-prod.yml can deploy any of them.
+  # Each push to main gets its own group: a group keeps one waiting run and cancels the one before
+  # it, so a shared group would leave a busy push without an image for promote-prod.yml.
+  group: image-${{ github.event_name == 'push' && github.sha || github.ref }}-${{ github.event.pull_request.draft || false }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
