@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 const hooks = resolve(import.meta.dirname);
@@ -39,10 +39,16 @@ function repo(message: string): { readonly dir: string; readonly sha: string } {
   return { dir, sha: git(dir, "rev-parse", "HEAD") };
 }
 
-function prePush(dir: string, sha: string): { readonly status: number | null; readonly stderr: string } {
-  const res = spawnSync("sh", [".githooks/pre-push", "origin", "git@example.com:repo.git"], {
+function prePush(
+  dir: string,
+  sha: string,
+  hook = join(dir, ".githooks", "pre-push"),
+  env: NodeJS.ProcessEnv = process.env,
+): { readonly status: number | null; readonly stderr: string } {
+  const res = spawnSync("sh", [hook, "origin", "git@example.com:repo.git"], {
     cwd: dir,
     encoding: "utf8",
+    env,
     input: `refs/heads/feature ${sha} refs/heads/feature ${"0".repeat(40)}\n`,
   });
 
@@ -69,4 +75,61 @@ describe("pre-push", () => {
     expect(res.stderr).not.toContain("commit-msg");
     expect(res.stderr).toContain("missing scripts/verify.ts");
   });
+
+  it("scans for private terms from a linked worktree", () => {
+    const { dir } = repo("fix: a");
+    writeFileSync(join(dir, ".git", "info", "private-terms"), "acme-internal\n");
+    const worktree = join(dir, "..", `${basename(dir)}-wt`);
+    dirs.push(worktree);
+    git(dir, "worktree", "add", "-q", "-b", "other", worktree);
+    git(worktree, "commit", "-q", "-n", "--allow-empty", "-m", "fix: name acme-internal");
+
+    const res = prePush(worktree, git(worktree, "rev-parse", "HEAD"), join(dir, ".githooks", "pre-push"));
+    expect(res.stderr).toContain("matched a private term");
+  });
+
+  it("refuses the pusher's own home folder, and passes a container's", () => {
+    const { dir } = repo("fix: a");
+    const home = "/home/alice";
+    writeFileSync(join(dir, "Dockerfile"), "WORKDIR /home/node/app\n");
+    git(dir, "add", "Dockerfile");
+    git(dir, "commit", "-q", "-m", "build: add a Dockerfile");
+    const clean = prePush(dir, git(dir, "rev-parse", "HEAD"), undefined, { ...process.env, HOME: home });
+    expect(clean.stderr).not.toContain("workstation path");
+
+    writeFileSync(join(dir, "notes.txt"), `see ${home}/src/app\n`);
+    git(dir, "add", "notes.txt");
+    git(dir, "commit", "-q", "-m", "docs: add notes");
+    const leaked = prePush(dir, git(dir, "rev-parse", "HEAD"), undefined, { ...process.env, HOME: home });
+    expect(leaked.stderr).toContain("workstation path");
+  });
 });
+
+describe("commit-msg", () => {
+  function commitMsg(message: string): { readonly status: number | null; readonly stderr: string } {
+    const { dir } = repo("fix: a");
+    writeFileSync(join(dir, "MSG"), message);
+    const res = spawnSync("sh", [join(dir, ".githooks", "commit-msg"), "MSG"], { cwd: dir, encoding: "utf8" });
+
+    return { status: res.status, stderr: res.stderr };
+  }
+
+  it.each([
+    "fix(hooks): a\n\nCo-authored-by: Jane Abbott <jane@example.com>",
+    "Merge branch 'main' into feature",
+    "Merge remote-tracking branch 'origin/main' into feature",
+    'Revert "fix(hooks): a"\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567.',
+  ])("accepts %j", (message) => {
+    expect(commitMsg(message)).toEqual({ status: 0, stderr: "" });
+  });
+
+  it.each([
+    "fix: a\n\nCo-authored-by: renovate[bot] <bot@example.com>",
+    "Merge",
+    'Revert "wip',
+    "update stuff",
+  ])("refuses %j", (message) => {
+    expect(commitMsg(message).status).toBe(1);
+  });
+});
+
