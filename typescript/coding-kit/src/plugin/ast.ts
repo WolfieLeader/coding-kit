@@ -96,7 +96,7 @@ export interface ScopeReference {
 
 export interface ScopeVariable {
   readonly name: string;
-  readonly defs?: readonly { readonly node?: AstNode }[];
+  readonly defs?: readonly { readonly node?: AstNode; readonly name?: AstNode }[];
   readonly references: readonly ScopeReference[];
 }
 

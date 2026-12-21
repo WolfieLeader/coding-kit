@@ -227,8 +227,33 @@ tsTester.run("no-dynamic-regexp", getRule("no-dynamic-regexp"), {
     'const re = RegExp("foo" + "bar", "g");',
     "const re = new RegExp(/abc/, 'g');",
     "const re = new RegExp();",
+    // A RegExp value or a static string is not built from input.
+    "export const f = (s: string, re: RegExp) => s.match(re) ?? s.search(EMAIL_RE) ?? s.matchAll(/a/g);",
+    'export const g = (s: string) => s.match("^a+$") ?? s.search(`x`);',
+    "const RE = /^a/; export const h = (s: string) => s.match(RE);",
+    // Not String.prototype: Effect's matchers and search libraries take no pattern.
+    "export const i = Option.match(value, { onNone: () => 0, onSome: (n) => n });",
+    "export const j = pipe(value, Effect.match({ onFailure: () => 0, onSuccess: (n) => n }));",
+    "export const k = (q: string) => fuse.search(q);",
+    'export const l = (q: string) => s.match(q, "extra");',
   ],
   invalid: [
+    {
+      code: "export const f = (s: string, q: string) => s.match(q);",
+      errors: [{ messageId: "dynamicStringPattern", data: { method: "match" } }],
+    },
+    {
+      code: "export const f = (s: string, q: string) => [...s.matchAll(q)];",
+      errors: [{ messageId: "dynamicStringPattern", data: { method: "matchAll" } }],
+    },
+    {
+      code: "export const f = (s: string, q: string) => s.search(`^${q}`);",
+      errors: [{ messageId: "dynamicStringPattern", data: { method: "search" } }],
+    },
+    {
+      code: 'export const f = (s: string, q: unknown) => { const p = "^" + q; return s.match(p); };',
+      errors: [{ messageId: "dynamicStringPattern", data: { method: "match" } }],
+    },
     {
       code: "const re = new RegExp(userInput);",
       errors: [{ messageId: "dynamic" }],

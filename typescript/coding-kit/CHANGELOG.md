@@ -103,6 +103,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **Kit rules changed through an alias:** `rules` could change a kit rule under a name Oxlint reads as another (`react-hooks/`, `import-x/`, `jsx-a11y/`, `jsx-a11y-x/`, `@next/next/`, or no prefix, as in `rules-of-hooks`) without `override()`. Those spellings now count as the kit rule.
 - **A package's overrides on test files:** they came before the test-file override, which set the test-only rules again, so a package override that turned `no-real-time-wait-in-tests` off for `test/**` did nothing. A package's overrides now follow it, as the root's do.
 - **`coreOnlyImports({ allowEffectHttpClient: false })` banned nothing:** it banned `effect/unstable/http`, which effect 4.2.1 no longer exports. It now bans `effect/http`, where `HttpClient` lives.
+- **Strings compiled as regexes:** `no-dynamic-regexp` checked only the `RegExp` constructor, but `s.match(q)`, `s.matchAll(q)` and `s.search(q)` compile a string `q` the same way. It now flags them when `q` is a template or `+` concatenation with a non-constant part, or, for `match` and `matchAll`, a `q: string` binding. A `RegExp` value passes, and so does `search` on a plain `string` binding, the call search libraries such as Fuse.js take.
 
 ## 0.2.2
 
