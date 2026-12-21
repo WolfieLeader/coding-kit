@@ -5,7 +5,7 @@ All notable changes to the `kit-vet` Go module (`github.com/WolfieLeader/coding-
 ## 0.3.0
 
 ### Breaking
-- **New module path:** `github.com/WolfieLeader/coding-kit/go/vet`, moved from `kits/go/analyzers`. Install with `go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/kit-vet@<tag>`; tags are now `go/vet/vX.Y.Z`. The old path stops at v0.2.0.
+- **New module path:** `github.com/WolfieLeader/coding-kit/go/vet`, moved from `kits/go/analyzers`. Install with `go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/kit-vet@v0.3.0`; tags are now `go/vet/vX.Y.Z`, and `go get` takes the version alone (`@go/vet/v0.3.0` is a "disallowed version string"). The old path stops at v0.2.0.
 - **Package `vet`:** the root package is named `vet`, after its path, instead of `analyzers`: call `vet.All()` and `vet.Custom()`.
 - **`CODING_KIT_ROLE`** replaces `AGENTIC_KIT_ROLE`, the old name of the repository.
 

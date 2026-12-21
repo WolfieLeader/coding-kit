@@ -3,7 +3,7 @@
 `Decode[T]` reads a JSON request body into a typed value and checks it, on top of `encoding/json/v2` and your own [go-playground/validator](https://github.com/go-playground/validator) instance. It does not replace either: you keep your `*validator.Validate`, its custom rules and your version of it (Go's minimal version selection picks the newer of yours and this module's).
 
 ```sh
-go get github.com/WolfieLeader/coding-kit/go/validate@<tag-or-commit-sha>
+go get github.com/WolfieLeader/coding-kit/go/validate@v0.1.0
 ```
 
 ```go

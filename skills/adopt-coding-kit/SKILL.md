@@ -70,7 +70,7 @@ When a repository already has its own linter config and only wants specific cust
 2. Pin `kit-vet` and `deadcode` as Go tools in `go.mod` using explicit versions or commits:
 
    ```sh
-   go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/kit-vet@<tag-or-commit-sha>
+   go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/kit-vet@v0.3.0
    go get -tool golang.org/x/tools/cmd/deadcode@v0.54.0
    ```
 
