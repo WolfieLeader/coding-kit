@@ -525,6 +525,11 @@ function addKitRulesForLayers(
     rules["coding-kit/drizzle-sql-traps"] = ["error", { disallowJit: true }];
   }
 
+  // On Node and Bun, a drizzle-orm/postgres client without `ssl` takes its TLS mode from the connection string.
+  if (layers.has("node") || layers.has("bun")) {
+    rules["coding-kit/no-tls-verify-off"] = ["error", { drizzleExplicitSsl: true }];
+  }
+
   if (layers.has("service") && (layers.has("node") || layers.has("bun"))) {
     usesKit = true;
     for (const name of KIT_SERVICE_PROCESS_PROD_ONLY_RULES) {

@@ -4,7 +4,10 @@ import {
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
   getPropertyName,
+  getStringValue,
+  hasSpreadElement,
   isAstNode,
   isUndefinedNode,
   resolveConstExpr,
@@ -15,7 +18,62 @@ import {
   unwrapExpression,
 } from "../ast.ts";
 
+interface NoTlsVerifyOffOptions {
+  readonly drizzleExplicitSsl?: boolean;
+}
+
 const PROCESS_SPECIFIERS = new Set(["node:process", "process"]);
+
+// drizzle-orm 1.0.0-rc.6 entry points that dial with node:tls on Node and Bun, where `ssl: true` and `"require"` become
+// `rejectUnauthorized: false` (postgres/client/dist/transport-node.js). The Workers entries use `startTls`, which checks.
+const DRIZZLE_NODE_POSTGRES = new Set([
+  "drizzle-orm/postgres",
+  "drizzle-orm/postgres/client",
+  "drizzle-orm/postgres/client/node",
+  "drizzle-orm/postgres/client/effect",
+  "drizzle-orm/postgres/client/effect/node",
+]);
+
+function isUnverifiedDrizzleSsl(node: AstNode | null | undefined, context: RuleContext): boolean {
+  return resolveStaticBoolean(node, context) === true || resolveStaticStringValues(node, context).includes("require");
+}
+
+// The calls that open a connection, each taking a URL or options; with no `ssl`, the URL's `sslmode` decides
+// (postgres/client/dist/url.js), and with none at all the connection is plaintext (connection.js:411).
+const DRIZZLE_CONNECTORS = new Set(["drizzle", "connect", "createPool"]);
+const ENV_HOLDERS = new Set(["process", "Bun"]);
+
+/** A connection string: a string literal, a template, or a `process.env` / `Bun.env` / `import.meta.env` read. */
+function isConnectionString(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const value = unwrapExpression(resolveConstExpr(node, context));
+  if (value?.type === "Literal") return typeof value.value === "string";
+  if (value?.type === "TemplateLiteral") return true;
+  if (value?.type !== "MemberExpression") return false;
+  const holder = unwrapExpression(value.object);
+  if (holder?.type !== "MemberExpression" || getMemberPropertyName(holder) !== "env") return false;
+  const root = unwrapExpression(holder.object);
+  return root?.type === "MetaProperty" || ENV_HOLDERS.has(getIdentifierName(root) ?? "");
+}
+
+/** True when the options leave TLS to the URL: no `ssl`, and no spread that could carry one. */
+function leavesSslToUrl(node: AstNode | null | undefined, context: RuleContext): boolean {
+  if (isConnectionString(node, context)) return true;
+  const options = resolveConstExpr(node, context);
+  return (
+    options?.type === "ObjectExpression" &&
+    !hasSpreadElement(options) &&
+    getObjectProperty(options, "ssl") === undefined
+  );
+}
+
+/** `drizzle(url)`, `drizzle({ connection })`, `createPool(url | options)` or `connect(url | options)` without `ssl`. */
+function isDrizzleSslFromUrl(name: string, options: AstNode | undefined, context: RuleContext): boolean {
+  if (name !== "drizzle") return leavesSslToUrl(options, context);
+  if (isConnectionString(options, context)) return true;
+  const config = resolveConstExpr(options, context);
+  const connection = config?.type === "ObjectExpression" ? getObjectProperty(config, "connection")?.value : undefined;
+  return isAstNode(connection) && leavesSslToUrl(connection, context);
+}
 
 function isFalsyRejectUnauthorized(node: AstNode | null | undefined, context: RuleContext): boolean {
   if (resolveStaticBoolean(node, context) === false) return true;
@@ -109,10 +167,16 @@ export const noTlsVerifyOff: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow disabling TLS certificate or hostname verification via rejectUnauthorized: false, NODE_TLS_REJECT_UNAUTHORIZED='0', or no-op checkServerIdentity.",
+        "Disallow disabling TLS certificate or hostname verification via rejectUnauthorized: false, NODE_TLS_REJECT_UNAUTHORIZED='0', a no-op checkServerIdentity, or drizzle-orm/postgres `ssl: true` | `\"require\"`.",
       recommended: true,
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: { drizzleExplicitSsl: { type: "boolean" } },
+        additionalProperties: false,
+      },
+    ],
     messages: {
       rejectUnauthorizedFalse:
         "Never disable TLS certificate verification with `rejectUnauthorized: false`. Provide the trusted CA certificate instead.",
@@ -120,14 +184,25 @@ export const noTlsVerifyOff: RuleModule = {
         "Never disable TLS certificate verification via `NODE_TLS_REJECT_UNAUTHORIZED`. Configure `NODE_EXTRA_CA_CERTS` instead.",
       noopServerIdentity:
         "No-op `checkServerIdentity` silently disables TLS hostname verification. Remove it or perform explicit pin/hostname validation.",
+      drizzleSslUnverified:
+        'In drizzle-orm/postgres on Node and Bun, `ssl: true` and `"require"` encrypt without checking the certificate (`rejectUnauthorized: false`). Use `ssl: "verify-full"`, or `ssl: { ca }` for a provider with its own CA; the same goes for `sslmode=require` in a connection string.',
+      drizzleSslFromUrl:
+        'This drizzle-orm/postgres connection has no `ssl`, so the connection string decides: no `sslmode` is plaintext and `sslmode=require` skips the certificate check. Set `ssl: "verify-full"` (or `{ ca }`), or `ssl: false` for a local database.',
     },
   },
   create(context) {
     const processTracker = createModuleImportTracker(PROCESS_SPECIFIERS);
     const envBindings = new Set<string>();
+    let importsDrizzlePostgres = false;
+    const options = (context.options?.[0] ?? {}) as NoTlsVerifyOffOptions;
+    const drizzleExplicitSsl = options.drizzleExplicitSsl === true;
+    const drizzleTracker = createModuleImportTracker(DRIZZLE_NODE_POSTGRES);
 
     return {
       ImportDeclaration(node) {
+        const source = getStringValue(node.source);
+        if (source !== undefined && DRIZZLE_NODE_POSTGRES.has(source)) importsDrizzlePostgres = true;
+        drizzleTracker.onImportDeclaration(node);
         processTracker.onImportDeclaration(node);
         for (const [local, exported] of processTracker.named) {
           if (exported === "env") envBindings.add(local);
@@ -152,6 +227,18 @@ export const noTlsVerifyOff: RuleModule = {
         }
         if (keyName === "checkServerIdentity" && isNoopServerIdentityCheck(val)) {
           context.report({ node, messageId: "noopServerIdentity" });
+          return;
+        }
+        if (keyName === "ssl" && importsDrizzlePostgres && isUnverifiedDrizzleSsl(val, context)) {
+          context.report({ node, messageId: "drizzleSslUnverified" });
+        }
+      },
+      CallExpression(node) {
+        if (!drizzleExplicitSsl || !importsDrizzlePostgres) return;
+        const name = drizzleTracker.resolveCallName(node.callee, context);
+        if (name === undefined || !DRIZZLE_CONNECTORS.has(name)) return;
+        if (isDrizzleSslFromUrl(name, node.arguments?.[0], context)) {
+          context.report({ node, messageId: "drizzleSslFromUrl" });
         }
       },
       AssignmentExpression(node) {
