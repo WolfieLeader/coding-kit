@@ -335,7 +335,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     });
   }
 
-  if (matches(/^(?:tools\/|go\/decisions\.yaml$|\.node-version$)/)) {
+  if (matches(/^(?:tools\/|go\/decisions\.yaml$|\.node-version$|package\.json$|kits\/sql\/squawk\.yaml$)/)) {
     steps.push({
       name: "tools parity",
       program: "sh",
