@@ -1,4 +1,4 @@
-# flags: dockerfile-build
+# flags: buildkit-error
 FROM registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef AS app
 COPY --from=app /a /b
 USER 65532:65532

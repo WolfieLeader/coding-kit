@@ -1,4 +1,4 @@
-# flags: dockerfile-build
+# flags: buildkit-error
 LABEL org.opencontainers.image.title=app
 FROM registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 USER 65532:65532

@@ -1,9 +1,11 @@
 # Every BuildKit build check of github.com/moby/buildkit v0.35.2, decided.
 #
-# BuildKit checks a Dockerfile while it turns it into a build. The kit runs that conversion in its
-# own process, with no Docker daemon and no network: an image it would pull reads as an empty one.
-# A check is decided like a hadolint rule (hadolint.yaml), and where the two report the same
-# construct one owns it.
+# BuildKit checks a Dockerfile while it turns it into a build. A project runs the checks with
+# `docker buildx build --check` and the BUILDKIT_DOCKERFILE_CHECK setting of the README's quick
+# start, which skips the checks that are off. The tests run v0.35.2's conversion in their own
+# process, with no Docker daemon and no network: an image it would pull reads as an empty one, and
+# the reasons below that say a check never reports are about that run. A check is decided like a
+# hadolint rule (hadolint.yaml), and where the two report the same construct one owns it.
 #
 #   rule    the check's name. testdata/rules/buildkit.txt lists the checks v0.35.2 has.
 #   state   on or off.
@@ -39,7 +41,7 @@ rules:
     why: "It compares the platform of the pulled base image with the build's, and a check with no network pulls no image, so it never reports."
   - rule: InvalidDefaultArgInFrom
     state: off
-    why: "The kit's dockerfile-build check owns it: the kit builds with the defaults, and BuildKit then fails on the blank or invalid base name this check reports."
+    why: "BuildKit owns it as an error: it builds with the defaults, then fails on the blank or invalid base name this check reports, and docker buildx build --check fails with it."
   - rule: InvalidDefinitionDescription
     state: off
     why: "It is experimental in v0.35.2 and asks for a comment format, which is layout."

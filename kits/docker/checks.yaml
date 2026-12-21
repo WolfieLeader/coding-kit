@@ -1,59 +1,44 @@
-# The kit's own checks of Dockerfiles and Compose files, decided.
+# The checks of scripts/check-docker.ts, decided.
 #
 # Each covers what no hadolint rule or BuildKit check holds, or holds only in part. Each is on only
 # when what it reports is a bug, a leak or a security hole, and its fix is right in nearly every
-# case. A project lifts one for a file with an exception in agentic-kit.yaml (README.md).
+# case. The script writes each finding's message. A project that needs one off removes it from its
+# copy of the script, with a comment that says why.
 #
 #   rule     the check's name, as findings print it.
 #   state    on or off.
 #   why      one sentence of fact.
-#   message  what the finding tells the reader to do.
 rules:
   - rule: pinned-image
     state: on
     why: "A tag moves when its publisher pushes again, so a build from the same Dockerfile pulls other code; a digest names one image for good, and a tag beside it says which release it is (atlases/docker/recurring-checks.md, entry 4)."
-    message: "pin it by tag and digest, as name:tag@sha256:<digest>; `docker buildx imagetools inspect name:tag` prints the digest"
   - rule: final-user
     state: on
     why: "A container runs as root unless its image names another user, and Kubernetes refuses to start one with runAsNonRoot when the user is a name it cannot check (pkg/kubelet/kuberuntime/security_context_others.go at v1.37.4); 1445 of 1884 surveyed Dockerfiles end with no non-root user (atlases/docker/README.md)."
-    message: "end the final stage with USER <uid>:<gid>, a number other than 0, e.g. USER 65532:65532"
   - rule: dockerignore
     state: on
     why: "Without a .dockerignore the whole folder is sent to the build, .env files and .git included, and COPY . puts them in the image; 183 of 232 surveyed repos have one (atlases/docker/repos.md)."
-    message: "add a .dockerignore to the build context, or a <Dockerfile>.dockerignore beside the Dockerfile"
   - rule: compose-schema
     state: on
     why: "Docker Compose refuses a file that breaks the Compose Specification, so the mistake shows only when someone runs it; 13 surveyed repos run docker compose config in CI (atlases/docker/recurring-checks.md, entry 36)."
-    message: "fix the file so that it loads"
   - rule: compose-privileged
     state: on
     why: "privileged: true and cap_add: [ALL] give the container every capability and the host's devices: a process in it can take over the host."
-    message: "remove privileged and cap_add: [ALL], and add only the capabilities the service needs"
   - rule: compose-unconfined
     state: on
     why: "seccomp:unconfined, apparmor:unconfined, label:disable and systempaths=unconfined turn off the kernel filters and masks that keep a container from the host."
-    message: "remove the security_opt entry"
   - rule: compose-docker-socket
     state: on
     why: "A container with the Docker or Podman socket mounted can start a privileged container on the host: the socket is root on the host."
-    message: "do not mount the container engine's socket"
   - rule: compose-host-namespace
     state: on
     why: "network_mode, pid, ipc, uts, cgroup or userns_mode set to host shares that namespace with the host: the container sees and reaches the host's processes, network or memory."
-    message: "remove the host namespace and publish the ports the service needs"
   - rule: compose-pinned-image
     state: on
     why: "A Compose service pulls its image by tag, which moves when its publisher pushes again, as a FROM does (pinned-image)."
-    message: "pin it by tag and digest, as name:tag@sha256:<digest>; `docker buildx imagetools inspect name:tag` prints the digest"
   - rule: compose-inline-dockerfile
     state: on
     why: "dockerfile_inline holds a Dockerfile that no Dockerfile check reads."
-    message: "move the Dockerfile into a file and name it in build.dockerfile"
-  - rule: dockerfile-build
-    state: on
-    why: "BuildKit v0.35.2 cannot turn the Dockerfile into a build, so docker build fails on it the same way unless a # syntax= line names a newer frontend."
-    message: "fix the Dockerfile so that it builds"
   - rule: utc-timezone
     state: on
     why: "Setting TZ to a non-UTC timezone inside a container image causes DST transitions, log timestamp skew, and locale-dependent date bugs across regions."
-    message: "set ENV TZ=UTC (or omit TZ to inherit the container UTC default)"

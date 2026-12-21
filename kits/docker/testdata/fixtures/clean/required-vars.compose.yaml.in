@@ -1,4 +1,5 @@
-# A variable the file requires gets a stand-in; an image named by a variable is the deployer's to pin.
+# clean: compose-schema,compose-pinned-image,dockerignore
+# The file is read with no variable interpolated, so a required one needs no value; an image named by a variable is the deployer's to pin.
 services:
   db:
     image: postgres:18.1-alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef

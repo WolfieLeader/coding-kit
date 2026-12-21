@@ -1,6 +1,8 @@
-// Package docker holds the Docker kit: its decisions on every hadolint rule,
-// ShellCheck code and BuildKit check, its own checks of Dockerfiles and
-// Compose files, and the hadolint settings it renders from them.
+// Package docker holds the Docker kit's decisions: every hadolint rule,
+// ShellCheck code and BuildKit check, and every check of
+// scripts/check-docker.ts, each on or off with its reason. The tests run the
+// pinned tools, BuildKit's checks and the script over the fixtures the way a
+// project does.
 package docker
 
 import (
@@ -26,10 +28,9 @@ var embedded embed.FS
 
 // Rule is the kit's ruling on one rule of a tool, or one of its own checks.
 type Rule struct {
-	Rule    string `yaml:"rule"`
-	State   string `yaml:"state"`
-	Why     string `yaml:"why"`
-	Message string `yaml:"message"`
+	Rule  string `yaml:"rule"`
+	State string `yaml:"state"`
+	Why   string `yaml:"why"`
 }
 
 // Group is the kit's ruling on a set of ShellCheck codes.
@@ -53,7 +54,7 @@ type Kit struct {
 	// decided for, and Checks the decision on each.
 	BuildKit string
 	Checks   []Rule
-	// Own are the kit's own checks.
+	// Own are the checks of scripts/check-docker.ts.
 	Own []Rule
 }
 
@@ -214,17 +215,6 @@ func (k *Kit) On(rule string) bool {
 	return false
 }
 
-// own returns the kit's own check by name. Every name the code passes is in
-// checks.yaml, which a test holds.
-func (k *Kit) own(name string) Rule {
-	i := slices.IndexFunc(k.Own, func(r Rule) bool { return r.Rule == name })
-	if i < 0 {
-		return Rule{Rule: name, State: stateOn, Message: name}
-	}
-
-	return k.Own[i]
-}
-
 // The files the decisions are in.
 type (
 	hadolintFile struct {
@@ -253,10 +243,6 @@ func checkRule(file string, r Rule, seen bool) error {
 		return fmt.Errorf("%s: %s has state %q, want on or off", file, r.Rule, r.State)
 	case !sentence(r.Why):
 		return fmt.Errorf("%s: the reason for %s is not a sentence", file, r.Rule)
-	case file == "checks.yaml" && r.Message == "":
-		return fmt.Errorf("%s: %s has no message", file, r.Rule)
-	case file != "checks.yaml" && r.Message != "":
-		return fmt.Errorf("%s: %s has a message: the tool writes its own", file, r.Rule)
 	}
 
 	return nil

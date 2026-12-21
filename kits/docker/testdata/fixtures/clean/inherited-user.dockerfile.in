@@ -1,3 +1,4 @@
+# clean: final-user
 # The final stage builds on a stage that sets the user.
 FROM registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef AS runtime
 USER 10001:0

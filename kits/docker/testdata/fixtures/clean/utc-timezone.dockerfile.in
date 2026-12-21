@@ -1,0 +1,8 @@
+# clean: utc-timezone
+# A TZ that names UTC passes, and a build stage's TZ is not the deployed stage's.
+FROM registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef AS build
+ENV TZ=Europe/Paris
+FROM registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef AS runtime
+ENV TZ=Etc/UTC
+FROM runtime
+USER 65532:65532
