@@ -88,3 +88,32 @@ func badLateCheck(header []byte) ([]byte, error) {
 
 	return buf, nil
 }
+
+func goodMinInline(header []byte) []byte {
+	n := binary.BigEndian.Uint32(header)
+
+	return make([]byte, min(n, maxFrame))
+}
+
+func goodMinConverted(header []byte) []byte {
+	n := binary.BigEndian.Uint64(header)
+
+	return make([]byte, int(min(maxFrame, n)))
+}
+
+// A length above zero is still unbounded.
+func badPositive(header []byte) []byte {
+	n := binary.BigEndian.Uint32(header)
+	if n > 0 {
+		return make([]byte, n) // want "n comes from the wire"
+	}
+
+	return nil
+}
+
+// min of the length with itself bounds nothing.
+func badMinSelf(header []byte) []byte {
+	n := binary.BigEndian.Uint32(header)
+
+	return make([]byte, min(n, n+1)) // want "n comes from the wire"
+}
