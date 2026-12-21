@@ -90,6 +90,7 @@ const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
   "coding-kit/require-image-dimensions",
   "coding-kit/no-public-env-secret",
   "coding-kit/no-dynamic-member-write",
+  "coding-kit/no-raw-html-sinks",
 ]);
 
 export interface EffectiveConfigCheckOptions {

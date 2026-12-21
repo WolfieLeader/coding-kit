@@ -101,7 +101,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 88 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 89 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
@@ -191,6 +191,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  map.includes({ id: url });",
         "  JSON.parse(url);",
         "  map[dynamicKey] = url;",
+        "  app.innerHTML = `<p>${url}</p>`;",
         "  const conds: any[] = [url]; and(...conds);",
         "  await db.select().from(users);",
         "  await db.update(users).set({ active: false });",
@@ -225,7 +226,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 88 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 89 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -278,6 +279,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  process.on("SIGINT", () => {}); process.on("SIGTERM", () => {});',
         '  span.setAttribute("http.route", "/health");',
         "  const kept: string[] = []; kept.push(id);",
+        '  buf.innerHTML = "<p>Saved</p>"; buf.textContent = id;',
         "  const lookupKey = kept[0]; map.get(lookupKey);",
         "  expect(formatInvoice(100)).toBe('$1.00');",
         '  const healthRes = await fetch("/api/health", { method: "HEAD", signal: AbortSignal.timeout(5000), redirect: "manual" });',
