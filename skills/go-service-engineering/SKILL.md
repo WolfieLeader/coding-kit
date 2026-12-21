@@ -1,12 +1,12 @@
 ---
 name: go-service-engineering
-description: Go 1.27 service engineering discipline covering stdlib-first architecture, slog redaction, context propagation, graceful shutdown, kit-vet analyzers, and package boundary tests.
+description: Go 1.27 service engineering discipline covering stdlib-first architecture, slog redaction, context propagation, graceful shutdown, the coding-kit Go analyzers, and package boundary tests.
 license: MIT
 ---
 
 # Go 1.27 Service Engineering
 
-Pair this skill with `go/STACK.md`, `golangci-lint`, and `kit-vet` (24 custom Go analyzers in `go/vet/`).
+Pair this skill with `go/STACK.md`, `golangci-lint`, and the Go analyzers (24 custom Go analyzers in `go/vet/`, run as `go tool coding-kit`).
 
 ## 1. Stdlib-First Go 1.27
 
@@ -15,7 +15,7 @@ Pair this skill with `go/STACK.md`, `golangci-lint`, and `kit-vet` (24 custom Go
 
 ## 2. Timeouts, Contexts & Graceful Shutdown
 
-- Pass `ctx context.Context` as the first parameter of every I/O function; never call `context.Background()` or `context.TODO()` inside request handlers (`kit-vet` enforces this).
+- Pass `ctx context.Context` as the first parameter of every I/O function; never call `context.Background()` or `context.TODO()` inside request handlers (the Go analyzers enforce this).
 - Set explicit `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`, and `MaxHeaderBytes` on every `http.Server`, and explicit timeouts on every `http.Client`.
 - Handle `SIGINT` and `SIGTERM` with `signal.NotifyContext`, call `srv.Shutdown(shutdownCtx)` with a bounded deadline, and drain background workers via `errgroup.WithContext` before exiting.
 - Bound every untrusted reader with `io.LimitReader` / `http.MaxBytesReader` (including compressed streams).

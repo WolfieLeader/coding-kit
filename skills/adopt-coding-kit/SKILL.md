@@ -1,6 +1,6 @@
 ---
 name: adopt-coding-kit
-description: Step-by-step workflow to adopt coding-kit in a TypeScript, HTML/CSS, or Go repository (npm package extends, vendored Oxlint rules, Go profiles and kit-vet, verify scripts, and git hooks). Use when onboarding a new or existing repo onto coding-kit tooling.
+description: Step-by-step workflow to adopt coding-kit in a TypeScript, HTML/CSS, or Go repository (npm package extends, vendored Oxlint rules, Go profiles and analyzers, verify scripts, and git hooks). Use when onboarding a new or existing repo onto coding-kit tooling.
 license: MIT
 ---
 
@@ -67,14 +67,14 @@ When a repository already has its own linter config and only wants specific cust
    - For existing repos, set `issues.new-from-rev: <40-char-commit-sha>` so only newly touched lines fail while old debt is burned down.
    - Swap `depguard` entries only for documented infrastructure choices in `go/STACK.md`.
 
-2. Pin `kit-vet` and `deadcode` as Go tools in `go.mod` using explicit versions or commits:
+2. Pin the Go analyzers (`coding-kit`) and `deadcode` as Go tools in `go.mod` using explicit versions or commits:
 
    ```sh
-   go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/kit-vet@v0.3.0
+   go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/coding-kit@v0.3.0
    go get -tool golang.org/x/tools/cmd/deadcode@v0.54.0
    ```
 
-   Run with `go tool kit-vet ./...` (prefix `CODING_KIT_ROLE=cli` for CLI modules).
+   Run with `go tool coding-kit ./...` (prefix `CODING_KIT_ROLE=cli` for CLI modules).
 
 3. Copy `go/templates/Makefile` to the module root (`make verify`, `make full`, `make fix`) and adjust `ROLE` and `INTEGRATION_TAGS`.
 

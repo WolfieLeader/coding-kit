@@ -1,9 +1,9 @@
-// Command kit-vet runs the Go kit's custom static analyzers and upstream
+// Command coding-kit runs the Go kit's custom static analyzers and upstream
 // x/tools passes that golangci-lint does not yet include.
 //
 // Usage:
 //
-//	kit-vet ./...
+//	coding-kit ./...
 package main
 
 import (

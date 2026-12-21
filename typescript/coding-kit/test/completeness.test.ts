@@ -261,7 +261,7 @@ describe("upstream rule completeness", () => {
       (sum, rules) => sum + Object.keys(rules).length,
       0,
     );
-    // kit-vet's README has one row per pass; TestREADMEListsEveryAnalyzer in go/vet checks them.
+    // The Go analyzers' README has one row per pass; TestREADMEListsEveryAnalyzer in go/vet checks them.
     const analyzerRows = [
       ...fs
         .readFileSync(path.join(repoRoot, "go/vet/README.md"), "utf8")

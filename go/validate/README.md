@@ -45,4 +45,4 @@ The field rules follow `encoding/json/v2`: a `case:ignore` field is found in any
 | `too_large` | 413 | The body is over `MaxBody`. |
 | `unsupported_media_type` | 415 | The `Content-Type` is not `application/json`. |
 
-`kit-vet`'s [`validatetag`](../vet/README.md) checks the tags `Decode` runs: typo'd rules, rules that panic on the field's kind, cross-field rules naming a missing field, and `required` after `omitempty`. Its [`boundedio`](../vet/README.md) flags a body read without `http.MaxBytesReader`; `Decode` is the paved path that passes it.
+The Go analyzers' [`validatetag`](../vet/README.md) checks the tags `Decode` runs: typo'd rules, rules that panic on the field's kind, cross-field rules naming a missing field, and `required` after `omitempty`. Its [`boundedio`](../vet/README.md) flags a body read without `http.MaxBytesReader`; `Decode` is the paved path that passes it.

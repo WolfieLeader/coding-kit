@@ -1,35 +1,35 @@
-# Go kit analyzers (`kit-vet`)
+# Go kit analyzers (`go tool coding-kit`)
 
 Custom `go/analysis` passes and upstream `golang.org/x/tools` passes not yet wired into `golangci-lint`'s `govet`. They ship as a standalone Go module (`github.com/WolfieLeader/coding-kit/go/vet`), released by `go/vet/vX.Y.Z` tags with notes in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Install
 
 ```sh
-# Pinned in the project's go.mod as a tool (run via `go tool kit-vet ./...`)
-go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/kit-vet@v0.3.0
+# Pinned in the project's go.mod as a tool (run via `go tool coding-kit ./...`)
+go get -tool github.com/WolfieLeader/coding-kit/go/vet/cmd/coding-kit@v0.3.0
 
 # Or a standalone binary on PATH
-go install github.com/WolfieLeader/coding-kit/go/vet/cmd/kit-vet@v0.3.0
+go install github.com/WolfieLeader/coding-kit/go/vet/cmd/coding-kit@v0.3.0
 ```
 
 Run directly on any module:
 
 ```sh
-go tool kit-vet ./...
+go tool coding-kit ./...
 # or
-kit-vet ./...
+coding-kit ./...
 ```
 
 Disable a single analyzer when investigating:
 
 ```sh
-kit-vet -slogsafe=false ./...
+coding-kit -slogsafe=false ./...
 ```
 
 Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an analyzer on purpose; `shutdown` skips `cli`:
 
 ```sh
-CODING_KIT_ROLE=cli kit-vet ./...
+CODING_KIT_ROLE=cli coding-kit ./...
 ```
 
 ## Included analyzers (26)
@@ -67,7 +67,7 @@ Every custom analyzer skips generated files (`ast.IsGenerated`).
 
 ## Tried and left out
 
-Each was built or checked and then left out, because an agent that applies its message literally would make code worse, or because it needs a pick the kit does not have yet. The false-positive counts come from running kit-vet on caddy, pgx, go-task, redpanda-data/connect, redpanda-data/console and connect-go (and the OpenTelemetry demo's Go services) on 2026-12-15.
+Each was built or checked and then left out, because an agent that applies its message literally would make code worse, or because it needs a pick the kit does not have yet. The false-positive counts come from running the analyzers on caddy, pgx, go-task, redpanda-data/connect, redpanda-data/console and connect-go (and the OpenTelemetry demo's Go services) on 2026-12-15.
 
 | Check | Why it is out |
 | --- | --- |

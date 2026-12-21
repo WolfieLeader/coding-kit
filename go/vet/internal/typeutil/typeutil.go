@@ -1,4 +1,4 @@
-// Package typeutil provides shared AST and go/types helpers for kit-vet analyzers.
+// Package typeutil provides shared AST and go/types helpers for the Go analyzers.
 package typeutil
 
 import (

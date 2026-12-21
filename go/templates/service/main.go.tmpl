@@ -1,6 +1,6 @@
 // Copy-and-adapt Go 1.27 service entrypoint matching go/STACK.md.
 //
-// Conventions enforced by go/profiles/service.golangci.yml and kit-vet:
+// Conventions enforced by go/profiles/service.golangci.yml and the Go analyzers (go tool coding-kit):
 // - Pass *slog.Logger explicitly; never call slog.Default() outside main.
 // - Route with stdlib net/http ServeMux method + wildcard patterns.
 // - Set every http.Server timeout explicitly and drain gracefully via signal.NotifyContext.

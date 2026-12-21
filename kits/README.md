@@ -6,7 +6,7 @@ Each language kit has its own top-level folder, holding its decisions and every 
 
 | Kit | Owns |
 | --- | --- |
-| [Go](../go/README.md) | `golangci-lint` profiles (`service`, `library`, `cli`), [`kit-vet`](../go/vet/README.md) (26 `go/analysis` passes), completeness/fixture tests, parallel `Makefile`, route & architecture templates |
+| [Go](../go/README.md) | `golangci-lint` profiles (`service`, `library`, `cli`), [Go analyzers](../go/vet/README.md) (26 `go/analysis` passes), completeness/fixture tests, parallel `Makefile`, route & architecture templates |
 | [SQL](sql/README.md) | PostgreSQL 18/19 `squawk` decisions, completeness/fixture tests, standalone migration-check script, and database invariant SQL templates (`utc.sql`, `roles.sql`, `query-plans.sql`) |
 | [GitHub Actions](github-actions/README.md) | Every `zizmor` audit and `actionlint` check decided, fixtures, copyable `zizmor.yml`, and the `check-workflows.ts` script for pin parity, job timeouts and the update bot |
 | [Docker](docker/README.md) | `hadolint`, ShellCheck, BuildKit, and Compose decisions, fixtures, copyable `.hadolint.yaml`, the `check-docker.ts` script for pinning, users, UTC, `.dockerignore` and Compose security, and distroless Go & Node Dockerfile templates |
@@ -34,4 +34,4 @@ A new kit, such as Python or Rust, is done when it has each of these. The root R
 - **High signal, actionable fixes.** A rule stays on only when its finding is nearly always right and its remediation message produces correct code when applied literally.
 - **One owner per finding.** When two checks overlap completely, one stays on.
 - **One pick per job.** Alternatives are banned with messages naming the pick; projects record narrow exceptions with written reasons.
-- **Native tooling.** Every kit exports standard configs, scripts, or standalone analyzers (`kit-vet`, `coding-kit`) that plug into a repository's own fast verification loop rather than locking projects into a monolithic wrapper CLI.
+- **Native tooling.** Every kit exports standard configs, scripts, or standalone analyzers (`coding-kit` for Go and TypeScript) that plug into a repository's own fast verification loop rather than locking projects into a monolithic wrapper CLI.

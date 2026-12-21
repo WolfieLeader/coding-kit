@@ -8,7 +8,7 @@ Every skill in this directory is validated by `node scripts/check-skills.ts` for
 
 | Skill | Purpose | When to trigger |
 | --- | --- | --- |
-| [`adopt-coding-kit`](adopt-coding-kit/SKILL.md) | Onboard a TypeScript/HTML/CSS or Go repo onto `coding-kit`, `kit-vet`, `verify.ts`, and `.githooks/` | Setting up a new repo or migrating an existing one onto `coding-kit` |
+| [`adopt-coding-kit`](adopt-coding-kit/SKILL.md) | Onboard a TypeScript/HTML/CSS or Go repo onto `coding-kit`, its Go analyzers, `verify.ts`, and `.githooks/` | Setting up a new repo or migrating an existing one onto `coding-kit` |
 | [`add-check`](add-check/SKILL.md) | Turn a bug fix or recurring review finding into the strongest mechanical check on the inverted pyramid | After fixing a repeatable bug or seeing the same review comment twice |
 | [`codebase-design`](codebase-design/SKILL.md) | Deep modules, design-it-twice comparisons, forward-only layers, eliminating junk drawers | Designing new modules, APIs, or structural refactors |
 | [`grilling`](grilling/SKILL.md) | Pre-implementation design interview settling scope, invariants, failure modes, and proof of done | Before large, multi-file, security-sensitive, or ambiguous changes |
@@ -21,7 +21,7 @@ Every skill in this directory is validated by `node scripts/check-skills.ts` for
 | [`tanstack-start`](tanstack-start/SKILL.md) | TanStack Start v1 `.validator()`, route option ordering, `throw redirect`/`notFound`, and SSR `QueryClient` isolation | Writing TanStack Start server functions, loaders, or Query v5 hooks |
 | [`frontend-ui-engineering`](frontend-ui-engineering/SKILL.md) | Core Web Vitals (CLS/LCP/INP), React 19 + Compiler, Base UI primitives, and Tailwind CSS 4 semantic tokens | Building or auditing web UI components and pages |
 | [`concurrency-and-consistency`](concurrency-and-consistency/SKILL.md) | Idempotency keys, fencing tokens, transactional outbox, append-only ledgers, S3/R2 conditional writes, `tla-ts`, and `@anomaly/tear` | Designing payments, queues, leases, object storage, webhooks, or distributed workflows |
-| [`go-service-engineering`](go-service-engineering/SKILL.md) | Go 1.27 stdlib-first architecture, `slog` redaction, graceful shutdown, `kit-vet`, and package boundary tests | Writing or reviewing Go services and libraries |
+| [`go-service-engineering`](go-service-engineering/SKILL.md) | Go 1.27 stdlib-first architecture, `slog` redaction, graceful shutdown, the Go analyzers, and package boundary tests | Writing or reviewing Go services and libraries |
 | [`kit-feedback`](kit-feedback/SKILL.md) | Anonymized upstream feedback loop for consumer repos reporting false positives or rule/template gaps back to `coding-kit` | Encountering a `coding-kit` false positive or missed bug in a consumer repo |
 | [`upgrade-deps`](upgrade-deps/SKILL.md) | Safe dependency, toolchain, and CI pin upgrades honoring cooldowns and cross-file parity | Bumping npm/Go deps, linters, CLI tools, or GitHub Actions |
 

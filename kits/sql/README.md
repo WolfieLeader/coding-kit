@@ -45,7 +45,7 @@ squawk --config /dev/null --pg-version 18.0 --assume-in-transaction \
 | 7 | **Migration lint stays offline.** The DB invariant templates run in the project's own database tests. | A static lint check that needs a live database gives a different answer on each machine. |
 | 8 | **No query linter.** `sqlc` checks Go queries (`sqlc vet` with the kit's [sqlc.yaml](templates/sqlc.yaml)), and Drizzle builds TypeScript queries from the schema. | Both read the schema the migrations make, which a text linter does not. |
 | 9 | **PostgreSQL only.** | Every rule above is PostgreSQL's. |
-| 10 | **One migrator at a time.** Go services apply migrations with goose's `Provider` and a session lock (`kit-vet`'s `gooselock`). TypeScript services run Drizzle's migrator once per deploy, in a single migrate job, never at the start of each replica. | `goose`'s package functions take no lock; `goose.WithSessionLocker` ([provider_options.go:74](https://github.com/pressly/goose/blob/v3.30.2/provider_options.go#L74)) with `lock.NewPostgresSessionLocker` ([lock/postgres.go:71](https://github.com/pressly/goose/blob/v3.30.2/lock/postgres.go#L71)) does. Drizzle's migrator takes no lock (`drizzle-orm/up-migrations/pg-program.js` at 1.0.0-rc.6). |
+| 10 | **One migrator at a time.** Go services apply migrations with goose's `Provider` and a session lock (the Go analyzers' `gooselock`). TypeScript services run Drizzle's migrator once per deploy, in a single migrate job, never at the start of each replica. | `goose`'s package functions take no lock; `goose.WithSessionLocker` ([provider_options.go:74](https://github.com/pressly/goose/blob/v3.30.2/provider_options.go#L74)) with `lock.NewPostgresSessionLocker` ([lock/postgres.go:71](https://github.com/pressly/goose/blob/v3.30.2/lock/postgres.go#L71)) does. Drizzle's migrator takes no lock (`drizzle-orm/up-migrations/pg-program.js` at 1.0.0-rc.6). |
 | 11 | **PostgreSQL 18 is the floor, 19 is opt-in.** Target PostgreSQL 18 by default (`PG_VERSION=18.0`), and switch to `19.0` once every database runs 19. | Only one managed service ran 19 in production on 2026-12-15, and 19's `REPACK` is a syntax error on 18 ([postgres-18-19.md](../../atlases/sql/postgres-18-19.md#recommendation)). |
 | 12 | **Files `sqlc` reads keep to PostgreSQL 17 syntax.** `sqlc`'s own syntax error enforces it; the table below gives the 17 form. | `sqlc` v1.31.1 parses with PostgreSQL 17's parser and refuses `VIRTUAL`, `WITHOUT OVERLAPS`, `NOT NULL ... NOT VALID`, `ON CONFLICT DO SELECT`, and `RETURNING old/new`. |
 
@@ -75,7 +75,7 @@ The linters a project already runs hold the rest of the decisions, in its code:
 | `coding-kit/drizzle-column-types` | Oxlint (TypeScript kit) | `timestamp()` without `withTimezone: true`; `integer()`, `smallint()`, `serial()`, `smallserial()` |
 | `migrations` pick | Oxlint's `no-restricted-imports` (TypeScript kit) | an import of `dbmate` or `graphile-migrate` |
 | `migrations` pick | `depguard` (Go kit) | an import of `golang-migrate`, Atlas, `sql-migrate` or `dbmate` |
-| `gooselock` | `kit-vet` (Go kit) | goose's package-level `Up`, `Down`, `Run`, ... or `NewProvider` without `WithSessionLocker` or `WithLocker`, outside tests |
+| `gooselock` | Go analyzers (Go kit) | goose's package-level `Up`, `Down`, `Run`, ... or `NewProvider` without `WithSessionLocker` or `WithLocker`, outside tests |
 
 No tool checks for `drizzle-kit push` in scripts and CI; decision 1 rules it out.
 
