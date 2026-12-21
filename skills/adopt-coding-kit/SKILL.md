@@ -46,6 +46,7 @@ Choose either the composable npm package (recommended for full stacks and monore
    - `oxfmt.config.ts`: `import { oxfmtConfig } from "coding-kit"; export default oxfmtConfig();`
    - `tsconfig.json`: `"extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/node.json", "coding-kit/tsconfig/effect.json"]` plus explicit `"include": ["src/**/*.ts", "src/**/*.tsx"]` (swap `node.json` for `cloudflare-workers.json`, `bun.json`, `browser.json`, `react.json`, `tanstack-start.json`, or `library.json`). Run `pnpm exec effect-tsgo tsrs --noEmit` to enforce Effect 4 diagnostics.
    - Astro packages: make the `typecheck` script `astro check`. `tsc` skips `.astro` files entirely, so only `astro check` type-checks their frontmatter and templates.
+   - Next.js packages: make the `typecheck` script `next typegen && tsc --noEmit`. Route types and `next-env.d.ts` come only from `next dev`, `next build` or [`next typegen`](https://nextjs.org/docs/app/api-reference/cli/next#next-typegen-options), so a bare `tsc` in CI checks no route types.
    - Optional: `stylelint.config.mjs` (`stylelintConfig`), `.htmlvalidate.mjs` (`htmlValidateConfig`), `knip.config.ts` (`knipConfig`) — all imported directly from `"coding-kit"`.
 
 ### Path B: Use `"coding-kit/plugin"` directly (or vendor with `ast.ts`)
