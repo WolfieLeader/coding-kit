@@ -408,6 +408,33 @@ describe("no-dynamic-member-write workspace-root allowPaths (#137)", () => {
   });
 });
 
+describe("checkEffectiveConfig on real oxlint --print-config output", () => {
+  it("reads the unprefixed and aliased rule names oxlint prints", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ck-printed-")));
+    try {
+      const built = JSON.parse(
+        JSON.stringify(defineCodingKitConfig({ runtime: ["node"], style: "plain", pluginSpecifier: pluginEntry })),
+      ) as { rules: Record<string, unknown>; overrides: { files: string[]; rules: Record<string, unknown> }[] };
+      built.overrides.push({
+        files: ["src/legacy/**"],
+        rules: { "eslint/no-restricted-imports": ["error", { paths: [{ name: "lodash" }] }] },
+      });
+      built.rules["@typescript-eslint/no-explicit-any"] = "off";
+      const cfg = join(dir, "printed.oxlintrc.json");
+      writeFileSync(cfg, JSON.stringify(built), "utf8");
+      const printed: unknown = JSON.parse(execFileSync(oxlintBin, ["-c", cfg, "--print-config"], { encoding: "utf8" }));
+      const { violations } = checkEffectiveConfig(printed, {
+        expectedPluginSpecifier: pluginEntry,
+        requiredRules: ["typescript/no-explicit-any"],
+      });
+      expect(violations.join("\n")).toContain("replaces 'eslint/no-restricted-imports'");
+      expect(violations.join("\n")).toContain("'typescript/no-explicit-any'");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("bans on some of a module's names in real oxlint", () => {
   let dir = "";
   beforeAll(() => {

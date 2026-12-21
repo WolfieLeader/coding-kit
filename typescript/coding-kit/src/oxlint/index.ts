@@ -658,6 +658,16 @@ function restrictedImportLists(value: readonly unknown[]): { paths: unknown[]; p
   return { paths: paths.map((entry) => (typeof entry === "string" ? { name: entry } : entry)), patterns };
 }
 
+/** The modules a `no-restricted-imports` value bans by name. */
+function importBanNames(value: DummyRuleMap[string]): string[] {
+  if (!Array.isArray(value)) return [];
+  return restrictedImportLists(value).paths.flatMap((entry) =>
+    typeof entry === "object" && entry !== null && "name" in entry && typeof entry.name === "string"
+      ? [entry.name]
+      : [],
+  );
+}
+
 const RESTRICTION_RULES: ReadonlySet<string> = new Set([RULE_IMPORTS, RULE_GLOBALS, RULE_PROPERTIES]);
 
 /**
@@ -867,6 +877,8 @@ function buildConfigForLayers(
 
   const overrides: OxlintOverride[] = [];
   const declaredExceptions: CodingKitExceptionRecord[] = [];
+  // Root import bans a package's own stack allows, so checkEffectiveConfig() can tell them from a dropped ban.
+  const packageLifts: { files: string[]; lifts: string[] }[] = [];
   const recordException = (entry: OxlintOverride, reason: string): void => {
     const ruleNames = Object.keys(entry.rules ?? {});
     if (entry.files.length > 0 && ruleNames.length > 0) {
@@ -950,6 +962,9 @@ function buildConfigForLayers(
     const mergedUnitBans = collectBans(["base", ...unitLayers], options.isBaseIncluded, unit.choices);
     unitRules[RULE_IMPORTS] = buildImportBanRuleValue(mergedUnitBans);
     unitRestrictedRules.add(RULE_IMPORTS);
+    const unitBanNames = new Set(importBanNames(unitRules[RULE_IMPORTS]));
+    const lifts = importBanNames(rules[RULE_IMPORTS]).filter((name) => !unitBanNames.has(name));
+    if (lifts.length > 0) packageLifts.push({ files: [...unit.files], lifts });
     const unitImportNameBans = buildImportNameBanRuleValue(mergedUnitBans);
     if (unitImportNameBans !== undefined) {
       unitRules[RULE_IMPORT_NAMES] = unitImportNameBans;
@@ -1176,7 +1191,11 @@ function buildConfigForLayers(
 
   const mergedSettings: Record<string, unknown> = { ...options.extraSettings };
   if (options.isManaged === true) {
-    mergedSettings["coding-kit"] = { managed: true, exceptions: declaredExceptions };
+    mergedSettings["coding-kit"] = {
+      managed: true,
+      exceptions: declaredExceptions,
+      ...(packageLifts.length > 0 ? { packageLifts } : {}),
+    };
   } else if (options.isBaseIncluded && (declaredExceptions.length > 0 || Object.keys(mergedSettings).length > 0)) {
     mergedSettings["coding-kit"] = { exceptions: declaredExceptions };
   }

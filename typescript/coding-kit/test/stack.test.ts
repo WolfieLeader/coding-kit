@@ -437,8 +437,16 @@ describe("packages", () => {
       packages: { "apps/effect": { runtime: ["node"], style: "effect" } },
     });
     expect(banned(importRule(unit(effectPackage, "apps/effect").rules), "effect", "Schema")).toBe(false);
-    const { violations } = checkEffectiveConfig(JSON.parse(JSON.stringify(effectPackage)));
-    expect(violations.filter((v) => v.includes("no-restricted-import-names"))).toEqual([]);
+    const printed = JSON.parse(JSON.stringify(effectPackage)) as {
+      settings: { "coding-kit": Record<string, unknown> };
+    };
+    expect(checkEffectiveConfig(printed).violations).toEqual([]);
+    // The package lifts only the root bans its style allows; an undeclared lift is still caught.
+    expect(printed.settings["coding-kit"]["packageLifts"]).toEqual([
+      { files: ["apps/effect/**"], lifts: ["effect", "effect/schema"] },
+    ]);
+    delete printed.settings["coding-kit"]["packageLifts"];
+    expect(checkEffectiveConfig(printed).violations.join("\n")).toContain("replaces 'eslint/no-restricted-imports'");
   });
 
   it("merges an override's import bans with the stack's, whatever spelling and option form it uses", () => {
