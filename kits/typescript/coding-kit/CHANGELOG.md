@@ -4,6 +4,11 @@ All notable changes to `coding-kit` are documented in this file.
 
 ## 0.3.0
 
+- **Name your stack once.** `defineCodingKitConfig()` now takes `runtime`, `style`, `server` and a few more keys instead of `layers`. This breaks every 0.2 config; the first table below maps each old setting to its new one.
+- **New stacks:** Next.js, Astro, Bun, Effect HTTP servers, Effect UI, Valibot, ArkType and TypeBox.
+- **Fewer false reports.** Rules that flagged correct code were run against real applications and fixed. Several also catch bugs they used to miss, such as CORS that lets any site in and a `DELETE` whose `WHERE` vanishes.
+- **Oxlint 1.99** is supported, and 1.98 still works.
+
 ### Breaking
 - **The config names the stack instead of listing layers.** `defineCodingKitConfig()` takes `runtime`, `style`, `frontend`, `framework`, `server`, `schema` and `kind`, and bans every second way to do each job. `runtime` is required in every package, and `style` (`"effect"` or `"plain"`) at the root. A config that still sets `layers` or `scopes` fails with the new shape written out.
 
@@ -92,6 +97,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **Compiled Bun services (README):** The build flag, test and type-check scripts, Dockerfile and image smoke test for programs built with `bun compile`.
 
 ### Changed
+- **README rules by stack:** the 89 custom rules are listed under Security, Hono, Effect, React, TanStack, Drizzle and the rest, instead of in one table.
 - **Templates live in their kit:** the repository setup (`AGENTS.md`, `CLAUDE.md`, Claude Code settings, git hooks, `verify.ts`, tool installers) is in `kits/repo/`, the TypeScript templates in `kits/typescript/templates/`, and the workflow templates in `kits/github-actions/templates/`. The old `templates/` and `tools/` links on `main` no longer resolve.
 - **`http-client` pick under `style: "effect"`:** bound Effect `HttpClient` once with `HttpClient.timeout` in the Layer that provides it. `FetchHttpClient` adds no timeout, and `NodeHttpClient`'s undici client waits up to an hour for response headers. No lint rule: a client is often bounded in one file and used in another, so no single file shows whether it is bounded.
 - **`@effect/tsgo` 0.79.0:** 160 diagnostics, all decided. The two new ones, `optionMatchBooleanToPredicate` and `optionMatchToCombinator`, stay off as taste. 0.79.0 also stops `missingPipeableSignature` from flagging Effect UI components.
