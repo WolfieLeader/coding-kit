@@ -33,6 +33,27 @@ describe("Claude Code settings template", () => {
     }
   });
 
+  // https://code.claude.com/docs/en/permissions ("Wildcard patterns"): `*` stands in for any
+  // text, and a trailing ` *` that is the rule's only wildcard also matches the bare command.
+  it.each([
+    "terraform apply -auto-approve",
+    "terraform -chdir=infra apply",
+    "terraform -chdir=infra destroy -auto-approve",
+    "kubectl -n prod apply -f app.yaml",
+    "kubectl --context prod delete pod api",
+    "helm -n prod upgrade --install api ./chart",
+    "helm --kube-context prod uninstall api",
+  ])("asks before %j", (command) => {
+    const asked = template.permissions.ask.some((rule) => {
+      const pattern = /^Bash\((.*)\)$/.exec(rule)?.[1];
+      if (pattern === undefined) return false;
+      const parts = pattern.split("*").map((part) => part.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`));
+      const bare = parts.length === 2 && pattern.endsWith(" *");
+      return new RegExp(bare ? `^${parts[0]?.slice(0, -1)}(?: .*)?$` : `^${parts.join(".*")}$`).test(command);
+    });
+    expect(asked).toBe(true);
+  });
+
   it("is what this repository runs", () => {
     const repo = read("../../.claude/settings.json");
     expect(repo.attribution).toEqual(template.attribution);
