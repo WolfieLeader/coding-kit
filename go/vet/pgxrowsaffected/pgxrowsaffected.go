@@ -4,10 +4,12 @@
 // In PostgreSQL, an UPDATE matching zero rows succeeds with nil error.
 // Discarding the result with `_, err := ...` hides missing-row bugs and
 // stale-version race losses. Only an UPDATE of one row counts: SQL text whose
-// WHERE clause is only column = parameter terms joined by AND (WHERE id = $1
-// AND version = $2), or an Update* method, whose SQL is not in sight. A bulk
-// or sweeper UPDATE (no WHERE, WHERE expires_at < now(), id = ANY($1)) may
-// match no row, and that is fine. DELETE is left out on purpose: a delete that
+// WHERE clause is only terms joined by AND, each column = parameter, column =
+// literal or column IS [NOT] NULL, with at least one parameter term (WHERE id
+// = $1 AND status = 'pending', WHERE id = @id), or an Update* method, whose
+// SQL is not in sight. A bulk or sweeper UPDATE (no WHERE, WHERE expires_at <
+// now(), id = ANY($1), WHERE status = 'pending') may match no row, and that is
+// fine. DELETE is left out on purpose: a delete that
 // matches no row usually is the result the caller wants (idempotent cleanup,
 // logout, expiry), and an agent told to check it returns not-found there.
 package pgxrowsaffected
@@ -112,39 +114,34 @@ func isUpdateCall(info *types.Info, call *ast.CallExpr) bool {
 	return false
 }
 
-// keyTerm is one "column = parameter" term: id = $1, "version" = ?, id = $2::uuid.
-const keyTerm = `[\w."]+\s*=\s*(?:\$\d+|\?)(?:::\w+)?`
+// A WHERE clause picks one row when it is only terms joined by AND, each a
+// column equal to a parameter or a literal, or IS [NOT] NULL, and at least
+// one term pins a column to a parameter: WHERE id = $1 AND status = 'pending'.
+const (
+	param    = `(?:\$\d+|\?|@\w+)(?:::\w+)?`
+	literal  = `(?:'(?:[^']|'')*'|-?\d+(?:\.\d+)?|true|false)(?:::\w+)?`
+	column   = `[\w."]+`
+	term     = column + `\s*(?:=\s*(?:` + param + `|` + literal + `)|IS\s+(?:NOT\s+)?NULL)`
+	keyParam = column + `\s*=\s*` + param
+)
 
-// keyedWhere matches a statement that ends in a WHERE clause of keyTerms
-// joined by AND.
-var keyedWhere = regexp.MustCompile(`(?is)\sWHERE\s+` + keyTerm + `(?:\s+AND\s+` + keyTerm + `)*\s*;?\s*$`)
+var (
+	// keyedWhere matches a statement that ends in such a WHERE clause.
+	keyedWhere = regexp.MustCompile(`(?is)\sWHERE\s+(` + term + `(?:\s+AND\s+` + term + `)*)\s*;?\s*$`)
+	keyed      = regexp.MustCompile(`(?i)` + keyParam)
+	comments   = regexp.MustCompile(`(?s)--[^\n]*|/\*.*?\*/`)
+)
 
-// keyedUpdate says whether sql, after leading comments, is an UPDATE of the
-// rows one set of key values picks.
+// keyedUpdate says whether sql is an UPDATE of the rows one set of key
+// values picks.
 func keyedUpdate(sql string) bool {
-	s := strings.TrimSpace(sql)
-	for {
-		switch {
-		case strings.HasPrefix(s, "--"):
-			_, rest, found := strings.Cut(s, "\n")
-			if !found {
-				return false
-			}
-
-			s = strings.TrimSpace(rest)
-		case strings.HasPrefix(s, "/*"):
-			_, rest, found := strings.Cut(s, "*/")
-			if !found {
-				return false
-			}
-
-			s = strings.TrimSpace(rest)
-		default:
-			upper := strings.ToUpper(s)
-			update := strings.HasPrefix(upper, "UPDATE ") || strings.HasPrefix(upper, "UPDATE\t") ||
-				strings.HasPrefix(upper, "UPDATE\n")
-
-			return update && keyedWhere.MatchString(s)
-		}
+	s := strings.TrimSpace(comments.ReplaceAllString(sql, " "))
+	upper := strings.ToUpper(s)
+	if !strings.HasPrefix(upper, "UPDATE ") && !strings.HasPrefix(upper, "UPDATE\t") && !strings.HasPrefix(upper, "UPDATE\n") {
+		return false
 	}
+
+	m := keyedWhere.FindStringSubmatch(s)
+
+	return len(m) == 2 && keyed.MatchString(m[1])
 }

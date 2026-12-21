@@ -112,6 +112,33 @@ func goodBulk(ctx context.Context, p Pool, db *sql.DB) error {
 	}
 
 	_, err = p.Exec(ctx, "UPDATE sessions SET revoked = true WHERE user_id = $1 OR expires_at < now()", 1)
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE jobs SET state = 'stale' WHERE status = 'pending' AND deleted_at IS NULL", 1)
+
+	return err
+}
+
+// A row picked by its key and guarded by its state still matches one row.
+func badGuarded(ctx context.Context, p Pool) error {
+	_, err := p.Exec(ctx, "UPDATE orders SET status = 'paid' WHERE id = $1 AND status = 'pending'", 1) // want "discarding pgconn.CommandTag from UPDATE"
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE users SET name = $2 WHERE id = $1 AND deleted_at IS NULL", 1, "a") // want "discarding pgconn.CommandTag from UPDATE"
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE users SET name = @name WHERE id = @id", 1) // want "discarding pgconn.CommandTag from UPDATE"
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE users SET name = $2 WHERE id = $1 -- by key\n", 1, "a") // want "discarding pgconn.CommandTag from UPDATE"
 
 	return err
 }
