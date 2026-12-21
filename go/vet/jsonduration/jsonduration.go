@@ -10,11 +10,12 @@
 // false. The gate is the package, not the file, because a struct is often
 // declared in one file and marshaled in another.
 //
-// A struct declared in a package without encoding/json/v2 is checked where a
-// v2 Marshal or Unmarshal call reaches it, through fields, pointers, slices,
-// arrays and map values. There every exported field counts, tagged or not,
-// since v2 encodes untagged fields too; a type with its own JSON methods is
-// skipped, since v2 never reads its fields.
+// A field with no json tag, and a struct declared in a package without
+// encoding/json/v2, are checked where a v2 Marshal or Unmarshal call reaches
+// them, through fields, pointers, slices, arrays and map values. There every
+// exported field counts, tagged or not, since v2 encodes untagged fields too;
+// a type with its own JSON methods is skipped, since v2 never reads its
+// fields. An untagged field no v2 call reaches is left alone.
 package jsonduration
 
 import (
@@ -91,9 +92,9 @@ func v2Value(pass *analysis.Pass, call *ast.CallExpr) ast.Expr {
 }
 
 // checkReached reports, at an encoding/json/v2 call, each time.Duration field
-// without a format option in a struct declared in another package that the
-// call reaches. The struct check above covers this package's own structs;
-// another package's struct is only known to reach v2 here.
+// without a format option that the call reaches, unless the struct check
+// above already reported it: a json-tagged field of this package's own
+// structs.
 func checkReached(pass *analysis.Pass, call *ast.CallExpr, t types.Type, seen map[*types.Var]bool) {
 	var walk func(types.Type)
 
@@ -135,10 +136,11 @@ func checkReached(pass *analysis.Pass, call *ast.CallExpr, t types.Type, seen ma
 	walk(t)
 }
 
-// reportField reports field of another package's struct owner once, when it
-// is a time.Duration with no format option.
+// reportField reports field of struct owner once, when it is a time.Duration
+// with no format option that the struct check has not reported.
 func reportField(pass *analysis.Pass, call *ast.CallExpr, owner *types.Named, field *types.Var, tag string, seen map[*types.Var]bool) {
-	if owner.Obj().Pkg() == pass.Pkg || seen[field] || !durationWithoutFormat(field, tag) {
+	_, tagged := reflect.StructTag(tag).Lookup("json")
+	if owner.Obj().Pkg() == pass.Pkg && tagged || seen[field] || !durationWithoutFormat(field, tag) {
 		return
 	}
 
