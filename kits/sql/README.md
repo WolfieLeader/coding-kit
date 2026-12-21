@@ -43,7 +43,7 @@ squawk --config /dev/null --pg-version 18.0 --assume-in-transaction \
 | 5 | **`squawk` is the only migration linter.** Every one of its 78 rules is decided in [squawk.yaml](squawk.yaml). | One owner per finding. |
 | 6 | **Database tests are templates** (UTC, role posture, query plans), each of which plants its violations first and fails unless it catches them. | 0 of 28 surveyed repos assert their runtime role or session time zone ([atlas](../../atlases/sql/README.md)). |
 | 7 | **Migration lint stays offline.** The DB invariant templates run in the project's own database tests. | A static lint check that needs a live database gives a different answer on each machine. |
-| 8 | **No query linter.** `sqlc` checks Go queries (`sqlc vet`), and Drizzle builds TypeScript queries from the schema. | Both read the schema the migrations make, which a text linter does not. |
+| 8 | **No query linter.** `sqlc` checks Go queries (`sqlc vet` with the kit's [sqlc.yaml](templates/sqlc.yaml)), and Drizzle builds TypeScript queries from the schema. | Both read the schema the migrations make, which a text linter does not. |
 | 9 | **PostgreSQL only.** | Every rule above is PostgreSQL's. |
 | 10 | **One migrator at a time.** Go services apply migrations with goose's `Provider` and a session lock (`goose-provider`). Another runtime runs `goose -env none -dir migrations up` once per deploy, in a single migrate job, never at the start of each replica. | `goose`'s package functions and its command line take no lock; `goose.WithSessionLocker` ([provider_options.go:74](https://github.com/pressly/goose/blob/v3.30.2/provider_options.go#L74)) with `lock.NewPostgresSessionLocker` ([lock/postgres.go:71](https://github.com/pressly/goose/blob/v3.30.2/lock/postgres.go#L71)) does. |
 | 11 | **PostgreSQL 18 is the floor, 19 is opt-in.** Target PostgreSQL 18 by default (`PG_VERSION=18.0`), and switch to `19.0` once every database runs 19. | Only one managed service ran 19 in production on 2026-12-15, and 19's `REPACK` is a syntax error on 18 ([postgres-18-19.md](../../atlases/sql/postgres-18-19.md#recommendation)). |
@@ -99,6 +99,16 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 | `uuidv7()` | `uuid("id").primaryKey().default(sql\`uuidv7()\`)` |
 | A virtual column | `.generatedAlwaysAs(sql\`price * 100\`)` in the schema, then change `STORED` to `VIRTUAL` in the generated `migration.sql` |
 | `RETURNING old/new` | ``db.execute(sql`UPDATE orders SET status = ${status} WHERE id = ${id} RETURNING old.status, new.status`)`` |
+
+## Query rules (`sqlc vet`)
+
+[templates/sqlc.yaml](templates/sqlc.yaml) is a `sqlc` configuration for Go on pgx v5 to copy to the repository root. `sqlc vet` runs its rules offline, with no database:
+
+| Rule | Fails on |
+| --- | --- |
+| `write-needs-where` | a query that starts with `UPDATE` or `DELETE` (after any comment lines) and has no `WHERE`. Write `WHERE true` when every row is meant. A `WHERE` inside a subquery or a CTE hides a missing one. The TypeScript kit's `drizzle-write-needs-where` holds the same rule for Drizzle. |
+
+`go test -run TestSqlcVetTemplate ./kits/sql/` runs the pinned `sqlc` on [testdata/sqlc](testdata/sqlc) and checks which queries it reports.
 
 ## Database invariant templates
 
