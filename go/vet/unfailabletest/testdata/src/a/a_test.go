@@ -102,3 +102,12 @@ func BenchmarkPort(b *testing.B) {
 		Port()
 	}
 }
+
+// Pinning an enum's wire values guards a contract, not a restated constant.
+func TestStatusWire(t *testing.T) {
+	assert.Equal(t, 1, int(StatusPaid))
+
+	if StatusNew != 0 {
+		t.Fatal("StatusNew moved")
+	}
+}

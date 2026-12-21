@@ -270,7 +270,7 @@ func checkGroupCallback(pass *analysis.Pass, arg ast.Expr) {
 		leavesWithContext := clientMethod(fn, "LeaveGroupContext") && len(call.Args) == 1 && !pass.TypesInfo.Types[call.Args[0]].IsNil()
 		if clientMethod(fn, "Close", "CloseAllowingRebalance", "LeaveGroup") || leavesWithContext {
 			pass.Reportf(call.Pos(), "%s inside a partition callback deadlocks the client: the group loop waits for the callback "+
-				"to return; call LeaveGroupContext(nil) or close from another goroutine", fn.Name())
+				"to return; leave or close from another goroutine: go cl.LeaveGroup()", fn.Name())
 		}
 	})
 }

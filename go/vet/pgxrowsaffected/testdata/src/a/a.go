@@ -26,7 +26,12 @@ func bad(ctx context.Context, p Pool, db *sql.DB, q Queries) error {
 		return err
 	}
 
-	_, err = db.ExecContext(ctx, "-- touch\nupdate users SET seen = now()", 1) // want "discarding sql.Result from UPDATE; check RowsAffected"
+	_, err = db.ExecContext(ctx, "-- touch\nupdate users SET seen = now() where id = ?", 1) // want "discarding sql.Result from UPDATE; check RowsAffected"
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE accounts SET balance = $1, version = version + 1 WHERE id = $2::uuid AND \"version\" = $3;", 1, 2, 3) // want "discarding pgconn.CommandTag from UPDATE"
 	if err != nil {
 		return err
 	}
@@ -86,5 +91,54 @@ func good(ctx context.Context, p Pool, db *sql.DB, q Queries) error {
 	}
 
 	_, err = q.InsertAuditLog(ctx, "ok")
+	return err
+}
+
+// An update of many rows may match none, and that is fine.
+func goodBulk(ctx context.Context, p Pool, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, "update users SET seen = now()", 1)
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE jobs SET state = 'failed' WHERE heartbeat_at < $1", 1)
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE users SET active = false WHERE id = ANY($1)", 1)
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE sessions SET revoked = true WHERE user_id = $1 OR expires_at < now()", 1)
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE jobs SET state = 'stale' WHERE status = 'pending' AND deleted_at IS NULL", 1)
+
+	return err
+}
+
+// A row picked by its key and guarded by its state still matches one row.
+func badGuarded(ctx context.Context, p Pool) error {
+	_, err := p.Exec(ctx, "UPDATE orders SET status = 'paid' WHERE id = $1 AND status = 'pending'", 1) // want "discarding pgconn.CommandTag from UPDATE"
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE users SET name = $2 WHERE id = $1 AND deleted_at IS NULL", 1, "a") // want "discarding pgconn.CommandTag from UPDATE"
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE users SET name = @name WHERE id = @id", 1) // want "discarding pgconn.CommandTag from UPDATE"
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE users SET name = $2 WHERE id = $1 -- by key\n", 1, "a") // want "discarding pgconn.CommandTag from UPDATE"
+
 	return err
 }

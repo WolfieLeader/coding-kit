@@ -29,7 +29,7 @@ var Analyzer = &analysis.Analyzer{
 
 var txHelperNames = []string{
 	"tx", "intx", "withtx", "transaction", "runintx", "transact",
-	"begintxfunc", "txfunc", "inreadtx", "inwritetx", "withreadtx", "withwritetx",
+	"beginfunc", "begintxfunc", "txfunc", "inreadtx", "inwritetx", "withreadtx", "withwritetx",
 }
 
 var dbMethodNames = []string{
@@ -38,10 +38,6 @@ var dbMethodNames = []string{
 	"QueryRow", "QueryRowContext",
 	"SendBatch", "CopyFrom",
 	"Prepare", "PrepareContext",
-}
-
-var dbFieldNames = []string{
-	"db", "pool", "conn", "queries", "q", "querier", "sql",
 }
 
 func run(pass *analysis.Pass) (any, error) {
@@ -99,6 +95,10 @@ func findTxParam(info *types.Info, fn *ast.FuncLit) *types.Var {
 
 	for _, field := range fn.Type.Params.List {
 		t := info.TypeOf(field.Type)
+		if typeutil.IsNamedType(t, "context", "Context") {
+			continue // ctx ends in "tx" too
+		}
+
 		typeMatch := looksLikeTxType(t)
 
 		for _, id := range field.Names {
@@ -242,14 +242,16 @@ func isOuterDBCall(info *types.Info, sel *ast.SelectorExpr, call *ast.CallExpr) 
 	}
 
 	// Generated query-object method calls like s.queries.CreateUser(ctx, ...):
-	// receiver selector or identifier has a DB/query name AND first arg is context.Context.
-	if hasContextFirstArg(info, call) && looksLikeDBReceiver(info.TypeOf(sel.X), sel.X) {
+	// a DB handle or sqlc's Queries/Querier type, and a context.Context first argument.
+	if hasContextFirstArg(info, call) && looksLikeDBReceiver(info.TypeOf(sel.X)) {
 		return true
 	}
 
 	return false
 }
 
+// hasDBMethodSet reports whether t runs SQL: an Exec or Query method that
+// takes a context or the query text first (url.URL's Query takes neither).
 func hasDBMethodSet(t types.Type) bool {
 	if t == nil {
 		return false
@@ -261,7 +263,18 @@ func hasDBMethodSet(t types.Type) bool {
 	}
 
 	for name := range slices.Values([]string{"Exec", "ExecContext", "Query", "QueryContext", "QueryRow", "QueryRowContext"}) {
-		if mset.Lookup(nil, name) != nil {
+		sel := mset.Lookup(nil, name)
+		if sel == nil {
+			continue
+		}
+
+		sig, ok := sel.Type().(*types.Signature)
+		if !ok || sig.Params().Len() == 0 {
+			continue
+		}
+
+		first := sig.Params().At(0).Type()
+		if typeutil.IsNamedType(first, "context", "Context") || types.Identical(first, types.Typ[types.String]) {
 			return true
 		}
 	}
@@ -269,38 +282,22 @@ func hasDBMethodSet(t types.Type) bool {
 	return false
 }
 
-func looksLikeDBReceiver(t types.Type, expr ast.Expr) bool {
+func looksLikeDBReceiver(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+
 	if hasDBMethodSet(t) {
 		return true
 	}
 
-	var name string
-
-	switch e := ast.Unparen(expr).(type) {
-	case *ast.Ident:
-		name = e.Name
-	case *ast.SelectorExpr:
-		name = e.Sel.Name
+	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = ptr.Elem()
 	}
 
-	if slices.Contains(dbFieldNames, strings.ToLower(name)) {
-		return true
-	}
+	named, ok := types.Unalias(t).(*types.Named)
 
-	if t != nil {
-		if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
-			t = ptr.Elem()
-		}
-
-		if named, ok := types.Unalias(t).(*types.Named); ok && named.Obj() != nil {
-			n := named.Obj().Name()
-			if n == "Queries" || n == "Pool" || n == "DB" || n == "Conn" {
-				return true
-			}
-		}
-	}
-
-	return false
+	return ok && named.Obj() != nil && (named.Obj().Name() == "Queries" || named.Obj().Name() == "Querier")
 }
 
 func hasContextFirstArg(info *types.Info, call *ast.CallExpr) bool {

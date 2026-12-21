@@ -6,3 +6,5 @@ type CounterOpts struct{ Name string }
 type CounterVec struct{}
 
 func NewCounterVec(opts CounterOpts, labelNames []string) *CounterVec { return nil }
+
+type Registerer interface{}

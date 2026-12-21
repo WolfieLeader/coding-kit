@@ -32,3 +32,17 @@ func good(ctx context.Context, srv *http.Server) {
 		_ = srv.Close()
 	}
 }
+
+// Server wraps http.Server: Close is the hard stop beside a Shutdown that drains.
+type Server struct{ http *http.Server }
+
+func (s *Server) Shutdown(ctx context.Context) error { return s.http.Shutdown(ctx) }
+
+func (s *Server) Close() error { return s.http.Close() }
+
+// Proxy offers only the hard stop.
+type Proxy struct{ http *http.Server }
+
+func (p *Proxy) Close() error {
+	return p.http.Close() // want "immediately terminates active connections"
+}

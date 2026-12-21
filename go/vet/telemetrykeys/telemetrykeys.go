@@ -9,14 +9,17 @@
 //  2. A metric attribute or label whose key holds an ID or personal data
 //     (user_id, request_id, session_id, trace_id, order_id, email, client_ip
 //     ...), passed to OpenTelemetry's metric.WithAttributes or named in a
-//     Prometheus NewCounterVec, NewGaugeVec, NewHistogramVec or NewSummaryVec.
+//     Prometheus NewCounterVec, NewGaugeVec, NewHistogramVec or NewSummaryVec
+//     (prometheus, promauto, or promauto.With(reg)).
 //     "Every unique combination of key-value label pairs represents a new
 //     time series"; Prometheus names user IDs and email addresses as labels
 //     not to use (https://prometheus.io/docs/practices/naming/#labels).
 //
 // A key is cut into words at dots, underscores, dashes and case changes, so
-// user.email, userEmail and user_email all hold the word email. Only keys
-// written as constants are read.
+// user.email, userEmail and user_email all hold the word email. A qualifier
+// after the word (email.verified, password.length, email_type) names a
+// property, not the data, and a Bool attribute holds none. Only keys written
+// as constants are read.
 package telemetrykeys
 
 import (
@@ -66,6 +69,10 @@ var entityWords = []string{
 
 // unboundedWords hold an unbounded value on their own.
 var unboundedWords = []string{"email", "uuid", "phone"}
+
+// qualifierWords after a matched word make the key a property of the value,
+// not the value: email.verified, password.length, email_type.
+var qualifierWords = []string{"type", "template", "kind", "verified", "valid", "enabled", "status", "length", "len", "count"}
 
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
@@ -147,12 +154,14 @@ func isSetAttributes(fn *types.Func) bool {
 
 func isPrometheusVec(fn *types.Func) bool {
 	return slices.ContainsFunc([]string{"NewCounterVec", "NewGaugeVec", "NewHistogramVec", "NewSummaryVec"}, func(name string) bool {
-		return typeutil.IsFunc(fn, prometheus, name) || typeutil.IsFunc(fn, promauto, name)
+		return typeutil.IsFunc(fn, prometheus, name) || typeutil.IsFunc(fn, promauto, name) ||
+			typeutil.IsMethod(fn, promauto, "Factory", name)
 	})
 }
 
 // attributeKey returns the constant key of attribute.String("k", v) (or Int,
-// Bool ...), or of attribute.Key("k").String(v).
+// Int64 ...), or of attribute.Key("k").String(v). A Bool or BoolSlice
+// attribute holds no data, so it has no key to read.
 func attributeKey(info *types.Info, e ast.Expr) (string, bool) {
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
 	if !ok {
@@ -160,7 +169,7 @@ func attributeKey(info *types.Info, e ast.Expr) (string, bool) {
 	}
 
 	fn := typeutil.CalleeFunc(info, call)
-	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != attribute {
+	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != attribute || fn.Name() == "Bool" || fn.Name() == "BoolSlice" {
 		return "", false
 	}
 
@@ -191,11 +200,11 @@ func constString(info *types.Info, e ast.Expr) (string, bool) {
 
 func personal(ws []string) bool {
 	for i, w := range ws {
-		if slices.Contains(personalWords, w) {
+		if slices.Contains(personalWords, w) && !qualified(ws[i+1:]) {
 			return true
 		}
 
-		if i+1 < len(ws) && slices.Contains(personalPairs, [2]string{w, ws[i+1]}) {
+		if i+1 < len(ws) && slices.Contains(personalPairs, [2]string{w, ws[i+1]}) && !qualified(ws[i+2:]) {
 			return true
 		}
 	}
@@ -205,6 +214,10 @@ func personal(ws []string) bool {
 
 func unbounded(ws []string) bool {
 	for i, w := range ws {
+		if qualified(ws[i+1:]) {
+			continue
+		}
+
 		if slices.Contains(unboundedWords, w) {
 			return true
 		}
@@ -219,6 +232,11 @@ func unbounded(ws []string) bool {
 	}
 
 	return false
+}
+
+// qualified says whether rest, the words after a match, hold a qualifier.
+func qualified(rest []string) bool {
+	return slices.ContainsFunc(rest, func(w string) bool { return slices.Contains(qualifierWords, w) })
 }
 
 // words cuts a key into lower-case words at '.', '_', '-', ' ' and case

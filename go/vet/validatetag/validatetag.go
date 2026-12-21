@@ -13,7 +13,9 @@
 //     "keys" not right after "dive", "endkeys" with no "keys", and "dive" on
 //     a field that is not a slice, array or map;
 //   - a rule on a field kind it panics on ("min" on a bool, "datetime" on a
-//     time.Time), and a number it cannot read ("max=1.5" on an int);
+//     time.Time), a number it cannot read ("max=1.5" on an int), "unique" on
+//     values validator cannot hash ([][]string) or naming a missing field,
+//     and a "spicedb" parameter it does not know;
 //   - a oneof value an integer field never equals ("oneof=a b" on an int);
 //   - a cross-field rule ("eqfield", "required_if", "required_with", ...)
 //     that names a field the struct does not have, often the JSON name: the
@@ -23,7 +25,8 @@
 //   - a tag key one or two edits from "validate" ("valdate"), which validator
 //     never reads.
 //
-// It knows validator's built-in rules as of validatorVersion. A struct kind
+// Unexported fields are skipped, as validator skips them by default. It knows
+// validator's built-in rules as of validatorVersion. A struct kind
 // other than time.Time is not checked, since RegisterCustomTypeFunc may turn
 // it into another kind before the rules run.
 package validatetag
@@ -142,7 +145,8 @@ func (c *checker) report(format string, args ...any) {
 
 func checkStruct(pass *analysis.Pass, custom map[string]bool, n *ast.StructType, st *types.Struct) {
 	for _, f := range n.Fields.List {
-		if f.Tag == nil {
+		// validator skips unexported fields unless they are embedded (cache.go extractStructCache).
+		if f.Tag == nil || len(f.Names) > 0 && !typeutil.IsExportedField(f) {
 			continue
 		}
 		raw, err := strconv.Unquote(f.Tag.Value)
@@ -273,6 +277,10 @@ func (c *checker) rule(name, param string, t types.Type) {
 		c.pairs(name, param)
 	case pUnique:
 		c.unique(param, t, k)
+	case pSpiceDB:
+		if !slices.Contains([]string{"", "permission", "type", "id"}, param) {
+			c.report("spicedb=%s: validator panics; write spicedb=permission, spicedb=type or spicedb=id", param)
+		}
 	}
 }
 
@@ -313,7 +321,7 @@ func (c *checker) number(name, param string, t types.Type, k kind) {
 }
 
 // values checks oneof and noneof: an integer field is compared as its
-// base-10 text, so any other spelling never matches.
+// base-10 text, so any other spelling never matches (baked_in.go isOneOf).
 func (c *checker) values(name, param string, k kind) {
 	vals := splitParams.FindAllString(param, -1)
 	if len(vals) == 0 && name == "oneof" {
@@ -324,7 +332,15 @@ func (c *checker) values(name, param string, k kind) {
 	}
 	for _, v := range vals {
 		v = strings.ReplaceAll(v, "'", "")
-		if n, err := strconv.ParseInt(v, 10, 64); err != nil || strconv.FormatInt(n, 10) != v {
+		base10 := false
+		if k == kUint {
+			n, err := strconv.ParseUint(v, 10, 64)
+			base10 = err == nil && strconv.FormatUint(n, 10) == v
+		} else {
+			n, err := strconv.ParseInt(v, 10, 64)
+			base10 = err == nil && strconv.FormatInt(n, 10) == v
+		}
+		if !base10 {
 			c.report("%s value %q never equals an integer field: write the number in base 10", name, v)
 		}
 	}
@@ -377,19 +393,30 @@ func (c *checker) pairs(name, param string) {
 }
 
 // unique takes no parameter on a slice, array or map, or the name of a field
-// of the list's struct elements.
+// of the list's struct elements; on another kind it names a field of this
+// struct of the same kind (baked_in.go isUnique). validator keys a map with
+// each element, or the named field, after one pointer, so it panics on a
+// value it cannot hash.
 func (c *checker) unique(param string, t types.Type, k kind) {
 	if !list.has(k) {
-		if k != 0 && param == "" {
+		switch {
+		case k == 0:
+		case param == "":
 			c.report(`"unique" on a field of type %s: validator panics; it needs a slice, array or map`, t)
+		default:
+			c.uniqueField(param, t)
 		}
 
 		return
 	}
+	_, elem := c.collection(t)
 	if param == "" || k == kMap {
+		if !hashable(elem) {
+			c.report(`"unique" on a list of %s: validator panics, it cannot hash them`, elem)
+		}
+
 		return
 	}
-	_, elem := c.collection(t)
 	st, ok := deref(elem).(*types.Struct)
 	if !ok || typeutil.IsNamedType(derefNamed(elem), "time", "Time") {
 		if kindOf(elem) != 0 {
@@ -398,9 +425,57 @@ func (c *checker) unique(param string, t types.Type, k kind) {
 
 		return
 	}
-	if _, found := c.lookup(st, param); !found {
+	ft, found := c.lookup(st, param)
+	switch {
+	case !found:
 		c.report("unique=%s: the list's elements have no field %s: validator panics", param, param)
+	case ft != nil && !hashable(ft):
+		c.report("unique=%s on a list of %s: %s is a %s, and validator panics, it cannot hash it", param, elem, param, ft)
 	}
+}
+
+// uniqueField checks unique=Name on a field that is not a list: validator
+// compares it with this struct's field Name, and panics when there is none or
+// its kind differs.
+func (c *checker) uniqueField(param string, t types.Type) {
+	obj, _, _ := types.LookupFieldOrMethod(c.st, false, c.pass.Pkg, param)
+	v, ok := obj.(*types.Var)
+	if !ok || !v.IsField() {
+		c.report("unique=%s: this struct has no field %s: validator panics", param, param)
+
+		return
+	}
+	if !sameKind(derefNamed(t), v.Type()) {
+		c.report("unique=%s on a field of type %s: %s is a %s, and validator panics on a different kind", param, t, param, v.Type())
+	}
+}
+
+// hashable reports whether a value of type t, after one pointer, can key a
+// map. An interface or a type parameter may hold anything, so it counts.
+func hashable(t types.Type) bool {
+	if t == nil {
+		return true
+	}
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	if _, ok := types.Unalias(t).(*types.TypeParam); ok {
+		return true
+	}
+
+	return types.Comparable(t)
+}
+
+// sameKind reports whether values of types a and b have the same reflect.Kind.
+func sameKind(a, b types.Type) bool {
+	ua, ub := a.Underlying(), b.Underlying()
+	if ba, ok := ua.(*types.Basic); ok {
+		bb, ok := ub.(*types.Basic)
+
+		return ok && ba.Kind() == bb.Kind()
+	}
+
+	return reflect.TypeOf(ua) == reflect.TypeOf(ub)
 }
 
 // field reports a cross-field parameter that names no field of the struct,

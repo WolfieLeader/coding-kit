@@ -48,3 +48,20 @@ func goodMetrics() metric.MeasurementOption {
 
 	return metric.WithAttributes(attribute.String("http.response.status_code", "200"))
 }
+
+func badFactory(reg prometheus.Registerer) {
+	_ = promauto.With(reg).NewCounterVec(prometheus.CounterOpts{Name: "logins_total"}, []string{"user_id"}) // want `metric label "user_id" takes a new value`
+}
+
+// A flag, a length or a kind of email holds no address.
+func goodQualified(span trace.Span, n int) metric.MeasurementOption {
+	span.SetAttributes(
+		attribute.Bool("email.verified", true),
+		attribute.Key("user.phone").Bool(false),
+		attribute.Int("password.length", n),
+		attribute.String("email.template", "welcome"),
+	)
+	_ = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "emails_total"}, []string{"email_type"})
+
+	return metric.WithAttributes(attribute.String("email.type", "receipt"))
+}

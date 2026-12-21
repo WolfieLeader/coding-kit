@@ -7,7 +7,7 @@ func main() {
 	run(ctx)
 
 	_ = func() {
-		_ = context.Background() // want "only allowed in func main"
+		_ = context.Background() // want `only allowed in func main\(\); pass ctx in, and for shutdown work that must outlive it use context.WithTimeout\(context.WithoutCancel\(ctx\), d\)`
 	}
 }
 
@@ -16,6 +16,6 @@ func run(ctx context.Context) {
 }
 
 func helper() {
-	_ = context.Background() // want "only allowed in func main"
+	_ = context.Background() // want `only allowed in func main\(\); pass ctx in, and for shutdown work that must outlive it use context.WithTimeout\(context.WithoutCancel\(ctx\), d\)`
 	_ = context.TODO()       // want "only allowed in func main"
 }

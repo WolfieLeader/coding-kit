@@ -12,7 +12,12 @@
 // word are not secrets either: a token after page, next or continuation is a
 // pagination cursor (nextPageToken, NextToken), and a secret word followed by
 // name, type, kind or id labels a secret without holding it (secretName,
-// tokenType). A comparison with a constant is not reported.
+// tokenType). The Sum of an HMAC from hmac.New is a secret too, and so is a
+// variable set from one, through one encoding call or conversion and a
+// constant prefix ("sha256="+hex.EncodeToString(mac.Sum(nil))). A plain
+// hash's Sum is a checksum anyone can compute, so it is not. A comparison with a
+// constant is not reported, nor one of two fields of the same value
+// (r.Password != r.PasswordConfirm): the caller sent both.
 package secretequal
 
 import (
@@ -52,6 +57,7 @@ const message = "compare secrets in constant time with subtle.ConstantTimeCompar
 
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
+		vars := hashSums(pass.TypesInfo, insp)
 		nodes := []ast.Node{(*ast.File)(nil), (*ast.BinaryExpr)(nil), (*ast.CallExpr)(nil)}
 
 		insp.WithStack(nodes, func(n ast.Node, push bool, _ []ast.Node) bool {
@@ -64,13 +70,13 @@ func run(pass *analysis.Pass) (any, error) {
 				// A test compares what it made itself; nothing there is timed by an attacker.
 				return !typeutil.IsGenerated(n) && !typeutil.IsTestFile(pass, n)
 			case *ast.BinaryExpr:
-				if (n.Op == token.EQL || n.Op == token.NEQ) && comparesSecret(pass, n.X, n.Y) {
+				if (n.Op == token.EQL || n.Op == token.NEQ) && comparesSecret(pass, vars, n.X, n.Y) {
 					pass.Reportf(n.OpPos, message)
 				}
 			case *ast.CallExpr:
 				fn := typeutil.CalleeFunc(pass.TypesInfo, n)
 				if (typeutil.IsFunc(fn, "bytes", "Equal") || typeutil.IsFunc(fn, "strings", "EqualFold")) &&
-					len(n.Args) == 2 && comparesSecret(pass, n.Args[0], n.Args[1]) {
+					len(n.Args) == 2 && comparesSecret(pass, vars, n.Args[0], n.Args[1]) {
 					pass.Reportf(n.Pos(), message)
 				}
 			}
@@ -80,14 +86,136 @@ func run(pass *analysis.Pass) (any, error) {
 	})
 }
 
-// comparesSecret says whether x and y are text or bytes, neither a constant,
-// and one of them named like a secret.
-func comparesSecret(pass *analysis.Pass, x, y ast.Expr) bool {
-	if constant(pass, x) || constant(pass, y) || !textual(pass.TypesInfo.TypeOf(x)) || !textual(pass.TypesInfo.TypeOf(y)) {
+// macVars holds the variables set from hmac.New (macs) and from an HMAC's Sum (sums).
+type macVars struct{ macs, sums map[types.Object]bool }
+
+// hashSums finds the variables set from hmac.New and from an HMAC's Sum.
+func hashSums(info *types.Info, insp *inspector.Inspector) macVars {
+	macs := map[types.Object]bool{} // variables set from hmac.New
+	assignments(insp, func(id *ast.Ident, value ast.Expr) {
+		if call, ok := ast.Unparen(value).(*ast.CallExpr); ok && typeutil.IsFunc(typeutil.CalleeFunc(info, call), "crypto/hmac", "New") {
+			if obj := info.ObjectOf(id); obj != nil {
+				macs[obj] = true
+			}
+		}
+	})
+
+	sums := map[types.Object]bool{}
+	assignments(insp, func(id *ast.Ident, value ast.Expr) {
+		if isMACSum(info, macs, unwrap(info, value)) {
+			if obj := info.ObjectOf(id); obj != nil {
+				sums[obj] = true
+			}
+		}
+	})
+
+	return macVars{macs, sums}
+}
+
+// assignments calls record with each identifier an assignment or a var
+// declaration sets, and its value.
+func assignments(insp *inspector.Inspector, record func(id *ast.Ident, value ast.Expr)) {
+	insp.Preorder([]ast.Node{(*ast.AssignStmt)(nil), (*ast.ValueSpec)(nil)}, func(n ast.Node) {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if len(n.Lhs) != len(n.Rhs) {
+				return
+			}
+			for i, l := range n.Lhs {
+				if id, ok := ast.Unparen(l).(*ast.Ident); ok {
+					record(id, n.Rhs[i])
+				}
+			}
+		case *ast.ValueSpec:
+			if len(n.Names) != len(n.Values) {
+				return
+			}
+			for i, id := range n.Names {
+				record(id, n.Values[i])
+			}
+		}
+	})
+}
+
+// unwrap looks through a constant prefix ("sha256="+x) and one encoding
+// call or conversion: hex.EncodeToString(x), base64.StdEncoding.EncodeToString(x), string(x).
+func unwrap(info *types.Info, e ast.Expr) ast.Expr {
+	e = ast.Unparen(e)
+	if bin, ok := e.(*ast.BinaryExpr); ok && bin.Op == token.ADD && info.Types[bin.X].Value != nil {
+		e = ast.Unparen(bin.Y)
+	}
+
+	call, ok := e.(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return e
+	}
+
+	fn := typeutil.CalleeFunc(info, call)
+	if tv := info.Types[call.Fun]; tv.IsType() || typeutil.IsFunc(fn, "encoding/hex", "EncodeToString") ||
+		typeutil.IsMethod(fn, "encoding/base64", "Encoding", "EncodeToString") {
+		return ast.Unparen(call.Args[0])
+	}
+
+	return e
+}
+
+// isMACSum says whether e calls Sum on an HMAC: hmac.New(...).Sum(nil), or
+// mac.Sum(nil) with mac in macs.
+func isMACSum(info *types.Info, macs map[types.Object]bool, e ast.Expr) bool {
+	call, ok := ast.Unparen(e).(*ast.CallExpr)
+	if !ok {
 		return false
 	}
 
-	return secretName(pass, x) || secretName(pass, y)
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Sum" {
+		return false
+	}
+
+	switch x := ast.Unparen(sel.X).(type) {
+	case *ast.Ident:
+		return macs[info.Uses[x]]
+	case *ast.CallExpr:
+		return typeutil.IsFunc(typeutil.CalleeFunc(info, x), "crypto/hmac", "New")
+	}
+
+	return false
+}
+
+// comparesSecret says whether x and y are text or bytes, neither a constant
+// nor both fields of one value, and one of them a secret.
+func comparesSecret(pass *analysis.Pass, vars macVars, x, y ast.Expr) bool {
+	if constant(pass, x) || constant(pass, y) || !textual(pass.TypesInfo.TypeOf(x)) || !textual(pass.TypesInfo.TypeOf(y)) ||
+		sameValueFields(pass.TypesInfo, x, y) {
+		return false
+	}
+
+	return secret(pass, vars, x) || secret(pass, vars, y)
+}
+
+// sameValueFields says whether x and y are fields of the same value, such as
+// r.Password and r.PasswordConfirm.
+func sameValueFields(info *types.Info, x, y ast.Expr) bool {
+	sx, okX := ast.Unparen(x).(*ast.SelectorExpr)
+	sy, okY := ast.Unparen(y).(*ast.SelectorExpr)
+	if !okX || !okY {
+		return false
+	}
+
+	selX, selY := info.Selections[sx], info.Selections[sy]
+
+	return selX != nil && selY != nil && selX.Kind() == types.FieldVal && selY.Kind() == types.FieldVal &&
+		types.ExprString(sx.X) == types.ExprString(sy.X)
+}
+
+// secret says whether e is named like a secret, or holds an HMAC's Sum.
+func secret(pass *analysis.Pass, vars macVars, e ast.Expr) bool {
+	inner := unwrap(pass.TypesInfo, e)
+	if id, ok := inner.(*ast.Ident); ok && vars.sums[pass.TypesInfo.Uses[id]] {
+		return true
+	}
+
+	return isMACSum(pass.TypesInfo, vars.macs, inner) || secretName(pass, e)
 }
 
 func constant(pass *analysis.Pass, e ast.Expr) bool {

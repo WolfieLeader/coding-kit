@@ -50,3 +50,22 @@ func good(p page, w pb.Wire, data []byte) error {
 
 	return json.Unmarshal(data, &m)
 }
+
+func goodOwnJSON(e *pb.Event, n *pb.Note, data []byte) error {
+	if _, err := json.Marshal(e); err != nil {
+		return err
+	}
+
+	if _, err := jsonv2.Marshal(n); err != nil {
+		return err
+	}
+
+	return json.Unmarshal(data, e)
+}
+
+// encoding/json v1 does not call MarshalJSONTo.
+func badV1Note(n *pb.Note) error {
+	_, err := json.Marshal(n) // want "a protobuf message goes through"
+
+	return err
+}

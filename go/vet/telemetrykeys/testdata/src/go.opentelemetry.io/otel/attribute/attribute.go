@@ -13,3 +13,7 @@ func (k Key) String(v string) KeyValue { return KeyValue{k, v} }
 func String(k, v string) KeyValue { return KeyValue{Key(k), v} }
 
 func Int(k string, v int) KeyValue { return KeyValue{Key(k), v} }
+
+func Bool(k string, v bool) KeyValue { return KeyValue{Key(k), v} }
+
+func (k Key) Bool(v bool) KeyValue { return KeyValue{k, v} }

@@ -8,11 +8,13 @@
 // 8- and 16-bit lengths are left out: they cannot ask for more than 64 KiB.
 //
 // The length counts as checked once, before the allocation, it is compared
-// (<, <=, >, >=), passed to a function, or assigned again (n = min(n, max)).
+// (<, <=, >, >=) with anything but 0, passed to a function, or assigned again
+// (n = min(n, max)), or when the allocation takes min(n, max).
 package wirealloc
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
@@ -77,7 +79,8 @@ func checkBody(pass *analysis.Pass, body *ast.BlockStmt) {
 
 		for _, size := range sizes(pass.TypesInfo, call) {
 			for obj, defined := range lengths {
-				if uses(pass.TypesInfo, size, obj) && !checked(pass.TypesInfo, body, obj, defined, call) {
+				if uses(pass.TypesInfo, size, obj) && !clamped(pass.TypesInfo, size, obj) &&
+					!checked(pass.TypesInfo, body, obj, defined, call) {
 					pass.Reportf(size.Pos(), "%s comes from the wire and sizes an allocation with no limit: "+
 						"compare it with a maximum and fail before the allocation", obj.Name())
 				}
@@ -195,6 +198,37 @@ func sizes(info *types.Info, call *ast.CallExpr) []ast.Expr {
 	return nil
 }
 
+// clamped says whether e is min of obj and a value that does not use it,
+// through conversions: make([]byte, min(n, maxFrame)).
+func clamped(info *types.Info, e ast.Expr, obj types.Object) bool {
+	call, ok := ast.Unparen(e).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+
+	if tv, isConv := info.Types[call.Fun]; isConv && tv.IsType() && len(call.Args) == 1 {
+		return clamped(info, call.Args[0], obj)
+	}
+
+	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	if !ok {
+		return false
+	}
+
+	if b, isBuiltin := info.Uses[id].(*types.Builtin); !isBuiltin || b.Name() != "min" {
+		return false
+	}
+
+	return slices.ContainsFunc(call.Args, func(a ast.Expr) bool { return !uses(info, a, obj) })
+}
+
+// zero says whether e is the constant 0: n > 0 bounds nothing.
+func zero(info *types.Info, e ast.Expr) bool {
+	v := info.Types[e].Value
+
+	return v != nil && (v.Kind() == constant.Int || v.Kind() == constant.Float) && constant.Sign(v) == 0
+}
+
 // uses says whether e refers to obj.
 func uses(info *types.Info, e ast.Expr, obj types.Object) bool {
 	found := false
@@ -224,7 +258,7 @@ func checked(info *types.Info, body *ast.BlockStmt, obj types.Object, defined to
 		switch n := n.(type) {
 		case *ast.BinaryExpr:
 			found = slices.Contains([]token.Token{token.LSS, token.LEQ, token.GTR, token.GEQ}, n.Op) &&
-				before(n) && (uses(info, n.X, obj) || uses(info, n.Y, obj))
+				before(n) && !zero(info, n.X) && !zero(info, n.Y) && (uses(info, n.X, obj) || uses(info, n.Y, obj))
 		case *ast.CallExpr:
 			if n != alloc && before(n) && slices.ContainsFunc(n.Args, func(a ast.Expr) bool { return uses(info, a, obj) }) {
 				_, isConv := info.Types[n.Fun]
