@@ -146,6 +146,18 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "dangerouslyAllowSVG",
     ]),
   "no-public-env-secret": (text) => hasAnyOrUnicodeEscape(text, ["PUBLIC_", "VITE_"]),
+  "no-raw-html-sinks": (text) =>
+    // `\x` too: a computed key such as `el["inner\x48TML"]` names the sink with a hex escape.
+    text.includes("\\x") ||
+    hasAnyOrUnicodeEscape(text, [
+      "innerHTML",
+      "outerHTML",
+      "srcdoc",
+      "insertAdjacentHTML",
+      "createContextualFragment",
+      "HTMLUnsafe",
+    ]) ||
+    (text.includes("write") && hasAny(text, ["document", "Document"])),
   "hono-security-and-rpc": (text) => hasAnyOrUnicodeEscape(text, ["hono", "cors", "onError"]),
   "effect-server-security": (text) => hasAnyOrUnicodeEscape(text, ["cors", "toWebHandler", "BunHttpServer"]),
   "astro-security": (text) => hasAnyOrUnicodeEscape(text, ["pathname", "checkOrigin", "allowedDomains"]),
