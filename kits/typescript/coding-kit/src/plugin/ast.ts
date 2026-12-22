@@ -48,6 +48,7 @@ export interface AstNode {
   readonly right?: AstNode | null;
   readonly argument?: AstNode | null;
   readonly id?: AstNode | null;
+  readonly superClass?: AstNode | null;
   readonly init?: AstNode | null;
   readonly declarations?: readonly AstNode[];
   readonly properties?: readonly AstNode[];
@@ -599,6 +600,12 @@ export function getPropertyName(node: AstNode | null | undefined, computed = fal
 export function getMemberPropertyName(node: AstNode | null | undefined): string | undefined {
   if (node?.type !== "MemberExpression") return undefined;
   return getPropertyName(node.property, Boolean(node.computed));
+}
+
+/** `parse` in `Query.parse`, and `parse` itself: the last name of an expression. */
+export function nameOf(node: AstNode | null | undefined): string | undefined {
+  const target = unwrapExpression(node);
+  return getMemberPropertyName(target) ?? getIdentifierName(target);
 }
 
 /** Walk a MemberExpression chain to the leftmost Identifier name. */
@@ -1282,7 +1289,7 @@ export function createModuleImportTracker(
 }
 
 /** The value a one-expression function returns: `(o) => o`, or a body that is a single `return`. */
-function onlyReturnedValue(fn: AstNode): AstNode | undefined {
+export function onlyReturnedValue(fn: AstNode): AstNode | undefined {
   const body = isAstNode(fn.body) ? unwrapExpression(fn.body) : undefined;
   if (body?.type !== "BlockStatement") return body;
   const statements = getBlockStatements(body);
@@ -1313,6 +1320,16 @@ export const FUNCTION_TYPES: ReadonlySet<string> = new Set([
   "FunctionDeclaration",
   "FunctionExpression",
 ]);
+
+/** True when the statements open with a `"use server"` directive (a directive prologue holds only string statements). */
+export function hasUseServerDirective(statements: readonly AstNode[]): boolean {
+  for (const statement of statements) {
+    const expression = statement.type === "ExpressionStatement" ? statement.expression : undefined;
+    if (expression?.type !== "Literal" || typeof expression.value !== "string") return false;
+    if (expression.value === "use server") return true;
+  }
+  return false;
+}
 
 /** The function around a node, or undefined at module scope. */
 export function enclosingFunction(node: AstNode | null | undefined): AstNode | undefined {

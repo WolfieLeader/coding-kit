@@ -1,4 +1,3 @@
-false	anomalyco/nightmail/app/link-card.ts:324:17	the names are a fixed list in the lines above
 false	anomalyco/nightmail/infra/pulumi/receiving-alarm.ts:5:7	region and account come from the operator's own deploy settings
 false	anomalyco/opencode/packages/core/src/pdf.ts:118:19	both parts are numbers that the parser read
 false	anomalyco/opencode/packages/data/app/src/og/card.ts:326:30	icon IDs from the project's own sprite
