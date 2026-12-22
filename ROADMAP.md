@@ -52,13 +52,11 @@ Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters 
 
 | Release | What it adds | Done when | State |
 | --- | --- | --- | --- |
-| 0.3.1 | Fewer false reports in nine TypeScript rules | It is released | ready |
-| 0.4 | [`corpus/`](corpus/README.md): the TypeScript and Go rules run on 15 pinned public repositories, each report has a label, and each rule has a score | CI fails on a report without a label | ready |
-| 0.5 | [`invariants/`](invariants/README.md): one spec per rule that two kits share. [Module boundaries](kits/typescript/coding-kit/README.md#module-boundaries) by the file an import reaches. A verifier that shows what a branch takes away, and says when it couldn't check. Quieter rules | No rule that is on by default is noisy in the corpus | in progress |
-| 0.6 | A measured answer to "does the kit help?": the same tasks with nothing, with the instructions only, with the checks only, and with both. Hidden tests decide | The result is published, whatever it says | next |
+| 0.3.1 | Fewer false reports. [`corpus/`](corpus/README.md): the TypeScript and Go rules run on 15 pinned public repositories, and each report has a label. [`invariants/`](invariants/README.md): one spec per rule that two kits share. [Module boundaries](kits/typescript/coding-kit/README.md#module-boundaries) by the file an import reaches. A verifier that shows what a branch takes away, and says when it couldn't check. Quieter rules | No rule that is on by default is noisy in the corpus | in progress |
+| 0.4 | A measured answer to "does the kit help?": the same tasks with nothing, with the instructions only, with the checks only, and with both. Hidden tests decide | The result is published, whatever it says | next |
 | 1.0 | A production repository runs the kit, and a check that tells when a copied config has drifted | An upgrade there needs no hand edits, and no rule is off without a reason | later |
 
-### How 0.6 measures
+### How 0.4 measures
 
 - **Enough tasks:** to see a difference of 10 points takes about 120 to 200 tasks. Fewer would measure luck.
 - **Tasks in chains,** where a later one builds on the earlier code: a paved path pays off on the second change, not on the first.

@@ -2,7 +2,7 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
-## 0.5.0
+## 0.3.1
 
 ### Changed
 - **Six analyzers now hold the same line as the TypeScript kit**, on [cases written once for both](https://github.com/WolfieLeader/coding-kit/tree/main/invariants):
@@ -12,8 +12,6 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
   - **`txscope`:** flags an outer handle that the callback passes to a function which doesn't get the transaction too. A place inside two transactions is reported once.
   - **`httpclienttimeout`:** a local client whose requests carry a context with a deadline passes, and so does an explicit `Timeout: 0`.
   - **`invisiblechar`:** the flags of England, Scotland and Wales pass, and so does a zero-width space between Thai, Lao, Khmer or Burmese letters, where it marks a line break.
-
-## 0.3.1
 
 ### Fixed
 - **`pgxrowsaffected`:** flags an `UPDATE` only when its `WHERE` picks one row: by its `id` or `uuid` (or `payment_id` of `payments`), by a version check (`account_id = $1 AND version = $2`), or by an unused token (`token = $1 AND used_at IS NULL`). An `UPDATE` by `id` alone passes when the function already read the row with that same `id`.
