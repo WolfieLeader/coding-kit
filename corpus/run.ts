@@ -2,7 +2,8 @@
 /**
  * Runs every rule of the TypeScript and Go kits on the public repositories in repos.json, and
  * records what they report in reports/ and SCORES.md. With `--check`, it changes no file and fails
- * when the record is out of date. Either way it fails when a real report is missed.
+ * when the record is out of date. Either way it fails when a real report is missed, or when a noisy
+ * rule has no reason to stay on in noisy.tsv.
  *
  *   node corpus/run.ts [typescript|go] [--check]
  */
@@ -13,12 +14,14 @@ import plugin from "../kits/typescript/coding-kit/src/plugin/index.ts";
 import { buildGo, lintGo, lintTypeScript } from "./lint.ts";
 import { checkFiles, checkout, type GoRepo, REPOS, type TypeScriptRepo } from "./repos.ts";
 import {
+  checkReasons,
   count,
   formatReports,
   type Kit,
   KITS,
   merge,
   readKit,
+  readReasons,
   readScores,
   renderScores,
   type Reports,
@@ -134,7 +137,8 @@ async function main(args: readonly string[]): Promise<void> {
     if (!check) writeKit(kit, after);
   }
 
-  const scores = renderScores(record, FILES);
+  const reasons = readReasons();
+  const scores = renderScores(record, FILES, reasons);
   if (check) changed ||= scores !== readScores();
   else writeScores(scores);
 
@@ -142,6 +146,10 @@ async function main(args: readonly string[]): Promise<void> {
     console.error(
       `\n${String(missed)} real reports are missed: fix the rule, or correct a label that was wrong.`,
     );
+    process.exitCode = 1;
+  }
+  for (const problem of checkReasons(record, FILES, reasons)) {
+    console.error(`\n${problem} See corpus/noisy.tsv.`);
     process.exitCode = 1;
   }
   if (check && changed) {

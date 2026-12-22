@@ -15,6 +15,7 @@ export type Reports = ReadonlyMap<string, Report>;
 
 const REPORTS = join(import.meta.dirname, "reports");
 const SCORES = join(import.meta.dirname, "SCORES.md");
+const NOISY = join(import.meta.dirname, "noisy.tsv");
 const LABELS: ReadonlySet<string> = new Set(["real", "false", "missed", "dropped", "-"]);
 
 function isLabel(value: string | undefined): value is Label {
@@ -59,6 +60,24 @@ export function merge(before: Reports, places: Iterable<string>): Reports {
     if (old.label === "dropped") after.set(place, old);
   }
   return after;
+}
+
+/** Why a noisy rule stays on, by rule. */
+export type Reasons = ReadonlyMap<string, string>;
+
+export function parseReasons(text: string): Reasons {
+  const reasons = new Map<string, string>();
+  for (const line of text.split("\n")) {
+    if (line === "") continue;
+    const [rule = "", reason = ""] = line.split("\t");
+    if (reason === "") throw new Error(`A noisy rule needs a reason: ${line}`);
+    reasons.set(rule, reason);
+  }
+  return reasons;
+}
+
+export function readReasons(): Reasons {
+  return parseReasons(readFileSync(NOISY, "utf8"));
 }
 
 export function readKit(kit: Kit): Map<string, Reports> {
@@ -121,6 +140,26 @@ export function score(reports: Reports, files: number): Score {
   return { reports: made, labeled, real, noise, verdict };
 }
 
+/** What is wrong with the reasons: a noisy rule has none, or a rule that is not noisy has one. */
+export function checkReasons(
+  kits: ReadonlyMap<Kit, ReadonlyMap<string, Reports>>,
+  files: Readonly<Record<Kit, number>>,
+  reasons: Reasons,
+): string[] {
+  const noisy = new Set<string>();
+  for (const [kit, rules] of kits)
+    for (const [rule, reports] of rules)
+      if (score(reports, files[kit]).verdict === "noisy") noisy.add(rule);
+  return [
+    ...[...noisy]
+      .filter((rule) => !reasons.has(rule))
+      .map((rule) => `${rule} is noisy: narrow it, make it optional, or say why it stays on.`),
+    ...[...reasons.keys()]
+      .filter((rule) => !noisy.has(rule))
+      .map((rule) => `${rule} is not noisy: delete its reason.`),
+  ];
+}
+
 const VERDICTS = {
   noisy: "🔧 noisy",
   unknown: "❔ label it",
@@ -132,6 +171,7 @@ const VERDICTS = {
 export function renderScores(
   kits: ReadonlyMap<Kit, ReadonlyMap<string, Reports>>,
   files: Readonly<Record<Kit, number>>,
+  reasons: Reasons,
 ): string {
   const lines = [
     "# Scores",
@@ -163,6 +203,12 @@ export function renderScores(
       );
     }
     lines.push("");
+    const kept = rows.filter(({ verdict }) => verdict === "noisy");
+    if (kept.length > 0) {
+      lines.push("| Noisy rule | Why it stays on |", "| --- | --- |");
+      for (const { rule } of kept) lines.push(`| \`${rule}\` | ${reasons.get(rule) ?? ""} |`);
+      lines.push("");
+    }
   }
   return lines.join("\n");
 }

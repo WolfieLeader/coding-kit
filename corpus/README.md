@@ -10,6 +10,7 @@ The one rule: a change to a rule commits its change to `reports/`, so review see
 | --- | --- |
 | [SCORES.md](SCORES.md) | Each rule's reports, labels and score |
 | [reports/](reports) | One file for each rule: label, place, reason |
+| [noisy.tsv](noisy.tsv) | Why each noisy rule stays on |
 | [repos.json](repos.json) | The repositories, their commits, and the kit settings each one gets: its packages, tests, scripts and config module, as its own team would write them |
 
 ## Change a rule
@@ -23,7 +24,7 @@ git diff corpus/
 - **A removed line** is a report that is gone. A `false` one is progress.
 - **A `missed` line** was a real report, and the rule no longer makes it. The run fails until the rule finds it again, or until the label turns out to be wrong and you correct it. When a narrower rule is worth the loss, change it to `dropped` and say why.
 
-CI runs the same command with `--check`, which fails when `reports/` or `SCORES.md` is out of date.
+CI runs the same command with `--check`, which also fails when `reports/` or `SCORES.md` is out of date.
 
 ## Label
 
@@ -48,11 +49,13 @@ A second labeler who saw none of the labels judged 143 of them, 1 or 2 for each 
 | --- | --- |
 | ✅ trusted | At least 95% of at least 20 labeled reports are real |
 | ✅ quiet | Less than one false report in 1,000 files |
-| 🔧 noisy | Neither: narrow the rule, make it optional, or delete it |
+| 🔧 noisy | Neither: narrow the rule, make it optional, delete it, or say in `noisy.tsv` why it stays on |
 | ❔ label it | It reports, and nobody has labeled one |
 | ➖ no report | It reports nothing here, so the corpus says nothing about it |
 
 Both bars exist because these repositories are mature: a rule for a rare mistake finds few real ones here, so its share of real reports says little, and what counts is that it stays out of the way.
+
+The run fails when a rule becomes noisy and has no reason, and when a rule has a reason and is no longer noisy. "It is a security rule" is not enough of a reason: say what the false reports are, and what the real ones prevent.
 
 ## Limits
 

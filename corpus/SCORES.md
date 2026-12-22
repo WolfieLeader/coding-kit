@@ -98,6 +98,21 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `use-tanstack-query-stable-client` | ➖ no report |  | 0 | 0 |  |  |
 | `zod-schema-name` | ➖ no report |  | 0 | 0 |  |  |
 
+| Noisy rule | Why it stays on |
+| --- | --- |
+| `effect-error-channel` | Half of its reports are `Effect.fail(new Error(…))`: a convention of the Effect style, which these repositories never adopted. The other half find errors that disappear, such as a `tryPromise` with no `catch`. |
+| `require-catch-binding` | 3 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule. |
+| `env-only-in-config` | A convention: one module reads the environment. 3 in 4 reports are right, in repositories that never adopted it. |
+| `no-real-time-wait-in-tests` | 3 in 5 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock. |
+| `require-fetch-deadline` | Half can hang for good. The others load the page's own files, or make no request at all. |
+| `no-plain-secret-compare` | Both real ones let an attacker guess a secret by timing. The false ones compare the caller's own two values, a value that is no secret, or a test server's key. |
+| `safe-redirect` | It guards sign-in redirects. The false ones were checked before, or built from the program's own address. |
+| `no-unguarded-throwing-builtin` | It finds input that crashes a request. The false ones read what the program itself wrote, or were checked by signature first. |
+| `no-json-parse-cast` | It guards data from outside. The false ones are checked right after, or read what the program itself wrote. |
+| `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
+| `hono-security-and-rpc` | It guards passwords in error responses. The false ones are bodies that only a broken client gets wrong, or whose schema is in another file. |
+| `no-sensitive-output` | It guards secrets in logs and responses. The false ones print a new secret once to its owner, or stay inside one process. |
+
 ## Go
 
 14395 files.
@@ -130,3 +145,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `validatetag` | ➖ no report |  | 0 | 0 |  |  |
 | `websocketorigin` | ➖ no report |  | 0 | 0 |  |  |
 | `wirealloc` | ➖ no report |  | 0 | 0 |  |  |
+
+| Noisy rule | Why it stays on |
+| --- | --- |
+| `jsonv2omitempty` | 3 in 4 are right. The others are structs that are only read, never written as JSON, and another package can decide that. |
