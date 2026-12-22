@@ -3,7 +3,9 @@ package a
 import (
 	"bytes"
 	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"strings"
 )
 
@@ -114,3 +116,71 @@ func goodWords(s, t secrets, out, got, nextPageToken, pageToken, tokenizer strin
 func formatTokens(toks []string) []byte { return []byte(strings.Join(toks, " ")) }
 
 func lastTokens(toks []string) string { return toks[len(toks)-1] }
+
+type settings struct {
+	APIKeyEnv      string
+	TokenUsage     string
+	TokenHash      string
+	TokenEndpoint  string
+	TokenLimitName string
+	Token          string
+}
+
+type request struct{ Token string }
+
+// A path, a variable's name, a count or a hash names a secret without holding it.
+func goodLabels(s settings, path, env, got, accountPasswordResetPath, tokenPrefix string) bool {
+	return path == accountPasswordResetPath || env == s.APIKeyEnv || got == s.TokenUsage || got == s.TokenHash ||
+		got == s.TokenEndpoint || got == tokenPrefix
+}
+
+// Two stored values tell whether something changed.
+func goodStored(row, current settings) bool { return row.Token != current.Token }
+
+type login struct{ Password, Token string }
+
+// The same field of two values is a login check, unless both are named as stored.
+func badLogin(user, creds, stored, current login, hello settings) bool {
+	return user.Password == creds.Password || // want "compare secrets in constant time"
+		stored.Password == current.Password || // want "compare secrets in constant time"
+		current.Token == hello.Token // want "compare secrets in constant time"
+}
+
+// An older secret that is still accepted.
+func badRotation(token, previousToken, given string, currentReq, storedSession settings, cfg struct{ PreviousToken string }) bool {
+	tokenFromEnv := cfg.PreviousToken
+
+	if given != tokenFromEnv { // want "compare secrets in constant time"
+		return false
+	}
+
+	if currentReq.Token != storedSession.Token { // want "compare secrets in constant time"
+		return false
+	}
+
+	return token == cfg.PreviousToken || // want "compare secrets in constant time"
+		token == previousToken // want "compare secrets in constant time"
+}
+
+func badPreviousMAC(key, body []byte, given string, sign func([]byte) string) bool {
+	mac := hmac.New(sha256.New, key)
+	mac.Write(body)
+	prevSum := hex.EncodeToString(mac.Sum(nil))
+	signatureHash := sign(body)
+
+	return given != prevSum || // want "compare secrets in constant time"
+		given != signatureHash // want "compare secrets in constant time"
+}
+
+// The caller sent one side.
+func badRequest(req request, body settings, stored settings) bool {
+	if req.Token == stored.Token { // want "compare secrets in constant time"
+		return true
+	}
+
+	return body.Token == stored.Token // want "compare secrets in constant time"
+}
+
+func badRequestType(r request, stored settings) bool {
+	return r.Token == stored.Token // want "compare secrets in constant time"
+}

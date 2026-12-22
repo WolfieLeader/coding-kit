@@ -111,3 +111,25 @@ func TestStatusWire(t *testing.T) {
 		t.Fatal("StatusNew moved")
 	}
 }
+
+// Text that others read or store is a contract, pinned on purpose.
+func TestPinnedText(t *testing.T) {
+	assert.Equal(t, "template:info", CacheKey)
+}
+
+// Two named constants that must agree fail when only one is changed.
+func TestNamedAgree(t *testing.T) {
+	assert.Equal(t, connectBound+writeBound, totalBound)
+
+	if DefaultTimeout != 2*totalBound {
+		t.Fatal("the default must cover two attempts")
+	}
+}
+
+func TestLiterals(t *testing.T) {
+	const local = "a"
+
+	assert.Equal(t, "a", "a")           // want "this assertion compares two constants"
+	assert.Equal(t, "a", local)         // want "this assertion compares two constants"
+	assert.Equal(t, CacheKey, CacheKey) // want "this assertion compares two constants"
+}
