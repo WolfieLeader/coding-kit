@@ -1,50 +1,37 @@
 import {
+  enclosingFunction,
+  FUNCTION_TYPES,
   asNodeList,
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
   getStringValue,
-  isAsConstExpression,
+  isAstNode,
+  splitWords,
   unwrapExpression,
   walkAst,
   type AstNode,
+  type RuleContext,
   type RuleModule,
+  type ScopeVariable,
 } from "../ast.ts";
+import { originOf } from "../origin.ts";
 
-const MUTABLE_COLLECTIONS = new Set(["Map", "Set", "WeakMap", "WeakSet"]);
-const COLLECTION_MUTATORS = new Set(["add", "set", "delete", "clear"]);
-const GLOBAL_OBJECTS = new Set(["globalThis", "global", "window", "self"]);
-
-const DEFAULT_ALLOWED_CLASSES = [
-  // Keeps state per request, and only one shared instance can do that.
-  "AsyncLocalStorage",
-  "Hono",
-  "OpenAPIHono",
-  "TextEncoder",
-  "TextDecoder",
-  "RegExp",
-  "URL",
-  "URLSearchParams",
-  "Error",
-  "TypeError",
-  "RangeError",
-  "Intl.DateTimeFormat",
-  "Intl.NumberFormat",
-  "Intl.Collator",
-  "Intl.PluralRules",
-  "Intl.RelativeTimeFormat",
-  "Intl.Segmenter",
-  "Intl.ListFormat",
-] as const;
-
-const TYPED_ARRAY = /^(?:Big)?(?:Uint|Int|Float)\d+(?:Clamped)?Array$/;
-
-/** `new Date("2026-01-01")` and `new Uint8Array([1, 2])` hold a fixed value; `new Date()` and a buffer do not. */
-function isFixedValue(className: string, init: AstNode): boolean {
-  const firstArg = unwrapExpression(init.arguments?.[0]);
-  if (firstArg === undefined) return false;
-  return className === "Date" || (TYPED_ARRAY.test(className) && firstArg.type === "ArrayExpression");
-}
+const COLLECTIONS = new Set(["Map", "Set", "Array"]);
+/** Methods that add an entry, with the argument that tells entries apart. */
+const ADDS = new Set(["set", "add", "push", "unshift"]);
+/** Methods and properties that keep a collection in bounds: an entry goes, or its size is looked at. */
+const BOUNDS = new Set(["delete", "clear", "pop", "shift", "splice", "size", "length"]);
+const GLOBAL_OBJECTS = new Set(["globalThis", "global"]);
+/** Words that name one caller, or what belongs to one: `currentUser`, `sessionId`. A bare `id` is as often a plugin's. */
+const CALLER_WORDS = new Set(
+  "account actor auth ctx customer email identity ip member org organization principal req request session team tenant token user viewer workspace".split(
+    " ",
+  ),
+);
+/** A variable that holds one caller, whatever sets it: `currentUser`, `sessionId`. A `sessionStore` holds them all. */
+const ONE_CALLER = /(?:user|member|customer|viewer|actor|principal|identity|tenant|session)(?:_?id)?$/i;
 
 const POSTGRES_POOL = ["createPool", "connect"];
 const REDIS_FACTORIES = new Set([
@@ -59,11 +46,11 @@ const REDIS_FACTORIES = new Set([
 ]);
 
 /**
- * Factories that open a TCP socket or a WebSocket, by module, from each package's exports (drizzle-orm 1.0.0-rc.6,
- * postgres 4.3.0, mysql2 3.27.0, redis 6.4.0). `default` is a default import called directly. On Workers, a socket
+ * Factories and classes that open a TCP socket or a WebSocket, by module, from each package's exports (drizzle-orm
+ * 1.0.0-rc.6, postgres 4.3.0, mysql2 3.27.0, redis 6.4.0, @neondatabase/serverless 1.2.2). `default` is a default import called directly. On Workers, a socket
  * belongs to the request that opened it: "TCP sockets cannot be created in global scope and shared across requests".
  * On workerd a module-scope Drizzle `neon-ws` pool fails the 2nd request with "Cannot perform I/O on behalf of a
- * different request". Neon's own `new Pool()` and `new Client()` are class instances, reported as such.
+ * different request".
  */
 const SOCKET_FACTORIES: ReadonlyMap<string, ReadonlySet<string>> = new Map<string, ReadonlySet<string>>([
   ["drizzle-orm/postgres", new Set(["drizzle", ...POSTGRES_POOL])],
@@ -76,6 +63,7 @@ const SOCKET_FACTORIES: ReadonlyMap<string, ReadonlySet<string>> = new Map<strin
   ["drizzle-orm/node-postgres", new Set(["drizzle"])],
   ["drizzle-orm/postgres-js", new Set(["drizzle"])],
   ["drizzle-orm/mysql2", new Set(["drizzle"])],
+  ["@neondatabase/serverless", new Set(["Pool", "Client"])],
   ["postgres", new Set(["default"])],
   ["mysql2", new Set(["createConnection", "connect", "createPool", "createPoolCluster"])],
   ["mysql2/promise", new Set(["createConnection", "createPool", "createPoolCluster"])],
@@ -85,9 +73,11 @@ const SOCKET_FACTORIES: ReadonlyMap<string, ReadonlySet<string>> = new Map<strin
 
 const NESTED_SCOPES = new Set(["ArrowFunctionExpression", "FunctionExpression", "ClassExpression"]);
 
+/** Functions called once by the program that owns the module, to set it up: `setLogger(logger)`. */
+const SETS_UP =
+  /^(?:set|configure|init|register|install|start|open|boot|load|reset|mock|provide|define|use)(?:[A-Z]|$)/;
+
 interface NoModuleStateOptions {
-  readonly allowedClasses?: readonly string[];
-  readonly flagClassInstances?: boolean;
   readonly socketClients?: boolean;
 }
 
@@ -130,67 +120,6 @@ function socketFactoryName(call: AstNode, imports: SocketImports): string | unde
   return name !== undefined && factories?.has(name) === true ? name : undefined;
 }
 
-const READONLY_TYPE_NAMES = new Set(["ReadonlySet", "ReadonlyMap", "ReadonlyArray", "Readonly"]);
-
-function hasReadonlyTypeAnnotation(id: AstNode | null | undefined): boolean {
-  if (id === null || id === undefined) return false;
-  const ann = (id as AstNode & { readonly typeAnnotation?: AstNode | null }).typeAnnotation;
-  if (ann?.type !== "TSTypeAnnotation") return false;
-  const inner = (ann as AstNode & { readonly typeAnnotation?: AstNode | null }).typeAnnotation;
-  if (inner === null || inner === undefined) return false;
-  if (inner.type === "TSTypeOperator" && (inner as AstNode & { readonly operator?: string }).operator === "readonly") {
-    return true;
-  }
-  if (inner.type === "TSTypeReference") {
-    const name = getIdentifierName((inner as AstNode & { readonly typeName?: AstNode | null }).typeName);
-    if (name !== undefined && READONLY_TYPE_NAMES.has(name)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function isReadonlyLookupCollection(
-  declarator: AstNode,
-  init: AstNode,
-  context: {
-    readonly sourceCode: {
-      getDeclaredVariables?: (
-        node: AstNode,
-      ) => readonly { readonly references: readonly { readonly identifier: AstNode; readonly init?: boolean }[] }[];
-    };
-  },
-): boolean {
-  const firstArg = init.arguments?.[0];
-  if (firstArg === undefined) return false;
-
-  if (hasReadonlyTypeAnnotation(declarator.id)) {
-    return true;
-  }
-
-  const decl = declarator.parent;
-  if (decl?.parent?.type === "ExportNamedDeclaration") return false;
-
-  if (typeof context.sourceCode.getDeclaredVariables === "function") {
-    const vars = context.sourceCode.getDeclaredVariables(declarator);
-    for (const v of vars) {
-      for (const ref of v.references) {
-        if (ref.init) continue;
-        const parent = ref.identifier.parent;
-        if (parent?.type === "MemberExpression" && parent.object === ref.identifier) {
-          const prop = getMemberPropertyName(parent);
-          if (prop !== undefined && COLLECTION_MUTATORS.has(prop)) {
-            return false;
-          }
-        }
-      }
-    }
-    return true;
-  }
-
-  return false;
-}
-
 function isModuleScopeDeclaration(node: AstNode): boolean {
   const parent = node.parent;
   if (parent === null || parent === undefined) return false;
@@ -198,55 +127,142 @@ function isModuleScopeDeclaration(node: AstNode): boolean {
   return parent.type === "ExportNamedDeclaration" && parent.parent?.type === "Program";
 }
 
-function isObjectFreezeCall(node: AstNode | null | undefined): boolean {
-  const target = unwrapExpression(node);
-  if (target?.type !== "CallExpression") return false;
-  const callee = unwrapExpression(target.callee);
-  return (
-    callee?.type === "MemberExpression" &&
-    getIdentifierName(unwrapExpression(callee.object)) === "Object" &&
-    getMemberPropertyName(callee) === "freeze"
-  );
+/** The name of a property written on the global object: `globalThis.currentUser`. */
+function globalPropertyName(left: AstNode | null | undefined): string | undefined {
+  const target = unwrapExpression(left);
+  const owner = target?.type === "MemberExpression" ? getIdentifierName(unwrapExpression(target.object)) : undefined;
+  return GLOBAL_OBJECTS.has(owner ?? "") ? `${owner}.${getMemberPropertyName(target) ?? "[…]"}` : undefined;
 }
 
-function isExplicitlyImmutable(node: AstNode | null | undefined): boolean {
-  let current = node ?? undefined;
-  while (current !== undefined) {
-    if (isAsConstExpression(current) || isObjectFreezeCall(current)) {
-      return true;
-    }
-    if (
-      current.type === "TSSatisfiesExpression" ||
-      current.type === "TSAsExpression" ||
-      current.type === "TSNonNullExpression" ||
-      current.type === "ParenthesizedExpression"
-    ) {
-      current = current.expression ?? undefined;
-      continue;
-    }
-    break;
+/** Whether a name in the code is about one caller: `currentUser = await load(c)` or `seen.add(session.id)`. */
+function namesCaller(texts: readonly string[]): boolean {
+  return texts.some((text) => splitWords(text).some((word) => CALLER_WORDS.has(word)));
+}
+
+function functionName(fn: AstNode): string {
+  const holder = fn.parent;
+  const own = getIdentifierName(fn.id);
+  if (own !== undefined) return own;
+  if (holder?.type === "VariableDeclarator") return getIdentifierName(holder.id) ?? "";
+  return holder?.type === "Property" || holder?.type === "MethodDefinition" ? (getPropertyName(holder.key) ?? "") : "";
+}
+
+/** Whether a value comes from what the function around it was called with: a parameter, or a local made from one. */
+function comesFromCall(node: AstNode | null | undefined, context: RuleContext, depth = 3): boolean {
+  let found = false;
+  walkAst(node, (child) => {
+    if (found || FUNCTION_TYPES.has(child.type)) return false;
+    const isKey =
+      child.parent?.type === "MemberExpression" && child.parent.property === child && !child.parent.computed;
+    if (child.type !== "Identifier" || isKey) return undefined;
+    const from = findVariable(child, context)?.defs?.[0]?.node;
+    if (from === undefined) return undefined;
+    if (FUNCTION_TYPES.has(from.type)) found = getIdentifierName(from.id) !== getIdentifierName(child);
+    const isLocal = from.type === "VariableDeclarator" && enclosingFunction(from) !== undefined;
+    if (isLocal && depth > 0) found = comesFromCall(from.init, context, depth - 1);
+    return !found;
+  });
+  return found;
+}
+
+function isNamedIn(test: AstNode | null | undefined, name: string): boolean {
+  let isNamed = false;
+  walkAst(test, (child) => {
+    isNamed ||= getIdentifierName(child) === name;
+    return !isNamed;
+  });
+  return isNamed;
+}
+
+/** `x ??= make()`, and `if (x === undefined) x = make()`: made once, and then the same for every caller. */
+function isMadeOnce(write: AstNode, name: string): boolean {
+  if (write.type === "AssignmentExpression" && write.operator !== "=") return true;
+  for (let cur = write.parent; cur !== null && cur !== undefined && !FUNCTION_TYPES.has(cur.type); cur = cur.parent) {
+    if (cur.type === "IfStatement" && isNamedIn(cur.test, name)) return true;
   }
   return false;
 }
 
-function declaratorLabel(
-  id: AstNode | null | undefined,
-  sourceCode: { readonly getText: (n?: AstNode) => string },
-): string {
-  const name = getIdentifierName(id);
-  if (name !== undefined) return name;
-  return id !== null && id !== undefined ? sourceCode.getText(id) : "<binding>";
+/** Runs per call, and not only while the program sets itself up. */
+function runsPerCall(node: AstNode): boolean {
+  const fn = enclosingFunction(node);
+  return fn !== undefined && !SETS_UP.test(functionName(fn));
 }
 
-function writesGlobalObject(left: AstNode | null | undefined): string | undefined {
-  const target = unwrapExpression(left);
-  if (target?.type !== "MemberExpression") return undefined;
-  let obj = unwrapExpression(target.object);
-  while (obj?.type === "MemberExpression") {
-    obj = unwrapExpression(obj.object);
+interface Write {
+  readonly node: AstNode;
+  /** The variable, property or key that is written. */
+  readonly name: string;
+  readonly value: AstNode | null | undefined;
+}
+
+/** What code writes through a module variable: `user = v`, `state.user = v` or `cache.set("user", v)`. */
+function writeThrough(identifier: AstNode, holds: string | undefined): Write | undefined {
+  const parent = identifier.parent;
+  if (parent?.type === "AssignmentExpression" && parent.left === identifier) {
+    return { node: parent, name: getIdentifierName(identifier) ?? "", value: parent.right };
   }
-  const root = getIdentifierName(obj);
-  return root !== undefined && GLOBAL_OBJECTS.has(root) ? root : undefined;
+  if (parent?.type !== "MemberExpression" || parent.object !== identifier) return undefined;
+  const use = parent.parent;
+  const member = getMemberPropertyName(parent);
+  if (holds === "ObjectExpression" && use?.type === "AssignmentExpression" && use.left === parent) {
+    return member === undefined ? undefined : { node: use, name: member, value: use.right };
+  }
+  const key = holds === "NewExpression" && member === "set" ? getStringValue(use?.arguments?.[0]) : undefined;
+  return use?.type === "CallExpression" && key !== undefined
+    ? { node: use, name: key, value: use.arguments?.[1] }
+    : undefined;
+}
+
+/** `createClient({ token: req.headers.authorization })`: the first caller's, for everyone after. */
+function holdsRequest(value: AstNode | null | undefined, context: RuleContext): boolean {
+  let holds = false;
+  walkAst(value, (child) => {
+    holds ||= child.type === "MemberExpression" && originOf(child, context) === "request";
+    return !holds;
+  });
+  return holds;
+}
+
+/** Whether a write keeps what one caller sent for the next one. */
+function keepsCaller({ node, name, value }: Write, context: RuleContext): boolean {
+  if (enclosingFunction(node) === undefined || !comesFromCall(value, context)) return false;
+  if (ONE_CALLER.test(name)) return true;
+  if (isMadeOnce(node, name)) return holdsRequest(value, context);
+  return runsPerCall(node) && namesCaller([name, context.sourceCode.getText(value ?? undefined)]);
+}
+
+/** The first call that adds an entry per caller to a collection from which nothing is ever taken out. */
+function growsPerCall(variable: ScopeVariable, context: RuleContext): AstNode | undefined {
+  let adds: AstNode | undefined;
+  for (const { identifier, init } of variable.references) {
+    if (init === true) continue;
+    const member = identifier.parent;
+    // Passed on, returned or replaced: other code may empty it.
+    if (member?.type !== "MemberExpression" || member.object !== identifier) return undefined;
+    const method = getMemberPropertyName(member);
+    if (BOUNDS.has(method ?? "")) return undefined;
+    const call = member.parent;
+    if (call?.type !== "CallExpression" || call.callee !== member || !ADDS.has(method ?? "")) continue;
+    const key = call.arguments?.[0];
+    if (runsPerCall(call) && comesFromCall(key, context) && namesCaller([context.sourceCode.getText(key)]))
+      adds ??= call;
+  }
+  return adds;
+}
+
+/** TanStack Query's client is a cache of one user's answers, so a server needs a new one per request. */
+function isQueryClient(init: AstNode | undefined): boolean {
+  return init?.type === "NewExpression" && getIdentifierName(unwrapExpression(init.callee)) === "QueryClient";
+}
+
+/** `new Map()`, `new Set()`, `[]`: a collection that starts empty. */
+function startsEmpty(init: AstNode | undefined): boolean {
+  if (init?.type === "ArrayExpression") return (init.elements?.length ?? 0) === 0;
+  if (init?.type !== "NewExpression" || !COLLECTIONS.has(getIdentifierName(unwrapExpression(init.callee)) ?? "")) {
+    return false;
+  }
+  return (init.arguments?.length ?? 0) === 0;
 }
 
 export const noModuleState: RuleModule = {
@@ -254,62 +270,34 @@ export const noModuleState: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow mutable module-scope state, globalThis writes, and stateful top-level class instances that can leak across requests, and (with `socketClients`, on Workers) socket-backed database and Redis clients made at module scope.",
+        "Refuse server state at module scope that one request leaves for the next: a variable or a `globalThis` property that keeps one caller's data, a collection that gains an entry per caller and loses none, a shared `QueryClient`, and (with `socketClients`, on Workers) a database or Redis client made there.",
     },
     messages: {
-      topLevelLet:
-        "Avoid module-scope '{{kind}}' declaration '{{name}}', which leaks mutable state across requests; pass state via parameters, request context, or an Effect Ref/Layer.",
-      mutableCollection:
-        "Avoid module-scope mutable {{collection}} '{{name}}', which leaks state across requests; create it per request or in a service/Layer, or type a fixed lookup as `ReadonlySet` or `ReadonlyMap`.",
-      mutableLiteral:
-        "Avoid empty mutable module-scope literal for '{{name}}', which is typically mutated across requests; freeze with Object.freeze(...), mark 'as const', or move state into request scope.",
-      mutableInstance:
-        "Avoid top-level mutable class instance `new {{className}}(...)` for '{{name}}'; build stateful clients/services inside a Layer or request handler.",
-      globalWrite:
-        "Avoid mutating `{{global}}` at runtime, which leaks state across requests and tests; pass dependencies via parameters or an Effect Layer.",
+      callData:
+        "`{{name}}` lives as long as the server, so what this call puts in it is there for the next request, another user's included. Pass the value as an argument, or keep it in the request's context or an `AsyncLocalStorage`.",
+      grows:
+        "Each call adds to `{{name}}` and nothing takes entries out, so it grows until the server runs out of memory. Limit its size, delete entries when they are done, or keep it in the request.",
+      queryClient:
+        "`{{name}}` caches answers per server, not per user, so a page rendered for one user can show another's data. Make the `QueryClient` for each request.",
       socketClient:
         '`{{name}}(...)` at module scope opens a socket that Cloudflare Workers ties to the first request; the next request fails with "Cannot perform I/O on behalf of a different request". Create the client inside the handler (or a Durable Object) and close it with `ctx.waitUntil(...)`.',
     },
-    schema: [
-      {
-        type: "object",
-        properties: {
-          allowedClasses: {
-            type: "array",
-            items: { type: "string" },
-          },
-          flagClassInstances: {
-            type: "boolean",
-          },
-          socketClients: {
-            type: "boolean",
-          },
-        },
-        additionalProperties: false,
-      },
-    ],
+    schema: [{ type: "object", properties: { socketClients: { type: "boolean" } }, additionalProperties: false }],
   },
   create(context) {
     // A tla-ts model declares its state as top-level `let`s; `tla` checks it and no program runs it.
     if (context.filename?.endsWith(".tla.ts") === true) return {};
+    // A component's module state is almost always the browser's, which has one user. The query client is not.
+    const isComponentFile = /\.[jt]sx$/.test(context.filename ?? "");
     const options = (context.options?.[0] ?? {}) as NoModuleStateOptions;
-    const allowedClasses = new Set<string>([...DEFAULT_ALLOWED_CLASSES, ...(options.allowedClasses ?? [])]);
-    const flagClassInstances = options.flagClassInstances !== false;
     const sockets: SocketImports = { direct: new Map(), namespaces: new Map() };
-
-    const checkInstance = (declarator: AstNode, init: AstNode, name: string): void => {
-      const callee = unwrapExpression(init.callee);
-      if (!flagClassInstances || callee === undefined) return;
-      const className = context.sourceCode.getText(callee);
-      if (allowedClasses.has(className) || isFixedValue(className, init)) return;
-      context.report({ node: declarator, messageId: "mutableInstance", data: { className, name } });
-    };
 
     const reportSocketClients = (declaration: AstNode): void => {
       if (sockets.direct.size === 0 && sockets.namespaces.size === 0) return;
       walkAst(declaration, (node) => {
         if (NESTED_SCOPES.has(node.type)) return false;
-        const name = node.type === "CallExpression" ? socketFactoryName(node, sockets) : undefined;
+        const makes = node.type === "CallExpression" || node.type === "NewExpression";
+        const name = makes ? socketFactoryName(node, sockets) : undefined;
         if (name !== undefined) {
           context.report({ node, messageId: "socketClient", data: { name } });
         }
@@ -322,76 +310,29 @@ export const noModuleState: RuleModule = {
         if (options.socketClients === true) collectSocketImports(node, sockets);
       },
       AssignmentExpression(node) {
-        const globalName = writesGlobalObject(node.left);
-        if (globalName !== undefined) {
-          context.report({ node, messageId: "globalWrite", data: { global: globalName } });
+        const name = globalPropertyName(node.left);
+        if (name !== undefined && keepsCaller({ node, name, value: node.right }, context)) {
+          context.report({ node, messageId: "callData", data: { name } });
         }
       },
       VariableDeclaration(node) {
         if (!isModuleScopeDeclaration(node)) return;
         reportSocketClients(node);
-
-        if (node.kind === "let" || node.kind === "var") {
-          for (const declarator of node.declarations ?? []) {
-            context.report({
-              node: declarator,
-              messageId: "topLevelLet",
-              data: {
-                kind: node.kind,
-                name: declaratorLabel(declarator.id, context.sourceCode),
-              },
-            });
-          }
-          return;
-        }
-
-        if (node.kind !== "const") return;
-
-        for (const declarator of node.declarations ?? []) {
-          const rawInit = declarator.init;
-          if (rawInit === null || rawInit === undefined) continue;
-          if (isExplicitlyImmutable(rawInit)) continue;
-
-          const init = unwrapExpression(rawInit);
-          if (init === undefined) continue;
-
-          const name = declaratorLabel(declarator.id, context.sourceCode);
-
-          if (init.type === "NewExpression") {
-            const callee = unwrapExpression(init.callee);
-            const ctor = getIdentifierName(callee);
-            if (ctor !== undefined && MUTABLE_COLLECTIONS.has(ctor)) {
-              if (!isReadonlyLookupCollection(declarator, init, context)) {
-                context.report({
-                  node: declarator,
-                  messageId: "mutableCollection",
-                  data: { collection: ctor, name },
-                });
-              }
-              continue;
-            }
-            checkInstance(declarator, init, name);
-            continue;
-          }
-
-          if (init.type === "ArrayExpression" && (init.elements?.length ?? 0) === 0) {
-            if (hasReadonlyTypeAnnotation(declarator.id)) continue;
-            context.report({
-              node: declarator,
-              messageId: "mutableLiteral",
-              data: { name },
-            });
-            continue;
-          }
-
-          if (init.type === "ObjectExpression" && (init.properties?.length ?? 0) === 0) {
-            if (hasReadonlyTypeAnnotation(declarator.id)) continue;
-            context.report({
-              node: declarator,
-              messageId: "mutableLiteral",
-              data: { name },
-            });
-          }
+        for (const { id, init } of node.declarations ?? []) {
+          const name = getIdentifierName(id);
+          const variable = isAstNode(id) ? findVariable(id, context) : undefined;
+          if (name === undefined || variable === undefined) continue;
+          if (isQueryClient(unwrapExpression(init))) context.report({ node, messageId: "queryClient", data: { name } });
+          if (isComponentFile) continue;
+          const holds = unwrapExpression(init)?.type;
+          const keeps = variable.references
+            .map((ref) => writeThrough(ref.identifier, holds))
+            .find((write) => write !== undefined && keepsCaller(write, context));
+          if (keeps !== undefined) context.report({ node: keeps.node, messageId: "callData", data: { name } });
+          const isExported = node.parent?.type === "ExportNamedDeclaration";
+          const grows =
+            !isExported && startsEmpty(unwrapExpression(init)) ? growsPerCall(variable, context) : undefined;
+          if (grows !== undefined) context.report({ node: grows, messageId: "grows", data: { name } });
         }
       },
     };

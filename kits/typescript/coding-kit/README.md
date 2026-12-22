@@ -236,6 +236,10 @@ const plugin = effectPluginConfig(stack);
 
 Each rule is listed once, under the stack it is about. **Scope** says where it runs.
 
+- **Prod only:** off in test files. `paths.tests` names yours, when they aren't `*.test.*`, `*.spec.*` or in a `test`, `tests` or `__tests__` folder.
+- **Scripts:** `scripts`, `script`, `bench`, `benchmarks` and `examples` at the root and in a package, and `.github/scripts`, get no rule about code that serves people: logs, deadlines, state between requests, the config module. The rules on secrets, SQL, shells and TLS stay on. `paths.scripts` names more folders.
+- **A rule asks for proof.** It reports what this file shows, and stays silent when another file decides, so a report is worth reading. [What each rule reports on 7 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md) says how often it is right.
+
 | Stack | Rules |
 | --- | --- |
 | [Security](#security-rules) | 17 |
@@ -256,17 +260,17 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
-| `coding-kit/no-plain-secret-compare` | Always | Require `crypto.timingSafeEqual` for secret, token, signature and HMAC comparisons |
-| `coding-kit/safe-redirect` | Always | Refuse unvalidated dynamic redirect targets, `Astro.redirect` and `context.redirect` included |
+| `coding-kit/no-plain-secret-compare` | Always | Require `crypto.timingSafeEqual` where a caller's guess meets a secret, token, signature or HMAC. Two values that the program itself holds pass |
+| `coding-kit/safe-redirect` | Prod only | Refuse a redirect to a site someone else may pick: a value from the request, or a name that says it was handed on (`next`, `returnTo`). `Astro.redirect` and `context.redirect` included. A target that was checked against a list first passes |
 | `coding-kit/no-tls-verify-off` | Always | Refuse `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED="0"`, no-op `checkServerIdentity`, and `drizzle-orm/postgres` `ssl: true` or `"require"` (on Node and Bun, also a connection with no `ssl`) |
 | `coding-kit/no-shell-exec` | Always | Refuse `child_process.exec`/`execSync`, `shell: true`, and `sh -c` with a dynamic script, including `Bun.spawn` and Bun Shell (`$`) with `{ raw: dynamic }`; use `execFile`/`spawn` with argv arrays |
-| `coding-kit/no-weak-crypto` | Always | Refuse MD5/SHA-1 hashes (including `Bun.CryptoHasher`, `Bun.MD5`, `Bun.SHA1`), ECB/DES/RC4 ciphers, `createCipher`, static/zero IVs, RSA and DSA keys under 2048 bits, and `minVersion` `TLSv1` or `TLSv1.1` |
-| `coding-kit/bounded-decompress` | Always | Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform guard), and `readMaxBytes` on Connect servers (default ~4 GiB per message) |
+| `coding-kit/no-weak-crypto` | Always | Refuse MD5/SHA-1 (including `Bun.CryptoHasher`, `Bun.MD5`, `Bun.SHA1`) where the hash guards something: a password, a token, a signature. A cache key or ETag passes. Also ECB/DES/RC4 ciphers, `createCipher`, static/zero IVs, RSA and DSA keys under 2048 bits, and `minVersion` `TLSv1` or `TLSv1.1` |
+| `coding-kit/bounded-decompress` | Prod only | Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform guard), and `readMaxBytes` on Connect servers (default ~4 GiB per message) |
 | `coding-kit/safe-file-mode` | Always | Require octal literals (`0o755`, `0o600`) for `node:fs` permission modes, and refuse `chmod` to a world-writable mode |
-| `coding-kit/no-raw-sql-sinks` | Backend (prod) | Refuse dynamic `sql.raw(...)`/`sql.identifier(...)`, raw string `.execute()`, and interpolated SQL |
+| `coding-kit/no-raw-sql-sinks` | Backend (prod) | Refuse a value written into SQL text where a bind parameter can go, and a table or column name that any text can get into, through `sql.raw(...)`, `sql.identifier(...)`, `.execute()`, `.query()` or `$queryRawUnsafe`. A name that was checked against a list first passes |
 | `coding-kit/no-raw-html-sinks` | Browser / React / Effect UI / Astro (prod) | Refuse a dynamic string in a DOM API that parses HTML: `innerHTML`, `outerHTML` and `srcdoc` (also through `setAttribute`), `insertAdjacentHTML`, `document.write`/`writeln`, `createContextualFragment`, `setHTMLUnsafe` and `parseHTMLUnsafe`. Static strings, `textContent` and the Sanitizer API's `setHTML` pass; the one module that renders HTML through DOMPurify lifts it with `override()`, as with `react/no-danger` |
 | `coding-kit/require-secure-cookie-flags` | Backend (prod) | Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers, `setCookie()` calls, Astro's `Astro.cookies.set` / `context.cookies.set` and Effect's `Cookies.makeCookie`/`set`/`setAll` and `HttpServerResponse.setCookie`/`setCookies` (allows CSRF double-submit with `secure: true` + `sameSite`) |
-| `coding-kit/no-sensitive-output` | Backend (prod) | Refuse emitting whole `env`, whole `req`, env secrets, error internals in HTTP responses (including `Bun.serve({ development: true })` without an `error` handler), or credentials |
+| `coding-kit/no-sensitive-output` | Backend (prod) | Refuse whole `env`, whole `req`, env secrets and credentials in logs and responses, and error internals in responses (including `Bun.serve({ development: true })` without an `error` handler). The message of an error class that the project wrote may be sent, its stack never |
 | `coding-kit/no-public-env-secret` | Web App (prod) | Refuse reading `NEXT_PUBLIC_*`, `VITE_*` or `PUBLIC_*` variables named like a secret (`SECRET`, `PASSWORD`, `PRIVATE_KEY`, `SERVICE_ROLE`): the bundler inlines them into browser code |
 | `coding-kit/websocket-server-security` | Backend (prod) | Block WebSocket upgrades (`ws`, Bun `server.upgrade`, Hono `upgradeWebSocket`, Workers `WebSocketPair`) in a file that never checks `Origin`, `ws` servers without `maxPayload` (100 MiB default) or a ping heartbeat, a `verifyClient` that accepts everyone, and Durable Object sockets kept in `this.*` collections that hibernation empties |
 | `coding-kit/require-server-input-validation` | Backend, TanStack Start, Next.js, Astro (prod) | Validate what clients send to server functions: `.validator(...)` on `createServerFn` reading `data` (and flag the removed pre-1.0 `.inputValidator(...)`), `input` on Astro `defineAction` handlers that read their input, `unknown` or `FormData` parameters on `"use server"` functions (Next.js Server Actions), and `createValidateInterceptor()` on a Connect server whose file sets no `interceptors` and never imports protovalidate |
@@ -279,12 +283,12 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
 | `coding-kit/no-local-date-string` | Always | Refuse timezone-less date-time literals and ambiguous `Date` parsing |
-| `coding-kit/no-dynamic-regexp` | Prod only | Refuse runtime-constructed `new RegExp(dynamic)`, and `match`, `matchAll` or `search` on a string with a string from input, while allowing `RegExp.escape()` and static consts |
-| `coding-kit/require-catch-binding` | Always | Refuse empty or silently swallowed `catch` blocks |
-| `coding-kit/no-json-parse-cast` | Always | Refuse `JSON.parse(...) as T` casts without runtime schema validation or narrowing from `unknown` |
+| `coding-kit/no-dynamic-regexp` | Prod only | Refuse a `new RegExp(...)`, or a string pattern for `match`, `matchAll` or `search`, that any text can get into. `RegExp.escape()`, a constant, a type that lists the allowed texts and a text checked against a list first pass |
+| `coding-kit/require-catch-binding` | Always | Refuse a `catch` that drops the error without a word. A comment that says why passes, and so does a `try` around one question (is this JSON, a URL, a file?) that answers no |
+| `coding-kit/no-json-parse-cast` | Prod only | Refuse `JSON.parse(...) as T` on text from outside the program (a request, a file, `localStorage`, a response) with no check. `unknown` and `Record<string, unknown>` pass, since the code still has to look, and so does `Partial<T>` on text that no request sent |
 | `coding-kit/no-type-predicates` | Prod only | Refuse `x is T` / `asserts x is T` type predicates outside boundary dirs; parse with a schema instead |
-| `coding-kit/no-unguarded-throwing-builtin` | Prod only | Require `JSON.parse`, `decodeURIComponent`, `atob`, and `BigInt` inside `try/catch` or `Effect.try*` |
-| `coding-kit/no-module-state` | Prod only | Refuse mutable module-scope state (`let`, mutable `Map`/`Set`, class instances except in browser-only packages, `globalThis` writes); on `cloudflare-workers`, also Postgres, MySQL and Redis clients made at module scope |
+| `coding-kit/no-unguarded-throwing-builtin` | Prod only | Require `try/catch` or `Effect.try*` around `JSON.parse`, `decodeURIComponent`, `atob` and `BigInt` on text from a request or `localStorage` |
+| `coding-kit/no-module-state` | Prod only | Refuse server state at module scope that one request leaves for the next: a variable, an object, a map or a `globalThis` property that keeps a caller's data, a collection that only grows, and a shared TanStack `QueryClient`. On `cloudflare-workers`, also Postgres, MySQL and Redis clients made there |
 | `coding-kit/no-leaked-interval` | Prod only | Require storing/returning or `.unref()`-ing `setInterval()` handles |
 | `coding-kit/no-case-mismatched-compare` | Always | Refuse comparing `.toLowerCase()` against uppercase literals (or `.toUpperCase()` against lowercase) |
 | `coding-kit/no-write-only-collection` | Always | Refuse local arrays, Sets, or Maps that are populated but never read, returned, or passed |
@@ -292,7 +296,7 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | `coding-kit/no-boolean-sort-comparator` | Always | Refuse `.sort()`/`.toSorted()` comparators returning boolean comparisons (`a > b`) |
 | `coding-kit/no-identical-branches` | Always | Refuse `if`/`else` and ternary expressions with identical branches |
 | `coding-kit/no-unconditional-self-recursion` | Always | Refuse functions whose unconditional entry path calls itself with no base case |
-| `coding-kit/disable-needs-reason` | Always | Require `-- <reason>` on every lint disable comment and refuse self-suppression |
+| `coding-kit/disable-needs-reason` | Always | Require a reason on every lint disable comment, after ` -- ` or in a comment on the line above, and refuse self-suppression |
 | `coding-kit/prefer-lookup-object` | Opt-in (Style) | Suggest replacing long repetitive literal-mapping `if`/`switch` chains with a `const` lookup table |
 | `coding-kit/require-readable-spacing` | Opt-in (autofix) | Require blank lines after imports and around major declarations while keeping consecutive single-line constants/types grouped (CRLF-safe) |
 
@@ -300,11 +304,11 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
-| `coding-kit/require-fetch-deadline` | Prod only | Require an explicit `signal` on `fetch()` (and `redirect: "error"` or `"manual"` in services), a `signal` on every Upstash `Redis` client (a function at module scope), and `defaultTimeoutMs` on Connect transports |
+| `coding-kit/require-fetch-deadline` | Prod only | Require a `signal` on `fetch()`, and in services `redirect: "error"` or `"manual"` where the address is open or a key goes along. A page that asks its own site passes. Also a `signal` on every Upstash `Redis` client (a function at module scope), and `defaultTimeoutMs` on Connect transports |
 | `coding-kit/fetch-body-consumed` | Backend (prod) | Require reading or cancelling every awaited `fetch` response body (except `HEAD`) |
-| `coding-kit/structured-logs` | Prod only | Require structured fields + static messages, and refuse logging `req.headers`, a whole request URL, or a field whose name ends in a secret (`authToken`, `x-api-key`) unless a redacting or hashing call hides it |
+| `coding-kit/structured-logs` | Prod only | Require structured fields + static messages, and refuse logging `req.headers`, a whole request URL, or a field whose name ends in a secret (`authToken`, `x-api-key`) unless a redacting or hashing call hides it. A command may use `console`, and a page `console.error` and `console.warn` |
 | `coding-kit/safe-telemetry-keys` | Backend (prod) | Refuse span keys that end in personal data or a secret (`user.email`, `api_key`, `url.full`), and metric labels with a value for each user or request (`user_id`, `request_id`). A fact about the data passes (`email.domain`, `next_page_token`) |
-| `coding-kit/env-only-in-config` | Backend (prod) | Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` / Workers `c.env.*_SECRET` reads to the config module; with `astro: true` (on under Astro), point to `astro:env`, since Astro writes `import.meta.env` values into the build |
+| `coding-kit/env-only-in-config` | Backend (prod) | Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` / Workers `c.env.*_SECRET` reads to the config module. Writes and `NODE_ENV` pass. With `astro: true` (on under Astro), point to `astro:env`, since Astro writes `import.meta.env` values into the build |
 | `coding-kit/shutdown-handles-sigterm` | Node or Bun + Service (prod) | Require a `SIGTERM` listener whenever a service listens for `SIGINT`, and refuse `Effect.runFork`/`runPromise` of `Layer.launch(...)`: on `SIGTERM` it exits without running the Layer's finalizers, so use `NodeRuntime.runMain`/`BunRuntime.runMain` |
 | `coding-kit/no-blocking-kdf` | Node or Bun + Service (prod) | Refuse `pbkdf2Sync`, `scryptSync`, `argon2Sync`, `@node-rs/argon2` `hashSync`/`verifySync` and `Bun.password.hashSync`/`verifySync` inside functions: with 4 logins at once they stalled the event loop for 34 to 676 ms, and their async forms for under 2 ms |
 | `coding-kit/no-cwd-relative-read` | Node or Bun + Service (prod) | Refuse a relative path in `node:fs`, `fs/promises`, `fs-extra` and `Bun.file` reads, also through `path.join`/`path.resolve` and `const`s: it resolves against the start directory, so the service reads another file when started elsewhere. Start from `import.meta.dirname`, or write `process.cwd()` when the start directory is meant |
@@ -313,16 +317,16 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
-| `coding-kit/hono-security-and-rpc` | Backend (prod) | Block `cors()` that sends credentials to any origin (`"*"`, or a function that echoes the origin), `onError` missing `HTTPException`, validators whose default 400 echoes the request (`sValidator`, `vValidator`, `arktypeValidator`, `hono-openapi`'s `validator`) without a hook, and removed Hono v4 adapters |
+| `coding-kit/hono-security-and-rpc` | Backend (prod) | Block `cors()` that sends credentials to any origin (`"*"`, or a function that echoes the origin), `onError` missing `HTTPException`, removed Hono v4 adapters, and, without a hook, validators whose default 400 echoes a password or the `authorization` header (`sValidator`, `vValidator`, `arktypeValidator`, `hono-openapi`'s `validator`) |
 | `coding-kit/require-openapi-routes` | Opt-in (Hono OpenAPI) | Require `createRoute()` + `c.req.valid()` + `request.body.required: true` on Hono OpenAPI routes |
 
 ### Effect and Effect UI rules
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
-| `coding-kit/effect-error-channel` | Always (Effect files) | Enforce `Data.TaggedError`, inline `Effect.try*` catch mappers, bounded concurrency, no `yield*` per list item (queue, polling and first-match loops pass), no rejecting `Effect.promise`, no unrun Effects |
+| `coding-kit/effect-error-channel` | Prod only (Effect files) | Enforce `Data.TaggedError`, `Effect.try*` catch mappers, bounded concurrency, no database read or request per list item (queue, polling and first-match loops pass), no rejecting `Effect.promise`, no unrun Effects. `Effect.ignore` and a named `catchTag` say that a failure may be dropped, so they pass; `Effect.ignoreCause` and an empty `catchAll` don't |
 | `coding-kit/try-holds-only-io` | Always (Effect files) | Keep schema `.parse()` and nested `Effect.run*()` out of `Effect.tryPromise({ try })` |
-| `coding-kit/effect-pipe` | Always (Effect files) | Enforce `.pipe(...)` / `Effect.gen` over nested combinators and auto-fix trivial `.pipe()` |
+| `coding-kit/effect-pipe` | Prod only (Effect files) | Enforce `.pipe(...)` / `Effect.gen` over nested combinators and auto-fix trivial `.pipe()` |
 | `coding-kit/effect-no-legacy-v3` | Always (Effect files) | Flag `ServiceMap.Service`, `Context.Tag`, `Effect.Tag`, `Cause.failureOption`, and `Effect.catchAll` in Effect v4 |
 | `coding-kit/no-redacted-value` | Opt-in (Effect) | Restrict `Redacted.value()` / `makeEquivalence()` to configured `allowPaths` adapters |
 | `coding-kit/effect-server-security` | Backend (prod) | Block Effect `cors` with `credentials: true` and any origin, `toWebHandler` built inside `fetch` (Layers rebuilt per request), and `BunHttpServer` without `idleTimeout` (Effect sets 0) |
@@ -332,12 +336,12 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
-| `coding-kit/react-effect-discipline` | React | Require deps & resource cleanups on `useEffect`, refuse loading data in effects |
+| `coding-kit/react-effect-discipline` | React | Require a cleanup for what `useEffect` starts, refuse loading data in it, and require a dependency array where it starts something or sets state |
 | `coding-kit/react-no-leaked-render` | React (prod) | Refuse potentially numeric `{count && <Comp />}` / `{items.length && <Comp />}` expressions that leak `0` into HTML |
-| `coding-kit/no-static-element-id` | React (prod) | Refuse fixed `id="..."` props on DOM elements; use React `useId()`. Link targets (`main`, `section`, headings) keep theirs |
-| `coding-kit/no-pending-disabled` | React (prod) | Refuse binding JSX `disabled` to pending/loading state (preserves keyboard focus) |
+| `coding-kit/no-static-element-id` | React (prod) | Refuse a fixed `id` that the page is sure to hold twice: on an SVG `clipPath`, `mask` or gradient, which every copy of an icon repeats, and on an element made in `.map()`; use React `useId()` |
+| `coding-kit/no-pending-disabled` | React (prod) | Refuse `disabled` tied to a running action on the element that holds the focus when it starts: the button that starts it, a text input whose Enter submits, or the fieldset around them. The browser drops the focus. A button that only changes what the page shows passes |
 | `coding-kit/no-zoom-lock` | React | Refuse viewport meta tags that disable pinch-to-zoom |
-| `coding-kit/no-dynamic-member-write` | Browser / React (prod) | Refuse computed `obj[key] = val` assignments outside allowlisted DOM modules; number keys pass |
+| `coding-kit/no-dynamic-member-write` | Browser / React (prod) | Refuse `obj[key] = val` outside allowlisted DOM modules when a caller can pick `key`; on a plain table (`{}`, `Record<string, T>`), only when it comes from a request |
 
 ### TanStack rules
 
@@ -362,9 +366,9 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | `coding-kit/drizzle-write-needs-where` | Backend | Require `.where(...)` on Drizzle `update` and `delete` chains, with a condition that cannot be `undefined` |
 | `coding-kit/drizzle-no-outer-db-in-tx` | Backend | Refuse calling outer `db` inside `db.transaction((tx) => ...)` callbacks instead of `tx`. A helper that also gets the innermost `tx` passes, and Drizzle's Effect drivers pass: there `db` joins the open transaction |
 | `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates; with `disallowJit` (on in `cloudflare-workers` and `bun-compile`), flag `jit: true` |
-| `coding-kit/drizzle-column-types` | Backend | Refuse `timestamp()` without `withTimezone: true` and the 32-bit and 16-bit `integer()`, `smallint()`, `serial()` and `smallserial()` from `drizzle-orm/pg-core`, which squawk otherwise sees only in the generated SQL |
+| `coding-kit/drizzle-column-types` | Backend | Refuse `timestamp()` without `withTimezone: true`, and a key held in 32 or 16 bits (`serial()`, or `integer()` as a primary key), from `drizzle-orm/pg-core`, which squawk otherwise sees only in the generated SQL. A count or a size may be an `integer()` |
 | `coding-kit/drizzle-no-legacy-v0-api` | Backend | Flag removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`) |
-| `coding-kit/require-select-columns` | Backend (prod) | Require an explicit literal column object on Drizzle `.select()` / `.selectDistinct()` / `.selectDistinctOn()` |
+| `coding-kit/require-select-columns` | Backend (prod) | Refuse a Drizzle query that loads whole rows when the code around it reads a few columns, only checks that a row exists, or sends the rows to a client as they are |
 | `coding-kit/no-append-only-writes` | Opt-in (Drizzle) | Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables |
 | `coding-kit/database-clock` | Opt-in (Drizzle) | Refuse app `new Date()`, tx-start `now()`, and non-creation `.defaultNow()` on DB writes |
 | `coding-kit/schema-table-exports` | Opt-in (Drizzle) | Restrict DB schema files to exporting Drizzle table/enum/schema/view/relation definitions and types |
@@ -373,15 +377,15 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
-| `coding-kit/prefer-zod-validate` | Prod only | Prefer Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success` and flag deprecated Zod v3 helpers; with `disallowCompile` (on in `cloudflare-workers` and `bun-compile`), flag `z.compile()` and `import "zod/compile"` |
+| `coding-kit/prefer-zod-validate` | Prod only | Prefer Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success`, and `z.record(key, value)` with both arguments; with `disallowCompile` (on in `cloudflare-workers` and `bun-compile`), flag `z.compile()` and `import "zod/compile"`. `typescript/no-deprecated` reports `z.string().email()` and `z.nativeEnum()` |
 | `coding-kit/zod-schema-name` | Opt-in (Zod) | Enforce `zPascalCase` naming on Zod schema declarations |
 
 ### Design system rules
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
-| `coding-kit/design-system-footguns` | Web App (prod) | Refuse `transition-all`, `h-screen`/`min-h-screen`, `overflow-x-hidden` (opt-in RTL & z-index) |
-| `coding-kit/require-image-dimensions` | Web App (prod) | Require `width`/`height` or `aspect-*`/`size-*` on `<img>` and forbid `loading="lazy"` + `fetchPriority="high"` |
+| `coding-kit/design-system-footguns` | Web App (prod) | Refuse `h-screen` and `max-h-screen` on what a phone shows, and `transition-all` where one exact transition covers the change (opt-in RTL & z-index) |
+| `coding-kit/require-image-dimensions` | Web App (prod) | Require a size on an `<img>` that loads in the page's flow (`width`/`height`, `aspect-*`/`size-*`, or a class with its own stylesheet), and forbid `loading="lazy"` + `fetchPriority="high"`. Pictures drawn on the server for emails and previews pass |
 | `coding-kit/no-inline-styles` | Opt-in (Design System) | Allow only `--*` CSS custom properties and `style` passthrough in JSX `style` props |
 | `coding-kit/no-raw-colors` | Opt-in (Design System) | Refuse raw Tailwind palette colors and hex/rgb/hsl/oklch values in favor of semantic tokens |
 | `coding-kit/no-arbitrary-values` | Opt-in (Design System) | Refuse arbitrary Tailwind bracket values (`w-[347px]`) while permitting `var(--*)`/`--spacing()` |
@@ -390,9 +394,9 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
-| `coding-kit/no-unfailable-test` | Tests only | Require at least one assertion per test and refuse constant or restated assertions. A wait for a condition counts, and a wait for time (`waitForTimeout`) doesn't |
-| `coding-kit/no-real-time-wait-in-tests` | Tests only | Refuse a fixed wait: `setTimeout`, `setInterval`, `waitForTimeout`, `Bun.sleep`, Playwright `waitUntil: "networkidle"`, and one-shot Playwright checks (`isVisible({ timeout })`, `expect(await locator.isVisible())`) in tests. A pause between two looks at a condition passes, and so does a limit in `Promise.race` |
-| `coding-kit/no-leaky-test-globals` | Tests only | Refuse direct `process.env`/`globalThis`/`window` mutation in Vitest tests; use `vi.stubEnv`/`vi.stubGlobal`. Playwright's browser callbacks may set page globals |
+| `coding-kit/no-unfailable-test` | Tests only | Refuse a test that calls code, waits for nothing and checks nothing, and constant or restated assertions. A wait for a condition counts, and a wait for time (`waitForTimeout`) doesn't |
+| `coding-kit/no-real-time-wait-in-tests` | Tests only | Refuse a fixed wait: `setTimeout`, `setInterval`, `waitForTimeout`, `Bun.sleep`, Playwright `waitUntil: "networkidle"`, and one-shot Playwright checks (`isVisible({ timeout })`, `expect(await locator.isVisible())`) in tests. A pause between two looks at a condition passes, and so do a limit in `Promise.race` and a wait before a check that nothing came |
+| `coding-kit/no-leaky-test-globals` | Tests only | Refuse direct `process.env`/`globalThis`/`window` mutation in a Vitest test file; use `vi.stubEnv`/`vi.stubGlobal`. Setup files, and Playwright's browser callbacks, may set globals |
 | `coding-kit/slow-test-reason` | Tests only | Require a >=10-char reason on `test.slow()` and disallow undocumented `test.setTimeout()` |
 | `coding-kit/no-mocked-api-in-journeys` | Tests only (E2E) | Refuse `page.route()`/`context.route()` answering first-party API endpoints with an invented success in E2E journey tests; injected faults and changed copies of a real answer pass |
 | `coding-kit/no-style-assertions` | Opt-in (UI Tests) | Refuse asserting Tailwind classes or CSS rules in UI tests |
@@ -404,7 +408,7 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | `coding-kit/import-boundaries` | Auto (via helpers) | Enforce additive import restrictions from `domainPurity()`, `coreOnlyImports()`, and `boundaries()` without clobbering `eslint/no-restricted-imports` |
 | `coding-kit/no-restricted-import-names` | Auto (via the stack) | Ban some of a module's exports (`forwardRef` and `createElement` from `react`, Effect's `Schema` under `schema: "zod"`) where they are read: a named import or re-export, or a member of a namespace or default import, `import()` or `require()`. Oxlint's `importNames` would also reject every `import * as React from "react"` |
 | `coding-kit/deep-module-boundaries` | Opt-in (Architecture) | Import modules only through root entry files; block cross-module test fixtures and `export *` internals. It reads the text of an import; [`checkArchitecture()`](#module-boundaries) follows it to the file |
-| `coding-kit/no-junk-drawer-folders` | Always | Refuse imports from vague `/utils`, `/helpers`, `/common`, `/misc` folders |
+| `coding-kit/no-junk-drawer-folders` | Always | Refuse a file named after no subject (`utils.ts`, `helpers.ts`, `common.ts`, `shared.ts`, `misc.ts`, or the index of such a folder) once it exports three values |
 
 #### Module boundaries
 

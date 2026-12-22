@@ -1,67 +1,23 @@
 false	anomalyco/browse/scripts/cws-auth.ts:128:27	script exists to print this token once
-false	anomalyco/nightmail/api/src/agent/setup.ts:206:32	one-time setup token is shown once to its owner
-false	anomalyco/nightmail/api/src/auth/keys.ts:595:34	new agent token is shown once to its owner
-false	anomalyco/nightmail/api/src/auth/keys.ts:628:129	new key is shown once to its owner
--	anomalyco/nightmail/api/src/auth/keys.ts:641:154
 false	anomalyco/nightmail/api/src/mailbox/inboxes/passwords.ts:90:57	new app password is shown once to its owner
-false	anomalyco/nightmail/api/src/mailbox/inboxes/routes.ts:250:62	new inbox credential is shown once to its owner
-false	anomalyco/nightmail/api/src/mcp/events.ts:301:114	typed public error with fixed messages
-false	anomalyco/nightmail/api/src/mcp/events.ts:301:154	typed public error with fixed messages
-false	anomalyco/nightmail/api/src/operator/ui-notes.ts:337:30	new key is shown once to its owner
-false	anomalyco/nightmail/api/src/support/routes.ts:379:59	the value sent is null
--	anomalyco/nightmail/api/src/support/routes.ts:385:41
--	anomalyco/nightmail/api/src/webhooks/deliveries.ts:135:21
--	anomalyco/nightmail/api/src/webhooks/deliveries.ts:150:21
-false	anomalyco/nightmail/api/src/webhooks/deliveries.ts:87:108	new signing secret is shown once to its owner
--	anomalyco/nightmail/api/src/webhooks/endpoints.ts:604:48
 false	anomalyco/nightmail/api/src/webhooks/endpoints.ts:668:48	the error field is a fixed public code
-false	anomalyco/nightmail/api/src/webhooks/endpoints.ts:765:108	new signing secret is shown once to its owner
--	anomalyco/nightmail/api/src/webhooks/endpoints.ts:842:21
--	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat/v2.ts:1176:84
+false	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat/v2.ts:1176:84	the answer goes to a plugin in the same process
 false	anomalyco/opencode/packages/cli/src/commands/handlers/auth/export.ts:22:43	export command prints credentials on purpose, after a warning
 false	anomalyco/opencode/packages/cli/src/server-process.ts:234:78	generated password is shown so the user can sign in
-false	anomalyco/opencode/packages/core/script/wellknown-server.ts:90:96	local development server's test token
 false	anomalyco/opencode/packages/core/script/wellknown-server.ts:95:22	placeholder text in a local development script
 false	anomalyco/opencode/packages/core/src/aisdk.ts:356:18	in-process copy of the provider's reply, never sent to a client
--	anomalyco/opencode/packages/core/src/aisdk.ts:356:90
+false	anomalyco/opencode/packages/core/src/aisdk.ts:356:90	rebuilds a provider's answer inside the process
 false	anomalyco/opencode/packages/core/src/config/variable.ts:84:22	the token here is the file reference text, not a credential
-false	anomalyco/opencode/packages/core/test/fixture/oidc.ts:37:11	test metadata naming a signing algorithm, not a secret
-false	anomalyco/opencode/packages/core/test/fixture/oidc.ts:54:11	test server's fake token
--	anomalyco/opencode/packages/core/test/fixture/oidc.ts:61:17
--	anomalyco/opencode/packages/core/test/fixture/oidc.ts:68:38
-false	anomalyco/opencode/services/legacy/src/api.ts:75:23	endpoint exchanges a verified identity for this token
-false	anomalyco/opencode/services/legacy/src/share.ts:167:25	the value is the word discontinued, not a secret
 false	anomalyco/opencode/services/site/src/routes/video-editor/api/[...path].ts:8:63	development only; production answers 404
-false	documenso/documenso/packages/auth/server/index.ts:35:21	endpoint exists to hand out the CSRF token
-false	documenso/documenso/packages/auth/server/index.ts:55:18	HTTP exception messages here are fixed public text
--	documenso/documenso/packages/auth/server/index.ts:69:18
-false	documenso/documenso/packages/auth/server/index.ts:70:21	this is the numeric status code, not error text
-false	documenso/documenso/packages/auth/server/routes/email-password.ts:496:7	user needs the two-factor secret to set it up
-false	documenso/documenso/packages/auth/server/routes/two-factor.ts:32:7	user needs the two-factor secret to set it up
-false	documenso/documenso/packages/ee/server-only/signing/csc/assert-embed-service-session.ts:54:9	token comes from the URL the caller already holds
--	documenso/documenso/packages/ee/server-only/signing/csc/assert-embed-service-session.ts:72:9
-false	documenso/documenso/packages/ee/server-only/signing/csc/hono/index.ts:32:18	HTTP exception messages here are fixed public text
-false	documenso/documenso/packages/lib/server-only/webhooks/zapier/subscribe.ts:63:39	app error with text the authors wrote for users
-false	documenso/documenso/packages/lib/server-only/webhooks/zapier/unsubscribe.ts:46:39	app error with text the authors wrote for users
 false	documenso/documenso/packages/prisma/seed/analytics-seed.ts:920:36	constant password for local seed data
--	documenso/documenso/packages/trpc/server/envelope-router/signing-status-envelope.ts:20:9
+real	documenso/documenso/packages/trpc/server/envelope-router/signing-status-envelope.ts:20:9	logs the token that opens the document for signing
 real	documenso/documenso/packages/trpc/server/template-router/router.ts:640:11	logs the link token that opens the direct template
 real	midday-ai/midday/apps/api/src/rest/routers/chat.ts:172:39	any thrown error's message goes to the client as a 500
-false	midday-ai/midday/apps/api/src/rest/routers/invoice-payments.ts:499:19	Stripe client secret is meant for the browser
--	midday-ai/midday/apps/api/src/rest/routers/invoice-payments.ts:513:15
--	midday-ai/midday/apps/api/src/rest/routers/invoice-payments.ts:560:9
-false	midday-ai/midday/apps/api/src/rest/routers/well-known.ts:40:5	OAuth metadata whose value is the word none
 real	midday-ai/midday/packages/workbench/src/api/router.ts:153:30	sends the raw enqueue error text to the client
 real	midday-ai/midday/packages/workbench/src/api/router.ts:366:38	sends raw queue or Redis error text to the client
 real	midday-ai/midday/packages/workbench/src/api/router.ts:387:38	sends raw queue or Redis error text to the client
--	midday-ai/midday/packages/workbench/src/api/router.ts:436:30
+real	midday-ai/midday/packages/workbench/src/api/router.ts:436:30	sends raw queue or Redis error text to the client
 real	openauthjs/openauth/examples/client/astro/src/pages/callback.ts:15:26	sends the caught error itself; a fixed code would do
 real	openauthjs/openauth/examples/client/cloudflare-api/api.ts:37:31	any caught error's text becomes the response body
 real	openauthjs/openauth/examples/client/lambda-api/api.ts:30:27	caught error's text becomes the response body
--	openauthjs/openauth/packages/openauth/src/issuer.ts:458:27
-false	openauthjs/openauth/packages/openauth/src/issuer.ts:883:11	token endpoint must return this token
-false	openauthjs/openauth/packages/openauth/src/issuer.ts:885:11	token endpoint must return the refresh token
-false	openauthjs/openauth/packages/openauth/src/issuer.ts:951:11	token endpoint must return this token
-false	openauthjs/openauth/packages/openauth/src/issuer.ts:952:11	token endpoint must return this token
-false	openauthjs/openauth/packages/openauth/src/issuer.ts:995:17	token endpoint must return this token
-false	openauthjs/openauth/packages/openauth/src/issuer.ts:996:17	token endpoint must return this token
+real	openauthjs/openauth/packages/openauth/src/issuer.ts:458:27	shows a visitor the text of any error, storage errors included

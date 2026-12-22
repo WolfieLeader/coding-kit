@@ -65,8 +65,19 @@ function isAllowedDirectiveComment(comment: AstComment): boolean {
   return ALLOWED_TOOL_DIRECTIVES.some((pattern) => pattern.test(comment.value));
 }
 
+/** `// Stripe types this as any.` right above the disable comment says why as well as text after ` -- ` does. */
+function explainsNextLine(above: AstComment | undefined, comment: AstComment): boolean {
+  return (
+    above !== undefined &&
+    above.loc?.end.line === (comment.loc?.start.line ?? 0) - 1 &&
+    !isAllowedDirectiveComment(above) &&
+    !isPlaceholderReason(above.value)
+  );
+}
+
 function inspectDisableComment(
   comment: AstComment,
+  above: AstComment | undefined,
   locked: ReadonlySet<string>,
 ):
   | { readonly kind: "self" | "locked" | "blanket" | "restOfFile" | "missingReason"; readonly rule?: string }
@@ -101,7 +112,7 @@ function inspectDisableComment(
 
   const sepMatch = REASON_SEPARATOR.exec(` ${rest}`);
   if (sepMatch === null) {
-    return { kind: "missingReason" };
+    return explainsNextLine(above, comment) ? undefined : { kind: "missingReason" };
   }
 
   const reason = rest.slice(sepMatch.index - 1 + sepMatch[0].length).trim();
@@ -138,7 +149,7 @@ export const disableNeedsReason: RuleModule = {
     ],
     messages: {
       missingReason:
-        "Lint disable comments require an explanation after ` -- ` (at least 6 alphanumeric characters), e.g. `// oxlint-disable-next-line <rule> -- why this exception is safe`.",
+        "Lint disable comments require an explanation after ` -- ` (at least 6 alphanumeric characters), e.g. `// oxlint-disable-next-line <rule> -- why this exception is safe`, or a comment on the line above.",
       blanketDisable:
         "Blanket lint disable comments without explicit rule names are not allowed (they also suppress suppression guards). Name the specific rule and add ` -- <reason>`.",
       restOfFileDisable:
@@ -160,8 +171,8 @@ export const disableNeedsReason: RuleModule = {
     return {
       Program() {
         const comments = context.sourceCode.getAllComments?.() ?? [];
-        for (const comment of comments) {
-          const issue = inspectDisableComment(comment, locked);
+        for (const [index, comment] of comments.entries()) {
+          const issue = inspectDisableComment(comment, comments[index - 1], locked);
           if (issue !== undefined) {
             if (issue.kind === "self") {
               // Oxlint drops reports on the directive's own comment and on the Program, but no

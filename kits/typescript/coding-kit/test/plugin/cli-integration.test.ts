@@ -105,6 +105,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
+    const junkFile = join(tempDir, "src", "utils.ts");
     mkdirSync(join(tempDir, "e2e"), { recursive: true });
     mkdirSync(join(tempDir, "src", "routes"), { recursive: true });
     writeFileSync(
@@ -113,6 +114,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
       "utf8",
     );
     writeFileSync(routeBadFile, "export const handler = () => true;\n", "utf8");
+    writeFileSync(junkFile, "export const half = 0.5, third = 0.33, tenth = 0.1;\n", "utf8");
     writeFileSync(
       badFile,
       [
@@ -138,12 +140,12 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "// oxlint-disable-next-line no-console",
         'export const badDate = new Date("2026-01-01T10:00");',
         'export const hiddenChar = "a\u200Bb";',
-        "export let leakedCounter = 0;",
+        "export const sharedClient = new QueryClient();",
         "export const envVal = process.env.SECRET_KEY;",
         "export const publicSecret = process.env.NEXT_PUBLIC_API_SECRET;",
         'async function inlineAction(id: string) { "use server"; return id; }',
-        "export const badRe = new RegExp(envVal);",
-        'export const badJson = JSON.parse("{}") as { ok: boolean };',
+        "export const badRe = (pattern: string) => new RegExp(pattern);",
+        "export const badJson = (text: string) => JSON.parse(text) as { ok: boolean };",
         "export function isWidget(x: unknown): x is { id: string } { return Boolean(x); }",
         "export const badSchemaName = z.object({ id: z.string() });",
         'export const badRouteOrder = createFileRoute("/x")({ loader: () => null, beforeLoad: () => null });',
@@ -155,14 +157,14 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "function lookupChain(k: string) {",
         '  switch (k) { case "a": return 1; case "b": return 2; case "c": return 3; case "d": return 4; case "e": return 5; case "f": return 6; default: return 0; }',
         "}",
-        "async function runBad(db: any, users: any, auditEvents: any, c: any, sql: any, Effect: any, logger: any, expect: any, test: any, useEffect: any, useQuery: any, setFullName: any, setCookie: any, span: any, map: any, buf: any, schema: any, timestamp: any, app: any, isPending: boolean, dynamicKey: string, secret: string, expected: string, url: string) {",
+        "async function runBad(db: any, users: any, auditEvents: any, c: any, req: any, sql: any, Effect: any, logger: any, expect: any, test: any, useEffect: any, useQuery: any, setFullName: any, setCookie: any, span: any, map: any, buf: any, schema: any, timestamp: any, app: any, isPending: boolean, dynamicKey: string, secret: string, expected: string, url: string) {",
         "  if (url === 'a') { helper(); } else { helper(); }",
         "  if (badSchemaName.safeParse(url).success) { helper(); }",
         "  expect(config.port).toBe(8080);",
         '  expect(buf).toHaveClass("bg-red-500");',
         "  test.slow(true);",
         "  await fetch(url);",
-        "  if (secret === expected) { c.redirect(url); }",
+        "  if (secret === expected) { c.redirect(req.query.url); }",
         "  setTimeout(() => {}, 50);",
         "  setInterval(() => {}, 50);",
         '  process.env.LEAKED = "1";',
@@ -170,7 +172,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  void ({ rejectUnauthorized: false });",
         '  exec("ls");',
         "  gunzipSync(buf);",
-        '  createHash("md5");',
+        '  createHash("md5").update(secret);',
         '  scryptSync(url, "salt", 64);',
         '  readFileSync("static/error.html");',
         '  setCookie(c, "sid", url);',
@@ -189,7 +191,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  span.setAttribute("email", url);',
         "  const deadList: string[] = []; deadList.push(url);",
         "  map.includes({ id: url });",
-        "  JSON.parse(url);",
+        "  JSON.parse(req.body);",
         "  map[dynamicKey] = url;",
         "  app.innerHTML = `<p>${url}</p>`;",
         "  const conds: any[] = [url]; and(...conds);",
@@ -205,15 +207,15 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  logger.info({ accessToken: url });",
         "  try { helper(); } catch {}",
         "  useEffect(() => { setFullName(url); });",
-        "  void (Pool, pgTable({ n: integer() }), relations, ServiceMap, handle, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp, lookupChain, Html, inlineAction);",
-        '  return <div id="fixed-panel" className="transition-all bg-red-500 w-[347px]" style={{ color: "red" }}>{users.length && <img src={url} alt="x" />}<button disabled={isPending} /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /></div>;',
+        "  void (Pool, pgTable({ n: integer().primaryKey() }), relations, ServiceMap, handle, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp, lookupChain, Html, inlineAction);",
+        '  return <div id="fixed-panel" className="h-screen bg-red-500 w-[347px]" style={{ color: "red" }}>{users.length && <img src={url} alt="x" />}<button type="submit" disabled={isPending} /><linearGradient id="g" /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /></div>;',
         "}",
         "",
       ].join("\n"),
       "utf8",
     );
 
-    const result = runOxlint(configPath, [badFile, e2eBadFile, routeBadFile], tempDir);
+    const result = runOxlint(configPath, [badFile, e2eBadFile, routeBadFile, junkFile], tempDir);
     const counts = new Map<string, number>();
     for (const diag of result.diagnostics) {
       const normalized = diag.code.replace(/^coding-kit\((.+)\)$/, "coding-kit/$1");

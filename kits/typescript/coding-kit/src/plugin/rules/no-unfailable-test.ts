@@ -1,8 +1,10 @@
 import {
+  FUNCTION_TYPES,
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getRootIdentifierName,
+  getStringValue,
   isAstNode,
   isConstantLiteral,
   unwrapExpression,
@@ -40,7 +42,9 @@ const TEST_MODIFIERS = new Set([
  * `page.waitForTimeout` only sleeps, and the `waitUntil` of a Worker's context returns nothing.
  */
 const ASSERTION_HELPER_PATTERN = /(?:^|[^a-z])(?:expect|assert|verify|check|should|must|waitFor(?!Timeout))/i;
-const FUNCTION_TYPES = new Set(["ArrowFunctionExpression", "FunctionDeclaration", "FunctionExpression"]);
+/** A module that sets the test up. */
+const TEST_HELPERS = /(?:^|[/._-])(?:fake|fixture|harness|helper|lib|mock|setup|stub|support|test)s?(?:[/._-]|$)/i;
+const PAUSES = new Set(["delay", "pause", "setTimeout", "sleep", "waitForTimeout"]);
 
 function findExpectCall(callee: AstNode): AstNode | undefined {
   let current = unwrapExpression(callee.object);
@@ -103,9 +107,23 @@ function localFunction(callee: AstNode | undefined, context: RuleContext): AstNo
 
 function isImported(node: AstNode, context: RuleContext): boolean {
   let root = unwrapExpression(node);
-  while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
+  while (root?.type === "MemberExpression") {
+    // `User.ast.annotations?.identifier`: what Effect's Schema made of the code, and not the constant itself.
+    if (getMemberPropertyName(root) === "ast") return false;
+    root = unwrapExpression(root.object);
+  }
   const variable = root === undefined ? undefined : findVariable(root, context);
-  return variable?.defs?.[0]?.node?.type.startsWith("Import") === true;
+  const specifier = variable?.defs?.[0]?.node;
+  if (specifier?.type.startsWith("Import") !== true) return false;
+  // `requests` from `./fixture` records what the code under test did.
+  return !TEST_HELPERS.test(getStringValue(specifier.parent?.source) ?? "");
+}
+
+/** `sleep(50)` and `page.waitForTimeout(1000)` only wait. */
+function isPause(node: AstNode | null | undefined): boolean {
+  const call = unwrapExpression(node);
+  const callee = call?.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
+  return PAUSES.has(getMemberPropertyName(callee) ?? getIdentifierName(callee) ?? "");
 }
 
 /** Looks inside the functions of this file that the test calls too; `seen` ends a recursion. */
@@ -121,6 +139,8 @@ function hasAnyAssertionOrHelper(
   let found = false;
   walkAst(body, (current) => {
     if (found) return false;
+    // What it waits for can reject or run out of time, and that fails the test. A pause can't.
+    if (current.type === "AwaitExpression" || current.type === "YieldExpression") found = !isPause(current.argument);
     if (current.type === "CallExpression") {
       const callee = unwrapExpression(current.callee);
       const root = callee?.type === "MemberExpression" ? getRootIdentifierName(callee) : getIdentifierName(callee);
@@ -157,7 +177,7 @@ export const noUnfailableTest: RuleModule = {
     },
     messages: {
       noAssertion:
-        "This test has no `expect(...)` or assertion helper call, so it passes even if behavior breaks. Add a concrete assertion on the outcome.",
+        "This test calls code, waits for nothing and checks nothing, so it passes even if behavior breaks. Add an `expect(...)` on the outcome.",
       constant:
         "expect() receives a constant value so this assertion cannot fail; pass the value computed by the code under test.",
       restated:

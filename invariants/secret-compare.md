@@ -65,7 +65,7 @@ func verify(body, key []byte, header string) bool {
 ## Bad: the bytes of a secret
 
 ```ts
-export const allowed = (token: Buffer, stored: Buffer) => token.equals(stored); // bad
+export const allowed = (apiKey: Buffer, stored: Buffer) => apiKey.equals(stored); // bad
 ```
 
 ```go
@@ -73,8 +73,26 @@ package auth
 
 import "bytes"
 
-func allowed(token, stored []byte) bool {
-	return bytes.Equal(token, stored) // bad
+func allowed(apiKey, stored []byte) bool {
+	return bytes.Equal(apiKey, stored) // bad
+}
+```
+
+## Bad: the token that came with a request
+
+```ts
+export function allowed(request: Request, sessionToken: string): boolean {
+  return request.headers.get("authorization") === sessionToken; // bad
+}
+```
+
+```go
+package auth
+
+import "net/http"
+
+func allowed(r *http.Request, sessionToken string) bool {
+	return r.Header.Get("Authorization") == sessionToken // bad
 }
 ```
 
@@ -138,6 +156,18 @@ package page
 
 func done(nextPageToken, last string) bool {
 	return nextPageToken == last
+}
+```
+
+## Look-alike: a word of a text
+
+> **No TypeScript case:** `token === wanted` is as likely to compare a secret there, and the file doesn't say.
+
+```go
+package search
+
+func matches(term, token string) bool {
+	return term == token
 }
 ```
 

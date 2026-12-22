@@ -52,7 +52,7 @@ function casesDir(name: string, language: Language): string {
 /** What each kit reports, with file paths relative to `casesDir`. */
 async function run(): Promise<Map<string, Found[]>> {
   const found = new Map<string, Found[]>();
-  const all = lintTypeScript(join(root, "typescript"), TYPESCRIPT_CONFIG);
+  const all = await lintTypeScript(join(root, "typescript"), TYPESCRIPT_CONFIG);
   await buildGo();
   await Promise.all(
     [...invariants].map(async ([name, { rules }]) => {

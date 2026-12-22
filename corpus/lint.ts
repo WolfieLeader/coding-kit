@@ -1,5 +1,5 @@
 /** Runs the rules of one kit on a folder, as a repository that installed the kit would, and says where they report. */
-import { execFile, spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -50,17 +50,16 @@ type Diagnostic = {
 };
 
 /** Fails when a rule crashes, or when Oxlint can't parse a file: no rule would have read it. */
-export function lintTypeScript(dir: string, config: object): Found[] {
+export async function lintTypeScript(dir: string, config: object): Promise<Found[]> {
   writeFileSync(join(dir, CONFIG), configFile(config));
-  // Oxlint exits 1 when it reports something.
-  const res = spawnSync(
+  const { stdout, stderr } = await exec(
     join(TYPESCRIPT_KIT, "node_modules/.bin/oxlint"),
     ["-c", CONFIG, "--ignore-pattern", CONFIG, "--format=json", "."],
-    { cwd: dir, encoding: "utf8", maxBuffer: MAX_OUTPUT },
-  );
-  if (!res.stdout.startsWith("{"))
-    throw new Error(`${dir}: oxlint failed\n${res.stdout}${res.stderr}`);
-  const { diagnostics } = JSON.parse(res.stdout) as { readonly diagnostics: readonly Diagnostic[] };
+    { cwd: dir, maxBuffer: MAX_OUTPUT },
+    // Oxlint exits 1 when it reports something.
+  ).catch((error: unknown) => error as { readonly stdout: string; readonly stderr: string });
+  if (!stdout.startsWith("{")) throw new Error(`${dir}: oxlint failed\n${stdout}${stderr}`);
+  const { diagnostics } = JSON.parse(stdout) as { readonly diagnostics: readonly Diagnostic[] };
   return diagnostics.flatMap(({ code, message, filename, labels }) => {
     const span = labels[0]?.span;
     if (code === undefined)

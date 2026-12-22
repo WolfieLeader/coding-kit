@@ -5,12 +5,13 @@ import {
   getRootIdentifierName,
   isGlobalOrBareIdentifier,
   isShadowedIdentifier,
-  isStaticString,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { originOf } from "../origin.ts";
 
 const THROWING_GLOBALS = new Set(["atob", "BigInt", "decodeURIComponent"]);
 const EFFECT_TRY_METHODS = new Set(["try", "tryPromise"]);
@@ -39,19 +40,11 @@ function isFunctionNode(node: AstNode): boolean {
   );
 }
 
-function isStaticArgument(node: AstNode | undefined): boolean {
-  const target = unwrapExpression(node);
-  if (target === undefined) return false;
-  if (target.type === "Literal") return true;
-  if (isStaticString(target)) return true;
-  if (
-    target.type === "UnaryExpression" &&
-    (target.operator === "-" || target.operator === "+") &&
-    unwrapExpression(target.argument)?.type === "Literal"
-  ) {
-    return true;
-  }
-  return false;
+/** Text the program didn't write: from a request, or kept by an older release in the browser. */
+function isOutsideText(node: AstNode | undefined, context: RuleContext): boolean {
+  if (originOf(node, context) === "request") return true;
+  const target = resolveConstExpr(node, context);
+  return target !== undefined && /\blocalStorage\./.test(context.sourceCode.getText(target));
 }
 
 function getThrowingBuiltinName(context: RuleContext, rawNode: AstNode | null | undefined): string | undefined {
@@ -158,7 +151,7 @@ export const noUnguardedThrowingBuiltin: RuleModule = {
       CallExpression(node) {
         const name = getThrowingBuiltinName(context, node.callee);
         const args = node.arguments ?? [];
-        if (name !== undefined && !args.every((arg) => isStaticArgument(arg)) && !isInsideGuardedTry(node)) {
+        if (name !== undefined && isOutsideText(args[0], context) && !isInsideGuardedTry(node)) {
           context.report({ node, messageId: "unguarded", data: { name } });
         }
 

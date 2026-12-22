@@ -10,12 +10,12 @@ The one rule: a change to a rule commits its change to `reports/`, so review see
 | --- | --- |
 | [SCORES.md](SCORES.md) | Each rule's reports, labels and score |
 | [reports/](reports) | One file for each rule: label, place, reason |
-| [repos.json](repos.json) | The repositories, their commits, and the kit settings each one gets |
+| [repos.json](repos.json) | The repositories, their commits, and the kit settings each one gets: its packages, tests, scripts and config module, as its own team would write them |
 
 ## Change a rule
 
 ```sh
-node corpus/run.ts typescript   # or go; both with no argument, about a minute each
+node corpus/run.ts typescript   # or go; both with no argument, in about a minute
 git diff corpus/
 ```
 

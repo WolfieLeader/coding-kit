@@ -184,3 +184,18 @@ func badRequest(req request, body settings, stored settings) bool {
 func badRequestType(r request, stored settings) bool {
 	return r.Token == stored.Token // want "compare secrets in constant time"
 }
+
+func hashToken(token string) string { return token }
+
+func hashTokenWith(token, key string) string { return token + key }
+
+// The header holds the token, and only the server can make a digest with a key.
+func badBuilt(header, token, given, key, tokenHash string) bool {
+	return header == "Bearer "+token || // want "compare secrets in constant time"
+		hashTokenWith(token, key) == given // want "compare secrets in constant time"
+}
+
+// A digest tells nothing of the token, and an address is no secret.
+func goodPublic(token, storedDigest, tokenURL, issuer string) bool {
+	return hashToken(token) == storedDigest && tokenURL != issuer && token != issuer+"/oauth/token"
+}

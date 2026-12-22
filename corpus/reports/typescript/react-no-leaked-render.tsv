@@ -4,4 +4,3 @@ real	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/s/[shortId]/page.
 real	midday-ai/midday/apps/dashboard/src/components/attachment-item.tsx:62:14	an empty file shows a bare 0 instead of its size
 real	midday-ai/midday/apps/dashboard/src/components/document-details.tsx:57:14	an empty file shows a bare 0 instead of its size
 false	midday-ai/midday/apps/dashboard/src/components/invoice/email-preview.tsx:282:16	the amount is formatted text or null, never a number
-false	midday-ai/midday/packages/email/emails/invoice.tsx:154:12	the amount is formatted text or null, never a number

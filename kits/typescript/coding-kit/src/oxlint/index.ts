@@ -8,6 +8,8 @@ import {
   isCatchAllSourceGlob,
   isSafeTestFileGlob,
   LOCKED_KIT_RULES,
+  SCRIPT_FILES,
+  SCRIPT_LIFTED_RULES,
 } from "./effective-config.ts";
 import { layerSpecs } from "./layers.ts";
 import { picks } from "./picks.ts";
@@ -136,6 +138,7 @@ const RULE_GLOBALS = "eslint/no-restricted-globals";
 const RULE_PROPERTIES = "eslint/no-restricted-properties";
 // Bans on some of a module's names: Oxlint's `importNames` would also reject every namespace import of the module.
 const RULE_IMPORT_NAMES = "coding-kit/no-restricted-import-names";
+const RULE_MODULE_STATE = "coding-kit/no-module-state";
 
 const SERVER_LAYERS: ReadonlySet<DecisionLayerName> = new Set<DecisionLayerName>([
   "node",
@@ -150,10 +153,8 @@ const SERVER_LAYERS: ReadonlySet<DecisionLayerName> = new Set<DecisionLayerName>
 const KIT_BASE_ALWAYS_RULES: readonly string[] = [
   "coding-kit/no-local-date-string",
   "coding-kit/no-plain-secret-compare",
-  "coding-kit/safe-redirect",
   "coding-kit/require-catch-binding",
   "coding-kit/no-junk-drawer-folders",
-  "coding-kit/no-json-parse-cast",
   "coding-kit/disable-needs-reason",
   "coding-kit/no-invisible-characters",
   "coding-kit/no-case-mismatched-compare",
@@ -163,14 +164,16 @@ const KIT_BASE_ALWAYS_RULES: readonly string[] = [
   "coding-kit/no-confusable-identifiers",
   "coding-kit/no-unconditional-self-recursion",
   "coding-kit/no-tls-verify-off",
-  "coding-kit/no-shell-exec",
-  "coding-kit/bounded-decompress",
   "coding-kit/no-weak-crypto",
+  "coding-kit/no-shell-exec",
   "coding-kit/no-boolean-sort-comparator",
   "coding-kit/no-identical-branches",
 ];
 
 const KIT_BASE_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/bounded-decompress",
+  "coding-kit/no-json-parse-cast",
+  "coding-kit/safe-redirect",
   "coding-kit/no-dynamic-regexp",
   "coding-kit/require-fetch-deadline",
   "coding-kit/no-module-state",
@@ -218,12 +221,9 @@ const KIT_SERVICE_PROCESS_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/no-cwd-relative-read",
 ];
 
-const KIT_EFFECT_RULES: readonly string[] = [
-  "coding-kit/effect-pipe",
-  "coding-kit/effect-error-channel",
-  "coding-kit/try-holds-only-io",
-  "coding-kit/effect-no-legacy-v3",
-];
+const KIT_EFFECT_RULES: readonly string[] = ["coding-kit/try-holds-only-io", "coding-kit/effect-no-legacy-v3"];
+
+const KIT_EFFECT_PROD_ONLY_RULES: readonly string[] = ["coding-kit/effect-pipe", "coding-kit/effect-error-channel"];
 
 const KIT_REACT_RULES: readonly string[] = ["coding-kit/react-effect-discipline", "coding-kit/no-zoom-lock"];
 
@@ -526,8 +526,8 @@ function addKitRulesForLayers(
   // `coding-kit/structured-logs` enforce single-object structure + secret redaction as sole owner.
   if (layers.has("cloudflare-workers")) {
     // A socket made at module scope is tied to the first request that uses it.
-    rules["coding-kit/no-module-state"] = ["error", { socketClients: true }];
-    prodOnlyRules.add("coding-kit/no-module-state");
+    rules[RULE_MODULE_STATE] = ["error", { socketClients: true }];
+    prodOnlyRules.add(RULE_MODULE_STATE);
     if (!layers.has("cli")) {
       rules["coding-kit/structured-logs"] = ["error", { allowStructuredConsole: true }];
       prodOnlyRules.add("coding-kit/structured-logs");
@@ -548,11 +548,17 @@ function addKitRulesForLayers(
     prodOnlyRules.add("coding-kit/require-fetch-deadline");
   }
 
-  // One page load has one user, so a client at module scope is shared with nobody. A framework renders on a server,
+  // One page load has one user, so state at module scope is shared with nobody. A framework renders on a server,
   // and a server-rendered app may import a library.
-  const mayRunOnServer = layers.has("library") || [...SERVER_LAYERS].some((layer) => layers.has(layer));
-  if (layers.has("browser") && !mayRunOnServer) {
-    rules["coding-kit/no-module-state"] = ["error", { flagClassInstances: false }];
+  const runsOnServer = [...SERVER_LAYERS].some((layer) => layers.has(layer));
+  if (runsOnServer) {
+    // Said again for a package, whose root may be browser-only.
+    rules[RULE_MODULE_STATE] ??= "error";
+    prodOnlyRules.add(RULE_MODULE_STATE);
+  } else if (layers.has("browser") && !layers.has("library")) {
+    if (layers.has("base")) delete rules[RULE_MODULE_STATE];
+    else rules[RULE_MODULE_STATE] = "off";
+    prodOnlyRules.delete(RULE_MODULE_STATE);
   }
 
   // Code built from strings at run time (zod's `z.compile()`, Drizzle's `jit: true`): Workers refuse it,
@@ -581,6 +587,10 @@ function addKitRulesForLayers(
     usesKit = true;
     for (const name of KIT_EFFECT_RULES) {
       rules[name] = "error";
+    }
+    for (const name of KIT_EFFECT_PROD_ONLY_RULES) {
+      rules[name] = "error";
+      prodOnlyRules.add(name);
     }
   }
 
@@ -898,7 +908,8 @@ function buildConfigForLayers(
 
   const overrides: OxlintOverride[] = [];
   const declaredExceptions: CodingKitExceptionRecord[] = [];
-  // Root import bans a package's own stack allows, so checkEffectiveConfig() can tell them from a dropped ban.
+  // What the root refuses and a package's own stack allows, so checkEffectiveConfig() can tell it from a dropped ban:
+  // imports, and module state in a package that runs only in browsers.
   const packageLifts: { files: string[]; lifts: string[] }[] = [];
   for (const ignore of options.extraIgnores ?? []) {
     for (const pattern of ignore.files) addIgnore(pattern);
@@ -989,6 +1000,7 @@ function buildConfigForLayers(
     unitRestrictedRules.add(RULE_IMPORTS);
     const unitBanNames = new Set(importBanNames(unitRules[RULE_IMPORTS]));
     const lifts = importBanNames(rules[RULE_IMPORTS]).filter((name) => !unitBanNames.has(name));
+    if (unitRules[RULE_MODULE_STATE] === "off") lifts.push(RULE_MODULE_STATE);
     if (lifts.length > 0) packageLifts.push({ files: [...unit.files], lifts });
     const unitImportNameBans = buildImportNameBanRuleValue(mergedUnitBans);
     if (unitImportNameBans !== undefined) {
@@ -1089,6 +1101,23 @@ function buildConfigForLayers(
       files: effectiveTestFiles,
       rules: testRules,
     });
+  }
+  const scriptRules = SCRIPT_LIFTED_RULES.filter((name) => prodOnlyRules.has(name));
+  if (scriptRules.length > 0) {
+    const rulesOff: DummyRuleMap = Object.fromEntries(scriptRules.map((name) => [name, "off" as const]));
+    overrides.push({ files: [...SCRIPT_FILES], rules: rulesOff });
+    if (paths?.scripts !== undefined && paths.scripts.length > 0) {
+      const badGlob = paths.scripts.find((g) => isCatchAllSourceGlob(g));
+      if (badGlob !== undefined) {
+        throw new Error(
+          `coding-kit: \`paths.scripts\` glob '${badGlob}' is a catch-all pattern. Point \`paths.scripts\` only at folders of code that a person or CI runs by hand.`,
+        );
+      }
+      const reason = "Code that a person or CI runs by hand, declared via coding-kit `paths.scripts`.";
+      const scriptsOv = override({ files: paths.scripts, rules: rulesOff, reason });
+      overrides.push(scriptsOv);
+      recordException(scriptsOv, reason);
+    }
   }
   overrides.push(...unitUserOverrides);
 

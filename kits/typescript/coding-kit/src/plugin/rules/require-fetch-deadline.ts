@@ -1,5 +1,7 @@
 import {
+  enclosingFunction,
   createModuleImportTracker,
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -16,6 +18,8 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { namesSecret } from "../sensitive-names.ts";
+import { letsPickHost } from "../url-host.ts";
 
 interface RequireFetchDeadlineOptions {
   readonly requireManualRedirect?: boolean;
@@ -192,15 +196,57 @@ function isFetchCallee(context: RuleContext, rawCallee: AstNode | null | undefin
   return false;
 }
 
-const FUNCTIONS = new Set(["ArrowFunctionExpression", "FunctionExpression", "FunctionDeclaration"]);
+/** `Authorization` and `Cookie` are dropped when a redirect leaves the host; `x-api-key` goes along. */
+const DROPPED_HEADERS = new Set(["authorization", "cookie"]);
+
+/** The names in `{ "x-api-key": key }`, `[["x-api-key", key]]` or `new Headers(…)`, and those that later lines add. */
+function headerNames(context: RuleContext, headers: AstNode): readonly (string | undefined)[] {
+  const sent = resolveConstExpr(headers, context);
+  const start = sent?.type === "NewExpression" ? resolveConstExpr(sent.arguments?.[0], context) : sent;
+  const added = (findVariable(headers, context)?.references ?? []).map(({ identifier }) => {
+    const member = identifier.parent?.type === "MemberExpression" ? identifier.parent : undefined;
+    const use = member?.parent;
+    if (use?.type === "AssignmentExpression" && use.left === member) return getMemberPropertyName(member);
+    return use?.type === "CallExpression" && use.callee === member ? getStringValue(use.arguments?.[0]) : undefined;
+  });
+  return [
+    ...added,
+    ...(start?.properties ?? []).map(({ key, computed }) => getPropertyName(key, Boolean(computed))),
+    ...(start?.elements ?? []).map((pair) => getStringValue(unwrapExpression(pair)?.elements?.[0])),
+  ];
+}
+
+function sendsKeptSecret(context: RuleContext, init: AstNode | undefined): boolean {
+  const options = resolveConstExpr(init, context);
+  const headers = options?.type === "ObjectExpression" ? getObjectProperty(options, "headers")?.value : undefined;
+  if (!isAstNode(headers)) return false;
+  return headerNames(context, headers).some(
+    (name = "") => namesSecret(name) && !DROPPED_HEADERS.has(name.toLowerCase()),
+  );
+}
+
+/** The start of the address, when it is written here: `/api/` in `/api/${id}`. */
+function addressStart(context: RuleContext, node: AstNode | undefined): string {
+  const target = resolveConstExpr(node, context);
+  if (target?.type === "TemplateLiteral") return target.quasis?.[0]?.value.cooked ?? "";
+  if (target?.type === "BinaryExpression") return addressStart(context, target.left ?? undefined);
+  if (target?.type === "NewExpression" && getIdentifierName(unwrapExpression(target.callee)) === "URL") {
+    return addressStart(context, target.arguments?.[0]);
+  }
+  return getStringValue(target) ?? "";
+}
+
+/** `fetch("/logo.svg")` is a page asking its own site, where the visitor sees the wait and can leave. */
+function asksOwnSite(context: RuleContext, node: AstNode | undefined): boolean {
+  return /^(?:\/(?!\/)|\.{1,2}\/|data:)/.test(addressStart(context, node));
+}
 
 /**
  * `fetch(request)` in a Worker's own `fetch(request)` handler passes the visitor's request on to the origin: it already
  * carries `redirect: "manual"`, and it ends when the visitor leaves.
  */
 function isWorkerPassthrough(arg: AstNode | undefined, call: AstNode): boolean {
-  let fn = call.parent;
-  while (fn !== null && fn !== undefined && !FUNCTIONS.has(fn.type)) fn = fn.parent;
+  const fn = enclosingFunction(call);
   const owner = fn?.parent;
   const name = getIdentifierName(unwrapExpression(arg));
   return (
@@ -296,13 +342,16 @@ export const requireFetchDeadline: RuleModule = {
         const args = node.arguments ?? [];
         if (args.length === 0) return;
         if (args.length === 1 && isWorkerPassthrough(args[0], node)) return;
+        if (asksOwnSite(context, args[0])) return;
 
         const problem =
           args.length === 1
             ? requestInitProblem(context, args[0], requireManualRedirect)
             : inspectInitObject(context, args[1], requireManualRedirect);
 
-        if (problem !== undefined) {
+        // A fixed address with no key to carry along: a redirect leads where its owner says.
+        const canFollow = !letsPickHost(args[0], context) && !sendsKeptSecret(context, args[1]);
+        if (problem !== undefined && !(problem !== "missingSignal" && canFollow)) {
           context.report({ node, messageId: problem });
         }
       },

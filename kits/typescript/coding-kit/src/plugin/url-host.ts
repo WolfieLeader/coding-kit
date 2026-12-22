@@ -1,0 +1,103 @@
+import {
+  getIdentifierName,
+  getMemberPropertyName,
+  getStringValue,
+  isAstNode,
+  resolveConstExpr,
+  unwrapExpression,
+  type AstNode,
+  type RuleContext,
+} from "./ast.ts";
+import { isChecked, letsAnyTextIn, originOf } from "./origin.ts";
+
+const TRUSTED_URL_BASE_OWNERS = new Set(["req", "request", "location"]);
+const TRUSTED_URL_BASE_PROPS = new Set(["url", "origin"]);
+/** Whatever follows one of these picks the site: nothing, `/`, `//` and `https://`. */
+const BEFORE_HOST = /^(?:https?:)?\/{0,2}$/;
+/** `https://example.com`, with no slash yet: `.evil.com` or `@evil.com` right after it picks another site. */
+const OPEN_HOST = /^https?:\/\/[^/?#]+$/;
+/** They return the URL that the object holds. */
+const URL_TEXTS = new Set(["href", "toString"]);
+
+function isTrustedUrlBase(node: AstNode | undefined): boolean {
+  const base = unwrapExpression(node);
+  if (base === undefined) return true;
+  if (getStringValue(base) !== undefined) return true;
+  if (base.type === "MemberExpression") {
+    const prop = getMemberPropertyName(base);
+    if (prop === undefined || !TRUSTED_URL_BASE_PROPS.has(prop)) return false;
+    const obj = unwrapExpression(base.object);
+    const ownerName = obj?.type === "MemberExpression" ? getMemberPropertyName(obj) : getIdentifierName(obj);
+    return ownerName !== undefined && TRUSTED_URL_BASE_OWNERS.has(ownerName);
+  }
+  return false;
+}
+
+/** The query and the fragment of a URL start with `?` and `#`, or are empty. */
+const AFTER_PATH = new Set(["hash", "search"]);
+
+/** `next` in `${origin}${next}`. Only a request puts more than a path there: `fetch(BASE + path)` is how a client is built. */
+function gluedParts(node: AstNode | null | undefined, context: RuleContext): readonly AstNode[] {
+  const target = unwrapExpression(node);
+  if (target?.type === "ConditionalExpression" && isAstNode(target.consequent)) {
+    return [...gluedParts(target.consequent, context), ...gluedParts(target.alternate, context)];
+  }
+  const start = target?.type === "TemplateLiteral" ? target.quasis?.[0]?.value.cooked : undefined;
+  if (start?.startsWith("?") === true || AFTER_PATH.has(getMemberPropertyName(target) ?? "")) return [];
+  return target !== undefined && originOf(target, context) === "request" ? [target] : [];
+}
+
+/** What follows a text written here: a host after `https://` or `/`, a path after `https://example.com/`. */
+function templateHostParts({ quasis, expressions }: AstNode, context: RuleContext): readonly AstNode[] {
+  const [head = "", between] = (quasis ?? []).map(({ value }) => value.cooked ?? "");
+  const [first, second] = expressions ?? [];
+  if (OPEN_HOST.test(head)) return gluedParts(first, context);
+  if (!BEFORE_HOST.test(head)) return [];
+  return [...hostParts(first, context), ...(between === "" ? gluedParts(second, context) : [])];
+}
+
+function sumHostParts({ left, right }: AstNode, context: RuleContext): readonly AstNode[] {
+  const start = getStringValue(left);
+  if (start !== undefined && BEFORE_HOST.test(start)) return hostParts(right, context);
+  // In `a + b + c`, only `b` touches `a`.
+  const isGlued = unwrapExpression(left)?.type !== "BinaryExpression" && (start === undefined || OPEN_HOST.test(start));
+  return [...hostParts(left, context), ...(isGlued ? gluedParts(right, context) : [])];
+}
+
+function newUrlHostParts([path, base]: readonly AstNode[], context: RuleContext): readonly AstNode[] {
+  if (base === undefined && isTrustedUrlBase(path)) return [];
+  return [...hostParts(path, context), ...(isTrustedUrlBase(base) ? [] : hostParts(base, context))];
+}
+
+/**
+ * The parts of a URL that decide which site it opens: `base` in `${base}/teams`, and `name` in `/${name}`, where a
+ * leading slash makes another host. `https://example.com/${id}` has none, and neither has the request's own URL.
+ */
+export function hostParts(node: AstNode | null | undefined, context: RuleContext): readonly AstNode[] {
+  if (isAstNode(node) && isChecked(node, context)) return [];
+  const target = resolveConstExpr(node, context);
+  if (target === undefined || getStringValue(target) !== undefined) return [];
+  if (target.type === "TemplateLiteral") return templateHostParts(target, context);
+  if (target.type === "BinaryExpression" && target.operator === "+") return sumHostParts(target, context);
+  if (target.type === "ConditionalExpression" && isAstNode(target.consequent)) {
+    return [...hostParts(target.consequent, context), ...hostParts(target.alternate, context)];
+  }
+  if (target.type === "LogicalExpression") {
+    return [...hostParts(target.left, context), ...hostParts(target.right, context)];
+  }
+  if (target.type === "NewExpression" && getIdentifierName(target.callee) === "URL") {
+    return newUrlHostParts(target.arguments ?? [], context);
+  }
+  const callee = target.type === "CallExpression" ? unwrapExpression(target.callee) : target;
+  const member = getMemberPropertyName(callee) ?? getIdentifierName(target) ?? "";
+  if (member === "origin") return [];
+  if (URL_TEXTS.has(member) && callee?.type === "MemberExpression") return hostParts(callee.object, context);
+  // `const { redirectPath } = await read(c)`: the name says as much as what it holds.
+  const named = unwrapExpression(node);
+  return named === undefined || named === target ? [target] : [named, target];
+}
+
+/** True when the file shows that any text can get into the part of a URL that picks the site. */
+export function letsPickHost(node: AstNode | null | undefined, context: RuleContext): boolean {
+  return hostParts(node, context).some((part) => letsAnyTextIn(part, context));
+}

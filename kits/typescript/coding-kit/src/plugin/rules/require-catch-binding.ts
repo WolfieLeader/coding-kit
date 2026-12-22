@@ -1,12 +1,62 @@
 import {
+  FUNCTION_TYPES,
   collectPatternIdentifiers,
   getBlockStatements,
   getIdentifierName,
+  getMemberPropertyName,
   isAstNode,
   unwrapExpression,
+  walkAst,
+  type AstComment,
   type AstNode,
   type RuleModule,
 } from "../ast.ts";
+
+/** They throw when the input is bad or a browser keeps storage from the page, and say nothing more than that. */
+const PROBES = new Set([
+  "JSON.parse",
+  "URL",
+  "accessSync",
+  "atob",
+  "decodeURI",
+  "decodeURIComponent",
+  "localStorage",
+  "lstat",
+  "lstatSync",
+  "readFile",
+  "readFileSync",
+  "realpath",
+  "realpathSync",
+  "resolve",
+  "sessionStorage",
+  "stat",
+  "statSync",
+]);
+/** `const text = readFileSync(path); return JSON.parse(text);`: more than this and the catch hides other failures. */
+const MOST_STATEMENTS = 2;
+
+/** True when a `try` only asks a question that a throw answers with no: is this JSON, a URL, a file that exists? */
+function isProbe(tryBlock: AstNode | null | undefined): boolean {
+  const statements = getBlockStatements(tryBlock);
+  if (statements.length > MOST_STATEMENTS) return false;
+  let probes = false;
+  walkAst(tryBlock, (node) => {
+    if (node.type !== "CallExpression" && node.type !== "NewExpression") return;
+    const callee = unwrapExpression(node.callee);
+    const owner = callee?.type === "MemberExpression" ? getIdentifierName(unwrapExpression(callee.object)) : undefined;
+    const name = getMemberPropertyName(callee) ?? getIdentifierName(callee) ?? "";
+    probes ||= PROBES.has(name) || PROBES.has(owner ?? "") || PROBES.has(`${owner ?? ""}.${name}`);
+  });
+  return probes;
+}
+
+/** `catch { return null; }`: the caller gets a plain "no", so the drop is the answer. `return []` looks like a result. */
+function answersNo(statements: readonly AstNode[]): boolean {
+  const only = statements.length === 1 ? statements[0] : undefined;
+  if (only?.type !== "ReturnStatement") return false;
+  const answer = unwrapExpression(only.argument);
+  return answer === undefined || answer.type === "Identifier" || answer.value === null || answer.value === false;
+}
 
 const SKIP_KEYS = new Set(["parent", "loc", "range", "start", "end", "tokens", "comments"]);
 
@@ -62,11 +112,9 @@ function isVoidDiscardOnly(statements: readonly AstNode[], names: ReadonlySet<st
   return argName !== undefined && names.has(argName);
 }
 
-const FUNCTION_NODE_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
-
 function subtractShadowedNames(node: AstNode, names: ReadonlySet<string>, parent?: AstNode): ReadonlySet<string> {
   const shadowed = new Set<string>();
-  if (FUNCTION_NODE_TYPES.has(node.type)) {
+  if (FUNCTION_TYPES.has(node.type)) {
     for (const param of node.params ?? []) {
       collectPatternIdentifiers(param, shadowed);
     }
@@ -96,7 +144,7 @@ function hasReferenceToAny(
   const activeNames = subtractShadowedNames(node, names, parent);
   if (activeNames.size === 0) return false;
 
-  const isFn = FUNCTION_NODE_TYPES.has(node.type);
+  const isFn = FUNCTION_TYPES.has(node.type);
   for (const [childKey, value] of Object.entries(node)) {
     if (SKIP_KEYS.has(childKey) || value === null || value === undefined) continue;
     if ((isFn && childKey === "params") || (node.type === "CatchClause" && childKey === "param")) continue;
@@ -130,18 +178,26 @@ export const requireCatchBinding: RuleModule = {
     schema: [],
   },
   create(context) {
+    let comments: readonly AstComment[] | undefined;
     return {
       CatchClause(node) {
         const body = node.body;
         if (!isAstNode(body)) return;
 
+        // A comment in the block says why the error is dropped.
+        comments ??= context.sourceCode.getAllComments?.() ?? [];
+        const isExplained = comments.some(({ range }) => range[0] > node.range[0] && range[1] < node.range[1]);
+        const dropsOnPurpose = isExplained || isProbe(node.parent?.block);
+
         const statements = getBlockStatements(body);
         if (statements.length === 0) {
+          if (dropsOnPurpose) return;
           context.report({ node, messageId: "emptyCatch" });
           return;
         }
 
         if (node.param === null || node.param === undefined) {
+          if (dropsOnPurpose || answersNo(statements)) return;
           context.report({ node, messageId: "missingBinding" });
           return;
         }

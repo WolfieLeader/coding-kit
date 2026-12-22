@@ -1,4 +1,5 @@
 import {
+  FUNCTION_TYPES,
   createModuleImportTracker,
   getBlockStatements,
   getIdentifierName,
@@ -21,7 +22,6 @@ const ASTRO_ACTIONS = new Set(["astro:actions"]);
 const PROTOVALIDATE_MODULES = new Set(["@connectrpc/validate", "@bufbuild/protovalidate"]);
 
 const USE_SERVER = "use server";
-const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 
 /** True when the statements open with a `"use server"` directive (a directive prologue holds only string statements). */
 function hasUseServerDirective(statements: readonly AstNode[]): boolean {

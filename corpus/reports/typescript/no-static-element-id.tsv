@@ -1,107 +1,12 @@
-false	anomalyco/nightmail/app/src/components/AccountSwitcher.tsx:113:58	two other places focus it with getElementById, so a generated id breaks them
-false	anomalyco/nightmail/app/src/components/AccountSwitcher.tsx:195:11	one modal form, mounted once; the footer button names it by form
-false	anomalyco/nightmail/app/src/components/PostalAddress.tsx:49:11	one modal form, mounted once; the footer button names it by form
--	anomalyco/nightmail/app/src/components/SupportChat.tsx:122:55
--	anomalyco/nightmail/app/src/data/context.tsx:286:10
-false	anomalyco/nightmail/app/src/features/audience/bulk.tsx:41:11	one modal form, mounted once; the footer button names it by form
--	anomalyco/nightmail/app/src/features/audience/contacts.tsx:113:482
--	anomalyco/nightmail/app/src/features/audience/contacts.tsx:59:11
--	anomalyco/nightmail/app/src/features/audience/lists.tsx:38:308
--	anomalyco/nightmail/app/src/features/audience/segments.tsx:185:11
-false	anomalyco/nightmail/app/src/features/audience/segments.tsx:212:49	one segment builder per page, named by its own inputs
--	anomalyco/nightmail/app/src/features/audience/topics.tsx:48:11
-false	anomalyco/nightmail/app/src/features/campaigns/index.tsx:1171:31	one review step per page, named by its toggle button
-false	anomalyco/nightmail/app/src/features/campaigns/index.tsx:496:18	one campaign composer per page, named by its toggle button
--	anomalyco/nightmail/app/src/features/campaigns/index.tsx:504:18
--	anomalyco/nightmail/app/src/features/campaigns/index.tsx:513:56
--	anomalyco/nightmail/app/src/features/docs/agent-setup.tsx:177:15
-false	anomalyco/nightmail/app/src/features/docs/index.tsx:104:11	one operation per docs page has this heading
--	anomalyco/nightmail/app/src/features/docs/index.tsx:203:11
-false	anomalyco/nightmail/app/src/features/docs/index.tsx:206:46	one prompt panel per page, named by its own toggle button
--	anomalyco/nightmail/app/src/features/docs/index.tsx:241:87
--	anomalyco/nightmail/app/src/features/docs/index.tsx:245:104
-false	anomalyco/nightmail/app/src/features/docs/index.tsx:54:114	heading of a docs section that exists once
--	anomalyco/nightmail/app/src/features/inbound/builder.tsx:650:40
-false	anomalyco/nightmail/app/src/features/inbound/builder.tsx:675:42	one builder form at a time, named by its footer button
-false	anomalyco/nightmail/app/src/features/inbound/inboxes.tsx:187:11	one modal form, mounted once; the footer button names it by form
--	anomalyco/nightmail/app/src/features/inbound/inboxes.tsx:264:35
--	anomalyco/nightmail/app/src/features/inbound/inboxes.tsx:282:35
--	anomalyco/nightmail/app/src/features/inbound/inboxes.tsx:81:11
-false	anomalyco/nightmail/app/src/features/inbound/recipes.tsx:186:15	heading of a page section that exists once
-false	anomalyco/nightmail/app/src/features/inbound/recipes.tsx:204:15	heading of a page section that exists once
--	anomalyco/nightmail/app/src/features/inbound/recipes.tsx:219:11
-false	anomalyco/nightmail/app/src/features/inbound/routing.tsx:125:13	one modal form, mounted once; the footer button names it by form
-false	anomalyco/nightmail/app/src/features/inbound/threads.tsx:372:11	one modal form, mounted once; the footer button names it by form
--	anomalyco/nightmail/app/src/features/legal/index.tsx:89:11
--	anomalyco/nightmail/app/src/features/onboarding/index.tsx:413:38
--	anomalyco/nightmail/app/src/features/operator/abuse.tsx:192:92
-false	anomalyco/nightmail/app/src/features/operator/abuse.tsx:195:94	section heading on a page that shows one cluster
--	anomalyco/nightmail/app/src/features/operator/index.tsx:339:97
-false	anomalyco/nightmail/app/src/features/operator/index.tsx:354:94	section heading on a page that shows one workspace
-false	anomalyco/nightmail/app/src/features/operator/index.tsx:370:94	section heading on a page that shows one workspace
--	anomalyco/nightmail/app/src/features/operator/notes.tsx:119:168
--	anomalyco/nightmail/app/src/features/overview/first-run.tsx:192:9
--	anomalyco/nightmail/app/src/features/overview/index.tsx:148:132
--	anomalyco/nightmail/app/src/features/pricing/calculator.tsx:120:13
--	anomalyco/nightmail/app/src/features/pricing/calculator.tsx:129:13
-false	anomalyco/nightmail/app/src/features/pricing/calculator.tsx:138:13	heading of a page section that exists once
--	anomalyco/nightmail/app/src/features/pricing/calculator.tsx:71:13
-false	anomalyco/nightmail/app/src/features/pricing/calculator.tsx:80:13	heading of a page section that exists once
-false	anomalyco/nightmail/app/src/features/pricing/page/page.tsx:139:13	heading of a page section that exists once
-false	anomalyco/nightmail/app/src/features/pricing/page/view.tsx:60:11	main heading of the not-found page, which exists once
--	anomalyco/nightmail/app/src/features/score/standing.tsx:26:104
--	anomalyco/nightmail/app/src/features/senders/sender-form.tsx:41:18
--	anomalyco/nightmail/app/src/features/senders/sender-form.tsx:89:11
--	anomalyco/nightmail/app/src/features/senders/sender-key.tsx:38:11
-false	anomalyco/nightmail/app/src/features/settings/billing.tsx:106:11	one billing summary per page
--	anomalyco/nightmail/app/src/features/settings/billing.tsx:147:33
--	anomalyco/nightmail/app/src/features/settings/billing.tsx:295:11
--	anomalyco/nightmail/app/src/features/settings/billing.tsx:400:33
--	anomalyco/nightmail/app/src/features/settings/create-key.tsx:184:18
-false	anomalyco/nightmail/app/src/features/settings/create-key.tsx:381:28	one key form is open at a time, in a modal
-false	anomalyco/nightmail/app/src/features/settings/create-key.tsx:426:11	one form at a time in the create dialog, named by its footer button
--	anomalyco/nightmail/app/src/features/settings/create-key.tsx:474:16
-false	anomalyco/nightmail/app/src/features/settings/domains.tsx:144:13	one modal form, mounted once; the footer button names it by form
-false	anomalyco/nightmail/app/src/features/settings/domains.tsx:299:13	one modal form, mounted once; the footer button names it by form
-false	anomalyco/nightmail/app/src/features/settings/domains.tsx:308:13	one modal form, mounted once; the footer button names it by form
--	anomalyco/nightmail/app/src/features/settings/hosted.tsx:105:11
--	anomalyco/nightmail/app/src/features/settings/receiving-hosts.tsx:87:13
--	anomalyco/nightmail/app/src/features/settings/region-setup.tsx:119:19
-false	anomalyco/nightmail/app/src/features/settings/region-setup.tsx:78:13	one modal form, mounted once; the footer button names it by form
--	anomalyco/nightmail/app/src/features/settings/webhooks.tsx:201:11
-false	anomalyco/nightmail/app/src/features/settings/webhooks.tsx:57:36	create form and edit form live on different screens, one at a time
--	anomalyco/nightmail/app/src/features/settings/webhooks.tsx:57:665
-false	anomalyco/nightmail/app/src/features/settings/workspace-members.tsx:131:13	one modal form, mounted once; the footer button names it by form
-false	anomalyco/nightmail/app/src/features/settings/workspace.tsx:26:16	one settings form per page, and the id matches the #workspace link
--	anomalyco/nightmail/app/src/features/support/SupportPanel.tsx:124:11
--	documenso/documenso/apps/remix/app/components/general/admin-tags-section.tsx:31:15
-false	documenso/documenso/apps/remix/app/components/general/document-signing/access-auth-2fa-form.tsx:328:19	one code form shows at a time, named by its own submit button
--	documenso/documenso/apps/remix/app/routes/_authenticated+/t.$teamUrl+/templates.$id._index.tsx:291:30
-false	documenso/documenso/packages/ui/components/document/envelope-recipient-field-tooltip.tsx:140:7	one per field, but no code reads this id; delete it instead
-false	documenso/documenso/packages/ui/components/field/envelope-field-tooltip.tsx:52:7	no code reads this id, so useId gains nothing; delete it
-false	documenso/documenso/packages/ui/components/field/field-tooltip.tsx:45:7	no code reads this id, so useId gains nothing; delete it
-false	documenso/documenso/packages/ui/icons/verified.tsx:15:10	drawing leftover no code reads, so useId gains nothing; delete it
-false	documenso/documenso/packages/ui/icons/verified.tsx:17:11	drawing leftover no code reads, so useId gains nothing; delete it
 false	midday-ai/midday/apps/dashboard/src/components/charts/burn-rate-chart.tsx:114:31	one chart per page draws this gradient
--	midday-ai/midday/apps/dashboard/src/components/charts/burn-rate-chart.tsx:99:17
+false	midday-ai/midday/apps/dashboard/src/components/charts/burn-rate-chart.tsx:99:17	a page shows this chart once
 false	midday-ai/midday/apps/dashboard/src/components/charts/runway-chart.tsx:138:19	one chart per page draws this gradient
--	midday-ai/midday/apps/dashboard/src/components/charts/stacked-bar-chart.tsx:97:17
--	midday-ai/midday/apps/dashboard/src/components/inbox/inbox-blocklist-settings.tsx:194:17
--	midday-ai/midday/apps/dashboard/src/components/inbox/inbox-upload-zone.tsx:211:39
-false	midday-ai/midday/apps/dashboard/src/components/invoice/logo.tsx:79:9	one logo field in the invoice form, named by its own label
--	midday-ai/midday/apps/dashboard/src/components/invoice/product-autocomplete.tsx:375:13
--	midday-ai/midday/apps/dashboard/src/components/onboarding/steps/create-team-step.tsx:199:13
--	midday-ai/midday/apps/dashboard/src/components/onboarding/steps/set-name-step.tsx:106:17
-false	midday-ai/midday/apps/dashboard/src/components/transactions-upload-zone.tsx:232:39	another file opens this input with getElementById, so a generated id breaks it
-false	midday-ai/midday/apps/dashboard/src/components/vault/vault-upload-zone.tsx:205:39	other files open this input with getElementById, so a generated id breaks them
--	midday-ai/midday/packages/app-store/src/cal/assets/logo.tsx:38:19
--	midday-ai/midday/packages/app-store/src/fortnox/assets/logo.tsx:37:19
-real	midday-ai/midday/packages/app-store/src/google-drive/assets/logo.tsx:37:19	shared logo component; each copy defines the same clip path id
-real	midday-ai/midday/packages/app-store/src/xero/assets/logo.tsx:12:11	shared logo drawn in the app card and the detail sheet together
--	midday-ai/midday/packages/app-store/src/xero/assets/logo.tsx:52:19
--	midday-ai/midday/packages/ui/src/components/animations/burnrate-animation.tsx:197:21
+false	midday-ai/midday/apps/dashboard/src/components/charts/stacked-bar-chart.tsx:97:17	a page shows this chart once
+dropped	midday-ai/midday/packages/app-store/src/google-drive/assets/logo.tsx:37:19	shared logo component; each copy defines the same clip path id. The copies hold the same shape, so each reference still draws right
+dropped	midday-ai/midday/packages/app-store/src/xero/assets/logo.tsx:12:11	shared logo drawn in the app card and the detail sheet together. The copies hold the same shape, so each reference still draws right
+false	midday-ai/midday/packages/ui/src/components/animations/burnrate-animation.tsx:197:21	the website shows this animation once
 real	midday-ai/midday/packages/ui/src/components/icons.tsx:236:19	shared Google icon with clip path id "a", also used by another icon's mask
 real	midday-ai/midday/packages/ui/src/components/icons.tsx:413:9	shared icon with mask id "a", also used by the Google icon's clip path
 real	midday-ai/midday/packages/ui/src/components/icons.tsx:765:11	shared icon library; each copy of the icon defines the same gradient id
 false	midday-ai/midday/packages/workbench/src/ui/pages/metrics.tsx:411:19	one chart on one page draws this gradient
--	midday-ai/midday/packages/workbench/src/ui/pages/metrics.tsx:430:19
+false	midday-ai/midday/packages/workbench/src/ui/pages/metrics.tsx:430:19	a page component, shown once

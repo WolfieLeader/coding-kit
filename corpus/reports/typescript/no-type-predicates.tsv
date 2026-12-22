@@ -35,7 +35,6 @@ false	anomalyco/browse/cli/src/relay/client.ts:256:48	instanceof on every member
 -	anomalyco/browse/firefox-ext/src/content/input.ts:100:90
 -	anomalyco/browse/firefox-ext/src/content/input.ts:140:47
 false	anomalyco/browse/firefox-ext/src/content/input.ts:153:53	checks the element's editable state, which proves the type
--	anomalyco/browse/scripts/changelog.ts:27:92
 -	anomalyco/browse/src/background/agent-relay/commands.ts:226:52
 -	anomalyco/browse/src/background/agent-relay/commands.ts:266:72
 -	anomalyco/browse/src/background/agent-relay/commands.ts:276:25
@@ -46,18 +45,6 @@ false	anomalyco/browse/firefox-ext/src/content/input.ts:153:53	checks the elemen
 false	anomalyco/browse/src/shared/connection.ts:160:57	filter checks typeof string, which proves the type
 -	anomalyco/browse/src/shared/wire.ts:80:47
 -	anomalyco/browse/src/shared/wire.ts:84:47
-false	anomalyco/browse/stress/firefox-webext-e2e.ts:76:46	test assert that throws; the condition is the proof
--	anomalyco/browse/stress/scenarios.ts:23:55
--	anomalyco/browse/stress/stealth/run.ts:78:17
--	anomalyco/nightmail/api/scripts/check-premerge.ts:121:124
--	anomalyco/nightmail/api/scripts/e2e.ts:195:54
--	anomalyco/nightmail/api/scripts/lint-api-routes.ts:54:40
--	anomalyco/nightmail/api/scripts/nightly-report.ts:316:68
--	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:159:58
--	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:588:44
--	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:669:121
--	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:65:68
--	anomalyco/nightmail/api/scripts/ui-notes.ts:53:182
 -	anomalyco/nightmail/api/src/adapters/feedback-archive.ts:21:85
 -	anomalyco/nightmail/api/src/adapters/feedback-queue.ts:30:77
 -	anomalyco/nightmail/api/src/adapters/feedback-queue.ts:51:84
@@ -151,7 +138,6 @@ false	anomalyco/nightmail/api/src/ses/setup.ts:213:40	full plain-object check; t
 -	anomalyco/nightmail/app/home-tv.ts:158:52
 -	anomalyco/nightmail/app/link-card.ts:272:38
 -	anomalyco/nightmail/app/painted-page.ts:62:54
--	anomalyco/nightmail/app/scripts/design-lint/tsx.ts:43:42
 -	anomalyco/nightmail/app/src/components/CommandMenu.tsx:118:96
 -	anomalyco/nightmail/app/src/components/CommandMenu.tsx:55:126
 -	anomalyco/nightmail/app/src/components/ShellSidebar.tsx:28:40
@@ -197,15 +183,9 @@ false	anomalyco/nightmail/app/src/features/settings/create-key.tsx:22:53	checks 
 -	anomalyco/nightmail/app/src/lib/routes.ts:32:71
 -	anomalyco/nightmail/app/src/lib/single-flight.ts:10:56
 -	anomalyco/nightmail/sdk/src/core/queryKeySerializer.gen.ts:48:41
--	anomalyco/nightmail/sdk/src/migrate-inbound.ts:146:36
 -	anomalyco/nightmail/support/src/agent/github.ts:191:98
 -	anomalyco/nightmail/support/src/conversation/chat.ts:139:96
 -	anomalyco/nightmail/support/src/conversation/store.ts:172:96
--	anomalyco/opencode/packages/ai/script/catalog.ts:69:36
--	anomalyco/opencode/packages/ai/script/recording-cost-report.ts:226:17
--	anomalyco/opencode/packages/ai/script/recording-cost-report.ts:34:36
--	anomalyco/opencode/packages/ai/script/setup-recording-env.ts:343:24
--	anomalyco/opencode/packages/ai/script/setup-recording-env.ts:408:66
 -	anomalyco/opencode/packages/ai/src/api-internal.ts:60:46
 -	anomalyco/opencode/packages/ai/src/api-internal.ts:70:32
 -	anomalyco/opencode/packages/ai/src/api-internal.ts:74:33
@@ -270,7 +250,6 @@ false	anomalyco/opencode/packages/ai/src/route/client.ts:147:4	overload signatur
 -	anomalyco/opencode/packages/ai/src/utils/provider-codes.ts:43:21
 -	anomalyco/opencode/packages/ai/src/utils/record.ts:2:43
 -	anomalyco/opencode/packages/ai/src/video.ts:26:57
--	anomalyco/opencode/packages/ai/test/recorded-scenarios.ts:223:16
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat/core.ts:108:47
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:10308:18
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:1546:113
@@ -301,12 +280,6 @@ false	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:9332:18
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:9519:18
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:9991:18
--	anomalyco/opencode/packages/cli-rs/parity/cli/client.ts:14:50
--	anomalyco/opencode/packages/cli-rs/parity/oracle/F.7-folds.ts:116:36
--	anomalyco/opencode/packages/cli-rs/parity/oracle/U.1-themes.ts:31:35
--	anomalyco/opencode/packages/cli-rs/script/perf.ts:205:66
--	anomalyco/opencode/packages/cli/script/build-node.ts:167:68
--	anomalyco/opencode/packages/cli/script/build.ts:357:22
 -	anomalyco/opencode/packages/cli/src/acp/elicitation.ts:124:39
 -	anomalyco/opencode/packages/cli/src/acp/elicitation.ts:55:49
 -	anomalyco/opencode/packages/cli/src/acp/service.ts:289:15
@@ -316,10 +289,6 @@ false	anomalyco/opencode/packages/cli/src/commands/handlers/auth/shared.ts:50:23
 -	anomalyco/opencode/packages/cli/src/commands/handlers/mcp/auth.ts:45:18
 -	anomalyco/opencode/packages/cli/src/config/config.ts:145:36
 -	anomalyco/opencode/packages/cli/src/env.ts:18:16
--	anomalyco/opencode/packages/cli/test/acp/subprocess.ts:104:19
--	anomalyco/opencode/packages/cli/test/acp/subprocess.ts:335:46
--	anomalyco/opencode/packages/cli/test/acp/subprocess.ts:339:50
--	anomalyco/opencode/packages/cli/test/acp/wire-fixture.ts:646:41
 -	anomalyco/opencode/packages/client/src/effect/rpc.ts:79:38
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3662:56
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3666:54
@@ -393,7 +362,6 @@ false	anomalyco/opencode/packages/codemode/src/codemode/openapi/runtime.ts:237:4
 -	anomalyco/opencode/packages/core/models/plugin-config.simple.tear.ts:95:36
 -	anomalyco/opencode/packages/core/models/session-history.simple.tear.ts:202:74
 -	anomalyco/opencode/packages/core/models/session-history.simple.tear.ts:280:37
-false	anomalyco/opencode/packages/core/script/migration.ts:115:21	filter drops undefined, and the check proves the type
 -	anomalyco/opencode/packages/core/src/aisdk-native.ts:12:53
 -	anomalyco/opencode/packages/core/src/aisdk.ts:115:35
 -	anomalyco/opencode/packages/core/src/bus.ts:156:42
@@ -518,9 +486,6 @@ false	anomalyco/opencode/packages/core/src/session/inbox.ts:604:38	narrows a typ
 -	anomalyco/opencode/packages/core/src/workspace.ts:39:38
 -	anomalyco/opencode/packages/core/src/workspace.ts:633:37
 -	anomalyco/opencode/packages/core/src/worktree/git.ts:36:57
--	anomalyco/opencode/packages/core/test/fixture/persistent-pty-daemon.ts:345:36
--	anomalyco/opencode/packages/core/test/mcp/fixture/server.ts:268:36
--	anomalyco/opencode/packages/core/test/mcp/harness.ts:51:16
 -	anomalyco/opencode/packages/data/app/src/entry-server.tsx:26:20
 -	anomalyco/opencode/packages/data/app/src/lib/agent-formats.ts:614:36
 false	anomalyco/opencode/packages/data/app/src/lib/comparison-pages.ts:219:22	filter drops empty values from typed strings
@@ -532,19 +497,6 @@ false	anomalyco/opencode/packages/data/app/src/lib/comparison-pages.ts:219:22	fi
 -	anomalyco/opencode/packages/data/core/src/domain/catalog-identity.ts:106:34
 -	anomalyco/opencode/packages/data/core/src/honeycomb-backfill.ts:806:36
 -	anomalyco/opencode/packages/data/core/src/stat-sync.ts:380:16
--	anomalyco/opencode/packages/desktop/perf/helpers/frame-log.ts:60:65
--	anomalyco/opencode/packages/desktop/perf/helpers/frame-log.ts:94:60
--	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1171:36
--	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1227:108
--	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1229:70
--	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1230:70
--	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1249:40
--	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1253:43
--	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1277:25
--	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1293:43
--	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1353:66
--	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1360:18
--	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1361:44
 -	anomalyco/opencode/packages/http-recorder/src/redaction/redactor.ts:77:19
 -	anomalyco/opencode/packages/http-recorder/src/redaction/redactor.ts:80:19
 -	anomalyco/opencode/packages/http-recorder/src/replay/comparison.ts:6:36
@@ -562,7 +514,6 @@ false	anomalyco/opencode/packages/httpapi-codegen/src/index.ts:2178:23	filter dr
 -	anomalyco/opencode/packages/plugin-browser/src/egress-policy.ts:367:22
 -	anomalyco/opencode/packages/plugin-browser/src/proxy.ts:52:56
 -	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:187:22
--	anomalyco/opencode/packages/protocol/script/openapi-parameters.ts:20:58
 -	anomalyco/opencode/packages/protocol/src/groups/event.ts:93:68
 -	anomalyco/opencode/packages/schema/src/event-manifest.ts:92:61
 -	anomalyco/opencode/packages/schema/src/session-legacy.ts:115:36
@@ -634,25 +585,6 @@ false	anomalyco/opencode/packages/tui/src/util/session.ts:126:12	narrows a typed
 -	anomalyco/opencode/packages/ui/src/theme/v2/foreground.ts:13:37
 -	anomalyco/opencode/packages/util/src/observability/logging.ts:48:33
 -	anomalyco/opencode/packages/util/src/record.ts:2:43
--	anomalyco/opencode/script/oxlint/anti-slop/effect/shared/tagged-values.ts:13:4
--	anomalyco/opencode/script/oxlint/anti-slop/effect/shared/tagged-values.ts:33:4
--	anomalyco/opencode/script/oxlint/anti-slop/effect/shared/tagged-values.ts:8:4
--	anomalyco/opencode/script/oxlint/anti-slop/rules/no-chained-type-assertions.ts:6:56
--	anomalyco/opencode/script/oxlint/anti-slop/rules/no-known-value-widening.ts:74:51
--	anomalyco/opencode/script/oxlint/anti-slop/rules/no-module-mocking.ts:17:4
--	anomalyco/opencode/script/oxlint/anti-slop/rules/no-runtime-typeof.ts:7:48
--	anomalyco/opencode/script/oxlint/anti-slop/rules/no-unsafe-dictionary-type.ts:53:41
--	anomalyco/opencode/script/oxlint/anti-slop/shared/lexical-type-parameters.ts:5:34
--	anomalyco/opencode/script/oxlint/anti-slop/shared/type-alias-resolution.ts:34:34
--	anomalyco/opencode/script/oxlint/anti-slop/vendor/eslint-stylistic/padding-line-ast.ts:41:4
--	anomalyco/opencode/script/oxlint/anti-slop/vendor/eslint-stylistic/padding-line-between-statements.ts:55:53
--	anomalyco/opencode/script/profile-typecheck.ts:105:24
--	anomalyco/opencode/script/profile-typecheck.ts:147:22
--	anomalyco/opencode/script/upgrade-opentui.ts:115:18
--	anomalyco/opencode/services/site/script/fold-settings.ts:590:13
--	anomalyco/opencode/services/site/script/fold-settings.ts:676:59
--	anomalyco/opencode/services/site/script/og.ts:224:15
--	anomalyco/opencode/services/site/script/og.ts:260:22
 -	anomalyco/opencode/services/site/src/component/site/arcade3d/cabinet-glb.ts:128:44
 -	anomalyco/opencode/services/site/src/component/site/design-mode.tsx:456:39
 -	anomalyco/opencode/services/site/src/component/site/legal-print.tsx:610:58
@@ -705,7 +637,6 @@ false	documenso/documenso/packages/lib/utils/recipients.ts:34:58	checks the one 
 -	documenso/documenso/packages/prisma/guards/is-signature-field.ts:7:56
 real	documenso/documenso/packages/ui/primitives/form/form-error-message.tsx:11:46	claims message is a string but only checks the key; callers must recheck
 -	documenso/documenso/packages/ui/primitives/signature-pad/point.ts:15:4
-false	kitlangton/motel/scripts/bench-motel-cold-start.ts:176:79	Number.isFinite proves the type
 -	kitlangton/motel/src/StartupGate.tsx:58:62
 -	kitlangton/motel/src/services/TelemetryStore.ts:1310:22
 -	kitlangton/motel/src/ui/TraceList.tsx:101:19

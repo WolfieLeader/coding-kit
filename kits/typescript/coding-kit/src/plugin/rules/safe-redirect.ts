@@ -1,5 +1,6 @@
 import {
   createModuleImportTracker,
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -13,6 +14,8 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { originOf } from "../origin.ts";
+import { hostParts } from "../url-host.ts";
 
 const TANSTACK_ROUTER_PACKAGES = new Set(["@tanstack/react-router", "@tanstack/router-core"]);
 // next/navigation's `redirect` and `permanentRedirect` take the target URL first, and accept absolute URLs.
@@ -35,8 +38,25 @@ const LOCATION_METHODS = new Set(["assign", "replace"]);
 const SAFE_HELPER_PATTERN = /^(?:safe|validate|sanitize|toSafe|assertSafe)Redirect/i;
 const SAFE_SAME_SITE_PATH = /^\/(?![/\\\t\r\n])/;
 const WHATWG_STRIPPED_WS = /[\t\r\n]/;
-const TRUSTED_URL_BASE_OWNERS = new Set(["req", "request", "location"]);
-const TRUSTED_URL_BASE_PROPS = new Set(["url", "origin"]);
+
+/** What code calls a target that it stored or was handed: `redirectUrl`, `return_to`, `next`. */
+const HANDED_TARGET = /^(?:redirect|return|callback|continue|next)(?:_?(?:to|url|uri|path))?$/i;
+
+/** `(await checkout()).url`, and `data.url` after `const data = await response.json()`: the app's own server picked it. */
+function isAwaitedAnswer(node: AstNode, context: RuleContext): boolean {
+  let root: AstNode | undefined = node;
+  while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
+  const defined = root?.type === "Identifier" ? findVariable(root, context)?.defs?.[0]?.node : undefined;
+  return (defined?.type === "VariableDeclarator" ? unwrapExpression(defined.init) : root)?.type === "AwaitExpression";
+}
+
+/** True when someone else may pick the site: it came with a request, or its name says that it was handed on. */
+function isHandedTarget(node: AstNode, inBrowser: boolean, context: RuleContext): boolean {
+  const origin = originOf(node, context);
+  if (origin === "request" || origin === "fixed") return origin === "request";
+  const name = node.type === "MemberExpression" ? getMemberPropertyName(node) : getIdentifierName(node);
+  return HANDED_TARGET.test(name ?? "") && !(inBrowser && isAwaitedAnswer(node, context));
+}
 
 interface SafeRedirectOptions {
   readonly allow?: readonly string[];
@@ -46,18 +66,9 @@ function isSafeStaticRelativePath(text: string): boolean {
   return SAFE_SAME_SITE_PATH.test(text) && !WHATWG_STRIPPED_WS.test(text);
 }
 
-function isTrustedUrlBase(node: AstNode | undefined): boolean {
-  const base = unwrapExpression(node);
-  if (base === undefined) return true;
-  if (getStringValue(base) !== undefined) return true;
-  if (base.type === "MemberExpression") {
-    const prop = getMemberPropertyName(base);
-    if (prop === undefined || !TRUSTED_URL_BASE_PROPS.has(prop)) return false;
-    const obj = unwrapExpression(base.object);
-    const ownerName = obj?.type === "MemberExpression" ? getMemberPropertyName(obj) : getIdentifierName(obj);
-    return ownerName !== undefined && TRUSTED_URL_BASE_OWNERS.has(ownerName);
-  }
-  return false;
+/** `/teams`, `../authorize` and `https://docs.example.com`: the code picked the page, or a whole site. */
+function isFixedTarget(text: string): boolean {
+  return isSafeStaticRelativePath(text) || /^(?:\.{1,2}\/|https:\/\/[\w.-]+(?:\/|$))/.test(text);
 }
 
 function isHeaderSetterReceiver(node: AstNode | null | undefined): boolean {
@@ -77,30 +88,19 @@ function isHeaderSetterReceiver(node: AstNode | null | undefined): boolean {
 function isSafeRedirectTarget(
   node: AstNode | undefined,
   allowBuilders: ReadonlySet<string>,
-  context?: RuleContext,
+  context: RuleContext,
+  inBrowser = false,
 ): boolean {
-  const target = context !== undefined ? resolveConstExpr(node, context) : unwrapExpression(node);
+  const target = resolveConstExpr(node, context);
   if (target === undefined) return true;
 
-  const staticValues = context !== undefined ? resolveAllStaticStringValues(target, context) : undefined;
-  if (staticValues !== undefined && staticValues.length > 0) {
-    return staticValues.every((text) => isSafeStaticRelativePath(text));
-  }
-  const staticText = getStringValue(target);
-  if (staticText !== undefined) {
-    return isSafeStaticRelativePath(staticText);
-  }
+  const staticValues = resolveAllStaticStringValues(target, context);
+  if (staticValues !== undefined && staticValues.length > 0) return staticValues.every(isFixedTarget);
 
-  // Allow template literal with fixed first segment like `/users/${id}` (head length > 1 prevents `/${evil}`).
+  // `/users/${id}` stays on the site, and `//users/${id}` doesn't.
   if (target.type === "TemplateLiteral") {
-    const head = target.quasis?.[0]?.value.cooked ?? target.quasis?.[0]?.value.raw ?? "";
-    return head.length > 1 && isSafeStaticRelativePath(head);
-  }
-
-  // Allow `new URL("/static-path", request.url)` when both path and base are safe/trusted.
-  if (target.type === "NewExpression" && getIdentifierName(unwrapExpression(target.callee)) === "URL") {
-    const firstArg = getStringValue(target.arguments?.[0]);
-    return firstArg !== undefined && isSafeStaticRelativePath(firstArg) && isTrustedUrlBase(target.arguments?.[1]);
+    const head = target.quasis?.[0]?.value.cooked ?? "";
+    if (head.startsWith("/") && head.length > 1) return isSafeStaticRelativePath(head);
   }
 
   // Allow explicit redirect sanitization helpers or configured builders.
@@ -111,8 +111,7 @@ function isSafeRedirectTarget(
       return true;
     }
   }
-
-  return false;
+  return !hostParts(target, context).some((part) => isHandedTarget(part, inBrowser, context));
 }
 
 function isLocationObject(node: AstNode | null | undefined): boolean {
@@ -192,7 +191,7 @@ export const safeRedirect: RuleModule = {
     },
     messages: {
       unsafeRedirect:
-        "Redirect target is not a static relative path or validated redirect URL; use a fixed same-site path like `/path/<id>` (never `//`) or validate with a safe redirect builder.",
+        "Redirect target is not a static relative path or validated redirect URL; use a fixed same-site path like `/path/<id>` (never `//`), or first check the target against a list of the allowed ones (`if (!ALLOWED.has(next)) return`).",
     },
     schema: [
       {
@@ -285,15 +284,17 @@ export const safeRedirect: RuleModule = {
         if (propName === undefined) return;
 
         let target: AstNode | undefined;
+        let inBrowser = false;
         if (isLocationHeaderCall(propName, callee.object, args)) {
           target = args[1];
         } else if (propName === "redirect") {
           target = getRedirectUrlArg(callee.object, args);
         } else if (LOCATION_METHODS.has(propName) && isLocationObject(callee.object)) {
           target = args[0];
+          inBrowser = true;
         }
 
-        if (target !== undefined && !isSafeRedirectTarget(target, allowBuilders, context)) {
+        if (target !== undefined && !isSafeRedirectTarget(target, allowBuilders, context, inBrowser)) {
           context.report({ node: target, messageId: "unsafeRedirect" });
         }
       },
@@ -301,7 +302,7 @@ export const safeRedirect: RuleModule = {
         if (node.operator !== "=") return;
         if (!isLocationHrefTarget(node.left)) return;
         const rhs = node.right;
-        if (rhs !== null && rhs !== undefined && !isSafeRedirectTarget(rhs, allowBuilders, context)) {
+        if (rhs !== null && rhs !== undefined && !isSafeRedirectTarget(rhs, allowBuilders, context, true)) {
           context.report({ node: rhs, messageId: "unsafeRedirect" });
         }
       },

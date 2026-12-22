@@ -54,12 +54,15 @@ function add(places: Places, rule: string, place: string): void {
 
 async function runTypeScript(repos: readonly TypeScriptRepo[]): Promise<Places> {
   const places: Places = new Map(Object.keys(plugin.rules).map((rule) => [rule, new Set()]));
-  for (const { config, ...repo } of repos) {
-    const dir = await checkout(repo);
-    await checkFiles(repo, dir, ["."], TYPESCRIPT_FILES);
-    for (const { rule, file, line, column } of lintTypeScript(dir, config))
-      add(places, rule, `${repo.repo}/${file}:${String(line)}:${String(column)}`);
-  }
+  // Oxlint runs these rules on one thread, so the repositories go side by side.
+  await Promise.all(
+    repos.map(async ({ config, ...repo }) => {
+      const dir = await checkout(repo);
+      await checkFiles(repo, dir, ["."], TYPESCRIPT_FILES);
+      for (const { rule, file, line, column } of await lintTypeScript(dir, config))
+        add(places, rule, `${repo.repo}/${file}:${String(line)}:${String(column)}`);
+    }),
+  );
   return places;
 }
 
@@ -73,6 +76,7 @@ function isPlatformFile(file: string): boolean {
 
 async function runGo(repos: readonly GoRepo[]): Promise<Places> {
   const places: Places = new Map((await buildGo()).map((name) => [name, new Set()]));
+  // One at a time: the analyzers use every core, and up to 9 GB on the largest repository.
   for (const { role, modules, ...repo } of repos) {
     const dir = await checkout(repo);
     await checkFiles(repo, dir, modules, [".go"]);
@@ -109,9 +113,14 @@ async function main(args: readonly string[]): Promise<void> {
   const record = new Map<Kit, Map<string, Reports>>(KITS.map((kit) => [kit, readKit(kit)]));
   let changed = false;
   let missed = 0;
-  for (const kit of kits) {
+  const runs = await Promise.all(
+    kits.map(async (kit) => ({
+      kit,
+      places: kit === "go" ? await runGo(REPOS.go) : await runTypeScript(REPOS.typescript),
+    })),
+  );
+  for (const { kit, places } of runs) {
     const before = record.get(kit) ?? new Map<string, Reports>();
-    const places = kit === "go" ? await runGo(REPOS.go) : await runTypeScript(REPOS.typescript);
     const after = new Map<string, Reports>();
     for (const [rule, found] of [...places].toSorted(([a], [b]) => (a < b ? -1 : 1))) {
       const old = before.get(rule);

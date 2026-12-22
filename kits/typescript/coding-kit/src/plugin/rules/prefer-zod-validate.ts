@@ -10,7 +10,6 @@ import {
 // `astro/zod` re-exports `zod/v4`.
 const ZOD_CLASSIC_MODULES = new Set(["zod", "zod/v4", "astro/zod"]);
 const ZOD_MINI_MODULES = new Set(["zod/mini", "zod/v4-mini"]);
-const LEGACY_STRING_FORMATS = new Set(["email", "uuid", "url", "cuid", "cuid2", "ulid", "ip", "ipv4", "ipv6", "cidr"]);
 
 function isSafeParseCall(
   node: AstNode,
@@ -43,7 +42,7 @@ export const preferZodValidate: RuleModule = {
     type: "suggestion",
     docs: {
       description:
-        "Prefer Zod 4.6 `.validate()` / `.validateAsync()` (or standalone `z.validate(schema, value)` / `z.validateAsync(schema, value)` for `zod/mini`) for boolean-only checks, modern Zod 4 top-level string formats and 2-arg `z.record(key, val)`, and optionally disallow `z.compile()` and `zod/compile` where code built from strings is refused or runs slowly (Cloudflare Workers, strict CSP, `bun compile`).",
+        "Prefer Zod 4.6 `.validate()` / `.validateAsync()` (or standalone `z.validate(schema, value)` / `z.validateAsync(schema, value)` for `zod/mini`) for boolean-only checks, and 2-arg `z.record(key, val)`, and optionally disallow `z.compile()` and `zod/compile` where code built from strings is refused or runs slowly (Cloudflare Workers, strict CSP, `bun compile`).",
     },
     messages: {
       useValidate:
@@ -52,8 +51,6 @@ export const preferZodValidate: RuleModule = {
         "Use `z.{{replacement}}(schema, value)` (Zod 4.6+ Mini) instead of `{{method}}(...).success` for boolean-only checks — Zod Mini schemas do not expose instance `.{{replacement}}()` methods.",
       legacyRecord:
         "Use two-argument `z.record(keySchema, valueSchema)` in Zod 4 instead of deprecated single-argument `z.record(valueSchema)`.",
-      legacyStringFormat: "Use top-level `z.{{format}}()` in Zod 4 instead of deprecated `z.string().{{format}}()`.",
-      legacyNativeEnum: "Use `z.enum(...)` in Zod 4 instead of deprecated `z.nativeEnum(...)`.",
       disallowCompile:
         "`z.compile()` and `zod/compile` build parsers with `new Function()`. Cloudflare Workers and a strict CSP refuse it, and zod then hands back the schema on its runtime parser, so the call buys nothing (with `strict: true` it throws `ZodCompileUnsupportedError`). A `bun compile` executable interprets the generated code instead of compiling it ahead of time. Use zod's default `.parse()` / `.validate()`, or parsers prebuilt by `coding-kit zod-prebuild`, which build no code at run time.",
     },
@@ -141,31 +138,12 @@ export const preferZodValidate: RuleModule = {
         const method = getMemberPropertyName(callee);
         if (method === undefined) return;
 
-        // `z.string().email()` / `.uuid()` / `.url()`
-        if (LEGACY_STRING_FORMATS.has(method)) {
-          const inner = unwrapExpression(callee.object);
-          if (inner?.type === "CallExpression") {
-            const innerCallee = unwrapExpression(inner.callee);
-            if (innerCallee?.type === "MemberExpression" && getMemberPropertyName(innerCallee) === "string") {
-              const rootName = getIdentifierName(unwrapExpression(innerCallee.object));
-              if (rootName !== undefined && zodRoots.has(rootName)) {
-                context.report({ node, messageId: "legacyStringFormat", data: { format: method } });
-                return;
-              }
-            }
-          }
-        }
-
         const directRoot = getIdentifierName(unwrapExpression(callee.object));
         if (directRoot === undefined || !zodRoots.has(directRoot)) return;
         const args = node.arguments ?? [];
 
         if (method === "record" && args.length === 1) {
           context.report({ node, messageId: "legacyRecord" });
-          return;
-        }
-        if (method === "nativeEnum") {
-          context.report({ node, messageId: "legacyNativeEnum" });
           return;
         }
         if (disallowCompile && method === "compile") {

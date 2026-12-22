@@ -1,4 +1,6 @@
 import {
+  FUNCTION_TYPES,
+  findVariable,
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
@@ -6,6 +8,7 @@ import {
   getPropertyName,
   getStringValue,
   hasSpreadElement,
+  isAsConstExpression,
   isAstNode,
   isUndefinedNode,
   unwrapExpression,
@@ -15,7 +18,8 @@ import {
 } from "../ast.ts";
 
 const TRY_METHODS = new Set(["try", "tryPromise"]);
-const CATCH_METHODS = new Set(["catch", "catchAll", "catchAllCause", "catchCause", "catchTag", "catchSome"]);
+// Not `catchTag` or `Effect.ignore`: a named failure, or the one operator for it, says that dropping it is meant.
+const CATCH_METHODS = new Set(["catch", "catchAll", "catchAllCause", "catchCause", "catchSome"]);
 const CALLBACK_EFFECT_METHODS = new Set([
   ...TRY_METHODS,
   "flatMap",
@@ -31,7 +35,6 @@ const CALLBACK_EFFECT_METHODS = new Set([
 const GENERATOR_OWNERS = new Set(["gen", "fn", "fnUntraced", "fnUntracedEager"]);
 const EFFECT_RUNNERS = /^run(?:Promise|Sync|Fork|Callback)(?:Exit)?(?:With)?$/;
 const RECOVERY_PIPE_METHOD = /^(?:catch|orElse|match|ignore|option|result|exit|eventually|retry|sandbox)/;
-const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 const BREAK_OWNERS = new Set([
   "SwitchStatement",
   "ForOfStatement",
@@ -40,7 +43,6 @@ const BREAK_OWNERS = new Set([
   "WhileStatement",
   "DoWhileStatement",
 ]);
-const TEST_RUNNERS = new Set(["vitest", "@effect/vitest", "bun:test", "node:test", "@playwright/test"]);
 const VITEST_CALLERS = new Set(["it", "test", "beforeAll", "beforeEach", "afterAll", "afterEach"]);
 const BUILTIN_ERRORS = new Set(["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "AggregateError"]);
 
@@ -64,10 +66,13 @@ const REJECTING_CALLS = new Set([
 
 const DB_REJECTING_CALLS = new Set(["select", "selectDistinct", "insert", "update", "delete", "transaction"]);
 const DB_RECEIVER_PATTERN = /^(?:db|tx|trx|conn|database|drizzle|d1|r2|kv|bucket)$|(?:Db|Tx|Database|Bucket|Kv)$/;
+const READ_METHODS = new Set(["select", "selectDistinct", "findFirst", "findMany", "query", "execute", "get", "post"]);
+const REMOTE_OWNER = /^(?:db|tx|trx|sql|database|http|client|query)$|(?:Db|Tx|Database|HttpClient|Api)$/;
 const CONCURRENCY_METHODS = new Set(["all", "forEach", "allSuccesses", "filter", "partition", "validate"]);
 const FAIL_METHODS = new Set(["fail", "failSync", "failCause", "die"]);
-const IGNORE_METHODS = new Set(["ignore", "ignoreCause"]);
 const PROMISE_CONCURRENCY_METHODS = new Set(["all", "allSettled", "race"]);
+/** What gives an untyped failure a type, or ends it, in the same pipe. */
+const TYPES_FAILURE = /^(?:mapError|orDie|die|refine|unrefine|timeoutFail)/;
 const ERROR_OBSERVING_PIPE_METHOD = /^(?:tapError|tapCause|tapDefect|onError|logError|catch)/;
 
 function isStringOrTemplateNode(node: AstNode | null | undefined): boolean {
@@ -183,15 +188,6 @@ function enclosingEffectGenerator(node: AstNode, effectNames: ReadonlySet<string
   return undefined;
 }
 
-function hasAnyEnclosingEffectGenerator(node: AstNode, effectNames: ReadonlySet<string>): boolean {
-  for (let cur = node.parent; cur !== null && cur !== undefined; cur = cur.parent) {
-    if (cur.type === "FunctionExpression" && isEffectGeneratorFunction(cur, effectNames)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function isInsideEffectCallback(node: AstNode, effectNames: ReadonlySet<string>): boolean {
   for (let cur = node.parent; cur !== null && cur !== undefined; cur = cur.parent) {
     if (
@@ -203,6 +199,8 @@ function isInsideEffectCallback(node: AstNode, effectNames: ReadonlySet<string>)
       const call = cur.parent?.type === "Property" ? cur.parent.parent?.parent : cur.parent;
       if (call?.type !== "CallExpression") return false;
       const method = getEffectMethod(call, effectNames);
+      // `Effect.try` turns a throw into its failure; only a throw in its `catch` mapper is lost.
+      if (method !== undefined && TRY_METHODS.has(method)) return getPropertyName(cur.parent?.key) === "catch";
       return method !== undefined && CALLBACK_EFFECT_METHODS.has(method);
     }
   }
@@ -237,14 +235,6 @@ function stopsEarly(loop: AstNode, effectNames: ReadonlySet<string>): boolean {
   return stops;
 }
 
-/** `Console.log(...)` or `Effect.logInfo(...)`: printing a list is not a query per item. */
-function isLogCall(node: AstNode | null | undefined): boolean {
-  const callee = unwrapExpression(unwrapExpression(node)?.callee);
-  if (callee?.type !== "MemberExpression") return false;
-  const owner = getIdentifierName(unwrapExpression(callee.object));
-  return owner === "Console" || (owner === "Effect" && getMemberPropertyName(callee)?.startsWith("log") === true);
-}
-
 /**
  * True when `node` runs once per item of a list. A `while`, `do` or `for (;;)` loop (queue worker, polling, paging)
  * has no list, and each round depends on the one before.
@@ -265,6 +255,8 @@ function runsOncePerItem(node: AstNode, effectNames: ReadonlySet<string>): boole
 function getUntypedFailureKind(node: AstNode | null | undefined, rawParamName?: string): string | undefined {
   const target = unwrapExpression(node);
   if (target === undefined) return undefined;
+  // `"Ended" as const` keeps its own type, and a caller can match on it.
+  if (isAsConstExpression(node)) return undefined;
   if (target.type === "Literal" || target.type === "TemplateLiteral") return "a raw literal";
   if (rawParamName !== undefined && getIdentifierName(target) === rawParamName) {
     return `the raw caught parameter \`${rawParamName}\``;
@@ -355,6 +347,33 @@ function findRejectingCallInCallback(fn: AstNode | undefined): string | undefine
   return state.hit;
 }
 
+/** Whether a later step of the same pipe handles the failure of `node`, or gives it a type. */
+function isHandledInPipe(node: AstNode, effectNames: ReadonlySet<string>): boolean {
+  const pipe = node.parent;
+  const call = pipe?.type === "MemberExpression" && getMemberPropertyName(pipe) === "pipe" ? pipe.parent : undefined;
+  return (call?.arguments ?? []).some((step) => {
+    const callee = unwrapExpression(step.type === "CallExpression" ? step.callee : step);
+    const method = callee?.type === "MemberExpression" ? (getMemberPropertyName(callee) ?? "") : "";
+    const isEffect = effectNames.has(getIdentifierName(unwrapExpression(callee?.object)) ?? "");
+    return isEffect && (RECOVERY_PIPE_METHOD.test(method) || TYPES_FAILURE.test(method));
+  });
+}
+
+/** Whether the code reads a database or sends a request, which a loop over a list repeats per item. */
+function readsRemote(node: AstNode | null | undefined): boolean {
+  let reads = false;
+  walkAst(node, (child) => {
+    const callee = child.type === "CallExpression" ? unwrapExpression(child.callee) : undefined;
+    const method = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
+    if (method === "inArray") return false;
+    const owner = callee?.type === "MemberExpression" ? unwrapExpression(callee.object) : undefined;
+    const name = owner?.type === "MemberExpression" ? getMemberPropertyName(owner) : getIdentifierName(owner);
+    reads ||= method === "fetch" || (READ_METHODS.has(method ?? "") && REMOTE_OWNER.test(name ?? ""));
+    return !reads;
+  });
+  return reads;
+}
+
 /** `[a, b]` or `{ a, b }` written out, so its length is the bound. */
 function isFixedList(node: AstNode | undefined): boolean {
   const target = unwrapExpression(node);
@@ -362,9 +381,9 @@ function isFixedList(node: AstNode | undefined): boolean {
   return items !== undefined && items.every((item) => item !== null && item.type !== "SpreadElement");
 }
 
-/** `Effect.ignore(...)` with no `{ log: true }` or level, which would still send the error to the log. */
+/** `Effect.ignoreCause` with no `{ log: true }` or level: it hides bugs (defects), where `Effect.ignore` does not. */
 function swallowsError(method: string, args: readonly AstNode[]): boolean {
-  if (!IGNORE_METHODS.has(method)) return false;
+  if (method !== "ignoreCause") return false;
   return !args.some((arg) => {
     const target = unwrapExpression(arg);
     const log = target?.type === "ObjectExpression" ? getObjectProperty(target, "log")?.value : undefined;
@@ -438,10 +457,11 @@ function inspectTryCall(
   node: AstNode,
   method: string,
   firstArg: AstNode | undefined,
+  effectNames: ReadonlySet<string>,
   report: (target: AstNode, messageId: string, data: Record<string, string>) => void,
 ): void {
   const first = unwrapExpression(firstArg);
-  if (first === undefined) return;
+  if (first === undefined || isHandledInPipe(node, effectNames)) return;
   if (first.type === "ArrowFunctionExpression" || first.type === "FunctionExpression") {
     report(node, "missingCatchMapper", { method });
     return;
@@ -469,29 +489,18 @@ function inspectCatchCall(
   effectNames: ReadonlySet<string>,
   report: (target: AstNode, messageId: string, data: Record<string, string>) => void,
 ): boolean {
-  if (method === "catchTags") {
-    const handlersObj = unwrapExpression(args[args.length - 1]);
-    if (handlersObj?.type === "ObjectExpression") {
-      for (const prop of handlersObj.properties ?? []) {
-        if (
-          prop.type === "Property" &&
-          isAstNode(prop.value) &&
-          isSilentSwallowHandler(prop.value, effectNames, true)
-        ) {
-          report(prop, "swallowedError", { method: "catchTags" });
-        }
-      }
-    }
-    return true;
-  }
   if (CATCH_METHODS.has(method) && args.length > 0) {
     const handler = args[args.length - 1];
-    if (isSilentSwallowHandler(handler, effectNames, method === "catchTag")) {
+    if (isSilentSwallowHandler(handler, effectNames)) {
       report(node, "swallowedError", { method });
     }
     return true;
   }
   return false;
+}
+
+function isInsideEffect(node: AstNode, effectNames: ReadonlySet<string>): boolean {
+  return enclosingEffectGenerator(node, effectNames) !== undefined || isInsideEffectCallback(node, effectNames);
 }
 
 export const effectErrorChannel: RuleModule = {
@@ -505,7 +514,7 @@ export const effectErrorChannel: RuleModule = {
       missingCatchMapper:
         "Effect.{{method}}() without a 'catch' mapper yields an untyped UnknownException; pass { try: () => ..., catch: (cause) => new TaggedError({ cause }) }.",
       swallowedError:
-        "Effect.{{method}}() silently discards errors with Effect.void; log the error, map it to a typed error, or return an explicit recovery value.",
+        "Effect.{{method}}() drops every failure here and says nothing; log it, map it to a typed error, return a recovery value, or write `Effect.ignore` when any failure may be dropped.",
       dieString:
         "Effect.die() with a raw string loses the stack trace; pass `new Error(...)` or a typed error instance instead.",
       untypedFail:
@@ -542,14 +551,20 @@ export const effectErrorChannel: RuleModule = {
   },
   create(context) {
     let importsEffect = false;
-    let importsTestRunner = false;
     const effectNames = new Set<string>(["Effect"]);
 
     const checkErrorClass = (node: AstNode): void => {
       if (!importsEffect) return;
       const superClass = (node as AstNode & { readonly superClass?: AstNode | null }).superClass;
       const baseName = getIdentifierName(unwrapExpression(superClass));
-      if (baseName !== undefined && BUILTIN_ERRORS.has(baseName)) {
+      const name = node.type === "ClassExpression" ? node.parent?.id : node.id;
+      if (baseName === undefined || !BUILTIN_ERRORS.has(baseName) || !isAstNode(name)) return;
+      const uses = findVariable(name, context)?.references ?? [];
+      const isFailure = uses.some(({ identifier: { parent } }) => {
+        const outer = parent?.type === "NewExpression" ? parent.parent : undefined;
+        return outer?.type === "YieldExpression" || FAIL_METHODS.has(getEffectMethod(outer, effectNames) ?? "");
+      });
+      if (isFailure) {
         context.report({ node, messageId: "errorClass", data: { name: baseName } });
       }
     };
@@ -558,7 +573,6 @@ export const effectErrorChannel: RuleModule = {
       ImportDeclaration(node) {
         const source = getStringValue(node.source);
         if (source === undefined) return;
-        if (TEST_RUNNERS.has(source)) importsTestRunner = true;
         if (source === "effect" || (source.startsWith("effect/") && source !== "effect/Redacted")) {
           importsEffect = true;
         }
@@ -597,7 +611,7 @@ export const effectErrorChannel: RuleModule = {
           return;
         }
         const isEarlyReturn = node.parent?.type === "ReturnStatement";
-        if (!isEarlyReturn && !isLogCall(node.argument) && runsOncePerItem(node, effectNames)) {
+        if (!isEarlyReturn && readsRemote(node.argument) && runsOncePerItem(node, effectNames)) {
           context.report({ node, messageId: "yieldInLoop" });
         }
         if (node.parent?.type === "ExpressionStatement") {
@@ -660,30 +674,28 @@ export const effectErrorChannel: RuleModule = {
         }
       },
       CallExpression(node) {
-        if (importsEffect) {
-          const pMethod = getPromiseConcurrencyMethod(node);
-          // A test starts Effects with `runPromise`, so outside an Effect it can only join them as Promises.
-          if (
-            pMethod !== undefined &&
-            (!importsTestRunner ||
-              enclosingEffectGenerator(node, effectNames) !== undefined ||
-              isInsideEffectCallback(node, effectNames))
-          ) {
-            context.report({ node, messageId: "promiseConcurrencyInEffect", data: { method: pMethod } });
-            return;
-          }
+        // Code outside an Effect can only join Promises as Promises.
+        const joined = importsEffect ? getPromiseConcurrencyMethod(node) : undefined;
+        if (joined !== undefined && isInsideEffect(node, effectNames)) {
+          context.report({ node, messageId: "promiseConcurrencyInEffect", data: { method: joined } });
+          return;
         }
         const method = getEffectMethod(node, effectNames);
         if (method === undefined) return;
         const args = node.arguments ?? [];
 
-        if (EFFECT_RUNNERS.test(method) && hasAnyEnclosingEffectGenerator(node, effectNames)) {
+        // `Effect.runForkWith(yield* Effect.context())` is how a callback of another library gets a runner.
+        if (
+          EFFECT_RUNNERS.test(method) &&
+          !method.endsWith("With") &&
+          enclosingEffectGenerator(node, effectNames) !== undefined
+        ) {
           context.report({ node, messageId: "nestedRun", data: { method } });
           return;
         }
 
         if (TRY_METHODS.has(method)) {
-          inspectTryCall(node, method, args[0], (target, messageId, data) => {
+          inspectTryCall(node, method, args[0], effectNames, (target, messageId, data) => {
             context.report({ node: target, messageId, data });
           });
           return;
@@ -716,7 +728,7 @@ export const effectErrorChannel: RuleModule = {
           return;
         }
 
-        if (CONCURRENCY_METHODS.has(method)) {
+        if (CONCURRENCY_METHODS.has(method) && args.some((arg) => readsRemote(arg))) {
           const unbounded = hasUnboundedConcurrency(args);
           if (unbounded !== undefined) {
             context.report({ node: unbounded, messageId: "unboundedConcurrency", data: { method } });
@@ -749,10 +761,10 @@ export const effectErrorChannel: RuleModule = {
         if (!importsEffect) return;
         const objName = getIdentifierName(unwrapExpression(node.object));
         const method = getMemberPropertyName(node);
-        if (objName === undefined || !effectNames.has(objName) || method === undefined || !IGNORE_METHODS.has(method)) {
+        if (objName === undefined || !effectNames.has(objName) || method === undefined || method !== "ignoreCause") {
           return;
         }
-        // Only flag `Effect.ignore` passed as an uncalled pipe step when no prior step in the pipe observed errors.
+        // Only flag `Effect.ignoreCause` passed as an uncalled pipe step when no prior step in the pipe observed errors.
         const parent = node.parent;
         if (parent?.type !== "CallExpression" || parent.callee === node) return;
         const pipeCallee = unwrapExpression(parent.callee);

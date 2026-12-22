@@ -1,0 +1,119 @@
+import { RuleTester } from "oxlint/plugins-dev";
+import { describe, it } from "vitest";
+
+import type { RuleModule } from "../../src/plugin/ast.ts";
+import { originOf, type Origin } from "../../src/plugin/origin.ts";
+
+RuleTester.describe = describe;
+RuleTester.it = it;
+
+const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
+
+/** Reports where the argument of `see(value)` comes from. */
+const seeOrigin: RuleModule = {
+  meta: { type: "problem", docs: { description: "test" }, messages: { origin: "{{origin}}" }, schema: [] },
+  create: (context) => ({
+    CallExpression(node) {
+      if (node.callee?.type !== "Identifier" || node.callee.name !== "see") return;
+      context.report({ node, messageId: "origin", data: { origin: originOf(node.arguments?.[0], context) } });
+    },
+  }),
+};
+
+const CASES: Readonly<Record<Origin, readonly string[]>> = {
+  fixed: [
+    "see('name');",
+    "see(1 + 2);",
+    "see(String(limit - 1));",
+    "const page = 3; see(`page ${page}`);",
+    "see(rows.length);",
+    "see(new Date().toISOString());",
+    "see(crypto.randomUUID());",
+    // A pick between parts that the code wrote.
+    "see(isDesc ? 'DESC' : 'ASC');",
+    "const COLUMNS = { name: 'full_name', age: 'age' } as const; export const f = (key: string) => see(COLUMNS[key]);",
+    "for (const table of ['users', 'teams']) see(table);",
+    "const tables = ['users', 'teams'] as const; tables.forEach((table) => see(table));",
+    "see(['a', 'b'].map((part) => `(${part})`).join('|'));",
+    "const wrap = (part: string) => `(${part})`; see(['a', 'b'].map(wrap).join('|'));",
+    "see(ids.map(() => '?').join(', '));",
+    "see(ids.map((_, i) => `$${i + 1}`).join(', '));",
+    "see(Array.from(names, (name) => RegExp.escape(name)).join('|'));",
+    "const fold = (text: string) => ['a', 'b'].reduce((all, from) => `f(${all}, ${from})`, text); see(fold('name'));",
+    "const WORD = String.raw`\\w+`; see(String.raw`^${WORD}$`);",
+    "see(/a+/.source);",
+    // The type lets nothing else in.
+    "export const f = (limit: number) => see(limit);",
+    "type Order = 'asc' | 'desc'; export function f(order: Order) { see(order); }",
+    "interface Query { limit?: number } export function f(query: Query) { see(query.limit); }",
+    "export function f({ order = 'asc' }: { order?: 'asc' | 'desc' }) { see(order); }",
+    "export function f<Row>(key: keyof Row) { see(key); }",
+    // Escaped.
+    "export const f = (text: string) => see(RegExp.escape(text));",
+    "export const f = (text: string) => see(text.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'));",
+    "export const f = (text: string) => see(text.replace(/[.+?^${}()|[\\]\\\\]/g, (char) => '\\\\' + char));",
+    "export const f = (text: string) => see(text.replace(/[^a-z]/g, ''));",
+    "export const f = (text: string) => see(quoteIdent(text));",
+    "function order(isDesc: boolean) { if (isDesc) return 'DESC'; return 'ASC'; } see(order(true));",
+    "export function quoted(name: string) { return `\"${name}\"`; } see(quoted('users'));",
+    // Every caller is in the file.
+    "function read(table: string) { see(table); } read('users'); read('teams');",
+    "let sql = 'SELECT 1'; sql += ' LIMIT 1'; see(sql);",
+    "import { MAX_ROWS } from './limits'; see(MAX_ROWS);",
+    // A type and a function that name themselves.
+    "type Tree = 1 | Tree[]; export const f = (tree: Tree) => see('a');",
+    "const walk = (n: number): string => (n === 0 ? '' : `x${walk(n - 1)}`); see(walk(3));",
+  ],
+  unknown: [
+    "import { column } from './columns'; see(column);",
+    "import type { Table } from './tables'; export const f = (table: Table) => see(table);",
+    "see(process.env.PATTERN);",
+    "import { load } from './load'; const row = await load(); see(row.name);",
+    // A schema checked it.
+    "app.get('/', (c) => see(c.req.valid('query').sort));",
+  ],
+  text: [
+    "export const f = (sort: string) => see(sort);",
+    "export function f(sort: string | undefined) { see(sort ?? 'name'); }",
+    "export function f(names: string[]) { see(names.join('|')); }",
+    "export function f({ sort }: { sort: string }) { see(sort); }",
+    "export function f({ sort = 'name' }: { sort?: string }) { see(sort); }",
+    "interface Query { sort: string } export function f(query: Query) { see(`ORDER BY ${query.sort}`); }",
+    "type Query = { sort: string }; export const f = (query: Query) => { const { sort } = query; see(sort); };",
+    "export const f = (value: unknown) => see(`^${value}`);",
+    "export class Repo { list(sort: string) { see(sort.trim()); } }",
+    "function clean(name: string) { return name.trim(); } see(clean(input));",
+    "export const f = (names: string[]) => see(names.map((name) => { const part = `^${name}`; return part; }).join('|'));",
+    // One of the callers passes anything.
+    "function read(table: string) { see(table); } read('users'); export const f = (name: string) => read(name);",
+    "export const f = (name: string) => { const parts: string[] = []; parts.push(`name = '${name}'`); see(parts.join(' AND ')); };",
+    "export const f = (name: string) => { let sql = 'SELECT 1'; sql += name; see(sql); };",
+    "export const f = (name: string) => { const table: Record<string, string> = {}; table.name = name; see(table.name); };",
+    "export const f = (text: string) => see(text.replace('a', 'b'));",
+    "export const f = (text: string) => see(isRaw ? text : 'a');",
+    "export const f = (ID: string) => see(ID);",
+  ],
+  request: [
+    "function read(c: Context) { const sort = c.req.query('sort'); return { sort }; } export const f = (c: Context) => { const { sort } = read(c); see(sort); };",
+    "app.get('/', (c) => see(c.req.query('sort')));",
+    "app.get('/', (c) => { const { sort } = c.req.query(); see(`ORDER BY ${sort}`); });",
+    "app.post('/', async (c) => { const body = await c.req.json(); see(body.sort); });",
+    "export async function POST(request: Request) { const { sort } = await request.json(); see(sort); }",
+    "export function GET(request: Request) { see(new URL(request.url).searchParams.get('q')); }",
+    "app.get('/', (req, res) => see(req.params.id));",
+    "function read(sort: unknown) { see(sort); } app.get('/', (req, res) => read(req.query.sort));",
+    "export async function save(formData: FormData) { see(String(formData.get('name'))); }",
+    // Whoever wrote the link decides what the page's address holds.
+    "see(location.hash.slice(1));",
+    "see(window.location.search);",
+    "export function Settings() { const { hash } = useLocation(); see(hash.slice(1)); }",
+    "export default async function Page(props: Props) { const query = await props.searchParams; see(query?.viewer as string); }",
+  ],
+};
+
+tester.run("originOf", seeOrigin as unknown as Parameters<RuleTester["run"]>[1], {
+  valid: ["other(value);"],
+  invalid: Object.entries(CASES).flatMap(([origin, codes]) =>
+    codes.map((code) => ({ code, errors: [{ message: origin }] })),
+  ),
+});

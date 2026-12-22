@@ -12,6 +12,12 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
   - **`txscope`:** flags an outer handle that the callback passes to a function which doesn't get the transaction too. A place inside two transactions is reported once.
   - **`httpclienttimeout`:** a local client whose requests carry a context with a deadline passes, and so does an explicit `Timeout: 0`.
   - **`invisiblechar`:** the flags of England, Scotland and Wales pass, and so does a zero-width space between Thai, Lao, Khmer or Burmese letters, where it marks a line break.
+- **Four analyzers ask for proof before they report.** On [8 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md), the analyzers that were often wrong went from 4 to 1:
+  - **`boundedio`** reports request bodies and gzip streams. A response body passes: the program picked who answers.
+  - **`pgxrowsaffected`** passes an `UPDATE` by `id` inside a transaction or for a row already read, unless it moves the row on from one `status`. An update by version or by a one-time token is reported everywhere.
+  - **`secretequal`** counts `token` and `signature` only in a file that imports a server package, `crypto/hmac` or `crypto/subtle`, and passes a digest from a `Hash…` function. A token that says what it grants (`resetToken`) counts in every file, and so does `"Bearer "+token`.
+  - **`jsonv2omitempty`** passes a private struct that the package only decodes.
+- **A file that imports `testing` is a test file** for every analyzer, whatever its name, unless it calls `testing.Testing()`.
 
 ### Fixed
 - **`pgxrowsaffected`:** flags an `UPDATE` only when its `WHERE` picks one row: by its `id` or `uuid` (or `payment_id` of `payments`), by a version check (`account_id = $1 AND version = $2`), or by an unused token (`token = $1 AND used_at IS NULL`). An `UPDATE` by `id` alone passes when the function already read the row with that same `id`.

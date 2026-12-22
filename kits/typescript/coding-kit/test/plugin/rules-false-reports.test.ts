@@ -54,6 +54,12 @@ tester.run("no-pending-disabled (names, not text)", getRule("no-pending-disabled
     "const el = <button disabled={!isPending}>Cancel</button>;",
     "const el = <button disabled={isPendingApproval}>Edit</button>;",
     'const el = <button disabled={t("loading") === label}>Edit</button>;',
+    // It leaves, or starts something else.
+    "const el = <button onClick={onCancel} disabled={isPending}>Cancel</button>;",
+    "const el = <button disabled={isPending}>Copy</button>;",
+    "const el = <button onClick={() => setRows(rest)} disabled={isPending}>Remove</button>;",
+    "const el = <button onClick={() => { save.reset(); setConfirm(true); }} disabled={save.isPending}>Edit</button>;",
+    "const el = <button onClick={onAddSelf} disabled={isSubmitting || isListed}>Add me</button>;",
   ],
   invalid: [
     "query.isFetchingNextPage",
@@ -65,10 +71,15 @@ tester.run("no-pending-disabled (names, not text)", getRule("no-pending-disabled
     "deleting.has(id)",
     "busy[id]",
     "uploadPending",
-  ].map((expression) => ({
-    code: `const el = <button disabled={${expression}}>Go</button>;`,
-    errors: [{ messageId: "pendingDisabled" }],
-  })),
+  ]
+    .map((expression) => `<button type="submit" disabled={${expression}}>Go</button>`)
+    .concat(
+      "<button onClick={() => { setSaving(true); void save(); }} disabled={isSaving}>Save</button>",
+      "<button onClick={form.handleSubmit(save)} disabled={isSubmitting}>Save</button>",
+      "<button onClick={pay} disabled={isSubmitting || pay.isPending}>Pay</button>",
+      "<button onClick={() => setCursor(next)} disabled={list.isFetching}>Next page</button>",
+    )
+    .map((button) => ({ code: `const el = ${button};`, errors: [{ messageId: "pendingDisabled" }] })),
 });
 
 tester.run("hono-security-and-rpc (onError)", getRule("hono-security-and-rpc"), {
@@ -96,18 +107,16 @@ tester.run("hono-security-and-rpc (onError)", getRule("hono-security-and-rpc"), 
 
 tester.run("effect-error-channel (ignore and fixed lists)", getRule("effect-error-channel"), {
   valid: [
-    'import { Effect } from "effect"; export const prog = Effect.ignore(eff, { log: "Warn" });',
+    'import { Effect } from "effect"; export const prog = Effect.ignore(eff, { log: false });',
     'import { Effect } from "effect"; export const prog = eff.pipe(Effect.ignore({ log: true }));',
     'import { Effect } from "effect"; export const prog = Effect.ignoreCause(eff, { log: "Error" });',
     'import { Effect } from "effect"; export const prog = eff.pipe(Effect.tapCause(Effect.logError), Effect.ignoreCause);',
     'import { Effect } from "effect"; export const prog = Effect.all([loadUser, loadCart], { concurrency: "unbounded" });',
     'import { Effect } from "effect"; export const prog = Effect.all({ user: loadUser, cart: loadCart }, { concurrency: "unbounded" });',
+    // Work in memory has no server to flood.
+    'import { Effect } from "effect"; export const prog = Effect.all([first, ...rest], { concurrency: "unbounded" });',
   ],
   invalid: [
-    {
-      code: 'import { Effect } from "effect"; export const prog = Effect.ignore(eff, { log: false });',
-      errors: [{ messageId: "swallowedError", data: { method: "ignore" } }],
-    },
     {
       code: 'import { Effect } from "effect"; export const prog = Effect.ignoreCause(eff);',
       errors: [{ messageId: "swallowedError", data: { method: "ignoreCause" } }],
@@ -117,7 +126,7 @@ tester.run("effect-error-channel (ignore and fixed lists)", getRule("effect-erro
       errors: [{ messageId: "swallowedError", data: { method: "ignoreCause" } }],
     },
     {
-      code: 'import { Effect } from "effect"; export const prog = Effect.all([first, ...rest], { concurrency: "unbounded" });',
+      code: 'import { Effect } from "effect"; export const prog = Effect.forEach(ids, (id) => http.get(id), { concurrency: "unbounded" });',
       errors: [{ messageId: "unboundedConcurrency" }],
     },
   ],
@@ -129,27 +138,53 @@ tester.run("require-select-columns (subqueries and whole tables)", getRule("requ
     'import { eq } from "drizzle-orm"; const recent = db.$with("recent").as(db.select({ id: users.id }).from(users)); await db.with(recent).select().from(recent);',
     'import { eq } from "drizzle-orm"; await db.select().from(db.select({ id: users.id }).from(users).as("sq"));',
     "db.query.users.findMany({ columns: { id: true, password: false } });",
+    // The database reads only the columns that the query around it uses.
+    'import { eq } from "drizzle-orm"; const sq = db.select().from(users).as("sq"); export const rows = () => db.select().from(sq);',
   ],
   invalid: [
     {
-      code: 'import { eq } from "drizzle-orm"; const sq = db.select().from(users).as("sq"); await db.select().from(sq);',
-      errors: [{ messageId: "selectStar", data: { name: "select" } }],
-    },
-    {
       code: 'import { eq } from "drizzle-orm"; const sq = db.select({ id: a.id }).from(a).as("sq"); await db.select().from(sq).innerJoin(users, eq(users.id, sq.id));',
-      errors: [{ messageId: "selectStar", data: { name: "select" } }],
+      errors: [{ messageId: "noColumns", data: { name: "select" } }],
     },
-    {
-      code: 'import { eq } from "drizzle-orm"; await db.select({ u: users }).from(users);',
-      errors: [{ messageId: "columnsHidden", data: { name: "select" } }],
-    },
-    {
-      code: 'import { eq } from "drizzle-orm"; await db.select({ id: a.id, u: users }).from(a).leftJoin(users, eq(users.id, a.id));',
-      errors: [{ messageId: "columnsHidden", data: { name: "select" } }],
-    },
+    ...[
+      "db.select({ u: users }).from(users)",
+      "db.select({ id: a.id, u: users }).from(a).leftJoin(users, eq(users.id, a.id))",
+    ].map((query) => ({
+      code: `import { eq } from "drizzle-orm"; await ${query};`,
+      errors: [{ messageId: "noColumns", data: { name: "select" } }],
+    })),
     {
       code: "db.query.users.findMany({ columns: { password: false } });",
-      errors: [{ messageId: "columnsHidden", data: { name: "findMany" } }],
+      errors: [{ messageId: "noColumns", data: { name: "findMany" } }],
+    },
+  ],
+});
+
+// Whole rows cost little when the code reads most of them. They cost a lot when it reads two columns, and they leak when
+// they go out as the answer: next month's `password_hash` column goes with them.
+tester.run("require-select-columns (what the code reads)", getRule("require-select-columns"), {
+  valid: [
+    "async function f() { const [u] = await db.query.users.findMany(); return u; }",
+    "async function f() { const u = await db.query.users.findFirst(); return [u.a, u.b, u.c, u.d, u.e, u.f]; }",
+    "async function f() { const rows = await db.query.users.findMany(); save(rows); }",
+    "app.get('/', async (c) => c.json(await db.query.users.findMany({ columns: { id: true, name: true } })));",
+  ],
+  invalid: [
+    {
+      code: "async function f() { const u = await db.query.users.findFirst(); return `${u.first} ${u.last}`; }",
+      errors: [{ messageId: "fewColumns", data: { name: "findFirst", columns: "`first`, `last`" } }],
+    },
+    {
+      code: "async function f() { const rows = await db.query.users.findMany(); return rows.map((row) => row.id); }",
+      errors: [{ messageId: "fewColumns" }],
+    },
+    {
+      code: "async function f() { const u = await db.query.users.findFirst(); if (!u) throw new NotFound(); }",
+      errors: [{ messageId: "noColumns" }],
+    },
+    {
+      code: "app.get('/', async (c) => { const rows = await db.query.users.findMany(); return c.json(rows); });",
+      errors: [{ messageId: "answered" }],
     },
   ],
 });
@@ -200,12 +235,14 @@ tester.run("no-plain-secret-compare (command-line arguments)", getRule("no-plain
 });
 
 tester.run("no-module-state (tla-ts models)", getRule("no-module-state"), {
-  valid: [{ code: "let owner = 0; export const acquire = () => { owner += 1; };", filename: "formal/lock.tla.ts" }],
+  valid: [
+    { code: "let owner = 0; export const acquire = (userId) => { owner = userId; };", filename: "formal/lock.tla.ts" },
+  ],
   invalid: [
     {
-      code: "let owner = 0; export const acquire = () => { owner += 1; };",
+      code: "let owner = 0; export const acquire = (userId) => { owner = userId; };",
       filename: "src/lock.ts",
-      errors: [{ messageId: "topLevelLet" }],
+      errors: [{ messageId: "callData" }],
     },
   ],
 });
@@ -264,6 +301,8 @@ tester.run("no-plain-secret-compare (values that are no secret)", getRule("no-pl
     "if (current.token !== row.token) conflict();",
     "const token = {}; if (timers.get(id) === token) timers.delete(id);",
     "if (this.password !== this.confirmPassword) mismatch();",
+    // Another method decides where these came from.
+    "if (this.token === this.expected) allow();",
     "const PNG_SIGNATURE = Buffer.from([0x89, 0x50]); if (!head.equals(PNG_SIGNATURE)) refuse();",
     { code: "if (rotated.secret === before.secret) fail();", filename: "/repo/src/rotate.test.ts" },
     { code: "if (rotated === firstSecret) fail();", filename: "/repo/src/rotate.spec.ts" },
@@ -292,7 +331,6 @@ tester.run("no-plain-secret-compare (values that are no secret)", getRule("no-pl
       "req.query.token !== previousToken",
       // One object may hold what the caller sent and what it must equal.
       "input.signature === input.expectedSignature",
-      "this.token === this.expected",
       // Asked again before a dangerous step.
       "req.body.confirmPassword !== user.password",
       // A literal the caller must know.
@@ -305,7 +343,7 @@ tester.run("no-plain-secret-compare (values that are no secret)", getRule("no-pl
       "if (currentRequest.token !== storedSession.token) refuse();",
       "if (input.signature !== input.validSignature) refuse();",
       'const { token } = req.query; if (token !== "abc") refuse();',
-      'const isAdmin = (token) => token === "super-secret-admin-token";',
+      'const isAdmin = (token: string) => token === "super-secret-admin-token";',
       'const digest = toHex(await crypto.subtle.sign({ name: "HMAC", hash: "SHA-256" }, key, body)); if (digest !== header) refuse();',
       "const digest = hmacSha256(body, key); if (digest === header) allow();",
     ].map((code) => ({ code, errors: plainCompare })),
@@ -455,6 +493,8 @@ tester.run("no-unfailable-test (calls that are no test)", getRule("no-unfailable
     'it.mock.method(storage, "get", async () => body);',
     "test.use({ storage: async ({}, use) => { await use(state); } });",
     'test.describe("cart", () => { test("adds", () => { expect(add()).toBe(1); }); });',
+    // What it waits for can reject, and that fails the test.
+    'it.concurrent("runs", async () => { await compute(); });',
   ],
   invalid: [
     { code: 'test("runs", () => { compute(); });', errors: noAssertion },
@@ -462,19 +502,24 @@ tester.run("no-unfailable-test (calls that are no test)", getRule("no-unfailable
     // @effect/vitest's own ways to declare a test.
     { code: 'it.effect("runs", () => compute());', errors: noAssertion },
     { code: 'it.live("runs", () => compute());', errors: noAssertion },
-    { code: 'it.concurrent("runs", async () => { await compute(); });', errors: noAssertion },
+    { code: 'it.concurrent("runs", async () => { compute(); });', errors: noAssertion },
     { code: 'test.describe("cart", () => { test("adds", () => { add(); }); });', errors: noAssertion },
   ],
 });
 
 const leakyGlobal = [{ messageId: "leakyGlobal" }];
 tester.run("no-leaky-test-globals (other test runners)", getRule("no-leaky-test-globals"), {
-  valid: ["bun:test", "node:test", "@playwright/test", "@jest/globals"].map(
-    (runner) => `import { test } from "${runner}"; process.env.API_URL = "x"; globalThis.fetch = fake;`,
-  ),
+  valid: [
+    ...["bun:test", "node:test", "@playwright/test", "@jest/globals"].map(
+      (runner) => `import { test } from "${runner}"; process.env.API_URL = "x"; globalThis.fetch = fake;`,
+    ),
+    // A preload file, a fixture and a program that a test starts hold no test for the change to leak into.
+    'import os from "node:os"; if (/win/.test(os.platform())) delete process.env.SHELL; process.env.HOME = home;',
+  ],
   invalid: [
     { code: 'import { test } from "vitest"; process.env.API_URL = "x";', errors: leakyGlobal },
-    { code: 'import { load } from "./load"; process.env.API_URL = "x";', errors: leakyGlobal },
+    { code: 'import { load } from "./load"; test("a", () => { process.env.API_URL = "x"; });', errors: leakyGlobal },
+    { code: 'it.each(cases)("a", () => { globalThis.fetch = fake; });', errors: leakyGlobal },
     {
       code: 'import { test } from "vitest"; import { chromium } from "@playwright/test"; globalThis.fetch = fake;',
       errors: leakyGlobal,
@@ -524,27 +569,30 @@ tester.run("no-dynamic-member-write (numeric keys)", getRule("no-dynamic-member-
   valid: [
     "for (let i = 0; i < out.length; i++) out[i] = 0;",
     "for (let i = 0; i < data.length; i += 4) { data[i] = 1; data[i + 3] = 2; }",
-    "rows[y * width + x] = 1;",
+    "function dot(x: number, y: number) { rows[y * width + x] = 1; }",
     "parts[parts.length - 1] = last;",
     "function put(list: string[], at: number) { list[at] = value; }",
     "const at = 4; out[at] = 1;",
     "bins[Math.floor(x)] += 1;",
     "const next = list.map((item, index) => { copy[index] = item; return item; });",
-    // Ends in a digit, so it names no property that matters.
-    "rgb[at + 1] = 0;",
+    "function clear(at: number) { rgb[at + 1] = 0; }",
+    // A table loses its `__proto__` entry, and has no `innerHTML`.
+    "export const count = (kind: string) => { const kinds: Record<string, number> = {}; kinds[kind] = 1; return kinds; };",
+    // Its type names the few keys, or another file does.
+    'function put(at: "x" | "y") { el[at] = value; }',
+    "function put(at: Axis) { el[at] = value; }",
+    "roles.map((role, name) => { el[name] = role; });",
   ],
   invalid: [
-    { code: "el[a + b] = 1;", errors: dynamicWrite },
+    { code: "function put(a: string, b: string) { el[a + b] = 1; }", errors: dynamicWrite },
     { code: "function put(key: string) { el[key + key] = 1; }", errors: dynamicWrite },
-    { code: "roles.map((role, name) => { el[name] = role; });", errors: dynamicWrite },
-    { code: "let key = 0; key = name; el[key] = 1;", errors: dynamicWrite },
-    { code: "let i = 0; i += name; el[i] = 1;", errors: dynamicWrite },
+    { code: "function put(name: string) { let key = 0; key = name; el[key] = 1; }", errors: dynamicWrite },
+    { code: "function put(name: string) { let i = 0; i += name; el[i] = 1; }", errors: dynamicWrite },
     { code: "function put(at: string) { el[at] = value; }", errors: dynamicWrite },
     { code: "function put(at: number | string) { el[at] = value; }", errors: dynamicWrite },
-    { code: "function put(at: number) { at = name; el[at] = value; }", errors: dynamicWrite },
-    // A Map's `forEach` passes the key second.
-    { code: "props.forEach((value, key) => { el[key] = value; });", errors: dynamicWrite },
     { code: "for (const key in props) el[key] = props[key];", errors: dynamicWrite },
+    { code: "const key = c.req.query('key'); el[key] = 1;", errors: dynamicWrite },
+    { code: "const tags = {}; tags[c.req.query('key')] = 1;", errors: dynamicWrite },
   ],
 });
 
@@ -614,9 +662,21 @@ tester.run("structured-logs (what names and hides a secret)", getRule("structure
     // Neither is an incoming request.
     'logger.error({ url: error.request.url }, "upstream failed");',
     'logger.info({ url: c.url }, "chart");',
+    // A page has no server logger.
+    'import { useState } from "react"; const save = () => { try { store(); } catch (error) { console.error(error); } };',
+    '"use client"; console.warn("no storage");',
+    'document.title = title; console.error("no icon");',
+    // A command prints its answer to whoever ran it.
+    "const [name] = process.argv.slice(2); console.log(name);",
+    '#!/usr/bin/env node\nconsole.log("done");',
   ],
   invalid: [
     { code: 'logger.info({ userPassword }, "login");', errors: sensitiveField },
+    // `cache` is for a component that a server renders, and a forgotten `console.log` helps nobody.
+    { code: 'import { cache } from "react"; console.error(error);', errors: [{ messageId: "noConsole" }] },
+    { code: '"use client"; console.log(user);', errors: [{ messageId: "noConsole" }] },
+    // A document of the app's own, on a server.
+    { code: "const document = await load(id); console.error(document.title);", errors: [{ messageId: "noConsole" }] },
     { code: 'logger.info({ "x-api-key": key }, "login");', errors: sensitiveField },
     // Each of these gives the secret back.
     { code: 'logger.info({ token: Redacted.value(token) }, "login");', errors: sensitiveField },
@@ -644,10 +704,131 @@ tester.run("no-unfailable-test (a wait is no check)", getRule("no-unfailable-tes
   valid: [
     'test("opens", async ({ page }) => { await page.waitForURL("/home"); });',
     'test("drains", async () => { await waitUntil(() => queue.empty); });',
+    // Pins the public name that Effect's Schema made of the code.
+    'import { User } from "./user"; test("name", () => { expect(User.ast.annotations?.identifier).toBe("User"); });',
   ],
   invalid: [
-    { code: 'test("opens", async ({ page }) => { await page.waitForTimeout(500); });', errors: noAssertion },
     // Cloudflare's `ctx.waitUntil` keeps a Worker alive.
     { code: 'test("saves", () => { ctx.waitUntil(save()); });', errors: noAssertion },
+    {
+      code: 'import { User } from "./user"; test("name", () => { expect(User.name).toBe("User"); });',
+      errors: [{ messageId: "restated" }],
+    },
   ],
+});
+
+tester.run("no-raw-sql-sinks (false reports)", getRule("no-raw-sql-sinks"), {
+  valid: [
+    // The code picks the name, and SQL can't bind one.
+    "for (const table of ['users', 'teams']) await db.query(`SELECT count(*) FROM ${table}`);",
+    "export async function hold(table: 'account_notices' | 'billing_notices') { await db.execute(sql`SELECT 1 FROM ${sql.identifier(table)}`); }",
+    "const order = isDesc ? 'DESC' : 'ASC'; await db.query(`SELECT * FROM users ORDER BY name ${order}`);",
+    "const forget = (column: string) => sql`${sql.raw(column)} = NULL`; sql.join(['card_brand', 'card_last4'].map(forget));",
+    "await db.query(`SELECT * FROM users WHERE id IN (${ids.map(() => '?').join(', ')})`, ids);",
+    "import { statsTable } from './tables'; await db.query(`SELECT * FROM ${statsTable} WHERE id = $1`, [id]);",
+    // `SET` binds nothing, and a number carries no SQL.
+    "export const slow = (ms: number) => tx.execute(sql.raw(`SET LOCAL statement_timeout = '${ms}ms'`));",
+    // Prisma's own tags bind each value.
+    "await prisma.$executeRaw`DELETE FROM limits WHERE created_at < ${cutoff}`;",
+    "await tx.$queryRaw<Row[]>`SELECT id FROM envelopes WHERE id = ${id} FOR UPDATE`;",
+  ],
+  invalid: [
+    // A value belongs in a bind parameter, wherever it comes from.
+    ...[
+      "import { id } from './session'; await db.query(`SELECT * FROM users WHERE id = ${id}`);",
+      "import { row } from './row'; await db.query(`UPDATE users SET name = '${row.name}'`);",
+      "import { row } from './row'; await db.query(`SELECT * FROM users WHERE name LIKE '%${row.name}%'`);",
+      "import { row } from './row'; await db.query(`INSERT INTO users (id, name) VALUES (${row.id}, ${row.name})`);",
+      "import { ids } from './ids'; await db.query(`DELETE FROM users WHERE id IN (${ids})`);",
+      "import { size } from './page'; await db.query(`SELECT * FROM users LIMIT ${size}`);",
+      // A name that any text can get into.
+      "export const list = (sort: string) => db.query(`SELECT * FROM users ORDER BY ${sort}`);",
+      "export const list = ({ sort }: { sort: string }) => db.query(`SELECT * FROM users ORDER BY ${sort}`);",
+      "app.get('/', (c) => db.query(`SELECT * FROM users ORDER BY ${c.req.query('sort')}`));",
+      "export const drop = (table: string) => db.query(`DROP TABLE ${table}`);",
+      "await prisma.$queryRawUnsafe(`SELECT * FROM users WHERE id = ${id}`);",
+    ].map((code) => ({ code, errors: [{ messageId: "interpolatedSql" }] })),
+    {
+      code: "export const find = (name: string) => { const where: string[] = []; where.push(`name = '${name}'`); return db.query(`SELECT * FROM users WHERE ${where.join(' AND ')}`); };",
+      errors: [{ messageId: "interpolatedSql" }],
+    },
+    {
+      code: "app.get('/', (c) => db.execute(sql`SELECT * FROM users ORDER BY ${sql.raw(c.req.query('sort'))}`));",
+      errors: [{ messageId: "dynamicRawSql" }],
+    },
+    {
+      code: "export const byName = (name: string) => sql.raw(`name = '${name}'`);",
+      errors: [{ messageId: "dynamicRawSql" }],
+    },
+    {
+      code: "import { row } from './row'; const where = sql.raw(`name = '${row.name}'`);",
+      errors: [{ messageId: "dynamicRawSql" }],
+    },
+    {
+      code: "export const column = (name: string) => sql.identifier(name);",
+      errors: [{ messageId: "dynamicIdentifier" }],
+    },
+    {
+      code: "import { Pool } from 'pg'; import { id } from './session'; await pool.query({ text: `SELECT 1 FROM users WHERE id = ${id}` });",
+      errors: [{ messageId: "dynamicDriverQuery" }, { messageId: "interpolatedSql" }],
+    },
+  ],
+});
+
+tester.run("no-dynamic-regexp (false reports)", getRule("no-dynamic-regexp"), {
+  valid: [
+    "const WORD = String.raw`[a-z]+`; export const pair = new RegExp(String.raw`^${WORD}:${WORD}$`);",
+    "const code = (codes: string) => `(?<![\\w.])(?:${codes})`; const AUTH = new RegExp(code('5.7.26') + '|dmarc', 'i');",
+    "const ids = ['a', 'b'] as const; const group = `(${ids.join('|')})`; new RegExp(`^${group}(,${group})*$`);",
+    "export const cookie = (name: 'session' | 'theme') => new RegExp(`(?:^|; )${name}=`);",
+    "export const glob = (pattern: string) => new RegExp('^' + pattern.split('*').map((part) => part.replace(/[.+?^${}()|[\\]\\\\]/g, (char) => '\\\\' + char)).join('.*') + '$');",
+    "import { brand } from './brand'; const mention = new RegExp(`@${brand}`);",
+  ],
+  invalid: [
+    ...[
+      "export const search = (query: string, rows: string[]) => { const re = new RegExp(query, 'i'); return rows.filter((row) => re.test(row)); };",
+      "export const search = ({ query }: { query: string }) => new RegExp(`^${query}`);",
+      "app.get('/', (c) => new RegExp(c.req.query('q')));",
+      "app.post('/', async (c) => { const { pattern } = await c.req.json(); return new RegExp(pattern); });",
+      "interface Rule { pattern: string } export const matches = (rule: Rule) => new RegExp(rule.pattern);",
+    ].map((code) => ({ code, errors: [{ messageId: "dynamic" }] })),
+    {
+      code: "export const has = (text: string, query: string) => text.search(`${query}$`);",
+      errors: [{ messageId: "dynamicStringPattern" }],
+    },
+  ],
+});
+
+tester.run("safe-redirect (false reports)", getRule("safe-redirect"), {
+  valid: [
+    // The code picks the site.
+    "app.get('/docs', (c) => c.redirect('https://docs.example.com/start'));",
+    "import { env } from './env'; app.get('/', (c) => c.redirect(`${env.DASHBOARD_URL}/teams?error=${c.req.query('error')}`));",
+    "export async function GET(request: Request) { const { origin } = new URL(request.url); return NextResponse.redirect(`${origin}/verify`); }",
+    "export default { fetch(request: Request) { const url = new URL(request.url); url.protocol = 'https:'; return Response.redirect(url.toString(), 301); } };",
+    "const target = new URL('/admin', request.url); Response.redirect(target.href);",
+    "import { invoicesUrl } from './links'; window.location.assign(invoicesUrl('open'));",
+    "for (const path of ['/en', '/he']) response.headers.set('Location', path);",
+    // The app's own server picked the page that the browser opens next.
+    "import { load } from './api'; const { redirectUrl } = await load(); window.location.href = redirectUrl;",
+    "const data = await response.json(); window.location.assign(data.redirect_url);",
+    // The caller picks the page, and the report belongs where a request's text comes in.
+    "export const go = (url: string) => window.location.assign(url);",
+    "export const go = (host: string) => Response.redirect(new URL('/teams', host));",
+  ],
+  invalid: [
+    "app.get('/', (c) => c.redirect(c.req.query('to')));",
+    "app.get('/:provider', (c) => c.redirect(`/${c.req.param('provider')}/authorize`));",
+    "window.location.assign(new URLSearchParams(window.location.search).get('to'));",
+    "window.location.href = window.location.hash.slice(1);",
+    // Someone else stored it, and the page or the server only hands it on.
+    "import { load } from './api'; const { redirectUrl } = await load(); app.get('/', (c) => c.redirect(redirectUrl));",
+    "import { load } from './api'; const data = await load(); app.get('/', (c) => c.redirect(data.redirect_url));",
+    "import { load } from './api'; const meta = await load(); const target = meta.returnTo; Response.redirect(target);",
+    "import { useMeta } from './meta'; const meta = useMeta(); window.location.href = meta.redirectUrl;",
+    "app.get('/', (c) => c.redirect(new URL('/teams', c.req.query('host'))));",
+    "app.get('/', (c) => c.redirect(isLocal ? '/home' : c.req.query('to')));",
+    "app.get('/', (c) => c.redirect('//' + c.req.query('host')));",
+    "app.get('/', (c) => c.redirect(`https://${c.req.query('host')}/teams`));",
+  ].map((code) => ({ code, errors: [{ messageId: "unsafeRedirect" }] })),
 });

@@ -16,7 +16,8 @@ function getRule(name: string) {
   return rule as unknown as Parameters<RuleTester["run"]>[1];
 }
 
-// Without a hook, these validators answer a failed check with a 400 that carries the request back.
+// Without a hook, these validators answer a failed check with a 400 that carries the request back: the password that was
+// sent, or the `authorization` header.
 tester.run("hono-security-and-rpc", getRule("hono-security-and-rpc"), {
   valid: [
     // A hook decides the 400 body.
@@ -32,14 +33,16 @@ tester.run("hono-security-and-rpc", getRule("hono-security-and-rpc"), {
     'const sValidator = (t, s) => t; sValidator("json", schema);',
     // A spread may carry the hook.
     'import { arktypeValidator } from "@hono/arktype-validator"; arktypeValidator(...args);',
+    // The caller gets back what it sent, and none of it is a secret.
+    'import { sValidator } from "@hono/standard-validator"; app.post("/", sValidator("json", z.object({ title: z.string() })), handler);',
   ],
   invalid: [
     {
-      code: 'import { sValidator } from "@hono/standard-validator"; app.post("/", sValidator("json", schema), handler);',
+      code: 'import { sValidator } from "@hono/standard-validator"; const schema = z.object({ password: z.string() }); app.post("/", sValidator("json", schema), handler);',
       errors: [{ messageId: "validatorEchoesInput", data: { name: "sValidator" } }],
     },
     {
-      code: 'import { vValidator } from "@hono/valibot-validator"; app.post("/", vValidator("json", schema), handler);',
+      code: 'import { vValidator } from "@hono/valibot-validator"; app.post("/", vValidator("json", schema), (c) => signIn(c.req.valid("json").password));',
       errors: [{ messageId: "validatorEchoesInput", data: { name: "vValidator" } }],
     },
     {
@@ -49,7 +52,7 @@ tester.run("hono-security-and-rpc", getRule("hono-security-and-rpc"), {
     },
     {
       // hono-openapi's `validator` wraps `sValidator`.
-      code: 'import { validator } from "hono-openapi"; app.post("/", validator("json", schema), handler);',
+      code: 'import { validator } from "hono-openapi"; app.post("/", validator("json", z.object({ apiKey: z.string() })), handler);',
       errors: [{ messageId: "validatorEchoesInput", data: { name: "validator" } }],
     },
   ],
@@ -183,10 +186,12 @@ tester.run("no-module-state", getRule("no-module-state"), {
     },
     {
       // Neon over WebSocket on workerd: the 2nd request hangs on "Cannot perform I/O on behalf of a different request".
-      // Its `Pool` and `Client` are classes, so the module-scope instance check reports them.
       code: 'import { Pool, Client } from "@neondatabase/serverless";\nexport const pool = new Pool({ connectionString: process.env.DATABASE_URL });\nconst client = new Client(process.env.DATABASE_URL);',
       options: workers,
-      errors: [{ messageId: "mutableInstance" }, { messageId: "mutableInstance" }],
+      errors: [
+        { messageId: "socketClient", data: { name: "Pool" } },
+        { messageId: "socketClient", data: { name: "Client" } },
+      ],
     },
     {
       // The same with Drizzle's Neon client: the 2nd request fails at once.

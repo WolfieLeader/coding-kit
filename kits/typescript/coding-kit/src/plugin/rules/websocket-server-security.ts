@@ -1,4 +1,6 @@
 import {
+  enclosingFunction,
+  FUNCTION_TYPES,
   createBunTracker,
   createModuleImportTracker,
   getBlockStatements,
@@ -35,7 +37,6 @@ const HONO_WS_MODULES = new Set([
 const ORIGIN_NAME = /origin(?!al)/i;
 // `ws.ping()`, `answerPings`, or a helper such as the `heartbeat` of ws's README; not `mapping`.
 const HEARTBEAT_NAME = /(?:^p|P)ings?(?![a-z])|[hH]eartbeat|[kK]eep-?[aA]live/;
-const FUNCTION_TYPES = new Set(["ArrowFunctionExpression", "FunctionDeclaration", "FunctionExpression"]);
 const CLASS_TYPES = new Set(["ClassDeclaration", "ClassExpression"]);
 
 // The Durable Object handlers that hibernation wakes with the socket as their first argument.
@@ -130,7 +131,7 @@ function acceptsEveryone(verify: AstNode, context: RuleContext): boolean {
 
 /** True when `name` is the socket parameter of the `webSocketMessage`/`Close`/`Error` method around `node`. */
 function isHandlerSocket(node: AstNode, name: string): boolean {
-  const fn = enclosing(node, FUNCTION_TYPES);
+  const fn = enclosingFunction(node);
   const method = fn?.parent;
   if (method?.type !== "MethodDefinition" && method?.type !== "Property") return false;
   const key = getPropertyName(method.key, Boolean(method.computed));
@@ -141,7 +142,7 @@ function isHandlerSocket(node: AstNode, name: string): boolean {
 function isBunServerReceiver(receiver: AstNode | undefined, context: RuleContext, bun: ModuleImportTracker): boolean {
   if (receiver?.type !== "Identifier") return false;
   const name = getIdentifierName(receiver);
-  const fn = enclosing(receiver, FUNCTION_TYPES);
+  const fn = enclosingFunction(receiver);
   if (name !== undefined && getIdentifierName(fn?.params?.[1]) === name) return true;
   const value = resolveConstExpr(receiver, context);
   return value?.type === "CallExpression" && resolveBunApi(value.callee, bun, context) === "serve";

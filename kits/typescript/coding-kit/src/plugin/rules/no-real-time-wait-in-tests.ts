@@ -1,4 +1,6 @@
 import {
+  enclosingFunction,
+  FUNCTION_TYPES,
   createBunTracker,
   getBlockStatements,
   getIdentifierName,
@@ -8,6 +10,7 @@ import {
   getStringValue,
   isAstNode,
   isGlobalOrBareIdentifier,
+  isNullishOrEmpty,
   isShadowedIdentifier,
   resolveBunApi,
   resolveConstExpr,
@@ -17,7 +20,7 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
-import { endsOnChange, FUNCTION_TYPES, isExecutor, pausesPolling } from "../polling.ts";
+import { endsOnChange, isExecutor, pausesPolling } from "../polling.ts";
 
 const TIMERS = new Set(["setTimeout", "setInterval"]);
 const TIMER_MODULES = new Set(["node:timers", "timers", "node:timers/promises", "timers/promises"]);
@@ -42,9 +45,8 @@ const UNIT_TEST_MODULES = new Set(["vitest", "@jest/globals", "bun:test", "node:
 
 /** The function that runs a promise: `new Promise((resolve, reject) => …)`. */
 function enclosingExecutor(call: AstNode): AstNode | undefined {
-  let node = call.parent;
-  while (node != null && !FUNCTION_TYPES.has(node.type)) node = node.parent;
-  return node != null && isExecutor(node) ? node : undefined;
+  const fn = enclosingFunction(call);
+  return fn !== undefined && isExecutor(fn) ? fn : undefined;
 }
 
 /** `setTimeout(() => reject(new Error("too slow")), 5000)`: a limit on a wait, and not the wait. */
@@ -72,6 +74,34 @@ function isDeadline(call: AstNode): boolean {
   return !called.isDisjointFrom(stops) && called.isDisjointFrom(goesOn);
 }
 
+/** Matchers that say nothing happened, with the value that each compares with, if any. */
+const NOTHING_MATCHERS = new Set(["toBeFalsy", "toBeNull", "toBeUndefined"]);
+const COUNTING_MATCHERS = new Set(["toBe", "toEqual", "toHaveBeenCalledTimes", "toHaveLength", "toStrictEqual"]);
+
+function expectsNothing(statement: AstNode | undefined, context: RuleContext): boolean {
+  const raw = statement?.type === "ExpressionStatement" ? unwrapExpression(statement.expression) : undefined;
+  const call = raw?.type === "AwaitExpression" ? unwrapExpression(raw.argument) : raw;
+  const callee = call?.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
+  if (callee?.type !== "MemberExpression" || !/^expect\b/.test(context.sourceCode.getText(callee))) return false;
+  const matcher = getMemberPropertyName(callee) ?? "";
+  if (getMemberPropertyName(unwrapExpression(callee.object)) === "not" || NOTHING_MATCHERS.has(matcher)) return true;
+  const expected = unwrapExpression(call?.arguments?.[0]);
+  const isNothing =
+    isNullishOrEmpty(expected) ||
+    (expected?.type === "Literal" && (expected.value === 0 || expected.value === false)) ||
+    (expected?.type === "ArrayExpression" && expected.elements?.length === 0);
+  return COUNTING_MATCHERS.has(matcher) && isNothing;
+}
+
+/** `await sleep(20); expect(calls).toBe(0)`: no signal says that something never came, so the test has to wait a while. */
+function provesAbsence(call: AstNode, context: RuleContext): boolean {
+  let node = call.parent;
+  while (node != null && node.type !== "AwaitExpression" && node.type !== "YieldExpression") node = node.parent;
+  while (node != null && !/Statement$|Declaration$/.test(node.type)) node = node.parent;
+  const siblings = getBlockStatements(node?.parent);
+  return node != null && expectsNothing(siblings[siblings.indexOf(node) + 1], context);
+}
+
 /** `sleep(0)` waits for no time: it lets other work run first. */
 function isZeroDelay(delay: AstNode | undefined): boolean {
   const value = unwrapExpression(delay);
@@ -83,7 +113,12 @@ function isFixedWait(call: AstNode, context: RuleContext): boolean {
   // The global timer takes the function first, and a sleep only the time.
   const callback = unwrapExpression(call.arguments?.[0]);
   const takesFunction = callback !== undefined && (call.arguments?.length ?? 0) > 1 && callback.type !== "Literal";
-  return !isZeroDelay(call.arguments?.[takesFunction ? 1 : 0]) && !isDeadline(call) && !pausesPolling(call, context);
+  return (
+    !isZeroDelay(call.arguments?.[takesFunction ? 1 : 0]) &&
+    !isDeadline(call) &&
+    !provesAbsence(call, context) &&
+    !pausesPolling(call, context)
+  );
 }
 
 /** An interval samples or pokes something while a test runs. It is the wait when the test goes on at its first tick. */

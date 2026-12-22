@@ -55,6 +55,7 @@ function isRuleEnabledError(value: unknown): boolean {
 
 /** Prod-only rules that coding-kit itself lifts in its generated test-file override. */
 const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
+  "coding-kit/bounded-decompress",
   "coding-kit/require-fetch-deadline",
   "coding-kit/no-module-state",
   "coding-kit/structured-logs",
@@ -92,7 +93,38 @@ const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
   "coding-kit/no-public-env-secret",
   "coding-kit/no-dynamic-member-write",
   "coding-kit/no-raw-html-sinks",
+  "coding-kit/no-json-parse-cast",
+  "coding-kit/safe-redirect",
+  "coding-kit/effect-pipe",
+  "coding-kit/effect-error-channel",
 ]);
+
+/**
+ * Code that a person or CI runs by hand, examples included. Only at the root and in a package: `app/scripts/page.tsx` is a page, and
+ * Astro keeps browser code in `src/scripts`. `paths.scripts` names any other folder.
+ */
+export const SCRIPT_FILES: readonly string[] = [
+  "{script,scripts,bench,benchmarks,examples}/**",
+  ".github/scripts/**",
+  "{apps,packages,services}/*/{script,scripts,bench,benchmarks,examples}/**",
+];
+
+/**
+ * Rules about code that serves people: its logs, its state between requests, its limits. A script prints to a
+ * terminal, runs once and stops where someone sees it. The rules on secrets, SQL, shells and TLS stay on there.
+ */
+export const SCRIPT_LIFTED_RULES: readonly string[] = [
+  "coding-kit/env-only-in-config",
+  "coding-kit/fetch-body-consumed",
+  "coding-kit/no-cwd-relative-read",
+  "coding-kit/no-dynamic-regexp",
+  "coding-kit/no-json-parse-cast",
+  "coding-kit/no-module-state",
+  "coding-kit/no-type-predicates",
+  "coding-kit/no-unguarded-throwing-builtin",
+  "coding-kit/require-fetch-deadline",
+  "coding-kit/structured-logs",
+];
 
 export interface EffectiveConfigCheckOptions {
   /** Additional rule names (beyond `coding-kit/*`) that must remain enabled unless declared in exceptions. */
@@ -183,16 +215,16 @@ export function isCatchAllSourceGlob(glob: string): boolean {
 }
 
 // Explicit test-only globs: `*.test.*` files and `__tests__/**`, `tests/**` or `test/**` folders under any folders
-// (`src/**/*.spec.ts`), and `e2e/**` or `test-utils/**` under named or `*` folders (`services/api/e2e/**`).
+// (`src/**/*.spec.ts`), and `e2e/**`, `tear/**` (property tests) or `test-utils/**` under named or `*` folders (`services/api/e2e/**`).
 export const SAFE_TEST_FILE_GLOB_RE =
-  /^(?:(?:[^/*{}]+\/|\*\*?\/)*(?:\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:__tests__|tests?)\/\*\*)|(?:(?:[^/*{}]+|\*)\/)*(?:e2e|test-utils)\/\*\*)$/;
+  /^(?:(?:[^/*{}]+\/|\*\*?\/)*(?:\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:__tests__|tests?)\/\*\*)|(?:(?:[^/*{}]+|\*)\/)*(?:e2e|tear|test-utils)\/\*\*)$/;
 
 export function isSafeTestFileGlob(glob: string): boolean {
   if (glob.includes("..") || glob.startsWith("/") || isCatchAllSourceGlob(glob)) return false;
   return SAFE_TEST_FILE_GLOB_RE.test(glob);
 }
 
-/** Each package override's files, keyed as JSON, with the root import bans its own stack allows. */
+/** Each package override's files, keyed as JSON, with the root's import bans and rules that its own stack lifts. */
 function extractPackageLifts(kitSettings: Record<string, unknown>): Map<string, ReadonlySet<string>> {
   const lifts = new Map<string, ReadonlySet<string>>();
   const raw = kitSettings["packageLifts"];
@@ -371,6 +403,22 @@ function extractRestrictedImportPathNames(ruleValue: unknown): Set<string> {
   return names;
 }
 
+/** `allowLiterals` lets one text of a secret pass, so it needs a reason, and never holds for a whole source tree. */
+function checkAllowLiterals(where: string, value: unknown, hasReason: boolean, files: readonly string[]): string[] {
+  const rule = "coding-kit/no-plain-secret-compare";
+  if (!Array.isArray(value) || asStringArray(asRecord(value[1])?.["allowLiterals"]).length === 0) return [];
+  const violations: string[] = [];
+  if (files.some((glob) => isCatchAllSourceGlob(glob))) {
+    violations.push(`${where} weakens '${rule}' with \`allowLiterals\` over a catch-all source glob.`);
+  }
+  if (!hasReason) {
+    violations.push(
+      `${where} sets \`allowLiterals\` on '${rule}' without a declared override({ files, rules, reason }) exception.`,
+    );
+  }
+  return violations;
+}
+
 function checkEffectiveOverrides(
   overrides: readonly unknown[],
   exceptions: readonly CodingKitExceptionRecord[],
@@ -387,70 +435,54 @@ function checkEffectiveOverrides(
     const files = asStringArray(entry["files"]);
     const rules = asCanonicalRules(entry["rules"]);
     if (rules === undefined) continue;
+    const lifted = packageLifts.get(JSON.stringify(files));
+    const where = `overrides[${String(idx)}] (${files.join(", ")})`;
+    const hasException = (rule: string): boolean =>
+      exceptions.some((ex) => sameStringList(ex.files, files) && ex.rules.includes(rule));
 
     if (rootImportPaths.size > 0 && "eslint/no-restricted-imports" in rules) {
       const ovImportRule = rules["eslint/no-restricted-imports"];
       if (isRuleEnabledError(ovImportRule)) {
         const ovPaths = extractRestrictedImportPathNames(ovImportRule);
-        const lifted = packageLifts.get(JSON.stringify(files));
         const missingPaths = [...rootImportPaths].filter((p) => !ovPaths.has(p) && lifted?.has(p) !== true);
-        const hasMatchingException = exceptions.some(
-          (ex) => sameStringList(ex.files, files) && ex.rules.includes("eslint/no-restricted-imports"),
-        );
-        if (missingPaths.length > 0 && !hasMatchingException) {
+        if (missingPaths.length > 0 && !hasException("eslint/no-restricted-imports")) {
           violations.push(
-            `overrides[${String(idx)}] (${files.join(", ")}) replaces 'eslint/no-restricted-imports' without preserving ${String(missingPaths.length)} root restricted import path(s) (e.g. '${missingPaths[0] ?? ""}'). Use boundaries(), coreOnlyImports(), or domainPurity() for additive restrictions.`,
+            `${where} replaces 'eslint/no-restricted-imports' without preserving ${String(missingPaths.length)} root restricted import path(s) (e.g. '${missingPaths[0] ?? ""}'). Use boundaries(), coreOnlyImports(), or domainPurity() for additive restrictions.`,
           );
         }
       }
     }
 
     const isTestOverride = isExplicitTestGlobSet(files, allowedTestSets);
+    const isScriptOverride = sameStringList(files, SCRIPT_FILES);
     const hasCatchAllGlob = files.some((glob) => isCatchAllSourceGlob(glob));
 
     for (const [ruleName, value] of Object.entries(rules)) {
-      checkSecurityRuleOptions(`overrides[${String(idx)}] (${files.join(", ")})`, ruleName, value, violations, false);
-      if (
-        ruleName === "coding-kit/no-plain-secret-compare" &&
-        Array.isArray(value) &&
-        asStringArray(asRecord(value[1])?.["allowLiterals"]).length > 0
-      ) {
-        if (hasCatchAllGlob) {
-          violations.push(
-            `overrides[${String(idx)}] (${files.join(", ")}) weakens '${ruleName}' with \`allowLiterals\` over a catch-all source glob.`,
-          );
-        }
-        const hasReason = exceptions.some(
-          (ex) => sameStringList(ex.files, files) && ex.rules.includes("coding-kit/no-plain-secret-compare"),
-        );
-        if (!hasReason) {
-          violations.push(
-            `overrides[${String(idx)}] (${files.join(", ")}) sets \`allowLiterals\` on '${ruleName}' without a declared override({ files, rules, reason }) exception.`,
-          );
-        }
+      checkSecurityRuleOptions(where, ruleName, value, violations, false);
+      if (ruleName === "coding-kit/no-plain-secret-compare") {
+        violations.push(...checkAllowLiterals(where, value, hasException(ruleName), files));
       }
       if (!isRuleDisabledOrWarned(value)) continue;
       if (isTestOverride && BUILTIN_TEST_LIFTED_RULES.has(ruleName)) continue;
+      if (isScriptOverride && SCRIPT_LIFTED_RULES.includes(ruleName)) continue;
+      if (lifted?.has(ruleName) === true && !LOCKED_SET.has(ruleName)) continue;
 
       if (hasCatchAllGlob && (LOCKED_SET.has(ruleName) || ruleName.startsWith("coding-kit/"))) {
         violations.push(
-          `overrides[${String(idx)}] (${files.join(", ")}) weakens '${ruleName}' over a catch-all source glob; narrow the override to specific boundary files.`,
+          `${where} weakens '${ruleName}' over a catch-all source glob; narrow the override to specific boundary files.`,
         );
         continue;
       }
 
-      const hasMatchingException = exceptions.some(
-        (ex) => sameStringList(ex.files, files) && ex.rules.includes(ruleName),
-      );
-      if (hasMatchingException) continue;
+      if (hasException(ruleName)) continue;
 
       if (LOCKED_SET.has(ruleName)) {
         violations.push(
-          `overrides[${String(idx)}] (${files.join(", ")}) disables or downgrades locked rule '${ruleName}' without a declared override() reason.`,
+          `${where} disables or downgrades locked rule '${ruleName}' without a declared override() reason.`,
         );
       } else if (ruleName.startsWith("coding-kit/") || required.has(ruleName)) {
         violations.push(
-          `overrides[${String(idx)}] (${files.join(", ")}) weakens '${ruleName}' without a declared override({ files, rules, reason }) in settings["coding-kit"].exceptions.`,
+          `${where} weakens '${ruleName}' without a declared override({ files, rules, reason }) in settings["coding-kit"].exceptions.`,
         );
       }
     }

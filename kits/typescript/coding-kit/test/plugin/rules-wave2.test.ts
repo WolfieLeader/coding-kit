@@ -58,10 +58,13 @@ tsTester.run("no-weak-crypto", getRule("no-weak-crypto"), {
   valid: [
     'import { createHash, createCipheriv, randomBytes } from "node:crypto"; createHash("sha256"); createCipheriv("aes-256-gcm", key, randomBytes(12));',
     'await crypto.subtle.digest("SHA-256", data);',
+    // A cache key and an ETag need no strength.
+    'import { createHash } from "node:crypto"; const etag = createHash("md5").update(body).digest("hex");',
+    'const cacheKey = await crypto.subtle.digest("SHA-1", data);',
   ],
   invalid: [
     {
-      code: 'import { createHash } from "node:crypto"; createHash("md5");',
+      code: 'import { createHash } from "node:crypto"; const passwordHash = createHash("md5").update(password).digest("hex");',
       errors: [{ messageId: "weakHash" }],
     },
     {
@@ -73,7 +76,7 @@ tsTester.run("no-weak-crypto", getRule("no-weak-crypto"), {
       errors: [{ messageId: "staticIv" }],
     },
     {
-      code: 'await crypto.subtle.digest("SHA-1", data);',
+      code: 'const token = await crypto.subtle.digest("SHA-1", data);',
       errors: [{ messageId: "weakHash" }],
     },
   ],
@@ -215,6 +218,11 @@ tsTester.run("no-tanstack-query-void-query-fn", getRule("no-tanstack-query-void-
 tsTester.run("design-system-footguns", getRule("design-system-footguns"), {
   valid: [
     '<div className="transition-colors min-h-dvh overflow-x-clip" />;',
+    // More than one kind of property changes, so no single class covers it.
+    '<div className="transition-all hover:bg-muted hover:scale-105" />;',
+    // On a desktop `100vh` is the visible height.
+    '<aside className="hidden lg:block"><div className="h-screen" /></aside>;',
+    '<div className="min-h-screen overflow-x-hidden" />;',
     {
       code: '<div className="ms-4 text-start left-1/2 -translate-x-1/2" />;',
       options: [{ enforceLogical: true }],
@@ -222,12 +230,22 @@ tsTester.run("design-system-footguns", getRule("design-system-footguns"), {
   ],
   invalid: [
     {
-      code: '<div className="transition-all" />;',
+      code: '<div className="transition-all hover:bg-muted" />;',
+      errors: [{ messageId: "wideTransition" }],
+    },
+    {
+      code: '<div className={cn("h-screen", className)} />;',
       errors: [{ messageId: "footgunClass" }],
     },
     {
-      code: '<div className={cn("min-h-screen overflow-x-hidden")} />;',
-      errors: [{ messageId: "footgunClass" }, { messageId: "footgunClass" }],
+      // A project's own ban holds at every width.
+      code: '<div className="lg:overflow-x-hidden" />;',
+      options: [
+        {
+          extraBannedClasses: { "overflow-x-hidden": { why: "makes a scroll container", instead: "overflow-x-clip" } },
+        },
+      ],
+      errors: [{ messageId: "footgunClass" }],
     },
     {
       code: '<div className="ml-4 text-left z-50" />;',
@@ -466,6 +484,10 @@ tsTester.run("effect-error-channel wave-2 depth parity", getRule("effect-error-c
   valid: [
     'import { Effect } from "effect"; const p = Effect.gen(function* () { for (const x of yield* getItems()) { if (x.done) return yield* stop(); } });',
     'import { Effect } from "effect"; const p = Effect.gen(function* () { yield* Effect.fail(new MyErr()).pipe(Effect.catchAll(() => Effect.succeed(1))); });',
+    // No Effect here fails with it.
+    'import { Effect } from "effect"; export class Stopped extends Error {}',
+    // The callback may run after the generator is done, in code that knows no Effect.
+    'import { Effect } from "effect"; const p = Effect.gen(function* () { emitter.on("tick", () => Effect.runSync(tick)); });',
   ],
   invalid: [
     {
@@ -489,15 +511,15 @@ tsTester.run("effect-error-channel wave-2 depth parity", getRule("effect-error-c
       errors: [{ messageId: "onExitOnlyOnFailure" }],
     },
     {
-      code: 'import { Effect } from "effect"; const E = class extends Error {};',
+      code: 'import { Effect } from "effect"; const Boom = class extends Error {}; const p = Effect.fail(new Boom());',
       errors: [{ messageId: "errorClass" }],
     },
     {
-      code: 'import { Effect } from "effect"; const p = Effect.gen(function* () { return items.map(() => Effect.runSync(Effect.succeed(1))); });',
+      code: 'import { Effect } from "effect"; const p = Effect.gen(function* () { return Effect.runSync(Effect.succeed(1)); });',
       errors: [{ messageId: "nestedRun" }],
     },
     {
-      code: 'import { Effect } from "effect"; const p = Effect.gen(function* () { for (const a of xs) { for (const b of yield* load(a)) { console.log(b); } } });',
+      code: 'import { Effect } from "effect"; const p = Effect.gen(function* () { for (const a of xs) { for (const b of yield* http.get(a)) { console.log(b); } } });',
       errors: [{ messageId: "yieldInLoop" }],
     },
     {
@@ -663,7 +685,7 @@ tsTester.run("no-weak-crypto-regressions", getRule("no-weak-crypto"), {
   valid: [],
   invalid: [
     {
-      code: 'import crypto from "node:crypto"; crypto.hash("md5", data);',
+      code: 'import crypto from "node:crypto"; crypto.hash("md5", password);',
       errors: [{ messageId: "weakHash" }],
     },
     {
@@ -675,7 +697,7 @@ tsTester.run("no-weak-crypto-regressions", getRule("no-weak-crypto"), {
       errors: [{ messageId: "staticIv" }],
     },
     {
-      code: 'import { subtle } from "node:crypto"; await subtle.digest("SHA-1", data);',
+      code: 'import { subtle } from "node:crypto"; await subtle.digest("SHA-1", apiKey);',
       errors: [{ messageId: "weakHash" }],
     },
   ],

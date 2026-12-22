@@ -1,4 +1,5 @@
 import {
+  FUNCTION_TYPES,
   createModuleImportTracker,
   getBlockStatements,
   getIdentifierName,
@@ -16,7 +17,6 @@ import {
 
 // Facts below are checked against next@16.5.3 (`dist/` and `dist/docs/` in the package).
 
-const FUNCTION_TYPES = new Set(["ArrowFunctionExpression", "FunctionDeclaration", "FunctionExpression"]);
 // Every `"use cache"` kind (`dist/server/request/cookies.js:41-47` throws in each) except `private`, which
 // may read cookies, headers and searchParams (`dist/docs/app/api-reference/directives/use-cache-private.md:14`).
 const REQUEST_APIS = new Set(["cookies", "headers"]);

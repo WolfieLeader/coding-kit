@@ -1,8 +1,10 @@
 import {
+  enclosingFunction,
   getIdentifierName,
   findVariable,
   getMemberPropertyName,
   getObjectProperty,
+  getRootIdentifierName,
   getStringValue,
   isAstNode,
   isNullishOrEmpty,
@@ -13,67 +15,13 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { letsAnyTextIn, originOf } from "../origin.ts";
+import { namesSecret } from "../sensitive-names.ts";
 
 const EQUALITY_OPERATORS = new Set(["===", "!==", "==", "!="]);
 
-const SECRET_SINGLE_WORDS = new Set([
-  "secret",
-  "token",
-  "password",
-  "passwd",
-  "signature",
-  "hmac",
-  "authorization",
-  "bearer",
-]);
-
-const SECRET_COMPOUND_PAIRS: readonly (readonly [string, string])[] = [
-  ["api", "key"],
-  ["auth", "header"],
-  ["signing", "key"],
-  ["private", "key"],
-  ["access", "key"],
-];
-
-const EXCLUDED_SUFFIX_WORDS = new Set([
-  "tokens",
-  "secrets",
-  "passwords",
-  "signatures",
-  "keys",
-  "digests",
-  "count",
-  "length",
-  "len",
-  "size",
-  "limit",
-  "max",
-  "min",
-  "index",
-  "idx",
-  "type",
-  "kind",
-  "name",
-  "id",
-  "label",
-  "prefix",
-  "suffix",
-  "format",
-  "source",
-  "scope",
-  "status",
-  "state",
-  "path",
-  "ref",
-  "version",
-  "alg",
-  "algorithm",
-  "policy",
-  "field",
-  "ttl",
-  "expiry",
-  "expires",
-]);
+/** What a name ends in when it holds something to prove who sent a request, next to the names every rule calls secret. */
+const PROOFS = new Set(["accesskey", "authheader", "hmac", "signature"]);
 
 const NON_SECRET_TOKEN_QUALIFIERS = new Set([
   "page",
@@ -111,31 +59,7 @@ function isExplicitlyNonSecretToken(name: string): boolean {
 
 function isSecretLikeName(name: string): boolean {
   const words = splitWords(name);
-  if (words.length === 0) return false;
-
-  const last = words[words.length - 1];
-  if (last !== undefined && EXCLUDED_SUFFIX_WORDS.has(last)) return false;
-
-  const wordSet = new Set(words);
-  if (wordSet.has("token")) {
-    for (const word of words) {
-      if (NON_SECRET_TOKEN_QUALIFIERS.has(word)) return false;
-    }
-  }
-
-  for (const word of words) {
-    if (SECRET_SINGLE_WORDS.has(word)) return true;
-  }
-
-  for (let i = 0; i < words.length - 1; i += 1) {
-    const a = words[i];
-    const b = words[i + 1];
-    for (const [first, second] of SECRET_COMPOUND_PAIRS) {
-      if (a === first && b === second) return true;
-    }
-  }
-
-  return false;
+  return namesSecret(name) || PROOFS.has(words.at(-1) ?? "") || PROOFS.has(words.slice(-2).join(""));
 }
 
 /** The value that `Buffer.from(x)` or a `TextEncoder`'s `encode(x)` turns into bytes, so the secret's name shows. */
@@ -300,6 +224,7 @@ const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const CREDENTIAL_WORDS = new Set(["password", "passwd", "secret", "key", "authorization", "header", "bearer"]);
 /** Eight or more characters with a digit among the letters: nobody writes that for a lexer. */
 const KEY_SHAPED = /^(?=.*\d)(?=.*[a-z])[\w.+/=-]{8,}$/i;
+const PICKING_METHODS = new Set(["filter", "find", "findIndex", "findLast", "some"]);
 const PASSWORD_WORDS = new Set(["password", "passwd"]);
 const CONFIRMING_WORDS = new Set(["confirm", "confirmation", "repeat", "repeated", "again", "retype"]);
 const EXPECTING_WORDS = new Set(["expected", "stored", "actual", "computed", "valid", "correct", "configured"]);
@@ -316,6 +241,8 @@ const STORED_WORDS = new Set([
   "saved",
   "persisted",
 ]);
+/** Words of a value the program kept to see whether something changed: `cached.apiKey === apiKey`. */
+const KEPT_WORDS = new Set(["cache", "cached", "current", "last", "next", "prev", "previous", "shown", "state"]);
 /** Words of a value read from a request. */
 const REQUEST_WORDS = new Set(["req", "request", "headers", "query", "cookies", "body", "params"]);
 const ENUM_NAME = /^[A-Z]\w*(?:Type|Kind|Level|Status|State|Mode|Action|Enum)$/;
@@ -391,11 +318,45 @@ function originWords(node: AstNode | undefined, context: RuleContext): string[] 
   return [...wordsOf(target), ...(definition?.type === "VariableDeclarator" ? wordsOf(definition.init) : [])];
 }
 
+/** `recipient.token` in `recipients.find((recipient) => recipient.token === token)`: it picks a row already loaded. */
+function picksItem(node: AstNode | undefined): boolean {
+  const item = getRootIdentifierName(node);
+  const fn = enclosingFunction(node);
+  const callee = fn?.parent?.type === "CallExpression" ? unwrapExpression(fn.parent.callee) : undefined;
+  return (
+    node?.type === "MemberExpression" &&
+    item !== undefined &&
+    getIdentifierName(fn?.params?.[0]) === item &&
+    PICKING_METHODS.has(getMemberPropertyName(callee) ?? "")
+  );
+}
+
+/** Whether a value came with a request. One that a schema took in is still a guess: `const { token } = c.req.valid("json")`. */
+function isSent(node: AstNode | undefined, context: RuleContext): boolean {
+  return originOf(node, context) === "request" || hasWord(originWords(node, context), REQUEST_WORDS);
+}
+
+/** Whether the caller wrote this very value: read from the request, or by a schema, `c.req.valid("json").token`. */
+function isSentAsIs(node: AstNode | undefined, context: RuleContext): boolean {
+  if (originOf(node, context) === "request") return true;
+  let root = node;
+  while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
+  const init = root === undefined ? undefined : findVariable(root, context)?.defs?.[0]?.node?.init;
+  return /^\w+\.req\.valid\([^()]*\)$/.test(context.sourceCode.getText(isAstNode(init) ? init : root));
+}
+
 /** True when nobody guesses: one caller sent both operands, or both are stored. */
 function isNoGuess(leftNode: AstNode | undefined, rightNode: AstNode | undefined, context: RuleContext): boolean {
   const left = unwrapExpression(leftNode);
   const right = unwrapExpression(rightNode);
   const names = [...wordsOf(left), ...wordsOf(right)];
+  const owners = [left, right].flatMap((side) => (side?.type === "MemberExpression" ? wordsOf(side.object) : []));
+  const isSecretItself = hasWord(names, REQUEST_WORDS) || hasWord(names, PASSWORD_WORDS);
+  if (isSentAsIs(left, context) && isSentAsIs(right, context)) return true;
+  if (!isSent(left, context) && !isSent(right, context)) {
+    if (hasWord(owners, KEPT_WORDS) && !isSecretItself) return true;
+    if (picksItem(left) || picksItem(right)) return true;
+  }
   const confirms = hasWord(names, PASSWORD_WORDS) && hasWord(names, CONFIRMING_WORDS);
   if (left?.type !== "MemberExpression" || right?.type !== "MemberExpression") {
     return confirms && left?.type === "Identifier" && right?.type === "Identifier";
@@ -459,6 +420,8 @@ function comparedSecret(
   ) {
     return undefined;
   }
+  // Timing tells a secret only to someone who sends guesses. Two values of our own have no such someone.
+  if (!operands.some((node) => letsAnyTextIn(node, context) || isSent(node, context))) return undefined;
 
   const names: string[] = [];
   for (const node of operands) extractComparableNames(node, names, context, throughBytes);

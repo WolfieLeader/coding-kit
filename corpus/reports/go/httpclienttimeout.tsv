@@ -12,5 +12,3 @@ false	kenn-io/msgvault/internal/emailpush/pubsub.go:75:24	Replaced at line 104, 
 false	kenn-io/msgvault/internal/update/update.go:256:11	Fallback client only; callers set a context deadline
 false	kenn-io/msgvault/internal/vector/rerank/jev.go:78:64	Each ranking runs under its own context deadline
 false	kenn-io/roborev/internal/update/update.go:233:11	Fallback client only; callers set a context deadline
-false	livekit/livekit/test/integration_helpers.go:207:104	Test helper talking to a server in the same process
-false	livekit/livekit/test/integration_helpers.go:239:91	Test helper talking to a server in the same process

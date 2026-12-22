@@ -1,6 +1,5 @@
 -	anomalyco/browse/cli/test/allowlist-create-target.integration.test.ts:227:11
 -	anomalyco/browse/cli/test/allowlist-create-target.integration.test.ts:74:56
--	anomalyco/browse/cli/test/allowlist-popup.integration.test.ts:118:11
 -	anomalyco/browse/cli/test/allowlist-popup.integration.test.ts:123:11
 -	anomalyco/browse/cli/test/allowlist-popup.integration.test.ts:159:11
 false	anomalyco/browse/cli/test/auto-update.test.ts:431:13	proves no second spawn within 10 ms; absence has no signal
@@ -8,17 +7,13 @@ false	anomalyco/browse/cli/test/auto-update.test.ts:431:13	proves no second spaw
 -	anomalyco/browse/cli/test/capture-lifetime.test.ts:19:11
 -	anomalyco/browse/cli/test/capture-lifetime.test.ts:36:11
 -	anomalyco/browse/cli/test/emulation.test.ts:21:11
--	anomalyco/browse/cli/test/execute-guards.test.ts:332:11
+-	anomalyco/browse/cli/test/execute-realm-browser.ts:26:54
 -	anomalyco/browse/cli/test/extension-rpc.test.ts:45:5
--	anomalyco/browse/cli/test/fetch-intercept-release.integration.test.ts:129:11
 -	anomalyco/browse/cli/test/fetch-intercept-release.integration.test.ts:172:11
--	anomalyco/browse/cli/test/fetch-intercept-release.integration.test.ts:240:11
--	anomalyco/browse/cli/test/fetch-intercept-release.integration.test.ts:266:11
--	anomalyco/browse/cli/test/fetch-intercept-release.integration.test.ts:270:11
 -	anomalyco/browse/cli/test/fetch-intercept-release.integration.test.ts:301:11
--	anomalyco/browse/cli/test/fetch-intercept-release.integration.test.ts:319:11
--	anomalyco/browse/cli/test/fetch-intercept-release.integration.test.ts:442:11
-false	anomalyco/browse/cli/test/handoff.test.ts:70:11	no-settle check with a 5 ms pause; there is no event to wait for
+-	anomalyco/browse/cli/test/fixtures/legacy-shim.mjs:142:5
+-	anomalyco/browse/cli/test/fixtures/legacy-shim.mjs:148:5
+-	anomalyco/browse/cli/test/fixtures/setup-log-writer.ts:4:1
 -	anomalyco/browse/cli/test/legacy-runtime.test.ts:197:13
 -	anomalyco/browse/cli/test/mcp-exit.test.ts:218:13
 -	anomalyco/browse/cli/test/mcp-exit.test.ts:255:13
@@ -38,25 +33,28 @@ false	anomalyco/browse/cli/test/handoff.test.ts:70:11	no-settle check with a 5 m
 -	anomalyco/browse/cli/test/relay-browsers-and-settings.integration.test.ts:504:11
 -	anomalyco/browse/cli/test/relay-browsers-and-settings.integration.test.ts:67:13
 -	anomalyco/browse/cli/test/relay-connection-limits.test.ts:61:11
--	anomalyco/browse/cli/test/relay-missing-tab.integration.test.ts:84:11
+-	anomalyco/browse/cli/test/relay-harness.ts:170:9
+-	anomalyco/browse/cli/test/relay-harness.ts:214:9
+-	anomalyco/browse/cli/test/relay-harness.ts:73:11
 -	anomalyco/browse/cli/test/relay-restart-targets.integration.test.ts:342:11
 -	anomalyco/browse/cli/test/relay.integration.test.ts:192:11
 real	anomalyco/browse/cli/test/relay.integration.test.ts:205:11	fixed 100 ms before reading a close code that could be polled
 -	anomalyco/browse/cli/test/relay.integration.test.ts:214:11
 real	anomalyco/browse/cli/test/relay.integration.test.ts:225:11	fixed 100 ms before reading a close code that could be polled
--	anomalyco/browse/cli/test/relay.integration.test.ts:344:11
 -	anomalyco/browse/cli/test/relay.integration.test.ts:359:44
--	anomalyco/browse/cli/test/relay.integration.test.ts:426:11
 -	anomalyco/browse/cli/test/relay.integration.test.ts:533:13
 -	anomalyco/browse/cli/test/relay.integration.test.ts:665:11
 -	anomalyco/browse/cli/test/session-close-drain.test.ts:93:13
 -	anomalyco/browse/cli/test/session-manager.test.ts:231:11
 -	anomalyco/browse/cli/test/session-manager.test.ts:278:11
--	anomalyco/browse/cli/test/session-manager.test.ts:506:11
--	anomalyco/browse/cli/test/session-manager.test.ts:509:11
-real	anomalyco/browse/cli/test/session-manager.test.ts:607:11	sleeps 550 ms past a fake 500 ms check that the test could control
+dropped	anomalyco/browse/cli/test/session-manager.test.ts:607:11	sleeps 550 ms past a fake 500 ms check that the test could control. The wait is for a real process or screen, which the rule can't tell from a clock the test controls
 real	anomalyco/browse/cli/test/session-manager.test.ts:615:13	real 90 ms against a 50 ms limit; a controlled clock removes the race
 -	anomalyco/browse/cli/test/session-manager.test.ts:617:13
+-	anomalyco/browse/cli/test/snapshot-refs-browser.ts:165:13
+-	anomalyco/browse/cli/test/snapshot-refs-browser.ts:241:11
+-	anomalyco/browse/cli/test/snapshot-within-browser.ts:113:56
+-	anomalyco/browse/cli/test/support/browser-scene.ts:128:21
+-	anomalyco/browse/cli/test/support/browser-scene.ts:68:54
 -	anomalyco/browse/cli/test/windows-launch.test.ts:35:45
 -	anomalyco/browse/rust/crates/browse-script/tests/scripts/altsearch.js:11:11
 -	anomalyco/browse/rust/crates/browse-script/tests/scripts/altsearch.js:30:11
@@ -70,6 +68,11 @@ real	anomalyco/browse/cli/test/session-manager.test.ts:615:13	real 90 ms against
 real	anomalyco/browse/test/firefox-security.test.ts:338:11	50 ms retry timer runs in-process, so fake timers could step past it exactly
 -	anomalyco/browse/test/firefox-security.test.ts:344:11
 -	anomalyco/browse/test/helpers-scroll.test.ts:161:14
+-	anomalyco/browse/test/isolated/agent-relay-code-exchange.ts:212:11
+-	anomalyco/browse/test/isolated/agent-relay-grouping.ts:584:38
+-	anomalyco/browse/test/isolated/agent-relay-grouping.ts:758:31
+-	anomalyco/browse/test/isolated/agent-relay-grouping.ts:762:31
+-	anomalyco/browse/test/isolated/toolbar-queue.ts:305:38
 -	anomalyco/nightmail/api/api.acceptance.test.ts:11680:36
 -	anomalyco/nightmail/api/api.acceptance.test.ts:19051:66
 -	anomalyco/nightmail/api/api.acceptance.test.ts:22009:20
@@ -133,6 +136,12 @@ false	anomalyco/nightmail/api/api.acceptance.test.ts:71169:28	proves no late wak
 -	anomalyco/nightmail/api/api.acceptance.test.ts:71638:81
 -	anomalyco/nightmail/api/api.acceptance.test.ts:71639:71
 -	anomalyco/nightmail/api/api.acceptance.test.ts:71640:47
+-	anomalyco/nightmail/api/tear/admission/admission.host.ts:247:30
+-	anomalyco/nightmail/api/tear/admission/admission.host.ts:249:30
+-	anomalyco/nightmail/api/tear/delivery/delivery.host.ts:833:53
+-	anomalyco/nightmail/api/tear/dispatch/dispatch.host.ts:307:53
+-	anomalyco/nightmail/api/tear/dispatch/dispatch.host.ts:308:63
+-	anomalyco/nightmail/api/tear/safety/tenant-isolation.host.ts:58:45
 -	anomalyco/nightmail/support/test/support.test.ts:1231:28
 -	anomalyco/nightmail/support/test/support.test.ts:1244:28
 real	anomalyco/nightmail/support/test/support.test.ts:1253:28	fixed 3 s before checking the message was read; that call can be polled
@@ -158,19 +167,32 @@ real	anomalyco/nightmail/support/test/support.test.ts:1253:28	fixed 3 s before c
 -	anomalyco/opencode/packages/cli-rs/parity/app/scenarios.test.tsx:125:31
 -	anomalyco/opencode/packages/cli-rs/parity/app/scenarios.test.tsx:141:9
 -	anomalyco/opencode/packages/cli/src/ssh-askpass.test.ts:46:7
+-	anomalyco/opencode/packages/cli/test/acp/subprocess.ts:119:11
 -	anomalyco/opencode/packages/cli/test/run/noninteractive.test.ts:1085:11
 -	anomalyco/opencode/packages/cli/test/run/noninteractive.test.ts:290:40
 -	anomalyco/opencode/packages/cli/test/run/noninteractive.test.ts:880:9
 real	anomalyco/opencode/packages/cli/test/run/process.test.ts:161:13	guesses 50 ms before SIGTERM; the fake server could signal the wait request
 -	anomalyco/opencode/packages/cli/test/service-lifecycle.test.ts:206:9
+-	anomalyco/opencode/packages/client/test/fixture/service-timing.ts:24:11
+-	anomalyco/opencode/packages/client/test/fixture/service.ts:133:11
+-	anomalyco/opencode/packages/client/test/fixture/service.ts:40:52
+-	anomalyco/opencode/packages/client/test/fixture/service.ts:41:16
+-	anomalyco/opencode/packages/client/test/fixture/service.ts:69:42
 -	anomalyco/opencode/packages/client/test/service.test.ts:361:9
 false	anomalyco/opencode/packages/client/test/service.test.ts:402:9	proves no replacement process is spawned; absence has no signal
 -	anomalyco/opencode/packages/codemode/test/suspend.test.ts:395:11
 -	anomalyco/opencode/packages/core/test/codemode/execute-durable.test.ts:515:11
 real	anomalyco/opencode/packages/core/test/codemode/execute-durable.test.ts:742:11	guesses 10 ms for the second edit; its wait hook could signal
+-	anomalyco/opencode/packages/core/test/fixture/effect-flock-worker.ts:18:41
+-	anomalyco/opencode/packages/core/test/fixture/flock-worker.ts:19:5
+-	anomalyco/opencode/packages/core/test/fixture/held-stdio.cjs:35:3
+-	anomalyco/opencode/packages/core/test/fixture/shell-daemon.ts:119:35
+-	anomalyco/opencode/packages/core/test/fixture/tmpdir.ts:41:11
 -	anomalyco/opencode/packages/core/test/image-photon.test.ts:55:19
+-	anomalyco/opencode/packages/core/test/lib/clock.ts:6:62
+-	anomalyco/opencode/packages/core/test/lib/eventually.ts:15:35
+-	anomalyco/opencode/packages/core/test/lib/tool.ts:60:33
 -	anomalyco/opencode/packages/core/test/mcp/config.test.ts:226:37
--	anomalyco/opencode/packages/core/test/mcp/config.test.ts:297:35
 -	anomalyco/opencode/packages/core/test/mcp/events.test.ts:164:37
 -	anomalyco/opencode/packages/core/test/mcp/events.test.ts:341:43
 -	anomalyco/opencode/packages/core/test/mcp/list-changed.test.ts:60:37
@@ -180,18 +202,12 @@ real	anomalyco/opencode/packages/core/test/codemode/execute-durable.test.ts:742:
 false	anomalyco/opencode/packages/core/test/mcp/stdio.test.ts:204:35	polls until the child process is gone, with a deadline
 -	anomalyco/opencode/packages/core/test/plugin/module.test.ts:129:33
 -	anomalyco/opencode/packages/core/test/plugin/provider-azure.test.ts:250:37
--	anomalyco/opencode/packages/core/test/plugin/provider-azure.test.ts:419:35
 -	anomalyco/opencode/packages/core/test/plugin/provider-ollama.test.ts:161:39
--	anomalyco/opencode/packages/core/test/plugin/provider-ollama.test.ts:34:35
 -	anomalyco/opencode/packages/core/test/plugin/provider-opencode-watches.test.ts:109:15
--	anomalyco/opencode/packages/core/test/plugin/provider-opencode-watches.test.ts:318:37
-false	anomalyco/opencode/packages/core/test/plugin/provider-opencode-watches.test.ts:330:37	proves no watch opens; absence has no signal to wait for
 -	anomalyco/opencode/packages/core/test/plugin/provider-opencode-watches.test.ts:596:39
 -	anomalyco/opencode/packages/core/test/plugin/provider-opencode-watches.test.ts:854:37
 -	anomalyco/opencode/packages/core/test/plugin/provider-vllm.test.ts:229:39
--	anomalyco/opencode/packages/core/test/plugin/provider-vllm.test.ts:71:39
 -	anomalyco/opencode/packages/core/test/plugin/supervisor-reload.test.ts:115:33
--	anomalyco/opencode/packages/core/test/pty/ticket.test.ts:45:60
 -	anomalyco/opencode/packages/core/test/session-search-build.test.ts:208:60
 -	anomalyco/opencode/packages/core/test/session-search-build.test.ts:44:60
 -	anomalyco/opencode/packages/core/test/tool-html-markdown-budget.test.ts:30:17
@@ -211,22 +227,17 @@ false	anomalyco/opencode/packages/core/test/tool-shell.test.ts:2459:51	paces a l
 -	anomalyco/opencode/packages/tui/test/app-lifecycle.test.tsx:2537:9
 -	anomalyco/opencode/packages/tui/test/app-lifecycle.test.tsx:2632:9
 -	anomalyco/opencode/packages/tui/test/app-lifecycle.test.tsx:456:11
--	anomalyco/opencode/packages/tui/test/cli/tui/data.test.tsx:104:11
 -	anomalyco/opencode/packages/tui/test/cli/tui/diff-viewer.test.tsx:427:13
 -	anomalyco/opencode/packages/tui/test/cli/tui/toast.test.tsx:51:11
--	anomalyco/opencode/packages/tui/test/cli/tui/toast.test.tsx:55:11
 -	anomalyco/opencode/packages/tui/test/cli/tui/use-event.test.tsx:264:13
 -	anomalyco/opencode/packages/tui/test/component/dialog-shell-output.test.tsx:172:9
 -	anomalyco/opencode/packages/tui/test/component/dialog-shell-output.test.tsx:191:9
 -	anomalyco/opencode/packages/tui/test/component/migration-overlay.test.tsx:60:11
 -	anomalyco/opencode/packages/tui/test/component/migration-overlay.test.tsx:95:9
-real	anomalyco/opencode/packages/tui/test/component/session-tabs-marquee.test.tsx:94:11	waits 5 ms for hover to clear, though the cleared state can be polled
+dropped	anomalyco/opencode/packages/tui/test/component/session-tabs-marquee.test.tsx:94:11	waits 5 ms for hover to clear, though the cleared state can be polled. The wait is for a real process or screen, which the rule can't tell from a clock the test controls
 -	anomalyco/opencode/packages/tui/test/context/local-selection.test.tsx:200:11
--	anomalyco/opencode/packages/tui/test/context/session-tabs.test.tsx:684:11
--	anomalyco/opencode/packages/tui/test/context/session-tabs.test.tsx:731:11
 -	anomalyco/opencode/packages/tui/test/context/session-tabs.test.tsx:841:13
--	anomalyco/opencode/packages/tui/test/context/session-tabs.test.tsx:934:11
--	anomalyco/opencode/packages/tui/test/context/session-tabs.test.tsx:944:11
+-	anomalyco/opencode/packages/tui/test/fixture/plugin/setup-keymap/tui.tsx:23:7
 -	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1591:13
 -	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1604:11
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:1314:11

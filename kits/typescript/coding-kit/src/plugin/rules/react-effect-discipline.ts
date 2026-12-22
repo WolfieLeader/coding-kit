@@ -144,24 +144,17 @@ function findFetchOrResourceStart(
   return { fetchNode, started };
 }
 
-function isRefSyncOnlyEffect(callback: AstNode | undefined): boolean {
-  if (callback === undefined) return false;
-  const body = callback.body;
-  if (!isAstNode(body)) return false;
-
-  const isRefCurrentAssign = (exprNode: AstNode | null | undefined): boolean => {
-    const expr = unwrapExpression(exprNode);
-    if (expr?.type !== "AssignmentExpression" || expr.operator !== "=") return false;
-    const left = unwrapExpression(expr.left);
-    return left?.type === "MemberExpression" && getMemberPropertyName(left) === "current";
-  };
-
-  if (body.type !== "BlockStatement") {
-    return isRefCurrentAssign(body);
-  }
-  const stmts = getBlockStatements(body);
-  if (stmts.length === 0) return false;
-  return stmts.every((stmt) => stmt.type === "ExpressionStatement" && isRefCurrentAssign(stmt.expression));
+/**
+ * True when an effect with no dependency array starts something or sets state on every render. One that only measures,
+ * or keeps the newest callback in a ref, leaves the array out on purpose.
+ */
+function costsEveryRender(callback: AstNode, context: RuleContext): boolean {
+  const { fetchNode, started } = findFetchOrResourceStart(callback, context);
+  if (fetchNode !== undefined || (started !== undefined && RESOURCE_CONSTRUCTORS.has(started.name))) return true;
+  return getBlockStatements(isAstNode(callback.body) ? callback.body : undefined).some((statement) => {
+    const call = statement.type === "ExpressionStatement" ? unwrapExpression(statement.expression) : undefined;
+    return call?.type === "CallExpression" && /^set[A-Z]/.test(getIdentifierName(unwrapExpression(call.callee)) ?? "");
+  });
 }
 
 export const reactEffectDiscipline: RuleModule = {
@@ -173,7 +166,7 @@ export const reactEffectDiscipline: RuleModule = {
     },
     messages: {
       missingDeps:
-        "useEffect is missing a dependency array and will re-run on every render; pass an explicit dependency array (e.g., [] or [dep]).",
+        "This effect has no dependency array, so it runs after every render, and what it starts or sets runs again each time. Pass one, such as `[]` or `[dep]`.",
       fetchInEffect:
         "Do not fetch data inside useEffect; load data in a route loader or TanStack Query so caching, cancellation, and error states are handled consistently.",
       missingCleanup:
@@ -190,9 +183,9 @@ export const reactEffectDiscipline: RuleModule = {
 
         const callback = unwrapExpression(args[0]);
         if (args.length < 2 || isUndefinedNode(args[1])) {
-          // Updating `.current` on a ref after every commit intentionally omits the dependency array.
-          if (isRefSyncOnlyEffect(callback)) return;
-          context.report({ node, messageId: "missingDeps" });
+          if (callback !== undefined && costsEveryRender(callback, context)) {
+            context.report({ node, messageId: "missingDeps" });
+          }
           return;
         }
 
