@@ -16,7 +16,6 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `env-only-in-config` | 🔧 noisy | 69.3 | 1344 | 50 | 40% |  |
 | `no-type-predicates` | 🔧 noisy | 64.2 | 763 | 50 | 2% |  |
 | `no-unguarded-throwing-builtin` | 🔧 noisy | 48.7 | 603 | 50 | 6% |  |
-| `no-real-time-wait-in-tests` | 🔧 noisy | 38.6 | 724 | 50 | 38% |  |
 | `no-pending-disabled` | 🔧 noisy | 27.7 | 538 | 50 | 40% |  |
 | `require-select-columns` | 🔧 noisy | 25.5 | 412 | 50 | 28% |  |
 | `require-fetch-deadline` | 🔧 noisy | 23.8 | 364 | 50 | 24% |  |
@@ -26,12 +25,13 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `safe-redirect` | 🔧 noisy | 16.8 | 218 | 50 | 10% |  |
 | `prefer-zod-validate` | 🔧 noisy | 14.3 | 397 | 50 | 57% |  |
 | `no-dynamic-regexp` | 🔧 noisy | 14.3 | 166 | 50 | 0% |  |
+| `no-real-time-wait-in-tests` | 🔧 noisy | 13.2 | 390 | 33 | 60% |  |
 | `no-dynamic-member-write` | 🔧 noisy | 12.4 | 154 | 50 | 6% |  |
-| `no-unfailable-test` | 🔧 noisy | 11.7 | 234 | 50 | 42% |  |
 | `no-static-element-id` | 🔧 noisy | 8.3 | 107 | 50 | 10% |  |
 | `no-plain-secret-compare` | 🔧 noisy | 7.7 | 93 | 50 | 4% |  |
 | `drizzle-column-types` | 🔧 noisy | 7.6 | 88 | 50 | 0% |  |
 | `effect-pipe` | 🔧 noisy | 6.6 | 89 | 46 | 13% |  |
+| `no-unfailable-test` | 🔧 noisy | 5.0 | 161 | 33 | 63% |  |
 | `no-sensitive-output` | 🔧 noisy | 4.8 | 67 | 50 | 16% |  |
 | `disable-needs-reason` | 🔧 noisy | 3.6 | 352 | 50 | 88% |  |
 | `hono-security-and-rpc` | 🔧 noisy | 3.3 | 43 | 43 | 9% |  |
@@ -39,7 +39,6 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-weak-crypto` | 🔧 noisy | 2.4 | 28 | 28 | 0% |  |
 | `require-image-dimensions` | 🔧 noisy | 2.1 | 29 | 29 | 13% |  |
 | `fetch-body-consumed` | 🔧 noisy | 2.0 | 43 | 43 | 46% |  |
-| `no-invisible-characters` | 🔧 noisy | 1.7 | 30 | 30 | 33% |  |
 | `react-effect-discipline` | 🔧 noisy | 1.7 | 27 | 27 | 25% |  |
 | `bounded-decompress` | 🔧 noisy | 1.5 | 18 | 18 | 0% |  |
 | `require-secure-cookie-flags` | ✅ quiet | 0.8 | 15 | 15 | 40% |  |
@@ -63,6 +62,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `safe-file-mode` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `shutdown-handles-sigterm` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `no-identical-branches` | ✅ trusted | 0.1 | 22 | 22 | 95% |  |
+| `no-invisible-characters` | ✅ trusted | 0.0 | 27 | 27 | 100% |  |
 | `no-tls-verify-off` | ✅ quiet | 0.0 | 6 | 6 | 100% |  |
 | `no-write-only-collection` | ✅ quiet | 0.0 | 5 | 5 | 100% |  |
 | `nextjs-security` | ✅ quiet | 0.0 | 3 | 3 | 100% |  |
@@ -108,12 +108,11 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `pgxrowsaffected` | 🔧 noisy | 10.9 | 164 | 50 | 4% |  |
 | `boundedio` | 🔧 noisy | 4.9 | 90 | 50 | 22% |  |
 | `secretequal` | 🔧 noisy | 4.0 | 62 | 50 | 6% |  |
-| `testclock` | 🔧 noisy | 2.1 | 33 | 33 | 9% |  |
-| `httpclienttimeout` | 🔧 noisy | 1.9 | 30 | 30 | 10% |  |
-| `invisiblechar` | ✅ quiet | 0.8 | 12 | 12 | 0% |  |
+| `httpclienttimeout` | ✅ quiet | 0.9 | 15 | 15 | 13% | 1 |
 | `scannererr` | ✅ quiet | 0.7 | 18 | 18 | 44% |  |
 | `httperrortext` | ✅ quiet | 0.7 | 10 | 10 | 0% |  |
 | `mainrootctx` | ✅ quiet | 0.5 | 8 | 8 | 12% |  |
+| `testclock` | ✅ quiet | 0.3 | 5 | 5 | 0% | 3 |
 | `timeequal` | ✅ quiet | 0.3 | 4 | 4 | 0% |  |
 | `shutdown` | ✅ quiet | 0.2 | 6 | 6 | 50% |  |
 | `slogsafe` | ✅ quiet | 0.2 | 3 | 3 | 0% |  |
@@ -124,6 +123,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `connstream` | ➖ no report |  | 0 | 0 |  |  |
 | `franzgo` | ➖ no report |  | 0 | 0 |  |  |
 | `gooselock` | ➖ no report |  | 0 | 0 |  |  |
+| `invisiblechar` | ➖ no report |  | 0 | 0 |  |  |
 | `protojson` | ➖ no report |  | 0 | 0 |  |  |
 | `telemetrykeys` | ➖ no report |  | 0 | 0 |  |  |
 | `txscope` | ➖ no report |  | 0 | 0 |  |  |
