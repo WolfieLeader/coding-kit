@@ -1,0 +1,9 @@
+-	anomalyco/browse/cli/src/setup/binary.ts:110:16
+-	anomalyco/browse/cli/test/windows-launch.test.ts:24:18
+-	anomalyco/nightmail/api/api.acceptance.test.ts:59500:20
+-	anomalyco/opencode/packages/ai/examples/tools/bash-agent.ts:111:7
+-	anomalyco/opencode/packages/ai/examples/tools/bash-agent.ts:68:26
+-	anomalyco/opencode/packages/cli/test/run/process.test.ts:237:19
+-	anomalyco/opencode/packages/tui/src/editor.ts:26:9
+-	anomalyco/opencode/packages/util/src/cross-spawn-spawner.ts:485:9
+-	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:171:12

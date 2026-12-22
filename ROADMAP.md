@@ -54,6 +54,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | Go kit (`golangci-lint` profiles, Go analyzers with 26 `go/analysis` passes, fixtures) | done |
 | Per-artifact releases: npm `coding-kit` (`vX.Y.Z`) and the Go analyzers (`kits/go/analyzers/vX.Y.Z`) and `validate` (`kits/go/validate/vX.Y.Z`), each with its own changelog | done |
 | Checksum-verified `kits/repo/tools/` | done |
+| [`corpus/`](corpus/README.md): the TypeScript and Go rules run on 15 pinned public repositories in CI, with labeled reports and a score for each rule | in progress |
 | Retire the `agent-guard` hook for tested Claude Code permission rules (`kits/repo/claude/settings.json`) | done |
 | SQL, Docker, Kubernetes, Terraform, GitHub Actions rule decisions & fixtures | done |
 | Foundation & repo-owned `.github/scripts/verify.ts` + `.githooks/` | done |

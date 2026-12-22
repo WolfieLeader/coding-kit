@@ -1,0 +1,7 @@
+-	kenn-io/agentsview/internal/db/data_version_scope_test.go:209:2
+-	kenn-io/agentsview/internal/parser/aider_test.go:637:2
+-	kenn-io/msgvault/internal/api/explore_review_test.go:401:2
+-	kenn-io/msgvault/internal/peoplesweep/brief_program_test.go:17:2
+-	kenn-io/msgvault/internal/query/duckdb_cancel_test.go:52:2
+-	kenn-io/msgvault/internal/query/explore_benchmark_test.go:135:4
+-	kenn-io/msgvault/pkg/client/client_test.go:1528:6

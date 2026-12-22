@@ -1,0 +1,51 @@
+name: Corpus
+
+# Runs the kits' rules on the pinned public repositories in corpus/repos.json, and fails when
+# corpus/reports no longer says what they report. It reads those repositories; it never runs their code.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/corpus.yml
+      - corpus/**
+      - kits/go/analyzers/**
+      - kits/typescript/coding-kit/src/**
+      - pnpm-lock.yaml
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: corpus-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Corpus (${{ matrix.kit }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        kit: [typescript, go]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore pinned tools cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kits/repo/tools/tools.tsv') }}
+      - name: Install pinned tools
+        run: |
+          PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Install workspace packages
+        run: pnpm install --frozen-lockfile
+      - name: Compare the reports with the record
+        run: node corpus/run.ts "$KIT" --check
+        env:
+          KIT: ${{ matrix.kit }}
