@@ -8,7 +8,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 
-const EFFECT_MODULES = new Set(["effect", "effect/Effect", "effect/Option", "effect/Exit"]);
+const EFFECT_MODULES = new Set(["effect", "effect/Effect", "effect/Function", "effect/Option", "effect/Exit"]);
 
 const EFFECT_COMBINATORS = new Set([
   "map",
@@ -280,7 +280,7 @@ export const effectPipe: RuleModule = {
         const args = node.arguments ?? [];
         const hasSpread = args.some((arg) => arg.type === "SpreadElement");
 
-        if (getIdentifierName(callee) === "pipe") {
+        if (tracker.resolveCallName(callee, context) === "pipe") {
           if (!hasSpread && args.length <= 1) {
             const first = args[0];
             context.report({

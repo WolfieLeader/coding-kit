@@ -587,6 +587,9 @@ tsTester.run("effect-pipe", getRule("effect-pipe"), {
     "const single = Effect.map(Effect.succeed(1), (n) => n + 1);",
     "const both = Effect.all([Effect.succeed(1), Effect.succeed(2)]);",
     "const forwarded = pipe(...steps);",
+    "const pipe = (stream) => ({ type: 'overlapped', stream }); const stdio = [pipe(stdin), pipe(stdout)];",
+    'import { pipe } from "./gpu.ts"; const pass = pipe(shader);',
+    'import { pipe } from "effect"; const build = (pipe) => pipe(shader);',
   ],
   invalid: [
     {
@@ -598,12 +601,17 @@ tsTester.run("effect-pipe", getRule("effect-pipe"), {
       errors: [{ messageId: "nestedCombinator", data: { outer: "tap", inner: "map" } }],
     },
     {
-      code: "const noop = pipe(value);",
-      output: "const noop = value;",
+      code: 'import { pipe } from "effect"; const noop = pipe(value);',
+      output: 'import { pipe } from "effect"; const noop = value;',
       errors: [{ messageId: "trivialPipe" }],
     },
     {
-      code: "const empty = pipe();",
+      code: 'import { pipe as flow } from "effect/Function"; const noop = flow(value);',
+      output: 'import { pipe as flow } from "effect/Function"; const noop = value;',
+      errors: [{ messageId: "trivialPipe" }],
+    },
+    {
+      code: 'import { pipe } from "effect"; const empty = pipe();',
       errors: [{ messageId: "trivialPipe" }],
     },
     {

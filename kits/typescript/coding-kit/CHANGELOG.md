@@ -18,6 +18,7 @@ All notable changes to `coding-kit` are documented in this file.
   - **`no-unfailable-test`:** hooks and helpers such as `test.extend` and `test.step` are no longer read as tests.
   - **`no-constant-lookup`:** `x.length < 0` passes in a file that also checks `x.length` with `Number.isInteger` or its siblings, where `x` is untrusted.
   - **`no-identical-branches`:** branches that differ only in text inside a string or template are different.
+- **`effect-pipe`:** only a `pipe` imported from `effect` counts as a no-op with one argument. Its autofix used to delete a call to your own function named `pipe`, such as `pipe(stream)` that builds a stdio entry.
 
 ## 0.3.0
 
