@@ -380,7 +380,8 @@ run(
     `const apply = (change, part) => change(part); const low = (part) => part.trim(); ${order("apply(low, req.query.sort)")}`,
     `url.searchParams.forEach(async (value, key) => { ${order("key")} });`,
     `const seen = new Map(); seen.set(req.query.key, 1); seen.forEach(async (count, key) => { ${order("key")} });`,
-    // Broken code must not stop the linter.
+    // Neither a schema's own pattern nor broken code may stop the linter.
+    sortBy(`z.object({ sort: z.string().regex(/^${"[-]".repeat(40)}!$/) })`),
     sortBy("Loop", "const Loop = Loop.shape.a.or(Loop.shape.b).or(Loop.shape.c); "),
     `${imports}const V0 = z.string(); ${Array.from({ length: 30 }, (_, i) => `const V${i + 1} = z.string().transform((x) => V${i}.parse(x) + V${i}.parse(x));`).join(" ")} ${serverFn("z.object({ sort: V30 })", order("data.sort"))}`,
   ],

@@ -240,7 +240,7 @@ const POSITION = /^\d*$/;
  * `/^[a-z_]+$/`, which leaves no quote, no space and no slash. A range stays within one kind of character: `0-z` holds
  * `;` and `=`.
  */
-const ONLY_WORDS = /^\^(?:\[-?(?:\\[dw]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)*-?\](?:[*+?]|\{\d+(?:,\d*)?\})?)+\$$/;
+const ONLY_WORDS = /^\^(?:\[-?(?:(?:\\[dw]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)+-?)?\](?:[*+?]|\{\d+(?:,\d*)?\})?)+\$$/;
 
 /** What an expression starts with: `z` in `z.string().min(1)`. */
 function startOf(node: AstNode | null | undefined): AstNode | undefined {

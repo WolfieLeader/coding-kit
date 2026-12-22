@@ -302,7 +302,7 @@ function pathInPattern(name: AstNode, whole: AstNode | null | undefined): Path {
 }
 
 /** `[^\w-]`, which leaves no quote and no space. */
-const KEEPS_WORDS = /^\[\^-?(?:\\[dw]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)*-?\]\+?$/;
+const KEEPS_WORDS = /^\[\^-?(?:(?:\\[dw]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)+-?)?\]\+?$/;
 
 /** `.replace(/[^\w]/g, "")`, `.replace(/[.*+?^${}()|[\]\\]/g, …)` and `.replaceAll("'", "''")`. */
 function isEscapingReplace(call: AstNode): boolean {
