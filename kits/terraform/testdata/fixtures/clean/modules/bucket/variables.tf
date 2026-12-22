@@ -8,3 +8,11 @@ variable "admin_password" {
   type        = string
   sensitive   = true
 }
+
+# An empty default holds no secret: the module makes a key when none is passed.
+variable "api_key" {
+  description = "The API key. Empty makes one."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
