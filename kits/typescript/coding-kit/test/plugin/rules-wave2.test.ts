@@ -484,6 +484,9 @@ tsTester.run("effect-error-channel wave-2 depth parity", getRule("effect-error-c
   valid: [
     'import { Effect } from "effect"; const p = Effect.gen(function* () { for (const x of yield* getItems()) { if (x.done) return yield* stop(); } });',
     'import { Effect } from "effect"; const p = Effect.gen(function* () { yield* Effect.fail(new MyErr()).pipe(Effect.catchAll(() => Effect.succeed(1))); });',
+    // The compiler reports these two (`globalErrorInEffectFailure`).
+    'import { Effect } from "effect"; const x = Effect.failSync(() => new Error("boom"));',
+    'import { Effect } from "effect"; const x = Effect.tryPromise({ try: load, catch: () => new Error("boom") });',
     // No Effect here fails with it.
     'import { Effect } from "effect"; export class Stopped extends Error {}',
     // The callback may run after the generator is done, in code that knows no Effect.
@@ -499,7 +502,7 @@ tsTester.run("effect-error-channel wave-2 depth parity", getRule("effect-error-c
       errors: [{ messageId: "floatingEffect" }, { messageId: "throwInCallback" }],
     },
     {
-      code: 'import { Effect } from "effect"; const x = Effect.failSync(() => new Error("boom"));',
+      code: 'import { Effect } from "effect"; const x = Effect.failSync(() => "boom");',
       errors: [{ messageId: "untypedFail" }],
     },
     {

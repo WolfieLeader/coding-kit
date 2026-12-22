@@ -326,7 +326,7 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
-| `coding-kit/effect-error-channel` | Prod only (Effect files) | Enforce `Data.TaggedError`, `Effect.try*` catch mappers, bounded concurrency, no database read or request per list item (queue, polling and first-match loops pass), no rejecting `Effect.promise`, no unrun Effects. `Effect.ignore` and a named `catchTag` say that a failure may be dropped, so they pass; `Effect.ignoreCause` and an empty `catchAll` don't |
+| `coding-kit/effect-error-channel` | Prod only (Effect files) | No text or caught value as a failure (the compiler reports a plain `new Error()`: use `tsconfig/effect.json`), `Effect.try*` catch mappers, bounded concurrency, no database read or request per list item (queue, polling and first-match loops pass), no rejecting `Effect.promise`, no unrun Effects. `Effect.ignore` and a named `catchTag` say that a failure may be dropped, so they pass; `Effect.ignoreCause` and an empty `catchAll` don't |
 | `coding-kit/try-holds-only-io` | Always (Effect files) | Keep schema `.parse()` and nested `Effect.run*()` out of `Effect.tryPromise({ try })` |
 | `coding-kit/effect-pipe` | Prod only (Effect files) | Enforce `.pipe(...)` / `Effect.gen` over nested combinators and auto-fix trivial `.pipe()` |
 | `coding-kit/effect-no-legacy-v3` | Always (Effect files) | Flag `ServiceMap.Service`, `Context.Tag`, `Effect.Tag`, `Cause.failureOption`, and `Effect.catchAll` in Effect v4 |

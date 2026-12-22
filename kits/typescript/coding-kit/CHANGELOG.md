@@ -27,7 +27,7 @@ All notable changes to `coding-kit` are documented in this file.
   - **`no-module-state`** reports what one request leaves for the next, and passes a constant table, a lazy singleton and a setup function, unless it keeps one caller's user or credentials. The options `allowedClasses` and `flagClassInstances` are gone.
   - **`require-select-columns`** reports a query whose rows are used for a few columns, for none, or as a whole response, and passes one whose rows go elsewhere.
   - **`no-junk-drawer-folders`** reports a file named after no subject once it exports three values, and passes imports from one.
-  - **`effect-error-channel`** passes `Effect.ignore` and a named `catchTag`, and reports a loop only when each item reads a database or sends a request.
+  - **`effect-error-channel`** passes `Effect.ignore` and a named `catchTag`, and reports a loop only when each item reads a database or sends a request. A failure that is a plain `new Error()` is left to the compiler, which already reported it (`globalErrorInEffectFailure` in `coding-kit/tsconfig/effect.json`).
   - **Screens:** `no-pending-disabled` reports only the element that holds the focus, `no-static-element-id` only an `id` that is sure to repeat, `require-image-dimensions` only an image whose size nothing sets, and `design-system-footguns` only `h-screen` on a phone and a `transition-all` with one exact replacement. `min-h-screen` and `overflow-x-hidden` pass.
   - **Tests:** a wait before a check that nothing came passes `no-real-time-wait-in-tests`, and a value read from an Effect Schema's `ast` is no restated constant for `no-unfailable-test`.
   - **`structured-logs`** lets a command use `console`, and a page `console.error` and `console.warn`.

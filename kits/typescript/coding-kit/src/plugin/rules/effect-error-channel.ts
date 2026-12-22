@@ -252,6 +252,7 @@ function runsOncePerItem(node: AstNode, effectNames: ReadonlySet<string>): boole
   return false;
 }
 
+/** Not `new Error()`: the compiler reports that one (`globalErrorInEffectFailure` in `tsconfig/effect.json`). */
 function getUntypedFailureKind(node: AstNode | null | undefined, rawParamName?: string): string | undefined {
   const target = unwrapExpression(node);
   if (target === undefined) return undefined;
@@ -260,12 +261,6 @@ function getUntypedFailureKind(node: AstNode | null | undefined, rawParamName?: 
   if (target.type === "Literal" || target.type === "TemplateLiteral") return "a raw literal";
   if (rawParamName !== undefined && getIdentifierName(target) === rawParamName) {
     return `the raw caught parameter \`${rawParamName}\``;
-  }
-  if (target.type === "NewExpression") {
-    const ctor = getIdentifierName(unwrapExpression(target.callee));
-    if (ctor !== undefined && BUILTIN_ERRORS.has(ctor)) {
-      return `\`new ${ctor}()\``;
-    }
   }
   return undefined;
 }

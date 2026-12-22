@@ -8,9 +8,9 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
-| `effect-error-channel` | 🔧 noisy | 41.1 | 626 | 34 | 23% | 3 |
 | `require-catch-binding` | 🔧 noisy | 21.0 | 611 | 20 | 60% | 3 |
 | `env-only-in-config` | 🔧 noisy | 15.8 | 710 | 27 | 74% |  |
+| `effect-error-channel` | 🔧 noisy | 15.2 | 305 | 19 | 42% | 3 |
 | `no-real-time-wait-in-tests` | 🔧 noisy | 13.0 | 399 | 29 | 62% | 2 |
 | `require-fetch-deadline` | 🔧 noisy | 6.8 | 172 | 24 | 54% | 3 |
 | `no-plain-secret-compare` | 🔧 noisy | 2.1 | 26 | 26 | 7% |  |
@@ -100,9 +100,9 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Noisy rule | Why it stays on |
 | --- | --- |
-| `effect-error-channel` | Half of its reports are `Effect.fail(new Error(…))`: a convention of the Effect style, which these repositories never adopted. The other half find errors that disappear, such as a `tryPromise` with no `catch`. |
 | `require-catch-binding` | 3 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule. |
 | `env-only-in-config` | A convention: one module reads the environment. 3 in 4 reports are right, in repositories that never adopted it. |
+| `effect-error-channel` | It finds errors that disappear, such as a `tryPromise` with no `catch`, whose users read only "An unknown error occurred". The false ones drop a failure on purpose while cleaning up, or give it a message a few lines below. |
 | `no-real-time-wait-in-tests` | 3 in 5 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock. |
 | `require-fetch-deadline` | Half can hang for good. The others load the page's own files, or make no request at all. |
 | `no-plain-secret-compare` | Both real ones let an attacker guess a secret by timing. The false ones compare the caller's own two values, a value that is no secret, or a test server's key. |
