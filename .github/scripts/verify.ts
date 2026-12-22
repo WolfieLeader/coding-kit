@@ -3,16 +3,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { findDisallowedDisables } from "../../kits/repo/verify/verify.ts";
+import { findDisallowedDisables, runSteps, type Step } from "../../kits/repo/verify/verify.ts";
 
-export type Step = {
-  readonly name: string;
-  readonly program: string;
-  readonly args: readonly string[];
-  readonly cwd?: string;
-};
-
-const args = new Set(process.argv.slice(2));
+export const args = new Set(process.argv.slice(2));
 const full = args.has("--full");
 const quiet = args.has("--quiet");
 
@@ -67,50 +60,6 @@ function changedFiles(): { readonly fallbackFull: boolean; readonly files: strin
     fallbackFull: false,
     files: [...new Set([...trackedRes.lines, ...untrackedRes.lines])],
   };
-}
-
-function commandExists(name: string): boolean {
-  const res = spawnSync("sh", ["-c", `command -v "$1" >/dev/null 2>&1`, "_", name], { env: STEP_ENV });
-  return res.status === 0;
-}
-
-const MAX_FAILURE_LINES = 80;
-
-function runStep(step: Step): boolean {
-  if (!commandExists(step.program)) {
-    console.error(`FAIL  ${step.name}\n  missing required tool: ${step.program}`);
-    return false;
-  }
-
-  const started = Date.now();
-  const res = spawnSync(step.program, step.args, {
-    cwd: step.cwd ?? process.cwd(),
-    env: STEP_ENV,
-    encoding: "utf8",
-    stdio: "pipe",
-  });
-  const elapsedMs = Date.now() - started;
-
-  if (res.status !== 0) {
-    console.error(`FAIL  ${step.name} (${String(elapsedMs)}ms)`);
-    const out = [res.stdout, res.stderr].filter((s) => s && s.trim().length > 0).join("\n");
-    if (out.length > 0) {
-      const lines = out.trimEnd().split("\n");
-      const shown = lines.length > MAX_FAILURE_LINES ? lines.slice(-MAX_FAILURE_LINES) : lines;
-      if (lines.length > MAX_FAILURE_LINES) {
-        console.error(`  ... (${String(lines.length - MAX_FAILURE_LINES)} earlier lines omitted)`);
-      }
-      for (const line of shown) {
-        console.error(`  ${line}`);
-      }
-    }
-    return false;
-  }
-
-  if (!quiet) {
-    console.log(`ok    ${step.name} (${String(elapsedMs)}ms)`);
-  }
-  return true;
 }
 
 // The directories of the repository's Go modules, leaving out test fixtures.
@@ -218,6 +167,13 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       args: ["kits/github-actions/scripts/check-workflows.ts", ".github"],
     });
   }
+
+  steps.push({
+    name: "diff integrity",
+    program: "node",
+    args: ["kits/repo/verify/check-diff-integrity.ts"],
+    speaks: true,
+  });
 
   if (existsSync("kits/repo/verify/check-unicode.ts")) {
     steps.push({
@@ -401,11 +357,14 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
         name: "coding-kit effective config",
         program: "node",
         args: [".github/scripts/check-effective-config.ts", "kits/typescript/coding-kit/oxlint.config.ts", "./src/plugin/index.ts"],
+        after: "coding-kit package check",
       },
       {
         name: "coding-kit package test",
         program: "pnpm",
         args: ["--filter", "coding-kit", "test"],
+        // Its consumer test packs the build.
+        after: "coding-kit package check",
       },
     );
   }
@@ -425,7 +384,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
   return steps;
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const detected = full ? { fallbackFull: true, files: [] as string[] } : changedFiles();
   const runFull = full || detected.fallbackFull;
   const files = detected.files;
@@ -460,11 +419,7 @@ function main(): void {
     console.log(`ok    locked disable directives (${String(disableScanFiles.length)} files)`);
   }
 
-  for (const step of steps) {
-    if (!runStep(step)) {
-      failed += 1;
-    }
-  }
+  failed += await runSteps(steps, { quiet, env: STEP_ENV });
 
   if (failed > 0) {
     console.error(`\nverify: ${failed} of ${steps.length + 1} checks failed`);
@@ -473,5 +428,5 @@ function main(): void {
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
+  await main();
 }

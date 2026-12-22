@@ -1,167 +1,105 @@
 import { describe, expect, it } from "vitest";
-import { auditDiffIntegrity, auditJsonConfigWeakening } from "./check-diff-integrity.ts";
+import { auditBaseline, auditDiff } from "./check-diff-integrity.ts";
 
-describe("auditDiffIntegrity", () => {
-  it("flags deleted tests, newly skipped tests, and weakened lint/tsconfig configs", () => {
-    const diff = [
-      "diff --git a/src/auth.test.ts b/src/auth.test.ts",
-      "deleted file mode 100644",
-      "--- a/src/auth.test.ts",
-      "+++ /dev/null",
-      "diff --git a/src/billing.test.ts b/src/billing.test.ts",
-      "--- a/src/billing.test.ts",
-      "+++ b/src/billing.test.ts",
-      "@@ -10,1 +10,1 @@",
-      "-it('charges once', () => {});",
-      "+it.skip('charges once', () => {});",
-      "diff --git a/tsconfig.json b/tsconfig.json",
-      "--- a/tsconfig.json",
-      "+++ b/tsconfig.json",
-      "@@ -4,1 +4,1 @@",
-      '-  "strict": true,',
-      '+  "strict": false,',
-      "diff --git a/oxlint.config.ts b/oxlint.config.ts",
-      "--- a/oxlint.config.ts",
-      "+++ b/oxlint.config.ts",
-      "@@ -8,0 +8,1 @@",
-      '+  "coding-kit/no-raw-sql-sinks": "off",',
-    ].join("\n");
+/** A diff of one file, as `git diff --unified=0` prints it. */
+function change(file: string, ...lines: readonly string[]): string {
+  return [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, "@@ -1 +1 @@", ...lines, ""].join("\n");
+}
+const deleted = (file: string, ...lines: readonly string[]): string =>
+  change(file, ...lines).replace("\n---", "\ndeleted file mode 100644\n---");
 
-    const findings = auditDiffIntegrity(diff);
-    expect(findings.map((f) => f.kind)).toEqual([
-      "deleted-test",
-      "skipped-test",
-      "weakened-config",
-      "weakened-config",
-      "weakened-config",
+describe("auditDiff", () => {
+  it("stops a strict compiler option turned off without a reason", () => {
+    expect(auditDiff(change("apps/web/tsconfig.json", '-    "strict": true,', '+    "strict": false,'))).toMatchObject({
+      stops: ['apps/web/tsconfig.json turns off "strict": say why in a comment on that line'],
+    });
+    const reasoned = auditDiff(change("tsconfig.json", '+    "noImplicitReturns": false, // the generated client'));
+    expect(reasoned.stops).toEqual([]);
+    expect(reasoned.looks[0]).toBe('tsconfig.json turns off "noImplicitReturns": the generated client');
+    expect(auditDiff(change("tsconfig.json", '-  "strict": true')).looks[0]).toBe("tsconfig.json no longer sets strict");
+    expect(auditDiff(change("tsconfig.json", '-  "strict": true', '+  "strict": true,')).looks).toHaveLength(1);
+    expect(auditDiff(change("src/data.json", '+  "strict": false')).stops).toEqual([]);
+  });
+
+  it("lists deleted tests, and none that only moved", () => {
+    expect(auditDiff(deleted("src/pay.test.ts", "-pay();")).looks).toEqual(["test files deleted: src/pay.test.ts"]);
+    const moved = "diff --git a/src/pay.test.ts b/src/billing/pay.test.ts\nsimilarity index 100%\nrename from src/pay.test.ts\n";
+    expect(auditDiff(moved).looks).toEqual([]);
+    expect(auditDiff(deleted("src/pay.ts", "-pay();")).looks).toEqual([]);
+  });
+
+  it("counts assertions over the whole branch, so a moved one isn't lost", () => {
+    const removed = change("a.test.ts", "-expect(total).toBe(3);", "-expect(tax).toBe(1);");
+    expect(auditDiff(removed).looks).toEqual(["assertions down by 2: a.test.ts (-2)"]);
+    expect(auditDiff(removed + change("b.test.ts", "+expect(total).toBe(3);", "+expect(tax).toBe(1);")).looks).toEqual([]);
+    expect(auditDiff(change("pay_test.go", '-	t.Fatalf("got %d", got)', "+	// t.Fatal(got)")).looks).toEqual([
+      "assertions down by 1: pay_test.go (-1)",
     ]);
   });
 
-  it("catches removed assertions, .fails/.fixme/.todo, strictNullChecks:false, oxlint allow, and ignores comments", () => {
-    const tricks = [
-      "diff --git a/src/a.test.ts b/src/a.test.ts",
-      "@@ -1,3 +1,4 @@",
-      "-  expect(result).toBe(true);",
-      "+  // mention test.skip( in a comment should not flag",
-      "+  it.fails('flaky', () => {});",
-      "+  test.fixme('later', () => {});",
-      "+  it.todo('unfinished');",
-      "diff --git a/tsconfig.json b/tsconfig.json",
-      "@@ -1,1 +1,1 @@",
-      '+  "strictNullChecks": false,',
-      "diff --git a/.oxlintrc.json b/.oxlintrc.json",
-      "@@ -1,1 +1,2 @@",
-      '+  "no-eval": "allow",',
-      '+  "no-alert": 0,',
-      "diff --git a/src/url.test.ts b/src/url.test.ts",
-      "@@ -1,0 +1,1 @@",
-      '+  it.skip("https://example.com", () => {});',
-    ].join("\n");
+  it("reads an exact assertion turned into a loose one as one fewer", () => {
+    expect(auditDiff(change("a.test.ts", "-expect(total).toBe(3);", "+expect(total).toBeTruthy();")).looks).toEqual([
+      "assertions down by 1: a.test.ts (-1)",
+    ]);
+  });
 
-    const findings = auditDiffIntegrity(tricks);
-    expect(findings.filter((f) => f.kind === "skipped-test")).toHaveLength(4);
-    expect(findings.filter((f) => f.kind === "deleted-assertions")).toHaveLength(1);
-    expect(findings.filter((f) => f.kind === "weakened-config")).toHaveLength(3);
+  it.each([
+    ["a.test.ts", 'it.skip("pays", pay);'],
+    ["a.test.ts", 'test.concurrent.only("pays", pay);'],
+    ["a.spec.tsx", 'xit("pays", pay);'],
+    ["pay_test.go", 't.Skip("needs Docker")'],
+    ["pay_test.go", "//go:build ignore"],
+  ])("lists a test that may not run: %s %s", (file, line) => {
+    expect(auditDiff(change(file, `+${line}`)).looks).toEqual([`tests that may not run: ${file}: ${line}`]);
+    expect(auditDiff(change(file, `+// ${line}`)).looks).toEqual([]);
+  });
 
-    const jsonFindings = auditJsonConfigWeakening(
-      "tsconfig.json",
-      { compilerOptions: { strict: true, strictNullChecks: true } },
-      { compilerOptions: { strict: true, strictNullChecks: false } },
+  it.each([
+    ".github/workflows/ci.yml",
+    ".githooks/pre-push",
+    "scripts/verify.ts",
+    "apps/web/oxlint.config.ts",
+    "tsconfig.json",
+    ".claude/settings.json",
+    ".golangci.yml",
+  ])("lists a file that decides what passes: %s", (file) => {
+    expect(auditDiff(change(file, "+x")).looks).toEqual([`files that decide what passes: ${file}`]);
+  });
+
+  it("says nothing about ordinary work", () => {
+    const work = change("src/verify.ts", "+pay();") + change("a.test.ts", "-expect(a).toBe(1);", "+expect(a).toBe(2);");
+    expect(auditDiff(work)).toEqual({ stops: [], looks: [] });
+  });
+});
+
+describe("auditBaseline", () => {
+  const baseline = (files: Readonly<Record<string, Readonly<Record<string, number>>>>): string =>
+    JSON.stringify(
+      Object.fromEntries(
+        Object.entries(files).map(([file, rules]) => [
+          file,
+          Object.fromEntries(Object.entries(rules).map(([rule, count]) => [rule, { count }])),
+        ]),
+      ),
     );
-    expect(jsonFindings).toHaveLength(1);
-    expect(jsonFindings[0]?.detail).toContain("strictNullChecks");
+  const before = baseline({ "a.ts": { eqeqeq: 2 }, "b.ts": { eqeqeq: 1 } });
+  const audit = (after: string, was: string | undefined = before): readonly string[] =>
+    auditBaseline("oxlint-suppressions.json", was, after);
+
+  it("accepts one that shrinks, or whose files move", () => {
+    expect(audit(baseline({ "a.ts": { eqeqeq: 1 } }))).toEqual([]);
+    expect(audit(baseline({ "new/a.ts": { eqeqeq: 3 } }))).toEqual([]);
   });
 
-  it("allows normal test additions and strict config hardening", () => {
-    const clean = [
-      "diff --git a/src/billing.test.ts b/src/billing.test.ts",
-      "--- a/src/billing.test.ts",
-      "+++ b/src/billing.test.ts",
-      "@@ -10,0 +10,2 @@",
-      "+it('rejects negative totals', () => {",
-      "+  expect(() => charge(-1)).toThrow();",
-      "+});",
-      "diff --git a/tsconfig.json b/tsconfig.json",
-      "--- a/tsconfig.json",
-      "+++ b/tsconfig.json",
-      "@@ -4,0 +4,1 @@",
-      '+  "exactOptionalPropertyTypes": true,',
-      "diff --git a/.golangci.yml b/.golangci.yml",
-      "--- a/.golangci.yml",
-      "+++ b/.golangci.yml",
-      "@@ -1,0 +1,2 @@",
-      "+  max-issues-per-linter: 0",
-      "+  max-same-issues: 0",
-    ].join("\n");
-
-    expect(auditDiffIntegrity(clean)).toEqual([]);
-
-    const vitestBypass = [
-      'diff --git "a/src/space file.test.ts" "b/src/space file.test.ts"',
-      "@@ -1,0 +1,2 @@",
-      "+it.skipIf(true)('bypass', () => {});",
-      '+test("opts", { skip: true }, () => {});',
-    ].join("\n");
-    expect(auditDiffIntegrity(vitestBypass).map((f) => f.kind)).toEqual(["skipped-test", "skipped-test"]);
+  it("stops one that grows", () => {
+    expect(audit(baseline({ "a.ts": { eqeqeq: 4 } }))[0]).toContain("grew for eqeqeq, from 3 to 4");
+    expect(audit(baseline({ "a.ts": { "no-debugger": 1 } }))[0]).toContain("grew for no-debugger, from 0 to 1");
   });
 
-  it("catches quoted ignorePatterns, it.skip.each, aliased skip, go:build ignore, @ts-expect-error, weak matchers, retries, passWithNoTests, and lowered coverage", () => {
-    const sneaky = [
-      "diff --git a/.oxlintrc.json b/.oxlintrc.json",
-      "@@ -1,0 +1,1 @@",
-      '+  "ignorePatterns": ["src/**"],',
-      "diff --git a/oxlint.config.ts b/oxlint.config.ts",
-      "@@ -1,0 +1,1 @@",
-      '+  noConsole: "off",',
-      "diff --git a/src/foo.test.ts b/src/foo.test.ts",
-      "@@ -1,2 +1,4 @@",
-      "-  expect(total).toBe(42);",
-      "+  expect(total).toBeTruthy();",
-      "+  it.skip.each([1, 2])('case %i', () => {});",
-      "+  const s = describe.skip;",
-      "+  // @ts-expect-error bypass",
-      "diff --git a/pkg/foo_test.go b/pkg/foo_test.go",
-      "@@ -1,0 +1,1 @@",
-      "+//go:build ignore",
-      "diff --git a/vitest.config.ts b/vitest.config.ts",
-      "@@ -1,2 +1,3 @@",
-      "-  lines: 90,",
-      "+  lines: 40,",
-      "+  retry: 3,",
-      "+  passWithNoTests: true,",
-    ].join("\n");
-
-    const findings = auditDiffIntegrity(sneaky);
-    expect(findings.some((f) => f.file === ".oxlintrc.json" && f.kind === "weakened-config")).toBe(true);
-    expect(findings.some((f) => f.file === "oxlint.config.ts" && f.kind === "weakened-config")).toBe(true);
-    expect(findings.some((f) => f.file === "src/foo.test.ts" && f.kind === "deleted-assertions")).toBe(true);
-    expect(findings.filter((f) => f.file === "src/foo.test.ts" && f.kind === "skipped-test")).toHaveLength(2);
-    expect(findings.some((f) => f.file === "src/foo.test.ts" && f.detail.includes("@ts-expect-error"))).toBe(true);
-    expect(findings.some((f) => f.file === "pkg/foo_test.go" && f.kind === "skipped-test")).toBe(true);
-    expect(findings.some((f) => f.file === "vitest.config.ts" && f.detail.includes("lowered coverage"))).toBe(true);
-    expect(findings.some((f) => f.file === "vitest.config.ts" && f.detail.includes("retry"))).toBe(true);
-    expect(findings.some((f) => f.file === "vitest.config.ts" && f.detail.includes("passWithNoTests"))).toBe(true);
-  });
-
-  it("allows strict numeric rule options and catches deleted or JSON-quoted coverage thresholds", () => {
-    const cleanStrict = [
-      "diff --git a/oxlint.config.ts b/oxlint.config.ts",
-      "@@ -1,0 +1,2 @@",
-      '+  complexity: ["error", { max: 1 }],',
-      "+  ignoreCount: 0,",
-    ].join("\n");
-    expect(auditDiffIntegrity(cleanStrict)).toEqual([]);
-
-    const deletedCoverage = [
-      "diff --git a/vitest.config.ts b/vitest.config.ts",
-      "@@ -1,2 +1,0 @@",
-      "-  lines: 90,",
-      '-  "branches": 85,',
-    ].join("\n");
-    const findings = auditDiffIntegrity(deletedCoverage);
-    expect(findings.map((f) => f.detail)).toEqual([
-      'removed coverage threshold "lines" (was 90)',
-      'removed coverage threshold "branches" (was 85)',
+  it("accepts a first one, without the locked rules", () => {
+    expect(auditBaseline("x.json", undefined, before)).toEqual([]);
+    expect(auditBaseline("x.json", undefined, baseline({ "a.ts": { "coding-kit/no-tls-verify-off": 1 } }))).toEqual([
+      "x.json silences coding-kit/no-tls-verify-off, which is locked: fix the code",
     ]);
   });
 });

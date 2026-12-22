@@ -59,6 +59,7 @@ When a repository keeps its own linter config and wants specific custom rules:
 ### Legacy repositories
 
 - Turn `coding-kit` on package by package in a monorepo, new packages first.
+- Run `pnpm exec oxlint --suppress-all` once and commit `oxlint-suppressions.json`. It holds the violations of that day, so only new ones fail. Fix the locked rules' violations first: the diff guard (section 4) refuses them there. Run `pnpm exec oxlint --prune-suppressions` after each fix; the guard fails when the file grows.
 - Narrow each temporary exception with `override({ files, rules, reason })` naming when it goes, never with broad `disable` comments.
 
 ## 2. Go
@@ -99,7 +100,7 @@ Run each kit's checks in the verify script and in CI. Keep the copied configs as
 ## 4. Verify script, hooks and pinned tools
 
 1. **Tools:** install the pinned tools (`betterleaks`, `actionlint`, `zizmor`, `shellcheck`, `shfmt`, `typos`, `lychee`, `osv-scanner`, `squawk`) with `sh kits/repo/tools/macos.sh` or `sh kits/repo/tools/ubuntu.sh`, which read `kits/repo/tools/tools.tsv` and check each sha256.
-2. **Verify script:** copy and adapt `kits/repo/verify/verify.ts` (Node 26 runs TypeScript as is). A default run checks the files changed since `origin/main`; `--full` runs the whole offline suite, in CI too.
+2. **Verify script:** copy and adapt `kits/repo/verify/verify.ts`, with `suite-lock.ts` and `check-diff-integrity.ts` beside it (Node 26 runs TypeScript as is). A default run checks the files changed since `origin/main`; `--full` runs the whole offline suite, in CI too. The diff guard stops a strict compiler option turned off with no reason and a lint baseline that grows, and lists what else the branch takes away (tests, assertions, checks) for the reviewer.
 3. **Git hooks:** copy `kits/repo/githooks/commit-msg` (Conventional Commits, no commits on `main`) and `kits/repo/githooks/pre-push` (no pushes to `main`, runs verify) into `.githooks/`, then run:
 
    ```sh

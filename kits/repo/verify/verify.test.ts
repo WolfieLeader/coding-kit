@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   LOCKED_DISABLE_RULES,
   bufSteps,
@@ -10,7 +10,9 @@ import {
   detectChangedFiles,
   findDisallowedDisables,
   parseArgs,
+  runSteps,
   selectStepsByPart,
+  type Step,
   versionWarning,
 } from "./verify.ts";
 
@@ -202,5 +204,69 @@ describe("parseArgs & buildStepEnv", () => {
     const mixed = selectStepsByPart(steps, "pnpm lint,database-1");
     expect(mixed.matched).toEqual([]);
     expect(mixed.error).toContain("database-1");
+  });
+});
+
+describe("runSteps", () => {
+  const step = (name: string, script: string, more: Partial<Step> = {}): Step => ({
+    name,
+    program: "node",
+    args: ["-e", script],
+    ...more,
+  });
+
+  async function run(steps: readonly Step[], quiet = false, limit = 4): Promise<{ failed: number; said: string[] }> {
+    const said: string[] = [];
+    const print = (text: string): void => void said.push(text.replaceAll(/ \(\d+ms\)/g, ""));
+    const log = vi.spyOn(console, "log").mockImplementation(print);
+    const error = vi.spyOn(console, "error").mockImplementation(print);
+    try {
+      return { failed: await runSteps(steps, { quiet, env: process.env, limit }), said };
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
+  }
+
+  it("runs steps side by side, and prints them in order", async () => {
+    // Each waits for the file that the other writes, so one at a time neither would end.
+    const dir = mkdtempSync(join(tmpdir(), "coding-kit-steps-"));
+    const meet = (mine: string, other: string): string =>
+      `const fs = require("node:fs"); fs.writeFileSync("${mine}", ""); const wait = () => fs.existsSync("${other}") || setTimeout(wait, 5); wait();`;
+    try {
+      const steps = [step("one", meet("a", "b"), { cwd: dir }), step("two", meet("b", "a"), { cwd: dir })];
+      expect(await run(steps)).toEqual({ failed: 0, said: ["ok    one", "ok    two"] });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("starts a step only when the one it needs has ended", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coding-kit-steps-"));
+    try {
+      const steps = [
+        step("build", 'setTimeout(() => require("node:fs").writeFileSync("built", ""), 100)', { cwd: dir }),
+        step("test", 'require("node:fs").readFileSync("built")', { cwd: dir, after: "build" }),
+      ];
+      expect((await run(steps)).failed).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("counts failures, and shows the end of what a failed step printed", async () => {
+    const { failed, said } = await run([
+      step("long", 'for (let i = 0; i < 100; i += 1) console.log(i); console.error("why"); process.exitCode = 1;'),
+      step("missing", "", { program: "no-such-tool" }),
+    ]);
+    expect(failed).toBe(2);
+    expect(said[0]).toMatch(/^FAIL {2}long\n {2}\.\.\. \(21 earlier lines omitted\)\n[^]*\n {2}why$/);
+    expect(said[1]).toBe("FAIL  missing\n  missing required tool: no-such-tool");
+  });
+
+  it("is silent about a passing step with quiet, unless the step speaks", async () => {
+    const steps = [step("a", 'console.log("x")'), step("b", 'console.log("look: y")', { speaks: true })];
+    expect((await run(steps, true)).said).toEqual(["ok    b\n  look: y"]);
+    expect((await run(steps)).said).toEqual(["ok    a", "ok    b\n  look: y"]);
   });
 });
