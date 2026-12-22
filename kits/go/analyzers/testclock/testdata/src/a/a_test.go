@@ -11,8 +11,43 @@ func TestBad(t *testing.T) {
 
 	_ = time.Tick(10 * time.Millisecond) // want "time.Tick leaks"
 
-	tk := time.NewTicker(10 * time.Millisecond) // want "time.NewTicker uses wall-clock time"
-	tk.Stop()
+	for range 3 {
+		<-time.After(10 * time.Millisecond) // want "bare <-time.After is a wall-clock sleep"
+	}
+
+	// The break ends the select, and not the loop.
+	for range 3 {
+		select {
+		default:
+			break
+		}
+
+		<-time.After(10 * time.Millisecond) // want "bare <-time.After is a wall-clock sleep"
+	}
+
+	for i := 0; i < 3; i++ {
+		<-time.After(10 * time.Millisecond) // want "bare <-time.After is a wall-clock sleep"
+	}
+}
+
+// The wait is for the thing, and the pause only sets how often it looks.
+func TestPolls(t *testing.T) {
+	ready := func() bool { return true }
+
+	for !ready() {
+		<-time.After(10 * time.Millisecond)
+	}
+
+	for range 50 {
+		if ready() {
+			break
+		}
+
+		<-time.After(10 * time.Millisecond)
+	}
+
+	tk := time.NewTicker(10 * time.Millisecond)
+	defer tk.Stop()
 }
 
 func TestGood(t *testing.T) {

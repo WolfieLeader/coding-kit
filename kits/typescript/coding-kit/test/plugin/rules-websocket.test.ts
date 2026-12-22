@@ -42,7 +42,7 @@ server.on("upgrade", (req: any, socket: any, head: any) => {
     // A spread may carry `maxPayload` and `verifyClient`.
     `${WS}declare const base: object;\nconst wss = new WebSocketServer({ ...base, port: 8080 });${PING}`,
     // A heartbeat helper, as in ws's README.
-    'import ws from "ws";\ndeclare function startHeartbeat(s: unknown): void;\nconst wss = new ws.Server({ port: 8080, maxPayload: 65_536, verifyClient: () => true });\nstartHeartbeat(wss);',
+    'import ws from "ws";\ndeclare function startHeartbeat(s: unknown): void;\nconst wss = new ws.Server({ port: 8080, maxPayload: 65_536, verifyClient: verify });\nstartHeartbeat(wss);',
     // A heartbeat passed as the connection listener.
     `${WS}import { answerPings } from "./heartbeat";\nconst wss = new WebSocketServer({ port: 8080, maxPayload: 65_536, verifyClient: verify });\nwss.on("connection", answerPings);`,
     // The check lives in a module named for it.
@@ -173,6 +173,10 @@ export default {
     {
       code: `${WS}const wss = new WebSocketServer({ port: 8080, verifyClient: verify });${PING}`,
       errors: [{ messageId: "unboundedPayload" }],
+    },
+    {
+      code: `${WS}const anyone = () => true;\nconst wss = new WebSocketServer({ port: 8080, maxPayload: 65_536, verifyClient: anyone });${PING}`,
+      errors: [{ messageId: "originNotChecked" }],
     },
     {
       code: `${WS}const wss = new WebSocketServer({ port: 8080, maxPayload: 65_536 });${PING}`,

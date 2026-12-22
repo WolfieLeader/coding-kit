@@ -1,0 +1,117 @@
+# Source holds no character that a reviewer can't see
+
+A zero-width space makes `"admin"` a different string, a direction override shows code in another order than it runs, and tag characters hide whole sentences from people but not from programs. Write a needed one as an escape.
+
+In the cases, `<U+200B>` stands for the character itself.
+
+Checked by `no-invisible-characters` (TypeScript) and `invisiblechar` (Go).
+
+## Bad: a zero-width space in a string
+
+```ts
+export const role = "admin<U+200B>"; // bad
+```
+
+```go
+package role
+
+const role = "admin<U+200B>" // bad
+```
+
+## Bad: hidden text in a comment
+
+```ts
+/* run<U+E0069><U+E0067><U+E006E><U+E006F><U+E0072><U+E0065> it */ export const role = "admin"; // bad
+```
+
+```go
+package role
+
+/* run<U+E0069><U+E0067><U+E006E><U+E006F><U+E0072><U+E0065> it */ const role = "admin" // bad
+```
+
+## Bad: a filler that looks like a space
+
+```ts
+export const name = "a<U+3164>b"; // bad
+```
+
+```go
+package role
+
+const name = "a<U+3164>b" // bad
+```
+
+## Bad: a direction override
+
+```ts
+export const role = "user<U+202E> // admin<U+202C>"; // bad
+```
+
+```go
+package role
+
+const role = "user<U+202E> // admin<U+202C>" // bad
+```
+
+> **Go differs:** `bidichk`, which the Go kit turns on in golangci-lint, already reports these, and one mistake gets one report.
+
+## Good: the character as an escape
+
+```ts
+export const separator = "\u200b";
+```
+
+```go
+package role
+
+const separator = "\u200b"
+```
+
+## Look-alike: an emoji made of several characters
+
+```ts
+export const family = "👩<U+200D>💻 ❤<U+FE0F>";
+```
+
+```go
+package role
+
+const family = "👩<U+200D>💻 ❤<U+FE0F>"
+```
+
+## Look-alike: a joiner that Persian needs
+
+```ts
+export const wants = "می<U+200C>خواهم";
+```
+
+```go
+package role
+
+const wants = "می<U+200C>خواهم"
+```
+
+## Look-alike: the flag of Scotland
+
+```ts
+export const flag = "🏴<U+E0067><U+E0062><U+E0073><U+E0063><U+E0074><U+E007F>";
+```
+
+```go
+package role
+
+const flag = "🏴<U+E0067><U+E0062><U+E0073><U+E0063><U+E0074><U+E007F>"
+```
+
+## Look-alike: where a line may break, in a script without spaces
+
+```ts
+export const settings = "ການ<U+200B>ຕັ້ງ<U+200B>ຄ່າ";
+```
+
+```go
+package role
+
+const settings = "ການ<U+200B>ຕັ້ງ<U+200B>ຄ່າ"
+```

@@ -110,6 +110,14 @@ function readsOrigin(node: AstNode, context: RuleContext): boolean {
   }
 }
 
+/** `() => true`, written in place or in a `const`. */
+function acceptsEveryone(verify: AstNode, context: RuleContext): boolean {
+  const fn = resolveConstExpr(verify, context);
+  return (
+    fn?.type === "ArrowFunctionExpression" && isAstNode(fn.body) && resolveStaticBoolean(fn.body, context) === true
+  );
+}
+
 /** True when `name` is the socket parameter of the `webSocketMessage`/`Close`/`Error` method around `node`. */
 function isHandlerSocket(node: AstNode, name: string): boolean {
   const fn = enclosing(node, FUNCTION_TYPES);
@@ -176,7 +184,8 @@ export const websocketServerSecurity: RuleModule = {
       const detached =
         noServer !== undefined && isAstNode(noServer.value) && resolveStaticBoolean(noServer.value, context) === true;
       // Attached to a server, ws upgrades every request itself; `verifyClient` is the only hook before it.
-      if (!detached && getObjectProperty(options, "verifyClient") === undefined) originSites.push(node);
+      const verify = getObjectProperty(options, "verifyClient")?.value;
+      if (!detached && (!isAstNode(verify) || acceptsEveryone(verify, context))) originSites.push(node);
     };
 
     const onHibernationCall = (node: AstNode, callee: AstNode, method: string | undefined): void => {

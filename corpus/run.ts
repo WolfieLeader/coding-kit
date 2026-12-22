@@ -6,14 +6,12 @@
  *
  *   node corpus/run.ts [typescript|go] [--check]
  */
-import { execFile, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
-import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import plugin from "../kits/typescript/coding-kit/src/plugin/index.ts";
-import { CACHE, checkFiles, checkout, type GoRepo, REPOS, type TypeScriptRepo } from "./repos.ts";
+import { buildGo, lintGo, lintTypeScript } from "./lint.ts";
+import { checkFiles, checkout, type GoRepo, REPOS, type TypeScriptRepo } from "./repos.ts";
 import {
   count,
   formatReports,
@@ -30,14 +28,6 @@ import {
 
 type Places = Map<string, Set<string>>;
 
-const exec = promisify(execFile);
-const FILES: Readonly<Record<Kit, number>> = {
-  typescript: REPOS.typescript.reduce((sum, { files }) => sum + files, 0),
-  go: REPOS.go.reduce((sum, { files }) => sum + files, 0),
-};
-const ROOT = join(import.meta.dirname, "..");
-const TYPESCRIPT_KIT = join(ROOT, "kits/typescript/coding-kit");
-const GO_KIT = join(ROOT, "kits/go/analyzers");
 const TYPESCRIPT_FILES = [
   ".ts",
   ".tsx",
@@ -51,7 +41,10 @@ const TYPESCRIPT_FILES = [
   ".vue",
   ".svelte",
 ];
-const MAX_OUTPUT = 512 * 1024 * 1024;
+const FILES: Readonly<Record<Kit, number>> = {
+  typescript: REPOS.typescript.reduce((sum, { files }) => sum + files, 0),
+  go: REPOS.go.reduce((sum, { files }) => sum + files, 0),
+};
 
 function add(places: Places, rule: string, place: string): void {
   const set = places.get(rule);
@@ -59,61 +52,14 @@ function add(places: Places, rule: string, place: string): void {
   set.add(place);
 }
 
-/** The kit's config for a repository, with the kit's own rules only: the corpus scores no other plugin's. */
-function configFile(config: object): string {
-  const kit = pathToFileURL(join(TYPESCRIPT_KIT, "src/index.ts")).href;
-  const pluginSpecifier = join(TYPESCRIPT_KIT, "src/plugin/index.ts");
-  return `import { defineCodingKitConfig } from ${JSON.stringify(kit)};
-const own = (rules) => Object.fromEntries(Object.entries(rules ?? {}).filter(([name]) => name.startsWith("coding-kit/")));
-const plugins = (entry) => (entry.jsPlugins ?? []).filter((plugin) => JSON.stringify(plugin).includes(${JSON.stringify(pluginSpecifier)}));
-const config = defineCodingKitConfig({ ...${JSON.stringify(config)}, pluginSpecifier: ${JSON.stringify(pluginSpecifier)} });
-export default {
-  ...config,
-  options: {},
-  plugins: [],
-  categories: {},
-  jsPlugins: plugins(config),
-  rules: own(config.rules),
-  overrides: config.overrides.map((entry) => ({ ...entry, plugins: [], jsPlugins: plugins(entry), rules: own(entry.rules) })),
-};
-`;
-}
-
-type Diagnostic = {
-  readonly code?: string;
-  readonly filename: string;
-  readonly labels: readonly { readonly span: { readonly line: number; readonly column: number } }[];
-};
-
 async function runTypeScript(repos: readonly TypeScriptRepo[]): Promise<Places> {
   const places: Places = new Map(Object.keys(plugin.rules).map((rule) => [rule, new Set()]));
   for (const { config, ...repo } of repos) {
     const dir = await checkout(repo);
     await checkFiles(repo, dir, ["."], TYPESCRIPT_FILES);
-    writeFileSync(join(dir, "oxlint.corpus.config.mts"), configFile(config));
-    // Oxlint exits 1 when it reports something.
-    const res = spawnSync(
-      join(TYPESCRIPT_KIT, "node_modules/.bin/oxlint"),
-      [
-        "-c",
-        "oxlint.corpus.config.mts",
-        "--ignore-pattern",
-        "oxlint.corpus.config.mts",
-        "--format=json",
-        ".",
-      ],
-      { cwd: dir, encoding: "utf8", maxBuffer: MAX_OUTPUT },
-    );
-    if (!res.stdout.startsWith("{"))
-      throw new Error(`${repo.repo}: oxlint failed\n${res.stdout}${res.stderr}`);
-    const { diagnostics } = JSON.parse(res.stdout) as {
-      readonly diagnostics: readonly Diagnostic[];
-    };
-    for (const { code, filename, labels } of diagnostics) {
-      const rule = /^coding-kit\((.+)\)$/.exec(code ?? "")?.[1];
-      const span = labels[0]?.span;
-      if (rule === undefined || span === undefined) continue;
-      add(places, rule, `${repo.repo}/${filename}:${String(span.line)}:${String(span.column)}`);
+    for (const { rule, file, line, column } of lintTypeScript(dir, config)) {
+      if (rule !== "syntax")
+        add(places, rule, `${repo.repo}/${file}:${String(line)}:${String(column)}`);
     }
   }
   return places;
@@ -127,43 +73,16 @@ function isPlatformFile(file: string): boolean {
   );
 }
 
-type GoOutput = Record<
-  string,
-  Record<string, readonly { readonly posn: string }[] | { readonly error: string }>
->;
-
 async function runGo(repos: readonly GoRepo[]): Promise<Places> {
-  const binary = join(CACHE, "coding-kit");
-  mkdirSync(CACHE, { recursive: true });
-  await exec("go", ["build", "-o", binary, "./cmd/coding-kit"], { cwd: GO_KIT });
-  const { stdout: help } = await exec(binary, ["help"]);
-  const names =
-    help
-      .split("Registered analyzers:")[1]
-      ?.split("\n\n")[1]
-      ?.matchAll(/^ {4}(\S+)/gm) ?? [];
-  const places: Places = new Map([...names].map(([, name]) => [name ?? "", new Set()]));
+  const places: Places = new Map((await buildGo()).map((name) => [name, new Set()]));
   for (const { role, modules, ...repo } of repos) {
     const dir = await checkout(repo);
     await checkFiles(repo, dir, modules, [".go"]);
     for (const module of modules) {
-      const env = { ...process.env, CODING_KIT_ROLE: role, GOWORK: "off", GOFLAGS: "-mod=mod" };
-      const { stdout } = await exec(binary, ["-json", "./..."], {
-        cwd: join(dir, module),
-        env,
-        maxBuffer: MAX_OUTPUT,
-      });
-      // One JSON object for each package.
-      for (const text of stdout.split(/^(?=\{)/m)) {
-        for (const [pkg, analyzers] of Object.entries(JSON.parse(text) as GoOutput)) {
-          for (const [rule, found] of Object.entries(analyzers)) {
-            if ("error" in found) throw new Error(`${repo.repo}: ${pkg}: ${found.error}`);
-            for (const { posn } of found as readonly { readonly posn: string }[]) {
-              if (isPlatformFile(posn.replace(/:\d+:\d+$/, ""))) continue;
-              add(places, rule, `${repo.repo}/${relative(dir, posn)}`);
-            }
-          }
-        }
+      const env = { CODING_KIT_ROLE: role, GOWORK: "off", GOFLAGS: "-mod=mod" };
+      for (const { rule, file, line, column } of await lintGo(join(dir, module), env)) {
+        if (isPlatformFile(join(dir, module, file))) continue;
+        add(places, rule, `${repo.repo}/${join(module, file)}:${String(line)}:${String(column)}`);
       }
     }
   }

@@ -69,6 +69,7 @@ func checkTxCall(pass *analysis.Pass, call *ast.CallExpr) {
 
 		if txParam := findTxParam(pass.TypesInfo, fnLit); txParam != nil {
 			checkTxBody(pass, fnLit, txParam)
+			checkTxArgs(pass, call, fnLit, txParam)
 		}
 	}
 }
@@ -172,6 +173,38 @@ func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var) {
 		if isOuterDBCall(pass.TypesInfo, sel, call) {
 			pass.Reportf(call.Pos(), "call %s inside transaction callback uses outer %s instead of transaction parameter %s",
 				methodName, rootName, txParam.Name())
+		}
+
+		return true
+	})
+}
+
+// checkTxArgs reports the handle that opened the transaction (s.db.InTx,
+// pgx.BeginFunc(ctx, conn, ...)) when the callback hands it to another function.
+func checkTxArgs(pass *analysis.Pass, open *ast.CallExpr, fn *ast.FuncLit, txParam *types.Var) {
+	handles := slices.Clone(open.Args)
+	if sel, ok := ast.Unparen(open.Fun).(*ast.SelectorExpr); ok {
+		handles = append(handles, sel.X)
+	}
+
+	outer := map[string]bool{}
+
+	for _, handle := range handles {
+		if obj, name := rootOuterObject(pass.TypesInfo, fn, handle); obj != nil && hasDBMethodSet(pass.TypesInfo.TypeOf(handle)) {
+			outer[name] = true
+		}
+	}
+
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+
+		for _, arg := range call.Args {
+			if obj, name := rootOuterObject(pass.TypesInfo, fn, arg); obj != nil && outer[name] {
+				pass.Reportf(arg.Pos(), "passes outer %s inside transaction callback instead of transaction parameter %s", name, txParam.Name())
+			}
 		}
 
 		return true

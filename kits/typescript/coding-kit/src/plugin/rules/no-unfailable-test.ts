@@ -1,4 +1,5 @@
 import {
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getRootIdentifierName,
@@ -7,6 +8,7 @@ import {
   unwrapExpression,
   walkAst,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -33,7 +35,9 @@ const TEST_MODIFIERS = new Set([
   "scoped",
   "scopedLive",
 ]);
-const ASSERTION_HELPER_PATTERN = /(?:^|[^a-z])(?:expect|assert|verify|check|should|must)/i;
+/** Helpers named for a check, and waits that throw when the thing never happens (`page.waitForURL`, `vi.waitUntil`). */
+const ASSERTION_HELPER_PATTERN = /(?:^|[^a-z])(?:expect|assert|verify|check|should|must|waitFor|waitUntil)/i;
+const FUNCTION_TYPES = new Set(["ArrowFunctionExpression", "FunctionDeclaration", "FunctionExpression"]);
 
 function findExpectCall(callee: AstNode): AstNode | undefined {
   let current = unwrapExpression(callee.object);
@@ -87,9 +91,30 @@ interface NoUnfailableTestOptions {
   readonly assertFunctionNames?: readonly string[];
 }
 
-function hasAnyAssertionOrHelper(callback: AstNode, extraAssertNames: ReadonlySet<string>): boolean {
+/** The function that `name(…)` calls, when this file declares it. */
+function localFunction(callee: AstNode | undefined, context: RuleContext): AstNode | undefined {
+  const node = callee?.type === "Identifier" ? findVariable(callee, context)?.defs?.[0]?.node : undefined;
+  const fn = node?.type === "VariableDeclarator" ? unwrapExpression(node.init) : node;
+  return fn !== undefined && FUNCTION_TYPES.has(fn.type) ? fn : undefined;
+}
+
+function isImported(node: AstNode, context: RuleContext): boolean {
+  let root = unwrapExpression(node);
+  while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
+  const variable = root === undefined ? undefined : findVariable(root, context);
+  return variable?.defs?.[0]?.node?.type.startsWith("Import") === true;
+}
+
+/** Looks inside the functions of this file that the test calls too; `seen` ends a recursion. */
+function hasAnyAssertionOrHelper(
+  callback: AstNode,
+  extraAssertNames: ReadonlySet<string>,
+  context: RuleContext,
+  seen = new Set<AstNode>(),
+): boolean {
   const body = callback.body;
   if (!isAstNode(body)) return true;
+  seen.add(callback);
   let found = false;
   walkAst(body, (current) => {
     if (found) return false;
@@ -105,6 +130,11 @@ function hasAnyAssertionOrHelper(callback: AstNode, extraAssertNames: ReadonlySe
         (root !== undefined && (ASSERTION_HELPER_PATTERN.test(root) || extraAssertNames.has(root))) ||
         (method !== undefined && (ASSERTION_HELPER_PATTERN.test(method) || extraAssertNames.has(method)))
       ) {
+        found = true;
+        return false;
+      }
+      const local = localFunction(callee, context);
+      if (local !== undefined && !seen.has(local) && hasAnyAssertionOrHelper(local, extraAssertNames, context, seen)) {
         found = true;
         return false;
       }
@@ -145,18 +175,11 @@ export const noUnfailableTest: RuleModule = {
   create(context) {
     const options = (context.options?.[0] ?? {}) as NoUnfailableTestOptions;
     const extraAssertNames = new Set<string>(options.assertFunctionNames ?? []);
-    const imported = new Set<string>();
 
     return {
-      ImportDeclaration(node) {
-        for (const specifier of node.specifiers ?? []) {
-          const localName = getIdentifierName(specifier.local);
-          if (localName !== undefined) imported.add(localName);
-        }
-      },
       CallExpression(node) {
         const testCallback = getTestCallback(node);
-        if (testCallback !== undefined && !hasAnyAssertionOrHelper(testCallback, extraAssertNames)) {
+        if (testCallback !== undefined && !hasAnyAssertionOrHelper(testCallback, extraAssertNames, context)) {
           context.report({ node, messageId: "noAssertion" });
           return;
         }
@@ -177,14 +200,8 @@ export const noUnfailableTest: RuleModule = {
           return;
         }
 
-        const root = getRootIdentifierName(actual);
         const expected = node.arguments?.[0];
-        if (
-          root !== undefined &&
-          imported.has(root) &&
-          COMPARING_MATCHERS.has(matcherName) &&
-          isLiteralExpected(expected)
-        ) {
+        if (COMPARING_MATCHERS.has(matcherName) && isLiteralExpected(expected) && isImported(actual, context)) {
           context.report({
             node: actual,
             messageId: "restated",

@@ -7,6 +7,7 @@ import {
   isAstNode,
   isNullishOrEmpty,
   resolveConstExpr,
+  splitWords,
   unwrapExpression,
   type AstNode,
   type RuleContext,
@@ -100,18 +101,8 @@ const NON_SECRET_TOKEN_QUALIFIERS = new Set([
   "min",
 ]);
 
-function splitNameIntoWords(raw: string): string[] {
-  const spaced = raw
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/(?<![A-Z])([A-Z]+)([A-Z][a-z])/g, "$1 $2")
-    .replace(/[^a-zA-Z0-9]+/g, " ")
-    .trim();
-  if (spaced.length === 0) return [];
-  return spaced.toLowerCase().split(/\s+/);
-}
-
 function isExplicitlyNonSecretToken(name: string): boolean {
-  const words = splitNameIntoWords(name);
+  const words = splitWords(name);
   if (words.length === 0) return false;
   const wordSet = new Set(words);
   if (!wordSet.has("token")) return false;
@@ -119,7 +110,7 @@ function isExplicitlyNonSecretToken(name: string): boolean {
 }
 
 function isSecretLikeName(name: string): boolean {
-  const words = splitNameIntoWords(name);
+  const words = splitWords(name);
   if (words.length === 0) return false;
 
   const last = words[words.length - 1];
@@ -334,9 +325,9 @@ function wordsOf(node: AstNode | null | undefined): string[] {
   const target = unwrapExpression(node);
   if (target?.type === "CallExpression") return wordsOf(target.callee);
   if (target?.type === "MemberExpression") {
-    return [...wordsOf(target.object), ...splitNameIntoWords(getMemberPropertyName(target) ?? "")];
+    return [...wordsOf(target.object), ...splitWords(getMemberPropertyName(target) ?? "")];
   }
-  return splitNameIntoWords(getIdentifierName(target) ?? "");
+  return splitWords(getIdentifierName(target) ?? "");
 }
 
 function hasWord(words: readonly string[], set: ReadonlySet<string>): boolean {
@@ -383,7 +374,7 @@ function isHmac(node: AstNode | null | undefined, context: RuleContext, depth = 
   const callee = unwrapExpression(value.callee);
   const name = getIdentifierName(callee) ?? getMemberPropertyName(callee);
   const args = value.arguments ?? [];
-  if (splitNameIntoWords(name ?? "").includes("hmac")) return true;
+  if (splitWords(name ?? "").includes("hmac")) return true;
   if (name === "sign") {
     const algorithm = unwrapExpression(args[0]);
     const named = algorithm?.type === "ObjectExpression" ? getObjectProperty(algorithm, "name")?.value : algorithm;
@@ -479,9 +470,9 @@ function comparedSecret(
   const mustBeKnown =
     literal === undefined ||
     KEY_SHAPED.test(literal) ||
-    (isSecretLikeName(literal) && splitNameIntoWords(literal).length > 2) ||
+    (isSecretLikeName(literal) && splitWords(literal).length > 2) ||
     operands.some((node) => hasWord(originWords(node, context), REQUEST_WORDS));
-  return mustBeKnown ? secrets[0] : secrets.find((name) => hasWord(splitNameIntoWords(name), CREDENTIAL_WORDS));
+  return mustBeKnown ? secrets[0] : secrets.find((name) => hasWord(splitWords(name), CREDENTIAL_WORDS));
 }
 
 export const noPlainSecretCompare: RuleModule = {

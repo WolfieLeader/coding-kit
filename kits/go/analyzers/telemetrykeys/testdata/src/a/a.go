@@ -65,3 +65,24 @@ func goodQualified(span trace.Span, n int) metric.MeasurementOption {
 
 	return metric.WithAttributes(attribute.String("email.type", "receipt"))
 }
+
+func badMoreSpan(span trace.Span, value string) {
+	span.SetAttributes(
+		attribute.String("access_token", value),   // want `span attribute "access_token" names personal data`
+		attribute.String("url.full", value),       // want `span attribute "url.full" names personal data`
+		attribute.String("client.address", value), // want `span attribute "client.address" names personal data`
+		attribute.String("ip", value),             // want `span attribute "ip" names personal data`
+		attribute.String("token_type", value),
+		attribute.String("token.usage", value),
+		attribute.String("server.ip", value),
+		attribute.String("secret.name", value),
+	)
+}
+
+func badMoreMetric(value string) metric.MeasurementOption {
+	return metric.WithAttributes(
+		attribute.String("enduser.id", value), // want `metric label "enduser.id" takes a new value`
+		attribute.String("userid", value),     // want `metric label "userid" takes a new value`
+		attribute.String("grid", value),
+	)
+}

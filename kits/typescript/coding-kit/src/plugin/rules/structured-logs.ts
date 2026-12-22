@@ -39,6 +39,9 @@ const SENSITIVE_LOG_KEYS = new Set([
   "clientsecret",
 ]);
 
+/** `"[redacted]"`, `Redacted.make(…)`, or a helper named for the job: `redact(…)`, `maskToken(…)`, `sha256Hash(…)`. */
+const SAFE_CALL = /redact|mask|hash/i;
+
 function isExplicitlyRedactedValue(node: AstNode | undefined): boolean {
   const target = unwrapExpression(node);
   if (target === undefined) return false;
@@ -46,24 +49,28 @@ function isExplicitlyRedactedValue(node: AstNode | undefined): boolean {
   if (str !== undefined && /redact/i.test(str)) return true;
   if (target.type === "CallExpression") {
     const callee = unwrapExpression(target.callee);
-    if (
-      callee?.type === "MemberExpression" &&
-      getIdentifierName(unwrapExpression(callee.object)) === "Redacted" &&
-      getMemberPropertyName(callee) === "make"
-    ) {
-      return true;
+    const names = [getIdentifierName(callee)];
+    if (callee?.type === "MemberExpression") {
+      names.push(getMemberPropertyName(callee), getIdentifierName(unwrapExpression(callee.object)));
     }
+    return names.some((name) => name !== undefined && SAFE_CALL.test(name));
   }
   return false;
 }
 
-function isRawRequestHeadersValue(node: AstNode | undefined): boolean {
+const REQUEST_MESSAGES = new Map([
+  ["headers", "rawHeaders"],
+  ["url", "rawUrl"],
+  ["originalUrl", "rawUrl"],
+]);
+
+/** The message for a request's headers or URL (`req.headers`, `c.req.url`), or `undefined`. */
+function rawRequestMessage(node: AstNode | undefined): string | undefined {
   const target = unwrapExpression(node);
-  if (target?.type !== "MemberExpression") return false;
-  const prop = getMemberPropertyName(target);
-  if (prop !== "headers") return false;
-  const objName = getIdentifierName(unwrapExpression(target.object));
-  return objName === "req" || objName === "request" || objName === "c";
+  if (target?.type !== "MemberExpression") return undefined;
+  const holder = extractReceiverName(target.object);
+  if (holder !== "req" && holder !== "request" && holder !== "c") return undefined;
+  return REQUEST_MESSAGES.get(getMemberPropertyName(target) ?? "");
 }
 
 function checkLogObjectForSecrets(context: RuleContext, objNode: AstNode | undefined): void {
@@ -80,9 +87,8 @@ function checkLogObjectForSecrets(context: RuleContext, objNode: AstNode | undef
         continue;
       }
     }
-    if (isRawRequestHeadersValue(valNode)) {
-      context.report({ node: prop, messageId: "rawHeaders" });
-    }
+    const messageId = rawRequestMessage(valNode);
+    if (messageId !== undefined) context.report({ node: prop, messageId });
   }
 }
 
@@ -150,6 +156,8 @@ export const structuredLogs: RuleModule = {
         "Do not log sensitive field `{{field}}` directly. Wrap secrets with `Redacted.make(...)`, redact keys before logging, or omit the field.",
       rawHeaders:
         "Do not log raw request headers (`req.headers` / `request.headers`), which contain Authorization tokens and cookies. Pick explicit non-sensitive headers instead.",
+      rawUrl:
+        "Do not log a request's whole URL: its query carries tokens, OAuth codes and signed parameters. Log the path (`new URL(req.url).pathname`) instead.",
       missingRequiredField: "Structured console log object is missing required field `{{field}}`.",
     },
     schema: [

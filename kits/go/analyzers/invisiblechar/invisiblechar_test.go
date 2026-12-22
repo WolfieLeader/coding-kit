@@ -19,6 +19,8 @@ var fixture = map[string]string{
 		"const family = \"\U0001f468\u200d\U0001f469\"\n" +
 		"const persian = \"\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645\"\n" +
 		"const heart = \"\u2764\ufe0f\"\n" +
+		"const scotland = \"\U0001f3f4\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f\"\n" +
+		"const lao = \"\u0eaa\u200b\u0e9a\" // a line may break there\n" +
 		"const escaped = \"\\u200b and \\u200f written as escapes\"\n" +
 		"\n" +
 		"const zwsp = \"admin\u200b\" // want `invisible character U\\+200B ZERO WIDTH SPACE`\n" +
@@ -26,6 +28,8 @@ var fixture = map[string]string{
 		"const rlm = \"\u05e9\u05dc\u05d5\u05dd\u200f\" // want `invisible character U\\+200F RIGHT-TO-LEFT MARK`\n" +
 		"\n" +
 		"// A tag character hides text\U000e0041 from reviewers. // want `invisible character U\\+E0041 TAG CHARACTER`\n" +
+		"\n" +
+		"const flag = \"\U0001f3f4\U000e0067\" // want `invisible character U\\+E0067 TAG CHARACTER`\n" +
 		"\n" +
 		"const filler = \"\u3164\" // want `invisible character U\\+3164 HANGUL FILLER`\n" +
 		"\n" +

@@ -6,14 +6,19 @@
 //     r.Form.Encode(), r.RequestURI), which routinely carry tokens, OAuth
 //     codes, signed parameters or a password. Log r.URL.Path instead.
 //  2. Logging net/http.Header directly (leaks Authorization and Cookie headers).
-//  3. Logging a whole struct value that does not implement slog.LogValuer,
-//     error, or fmt.Stringer (dumps all fields including secrets/PII).
+//  3. Logging a field named for a secret (password, access_token).
+//  4. Logging a whole struct value that does not implement slog.LogValuer,
+//     error, or fmt.Stringer (dumps all fields including secrets/PII), unless
+//     its fields hold only numbers and flags.
 package slogsafe
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/types"
+	"regexp"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -56,8 +61,14 @@ func run(pass *analysis.Pass) (any, error) {
 				return true
 			}
 
-			for _, expr := range slogValueArgs(pass.TypesInfo, fn, call) {
-				checkLoggedValue(pass, expr)
+			for _, field := range slogFields(pass.TypesInfo, fn, call) {
+				if holdsSecret(pass.TypesInfo, field) {
+					pass.Reportf(field.value.Pos(), "logging a field named for a secret; leave it out, or log a hash of it")
+
+					continue
+				}
+
+				checkLoggedValue(pass, field.value)
 			}
 
 			return true
@@ -65,11 +76,49 @@ func run(pass *analysis.Pass) (any, error) {
 	})
 }
 
-// slogValueArgs extracts the value expressions logged by a log/slog function or Logger method.
-func slogValueArgs(info *types.Info, fn *types.Func, call *ast.CallExpr) []ast.Expr {
+// logField is a key and its value in a log/slog call.
+type logField struct{ key, value ast.Expr }
+
+// secretKeys hold a secret under any spelling: access_token, accessToken. The
+// TypeScript kit's structured-logs holds the same list, and
+// invariants/safe-logs.md the cases that both must agree on.
+var secretKeys = []string{
+	"password", "passwd", "secret", "token", "accesstoken", "refreshtoken", "apikey", "privatekey", "authorization",
+	"cookie", "setcookie", "creditcard", "cvv", "ssn", "jwt", "bearer", "sessiontoken", "clientsecret",
+}
+
+// safeCall names a helper that hides or replaces a secret: redact(token).
+var safeCall = regexp.MustCompile(`(?i)redact|mask|hash`)
+
+// holdsSecret says whether the key names a secret and the value is text that
+// may hold it: no constant, no number or flag, no type with its own LogValue,
+// and no call that hides it.
+func holdsSecret(info *types.Info, field logField) bool {
+	key := info.Types[field.key].Value
+	if key == nil || key.Kind() != constant.String ||
+		!slices.Contains(secretKeys, strings.Join(typeutil.Words(constant.StringVal(key)), "")) {
+		return false
+	}
+
+	value := info.Types[field.value]
+	if basic, ok := value.Type.Underlying().(*types.Basic); value.Value != nil || ok && basic.Info()&types.IsString == 0 {
+		return false
+	}
+
+	if types.NewMethodSet(value.Type).Lookup(nil, "LogValue") != nil {
+		return false
+	}
+
+	call, ok := ast.Unparen(field.value).(*ast.CallExpr)
+
+	return !ok || !safeCall.MatchString(types.ExprString(call.Fun))
+}
+
+// slogFields extracts the fields logged by a log/slog function or Logger method.
+func slogFields(info *types.Info, fn *types.Func, call *ast.CallExpr) []logField {
 	if typeutil.IsFunc(fn, "log/slog", "Any") || typeutil.IsFunc(fn, "log/slog", "String") {
 		if len(call.Args) == 2 {
-			return []ast.Expr{call.Args[1]}
+			return []logField{{call.Args[0], call.Args[1]}}
 		}
 
 		return nil
@@ -104,7 +153,7 @@ func slogValueArgs(info *types.Info, fn *types.Func, call *ast.CallExpr) []ast.E
 
 	// Walk slog alternating key-value pairs; slog.Attr arguments consume 1 slot
 	// (their inner values are checked at the slog.Any/slog.String call site).
-	var vals []ast.Expr
+	var fields []logField
 
 	args := call.Args[start:]
 	for i := 0; i < len(args); {
@@ -115,13 +164,13 @@ func slogValueArgs(info *types.Info, fn *types.Func, call *ast.CallExpr) []ast.E
 		}
 
 		if i+1 < len(args) {
-			vals = append(vals, args[i+1])
+			fields = append(fields, logField{args[i], args[i+1]})
 		}
 
 		i += 2
 	}
 
-	return vals
+	return fields
 }
 
 func checkLoggedValue(pass *analysis.Pass, expr ast.Expr) {
@@ -193,9 +242,19 @@ func isUnsafeStruct(t types.Type) bool {
 		base = types.Unalias(ptr.Elem())
 	}
 
-	_, isStruct := base.Underlying().(*types.Struct)
+	str, isStruct := base.Underlying().(*types.Struct)
+	if !isStruct {
+		return false
+	}
 
-	return isStruct
+	for field := range str.Fields() {
+		basic, isBasic := field.Type().Underlying().(*types.Basic)
+		if !isBasic || basic.Info()&(types.IsNumeric|types.IsBoolean) == 0 {
+			return true
+		}
+	}
+
+	return false
 }
 
 // hasSafeFormatting reports whether t (or *t) implements slog.LogValuer, error, or fmt.Stringer.

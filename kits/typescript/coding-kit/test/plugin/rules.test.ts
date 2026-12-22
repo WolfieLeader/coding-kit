@@ -95,8 +95,18 @@ tsTester.run("no-unfailable-test", getRule("no-unfailable-test"), {
     'import { defaults } from "./config"; expect(defaults.port).toBe(otherValue);',
     'const actual = formatPrice(100); expect(actual).toBe("$1.00");',
     "expect(items).toHaveLength(3);",
+    // The value is the test's own, named like an import.
+    'import { order } from "./order"; it("adds", () => { const order = add(); expect(order).toBe(1); });',
+    // A helper of this file checks, directly or through another one.
+    'function adds(n: number) { expect(add(n)).toBe(1); }\nconst both = () => { adds(1); adds(2); };\nit("adds", () => { both(); });',
+    // The wait throws when the page never gets there.
+    'test("signs in", async ({ page }) => { await page.waitForURL("/home"); });',
   ],
   invalid: [
+    {
+      code: 'const run = (n: number) => { if (n > 0) run(n - 1); };\nit("runs", () => { run(3); });',
+      errors: [{ messageId: "noAssertion" }],
+    },
     {
       code: "expect(true).toBe(true);",
       errors: [{ messageId: "constant" }],
@@ -354,15 +364,35 @@ tsTester.run("no-real-time-wait-in-tests", getRule("no-real-time-wait-in-tests")
     "test.setTimeout(15_000);",
     "socket.setTimeout(5_000);",
     "function custom(setTimeout: (n: number) => void) { setTimeout(10); }",
+    // It samples while the test runs; nothing waits for it.
+    "setInterval(check, 50);",
+    // No time passes.
+    "await new Promise((r) => setTimeout(r, 0));",
+    // A limit on a wait.
+    "await Promise.race([ready, new Promise((_, reject) => setTimeout(reject, 5000))]);",
+    "setTimeout(() => controller.abort(), 5000);",
+    // A pause between two looks.
+    "async function until() { for (let i = 0; i < 50; i += 1) { if (ready()) return; await new Promise((r) => setTimeout(r, 10)); } }",
+    "async function wait() { do { await new Promise((r) => setTimeout(r, 10)); } while (!state.ready); }",
   ],
   invalid: [
     {
-      code: "setTimeout(done, 100);",
+      // The break ends the switch, and not the loop.
+      code: "for (const step of steps) { switch (step) { default: break; } await new Promise((r) => setTimeout(r, 10)); }",
       errors: [{ messageId: "realTimeWait", data: { name: "setTimeout" } }],
     },
     {
-      code: "setInterval(check, 50);",
-      errors: [{ messageId: "realTimeWait", data: { name: "setInterval" } }],
+      code: "for (const step of steps) { step(); await new Promise((r) => setTimeout(r, 10)); }",
+      errors: [{ messageId: "realTimeWait", data: { name: "setTimeout" } }],
+    },
+    {
+      // The loop inside the test ends early, not the one around the wait.
+      code: "while (true) { items.find((x) => { return x; }); await new Promise((r) => setTimeout(r, 10)); }",
+      errors: [{ messageId: "realTimeWait", data: { name: "setTimeout" } }],
+    },
+    {
+      code: "setTimeout(done, 100);",
+      errors: [{ messageId: "realTimeWait", data: { name: "setTimeout" } }],
     },
     {
       code: "await page.waitForTimeout(1000);",
@@ -955,6 +985,8 @@ tsTester.run("structured-logs sensitive fields", getRule("structured-logs"), {
     'logger.info({ password: Redacted.make(pwd) }, "redacted");',
     'logger.info({ token: "[REDACTED]" }, "redacted");',
     'logger.info({ contentType: req.headers["content-type"] }, "picked header");',
+    'logger.info({ token: hashToken(token), password: redact(password) }, "hidden");',
+    'logger.info({ path: new URL(c.req.url).pathname, url: config.url }, "path");',
     "Effect.logInfo({ token: Redacted.make(t) });",
   ],
   invalid: [
@@ -969,6 +1001,10 @@ tsTester.run("structured-logs sensitive fields", getRule("structured-logs"), {
     {
       code: 'logger.info({ headers: req.headers }, "incoming");',
       errors: [{ messageId: "rawHeaders" }],
+    },
+    {
+      code: 'logger.info({ url: c.req.url, from: req.originalUrl }, "incoming");',
+      errors: [{ messageId: "rawUrl" }, { messageId: "rawUrl" }],
     },
     {
       code: "Effect.logInfo({ authorization: header });",
@@ -1042,8 +1078,21 @@ tsTester.run("no-invisible-characters", getRule("no-invisible-characters"), {
     'export const vs = "☀\uFE0F";',
     'export const zwnj = "می\u200Cخواهم";',
     'export const escaped = "\\u202E";',
+    // The flag of Scotland, and a place where a Lao line may break.
+    'export const flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}";',
+    'export const lao = "\u0EAA\u200B\u0E9A";',
   ],
   invalid: [
+    {
+      // Oxlint ends a line at U+2028 too, so the report must land on its line 2.
+      code: 'const a = `\u2028`; const zwsp = "a\u200Bb";',
+      errors: [{ messageId: "invisibleChar", line: 2, column: 18 }],
+    },
+    {
+      // Tag letters after a flag that is not a region's.
+      code: 'const flag = "\u{1F3F4}\u{E0067}";',
+      errors: [{ messageId: "invisibleChar" }],
+    },
     {
       code: 'const role = "user\u202Eadmin";',
       errors: [{ messageId: "invisibleChar", data: { codePoint: "U+202E" } }],
@@ -1387,8 +1436,24 @@ tsTester.run("safe-telemetry-keys", getRule("safe-telemetry-keys"), {
     'requestCounter.inc({ method: "GET", status: "200" });',
     'cache.set("user_id", id);',
     'headers.set("email", value);',
+    'span.setAttribute("email.verified", String(ok));',
+    'span.setAttribute("server.ip", host);',
+    'span.setAttribute("token.usage", used);',
+    'requestCounter.inc({ grid: "a" });',
   ],
   invalid: [
+    {
+      code: 'span.setAttribute("customer.phoneNumber", phone);',
+      errors: [{ messageId: "highCardinalityKey", data: { key: "customer.phoneNumber" } }],
+    },
+    {
+      code: 'span.setAttribute("client.address", ip);',
+      errors: [{ messageId: "highCardinalityKey", data: { key: "client.address" } }],
+    },
+    {
+      code: "requestCounter.inc({ userid: id });",
+      errors: [{ messageId: "highCardinalityKey", data: { key: "userid" } }],
+    },
     {
       code: 'span.setAttribute("email", userEmail);',
       errors: [{ messageId: "highCardinalityKey", data: { key: "email" } }],

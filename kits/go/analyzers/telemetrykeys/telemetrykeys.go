@@ -28,7 +28,6 @@ import (
 	"go/types"
 	"slices"
 	"strings"
-	"unicode"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -53,26 +52,35 @@ const (
 	promauto   = "github.com/prometheus/client_golang/prometheus/promauto"
 )
 
+// The TypeScript kit's safe-telemetry-keys holds the same lists, and
+// invariants/telemetry-keys.md the cases that both must agree on.
+
 // personalWords name personal data or a secret; personalPairs do so as two
-// words in a row.
+// words in a row. They belong on no metric and no span.
 var (
-	personalWords = []string{"email", "phone", "password", "passwd", "ssn", "iban", "cookie", "secret", "cvv", "dob", "birthdate"}
-	personalPairs = [][2]string{{"card", "number"}, {"birth", "date"}}
+	personalWords = []string{
+		"email", "phone", "password", "passwd", "ssn", "iban", "cookie", "secret", "cvv", "dob", "birthdate",
+		"ipaddress", "clientip", "fullurl", "rawurl",
+	}
+	personalPairs = [][2]string{
+		{"card", "number"}, {"birth", "date"},
+		{"ip", "address"}, {"client", "ip"}, {"remote", "ip"}, {"user", "ip"}, {"client", "address"},
+		{"url", "full"}, {"full", "url"}, {"raw", "url"},
+	}
 )
 
-// entityWords before "id" (or "ids", "uuid") name a value with no bound:
-// one per user, request or event.
+// entityWords before "id" (or "ids") name a value with no bound: one per
+// user, request or event.
 var entityWords = []string{
-	"user", "request", "req", "session", "trace", "span", "order", "customer", "account", "device",
+	"user", "enduser", "request", "req", "session", "trace", "span", "order", "customer", "account", "device",
 	"message", "msg", "event", "transaction", "payment", "correlation", "conversation", "visitor",
 }
 
-// unboundedWords hold an unbounded value on their own.
-var unboundedWords = []string{"email", "uuid", "phone"}
-
 // qualifierWords after a matched word make the key a property of the value,
 // not the value: email.verified, password.length, email_type.
-var qualifierWords = []string{"type", "template", "kind", "verified", "valid", "enabled", "status", "length", "len", "count"}
+var qualifierWords = []string{
+	"type", "template", "kind", "name", "version", "verified", "valid", "enabled", "status", "length", "len", "count",
+}
 
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
@@ -100,14 +108,14 @@ func checkCall(pass *analysis.Pass, call *ast.CallExpr) {
 	switch {
 	case typeutil.IsFunc(fn, trace, "WithAttributes") || isSetAttributes(fn):
 		for _, arg := range call.Args {
-			if key, ok := attributeKey(pass.TypesInfo, arg); ok && personal(words(key)) {
+			if key, ok := attributeKey(pass.TypesInfo, arg); ok && personal(typeutil.Words(key)) {
 				pass.Reportf(arg.Pos(), "span attribute %q names personal data: traces are kept and searched with "+
 					"fewer access controls than the database; record the user's ID or a hash instead", key)
 			}
 		}
 	case typeutil.IsFunc(fn, metric, "WithAttributes"):
 		for _, arg := range call.Args {
-			if key, ok := attributeKey(pass.TypesInfo, arg); ok && unbounded(words(key)) {
+			if key, ok := attributeKey(pass.TypesInfo, arg); ok && unbounded(typeutil.Words(key)) {
 				reportMetric(pass, arg, key)
 			}
 		}
@@ -124,7 +132,7 @@ func checkLabels(pass *analysis.Pass, list ast.Expr) {
 	}
 
 	for _, elt := range labels.Elts {
-		if key, ok := constString(pass.TypesInfo, elt); ok && unbounded(words(key)) {
+		if key, ok := constString(pass.TypesInfo, elt); ok && unbounded(typeutil.Words(key)) {
 			reportMetric(pass, elt, key)
 		}
 	}
@@ -198,13 +206,14 @@ func constString(info *types.Info, e ast.Expr) (string, bool) {
 	return constant.StringVal(tv.Value), true
 }
 
+// personal says whether the words of a key name personal data or a secret.
 func personal(ws []string) bool {
 	for i, w := range ws {
-		if slices.Contains(personalWords, w) && !qualified(ws[i+1:]) {
-			return true
-		}
-
-		if i+1 < len(ws) && slices.Contains(personalPairs, [2]string{w, ws[i+1]}) && !qualified(ws[i+2:]) {
+		// "token" counts things as often as it names a secret: only "token" and
+		// "access_token" hold one. "ip" alone is a visitor's, and "server.ip" is not.
+		named := slices.Contains(personalWords, w) || w == "token" && i == len(ws)-1 || w == "ip" && len(ws) == 1 ||
+			i > 0 && slices.Contains(personalPairs, [2]string{ws[i-1], w})
+		if named && !qualified(ws[i+1:]) {
 			return true
 		}
 	}
@@ -212,61 +221,22 @@ func personal(ws []string) bool {
 	return false
 }
 
+// unbounded says whether a metric label with these words takes a new value
+// for each user, request or event.
 func unbounded(ws []string) bool {
 	for i, w := range ws {
-		if qualified(ws[i+1:]) {
-			continue
-		}
-
-		if slices.Contains(unboundedWords, w) {
-			return true
-		}
-
-		if (w == "id" || w == "ids" || w == "uuid") && i > 0 && slices.Contains(entityWords, ws[i-1]) {
-			return true
-		}
-
-		if w == "ip" && i > 0 && (ws[i-1] == "client" || ws[i-1] == "remote" || ws[i-1] == "user") {
+		entity, isID := strings.CutSuffix(w, "id")
+		id := (w == "id" || w == "ids") && i > 0 && slices.Contains(entityWords, ws[i-1]) ||
+			isID && slices.Contains(entityWords, entity)
+		if (w == "uuid" || id) && !qualified(ws[i+1:]) {
 			return true
 		}
 	}
 
-	return false
+	return personal(ws)
 }
 
 // qualified says whether rest, the words after a match, hold a qualifier.
 func qualified(rest []string) bool {
 	return slices.ContainsFunc(rest, func(w string) bool { return slices.Contains(qualifierWords, w) })
-}
-
-// words cuts a key into lower-case words at '.', '_', '-', ' ' and case
-// changes: user.email, userEmail and user_email are all user, email.
-func words(key string) []string {
-	var (
-		ws    []string
-		start int
-	)
-
-	runes := []rune(key)
-	flush := func(end int) {
-		if end > start {
-			ws = append(ws, strings.ToLower(string(runes[start:end])))
-		}
-	}
-
-	for i, r := range runes {
-		switch {
-		case r == '.' || r == '_' || r == '-' || r == ' ':
-			flush(i)
-			start = i + 1
-		case i > start && unicode.IsUpper(r) &&
-			(!unicode.IsUpper(runes[i-1]) || i+1 < len(runes) && unicode.IsLower(runes[i+1])):
-			flush(i)
-			start = i
-		}
-	}
-
-	flush(len(runes))
-
-	return ws
 }

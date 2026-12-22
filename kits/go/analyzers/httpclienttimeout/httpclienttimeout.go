@@ -1,10 +1,11 @@
 // Package httpclienttimeout reports net/http.Client values constructed without
-// a Timeout (or with Timeout: 0).
+// a Timeout.
 //
 // The zero-value http.Client has no timeout and can hang a goroutine
 // indefinitely on a stalled peer. Clients that configure a custom Transport
-// (e.g. streaming or SSE clients with Transport-level timeouts) are allowed
-// unless Timeout is explicitly set to 0.
+// (e.g. streaming or SSE clients with Transport-level timeouts) are allowed.
+// So is a client in a function that gives a context a deadline, and one with
+// Timeout: 0 written out: on public code that is a stream that must stay open.
 package httpclienttimeout
 
 import (
@@ -21,7 +22,7 @@ import (
 // Analyzer reports net/http.Client values created without a Timeout.
 var Analyzer = &analysis.Analyzer{
 	Name:     "httpclienttimeout",
-	Doc:      "report net/http.Client constructed without a Timeout (or with Timeout: 0)",
+	Doc:      "report net/http.Client constructed without a Timeout",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run:      run,
 }
@@ -31,6 +32,7 @@ func run(pass *analysis.Pass) (any, error) {
 		configured := configuredClients(pass)
 		nodes := []ast.Node{
 			(*ast.File)(nil),
+			(*ast.FuncDecl)(nil),
 			(*ast.CompositeLit)(nil),
 			(*ast.CallExpr)(nil),
 			(*ast.ValueSpec)(nil),
@@ -42,6 +44,8 @@ func run(pass *analysis.Pass) (any, error) {
 			}
 
 			switch node := n.(type) {
+			case *ast.FuncDecl:
+				return !setsDeadline(pass.TypesInfo, node)
 			case *ast.File:
 				return !typeutil.IsGenerated(node) && !typeutil.IsTestFile(pass, node)
 			case *ast.CompositeLit:
@@ -55,6 +59,23 @@ func run(pass *analysis.Pass) (any, error) {
 			return true
 		})
 	})
+}
+
+// setsDeadline says whether fn gives a context a deadline, which then ends the
+// request of a client that has none.
+func setsDeadline(info *types.Info, fn *ast.FuncDecl) bool {
+	found := false
+
+	ast.Inspect(fn, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			callee := typeutil.CalleeFunc(info, call)
+			found = found || typeutil.IsFunc(callee, "context", "WithTimeout") || typeutil.IsFunc(callee, "context", "WithDeadline")
+		}
+
+		return !found
+	})
+
+	return found
 }
 
 func configuredClients(pass *analysis.Pass) map[types.Object]bool {
@@ -74,13 +95,9 @@ func configuredClients(pass *analysis.Pass) map[types.Object]bool {
 }
 
 func recordClientConfig(info *types.Info, assign *ast.AssignStmt, out map[types.Object]bool) {
-	for i, lhs := range assign.Lhs {
+	for _, lhs := range assign.Lhs {
 		sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
 		if !ok || (sel.Sel.Name != "Timeout" && sel.Sel.Name != "Transport") {
-			continue
-		}
-
-		if sel.Sel.Name == "Timeout" && i < len(assign.Rhs) && typeutil.IsZeroInt(assign.Rhs[i]) {
 			continue
 		}
 
@@ -98,7 +115,6 @@ func recordClientConfig(info *types.Info, assign *ast.AssignStmt, out map[types.
 type clientFields struct {
 	hasTimeout   bool
 	hasTransport bool
-	explicitZero bool
 }
 
 func inspectClientLit(info *types.Info, lit *ast.CompositeLit) clientFields {
@@ -126,7 +142,6 @@ func recordKeyValue(fields *clientFields, kv *ast.KeyValueExpr) {
 	switch key.Name {
 	case "Timeout":
 		fields.hasTimeout = true
-		fields.explicitZero = fields.explicitZero || typeutil.IsZeroInt(kv.Value)
 	case "Transport":
 		fields.hasTransport = true
 	}
@@ -140,7 +155,6 @@ func recordPositional(fields *clientFields, info *types.Info, index int, elt ast
 
 	if index == 3 {
 		fields.hasTimeout = true
-		fields.explicitZero = fields.explicitZero || typeutil.IsZeroInt(elt)
 	}
 }
 
@@ -150,12 +164,6 @@ func checkCompositeLit(pass *analysis.Pass, lit *ast.CompositeLit, stack []ast.N
 	}
 
 	fields := inspectClientLit(pass.TypesInfo, lit)
-	if fields.explicitZero {
-		pass.Reportf(lit.Pos(), "http.Client sets Timeout: 0 (no timeout); set a positive Timeout")
-
-		return
-	}
-
 	if fields.hasTimeout || fields.hasTransport {
 		return
 	}

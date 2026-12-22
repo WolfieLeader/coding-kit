@@ -47,3 +47,30 @@ func good(r *http.Request, u SafeUser, err error) {
 	slog.Info("user", slog.Any("user", u), slog.Any("err", err))
 	slog.Info("hdr", "ua", r.Header.Get("User-Agent"))
 }
+
+type redacted string
+
+func (redacted) LogValue() slog.Value { return slog.StringValue("[redacted]") }
+
+func hashOf(s string) string { return s[:0] }
+
+func badSecret(token string, raw []byte) {
+	slog.Info("login", "password", token)              // want "logging a field named for a secret"
+	slog.Info("login", "accessToken", token)           // want "logging a field named for a secret"
+	slog.Info("login", slog.String("api_key", token))  // want "logging a field named for a secret"
+	slog.Default().With("Authorization", string(raw))  // want "logging a field named for a secret"
+	slog.Info("login", slog.Any("client_secret", raw)) // want "logging a field named for a secret"
+}
+
+func goodSecret(token string, used int, present bool) {
+	slog.Info("login", "password", "[redacted]", "token", redacted(token), "secret", hashOf(token))
+	slog.Info("login", "token", present, "tokens", used, "token_type", token, "next_page_token", token)
+}
+
+type counts struct {
+	Added, Removed int
+	Dry            bool
+	Took           time.Duration
+}
+
+func goodCounts(c counts) { slog.Info("done", "counts", c) }

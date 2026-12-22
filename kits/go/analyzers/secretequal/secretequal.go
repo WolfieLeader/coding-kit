@@ -32,8 +32,6 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
-	"strings"
-	"unicode"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -242,7 +240,7 @@ func storedFields(info *types.Info, x, y ast.Expr) bool {
 	sy, okY := ast.Unparen(y).(*ast.SelectorExpr)
 
 	return okX && okY && sx.Sel.Name == sy.Sel.Name && info.Selections[sx] != nil && info.Selections[sy] != nil &&
-		!containsAny(words(sx.Sel.Name), []string{"password", "passwd"}) &&
+		!containsAny(typeutil.Words(sx.Sel.Name), []string{"password", "passwd"}) &&
 		stored(sx.X) && stored(sy.X)
 }
 
@@ -256,9 +254,9 @@ func stored(e ast.Expr) bool {
 func pathWords(e ast.Expr) []string {
 	switch e := ast.Unparen(e).(type) {
 	case *ast.Ident:
-		return words(e.Name)
+		return typeutil.Words(e.Name)
 	case *ast.SelectorExpr:
-		return append(pathWords(e.X), words(e.Sel.Name)...)
+		return append(pathWords(e.X), typeutil.Words(e.Sel.Name)...)
 	}
 
 	return nil
@@ -320,7 +318,7 @@ func secretName(pass *analysis.Pass, e ast.Expr) bool {
 		return secretName(pass, e.Fun)
 	}
 
-	return secretWordsIn(words(name))
+	return secretWordsIn(typeutil.Words(name))
 }
 
 // secretWordsIn says whether the words of a name mark a secret.
@@ -351,35 +349,4 @@ func secretWordsIn(ws []string) bool {
 	}
 
 	return false
-}
-
-// words cuts a Go name into lower-case words at underscores and case changes:
-// apiToken is api, token; HMACKey is hmac, key; sha256Sum is sha256, sum.
-func words(name string) []string {
-	var (
-		ws    []string
-		start int
-	)
-
-	runes := []rune(name)
-	for i, r := range runes {
-		switch {
-		case r == '_':
-			if i > start {
-				ws = append(ws, strings.ToLower(string(runes[start:i])))
-			}
-
-			start = i + 1
-		case i > start && unicode.IsUpper(r) &&
-			(!unicode.IsUpper(runes[i-1]) || i+1 < len(runes) && unicode.IsLower(runes[i+1])):
-			ws = append(ws, strings.ToLower(string(runes[start:i])))
-			start = i
-		}
-	}
-
-	if start < len(runes) {
-		ws = append(ws, strings.ToLower(string(runes[start:])))
-	}
-
-	return ws
 }
