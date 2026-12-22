@@ -2,13 +2,16 @@
 
 What every repository gets, whatever its stack: the agent instructions and permissions, the diff-aware verifier and its guards, the git hooks that run it, and the pinned CLI installers.
 
+What the scanners report on real code is in [atlases/security-tools/](../../atlases/security-tools/README.md), and how teams set up their agents in [atlases/agent-sdlc/](../../atlases/agent-sdlc/README.md).
+
 Templates marked **CI-tested** below execute directly in this repository's `pnpm verify --full`. This repository runs the hooks it ships: `.githooks` links to [`githooks/`](githooks/).
 
 ## Contents
 
 | Template | Verification | Purpose | Copy To |
 | --- | --- | --- | --- |
-| [`AGENTS.md`](AGENTS.md) | Lint/docs | Lean repository map, craft bar, and inverted pyramid of constraints | `AGENTS.md` |
+| [`AGENTS.md`](AGENTS.md) | Lint/docs | What the code can't show an agent: commands, one way per job and why, how to work, what to ask first | `AGENTS.md` |
+| [`REVIEW.md`](REVIEW.md) | Lint/docs | What a reviewer looks at, what the checks already cover, and the risks you accepted | `REVIEW.md` |
 | [`CLAUDE.md`](CLAUDE.md) | Lint/docs | Single-line `@AGENTS.md` pointer keeping one canonical instruction file | `CLAUDE.md` |
 | [`claude/settings.json`](claude/settings.json) | CI-tested (`settings.test.ts`) | Claude Code settings: deny reads of secret files, `--no-verify` and `gh pr merge --admin`; ask before `reset --hard`, force pushes, merges and `terraform`/`kubectl`/`helm` changes; empty commit and PR attribution | `.claude/settings.json` |
 | [`verify/verify.ts`](verify/verify.ts) | CI-tested (`verify.test.ts`) | Zero-dependency Node 26 diff-aware verifier (`--full`, `--fast`, `--part`, `--quiet`, `NODE_COMPILE_CACHE`, `TURBO_SCM_BASE`, locked-disable scan, `buf format`, `buf lint` and `buf breaking` when `buf.yaml` exists) | `scripts/verify.ts` |
@@ -46,4 +49,18 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
    }
    ```
 
-3. Update `AGENTS.md` with your repository's map and commands.
+3. Fill in `AGENTS.md` and `REVIEW.md` for your repository, and delete the lines that don't apply.
+
+4. Make a person approve changes to the files that decide what passes. In `.github/CODEOWNERS`, give an owner to `/scripts/`, `/.github/`, `/.githooks/`, `/.claude/`, `tsconfig*.json`, `oxlint*` and `.golangci.yml`, and require code owner review in the branch rules.
+
+## What a green `verify` proves
+
+| A green run says | It doesn't say |
+| --- | --- |
+| The code compiles, and no rule that is on has a report | That each rule catches every case: they read code, and don't run it |
+| The tests pass | That the tests check the right thing. Look at the deleted and changed ones under `look:` |
+| No strict compiler option was turned off without a reason, and the list of suppressed violations didn't grow | That nobody changed a check. It lists that change, and a code owner approves it |
+| No secret in a known format is in the files | That no secret ever was: revoke one that was pushed |
+| The changed files hold. `--full` checks them all | That the change does what was asked. A reviewer decides that, with `verify-cli.ts` as proof |
+
+On your computer, a check whose tool isn't installed prints `skip`. In CI and with `--full` it fails.

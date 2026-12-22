@@ -109,7 +109,7 @@ Run each kit's checks in the verify script and in CI. Keep the copied configs as
    git config core.hooksPath .githooks
    ```
 
-4. **Agent setup:** copy `kits/repo/AGENTS.md`, `kits/repo/CLAUDE.md` and `kits/repo/claude/settings.json`, and adapt the map and commands to the repository.
+4. **Agent setup:** copy `kits/repo/AGENTS.md`, `kits/repo/REVIEW.md`, `kits/repo/CLAUDE.md` and `kits/repo/claude/settings.json`. Fill in what the repository has, and delete the lines that don't apply: each one costs every session.
 5. **CI parity:** run `pnpm verify --full` (or `make full` in Go) in CI with the same tool versions as local runs.
 
 ## 5. Tests the kit is built around

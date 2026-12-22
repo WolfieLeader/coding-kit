@@ -1,6 +1,6 @@
 # The TypeScript Stack
 
-Opinionated paved paths for TypeScript projects across **Node 26**, **Cloudflare Workers**, and **React 19** browsers. Every pick cites the dated facts in [atlases/picks/](../../../atlases/picks/README.md) and [atlases/typescript/](../../../atlases/typescript/README.md).
+Opinionated paved paths for TypeScript projects across **Node 26**, **Cloudflare Workers**, and **React 19** browsers. Every pick cites the dated facts in [atlases/picks/](../../../atlases/picks/README.md) and [atlases/typescript/](../../../atlases/typescript/README.md). [atlases/runtimes/](../../../atlases/runtimes/README.md) compares Node, Bun and Workers, and [atlases/ui-ux/](../../../atlases/ui-ux/README.md) holds the platform rules for screens.
 
 **One rule:** pick one tool per job per workspace package so humans and coding agents never maintain two error models, two query builders, or two caches side by side. High-signal bans are enforced mechanically by [`coding-kit`](README.md) ([`src/oxlint/picks.ts`](src/oxlint/picks.ts) and [`src/oxlint/layers.ts`](src/oxlint/layers.ts)).
 
@@ -69,7 +69,7 @@ Opinionated paved paths for TypeScript projects across **Node 26**, **Cloudflare
 | **Hybrid / Agentic & Mobile E2E** | **`e2e`** (`@e2e-dev/web` + `@e2e-dev/mobile`, combining exact locators with `agent.act` and `--strict-cache` zero-LLM replay for `agent.act` — keep `agent.assert` out of zero-LLM CI runs; fast unified alternative or companion to **Maestro** for iOS/Android) | [`kits/typescript/templates/testing/e2e.config.ts`](../templates/testing/e2e.config.ts) |
 | **Deterministic Simulation & Formal** | **`@anomaly/tear`** (`@anomaly/tear/mbt` with `--plant-bug` / `--fixed` + replay tokens; `@anomaly/tear/pbt` or **`fast-check`** 4) + zero-JVM **`tla-ts`** (`*.tla.ts` with mutant-kill tests) & **TLC** | [`kits/typescript/templates/testing/tear-model.ts`](../templates/testing/tear-model.ts), [`kits/typescript/templates/formal/idempotent-queue.tla.ts`](../templates/formal/idempotent-queue.tla.ts), [`kits/typescript/templates/formal/verify-tla.test.ts`](../templates/formal/verify-tla.test.ts) |
 | **Perf, Telemetry & Trace QA** | **`@hona/strobe`** (statistical PR CPU/memory verdicts with `--require-verdict` / `--noworse`), **`motel`** (local OTLP + SQLite runtime spans), **`unbox-ai`** (bounded read-only AI trace explorer) | [`atlases/craft-orgs/cross-cutting-patterns.md`](../../../atlases/craft-orgs/cross-cutting-patterns.md) |
-| **Runtime self-verification** | Feature-map CLI probes (HTTP, CLI, headless browser) + 4-question test value gate | [`kits/typescript/templates/verification/`](../templates/verification/verify-cli.ts), the test gate in [`kits/repo/AGENTS.md`](../../repo/AGENTS.md#verification) |
+| **Runtime self-verification** | Feature-map CLI probes (HTTP, CLI, headless browser) + a bar that each new test must clear | [`kits/typescript/templates/verification/`](../templates/verification/verify-cli.ts), the test gate in [`kits/repo/AGENTS.md`](../../repo/AGENTS.md#how-to-work) |
 
 ## Systems-Grade TypeScript Patterns
 

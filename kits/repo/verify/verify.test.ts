@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -178,6 +178,10 @@ describe("findDisallowedDisables", () => {
 });
 
 describe("parseArgs & buildStepEnv", () => {
+  it("refuses an option it doesn't know", () => {
+    expect(() => parseArgs(["--ful"])).toThrow('verify: unknown option "--ful"');
+  });
+
   it("parses --fast, --part, --full, and sets NODE_COMPILE_CACHE and TURBO_SCM_BASE", () => {
     const parsed = parseArgs(["--fast", "--part", "lint", "--base=origin/release"], {});
     expect(parsed).toEqual({
@@ -268,5 +272,37 @@ describe("runSteps", () => {
     const steps = [step("a", 'console.log("x")'), step("b", 'console.log("look: y")', { speaks: true })];
     expect((await run(steps, true)).said).toEqual(["ok    b\n  look: y"]);
     expect((await run(steps)).said).toEqual(["ok    a", "ok    b\n  look: y"]);
+  });
+
+  it("says that it skips a step whose program is optional and missing, also with quiet", async () => {
+    const said = ["skip  scan: nothing checked this, since no-such-tool isn't installed"];
+    expect(await run([step("scan", "", { program: "no-such-tool", optional: true })], true)).toEqual({ failed: 0, said });
+  });
+});
+
+describe("a computer without the tools", () => {
+  it.each([
+    ["is told what nothing checked", [], {}, 0, /^skip {2}betterleaks: nothing checked this/m],
+    ["fails with --full", ["--full"], {}, 1, /^FAIL {2}betterleaks\n {2}missing required tool/m],
+    ["fails in CI", [], { CI: "true" }, 1, /^FAIL {2}betterleaks\n {2}missing required tool/m],
+  ])("%s", (_, args, env, status, said) => {
+    const repo = mkdtempSync(join(tmpdir(), "coding-kit-bare-"));
+    try {
+      const bin = join(repo, "bin");
+      mkdirSync(bin);
+      symlinkSync(process.execPath, join(bin, "node"));
+      git(repo, ["init", "-b", "main"]);
+      git(repo, ["commit", "--allow-empty", "-m", "init"]);
+      const verify = join(import.meta.dirname, "verify.ts");
+      const result = spawnSync("node", [verify, "--base=main", ...args], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { HOME: repo, PATH: `${bin}:/usr/bin:/bin`, ...env },
+      });
+      expect(`${result.stdout}${result.stderr}`).toMatch(said);
+      expect(result.status).toBe(status);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

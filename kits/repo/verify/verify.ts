@@ -14,6 +14,8 @@ export type Step = {
   readonly heavy?: boolean;
   /** Prints what a passing step says, also with --quiet. */
   readonly speaks?: boolean;
+  /** Without its program the step is skipped, and says so. Otherwise it fails. */
+  readonly optional?: boolean;
   /** The name of an earlier step that must end first. */
   readonly after?: string;
 };
@@ -48,6 +50,9 @@ export function parseArgs(argv: readonly string[], env: NodeJS.ProcessEnv = proc
     } else if (arg === "--part" && argv[i + 1] !== undefined) {
       part = argv[i + 1];
       i += 1;
+    } else if (arg !== "--") {
+      // Ignored, a mistyped --full would run the small check and look like the big one.
+      throw new Error(`verify: unknown option "${arg}"`);
     }
   }
 
@@ -504,11 +509,14 @@ export function selectStepsByPart<T extends { readonly name: string }>(
   return { matched };
 }
 
-type StepResult = { readonly ok: boolean; readonly text: string };
+/** `show`: print the text also with --quiet. */
+type StepResult = { readonly ok: boolean; readonly show: boolean; readonly text: string };
 
 async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> {
   if (!commandExists(step.program)) {
-    return { ok: false, text: `FAIL  ${step.name}\n  missing required tool: ${step.program}` };
+    return step.optional === true
+      ? { ok: true, show: true, text: `skip  ${step.name}: nothing checked this, since ${step.program} isn't installed` }
+      : { ok: false, show: true, text: `FAIL  ${step.name}\n  missing required tool: ${step.program}` };
   }
 
   const started = Date.now();
@@ -534,10 +542,10 @@ async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> 
     if (shown.length < lines.length) {
       shown.unshift(`... (${String(lines.length - shown.length)} earlier lines omitted)`);
     }
-    return { ok: false, text: `FAIL  ${title}\n${indent(shown.join("\n"))}` };
+    return { ok: false, show: true, text: `FAIL  ${title}\n${indent(shown.join("\n"))}` };
   }
   const said = step.speaks === true ? stdout.trimEnd() : "";
-  return { ok: true, text: `ok    ${title}${said === "" ? "" : `\n${indent(said)}`}` };
+  return { ok: true, show: said !== "", text: `ok    ${title}${said === "" ? "" : `\n${indent(said)}`}` };
 }
 
 /**
@@ -563,12 +571,12 @@ export async function runSteps(
   void Promise.all(Array.from({ length: limit }, work));
 
   let failed = 0;
-  for (const [index, { promise }] of results.entries()) {
-    const { ok, text } = await promise;
+  for (const { promise } of results) {
+    const { ok, show, text } = await promise;
     if (!ok) {
       failed += 1;
       console.error(text);
-    } else if (!quiet || (steps[index]?.speaks === true && text.includes("\n"))) {
+    } else if (show || !quiet) {
       console.log(text);
     }
   }
@@ -605,25 +613,26 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     files.filter((file) => re.test(file) && existsSync(file));
 
   const steps: Step[] = [];
+  // A laptop may lack one of these tools. CI and a full run may not: they decide what merges.
+  const optional = !options.full && process.env["CI"] === undefined;
 
   // Secrets in the branch's commits (HEAD's whole history with --full). Allow comments are off, so a
   // finding is waved only through .betterleaks.toml or a hashed .betterleaksignore entry.
-  if (commandExists("betterleaks")) {
-    steps.push({
-      name: "betterleaks",
-      program: "betterleaks",
-      args: [
-        "git",
-        "--no-banner",
-        "--no-color",
-        "--redact",
-        "--no-allow-signatures",
-        ...(existsSync(".betterleaks.toml") ? ["--config", ".betterleaks.toml"] : []),
-        ...(existsSync(".betterleaksignore") ? ["--ignore-file", ".betterleaksignore"] : []),
-        `--revision=${runFull ? "HEAD" : `${options.baseRef}..HEAD`}`,
-      ],
-    });
-  }
+  steps.push({
+    name: "betterleaks",
+    program: "betterleaks",
+    optional,
+    args: [
+      "git",
+      "--no-banner",
+      "--no-color",
+      "--redact",
+      "--no-allow-signatures",
+      ...(existsSync(".betterleaks.toml") ? ["--config", ".betterleaks.toml"] : []),
+      ...(existsSync(".betterleaksignore") ? ["--ignore-file", ".betterleaksignore"] : []),
+      `--revision=${runFull ? "HEAD" : `${options.baseRef}..HEAD`}`,
+    ],
+  });
 
   if (existsSync("scripts/check-unicode.ts")) {
     steps.push({
@@ -644,10 +653,11 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
 
   if (matches(/\.(?:md|mdx|txt)$/)) {
     const mdFiles = runFull ? gitLines(["ls-files", "*.md"]).lines : matchingFiles(/\.md$/);
-    if (mdFiles.length > 0 && commandExists("lychee")) {
+    if (mdFiles.length > 0) {
       steps.push({
         name: "lychee",
         program: "lychee",
+        optional,
         args: ["--offline", "--no-progress", "--include-fragments", ...mdFiles],
       });
     }
@@ -655,10 +665,11 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     const proseFiles = runFull
       ? gitLines(["ls-files", "*.md", "*.txt"]).lines
       : matchingFiles(/\.(?:md|mdx|txt)$/);
-    if (proseFiles.length > 0 && commandExists("typos")) {
+    if (proseFiles.length > 0) {
       steps.push({
         name: "typos",
         program: "typos",
+        optional,
         args: ["--format", "brief", "--force-exclude", ...proseFiles],
       });
     }
@@ -717,13 +728,14 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
   // keeps named files under the same ignores (test folders, .semgrepignore) as a full run.
   const opengrepRules = "node_modules/coding-kit/opengrep";
   const scriptFile = /\.[cm]?[jt]sx?$/;
-  if (existsSync(opengrepRules) && commandExists("opengrep") && matches(scriptFile)) {
+  if (existsSync(opengrepRules) && matches(scriptFile)) {
     const changed = matchingFiles(scriptFile);
     const targets = runFull ? ["--enable-interfile", "."] : changed.length > 0 ? ["--force-exclude", ...changed] : [];
     if (targets.length > 0) {
       steps.push({
         name: "opengrep",
         program: "opengrep",
+        optional,
         args: ["scan", "--config", opengrepRules, "--no-rewrite-rule-ids", "--error", "--quiet", ...targets],
       });
     }
@@ -767,11 +779,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
   ].some(
     (name) => existsSync(name),
   );
-  if (
-    hasKnipConfig &&
-    (existsSync("node_modules/.bin/knip") || commandExists("knip")) &&
-    matches(/\.(?:ts|tsx|js|jsx|mjs|cjs|json)$/)
-  ) {
+  if (hasKnipConfig && matches(/\.(?:ts|tsx|js|jsx|mjs|cjs|json)$/)) {
     steps.push(
       {
         name: "knip",

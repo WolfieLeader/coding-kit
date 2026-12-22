@@ -58,6 +58,8 @@ tofu providers lock \
 
 ## Decided checks
 
+The facts behind them are in [atlases/terraform/](../../atlases/terraform/README.md).
+
 In addition to the TFLint rulesets in [`rules/`](rules), [`check-terraform.ts`](scripts/check-terraform.ts) runs 8 structural checks decided in [`decisions.yaml`](decisions.yaml) over the files git tracks (a root module is a directory with a `backend` or `cloud` block):
 
 | Check | Fails on |

@@ -5,6 +5,8 @@ All notable changes to `coding-kit` are documented in this file.
 ## 0.5.0
 
 ### Added
+- **The agent files are half as long.** [`AGENTS.md`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/AGENTS.md) keeps only what the code can't show, each with its reason, and [`REVIEW.md`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/REVIEW.md) tells a reviewer what to look at and which risks are accepted.
+- **`verify.ts` never passes what it couldn't check.** A missing scanner prints `skip` on your computer, and fails in CI and with `--full`. Until now it was left out without a word. A mistyped option is refused.
 - **`checkArchitecture()` from `coding-kit/architecture`** holds which modules may import each other, as one Vitest test. It follows each import to the file it reaches, where `boundaries()` and `deep-module-boundaries` read its text and miss an alias or a longer path. It needs `oxc-parser` and `oxc-resolver`, both optional peers. See [Module boundaries](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/README.md#module-boundaries).
 
 ### Changed
