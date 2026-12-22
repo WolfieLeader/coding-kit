@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -24,14 +24,14 @@ function checkoutDir({ repo, sha }: Repo): string {
 /** The repository at its pinned commit, fetched once. */
 export async function checkout(repo: Repo): Promise<string> {
   const dir = checkoutDir(repo);
-  const done = join(dir, ".git", "corpus-done");
-  if (!existsSync(done)) {
+  const git = (...args: string[]): Promise<{ readonly stdout: string }> => exec("git", ["-C", dir, ...args]);
+  // Git moves HEAD last, so a checkout that was cut off still has another one.
+  const head = await git("rev-parse", "HEAD").catch(() => undefined);
+  if (head?.stdout.trim() !== repo.sha) {
     mkdirSync(dir, { recursive: true });
-    const git = (...args: string[]): Promise<unknown> => exec("git", ["-C", dir, ...args]);
     await git("init", "--quiet");
     await git("fetch", "--quiet", "--depth=1", `https://github.com/${repo.repo}`, repo.sha);
     await git("checkout", "--quiet", "--force", "FETCH_HEAD");
-    writeFileSync(done, "");
   }
   return realpathSync(dir);
 }
