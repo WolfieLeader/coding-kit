@@ -403,13 +403,43 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | --- | --- | --- |
 | `coding-kit/import-boundaries` | Auto (via helpers) | Enforce additive import restrictions from `domainPurity()`, `coreOnlyImports()`, and `boundaries()` without clobbering `eslint/no-restricted-imports` |
 | `coding-kit/no-restricted-import-names` | Auto (via the stack) | Ban some of a module's exports (`forwardRef` and `createElement` from `react`, Effect's `Schema` under `schema: "zod"`) where they are read: a named import or re-export, or a member of a namespace or default import, `import()` or `require()`. Oxlint's `importNames` would also reject every `import * as React from "react"` |
-| `coding-kit/deep-module-boundaries` | Opt-in (Architecture) | Import modules only through root entry files; block cross-module test fixtures and `export *` internals |
+| `coding-kit/deep-module-boundaries` | Opt-in (Architecture) | Import modules only through root entry files; block cross-module test fixtures and `export *` internals. It reads the text of an import; [`checkArchitecture()`](#module-boundaries) follows it to the file |
 | `coding-kit/no-junk-drawer-folders` | Always | Refuse imports from vague `/utils`, `/helpers`, `/common`, `/misc` folders |
 
-Opt-in architectural boundary helpers exported from `"coding-kit"`:
+#### Module boundaries
+
+`checkArchitecture()` holds one line: **a module imports another only through an edge that says why.** Write it as a test, and `vitest run` holds it:
 
 ```ts
-import { boundaries, coreOnlyImports, defineCodingKitConfig, domainPurity } from "coding-kit";
+// test/architecture.test.ts
+import { checkArchitecture } from "coding-kit/architecture";
+import { expect, it } from "vitest";
+
+it("keeps the modules apart", () => {
+  expect(
+    checkArchitecture({
+      modules: ["src/features/*"], // each folder is a module
+      roots: ["src/main.ts", "src/routes", "test"], // these may import every module
+      edges: [{ from: "src/features/orders", to: "src/features/billing", why: "An order holds funds first." }],
+    }),
+  ).toEqual([]);
+});
+```
+
+- **It follows an import to its file:** a `tsconfig.json` path, a longer relative path, a type import, `import()` and a workspace package all count as what they reach. An alias that it can't follow is reported.
+- **Shared code** (neither a module nor a root) imports no module. Through it, every module would reach that one.
+- **A module is imported through its `index.ts`**, or through its package's `exports`. `entries` names other files, and `entries: []` opens them all.
+- **Nothing goes stale:** an edge that nothing uses and a folder that matches nothing are reported.
+- **Install** `oxc-parser` and `oxc-resolver` beside the kit: `pnpm add -D -E oxc-parser@0.162.0 oxc-resolver@11.25.0`. It reads 2,500 files in under a second.
+
+The Go kit's [`architecture_test.go`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/go/templates/architecture/architecture_test.go.tmpl) holds the same policy with the same words.
+
+#### Banned imports
+
+Helpers from `"coding-kit"` that ban packages and globals in some folders. They read the text of an import, so use them for package names, and `checkArchitecture()` for folders:
+
+```ts
+import { coreOnlyImports, defineCodingKitConfig, domainPurity } from "coding-kit";
 
 export default defineCodingKitConfig({
   runtime: ["node"],
@@ -418,7 +448,6 @@ export default defineCodingKitConfig({
   overrides: [
     domainPurity({ files: ["src/domain/**/*.ts"], extraBannedImports: ["^drizzle-orm"] }),
     coreOnlyImports({ files: ["src/**/*.ts"], excludeFiles: ["src/core/**"] }),
-    ...boundaries([{ files: ["src/features/billing/**/*.ts"], disallow: ["^\\.\\./auth/internal/"] }]),
   ],
 });
 ```

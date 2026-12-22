@@ -49,6 +49,8 @@ Copy every file from one tagged `coding-kit` commit, and record that commit (sec
    - Next.js packages: make the `typecheck` script `next typegen && tsc --noEmit`. Route types and `next-env.d.ts` come only from `next dev`, `next build` or [`next typegen`](https://nextjs.org/docs/app/api-reference/cli/next#next-typegen-options), so a bare `tsc` in CI checks no route types.
    - Optional: `stylelint.config.mjs` (`stylelintConfig`), `.htmlvalidate.mjs` (`htmlValidateConfig`), `knip.config.ts` (`knipConfig`), all imported from `"coding-kit"`.
 
+4. When the repository has feature folders or packages that should stay apart, write `test/architecture.test.ts` with `checkArchitecture()` from `"coding-kit/architecture"` ([Module boundaries](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/README.md#module-boundaries)). Give each import between modules that exists today an edge with its real reason, or tell the user which ones have none.
+
 ### Path B: only some rules
 
 When a repository keeps its own linter config and wants specific custom rules:
@@ -81,7 +83,7 @@ When a repository keeps its own linter config and wants specific custom rules:
 
 4. Copy the structural templates that apply:
    - `kits/go/templates/routes/`: tests fail on unreviewed HTTP route drift.
-   - `kits/go/templates/architecture/architecture_test.go.tmpl`: holds package layout and slice boundaries in plain `go test ./...`.
+   - `kits/go/templates/architecture/architecture_test.go.tmpl`: holds package folders and which modules may import each other. Set `policy` to the folders the repository has.
 
 ## 3. SQL and infrastructure kits
 

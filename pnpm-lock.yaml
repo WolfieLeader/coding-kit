@@ -218,6 +218,12 @@ importers:
       knip:
         specifier: 6.57.0
         version: 6.57.0
+      oxc-parser:
+        specifier: 0.162.0
+        version: 0.162.0
+      oxc-resolver:
+        specifier: 11.25.0
+        version: 11.25.0
       oxfmt:
         specifier: 0.84.0
         version: 0.84.0

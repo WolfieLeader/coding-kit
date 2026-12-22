@@ -8,6 +8,7 @@ import { effectPluginConfig } from "./src/oxlint/effect-diagnostics.ts";
 export default defineConfig({
   entry: {
     index: "src/index.ts",
+    "architecture/index": "src/architecture/index.ts",
     "plugin/index": "src/plugin/index.ts",
     "bin/coding-kit": "src/bin/coding-kit.ts",
   },
@@ -32,6 +33,8 @@ export default defineConfig({
   },
   deps: {
     neverBundle: [
+      "oxc-parser",
+      "oxc-resolver",
       "oxlint",
       "oxfmt",
       "stylelint",
