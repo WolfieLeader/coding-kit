@@ -215,7 +215,7 @@ export function createHttpClient(defaults: HttpClientOptions = {}) {
             // Cancel/drain the discarded response body so the underlying connection returns to the pool.
             await response.body?.cancel().catch(() => undefined);
             const expDelay = Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1));
-            const delayMs = rawRetryAfter ?? Math.floor(random() * expDelay);
+            const delayMs = rawRetryAfter ?? random() * expDelay;
             await sleep(delayMs, callerSignal ?? undefined);
             continue;
           }
@@ -229,7 +229,7 @@ export function createHttpClient(defaults: HttpClientOptions = {}) {
             throw err;
           }
           const expDelay = Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1));
-          const delayMs = Math.floor(random() * expDelay);
+          const delayMs = random() * expDelay;
           await sleep(delayMs, callerSignal ?? undefined);
         }
       }
