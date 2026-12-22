@@ -14,14 +14,13 @@ import {
   unwrapExpression,
   walkAst,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { endsOnChange, FUNCTION_TYPES, isExecutor, pausesPolling } from "../polling.ts";
 
-// `setInterval` samples or pokes something while a test runs; the test doesn't wait for it.
-const TIMER = "setTimeout";
+const TIMERS = new Set(["setTimeout", "setInterval"]);
 const TIMER_MODULES = new Set(["node:timers", "timers", "node:timers/promises", "timers/promises"]);
-const FUNCTION_TYPES = new Set(["ArrowFunctionExpression", "FunctionDeclaration", "FunctionExpression"]);
-const LOOP_TYPES = new Set(["DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement"]);
 /** Bun's sleeps. On Bun 1.5.0 fake timers drive `Bun.sleep` like setTimeout, but `Bun.sleepSync` blocks for real. */
 const BUN_SLEEPS = new Set(["sleep", "sleepSync"]);
 /**
@@ -41,76 +40,67 @@ const TIMEOUT_IGNORED = new Set(["isVisible", "isHidden"]);
 /** Unit test runners: their files drive no browser, so an `isEnabled()` there is the code under test's. */
 const UNIT_TEST_MODULES = new Set(["vitest", "@jest/globals", "bun:test", "node:test"]);
 
-/** Whether `root` holds a node that `test` accepts, outside the functions inside it. */
-function holds(root: AstNode, test: (node: AstNode) => boolean): boolean {
-  let found = false;
-  walkAst(root, (node) => {
-    if (found || (node !== root && FUNCTION_TYPES.has(node.type))) return false;
-    found = test(node);
-    return undefined;
-  });
-  return found;
-}
-
-/** A `break` that ends the loop around `node`: one with a label, or one in no inner loop or `switch`. */
-function breaksOut(node: AstNode, loop: AstNode): boolean {
-  if (node.type !== "BreakStatement") return false;
-  if (isAstNode(node.label)) return true;
-  let around = node.parent;
-  while (around !== loop && around != null && !LOOP_TYPES.has(around.type) && around.type !== "SwitchStatement") {
-    around = around.parent;
-  }
-  return around === loop;
-}
-
-/** The executor of `new Promise((resolve) => setTimeout(resolve, 10))` runs in place, so it is part of the loop around it. */
-function runsInPlace(fn: AstNode): boolean {
-  return fn.parent?.type === "NewExpression" && getIdentifierName(unwrapExpression(fn.parent.callee)) === "Promise";
-}
-
-/** A pause in a loop that ends early when the thing it looks at happens: the wait is for that, and not for the clock. */
-function pausesPolling(call: AstNode): boolean {
-  for (let node = call.parent; node !== null && node !== undefined; node = node.parent) {
-    if (FUNCTION_TYPES.has(node.type) && !runsInPlace(node)) return false;
-    if (!LOOP_TYPES.has(node.type)) continue;
-    const loop = node;
-    const asks = loop.type === "WhileStatement" || loop.type === "DoWhileStatement";
-    if (
-      asks &&
-      isAstNode(loop.test) &&
-      holds(loop.test, ({ type }) => type === "CallExpression" || type === "MemberExpression")
-    ) {
-      return true;
-    }
-    if (isAstNode(loop.body) && holds(loop.body, (inner) => inner.type === "ReturnStatement" || breaksOut(inner, loop)))
-      return true;
-  }
-  return false;
+/** The function that runs a promise: `new Promise((resolve, reject) => …)`. */
+function enclosingExecutor(call: AstNode): AstNode | undefined {
+  let node = call.parent;
+  while (node != null && !FUNCTION_TYPES.has(node.type)) node = node.parent;
+  return node != null && isExecutor(node) ? node : undefined;
 }
 
 /** `setTimeout(() => reject(new Error("too slow")), 5000)`: a limit on a wait, and not the wait. */
 function isDeadline(call: AstNode): boolean {
+  for (let node = call.parent; node != null; node = node.parent) {
+    if (FUNCTION_TYPES.has(node.type) && !isExecutor(node)) break;
+    const race = node.type === "ArrayExpression" ? unwrapExpression(node.parent?.callee) : undefined;
+    if (race?.type === "MemberExpression" && getMemberPropertyName(race) === "race") return true;
+  }
+
+  const [resolve, reject] = (enclosingExecutor(call)?.params ?? []).map(getIdentifierName);
+  const stops = new Set(["throw", "reject", "abort", reject]);
+  const goesOn = new Set(["resolve", "done", "expect", resolve]);
   const callback = unwrapExpression(call.arguments?.[0]);
-  if (getIdentifierName(callback) === "reject") return true;
+  const name = getIdentifierName(callback);
+  if (name !== undefined) return stops.has(name);
   if (callback === undefined || !FUNCTION_TYPES.has(callback.type) || !isAstNode(callback.body)) return false;
-  return holds(callback.body, (node) => {
-    if (node.type === "ThrowStatement") return true;
+  // When it can go on too, the test waits for the clock and then looks.
+  const called = new Set<string>();
+  walkAst(callback.body, (node) => {
+    if (node.type === "ThrowStatement") called.add("throw");
     const callee = node.type === "CallExpression" ? unwrapExpression(node.callee) : undefined;
-    const name = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
-    return name === "reject" || name === "abort";
+    called.add((callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee)) ?? "");
   });
+  return !called.isDisjointFrom(stops) && called.isDisjointFrom(goesOn);
 }
 
 /** `sleep(0)` waits for no time: it lets other work run first. */
-function isZeroDelay(call: AstNode): boolean {
-  return (call.arguments ?? []).some((arg) => {
-    const value = unwrapExpression(arg);
-    return value?.type === "Literal" && value.value === 0;
-  });
+function isZeroDelay(delay: AstNode | undefined): boolean {
+  const value = unwrapExpression(delay);
+  return value?.type === "Literal" && value.value === 0;
 }
 
-function isFixedWait(call: AstNode): boolean {
-  return !isZeroDelay(call) && !isDeadline(call) && !pausesPolling(call);
+/** A pause for a set time: not zero, not a limit on another wait, and not between two looks at a condition. */
+function isFixedWait(call: AstNode, context: RuleContext): boolean {
+  // The global timer takes the function first, and a sleep only the time.
+  const callback = unwrapExpression(call.arguments?.[0]);
+  const takesFunction = callback !== undefined && (call.arguments?.length ?? 0) > 1 && callback.type !== "Literal";
+  return !isZeroDelay(call.arguments?.[takesFunction ? 1 : 0]) && !isDeadline(call) && !pausesPolling(call, context);
+}
+
+/** An interval samples or pokes something while a test runs. It is the wait when the test goes on at its first tick. */
+function isIntervalWait(call: AstNode, context: RuleContext): boolean {
+  if (call.parent?.type === "ForOfStatement" && call.parent.right === call) return !pausesPolling(call, context);
+  const resolve = getIdentifierName(enclosingExecutor(call)?.params?.[0]);
+  const callback = unwrapExpression(call.arguments?.[0]);
+  if (resolve === undefined || callback === undefined) return false;
+  if (getIdentifierName(callback) === resolve) return true;
+  if (!FUNCTION_TYPES.has(callback.type) || !isAstNode(callback.body)) return false;
+  const resolves = (node: AstNode): boolean =>
+    node.type === "CallExpression" && getIdentifierName(unwrapExpression(node.callee)) === resolve;
+  const ends: AstNode[] = [];
+  walkAst(callback.body, (node) => {
+    if (resolves(node)) ends.push(node);
+  });
+  return ends.length > 0 && !endsOnChange(callback, resolves, context);
 }
 
 /** `expect(await locator.isVisible())` or `expect.soft(...)`: the read and its web-first assertion. */
@@ -193,6 +183,19 @@ export const noRealTimeWaitInTests: RuleModule = {
       return true;
     };
 
+    /** `setTimeout` or `setInterval`: the global, or an import from Node's timers. */
+    const timerName = (callee: AstNode): string | undefined => {
+      const name = getIdentifierName(callee);
+      const imported = name === undefined ? undefined : importedTimerFns.get(name);
+      if (imported !== undefined) return imported;
+      const method = callee.type === "MemberExpression" ? getMemberPropertyName(callee) : name;
+      if (method === undefined || !TIMERS.has(method)) return undefined;
+      const owner = callee.type === "MemberExpression" ? getIdentifierName(unwrapExpression(callee.object)) : undefined;
+      if (owner !== undefined && importedTimerNamespaces.has(owner)) return method;
+      if (!isGlobalOrBareIdentifier(callee, method)) return undefined;
+      return callee.type === "Identifier" && isShadowedIdentifier(context, callee, method) ? undefined : method;
+    };
+
     return {
       Program(node) {
         const text = context.sourceCode.getText(node);
@@ -239,9 +242,7 @@ export const noRealTimeWaitInTests: RuleModule = {
           if (spec.type === "ImportSpecifier") {
             const importedNode = (spec as AstNode & { readonly imported?: AstNode | null }).imported;
             const imported = getIdentifierName(importedNode) ?? getStringValue(importedNode) ?? local;
-            if (imported === TIMER) {
-              importedTimerFns.set(local, imported);
-            }
+            if (TIMERS.has(imported)) importedTimerFns.set(local, imported);
           } else {
             importedTimerNamespaces.add(local);
           }
@@ -259,13 +260,13 @@ export const noRealTimeWaitInTests: RuleModule = {
 
         const bunMethod = resolveBunApi(callee, bunTracker, context);
         if (bunMethod !== undefined && BUN_SLEEPS.has(bunMethod) && (bunMethod === "sleepSync" || !usesFakeTimers)) {
-          if (isFixedWait(node))
+          if (isFixedWait(node, context))
             context.report({ node, messageId: "realTimeWait", data: { name: `Bun.${bunMethod}` } });
           return;
         }
 
         const bareName = getIdentifierName(callee);
-        if (bareName !== undefined && schedulerWaitAliases.has(bareName) && isFixedWait(node)) {
+        if (bareName !== undefined && schedulerWaitAliases.has(bareName) && isFixedWait(node, context)) {
           context.report({
             node,
             messageId: "realTimeWait",
@@ -273,21 +274,10 @@ export const noRealTimeWaitInTests: RuleModule = {
           });
           return;
         }
-        if (!usesFakeTimers && bareName !== undefined) {
-          const importedName = importedTimerFns.get(bareName);
-          if (importedName !== undefined && isFixedWait(node)) {
-            context.report({
-              node,
-              messageId: "realTimeWait",
-              data: { name: importedName },
-            });
-            return;
-          }
-        }
-
-        if (!usesFakeTimers && isGlobalOrBareIdentifier(callee, TIMER)) {
-          if (callee.type === "Identifier" && isShadowedIdentifier(context, callee, TIMER)) return;
-          if (isFixedWait(node)) context.report({ node, messageId: "realTimeWait", data: { name: TIMER } });
+        const timer = timerName(callee);
+        if (timer !== undefined) {
+          const isWait = timer === "setInterval" ? isIntervalWait(node, context) : isFixedWait(node, context);
+          if (!usesFakeTimers && isWait) context.report({ node, messageId: "realTimeWait", data: { name: timer } });
           return;
         }
 
@@ -307,23 +297,13 @@ export const noRealTimeWaitInTests: RuleModule = {
             });
             return;
           }
-          if (method === "wait" && isUnshadowedScheduler(callee.object) && isFixedWait(node)) {
+          if (method === "wait" && isUnshadowedScheduler(callee.object) && isFixedWait(node, context)) {
             context.report({
               node,
               messageId: "realTimeWait",
               data: { name: "scheduler.wait" },
             });
             return;
-          }
-          if (!usesFakeTimers && method === TIMER && isFixedWait(node)) {
-            const objName = getIdentifierName(unwrapExpression(callee.object));
-            if (objName !== undefined && importedTimerNamespaces.has(objName)) {
-              context.report({
-                node,
-                messageId: "realTimeWait",
-                data: { name: method },
-              });
-            }
           }
         }
       },

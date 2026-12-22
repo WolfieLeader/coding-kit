@@ -94,10 +94,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-type runner interface {
-	Exec(ctx context.Context, sql string, args ...any) (any, error)
-}
-
 func addUser(context.Context, any, string) error { return nil }
 
 func add(ctx context.Context, conn *pgx.Conn) error {
@@ -106,6 +102,46 @@ func add(ctx context.Context, conn *pgx.Conn) error {
 			return err
 		}
 		return addUser(ctx, conn, "b") // bad
+	})
+}
+```
+
+## Bad: the store opens the transaction, and its handle is a field
+
+```ts
+import { addUser } from "./users.ts";
+
+export class Store {
+  constructor(private readonly db: Database) {}
+  add(name: string) {
+    return this.db.transaction(async (tx) => {
+      await addUser(tx, name);
+      await addUser(this.db, name); // bad
+    });
+  }
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type Store struct{ conn *pgx.Conn }
+
+func (s *Store) InTx(ctx context.Context, run func(tx pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.conn, run)
+}
+
+func addUser(context.Context, any, string) error { return nil }
+
+func (s *Store) add(ctx context.Context) error {
+	return s.InTx(ctx, func(tx pgx.Tx) error {
+		return addUser(ctx, s.conn, "a") // bad
 	})
 }
 ```
@@ -172,6 +208,37 @@ func add(ctx context.Context, conn *pgx.Conn) error {
 	}
 	_, err = conn.Exec(ctx, "ANALYZE users")
 	return err
+}
+```
+
+## Look-alike: a helper that gets the handle and the transaction
+
+```ts
+import { bind } from "./bind.ts";
+import { db } from "./db.ts";
+
+export const add = (name: string) => db.transaction((tx) => bind(db, tx).add(name));
+```
+
+```go
+package store
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type queries struct{}
+
+func (queries) add(context.Context) error { return nil }
+
+func bind(*pgx.Conn, pgx.Tx) queries { return queries{} }
+
+func add(ctx context.Context, conn *pgx.Conn) error {
+	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		return bind(conn, tx).add(ctx)
+	})
 }
 ```
 

@@ -42,6 +42,30 @@ package role
 const name = "a<U+3164>b" // bad
 ```
 
+## Bad: a break between two letters that never need one
+
+```ts
+export const role = "管理<U+200B>员"; // bad
+```
+
+```go
+package role
+
+const role = "管理<U+200B>员" // bad
+```
+
+## Bad: hidden letters behind a flag that no region has
+
+```ts
+export const flag = "🏴<U+E0061><U+E0064><U+E006D><U+E0069><U+E006E><U+E007F>"; // bad
+```
+
+```go
+package role
+
+const flag = "🏴<U+E0061><U+E0064><U+E006D><U+E0069><U+E006E><U+E007F>" // bad
+```
+
 ## Bad: a direction override
 
 ```ts

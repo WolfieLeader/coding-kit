@@ -16,14 +16,13 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/types"
-	"regexp"
 	"slices"
-	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
 	"golang.org/x/tools/go/ast/inspector"
 
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/sensitive"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
@@ -79,24 +78,20 @@ func run(pass *analysis.Pass) (any, error) {
 // logField is a key and its value in a log/slog call.
 type logField struct{ key, value ast.Expr }
 
-// secretKeys hold a secret under any spelling: access_token, accessToken. The
-// TypeScript kit's structured-logs holds the same list, and
-// invariants/safe-logs.md the cases that both must agree on.
-var secretKeys = []string{
-	"password", "passwd", "secret", "token", "accesstoken", "refreshtoken", "apikey", "privatekey", "authorization",
-	"cookie", "setcookie", "creditcard", "cvv", "ssn", "jwt", "bearer", "sessiontoken", "clientsecret",
-}
-
-// safeCall names a helper that hides or replaces a secret: redact(token).
-var safeCall = regexp.MustCompile(`(?i)redact|mask|hash`)
+// hides are words of a helper or a value that hides a secret: redact(token),
+// maskedToken. describes are last words of a value that tells about a secret,
+// and is not the secret: secret.Name.
+var (
+	hides     = []string{"redact", "redacted", "mask", "masked", "hash", "hashed", "digest", "sha256"}
+	describes = []string{"name", "id", "type", "kind"}
+)
 
 // holdsSecret says whether the key names a secret and the value is text that
-// may hold it: no constant, no number or flag, no type with its own LogValue,
-// and no call that hides it.
+// may hold it: no constant, no number or flag, no error, no type with its own
+// LogValue, and nothing that hides or only describes it.
 func holdsSecret(info *types.Info, field logField) bool {
 	key := info.Types[field.key].Value
-	if key == nil || key.Kind() != constant.String ||
-		!slices.Contains(secretKeys, strings.Join(typeutil.Words(constant.StringVal(key)), "")) {
+	if key == nil || key.Kind() != constant.String || !sensitive.Secret(constant.StringVal(key)) {
 		return false
 	}
 
@@ -105,13 +100,31 @@ func holdsSecret(info *types.Info, field logField) bool {
 		return false
 	}
 
-	if types.NewMethodSet(value.Type).Lookup(nil, "LogValue") != nil {
+	methods := types.NewMethodSet(value.Type)
+	if methods.Lookup(nil, "LogValue") != nil || methods.Lookup(nil, "Error") != nil {
 		return false
 	}
 
-	call, ok := ast.Unparen(field.value).(*ast.CallExpr)
+	source := ast.Unparen(field.value)
 
-	return !ok || !safeCall.MatchString(types.ExprString(call.Fun))
+	call, isCall := source.(*ast.CallExpr)
+	if isCall {
+		source = ast.Unparen(call.Fun)
+	}
+
+	if sel, ok := source.(*ast.SelectorExpr); ok {
+		source = sel.Sel
+	}
+
+	id, ok := source.(*ast.Ident)
+	if !ok {
+		return true
+	}
+
+	words := typeutil.Words(id.Name)
+
+	return !slices.ContainsFunc(words, func(w string) bool { return slices.Contains(hides, w) }) &&
+		(isCall || !slices.Contains(describes, words[len(words)-1]))
 }
 
 // slogFields extracts the fields logged by a log/slog function or Logger method.
@@ -249,7 +262,7 @@ func isUnsafeStruct(t types.Type) bool {
 
 	for field := range str.Fields() {
 		basic, isBasic := field.Type().Underlying().(*types.Basic)
-		if !isBasic || basic.Info()&(types.IsNumeric|types.IsBoolean) == 0 {
+		if !isBasic || basic.Info()&(types.IsNumeric|types.IsBoolean) == 0 || sensitive.Secret(field.Name()) {
 			return true
 		}
 	}

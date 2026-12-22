@@ -6,11 +6,13 @@ import {
   isAstNode,
   isGlobalOrBareIdentifier,
   isStaticString,
+  splitWords,
   unwrapExpression,
   type AstNode,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { namesSecret } from "../sensitive-names.ts";
 
 const CONSOLE_METHODS = new Set(["log", "info", "warn", "error", "debug"]);
 const LOGGER_METHODS = new Set(["trace", "debug", "info", "warn", "error", "fatal"]);
@@ -18,44 +20,28 @@ const EFFECT_LOG_METHODS = new Set(["log", "logTrace", "logDebug", "logInfo", "l
 
 const LOGGER_RECEIVER_PATTERN = /^(?:logger|log|pino|consola)$|(?:Logger|Log)$/;
 
-const SENSITIVE_LOG_KEYS = new Set([
-  "password",
-  "passwd",
-  "secret",
-  "token",
-  "accesstoken",
-  "refreshtoken",
-  "apikey",
-  "privatekey",
-  "authorization",
-  "cookie",
-  "setcookie",
-  "creditcard",
-  "cvv",
-  "ssn",
-  "jwt",
-  "bearer",
-  "sessiontoken",
-  "clientsecret",
-]);
+/** Words of a helper or a value that hides a secret: `redact(…)`, `maskedToken`, `createHash(…).digest()`. */
+const HIDES = new Set(["redact", "redacted", "mask", "masked", "hash", "hashed", "digest", "sha256"]);
+/** The last word of a value that tells about a secret, and is not the secret: `secret.name`. */
+const DESCRIBES = new Set(["name", "id", "type", "kind", "length"]);
 
-/** `"[redacted]"`, `Redacted.make(…)`, or a helper named for the job: `redact(…)`, `maskToken(…)`, `sha256Hash(…)`. */
-const SAFE_CALL = /redact|mask|hash/i;
+/** The name of the variable, the property or the function that a value comes from. */
+function valueName(node: AstNode | undefined): string | undefined {
+  const source = node?.type === "CallExpression" ? unwrapExpression(node.callee) : node;
+  return source?.type === "MemberExpression" ? getMemberPropertyName(source) : getIdentifierName(source);
+}
 
-function isExplicitlyRedactedValue(node: AstNode | undefined): boolean {
-  const target = unwrapExpression(node);
-  if (target === undefined) return false;
-  const str = getStringValue(target);
-  if (str !== undefined && /redact/i.test(str)) return true;
-  if (target.type === "CallExpression") {
-    const callee = unwrapExpression(target.callee);
-    const names = [getIdentifierName(callee)];
-    if (callee?.type === "MemberExpression") {
-      names.push(getMemberPropertyName(callee), getIdentifierName(unwrapExpression(callee.object)));
-    }
-    return names.some((name) => name !== undefined && SAFE_CALL.test(name));
-  }
-  return false;
+/** Whether a value under a secret's name shows no secret: a fixed value, a yes or no, a hash, or its name. */
+function hidesSecret(node: AstNode | undefined): boolean {
+  let value = unwrapExpression(node);
+  if (value?.type === "AwaitExpression") value = unwrapExpression(value.argument);
+  if (value === undefined || value.type === "Literal") return true;
+  if (value.type === "UnaryExpression") return value.operator === "!" || value.operator === "typeof";
+  const callee = value.type === "CallExpression" ? unwrapExpression(value.callee) : undefined;
+  if (callee?.type === "MemberExpression" && getIdentifierName(unwrapExpression(callee.object)) === "Redacted")
+    return getMemberPropertyName(callee) === "make";
+  const words = splitWords(valueName(value) ?? "");
+  return words.some((word) => HIDES.has(word)) || (callee === undefined && DESCRIBES.has(words.at(-1) ?? ""));
 }
 
 const REQUEST_MESSAGES = new Map([
@@ -64,12 +50,18 @@ const REQUEST_MESSAGES = new Map([
   ["originalUrl", "rawUrl"],
 ]);
 
+/** An error carries the request that we sent: `error.request.url`. */
+const ERROR_NAME = /^(?:e|err|error|cause)$|(?:Err|Error)$/;
+
 /** The message for a request's headers or URL (`req.headers`, `c.req.url`), or `undefined`. */
 function rawRequestMessage(node: AstNode | undefined): string | undefined {
   const target = unwrapExpression(node);
   if (target?.type !== "MemberExpression") return undefined;
-  const holder = extractReceiverName(target.object);
-  if (holder !== "req" && holder !== "request" && holder !== "c") return undefined;
+  const holder = unwrapExpression(target.object);
+  const name = extractReceiverName(holder);
+  if (name !== "req" && name !== "request") return undefined;
+  if (holder?.type === "MemberExpression" && ERROR_NAME.test(extractReceiverName(holder.object) ?? ""))
+    return undefined;
   return REQUEST_MESSAGES.get(getMemberPropertyName(target) ?? "");
 }
 
@@ -80,12 +72,9 @@ function checkLogObjectForSecrets(context: RuleContext, objNode: AstNode | undef
     if (prop.type !== "Property") continue;
     const keyName = getPropertyName(prop.key, Boolean(prop.computed));
     const valNode = isAstNode(prop.value) ? prop.value : undefined;
-    if (keyName !== undefined) {
-      const normalized = keyName.toLowerCase().replace(/[_-]/g, "");
-      if (SENSITIVE_LOG_KEYS.has(normalized) && !isExplicitlyRedactedValue(valNode)) {
-        context.report({ node: prop, messageId: "sensitiveField", data: { field: keyName } });
-        continue;
-      }
+    if (keyName !== undefined && namesSecret(keyName) && !hidesSecret(valNode)) {
+      context.report({ node: prop, messageId: "sensitiveField", data: { field: keyName } });
+      continue;
     }
     const messageId = rawRequestMessage(valNode);
     if (messageId !== undefined) context.report({ node: prop, messageId });

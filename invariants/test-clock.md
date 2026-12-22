@@ -35,6 +35,196 @@ func TestExpires(t *testing.T) {
 }
 ```
 
+## Bad: a wait, and then the check in the timer's own function
+
+```ts main.test.ts
+import { expect, it } from "vitest";
+import { cache } from "./cache.ts";
+
+it("expires", () =>
+  new Promise<void>((resolve, reject) => {
+    setTimeout(() => (cache.size === 0 ? resolve() : reject(new Error("not expired"))), 50); // bad
+  }));
+```
+
+```go main_test.go
+package cache
+
+import (
+	"testing"
+	"time"
+)
+
+func size() int { return 0 }
+
+func TestExpires(t *testing.T) {
+	expired := make(chan bool)
+	go func() {
+		<-time.After(50 * time.Millisecond) // bad
+		expired <- size() == 0
+	}()
+	if !<-expired {
+		t.Fatal("not expired")
+	}
+}
+```
+
+## Bad: a ticker as the sleep
+
+```ts main.test.ts
+import { expect, it } from "vitest";
+import { cache } from "./cache.ts";
+
+it("expires", async () => {
+  await new Promise((resolve) => setInterval(resolve, 50)); // bad
+  expect(cache.size).toBe(0);
+});
+```
+
+```go main_test.go
+package cache
+
+import (
+	"testing"
+	"time"
+)
+
+func size() int { return 0 }
+
+func TestExpires(t *testing.T) {
+	<-time.NewTicker(50 * time.Millisecond).C // bad
+	if size() != 0 {
+		t.Fatal("not expired")
+	}
+}
+```
+
+## Bad: a loop that only counts its sleeps
+
+```ts main.test.ts
+import { setTimeout } from "node:timers/promises";
+import { expect, it } from "vitest";
+import { cache } from "./cache.ts";
+
+it("expires", async () => {
+  let turns = 0;
+  while (turns < 5) {
+    await setTimeout(10); // bad
+    turns += 1;
+  }
+  expect(cache.size).toBe(0);
+});
+```
+
+```go main_test.go
+package cache
+
+import (
+	"testing"
+	"time"
+)
+
+func size() int { return 0 }
+
+func TestExpires(t *testing.T) {
+	turns := 0
+	for turns < 5 {
+		<-time.After(10 * time.Millisecond) // bad
+		turns++
+	}
+	if size() != 0 {
+		t.Fatal("not expired")
+	}
+}
+```
+
+## Bad: a loop that waits for a time of day
+
+```ts main.test.ts
+import { setTimeout } from "node:timers/promises";
+import { expect, it } from "vitest";
+import { cache } from "./cache.ts";
+
+it("expires", async () => {
+  const start = Date.now();
+  while (Date.now() - start < 50) {
+    await setTimeout(10); // bad
+  }
+  expect(cache.size).toBe(0);
+});
+```
+
+```go main_test.go
+package cache
+
+import (
+	"testing"
+	"time"
+)
+
+func size() int { return 0 }
+
+func TestExpires(t *testing.T) {
+	start := time.Now()
+	for time.Since(start) < 50*time.Millisecond {
+		<-time.After(10 * time.Millisecond) // bad
+	}
+	if size() != 0 {
+		t.Fatal("not expired")
+	}
+}
+```
+
+## Bad: a sleep for each row of a table
+
+```ts main.test.ts
+import { setTimeout } from "node:timers/promises";
+import { expect, it } from "vitest";
+import { cache, rows } from "./cache.ts";
+
+it("expires", async () => {
+  for (const row of rows) {
+    if (row.isLast) break;
+    cache.set(row.key, row.value);
+    await setTimeout(50); // bad
+    expect(cache.size).toBe(0);
+  }
+});
+```
+
+```go main_test.go
+package cache
+
+import (
+	"testing"
+	"time"
+)
+
+type row struct {
+	key    string
+	isLast bool
+}
+
+func set(string) error { return nil }
+func size() int        { return 0 }
+
+func TestExpires(t *testing.T) {
+	for _, r := range []row{{key: "a"}, {key: "b", isLast: true}} {
+		if r.isLast {
+			break
+		}
+		if err := set(r.key); err != nil {
+			t.Error(err)
+			return
+		}
+		<-time.After(50 * time.Millisecond) // bad
+		if size() != 0 {
+			t.Error("not expired")
+		}
+	}
+}
+```
+
 ## Good: a fake clock
 
 ```ts main.test.ts
@@ -136,7 +326,89 @@ func TestStarts(t *testing.T) {
 }
 ```
 
-## Look-alike: a ticker that samples while the test runs
+## Look-alike: a loop that asks again until the answer is yes
+
+```ts main.test.ts
+import { setTimeout } from "node:timers/promises";
+import { expect, it } from "vitest";
+import { ready } from "./server.ts";
+
+it("starts", async () => {
+  let isUp = false;
+  while (!isUp) {
+    isUp = await ready();
+    await setTimeout(10);
+  }
+  expect(isUp).toBe(true);
+});
+```
+
+```go main_test.go
+package server
+
+import (
+	"testing"
+	"time"
+)
+
+func ready() bool { return true }
+
+func TestStarts(t *testing.T) {
+	isUp := false
+	for !isUp {
+		isUp = ready()
+		<-time.After(10 * time.Millisecond)
+	}
+	if !isUp {
+		t.Fatal("not ready")
+	}
+}
+```
+
+## Look-alike: a number of tries, and a way out
+
+```ts main.test.ts
+import { setTimeout } from "node:timers/promises";
+import { expect, it } from "vitest";
+import { load } from "./server.ts";
+
+async function loaded(): Promise<string> {
+  for (let i = 0; i < 50; i += 1) {
+    const state = await load();
+    if (state === "ready") return state;
+    await setTimeout(10);
+  }
+  throw new Error("not ready");
+}
+
+it("starts", async () => {
+  expect(await loaded()).toBe("ready");
+});
+```
+
+```go main_test.go
+package server
+
+import (
+	"testing"
+	"time"
+)
+
+func load() (string, error) { return "ready", nil }
+
+func TestStarts(t *testing.T) {
+	for range 50 {
+		state, err := load()
+		if err == nil && state == "ready" {
+			return
+		}
+		<-time.After(10 * time.Millisecond)
+	}
+	t.Fatal("not ready")
+}
+```
+
+## Look-alike: a ticker that samples while the work runs
 
 ```ts main.test.ts
 import { expect, it } from "vitest";
@@ -160,14 +432,24 @@ import (
 )
 
 func load() int { return 1 }
+func run()      {}
 
 func TestLimit(t *testing.T) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		run()
+	}()
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
-	for range 5 {
-		<-ticker.C
-		if load() > 5 {
-			t.Fatal("over the limit")
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+			if load() > 5 {
+				t.Fatal("over the limit")
+			}
 		}
 	}
 }

@@ -2,9 +2,10 @@
 // testing/synctest bubbles.
 //
 // forbidigo catches time.Sleep in tests, but agents routinely disguise sleeps
-// as <-time.After(...) or time.Tick(...). A wait in a loop that ends early when
-// a condition holds is not reported, and neither is time.NewTicker: on public
-// code it polls a real database or process, which synctest can't drive.
+// as <-time.After(...), <-time.NewTimer(...).C or time.Tick(...). A wait in a
+// loop that ends early when a condition holds is not reported, and neither is a
+// ticker in a variable: on public code it polls a real database or process,
+// which synctest can't drive.
 // Integration and end-to-end tests are skipped: files marked with
 // //go:build integration or e2e (or a tag built on one, integration_tests), files named *_integration_test.go or
 // *_e2e_test.go, and packages with a folder named integration or e2e below
@@ -94,66 +95,16 @@ func checkCall(pass *analysis.Pass, call *ast.CallExpr, stack []ast.Node) {
 	switch {
 	case typeutil.IsFunc(fn, "time", "Tick"):
 		pass.Reportf(call.Pos(), "time.Tick leaks and uses wall-clock time in unit tests; use testing/synctest or a fake clock")
-	case typeutil.IsFunc(fn, "time", "After") && isBareReceive(stack) && !pausesPolling(stack):
+	case typeutil.IsFunc(fn, "time", "After") && isBareReceive(stack) && !pausesPolling(pass.TypesInfo, stack):
 		pass.Reportf(call.Pos(), "bare <-time.After is a wall-clock sleep in unit tests; use testing/synctest or synchronization")
+	case (typeutil.IsFunc(fn, "time", "NewTimer") || typeutil.IsFunc(fn, "time", "NewTicker")) &&
+		isBareReceive(stack[:len(stack)-1]) && !pausesPolling(pass.TypesInfo, stack):
+		pass.Reportf(call.Pos(), "bare <-time.%s(...).C is a wall-clock sleep in unit tests; use testing/synctest or synchronization", fn.Name())
 	}
 }
 
-// pausesPolling says whether the call is in a loop that ends early when the
-// thing it looks at happens: for !ready() {...}, or a loop with a return or a
-// break. The wait is for that, and not for the clock.
-func pausesPolling(stack []ast.Node) bool {
-	for _, n := range slices.Backward(stack) {
-		switch loop := n.(type) {
-		case *ast.FuncDecl, *ast.FuncLit:
-			return false
-		case *ast.ForStmt:
-			if loop.Cond != nil && loop.Post == nil || endsEarly(loop.Body) {
-				return true
-			}
-		case *ast.RangeStmt:
-			if endsEarly(loop.Body) {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-// endsEarly says whether a loop's body holds a return, or a break that ends
-// the loop: one with a label, or one in no inner loop, switch or select.
-func endsEarly(body *ast.BlockStmt) bool {
-	found := false
-
-	var visit func(n ast.Node, inner bool)
-	visit = func(root ast.Node, inner bool) {
-		ast.Inspect(root, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.FuncLit:
-				return false
-			case *ast.ReturnStmt:
-				found = true
-			case *ast.BranchStmt:
-				found = found || n.Tok == token.BREAK && (n.Label != nil || !inner)
-			case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
-				if n != root {
-					visit(n, true)
-
-					return false
-				}
-			}
-
-			return !found
-		})
-	}
-	visit(body, false)
-
-	return found
-}
-
-// isBareReceive reports whether call is directly received from (<-time.After(...))
-// outside a select case (CommClause). Select timeout guards are allowed.
+// isBareReceive reports whether the last node of stack is directly received
+// from (<-time.After(...)) outside a select case (CommClause). Select timeout guards are allowed.
 func isBareReceive(stack []ast.Node) bool {
 	if len(stack) < 2 {
 		return false

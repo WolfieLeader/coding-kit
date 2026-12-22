@@ -276,12 +276,17 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     });
   }
 
-  if (matches(/^corpus\//)) {
+  if (matches(/^(?:corpus|invariants)\//)) {
     steps.push({
-      name: "corpus unit tests",
+      name: "corpus & invariants unit tests",
       program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
-      args: ["run", "--exclude", ".claude/**", "corpus/reports.test.ts"],
+      args: ["run", "--exclude", ".claude/**", "corpus/reports.test.ts", "invariants/cases.test.ts"],
     });
+  }
+
+  // The cases that both kits must agree on.
+  if (matches(/^(?:invariants\/|corpus\/(?:lint|repos)\.ts$|kits\/go\/analyzers\/|kits\/typescript\/coding-kit\/src\/)/)) {
+    steps.push({ name: "invariants", program: "node", args: ["invariants/check.ts"] });
   }
 
   if (
@@ -305,7 +310,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     });
   }
 
-  if (existsSync("kits/typescript/templates/ts/tsconfig.json") && matches(/^(?:corpus\/[^/]+\.ts$|kits\/(?:repo|typescript\/templates|go\/templates\/proto|github-actions\/templates)\/|\.github\/scripts\/|kits\/[^/]+\/scripts\/|\.claude\/settings\.json$|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$)/)) {
+  if (existsSync("kits/typescript/templates/ts/tsconfig.json") && matches(/^(?:(?:corpus|invariants)\/[^/]+\.ts$|kits\/(?:repo|typescript\/templates|go\/templates\/proto|github-actions\/templates)\/|\.github\/scripts\/|kits\/[^/]+\/scripts\/|\.claude\/settings\.json$|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$)/)) {
     // Every workflow template, so a new one can't skip the checks.
     const workflowTemplates = readdirSync("kits/github-actions/templates")
       .filter((name) => name.endsWith(".yml"))

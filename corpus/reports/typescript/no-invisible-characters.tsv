@@ -24,3 +24,4 @@ real	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:640:51	hidden charact
 real	anomalyco/opencode/packages/ui/src/i18n/lo.ts:194:74	stray zero-width space before the closing bracket marks no word break
 real	anomalyco/opencode/packages/ui/src/i18n/ne.ts:31:44	stray zero-width space, doubled, with no use in the Nepali text
 real	anomalyco/opencode/packages/ui/src/i18n/ne.ts:31:47	stray zero-width space, doubled, with no use in the Nepali text
+real	anomalyco/opencode/services/site/src/i18n/ja.ts:56:65	a meant line-break hint that no reader of the file can see; an escape would show it

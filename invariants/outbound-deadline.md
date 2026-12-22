@@ -26,6 +26,37 @@ export const load = (url: string) => fetch(url, { redirect: "error", signal: nul
 
 > **No Go case:** a Go client starts with no deadline, so `Timeout: 0` only says it out loud. That is the stream below.
 
+## Bad: a deadline on something else
+
+```ts
+import { server } from "./server.ts";
+
+export async function restart(url: string): Promise<Response> {
+  await server.close({ signal: AbortSignal.timeout(5000) });
+  return fetch(url, { redirect: "error" }); // bad
+}
+```
+
+```go
+package client
+
+import (
+	"context"
+	"net/http"
+	"time"
+)
+
+func restart(ctx context.Context, server *http.Server, url string) (*http.Response, error) {
+	client := &http.Client{} // bad
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := server.Shutdown(ctx); err != nil {
+		return nil, err
+	}
+	return client.Get(url)
+}
+```
+
 ## Good: a deadline on the call
 
 ```ts

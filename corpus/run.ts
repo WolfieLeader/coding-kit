@@ -57,10 +57,8 @@ async function runTypeScript(repos: readonly TypeScriptRepo[]): Promise<Places> 
   for (const { config, ...repo } of repos) {
     const dir = await checkout(repo);
     await checkFiles(repo, dir, ["."], TYPESCRIPT_FILES);
-    for (const { rule, file, line, column } of lintTypeScript(dir, config)) {
-      if (rule !== "syntax")
-        add(places, rule, `${repo.repo}/${file}:${String(line)}:${String(column)}`);
-    }
+    for (const { rule, file, line, column } of lintTypeScript(dir, config))
+      add(places, rule, `${repo.repo}/${file}:${String(line)}:${String(column)}`);
   }
   return places;
 }

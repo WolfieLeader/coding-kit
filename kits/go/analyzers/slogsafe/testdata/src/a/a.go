@@ -74,3 +74,34 @@ type counts struct {
 }
 
 func goodCounts(c counts) { slog.Info("done", "counts", c) }
+
+func unmask(s string) string { return s }
+
+type hashMap map[string]string
+
+func (m hashMap) get(id string) string { return m[id] }
+
+type secret struct{ Name, Value string }
+
+// Each of these gives the secret back, or never hid it.
+func badHidden(token string, m hashMap, s secret) {
+	slog.Info("login", "auth_token", token)     // want "logging a field named for a secret"
+	slog.Info("login", "x-api-key", token)      // want "logging a field named for a secret"
+	slog.Info("login", "token", unmask(token))  // want "logging a field named for a secret"
+	slog.Info("login", "token", m.get("a"))     // want "logging a field named for a secret"
+	slog.Info("login", "clientSecret", s.Value) // want "logging a field named for a secret"
+}
+
+func goodHidden(hashedToken string, s secret, err error) {
+	slog.Info("login", "token", hashedToken, "secret", s.Name, "password", err)
+	slog.Info("login", "time_to_first_token", hashedToken, "has_password", hashedToken)
+}
+
+type card struct {
+	CVV   int
+	Month int
+}
+
+func badNumber(c card) {
+	slog.Info("paid", "card", c) // want "logging struct a.card directly"
+}

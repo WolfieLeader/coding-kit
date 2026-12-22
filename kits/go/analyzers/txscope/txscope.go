@@ -8,6 +8,7 @@ package txscope
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -40,7 +41,18 @@ var dbMethodNames = []string{
 	"Prepare", "PrepareContext",
 }
 
+// reporter reports a place once: a transaction in a transaction has two callbacks around it.
+type reporter func(pos token.Pos, format string, args ...any)
+
 func run(pass *analysis.Pass) (any, error) {
+	seen := map[token.Pos]bool{}
+	report := func(pos token.Pos, format string, args ...any) {
+		if !seen[pos] {
+			seen[pos] = true
+			pass.Reportf(pos, format, args...)
+		}
+	}
+
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
 		insp.WithStack([]ast.Node{(*ast.File)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node, push bool, _ []ast.Node) bool {
 			if !push {
@@ -52,7 +64,7 @@ func run(pass *analysis.Pass) (any, error) {
 			}
 
 			if call, isCall := n.(*ast.CallExpr); isCall && isTxHelperCall(call) {
-				checkTxCall(pass, call)
+				checkTxCall(pass, call, report)
 			}
 
 			return true
@@ -60,7 +72,7 @@ func run(pass *analysis.Pass) (any, error) {
 	})
 }
 
-func checkTxCall(pass *analysis.Pass, call *ast.CallExpr) {
+func checkTxCall(pass *analysis.Pass, call *ast.CallExpr, report reporter) {
 	for _, arg := range call.Args {
 		fnLit, ok := ast.Unparen(arg).(*ast.FuncLit)
 		if !ok || fnLit.Body == nil {
@@ -68,8 +80,8 @@ func checkTxCall(pass *analysis.Pass, call *ast.CallExpr) {
 		}
 
 		if txParam := findTxParam(pass.TypesInfo, fnLit); txParam != nil {
-			checkTxBody(pass, fnLit, txParam)
-			checkTxArgs(pass, call, fnLit, txParam)
+			checkTxBody(pass, fnLit, txParam, report)
+			checkTxArgs(pass, fnLit, txParam, report)
 		}
 	}
 }
@@ -141,7 +153,7 @@ func looksLikeTxType(t types.Type) bool {
 		strings.Contains(name, "Querier") || name == "DBTX"
 }
 
-func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var) {
+func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, report reporter) {
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
@@ -171,7 +183,7 @@ func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var) {
 		}
 
 		if isOuterDBCall(pass.TypesInfo, sel, call) {
-			pass.Reportf(call.Pos(), "call %s inside transaction callback uses outer %s instead of transaction parameter %s",
+			report(call.Pos(), "call %s inside transaction callback uses outer %s instead of transaction parameter %s",
 				methodName, rootName, txParam.Name())
 		}
 
@@ -179,31 +191,20 @@ func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var) {
 	})
 }
 
-// checkTxArgs reports the handle that opened the transaction (s.db.InTx,
-// pgx.BeginFunc(ctx, conn, ...)) when the callback hands it to another function.
-func checkTxArgs(pass *analysis.Pass, open *ast.CallExpr, fn *ast.FuncLit, txParam *types.Var) {
-	handles := slices.Clone(open.Args)
-	if sel, ok := ast.Unparen(open.Fun).(*ast.SelectorExpr); ok {
-		handles = append(handles, sel.X)
-	}
-
-	outer := map[string]bool{}
-
-	for _, handle := range handles {
-		if obj, name := rootOuterObject(pass.TypesInfo, fn, handle); obj != nil && hasDBMethodSet(pass.TypesInfo.TypeOf(handle)) {
-			outer[name] = true
-		}
-	}
-
+// checkTxArgs reports a handle from outside the callback that the callback hands
+// to another function. bind(conn, tx) gets the transaction too, and runs on
+// that.
+func checkTxArgs(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, report reporter) {
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
-		if !ok {
+		if !ok || slices.ContainsFunc(call.Args, func(arg ast.Expr) bool { return exprUsesObj(pass.TypesInfo, arg, txParam) }) {
 			return true
 		}
 
 		for _, arg := range call.Args {
-			if obj, name := rootOuterObject(pass.TypesInfo, fn, arg); obj != nil && outer[name] {
-				pass.Reportf(arg.Pos(), "passes outer %s inside transaction callback instead of transaction parameter %s", name, txParam.Name())
+			obj, name := rootOuterObject(pass.TypesInfo, fn, arg)
+			if obj != nil && looksLikeDBReceiver(pass.TypesInfo.TypeOf(arg)) {
+				report(arg.Pos(), "passes outer %s inside transaction callback instead of transaction parameter %s", name, txParam.Name())
 			}
 		}
 

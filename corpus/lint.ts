@@ -44,11 +44,12 @@ export default {
 
 type Diagnostic = {
   readonly code?: string;
+  readonly message: string;
   readonly filename: string;
   readonly labels: readonly { readonly span: { readonly line: number; readonly column: number } }[];
 };
 
-/** A file that Oxlint can't parse is reported by the rule `syntax`. */
+/** Fails when a rule crashes, or when Oxlint can't parse a file: no rule would have read it. */
 export function lintTypeScript(dir: string, config: object): Found[] {
   writeFileSync(join(dir, CONFIG), configFile(config));
   // Oxlint exits 1 when it reports something.
@@ -60,9 +61,11 @@ export function lintTypeScript(dir: string, config: object): Found[] {
   if (!res.stdout.startsWith("{"))
     throw new Error(`${dir}: oxlint failed\n${res.stdout}${res.stderr}`);
   const { diagnostics } = JSON.parse(res.stdout) as { readonly diagnostics: readonly Diagnostic[] };
-  return diagnostics.flatMap(({ code, filename, labels }) => {
-    const rule = code === undefined ? "syntax" : /^coding-kit\((.+)\)$/.exec(code)?.[1];
+  return diagnostics.flatMap(({ code, message, filename, labels }) => {
     const span = labels[0]?.span;
+    if (code === undefined)
+      throw new Error(`${dir}/${filename}:${String(span?.line ?? 0)}: ${message}`);
+    const rule = /^coding-kit\((.+)\)$/.exec(code)?.[1];
     return rule === undefined
       ? []
       : [{ rule, file: filename, line: span?.line ?? 0, column: span?.column ?? 0 }];

@@ -43,6 +43,59 @@ func login(password string) {
 }
 ```
 
+## Bad: a longer name for the same secret
+
+```ts
+import { logger } from "./logger.ts";
+
+export function use(value: string): void {
+  logger.info({ auth_token: value }, "used"); // bad
+  logger.info({ userPassword: value }, "used"); // bad
+  logger.info({ "x-api-key": value }, "used"); // bad
+}
+```
+
+```go
+package server
+
+import "log/slog"
+
+func use(value string) {
+	slog.Info("used", "auth_token", value)   // bad
+	slog.Info("used", "userPassword", value) // bad
+	slog.Info("used", "x-api-key", value)    // bad
+}
+```
+
+## Bad: a helper that uncovers the secret
+
+```ts
+import { logger } from "./logger.ts";
+import { hashMap, unmask } from "./tokens.ts";
+
+export function use(token: string): void {
+  logger.info({ token: unmask(token) }, "used"); // bad
+  logger.info({ token: hashMap.get("token") }, "used"); // bad
+}
+```
+
+```go
+package server
+
+import "log/slog"
+
+type store map[string]string
+
+func (s store) get(key string) string { return s[key] }
+
+func unmask(token string) string { return token }
+
+func use(token string, hashMap store) {
+	slog.Info("used", "token", unmask(token))        // bad
+	slog.Info("used", "token", hashMap.get("token")) // bad
+}
+```
+
 ## Bad: a URL with its query
 
 ```ts
@@ -132,12 +185,13 @@ func use(token string) {
 }
 ```
 
-## Look-alike: a count of tokens
+## Look-alike: tokens that open nothing
 
 ```ts
 import { logger } from "./logger.ts";
 
 export const used = (tokens: number) => logger.info({ tokens, maxTokens: 4096 }, "completion");
+export const next = (cursor: string) => logger.info({ next_page_token: cursor }, "page");
 ```
 
 ```go
@@ -147,5 +201,31 @@ import "log/slog"
 
 func used(tokens int) {
 	slog.Info("completion", "tokens", tokens, "maxTokens", 4096)
+}
+
+func next(cursor string) {
+	slog.Info("page", "next_page_token", cursor)
+}
+```
+
+## Look-alike: the name of a secret
+
+```ts
+import { logger } from "./logger.ts";
+
+type Secret = { readonly name: string; readonly value: string };
+
+export const rotated = (secret: Secret) => logger.info({ secret: secret.name }, "rotated");
+```
+
+```go
+package server
+
+import "log/slog"
+
+type Secret struct{ Name, Value string }
+
+func rotated(secret Secret) {
+	slog.Info("rotated", "secret", secret.Name)
 }
 ```

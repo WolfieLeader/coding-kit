@@ -52,3 +52,52 @@ func badCancel(ctx context.Context, req *http.Request) (*http.Response, error) {
 
 	return client.Do(req.WithContext(ctx))
 }
+
+func call(context.Context, *http.Client) error { return nil }
+
+// The helper gets the client together with the deadline.
+func goodHelper(ctx context.Context) error {
+	ctx, cancel := context.WithDeadlineCause(ctx, time.Now().Add(time.Second), context.Canceled)
+	defer cancel()
+
+	client := &http.Client{}
+
+	return call(ctx, client)
+}
+
+type options struct{ client *http.Client }
+
+func dial(context.Context, *options) error { return nil }
+
+func goodOptions(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+
+	client := http.Client{}
+
+	return dial(ctx, &options{client: &client})
+}
+
+// The deadline is on something else.
+func badElsewhere(ctx context.Context, req *http.Request) (*http.Response, error) {
+	short, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	<-short.Done()
+
+	client := &http.Client{} // want "http.Client literal has no Timeout"
+
+	return client.Do(req.WithContext(ctx))
+}
+
+// A client that outlives the function is used without this deadline.
+type api struct{ client *http.Client }
+
+func badField(ctx context.Context, req *http.Request) (*api, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+
+	a := &api{client: &http.Client{}} // want "http.Client literal has no Timeout"
+	_, err := a.client.Do(req.WithContext(ctx))
+
+	return a, err
+}

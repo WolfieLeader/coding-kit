@@ -40,6 +40,10 @@ export function tag(span: Span, value: string): void {
   span.setAttribute("password", value); // bad
   span.setAttribute("session_cookie", value); // bad
   span.setAttribute("access_token", value); // bad
+  span.setAttribute("token_value", value); // bad
+  span.setAttribute("api_key", value); // bad
+  span.setAttribute("http.request.header.authorization", value); // bad
+  span.setAttribute("jwt", value); // bad
   span.setAttribute("card.number", value); // bad
 }
 ```
@@ -53,10 +57,14 @@ import (
 )
 
 func tag(span trace.Span, value string) {
-	span.SetAttributes(attribute.String("password", value))       // bad
-	span.SetAttributes(attribute.String("session_cookie", value)) // bad
-	span.SetAttributes(attribute.String("access_token", value))   // bad
-	span.SetAttributes(attribute.String("card.number", value))    // bad
+	span.SetAttributes(attribute.String("password", value))                          // bad
+	span.SetAttributes(attribute.String("session_cookie", value))                    // bad
+	span.SetAttributes(attribute.String("access_token", value))                      // bad
+	span.SetAttributes(attribute.String("token_value", value))                       // bad
+	span.SetAttributes(attribute.String("api_key", value))                           // bad
+	span.SetAttributes(attribute.String("http.request.header.authorization", value)) // bad
+	span.SetAttributes(attribute.String("jwt", value))                               // bad
+	span.SetAttributes(attribute.String("card.number", value))                       // bad
 }
 ```
 
@@ -65,7 +73,10 @@ func tag(span trace.Span, value string) {
 ```ts
 import type { Span } from "@opentelemetry/api";
 
-export const tag = (span: Span, url: string) => span.setAttribute("url.full", url); // bad
+export function tag(span: Span, url: URL): void {
+  span.setAttribute("url.full", url.href); // bad
+  span.setAttribute("url.query", url.search); // bad
+}
 ```
 
 ```go
@@ -76,8 +87,9 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-func tag(span trace.Span, url string) {
-	span.SetAttributes(attribute.String("url.full", url)) // bad
+func tag(span trace.Span, url, query string) {
+	span.SetAttributes(attribute.String("url.full", url))    // bad
+	span.SetAttributes(attribute.String("url.query", query)) // bad
 }
 ```
 
@@ -187,10 +199,14 @@ func tag(span trace.Span, id string) {
 ```ts
 import type { Span } from "@opentelemetry/api";
 
-export function tag(span: Span, verified: string, length: number): void {
-  span.setAttribute("email.verified", verified);
+export function tag(span: Span, value: string, length: number): void {
+  span.setAttribute("email.verified", value);
+  span.setAttribute("email.domain", value);
+  span.setAttribute("email_hash", value);
+  span.setAttribute("password_reset", value);
+  span.setAttribute("secret.name", value);
+  span.setAttribute("server.ip_address", value);
   span.setAttribute("password.length", length);
-  span.setAttribute("token_count", length);
 }
 ```
 
@@ -202,11 +218,44 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-func tag(span trace.Span, verified string, length int) {
+func tag(span trace.Span, value string, length int) {
 	span.SetAttributes(
-		attribute.String("email.verified", verified),
+		attribute.String("email.verified", value),
+		attribute.String("email.domain", value),
+		attribute.String("email_hash", value),
+		attribute.String("password_reset", value),
+		attribute.String("secret.name", value),
+		attribute.String("server.ip_address", value),
 		attribute.Int("password.length", length),
-		attribute.Int("token_count", length),
+	)
+}
+```
+
+## Look-alike: a token that opens nothing
+
+```ts
+import type { Span } from "@opentelemetry/api";
+
+export function tag(span: Span, cursor: string, count: number): void {
+  span.setAttribute("next_page_token", cursor);
+  span.setAttribute("token_count", count);
+  span.setAttribute("time_to_first_token", count);
+}
+```
+
+```go
+package telemetry
+
+import (
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+)
+
+func tag(span trace.Span, cursor string, count int) {
+	span.SetAttributes(
+		attribute.String("next_page_token", cursor),
+		attribute.Int("token_count", count),
+		attribute.Int("time_to_first_token", count),
 	)
 }
 ```

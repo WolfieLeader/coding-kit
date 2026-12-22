@@ -2,6 +2,18 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## 0.5.0
+
+### Changed
+- **Seven rules now hold the same line as the Go analyzers**, on [cases written once for both](https://github.com/WolfieLeader/coding-kit/tree/main/invariants):
+  - **`no-real-time-wait-in-tests`:** a pause between two looks at a condition passes, and so does a limit in `Promise.race`. A loop that looks only at the clock, its own counter or a table's row is still a fixed wait. A timer callback that holds the check is now flagged, and so is `setInterval` used to wait.
+  - **`structured-logs`:** a secret is found by the last words of the field's name, so `authToken`, `userPassword` and `x-api-key` are flagged, and `next_page_token` and `hasPassword` pass. A redacting or hashing call hides a value (`redact`, `mask`, `hash`, `digest`); `unmask` and `Redacted.value` don't. Logging a whole request URL is flagged.
+  - **`safe-telemetry-keys`:** keys are read the same way, so `token_value`, `authorization`, `jwt` and `url.query` are flagged, and `email.domain`, `hashed_email` and `time_to_first_token` pass. `user.id` passes on a span, and not on a metric.
+  - **`no-invisible-characters`:** the flags of England, Scotland and Wales pass, and so does a zero-width space between Thai, Lao, Khmer or Burmese letters, where it marks a line break.
+  - **`no-unfailable-test`:** `page.waitForTimeout` and `ctx.waitUntil` no longer count as a check.
+  - **`websocket-server-security`:** a `verifyClient` that accepts everyone is flagged.
+  - **`drizzle-no-outer-db-in-tx`:** a helper that gets both `db` and the innermost `tx` passes.
+
 ## 0.3.1
 
 ### Changed

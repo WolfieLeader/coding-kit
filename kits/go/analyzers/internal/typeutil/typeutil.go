@@ -4,7 +4,6 @@ package typeutil
 import (
 	"go/ast"
 	"go/build/constraint"
-	"go/token"
 	"go/types"
 	"os"
 	"reflect"
@@ -311,13 +310,6 @@ func IsContextRoot(info *types.Info, call *ast.CallExpr) bool {
 	fn := CalleeFunc(info, call)
 
 	return IsFunc(fn, "context", "Background") || IsFunc(fn, "context", "TODO")
-}
-
-// IsZeroInt reports whether expr is the integer literal 0.
-func IsZeroInt(expr ast.Expr) bool {
-	lit, ok := ast.Unparen(expr).(*ast.BasicLit)
-
-	return ok && lit.Kind == token.INT && lit.Value == "0"
 }
 
 // Words cuts a name or a key into lower-case words at '.', '_', '-', ' ' and case

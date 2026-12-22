@@ -106,7 +106,7 @@ func main() {
 ```ts interrupt.ts
 import { server } from "./server.ts";
 
-process.on("SIGINT", () => server.close());
+process.on("SIGINT", () => server.close()); // reported
 ```
 
 ```ts terminate.ts

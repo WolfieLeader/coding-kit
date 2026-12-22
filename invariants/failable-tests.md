@@ -70,6 +70,19 @@ func TestAdd(t *testing.T) { // bad
 
 > **Go differs:** `go test -race` fails on a data race with no assertion, and most such tests on public code check for a race or a panic on purpose.
 
+## Bad: a pause where the check should be
+
+```ts main.test.ts
+import { test } from "@playwright/test";
+
+test("opens the shop", async ({ page }) => { // bad
+  await page.goto("/");
+  await page.waitForTimeout(1000);
+});
+```
+
+> **No Go case:** `testclock` and `forbidigo` report the pause itself.
+
 ## Good: the result is checked
 
 ```ts main.test.ts

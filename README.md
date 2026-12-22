@@ -217,6 +217,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | 📌 **Pinned tools** | CLI installers verify SHA-256 checksums, and CI pins every action to a commit |
 | 📚 **Sourced** | [Dated, facts-only research atlases](./atlases/README.md) behind each decision |
 | 🎯 **Measured** | [Every report the TypeScript and Go rules make on 15 public repositories](./corpus/README.md), labeled, with a [score for each rule](./corpus/SCORES.md) |
+| 🤝 **One line for every language** | [Each rule that two kits share](./invariants/README.md) is written once, with the cases that both must agree on |
 | 🧾 **MIT** | Fork it, vendor it, change it |
 
 ## For Coding Agents 🤖

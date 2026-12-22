@@ -35,6 +35,12 @@ import { heartbeat, server } from "./server.ts";
 
 export const sockets = new WebSocketServer({ server, maxPayload: 1024, verifyClient: () => true }); // bad
 sockets.on("connection", heartbeat);
+
+const allow = (_: unknown, done: (isAllowed: boolean) => void) => {
+  done(true);
+};
+export const others = new WebSocketServer({ server, maxPayload: 1024, verifyClient: allow }); // bad
+others.on("connection", heartbeat);
 ```
 
 ```go

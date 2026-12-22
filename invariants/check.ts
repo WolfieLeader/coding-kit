@@ -53,10 +53,6 @@ function casesDir(name: string, language: Language): string {
 async function run(): Promise<Map<string, Found[]>> {
   const found = new Map<string, Found[]>();
   const all = lintTypeScript(join(root, "typescript"), TYPESCRIPT_CONFIG);
-  // A Go case that doesn't compile fails by itself, in `lintGo`.
-  const broken = all.find(({ rule }) => rule === "syntax");
-  if (broken !== undefined)
-    throw new Error(`Oxlint can't parse ${broken.file}:${String(broken.line)}`);
   await buildGo();
   await Promise.all(
     [...invariants].map(async ([name, { rules }]) => {
@@ -98,7 +94,7 @@ try {
       const list = cases.get(language) ?? [];
       const rule = rules.get(language) ?? "";
       const reports = found.get(`${name} ${language}`) ?? [];
-      const known = list.filter(({ differs }) => differs !== undefined).length;
+      const known = list.filter(({ bad, expected }) => bad !== expected).length;
       console.log(
         `${name}: ${language} \`${rule}\`: ${String(list.length)} cases${known > 0 ? `, ${String(known)} known to differ` : ""}`,
       );

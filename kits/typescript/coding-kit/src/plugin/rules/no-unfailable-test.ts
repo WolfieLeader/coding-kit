@@ -35,8 +35,11 @@ const TEST_MODIFIERS = new Set([
   "scoped",
   "scopedLive",
 ]);
-/** Helpers named for a check, and waits that throw when the thing never happens (`page.waitForURL`, `vi.waitUntil`). */
-const ASSERTION_HELPER_PATTERN = /(?:^|[^a-z])(?:expect|assert|verify|check|should|must|waitFor|waitUntil)/i;
+/**
+ * Helpers named for a check, and waits that throw when the thing never happens: `page.waitForURL`, `vi.waitUntil`.
+ * `page.waitForTimeout` only sleeps, and the `waitUntil` of a Worker's context returns nothing.
+ */
+const ASSERTION_HELPER_PATTERN = /(?:^|[^a-z])(?:expect|assert|verify|check|should|must|waitFor(?!Timeout))/i;
 const FUNCTION_TYPES = new Set(["ArrowFunctionExpression", "FunctionDeclaration", "FunctionExpression"]);
 
 function findExpectCall(callee: AstNode): AstNode | undefined {
@@ -128,7 +131,8 @@ function hasAnyAssertionOrHelper(
         root === "assert" ||
         root === "assertType" ||
         (root !== undefined && (ASSERTION_HELPER_PATTERN.test(root) || extraAssertNames.has(root))) ||
-        (method !== undefined && (ASSERTION_HELPER_PATTERN.test(method) || extraAssertNames.has(method)))
+        (method !== undefined && (ASSERTION_HELPER_PATTERN.test(method) || extraAssertNames.has(method))) ||
+        ((method ?? root) === "waitUntil" && current.parent?.type === "AwaitExpression")
       ) {
         found = true;
         return false;

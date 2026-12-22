@@ -1,6 +1,7 @@
 import {
   createBunTracker,
   createModuleImportTracker,
+  getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -110,12 +111,21 @@ function readsOrigin(node: AstNode, context: RuleContext): boolean {
   }
 }
 
-/** `() => true`, written in place or in a `const`. */
+/** A `verifyClient` that says yes and nothing else: `() => true`, `(_, done) => done(true)`, or none at all. */
 function acceptsEveryone(verify: AstNode, context: RuleContext): boolean {
   const fn = resolveConstExpr(verify, context);
-  return (
-    fn?.type === "ArrowFunctionExpression" && isAstNode(fn.body) && resolveStaticBoolean(fn.body, context) === true
+  if (getIdentifierName(fn) === "undefined") return true;
+  if (fn === undefined || !FUNCTION_TYPES.has(fn.type) || !isAstNode(fn.body)) return false;
+  const statements = getBlockStatements(fn.body);
+  if (statements.length > 1) return false;
+  const only = statements[0] ?? fn.body;
+  const answer = unwrapExpression(
+    only.type === "ReturnStatement" ? only.argument : only.type === "ExpressionStatement" ? only.expression : only,
   );
+  const done = getIdentifierName(fn.params?.[1]);
+  const isDone = answer?.type === "CallExpression" && done !== undefined && getIdentifierName(answer.callee) === done;
+  const value = isDone ? answer.arguments?.[0] : answer;
+  return isAstNode(value) && resolveStaticBoolean(value, context) === true;
 }
 
 /** True when `name` is the socket parameter of the `webSocketMessage`/`Close`/`Error` method around `node`. */

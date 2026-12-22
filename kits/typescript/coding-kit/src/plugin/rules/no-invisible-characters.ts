@@ -14,11 +14,12 @@ import { getIdentifierName, walkAst, type AstNode, type RuleModule } from "../as
 const INVISIBLE_CHAR_PATTERN =
   /\u034F|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]|[\u{E0000}-\u{E007F}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]{2,}/gu;
 
-/** The flag of a region, such as Scotland: a black flag, tag letters, and the tag that ends them. */
-const REGION_FLAG = /\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{4,6}\u{E007F}/gu;
-/** U+200B says where a line may break in a script written without spaces. */
+/** The flags of England, Scotland and Wales: a black flag, `gbeng`, `gbsct` or `gbwls` in tag letters, and an end. */
+const REGION_FLAG =
+  /\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}/gu;
+/** U+200B says where a line may break in these scripts. Chinese and Japanese break between any two letters without it. */
 const LINE_BREAK = (() => {
-  const letter = "[\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmer}\\p{sc=Myanmar}\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}]";
+  const letter = "[\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmer}\\p{sc=Myanmar}]";
   return new RegExp(`(?<=${letter})\\u200B(?=${letter})`, "gu");
 })();
 
