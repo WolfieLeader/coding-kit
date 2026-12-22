@@ -547,3 +547,13 @@ tester.run("no-dynamic-member-write (numeric keys)", getRule("no-dynamic-member-
     { code: "for (const key in props) el[key] = props[key];", errors: dynamicWrite },
   ],
 });
+
+tester.run("disable-needs-reason (no-plain-secret-compare is not locked)", getRule("disable-needs-reason"), {
+  valid: [
+    "// oxlint-disable-next-line coding-kit/no-plain-secret-compare -- a lease token, compared in memory\nrun();",
+  ],
+  invalid: [
+    { code: "// oxlint-disable-next-line coding-kit/no-plain-secret-compare\nrun();", errors: 1 },
+    { code: "// oxlint-disable-next-line coding-kit/no-shell-exec -- the command is a constant\nrun();", errors: 1 },
+  ],
+});

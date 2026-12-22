@@ -31,7 +31,6 @@ export const DEFAULT_LOCKED_RULES: readonly string[] = [
   "coding-kit/no-tls-verify-off",
   "coding-kit/no-shell-exec",
   "coding-kit/no-raw-sql-sinks",
-  "coding-kit/no-plain-secret-compare",
   "coding-kit/no-invisible-characters",
   "coding-kit/drizzle-write-needs-where",
   "coding-kit/drizzle-no-outer-db-in-tx",

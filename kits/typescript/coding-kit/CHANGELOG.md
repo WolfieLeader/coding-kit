@@ -4,6 +4,9 @@ All notable changes to `coding-kit` are documented in this file.
 
 ## 0.3.1
 
+### Changed
+- **`no-plain-secret-compare` can be disabled on one line with `-- <reason>`.** It still flags some values that are no secret, and a rule that refuses to be corrected must be right. A config still can't turn it off without a reasoned `override()`.
+
 ### Fixed
 - **Fewer false reports in nine rules**, measured on seven public repositories:
   - **`no-plain-secret-compare`:** a plain hash or digest is a checksum, so comparing one passes. So do test files, enum members, `Symbol` and object tokens, two fields of one object, one field of two values both named as stored (`row.token`, `current.token`), a password confirmation, and a token or signature compared with a short literal that is not read from a request. The result of `createHmac(...)`, `subtle.sign("HMAC", ...)` or a helper with `hmac` in its name is now tracked through variables and reported whatever its name.
