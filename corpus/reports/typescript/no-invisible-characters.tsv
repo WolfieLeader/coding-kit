@@ -1,16 +1,16 @@
-false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1163:270	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1163:276	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1203:57	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1204:138	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1204:215	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1204:259	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1204:297	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1204:333	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1204:369	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1204:411	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1204:67	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1205:30	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1205:79	no hidden character here; the reported line is a few lines off
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1165:275	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1165:283	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1205:128	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1205:201	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1205:280	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1205:326	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1205:366	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1205:404	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1205:442	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1205:486	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1205:553	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1205:57	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1205:602	hidden character typed raw in a fixture; an escape would show it
 real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:634:45	hidden character typed raw in a fixture; an escape would show it
 real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:634:58	hidden character typed raw in a fixture; an escape would show it
 real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:634:70	hidden character typed raw in a fixture; an escape would show it
@@ -18,13 +18,9 @@ real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:634:84	hidden chara
 real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:634:95	hidden character typed raw in a fixture; an escape would show it
 real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:639:49	hidden character typed raw in a fixture; an escape would show it
 real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:639:81	hidden character typed raw in a fixture; an escape would show it
-false	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:512:15	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:637:122	no hidden character here; the reported line is a few lines off
-false	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:637:51	no hidden character here; the reported line is a few lines off
-false	anomalyco/opencode/packages/ui/src/i18n/lo.ts:194:41	Lao has no spaces; this marks where the line may break
-false	anomalyco/opencode/packages/ui/src/i18n/lo.ts:194:50	Lao has no spaces; this marks where the line may break
-false	anomalyco/opencode/packages/ui/src/i18n/lo.ts:194:62	Lao has no spaces; this marks where the line may break
+real	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:515:15	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:640:124	hidden character typed raw in a fixture; an escape would show it
+real	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:640:51	hidden character typed raw in a fixture; an escape would show it
 real	anomalyco/opencode/packages/ui/src/i18n/lo.ts:194:74	stray zero-width space before the closing bracket marks no word break
 real	anomalyco/opencode/packages/ui/src/i18n/ne.ts:31:44	stray zero-width space, doubled, with no use in the Nepali text
 real	anomalyco/opencode/packages/ui/src/i18n/ne.ts:31:47	stray zero-width space, doubled, with no use in the Nepali text
-false	anomalyco/opencode/services/site/src/i18n/ja.ts:56:65	marks where the Japanese title may break
