@@ -8,7 +8,6 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
-| `no-type-predicates` | 🔧 noisy | 58.3 | 694 | 47 | 2% |  |
 | `effect-error-channel` | 🔧 noisy | 41.1 | 626 | 34 | 23% | 3 |
 | `require-catch-binding` | 🔧 noisy | 21.0 | 611 | 20 | 60% | 3 |
 | `env-only-in-config` | 🔧 noisy | 15.8 | 710 | 27 | 74% |  |
@@ -86,6 +85,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-redacted-value` | ➖ no report |  | 0 | 0 |  |  |
 | `no-style-assertions` | ➖ no report |  | 0 | 0 |  |  |
 | `no-tanstack-query-void-query-fn` | ➖ no report |  | 0 | 0 |  |  |
+| `no-type-predicates` | ➖ no report |  | 0 | 0 |  | 1 |
 | `no-unconditional-self-recursion` | ➖ no report |  | 0 | 0 |  |  |
 | `no-zoom-lock` | ➖ no report |  | 0 | 0 |  |  |
 | `prefer-lookup-object` | ➖ no report |  | 0 | 0 |  |  |

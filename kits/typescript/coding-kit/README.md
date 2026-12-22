@@ -232,7 +232,7 @@ const plugin = effectPluginConfig(stack);
 
 ## Custom Oxlint Rules 🛡️
 
-89 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (74 default/scoped + 15 opt-in/helper-driven listed in `OPT_IN_KIT_RULES`):
+89 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (73 default/scoped + 16 opt-in/helper-driven listed in `OPT_IN_KIT_RULES`):
 
 Each rule is listed once, under the stack it is about. **Scope** says where it runs.
 
@@ -286,7 +286,7 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | `coding-kit/no-dynamic-regexp` | Prod only | Refuse a `new RegExp(...)`, or a string pattern for `match`, `matchAll` or `search`, that any text can get into. `RegExp.escape()`, a constant, a type that lists the allowed texts and a text checked against a list first pass |
 | `coding-kit/require-catch-binding` | Always | Refuse a `catch` that drops the error without a word. A comment that says why passes, and so does a `try` around one question (is this JSON, a URL, a file?) that answers no |
 | `coding-kit/no-json-parse-cast` | Prod only | Refuse `JSON.parse(...) as T` on text from outside the program (a request, a file, `localStorage`, a response) with no check. `unknown` and `Record<string, unknown>` pass, since the code still has to look, and so does `Partial<T>` on text that no request sent |
-| `coding-kit/no-type-predicates` | Prod only | Refuse `x is T` / `asserts x is T` type predicates outside boundary dirs; parse with a schema instead |
+| `coding-kit/no-type-predicates` | Opt-in (prod) | Refuse `x is T` / `asserts x is T` type predicates outside the files that `paths.schemaBoundary` names; parse with a schema instead. Naming them turns the rule on |
 | `coding-kit/no-unguarded-throwing-builtin` | Prod only | Require `try/catch` or `Effect.try*` around `JSON.parse`, `decodeURIComponent`, `atob` and `BigInt` on text from a request or `localStorage` |
 | `coding-kit/no-module-state` | Prod only | Refuse server state at module scope that one request leaves for the next: a variable, an object, a map or a `globalThis` property that keeps a caller's data, a collection that only grows, and a shared TanStack `QueryClient`. On `cloudflare-workers`, also Postgres, MySQL and Redis clients made there |
 | `coding-kit/no-leaked-interval` | Prod only | Require storing/returning or `.unref()`-ing `setInterval()` handles |

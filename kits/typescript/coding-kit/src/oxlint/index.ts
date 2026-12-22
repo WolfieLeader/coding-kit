@@ -179,7 +179,6 @@ const KIT_BASE_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/no-module-state",
   "coding-kit/structured-logs",
   "coding-kit/no-leaked-interval",
-  "coding-kit/no-type-predicates",
   "coding-kit/no-unguarded-throwing-builtin",
   "coding-kit/prefer-zod-validate",
 ];
@@ -258,6 +257,8 @@ const KIT_EFFECT_UI_PROD_ONLY_RULES: readonly string[] = ["coding-kit/effect-ui-
 
 /** Configurable opt-in rules shipped in `coding-kit/plugin` for explicit activation per project. */
 export const OPT_IN_KIT_RULES: readonly string[] = [
+  // On once `paths.schemaBoundary` says where a project keeps its hand-written checks.
+  "coding-kit/no-type-predicates",
   "coding-kit/no-redacted-value",
   "coding-kit/no-append-only-writes",
   "coding-kit/database-clock",
@@ -859,12 +860,9 @@ function buildConfigForLayers(
 
   // Typed architectural path configuration (`paths` is setup, not an exception).
   const paths = options.paths;
-  if (
-    paths?.schemaBoundary !== undefined &&
-    paths.schemaBoundary.length > 0 &&
-    "coding-kit/no-type-predicates" in rules
-  ) {
+  if (options.isBaseIncluded && paths?.schemaBoundary !== undefined && paths.schemaBoundary.length > 0) {
     rules["coding-kit/no-type-predicates"] = ["error", { allowPaths: [...paths.schemaBoundary] }];
+    prodOnlyRules.add("coding-kit/no-type-predicates");
   }
 
   for (const entry of options.extraJsPlugins ?? []) {

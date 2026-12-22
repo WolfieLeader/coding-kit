@@ -19,7 +19,7 @@ All notable changes to `coding-kit` are documented in this file.
   - **`no-unfailable-test`:** `page.waitForTimeout` and `ctx.waitUntil` no longer count as a check.
   - **`websocket-server-security`:** a `verifyClient` that accepts everyone is flagged.
   - **`drizzle-no-outer-db-in-tx`:** a helper that gets both `db` and the innermost `tx` passes.
-- **29 rules ask for proof before they report.** On [7 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md), the rules that were often wrong went from 33 to 13. A rule now stays silent when another file decides, and names what it looks for:
+- **29 rules ask for proof before they report.** On [7 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md), the rules that were often wrong went from 33 to 12. A rule now stays silent when another file decides, and names what it looks for:
   - **SQL, redirects, regexes and property writes:** `no-raw-sql-sinks`, `safe-redirect`, `no-dynamic-regexp` and `no-dynamic-member-write` report text that a caller can pick, and pass a name that another file sets. The fix they name passes too: a check against a list of the allowed ones, before the use or around it.
   - **Input:** `no-json-parse-cast` and `no-unguarded-throwing-builtin` report text from outside the program, and pass what the program wrote itself. `Partial<T>` no longer passes on what a request sent.
   - **What a request sent** is followed from every common read of it (`const { body } = req`, `cookies()`, `getCookie(c, …)`, `c.req.valid(…)`, a WebSocket message) through the functions, lists and texts of its file.
@@ -32,6 +32,7 @@ All notable changes to `coding-kit` are documented in this file.
   - **Tests:** a wait before a check that nothing came passes `no-real-time-wait-in-tests`, and a value read from an Effect Schema's `ast` is no restated constant for `no-unfailable-test`.
   - **`structured-logs`** lets a command use `console`, and a page `console.error` and `console.warn`.
   - **`prefer-zod-validate`** leaves `z.string().email()` and `z.nativeEnum()` to `typescript/no-deprecated`.
+- **`no-type-predicates` is on only where `paths.schemaBoundary` names the files that may declare them.** On public code, 1 of the 47 reports that we read was right: a small `x is T` that checks what it says needs no schema.
 - **Scripts and examples get fewer rules.** Logs, deadlines, state between requests and the config module say nothing about code that a person runs by hand. The rules on secrets, SQL, shells and TLS stay on. `paths.scripts` names more folders.
 - **Five more rules are off in tests:** `bounded-decompress`, `no-json-parse-cast`, `safe-redirect`, `effect-pipe` and `effect-error-channel`. `no-leaky-test-globals` passes setup files.
 - **A browser package under a Node root** no longer gets the server's `no-module-state`.

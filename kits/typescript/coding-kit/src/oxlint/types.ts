@@ -214,7 +214,7 @@ export interface CodingKitPaths {
   readonly scripts?: readonly string[];
   /** Dedicated config modules allowed to read environment variables (`coding-kit/env-only-in-config`). */
   readonly config?: readonly string[];
-  /** Schema/core boundary files allowed to declare TypeScript type predicates (`coding-kit/no-type-predicates`). */
+  /** The files that may declare type predicates. Naming them turns `coding-kit/no-type-predicates` on for the rest. */
   readonly schemaBoundary?: readonly string[];
   /** Browser DOM adapter files allowed dynamic member writes (`coding-kit/no-dynamic-member-write`). */
   readonly dom?: readonly string[];
