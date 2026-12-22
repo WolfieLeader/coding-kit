@@ -10,7 +10,7 @@ describe("respond", () => {
     expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({ session: "active" });
+    expect(await res.json()).toStrictEqual({ session: "active" });
   });
 
   it("omits Cache-Control: no-store on non-sensitive responses unless caller provides it", () => {
@@ -32,7 +32,7 @@ describe("respond", () => {
     expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-request-id")).toBe("req_123");
-    expect(await res.json()).toEqual({
+    expect(await res.json()).toStrictEqual({
       error: {
         code: "FORBIDDEN",
         message: "Permission denied",
@@ -46,7 +46,7 @@ describe("respond", () => {
 
     expect(res.status).toBe(500);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({
+    expect(await res.json()).toStrictEqual({
       error: {
         code: "INTERNAL",
         message: "Internal server error",
@@ -57,7 +57,7 @@ describe("respond", () => {
   it("maps Result<T, AppError> cleanly", async () => {
     const okRes = resultResponse(ok({ id: "ord_1" }), { status: 200 });
     expect(okRes.status).toBe(200);
-    expect(await okRes.json()).toEqual({ id: "ord_1" });
+    expect(await okRes.json()).toStrictEqual({ id: "ord_1" });
 
     const errRes = resultResponse(
       err(new AppError({ code: "CONFLICT", message: "Duplicate idempotency key" })),

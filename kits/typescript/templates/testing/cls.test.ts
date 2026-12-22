@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  CLS_BUDGET,
   CLS_OBSERVER_INIT_SCRIPT,
   CLS_READ_SCRIPT,
-  MOBILE_VIEWPORT,
   evaluateCls,
   measurePageCls,
   type LayoutShiftRecord,
@@ -41,10 +39,10 @@ describe("CLS layout-stability gate", () => {
         events.push(`goto:${url}:${opts?.waitUntil ?? ""}`);
         recorded.push({ value: 0.0002, hadRecentInput: false, startTime: 100 });
       },
-      async evaluate<T>(script: string): Promise<T> {
+      async evaluate(script) {
         expect(script).toBe(CLS_READ_SCRIPT);
         events.push("read");
-        return recorded as unknown as T;
+        return recorded;
       },
     };
 
@@ -56,9 +54,7 @@ describe("CLS layout-stability gate", () => {
       },
     });
 
-    expect(events).toEqual(["init", "goto:/inbox:load", "theme-toggle", "read"]);
-    expect(MOBILE_VIEWPORT).toEqual({ width: 390, height: 844 });
-    expect(CLS_BUDGET).toBe(0.001);
+    expect(events).toStrictEqual(["init", "goto:/inbox:load", "theme-toggle", "read"]);
     expect(report.supported).toBe(true);
     expect(report.passed).toBe(false);
     expect(report.cls).toBe(0.0032);

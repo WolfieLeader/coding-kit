@@ -1,5 +1,5 @@
 import process from "node:process";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ProcessScope } from "../subprocess.ts";
 
 describe("ProcessScope", () => {
@@ -58,17 +58,7 @@ describe("ProcessScope", () => {
     });
 
     await scope.dispose();
-    // Wait briefly for OS reap, then confirm grandchild PID is dead.
-    let alive = true;
-    for (let i = 0; i < 20; i += 1) {
-      try {
-        process.kill(grandchildPid, 0);
-        await new Promise((r) => setTimeout(r, 25));
-      } catch {
-        alive = false;
-        break;
-      }
-    }
-    expect(alive).toBe(false);
+    // The system may take a moment to clear a dead process, and signal 0 asks whether it is there.
+    await vi.waitFor(() => expect(() => process.kill(grandchildPid, 0)).toThrow("ESRCH"));
   });
 });

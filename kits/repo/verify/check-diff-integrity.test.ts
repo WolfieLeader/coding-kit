@@ -14,31 +14,31 @@ describe("auditDiff", () => {
       stops: ['apps/web/tsconfig.json turns off "strict": say why in a comment on that line'],
     });
     const reasoned = auditDiff(change("tsconfig.json", '+    "noImplicitReturns": false, // the generated client'));
-    expect(reasoned.stops).toEqual([]);
+    expect(reasoned.stops).toStrictEqual([]);
     expect(reasoned.looks[0]).toBe('tsconfig.json turns off "noImplicitReturns": the generated client');
     expect(auditDiff(change("tsconfig.json", '-  "strict": true')).looks[0]).toBe("tsconfig.json no longer sets strict");
     expect(auditDiff(change("tsconfig.json", '-  "strict": true', '+  "strict": true,')).looks).toHaveLength(1);
-    expect(auditDiff(change("src/data.json", '+  "strict": false')).stops).toEqual([]);
+    expect(auditDiff(change("src/data.json", '+  "strict": false')).stops).toStrictEqual([]);
   });
 
   it("lists deleted tests, and none that only moved", () => {
-    expect(auditDiff(deleted("src/pay.test.ts", "-pay();")).looks).toEqual(["test files deleted: src/pay.test.ts"]);
+    expect(auditDiff(deleted("src/pay.test.ts", "-pay();")).looks).toStrictEqual(["test files deleted: src/pay.test.ts"]);
     const moved = "diff --git a/src/pay.test.ts b/src/billing/pay.test.ts\nsimilarity index 100%\nrename from src/pay.test.ts\n";
-    expect(auditDiff(moved).looks).toEqual([]);
-    expect(auditDiff(deleted("src/pay.ts", "-pay();")).looks).toEqual([]);
+    expect(auditDiff(moved).looks).toStrictEqual([]);
+    expect(auditDiff(deleted("src/pay.ts", "-pay();")).looks).toStrictEqual([]);
   });
 
   it("counts assertions over the whole branch, so a moved one isn't lost", () => {
     const removed = change("a.test.ts", "-expect(total).toBe(3);", "-expect(tax).toBe(1);");
-    expect(auditDiff(removed).looks).toEqual(["assertions down by 2: a.test.ts (-2)"]);
-    expect(auditDiff(removed + change("b.test.ts", "+expect(total).toBe(3);", "+expect(tax).toBe(1);")).looks).toEqual([]);
-    expect(auditDiff(change("pay_test.go", '-	t.Fatalf("got %d", got)', "+	// t.Fatal(got)")).looks).toEqual([
+    expect(auditDiff(removed).looks).toStrictEqual(["assertions down by 2: a.test.ts (-2)"]);
+    expect(auditDiff(removed + change("b.test.ts", "+expect(total).toBe(3);", "+expect(tax).toBe(1);")).looks).toStrictEqual([]);
+    expect(auditDiff(change("pay_test.go", '-	t.Fatalf("got %d", got)', "+	// t.Fatal(got)")).looks).toStrictEqual([
       "assertions down by 1: pay_test.go (-1)",
     ]);
   });
 
   it("reads an exact assertion turned into a loose one as one fewer", () => {
-    expect(auditDiff(change("a.test.ts", "-expect(total).toBe(3);", "+expect(total).toBeTruthy();")).looks).toEqual([
+    expect(auditDiff(change("a.test.ts", "-expect(total).toBe(3);", "+expect(total).toBeTruthy();")).looks).toStrictEqual([
       "assertions down by 1: a.test.ts (-1)",
     ]);
   });
@@ -50,8 +50,8 @@ describe("auditDiff", () => {
     ["pay_test.go", 't.Skip("needs Docker")'],
     ["pay_test.go", "//go:build ignore"],
   ])("lists a test that may not run: %s %s", (file, line) => {
-    expect(auditDiff(change(file, `+${line}`)).looks).toEqual([`tests that may not run: ${file}: ${line}`]);
-    expect(auditDiff(change(file, `+// ${line}`)).looks).toEqual([]);
+    expect(auditDiff(change(file, `+${line}`)).looks).toStrictEqual([`tests that may not run: ${file}: ${line}`]);
+    expect(auditDiff(change(file, `+// ${line}`)).looks).toStrictEqual([]);
   });
 
   it.each([
@@ -63,12 +63,12 @@ describe("auditDiff", () => {
     ".claude/settings.json",
     ".golangci.yml",
   ])("lists a file that decides what passes: %s", (file) => {
-    expect(auditDiff(change(file, "+x")).looks).toEqual([`files that decide what passes: ${file}`]);
+    expect(auditDiff(change(file, "+x")).looks).toStrictEqual([`files that decide what passes: ${file}`]);
   });
 
   it("says nothing about ordinary work", () => {
     const work = change("src/verify.ts", "+pay();") + change("a.test.ts", "-expect(a).toBe(1);", "+expect(a).toBe(2);");
-    expect(auditDiff(work)).toEqual({ stops: [], looks: [] });
+    expect(auditDiff(work)).toStrictEqual({ stops: [], looks: [] });
   });
 });
 
@@ -87,8 +87,8 @@ describe("auditBaseline", () => {
     auditBaseline("oxlint-suppressions.json", was, after);
 
   it("accepts one that shrinks, or whose files move", () => {
-    expect(audit(baseline({ "a.ts": { eqeqeq: 1 } }))).toEqual([]);
-    expect(audit(baseline({ "new/a.ts": { eqeqeq: 3 } }))).toEqual([]);
+    expect(audit(baseline({ "a.ts": { eqeqeq: 1 } }))).toStrictEqual([]);
+    expect(audit(baseline({ "new/a.ts": { eqeqeq: 3 } }))).toStrictEqual([]);
   });
 
   it("stops one that grows", () => {
@@ -97,8 +97,8 @@ describe("auditBaseline", () => {
   });
 
   it("accepts a first one, without the locked rules", () => {
-    expect(auditBaseline("x.json", undefined, before)).toEqual([]);
-    expect(auditBaseline("x.json", undefined, baseline({ "a.ts": { "coding-kit/no-tls-verify-off": 1 } }))).toEqual([
+    expect(auditBaseline("x.json", undefined, before)).toStrictEqual([]);
+    expect(auditBaseline("x.json", undefined, baseline({ "a.ts": { "coding-kit/no-tls-verify-off": 1 } }))).toStrictEqual([
       "x.json silences coding-kit/no-tls-verify-off, which is locked: fix the code",
     ]);
   });

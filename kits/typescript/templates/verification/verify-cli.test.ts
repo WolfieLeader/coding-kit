@@ -101,6 +101,32 @@ describe("runVerification", () => {
     }
   });
 
+  it("reports a command that can't start as a failed probe", async () => {
+    const outDir = mkdtempSync(join(tmpdir(), "coding-kit-vcli-missing-"));
+    try {
+      const { failed, results } = await runVerification({
+        features: [
+          {
+            id: "cli",
+            title: "CLI",
+            owner: "platform",
+            routes: [],
+            probes: [
+              { kind: "cli", name: "missing", command: "no-such-command", args: [], expectExitCode: 0, expectStdoutIncludes: "ok" },
+            ],
+            artifacts: [],
+          },
+        ],
+        baseUrl: "http://127.0.0.1:3000",
+        outDir,
+      });
+      expect(failed).toBe(1);
+      expect(results[0]?.detail).toContain("ENOENT");
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects path traversal in feature IDs", async () => {
     const outDir = mkdtempSync(join(tmpdir(), "coding-kit-vcli-path-"));
     try {

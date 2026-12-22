@@ -10,10 +10,10 @@ import type { Logger } from "../ts/logger.ts";
  */
 
 export interface ValkeyClientLike {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string, options: { readonly ttlSeconds: number }): Promise<void>;
-  del(key: string): Promise<void>;
-  close(): Promise<void>;
+  get: (key: string) => Promise<string | null>;
+  set: (key: string, value: string, options: { readonly ttlSeconds: number }) => Promise<void>;
+  del: (key: string) => Promise<void>;
+  close: () => Promise<void>;
 }
 
 export interface CacheReadThroughOptions {

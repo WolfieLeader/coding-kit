@@ -31,7 +31,7 @@ describe("check-unicode", () => {
     ].join("\n");
 
     const findings = scanTextForInvisibleChars("src/a.ts", sample);
-    expect(findings).toEqual([
+    expect(findings).toStrictEqual([
       { file: "src/a.ts", line: 2, column: 19, codePoint: "U+202E" },
       { file: "src/a.ts", line: 3, column: 16, codePoint: "U+200B" },
       { file: "src/a.ts", line: 4, column: 15, codePoint: "U+E0001" },
@@ -42,12 +42,12 @@ describe("check-unicode", () => {
 
   it("allows UTF-8 BOM at offset 0, ZWJ emoji, ZWNJ, and Variation Selectors", () => {
     const sample = "\uFEFFconst emoji = \"👩\u200D💻\";\nconst vs = \"☀\uFE0F\";\nconst zwnj = \"می\u200Cخواهم\";\n";
-    expect(scanTextForInvisibleChars("src/ok.ts", sample)).toEqual([]);
+    expect(scanTextForInvisibleChars("src/ok.ts", sample)).toStrictEqual([]);
   });
 
   it("flags BOM after offset 0", () => {
     const findings = scanTextForInvisibleChars("src/bom.ts", "const a = 1;\n\uFEFFconst b = 2;\n");
-    expect(findings).toEqual([{ file: "src/bom.ts", line: 2, column: 1, codePoint: "U+FEFF" }]);
+    expect(findings).toStrictEqual([{ file: "src/bom.ts", line: 2, column: 1, codePoint: "U+FEFF" }]);
   });
 
   it("skips directories (submodules), binary files, and ignored prefixes", () => {

@@ -1,0 +1,20 @@
+{
+  "extends": ["./kits/typescript/coding-kit/src/tsconfig/base.json", "./kits/typescript/coding-kit/src/tsconfig/node.json"],
+  "compilerOptions": {
+    "typeRoots": ["./kits/typescript/coding-kit/node_modules/@types"],
+    "paths": {
+      "vitest": ["./kits/typescript/coding-kit/node_modules/vitest/dist/index.d.ts"]
+    }
+  },
+  "include": [
+    "./oxlint.config.ts",
+    "./.github/scripts/*.ts",
+    "./corpus/*.ts",
+    "./invariants/*.ts",
+    "./kits/*/scripts/*.ts",
+    "./kits/repo/claude/**/*.ts",
+    "./kits/repo/githooks/*.ts",
+    "./kits/repo/verify/**/*.ts",
+    "./kits/typescript/templates/**/*.ts"
+  ]
+}

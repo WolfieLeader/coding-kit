@@ -59,15 +59,12 @@ function assertSafeSegment(value: string, label: string): string {
 }
 
 function sanitizeUrl(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl);
-    parsed.username = "";
-    parsed.password = "";
-    parsed.search = parsed.search.length > 0 ? "?REDACTED" : "";
-    return parsed.toString();
-  } catch {
-    return "<invalid-url>";
-  }
+  const parsed = URL.parse(rawUrl);
+  if (parsed === null) return "<invalid-url>";
+  parsed.username = "";
+  parsed.password = "";
+  parsed.search = parsed.search.length > 0 ? "?REDACTED" : "";
+  return parsed.toString();
 }
 
 function redactText(text: string): string {
@@ -84,8 +81,9 @@ async function readBoundedText(response: Response, maxBytes: number): Promise<{ 
   let truncated = false;
   try {
     for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
+      const next: { readonly value?: Uint8Array } = await reader.read();
+      const { value } = next;
+      if (value === undefined) break;
       if (total + value.byteLength > maxBytes) {
         const remaining = maxBytes - total;
         if (remaining > 0) {
@@ -204,16 +202,16 @@ function runCliProbe(featureId: string, probe: CliProbe, outDir: string): ProbeR
     maxBuffer: MAX_BODY_BYTES,
   });
 
-  const stdout = res.stdout ?? "";
-  const stderr = res.stderr ?? "";
   const artifactPath = join(outDir, `${safeName}.txt`);
-  const combined = redactText(`${stdout}${stderr}`).slice(0, MAX_BODY_BYTES);
+  // Both are null when the command can't start, whatever their types say.
+  const output = [res.stdout, res.stderr].filter(Boolean).join("");
+  const combined = redactText(output).slice(0, MAX_BODY_BYTES);
   writeFileSync(artifactPath, combined, "utf8");
 
-  const exitOk = res.status === probe.expectExitCode;
-  const stdoutOk =
-    probe.expectStdoutIncludes === undefined || stdout.includes(probe.expectStdoutIncludes);
-  const ok = res.error === undefined && exitOk && stdoutOk;
+  const ok =
+    res.error === undefined &&
+    res.status === probe.expectExitCode &&
+    (probe.expectStdoutIncludes === undefined || res.stdout.includes(probe.expectStdoutIncludes));
   const detail = ok
     ? `exit ${String(res.status)}`
     : res.error !== undefined
@@ -252,13 +250,7 @@ function runBrowserProbe(
     env: minimalBrowserEnv(targetUrl, screenshotPath),
   });
 
-  let screenshotSize = 0;
-  try {
-    screenshotSize = statSync(screenshotPath).size;
-  } catch {
-    screenshotSize = 0;
-  }
-
+  const screenshotSize = statSync(screenshotPath, { throwIfNoEntry: false })?.size ?? 0;
   const ok = res.error === undefined && res.status === 0 && screenshotSize > 0;
   const detail = ok
     ? `screenshot ${String(screenshotSize)} bytes`
@@ -340,13 +332,7 @@ export async function runVerification(
         if (!artifact.required) continue;
         const safeArtifact = assertSafeSegment(artifact.name, "artifact name");
         const artifactPath = join(featureDir, safeArtifact);
-        let size = 0;
-        try {
-          size = statSync(artifactPath).size;
-        } catch {
-          size = 0;
-        }
-        if (size <= 0) {
+        if ((statSync(artifactPath, { throwIfNoEntry: false })?.size ?? 0) === 0) {
           results.push({
             featureId: feature.id,
             probeName: `artifact:${artifact.name}`,

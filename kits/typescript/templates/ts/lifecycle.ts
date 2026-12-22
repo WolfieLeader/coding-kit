@@ -9,8 +9,8 @@ export type ShutdownResult = {
 };
 
 export type SignalEmitter = {
-  on(event: ShutdownSignal, listener: () => void): unknown;
-  off(event: ShutdownSignal, listener: () => void): unknown;
+  on: (event: ShutdownSignal, listener: () => void) => unknown;
+  off: (event: ShutdownSignal, listener: () => void) => unknown;
 };
 
 export type LifecycleOptions = {
@@ -82,7 +82,7 @@ export function createLifecycle(options: LifecycleOptions = {}): LifecycleCoordi
 
       const timeoutPromise = new Promise<"timeout">((resolve) => {
         timer = setTimeout(() => resolve("timeout"), timeoutMs);
-        timer.unref?.();
+        timer.unref();
       });
 
       const outcome = await Promise.race([

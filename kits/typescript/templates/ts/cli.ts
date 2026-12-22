@@ -1,6 +1,9 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { isatty } from "node:tty";
+
+import { type EnvSource, isCi } from "./env.ts";
 
 /**
  * Standard exit codes for agent- and CI-friendly CLIs.
@@ -36,7 +39,7 @@ export type CliMode = {
 
 export type ParseCliModeOptions = {
   readonly isTTY?: boolean;
-  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly env?: EnvSource;
 };
 
 /**
@@ -73,16 +76,14 @@ export function parseCliMode(argv: readonly string[], options: ParseCliModeOptio
     }
   }
 
-  const env = options.env ?? process.env;
-  const isTTY = options.isTTY ?? Boolean(process.stdout.isTTY);
-  const inCi = Boolean(env["CI"] && env["CI"] !== "0" && env["CI"] !== "false");
+  const isTTY = options.isTTY ?? isatty(process.stdout.fd);
   const dryRun = explicitDryRun || !apply;
 
   return {
     json,
     dryRun,
     apply: !dryRun,
-    interactive: isTTY && !inCi && !json,
+    interactive: isTTY && !isCi(options.env) && !json,
     rest,
   };
 }
@@ -160,7 +161,7 @@ export function createCliOutput(mode: Pick<CliMode, "json">, streams: CliStreams
     error(message: string, code: ExitCode = EXIT_CODE.ERROR, details?: Record<string, unknown>): ExitCode {
       if (mode.json) {
         streams.stdout(
-          `${JSON.stringify({ ...(details ?? {}), ok: false, exitCode: code, error: message })}\n`,
+          `${JSON.stringify({ ...details, ok: false, exitCode: code, error: message })}\n`,
         );
       } else {
         streams.stderr(`error: ${message}\n`);

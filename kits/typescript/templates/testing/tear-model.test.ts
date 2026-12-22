@@ -25,6 +25,6 @@ describe("tear-model planted-bug invariant check", () => {
       state = applyLedgerAction(state, action, false);
       checkLedgerInvariants(state);
     }
-    expect(state).toEqual({ balance: 100, holds: 60 });
+    expect(state).toStrictEqual({ balance: 100, holds: 60 });
   });
 });

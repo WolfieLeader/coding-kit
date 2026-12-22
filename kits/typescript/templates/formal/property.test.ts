@@ -72,14 +72,13 @@ function forAll<T>(
     cases.push(generator.sample(next));
   }
 
-  for (let index = 0; index < cases.length; index += 1) {
-    const sample = cases[index] as T;
+  for (const [index, sample] of cases.entries()) {
     try {
       property(sample);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       throw new Error(
-        `Property failed (seed=${String(seed)}, case=${String(index)}, input=${JSON.stringify(sample)}): ${msg}`,
+        `Property failed (seed=${String(seed)}, case=${String(index)}, input=${JSON.stringify(sample)}): ${msg}`, { cause: error },
       );
     }
   }
@@ -196,7 +195,7 @@ describe("property-based invariants", () => {
   it("round-trip: length-prefixed frame encoding decodes back to the exact input", () => {
     forAll(genArray(genString(20), 10), (parts) => {
       const encoded = encodeFrames(parts);
-      expect(decodeFrames(encoded)).toEqual(parts);
+      expect(decodeFrames(encoded)).toStrictEqual(parts);
     });
   });
 
@@ -204,7 +203,7 @@ describe("property-based invariants", () => {
     forAll(genArray(genInt(-5, 5), 20), (numbers) => {
       const once = dedupeOrdered(numbers);
       const twice = dedupeOrdered(once);
-      expect(twice).toEqual(once);
+      expect(twice).toStrictEqual(once);
       expect(new Set(once).size).toBe(once.length);
     });
   });
@@ -248,9 +247,8 @@ describe("property-based invariants", () => {
         expect(next.delivered).toBe(next.status === "succeeded");
 
         // Terminal states are sticky
-        if (state.status === "succeeded" || state.status === "failed") {
-          expect(next).toEqual(state);
-        }
+        const isTerminal = state.status === "succeeded" || state.status === "failed";
+        expect(isTerminal ? next : state).toStrictEqual(state);
 
         state = next;
       }

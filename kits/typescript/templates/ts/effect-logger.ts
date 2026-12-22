@@ -1,4 +1,4 @@
-import { redactFields } from "./logger.ts";
+import { redactValue } from "./logger.ts";
 
 /**
  * Defense-in-depth secret redactor for Effect 4 structured logs.
@@ -17,11 +17,5 @@ import { redactFields } from "./logger.ts";
  * ```
  */
 export function redactEffectLogPayload(payload: unknown): unknown {
-  if (payload === null || payload === undefined || typeof payload !== "object") {
-    return payload;
-  }
-  if (Array.isArray(payload)) {
-    return payload.map((item) => redactEffectLogPayload(item));
-  }
-  return redactFields(payload as Readonly<Record<string, unknown>>);
+  return redactValue(payload);
 }

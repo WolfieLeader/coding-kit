@@ -17,7 +17,7 @@ describe("worktree local dev isolation", () => {
     const aAgain = portsOf("/workspace/repo/.worktrees/feat-a");
     const b = portsOf("/workspace/repo/.worktrees/feat-b");
 
-    expect(a).toEqual(aAgain);
+    expect(a).toStrictEqual(aAgain);
     expect(a.web).not.toBe(b.web);
 
     // Exhaustively verify 10080 is never returned even when basePort lands on it directly.
@@ -43,7 +43,7 @@ describe("worktree local dev isolation", () => {
       { path: "/workspace/wt-merged", project: "app-33333333", existsOnDisk: true, mergedIntoMain: true },
     ]);
 
-    expect(actions.map((a) => `${a.kind}:${a.target}`)).toEqual([
+    expect(actions.map((a) => `${a.kind}:${a.target}`)).toStrictEqual([
       "compose-down:app-22222222",
       "compose-down:app-33333333",
       "worktree-remove:/workspace/wt-merged",
@@ -97,7 +97,7 @@ describe("worktree local dev isolation", () => {
 
         // Idempotent re-reservation by the same worktree path keeps its lockfile intact.
         const resAAgain = await reserveWorktreePorts(pathA, { lockDir, probeTcp: true });
-        expect(resAAgain.ports).toEqual(resA.ports);
+        expect(resAAgain.ports).toStrictEqual(resA.ports);
         expect(existsSync(resA.lockFile)).toBe(true);
       } finally {
         resA.release();

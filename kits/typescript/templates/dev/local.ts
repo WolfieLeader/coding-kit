@@ -142,7 +142,7 @@ export async function reserveWorktreePorts(
       fd = undefined;
     } catch (err) {
       if (fd !== undefined) closeSync(fd);
-      const code = (err as NodeJS.ErrnoException).code;
+      const code = err instanceof Error && "code" in err ? err.code : undefined;
       if (code === "EEXIST") {
         // Idempotent re-reservation by the exact same worktree path: preserve its existing lock
         // and running servers rather than probing its own bound ports and deleting the lockfile.
@@ -192,8 +192,8 @@ export function composeProjectOf(prefix: string, worktreePath: string): string {
   const safePrefix =
     prefix
       .toLowerCase()
-      .replace(/[^a-z0-9-]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "app";
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "app";
   const hash = createHash("sha256").update(path.resolve(worktreePath)).digest("hex").slice(0, 8);
   return `${safePrefix}-${hash}`;
 }

@@ -42,7 +42,7 @@ const SsrTest = Layer.mergeAll(TestHost.layer(), TestClock.layer());
 describe("server rendering", () => {
   it("hydrates what the server rendered", async () => {
     const result = await Effect.runPromise(ssr(Page, { title: "Home" }).pipe(Effect.scoped, Effect.provide(SsrTest)));
-    expect(result.adopted).toEqual(["/Page"]);
+    expect(result.adopted).toStrictEqual(["/Page"]);
     expect(result.head.title).toBe("Home");
   });
 });

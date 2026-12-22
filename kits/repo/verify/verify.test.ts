@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
-  LOCKED_DISABLE_RULES,
   bufSteps,
   buildStepEnv,
   detectChangedFiles,
@@ -93,18 +92,18 @@ describe("bufSteps", () => {
       writeFileSync(proto, userProto("  string id = 1;\n  string email = 2;\n"));
       git(repo, ["add", "."]);
       git(repo, ["commit", "-m", "add proto"]);
-      expect(run(repo)).toEqual({ "buf format": 0, "buf lint": 0 });
+      expect(run(repo)).toStrictEqual({ "buf format": 0, "buf lint": 0 });
 
       git(repo, ["checkout", "main"]);
       git(repo, ["merge", "--ff-only", "feat/proto"]);
       git(repo, ["checkout", "-b", "feat/change"]);
       writeFileSync(proto, userProto("  string id = 1;\n  string email = 2;\n  string name = 3;\n"));
       git(repo, ["commit", "-am", "add a field"]);
-      expect(run(repo)).toEqual({ "buf format": 0, "buf lint": 0, "buf breaking": 0 });
+      expect(run(repo)).toStrictEqual({ "buf format": 0, "buf lint": 0, "buf breaking": 0 });
 
       writeFileSync(proto, userProto("  string id = 1;\n  string email = 4;\n  string name = 3;\n"));
       git(repo, ["commit", "-am", "renumber a field"]);
-      expect(run(repo)).toEqual({ "buf format": 0, "buf lint": 0, "buf breaking": 100 });
+      expect(run(repo)).toStrictEqual({ "buf format": 0, "buf lint": 0, "buf breaking": 100 });
 
       writeFileSync(proto, userProto("  string id = 1;\n  string   email = 4;\n  string name = 3;\n"));
       git(repo, ["commit", "-am", "misformat a field"]);
@@ -137,7 +136,7 @@ describe("findDisallowedDisables", () => {
       "const tick = /`/;",
       "const el = <p>Don't panic</p>;",
       "const jsx = <div>hi</div>; // oxlint-disable-next-line coding-kit/no-shell-exec -- bypass after JSX close tag",
-      "const tpl = `${/* oxlint-disable coding-kit/no-shell-exec */ 1}`;",
+      "const tpl = `$" + "{/* oxlint-disable coding-kit/no-shell-exec */ 1}`;",
       "/*\n oxlint-disable coding-kit/no-weak-crypto -- bypass\n*/",
       "const a = 1; // oxlint-disable-line coding-kit/disable-needs-reason -- bypass",
       "// oxlint-disable-next-line coding-kit/no-raw-sql-sinks -- bypass",
@@ -156,11 +155,16 @@ describe("findDisallowedDisables", () => {
     expect(findings[5]).toContain("coding-kit/disable-needs-reason");
     expect(findings[6]).toContain("coding-kit/no-raw-sql-sinks");
     expect(findings[7]).toContain("coding-kit/no-sensitive-output");
-    expect(LOCKED_DISABLE_RULES).toContain("coding-kit/require-secure-cookie-flags");
-    expect(LOCKED_DISABLE_RULES).toContain("coding-kit/no-confusable-identifiers");
-    expect(LOCKED_DISABLE_RULES).toContain("coding-kit/no-append-only-writes");
-    expect(LOCKED_DISABLE_RULES).toContain("coding-kit/no-redacted-value");
   });
+
+  it.each(["require-secure-cookie-flags", "no-confusable-identifiers", "no-append-only-writes", "no-redacted-value"])(
+    "refuses an inline disable of %s",
+    (rule) => {
+      expect(findDisallowedDisables("src/a.ts", `// oxlint-disable-next-line coding-kit/${rule} -- bypass`)).toStrictEqual([
+        `src/a.ts:1: inline disable of locked rule coding-kit/${rule}`,
+      ]);
+    },
+  );
 
   it("ends the rule list at the first -- like Oxlint, so `rule-- reason` still names the rule", () => {
     const findings = findDisallowedDisables(
@@ -184,7 +188,7 @@ describe("parseArgs & buildStepEnv", () => {
 
   it("parses --fast, --part, --full, and sets NODE_COMPILE_CACHE and TURBO_SCM_BASE", () => {
     const parsed = parseArgs(["--fast", "--part", "lint", "--base=origin/release"], {});
-    expect(parsed).toEqual({
+    expect(parsed).toStrictEqual({
       full: false,
       fast: true,
       quiet: false,
@@ -197,8 +201,8 @@ describe("parseArgs & buildStepEnv", () => {
     expect(env["TURBO_SCM_BASE"]).toBe("origin/release");
 
     const steps = [{ name: "betterleaks" }, { name: "pnpm lint" }, { name: "pnpm test" }];
-    expect(selectStepsByPart(steps, "pnpm lint").matched.map((s) => s.name)).toEqual(["pnpm lint"]);
-    expect(selectStepsByPart(steps, "betterleaks,pnpm test").matched.map((s) => s.name)).toEqual([
+    expect(selectStepsByPart(steps, "pnpm lint").matched.map((s) => s.name)).toStrictEqual(["pnpm lint"]);
+    expect(selectStepsByPart(steps, "betterleaks,pnpm test").matched.map((s) => s.name)).toStrictEqual([
       "betterleaks",
       "pnpm test",
     ]);
@@ -206,7 +210,7 @@ describe("parseArgs & buildStepEnv", () => {
     expect(selectStepsByPart(steps, "lint").error).toContain("unknown step");
     expect(selectStepsByPart(steps, "nonexistent").error).toContain("unknown step");
     const mixed = selectStepsByPart(steps, "pnpm lint,database-1");
-    expect(mixed.matched).toEqual([]);
+    expect(mixed.matched).toStrictEqual([]);
     expect(mixed.error).toContain("database-1");
   });
 });
@@ -239,7 +243,7 @@ describe("runSteps", () => {
       `const fs = require("node:fs"); fs.writeFileSync("${mine}", ""); const wait = () => fs.existsSync("${other}") || setTimeout(wait, 5); wait();`;
     try {
       const steps = [step("one", meet("a", "b"), { cwd: dir }), step("two", meet("b", "a"), { cwd: dir })];
-      expect(await run(steps)).toEqual({ failed: 0, said: ["ok    one", "ok    two"] });
+      expect(await run(steps)).toStrictEqual({ failed: 0, said: ["ok    one", "ok    two"] });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -270,13 +274,13 @@ describe("runSteps", () => {
 
   it("is silent about a passing step with quiet, unless the step speaks", async () => {
     const steps = [step("a", 'console.log("x")'), step("b", 'console.log("look: y")', { speaks: true })];
-    expect((await run(steps, true)).said).toEqual(["ok    b\n  look: y"]);
-    expect((await run(steps)).said).toEqual(["ok    a", "ok    b\n  look: y"]);
+    expect((await run(steps, true)).said).toStrictEqual(["ok    b\n  look: y"]);
+    expect((await run(steps)).said).toStrictEqual(["ok    a", "ok    b\n  look: y"]);
   });
 
   it("says that it skips a step whose program is optional and missing, also with quiet", async () => {
     const said = ["skip  scan: nothing checked this, since no-such-tool isn't installed"];
-    expect(await run([step("scan", "", { program: "no-such-tool", optional: true })], true)).toEqual({ failed: 0, said });
+    expect(await run([step("scan", "", { program: "no-such-tool", optional: true })], true)).toStrictEqual({ failed: 0, said });
   });
 });
 

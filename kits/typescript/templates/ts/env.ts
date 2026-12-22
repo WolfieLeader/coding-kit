@@ -104,3 +104,8 @@ export function requireUrl(
   }
   return parsed;
 }
+
+/** Whether a CI job runs this process. */
+export function isCi(source: EnvSource = process.env): boolean {
+  return !["", "0", "false"].includes(source["CI"] ?? "");
+}

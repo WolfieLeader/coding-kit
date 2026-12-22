@@ -26,10 +26,10 @@ function buildHeaders(extra: ResponseHeadersInit | undefined, noStore: boolean):
 /**
  * Builds a JSON HTTP `Response`, setting `Cache-Control: no-store` when `sensitive` is true.
  */
-export function jsonResponse<T>(data: T, options: JsonResponseOptions = {}): Response {
+export function jsonResponse(data: unknown, options: JsonResponseOptions = {}): Response {
   const status = options.status ?? 200;
   const headers = buildHeaders(options.headers, options.sensitive === true);
-  return new Response(JSON.stringify(data), { status, headers });
+  return Response.json(data, { status, headers });
 }
 
 /**
@@ -46,7 +46,7 @@ export function errorResponse(error: unknown, options: ErrorResponseOptions = {}
     const body = options.requestId !== undefined
       ? { error: { ...error.toPublicPayload().error, requestId: options.requestId } }
       : error.toPublicPayload();
-    return new Response(JSON.stringify(body), { status: error.status, headers });
+    return Response.json(body, { status: error.status, headers });
   }
 
   const body = options.requestId !== undefined
@@ -64,7 +64,7 @@ export function errorResponse(error: unknown, options: ErrorResponseOptions = {}
         },
       };
 
-  return new Response(JSON.stringify(body), { status: 500, headers });
+  return Response.json(body, { status: 500, headers });
 }
 
 /**

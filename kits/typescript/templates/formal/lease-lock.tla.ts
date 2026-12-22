@@ -7,7 +7,7 @@ type Worker = "w1" | "w2";
 let leaseOwner: Worker | "none" = "none";
 let leaseExpired = false;
 let currentToken = 0;
-let maxAcquires = 3;
+const maxAcquires = 3;
 
 // Per-worker local view (a paused worker may still believe it holds an older token).
 let w1Token = 0;

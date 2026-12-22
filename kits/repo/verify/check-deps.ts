@@ -24,33 +24,24 @@ export interface DepViolation {
   readonly detail: string;
 }
 
-interface PackageJsonShape {
-  readonly dependencies?: Readonly<Record<string, string>>;
-  readonly devDependencies?: Readonly<Record<string, string>>;
-  readonly optionalDependencies?: Readonly<Record<string, string>>;
-}
+const SECTIONS: readonly string[] = ["dependencies", "devDependencies", "optionalDependencies"];
 
-export function checkPackageJsonDeps(pkgJson: PackageJsonShape): readonly DepViolation[] {
+/** Reads a parsed `package.json`, whatever it holds. */
+export function checkPackageJsonDeps(pkgJson: unknown): readonly DepViolation[] {
+  if (typeof pkgJson !== "object" || pkgJson === null) return [];
   const violations: DepViolation[] = [];
-  const sections: readonly (readonly [string, Readonly<Record<string, string>> | undefined])[] = [
-    ["dependencies", pkgJson.dependencies],
-    ["devDependencies", pkgJson.devDependencies],
-    ["optionalDependencies", pkgJson.optionalDependencies],
-  ];
-
-  for (const [sectionName, deps] of sections) {
-    if (deps === undefined) continue;
-    for (const [pkg, spec] of Object.entries(deps)) {
-      if (EXOTIC_SPEC_RE.test(spec.trim())) {
+  for (const [section, deps] of Object.entries<unknown>({ ...pkgJson })) {
+    if (!SECTIONS.includes(section) || typeof deps !== "object" || deps === null) continue;
+    for (const [pkg, spec] of Object.entries<unknown>({ ...deps })) {
+      if (typeof spec === "string" && EXOTIC_SPEC_RE.test(spec.trim())) {
         violations.push({
           kind: "exotic-spec",
           pkg,
-          detail: `${sectionName}.${pkg} uses disallowed spec "${spec}". Pin an exact registry version or workspace:* instead.`,
+          detail: `${section}.${pkg} uses disallowed spec "${spec}". Pin an exact registry version or workspace:* instead.`,
         });
       }
     }
   }
-
   return violations;
 }
 
@@ -92,7 +83,7 @@ export function checkLockfileSingletons(
   const violations: DepViolation[] = [];
   for (const [pkg, versions] of versionsByPkg) {
     if (versions.size > 1) {
-      const sorted = [...versions].sort();
+      const sorted = [...versions].toSorted();
       violations.push({
         kind: "duplicate-singleton",
         pkg,
@@ -106,7 +97,7 @@ export function checkLockfileSingletons(
 function runCli(): void {
   const pkgPath = resolve(process.argv[2] ?? "package.json");
   const lockPath = resolve(process.argv[3] ?? "pnpm-lock.yaml");
-  const pkgJson = JSON.parse(readFileSync(pkgPath, "utf8")) as PackageJsonShape;
+  const pkgJson: unknown = JSON.parse(readFileSync(pkgPath, "utf8"));
   const lockYaml = readFileSync(lockPath, "utf8");
 
   const violations = [...checkPackageJsonDeps(pkgJson), ...checkLockfileSingletons(lockYaml)];

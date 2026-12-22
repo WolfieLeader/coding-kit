@@ -64,88 +64,41 @@ export function parseExtendedDiagnostics(output: string): TypecheckMetrics {
   };
 }
 
+const BUDGET_FLAGS: ReadonlyMap<string, keyof TypecheckBudget> = new Map([
+  ["--max-total-s", "maxTotalSeconds"],
+  ["--max-check-s", "maxCheckSeconds"],
+  ["--max-memory-k", "maxMemoryK"],
+  ["--max-instantiations", "maxInstantiations"],
+]);
+
 /**
  * Parse CLI flags supporting both `--flag value` and `--flag=value`.
  * Rejects unknown flags, missing values, invalid numbers, and runs with zero budgets.
  */
 export function parseProfileArgs(args: readonly string[]): ParsedProfileArgs {
-  let program = "tsrs";
-  let project = "tsconfig.json";
-  let maxTotalSeconds: number | undefined;
-  let maxCheckSeconds: number | undefined;
-  let maxMemoryK: number | undefined;
-  let maxInstantiations: number | undefined;
+  const names = { program: "tsrs", project: "tsconfig.json" };
+  const budget: { -readonly [Name in keyof TypecheckBudget]: TypecheckBudget[Name] } = {};
+  const fail = (problem: string): ParsedProfileArgs => ({ ok: false, error: `typecheck budget: ${problem}` });
 
-  const parseBudgetNumber = (flag: string, raw: string): number | string => {
-    if (raw.trim().length === 0) {
-      return `typecheck budget: missing numeric value for ${flag}`;
+  const rest = [...args];
+  for (let arg = rest.shift(); arg !== undefined; arg = rest.shift()) {
+    const [flag = "", ...inline] = arg.split("=");
+    const name = flag === "--program" ? "program" : flag === "--project" ? "project" : undefined;
+    const limit = BUDGET_FLAGS.get(flag);
+    if (name === undefined && limit === undefined) return fail(`unknown flag "${arg}"`);
+
+    const value = inline.length > 0 ? inline.join("=") : (rest.shift() ?? "");
+    if (name !== undefined) {
+      if (value === "") return fail(`missing value for ${flag}`);
+      names[name] = value;
     }
-    const num = Number(raw);
-    if (!Number.isFinite(num) || num < 0) {
-      return `typecheck budget: invalid numeric value for ${flag}: ${raw}`;
-    }
-    return num;
-  };
-
-  for (let i = 0; i < args.length; i += 1) {
-    const rawArg = args[i] ?? "";
-    const eqIndex = rawArg.indexOf("=");
-    const flag = eqIndex >= 0 ? rawArg.slice(0, eqIndex) : rawArg;
-    const inlineValue = eqIndex >= 0 ? rawArg.slice(eqIndex + 1) : undefined;
-
-    const readValue = (): string | undefined => {
-      if (inlineValue !== undefined) return inlineValue;
-      const next = args[i + 1];
-      if (next !== undefined) {
-        i += 1;
-        return next;
-      }
-      return undefined;
-    };
-
-    if (flag === "--program") {
-      const val = readValue();
-      if (val === undefined || val.length === 0) {
-        return { ok: false, error: "typecheck budget: missing value for --program" };
-      }
-      program = val;
-    } else if (flag === "--project") {
-      const val = readValue();
-      if (val === undefined || val.length === 0) {
-        return { ok: false, error: "typecheck budget: missing value for --project" };
-      }
-      project = val;
-    } else if (flag === "--max-total-s") {
-      const val = readValue();
-      const parsed = parseBudgetNumber(flag, val ?? "");
-      if (typeof parsed === "string") return { ok: false, error: parsed };
-      maxTotalSeconds = parsed;
-    } else if (flag === "--max-check-s") {
-      const val = readValue();
-      const parsed = parseBudgetNumber(flag, val ?? "");
-      if (typeof parsed === "string") return { ok: false, error: parsed };
-      maxCheckSeconds = parsed;
-    } else if (flag === "--max-memory-k") {
-      const val = readValue();
-      const parsed = parseBudgetNumber(flag, val ?? "");
-      if (typeof parsed === "string") return { ok: false, error: parsed };
-      maxMemoryK = parsed;
-    } else if (flag === "--max-instantiations") {
-      const val = readValue();
-      const parsed = parseBudgetNumber(flag, val ?? "");
-      if (typeof parsed === "string") return { ok: false, error: parsed };
-      maxInstantiations = parsed;
-    } else {
-      return { ok: false, error: `typecheck budget: unknown flag "${rawArg}"` };
+    if (limit !== undefined) {
+      if (value.trim() === "") return fail(`missing numeric value for ${flag}`);
+      const number = Number(value);
+      if (!Number.isFinite(number) || number < 0) return fail(`invalid numeric value for ${flag}: ${value}`);
+      budget[limit] = number;
     }
   }
-
-  const budget: TypecheckBudget = {
-    ...(maxTotalSeconds !== undefined ? { maxTotalSeconds } : {}),
-    ...(maxCheckSeconds !== undefined ? { maxCheckSeconds } : {}),
-    ...(maxMemoryK !== undefined ? { maxMemoryK } : {}),
-    ...(maxInstantiations !== undefined ? { maxInstantiations } : {}),
-  };
 
   if (
     budget.maxTotalSeconds === undefined &&
@@ -160,7 +113,7 @@ export function parseProfileArgs(args: readonly string[]): ParsedProfileArgs {
     };
   }
 
-  return { ok: true, program, project, budget };
+  return { ok: true, ...names, budget };
 }
 
 /**
@@ -242,7 +195,7 @@ function main(): void {
     console.error(`typecheck budget: failed to run ${parsed.program}: ${res.error.message}`);
     process.exit(1);
   }
-  const combined = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
+  const combined = `${res.stdout}\n${res.stderr}`;
   if (res.status !== 0) {
     console.error(combined.trim() || `typecheck budget: ${parsed.program} exited with status ${String(res.status)}`);
     process.exit(res.status ?? 1);

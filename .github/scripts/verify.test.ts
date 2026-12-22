@@ -54,10 +54,11 @@ describe("selectSteps", () => {
     expect(names).toEqual(expect.arrayContaining(["go test (root)", "workflow checks"]));
   });
 
-  // A kit script is copied into other repositories, so it is typechecked as strictly as the templates.
-  it("typechecks a kit's script when it changes", () => {
+  // A kit script is copied into other repositories, so it is checked as strictly as the templates.
+  it("typechecks and lints a kit's script when it changes", () => {
     for (const file of ["kits/github-actions/scripts/check-workflows.ts", "kits/terraform/scripts/check-terraform.ts"]) {
-      expect(selectSteps([file]).map((step) => step.name)).toContain("templates typecheck");
+      const names = selectSteps([file]).map((step) => step.name);
+      expect(names).toEqual(expect.arrayContaining(["templates typecheck", "templates lint"]));
     }
   });
 

@@ -4,10 +4,14 @@ All notable changes to `coding-kit` are documented in this file.
 
 ## 0.3.1
 
+### Breaking
+- **`no-module-state` no longer takes `allowedClasses` and `flagClassInstances`.** Remove them from your config: Oxlint refuses an option that a rule doesn't know.
+
 ### Added
 - **The agent files are half as long.** [`AGENTS.md`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/AGENTS.md) keeps only what the code can't show, each with its reason, and [`REVIEW.md`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/REVIEW.md) tells a reviewer what to look at and which risks are accepted.
 - **`verify.ts` never passes what it couldn't check.** A missing scanner prints `skip` on your computer, and fails in CI and with `--full`. Until now it was left out without a word. A mistyped option is refused.
 - **`checkArchitecture()` from `coding-kit/architecture`** holds which modules may import each other, as one Vitest test. It follows each import to the file it reaches, where `boundaries()` and `deep-module-boundaries` read its text and miss an alias or a longer path. It needs `oxc-parser` and `oxc-resolver`, both optional peers. See [Module boundaries](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/README.md#module-boundaries).
+- **What you copy passes the rules you copy it with.** The templates and the scripts of every kit are linted in `verify`. That changed three calls: `processQueueBatch` takes an `onRetry` that logs the error, `handleReadiness` takes a `logger`, and `assertSafeDbPosture` counts an answer it can't read as a privilege.
 
 ### Changed
 - **`no-plain-secret-compare` can be disabled on one line with `-- <reason>`.** It still flags some values that are no secret, and a rule that refuses to be corrected must be right. A config still can't turn it off without a reasoned `override()`.
@@ -24,7 +28,7 @@ All notable changes to `coding-kit` are documented in this file.
   - **Input:** `no-json-parse-cast` and `no-unguarded-throwing-builtin` report text from outside the program, and pass what the program wrote itself. `Partial<T>` no longer passes on what a request sent.
   - **What a request sent** is followed from every common read of it (`const { body } = req`, `cookies()`, `getCookie(c, …)`, `c.req.valid(…)`, a WebSocket message) through the functions, lists and texts of its file.
   - **Secrets:** `no-plain-secret-compare` passes two values that the program holds, `no-weak-crypto` passes a hash that guards nothing, and `no-sensitive-output` passes the message of an error class that the project wrote. It now reports a stack, a reset token and an `env` name that ends in `_SECRET_KEY`.
-  - **`no-module-state`** reports what one request leaves for the next, and passes a constant table, a lazy singleton and a setup function, unless it keeps one caller's user or credentials. The options `allowedClasses` and `flagClassInstances` are gone.
+  - **`no-module-state`** reports what one request leaves for the next, and passes a constant table, a lazy singleton and a setup function, unless it keeps one caller's user or credentials.
   - **`require-select-columns`** reports a query whose rows are used for a few columns, for none, or as a whole response, and passes one whose rows go elsewhere.
   - **`no-junk-drawer-folders`** reports a file named after no subject once it exports three values, and passes imports from one.
   - **`effect-error-channel`** passes `Effect.ignore` and a named `catchTag`, and reports a loop only when each item reads a database or sends a request. A failure that is a plain `new Error()` is left to the compiler, which already reported it (`globalErrorInEffectFailure` in `coding-kit/tsconfig/effect.json`).
@@ -38,6 +42,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **A browser package under a Node root** no longer gets the server's `no-module-state`.
 
 ### Fixed
+- **`check-workflows.ts` reads the version under a `with:` that a comment follows.** It skipped the block, so two different versions passed.
 - **Fewer false reports in nine rules**, measured on seven public repositories:
   - **`no-plain-secret-compare`:** a plain hash or digest is a checksum, so comparing one passes. So do test files, enum members, `Symbol` and object tokens, two fields of one object, one field of two values both named as stored (`row.token`, `current.token`), a password confirmation, and a token or signature compared with a short literal that is not read from a request. The result of `createHmac(...)`, `subtle.sign("HMAC", ...)` or a helper with `hmac` in its name is now tracked through variables and reported whatever its name.
   - **`no-invisible-characters`:** a pair of direction isolates (U+2066 to U+2069) on one line passes in a string, template or JSX text with right-to-left letters or a placeholder, where translations need it. Nested pairs, pairs that would reorder a template's `${code}`, and pairs in a tagged template or beside a comment mark (`/*`, `--`) are still flagged.

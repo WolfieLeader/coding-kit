@@ -13,7 +13,7 @@ describe("profile-typecheck", () => {
     ].join("\n");
 
     const metrics = parseExtendedDiagnostics(sample);
-    expect(metrics).toEqual({
+    expect(metrics).toStrictEqual({
       files: 412,
       instantiations: 185_420,
       memoryUsedK: 214_500,
@@ -28,7 +28,7 @@ describe("profile-typecheck", () => {
       maxInstantiations: 250_000,
     });
     expect(pass.ok).toBe(true);
-    expect(pass.violations).toEqual([]);
+    expect(pass.violations).toStrictEqual([]);
 
     const fail = checkTypecheckBudget(metrics, {
       maxTotalSeconds: 2.0,
@@ -53,7 +53,7 @@ describe("profile-typecheck", () => {
 
   it("parses --flag=value and --flag value, rejecting unknown flags and missing budgets", () => {
     const eqParsed = parseProfileArgs(["--program=tsrs", "--project=tsconfig.json", "--max-total-s=2.5"]);
-    expect(eqParsed).toEqual({
+    expect(eqParsed).toStrictEqual({
       ok: true,
       program: "tsrs",
       project: "tsconfig.json",

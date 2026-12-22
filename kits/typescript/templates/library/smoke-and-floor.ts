@@ -14,11 +14,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-interface PackageJson {
-  readonly name: string;
-  readonly version: string;
-  readonly type?: string;
-  readonly engines?: { readonly node?: string };
+/** The text at a path of keys in a parsed `package.json`, or "" where there is none. */
+function textAt(manifest: unknown, ...keys: readonly string[]): string {
+  let value = manifest;
+  for (const key of keys) {
+    value = typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+  }
+  return typeof value === "string" ? value.trim() : "";
 }
 
 function parseSemverTuple(raw: string): readonly [number, number, number] | undefined {
@@ -51,14 +53,16 @@ function main(): void {
   }
 
   const pkgDir = resolve(pkgDirArg);
-  const pkg = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")) as PackageJson;
-  if (pkg.type !== "module") {
-    throw new Error(`${pkg.name}: package.json must declare "type": "module" (ESM-only).`);
+  const manifest: unknown = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8"));
+  const name = textAt(manifest, "name");
+  if (textAt(manifest, "type") !== "module") {
+    throw new Error(`${name}: package.json must declare "type": "module" (ESM-only).`);
   }
-  if (pkg.engines?.node === undefined || pkg.engines.node.trim().length === 0) {
-    throw new Error(`${pkg.name}: package.json must declare an explicit "engines.node" floor.`);
+  const floor = textAt(manifest, "engines", "node");
+  if (floor === "") {
+    throw new Error(`${name}: package.json must declare an explicit "engines.node" floor.`);
   }
-  assertNodeFloor(pkg.name, pkg.engines.node);
+  assertNodeFloor(name, floor);
 
   const sandbox = mkdtempSync(join(tmpdir(), "pkg-tarball-smoke-"));
   try {
@@ -78,7 +82,7 @@ function main(): void {
     }
 
     const tgzPath = packedLine.startsWith("/") ? packedLine : join(packDir, packedLine);
-    const installedDir = join(sandbox, "node_modules", pkg.name);
+    const installedDir = join(sandbox, "node_modules", name);
     mkdirSync(installedDir, { recursive: true });
     execFileSync("tar", ["-xzf", tgzPath, "--strip-components=1", "-C", installedDir]);
 
@@ -88,11 +92,11 @@ function main(): void {
     );
 
     const checkScript = [
-      `const mod = await import(${JSON.stringify(pkg.name)});`,
+      `const mod = await import(${JSON.stringify(name)});`,
       `const required = ${JSON.stringify(requiredExports)};`,
       `const missing = required.filter((name) => !(name in mod));`,
       `if (missing.length > 0) { console.error("Missing exports:", missing); process.exit(1); }`,
-      `console.log("PASS tarball smoke:", ${JSON.stringify(pkg.name)}, "exports:", Object.keys(mod).length);`,
+      `console.log("PASS tarball smoke:", ${JSON.stringify(name)}, "exports:", Object.keys(mod).length);`,
     ].join("\n");
 
     execFileSync(process.execPath, ["--input-type=module", "-e", checkScript], {

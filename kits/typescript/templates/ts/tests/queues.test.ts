@@ -137,7 +137,7 @@ describe("createIdempotentHandler (fenced lease + durable completion + provider 
     expect(provider.charges).toBe(1);
 
     // 3. Crash after external charge before local commit: retry replays provider idempotently and commits once.
-    let crashNowMs = 0;
+    const crashNowMs = 0;
     const crashStore = createInMemoryIdempotencyStore(() => crashNowMs);
     const crashProvider = createFakePaymentProvider();
     let crashedOnce = false;

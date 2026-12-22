@@ -71,6 +71,10 @@ function sanitizeValue(value: unknown, seen: WeakSet<object>): unknown {
     return value.map((item) => sanitizeValue(item, seen));
   }
 
+  return sanitizeFields(value, seen);
+}
+
+function sanitizeFields(value: object, seen: WeakSet<object>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {
     out[k] = isSensitiveKey(k) ? REDACTED : sanitizeValue(v, seen);
@@ -78,8 +82,13 @@ function sanitizeValue(value: unknown, seen: WeakSet<object>): unknown {
   return out;
 }
 
+/** Replaces every secret inside a value of any shape. */
+export function redactValue(value: unknown): unknown {
+  return sanitizeValue(value, new WeakSet());
+}
+
 export function redactFields(fields: LogFields): Record<string, unknown> {
-  return sanitizeValue(fields, new WeakSet<object>()) as Record<string, unknown>;
+  return sanitizeFields(fields, new WeakSet([fields]));
 }
 
 function defaultWrite(line: string, level: LogLevel): void {
@@ -95,7 +104,7 @@ export function createLogger(options: LoggerOptions = {}): Logger {
   const now = options.now ?? (() => new Date());
   const baseBindings: Record<string, unknown> = {
     ...(options.service !== undefined ? { service: options.service } : {}),
-    ...(options.bindings ?? {}),
+    ...options.bindings,
   };
 
   const emit = (level: LogLevel, message: string, fields?: LogFields): void => {

@@ -67,8 +67,7 @@ export function scanTextForInvisibleChars(file: string, text: string): readonly 
 }
 
 function matchesIgnorePrefix(rel: string, prefix: string): boolean {
-  const clean = prefix.replace(/\/+$/, "");
-  return rel === clean || rel.startsWith(`${clean}/`);
+  return `${rel}/`.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`);
 }
 
 export function scanFilesForInvisibleChars(

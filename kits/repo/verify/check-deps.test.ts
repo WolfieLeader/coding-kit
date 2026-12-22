@@ -9,7 +9,7 @@ describe("check-deps", () => {
         dependencies: { effect: "4.2.1", "@app/shared": "workspace:*" },
         devDependencies: { vitest: "5.1.2" },
       }),
-    ).toEqual([]);
+    ).toStrictEqual([]);
 
     const bad = checkPackageJsonDeps({
       dependencies: {
@@ -21,7 +21,7 @@ describe("check-deps", () => {
         qux: "latest",
       },
     });
-    expect(bad.map((v) => v.pkg).sort()).toEqual(["bar", "baz", "foo", "qux"]);
+    expect(bad.map((v) => v.pkg).toSorted()).toStrictEqual(["bar", "baz", "foo", "qux"]);
   });
 
   it("detects duplicate singleton package versions in pnpm-lock.yaml", () => {
@@ -33,7 +33,7 @@ describe("check-deps", () => {
       "  react@19.2.0:",
       "    resolution: {integrity: sha512-def}",
     ].join("\n");
-    expect(checkLockfileSingletons(cleanLock)).toEqual([]);
+    expect(checkLockfileSingletons(cleanLock)).toStrictEqual([]);
 
     const dupLock = [
       "lockfileVersion: '9.0'",

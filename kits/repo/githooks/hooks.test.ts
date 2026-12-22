@@ -120,7 +120,7 @@ describe("commit-msg", () => {
     "Merge remote-tracking branch 'origin/main' into feature",
     'Revert "fix(hooks): a"\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567.',
   ])("accepts %j", (message) => {
-    expect(commitMsg(message)).toEqual({ status: 0, stderr: "" });
+    expect(commitMsg(message)).toStrictEqual({ status: 0, stderr: "" });
   });
 
   it.each([
