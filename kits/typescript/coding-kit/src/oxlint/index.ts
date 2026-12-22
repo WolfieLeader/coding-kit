@@ -154,7 +154,6 @@ const KIT_BASE_ALWAYS_RULES: readonly string[] = [
   "coding-kit/no-local-date-string",
   "coding-kit/no-plain-secret-compare",
   "coding-kit/require-catch-binding",
-  "coding-kit/no-junk-drawer-folders",
   "coding-kit/disable-needs-reason",
   "coding-kit/no-invisible-characters",
   "coding-kit/no-case-mismatched-compare",
@@ -171,6 +170,7 @@ const KIT_BASE_ALWAYS_RULES: readonly string[] = [
 ];
 
 const KIT_BASE_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/no-junk-drawer-folders",
   "coding-kit/bounded-decompress",
   "coding-kit/no-json-parse-cast",
   "coding-kit/safe-redirect",

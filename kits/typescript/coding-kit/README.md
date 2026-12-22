@@ -370,7 +370,7 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates; with `disallowJit` (on in `cloudflare-workers` and `bun-compile`), flag `jit: true` |
 | `coding-kit/drizzle-column-types` | Backend | Refuse `timestamp()` without `withTimezone: true`, and a key held in 32 or 16 bits (`serial()`, or `integer()` as a primary key), from `drizzle-orm/pg-core`, which squawk otherwise sees only in the generated SQL. A count or a size may be an `integer()` |
 | `coding-kit/drizzle-no-legacy-v0-api` | Backend | Flag removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`) |
-| `coding-kit/require-select-columns` | Backend (prod) | Refuse a Drizzle query that loads whole rows when the code around it reads a few columns, only checks that a row exists, or sends the rows to a client as they are |
+| `coding-kit/require-select-columns` | Backend (prod) | Refuse a Drizzle query that loads whole rows when the code around it reads a few columns, only checks that a row exists, or sends the rows to a client as they are: in a response, or as the result of a server function, a tRPC procedure, a loader or an action |
 | `coding-kit/no-append-only-writes` | Opt-in (Drizzle) | Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables |
 | `coding-kit/database-clock` | Opt-in (Drizzle) | Refuse app `new Date()`, tx-start `now()`, and non-creation `.defaultNow()` on DB writes |
 | `coding-kit/schema-table-exports` | Opt-in (Drizzle) | Restrict DB schema files to exporting Drizzle table/enum/schema/view/relation definitions and types |
@@ -386,7 +386,7 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
-| `coding-kit/design-system-footguns` | Web App (prod) | Refuse `h-screen` and `max-h-screen` on what a phone shows, and `transition-all` where one exact transition covers the change (opt-in RTL & z-index) |
+| `coding-kit/design-system-footguns` | Web App (prod) | Refuse `h-screen` and `max-h-screen` on what a phone shows, `min-h-screen` where the layout centers by it, and `transition-all` where one exact transition covers the change (opt-in RTL & z-index) |
 | `coding-kit/require-image-dimensions` | Web App (prod) | Require a size on an `<img>` that loads in the page's flow (`width`/`height`, `aspect-*`/`size-*`, or a class with its own stylesheet), and forbid `loading="lazy"` + `fetchPriority="high"`. Pictures drawn on the server for emails and previews pass |
 | `coding-kit/no-inline-styles` | Opt-in (Design System) | Allow only `--*` CSS custom properties and `style` passthrough in JSX `style` props |
 | `coding-kit/no-raw-colors` | Opt-in (Design System) | Refuse raw Tailwind palette colors and hex/rgb/hsl/oklch values in favor of semantic tokens |
@@ -410,7 +410,7 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | `coding-kit/import-boundaries` | Auto (via helpers) | Enforce additive import restrictions from `domainPurity()`, `coreOnlyImports()`, and `boundaries()` without clobbering `eslint/no-restricted-imports` |
 | `coding-kit/no-restricted-import-names` | Auto (via the stack) | Ban some of a module's exports (`forwardRef` and `createElement` from `react`, Effect's `Schema` under `schema: "zod"`) where they are read: a named import or re-export, or a member of a namespace or default import, `import()` or `require()`. Oxlint's `importNames` would also reject every `import * as React from "react"` |
 | `coding-kit/deep-module-boundaries` | Opt-in (Architecture) | Import modules only through root entry files; block cross-module test fixtures and `export *` internals. It reads the text of an import; [`checkArchitecture()`](#module-boundaries) follows it to the file |
-| `coding-kit/no-junk-drawer-folders` | Always | Refuse a file named after no subject (`utils.ts`, `helpers.ts`, `common.ts`, `shared.ts`, `misc.ts`, or the index of such a folder) once it exports three values |
+| `coding-kit/no-junk-drawer-folders` | Prod only | Refuse a file named after no subject (`utils.ts`, `helpers.ts`, `common.ts`, `shared.ts`, `misc.ts`, or the index of such a folder) once it exports three values, and a file in `src/utils/`, `src/helpers/` or `src/misc/` that imports the app's own code: it belongs with that code |
 
 #### Module boundaries
 

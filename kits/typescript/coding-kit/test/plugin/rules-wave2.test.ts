@@ -222,7 +222,9 @@ tsTester.run("design-system-footguns", getRule("design-system-footguns"), {
     '<div className="transition-all hover:bg-muted hover:scale-105" />;',
     // On a desktop `100vh` is the visible height.
     '<aside className="hidden lg:block"><div className="h-screen" /></aside>;',
+    // A long page is taller than either.
     '<div className="min-h-screen overflow-x-hidden" />;',
+    '<div className="flex items-center lg:min-h-screen" />;',
     {
       code: '<div className="ms-4 text-start left-1/2 -translate-x-1/2" />;',
       options: [{ enforceLogical: true }],
@@ -232,6 +234,10 @@ tsTester.run("design-system-footguns", getRule("design-system-footguns"), {
     {
       code: '<div className="transition-all hover:bg-muted" />;',
       errors: [{ messageId: "wideTransition" }],
+    },
+    {
+      code: '<main className="grid min-h-screen place-items-center" />;',
+      errors: [{ messageId: "footgunClass" }],
     },
     {
       code: '<div className={cn("h-screen", className)} />;',

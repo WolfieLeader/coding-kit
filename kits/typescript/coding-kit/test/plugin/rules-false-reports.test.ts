@@ -165,8 +165,11 @@ tester.run("require-select-columns (subqueries and whole tables)", getRule("requ
 tester.run("require-select-columns (what the code reads)", getRule("require-select-columns"), {
   valid: [
     "async function f() { const [u] = await db.query.users.findMany(); return u; }",
-    "async function f() { const u = await db.query.users.findFirst(); return [u.a, u.b, u.c, u.d, u.e, u.f]; }",
     "async function f() { const rows = await db.query.users.findMany(); save(rows); }",
+    "queue.handle(async () => db.query.users.findMany());",
+    "createServerFn().handler(async () => toView(await db.query.users.findMany()));",
+    "createServerFn().handler(async () => { const load = async () => db.query.users.findMany(); return toView(await load()); });",
+    "async function f() { const u = await db.query.users.findFirst(); return [u.a, u.b, u.c, u.d, u.e, u.f]; }",
     "app.get('/', async (c) => c.json(await db.query.users.findMany({ columns: { id: true, name: true } })));",
   ],
   invalid: [
@@ -186,6 +189,19 @@ tester.run("require-select-columns (what the code reads)", getRule("require-sele
       code: "app.get('/', async (c) => { const rows = await db.query.users.findMany(); return c.json(rows); });",
       errors: [{ messageId: "answered" }],
     },
+    // What these functions return goes to the client, as `c.json()` does.
+    ...[
+      "app.get('/', async (c) => { const u = await db.query.users.findFirst(); return c.json({ ...u, ok: true }); });",
+      "createServerFn().handler(async () => db.query.users.findMany());",
+      "createServerFn().handler(async () => { const [user] = await db.query.users.findMany(); return { user }; });",
+      "const router = { list: procedure.query(() => db.query.users.findMany()) };",
+      "const router = { add: procedure.input(s).mutation(async ({ input }) => { const [u] = await db.insert(users).values(input).returning(); return u ?? null; }) };",
+      "export const loader = async () => { const u = await db.query.users.findFirst(); return u ? { u } : null; };",
+      "export async function action() { return await db.query.users.findMany(); }",
+      "createFileRoute('/users')({ loader: () => db.query.users.findMany() });",
+      "'use server'; export async function list() { return db.query.users.findMany(); }",
+      "async function list() { 'use server'; return db.query.users.findMany(); }",
+    ].map((code) => ({ code, errors: [{ messageId: "answered" }] })),
   ],
 });
 
