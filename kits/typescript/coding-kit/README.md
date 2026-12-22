@@ -18,7 +18,7 @@
 ## Highlights ✨
 
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules
-- **One root import** — import every config helper directly from `"coding-kit"`; only `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist as tool-resolved subpaths
+- **One root import** — import every config helper directly from `"coding-kit"`; `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist for the tools that load them, and `"coding-kit/architecture"` for a test
 - **100% explicit rule coverage** — completeness-tested against 843 decided Oxlint rules (889 total with deferred framework plugins), 160 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
 - **89 custom Oxlint AST rules, listed by stack** — each stops a bug, a leak or a security hole that upstream rules miss: [Security](#security-rules), [Hono](#hono-rules), [Effect and Effect UI](#effect-and-effect-ui-rules), [React](#react-rules), [TanStack](#tanstack-rules), [Next.js and Astro](#nextjs-and-astro-rules), [Drizzle](#drizzle-rules), [Zod](#zod-rules), [Tests](#tests-rules) and [core TypeScript](#core-typescript-rules)
 - **2 Opengrep taint rules** — follow request input across functions and files to an outbound request's host (SSRF) or a `node:fs` path (path traversal), which a rule that reads one file cannot see
@@ -38,12 +38,14 @@ pnpm add -D coding-kit oxlint oxfmt tsrs eslint-plugin-regexp
 npm install -D coding-kit oxlint oxfmt tsrs eslint-plugin-regexp
 ```
 
-Add optional peers only for the tools you use:
+Add these only for what you use:
 
-| Layer | Optional peer packages |
+| Layer | Packages |
 | --- | --- |
 | **HTML & CSS** | `stylelint`, `stylelint-plugin-use-baseline`, `html-validate` |
+| **`tsconfig/node.json`** | `@types/node` |
 | **Dead code** | `knip` |
+| **[Module boundaries](#module-boundaries)** | `oxc-parser` 0.162+, `oxc-resolver` 11.25+ |
 | **Prebuilt zod parsers** | `zod` 4.6.6+ |
 | **Effect** | `effect` 4.2.1+, `@effect/tsgo` |
 
@@ -426,7 +428,7 @@ it("keeps the modules apart", () => {
       roots: ["src/main.ts", "src/routes", "test"], // these may import every module
       edges: [{ from: "src/features/orders", to: "src/features/billing", why: "An order holds funds first." }],
     }),
-  ).toEqual([]);
+  ).toStrictEqual([]);
 });
 ```
 
