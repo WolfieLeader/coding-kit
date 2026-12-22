@@ -1,9 +1,9 @@
--	anomalyco/browse/cli/src/setup/binary.ts:110:16
--	anomalyco/browse/cli/test/windows-launch.test.ts:24:18
--	anomalyco/nightmail/api/api.acceptance.test.ts:59500:20
--	anomalyco/opencode/packages/ai/examples/tools/bash-agent.ts:111:7
--	anomalyco/opencode/packages/ai/examples/tools/bash-agent.ts:68:26
--	anomalyco/opencode/packages/cli/test/run/process.test.ts:237:19
--	anomalyco/opencode/packages/tui/src/editor.ts:26:9
--	anomalyco/opencode/packages/util/src/cross-spawn-spawner.ts:485:9
--	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:171:12
+false	anomalyco/browse/cli/src/setup/binary.ts:110:16	fixed script; the path goes in through the environment, not the command text
+false	anomalyco/browse/cli/test/windows-launch.test.ts:24:18	the test needs a real shell to check how it launches
+false	anomalyco/nightmail/api/api.acceptance.test.ts:59500:20	the test needs a real shell
+false	anomalyco/opencode/packages/ai/examples/tools/bash-agent.ts:111:7	the tool's whole job is running a shell command
+false	anomalyco/opencode/packages/ai/examples/tools/bash-agent.ts:68:26	example whose job is running shell commands, behind its own guard
+false	anomalyco/opencode/packages/cli/test/run/process.test.ts:237:19	the test needs a real shell
+false	anomalyco/opencode/packages/tui/src/editor.ts:26:9	Windows editor scripts need a shell, and the user picks their own editor
+false	anomalyco/opencode/packages/util/src/cross-spawn-spawner.ts:485:9	only a numeric process ID is inserted
+false	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:171:12	fixed git command with nothing inserted

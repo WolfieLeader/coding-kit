@@ -1,7 +1,7 @@
--	anomalyco/nightmail/.github/scripts/retain-assets.mjs:129:22
--	anomalyco/nightmail/.github/scripts/retain-assets.mjs:21:24
--	anomalyco/nightmail/.github/scripts/retain-assets.mjs:88:60
--	anomalyco/opencode/packages/cli/script/pack.ts:90:73
--	anomalyco/opencode/packages/http-recorder/script/build.ts:18:10
--	anomalyco/opencode/packages/http-recorder/script/pack.ts:10:26
--	documenso/documenso/packages/signing/transports/local.ts:19:12
+false	anomalyco/nightmail/.github/scripts/retain-assets.mjs:129:22	release step run only from the repository root by one workflow action
+false	anomalyco/nightmail/.github/scripts/retain-assets.mjs:21:24	release step run only from the repository root by one workflow action
+false	anomalyco/nightmail/.github/scripts/retain-assets.mjs:88:60	release step run only from the repository root by one workflow action
+false	anomalyco/opencode/packages/cli/script/pack.ts:90:73	script changes to its own package folder at the top
+false	anomalyco/opencode/packages/http-recorder/script/build.ts:18:10	package script; its clean, build and output all use the same folder
+false	anomalyco/opencode/packages/http-recorder/script/pack.ts:10:26	changes to its package folder two lines earlier
+real	documenso/documenso/packages/signing/transports/local.ts:19:12	development certificate is found only when started from one folder

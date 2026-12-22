@@ -1,30 +1,30 @@
--	kenn-io/agentsview/cmd/agentsview/activity.go:161:58
--	kenn-io/agentsview/cmd/agentsview/activity.go:246:58
--	kenn-io/agentsview/cmd/agentsview/daemon_archive_watch.go:108:54
--	kenn-io/agentsview/cmd/agentsview/daemon_push.go:97:59
--	kenn-io/agentsview/cmd/agentsview/db_compact.go:205:58
--	kenn-io/agentsview/cmd/agentsview/embeddings.go:62:40
--	kenn-io/agentsview/cmd/agentsview/export_conversations.go:255:63
--	kenn-io/agentsview/cmd/agentsview/friction.go:261:55
--	kenn-io/agentsview/cmd/agentsview/friction.go:352:55
--	kenn-io/agentsview/cmd/agentsview/friction_issue.go:182:55
--	kenn-io/agentsview/cmd/agentsview/insight.go:294:17
--	kenn-io/agentsview/cmd/agentsview/kata.go:22:29
--	kenn-io/agentsview/cmd/agentsview/query_keepwarm.go:284:25
--	kenn-io/agentsview/cmd/agentsview/sync.go:1100:58
--	kenn-io/agentsview/cmd/agentsview/sync.go:1159:58
--	kenn-io/agentsview/cmd/agentsview/usage.go:702:58
--	kenn-io/agentsview/internal/apiclient/http.go:20:13
--	kenn-io/agentsview/internal/codexcloud/client.go:67:12
--	kenn-io/agentsview/internal/codexcloud/usage_client.go:88:12
--	kenn-io/agentsview/internal/insight/endpoint.go:72:13
--	kenn-io/agentsview/internal/servicehttp/http.go:163:23
--	kenn-io/msgvault/cmd/msgvault/cmd/daemon_runtime.go:63:30
--	kenn-io/msgvault/internal/docbankmedia/client.go:302:10
--	kenn-io/msgvault/internal/emailpush/pubsub.go:75:24
--	kenn-io/msgvault/internal/placeautocomplete/google.go:186:12
--	kenn-io/msgvault/internal/update/update.go:256:11
--	kenn-io/msgvault/internal/vector/rerank/jev.go:78:64
--	kenn-io/roborev/internal/update/update.go:233:11
--	livekit/livekit/test/integration_helpers.go:207:104
--	livekit/livekit/test/integration_helpers.go:239:91
+false	kenn-io/agentsview/cmd/agentsview/activity.go:161:58	Streams progress of unknown length
+real	kenn-io/agentsview/cmd/agentsview/activity.go:246:58	Fetches one plain JSON page yet waits forever on a stuck daemon
+false	kenn-io/agentsview/cmd/agentsview/daemon_archive_watch.go:108:54	Endless event stream by design
+false	kenn-io/agentsview/cmd/agentsview/daemon_push.go:97:59	Streams push progress of unknown length
+false	kenn-io/agentsview/cmd/agentsview/db_compact.go:205:58	Streams progress of a compaction of unknown length
+false	kenn-io/agentsview/cmd/agentsview/embeddings.go:62:40	Comment explains the drain stream runs without a limit
+false	kenn-io/agentsview/cmd/agentsview/export_conversations.go:255:63	Export builds the archive index first and can take long
+real	kenn-io/agentsview/cmd/agentsview/friction.go:261:55	Version, ping and settings calls to the daemon can hang forever
+false	kenn-io/agentsview/cmd/agentsview/friction.go:352:55	Waits for a review run that may take minutes
+real	kenn-io/agentsview/cmd/agentsview/friction_issue.go:182:55	Short daemon calls with no deadline anywhere, so a stuck daemon hangs them
+false	kenn-io/agentsview/cmd/agentsview/insight.go:294:17	Streams generated text for as long as the model runs
+false	kenn-io/agentsview/cmd/agentsview/kata.go:22:29	Copied, then given its time budget at line 155
+false	kenn-io/agentsview/cmd/agentsview/query_keepwarm.go:284:25	The request runs under a 30 second context deadline
+false	kenn-io/agentsview/cmd/agentsview/sync.go:1100:58	Streams sync progress of unknown length
+false	kenn-io/agentsview/cmd/agentsview/sync.go:1159:58	Streams sync progress of unknown length
+false	kenn-io/agentsview/cmd/agentsview/usage.go:702:58	Streams progress of a long summary
+false	kenn-io/agentsview/internal/apiclient/http.go:20:13	Nil fallback; every caller passes its own client
+false	kenn-io/agentsview/internal/codexcloud/client.go:67:12	Every call sets the default context deadline
+false	kenn-io/agentsview/internal/codexcloud/usage_client.go:88:12	Every call sets the default context deadline
+false	kenn-io/agentsview/internal/insight/endpoint.go:72:13	Callers set a 10 minute context deadline
+false	kenn-io/agentsview/internal/servicehttp/http.go:163:23	Deliberate long-running client kept beside a 30 second one
+false	kenn-io/msgvault/cmd/msgvault/cmd/daemon_runtime.go:63:30	Used only through a constructor that sets 30 seconds on a copy
+false	kenn-io/msgvault/internal/docbankmedia/client.go:302:10	Every caller path sets a context deadline around the request
+false	kenn-io/msgvault/internal/emailpush/pubsub.go:75:24	Replaced at line 104, and each request has a deadline
+false	kenn-io/msgvault/internal/placeautocomplete/google.go:186:12	The request runs under an 8 second context deadline
+false	kenn-io/msgvault/internal/update/update.go:256:11	Fallback client only; callers set a context deadline
+false	kenn-io/msgvault/internal/vector/rerank/jev.go:78:64	Each ranking runs under its own context deadline
+false	kenn-io/roborev/internal/update/update.go:233:11	Fallback client only; callers set a context deadline
+false	livekit/livekit/test/integration_helpers.go:207:104	Test helper talking to a server in the same process
+false	livekit/livekit/test/integration_helpers.go:239:91	Test helper talking to a server in the same process

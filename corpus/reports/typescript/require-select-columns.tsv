@@ -18,10 +18,10 @@
 -	anomalyco/nightmail/api/src/audience/routes.ts:251:97
 -	anomalyco/nightmail/api/src/audience/routes.ts:255:171
 -	anomalyco/nightmail/api/src/audience/routes.ts:262:238
--	anomalyco/nightmail/api/src/audience/routes.ts:266:66
+real	anomalyco/nightmail/api/src/audience/routes.ts:266:66	only checks a row was deleted, yet returns every column
 -	anomalyco/nightmail/api/src/audience/routes.ts:282:338
--	anomalyco/nightmail/api/src/audience/routes.ts:282:81
--	anomalyco/nightmail/api/src/audience/routes.ts:289:81
+real	anomalyco/nightmail/api/src/audience/routes.ts:282:81	row lock checks existence only, yet loads every list column
+real	anomalyco/nightmail/api/src/audience/routes.ts:289:81	whole segment rows go straight into the API response
 -	anomalyco/nightmail/api/src/audience/routes.ts:292:62
 -	anomalyco/nightmail/api/src/audience/routes.ts:296:62
 -	anomalyco/nightmail/api/src/audience/routes.ts:299:99
@@ -29,33 +29,33 @@
 -	anomalyco/nightmail/api/src/audience/schemas.ts:121:113
 -	anomalyco/nightmail/api/src/audience/schemas.ts:127:109
 -	anomalyco/nightmail/api/src/audience/segments.ts:152:24
--	anomalyco/nightmail/api/src/audience/topics.ts:167:24
--	anomalyco/nightmail/api/src/audience/topics.ts:176:29
+false	anomalyco/nightmail/api/src/audience/topics.ts:167:24	topicView maps every column of the topic
+false	anomalyco/nightmail/api/src/audience/topics.ts:176:29	topicView maps every column of the topic
 -	anomalyco/nightmail/api/src/audience/topics.ts:181:27
--	anomalyco/nightmail/api/src/audience/topics.ts:184:31
--	anomalyco/nightmail/api/src/audience/unsubscribe.ts:38:27
+false	anomalyco/nightmail/api/src/audience/topics.ts:184:31	topicView maps every column of the topic
+false	anomalyco/nightmail/api/src/audience/unsubscribe.ts:38:27	uses every token column but the creation time
 -	anomalyco/nightmail/api/src/auth/keys.ts:551:86
 -	anomalyco/nightmail/api/src/auth/keys.ts:560:27
 -	anomalyco/nightmail/api/src/auth/keys.ts:599:24
 -	anomalyco/nightmail/api/src/auth/keys.ts:634:26
--	anomalyco/nightmail/api/src/campaigns/materialize.ts:150:41
+false	anomalyco/nightmail/api/src/campaigns/materialize.ts:150:41	run step's type is the full campaign row plus extras
 -	anomalyco/nightmail/api/src/campaigns/newsletters.ts:156:40
 -	anomalyco/nightmail/api/src/campaigns/newsletters.ts:163:190
 -	anomalyco/nightmail/api/src/campaigns/newsletters.ts:184:37
--	anomalyco/nightmail/api/src/campaigns/newsletters.ts:205:97
+false	anomalyco/nightmail/api/src/campaigns/newsletters.ts:205:97	columns is a constant in the file that names five columns
 -	anomalyco/nightmail/api/src/campaigns/routes.ts:174:41
--	anomalyco/nightmail/api/src/campaigns/routes.ts:207:31
+false	anomalyco/nightmail/api/src/campaigns/routes.ts:207:31	campaignViews needs the full typed campaign row
 -	anomalyco/nightmail/api/src/campaigns/routes.ts:46:27
 -	anomalyco/nightmail/api/src/campaigns/routes.ts:58:75
 -	anomalyco/nightmail/api/src/campaigns/stats.ts:145:23
--	anomalyco/nightmail/api/src/campaigns/views.ts:365:43
+false	anomalyco/nightmail/api/src/campaigns/views.ts:365:43	declared return type is the full campaign row, used by its views
 -	anomalyco/nightmail/api/src/domains/hosted.ts:884:59
 -	anomalyco/nightmail/api/src/domains/hosted.ts:890:38
 -	anomalyco/nightmail/api/src/domains/receiving/hosts.ts:144:23
--	anomalyco/nightmail/api/src/domains/receiving/hosts.ts:152:25
+false	anomalyco/nightmail/api/src/domains/receiving/hosts.ts:152:25	saved row feeds the domain projection and the response
 -	anomalyco/nightmail/api/src/domains/receiving/hosts.ts:160:25
 -	anomalyco/nightmail/api/src/domains/receiving/hosts.ts:166:23
--	anomalyco/nightmail/api/src/domains/receiving/hosts.ts:242:30
+false	anomalyco/nightmail/api/src/domains/receiving/hosts.ts:242:30	existing row is returned and shown through the hosts view
 -	anomalyco/nightmail/api/src/domains/receiving/hosts.ts:247:15
 -	anomalyco/nightmail/api/src/domains/receiving/hosts.ts:248:15
 -	anomalyco/nightmail/api/src/domains/receiving/hosts.ts:325:27
@@ -68,7 +68,7 @@
 -	anomalyco/nightmail/api/src/flows/activation.ts:213:33
 -	anomalyco/nightmail/api/src/flows/activation.ts:248:28
 -	anomalyco/nightmail/api/src/flows/activation.ts:316:30
--	anomalyco/nightmail/api/src/flows/events.ts:38:27
+real	anomalyco/nightmail/api/src/flows/events.ts:38:27	callers use only the id, yet it loads the contact's personal data
 -	anomalyco/nightmail/api/src/flows/inputs.ts:63:27
 -	anomalyco/nightmail/api/src/flows/inputs.ts:80:27
 -	anomalyco/nightmail/api/src/flows/inputs.ts:84:25
@@ -77,21 +77,21 @@
 -	anomalyco/nightmail/api/src/flows/routes.ts:120:29
 -	anomalyco/nightmail/api/src/flows/routes.ts:92:28
 -	anomalyco/nightmail/api/src/flows/store.ts:19:17
--	anomalyco/nightmail/api/src/mailbox/events.ts:70:20
+false	anomalyco/nightmail/api/src/mailbox/events.ts:70:20	eventView uses every column but the workspace id
 -	anomalyco/nightmail/api/src/mailbox/inbound/threads.ts:516:42
 -	anomalyco/nightmail/api/src/mailbox/inbound/threads.ts:533:39
 -	anomalyco/nightmail/api/src/mailbox/inbound/threads.ts:576:36
 -	anomalyco/nightmail/api/src/mailbox/inbound/webhook.ts:185:13
 -	anomalyco/nightmail/api/src/mailbox/inboxes/address-keys.ts:164:27
 -	anomalyco/nightmail/api/src/mailbox/inboxes/address-keys.ts:176:25
--	anomalyco/nightmail/api/src/mailbox/inboxes/address-keys.ts:179:29
+real	anomalyco/nightmail/api/src/mailbox/inboxes/address-keys.ts:179:29	caller needs the id, yet it returns the API key's hash
 -	anomalyco/nightmail/api/src/mailbox/inboxes/address-keys.ts:59:29
 -	anomalyco/nightmail/api/src/mailbox/inboxes/address-keys.ts:98:85
--	anomalyco/nightmail/api/src/mailbox/relay/replies.ts:361:21
+false	anomalyco/nightmail/api/src/mailbox/relay/replies.ts:361:21	relay reads body, headers, recipients and attachments, and passes the typed row
 -	anomalyco/nightmail/api/src/mailbox/routes.ts:172:21
--	anomalyco/nightmail/api/src/mailbox/routes.ts:201:23
+false	anomalyco/nightmail/api/src/mailbox/routes.ts:201:23	six-column table, its typed row passed to many helpers
 -	anomalyco/nightmail/api/src/mailbox/routes.ts:215:26
--	anomalyco/nightmail/api/src/mailbox/routes.ts:222:23
+false	anomalyco/nightmail/api/src/mailbox/routes.ts:222:23	subdomainViews needs the full typed host row
 -	anomalyco/nightmail/api/src/mailbox/routes.ts:241:5
 -	anomalyco/nightmail/api/src/mailbox/routes.ts:263:27
 -	anomalyco/nightmail/api/src/mailbox/routes.ts:290:24
@@ -102,7 +102,7 @@
 -	anomalyco/nightmail/api/src/mailbox/routes.ts:535:70
 -	anomalyco/nightmail/api/src/mailbox/routes.ts:622:31
 -	anomalyco/nightmail/api/src/mailbox/routes.ts:629:31
--	anomalyco/nightmail/api/src/mailbox/routes.ts:645:25
+false	anomalyco/nightmail/api/src/mailbox/routes.ts:645:25	mailboxView maps the full mailbox row
 -	anomalyco/nightmail/api/src/mailbox/routes.ts:65:23
 -	anomalyco/nightmail/api/src/mailbox/send.ts:115:38
 -	anomalyco/nightmail/api/src/mailbox/send.ts:140:19
@@ -119,7 +119,7 @@
 -	anomalyco/nightmail/api/src/mailbox/store.ts:123:23
 -	anomalyco/nightmail/api/src/protocol/content.ts:81:28
 -	anomalyco/nightmail/api/src/protocol/content.ts:97:13
--	anomalyco/nightmail/api/src/rituals/routes.ts:473:25
+false	anomalyco/nightmail/api/src/rituals/routes.ts:473:25	projectEmail maps nearly every message column
 -	anomalyco/nightmail/api/src/rituals/routes.ts:475:27
 -	anomalyco/nightmail/api/src/sending/claim.ts:264:14
 -	anomalyco/nightmail/api/src/sending/events.ts:326:25
@@ -128,16 +128,16 @@
 -	anomalyco/nightmail/api/src/sending/mime.ts:103:17
 -	anomalyco/nightmail/api/src/sending/mime.ts:455:25
 -	anomalyco/nightmail/api/src/sending/mime.ts:85:35
--	anomalyco/nightmail/api/src/sending/routes.ts:175:55
+false	anomalyco/nightmail/api/src/sending/routes.ts:175:55	spreads emailColumns, a constant that names every column
 -	anomalyco/nightmail/api/src/sending/routes.ts:192:44
 -	anomalyco/nightmail/api/src/sending/routes.ts:221:24
--	anomalyco/nightmail/api/src/sending/routes.ts:234:41
+false	anomalyco/nightmail/api/src/sending/routes.ts:234:41	emailColumns is a constant that names every column
 -	anomalyco/nightmail/api/src/sending/routes.ts:322:27
 -	anomalyco/nightmail/api/src/sending/schemas.ts:497:33
 -	anomalyco/nightmail/api/src/sending/schemas.ts:506:17
 -	anomalyco/nightmail/api/src/sending/templates.ts:112:443
 -	anomalyco/nightmail/api/src/sending/templates.ts:113:332
--	anomalyco/nightmail/api/src/sending/templates.ts:115:900
+false	anomalyco/nightmail/api/src/sending/templates.ts:115:900	view parses the full template row through the Template schema
 -	anomalyco/nightmail/api/src/sending/templates.ts:116:937
 -	anomalyco/nightmail/api/src/sending/templates.ts:139:382
 -	anomalyco/nightmail/api/src/sending/templates.ts:153:278
@@ -165,11 +165,11 @@
 -	anomalyco/nightmail/api/src/webhooks/deliveries.ts:164:277
 -	anomalyco/nightmail/api/src/webhooks/deliveries.ts:164:80
 -	anomalyco/nightmail/api/src/webhooks/deliveries.ts:38:125
--	anomalyco/nightmail/api/src/webhooks/deliveries.ts:52:28
+real	anomalyco/nightmail/api/src/webhooks/deliveries.ts:52:28	reads two flags, yet loads the encrypted secret and headers
 -	anomalyco/nightmail/api/src/webhooks/deliveries.ts:55:23
 -	anomalyco/nightmail/api/src/webhooks/deliveries.ts:65:79
 -	anomalyco/nightmail/api/src/webhooks/deliveries.ts:80:29
--	anomalyco/nightmail/api/src/webhooks/deliveries.ts:97:30
+real	anomalyco/nightmail/api/src/webhooks/deliveries.ts:97:30	audit needs five fields, yet it loads encrypted secret and headers
 -	anomalyco/nightmail/api/src/webhooks/endpoints.ts:1040:42
 -	anomalyco/nightmail/api/src/webhooks/endpoints.ts:1206:48
 -	anomalyco/nightmail/api/src/webhooks/endpoints.ts:1250:48
@@ -181,13 +181,13 @@
 -	anomalyco/nightmail/api/src/webhooks/endpoints.ts:469:19
 -	anomalyco/nightmail/api/src/webhooks/endpoints.ts:645:25
 -	anomalyco/nightmail/api/src/webhooks/endpoints.ts:696:98
--	anomalyco/nightmail/api/src/webhooks/endpoints.ts:732:23
+real	anomalyco/nightmail/api/src/webhooks/endpoints.ts:732:23	uses id and paused, yet loads encrypted secret and target
 -	anomalyco/nightmail/api/src/webhooks/endpoints.ts:778:24
 -	anomalyco/nightmail/api/src/webhooks/endpoints.ts:853:24
--	anomalyco/opencode/packages/core/src/artifact.ts:232:7
+false	anomalyco/opencode/packages/core/src/artifact.ts:232:7	callers and toInfo use the full artifact record
 -	anomalyco/opencode/packages/core/src/artifact.ts:434:29
 -	anomalyco/opencode/packages/core/src/automation.ts:1249:27
--	anomalyco/opencode/packages/core/src/automation.ts:1665:29
+false	anomalyco/opencode/packages/core/src/automation.ts:1665:29	info maps the automation row, filters use its other columns
 -	anomalyco/opencode/packages/core/src/automation.ts:450:7
 -	anomalyco/opencode/packages/core/src/automation.ts:485:32
 -	anomalyco/opencode/packages/core/src/automation.ts:910:27
@@ -206,7 +206,7 @@
 -	anomalyco/opencode/packages/core/src/job.ts:787:25
 -	anomalyco/opencode/packages/core/src/job/list.ts:120:7
 -	anomalyco/opencode/packages/core/src/permission/saved.ts:59:27
--	anomalyco/opencode/packages/core/src/permission/saved.ts:86:30
+false	anomalyco/opencode/packages/core/src/permission/saved.ts:86:30	six small columns of one local SQLite row
 -	anomalyco/opencode/packages/core/src/permission/saved.ts:96:30
 -	anomalyco/opencode/packages/core/src/project.ts:171:33
 -	anomalyco/opencode/packages/core/src/project.ts:184:20
@@ -216,7 +216,7 @@
 -	anomalyco/opencode/packages/core/src/project.ts:522:32
 -	anomalyco/opencode/packages/core/src/project.ts:536:30
 -	anomalyco/opencode/packages/core/src/project/icon.ts:204:26
--	anomalyco/opencode/packages/core/src/project/icon.ts:215:19
+false	anomalyco/opencode/packages/core/src/project/icon.ts:215:19	fromRow turns the whole project row into the update event
 -	anomalyco/opencode/packages/core/src/project/icon.ts:218:17
 -	anomalyco/opencode/packages/core/src/session/asset.ts:251:21
 -	anomalyco/opencode/packages/core/src/session/asset.ts:431:23
@@ -229,24 +229,24 @@
 -	anomalyco/opencode/packages/core/src/session/execution/restart.ts:445:28
 -	anomalyco/opencode/packages/core/src/session/history.ts:142:29
 -	anomalyco/opencode/packages/core/src/session/history.ts:250:23
--	anomalyco/opencode/packages/core/src/session/history.ts:317:23
+false	anomalyco/opencode/packages/core/src/session/history.ts:317:23	message rows are decoded whole with their parts
 -	anomalyco/opencode/packages/core/src/session/history.ts:400:23
--	anomalyco/opencode/packages/core/src/session/history.ts:425:23
+false	anomalyco/opencode/packages/core/src/session/history.ts:425:23	message rows are decoded whole, the JSON data being the point
 -	anomalyco/opencode/packages/core/src/session/inbox.ts:110:22
 -	anomalyco/opencode/packages/core/src/session/inbox.ts:248:32
 -	anomalyco/opencode/packages/core/src/session/inbox.ts:400:26
 -	anomalyco/opencode/packages/core/src/session/inbox.ts:463:3
--	anomalyco/opencode/packages/core/src/session/inbox.ts:98:22
+false	anomalyco/opencode/packages/core/src/session/inbox.ts:98:22	row is decoded into the inbox item, nearly every column used
 -	anomalyco/opencode/packages/core/src/session/instruction-state.ts:274:17
 -	anomalyco/opencode/packages/core/src/session/instruction-state.ts:296:7
 -	anomalyco/opencode/packages/core/src/session/projector.ts:147:25
 -	anomalyco/opencode/packages/core/src/session/projector.ts:225:25
--	anomalyco/opencode/packages/core/src/session/projector.ts:300:9
+false	anomalyco/opencode/packages/core/src/session/projector.ts:300:9	copies each part row, nearly every column, into the fork
 -	anomalyco/opencode/packages/core/src/session/projector.ts:386:7
 -	anomalyco/opencode/packages/core/src/session/projector.ts:472:24
 -	anomalyco/opencode/packages/core/src/session/projector.ts:494:28
--	anomalyco/opencode/packages/core/src/session/projector.ts:521:5
--	anomalyco/opencode/packages/core/src/session/projector.ts:656:18
+false	anomalyco/opencode/packages/core/src/session/projector.ts:521:5	part content is compared and rewritten, the few extra columns are tiny
+false	anomalyco/opencode/packages/core/src/session/projector.ts:656:18	message is decoded whole before it moves into part rows
 -	anomalyco/opencode/packages/core/src/session/projector.ts:747:28
 -	anomalyco/opencode/packages/core/src/session/revert.ts:107:23
 -	anomalyco/opencode/packages/core/src/session/runner/llm.ts:553:27
@@ -271,10 +271,10 @@
 -	anomalyco/opencode/packages/core/test/instructions/cache/harness.ts:462:19
 -	anomalyco/opencode/packages/data/core/src/domain/geo.ts:124:13
 -	anomalyco/opencode/packages/data/core/src/domain/provider.ts:90:13
--	midday-ai/midday/apps/api/src/trpc/middleware/team-permission.ts:45:20
+real	midday-ai/midday/apps/api/src/trpc/middleware/team-permission.ts:45:20	uses only teamId, yet loads the whole user on each request
 -	midday-ai/midday/packages/banking/scripts/debug.ts:118:28
 -	midday-ai/midday/packages/banking/scripts/debug.ts:130:26
--	midday-ai/midday/packages/banking/scripts/debug.ts:491:32
+false	midday-ai/midday/packages/banking/scripts/debug.ts:491:32	local debug script, prints five fields of a few rows
 -	midday-ai/midday/packages/banking/scripts/debug.ts:70:25
 -	midday-ai/midday/packages/banking/scripts/debug.ts:89:28
 -	midday-ai/midday/packages/db/src/queries/accounting-sync.ts:150:25
@@ -298,12 +298,12 @@
 -	midday-ai/midday/packages/db/src/queries/apps.ts:440:26
 -	midday-ai/midday/packages/db/src/queries/apps.ts:472:26
 -	midday-ai/midday/packages/db/src/queries/apps.ts:530:28
--	midday-ai/midday/packages/db/src/queries/apps.ts:552:26
+real	midday-ai/midday/packages/db/src/queries/apps.ts:552:26	caller only checks that a row came back, not its config
 -	midday-ai/midday/packages/db/src/queries/apps.ts:602:26
 -	midday-ai/midday/packages/db/src/queries/apps.ts:83:26
 -	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:118:10
 -	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:22:26
--	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:340:16
+false	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:340:16	accountColumns is a constant literal in the same function
 -	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:348:16
 -	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:49:26
 -	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:75:26
@@ -311,7 +311,7 @@
 -	midday-ai/midday/packages/db/src/queries/bank-connections.ts:143:34
 -	midday-ai/midday/packages/db/src/queries/bank-connections.ts:267:10
 -	midday-ai/midday/packages/db/src/queries/customers.ts:359:28
--	midday-ai/midday/packages/db/src/queries/document-tag-assignments.ts:15:26
+false	midday-ai/midday/packages/db/src/queries/document-tag-assignments.ts:15:26	three-column table, all three values came from the caller
 -	midday-ai/midday/packages/db/src/queries/document-tag-assignments.ts:37:26
 -	midday-ai/midday/packages/db/src/queries/document-tag-assignments.ts:65:10
 -	midday-ai/midday/packages/db/src/queries/documents.ts:31:10
@@ -330,7 +330,7 @@
 -	midday-ai/midday/packages/db/src/queries/insights.ts:690:26
 -	midday-ai/midday/packages/db/src/queries/institutions.ts:81:26
 -	midday-ai/midday/packages/db/src/queries/institutions.ts:98:26
--	midday-ai/midday/packages/db/src/queries/invoice-products.ts:133:26
+real	midday-ai/midday/packages/db/src/queries/invoice-products.ts:133:26	returned raw to the client, including the unlisted search vector
 -	midday-ai/midday/packages/db/src/queries/invoice-products.ts:150:26
 -	midday-ai/midday/packages/db/src/queries/invoice-products.ts:165:16
 -	midday-ai/midday/packages/db/src/queries/invoice-products.ts:211:16
@@ -346,14 +346,14 @@
 -	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:571:26
 -	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:609:27
 -	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:623:26
--	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:647:26
+real	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:647:26	whole invoice series row is returned raw to the dashboard client
 -	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:672:27
 -	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:706:28
 -	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:721:26
 -	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:747:26
 -	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:114:13
 -	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:128:13
--	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:147:13
+false	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:147:13	templateSelectFields is a constant that names every column
 -	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:163:13
 -	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:205:28
 -	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:240:18
@@ -361,8 +361,8 @@
 -	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:270:20
 -	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:277:15
 -	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:294:20
--	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:308:18
--	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:358:18
+false	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:308:18	templateSelectFields is a constant that names every column
+false	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:358:18	templateSelectFields is a constant that names every column
 -	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:415:29
 -	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:429:17
 -	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:447:17
@@ -380,11 +380,11 @@
 -	midday-ai/midday/packages/db/src/queries/platform-identities.ts:273:25
 -	midday-ai/midday/packages/db/src/queries/platform-identities.ts:298:25
 -	midday-ai/midday/packages/db/src/queries/platform-identities.ts:45:26
--	midday-ai/midday/packages/db/src/queries/platform-identities.ts:61:26
+false	midday-ai/midday/packages/db/src/queries/platform-identities.ts:61:26	ten-column identity row, passed whole to its callers
 -	midday-ai/midday/packages/db/src/queries/platform-identities.ts:77:10
 -	midday-ai/midday/packages/db/src/queries/provider-notification-batches.ts:108:27
 -	midday-ai/midday/packages/db/src/queries/provider-notification-batches.ts:33:29
--	midday-ai/midday/packages/db/src/queries/provider-notification-batches.ts:49:27
+real	midday-ai/midday/packages/db/src/queries/provider-notification-batches.ts:49:27	the only caller ignores the returned batch and its payload
 -	midday-ai/midday/packages/db/src/queries/provider-notification-batches.ts:71:26
 -	midday-ai/midday/packages/db/src/queries/provider-notification-batches.ts:89:10
 -	midday-ai/midday/packages/db/src/queries/teams.ts:370:27
@@ -406,7 +406,7 @@
 -	midday-ai/midday/packages/db/src/queries/transaction-category-embeddings.ts:15:26
 -	midday-ai/midday/packages/db/src/queries/transaction-category-embeddings.ts:42:26
 -	midday-ai/midday/packages/db/src/queries/transaction-category-embeddings.ts:73:26
--	midday-ai/midday/packages/db/src/queries/transaction-matching.ts:1068:26
+real	midday-ai/midday/packages/db/src/queries/transaction-matching.ts:1068:26	callers only check that a row came back
 -	midday-ai/midday/packages/db/src/queries/transaction-tags.ts:15:10
 -	midday-ai/midday/packages/db/src/queries/transactions.ts:2009:10
 -	midday-ai/midday/packages/db/src/queries/user-invites.ts:159:27

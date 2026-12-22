@@ -1,4 +1,4 @@
--	anomalyco/opencode/packages/core/test/plugin/provider-google-ai-plan.test.ts:474:31
--	openauthjs/openauth/packages/openauth/test/client.test.ts:58:26
--	openauthjs/openauth/packages/openauth/test/issuer.test.ts:67:26
--	openauthjs/openauth/packages/openauth/test/storage.test.ts:9:26
+false	anomalyco/opencode/packages/core/test/plugin/provider-google-ai-plan.test.ts:474:31	HTTP date with GMT names one instant on every machine
+real	openauthjs/openauth/packages/openauth/test/client.test.ts:58:26	1/1/2024 is midnight in the machine's own time zone
+false	openauthjs/openauth/packages/openauth/test/issuer.test.ts:67:26	the test only uses times relative to this clock, so its zone can't matter
+false	openauthjs/openauth/packages/openauth/test/storage.test.ts:9:26	the test only uses times relative to this clock, so its zone can't matter

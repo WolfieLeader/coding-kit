@@ -4,15 +4,18 @@ import { join } from "node:path";
 export type Kit = "typescript" | "go";
 export const KITS: readonly Kit[] = ["typescript", "go"];
 
-/** `real`: worth acting on. `false`: the code is right. `missed`: was real, and the rule no longer reports it. */
-export type Label = "real" | "false" | "missed" | "-";
+/**
+ * `real`: worth acting on. `false`: the code is right. `missed`: was real, and the rule no longer reports it.
+ * `dropped`: the same, on purpose, to stop many false ones; the reason says so.
+ */
+export type Label = "real" | "false" | "missed" | "dropped" | "-";
 export type Report = { readonly label: Label; readonly reason: string };
 /** Reports by place, `owner/repo/path:line:column`. */
 export type Reports = ReadonlyMap<string, Report>;
 
 const REPORTS = join(import.meta.dirname, "reports");
 const SCORES = join(import.meta.dirname, "SCORES.md");
-const LABELS: ReadonlySet<string> = new Set(["real", "false", "missed", "-"]);
+const LABELS: ReadonlySet<string> = new Set(["real", "false", "missed", "dropped", "-"]);
 
 function isLabel(value: string | undefined): value is Label {
   return value !== undefined && LABELS.has(value);
@@ -24,7 +27,7 @@ export function parseReports(text: string): Reports {
     if (line === "") continue;
     const [label, place, reason = ""] = line.split("\t");
     if (!isLabel(label) || place === undefined) throw new Error(`Not a report: ${line}`);
-    if ((label === "real" || label === "false") && reason === "") throw new Error(`A label needs a reason: ${line}`);
+    if (label !== "-" && reason === "") throw new Error(`A label needs a reason: ${line}`);
     reports.set(place, { label, reason });
   }
   return reports;
@@ -33,7 +36,9 @@ export function parseReports(text: string): Reports {
 export function formatReports(reports: Reports): string {
   return [...reports]
     .toSorted(([a], [b]) => (a < b ? -1 : 1))
-    .map(([place, { label, reason }]) => `${label}\t${place}${reason === "" ? "" : `\t${reason}`}\n`)
+    .map(
+      ([place, { label, reason }]) => `${label}\t${place}${reason === "" ? "" : `\t${reason}`}\n`,
+    )
     .join("");
 }
 
@@ -42,10 +47,16 @@ export function merge(before: Reports, places: Iterable<string>): Reports {
   const after = new Map<string, Report>();
   for (const place of places) {
     const old = before.get(place) ?? { label: "-", reason: "" };
-    after.set(place, old.label === "missed" ? { ...old, label: "real" } : old);
+    after.set(
+      place,
+      old.label === "missed" || old.label === "dropped" ? { ...old, label: "real" } : old,
+    );
   }
   for (const [place, old] of before) {
-    if (!after.has(place) && (old.label === "real" || old.label === "missed")) after.set(place, { ...old, label: "missed" });
+    if (after.has(place)) continue;
+    if (old.label === "real" || old.label === "missed")
+      after.set(place, { ...old, label: "missed" });
+    if (old.label === "dropped") after.set(place, old);
   }
   return after;
 }
@@ -53,7 +64,10 @@ export function merge(before: Reports, places: Iterable<string>): Reports {
 export function readKit(kit: Kit): Map<string, Reports> {
   const rules = new Map<string, Reports>();
   for (const file of readdirSync(join(REPORTS, kit)).toSorted()) {
-    rules.set(file.replace(/\.tsv$/, ""), parseReports(readFileSync(join(REPORTS, kit, file), "utf8")));
+    rules.set(
+      file.replace(/\.tsv$/, ""),
+      parseReports(readFileSync(join(REPORTS, kit, file), "utf8")),
+    );
   }
   return rules;
 }
@@ -61,30 +75,91 @@ export function readKit(kit: Kit): Map<string, Reports> {
 export function writeKit(kit: Kit, rules: ReadonlyMap<string, Reports>): void {
   rmSync(join(REPORTS, kit), { recursive: true, force: true });
   mkdirSync(join(REPORTS, kit), { recursive: true });
-  for (const [rule, reports] of rules) writeFileSync(join(REPORTS, kit, `${rule}.tsv`), formatReports(reports));
+  for (const [rule, reports] of rules)
+    writeFileSync(join(REPORTS, kit, `${rule}.tsv`), formatReports(reports));
 }
 
 export function count(reports: Reports, label: Label): number {
   return [...reports.values()].filter((report) => report.label === label).length;
 }
 
-/** The share of labeled reports that are real, or undefined with no labels. */
-export function score(reports: Reports): number | undefined {
-  const real = count(reports, "real");
-  const labeled = real + count(reports, "false");
-  return labeled === 0 ? undefined : real / labeled;
+/** Under this many labels, a score is luck. */
+const ENOUGH = 20;
+
+export type Score = {
+  readonly reports: number;
+  readonly labeled: number;
+  /** The share of labeled reports that are real. */
+  readonly real: number | undefined;
+  /** False reports for every 1,000 files, as the labeled ones predict. */
+  readonly noise: number | undefined;
+  readonly verdict: "trusted" | "quiet" | "noisy" | "unknown" | "silent";
+};
+
+/**
+ * A rule is `trusted` when at least 95% of its reports are real, and `quiet` when it makes less than one false
+ * report in 1,000 files. These repositories are reviewed and mature, so a rule for a rare mistake finds few real
+ * ones here, and its share says little; what makes people ignore a rule is `noisy`.
+ */
+export function score(reports: Reports, files: number): Score {
+  const made = [...reports.values()].filter(
+    ({ label }) => label !== "missed" && label !== "dropped",
+  ).length;
+  const found = count(reports, "real");
+  const labeled = found + count(reports, "false");
+  if (labeled === 0)
+    return {
+      reports: made,
+      labeled,
+      real: undefined,
+      noise: undefined,
+      verdict: made === 0 ? "silent" : "unknown",
+    };
+  const real = found / labeled;
+  const noise = ((made * (1 - real)) / files) * 1000;
+  const verdict = real >= 0.95 && labeled >= ENOUGH ? "trusted" : noise < 1 ? "quiet" : "noisy";
+  return { reports: made, labeled, real, noise, verdict };
 }
 
-export function renderScores(kits: ReadonlyMap<Kit, ReadonlyMap<string, Reports>>): string {
-  const lines = ["# Scores", "", "Written by `node corpus/run.ts`. [README.md](README.md) says how to read it.", ""];
+const VERDICTS = {
+  noisy: "🔧 noisy",
+  unknown: "❔ label it",
+  trusted: "✅ trusted",
+  quiet: "✅ quiet",
+  silent: "➖ no report",
+} as const;
+
+export function renderScores(
+  kits: ReadonlyMap<Kit, ReadonlyMap<string, Reports>>,
+  files: Readonly<Record<Kit, number>>,
+): string {
+  const lines = [
+    "# Scores",
+    "",
+    "Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read it.",
+    "",
+  ];
   for (const [kit, rules] of kits) {
-    lines.push(`## ${kit === "go" ? "Go" : "TypeScript"}`, "", "| Rule | Reports | Labeled | Real | Score |", "| --- | --- | --- | --- | --- |");
-    const rows = [...rules].map(([rule, reports]) => ({ rule, reports, score: score(reports) }));
-    for (const row of rows.toSorted((a, b) => (b.score ?? -1) - (a.score ?? -1) || (a.rule < b.rule ? -1 : 1))) {
-      const real = count(row.reports, "real");
-      const percent = row.score === undefined ? "none yet" : `${row.score >= 0.95 ? "✅" : "🔧"} ${String(Math.floor(row.score * 100))}%`;
+    const rows = [...rules].map(([rule, reports]) => ({
+      rule,
+      dropped: count(reports, "dropped"),
+      ...score(reports, files[kit]),
+    }));
+    rows.sort(
+      (a, b) =>
+        (b.noise ?? -1) - (a.noise ?? -1) || b.reports - a.reports || (a.rule < b.rule ? -1 : 1),
+    );
+    lines.push(`## ${kit === "go" ? "Go" : "TypeScript"}`, "");
+    lines.push(`${String(files[kit])} files.`, "");
+    lines.push(
+      "| Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |",
+      "| --- | --- | --- | --- | --- | --- | --- |",
+    );
+    for (const row of rows) {
+      const real = row.real === undefined ? "" : `${String(Math.floor(row.real * 100))}%`;
+      const noise = row.noise === undefined ? "" : row.noise.toFixed(1);
       lines.push(
-        `| \`${row.rule}\` | ${String(row.reports.size)} | ${String(real + count(row.reports, "false"))} | ${String(real)} | ${percent} |`,
+        `| \`${row.rule}\` | ${VERDICTS[row.verdict]} | ${noise} | ${String(row.reports)} | ${String(row.labeled)} | ${real} | ${row.dropped === 0 ? "" : String(row.dropped)} |`,
       );
     }
     lines.push("");

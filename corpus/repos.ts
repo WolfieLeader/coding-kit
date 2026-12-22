@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-export type Repo = { readonly repo: string; readonly sha: string };
+export type Repo = { readonly repo: string; readonly sha: string; readonly files: number };
 export type TypeScriptRepo = Repo & { readonly config: object };
 export type GoRepo = Repo & { readonly role: string; readonly modules: readonly string[] };
 
@@ -36,9 +36,28 @@ export async function checkout(repo: Repo): Promise<string> {
   return realpathSync(dir);
 }
 
+/** Throws unless `files` in repos.json is how many files with these endings the folders of a checkout hold. */
+export async function checkFiles(
+  { repo, files }: Repo,
+  dir: string,
+  folders: readonly string[],
+  endings: readonly string[],
+): Promise<void> {
+  const { stdout } = await exec("git", ["-C", dir, "ls-files", "--", ...folders], {
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const found = stdout
+    .split("\n")
+    .filter((path) => endings.some((ending) => path.endsWith(ending))).length;
+  if (found !== files)
+    throw new Error(`${repo} has ${String(found)} files: set "files" in repos.json`);
+}
+
 /** The checked out file that `owner/repo/path` names. */
 export function cachedFile(path: string): string {
-  const repo = [...REPOS.typescript, ...REPOS.go].find((candidate) => path.startsWith(`${candidate.repo}/`));
+  const repo = [...REPOS.typescript, ...REPOS.go].find((candidate) =>
+    path.startsWith(`${candidate.repo}/`),
+  );
   if (repo === undefined) throw new Error(`No repository holds ${path}`);
   return join(checkoutDir(repo), path.slice(repo.repo.length + 1));
 }

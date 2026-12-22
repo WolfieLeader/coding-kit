@@ -1,7 +1,7 @@
--	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:805:9
--	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:817:33
--	anomalyco/opencode/packages/sdk/src/internal/environment/promise.ts:551:34
--	anomalyco/opencode/packages/server/test/persistent-pty.test.ts:1055:32
--	anomalyco/opencode/packages/server/test/persistent-pty.test.ts:805:32
--	anomalyco/opencode/packages/server/test/persistent-pty.test.ts:821:32
--	anomalyco/opencode/packages/server/test/persistent-pty.test.ts:833:30
+false	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:805:9	runs inside a signal getter for Promise tools; nothing there can yield
+false	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:817:33	callback for a Promise plugin, which cannot yield an Effect; signal is passed
+false	anomalyco/opencode/packages/sdk/src/internal/environment/promise.ts:551:34	saveBinding callback handed to a Promise provider, which cannot yield an Effect
+real	anomalyco/opencode/packages/server/test/persistent-pty.test.ts:1055:32	endless poll ignores the signal and outlives interruption; yielding request would stop it
+real	anomalyco/opencode/packages/server/test/persistent-pty.test.ts:805:32	endless poll ignores the signal and outlives interruption; yielding request would stop it
+real	anomalyco/opencode/packages/server/test/persistent-pty.test.ts:821:32	endless poll ignores the signal and outlives interruption; yielding request would stop it
+real	anomalyco/opencode/packages/server/test/persistent-pty.test.ts:833:30	request could be yielded before the socket promise instead of starting its own runtime

@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import plugin from "../kits/typescript/coding-kit/src/plugin/index.ts";
-import { CACHE, checkout, type GoRepo, REPOS, type TypeScriptRepo } from "./repos.ts";
+import { CACHE, checkFiles, checkout, type GoRepo, REPOS, type TypeScriptRepo } from "./repos.ts";
 import {
   count,
   formatReports,
@@ -31,9 +31,26 @@ import {
 type Places = Map<string, Set<string>>;
 
 const exec = promisify(execFile);
+const FILES: Readonly<Record<Kit, number>> = {
+  typescript: REPOS.typescript.reduce((sum, { files }) => sum + files, 0),
+  go: REPOS.go.reduce((sum, { files }) => sum + files, 0),
+};
 const ROOT = join(import.meta.dirname, "..");
 const TYPESCRIPT_KIT = join(ROOT, "kits/typescript/coding-kit");
 const GO_KIT = join(ROOT, "kits/go/analyzers");
+const TYPESCRIPT_FILES = [
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".mts",
+  ".cts",
+  ".astro",
+  ".vue",
+  ".svelte",
+];
 const MAX_OUTPUT = 512 * 1024 * 1024;
 
 function add(places: Places, rule: string, place: string): void {
@@ -72,15 +89,26 @@ async function runTypeScript(repos: readonly TypeScriptRepo[]): Promise<Places> 
   const places: Places = new Map(Object.keys(plugin.rules).map((rule) => [rule, new Set()]));
   for (const { config, ...repo } of repos) {
     const dir = await checkout(repo);
+    await checkFiles(repo, dir, ["."], TYPESCRIPT_FILES);
     writeFileSync(join(dir, "oxlint.corpus.config.mts"), configFile(config));
     // Oxlint exits 1 when it reports something.
     const res = spawnSync(
       join(TYPESCRIPT_KIT, "node_modules/.bin/oxlint"),
-      ["-c", "oxlint.corpus.config.mts", "--ignore-pattern", "oxlint.corpus.config.mts", "--format=json", "."],
+      [
+        "-c",
+        "oxlint.corpus.config.mts",
+        "--ignore-pattern",
+        "oxlint.corpus.config.mts",
+        "--format=json",
+        ".",
+      ],
       { cwd: dir, encoding: "utf8", maxBuffer: MAX_OUTPUT },
     );
-    if (!res.stdout.startsWith("{")) throw new Error(`${repo.repo}: oxlint failed\n${res.stdout}${res.stderr}`);
-    const { diagnostics } = JSON.parse(res.stdout) as { readonly diagnostics: readonly Diagnostic[] };
+    if (!res.stdout.startsWith("{"))
+      throw new Error(`${repo.repo}: oxlint failed\n${res.stdout}${res.stderr}`);
+    const { diagnostics } = JSON.parse(res.stdout) as {
+      readonly diagnostics: readonly Diagnostic[];
+    };
     for (const { code, filename, labels } of diagnostics) {
       const rule = /^coding-kit\((.+)\)$/.exec(code ?? "")?.[1];
       const span = labels[0]?.span;
@@ -99,20 +127,32 @@ function isPlatformFile(file: string): boolean {
   );
 }
 
-type GoOutput = Record<string, Record<string, readonly { readonly posn: string }[] | { readonly error: string }>>;
+type GoOutput = Record<
+  string,
+  Record<string, readonly { readonly posn: string }[] | { readonly error: string }>
+>;
 
 async function runGo(repos: readonly GoRepo[]): Promise<Places> {
   const binary = join(CACHE, "coding-kit");
   mkdirSync(CACHE, { recursive: true });
   await exec("go", ["build", "-o", binary, "./cmd/coding-kit"], { cwd: GO_KIT });
   const { stdout: help } = await exec(binary, ["help"]);
-  const names = help.split("Registered analyzers:")[1]?.split("\n\n")[1]?.matchAll(/^ {4}(\S+)/gm) ?? [];
+  const names =
+    help
+      .split("Registered analyzers:")[1]
+      ?.split("\n\n")[1]
+      ?.matchAll(/^ {4}(\S+)/gm) ?? [];
   const places: Places = new Map([...names].map(([, name]) => [name ?? "", new Set()]));
   for (const { role, modules, ...repo } of repos) {
     const dir = await checkout(repo);
+    await checkFiles(repo, dir, modules, [".go"]);
     for (const module of modules) {
       const env = { ...process.env, CODING_KIT_ROLE: role, GOWORK: "off", GOFLAGS: "-mod=mod" };
-      const { stdout } = await exec(binary, ["-json", "./..."], { cwd: join(dir, module), env, maxBuffer: MAX_OUTPUT });
+      const { stdout } = await exec(binary, ["-json", "./..."], {
+        cwd: join(dir, module),
+        env,
+        maxBuffer: MAX_OUTPUT,
+      });
       // One JSON object for each package.
       for (const text of stdout.split(/^(?=\{)/m)) {
         for (const [pkg, analyzers] of Object.entries(JSON.parse(text) as GoOutput)) {
@@ -134,7 +174,9 @@ async function runGo(repos: readonly GoRepo[]): Promise<Places> {
 function printChanges(rule: string, before: Reports, after: Reports): boolean {
   if (formatReports(before) === formatReports(after)) return false;
   const added = [...after.keys()].filter((place) => !before.has(place));
-  const gone = [...before].filter(([place]) => !after.has(place) || after.get(place)?.label === "missed");
+  const gone = [...before].filter(
+    ([place]) => !after.has(place) || after.get(place)?.label === "missed",
+  );
   console.log(`${rule}: ${String(added.length)} added, ${String(gone.length)} gone`);
   for (const place of added.slice(0, 20)) console.log(`  + ${place}`);
   for (const [place, { label }] of gone.slice(0, 20)) console.log(`  - ${place} (${label})`);
@@ -143,7 +185,9 @@ function printChanges(rule: string, before: Reports, after: Reports): boolean {
 
 async function main(args: readonly string[]): Promise<void> {
   const check = args.includes("--check");
-  const kits = KITS.filter((kit) => args.includes(kit) || !KITS.some((other) => args.includes(other)));
+  const kits = KITS.filter(
+    (kit) => args.includes(kit) || !KITS.some((other) => args.includes(other)),
+  );
 
   const record = new Map<Kit, Map<string, Reports>>(KITS.map((kit) => [kit, readKit(kit)]));
   let changed = false;
@@ -164,16 +208,20 @@ async function main(args: readonly string[]): Promise<void> {
     if (!check) writeKit(kit, after);
   }
 
-  const scores = renderScores(record);
+  const scores = renderScores(record, FILES);
   if (check) changed ||= scores !== readScores();
   else writeScores(scores);
 
   if (missed > 0) {
-    console.error(`\n${String(missed)} real reports are missed: fix the rule, or correct a label that was wrong.`);
+    console.error(
+      `\n${String(missed)} real reports are missed: fix the rule, or correct a label that was wrong.`,
+    );
     process.exitCode = 1;
   }
   if (check && changed) {
-    console.error("\nThe record is out of date: run `node corpus/run.ts` and commit corpus/, so the change shows in review.");
+    console.error(
+      "\nThe record is out of date: run `node corpus/run.ts` and commit corpus/, so the change shows in review.",
+    );
     process.exitCode = 1;
   }
 }

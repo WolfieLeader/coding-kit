@@ -3,11 +3,13 @@
     {
       "repo": "anomalyco/browse",
       "sha": "a256cc5386c6767eb91d13764ee1e2b7503a3d51",
-      "config": { "runtime": ["node"], "style": "plain", "kind": "service" }
+      "files": 421,
+      "config": { "runtime": ["node"], "style": "effect", "kind": "service" }
     },
     {
       "repo": "anomalyco/nightmail",
       "sha": "1af328197b6f3a333fbd62c6da8845fdda3c8ff1",
+      "files": 936,
       "config": {
         "runtime": ["node"],
         "style": "plain",
@@ -19,11 +21,13 @@
     {
       "repo": "anomalyco/opencode",
       "sha": "63258d4a6ff186f9052f7a32d20f00cbe23ca938",
+      "files": 5514,
       "config": { "runtime": ["bun"], "style": "effect", "server": "effect-server" }
     },
     {
       "repo": "documenso/documenso",
       "sha": "9ffe6f6dddc080e511b3dfac22e9de7f7d1f28b5",
+      "files": 2513,
       "config": {
         "runtime": ["node", "browser"],
         "style": "plain",
@@ -35,11 +39,13 @@
     {
       "repo": "kitlangton/motel",
       "sha": "31186212365f705ba539c4befbf34a9b9e4bbcfe",
+      "files": 105,
       "config": { "runtime": ["bun"], "style": "effect", "server": "effect-server" }
     },
     {
       "repo": "midday-ai/midday",
       "sha": "51587319f26a0ffaa9dfccab1920373cb65689b7",
+      "files": 2037,
       "config": {
         "runtime": ["node", "browser"],
         "style": "plain",
@@ -51,6 +57,7 @@
     {
       "repo": "openauthjs/openauth",
       "sha": "98dc59625e656eace1d7be165500af8ec351be41",
+      "files": 118,
       "config": { "runtime": ["node"], "style": "plain", "server": "hono", "schema": "none" }
     }
   ],
@@ -58,12 +65,14 @@
     {
       "repo": "binwiederhier/ntfy",
       "sha": "dff1696f265ebb70c1762a64efa2327994f36ba0",
+      "files": 322,
       "role": "service",
       "modules": ["."]
     },
     {
       "repo": "e2b-dev/infra",
       "sha": "304090c7c45ed3076af8276a95a363ced9c078e5",
+      "files": 2045,
       "role": "service",
       "modules": [
         "packages/api",
@@ -78,36 +87,42 @@
     {
       "repo": "kenn-io/agentsview",
       "sha": "bbf19dced8b523b2c0f717415d2bacfada3dcd7a",
+      "files": 4029,
       "role": "cli",
       "modules": ["."]
     },
     {
       "repo": "kenn-io/msgvault",
       "sha": "80b7e19690bfe47dbaf146067d02ae2067ebdeef",
+      "files": 4866,
       "role": "cli",
       "modules": ["."]
     },
     {
       "repo": "kenn-io/roborev",
       "sha": "c1b64075589746fa73d31a5ee32b6c3213bbe7f6",
+      "files": 1477,
       "role": "cli",
       "modules": ["."]
     },
     {
       "repo": "livekit/livekit",
       "sha": "14e87f8f0ea830be9c8cd17ce1cd3d0793cb494c",
+      "files": 559,
       "role": "service",
       "modules": ["."]
     },
     {
       "repo": "openfga/openfga",
       "sha": "aba82634ceb31e8bde33b9a07c4f176b37290e7d",
+      "files": 496,
       "role": "service",
       "modules": ["."]
     },
     {
       "repo": "usememos/memos",
       "sha": "fa8a258ed4f6c726e42f3622fb1daf1e2e7f24a9",
+      "files": 601,
       "role": "service",
       "modules": ["."]
     }

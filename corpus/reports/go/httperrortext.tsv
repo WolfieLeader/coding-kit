@@ -1,10 +1,10 @@
--	e2b-dev/infra/packages/envd/internal/api/error.go:19:3
--	e2b-dev/infra/packages/envd/main.go:487:5
--	e2b-dev/infra/packages/envd/main.go:493:5
--	e2b-dev/infra/packages/envd/main.go:500:4
--	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:101:3
--	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:137:3
--	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:177:3
--	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:193:5
--	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:227:3
--	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:98:3
+false	e2b-dev/infra/packages/envd/internal/api/error.go:19:3	fallback after a failed write; the JSON body already sends this text on purpose
+false	e2b-dev/infra/packages/envd/main.go:487:5	only the authenticated orchestrator calls this, and it reports the text
+false	e2b-dev/infra/packages/envd/main.go:493:5	only the authenticated orchestrator calls this, and it reports the text
+false	e2b-dev/infra/packages/envd/main.go:500:4	only the authenticated orchestrator calls this, and it reports why the upgrade failed
+false	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:101:3	manifest error sent to the user's own sync client, which prints the text
+false	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:137:3	metadata error sent to the user's own sync client, which prints the text
+false	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:177:3	archive plan error sent to the user's own sync client, which prints the text
+false	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:193:5	compressor setup error; the peer is the user's own sync client, which prints it
+false	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:227:3	archive error sent to the user's own sync client, which prints the text
+false	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:98:3	fixed sentinel text for an unsupported manifest, part of the sync protocol

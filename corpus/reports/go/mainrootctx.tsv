@@ -1,8 +1,8 @@
--	binwiederhier/ntfy/tools/loadgen/main.go:54:37
--	e2b-dev/infra/packages/envd/main.go:186:36
--	e2b-dev/infra/packages/scheduling-api/main.go:61:36
--	kenn-io/agentsview/cmd/agentsview/main.go:3638:41
--	kenn-io/agentsview/cmd/testfixture/main.go:71:36
--	kenn-io/msgvault/cmd/msgvault/main.go:19:38
--	usememos/memos/cmd/memos/main.go:148:36
--	usememos/memos/cmd/memos/main.go:199:13
+false	binwiederhier/ntfy/tools/loadgen/main.go:54:37	load tool's request with its own two-second limit; main has no context to pass
+false	e2b-dev/infra/packages/envd/main.go:186:36	run is the program body and makes the one root context
+false	e2b-dev/infra/packages/scheduling-api/main.go:61:36	main only calls run(), which makes the one root context
+real	kenn-io/agentsview/cmd/agentsview/main.go:3638:41	disk work deep in a helper that shutdown cannot cancel
+false	kenn-io/agentsview/cmd/testfixture/main.go:71:36	main only calls run(), which makes the one root context
+false	kenn-io/msgvault/cmd/msgvault/main.go:19:38	main only calls run(), which makes the one root context
+false	usememos/memos/cmd/memos/main.go:148:36	the command's body makes the one root context, so its defers run before exit
+false	usememos/memos/cmd/memos/main.go:199:13	shutdown starts fresh on purpose, and Shutdown adds its own timeout

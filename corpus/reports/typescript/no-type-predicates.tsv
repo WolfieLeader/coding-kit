@@ -13,7 +13,7 @@
 -	anomalyco/browse/cli/src/protocol.ts:229:57
 -	anomalyco/browse/cli/src/protocol.ts:236:54
 -	anomalyco/browse/cli/src/protocol.ts:242:47
--	anomalyco/browse/cli/src/relay/client.ts:256:48
+false	anomalyco/browse/cli/src/relay/client.ts:256:48	instanceof on every member of the union proves the type
 -	anomalyco/browse/cli/src/relay/lifecycle.ts:502:46
 -	anomalyco/browse/cli/src/relay/lifecycle.ts:506:43
 -	anomalyco/browse/cli/src/relay/lifecycle.ts:510:56
@@ -34,7 +34,7 @@
 -	anomalyco/browse/firefox-ext/src/background.ts:291:42
 -	anomalyco/browse/firefox-ext/src/content/input.ts:100:90
 -	anomalyco/browse/firefox-ext/src/content/input.ts:140:47
--	anomalyco/browse/firefox-ext/src/content/input.ts:153:53
+false	anomalyco/browse/firefox-ext/src/content/input.ts:153:53	checks the element's editable state, which proves the type
 -	anomalyco/browse/scripts/changelog.ts:27:92
 -	anomalyco/browse/src/background/agent-relay/commands.ts:226:52
 -	anomalyco/browse/src/background/agent-relay/commands.ts:266:72
@@ -43,10 +43,10 @@
 -	anomalyco/browse/src/background/agent-relay/pending-clicks.ts:13:40
 -	anomalyco/browse/src/background/agent-relay/window.ts:77:46
 -	anomalyco/browse/src/content/page-status.ts:259:40
--	anomalyco/browse/src/shared/connection.ts:160:57
+false	anomalyco/browse/src/shared/connection.ts:160:57	filter checks typeof string, which proves the type
 -	anomalyco/browse/src/shared/wire.ts:80:47
 -	anomalyco/browse/src/shared/wire.ts:84:47
--	anomalyco/browse/stress/firefox-webext-e2e.ts:76:46
+false	anomalyco/browse/stress/firefox-webext-e2e.ts:76:46	test assert that throws; the condition is the proof
 -	anomalyco/browse/stress/scenarios.ts:23:55
 -	anomalyco/browse/stress/stealth/run.ts:78:17
 -	anomalyco/nightmail/api/scripts/check-premerge.ts:121:124
@@ -91,9 +91,9 @@
 -	anomalyco/nightmail/api/src/domains/age.ts:24:48
 -	anomalyco/nightmail/api/src/domains/age.ts:37:126
 -	anomalyco/nightmail/api/src/domains/dmarc.ts:11:28
--	anomalyco/nightmail/api/src/domains/hosted.ts:916:40
+false	anomalyco/nightmail/api/src/domains/hosted.ts:916:40	checks name and the dns array in a response this server just built
 -	anomalyco/nightmail/api/src/email-preview/css.ts:764:55
--	anomalyco/nightmail/api/src/email-preview/index.ts:144:97
+false	anomalyco/nightmail/api/src/email-preview/index.ts:144:97	narrows a parsed node by tagName, which proves the type
 -	anomalyco/nightmail/api/src/email-preview/index.ts:150:45
 -	anomalyco/nightmail/api/src/export-openapi.ts:19:36
 -	anomalyco/nightmail/api/src/flows/definition.ts:16:33
@@ -111,7 +111,7 @@
 -	anomalyco/nightmail/api/src/mailbox/ingest/store.ts:25:107
 -	anomalyco/nightmail/api/src/mailbox/relay/auth.ts:53:48
 -	anomalyco/nightmail/api/src/mailbox/relay/replies.ts:84:137
--	anomalyco/nightmail/api/src/mailbox/routing.ts:329:71
+false	anomalyco/nightmail/api/src/mailbox/routing.ts:329:71	filter drops null, and the check proves the type
 -	anomalyco/nightmail/api/src/mailbox/store.ts:31:122
 -	anomalyco/nightmail/api/src/mcp/catalog.ts:109:34
 -	anomalyco/nightmail/api/src/mcp/events.ts:164:60
@@ -141,7 +141,7 @@
 -	anomalyco/nightmail/api/src/sending/schemas.ts:452:111
 -	anomalyco/nightmail/api/src/ses/body.ts:24:35
 -	anomalyco/nightmail/api/src/ses/feedback.ts:357:57
--	anomalyco/nightmail/api/src/ses/setup.ts:213:40
+false	anomalyco/nightmail/api/src/ses/setup.ts:213:40	full plain-object check; the claimed values stay unknown
 -	anomalyco/nightmail/api/src/support/approvals.ts:197:39
 -	anomalyco/nightmail/api/src/support/logs.ts:30:34
 -	anomalyco/nightmail/api/src/support/platform.ts:146:142
@@ -188,7 +188,7 @@
 -	anomalyco/nightmail/app/src/features/settings/billing.tsx:110:66
 -	anomalyco/nightmail/app/src/features/settings/builtin-domain.tsx:27:78
 -	anomalyco/nightmail/app/src/features/settings/create-key.tsx:200:45
--	anomalyco/nightmail/app/src/features/settings/create-key.tsx:22:53
+false	anomalyco/nightmail/app/src/features/settings/create-key.tsx:22:53	checks membership in the table that defines the type
 -	anomalyco/nightmail/app/src/features/settings/key-table.tsx:47:30
 -	anomalyco/nightmail/app/src/features/support-inbox/actions.tsx:176:31
 -	anomalyco/nightmail/app/src/features/support/SupportPanel.tsx:66:49
@@ -210,7 +210,7 @@
 -	anomalyco/opencode/packages/ai/src/api-internal.ts:70:32
 -	anomalyco/opencode/packages/ai/src/api-internal.ts:74:33
 -	anomalyco/opencode/packages/ai/src/api.ts:539:51
--	anomalyco/opencode/packages/ai/src/auth-source.ts:28:36
+false	anomalyco/opencode/packages/ai/src/auth-source.ts:28:36	checks for the module's own private symbol
 -	anomalyco/opencode/packages/ai/src/cache-policy.ts:120:46
 -	anomalyco/opencode/packages/ai/src/decision.ts:190:60
 -	anomalyco/opencode/packages/ai/src/decision.ts:248:41
@@ -230,13 +230,13 @@
 -	anomalyco/opencode/packages/ai/src/model.ts:70:71
 -	anomalyco/opencode/packages/ai/src/protocols/anthropic-messages.ts:1106:48
 -	anomalyco/opencode/packages/ai/src/protocols/bedrock-event-stream.ts:86:43
--	anomalyco/opencode/packages/ai/src/protocols/elevenlabs-transcription.ts:142:37
+false	anomalyco/opencode/packages/ai/src/protocols/elevenlabs-transcription.ts:142:37	checks kind and both number fields it claims
 -	anomalyco/opencode/packages/ai/src/protocols/google-interactions-video.ts:73:16
--	anomalyco/opencode/packages/ai/src/protocols/google-interactions.ts:966:31
+false	anomalyco/opencode/packages/ai/src/protocols/google-interactions.ts:966:31	predicate passed to Schema.declare, so it is the schema
 -	anomalyco/opencode/packages/ai/src/protocols/open-responses.ts:664:57
 -	anomalyco/opencode/packages/ai/src/protocols/open-responses.ts:672:4
 -	anomalyco/opencode/packages/ai/src/protocols/openai-chat.ts:301:44
--	anomalyco/opencode/packages/ai/src/protocols/openai-chat.ts:333:12
+false	anomalyco/opencode/packages/ai/src/protocols/openai-chat.ts:333:12	predicate passed to Schema.declare; decoding validates the event before it
 -	anomalyco/opencode/packages/ai/src/protocols/shared.ts:110:46
 -	anomalyco/opencode/packages/ai/src/protocols/shared.ts:502:4
 -	anomalyco/opencode/packages/ai/src/protocols/utils/media-input.ts:26:36
@@ -249,7 +249,7 @@
 -	anomalyco/opencode/packages/ai/src/route/auth.ts:165:49
 -	anomalyco/opencode/packages/ai/src/route/client.ts:139:4
 -	anomalyco/opencode/packages/ai/src/route/client.ts:143:4
--	anomalyco/opencode/packages/ai/src/route/client.ts:147:4
+false	anomalyco/opencode/packages/ai/src/route/client.ts:147:4	overload signature narrowing a typed model by a runtime capability check
 -	anomalyco/opencode/packages/ai/src/route/client.ts:151:4
 -	anomalyco/opencode/packages/ai/src/schema/messages.ts:368:4
 -	anomalyco/opencode/packages/ai/src/schema/messages.ts:372:4
@@ -282,10 +282,10 @@
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:1881:76
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:1917:77
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:1960:73
--	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:2050:79
+false	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:2050:79	declaration of the built-in findLast; there is no code to change
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:2112:24
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:2812:30
--	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:3436:23
+false	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:3436:23	declaration of the built-in isView; there is no code to change
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:3872:18
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:5711:25
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/script/psychoscript.d.ts:5734:35
@@ -312,7 +312,7 @@
 -	anomalyco/opencode/packages/cli/src/acp/service.ts:289:15
 -	anomalyco/opencode/packages/cli/src/acp/sessions.ts:74:16
 -	anomalyco/opencode/packages/cli/src/commands/handlers/auth/form.ts:113:45
--	anomalyco/opencode/packages/cli/src/commands/handlers/auth/shared.ts:50:23
+false	anomalyco/opencode/packages/cli/src/commands/handlers/auth/shared.ts:50:23	narrows a typed union by its kind
 -	anomalyco/opencode/packages/cli/src/commands/handlers/mcp/auth.ts:45:18
 -	anomalyco/opencode/packages/cli/src/config/config.ts:145:36
 -	anomalyco/opencode/packages/cli/src/env.ts:18:16
@@ -343,7 +343,7 @@
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3795:55
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3804:71
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3815:58
--	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3824:55
+false	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3824:55	generated client narrows its API's errors by tag, without a schema library
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3834:58
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3845:57
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3853:55
@@ -363,17 +363,17 @@
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3961:60
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3969:58
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3977:57
--	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3985:60
+false	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3985:60	generated client narrows its API's errors by tag, without a schema library
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3989:55
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:3997:50
 -	anomalyco/opencode/packages/client/src/promise/generated/types.ts:4005:61
 -	anomalyco/opencode/packages/client/src/pty-handoff.ts:122:37
 -	anomalyco/opencode/packages/client/src/shared-events.ts:82:40
--	anomalyco/opencode/packages/client/src/solid/data.ts:173:40
+false	anomalyco/opencode/packages/client/src/solid/data.ts:173:40	checks membership in the list that defines the type
 -	anomalyco/opencode/packages/client/src/solid/data.ts:753:19
 -	anomalyco/opencode/packages/client/src/solid/usage.ts:19:23
 -	anomalyco/opencode/packages/codemode/src/codemode/namespace.ts:16:73
--	anomalyco/opencode/packages/codemode/src/codemode/openapi/runtime.ts:237:40
+false	anomalyco/opencode/packages/codemode/src/codemode/openapi/runtime.ts:237:40	instanceof proves the type
 -	anomalyco/opencode/packages/codemode/src/codemode/openapi/runtime.ts:246:40
 -	anomalyco/opencode/packages/codemode/src/codemode/openapi/spec.ts:17:43
 -	anomalyco/opencode/packages/codemode/src/codemode/openapi/spec.ts:305:4
@@ -393,7 +393,7 @@
 -	anomalyco/opencode/packages/core/models/plugin-config.simple.tear.ts:95:36
 -	anomalyco/opencode/packages/core/models/session-history.simple.tear.ts:202:74
 -	anomalyco/opencode/packages/core/models/session-history.simple.tear.ts:280:37
--	anomalyco/opencode/packages/core/script/migration.ts:115:21
+false	anomalyco/opencode/packages/core/script/migration.ts:115:21	filter drops undefined, and the check proves the type
 -	anomalyco/opencode/packages/core/src/aisdk-native.ts:12:53
 -	anomalyco/opencode/packages/core/src/aisdk.ts:115:35
 -	anomalyco/opencode/packages/core/src/bus.ts:156:42
@@ -422,11 +422,11 @@
 -	anomalyco/opencode/packages/core/src/database/v1-migration.bun.ts:286:26
 -	anomalyco/opencode/packages/core/src/database/v1-migration.bun.ts:297:29
 -	anomalyco/opencode/packages/core/src/database/v1-migration.bun.ts:323:46
--	anomalyco/opencode/packages/core/src/database/v1-migration.bun.ts:324:44
+false	anomalyco/opencode/packages/core/src/database/v1-migration.bun.ts:324:44	narrows a typed union by its kind
 -	anomalyco/opencode/packages/core/src/database/v1-migration.bun.ts:325:45
 -	anomalyco/opencode/packages/core/src/database/v1-migration.bun.ts:466:21
 -	anomalyco/opencode/packages/core/src/environment/exec-defaults.ts:274:61
--	anomalyco/opencode/packages/core/src/file-access.ts:52:4
+false	anomalyco/opencode/packages/core/src/file-access.ts:52:4	checks the one optional field it claims
 -	anomalyco/opencode/packages/core/src/flag/resolve.ts:47:14
 -	anomalyco/opencode/packages/core/src/flag/resolve.ts:51:16
 -	anomalyco/opencode/packages/core/src/form.ts:367:44
@@ -462,7 +462,7 @@
 -	anomalyco/opencode/packages/core/src/plugin/provider/configured.ts:16:22
 -	anomalyco/opencode/packages/core/src/plugin/provider/configured.ts:31:22
 -	anomalyco/opencode/packages/core/src/plugin/provider/discovery.ts:482:23
--	anomalyco/opencode/packages/core/src/plugin/provider/discovery.ts:592:46
+false	anomalyco/opencode/packages/core/src/plugin/provider/discovery.ts:592:46	filter drops missing lists from already typed data
 -	anomalyco/opencode/packages/core/src/plugin/provider/discovery.ts:622:30
 -	anomalyco/opencode/packages/core/src/plugin/provider/discovery.ts:665:40
 -	anomalyco/opencode/packages/core/src/plugin/provider/google-ai-plan.ts:129:25
@@ -474,7 +474,7 @@
 -	anomalyco/opencode/packages/core/src/plugin/skill.ts:104:23
 -	anomalyco/opencode/packages/core/src/plugin/skill.ts:91:22
 -	anomalyco/opencode/packages/core/src/project/icon.ts:498:78
--	anomalyco/opencode/packages/core/src/project/icon.ts:660:14
+false	anomalyco/opencode/packages/core/src/project/icon.ts:660:14	filter checks value is present and not a string, which proves the type
 -	anomalyco/opencode/packages/core/src/project/icon.ts:688:28
 -	anomalyco/opencode/packages/core/src/repository-cache.ts:96:43
 -	anomalyco/opencode/packages/core/src/repository.ts:102:47
@@ -482,7 +482,7 @@
 -	anomalyco/opencode/packages/core/src/ripgrep.ts:173:34
 -	anomalyco/opencode/packages/core/src/rpc.ts:260:54
 -	anomalyco/opencode/packages/core/src/session.ts:319:56
--	anomalyco/opencode/packages/core/src/session.ts:529:21
+false	anomalyco/opencode/packages/core/src/session.ts:529:21	combines two event checks on an already typed stream
 -	anomalyco/opencode/packages/core/src/session/asset.ts:866:16
 -	anomalyco/opencode/packages/core/src/session/context-usage-classify.ts:106:54
 -	anomalyco/opencode/packages/core/src/session/context-usage-classify.ts:85:71
@@ -491,7 +491,7 @@
 -	anomalyco/opencode/packages/core/src/session/context-usage.ts:930:40
 -	anomalyco/opencode/packages/core/src/session/history.ts:47:4
 -	anomalyco/opencode/packages/core/src/session/inbox.ts:602:37
--	anomalyco/opencode/packages/core/src/session/inbox.ts:604:38
+false	anomalyco/opencode/packages/core/src/session/inbox.ts:604:38	narrows a typed union by its kind
 -	anomalyco/opencode/packages/core/src/session/inbox.ts:86:4
 -	anomalyco/opencode/packages/core/src/session/instructions.ts:110:36
 -	anomalyco/opencode/packages/core/src/session/instructions.ts:206:19
@@ -523,7 +523,7 @@
 -	anomalyco/opencode/packages/core/test/mcp/harness.ts:51:16
 -	anomalyco/opencode/packages/data/app/src/entry-server.tsx:26:20
 -	anomalyco/opencode/packages/data/app/src/lib/agent-formats.ts:614:36
--	anomalyco/opencode/packages/data/app/src/lib/comparison-pages.ts:219:22
+false	anomalyco/opencode/packages/data/app/src/lib/comparison-pages.ts:219:22	filter drops empty values from typed strings
 -	anomalyco/opencode/packages/data/app/src/lib/summaries.ts:41:24
 -	anomalyco/opencode/packages/data/app/src/routes/model-catalog.ts:496:36
 -	anomalyco/opencode/packages/data/app/src/routes/model-catalog.ts:514:28
@@ -553,7 +553,7 @@
 -	anomalyco/opencode/packages/httpapi-codegen/src/index.ts:1717:37
 -	anomalyco/opencode/packages/httpapi-codegen/src/index.ts:2088:4
 -	anomalyco/opencode/packages/httpapi-codegen/src/index.ts:2153:24
--	anomalyco/opencode/packages/httpapi-codegen/src/index.ts:2178:23
+false	anomalyco/opencode/packages/httpapi-codegen/src/index.ts:2178:23	filter drops undefined, and the check proves the type
 -	anomalyco/opencode/packages/httpapi-codegen/src/index.ts:836:25
 -	anomalyco/opencode/packages/merman/src/flowchart/routing.ts:95:61
 -	anomalyco/opencode/packages/merman/src/state/layout.ts:169:53
@@ -568,20 +568,20 @@
 -	anomalyco/opencode/packages/schema/src/session-legacy.ts:115:36
 -	anomalyco/opencode/packages/server/src/handlers/machine.ts:106:20
 -	anomalyco/opencode/packages/server/src/handlers/session.ts:81:22
--	anomalyco/opencode/packages/server/src/location.ts:27:16
+false	anomalyco/opencode/packages/server/src/location.ts:27:16	instanceof proves the type
 -	anomalyco/opencode/packages/server/src/options.ts:29:50
 -	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:36:34
 -	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:46:51
--	anomalyco/opencode/packages/theme/src/tui/expand.ts:114:36
--	anomalyco/opencode/packages/theme/src/tui/resolve.ts:306:36
+false	anomalyco/opencode/packages/theme/src/tui/expand.ts:114:36	full plain-object check; the claimed values stay unknown
+false	anomalyco/opencode/packages/theme/src/tui/resolve.ts:306:36	full plain-object check; the claimed values stay unknown
 -	anomalyco/opencode/packages/tui/src/app.tsx:314:31
 -	anomalyco/opencode/packages/tui/src/attention.ts:106:28
 -	anomalyco/opencode/packages/tui/src/component/dialog-go-upsell.tsx:211:41
 -	anomalyco/opencode/packages/tui/src/component/dialog-integration.tsx:105:23
 -	anomalyco/opencode/packages/tui/src/component/dialog-integration.tsx:111:19
 -	anomalyco/opencode/packages/tui/src/component/dialog-workspaces.tsx:156:23
--	anomalyco/opencode/packages/tui/src/component/media/viewer.tsx:366:31
--	anomalyco/opencode/packages/tui/src/context/keymap.tsx:350:35
+false	anomalyco/opencode/packages/tui/src/component/media/viewer.tsx:366:31	filter keeps arrays from a list built just above
+false	anomalyco/opencode/packages/tui/src/context/keymap.tsx:350:35	filter drops undefined, and the check proves the type
 -	anomalyco/opencode/packages/tui/src/context/local.tsx:556:37
 -	anomalyco/opencode/packages/tui/src/context/theme.tsx:409:61
 -	anomalyco/opencode/packages/tui/src/editor-zed.ts:183:51
@@ -589,18 +589,18 @@
 -	anomalyco/opencode/packages/tui/src/editor-zed.ts:215:59
 -	anomalyco/opencode/packages/tui/src/editor.ts:59:53
 -	anomalyco/opencode/packages/tui/src/feature-plugins/prompt/footer.tsx:50:22
--	anomalyco/opencode/packages/tui/src/feature-plugins/prompt/footer.tsx:54:22
+false	anomalyco/opencode/packages/tui/src/feature-plugins/prompt/footer.tsx:54:22	filter drops empty values from typed strings
 -	anomalyco/opencode/packages/tui/src/feature-plugins/prompt/footer.tsx:58:75
 -	anomalyco/opencode/packages/tui/src/feature-plugins/system/diff-viewer.tsx:437:24
 -	anomalyco/opencode/packages/tui/src/mini/footer.prompt.tsx:662:42
 -	anomalyco/opencode/packages/tui/src/mini/footer.prompt.tsx:682:23
--	anomalyco/opencode/packages/tui/src/mini/tool.ts:1105:29
--	anomalyco/opencode/packages/tui/src/mini/tool.ts:617:38
+false	anomalyco/opencode/packages/tui/src/mini/tool.ts:1105:29	checks membership in the table that defines the type
+false	anomalyco/opencode/packages/tui/src/mini/tool.ts:617:38	filter drops an empty optional string
 -	anomalyco/opencode/packages/tui/src/plugin/context.tsx:109:17
 -	anomalyco/opencode/packages/tui/src/plugin/context.tsx:760:36
 -	anomalyco/opencode/packages/tui/src/plugin/discovery.ts:49:27
 -	anomalyco/opencode/packages/tui/src/prompt/frecency.tsx:23:21
--	anomalyco/opencode/packages/tui/src/prompt/history.tsx:252:21
+false	anomalyco/opencode/packages/tui/src/prompt/history.tsx:252:21	filter drops undefined, and the check proves the type
 -	anomalyco/opencode/packages/tui/src/prompt/stash.tsx:36:21
 -	anomalyco/opencode/packages/tui/src/routes/session/grouping/session.ts:105:40
 -	anomalyco/opencode/packages/tui/src/routes/session/index.tsx:1425:22
@@ -612,14 +612,14 @@
 -	anomalyco/opencode/packages/tui/src/routes/session/rows.ts:449:4
 -	anomalyco/opencode/packages/tui/src/theme/index.ts:63:49
 -	anomalyco/opencode/packages/tui/src/theme/index.ts:87:44
--	anomalyco/opencode/packages/tui/src/ui/dialog-select.tsx:708:47
+false	anomalyco/opencode/packages/tui/src/ui/dialog-select.tsx:708:47	narrows a typed union by the key only one member has
 -	anomalyco/opencode/packages/tui/src/util/error.ts:22:42
 -	anomalyco/opencode/packages/tui/src/util/error.ts:55:40
 -	anomalyco/opencode/packages/tui/src/util/error.ts:74:47
 -	anomalyco/opencode/packages/tui/src/util/form.ts:11:54
 -	anomalyco/opencode/packages/tui/src/util/permission.ts:30:53
 -	anomalyco/opencode/packages/tui/src/util/record.ts:1:43
--	anomalyco/opencode/packages/tui/src/util/session.ts:126:12
+false	anomalyco/opencode/packages/tui/src/util/session.ts:126:12	narrows a typed union by its kind
 -	anomalyco/opencode/packages/tui/src/util/todo.ts:39:15
 -	anomalyco/opencode/packages/ui/src/context/dialog-machine.ts:132:42
 -	anomalyco/opencode/packages/ui/src/context/dialog-machine.ts:206:18
@@ -668,7 +668,7 @@
 -	anomalyco/opencode/services/site/src/i18n/content/paths.ts:81:55
 -	anomalyco/opencode/services/site/src/i18n/content/paths.ts:95:22
 -	anomalyco/opencode/services/site/src/lib/font-content.ts:19:42
--	anomalyco/opencode/services/site/src/lib/legal.ts:174:35
+false	anomalyco/opencode/services/site/src/lib/legal.ts:174:35	narrows a typed union; not a string and a list tag prove it
 -	anomalyco/opencode/services/update/src/index.ts:609:56
 -	anomalyco/opencode/services/update/src/index.ts:682:43
 -	anomalyco/opencode/services/update/src/index.ts:686:40
@@ -680,8 +680,8 @@
 -	documenso/documenso/apps/remix/app/components/forms/signup.tsx:117:57
 -	documenso/documenso/apps/remix/app/components/general/envelope-editor/canvas/use-envelope-canvas-marquee.ts:179:15
 -	documenso/documenso/apps/remix/app/components/general/envelope-editor/canvas/use-envelope-canvas-selection.ts:101:17
--	documenso/documenso/apps/remix/app/components/general/filter-pill.tsx:74:23
--	documenso/documenso/apps/remix/app/components/general/period-selector.tsx:7:49
+false	documenso/documenso/apps/remix/app/components/general/filter-pill.tsx:74:23	filter drops undefined, and the check proves the type
+false	documenso/documenso/apps/remix/app/components/general/period-selector.tsx:7:49	checks the value against the full list of options
 -	documenso/documenso/apps/remix/app/components/tables/settings-public-profile-templates-table.tsx:47:19
 -	documenso/documenso/apps/remix/app/routes/_authenticated+/admin+/organisation-insights._index.tsx:20:40
 -	documenso/documenso/apps/remix/app/routes/_authenticated+/admin+/organisation-insights._index.tsx:21:37
@@ -701,18 +701,18 @@
 -	documenso/documenso/packages/lib/utils/i18n.ts:27:13
 -	documenso/documenso/packages/lib/utils/i18n.ts:51:22
 -	documenso/documenso/packages/lib/utils/recipients.ts:31:66
--	documenso/documenso/packages/lib/utils/recipients.ts:34:58
+false	documenso/documenso/packages/lib/utils/recipients.ts:34:58	checks the one field it claims
 -	documenso/documenso/packages/prisma/guards/is-signature-field.ts:7:56
--	documenso/documenso/packages/ui/primitives/form/form-error-message.tsx:11:46
+real	documenso/documenso/packages/ui/primitives/form/form-error-message.tsx:11:46	claims message is a string but only checks the key; callers must recheck
 -	documenso/documenso/packages/ui/primitives/signature-pad/point.ts:15:4
--	kitlangton/motel/scripts/bench-motel-cold-start.ts:176:79
+false	kitlangton/motel/scripts/bench-motel-cold-start.ts:176:79	Number.isFinite proves the type
 -	kitlangton/motel/src/StartupGate.tsx:58:62
 -	kitlangton/motel/src/services/TelemetryStore.ts:1310:22
 -	kitlangton/motel/src/ui/TraceList.tsx:101:19
 -	kitlangton/motel/src/ui/useKeyboardNav.ts:484:21
 -	kitlangton/motel/src/ui/useKeyboardNav.ts:504:20
 -	midday-ai/midday/apps/api/src/rest/routers/invoice-payments.ts:31:4
--	midday-ai/midday/apps/api/src/rest/routers/webhooks/inbox/index.ts:302:19
+false	midday-ai/midday/apps/api/src/rest/routers/webhooks/inbox/index.ts:302:19	filter drops null, and the check proves the type
 -	midday-ai/midday/apps/api/src/trpc/routers/documents.ts:241:24
 -	midday-ai/midday/apps/api/src/utils/teller.ts:45:20
 -	midday-ai/midday/apps/dashboard/src/components/chat/chat-utils.ts:164:53
@@ -736,7 +736,7 @@
 -	midday-ai/midday/apps/dashboard/src/utils/oauth-message.ts:21:48
 -	midday-ai/midday/apps/website/src/app/api/geo/route.ts:9:4
 -	midday-ai/midday/apps/website/src/data/apps.ts:314:18
--	midday-ai/midday/apps/worker/src/processors/accounting/base.ts:218:18
+false	midday-ai/midday/apps/worker/src/processors/accounting/base.ts:218:18	filter checks all four nullable columns; the values are already typed
 -	midday-ai/midday/apps/worker/src/utils/error-details.ts:17:36
 -	midday-ai/midday/packages/accounting/src/types.ts:18:53
 -	midday-ai/midday/packages/accounting/src/types.ts:370:4
@@ -747,7 +747,7 @@
 -	midday-ai/midday/packages/banking/src/utils/rates.ts:31:15
 -	midday-ai/midday/packages/db/src/queries/inbox-matching.ts:23:5
 -	midday-ai/midday/packages/db/src/queries/inbox.ts:1510:19
--	midday-ai/midday/packages/db/src/queries/inbox.ts:1710:11
+false	midday-ai/midday/packages/db/src/queries/inbox.ts:1710:11	filter drops empty ids, and the check proves the type
 -	midday-ai/midday/packages/db/src/queries/insights.ts:1417:18
 -	midday-ai/midday/packages/db/src/queries/insights.ts:2206:12
 -	midday-ai/midday/packages/db/src/queries/reports.ts:109:53

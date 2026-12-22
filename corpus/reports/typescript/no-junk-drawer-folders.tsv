@@ -3,7 +3,7 @@
 -	anomalyco/browse/cli/src/cdp/router.ts:4:47
 -	anomalyco/browse/cli/src/cdp/runtime.ts:4:49
 -	anomalyco/browse/cli/src/cdp/shims.ts:3:52
--	anomalyco/browse/cli/src/cli/context.ts:7:34
+real	anomalyco/browse/cli/src/cli/context.ts:7:34	helpers.ts mixes session IDs, sockets, parsing and data URLs
 -	anomalyco/browse/cli/src/cli/relay.ts:13:50
 -	anomalyco/browse/cli/src/http-api.ts:20:8
 -	anomalyco/browse/cli/src/http-api/errors.ts:7:55
@@ -60,7 +60,7 @@
 -	anomalyco/browse/src/background/agent-relay/popups.ts:1:41
 -	anomalyco/browse/src/background/agent-relay/window.ts:2:51
 -	anomalyco/browse/src/background/agent-relay/wire.ts:12:8
--	anomalyco/browse/src/background/agent-relay/wire.ts:2:118
+false	anomalyco/browse/src/background/agent-relay/wire.ts:2:118	shared holds the protocol that the extension's separate parts really share
 -	anomalyco/browse/src/background/agent-relay/wire.ts:4:47
 -	anomalyco/browse/src/background/handoff-notice.ts:4:65
 -	anomalyco/browse/src/background/index.ts:5:88
@@ -138,7 +138,7 @@
 -	anomalyco/opencode/packages/ai/src/index.ts:64:31
 -	anomalyco/opencode/packages/ai/src/media-io.ts:10:31
 -	anomalyco/opencode/packages/ai/src/media.ts:10:33
--	anomalyco/opencode/packages/ai/src/media.ts:12:33
+false	anomalyco/opencode/packages/ai/src/media.ts:12:33	media-type already names what it holds
 -	anomalyco/opencode/packages/ai/src/model.ts:3:26
 -	anomalyco/opencode/packages/ai/src/promise-api.ts:11:28
 -	anomalyco/opencode/packages/ai/src/promise-api.ts:12:26
@@ -193,7 +193,7 @@
 -	anomalyco/opencode/packages/ai/src/protocols/gemini.ts:21:30
 -	anomalyco/opencode/packages/ai/src/protocols/gemini.ts:24:80
 -	anomalyco/opencode/packages/ai/src/protocols/gemini.ts:25:39
--	anomalyco/opencode/packages/ai/src/protocols/gemini.ts:26:27
+false	anomalyco/opencode/packages/ai/src/protocols/gemini.ts:26:27	lifecycle file names its job, in a folder under protocols
 -	anomalyco/opencode/packages/ai/src/protocols/google-decisions.ts:11:28
 -	anomalyco/opencode/packages/ai/src/protocols/google-decisions.ts:8:28
 -	anomalyco/opencode/packages/ai/src/protocols/google-decisions.ts:9:66
@@ -290,7 +290,7 @@
 -	anomalyco/opencode/packages/ai/src/protocols/utils/gemini-generate-content.ts:1:1
 -	anomalyco/opencode/packages/ai/src/protocols/utils/gemini-generate-content.ts:7:68
 -	anomalyco/opencode/packages/ai/src/protocols/utils/gemini-generate-content.ts:9:30
--	anomalyco/opencode/packages/ai/src/protocols/utils/gemini-json-schema.ts:1:1
+false	anomalyco/opencode/packages/ai/src/protocols/utils/gemini-json-schema.ts:1:1	file names its job and the folder already sits under protocols
 -	anomalyco/opencode/packages/ai/src/protocols/utils/gemini-json-schema.ts:2:26
 -	anomalyco/opencode/packages/ai/src/protocols/utils/google-adc.ts:1:1
 -	anomalyco/opencode/packages/ai/src/protocols/utils/image-sizing.ts:1:1
@@ -325,17 +325,17 @@
 -	anomalyco/opencode/packages/ai/src/protocols/xai-images.ts:10:28
 -	anomalyco/opencode/packages/ai/src/protocols/xai-images.ts:8:67
 -	anomalyco/opencode/packages/ai/src/protocols/xai-images.ts:9:29
--	anomalyco/opencode/packages/ai/src/protocols/xai-responses.ts:10:37
+false	anomalyco/opencode/packages/ai/src/protocols/xai-responses.ts:10:37	file names its job and the folder already sits under protocols
 -	anomalyco/opencode/packages/ai/src/protocols/xai-responses.ts:8:58
 -	anomalyco/opencode/packages/ai/src/protocols/xai-responses.ts:9:38
 -	anomalyco/opencode/packages/ai/src/protocols/xai-speech.ts:7:30
--	anomalyco/opencode/packages/ai/src/protocols/xai-video.ts:7:67
+real	anomalyco/opencode/packages/ai/src/protocols/xai-video.ts:7:67	shared.ts mixes tokens, billing, media, tools and errors in 588 lines
 -	anomalyco/opencode/packages/ai/src/protocols/zai-chat.ts:5:32
 -	anomalyco/opencode/packages/ai/src/protocols/zai-chat.ts:6:38
 -	anomalyco/opencode/packages/ai/src/protocols/zai-images.ts:7:29
 -	anomalyco/opencode/packages/ai/src/protocols/zai-messages.ts:5:32
 -	anomalyco/opencode/packages/ai/src/protocols/zai-messages.ts:6:38
--	anomalyco/opencode/packages/ai/src/provider-error.ts:4:59
+false	anomalyco/opencode/packages/ai/src/provider-error.ts:4:59	provider-codes already names what it holds
 -	anomalyco/opencode/packages/ai/src/provider.ts:10:26
 -	anomalyco/opencode/packages/ai/src/providers/amazon-bedrock.ts:16:56
 -	anomalyco/opencode/packages/ai/src/providers/amazon-bedrock.ts:6:47
@@ -418,7 +418,7 @@
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/export.ts:9:30
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/list.ts:8:30
 -	anomalyco/opencode/packages/cli/src/commands/handlers/stats.ts:10:30
--	anomalyco/opencode/packages/cli/src/commands/handlers/uninstall.ts:12:30
+false	anomalyco/opencode/packages/cli/src/commands/handlers/uninstall.ts:12:30	error file names its job in a three-file folder
 -	anomalyco/opencode/packages/cli/src/mini.ts:6:27
 -	anomalyco/opencode/packages/cli/src/run/run.ts:15:30
 -	anomalyco/opencode/packages/cli/src/run/run.ts:8:45
@@ -438,7 +438,7 @@
 -	anomalyco/opencode/packages/core/src/formatter/builtins.ts:7:23
 -	anomalyco/opencode/packages/core/src/git.ts:14:31
 -	anomalyco/opencode/packages/core/src/instructions/index.ts:6:31
--	anomalyco/opencode/packages/core/src/location-services.ts:24:22
+false	anomalyco/opencode/packages/core/src/location-services.ts:24:22	lazy already names what it holds
 -	anomalyco/opencode/packages/core/src/managed-policy.ts:5:26
 -	anomalyco/opencode/packages/core/src/mcp/index.ts:52:31
 -	anomalyco/opencode/packages/core/src/mcp/oauth.ts:34:30
@@ -740,14 +740,14 @@
 -	anomalyco/opencode/packages/tui/src/routes/session/message-parts.tsx:22:35
 -	anomalyco/opencode/packages/tui/src/routes/session/permission.tsx:10:26
 -	anomalyco/opencode/packages/tui/src/routes/session/permission.tsx:11:86
--	anomalyco/opencode/packages/tui/src/routes/session/permission.tsx:12:39
+false	anomalyco/opencode/packages/tui/src/routes/session/permission.tsx:12:39	scroll file names its job; the move changes only the path
 -	anomalyco/opencode/packages/tui/src/routes/session/permission.tsx:4:39
 -	anomalyco/opencode/packages/tui/src/routes/session/sidebar.tsx:10:39
 -	anomalyco/opencode/packages/tui/src/runtime.tsx:1:32
 -	anomalyco/opencode/packages/tui/src/ui/dialog-confirm.tsx:6:24
 -	anomalyco/opencode/packages/tui/src/ui/dialog-select.tsx:23:24
 -	anomalyco/opencode/packages/tui/src/ui/dialog-select.tsx:24:29
--	anomalyco/opencode/packages/tui/src/ui/dialog-select.tsx:25:39
+false	anomalyco/opencode/packages/tui/src/ui/dialog-select.tsx:25:39	scroll file names its job; the move changes only the path
 -	anomalyco/opencode/packages/tui/src/ui/dialog-select.tsx:8:39
 -	anomalyco/opencode/packages/tui/src/ui/dialog.tsx:23:43
 -	anomalyco/opencode/packages/tui/src/ui/dialog.tsx:2:39
@@ -771,7 +771,7 @@
 -	anomalyco/opencode/packages/tui/src/util/path-format.ts:1:1
 -	anomalyco/opencode/packages/tui/src/util/path.ts:1:1
 -	anomalyco/opencode/packages/tui/src/util/permission.ts:1:1
--	anomalyco/opencode/packages/tui/src/util/persistence.ts:1:1
+false	anomalyco/opencode/packages/tui/src/util/persistence.ts:1:1	file read and write helpers, under a clear name
 -	anomalyco/opencode/packages/tui/src/util/presentation.ts:1:1
 -	anomalyco/opencode/packages/tui/src/util/project.ts:1:1
 -	anomalyco/opencode/packages/tui/src/util/record.ts:1:1
@@ -884,7 +884,7 @@
 -	anomalyco/opencode/packages/util/src/heap-snapshot.ts:1:1
 -	anomalyco/opencode/packages/util/src/media.ts:1:1
 -	anomalyco/opencode/packages/util/src/no-timeout-fetch.test.ts:1:1
--	anomalyco/opencode/packages/util/src/no-timeout-fetch.ts:1:1
+false	anomalyco/opencode/packages/util/src/no-timeout-fetch.ts:1:1	util is the package's published name and the file names its job
 -	anomalyco/opencode/packages/util/src/npm-config.ts:1:1
 -	anomalyco/opencode/packages/util/src/npm.ts:1:1
 -	anomalyco/opencode/packages/util/src/observability.ts:1:1
@@ -909,7 +909,7 @@
 -	anomalyco/opencode/packages/util/src/runtime-import.ts:1:1
 -	anomalyco/opencode/packages/util/src/runtime/import.bun.ts:1:1
 -	anomalyco/opencode/packages/util/src/runtime/import.node.ts:1:1
--	anomalyco/opencode/packages/util/src/runtime/import.workerd.ts:1:1
+false	anomalyco/opencode/packages/util/src/runtime/import.workerd.ts:1:1	util is the package's published name; the folder below is runtime
 -	anomalyco/opencode/packages/util/src/session-mention.test.ts:1:1
 -	anomalyco/opencode/packages/util/src/session-mention.ts:1:1
 -	anomalyco/opencode/packages/util/src/session-title-fallback.ts:1:1
@@ -924,7 +924,7 @@
 -	anomalyco/opencode/packages/util/test/global-roots.test.ts:1:1
 -	anomalyco/opencode/packages/util/test/global.test.ts:1:1
 -	anomalyco/opencode/packages/util/test/media.test.ts:1:1
--	anomalyco/opencode/packages/util/test/observability-otlp.test.ts:1:1
+false	anomalyco/opencode/packages/util/test/observability-otlp.test.ts:1:1	test file; util is only the package's name
 -	anomalyco/opencode/packages/util/test/qr.test.ts:1:1
 -	anomalyco/opencode/packages/util/test/session-title-fallback.test.ts:1:1
 -	anomalyco/opencode/script/oxlint/anti-slop/effect/rules/no-manual-effect-error-tag.ts:8:8
@@ -973,7 +973,7 @@
 -	documenso/documenso/apps/remix/app/components/general/analytics/analytics-no-activity-alert.tsx:8:46
 -	documenso/documenso/apps/remix/app/components/general/analytics/analytics-overview-cards.tsx:9:43
 -	documenso/documenso/apps/remix/app/components/general/analytics/analytics-page-header.tsx:8:42
--	documenso/documenso/apps/remix/app/components/general/analytics/analytics-page-header.tsx:9:66
+real	documenso/documenso/apps/remix/app/components/general/analytics/analytics-page-header.tsx:9:66	analytics code sits apart from the analytics components that use it
 -	documenso/documenso/apps/remix/app/components/general/analytics/analytics-range-picker.tsx:21:65
 -	documenso/documenso/apps/remix/app/components/general/analytics/analytics-range-picker.tsx:28:8
 -	documenso/documenso/apps/remix/app/components/general/analytics/analytics-status-breakdown-card.tsx:10:43
@@ -1013,7 +1013,7 @@
 -	documenso/documenso/apps/remix/app/components/tables/templates-table-owner-filter.tsx:10:39
 -	documenso/documenso/apps/remix/app/components/tables/templates-table-view-filter.tsx:6:62
 -	documenso/documenso/apps/remix/app/components/tables/templates-table.tsx:23:39
--	documenso/documenso/apps/remix/app/entry.client.tsx:10:8
+false	documenso/documenso/apps/remix/app/entry.client.tsx:10:8	the polyfills folder already names what it holds
 -	documenso/documenso/apps/remix/app/entry.server.tsx:14:30
 -	documenso/documenso/apps/remix/app/middleware/nonce.ts:4:30
 -	documenso/documenso/apps/remix/app/providers/user-preferences.tsx:6:39
@@ -1138,7 +1138,7 @@
 -	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-organisation-callback-url.ts:1:1
 -	documenso/documenso/packages/auth/server/lib/utils/is-equal-secret.ts:1:1
 -	documenso/documenso/packages/auth/server/lib/utils/open-id.ts:1:1
--	documenso/documenso/packages/auth/server/lib/utils/organisation-portal.ts:1:1
+false	documenso/documenso/packages/auth/server/lib/utils/organisation-portal.ts:1:1	already inside the auth package, under a clear name
 -	documenso/documenso/packages/auth/server/lib/utils/redirect.ts:1:1
 -	documenso/documenso/packages/auth/server/routes/account.ts:4:39
 -	documenso/documenso/packages/auth/server/routes/account.ts:5:29
@@ -1177,7 +1177,7 @@
 -	documenso/documenso/packages/lib/client-only/download-pdf.ts:4:39
 -	documenso/documenso/packages/lib/client-only/editor-field-group-changes.ts:3:37
 -	documenso/documenso/packages/lib/client-only/hooks/use-content-images.ts:6:35
--	documenso/documenso/packages/lib/client-only/hooks/use-content-images.ts:7:40
+real	documenso/documenso/packages/lib/client-only/hooks/use-content-images.ts:7:40	envelope code is one of several envelope files spread through utils
 -	documenso/documenso/packages/lib/client-only/hooks/use-editor-recipients.ts:12:47
 -	documenso/documenso/packages/lib/client-only/hooks/use-editor-recipients.ts:13:86
 -	documenso/documenso/packages/lib/client-only/providers/envelope-editor-provider.tsx:25:54
@@ -1375,14 +1375,14 @@
 -	documenso/documenso/packages/lib/server-only/field/delete-template-field.ts:5:37
 -	documenso/documenso/packages/lib/server-only/field/get-field-by-id.ts:5:39
 -	documenso/documenso/packages/lib/server-only/field/get-field-by-id.ts:6:37
--	documenso/documenso/packages/lib/server-only/field/get-fields-for-token.ts:4:57
+real	documenso/documenso/packages/lib/server-only/field/get-fields-for-token.ts:4:57	recipient query sits in utils while a recipient folder exists
 -	documenso/documenso/packages/lib/server-only/field/lock-field-for-signing.ts:4:46
 -	documenso/documenso/packages/lib/server-only/field/lock-field-for-signing.ts:5:43
--	documenso/documenso/packages/lib/server-only/field/reconcile-envelope-field-groups.ts:3:50
+real	documenso/documenso/packages/lib/server-only/field/reconcile-envelope-field-groups.ts:3:50	field group logic sits in utils while a field folder exists
 -	documenso/documenso/packages/lib/server-only/field/set-fields-for-document.ts:14:40
 -	documenso/documenso/packages/lib/server-only/field/set-fields-for-document.ts:15:72
 -	documenso/documenso/packages/lib/server-only/field/set-fields-for-document.ts:16:61
--	documenso/documenso/packages/lib/server-only/field/set-fields-for-document.ts:17:46
+real	documenso/documenso/packages/lib/server-only/field/set-fields-for-document.ts:17:46	recipient rules sit in utils while a recipient folder exists
 -	documenso/documenso/packages/lib/server-only/field/set-fields-for-template.ts:10:40
 -	documenso/documenso/packages/lib/server-only/field/set-fields-for-template.ts:11:72
 -	documenso/documenso/packages/lib/server-only/field/set-fields-for-template.ts:12:61
@@ -1429,7 +1429,7 @@
 -	documenso/documenso/packages/lib/server-only/profile/get-avatar-image.ts:3:28
 -	documenso/documenso/packages/lib/server-only/profile/set-avatar-image.ts:7:32
 -	documenso/documenso/packages/lib/server-only/profile/set-avatar-image.ts:8:45
--	documenso/documenso/packages/lib/server-only/profile/set-avatar-image.ts:9:37
+real	documenso/documenso/packages/lib/server-only/profile/set-avatar-image.ts:9:37	team access query is hidden in utils while a team folder exists
 -	documenso/documenso/packages/lib/server-only/public-api/create-api-token.ts:10:37
 -	documenso/documenso/packages/lib/server-only/public-api/delete-api-token-by-id.ts:5:37
 -	documenso/documenso/packages/lib/server-only/public-api/get-api-token-by-token.ts:4:24
@@ -1439,7 +1439,7 @@
 -	documenso/documenso/packages/lib/server-only/recipient/create-envelope-recipients.ts:11:40
 -	documenso/documenso/packages/lib/server-only/recipient/create-envelope-recipients.ts:12:47
 -	documenso/documenso/packages/lib/server-only/recipient/delete-envelope-recipient.ts:10:73
--	documenso/documenso/packages/lib/server-only/recipient/delete-envelope-recipient.ts:11:37
+real	documenso/documenso/packages/lib/server-only/recipient/delete-envelope-recipient.ts:11:37	team access query is hidden in utils while a team folder exists
 -	documenso/documenso/packages/lib/server-only/recipient/delete-envelope-recipient.ts:9:44
 -	documenso/documenso/packages/lib/server-only/recipient/get-is-recipient-turn.ts:5:47
 -	documenso/documenso/packages/lib/server-only/recipient/get-next-pending-recipient.ts:4:44
@@ -1492,7 +1492,7 @@
 -	documenso/documenso/packages/lib/server-only/team/resend-team-email-verification.ts:6:37
 -	documenso/documenso/packages/lib/server-only/team/update-team-email.ts:5:37
 -	documenso/documenso/packages/lib/server-only/team/update-team-public-profile.ts:4:37
--	documenso/documenso/packages/lib/server-only/team/update-team.ts:9:37
+real	documenso/documenso/packages/lib/server-only/team/update-team.ts:9:37	team access query is hidden in utils while a team folder exists
 -	documenso/documenso/packages/lib/server-only/template/create-document-from-direct-template.ts:37:33
 -	documenso/documenso/packages/lib/server-only/template/create-document-from-direct-template.ts:38:44
 -	documenso/documenso/packages/lib/server-only/template/create-document-from-direct-template.ts:39:57
@@ -1547,7 +1547,7 @@
 -	documenso/documenso/packages/lib/types/embed-document-sign-schema.ts:3:24
 -	documenso/documenso/packages/lib/types/envelope-content-meta.ts:3:46
 -	documenso/documenso/packages/lib/types/recipient.ts:6:24
--	documenso/documenso/packages/lib/types/webhook-payload.ts:17:72
+real	documenso/documenso/packages/lib/types/webhook-payload.ts:17:72	envelope code sits in utils while an envelope folder exists
 -	documenso/documenso/packages/lib/universal/content-renderer/content-generic-items.ts:6:27
 -	documenso/documenso/packages/lib/universal/content-renderer/content-geometry.ts:11:30
 -	documenso/documenso/packages/lib/universal/content-renderer/content-image-box.ts:1:42
@@ -1646,7 +1646,7 @@
 -	documenso/documenso/packages/signing/helpers/tsa.ts:1:1
 -	documenso/documenso/packages/signing/index.ts:11:39
 -	documenso/documenso/packages/trpc/client/index.ts:5:33
--	documenso/documenso/packages/trpc/react/index.tsx:9:33
+false	documenso/documenso/packages/trpc/react/index.tsx:9:33	data-transformer already names what it holds, inside the trpc package
 -	documenso/documenso/packages/trpc/server/document-router/create-document.types.ts:17:38
 -	documenso/documenso/packages/trpc/server/embedding-router/create-embedding-envelope.types.ts:5:59
 -	documenso/documenso/packages/trpc/server/embedding-router/update-embedding-envelope.types.ts:21:59
@@ -1712,7 +1712,7 @@
 -	documenso/documenso/packages/ui/primitives/multi-select-combobox.tsx:11:20
 -	documenso/documenso/packages/ui/primitives/multiselect.tsx:7:20
 -	documenso/documenso/packages/ui/primitives/navigation-menu.tsx:6:20
--	documenso/documenso/packages/ui/primitives/password-input.tsx:4:20
+false	documenso/documenso/packages/ui/primitives/password-input.tsx:4:20	the file holds one class-name helper, at the component generator's standard path
 -	documenso/documenso/packages/ui/primitives/pin-input.tsx:5:20
 -	documenso/documenso/packages/ui/primitives/popover.tsx:4:20
 -	documenso/documenso/packages/ui/primitives/progress.tsx:4:20
@@ -1779,7 +1779,7 @@
 -	midday-ai/midday/apps/api/src/__tests__/trpc/jobs.test.ts:4:35
 -	midday-ai/midday/apps/api/src/__tests__/trpc/notification-settings.test.ts:4:35
 -	midday-ai/midday/apps/api/src/__tests__/trpc/notifications.test.ts:4:35
--	midday-ai/midday/apps/api/src/__tests__/trpc/oauth-applications.test.ts:4:35
+false	midday-ai/midday/apps/api/src/__tests__/trpc/oauth-applications.test.ts:4:35	test helpers folder, used only by tests
 -	midday-ai/midday/apps/api/src/__tests__/trpc/reports.test.ts:4:35
 -	midday-ai/midday/apps/api/src/__tests__/trpc/search.test.ts:4:35
 -	midday-ai/midday/apps/api/src/__tests__/trpc/short-links.test.ts:4:35
@@ -1796,7 +1796,7 @@
 -	midday-ai/midday/apps/api/src/index.ts:26:28
 -	midday-ai/midday/apps/api/src/index.ts:27:33
 -	midday-ai/midday/apps/api/src/mcp/resources.ts:24:31
--	midday-ai/midday/apps/api/src/mcp/server.ts:23:32
+real	midday-ai/midday/apps/api/src/mcp/server.ts:23:32	utils.ts mixes dates, file downloads, errors and list trimming
 -	midday-ai/midday/apps/api/src/mcp/tools/bank-accounts.ts:21:35
 -	midday-ai/midday/apps/api/src/mcp/tools/categories.ts:23:35
 -	midday-ai/midday/apps/api/src/mcp/tools/customers.ts:27:57
@@ -1811,7 +1811,7 @@
 -	midday-ai/midday/apps/api/src/mcp/tools/tags.ts:22:35
 -	midday-ai/midday/apps/api/src/mcp/tools/team.ts:10:35
 -	midday-ai/midday/apps/api/src/mcp/tools/tracker.ts:45:8
--	midday-ai/midday/apps/api/src/mcp/tools/transactions.ts:46:8
+real	midday-ai/midday/apps/api/src/mcp/tools/transactions.ts:46:8	utils.ts mixes dates, file downloads, errors and list trimming
 -	midday-ai/midday/apps/api/src/mcp/utils.ts:1:1
 -	midday-ai/midday/apps/api/src/rest/middleware/file-auth.ts:4:42
 -	midday-ai/midday/apps/api/src/rest/middleware/ip.ts:3:29
@@ -1846,7 +1846,7 @@
 -	midday-ai/midday/apps/dashboard/src/actions/verify-otp-action.ts:9:24
 -	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/(sidebar)/customers/page.tsx:19:41
 -	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/(sidebar)/error.tsx:6:31
--	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/(sidebar)/invoices/page.tsx:22:41
+real	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/(sidebar)/invoices/page.tsx:22:41	columns.ts really reads table settings, away from the tables
 -	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/(sidebar)/reports/metrics-content.tsx:5:38
 -	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/(sidebar)/reports/metrics-content.tsx:6:38
 -	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/(sidebar)/reports/page.tsx:2:43
@@ -1889,7 +1889,7 @@
 -	midday-ai/midday/apps/dashboard/src/components/connection-status.tsx:19:8
 -	midday-ai/midday/apps/dashboard/src/components/customer-details.tsx:51:32
 -	midday-ai/midday/apps/dashboard/src/components/customer-header.tsx:3:32
--	midday-ai/midday/apps/dashboard/src/components/date-range-filter.tsx:13:32
+false	midday-ai/midday/apps/dashboard/src/components/date-range-filter.tsx:13:32	date-presets already names what it holds
 -	midday-ai/midday/apps/dashboard/src/components/document-details.tsx:12:28
 -	midday-ai/midday/apps/dashboard/src/components/filter-list.tsx:5:35
 -	midday-ai/midday/apps/dashboard/src/components/format-amount.tsx:5:30
@@ -1991,7 +1991,7 @@
 -	midday-ai/midday/apps/dashboard/src/hooks/use-metrics-filter.ts:11:8
 -	midday-ai/midday/apps/dashboard/src/hooks/use-oauth-sign-in.ts:8:24
 -	midday-ai/midday/apps/dashboard/src/hooks/use-sticky-columns.ts:5:32
--	midday-ai/midday/apps/dashboard/src/hooks/use-table-settings.ts:16:8
+real	midday-ai/midday/apps/dashboard/src/hooks/use-table-settings.ts:16:8	table settings are split over three utils files, away from the tables
 -	midday-ai/midday/apps/dashboard/src/hooks/use-transaction-filter-params-with-persistence.ts:8:8
 -	midday-ai/midday/apps/dashboard/src/store/chat.ts:6:32
 -	midday-ai/midday/apps/dashboard/src/store/metrics-filter.ts:4:35
@@ -2031,7 +2031,7 @@
 -	midday-ai/midday/apps/dashboard/src/utils/transaction-filters.ts:1:1
 -	midday-ai/midday/apps/dashboard/src/utils/upload.ts:1:1
 -	midday-ai/midday/apps/worker/src/index.ts:18:37
--	midday-ai/midday/apps/worker/src/processors/accounting/base.ts:15:8
+real	midday-ai/midday/apps/worker/src/processors/accounting/base.ts:15:8	accounting credentials code sits apart from the accounting processors that use it
 -	midday-ai/midday/apps/worker/src/processors/accounting/base.ts:16:23
 -	midday-ai/midday/apps/worker/src/processors/base.ts:11:8
 -	midday-ai/midday/apps/worker/src/processors/base.ts:12:37
@@ -2051,7 +2051,7 @@
 -	midday-ai/midday/apps/worker/src/processors/documents/process-document.ts:12:41
 -	midday-ai/midday/apps/worker/src/processors/documents/process-document.ts:16:8
 -	midday-ai/midday/apps/worker/src/processors/documents/process-document.ts:20:8
--	midday-ai/midday/apps/worker/src/processors/documents/process-document.ts:21:39
+false	midday-ai/midday/apps/worker/src/processors/documents/process-document.ts:21:39	timeout already names what it holds
 -	midday-ai/midday/apps/worker/src/processors/inbox/batch-process-matching.ts:7:23
 -	midday-ai/midday/apps/worker/src/processors/inbox/batch-process-matching.ts:8:31
 -	midday-ai/midday/apps/worker/src/processors/inbox/batch-process-matching.ts:9:45
@@ -2095,7 +2095,7 @@
 -	midday-ai/midday/apps/worker/src/processors/transactions/enrich-transaction.ts:18:30
 -	midday-ai/midday/apps/worker/src/processors/transactions/export-team-data.ts:23:23
 -	midday-ai/midday/apps/worker/src/processors/transactions/export-team-data.ts:24:39
--	midday-ai/midday/apps/worker/src/processors/transactions/export.ts:17:23
+false	midday-ai/midday/apps/worker/src/processors/transactions/export.ts:17:23	db already names what it holds
 -	midday-ai/midday/apps/worker/src/processors/transactions/export.ts:18:39
 -	midday-ai/midday/apps/worker/src/processors/transactions/import-transactions.ts:10:23
 -	midday-ai/midday/apps/worker/src/processors/transactions/import-transactions.ts:11:30
@@ -2113,14 +2113,14 @@
 -	midday-ai/midday/apps/worker/src/schedulers/inbox.config.ts:5:45
 -	midday-ai/midday/apps/worker/src/utils/accounting-auth.ts:1:1
 -	midday-ai/midday/apps/worker/src/utils/base-currency.ts:1:1
--	midday-ai/midday/apps/worker/src/utils/db-retry.ts:1:1
+false	midday-ai/midday/apps/worker/src/utils/db-retry.ts:1:1	generic retry helper whose file name already says its job
 -	midday-ai/midday/apps/worker/src/utils/db.ts:1:1
 -	midday-ai/midday/apps/worker/src/utils/detect-file-type.ts:1:1
 -	midday-ai/midday/apps/worker/src/utils/document-update.ts:1:1
 -	midday-ai/midday/apps/worker/src/utils/enqueue.ts:1:1
 -	midday-ai/midday/apps/worker/src/utils/enrichment-helpers.ts:1:1
 -	midday-ai/midday/apps/worker/src/utils/enrichment-schema.ts:1:1
--	midday-ai/midday/apps/worker/src/utils/env.ts:1:1
+real	midday-ai/midday/apps/worker/src/utils/env.ts:1:1	environment checks belong with the worker's config.ts
 -	midday-ai/midday/apps/worker/src/utils/error-classification.ts:1:1
 -	midday-ai/midday/apps/worker/src/utils/error-details.ts:1:1
 -	midday-ai/midday/apps/worker/src/utils/generate-cron-tag.ts:1:1
@@ -2146,7 +2146,7 @@
 -	midday-ai/midday/packages/banking/src/institutions.ts:7:46
 -	midday-ai/midday/packages/banking/src/providers/enablebanking/enablebanking-api.ts:10:36
 -	midday-ai/midday/packages/banking/src/providers/enablebanking/enablebanking-api.ts:23:38
--	midday-ai/midday/packages/banking/src/providers/enablebanking/enablebanking-api.ts:8:56
+false	midday-ai/midday/packages/banking/src/providers/enablebanking/enablebanking-api.ts:8:56	error file is already inside the banking package
 -	midday-ai/midday/packages/banking/src/providers/enablebanking/enablebanking-api.ts:9:24
 -	midday-ai/midday/packages/banking/src/providers/enablebanking/transform.ts:10:33
 -	midday-ai/midday/packages/banking/src/providers/enablebanking/transform.ts:11:28
@@ -2175,7 +2175,7 @@
 -	midday-ai/midday/packages/banking/src/providers/plaid/plaid-provider.ts:11:25
 -	midday-ai/midday/packages/banking/src/providers/plaid/transform.ts:8:25
 -	midday-ai/midday/packages/banking/src/providers/plaid/transform.ts:9:28
--	midday-ai/midday/packages/banking/src/providers/plaid/types.ts:7:34
+false	midday-ai/midday/packages/banking/src/providers/plaid/types.ts:7:34	account already names what it holds, inside the banking package
 -	midday-ai/midday/packages/banking/src/providers/plaid/utils.ts:1:1
 -	midday-ai/midday/packages/banking/src/providers/teller/teller-api.ts:22:25
 -	midday-ai/midday/packages/banking/src/providers/teller/teller-api.ts:7:31
@@ -2196,7 +2196,7 @@
 -	midday-ai/midday/packages/banking/src/utils/logger.ts:1:1
 -	midday-ai/midday/packages/banking/src/utils/logo.ts:1:1
 -	midday-ai/midday/packages/banking/src/utils/paginate.ts:1:1
--	midday-ai/midday/packages/banking/src/utils/rates.ts:1:1
+false	midday-ai/midday/packages/banking/src/utils/rates.ts:1:1	currency rates under a clear name, inside the banking package
 -	midday-ai/midday/packages/banking/src/utils/retry.ts:1:1
 -	midday-ai/midday/packages/banking/src/utils/storage.ts:1:1
 -	midday-ai/midday/packages/categories/src/index.ts:50:8
@@ -2216,7 +2216,7 @@
 -	midday-ai/midday/packages/cli/src/commands/search/index.ts:7:29
 -	midday-ai/midday/packages/cli/src/commands/tags/index.ts:8:29
 -	midday-ai/midday/packages/cli/src/commands/team/index.ts:7:29
--	midday-ai/midday/packages/cli/src/commands/tracker/index.ts:8:29
+false	midday-ai/midday/packages/cli/src/commands/tracker/index.ts:8:29	errors file names its job in a two-file folder
 -	midday-ai/midday/packages/cli/src/commands/transactions/index.ts:8:29
 -	midday-ai/midday/packages/cli/src/index.ts:18:23
 -	midday-ai/midday/packages/cli/src/index.ts:19:29
@@ -2366,7 +2366,7 @@
 -	midday-ai/midday/packages/ui/src/components/command.tsx:6:20
 -	midday-ai/midday/packages/ui/src/components/context-menu.tsx:6:20
 -	midday-ai/midday/packages/ui/src/components/date-range-picker.tsx:5:20
--	midday-ai/midday/packages/ui/src/components/dialog.tsx:6:20
+false	midday-ai/midday/packages/ui/src/components/dialog.tsx:6:20	imports only the cn helper; the folder holds two small files
 -	midday-ai/midday/packages/ui/src/components/drawer.tsx:5:20
 -	midday-ai/midday/packages/ui/src/components/dropdown-menu.tsx:6:20
 -	midday-ai/midday/packages/ui/src/components/editor/extentions/bubble-menu/link-item.tsx:13:39
@@ -2391,14 +2391,14 @@
 -	midday-ai/midday/packages/ui/src/components/sheet.tsx:6:20
 -	midday-ai/midday/packages/ui/src/components/skeleton.tsx:2:20
 -	midday-ai/midday/packages/ui/src/components/slider.tsx:5:20
--	midday-ai/midday/packages/ui/src/components/spinner.tsx:2:20
+false	midday-ai/midday/packages/ui/src/components/spinner.tsx:2:20	the file is named cn and holds only that helper
 -	midday-ai/midday/packages/ui/src/components/submit-button-morph.tsx:1:20
 -	midday-ai/midday/packages/ui/src/components/submit-button.tsx:1:20
 -	midday-ai/midday/packages/ui/src/components/switch.tsx:5:20
 -	midday-ai/midday/packages/ui/src/components/table.tsx:2:20
 -	midday-ai/midday/packages/ui/src/components/tabs.tsx:5:20
 -	midday-ai/midday/packages/ui/src/components/text-morph.tsx:9:20
--	midday-ai/midday/packages/ui/src/components/text-shimmer.tsx:4:20
+false	midday-ai/midday/packages/ui/src/components/text-shimmer.tsx:4:20	imports only the cn helper; the folder holds two small files
 -	midday-ai/midday/packages/ui/src/components/textarea.tsx:2:20
 -	midday-ai/midday/packages/ui/src/components/toast.tsx:5:20
 -	midday-ai/midday/packages/ui/src/components/tooltip.tsx:5:20
@@ -2425,7 +2425,7 @@
 -	midday-ai/midday/packages/workbench/src/ui/components/shared/bulk-bottom-bar.tsx:7:20
 -	midday-ai/midday/packages/workbench/src/ui/components/shared/empty-state.tsx:1:1
 -	midday-ai/midday/packages/workbench/src/ui/components/shared/empty-state.tsx:2:20
--	midday-ai/midday/packages/workbench/src/ui/components/shared/json-viewer.tsx:1:1
+false	midday-ai/midday/packages/workbench/src/ui/components/shared/json-viewer.tsx:1:1	generic widget with a clear name among the other components
 -	midday-ai/midday/packages/workbench/src/ui/components/shared/json-viewer.tsx:3:20
 -	midday-ai/midday/packages/workbench/src/ui/components/shared/portal.tsx:1:1
 -	midday-ai/midday/packages/workbench/src/ui/components/shared/relative-time.tsx:1:1
@@ -2467,7 +2467,7 @@
 -	midday-ai/midday/packages/workbench/src/ui/pages/job.tsx:32:56
 -	midday-ai/midday/packages/workbench/src/ui/pages/metrics.tsx:28:36
 -	midday-ai/midday/packages/workbench/src/ui/pages/overview.tsx:2:28
--	midday-ai/midday/packages/workbench/src/ui/pages/overview.tsx:4:20
+real	midday-ai/midday/packages/workbench/src/ui/pages/overview.tsx:4:20	utils.ts mixes class names, time formats and text cutting
 -	midday-ai/midday/packages/workbench/src/ui/pages/queue.tsx:10:41
 -	midday-ai/midday/packages/workbench/src/ui/pages/queue.tsx:11:29
 -	midday-ai/midday/packages/workbench/src/ui/pages/queue.tsx:27:26
@@ -2486,7 +2486,7 @@
 -	midday-ai/midday/packages/workbench/src/ui/pages/schedulers.tsx:5:41
 -	midday-ai/midday/packages/workbench/src/ui/pages/test.tsx:12:20
 -	openauthjs/openauth/packages/openauth/src/issuer.ts:200:53
--	openauthjs/openauth/packages/openauth/src/provider/arctic.ts:5:32
+real	openauthjs/openauth/packages/openauth/src/provider/arctic.ts:5:32	util.ts mixes URLs, domain matching, a type and lazy loading
 -	openauthjs/openauth/packages/openauth/src/provider/oauth2.ts:28:32
 -	openauthjs/openauth/packages/openauth/src/provider/oidc.ts:26:38
 -	openauthjs/openauth/packages/openauth/src/provider/password.ts:608:32

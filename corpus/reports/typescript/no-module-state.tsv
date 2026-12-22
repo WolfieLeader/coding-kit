@@ -19,7 +19,7 @@
 -	anomalyco/browse/cli/src/execute/demonstration.ts:46:7
 -	anomalyco/browse/cli/src/execute/demonstration.ts:47:5
 -	anomalyco/browse/cli/src/execute/guards.ts:19:7
--	anomalyco/browse/cli/src/execute/guards.ts:5:7
+false	anomalyco/browse/cli/src/execute/guards.ts:5:7	WeakSet marks pages already patched, and only a shared one can
 -	anomalyco/browse/cli/src/execute/guards.ts:6:7
 -	anomalyco/browse/cli/src/execute/guards.ts:7:7
 -	anomalyco/browse/cli/src/execute/human-input.ts:23:5
@@ -36,7 +36,7 @@
 -	anomalyco/browse/cli/src/snapshot/aria-snapshot.ts:155:7
 -	anomalyco/browse/cli/src/snapshot/browser-capture.ts:1057:14
 -	anomalyco/browse/cli/src/snapshot/ref-selector.ts:77:7
--	anomalyco/browse/cli/src/snapshot/ref-selector.ts:78:7
+false	anomalyco/browse/cli/src/snapshot/ref-selector.ts:78:7	WeakSet marks contexts already registered, and only a shared one can
 -	anomalyco/browse/cli/src/snapshot/ref-selector.ts:79:5
 -	anomalyco/browse/cli/test/frozen-browser.ts:13:5
 -	anomalyco/browse/cli/test/guarded-agents-browser.ts:32:5
@@ -78,7 +78,7 @@
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:1503:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:1516:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:1530:5
--	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:1543:5
+false	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:1543:5	vendored Playwright file; the binding holds a class
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:1566:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:1576:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:1589:5
@@ -98,7 +98,7 @@
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:2854:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:2873:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:2991:5
--	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:3018:5
+false	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:3018:5	vendored Playwright file; a fixed object that nothing reassigns
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:3028:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:3035:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:3062:5
@@ -129,8 +129,8 @@
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:4168:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:4181:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:41:5
--	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:4259:5
--	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:4260:5
+false	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:4259:5	vendored Playwright file running inside one page
+false	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:4260:5	vendored Playwright file running inside one page
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:4261:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:4262:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:4263:5
@@ -158,7 +158,7 @@
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:5755:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:5770:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:5779:5
--	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:5801:5
+false	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:5801:5	vendored Playwright file; a fixed object that nothing reassigns
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:5808:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:5816:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:5823:5
@@ -213,7 +213,7 @@
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6471:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6474:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6475:5
--	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6582:5
+false	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6582:5	vendored Playwright file; a fixed lookup table
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6805:5
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6829:27
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6880:5
@@ -321,7 +321,7 @@
 -	anomalyco/browse/test/isolated/agent-relay-code-exchange.ts:116:1
 -	anomalyco/browse/test/isolated/agent-relay-code-exchange.ts:117:2
 -	anomalyco/browse/test/isolated/agent-relay-code-exchange.ts:208:5
--	anomalyco/browse/test/isolated/agent-relay-code-exchange.ts:30:2
+false	anomalyco/browse/test/isolated/agent-relay-code-exchange.ts:30:2	test sets a build constant in a process of its own
 -	anomalyco/browse/test/isolated/agent-relay-code-spray.ts:50:1
 -	anomalyco/browse/test/isolated/agent-relay-code-spray.ts:58:2
 -	anomalyco/browse/test/isolated/agent-relay-code-spray.ts:9:2
@@ -453,7 +453,7 @@
 -	anomalyco/nightmail/api/scripts/e2e.ts:192:7
 -	anomalyco/nightmail/api/scripts/e2e.ts:194:35
 -	anomalyco/nightmail/api/scripts/e2e.ts:194:5
--	anomalyco/nightmail/api/scripts/nightly-report.ts:188:19
+false	anomalyco/nightmail/api/scripts/nightly-report.ts:188:19	`window` is a local report object here, not the global
 -	anomalyco/nightmail/api/scripts/nightly-report.ts:198:19
 -	anomalyco/nightmail/api/scripts/nightly-report.ts:199:28
 -	anomalyco/nightmail/api/scripts/nightly-report.ts:201:21
@@ -472,10 +472,10 @@
 -	anomalyco/nightmail/api/scripts/render-staff-mail.ts:20:7
 -	anomalyco/nightmail/api/scripts/replay-feedback-quarantine.ts:23:7
 -	anomalyco/nightmail/api/scripts/roundtrips-fixture.mjs:17:1
--	anomalyco/nightmail/api/scripts/roundtrips-fixture.mjs:24:7
+false	anomalyco/nightmail/api/scripts/roundtrips-fixture.mjs:24:7	benchmark script opens one database client for its run
 -	anomalyco/nightmail/api/scripts/roundtrips-hono.mjs:5:57
 -	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1021:7
--	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:109:61
+false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:109:61	fixture script's empty list, never changed
 -	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:192:64
 -	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:192:7
 -	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:193:41
@@ -542,9 +542,9 @@
 -	anomalyco/nightmail/api/src/core/isolate-memory.ts:121:7
 -	anomalyco/nightmail/api/src/core/isolate-memory.ts:122:7
 -	anomalyco/nightmail/api/src/core/isolate-memory.ts:123:7
--	anomalyco/nightmail/api/src/core/isolate-memory.ts:131:7
+false	anomalyco/nightmail/api/src/core/isolate-memory.ts:131:7	registry for one memory budget per isolate, so it must be shared
 -	anomalyco/nightmail/api/src/core/isolate-memory.ts:546:7
--	anomalyco/nightmail/api/src/core/jobs.ts:113:5
+false	anomalyco/nightmail/api/src/core/jobs.ts:113:5	counts slots reserved across overlapping drains, so it must be shared
 -	anomalyco/nightmail/api/src/core/jobs.ts:114:5
 -	anomalyco/nightmail/api/src/core/read-bounds.ts:392:14
 -	anomalyco/nightmail/api/src/core/ses.ts:13:7
@@ -591,7 +591,7 @@
 -	anomalyco/nightmail/api/src/protocol/mx-keys.ts:60:7
 -	anomalyco/nightmail/api/src/protocol/mx.ts:559:5
 -	anomalyco/nightmail/api/src/rituals/engine.ts:75:7
--	anomalyco/nightmail/api/src/rituals/pipeline.ts:221:7
+false	anomalyco/nightmail/api/src/rituals/pipeline.ts:221:7	deliberate answer cache, keyed by workspace, capped and expiring
 -	anomalyco/nightmail/api/src/rituals/retry.ts:60:7
 -	anomalyco/nightmail/api/src/screening/calls.ts:30:7
 -	anomalyco/nightmail/api/src/screening/classifier.ts:370:5
@@ -603,7 +603,7 @@
 -	anomalyco/nightmail/api/src/sending/dispatcher-do.ts:17:5
 -	anomalyco/nightmail/api/src/sending/dispatcher.ts:628:7
 -	anomalyco/nightmail/api/src/sending/mime.ts:474:7
--	anomalyco/nightmail/api/src/sending/mime.ts:475:5
+false	anomalyco/nightmail/api/src/sending/mime.ts:475:5	numbers the storage scopes of a cache meant to be shared
 -	anomalyco/nightmail/api/src/sending/mime.ts:484:7
 -	anomalyco/nightmail/api/src/sending/mime.ts:487:5
 -	anomalyco/nightmail/api/src/sending/preview-images.ts:50:7
@@ -736,7 +736,7 @@
 -	anomalyco/nightmail/api/tear/verify-plants.ts:26:5
 -	anomalyco/nightmail/api/tear/verify-plants.ts:40:7
 -	anomalyco/nightmail/app/link-card.ts:248:5
--	anomalyco/nightmail/app/link-card.ts:279:7
+false	anomalyco/nightmail/app/link-card.ts:279:7	build step keeps the cards it has already drawn
 -	anomalyco/nightmail/app/painted-boot.js:65:5
 -	anomalyco/nightmail/app/public-beacon.js:1:24
 -	anomalyco/nightmail/app/public-beacon.js:1:775
@@ -862,7 +862,7 @@
 -	anomalyco/nightmail/app/src/lib/ui-notes-mode.ts:12:5
 -	anomalyco/nightmail/infra/pulumi/index.ts:102:7
 -	anomalyco/nightmail/infra/pulumi/index.ts:119:7
--	anomalyco/nightmail/infra/pulumi/index.ts:144:7
+false	anomalyco/nightmail/infra/pulumi/index.ts:144:7	infrastructure program declares its resources at the top and runs once
 -	anomalyco/nightmail/infra/pulumi/index.ts:145:7
 -	anomalyco/nightmail/infra/pulumi/index.ts:146:7
 -	anomalyco/nightmail/infra/pulumi/index.ts:150:7
@@ -891,7 +891,7 @@
 -	anomalyco/nightmail/mx-infra/verify_records.ts:148:7
 -	anomalyco/nightmail/mx-infra/verify_records.ts:14:7
 -	anomalyco/nightmail/support/src/agent/docs.ts:97:5
--	anomalyco/nightmail/support/src/conversation/state.ts:411:14
+real	anomalyco/nightmail/support/src/conversation/state.ts:411:14	fixed tool lookup exported as a writable Map; ReadonlyMap would protect it
 -	anomalyco/nightmail/support/src/tokens.ts:10:7
 -	anomalyco/nightmail/support/src/worker.ts:26:7
 -	anomalyco/nightmail/support/test/fakes.ts:1041:14
@@ -1020,7 +1020,7 @@
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:3:61660
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:3:61761
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:3:61838
--	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:3:61921
+false	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:3:61921	generated bundle marked do not edit; a fixed set of names
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:3:61966
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:3:65827
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:3:66604
@@ -1042,7 +1042,7 @@
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:3:89
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:3:9654
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:4:3004
--	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:4:4163
+false	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:4:4163	generated bundle marked do not edit; the binding is an alias
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:4:5004
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat/core.ts:158:14
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat/core.ts:159:14
@@ -1207,9 +1207,9 @@
 -	anomalyco/opencode/packages/core/models/location-lifecycle.detailed.tear.ts:74:7
 -	anomalyco/opencode/packages/core/models/location-lifecycle.simple.tear.ts:73:7
 -	anomalyco/opencode/packages/core/models/plugin-config.detailed.tear.ts:118:7
--	anomalyco/opencode/packages/core/models/plugin-config.simple.tear.ts:75:7
+false	anomalyco/opencode/packages/core/models/plugin-config.simple.tear.ts:75:7	test model keeps state per host object in a WeakMap
 -	anomalyco/opencode/packages/core/models/session-history.detailed.tear.ts:48:7
--	anomalyco/opencode/packages/core/models/session-history.detailed.tear.ts:49:7
+false	anomalyco/opencode/packages/core/models/session-history.detailed.tear.ts:49:7	test model keeps state per app object in a WeakMap
 -	anomalyco/opencode/packages/core/perf/location.ts:89:5
 -	anomalyco/opencode/packages/core/perf/snapshot.ts:36:5
 -	anomalyco/opencode/packages/core/script/snapshot-parity-compare.ts:3:5
@@ -1219,7 +1219,7 @@
 -	anomalyco/opencode/packages/core/src/codemode/agents.ts:493:7
 -	anomalyco/opencode/packages/core/src/codemode/agents.ts:65:7
 -	anomalyco/opencode/packages/core/src/codemode/agents.ts:66:7
--	anomalyco/opencode/packages/core/src/codemode/bun.ts:38:7
+false	anomalyco/opencode/packages/core/src/codemode/bun.ts:38:7	WeakMap ties a file to its function object, not to a request
 -	anomalyco/opencode/packages/core/src/codemode/job.ts:116:7
 -	anomalyco/opencode/packages/core/src/codemode/repl.ts:35:5
 -	anomalyco/opencode/packages/core/src/codemode/tool.ts:1249:7
@@ -1373,15 +1373,15 @@
 -	anomalyco/opencode/packages/desktop/plugins/browser/tabs.js:23:5
 -	anomalyco/opencode/packages/desktop/plugins/browser/tabs.js:28:5
 -	anomalyco/opencode/packages/desktop/plugins/browser/tabs.js:33:5
--	anomalyco/opencode/packages/desktop/plugins/browser/tabs.js:8:5
+false	anomalyco/opencode/packages/desktop/plugins/browser/tabs.js:8:5	lazy require cache in a one-user desktop plugin
 -	anomalyco/opencode/packages/desktop/plugins/btw/controller.js:8:5
 -	anomalyco/opencode/packages/desktop/plugins/btw/init.js:9:5
 -	anomalyco/opencode/packages/desktop/plugins/btw/machine.js:5:7
 -	anomalyco/opencode/packages/desktop/plugins/btw/panel.js:8:7
 -	anomalyco/opencode/packages/desktop/plugins/btw/panel.js:93:7
 -	anomalyco/opencode/packages/desktop/plugins/context/analyze.js:29:5
--	anomalyco/opencode/packages/desktop/plugins/context/analyze.js:30:5
--	anomalyco/opencode/packages/desktop/plugins/context/analyze.js:31:5
+false	anomalyco/opencode/packages/desktop/plugins/context/analyze.js:30:5	desktop plugin remembers one user's active session
+false	anomalyco/opencode/packages/desktop/plugins/context/analyze.js:31:5	desktop plugin counts one user's snapshots
 -	anomalyco/opencode/packages/desktop/plugins/context/analyze.js:33:7
 -	anomalyco/opencode/packages/desktop/plugins/context/analyze.js:34:7
 -	anomalyco/opencode/packages/desktop/plugins/context/analyze.js:596:5
@@ -1394,7 +1394,7 @@
 -	anomalyco/opencode/packages/desktop/plugins/context/tab.js:37:5
 -	anomalyco/opencode/packages/desktop/plugins/context/tab.js:42:5
 -	anomalyco/opencode/packages/desktop/plugins/debug/actions.js:7:7
--	anomalyco/opencode/packages/desktop/plugins/debug/bar.js:12:7
+false	anomalyco/opencode/packages/desktop/plugins/debug/bar.js:12:7	empty object is the module's export, filled while loading
 -	anomalyco/opencode/packages/desktop/plugins/debug/bar.js:7:5
 -	anomalyco/opencode/packages/desktop/plugins/debug/console.js:8:7
 -	anomalyco/opencode/packages/desktop/plugins/debug/init.js:14:5
@@ -1448,7 +1448,7 @@
 -	anomalyco/opencode/packages/desktop/plugins/review/kinds.js:5:7
 -	anomalyco/opencode/packages/desktop/plugins/review/panel.js:10:7
 -	anomalyco/opencode/packages/desktop/plugins/sources/init.js:9:5
--	anomalyco/opencode/packages/desktop/plugins/sources/panel.js:8:7
+false	anomalyco/opencode/packages/desktop/plugins/sources/panel.js:8:7	empty object is the module's export, filled with functions while loading
 -	anomalyco/opencode/packages/desktop/plugins/sources/turn.js:4:7
 -	anomalyco/opencode/packages/desktop/plugins/ssh/command.js:7:7
 -	anomalyco/opencode/packages/desktop/plugins/ssh/cover.js:9:7
@@ -1501,7 +1501,7 @@
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/arch-check.mjs:334:5
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/arch-check.mjs:480:7
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/arch-check.mjs:481:20
--	anomalyco/opencode/packages/desktop/scripts/guardrails/arch-check.mjs:481:37
+false	anomalyco/opencode/packages/desktop/scripts/guardrails/arch-check.mjs:481:37	repository check script that runs once
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/arch-check.mjs:481:5
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/arch-check.mjs:481:57
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/arch-check.mjs:501:24
@@ -1529,7 +1529,7 @@
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/private-strings.mjs:170:5
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/private-strings.mjs:171:5
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/run.mjs:314:7
--	anomalyco/opencode/packages/desktop/scripts/guardrails/run.mjs:315:7
+false	anomalyco/opencode/packages/desktop/scripts/guardrails/run.mjs:315:7	check runner collects its failures and exits
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/run.mjs:316:7
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/run.mjs:317:5
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/run.mjs:318:5
@@ -1545,7 +1545,7 @@
 -	anomalyco/opencode/packages/desktop/scripts/web-clock.ts:23:7
 -	anomalyco/opencode/packages/desktop/scripts/web-clock.ts:32:7
 -	anomalyco/opencode/packages/desktop/scripts/web-clock.ts:33:5
--	anomalyco/opencode/packages/desktop/scripts/web-i18n.mjs:100:5
+false	anomalyco/opencode/packages/desktop/scripts/web-i18n.mjs:100:5	byte counter in a build script that runs once
 -	anomalyco/opencode/packages/desktop/scripts/web-i18n.mjs:39:7
 -	anomalyco/opencode/packages/desktop/scripts/web-i18n.mjs:46:7
 -	anomalyco/opencode/packages/desktop/scripts/web-i18n.mjs:47:7
@@ -1556,7 +1556,7 @@
 -	anomalyco/opencode/packages/desktop/scripts/web-page.mjs:159:7
 -	anomalyco/opencode/packages/desktop/scripts/web-page.mjs:160:5
 -	anomalyco/opencode/packages/desktop/scripts/web-page.mjs:261:7
--	anomalyco/opencode/packages/desktop/scripts/web-warm.mjs:25:5
+false	anomalyco/opencode/packages/desktop/scripts/web-warm.mjs:25:5	read position in a build script that runs once
 -	anomalyco/opencode/packages/desktop/scripts/web-warm.mjs:36:7
 -	anomalyco/opencode/packages/httpapi-codegen/src/index.ts:1721:7
 -	anomalyco/opencode/packages/latex/src/symbols.ts:236:14
@@ -1568,7 +1568,7 @@
 -	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:30:7
 -	anomalyco/opencode/packages/plugin/src/runtime.ts:6:5
 -	anomalyco/opencode/packages/plugin/src/source.bun.ts:10:5
--	anomalyco/opencode/packages/plugin/src/source.node.ts:8:5
+false	anomalyco/opencode/packages/plugin/src/source.node.ts:8:5	counter gives each reload a new version, so it must outlive one
 -	anomalyco/opencode/packages/protocol/src/client.ts:109:14
 -	anomalyco/opencode/packages/protocol/src/client.ts:116:14
 -	anomalyco/opencode/packages/protocol/src/client.ts:80:14
@@ -1599,7 +1599,7 @@
 -	anomalyco/opencode/packages/tui/src/component/usage.tsx:244:7
 -	anomalyco/opencode/packages/tui/src/mini/mono.ts:64:7
 -	anomalyco/opencode/packages/tui/src/mini/theme.ts:77:7
--	anomalyco/opencode/packages/tui/src/routes/session/form.tsx:59:7
+false	anomalyco/opencode/packages/tui/src/routes/session/form.tsx:59:7	terminal app keeps one user's drafts between tab switches
 -	anomalyco/opencode/packages/tui/src/theme/index.ts:17:5
 -	anomalyco/opencode/packages/tui/src/theme/index.ts:18:5
 -	anomalyco/opencode/packages/tui/src/theme/index.ts:19:7
@@ -1632,7 +1632,7 @@
 -	anomalyco/opencode/packages/ui/src/components/popover.lab.tsx:60:14
 -	anomalyco/opencode/packages/ui/src/components/popover.tsx:53:5
 -	anomalyco/opencode/packages/ui/src/components/popover.tsx:55:5
--	anomalyco/opencode/packages/ui/src/components/popover.tsx:57:7
+false	anomalyco/opencode/packages/ui/src/components/popover.tsx:57:7	browser list of open popovers, shared so Escape closes the newest
 -	anomalyco/opencode/packages/ui/src/components/preview-controls.lab.tsx:34:14
 -	anomalyco/opencode/packages/ui/src/components/progress.lab.tsx:58:14
 -	anomalyco/opencode/packages/ui/src/components/provider-icon.lab.tsx:49:14
@@ -1657,7 +1657,7 @@
 -	anomalyco/opencode/packages/ui/src/data-display/avatar/avatar.lab.tsx:36:14
 -	anomalyco/opencode/packages/ui/src/data-display/badge/badge.lab.tsx:40:14
 -	anomalyco/opencode/packages/ui/src/data-display/diff-changes/diff-changes.lab.tsx:50:14
--	anomalyco/opencode/packages/ui/src/data-display/keybind/keybind.lab.tsx:41:14
+false	anomalyco/opencode/packages/ui/src/data-display/keybind/keybind.lab.tsx:41:14	empty story object for a component preview
 -	anomalyco/opencode/packages/ui/src/data-display/project-avatar/animation.ts:117:7
 -	anomalyco/opencode/packages/ui/src/data-display/project-avatar/project-avatar.lab.tsx:64:14
 -	anomalyco/opencode/packages/ui/src/data-display/project-avatar/project-icon-styles.lab.tsx:755:7
@@ -1770,7 +1770,7 @@
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:14285
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:14328
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:14331
--	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:146615
+false	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:146615	vendored minified parser; an object of functions
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:149483
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:150275
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:155797
@@ -1823,7 +1823,7 @@
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:227263
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:227315
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:227417
--	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:227847
+false	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:227847	vendored minified parser with a fixed table of functions
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:227865
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:22951
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:229888
@@ -1834,13 +1834,13 @@
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:30348
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:36597
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:36764
--	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:37102
+false	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:37102	vendored minified parser; a fixed language table
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:38107
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:38753
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:41248
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:41260
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:4146
--	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:41811
+false	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:41811	vendored minified parser with a lookup table
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:4215
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:42184
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:4253
@@ -1883,14 +1883,14 @@
 -	anomalyco/opencode/services/site/script/i18n-slices.ts:33:7
 -	anomalyco/opencode/services/site/script/i18n-slices.ts:34:5
 -	anomalyco/opencode/services/site/script/i18n-slices.ts:46:7
--	anomalyco/opencode/services/site/script/i18n-slices.ts:52:7
+false	anomalyco/opencode/services/site/script/i18n-slices.ts:52:7	module graph built by a script that runs once
 -	anomalyco/opencode/services/site/script/og.ts:218:7
 -	anomalyco/opencode/services/site/src/client/dom.ts:23:5
 -	anomalyco/opencode/services/site/src/client/islands/legal-print.tsx:11:5
 -	anomalyco/opencode/services/site/src/client/islands/legal-print.tsx:12:7
 -	anomalyco/opencode/services/site/src/client/islands/legal-print.tsx:13:5
 -	anomalyco/opencode/services/site/src/client/islands/press-lightbox.tsx:8:5
--	anomalyco/opencode/services/site/src/client/menus.ts:186:7
+false	anomalyco/opencode/services/site/src/client/menus.ts:186:7	browser map of open menus, one page and one visitor
 -	anomalyco/opencode/services/site/src/client/menus.ts:187:5
 -	anomalyco/opencode/services/site/src/client/overlays/markdown.tsx:11:5
 -	anomalyco/opencode/services/site/src/client/overlays/markdown.tsx:12:5
@@ -1901,8 +1901,8 @@
 -	anomalyco/opencode/services/site/src/component/site/arcade/chrome.tsx:38:5
 -	anomalyco/opencode/services/site/src/component/site/arcade/pixel-logo.tsx:10:12
 -	anomalyco/opencode/services/site/src/component/site/arcade/pixel-logo.tsx:8:5
--	anomalyco/opencode/services/site/src/component/site/arcade/sound.ts:40:5
--	anomalyco/opencode/services/site/src/component/site/arcade/sound.ts:41:5
+false	anomalyco/opencode/services/site/src/component/site/arcade/sound.ts:40:5	browser audio context for one page and one visitor
+false	anomalyco/opencode/services/site/src/component/site/arcade/sound.ts:41:5	browser audio node for one page and one visitor
 -	anomalyco/opencode/services/site/src/component/site/arcade/sound.ts:43:5
 -	anomalyco/opencode/services/site/src/component/site/arcade/sound.ts:44:5
 -	anomalyco/opencode/services/site/src/component/site/arcade/sound.ts:45:5
@@ -1919,7 +1919,7 @@
 -	anomalyco/opencode/services/site/src/component/site/history.ts:32:7
 -	anomalyco/opencode/services/site/src/component/site/history.ts:35:7
 -	anomalyco/opencode/services/site/src/component/site/menu-closers.ts:4:7
--	anomalyco/opencode/services/site/src/component/site/menu-open.ts:35:5
+false	anomalyco/opencode/services/site/src/component/site/menu-open.ts:35:5	browser timestamp of one visitor's last menu click
 -	anomalyco/opencode/services/site/src/component/site/menu-watch.ts:28:7
 -	anomalyco/opencode/services/site/src/component/site/menu-watch.ts:29:5
 -	anomalyco/opencode/services/site/src/component/site/menu-watch.ts:30:5
@@ -1981,7 +1981,7 @@
 -	anomalyco/opencode/services/site/src/routes/api/voice/answer.ts:36:7
 -	anomalyco/opencode/services/update/src/index.ts:48:7
 -	documenso/documenso/apps/docs/src/components/ai/page-actions.tsx:10:7
--	documenso/documenso/apps/openpage-api/next.config.ts:3:7
+false	documenso/documenso/apps/openpage-api/next.config.ts:3:7	empty Next.js config object that nothing changes
 -	documenso/documenso/apps/remix/app/components/dialogs/passkey-create-dialog.tsx:40:7
 -	documenso/documenso/apps/remix/app/components/general/billing-plans.tsx:187:7
 -	documenso/documenso/apps/remix/app/components/general/billing-plans.tsx:335:7
@@ -2039,7 +2039,7 @@
 -	documenso/documenso/packages/signing/index.ts:19:5
 -	documenso/documenso/packages/ui/primitives/use-toast.ts:125:7
 -	documenso/documenso/packages/ui/primitives/use-toast.ts:127:5
--	documenso/documenso/packages/ui/primitives/use-toast.ts:23:5
+false	documenso/documenso/packages/ui/primitives/use-toast.ts:23:5	browser counter for toast IDs, and shared so they stay unique
 -	documenso/documenso/packages/ui/primitives/use-toast.ts:54:7
 -	kitlangton/motel/skills/motel-debug/scripts/clear-motel-debug.ts:95:7
 -	kitlangton/motel/src/localServer.ts:25:5
@@ -2108,7 +2108,7 @@
 -	midday-ai/midday/apps/worker/src/utils/db.ts:12:5
 -	midday-ai/midday/packages/app-store/src/slack/initialize.ts:35:5
 -	midday-ai/midday/packages/app-store/src/slack/server/client.ts:10:5
--	midday-ai/midday/packages/banking/src/utils/storage.ts:4:5
+false	midday-ai/midday/packages/banking/src/utils/storage.ts:4:5	one storage client reused with fixed settings and no request data
 -	midday-ai/midday/packages/cache/src/api-key-cache.ts:5:7
 -	midday-ai/midday/packages/cache/src/banking-cache.ts:11:7
 -	midday-ai/midday/packages/cache/src/connectors-cache.ts:3:7
@@ -2145,7 +2145,7 @@
 -	midday-ai/midday/packages/jobs/src/utils/resend.ts:3:14
 -	midday-ai/midday/packages/trpc/src/internal.ts:54:5
 -	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:22:5
--	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:23:5
+false	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:23:5	browser audio buffer for one page and one visitor
 -	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:24:5
 -	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:25:5
 -	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:26:5

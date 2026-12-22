@@ -1,6 +1,6 @@
--	anomalyco/opencode/packages/data/core/drizzle.config.ts:17:7
--	midday-ai/midday/packages/db/src/client.ts:27:34
--	midday-ai/midday/packages/db/src/scripts/eval-similar-transactions.ts:378:13
--	midday-ai/midday/packages/db/src/scripts/matching-eval-db.ts:560:13
--	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:1430:13
--	midday-ai/midday/packages/db/src/worker-client.ts:31:34
+real	anomalyco/opencode/packages/data/core/drizzle.config.ts:17:7	migration tool sends the database password while accepting any certificate
+real	midday-ai/midday/packages/db/src/client.ts:27:34	production database connection accepts any certificate, so its traffic can be intercepted
+real	midday-ai/midday/packages/db/src/scripts/eval-similar-transactions.ts:378:13	script reads real data over a connection that accepts any certificate
+real	midday-ai/midday/packages/db/src/scripts/matching-eval-db.ts:560:13	script reads real data over a connection that accepts any certificate
+real	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:1430:13	script reads real data over a connection that accepts any certificate
+real	midday-ai/midday/packages/db/src/worker-client.ts:31:34	production database connection accepts any certificate, so its traffic can be intercepted

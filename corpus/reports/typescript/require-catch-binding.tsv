@@ -23,7 +23,7 @@
 -	anomalyco/browse/cli/src/execute-realm/file-roots.ts:344:5
 -	anomalyco/browse/cli/src/execute-realm/file-roots.ts:356:5
 -	anomalyco/browse/cli/src/execute-realm/file-roots.ts:605:7
--	anomalyco/browse/cli/src/execute-realm/file-roots.ts:788:7
+false	anomalyco/browse/cli/src/execute-realm/file-roots.ts:788:7	probe on an unknown object; false is the answer
 -	anomalyco/browse/cli/src/execute-realm/file-roots.ts:80:5
 -	anomalyco/browse/cli/src/execute-realm/globals.ts:65:33
 -	anomalyco/browse/cli/src/execute-realm/membrane-policy.ts:103:5
@@ -133,7 +133,7 @@
 -	anomalyco/browse/cli/src/setup/migrate.ts:359:7
 -	anomalyco/browse/cli/src/setup/migrate.ts:373:7
 -	anomalyco/browse/cli/src/setup/migrate.ts:51:5
--	anomalyco/browse/cli/src/setup/migrate.ts:68:5
+real	anomalyco/browse/cli/src/setup/migrate.ts:68:5	unreadable folder looks empty, so migration counts as complete and removes the old root
 -	anomalyco/browse/cli/src/setup/remove-stored-secrets.ts:14:7
 -	anomalyco/browse/cli/src/snapshot/aria-snapshot.ts:285:13
 -	anomalyco/browse/cli/src/snapshot/browser-capture.ts:373:7
@@ -184,10 +184,10 @@
 -	anomalyco/browse/firefox-ext/src/content/input.ts:403:9
 -	anomalyco/browse/firefox-ext/src/content/input.ts:431:11
 -	anomalyco/browse/firefox-ext/src/content/input.ts:564:11
--	anomalyco/browse/firefox-ext/src/content/input.ts:633:9
+real	anomalyco/browse/firefox-ext/src/content/input.ts:633:9	returns ok although the form submit threw; sibling branches return the reason
 -	anomalyco/browse/firefox-ext/src/content/main.ts:121:7
 -	anomalyco/browse/firefox-ext/src/content/main.ts:136:7
--	anomalyco/browse/firefox-ext/src/content/main.ts:145:7
+false	anomalyco/browse/firefox-ext/src/content/main.ts:145:7	instanceof probe; the structural check below decides
 -	anomalyco/browse/firefox-ext/src/network.ts:181:7
 -	anomalyco/browse/firefox-ext/src/network.ts:206:7
 -	anomalyco/browse/firefox-ext/src/relay-client.ts:168:9
@@ -212,10 +212,10 @@
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:4579:12
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:4847:11
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6542:12
--	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6549:12
+false	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6549:12	vendored type check; false is the answer
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6556:12
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6564:12
--	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6571:12
+false	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6571:12	vendored type check; false is the answer
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6578:12
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6787:16
 -	anomalyco/browse/rust/crates/browse-page/js/injected-script.js:6796:7
@@ -283,7 +283,7 @@
 -	anomalyco/browse/stress/lib/installed.ts:250:5
 -	anomalyco/browse/stress/lib/installed.ts:258:61
 -	anomalyco/browse/stress/lib/installed.ts:366:5
--	anomalyco/browse/stress/lib/mcp.ts:46:42
+false	anomalyco/browse/stress/lib/mcp.ts:46:42	stress client skips lines that are not JSON
 -	anomalyco/browse/stress/lib/metrics.ts:104:7
 -	anomalyco/browse/stress/lib/metrics.ts:133:92
 -	anomalyco/browse/stress/lib/metrics.ts:14:5
@@ -320,7 +320,7 @@
 -	anomalyco/nightmail/api/api.acceptance.test.ts:17819:88
 -	anomalyco/nightmail/api/api.acceptance.test.ts:18352:103
 -	anomalyco/nightmail/api/api.acceptance.test.ts:19271:86
--	anomalyco/nightmail/api/api.acceptance.test.ts:19422:159
+false	anomalyco/nightmail/api/api.acceptance.test.ts:19422:159	test skips console lines that are not JSON
 -	anomalyco/nightmail/api/api.acceptance.test.ts:19635:99
 -	anomalyco/nightmail/api/api.acceptance.test.ts:21941:148
 -	anomalyco/nightmail/api/api.acceptance.test.ts:24016:41
@@ -432,7 +432,7 @@
 -	anomalyco/nightmail/api/src/analytics/routes.ts:100:5
 -	anomalyco/nightmail/api/src/analytics/routes.ts:145:38
 -	anomalyco/nightmail/api/src/app.ts:182:57
--	anomalyco/nightmail/api/src/app.ts:369:157
+real	anomalyco/nightmail/api/src/app.ts:369:157	warning is logged without the error, so the wake failure's cause is lost
 -	anomalyco/nightmail/api/src/app.ts:371:172
 -	anomalyco/nightmail/api/src/app.ts:557:7
 -	anomalyco/nightmail/api/src/audience/hygiene/mail-dns.ts:40:5
@@ -471,7 +471,7 @@
 -	anomalyco/nightmail/api/src/core/errors.ts:318:5
 -	anomalyco/nightmail/api/src/core/http.ts:72:5
 -	anomalyco/nightmail/api/src/core/idempotency.ts:238:54
--	anomalyco/nightmail/api/src/core/idempotency.ts:305:56
+false	anomalyco/nightmail/api/src/core/idempotency.ts:305:56	non-JSON response body counts as null
 -	anomalyco/nightmail/api/src/core/isolate-memory.ts:188:21
 -	anomalyco/nightmail/api/src/core/jobs.ts:20:61
 -	anomalyco/nightmail/api/src/core/jobs.ts:441:11
@@ -611,7 +611,7 @@
 -	anomalyco/nightmail/api/src/sending/templates.ts:92:3
 -	anomalyco/nightmail/api/src/ses/byo/connections.ts:206:67
 -	anomalyco/nightmail/api/src/ses/byo/connections.ts:521:9
--	anomalyco/nightmail/api/src/ses/byo/regional.ts:642:91
+real	anomalyco/nightmail/api/src/ses/byo/regional.ts:642:91	JSON, schema and URL failures become one 400 with no cause for debugging
 -	anomalyco/nightmail/api/src/ses/feedback.ts:139:6
 -	anomalyco/nightmail/api/src/ses/feedback.ts:183:5
 -	anomalyco/nightmail/api/src/ses/feedback.ts:200:66
@@ -622,7 +622,7 @@
 -	anomalyco/nightmail/api/src/ses/setup.ts:122:50
 -	anomalyco/nightmail/api/src/ses/setup.ts:241:121
 -	anomalyco/nightmail/api/src/ses/sns-ingress.ts:172:131
--	anomalyco/nightmail/api/src/ses/sns-ingress.ts:174:137
+false	anomalyco/nightmail/api/src/ses/sns-ingress.ts:174:137	no public endpoint configured means nothing to match; comment says so
 -	anomalyco/nightmail/api/src/ses/sns-ingress.ts:214:64
 -	anomalyco/nightmail/api/src/ses/sns-ingress.ts:224:46
 -	anomalyco/nightmail/api/src/ses/sns-ingress.ts:240:69
@@ -697,7 +697,7 @@
 -	anomalyco/nightmail/app/public/theme.js:186:7
 -	anomalyco/nightmail/app/public/theme.js:33:5
 -	anomalyco/nightmail/app/public/theme.js:61:61
--	anomalyco/nightmail/app/public/theme.js:70:90
+false	anomalyco/nightmail/app/public/theme.js:70:90	blocked storage falls back to the system theme
 -	anomalyco/nightmail/app/public/theme.js:83:134
 -	anomalyco/nightmail/app/public/theme.js:85:124
 -	anomalyco/nightmail/app/scripts/cls-fixture.mjs:105:64
@@ -714,7 +714,7 @@
 -	anomalyco/nightmail/app/scripts/cls.mjs:1366:124
 -	anomalyco/nightmail/app/scripts/cls.mjs:1369:183
 -	anomalyco/nightmail/app/scripts/cls.mjs:1370:146
--	anomalyco/nightmail/app/scripts/cls.mjs:1770:5
+false	anomalyco/nightmail/app/scripts/cls.mjs:1770:5	script runs without a painted build; null is expected
 -	anomalyco/nightmail/app/scripts/cls.mjs:940:89
 -	anomalyco/nightmail/app/scripts/design-lint/tsx.ts:12:3
 -	anomalyco/nightmail/app/src/components/AccountSwitcher.tsx:191:105
@@ -741,7 +741,7 @@
 -	anomalyco/nightmail/app/src/data/landing-focus.ts:51:40
 -	anomalyco/nightmail/app/src/data/live.ts:106:124
 -	anomalyco/nightmail/app/src/data/live.ts:111:5
--	anomalyco/nightmail/app/src/data/live.ts:15:105
+false	anomalyco/nightmail/app/src/data/live.ts:15:105	blocked browser storage; null is the answer
 -	anomalyco/nightmail/app/src/data/live.ts:161:5
 -	anomalyco/nightmail/app/src/data/live.ts:169:5
 -	anomalyco/nightmail/app/src/data/live.ts:182:5
@@ -752,7 +752,7 @@
 -	anomalyco/nightmail/app/src/data/onboarding.ts:15:61
 -	anomalyco/nightmail/app/src/data/onboarding.ts:18:133
 -	anomalyco/nightmail/app/src/data/onboarding.ts:29:121
--	anomalyco/nightmail/app/src/data/onboarding.ts:31:139
+false	anomalyco/nightmail/app/src/data/onboarding.ts:31:139	blocked browser storage; comment gives the fallback
 -	anomalyco/nightmail/app/src/data/onboarding.ts:62:182
 -	anomalyco/nightmail/app/src/data/onboarding.ts:65:77
 -	anomalyco/nightmail/app/src/data/support-inbox.ts:133:87
@@ -874,7 +874,7 @@
 -	anomalyco/nightmail/support/src/log.ts:22:5
 -	anomalyco/nightmail/support/src/nightmail.ts:82:82
 -	anomalyco/nightmail/support/src/worker.ts:183:119
--	anomalyco/nightmail/support/src/worker.ts:197:37
+false	anomalyco/nightmail/support/src/worker.ts:197:37	malformed webhook JSON is answered with 400
 -	anomalyco/nightmail/support/src/worker.ts:253:97
 -	anomalyco/nightmail/support/src/worker.ts:59:271
 -	anomalyco/nightmail/support/test/fakes.ts:767:134
@@ -883,7 +883,7 @@
 -	anomalyco/opencode/nix/scripts/normalize-bun-binaries.ts:110:5
 -	anomalyco/opencode/nix/scripts/normalize-bun-binaries.ts:119:5
 -	anomalyco/opencode/packages/ai/script/providers.ts:128:5
--	anomalyco/opencode/packages/ai/script/recording-cost-report.ts:163:9
+false	anomalyco/opencode/packages/ai/script/recording-cost-report.ts:163:9	cost report skips stream lines that are not JSON
 -	anomalyco/opencode/packages/ai/script/recording-cost-report.ts:188:5
 -	anomalyco/opencode/packages/ai/src/protocols/shared.ts:582:7
 -	anomalyco/opencode/packages/ai/src/protocols/utils/partial-json.ts:186:9
@@ -986,7 +986,7 @@
 -	anomalyco/opencode/packages/core/src/reference.ts:65:13
 -	anomalyco/opencode/packages/core/src/repository.ts:72:5
 -	anomalyco/opencode/packages/core/src/session/context-usage.ts:100:5
--	anomalyco/opencode/packages/core/src/session/runner/to-llm-message.ts:41:5
+false	anomalyco/opencode/packages/core/src/session/runner/to-llm-message.ts:41:5	URL that is no local path gives undefined
 -	anomalyco/opencode/packages/core/src/skill/discovery.ts:128:17
 -	anomalyco/opencode/packages/core/src/skill/discovery.ts:41:9
 -	anomalyco/opencode/packages/core/src/tool/runtime.ts:398:5
@@ -995,11 +995,11 @@
 -	anomalyco/opencode/packages/core/test/mcp/pool.test.ts:214:17
 -	anomalyco/opencode/packages/core/test/mcp/stdio.test.ts:199:11
 -	anomalyco/opencode/packages/core/test/preload.ts:39:7
--	anomalyco/opencode/packages/data/app/src/share/design.ts:112:7
+false	anomalyco/opencode/packages/data/app/src/share/design.ts:112:7	unreadable saved options count as none
 -	anomalyco/opencode/packages/data/app/src/share/share.tsx:1230:7
 -	anomalyco/opencode/packages/data/app/src/share/share.tsx:520:7
 -	anomalyco/opencode/packages/desktop/apps/browser-engine/src/extensions/shim.js:127:9
--	anomalyco/opencode/packages/desktop/apps/browser-engine/src/extensions/shim.js:143:9
+real	anomalyco/opencode/packages/desktop/apps/browser-engine/src/extensions/shim.js:143:9	a child-frame security patch that fails to install goes unnoticed
 -	anomalyco/opencode/packages/desktop/apps/browser-engine/src/extensions/shim.js:154:11
 -	anomalyco/opencode/packages/desktop/apps/browser-engine/src/extensions/shim.js:160:11
 -	anomalyco/opencode/packages/desktop/apps/browser-engine/src/extensions/shim.js:166:11
@@ -1029,7 +1029,7 @@
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:163:59
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:166:98
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:169:47
--	anomalyco/opencode/packages/desktop/apps/web/boot.js:175:5
+false	anomalyco/opencode/packages/desktop/apps/web/boot.js:175:5	unreadable stored value falls back to the default
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:182:112
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:239:7
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:342:39
@@ -1046,7 +1046,7 @@
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:796:5
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:826:81
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:914:7
--	anomalyco/opencode/packages/desktop/apps/web/boot.js:97:5
+false	anomalyco/opencode/packages/desktop/apps/web/boot.js:97:5	token that is not base64 is used as given; that is the answer
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:999:59
 -	anomalyco/opencode/packages/desktop/apps/web/sw.js:186:7
 -	anomalyco/opencode/packages/desktop/apps/web/sw.js:241:5
@@ -1074,7 +1074,7 @@
 -	anomalyco/opencode/packages/desktop/perf/helpers/update-timing.ts:204:5
 -	anomalyco/opencode/packages/desktop/perf/helpers/update-timing.ts:346:7
 -	anomalyco/opencode/packages/desktop/perf/helpers/variant.ts:398:7
--	anomalyco/opencode/packages/desktop/perf/helpers/variant.ts:430:7
+false	anomalyco/opencode/packages/desktop/perf/helpers/variant.ts:430:7	missing folder keeps the resolved path; comment says so
 -	anomalyco/opencode/packages/desktop/perf/helpers/variant.ts:478:7
 -	anomalyco/opencode/packages/desktop/perf/helpers/variant.ts:484:5
 -	anomalyco/opencode/packages/desktop/perf/helpers/variant.ts:502:7
@@ -1085,7 +1085,7 @@
 -	anomalyco/opencode/packages/desktop/perf/launch-spans.ts:85:7
 -	anomalyco/opencode/packages/desktop/perf/mock-server.ts:174:7
 -	anomalyco/opencode/packages/desktop/perf/mock-server.ts:510:7
--	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1184:5
+false	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1184:5	text that is not JSON gives null, as the return type says
 -	anomalyco/opencode/packages/desktop/perf/pre-release.ts:2244:7
 -	anomalyco/opencode/packages/desktop/perf/pre-release.ts:837:5
 -	anomalyco/opencode/packages/desktop/plugins/browser/dialogs_ext.js:123:22
@@ -1117,7 +1117,7 @@
 -	anomalyco/opencode/packages/desktop/plugins/context/raw_modal.js:181:20
 -	anomalyco/opencode/packages/desktop/plugins/context/raw_modal.js:181:81
 -	anomalyco/opencode/packages/desktop/plugins/details/mcp.js:202:11
--	anomalyco/opencode/packages/desktop/plugins/media/init.js:152:15
+false	anomalyco/opencode/packages/desktop/plugins/media/init.js:152:15	link with malformed JSON is ignored on purpose
 -	anomalyco/opencode/packages/desktop/plugins/pairing/controller.js:102:15
 -	anomalyco/opencode/packages/desktop/plugins/pairing/controller.js:619:23
 -	anomalyco/opencode/packages/desktop/plugins/ssh/app.js:466:11
@@ -1139,7 +1139,7 @@
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/rust-scan.mjs:369:56
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/rust-scan.mjs:417:56
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/rust-scan.mjs:440:144
--	anomalyco/opencode/packages/desktop/scripts/guardrails/rust-scan.mjs:55:5
+false	anomalyco/opencode/packages/desktop/scripts/guardrails/rust-scan.mjs:55:5	missing cached slice returns null, and the caller handles null
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/rust-scan.mjs:70:5
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/tables-check.mjs:463:7
 -	anomalyco/opencode/packages/desktop/scripts/new-plugin.mjs:155:5
@@ -1169,14 +1169,14 @@
 -	anomalyco/opencode/packages/plugin/src/source.bun.ts:33:9
 -	anomalyco/opencode/packages/plugin/src/source.bun.ts:46:11
 -	anomalyco/opencode/packages/plugin/src/source.bun.ts:62:9
--	anomalyco/opencode/packages/plugin/src/source.ts:56:5
+false	anomalyco/opencode/packages/plugin/src/source.ts:56:5	unreadable file is recorded as "missing" on purpose
 -	anomalyco/opencode/packages/sdk/src/internal/environment/promise.ts:154:13
--	anomalyco/opencode/packages/sdk/src/logging.ts:62:7
+false	anomalyco/opencode/packages/sdk/src/logging.ts:62:7	a failing host logger must not break the operation; comment says so
 -	anomalyco/opencode/packages/server/src/cors.ts:31:5
 -	anomalyco/opencode/packages/server/src/handlers/artifact.ts:239:5
 -	anomalyco/opencode/packages/server/src/handlers/artifact.ts:38:7
 -	anomalyco/opencode/packages/server/src/location.ts:91:5
--	anomalyco/opencode/packages/server/src/request-site.ts:31:5
+false	anomalyco/opencode/packages/server/src/request-site.ts:31:5	badly encoded path falls back to the raw path
 -	anomalyco/opencode/packages/server/src/server-info.ts:28:7
 -	anomalyco/opencode/packages/server/src/workerd-machine-link.ts:25:5
 -	anomalyco/opencode/packages/server/src/workerd-machine-link.ts:31:5
@@ -1204,7 +1204,7 @@
 -	anomalyco/opencode/packages/tui/src/mini/tool.ts:1244:5
 -	anomalyco/opencode/packages/tui/src/mini/tool.ts:174:7
 -	anomalyco/opencode/packages/tui/src/prompt/frecency.tsx:19:9
--	anomalyco/opencode/packages/tui/src/prompt/history.tsx:186:5
+false	anomalyco/opencode/packages/tui/src/prompt/history.tsx:186:5	unwritable file falls back to inline bytes; comment says so
 -	anomalyco/opencode/packages/tui/src/prompt/history.tsx:209:5
 -	anomalyco/opencode/packages/tui/src/prompt/history.tsx:248:9
 -	anomalyco/opencode/packages/tui/src/prompt/stash.tsx:32:9
@@ -1234,7 +1234,7 @@
 -	anomalyco/opencode/services/site/public/arcade3d/basis/basis_transcoder.js:9:53274
 -	anomalyco/opencode/services/site/public/arcade3d/draco/draco_decoder.js:21:11655
 -	anomalyco/opencode/services/site/public/arcade3d/draco/draco_decoder.js:21:9778
--	anomalyco/opencode/services/site/public/arcade3d/draco/draco_wasm_wrapper.js:37:219
+false	anomalyco/opencode/services/site/public/arcade3d/draco/draco_wasm_wrapper.js:37:219	vendored minified decoder glue, not hand-edited
 -	anomalyco/opencode/services/site/script/local-mono-fonts.ts:43:7
 -	anomalyco/opencode/services/site/script/local-mono-fonts.ts:75:7
 -	anomalyco/opencode/services/site/src/component/font/typewriter.tsx:339:9
@@ -1255,10 +1255,10 @@
 -	anomalyco/opencode/services/site/src/component/site/transfer.ts:32:5
 -	anomalyco/opencode/services/site/src/component/site/voice/voice-mode.tsx:553:7
 -	anomalyco/opencode/services/site/src/component/video-editor/server.ts:253:5
--	anomalyco/opencode/services/site/src/lib/legal/architect.ts:193:5
+false	anomalyco/opencode/services/site/src/lib/legal/architect.ts:193:5	unreadable saved layout counts as none
 -	anomalyco/opencode/services/site/src/lib/legal/cover-pattern.ts:76:5
 -	anomalyco/opencode/services/update/src/index.ts:579:5
--	documenso/documenso/apps/openpage-api/lib/transform-data.ts:93:12
+real	documenso/documenso/apps/openpage-api/lib/transform-data.ts:93:12	chart silently becomes empty, while the inner catches log their errors
 -	documenso/documenso/apps/remix/app/components/dialogs/account-delete-dialog.tsx:50:14
 -	documenso/documenso/apps/remix/app/components/dialogs/admin-document-delete-dialog.tsx:50:14
 -	documenso/documenso/apps/remix/app/components/dialogs/admin-tag-create-dialog.tsx:72:7
@@ -1274,7 +1274,7 @@
 -	documenso/documenso/apps/remix/app/components/dialogs/organisation-email-update-dialog.tsx:78:7
 -	documenso/documenso/apps/remix/app/components/dialogs/organisation-member-invite-dialog.tsx:146:7
 -	documenso/documenso/apps/remix/app/components/dialogs/organisation-member-update-dialog.tsx:83:7
--	documenso/documenso/apps/remix/app/components/dialogs/public-profile-template-manage-dialog.tsx:121:7
+real	documenso/documenso/apps/remix/app/components/dialogs/public-profile-template-manage-dialog.tsx:121:7	unknown removal error shows a fixed toast and is recorded nowhere
 -	documenso/documenso/apps/remix/app/components/dialogs/public-profile-template-manage-dialog.tsx:154:7
 -	documenso/documenso/apps/remix/app/components/dialogs/team-email-update-dialog.tsx:72:14
 -	documenso/documenso/apps/remix/app/components/dialogs/team-group-create-dialog.tsx:87:7
@@ -1304,10 +1304,10 @@
 -	documenso/documenso/apps/remix/app/components/forms/signup.tsx:202:7
 -	documenso/documenso/apps/remix/app/components/forms/support-ticket-form.tsx:63:14
 -	documenso/documenso/apps/remix/app/components/general/admin-email-blocklist-section.tsx:97:14
--	documenso/documenso/apps/remix/app/components/general/admin-site-banner-section.tsx:79:14
+real	documenso/documenso/apps/remix/app/components/general/admin-site-banner-section.tsx:79:14	unknown update error shows a fixed toast and is recorded nowhere
 -	documenso/documenso/apps/remix/app/components/general/billing-plans.tsx:336:14
 -	documenso/documenso/apps/remix/app/components/general/direct-template/direct-template-signing-auth-page.tsx:20:7
--	documenso/documenso/apps/remix/app/components/general/direct-template/direct-template-signing-form.tsx:165:7
+false	documenso/documenso/apps/remix/app/components/general/direct-template/direct-template-signing-form.tsx:165:7	parent already reports and shows the error; this only resets the button
 -	documenso/documenso/apps/remix/app/components/general/document-signing/access-auth-2fa-form.tsx:143:14
 -	documenso/documenso/apps/remix/app/components/general/document-signing/access-auth-2fa-form.tsx:88:16
 -	documenso/documenso/apps/remix/app/components/general/document-signing/document-signing-auth-account.tsx:61:7
@@ -1322,7 +1322,7 @@
 -	documenso/documenso/apps/remix/app/routes/_authenticated+/admin+/documents.$id.tsx:84:7
 -	documenso/documenso/apps/remix/app/routes/_authenticated+/admin+/users.$id.tsx:110:14
 -	documenso/documenso/apps/remix/app/routes/_authenticated+/t.$teamUrl+/settings.public-profile.tsx:115:7
--	documenso/documenso/apps/remix/app/routes/_unauthenticated+/o.$orgUrl.signin.tsx:115:14
+real	documenso/documenso/apps/remix/app/routes/_unauthenticated+/o.$orgUrl.signin.tsx:115:14	unknown sign-in error shows a fixed toast and is recorded nowhere
 -	documenso/documenso/apps/remix/app/routes/api+/certificate-status.ts:11:5
 -	documenso/documenso/apps/remix/app/routes/api+/health.ts:19:5
 -	documenso/documenso/apps/remix/app/routes/api+/health.ts:36:5
@@ -1335,7 +1335,7 @@
 -	documenso/documenso/packages/api/v1/implementation.ts:340:14
 -	documenso/documenso/packages/api/v1/implementation.ts:477:14
 -	documenso/documenso/packages/api/v1/implementation.ts:590:14
--	documenso/documenso/packages/api/v1/implementation.ts:634:14
+real	documenso/documenso/packages/api/v1/implementation.ts:634:14	every failure, a database outage included, becomes 404 with nothing logged
 -	documenso/documenso/packages/app-tests/e2e/api/trpc/test-unauthorized-analytics-access.spec.ts:521:5
 -	documenso/documenso/packages/app-tests/e2e/api/v1/organisation-rate-limits.spec.ts:258:5
 -	documenso/documenso/packages/app-tests/e2e/api/v2/organisation-rate-limits.spec.ts:281:5
@@ -1358,7 +1358,7 @@
 -	documenso/documenso/packages/lib/client-only/hooks/use-embed-popup-auth.ts:520:7
 -	documenso/documenso/packages/lib/client-only/hooks/use-embed-popup-auth.ts:539:9
 -	documenso/documenso/packages/lib/constants/app.ts:30:5
--	documenso/documenso/packages/lib/errors/app-error.ts:327:7
+false	documenso/documenso/packages/lib/errors/app-error.ts:327:7	value that is no app error gives null, as the return type says
 -	documenso/documenso/packages/lib/jobs/definitions/emails/send-admin-recipient-removed-emails.handler.ts:79:16
 -	documenso/documenso/packages/lib/jobs/definitions/emails/send-document-cancelled-emails.handler.ts:116:18
 -	documenso/documenso/packages/lib/jobs/definitions/emails/send-document-completed-emails.handler.ts:246:18
@@ -1372,7 +1372,7 @@
 -	documenso/documenso/packages/lib/server-only/pdf/get-page-size.ts:21:5
 -	documenso/documenso/packages/lib/server-only/pdf/get-page-size.ts:27:5
 -	documenso/documenso/packages/lib/server-only/pdf/insert-field-in-pdf-v1.ts:675:12
--	documenso/documenso/packages/lib/server-only/public-api/test-credentials.ts:16:12
+real	documenso/documenso/packages/lib/server-only/public-api/test-credentials.ts:16:12	every failure, a bad token included, becomes 500 with nothing logged
 -	documenso/documenso/packages/lib/server-only/rate-limit/rate-limit-middleware.ts:32:7
 -	documenso/documenso/packages/lib/server-only/team/delete-team-email.ts:99:5
 -	documenso/documenso/packages/lib/server-only/team/get-team-analytics-scope.ts:189:5
@@ -1412,7 +1412,7 @@
 -	kitlangton/motel/src/registry.ts:111:4
 -	kitlangton/motel/src/registry.ts:57:4
 -	kitlangton/motel/src/registry.ts:71:4
--	kitlangton/motel/src/registry.ts:83:33
+false	kitlangton/motel/src/registry.ts:83:33	removing a stale registry file; it may already be gone
 -	kitlangton/motel/src/registry.ts:85:5
 -	kitlangton/motel/src/registry.ts:86:32
 -	kitlangton/motel/src/services/TelemetryStore.ts:1037:8
@@ -1433,7 +1433,7 @@
 -	kitlangton/motel/src/services/TelemetryStore.ts:682:6
 -	kitlangton/motel/src/services/TelemetryStore.ts:701:5
 -	kitlangton/motel/src/services/TelemetryStore.ts:760:6
--	kitlangton/motel/src/services/TelemetryStore.ts:767:5
+real	kitlangton/motel/src/services/TelemetryStore.ts:767:5	any ALTER TABLE failure is taken for "column already exists"
 -	kitlangton/motel/src/services/TelemetryStore.ts:780:5
 -	kitlangton/motel/src/services/TelemetryStore.ts:789:52
 -	kitlangton/motel/src/services/TelemetryStore.ts:947:87
@@ -1441,7 +1441,7 @@
 -	kitlangton/motel/src/services/TelemetryStore.ts:977:56
 -	kitlangton/motel/src/ui/aiChatModel.ts:152:49
 -	kitlangton/motel/src/ui/aiChatModel.ts:186:5
--	kitlangton/motel/src/ui/aiChatModel.ts:201:50
+false	kitlangton/motel/src/ui/aiChatModel.ts:201:50	unserializable value falls back to String
 -	kitlangton/motel/src/ui/aiChatModel.ts:441:49
 -	kitlangton/motel/src/ui/persistence.ts:11:4
 -	kitlangton/motel/src/ui/persistence.ts:30:4
@@ -1458,7 +1458,7 @@
 -	midday-ai/midday/apps/api/src/bot/runtime.ts:81:5
 -	midday-ai/midday/apps/api/src/chat/utils.ts:110:5
 -	midday-ai/midday/apps/api/src/mcp/apps.ts:24:5
--	midday-ai/midday/apps/api/src/mcp/tools/documents.ts:144:13
+real	midday-ai/midday/apps/api/src/mcp/tools/documents.ts:144:13	storage failure reaches the agent as fixed text and is logged nowhere
 -	midday-ai/midday/apps/api/src/mcp/tools/inbox.ts:156:13
 -	midday-ai/midday/apps/api/src/mcp/tools/invoices.ts:251:13
 -	midday-ai/midday/apps/api/src/mcp/tools/invoices.ts:91:5
@@ -1499,12 +1499,12 @@
 -	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/p/[portalId]/page.tsx:49:12
 -	midday-ai/midday/apps/dashboard/src/app/api/enablebanking/session/route.ts:47:5
 -	midday-ai/midday/apps/dashboard/src/app/api/enablebanking/session/route.ts:88:7
--	midday-ai/midday/apps/dashboard/src/components/cancellation-dialog.tsx:95:7
+false	midday-ai/midday/apps/dashboard/src/components/cancellation-dialog.tsx:95:7	missing time zone keeps the default currency
 -	midday-ai/midday/apps/dashboard/src/components/chat/chat-utils.ts:253:5
 -	midday-ai/midday/apps/dashboard/src/components/chat/chat-utils.ts:264:5
 -	midday-ai/midday/apps/dashboard/src/components/customer-details.tsx:90:5
 -	midday-ai/midday/apps/dashboard/src/components/enablebanking-connect.tsx:46:7
--	midday-ai/midday/apps/dashboard/src/components/forms/oauth-application-form.tsx:345:14
+real	midday-ai/midday/apps/dashboard/src/components/forms/oauth-application-form.tsx:345:14	upload failure shows a fixed toast and the error is recorded nowhere
 -	midday-ai/midday/apps/dashboard/src/components/forms/oauth-application-form.tsx:89:17
 -	midday-ai/midday/apps/dashboard/src/components/gocardless-connect.tsx:58:7
 -	midday-ai/midday/apps/dashboard/src/components/inbox/connect-telegram.tsx:109:7
@@ -1551,7 +1551,7 @@
 -	midday-ai/midday/apps/website/src/app/api/geo/route.ts:95:5
 -	midday-ai/midday/apps/worker/src/processors/accounting/export-transactions.ts:408:13
 -	midday-ai/midday/apps/worker/src/processors/base.ts:118:9
--	midday-ai/midday/apps/worker/src/processors/inbox/slack-upload.ts:297:13
+false	midday-ai/midday/apps/worker/src/processors/inbox/slack-upload.ts:297:13	cosmetic Slack reaction that may already exist; comment says so
 -	midday-ai/midday/apps/worker/src/processors/inbox/slack-upload.ts:507:11
 -	midday-ai/midday/apps/worker/src/processors/inbox/slack-upload.ts:56:9
 -	midday-ai/midday/apps/worker/src/processors/inbox/slack-upload.ts:95:11
@@ -1572,7 +1572,7 @@
 -	midday-ai/midday/packages/banking/src/providers/enablebanking/enablebanking-api.ts:234:14
 -	midday-ai/midday/packages/banking/src/providers/gocardless/gocardless-api.ts:119:14
 -	midday-ai/midday/packages/banking/src/providers/gocardless/gocardless-api.ts:62:7
--	midday-ai/midday/packages/banking/src/providers/plaid/plaid-api.ts:79:7
+real	midday-ai/midday/packages/banking/src/providers/plaid/plaid-api.ts:79:7	bank status probe reports unhealthy and nothing records why
 -	midday-ai/midday/packages/banking/src/providers/teller/teller-api.ts:129:14
 -	midday-ai/midday/packages/banking/src/providers/teller/teller-api.ts:31:14
 -	midday-ai/midday/packages/bot/src/whatsapp-notifications.ts:123:5
@@ -1618,7 +1618,7 @@
 -	midday-ai/midday/packages/invoice/src/utils/content.ts:6:5
 -	midday-ai/midday/packages/invoice/src/utils/extract-text.ts:34:11
 -	midday-ai/midday/packages/invoice/src/utils/extract-text.ts:39:7
--	midday-ai/midday/packages/invoice/src/utils/logo.ts:38:5
+false	midday-ai/midday/packages/invoice/src/utils/logo.ts:38:5	false is the answer for a logo that can't be reached
 -	midday-ai/midday/packages/jobs/src/utils/parse-error.ts:23:7
 -	midday-ai/midday/packages/location/src/timezones.ts:20:5
 -	midday-ai/midday/packages/logger/src/index.ts:108:9

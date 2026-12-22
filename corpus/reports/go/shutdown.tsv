@@ -1,6 +1,6 @@
--	binwiederhier/ntfy/server/server.go:649:3
--	binwiederhier/ntfy/server/server.go:652:3
--	binwiederhier/ntfy/server/server.go:667:3
--	e2b-dev/infra/packages/envd/main.go:509:8
--	e2b-dev/infra/packages/envd/main.go:534:8
--	openfga/openfga/internal/mocks/mock_oidc_server.go:106:34
+real	binwiederhier/ntfy/server/server.go:649:3	stopping on a deploy cuts publish requests that are still running
+real	binwiederhier/ntfy/server/server.go:652:3	stopping on a deploy cuts HTTPS publish requests that are still running
+real	binwiederhier/ntfy/server/server.go:667:3	stopping cuts requests from other cluster nodes that are still running
+false	e2b-dev/infra/packages/envd/main.go:509:8	last cleanup as the process ends, after the main server has already stopped
+false	e2b-dev/infra/packages/envd/main.go:534:8	the only build here never signals stop, so this never runs
+false	openfga/openfga/internal/mocks/mock_oidc_server.go:106:34	mock server used only by tests; its handlers answer at once

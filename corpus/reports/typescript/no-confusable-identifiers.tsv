@@ -1,5 +1,5 @@
--	anomalyco/opencode/packages/latex/src/layout.ts:119:3
--	anomalyco/opencode/packages/latex/src/layout.ts:125:3
--	anomalyco/opencode/packages/latex/src/layout.ts:128:3
--	anomalyco/opencode/packages/latex/src/layout.ts:135:3
--	anomalyco/opencode/packages/latex/src/layout.ts:138:3
+false	anomalyco/opencode/packages/latex/src/layout.ts:119:3	the Greek letter itself is the lookup key in a math symbol table
+false	anomalyco/opencode/packages/latex/src/layout.ts:125:3	the Greek letter itself is the lookup key in a math symbol table
+false	anomalyco/opencode/packages/latex/src/layout.ts:128:3	the Greek letter itself is the lookup key in a math symbol table
+false	anomalyco/opencode/packages/latex/src/layout.ts:135:3	the Greek letter itself is the lookup key in a math symbol table
+false	anomalyco/opencode/packages/latex/src/layout.ts:138:3	the Greek letter itself is the lookup key in a math symbol table

@@ -1,4 +1,4 @@
--	kenn-io/agentsview/internal/artifact/transport_folder_pull.go:705:20
--	kenn-io/agentsview/internal/artifact/transport_folder_pull.go:707:20
--	kenn-io/agentsview/internal/sessionmaterialize/source.go:463:101
--	kenn-io/agentsview/internal/sessionmaterialize/source.go:504:100
+false	kenn-io/agentsview/internal/artifact/transport_folder_pull.go:705:20	both are file times from stat, same location, so Equal gives the same answer
+false	kenn-io/agentsview/internal/artifact/transport_folder_pull.go:707:20	both are file times from stat, same location, so Equal gives the same answer
+false	kenn-io/agentsview/internal/sessionmaterialize/source.go:463:101	both are file times from stat, same location, so Equal gives the same answer
+false	kenn-io/agentsview/internal/sessionmaterialize/source.go:504:100	both are file times from stat, same location, so Equal gives the same answer

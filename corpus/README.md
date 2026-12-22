@@ -21,7 +21,7 @@ git diff corpus/
 
 - **An added line** is a new report. Read it, and label it.
 - **A removed line** is a report that is gone. A `false` one is progress.
-- **A `missed` line** was a real report, and the rule no longer makes it. The run fails until the rule finds it again, or until the label turns out to be wrong and you correct it.
+- **A `missed` line** was a real report, and the rule no longer makes it. The run fails until the rule finds it again, or until the label turns out to be wrong and you correct it. When a narrower rule is worth the loss, change it to `dropped` and say why.
 
 CI runs the same command with `--check`, which fails when `reports/` or `SCORES.md` is out of date.
 
@@ -34,7 +34,25 @@ CI runs the same command with `--check`, which fails when `reports/` or `SCORES.
 
 Judge the report, not the repository: its authors never agreed to this kit. When a rule holds a convention, such as one logger or one place for `process.env`, a report is real when the convention would help in that spot, and false when the spot is a fair exception. Read as much of the file as it takes, and don't guess: a report you can't settle stays `-`.
 
-The score is the share of labeled reports that are real. A rule is trusted from 95%.
+Where careful readers split:
+
+- **The message is true, and following it gains almost nothing:** `false`.
+- **A test, script or local tool:** the same question. A test that can fail for no reason is `real`; a limit on a body the test itself just made is `false`.
+- **The other side is trusted,** such as the program's own local daemon: a report about hostile input is `false`.
+
+A second labeler who saw none of the labels judged 143 of them, 1 or 2 for each rule, and agreed on 134 (94%).
+
+## Score
+
+| Verdict | Means |
+| --- | --- |
+| ✅ trusted | At least 95% of at least 20 labeled reports are real |
+| ✅ quiet | Less than one false report in 1,000 files |
+| 🔧 noisy | Neither: narrow the rule, make it optional, or delete it |
+| ❔ label it | It reports, and nobody has labeled one |
+| ➖ no report | It reports nothing here, so the corpus says nothing about it |
+
+Both bars exist because these repositories are mature: a rule for a rare mistake finds few real ones here, so its share of real reports says little, and what counts is that it stays out of the way.
 
 ## Limits
 

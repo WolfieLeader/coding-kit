@@ -54,7 +54,7 @@
 -	anomalyco/browse/cli/src/http-api/session-routes.ts:148:9
 -	anomalyco/browse/cli/src/http-api/session-routes.ts:165:9
 -	anomalyco/browse/cli/src/mcp.ts:150:21
--	anomalyco/browse/cli/src/mcp/browser.ts:102:18
+false	anomalyco/browse/cli/src/mcp/browser.ts:102:18	MCP handler error only shown as text; no caller matches on a tag
 -	anomalyco/browse/cli/src/mcp/browser.ts:105:18
 -	anomalyco/browse/cli/src/mcp/execute.ts:53:31
 -	anomalyco/browse/cli/src/mcp/network.ts:47:33
@@ -64,7 +64,7 @@
 -	anomalyco/browse/cli/src/mcp/session.ts:130:29
 -	anomalyco/browse/cli/src/mcp/session.ts:214:31
 -	anomalyco/browse/cli/src/mcp/session.ts:97:27
--	anomalyco/browse/cli/src/network-capture.ts:66:11
+false	anomalyco/browse/cli/src/network-capture.ts:66:11	throw sits in Effect.try with a catch mapper, so it is typed
 -	anomalyco/browse/cli/src/network-capture/capture.ts:166:18
 -	anomalyco/browse/cli/src/network-capture/capture.ts:182:18
 -	anomalyco/browse/cli/src/relay.ts:133:23
@@ -361,7 +361,7 @@
 -	anomalyco/opencode/packages/ai/test/provider/mistral-chat.test.ts:655:26
 -	anomalyco/opencode/packages/ai/test/provider/mistral-chat.test.ts:664:23
 -	anomalyco/opencode/packages/ai/test/provider/mistral.recorded.test.ts:121:20
--	anomalyco/opencode/packages/ai/test/provider/moonshot-capabilities.recorded.test.ts:77:30
+false	anomalyco/opencode/packages/ai/test/provider/moonshot-capabilities.recorded.test.ts:77:30	reads a fixture image in a test; a rejection should fail it
 -	anomalyco/opencode/packages/ai/test/provider/moonshot.test.ts:119:22
 -	anomalyco/opencode/packages/ai/test/provider/moonshot.test.ts:126:20
 -	anomalyco/opencode/packages/ai/test/provider/moonshot.test.ts:129:24
@@ -403,7 +403,7 @@
 -	anomalyco/opencode/packages/ai/test/provider/transcription-recording.ts:6:3
 -	anomalyco/opencode/packages/ai/test/provider/venice.test.ts:125:24
 -	anomalyco/opencode/packages/ai/test/provider/venice.test.ts:154:22
--	anomalyco/opencode/packages/ai/test/provider/venice.test.ts:179:24
+false	anomalyco/opencode/packages/ai/test/provider/venice.test.ts:179:24	test runs three cases in order against a stub; no query or N+1
 -	anomalyco/opencode/packages/ai/test/provider/venice.test.ts:185:21
 -	anomalyco/opencode/packages/ai/test/provider/vercel-ai-gateway.test.ts:263:21
 -	anomalyco/opencode/packages/ai/test/provider/vercel-ai-gateway.test.ts:28:24
@@ -541,7 +541,7 @@
 -	anomalyco/opencode/packages/cli/src/commands/handlers/auth/form.ts:38:11
 -	anomalyco/opencode/packages/cli/src/commands/handlers/auth/form.ts:41:13
 -	anomalyco/opencode/packages/cli/src/commands/handlers/auth/form.ts:44:34
--	anomalyco/opencode/packages/cli/src/commands/handlers/auth/form.ts:53:19
+false	anomalyco/opencode/packages/cli/src/commands/handlers/auth/form.ts:53:19	CLI validation error only printed to the user; nobody matches on it
 -	anomalyco/opencode/packages/cli/src/commands/handlers/auth/form.ts:58:19
 -	anomalyco/opencode/packages/cli/src/commands/handlers/auth/form.ts:78:38
 -	anomalyco/opencode/packages/cli/src/commands/handlers/auth/import.ts:17:23
@@ -610,7 +610,7 @@
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/export.ts:30:33
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/export.ts:40:33
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/export.ts:59:33
--	anomalyco/opencode/packages/cli/src/commands/handlers/session/export.ts:72:27
+false	anomalyco/opencode/packages/cli/src/commands/handlers/session/export.ts:72:27	raw cause is turned into a printed message a few lines below
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/import.ts:23:9
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/import.ts:39:29
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/import.ts:53:23
@@ -767,7 +767,7 @@
 -	anomalyco/opencode/packages/core/models/interactions.simple.tear.ts:114:7
 -	anomalyco/opencode/packages/core/models/interactions.simple.tear.ts:166:60
 -	anomalyco/opencode/packages/core/models/interactions.simple.tear.ts:421:33
--	anomalyco/opencode/packages/core/models/interactions.simple.tear.ts:425:33
+false	anomalyco/opencode/packages/core/models/interactions.simple.tear.ts:425:33	model test reads two in-memory sessions
 -	anomalyco/opencode/packages/core/models/location-lifecycle.detailed.tear.ts:252:67
 -	anomalyco/opencode/packages/core/models/location-lifecycle.detailed.tear.ts:262:65
 -	anomalyco/opencode/packages/core/models/location-lifecycle.detailed.tear.ts:340:67
@@ -802,7 +802,7 @@
 -	anomalyco/opencode/packages/core/src/automation.ts:1268:27
 -	anomalyco/opencode/packages/core/src/automation.ts:1273:11
 -	anomalyco/opencode/packages/core/src/automation.ts:1274:11
--	anomalyco/opencode/packages/core/src/automation.ts:1277:9
+false	anomalyco/opencode/packages/core/src/automation.ts:1277:9	FiberMap.run only starts a background watcher; it does not wait per item
 -	anomalyco/opencode/packages/core/src/automation.ts:531:11
 -	anomalyco/opencode/packages/core/src/automation.ts:650:43
 -	anomalyco/opencode/packages/core/src/automation.ts:961:11
@@ -851,7 +851,7 @@
 -	anomalyco/opencode/packages/core/src/codemode/repl.ts:1369:28
 -	anomalyco/opencode/packages/core/src/codemode/repl.ts:1500:15
 -	anomalyco/opencode/packages/core/src/codemode/repl.ts:240:63
--	anomalyco/opencode/packages/core/src/codemode/repl.ts:329:5
+false	anomalyco/opencode/packages/core/src/codemode/repl.ts:329:5	loop is already over batches sized to the bound-parameter limit
 -	anomalyco/opencode/packages/core/src/codemode/repl.ts:424:11
 -	anomalyco/opencode/packages/core/src/codemode/repl.ts:464:11
 -	anomalyco/opencode/packages/core/src/codemode/repl.ts:472:11
@@ -878,7 +878,7 @@
 -	anomalyco/opencode/packages/core/src/config/discovery.ts:132:13
 -	anomalyco/opencode/packages/core/src/config/discovery.ts:135:7
 -	anomalyco/opencode/packages/core/src/config/discovery.ts:145:7
--	anomalyco/opencode/packages/core/src/config/discovery.ts:175:9
+false	anomalyco/opencode/packages/core/src/config/discovery.ts:175:9	a few config folders checked with isDir on local disk; no connections or pool
 -	anomalyco/opencode/packages/core/src/config/discovery.ts:97:7
 -	anomalyco/opencode/packages/core/src/config/plugin/instruction.ts:140:31
 -	anomalyco/opencode/packages/core/src/config/plugin/instruction.ts:141:30
@@ -947,7 +947,7 @@
 -	anomalyco/opencode/packages/core/src/git.ts:270:73
 -	anomalyco/opencode/packages/core/src/git.ts:472:100
 -	anomalyco/opencode/packages/core/src/git.ts:665:17
--	anomalyco/opencode/packages/core/src/git.ts:685:83
+false	anomalyco/opencode/packages/core/src/git.ts:685:83	best-effort removal of temporary shared index links after use
 -	anomalyco/opencode/packages/core/src/git.ts:743:59
 -	anomalyco/opencode/packages/core/src/git.ts:767:15
 -	anomalyco/opencode/packages/core/src/git.ts:913:14
@@ -960,7 +960,7 @@
 -	anomalyco/opencode/packages/core/src/identity/oidc.ts:176:21
 -	anomalyco/opencode/packages/core/src/identity/oidc.ts:212:11
 -	anomalyco/opencode/packages/core/src/identity/oidc.ts:94:21
--	anomalyco/opencode/packages/core/src/image.ts:144:31
+false	anomalyco/opencode/packages/core/src/image.ts:144:31	raw cause is logged and replaced with a typed error right below
 -	anomalyco/opencode/packages/core/src/image/photon.ts:39:9
 -	anomalyco/opencode/packages/core/src/instructions/index.ts:140:7
 -	anomalyco/opencode/packages/core/src/integration.ts:786:25
@@ -1193,7 +1193,7 @@
 -	anomalyco/opencode/packages/core/src/plugin/provider/litellm.ts:154:11
 -	anomalyco/opencode/packages/core/src/plugin/provider/litellm.ts:523:30
 -	anomalyco/opencode/packages/core/src/plugin/provider/litellm.ts:667:18
--	anomalyco/opencode/packages/core/src/plugin/provider/litellm.ts:669:18
+false	anomalyco/opencode/packages/core/src/plugin/provider/litellm.ts:669:18	sign-in message only shown to the user; no caller matches on a tag
 -	anomalyco/opencode/packages/core/src/plugin/provider/litellm.ts:681:18
 -	anomalyco/opencode/packages/core/src/plugin/provider/modal.ts:44:62
 -	anomalyco/opencode/packages/core/src/plugin/provider/openai-subscription-models.ts:114:49
@@ -1250,7 +1250,7 @@
 -	anomalyco/opencode/packages/core/src/plugin/provider/xai.ts:175:25
 -	anomalyco/opencode/packages/core/src/plugin/provider/xai.ts:178:25
 -	anomalyco/opencode/packages/core/src/plugin/provider/xai.ts:181:23
--	anomalyco/opencode/packages/core/src/plugin/provider/xai.ts:193:14
+real	anomalyco/opencode/packages/core/src/plugin/provider/xai.ts:193:14	reading xAI's error body can reject on a dropped connection, becoming a defect
 -	anomalyco/opencode/packages/core/src/plugin/provider/xai.ts:195:11
 -	anomalyco/opencode/packages/core/src/plugin/provider/xai.ts:205:23
 -	anomalyco/opencode/packages/core/src/plugin/provider/xai.ts:210:10
@@ -1420,7 +1420,7 @@
 -	anomalyco/opencode/packages/core/src/skill/discovery.ts:180:77
 -	anomalyco/opencode/packages/core/src/skill/discovery.ts:185:99
 -	anomalyco/opencode/packages/core/src/skill/discovery.ts:190:93
--	anomalyco/opencode/packages/core/src/tool.ts:352:15
+real	anomalyco/opencode/packages/core/src/tool.ts:352:15	empty success branch disappears with Effect.onError, same behaviour on failure and interrupt
 -	anomalyco/opencode/packages/core/src/tool.ts:355:21
 -	anomalyco/opencode/packages/core/src/tool.ts:495:24
 -	anomalyco/opencode/packages/core/src/tool/plugin/artifact.ts:170:55
@@ -1437,7 +1437,7 @@
 -	anomalyco/opencode/packages/core/src/tool/plugin/codemode-agents.ts:336:15
 -	anomalyco/opencode/packages/core/src/tool/plugin/codemode-agents.ts:354:19
 -	anomalyco/opencode/packages/core/src/tool/plugin/codemode-agents.ts:356:39
--	anomalyco/opencode/packages/core/src/tool/plugin/codemode-agents.ts:481:48
+false	anomalyco/opencode/packages/core/src/tool/plugin/codemode-agents.ts:481:48	only not-found is skipped by tag; the next lines handle a missing session
 -	anomalyco/opencode/packages/core/src/tool/plugin/codemode-agents.ts:489:59
 -	anomalyco/opencode/packages/core/src/tool/plugin/codemode-agents.ts:549:62
 -	anomalyco/opencode/packages/core/src/tool/plugin/codemode-agents.ts:679:99
@@ -1482,7 +1482,7 @@
 -	anomalyco/opencode/packages/core/src/tool/plugin/websearch.ts:137:41
 -	anomalyco/opencode/packages/core/src/tool/plugin/websearch.ts:152:39
 -	anomalyco/opencode/packages/core/src/tool/runtime.ts:241:106
--	anomalyco/opencode/packages/core/src/tool/runtime.ts:242:104
+false	anomalyco/opencode/packages/core/src/tool/runtime.ts:242:104	raw error is turned into validation issues by Effect.match right below
 -	anomalyco/opencode/packages/core/src/video-generation.ts:230:80
 -	anomalyco/opencode/packages/core/src/video-generation.ts:271:69
 -	anomalyco/opencode/packages/core/src/video-generation.ts:378:9
@@ -1619,7 +1619,7 @@
 -	anomalyco/opencode/packages/core/test/config/command.test.ts:44:22
 -	anomalyco/opencode/packages/core/test/config/command.test.ts:453:27
 -	anomalyco/opencode/packages/core/test/config/command.test.ts:45:19
--	anomalyco/opencode/packages/core/test/config/command.test.ts:536:21
+false	anomalyco/opencode/packages/core/test/config/command.test.ts:536:21	test timeout error that only fails the test
 -	anomalyco/opencode/packages/core/test/config/command.test.ts:552:23
 -	anomalyco/opencode/packages/core/test/config/compaction.test.ts:152:9
 -	anomalyco/opencode/packages/core/test/config/compaction.test.ts:167:7
@@ -1793,9 +1793,9 @@
 -	anomalyco/opencode/packages/core/test/generate.test.ts:447:22
 -	anomalyco/opencode/packages/core/test/generate.test.ts:448:21
 -	anomalyco/opencode/packages/core/test/generate.test.ts:449:23
--	anomalyco/opencode/packages/core/test/generate.test.ts:450:21
+real	anomalyco/opencode/packages/core/test/generate.test.ts:450:21	many stubs all die with bare "unused"; an Error would show which was hit
 -	anomalyco/opencode/packages/core/test/generate.test.ts:453:22
--	anomalyco/opencode/packages/core/test/generate.test.ts:454:21
+real	anomalyco/opencode/packages/core/test/generate.test.ts:454:21	many stubs all die with bare "unused"; an Error would show which was hit
 -	anomalyco/opencode/packages/core/test/generate.test.ts:455:21
 -	anomalyco/opencode/packages/core/test/generate.test.ts:48:20
 -	anomalyco/opencode/packages/core/test/generate.test.ts:49:16
@@ -1830,7 +1830,7 @@
 -	anomalyco/opencode/packages/core/test/git.test.ts:348:16
 -	anomalyco/opencode/packages/core/test/git.test.ts:354:16
 -	anomalyco/opencode/packages/core/test/git.test.ts:399:22
--	anomalyco/opencode/packages/core/test/git.test.ts:413:16
+false	anomalyco/opencode/packages/core/test/git.test.ts:413:16	fixture writes in a test, already promises
 -	anomalyco/opencode/packages/core/test/git.test.ts:414:11
 -	anomalyco/opencode/packages/core/test/git.test.ts:425:11
 -	anomalyco/opencode/packages/core/test/git.test.ts:442:11
@@ -1853,7 +1853,7 @@
 -	anomalyco/opencode/packages/core/test/identity.test.ts:240:24
 -	anomalyco/opencode/packages/core/test/identity.test.ts:241:26
 -	anomalyco/opencode/packages/core/test/identity.test.ts:242:9
--	anomalyco/opencode/packages/core/test/identity.test.ts:300:26
+false	anomalyco/opencode/packages/core/test/identity.test.ts:300:26	throw in a test narrows a type and should fail the test
 -	anomalyco/opencode/packages/core/test/identity.test.ts:462:46
 -	anomalyco/opencode/packages/core/test/identity.test.ts:487:46
 -	anomalyco/opencode/packages/core/test/identity.test.ts:51:33
@@ -1919,7 +1919,7 @@
 -	anomalyco/opencode/packages/core/test/lib/artifact-conformance.ts:87:31
 -	anomalyco/opencode/packages/core/test/lib/artifact-conformance.ts:94:14
 -	anomalyco/opencode/packages/core/test/lib/artifact-conformance.ts:95:14
--	anomalyco/opencode/packages/core/test/lib/artifact-conformance.ts:96:23
+false	anomalyco/opencode/packages/core/test/lib/artifact-conformance.ts:96:23	test fixtures run one by one; each updates then removes its artifact
 -	anomalyco/opencode/packages/core/test/lib/artifact-conformance.ts:98:14
 -	anomalyco/opencode/packages/core/test/lib/artifact-conformance.ts:99:7
 -	anomalyco/opencode/packages/core/test/lib/clock.ts:40:5
@@ -1939,7 +1939,7 @@
 -	anomalyco/opencode/packages/core/test/location-layer.test.ts:381:7
 -	anomalyco/opencode/packages/core/test/location-layer.test.ts:382:17
 -	anomalyco/opencode/packages/core/test/location-layer.test.ts:382:38
--	anomalyco/opencode/packages/core/test/location-layer.test.ts:450:22
+false	anomalyco/opencode/packages/core/test/location-layer.test.ts:450:22	test checks path variants one by one against an in-memory map
 -	anomalyco/opencode/packages/core/test/location-layer.test.ts:471:28
 -	anomalyco/opencode/packages/core/test/location-layer.test.ts:471:7
 -	anomalyco/opencode/packages/core/test/location-layer.test.ts:472:17
@@ -1988,7 +1988,7 @@
 -	anomalyco/opencode/packages/core/test/machine-link.test.ts:497:23
 -	anomalyco/opencode/packages/core/test/machine-link.test.ts:498:22
 -	anomalyco/opencode/packages/core/test/machine-link.test.ts:510:22
--	anomalyco/opencode/packages/core/test/machine-link.test.ts:511:24
+false	anomalyco/opencode/packages/core/test/machine-link.test.ts:511:24	creates an in-memory queue for each test case; no query
 -	anomalyco/opencode/packages/core/test/machine-link.test.ts:512:23
 -	anomalyco/opencode/packages/core/test/machine-link.test.ts:524:21
 -	anomalyco/opencode/packages/core/test/machine-link.test.ts:528:7
@@ -2004,7 +2004,7 @@
 -	anomalyco/opencode/packages/core/test/machine-mux.test.ts:606:86
 -	anomalyco/opencode/packages/core/test/machine-mux.test.ts:607:37
 -	anomalyco/opencode/packages/core/test/machine-mux.test.ts:87:34
--	anomalyco/opencode/packages/core/test/machine-path.test.ts:1023:26
+false	anomalyco/opencode/packages/core/test/machine-path.test.ts:1023:26	test checks rejected paths one by one; no query
 -	anomalyco/opencode/packages/core/test/machine-path.test.ts:1029:26
 -	anomalyco/opencode/packages/core/test/machine-path.test.ts:110:16
 -	anomalyco/opencode/packages/core/test/machine-path.test.ts:111:16
@@ -2086,7 +2086,7 @@
 -	anomalyco/opencode/packages/core/test/mcp/oauth.test.ts:319:23
 -	anomalyco/opencode/packages/core/test/mcp/oauth.test.ts:357:16
 -	anomalyco/opencode/packages/core/test/mcp/oauth.test.ts:397:16
--	anomalyco/opencode/packages/core/test/mcp/oauth.test.ts:420:16
+false	anomalyco/opencode/packages/core/test/mcp/oauth.test.ts:420:16	test fetch to a local server; a rejection should fail the test
 -	anomalyco/opencode/packages/core/test/mcp/oauth.test.ts:441:25
 -	anomalyco/opencode/packages/core/test/mcp/oauth.test.ts:471:16
 -	anomalyco/opencode/packages/core/test/mcp/oauth.test.ts:484:16
@@ -2117,7 +2117,7 @@
 -	anomalyco/opencode/packages/core/test/mcp/stdio.test.ts:177:9
 -	anomalyco/opencode/packages/core/test/model-resolver.test.ts:1550:30
 -	anomalyco/opencode/packages/core/test/model-resolver.test.ts:1600:30
--	anomalyco/opencode/packages/core/test/model-resolver.test.ts:1646:28
+false	anomalyco/opencode/packages/core/test/model-resolver.test.ts:1646:28	test stub that must not run; its message already names it uniquely
 -	anomalyco/opencode/packages/core/test/model-resolver.test.ts:1872:30
 -	anomalyco/opencode/packages/core/test/model-resolver.test.ts:1891:30
 -	anomalyco/opencode/packages/core/test/model-resolver.test.ts:1910:32
@@ -2231,7 +2231,7 @@
 -	anomalyco/opencode/packages/core/test/plugin/host.ts:101:18
 -	anomalyco/opencode/packages/core/test/plugin/host.ts:103:20
 -	anomalyco/opencode/packages/core/test/plugin/host.ts:104:25
--	anomalyco/opencode/packages/core/test/plugin/host.ts:107:24
+false	anomalyco/opencode/packages/core/test/plugin/host.ts:107:24	test stub whose message already names the exact method
 -	anomalyco/opencode/packages/core/test/plugin/host.ts:108:23
 -	anomalyco/opencode/packages/core/test/plugin/host.ts:109:25
 -	anomalyco/opencode/packages/core/test/plugin/host.ts:110:23
@@ -2307,7 +2307,7 @@
 -	anomalyco/opencode/packages/core/test/plugin/host.ts:212:22
 -	anomalyco/opencode/packages/core/test/plugin/host.ts:213:23
 -	anomalyco/opencode/packages/core/test/plugin/host.ts:217:23
--	anomalyco/opencode/packages/core/test/plugin/host.ts:218:22
+false	anomalyco/opencode/packages/core/test/plugin/host.ts:218:22	test stub whose message already names the exact method
 -	anomalyco/opencode/packages/core/test/plugin/host.ts:219:25
 -	anomalyco/opencode/packages/core/test/plugin/host.ts:243:15
 -	anomalyco/opencode/packages/core/test/plugin/host.ts:246:17
@@ -2431,7 +2431,7 @@
 -	anomalyco/opencode/packages/core/test/plugin/provider-litellm.test.ts:1098:26
 -	anomalyco/opencode/packages/core/test/plugin/provider-litellm.test.ts:1117:22
 -	anomalyco/opencode/packages/core/test/plugin/provider-litellm.test.ts:260:10
--	anomalyco/opencode/packages/core/test/plugin/provider-litellm.test.ts:271:39
+false	anomalyco/opencode/packages/core/test/plugin/provider-litellm.test.ts:271:39	throw in a test helper narrows a type and should fail the test
 -	anomalyco/opencode/packages/core/test/plugin/provider-litellm.test.ts:948:23
 -	anomalyco/opencode/packages/core/test/plugin/provider-lmstudio.test.ts:244:38
 -	anomalyco/opencode/packages/core/test/plugin/provider-lmstudio.test.ts:244:59
@@ -2478,7 +2478,7 @@
 -	anomalyco/opencode/packages/core/test/plugin/provider-poe.test.ts:149:36
 -	anomalyco/opencode/packages/core/test/plugin/provider-poe.test.ts:195:58
 -	anomalyco/opencode/packages/core/test/plugin/provider-poe.test.ts:212:20
--	anomalyco/opencode/packages/core/test/plugin/provider-poe.test.ts:221:20
+false	anomalyco/opencode/packages/core/test/plugin/provider-poe.test.ts:221:20	test only checks that the fetch failed, not how
 -	anomalyco/opencode/packages/core/test/plugin/provider-poe.test.ts:246:31
 -	anomalyco/opencode/packages/core/test/plugin/provider-poe.test.ts:248:27
 -	anomalyco/opencode/packages/core/test/plugin/provider-poe.test.ts:296:27
@@ -2569,7 +2569,7 @@
 -	anomalyco/opencode/packages/core/test/plugin/warming.test.ts:147:42
 -	anomalyco/opencode/packages/core/test/plugin/warming.test.ts:157:47
 -	anomalyco/opencode/packages/core/test/plugin/warming.test.ts:167:37
--	anomalyco/opencode/packages/core/test/plugin/warming.test.ts:178:41
+false	anomalyco/opencode/packages/core/test/plugin/warming.test.ts:178:41	simulated clock steps 4, 8, 12 minutes must run in order
 -	anomalyco/opencode/packages/core/test/plugin/warming.test.ts:187:45
 -	anomalyco/opencode/packages/core/test/plugin/warming.test.ts:196:37
 -	anomalyco/opencode/packages/core/test/plugin/warming.test.ts:198:39
@@ -2920,7 +2920,7 @@
 -	anomalyco/opencode/packages/core/test/tool-patch.test.ts:445:16
 -	anomalyco/opencode/packages/core/test/tool-patch.test.ts:446:11
 -	anomalyco/opencode/packages/core/test/tool-patch.test.ts:672:18
--	anomalyco/opencode/packages/core/test/tool-patch.test.ts:687:16
+false	anomalyco/opencode/packages/core/test/tool-patch.test.ts:687:16	two fixture writes joined in a test; interruption and caps gain nothing
 -	anomalyco/opencode/packages/core/test/tool-patch.test.ts:687:37
 -	anomalyco/opencode/packages/core/test/tool-patch.test.ts:894:28
 -	anomalyco/opencode/packages/core/test/tool-patch.test.ts:894:7
@@ -3069,7 +3069,7 @@
 -	anomalyco/opencode/packages/core/test/tool-write.test.ts:363:9
 -	anomalyco/opencode/packages/core/test/tool-write.test.ts:364:11
 -	anomalyco/opencode/packages/core/test/tool-write.test.ts:371:28
--	anomalyco/opencode/packages/core/test/tool-write.test.ts:371:7
+false	anomalyco/opencode/packages/core/test/tool-write.test.ts:371:7	creates two temporary folders in a test
 -	anomalyco/opencode/packages/core/test/tool-write.test.ts:402:9
 -	anomalyco/opencode/packages/core/test/tool-write.test.ts:403:11
 -	anomalyco/opencode/packages/core/test/usage-limits.test.ts:16:22
@@ -3110,7 +3110,7 @@
 -	anomalyco/opencode/packages/core/test/worker-client.test.ts:481:21
 -	anomalyco/opencode/packages/core/test/worker-client.test.ts:637:30
 -	anomalyco/opencode/packages/core/test/worker-client.test.ts:639:16
--	anomalyco/opencode/packages/core/test/workspace.test.ts:1617:20
+false	anomalyco/opencode/packages/core/test/workspace.test.ts:1617:20	test stub fails on purpose to exercise retry
 -	anomalyco/opencode/packages/core/test/workspace.test.ts:206:28
 -	anomalyco/opencode/packages/core/test/workspace.test.ts:78:14
 -	anomalyco/opencode/packages/core/test/worktree.test.ts:327:21
@@ -3123,7 +3123,7 @@
 -	anomalyco/opencode/packages/core/test/worktree.test.ts:576:9
 -	anomalyco/opencode/packages/core/test/worktree.test.ts:577:11
 -	anomalyco/opencode/packages/core/test/worktree.test.ts:788:25
--	anomalyco/opencode/packages/core/test/worktree.test.ts:895:23
+false	anomalyco/opencode/packages/core/test/worktree.test.ts:895:23	test stub fails on purpose to exercise the failure path
 -	anomalyco/opencode/packages/core/test/worktree.test.ts:972:9
 -	anomalyco/opencode/packages/core/test/worktree.test.ts:979:9
 -	anomalyco/opencode/packages/core/test/worktree.test.ts:984:25
@@ -3167,7 +3167,7 @@
 -	anomalyco/opencode/packages/httpapi-codegen/src/index.ts:1829:7
 -	anomalyco/opencode/packages/httpapi-codegen/test/effect.ts:16:9
 -	anomalyco/opencode/packages/httpapi-codegen/test/generate.test.ts:1444:9
--	anomalyco/opencode/packages/httpapi-codegen/test/generate.test.ts:1445:11
+false	anomalyco/opencode/packages/httpapi-codegen/test/generate.test.ts:1445:11	test joins one file read and one format call
 -	anomalyco/opencode/packages/plugin-browser/src/connection.ts:166:19
 -	anomalyco/opencode/packages/plugin-browser/src/connection.ts:257:9
 -	anomalyco/opencode/packages/plugin-browser/src/connection.ts:416:22
@@ -3378,13 +3378,13 @@
 -	anomalyco/opencode/packages/server/test/fs.test.ts:246:25
 -	anomalyco/opencode/packages/server/test/fs.test.ts:258:25
 -	anomalyco/opencode/packages/server/test/fs.test.ts:267:25
--	anomalyco/opencode/packages/server/test/fs.test.ts:278:21
+false	anomalyco/opencode/packages/server/test/fs.test.ts:278:21	reading a response body in a test; a rejection should fail it
 -	anomalyco/opencode/packages/server/test/fs.test.ts:284:55
 -	anomalyco/opencode/packages/server/test/fs.test.ts:296:58
 -	anomalyco/opencode/packages/server/test/fs.test.ts:316:7
 -	anomalyco/opencode/packages/server/test/fs.test.ts:356:19
 -	anomalyco/opencode/packages/server/test/fs.test.ts:362:19
--	anomalyco/opencode/packages/server/test/fs.test.ts:385:25
+false	anomalyco/opencode/packages/server/test/fs.test.ts:385:25	test helper counts open handles; a rejection should fail the test
 -	anomalyco/opencode/packages/server/test/fs.test.ts:38:9
 -	anomalyco/opencode/packages/server/test/fs.test.ts:392:29
 -	anomalyco/opencode/packages/server/test/fs.test.ts:396:25
@@ -3472,7 +3472,7 @@
 -	anomalyco/opencode/packages/server/test/machine-link.test.ts:984:20
 -	anomalyco/opencode/packages/server/test/machine-link.test.ts:984:41
 -	anomalyco/opencode/packages/server/test/machine-link.test.ts:991:12
--	anomalyco/opencode/packages/server/test/machine-link.test.ts:991:33
+false	anomalyco/opencode/packages/server/test/machine-link.test.ts:991:33	test awaits sockets already started as promises; a rejection should fail the test
 -	anomalyco/opencode/packages/server/test/machine-routes.test.ts:200:23
 -	anomalyco/opencode/packages/server/test/machine-routes.test.ts:415:30
 -	anomalyco/opencode/packages/server/test/machine-routes.test.ts:416:7
@@ -3508,7 +3508,7 @@
 -	anomalyco/opencode/packages/server/test/model.test.ts:38:34
 -	anomalyco/opencode/packages/server/test/model.test.ts:39:58
 -	anomalyco/opencode/packages/server/test/model.test.ts:45:27
--	anomalyco/opencode/packages/server/test/model.test.ts:47:39
+false	anomalyco/opencode/packages/server/test/model.test.ts:47:39	reading a response body in a test; a rejection should fail it
 -	anomalyco/opencode/packages/server/test/model.test.ts:48:68
 -	anomalyco/opencode/packages/server/test/model.test.ts:52:25
 -	anomalyco/opencode/packages/server/test/model.test.ts:54:38
@@ -3596,7 +3596,7 @@
 -	anomalyco/opencode/packages/server/test/rpc-handler-errors.test.ts:69:21
 -	anomalyco/opencode/packages/server/test/schema-error.test.ts:16:20
 -	anomalyco/opencode/packages/server/test/schema-error.test.ts:17:24
--	anomalyco/opencode/packages/server/test/schema-error.test.ts:18:28
+real	anomalyco/opencode/packages/server/test/schema-error.test.ts:18:28	several stubs die with the same bare "unused"; an Error would show which
 -	anomalyco/opencode/packages/server/test/schema-error.test.ts:19:21
 -	anomalyco/opencode/packages/server/test/schema-error.test.ts:21:22
 -	anomalyco/opencode/packages/server/test/schema-error.test.ts:22:23
@@ -3666,14 +3666,14 @@
 -	anomalyco/opencode/packages/server/test/space-store.test.ts:892:7
 -	anomalyco/opencode/packages/server/test/space-store.test.ts:893:14
 -	anomalyco/opencode/packages/server/test/space-store.test.ts:922:7
--	anomalyco/opencode/packages/server/test/space.test.ts:71:16
+false	anomalyco/opencode/packages/server/test/space.test.ts:71:16	test block reading an event stream; a rejection should fail the test
 -	anomalyco/opencode/packages/server/test/sse-failure.test.ts:45:25
 -	anomalyco/opencode/packages/server/test/usage.test.ts:40:52
 -	anomalyco/opencode/packages/server/test/vcs.test.ts:100:21
 -	anomalyco/opencode/packages/server/test/vcs.test.ts:107:34
 -	anomalyco/opencode/packages/server/test/vcs.test.ts:160:19
 -	anomalyco/opencode/packages/server/test/vcs.test.ts:186:34
--	anomalyco/opencode/packages/server/test/vcs.test.ts:191:27
+false	anomalyco/opencode/packages/server/test/vcs.test.ts:191:27	test request; a rejection as a defect fails the test, as wanted
 -	anomalyco/opencode/packages/server/test/vcs.test.ts:193:21
 -	anomalyco/opencode/packages/server/test/vcs.test.ts:196:27
 -	anomalyco/opencode/packages/server/test/vcs.test.ts:198:21
@@ -3706,7 +3706,7 @@
 -	anomalyco/opencode/packages/server/test/vcs.test.ts:76:31
 -	anomalyco/opencode/packages/server/test/vcs.test.ts:98:34
 -	anomalyco/opencode/packages/server/test/video-generate.test.ts:101:34
--	anomalyco/opencode/packages/server/test/video-generate.test.ts:111:20
+false	anomalyco/opencode/packages/server/test/video-generate.test.ts:111:20	reading a response body in a test; a rejection should fail it
 -	anomalyco/opencode/packages/server/test/video-generate.test.ts:116:21
 -	anomalyco/opencode/packages/server/test/video-generate.test.ts:137:7
 -	anomalyco/opencode/packages/server/test/video-generate.test.ts:21:19
@@ -3737,7 +3737,7 @@
 -	anomalyco/opencode/packages/server/test/workerd-machine-link.test.ts:549:16
 -	anomalyco/opencode/packages/server/test/workerd-machine-link.test.ts:555:9
 -	anomalyco/opencode/packages/server/test/workerd-machine-link.test.ts:556:17
--	anomalyco/opencode/packages/server/test/workerd-machine-link.test.ts:557:17
+false	anomalyco/opencode/packages/server/test/workerd-machine-link.test.ts:557:17	test reads back a file per wake, in order on purpose
 -	anomalyco/opencode/packages/server/test/workerd-machine-link.test.ts:773:20
 -	anomalyco/opencode/packages/server/test/workerd-machine-link.test.ts:777:20
 -	anomalyco/opencode/packages/server/test/workerd.test.ts:63:34
@@ -3756,7 +3756,7 @@
 -	anomalyco/opencode/packages/simulation/src/control-server.ts:89:25
 -	anomalyco/opencode/packages/simulation/src/control-server.ts:97:21
 -	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:154:10
--	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:221:14
+real	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:221:14	client gets the generic "error occurred in Effect.tryPromise" text instead of the typing failure
 -	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:240:23
 -	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:245:18
 -	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:248:18
@@ -3765,7 +3765,7 @@
 -	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:266:23
 -	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:274:25
 -	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:284:23
--	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:286:14
+real	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:286:14	client gets the generic "error occurred in Effect.tryPromise" text instead of the click failure
 -	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:296:23
 -	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:302:10
 -	anomalyco/opencode/packages/simulation/src/frontend/renderer.ts:30:9
@@ -3782,7 +3782,7 @@
 -	anomalyco/opencode/packages/simulation/test/simulated-provider.test.ts:113:42
 -	anomalyco/opencode/packages/simulation/test/simulated-provider.test.ts:140:42
 -	anomalyco/opencode/packages/simulation/test/simulated-provider.test.ts:177:42
--	anomalyco/opencode/packages/simulation/test/simulated-provider.test.ts:207:42
+false	anomalyco/opencode/packages/simulation/test/simulated-provider.test.ts:207:42	throw in a test narrows a type and should fail the test
 -	anomalyco/opencode/packages/simulation/test/simulated-provider.test.ts:434:20
 -	anomalyco/opencode/packages/simulation/test/simulated-provider.test.ts:68:42
 -	anomalyco/opencode/packages/simulation/test/simulated-provider.test.ts:734:44

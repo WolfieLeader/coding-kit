@@ -1,90 +1,90 @@
--	binwiederhier/ntfy/twilio/client.go:110:32
+false	binwiederhier/ntfy/twilio/client.go:110:32	Trace-only log of an error reply from the fixed Twilio API
 -	binwiederhier/ntfy/twilio/client.go:122:30
 -	binwiederhier/ntfy/twilio/client.go:156:30
--	e2b-dev/infra/packages/envd/internal/api/compose.go:24:28
--	e2b-dev/infra/packages/envd/internal/api/init.go:241:27
+real	e2b-dev/infra/packages/envd/internal/api/compose.go:24:28	List of file paths read with no size limit on a listening server
+real	e2b-dev/infra/packages/envd/internal/api/init.go:241:27	Path needs no login and reads the body before checking the token
 -	e2b-dev/infra/packages/envd/internal/host/mmds.go:101:26
 -	e2b-dev/infra/packages/envd/internal/host/mmds.go:71:26
 -	e2b-dev/infra/packages/envd/main.go:491:28
--	e2b-dev/infra/packages/shared/pkg/logs/loki/client.go:145:25
--	e2b-dev/infra/packages/shared/pkg/storage/gcp_multipart.go:119:30
+false	e2b-dev/infra/packages/shared/pkg/logs/loki/client.go:145:25	Own log server, and the query already caps the number of lines
+false	e2b-dev/infra/packages/shared/pkg/storage/gcp_multipart.go:119:30	Small commit reply from the fixed Google storage host, must be buffered whole
 -	e2b-dev/infra/packages/shared/pkg/storage/gcp_multipart.go:306:25
 -	e2b-dev/infra/packages/shared/pkg/storage/gcp_multipart.go:347:25
--	e2b-dev/infra/packages/shared/pkg/storage/gcp_multipart.go:403:25
--	e2b-dev/infra/packages/shared/pkg/storage/gcp_multipart.go:446:30
+false	e2b-dev/infra/packages/shared/pkg/storage/gcp_multipart.go:403:25	Error reply from the fixed Google storage host
+false	e2b-dev/infra/packages/shared/pkg/storage/gcp_multipart.go:446:30	Small commit reply from the fixed Google storage host
 -	e2b-dev/infra/packages/shared/pkg/storage/gcp_multipart.go:494:25
 -	kenn-io/agentsview/cmd/agentsview/insight.go:308:33
--	kenn-io/agentsview/internal/codexcloud/codexcloudtest/usage.go:125:55
+false	kenn-io/agentsview/internal/codexcloud/codexcloudtest/usage.go:125:55	Fake usage host for tests
 -	kenn-io/agentsview/internal/kata/katatest/katatest.go:299:24
--	kenn-io/agentsview/internal/pricing/catalog/litellm.go:106:26
+false	kenn-io/agentsview/internal/pricing/catalog/litellm.go:106:26	Public price list from a fixed GitHub address, large and growing by design
 -	kenn-io/agentsview/internal/pricing/catalog/openrouter.go:45:26
--	kenn-io/agentsview/internal/server/huma_routes_recall.go:97:31
--	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:131:31
+real	kenn-io/agentsview/internal/server/huma_routes_recall.go:97:31	One-word action body read whole with no limit in handler or wrapper
+real	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:131:31	Network caller's body is read whole; sibling sync routes cap theirs
 -	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:166:31
--	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:87:31
--	kenn-io/agentsview/internal/server/recall.go:584:31
+real	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:87:31	Network caller's body is read whole; sibling sync routes cap theirs
+real	kenn-io/agentsview/internal/server/recall.go:584:31	Query body read whole with no limit in the handler or route wrapper
 -	kenn-io/agentsview/internal/update/update.go:683:26
 -	kenn-io/msgvault/cmd/msgvault/cmd/export_token.go:166:24
 -	kenn-io/msgvault/cmd/msgvault/cmd/export_token.go:194:28
 -	kenn-io/msgvault/internal/api/backup_freeze.go:243:29
 -	kenn-io/msgvault/internal/api/cli_handlers.go:1373:29
 -	kenn-io/msgvault/internal/api/cli_handlers.go:1420:29
--	kenn-io/msgvault/internal/api/cli_handlers.go:1623:29
+real	kenn-io/msgvault/internal/api/cli_handlers.go:1623:29	No limit here or in the route wrapper; sibling handlers cap at 1 MiB
 -	kenn-io/msgvault/internal/api/cli_handlers.go:1646:29
--	kenn-io/msgvault/internal/api/cli_handlers.go:1669:29
+real	kenn-io/msgvault/internal/api/cli_handlers.go:1669:29	No limit here or in the route wrapper; sibling handlers cap at 1 MiB
 -	kenn-io/msgvault/internal/api/cli_handlers.go:1692:29
 -	kenn-io/msgvault/internal/api/cli_handlers.go:3315:33
 -	kenn-io/msgvault/internal/api/deletions.go:167:29
 -	kenn-io/msgvault/internal/api/handlers.go:2778:29
 -	kenn-io/msgvault/internal/api/handlers.go:2901:29
--	kenn-io/msgvault/internal/api/identity_links.go:486:29
+real	kenn-io/msgvault/internal/api/identity_links.go:486:29	No limit here or in the route wrapper; sibling handlers cap at 1 MiB
 -	kenn-io/msgvault/internal/daemonclient/email_tags.go:43:26
--	kenn-io/msgvault/internal/daemonclient/errors.go:175:26
--	kenn-io/msgvault/internal/gcal/client.go:183:31
--	kenn-io/msgvault/internal/gmail/client.go:243:31
+false	kenn-io/msgvault/internal/daemonclient/errors.go:175:26	Error reply from the user's own daemon
+false	kenn-io/msgvault/internal/gcal/client.go:183:31	Calendar page from the fixed Google API, whose page size is capped by Google
+false	kenn-io/msgvault/internal/gmail/client.go:243:31	Fixed Gmail API; raw messages are large and must be read whole
 -	kenn-io/msgvault/internal/granola/client.go:70:31
--	kenn-io/msgvault/internal/oauth/oauth.go:1380:25
--	kenn-io/msgvault/internal/oauth/oauth.go:1491:24
+false	kenn-io/msgvault/internal/oauth/oauth.go:1380:25	Error reply from a fixed Google endpoint under a deadline
+false	kenn-io/msgvault/internal/oauth/oauth.go:1491:24	Error reply from the fixed Google revoke endpoint under a deadline
 -	kenn-io/msgvault/internal/parcelsync/client.go:106:26
--	kenn-io/msgvault/internal/slack/client.go:192:31
--	kenn-io/msgvault/internal/testutil/docbanktest/processing.go:63:46
--	kenn-io/msgvault/internal/testutil/webhook_callback.go:30:25
--	kenn-io/roborev/cmd/roborev/agent_hook_client.go:201:38
--	kenn-io/roborev/cmd/roborev/comment.go:183:27
--	kenn-io/roborev/cmd/roborev/comment.go:282:24
--	kenn-io/roborev/cmd/roborev/daemon_api.go:85:24
--	kenn-io/roborev/cmd/roborev/daemon_lifecycle.go:348:24
+false	kenn-io/msgvault/internal/slack/client.go:192:31	Fixed Slack API address and allowlisted methods, pages bounded by Slack
+false	kenn-io/msgvault/internal/testutil/docbanktest/processing.go:63:46	Fake server inside test helpers, only the test calls it
+false	kenn-io/msgvault/internal/testutil/webhook_callback.go:30:25	Webhook test fixture, only the test calls it
+false	kenn-io/roborev/cmd/roborev/agent_hook_client.go:201:38	Hook reply from the tool's own daemon
+false	kenn-io/roborev/cmd/roborev/comment.go:183:27	Error text from the tool's own daemon
+false	kenn-io/roborev/cmd/roborev/comment.go:282:24	Close-review reply from the tool's own daemon
+false	kenn-io/roborev/cmd/roborev/daemon_api.go:85:24	Error text from the tool's own daemon
+false	kenn-io/roborev/cmd/roborev/daemon_lifecycle.go:348:24	Error text from the tool's own daemon
 -	kenn-io/roborev/cmd/roborev/export.go:371:25
--	kenn-io/roborev/cmd/roborev/export.go:382:26
+false	kenn-io/roborev/cmd/roborev/export.go:382:26	Export page from the tool's own daemon, large on purpose
 -	kenn-io/roborev/cmd/roborev/export_ci.go:188:25
--	kenn-io/roborev/cmd/roborev/export_ci_cost.go:177:25
+false	kenn-io/roborev/cmd/roborev/export_ci_cost.go:177:25	Error text from the tool's own daemon
 -	kenn-io/roborev/cmd/roborev/fix.go:2011:27
 -	kenn-io/roborev/cmd/roborev/fix.go:2102:27
--	kenn-io/roborev/cmd/roborev/goal_review.go:45:26
--	kenn-io/roborev/cmd/roborev/insights.go:156:26
--	kenn-io/roborev/cmd/roborev/postcommit.go:307:26
--	kenn-io/roborev/cmd/roborev/rebuttal.go:53:30
+false	kenn-io/roborev/cmd/roborev/goal_review.go:45:26	Error text from the tool's own daemon, chosen by the user
+false	kenn-io/roborev/cmd/roborev/insights.go:156:26	Enqueue reply from the tool's own daemon
+false	kenn-io/roborev/cmd/roborev/postcommit.go:307:26	Enqueue reply from the tool's own daemon
+false	kenn-io/roborev/cmd/roborev/rebuttal.go:53:30	Error text from the tool's own daemon
 -	kenn-io/roborev/cmd/roborev/review.go:404:26
--	kenn-io/roborev/cmd/roborev/run.go:262:26
--	kenn-io/roborev/cmd/roborev/show.go:333:27
--	kenn-io/roborev/cmd/roborev/stream.go:94:28
--	kenn-io/roborev/cmd/roborev/sync.go:119:27
+false	kenn-io/roborev/cmd/roborev/run.go:262:26	Enqueue reply from the tool's own daemon
+false	kenn-io/roborev/cmd/roborev/show.go:333:27	Error text from the tool's own daemon
+false	kenn-io/roborev/cmd/roborev/stream.go:94:28	Local daemon only; remote endpoints return before this read
+false	kenn-io/roborev/cmd/roborev/sync.go:119:27	Error text from the tool's own daemon
 -	kenn-io/roborev/cmd/roborev/tui/fetch.go:1221:26
 -	kenn-io/roborev/internal/daemon/client.go:230:25
 -	kenn-io/roborev/internal/daemon/client.go:251:25
 -	kenn-io/roborev/internal/daemon/client.go:272:25
--	kenn-io/roborev/internal/daemon/client.go:672:25
--	kenn-io/roborev/internal/daemon/githubapp.go:146:31
--	kenn-io/roborev/internal/daemon/runtime.go:818:26
--	kenn-io/roborev/internal/kata/api_transport.go:197:26
--	kenn-io/roborev/internal/kata/api_transport.go:220:26
+false	kenn-io/roborev/internal/daemon/client.go:672:25	Error text from the tool's own daemon
+false	kenn-io/roborev/internal/daemon/githubapp.go:146:31	Small token reply from the GitHub API with a 30 second timeout
+false	kenn-io/roborev/internal/daemon/runtime.go:818:26	Shutdown reply from the tool's own daemon
+false	kenn-io/roborev/internal/kata/api_transport.go:197:26	Reply from the user's own configured Kata service; a cap could cut lists
+false	kenn-io/roborev/internal/kata/api_transport.go:220:26	Error reply from the user's own configured Kata service, not an outside sender
 -	kenn-io/roborev/internal/kata/katafake/server.go:115:25
--	kenn-io/roborev/internal/kata/katafake/server.go:188:31
--	kenn-io/roborev/internal/kata/katafake/server.go:497:31
--	kenn-io/roborev/internal/kata/katafake/server.go:538:31
--	livekit/livekit/cmd/test-server/handlers.go:137:25
+false	kenn-io/roborev/internal/kata/katafake/server.go:188:31	Fake Kata server for tests
+false	kenn-io/roborev/internal/kata/katafake/server.go:497:31	Fake Kata server for tests
+false	kenn-io/roborev/internal/kata/katafake/server.go:538:31	Fake Kata server for tests
+false	livekit/livekit/cmd/test-server/handlers.go:137:25	Mock API server used only by client test suites
 -	livekit/livekit/cmd/test-server/signal.go:448:31
 -	livekit/livekit/pkg/service/apibudget.go:60:27
--	openfga/openfga/internal/authn/oidc/oidc.go:229:26
+real	openfga/openfga/internal/authn/oidc/oidc.go:229:26	Small settings document from an outside login host, read whole by a server
 -	usememos/memos/markdown/parser/tagdata/main.go:101:25
--	usememos/memos/provider/idp/oauth2/oauth2.go:124:26
+real	usememos/memos/provider/idp/oauth2/oauth2.go:124:26	Admin-set login host; error branch caps at 4096 but the success body is uncapped

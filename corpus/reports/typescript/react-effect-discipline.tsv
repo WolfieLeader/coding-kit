@@ -1,27 +1,27 @@
--	anomalyco/nightmail/app/src/data/context.tsx:492:3
--	anomalyco/nightmail/app/src/data/context.tsx:517:3
--	anomalyco/nightmail/app/src/features/campaigns/EmailComposer.tsx:186:3
--	anomalyco/nightmail/app/src/features/campaigns/EmailComposer.tsx:290:3
--	anomalyco/nightmail/app/src/features/flows/FlowGraph.tsx:71:3
--	anomalyco/nightmail/app/src/features/flows/FlowGraph.tsx:72:3
--	anomalyco/nightmail/app/src/features/inbound/threads.tsx:192:5
--	anomalyco/nightmail/app/src/features/score/about.tsx:60:40
--	anomalyco/nightmail/app/src/features/settings/billing.tsx:503:3
--	anomalyco/nightmail/app/src/lib/shell-takeover.ts:19:3
--	anomalyco/nightmail/app/src/lib/shell-takeover.ts:44:3
--	documenso/documenso/apps/remix/app/components/general/pdf-viewer/pdf-viewer.tsx:115:34
--	midday-ai/midday/apps/dashboard/src/components/bank-connect-button.tsx:23:3
--	midday-ai/midday/apps/dashboard/src/components/export-status.tsx:247:7
--	midday-ai/midday/apps/dashboard/src/components/loading-transactions-event.tsx:54:7
--	midday-ai/midday/apps/dashboard/src/components/metrics/metrics-view.tsx:260:9
--	midday-ai/midday/apps/dashboard/src/components/modals/export-transactions-modal.tsx:125:7
--	midday-ai/midday/apps/dashboard/src/components/modals/import-modal/index.tsx:206:34
--	midday-ai/midday/apps/dashboard/src/components/modals/import-modal/index.tsx:269:33
--	midday-ai/midday/apps/dashboard/src/components/tables/transactions/export-bar.tsx:196:7
--	midday-ai/midday/apps/dashboard/src/components/teller-connect.tsx:61:7
--	midday-ai/midday/apps/website/src/components/agents.tsx:451:5
--	midday-ai/midday/apps/website/src/components/computer.tsx:408:5
--	midday-ai/midday/packages/ui/src/components/animations/ai-assistant-animation.tsx:252:9
--	midday-ai/midday/packages/ui/src/components/animations/assistant-question-animation.tsx:250:9
--	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:1721:27
--	midday-ai/midday/packages/workbench/src/ui/router.tsx:167:5
+false	anomalyco/nightmail/app/src/data/context.tsx:492:3	subscription is renewed on purpose for the newest callback, with a cleanup
+false	anomalyco/nightmail/app/src/data/context.tsx:517:3	listener is renewed on purpose for the newest callback, with a cleanup
+false	anomalyco/nightmail/app/src/features/campaigns/EmailComposer.tsx:186:3	must run after every render to restore editor settings, as its comment says
+false	anomalyco/nightmail/app/src/features/campaigns/EmailComposer.tsx:290:3	stores the newest callback on every render on purpose, and cleans up
+false	anomalyco/nightmail/app/src/features/flows/FlowGraph.tsx:71:3	measures after every render on purpose, and stops when nothing changed
+real	anomalyco/nightmail/app/src/features/flows/FlowGraph.tsx:72:3	rebuilds the size observer on every animation frame while nodes glide
+false	anomalyco/nightmail/app/src/features/inbound/threads.tsx:192:5	cleanup could cancel the scroll, which runs only once per message
+false	anomalyco/nightmail/app/src/features/score/about.tsx:60:40	one-frame scroll that is null-safe; a late one does no harm
+false	anomalyco/nightmail/app/src/features/settings/billing.tsx:503:3	must check the time limit on every poll, even when the data is unchanged
+false	anomalyco/nightmail/app/src/lib/shell-takeover.ts:19:3	checks every render until the painted page can be replaced, then stops
+false	anomalyco/nightmail/app/src/lib/shell-takeover.ts:44:3	waits for a value another effect sets on any render, then stops
+real	documenso/documenso/apps/remix/app/components/general/pdf-viewer/pdf-viewer.tsx:115:34	big file download in an effect goes on after the file changes
+false	midday-ai/midday/apps/dashboard/src/components/bank-connect-button.tsx:23:3	only keeps the newest handler in a ref, behind an if
+false	midday-ai/midday/apps/dashboard/src/components/export-status.tsx:247:7	cleanup would cancel the final toast when the export result arrives
+real	midday-ai/midday/apps/dashboard/src/components/loading-transactions-event.tsx:54:7	closing within the second still clears the address parameters later
+real	midday-ai/midday/apps/dashboard/src/components/metrics/metrics-view.tsx:260:9	retries go on after leaving or after the target changed
+false	midday-ai/midday/apps/dashboard/src/components/modals/export-transactions-modal.tsx:125:7	closing the dialog would cancel the timer that clears the shared export state
+false	midday-ai/midday/apps/dashboard/src/components/modals/import-modal/index.tsx:206:34	timer sits in a ref that another effect clears on unmount
+false	midday-ai/midday/apps/dashboard/src/components/modals/import-modal/index.tsx:269:33	timer sits in a ref that another effect clears on unmount
+false	midday-ai/midday/apps/dashboard/src/components/tables/transactions/export-bar.tsx:196:7	cleanup on leaving would keep the shared export state set
+real	midday-ai/midday/apps/dashboard/src/components/teller-connect.tsx:61:7	leaving within the second still opens the bank window
+false	midday-ai/midday/apps/website/src/components/agents.tsx:451:5	scroll after 30 ms is null-safe; a late one does no harm
+false	midday-ai/midday/apps/website/src/components/computer.tsx:408:5	scroll after 30 ms is null-safe; a late one does no harm
+real	midday-ai/midday/packages/ui/src/components/animations/ai-assistant-animation.tsx:252:9	reruns for every typed word and piles up card timers
+real	midday-ai/midday/packages/ui/src/components/animations/assistant-question-animation.tsx:250:9	reruns for every typed word and piles up card timers
+false	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:1721:27	decorative weather in a package with no loader or query library, with cancel guard
+false	midday-ai/midday/packages/workbench/src/ui/router.tsx:167:5	cleanup could leave the page's transitions switched off

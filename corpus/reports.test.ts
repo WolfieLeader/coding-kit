@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { formatReports, merge, parseReports, renderScores, score } from "./reports.ts";
 
-const RECORD = "false\ta/b/x.ts:2:1\ta fixed value\n-\ta/b/x.ts:3:1\nreal\ta/b/y.ts:1:1\ta token in a log\n";
+const RECORD =
+  "false\ta/b/x.ts:2:1\ta fixed value\n-\ta/b/x.ts:3:1\nreal\ta/b/y.ts:1:1\ta token in a log\n";
 
 describe("reports", () => {
   it("reads back what it writes, in one order", () => {
@@ -17,21 +18,69 @@ describe("reports", () => {
 
   it("keeps labels, drops a false report that is gone, and keeps a real one as missed", () => {
     const after = merge(parseReports(RECORD), ["a/b/x.ts:3:1", "a/b/z.ts:9:1"]);
-    expect(formatReports(after)).toBe("-\ta/b/x.ts:3:1\nmissed\ta/b/y.ts:1:1\ta token in a log\n-\ta/b/z.ts:9:1\n");
+    expect(formatReports(after)).toBe(
+      "-\ta/b/x.ts:3:1\nmissed\ta/b/y.ts:1:1\ta token in a log\n-\ta/b/z.ts:9:1\n",
+    );
   });
 
   it("keeps a missed report until the rule finds it again", () => {
     const missed = merge(parseReports(RECORD), []);
     expect(merge(missed, []).get("a/b/y.ts:1:1")?.label).toBe("missed");
-    expect(merge(missed, ["a/b/y.ts:1:1"]).get("a/b/y.ts:1:1")).toEqual({ label: "real", reason: "a token in a log" });
+    expect(merge(missed, ["a/b/y.ts:1:1"]).get("a/b/y.ts:1:1")).toEqual({
+      label: "real",
+      reason: "a token in a log",
+    });
   });
 
-  it("scores labeled reports only, and rounds down", () => {
-    expect(score(parseReports(RECORD))).toBe(0.5);
-    expect(score(parseReports("-\ta/b/x.ts:3:1\n"))).toBeUndefined();
-    const almost = new Map(
-      Array.from({ length: 200 }, (_, i) => [`a/b/x.ts:${String(i)}:1`, { label: i < 11 ? "false" : "real", reason: "r" }] as const),
+  it("keeps a report dropped on purpose, until the rule makes it again", () => {
+    const dropped = parseReports("dropped\ta/b/y.ts:1:1\tone real ticker, for 30 false ones\n");
+    expect(merge(dropped, [])).toEqual(dropped);
+    expect(merge(dropped, ["a/b/y.ts:1:1"]).get("a/b/y.ts:1:1")?.label).toBe("real");
+    expect(score(dropped, 1000)).toMatchObject({ reports: 0, labeled: 0 });
+  });
+});
+
+describe("score", () => {
+  const reports = (real: number, wrong: number, open = 0) =>
+    new Map(
+      Array.from({ length: real + wrong + open }, (_, i) => {
+        const label = i < real ? "real" : i < real + wrong ? "false" : "-";
+        return [`a/b/x.ts:${String(i)}:1`, { label, reason: "r" }] as const;
+      }),
     );
-    expect(renderScores(new Map([["go", new Map([["rule", almost]])]]))).toContain("| `rule` | 200 | 200 | 189 | 🔧 94% |");
+
+  it.each([
+    ["trusted", reports(19, 1), 1000],
+    ["noisy", reports(18, 2), 1000],
+    ["quiet", reports(0, 1), 1001],
+    ["noisy", reports(0, 1), 1000],
+    // One real report proves nothing about the ones to come.
+    ["quiet", reports(1, 0), 1000],
+    ["unknown", reports(0, 0, 3), 1000],
+    ["silent", reports(0, 0), 1000],
+  ] as const)("is %s", (verdict, given, files) => {
+    expect(score(given, files).verdict).toBe(verdict);
+  });
+
+  it("predicts the false reports among those without a label", () => {
+    expect(score(reports(5, 5, 90), 1000).noise).toBe(50);
+  });
+
+  it("puts the noisiest rule first", () => {
+    const text = renderScores(
+      new Map([
+        [
+          "go",
+          new Map([
+            ["calm", reports(20, 0)],
+            ["loud", reports(1, 9)],
+          ]),
+        ],
+      ]),
+      { typescript: 0, go: 1000 },
+    );
+    expect(text).toContain(
+      "| `loud` | 🔧 noisy | 9.0 | 10 | 10 | 10% |  |\n| `calm` | ✅ trusted | 0.0 | 20 | 20 | 100% |  |",
+    );
   });
 });

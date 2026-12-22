@@ -1,15 +1,15 @@
--	anomalyco/browse/stress/lib/fixtures.ts:79:106
--	anomalyco/browse/stress/lib/fixtures.ts:81:96
--	anomalyco/nightmail/api/src/auth/account-login.ts:657:95
--	documenso/documenso/apps/remix/app/routes/api+/preferred-team.tsx:19:30
--	documenso/documenso/apps/remix/server/middleware.ts:53:69
--	midday-ai/midday/apps/dashboard/src/actions/verify-otp-action.ts:46:61
--	midday-ai/midday/apps/dashboard/src/actions/verify-otp-action.ts:53:51
--	midday-ai/midday/apps/dashboard/src/app/api/auth/callback/route.ts:29:64
--	midday-ai/midday/apps/dashboard/src/app/api/auth/callback/route.ts:51:53
--	openauthjs/openauth/examples/client/astro/src/auth.ts:11:45
--	openauthjs/openauth/examples/client/astro/src/auth.ts:17:43
--	openauthjs/openauth/examples/client/cloudflare-api/api.ts:71:7
--	openauthjs/openauth/examples/client/cloudflare-api/api.ts:77:7
--	openauthjs/openauth/examples/client/lambda-api/api.ts:54:47
--	openauthjs/openauth/examples/client/lambda-api/api.ts:62:49
+false	anomalyco/browse/stress/lib/fixtures.ts:79:106	test page served on this machine without HTTPS
+false	anomalyco/browse/stress/lib/fixtures.ts:81:96	test page served on this machine without HTTPS
+false	anomalyco/nightmail/api/src/auth/account-login.ts:657:95	the page must read it; Secure and SameSite are already set
+false	documenso/documenso/apps/remix/app/routes/api+/preferred-team.tsx:19:30	remembers the chosen team, which page script also uses; not a secret
+false	documenso/documenso/apps/remix/server/middleware.ts:53:69	remembers the chosen team, which page script also uses; not a secret
+false	midday-ai/midday/apps/dashboard/src/actions/verify-otp-action.ts:46:61	remembers which sign-in button was used last, not a secret
+false	midday-ai/midday/apps/dashboard/src/actions/verify-otp-action.ts:53:51	short-lived flag that page script must read
+false	midday-ai/midday/apps/dashboard/src/app/api/auth/callback/route.ts:29:64	remembers which sign-in button was used last, not a secret
+false	midday-ai/midday/apps/dashboard/src/app/api/auth/callback/route.ts:51:53	short-lived flag that page script must read
+real	openauthjs/openauth/examples/client/astro/src/auth.ts:11:45	login token cookie set without Secure, in an example people copy
+real	openauthjs/openauth/examples/client/astro/src/auth.ts:17:43	login token cookie set without Secure, in an example people copy
+real	openauthjs/openauth/examples/client/cloudflare-api/api.ts:71:7	login token cookie set without Secure, in an example people copy
+real	openauthjs/openauth/examples/client/cloudflare-api/api.ts:77:7	login token cookie set without Secure, in an example people copy
+real	openauthjs/openauth/examples/client/lambda-api/api.ts:54:47	login token cookie set without Secure, in an example people copy
+real	openauthjs/openauth/examples/client/lambda-api/api.ts:62:49	login token cookie set without Secure, in an example people copy

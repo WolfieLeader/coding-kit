@@ -1,7 +1,7 @@
--	anomalyco/nightmail/app/src/features/campaigns/index.tsx:1173:16
--	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/teams/page.tsx:63:12
--	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/s/[shortId]/page.tsx:73:20
--	midday-ai/midday/apps/dashboard/src/components/attachment-item.tsx:62:14
--	midday-ai/midday/apps/dashboard/src/components/document-details.tsx:57:14
--	midday-ai/midday/apps/dashboard/src/components/invoice/email-preview.tsx:282:16
--	midday-ai/midday/packages/email/emails/invoice.tsx:154:12
+false	anomalyco/nightmail/app/src/features/campaigns/index.tsx:1173:16	limit is a true or false setting, not a number
+real	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/teams/page.tsx:63:12	a user with invites but no teams sees a 0 on the page
+real	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/s/[shortId]/page.tsx:73:20	an empty file shows a bare 0 instead of its size
+real	midday-ai/midday/apps/dashboard/src/components/attachment-item.tsx:62:14	an empty file shows a bare 0 instead of its size
+real	midday-ai/midday/apps/dashboard/src/components/document-details.tsx:57:14	an empty file shows a bare 0 instead of its size
+false	midday-ai/midday/apps/dashboard/src/components/invoice/email-preview.tsx:282:16	the amount is formatted text or null, never a number
+false	midday-ai/midday/packages/email/emails/invoice.tsx:154:12	the amount is formatted text or null, never a number

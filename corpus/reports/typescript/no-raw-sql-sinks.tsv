@@ -7,17 +7,17 @@
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:111:45
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:121:88
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:129:26
--	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:142:54
+false	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:142:54	helper called only with table names from a constant list
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:146:24
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:146:33
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:150:24
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:155:21
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:155:30
--	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:156:21
--	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:156:30
--	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:177:13
+false	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:156:21	relation name comes from a constant table list; values are bound
+false	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:156:30	statement built from constants in the script; values are bound
+false	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:177:13	table names come from a constant list in the script
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:189:37
--	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:189:46
+false	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:189:46	relation name and rows come from constants in the script
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:62:35
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:63:47
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:72:45
@@ -26,7 +26,7 @@
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:95:248
 -	anomalyco/nightmail/api/scripts/rehome-hosted-account.ts:99:37
 -	anomalyco/nightmail/api/scripts/sync-signups-list.ts:17:30
--	anomalyco/nightmail/api/scripts/sync-signups-list.ts:17:71
+false	anomalyco/nightmail/api/scripts/sync-signups-list.ts:17:71	table and key are literal unions, passed as literals
 -	anomalyco/nightmail/api/scripts/sync-signups-list.ts:23:64
 -	anomalyco/nightmail/api/scripts/sync-signups-list.ts:23:73
 -	anomalyco/nightmail/api/src/adapters/node.ts:161:11
@@ -34,31 +34,31 @@
 -	anomalyco/nightmail/api/src/audience/counts.ts:100:28
 -	anomalyco/nightmail/api/src/audience/counts.ts:227:22
 -	anomalyco/nightmail/api/src/audience/counts.ts:60:151
--	anomalyco/nightmail/api/src/audience/hygiene/lists.ts:391:26
+false	anomalyco/nightmail/api/src/audience/hygiene/lists.ts:391:26	interpolates a numeric constant; SET takes no bind value
 -	anomalyco/nightmail/api/src/audience/hygiene/risk.ts:98:86
--	anomalyco/nightmail/api/src/audience/query.ts:246:31
--	anomalyco/nightmail/api/src/audience/query.ts:249:59
+false	anomalyco/nightmail/api/src/audience/query.ts:246:31	column alias is f_ plus a loop index
+false	anomalyco/nightmail/api/src/audience/query.ts:249:59	column alias is f_ plus a loop index
 -	anomalyco/nightmail/api/src/audience/segments.ts:107:28
--	anomalyco/nightmail/api/src/audience/segments.ts:89:22
--	anomalyco/nightmail/api/src/audience/topics.ts:156:22
--	anomalyco/nightmail/api/src/auth/notices.ts:57:140
+false	anomalyco/nightmail/api/src/audience/segments.ts:89:22	maps the operator to one of three literals
+false	anomalyco/nightmail/api/src/audience/topics.ts:156:22	interpolates a numeric constant; SET takes no bind value
+false	anomalyco/nightmail/api/src/auth/notices.ts:57:140	table is a union of two literals, and both callers pass one
 -	anomalyco/nightmail/api/src/auth/notices.ts:71:41
 -	anomalyco/nightmail/api/src/billing/stripe/client.ts:946:127
--	anomalyco/nightmail/api/src/billing/stripe/client.ts:946:44
--	anomalyco/nightmail/api/src/billing/stripe/webhook.ts:36:109
--	anomalyco/nightmail/api/src/core/http.ts:28:24
+false	anomalyco/nightmail/api/src/billing/stripe/client.ts:946:44	column comes from a literal list on the next line
+false	anomalyco/nightmail/api/src/billing/stripe/webhook.ts:36:109	column is a union of four literals, and every caller passes one
+false	anomalyco/nightmail/api/src/core/http.ts:28:24	seconds are checked to be a whole number; SET takes no bind value
 -	anomalyco/nightmail/api/src/core/maintenance.ts:222:13
--	anomalyco/nightmail/api/src/core/maintenance.ts:229:15
+false	anomalyco/nightmail/api/src/core/maintenance.ts:229:15	table names are literals at every caller
 -	anomalyco/nightmail/api/src/core/maintenance.ts:229:45
 -	anomalyco/nightmail/api/src/core/maintenance.ts:241:38
 -	anomalyco/nightmail/api/src/core/maintenance.ts:695:26
 -	anomalyco/nightmail/api/src/core/states.ts:411:149
 -	anomalyco/nightmail/api/src/domains/claims.ts:213:57
--	anomalyco/nightmail/api/src/domains/claims.ts:93:52
--	anomalyco/nightmail/api/src/domains/routes.ts:432:23
+false	anomalyco/nightmail/api/src/domains/claims.ts:93:52	picks between two literal function names from config
+false	anomalyco/nightmail/api/src/domains/routes.ts:432:23	table, column and format are literals at all three callers
 -	anomalyco/nightmail/api/src/domains/routes.ts:432:46
 -	anomalyco/nightmail/api/src/domains/routes.ts:432:67
--	anomalyco/nightmail/api/src/flows/erase.ts:24:40
+false	anomalyco/nightmail/api/src/flows/erase.ts:24:40	loops over a literal list of table names
 -	anomalyco/nightmail/api/src/flows/erase.ts:27:40
 -	anomalyco/nightmail/api/src/flows/erase.ts:30:40
 -	anomalyco/nightmail/api/src/flows/runner.ts:102:33
@@ -67,50 +67,50 @@
 -	anomalyco/nightmail/api/src/logs/retention.ts:99:18
 -	anomalyco/nightmail/api/src/logs/routes.ts:413:24
 -	anomalyco/nightmail/api/src/mailbox/inbound/bounds.ts:30:81
--	anomalyco/nightmail/api/src/mailbox/inbound/threads.ts:164:61
+false	anomalyco/nightmail/api/src/mailbox/inbound/threads.ts:164:61	alias is one of three literals at its calls
 -	anomalyco/nightmail/api/src/mailbox/inbound/threads.ts:396:28
--	anomalyco/nightmail/api/src/mailbox/inbound/threads.ts:98:15
--	anomalyco/nightmail/api/src/migrate.ts:109:141
+false	anomalyco/nightmail/api/src/mailbox/inbound/threads.ts:98:15	alias is s or t, a literal at each call
+false	anomalyco/nightmail/api/src/migrate.ts:109:141	index name already matched a letters, digits and underscore regex
 -	anomalyco/nightmail/api/src/migrate.ts:109:154
--	anomalyco/nightmail/api/src/migrate.ts:128:15
+false	anomalyco/nightmail/api/src/migrate.ts:128:15	picks between two literal timeouts; SET takes no bind value
 -	anomalyco/nightmail/api/src/migrate.ts:37:27
 -	anomalyco/nightmail/api/src/migrate.ts:37:40
 -	anomalyco/nightmail/api/src/migrate.ts:46:27
 -	anomalyco/nightmail/api/src/migrate.ts:46:40
 -	anomalyco/nightmail/api/src/operator/health/mx.ts:210:37
 -	anomalyco/nightmail/api/src/operator/mx-levers.ts:73:33
--	anomalyco/nightmail/api/src/operator/overrides.ts:499:33
+false	anomalyco/nightmail/api/src/operator/overrides.ts:499:33	column is one of three literals used just below
 -	anomalyco/nightmail/api/src/protocol/gateway.ts:224:59
 -	anomalyco/nightmail/api/src/sending/claim.ts:52:14
 -	anomalyco/nightmail/api/src/sending/claim.ts:58:30
 -	anomalyco/nightmail/api/src/sending/claim.ts:67:59
 -	anomalyco/nightmail/api/src/sending/claim.ts:84:48
 -	anomalyco/nightmail/api/src/sending/outcomes.ts:11:49
--	anomalyco/nightmail/api/src/sending/outcomes.ts:12:89
--	anomalyco/nightmail/api/src/sending/quota.ts:110:120
+false	anomalyco/nightmail/api/src/sending/outcomes.ts:12:89	value is a number from a constant bit map
+false	anomalyco/nightmail/api/src/sending/quota.ts:110:120	names come from the Drizzle table definition
 -	anomalyco/nightmail/api/src/sending/quota.ts:110:18
 -	anomalyco/nightmail/api/src/sending/quota.ts:141:17
 -	anomalyco/nightmail/api/src/sending/quota.ts:142:19
 -	anomalyco/nightmail/api/src/sending/quota.ts:142:88
--	anomalyco/nightmail/api/src/sending/schemas.ts:43:66
+false	anomalyco/nightmail/api/src/sending/schemas.ts:43:66	picks between two literal table names from config
 -	anomalyco/nightmail/api/src/sending/tallies.ts:115:26
 -	anomalyco/nightmail/api/src/sending/tallies.ts:148:26
 -	anomalyco/nightmail/api/src/sending/tallies.ts:178:26
 -	anomalyco/nightmail/api/src/sending/tallies.ts:44:66
 -	anomalyco/nightmail/api/src/standing/deliverability.ts:211:55
 -	anomalyco/nightmail/api/src/standing/deliverability.ts:211:85
--	anomalyco/nightmail/api/src/standing/deliverability.ts:300:17
--	anomalyco/nightmail/api/src/standing/delivery-history.ts:157:9
+false	anomalyco/nightmail/api/src/standing/deliverability.ts:300:17	event types come from a constant map, never from the query
+false	anomalyco/nightmail/api/src/standing/delivery-history.ts:157:9	column names from a constant list of bounce classes
 -	anomalyco/nightmail/api/src/standing/delivery-history.ts:164:9
 -	anomalyco/nightmail/api/src/standing/delivery-history.ts:94:78
 -	anomalyco/nightmail/api/src/standing/engine.ts:213:33
 -	anomalyco/nightmail/api/tear/admission/admission.host.ts:1141:23
 -	anomalyco/nightmail/api/tear/admission/admission.host.ts:1141:41
--	anomalyco/nightmail/api/tear/admission/admission.host.ts:1261:33
+false	anomalyco/nightmail/api/tear/admission/admission.host.ts:1261:33	picks between two literal subqueries; the workspace is bound
 -	anomalyco/nightmail/api/tear/admission/admission.host.ts:1262:7
 -	anomalyco/nightmail/api/tear/admission/admission.host.ts:1384:33
 -	anomalyco/nightmail/api/tear/admission/admission.host.ts:1385:7
--	anomalyco/nightmail/api/tear/admission/admission.host.ts:299:62
+false	anomalyco/nightmail/api/tear/admission/admission.host.ts:299:62	test cleanup; workspace IDs are checked against a strict regex first
 -	anomalyco/nightmail/api/tear/admission/admission.host.ts:300:7
 -	anomalyco/nightmail/api/tear/admission/admission.host.ts:301:7
 -	anomalyco/nightmail/api/tear/admission/admission.host.ts:302:7
@@ -122,8 +122,8 @@
 -	anomalyco/nightmail/api/tear/byo-regional/byo-regional.host.ts:577:47
 -	anomalyco/nightmail/api/tear/dispatch/dispatch.host.ts:107:49
 -	anomalyco/nightmail/api/tear/dispatch/dispatch.host.ts:510:47
--	anomalyco/nightmail/api/tear/safety/scale-reads.host.ts:224:13
--	anomalyco/nightmail/api/tear/safety/scale-reads.host.ts:226:30
+false	anomalyco/nightmail/api/tear/safety/scale-reads.host.ts:224:13	test re-prepares the query text the app itself sent
+false	anomalyco/nightmail/api/tear/safety/scale-reads.host.ts:226:30	test harness; EXPLAIN EXECUTE takes no bind values, and the literals are escaped
 -	anomalyco/nightmail/api/tear/safety/workspace-isolation.host.ts:1656:29
 -	anomalyco/nightmail/api/tear/safety/workspace-isolation.host.ts:1659:29
 -	anomalyco/nightmail/api/tear/safety/workspace-isolation.host.ts:2514:47
@@ -132,16 +132,16 @@
 -	anomalyco/nightmail/api/tear/safety/workspace-isolation.host.ts:3557:26
 -	anomalyco/nightmail/api/tear/safety/workspace-isolation.host.ts:735:7
 -	anomalyco/nightmail/api/tear/ses/ses.host.ts:683:17
--	anomalyco/nightmail/support/src/conversation/store.ts:110:97
+false	anomalyco/nightmail/support/src/conversation/store.ts:110:97	renames tables from a literal list; no input reaches the name
 -	anomalyco/nightmail/support/src/conversation/store.ts:124:109
 -	anomalyco/nightmail/support/src/intake.ts:62:38
--	anomalyco/opencode/packages/core/src/database/migration/20260410174513_workspace-name.ts:25:9
--	anomalyco/opencode/packages/core/src/database/v1-migration.bun.ts:999:19
+false	anomalyco/opencode/packages/core/src/database/migration/20260410174513_workspace-name.ts:25:9	picks between a literal column name and an empty string
+false	anomalyco/opencode/packages/core/src/database/v1-migration.bun.ts:999:19	column names come from a definition object in code, not from data
 -	anomalyco/opencode/packages/core/src/session/asset.ts:1036:77
--	anomalyco/opencode/packages/core/src/session/search-index.ts:162:20
+false	anomalyco/opencode/packages/core/src/session/search-index.ts:162:20	picks between two literal function names
 -	anomalyco/opencode/packages/core/src/session/search-index.ts:166:40
 -	anomalyco/opencode/packages/core/src/session/search-index.ts:167:40
--	anomalyco/opencode/packages/core/src/session/search-index.ts:255:20
+false	anomalyco/opencode/packages/core/src/session/search-index.ts:255:20	view text built from a constant character table and a constant length
 -	anomalyco/opencode/packages/core/src/session/search-index.ts:286:7
 -	anomalyco/opencode/packages/core/src/session/search-index.ts:288:7
 -	anomalyco/opencode/packages/core/src/session/search-index.ts:300:7
@@ -149,25 +149,25 @@
 -	anomalyco/opencode/packages/core/src/session/search-index.ts:371:41
 -	anomalyco/opencode/packages/core/src/session/search-index.ts:385:44
 -	anomalyco/opencode/packages/core/src/session/search-index.ts:396:44
--	anomalyco/opencode/packages/data/core/src/domain/inference.ts:138:10
+false	anomalyco/opencode/packages/data/core/src/domain/inference.ts:138:10	fragments are constants, dates and configuration, escaped by its own quoting helpers
 -	anomalyco/opencode/packages/data/core/src/domain/inference.ts:303:10
 -	anomalyco/opencode/packages/data/core/src/domain/stat.ts:267:10
 -	anomalyco/opencode/packages/data/core/src/ensure-unique-users.ts:56:24
 -	anomalyco/opencode/packages/data/core/src/r2-sql.ts:124:10
 -	anomalyco/opencode/services/update/src/index.ts:200:9
--	anomalyco/opencode/services/update/src/index.ts:499:13
+false	anomalyco/opencode/services/update/src/index.ts:499:13	flag is active or minimum, a literal at both callers
 -	anomalyco/opencode/services/update/src/index.ts:504:7
--	documenso/documenso/packages/lib/jobs/definitions/internal/backport-subscription-claims.handler.ts:23:11
+false	documenso/documenso/packages/lib/jobs/definitions/internal/backport-subscription-claims.handler.ts:23:11	Prisma's tagged executeRaw binds every value already
 -	documenso/documenso/packages/lib/jobs/definitions/internal/cleanup-admin-rule-matches.handler.ts:19:21
--	documenso/documenso/packages/lib/jobs/definitions/internal/cleanup-rate-limits.handler.ts:18:21
+false	documenso/documenso/packages/lib/jobs/definitions/internal/cleanup-rate-limits.handler.ts:18:21	Prisma's tagged executeRaw binds every value already
 -	documenso/documenso/packages/lib/server-only/envelope/lock-envelope.ts:34:22
 -	kitlangton/motel/src/services/TelemetryStore.ts:1034:15
 -	kitlangton/motel/src/services/TelemetryStore.ts:1036:16
 -	kitlangton/motel/src/services/TelemetryStore.ts:1040:15
--	kitlangton/motel/src/services/TelemetryStore.ts:1041:15
--	kitlangton/motel/src/services/TelemetryStore.ts:1042:15
+false	kitlangton/motel/src/services/TelemetryStore.ts:1041:15	builds only question-mark placeholders; values are bound
+false	kitlangton/motel/src/services/TelemetryStore.ts:1042:15	builds only question-mark placeholders; values are bound
 -	kitlangton/motel/src/services/TelemetryStore.ts:1124:28
--	kitlangton/motel/src/services/TelemetryStore.ts:1295:26
+false	kitlangton/motel/src/services/TelemetryStore.ts:1295:26	builds only question-mark placeholders; values are bound
 -	kitlangton/motel/src/services/TelemetryStore.ts:1341:21
 -	kitlangton/motel/src/services/TelemetryStore.ts:1416:27
 -	kitlangton/motel/src/services/TelemetryStore.ts:1553:36
@@ -179,7 +179,7 @@
 -	kitlangton/motel/src/services/TelemetryStore.ts:1854:27
 -	kitlangton/motel/src/services/TelemetryStore.ts:1941:27
 -	kitlangton/motel/src/services/TelemetryStore.ts:1979:29
--	kitlangton/motel/src/services/TelemetryStore.ts:1991:29
+false	kitlangton/motel/src/services/TelemetryStore.ts:1991:29	interpolates one literal clause; the service name is bound
 -	kitlangton/motel/src/services/TelemetryStore.ts:2017:29
 -	kitlangton/motel/src/services/TelemetryStore.ts:2029:29
 -	kitlangton/motel/src/services/TelemetryStore.ts:2067:29
@@ -187,14 +187,14 @@
 -	kitlangton/motel/src/services/TelemetryStore.ts:2202:26
 -	kitlangton/motel/src/services/TelemetryStore.ts:2229:27
 -	kitlangton/motel/src/services/TelemetryStore.ts:2255:36
--	kitlangton/motel/src/services/TelemetryStore.ts:2413:28
+false	kitlangton/motel/src/services/TelemetryStore.ts:2413:28	joins literal clauses; every value is bound
 -	kitlangton/motel/src/services/TelemetryStore.ts:2436:27
--	kitlangton/motel/src/services/TelemetryStore.ts:2464:34
+false	kitlangton/motel/src/services/TelemetryStore.ts:2464:34	builds only question-mark placeholders; values are bound
 -	kitlangton/motel/src/services/TelemetryStore.ts:417:8
 -	kitlangton/motel/src/services/TelemetryStore.ts:437:8
 -	kitlangton/motel/src/services/TelemetryStore.ts:720:13
 -	kitlangton/motel/src/services/TelemetryStore.ts:858:22
--	kitlangton/motel/src/services/TelemetryStore.ts:878:28
+false	kitlangton/motel/src/services/TelemetryStore.ts:878:28	builds only question-mark placeholders; values are bound
 -	kitlangton/motel/src/services/TelemetryStore.ts:885:28
 -	kitlangton/motel/src/services/TelemetryStore.ts:902:22
 -	kitlangton/motel/src/services/TelemetryStore.ts:918:22
@@ -203,7 +203,7 @@
 -	midday-ai/midday/packages/db/src/scripts/eval-similar-transactions.ts:131:15
 -	midday-ai/midday/packages/db/src/scripts/eval-similar-transactions.ts:165:11
 -	midday-ai/midday/packages/db/src/scripts/matching-eval-db.ts:243:11
--	midday-ai/midday/packages/db/src/scripts/matching-eval-db.ts:256:28
+false	midday-ai/midday/packages/db/src/scripts/matching-eval-db.ts:256:28	interpolates a literal team filter or nothing; the ID is bound
 -	midday-ai/midday/packages/db/src/scripts/matching-eval-db.ts:298:23
 -	midday-ai/midday/packages/db/src/scripts/matching-eval-db.ts:346:35
 -	midday-ai/midday/packages/db/src/scripts/matching-eval-db.ts:347:30

@@ -5,7 +5,7 @@
 -	anomalyco/browse/cli/test/allowlist-popup.integration.test.ts:159:11
 -	anomalyco/browse/cli/test/attach-timeout.integration.test.ts:72:5
 -	anomalyco/browse/cli/test/attach-timeout.integration.test.ts:81:63
--	anomalyco/browse/cli/test/auto-update.test.ts:431:13
+false	anomalyco/browse/cli/test/auto-update.test.ts:431:13	proves no second spawn within 10 ms; absence has no signal
 -	anomalyco/browse/cli/test/auto-update.test.ts:571:13
 -	anomalyco/browse/cli/test/auto-update.test.ts:677:13
 -	anomalyco/browse/cli/test/capture-lifetime.test.ts:19:11
@@ -22,7 +22,7 @@
 -	anomalyco/browse/cli/test/fetch-intercept-release.integration.test.ts:301:11
 -	anomalyco/browse/cli/test/fetch-intercept-release.integration.test.ts:319:11
 -	anomalyco/browse/cli/test/fetch-intercept-release.integration.test.ts:442:11
--	anomalyco/browse/cli/test/handoff.test.ts:70:11
+false	anomalyco/browse/cli/test/handoff.test.ts:70:11	no-settle check with a 5 ms pause; there is no event to wait for
 -	anomalyco/browse/cli/test/legacy-runtime.test.ts:197:13
 -	anomalyco/browse/cli/test/legacy-runtime.test.ts:51:24
 -	anomalyco/browse/cli/test/legacy-runtime.test.ts:54:65
@@ -55,9 +55,9 @@
 -	anomalyco/browse/cli/test/relay-restart-targets.integration.test.ts:397:112
 -	anomalyco/browse/cli/test/relay-restart-targets.integration.test.ts:40:11
 -	anomalyco/browse/cli/test/relay.integration.test.ts:192:11
--	anomalyco/browse/cli/test/relay.integration.test.ts:205:11
+real	anomalyco/browse/cli/test/relay.integration.test.ts:205:11	fixed 100 ms before reading a close code that could be polled
 -	anomalyco/browse/cli/test/relay.integration.test.ts:214:11
--	anomalyco/browse/cli/test/relay.integration.test.ts:225:11
+real	anomalyco/browse/cli/test/relay.integration.test.ts:225:11	fixed 100 ms before reading a close code that could be polled
 -	anomalyco/browse/cli/test/relay.integration.test.ts:344:11
 -	anomalyco/browse/cli/test/relay.integration.test.ts:359:44
 -	anomalyco/browse/cli/test/relay.integration.test.ts:425:109
@@ -68,7 +68,7 @@
 -	anomalyco/browse/cli/test/relay.integration.test.ts:487:71
 -	anomalyco/browse/cli/test/relay.integration.test.ts:533:13
 -	anomalyco/browse/cli/test/relay.integration.test.ts:665:11
--	anomalyco/browse/cli/test/session-close-drain.test.ts:103:80
+false	anomalyco/browse/cli/test/session-close-drain.test.ts:103:80	bounded poll until the catalog write is recorded
 -	anomalyco/browse/cli/test/session-close-drain.test.ts:38:5
 -	anomalyco/browse/cli/test/session-close-drain.test.ts:93:13
 -	anomalyco/browse/cli/test/session-close-drain.test.ts:99:90
@@ -81,8 +81,8 @@
 -	anomalyco/browse/cli/test/session-manager.test.ts:509:11
 -	anomalyco/browse/cli/test/session-manager.test.ts:575:77
 -	anomalyco/browse/cli/test/session-manager.test.ts:581:7
--	anomalyco/browse/cli/test/session-manager.test.ts:607:11
--	anomalyco/browse/cli/test/session-manager.test.ts:615:13
+real	anomalyco/browse/cli/test/session-manager.test.ts:607:11	sleeps 550 ms past a fake 500 ms check that the test could control
+real	anomalyco/browse/cli/test/session-manager.test.ts:615:13	real 90 ms against a 50 ms limit; a controlled clock removes the race
 -	anomalyco/browse/cli/test/session-manager.test.ts:617:13
 -	anomalyco/browse/cli/test/session-manager.test.ts:652:73
 -	anomalyco/browse/cli/test/session-manager.test.ts:656:72
@@ -101,7 +101,7 @@
 -	anomalyco/browse/test/debugger-hub.test.ts:40:47
 -	anomalyco/browse/test/debugger-hub.test.ts:71:36
 -	anomalyco/browse/test/firefox-security.test.ts:328:11
--	anomalyco/browse/test/firefox-security.test.ts:338:11
+real	anomalyco/browse/test/firefox-security.test.ts:338:11	50 ms retry timer runs in-process, so fake timers could step past it exactly
 -	anomalyco/browse/test/firefox-security.test.ts:344:11
 -	anomalyco/browse/test/helpers-scroll.test.ts:161:14
 -	anomalyco/browse/test/net-quiet.test.ts:68:46
@@ -117,7 +117,7 @@
 -	anomalyco/nightmail/api/api.acceptance.test.ts:12986:86
 -	anomalyco/nightmail/api/api.acceptance.test.ts:13189:54
 -	anomalyco/nightmail/api/api.acceptance.test.ts:13196:86
--	anomalyco/nightmail/api/api.acceptance.test.ts:16950:112
+false	anomalyco/nightmail/api/api.acceptance.test.ts:16950:112	loop polls Postgres until the blocked query shows, with a deadline
 -	anomalyco/nightmail/api/api.acceptance.test.ts:16968:123
 -	anomalyco/nightmail/api/api.acceptance.test.ts:18784:135
 -	anomalyco/nightmail/api/api.acceptance.test.ts:19048:186
@@ -178,11 +178,11 @@
 -	anomalyco/nightmail/api/api.acceptance.test.ts:38930:140
 -	anomalyco/nightmail/api/api.acceptance.test.ts:41357:107
 -	anomalyco/nightmail/api/api.acceptance.test.ts:41435:162
--	anomalyco/nightmail/api/api.acceptance.test.ts:41613:224
--	anomalyco/nightmail/api/api.acceptance.test.ts:43478:41
+false	anomalyco/nightmail/api/api.acceptance.test.ts:41613:224	simulates a 20 ms slow webhook job; it is the workload, not a wait
+false	anomalyco/nightmail/api/api.acceptance.test.ts:43478:41	interval samples heap while the campaign runs; it waits for nothing
 -	anomalyco/nightmail/api/api.acceptance.test.ts:43901:87
 -	anomalyco/nightmail/api/api.acceptance.test.ts:44377:224
--	anomalyco/nightmail/api/api.acceptance.test.ts:46960:107
+false	anomalyco/nightmail/api/api.acceptance.test.ts:46960:107	fake cache write is slow on purpose, to prove the server awaits it
 -	anomalyco/nightmail/api/api.acceptance.test.ts:4770:48
 -	anomalyco/nightmail/api/api.acceptance.test.ts:48124:203
 -	anomalyco/nightmail/api/api.acceptance.test.ts:48684:203
@@ -232,11 +232,11 @@
 -	anomalyco/nightmail/api/api.acceptance.test.ts:54564:44
 -	anomalyco/nightmail/api/api.acceptance.test.ts:54881:52
 -	anomalyco/nightmail/api/api.acceptance.test.ts:56088:36
--	anomalyco/nightmail/api/api.acceptance.test.ts:60140:124
+false	anomalyco/nightmail/api/api.acceptance.test.ts:60140:124	bounded poll helper that takes a condition
 -	anomalyco/nightmail/api/api.acceptance.test.ts:60927:44
 -	anomalyco/nightmail/api/api.acceptance.test.ts:61067:73
 -	anomalyco/nightmail/api/api.acceptance.test.ts:61239:126
--	anomalyco/nightmail/api/api.acceptance.test.ts:61240:66
+false	anomalyco/nightmail/api/api.acceptance.test.ts:61240:66	interval keeps waking the lane as test load; it waits for nothing
 -	anomalyco/nightmail/api/api.acceptance.test.ts:61387:34
 -	anomalyco/nightmail/api/api.acceptance.test.ts:6148:240
 -	anomalyco/nightmail/api/api.acceptance.test.ts:61516:30
@@ -257,14 +257,14 @@
 -	anomalyco/nightmail/api/api.acceptance.test.ts:7007:111
 -	anomalyco/nightmail/api/api.acceptance.test.ts:70576:70
 -	anomalyco/nightmail/api/api.acceptance.test.ts:70642:72
--	anomalyco/nightmail/api/api.acceptance.test.ts:70649:83
+false	anomalyco/nightmail/api/api.acceptance.test.ts:70649:83	pause inside a deadline poll of the server log and health route
 -	anomalyco/nightmail/api/api.acceptance.test.ts:70736:106
--	anomalyco/nightmail/api/api.acceptance.test.ts:70795:172
+false	anomalyco/nightmail/api/api.acceptance.test.ts:70795:172	poll with a 10 s deadline until the expected wakes arrive
 -	anomalyco/nightmail/api/api.acceptance.test.ts:70796:83
 -	anomalyco/nightmail/api/api.acceptance.test.ts:70837:30
 -	anomalyco/nightmail/api/api.acceptance.test.ts:71095:101
 -	anomalyco/nightmail/api/api.acceptance.test.ts:71146:88
--	anomalyco/nightmail/api/api.acceptance.test.ts:71169:28
+false	anomalyco/nightmail/api/api.acceptance.test.ts:71169:28	proves no late wake arrives from a separate server; nothing signals absence
 -	anomalyco/nightmail/api/api.acceptance.test.ts:71229:60
 -	anomalyco/nightmail/api/api.acceptance.test.ts:71239:32
 -	anomalyco/nightmail/api/api.acceptance.test.ts:71250:34
@@ -284,7 +284,7 @@
 -	anomalyco/nightmail/support/test/support.test.ts:1191:188
 -	anomalyco/nightmail/support/test/support.test.ts:1231:28
 -	anomalyco/nightmail/support/test/support.test.ts:1244:28
--	anomalyco/nightmail/support/test/support.test.ts:1253:28
+real	anomalyco/nightmail/support/test/support.test.ts:1253:28	fixed 3 s before checking the message was read; that call can be polled
 -	anomalyco/nightmail/support/test/support.test.ts:1373:28
 -	anomalyco/nightmail/support/test/support.test.ts:1383:28
 -	anomalyco/nightmail/support/test/support.test.ts:1401:28
@@ -294,7 +294,7 @@
 -	anomalyco/nightmail/support/test/support.test.ts:2169:30
 -	anomalyco/nightmail/support/test/support.test.ts:2448:137
 -	anomalyco/nightmail/support/test/support.test.ts:2484:137
--	anomalyco/nightmail/support/test/support.test.ts:2508:137
+false	anomalyco/nightmail/support/test/support.test.ts:2508:137	bounded poll until a matching socket frame arrives
 -	anomalyco/nightmail/support/test/support.test.ts:2723:30
 -	anomalyco/nightmail/support/test/support.test.ts:2747:30
 -	anomalyco/nightmail/support/test/support.test.ts:2766:30
@@ -332,17 +332,17 @@
 -	anomalyco/opencode/packages/cli/test/run/noninteractive.test.ts:455:11
 -	anomalyco/opencode/packages/cli/test/run/noninteractive.test.ts:456:11
 -	anomalyco/opencode/packages/cli/test/run/noninteractive.test.ts:880:9
--	anomalyco/opencode/packages/cli/test/run/process.test.ts:161:13
+real	anomalyco/opencode/packages/cli/test/run/process.test.ts:161:13	guesses 50 ms before SIGTERM; the fake server could signal the wait request
 -	anomalyco/opencode/packages/cli/test/service-lifecycle.test.ts:206:9
 -	anomalyco/opencode/packages/cli/test/service-lifecycle.test.ts:232:11
 -	anomalyco/opencode/packages/cli/test/service-lifecycle.test.ts:242:11
 -	anomalyco/opencode/packages/cli/test/service-lifecycle.test.ts:295:11
 -	anomalyco/opencode/packages/client/test/service.test.ts:361:9
--	anomalyco/opencode/packages/client/test/service.test.ts:402:9
+false	anomalyco/opencode/packages/client/test/service.test.ts:402:9	proves no replacement process is spawned; absence has no signal
 -	anomalyco/opencode/packages/client/test/shared-events.test.ts:204:9
 -	anomalyco/opencode/packages/codemode/test/suspend.test.ts:395:11
 -	anomalyco/opencode/packages/core/test/codemode/execute-durable.test.ts:515:11
--	anomalyco/opencode/packages/core/test/codemode/execute-durable.test.ts:742:11
+real	anomalyco/opencode/packages/core/test/codemode/execute-durable.test.ts:742:11	guesses 10 ms for the second edit; its wait hook could signal
 -	anomalyco/opencode/packages/core/test/effect/cross-spawn-spawner.test.ts:51:36
 -	anomalyco/opencode/packages/core/test/image-photon.test.ts:55:19
 -	anomalyco/opencode/packages/core/test/mcp/config.test.ts:226:37
@@ -355,7 +355,7 @@
 -	anomalyco/opencode/packages/core/test/mcp/oauth.test.ts:969:80
 -	anomalyco/opencode/packages/core/test/mcp/quirks.test.ts:387:39
 -	anomalyco/opencode/packages/core/test/mcp/stdio.test.ts:118:35
--	anomalyco/opencode/packages/core/test/mcp/stdio.test.ts:204:35
+false	anomalyco/opencode/packages/core/test/mcp/stdio.test.ts:204:35	polls until the child process is gone, with a deadline
 -	anomalyco/opencode/packages/core/test/plugin/module.test.ts:129:33
 -	anomalyco/opencode/packages/core/test/plugin/provider-azure.test.ts:250:37
 -	anomalyco/opencode/packages/core/test/plugin/provider-azure.test.ts:419:35
@@ -363,7 +363,7 @@
 -	anomalyco/opencode/packages/core/test/plugin/provider-ollama.test.ts:34:35
 -	anomalyco/opencode/packages/core/test/plugin/provider-opencode-watches.test.ts:109:15
 -	anomalyco/opencode/packages/core/test/plugin/provider-opencode-watches.test.ts:318:37
--	anomalyco/opencode/packages/core/test/plugin/provider-opencode-watches.test.ts:330:37
+false	anomalyco/opencode/packages/core/test/plugin/provider-opencode-watches.test.ts:330:37	proves no watch opens; absence has no signal to wait for
 -	anomalyco/opencode/packages/core/test/plugin/provider-opencode-watches.test.ts:596:39
 -	anomalyco/opencode/packages/core/test/plugin/provider-opencode-watches.test.ts:854:37
 -	anomalyco/opencode/packages/core/test/plugin/provider-vllm.test.ts:229:39
@@ -376,7 +376,7 @@
 -	anomalyco/opencode/packages/core/test/tool-html-markdown-budget.test.ts:30:17
 -	anomalyco/opencode/packages/core/test/tool-html-markdown-budget.test.ts:42:17
 -	anomalyco/opencode/packages/core/test/tool-schema.test.ts:534:11
--	anomalyco/opencode/packages/core/test/tool-shell.test.ts:2459:51
+false	anomalyco/opencode/packages/core/test/tool-shell.test.ts:2459:51	paces a loop that advances TestClock until the real shell call returns
 -	anomalyco/opencode/packages/core/test/tool-shell.test.ts:2991:75
 -	anomalyco/opencode/packages/core/test/tool-shell.test.ts:3301:43
 -	anomalyco/opencode/packages/core/test/tool-shell.test.ts:3782:78
@@ -418,7 +418,7 @@
 -	anomalyco/opencode/packages/tui/test/component/dialog-shell-output.test.tsx:191:9
 -	anomalyco/opencode/packages/tui/test/component/migration-overlay.test.tsx:60:11
 -	anomalyco/opencode/packages/tui/test/component/migration-overlay.test.tsx:95:9
--	anomalyco/opencode/packages/tui/test/component/session-tabs-marquee.test.tsx:94:11
+real	anomalyco/opencode/packages/tui/test/component/session-tabs-marquee.test.tsx:94:11	waits 5 ms for hover to clear, though the cleared state can be polled
 -	anomalyco/opencode/packages/tui/test/config-watch.test.tsx:48:13
 -	anomalyco/opencode/packages/tui/test/context/local-selection.test.tsx:200:11
 -	anomalyco/opencode/packages/tui/test/context/session-tabs.test.tsx:684:11
@@ -429,15 +429,15 @@
 -	anomalyco/opencode/packages/tui/test/mini/blocker.responsive.test.tsx:48:9
 -	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1330:11
 -	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1341:11
--	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1381:11
+false	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1381:11	sleep(0) yields one event-loop turn; no wall-clock wait
 -	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1389:11
 -	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1413:11
--	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1462:11
+false	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1462:11	sleep(0) yields one event-loop turn; no wall-clock wait
 -	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1467:11
 -	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1469:11
 -	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1474:11
 -	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1510:11
--	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1518:11
+false	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1518:11	sleep(0) yields one event-loop turn; no wall-clock wait
 -	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1542:11
 -	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1545:11
 -	anomalyco/opencode/packages/tui/test/mini/footer.view.test.tsx:1549:11
@@ -455,7 +455,7 @@
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:1137:31
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:1146:45
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:1147:13
--	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:1174:41
+false	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:1174:41	loop polls for the rename event with sleep(0)
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:1236:51
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:1250:51
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:1262:43
@@ -473,12 +473,12 @@
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:1990:41
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:2018:11
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:2037:13
--	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:2039:33
+false	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:2039:33	loop polls the refresh count with sleep(0); this is the condition wait
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:2079:13
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:2115:13
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:2185:11
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:2234:11
--	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:2309:11
+false	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:2309:11	sleep(0) yields one event-loop turn; no wall-clock wait
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:2359:11
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:2396:11
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:2436:11
@@ -497,10 +497,10 @@
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:3118:11
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:3243:28
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:3285:28
--	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:3326:11
+false	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:3326:11	sleep(0) yields one event-loop turn; no wall-clock wait
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:3328:11
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:3427:11
--	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:3428:11
+false	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:3428:11	sleep(0) yields one event-loop turn; no wall-clock wait
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:3505:11
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:3720:34
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:3721:11
@@ -531,7 +531,7 @@
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4419:37
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4432:13
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4518:11
--	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4520:35
+false	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4520:35	loop polls until child hydration starts, with sleep(0)
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4537:11
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4540:55
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4541:11
@@ -540,7 +540,7 @@
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4708:99
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4714:46
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4715:11
--	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4716:11
+false	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4716:11	sleep(0) yields one event-loop turn; no wall-clock wait
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:544:74
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:573:39
 -	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:617:98
@@ -581,11 +581,11 @@
 -	documenso/documenso/packages/app-tests/e2e/api/v2/find-documents.spec.ts:371:7
 -	documenso/documenso/packages/app-tests/e2e/api/v2/find-envelopes.spec.ts:258:7
 -	documenso/documenso/packages/app-tests/e2e/api/v2/find-envelopes.spec.ts:275:7
--	documenso/documenso/packages/app-tests/e2e/api/v2/organisation-rate-limits.spec.ts:201:36
--	documenso/documenso/packages/app-tests/e2e/api/v2/organisation-rate-limits.spec.ts:221:34
+false	documenso/documenso/packages/app-tests/e2e/api/v2/organisation-rate-limits.spec.ts:201:36	poll loop with a deadline until the server counter settles
+false	documenso/documenso/packages/app-tests/e2e/api/v2/organisation-rate-limits.spec.ts:221:34	aligns to the server's real rate-limit window; its clock cannot be faked
 -	documenso/documenso/packages/app-tests/e2e/api/v2/organisation-rate-limits.spec.ts:237:36
 -	documenso/documenso/packages/app-tests/e2e/api/v2/organisation-rate-limits.spec.ts:600:38
--	documenso/documenso/packages/app-tests/e2e/document-auth/access-auth-external-2fa.spec.ts:712:11
+false	documenso/documenso/packages/app-tests/e2e/document-auth/access-auth-external-2fa.spec.ts:712:11	waits for the server's real 15-minute bucket to turn; its clock cannot be faked
 -	documenso/documenso/packages/app-tests/e2e/document-auth/assistant-grouped-dictation-ui.spec.ts:60:9
 -	documenso/documenso/packages/app-tests/e2e/document-auth/next-recipient-dictation.spec.ts:304:9
 -	documenso/documenso/packages/app-tests/e2e/document-auth/next-recipient-dictation.spec.ts:334:9
@@ -608,16 +608,16 @@
 -	documenso/documenso/packages/app-tests/e2e/documents/cancel-documents.spec.ts:143:9
 -	documenso/documenso/packages/app-tests/e2e/documents/delete-documents.spec.ts:133:9
 -	documenso/documenso/packages/app-tests/e2e/documents/delete-documents.spec.ts:201:9
--	documenso/documenso/packages/app-tests/e2e/documents/delete-documents.spec.ts:230:9
+real	documenso/documenso/packages/app-tests/e2e/documents/delete-documents.spec.ts:230:9	fixed 2.5 s after Delete; the next assertion already retries
 -	documenso/documenso/packages/app-tests/e2e/documents/delete-documents.spec.ts:270:9
 -	documenso/documenso/packages/app-tests/e2e/documents/delete-documents.spec.ts:282:9
--	documenso/documenso/packages/app-tests/e2e/documents/delete-documents.spec.ts:91:9
+real	documenso/documenso/packages/app-tests/e2e/documents/delete-documents.spec.ts:91:9	fixed 2.5 s after Delete before an assertion that already retries
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-canvas-handle-click.spec.ts:51:9
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-content-autosave-race.spec.ts:62:38
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-content-image-upload-dialog.spec.ts:215:9
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-fields.spec.ts:108:9
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-fields.spec.ts:444:9
--	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-fields.spec.ts:97:9
+real	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-fields.spec.ts:97:9	guesses 300 ms for canvas render; the field count can be polled
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-items.spec.ts:631:11
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-items.spec.ts:632:5
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-recipient-autosave-race.spec.ts:99:38
@@ -625,11 +625,11 @@
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-replace-pdf.spec.ts:114:9
 -	documenso/documenso/packages/app-tests/e2e/envelopes/envelope-contents-inserted-on-send.spec.ts:214:9
 -	documenso/documenso/packages/app-tests/e2e/envelopes/envelope-page-canvas-loading.spec.ts:60:36
--	documenso/documenso/packages/app-tests/e2e/envelopes/envelope-v2-field-groups-pdf.spec.ts:133:11
+false	documenso/documenso/packages/app-tests/e2e/envelopes/envelope-v2-field-groups-pdf.spec.ts:133:11	holds 800 ms to prove the pinned bar stays; no event marks staying
 -	documenso/documenso/packages/app-tests/e2e/envelopes/envelope-v2-field-groups-pdf.spec.ts:305:11
 -	documenso/documenso/packages/app-tests/e2e/envelopes/envelope-v2-field-groups-pdf.spec.ts:324:11
 -	documenso/documenso/packages/app-tests/e2e/envelopes/envelope-v2-field-groups-signing.spec.ts:428:13
--	documenso/documenso/packages/app-tests/e2e/envelopes/envelope-v2-field-insertion.spec.ts:195:13
+real	documenso/documenso/packages/app-tests/e2e/envelopes/envelope-v2-field-insertion.spec.ts:195:13	fixed 500 ms per field; the remaining-fields text can be awaited
 -	documenso/documenso/packages/app-tests/e2e/features/include-document-certificate.spec.ts:176:11
 -	documenso/documenso/packages/app-tests/e2e/features/include-document-certificate.spec.ts:279:11
 -	documenso/documenso/packages/app-tests/e2e/features/include-document-certificate.spec.ts:60:11
@@ -652,7 +652,7 @@
 -	documenso/documenso/packages/app-tests/e2e/fixtures/envelope-editor.ts:523:9
 -	documenso/documenso/packages/app-tests/e2e/fixtures/envelope-editor.ts:601:9
 -	documenso/documenso/packages/app-tests/e2e/fixtures/envelope-editor.ts:649:13
--	documenso/documenso/packages/app-tests/e2e/fixtures/envelope-editor.ts:657:11
+real	documenso/documenso/packages/app-tests/e2e/fixtures/envelope-editor.ts:657:11	fixed 100 ms after Escape; the end of the drag can be awaited
 -	documenso/documenso/packages/app-tests/e2e/fixtures/envelope-editor.ts:661:9
 -	documenso/documenso/packages/app-tests/e2e/fixtures/envelope-editor.ts:708:9
 -	documenso/documenso/packages/app-tests/e2e/fixtures/generic.ts:17:9
@@ -680,7 +680,7 @@
 -	documenso/documenso/packages/app-tests/e2e/folders/team-account-folders.spec.ts:1869:9
 -	documenso/documenso/packages/app-tests/e2e/folders/team-account-folders.spec.ts:1915:9
 -	documenso/documenso/packages/app-tests/e2e/folders/team-account-folders.spec.ts:1961:9
--	documenso/documenso/packages/app-tests/e2e/folders/team-account-folders.spec.ts:2007:9
+real	documenso/documenso/packages/app-tests/e2e/folders/team-account-folders.spec.ts:2007:9	fixed 1 s stands in for waiting until the document list has loaded
 -	documenso/documenso/packages/app-tests/e2e/folders/team-account-folders.spec.ts:2053:9
 -	documenso/documenso/packages/app-tests/e2e/folders/team-account-folders.spec.ts:236:9
 -	documenso/documenso/packages/app-tests/e2e/folders/team-account-folders.spec.ts:403:9
@@ -689,7 +689,7 @@
 -	documenso/documenso/packages/app-tests/e2e/folders/team-account-folders.spec.ts:612:9
 -	documenso/documenso/packages/app-tests/e2e/folders/team-account-folders.spec.ts:887:9
 -	documenso/documenso/packages/app-tests/e2e/folders/team-account-folders.spec.ts:92:9
--	documenso/documenso/packages/app-tests/e2e/organisations/organisation-team-preferences.spec.ts:193:9
+real	documenso/documenso/packages/app-tests/e2e/organisations/organisation-team-preferences.spec.ts:193:9	fixed 2 s before a database read that could be polled
 -	documenso/documenso/packages/app-tests/e2e/organisations/organisation-team-preferences.spec.ts:326:9
 -	documenso/documenso/packages/app-tests/e2e/teams/search-documents.spec.ts:144:9
 -	documenso/documenso/packages/app-tests/e2e/teams/team-signature-settings.spec.ts:156:11
@@ -706,10 +706,10 @@
 -	documenso/documenso/packages/app-tests/e2e/templates/direct-templates.spec.ts:882:9
 -	documenso/documenso/packages/app-tests/e2e/user/auth-flow.spec.ts:26:9
 -	documenso/documenso/packages/app-tests/e2e/webhooks/webhooks-crud.spec.ts:209:9
--	documenso/documenso/packages/app-tests/e2e/webhooks/webhooks-crud.spec.ts:231:11
+real	documenso/documenso/packages/app-tests/e2e/webhooks/webhooks-crud.spec.ts:231:11	fixed 200 ms after removing a badge; the badge count can be asserted
 -	documenso/documenso/packages/app-tests/e2e/webhooks/webhooks-crud.spec.ts:236:9
 -	documenso/documenso/packages/app-tests/e2e/webhooks/webhooks-crud.spec.ts:240:9
--	documenso/documenso/packages/app-tests/e2e/webhooks/webhooks-crud.spec.ts:61:9
+real	documenso/documenso/packages/app-tests/e2e/webhooks/webhooks-crud.spec.ts:61:9	fixed 200 ms for a dropdown whose option click already waits
 -	kitlangton/motel/src/daemon.test.ts:287:9
 -	kitlangton/motel/src/daemon.test.ts:315:9
 -	kitlangton/motel/src/daemon.test.ts:343:9
@@ -718,7 +718,7 @@
 -	kitlangton/motel/src/daemon.test.ts:460:9
 -	kitlangton/motel/src/daemon.test.ts:79:36
 -	kitlangton/motel/src/ui/traceDetailsWidth.repro.test.ts:43:8
--	kitlangton/motel/src/ui/traceSortNav.repro.test.ts:43:8
+real	kitlangton/motel/src/ui/traceSortNav.repro.test.ts:43:8	fixed 120 ms after each key press; the terminal snapshot can be polled
 -	kitlangton/motel/src/ui/waterfallNav.repro.test.ts:54:8
 -	midday-ai/midday/apps/api/src/__tests__/e2e/rest-api.e2e.test.ts:30:50
 -	openauthjs/openauth/packages/openauth/test/scrap.test.ts:73:34

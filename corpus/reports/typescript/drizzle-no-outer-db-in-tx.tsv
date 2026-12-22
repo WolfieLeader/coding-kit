@@ -1,2 +1,2 @@
--	anomalyco/nightmail/api/src/campaigns/run.ts:166:26
--	anomalyco/opencode/packages/plugins/cloudflare-artifacts/test/fake-cloudflare.ts:96:30
+false	anomalyco/nightmail/api/src/campaigns/run.ts:166:26	separate connection on purpose, progress must commit outside the snapshot transaction
+false	anomalyco/opencode/packages/plugins/cloudflare-artifacts/test/fake-cloudflare.ts:96:30	plain SQLite database, whose transaction passes no handle

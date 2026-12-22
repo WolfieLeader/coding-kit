@@ -1,4 +1,4 @@
--	anomalyco/opencode/packages/core/test/database-drizzle.test.ts:187:20
--	anomalyco/opencode/packages/core/test/project.test.ts:142:14
--	anomalyco/opencode/packages/core/test/project.test.ts:309:10
--	anomalyco/opencode/packages/core/test/session-search-index.test.ts:344:16
+false	anomalyco/opencode/packages/core/test/database-drizzle.test.ts:187:20	test expects set() to throw, so no write runs
+false	anomalyco/opencode/packages/core/test/project.test.ts:142:14	test backdates its own database, every row is meant
+false	anomalyco/opencode/packages/core/test/project.test.ts:309:10	test helper backdates every project on purpose
+false	anomalyco/opencode/packages/core/test/session-search-index.test.ts:344:16	test deletes all projects on purpose to check the cascade

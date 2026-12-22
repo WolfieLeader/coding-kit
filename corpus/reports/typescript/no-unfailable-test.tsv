@@ -1,6 +1,6 @@
 -	anomalyco/browse/cli/test/relay-http-close.test.ts:9:1
 -	anomalyco/browse/test/agent-relay-pairing.test.ts:107:1
--	anomalyco/browse/test/net-quiet.test.ts:91:12
+real	anomalyco/browse/test/net-quiet.test.ts:91:12	copies the NET_QUIET_TYPES list; the line above tests its use
 -	anomalyco/browse/test/relay-discovery.test.ts:35:12
 -	anomalyco/nightmail/api/api.acceptance.test.ts:24402:3
 -	anomalyco/nightmail/api/api.acceptance.test.ts:43408:5
@@ -10,19 +10,19 @@
 -	anomalyco/opencode/packages/ai/test/examples.test.ts:66:3
 -	anomalyco/opencode/packages/ai/test/exports.test.ts:341:12
 -	anomalyco/opencode/packages/ai/test/exports.test.ts:342:12
--	anomalyco/opencode/packages/ai/test/exports.test.ts:343:12
+real	anomalyco/opencode/packages/ai/test/exports.test.ts:343:12	repeats the API name literal from anthropic-messages.ts
 -	anomalyco/opencode/packages/ai/test/exports.test.ts:57:12
 -	anomalyco/opencode/packages/ai/test/image.test.ts:385:5
 -	anomalyco/opencode/packages/ai/test/image.test.ts:400:5
 -	anomalyco/opencode/packages/ai/test/image.test.ts:407:7
 -	anomalyco/opencode/packages/ai/test/image.test.ts:594:5
 -	anomalyco/opencode/packages/ai/test/image.test.ts:603:5
--	anomalyco/opencode/packages/ai/test/provider-package.test.ts:40:14
+false	anomalyco/opencode/packages/ai/test/provider-package.test.ts:40:14	local model shadows the imported model; provider is computed by the package
 -	anomalyco/opencode/packages/ai/test/provider/mistral-chat.test.ts:27:12
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.test.ts:1776:10
 -	anomalyco/opencode/packages/cli-rs/parity/app/scenarios.test.tsx:43:3
 -	anomalyco/opencode/packages/cli/src/commands/handlers/api.test.ts:66:3
--	anomalyco/opencode/packages/cli/test/updater-install.test.ts:184:14
+false	anomalyco/opencode/packages/cli/test/updater-install.test.ts:184:14	local test fixture shadows the imported test; commands are recorded at run time
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:225:12
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:247:12
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:256:12
@@ -31,7 +31,7 @@
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:324:12
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:335:12
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:349:14
--	anomalyco/opencode/packages/cli/test/updater-install.test.ts:363:12
+false	anomalyco/opencode/packages/cli/test/updater-install.test.ts:363:12	local test fixture shadows the imported test; commands are recorded at run time
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:384:14
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:408:12
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:440:14
@@ -42,13 +42,13 @@
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:495:14
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:547:12
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:553:12
--	anomalyco/opencode/packages/cli/test/updater-install.test.ts:591:12
+false	anomalyco/opencode/packages/cli/test/updater-install.test.ts:591:12	local test fixture shadows the imported test; commands are recorded at run time
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:625:12
--	anomalyco/opencode/packages/cli/test/updater-install.test.ts:680:12
+false	anomalyco/opencode/packages/cli/test/updater-install.test.ts:680:12	local test fixture shadows the imported test; commands are recorded at run time
 -	anomalyco/opencode/packages/cli/test/updater-install.test.ts:693:12
--	anomalyco/opencode/packages/cli/test/updater-install.test.ts:747:14
--	anomalyco/opencode/packages/client/test/contract-identity.test.ts:37:10
--	anomalyco/opencode/packages/client/test/contract-identity.test.ts:38:10
+false	anomalyco/opencode/packages/cli/test/updater-install.test.ts:747:14	local test fixture shadows the imported test; commands are recorded at run time
+false	anomalyco/opencode/packages/client/test/contract-identity.test.ts:37:10	deliberate pin of a public schema name, read from schema metadata
+false	anomalyco/opencode/packages/client/test/contract-identity.test.ts:38:10	deliberate pin of a public schema name, read from schema metadata
 -	anomalyco/opencode/packages/client/test/solid-data.test.ts:631:1
 -	anomalyco/opencode/packages/core/test/artifact.test.ts:531:3
 -	anomalyco/opencode/packages/core/test/codemode/snapshot-file.test.ts:285:3
@@ -68,7 +68,7 @@
 -	anomalyco/opencode/packages/core/test/plugin/provider-vllm.test.ts:68:18
 -	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:157:14
 -	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:230:14
--	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:293:14
+false	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:293:14	requests is the fixture's recorder of real calls, not a constant
 -	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:310:14
 -	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:388:16
 -	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:407:16
@@ -76,25 +76,25 @@
 -	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:530:14
 -	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:551:14
 -	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:552:14
--	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:553:14
+false	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:553:14	requests is the fixture's recorder of real calls, not a constant
 -	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:56:16
 -	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:57:16
 -	anomalyco/opencode/packages/core/test/push-list.test.ts:86:3
--	anomalyco/opencode/packages/core/test/session-activation.test.ts:67:3
+false	anomalyco/opencode/packages/core/test/session-activation.test.ts:67:3	an unresolved command fails the yielded effect and so the test
 -	anomalyco/opencode/packages/core/test/session-run-coordinator.test.ts:53:3
 -	anomalyco/opencode/packages/core/test/session-run-coordinator.test.ts:550:3
 -	anomalyco/opencode/packages/core/test/shared-schema.test.ts:182:10
--	anomalyco/opencode/packages/core/test/shared-schema.test.ts:183:10
--	anomalyco/opencode/packages/core/test/shell-retention.test.ts:391:1
+false	anomalyco/opencode/packages/core/test/shared-schema.test.ts:183:10	deliberate pin of a public schema name, read from schema metadata
+false	anomalyco/opencode/packages/core/test/shell-retention.test.ts:391:1	until() dies when the shell's saved state never changes
 -	anomalyco/opencode/packages/core/test/tool-execute.test.ts:780:3
 -	anomalyco/opencode/packages/core/test/util/which.test.ts:49:3
--	anomalyco/opencode/packages/core/test/util/which.test.ts:89:3
--	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:159:12
+false	anomalyco/opencode/packages/core/test/util/which.test.ts:89:3	same() is a local helper that calls expect
+real	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:159:12	repeats a key of the alias table; other lines test the mapping
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:160:12
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:193:12
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:194:12
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:195:12
--	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:201:12
+real	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:201:12	repeats a key of the alias table; the next lines test the mapping
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:206:12
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:219:12
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:246:12
@@ -102,38 +102,38 @@
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:248:12
 -	anomalyco/opencode/packages/http-recorder/test/http.test.ts:140:3
 -	anomalyco/opencode/packages/http-recorder/test/http.test.ts:19:3
--	anomalyco/opencode/packages/plugin-browser/test/tunnel.test.ts:84:1
+false	anomalyco/opencode/packages/plugin-browser/test/tunnel.test.ts:84:1	opening a tunnel past the 64 slots rejects when slots are not freed
 -	anomalyco/opencode/packages/plugins/cloudflare-artifacts/test/cloudflare-artifacts.test.ts:79:3
 -	anomalyco/opencode/packages/plugins/cloudflare-artifacts/test/live.test.ts:147:3
--	anomalyco/opencode/packages/plugins/vercel-artifacts/test/live.test.ts:46:3
+false	anomalyco/opencode/packages/plugins/vercel-artifacts/test/live.test.ts:46:3	ArtifactConformance.run asserts every case with expect
 -	anomalyco/opencode/packages/schema/test/config.test.ts:151:12
 -	anomalyco/opencode/packages/schema/test/contract-hygiene.test.ts:297:12
--	anomalyco/opencode/packages/schema/test/contract-hygiene.test.ts:298:12
+false	anomalyco/opencode/packages/schema/test/contract-hygiene.test.ts:298:12	deliberate pin of a public schema name, read from schema metadata
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:169:12
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:174:12
--	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:180:12
+real	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:180:12	repeats Event.ephemeral from the source; the exact durable list already covers it
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:181:12
--	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:182:12
--	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:219:12
+real	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:182:12	repeats Event.ephemeral from the source; the exact durable list already covers it
+real	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:219:12	repeats version 1; the durable key list already pins session.text.started.1
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:220:12
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:227:12
--	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:58:12
+real	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:58:12	copies the one-item inventory from agent.ts; tests no behavior
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:59:12
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:60:12
--	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:61:12
+real	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:61:12	copies the one-item inventory from config.ts; tests no behavior
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:62:12
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:63:12
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:64:12
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:65:12
--	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:66:12
+real	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:66:12	copies the three-item inventory from persistent-pty.ts; tests no behavior
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:71:12
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:72:12
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:73:12
--	anomalyco/opencode/packages/schema/test/session-error.test.ts:7:12
+false	anomalyco/opencode/packages/schema/test/session-error.test.ts:7:12	deliberate pin of a public schema name, read from schema metadata
 -	anomalyco/opencode/packages/schema/test/vcs.test.ts:6:10
 -	anomalyco/opencode/packages/sdk/test/contract-identity.test.ts:113:10
 -	anomalyco/opencode/packages/sdk/test/contract-identity.test.ts:114:10
--	anomalyco/opencode/packages/sdk/test/embedded.test.ts:611:1
+false	anomalyco/opencode/packages/sdk/test/embedded.test.ts:611:1	workspaceModelScenario asserts calls and dies when the model never starts
 -	anomalyco/opencode/packages/sdk/test/embedded.test.ts:617:1
 -	anomalyco/opencode/packages/sdk/test/environment.test.ts:539:3
 -	anomalyco/opencode/packages/server/test/worktree.test.ts:12:3
@@ -141,14 +141,14 @@
 -	anomalyco/opencode/packages/simulation/test/protocol.test.ts:385:12
 -	anomalyco/opencode/packages/tui/test/app-lifecycle.test.tsx:223:1
 -	anomalyco/opencode/packages/tui/test/app-lifecycle.test.tsx:713:1
--	anomalyco/opencode/packages/tui/test/cli/tui/composer-keymap.test.tsx:317:1
+false	anomalyco/opencode/packages/tui/test/cli/tui/composer-keymap.test.tsx:317:1	waitFor throws unless ctrl+c closes the composer once
 -	anomalyco/opencode/packages/tui/test/cli/tui/data.test.tsx:2106:1
 -	anomalyco/opencode/packages/tui/test/cli/tui/data.test.tsx:2383:1
 -	anomalyco/opencode/packages/tui/test/cli/tui/data.test.tsx:2825:1
 -	anomalyco/opencode/packages/tui/test/cli/tui/dialog-integration.test.tsx:635:1
 -	anomalyco/opencode/packages/tui/test/cli/tui/dialog-mcp.test.tsx:37:1
--	anomalyco/opencode/packages/tui/test/cli/tui/dialog-select.test.tsx:311:1
--	anomalyco/opencode/packages/tui/test/cli/tui/use-event.test.tsx:271:3
+false	anomalyco/opencode/packages/tui/test/cli/tui/dialog-select.test.tsx:311:1	waitForFrame throws when the delete action never shows
+false	anomalyco/opencode/packages/tui/test/cli/tui/use-event.test.tsx:271:3	the test hangs until its timeout unless the request is aborted
 -	anomalyco/opencode/packages/tui/test/config.test.tsx:18:10
 -	anomalyco/opencode/packages/tui/test/context/session-tabs.test.tsx:301:1
 -	anomalyco/opencode/packages/tui/test/context/session-tabs.test.tsx:333:1
@@ -164,13 +164,13 @@
 -	anomalyco/opencode/packages/tui/test/session-compaction-fold.test.tsx:96:1
 -	anomalyco/opencode/packages/tui/test/ui/layout.test.ts:11:10
 -	anomalyco/opencode/packages/ui/src/navigation/segmented-control/segmented-control.test.ts:74:12
--	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:57:12
+real	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:57:12	copies ten swatch values; the test above checks them against the theme
 -	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:74:12
--	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:75:12
--	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:76:12
+real	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:75:12	copies a swatch hex; the test above checks the table against its themes
+real	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:76:12	copies a swatch hex; the test above checks the table against its themes
 -	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:77:12
 -	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:79:12
--	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:80:12
+real	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:80:12	copies a swatch hex; the test above checks the table against its themes
 -	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:81:12
 -	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:82:12
 -	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:84:12
@@ -182,16 +182,16 @@
 -	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:91:12
 -	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:92:12
 -	anomalyco/opencode/services/site/test/docs-route.test.ts:145:3
--	anomalyco/opencode/services/site/test/docs-route.test.ts:154:3
--	anomalyco/opencode/services/site/test/media.test.ts:6:12
+false	anomalyco/opencode/services/site/test/docs-route.test.ts:154:3	moved() is a local helper that calls expect
+real	anomalyco/opencode/services/site/test/media.test.ts:6:12	mediaBase literal copied; the next line tests mediaUrl with it
 -	anomalyco/opencode/services/site/test/security-headers.test.ts:33:12
 -	anomalyco/opencode/services/site/test/voice-routes.test.ts:20:40
 -	documenso/documenso/packages/app-tests/e2e/document-flow/stepper-component.spec.ts:34:1
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-content-images.spec.ts:416:3
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-content-images.spec.ts:436:3
--	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-contents.spec.ts:714:3
+false	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-contents.spec.ts:714:3	runFieldsAutoHideFlow asserts field visibility with expect
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-item-edit-dialog.spec.ts:251:3
--	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-item-edit-dialog.spec.ts:256:3
+false	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-item-edit-dialog.spec.ts:256:3	runClearFileSelectionFlow asserts dropzone and selected file with expect
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-item-edit-dialog.spec.ts:286:3
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-recipient-groups.spec.ts:132:3
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-recipient-groups.spec.ts:98:3
@@ -199,15 +199,15 @@
 -	documenso/documenso/packages/app-tests/e2e/envelopes/cert-page-dimensions.spec.ts:192:1
 -	documenso/documenso/packages/app-tests/e2e/envelopes/cert-page-dimensions.spec.ts:204:1
 -	documenso/documenso/packages/app-tests/e2e/organisations/manage-organisation.spec.ts:42:1
--	documenso/documenso/packages/app-tests/e2e/settings/unified-settings.spec.ts:510:3
--	documenso/documenso/packages/app-tests/e2e/settings/unified-settings.spec.ts:534:3
--	documenso/documenso/packages/app-tests/e2e/teams/manage-team.spec.ts:14:1
--	documenso/documenso/packages/app-tests/e2e/teams/manage-team.spec.ts:171:1
+false	documenso/documenso/packages/app-tests/e2e/settings/unified-settings.spec.ts:510:3	waitForURL throws unless the switch lands on the team members page
+false	documenso/documenso/packages/app-tests/e2e/settings/unified-settings.spec.ts:534:3	waitForURL throws unless the switch falls back to General
+false	documenso/documenso/packages/app-tests/e2e/teams/manage-team.spec.ts:14:1	clicking the new team's row throws when the team was not created
+false	documenso/documenso/packages/app-tests/e2e/teams/manage-team.spec.ts:171:1	waitForURL throws unless the new team URL is reached
 -	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:57:14
 -	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:58:14
 -	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:59:14
 -	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:60:14
--	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:61:14
+real	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:61:14	copies the scope list; the consent URL test checks the behavior
 -	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:62:14
 -	midday-ai/midday/packages/accounting/src/providers/quickbooks.test.ts:165:5
 -	midday-ai/midday/packages/accounting/src/providers/xero.test.ts:89:14
@@ -218,17 +218,17 @@
 -	midday-ai/midday/packages/accounting/src/providers/xero.test.ts:94:14
 -	midday-ai/midday/packages/accounting/src/providers/xero.test.ts:95:14
 -	midday-ai/midday/packages/accounting/src/providers/xero.test.ts:96:14
--	midday-ai/midday/packages/banking/src/utils/account.test.ts:40:14
+real	midday-ai/midday/packages/banking/src/utils/account.test.ts:40:14	copies an entry of the CASH_ACCOUNT_TYPES constant
 -	midday-ai/midday/packages/banking/src/utils/account.test.ts:41:14
 -	midday-ai/midday/packages/banking/src/utils/account.test.ts:45:14
 -	midday-ai/midday/packages/banking/src/utils/account.test.ts:46:14
--	midday-ai/midday/packages/banking/src/utils/account.test.ts:50:14
+real	midday-ai/midday/packages/banking/src/utils/account.test.ts:50:14	restates the length of a two-item constant list
 -	midday-ai/midday/packages/banking/src/utils/account.test.ts:56:14
 -	midday-ai/midday/packages/banking/src/utils/account.test.ts:57:14
--	midday-ai/midday/packages/banking/src/utils/account.test.ts:61:14
--	midday-ai/midday/packages/banking/src/utils/account.test.ts:62:14
+real	midday-ai/midday/packages/banking/src/utils/account.test.ts:61:14	restates what the DEBT_ACCOUNT_TYPES constant lacks
+real	midday-ai/midday/packages/banking/src/utils/account.test.ts:62:14	restates what the DEBT_ACCOUNT_TYPES constant lacks
 -	midday-ai/midday/packages/banking/src/utils/account.test.ts:66:14
 -	midday-ai/midday/packages/banking/src/utils/account.test.ts:72:14
--	midday-ai/midday/packages/banking/src/utils/account.test.ts:76:14
+real	midday-ai/midday/packages/banking/src/utils/account.test.ts:76:14	LOAN_ACCOUNT_TYPE is the constant 'loan', copied into the test
 -	midday-ai/midday/packages/invoice/src/utils/currency.test.ts:15:14
 -	midday-ai/midday/packages/invoice/src/utils/currency.test.ts:33:14

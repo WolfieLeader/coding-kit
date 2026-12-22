@@ -45,7 +45,7 @@
 -	anomalyco/browse/cli/src/setup/agent-config.ts:61:18
 -	anomalyco/browse/cli/src/setup/agent-config.ts:61:60
 -	anomalyco/browse/cli/src/setup/binary.ts:119:31
--	anomalyco/browse/cli/src/setup/binary.ts:120:16
+false	anomalyco/browse/cli/src/setup/binary.ts:120:16	installer reads the user's zsh folder, a shell fact rather than app config
 -	anomalyco/browse/cli/src/setup/binary.ts:69:48
 -	anomalyco/browse/cli/src/setup/binary.ts:69:7
 -	anomalyco/browse/cli/src/setup/binary.ts:69:87
@@ -56,7 +56,7 @@
 -	anomalyco/browse/cli/src/setup/browsers.ts:73:21
 -	anomalyco/browse/cli/src/setup/browsers.ts:74:23
 -	anomalyco/browse/cli/src/setup/browsers.ts:74:49
--	anomalyco/browse/cli/src/setup/environment.ts:115:48
+false	anomalyco/browse/cli/src/setup/environment.ts:115:48	setup's own environment module, as the default of a command flag
 -	anomalyco/browse/cli/src/setup/environment.ts:42:27
 -	anomalyco/browse/cli/src/setup/environment.ts:72:84
 -	anomalyco/browse/cli/src/setup/legacy-runtime.ts:50:30
@@ -96,7 +96,7 @@
 -	anomalyco/browse/cli/test/support/legacy-runtime.ts:60:40
 -	anomalyco/browse/cli/test/support/legacy-runtime.ts:61:10
 -	anomalyco/browse/cli/test/support/legacy-runtime.ts:63:10
--	anomalyco/browse/cli/test/support/ports.ts:16:17
+false	anomalyco/browse/cli/test/support/ports.ts:16:17	test helper reads a port by name and checks it
 -	anomalyco/browse/rust/npm/browse.mjs:59:36
 -	anomalyco/browse/rust/npm/browse.mjs:60:34
 -	anomalyco/browse/scripts/check-artifacts.ts:354:44
@@ -223,8 +223,8 @@
 -	anomalyco/nightmail/api/scripts/nightly-report.ts:49:50
 -	anomalyco/nightmail/api/scripts/nightly-report.ts:58:47
 -	anomalyco/nightmail/api/scripts/override.ts:126:48
--	anomalyco/nightmail/api/scripts/override.ts:36:58
--	anomalyco/nightmail/api/scripts/override.ts:36:96
+false	anomalyco/nightmail/api/scripts/override.ts:36:58	operator script reads who is running it
+false	anomalyco/nightmail/api/scripts/override.ts:36:96	operator script defaults the actor to the shell user
 -	anomalyco/nightmail/api/scripts/pause-hosted-sending.ts:22:44
 -	anomalyco/nightmail/api/scripts/placement-report.ts:4:42
 -	anomalyco/nightmail/api/scripts/postmaster-auth.ts:13:110
@@ -315,15 +315,15 @@
 -	anomalyco/nightmail/api/tear/safety/campaign-attachments.host.ts:17:60
 -	anomalyco/nightmail/api/tear/safety/campaign-collab.host.ts:10:5
 -	anomalyco/nightmail/api/tear/safety/campaign-collab.host.ts:16:27
--	anomalyco/nightmail/api/tear/safety/campaign-collab.host.ts:16:60
+false	anomalyco/nightmail/api/tear/safety/campaign-collab.host.ts:16:60	test host picks a disposable database, with a check
 -	anomalyco/nightmail/api/tear/safety/db-faults.host.ts:10:5
 -	anomalyco/nightmail/api/tear/safety/db-faults.host.ts:16:27
 -	anomalyco/nightmail/api/tear/safety/db-faults.host.ts:16:60
 -	anomalyco/nightmail/api/tear/safety/scale-reads.host.ts:10:5
--	anomalyco/nightmail/api/tear/safety/scale-reads.host.ts:16:27
+false	anomalyco/nightmail/api/tear/safety/scale-reads.host.ts:16:27	test host picks a disposable database, with a check
 -	anomalyco/nightmail/api/tear/safety/scale-reads.host.ts:16:60
 -	anomalyco/nightmail/api/tear/safety/scale-reads.host.ts:19:63
--	anomalyco/nightmail/api/tear/safety/tenant-isolation.host.ts:10:5
+false	anomalyco/nightmail/api/tear/safety/tenant-isolation.host.ts:10:5	test host reads its log switch
 -	anomalyco/nightmail/api/tear/safety/tenant-isolation.host.ts:16:27
 -	anomalyco/nightmail/api/tear/safety/tenant-isolation.host.ts:16:60
 -	anomalyco/nightmail/api/tear/safety/tenant-isolation.host.ts:18:59
@@ -364,7 +364,7 @@
 -	anomalyco/opencode/.opencode/tool/github-pr-search.ts:7:32
 -	anomalyco/opencode/packages/ai/examples/providers/built-in.effect.ts:12:44
 -	anomalyco/opencode/packages/ai/examples/providers/built-in.ts:17:46
--	anomalyco/opencode/packages/ai/script/setup-recording-env.ts:351:7
+false	anomalyco/opencode/packages/ai/script/setup-recording-env.ts:351:7	script's whole job is to report which variables are set
 -	anomalyco/opencode/packages/ai/script/setup-recording-env.ts:408:37
 -	anomalyco/opencode/packages/ai/src/protocols/utils/google-adc.ts:15:22
 -	anomalyco/opencode/packages/ai/test/examples-runner.ts:154:21
@@ -380,7 +380,7 @@
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:16:5748
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat/v2.ts:474:62
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/host.ts:103:15
--	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/host.ts:699:21
+false	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/host.ts:699:21	embedded host gets its version from the parent process, read once
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/host.ts:699:66
 -	anomalyco/opencode/packages/cli-rs/parity/acp/run.ts:73:14
 -	anomalyco/opencode/packages/cli-rs/parity/cli/client.ts:31:11
@@ -464,7 +464,7 @@
 -	anomalyco/opencode/packages/cli/src/index.ts:26:6
 -	anomalyco/opencode/packages/cli/src/index.ts:32:1
 -	anomalyco/opencode/packages/cli/src/index.ts:33:1
--	anomalyco/opencode/packages/cli/src/index.ts:36:8
+false	anomalyco/opencode/packages/cli/src/index.ts:36:8	deletes a token so child processes can't see it
 -	anomalyco/opencode/packages/cli/src/index.ts:40:5
 -	anomalyco/opencode/packages/cli/src/mini-host.ts:164:42
 -	anomalyco/opencode/packages/cli/src/mini-host.ts:50:8
@@ -501,13 +501,13 @@
 -	anomalyco/opencode/packages/cli/src/services/standalone.ts:29:13
 -	anomalyco/opencode/packages/cli/src/services/updater.ts:213:35
 -	anomalyco/opencode/packages/cli/src/services/updater.ts:241:52
--	anomalyco/opencode/packages/cli/src/services/updater.ts:241:9
+real	anomalyco/opencode/packages/cli/src/services/updater.ts:241:9	same setting is also read in server-process.ts, so the two can drift
 -	anomalyco/opencode/packages/cli/src/services/updater.ts:608:50
 -	anomalyco/opencode/packages/cli/src/ssh-askpass.ts:11:56
 -	anomalyco/opencode/packages/cli/src/ssh-askpass.ts:18:14
 -	anomalyco/opencode/packages/cli/src/ssh-askpass.ts:20:16
 -	anomalyco/opencode/packages/cli/test/acp/subprocess.ts:206:20
--	anomalyco/opencode/packages/cli/test/fixture/upgrade.ts:23:63
+false	anomalyco/opencode/packages/cli/test/fixture/upgrade.ts:23:63	test fixture reads what its test passed
 -	anomalyco/opencode/packages/cli/test/fixture/upgrade.ts:28:18
 -	anomalyco/opencode/packages/cli/test/fixture/upgrade.ts:35:18
 -	anomalyco/opencode/packages/client/src/service-probe.ts:44:15
@@ -534,7 +534,7 @@
 -	anomalyco/opencode/packages/core/src/git.ts:267:19
 -	anomalyco/opencode/packages/core/src/git.ts:268:30
 -	anomalyco/opencode/packages/core/src/image/photon-wasm.node.ts:3:16
--	anomalyco/opencode/packages/core/src/integration.ts:463:58
+false	anomalyco/opencode/packages/core/src/integration.ts:463:58	looks up variable names that each provider lists at run time
 -	anomalyco/opencode/packages/core/src/integration.ts:832:25
 -	anomalyco/opencode/packages/core/src/model-resolver.ts:364:30
 -	anomalyco/opencode/packages/core/src/model-resolver.ts:510:89
@@ -563,7 +563,7 @@
 -	anomalyco/opencode/packages/core/src/plugin/provider/discovery.ts:211:40
 -	anomalyco/opencode/packages/core/src/plugin/provider/gitlab.ts:186:30
 -	anomalyco/opencode/packages/core/src/plugin/provider/gitlab.ts:285:18
--	anomalyco/opencode/packages/core/src/plugin/provider/gitlab.ts:286:81
+false	anomalyco/opencode/packages/core/src/plugin/provider/gitlab.ts:286:81	provider plugin falls back to that vendor's own standard variable
 -	anomalyco/opencode/packages/core/src/plugin/provider/gitlab.ts:333:10
 -	anomalyco/opencode/packages/core/src/plugin/provider/gitlab.ts:346:5
 -	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:22:5
@@ -572,9 +572,9 @@
 -	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:25:5
 -	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:32:5
 -	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:33:5
--	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:34:5
+false	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:34:5	provider plugin falls back to that vendor's own standard variable
 -	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:63:8
--	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:64:11
+false	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:64:11	reads the gcloud tool's own folder variable, as gcloud does
 -	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:66:13
 -	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:67:43
 -	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:68:15
@@ -650,7 +650,7 @@
 -	anomalyco/opencode/packages/core/test/preload.ts:23:3
 -	anomalyco/opencode/packages/core/test/preload.ts:24:34
 -	anomalyco/opencode/packages/core/test/preload.ts:24:80
--	anomalyco/opencode/packages/core/test/preload.ts:25:10
+false	anomalyco/opencode/packages/core/test/preload.ts:25:10	test setup deletes a variable; it reads nothing
 -	anomalyco/opencode/packages/core/test/preload.ts:26:10
 -	anomalyco/opencode/packages/core/test/preload.ts:27:3
 -	anomalyco/opencode/packages/core/test/preload.ts:31:5
@@ -676,7 +676,7 @@
 -	anomalyco/opencode/packages/data/core/src/ensure-unique-users.ts:39:42
 -	anomalyco/opencode/packages/data/core/src/ensure-unique-users.ts:43:10
 -	anomalyco/opencode/packages/data/core/src/honeycomb-backfill.ts:943:52
--	anomalyco/opencode/packages/data/core/src/resource.ts:14:10
+false	anomalyco/opencode/packages/data/core/src/resource.ts:14:10	this file is the settings module, with required values checked
 -	anomalyco/opencode/packages/data/core/src/resource.ts:41:35
 -	anomalyco/opencode/packages/data/core/src/resource.ts:58:14
 -	anomalyco/opencode/packages/data/core/src/resource.ts:8:17
@@ -724,7 +724,7 @@
 -	anomalyco/opencode/packages/desktop/perf/macos-open.ts:37:11
 -	anomalyco/opencode/packages/desktop/perf/macos-open.ts:39:42
 -	anomalyco/opencode/packages/desktop/perf/mock-server.ts:28:43
--	anomalyco/opencode/packages/desktop/perf/mock-server.ts:45:18
+false	anomalyco/opencode/packages/desktop/perf/mock-server.ts:45:18	local benchmark server reads its one option at the top
 -	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1098:58
 -	anomalyco/opencode/packages/desktop/perf/pre-release.ts:765:47
 -	anomalyco/opencode/packages/desktop/perf/update-restart.bench.ts:51:22
@@ -744,7 +744,7 @@
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/run.mjs:109:19
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/run.mjs:110:42
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/rust-scan.mjs:151:20
--	anomalyco/opencode/packages/desktop/scripts/guardrails/rust-scan.mjs:32:22
+false	anomalyco/opencode/packages/desktop/scripts/guardrails/rust-scan.mjs:32:22	check script reads the root its runner passed
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/rust-scan.mjs:43:20
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/rust-scan.mjs:62:21
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/tables-check.mjs:704:19
@@ -754,7 +754,7 @@
 -	anomalyco/opencode/packages/http-recorder/script/verify-package.ts:8:50
 -	anomalyco/opencode/packages/http-recorder/src/redaction/secrets.ts:17:18
 -	anomalyco/opencode/packages/http-recorder/src/replay/state.ts:6:17
--	anomalyco/opencode/packages/http-recorder/test/support.ts:47:20
+false	anomalyco/opencode/packages/http-recorder/test/support.ts:47:20	test helper saves and restores a variable
 -	anomalyco/opencode/packages/http-recorder/test/support.ts:48:35
 -	anomalyco/opencode/packages/http-recorder/test/support.ts:49:8
 -	anomalyco/opencode/packages/http-recorder/test/support.ts:53:40
@@ -773,7 +773,7 @@
 -	anomalyco/opencode/packages/script/src/index.ts:21:21
 -	anomalyco/opencode/packages/script/src/index.ts:22:21
 -	anomalyco/opencode/packages/script/src/index.ts:43:21
--	anomalyco/opencode/packages/script/src/index.ts:45:22
+false	anomalyco/opencode/packages/script/src/index.ts:45:22	this file is the settings module of the build scripts
 -	anomalyco/opencode/packages/tui/src/app.tsx:269:22
 -	anomalyco/opencode/packages/tui/src/app.tsx:269:62
 -	anomalyco/opencode/packages/tui/src/app.tsx:285:13
@@ -804,11 +804,11 @@
 -	anomalyco/opencode/packages/tui/src/util/system.ts:19:19
 -	anomalyco/opencode/packages/tui/src/util/system.ts:19:47
 -	anomalyco/opencode/packages/tui/src/util/system.ts:20:19
--	anomalyco/opencode/packages/tui/src/util/system.ts:20:58
+false	anomalyco/opencode/packages/tui/src/util/system.ts:20:58	describes the user's terminal, a machine fact rather than app config
 -	anomalyco/opencode/packages/tui/src/util/system.ts:21:23
 -	anomalyco/opencode/packages/tui/src/util/system.ts:21:55
 -	anomalyco/opencode/packages/tui/src/util/watch.ts:11:20
--	anomalyco/opencode/packages/tui/src/util/watch.ts:11:64
+real	anomalyco/opencode/packages/tui/src/util/watch.ts:11:64	same switch is parsed again by hand in server-process.ts
 -	anomalyco/opencode/packages/tui/test/preload.ts:4:8
 -	anomalyco/opencode/packages/util/src/cross-spawn-spawner.ts:173:57
 -	anomalyco/opencode/packages/util/src/global-roots.ts:5:14
@@ -817,7 +817,7 @@
 -	anomalyco/opencode/packages/util/src/global-roots.ts:8:15
 -	anomalyco/opencode/packages/util/src/global.ts:17:12
 -	anomalyco/opencode/packages/util/src/global.ts:79:42
--	anomalyco/opencode/packages/util/src/observability.ts:22:15
+real	anomalyco/opencode/packages/util/src/observability.ts:22:15	hidden default repeats the read that the CLI entry already does
 -	anomalyco/opencode/packages/util/src/observability.ts:23:14
 -	anomalyco/opencode/packages/util/src/observability/logging.ts:160:7
 -	anomalyco/opencode/packages/util/src/observability/logging.ts:165:17
@@ -843,7 +843,7 @@
 -	anomalyco/opencode/services/site/script/check-assets.ts:24:63
 -	anomalyco/opencode/services/site/script/check-assets.ts:24:9
 -	anomalyco/opencode/services/site/script/contributor-faces.ts:13:31
--	anomalyco/opencode/services/site/script/fold-settings.ts:71:11
+false	anomalyco/opencode/services/site/script/fold-settings.ts:71:11	debug switch of a build plugin
 -	anomalyco/opencode/services/site/script/fold-settings.ts:72:31
 -	anomalyco/opencode/services/site/script/github-snapshot.ts:15:61
 -	anomalyco/opencode/services/site/script/github-snapshot.ts:15:7
@@ -851,7 +851,7 @@
 -	anomalyco/opencode/services/site/src/component/video-editor/server.ts:13:22
 -	anomalyco/opencode/services/site/src/config.ts:5:28
 -	anomalyco/opencode/services/site/src/lib/resource.cloudflare.ts:5:10
--	anomalyco/opencode/services/site/src/lib/resource.node.ts:14:41
+false	anomalyco/opencode/services/site/src/lib/resource.node.ts:14:41	this file is the settings module, and it throws when a value is missing
 -	anomalyco/opencode/services/site/src/lib/resource.node.ts:15:19
 -	anomalyco/opencode/services/site/src/routes/api/voice/answer.ts:18:15
 -	anomalyco/opencode/services/site/src/routes/api/voice/answer.ts:57:14
@@ -947,8 +947,8 @@
 -	kitlangton/motel/src/config.ts:23:37
 -	kitlangton/motel/src/config.ts:26:36
 -	kitlangton/motel/src/config.ts:30:25
--	kitlangton/motel/src/config.ts:33:9
--	kitlangton/motel/src/config.ts:36:16
+false	kitlangton/motel/src/config.ts:33:9	this file is the config module
+false	kitlangton/motel/src/config.ts:36:16	this file is the config module
 -	kitlangton/motel/src/config.ts:37:20
 -	kitlangton/motel/src/config.ts:38:17
 -	kitlangton/motel/src/config.ts:39:42
@@ -965,7 +965,7 @@
 -	kitlangton/motel/src/daemon.ts:111:31
 -	kitlangton/motel/src/daemon.ts:112:34
 -	kitlangton/motel/src/daemon.ts:456:5
--	kitlangton/motel/src/localServer.ts:43:14
+real	kitlangton/motel/src/localServer.ts:43:14	config.ts exists and is imported, yet this is read here twice
 -	kitlangton/motel/src/localServer.ts:515:18
 -	kitlangton/motel/src/locator.ts:62:17
 -	kitlangton/motel/src/registry.ts:10:2
@@ -975,20 +975,20 @@
 -	midday-ai/midday/apps/api/scripts/cancel-all-polar-subscriptions.ts:52:41
 -	midday-ai/midday/apps/api/src/bot/runtime.ts:241:13
 -	midday-ai/midday/apps/api/src/chat/tools.ts:134:13
--	midday-ai/midday/apps/api/src/composio/catalog.ts:20:18
+real	midday-ai/midday/apps/api/src/composio/catalog.ts:20:18	missing key silently gives a poorer catalog
 -	midday-ai/midday/apps/api/src/composio/client.ts:101:8
 -	midday-ai/midday/apps/api/src/composio/client.ts:17:29
 -	midday-ai/midday/apps/api/src/composio/client.ts:9:11
 -	midday-ai/midday/apps/api/src/index.ts:285:3
 -	midday-ai/midday/apps/api/src/index.ts:286:16
 -	midday-ai/midday/apps/api/src/index.ts:334:32
--	midday-ai/midday/apps/api/src/index.ts:41:13
+real	midday-ai/midday/apps/api/src/index.ts:41:13	unset origins silently block every browser caller
 -	midday-ai/midday/apps/api/src/index.ts:448:44
 -	midday-ai/midday/apps/api/src/index.ts:448:9
 -	midday-ai/midday/apps/api/src/index.ts:73:19
 -	midday-ai/midday/apps/api/src/instrument.ts:11:7
 -	midday-ai/midday/apps/api/src/instrument.ts:12:7
--	midday-ai/midday/apps/api/src/instrument.ts:3:46
+real	midday-ai/midday/apps/api/src/instrument.ts:3:46	missing DSN silently turns off production error reports
 -	midday-ai/midday/apps/api/src/instrument.ts:3:5
 -	midday-ai/midday/apps/api/src/instrument.ts:5:10
 -	midday-ai/midday/apps/api/src/instrument.ts:7:14
@@ -1045,10 +1045,10 @@
 -	midday-ai/midday/apps/api/src/rest/routers/webhooks/inbox/index.ts:39:7
 -	midday-ai/midday/apps/api/src/rest/routers/webhooks/polar/index.ts:51:27
 -	midday-ai/midday/apps/api/src/rest/routers/webhooks/stripe/index.ts:54:27
--	midday-ai/midday/apps/api/src/rest/routers/webhooks/stripe/index.ts:65:33
--	midday-ai/midday/apps/api/src/rest/routers/well-known.ts:6:16
+real	midday-ai/midday/apps/api/src/rest/routers/webhooks/stripe/index.ts:65:33	payment key is assumed present with `!` on every webhook
+real	midday-ai/midday/apps/api/src/rest/routers/well-known.ts:6:16	public address silently falls back to production when unset
 -	midday-ai/midday/apps/api/src/rest/routers/well-known.ts:8:3
--	midday-ai/midday/apps/api/src/services/resend.ts:3:34
+real	midday-ai/midday/apps/api/src/services/resend.ts:3:34	key is assumed present with `!` and never checked
 -	midday-ai/midday/apps/api/src/services/supabase.ts:18:5
 -	midday-ai/midday/apps/api/src/services/supabase.ts:19:5
 -	midday-ai/midday/apps/api/src/services/supabase.ts:6:5
@@ -1070,7 +1070,7 @@
 -	midday-ai/midday/apps/api/src/utils/auth.ts:23:14
 -	midday-ai/midday/apps/api/src/utils/auth.ts:28:22
 -	midday-ai/midday/apps/api/src/utils/auth.ts:29:30
--	midday-ai/midday/apps/api/src/utils/plaid.ts:19:27
+real	midday-ai/midday/apps/api/src/utils/plaid.ts:19:27	bank environment and secrets are read unchecked, defaulting to production
 -	midday-ai/midday/apps/api/src/utils/plaid.ts:22:30
 -	midday-ai/midday/apps/api/src/utils/plaid.ts:23:27
 -	midday-ai/midday/apps/api/src/utils/polar.ts:4:16
@@ -1078,7 +1078,7 @@
 -	midday-ai/midday/apps/api/src/utils/teller.ts:24:27
 -	midday-ai/midday/apps/dashboard/src/actions/safe-action.ts:46:9
 -	midday-ai/midday/apps/dashboard/src/actions/send-feedback-action.ts:9:11
--	midday-ai/midday/apps/dashboard/src/actions/send-support-action.tsx:9:11
+real	midday-ai/midday/apps/dashboard/src/actions/send-support-action.tsx:9:11	key is assumed present with `!` and never checked
 -	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/(sidebar)/error.tsx:23:9
 -	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/p/[portalId]/portal-content.tsx:119:26
 -	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/p/[portalId]/portal-content.tsx:325:36
@@ -1126,7 +1126,7 @@
 -	midday-ai/midday/apps/dashboard/src/instrumentation.ts:4:7
 -	midday-ai/midday/apps/dashboard/src/instrumentation.ts:8:7
 -	midday-ai/midday/apps/dashboard/src/proxy.ts:5:16
--	midday-ai/midday/apps/dashboard/src/store/chat.ts:38:11
+real	midday-ai/midday/apps/dashboard/src/store/chat.ts:38:11	unset address silently becomes part of the chat URL
 -	midday-ai/midday/apps/dashboard/src/trpc/client.tsx:51:19
 -	midday-ai/midday/apps/dashboard/src/trpc/client.tsx:72:13
 -	midday-ai/midday/apps/dashboard/src/trpc/server.tsx:26:3
@@ -1137,11 +1137,11 @@
 -	midday-ai/midday/apps/dashboard/src/utils/environment.ts:6:7
 -	midday-ai/midday/apps/dashboard/src/utils/environment.ts:7:23
 -	midday-ai/midday/apps/dashboard/src/utils/upload.ts:26:28
--	midday-ai/midday/apps/website/image-loader.ts:20:7
+false	midday-ai/midday/apps/website/image-loader.ts:20:7	NODE_ENV is a build constant, like the exempt import.meta.env.DEV
 -	midday-ai/midday/apps/website/image-loader.ts:28:21
 -	midday-ai/midday/apps/website/image-loader.ts:29:21
 -	midday-ai/midday/apps/website/src/actions/send-support-action.ts:8:11
--	midday-ai/midday/apps/website/src/app/api/docs/chat/route.ts:44:17
+false	midday-ai/midday/apps/website/src/app/api/docs/chat/route.ts:44:17	NODE_ENV is a build constant, like the exempt import.meta.env.DEV
 -	midday-ai/midday/apps/worker/scripts/generate-test-insight.ts:93:20
 -	midday-ai/midday/apps/worker/src/config.ts:14:20
 -	midday-ai/midday/apps/worker/src/config.ts:6:3
@@ -1165,13 +1165,13 @@
 -	midday-ai/midday/apps/worker/src/processors/invoices/upcoming-notification.ts:39:9
 -	midday-ai/midday/apps/worker/src/processors/teams/payment-issue.ts:8:27
 -	midday-ai/midday/apps/worker/src/processors/transactions/enrich-transaction.ts:24:11
--	midday-ai/midday/apps/worker/src/utils/accounting-auth.ts:62:19
+real	midday-ai/midday/apps/worker/src/utils/accounting-auth.ts:62:19	provider credentials may be undefined and nothing checks them at startup
 -	midday-ai/midday/apps/worker/src/utils/accounting-auth.ts:63:23
 -	midday-ai/midday/apps/worker/src/utils/accounting-auth.ts:64:22
 -	midday-ai/midday/apps/worker/src/utils/accounting-auth.ts:68:19
 -	midday-ai/midday/apps/worker/src/utils/accounting-auth.ts:69:23
 -	midday-ai/midday/apps/worker/src/utils/accounting-auth.ts:70:22
--	midday-ai/midday/apps/worker/src/utils/accounting-auth.ts:74:19
+real	midday-ai/midday/apps/worker/src/utils/accounting-auth.ts:74:19	provider credentials may be undefined and nothing checks them at startup
 -	midday-ai/midday/apps/worker/src/utils/accounting-auth.ts:75:23
 -	midday-ai/midday/apps/worker/src/utils/accounting-auth.ts:76:22
 -	midday-ai/midday/apps/worker/src/utils/env.ts:11:10
@@ -1219,7 +1219,7 @@
 -	midday-ai/midday/packages/db/src/client.ts:127:23
 -	midday-ai/midday/packages/db/src/client.ts:133:38
 -	midday-ai/midday/packages/db/src/client.ts:13:23
--	midday-ai/midday/packages/db/src/client.ts:14:22
+real	midday-ai/midday/packages/db/src/client.ts:14:22	pool size depends on an unchecked deployment name
 -	midday-ai/midday/packages/db/src/client.ts:15:20
 -	midday-ai/midday/packages/db/src/client.ts:16:31
 -	midday-ai/midday/packages/db/src/job-client.ts:16:23
@@ -1246,7 +1246,7 @@
 -	midday-ai/midday/packages/documents/src/loaders/loader.ts:11:11
 -	midday-ai/midday/packages/documents/src/processors/base-extraction-engine.ts:17:11
 -	midday-ai/midday/packages/documents/src/processors/base-extraction-engine.ts:21:11
--	midday-ai/midday/packages/documents/src/utils/domain-lookup.ts:7:11
+real	midday-ai/midday/packages/documents/src/utils/domain-lookup.ts:7:11	key is assumed present with `!` and never checked
 -	midday-ai/midday/packages/encryption/src/index.ts:186:18
 -	midday-ai/midday/packages/encryption/src/index.ts:207:20
 -	midday-ai/midday/packages/encryption/src/index.ts:95:15
@@ -1276,13 +1276,13 @@
 -	midday-ai/midday/packages/inbox/src/providers/outlook.ts:76:26
 -	midday-ai/midday/packages/inbox/src/providers/outlook.ts:77:25
 -	midday-ai/midday/packages/inbox/src/utils.ts:50:7
--	midday-ai/midday/packages/insights/evals/insight.eval.ts:20:11
+false	midday-ai/midday/packages/insights/evals/insight.eval.ts:20:11	evaluation run reads its own key, outside the product
 -	midday-ai/midday/packages/insights/evals/scorers.ts:310:11
 -	midday-ai/midday/packages/insights/src/content/generator.ts:38:11
 -	midday-ai/midday/packages/insights/src/index.ts:721:20
 -	midday-ai/midday/packages/invoice/src/token/index.ts:11:43
 -	midday-ai/midday/packages/invoice/src/token/index.ts:4:43
--	midday-ai/midday/packages/job-client/src/queues.ts:15:20
+real	midday-ai/midday/packages/job-client/src/queues.ts:15:20	missing queue address is found at first use, not at startup
 -	midday-ai/midday/packages/job-client/src/queues.ts:23:5
 -	midday-ai/midday/packages/job-client/src/queues.ts:24:5
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:64:20
@@ -1299,10 +1299,10 @@
 -	midday-ai/midday/packages/logger/src/index.ts:12:10
 -	midday-ai/midday/packages/logger/src/index.ts:6:18
 -	midday-ai/midday/packages/notifications/src/services/email-service.ts:20:30
--	midday-ai/midday/packages/plans/src/index.ts:1:27
+real	midday-ai/midday/packages/plans/src/index.ts:1:27	unchecked cast picks the plan table; an unset value gives no plans
 -	midday-ai/midday/packages/supabase/src/client/client.ts:6:5
 -	midday-ai/midday/packages/supabase/src/client/client.ts:7:5
--	midday-ai/midday/packages/supabase/src/client/job.ts:6:46
+real	midday-ai/midday/packages/supabase/src/client/job.ts:6:46	database address and key are assumed present with `!`
 -	midday-ai/midday/packages/supabase/src/client/job.ts:6:5
 -	midday-ai/midday/packages/supabase/src/client/job.ts:7:5
 -	midday-ai/midday/packages/supabase/src/client/middleware.ts:10:5

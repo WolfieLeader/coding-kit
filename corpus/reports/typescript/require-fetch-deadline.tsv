@@ -1,13 +1,13 @@
 -	anomalyco/browse/cli/script/compile.ts:179:47
--	anomalyco/browse/cli/script/compile.ts:179:77
+false	anomalyco/browse/cli/script/compile.ts:179:77	large build download; a fixed deadline could cut a slow but moving one
 -	anomalyco/browse/cli/src/auth/authenticated-origin.ts:200:28
--	anomalyco/browse/cli/src/relay/helpers.ts:197:26
+false	anomalyco/browse/cli/src/relay/helpers.ts:197:26	only reads data: URLs, checked by the caller, so there is no network
 -	anomalyco/browse/cli/test/compiled-relay.ts:21:40
 -	anomalyco/browse/cli/test/compiled-relay.ts:35:25
 -	anomalyco/browse/cli/test/execute-realm-browser.ts:157:130
 -	anomalyco/browse/cli/test/execute-realm-browser.ts:28:26
 -	anomalyco/browse/cli/test/fixtures/legacy-shim.mjs:109:30
--	anomalyco/browse/cli/test/frozen-browser.ts:8:61
+false	anomalyco/browse/cli/test/frozen-browser.ts:8:61	test calls its own local relay, with a deadline
 -	anomalyco/browse/cli/test/guarded-agents-browser.ts:58:26
 -	anomalyco/browse/cli/test/relay-harness.ts:161:25
 -	anomalyco/browse/cli/test/snapshot-load-browser.ts:68:26
@@ -15,10 +15,10 @@
 -	anomalyco/browse/cli/test/support/browser-scene.ts:149:30
 -	anomalyco/browse/firefox-ext/src/relay-client.ts:76:24
 -	anomalyco/browse/scripts/check-artifacts.ts:389:28
--	anomalyco/browse/scripts/cws-auth.ts:110:26
--	anomalyco/browse/src/background/agent-relay.ts:130:24
+real	anomalyco/browse/scripts/cws-auth.ts:110:26	token exchange with an outside host leaves the terminal waiting if it stalls
+false	anomalyco/browse/src/background/agent-relay.ts:130:24	extension reads a file from its own package, with no network
 -	anomalyco/browse/src/background/agent-relay/handshake.ts:126:42
--	anomalyco/browse/stress/canary/npx.ts:12:20
+false	anomalyco/browse/stress/canary/npx.ts:12:20	has a deadline; public GitHub call without credentials
 -	anomalyco/browse/stress/canary/run.ts:45:23
 -	anomalyco/browse/stress/canary/run.ts:88:23
 -	anomalyco/browse/stress/canary/run.ts:99:27
@@ -28,7 +28,7 @@
 -	anomalyco/browse/stress/firefox-webext-e2e.ts:502:23
 -	anomalyco/browse/stress/firefox-webext-e2e.ts:525:23
 -	anomalyco/browse/stress/firefox-webext-e2e.ts:609:29
--	anomalyco/browse/stress/fuzz.ts:113:28
+false	anomalyco/browse/stress/fuzz.ts:113:28	fuzzer calls its own local relay, with a deadline
 -	anomalyco/browse/stress/fuzz.ts:87:21
 -	anomalyco/browse/stress/lib/cdp.ts:40:27
 -	anomalyco/browse/stress/lib/env.ts:39:16
@@ -36,17 +36,17 @@
 -	anomalyco/browse/stress/lib/installed.ts:203:24
 -	anomalyco/browse/stress/lib/metrics.ts:13:18
 -	anomalyco/browse/stress/multi-soak.ts:33:21
--	anomalyco/browse/stress/perf/stack.ts:117:59
+false	anomalyco/browse/stress/perf/stack.ts:117:59	performance harness polls its own local relay
 -	anomalyco/browse/stress/perf/stack.ts:137:26
 -	anomalyco/browse/stress/perf/stack.ts:146:30
 -	anomalyco/browse/test/chrome-stub.ts:357:14
 -	anomalyco/nightmail/api/scripts/check-premerge.ts:275:28
--	anomalyco/nightmail/api/scripts/nightly-report.ts:278:28
+real	anomalyco/nightmail/api/scripts/nightly-report.ts:278:28	nightly job waits on the Cloudflare API; a deadline would reach its catch
 -	anomalyco/nightmail/api/scripts/nightly-report.ts:81:28
 -	anomalyco/nightmail/api/scripts/postmaster-auth.ts:34:24
 -	anomalyco/nightmail/api/scripts/postmaster-auth.ts:44:21
 -	anomalyco/nightmail/api/scripts/preview-smoke.ts:41:26
--	anomalyco/nightmail/api/scripts/preview-smoke.ts:49:26
+false	anomalyco/nightmail/api/scripts/preview-smoke.ts:49:26	smoke check with a deadline and no credentials, on its own preview site
 -	anomalyco/nightmail/api/scripts/preview-smoke.ts:56:26
 -	anomalyco/nightmail/api/scripts/preview-smoke.ts:68:30
 -	anomalyco/nightmail/api/scripts/preview-smoke.ts:75:30
@@ -56,7 +56,7 @@
 -	anomalyco/nightmail/api/scripts/ui-notes.ts:39:28
 -	anomalyco/nightmail/api/scripts/verify-memory-holds-workerd.mjs:42:21
 -	anomalyco/nightmail/api/src/audience/hygiene/mail-dns.ts:11:26
--	anomalyco/nightmail/api/src/auth/account-login.ts:119:26
+false	anomalyco/nightmail/api/src/auth/account-login.ts:119:26	passes on the OAuth library's options, which hold a six-second signal and manual redirect
 -	anomalyco/nightmail/api/src/auth/oidc-resource.ts:242:30
 -	anomalyco/nightmail/api/src/billing/stripe/client.ts:78:28
 -	anomalyco/nightmail/api/src/domains/link-domains.ts:308:22
@@ -72,9 +72,9 @@
 -	anomalyco/nightmail/app/public/theme.js:117:22
 -	anomalyco/nightmail/app/public/theme.js:122:22
 -	anomalyco/nightmail/app/scripts/cls-fixture.mjs:1197:27
--	anomalyco/nightmail/app/scripts/cls-fixture.mjs:197:23
+false	anomalyco/nightmail/app/scripts/cls-fixture.mjs:197:23	readiness poll of a local server the script just started
 -	anomalyco/nightmail/app/scripts/cls-fixture.mjs:259:30
--	anomalyco/nightmail/app/scripts/cls-fixture.mjs:265:34
+false	anomalyco/nightmail/app/scripts/cls-fixture.mjs:265:34	test proxy reads from its own local API
 -	anomalyco/nightmail/app/scripts/cls-fixture.mjs:836:24
 -	anomalyco/nightmail/app/scripts/cls.mjs:1179:132
 -	anomalyco/nightmail/app/scripts/cls.mjs:1179:81
@@ -82,13 +82,13 @@
 -	anomalyco/nightmail/app/scripts/cls.mjs:1229:111
 -	anomalyco/nightmail/app/scripts/cls.mjs:1620:27
 -	anomalyco/nightmail/app/scripts/cls.mjs:1649:49
--	anomalyco/nightmail/app/scripts/cls.mjs:1656:15
+false	anomalyco/nightmail/app/scripts/cls.mjs:1656:15	check script asks its own local server from inside a test browser page
 -	anomalyco/nightmail/app/src/components/EmailPreview.tsx:73:14
 -	anomalyco/nightmail/app/src/data/ui-notes.ts:56:28
 -	anomalyco/nightmail/app/src/features/home/signups-open.ts:12:10
 -	anomalyco/nightmail/app/src/features/home/tv/crt/commercial/audio.js:72:9
 -	anomalyco/nightmail/app/src/features/home/tv/crt/commercial/play.js:45:17
--	anomalyco/nightmail/app/src/features/home/tv/tv.tsx:499:77
+false	anomalyco/nightmail/app/src/features/home/tv/tv.tsx:499:77	browser loads decorative audio from its own site
 -	anomalyco/nightmail/app/src/features/support/socket.ts:100:26
 -	anomalyco/nightmail/app/src/features/support/socket.ts:155:25
 -	anomalyco/nightmail/app/src/lib/analytics.ts:205:12
@@ -101,33 +101,33 @@
 -	anomalyco/opencode/packages/cli-rs/parity/sim/run.ts:242:9
 -	anomalyco/opencode/packages/cli-rs/parity/sim/run.ts:404:28
 -	anomalyco/opencode/packages/cli-rs/script/gen/grammars.ts:49:26
--	anomalyco/opencode/packages/cli-rs/script/notices.ts:138:32
+real	anomalyco/opencode/packages/cli-rs/script/notices.ts:138:32	five-try retry loop can't retry a stalled request without a deadline
 -	anomalyco/opencode/packages/cli-rs/script/opentui-native.ts:125:26
--	anomalyco/opencode/packages/cli/script/build-node.ts:206:47
+false	anomalyco/opencode/packages/cli/script/build-node.ts:206:47	large build download; a fixed deadline could cut a slow but moving one
 -	anomalyco/opencode/packages/cli/script/build-node.ts:206:77
 -	anomalyco/opencode/packages/cli/script/build.ts:314:47
--	anomalyco/opencode/packages/cli/script/build.ts:314:72
+false	anomalyco/opencode/packages/cli/script/build.ts:314:72	large build download; a fixed deadline could cut a slow but moving one
 -	anomalyco/opencode/packages/cli/script/build.ts:345:19
 -	anomalyco/opencode/packages/cli/script/ripgrep.ts:32:26
 -	anomalyco/opencode/packages/cli/script/service-smoke.ts:134:23
 -	anomalyco/opencode/packages/cli/script/service-smoke.ts:142:23
--	anomalyco/opencode/packages/cli/script/service-smoke.ts:152:29
+false	anomalyco/opencode/packages/cli/script/service-smoke.ts:152:29	smoke check of a local service, with a deadline
 -	anomalyco/opencode/packages/cli/script/service-smoke.ts:158:23
--	anomalyco/opencode/packages/cli/script/service-smoke.ts:166:22
+false	anomalyco/opencode/packages/cli/script/service-smoke.ts:166:22	smoke check of a local service, with a deadline and no credentials
 -	anomalyco/opencode/packages/cli/script/service-smoke.ts:202:28
--	anomalyco/opencode/packages/cli/script/service-smoke.ts:229:26
+false	anomalyco/opencode/packages/cli/script/service-smoke.ts:229:26	smoke check of a local service, with a deadline
 -	anomalyco/opencode/packages/cli/script/service-smoke.ts:51:27
 -	anomalyco/opencode/packages/cli/script/service-smoke.ts:55:30
--	anomalyco/opencode/packages/cli/script/service-smoke.ts:65:34
+false	anomalyco/opencode/packages/cli/script/service-smoke.ts:65:34	smoke check of a local service, with a deadline and no credentials
 -	anomalyco/opencode/packages/cli/script/service-smoke.ts:69:37
--	anomalyco/opencode/packages/cli/script/service-smoke.ts:74:27
+false	anomalyco/opencode/packages/cli/script/service-smoke.ts:74:27	smoke check of a local service, with a deadline
 -	anomalyco/opencode/packages/cli/src/commands/handlers/api.ts:37:7
 -	anomalyco/opencode/packages/cli/src/commands/handlers/api.ts:90:28
--	anomalyco/opencode/packages/cli/src/commands/handlers/session/import.ts:17:13
+real	anomalyco/opencode/packages/cli/src/commands/handlers/session/import.ts:17:13	CLI import waits silently on any address the user gives
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/import.ts:40:7
 -	anomalyco/opencode/packages/cli/src/services/updater.ts:321:9
--	anomalyco/opencode/packages/cli/test/fixture/standalone-owner.ts:15:9
--	anomalyco/opencode/packages/client/src/service-probe.ts:59:24
+false	anomalyco/opencode/packages/cli/test/fixture/standalone-owner.ts:15:9	test fixture calls the local server it just started
+false	anomalyco/opencode/packages/client/src/service-probe.ts:59:24	probe has a deadline; Authorization is dropped if a redirect changes the host
 -	anomalyco/opencode/packages/client/test/fixture/service-fixture.ts:112:25
 -	anomalyco/opencode/packages/core/script/models-snapshot.ts:14:26
 -	anomalyco/opencode/packages/core/src/plugin/provider/chatgpt.ts:410:32
@@ -142,7 +142,7 @@
 -	anomalyco/opencode/packages/data/app/src/lib/page-data.public.ts:49:5
 -	anomalyco/opencode/packages/data/app/src/routes/model-catalog.ts:365:10
 -	anomalyco/opencode/packages/data/app/src/routes/model-catalog.ts:371:10
--	anomalyco/opencode/packages/data/app/src/routes/stats-shell.tsx:27:10
+real	anomalyco/opencode/packages/data/app/src/routes/stats-shell.tsx:27:10	server function waits on the GitHub API with no deadline
 -	anomalyco/opencode/packages/data/app/src/routes/stats-shell.tsx:322:5
 -	anomalyco/opencode/packages/data/app/src/share/logos.ts:12:14
 -	anomalyco/opencode/packages/data/app/src/share/share.tsx:1716:61
@@ -164,13 +164,13 @@
 -	anomalyco/opencode/packages/desktop/apps/web/sw.js:702:28
 -	anomalyco/opencode/packages/desktop/perf/content.bench.ts:71:19
 -	anomalyco/opencode/packages/desktop/perf/launch.bench.ts:49:16
--	anomalyco/opencode/packages/desktop/perf/launch.bench.ts:61:37
+false	anomalyco/opencode/packages/desktop/perf/launch.bench.ts:61:37	benchmark warms its own local fixture server
 -	anomalyco/opencode/packages/desktop/perf/linux-launch.ts:45:22
 -	anomalyco/opencode/packages/desktop/perf/macos-open.ts:28:13
 -	anomalyco/opencode/packages/desktop/perf/pre-release.ts:1034:26
 -	anomalyco/opencode/packages/desktop/perf/streaming.bench.ts:20:23
 -	anomalyco/opencode/packages/desktop/perf/streaming.bench.ts:73:27
--	anomalyco/opencode/packages/desktop/perf/streaming.bench.ts:94:27
+false	anomalyco/opencode/packages/desktop/perf/streaming.bench.ts:94:27	benchmark resets its own local mock server
 -	anomalyco/opencode/packages/desktop/scripts/fetch-cli.mjs:75:21
 -	anomalyco/opencode/packages/plugins/s3-artifacts/index.ts:151:28
 -	anomalyco/opencode/packages/plugins/vercel-artifacts/index.ts:304:28
@@ -187,28 +187,28 @@
 -	anomalyco/opencode/services/site/public/arcade3d/basis/basis_transcoder.js:9:6112
 -	anomalyco/opencode/services/site/public/arcade3d/draco/draco_decoder.js:21:5482
 -	anomalyco/opencode/services/site/public/arcade3d/draco/draco_decoder.js:21:6801
--	anomalyco/opencode/services/site/public/arcade3d/draco/draco_wasm_wrapper.js:24:362
+false	anomalyco/opencode/services/site/public/arcade3d/draco/draco_wasm_wrapper.js:24:362	vendored minified decoder that loads its own file
 -	anomalyco/opencode/services/site/public/arcade3d/draco/draco_wasm_wrapper.js:39:60
 -	anomalyco/opencode/services/site/script/check-assets.ts:21:24
 -	anomalyco/opencode/services/site/script/check-worker-start.ts:128:28
 -	anomalyco/opencode/services/site/script/contributor-faces.ts:20:5
--	anomalyco/opencode/services/site/script/github-snapshot.ts:18:3
+false	anomalyco/opencode/services/site/script/github-snapshot.ts:18:3	has a deadline; GitHub redirects renamed repositories and Authorization is dropped across hosts
 -	anomalyco/opencode/services/site/script/retain-assets.ts:85:26
 -	anomalyco/opencode/services/site/src/client/copy.ts:22:21
 -	anomalyco/opencode/services/site/src/client/islands/changelog.ts:29:9
 -	anomalyco/opencode/services/site/src/client/islands/legal.ts:101:15
--	anomalyco/opencode/services/site/src/client/overlays/markdown.tsx:16:15
+false	anomalyco/opencode/services/site/src/client/overlays/markdown.tsx:16:15	browser loads its own page's text; a stall leaves the page as it was
 -	anomalyco/opencode/services/site/src/component/header.tsx:30:28
 -	anomalyco/opencode/services/site/src/component/legal.tsx:43:5
 -	anomalyco/opencode/services/site/src/component/site/arcade/layers.tsx:61:7
 -	anomalyco/opencode/services/site/src/component/site/arcade/sound.ts:114:26
 -	anomalyco/opencode/services/site/src/component/site/arcade/sound.ts:119:26
--	anomalyco/opencode/services/site/src/component/site/arcade3d/cabinet-glb.ts:57:7
+false	anomalyco/opencode/services/site/src/component/site/arcade3d/cabinet-glb.ts:57:7	browser checks its own site's model files; the model load needs the same connection
 -	anomalyco/opencode/services/site/src/component/site/legal.tsx:454:21
 -	anomalyco/opencode/services/site/src/component/site/search-palette.tsx:158:10
 -	anomalyco/opencode/services/site/src/component/site/voice/voice-mode.tsx:111:24
 -	anomalyco/opencode/services/site/src/component/site/voice/voice-mode.tsx:622:26
--	anomalyco/opencode/services/site/src/component/site/voice/voice-mode.tsx:650:7
+false	anomalyco/opencode/services/site/src/component/site/voice/voice-mode.tsx:650:7	browser call to its own site, with an abort signal; redirect advice suits servers
 -	anomalyco/opencode/services/site/src/component/site/voice/voice-mode.tsx:699:28
 -	anomalyco/opencode/services/site/src/component/video-editor/editor.tsx:156:7
 -	anomalyco/opencode/services/site/src/component/video-editor/editor.tsx:171:30
@@ -235,7 +235,7 @@
 -	documenso/documenso/apps/openpage-api/app/community/total-forks/route.ts:5:21
 -	documenso/documenso/apps/openpage-api/app/community/total-issues/route.ts:5:21
 -	documenso/documenso/apps/openpage-api/app/community/total-prs/route.ts:5:21
--	documenso/documenso/apps/openpage-api/app/community/total-stars/route.ts:5:21
+real	documenso/documenso/apps/openpage-api/app/community/total-stars/route.ts:5:21	route waits on an outside stats host with no deadline
 -	documenso/documenso/apps/openpage-api/app/github/forks/route.ts:4:21
 -	documenso/documenso/apps/openpage-api/app/github/issues/route.ts:4:21
 -	documenso/documenso/apps/openpage-api/app/github/prs/route.ts:4:21
@@ -262,7 +262,7 @@
 -	documenso/documenso/packages/lib/client-only/hooks/use-embed-popup-auth.ts:149:28
 -	documenso/documenso/packages/lib/jobs/client/local.ts:380:7
 -	documenso/documenso/packages/lib/server-only/captcha/verify-captcha.ts:59:22
--	documenso/documenso/packages/lib/server-only/document-conversion/gotenberg.ts:82:28
+false	documenso/documenso/packages/lib/server-only/document-conversion/gotenberg.ts:82:28	has a timeout; configured converter host, and Authorization is dropped when the host changes
 -	documenso/documenso/packages/lib/server-only/license/license-client.ts:159:28
 -	documenso/documenso/packages/lib/server-only/pdf/add-rejection-stamp-to-pdf.ts:20:27
 -	documenso/documenso/packages/lib/server-only/pdf/insert-field-in-pdf-v1.ts:32:5
@@ -270,7 +270,7 @@
 -	documenso/documenso/packages/lib/server-only/pdf/legacy-insert-field-in-pdf.ts:32:5
 -	documenso/documenso/packages/lib/server-only/pdf/legacy-insert-field-in-pdf.ts:33:5
 -	documenso/documenso/packages/lib/universal/upload/get-file.server.ts:37:26
--	documenso/documenso/packages/lib/universal/upload/put-file.ts:42:26
+false	documenso/documenso/packages/lib/universal/upload/put-file.ts:42:26	browser PDF upload; a fixed deadline would fail large files on slow connections
 -	documenso/documenso/packages/lib/utils/timeout.ts:24:18
 -	documenso/documenso/packages/ui/components/common/language-switcher-dialog.tsx:27:11
 -	documenso/documenso/packages/ui/components/document/document-share-button.tsx:101:11
@@ -290,25 +290,25 @@
 -	midday-ai/midday/apps/api/src/rest/routers/apps/slack/messages.ts:111:32
 -	midday-ai/midday/apps/api/src/rest/routers/apps/slack/oauth-callback.ts:149:30
 -	midday-ai/midday/apps/api/src/rest/routers/desktop.ts:111:28
--	midday-ai/midday/apps/api/src/rest/routers/desktop.ts:219:28
+real	midday-ai/midday/apps/api/src/rest/routers/desktop.ts:219:28	server route waits on GitHub without passing on the caller's abort signal
 -	midday-ai/midday/apps/api/src/rest/routers/desktop.ts:86:30
--	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/i/[token]/opengraph-image.tsx:26:26
+real	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/i/[token]/opengraph-image.tsx:26:26	server image waits on a font host with no deadline
 -	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/p/[portalId]/opengraph-image.tsx:27:26
 -	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/p/[portalId]/portal-content.tsx:120:34
 -	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/r/[linkId]/opengraph-image.tsx:35:27
 -	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/r/[linkId]/opengraph-image.tsx:39:26
--	midday-ai/midday/apps/dashboard/src/components/invoice-toolbar.tsx:90:11
+real	midday-ai/midday/apps/dashboard/src/components/invoice-toolbar.tsx:90:11	a stalled PDF keeps the download button locked; a deadline reaches the error message
 -	midday-ai/midday/apps/dashboard/src/components/invoice-toolbar.tsx:91:11
 -	midday-ai/midday/apps/dashboard/src/components/invoice/payment-modal.tsx:343:30
 -	midday-ai/midday/apps/dashboard/src/hooks/use-app-oauth.ts:112:30
--	midday-ai/midday/apps/dashboard/src/hooks/use-download-invoices-zip.ts:38:34
+real	midday-ai/midday/apps/dashboard/src/hooks/use-download-invoices-zip.ts:38:34	one stalled invoice keeps the download pending; a deadline would skip that invoice
 -	midday-ai/midday/apps/dashboard/src/hooks/use-download-zip.ts:62:25
 -	midday-ai/midday/apps/dashboard/src/lib/download.ts:22:26
--	midday-ai/midday/apps/dashboard/src/trpc/server.tsx:41:10
+false	midday-ai/midday/apps/dashboard/src/trpc/server.tsx:41:10	adds an 8 s deadline; calls its own API and only Authorization is secret
 -	midday-ai/midday/apps/website/src/app/api/docs/chat/route.ts:6:15
 -	midday-ai/midday/apps/website/src/app/api/download/route.ts:142:32
 -	midday-ai/midday/apps/website/src/app/api/download/route.ts:96:35
--	midday-ai/midday/apps/website/src/app/api/geo/route.ts:62:23
+false	midday-ai/midday/apps/website/src/app/api/geo/route.ts:62:23	has a 4.5 s abort; fixed public weather host and no credentials
 -	midday-ai/midday/apps/website/src/app/api/og/compare/route.tsx:11:26
 -	midday-ai/midday/apps/website/src/app/api/og/route.tsx:12:27
 -	midday-ai/midday/apps/website/src/components/docs/chat-panel.tsx:110:34
@@ -329,15 +329,15 @@
 -	midday-ai/midday/packages/bot/src/whatsapp-notifications.ts:324:26
 -	midday-ai/midday/packages/bot/src/whatsapp-notifications.ts:36:26
 -	midday-ai/midday/packages/bot/src/whatsapp-notifications.ts:78:26
--	midday-ai/midday/packages/cli/src/client/api.ts:56:26
+real	midday-ai/midday/packages/cli/src/client/api.ts:56:26	every CLI command waits silently on the API when it stalls
 -	midday-ai/midday/packages/cli/src/client/auth.ts:165:26
 -	midday-ai/midday/packages/cli/src/client/auth.ts:243:27
 -	midday-ai/midday/packages/cli/src/client/auth.ts:271:26
 -	midday-ai/midday/packages/cli/src/client/auth.ts:58:26
--	midday-ai/midday/packages/customers/src/enrichment/company-enrich.ts:105:21
+false	midday-ai/midday/packages/customers/src/enrichment/company-enrich.ts:105:21	passes the caller's signal; fixed host, and Authorization is dropped when the host changes
 -	midday-ai/midday/packages/customers/src/enrichment/company-enrich.ts:82:23
 -	midday-ai/midday/packages/documents/src/utils/pdf-text-extract.ts:20:30
--	midday-ai/midday/packages/health/src/probes.ts:186:25
+false	midday-ai/midday/packages/health/src/probes.ts:186:25	has a deadline; fixed Stripe host, and fetch drops Authorization when the host changes
 -	midday-ai/midday/packages/health/src/probes.ts:205:25
 -	midday-ai/midday/packages/health/src/probes.ts:228:25
 -	midday-ai/midday/packages/health/src/probes.ts:245:25
@@ -346,7 +346,7 @@
 -	midday-ai/midday/packages/health/src/probes.ts:328:25
 -	midday-ai/midday/packages/health/src/probes.ts:347:25
 -	midday-ai/midday/packages/health/src/probes.ts:372:25
--	midday-ai/midday/packages/health/src/probes.ts:396:25
+false	midday-ai/midday/packages/health/src/probes.ts:396:25	has a deadline; fixed Mistral host, and Authorization is dropped when the host changes
 -	midday-ai/midday/packages/health/src/probes.ts:65:25
 -	midday-ai/midday/packages/inbox/src/providers/outlook.ts:123:30
 -	midday-ai/midday/packages/inbox/src/providers/outlook.ts:264:30
@@ -354,11 +354,11 @@
 -	midday-ai/midday/packages/trpc/src/fetch-with-retry.ts:45:20
 -	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:1721:27
 -	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:87:3
--	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:94:3
+false	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:94:3	browser preloads a decorative sound file and nothing waits for it
 -	midday-ai/midday/packages/workbench/src/ui/lib/api.ts:63:28
--	openauthjs/openauth/examples/client/react/src/App.tsx:9:23
+false	openauthjs/openauth/examples/client/react/src/App.tsx:9:23	example page calls a local demo API
 -	openauthjs/openauth/examples/client/react/src/AuthContext.tsx:116:23
 -	openauthjs/openauth/packages/openauth/src/provider/oauth2.ts:171:29
--	openauthjs/openauth/packages/openauth/src/provider/oidc.ts:109:5
+real	openauthjs/openauth/packages/openauth/src/provider/oidc.ts:109:5	login waits on the issuer, and the pending promise is kept for later logins
 -	openauthjs/openauth/packages/openauth/src/provider/oidc.ts:121:25
 -	openauthjs/openauth/packages/openauth/src/storage/aws.ts:23:30

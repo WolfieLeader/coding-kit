@@ -1,1 +1,1 @@
--	anomalyco/browse/cli/src/relay/browser-pairing.ts:73:10
+false	anomalyco/browse/cli/src/relay/browser-pairing.ts:73:10	only one-shot setup commands call it, never the running server

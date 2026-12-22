@@ -16,7 +16,7 @@
 -	anomalyco/browse/cli/src/relay/http.ts:81:9
 -	anomalyco/browse/cli/src/relay/process-faults.ts:108:3
 -	anomalyco/browse/cli/src/relay/process-faults.ts:111:5
--	anomalyco/browse/cli/src/relay/shutdown.ts:172:13
+real	anomalyco/browse/cli/src/relay/shutdown.ts:172:13	relay writes the request ID into text; its field logger sits lines above
 -	anomalyco/browse/cli/src/relay/tab-presentation.ts:318:7
 -	anomalyco/browse/cli/src/relay/transport-server.ts:198:11
 -	anomalyco/browse/cli/src/session-manager.ts:1008:7
@@ -26,7 +26,7 @@
 -	anomalyco/browse/cli/src/session-manager.ts:554:7
 -	anomalyco/browse/cli/src/session-manager.ts:584:13
 -	anomalyco/browse/cli/src/session-manager.ts:623:13
--	anomalyco/browse/cli/src/session-manager.ts:848:9
+real	anomalyco/browse/cli/src/session-manager.ts:848:9	relay drops a hook failure to console without the session ID
 -	anomalyco/browse/cli/src/session-manager.ts:873:9
 -	anomalyco/browse/cli/src/session-manager.ts:910:58
 -	anomalyco/browse/cli/src/session-manager.ts:916:54
@@ -60,7 +60,7 @@
 -	anomalyco/browse/scripts/npm-package.ts:172:5
 -	anomalyco/browse/scripts/npm-package.ts:185:5
 -	anomalyco/browse/scripts/npm-package.ts:188:37
--	anomalyco/browse/scripts/npm-package.ts:191:5
+false	anomalyco/browse/scripts/npm-package.ts:191:5	usage text of a release script
 -	anomalyco/browse/scripts/package-firefox.ts:280:3
 -	anomalyco/browse/scripts/package-firefox.ts:281:3
 -	anomalyco/browse/scripts/package.ts:36:1
@@ -77,7 +77,7 @@
 -	anomalyco/browse/scripts/version.ts:146:5
 -	anomalyco/browse/stress/canary/report.ts:17:3
 -	anomalyco/browse/stress/canary/report.ts:18:81
--	anomalyco/browse/stress/canary/report.ts:19:3
+false	anomalyco/browse/stress/canary/report.ts:19:3	report script prints Markdown
 -	anomalyco/browse/stress/canary/report.ts:23:3
 -	anomalyco/browse/stress/canary/report.ts:27:5
 -	anomalyco/browse/stress/canary/report.ts:34:3
@@ -118,7 +118,7 @@
 -	anomalyco/browse/stress/stealth/run.ts:298:9
 -	anomalyco/browse/stress/stealth/run.ts:437:15
 -	anomalyco/browse/stress/stealth/run.ts:485:5
--	anomalyco/browse/stress/stealth/run.ts:514:7
+false	anomalyco/browse/stress/stealth/run.ts:514:7	prints JSON because the user passed --json
 -	anomalyco/browse/stress/stealth/run.ts:516:7
 -	anomalyco/browse/stress/stealth/run.ts:61:36
 -	anomalyco/nightmail/.github/scripts/flake-report.mjs:95:1
@@ -183,7 +183,7 @@
 -	anomalyco/nightmail/api/scripts/create-iam-policy.mjs:8:3
 -	anomalyco/nightmail/api/scripts/deprecated-usage.ts:46:3
 -	anomalyco/nightmail/api/scripts/e2e.ts:1182:3
--	anomalyco/nightmail/api/scripts/e2e.ts:1190:7
+false	anomalyco/nightmail/api/scripts/e2e.ts:1190:7	end-to-end script prints quota progress
 -	anomalyco/nightmail/api/scripts/e2e.ts:1267:5
 -	anomalyco/nightmail/api/scripts/e2e.ts:1272:3
 -	anomalyco/nightmail/api/scripts/e2e.ts:267:7
@@ -199,7 +199,7 @@
 -	anomalyco/nightmail/api/scripts/list-signin-attempts.ts:32:28
 -	anomalyco/nightmail/api/scripts/list-signin-attempts.ts:33:32
 -	anomalyco/nightmail/api/scripts/mcp-coverage.ts:10:3
--	anomalyco/nightmail/api/scripts/nightly-report.ts:266:27
+false	anomalyco/nightmail/api/scripts/nightly-report.ts:266:27	report script notes missing lines on stderr
 -	anomalyco/nightmail/api/scripts/nightly-report.ts:267:95
 -	anomalyco/nightmail/api/scripts/nightly-report.ts:290:21
 -	anomalyco/nightmail/api/scripts/nightly-report.ts:422:13
@@ -228,7 +228,7 @@
 -	anomalyco/nightmail/api/scripts/sync-signups-list.ts:40:5
 -	anomalyco/nightmail/api/scripts/ui-notes.ts:26:140
 -	anomalyco/nightmail/api/scripts/ui-notes.ts:77:65
--	anomalyco/nightmail/api/scripts/update-hygiene-snapshot.ts:14:3
+false	anomalyco/nightmail/api/scripts/update-hygiene-snapshot.ts:14:3	update script prints its progress
 -	anomalyco/nightmail/api/scripts/update-hygiene-snapshot.ts:28:1
 -	anomalyco/nightmail/api/scripts/verify-memory-holds-workerd.mjs:14:3
 -	anomalyco/nightmail/api/scripts/verify-memory-holds-workerd.mjs:165:1
@@ -288,7 +288,7 @@
 -	anomalyco/nightmail/sdk/src/migrate-inbound.ts:204:21
 -	anomalyco/nightmail/sdk/src/migrate-inbound.ts:222:5
 -	anomalyco/nightmail/sdk/src/migrate-inbound.ts:490:5
--	anomalyco/nightmail/sdk/src/migrate-inbound.ts:534:23
+false	anomalyco/nightmail/sdk/src/migrate-inbound.ts:534:23	command-line tool warns its user on stderr
 -	anomalyco/nightmail/sdk/src/migrate-inbound.ts:537:5
 -	anomalyco/opencode/nix/scripts/canonicalize-node-modules.ts:82:1
 -	anomalyco/opencode/nix/scripts/canonicalize-node-modules.ts:84:3
@@ -347,7 +347,7 @@
 -	anomalyco/opencode/packages/ai/examples/media/image.ts:37:23
 -	anomalyco/opencode/packages/ai/examples/media/inputs.effect.ts:52:23
 -	anomalyco/opencode/packages/ai/examples/media/inputs.ts:47:23
--	anomalyco/opencode/packages/ai/examples/media/requests.effect.ts:28:23
+false	anomalyco/opencode/packages/ai/examples/media/requests.effect.ts:28:23	example program prints its result
 -	anomalyco/opencode/packages/ai/examples/media/requests.ts:28:23
 -	anomalyco/opencode/packages/ai/examples/media/speech.effect.ts:26:23
 -	anomalyco/opencode/packages/ai/examples/media/speech.ts:44:23
@@ -363,7 +363,7 @@
 -	anomalyco/opencode/packages/ai/examples/media/video-stream.ts:26:23
 -	anomalyco/opencode/packages/ai/examples/media/video.effect.ts:25:23
 -	anomalyco/opencode/packages/ai/examples/media/video.ts:47:23
--	anomalyco/opencode/packages/ai/examples/providers/built-in.effect.ts:26:23
+false	anomalyco/opencode/packages/ai/examples/providers/built-in.effect.ts:26:23	example program prints its result
 -	anomalyco/opencode/packages/ai/examples/providers/built-in.ts:32:23
 -	anomalyco/opencode/packages/ai/examples/providers/catalog.effect.ts:120:23
 -	anomalyco/opencode/packages/ai/examples/providers/catalog.ts:118:23
@@ -485,7 +485,7 @@
 -	anomalyco/opencode/packages/cli-rs/parity/pty/run.ts:514:7
 -	anomalyco/opencode/packages/cli-rs/parity/pty/run.ts:528:29
 -	anomalyco/opencode/packages/cli-rs/parity/pty/run.ts:532:5
--	anomalyco/opencode/packages/cli-rs/parity/scenarios/H.4/drive.ts:105:3
+false	anomalyco/opencode/packages/cli-rs/parity/scenarios/H.4/drive.ts:105:3	parity test prints its JSON report
 -	anomalyco/opencode/packages/cli-rs/parity/scenarios/H.4/drive.ts:144:5
 -	anomalyco/opencode/packages/cli-rs/parity/sim/drive.ts:43:7
 -	anomalyco/opencode/packages/cli-rs/parity/sim/run.ts:146:3
@@ -496,7 +496,7 @@
 -	anomalyco/opencode/packages/cli-rs/parity/sim/run.ts:347:5
 -	anomalyco/opencode/packages/cli-rs/parity/sim/run.ts:349:17
 -	anomalyco/opencode/packages/cli-rs/parity/sim/run.ts:54:3
--	anomalyco/opencode/packages/cli-rs/parity/sim/run.ts:73:5
+false	anomalyco/opencode/packages/cli-rs/parity/sim/run.ts:73:5	test runner prints a failed scenario
 -	anomalyco/opencode/packages/cli-rs/script/check-plugin-types.ts:109:5
 -	anomalyco/opencode/packages/cli-rs/script/check-plugin-types.ts:155:5
 -	anomalyco/opencode/packages/cli-rs/script/check-plugin-types.ts:159:29
@@ -507,7 +507,7 @@
 -	anomalyco/opencode/packages/cli-rs/script/drift.ts:56:29
 -	anomalyco/opencode/packages/cli-rs/script/drift.ts:57:1
 -	anomalyco/opencode/packages/cli-rs/script/drift.ts:61:3
--	anomalyco/opencode/packages/cli-rs/script/gen/accents.ts:27:1
+false	anomalyco/opencode/packages/cli-rs/script/gen/accents.ts:27:1	generator prints how many characters it wrote
 -	anomalyco/opencode/packages/cli-rs/script/gen/api.ts:204:1
 -	anomalyco/opencode/packages/cli-rs/script/gen/cli-output.ts:156:1
 -	anomalyco/opencode/packages/cli-rs/script/gen/commands.ts:118:1
@@ -606,7 +606,7 @@
 -	anomalyco/opencode/packages/core/src/mcp/client.ts:694:54
 -	anomalyco/opencode/packages/core/src/mcp/client.ts:700:54
 -	anomalyco/opencode/packages/core/src/plugin/provider/local.ts:146:40
--	anomalyco/opencode/packages/core/src/snapshot.ts:147:46
+real	anomalyco/opencode/packages/core/src/snapshot.ts:147:46	directory and reason are written into the warning instead of fields
 -	anomalyco/opencode/packages/core/src/tool.ts:599:29
 -	anomalyco/opencode/packages/core/test/fixture/photon-exit.ts:29:1
 -	anomalyco/opencode/packages/core/test/fixture/repl-cold-worker.ts:30:1
@@ -647,7 +647,7 @@
 -	anomalyco/opencode/packages/desktop/perf/busy-fixture.ts:512:3
 -	anomalyco/opencode/packages/desktop/perf/desktop-profile.ts:80:5
 -	anomalyco/opencode/packages/desktop/perf/helpers/binary-size.ts:237:5
--	anomalyco/opencode/packages/desktop/perf/helpers/binary-size.ts:241:3
+false	anomalyco/opencode/packages/desktop/perf/helpers/binary-size.ts:241:3	prints metric lines that another tool reads
 -	anomalyco/opencode/packages/desktop/perf/helpers/binary-size.ts:242:3
 -	anomalyco/opencode/packages/desktop/perf/helpers/binary-size.ts:243:3
 -	anomalyco/opencode/packages/desktop/perf/helpers/binary-size.ts:244:3
@@ -734,7 +734,7 @@
 -	anomalyco/opencode/packages/desktop/perf/pre-release.ts:2317:23
 -	anomalyco/opencode/packages/desktop/perf/pre-release.ts:2321:5
 -	anomalyco/opencode/packages/desktop/perf/pre-release.ts:2324:5
--	anomalyco/opencode/packages/desktop/perf/pre-release.ts:2330:7
+false	anomalyco/opencode/packages/desktop/perf/pre-release.ts:2330:7	command prints its plan
 -	anomalyco/opencode/packages/desktop/perf/pre-release.ts:2333:23
 -	anomalyco/opencode/packages/desktop/perf/pre-release.ts:2339:5
 -	anomalyco/opencode/packages/desktop/perf/pre-release.ts:2371:5
@@ -778,7 +778,7 @@
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/folder-shape.mjs:174:22
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/folder-shape.mjs:176:1
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/folder-shape.mjs:31:5
--	anomalyco/opencode/packages/desktop/scripts/guardrails/motion-check.mjs:513:3
+false	anomalyco/opencode/packages/desktop/scripts/guardrails/motion-check.mjs:513:3	check script prints its violations
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/motion-check.mjs:514:31
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/motion-check.mjs:518:1
 -	anomalyco/opencode/packages/desktop/scripts/guardrails/office-engine-revision.mjs:105:3
@@ -833,7 +833,7 @@
 -	anomalyco/opencode/packages/desktop/scripts/web-page.mjs:348:1
 -	anomalyco/opencode/packages/desktop/scripts/web-serve.ts:90:1
 -	anomalyco/opencode/packages/desktop/scripts/web-warm.mjs:49:11
--	anomalyco/opencode/packages/desktop/scripts/web-warm.mjs:65:27
+false	anomalyco/opencode/packages/desktop/scripts/web-warm.mjs:65:27	build script prints a warning for the person running it
 -	anomalyco/opencode/packages/merman/script/layout-audit.ts:94:1
 -	anomalyco/opencode/packages/merman/script/layout-audit.ts:96:3
 -	anomalyco/opencode/packages/plugins/figma/script/sync-skills.ts:11:3
@@ -864,7 +864,7 @@
 -	anomalyco/opencode/packages/tui/src/app.tsx:572:27
 -	anomalyco/opencode/packages/tui/src/attention.ts:114:11
 -	anomalyco/opencode/packages/tui/src/attention.ts:123:7
--	anomalyco/opencode/packages/tui/src/attention.ts:149:17
+real	anomalyco/opencode/packages/tui/src/attention.ts:149:17	console call in shipped terminal app code, where console text can land on screen
 -	anomalyco/opencode/packages/tui/src/attention.ts:174:9
 -	anomalyco/opencode/packages/tui/src/audio.ts:12:7
 -	anomalyco/opencode/packages/tui/src/audio.ts:17:5
@@ -876,11 +876,11 @@
 -	anomalyco/opencode/packages/tui/src/context/session-terminals.tsx:84:13
 -	anomalyco/opencode/packages/tui/src/feature-plugins/sidebar/footer.tsx:51:37
 -	anomalyco/opencode/packages/tui/src/feature-plugins/sidebar/mcp.tsx:33:33
--	anomalyco/opencode/packages/tui/src/feature-plugins/sidebar/todo.tsx:29:33
+real	anomalyco/opencode/packages/tui/src/feature-plugins/sidebar/todo.tsx:29:33	console call in shipped terminal app code, where console text can land on screen
 -	anomalyco/opencode/packages/tui/src/prompt/directory-recents.ts:28:27
 -	anomalyco/opencode/packages/tui/src/prompt/directory-recents.ts:33:27
 -	anomalyco/opencode/packages/tui/src/util/watch.ts:17:7
--	anomalyco/opencode/packages/tui/src/util/watch.ts:21:5
+real	anomalyco/opencode/packages/tui/src/util/watch.ts:21:5	console call in shipped terminal app code, where console text can land on screen
 -	anomalyco/opencode/packages/ui/script/build-oc2-v2-overrides.ts:24:1
 -	anomalyco/opencode/packages/ui/script/generate-icon-usage.ts:163:7
 -	anomalyco/opencode/packages/ui/script/generate-icon-usage.ts:165:7
@@ -938,7 +938,7 @@
 -	anomalyco/opencode/script/pack.ts:43:3
 -	anomalyco/opencode/script/profile-typecheck-packages.ts:59:1
 -	anomalyco/opencode/script/profile-typecheck-packages.ts:63:3
--	anomalyco/opencode/script/profile-typecheck-packages.ts:65:1
+false	anomalyco/opencode/script/profile-typecheck-packages.ts:65:1	profiling script prints its total
 -	anomalyco/opencode/script/profile-typecheck-packages.ts:66:1
 -	anomalyco/opencode/script/profile-typecheck.ts:60:1
 -	anomalyco/opencode/script/release.ts:101:42
@@ -963,7 +963,7 @@
 -	anomalyco/opencode/script/upgrade-opentui.ts:139:3
 -	anomalyco/opencode/script/upgrade-opentui.ts:141:5
 -	anomalyco/opencode/script/upgrade-opentui.ts:146:1
--	anomalyco/opencode/script/upgrade-opentui.ts:17:3
+false	anomalyco/opencode/script/upgrade-opentui.ts:17:3	script reports an unknown option
 -	anomalyco/opencode/script/upgrade-opentui.ts:18:3
 -	anomalyco/opencode/script/upgrade-opentui.ts:25:3
 -	anomalyco/opencode/script/upgrade-opentui.ts:30:3
@@ -1016,7 +1016,7 @@
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:236957
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:29280
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:3258
--	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:32667
+false	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:32667	vendored minified library, not this project's code
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:3333
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:34205
 -	anomalyco/opencode/services/site/public/font/vendor/opentype.js:2:34515
@@ -1039,7 +1039,7 @@
 -	anomalyco/opencode/services/site/script/capture-assets.ts:103:1
 -	anomalyco/opencode/services/site/script/check-assets.ts:43:17
 -	anomalyco/opencode/services/site/script/check-assets.ts:44:19
--	anomalyco/opencode/services/site/script/check-assets.ts:59:3
+false	anomalyco/opencode/services/site/script/check-assets.ts:59:3	check script prints its error and exits
 -	anomalyco/opencode/services/site/script/check-client-bundle.ts:102:1
 -	anomalyco/opencode/services/site/script/check-client-bundle.ts:36:3
 -	anomalyco/opencode/services/site/script/check-client-bundle.ts:53:3
@@ -1061,7 +1061,7 @@
 -	anomalyco/opencode/services/site/script/check-server-bundle.ts:32:3
 -	anomalyco/opencode/services/site/script/check-server-bundle.ts:47:3
 -	anomalyco/opencode/services/site/script/check-server-bundle.ts:52:1
--	anomalyco/opencode/services/site/script/check-worker-start.ts:183:3
+false	anomalyco/opencode/services/site/script/check-worker-start.ts:183:3	check script prints its failures and exits
 -	anomalyco/opencode/services/site/script/check-worker-start.ts:187:1
 -	anomalyco/opencode/services/site/script/contributor-faces.ts:53:1
 -	anomalyco/opencode/services/site/script/css-variants.ts:16:1
@@ -1096,7 +1096,7 @@
 -	anomalyco/opencode/services/site/src/docs/script/check-translations.ts:101:40
 -	anomalyco/opencode/services/site/src/docs/script/check-translations.ts:84:5
 -	anomalyco/opencode/services/site/src/docs/script/check-translations.ts:93:5
--	anomalyco/opencode/services/site/src/docs/script/check-translations.ts:97:45
+false	anomalyco/opencode/services/site/src/docs/script/check-translations.ts:97:45	check script lists untranslated pages
 -	anomalyco/opencode/services/site/src/docs/script/check-translations.ts:98:38
 -	anomalyco/opencode/services/site/src/docs/script/check-translations.ts:99:42
 -	anomalyco/opencode/services/site/src/docs/script/sync-ai-examples.ts:11:5
@@ -1126,7 +1126,7 @@
 -	documenso/documenso/apps/openpage-api/lib/transform-data.ts:42:11
 -	documenso/documenso/apps/openpage-api/lib/transform-data.ts:48:9
 -	documenso/documenso/apps/openpage-api/lib/transform-data.ts:58:11
--	documenso/documenso/apps/openpage-api/lib/transform-data.ts:68:11
+real	documenso/documenso/apps/openpage-api/lib/transform-data.ts:68:11	API route code writes the bad date into console text
 -	documenso/documenso/apps/openpage-api/lib/transform-data.ts:74:9
 -	documenso/documenso/apps/remix/app/components/dialogs/admin-organisation-create-dialog.tsx:75:7
 -	documenso/documenso/apps/remix/app/components/dialogs/admin-organisation-delete-dialog.tsx:78:7
@@ -1148,7 +1148,7 @@
 -	documenso/documenso/apps/remix/app/components/dialogs/envelopes-bulk-download-dialog.tsx:190:11
 -	documenso/documenso/apps/remix/app/components/dialogs/envelopes-bulk-download-dialog.tsx:221:9
 -	documenso/documenso/apps/remix/app/components/dialogs/organisation-create-dialog.tsx:107:7
--	documenso/documenso/apps/remix/app/components/dialogs/organisation-delete-dialog.tsx:74:7
+false	documenso/documenso/apps/remix/app/components/dialogs/organisation-delete-dialog.tsx:74:7	browser component; the server's logger can't run there
 -	documenso/documenso/apps/remix/app/components/dialogs/organisation-email-create-dialog.tsx:95:7
 -	documenso/documenso/apps/remix/app/components/dialogs/organisation-email-domain-create-dialog.tsx:93:7
 -	documenso/documenso/apps/remix/app/components/dialogs/organisation-group-create-dialog.tsx:92:7
@@ -1328,7 +1328,7 @@
 -	documenso/documenso/packages/lib/jobs/client/local.ts:464:28
 -	documenso/documenso/packages/lib/jobs/client/local.ts:78:9
 -	documenso/documenso/packages/lib/jobs/definitions/emails/send-document-completed-emails.handler.ts:151:22
--	documenso/documenso/packages/lib/jobs/definitions/emails/send-rejection-emails.handler.ts:135:20
+real	documenso/documenso/packages/lib/jobs/definitions/emails/send-rejection-emails.handler.ts:135:20	job log writes the recipient ID into the message
 -	documenso/documenso/packages/lib/jobs/definitions/emails/send-signing-email.handler.ts:170:22
 -	documenso/documenso/packages/lib/jobs/definitions/internal/admin-delete-organisation.handler.ts:14:20
 -	documenso/documenso/packages/lib/jobs/definitions/internal/bulk-send-template.handler.ts:108:13
@@ -1369,7 +1369,7 @@
 -	documenso/documenso/packages/lib/server-only/license/license-client.ts:105:7
 -	documenso/documenso/packages/lib/server-only/license/license-client.ts:106:7
 -	documenso/documenso/packages/lib/server-only/license/license-client.ts:116:7
--	documenso/documenso/packages/lib/server-only/license/license-client.ts:140:5
+real	documenso/documenso/packages/lib/server-only/license/license-client.ts:140:5	server prints the license result over several unlinked console lines
 -	documenso/documenso/packages/lib/server-only/license/license-client.ts:141:5
 -	documenso/documenso/packages/lib/server-only/license/license-client.ts:142:5
 -	documenso/documenso/packages/lib/server-only/license/license-client.ts:143:5
@@ -1477,7 +1477,7 @@
 -	documenso/documenso/packages/trpc/server/organisation-router/update-organisation-members.ts:132:7
 -	documenso/documenso/packages/trpc/server/organisation-router/update-organisation.ts:99:9
 -	documenso/documenso/packages/trpc/server/recipient-router/router.ts:686:9
--	documenso/documenso/packages/trpc/server/team-router/create-team-members.ts:111:5
+real	documenso/documenso/packages/trpc/server/team-router/create-team-members.ts:111:5	server route uses console while its request logger is in use above
 -	documenso/documenso/packages/trpc/server/team-router/delete-team-member.ts:99:7
 -	documenso/documenso/packages/trpc/server/team-router/update-team-member.ts:102:7
 -	documenso/documenso/packages/trpc/server/template-router/router.ts:588:11
@@ -1493,7 +1493,7 @@
 -	kitlangton/motel/scripts/bench-ingest-logs.ts:130:2
 -	kitlangton/motel/scripts/bench-ingest-logs.ts:131:2
 -	kitlangton/motel/scripts/bench-ingest-logs.ts:132:2
--	kitlangton/motel/scripts/bench-ingest-logs.ts:133:2
+false	kitlangton/motel/scripts/bench-ingest-logs.ts:133:2	benchmark prints its worst time
 -	kitlangton/motel/scripts/bench-ingest-logs.ts:134:2
 -	kitlangton/motel/scripts/bench-ingest-logs.ts:183:3
 -	kitlangton/motel/scripts/bench-ingest-logs.ts:190:2
@@ -1753,7 +1753,7 @@
 -	midday-ai/midday/apps/worker/scripts/generate-test-insight.ts:88:5
 -	midday-ai/midday/apps/worker/scripts/generate-test-insight.ts:90:3
 -	midday-ai/midday/apps/worker/scripts/generate-test-insight.ts:96:5
--	midday-ai/midday/apps/worker/src/config.ts:65:11
+real	midday-ai/midday/apps/worker/src/config.ts:65:11	worker log writes delay and attempt into the message
 -	midday-ai/midday/apps/worker/src/index.ts:159:15
 -	midday-ai/midday/apps/worker/src/index.ts:202:13
 -	midday-ai/midday/apps/worker/src/index.ts:233:15
@@ -1764,14 +1764,14 @@
 -	midday-ai/midday/apps/worker/src/processors/insights/dispatch-insights.ts:141:25
 -	midday-ai/midday/apps/worker/src/processors/institutions/sync-institutions.ts:105:26
 -	midday-ai/midday/apps/worker/src/processors/institutions/sync-institutions.ts:44:25
--	midday-ai/midday/apps/worker/src/processors/institutions/sync-institutions.ts:57:7
+real	midday-ai/midday/apps/worker/src/processors/institutions/sync-institutions.ts:57:7	worker log writes counts and provider names into the message
 -	midday-ai/midday/apps/worker/src/processors/institutions/sync-institutions.ts:62:9
 -	midday-ai/midday/apps/worker/src/processors/institutions/sync-institutions.ts:76:9
 -	midday-ai/midday/apps/worker/src/processors/institutions/sync-institutions.ts:97:24
 -	midday-ai/midday/apps/worker/src/processors/invoices/generate-recurring.ts:110:9
 -	midday-ai/midday/apps/worker/src/processors/invoices/generate-recurring.ts:166:7
 -	midday-ai/midday/apps/worker/src/processors/invoices/upcoming-notification.ts:136:7
--	midday-ai/midday/apps/worker/src/processors/invoices/upcoming-notification.ts:189:7
+real	midday-ai/midday/apps/worker/src/processors/invoices/upcoming-notification.ts:189:7	worker log writes two counts into the message
 -	midday-ai/midday/apps/worker/src/processors/invoices/upcoming-notification.ts:83:9
 -	midday-ai/midday/apps/worker/src/processors/registry.ts:97:7
 -	midday-ai/midday/apps/worker/src/utils/inbox-processing.ts:42:17
@@ -1792,7 +1792,7 @@
 -	midday-ai/midday/packages/banking/scripts/debug.ts:1109:5
 -	midday-ai/midday/packages/banking/scripts/debug.ts:111:5
 -	midday-ai/midday/packages/banking/scripts/debug.ts:1134:7
--	midday-ai/midday/packages/banking/scripts/debug.ts:1135:7
+false	midday-ai/midday/packages/banking/scripts/debug.ts:1135:7	debug command prints its usage
 -	midday-ai/midday/packages/banking/scripts/debug.ts:1143:3
 -	midday-ai/midday/packages/banking/scripts/debug.ts:126:5
 -	midday-ai/midday/packages/banking/scripts/debug.ts:145:3
@@ -1825,7 +1825,7 @@
 -	midday-ai/midday/packages/banking/scripts/debug.ts:234:7
 -	midday-ai/midday/packages/banking/scripts/debug.ts:237:7
 -	midday-ai/midday/packages/banking/scripts/debug.ts:238:7
--	midday-ai/midday/packages/banking/scripts/debug.ts:245:7
+false	midday-ai/midday/packages/banking/scripts/debug.ts:245:7	debug command prints account details in colour
 -	midday-ai/midday/packages/banking/scripts/debug.ts:252:7
 -	midday-ai/midday/packages/banking/scripts/debug.ts:314:7
 -	midday-ai/midday/packages/banking/scripts/debug.ts:318:7
@@ -1920,7 +1920,7 @@
 -	midday-ai/midday/packages/cli/src/commands/customers/index.ts:288:13
 -	midday-ai/midday/packages/cli/src/commands/customers/index.ts:308:11
 -	midday-ai/midday/packages/cli/src/commands/documents/index.ts:160:13
--	midday-ai/midday/packages/cli/src/commands/documents/index.ts:180:11
+false	midday-ai/midday/packages/cli/src/commands/documents/index.ts:180:11	command-line tool confirms the deletion to its user
 -	midday-ai/midday/packages/cli/src/commands/inbox/index.ts:197:11
 -	midday-ai/midday/packages/cli/src/commands/inbox/index.ts:235:11
 -	midday-ai/midday/packages/cli/src/commands/invoices/index.ts:217:11
@@ -1985,7 +1985,7 @@
 -	midday-ai/midday/packages/db/src/instrument.ts:90:17
 -	midday-ai/midday/packages/db/src/queries/apps.ts:126:7
 -	midday-ai/midday/packages/db/src/queries/apps.ts:145:5
--	midday-ai/midday/packages/db/src/queries/inbox.ts:678:20
+real	midday-ai/midday/packages/db/src/queries/inbox.ts:678:20	item ID is written into the message instead of a field
 -	midday-ai/midday/packages/db/src/queries/invoice-products.ts:367:5
 -	midday-ai/midday/packages/db/src/queries/oauth-flow.ts:119:5
 -	midday-ai/midday/packages/db/src/queries/teams.ts:236:15
@@ -2016,7 +2016,7 @@
 -	midday-ai/midday/packages/db/src/scripts/eval-similar-transactions.ts:316:5
 -	midday-ai/midday/packages/db/src/scripts/eval-similar-transactions.ts:317:5
 -	midday-ai/midday/packages/db/src/scripts/eval-similar-transactions.ts:318:5
--	midday-ai/midday/packages/db/src/scripts/eval-similar-transactions.ts:321:5
+false	midday-ai/midday/packages/db/src/scripts/eval-similar-transactions.ts:321:5	command help text
 -	midday-ai/midday/packages/db/src/scripts/eval-similar-transactions.ts:324:5
 -	midday-ai/midday/packages/db/src/scripts/eval-similar-transactions.ts:327:5
 -	midday-ai/midday/packages/db/src/scripts/eval-similar-transactions.ts:330:5
@@ -2165,7 +2165,7 @@
 -	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:1309:9
 -	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:1312:9
 -	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:1316:11
--	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:1320:9
+false	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:1320:9	blank line in a terminal report
 -	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:1337:3
 -	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:1338:3
 -	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:1339:3
@@ -2363,7 +2363,7 @@
 -	midday-ai/midday/packages/inbox/src/providers/gmail.ts:314:7
 -	midday-ai/midday/packages/inbox/src/providers/gmail.ts:349:7
 -	midday-ai/midday/packages/inbox/src/providers/gmail.ts:416:9
--	midday-ai/midday/packages/inbox/src/providers/gmail.ts:433:15
+real	midday-ai/midday/packages/inbox/src/providers/gmail.ts:433:15	message ID is written into console text in a mail sync
 -	midday-ai/midday/packages/inbox/src/providers/gmail.ts:446:9
 -	midday-ai/midday/packages/inbox/src/providers/gmail.ts:471:7
 -	midday-ai/midday/packages/inbox/src/providers/gmail.ts:537:7
@@ -2374,7 +2374,7 @@
 -	midday-ai/midday/packages/inbox/src/providers/outlook.ts:158:7
 -	midday-ai/midday/packages/inbox/src/providers/outlook.ts:305:7
 -	midday-ai/midday/packages/inbox/src/providers/outlook.ts:344:5
--	midday-ai/midday/packages/inbox/src/providers/outlook.ts:450:7
+real	midday-ai/midday/packages/inbox/src/providers/outlook.ts:450:7	failed token save goes to console with no account field
 -	midday-ai/midday/packages/inbox/src/providers/outlook.ts:480:7
 -	midday-ai/midday/packages/inbox/src/providers/outlook.ts:565:9
 -	midday-ai/midday/packages/inbox/src/providers/outlook.ts:598:7
@@ -2435,7 +2435,7 @@
 -	midday-ai/midday/packages/jobs/scripts/list-bank-schedulers.ts:16:5
 -	midday-ai/midday/packages/jobs/scripts/list-bank-schedulers.ts:24:7
 -	midday-ai/midday/packages/jobs/scripts/list-bank-schedulers.ts:44:5
--	midday-ai/midday/packages/jobs/scripts/list-bank-schedulers.ts:52:7
+false	midday-ai/midday/packages/jobs/scripts/list-bank-schedulers.ts:52:7	listing script prints that nothing was found
 -	midday-ai/midday/packages/jobs/scripts/list-bank-schedulers.ts:56:5
 -	midday-ai/midday/packages/jobs/scripts/list-bank-schedulers.ts:73:5
 -	midday-ai/midday/packages/jobs/scripts/list-bank-schedulers.ts:81:7
@@ -2455,12 +2455,12 @@
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:184:5
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:185:5
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:186:5
--	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:187:5
+false	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:187:5	one-off script prints the existing schedule
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:188:5
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:189:5
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:196:5
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:199:5
--	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:200:5
+false	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:200:5	one-off script prints a dry-run summary
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:201:5
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:202:5
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:203:5
@@ -2471,7 +2471,7 @@
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:220:3
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:221:3
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:222:3
--	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:223:3
+false	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:223:3	one-off script prints the created schedule
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:224:3
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:233:5
 -	midday-ai/midday/packages/jobs/scripts/register-bank-scheduler-team.ts:236:5
@@ -2545,7 +2545,7 @@
 -	openauthjs/openauth/examples/issuer/node/authorizer.ts:23:11
 -	openauthjs/openauth/examples/quickstart/sst/auth/index.ts:22:11
 -	openauthjs/openauth/examples/quickstart/standalone/auth/index.ts:19:11
--	openauthjs/openauth/packages/openauth/src/issuer.ts:1140:5
+real	openauthjs/openauth/packages/openauth/src/issuer.ts:1140:5	auth server logs a bare error with no route or client
 -	openauthjs/openauth/packages/openauth/src/issuer.ts:604:9
 -	openauthjs/openauth/www/generate.ts:176:3
 -	openauthjs/openauth/www/generate.ts:196:3

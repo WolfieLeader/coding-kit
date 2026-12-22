@@ -1,8 +1,8 @@
--	anomalyco/nightmail/api/src/sending/schemas.ts:405:10
--	anomalyco/opencode/packages/core/src/session/asset.ts:1036:3
--	anomalyco/opencode/packages/core/src/session/blob.ts:686:12
--	anomalyco/opencode/packages/core/src/session/blob.ts:706:12
--	midday-ai/midday/packages/db/src/queries/transactions.ts:1062:14
--	midday-ai/midday/packages/db/src/queries/transactions.ts:646:12
--	midday-ai/midday/packages/db/src/queries/user-invites.ts:221:9
--	midday-ai/midday/packages/db/src/queries/user-invites.ts:240:9
+false	anomalyco/nightmail/api/src/sending/schemas.ts:405:10	empty list returned earlier on purpose, meaning no restriction
+false	anomalyco/opencode/packages/core/src/session/asset.ts:1036:3	keys of a fixed, non-empty table of file extensions
+false	anomalyco/opencode/packages/core/src/session/blob.ts:686:12	parameter type requires at least one condition
+false	anomalyco/opencode/packages/core/src/session/blob.ts:706:12	parameter type requires at least one condition
+false	midday-ai/midday/packages/db/src/queries/transactions.ts:1062:14	list starts with a team filter, only undefined values are dropped
+false	midday-ai/midday/packages/db/src/queries/transactions.ts:646:12	list starts with a team filter, only undefined values are dropped
+real	midday-ai/midday/packages/db/src/queries/user-invites.ts:221:9	invites may be empty, then it loads every member of the team
+real	midday-ai/midday/packages/db/src/queries/user-invites.ts:240:9	invites may be empty, then it loads every pending invite of the team

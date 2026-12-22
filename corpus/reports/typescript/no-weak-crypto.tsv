@@ -1,28 +1,28 @@
--	anomalyco/browse/cli/test/install-integrity.test.ts:212:18
--	anomalyco/browse/cli/test/install-integrity.test.ts:77:17
--	anomalyco/nightmail/api/api.acceptance.test.ts:22248:73
--	anomalyco/nightmail/api/api.acceptance.test.ts:50411:38
--	anomalyco/nightmail/api/api.acceptance.test.ts:70517:51
--	anomalyco/nightmail/api/api.acceptance.test.ts:72366:117
--	anomalyco/nightmail/api/api.acceptance.test.ts:72414:115
--	anomalyco/nightmail/api/api.acceptance.test.ts:8367:31
--	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:259:44
--	anomalyco/nightmail/api/tear/safety/workspace-isolation.host.ts:324:48
--	anomalyco/opencode/packages/core/script/snapshot-parity.ts:626:24
--	anomalyco/opencode/packages/core/script/snapshot-parity.ts:694:61
--	anomalyco/opencode/packages/core/src/mcp/index.ts:606:11
--	anomalyco/opencode/packages/core/src/pdf.ts:45:5
--	anomalyco/opencode/packages/core/src/pdf.ts:61:16
--	anomalyco/opencode/packages/core/src/pdf.ts:70:19
--	anomalyco/opencode/packages/core/test/machine-noise.test.ts:231:57
--	anomalyco/opencode/packages/desktop/scripts/pgo-rekey.mjs:397:41
--	anomalyco/opencode/packages/plugins/vercel-artifacts/index.ts:171:62
--	anomalyco/opencode/packages/plugins/vercel-artifacts/test/vercel.test.ts:129:21
--	anomalyco/opencode/packages/ui/src/data-display/project-avatar/generated.test.ts:42:22
--	anomalyco/opencode/packages/ui/src/data-display/project-avatar/project-avatar.test.ts:15:16
--	anomalyco/opencode/packages/util/src/hash.ts:5:12
--	anomalyco/opencode/services/site/src/lib/html-cache.ts:134:24
--	midday-ai/midday/packages/banking/src/institutions.ts:35:20
--	midday-ai/midday/packages/banking/src/providers/enablebanking/transform.ts:24:10
--	midday-ai/midday/packages/banking/src/providers/enablebanking/transform.ts:396:10
--	openauthjs/openauth/packages/openauth/src/issuer.ts:641:30
+false	anomalyco/browse/cli/test/install-integrity.test.ts:212:18	the test proves that a SHA-1 checksum is refused
+false	anomalyco/browse/cli/test/install-integrity.test.ts:77:17	npm's shasum field is SHA-1 by definition
+false	anomalyco/nightmail/api/api.acceptance.test.ts:22248:73	makes the same ID the database makes in SQL; not a secret
+false	anomalyco/nightmail/api/api.acceptance.test.ts:50411:38	makes the same ID the database makes in SQL; not a secret
+false	anomalyco/nightmail/api/api.acceptance.test.ts:70517:51	makes the same ID the database makes in SQL; not a secret
+false	anomalyco/nightmail/api/api.acceptance.test.ts:72366:117	makes the same ID the database makes in SQL; not a secret
+false	anomalyco/nightmail/api/api.acceptance.test.ts:72414:115	makes the same ID the database makes in SQL; not a secret
+false	anomalyco/nightmail/api/api.acceptance.test.ts:8367:31	the test needs a short key to prove it is refused
+false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:259:44	makes the same ID the database makes in SQL; not a secret
+false	anomalyco/nightmail/api/tear/safety/workspace-isolation.host.ts:324:48	compares database state in a test, not a secret
+false	anomalyco/opencode/packages/core/script/snapshot-parity.ts:626:24	script that compares two snapshots, not a secret
+false	anomalyco/opencode/packages/core/script/snapshot-parity.ts:694:61	script that compares two snapshots, not a secret
+false	anomalyco/opencode/packages/core/src/mcp/index.ts:606:11	short name for a config entry, not a secret
+false	anomalyco/opencode/packages/core/src/pdf.ts:45:5	the PDF standard requires MD5 to open encrypted files
+false	anomalyco/opencode/packages/core/src/pdf.ts:61:16	the PDF standard requires MD5 to open encrypted files
+false	anomalyco/opencode/packages/core/src/pdf.ts:70:19	the PDF standard requires MD5 to open encrypted files
+false	anomalyco/opencode/packages/core/test/machine-noise.test.ts:231:57	next line writes the message counter into the nonce, as the protocol says
+false	anomalyco/opencode/packages/desktop/scripts/pgo-rekey.mjs:397:41	LLVM names profile functions with MD5
+false	anomalyco/opencode/packages/plugins/vercel-artifacts/index.ts:171:62	Vercel's API requires a SHA-1 of the file
+false	anomalyco/opencode/packages/plugins/vercel-artifacts/test/vercel.test.ts:129:21	expected value of the SHA-1 that Vercel's API requires
+false	anomalyco/opencode/packages/ui/src/data-display/project-avatar/generated.test.ts:42:22	builds the expected project ID in a test
+false	anomalyco/opencode/packages/ui/src/data-display/project-avatar/project-avatar.test.ts:15:16	builds the expected project ID in a test
+false	anomalyco/opencode/packages/util/src/hash.ts:5:12	fast hash used only for cache, lock, file and project names
+false	anomalyco/opencode/services/site/src/lib/html-cache.ts:134:24	names a cached page version, not a secret
+false	midday-ai/midday/packages/banking/src/institutions.ts:35:20	stable ID for a bank; a new hash would change stored IDs
+false	midday-ai/midday/packages/banking/src/providers/enablebanking/transform.ts:24:10	stable ID for a bank row; a new hash would change stored IDs
+false	midday-ai/midday/packages/banking/src/providers/enablebanking/transform.ts:396:10	stable ID for a bank row; a new hash would change stored IDs
+false	openauthjs/openauth/packages/openauth/src/issuer.ts:641:30	cut to 64 bits, so a stronger hash adds nothing and changes user IDs
