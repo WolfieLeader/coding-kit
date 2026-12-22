@@ -1,6 +1,8 @@
 import {
   getIdentifierName,
+  findVariable,
   getMemberPropertyName,
+  getObjectProperty,
   getStringValue,
   isAstNode,
   isNullishOrEmpty,
@@ -9,7 +11,6 @@ import {
   type AstNode,
   type RuleContext,
   type RuleModule,
-  type ScopeVariable,
 } from "../ast.ts";
 
 const EQUALITY_OPERATORS = new Set(["===", "!==", "==", "!="]);
@@ -21,7 +22,6 @@ const SECRET_SINGLE_WORDS = new Set([
   "passwd",
   "signature",
   "hmac",
-  "digest",
   "authorization",
   "bearer",
 ]);
@@ -164,14 +164,8 @@ function bytesSource(node: AstNode | undefined, context: RuleContext): AstNode |
 /** A command-line argument: read from `process.argv`, or tested for a leading dash. Whoever runs the command typed it. */
 function isCommandLineArgument(node: AstNode | null | undefined, context: RuleContext): boolean {
   const target = unwrapExpression(node);
-  const name = getIdentifierName(target);
-  if (target === undefined || name === undefined) return false;
-  let scope = context.sourceCode.getScope?.(target);
-  let variable: ScopeVariable | undefined;
-  while (scope !== null && scope !== undefined && variable === undefined) {
-    variable = scope.variables.find((candidate) => candidate.name === name);
-    scope = scope.upper;
-  }
+  if (target === undefined || getIdentifierName(target) === undefined) return false;
+  const variable = findVariable(target, context);
   const init = variable?.defs?.[0]?.node?.init;
   if (isAstNode(init) && /^(?:globalThis\.)?process\.argv\b/.test(context.sourceCode.getText(init))) return true;
   return (variable?.references ?? []).some(({ identifier }) => {
@@ -309,6 +303,126 @@ const NON_SECRET_STATUS_LITERALS = new Set([
   "forbidden",
 ]);
 
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+
+/** Words that make a literal a credential. A token or signature equal to a literal is often a lexer's, or a file's magic bytes. */
+const CREDENTIAL_WORDS = new Set(["password", "passwd", "secret", "key", "authorization", "header", "bearer"]);
+/** Eight or more characters with a digit among the letters: nobody writes that for a lexer. */
+const KEY_SHAPED = /^(?=.*\d)(?=.*[a-z])[\w.+/=-]{8,}$/i;
+const PASSWORD_WORDS = new Set(["password", "passwd"]);
+const CONFIRMING_WORDS = new Set(["confirm", "confirmation", "repeat", "repeated", "again", "retype"]);
+const EXPECTING_WORDS = new Set(["expected", "stored", "actual", "computed", "valid", "correct", "configured"]);
+/** Words of a value the program holds, not one the caller sent. */
+const STORED_WORDS = new Set([
+  "previous",
+  "prev",
+  "prior",
+  "row",
+  "record",
+  "stored",
+  "existing",
+  "current",
+  "saved",
+  "persisted",
+]);
+/** Words of a value read from a request. */
+const REQUEST_WORDS = new Set(["req", "request", "headers", "query", "cookies", "body", "params"]);
+const ENUM_NAME = /^[A-Z]\w*(?:Type|Kind|Level|Status|State|Mode|Action|Enum)$/;
+
+/** The words of a name, or of every part of `a.b.c` and `a.b(...)`. */
+function wordsOf(node: AstNode | null | undefined): string[] {
+  const target = unwrapExpression(node);
+  if (target?.type === "CallExpression") return wordsOf(target.callee);
+  if (target?.type === "MemberExpression") {
+    return [...wordsOf(target.object), ...splitNameIntoWords(getMemberPropertyName(target) ?? "")];
+  }
+  return splitNameIntoWords(getIdentifierName(target) ?? "");
+}
+
+function hasWord(words: readonly string[], set: ReadonlySet<string>): boolean {
+  return words.some((word) => set.has(word));
+}
+
+/** `FieldType.SIGNATURE` or `ts.SyntaxKind.PlusToken`. */
+function isEnumMember(node: AstNode | undefined): boolean {
+  if (node?.type !== "MemberExpression" || node.computed === true) return false;
+  const owner = unwrapExpression(node.object);
+  return (
+    ENUM_NAME.test(getIdentifierName(owner) ?? getMemberPropertyName(owner) ?? "") &&
+    /^[A-Z]/.test(getMemberPropertyName(node) ?? "")
+  );
+}
+
+/** An object or symbol made to be compared by identity, or bytes written out as numbers (`Buffer.from([0x89, 0x50])`). */
+function isIdentityOrFixedBytes(node: AstNode | undefined, context: RuleContext): boolean {
+  const value = resolveConstExpr(node, context);
+  if (value?.type === "ObjectExpression") return true;
+  if (value?.type !== "CallExpression" && value?.type !== "NewExpression") return false;
+  const callee = unwrapExpression(value.callee);
+  const maker = getIdentifierName(callee?.type === "MemberExpression" ? unwrapExpression(callee.object) : callee);
+  if (maker === "Symbol") return true;
+  const bytes = unwrapExpression(value.arguments?.[0]);
+  return (
+    (maker === "Buffer" || maker === "Uint8Array") &&
+    bytes?.type === "ArrayExpression" &&
+    (bytes.elements ?? []).every((byte) => typeof byte?.value === "number")
+  );
+}
+
+/** True when an operand is, or is built from, the result of `createHmac(...)`, `subtle.sign("HMAC", ...)` or an `hmac` helper. */
+function isHmac(node: AstNode | null | undefined, context: RuleContext, depth = 0): boolean {
+  if (depth > 6) return false;
+  const value = resolveConstExpr(node, context);
+  const isPartHmac = (part: AstNode | null | undefined): boolean => isHmac(part, context, depth + 1);
+  if (value?.type === "AwaitExpression") return isPartHmac(value.argument);
+  if (value?.type === "TemplateLiteral") return (value.expressions ?? []).some(isPartHmac);
+  if (value?.type === "BinaryExpression") {
+    return value.operator === "+" && (isPartHmac(value.left) || isPartHmac(value.right));
+  }
+  if (value?.type !== "CallExpression" && value?.type !== "NewExpression") return false;
+  const callee = unwrapExpression(value.callee);
+  const name = getIdentifierName(callee) ?? getMemberPropertyName(callee);
+  const args = value.arguments ?? [];
+  if (splitNameIntoWords(name ?? "").includes("hmac")) return true;
+  if (name === "sign") {
+    const algorithm = unwrapExpression(args[0]);
+    const named = algorithm?.type === "ObjectExpression" ? getObjectProperty(algorithm, "name")?.value : algorithm;
+    if (isAstNode(named) && getStringValue(named) === "HMAC") return true;
+  }
+  // `mac.digest("hex")`, or an encoder's `toHex(mac)` and `new Uint8Array(mac)`.
+  return (callee?.type === "MemberExpression" && isPartHmac(callee.object)) || isPartHmac(args[0]);
+}
+
+/** The words of an operand and of what its variable was set from: `req.query.token`, or `const { token } = req.query`. */
+function originWords(node: AstNode | undefined, context: RuleContext): string[] {
+  const target = unwrapExpression(node);
+  const definition = target === undefined ? undefined : findVariable(target, context)?.defs?.[0]?.node;
+  return [...wordsOf(target), ...(definition?.type === "VariableDeclarator" ? wordsOf(definition.init) : [])];
+}
+
+/** True when nobody guesses: one caller sent both operands, or both are stored. */
+function isNoGuess(leftNode: AstNode | undefined, rightNode: AstNode | undefined, context: RuleContext): boolean {
+  const left = unwrapExpression(leftNode);
+  const right = unwrapExpression(rightNode);
+  const names = [...wordsOf(left), ...wordsOf(right)];
+  const confirms = hasWord(names, PASSWORD_WORDS) && hasWord(names, CONFIRMING_WORDS);
+  if (left?.type !== "MemberExpression" || right?.type !== "MemberExpression") {
+    return confirms && left?.type === "Identifier" && right?.type === "Identifier";
+  }
+  if (!isAstNode(left.object) || !isAstNode(right.object)) return false;
+  const { getText } = context.sourceCode;
+  if (getText(left.object) === getText(right.object)) {
+    return confirms || (left.object.type !== "ThisExpression" && !hasWord(names, EXPECTING_WORDS));
+  }
+  return (
+    getMemberPropertyName(left) === getMemberPropertyName(right) &&
+    !hasWord(names, PASSWORD_WORDS) &&
+    !hasWord(names, REQUEST_WORDS) &&
+    hasWord(wordsOf(left.object), STORED_WORDS) &&
+    hasWord(wordsOf(right.object), STORED_WORDS)
+  );
+}
+
 interface NoPlainSecretCompareOptions {
   readonly allowLiterals?: readonly string[];
 }
@@ -330,6 +444,44 @@ function isBenignComparisonOperand(node: AstNode | null | undefined, allowLitera
     }
   }
   return false;
+}
+
+/** The name of the secret that comparing the two operands leaks, if either is one. */
+function comparedSecret(
+  left: AstNode | undefined,
+  right: AstNode | undefined,
+  context: RuleContext,
+  allowLiterals: ReadonlySet<string>,
+  throughBytes: boolean,
+): string | undefined {
+  const operands = [left, right];
+  if (operands.some((node) => isBenignComparisonOperand(node, allowLiterals))) return undefined;
+  if (operands.some((node) => isHmac(node, context))) return "createHmac";
+  if (
+    operands.some(
+      (node) =>
+        isCommandLineArgument(node, context) ||
+        isEnumMember(unwrapExpression(node)) ||
+        isIdentityOrFixedBytes(node, context),
+    ) ||
+    isNoGuess(left, right, context)
+  ) {
+    return undefined;
+  }
+
+  const names: string[] = [];
+  for (const node of operands) extractComparableNames(node, names, context, throughBytes);
+  if (names.some((name) => isExplicitlyNonSecretToken(name))) return undefined;
+  const secrets = names.filter((name) => isSecretLikeName(name));
+  const literal = operands
+    .map((node) => getStringValue(resolveConstExpr(node, context)))
+    .find((value) => value !== undefined);
+  const mustBeKnown =
+    literal === undefined ||
+    KEY_SHAPED.test(literal) ||
+    (isSecretLikeName(literal) && splitNameIntoWords(literal).length > 2) ||
+    operands.some((node) => hasWord(originWords(node, context), REQUEST_WORDS));
+  return mustBeKnown ? secrets[0] : secrets.find((name) => hasWord(splitNameIntoWords(name), CREDENTIAL_WORDS));
 }
 
 export const noPlainSecretCompare: RuleModule = {
@@ -356,36 +508,21 @@ export const noPlainSecretCompare: RuleModule = {
     ],
   },
   create(context) {
-    // A tla-ts model's tokens are counters, and no program runs it.
-    if (context.filename?.endsWith(".tla.ts") === true) return {};
+    // A tla-ts model's tokens are counters, and no program runs it. A test compares what it made itself.
+    if (context.filename?.endsWith(".tla.ts") === true || TEST_FILE.test(context.filename ?? "")) return {};
     const options = (context.options?.[0] ?? {}) as NoPlainSecretCompareOptions;
     const allowLiterals = new Set<string>(options.allowLiterals ?? []);
 
     return {
       BinaryExpression(node) {
         if (node.operator === undefined || !EQUALITY_OPERATORS.has(node.operator)) return;
-        if (
-          isBenignComparisonOperand(node.left, allowLiterals) ||
-          isBenignComparisonOperand(node.right, allowLiterals) ||
-          isCommandLineArgument(node.left, context) ||
-          isCommandLineArgument(node.right, context)
-        ) {
-          return;
-        }
-
-        const leftNames: string[] = [];
-        const rightNames: string[] = [];
-        extractComparableNames(node.left, leftNames, context);
-        extractComparableNames(node.right, rightNames, context);
-
-        if (
-          leftNames.some((n) => isExplicitlyNonSecretToken(n)) ||
-          rightNames.some((n) => isExplicitlyNonSecretToken(n))
-        ) {
-          return;
-        }
-
-        const secretName = leftNames.find((n) => isSecretLikeName(n)) ?? rightNames.find((n) => isSecretLikeName(n));
+        const secretName = comparedSecret(
+          node.left ?? undefined,
+          node.right ?? undefined,
+          context,
+          allowLiterals,
+          false,
+        );
         if (secretName !== undefined) {
           context.report({
             node,
@@ -426,21 +563,7 @@ export const noPlainSecretCompare: RuleModule = {
           return;
         }
 
-        if (isBenignComparisonOperand(leftNode, allowLiterals) || isBenignComparisonOperand(rightNode, allowLiterals)) {
-          return;
-        }
-        const leftNames: string[] = [];
-        const rightNames: string[] = [];
-        extractComparableNames(leftNode, leftNames, context, true);
-        extractComparableNames(rightNode, rightNames, context, true);
-
-        if (
-          leftNames.some((n) => isExplicitlyNonSecretToken(n)) ||
-          rightNames.some((n) => isExplicitlyNonSecretToken(n))
-        ) {
-          return;
-        }
-        const secretName = leftNames.find((n) => isSecretLikeName(n)) ?? rightNames.find((n) => isSecretLikeName(n));
+        const secretName = comparedSecret(leftNode, rightNode, context, allowLiterals, true);
         if (secretName !== undefined) {
           context.report({
             node,

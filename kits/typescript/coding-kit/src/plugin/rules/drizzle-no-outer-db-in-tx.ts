@@ -1,7 +1,10 @@
 import {
+  getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
+  getRootIdentifierName,
   isAstNode,
+  isTransparentWrapper,
   unwrapExpression,
   type AstNode,
   type RuleModule,
@@ -61,6 +64,28 @@ function isTxCallback(node: AstNode | undefined): boolean {
   return node !== undefined && (node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression");
 }
 
+/**
+ * True when the transaction is an Effect. Drizzle's Effect drivers run the callback in the client's
+ * `withTransaction`, which keeps the connection in the fiber, so the outer handle runs inside the transaction too.
+ * An async callback is a promise driver's.
+ */
+function isEffectTransaction(call: AstNode, callback: AstNode): boolean {
+  if (callback.async === true) return false;
+  let parent = call.parent;
+  while (parent !== null && parent !== undefined && isTransparentWrapper(parent)) parent = parent.parent;
+  if (parent?.type === "YieldExpression") return parent.delegate === true;
+  if (parent?.type === "MemberExpression" && getMemberPropertyName(parent) === "pipe") return true;
+  const body = isAstNode(callback.body) ? callback.body : undefined;
+  const last = getBlockStatements(body).at(-1);
+  const result = unwrapExpression(last?.type === "ReturnStatement" ? last.argument : body);
+  // `Effect.runPromise(...)` returns a promise, for a promise driver.
+  return (
+    result?.type === "CallExpression" &&
+    getRootIdentifierName(result.callee) === "Effect" &&
+    getMemberPropertyName(unwrapExpression(result.callee))?.startsWith("run") !== true
+  );
+}
+
 function isDrizzleUsage(member: AstNode): boolean {
   const prop = getMemberPropertyName(member);
   if (prop === undefined) return false;
@@ -107,7 +132,7 @@ export const drizzleNoOuterDbInTx: RuleModule = {
         const callee = unwrapExpression(node.callee);
         if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "transaction") {
           const callback = unwrapExpression(node.arguments?.[0]);
-          if (callback !== undefined && isTxCallback(callback)) {
+          if (callback !== undefined && isTxCallback(callback) && !isEffectTransaction(node, callback)) {
             const outerKey = receiverPath(callee.object);
             const txParamName = firstParamName(callback);
             if (outerKey !== undefined && (txParamName === undefined || txParamName !== outerKey)) {

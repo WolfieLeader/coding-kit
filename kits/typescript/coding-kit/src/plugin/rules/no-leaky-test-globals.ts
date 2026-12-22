@@ -2,11 +2,14 @@ import {
   type AstNode,
   getIdentifierName,
   getMemberPropertyName,
+  getStringValue,
   isShadowedIdentifier,
   type RuleContext,
   type RuleModule,
   unwrapExpression,
 } from "../ast.ts";
+
+const OTHER_TEST_RUNNERS = new Set(["bun:test", "node:test", "@playwright/test", "@jest/globals"]);
 
 const GLOBAL_OBJECTS = new Set(["globalThis", "global", "window", "self"]);
 
@@ -83,15 +86,24 @@ export const noLeakyTestGlobals: RuleModule = {
     },
   },
   create(context) {
+    // `vi.stubEnv()` is Vitest's. A file with neither import may still run in Vitest, with `globals: true`.
+    let otherRunner = false;
+    let vitest = false;
     return {
+      ImportDeclaration(node) {
+        const source = getStringValue(node.source) ?? "";
+        if (OTHER_TEST_RUNNERS.has(source)) otherRunner = true;
+        if (source === "vitest") vitest = true;
+      },
       AssignmentExpression(node) {
+        if (otherRunner && !vitest) return;
         const target = getLeakedGlobalTarget(context, node.left);
         if (target !== undefined) {
           context.report({ node, messageId: "leakyGlobal", data: { target } });
         }
       },
       UnaryExpression(node) {
-        if (node.operator !== "delete") return;
+        if (node.operator !== "delete" || (otherRunner && !vitest)) return;
         const target = getLeakedGlobalTarget(context, node.argument);
         if (target !== undefined) {
           context.report({ node, messageId: "leakyGlobal", data: { target } });

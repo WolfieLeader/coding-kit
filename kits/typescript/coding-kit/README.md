@@ -256,7 +256,7 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
-| `coding-kit/no-plain-secret-compare` | Always | Require `crypto.timingSafeEqual` for secret, token, and signature comparisons |
+| `coding-kit/no-plain-secret-compare` | Always | Require `crypto.timingSafeEqual` for secret, token, signature and HMAC comparisons |
 | `coding-kit/safe-redirect` | Always | Refuse unvalidated dynamic redirect targets, `Astro.redirect` and `context.redirect` included |
 | `coding-kit/no-tls-verify-off` | Always | Refuse `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED="0"`, no-op `checkServerIdentity`, and `drizzle-orm/postgres` `ssl: true` or `"require"` (on Node and Bun, also a connection with no `ssl`) |
 | `coding-kit/no-shell-exec` | Always | Refuse `child_process.exec`/`execSync`, `shell: true`, and `sh -c` with a dynamic script, including `Bun.spawn` and Bun Shell (`$`) with `{ raw: dynamic }`; use `execFile`/`spawn` with argv arrays |
@@ -270,7 +270,7 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | `coding-kit/no-public-env-secret` | Web App (prod) | Refuse reading `NEXT_PUBLIC_*`, `VITE_*` or `PUBLIC_*` variables named like a secret (`SECRET`, `PASSWORD`, `PRIVATE_KEY`, `SERVICE_ROLE`): the bundler inlines them into browser code |
 | `coding-kit/websocket-server-security` | Backend (prod) | Block WebSocket upgrades (`ws`, Bun `server.upgrade`, Hono `upgradeWebSocket`, Workers `WebSocketPair`) in a file that never checks `Origin`, `ws` servers without `maxPayload` (100 MiB default) or a ping heartbeat, and Durable Object sockets kept in `this.*` collections that hibernation empties |
 | `coding-kit/require-server-input-validation` | Backend, TanStack Start, Next.js, Astro (prod) | Validate what clients send to server functions: `.validator(...)` on `createServerFn` reading `data` (and flag the removed pre-1.0 `.inputValidator(...)`), `input` on Astro `defineAction` handlers that read their input, `unknown` or `FormData` parameters on `"use server"` functions (Next.js Server Actions), and `createValidateInterceptor()` on a Connect server whose file sets no `interceptors` and never imports protovalidate |
-| `coding-kit/no-invisible-characters` | Always | Refuse Trojan Source BiDi controls, zero-width chars, and Unicode Tag characters |
+| `coding-kit/no-invisible-characters` | Always | Refuse Trojan Source BiDi controls, zero-width chars, and Unicode Tag characters. A pair of direction isolates may stay in right-to-left text |
 | `coding-kit/no-confusable-identifiers` | Always | Refuse mixed-script Latin/Cyrillic/Greek homoglyph identifiers |
 | `coding-kit/require-route-security-test` | Opt-in (Security) | Require a matching `.security.test.ts` file for every route module under a configured `routesDir` |
 
@@ -337,7 +337,7 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | `coding-kit/no-static-element-id` | React (prod) | Refuse fixed `id="..."` props on DOM elements; use React `useId()`. Link targets (`main`, `section`, headings) keep theirs |
 | `coding-kit/no-pending-disabled` | React (prod) | Refuse binding JSX `disabled` to pending/loading state (preserves keyboard focus) |
 | `coding-kit/no-zoom-lock` | React | Refuse viewport meta tags that disable pinch-to-zoom |
-| `coding-kit/no-dynamic-member-write` | Browser / React (prod) | Refuse computed `obj[key] = val` assignments outside allowlisted DOM modules |
+| `coding-kit/no-dynamic-member-write` | Browser / React (prod) | Refuse computed `obj[key] = val` assignments outside allowlisted DOM modules; number keys pass |
 
 ### TanStack rules
 
@@ -360,7 +360,7 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
 | `coding-kit/drizzle-write-needs-where` | Backend | Require `.where(...)` on Drizzle `update` and `delete` chains, with a condition that cannot be `undefined` |
-| `coding-kit/drizzle-no-outer-db-in-tx` | Backend | Refuse calling outer `db` inside `db.transaction((tx) => ...)` callbacks instead of `tx` |
+| `coding-kit/drizzle-no-outer-db-in-tx` | Backend | Refuse calling outer `db` inside `db.transaction((tx) => ...)` callbacks instead of `tx`. Drizzle's Effect drivers pass: there `db` joins the open transaction |
 | `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates; with `disallowJit` (on in `cloudflare-workers` and `bun-compile`), flag `jit: true` |
 | `coding-kit/drizzle-column-types` | Backend | Refuse `timestamp()` without `withTimezone: true` and the 32-bit and 16-bit `integer()`, `smallint()`, `serial()` and `smallserial()` from `drizzle-orm/pg-core`, which squawk otherwise sees only in the generated SQL |
 | `coding-kit/drizzle-no-legacy-v0-api` | Backend | Flag removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`) |
@@ -392,7 +392,7 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | --- | --- | --- |
 | `coding-kit/no-unfailable-test` | Tests only | Require at least one assertion per test and refuse constant or restated assertions |
 | `coding-kit/no-real-time-wait-in-tests` | Tests only | Refuse `setTimeout`, `waitForTimeout`, `Bun.sleep`, Playwright `waitUntil: "networkidle"`, and one-shot Playwright checks (`isVisible({ timeout })`, `expect(await locator.isVisible())`) in tests |
-| `coding-kit/no-leaky-test-globals` | Tests only | Refuse direct `process.env`/`globalThis`/`window` mutation in tests; use `vi.stubEnv`/`vi.stubGlobal`. Playwright's browser callbacks may set page globals |
+| `coding-kit/no-leaky-test-globals` | Tests only | Refuse direct `process.env`/`globalThis`/`window` mutation in Vitest tests; use `vi.stubEnv`/`vi.stubGlobal`. Playwright's browser callbacks may set page globals |
 | `coding-kit/slow-test-reason` | Tests only | Require a >=10-char reason on `test.slow()` and disallow undocumented `test.setTimeout()` |
 | `coding-kit/no-mocked-api-in-journeys` | Tests only (E2E) | Refuse `page.route()`/`context.route()` answering first-party API endpoints with an invented success in E2E journey tests; injected faults and changed copies of a real answer pass |
 | `coding-kit/no-style-assertions` | Opt-in (UI Tests) | Refuse asserting Tailwind classes or CSS rules in UI tests |

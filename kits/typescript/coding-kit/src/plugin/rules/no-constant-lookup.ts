@@ -1,4 +1,4 @@
-import { type AstNode, getMemberPropertyName, type RuleModule, unwrapExpression } from "../ast.ts";
+import { type AstNode, getMemberPropertyName, type RuleContext, type RuleModule, unwrapExpression } from "../ast.ts";
 
 const REFERENCE_LOOKUP_METHODS = new Set(["includes", "indexOf", "lastIndexOf"]);
 
@@ -22,11 +22,17 @@ function getNumericLiteralValue(node: AstNode | null | undefined): number | unde
   return undefined;
 }
 
-function isLengthOrSizeAccess(node: AstNode | null | undefined): boolean {
+const NUMBER_CHECKS = ["isSafeInteger", "isInteger", "isFinite", "isNaN"];
+
+/** `list.length` or `map.size`. A value the file also hands to `Number.isInteger()` is a plain number, which can be negative. */
+function isLengthOrSizeAccess(node: AstNode | null | undefined, context: RuleContext): boolean {
   const target = unwrapExpression(node);
   if (target?.type !== "MemberExpression") return false;
   const prop = getMemberPropertyName(target);
-  return prop === "length" || prop === "size";
+  if (prop !== "length" && prop !== "size") return false;
+  const file = context.sourceCode.text ?? context.sourceCode.getText();
+  const text = context.sourceCode.getText(target);
+  return !NUMBER_CHECKS.some((check) => file.includes(`Number.${check}(${text})`));
 }
 
 function isIndexOfCall(node: AstNode | null | undefined): boolean {
@@ -90,7 +96,7 @@ export const noConstantLookup: RuleModule = {
 
         const rightNum = getNumericLiteralValue(node.right);
         if (rightNum !== undefined) {
-          if (isLengthOrSizeAccess(node.left) && isAbsurdLengthCompare(op, rightNum, false)) {
+          if (isAbsurdLengthCompare(op, rightNum, false) && isLengthOrSizeAccess(node.left, context)) {
             context.report({ node, messageId: "absurdLengthCompare", data: { op } });
             return;
           }
@@ -102,7 +108,7 @@ export const noConstantLookup: RuleModule = {
 
         const leftNum = getNumericLiteralValue(node.left);
         if (leftNum !== undefined) {
-          if (isLengthOrSizeAccess(node.right) && isAbsurdLengthCompare(op, leftNum, true)) {
+          if (isAbsurdLengthCompare(op, leftNum, true) && isLengthOrSizeAccess(node.right, context)) {
             context.report({ node, messageId: "absurdLengthCompare", data: { op } });
             return;
           }

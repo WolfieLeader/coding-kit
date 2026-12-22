@@ -185,6 +185,8 @@ tsTester.run("no-plain-secret-compare", getRule("no-plain-secret-compare"), {
     "if (password.length === 32) {}",
     "if (designToken === otherToken) {}",
     'if (username === "alice") {}',
+    // Anyone can compute a checksum; an HMAC's digest is reported by its createHmac.
+    "if (actualDigest != expectedDigest) {}",
   ],
   invalid: [
     {
@@ -206,10 +208,6 @@ tsTester.run("no-plain-secret-compare", getRule("no-plain-secret-compare"), {
     {
       code: "if (provided === storedApiKey) {}",
       errors: [{ messageId: "plainCompare", data: { name: "storedApiKey", operator: "===" } }],
-    },
-    {
-      code: "if (actualDigest != expectedDigest) {}",
-      errors: [{ messageId: "plainCompare", data: { name: "actualDigest", operator: "!=" } }],
     },
     {
       code: "if (csrfToken === incoming) {}",

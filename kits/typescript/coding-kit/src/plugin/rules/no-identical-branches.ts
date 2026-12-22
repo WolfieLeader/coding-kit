@@ -1,7 +1,26 @@
-import { isAstNode, unwrapExpression, type RuleModule } from "../ast.ts";
+import { isAstNode, unwrapExpression, walkAst, type AstNode, type RuleContext, type RuleModule } from "../ast.ts";
 
 function normalizeCode(text: string): string {
   return text.replace(/\s+/g, " ").trim();
+}
+
+/** The strings, templates and regexes in `node`, where whitespace is part of the value. */
+function literalTexts(node: AstNode, context: RuleContext): string {
+  const texts: string[] = [];
+  walkAst(node, (current) => {
+    if (current.type === "Literal" || current.type === "TemplateLiteral")
+      texts.push(context.sourceCode.getText(current));
+  });
+  return texts.join("\n");
+}
+
+function isSameCode(a: AstNode, b: AstNode, context: RuleContext): boolean {
+  const text = normalizeCode(context.sourceCode.getText(a));
+  return (
+    text.length > 0 &&
+    text === normalizeCode(context.sourceCode.getText(b)) &&
+    literalTexts(a, context) === literalTexts(b, context)
+  );
 }
 
 export const noIdenticalBranches: RuleModule = {
@@ -28,9 +47,7 @@ export const noIdenticalBranches: RuleModule = {
         // Do not compare against an `else if (...)` chain directly; the inner `IfStatement` handles its own branches.
         if (alt.type === "IfStatement") return;
 
-        const consText = normalizeCode(context.sourceCode.getText(cons));
-        const altText = normalizeCode(context.sourceCode.getText(alt));
-        if (consText.length > 0 && consText === altText) {
+        if (isSameCode(cons, alt, context)) {
           context.report({ node, messageId: "identicalIfElse" });
         }
       },
@@ -39,9 +56,7 @@ export const noIdenticalBranches: RuleModule = {
         const alt = unwrapExpression(node.alternate);
         if (cons === undefined || alt === undefined) return;
 
-        const consText = normalizeCode(context.sourceCode.getText(cons));
-        const altText = normalizeCode(context.sourceCode.getText(alt));
-        if (consText.length > 0 && consText === altText) {
+        if (isSameCode(cons, alt, context)) {
           context.report({ node, messageId: "identicalTernary" });
         }
       },
