@@ -4,7 +4,6 @@ false	anomalyco/nightmail/api/src/webhooks/endpoints.ts:668:48	the error field i
 false	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat/v2.ts:1176:84	the answer goes to a plugin in the same process
 false	anomalyco/opencode/packages/cli/src/commands/handlers/auth/export.ts:22:43	export command prints credentials on purpose, after a warning
 false	anomalyco/opencode/packages/cli/src/server-process.ts:234:78	generated password is shown so the user can sign in
-false	anomalyco/opencode/packages/core/script/wellknown-server.ts:95:22	placeholder text in a local development script
 false	anomalyco/opencode/packages/core/src/aisdk.ts:356:18	in-process copy of the provider's reply, never sent to a client
 false	anomalyco/opencode/packages/core/src/aisdk.ts:356:90	rebuilds a provider's answer inside the process
 false	anomalyco/opencode/packages/core/src/config/variable.ts:84:22	the token here is the file reference text, not a credential

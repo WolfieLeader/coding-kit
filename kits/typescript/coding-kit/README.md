@@ -297,7 +297,9 @@ The Oxlint rules read one file at a time. `opengrep/request-input.yaml` holds tw
 | Rule | Reports | Passes |
 | --- | --- | --- |
 | `coding-kit.ssrf` | The input decides where `fetch`, `WebSocket`, `EventSource` or Effect's `HttpClient` connects | A written-out origin or first path segment, `encodeURIComponent`, a check of `url.hostname`, or a helper named like `safeUrl` |
-| `coding-kit.path-traversal` | The input reaches a `node:fs` path, `Bun.file` or `Bun.write` | `path.basename`, a `p.startsWith(root)` check, or a helper named like `resolveInside` |
+| `coding-kit.path-traversal` | The input reaches a `node:fs` path, `Bun.file` or `Bun.write` | `path.basename`, a `p.startsWith(root + path.sep)` check, or a helper named like `resolveInside` |
+
+Both also pass input that can't hold an address or a `../`: a number, the key of a fixed table, a value from an allowed list (`if (!ALLOWED.has(x)) return`), a schema such as `z.uuid()` or `z.enum([...])`, or a regex for the whole text, such as `/^[\w-]+$/`.
 
 Install Opengrep with the kit's [pinned installers](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/tools/README.md), then scan:
 

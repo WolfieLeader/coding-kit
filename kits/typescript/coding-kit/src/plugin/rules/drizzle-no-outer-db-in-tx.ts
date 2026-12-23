@@ -1,4 +1,5 @@
 import {
+  findVariable,
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
@@ -6,6 +7,7 @@ import {
   isAstNode,
   isTransparentWrapper,
   unwrapExpression,
+  walkAst,
   type AstNode,
   type RuleModule,
 } from "../ast.ts";
@@ -30,9 +32,15 @@ const DRIZZLE_DB_METHODS = new Set([
 
 const NON_DB_CALL_OWNERS = new Set(["console", "expect", "assert", "Redacted", "Object", "Reflect"]);
 
+/** Queries that say what `tx` is: a payment can be named `tx` too, and has no `insert`. */
+const DRIZZLE_QUERIES = new Set(["select", "insert", "update", "delete", "execute"]);
+const TX_NAME = /^(?:tx|trx|transaction)$/;
+const DB_HANDLE = /(?:^|\.)(?:db|database)$/;
+
 interface TxScope {
   readonly fnNode: AstNode;
-  readonly outerKey: string;
+  /** The handle that opened the transaction, or `undefined` when a helper did: then it is any handle named `db`. */
+  readonly outerKey: string | undefined;
   readonly txParamName: string | undefined;
 }
 
@@ -58,6 +66,20 @@ function firstParamName(fnNode: AstNode): string | undefined {
   if (first.type === "Identifier") return getIdentifierName(first);
   if (first.type === "AssignmentPattern") return getIdentifierName(first.left);
   return undefined;
+}
+
+/** `withRetries(async (tx) => { await tx.insert(users)... })`. */
+function runsQueriesOn(callback: AstNode, tx: string): boolean {
+  let isFound = false;
+  walkAst(isAstNode(callback.body) ? callback.body : undefined, (node) => {
+    isFound ||=
+      node.type === "MemberExpression" &&
+      getIdentifierName(node.object) === tx &&
+      DRIZZLE_QUERIES.has(getMemberPropertyName(node) ?? "") &&
+      isDrizzleUsage(node);
+    return isFound ? false : undefined;
+  });
+  return isFound;
 }
 
 function isTxCallback(node: AstNode | undefined): boolean {
@@ -86,6 +108,35 @@ function isEffectTransaction(call: AstNode, callback: AstNode): boolean {
   );
 }
 
+/** The scope that `call` opens: `db.transaction((tx) => …)`, or a helper whose callback runs queries on its `tx`. */
+function openedScope(call: AstNode): TxScope | undefined {
+  const callee = unwrapExpression(call.callee);
+  if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "transaction") {
+    const callback = unwrapExpression(call.arguments?.[0]);
+    if (callback === undefined || !isTxCallback(callback) || isEffectTransaction(call, callback)) return undefined;
+    const outerKey = receiverPath(callee.object);
+    const txParamName = firstParamName(callback);
+    return outerKey === undefined || outerKey === txParamName ? undefined : { fnNode: callback, outerKey, txParamName };
+  }
+  for (const argument of call.arguments ?? []) {
+    const callback = unwrapExpression(argument);
+    if (callback === undefined || !isTxCallback(callback)) continue;
+    const txParamName = firstParamName(callback);
+    if (txParamName === undefined || !TX_NAME.test(txParamName) || isEffectTransaction(call, callback)) continue;
+    if (runsQueriesOn(callback, txParamName)) return { fnNode: callback, outerKey: undefined, txParamName };
+  }
+  return undefined;
+}
+
+/** What a call passes on: `f(db)`, `f(...db)` and the values of `f({ db })`. */
+function passedValues(call: AstNode): AstNode[] {
+  return (call.arguments ?? []).flatMap((rawArg): AstNode[] => {
+    const arg = unwrapExpression(rawArg.type === "SpreadElement" ? rawArg.argument : rawArg);
+    if (arg?.type !== "ObjectExpression") return arg === undefined ? [] : [arg];
+    return (arg.properties ?? []).flatMap((p) => (p.type === "Property" && isAstNode(p.value) ? [p.value] : []));
+  });
+}
+
 function isDrizzleUsage(member: AstNode): boolean {
   const prop = getMemberPropertyName(member);
   if (prop === undefined) return false;
@@ -110,6 +161,17 @@ export const drizzleNoOuterDbInTx: RuleModule = {
     schema: [],
   },
   create(context) {
+    /** Whether `handle`, written as `key`, is from outside the callback of `scope`. */
+    const isOuter = ({ outerKey, fnNode }: TxScope, handle: AstNode, key: string): boolean => {
+      if (outerKey !== undefined) return key === outerKey;
+      if (!DB_HANDLE.test(key)) return false;
+      // `const db = drizzle(tx)` runs in the transaction.
+      let root: AstNode | undefined = unwrapExpression(handle);
+      while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
+      const madeAt = root?.type === "Identifier" ? findVariable(root, context)?.defs?.[0]?.name?.range[0] : undefined;
+      return madeAt === undefined || madeAt < fnNode.range[0] || madeAt > fnNode.range[1];
+    };
+
     const scopeStack: TxScope[] = [];
     const pendingScopes = new WeakMap<AstNode, TxScope>();
 
@@ -129,42 +191,29 @@ export const drizzleNoOuterDbInTx: RuleModule = {
 
     return {
       CallExpression(node) {
+        const opened = openedScope(node);
+        if (opened !== undefined) pendingScopes.set(opened.fnNode, opened);
         const callee = unwrapExpression(node.callee);
-        if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "transaction") {
-          const callback = unwrapExpression(node.arguments?.[0]);
-          if (callback !== undefined && isTxCallback(callback) && !isEffectTransaction(node, callback)) {
-            const outerKey = receiverPath(callee.object);
-            const txParamName = firstParamName(callback);
-            if (outerKey !== undefined && (txParamName === undefined || txParamName !== outerKey)) {
-              pendingScopes.set(callback, { fnNode: callback, outerKey, txParamName });
-            }
-          }
-          return;
-        }
+        const isMethod = callee?.type === "MemberExpression";
+        if (isMethod && getMemberPropertyName(callee) === "transaction") return;
 
         if (scopeStack.length === 0) return;
-        const calleeOwner =
-          callee?.type === "MemberExpression"
-            ? getIdentifierName(unwrapExpression(callee.object))
-            : getIdentifierName(callee);
+        const calleeOwner = getIdentifierName(isMethod ? unwrapExpression(callee.object) : callee);
         if (calleeOwner !== undefined && NON_DB_CALL_OWNERS.has(calleeOwner)) return;
 
-        const passed = (node.arguments ?? []).flatMap((rawArg): AstNode[] => {
-          const arg = unwrapExpression(rawArg.type === "SpreadElement" ? rawArg.argument : rawArg);
-          if (arg?.type !== "ObjectExpression") return arg === undefined ? [] : [arg];
-          return (arg.properties ?? []).flatMap((p) => (p.type === "Property" && isAstNode(p.value) ? [p.value] : []));
-        });
+        const passed = passedValues(node);
         // `bind(db, tx)` gets the transaction too, and runs on that.
         const tx = scopeStack.at(-1)?.txParamName;
         if (tx !== undefined && passed.some((arg) => receiverPath(arg) === tx)) return;
         for (const candidate of passed) {
           const key = receiverPath(candidate);
-          const scope = scopeStack.findLast(({ outerKey }) => outerKey === key);
+          if (key === undefined) continue;
+          const scope = scopeStack.findLast((around) => isOuter(around, candidate, key));
           if (scope === undefined) continue;
           context.report({
             node: candidate,
             messageId: "outerDbInTx",
-            data: { outer: scope.outerKey, tx: scope.txParamName ?? "tx" },
+            data: { outer: key, tx: scope.txParamName ?? "tx" },
           });
         }
       },
@@ -187,12 +236,12 @@ export const drizzleNoOuterDbInTx: RuleModule = {
           if (scope.txParamName !== undefined && objectKey === scope.txParamName) {
             return;
           }
-          if (objectKey === scope.outerKey) {
+          if (isAstNode(node.object) && isOuter(scope, node.object, objectKey)) {
             context.report({
               node,
               messageId: "outerDbInTx",
               data: {
-                outer: scope.outerKey,
+                outer: objectKey,
                 tx: scope.txParamName ?? "tx",
               },
             });

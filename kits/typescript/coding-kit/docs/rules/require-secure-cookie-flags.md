@@ -34,4 +34,4 @@ const cookie = Cookies.makeCookie("sid", session, { httpOnly: true, secure: true
 
 ## Details
 
-Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers, `setCookie()` calls, Astro's `Astro.cookies.set` / `context.cookies.set` and Effect's `Cookies.makeCookie`/`set`/`setAll` and `HttpServerResponse.setCookie`/`setCookies` (allows CSRF double-submit with `secure: true` + `sameSite`).
+Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers, `setCookie()` calls, Astro's `Astro.cookies.set` / `context.cookies.set` and Effect's `Cookies.makeCookie`/`set`/`setAll` and `HttpServerResponse.setCookie`/`setCookies` (allows `httpOnly: false` with `secure: true` + `sameSite` on a cookie that page scripts must read, such as a CSRF token, and not on one that signs someone in).

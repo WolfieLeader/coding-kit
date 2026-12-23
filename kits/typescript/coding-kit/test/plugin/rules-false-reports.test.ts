@@ -848,3 +848,97 @@ tester.run("safe-redirect (false reports)", getRule("safe-redirect"), {
     "app.get('/', (c) => c.redirect(`https://${c.req.query('host')}/teams`));",
   ].map((code) => ({ code, errors: [{ messageId: "unsafeRedirect" }] })),
 });
+
+tester.run("no-raw-sql-sinks (a const that the code checked)", getRule("no-raw-sql-sinks"), {
+  valid: [
+    'app.get("/", async (c) => { const sort = c.req.query("sort") ?? "id"; if (!COLUMNS.has(sort)) return c.body(null, 400); await pool.query(`SELECT id FROM users ORDER BY ${sort}`); });',
+  ],
+  invalid: [
+    {
+      code: 'app.get("/", async (c) => { const sort = c.req.query("sort") ?? "id"; await pool.query(`SELECT id FROM users ORDER BY ${sort}`); });',
+      errors: [{ messageId: "interpolatedSql" }],
+    },
+  ],
+});
+
+tester.run("safe-redirect (a URL whose origin the code checked)", getRule("safe-redirect"), {
+  valid: ["toString()", "href"].map(
+    (text) =>
+      `app.get("/", (c) => { const url = new URL(c.req.query("next") ?? "/", SITE); if (!ORIGINS.has(url.origin)) return c.redirect("/"); return c.redirect(url.${text}); });`,
+  ),
+  invalid: [
+    {
+      code: 'app.get("/", (c) => { const url = new URL(c.req.query("next") ?? "/", SITE); return c.redirect(url.toString()); });',
+      errors: [{ messageId: "unsafeRedirect" }],
+    },
+  ],
+});
+
+tester.run("no-weak-crypto (bytes that are filled after they are made)", getRule("no-weak-crypto"), {
+  valid: [
+    'const seal = (key, data) => { const iv = new Uint8Array(12); crypto.getRandomValues(iv); return crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data); };',
+    'import { createCipheriv, randomFillSync } from "node:crypto"; function seal() { const iv = Buffer.alloc(12); randomFillSync(iv); return createCipheriv("aes-256-gcm", key, iv); }',
+  ],
+  invalid: [
+    {
+      code: 'const seal = (key, data) => { const iv = new Uint8Array(12); return crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data); };',
+      errors: [{ messageId: "staticIv" }],
+    },
+  ],
+});
+
+tester.run("safe-redirect (a URL whose origin the code compared)", getRule("safe-redirect"), {
+  valid: [
+    'if (url.origin !== "https://app.example.com") return c.redirect("/"); return c.redirect(url.href);',
+    'const SITE = "https://app.example.com"; if (url.origin !== SITE) return c.redirect("/"); return c.redirect(url.href);',
+    'if (url.host !== env.APP_HOST) return c.redirect("/"); return c.redirect(url.href);',
+    'if (url.origin !== new URL(c.req.url).origin) return c.redirect("/"); return c.redirect(url.href);',
+    'return c.redirect(url.origin === "https://app.example.com" ? url.href : "/");',
+    'if (url.host !== "a.example.com" && url.host !== "b.example.com") return c.redirect("/"); return c.redirect(url.href);',
+  ].map(
+    (body) =>
+      `import { env } from "./env.ts"; app.get("/", (c) => { const url = new URL(c.req.query("next") ?? "/", c.req.url); ${body} });`,
+  ),
+  invalid: [
+    // The caller sends both sides, or the wrong branch redirects.
+    'if (url.origin !== c.req.query("site")) return c.redirect("/"); return c.redirect(url.href);',
+    'if (url.origin === "https://app.example.com") return c.redirect("/"); return c.redirect(url.href);',
+    'if (url.host !== "a.example.com" || true) { log(url); } return c.redirect(url.href);',
+    'return c.redirect(url.origin === "https://app.example.com" || isLocal ? url.href : "/");',
+  ].map((body) => ({
+    code: `app.get("/", (c) => { const url = new URL(c.req.query("next") ?? "/", c.req.url); ${body} });`,
+    errors: [{ messageId: "unsafeRedirect" }],
+  })),
+});
+
+tester.run("no-raw-sql-sinks (a name that the code compared)", getRule("no-raw-sql-sinks"), {
+  valid: [
+    'if (order !== "asc" && order !== "desc") throw new Error("no such order"); return pool.query(`SELECT id FROM users ORDER BY id ${order}`);',
+    'if (order === "asc" || order === "desc") return pool.query(`SELECT id FROM users ORDER BY id ${order}`);',
+  ].map((body) => `export function list(order: string) { ${body} }`),
+  invalid: [
+    'if (order !== "") return pool.query(`SELECT id FROM users ORDER BY id ${order}`);',
+    'if (order === "asc" || order.length > 3) return pool.query(`SELECT id FROM users ORDER BY id ${order}`);',
+    'if (order !== other) throw new Error("no such order"); return pool.query(`SELECT id FROM users ORDER BY id ${order}`);',
+  ].map((body) => ({
+    code: `export function list(order: string, other: string) { ${body} }`,
+    errors: [{ messageId: "interpolatedSql" }],
+  })),
+});
+
+tester.run("no-sensitive-output (a secret's name over a value that shows none)", getRule("no-sensitive-output"), {
+  valid: [
+    'logger.info({ password: "[redacted]" }, "login");',
+    'logger.info({ token: hashToken(token) }, "used");',
+    'logger.info({ secret: secret.name }, "rotated");',
+    'logger.info({ token: token !== undefined, apiKey: !apiKey }, "request");',
+    'logger.info({ passwordAgeDays, cookieConsent, failedPasswordAttempts, passwordPolicy }, "sign-in");',
+    'app.post("/", (c) => c.json({ errors: { password: "is too short" } }, 400));',
+  ],
+  invalid: [
+    'logger.info({ token: unmask(token) }, "used");',
+    'logger.info({ password: input.password }, "login");',
+    // The hash of a password is still for the server alone.
+    'app.post("/", (c) => c.json({ password: user.passwordHash }));',
+  ].map((code) => ({ code, errors: [{ messageId: "sensitiveValue" }] })),
+});

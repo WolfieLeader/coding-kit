@@ -30,4 +30,4 @@ const order = sql.raw("ASC");
 
 ## Details
 
-Refuse a value written into SQL text where a bind parameter can go, and a table or column name that any text can get into, through `sql.raw(...)`, `sql.identifier(...)`, `.execute()`, `.query()` or `$queryRawUnsafe`. A name that was checked against a list first passes.
+Refuse a value written into SQL text where a bind parameter can go, and a table or column name that any text can get into, through `sql.raw(...)`, `sql.identifier(...)`, `.execute()`, `.query()` or `$queryRawUnsafe`. A name that was checked against a list first, or compared with the allowed ones, passes. Doubling the quotes counts only when it reaches every one of them: `replaceAll`, or a regex with `g`.

@@ -35,4 +35,4 @@ window.location.href = returnTo;
 
 ## Details
 
-Refuse a redirect to a site someone else may pick: a value from the request, or a name that says it was handed on (`next`, `returnTo`). `Astro.redirect` and `context.redirect` included. A target that was checked against a list first passes.
+Refuse a redirect to a site someone else may pick: a value from the request, or a name that says it was handed on (`next`, `returnTo`). `Astro.redirect` and `context.redirect` included. A target that was checked against a list first passes, and so does a URL whose `origin` or `host` was compared with yours.

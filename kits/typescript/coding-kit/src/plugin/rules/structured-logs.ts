@@ -7,44 +7,19 @@ import {
   isAstNode,
   isGlobalOrBareIdentifier,
   isStaticString,
-  splitWords,
   unwrapExpression,
   walkAst,
   type AstNode,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
-import { namesSecret } from "../sensitive-names.ts";
+import { hidesSecret, namesSecret } from "../sensitive-names.ts";
 
 const CONSOLE_METHODS = new Set(["log", "info", "warn", "error", "debug"]);
 const LOGGER_METHODS = new Set(["trace", "debug", "info", "warn", "error", "fatal"]);
 const EFFECT_LOG_METHODS = new Set(["log", "logTrace", "logDebug", "logInfo", "logWarning", "logError", "logFatal"]);
 
 const LOGGER_RECEIVER_PATTERN = /^(?:logger|log|pino|consola)$|(?:Logger|Log)$/;
-
-/** Words of a helper or a value that hides a secret: `redact(…)`, `maskedToken`, `createHash(…).digest()`. */
-const HIDES = new Set(["redact", "redacted", "mask", "masked", "hash", "hashed", "digest", "sha256"]);
-/** The last word of a value that tells about a secret, and is not the secret: `secret.name`. */
-const DESCRIBES = new Set(["name", "id", "type", "kind", "length"]);
-
-/** The name of the variable, the property or the function that a value comes from. */
-function valueName(node: AstNode | undefined): string | undefined {
-  const source = node?.type === "CallExpression" ? unwrapExpression(node.callee) : node;
-  return source?.type === "MemberExpression" ? getMemberPropertyName(source) : getIdentifierName(source);
-}
-
-/** Whether a value under a secret's name shows no secret: a fixed value, a yes or no, a hash, or its name. */
-function hidesSecret(node: AstNode | undefined): boolean {
-  let value = unwrapExpression(node);
-  if (value?.type === "AwaitExpression") value = unwrapExpression(value.argument);
-  if (value === undefined || value.type === "Literal") return true;
-  if (value.type === "UnaryExpression") return value.operator === "!" || value.operator === "typeof";
-  const callee = value.type === "CallExpression" ? unwrapExpression(value.callee) : undefined;
-  if (callee?.type === "MemberExpression" && getIdentifierName(unwrapExpression(callee.object)) === "Redacted")
-    return getMemberPropertyName(callee) === "make";
-  const words = splitWords(valueName(value) ?? "");
-  return words.some((word) => HIDES.has(word)) || (callee === undefined && DESCRIBES.has(words.at(-1) ?? ""));
-}
 
 const REQUEST_MESSAGES = new Map([
   ["headers", "rawHeaders"],

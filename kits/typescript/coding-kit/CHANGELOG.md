@@ -12,6 +12,18 @@ All notable changes to `coding-kit` are documented in this file.
 - **`no-unconditional-self-recursion` sees a call inside a sum.** `return depth(node.parent) + 1` with no way out passed.
 - **`coding-kit.ssrf` accepts a query parameter on a fixed host.** It reported `url.searchParams.set("q", input)`, and an input in `url.pathname` or `url.search`, which can't change the host.
 - **`no-invisible-characters` sees data hidden in joiners.** Four zero-width joiners in a row, one between two English letters, or one between two variation selectors passed.
+- **Eight rules see a longer way to the same mistake.** The six lint rules make no new report on [7 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md):
+  - **`no-sensitive-output`:** an error's text that gets a name first, an error from `.catch((e) => ...)` or `onError`, all headers through `c.req.header()` or `Object.fromEntries(req.headers)`, and the fields of `logger.child()`.
+  - **`no-raw-sql-sinks`:** a query joined from a list, and quotes doubled with a `replace` that stops at the first one.
+  - **`drizzle-write-needs-where`:** a condition that is an optional parameter, or that only one branch sets.
+  - **`drizzle-no-outer-db-in-tx`:** the callback of a helper that opens the transaction, whatever its name.
+  - **`require-secure-cookie-flags`:** a session cookie with `httpOnly: false`. Only a cookie that page scripts must read, such as a CSRF token, may have it.
+  - **`no-weak-crypto`:** one random nonce made when the module loads and used for every message.
+  - **`coding-kit.ssrf` and `coding-kit.path-traversal`:** handlers with more than one statement, a nested `data: { url }`, `node:https`, `undici`, `import { promises as fs }`, and `startsWith(ROOT)` with no separator, which also passes the folder `ROOT-private`.
+- **Five rules accept the fix that they ask for:**
+  - **`safe-redirect` and `no-raw-sql-sinks`:** a value compared with the allowed ones (`url.origin !== SITE`, `order === "asc" || order === "desc"`), not only one looked up in a list.
+  - **`no-sensitive-output`:** a secret's name over a value that shows none (`password: "[redacted]"`, `token: hashToken(token)`), and names such as `passwordAgeDays` and `cookieConsent`.
+  - **`coding-kit.ssrf` and `coding-kit.path-traversal`:** input that is a number, the key of a fixed table, in an allowed list, or checked by a schema or a whole-text regex with no room for a `/`.
 
 ### Security
 Copy these files again if you use them:

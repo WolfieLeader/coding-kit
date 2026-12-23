@@ -581,3 +581,126 @@ tsTester.run("no-shell-exec (inline createRequire, Reflect.apply, call/bind & le
     },
   ],
 });
+
+tsTester.run("no-sensitive-output (error text by another way)", getRule("no-sensitive-output"), {
+  valid: [
+    'try { run(); } catch (error) { const code = error instanceof AppError ? error.message : "unknown"; c.json({ code }, 400); }',
+    'load().catch((e) => { logger.error({ err: e }, "failed"); return c.json({ error: "failed" }, 500); });',
+    "const message = order.message; c.json({ message });",
+    'const message = "gone"; c.json({ message }, 404);',
+    "items.map((e) => c.json({ text: e.message }));",
+  ],
+  invalid: [
+    'try { run(); } catch (error) { const message = error instanceof Error ? error.message : "unknown"; c.json({ message }, 500); }',
+    "try { run(); } catch (e) { const text = String(e); c.text(text, 500); }",
+    "try { run(); } catch (e) { const text = `failed: ${e.message}`; c.text(text, 500); }",
+    "load().catch((e) => c.json({ error: (e as Error).message }, 500));",
+    "load().catch((e: unknown) => { return c.text(String(e), 500); });",
+    "app.onError((e, c) => c.json({ error: e.message }, 500));",
+  ].map((code) => ({ code, errors: [{ messageId: "errorResponse" }] })),
+});
+
+tsTester.run("no-sensitive-output (whole headers and named loggers)", getRule("no-sensitive-output"), {
+  valid: [
+    'logger.info({ agent: c.req.header("user-agent") }, "request");',
+    'logger.info({ agent: Object.fromEntries(agents) }, "request");',
+    'c.get("logger").info({ userId }, "signed in");',
+    'c.get("cache").info({ token });',
+    'const fields = { userId }; logger.info(fields, "signed in");',
+    'const log = logger.child({ module: "auth" });',
+  ],
+  invalid: [
+    ...[
+      'logger.info({ headers: c.req.header() }, "request");',
+      'logger.info({ headers: Object.fromEntries(c.req.raw.headers) }, "request");',
+      'logger.info({ headers: Object.fromEntries(request.headers.entries()) }, "request");',
+      'logger.info({ request: c.req.raw }, "request");',
+    ].map((code) => ({ code, errors: [{ messageId: "wholeRequest" }] })),
+    ...[
+      'c.get("logger").info({ password }, "signed in");',
+      'c.var.logger.info({ password }, "signed in");',
+      'const fields = { password }; logger.info(fields, "signed in");',
+      "const log = logger.child({ token });",
+    ].map((code) => ({ code, errors: [{ messageId: "sensitiveValue" }] })),
+  ],
+});
+
+tsTester.run("drizzle-write-needs-where (a condition that may be missing)", getRule("drizzle-write-needs-where"), {
+  valid: [
+    "async function stop(db, where: SQL) { await db.update(users).set(row).where(where); }",
+    "async function stop(db, where?: SQL) { if (where === undefined) return; await db.update(users).set(row).where(where); }",
+    "async function stop(db, id) { let where: SQL; if (id) { where = eq(users.id, id); } else { where = eq(users.id, me); } await db.delete(users).where(where); }",
+  ],
+  invalid: [
+    "async function stop(db, f) { let where: SQL | undefined; if (f.id) where = eq(users.id, f.id); await db.update(users).set(row).where(where); }",
+    "async function stop(db, where?: SQL) { await db.delete(users).where(where); }",
+    "async function stop(db, where: SQL | undefined) { await db.delete(users).where(where); }",
+  ].map((code) => ({
+    code,
+    errors: [{ messageId: code.includes("delete") ? "deleteMissingWhere" : "updateMissingWhere" }],
+  })),
+});
+
+tsTester.run(
+  "require-secure-cookie-flags (a session that page scripts can read)",
+  getRule("require-secure-cookie-flags"),
+  {
+    valid: [
+      'setCookie(c, "csrf_token", token, { httpOnly: false, secure: true, sameSite: "Lax" });',
+      'setCookie(c, "XSRF-TOKEN", token, { httpOnly: false, secure: true, sameSite: "Lax" });',
+      'const NAME = "__Host-csrf"; setCookie(c, NAME, token, { httpOnly: false, secure: true, sameSite: "Strict" });',
+      // Page scripts read these on purpose.
+      'setCookie(c, "theme", theme, { httpOnly: false, secure: true, sameSite: "Lax" });',
+    ],
+    invalid: [
+      'setCookie(c, "session", id, { httpOnly: false, secure: true, sameSite: "Lax" });',
+      'setCookie(c, "__Host-sid", id, { httpOnly: false, secure: true, sameSite: "Lax" });',
+      'const NAME = "refresh_token"; setCookie(c, NAME, id, { httpOnly: false, secure: true, sameSite: "Lax" });',
+      'res.cookie("auth-token", id, { httpOnly: false, secure: true, sameSite: "Lax" });',
+    ].map((code) => ({ code, errors: [{ messageId: "missingFlags" }] })),
+  },
+);
+
+tsTester.run("no-raw-sql-sinks (one quote escaped, and a joined list)", getRule("no-raw-sql-sinks"), {
+  valid: [
+    "db.query(`SELECT id FROM t WHERE name = '${name.replaceAll(\"'\", \"''\")}'`);",
+    "db.query(`SELECT id FROM t WHERE name = '${name.replace(/'/g, \"''\")}'`);",
+    'db.query(["SELECT id FROM t", "WHERE id = $1"].join(" "), [id]);',
+  ],
+  invalid: [
+    "db.query(`SELECT id FROM t WHERE name = '${name.replace(\"'\", \"''\")}'`);",
+    "db.query(`SELECT id FROM t WHERE name = '${name.replace(/'/, \"''\")}'`);",
+    'db.query(["SELECT id FROM t", `WHERE name = \'${name}\'`].join(" "));',
+  ].map((code) => ({ code, errors: [{ messageId: "interpolatedSql" }] })),
+});
+
+tsTester.run("no-weak-crypto (one random nonce for every message)", getRule("no-weak-crypto"), {
+  valid: [
+    'import crypto from "node:crypto"; function seal(text) { const iv = crypto.randomBytes(12); return crypto.createCipheriv("aes-256-gcm", key, iv); }',
+    // A script that runs once.
+    'import crypto from "node:crypto"; const iv = crypto.randomBytes(12); const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);',
+  ],
+  invalid: [
+    'import crypto from "node:crypto"; const iv = crypto.randomBytes(12); export function seal(text) { return crypto.createCipheriv("aes-256-gcm", key, iv); }',
+    'import { createCipheriv, randomBytes } from "node:crypto"; const iv = randomBytes(12); export const seal = () => createCipheriv("aes-256-gcm", key, iv);',
+    "const iv = crypto.getRandomValues(new Uint8Array(12)); export const seal = (key, data) => crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data);",
+  ].map((code) => ({ code, errors: [{ messageId: "staticIv" }] })),
+});
+
+tsTester.run("drizzle-no-outer-db-in-tx (a helper that opens the transaction)", getRule("drizzle-no-outer-db-in-tx"), {
+  valid: [
+    "withRetries(async (tx) => { await tx.insert(users).values(row); });",
+    // A payment, not a transaction of the database.
+    "await Promise.all(payments.map((tx) => db.insert(payments).values({ hash: tx.hash })));",
+    "onConfirmed(async (tx) => { await db.insert(payments).values({ hash: tx.hash }); });",
+    // The handle is made from the transaction.
+    "withClient(async (tx) => { const db = drizzle(tx); await tx.execute(lock); await db.insert(users).values(row); });",
+    "withRetries(async (tx) => { await tx.insert(users).values(row); await bind(db, tx).add(row); });",
+  ],
+  invalid: [
+    "withRetries(async (tx) => { await tx.insert(users).values(row); await db.insert(audit).values(row); });",
+    "inTransaction(db, async (trx) => { await trx.update(users).set(row).where(mine); await db.select().from(users); });",
+    "class Store { add(row) { return this.withTx(async (tx) => { await tx.insert(users).values(row); await this.db.insert(audit).values(row); }); } }",
+    "withRetries(async (tx) => { await tx.insert(users).values(row); await addAudit(db, row); });",
+  ].map((code) => ({ code, errors: [{ messageId: "outerDbInTx" }] })),
+});

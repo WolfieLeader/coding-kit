@@ -1,11 +1,14 @@
 import {
   createBunTracker,
+  enclosingFunction,
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
   getPropertyName,
+  getStringValue,
   isAstNode,
+  nameOf,
   resolveBunApi,
   resolveConstExpr,
   resolveStaticBoolean,
@@ -15,6 +18,7 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { hidesSecret } from "../sensitive-names.ts";
 
 const LOG_OBJECTS = new Set(["console", "Console", "logger", "log", "pino", "Sentry"]);
 
@@ -28,6 +32,8 @@ const LOG_METHODS = new Set([
   "fatal",
   "captureException",
   "captureMessage",
+  // `logger.child({ token })` writes its fields on every line.
+  "child",
 ]);
 
 const EFFECT_LOG_METHODS = new Set(["log", "logInfo", "logWarning", "logError", "logDebug", "logFatal", "logTrace"]);
@@ -71,6 +77,12 @@ const SAFE_METADATA_WORDS = new Set([
   "min",
   "limit",
   "total",
+  "attempts",
+  "days",
+  "hours",
+  "minutes",
+  "consent",
+  "policy",
   "prefix",
   "suffix",
   "hash",
@@ -230,11 +242,27 @@ function isWholeRequestNode(node: AstNode): boolean {
   if (name === "req" || name === "request") return true;
   if (node.type === "MemberExpression") {
     const prop = getMemberPropertyName(node);
-    const objName = getIdentifierName(unwrapExpression(node.object));
+    const obj = unwrapExpression(node.object);
+    const objName = getIdentifierName(obj);
     if (prop === "req" && (objName === "c" || objName === "ctx" || objName === "context")) return true;
-    if (prop === "raw" && objName === "req") return true;
+    if (prop === "raw") return obj !== undefined && isWholeRequestNode(obj);
   }
-  return false;
+  return node.type === "CallExpression" && isWholeHeadersCall(node);
+}
+
+/** `c.req.header()` with no name, and `Object.fromEntries(request.headers)`, `authorization` and `cookie` included. */
+function isWholeHeadersCall(node: AstNode): boolean {
+  const callee = unwrapExpression(node.callee);
+  const method = getMemberPropertyName(callee);
+  const owner = callee?.type === "MemberExpression" ? unwrapExpression(callee.object) : undefined;
+  const args = node.arguments ?? [];
+  if (method === "header") return args.length === 0 && owner !== undefined && isWholeRequestNode(owner);
+  if (method !== "fromEntries") return false;
+  const list = unwrapExpression(args[0]);
+  const entries = list?.type === "CallExpression" ? unwrapExpression(list.callee) : undefined;
+  const headers = getMemberPropertyName(entries) === "entries" ? unwrapExpression(entries?.object) : list;
+  const from = getMemberPropertyName(headers) === "headers" ? unwrapExpression(headers?.object) : undefined;
+  return from !== undefined && isWholeRequestNode(from);
 }
 
 function isEnvSecretMember(node: AstNode): boolean {
@@ -276,6 +304,20 @@ function isOwnError(node: AstNode, name: string, context: RuleContext): boolean 
     child = parent;
   }
   return false;
+}
+
+/** What hands an error to its callback: `load().catch((e) => ...)`, and Hono's `app.onError((e, c) => ...)`. */
+const ERROR_CALLBACKS = new Set(["catch", "onError"]);
+
+/** The errors that the callbacks around this node got. */
+function callbackErrors(node: AstNode): string[] {
+  const names: string[] = [];
+  for (let fn = enclosingFunction(node); fn !== undefined; fn = enclosingFunction(fn)) {
+    const call = fn.parent;
+    if (call?.type !== "CallExpression" || !ERROR_CALLBACKS.has(nameOf(unwrapExpression(call.callee)) ?? "")) continue;
+    if (call.arguments?.[0] === fn) names.push(getIdentifierName(fn.params?.[0]) ?? "");
+  }
+  return names;
 }
 
 /** `error`, or the variable of a `catch`. A visitor may read the message of the project's own error, never its stack. */
@@ -353,7 +395,9 @@ function classifySink(node: AstNode, contextNames: ReadonlySet<string>): "log" |
   }
   if (objName === "Effect" && EFFECT_LOG_METHODS.has(prop)) return "log";
   if (LOG_METHODS.has(prop)) {
-    const logOwner = objName ?? (obj?.type === "MemberExpression" ? getMemberPropertyName(obj) : undefined);
+    // `logger`, `c.var.logger` or `c.get("logger")`.
+    const isGetter = obj?.type === "CallExpression" && getMemberPropertyName(unwrapExpression(obj.callee)) === "get";
+    const logOwner = objName ?? (isGetter ? getStringValue(obj.arguments?.[0]) : getMemberPropertyName(obj));
     if (logOwner !== undefined && LOG_OBJECTS.has(logOwner)) return "log";
   }
   if (
@@ -438,6 +482,8 @@ function inspectObjectOutput(node: AstNode, cfg: InspectConfig): void {
     if (unwrappedVal !== undefined && isRedactedMakeCall(unwrappedVal)) continue;
     const key = getPropertyName(prop.key, Boolean(prop.computed));
     if (key !== undefined && emitsSecret(key, cfg)) {
+      // A fixed text, such as "is too short", tells a visitor what to fix, and a hash is for the server's own log.
+      if (cfg.sink === "log" ? hidesSecret(unwrappedVal) : unwrappedVal?.type === "Literal") continue;
       cfg.report(prop, "sensitiveValue", { name: key });
       continue;
     }
@@ -501,6 +547,26 @@ function inspectCompoundOutput(node: AstNode, cfg: InspectConfig): void {
   }
 }
 
+/** `const message = error.message` in an answer, and `const fields = { password }` in a log. */
+function inspectConst(node: AstNode, cfg: InspectConfig): void {
+  const value = resolveConstExpr(node, cfg.context);
+  if (value === undefined || value === node) return;
+  if (cfg.sink === "log") {
+    if (value.type === "ObjectExpression") inspectObjectOutput(value, cfg);
+    return;
+  }
+  // The name of any other const is what its author says about it. The text of an error stays one under each name.
+  let isReported = false;
+  inspectOutputExpr(value, {
+    ...cfg,
+    report: (_, messageId) => {
+      if (messageId !== "errorResponse" || isReported) return;
+      isReported = true;
+      cfg.report(node, messageId);
+    },
+  });
+}
+
 function inspectOutputExpr(rawNode: AstNode | null | undefined, cfg: InspectConfig): void {
   const node = unwrapExpression(rawNode);
   if (node === undefined || isRedactedMakeCall(node)) return;
@@ -531,7 +597,9 @@ function inspectOutputExpr(rawNode: AstNode | null | undefined, cfg: InspectConf
     const name = getIdentifierName(node);
     if (name !== undefined && emitsSecret(name, cfg)) {
       cfg.report(node, "sensitiveValue", { name });
+      return;
     }
+    inspectConst(node, cfg);
     return;
   }
   inspectCompoundOutput(node, cfg);
@@ -593,7 +661,7 @@ export const noSensitiveOutput: RuleModule = {
       const args = node.arguments ?? [];
       // For `new Response(body, init)` and `c.json(body, status)`, inspect the body arg(s).
       const inspectedArgs = sink === "response" ? args.slice(0, 1) : args;
-      const catchParams = new Set<string>();
+      const catchParams = new Set(callbackErrors(node));
       for (const name of catchParamStack) {
         if (name !== undefined) catchParams.add(name);
       }

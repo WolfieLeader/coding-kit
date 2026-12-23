@@ -43,37 +43,127 @@ rules:
               metavariable: $R
               regex: ^(?:req|request)$
       # TanStack Start: the `data` a server function's handler receives. A validated value is
-      # still the caller's.
+      # still the caller's. `=> $BODY` matches a body of one statement, and `=> { ... }` the others.
       - patterns:
-          - pattern-inside: $SF.handler(({ ..., data, ... }) => $BODY)
+          - pattern-either:
+              - pattern-inside: '$SF.handler(({ ..., data, ... }) => $BODY)'
+              - pattern-inside: '$SF.handler(({ ..., data, ... }) => { ... })'
           - metavariable-regex: &server-fn
               metavariable: $SF
               regex: ^createServerFn\b
           - pattern: data
       - patterns:
-          - pattern-inside: '$SF.handler(({ ..., data, ... }: $TYPE) => $BODY)'
+          - pattern-either:
+              - pattern-inside: '$SF.handler(({ ..., data, ... }: $TYPE) => $BODY)'
+              - pattern-inside: '$SF.handler(({ ..., data, ... }: $TYPE) => { ... })'
           - metavariable-regex: *server-fn
           - pattern: data
       - patterns:
-          - pattern-inside: $SF.handler(($CTX) => $BODY)
+          - pattern-either:
+              - pattern-inside: '$SF.handler(($CTX) => $BODY)'
+              - pattern-inside: '$SF.handler(($CTX) => { ... })'
           - metavariable-regex: *server-fn
           - pattern: $CTX.data
+      - patterns:
+          - pattern-either:
+              - pattern-inside: '$SF.handler(({ ..., data: { ..., $FIELD, ... }, ... }) => $BODY)'
+              - pattern-inside: '$SF.handler(({ ..., data: { ..., $FIELD, ... }, ... }) => { ... })'
+          - metavariable-regex: *server-fn
+          - pattern: $FIELD
       # Effect HttpApi: what `handlers.handle("name", ({ params, query, payload }) => ...)` receives
       - patterns:
-          - pattern-inside: $H.handle($ID, ({ ..., $FIELD, ... }) => $BODY)
+          - pattern-either:
+              - pattern-inside: '$H.handle($ID, ({ ..., $FIELD, ... }) => $BODY)'
+              - pattern-inside: '$H.handle($ID, ({ ..., $FIELD, ... }) => { ... })'
           - pattern: $FIELD
           - metavariable-regex: &endpoint-input
               metavariable: $FIELD
               regex: ^(?:params|query|payload|headers|request)$
       - patterns:
-          - pattern-inside: '$H.handle($ID, ({ ..., $FIELD, ... }: $TYPE) => $BODY)'
+          - pattern-either:
+              - pattern-inside: '$H.handle($ID, ({ ..., $FIELD, ... }: $TYPE) => $BODY)'
+              - pattern-inside: '$H.handle($ID, ({ ..., $FIELD, ... }: $TYPE) => { ... })'
           - pattern: $FIELD
           - metavariable-regex: *endpoint-input
       - patterns:
-          - pattern-inside: $H.handle($ID, ($ARGS) => $BODY)
+          - pattern-either:
+              - pattern-inside: '$H.handle($ID, ($ARGS) => $BODY)'
+              - pattern-inside: '$H.handle($ID, ($ARGS) => { ... })'
           - pattern: $ARGS.$FIELD
           - metavariable-regex: *endpoint-input
     pattern-sanitizers:
+      # A number, and the entry of a table that the code wrote. The key can't choose what is in there.
+      - &number
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?:Number|(?:Number\.)?parse(?:Int|Float))$
+      - &table-key
+        patterns:
+          - pattern-inside: $TABLE[$KEY]
+          - focus-metavariable: $KEY
+      # A schema with no room for a `/`: `z.uuid().parse(id)`, by itself or under a name.
+      - &narrow-schema
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $KIND.parse(...)
+                      - pattern: $KIND.safeParse(...)
+              - patterns:
+                  - pattern-inside: |
+                      const $SCHEMA = $KIND;
+                      ...
+                  - pattern-either:
+                      - pattern: $SCHEMA.parse(...)
+                      - pattern: $SCHEMA.safeParse(...)
+          - metavariable-regex:
+              metavariable: $KIND
+              regex: ^z(?:\.string\(\)|\.coerce)?\.(?:uuid|enum|literal|nanoid|cuid2?|ulid|int|number)\([^()]*\)$
+      # `if (!ALLOWED.has(x)) return` before it, or `if (ALLOWED.has(x)) { ... }` around it. A cache asks the
+      # same, and goes on: `if (!cache.has(url)) { await fetch(url) }`.
+      - &listed
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... !$LIST.$HAS($X) ...>) return ...;
+                          ...
+                      - pattern-inside: |
+                          if (<... !$LIST.$HAS($X) ...>) { ... return ...; }
+                          ...
+                      - pattern-inside: |
+                          if (<... !$LIST.$HAS($X) ...>) { ... throw ...; }
+                          ...
+                  - pattern-not-inside: |
+                      if (<... !$LIST.$HAS($X) ...>) { ... }
+              - pattern-inside: |
+                  if ($LIST.$HAS($X)) { ... }
+          - metavariable-regex:
+              metavariable: $HAS
+              regex: ^(?:has|includes)$
+          - pattern: $X
+      # A pattern for the whole text, with no `/` and no `..` in it: `/^[\w-]+\.(?:png|jpg)$/`.
+      - &whole-word
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... !$REGEX.test($X) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... !$REGEX.test($X) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... !$REGEX.test($X) ...>) { ... throw ...; }
+                  ...
+          - pattern-not-inside: |
+              if (<... !$REGEX.test($X) ...>) { ... }
+          - metavariable-regex:
+              metavariable: $REGEX
+              regex: ^/\^(?:\[(?:\\[wd]|[\w-])+\]|\\[wd]|[\w-]|[+*?]|\{\d+(?:,\d*)?\}|\\\.(?:\w+(?![\w*?{])|\((?:\?:)?\w+(?:\|\w+)*\)(?![*?{])))+\$/[iu]*$
+          - pattern: $X
       # A URL whose origin is written out (`https://api.example.com/...`), or a path with a first
       # segment written out (`/items/...`): input after it cannot change the host. A path that
       # starts with input (`/${p}`) can, as `//evil.example`.
@@ -101,10 +191,20 @@ rules:
                   ...
               - pattern-inside: |
                   if (<... $U.$PART ...>) { ... }
-          - metavariable-regex:
+          - metavariable-regex: &host-part
               metavariable: $PART
               regex: ^(?:host|hostname|origin)$
           - pattern: $U
+      # `if (!ALLOWED.has(new URL(target).hostname)) return` checked the text itself.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... new URL($TEXT).$PART ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... new URL($TEXT).$PART ...>) { ... }
+          - metavariable-regex: *host-part
+          - pattern: $TEXT
       - patterns:
           - pattern: $F(...)
           - metavariable-regex:
@@ -114,6 +214,35 @@ rules:
       - patterns:
           - pattern-either:
               - pattern: fetch($U, ...)
+              - pattern: globalThis.fetch($U, ...)
+              # `https.get(url)` and `import { request } from "undici"`
+              - patterns:
+                  - pattern-either:
+                      - patterns:
+                          - pattern-either:
+                              - pattern-inside: |
+                                  import $HTTP from "$MOD";
+                                  ...
+                              - pattern-inside: |
+                                  import * as $HTTP from "$MOD";
+                                  ...
+                          - pattern: $HTTP.$SEND($U, ...)
+                      - patterns:
+                          - pattern-inside: |
+                              import { ..., $SEND, ... } from "$MOD";
+                              ...
+                          - pattern: $SEND($U, ...)
+                      - patterns:
+                          - pattern-inside: |
+                              import { ..., $SEND as $NAME, ... } from "$MOD";
+                              ...
+                          - pattern: $NAME($U, ...)
+                  - metavariable-regex:
+                      metavariable: $MOD
+                      regex: ^(?:(?:node:)?https?|undici)$
+                  - metavariable-regex:
+                      metavariable: $SEND
+                      regex: ^(?:fetch|get|request|stream)$
               - pattern: new WebSocket($U, ...)
               - pattern: new EventSource($U, ...)
               - patterns:
@@ -148,16 +277,37 @@ rules:
     options: *options
     pattern-sources: *sources
     pattern-sanitizers:
+      - *number
+      - *table-key
+      - *narrow-schema
+      - *listed
+      - *whole-word
       - pattern: path.basename(...)
       - pattern: basename(...)
-      # Code that branches on `p.startsWith(...)` checked where `p` points.
+      # Code that branches on `p.startsWith(root + path.sep)` checked where `p` points. Without the
+      # separator it didn't: `/srv/files-private` starts with `/srv/files` too.
       - patterns:
           - pattern-either:
               - pattern-inside: |
-                  if (<... $P.startsWith(...) ...>) { ... }
+                  if (<... $P.startsWith($ROOT) ...>) { ... }
                   ...
               - pattern-inside: |
-                  if (<... $P.startsWith(...) ...>) { ... }
+                  if (<... $P.startsWith($ROOT) ...>) { ... }
+          - metavariable-pattern:
+              metavariable: $ROOT
+              pattern-either:
+                - pattern: $DIR + $SEP
+                - pattern: '`...${$DIR}/`'
+                - pattern: '`...${$DIR}${$SEP}`'
+                - pattern: '"=~/[/]$/"'
+          - pattern: $P
+      # `const inside = path.relative(root, p); if (inside.startsWith("..") || path.isAbsolute(inside)) return`
+      - patterns:
+          - pattern-inside: |
+              $INSIDE = path.relative($ROOT, $P);
+              ...
+              if (<... $INSIDE.startsWith("..") ...>) { ... }
+              ...
           - pattern: $P
       - patterns:
           - pattern: $F(...)
@@ -181,6 +331,13 @@ rules:
                           ...
                       - pattern-inside: |
                           import * as $FS from "$MOD";
+                          ...
+                      # `import { promises as fs } from "node:fs"`
+                      - pattern-inside: |
+                          import { ..., promises as $FS, ... } from "$MOD";
+                          ...
+                      - pattern-inside: |
+                          import { ..., $FS, ... } from "$MOD";
                           ...
                   - pattern-either:
                       - pattern: $FS.$F($P, ...)

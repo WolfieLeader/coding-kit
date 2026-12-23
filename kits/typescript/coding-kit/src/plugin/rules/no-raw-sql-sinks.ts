@@ -11,7 +11,7 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
-import { originOf } from "../origin.ts";
+import { isChecked, originOf } from "../origin.ts";
 
 const RAW_SQL_RECEIVERS = new Set(["sql", "Prisma", "knex", "kysely"]);
 const QUERY_SINK_METHODS = new Set(["query", "execute", "exec", "prepare", "unsafe"]);
@@ -177,8 +177,15 @@ function letsInputIn(text: string): boolean {
   return !NEVER_BINDS.test(text) && (hasOpenPartInQuotes(text) || VALUE_POSITION.test(text));
 }
 
+function originMark(node: AstNode, context: RuleContext): string {
+  const origin = originOf(node, context);
+  return origin === "fixed" ? " fixed " : origin === "unknown" ? OPEN : ANY_TEXT;
+}
+
 /** The text a string expression builds, with a mark for each part that the code doesn't fix. */
 function builtText(node: AstNode | null | undefined, context: RuleContext, depth = 0): string {
+  // `if (!COLUMNS.has(sort)) return` checked the variable, not the expression it came from.
+  if (isAstNode(node) && isChecked(node, context)) return " fixed ";
   const target = resolveConstExpr(node, context);
   if (target === undefined) return "";
   const literal = getStringValue(target);
@@ -197,12 +204,15 @@ function builtText(node: AstNode | null | undefined, context: RuleContext, depth
       return `${part(target.consequent)} ${part(target.alternate)}`;
     }
     const callee = target.type === "CallExpression" ? unwrapExpression(target.callee) : undefined;
-    if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "concat") {
-      return part(callee.object) + (target.arguments ?? []).map(part).join("");
+    const method = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : undefined;
+    if (method === "concat") return part(callee?.object) + (target.arguments ?? []).map(part).join("");
+    // `["SELECT id FROM t", `WHERE name = '${name}'`].join(" ")`, where the code can add lines later.
+    const lines = method === "join" ? resolveConstExpr(callee?.object, context) : undefined;
+    if (lines?.type === "ArrayExpression") {
+      return [...(lines.elements ?? []).map(part), originMark(target, context)].join(" ");
     }
   }
-  const origin = originOf(target, context);
-  return origin === "fixed" ? " fixed " : origin === "unknown" ? OPEN : ANY_TEXT;
+  return originMark(target, context);
 }
 
 function looksLikeSqlText(text: string, insideSink: boolean): boolean {
