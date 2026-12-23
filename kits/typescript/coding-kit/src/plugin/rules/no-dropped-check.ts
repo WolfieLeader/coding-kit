@@ -38,7 +38,9 @@ const ANSWERS = new Set(["error", "json", "next", "redirect", "rewrite"]);
 
 /** For a user who isn't there, sign-in compares with a made-up hash, so that it takes as long as for one who is. */
 function takesTimeOnly(call: AstNode): boolean {
-  return /decoy|dummy|fake|invalid|placeholder|timing/i.test(nameOf(call.arguments?.[1]) ?? "");
+  const names = (call.arguments ?? []).map((argument) => nameOf(argument) ?? "");
+  // `NO_USER_HASH`, and as the first argument for argon2.
+  return names.some((name) => /decoy|^default_?hash$|dummy|fake|invalid|no_?user|placeholder|timing/i.test(name));
 }
 
 /** Whether the call asks a yes-or-no question about a secret, a signature or input, and only returns the answer. */
@@ -117,8 +119,8 @@ export const noDroppedCheck: RuleModule = {
           const callee = unwrapExpression(made.callee);
           const name = getMemberPropertyName(callee) ?? getIdentifierName(callee) ?? "";
           context.report({ node, messageId: "dropped", data: { name } });
-          // `await res.text()` reads the answer of another server.
-        } else if (!isAwaited && makesAnswer(made, usesHono)) {
+          // `await res.text()` reads the answer of another server, and `await c.json(…)` makes one.
+        } else if ((!isAwaited || made.arguments?.length !== 0) && makesAnswer(made, usesHono)) {
           context.report({ node, messageId: "unsentAnswer" });
         }
       },

@@ -1,50 +1,17 @@
 import {
   findVariable,
   getIdentifierName,
-  getMemberPropertyName,
-  getPropertyName,
   getStringValue,
   nameOf,
-  resolveConstExpr,
   unwrapExpression,
   type AstNode,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
-import { isChecked, REQUEST_NAMES } from "../origin.ts";
+import { readsHost } from "../url-host.ts";
 
-const HOST_HEADERS = new Set(["host", "x-forwarded-host", "x-forwarded-server", "x-original-host"]);
-const HEADER_READS = new Set(["get", "header"]);
 /** Calls that show the link to someone else than the visitor who sent the header. */
 const SENDS = /mail|html|invit|message|notif|send|sms/i;
-
-/** `host` from `const { host } = req.headers`. */
-function isTakenFromHeaders(target: AstNode, context: RuleContext): boolean {
-  const { node: declared, name } = findVariable(target, context)?.defs?.[0] ?? {};
-  const property = declared?.id?.type === "ObjectPattern" ? name?.parent : undefined;
-  const key = getPropertyName(property?.key, property?.computed) ?? "";
-  return HOST_HEADERS.has(key.toLowerCase()) && getMemberPropertyName(unwrapExpression(declared?.init)) === "headers";
-}
-
-/** `c.req.header("host")`, `(await headers()).get("host")`, `req.headers.host` and `req.hostname`. */
-function readsHost(node: AstNode | null | undefined, context: RuleContext, seen = new Set<AstNode>()): boolean {
-  if (node != null && isChecked(node, context)) return false;
-  const target = resolveConstExpr(node, context);
-  // `var url = url || …` leads back to itself.
-  if (target === undefined || seen.has(target) || isChecked(target, context)) return false;
-  seen.add(target);
-  if (target.type === "LogicalExpression")
-    return [target.left, target.right].some((side) => readsHost(side, context, seen));
-  if (target.type === "Identifier") return isTakenFromHeaders(target, context);
-  if (target.type === "CallExpression") {
-    const isRead = HEADER_READS.has(getMemberPropertyName(unwrapExpression(target.callee)) ?? "");
-    return isRead && HOST_HEADERS.has(getStringValue(target.arguments?.[0])?.toLowerCase() ?? "");
-  }
-  const name = getMemberPropertyName(target)?.toLowerCase() ?? "";
-  const owner = unwrapExpression(target.object);
-  if (getMemberPropertyName(owner) === "headers") return HOST_HEADERS.has(name);
-  return name === "hostname" && REQUEST_NAMES.has(getIdentifierName(owner) ?? "");
-}
 
 /** `res.status(201).send({ url })` answers the visitor who sent the header. A page can be kept, and shown to others. */
 function answersVisitor(call: AstNode): boolean {

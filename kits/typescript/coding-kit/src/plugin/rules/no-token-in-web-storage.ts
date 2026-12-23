@@ -1,6 +1,7 @@
 import {
   getIdentifierName,
   getMemberPropertyName,
+  getPropertyName,
   getStringValue,
   isAstNode,
   isShadowedIdentifier,
@@ -20,6 +21,9 @@ const PAGES = new Set(["globalThis", "self", "window"]);
 /** Whether a key or a value is a token, by its name. `accept-cookie` says what a visitor clicked. */
 const namesToken = (name: string | undefined): boolean =>
   name !== undefined && namesSecret(name) && !/cookies?$/i.test(name);
+
+/** `token.symbol` says something about a token, and is none. */
+const DESCRIBES = /^(?:address|chain_?id|count|decimals|expir\w*|id|label|logo\w*|name|symbol|type)$/i;
 
 /** `localStorage` or `window.localStorage`, also in a const, and not a variable of that name. */
 function isStore(node: AstNode | null | undefined, context: RuleContext): boolean {
@@ -41,11 +45,12 @@ function tokenIn(value: AstNode, context: RuleContext): string | undefined {
     if (part.type === "CallExpression") {
       return /^(?:JSON\.stringify|String)$/.test(context.sourceCode.getText(part.callee ?? part));
     }
-    // In `{ selectedToken: token.symbol }`, what is read says more than the key.
     const value = part.type === "Property" && isAstNode(part.value) ? unwrapExpression(part.value) : part;
-    const name = value?.type === "MemberExpression" ? getMemberPropertyName(value) : getIdentifierName(part);
-    if (found === undefined && namesToken(name)) found = name;
-    return found === undefined && value?.type !== "MemberExpression";
+    const read = value?.type === "MemberExpression" ? getMemberPropertyName(value) : undefined;
+    // In `{ selectedToken: token.symbol }`, what is read says more than the key, and in `{ token: response.data }` less.
+    const key = part.type === "Property" && !DESCRIBES.test(read ?? "") ? getPropertyName(part.key) : undefined;
+    found ??= [read ?? getIdentifierName(part), key].find(namesToken);
+    return found === undefined && read === undefined;
   });
   return found;
 }

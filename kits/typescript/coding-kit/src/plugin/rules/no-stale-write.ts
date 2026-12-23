@@ -1,6 +1,7 @@
 import {
   closest,
   enclosingFunction,
+  getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
   getPropertyName,
@@ -15,12 +16,14 @@ import {
 } from "../ast.ts";
 
 const STEPS = new Set(["+", "-"]);
-/** The database holds the row, or refuses the second of two writers, or one worker claimed it before. */
+/** The database holds the row, or refuses the second of two writers. */
 const HOLDS_ROW =
-  /\.for\(\s*["'`](?:no key )?update|\bFOR (?:NO KEY )?UPDATE\b|isolationLevel|SERIALIZABLE|REPEATABLE READ|\.forUpdate\(|\b(?:claimed|leased)\b/i;
+  /\.for\(\s*["'`](?:no key )?update|\bFOR (?:NO KEY )?UPDATE\b|isolationLevel|SERIALIZABLE|REPEATABLE READ|\.forUpdate\(/i;
+/** `claimed.attempts` and `where: leased(row)`: one worker took this very row, and no other gets it until it is done. */
+const CLAIMED = /^(?:claimed|leased)/i;
 
-/** A number that says which version was read. Such code compares it before it writes. */
-const VERSIONS = /^(?:lock|revision|version)/i;
+/** What says which version of a row was read. Such code compares it before it writes. */
+const VERSIONS = /^(?:lock|revision|version)|^updated_?at$/i;
 
 /** `Number(row.balance)` and `Math.max(0, row.balance - amount)`. */
 const NUMBERS = /^(?:Number|ceil|floor|max|min|parseFloat|parseInt|round|trunc)$/;
@@ -31,39 +34,51 @@ function addedTo(
   key: string,
   context: RuleContext,
   isSum = false,
+  // What was read, by itself and in a sum: a const can stand in many places, and in half-typed code in itself.
+  seen = { alone: new Set<AstNode>(), inSum: new Set<AstNode>() },
 ): AstNode | undefined {
   const target = resolveConstExpr(node, context);
   if (target?.type === "MemberExpression") return isSum && getMemberPropertyName(target) === key ? target : undefined;
-  if (target?.type === "LogicalExpression") return addedTo(target.left, key, context, isSum);
-  const isStep = target?.type === "BinaryExpression" && STEPS.has(target.operator ?? "");
-  const isNumber = target?.type === "CallExpression" && NUMBERS.test(nameOf(target.callee) ?? "");
+  const read = isSum ? seen.inSum : seen.alone;
+  if (target === undefined || read.has(target)) return undefined;
+  read.add(target);
+  if (target.type === "LogicalExpression") return addedTo(target.left, key, context, isSum, seen);
+  const isStep = target.type === "BinaryExpression" && STEPS.has(target.operator ?? "");
+  const isNumber = target.type === "CallExpression" && NUMBERS.test(nameOf(target.callee) ?? "");
   const parts = isStep ? [target.left, target.right] : isNumber ? (target.arguments ?? []) : [];
   // `row.title + " (copy)"` counts nothing.
   if (isStep && parts.some((part) => typeof unwrapExpression(part)?.value === "string")) return undefined;
   for (const part of parts) {
-    const found = addedTo(part, key, context, isSum || isStep);
+    const found = addedTo(part, key, context, isSum || isStep, seen);
     if (found !== undefined) return found;
   }
   return undefined;
 }
 
-/** `row.balance` in `{ balance: row.balance - amount }`: what was read before, written as text. */
-function readBefore(property: AstNode, context: RuleContext): string | undefined {
+/** `row.balance` in `{ balance: row.balance - amount }`: what was read before. */
+function readBefore(property: AstNode, context: RuleContext): AstNode | undefined {
   const key = getPropertyName(property.key, Boolean(property.computed)) ?? "";
   if (VERSIONS.test(key) || !isAstNode(property.value)) return undefined;
-  const old = addedTo(property.value, key, context);
-  return old === undefined ? undefined : context.sourceCode.getText(old);
+  return addedTo(property.value, key, context);
 }
 
-/** The old value read once more, in the `where` of the same statement: it writes only when nothing changed. */
-function isCompared(statement: AstNode, old: string, context: RuleContext): boolean {
+/**
+ * The old value, or the version of its row, once more in the `where` of the same statement: it writes only when nothing
+ * changed. Or the `where` asks whether this worker still has the row.
+ */
+function isCompared(statement: AstNode, old: AstNode, context: RuleContext): boolean {
+  const { getText } = context.sourceCode;
+  const row = getText(old.object ?? undefined);
   let found = false;
   walkAst(statement, (node) => {
     const isOption = node.type === "Property" && getPropertyName(node.key) === "where" && isAstNode(node.value);
     const asked = isMethod(node, "where") ? (node.arguments ?? []) : isOption ? [node.value] : [];
     for (const part of asked) {
       walkAst(isAstNode(part) ? part : undefined, (inner) => {
-        found ||= context.sourceCode.getText(inner) === old;
+        const isVersion =
+          VERSIONS.test(getMemberPropertyName(inner) ?? "") && getText(inner.object ?? undefined) === row;
+        const isOurs = CLAIMED.test(getIdentifierName(inner.callee) ?? "") && getText(inner.arguments?.[0]) === row;
+        found ||= getText(inner) === getText(old) || isVersion || isOurs;
       });
     }
   });
@@ -108,10 +123,10 @@ export const noStaleWrite: RuleModule = {
         const within = enclosingFunction(enclosingFunction(node)) ?? enclosingFunction(node);
         for (const property of values.properties ?? []) {
           const old = property.type === "Property" ? readBefore(property, context) : undefined;
-          if (old === undefined || isCompared(statement, old, context)) continue;
+          if (old === undefined || isCompared(statement, old, context) || CLAIMED.test(getText(old))) continue;
           if (HOLDS_ROW.test(getText(within))) continue;
           const column = getPropertyName(property.key) ?? "";
-          context.report({ node: property, messageId: "staleWrite", data: { old, column } });
+          context.report({ node: property, messageId: "staleWrite", data: { old: getText(old), column } });
         }
       },
     };

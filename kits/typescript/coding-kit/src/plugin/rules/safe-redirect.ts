@@ -17,7 +17,7 @@ import {
   walkAst,
 } from "../ast.ts";
 import { originOf } from "../origin.ts";
-import { calledFunction, hostParts, isCheckedUrl, mayRunCode } from "../url-host.ts";
+import { calledFunction, hostParts, isCheckedUrl, mayRunCode, readsHost } from "../url-host.ts";
 
 const TANSTACK_ROUTER_PACKAGES = new Set(["@tanstack/react-router", "@tanstack/router-core"]);
 // next/navigation's `redirect` and `permanentRedirect` take the target URL first, and accept absolute URLs.
@@ -68,8 +68,12 @@ function isAwaitedAnswer(node: AstNode, context: RuleContext, depth = 0): boolea
   );
 }
 
-/** True when someone else may pick the site: it came with a request, or its name says that it was handed on. */
+/**
+ * True when someone else may pick the site: it came with a request, or its name says that it was handed on. A link can't
+ * change the `Host` header that a visitor's browser sends.
+ */
 function isHandedTarget(node: AstNode, inBrowser: boolean, context: RuleContext): boolean {
+  if (readsHost(node, context)) return false;
   const origin = originOf(node, context);
   if (origin === "request" || origin === "fixed") return origin === "request";
   const name = node.type === "MemberExpression" ? getMemberPropertyName(node) : getIdentifierName(node);
@@ -134,11 +138,9 @@ function isSafeRedirectTarget(
   const staticValues = resolveAllStaticStringValues(target, context);
   if (staticValues !== undefined && staticValues.length > 0) return staticValues.every(isFixedTarget);
 
+  const head = target.type === "TemplateLiteral" ? (target.quasis?.[0]?.value.cooked ?? "") : "";
   // `/users/${id}` stays on the site, and `//users/${id}` doesn't.
-  if (target.type === "TemplateLiteral") {
-    const head = target.quasis?.[0]?.value.cooked ?? "";
-    if (head.startsWith("/") && head.length > 1) return isSafeStaticRelativePath(head);
-  }
+  if (/^\/./s.test(head)) return isSafeStaticRelativePath(head);
 
   // `sameSitePath(next) ?? "/"`.
   if (target.type === "LogicalExpression" && target.operator !== "&&") {
@@ -158,7 +160,9 @@ function isSafeRedirectTarget(
     }
   }
   if (inBrowser && mayRunCode(target, context)) return false;
-  return !hostParts(target, context).some((part) => isHandedTarget(part, inBrowser, context));
+  // `url.host = next` changes what `new URL(…)` made, and only the name `url` shows it.
+  const whole = target.type === "NewExpression" ? node : target;
+  return !hostParts(whole, context).some((part) => isHandedTarget(part, inBrowser, context));
 }
 
 function isLocationObject(node: AstNode | null | undefined): boolean {

@@ -6,6 +6,7 @@ import {
   getMemberPropertyName,
   getObjectProperty,
   getStringValue,
+  importedName,
   isAstNode,
   isTestFile,
   isUndefinedNode,
@@ -18,7 +19,7 @@ import {
   type RuleModule,
   unwrapExpression,
 } from "../ast.ts";
-import { isGuarded, letsAnyTextIn, matchedBy, originOf } from "../origin.ts";
+import { isGuarded, letsAnyTextIn, matchedBy, originOf, refusesDash, textOf } from "../origin.ts";
 
 const CHILD_PROCESS_SPECIFIERS = new Set(["node:child_process", "child_process"]);
 const BUN_SPAWN_METHODS = new Set(["spawn", "spawnSync"]);
@@ -32,23 +33,9 @@ const SHELL_OPTION_METHODS: Readonly<Record<string, number>> = {
   execFileSync: 2,
 };
 
-const SHELL_BASENAMES = new Set([
-  "sh",
-  "bash",
-  "zsh",
-  "dash",
-  "ksh",
-  "ash",
-  "csh",
-  "tcsh",
-  "fish",
-  "cmd",
-  "cmd.exe",
-  "powershell",
-  "powershell.exe",
-  "pwsh",
-  "pwsh.exe",
-]);
+/** They join everything after `/c` or `-Command` into the script. For the others, it is `$0`, `$1` and so on. */
+const JOINING_SHELLS = new Set(["cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe"]);
+const SHELL_BASENAMES = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "csh", "tcsh", "fish", ...JOINING_SHELLS]);
 
 function executableBasename(program: string): string {
   const normalized = program.replaceAll("\\", "/");
@@ -129,6 +116,8 @@ function isDynamicShellCommand(
         if (isOpenScript(scriptArg, context)) {
           return true;
         }
+        const rest = JOINING_SHELLS.has(base) ? elements.slice(i + 2) : [];
+        if (rest.some((part) => originOf(part, context, "option") === "request")) return true;
       }
     }
   }
@@ -139,33 +128,52 @@ function isDynamicShellCommand(
 const WHOLE_OPTION =
   /=|^--(?:all|bare|force|json|mirror|no-[\w-]+|prune|quiet|recursive|silent|tags|verbose|yes)$|^--?$/;
 
-/** The part of an argument that decides its first character, or undefined when the code or a path does. */
+/** `path.join` of `node:path`, and not of a variable that is called `path`. */
+function pathMethod(callee: AstNode | null | undefined, context: RuleContext): string | undefined {
+  const { from = "", name = "" } = importedName(callee, context) ?? {};
+  return /^(?:node:)?path(?:\/posix)?$/.test(from) ? name.split(".").at(-1) : undefined;
+}
+
+/** The part of an argument that decides its first character, or undefined when the code or a whole path does. */
 function firstPart(item: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
   const target = resolveConstExpr(item, context);
   if (getStringValue(target) !== undefined) return undefined;
   if (target?.type === "TemplateLiteral") {
     return target.quasis?.[0]?.value.raw === "" ? firstPart(target.expressions?.[0], context) : undefined;
   }
-  if (target?.type === "BinaryExpression" && target.operator === "+") return firstPart(target.left, context);
-  const callee = target?.type === "CallExpression" ? unwrapExpression(target.callee) : target;
-  const owner = resolveConstExpr(callee?.object, context);
-  // `path.join(ROOT, name)`, `path.resolve(name)` and `new URL(address).href`.
-  if (getIdentifierName(owner) === "path" && target?.type === "CallExpression") {
-    return getMemberPropertyName(callee) === "join" ? firstPart(target.arguments?.[0], context) : undefined;
+  if (target?.type === "BinaryExpression" && target.operator === "+") {
+    return firstPart(resolveStaticString(target.left, context) === "" ? target.right : target.left, context);
   }
-  return owner?.type === "NewExpression" && getIdentifierName(owner.callee) === "URL"
+  if (target?.type === "CallExpression") {
+    const method = pathMethod(target.callee, context);
+    if (method === "resolve") return undefined;
+    const [folder] = target.arguments ?? [];
+    // `path.join(ROOT, name)`. In `path.join("files", name)`, `../--force` leaves only the `--force`.
+    if (method === "join" && resolveStaticString(folder, context)?.startsWith("/") !== false) {
+      return firstPart(folder, context);
+    }
+  }
+  // `new URL(address).href` begins with `https:`, and its `hostname` with what someone sent.
+  const whole = target?.type === "CallExpression" ? unwrapExpression(target.callee) : target;
+  const owner = resolveConstExpr(whole?.object, context);
+  const isUrl = owner?.type === "NewExpression" && getIdentifierName(owner.callee) === "URL";
+  return isUrl && /^(?:href|origin|toString)$/.test(getMemberPropertyName(whole) ?? "")
     ? undefined
     : unwrapExpression(item);
 }
 
-/** Past `if (!/^[a-z0-9][a-z0-9-]*$/.test(branch)) return`: a pattern whose first character can't be a `-`. */
+/** Past `if (!/^[a-z0-9]+$/.test(ref)) return`, `if (ref.startsWith("-")) throw …` and `if (!url.startsWith("https://"))`. */
 function beginsWithWord(use: AstNode, context: RuleContext): boolean {
+  const text = textOf(use, context);
   return isGuarded(use, context, (part, negated) => {
-    const { text, pattern } = negated ? {} : matchedBy(part, context);
-    if (pattern === undefined || context.sourceCode.getText(text) !== context.sourceCode.getText(use)) return false;
-    const [, first] = /^\^(?:\(\?:)?(\[(?:\\.|[^\]\\])+\]|\\[dw]|\w)(?![*?]|\{[0,])/.exec(pattern.source) ?? [];
-    const isOnlyWay = !pattern.multiline && !pattern.source.includes("|");
-    return first !== undefined && isOnlyWay && !new RegExp(first).test("-");
+    const matched = matchedBy(part, context);
+    if (matched.pattern !== undefined) {
+      return !negated && textOf(matched.text, context) === text && refusesDash(matched.pattern);
+    }
+    const callee = part.type === "CallExpression" ? unwrapExpression(part.callee) : undefined;
+    if (getMemberPropertyName(callee) !== "startsWith" || textOf(callee?.object, context) !== text) return false;
+    const start = resolveStaticString(part.arguments?.[0], context) ?? "";
+    return negated ? start === "-" : /^[^-]/.test(start);
   });
 }
 
@@ -175,15 +183,16 @@ function inputAsOption(
   argv: readonly (AstNode | null)[],
   context: RuleContext,
 ): AstNode | undefined {
-  const isShell = resolveStaticStringValues(program, context)
-    .map(executableBasename)
-    .some((name) => name === "env" || SHELL_BASENAMES.has(name));
+  const names = resolveStaticStringValues(program, context).map(executableBasename);
+  const isShell = names.some((name) => name === "env" || (SHELL_BASENAMES.has(name) && !JOINING_SHELLS.has(name)));
   for (const [index, item] of argv.entries()) {
     const before = resolveStaticString(argv[index - 1], context) ?? "";
     const text = resolveStaticString(item, context) ?? "";
     // What follows the script in `sh -c 'echo "$1"' _ <text>` are arguments of the script.
     if (text === "--" || (isShell && isShellCommandFlag(text))) return undefined;
-    const isValue = before.startsWith("-") && !WHOLE_OPTION.test(before);
+    // `gh pr list --json title` names the fields. Other programs have a `--json` without a value.
+    const takesValue = !WHOLE_OPTION.test(before) || (before === "--json" && names.includes("gh"));
+    const isValue = before.startsWith("-") && takesValue;
     if (item === null || item.type === "SpreadElement" || isValue) continue;
     const first = firstPart(item, context);
     if (first === undefined || beginsWithWord(first, context) || beginsWithWord(item, context)) continue;

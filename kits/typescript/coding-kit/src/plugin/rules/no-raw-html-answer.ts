@@ -5,7 +5,9 @@ import {
   getMemberPropertyName,
   importedName,
   isAstNode,
+  resolveConstExpr,
   unwrapExpression,
+  walkAst,
   type AstNode,
   type RuleContext,
   type RuleModule,
@@ -32,14 +34,23 @@ function namesIn(node: AstNode | null | undefined): readonly AstNode[] {
   return (target?.properties ?? []).flatMap(({ value }) => (isAstNode(value) ? namesIn(value) : []));
 }
 
-/** A text with what the file puts into its names: `headers = new Headers()`, `headers.set("content-type", …)`. */
+/**
+ * The texts in a value, and in the lines that put something into its names: `headers = new Headers()`,
+ * `headers.set("content-type", …)`. Only what stands in quotes: `Record<string, unknown>` is no tag.
+ */
 function textsOf(node: AstNode | undefined, context: RuleContext): string {
-  const { getText } = context.sourceCode;
   const uses = namesIn(node).flatMap((name) => findVariable(name, context)?.references ?? []);
-  const lines = uses.map(({ identifier }) =>
-    closest(identifier, ({ type }) => type === "ExpressionStatement" || type === "VariableDeclarator"),
-  );
-  return [getText(node), ...lines.map((line) => (line === undefined ? "" : getText(line)))].join("\n");
+  const lines = uses
+    .map(({ identifier }) => closest(identifier, ({ type }) => /Statement$|Function|^VariableDeclarator$/.test(type)))
+    .filter((line) => line?.type === "ExpressionStatement" || line?.type === "VariableDeclarator");
+  const texts: string[] = [];
+  for (const part of [node, ...lines]) {
+    walkAst(part, ({ value, quasis = [] }) => {
+      if (typeof value === "string") texts.push(value);
+      texts.push(...quasis.map((quasi) => quasi.value.raw));
+    });
+  }
+  return texts.join("\n");
 }
 
 export const noRawHtmlAnswer: RuleModule = {
@@ -73,6 +84,8 @@ export const noRawHtmlAnswer: RuleModule = {
         const { from, name } = importedName(callee, context) ?? {};
         const isRaw = from === "hono/html" && name === "raw";
         if (method !== "html" && !isRaw && !isAnswer) return;
+        // `res.send({ q })` answers with JSON.
+        if (isAnswer && resolveConstExpr(text, context)?.type === "ObjectExpression") return;
         if (showsRequest(text) && (!isAnswer || mentions(text, /<[a-z!/]/i)))
           context.report({ node, messageId: "rawAnswer" });
       },

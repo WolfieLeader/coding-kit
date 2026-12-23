@@ -65,10 +65,16 @@ function functionOf(node: AstNode | null | undefined, context: RuleContext): Ast
  * `event.data === "done"`, `switch (event.data.type)` and `isDone(event.data)`: what was sent only says which of the
  * code's own steps comes next. Also through `const { type } = event.data`.
  */
-function isOnlyAsked(data: AstNode, context: RuleContext): boolean {
+function isOnlyAsked(data: AstNode, context: RuleContext, seen = new Set<AstNode>()): boolean {
+  // `var a = a` leads back to itself.
+  if (seen.has(data)) return true;
+  seen.add(data);
   let whole = data;
-  while (whole.parent?.type === "MemberExpression" && whole.parent.object === whole) whole = whole.parent;
+  while (whole.parent?.object === whole || whole.parent?.type === "ChainExpression") whole = whole.parent;
   const { parent } = whole;
+  // `if (!event.data) return` and `event.data && event.data.type === "close"`.
+  const isThere = parent?.test === whole || (parent?.operator === "&&" && parent.left === whole);
+  if (parent?.type === "UnaryExpression" || isThere) return true;
   if (parent?.type === "CallExpression")
     return parent.callee !== whole && /^(?:has|is)[A-Z]/.test(nameOf(parent.callee) ?? "");
   if (parent?.type === "VariableDeclarator") {
@@ -76,7 +82,7 @@ function isOnlyAsked(data: AstNode, context: RuleContext): boolean {
     const names = id?.type === "ObjectPattern" ? (id.properties ?? []).map(({ value }) => value) : [id];
     return names.every((name) => {
       const uses = isAstNode(name) ? findVariable(name, context)?.references : undefined;
-      return uses?.every(({ init, identifier }) => init === true || isOnlyAsked(identifier, context)) === true;
+      return uses?.every(({ init, identifier }) => init === true || isOnlyAsked(identifier, context, seen)) === true;
     });
   }
   if (parent?.type === "SwitchStatement") return true;

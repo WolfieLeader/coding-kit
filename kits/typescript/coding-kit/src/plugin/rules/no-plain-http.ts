@@ -45,13 +45,16 @@ function startOf(node: AstNode | undefined, context: RuleContext): { readonly te
 }
 
 /** The address itself, or the ones in the options of a client, in `new URL(path, base)` and in `new Request(url)`. */
-function addressesIn(node: AstNode, context: RuleContext): readonly AstNode[] {
+function addressesIn(node: AstNode, context: RuleContext, seen = new Set<AstNode>()): readonly AstNode[] {
   const made = resolveConstExpr(node, context);
-  if (made?.type === "ObjectExpression") {
+  // `new URL(url, url)`, and half-typed code such as `const url = new URL(url)`.
+  if (made === undefined || seen.has(made)) return [];
+  seen.add(made);
+  if (made.type === "ObjectExpression") {
     return ADDRESS_OPTIONS.map((name) => getObjectProperty(made, name)?.value).filter(isAstNode);
   }
-  const isMade = made?.type === "NewExpression" && /^(?:Request|URL)$/.test(getIdentifierName(made.callee) ?? "");
-  return isMade ? (made.arguments ?? []).slice(0, 2).flatMap((part) => addressesIn(part, context)) : [node];
+  const isMade = made.type === "NewExpression" && /^(?:Request|URL)$/.test(getIdentifierName(made.callee) ?? "");
+  return isMade ? (made.arguments ?? []).slice(0, 2).flatMap((part) => addressesIn(part, context, seen)) : [node];
 }
 
 /** `fetch` of the platform, a client's own function (`ky`, `axios.post`), or a socket. */

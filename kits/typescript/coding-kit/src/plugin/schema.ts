@@ -35,6 +35,10 @@ export interface SchemaFunctions {
   readonly returnsText: (fn: AstNode, at: Path, from: Reader) => boolean;
   /** Whether a function like `(sort) => COLUMNS.includes(sort)` refuses what the code doesn't list. */
   readonly allowsListed: (fn: AstNode, at: Path) => boolean;
+  /** Whether a pattern such as `/^[a-z_]+$/` lets only harmless text through. */
+  readonly allowsPattern: (pattern: RegExp) => boolean;
+  /** Whether a whole URL is harmless: it begins with its scheme. */
+  readonly allowsUrl: boolean;
 }
 
 const LIBRARY =
@@ -236,12 +240,6 @@ const SHAPES = new Set(["entries", "fields", "shape"]);
 const PARSERS = new Set(["parse", "parseAsync", "assert"]);
 const TO_PLAIN = new Set(["BigInt", "Boolean", "Number", "parseFloat", "parseInt"]);
 const POSITION = /^\d*$/;
-/**
- * `/^[a-z_]+$/`, which leaves no quote, no space and no slash. A range stays within one kind of character: `0-z` holds
- * `;` and `=`.
- */
-const ONLY_WORDS = /^\^(?:\[-?(?:(?:\\[dw]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)+-?)?\](?:[*+?]|\{\d+(?:,\d*)?\})?)+\$$/;
-
 /** What an expression starts with: `z` in `z.string().min(1)`. */
 function startOf(node: AstNode | null | undefined): AstNode | undefined {
   let start = unwrapExpression(node);
@@ -327,6 +325,8 @@ export function takesAnyText(
   /** The schemas that are being read, each with the length of the path. */
   const open = new Map<AstNode, number>();
 
+  const isNarrow = (name: string): boolean => NARROW.has(name) || (name === "url" && functions.allowsUrl);
+
   const reader =
     (schema: AstNode | null | undefined): Reader =>
     (at) =>
@@ -403,12 +403,10 @@ export function takesAnyText(
   /** `.min(1)`, `.extend({ … })`, and the same as a step of a pipe: what they leave of what `from` lets through. */
   const ofMethod = (name: string, from: Reader, args: readonly (AstNode | undefined)[], at: Path): TakesText => {
     const [argument] = args;
-    if (NARROW.has(name)) return false;
+    if (isNarrow(name)) return false;
     if (name === "regex" || name === "pattern") {
       const pattern = argument?.value;
-      if (at.length === 0 && pattern instanceof RegExp && !pattern.multiline && ONLY_WORDS.test(pattern.source)) {
-        return false;
-      }
+      if (at.length === 0 && pattern instanceof RegExp && functions.allowsPattern(pattern)) return false;
     }
     if (name === "refine" || name === "check" || name === "filter") {
       const fn = functionOf(argument, context);
@@ -493,7 +491,7 @@ export function takesAnyText(
   /** What the library's own functions make: `z.object({ … })`, `v.optional(Sort)`. */
   const ofMaker = (name: string, args: readonly (AstNode | undefined)[], at: Path): TakesText => {
     const [argument, second] = args;
-    if (NARROW.has(name)) return false;
+    if (isNarrow(name)) return false;
     if (HOLDERS.has(name)) return ofHolder(name, args, at);
     if (name === "string") return !NARROW.has(getStringValue(optionOf(argument, "format")) ?? "");
     if (EXTENDS.has(name)) return merged(membersOf(args).map(reader).toReversed(), at);

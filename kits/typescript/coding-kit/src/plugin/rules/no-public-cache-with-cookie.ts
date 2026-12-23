@@ -58,7 +58,8 @@ function variesByVisitor(fn: AstNode, context: RuleContext): boolean {
     if (node.type !== "CallExpression") return;
     const [name, value] = node.arguments ?? [];
     check(getStringValue(name), value);
-    check(nameOf(node.callee), name);
+    // `res.vary("Cookie")`, and `vary(res, "Cookie")` of the package `vary`.
+    check(nameOf(node.callee), node.arguments?.at(-1));
   });
   return found;
 }

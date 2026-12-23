@@ -17,7 +17,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 
-/** `isUnsafeKey(key)` of another file, by its name. */
+/** What another file says about a key, by its name. */
 const ASKS_KEY = /allow|block|danger|forbid|proto|safe/i;
 
 /** The name of a function or a method, and of the variable that holds it. */
@@ -53,6 +53,25 @@ function loopedObject(key: AstNode, context: RuleContext): AstNode | undefined {
   return loop?.type === "ForOfStatement" ? listedObject(loop.right, context) : undefined;
 }
 
+/** `isUnsafeKey(key)`, and `FORBIDDEN_KEYS.has(key)` with a list of another file. */
+function knowsKey(call: AstNode, context: RuleContext): boolean {
+  const callee = unwrapExpression(call.callee);
+  const method = nameOf(callee) ?? "";
+  if (method !== "has" && method !== "includes") return ASKS_KEY.test(method);
+  const list = resolveConstExpr(callee?.object, context);
+  return list?.type === "Identifier" && ASKS_KEY.test(getIdentifierName(list) ?? "");
+}
+
+/** `Object.hasOwn(into, key)`, `into.hasOwnProperty(key)` and `Object.prototype.hasOwnProperty.call(into, key)`. */
+function asksOwn(call: AstNode, into: string, context: RuleContext): boolean {
+  const callee = unwrapExpression(call.callee);
+  const method = nameOf(callee) ?? "";
+  const owner = context.sourceCode.getText(unwrapExpression(callee?.object));
+  const argument = context.sourceCode.getText(call.arguments?.[0]);
+  if (method === "call") return owner.endsWith("hasOwnProperty") && argument === into;
+  return /^hasOwn(?:Property)?$/.test(method) && (argument === into || owner === into);
+}
+
 /**
  * Whether the merge skips the keys that lead to a shared prototype, or goes down only into the target's own. `values` is
  * what it hands on as the next target.
@@ -69,20 +88,20 @@ function isCareful(
   const asks = { key: false, value: false };
   walkAst(merge, (part) => {
     names.add(getStringValue(part) ?? "");
+    // `/^(?:__proto__|constructor|prototype)$/.test(key)`.
+    if (part.value instanceof RegExp) for (const word of part.value.source.split(/\W+/)) names.add(word);
     // `BLOCKED.has(key)`, with the list outside the function.
     const made = part.type === "Identifier" ? resolveConstExpr(part, context) : undefined;
     if (/^(?:Array|New)Expression$/.test(made?.type ?? "")) for (const word of literalsIn(made)) names.add(word);
-    const isTypeof = part.type === "UnaryExpression" && part.operator === "typeof" && isAstNode(part.argument);
-    asks.value ||= isTypeof && values.includes(getText(part.argument ?? undefined));
+    // `typeof target[key] === "object"`. A function has the type `function`.
+    const isTypeof = part.type === "UnaryExpression" && part.operator === "typeof";
+    const isObject = [part.parent?.left, part.parent?.right].some((side) => getStringValue(side) === "object");
+    asks.value ||= isTypeof && isObject && values.includes(getText(part.argument ?? undefined));
     if (part.type !== "CallExpression") return;
-    const callee = unwrapExpression(part.callee);
-    const method = nameOf(callee) ?? "";
-    const args = (part.arguments ?? []).map((argument) => getText(argument));
-    const owner = getText(unwrapExpression(callee?.object));
-    asks.value ||= /^is\w*(?:obj|record)/i.test(method) && values.includes(args[0] ?? "");
-    asks.key ||= args.includes(key) && ASKS_KEY.test(method);
-    asks.key ||= /^hasOwn(?:Property)?$/.test(method) && (args[0] === into || owner === into);
-    asks.key ||= method === "call" && owner.endsWith("hasOwnProperty") && args[0] === into;
+    const argument = getText(part.arguments?.[0]);
+    asks.value ||= /^is\w*(?:obj|record)/i.test(nameOf(part.callee) ?? "") && values.includes(argument);
+    asks.key ||= argument === key && knowsKey(part, context);
+    asks.key ||= asksOwn(part, into, context);
   });
   // `constructor` leads there too, but not where the target's value has to be an object: it is a function.
   const skipsBoth = names.has("__proto__") && (names.has("constructor") || names.has("prototype") || asks.value);
@@ -121,7 +140,7 @@ export const noProtoMerge: RuleModule = {
       if (into === undefined || key === undefined || from === undefined || getText(from) === into) return;
       // The merge itself, around the callback of a `forEach`.
       let merge = enclosingFunction(node);
-      while (merge !== undefined && merge.params?.some((param) => getIdentifierName(param) === into) !== true) {
+      while (merge !== undefined && merge.params?.some((param) => patternContainsName(param, into)) !== true) {
         merge = enclosingFunction(merge);
       }
       const name = merge === undefined ? undefined : functionName(merge);

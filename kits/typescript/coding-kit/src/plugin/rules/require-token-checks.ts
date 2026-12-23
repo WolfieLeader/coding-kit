@@ -51,8 +51,9 @@ function readNames(value: AstNode, context: RuleContext): readonly string[] | un
   while (whole.parent?.expression === whole || whole.parent?.type === "ChainExpression") whole = whole.parent;
   const { parent } = whole;
   if (parent?.type === "MemberExpression" && parent.object === whole) return [getMemberPropertyName(parent) ?? ""];
-  // `if (!decoded) return` reads nothing of it.
-  if (parent?.type === "UnaryExpression" || parent?.type === "IfStatement") return [];
+  // `if (!decoded) return` and `decoded ? decoded.exp : 0` ask whether it is there.
+  const isAsked = parent?.test === whole || (parent?.operator === "&&" && parent.left === whole);
+  if (parent?.type === "UnaryExpression" || isAsked) return [];
   if (parent?.type !== "VariableDeclarator") return undefined;
   if (parent.id?.type === "ObjectPattern") {
     return (parent.id.properties ?? []).map(({ key, computed }) => getPropertyName(key, computed) ?? "");
@@ -85,17 +86,28 @@ function isMadeHere(token: AstNode, context: RuleContext): boolean {
   return /^sign/i.test(nameOf(resolveConstExpr(token, context)?.callee) ?? "");
 }
 
+/** `await answer.json()` and `await client.exchange(code)`, also in `Tokens.parse(…)`, and not `await readBody(event)`. */
+function isAnswer(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const target = resolveConstExpr(node, context);
+  const call = target?.type === "AwaitExpression" ? unwrapExpression(target.argument) : target;
+  if (call?.type !== "CallExpression") return /^(?:account|tokens?)$/.test(nameOf(call) ?? "");
+  const parts = call.arguments ?? [];
+  if (/parse$/i.test(nameOf(call.callee) ?? "")) return parts.some((part) => isAnswer(part, context));
+  const isRead = parts.some((part) => /^(?:c|ctx|context|event|req|request)$/.test(nameOf(part) ?? ""));
+  return call !== target && !isRead;
+}
+
 /**
  * An ID token that the code just got from the provider itself, over TLS, needs no other proof (OpenID Connect 3.1.3.7):
  * `const { id_token } = await answer.json()`, or `account.id_token` in a callback of Auth.js.
  */
 function isFromProvider(token: AstNode, context: RuleContext): boolean {
-  if (!/^id_?token$/i.test(nameOf(token) ?? "") || originOf(token, context) === "request") return false;
-  const owner = token.type === "MemberExpression" ? unwrapExpression(token.object) : token;
-  const declared = owner === undefined ? undefined : findVariable(owner, context)?.defs?.[0]?.node;
-  return (
-    unwrapExpression(declared?.init)?.type === "AwaitExpression" || /^(?:account|tokens?)$/.test(nameOf(owner) ?? "")
-  );
+  if (originOf(token, context) === "request") return false;
+  // `const idToken = tokens.id_token`.
+  const made = resolveConstExpr(token, context);
+  if (made === undefined || ![token, made].some((part) => /^id_?token$/i.test(nameOf(part) ?? ""))) return false;
+  if (made.type === "MemberExpression") return isAnswer(made.object, context);
+  return isAnswer(findVariable(made, context)?.defs?.[0]?.node?.init, context);
 }
 
 /** `options.expiresIn = "7d"`, on a line of its own. */
@@ -159,8 +171,10 @@ export const requireTokenChecks: RuleModule = {
         if (token === undefined) return;
         const { from = "", name = "" } = importedName(node.callee, context) ?? {};
         if (DECODERS.has(`${from} ${name}`) && !inPage) {
-          const isHarmless = readNames(node, context)?.every((read) => HARMLESS.has(read)) === true;
-          if (isHarmless || isMadeHere(token, context)) return;
+          // Whether it is there says nothing about it: anyone can write a token.
+          const reads = readNames(node, context) ?? [];
+          if (reads.length > 0 && reads.every((read) => HARMLESS.has(read))) return;
+          if (isMadeHere(token, context)) return;
           if (isVerifiedToo(token, context) || isFromProvider(token, context)) return;
           const verify = VERIFIERS[from] ?? "jwtVerify";
           context.report({ node, messageId: "unverified", data: { name: nameOf(node.callee) ?? name, verify } });

@@ -26,6 +26,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 import { namesSecret } from "../sensitive-names.ts";
+import { calledFunction } from "../url-host.ts";
 
 const CRYPTO_MODULES = new Set(["crypto", "node:crypto"]);
 /** Bun's hashing classes: `CryptoHasher` takes the algorithm, and `MD5` / `SHA1` are one each. */
@@ -62,7 +63,7 @@ const PASSWORD_WORDS = new Set(["passphrase", "passwd", "password", "pwd"]);
 /** Calls that give back the same text in another form. */
 const SAME_TEXT = new Set(["String", "concat", "encode", "from", "normalize", "toString", "trim"]);
 /** They are slow by themselves. Bcrypt reads 72 bytes, so code hashes a longer password first. */
-const SLOW_HASH = /^(?:hash(?:Sync)?|scrypt\w*|argon2\w*|bcrypt\w*|pbkdf2\w*|derive\w*|importKey)$/i;
+const SLOW_HASH = /^(?:hash(?:Sync)?|scrypt\w*|argon2\w*|bcrypt\w*|pbkdf2\w*|derive\w*)$/i;
 /** gosec v2.30.0 G403 holds Go's RSA keys to the same floor (`rules/rsa.go:51-53`). */
 const MIN_MODULUS_BITS = 2048;
 /** RFC 8996 deprecates TLS 1.0 and 1.1; Node's default floor is `TLSv1.2` (`tls.DEFAULT_MIN_VERSION`). */
@@ -181,12 +182,23 @@ function nameNode(fn: AstNode | undefined): AstNode | undefined {
   return name ?? undefined;
 }
 
-/** `bcrypt.hash(digest, 12)`: a slow hash takes what this makes, also through a const or a function of this file. */
+/** `bcrypt.hash(digest, 12)`, and not a function of this file that is called `hash`: what that one does can be read. */
+function isSlowHash(call: AstNode, context: RuleContext): boolean {
+  const callee = unwrapExpression(call.callee);
+  const name = nameOf(callee) ?? "";
+  // `crypto.subtle.importKey("raw", digest, "PBKDF2", …)` is the first half of one.
+  if (name === "importKey") return /pbkdf2|hkdf/i.test(context.sourceCode.getText(call.arguments?.[2]));
+  const own = calledFunction(call, context);
+  const isSlow = own === undefined || /argon2|bcrypt|pbkdf2|scrypt/i.test(context.sourceCode.getText(own));
+  return isSlow && SLOW_HASH.test(name);
+}
+
+/** Whether a slow hash takes what this makes, also through a const or a function of this file. */
 function reachesSlowHash(node: AstNode, context: RuleContext, seen = new Set<AstNode>()): boolean {
   if (seen.has(node)) return false;
   seen.add(node);
   const end = closest(node.parent, (at) => {
-    if (at.type === "CallExpression") return SLOW_HASH.test(nameOf(at.callee) ?? "");
+    if (at.type === "CallExpression") return isSlowHash(at, context);
     return /Statement$|^VariableDeclarator$/.test(at.type) || FUNCTION_TYPES.has(at.type);
   });
   if (end?.type === "CallExpression") return true;

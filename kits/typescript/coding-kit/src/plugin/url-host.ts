@@ -3,15 +3,17 @@ import {
   FUNCTION_TYPES,
   getIdentifierName,
   getMemberPropertyName,
+  getPropertyName,
   getStringValue,
   isAstNode,
+  nameOf,
   resolveConstExpr,
   unwrapExpression,
   walkAst,
   type AstNode,
   type RuleContext,
 } from "./ast.ts";
-import { isChecked, isGuarded, letsAnyTextIn, originOf } from "./origin.ts";
+import { isChecked, isGuarded, letsAnyTextIn, originOf, REQUEST_NAMES, textOf } from "./origin.ts";
 
 const TRUSTED_URL_BASE_OWNERS = new Set(["req", "request", "location"]);
 const TRUSTED_URL_BASE_PROPS = new Set(["url", "origin"]);
@@ -21,6 +23,8 @@ const BEFORE_HOST = /^(?:https?:)?\/{0,2}$/;
 const OPEN_HOST = /^https?:\/\/[^/?#]+$/;
 /** They return the URL that the object holds. */
 const URL_TEXTS = new Set(["href", "toString"]);
+/** A write to one of them picks another site. */
+const SITE_PARTS = /^(?:host|hostname|href)$/;
 /** Whichever of them the code checked, the URL can go to no other site. */
 const URL_HOSTS = ["origin", "host", "hostname"];
 
@@ -41,6 +45,12 @@ function isTrustedUrlBase(node: AstNode | undefined): boolean {
 /** The query and the fragment of a URL start with `?` and `#`, or are empty. */
 const AFTER_PATH = new Set(["hash", "search"]);
 
+/** `req.originalUrl` begins with a `/`. */
+function isRequestPath(target: AstNode | undefined): boolean {
+  const isPath = /^(?:originalUrl|path|url)$/.test(getMemberPropertyName(target) ?? "");
+  return isPath && REQUEST_NAMES.has(nameOf(target?.object) ?? "");
+}
+
 /** `next` in `${origin}${next}`. Only a request puts more than a path there: `fetch(BASE + path)` is how a client is built. */
 function gluedParts(node: AstNode | null | undefined, context: RuleContext): readonly AstNode[] {
   const target = unwrapExpression(node);
@@ -49,6 +59,7 @@ function gluedParts(node: AstNode | null | undefined, context: RuleContext): rea
   }
   const start = target?.type === "TemplateLiteral" ? target.quasis?.[0]?.value.cooked : undefined;
   if (start?.startsWith("?") === true || AFTER_PATH.has(getMemberPropertyName(target) ?? "")) return [];
+  if (isRequestPath(target)) return [];
   return target !== undefined && originOf(target, context) === "request" ? [target] : [];
 }
 
@@ -138,6 +149,40 @@ export function isCheckedUrl(use: AstNode, context: RuleContext): boolean {
   return isChecked(use, context) || isCheckedAsUrl(use, context);
 }
 
+const HOST_HEADERS = new Set(["host", "x-forwarded-host", "x-forwarded-server", "x-original-host"]);
+
+/** `host` from `const { host } = req.headers`. */
+function isTakenFromHeaders(target: AstNode, context: RuleContext): boolean {
+  const { node: declared, name } = findVariable(target, context)?.defs?.[0] ?? {};
+  const property = declared?.id?.type === "ObjectPattern" ? name?.parent : undefined;
+  const key = getPropertyName(property?.key, property?.computed) ?? "";
+  return HOST_HEADERS.has(key.toLowerCase()) && getMemberPropertyName(unwrapExpression(declared?.init)) === "headers";
+}
+
+/** `c.req.header("host")`, `(await headers()).get("host")`, `req.headers.host` and `req.hostname`. */
+export function readsHost(node: AstNode | null | undefined, context: RuleContext, seen = new Set<AstNode>()): boolean {
+  if (node != null && isChecked(node, context)) return false;
+  const target = resolveConstExpr(node, context);
+  // `var url = url || …` leads back to itself.
+  if (target === undefined || seen.has(target) || isChecked(target, context)) return false;
+  seen.add(target);
+  if (target.type === "LogicalExpression")
+    return [target.left, target.right].some((side) => readsHost(side, context, seen));
+  if (target.type === "Identifier") return isTakenFromHeaders(target, context);
+  if (target.type === "CallExpression") {
+    const callee = unwrapExpression(target.callee);
+    const method = getMemberPropertyName(callee);
+    // `searchParams.get("host")` is no header.
+    const owner = context.sourceCode.getText(resolveConstExpr(callee?.object, context));
+    const isRead = method === "header" || (method === "get" && /^req(?:uest)?$|headers?\b/i.test(owner));
+    return isRead && HOST_HEADERS.has(getStringValue(target.arguments?.[0])?.toLowerCase() ?? "");
+  }
+  const name = getMemberPropertyName(target)?.toLowerCase() ?? "";
+  const owner = unwrapExpression(target.object);
+  if (getMemberPropertyName(owner) === "headers") return HOST_HEADERS.has(name);
+  return name === "hostname" && REQUEST_NAMES.has(getIdentifierName(owner) ?? "");
+}
+
 /** The function of this file that a call runs, or undefined for one that another file has, or that a value stands for. */
 export function calledFunction(call: AstNode, context: RuleContext): AstNode | undefined {
   const callee = unwrapExpression(call.callee);
@@ -163,17 +208,38 @@ function returnsOf(call: AstNode, context: RuleContext): readonly AstNode[] | un
   return returned;
 }
 
-/** Functions whose results are being read: one that calls itself shows nothing. */
+/** What is read for one answer: the parts of a function or a `let` count once, however often the code uses it. */
 const reading = new Set<AstNode>();
 
+/** `url.hostname.slice(4)`, written back into the same `url`: its site is still what the URL was made with. */
+function isOwnHost(value: AstNode, url: AstNode, context: RuleContext): boolean {
+  let part = unwrapExpression(value);
+  while (part?.type === "CallExpression") {
+    if (part.arguments?.some((argument) => originOf(argument, context) === "request") === true) return false;
+    part = unwrapExpression(unwrapExpression(part.callee)?.object);
+  }
+  return SITE_PARTS.test(getMemberPropertyName(part) ?? "") && textOf(part?.object, context) === textOf(url, context);
+}
+
 /** `url.host = value` and `url.href = value`, which pick another site after the URL was made. */
-function writtenHosts(url: AstNode, context: RuleContext): readonly AstNode[] {
+function writtenHosts(node: AstNode | null | undefined, context: RuleContext): readonly AstNode[] {
+  const url = unwrapExpression(node);
+  if (url?.type !== "Identifier") return [];
   return (findVariable(url, context)?.references ?? []).flatMap(({ identifier: { parent } }) => {
     const write = parent?.type === "MemberExpression" ? parent.parent : undefined;
-    const isWrite = write?.type === "AssignmentExpression" && write.left === parent;
-    const isHost = /^(?:host|hostname|href)$/.test(getMemberPropertyName(parent) ?? "");
-    return isWrite && isHost && isAstNode(write.right) ? [write.right] : [];
+    const value = write?.type === "AssignmentExpression" && write.left === parent ? write.right : undefined;
+    const part = getMemberPropertyName(parent) ?? "";
+    if (!isAstNode(value) || !SITE_PARTS.test(part)) return [];
+    const values = choicesOf(value).filter((one) => !isOwnHost(one, url, context));
+    // Every part of a host picks it: `evil.example/` ends the host in `${tenant}.example.com`.
+    return part === "href" ? values.flatMap((one) => hostParts(one, context)) : values;
   });
+}
+
+/** `forwarded` and `url.host` in `forwarded ?? url.host`. */
+function choicesOf(value: AstNode): readonly AstNode[] {
+  const { type, left, right } = unwrapExpression(value) ?? value;
+  return type === "LogicalExpression" ? [left, right].filter(isAstNode).flatMap(choicesOf) : [value];
 }
 
 /** What the callers of a function pass for the parameter `name`, when all of them are in this file. */
@@ -212,23 +278,33 @@ function valuesOf(name: AstNode, context: RuleContext): readonly AstNode[] | und
 function tracedHostParts(target: AstNode, context: RuleContext): readonly AstNode[] | undefined {
   const passed = target.type === "CallExpression" ? returnsOf(target, context) : argumentsOf(target, context);
   const from = passed ?? valuesOf(target, context);
-  const first = from?.[0];
-  if (from === undefined || first === undefined || from.some((part) => reading.has(part))) return undefined;
-  for (const part of from) reading.add(part);
-  const parts = from.flatMap((part) => hostParts(part, context));
-  for (const part of from) reading.delete(part);
-  // A `let` that gets `session.get("returnTo")`: its own name says as much as what it holds, as for a const in `hostParts`.
-  const isOpenLet = passed === undefined && parts.some((part) => originOf(part, context) !== "fixed");
+  if (from === undefined || from.length === 0) return undefined;
+  const isOutermost = reading.size === 0;
+  const parts: AstNode[] = [];
+  for (const part of from) {
+    if (reading.has(part)) continue;
+    reading.add(part);
+    parts.push(...hostParts(part, context));
+  }
+  if (isOutermost) reading.clear();
+  // A `let` that gets `session.get("returnTo")`: its own name says as much as the call. `routes.home` has a name itself.
+  const isOpenLet =
+    passed === undefined &&
+    parts.some((part) => part.type !== "MemberExpression" && originOf(part, context) !== "fixed");
   return isOpenLet ? [target, ...parts] : parts;
 }
 
-/** The parts that decide the site of `url` in `url.href`, with what the code wrote into it after it was made. */
-function wholeUrlHostParts(url: AstNode | null | undefined, context: RuleContext): readonly AstNode[] {
-  if (!isAstNode(url)) return [];
-  const written = writtenHosts(url, context).flatMap((value) => hostParts(value, context));
-  // `if (!ORIGINS.has(url.origin)) return` checked where the whole URL goes.
-  const isKnown = URL_HOSTS.some((part) => isChecked(url, context, [part]));
-  return [...written, ...(isKnown ? [] : hostParts(url, context))];
+/** `if (!ORIGINS.has(url.origin)) return` checked where the whole URL goes. */
+function isKnownSite(url: AstNode, context: RuleContext): boolean {
+  return URL_HOSTS.some((part) => isChecked(url, context, [part]));
+}
+
+/** What the name `origin` stands for: `const { origin } = new URL(next)`, or `url` in `url.origin`. */
+function ownerOfOrigin(target: AstNode, context: RuleContext): AstNode | undefined {
+  const callee = target.type === "CallExpression" ? unwrapExpression(target.callee) : target;
+  if (callee?.type === "MemberExpression") return callee.object ?? undefined;
+  const declared = findVariable(target, context)?.defs?.[0]?.node;
+  return declared?.id?.type === "ObjectPattern" ? (declared.init ?? undefined) : undefined;
 }
 
 /**
@@ -236,7 +312,12 @@ function wholeUrlHostParts(url: AstNode | null | undefined, context: RuleContext
  * leading slash makes another host. `https://example.com/${id}` has none, and neither has the request's own URL.
  */
 export function hostParts(node: AstNode | null | undefined, context: RuleContext): readonly AstNode[] {
-  if (isAstNode(node) && (isCheckedUrl(node, context) || isCheckedPath(node, context))) return [];
+  if (!isAstNode(node) || isCheckedUrl(node, context) || isCheckedPath(node, context)) return [];
+  return isKnownSite(node, context) ? [] : [...writtenHosts(node, context), ...madeHostParts(node, context)];
+}
+
+/** The same for what a value was made from. */
+function madeHostParts(node: AstNode, context: RuleContext): readonly AstNode[] {
   const target = resolveConstExpr(node, context);
   if (target === undefined || getStringValue(target) !== undefined) return [];
   if (target.type === "TemplateLiteral") return templateHostParts(target, context);
@@ -254,10 +335,10 @@ export function hostParts(node: AstNode | null | undefined, context: RuleContext
   const member = getMemberPropertyName(callee) ?? getIdentifierName(target) ?? "";
   if (member === "origin") {
     // `new URL(next).origin` is the site of `next`. Any other is the request's own, or one that was asked about.
-    const made = resolveConstExpr(callee?.object, context);
-    return made?.type === "NewExpression" ? hostParts(made, context) : [];
+    const owner = ownerOfOrigin(target, context);
+    return resolveConstExpr(owner, context)?.type === "NewExpression" ? hostParts(owner, context) : [];
   }
-  if (URL_TEXTS.has(member) && callee?.type === "MemberExpression") return wholeUrlHostParts(callee.object, context);
+  if (URL_TEXTS.has(member) && callee?.type === "MemberExpression") return hostParts(callee.object, context);
   const traced = tracedHostParts(target, context);
   if (traced !== undefined) return traced;
   // `const { redirectPath } = await read(c)`: the name says as much as what it holds.
