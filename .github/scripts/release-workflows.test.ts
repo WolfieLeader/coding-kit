@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -89,8 +89,10 @@ describe.each([".github/workflows/publish.yml", "kits/github-actions/templates/p
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, content);
       }
-      const packed = spawnSync("tar", ["-czf", "package/a.tgz", "--exclude", "*.tgz", "package"], { cwd: temp });
+      // Outside the folder that it packs: GNU tar fails when a file there changes.
+      const packed = spawnSync("tar", ["-czf", "a.tgz", "package"], { cwd: temp });
       expect(packed.status).toBe(0);
+      renameSync(join(temp, "a.tgz"), join(temp, "package", "a.tgz"));
 
       const script = join(temp, "step.sh");
       writeFileSync(script, stepScript(workflow, "Inspect tarball manifest as data"));
