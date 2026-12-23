@@ -204,7 +204,7 @@ The kit's own 89 rules, by stack. Each page says why, with a bad and a good exam
 
 ## Rules of other tools
 
-The kit decides every rule of these tools, and each list says why. The one exception is `eslint-plugin-regexp`, where it picks 13.
+The kit decides every rule of these tools, and each list says why. The one exception is `eslint-plugin-regexp`, where it picks 13. Two more rules, for [Opengrep](../opengrep.md), follow what a user sends from file to file.
 
 | Tool | On | Off |
 | --- | --- | --- |

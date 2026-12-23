@@ -292,7 +292,7 @@ export default defineCodingKitConfig({
 
 ## Opengrep Taint Rules 🔍
 
-The Oxlint rules read one file at a time. `opengrep/request-input.yaml` holds two [Opengrep](https://github.com/opengrep/opengrep) taint rules that follow request input through functions and files to the call that misuses it. Request input is Hono's `c.req`, what an Effect `HttpApi` handler receives, a TanStack Start server function's `data`, and a `req` or `request`: a web `Request` (Next.js, Astro, Workers, Bun) or `node:http`'s `req.url`.
+The Oxlint rules read one file at a time. `opengrep/request-input.yaml` holds two [Opengrep](https://github.com/opengrep/opengrep) taint rules that follow request input through functions and files to the call that misuses it. Request input is Hono's `c.req`, what an Effect `HttpApi` handler receives, a TanStack Start server function's `data`, and a `req` or `request`: a web `Request` (Next.js, Astro, Workers, Bun) or `node:http`'s `req.url`. [Bad and good code for each](docs/opengrep.md).
 
 | Rule | Reports | Passes |
 | --- | --- | --- |

@@ -5,7 +5,7 @@ All notable changes to `coding-kit` are documented in this file.
 ## Unreleased
 
 ### Added
-- **A page for every rule**, in [`docs/rules`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/docs/rules/README.md) and in the package: why the rule is there, a bad example and a good one. The tests run each example. One list per tool says which rules of Oxlint, Effect, Stylelint and `html-validate` are on, and why.
+- **A page for every rule**, in [`docs/rules`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/docs/rules/README.md) and in the package: why the rule is there, a bad example and a good one. The tests run each example. The two Opengrep rules have [a page too](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/docs/opengrep.md). One list per tool says which rules of Oxlint, Effect, Stylelint and `html-validate` are on, and why.
 
 ### Fixed
 - **`effect-error-channel` sees Drizzle's relational reads in a loop.** `yield* db.query.users.findFirst()` once per item passed, and `yield* db.select()` didn't.

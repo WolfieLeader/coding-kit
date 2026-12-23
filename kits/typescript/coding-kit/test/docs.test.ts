@@ -166,6 +166,27 @@ describe("rule pages", () => {
   });
 });
 
+describe("Opengrep page", () => {
+  const cases = fs.readFileSync(path.join(packageRoot, "opengrep/request-input.ts"), "utf8");
+  const [, ...sections] = fs.readFileSync(path.join(packageRoot, "docs/opengrep.md"), "utf8").split(/^## /mu);
+
+  /** The rules that a case must be reported by: `opengrep test` runs it with a `ruleid` or `ok` line above each call. */
+  function reported(example: string): string[] | undefined {
+    const lines = example.split("\n").map((line) => RegExp.escape(line));
+    const found = new RegExp(lines.join(String.raw`\n(?:\s*// (?:ruleid|ok): .+\n)?`), "u").exec(cases);
+    return found === null ? undefined : [...found[0].matchAll(/ruleid: (\S+)/gu)].map(([, rule = ""]) => rule);
+  }
+
+  it.each(sections.map((text) => [text.slice(0, text.indexOf("\n")), text]))(
+    "%s shows cases that opengrep test runs",
+    (rule, text) => {
+      const [bad, good] = text.split(/^✅/mu).map((part) => /```ts\n([\s\S]*?)\n```/u.exec(part)?.[1] ?? "");
+      expect(reported(bad ?? "")).toEqual([rule]);
+      expect(reported(good ?? "")).toEqual([]);
+    },
+  );
+});
+
 describe("generated lists", () => {
   it("lists every rule by stack", async () => {
     await expect(renderIndex(pages)).toMatchFileSnapshot(path.join(rulesDir, "README.md"));

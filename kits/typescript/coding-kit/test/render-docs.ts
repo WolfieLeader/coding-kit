@@ -192,7 +192,7 @@ export function renderIndex(rules: readonly RuleEntry[]): string {
     ].join("\n"),
     ...sections,
     "## Rules of other tools",
-    "The kit decides every rule of these tools, and each list says why. The one exception is `eslint-plugin-regexp`, where it picks 13.",
+    "The kit decides every rule of these tools, and each list says why. The one exception is `eslint-plugin-regexp`, where it picks 13. Two more rules, for [Opengrep](../opengrep.md), follow what a user sends from file to file.",
     table(
       ["Tool", "On", "Off"],
       tools.map((tool) => [toolLink(tool), String(split(tool).on.length), String(split(tool).off.length)]),

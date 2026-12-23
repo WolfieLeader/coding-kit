@@ -146,6 +146,11 @@ app.get("/files", async (c) => {
   return c.body(await readFile(resolveInside("/srv/files", name)));
 });
 
+app.get("/download", async (c) => {
+  // ruleid: coding-kit.path-traversal
+  return c.body(await readFile(path.join("/srv/files", c.req.query("name") ?? "")));
+});
+
 app.get("/checked-file", async (c) => {
   const file = path.resolve("/srv/files", c.req.query("f") ?? "");
   if (!file.startsWith("/srv/files/")) {
