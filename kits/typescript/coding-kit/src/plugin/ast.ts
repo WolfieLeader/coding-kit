@@ -68,6 +68,7 @@ export interface AstNode {
   readonly typeAnnotation?: AstNode | null;
   readonly typeName?: AstNode | null;
   readonly typeArguments?: AstNode | null;
+  readonly returnType?: AstNode | null;
   readonly types?: readonly AstNode[];
   readonly elementType?: AstNode | null;
   readonly attributes?: readonly AstNode[];
@@ -1336,4 +1337,36 @@ export function enclosingFunction(node: AstNode | null | undefined): AstNode | u
   let current = node?.parent;
   while (current !== null && current !== undefined && !FUNCTION_TYPES.has(current.type)) current = current.parent;
   return current ?? undefined;
+}
+
+/**
+ * True when the type claims nothing that a check has yet to show: `unknown`, `{ version?: unknown }`,
+ * `Record<string, unknown>` and `unknown[]`. The compiler makes the code check before it reads. An optional field and
+ * `Partial<Settings>` admit that a field may be gone, which is enough for the program's own old file (`isSent` false).
+ */
+export function claimsNothing(type: AstNode | null | undefined, isSent: boolean): boolean {
+  switch (type?.type) {
+    case "TSNullKeyword":
+    case "TSUndefinedKeyword":
+    case "TSUnknownKeyword":
+      return true;
+    case "TSArrayType":
+      return claimsNothing(type.elementType, isSent);
+    case "TSTypeOperator":
+      return claimsNothing(type.typeAnnotation, isSent);
+    case "TSUnionType":
+      return (type.types ?? []).every((part) => claimsNothing(part, isSent));
+    case "TSTypeLiteral":
+      return (type.members ?? []).every(
+        (member) =>
+          (member.optional === true && !isSent) || claimsNothing(member.typeAnnotation?.typeAnnotation, isSent),
+      );
+    case "TSTypeReference": {
+      const name = getIdentifierName(type.typeName);
+      const args = type.typeArguments?.params ?? [];
+      return (name === "Partial" && !isSent) || (name === "Record" && claimsNothing(args[1], isSent));
+    }
+    default:
+      return false;
+  }
 }

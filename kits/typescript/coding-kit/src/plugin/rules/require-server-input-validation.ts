@@ -1,6 +1,9 @@
 import {
   FUNCTION_TYPES,
+  claimsNothing,
   createModuleImportTracker,
+  enclosingFunction,
+  findVariable,
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
@@ -10,6 +13,8 @@ import {
   hasSpreadElement,
   hasUseServerDirective,
   isAstNode,
+  isTransparentWrapper,
+  nameOf,
   resolveConstExpr,
   unwrapExpression,
   type AstNode,
@@ -17,6 +22,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 import { CONNECT_SERVER_MODULES, resolveConnectServer } from "../connect.ts";
+import { PARSES } from "../origin.ts";
 
 const ASTRO_ACTIONS = new Set(["astro:actions"]);
 // `createValidateInterceptor` and per-handler `createValidator` come from these (@connectrpc/validate 0.2.0).
@@ -30,24 +36,67 @@ function getParamType(param: AstNode): AstNode | undefined {
   return isAstNode(annotation?.typeAnnotation) ? annotation.typeAnnotation : undefined;
 }
 
-/** `unknown`, `FormData`, `unknown[]`, or a union of those with `undefined` or `null`. */
+/** `unknown`, `FormData`, `{ id: unknown }`, or a union of those: the code has to look before it uses the value. */
 function isUntrustedType(type: AstNode | null | undefined): boolean {
-  switch (type?.type) {
-    case "TSUnknownKeyword":
-    case "TSUndefinedKeyword":
-    case "TSNullKeyword":
-      return true;
-    case "TSTypeReference":
-      return getIdentifierName(type.typeName) === "FormData" && !isAstNode(type.typeArguments);
-    case "TSArrayType":
-      return type.elementType?.type === "TSUnknownKeyword";
-    case "TSTypeOperator":
-      return isUntrustedType(type.typeAnnotation);
-    case "TSUnionType":
-      return (type.types ?? []).every((member) => isUntrustedType(member));
-    default:
-      return false;
+  if (type?.type === "TSUnionType") return (type.types ?? []).every((member) => isUntrustedType(member));
+  return (
+    (type?.type === "TSTypeReference" && getIdentifierName(type.typeName) === "FormData") || claimsNothing(type, true)
+  );
+}
+
+const REQUEST_NAMES = new Set(["req", "request"]);
+/** Drizzle and Kysely write these to a row, whatever fields they hold. */
+const WRITES = new Set(["set", "values"]);
+
+/** The whole of `await c.req.json().catch(() => null)`, from the call of `json`. */
+function awaited(call: AstNode): AstNode {
+  let value = call;
+  for (let parent = value.parent; parent != null; parent = value.parent) {
+    const isCaught = getMemberPropertyName(parent) === "catch" && parent.object === value;
+    if (isCaught && parent.parent?.type === "CallExpression") value = parent.parent;
+    else if (parent.type === "AwaitExpression" || isTransparentWrapper(parent)) value = parent;
+    else break;
   }
+  return value;
+}
+
+/** Whether a schema gets the value: `zReset.parse(body)`, `Schema.decodeUnknownSync(Reset)(body)`. */
+function isParsed(value: AstNode): boolean {
+  const call = value.parent;
+  if (call?.type !== "CallExpression") return false;
+  const callee = unwrapExpression(call.callee);
+  return PARSES.test(nameOf(callee?.type === "CallExpression" ? callee.callee : callee) ?? "");
+}
+
+/** Whether the code uses the value only to give it to a schema. */
+function isOnlyParsed(value: AstNode, context: RuleContext): boolean {
+  if (isParsed(value)) return true;
+  const { parent } = value;
+  const variable = parent?.type === "VariableDeclarator" && parent.id != null && findVariable(parent.id, context);
+  if (!variable) return false;
+  const uses = variable.references.filter(({ init }) => init !== true);
+  return uses.length > 0 && uses.every(({ identifier }) => isParsed(identifier));
+}
+
+/** The type that TypeScript takes for the body from the code around it: `const body: Reset = …`, `(): Promise<Reset> => …`. */
+function expectedType(value: AstNode): AstNode | null | undefined {
+  const { parent } = value;
+  if (parent?.type === "VariableDeclarator") return parent.id?.typeAnnotation?.typeAnnotation;
+  if (parent?.type !== "ReturnStatement" && parent?.type !== "ArrowFunctionExpression") return undefined;
+  const type = enclosingFunction(value)?.returnType?.typeAnnotation;
+  return getIdentifierName(type?.typeName) === "Promise" ? type?.typeArguments?.params?.[0] : type;
+}
+
+/** `c.req.json<Reset>()`: the body gets a type, or goes into a row, and nothing checked it. */
+function isTypedBody(call: AstNode, context: RuleContext): boolean {
+  const callee = unwrapExpression(call.callee);
+  if (getMemberPropertyName(callee) !== "json" || !REQUEST_NAMES.has(nameOf(callee?.object) ?? "")) return false;
+  const value = awaited(call);
+  const written =
+    value.parent?.type === "CallExpression" && value.parent.arguments?.length === 1 ? value.parent : undefined;
+  if (WRITES.has(getMemberPropertyName(unwrapExpression(written?.callee)) ?? "")) return true;
+  const type = call.typeArguments?.params?.[0] ?? expectedType(value);
+  return isAstNode(type) && !claimsNothing(type, true) && !isOnlyParsed(value, context);
 }
 
 /** True when an Astro Action handler reads its first parameter, the request input. */
@@ -150,7 +199,7 @@ export const requireServerInputValidation: RuleModule = {
     type: "problem",
     docs: {
       description:
-        'Require input validation on server functions that clients can call: `.validator(...)` on TanStack Start `createServerFn` handlers that read `data`, `input` on Astro Actions whose handler reads its input, `unknown` or `FormData` parameters on `"use server"` functions (Next.js Server Actions), and a validation interceptor on Connect servers. Also flags the removed pre-1.0 `.inputValidator(...)`.',
+        'Require input validation on server functions that clients can call: `.validator(...)` on TanStack Start `createServerFn` handlers that read `data`, `input` on Astro Actions whose handler reads its input, `unknown` or `FormData` parameters on `"use server"` functions (Next.js Server Actions), a validation interceptor on Connect servers, and a schema on a request body before it gets a type (`c.req.json<T>()`). Also flags the removed pre-1.0 `.inputValidator(...)`.',
     },
     messages: {
       missingValidator:
@@ -163,6 +212,8 @@ export const requireServerInputValidation: RuleModule = {
         'A `"use server"` function is a public POST endpoint: any client can send any value as this argument, whatever its type says. Type it `unknown` (or `FormData`) and parse it with the package\'s schema before use.',
       missingConnectValidation:
         "`{{method}}` hands request messages to the handlers unchecked: the `buf.validate` rules in your `.proto` files run only when protovalidate is called. Add `interceptors: [createValidateInterceptor()]` from `@connectrpc/validate`, so every request message, streams included, is checked before its handler.",
+      typedBody:
+        'A type on `json()` checks nothing: a client can send `{"ne": ""}` where the type says text, leave a field out, or add `isAdmin`. Read the body as `unknown` and parse it with the package\'s schema, or validate it on the route (Hono: `zValidator("json", schema)`).',
       staleInputValidator:
         "TanStack Start v1 stabilized `.validator(...)` (replacing `.inputValidator(...)`). Rename `.inputValidator(...)` to `.validator(...)`.",
     },
@@ -283,6 +334,10 @@ export const requireServerInputValidation: RuleModule = {
         const callee = unwrapExpression(node.callee);
         if (callee?.type !== "MemberExpression") return;
         const method = getMemberPropertyName(callee);
+        if (method === "json") {
+          if (isTypedBody(node, context)) context.report({ node, messageId: "typedBody" });
+          return;
+        }
         if (method !== "handler" && method !== "validator" && method !== "inputValidator") return;
 
         const hasValidator = serverFnChainValidates(callee.object, context);

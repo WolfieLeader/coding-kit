@@ -49,7 +49,7 @@ The kit's own 89 rules, by stack. Each page says why, with a bad and a good exam
 | [`no-weak-crypto`](no-weak-crypto.md) | Use SHA-256, AES-GCM and long keys where something is protected. | Always |
 | [`require-route-security-test`](require-route-security-test.md) | Every route file needs a security test beside it. | Opt-in (Security) |
 | [`require-secure-cookie-flags`](require-secure-cookie-flags.md) | Set `HttpOnly`, `Secure` and `SameSite` on every cookie the server sends. | Backend (prod) |
-| [`require-server-input-validation`](require-server-input-validation.md) | Check what a client sends to a server function before you use it. | Backend, TanStack Start, Next.js, Astro (prod) |
+| [`require-server-input-validation`](require-server-input-validation.md) | Check what a client sends to a server function or a route before you use it. | Backend, TanStack Start, Next.js, Astro (prod) |
 | [`safe-file-mode`](safe-file-mode.md) | Write file permissions in octal, and let nobody else write. | Always |
 | [`safe-redirect`](safe-redirect.md) | Redirect only to a path you wrote, or to a target you checked against a list. | Prod only |
 | [`websocket-server-security`](websocket-server-security.md) | Check who opens a WebSocket, how much they send and whether they are still there. | Backend (prod) |
@@ -76,7 +76,7 @@ The kit's own 89 rules, by stack. Each page says why, with a bad and a good exam
 | [`hono-security-and-rpc`](hono-security-and-rpc.md) | Catches four Hono mistakes: open CORS, swallowed HTTP errors, echoed passwords and removed imports. | Backend (prod) |
 | [`require-openapi-routes`](require-openapi-routes.md) | Write Hono routes with `createRoute`, so each one is checked and documented. | Opt-in (Hono OpenAPI) |
 
-**Also for Hono:** [`no-sensitive-output`](no-sensitive-output.md), [`require-secure-cookie-flags`](require-secure-cookie-flags.md), [`safe-redirect`](safe-redirect.md), [`websocket-server-security`](websocket-server-security.md)
+**Also for Hono:** [`no-sensitive-output`](no-sensitive-output.md), [`require-secure-cookie-flags`](require-secure-cookie-flags.md), [`require-server-input-validation`](require-server-input-validation.md), [`safe-redirect`](safe-redirect.md), [`websocket-server-security`](websocket-server-security.md)
 
 ## Effect
 

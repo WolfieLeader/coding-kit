@@ -25,10 +25,10 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-sensitive-output` | ✅ quiet | 0.9 | 22 | 22 | 50% |  |
 | `react-effect-discipline` | ✅ quiet | 0.9 | 18 | 18 | 38% |  |
 | `bounded-decompress` | ✅ quiet | 0.9 | 10 | 10 | 0% |  |
+| `require-server-input-validation` | ✅ quiet | 0.8 | 18 | 18 | 50% |  |
 | `require-secure-cookie-flags` | ✅ quiet | 0.8 | 15 | 15 | 40% |  |
 | `no-shell-exec` | ✅ quiet | 0.8 | 9 | 9 | 0% |  |
 | `require-image-dimensions` | ✅ quiet | 0.7 | 12 | 12 | 33% |  |
-| `require-server-input-validation` | ✅ quiet | 0.7 | 10 | 10 | 20% |  |
 | `no-raw-html-sinks` | ✅ quiet | 0.7 | 8 | 8 | 0% |  |
 | `disable-needs-reason` | ✅ trusted | 0.6 | 290 | 40 | 97% | 5 |
 | `require-select-columns` | ✅ quiet | 0.6 | 36 | 36 | 80% | 9 |

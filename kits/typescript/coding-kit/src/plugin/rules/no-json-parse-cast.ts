@@ -1,5 +1,5 @@
 import {
-  getIdentifierName,
+  claimsNothing,
   getMemberPropertyName,
   isGlobalOrBareIdentifier,
   resolveConstExpr,
@@ -30,36 +30,6 @@ function parsedText(node: AstNode | null | undefined): AstNode | undefined {
 function comesFromOutside(text: AstNode, context: RuleContext): boolean {
   const source = context.sourceCode.getText(resolveConstExpr(text, context) ?? text);
   return !source.startsWith("JSON.stringify(") && (letsAnyTextIn(text, context) || OUTSIDE_READ.test(source));
-}
-
-/**
- * True when the type claims nothing that a check has yet to show: `unknown`, `{ version?: unknown }`,
- * `Record<string, unknown>` and `unknown[]`. The compiler makes the code check before it reads. An optional field and
- * `Partial<Settings>` admit that a field may be gone, which is enough for the program's own old file (`isSent` false).
- */
-function claimsNothing(type: AstNode | null | undefined, isSent: boolean): boolean {
-  switch (type?.type) {
-    case "TSNullKeyword":
-    case "TSUndefinedKeyword":
-    case "TSUnknownKeyword":
-      return true;
-    case "TSArrayType":
-      return claimsNothing(type.elementType, isSent);
-    case "TSUnionType":
-      return (type.types ?? []).every((part) => claimsNothing(part, isSent));
-    case "TSTypeLiteral":
-      return (type.members ?? []).every(
-        (member) =>
-          (member.optional === true && !isSent) || claimsNothing(member.typeAnnotation?.typeAnnotation, isSent),
-      );
-    case "TSTypeReference": {
-      const name = getIdentifierName(type.typeName);
-      const args = type.typeArguments?.params ?? [];
-      return (name === "Partial" && !isSent) || (name === "Record" && claimsNothing(args[1], isSent));
-    }
-    default:
-      return false;
-  }
 }
 
 export const noJsonParseCast: RuleModule = {
