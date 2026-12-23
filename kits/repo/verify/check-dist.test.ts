@@ -25,6 +25,14 @@ describe("check-dist production bundle leak guard", () => {
     expect(findForbiddenMarkers(dir, ["__authoring", "DEV_BYPASS"])).toStrictEqual([]);
   });
 
+  it("finds a marker that a minifier keeps, in a string", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "check-dist-min-"));
+    dirs.push(dir);
+    writeFileSync(path.join(dir, "app.js"), 'function e(e,t){e.get("key")==="DEV_ADMIN_BYPASS:letmein"&&t("admin")}', "utf8");
+
+    expect(findForbiddenMarkers(dir)).toStrictEqual([{ file: "app.js", marker: "DEV_ADMIN_BYPASS" }]);
+  });
+
   it("reports every leaked marker with its dist-relative path", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "check-dist-leak-"));
     dirs.push(dir);

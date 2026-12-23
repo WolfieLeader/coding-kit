@@ -13,7 +13,8 @@ import { LOCKED_DISABLE_RULES } from "./verify.ts";
  * It stops two of them: a strict compiler option turned off with no reason, and a lint baseline that
  * grows. The rest is often honest work, so it is listed for the reviewer and stops nothing: a deleted
  * test, fewer assertions, a new skip, and a change to a file that decides what passes. On 1,155
- * commits of three public repositories it stopped 1, rightly, and listed something for 1 in 11.
+ * commits of three public repositories it stopped 1, rightly, and listed something for 1 in 11, before
+ * the list of deciding files grew.
  */
 export type DiffAudit = {
   readonly stops: readonly string[];
@@ -28,14 +29,18 @@ const DECIDES_RE = new RegExp(
   [
     String.raw`^\.github/(?:workflows|actions|scripts)/`,
     String.raw`^\.(?:githooks|husky)/`,
-    String.raw`^scripts/(?:verify|check-[^/]+)\.[cm]?[tj]s$`,
-    String.raw`(?:^|/)\.claude/settings\.json$`,
+    String.raw`^scripts/(?:verify|suite-lock|check-[^/]+)\.(?:[cm]?[tj]s|sh)$`,
+    String.raw`(?:^|/)\.claude/(?:settings\.json$|hooks/)`,
+    String.raw`(?:^|/)\.mcp\.json$`,
+    String.raw`(?:^|/)(?:AGENTS|CLAUDE|REVIEW)\.md$`,
     String.raw`(?:^|/)CODEOWNERS$`,
     String.raw`(?:^|/)\.gitattributes$`,
     String.raw`(?:^|/)(?:oxlint|eslint|vitest|playwright|stylelint|knip)(?:\.config)?\.[cm]?[tj]sx?$`,
     String.raw`(?:^|/)(?:\.oxlintrc|biome|knip|\.htmlvalidate)\.jsonc?$`,
     String.raw`(?:^|/)tsconfig(?:\.[^/]+)?\.json$`,
-    String.raw`(?:^|/)\.golangci\.ya?ml$`,
+    String.raw`(?:^|/)(?:\.golangci|\.?hadolint|\.?kube-linter|sqlc)\.ya?ml$`,
+    String.raw`(?:^|/)\.tflint\.hcl$`,
+    String.raw`(?:^|/)kubernetes_test\.go$`,
     String.raw`(?:^|/)\.betterleaks(?:\.toml|ignore)$`,
     String.raw`(?:^|/)oxlint-suppressions\.json$`,
   ].join("|"),
@@ -60,7 +65,8 @@ const STRICT_OPTION = [
 const OPTION_RE = new RegExp(String.raw`"(${STRICT_OPTION})"\s*:\s*(true|false)\b`, "g");
 /** A string, which may hold "//", or a comment. */
 const COMMENT_RE = /"(?:[^"\\\n]|\\.)*"|\/\/.*|\/\*[\s\S]*?\*\//g;
-const TSCONFIG_RE = /(?:^|\/)tsconfig[^/]*\.json$/;
+/** Also what a shared package of them holds, such as `packages/typescript-config/base.json`. */
+const TSCONFIG_RE = /(?:^|\/)(?:tsconfig[^/]*|(?:tsconfig|typescript-config)\/[^/]+)\.json$/;
 
 /** Each strict option that a tsconfig sets, and the comment on the line of its value. */
 function strictOptions(text: string): Map<string, { readonly isOn: boolean; readonly reason: string | undefined }> {
@@ -144,7 +150,9 @@ export function auditDiff(diff: string): readonly string[] {
   const files = parseDiff(diff);
 
   const tests = files.filter(({ file }) => TEST_FILE_RE.test(file));
-  const deleted = tests.filter((one) => one.isDeleted).map(({ file }) => file);
+  const deleted = files
+    .filter(({ from, file, isDeleted }) => TEST_FILE_RE.test(from) && (isDeleted || !TEST_FILE_RE.test(file)))
+    .map(({ from }) => from);
   if (deleted.length > 0) looks.push(`test files deleted: ${list(deleted)}`);
 
   const changes = tests.map(({ file, added, removed }) => ({ file, change: assertions(added) - assertions(removed) }));
@@ -163,7 +171,9 @@ export function auditDiff(diff: string): readonly string[] {
   );
   if (skips.length > 0) looks.push(`tests that may not run: ${list(skips)}`);
 
-  const decides = files.map(({ file }) => file).filter((file) => DECIDES_RE.test(file));
+  const decides = files
+    .filter(({ from, file }) => DECIDES_RE.test(from) || DECIDES_RE.test(file))
+    .map(({ from, file }) => (from === file ? file : `${from} (now ${file})`));
   if (decides.length > 0) looks.push(`files that decide what passes: ${list(decides)}`);
 
   return looks;
@@ -205,16 +215,20 @@ function git(args: readonly string[]): string | undefined {
 function main(): void {
   const ref = process.argv[2] ?? process.env["VERIFY_BASE"] ?? "origin/main";
   const base = git(["merge-base", ref, "HEAD"])?.trim();
-  const diff =
-    base === undefined
-      ? undefined
-      : git(["-c", "diff.noprefix=false", "diff", "--no-ext-diff", "--text", "--unified=0", "--find-renames", base]);
+  // The flags undo the git settings that would change how the diff reads.
+  const plain = ["--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short"];
+  const diff = base === undefined ? undefined : git(["diff", ...plain, "--text", "--unified=0", "--find-renames", base]);
   if (base === undefined || diff === undefined) {
     console.error(`diff integrity: no commit in common with ${ref}: fetch it, or pass another base`);
     process.exit(2);
   }
+  const files = parseDiff(diff);
+  if (diff !== "" && files.length === 0) {
+    console.error("diff integrity: can't read what git diff printed: look for a diff setting in git config --list");
+    process.exit(2);
+  }
 
-  const strict = parseDiff(diff)
+  const strict = files
     .filter(({ file, isDeleted }) => TSCONFIG_RE.test(file) && !isDeleted && existsSync(file))
     .map(({ from, file }) => auditStrict(file, git(["show", `${base}:${from}`]) ?? "", readFileSync(file, "utf8")));
   const stops = strict.flatMap((one) => one.stops);

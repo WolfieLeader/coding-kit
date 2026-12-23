@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const hooks = resolve(import.meta.dirname);
 const dirs: string[] = [];
+/** Built here, so that the hook does not refuse this file. */
+const ALICE = `/${["Users", "alice", "src"].join("/")}`;
 
 afterEach(() => {
   for (const dir of dirs.splice(0)) {
@@ -104,7 +106,7 @@ describe("pre-push", () => {
   it("reads a remote it never fetched as empty, and says how to fix that", () => {
     const { dir } = repo("fix: a");
     git(dir, "commit", "-q", "-n", "--allow-empty", "-m", "old history without a type");
-    writeFileSync(join(dir, "notes.txt"), `see /${["Users", "alice", "src"].join("/")}\n`);
+    writeFileSync(join(dir, "notes.txt"), `see ${ALICE}\n`);
     git(dir, "add", "notes.txt");
     git(dir, "commit", "-q", "-n", "-m", "docs: add notes");
     git(dir, "remote", "add", "upstream", "git@example.com:upstream.git");
@@ -127,6 +129,49 @@ describe("pre-push", () => {
     git(dir, "commit", "-q", "-n", "-m", "docs: add notes");
     const env = { ...process.env, LC_ALL: "en_US.UTF-8" };
     expect(prePush(dir, git(dir, "rev-parse", "HEAD"), undefined, env).stderr).toContain("matched a private term");
+  });
+
+  it("reads a diff that git colors", () => {
+    const { dir } = repo("fix: a");
+    git(dir, "config", "color.ui", "always");
+    writeFileSync(join(dir, "notes.txt"), `see ${ALICE}\n`);
+    git(dir, "add", "notes.txt");
+    git(dir, "commit", "-q", "-n", "-m", "docs: add notes");
+    expect(prePush(dir, git(dir, "rev-parse", "HEAD")).stderr).toContain("workstation path");
+  });
+
+  it.each([
+    ["not what it merged", "", "Can't find package.json"],
+    ["what it wrote itself", `and ${ALICE}/b\n`, "workstation path"],
+  ])("reads of a merge commit %s", (_, wrote, says) => {
+    const { dir } = repo("fix: a");
+    writeFileSync(join(dir, ".git", "info", "private-terms"), "alice\n");
+    const commit = (text: string): void => {
+      writeFileSync(join(dir, "notes.txt"), text);
+      git(dir, "add", "notes.txt");
+      git(dir, "commit", "-q", "-n", "-m", "docs: write notes");
+    };
+    commit("one\n");
+    git(dir, "checkout", "-q", "-b", "theirs");
+    commit(`see ${ALICE}\n`);
+    git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
+    git(dir, "checkout", "-q", "feature");
+    commit("two\n");
+    spawnSync("git", ["merge", "-q", "theirs"], { cwd: dir });
+    commit(`see ${ALICE}\n${wrote}two\n`);
+    expect(prePush(dir, git(dir, "rev-parse", "HEAD")).stderr).toContain(says);
+  });
+
+  it("reads a commit whose change a merge threw away", () => {
+    const { dir } = repo("fix: a");
+    git(dir, "checkout", "-q", "-b", "dropped");
+    writeFileSync(join(dir, "notes.txt"), `see ${ALICE}\n`);
+    git(dir, "add", "notes.txt");
+    git(dir, "commit", "-q", "-n", "-m", "docs: add notes");
+    git(dir, "checkout", "-q", "feature");
+    git(dir, "commit", "-q", "-n", "--allow-empty", "-m", "fix: b");
+    git(dir, "merge", "-q", "-s", "ours", "-m", "Merge branch 'dropped'", "dropped");
+    expect(prePush(dir, git(dir, "rev-parse", "HEAD")).stderr).toContain("workstation path");
   });
 
   it("refuses to push past a list of private terms it can't read", () => {
@@ -173,6 +218,7 @@ describe("commit-msg", () => {
 
   it.each([
     "fix(hooks): a\n\nCo-authored-by: Jane Abbott <jane@example.com>",
+    "docs: say how the client is made\n\nIt is generated with [protoc](https://protobuf.dev), and assisted by hand.",
     "Merge branch 'main' into feature",
     "Merge remote-tracking branch 'origin/main' into feature",
     'Revert "fix(hooks): a"\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567.',
@@ -182,6 +228,9 @@ describe("commit-msg", () => {
 
   it.each([
     "fix: a\n\nCo-authored-by: renovate[bot] <bot@example.com>",
+    "fix: a\n\nGenerated with [Claude Code](https://example.com)",
+    "fix: a\n\nAssisted-by: Claude",
+    "fix: a\n\nGenerated-by: Codex",
     "Merge",
     'Revert "wip',
     "update stuff",

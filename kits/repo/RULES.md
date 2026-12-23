@@ -157,13 +157,13 @@ export const rightToLeft = "\u202E";
 
 ## bundle-leak
 
-What is in the bundle, everyone can read. [`check-dist.ts`](verify/check-dist.ts) looks for the words that you list as never to be shipped.
+What is in the bundle, everyone can read. [`check-dist.ts`](verify/check-dist.ts) looks for the words that you list as never to be shipped. A minifier renames variables and keeps strings, so put the word in a string: `const bypass = "DEV_ADMIN_BYPASS:letmein"`.
 
 ❌ The way around the login is in the browser:
 
 ```js
 // dist/app.js
-if (params.get("key") === DEV_ADMIN_BYPASS) logIn("admin");
+if (e.get("key") === "DEV_ADMIN_BYPASS:letmein") t("admin");
 ```
 
 ✅ It stays on the server:
