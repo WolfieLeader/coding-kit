@@ -34,7 +34,7 @@ cfg, err := yaml.Parse[Config](v, data) // github.com/WolfieLeader/coding-kit/ki
 | JSON | `validate.Decode[T](v, w, r)`, `validate.Parse[T](v, data)` | `encoding/json/v2` | The reference the other rows follow. |
 | XML | `validate.ParseXML[T](v, data)` | `encoding/xml` | The root element is the `T`, and attributes and child elements are its members. A list member is its element repeated: `<tags>a</tags><tags>b</tags>`, and a lone `<tags/>` is the empty list. Text fills a number or a bool field when it spells one. A DOCTYPE is `malformed`. |
 | YAML | `yaml.Parse[T](v, data)` | `go.yaml.in/yaml/v4`, YAML 1.2 | `no` is a string, not `false`. A date or a `!!binary` value stays the text written: a string field keeps `2026-12-21`, not a midnight time. One document only; an alias bomb is `malformed`. |
-| TOML | `toml.Parse[T](v, data)` | `github.com/pelletier/go-toml/v2` | A local date or time stays the text written; an offset date-time becomes RFC 3339 text. |
+| TOML | `toml.Parse[T](v, data)` | `github.com/pelletier/go-toml/v2` | A local date or time stays the text written; an offset date-time becomes RFC 3339 text. More than about 60,000 keys is `malformed`: the library compares each key with those before it. The tables of one `[[item]]` list don't add up. |
 | TOON | `toon.Parse[T](v, data)` | `github.com/toon-format/toon-go`, strict mode | A row count that does not match its rows is `malformed`. A whole number past 2^53 may have been rounded, so it fills only a float field. |
 | Any other | `validate.ParseValue[T](v, doc)` | your decoder, into an `any` | Hand integers over as `int64`: a `float64` or `float32` fills only a float field. |
 

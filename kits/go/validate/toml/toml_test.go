@@ -3,6 +3,7 @@ package toml_test
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,51 @@ func TestParse(t *testing.T) {
 			}
 			if got.Name != "" || got.Servers != nil {
 				t.Errorf("a failed Parse returned %+v, want the zero value", got)
+			}
+		})
+	}
+}
+
+// TestManyKeys refuses a document that go-toml would compare for seconds, and none that people write.
+func TestManyKeys(t *testing.T) {
+	t.Parallel()
+
+	lines := func(n int, line string) string {
+		var b strings.Builder
+		for i := range n {
+			b.WriteString(strings.ReplaceAll(line, "#", strconv.Itoa(i)))
+		}
+
+		return b.String()
+	}
+	for _, tt := range []struct {
+		name string
+		doc  string
+		ok   bool
+	}{
+		{"keys", lines(10_000, "key# = 1\n"), true},
+		{"tables", lines(10_000, "[server.s#]\na = 1\nb = 2\nc = 3\n"), true},
+		{"rows", lines(35_000, "[[rows]]\na = 1\nb = 2\nc = 3\n"), true},
+		{"rows in rows", lines(10_000, "[[rows]]\na = 1\n[[rows.sub]]\nb = 2\n[[rows.sub]]\nc = 3\n"), true},
+		{"rows on one line", "rows = [" + lines(35_000, "{a = 1, b = 2, c = 3},") + "]", true},
+		{"numbers", "n = [" + lines(150_000, "#,") + "]", true},
+		{"too many keys", lines(80_000, "k# = 1\n"), false},
+		{"too many tables", lines(80_000, "[t#]\n"), false},
+		{"too many keys on one line", "t = {" + strings.TrimSuffix(lines(80_000, "k# = 1,"), ",") + "}", false},
+		{"keys after a long one", strings.Repeat("a.", 200_000) + "a = 1\n" + lines(50_000, "k# = 1\n"), false},
+		{"keys after many lists", "a = [" + strings.Repeat("[],", 150_000) + "]\n" + lines(50_000, "k# = 1\n"), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if len(tt.doc) > validate.MaxBody {
+				t.Fatalf("%d bytes is past MaxBody", len(tt.doc))
+			}
+			start := time.Now()
+			_, err := toml.Parse[map[string]any](validator.New(), []byte(tt.doc))
+			took := time.Since(start)
+			if (err == nil) != tt.ok || took > 5*time.Second {
+				t.Errorf("%d KB in %v: %.80v", len(tt.doc)>>10, took, err)
 			}
 		})
 	}
