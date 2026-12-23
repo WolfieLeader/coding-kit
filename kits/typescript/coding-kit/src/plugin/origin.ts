@@ -107,7 +107,6 @@ const PLAIN_METHODS = new Set([
   "toExponential",
   "toFixed",
   "toISOString",
-  "valueOf",
 ]);
 /** Text or a list that is made of what goes in. */
 const PASSING_METHODS = new Set([
@@ -139,6 +138,7 @@ const PASSING_METHODS = new Set([
   "trim",
   "trimEnd",
   "trimStart",
+  "valueOf",
   "values",
 ]);
 const MAPS = new Set(["flatMap", "map"]);
@@ -325,22 +325,26 @@ const ownSides = new WeakMap<AstNode, boolean>();
 /** Sides that were not our own while another comparison was still being read, which can change its answer. */
 const unsureSides = new Set<AstNode>();
 
+/** Whether `side`, which `check` holds a value against, is our own, so not `isSent`. */
+function isOwn(side: AstNode, check: AstNode, isSent: () => boolean): boolean {
+  const known = ownSides.get(side);
+  if (known !== undefined || unsureSides.has(side)) return known ?? false;
+  comparing.add(check);
+  const isOurs = !isSent();
+  comparing.delete(check);
+  if (isOurs || comparing.size === 0) ownSides.set(side, isOurs);
+  else unsureSides.add(side);
+  if (comparing.size === 0) unsureSides.clear();
+  return isOurs;
+}
+
 /** `url.origin === SITE`, where the other side is no text that anyone can send. */
 function isEqualToOwn(comparison: AstNode, text: string, context: RuleContext): boolean {
   const { left, right } = comparison;
   if (left == null || right == null || comparing.has(comparison)) return false;
   const [leftText, rightText] = [left, right].map((side) => context.sourceCode.getText(side));
   const other = leftText === text ? right : rightText === text ? left : undefined;
-  if (other === undefined || unsureSides.has(other)) return false;
-  const known = ownSides.get(other);
-  if (known !== undefined) return known;
-  comparing.add(comparison);
-  const isOwn = !letsAnyTextIn(other, context);
-  comparing.delete(comparison);
-  if (isOwn || comparing.size === 0) ownSides.set(other, isOwn);
-  else unsureSides.add(other);
-  if (comparing.size === 0) unsureSides.clear();
-  return isOwn;
+  return other !== undefined && isOwn(other, comparison, () => letsAnyTextIn(other, context));
 }
 
 /** Whether `test` being true, or with `negated` being false, means that one of its parts `holds`. */
@@ -372,10 +376,11 @@ function allows(test: AstNode | null | undefined, text: string, context: RuleCon
       if (node.type !== "CallExpression" || negated) return false;
       const callee = unwrapExpression(node.callee);
       const method = getMemberPropertyName(callee);
-      const says =
-        (method !== undefined && ALLOWING_METHODS.has(method)) ||
-        ALLOWS.test(method ?? getIdentifierName(callee) ?? "");
-      return says && (node.arguments ?? []).some((argument) => context.sourceCode.getText(argument) === text);
+      if (!(node.arguments ?? []).some((argument) => context.sourceCode.getText(argument) === text)) return false;
+      const list = method !== undefined && ALLOWING_METHODS.has(method) ? callee?.object : undefined;
+      if (list == null) return ALLOWS.test(method ?? getIdentifierName(callee) ?? "");
+      // A list that the caller sends allows what the caller likes.
+      return !comparing.has(node) && isOwn(list, node, () => originOf(list, context) === "request");
     },
     isNegated,
   );
@@ -579,8 +584,11 @@ interface Frame {
   readonly open: Set<ScopeVariable>;
 }
 
-/** Says where a value comes from. A value made of several parts is as bad as its worst one. */
-export function originOf(node: AstNode | null | undefined, context: RuleContext): Origin {
+/**
+ * Says where a value comes from. A value made of several parts is as bad as its worst one. With `isWritten`, `fixed` is
+ * only what the code wrote or a number: a check by its name, and an escape for another syntax, count for nothing.
+ */
+export function originOf(node: AstNode | null | undefined, context: RuleContext, isWritten = false): Origin {
   let frame: Frame = { known: new Map(), open: new Set() };
   /** The functions that were read, each with the paths of its result. */
   const entered = new Map<AstNode, Set<string>>();
@@ -677,7 +685,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
     if (named === undefined || fn === undefined) return "unknown";
     if (FUNCTION_TYPES.has(fn.type) && fn === named) return ofReturns(fn, path);
     const name = getIdentifierName(fn) ?? "";
-    if (PLAIN_FUNCTIONS.has(name) || ESCAPES.test(name)) return "fixed";
+    if (PLAIN_FUNCTIONS.has(name) || (!isWritten && ESCAPES.test(name))) return "fixed";
     const { node: defined, name: definedAs } = findVariable(fn, context)?.defs?.[0] ?? {};
     const isNamed = definedAs !== undefined && definedAs === defined?.id;
     const body = FUNCTION_TYPES.has(fn.type) ? fn : isNamed ? functionIn(defined) : undefined;
@@ -932,7 +940,9 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
     if (MAPS.has(method)) {
       return getIdentifierName(first) === "String" ? of(callee.object, path) : ofResult(first, path.slice(1));
     }
-    if (REPLACES.has(method)) return isEscapingReplace(call) ? "fixed" : worst([of(callee.object), of(second)]);
+    if (REPLACES.has(method)) {
+      return !isWritten && isEscapingReplace(call) ? "fixed" : worst([of(callee.object), of(second)]);
+    }
     const inValue = method === "get" ? ["", "1", ...path] : ITEM_METHODS.has(method) ? ["", ...path] : [];
     const at = LIST_METHODS.has(method) ? [...withoutPositions(path.slice(0, 1)), ...path.slice(1)] : inValue;
     return worst([of(callee.object, at), PASSING_METHODS.has(method) ? ofEach(parts) : "unknown"]);
@@ -947,7 +957,8 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
     const owner = getIdentifierName(object) ?? "";
     if (method === "valid") return ofSent([validatorSchema(call)], path);
     if (owner === "HttpServerRequest" && method.startsWith("schema")) return ofSent([first], path);
-    if (PLAIN_METHODS.has(method) || PLAIN_OBJECTS.has(owner) || ESCAPES.test(method)) return "fixed";
+    if (PLAIN_METHODS.has(method) || PLAIN_OBJECTS.has(owner)) return "fixed";
+    if (!isWritten && ESCAPES.test(method)) return "fixed";
     if (owner === "Object" && OBJECT_LISTS.has(method)) return ofEach(valuesIn(call));
     if (PASSING_OBJECTS.has(owner) || (owner === "Object" && OBJECT_COPIES.has(method))) {
       return ofEach(valuesIn(call), path);
@@ -991,9 +1002,11 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
 
   const ofIdentifier = (target: AstNode, path: Path): Origin => {
     const name = getIdentifierName(target) ?? "";
-    if (name === "undefined" || isChecked(target, context) || isChecked(target, context, path)) return "fixed";
+    if (name === "undefined") return "fixed";
+    if (!isWritten && (isChecked(target, context) || isChecked(target, context, path))) return "fixed";
     const variable = findVariable(target, context);
-    const isConstant = CONSTANT.test(name);
+    // `const DIR = process.env.DIR` shows that nobody wrote it down.
+    const isConstant = CONSTANT.test(name) && !(isWritten && variable?.defs?.[0]?.node?.type === "VariableDeclarator");
     // Nothing in the file declares it. That's `process`, or a snippet whose name nothing narrows.
     if (variable === undefined) return isConstant ? "fixed" : name in globalThis ? "unknown" : "text";
     const isParameter = FUNCTION_TYPES.has(variable.defs?.[0]?.node?.type ?? "");
@@ -1036,7 +1049,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
   };
 
   const ofMember = (target: AstNode, path: Path): Origin => {
-    if (isChecked(target, context)) return "fixed";
+    if (!isWritten && isChecked(target, context)) return "fixed";
     const name = getMemberPropertyName(target) ?? "";
     // The `size` of a set, and not the one in `?size=20`.
     const isCount = name === "size" && resolveConstExpr(target.object, context)?.type === "NewExpression";

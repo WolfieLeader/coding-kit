@@ -30,4 +30,4 @@ await db.update(users).set({ role: "member" }).where(eq(users.id, id));
 
 ## Details
 
-Require `.where(...)` on Drizzle `update` and `delete` chains, with a condition that cannot be `undefined`: an optional parameter, or a variable that only one branch fills, can be.
+Require `.where(...)` on Drizzle `update` and `delete` chains, with a condition that cannot be `undefined`: an optional parameter, or a variable that only one branch fills, can be. One that every branch fills, or that `assert(where)` checked, passes.

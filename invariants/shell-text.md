@@ -37,6 +37,44 @@ pub fn list(dir: str) -> std.sys.Command {
 }
 ```
 
+## Bad: a check or an escape that isn't about a shell
+
+```ts
+import { exec } from "node:child_process";
+
+import { isRelativePath } from "./paths.ts";
+
+export function list(dir: string) {
+  if (!isRelativePath(dir)) throw new Error("dir");
+  return exec(`ls ${dir}`); // bad
+}
+```
+
+```go
+package files
+
+import (
+	"context"
+	"os/exec"
+	"regexp"
+)
+
+func list(ctx context.Context, dir string) ([]byte, error) {
+	return exec.CommandContext(ctx, "sh", "-c", "ls "+regexp.QuoteMeta(dir)).Output() // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn list(dir: str) -> std.sys.Command {
+    let cmd = std.sys.command("sh")
+    if dir.starts_with("/") { return cmd }
+    cmd.args = ["-c", "ls $dir"] // bad
+    cmd
+}
+```
+
 ## Good: no shell, and the value after `--`
 
 ```ts

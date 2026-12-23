@@ -129,8 +129,14 @@ export function createLogger(options: LoggerOptions = {}): Logger {
     const own = { timestamp: now().toISOString(), level, message };
     // First so that they lead the line, and last so that no field replaces them.
     // Apart, so that a value in both the bindings and the fields is written twice, and not as circular.
-    const merged = { ...own, ...redactFields(baseBindings), ...redactFields(fields ?? {}), ...own };
-    write(JSON.stringify(merged), level);
+    let line: string;
+    try {
+      line = JSON.stringify({ ...own, ...redactFields(baseBindings), ...redactFields(fields ?? {}), ...own });
+    } catch {
+      // A getter in the fields threw. The message still goes out.
+      line = JSON.stringify({ ...own, fields: "[Unreadable]" });
+    }
+    write(line, level);
   };
 
   return {

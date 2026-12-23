@@ -1335,3 +1335,50 @@ tester.run("no-real-time-wait-in-tests (a mark on the real clock)", getRule("no-
     "await new Promise((resolve) => setTimeout(resolve, 5000 - (Date.now() % 1)));",
   ].map((code) => ({ code, errors: [{ messageId: "realTimeWait" }] })),
 });
+
+tester.run("drizzle-write-needs-where (a condition that every branch sets)", getRule("drizzle-write-needs-where"), {
+  valid: [
+    "if (f.id) { where = eq(users.id, f.id); } else { where = eq(users.id, me); }",
+    "if (f.id) where = eq(users.id, f.id); else return;",
+    'switch (f.by) { case "id": where = eq(users.id, f.id); break; case "me": case "self": where = eq(users.id, me); break; default: throw new Error("by"); }',
+    "where ??= eq(users.id, me);",
+    "where = eq(users.id, me); if (f.team) where = and(where, eq(users.team, f.team));",
+    "if (f.id) where = eq(users.id, f.id); assert(where);",
+    "if (f.id) where = eq(users.id, f.id); invariant(where !== undefined);",
+    "try { where = build(f); } catch { return; }",
+  ].map(
+    (code) => `async function stop(db, f) { let where: SQL | undefined; ${code} await db.delete(users).where(where); }`,
+  ),
+  invalid: [
+    "if (f.id) { where = eq(users.id, f.id); } else if (f.me) { where = eq(users.id, me); }",
+    'switch (f.by) { case "id": where = eq(users.id, f.id); break; case "me": where = eq(users.id, me); break; }',
+    'switch (f.by) { case "id": where = eq(users.id, f.id); break; default: log(f); }',
+    'switch (f.by) { case "id": where = eq(users.id, f.id); break; default: }',
+    "where = undefined;",
+    "where = eq(users.id, me); if (f.all) where = undefined;",
+    "where = f.id && eq(users.id, f.id);",
+    "try { where = build(f); } catch { log(f); }",
+    "const set = () => { where = eq(users.id, me); };",
+    "assert(f);",
+  ].map((code) => ({
+    code: `async function stop(db, f) { let where: SQL | undefined; ${code} await db.delete(users).where(where); }`,
+    errors: [{ messageId: "deleteMissingWhere" }],
+  })),
+});
+
+tester.run("effect-pipe (the fix keeps the order of the parts)", getRule("effect-pipe"), {
+  valid: [],
+  invalid: [
+    [
+      'import { pipe } from "effect"; const n = pipe(x + y) * 2;',
+      'import { pipe } from "effect"; const n = (x + y) * 2;',
+      "trivialPipe",
+    ],
+    [
+      'import { pipe } from "effect"; const n = pipe((n) => n + 1)(3);',
+      'import { pipe } from "effect"; const n = ((n) => n + 1)(3);',
+      "trivialPipe",
+    ],
+    ["const n = (a ?? b).pipe();", "const n = (a ?? b);", "trivialMethodPipe"],
+  ].map(([code = "", output = "", messageId = ""]) => ({ code, output, errors: [{ messageId }] })),
+});

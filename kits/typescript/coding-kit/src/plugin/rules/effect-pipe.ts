@@ -106,6 +106,12 @@ const SINGLE_ARG_PIPEABLE: Readonly<Record<string, ReadonlySet<string>>> = {
 
 const BARE_SUBJECT_TYPES = new Set(["Identifier", "CallExpression", "MemberExpression", "ThisExpression"]);
 
+/** The text of a value for any place: `(a + b)`, so that what stands around it doesn't split it. */
+function asOperand(node: AstNode, context: RuleContext): string {
+  const text = context.sourceCode.getText(node);
+  return BARE_SUBJECT_TYPES.has(node.type) ? text : `(${text})`;
+}
+
 interface PipeStep {
   readonly call: AstNode;
   readonly callee: AstNode;
@@ -169,9 +175,7 @@ function buildPipedReplacement(context: RuleContext, steps: readonly string[], s
     const earlier = (existing.arguments ?? []).map((a) => context.sourceCode.getText(a));
     return `${head}(${[...earlier, ...steps].join(", ")})`;
   }
-  const text = context.sourceCode.getText(subject);
-  const value = BARE_SUBJECT_TYPES.has(subject.type) ? text : `(${text})`;
-  return `${value}.pipe(${steps.join(", ")})`;
+  return `${asOperand(subject, context)}.pipe(${steps.join(", ")})`;
 }
 
 function hasCommentsOutsideSubject(context: RuleContext, outer: AstNode, subject: AstNode): boolean {
@@ -288,7 +292,7 @@ export const effectPipe: RuleModule = {
               messageId: "trivialPipe",
               ...(first !== undefined
                 ? {
-                    fix: (fixer) => fixer.replaceText(node, context.sourceCode.getText(first)),
+                    fix: (fixer) => fixer.replaceText(node, asOperand(first, context)),
                   }
                 : {}),
             });
@@ -304,7 +308,7 @@ export const effectPipe: RuleModule = {
               messageId: "trivialMethodPipe",
               ...(receiver !== undefined && receiver !== null
                 ? {
-                    fix: (fixer) => fixer.replaceText(node, context.sourceCode.getText(receiver)),
+                    fix: (fixer) => fixer.replaceText(node, asOperand(receiver, context)),
                   }
                 : {}),
             });

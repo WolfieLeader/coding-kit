@@ -1,4 +1,6 @@
+import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { join } from "node:path";
 import process from "node:process";
 
 import { describe, expect, it, vi } from "vitest";
@@ -87,6 +89,36 @@ describe("ProcessScope", () => {
       } catch {
         // Gone, as it should be.
       }
+    }
+  });
+
+  it.each([
+    ["ends the process when it is alone", "", null, "SIGTERM"],
+    [
+      "waits for lifecycle.ts to finish",
+      `const { createLifecycle } = await import("./lifecycle.ts");
+       const lifecycle = createLifecycle({ onComplete: () => process.exit(0) });
+       lifecycle.onShutdown("server", async () => { await new Promise((r) => setTimeout(r, 200)); console.log("drained"); });`,
+      0,
+      null,
+    ],
+  ])("on SIGTERM %s", async (_name, others, code, signal) => {
+    if (process.platform === "win32") return;
+    const script = (first: string, second: string): string =>
+      `${first}; ${second}; setInterval(() => {}, 1000); console.log("ready");`;
+    const scope = 'const { ProcessScope } = await import("./subprocess.ts"); new ProcessScope()';
+    for (const source of [script(scope, others), script(others, scope)]) {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", source], {
+        cwd: join(import.meta.dirname, ".."),
+        stdio: ["ignore", "pipe", "inherit"],
+      });
+      let output = "";
+      child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
+      await vi.waitFor(() => expect(output).toContain("ready"), 5_000);
+      child.kill("SIGTERM");
+
+      expect(await once(child, "exit")).toStrictEqual([code, signal]);
+      expect(output.includes("drained")).toBe(others !== "");
     }
   });
 });

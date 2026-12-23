@@ -148,11 +148,15 @@ function calledName(node: AstNode | null | undefined): string {
   return (node?.type === "CallExpression" ? nameOf(unwrapExpression(node.callee)) : undefined) ?? "";
 }
 
-/** `const iv = new Uint8Array(12); crypto.getRandomValues(iv);` */
-function isFilledLater(arg: AstNode | undefined, context: RuleContext): boolean {
+/** `const iv = new Uint8Array(12); crypto.getRandomValues(iv);`, around the use: a fill elsewhere runs once. */
+function isFilledLater(node: AstNode, arg: AstNode | undefined, context: RuleContext): boolean {
   const name = unwrapExpression(arg);
   const uses = name?.type === "Identifier" ? (findVariable(name, context)?.references ?? []) : [];
-  return uses.some(({ identifier: { parent } }) => FILLS.has(calledName(parent)));
+  return uses.some(({ identifier: { parent } }) => {
+    const fn = enclosingFunction(parent);
+    const isAround = fn === undefined ? enclosingFunction(node) === undefined : closest(node, (at) => at === fn) === fn;
+    return isAround && FILLS.has(calledName(parent));
+  });
 }
 
 /** Random bytes made once, when the file loads, for a function that runs for every message. */
@@ -165,9 +169,9 @@ function isMadeOnce(node: AstNode, arg: AstNode | undefined, context: RuleContex
   );
 }
 
-function isStaticZeroOrLiteralIv(arg: AstNode | undefined, context: RuleContext): boolean {
+function isStaticZeroOrLiteralIv(node: AstNode, arg: AstNode | undefined, context: RuleContext): boolean {
   const target = resolveConstExpr(arg, context);
-  if (target === undefined || isFilledLater(arg, context)) return false;
+  if (target === undefined || isFilledLater(node, arg, context)) return false;
   if (getStringValue(target) !== undefined) return true;
   if (target.type === "NewExpression" && getIdentifierName(unwrapExpression(target.callee)) === "Uint8Array") {
     const first = resolveConstExpr(target.arguments?.[0], context);
@@ -355,7 +359,7 @@ function inspectNodeCryptoCall(node: AstNode, cryptoFn: string, args: readonly A
       context.report({ node, messageId: "weakCipher", data: { algorithm: weak } });
       return;
     }
-    if (isStaticZeroOrLiteralIv(args[2], context) || isMadeOnce(node, args[2], context)) {
+    if (isStaticZeroOrLiteralIv(node, args[2], context) || isMadeOnce(node, args[2], context)) {
       context.report({ node: args[2] ?? node, messageId: "staticIv" });
     }
   }
@@ -379,7 +383,7 @@ function inspectSubtleCryptoCall(
     if (algoObj?.type === "ObjectExpression") {
       const ivProp = getObjectProperty(algoObj, "iv") ?? getObjectProperty(algoObj, "counter");
       const ivVal = isAstNode(ivProp?.value) ? ivProp.value : undefined;
-      if (isStaticZeroOrLiteralIv(ivVal, context) || isMadeOnce(node, ivVal, context)) {
+      if (isStaticZeroOrLiteralIv(node, ivVal, context) || isMadeOnce(node, ivVal, context)) {
         context.report({ node: ivVal ?? node, messageId: "staticIv" });
       }
     }

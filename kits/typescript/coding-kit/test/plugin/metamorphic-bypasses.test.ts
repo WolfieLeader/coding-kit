@@ -704,3 +704,63 @@ tsTester.run("drizzle-no-outer-db-in-tx (a helper that opens the transaction)", 
     "withRetries(async (tx) => { await tx.insert(users).values(row); await addAudit(db, row); });",
   ].map((code) => ({ code, errors: [{ messageId: "outerDbInTx" }] })),
 });
+
+const SHELL = 'import { execSync, spawnSync } from "node:child_process";';
+tsTester.run("no-shell-exec (what another syntax calls safe)", getRule("no-shell-exec"), {
+  valid: [
+    `${SHELL} export const kill = (id: string) => execSync(\`kill -9 \${Number(id)}\`);`,
+    `${SHELL} export const show = (isShort: boolean) => { const flag = isShort ? "--short" : ""; return execSync(\`git rev-parse \${flag} HEAD\`); };`,
+  ],
+  invalid: [
+    // Each of these leaves `;` and `$(` as they are.
+    "export const run = (file: string) => { if (!isRelativePath(file)) return; execSync(`git log -- ${file}`); };",
+    'export const run = (word: string) => execSync(`grep ${word.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} notes.txt`);',
+    "export const run = (word: string) => execSync(`grep ${escapeRegExp(word)} notes.txt`);",
+    "export const run = (name: string) => execSync(`dropdb ${db.quoteIdent(name)}`);",
+    "export const run = (name: string) => execSync(`git show ${name.valueOf()}`);",
+    "const DIR = process.env.DIR; export const run = () => execSync(`ls ${DIR}`);",
+    "const make = (name: string) => `git show ${escapeId(name)}`; export const run = (name: string) => execSync(make(name));",
+    'export const run = (job: string) => { if (jobs.has(job)) spawnSync("sh", ["-c", job]); };',
+    'export const run = (job: Job) => { if (jobs.has(job.name)) spawnSync("sh", ["-c", job.name]); };',
+  ].map((code) => ({
+    code: `${SHELL} ${code}`,
+    errors: [{ messageId: code.includes("spawnSync") ? "noDynamicShell" : "noExec" }],
+  })),
+});
+
+tsTester.run("bounded-decompress (a check of the type says nothing about the size)", getRule("bounded-decompress"), {
+  valid: [],
+  invalid: [
+    {
+      code: 'import { gunzipSync } from "node:zlib"; export const unpack = (body: Buffer) => { if (!isAllowedType(body)) return; return gunzipSync(body); };',
+      errors: [{ messageId: "unboundedDecompress" }],
+    },
+  ],
+});
+
+tsTester.run("no-weak-crypto (a nonce that is filled once)", getRule("no-weak-crypto"), {
+  valid: [
+    'import { createCipheriv } from "node:crypto"; export function seal(text) { const iv = new Uint8Array(12); crypto.getRandomValues(iv); return createCipheriv("aes-256-gcm", key, iv).update(text); }',
+    'import { createCipheriv } from "node:crypto"; export function seal(text) { const iv = new Uint8Array(12); crypto.getRandomValues(iv); return withKey((key) => createCipheriv("aes-256-gcm", key, iv).update(text)); }',
+    // The shared array gets new bytes for every message.
+    'import { createCipheriv } from "node:crypto"; const iv = new Uint8Array(12); export function seal(text) { crypto.getRandomValues(iv); return createCipheriv("aes-256-gcm", key, iv).update(text); }',
+  ],
+  invalid: [
+    'import { createCipheriv } from "node:crypto"; const iv = new Uint8Array(12); crypto.getRandomValues(iv); export function seal(text) { return createCipheriv("aes-256-gcm", key, iv).update(text); }',
+    'import { createCipheriv, randomFillSync } from "node:crypto"; const iv = Buffer.alloc(12); export function start() { randomFillSync(iv); } export function seal(text) { return createCipheriv("aes-256-gcm", key, iv).update(text); }',
+  ].map((code) => ({ code, errors: [{ messageId: "staticIv" }] })),
+});
+
+tsTester.run("no-raw-sql-sinks (an allow list that the caller sends)", getRule("no-raw-sql-sinks"), {
+  valid: [
+    'app.get("/", async (c) => { const sort = c.req.query("sort"); if (!COLUMNS.includes(sort)) return; await pool.query(`SELECT id FROM users ORDER BY ${sort}`); });',
+    // The list holds what it is asked about, so each of the two leads to the other.
+    "const seen = new Set<string>(); export const find = (sort: string) => { if (!seen.has(sort)) return; seen.add(sort); return pool.query(`SELECT id FROM users ORDER BY ${sort}`); };",
+    "export const find = (columns: string[], sort: string) => { if (!columns.includes(sort)) return; return pool.query(`SELECT id FROM users ORDER BY ${sort}`); };",
+  ],
+  invalid: [
+    'app.get("/", async (c) => { const fields = c.req.query("fields").split(","); const sort = c.req.query("sort"); if (!fields.includes(sort)) return; await pool.query(`SELECT id FROM users ORDER BY ${sort}`); });',
+    'app.get("/", async (c) => { const sort = c.req.query("sort"); if (!new Set(c.req.queries("f")).has(sort)) return; await pool.query(`SELECT id FROM users ORDER BY ${sort}`); });',
+    'app.get("/", async (c) => { const sort = c.req.query("sort").valueOf(); await pool.query(`SELECT id FROM users ORDER BY ${sort}`); });',
+  ].map((code) => ({ code, errors: [{ messageId: "interpolatedSql" }] })),
+});

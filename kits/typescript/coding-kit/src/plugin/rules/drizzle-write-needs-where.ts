@@ -1,5 +1,7 @@
 import {
+  asNodeList,
   findVariable,
+  FUNCTION_TYPES,
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
@@ -13,6 +15,7 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { leaves } from "../origin.ts";
 
 const DRIZZLE_RECEIVER_PATTERN = /^(?:db|tx|trx|conn|database|drizzle)$|(?:Db|Tx|Trx|Database|Drizzle)$/;
 
@@ -67,17 +70,60 @@ function walkFluentChainSteps(callNode: AstNode): ChainStep[] {
 const CONDITION_JOINERS = new Set(["and", "or"]);
 
 /** `where?: SQL` and `let where: SQL | undefined`: the code says itself that it may be missing. */
-function isDeclaredOptional(context: RuleContext, arg: AstNode | null | undefined): boolean {
-  const target = unwrapExpression(arg);
-  const name = target?.type === "Identifier" ? findVariable(target, context)?.defs?.[0]?.name : undefined;
+function isDeclaredOptional(context: RuleContext, target: AstNode): boolean {
+  const name = target.type === "Identifier" ? findVariable(target, context)?.defs?.[0]?.name : undefined;
   if (name?.optional === true) return true;
   const type = name?.typeAnnotation?.typeAnnotation;
   return type?.type === "TSUnionType" && (type.types ?? []).some((part) => part.type === "TSUndefinedKeyword");
 }
 
+/** `assert(where)` and `invariant(where !== undefined)`, which throw when it is missing. */
+const ASSERTS = /^(?:assert|invariant)/i;
+
+/** Whether every way through a statement gives the variable a value, or leaves the function. */
+function sets(name: string, statement: AstNode): boolean {
+  const setsOrLeaves = (part: AstNode | readonly AstNode[] | null | undefined): boolean =>
+    isAstNode(part) && (leaves(part) || sets(name, part));
+  if (statement.type === "BlockStatement") return getBlockStatements(statement).some(setsOrLeaves);
+  if (statement.type === "IfStatement") return setsOrLeaves(statement.consequent) && setsOrLeaves(statement.alternate);
+  if (statement.type === "TryStatement") {
+    return setsOrLeaves(statement.block) && (statement.handler == null || setsOrLeaves(statement.handler.body));
+  }
+  if (statement.type === "SwitchStatement") {
+    const cases = statement.cases ?? [];
+    // A `case` with nothing in it goes on in the next one.
+    const bodies = cases
+      .map(({ consequent }) => asNodeList(consequent))
+      .filter((body, i) => i === cases.length - 1 || body.length > 0);
+    return cases.some(({ test }) => test === null) && bodies.every((body) => body.some(setsOrLeaves));
+  }
+  const node = statement.type === "ExpressionStatement" ? unwrapExpression(statement.expression) : undefined;
+  if (node?.type === "CallExpression" && ASSERTS.test(getIdentifierName(unwrapExpression(node.callee)) ?? "")) {
+    return contains(node.arguments?.[0], (part) => getIdentifierName(part) === name);
+  }
+  return node?.type === "AssignmentExpression" && getIdentifierName(node.left) === name;
+}
+
+/** `if (a) { where = eq(…); } else { where = eq(…); }` above the use, with nothing after it that takes the value away. */
+function isSetBefore(use: AstNode, context: RuleContext): boolean {
+  const name = getIdentifierName(use) ?? "";
+  const clears = (node: AstNode): boolean =>
+    node.type === "AssignmentExpression" && getIdentifierName(node.left) === name && canVanish(context, node.right);
+  let child = use;
+  for (let cur = use.parent; cur != null && !FUNCTION_TYPES.has(cur.type); child = cur, cur = cur.parent) {
+    const statements = getBlockStatements(cur);
+    for (const statement of statements.slice(0, Math.max(0, statements.indexOf(child))).toReversed()) {
+      if (contains(statement, clears)) return false;
+      if (sets(name, statement)) return true;
+    }
+  }
+  return false;
+}
+
 /** Drizzle drops an undefined condition, and `and()`/`or()` of only undefined ones, and then writes every row. */
 function canVanish(context: RuleContext, arg: AstNode | null | undefined): boolean {
-  if (isDeclaredOptional(context, arg)) return true;
+  const named = unwrapExpression(arg);
+  if (named !== undefined && isDeclaredOptional(context, named)) return !isSetBefore(named, context);
   const node = resolveConstExpr(arg, context);
   if (node === undefined || isUndefinedNode(node)) return true;
   if (node.type === "Literal") return node.value === null;

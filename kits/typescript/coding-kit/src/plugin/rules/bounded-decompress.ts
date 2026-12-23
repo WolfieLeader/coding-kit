@@ -199,7 +199,7 @@ export const boundedDecompress: RuleModule = {
         if (ctor === "DecompressionStream" && !isPipedIntoAnotherTransform(node)) {
           const bytes = pipedBytes(node, context);
           // An asset that ships in the code is as large as it was yesterday.
-          if (bytes !== undefined && originOf(bytes, context) === "fixed") return;
+          if (bytes !== undefined && originOf(bytes, context, true) === "fixed") return;
           context.report({ node, messageId: "unboundedWebStream" });
         }
       },
@@ -207,7 +207,7 @@ export const boundedDecompress: RuleModule = {
         const zlibCall = zlibTracker.resolveCall(node, context);
         if (zlibCall !== undefined) {
           const { name: fnName, args } = zlibCall;
-          if (args[0] !== undefined && originOf(args[0], context) === "fixed") return;
+          if (args[0] !== undefined && originOf(args[0], context, true) === "fixed") return;
           if (BUFFER_DECOMPRESS_SYNC.has(fnName)) {
             if (!checkOptionsArg(context, args[1])) {
               context.report({ node, messageId: "unboundedDecompress", data: { method: fnName } });
