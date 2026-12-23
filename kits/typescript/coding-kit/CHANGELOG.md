@@ -10,6 +10,21 @@ All notable changes to `coding-kit` are documented in this file.
 ### Fixed
 - **`effect-error-channel` sees Drizzle's relational reads in a loop.** `yield* db.query.users.findFirst()` once per item passed, and `yield* db.select()` didn't.
 - **`no-unconditional-self-recursion` sees a call inside a sum.** `return depth(node.parent) + 1` with no way out passed.
+- **`no-invisible-characters` sees data hidden in joiners.** Four zero-width joiners in a row, or one between two English letters, passed.
+
+### Security
+Copy these files again if you use them:
+- **`ts/errors.ts`:** an error with no `publicMessage` sent its internal message to the caller, unless its code was `INTERNAL`. The caller now gets a sentence that fits the code. Set `publicMessage` where you want your own.
+- **`setups/auth.ts`:** `constantTimeEqual("", "")` was true, so a secret that was never set let an empty token in. `verifyPassword` takes `undefined` for an unknown user and does the same work, and the `jose` example requires `exp`.
+- **`setups/hono-service.ts`:** a 401, 403 or 413 from Hono's own middleware became a 500. Answers also get `Strict-Transport-Security`, and `frame-ancestors 'none'` when they have no policy of their own.
+- **`ts/logger.ts`:** a field named `level`, `message` or `timestamp` replaced the real one, so a caller could make an error look like `info`.
+- **`verification/verify-cli.ts`:** a password or token in a JSON answer, and the token after `Bearer`, were saved as they are.
+- **`setups/docker-compose.dev.yml`:** its images have a digest, as the Docker kit asks.
+- **`repo/verify/check-deps.ts`:** `owner/repo`, `git@…`, `ssh://…`, `next` and `>=0` passed. Only a registry version, or a range that ends, passes now. It also reads `pnpm-lock.yaml`, where a git source from a catalog, an override or another package shows.
+- **`repo/verify/check-diff-integrity.ts`:** a `.gitattributes` line that hides `tsconfig.json` from a diff also hid `"strict": false`, and so did a line break after the option's name.
+- **`repo/verify/check-unicode.ts`:** a NUL byte made a source file count as binary, so nothing in it was read.
+- **`repo/verify/verify.ts`:** a changed file with a name like `é.ts` was left out of the checks. Node's compile cache moved from the shared `/tmp` to your home folder.
+- **`repo/githooks/pre-push`:** a commit that any other remote already had wasn't read, and a private-terms file with a broken pattern counted as no match.
 
 ## 0.3.1
 

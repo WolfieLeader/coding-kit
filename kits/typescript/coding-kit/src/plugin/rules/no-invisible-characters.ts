@@ -7,12 +7,13 @@ import { getIdentifierName, walkAst, type AstNode, type RuleModule } from "../as
  * Variation Selectors (Unicode smuggling).
  * Permits UTF-8 BOM at offset 0, and permits ZWJ (U+200D), ZWNJ (U+200C), and a single Variation
  * Selector in string/comment text (e.g. emoji) — while ALWAYS rejecting them inside identifiers.
+ * A joiner between two English letters, or four in a row, joins nothing and can spell out hidden data.
  * Permits a pair of direction isolates (U+2066..U+2069) on one line of one string, template or JSX text
  * that has right-to-left letters or a placeholder: translations need them. Nested ones stay out, since
  * they can swap two parts of a string that is code itself, such as a query.
  */
 const INVISIBLE_CHAR_PATTERN =
-  /\u034F|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]|[\u{E0000}-\u{E007F}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]{2,}/gu;
+  /\u034F|(?<=\w)[\u200C\u200D]+(?=\w)|[\u200C\u200D]{4,}|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]|[\u{E0000}-\u{E007F}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]{2,}/gu;
 
 /** The flags of England, Scotland and Wales: a black flag, `gbeng`, `gbsct` or `gbwls` in tag letters, and an end. */
 const REGION_FLAG =
@@ -115,11 +116,14 @@ export const noInvisibleCharacters: RuleModule = {
     },
   },
   create(context) {
+    /** The names reported, so that the text's own search doesn't report them again. */
+    const names: (readonly [number, number])[] = [];
     const checkIdentifier = (node: AstNode): void => {
       const name = typeof node.name === "string" ? node.name : getIdentifierName(node);
       if (name === undefined) return;
       const hit = findInvisibleInIdentifier(name);
       if (hit !== undefined) {
+        names.push(node.range);
         context.report({
           node,
           messageId: "invisibleInIdentifier",
@@ -132,13 +136,14 @@ export const noInvisibleCharacters: RuleModule = {
       Identifier: checkIdentifier,
       PrivateIdentifier: checkIdentifier,
       JSXIdentifier: checkIdentifier,
-      Program(node) {
+      "Program:exit"(node) {
         const source = context.sourceCode.text ?? context.sourceCode.getText(node);
         // Blanked at the same length, so that an offset stays an offset in the file.
         const text = source.replace(REGION_FLAG, (flag) => " ".repeat(flag.length)).replace(LINE_BREAK, " ");
         const isolates = findTranslationIsolates(node, text);
         for (const { 0: ch, index } of text.matchAll(INVISIBLE_CHAR_PATTERN)) {
           if ((index === 0 && ch === "\uFEFF") || isolates.has(index)) continue;
+          if (names.some(([start, end]) => index >= start && index < end)) continue;
           context.report({
             loc: {
               start: context.sourceCode.getLocFromIndex(index),

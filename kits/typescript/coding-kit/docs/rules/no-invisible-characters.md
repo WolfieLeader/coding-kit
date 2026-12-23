@@ -32,4 +32,4 @@ const flag = "☀️";
 
 ## Details
 
-Refuse Trojan Source BiDi controls, zero-width chars, and Unicode Tag characters. A pair of direction isolates may stay in right-to-left text, and so may the zero-width space between Thai, Lao, Khmer or Burmese letters and the flags of England, Scotland and Wales.
+Refuse Trojan Source BiDi controls, zero-width chars, and Unicode Tag characters. A pair of direction isolates may stay in right-to-left text, and so may the zero-width space between Thai, Lao, Khmer or Burmese letters and the flags of England, Scotland and Wales. A zero-width joiner may stay where a script or an emoji needs one: not between two English letters, nor four in a row, where it only hides data.

@@ -6,9 +6,10 @@
 // Other checks hold the rest: bidichk the bidirectional controls (U+202A-202E,
 // U+2066-2069), asciicheck non-ASCII identifiers, and the Go scanner a byte
 // order mark after the first byte. A zero-width joiner (emoji) and non-joiner
-// (Persian, Hindi) are text, and so is one variation selector after a
-// character (an emoji's colour form). Write a needed invisible character as an
-// escape such as \u200b.
+// (Persian, Hindi) are text, unless four stand in a row or one stands between
+// two English letters, where it joins nothing. One variation selector after a
+// character (an emoji's colour form) is text too. Write a needed invisible
+// character as an escape such as \u200b.
 package invisiblechar
 
 import (
@@ -57,6 +58,18 @@ var names = map[rune]string{
 // gbsct or gbwls in tag letters, and the tag that ends them.
 var regionFlag = regexp.MustCompile(`^\x{1F3F4}\x{E0067}\x{E0062}` +
 	`(?:\x{E0065}\x{E006E}\x{E0067}|\x{E0073}\x{E0063}\x{E0074}|\x{E0077}\x{E006C}\x{E0073})\x{E007F}`)
+
+var joiners = regexp.MustCompile(`^[\x{200C}\x{200D}]+`)
+
+// isWord says whether src holds an English letter, a digit or _ at offset.
+func isWord(src []byte, offset int) bool {
+	if offset < 0 || offset >= len(src) {
+		return false
+	}
+	c := rune(src[offset])
+
+	return c < utf8.RuneSelf && (c == '_' || unicode.IsLetter(c) || unicode.IsDigit(c))
+}
 
 // lineBreak says whether the zero-width space at src[offset:] stands between
 // two letters of a script where it says where a line may break. Chinese and
@@ -128,6 +141,13 @@ func check(pass *analysis.Pass, file *ast.File) error {
 			size = len(regionFlag.Find(src[offset:]))
 		case r == 0x200B && lineBreak(src, offset, size):
 			stacked = 0
+		case r == 0x200C || r == 0x200D:
+			stacked = 0
+			row := len(joiners.Find(src[offset:]))
+			if row >= 4*size || (isWord(src, offset-1) && isWord(src, offset+row)) {
+				pass.Reportf(tf.Pos(offset), "zero-width joiners that join nothing can hide data; delete them or write them as escapes")
+			}
+			size = row
 		case isVariationSelector(r):
 			stacked++
 			if stacked == 2 {

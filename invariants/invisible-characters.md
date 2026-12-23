@@ -66,6 +66,30 @@ package role
 const flag = "🏴<U+E0061><U+E0064><U+E006D><U+E0069><U+E006E><U+E007F>" // bad
 ```
 
+## Bad: joiners in a row, which spell out hidden data
+
+```ts
+export const name = "ok<U+200C><U+200D><U+200C><U+200C>"; // bad
+```
+
+```go
+package role
+
+const name = "ok<U+200C><U+200D><U+200C><U+200C>" // bad
+```
+
+## Bad: a joiner between two English letters
+
+```ts
+export const role = "ad<U+200C>min"; // bad
+```
+
+```go
+package role
+
+const role = "ad<U+200C>min" // bad
+```
+
 ## Bad: a direction override
 
 ```ts
@@ -114,6 +138,18 @@ export const wants = "می<U+200C>خواهم";
 package role
 
 const wants = "می<U+200C>خواهم"
+```
+
+## Look-alike: a joiner between an English word and its Persian ending
+
+```ts
+export const plural = "API<U+200C>ها";
+```
+
+```go
+package role
+
+const plural = "API<U+200C>ها"
 ```
 
 ## Look-alike: the flag of Scotland
