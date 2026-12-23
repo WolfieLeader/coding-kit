@@ -8,6 +8,7 @@ import {
   getPropertyName,
   getStringValue,
   hasSpreadElement,
+  hasUseServerDirective,
   isAstNode,
   resolveConstExpr,
   unwrapExpression,
@@ -20,18 +21,6 @@ import { CONNECT_SERVER_MODULES, resolveConnectServer } from "../connect.ts";
 const ASTRO_ACTIONS = new Set(["astro:actions"]);
 // `createValidateInterceptor` and per-handler `createValidator` come from these (@connectrpc/validate 0.2.0).
 const PROTOVALIDATE_MODULES = new Set(["@connectrpc/validate", "@bufbuild/protovalidate"]);
-
-const USE_SERVER = "use server";
-
-/** True when the statements open with a `"use server"` directive (a directive prologue holds only string statements). */
-function hasUseServerDirective(statements: readonly AstNode[]): boolean {
-  for (const statement of statements) {
-    const expression = statement.type === "ExpressionStatement" ? statement.expression : undefined;
-    if (expression?.type !== "Literal" || typeof expression.value !== "string") return false;
-    if (expression.value === USE_SERVER) return true;
-  }
-  return false;
-}
 
 /** The type written on a parameter, through defaults and rest elements, or undefined when none is written. */
 function getParamType(param: AstNode): AstNode | undefined {

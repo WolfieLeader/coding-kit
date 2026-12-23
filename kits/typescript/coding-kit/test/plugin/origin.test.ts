@@ -27,6 +27,10 @@ const CASES: Readonly<Record<Origin, readonly string[]>> = {
     "see(String(limit - 1));",
     "const page = 3; see(`page ${page}`);",
     "see(rows.length);",
+    // The code lists what a client may send.
+    "app.get('/', zValidator('query', z.object({ sort: z.enum(['a', 'b']) })), (c) => see(c.req.valid('query').sort));",
+    "const Query = v.object({ sort: v.picklist(['a', 'b']) }); createServerFn().validator(Query).handler((ctx) => see(ctx.data.sort));",
+    "defineAction({ input: z.object({ page: z.number() }), handler: async (input) => see(input.page) });",
     "see(new Date().toISOString());",
     "see(crypto.randomUUID());",
     // A pick between parts that the code wrote.
@@ -69,8 +73,6 @@ const CASES: Readonly<Record<Origin, readonly string[]>> = {
     "import type { Table } from './tables'; export const f = (table: Table) => see(table);",
     "see(process.env.PATTERN);",
     "import { load } from './load'; const row = await load(); see(row.name);",
-    // A schema checked it.
-    "app.get('/', (c) => see(c.req.valid('query').sort));",
   ],
   text: [
     "export const f = (sort: string) => see(sort);",
@@ -103,6 +105,11 @@ const CASES: Readonly<Record<Origin, readonly string[]>> = {
     "app.get('/', (req, res) => see(req.params.id));",
     "function read(sort: unknown) { see(sort); } app.get('/', (req, res) => read(req.query.sort));",
     "export async function save(formData: FormData) { see(String(formData.get('name'))); }",
+    // A schema in another file doesn't show what it lets through.
+    "app.get('/', (c) => see(c.req.valid('query').sort));",
+    "defineAction({ input: Query, handler: async ({ sort }) => see(sort) });",
+    "createFileRoute('/')({ validateSearch: z.object({ to: z.string() }), beforeLoad: ({ search }) => see(search.to) });",
+    "const f = Effect.gen(function* () { const query = yield* HttpServerRequest.schemaSearchParams(Query); see(query.sort); });",
     // Whoever wrote the link decides what the page's address holds.
     "see(location.hash.slice(1));",
     "see(window.location.search);",

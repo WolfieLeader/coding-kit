@@ -9,6 +9,9 @@ false	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:67:23	a stand-in ser
 false	anomalyco/nightmail/api/src/auth/oidc-resource.ts:290:19	the proof was verified before this line
 false	anomalyco/nightmail/api/src/billing/stripe/webhook.ts:165:19	signature verified, then every used field is checked by type
 false	anomalyco/nightmail/api/src/campaigns/room.ts:63:20	the Worker itself writes this header; nobody outside can call the object
+false	anomalyco/nightmail/api/src/mailbox/inbound/overview.ts:106:32	checks each value's type right after
+false	anomalyco/nightmail/api/src/mailbox/inbound/overview.ts:72:37	checks each value's type right after
+false	anomalyco/nightmail/api/src/protocol/gateway.ts:172:13	the lines before it check the server's own signature
 false	anomalyco/nightmail/app/home-tv.ts:73:21	a file from the same repository, read by the build
 false	anomalyco/nightmail/app/src/features/newsletters/shared.ts:61:23	the number it uses is checked right after
 false	anomalyco/nightmail/support/src/conversation/store.ts:511:17	a column that the same code writes

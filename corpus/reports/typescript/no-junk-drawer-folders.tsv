@@ -7,9 +7,20 @@ real	anomalyco/nightmail/app/src/features/newsletters/shared.ts:1:1	mixes paths,
 real	anomalyco/nightmail/app/src/features/operator/shared.tsx:1:1	mixes times, badges, paging and a reason check
 real	anomalyco/opencode/packages/ai/src/protocols/shared.ts:1:1	mixes tokens, billing, media, tools and errors in 588 lines
 dropped	anomalyco/opencode/packages/ai/src/protocols/xai-video.ts:7:67	shared.ts mixes tokens, billing, media, tools and errors in 588 lines. The rule now reports the file once, where it can be renamed, and not each import of it
+-	anomalyco/opencode/packages/ai/src/utils/sanitize.ts:1:1
+real	anomalyco/opencode/packages/ai/src/utils/tool-result.ts:1:1	the tool result type's own code, away from the tools
 false	anomalyco/opencode/packages/cli/src/commands/handlers/auth/shared.ts:1:1	one subject, finding an integration, for the auth commands
 real	anomalyco/opencode/packages/cli/src/commands/handlers/machine/common.ts:1:1	mixes starting a client, texts for people and errors
+-	anomalyco/opencode/packages/tui/src/util/highlights.ts:1:1
+false	anomalyco/opencode/packages/tui/src/util/presentation.ts:1:1	how the terminal shows text is shared by the whole app
+-	anomalyco/opencode/packages/tui/src/util/selection.ts:1:1
+-	anomalyco/opencode/packages/tui/src/util/signal.ts:1:1
 dropped	documenso/documenso/apps/remix/app/components/general/analytics/analytics-page-header.tsx:9:66	analytics code sits apart from the analytics components that use it. The file's own name says what it holds, and the architecture policy decides where it lives
+-	documenso/documenso/packages/auth/server/lib/utils/authorizer.ts:1:1
+-	documenso/documenso/packages/auth/server/lib/utils/get-session.ts:1:1
+-	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-authorize-url.ts:1:1
+-	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-callback-url.ts:1:1
+-	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-organisation-callback-url.ts:1:1
 false	documenso/documenso/packages/ee/server-only/signing/csc/cookies/shared.ts:1:1	the cookies folder names its one subject
 dropped	documenso/documenso/packages/lib/client-only/hooks/use-content-images.ts:7:40	envelope code is one of several envelope files spread through utils. The file's own name says what it holds, and the architecture policy decides where it lives
 false	documenso/documenso/packages/lib/server-only/ai/envelope/detect-fields/helpers.ts:1:1	the detect-fields folder names its one subject
@@ -21,6 +32,43 @@ dropped	documenso/documenso/packages/lib/server-only/profile/set-avatar-image.ts
 dropped	documenso/documenso/packages/lib/server-only/recipient/delete-envelope-recipient.ts:11:37	team access query is hidden in utils while a team folder exists. The file's own name says what it holds, and the architecture policy decides where it lives
 dropped	documenso/documenso/packages/lib/server-only/team/update-team.ts:9:37	team access query is hidden in utils while a team folder exists. The file's own name says what it holds, and the architecture policy decides where it lives
 dropped	documenso/documenso/packages/lib/types/webhook-payload.ts:17:72	envelope code sits in utils while an envelope folder exists. The file's own name says what it holds, and the architecture policy decides where it lives
+-	documenso/documenso/packages/lib/utils/admin-rules.ts:1:1
+-	documenso/documenso/packages/lib/utils/advanced-fields-helpers.ts:1:1
+-	documenso/documenso/packages/lib/utils/authenticator.ts:1:1
+-	documenso/documenso/packages/lib/utils/avatars.ts:1:1
+real	documenso/documenso/packages/lib/utils/billing.ts:1:1	billing rules, kept in one folder with 73 other subjects
+real	documenso/documenso/packages/lib/utils/document-audit-logs.ts:1:1	the audit log, kept in one folder with 73 other subjects
+-	documenso/documenso/packages/lib/utils/document-auth.ts:1:1
+-	documenso/documenso/packages/lib/utils/document.ts:1:1
+-	documenso/documenso/packages/lib/utils/email-branding-colors.ts:1:1
+real	documenso/documenso/packages/lib/utils/embed-config.ts:1:1	embed settings, kept in one folder with 73 other subjects
+-	documenso/documenso/packages/lib/utils/env.ts:1:1
+real	documenso/documenso/packages/lib/utils/envelope-content-translations.ts:1:1	envelope translations, kept in one folder with 73 other subjects
+real	documenso/documenso/packages/lib/utils/envelope-content.ts:1:1	envelope text, kept in one folder with 73 other subjects
+-	documenso/documenso/packages/lib/utils/envelope-download.ts:1:1
+-	documenso/documenso/packages/lib/utils/envelope.ts:1:1
+real	documenso/documenso/packages/lib/utils/field-group-reconciliation.ts:1:1	field group rules, kept in one folder with 73 other subjects
+-	documenso/documenso/packages/lib/utils/field-groups.ts:1:1
+real	documenso/documenso/packages/lib/utils/fields.ts:1:1	field rules, kept in one folder with 73 other subjects
+-	documenso/documenso/packages/lib/utils/i18n.ts:1:1
+-	documenso/documenso/packages/lib/utils/legacy-field-signing.ts:1:1
+-	documenso/documenso/packages/lib/utils/logger.ts:1:1
+-	documenso/documenso/packages/lib/utils/normalize-branding-colors.ts:1:1
+-	documenso/documenso/packages/lib/utils/organisation-authentication-portal.ts:1:1
+-	documenso/documenso/packages/lib/utils/organisations-claims.ts:1:1
+-	documenso/documenso/packages/lib/utils/organisations.ts:1:1
+real	documenso/documenso/packages/lib/utils/public-profiles.ts:1:1	public profiles, kept in one folder with 73 other subjects
+real	documenso/documenso/packages/lib/utils/recipient-queries.ts:1:1	database filters for recipients, kept in one folder with 73 other subjects
+-	documenso/documenso/packages/lib/utils/recipients.ts:1:1
+-	documenso/documenso/packages/lib/utils/render-email-with-i18n.tsx:1:1
+-	documenso/documenso/packages/lib/utils/sender-trust.ts:1:1
+real	documenso/documenso/packages/lib/utils/settings-nav.ts:1:1	the settings menu, kept in one folder with 73 other subjects
+real	documenso/documenso/packages/lib/utils/signing-items.ts:1:1	signing steps, kept in one folder with 73 other subjects
+-	documenso/documenso/packages/lib/utils/team-analytics-range.ts:1:1
+real	documenso/documenso/packages/lib/utils/team-global-settings-to-branding.ts:1:1	team branding, kept in one folder with 73 other subjects
+real	documenso/documenso/packages/lib/utils/teams.ts:1:1	team rules, kept in one folder with 73 other subjects
+real	documenso/documenso/packages/lib/utils/templates.ts:1:1	template rules, kept in one folder with 73 other subjects
+real	documenso/documenso/packages/lib/utils/user-auth-methods.ts:1:1	sign-in methods, kept in one folder with 73 other subjects
 false	documenso/documenso/packages/ui/primitives/signature-pad/helper.ts:1:1	the signature pad's folder names its one subject
 real	kitlangton/motel/web/src/components/shared.tsx:1:1	fourteen components, from the page frame to badges
 real	midday-ai/midday/apps/api/src/chat/utils.ts:1:1	mixes data URLs, message parts and chat titles
@@ -32,12 +80,28 @@ real	midday-ai/midday/apps/api/src/rest/routers/webhooks/inbox/utils.ts:1:1	mixe
 dropped	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/(sidebar)/invoices/page.tsx:22:41	columns.ts really reads table settings, away from the tables. The file's own name says what it holds, and the architecture policy decides where it lives
 false	midday-ai/midday/apps/dashboard/src/components/tracker/utils.ts:1:1	three checks on one subject, the picked dates
 dropped	midday-ai/midday/apps/dashboard/src/hooks/use-table-settings.ts:16:8	table settings are split over three utils files, away from the tables. The file's own name says what it holds, and the architecture policy decides where it lives
+-	midday-ai/midday/apps/dashboard/src/utils/metrics-settings.ts:1:1
+real	midday-ai/midday/apps/dashboard/src/utils/notification-definitions.ts:1:1	the notification list, away from the notifications
+real	midday-ai/midday/apps/dashboard/src/utils/oauth-utils.ts:1:1	one flow's helpers, away from the sign-in components that use them
+-	midday-ai/midday/apps/dashboard/src/utils/table-configs.ts:1:1
 dropped	midday-ai/midday/apps/worker/src/processors/accounting/base.ts:15:8	accounting credentials code sits apart from the accounting processors that use it. The file's own name says what it holds, and the architecture policy decides where it lives
+-	midday-ai/midday/apps/worker/src/utils/enqueue.ts:1:1
 dropped	midday-ai/midday/apps/worker/src/utils/env.ts:1:1	environment checks belong with the worker's config.ts. The file's own name says what it holds, and the architecture policy decides where it lives
 real	midday-ai/midday/packages/accounting/src/utils.ts:1:1	mixes sign-in state, files, tax texts and rate limits in 680 lines
 real	midday-ai/midday/packages/banking/src/providers/gocardless/utils.ts:1:1	mixes balances, errors and how far back history goes
+-	midday-ai/midday/packages/banking/src/utils/storage.ts:1:1
 false	midday-ai/midday/packages/categories/src/utils.ts:1:1	the categories package names its one subject
+-	midday-ai/midday/packages/cli/src/utils/errors.ts:1:1
+-	midday-ai/midday/packages/db/src/utils/dedupe.ts:1:1
+real	midday-ai/midday/packages/db/src/utils/embeddings.ts:1:1	embedding queries for one table, away from the other queries
+-	midday-ai/midday/packages/db/src/utils/health.ts:1:1
+-	midday-ai/midday/packages/db/src/utils/log-activity.ts:1:1
 real	midday-ai/midday/packages/documents/src/utils.ts:1:1	mixes file types, websites, languages and text cleaning
+real	midday-ai/midday/packages/documents/src/utils/cross-field-validation.ts:1:1	checks fields against each other, a step of the extraction kept away from the steps
+false	midday-ai/midday/packages/documents/src/utils/domain-lookup.ts:1:1	one small helper that the whole package uses
+real	midday-ai/midday/packages/documents/src/utils/format-detection.ts:1:1	detects the format, a step of the extraction kept away from the steps
+real	midday-ai/midday/packages/documents/src/utils/merging.ts:1:1	merges results, a step of the extraction kept away from the steps
+real	midday-ai/midday/packages/documents/src/utils/validation.ts:1:1	checks the result, a step of the extraction kept away from the steps
 real	midday-ai/midday/packages/inbox/src/utils.ts:1:1	mixes sign-in state, addresses and errors
 false	midday-ai/midday/packages/insights/src/period/utils.ts:1:1	the period folder names its one subject
 real	midday-ai/midday/packages/workbench/src/ui/lib/utils.ts:1:1	mixes class names, time formats and text cutting

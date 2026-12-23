@@ -55,6 +55,7 @@ function isRuleEnabledError(value: unknown): boolean {
 
 /** Prod-only rules that coding-kit itself lifts in its generated test-file override. */
 const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
+  "coding-kit/no-junk-drawer-folders",
   "coding-kit/bounded-decompress",
   "coding-kit/require-fetch-deadline",
   "coding-kit/no-module-state",

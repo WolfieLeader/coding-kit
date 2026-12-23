@@ -22,6 +22,13 @@ const DEFAULT_FOOTGUN_CLASSES: Readonly<Record<string, BannedUtility>> = {
   },
 };
 
+/** Harmless around a long page. It shows where the class list places things by that height. */
+const TALL_PAGE: BannedUtility = {
+  why: "is 100vh, more than a phone shows, so what is centered in it sits too low and the page scrolls for nothing",
+  instead: "min-h-dvh or min-h-svh",
+};
+const PLACES_BY_HEIGHT = /^(?:items|justify|content|place-items|place-content)-(?:center|between|end|around|evenly)$/;
+
 /** Tailwind's transition for one kind of change, by the utilities that make the change. */
 const TRANSITIONS: readonly (readonly [instead: string, utility: RegExp])[] = [
   [
@@ -109,7 +116,7 @@ export const designSystemFootguns: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Refuse Tailwind classes that break on phones or stutter (`h-screen`, and `transition-all` where one exact transition covers the change), with opt-in logical RTL enforcement and numeric `z-index` bans.",
+        "Refuse Tailwind classes that break on phones or stutter (`h-screen`, `min-h-screen` where the layout centers by it, and `transition-all` where one exact transition covers the change), with opt-in logical RTL enforcement and numeric `z-index` bans.",
     },
     messages: {
       wideTransition:
@@ -141,10 +148,11 @@ export const designSystemFootguns: RuleModule = {
     const banNumericZ = options.banNumericZIndex === true;
     const allowZZero = options.allowZZero !== false;
 
-    const findBanned = (token: ClassToken): BannedUtility | undefined => {
+    const findBanned = (token: ClassToken, tokens: readonly ClassToken[]): BannedUtility | undefined => {
       const extra = options.extraBannedClasses?.[token.utility];
       if (extra !== undefined || !banFootguns || WIDE_VARIANT.test(token.variants)) return extra;
-      const footgun = DEFAULT_FOOTGUN_CLASSES[token.utility];
+      const isTallPage = token.utility === "min-h-screen" && tokens.some((t) => PLACES_BY_HEIGHT.test(t.utility));
+      const footgun = isTallPage ? TALL_PAGE : DEFAULT_FOOTGUN_CLASSES[token.utility];
       return footgun !== undefined && isHiddenOnPhones(token.node) ? undefined : footgun;
     };
 
@@ -157,7 +165,7 @@ export const designSystemFootguns: RuleModule = {
           context.report({ node: token.node, messageId: "wideTransition", data: { cls: token.raw, instead } });
           continue;
         }
-        const footgun = findBanned(token);
+        const footgun = findBanned(token, tokens);
         if (footgun !== undefined) {
           context.report({
             node: token.node,

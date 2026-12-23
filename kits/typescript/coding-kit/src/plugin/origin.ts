@@ -5,9 +5,12 @@ import {
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
   getPropertyName,
   getStringValue,
   isAstNode,
+  nameOf,
+  onlyReturnedValue,
   resolveConstExpr,
   unwrapExpression,
   walkAst,
@@ -15,6 +18,7 @@ import {
   type RuleContext,
   type ScopeVariable,
 } from "./ast.ts";
+import { isLibraryName, isNamespace, takesAnyText, type Path } from "./schema.ts";
 
 /**
  * Where a value comes from, as far as its own file shows:
@@ -47,6 +51,15 @@ const REQUEST_PARTS = new Set([
   "text",
   "url",
 ]);
+/** What an AWS Lambda function gets from API Gateway or a function URL. No other object has these names. */
+const LAMBDA_PARTS = new Set([
+  "multiValueHeaders",
+  "multiValueQueryStringParameters",
+  "pathParameters",
+  "queryStringParameters",
+  "rawQueryString",
+]);
+const EVENT_PARTS = new Set(["body", "cookies", "headers"]);
 const FORMS = new Set(["formData", "searchParams"]);
 const FORM_READS = new Set(["get", "getAll", "entries", "values"]);
 /** What whoever wrote the link decides about a page's address. The path is one that the app has. */
@@ -57,16 +70,33 @@ const REQUEST_READS = new Set(["useLocation", "useSearchParams", "cookies", "hea
 const COOKIE_READ = /^(?:get|read)(?!\w*From)\w*Cookies?$/;
 /** Callbacks that get what a request sent: Hono's `bearerAuth` and `basicAuth`, and its WebSocket messages. */
 const REQUEST_CALLBACKS = new Set(["onMessage", "verifyToken", "verifyUser"]);
-/** A schema that lists the texts it takes, which is the fix the rules ask for. */
-const LISTS_TEXTS = /enum|literal|picklist/i;
-
+/** Where a handler finds what a step of its chain checked: TanStack Start's `.validator(Query)`, tRPC's `.input(Query)`. */
+const INPUT_STEPS = new Map([
+  ["validator", "data"],
+  ["inputValidator", "data"],
+  ["input", "input"],
+  ["inputSchema", "parsedInput"],
+]);
+/** Where `@hono/zod-openapi` keeps the schema of each part, where the name differs. */
+const ROUTE_PARTS = new Map([
+  ["cookie", "cookies"],
+  ["form", "body"],
+  ["header", "headers"],
+  ["json", "body"],
+  ["param", "params"],
+]);
 /** They return the text that goes in, in another form. */
 const DECODERS = new Set(["String", "atob", "decodeURI", "decodeURIComponent"]);
+/** `Query.parse(input)`, `v.safeParse(Query, input)` and `Schema.decodeUnknownSync(Query)(input)`. */
+const PARSES = /^(?:safe)?(?:decode|parser?|validate)(?:Unknown)?(?:Async|Effect|Either|Exit|Option|Promise|Sync)?$/i;
+/** Where `safeParse` keeps what it let through. */
+const PARSED = new Set(["data", "output", "value"]);
 
 /** What they return can't carry syntax: a number, a yes or no, a date, a random ID. */
 const PLAIN_FUNCTIONS = new Set(["BigInt", "Boolean", "Number", "parseFloat", "parseInt"]);
-const PLAIN_OBJECTS = new Set(["Math", "Number", "crypto"]);
-const PLAIN_MEMBERS = new Set(["byteLength", "length", "size"]);
+const PLAIN_OBJECTS = new Set(["Date", "Math", "Number", "crypto"]);
+/** `z.NEVER` is what a transform returns after it refused the value. */
+const PLAIN_MEMBERS = new Set(["NEVER", "byteLength", "length"]);
 const PLAIN_METHODS = new Set([
   "charCodeAt",
   "codePointAt",
@@ -85,6 +115,8 @@ const PASSING_METHODS = new Set([
   "encode",
   "entries",
   "filter",
+  "find",
+  "findLast",
   "flat",
   "join",
   "keys",
@@ -111,9 +143,15 @@ const MAPS = new Set(["flatMap", "map"]);
 const REPLACES = new Set(["replace", "replaceAll"]);
 /** What goes in comes out, parsed, written as text or awaited. */
 const PASSING_OBJECTS = new Set(["JSON", "Promise"]);
+/** They return the list, or a part of it. */
+const LIST_METHODS = new Set(["concat", "filter", "reverse", "slice", "sort", "toReversed", "toSorted"]);
+const ITEM_METHODS = new Set(["at", "find", "findLast"]);
+/** They move the items of a list, in the list itself. */
+const MOVING_METHODS = new Set(["reverse", "shift", "sort", "splice", "unshift"]);
 /** Their callback gets an item first, and its index second. */
 const ITEM_CALLBACKS = new Set([...MAPS, "every", "filter", "find", "findLast", "forEach", "some"]);
-const OBJECT_LISTS = new Set(["entries", "freeze", "fromEntries", "keys", "values"]);
+const OBJECT_LISTS = new Set(["entries", "fromEntries", "keys", "values"]);
+const OBJECT_COPIES = new Set(["assign", "freeze"]);
 /** Not `escapeHtml` or `sanitizeInput`: what one syntax calls safe, another still reads. */
 const ESCAPES = /(?:escape|quote)(?!_?(?:html|url))/i;
 /** `COLUMNS.includes(sort)` and `ALLOWED.has(next)`, or a function that says so by its name: `isSafePath(next)`. */
@@ -125,6 +163,14 @@ const CONSTANT = /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)*$/;
 /** They change what a list, a set or a map holds. */
 const ADDING_METHODS = new Set(["add", "push", "set", "splice", "unshift"]);
 const COLLECTIONS = new Set(["Array", "Map", "Set"]);
+/** Their entries have a key and a value, and `forEach` hands on both. */
+const KEYED = new Set(["FormData", "Headers", "Map", "URLSearchParams"]);
+
+const INDEX = /^\d+$/;
+/** Past this many looks into functions, one that was read before is not read again. */
+const MOST_READS = 100;
+/** Past this many functions that parse inside one another, nothing is sure. */
+const MOST_PARSES = 8;
 
 const TEXT_TYPES = new Set(["TSAnyKeyword", "TSStringKeyword", "TSUnknownKeyword"]);
 const BYTES = new Set(["Buffer", "Uint8Array"]);
@@ -164,10 +210,12 @@ function typeOfMember(owner: AstNode | undefined, name: string | undefined, cont
 }
 
 /** The type someone wrote for `sort`, `{ sort }` or `input.sort`. */
-function declaredType(node: AstNode, context: RuleContext): AstNode | undefined {
+function declaredType(node: AstNode, context: RuleContext, depth = 0): AstNode | undefined {
+  // Half-typed code can name itself: `const { user } = user`.
+  if (depth > 8) return undefined;
   if (node.type === "MemberExpression") {
     const object = unwrapExpression(node.object);
-    const owner = object === undefined ? undefined : declaredType(object, context);
+    const owner = object === undefined ? undefined : declaredType(object, context, depth + 1);
     return owner === undefined ? undefined : typeOfMember(owner, getMemberPropertyName(node), context);
   }
   if (node.type !== "Identifier") return undefined;
@@ -181,7 +229,7 @@ function declaredType(node: AstNode, context: RuleContext): AstNode | undefined 
   // `({ sort }: Query)`, or `const { sort } = query`.
   const init = pattern.parent?.type === "VariableDeclarator" ? unwrapExpression(pattern.parent.init) : undefined;
   const owner =
-    pattern.typeAnnotation?.typeAnnotation ?? (init === undefined ? undefined : declaredType(init, context));
+    pattern.typeAnnotation?.typeAnnotation ?? (init === undefined ? undefined : declaredType(init, context, depth + 1));
   return typeOfMember(owner, getPropertyName(property?.key, property?.computed), context);
 }
 
@@ -212,18 +260,49 @@ function isTextType(type: AstNode | null | undefined): boolean {
   return TEXT_TYPES.has(type?.type ?? "");
 }
 
-/** `c.req.query`, `request.headers`, `formData.get`, `props.searchParams` and `location.hash`. */
-function isRequestPart(member: AstNode): boolean {
-  const object = unwrapExpression(member.object);
-  const owner = object?.type === "MemberExpression" ? getMemberPropertyName(object) : getIdentifierName(object);
-  const part = getMemberPropertyName(member);
-  if (owner === undefined || part === undefined) return false;
+/** `Query` in `{ input: Query }`, where `options` is written in place or is a constant of this file. */
+function getOption(options: AstNode | null | undefined, name: string, context: RuleContext): AstNode | undefined {
+  const found = resolveConstExpr(options, context);
+  const value = found?.type === "ObjectExpression" ? getObjectProperty(found, name)?.value : undefined;
+  return isAstNode(value) ? value : undefined;
+}
+
+/** `query` in `c.req.query`, `body` in `event.body`, `get` in `formData.get`: `owner` is the name before the dot. */
+function isRequestPart(owner: string | undefined, part: string): boolean {
+  if (LAMBDA_PARTS.has(part)) return true;
+  if (owner === undefined) return false;
   if (part === "searchParams" || (owner === "location" && ADDRESS_PARTS.has(part))) return true;
+  if (owner === "event" && EVENT_PARTS.has(part)) return true;
   return (REQUEST_NAMES.has(owner) && REQUEST_PARTS.has(part)) || (FORMS.has(owner) && FORM_READS.has(part));
 }
 
+/** The arguments of a call that are no callback. */
+function valuesIn(call: AstNode): readonly AstNode[] {
+  return (call.arguments ?? []).filter(({ type }) => !FUNCTION_TYPES.has(type));
+}
+
+/** Whether a request is read on the way from `owner` to a value. */
+function readsRequest(owner: string | undefined, path: Path): boolean {
+  return path.some((part, index) => isRequestPart(index === 0 ? owner : path[index - 1], part));
+}
+
+/** `{ sort }` in `({ data: { sort } })` is `data.sort`: the way from the whole pattern to one of its names. */
+function pathInPattern(name: AstNode, whole: AstNode | null | undefined): Path {
+  const path: string[] = [];
+  let part: AstNode | null | undefined = name;
+  while (part !== whole && part != null) {
+    const parent: AstNode | null | undefined = part.parent;
+    if (part.type === "Property") path.unshift(getPropertyName(part.key, part.computed) ?? "");
+    if (parent?.type === "ArrayPattern" && part.type !== "RestElement") {
+      path.unshift(String(parent.elements?.indexOf(part) ?? ""));
+    }
+    part = parent;
+  }
+  return path;
+}
+
 /** `[^\w-]`, which leaves no quote and no space. */
-const KEEPS_WORDS = /^\[\^(?:\\[wd]|[\w-])+\]\+?$/;
+const KEEPS_WORDS = /^\[\^-?(?:(?:\\[dw]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)+-?)?\]\+?$/;
 
 /** `.replace(/[^\w]/g, "")`, `.replace(/[.*+?^${}()|[\]\\]/g, …)` and `.replaceAll("'", "''")`. */
 function isEscapingReplace(call: AstNode): boolean {
@@ -250,6 +329,12 @@ function allows(test: AstNode | null | undefined, text: string, context: RuleCon
   return says && (node.arguments ?? []).some((argument) => context.sourceCode.getText(argument) === text);
 }
 
+/** The function that a declaration names: `function run() {}`, `const run = () => {}`. */
+function functionIn(defined: AstNode | undefined): AstNode | undefined {
+  const body = defined?.type === "VariableDeclarator" ? unwrapExpression(defined.init) : defined;
+  return FUNCTION_TYPES.has(body?.type ?? "") ? body : undefined;
+}
+
 /** Whether a statement leaves the function or the loop: `return`, or a block that ends in one. */
 function leaves(statement: AstNode | null | undefined): boolean {
   const last = statement?.type === "BlockStatement" ? asNodeList(statement.body).at(-1) : statement;
@@ -257,8 +342,9 @@ function leaves(statement: AstNode | null | undefined): boolean {
 }
 
 /** `if (!COLUMNS.includes(sort)) return;` before the use, or `COLUMNS.includes(sort) ? sort : "name"` around it. */
-export function isChecked(use: AstNode, context: RuleContext): boolean {
-  const text = context.sourceCode.getText(use);
+export function isChecked(use: AstNode, context: RuleContext, path: Path = []): boolean {
+  // `const { sort } = data` reads what a check of `data.sort` allowed.
+  const text = [context.sourceCode.getText(use), ...path].join(".");
   for (
     let child = use, parent = use.parent;
     parent !== null && parent !== undefined && !FUNCTION_TYPES.has(parent.type);
@@ -295,164 +381,471 @@ export function letsAnyTextIn(node: AstNode | null | undefined, context: RuleCon
   return RANK[originOf(node, context)] >= RANK.text;
 }
 
+function isInside(node: AstNode, whole: AstNode | null | undefined): boolean {
+  return whole != null && whole.range[0] <= node.range[0] && node.range[1] <= whole.range[1];
+}
+
+/** Without positions: a list whose items moved. */
+function withoutPositions(path: Path): Path {
+  return path.map((name) => (INDEX.test(name) ? "" : name));
+}
+
+/** `query.parts.push`, as a whole and as the names after `query`. */
+function wholeMember(use: AstNode): { readonly whole: AstNode; readonly names: readonly string[] } {
+  const names: string[] = [];
+  let whole = use;
+  while (whole.parent?.type === "MemberExpression" && whole.parent.object === whole) {
+    whole = whole.parent;
+    names.push(getMemberPropertyName(whole) ?? "");
+  }
+  return { whole, names };
+}
+
+/** All uses of a variable but the one that declares it. */
+function usesOfVariable({ references }: ScopeVariable): readonly AstNode[] {
+  return references.filter(({ init }) => init !== true).map(({ identifier }) => identifier);
+}
+
+/** Whether `parts[0]` can be another item than the one that was put first. */
+function hasMoved(variable: ScopeVariable): boolean {
+  const holder = variable.defs?.[0]?.name?.parent;
+  // `const [first, ...others] = parts`, where `others[0]` is the second part.
+  if (holder?.type === "RestElement" && holder.parent?.type === "ArrayPattern") return true;
+  return usesOfVariable(variable).some((use) => {
+    const { whole, names } = wholeMember(use);
+    const isCalled = whole.parent?.type === "CallExpression" && whole.parent.callee === whole;
+    return isCalled && MOVING_METHODS.has(names.at(-1) ?? "");
+  });
+}
+
+/**
+ * Another name for the same value: `const copy = row`, or for an item of it: `for (const row of rows)` and
+ * `rows.forEach((row) => …)`.
+ */
+function otherName(whole: AstNode, method = ""): { name?: AstNode | null | undefined; isItem?: boolean } {
+  const { parent } = whole;
+  if (parent?.type === "VariableDeclarator" && parent.init === whole) return { name: parent.id };
+  if (parent?.type === "ForOfStatement" && parent.right === whole) {
+    return { name: parent.left?.declarations?.[0]?.id, isItem: true };
+  }
+  return ITEM_CALLBACKS.has(method) ? { name: parent?.arguments?.[0]?.params?.[0], isItem: true } : {};
+}
+
+/**
+ * One reading of a function: `wrap("a")` returns what it makes of "a", whoever else calls `wrap`. The path that `gets`
+ * takes starts with the position of the argument, or with an empty name for any of them.
+ */
+interface Frame {
+  readonly fn?: AstNode;
+  readonly call?: AstNode | undefined;
+  readonly outer?: Frame;
+  /** Which path of the result is read. */
+  readonly key?: string;
+  readonly gets?: (way: Path) => Origin;
+  /** A schema is given this function. The types of its parameters say what someone hopes for. */
+  readonly isGiven?: boolean;
+  /** What was found for each variable, by the path that was read. */
+  readonly known: Map<ScopeVariable, Map<string, Origin>>;
+  /** What is being read. `node = node.next` leads back here one name deeper each time, so then the whole value counts. */
+  readonly open: Set<ScopeVariable>;
+}
+
 /** Says where a value comes from. A value made of several parts is as bad as its worst one. */
 export function originOf(node: AstNode | null | undefined, context: RuleContext): Origin {
-  const known = new Map<ScopeVariable, Origin>();
-  /** The functions looked into, each with the property of its result that was read. */
-  const entered = new Map<ScopeVariable, Set<string | undefined>>();
-  /** The call whose result is being read: `wrap("a")` returns what it makes of "a", whoever else calls `wrap`. */
-  const calls = new Map<AstNode, AstNode>();
+  let frame: Frame = { known: new Map(), open: new Set() };
+  /** The functions that were read, each with the paths of its result. */
+  const entered = new Map<AstNode, Set<string>>();
+  let reads = 0;
+  /** The variables that are read as another name for a value. */
+  const renamed = new Set<ScopeVariable>();
+  /** Functions that parse, and are being read. */
+  const asked = new Set<AstNode>();
 
-  // `key` is the one property that is read: `clauses` in `const { clauses } = build(input)`.
-  const ofReturns = (fn: AstNode, key?: string): Origin => {
+  const within = (next: Frame, read: () => Origin): Origin => {
+    const before = frame;
+    frame = next;
+    const origin = read();
+    frame = before;
+    return origin;
+  };
+
+  /** The readings of `fn` that this code is in, the innermost one first. */
+  const readingsOf = (fn: AstNode | undefined): readonly Frame[] => {
+    const found: Frame[] = [];
+    for (let at: Frame | undefined = frame; at !== undefined; at = at.outer) if (at.fn === fn) found.push(at);
+    return fn === undefined ? [] : found;
+  };
+
+  /** Reads what `fn` returns when it gets what `gets` says, which belongs to the code outside. */
+  const entering = (
+    reading: Omit<Frame, "known" | "open" | "outer"> & { readonly fn: AstNode },
+    path: Path,
+  ): Origin => {
+    const outer = frame;
+    const gets = (way: Path): Origin => within(outer, () => reading.gets?.(way) ?? "unknown");
+    return within({ ...reading, gets, outer, known: new Map(), open: new Set() }, () => ofReturns(reading.fn, path));
+  };
+
+  // `path` is what is read of a value: `["clauses"]` in `const { clauses } = build(input)`.
+  const ofReturns = (fn: AstNode, path: Path): Origin => {
     if (!isAstNode(fn.body)) return "unknown";
-    if (fn.body.type !== "BlockStatement") return of(fn.body, key);
+    if (fn.body.type !== "BlockStatement") return of(fn.body, path);
     const returned: Origin[] = [];
     walkAst(fn.body, (inner) => {
       if (FUNCTION_TYPES.has(inner.type)) return false;
-      if (inner.type === "ReturnStatement") returned.push(of(inner.argument, key));
+      if (inner.type === "ReturnStatement") returned.push(of(inner.argument, path));
       return undefined;
     });
     return worst(returned);
   };
 
-  /** What a function gets as its parameter `index` where it is called, `escape(value)`, or passed on, `list.map(escape)`. */
-  const ofPassed = (fn: AstNode, index: number): Origin => {
+  /** What a function gets where it is called, `escape(value)`, or passed on, `list.map(escape)`. */
+  const ofPassed = (fn: AstNode, way: Path): Origin => {
     const call = fn.parent;
     if (call?.type !== "CallExpression") return "unknown";
-    if (call.callee === fn) return of(call.arguments?.[index]);
+    if (call.callee === fn) return ofArguments(call, way);
     const callee = unwrapExpression(call.callee);
     if (callee?.type !== "MemberExpression" || call.arguments?.includes(fn) !== true) return "unknown";
     const method = getMemberPropertyName(callee) ?? "";
+    const [position = "", ...path] = way;
+    const index = Number(position);
+    const item = ["", ...path];
     if (method === "on" && getStringValue(call.arguments[0]) === "message") return "request";
-    if (method === "from" && call.arguments[1] === fn) return index === 0 ? of(call.arguments[0]) : "fixed";
-    if (method === "reduce") return index === 0 ? of(call.arguments[1]) : index === 1 ? of(callee.object) : "fixed";
+    if (method === "then") return index === 0 ? of(callee.object, path) : "fixed";
+    if (method === "from" && call.arguments[1] === fn) return index === 0 ? of(call.arguments[0], item) : "fixed";
+    if (method === "reduce") {
+      return index === 0 ? of(call.arguments[1], path) : index === 1 ? of(callee.object, item) : "fixed";
+    }
+    // `params.forEach((value, key) => …)`.
+    if (method === "forEach" && index < 2 && isKeyed(callee.object)) {
+      return of(callee.object, ["", index === 0 ? "1" : "0", ...path]);
+    }
     if (!ITEM_CALLBACKS.has(method)) return "unknown";
-    return index === 0 ? of(callee.object) : "fixed";
+    return index === 0 ? of(callee.object, item) : "fixed";
+  };
+
+  const isKeyed = (target: AstNode | null | undefined): boolean => {
+    const made = resolveConstExpr(target, context);
+    if (made?.type === "NewExpression") return KEYED.has(getIdentifierName(made.callee) ?? "");
+    return FORMS.has(nameOf(target) ?? "");
+  };
+
+  const ofArguments = (call: AstNode, way: Path): Origin => ofArray({ ...call, elements: call.arguments ?? [] }, way);
+
+  /** The argument behind a parameter, while its function is read for one call. */
+  const argumentOf = (node: AstNode | undefined, from = frame): AstNode | undefined => {
+    const { node: fn, name } = (node === undefined ? undefined : findVariable(node, context)?.defs?.[0]) ?? {};
+    const index = name === undefined ? -1 : (fn?.params?.indexOf(name) ?? -1);
+    let at: Frame | undefined = from;
+    while (at !== undefined && (at.fn !== fn || at.call === undefined)) at = at.outer;
+    if (index < 0 || at?.outer === undefined) return node;
+    return argumentOf(unwrapExpression(at.call?.arguments?.[index]), at.outer);
   };
 
   /** What a function returns, for a function written in place or named here. */
-  const ofResult = (fn: AstNode | undefined, call?: AstNode, key?: string): Origin => {
-    if (fn === undefined) return "unknown";
-    if (FUNCTION_TYPES.has(fn.type)) return ofReturns(fn, key);
-    const name = getIdentifierName(fn);
-    if (name === undefined) return "unknown";
+  const ofResult = (named: AstNode | undefined, path: Path, call?: AstNode): Origin => {
+    const fn = argumentOf(named);
+    if (named === undefined || fn === undefined) return "unknown";
+    if (FUNCTION_TYPES.has(fn.type) && fn === named) return ofReturns(fn, path);
+    const name = getIdentifierName(fn) ?? "";
     if (PLAIN_FUNCTIONS.has(name) || ESCAPES.test(name)) return "fixed";
-    const variable = findVariable(fn, context);
-    if (variable === undefined) return "unknown";
+    const { node: defined, name: definedAs } = findVariable(fn, context)?.defs?.[0] ?? {};
+    const isNamed = definedAs !== undefined && definedAs === defined?.id;
+    const body = FUNCTION_TYPES.has(fn.type) ? fn : isNamed ? functionIn(defined) : undefined;
+    if (body === undefined) return "unknown";
+    const gets = (way: Path): Origin => (call === undefined ? ofPassed(named, way) : ofArguments(call, way));
+    const around = readingsOf(body);
+    const at = around.length === 0 ? path : [];
+    const key = at.join("\0");
+    const before = entered.get(body) ?? new Set();
     // Looked at already, so only what goes in this time is new.
-    const keys = entered.get(variable) ?? new Set();
-    if (keys.has(key)) return ofEach(call?.arguments);
-    entered.set(variable, keys.add(key));
-    const defined = variable.defs?.[0]?.node;
-    const body = defined?.type === "VariableDeclarator" ? unwrapExpression(defined.init) : defined;
-    if (body === undefined || !FUNCTION_TYPES.has(body.type)) return "unknown";
-    if (call !== undefined) calls.set(body, call);
-    return ofReturns(body, key);
+    if (around.some((reading) => reading.key === key) || (reads > MOST_READS && before.has(key))) return gets([""]);
+    reads += 1;
+    entered.set(body, before.add(key));
+    return entering({ fn: body, call, key, gets }, at);
   };
+
+  /** Where a function is used by its name. */
+  const usesOf = (fn: AstNode): readonly AstNode[] => {
+    const name =
+      fn.type === "FunctionDeclaration" ? fn.id : fn.parent?.type === "VariableDeclarator" ? fn.parent.id : undefined;
+    const variable = name?.type === "Identifier" ? findVariable(name, context) : undefined;
+    return variable === undefined ? [] : usesOfVariable(variable);
+  };
+
+  /** The calls of a function by its name, in this file. */
+  const callsOf = (fn: AstNode): readonly AstNode[] =>
+    usesOf(fn).filter((use) => use.parent?.type === "CallExpression" && use.parent.callee === use);
 
   /** A parameter: what its type allows, what the list holds that calls back, or what the callers in this file pass. */
-  const ofParameter = (fn: AstNode, name: AstNode): Origin => {
-    const index = (fn.params ?? []).findIndex(
-      (param) => param.range[0] <= name.range[0] && name.range[1] <= param.range[1],
-    );
+  const ofParameter = (fn: AstNode, name: AstNode, path: Path): Origin => {
+    const index = (fn.params ?? []).findIndex((param) => isInside(name, param));
     const param = fn.params?.[index];
+    const at = [...pathInPattern(name, param), ...path];
+    const [reading] = readingsOf(fn);
+    const [position = "", ...rest] = at;
+    // `(...parts) => parts[1]`.
+    const inRest = INDEX.test(position) ? [String(index + Number(position)), ...rest] : ["", ...rest];
+    const way = param?.type === "RestElement" ? inRest : [String(index), ...at];
+    if (reading?.isGiven === true) return reading.gets?.(way) ?? "request";
+    const byDefault = param?.type === "AssignmentPattern" ? of(param.right, at) : "fixed";
+    const places = index === 0 && reading === undefined ? handlerPlaces(fn) : [];
+    const sent = places.map((place) => ofHandlerInput(place, at)).filter((origin) => origin !== undefined);
+    if (sent.length > 0) return worst([byDefault, ...sent, ...callsOf(fn).map((call) => ofPassed(call, way))]);
+    const type = declaredType(name, context);
+    if (isPlainType(type, context)) return "fixed";
     const property = fn.parent?.type === "Property" ? getPropertyName(fn.parent.key, fn.parent.computed) : undefined;
-    if (REQUEST_CALLBACKS.has(property ?? "") || getIdentifierName(name) === "searchParams") return "request";
-    const byDefault = param?.type === "AssignmentPattern" ? of(param.right) : "fixed";
-    const call = calls.get(fn);
-    if (call !== undefined) return worst([byDefault, of(call.arguments?.[index])]);
-    if (fn.parent?.type === "CallExpression" && fn.parent.callee !== fn) {
-      return worst([byDefault, typed(name, () => ofPassed(fn, index))]);
-    }
-
-    const declared =
-      fn.type === "FunctionDeclaration" ? fn.id : fn.parent?.type === "VariableDeclarator" ? fn.parent.id : undefined;
-    const declaration = fn.type === "FunctionDeclaration" ? fn : fn.parent?.parent;
-    const isExported = declaration?.parent?.type.startsWith("Export") === true;
-    const variable = declared?.type === "Identifier" && !isExported ? findVariable(declared, context) : undefined;
-    const uses = (variable?.references ?? []).filter(({ init }) => init !== true);
-    if (uses.length === 0) return typed(name, () => "unknown");
-    return worst([byDefault, ...uses.map(({ identifier }) => ofPassed(identifier, index))]);
+    const isForm = FORMS.has(getIdentifierName(name) ?? "") || getIdentifierName(type?.typeName) === "FormData";
+    if (REQUEST_CALLBACKS.has(property ?? "") || isForm || readsRequest(undefined, at)) return "request";
+    return worst([byDefault, reading?.gets?.(way) ?? ofCallers(fn, name, way)]);
   };
 
-  const ofVariable = (variable: ScopeVariable): Origin => {
-    const definition = variable.defs?.[0];
-    const defined = definition?.node;
-    if (defined === undefined || definition?.name === undefined) return "unknown";
+  /** What the callers in this file pass as the parameter `name`, or what its type allows when they are elsewhere. */
+  const ofCallers = (fn: AstNode, name: AstNode, way: Path): Origin => {
+    if (fn.parent?.type === "CallExpression" && fn.parent.callee !== fn) return typed(name, () => ofPassed(fn, way));
+    const declaration = fn.type === "FunctionDeclaration" ? fn : fn.parent?.parent;
+    const isExported = declaration?.parent?.type.startsWith("Export") === true;
+    const uses = isExported ? [] : usesOf(fn);
+    if (uses.length === 0) return typed(name, () => "unknown");
+    return worst(uses.map((use) => ofPassed(use, way)));
+  };
+
+  const ofVariable = (variable: ScopeVariable, path: Path): Origin => {
+    const { node: defined, name } = variable.defs?.[0] ?? {};
+    if (defined === undefined || name === undefined) return "unknown";
     if (defined.type === "TSEnumDeclaration") return "fixed";
-    if (FUNCTION_TYPES.has(defined.type)) {
-      return definition.name === defined.id ? "unknown" : ofParameter(defined, definition.name);
-    }
+    if (FUNCTION_TYPES.has(defined.type)) return name === defined.id ? "unknown" : ofParameter(defined, name, path);
     if (defined.type !== "VariableDeclarator") return "unknown";
-    // `const { body } = req`.
-    const property = definition.name.parent;
-    const isPart =
-      property?.type === "Property" && REQUEST_PARTS.has(getPropertyName(property.key, property.computed) ?? "");
-    if (isPart && REQUEST_NAMES.has(getIdentifierName(unwrapExpression(defined.init)) ?? "")) return "request";
+    const at = [...pathInPattern(name, defined.id), ...path];
     const loop = defined.parent?.parent;
-    const isRow = (loop?.type === "ForOfStatement" || loop?.type === "ForInStatement") && loop.left === defined.parent;
-    const isPicked = property?.type === "Property" && property.parent === defined.id;
-    return worst([
-      isRow
-        ? of(loop.right)
-        : of(defined.init, isPicked ? getPropertyName(property.key, property.computed) : undefined),
-      ...variable.references.filter(({ init }) => init !== true).map(({ identifier }) => ofChange(identifier)),
-    ]);
+    if (loop?.type === "ForOfStatement" && loop.left === defined.parent) return of(loop.right, ["", ...at]);
+    return loop?.type === "ForInStatement" && loop.left === defined.parent ? of(loop.right) : of(defined.init, at);
+  };
+
+  /** What is put into a value under another name that it has. */
+  const ofOtherName = (name: AstNode | null | undefined, path: Path): Origin => {
+    const variable = name?.type === "Identifier" ? findVariable(name, context) : undefined;
+    // `const same = row`, where `row` is another name for `same`.
+    if (variable === undefined || renamed.has(variable)) return "fixed";
+    renamed.add(variable);
+    const origin = worst(usesOfVariable(variable).map((use) => ofChange(use, path)));
+    renamed.delete(variable);
+    return origin;
   };
 
   /** What a use of a variable puts into it: `text += part`, `list.push(part)`, `table[key] = part`. */
-  const ofChange = (use: AstNode): Origin => {
-    let changed = use;
-    while (changed.parent?.type === "MemberExpression" && changed.parent.object === changed) changed = changed.parent;
-    const parent = changed.parent;
-    if (parent?.type === "AssignmentExpression" && parent.left === changed) return of(parent.right);
-    const isAdded = parent?.type === "CallExpression" && parent.callee === changed && changed !== use;
-    return isAdded && ADDING_METHODS.has(getMemberPropertyName(changed) ?? "") ? ofEach(parent.arguments) : "fixed";
+  const ofChange = (use: AstNode, path: Path): Origin => {
+    const { whole, names } = wholeMember(use);
+    const { parent } = whole;
+    const parts = parent?.arguments ?? [];
+    const method = parent?.type === "CallExpression" && parent.callee === whole ? names.at(-1) : undefined;
+    const way = method === undefined ? names : names.slice(0, -1);
+    // `data.page = 1` says nothing about `data.sort`.
+    if (way.some((name, index) => name !== "" && (path[index] ?? "") !== "" && name !== path[index])) return "fixed";
+    const rest = path.slice(way.length);
+    if (parent?.type === "AssignmentExpression" && parent.left === whole) return of(parent.right, rest);
+    // `Object.assign(options, input)`.
+    if (parts[0] === whole && nameOf(parent?.callee) === "assign") return ofEach(parts.slice(1), rest);
+    if (ADDING_METHODS.has(method ?? "")) return method === "set" ? ofEntry(parts, rest) : ofEach(parts, rest.slice(1));
+    const { name, isItem = false } = otherName(whole, method);
+    return ofOtherName(name, isItem ? rest.slice(1) : rest);
   };
 
-  /** What a schema lets through: whatever the request holds, unless it lists texts or another file holds it. */
-  const ofSchema = (schema: AstNode | undefined): Origin => {
-    const found = resolveConstExpr(schema, context);
-    if (found === undefined || found.type === "Identifier") return "unknown";
-    return LISTS_TEXTS.test(context.sourceCode.getText(found)) ? "unknown" : "request";
-  };
+  /** `cache.get(key)` reads a value that `cache.set(key, value)` put in, and never the key. */
+  const ofEntry = (parts: readonly AstNode[], [, position = "", ...rest]: Path): Origin =>
+    position === "0" || position === "1" ? of(parts[Number(position)], rest) : ofEach(parts);
 
-  /** `Query` in `app.get("/", zValidator("query", Query), (c) => c.req.valid("query"))`. */
+  /** What the schemas between a client and this code let through at `path`. */
+  const letsText = (schemas: readonly (AstNode | undefined)[], path: Path): boolean =>
+    takesAnyText(schemas, path, context, {
+      returnsText(fn, at, from) {
+        // A function that parses with itself shows nothing.
+        if (asked.has(fn) || asked.size >= MOST_PARSES) return true;
+        asked.add(fn);
+        const gets = ([position, ...way]: Path): Origin =>
+          position !== "0" || from(way) === false ? "fixed" : "request";
+        const origin = entering({ fn, isGiven: true, gets }, at);
+        asked.delete(fn);
+        return origin !== "fixed";
+      },
+      allowsListed(fn, at) {
+        const name = getIdentifierName(fn.params?.[0]);
+        return name !== undefined && allows(onlyReturnedValue(fn), [name, ...at].join("."), context);
+      },
+    });
+  const ofSent = (schemas: readonly (AstNode | undefined)[], path: Path): Origin =>
+    letsText(schemas, path) ? "request" : "fixed";
+
+  /** The schema of `c.req.valid("query")`: in `zValidator("query", Query)`, or in the route of `app.openapi(route, …)`. */
   const validatorSchema = (valid: AstNode): AstNode | undefined => {
-    const target = getStringValue(valid.arguments?.[0]);
-    const validator = enclosingFunction(valid)?.parent?.arguments?.find(
-      (argument) => argument.type === "CallExpression" && getStringValue(argument.arguments?.[0]) === target,
-    );
-    return validator?.arguments?.[1];
+    const target = getStringValue(valid.arguments?.[0]) ?? "";
+    // `valid()` may sit in a callback inside the handler.
+    for (let fn = enclosingFunction(valid); fn !== undefined; fn = enclosingFunction(fn)) {
+      const registered = fn.parent?.type === "CallExpression" ? (fn.parent.arguments ?? []) : [];
+      const validator = registered.find(
+        (argument) => argument.type === "CallExpression" && getStringValue(argument.arguments?.[0]) === target,
+      );
+      if (validator !== undefined) return validator.arguments?.[1];
+      const route = resolveConstExpr(registered[0], context);
+      const request = getOption(route?.arguments?.[0], "request", context);
+      const part = getOption(request, ROUTE_PARTS.get(target) ?? target, context);
+      if (part === undefined) continue;
+      // `{ content: { "application/json": { schema: Body } } }`.
+      const content = resolveConstExpr(getOption(part, "content", context), context);
+      const media = content?.properties?.filter(({ key }) => getPropertyName(key)?.includes(target) === true);
+      if (media !== undefined) {
+        return media.length === 1 && isAstNode(media[0]?.value)
+          ? getOption(media[0].value, "schema", context)
+          : undefined;
+      }
+      // `body: jsonContent(Body, "…")`, where a helper puts the schema there.
+      const isHelper = part.type === "CallExpression" && getIdentifierName(part.callee) !== undefined;
+      return isHelper && ROUTE_PARTS.get(target) === "body" ? part.arguments?.[0] : part;
+    }
+    return undefined;
   };
 
-  /** `list.map(escape)`, `text.replace(…)`, `JSON.parse(text)`: what goes in, unless the method makes it harmless. */
-  const ofMethodCall = (call: AstNode, callee: AstNode): Origin => {
-    if (isRequestPart(callee)) return "request";
-    const parts = (call.arguments ?? []).filter(({ type }) => !FUNCTION_TYPES.has(type));
-    const [first, second] = (call.arguments ?? []).map((argument) => unwrapExpression(argument));
+  /** The places that a function is put in: itself, its name, or a wrapper around either, `.handler(withAuth(run))`. */
+  const handlerPlaces = (fn: AstNode): readonly AstNode[] =>
+    [fn, ...usesOf(fn)].map((place) => {
+      let whole = place;
+      while (
+        whole.parent?.type === "CallExpression" &&
+        whole.parent.callee !== whole &&
+        getIdentifierName(whole.parent.callee) !== undefined
+      ) {
+        whole = whole.parent;
+      }
+      return whole;
+    });
+
+  /** The schema of an MCP tool: `registerTool(name, { inputSchema }, run)`, and `tool(name, shape, run)` before it. */
+  const ofToolInput = (args: readonly AstNode[], run: AstNode, isOld: boolean, path: Path): Origin | undefined => {
+    const before = resolveConstExpr(args[args.indexOf(run) - 1], context);
+    if (args.indexOf(run) < 1 || before?.type === "Literal") return undefined;
+    if (isOld) return ofSent([before], path);
+    const schema = getOption(before, "inputSchema", context);
+    return schema === undefined && before?.type === "ObjectExpression" ? undefined : ofSent([schema], path);
+  };
+
+  /** What a client sends a handler, at `path` in the handler's first parameter, or undefined for anything else there. */
+  const ofHandlerInput = (fn: AstNode, path: Path): Origin | undefined => {
+    const [first, ...rest] = path;
+    const owner = fn.parent;
+    if (owner?.type === "Property") {
+      // Astro's `defineAction({ input, handler })`, and TanStack Router's `{ validateSearch, beforeLoad }`.
+      const input = getOption(owner.parent, "input", context);
+      const isHandler = getPropertyName(owner.key, owner.computed) === "handler";
+      if (input !== undefined && isHandler) return ofSent([input], path);
+      const search = first === "search" ? getOption(owner.parent, "validateSearch", context) : undefined;
+      return search === undefined ? undefined : ofSent([search], rest);
+    }
+    const callee = owner?.type === "CallExpression" ? unwrapExpression(owner.callee) : undefined;
+    if (callee?.type !== "MemberExpression") return undefined;
+    const method = getMemberPropertyName(callee);
+    if (method === "registerTool" || method === "tool") {
+      return ofToolInput(owner?.arguments ?? [], fn, method === "tool", path);
+    }
+    const schemas: (AstNode | undefined)[] = [];
+    // `const list = list.input(Query)` leads back to itself.
+    const seen = new Set<AstNode>();
+    let step = resolveConstExpr(callee.object, context);
+    while (step?.type === "CallExpression" && !seen.has(step)) {
+      seen.add(step);
+      const next = unwrapExpression(step.callee);
+      const name = INPUT_STEPS.get(getMemberPropertyName(next) ?? "");
+      if (name !== undefined && name === first) schemas.push(step.arguments?.[0]);
+      step = resolveConstExpr(next?.object, context);
+    }
+    return schemas.length === 0 ? undefined : ofSent(schemas, rest);
+  };
+
+  /** `type({ sort: "'name' | 'age'" })`, which ArkType then calls with the input. */
+  const isArkType = (target: AstNode | null | undefined): boolean => {
+    const made = resolveConstExpr(target, context);
+    return made?.type === "CallExpression" && getIdentifierName(unwrapExpression(made.callee)) === "type";
+  };
+
+  /** The schema and the input of a call that parses, or undefined for any other call. */
+  const partsOfParse = (called: AstNode | undefined, args: readonly AstNode[]): readonly (AstNode | undefined)[] => {
+    const callee = called?.type === "CallExpression" ? unwrapExpression(called.callee) : called;
+    const object = unwrapExpression(callee?.object);
+    const name = nameOf(callee) ?? "";
+    if (isArkType(called)) return [called, args[0]];
+    if (name === "assert" && isArkType(object)) return [object, args[0]];
+    if (!PARSES.test(name)) return [];
+    // `Schema.decodeUnknownSync(Query)(input)`.
+    if (called?.type === "CallExpression") return [called.arguments?.[0], args[0]];
+    // `Query.parse(input)`, and `v.parse(Query, input)`. A plain `parse(text)` may be anyone's.
+    if (object !== undefined && !isNamespace(object, context)) return [object, args[0]];
+    return object !== undefined || isLibraryName(callee, context) ? args : [];
+  };
+
+  /** What a schema that is given its input here lets through. */
+  const ofParse = (call: AstNode, path: Path): Origin | undefined => {
+    // `const parse = Query.parse`.
+    const callee = resolveConstExpr(call.callee, context);
+    const [schema, input] = partsOfParse(callee, call.arguments ?? []);
+    if (schema === undefined || input === undefined) return undefined;
+    const [part, ...rest] = path;
+    const isSafe = /safe/i.test(nameOf(callee) ?? "") && part !== undefined;
+    if (isSafe && !PARSED.has(part)) return "unknown";
+    const at = isSafe ? rest : path;
+    return letsText([argumentOf(unwrapExpression(schema))], at) ? of(input, at) : "fixed";
+  };
+
+  /** `list.map(escape)`, `text.replace(…)`: what goes in, unless the method makes it harmless. */
+  const ofDerived = (call: AstNode, callee: AstNode, path: Path): Origin => {
     const method = getMemberPropertyName(callee) ?? "";
-    const owner = getIdentifierName(unwrapExpression(callee.object)) ?? "";
-    if (method === "valid") return ofSchema(validatorSchema(call));
-    if (owner === "HttpServerRequest" && method.startsWith("schema")) return ofSchema(first);
-    if (PLAIN_METHODS.has(method) || PLAIN_OBJECTS.has(owner) || ESCAPES.test(method)) return "fixed";
-    if (PASSING_OBJECTS.has(owner) || (owner === "Object" && OBJECT_LISTS.has(method))) return ofEach(parts);
-    if (BYTES.has(owner) && method === "from") return of(first);
-    if (owner === "Array" && method === "from") return second === undefined ? of(first) : ofResult(second);
-    if (method === "reduce") return worst([ofResult(first), ofEach(parts)]);
-    if (MAPS.has(method)) return getIdentifierName(first) === "String" ? of(callee.object) : ofResult(first);
+    const parts = valuesIn(call);
+    const [first, second] = (call.arguments ?? []).map((argument) => unwrapExpression(argument));
+    if (method === "reduce") return worst([ofResult(first, path), ofEach(parts, path)]);
+    if (MAPS.has(method)) {
+      return getIdentifierName(first) === "String" ? of(callee.object, path) : ofResult(first, path.slice(1));
+    }
     if (REPLACES.has(method)) return isEscapingReplace(call) ? "fixed" : worst([of(callee.object), of(second)]);
-    return worst([of(callee.object), PASSING_METHODS.has(method) ? ofEach(parts) : "unknown"]);
+    const inValue = method === "get" ? ["", "1", ...path] : ITEM_METHODS.has(method) ? ["", ...path] : [];
+    const at = LIST_METHODS.has(method) ? [...withoutPositions(path.slice(0, 1)), ...path.slice(1)] : inValue;
+    return worst([of(callee.object, at), PASSING_METHODS.has(method) ? ofEach(parts) : "unknown"]);
   };
 
-  const ofCall = (call: AstNode, key?: string): Origin => {
+  /** `JSON.parse(text)`, `Object.values(row)`, `Query.parse(input)`, and every other method. */
+  const ofMethodCall = (call: AstNode, callee: AstNode, path: Path): Origin => {
+    const method = getMemberPropertyName(callee) ?? "";
+    const object = unwrapExpression(callee.object);
+    if (isRequestPart(nameOf(object), method)) return "request";
+    const [first, second] = call.arguments ?? [];
+    const owner = getIdentifierName(object) ?? "";
+    if (method === "valid") return ofSent([validatorSchema(call)], path);
+    if (owner === "HttpServerRequest" && method.startsWith("schema")) return ofSent([first], path);
+    if (PLAIN_METHODS.has(method) || PLAIN_OBJECTS.has(owner) || ESCAPES.test(method)) return "fixed";
+    if (owner === "Object" && OBJECT_LISTS.has(method)) return ofEach(valuesIn(call));
+    if (PASSING_OBJECTS.has(owner) || (owner === "Object" && OBJECT_COPIES.has(method))) {
+      return ofEach(valuesIn(call), path);
+    }
+    if (BYTES.has(owner) && method === "from") return of(first);
+    if (owner === "Array" && method === "from") {
+      return second === undefined ? of(first, path) : ofResult(unwrapExpression(second), path.slice(1));
+    }
+    // A validator answers with `c.text("Invalid", 400)`, which is no value.
+    return isGivenContext(object) ? "fixed" : (ofParse(call, path) ?? ofDerived(call, callee, path));
+  };
+
+  /** `c` in a validator, `(value, c) => …`. */
+  const isGivenContext = (target: AstNode | undefined): boolean => {
+    const { node: fn, name } = (target === undefined ? undefined : findVariable(target, context)?.defs?.[0]) ?? {};
+    return name !== undefined && readingsOf(fn)[0]?.isGiven === true && !isInside(name, fn?.params?.[0]);
+  };
+
+  const ofCall = (call: AstNode, path: Path): Origin => {
     const callee = unwrapExpression(call.callee);
-    if (callee?.type === "MemberExpression") return ofMethodCall(call, callee);
+    if (callee?.type === "MemberExpression") return ofMethodCall(call, callee, path);
+    const parsed = ofParse(call, path);
     const name = getIdentifierName(callee);
-    if (name === undefined) return "unknown";
+    if (parsed !== undefined || name === undefined) return parsed ?? "unknown";
     if (REQUEST_READS.has(name) || COOKIE_READ.test(name)) return "request";
-    return DECODERS.has(name) ? ofEach(call.arguments) : ofResult(callee, call, key);
+    if (name === "structuredClone") return ofEach(call.arguments, path);
+    return DECODERS.has(name) ? ofEach(call.arguments) : ofResult(callee, path, call);
   };
 
   /** The declared type decides what the code leaves open. */
@@ -464,39 +857,75 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
     return origin === "unknown" && isTextType(type) ? "text" : origin;
   };
 
-  const ofEach = (parts: readonly (AstNode | null)[] | null | undefined): Origin =>
-    worst((parts ?? []).map((part) => of(part)));
+  const ofEach = (parts: readonly (AstNode | null)[] | null | undefined, path: Path = []): Origin =>
+    worst((parts ?? []).map((part) => of(part, path)));
 
-  const ofIdentifier = (target: AstNode): Origin => {
+  const ofIdentifier = (target: AstNode, path: Path): Origin => {
     const name = getIdentifierName(target) ?? "";
-    if (name === "undefined" || isChecked(target, context)) return "fixed";
+    if (name === "undefined" || isChecked(target, context) || isChecked(target, context, path)) return "fixed";
     const variable = findVariable(target, context);
-    if (variable === undefined && CONSTANT.test(name)) return "fixed";
+    const isConstant = CONSTANT.test(name);
     // Nothing in the file declares it. That's `process`, or a snippet whose name nothing narrows.
-    if (variable === undefined) return name in globalThis ? "unknown" : "text";
-    const found = known.get(variable);
+    if (variable === undefined) return isConstant ? "fixed" : name in globalThis ? "unknown" : "text";
+    const isParameter = FUNCTION_TYPES.has(variable.defs?.[0]?.node?.type ?? "");
+    const origin = ofUses(variable, path, (at) => {
+      const declared = (): Origin => ofVariable(variable, at);
+      return isParameter ? declared() : typed(target, declared);
+    });
+    return origin === "unknown" && !isParameter && isConstant ? "fixed" : origin;
+  };
+
+  /** What `declared` says about a variable, and what the code puts into it later. */
+  const ofUses = (variable: ScopeVariable, path: Path, declared: (at: Path) => Origin): Origin => {
+    const { known, open } = frame;
+    const isOpen = open.has(variable);
+    const at = isOpen ? [] : hasMoved(variable) ? withoutPositions(path) : path;
+    const key = at.join("\0");
+    const answers = known.get(variable) ?? new Map<string, Origin>();
+    const found = answers.get(key);
     if (found !== undefined) return found;
     // `text += part` leads back here, and adds nothing to what the rest says.
-    known.set(variable, "fixed");
-    const isParameter = FUNCTION_TYPES.has(variable.defs?.[0]?.node?.type ?? "");
-    const isPlain = isParameter && isPlainType(declaredType(target, context), context);
-    const traced = isPlain ? "fixed" : isParameter ? ofVariable(variable) : typed(target, () => ofVariable(variable));
-    const origin = traced === "unknown" && !isParameter && CONSTANT.test(name) ? "fixed" : traced;
-    known.set(variable, origin);
+    known.set(variable, answers.set(key, "fixed"));
+    open.add(variable);
+    const origin = worst([declared(at), ...usesOfVariable(variable).map((use) => ofChange(use, at))]);
+    if (!isOpen) open.delete(variable);
+    answers.set(key, origin);
     return origin;
   };
 
-  const ofMember = (target: AstNode): Origin => {
+  const ofMember = (target: AstNode, path: Path): Origin => {
     if (isChecked(target, context)) return "fixed";
-    if (isRequestPart(target)) return "request";
-    return PLAIN_MEMBERS.has(getMemberPropertyName(target) ?? "") ? "fixed" : typed(target, () => of(target.object));
+    const name = getMemberPropertyName(target) ?? "";
+    // The `size` of a set, and not the one in `?size=20`.
+    const isCount = name === "size" && resolveConstExpr(target.object, context)?.type === "NewExpression";
+    if (PLAIN_MEMBERS.has(name) || isCount) return "fixed";
+    return typed(target, () => of(target.object, [name, ...path]));
   };
 
-  const ofProperty = (property: AstNode, key?: string): Origin => {
-    if (property.type === "SpreadElement") return of(property, key);
-    const name = getPropertyName(property.key, property.computed);
-    if (key !== undefined && name !== undefined && name !== key) return "fixed";
-    return isAstNode(property.value) ? of(property.value) : "unknown";
+  /** `{ sort, ...rest }`, where a later part replaces an earlier one. */
+  const ofObject = ({ properties }: AstNode, path: Path): Origin => {
+    const [key = "", ...rest] = path;
+    const found: Origin[] = [];
+    for (const property of (properties ?? []).toReversed()) {
+      if (property.type === "SpreadElement") {
+        found.push(of(property.argument, path));
+        continue;
+      }
+      const name = getPropertyName(property.key, property.computed);
+      if (key !== "" && name !== undefined && name !== key) continue;
+      found.push(isAstNode(property.value) ? of(property.value, rest) : "unknown");
+      if (name === key) break;
+    }
+    return worst(found);
+  };
+
+  const ofArray = ({ elements = [] }: AstNode, path: Path): Origin => {
+    const [position = "", ...rest] = path;
+    const hasSpread = elements.slice(0, Number(position) + 1).some((part) => part?.type === "SpreadElement");
+    if (INDEX.test(position) && !hasSpread) return of(elements[Number(position)], rest);
+    return worst(
+      elements.map((part) => (part?.type === "SpreadElement" ? of(part.argument, ["", ...rest]) : of(part, rest))),
+    );
   };
 
   /** ``String.raw`…` `` keeps the text as it is. Another tag makes what it likes of it. */
@@ -509,31 +938,34 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
   const ofNew = ({ callee, arguments: parts }: AstNode): Origin =>
     worst([COLLECTIONS.has(getIdentifierName(callee) ?? "") ? "fixed" : "unknown", ofEach(parts)]);
 
-  const ofNode: Readonly<Record<string, (node: AstNode, key?: string) => Origin>> = {
-    ArrayExpression: ({ elements }) => ofEach(elements),
-    AwaitExpression: ({ argument }, key) => of(argument, key),
+  const ofNode: Readonly<Record<string, (node: AstNode, path: Path) => Origin>> = {
+    ArrayExpression: ofArray,
+    AwaitExpression: ({ argument }, path) => of(argument, path),
     BinaryExpression: ({ operator, left, right }) =>
       operator === "+" ? ofEach([left ?? null, right ?? null]) : "fixed",
     CallExpression: ofCall,
-    ConditionalExpression: ({ consequent, alternate }, key) =>
-      worst([isAstNode(consequent) ? of(consequent, key) : "unknown", of(alternate, key)]),
+    ConditionalExpression: ({ consequent, alternate }, path) =>
+      worst([isAstNode(consequent) ? of(consequent, path) : "unknown", of(alternate, path)]),
     Identifier: ofIdentifier,
     Literal: () => "fixed",
-    LogicalExpression: ({ left, right }, key) => worst([of(left, key), of(right, key)]),
+    LogicalExpression: ({ left, right }, path) => worst([of(left, path), of(right, path)]),
     MemberExpression: ofMember,
     NewExpression: ofNew,
-    ObjectExpression: ({ properties }, key) => worst((properties ?? []).map((property) => ofProperty(property, key))),
-    SpreadElement: ({ argument }, key) => of(argument, key),
+    ObjectExpression: ofObject,
+    SpreadElement: ({ argument }, path) => of(argument, ["", ...path]),
     TaggedTemplateExpression: ofTagged,
     TemplateLiteral: ({ expressions }) => ofEach(expressions),
     UnaryExpression: () => "fixed",
     UpdateExpression: () => "fixed",
-    YieldExpression: ({ argument }, key) => of(argument, key),
+    YieldExpression: ({ argument }, path) => of(argument, path),
   };
 
-  const of = (part: AstNode | null | undefined, key?: string): Origin => {
+  const of = (part: AstNode | null | undefined, path: Path = []): Origin => {
     const target = unwrapExpression(part);
-    return target === undefined ? "fixed" : (ofNode[target.type]?.(target, key) ?? "unknown");
+    if (target === undefined) return "fixed";
+    return path[0] !== undefined && isRequestPart(nameOf(target), path[0])
+      ? "request"
+      : (ofNode[target.type]?.(target, path) ?? "unknown");
   };
 
   return of(node);

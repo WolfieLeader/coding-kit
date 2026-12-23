@@ -3,7 +3,3 @@ false	anomalyco/nightmail/api/scripts/e2e.ts:570:71	the API takes a statement as
 false	anomalyco/nightmail/api/src/sending/outcomes.ts:11:49	every caller passes a table alias and a column written in the code
 false	anomalyco/opencode/packages/data/core/src/domain/stat.ts:267:10	callers pass a column name written in the code
 false	anomalyco/opencode/packages/data/core/src/r2-sql.ts:124:10	names and values are quoted above; this HTTP API has no bind parameters
-false	kitlangton/motel/src/services/TelemetryStore.ts:1416:27	the clauses hold placeholders, and the values go in params
-false	kitlangton/motel/src/services/TelemetryStore.ts:1553:36	the clauses hold placeholders, and the values go in params
-false	kitlangton/motel/src/services/TelemetryStore.ts:1722:27	the clauses hold placeholders, and the values go in params
-false	midday-ai/midday/packages/db/src/scripts/matching-eval-db.ts:243:11	a number parsed from the developer's own command line

@@ -5,6 +5,7 @@ real	anomalyco/nightmail/api/src/audience/routes.ts:282:338	counts the rows it a
 real	anomalyco/nightmail/api/src/audience/routes.ts:282:81	row lock checks existence only, yet loads every list column
 dropped	anomalyco/nightmail/api/src/audience/routes.ts:289:81	whole segment rows go straight into the API response. The row leaves the function, so the rule can't see what its callers read
 real	anomalyco/nightmail/api/src/audience/routes.ts:292:62	a column added later goes out with the answer
+real	anomalyco/nightmail/api/src/audience/routes.ts:296:62	a column added later goes out with the answer
 real	anomalyco/nightmail/api/src/audience/routes.ts:299:99	only checks that a row was deleted, yet returns every column
 real	anomalyco/nightmail/api/src/audience/topics.ts:181:27	uses one of nine columns
 false	anomalyco/nightmail/api/src/audience/unsubscribe.ts:38:27	uses every token column but the creation time

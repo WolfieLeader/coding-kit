@@ -1,10 +1,13 @@
 import {
+  enclosingFunction,
   findVariable,
+  getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
   getPropertyName,
   getStringValue,
+  hasUseServerDirective,
   isAstNode,
   isTransparentWrapper,
   resolveConstExpr,
@@ -150,13 +153,45 @@ function onlyAsksForRow(node: AstNode, parent: AstNode): boolean {
   return parent.type === "BinaryExpression" && EQUALITY.has(parent.operator ?? "");
 }
 
-/** Whether the value goes whole into `c.json(…)`, alone or inside an object or a list. */
+/** What a row stays whole in: `{ row }`, `[row]`, `{ ...row }`, `row ?? null` and `row ? row : null`. */
+const HOLDS_ROW = new Set([
+  "ArrayExpression",
+  "ConditionalExpression",
+  "LogicalExpression",
+  "ObjectExpression",
+  "Property",
+  "SpreadElement",
+]);
+/** What takes a function and sends its result to the client: a server function's `.handler()`, a tRPC procedure's rest. */
+const SENDS_RESULT = new Set(["handler", "mutation", "query"]);
+/** A route's functions, by property or by export, whose result the router sends to the page. */
+const ROUTE_DATA = new Set(["action", "loader"]);
+
+/** Whether the client gets what this function returns. */
+function answersClient(fn: AstNode): boolean {
+  if (isAstNode(fn.body) && hasUseServerDirective(getBlockStatements(fn.body))) return true;
+  const holder = fn.parent;
+  if (holder?.type === "CallExpression" && holder.arguments?.[0] === fn) {
+    return SENDS_RESULT.has(getMemberPropertyName(unwrapExpression(holder.callee)) ?? "");
+  }
+  if (holder?.type === "Property") return ROUTE_DATA.has(getPropertyName(holder.key, holder.computed === true) ?? "");
+  const exported = holder?.type === "VariableDeclarator" ? holder.parent?.parent : holder;
+  if (exported?.type !== "ExportNamedDeclaration") return false;
+  const name = getIdentifierName(holder?.type === "VariableDeclarator" ? holder.id : fn.id);
+  return ROUTE_DATA.has(name ?? "") || hasUseServerDirective(getBlockStatements(exported.parent));
+}
+
+/** Whether the value goes whole to the client: into `c.json(…)`, or out of a function that the client calls. */
 function isAnswered(node: AstNode): boolean {
   let value = node;
   let parent = node.parent;
-  while (parent?.type === "Property" || parent?.type === "ObjectExpression" || parent?.type === "ArrayExpression") {
+  while (parent != null && HOLDS_ROW.has(parent.type)) {
     value = parent;
     parent = parent.parent;
+  }
+  if (parent?.type === "ReturnStatement" || parent?.type === "ArrowFunctionExpression") {
+    const fn = enclosingFunction(value);
+    return fn !== undefined && answersClient(fn);
   }
   if (parent?.type !== "CallExpression" || parent.arguments?.[0] !== value) return false;
   const callee = unwrapExpression(parent.callee);
@@ -216,7 +251,7 @@ export const requireSelectColumns: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Refuse a Drizzle query that loads whole rows when the code around it reads only a few columns, only checks that a row exists, or sends the rows to a client as they are.",
+        "Refuse a Drizzle query that loads whole rows when the code around it reads only a few columns, only checks that a row exists, or sends the rows to a client as they are: in a response, or as the result of a server function, a tRPC procedure, a loader or an action.",
     },
     messages: {
       fewColumns:

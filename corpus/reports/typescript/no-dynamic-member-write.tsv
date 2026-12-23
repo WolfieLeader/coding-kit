@@ -1,7 +1,5 @@
 false	anomalyco/opencode/packages/desktop/apps/web/boot.js:471:3	the page's own settings by their own names
 false	anomalyco/opencode/packages/desktop/apps/web/boot.js:475:3	the page's own settings by their own names
-false	anomalyco/opencode/packages/desktop/perf/busy-fixture.ts:277:3	made-up data for a speed test
-false	anomalyco/opencode/packages/desktop/perf/busy-fixture.ts:291:5	made-up data for a speed test
 false	anomalyco/opencode/packages/desktop/perf/launch-spans.ts:127:22	a speed test groups its own spans
 false	anomalyco/opencode/packages/desktop/perf/launch-spans.ts:129:9	a speed test groups its own spans
 false	anomalyco/opencode/packages/desktop/perf/launch-spans.ts:135:7	a speed test groups its own spans

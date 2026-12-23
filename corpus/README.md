@@ -43,6 +43,11 @@ Where careful readers split:
 
 A second labeler who saw none of the labels judged 143 of them, 1 or 2 for each rule, and agreed on 134 (94%).
 
+## How loud a rule may be
+
+- **A rule that finds a hole or a crash** reports when the file can't show that a value is safe. Silence there reads as "checked".
+- **A rule that holds an opinion** reports only what its file proves, with a fix that is always there and never makes the code worse. About 3 in 4 of its reports must be worth acting on. Below that, look for a sharper sign before you drop the opinion: `min-h-screen` is fine around a long page, and wrong around a centered card.
+
 ## Score
 
 | Verdict | Means |

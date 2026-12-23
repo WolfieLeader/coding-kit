@@ -398,6 +398,28 @@ function isBenignComparisonOperand(node: AstNode | null | undefined, allowLitera
   return false;
 }
 
+/** The secret that one of the operands is called after, if either is. */
+function namedSecret(
+  operands: readonly (AstNode | undefined)[],
+  context: RuleContext,
+  throughBytes: boolean,
+): string | undefined {
+  const names: string[] = [];
+  for (const node of operands) extractComparableNames(node, names, context, throughBytes);
+  if (names.some((name) => isExplicitlyNonSecretToken(name))) return undefined;
+  const secrets = names.filter((name) => isSecretLikeName(name));
+  if (secrets.length === 0) return undefined;
+  const literal = operands
+    .map((node) => getStringValue(resolveConstExpr(node, context)))
+    .find((value) => value !== undefined);
+  const mustBeKnown =
+    literal === undefined ||
+    KEY_SHAPED.test(literal) ||
+    (isSecretLikeName(literal) && splitWords(literal).length > 2) ||
+    operands.some((node) => hasWord(originWords(node, context), REQUEST_WORDS));
+  return mustBeKnown ? secrets[0] : secrets.find((name) => hasWord(splitWords(name), CREDENTIAL_WORDS));
+}
+
 /** The name of the secret that comparing the two operands leaks, if either is one. */
 function comparedSecret(
   left: AstNode | undefined,
@@ -409,33 +431,18 @@ function comparedSecret(
   const operands = [left, right];
   if (operands.some((node) => isBenignComparisonOperand(node, allowLiterals))) return undefined;
   if (operands.some((node) => isHmac(node, context))) return "createHmac";
-  if (
-    operands.some(
-      (node) =>
-        isCommandLineArgument(node, context) ||
-        isEnumMember(unwrapExpression(node)) ||
-        isIdentityOrFixedBytes(node, context),
-    ) ||
-    isNoGuess(left, right, context)
-  ) {
-    return undefined;
-  }
+  // Most comparisons name no secret. Where their values come from takes far longer to find out.
+  const secret = namedSecret(operands, context, throughBytes);
+  if (secret === undefined) return undefined;
+  const isKnown = operands.some(
+    (node) =>
+      isCommandLineArgument(node, context) ||
+      isEnumMember(unwrapExpression(node)) ||
+      isIdentityOrFixedBytes(node, context),
+  );
+  if (isKnown || isNoGuess(left, right, context)) return undefined;
   // Timing tells a secret only to someone who sends guesses. Two values of our own have no such someone.
-  if (!operands.some((node) => letsAnyTextIn(node, context) || isSent(node, context))) return undefined;
-
-  const names: string[] = [];
-  for (const node of operands) extractComparableNames(node, names, context, throughBytes);
-  if (names.some((name) => isExplicitlyNonSecretToken(name))) return undefined;
-  const secrets = names.filter((name) => isSecretLikeName(name));
-  const literal = operands
-    .map((node) => getStringValue(resolveConstExpr(node, context)))
-    .find((value) => value !== undefined);
-  const mustBeKnown =
-    literal === undefined ||
-    KEY_SHAPED.test(literal) ||
-    (isSecretLikeName(literal) && splitWords(literal).length > 2) ||
-    operands.some((node) => hasWord(originWords(node, context), REQUEST_WORDS));
-  return mustBeKnown ? secrets[0] : secrets.find((name) => hasWord(splitWords(name), CREDENTIAL_WORDS));
+  return operands.some((node) => letsAnyTextIn(node, context) || isSent(node, context)) ? secret : undefined;
 }
 
 export const noPlainSecretCompare: RuleModule = {

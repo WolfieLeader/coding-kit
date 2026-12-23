@@ -799,8 +799,16 @@ tsTester.run("no-junk-drawer-folders", getRule("no-junk-drawer-folders"), {
     // The file is reported once, where it can be renamed, and not in every file that imports it.
     'import { format } from "../helpers";',
     'import { cn } from "@/lib/utils";',
-    // `slug.ts` says what it holds.
-    { code: "export const a = 1, b = 2, c = 3;", filename: "src/utils/slug.ts" },
+    // A general helper knows nothing about the app.
+    {
+      code: "import { clsx } from 'clsx'; import { b } from './b.ts'; export const cn = 1;",
+      filename: "src/utils/cn.ts",
+    },
+    // In a client and server split, `shared` says who uses the code. A package can be published as `util`.
+    { code: "import { a } from '../a.ts'; export const wire = 1;", filename: "src/shared/wire.ts" },
+    { code: "import { a } from '../a.ts'; export const lazy = 1;", filename: "packages/util/src/lazy.ts" },
+    // The folder above already says what these helpers are about.
+    { code: "import { a } from '../../a.ts'; export const media = 1;", filename: "src/protocols/utils/media.ts" },
     // One function shares its folder's subject, and types or another file's exports are not code that collects here.
     { code: "export function readLines() {}", filename: "src/import/utils.ts" },
     {
@@ -809,6 +817,16 @@ tsTester.run("no-junk-drawer-folders", getRule("no-junk-drawer-folders"), {
     },
   ],
   invalid: [
+    {
+      code: "import type { Invoice } from '../billing/invoice.ts'; export const total = (invoice: Invoice) => 1;",
+      filename: "src/utils/total.ts",
+      errors: [{ messageId: "junkFolder", data: { name: "utils", source: "../billing/invoice.ts" } }],
+    },
+    {
+      code: "import { db } from '@/db'; export const plans = 1;",
+      filename: "src/helpers/plans.ts",
+      errors: [{ messageId: "junkFolder", data: { name: "helpers", source: "@/db" } }],
+    },
     {
       code: "export const a = 1; export function b() {} class C {} export { C };",
       filename: "src/billing/utils.ts",
@@ -1921,7 +1939,12 @@ tsTester.run("security review regressions: no-raw-sql-sinks", getRule("no-raw-sq
 });
 
 tsTester.run("security review regressions: require-select-columns", getRule("require-select-columns"), {
-  valid: ['import { eq } from "drizzle-orm"; helper(widget.select()).from(src);'],
+  valid: [
+    'import { eq } from "drizzle-orm"; helper(widget.select()).from(src);',
+    // The query around it decides which columns the database reads.
+    'import { exists } from "drizzle-orm"; await db.select({ id: a.id }).from(a).where(exists(db.select().from(b)));',
+    'import { eq } from "drizzle-orm"; const recent = db.$with("recent").as(db.select().from(users)); const [{ id }] = await db.with(recent).select({ id: recent.id }).from(recent);',
+  ],
   invalid: [
     {
       code: 'import { db } from "./db"; db.select().from(users);',
