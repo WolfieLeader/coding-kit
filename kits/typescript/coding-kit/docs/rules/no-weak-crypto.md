@@ -38,4 +38,4 @@ const etag = createHash("md5").update(body).digest("hex");
 
 ## Details
 
-Refuse MD5/SHA-1 (including `Bun.CryptoHasher`, `Bun.MD5`, `Bun.SHA1`) where the hash guards something: a password, a token, a signature. A cache key or ETag passes. Also ECB/DES/RC4 ciphers, `createCipher`, static/zero IVs, one random IV that is made or filled when the module loads and used for every message, RSA and DSA keys under 2048 bits, and `minVersion` `TLSv1` or `TLSv1.1`.
+Refuse MD5/SHA-1 (including `Bun.CryptoHasher`, `Bun.MD5`, `Bun.SHA1`) where the hash guards something: a password, a token, a signature. A cache key or ETag passes, and so does the SHA-1 that the list of leaked passwords (`api.pwnedpasswords.com`) asks for. Also ECB/DES/RC4 ciphers, `createCipher`, static/zero IVs, one random IV that is made or filled when the module loads and used for every message, RSA and DSA keys under 2048 bits, and `minVersion` `TLSv1` or `TLSv1.1`.

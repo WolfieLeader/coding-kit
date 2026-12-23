@@ -1,4 +1,1 @@
 false	anomalyco/browse/cli/src/relay/transport-server.ts:113:27	already checks the origin and drops dead links with its own ping
-false	anomalyco/browse/stress/firefox-webext-e2e.ts:257:68	test server on this machine only, closed when the test ends
-false	anomalyco/browse/stress/lib/fixtures.ts:87:15	test server on this machine only, closed when the test ends
-false	anomalyco/browse/stress/lib/fixtures.ts:90:5	test server on this machine only, closed when the test ends

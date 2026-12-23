@@ -102,6 +102,9 @@ function namesAround(node: AstNode, context: RuleContext, isUse = false): string
 
 /** True when a name around the hash says that it guards something. */
 function guardsSecret(node: AstNode, context: RuleContext): boolean {
+  // The public list of leaked passwords is asked by the first 5 letters of a SHA-1, and by nothing else.
+  const isSha1 = /sha-?1\b/i.test(context.sourceCode.getText(node));
+  if (isSha1 && context.sourceCode.getText().includes("api.pwnedpasswords.com/")) return false;
   return namesAround(node, context).some(
     (name) => namesSecret(name) || splitWords(name).some((word) => GUARDED_WORDS.has(word)),
   );

@@ -27,4 +27,4 @@ settings.set(name, value);
 
 ## Details
 
-Refuse `obj[key] = val` outside allowlisted DOM modules when a caller can pick `key`; on a plain table (`{}`, `Record<string, T>`), only when it comes from a request.
+Refuse `obj[key] = val` outside allowlisted DOM modules when a caller can pick `key`; on a plain table (`{}`, `Record<string, T>`), only when it comes from a request. A key of the object itself passes: `for (const key of Object.keys(texts)) texts[key] = "";`.

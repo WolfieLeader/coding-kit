@@ -1,5 +1,6 @@
 import {
   type AstNode,
+  closest,
   createModuleImportTracker,
   getBlockStatements,
   getIdentifierName,
@@ -73,6 +74,18 @@ function isDrizzleSslFromUrl(name: string, options: AstNode | undefined, context
   const config = resolveConstExpr(options, context);
   const connection = config?.type === "ObjectExpression" ? getObjectProperty(config, "connection")?.value : undefined;
   return isAstNode(connection) && leavesSslToUrl(connection, context);
+}
+
+/** `toHaveBeenCalledWith({ rejectUnauthorized: false })` and a row of `test.each([…])`: what a test expects of the code. */
+function isExpectation(node: AstNode, context: RuleContext): boolean {
+  const expected = closest(node, (part) => {
+    const matcher = part.parent?.arguments?.includes(part) === true ? unwrapExpression(part.parent.callee) : undefined;
+    return (
+      matcher?.type === "MemberExpression" &&
+      /^expect\b|^(?:describe|it|test)\b[^]*\.each$/.test(context.sourceCode.getText(matcher))
+    );
+  });
+  return expected !== undefined;
 }
 
 function isFalsyRejectUnauthorized(node: AstNode | null | undefined, context: RuleContext): boolean {
@@ -218,6 +231,7 @@ export const noTlsVerifyOff: RuleModule = {
         const keyName = getPropertyName(node.key, Boolean(node.computed));
         const val = isAstNode(node.value) ? resolveConstExpr(node.value, context) : undefined;
         if (keyName === "rejectUnauthorized" && isFalsyRejectUnauthorized(val, context)) {
+          if (isExpectation(node, context)) return;
           context.report({ node, messageId: "rejectUnauthorizedFalse" });
           return;
         }

@@ -30,4 +30,4 @@ const photo = <img src="/a.png" className="aspect-video w-full" alt="Shop" />;
 
 ## Details
 
-Require a size on an `<img>` that loads in the page's flow (`width`/`height`, `aspect-*`/`size-*`, or a class with its own stylesheet), and forbid `loading="lazy"` + `fetchPriority="high"`. Pictures drawn on the server for emails and previews pass.
+Require a size on an `<img>` that loads in the page's flow (`width`/`height`, `aspect-*`/`size-*`, or a class with its own stylesheet), and forbid `loading="lazy"` + `fetchPriority="high"`. Pictures drawn on the server for emails and previews pass, and so does an image in a box with a fixed size and `overflow-hidden`.

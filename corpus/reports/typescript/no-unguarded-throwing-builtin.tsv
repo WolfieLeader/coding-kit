@@ -1,11 +1,5 @@
-false	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:48:34	a stand-in service reads what the client just wrote
-false	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:67:23	a stand-in service reads what the client just wrote
-false	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:70:26	a stand-in for the mail service; the program itself sends to it
-false	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:73:42	a stand-in for the mail service; the program itself sends to it
 false	anomalyco/nightmail/api/src/auth/oidc-resource.ts:290:19	the proof was verified before this line
 false	anomalyco/nightmail/api/src/campaigns/room.ts:63:20	the Worker itself writes this header; nobody outside can call the object
-false	anomalyco/nightmail/api/src/campaigns/room.ts:63:31	the worker itself sets this header
-false	anomalyco/nightmail/api/src/mcp/server.ts:389:199	parses text the server just wrote
 false	anomalyco/nightmail/api/src/mcp/server.ts:595:66	parses the server's own serialized tool list
 false	anomalyco/nightmail/api/src/protocol/gateway.ts:139:29	the worker itself sets this header
 false	anomalyco/nightmail/api/src/rituals/version.ts:79:16	the route's schema lets only digits through

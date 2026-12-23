@@ -1684,7 +1684,7 @@ tsxTester.run("no-static-element-id", getRule("no-static-element-id"), {
   valid: ["const el = <input id={fieldId} />;", "const el = <input id={`field-${suffix}`} />;"],
   invalid: [
     {
-      code: 'const el = <clipPath id="mask" />;',
+      code: 'const Logo = () => <clipPath id="mask" />;',
       errors: [{ messageId: "staticId" }],
     },
     {

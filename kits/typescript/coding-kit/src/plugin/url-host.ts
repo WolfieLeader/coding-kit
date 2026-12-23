@@ -109,6 +109,17 @@ export function mayRunCode(target: AstNode, context: RuleContext): boolean {
   return (isPast("host") || isPast("hostname")) && !isPast("origin") && !isPast("protocol");
 }
 
+/** The path of `https://example.com//evil.example` is another site, but for `if (url.pathname.startsWith("//")) return`. */
+function isCheckedPath(use: AstNode, context: RuleContext): boolean {
+  if (getMemberPropertyName(resolveConstExpr(use, context)) !== "pathname") return false;
+  const text = context.sourceCode.getText(use);
+  return isGuarded(use, (part, negated) => {
+    const callee = part.type === "CallExpression" ? unwrapExpression(part.callee) : undefined;
+    const isStart = getMemberPropertyName(callee) === "startsWith" && getStringValue(part.arguments?.[0]) === "//";
+    return negated && isStart && isAstNode(callee?.object) && context.sourceCode.getText(callee.object) === text;
+  });
+}
+
 /** Whether the code compared this text, or the site of the URL that it makes, with one of its own. */
 export function isCheckedUrl(use: AstNode, context: RuleContext): boolean {
   return isChecked(use, context) || isCheckedAsUrl(use, context);
@@ -168,7 +179,7 @@ function tracedHostParts(target: AstNode, context: RuleContext): readonly AstNod
  * leading slash makes another host. `https://example.com/${id}` has none, and neither has the request's own URL.
  */
 export function hostParts(node: AstNode | null | undefined, context: RuleContext): readonly AstNode[] {
-  if (isAstNode(node) && isCheckedUrl(node, context)) return [];
+  if (isAstNode(node) && (isCheckedUrl(node, context) || isCheckedPath(node, context))) return [];
   const target = resolveConstExpr(node, context);
   if (target === undefined || getStringValue(target) !== undefined) return [];
   if (target.type === "TemplateLiteral") return templateHostParts(target, context);

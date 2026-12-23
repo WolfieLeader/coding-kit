@@ -1,10 +1,13 @@
 import {
   FUNCTION_TYPES,
+  closest,
   collectPatternIdentifiers,
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
+  getStringValue,
   isAstNode,
+  nameOf,
   unwrapExpression,
   walkAst,
   type AstComment,
@@ -12,10 +15,15 @@ import {
   type RuleModule,
 } from "../ast.ts";
 
-/** They throw when the input is bad or a browser keeps storage from the page, and say nothing more than that. */
+/**
+ * They throw when the input is bad, a file is gone already or a browser keeps storage from the page, and say nothing
+ * more than that.
+ */
 const PROBES = new Set([
   "JSON.parse",
   "URL",
+  "DateTimeFormat",
+  "PluralRules",
   "accessSync",
   "atob",
   "decodeURI",
@@ -31,31 +39,93 @@ const PROBES = new Set([
   "sessionStorage",
   "stat",
   "statSync",
+  "unlink",
+  "unlinkSync",
+  "writeText",
 ]);
+/** `setCopied(true)` after `await navigator.clipboard.writeText(url)`: it shows the answer, and it doesn't throw. */
+const SHOWS = /^(?:clearTimeout|set[A-Z]\w*|toast)$/;
 /** `const text = readFileSync(path); return JSON.parse(text);`: more than this and the catch hides other failures. */
 const MOST_STATEMENTS = 2;
 
 /** True when a `try` only asks a question that a throw answers with no: is this JSON, a URL, a file that exists? */
 function isProbe(tryBlock: AstNode | null | undefined): boolean {
-  const statements = getBlockStatements(tryBlock);
+  const statements = getBlockStatements(tryBlock).filter(({ expression }) => {
+    const shown = expression?.type === "AssignmentExpression" ? expression.right : expression;
+    return !SHOWS.test(nameOf(unwrapExpression(unwrapExpression(shown)?.callee)) ?? "");
+  });
   if (statements.length > MOST_STATEMENTS) return false;
-  let probes = false;
+  // `return value instanceof Date` throws for a value from another window, or behind a proxy.
+  let probes = statements.length === 1 && unwrapExpression(statements[0]?.argument)?.operator === "instanceof";
+  // `return JSON.stringify(value)` asks whether it can be text. In `send(JSON.stringify(value))` more can fail.
+  const isAlone = (call: AstNode): boolean =>
+    closest(call.parent, (node) => node === tryBlock || node.type === "CallExpression") === tryBlock;
   walkAst(tryBlock, (node) => {
     if (node.type !== "CallExpression" && node.type !== "NewExpression") return;
     const callee = unwrapExpression(node.callee);
     const owner = callee?.type === "MemberExpression" ? getIdentifierName(unwrapExpression(callee.object)) : undefined;
     const name = getMemberPropertyName(callee) ?? getIdentifierName(callee) ?? "";
+    probes ||= owner === "JSON" && name === "stringify" && isAlone(node);
     probes ||= PROBES.has(name) || PROBES.has(owner ?? "") || PROBES.has(`${owner ?? ""}.${name}`);
   });
   return probes;
 }
 
-/** `catch { return null; }`: the caller gets a plain "no", so the drop is the answer. `return []` looks like a result. */
+/**
+ * `catch { return null; }` or `catch { found = false; }`: the caller gets a plain "no", so the drop is the answer.
+ * `return []` looks like a result.
+ */
 function answersNo(statements: readonly AstNode[]): boolean {
   const only = statements.length === 1 ? statements[0] : undefined;
-  if (only?.type !== "ReturnStatement") return false;
-  const answer = unwrapExpression(only.argument);
+  const assigned = only?.expression?.type === "AssignmentExpression" ? only.expression.right : undefined;
+  if (only?.type !== "ReturnStatement" && assigned == null) return false;
+  const answer = unwrapExpression(assigned ?? only?.argument);
   return answer === undefined || answer.type === "Identifier" || answer.value === null || answer.value === false;
+}
+
+/** What asks a disk, a network or a program can fail in ways that nobody expects: `kill(pid, 0)` also throws for a program that runs. */
+const ASKS_OUTSIDE = /(?:Sync|^fetch|^kill|^require)$/;
+/** `const url = new URL(link); url.hash = ""; url.search = ""; return url.href;` */
+const MOST_STEPS = 4;
+
+/**
+ * `try { return build(locale); } catch { return build(undefined); }`: one step, and another answer for when it fails.
+ * `return []` and `return 0` look like a result.
+ */
+function hasOtherAnswer(tryBlock: AstNode | null | undefined, statements: readonly AstNode[]): boolean {
+  const [only] = statements;
+  const answer = unwrapExpression(only?.argument);
+  if (statements.length !== 1 || only?.type !== "ReturnStatement" || answer === undefined) return false;
+  if (getBlockStatements(tryBlock).length > MOST_STEPS) return false;
+  const isEmpty =
+    typeof answer.value === "number" ||
+    answer.value === "" ||
+    answer.type === "NewExpression" ||
+    answer.elements?.length === 0 ||
+    answer.properties?.length === 0;
+  let asksOutside = false;
+  walkAst(tryBlock, (node) => {
+    asksOutside ||= node.type === "AwaitExpression";
+    asksOutside ||= node.type === "CallExpression" && ASKS_OUTSIDE.test(nameOf(node.callee) ?? "");
+  });
+  return !isEmpty && !asksOutside;
+}
+
+const READS_JSON = new Set(["formData", "json"]);
+const NAMES_CAUSE = /\b(?:invalid|malformed)(?:\b|_)/i;
+
+/** `try { body = await c.req.json(); } catch { return c.json({ error: "Invalid JSON" }, 400); }`: the answer says why. */
+function namesCause(tryBlock: AstNode | null | undefined, body: AstNode): boolean {
+  const awaited: string[] = [];
+  walkAst(tryBlock, (node) => {
+    if (node.type === "AwaitExpression") awaited.push(nameOf(unwrapExpression(node.argument)?.callee) ?? "");
+  });
+  const texts: string[] = [];
+  walkAst(body, (node) => {
+    texts.push(getStringValue(node) ?? "");
+  });
+  const isRead = awaited.length > 0 && awaited.every((name) => READS_JSON.has(name));
+  return isRead && texts.some((text) => NAMES_CAUSE.test(text));
 }
 
 const SKIP_KEYS = new Set(["parent", "loc", "range", "start", "end", "tokens", "comments"]);
@@ -197,7 +267,9 @@ export const requireCatchBinding: RuleModule = {
         }
 
         if (node.param === null || node.param === undefined) {
-          if (dropsOnPurpose || answersNo(statements)) return;
+          const tryBlock = node.parent?.block;
+          if (dropsOnPurpose || answersNo(statements) || hasOtherAnswer(tryBlock, statements)) return;
+          if (namesCause(tryBlock, body)) return;
           context.report({ node, messageId: "missingBinding" });
           return;
         }

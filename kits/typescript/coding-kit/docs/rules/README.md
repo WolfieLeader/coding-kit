@@ -21,7 +21,7 @@ The kit's own 89 rules, by stack. Each page says why, with a bad and a good exam
 | [`no-identical-branches`](no-identical-branches.md) | 🟡 Medium | Refuses an `if` or a `? :` that does the same thing both ways. | Always |
 | [`no-json-parse-cast`](no-json-parse-cast.md) | 🟡 Medium | Check JSON from outside before you give it a type. | Prod only |
 | [`no-leaked-interval`](no-leaked-interval.md) | 🟡 Medium | Keep the handle of `setInterval`, so you can stop it. | Prod only |
-| [`no-local-date-string`](no-local-date-string.md) | 🟡 Medium | Give a date text its time zone. | Always |
+| [`no-local-date-string`](no-local-date-string.md) | 🟡 Medium | Give a date text its time zone. | Prod only |
 | [`no-module-state`](no-module-state.md) | 🟠 High | Don't keep one request's data where the next request finds it. | Prod only |
 | [`no-type-predicates`](no-type-predicates.md) | ⚪ Low | Let a schema prove a type, not a hand-written `x is T`. | Opt-in (prod) |
 | [`no-unconditional-self-recursion`](no-unconditional-self-recursion.md) | 🟡 Medium | Refuses a function that always calls itself. | Always |
@@ -40,7 +40,7 @@ The kit's own 89 rules, by stack. Each page says why, with a bad and a good exam
 | [`bounded-decompress`](bounded-decompress.md) | 🟠 High | Give every decompression a size limit. | Prod only |
 | [`no-confusable-identifiers`](no-confusable-identifiers.md) | 🟠 High | Refuses a name that mixes alphabets to look like another name. | Always |
 | [`no-invisible-characters`](no-invisible-characters.md) | 🟠 High | Refuses characters that you can't see in the source. | Always |
-| [`no-plain-secret-compare`](no-plain-secret-compare.md) | 🟠 High | Compare a secret with `crypto.timingSafeEqual`, not with `===`. | Always |
+| [`no-plain-secret-compare`](no-plain-secret-compare.md) | 🟠 High | Compare a secret with `crypto.timingSafeEqual`, not with `===`. | Prod only |
 | [`no-public-env-secret`](no-public-env-secret.md) | 🔴 Critical | Don't give a secret a public prefix. | Web App (prod) |
 | [`no-raw-html-sinks`](no-raw-html-sinks.md) | 🟠 High | Put text into the page as text, not as HTML. | Browser / React / Effect UI / Astro (prod) |
 | [`no-raw-sql-sinks`](no-raw-sql-sinks.md) | 🔴 Critical | Bind values into SQL. Never write them into its text. | Backend (prod) |
@@ -51,7 +51,7 @@ The kit's own 89 rules, by stack. Each page says why, with a bad and a good exam
 | [`require-route-security-test`](require-route-security-test.md) | 🟡 Medium | Every route file needs a security test beside it. | Opt-in (Security) |
 | [`require-secure-cookie-flags`](require-secure-cookie-flags.md) | 🟠 High | Set `HttpOnly`, `Secure` and `SameSite` on every cookie the server sends. | Backend (prod) |
 | [`require-server-input-validation`](require-server-input-validation.md) | 🟠 High | Check what a client sends to a server function or a route before you use it. | Backend, TanStack Start, Next.js, Astro (prod) |
-| [`safe-file-mode`](safe-file-mode.md) | 🟠 High | Write file permissions in octal, and let nobody else write. | Always |
+| [`safe-file-mode`](safe-file-mode.md) | 🟠 High | Write file permissions in octal, and let nobody else write. | Prod only |
 | [`safe-redirect`](safe-redirect.md) | 🟠 High | Redirect only to a path you wrote, or to a target you checked against a list. | Prod only |
 | [`websocket-server-security`](websocket-server-security.md) | 🟠 High | Check who opens a WebSocket, how much they send and whether they are still there. | Backend (prod) |
 
@@ -153,9 +153,9 @@ The kit's own 89 rules, by stack. Each page says why, with a bad and a good exam
 | [`database-clock`](database-clock.md) | 🟡 Medium | Take the time from the database, not from the server. | Opt-in (Drizzle) |
 | [`drizzle-column-types`](drizzle-column-types.md) | 🟡 Medium | Store a time with its zone, and a key in 64 bits. | Backend |
 | [`drizzle-no-legacy-v0-api`](drizzle-no-legacy-v0-api.md) | ⚪ Low | Use the Drizzle 1.0 names. | Backend |
-| [`drizzle-no-outer-db-in-tx`](drizzle-no-outer-db-in-tx.md) | 🟠 High | Inside a transaction, use `tx` and not `db`. | Backend |
+| [`drizzle-no-outer-db-in-tx`](drizzle-no-outer-db-in-tx.md) | 🟠 High | Inside a transaction, use `tx` and not `db`. | Backend (prod) |
 | [`drizzle-sql-traps`](drizzle-sql-traps.md) | 🟠 High | Don't spread a list into `and(...)` or `or(...)`. | Backend |
-| [`drizzle-write-needs-where`](drizzle-write-needs-where.md) | 🔴 Critical | Give every Drizzle `update` and `delete` a `.where(...)` that is always set. | Backend |
+| [`drizzle-write-needs-where`](drizzle-write-needs-where.md) | 🔴 Critical | Give every Drizzle `update` and `delete` a `.where(...)` that is always set. | Backend (prod) |
 | [`no-append-only-writes`](no-append-only-writes.md) | 🟠 High | Only add rows to a table that is a history. | Opt-in (Drizzle) |
 | [`require-select-columns`](require-select-columns.md) | 🟡 Medium | Ask the database for the columns you use. | Backend (prod) |
 | [`schema-table-exports`](schema-table-exports.md) | ⚪ Low | Keep queries and helpers out of the schema files. | Opt-in (Drizzle) |

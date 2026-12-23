@@ -2,6 +2,7 @@ import type { AstComment, RuleModule } from "../ast.ts";
 
 const DISABLE_DIRECTIVE = /^[\s*]*(?:eslint|oxlint)-disable(?:-(?:next-line|line))?(?:\s([^]*))?$/;
 const REST_OF_FILE_DISABLE = /^[\s*]*(?:eslint|oxlint)-disable(?=\s|$)/;
+const ENABLE_DIRECTIVE = /^[\s*]*(?:eslint|oxlint)-enable(?=\s|$)((?:(?!--)[^])*)/;
 const REASON_SEPARATOR = /\s--\s+/;
 const ALNUM_CHAR = /[a-zA-Z0-9]/g;
 const MIN_REASON_ALNUM = 6;
@@ -75,9 +76,19 @@ function explainsNextLine(above: AstComment | undefined, comment: AstComment): b
   );
 }
 
+/** `eslint-enable` further down, for every one of these rules or for all. */
+function isEnabledAgain(rules: readonly string[], below: readonly AstComment[]): boolean {
+  const enabled = below.flatMap(({ value }) => {
+    const named = ENABLE_DIRECTIVE.exec(value)?.[1];
+    return named === undefined ? [] : named.trim() === "" ? rules : parseDisabledRuleNames(named);
+  });
+  return rules.every((rule) => enabled.includes(rule));
+}
+
 function inspectDisableComment(
   comment: AstComment,
-  above: AstComment | undefined,
+  index: number,
+  comments: readonly AstComment[],
   locked: ReadonlySet<string>,
 ):
   | { readonly kind: "self" | "locked" | "blanket" | "restOfFile" | "missingReason"; readonly rule?: string }
@@ -106,13 +117,13 @@ function inspectDisableComment(
     return { kind: "locked", rule: lockedHit };
   }
 
-  if (REST_OF_FILE_DISABLE.test(comment.value)) {
+  if (REST_OF_FILE_DISABLE.test(comment.value) && !isEnabledAgain(rules, comments.slice(index + 1))) {
     return { kind: "restOfFile" };
   }
 
   const sepMatch = REASON_SEPARATOR.exec(` ${rest}`);
   if (sepMatch === null) {
-    return explainsNextLine(above, comment) ? undefined : { kind: "missingReason" };
+    return explainsNextLine(comments[index - 1], comment) ? undefined : { kind: "missingReason" };
   }
 
   const reason = rest.slice(sepMatch.index - 1 + sepMatch[0].length).trim();
@@ -172,7 +183,7 @@ export const disableNeedsReason: RuleModule = {
       Program() {
         const comments = context.sourceCode.getAllComments?.() ?? [];
         for (const [index, comment] of comments.entries()) {
-          const issue = inspectDisableComment(comment, comments[index - 1], locked);
+          const issue = inspectDisableComment(comment, index, comments, locked);
           if (issue !== undefined) {
             if (issue.kind === "self") {
               // Oxlint drops reports on the directive's own comment and on the Program, but no

@@ -6,6 +6,7 @@ import {
   getMemberPropertyName,
   getObjectProperty,
   isAstNode,
+  onlyReturnedValue,
   resolveConstExpr,
   resolveStaticBoolean,
   unwrapExpression,
@@ -45,6 +46,34 @@ const OPERATORS = new Set([
 
 function isDrizzleSource(source: string): boolean {
   return source === "drizzle-orm" || source.startsWith("drizzle-orm/");
+}
+
+/** `filter(Boolean)` and `filter((c) => c !== undefined)` take out what is no condition, and leave the conditions. */
+function dropsOnlyEmpty(test: AstNode, context: RuleContext): boolean {
+  if (getIdentifierName(test) === "Boolean") return true;
+  const item = getIdentifierName(test.params?.[0]);
+  const kept = item === undefined ? undefined : onlyReturnedValue(test);
+  if (kept !== undefined && context.sourceCode.getText(kept) === `!!${item ?? ""}`) return true;
+  if (kept?.type !== "BinaryExpression" || (kept.operator !== "!==" && kept.operator !== "!=")) return false;
+  const empty = unwrapExpression(kept.right);
+  return getIdentifierName(kept.left) === item && (getIdentifierName(empty) === "undefined" || empty?.value === null);
+}
+
+function withoutEmptyFilter(node: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
+  const call = resolveConstExpr(node, context);
+  const callee = call?.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
+  const test = getMemberPropertyName(callee) === "filter" ? unwrapExpression(call?.arguments?.[0]) : undefined;
+  return test !== undefined && dropsOnlyEmpty(test, context) ? unwrapExpression(callee?.object) : undefined;
+}
+
+/** `(...where: readonly [SQL, ...SQL[]])`: the type refuses an empty list. */
+function isTypedFilled(list: AstNode, context: RuleContext): boolean {
+  const name = findVariable(list, context)?.defs?.[0]?.name;
+  const annotation =
+    name?.typeAnnotation ?? (name?.parent?.type === "RestElement" ? name.parent.typeAnnotation : undefined);
+  let type = annotation?.typeAnnotation;
+  if (type?.type === "TSTypeOperator") type = type.typeAnnotation;
+  return type?.type === "TSTupleType" && type.elementTypes?.[0]?.type === "TSTypeReference";
 }
 
 /** The list behind `list.map(...)`, which has as many items. */
@@ -235,15 +264,20 @@ export const drizzleSqlTraps: RuleModule = {
     };
 
     const holdsPredicate = (spread: AstNode): boolean => {
-      const source = unwrapExpression(spread.argument);
+      const written = unwrapExpression(spread.argument);
+      const filtered = withoutEmptyFilter(written, context);
+      const source = filtered ?? written;
       const list = mappedList(source);
-      if (source === undefined || list === undefined) return false;
+      if (written === undefined || source === undefined || list === undefined) return false;
+      if (isTypedFilled(list, context) && !canShrink(list, context)) return true;
       const isMapped = source !== list;
       if (isMapped && !isPredicate(mappedItem(source))) return false;
       const items = resolveConstExpr(list, context);
-      const guard = findLengthGuard(spread, list, context);
-      if (guard !== undefined && !canShrink(list, context, guard.range[0])) {
-        if (isMapped) return true;
+      // A list with items in it can still be empty after a filter, so only what is left of it counts.
+      const counted = filtered === undefined ? list : written;
+      const guard = findLengthGuard(spread, counted, context);
+      if (guard !== undefined && !canShrink(counted, context, guard.range[0])) {
+        if (isMapped || filtered !== undefined) return true;
         return items?.type === "ArrayExpression"
           ? writtenItems(list, items, context).every(isPredicate)
           : !maybeHoldsUndefined(list, context);

@@ -6,6 +6,7 @@ import {
   type AstNode,
   type RuleModule,
 } from "../ast.ts";
+import { isOlderThan } from "../versions.ts";
 
 // `astro/zod` re-exports `zod/v4`.
 const ZOD_CLASSIC_MODULES = new Set(["zod", "zod/v4", "astro/zod"]);
@@ -124,6 +125,7 @@ export const preferZodValidate: RuleModule = {
         if (target === undefined) return;
         const call = isSafeParseCall(target, miniRoots, miniSafeParseFns);
         if (call === undefined) return;
+        if (isOlderThan(context.filename, "zod", [4, 6])) return;
         const replacement = call.method === "safeParseAsync" ? "validateAsync" : "validate";
         const useMini = call.isMiniStandalone || (hasMiniZod && !hasClassicZod);
         context.report({
@@ -143,7 +145,7 @@ export const preferZodValidate: RuleModule = {
         const args = node.arguments ?? [];
 
         if (method === "record" && args.length === 1) {
-          context.report({ node, messageId: "legacyRecord" });
+          if (!isOlderThan(context.filename, "zod", [4, 0])) context.report({ node, messageId: "legacyRecord" });
           return;
         }
         if (disallowCompile && method === "compile") {

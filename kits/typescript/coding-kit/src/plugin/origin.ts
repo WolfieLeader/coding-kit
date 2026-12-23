@@ -178,7 +178,8 @@ function escapesSql(name: string): boolean {
 const NO_SQL_PACKAGE = /css|glob(?!al)|html|markdown|reg_?exp?|shell|url/i;
 /** `COLUMNS.includes(sort)` and `ALLOWED.has(next)`, or a function that says so by its name: `isSafePath(next)`. */
 const ALLOWING_METHODS = new Set(["has", "includes"]);
-const ALLOWS = /^(?:is|assert|ensure)_?(?:allowed|known|local|relative|safe|same_?(?:origin|site)|trusted)/i;
+const ALLOWS =
+  /^(?:is|assert|ensure)_?(?:valid_?)?(?:allowed|internal_?(?:link|path|redirect|route|url)|known|local|relative|safe|same_?(?:origin|site)|trusted)/i;
 /** `PAGE_SIZE`: by convention, a value that someone wrote down in the code. */
 const CONSTANT = /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)*$/;
 
@@ -411,7 +412,13 @@ function allows(test: AstNode | null | undefined, text: string, context: RuleCon
       if (node.type !== "CallExpression" || negated) return false;
       const callee = unwrapExpression(node.callee);
       const method = getMemberPropertyName(callee);
-      if (!(node.arguments ?? []).some((argument) => context.sourceCode.getText(argument) === text)) return false;
+      // `isSafe(next)`, and `isSafe({ path: next, base })`.
+      const checked = (node.arguments ?? []).flatMap((argument) =>
+        argument.type === "ObjectExpression"
+          ? (argument.properties ?? []).map(({ value }) => value).filter(isAstNode)
+          : [argument],
+      );
+      if (!checked.some((value) => context.sourceCode.getText(value) === text)) return false;
       const list = method !== undefined && ALLOWING_METHODS.has(method) ? callee?.object : undefined;
       if (list == null) return ALLOWS.test(method ?? getIdentifierName(callee) ?? "");
       // A list that the caller sends allows what the caller likes.
@@ -1012,7 +1019,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
   const ofMethodCall = (call: AstNode, callee: AstNode, path: Path): Origin => {
     const method = getMemberPropertyName(callee) ?? "";
     const object = unwrapExpression(callee.object);
-    if (isRequestPart(nameOf(object), method)) return "request";
+    if (isRequestPart(ownerName(object), method)) return "request";
     const [first, second] = call.arguments ?? [];
     const owner = getIdentifierName(object) ?? "";
     if (method === "valid") return ofSent([validatorSchema(call)], path);
@@ -1055,6 +1062,16 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     // `const { limit }: { limit: number } = await req.json()`: nothing checked that type.
     if (isPlainType(type, context)) return origin === "request" ? origin : "fixed";
     return origin === "unknown" && isTextType(type) ? "text" : origin;
+  };
+
+  /** The name of what a part is read from, but for `const req = await fetch(url)`, which is an answer. */
+  const ownerName = (target: AstNode | undefined): string | undefined => {
+    const name = nameOf(target);
+    if (target?.type !== "Identifier" || !REQUEST_NAMES.has(name ?? "")) return name;
+    const defined = findVariable(target, context)?.defs?.[0]?.node;
+    return defined?.type === "VariableDeclarator" && unwrapExpression(defined.init)?.type === "AwaitExpression"
+      ? undefined
+      : name;
   };
 
   const ofEach = (parts: readonly (AstNode | null)[] | null | undefined, path: Path = []): Origin =>
@@ -1178,7 +1195,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
   const of = (part: AstNode | null | undefined, path: Path = []): Origin => {
     const target = unwrapExpression(part);
     if (target === undefined) return "fixed";
-    return path[0] !== undefined && isRequestPart(nameOf(target), path[0])
+    return path[0] !== undefined && isRequestPart(ownerName(target), path[0])
       ? "request"
       : (ofNode[target.type]?.(target, path) ?? "unknown");
   };

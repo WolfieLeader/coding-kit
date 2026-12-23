@@ -105,8 +105,6 @@ real	anomalyco/opencode/packages/core/src/snapshot.ts:147:46	directory and reaso
 -	anomalyco/opencode/packages/data/server/src/cron.ts:48:7
 -	anomalyco/opencode/packages/data/server/src/cron.ts:51:5
 -	anomalyco/opencode/packages/data/server/src/workflow.ts:38:7
--	anomalyco/opencode/packages/script/src/highlights.ts:65:40
--	anomalyco/opencode/packages/script/src/index.ts:74:1
 -	anomalyco/opencode/packages/server/src/handlers/session-error.ts:40:28
 -	anomalyco/opencode/packages/simulation/src/control-server.ts:170:43
 -	anomalyco/opencode/packages/simulation/src/control-server.ts:47:58

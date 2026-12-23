@@ -117,6 +117,8 @@ const SAFE_METADATA_WORDS = new Set([
   "endpoint",
   "path",
   "route",
+  "email",
+  "username",
 ]);
 
 /** Metadata words that hold the secret itself in a longer name: `token.magicUrl`, `credentials.authCode`. */
@@ -297,6 +299,9 @@ function narrowsToOwnError(test: AstNode | null | undefined, name: string): bool
 /** An error of the project's own class, by its declared type or by the `instanceof` around the read. */
 function isOwnError(node: AstNode, name: string, context: RuleContext): boolean {
   const type = findVariable(node, context)?.defs?.[0]?.name?.typeAnnotation?.typeAnnotation;
+  // `error: string` and `error: "expired" | "used"`: a text that the caller chose.
+  const choices = type?.type === "TSUnionType" ? (type.types ?? []) : [type];
+  if (choices.every((choice) => choice?.type === "TSStringKeyword" || choice?.type === "TSLiteralType")) return true;
   if (type?.type === "TSTypeReference") return isOwnErrorType(getIdentifierName(type.typeName) ?? "Error");
   for (let child = node, parent = node.parent; parent !== null && parent !== undefined; parent = parent.parent) {
     const isBranch = parent.type === "IfStatement" || parent.type === "ConditionalExpression";
@@ -522,7 +527,8 @@ function inspectCompoundOutput(node: AstNode, cfg: InspectConfig): void {
     return;
   }
   if (node.type === "LogicalExpression" || node.type === "BinaryExpression") {
-    inspectOutputExpr(node.left, cfg);
+    // `request && { path: request.path }` is the right side, or nothing.
+    if (node.operator !== "&&") inspectOutputExpr(node.left, cfg);
     inspectOutputExpr(node.right, cfg);
     return;
   }

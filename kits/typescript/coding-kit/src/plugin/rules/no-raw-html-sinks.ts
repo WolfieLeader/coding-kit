@@ -1,4 +1,5 @@
 import {
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getStringValue,
@@ -33,6 +34,34 @@ function isDocument(node: AstNode | null | undefined): boolean {
   return DOCUMENT_PROPERTIES.has(getMemberPropertyName(target) ?? "");
 }
 
+/** Each use of a variable made with `document.createElement(tag)`, as text: `frame.sandbox = ""`, `template.content`. */
+function usesOfElement(target: AstNode | null | undefined, tag: string, context: RuleContext): readonly string[] {
+  const made = resolveConstExpr(target, context);
+  const callee = made?.type === "CallExpression" ? unwrapExpression(made.callee) : undefined;
+  if (getMemberPropertyName(callee) !== "createElement" || target == null) return [];
+  if (getStringValue(made?.arguments?.[0])?.toLowerCase() !== tag) return [];
+  const uses = (findVariable(target, context)?.references ?? []).filter(({ init }) => init !== true);
+  return uses.map(({ identifier }) => {
+    let use = identifier;
+    while (use.parent?.type === "MemberExpression" && use.parent.object === use) use = use.parent;
+    const { parent } = use;
+    const isActedOn =
+      parent?.type === "CallExpression" ? parent.callee === use : parent?.type === "AssignmentExpression";
+    return context.sourceCode.getText(isActedOn ? (parent ?? use) : use);
+  });
+}
+
+/**
+ * A `<template>` that the code only reads the text of (its content is in no page), or a frame with a `sandbox` that
+ * allows no scripts.
+ */
+function runsNothing(target: AstNode | null | undefined, context: RuleContext): boolean {
+  const template = usesOfElement(target, "template", context);
+  if (template.length > 0) return template.every((use) => /\.innerHTML\b|\.textContent$/.test(use));
+  const sandbox = usesOfElement(target, "iframe", context).filter((use) => /\bsandbox\b/.test(use));
+  return sandbox.length > 0 && sandbox.every((use) => /["'`]/.test(use) && !use.includes("allow-scripts"));
+}
+
 export const noRawHtmlSinks: RuleModule = {
   meta: {
     type: "problem",
@@ -57,7 +86,7 @@ export const noRawHtmlSinks: RuleModule = {
         const name = getMemberPropertyName(target);
         if (name === undefined || !HTML_PROPERTIES.has(name)) return;
         // `el.innerHTML += "<hr>"` appends static markup; the existing content was parsed before.
-        if (!isStatic(node.right, context)) report(node, name);
+        if (!isStatic(node.right, context) && !runsNothing(target?.object, context)) report(node, name);
       },
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
@@ -79,7 +108,8 @@ export const noRawHtmlSinks: RuleModule = {
           return;
         }
         if (method === "setAttribute" && getStringValue(resolveConstExpr(args[0], context)) === "srcdoc") {
-          if (args[1] !== undefined && !isStatic(args[1], context)) report(node, "srcdoc");
+          const isSafe = isStatic(args[1], context) || runsNothing(callee.object, context);
+          if (args[1] !== undefined && !isSafe) report(node, "srcdoc");
         }
       },
     };

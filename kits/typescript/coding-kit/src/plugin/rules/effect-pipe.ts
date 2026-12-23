@@ -229,6 +229,16 @@ function reportNestedUnaryPipe(
   return true;
 }
 
+/**
+ * The combinator that a call holds as the value it works on. In `x.pipe(Effect.andThen(Effect.flatMap(y, f)))` one
+ * argument makes a step, and `x` is that value.
+ */
+function nestedMethod(call: AstNode, methodOf: (node: AstNode | undefined) => string | undefined): string | undefined {
+  const isStep =
+    call.arguments?.length === 1 && getMemberPropertyName(unwrapExpression(call.parent?.callee)) === "pipe";
+  return isStep ? undefined : methodOf(call.arguments?.[0]);
+}
+
 export const effectPipe: RuleModule = {
   meta: {
     type: "suggestion",
@@ -322,14 +332,15 @@ export const effectPipe: RuleModule = {
         const outerMethod = getEffectCombinatorName(node);
         if (outerMethod === undefined) return;
 
-        const innerMethod = getEffectCombinatorName(args[0]);
+        const innerMethod = nestedMethod(node, getEffectCombinatorName);
         if (innerMethod === undefined) return;
 
+        // The outermost call gets the report.
         const parent = node.parent;
         if (
-          parent?.type === "CallExpression" &&
-          parent.arguments?.[0] === node &&
-          getEffectCombinatorName(parent) !== undefined
+          parent?.arguments?.[0] === node &&
+          getEffectCombinatorName(parent) !== undefined &&
+          nestedMethod(parent, getEffectCombinatorName) !== undefined
         ) {
           return;
         }

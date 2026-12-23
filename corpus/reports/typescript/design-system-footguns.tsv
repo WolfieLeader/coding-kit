@@ -1,6 +1,5 @@
 real	documenso/documenso/apps/docs/src/app/(home)/page.tsx:196:21	only the border colour changes on hover; transition-colors covers it
 real	documenso/documenso/apps/docs/src/app/(home)/page.tsx:211:21	only colours change on hover; transition-colors covers them
-false	documenso/documenso/apps/remix/app/components/embed/embed-paywall.tsx:7:20	shown in a frame, where 100vh is the height of the frame
 real	documenso/documenso/apps/remix/app/components/forms/public-profile-form.tsx:159:44	only colours change on hover; transition-colors covers them
 dropped	documenso/documenso/apps/remix/app/components/general/document-signing/document-signing-page-view-v2.tsx:76:20	signing page is sized to 100vh, so its bottom hides behind phone toolbars. The kit now asks only where the class is always wrong; here it depends on what the page holds
 real	documenso/documenso/apps/remix/app/components/general/envelope-editor/envelope-editor.tsx:178:20	as tall as 100vh, so its bottom hides behind phone toolbars
@@ -16,17 +15,10 @@ dropped	documenso/documenso/apps/remix/app/routes/_profile+/_layout.tsx:38:20	pu
 dropped	documenso/documenso/apps/remix/app/routes/_recipient+/_layout.tsx:38:20	layout of short recipient pages; 100vh adds needless scroll on phones. The kit now asks only where the class is always wrong; here it depends on what the page holds
 real	documenso/documenso/apps/remix/app/routes/_share+/_layout.tsx:5:21	short centered card: on a phone the address bar pushes it below the middle and adds a scroll
 real	documenso/documenso/apps/remix/app/routes/_unauthenticated+/_layout.tsx:8:21	short centered card: on a phone the address bar pushes it below the middle and adds a scroll
-real	documenso/documenso/apps/remix/app/routes/embed+/auth+/complete.tsx:52:20	short centered card: on a phone the address bar pushes it below the middle and adds a scroll
-real	documenso/documenso/apps/remix/app/routes/embed+/auth+/popup.tsx:358:20	short centered card: on a phone the address bar pushes it below the middle and adds a scroll
-false	documenso/documenso/apps/remix/app/routes/embed+/v1+/authoring+/_layout.tsx:124:22	shown in a frame, where 100vh is the height of the frame
-false	documenso/documenso/apps/remix/app/routes/embed+/v2+/authoring+/_layout.tsx:160:30	shown in a frame, where 100vh is the height of the frame
-false	documenso/documenso/apps/remix/app/routes/embed+/v2+/authoring+/envelope.create._index.tsx:147:22	shown in a frame, where 100vh is the height of the frame
-false	documenso/documenso/apps/remix/app/routes/embed+/v2+/authoring+/envelope.create._index.tsx:155:22	embed route shown in an iframe, where 100vh is the frame height
-false	documenso/documenso/apps/remix/app/routes/embed+/v2+/authoring+/envelope.edit.$id.tsx:153:22	shown in a frame, where 100vh is the height of the frame
-false	documenso/documenso/apps/remix/app/routes/embed+/v2+/authoring+/envelope.edit.$id.tsx:161:22	embed route shown in an iframe, where 100vh is the frame height
+dropped	documenso/documenso/apps/remix/app/routes/embed+/auth+/complete.tsx:52:20	a page under embed counts as shown in a frame; this one opens in a window, which its path does not say
+dropped	documenso/documenso/apps/remix/app/routes/embed+/auth+/popup.tsx:358:20	a page under embed counts as shown in a frame; this one opens in a window, which its path does not say
 real	documenso/documenso/packages/ui/primitives/sheet.tsx:100:16	as tall as 100vh, so its bottom hides behind phone toolbars
 real	documenso/documenso/packages/ui/primitives/sheet.tsx:75:16	as tall as 100vh, so its bottom hides behind phone toolbars
-false	documenso/documenso/packages/ui/primitives/toast.tsx:18:7	a limit on a stack of messages that rarely reaches it
 real	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/mfa/verify/page.tsx:16:22	short centered card: on a phone the address bar pushes it below the middle and adds a scroll
 real	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/oauth/layout.tsx:6:20	as tall as 100vh, so its bottom hides behind phone toolbars
 real	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/teams/page.tsx:43:22	short centered card: on a phone the address bar pushes it below the middle and adds a scroll
@@ -67,7 +59,6 @@ real	midday-ai/midday/apps/website/src/components/sections/testimonials-section.
 real	midday-ai/midday/apps/website/src/components/sections/time-savings-section.tsx:121:25	only the border colour changes on hover; transition-colors covers it
 real	midday-ai/midday/apps/website/src/components/sections/time-savings-section.tsx:172:25	only colours change on hover; transition-colors covers them
 dropped	midday-ai/midday/packages/ui/src/components/editor/extentions/bubble-menu/link-item.tsx:77:25	only colours should fade on hover, while the border width changes too. The rule names a narrower transition only when one covers every change
-false	midday-ai/midday/packages/ui/src/components/toast.tsx:16:7	a limit on a stack of messages that rarely reaches it
 dropped	midday-ai/midday/packages/ui/src/components/toast.tsx:25:3	only the swipe offset transitions; transition-transform covers it. The rule names a narrower transition only when one covers every change
 false	midday-ai/midday/packages/workbench/src/ui/components/app-sidebar.tsx:170:22	a tool that its team opens on a desktop
 false	midday-ai/midday/packages/workbench/src/ui/components/layout/shell.tsx:11:24	a tool that its team opens on a desktop

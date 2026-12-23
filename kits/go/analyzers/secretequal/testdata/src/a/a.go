@@ -247,3 +247,39 @@ func badConfirmNoPassword(apiKey, confirmKey, passwordHash, confirmHash, confirm
 		passwordHash == confirmHash || // want "compare secrets in constant time"
 		passwordHash == confirmPasswordHash // want "compare secrets in constant time"
 }
+
+type credential struct{ User, Password, AccessToken, RefreshToken string }
+
+// Did anything change since the last save?
+func goodChanged(previous, saved credential, lastAccessToken, lastRefreshToken string) bool {
+	return previous.User != saved.User || (previous.Password != saved.Password) ||
+		saved.AccessToken != lastAccessToken || saved.RefreshToken != lastRefreshToken
+}
+
+// One comparison can be a guess at the secret before the last change, and so can one with what a caller sent.
+func badOlder(previous, given, req credential, oldPassword string) bool {
+	if previous.AccessToken == given.AccessToken { // want "compare secrets in constant time"
+		return true
+	}
+
+	if oldPassword == given.Password { // want "compare secrets in constant time"
+		return true
+	}
+
+	return previous.User == req.User && previous.Password == req.Password // want "compare secrets in constant time"
+}
+
+// Connection: keep-alive, Upgrade.
+func goodHeaderWord(header, token string) bool {
+	for part := range strings.SplitSeq(header, ",") {
+		if strings.EqualFold(strings.TrimSpace(part), token) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func badFold(given, apiToken string) bool {
+	return strings.EqualFold(given, apiToken) // want "compare secrets in constant time"
+}

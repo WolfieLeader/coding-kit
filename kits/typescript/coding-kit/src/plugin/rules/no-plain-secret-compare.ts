@@ -1,4 +1,5 @@
 import {
+  closest,
   enclosingFunction,
   getIdentifierName,
   findVariable,
@@ -13,6 +14,7 @@ import {
   resolveConstExpr,
   splitWords,
   unwrapExpression,
+  walkAst,
   type AstNode,
   type RuleContext,
   type RuleModule,
@@ -271,8 +273,12 @@ function isEnumMember(node: AstNode | undefined): boolean {
   );
 }
 
-/** An object or symbol made to be compared by identity, or bytes written out as numbers (`Buffer.from([0x89, 0x50])`). */
+/**
+ * An object or symbol made to be compared by identity, or bytes written out as numbers (`Buffer.from([0x89, 0x50])`).
+ * A constant called `LOCAL_FILE_SIGNATURE` is a file format's mark: nobody writes down the proof of one message.
+ */
 function isIdentityOrFixedBytes(node: AstNode | undefined, context: RuleContext): boolean {
+  if (/^[A-Z][A-Z\d_]*_SIGNATURE$/.test(getIdentifierName(unwrapExpression(node)) ?? "")) return true;
   const value = resolveConstExpr(node, context);
   if (value?.type === "ObjectExpression") return true;
   if (value?.type !== "CallExpression" && value?.type !== "NewExpression") return false;
@@ -446,6 +452,23 @@ function namedSecret(
   return mustBeKnown ? secrets[0] : secrets.find((name) => hasWord(splitWords(name), CREDENTIAL_WORDS));
 }
 
+/** What only a page or an extension has. Nobody but its own visitor can time what runs there. */
+const PAGE_GLOBALS = new Set(["chrome", "document", "localStorage", "sessionStorage", "window"]);
+
+function runsInPage(compared: AstNode | undefined, context: RuleContext): boolean {
+  let found = false;
+  const file = closest(compared, ({ type }) => type === "Program");
+  walkAst(file, (node) => {
+    const owner = node.type === "MemberExpression" ? unwrapExpression(node.object) : undefined;
+    found ||=
+      owner !== undefined &&
+      PAGE_GLOBALS.has(getIdentifierName(owner) ?? "") &&
+      findVariable(owner, context) === undefined;
+    return !found;
+  });
+  return found;
+}
+
 /** The name of the secret that comparing the two operands leaks, if either is one. */
 function comparedSecret(
   left: AstNode | undefined,
@@ -467,6 +490,8 @@ function comparedSecret(
       isIdentityOrFixedBytes(node, context),
   );
   if (isKnown || isNoGuess(left, right, context)) return undefined;
+  const asksCaller = operands.some((node) => originOf(node, context) === "request");
+  if (!asksCaller && runsInPage(left, context)) return undefined;
   // Timing tells a secret only to someone who sends guesses. Two values of our own have no such someone.
   return operands.some((node) => letsAnyTextIn(node, context) || isSent(node, context)) ? secret : undefined;
 }

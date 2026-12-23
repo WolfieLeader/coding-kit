@@ -46,4 +46,4 @@ function parseUrl(text: string) {
 
 ## Details
 
-Refuse a `catch` that drops the error without a word. A comment that says why passes, and so does a `try` around one question (is this JSON, a URL, a file?) that answers no.
+Refuse a `catch` that drops the error without a word. A comment that says why passes, and so does a `try` around one question (is this JSON, a URL, a file?) that answers no, or a `catch` that gives another answer than the `try`. In an app, telling the visitor is an answer only when the text names the cause: "Invalid JSON", and not "Something went wrong".

@@ -1,4 +1,4 @@
-import { getIdentifierName, type AstNode, type RuleModule } from "../ast.ts";
+import { getIdentifierName, getPropertyName, type AstNode, type RuleModule } from "../ast.ts";
 
 const HAS_LATIN = /\p{Script=Latin}/u;
 const HAS_CYRILLIC = /\p{Script=Cyrillic}/u;
@@ -69,6 +69,20 @@ function describeMixedScript(name: string): string | undefined {
   return undefined;
 }
 
+/**
+ * `ı` in `{ ı: "i", ğ: "g" }` and `α` in `{ α: "ᵅ", β: "ᵝ" }`, a table of letters: a key beside it is in the same script
+ * and looks like no ASCII letter, so the letter is meant.
+ */
+function isLetterOfTable(node: AstNode, name: string): boolean {
+  const property = node.parent;
+  if (property?.type !== "Property" || property.key !== node || property.computed === true) return false;
+  const script = [HAS_LATIN, HAS_CYRILLIC, HAS_GREEK, HAS_ARMENIAN].find((pattern) => pattern.test(name));
+  return (property.parent?.properties ?? []).some(({ key }) => {
+    const other = getPropertyName(key) ?? "";
+    return script?.test(other) === true && !/[a-z]/i.test(other) && describeMixedScript(other) === undefined;
+  });
+}
+
 export const noConfusableIdentifiers: RuleModule = {
   meta: {
     type: "problem",
@@ -87,7 +101,7 @@ export const noConfusableIdentifiers: RuleModule = {
       const name = typeof node.name === "string" ? node.name : getIdentifierName(node);
       if (name === undefined) return;
       const scripts = describeMixedScript(name);
-      if (scripts !== undefined) {
+      if (scripts !== undefined && (/[a-z]/i.test(name) || !isLetterOfTable(node, name))) {
         context.report({ node, messageId: "confusable", data: { name, scripts } });
       }
     };

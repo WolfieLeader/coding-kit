@@ -34,4 +34,4 @@ const user = zUser.parse(await res.json());
 
 ## Details
 
-Require reading or cancelling every awaited `fetch` response body (except `HEAD`).
+Require reading or cancelling every awaited `fetch` response body (except `HEAD`) on a server. A browser reads to the end by itself, so a file that says `"use client"` or imports a hook from React passes.

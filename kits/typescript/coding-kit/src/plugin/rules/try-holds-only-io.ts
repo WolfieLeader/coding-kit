@@ -50,9 +50,10 @@ function isTryPropertyOfTryPromise(node: AstNode | null | undefined, effectNames
 
 function isInsideTryPromiseTry(node: AstNode, effectNames: ReadonlySet<string>): boolean {
   for (let current = node.parent; current !== null && current !== undefined; current = current.parent) {
-    if (isFunctionNode(current) && isTryPropertyOfTryPromise(current.parent, effectNames)) {
-      return true;
-    }
+    if (!isFunctionNode(current)) continue;
+    if (isTryPropertyOfTryPromise(current.parent, effectNames)) return true;
+    // `{ onSave: (next) => Effect.runPromise(save(next)) }` hands a function to someone else, who calls it later.
+    if (current.parent?.type === "Property" || current.parent?.type === "VariableDeclarator") return false;
   }
   return false;
 }

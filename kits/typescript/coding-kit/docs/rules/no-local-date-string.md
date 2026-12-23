@@ -2,7 +2,7 @@
 
 Give a date text its time zone.
 
-**Severity:** 🟡 Medium · **Stack:** Core TypeScript · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Core TypeScript · **Runs:** Prod only
 
 ## Why
 

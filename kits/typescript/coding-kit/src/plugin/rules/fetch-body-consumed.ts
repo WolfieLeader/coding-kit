@@ -1,9 +1,11 @@
 import {
+  asNodeList,
   getMemberPropertyName,
   getObjectProperty,
   getPropertyName,
   getStringValue,
   isAstNode,
+  isClientStatement,
   isGlobalOrBareIdentifier,
   isShadowedIdentifier,
   resolveConstExpr,
@@ -66,19 +68,25 @@ export const fetchBodyConsumed: RuleModule = {
     schema: [],
   },
   create(context) {
+    let inPage = false;
+    const needsNoRead = (node: AstNode | null | undefined): boolean => inPage || !isBodyFetch(context, node);
     return {
+      // A browser reads the body to its end by itself, and has no pool that runs dry.
+      Program(node) {
+        inPage = asNodeList(node.body).some((statement) => isClientStatement(statement));
+      },
       ExpressionStatement(node) {
         let expression = unwrapExpression(node.expression);
         if (expression?.type === "UnaryExpression" && expression.operator === "void") {
           expression = unwrapExpression(expression.argument);
         }
-        if (expression?.type === "AwaitExpression" && isBodyFetch(context, expression.argument)) {
+        if (expression?.type === "AwaitExpression" && !needsNoRead(expression.argument)) {
           context.report({ node, messageId: "unread" });
         }
       },
       MemberExpression(node) {
         const obj = unwrapExpression(node.object);
-        if (obj?.type !== "AwaitExpression" || !isBodyFetch(context, obj.argument)) return;
+        if (obj?.type !== "AwaitExpression" || needsNoRead(obj.argument)) return;
         const prop = getMemberPropertyName(node);
         if (prop !== undefined && HEAD_ONLY.has(prop)) {
           context.report({ node, messageId: "unread" });
@@ -86,7 +94,7 @@ export const fetchBodyConsumed: RuleModule = {
       },
       VariableDeclarator(node) {
         const init = unwrapExpression(node.init);
-        if (init?.type !== "AwaitExpression" || !isBodyFetch(context, init.argument)) return;
+        if (init?.type !== "AwaitExpression" || needsNoRead(init.argument)) return;
         const id = node.id;
         if (id?.type === "ObjectPattern") {
           const takesBody = (id.properties ?? []).some(

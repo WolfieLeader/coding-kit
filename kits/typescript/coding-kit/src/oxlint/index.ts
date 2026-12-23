@@ -100,9 +100,17 @@ export const TEST_FILES: readonly string[] = [
   "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
   "**/__tests__/**",
   "**/tests/**",
+  "**/__mocks__/**",
+  "playwright/**",
+  "apps/*/playwright/**",
   "e2e/**",
   "apps/*/e2e/**",
   "packages/*/e2e/**",
+  "e2e-tests/**",
+  "apps/e2e/**",
+  "packages/e2e/**",
+  "packages/e2e-tests/**",
+  "packages/e2e_tests/**",
   "test-utils/**",
   "apps/*/test-utils/**",
   "packages/*/test-utils/**",
@@ -151,13 +159,10 @@ const SERVER_LAYERS: ReadonlySet<DecisionLayerName> = new Set<DecisionLayerName>
 ]);
 
 const KIT_BASE_ALWAYS_RULES: readonly string[] = [
-  "coding-kit/no-local-date-string",
-  "coding-kit/no-plain-secret-compare",
   "coding-kit/require-catch-binding",
   "coding-kit/disable-needs-reason",
   "coding-kit/no-invisible-characters",
   "coding-kit/no-case-mismatched-compare",
-  "coding-kit/safe-file-mode",
   "coding-kit/no-write-only-collection",
   "coding-kit/no-constant-lookup",
   "coding-kit/no-confusable-identifiers",
@@ -170,6 +175,10 @@ const KIT_BASE_ALWAYS_RULES: readonly string[] = [
 ];
 
 const KIT_BASE_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/safe-file-mode",
+  "coding-kit/no-plain-secret-compare",
+  // A test runs in one zone, which it sets or shares with the code that it asks.
+  "coding-kit/no-local-date-string",
   "coding-kit/no-junk-drawer-folders",
   "coding-kit/bounded-decompress",
   "coding-kit/no-json-parse-cast",
@@ -192,14 +201,14 @@ const KIT_BASE_TEST_ONLY_RULES: readonly string[] = [
 ];
 
 const KIT_BACKEND_RULES: readonly string[] = [
-  "coding-kit/drizzle-no-outer-db-in-tx",
-  "coding-kit/drizzle-write-needs-where",
   "coding-kit/drizzle-sql-traps",
   "coding-kit/drizzle-no-legacy-v0-api",
   "coding-kit/drizzle-column-types",
 ];
 
 const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/drizzle-write-needs-where",
+  "coding-kit/drizzle-no-outer-db-in-tx",
   "coding-kit/env-only-in-config",
   "coding-kit/no-raw-sql-sinks",
   "coding-kit/safe-telemetry-keys",

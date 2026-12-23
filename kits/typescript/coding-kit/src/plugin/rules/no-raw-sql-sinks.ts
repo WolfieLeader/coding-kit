@@ -228,15 +228,15 @@ function looksLikeSqlTemplate(node: AstNode, insideSink: boolean, context: RuleC
   return letsInputIn(text) && looksLikeSqlText(text, insideSink);
 }
 
-/** prisma.$queryRaw`…` binds each value, as sql`…` does; `$queryRawUnsafe(…)` doesn't. */
-const PRISMA_TAGS = new Set(["$executeRaw", "$queryRaw"]);
+/** prisma.$queryRaw`…` and Prisma.sql`…` bind each value, as sql`…` does; `$queryRawUnsafe(…)` doesn't. */
+const BINDING_TAGS = new Set(["$executeRaw", "$queryRaw", "sql"]);
 
 function isSqlTaggedExpression(node: AstNode | undefined, sqlTags: ReadonlySet<string>): boolean {
   const target = unwrapExpression(node);
   if (target?.type !== "TaggedTemplateExpression") return false;
   const tag = unwrapExpression((target as AstNode & { readonly tag?: AstNode | null }).tag);
   const method = tag?.type === "MemberExpression" ? getMemberPropertyName(tag) : undefined;
-  if (method !== undefined && PRISMA_TAGS.has(method)) return true;
+  if (method !== undefined && BINDING_TAGS.has(method)) return true;
   const name = getIdentifierName(tag);
   return name !== undefined && sqlTags.has(name);
 }

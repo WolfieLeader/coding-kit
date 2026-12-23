@@ -1,4 +1,4 @@
-import { getStringValue, isAstNode, unwrapExpression, type AstNode, type RuleModule } from "../ast.ts";
+import { closest, getStringValue, isAstNode, unwrapExpression, type AstNode, type RuleModule } from "../ast.ts";
 
 const SIZED_CLASS_RE = /(?:^|[\s"'`])(?:aspect-|size-)[^\s"'`]+/;
 const WIDTH_CLASS_RE = /(?:^|[\s"'`])w-(?!auto\b|fit\b|min\b|max\b)[^\s"'`]+/;
@@ -7,8 +7,8 @@ const HEIGHT_CLASS_RE = /(?:^|[\s"'`])h-(?!auto\b|fit\b|min\b|max\b)[^\s"'`]+/;
 /** Tailwind writes these; a name such as `thumb` or `logo` has its size in a stylesheet. */
 const UTILITY_CLASS_RE =
   /^(?:[\w-]+:)*!?-?(?:(?:min-|max-)?[hw]|[mp][trblxyse]?|bg|block|border|col|contain|flex|grid|grow|inline|inset|object|opacity|order|rounded|row|shadow|shrink|transition|z)(?:-|$)/;
-/** Pictures that a server draws from JSX: a social preview, or an email. Nobody sees one move. */
-const DRAWN_FILE_RE = /(?:open-?graph|og-image|twitter-image|[/\\](?:emails?|og)[/\\])/i;
+/** Pictures that a server draws from JSX: a social preview, an email or a PDF. Nobody sees one move. */
+const DRAWN_FILE_RE = /(?:open-?graph|og-image|twitter-image|to-?pdf|[/\\](?:emails?|og|pdf)[/\\])/i;
 
 function getJsxTagName(opening: AstNode): string | undefined {
   const name = opening.name;
@@ -41,6 +41,25 @@ function attrHasSizingClass(attr: AstNode, getText: (n?: AstNode) => string): bo
   if (/(?:^|[\s"'`])(?:absolute|fixed|hidden|(?:max-)?h-full)(?:$|[\s"'`])/.test(text)) return true;
   const names = getJsxAttrStringValue(attr)?.split(/\s+/).filter(Boolean) ?? [];
   return names.length > 0 && !names.some((name) => UTILITY_CLASS_RE.test(name));
+}
+
+/** Out of the page's flow, or with a size of its own that cuts off what is too big. */
+function isFixedBox(classes: string): boolean {
+  if (/(?:^|\s)(?:absolute|fixed)(?:\s|$)/.test(classes)) return true;
+  const isSized = /(?:^|\s)size-/.test(classes) || (/(?:^|\s)w-/.test(classes) && /(?:^|\s)h-/.test(classes));
+  return isSized && /(?:^|\s)overflow-(?:clip|hidden)(?:\s|$)/.test(classes);
+}
+
+/** `<style>` beside the image that sizes `img`, or a box around it whose place doesn't depend on the image. */
+function isSizedOutside(opening: AstNode, getText: (n?: AstNode) => string): boolean {
+  const inner = opening.parent;
+  const box = closest(inner?.parent, ({ type }) => type === "JSXElement");
+  if (box === undefined) return false;
+  if (/<style[\s>][^]*\bimg\b[^]+<\/style>/.test(getText(box))) return true;
+  return (box.openingElement?.attributes ?? []).some(
+    (attr) =>
+      ["className", "class"].includes(getJsxAttrName(attr) ?? "") && isFixedBox(getJsxAttrStringValue(attr) ?? ""),
+  );
 }
 
 function inspectImgAttributes(
@@ -109,7 +128,7 @@ export const requireImageDimensions: RuleModule = {
         if (lazyHighPriority) {
           context.report({ node, messageId: "lazyHighPriority" });
         }
-        if (missingDims) {
+        if (missingDims && !isSizedOutside(node, (n) => context.sourceCode.getText(n))) {
           context.report({ node, messageId: "missingDimensions" });
         }
       },

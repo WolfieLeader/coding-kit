@@ -1,12 +1,5 @@
-false	midday-ai/midday/apps/dashboard/src/components/charts/burn-rate-chart.tsx:114:31	one chart per page draws this gradient
-false	midday-ai/midday/apps/dashboard/src/components/charts/burn-rate-chart.tsx:99:17	a page shows this chart once
-false	midday-ai/midday/apps/dashboard/src/components/charts/runway-chart.tsx:138:19	one chart per page draws this gradient
-false	midday-ai/midday/apps/dashboard/src/components/charts/stacked-bar-chart.tsx:97:17	a page shows this chart once
 dropped	midday-ai/midday/packages/app-store/src/google-drive/assets/logo.tsx:37:19	shared logo component; each copy defines the same clip path id. The copies hold the same shape, so each reference still draws right
 dropped	midday-ai/midday/packages/app-store/src/xero/assets/logo.tsx:12:11	shared logo drawn in the app card and the detail sheet together. The copies hold the same shape, so each reference still draws right
-false	midday-ai/midday/packages/ui/src/components/animations/burnrate-animation.tsx:197:21	the website shows this animation once
 real	midday-ai/midday/packages/ui/src/components/icons.tsx:236:19	shared Google icon with clip path id "a", also used by another icon's mask
 real	midday-ai/midday/packages/ui/src/components/icons.tsx:413:9	shared icon with mask id "a", also used by the Google icon's clip path
 real	midday-ai/midday/packages/ui/src/components/icons.tsx:765:11	shared icon library; each copy of the icon defines the same gradient id
-false	midday-ai/midday/packages/workbench/src/ui/pages/metrics.tsx:411:19	one chart on one page draws this gradient
-false	midday-ai/midday/packages/workbench/src/ui/pages/metrics.tsx:430:19	a page component, shown once

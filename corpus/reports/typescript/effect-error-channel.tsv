@@ -97,7 +97,6 @@ real	anomalyco/opencode/packages/client/src/effect/service.ts:83:16	a failed cle
 -	anomalyco/opencode/packages/core/src/bus.ts:611:33
 -	anomalyco/opencode/packages/core/src/bus.ts:618:46
 -	anomalyco/opencode/packages/core/src/bus.ts:625:33
-false	anomalyco/opencode/packages/core/src/codemode/agents.ts:349:99	closes a worker at the end, best effort
 -	anomalyco/opencode/packages/core/src/codemode/bun.ts:111:89
 -	anomalyco/opencode/packages/core/src/codemode/bun.ts:294:91
 -	anomalyco/opencode/packages/core/src/codemode/fetch.ts:74:27

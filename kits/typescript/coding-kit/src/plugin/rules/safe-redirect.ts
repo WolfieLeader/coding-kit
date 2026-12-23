@@ -35,7 +35,10 @@ const REDIRECT_RECEIVERS = new Set([
 const HEADER_RECEIVER_NAME =
   /^(?:headers?|hdrs?|resHeaders?|responseHeaders?|replyHeaders?|outHeaders?|initHeaders?)$/i;
 const LOCATION_METHODS = new Set(["assign", "replace"]);
-const SAFE_HELPER_PATTERN = /^(?:safe|validate|sanitize|toSafe|assertSafe)Redirect/i;
+const SAFE_HELPER_PATTERN =
+  /^(?:(?:safe|validate|sanitize|toSafe|assertSafe)redirect|(?:to|get)?(?:safe|same_?(?:origin|site))_?(?:path|redirect|url))/i;
+/** `safePath`: what the code checked, as `isSafePath(next)` and `safeRedirect(next)` say it of a function. */
+const SAFE_NAME = /^(?:safe|sanitized|validated)(?:[A-Z_]|$)/;
 const SAFE_SAME_SITE_PATH = /^\/(?![/\\\t\r\n])/;
 const WHATWG_STRIPPED_WS = /[\t\r\n]/;
 
@@ -105,6 +108,10 @@ function isSafeRedirectTarget(
   inBrowser = false,
 ): boolean {
   const target = resolveConstExpr(node, context);
+  // A parameter, or a `let` that one branch sets. The value of a `const` can be read, so its name proves nothing.
+  if (target?.type === "Identifier" && SAFE_NAME.test(getIdentifierName(target) ?? "")) {
+    if (originOf(target, context) !== "request") return true;
+  }
   // `if (new URL(target, SITE).origin !== SITE) return` names the variable, and not what it was made from.
   if (node === undefined || target === undefined || isCheckedUrl(node, context)) return true;
 
@@ -117,12 +124,20 @@ function isSafeRedirectTarget(
     if (head.startsWith("/") && head.length > 1) return isSafeStaticRelativePath(head);
   }
 
+  // `sameSitePath(next) ?? "/"`.
+  if (target.type === "LogicalExpression" && target.operator !== "&&") {
+    return [target.left, target.right].every((side) =>
+      isSafeRedirectTarget(side ?? undefined, allowBuilders, context, inBrowser),
+    );
+  }
+
   // Allow explicit redirect sanitization helpers or configured builders.
   if (target.type === "CallExpression") {
     const callee = unwrapExpression(target.callee);
     const calleeName = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
     if (calleeName !== undefined && (SAFE_HELPER_PATTERN.test(calleeName) || allowBuilders.has(calleeName))) {
-      return true;
+      // A helper in this file that returns `url.pathname` lets `https://example.com//evil.example` through.
+      return !hostParts(target, context).some((part) => getMemberPropertyName(part) === "pathname");
     }
   }
   if (inBrowser && mayRunCode(target, context)) return false;

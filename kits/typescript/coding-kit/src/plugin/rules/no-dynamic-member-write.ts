@@ -1,6 +1,7 @@
 import {
   findVariable,
   getIdentifierName,
+  getMemberPropertyName,
   getStringValue,
   isAllowedRelativePath,
   isAstNode,
@@ -16,17 +17,30 @@ interface NoDynamicMemberWriteOptions {
   readonly allowPaths?: readonly string[];
 }
 
+/** `rows.reduce((table, row) => { table[row.id] = row; return table; }, {})`. */
+function isReduceTable(param: AstNode | undefined, fn: AstNode | undefined): boolean {
+  const call = fn?.parent;
+  return (
+    param !== undefined &&
+    fn?.params?.[0] === param &&
+    call?.type === "CallExpression" &&
+    getMemberPropertyName(unwrapExpression(call.callee)) === "reduce" &&
+    unwrapExpression(call.arguments?.[1])?.type === "ObjectExpression"
+  );
+}
+
 /** A variable that holds `{}`, or is typed `Record<string, …>` or `{ [name: string]: … }`: a table, and no page element. */
 function isTable(node: AstNode | null | undefined, context: RuleContext): boolean {
   const target = unwrapExpression(node);
   if (target?.type !== "Identifier") return false;
   const defined = findVariable(target, context)?.defs?.[0];
+  if (isReduceTable(defined?.name, defined?.node)) return true;
   // A caller can pass an element for `el: Record<string, unknown>`.
   if (defined?.node?.type !== "VariableDeclarator") return false;
+  if (resolveConstExpr(target, context)?.type === "ObjectExpression") return true;
   const type = defined.name?.typeAnnotation?.typeAnnotation;
   if (type?.type === "TSTypeReference") return getIdentifierName(type.typeName) === "Record";
-  if (type?.type === "TSTypeLiteral") return (type.members ?? []).some(({ type: kind }) => kind === "TSIndexSignature");
-  return resolveConstExpr(target, context)?.type === "ObjectExpression";
+  return type?.type === "TSTypeLiteral" && (type.members ?? []).some(({ type: kind }) => kind === "TSIndexSignature");
 }
 
 /** `/v1/logs?kind=${kind}`: with a character that no property name has, the key is never `innerHTML` or `__proto__`. */
@@ -42,10 +56,26 @@ function namesNoProperty(key: AstNode | null | undefined, context: RuleContext):
   return (texts ?? [getStringValue(target)]).some((text) => /[^\w$]/.test(text ?? ""));
 }
 
+/** `for (const [code] of Object.entries(text)) text[code] = …`, `Object.keys(text)` or `in text`: `text` has that key. */
+function isOwnKey(key: AstNode | undefined, owner: AstNode | null | undefined, context: RuleContext): boolean {
+  const defined = key?.type === "Identifier" ? findVariable(key, context)?.defs?.[0]?.node : undefined;
+  const loop = defined?.parent?.parent;
+  if (loop == null || owner == null || loop.left !== defined?.parent) return false;
+  const { getText } = context.sourceCode;
+  const name = getIdentifierName(key);
+  const list = unwrapExpression(loop.right);
+  if (loop.type === "ForInStatement") return list !== undefined && getText(list) === getText(owner);
+  const isKeys = getIdentifierName(defined?.id) === name;
+  const isEntries = defined?.id?.type === "ArrayPattern" && getIdentifierName(defined.id.elements?.[0]) === name;
+  const of = getText(owner);
+  const text = list === undefined ? "" : getText(list);
+  return (isKeys && text === `Object.keys(${of})`) || (isEntries && text === `Object.entries(${of})`);
+}
+
 /** Text a caller can pick, for an element or an object of unknown kind. For a table, only text from a request. */
 function isOpenKey(member: AstNode, context: RuleContext): boolean {
   const key = isAstNode(member.property) ? member.property : undefined;
-  if (namesNoProperty(key, context)) return false;
+  if (namesNoProperty(key, context) || isOwnKey(key, member.object, context)) return false;
   const origin = originOf(key, context);
   return origin === "request" || (origin === "text" && !isTable(member.object, context));
 }

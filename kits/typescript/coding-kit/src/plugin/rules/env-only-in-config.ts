@@ -17,6 +17,9 @@ const WORKERS_SECRET_KEY_RE = /(?:_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_API_KEY
 const VITE_BUILTIN_ENV_KEYS = new Set(["MODE", "DEV", "PROD", "SSR", "BASE_URL"]);
 const ASTRO_BUILTIN_ENV_KEYS = new Set([...VITE_BUILTIN_ENV_KEYS, "SITE", "ASSETS_PREFIX"]);
 const ASTRO_ENV_SOURCES = new Set(["import.meta.env", "process.env", "node:process.env"]);
+/** What a shell or a terminal says about itself. A project's settings have no such value to check at startup. */
+const MACHINE_ENV_KEY =
+  /^(?:COLORTERM|EDITOR|FORCE_COLOR|HOME|LANG|LC_\w+|LOGNAME|NO_COLOR|PATH|SHELL|STY|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|TMPDIR|TMUX|USER|USERPROFILE|VISUAL|WT_SESSION|XDG_\w+|ZDOTDIR)$/;
 const WORKERS_CONTEXT_NAMES = new Set(["c", "ctx", "context"]);
 
 function isSpreadForwardingEnv(node: AstNode): boolean {
@@ -55,7 +58,7 @@ function getEnvSource(node: AstNode, builtinKeys: ReadonlySet<string>): string |
   if (prop === "env") {
     // Bundlers replace `process.env.NODE_ENV` where it stands, so it can't move to a config module.
     const read = node.parent?.type === "MemberExpression" ? getMemberPropertyName(node.parent) : undefined;
-    if (read === "NODE_ENV") return undefined;
+    if (read === "NODE_ENV" || MACHINE_ENV_KEY.test(read ?? "")) return undefined;
     for (const host of ENV_HOSTS) {
       if (isGlobalOrBareIdentifier(obj, host)) {
         return `${host}.env`;

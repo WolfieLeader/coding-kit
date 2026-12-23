@@ -44,4 +44,4 @@ The kit sets `disallowJit` for `cloudflare-workers` and `bun-compile`, where `ji
 
 ## Details
 
-Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates; with `disallowJit` (on in `cloudflare-workers` and `bun-compile`), flag `jit: true`.
+Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates (a list that its type keeps from being empty passes: `readonly [SQL, ...SQL[]]`); with `disallowJit` (on in `cloudflare-workers` and `bun-compile`), flag `jit: true`.

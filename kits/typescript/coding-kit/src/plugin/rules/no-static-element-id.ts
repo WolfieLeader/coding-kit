@@ -1,10 +1,13 @@
 import {
+  closest,
   enclosingFunction,
+  getIdentifierName,
   getMemberPropertyName,
   isAstNode,
   isStaticString,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -35,12 +38,21 @@ function isPerItem(node: AstNode): boolean {
   return ["flatMap", "map"].includes(getMemberPropertyName(callee) ?? "");
 }
 
+/** `GoogleIcon`, `icons.tsx`: an app draws an icon in many places at once, and most charts in one. */
+const DRAWN_OFTEN = /icon|logo|badge|spinner|avatar/i;
+
+function isDrawnOften(node: AstNode, context: RuleContext): boolean {
+  if (DRAWN_OFTEN.test(context.filename?.split(/[/\\]/).at(-1) ?? "")) return true;
+  const named = closest(node, ({ id }) => DRAWN_OFTEN.test(getIdentifierName(id) ?? ""));
+  return named !== undefined;
+}
+
 export const noStaticElementId: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Disallow a fixed `id` where the page is sure to hold it twice: on an SVG definition (`clipPath`, `mask`, a gradient), which every copy of an icon repeats, and on an element made in `.map()`.",
+        "Disallow a fixed `id` where the page is sure to hold it twice: on an SVG definition (`clipPath`, `mask`, a gradient) in an icon or a logo, which every copy repeats, and on an element made in `.map()`.",
     },
     messages: {
       staticId:
@@ -56,7 +68,9 @@ export const noStaticElementId: RuleModule = {
         if (!isId || !isStaticString(value?.type === "JSXExpressionContainer" ? value.expression : value)) return;
         const tag = domTag(node.parent);
         if (tag === undefined) return;
-        if (SVG_DEFINITIONS.has(tag) || isPerItem(node)) context.report({ node, messageId: "staticId" });
+        if (isPerItem(node) || (SVG_DEFINITIONS.has(tag) && isDrawnOften(node, context))) {
+          context.report({ node, messageId: "staticId" });
+        }
       },
     };
   },

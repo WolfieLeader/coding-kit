@@ -2,7 +2,7 @@
 
 Inside a transaction, use `tx` and not `db`.
 
-**Severity:** 🟠 High · **Stack:** Drizzle · **Runs:** Backend
+**Severity:** 🟠 High · **Stack:** Drizzle · **Runs:** Backend (prod)
 
 ## Why
 

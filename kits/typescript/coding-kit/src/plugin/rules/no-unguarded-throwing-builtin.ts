@@ -42,6 +42,22 @@ function isFunctionNode(node: AstNode): boolean {
   );
 }
 
+/** `JSON.parse(JSON.stringify(row))`, also with one call around the inner one: the text was written a moment ago. */
+function isOwnJson(node: AstNode | undefined, context: RuleContext): boolean {
+  const text = resolveConstExpr(node, context);
+  const call = text?.type === "CallExpression" && text.arguments?.length === 1 ? text : undefined;
+  return [call, call?.arguments?.[0]].some(
+    (made) =>
+      made !== undefined && /^JSON\.stringify\(/.test(context.sourceCode.getText(resolveConstExpr(made, context))),
+  );
+}
+
+/** `JSON.parse(decodeURIComponent(text))` is one place to put a `try` around, and one report. */
+function isInsideThrowing(node: AstNode, context: RuleContext): boolean {
+  const outer = node.parent;
+  return outer?.type === "CallExpression" && getThrowingBuiltinName(context, outer.callee) !== undefined;
+}
+
 /** Text the program didn't write: from a request, or kept by an older release in the browser. */
 function isOutsideText(node: AstNode | undefined, context: RuleContext): boolean {
   if (originOf(node, context) === "request") return true;
@@ -207,6 +223,8 @@ export const noUnguardedThrowingBuiltin: RuleModule = {
           name !== undefined &&
           text !== undefined &&
           isOutsideText(text, context) &&
+          !isInsideThrowing(node, context) &&
+          !(name === "JSON.parse" && isOwnJson(text, context)) &&
           !isInsideGuardedTry(node, context) &&
           !isChecked(text, name, context)
         ) {

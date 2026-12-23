@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"golang.org/x/tools/go/analysis"
+
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
@@ -44,6 +46,24 @@ func TestIsGenerated(t *testing.T) {
 	} {
 		if got := typeutil.IsGenerated(parse(t, tc.src)); got != tc.want {
 			t.Errorf("%s: IsGenerated = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestIsTestFile(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		src  string
+		want bool
+	}{
+		{"code that ships", "package a\n\nimport \"net/http\"\n", false},
+		{"a helper", "package a\n\nimport \"testing\"\n", true},
+		{"a stand-in server that compares with testify", "package a\n\nimport \"github.com/stretchr/testify/assert\"\n", true},
+	} {
+		if got := typeutil.IsTestFile(&analysis.Pass{Fset: token.NewFileSet()}, parse(t, tc.src)); got != tc.want {
+			t.Errorf("%s: IsTestFile = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

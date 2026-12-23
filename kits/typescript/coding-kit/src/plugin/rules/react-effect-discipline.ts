@@ -11,6 +11,7 @@ import {
   nameOf,
   resolveConstExpr,
   resolveStaticBoolean,
+  isShadowedIdentifier,
   unwrapExpression,
   walkAst,
   type AstNode,
@@ -174,7 +175,10 @@ function findFetchOrResourceStart(
     if (current.type !== "CallExpression" && current.type !== "NewExpression") return undefined;
     const callee = unwrapExpression(current.callee);
     const name = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
-    if (name === undefined) return undefined;
+    // `const { interval, setInterval } = useFilters()`: the setter of a state, and no timer.
+    if (name === undefined || (callee?.type === "Identifier" && isShadowedIdentifier(context, callee, name))) {
+      return undefined;
+    }
 
     if (current.type === "NewExpression") {
       if (RESOURCE_CONSTRUCTORS.has(name)) started ??= { node: current, name };

@@ -3,7 +3,6 @@ real	anomalyco/opencode/packages/core/src/plugin/provider/chatgpt.ts:410:15	long
 dropped	anomalyco/opencode/script/github/close-issues.ts:130:11	loop over many issues, each answer left unread. Scripts end soon, and their sockets with them
 dropped	anomalyco/opencode/script/github/close-issues.ts:137:11	loop over many issues, each new comment left unread. Scripts end soon, and their sockets with them
 false	anomalyco/opencode/services/site/src/component/video-editor/editor.tsx:529:18	browser code, the browser manages its connections
-false	documenso/documenso/apps/remix/app/components/general/app-command-menu.tsx:874:13	browser code, the browser manages its connections
 false	documenso/documenso/packages/api/v1/examples/01-create-and-send-document.ts:41:3	example script, one upload before it exits
 real	midday-ai/midday/apps/api/src/rest/routers/apps/slack/interactions.ts:320:13	long-running API posts to Slack and drops the answer
 real	midday-ai/midday/apps/api/src/rest/routers/apps/slack/interactions.ts:361:13	long-running API posts to Slack and drops the answer

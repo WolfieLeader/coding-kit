@@ -1,4 +1,4 @@
-import type { AstNode, RuleModule } from "../ast.ts";
+import { closest, type AstNode, type RuleContext, type RuleModule } from "../ast.ts";
 import {
   collectCallClassTokens,
   collectJsxClassAttributeTokens,
@@ -66,6 +66,15 @@ function isHiddenOnPhones(node: AstNode): boolean {
     if (showsOnlyWhenWide(tokens)) return true;
   }
   return false;
+}
+
+/** A page under `embed` is shown in a frame, where 100vh is the height of the frame. */
+const SHOWN_IN_FRAME = /[/\\]embeds?(?:[+_/\\.-]|$)/i;
+
+/** `<Toast.Viewport className="max-h-screen">`: the list grows from an edge, and few ever get that long. */
+function isToastList(node: AstNode, context: RuleContext): boolean {
+  const tag = closest(node, ({ type }) => type === "JSXOpeningElement");
+  return tag !== undefined && /^<[\w.]*toast/i.test(context.sourceCode.getText(tag));
 }
 
 /** The one transition that covers all of a class list's state changes, or undefined when none or several do. */
@@ -158,13 +167,15 @@ export const designSystemFootguns: RuleModule = {
     const enforceLogical = options.enforceLogical === true;
     const banNumericZ = options.banNumericZIndex === true;
     const allowZZero = options.allowZZero !== false;
+    const isInFrame = SHOWN_IN_FRAME.test(context.filename ?? "");
 
     const findBanned = (token: ClassToken, tokens: readonly ClassToken[]): BannedUtility | undefined => {
       const extra = options.extraBannedClasses?.[token.utility];
       if (extra !== undefined || !banFootguns || WIDE_VARIANT.test(token.variants)) return extra;
       const isTallPage = token.utility === "min-h-screen" && tokens.some((t) => PLACES_BY_HEIGHT.test(t.utility));
       const footgun = isTallPage ? TALL_PAGE : DEFAULT_FOOTGUN_CLASSES[token.utility];
-      if (footgun === undefined) return undefined;
+      if (footgun === undefined || isInFrame) return undefined;
+      if (token.utility === "max-h-screen" && isToastList(token.node, context)) return undefined;
       // Another string in the list is a condition's branch, so only the same one says when this element shows.
       const own = tokens.filter((t) => t.node === token.node);
       return showsOnlyWhenWide(own) || isHiddenOnPhones(token.node) ? undefined : footgun;

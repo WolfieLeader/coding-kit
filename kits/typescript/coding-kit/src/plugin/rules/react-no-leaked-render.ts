@@ -5,6 +5,8 @@ const STANDALONE_NUMERIC_IDENT_RE = /^(?:count|total|num|length|size|index|idx|a
 const CAMEL_NUMERIC_SUFFIX_RE = /(?:Count|Total|Length|Size|Index|Amount|Balance|Qty|Quantity)$/;
 
 const BOOLEAN_NAME_RE = /^(?:is|are|was|has|have|had|can|should|show|will|did|needs?|allow|enable)[A-Z]/;
+/** `formattedAmount` is text, and an empty one shows nothing. */
+const TEXT_NAME_RE = /^(?:display|formatted)[A-Z]/;
 const NUMBER_FUNCTIONS = new Set(["Number", "parseInt", "parseFloat"]);
 
 /** The operands of `a && b && <Comp />` whose value React would render when it is `0`. */
@@ -24,7 +26,7 @@ function isPotentiallyNumericOperand(node: AstNode): boolean {
   }
   if (node.type === "Identifier") {
     const name = getIdentifierName(node);
-    if (name === undefined || BOOLEAN_NAME_RE.test(name)) return false;
+    if (name === undefined || BOOLEAN_NAME_RE.test(name) || TEXT_NAME_RE.test(name)) return false;
     return STANDALONE_NUMERIC_IDENT_RE.test(name) || CAMEL_NUMERIC_SUFFIX_RE.test(name);
   }
   if (node.type === "CallExpression") {

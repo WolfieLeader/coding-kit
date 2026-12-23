@@ -123,6 +123,16 @@ function waitsForClockMark(delay: AstNode | undefined, context: RuleContext): bo
   return past?.operator === "%" && textOf(past.left) === "Date.now()" && textOf(past.right) === textOf(value.left);
 }
 
+const STAND_INS = new Set(["fn", "mockImplementation", "mockImplementationOnce"]);
+
+/** `vi.fn(async () => { await sleep(5); … })`: a stand-in that takes a while, to see what the code does meanwhile. */
+function isInStandIn(call: AstNode): boolean {
+  let fn = enclosingFunction(call);
+  while (fn !== undefined && isExecutor(fn)) fn = enclosingFunction(fn);
+  const taker = fn?.parent?.type === "CallExpression" ? unwrapExpression(fn.parent.callee) : undefined;
+  return taker?.type === "MemberExpression" && STAND_INS.has(getMemberPropertyName(taker) ?? "");
+}
+
 /** A pause for a set time: not zero, not a limit on another wait, and not between two looks at a condition. */
 function isFixedWait(call: AstNode, context: RuleContext): boolean {
   // The global timer takes the function first, and a sleep only the time.
@@ -133,6 +143,7 @@ function isFixedWait(call: AstNode, context: RuleContext): boolean {
     !isZeroDelay(delay) &&
     !waitsForClockMark(delay, context) &&
     !isDeadline(call) &&
+    !isInStandIn(call) &&
     !provesAbsence(call, context) &&
     !pausesPolling(call, context)
   );

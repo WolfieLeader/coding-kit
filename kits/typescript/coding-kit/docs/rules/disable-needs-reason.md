@@ -31,4 +31,4 @@ console.log(banner);
 
 ## Details
 
-Require a reason on every lint disable comment, after ` -- ` or in a comment on the line above, and refuse self-suppression.
+Require a reason on every lint disable comment, after ` -- ` or in a comment on the line above, and refuse self-suppression. A disable comment for more than a line needs its `oxlint-enable` further down.
