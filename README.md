@@ -272,7 +272,7 @@ The copy-and-adapt kits, templates and skills ship no package: copy them from a 
 `coding-kit` enforces every invariant on the **strongest layer that holds it**:
 
 1. **Types & architecture** — strict TypeScript 7 (`tsrs`), Go 1.27 packages, deep modules, single config/error boundaries
-2. **Linters & custom AST rules** — 843 upstream Oxlint rules explicitly decided across 14 plugins (46 Vue deferred) and completeness-tested, plus 89 custom Oxlint rules, 2 Opengrep taint rules (request input to SSRF and path traversal, across files) and 24 custom Go analyzers
+2. **Linters & custom AST rules** — 843 upstream Oxlint rules explicitly decided across 14 plugins (46 Vue deferred) and completeness-tested, plus 89 custom Oxlint rules, 2 Opengrep taint rules (request input to SSRF and path traversal, across files) and 25 custom Go analyzers
 3. **Automated tests & formal checks** — unit, fixture, consumer E2E, property-based (`fast-check`), and TLA+ models (`tla-ts`)
 4. **Prose last** — lean `AGENTS.md`, focused size-checked skills, and read-only fresh-context reviewers only for judgment calls tools cannot check
 

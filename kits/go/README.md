@@ -15,6 +15,7 @@ Targets Go 1.27 (`go1.27.5`) and `golangci-lint` v2.16.0, and nothing older.
 | [analyzers/](analyzers/README.md) | Go analyzers (`go tool coding-kit`): standalone Go module with 27 `go/analysis` passes: 25 custom Go analyzers and 2 upstream `x/tools` passes not wired into `golangci-lint`. |
 | [validate/](validate/README.md) | `validate`: Go module whose `Decode[T]` reads a JSON body with `encoding/json/v2`, requires every non-optional field and runs your own go-playground/validator, answering with JSON Pointer problems that never echo the input. XML, YAML, TOML and TOON get the same checks through the same `json` tags. |
 | `templates/Makefile` | Copy-and-adapt parallel verification Makefile (`make verify`, `make full`, `make fix`). |
+| `templates/service/` | Copy-and-adapt entrypoint of a service: timeouts, health routes, and a shutdown that finishes the running requests. |
 | `templates/routes/` | Copy-and-adapt test that knocks on every route, and fails for one that answers a caller with no session and isn't on a reviewed public list. |
 | `templates/architecture/` | Copy-and-adapt test that holds package folders, `doc.go`, and which modules may import each other. |
 | [`templates/proto/buf.yaml`](templates/proto/buf.yaml) | Copy-and-adapt `buf` v2 config (`STANDARD` lint with `PROTOVALIDATE`, `FILE` breaking); with it at the root, `verify.ts` runs `buf format`, `buf lint` and `buf breaking` against the merge base, so a removed or renumbered field fails. Copy to `buf.yaml`. |
@@ -53,19 +54,21 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
    ```sh
    go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.3.1
    go get -tool golang.org/x/tools/cmd/deadcode@v0.54.0
+   go mod tidy
    ```
 
    Run the analyzers directly with `go tool coding-kit ./...` (or `CODING_KIT_ROLE=cli go tool coding-kit ./...` for CLIs; see [kits/go/analyzers/README.md](analyzers/README.md)).
 
-3. **Copy the parallel `Makefile`** from `templates/Makefile` to your module root and adapt `ROLE` or `INTEGRATION_TAGS`:
+3. **Copy the parallel `Makefile`** from `templates/Makefile` to your module root and adapt `ROLE` or `INTEGRATION_TAGS`, and copy [`kits/repo/betterleaks.toml`](../repo/betterleaks.toml) beside it as `.betterleaks.toml`, which the secret scan reads. The scan reads commits, so the folder must be a Git repository:
    - `make verify` — fast offline checks in parallel after warming the Go cache (`golangci-lint`, the Go analyzers, build-tagged test compilation, `go test -race`, `go mod tidy -diff`, `betterleaks`, `actionlint`, `zizmor`).
    - `make full` — everything in `verify` plus `-shuffle=on`, 1x benchmarks, integration tests, `deadcode`, `go fix -diff`, `govulncheck`, and `hadolint`.
    - `make fix` — safe mechanical fixes (`golangci-lint run --fix`, `go fix ./...`, `go mod tidy`).
    - `make fuzz` — run each `Fuzz*` target for `FUZZ_TIME` (60s) to find new failing inputs; plain `go test` already replays the seeds and `testdata/fuzz/`.
 
 4. **Copy structural templates** where they fit:
-   - `templates/routes/`: copy `routes.go`, `walk_test.go` and `routes_test.go` into your HTTP server package, and register every route through `Mux`. In `routes_test.go`, build your handler, sign in, and list the public routes with a reason. The test sends each other route a request with no session (401) and a write from another site (403). It also checks body limits (413), shared caches, page headers and debug pages.
-   - `templates/architecture/architecture_test.go.tmpl` — copy next to `go.mod` as `architecture_test.go` and set `policy`: the `folders` that may hold a package, the `modules` that import each other only through an edge, the `roots` that may import them all, and the `edges`, each with its reason. Shared code imports no module. The TypeScript kit's [`checkArchitecture()`](../typescript/coding-kit/README.md#module-boundaries) holds the same policy.
+   - `templates/service/main.go.tmpl`: copy to `cmd/<name>/main.go` for a new service. It has every server timeout, and finishes the running requests on SIGTERM.
+   - `templates/routes/`: copy `routes.go`, `walk_test.go` and `routes_test.go` into your HTTP server package, and register every route through `Mux`. Rename the package in all three to yours, and import your package in `routes_test.go` in place of the kit's. No test can import `package main`: there, the two tests are `package main` too. In `routes_test.go`, build your handler, sign in, and list the public routes with a reason. The test sends each other route a request with no session (401) and a write from another site (403). It also checks body limits (413), shared caches, page headers and debug pages.
+   - `templates/architecture/architecture_test.go.tmpl` — copy next to `go.mod` as `architecture_test.go`. With Go files beside it, name its package after theirs (`main_test` beside `package main`). Then set `policy`, whose folders are examples, and a pattern that matches no package fails: the `folders` that may hold a package, the `modules` that import each other only through an edge, the `roots` that may import them all, and the `edges`, each with its reason. Shared code imports no module. The TypeScript kit's [`checkArchitecture()`](../typescript/coding-kit/README.md#module-boundaries) holds the same policy.
 
 5. **Install the pinned CLI tools** (`golangci-lint`, `betterleaks`, `govulncheck`, `actionlint`, `zizmor`, `hadolint`) using [kits/repo/tools/README.md](../repo/tools/README.md).
 

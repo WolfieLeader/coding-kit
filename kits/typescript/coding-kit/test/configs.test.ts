@@ -242,6 +242,11 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(wholeImportBans(config)).not.toContain("effect");
   });
 
+  it("leaves out node_modules, which Oxlint reads in a project with no .gitignore", () => {
+    const { ignorePatterns } = defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "cli" });
+    expect(ignorePatterns).toContain("**/node_modules/**");
+  });
+
   it("composes a Cloudflare Workers Effect library with generated ignores and single-architecture Effect bans", () => {
     const config = defineCodingKitConfig({ runtime: ["cloudflare-workers"], style: "effect", kind: "library" });
     const rules = config.rules as Record<string, unknown>;

@@ -114,19 +114,29 @@ Always declare explicit `"include"` globs for your workspace sources. Include `c
 }
 ```
 
+With `style: "plain"`, leave out `effect.json` and run `pnpm exec tsrs --noEmit`.
+
 ### `oxfmt.config.ts`
 
 ```typescript
 import { oxfmtConfig } from "coding-kit";
 
 export default oxfmtConfig({
-  tailwindStylesheet: "src/app.css",
+  tailwindStylesheet: "src/app.css", // only with Tailwind
 });
+```
+
+### Run them
+
+```bash
+pnpm exec tsrs --noEmit
+pnpm exec oxlint --type-aware
+pnpm exec oxfmt --check .
 ```
 
 ## Imports 📥
 
-Only **3 entry points** exist — no tool-by-tool subpath guessing:
+Only **4 entry points** exist — no tool-by-tool subpath guessing:
 
 ```typescript
 // 1. Everything for JS/TS config files (Oxlint, Oxfmt, Stylelint, html-validate, Knip, plugin)
@@ -145,6 +155,9 @@ import {
 
 // 3. TypeScript JSON bases (for tsconfig.json `extends`)
 // "extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/cloudflare-workers.json"]
+
+// 4. The import policy of a module boundary test
+import { checkArchitecture } from "coding-kit/architecture";
 ```
 
 ## Stack 🧩

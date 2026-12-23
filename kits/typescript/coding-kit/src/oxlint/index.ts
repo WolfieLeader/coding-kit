@@ -898,6 +898,8 @@ function buildConfigForLayers(
       ignorePatterns.push(pattern);
     }
   };
+  // Oxlint leaves it out only where a .gitignore does.
+  addIgnore("**/node_modules/**");
   for (const layerName of decisionLayers) {
     for (const pattern of layerSpecs[layerName].generated ?? []) {
       addIgnore(pattern);
