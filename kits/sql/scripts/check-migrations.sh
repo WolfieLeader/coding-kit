@@ -163,6 +163,7 @@ unwrap() {
 				# Two quotes are one inside a quoted body, and after an E so is a backslash and a quote.
 				lead = body ~ /^[Ee]/ ? "  " : " "
 				body = substr(body, length(lead) + 1, length(body) - length(lead) - 1)
+				if (lead == "  ") gsub(/\\\\/, "  ", body)
 				if (lead == "  ") gsub(/\\\047/, " \001", body)
 				if (lead == "  ") gsub(/\\./, "  ", body)
 				gsub(/\047\047/, " \001", body)

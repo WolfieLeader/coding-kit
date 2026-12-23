@@ -18,6 +18,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"math"
 	"slices"
 	"strings"
 
@@ -277,7 +278,9 @@ func compared(info *types.Info, body *ast.BlockStmt, length, alloc *ast.CallExpr
 
 		return call != nil && types.ExprString(call) == types.ExprString(length)
 	}
-	isBuffer := func(e ast.Expr) bool { return buffer(e) == buffer(length.Args[0]) }
+	isBuffer := func(e ast.Expr) bool {
+		return buffer(e) == buffer(length.Args[0]) && !apart(info, e, length.Args[0])
+	}
 	found := false
 
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -309,6 +312,34 @@ func buffer(e ast.Expr) string {
 	}
 
 	return types.ExprString(ast.Unparen(e))
+}
+
+// apart says whether a and b are parts of a buffer that share no byte, by their constants: h[:4] and h[4:8].
+func apart(info *types.Info, a, b ast.Expr) bool {
+	lowA, highA := bounds(info, a)
+	lowB, highB := bounds(info, b)
+
+	return highA <= lowB || highB <= lowA
+}
+
+// bounds returns the first and the last byte that a part of a buffer can hold, as far as its constants say.
+func bounds(info *types.Info, e ast.Expr) (low, high int64) {
+	part, ok := ast.Unparen(e).(*ast.SliceExpr)
+	if !ok || buffer(part.X) != types.ExprString(ast.Unparen(part.X)) {
+		return 0, math.MaxInt64
+	}
+
+	if value := info.Types[part.Low].Value; value != nil {
+		low, _ = constant.Int64Val(value)
+	}
+
+	if value := info.Types[part.High].Value; value != nil {
+		high, _ = constant.Int64Val(value)
+
+		return low, high
+	}
+
+	return low, math.MaxInt64
 }
 
 // checked says whether obj, set at defined, is compared, passed on or set

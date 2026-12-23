@@ -191,6 +191,33 @@ func badInlineReused(r io.Reader, header []byte) ([]byte, []byte) {
 	return key, make([]byte, binary.BigEndian.Uint32(header)) // want "comes from the wire"
 }
 
+// The second read fills another part of the header.
+func goodInlineParts(r io.Reader, header []byte) []byte {
+	if binary.BigEndian.Uint32(header[:4]) > maxFrame {
+		return nil
+	}
+
+	if _, err := io.ReadFull(r, header[4:8]); err != nil {
+		return nil
+	}
+
+	return make([]byte, binary.BigEndian.Uint32(header[:4]))
+}
+
+func badInlineParts(r io.Reader, header []byte, at int) []byte {
+	if binary.BigEndian.Uint32(header[:4]) > maxFrame || binary.BigEndian.Uint32(header[at:]) > maxFrame {
+		return nil
+	}
+
+	if _, err := io.ReadFull(r, header[2:6]); err != nil {
+		return nil
+	}
+
+	a := make([]byte, binary.BigEndian.Uint32(header[:4])) // want "comes from the wire"
+
+	return append(a, make([]byte, binary.BigEndian.Uint32(header[at:]))...) // want "comes from the wire"
+}
+
 func badInlineMoved(b []byte) []byte {
 	if binary.BigEndian.Uint32(b) > maxFrame {
 		return nil

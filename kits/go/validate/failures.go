@@ -2,6 +2,7 @@ package validate
 
 import (
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -100,20 +101,41 @@ func (f *failures) object(object reflect.Value, length int) {
 
 		return
 	}
-	if object.CanAddr() {
-		object = object.Addr() // no copy
-	}
-	for _, one := range f.refused(object.Interface(), empty) {
-		f.size += failureSize + length + len(one.StructNamespace())
+	for _, name := range f.refused(object, empty) {
+		f.size += failureSize + length + len(name)
 	}
 }
 
-// refused returns what v writes about the empty fields of one object. A rule of the application that
-// reads the whole document can panic on a part of it, and says nothing here.
-func (f *failures) refused(object any, empty []string) (found validator.ValidationErrors) {
-	defer func() { _ = recover() }()
+// refused returns the names of what v refuses about the empty fields of one object. A rule of the
+// application that reads the whole document can panic on a part of it. Then each field is asked about alone.
+func (f *failures) refused(object reflect.Value, empty []string) (names []string) {
+	defer func() {
+		if recover() != nil {
+			names = slices.DeleteFunc(empty, func(name string) bool { return !f.refusedAlone(object, name) })
+		}
+	}()
+	if object.CanAddr() {
+		object = object.Addr() // no copy
+	}
+	for _, one := range fieldErrors(f.v.StructPartial(object.Interface(), empty...)) {
+		names = append(names, one.StructNamespace())
+	}
 
-	return fieldErrors(f.v.StructPartial(object, empty...))
+	return names
+}
+
+// refusedAlone reports whether v refuses an empty field by its tag. A rule that needs more than the field
+// panics, and may refuse it.
+func (f *failures) refusedAlone(object reflect.Value, name string) (refused bool) {
+	defer func() { refused = recover() != nil || refused }()
+	var field reflect.StructField
+	for part := range strings.SplitSeq(name, ".") {
+		object = reflect.Indirect(object)
+		field, _ = object.Type().FieldByName(part)
+		object = object.FieldByIndex(field.Index)
+	}
+
+	return f.v.Var(object.Interface(), field.Tag.Get("validate")) != nil
 }
 
 // fields walks the fields of an object and returns empty with the names of those that hold nothing.
@@ -133,12 +155,13 @@ func (f *failures) fields(object reflect.Value, prefix string, length int, empty
 		} else {
 			f.size += length + 1 + len(name)
 		}
+		dives := strings.Contains(string(field.Tag), "dive")
 		switch {
 		case value.Kind() == reflect.Struct:
 			empty = f.fields(value, name+".", length, empty)
-		case !value.IsZero():
+		case !value.IsZero() || (value.Kind() == reflect.Array && dives):
 			free := 0
-			if f.ask && !strings.Contains(string(field.Tag), "dive") {
+			if f.ask && !dives {
 				free = freePath
 			}
 			f.walk(value, length+1+len(name), free)

@@ -745,6 +745,10 @@ tsTester.run("no-raw-sql-sinks (what another syntax calls safe)", getRule("no-ra
       "escapePostgresIdentifier",
       "escapeStringForSql",
       "mysql_real_escape_string",
+      "escapeForSql",
+      "quoteAsPgIdentifier",
+      "escapeSQLite",
+      "quotePostgreSQL",
     ].map(
       (escape) => `export const f = (name: string) => sql.raw(\`SELECT id FROM a WHERE b = '\${${escape}(name)}'\`);`,
     ),
@@ -770,7 +774,16 @@ tsTester.run("no-raw-sql-sinks (what another syntax calls safe)", getRule("no-ra
       "unescape",
       "unquote",
       "CSS.escape",
+      "escapeDoubleQuotes",
+      "doubleQuote",
+      "quoteFor",
+      "quotesFor",
+      "escapeAs",
     ].map((escape) => `export const f = (name: string) => sql.raw(\`name = '\${${escape}(name)}'\`);`),
+    ...["./cssUtils", "./globUtils", "./globs", "./lib/urls", "urlencode", "postcss-utils", "./HTMLEscape"].map(
+      (from) =>
+        `import { escape } from '${from}'; export const f = (name: string) => sql.raw(\`name = '\${escape(name)}'\`);`,
+    ),
     "import escape from 'escape-string-regexp'; export const f = (name: string) => sql.raw(`name ~ '${escape(name)}'`);",
     "import { quote } from 'shell-quote'; export const f = (name: string) => sql.raw(`name = '${quote([name])}'`);",
     "export const f = (name: string) => sql.raw(`name = '${name.replaceAll(\"x\", \"''\")}'`);",
@@ -876,6 +889,9 @@ tsTester.run(
       "switch (f.by) { case 'id': switch (f.q) { case 1: log(f); break; } where = eq(users.id, f.id); break; default: throw new Error(); } await db.delete(users).where(where);",
       "where = eq(users.id, f.id); ({ where: extra } = f); await db.delete(users).where(where);",
       "where = eq(users.id, f.id); if (f.go) { await db.delete(users).where(where); where = undefined; }",
+      "where = eq(users.id, f.id); if (f.all) { where = undefined; log(where); } else { await db.delete(users).where(where); }",
+      "where = eq(users.id, f.id); try { await db.delete(users).where(where); where = undefined; } catch { log(f); }",
+      "switch (f.by) { case 'none': where = undefined; break; case 'id': where = eq(users.id, f.id); await db.delete(users).where(where); }",
       `${Array.from({ length: 30 }, (_, i) => `let w${i}: SQL | undefined; if (f.a${i}) w${i} = ${i === 0 ? "eq(users.id, 1)" : `w${i - 1}`}; else w${i} = eq(users.id, 2);`).join(" ")} await db.delete(users).where(w29);`,
     ].map((code) => `${OPTIONAL} ${code} }`),
     invalid: [
@@ -885,6 +901,13 @@ tsTester.run(
       "where = eq(users.id, f.id); ({ where } = f); await db.delete(users).where(where);",
       "where = eq(users.id, f.id); ({ filter: where } = f); await db.delete(users).where(where);",
       "function reset() { where = undefined; } where = eq(users.id, f.id); reset(); await db.delete(users).where(where);",
+      ...[
+        "try { if (f.all) where = undefined; await go(); } catch { await db.delete(users).where(where); }",
+        "try { where = undefined; go(); } finally { await db.delete(users).where(where); }",
+        "switch (f.by) { case 'all': where = undefined; await db.delete(users).where(where); }",
+        "switch (f.by) { case 'all': where = undefined; case 'some': await db.delete(users).where(where); }",
+        "f.all && ((where = undefined), await db.delete(users).where(where));",
+      ].map((code) => `where = eq(users.id, f.id); ${code}`),
       "let other: SQL | undefined; where = and(where, other); await db.delete(users).where(where);",
       "let other: SQL | undefined; for (const x of f.list) { where = other; other = where; } await db.delete(users).where(where);",
       // 30 optional filters, and still nothing that is always there.
@@ -897,6 +920,8 @@ tsTester.run(
         "assertType(where)",
         "assert(typeof where === 'undefined')",
       ].map((check) => `if (f.id) where = eq(users.id, f.id); ${check}; await db.delete(users).where(where);`),
+      // The first of these filters may be missing, and so the last one.
+      `let w0: SQL | undefined; if (f.a) w0 = eq(users.id, 0); ${Array.from({ length: 7 }, (_, i) => `let w${i + 1}: SQL | undefined; if (f.a${i}) w${i + 1} = eq(users.id, ${i}); else w${i + 1} = w${i};`).join(" ")} await db.delete(users).where(w7);`,
     ].map((code) => ({ code: `${OPTIONAL} ${code} }`, errors: [{ messageId: "deleteMissingWhere" }] })),
   },
 );

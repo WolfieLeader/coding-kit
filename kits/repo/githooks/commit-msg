@@ -24,10 +24,17 @@ if ! printf '%s\n' "$subject" | grep -Eq '^((feat|fix|docs|style|refactor|perf|t
 	exit 1
 fi
 
-# Strip comment lines and git commit -v scissors diff before checking trailers. Claude is a person's name too, so it
-# needs a second sign: no family name, a model's, or a version.
+# Strip comment lines and git commit -v scissors diff before checking trailers. Claude is a person's name too, so in
+# front of an email it needs a second sign: nothing beside it, or a word or a version of the tool.
 body=$(awk '/^# ------------------------ >8 ------------------------$/ { exit } !/^#/ { print }' "$msg_file")
-if printf '%s\n' "$body" | grep -Eiq '(^(co-authored|assisted|generated)-by:(([^<]* (&|and|via|with))? *claude *(<|$)|([^<]*[^a-z<-])?claude([ (/_-]+v?[0-9]|[ (/_-]*(agent|ai|code|fable|haiku|mythos|opus|sonnet)([^a-z]|$))|.*(anthropic|openai|codex|copilot|gemini|cursor|chatgpt|\[bot\]))|generated with \[?(claude|ai|copilot|codex|gemini)([^a-z]|$))'; then
+by='^(co-authored|assisted|generated)-by:'
+if printf '%s\n' "$body" | grep -Eiq \
+	-e 'generated with \[?(claude|ai|copilot|codex|gemini)([^a-z]|$)' \
+	-e "$by.*(anthropic|openai|codex|copilot|gemini|cursor|gpt|\[bot\])" \
+	-e "$by(([^<]*[^[:alnum:]<])?(&|and|via|with)[[:space:]])?[^[:alnum:]<]*claude[[:punct:][:space:]]*(<|\$)" \
+	-e "$by([^<]*[^a-z<-])?claude([^[:alnum:]<]+v?[0-9]|[^[:alnum:]<]*(agent|ai|code|desktop|fable|haiku|mythos|opus|sonnet|via)([^a-z]|\$))" \
+	-e "$by([^<]*[^a-z<])?ai[^a-z<]+claude" \
+	-e '^(assisted|generated)-by:([^<]*[^a-z<-])?claude([^a-z<][^<]*)?$'; then
 	echo "commit-msg: AI/tool attribution trailers are not allowed" >&2
 	exit 1
 fi
