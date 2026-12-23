@@ -12,9 +12,10 @@ const (
 	sum  = "@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	base = "registry.example.com/base:1.0" + sum
 
-	pinMessage  = ": pin it by tag and digest, as name:tag@sha256:<digest>; `docker buildx imagetools inspect name:tag` prints the digest"
-	userMessage = ": end the final stage with USER <uid>:<gid>, a number other than 0, e.g. USER 65532:65532"
-	ignored     = ": add a .dockerignore to the build context, or a <Dockerfile>.dockerignore beside the Dockerfile"
+	pinMessage    = ": pin it by tag and digest, as name:tag@sha256:<digest>; `docker buildx imagetools inspect name:tag` prints the digest"
+	userMessage   = ": set a numeric user other than 0, e.g. 65532:65532"
+	socketMessage = ": do not give it the container engine's socket: mount only the paths it needs"
+	ignored       = ": add a .dockerignore to the build context, or a <Dockerfile>.dockerignore beside the Dockerfile"
 )
 
 // TestCheckDockerReport holds the script's report line for line, and its exit
@@ -115,6 +116,74 @@ func TestCheckDockerReport(t *testing.T) {
 			nil,
 			1,
 			[]string{"Dockerfile:7: pinned-image: alpine:3" + pinMessage},
+		},
+		{
+			"heredocs: a word of its own opens one, and a << in a string, or a shift, does not",
+			map[string]string{
+				"Dockerfile": "FROM scratch AS build\nRUN python3 - <<'EOF' && echo done\nUSER root\nEOF\nCOPY <<-\"END\" /motd\nUSER root\n\tEND\n" +
+					"FROM scratch\nUSER 65532\nRUN echo \"see <<EOF\" 'cat <<EOF' $((1<<two))\nUSER root\n",
+				".dockerignore": "*\n",
+			},
+			nil,
+			1,
+			[]string{"Dockerfile:11: final-user: the final stage runs as USER root" + userMessage},
+		},
+		{
+			"syntax: after a #! line, where BuildKit reads no other directive",
+			map[string]string{
+				"Dockerfile":    "#!/usr/bin/env -S docker build -f\n# syntax=docker/dockerfile:1\n# escape=`\nFROM scratch\nUSER 0\nRUN echo \\\nUSER 65532\n",
+				"pinned.df":     "#!/bin/sh\n# syntax=docker/dockerfile:1.20.0" + sum + "\nFROM scratch\nUSER 65532\n",
+				".dockerignore": "*\n",
+			},
+			[]string{"Dockerfile", "pinned.df"},
+			1,
+			[]string{
+				"Dockerfile:2: pinned-image: docker/dockerfile:1" + pinMessage,
+				"Dockerfile:5: final-user: the final stage runs as USER 0" + userMessage,
+			},
+		},
+		{
+			"compose: every way to the engine's socket",
+			map[string]string{"compose.yaml": "services:\n" +
+				"  api:\n    image: " + base + "\n    use_api_socket: true\n" +
+				"  device:\n    image: " + base + "\n    volumes: [\"engine:/engine\"]\n" +
+				"  folder:\n    image: " + base + "\n    volumes: [\"/var/run/:/host/run:ro\"]\n" +
+				"  root:\n    image: " + base + "\n    volumes: [\"/:/host\"]\n" +
+				"  variable:\n    image: " + base + "\n    volumes: [\"${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock\"]\n" +
+				"volumes:\n  engine:\n    driver_opts: {type: none, o: bind, device: /run/podman}\n"},
+			nil,
+			1,
+			[]string{
+				"compose.yaml:4: compose-docker-socket: service api: use_api_socket: true" + socketMessage,
+				"compose.yaml:7: compose-docker-socket: service device: mounts /run/podman" + socketMessage,
+				"compose.yaml:10: compose-docker-socket: service folder: mounts /var/run/" + socketMessage,
+				"compose.yaml:13: compose-docker-socket: service root: mounts /" + socketMessage,
+				"compose.yaml:16: compose-docker-socket: service variable: mounts ${DOCKER_SOCK:-/var/run/docker.sock}" + socketMessage,
+			},
+		},
+		{
+			"compose: mounts that hold no engine socket",
+			map[string]string{"compose.yaml": "services:\n  app:\n    image: " + base + "\n    use_api_socket: false\n    volumes:\n" +
+				"      - run:/run\n      - data:/data\n      - /var/run/postgresql:/var/run/postgresql\n      - ./run:/var/run\n      - /:/rootfs:ro\n      - /srv/docker.sock.d:/conf\n    tmpfs: [/run]\n" +
+				"volumes:\n  run: {}\n  data:\n    driver_opts: {type: none, o: bind, device: /srv/data}\n"},
+			nil,
+			0,
+			nil,
+		},
+		{
+			"compose: a root user on a service that builds, whatever its Dockerfile says",
+			map[string]string{
+				"compose.yaml": "services:\n  app:\n    build: .\n    user: root\n  group:\n    build: .\n    user: \"0:1000\"\n  caller:\n    build: .\n    user: ${UID:-1000}\n" +
+					"  init:\n    image: " + base + "\n    user: root\n  numeric:\n    build: .\n    user: \"1000:0\"\n",
+				"Dockerfile":    "FROM scratch\nUSER 65532:65532\n",
+				".dockerignore": "*\n",
+			},
+			nil,
+			1,
+			[]string{
+				"compose.yaml:4: final-user: service app: user: root" + userMessage,
+				"compose.yaml:7: final-user: service group: user: 0:1000" + userMessage,
+			},
 		},
 		{
 			"compose: included services, every profile, no env file read, and the stage a build deploys",

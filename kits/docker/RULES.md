@@ -37,7 +37,7 @@ ENTRYPOINT ["/server"]
 
 ## final-user
 
-A container runs as root unless its image says otherwise. Kubernetes can't check a user's name, so with `runAsNonRoot` it only starts a numeric one.
+A container runs as root unless its image says otherwise. Kubernetes can't check a user's name, so with `runAsNonRoot` it only starts a numeric one. A Compose service that builds the Dockerfile and sets `user: root` undoes the `USER`, so it counts too.
 
 ❌ No `USER`, so it runs as root:
 
@@ -181,6 +181,16 @@ services:
     image: ${PROXY_IMAGE}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+```
+
+❌ The folder holds the socket:
+
+```yaml
+services:
+  proxy:
+    image: ${PROXY_IMAGE}
+    volumes:
+      - /var/run:/host/run:ro
 ```
 
 ✅ Give it a file with what it needs:
