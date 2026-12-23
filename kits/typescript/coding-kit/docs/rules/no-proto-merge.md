@@ -37,4 +37,4 @@ const settings = { ...defaults, ...body };
 
 ## Details
 
-Reports a function that calls itself and writes `target[key]` for each key of another object, unless it names `__proto__` or asks `Object.hasOwn(target, key)` first. The same question about the source doesn't help, because `JSON.parse` makes `__proto__` an own key there. A copy one level deep, such as a spread, passes.
+Reports a function or a method that calls itself and writes `target[key]`, or `Object.assign(target, { [key]: … })`, for each key of another object. It passes when it asks `Object.hasOwn(target, key)` first, when it asks a function about the key (`isUnsafeKey(key)`), or when it skips `__proto__` and one of `constructor` and `prototype`: `{"constructor":{"prototype":{…}}}` reaches the same place. `__proto__` alone is enough where the merge goes down only into objects (`typeof target[key] === "object"`), because `constructor` is a function. The same question about the source doesn't help, because `JSON.parse` makes `__proto__` an own key there. A copy one level deep, such as a spread, passes.

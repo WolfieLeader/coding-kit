@@ -166,6 +166,16 @@ function returnsOf(call: AstNode, context: RuleContext): readonly AstNode[] | un
 /** Functions whose results are being read: one that calls itself shows nothing. */
 const reading = new Set<AstNode>();
 
+/** `url.host = value` and `url.href = value`, which pick another site after the URL was made. */
+function writtenHosts(url: AstNode, context: RuleContext): readonly AstNode[] {
+  return (findVariable(url, context)?.references ?? []).flatMap(({ identifier: { parent } }) => {
+    const write = parent?.type === "MemberExpression" ? parent.parent : undefined;
+    const isWrite = write?.type === "AssignmentExpression" && write.left === parent;
+    const isHost = /^(?:host|hostname|href)$/.test(getMemberPropertyName(parent) ?? "");
+    return isWrite && isHost && isAstNode(write.right) ? [write.right] : [];
+  });
+}
+
 /** What the callers of a function pass for the parameter `name`, when all of them are in this file. */
 function argumentsOf(name: AstNode, context: RuleContext): readonly AstNode[] | undefined {
   const { node: fn, name: param } = findVariable(name, context)?.defs?.[0] ?? {};
@@ -200,14 +210,25 @@ function valuesOf(name: AstNode, context: RuleContext): readonly AstNode[] | und
  * `let` gets.
  */
 function tracedHostParts(target: AstNode, context: RuleContext): readonly AstNode[] | undefined {
-  const isCall = target.type === "CallExpression";
-  const from = isCall ? returnsOf(target, context) : (argumentsOf(target, context) ?? valuesOf(target, context));
+  const passed = target.type === "CallExpression" ? returnsOf(target, context) : argumentsOf(target, context);
+  const from = passed ?? valuesOf(target, context);
   const first = from?.[0];
   if (from === undefined || first === undefined || from.some((part) => reading.has(part))) return undefined;
   for (const part of from) reading.add(part);
   const parts = from.flatMap((part) => hostParts(part, context));
   for (const part of from) reading.delete(part);
-  return parts;
+  // A `let` that gets `session.get("returnTo")`: its own name says as much as what it holds, as for a const in `hostParts`.
+  const isOpenLet = passed === undefined && parts.some((part) => originOf(part, context) !== "fixed");
+  return isOpenLet ? [target, ...parts] : parts;
+}
+
+/** The parts that decide the site of `url` in `url.href`, with what the code wrote into it after it was made. */
+function wholeUrlHostParts(url: AstNode | null | undefined, context: RuleContext): readonly AstNode[] {
+  if (!isAstNode(url)) return [];
+  const written = writtenHosts(url, context).flatMap((value) => hostParts(value, context));
+  // `if (!ORIGINS.has(url.origin)) return` checked where the whole URL goes.
+  const isKnown = URL_HOSTS.some((part) => isChecked(url, context, [part]));
+  return [...written, ...(isKnown ? [] : hostParts(url, context))];
 }
 
 /**
@@ -231,13 +252,12 @@ export function hostParts(node: AstNode | null | undefined, context: RuleContext
   }
   const callee = target.type === "CallExpression" ? unwrapExpression(target.callee) : target;
   const member = getMemberPropertyName(callee) ?? getIdentifierName(target) ?? "";
-  if (member === "origin") return [];
-  if (URL_TEXTS.has(member) && callee?.type === "MemberExpression") {
-    const url = callee.object;
-    // `if (!ORIGINS.has(url.origin)) return` checked where the whole URL goes.
-    if (isAstNode(url) && URL_HOSTS.some((part) => isChecked(url, context, [part]))) return [];
-    return hostParts(url, context);
+  if (member === "origin") {
+    // `new URL(next).origin` is the site of `next`. Any other is the request's own, or one that was asked about.
+    const made = resolveConstExpr(callee?.object, context);
+    return made?.type === "NewExpression" ? hostParts(made, context) : [];
   }
+  if (URL_TEXTS.has(member) && callee?.type === "MemberExpression") return wholeUrlHostParts(callee.object, context);
   const traced = tracedHostParts(target, context);
   if (traced !== undefined) return traced;
   // `const { redirectPath } = await read(c)`: the name says as much as what it holds.

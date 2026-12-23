@@ -2,8 +2,10 @@ import {
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
   getStringValue,
   importedName,
+  isAstNode,
   resolveConstExpr,
   resolveStaticString,
   unwrapExpression,
@@ -14,11 +16,14 @@ import {
 
 const CLIENTS = new Set(["axios", "got", "ky", "undici"]);
 const SOCKETS = new Set(["EventSource", "WebSocket"]);
+const PAGES = new Set(["globalThis", "self", "window"]);
+/** Where a client keeps the address: `axios({ url })`, `axios.create({ baseURL })` and `ky.create({ prefixUrl })`. */
+const ADDRESS_OPTIONS = ["baseURL", "prefixUrl", "url"];
 /** The start of an address without encryption, up to the end of its host. */
 const PLAIN_ADDRESS = /^(?:http|ws):\/\/(?:[^/?#@]*@)?(\[[^\]]*\]|[^/:?#]+)(?=([/:?#])|$)/i;
 /** Names and addresses inside one machine or one network. */
 const OWN_NETWORK =
-  /^(?:\[.*\]|[^.]*|.*\.(?:arpa|internal|lan|local|localdomain|localhost|test)|(?:0|10|127)(?:\.\d+){3}|(?:169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d+){2})$/i;
+  /^(?:\[.*\]|[^.]*|.*\.(?:arpa|internal|lan|local|localdomain|localhost|svc|test)|(?:0|10|127)(?:\.\d+){3}|(?:169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d+){2})$/i;
 
 /** The text that an address surely starts with, and whether that is all of it. */
 function startOf(node: AstNode | undefined, context: RuleContext): { readonly text: string; readonly isAll: boolean } {
@@ -39,6 +44,16 @@ function startOf(node: AstNode | undefined, context: RuleContext): { readonly te
   return { text, isAll: false };
 }
 
+/** The address itself, or the ones in the options of a client, in `new URL(path, base)` and in `new Request(url)`. */
+function addressesIn(node: AstNode, context: RuleContext): readonly AstNode[] {
+  const made = resolveConstExpr(node, context);
+  if (made?.type === "ObjectExpression") {
+    return ADDRESS_OPTIONS.map((name) => getObjectProperty(made, name)?.value).filter(isAstNode);
+  }
+  const isMade = made?.type === "NewExpression" && /^(?:Request|URL)$/.test(getIdentifierName(made.callee) ?? "");
+  return isMade ? (made.arguments ?? []).slice(0, 2).flatMap((part) => addressesIn(part, context)) : [node];
+}
+
 /** `fetch` of the platform, a client's own function (`ky`, `axios.post`), or a socket. */
 function opensAddress(node: AstNode, context: RuleContext): boolean {
   const callee = unwrapExpression(node.callee);
@@ -46,7 +61,7 @@ function opensAddress(node: AstNode, context: RuleContext): boolean {
   if (node.type === "NewExpression") return SOCKETS.has(name);
   if (CLIENTS.has(importedName(callee, context)?.from ?? "")) return true;
   if (getMemberPropertyName(callee) === "fetch") {
-    return getIdentifierName(unwrapExpression(callee?.object)) === "globalThis";
+    return PAGES.has(getIdentifierName(unwrapExpression(callee?.object)) ?? "");
   }
   return name === "fetch" && callee !== undefined && (findVariable(callee, context)?.defs?.length ?? 0) === 0;
 }
@@ -68,11 +83,13 @@ export const noPlainHttp: RuleModule = {
     const check = (node: AstNode): void => {
       const [address] = node.arguments ?? [];
       if (address === undefined || !opensAddress(node, context)) return;
-      const { text, isAll } = startOf(address, context);
-      const [, host, end] = PLAIN_ADDRESS.exec(text) ?? [];
-      if (host === undefined || (end === undefined && !isAll) || OWN_NETWORK.test(host)) return;
-      const scheme = /^ws/i.test(text) ? "wss://" : "https://";
-      context.report({ node: address, messageId: "plainHttp", data: { host, scheme } });
+      for (const part of addressesIn(address, context)) {
+        const { text, isAll } = startOf(part, context);
+        const [, host, end] = PLAIN_ADDRESS.exec(text) ?? [];
+        if (host === undefined || (end === undefined && !isAll) || OWN_NETWORK.test(host)) continue;
+        const scheme = /^ws/i.test(text) ? "wss://" : "https://";
+        context.report({ node: part, messageId: "plainHttp", data: { host, scheme } });
+      }
     };
     return { CallExpression: check, NewExpression: check };
   },

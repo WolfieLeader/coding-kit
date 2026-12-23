@@ -58,6 +58,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `try-holds-only-io` | ✅ quiet | 0.0 | 4 | 4 | 100% |  |
 | `nextjs-security` | ✅ quiet | 0.0 | 3 | 3 | 100% |  |
 | `no-static-element-id` | ✅ quiet | 0.0 | 3 | 3 | 100% | 2 |
+| `no-stale-write` | ✅ quiet | 0.0 | 2 | 2 | 100% |  |
 | `prefer-zod-validate` | ✅ quiet | 0.0 | 2 | 2 | 100% | 29 |
 | `no-cwd-relative-read` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `no-public-cache-with-cookie` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
@@ -91,7 +92,6 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-raw-colors` | ➖ no report |  | 0 | 0 |  |  |
 | `no-raw-html-answer` | ➖ no report |  | 0 | 0 |  |  |
 | `no-redacted-value` | ➖ no report |  | 0 | 0 |  |  |
-| `no-stale-write` | ➖ no report |  | 0 | 0 |  |  |
 | `no-style-assertions` | ➖ no report |  | 0 | 0 |  |  |
 | `no-tanstack-query-void-query-fn` | ➖ no report |  | 0 | 0 |  |  |
 | `no-token-in-web-storage` | ➖ no report |  | 0 | 0 |  |  |

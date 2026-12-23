@@ -4,6 +4,7 @@ import {
   createBunTracker,
   createModuleImportTracker,
   findVariable,
+  FUNCTION_TYPES,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -124,8 +125,8 @@ function asksLeakedList(node: AstNode, context: RuleContext): boolean {
   if (!/sha-?1\b/i.test(context.sourceCode.getText(node))) return false;
   const maker = enclosingFunction(node) ?? closest(node, ({ type }) => type === "Program");
   if (maker === undefined) return false;
-  const name = maker.id ?? (maker.parent?.type === "VariableDeclarator" ? maker.parent.id : undefined);
-  const callers = isAstNode(name) ? (findVariable(name, context)?.references ?? []) : [];
+  const name = nameNode(maker);
+  const callers = name === undefined ? [] : (findVariable(name, context)?.references ?? []);
   const users = [maker, ...callers.map(({ identifier }) => enclosingFunction(identifier))];
   return users.some((fn) => fn !== undefined && asksList(fn, context));
 }
@@ -139,8 +140,11 @@ function guardsSecret(node: AstNode, context: RuleContext): boolean {
 }
 
 /** What goes into a hash: `createHash("sha256").update(a).update(b)`, also with the hash in a const. */
-function hashedValues(hash: AstNode, context: RuleContext): readonly AstNode[] {
+function hashedValues(hash: AstNode, context: RuleContext, seen = new Set<AstNode>()): readonly AstNode[] {
   const values: AstNode[] = [];
+  // `var a = b; var b = a;` leads back to itself.
+  if (seen.has(hash)) return values;
+  seen.add(hash);
   let at = hash;
   while (at.parent?.type === "MemberExpression" && at.parent.parent?.callee === at.parent) {
     const [value] = at.parent.parent.arguments ?? [];
@@ -149,21 +153,47 @@ function hashedValues(hash: AstNode, context: RuleContext): readonly AstNode[] {
   }
   const holder = at === hash && at.parent?.type === "VariableDeclarator" ? at.parent.id : undefined;
   for (const { identifier, init } of (holder == null ? undefined : findVariable(holder, context))?.references ?? []) {
-    if (init !== true) values.push(...hashedValues(identifier, context));
+    if (init !== true) values.push(...hashedValues(identifier, context, seen));
   }
   return values;
 }
 
-/** `password`, `salt + user.password` and `encoder.encode(password)`, and not `passwordResetToken`. */
-function holdsPassword(value: AstNode): boolean {
+/** `password`, `salt + user.password` and `encoder.encode(password)`, also in a const, and not `passwordResetToken`. */
+function holdsPassword(value: AstNode, context: RuleContext, seen = new Set<AstNode>()): boolean {
   let found = false;
   walkAst(value, (part) => {
     if (part.type === "CallExpression" && !SAME_TEXT.has(nameOf(part.callee) ?? "")) return false;
     const name = part.type === "MemberExpression" ? getMemberPropertyName(part) : getIdentifierName(part);
     found ||= PASSWORD_WORDS.has(splitWords(name ?? "").at(-1) ?? "");
+    const made = part.type === "Identifier" ? resolveConstExpr(part, context) : undefined;
+    if (!found && made !== undefined && made !== part && !seen.has(made)) {
+      seen.add(made);
+      found = holdsPassword(made, context, seen);
+    }
     return !found && (part.type !== "MemberExpression" || part.parent?.callee === part);
   });
   return found;
+}
+
+/** The name of a function, or of the const that holds it. */
+function nameNode(fn: AstNode | undefined): AstNode | undefined {
+  const name = fn?.id ?? (fn?.parent?.type === "VariableDeclarator" ? fn.parent.id : undefined);
+  return name ?? undefined;
+}
+
+/** `bcrypt.hash(digest, 12)`: a slow hash takes what this makes, also through a const or a function of this file. */
+function reachesSlowHash(node: AstNode, context: RuleContext, seen = new Set<AstNode>()): boolean {
+  if (seen.has(node)) return false;
+  seen.add(node);
+  const end = closest(node.parent, (at) => {
+    if (at.type === "CallExpression") return SLOW_HASH.test(nameOf(at.callee) ?? "");
+    return /Statement$|^VariableDeclarator$/.test(at.type) || FUNCTION_TYPES.has(at.type);
+  });
+  if (end?.type === "CallExpression") return true;
+  const fn = end?.type === "ReturnStatement" ? enclosingFunction(end) : end;
+  const name = fn?.type === "VariableDeclarator" ? (fn.id ?? undefined) : nameNode(fn);
+  const uses = name === undefined ? [] : (findVariable(name, context)?.references ?? []);
+  return uses.some(({ identifier, init }) => init !== true && reachesSlowHash(identifier, context, seen));
 }
 
 /**
@@ -171,10 +201,8 @@ function holdsPassword(value: AstNode): boolean {
  * comparison in constant time.
  */
 function reportFastHash(node: AstNode, values: readonly AstNode[], context: RuleContext): void {
-  if (!values.some((value) => holdsPassword(value))) return;
-  const slow = closest(node.parent, (at) => at.type === "CallExpression" && SLOW_HASH.test(nameOf(at.callee) ?? ""));
-  if (slow !== undefined || /timing_?safe_?equal/i.test(context.sourceCode.getText(enclosingFunction(node) ?? node)))
-    return;
+  if (!values.some((value) => holdsPassword(value, context)) || reachesSlowHash(node, context)) return;
+  if (/timing_?safe_?equal/i.test(context.sourceCode.getText(enclosingFunction(node) ?? node))) return;
   context.report({ node, messageId: "fastHash" });
 }
 

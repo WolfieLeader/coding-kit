@@ -2,6 +2,7 @@ import {
   getIdentifierName,
   getMemberPropertyName,
   getStringValue,
+  isAstNode,
   isShadowedIdentifier,
   resolveConstExpr,
   resolveStaticString,
@@ -16,9 +17,13 @@ import { namesSecret } from "../sensitive-names.ts";
 const STORES = new Set(["localStorage", "sessionStorage"]);
 const PAGES = new Set(["globalThis", "self", "window"]);
 
-/** `localStorage` or `window.localStorage`, and not a variable of that name. */
+/** Whether a key or a value is a token, by its name. `accept-cookie` says what a visitor clicked. */
+const namesToken = (name: string | undefined): boolean =>
+  name !== undefined && namesSecret(name) && !/cookies?$/i.test(name);
+
+/** `localStorage` or `window.localStorage`, also in a const, and not a variable of that name. */
 function isStore(node: AstNode | null | undefined, context: RuleContext): boolean {
-  const target = unwrapExpression(node);
+  const target = resolveConstExpr(node, context);
   const name = getIdentifierName(target);
   if (target !== undefined && name !== undefined)
     return STORES.has(name) && !isShadowedIdentifier(context, target, name);
@@ -36,9 +41,11 @@ function tokenIn(value: AstNode, context: RuleContext): string | undefined {
     if (part.type === "CallExpression") {
       return /^(?:JSON\.stringify|String)$/.test(context.sourceCode.getText(part.callee ?? part));
     }
-    const name = part.type === "MemberExpression" ? getMemberPropertyName(part) : getIdentifierName(part);
-    if (found === undefined && name !== undefined && namesSecret(name)) found = name;
-    return found === undefined && part.type !== "MemberExpression";
+    // In `{ selectedToken: token.symbol }`, what is read says more than the key.
+    const value = part.type === "Property" && isAstNode(part.value) ? unwrapExpression(part.value) : part;
+    const name = value?.type === "MemberExpression" ? getMemberPropertyName(value) : getIdentifierName(part);
+    if (found === undefined && namesToken(name)) found = name;
+    return found === undefined && value?.type !== "MemberExpression";
   });
   return found;
 }
@@ -59,7 +66,7 @@ export const noTokenInWebStorage: RuleModule = {
   create(context) {
     const check = (node: AstNode, key: string | undefined, value: AstNode | null | undefined): void => {
       if (value == null || getStringValue(resolveConstExpr(value, context)) !== undefined) return;
-      const name = key !== undefined && namesSecret(key) ? key : tokenIn(value, context);
+      const name = namesToken(key) ? key : tokenIn(value, context);
       if (name !== undefined) context.report({ node, messageId: "tokenInStorage", data: { name } });
     };
     return {

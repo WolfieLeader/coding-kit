@@ -6,6 +6,7 @@ import {
   getStringValue,
   isAstNode,
   nameOf,
+  resolveConstExpr,
   resolveStaticString,
   unwrapExpression,
   walkAst,
@@ -44,12 +45,30 @@ function readsVisitor(node: AstNode): boolean {
   return HEADER_READS.has(nameOf(callee) ?? "") && VARYING_HEADERS.has(header);
 }
 
+/** `Vary: Cookie`, as a header or in `res.vary("Cookie")`. `Vary: Accept-Encoding` doesn't tell visitors apart. */
+function variesByVisitor(fn: AstNode, context: RuleContext): boolean {
+  let found = false;
+  const check = (name: string | undefined, value: AstNode | null | undefined): void => {
+    // A value that isn't written here may be right.
+    const names = resolveStaticString(value, context) ?? "*";
+    found ||= name?.toLowerCase() === "vary" && /\*|authorization|cookie|x-forwarded/i.test(names);
+  };
+  walkAst(fn, (node) => {
+    if (node.type === "Property" && isAstNode(node.value)) check(getPropertyName(node.key), node.value);
+    if (node.type !== "CallExpression") return;
+    const [name, value] = node.arguments ?? [];
+    check(getStringValue(name), value);
+    check(nameOf(node.callee), name);
+  });
+  return found;
+}
+
 /** Whether the function that sets this header answers from what one visitor sent, for every visitor alike. */
 function isForOneVisitor(header: AstNode, context: RuleContext): boolean {
   const fn = enclosingFunction(header);
   // Set in one branch: the code tells its visitors apart.
   const branch = closest(header.parent, (at) => at === fn || /^(?:If|Switch)Statement$|^ConditionalE/.test(at.type));
-  if (fn === undefined || branch !== fn || /["'`]vary["'`]/i.test(context.sourceCode.getText(fn))) return false;
+  if (fn === undefined || branch !== fn || variesByVisitor(fn, context)) return false;
   let found = false;
   walkAst(fn, (node) => {
     found ||= readsVisitor(node);
@@ -74,7 +93,9 @@ export const noPublicCacheWithCookie: RuleModule = {
   create(context) {
     const check = (node: AstNode, name: string | undefined, value: AstNode | null | undefined): void => {
       if (name?.toLowerCase() !== "cache-control") return;
-      const text = resolveStaticString(value, context) ?? "";
+      // `public, max-age=${TTL}`.
+      const fixed = resolveConstExpr(value, context)?.quasis?.map((part) => part.value.raw);
+      const text = resolveStaticString(value, context) ?? fixed?.join("1") ?? "";
       if (!SHARED.test(text) || NOT_KEPT.test(text) || !isForOneVisitor(node, context)) return;
       context.report({ node, messageId: "sharedAnswer" });
     };

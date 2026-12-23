@@ -30,4 +30,4 @@ localStorage.setItem("theme", theme);
 
 ## Details
 
-Reports `setItem` and a written property of `localStorage` or `sessionStorage`, when the key or the value is named like a token, a password or a key. A text that is written in the code passes.
+Reports `setItem` and a written property of `localStorage` or `sessionStorage`, when the key or the value is named like a token, a password or a key, also inside `JSON.stringify({ … })`. A text that is written in the code passes.

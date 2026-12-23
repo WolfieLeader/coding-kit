@@ -4,6 +4,7 @@ import {
   closest,
   enclosingFunction,
   findVariable,
+  FUNCTION_TYPES,
   getMemberPropertyName,
   getObjectProperty,
   getPropertyName,
@@ -20,7 +21,7 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
-import { originOf } from "../origin.ts";
+import { leaves, originOf } from "../origin.ts";
 
 /** They read a token, and don't look at its signature. */
 const DECODERS = new Set([
@@ -33,8 +34,16 @@ const DECODERS = new Set([
   "jwt-decode default",
   "jwt-decode jwtDecode",
 ]);
-/** When a token ends. A wrong time opens nothing: the server that takes the token checks it again. */
-const TIMES = new Set(["exp", "iat", "nbf"]);
+/** When a token ends, and which key to check it with. A wrong one opens nothing: the token is checked again after it. */
+const HARMLESS = new Set(["exp", "header", "iat", "nbf"]);
+/** `jwtVerify(token, key)` and `verifyIdToken(token)`, and not `verifyCsrfToken(token)`. */
+const VERIFIES = /^(?:jwt_?)?verify(?!\w*(?:captcha|csrf))(?:\w*(?:jw[st]|session|signature|token))?$/i;
+/** What to use instead of a decoder, where the package has it. */
+const VERIFIERS: Readonly<Record<string, string>> = {
+  "hono/jwt": "verify",
+  jose: "jwtVerify",
+  jsonwebtoken: "jwt.verify",
+};
 
 /** What is read of a value: the names in `const { exp } = decodeJwt(token)`, and in `decoded.exp` for a const. */
 function readNames(value: AstNode, context: RuleContext): readonly string[] | undefined {
@@ -59,9 +68,12 @@ function isVerifiedToo(token: AstNode, context: RuleContext): boolean {
   const text = getText(token);
   let found = false;
   walkAst(enclosingFunction(token) ?? closest(token, ({ type }) => type === "Program"), (node) => {
+    // `try { await jwtVerify(token, key); } catch {}` goes on with a token that isn't right.
+    const isSwallowed = node.type === "TryStatement" && node.handler != null && !leaves(node.handler.body, context);
+    if (isSwallowed && closest(token, (at) => at === node.block) === undefined) return false;
     found ||=
       node.type === "CallExpression" &&
-      /verif/i.test(nameOf(node.callee) ?? "") &&
+      VERIFIES.test(nameOf(node.callee) ?? "") &&
       node.arguments?.some((argument) => getText(argument) === text) === true;
     return !found;
   });
@@ -73,9 +85,17 @@ function isMadeHere(token: AstNode, context: RuleContext): boolean {
   return /^sign/i.test(nameOf(resolveConstExpr(token, context)?.callee) ?? "");
 }
 
-/** An ID token that the code just got from the provider itself, over TLS, needs no other proof (OpenID Connect 3.1.3.7). */
+/**
+ * An ID token that the code just got from the provider itself, over TLS, needs no other proof (OpenID Connect 3.1.3.7):
+ * `const { id_token } = await answer.json()`, or `account.id_token` in a callback of Auth.js.
+ */
 function isFromProvider(token: AstNode, context: RuleContext): boolean {
-  return /^id_?token$/i.test(nameOf(token) ?? "") && originOf(token, context) !== "request";
+  if (!/^id_?token$/i.test(nameOf(token) ?? "") || originOf(token, context) === "request") return false;
+  const owner = token.type === "MemberExpression" ? unwrapExpression(token.object) : token;
+  const declared = owner === undefined ? undefined : findVariable(owner, context)?.defs?.[0]?.node;
+  return (
+    unwrapExpression(declared?.init)?.type === "AwaitExpression" || /^(?:account|tokens?)$/.test(nameOf(owner) ?? "")
+  );
 }
 
 /** `options.expiresIn = "7d"`, on a line of its own. */
@@ -112,11 +132,11 @@ export const requireTokenChecks: RuleModule = {
     },
     messages: {
       unverified:
-        "`{{name}}` reads the token and checks nothing, so anyone can write one that says they are an admin. Use `jwtVerify` with the issuer's key.",
+        "`{{name}}` reads the token and checks nothing, so anyone can write one that says they are an admin. Use `{{verify}}` with the issuer's key.",
       endless:
         'This token has no end, so a stolen one works forever. Give it one: `.setExpirationTime("15m")` with `jose`, `expiresIn` with `jsonwebtoken`, `exp` in the payload with `hono/jwt`.',
       openCallback:
-        "Nothing ties this code to the visitor who began to sign in, so an attacker can send them a link with a code of their own. Send a `code_verifier` (PKCE), and compare `state` with the cookie that you set.",
+        "Nothing in this file ties this code to the visitor who began to sign in, so an attacker can send them a link with a code of their own. Send a `code_verifier` (PKCE), and compare `state` with the cookie that you set.",
     },
     schema: [],
   },
@@ -129,19 +149,25 @@ export const requireTokenChecks: RuleModule = {
     return {
       // A page has no key to check with, and the server that it asks checks the token again.
       Program(node) {
-        inPage = !answersRequests(node) && asNodeList(node.body).some((statement) => isClientStatement(statement));
+        const isPage =
+          asNodeList(node.body).some((statement) => isClientStatement(statement)) ||
+          /\b(?:localStorage|sessionStorage|window)\./.test(context.sourceCode.getText());
+        inPage = isPage && !answersRequests(node);
       },
       CallExpression(node) {
         const [token, value] = node.arguments ?? [];
         if (token === undefined) return;
         const { from = "", name = "" } = importedName(node.callee, context) ?? {};
         if (DECODERS.has(`${from} ${name}`) && !inPage) {
-          const isTime = readNames(node, context)?.every((read) => TIMES.has(read)) === true;
-          if (isTime || isMadeHere(token, context) || isVerifiedToo(token, context) || isFromProvider(token, context))
-            return;
-          context.report({ node, messageId: "unverified", data: { name: nameOf(node.callee) ?? name } });
+          const isHarmless = readNames(node, context)?.every((read) => HARMLESS.has(read)) === true;
+          if (isHarmless || isMadeHere(token, context)) return;
+          if (isVerifiedToo(token, context) || isFromProvider(token, context)) return;
+          const verify = VERIFIERS[from] ?? "jwtVerify";
+          context.report({ node, messageId: "unverified", data: { name: nameOf(node.callee) ?? name, verify } });
         }
-        const hasNoOptions = node.arguments?.[2] === undefined || leavesOut(node.arguments[2], "expiresIn", context);
+        const options = node.arguments?.[2];
+        const hasNoOptions =
+          options === undefined || FUNCTION_TYPES.has(options.type) || leavesOut(options, "expiresIn", context);
         const isEndless = (from === "jsonwebtoken" && hasNoOptions) || from === "hono/jwt";
         if (name === "sign" && isEndless && leavesOut(token, "exp", context)) {
           context.report({ node, messageId: "endless" });

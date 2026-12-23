@@ -29,6 +29,7 @@ const CHECKS: Readonly<Record<string, number>> = {
   "bun password.verifySync": 3,
   "crypto timingSafeEqual": 2,
   "crypto verify": 4,
+  "hono/utils/buffer timingSafeEqual": 3,
 };
 /** Hono's `Context` answers with these. The handler has to return what they make. */
 const HONO_ANSWERS = new Set(["body", "html", "json", "notFound", "redirect", "text"]);
@@ -37,8 +38,7 @@ const ANSWERS = new Set(["error", "json", "next", "redirect", "rewrite"]);
 
 /** For a user who isn't there, sign-in compares with a made-up hash, so that it takes as long as for one who is. */
 function takesTimeOnly(call: AstNode): boolean {
-  const name = nameOf(call.arguments?.[1]) ?? "";
-  return /^[A-Z][A-Z\d_]+$/.test(name) || /dummy|fake|placeholder/i.test(name);
+  return /decoy|dummy|fake|invalid|placeholder|timing/i.test(nameOf(call.arguments?.[1]) ?? "");
 }
 
 /** Whether the call asks a yes-or-no question about a secret, a signature or input, and only returns the answer. */
@@ -48,8 +48,9 @@ function isCheck(call: AstNode, context: RuleContext): boolean {
   const args = call.arguments ?? [];
   if (method === "safeParse" || method === "safeParseAsync") return true;
   const owner = callee?.type === "MemberExpression" ? unwrapExpression(callee.object) : undefined;
-  // `crypto.subtle.verify(…)`, `Bun.password.verify(…)` and `createVerify("sha256").update(data).verify(key, signature)`.
-  if (method === "verify" && getMemberPropertyName(owner) === "subtle") return true;
+  // `crypto.subtle.verify(…)`, on Workers `crypto.subtle.timingSafeEqual(a, b)`, `Bun.password.verify(…)` and
+  // `createVerify("sha256").update(data).verify(key, signature)`.
+  if (/^(?:timingSafeEqual|verify)$/.test(method ?? "") && getMemberPropertyName(owner) === "subtle") return true;
   if (getMemberPropertyName(owner) === "password" && getIdentifierName(owner?.object) === "Bun") {
     return method?.startsWith("verify") === true;
   }
@@ -106,14 +107,18 @@ export const noDroppedCheck: RuleModule = {
         usesHono ||= /^@?hono(?:\/|$)/.test(getStringValue(node.source) ?? "");
       },
       ExpressionStatement(node) {
-        const whole = unwrapExpression(node.expression);
-        const made = whole?.type === "AwaitExpression" ? unwrapExpression(whole.argument) : whole;
+        let whole = unwrapExpression(node.expression);
+        // `isAdmin(c) || c.json({ error }, 403);`.
+        if (whole?.type === "LogicalExpression") whole = unwrapExpression(whole.right);
+        const isAwaited = whole?.type === "AwaitExpression";
+        const made = isAwaited ? unwrapExpression(whole?.argument) : whole;
         if (made?.type !== "CallExpression" && made?.type !== "NewExpression") return;
         if (made.type === "CallExpression" && isCheck(made, context) && !takesTimeOnly(made)) {
           const callee = unwrapExpression(made.callee);
           const name = getMemberPropertyName(callee) ?? getIdentifierName(callee) ?? "";
           context.report({ node, messageId: "dropped", data: { name } });
-        } else if (makesAnswer(made, usesHono)) {
+          // `await res.text()` reads the answer of another server.
+        } else if (!isAwaited && makesAnswer(made, usesHono)) {
           context.report({ node, messageId: "unsentAnswer" });
         }
       },

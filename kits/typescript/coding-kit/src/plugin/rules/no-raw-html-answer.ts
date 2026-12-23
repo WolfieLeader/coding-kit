@@ -1,8 +1,10 @@
 import {
+  closest,
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   importedName,
-  resolveConstExpr,
+  isAstNode,
   unwrapExpression,
   type AstNode,
   type RuleContext,
@@ -14,15 +16,30 @@ import { originOf } from "../origin.ts";
 const ANSWER_METHODS = new Set(["end", "send", "write"]);
 const ANSWER_NAMES = new Set(["res", "response"]);
 
-/** Whether a text holds a part of the request as it came. */
-function showsRequest(text: AstNode | null | undefined, context: RuleContext): boolean {
-  const target = resolveConstExpr(text, context);
-  if (target?.type === "TemplateLiteral")
-    return target.expressions?.some((part) => showsRequest(part, context)) === true;
-  if (target?.type === "BinaryExpression" && target.operator === "+") {
-    return showsRequest(target.left, context) || showsRequest(target.right, context);
-  }
-  return originOf(text, context, "html") === "request";
+/** `res` in `res.status(404).type("html").send(text)`. */
+function answerName(callee: AstNode | undefined): string | undefined {
+  let owner = unwrapExpression(callee?.object);
+  while (owner?.type === "CallExpression") owner = unwrapExpression(unwrapExpression(owner.callee)?.object);
+  return getIdentifierName(owner);
+}
+
+/** The names that a text or an object is made of: `page` in `page + "</p>"`, and `headers` in `{ headers }`. */
+function namesIn(node: AstNode | null | undefined): readonly AstNode[] {
+  const target = unwrapExpression(node);
+  if (target?.type === "Identifier") return [target];
+  if (target?.type === "BinaryExpression") return [target.left, target.right].flatMap(namesIn);
+  if (target?.type === "TemplateLiteral") return (target.expressions ?? []).flatMap(namesIn);
+  return (target?.properties ?? []).flatMap(({ value }) => (isAstNode(value) ? namesIn(value) : []));
+}
+
+/** A text with what the file puts into its names: `headers = new Headers()`, `headers.set("content-type", …)`. */
+function textsOf(node: AstNode | undefined, context: RuleContext): string {
+  const { getText } = context.sourceCode;
+  const uses = namesIn(node).flatMap((name) => findVariable(name, context)?.references ?? []);
+  const lines = uses.map(({ identifier }) =>
+    closest(identifier, ({ type }) => type === "ExpressionStatement" || type === "VariableDeclarator"),
+  );
+  return [getText(node), ...lines.map((line) => (line === undefined ? "" : getText(line)))].join("\n");
 }
 
 export const noRawHtmlAnswer: RuleModule = {
@@ -39,25 +56,25 @@ export const noRawHtmlAnswer: RuleModule = {
     schema: [],
   },
   create(context) {
+    const showsRequest = (text: AstNode | undefined): boolean => originOf(text, context, "html") === "request";
     /** Whether the code writes a tag into the text, or says elsewhere that the text is HTML. */
-    const mentions = (node: AstNode | undefined, word: RegExp): boolean =>
-      word.test(context.sourceCode.getText(resolveConstExpr(node, context)));
+    const mentions = (node: AstNode | undefined, word: RegExp): boolean => word.test(textsOf(node, context));
     return {
       NewExpression(node) {
         const [text, options] = node.arguments ?? [];
         if (getIdentifierName(unwrapExpression(node.callee)) !== "Response" || options === undefined) return;
-        if (mentions(options, /text\/html/i) && showsRequest(text, context))
-          context.report({ node, messageId: "rawAnswer" });
+        if (showsRequest(text) && mentions(options, /text\/html/i)) context.report({ node, messageId: "rawAnswer" });
       },
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
         const [text] = node.arguments ?? [];
         const method = getMemberPropertyName(callee) ?? "";
-        const isAnswer = ANSWER_METHODS.has(method) && ANSWER_NAMES.has(getIdentifierName(callee?.object) ?? "");
+        const isAnswer = ANSWER_METHODS.has(method) && ANSWER_NAMES.has(answerName(callee) ?? "");
         const { from, name } = importedName(callee, context) ?? {};
         const isRaw = from === "hono/html" && name === "raw";
-        const isPage = method === "html" || isRaw || (isAnswer && mentions(text, /<[a-z!/]/i));
-        if (isPage && showsRequest(text, context)) context.report({ node, messageId: "rawAnswer" });
+        if (method !== "html" && !isRaw && !isAnswer) return;
+        if (showsRequest(text) && (!isAnswer || mentions(text, /<[a-z!/]/i)))
+          context.report({ node, messageId: "rawAnswer" });
       },
     };
   },

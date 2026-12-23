@@ -1032,9 +1032,11 @@ export function importedName(
   const defined = root?.type === "Identifier" ? findVariable(root, context)?.defs?.[0] : undefined;
   const declared = defined?.node;
   const isImport = declared?.type.startsWith("Import") === true;
-  const from = isImport ? getStringValue(declared.parent?.source) : getDynamicImportOrRequireSource(declared?.init);
-  if (declared === undefined || from === undefined) return undefined;
-  const key = declared.id?.type === "ObjectPattern" ? (defined?.name?.parent?.key ?? undefined) : undefined;
+  // `const vm = require("node:vm")`, or `require("node:vm").runInNewContext` in place.
+  const made = declared === undefined ? root : declared.init;
+  const from = isImport ? getStringValue(declared.parent?.source) : getDynamicImportOrRequireSource(made);
+  if (from === undefined) return undefined;
+  const key = declared?.id?.type === "ObjectPattern" ? (defined?.name?.parent?.key ?? undefined) : undefined;
   const imported = isImport ? declared.imported : key;
   const own = getIdentifierName(imported) ?? getStringValue(imported);
   const name = [own, member].filter((part) => part !== undefined).join(".");

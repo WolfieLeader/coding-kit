@@ -18,6 +18,7 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { isGuarded } from "../origin.ts";
 import { hidesSecret } from "../sensitive-names.ts";
 
 const LOG_OBJECTS = new Set(["console", "Console", "logger", "log", "pino", "Sentry"]);
@@ -284,16 +285,10 @@ function isOwnErrorType(name: string): boolean {
   return !BUILT_IN_ERROR.test(name) && !DATABASE_ERROR.test(name);
 }
 
-/** `err instanceof AppError && ...` for this very `err`, with a class that the project wrote to be shown. */
-function narrowsToOwnError(test: AstNode | null | undefined, name: string): boolean {
-  let narrows = false;
-  walkAst(test, (node) => {
-    if (node.type !== "BinaryExpression" || node.operator !== "instanceof") return;
-    const owner = unwrapExpression(node.right);
-    const type = getIdentifierName(owner) ?? getMemberPropertyName(owner) ?? "Error";
-    if (getIdentifierName(unwrapExpression(node.left)) === name && isOwnErrorType(type)) narrows = true;
-  });
-  return narrows;
+/** `err instanceof AppError` for this very `err`, with a class that the project wrote to be shown. */
+function isOwnErrorTest(node: AstNode, name: string): boolean {
+  if (node.type !== "BinaryExpression" || node.operator !== "instanceof") return false;
+  return getIdentifierName(unwrapExpression(node.left)) === name && isOwnErrorType(nameOf(node.right) ?? "Error");
 }
 
 /** What the calls in this file pass for the parameter `name`. */
@@ -308,12 +303,16 @@ function passed(name: AstNode, context: RuleContext): readonly AstNode[] {
   });
 }
 
-/** `String(err)`, `err.message` and `` `Failed: ${err.message}` ``. */
-function tellsError(text: AstNode): boolean {
+/** `String(err)`, `err.message`, `` `Failed: ${err}` `` and `err.toString()`, also through a const. */
+function tellsError(text: AstNode, context: RuleContext): boolean {
   let tells = false;
-  walkAst(text, (node) => {
+  walkAst(resolveConstExpr(text, context), (node) => {
     tells ||= /^(?:message|stack)$/.test(getMemberPropertyName(node) ?? "");
     tells ||= node.type === "CallExpression" && getIdentifierName(node.callee) === "String";
+    // The error itself, where a text is made of it.
+    const isCaught = node.type === "Identifier" && findVariable(node, context)?.defs?.[0]?.node?.type === "CatchClause";
+    tells ||=
+      isCaught && (node.parent?.type === "TemplateLiteral" || getMemberPropertyName(node.parent) === "toString");
     return !tells;
   });
   return tells;
@@ -325,14 +324,9 @@ function isOwnError(node: AstNode, name: string, context: RuleContext): boolean 
   // `error: "expired" | "used"`, and `error: string` when no caller in this file passes on what it caught.
   const choices = type?.type === "TSUnionType" ? (type.types ?? []) : [type];
   if (choices.every((choice) => choice?.type === "TSLiteralType")) return true;
-  if (type?.type === "TSStringKeyword") return !passed(node, context).some((text) => tellsError(text));
+  if (type?.type === "TSStringKeyword") return !passed(node, context).some((text) => tellsError(text, context));
   if (type?.type === "TSTypeReference") return isOwnErrorType(getIdentifierName(type.typeName) ?? "Error");
-  for (let child = node, parent = node.parent; parent !== null && parent !== undefined; parent = parent.parent) {
-    const isBranch = parent.type === "IfStatement" || parent.type === "ConditionalExpression";
-    if (isBranch && parent.consequent === child && narrowsToOwnError(parent.test, name)) return true;
-    child = parent;
-  }
-  return false;
+  return isGuarded(node, context, (part, negated) => !negated && isOwnErrorTest(part, name));
 }
 
 /** What hands an error to its callback: `load().catch((e) => ...)`, and Hono's `app.onError((e, c) => ...)`. */

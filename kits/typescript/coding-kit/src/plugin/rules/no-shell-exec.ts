@@ -2,7 +2,10 @@ import {
   type AstNode,
   createBunTracker,
   createModuleImportTracker,
+  getIdentifierName,
+  getMemberPropertyName,
   getObjectProperty,
+  getStringValue,
   isAstNode,
   isTestFile,
   isUndefinedNode,
@@ -13,8 +16,9 @@ import {
   resolveStaticStringValues,
   type RuleContext,
   type RuleModule,
+  unwrapExpression,
 } from "../ast.ts";
-import { letsAnyTextIn, originOf } from "../origin.ts";
+import { isGuarded, letsAnyTextIn, matchedBy, originOf } from "../origin.ts";
 
 const CHILD_PROCESS_SPECIFIERS = new Set(["node:child_process", "child_process"]);
 const BUN_SPAWN_METHODS = new Set(["spawn", "spawnSync"]);
@@ -131,16 +135,59 @@ function isDynamicShellCommand(
   return false;
 }
 
+/** Options that are whole by themselves. After any other, such as `-m`, the next argument is its value. */
+const WHOLE_OPTION =
+  /=|^--(?:all|bare|force|json|mirror|no-[\w-]+|prune|quiet|recursive|silent|tags|verbose|yes)$|^--?$/;
+
+/** The part of an argument that decides its first character, or undefined when the code or a path does. */
+function firstPart(item: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
+  const target = resolveConstExpr(item, context);
+  if (getStringValue(target) !== undefined) return undefined;
+  if (target?.type === "TemplateLiteral") {
+    return target.quasis?.[0]?.value.raw === "" ? firstPart(target.expressions?.[0], context) : undefined;
+  }
+  if (target?.type === "BinaryExpression" && target.operator === "+") return firstPart(target.left, context);
+  const callee = target?.type === "CallExpression" ? unwrapExpression(target.callee) : target;
+  const owner = resolveConstExpr(callee?.object, context);
+  // `path.join(ROOT, name)`, `path.resolve(name)` and `new URL(address).href`.
+  if (getIdentifierName(owner) === "path" && target?.type === "CallExpression") {
+    return getMemberPropertyName(callee) === "join" ? firstPart(target.arguments?.[0], context) : undefined;
+  }
+  return owner?.type === "NewExpression" && getIdentifierName(owner.callee) === "URL"
+    ? undefined
+    : unwrapExpression(item);
+}
+
+/** Past `if (!/^[a-z0-9][a-z0-9-]*$/.test(branch)) return`: a pattern whose first character can't be a `-`. */
+function beginsWithWord(use: AstNode, context: RuleContext): boolean {
+  return isGuarded(use, context, (part, negated) => {
+    const { text, pattern } = negated ? {} : matchedBy(part, context);
+    if (pattern === undefined || context.sourceCode.getText(text) !== context.sourceCode.getText(use)) return false;
+    const [, first] = /^\^(?:\(\?:)?(\[(?:\\.|[^\]\\])+\]|\\[dw]|\w)(?![*?]|\{[0,])/.exec(pattern.source) ?? [];
+    const isOnlyWay = !pattern.multiline && !pattern.source.includes("|");
+    return first !== undefined && isOnlyWay && !new RegExp(first).test("-");
+  });
+}
+
 /** The argument that a request fills whole, where a program looks for its options: `["fetch", "origin", branch]`. */
-function inputAsOption(argv: readonly (AstNode | null)[], context: RuleContext): AstNode | undefined {
+function inputAsOption(
+  program: AstNode | null | undefined,
+  argv: readonly (AstNode | null)[],
+  context: RuleContext,
+): AstNode | undefined {
+  const isShell = resolveStaticStringValues(program, context)
+    .map(executableBasename)
+    .some((name) => name === "env" || SHELL_BASENAMES.has(name));
   for (const [index, item] of argv.entries()) {
-    const before = resolveStaticString(argv[index - 1], context);
-    if (resolveStaticString(item, context) === "--") return undefined;
-    const text = resolveConstExpr(item, context);
-    const hasHead = text?.type === "TemplateLiteral" && text.quasis?.[0]?.value.raw !== "";
-    // `-m <text>` takes the next argument as its value.
-    if (item === null || item.type === "SpreadElement" || hasHead || before?.startsWith("-") === true) continue;
-    if (originOf(item, context) === "request") return item;
+    const before = resolveStaticString(argv[index - 1], context) ?? "";
+    const text = resolveStaticString(item, context) ?? "";
+    // What follows the script in `sh -c 'echo "$1"' _ <text>` are arguments of the script.
+    if (text === "--" || (isShell && isShellCommandFlag(text))) return undefined;
+    const isValue = before.startsWith("-") && !WHOLE_OPTION.test(before);
+    if (item === null || item.type === "SpreadElement" || isValue) continue;
+    const first = firstPart(item, context);
+    if (first === undefined || beginsWithWord(first, context) || beginsWithWord(item, context)) continue;
+    if ([item, first].every((part) => originOf(part, context, "option") === "request")) return item;
   }
   return undefined;
 }
@@ -265,7 +312,7 @@ export const noShellExec: RuleModule = {
             context.report({ node, messageId: "noDynamicShell", data: { method: `Bun.${bunMethod}` } });
             return;
           }
-          const option = argv === undefined ? undefined : inputAsOption(argv.slice(1), context);
+          const option = argv === undefined ? undefined : inputAsOption(argv[0], argv.slice(1), context);
           if (option !== undefined) context.report({ node: option, messageId: "inputAsOption" });
           return;
         }
@@ -290,7 +337,8 @@ export const noShellExec: RuleModule = {
         }
 
         const argv = resolveConstExpr(args[1], context);
-        const option = argv?.type === "ArrayExpression" ? inputAsOption(argv.elements ?? [], context) : undefined;
+        const elements = argv?.type === "ArrayExpression" ? (argv.elements ?? []) : [];
+        const option = inputAsOption(args[0], elements, context);
         if (option !== undefined) context.report({ node: option, messageId: "inputAsOption" });
 
         // `execFile(file, opts, cb)` or `spawn(cmd, args, opts)` can place options at index 1 or 2.

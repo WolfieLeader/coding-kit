@@ -33,4 +33,4 @@ await fetch("http://orders.internal/list");
 
 ## Details
 
-Reports `fetch`, `axios`, `got`, `ky`, `undici`, `WebSocket` and `EventSource` with an address that starts with `http://` or `ws://` and a host that the code writes down. Loopback, private and link-local addresses pass, and so do names without a dot, and names that end in `.internal`, `.local`, `.localhost`, `.lan` or `.test`. An address from the config isn't seen: check it where you read it.
+Reports `fetch`, `axios`, `got`, `ky`, `undici`, `WebSocket` and `EventSource` with an address that starts with `http://` or `ws://` and a host that the code writes down, also in `new URL(…)`, `new Request(…)` and the options of a client (`baseURL`, `prefixUrl`, `url`). Loopback, private and link-local addresses pass, and so do names without a dot, and names that end in `.internal`, `.local`, `.localhost`, `.lan`, `.svc` or `.test`. An address from the config isn't seen: check it where you read it.

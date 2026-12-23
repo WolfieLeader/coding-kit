@@ -99,7 +99,9 @@ function hasOtherAnswer(tryBlock: AstNode | null | undefined, statements: readon
   const answer = unwrapExpression(only?.argument);
   if (statements.length !== 1 || only?.type !== "ReturnStatement" || answer === undefined) return false;
   if (getBlockStatements(tryBlock).length > MOST_STEPS) return false;
+  // `return next()` lets everyone in when the check breaks.
   const isEmpty =
+    nameOf(answer.callee) === "next" ||
     typeof answer.value === "number" ||
     (answer.value === true && getBlockStatements(tryBlock).at(-1)?.argument?.value !== false) ||
     answer.value === "" ||

@@ -27,9 +27,10 @@ const SENDER_WORDS = new Set(["origin", "referer", "referrer"]);
 /** `host.includes("youtube.com")` mostly picks a player or a theme. With `endsWith`, the code means one site. */
 const HOST_WORDS = new Set(["host", "hostname"]);
 const HEADER_READS = new Set(["get", "header"]);
-/** `example.com` and `https://example.com`, with nothing after them and no dot before them, and not `127.0.0.1`. */
-const SITE = /^(?:https?:\/\/)?[a-z\d-]+(?:\.[a-z\d-]+)*\.[a-z][a-z\d-]*$/i;
-const PAGES = new Set(["globalThis", "opener", "parent", "self", "top", "window"]);
+/** `example.com` and `https://example.com`, with nothing after them, and not `127.0.0.1`. */
+const SITE = /^(?:https?:\/\/)?\.?[a-z\d-]+(?:\.[a-z\d-]+)*\.[a-z][a-z\d-]*$/i;
+/** `http://localhost`, with no port yet: `http://localhost.evil.example` starts with it. */
+const OPEN_SITE = /^https?:\/\/[a-z\d.-]+$/i;
 
 /** Whether a value is the site of a request or a URL, by its name: `req.headers.origin`, `new URL(next).hostname`. */
 function isSite(node: AstNode | null | undefined, method: string, context: RuleContext): boolean {
@@ -60,32 +61,52 @@ function functionOf(node: AstNode | null | undefined, context: RuleContext): Ast
   return fn !== undefined && FUNCTION_TYPES.has(fn.type) ? fn : undefined;
 }
 
-/** `event.data === "done"` and `isDone(event.data)`: what was sent only says which of the code's own steps comes next. */
-function isOnlyAsked(data: AstNode): boolean {
+/**
+ * `event.data === "done"`, `switch (event.data.type)` and `isDone(event.data)`: what was sent only says which of the
+ * code's own steps comes next. Also through `const { type } = event.data`.
+ */
+function isOnlyAsked(data: AstNode, context: RuleContext): boolean {
   let whole = data;
   while (whole.parent?.type === "MemberExpression" && whole.parent.object === whole) whole = whole.parent;
   const { parent } = whole;
   if (parent?.type === "CallExpression")
     return parent.callee !== whole && /^(?:has|is)[A-Z]/.test(nameOf(parent.callee) ?? "");
+  if (parent?.type === "VariableDeclarator") {
+    const { id } = parent;
+    const names = id?.type === "ObjectPattern" ? (id.properties ?? []).map(({ value }) => value) : [id];
+    return names.every((name) => {
+      const uses = isAstNode(name) ? findVariable(name, context)?.references : undefined;
+      return uses?.every(({ init, identifier }) => init === true || isOnlyAsked(identifier, context)) === true;
+    });
+  }
+  if (parent?.type === "SwitchStatement") return true;
   return parent?.type === "BinaryExpression" && /^[!=]==?$/.test(parent.operator ?? "");
 }
 
 /** Whether a listener uses the data of a message and never asks who sent it, itself or in a function that gets the event. */
-function trustsAnyone(fn: AstNode): boolean {
+function trustsAnyone(fn: AstNode, context: RuleContext): boolean {
   const [event] = fn.params ?? [];
   const name = getIdentifierName(event);
-  const parts: AstNode[] = [];
-  walkAst(fn, (part) => {
-    parts.push(part);
-  });
-  const isNamed = (part: AstNode, ...words: readonly string[]): boolean => {
-    const word = part.type === "MemberExpression" ? getMemberPropertyName(part) : getPropertyName(part.key);
-    return word !== undefined && words.includes(word);
+  const isEvent = (node: AstNode | null | undefined): boolean => {
+    return name !== undefined && getIdentifierName(unwrapExpression(node)) === name;
   };
-  const takesEvent = ({ type, arguments: values }: AstNode): boolean =>
-    type === "CallExpression" && values?.some((value) => getIdentifierName(unwrapExpression(value)) === name) === true;
-  const mayCheck = parts.some((part) => isNamed(part, "origin", "source") || (name !== undefined && takesEvent(part)));
-  return event !== undefined && !mayCheck && parts.some((part) => isNamed(part, "data") && !isOnlyAsked(part));
+  const found = new Set<string>();
+  walkAst(fn, (part) => {
+    // `event.origin`, and `origin` in `({ origin, data }) => …` or `const { origin, data } = event`.
+    const pattern = part.type === "Property" && part.parent?.type === "ObjectPattern" ? part.parent : undefined;
+    const isTaken = pattern !== undefined && (pattern === event || isEvent(pattern.parent?.init));
+    const isRead = part.type === "MemberExpression" && isEvent(part.object);
+    const word = isRead ? getMemberPropertyName(part) : isTaken ? getPropertyName(part.key) : undefined;
+    if (word === "origin" || word === "source") found.add("check");
+    const data = isTaken && isAstNode(part.value) ? part.value : part;
+    if (word === "data" && !isOnlyAsked(data, context)) found.add("use");
+    if (part.type !== "CallExpression") return undefined;
+    // A log checks nothing.
+    if (/^console\./.test(context.sourceCode.getText(part.callee ?? part))) return false;
+    if (part.arguments?.some((value) => isEvent(value)) === true) found.add("check");
+    return undefined;
+  });
+  return found.has("use") && !found.has("check");
 }
 
 /** The name of a secret in what is sent: `{ accessToken }`, `{ token: session.token }`. */
@@ -124,12 +145,15 @@ export const requireOriginCheck: RuleModule = {
   create(context) {
     const checkListener = (node: AstNode, listener: AstNode | null | undefined): void => {
       const fn = functionOf(listener, context);
-      if (fn !== undefined && trustsAnyone(fn)) context.report({ node, messageId: "anyWindow" });
+      if (fn !== undefined && trustsAnyone(fn, context)) context.report({ node, messageId: "anyWindow" });
     };
     const checkPart = (node: AstNode, method: string, owner: AstNode | null | undefined): void => {
       const site = resolveStaticString(node.arguments?.[0], context);
-      if (site === undefined || !SITE.test(site) || !isSite(owner, method, context)) return;
-      const example = method === "endsWith" ? `evil-${site}` : `${site}.evil.example`;
+      const isOpen = site !== undefined && (SITE.test(site) || (method === "startsWith" && OPEN_SITE.test(site)));
+      // `.example.com` with its dot is right at the end of a name, and nowhere else.
+      if (!isOpen || (method === "endsWith" && site.startsWith("."))) return;
+      if (!isSite(owner, method, context)) return;
+      const example = method === "endsWith" ? `evil-${site}` : `${site.replace(/^\./, "www.")}.evil.example`;
       context.report({ node, messageId: "partialHost", data: { method, site, example } });
     };
     return {
@@ -142,7 +166,7 @@ export const requireOriginCheck: RuleModule = {
         if (method === "addEventListener" && getStringValue(first) === "message" && isWindow(owner, context)) {
           checkListener(node, second);
         }
-        if (method === "postMessage" && PAGES.has(nameOf(owner) ?? "") && isAnyone(second, context)) {
+        if (method === "postMessage" && isAnyone(second, context)) {
           const name = secretIn(first);
           if (name !== undefined) context.report({ node, messageId: "anyReader", data: { name } });
         }
