@@ -32,7 +32,7 @@ export type Origin = "fixed" | "unknown" | "text" | "request";
 
 const RANK: Readonly<Record<Origin, number>> = { fixed: 0, unknown: 1, text: 2, request: 3 };
 
-const REQUEST_NAMES = new Set(["req", "request"]);
+export const REQUEST_NAMES = new Set(["req", "request"]);
 const REQUEST_PARTS = new Set([
   "body",
   "cookies",

@@ -603,6 +603,10 @@ export function getMemberPropertyName(node: AstNode | null | undefined): string 
   return getPropertyName(node.property, Boolean(node.computed));
 }
 
+export function isTestFile(context: RuleContext): boolean {
+  return /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(context.filename ?? "");
+}
+
 /** `parse` in `Query.parse`, and `parse` itself: the last name of an expression. */
 export function nameOf(node: AstNode | null | undefined): string | undefined {
   const target = unwrapExpression(node);

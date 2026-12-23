@@ -22,7 +22,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 import { CONNECT_SERVER_MODULES, resolveConnectServer } from "../connect.ts";
-import { PARSES } from "../origin.ts";
+import { PARSES, REQUEST_NAMES } from "../origin.ts";
 
 const ASTRO_ACTIONS = new Set(["astro:actions"]);
 // `createValidateInterceptor` and per-handler `createValidator` come from these (@connectrpc/validate 0.2.0).
@@ -44,7 +44,6 @@ function isUntrustedType(type: AstNode | null | undefined): boolean {
   );
 }
 
-const REQUEST_NAMES = new Set(["req", "request"]);
 /** Drizzle and Kysely write these to a row, whatever fields they hold. */
 const WRITES = new Set(["set", "values"]);
 
