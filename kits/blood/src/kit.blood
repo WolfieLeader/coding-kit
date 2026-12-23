@@ -5,11 +5,11 @@
 ///     assert coding_kit.run(".", []) == 0
 ///     coding-kit compare port.json
 ///
-/// The checks read the files that git tracks below a folder, leaving out tests and `testdata`. Each
+/// The checks read the files below a folder that git doesn't ignore, leaving out tests and `testdata`. Each
 /// finding prints as `file:line: check: message`. `--allow metric-label` turns a check off.
 ///
-/// They know no types. They follow a value inside one function, and the text of a query also into the
-/// functions that it is given to.
+/// They know no types. They follow a value inside one function, and the text of a query or the path of a
+/// file also into the functions that it is given to.
 namespace coding_kit
 
 /// Every check, and what it fails on. decisions.yaml has the reason for each.
@@ -33,7 +33,7 @@ pub const CHECKS: [(str, str); 17] = [
     ("store-in-git", "a tracked file under .blood/"),
 ]
 
-/// A tracked file.
+/// A file of the project.
 pub struct File {
     pub path: str
     pub text: str
@@ -82,16 +82,18 @@ pub struct Refused {
     pub why: str
 }
 
-/// Every mistake in the files that git tracks below a folder.
+/// Every mistake in the files below a folder that git tracks or would add.
 pub fn check_repository(root: str) -> Vec<Finding> needs { std.sys.Fs, std.sys.Process } fails { Refused } {
-    let paths = tracked_paths(root)?
+    let tracked = git_paths(root, [])?
+    let paths = tracked.clone()
+    paths.append_move(git_paths(root, ["--others", "--exclude-standard"])?)
     let files: Vec<File> = []
     for path in paths {
         if !path.ends_with(".blood") || is_in_store(path) { continue }
         if read_file(root, path)? is .Some(file) { files.push(file.clone()) }
     }
     let found = check_files(files)?
-    found.append_move(stores(paths))
+    found.append_move(stores(tracked))
     found.sort_by { a, b => if a.file == b.file { a.line.cmp(b.line) } else { a.file.cmp(b.file) } }
     found.dedup()
     found
@@ -109,9 +111,11 @@ priv fn read_file(root: str, path: str) -> Option<File> needs { std.sys.Fs } fai
     }
 }
 
-priv fn tracked_paths(root: str) -> Vec<str> needs { std.sys.Process } fails { Refused } {
+/// What `git ls-files` lists: without options, the tracked files.
+priv fn git_paths(root: str, options: Vec<str>) -> Vec<str> needs { std.sys.Process } fails { Refused } {
     let git = std.sys.command("git")
     git.args = ["ls-files", "-z"]
+    git.args.append_move(options.clone())
     git.cwd = root.clone()
     let out = try { std.sys.Process.run(git)?.stdout } catch {
         std.sys.Nonzero { output } => fail Refused { why: "git ls-files: ${output.stderr.trim()}" }
@@ -160,6 +164,7 @@ pub fn check_files(files: Vec<File>) -> Vec<Finding> needs { std.sys.Fs } fails 
             if is_test(definition) { continue }
             let reports: Vec<Report> = []
             check_definition(definition, program, part.home, mut reports)
+            if program.in_tx.contains(part.name) { reports.retain { r => r.check != "sql-tx" } }
             for r in reports { found.push(Finding { file: file.path.clone(), line: r.line, check: r.check.clone(), message: r.message.clone() }) }
             statements(definition, program.constants, file.path, mut queries)
         }

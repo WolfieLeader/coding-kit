@@ -20,6 +20,8 @@ priv struct Statement {
     line: u64
     text: str
     slots: Vec<Slot>
+    /// The code of each slot.
+    codes: Vec<str>
     /// The `down:` of a migration, which no database here has run.
     is_undo: bool
     /// A part of a migration, or of a script that changes a table. The tables are then as the
@@ -147,7 +149,7 @@ priv fn slot(code: [Token], constants: Set<str>, hole: Hole, query: u64) -> Slot
         for i in 0..query {
             if !is_at(code, i, hole.code) || !is_at(code, i + 1, ":") { continue }
             if is_at(code, i + 2, "Option") || is_at(code, i + 2, "std.Option") {
-                return if is_named_again(code[i + 1..query], hole.code) { .Unknown } else { .Optional }
+                return if is_named_again(code[i + 1..query], hole.code) || is_tested(code, query, hole.code) { .Unknown } else { .Optional }
             }
             if is_text(code, i + 2) || (i + 2 < code.len() && is_number_type(code[i + 2].text)) { return .Value }
         }
@@ -161,6 +163,15 @@ priv fn is_named_again(code: [Token], name: str) -> bool {
     for i in 2..code.len() {
         let is_new = is_at(code, i - 1, "let") && is_at(code, i + 1, "=")
         if is_at(code, i, name) && (is_new || (is_at(code, i - 1, "(") && is_at(code, i - 2, "Some"))) { return true }
+    }
+    false
+}
+
+/// Whether an `if` before the query, or around it, asks for the .None: `if x is .None { return 0 }`.
+priv fn is_tested(code: [Token], query: u64, name: str) -> bool {
+    for i in 0..query {
+        let is_test = (is_at(code, i, name) && is_at(code, i + 1, "is")) || is_at(code, i, "$name.is_none") || is_at(code, i, "$name.is_some")
+        if is_test && condition(code, i) is .Some(_) && is_heeded(code, i, query, name) { return true }
     }
     false
 }
@@ -200,6 +211,7 @@ priv fn split(t: Token, all: [Word], move slots: Vec<Slot>, file: str, is_migrat
                 line: t.line + t.text[..from].count("\n"),
                 text: move text,
                 slots: slots.slice(used, used + count),
+                codes: [hole.code.clone() for hole in t.holes[used..used + count]],
                 is_undo,
                 is_step,
             })
@@ -286,7 +298,7 @@ priv fn check_conditions(s: Statement, all: [Word], mut found: Vec<Finding>) {
         let is_hole = word == "\0"
         let is_null = word == "NULL" || (is_hole && holes < s.slots.len() && s.slots[holes] is .Optional)
         if is_hole { holes += 1 }
-        if !clause.is_condition || !is_null || i == 0 || (is_hole && has_null_branch(all, i)) { continue }
+        if !clause.is_condition || !is_null || i == 0 || (is_hole && has_null_branch(s, all, i)) { continue }
         let is_equal = is_word(all, i - 1, "=")
         let is_different = is_word(all, i - 1, ">") && i >= 2 && is_word(all, i - 2, "<")
         if !is_equal && !is_different { continue }
@@ -297,23 +309,36 @@ priv fn check_conditions(s: Statement, all: [Word], mut found: Vec<Finding>) {
     }
 }
 
-/// `($owner IS NULL OR owner = $owner)`: in the brackets around the word at `i`, a value that is NULL has
-/// a branch of its own.
-priv fn has_null_branch(all: [Word], i: u64) -> bool {
-    let depth = all[i].depth
+/// `($owner IS NULL OR owner = $owner)`, or `(owner IS NULL OR owner = $owner)`: in some brackets around
+/// the value at `i`, a NULL in it has a branch of its own.
+priv fn has_null_branch(s: Statement, all: [Word], i: u64) -> bool {
     let from = i
-    while from > 0 && all[from - 1].depth >= depth { from -= 1 }
-    let has_or = false
-    let has_test = false
-    for at in from..all.len() {
-        if all[at].depth < depth { break }
-        if all[at].depth > depth { continue }
-        if is_word(all, at, "OR") { has_or = true }
-        // $owner::text IS NULL
-        let next = if is_word(all, at + 1, ":") { at + 4 } else { at + 1 }
-        if is_word(all, at, "\0") && is_word(all, next, "IS") && is_word(all, next + 1, "NULL") { has_test = true }
+    let to = i
+    for depth in 0..=all[i].depth {
+        let level = all[i].depth - depth
+        while from > 0 && all[from - 1].depth >= level { from -= 1 }
+        while to + 1 < all.len() && all[to + 1].depth >= level { to += 1 }
+        let has_or = false
+        let has_test = false
+        for at in from..=to {
+            if all[at].depth != level { continue }
+            if is_word(all, at, "OR") { has_or = true }
+            // $owner::text IS NULL
+            let next = if is_word(all, at + 1, ":") { at + 4 } else { at + 1 }
+            if !is_word(all, next, "IS") || !is_word(all, next + 1, "NULL") { continue }
+            let is_column = depth == 0 && i >= 2 && is_word(all, i - 1, "=") && all[at].text == all[i - 2].text
+            if is_column || (is_word(all, at, "\0") && code_of(s, all, at) == code_of(s, all, i)) { has_test = true }
+        }
+        if has_or && has_test { return true }
     }
-    has_or && has_test
+    false
+}
+
+/// The code of the slot at `at`.
+priv fn code_of(s: Statement, all: [Word], at: u64) -> str {
+    let before: u64 = 0
+    for w in all[..at] { if w.text == "\0" { before += 1 } }
+    s.codes.get_cloned(before) ?? ""
 }
 
 priv fn finding(s: Statement, at: u64, check: str, message: str) -> Finding {
@@ -444,8 +469,11 @@ priv fn check_query(mut db: bsqlite.Database, s: Statement, tables: Tables, mut 
     let piece = first_piece(s)
     let is_whole = piece == s.text.len()
     match error {
-        .Sql { at } => if is_whole || at < piece {
-            found.push(finding(s, at, "sql-invalid", "SQLite can't read this query${place(s.text, at)}"))
+        .Sql { at } => {
+            let stop = stop_of(mut db, s.text.replace("\0", "?"), all, at)
+            if is_whole || (stop is .Some(from) && from < piece) {
+                found.push(finding(s, stop ?? 0, "sql-invalid", "SQLite can't read this query${if stop is .Some(from) { place(s.text, from) } else { "" }}"))
+            }
         }
         .Unsupported => if is_whole {
             found.push(finding(s, 0, "sql-invalid", "Blood's SQLite can't run this query: it uses something that bsqlite doesn't have"))
@@ -456,6 +484,24 @@ priv fn check_query(mut db: bsqlite.Database, s: Statement, tables: Tables, mut 
         }
         _ => {}
     }
+}
+
+/// Where in the whole query SQLite stopped. It counts from the start of the inner `(SELECT ...)` that it
+/// was reading, or from the word SELECT in it: the first one where one more space moves `at`.
+priv fn stop_of(mut db: bsqlite.Database, text: str, all: [Word], at: u64) -> Option<u64> needs { std.sys.Fs } {
+    for i in 0..all.len() {
+        let is_inner = i > 0 && is_word(all, i - 1, "(") && (all[i].text == "SELECT" || all[i].text == "WITH")
+        if i > 0 && !is_inner { continue }
+        let from = if i == 0 { 0 } else { all[i - 1].at + 1 }
+        if moves(mut db, text, from, at) { return .Some(from + at) }
+        if moves(mut db, text, all[i].at + all[i].text.len(), at) { return .Some(all[i].at + at) }
+    }
+    .None
+}
+
+/// Whether SQLite stops one byte later with one more space at `from`.
+priv fn moves(mut db: bsqlite.Database, text: str, from: u64, at: u64) -> bool needs { std.sys.Fs } {
+    refusal(mut db, "${text[..from]} ${text[from..]}") is .Some(.Sql { at: next }) && next == at + 1
 }
 
 /// Where the first hole is that can be a piece of SQL, or the end.

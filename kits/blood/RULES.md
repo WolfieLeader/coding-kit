@@ -81,6 +81,27 @@ pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+✅ What can't be a value, such as `DESC`, comes from a function that picks between fixed texts. A number is fine too:
+
+```blood
+@derive(Copy)
+pub enum Order {
+    Newest
+    Oldest
+}
+
+priv fn direction(order: Order) -> str {
+    match order {
+        .Newest => "DESC"
+        .Oldest => "ASC"
+    }
+}
+
+pub fn page(order: Order, from: u64) -> sql.Query {
+    sql.unsafe_raw("ORDER BY id ${direction(order)} LIMIT 20 OFFSET $from")
+}
+```
+
 ## sql-invalid
 
 To the compiler a query is only text. This check gives it to Blood's own SQLite, with the tables that your code creates.
@@ -274,6 +295,26 @@ pub fn pay(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+✅ A function that is only called this way can open a transaction of its own, which is a part of the one around it:
+
+```blood
+priv fn close(id: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"DELETE FROM entries WHERE account_id = $id")?
+        let _ = sql"DELETE FROM accounts WHERE id = $id".exec()?
+    })?
+}
+
+pub fn close_both(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        provide { sql.InTx(tx.id()) } {
+            close(from)?
+            close(to)?
+        }
+    })?
+}
+```
+
 ## shell-text
 
 A value inside a shell script becomes a part of the script. The folder `x; rm -rf ~` then runs `rm`.
@@ -313,6 +354,18 @@ The name `../../etc/passwd` walks out of the folder that it is joined to. A name
 ```blood
 pub fn download(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     std.sys.Fs.read_text("/srv/files/${req.param(0) ?? ""}")?
+}
+```
+
+❌ Our own function opens it, and nobody looks at the name:
+
+```blood
+priv fn read(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("/srv/files/$name")?
+}
+
+pub fn download(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    read(req.param(0) ?? "")?
 }
 ```
 
@@ -375,9 +428,9 @@ pub fn is_allowed(settings: Settings, given: str) -> bool {
 
 ## deadline-off
 
-The HTTP client stops waiting after a while. `total_ms: 0` turns that off, and one server that never answers holds the task forever.
+The HTTP client gives up on an answer after a minute. `total_ms: 0` turns that off, and one server that sends a byte now and then holds the task forever.
 
-❌ It waits forever:
+❌ It has no end:
 
 ```blood
 pub fn timeout() -> http.ClientTimeout {
@@ -385,7 +438,7 @@ pub fn timeout() -> http.ClientTimeout {
 }
 ```
 
-✅ Give it a limit. An answer that has no end has its own setting:
+✅ Give it a limit. A stream, which has no end, has its own setting. With an `idle_ms` of your own it ends when nothing comes for that long:
 
 ```blood
 pub fn timeout() -> http.ClientTimeout {
@@ -394,6 +447,10 @@ pub fn timeout() -> http.ClientTimeout {
 
 pub fn stream_timeout() -> http.ClientTimeout {
     http.ClientTimeout.streaming()
+}
+
+pub fn events_timeout() -> http.ClientTimeout {
+    http.ClientTimeout { total_ms: 0, idle_ms: 90_000 }
 }
 ```
 

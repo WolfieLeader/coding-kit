@@ -41,3 +41,10 @@ pub fn sorted(is_long: bool) -> std.sys.Command {
     cmd.args = ["-c", "ls ".concat(if is_long { "-l" } else { "-a" }).concat(" | sort")]
     cmd
 }
+
+/// The number of a process has nothing that a shell reads.
+pub fn ending(child: std.sys.IoChild) -> std.sys.Command {
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", "kill -TERM -${child.pid()}"]
+    cmd
+}

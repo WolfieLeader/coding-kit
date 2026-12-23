@@ -21,3 +21,7 @@ pub fn patient() -> http.ClientTimeout {
     timeout.total_ms = 0
     timeout
 }
+
+pub fn silent() -> http.ClientTimeout {
+    http.ClientTimeout { total_ms: 0, idle_ms: 0 }
+}

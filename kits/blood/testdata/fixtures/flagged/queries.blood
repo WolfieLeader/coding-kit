@@ -161,3 +161,41 @@ pub fn forget_lines(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
     text.push_line("'$name'")
     sql.exec(text.finish(), [])?
 }
+
+@derive(Copy)
+pub enum Order {
+    Newest
+    Oldest
+}
+
+/// One way out of it is the caller's.
+priv fn way(order: Order, other: str) -> str {
+    if order is .Newest { return other.clone() }
+    "ASC"
+}
+
+pub fn turned(order: Order, other: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec("INSERT INTO archive SELECT id FROM users ORDER BY id ${way(order, other)}", [])?
+}
+
+pub struct Page {
+    pub size: u64
+    pub order: str
+}
+
+pub fn paged(page: Page) -> sql.Query {
+    sql.unsafe_raw("ORDER BY id ${page.order} LIMIT ${page.size}")
+}
+
+/// The second arm, after one that is fixed.
+pub fn armed(order: Order, name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let text = match order {
+        .Newest => "DELETE FROM users WHERE true"
+        .Oldest => "DELETE FROM users WHERE name = '$name'"
+    }
+    sql.exec(text, [])?
+}
+
+pub fn defaulted(order: Option<str>) -> sql.Query {
+    sql.unsafe_raw("ORDER BY id ${order ?? "ASC"}")
+}

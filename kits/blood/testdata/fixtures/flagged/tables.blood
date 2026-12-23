@@ -94,3 +94,27 @@ pub fn changes() -> Vec<sql.Migration> {
 pub fn find(title: Option<str>, parent_id: Option<i64>) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
     sql"SELECT title FROM tasks WHERE ($title IS NULL OR title = $title) AND parent_id = $parent_id".query_as<Task>()?
 }
+
+/// Another column has the branch for NULL, and another value.
+pub fn below_or_untitled(parent_id: Option<i64>) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FROM tasks WHERE (title IS NULL OR parent_id = $parent_id) ORDER BY id".query_as<Task>()?
+}
+
+pub fn either(title: Option<str>, parent_id: Option<i64>) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FROM tasks WHERE ($title IS NULL OR parent_id = $parent_id) ORDER BY id".query_as<Task>()?
+}
+
+/// The `if` counts, and the query runs with `.None` all the same.
+pub fn count_below(parent_id: Option<i64>, mut asked: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    if parent_id is .None { asked += 1 }
+    sql"SELECT count(*) FROM tasks WHERE parent_id = $parent_id".scalar<i64>()?
+}
+
+/// The mistake is on the fourth line, in an inner query, before the list.
+pub fn misspelled(ids: Vec<i64>) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"""
+        SELECT count(*) FROM (
+            SELECT DISTINCT title
+            FORM tasks WHERE id IN ${sql.list(ids)}) kinds
+        """.scalar<i64>()?
+}

@@ -142,3 +142,49 @@ pub fn copy_pages(count: u64) needs { sql.Db } fails { sql.Error } {
         let _ = sql.exec("INSERT INTO archive SELECT id, name FROM users ORDER BY id LIMIT 20 OFFSET ${i * 20}", [])?
     }
 }
+
+pub fn way(order: Order) -> str {
+    if order is .Newest { return "DESC" }
+    "ASC"
+}
+
+pub fn Order.column(order: Order) -> str {
+    match order {
+        .Newest => "created_at"
+        .Oldest => "id"
+    }
+}
+
+/// Our own functions pick between fixed texts, and one calls the other.
+pub fn way_or_none(order: Option<Order>) -> str { if order is .Some(o) { way(o) } else { "" } }
+
+pub fn ordered_way(order: Order) -> sql.Query {
+    let text = "ORDER BY ${order.column()} ${way(order)}"
+    sql.unsafe_raw(text.concat(way_or_none(.None)))
+}
+
+@derive(Copy)
+pub struct Page {
+    pub size: u64
+    pub number: Option<u64>
+}
+
+pub fn Page.start(page: Page) -> u64 { page.size * (page.number ?? 0) }
+
+/// The number in a field, a number that is not always there, and one that a function counts.
+pub fn turned(page: Page, most: Option<u64>) -> sql.Query {
+    let size = std.num.min(page.size, 100)
+    sql.frag("LIMIT $size OFFSET ${page.start()} /* of ${page.size}, ${most ?? 0} */")
+}
+
+const FIELDS: [str; 2] = ["id", "name"]
+
+/// A list of ours by its place, the parts of a pair, and arms with no comma.
+pub fn picked(place: u64, order: Order, ids: Vec<i64>) needs { sql.Db } fails { sql.Error } {
+    let (column, direction) = match order {
+        .Newest => ("created_at", "DESC")
+        .Oldest => ("id", "ASC")
+    }
+    let _ = sql.exec("INSERT INTO archive SELECT ${FIELDS[place]} FROM users ORDER BY $column $direction", [])?
+    for id in ids { let _ = sql.exec("DELETE FROM users WHERE id = $id", [])? }
+}
