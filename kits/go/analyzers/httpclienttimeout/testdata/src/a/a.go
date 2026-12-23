@@ -103,3 +103,25 @@ func badField(ctx context.Context, req *http.Request) (*api, error) {
 
 	return a, err
 }
+
+func goodNewLiteralSetLater() *http.Client {
+	c := new(http.Client{})
+	c.Timeout = 10 * time.Second
+
+	return c
+}
+
+func goodNewCopySetLater() *http.Client {
+	c := new(*http.DefaultClient)
+	c.Timeout = 10 * time.Second
+
+	return c
+}
+
+var limited = http.Client{Timeout: 10 * time.Second}
+
+func goodNewCopy() *http.Client { return new(limited) }
+
+func badNewCopy() *http.Client {
+	return new(*http.DefaultClient) // want `new\(\*http\.DefaultClient\) has no Timeout`
+}

@@ -11,11 +11,11 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 
 ### Fixed
 - **`invisiblechar` sees data hidden in joiners.** Four zero-width joiners in a row, one between two English letters, or one between two variation selectors passed. So did characters that few programs show: old format characters (U+206A-206F), those of music and shorthand, and code points without a character yet.
-- **`boundedio` sees more reads, and more limits.** `buf.ReadFrom(r.Body)`, `xml.NewDecoder(r.Body)` and `body := r.Body` passed. A package behind `http.MaxBytesHandler`, and a function below the limit, were reported.
-- **`wirealloc` sees a length in the call itself** (`make([]byte, binary.BigEndian.Uint32(b))`), one with something added to it, and one that sizes a map or a channel.
+- **`boundedio` sees more reads, and more limits.** `buf.ReadFrom(r.Body)`, `xml.NewDecoder(r.Body)` and `body := r.Body` passed. What `http.MaxBytesHandler` limits, and a function below the limit, were reported.
+- **`wirealloc` sees a length in the call itself** (`make([]byte, binary.BigEndian.Uint32(b))`), one with something added to it, and one that sizes a map or a channel. What a length leaves of a buffer (`len(b) - n`) passes.
 - **`httpclienttimeout` accepts `new(http.Client{Timeout: t})`.**
 - **`jsonduration` leaves generated files out**, as the others do.
-- **A name with no word in it, such as `__`, crashed `secretequal`**, and could crash `slogsafe` and `pgxrowsaffected`. `secretequal` also passes a password and its confirmation in two variables.
+- **A name with no word in it, such as `__`, crashed `secretequal`**, and could crash `slogsafe` and `pgxrowsaffected`. `secretequal` also passes a password and its own confirmation in two variables.
 - **`httperrortext` sees the text on its way out.** An error's text in a variable, in your own `writeError(w, 500, err.Error())`, or written after `w.WriteHeader(500)` passed, also through `enc := json.NewEncoder(w)`. In a `cli` it reports nothing: the client is the person who started the program, and wants to read what failed.
 - **`pgxrowsaffected` follows a transaction into a value of your own** (`q := querier{tx: tx}`), and passes an `UPDATE` that only empties columns, as it does a delete.
 - **`scannererr` leaves tests out.** A test whose scan was cut short fails on the line that it misses.

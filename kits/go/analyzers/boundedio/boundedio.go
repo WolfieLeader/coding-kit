@@ -39,15 +39,14 @@ var Analyzer = &analysis.Analyzer{
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	limited := limitsHandlers(pass)
+	files := slices.DeleteFunc(slices.Clone(pass.Files), func(f *ast.File) bool {
+		return typeutil.IsGenerated(f) || typeutil.IsTestFile(pass, f)
+	})
+	limits := findLimits(pass, files)
 
-	for _, file := range pass.Files {
-		if typeutil.IsGenerated(file) || typeutil.IsTestFile(pass, file) {
-			continue
-		}
-
+	for _, file := range files {
 		for _, decl := range file.Decls {
-			c := checker{pass, limited, map[types.Object]bool{}, map[types.Object]bool{}}
+			c := checker{pass, limits, limits.all || limits.functions[decl], map[types.Object]bool{}, map[types.Object]bool{}}
 			c.check(decl)
 		}
 	}
@@ -55,19 +54,101 @@ func run(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 
-// limitsHandlers says whether the package puts its handlers behind
-// http.MaxBytesHandler, which limits every body before a handler reads it.
-func limitsHandlers(pass *analysis.Pass) bool {
-	return slices.ContainsFunc(slices.Collect(maps.Values(pass.TypesInfo.Uses)), func(obj types.Object) bool {
-		fn, ok := obj.(*types.Func)
+// limits holds what http.MaxBytesHandler limits before a handler reads it.
+type limits struct {
+	info *types.Info
+	// decls holds the package's own functions.
+	decls map[types.Object]*ast.FuncDecl
+	// functions holds the ones, declared or literal, that get a limited request.
+	functions map[ast.Node]bool
+	// all says that any handler of the package may be one of them.
+	all bool
+}
 
-		return ok && typeutil.IsFunc(fn, "net/http", "MaxBytesHandler")
+func findLimits(pass *analysis.Pass, files []*ast.File) *limits {
+	l := &limits{info: pass.TypesInfo, decls: map[types.Object]*ast.FuncDecl{}, functions: map[ast.Node]bool{}}
+
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				l.decls[l.info.Defs[fn.Name]] = fn
+			}
+		}
+	}
+
+	for _, file := range files {
+		ast.Inspect(file, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok && typeutil.IsFunc(typeutil.CalleeFunc(l.info, call), "net/http", "MaxBytesHandler") {
+				l.addHandler(pass.Pkg, call.Args[0])
+			}
+
+			return true
+		})
+	}
+
+	return l
+}
+
+// addHandler adds the function that handler calls. A mux, or a handler that
+// comes in a variable, can call any.
+func (l *limits) addHandler(pkg *types.Package, handler ast.Expr) {
+	if call, ok := ast.Unparen(handler).(*ast.CallExpr); ok && l.info.Types[call.Fun].IsType() {
+		handler = call.Args[0] // the f of http.HandlerFunc(f)
+	}
+
+	if lit, ok := ast.Unparen(handler).(*ast.FuncLit); ok {
+		l.add(lit)
+
+		return
+	}
+
+	var fn types.Object
+	if id := typeutil.UsedIdent(handler); id != nil {
+		fn = l.info.Uses[id]
+	}
+
+	if _, isFunc := fn.(*types.Func); !isFunc {
+		fn, _, _ = types.LookupFieldOrMethod(l.info.TypeOf(handler), true, pkg, "ServeHTTP")
+	}
+
+	if decl := l.decls[fn]; decl != nil {
+		l.add(decl)
+	} else {
+		l.all = true
+	}
+}
+
+// add adds fn and the functions it hands its request on to.
+func (l *limits) add(fn ast.Node) {
+	if l.functions[fn] {
+		return
+	}
+
+	l.functions[fn] = true
+
+	ast.Inspect(fn, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || !slices.ContainsFunc(call.Args, func(a ast.Expr) bool {
+			return typeutil.IsNamedOrPtr(l.info.TypeOf(a), "net/http", "Request")
+		}) {
+			return true
+		}
+
+		callee := typeutil.CalleeFunc(l.info, call)
+		if decl := l.decls[callee]; decl != nil {
+			l.add(decl)
+		} else if callee == nil || callee.Name() == "ServeHTTP" {
+			l.all = true
+		}
+
+		return true
 	})
 }
 
 type checker struct {
-	pass *analysis.Pass
-	// limited says that a limit stands before every handler of the package.
+	pass   *analysis.Pass
+	limits *limits
+	// limited says that a limit stands before the function at hand.
 	limited bool
 	// bounded holds each request whose Body, and each variable that, got a limit.
 	bounded map[types.Object]bool
@@ -75,11 +156,21 @@ type checker struct {
 	raw map[types.Object]bool
 }
 
-// check walks a declaration in the order it is written, functions in it
-// included: they run after the limit that stands above them.
-func (c *checker) check(decl ast.Decl) {
-	ast.Inspect(decl, func(n ast.Node) bool {
+// check walks a function in the order it is written. A function in it runs
+// after the limit that stands above it, and may never run: what it sets counts
+// only inside it.
+func (c *checker) check(fn ast.Node) {
+	ast.Inspect(fn, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.FuncLit:
+			if n == fn {
+				return true
+			}
+
+			inner := checker{c.pass, c.limits, c.limited || c.limits.functions[n], maps.Clone(c.bounded), maps.Clone(c.raw)}
+			inner.check(n)
+
+			return false
 		case *ast.AssignStmt:
 			for i := range min(len(n.Lhs), len(n.Rhs)) {
 				c.record(n.Lhs[i], n.Rhs[i])

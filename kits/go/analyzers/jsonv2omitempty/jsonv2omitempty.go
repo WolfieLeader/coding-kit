@@ -15,6 +15,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -132,8 +133,14 @@ func (f filler) fill(e ast.Expr) {
 }
 
 // encode marks t and what encoding it reaches: the items of a list or a map,
-// and the fields of a struct.
+// and the fields of a struct. A type that encodes itself decides what it writes.
 func (f filler) encode(t types.Type, pos token.Pos) {
+	for _, name := range []string{"MarshalJSONTo", "MarshalJSON", "MarshalText", "AppendText"} {
+		if own, _, _ := types.LookupFieldOrMethod(t, true, f.pass.Pkg, name); own != nil {
+			return
+		}
+	}
+
 	f.add(t, pos)
 
 	if named, ok := t.(*types.Named); ok {
@@ -147,8 +154,10 @@ func (f filler) encode(t types.Type, pos token.Pos) {
 
 	switch t := t.Underlying().(type) {
 	case *types.Struct:
-		for field := range t.Fields() {
-			f.encode(field.Type(), pos)
+		for i, field := range slices.Collect(t.Fields()) {
+			if (field.Exported() || field.Embedded()) && reflect.StructTag(t.Tag(i)).Get("json") != "-" {
+				f.encode(field.Type(), pos)
+			}
 		}
 	case interface{ Elem() types.Type }: // a pointer, a list, an array or a map
 		f.encode(t.Elem(), pos)

@@ -32,9 +32,8 @@ type failures struct {
 	v     *validator.Validate
 	limit int
 	size  int
-	// refused holds, for each struct type, the fields that v refuses when they are empty. While it is
-	// nil, every empty field and every item counts.
-	refused map[reflect.Type]map[string]bool
+	// ask makes v say which empty fields it refuses. Without it, every empty field and every item counts.
+	ask bool
 }
 
 // tooMany reports whether v could write more than the limit about value.
@@ -44,8 +43,8 @@ func tooMany(v *validator.Validate, value reflect.Value, documentSize int) bool 
 	if f.size <= f.limit {
 		return false
 	}
-	// Rare: a value this large is walked again, with a look at which rules its fields have.
-	f.size, f.refused = 0, map[reflect.Type]map[string]bool{}
+	// Rare: a value this large is walked again, and v looks at each of its objects.
+	f.size, f.ask = 0, true
 	f.walk(value, 0, 0)
 
 	return f.size > f.limit
@@ -65,9 +64,7 @@ func (f *failures) walk(value reflect.Value, length, free int) {
 			f.walk(value.Elem(), length, free)
 		}
 	case reflect.Struct:
-		for i := range value.NumField() {
-			f.field(value, i, length)
-		}
+		f.object(value, length)
 	case reflect.Slice, reflect.Array:
 		if value.Type().Elem().Kind() == reflect.Uint8 {
 			return // bytes, and not a list
@@ -92,42 +89,54 @@ func (f *failures) item(value reflect.Value, length, free int) {
 	f.walk(value, length, free)
 }
 
-func (f *failures) field(parent reflect.Value, index, length int) {
-	field, value := parent.Type().Field(index), parent.Field(index)
-	if !field.IsExported() && !field.Anonymous {
+// object adds what v could write about the fields of one object. An empty one costs a document
+// nothing to leave out, and each object without it can be a failure.
+func (f *failures) object(object reflect.Value, length int) {
+	empty := f.fields(object, "", length, nil)
+	if !f.ask {
+		for _, name := range empty {
+			f.size += failureSize + length + 1 + len(name)
+		}
+
 		return
 	}
-	length += 1 + len(field.Name)
-	if !value.IsZero() {
-		free := 0
-		if f.refused != nil && !strings.Contains(string(field.Tag), "dive") {
-			free = freePath
-		}
-		f.size += length
-		f.walk(value, length, free)
-	} else if f.refused == nil || f.refusesEmpty(parent, field) {
-		f.size += failureSize + length
+	if object.CanAddr() {
+		object = object.Addr() // no copy
+	}
+	for _, one := range fieldErrors(f.v.StructPartial(object.Interface(), empty...)) {
+		f.size += failureSize + length + len(one.StructNamespace())
 	}
 }
 
-// refusesEmpty reports whether v refuses the empty field of parent: such a field
-// costs a document nothing to leave out, and each object without it is a failure.
-// One look at an empty parent says so for every rule but those that read another
-// field: required_if=Kind card.
-func (f *failures) refusesEmpty(parent reflect.Value, field reflect.StructField) bool {
-	t := parent.Type()
-	names, ok := f.refused[t]
-	if !ok {
-		names = map[string]bool{}
-		for _, one := range fieldErrors(f.v.Struct(reflect.New(t).Interface())) {
-			names[one.StructField()] = true
+// fields walks the fields of an object and returns empty with the names of those that hold nothing.
+// The fields of an embedded struct belong to the object, and v knows them by both names: base.Number.
+func (f *failures) fields(object reflect.Value, prefix string, length int, empty []string) []string {
+	for i := range object.NumField() {
+		field, value := object.Type().Field(i), object.Field(i)
+		name := prefix + field.Name
+		if field.Anonymous && reflect.Indirect(value).Kind() == reflect.Struct {
+			empty = f.fields(reflect.Indirect(value), name+".", length, empty)
+
+			continue
 		}
-		f.refused[t] = names
+		if !field.IsExported() {
+			continue
+		}
+		isEmpty := value.IsZero()
+		if isEmpty {
+			empty = append(empty, name)
+		} else {
+			f.size += length + 1 + len(name)
+		}
+		// An empty struct has fields of its own that v can refuse.
+		if !isEmpty || value.Kind() == reflect.Struct {
+			free := 0
+			if f.ask && !strings.Contains(string(field.Tag), "dive") {
+				free = freePath
+			}
+			f.walk(value, length+1+len(name), free)
+		}
 	}
 
-	if names[field.Name] || !strings.Contains(string(field.Tag), "required_") && !strings.Contains(string(field.Tag), "field=") {
-		return names[field.Name]
-	}
-
-	return !parent.CanInterface() || f.v.StructPartial(parent.Interface(), field.Name) != nil
+	return empty
 }

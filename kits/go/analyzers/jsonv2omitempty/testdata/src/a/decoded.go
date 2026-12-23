@@ -79,3 +79,38 @@ func encodeRows(p *page, list [][]*only) ([]byte, []byte) {
 
 	return a, b
 }
+
+// None of these three reaches the output.
+type ignored struct {
+	Size int `json:"size,omitempty"`
+}
+
+type unexported struct {
+	Size int `json:"size,omitempty"`
+}
+
+type inside struct {
+	Size int `json:"size,omitempty"`
+}
+
+type custom struct {
+	in inside
+}
+
+func (custom) MarshalJSON() ([]byte, error) { return []byte("1"), nil }
+
+type embedded struct {
+	Size int `json:"size,omitempty"` // want "omitempty does not omit zero numeric values"
+}
+
+type partly struct {
+	embedded
+
+	Ignored ignored `json:"-"`
+	Custom  *custom `json:"custom"`
+	hidden  unexported
+}
+
+func encodePartly(p partly) ([]byte, error) {
+	return json.Marshal(p)
+}

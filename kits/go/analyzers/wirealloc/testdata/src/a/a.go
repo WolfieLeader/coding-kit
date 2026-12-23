@@ -148,3 +148,30 @@ func goodRemainder(header []byte) []byte {
 
 	return make([]byte, n)
 }
+
+// What is left of a buffer is no longer than the buffer.
+func goodRest(b []byte) []byte {
+	n := len(b) - int(binary.BigEndian.Uint32(b))
+
+	return make([]byte, n)
+}
+
+func badMinus(header []byte) []byte {
+	return make([]byte, binary.BigEndian.Uint32(header)-4) // want "comes from the wire"
+}
+
+func goodInlineCompared(b []byte) []byte {
+	if binary.BigEndian.Uint32(b) > maxFrame {
+		return nil
+	}
+
+	return make([]byte, int(binary.BigEndian.Uint32(b))+4)
+}
+
+func badInlineOther(a, b []byte) []byte {
+	if binary.BigEndian.Uint32(a) > maxFrame || binary.BigEndian.Uint32(b) > 0 {
+		return nil
+	}
+
+	return make([]byte, binary.BigEndian.Uint32(b)) // want "comes from the wire"
+}

@@ -11,5 +11,5 @@ import (
 func TestAnalyzer(t *testing.T) {
 	t.Parallel()
 
-	analysistest.Run(t, analysistest.TestData(), boundedio.Analyzer, "a", "limited")
+	analysistest.Run(t, analysistest.TestData(), boundedio.Analyzer, "a", "limited", "middleware", "perhandler", "server", "table")
 }

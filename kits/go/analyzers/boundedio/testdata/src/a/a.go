@@ -96,3 +96,11 @@ func badInFunction() http.HandlerFunc {
 var badInVariable = func(_ http.ResponseWriter, r *http.Request) {
 	_, _ = io.ReadAll(r.Body) // want `unbounded read of http.Request.Body`
 }
+
+// The function that sets the limit hasn't run yet.
+func badLimitInFunction(w http.ResponseWriter, r *http.Request) func() {
+	limit := func() { r.Body = http.MaxBytesReader(w, r.Body, 1<<20) }
+	_, _ = io.ReadAll(r.Body) // want `unbounded read of http.Request.Body`
+
+	return limit
+}
