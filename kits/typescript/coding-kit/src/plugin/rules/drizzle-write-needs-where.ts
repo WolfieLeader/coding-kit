@@ -80,28 +80,47 @@ function isDeclaredOptional(context: RuleContext, target: AstNode): boolean {
   return type?.type === "TSUnionType" && (type.types ?? []).some((part) => part.type === "TSUndefinedKeyword");
 }
 
-/** `assert(where)`, `assert.ok(where)`, `assertDefined(where)` and `invariant(where !== undefined)` throw without it. */
-const ASSERTS = /^(?:(?:tiny_?)?invariant|assert(?:\.ok)?|assert_?(?:defined|exists|non_?null(?:able|ish)?|present))$/i;
+/** `assert(where)`, `assert.ok(where)`, `assertIsDefined(where)` and `invariant(where !== undefined)` throw without it. */
+const ASSERTS =
+  /^(?:(?:tiny_?)?invariant|assert(?:\.ok)?|assert_?(?:is_?)?(?:defined|exists|ok|present|truthy|(?:non|not)_?(?:null|undefined)(?:able|ish)?))$/i;
 
 function isAssert(call: AstNode, name: string): boolean {
   const callee = unwrapExpression(call.callee);
   const owner = callee?.type === "MemberExpression" ? `${getIdentifierName(callee.object) ?? ""}.` : "";
   if (!ASSERTS.test(`${owner}${nameOf(callee) ?? ""}`)) return false;
   return implies(call.arguments?.[0], (part, negated) => {
-    if (part.type !== "BinaryExpression") return !negated && getIdentifierName(part) === name;
+    // `where` itself, `Boolean(where)` and `where instanceof SQL`.
+    const isBoolean = part.type === "CallExpression" && getIdentifierName(part.callee) === "Boolean";
+    const whole = isBoolean ? part.arguments?.[0] : part.operator === "instanceof" ? part.left : part;
+    if (getIdentifierName(unwrapExpression(whole)) === name) return !negated;
+    if (part.type !== "BinaryExpression") return false;
     const sides = [part.left, part.right].map((side) => unwrapExpression(side));
-    const isNull = sides.some((side) => side?.type === "Literal" && side.value === null);
-    const differs = negated ? ["==", "==="] : ["!=", "!=="];
-    return (
-      sides.some((side) => getIdentifierName(side) === name) &&
-      ((part.operator === differs[0] && isNull) ||
-        (differs.includes(part.operator ?? "") && sides.some(isUndefinedNode)))
-    );
+    const has = (value: unknown): boolean => sides.some((side) => side?.type === "Literal" && side.value === value);
+    const isTypeof = sides.some((side) => side?.operator === "typeof" && getIdentifierName(side.argument) === name);
+    const isName = sides.some((side) => getIdentifierName(side) === name);
+    const [loose, strict] = negated ? ["==", "==="] : ["!=", "!=="];
+    if (part.operator === loose && isName && has(null)) return true;
+    if (part.operator !== loose && part.operator !== strict) return false;
+    return (isTypeof && has("undefined")) || (isName && sides.some(isUndefinedNode));
   });
 }
 
 /** For a variable that is being asked about: whether it holds a condition. */
 type Known = ReadonlyMap<string, boolean>;
+/** Each variable asks a few times about the one it is made of, so a long chain of them is not followed to its end. */
+const MOST_KNOWN = 4;
+
+const LOOPS = new Set(["DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement"]);
+
+/** Whether the statement has a `break` that leaves what stands around it, and not a loop or a `switch` of its own. */
+function breaksOut(statement: AstNode): boolean {
+  let found = false;
+  walkAst(statement, ({ type }) => {
+    found ||= type === "BreakStatement";
+    return !found && !LOOPS.has(type) && type !== "SwitchStatement";
+  });
+  return found;
+}
 
 /** Whether every way through a statement gives the variable a value, or leaves the function. */
 function sets(name: string, statement: AstNode, context: RuleContext, known: Known): boolean {
@@ -110,7 +129,7 @@ function sets(name: string, statement: AstNode, context: RuleContext, known: Kno
   /** Statements in a row, with no `break` before the one that sets it. */
   const inOrder = (statements: readonly AstNode[]): boolean => {
     const at = statements.findIndex(setsOrLeaves);
-    return at >= 0 && !statements.slice(0, at).some((s) => contains(s, ({ type }) => type === "BreakStatement"));
+    return at >= 0 && !statements.slice(0, at).some(breaksOut);
   };
   if (statement.type === "BlockStatement") return inOrder(getBlockStatements(statement));
   if (statement.type === "IfStatement") return setsOrLeaves(statement.consequent) && setsOrLeaves(statement.alternate);
@@ -138,7 +157,9 @@ function sets(name: string, statement: AstNode, context: RuleContext, known: Kno
 /** `if (a) { where = eq(…); } else { where = eq(…); }` above the use, with nothing after it that takes the value away. */
 function isSetBefore(use: AstNode, context: RuleContext, known: Known): boolean {
   const name = getIdentifierName(use) ?? "";
-  const isName = (node: AstNode): boolean => getIdentifierName(node) === name;
+  // The `where` of `({ where: other } = filters)` is a key, and no variable.
+  const isName = (node: AstNode): boolean =>
+    getIdentifierName(node) === name && !(node.parent?.type === "Property" && node.parent.key === node);
   const clears = (node: AstNode): boolean =>
     node.type === "AssignmentExpression" &&
     (getIdentifierName(node.left) === name
@@ -152,12 +173,14 @@ function isSetBefore(use: AstNode, context: RuleContext, known: Known): boolean 
   });
   if (isClearedElsewhere) return false;
   let child = use;
+  let isInLoop = false;
   for (let cur = use.parent; cur != null && !FUNCTION_TYPES.has(cur.type); child = cur, cur = cur.parent) {
+    isInLoop ||= LOOPS.has(child.type);
     const statements = getBlockStatements(cur);
     for (const statement of statements.slice(0, Math.max(0, statements.indexOf(child))).toReversed()) {
       if (contains(statement, clears)) return false;
       // In a loop, what comes after the use is before the next one.
-      if (sets(name, statement, context, known)) return !contains(child, clears);
+      if (sets(name, statement, context, known)) return !isInLoop || !contains(child, clears);
     }
   }
   return false;
@@ -168,6 +191,7 @@ function canVanish(context: RuleContext, arg: AstNode | null | undefined, known:
   const named = unwrapExpression(arg);
   const isSet = known.get(getIdentifierName(named) ?? "");
   if (isSet !== undefined) return !isSet;
+  if (known.size > MOST_KNOWN) return false;
   if (named !== undefined && isDeclaredOptional(context, named)) return !isSetBefore(named, context, known);
   const node = resolveConstExpr(arg, context);
   if (node === undefined || isUndefinedNode(node)) return true;

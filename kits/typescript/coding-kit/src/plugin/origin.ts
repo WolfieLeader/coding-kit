@@ -159,10 +159,20 @@ const OBJECT_LISTS = new Set(["entries", "fromEntries", "keys", "values"]);
 const OBJECT_COPIES = new Set(["assign", "freeze"]);
 /** Not `escapeHtml` or `sanitizeInput`: what one syntax calls safe, another still reads. */
 const ESCAPES = /(?:escape|quote)(?!_?(?:html|url))/i;
-/** `escapeId`, `quote_literal` and `escape`, and not `escapeLike` or `shellQuote`, which leave the quotes of SQL. */
-const ESCAPES_SQL =
-  /^(?:(?:my|pg|postgres|sqlite)?_?sql_?|pg_?)?(?:escape|quote)d?_?(?:as_?)?(?:sql_?)?(?:(?:column|field|key|schema|string|table|value)_?)?(?:id|ident|identifier|literal|name|sql|string|value|column|field|key|schema|table)?s?$/i;
-const NO_SQL_PACKAGE = /css|glob|html|markdown|reg_?exp?|shell|url/i;
+/** `escapeId`, `quote_literal` and `mysql_real_escape_string`: every word of the name is about SQL. */
+const SQL_ESCAPE_WORDS = new Set(
+  [
+    ["escape", "escaped", "quote", "quoted", "quotes", "apostrophe", "single", "double", "real", "as", "for"],
+    ["db", "sql", "my", "mysql", "pg", "postgre", "postgres", "postgresql", "sqlite"],
+    ["column", "field", "key", "schema", "string", "table", "value"],
+    ["id", "ident", "identifier", "literal", "name"],
+  ].flatMap((words) => words.flatMap((word) => [word, `${word}s`])),
+);
+/** Not `escapeLike`, `shellQuote` or `unescape`, which leave the quotes of SQL. */
+function escapesSql(name: string): boolean {
+  return ESCAPES.test(name) && splitWords(name).every((word) => SQL_ESCAPE_WORDS.has(word));
+}
+const NO_SQL_PACKAGE = /html|markdown|reg_?exp?|shell|(?<![a-z])(?:css|glob|url)(?![a-z])/i;
 /** `COLUMNS.includes(sort)` and `ALLOWED.has(next)`, or a function that says so by its name: `isSafePath(next)`. */
 const ALLOWING_METHODS = new Set(["has", "includes"]);
 const ALLOWS = /^(?:is|assert|ensure)_?(?:allowed|known|local|relative|safe|same_?(?:origin|site)|trusted)/i;
@@ -331,7 +341,8 @@ function isEscapingReplace(call: AstNode, trust: Trust): boolean {
   const [pattern, replacement] = (call.arguments ?? []).map((argument) => unwrapExpression(argument)?.value);
   const quote = replacement === "''" || replacement === '""' ? replacement.charAt(0) : undefined;
   // `.replace("'", "''")` stops at the first quote.
-  if (pattern === quote) return getMemberPropertyName(unwrapExpression(call.callee)) === "replaceAll";
+  if (quote !== undefined && pattern === quote)
+    return getMemberPropertyName(unwrapExpression(call.callee)) === "replaceAll";
   if (!(pattern instanceof RegExp) || !pattern.global) return false;
   const { source } = pattern;
   if (quote !== undefined) return source.includes(quote);
@@ -629,7 +640,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
   /** Functions that parse, and are being read. */
   const asked = new Set<AstNode>();
 
-  const isEscape = (name: string) => !isWritten && (trust === "sql" ? ESCAPES_SQL : ESCAPES).test(name);
+  const isEscape = (name: string) => !isWritten && (trust === "sql" ? escapesSql(name) : ESCAPES.test(name));
 
   const within = (next: Frame, read: () => Origin): Origin => {
     const before = frame;
