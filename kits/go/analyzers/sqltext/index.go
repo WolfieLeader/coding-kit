@@ -512,7 +512,7 @@ func (c *checker) follow(call *ast.CallExpr) {
 		c.asks[c.around] = true
 	}
 
-	for _, p := range c.flows(fn).Runs {
+	for _, p := range flowsOf(c.pass, fn).Runs {
 		if p.At < len(args) {
 			c.queries = append(c.queries, value{expr: args[p.At], joined: p.Joined})
 			c.asks[c.around] = true

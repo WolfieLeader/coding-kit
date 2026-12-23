@@ -218,12 +218,18 @@ func queryArg(fn *types.Func) int {
 	at := -1
 
 	for i := range sig.Params().Len() {
-		if b, ok := sig.Params().At(i).Type().(*types.Basic); ok && b.Kind() == types.String {
+		if isString(sig.Params().At(i).Type()) {
 			at = i // the last one: pgx has Prepare(ctx, name, sql)
 		}
 	}
 
 	return at
+}
+
+func isString(t types.Type) bool {
+	b, ok := types.Unalias(t).(*types.Basic)
+
+	return ok && b.Kind() == types.String
 }
 
 func isDriver(v *types.Var) bool {

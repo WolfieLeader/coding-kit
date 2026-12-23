@@ -18,12 +18,29 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
-// Analyzer reports a value from outside that becomes part of a query's text.
-var Analyzer = &analysis.Analyzer{
-	Name:      "sqltext",
-	Doc:       "report a value from outside that becomes part of a query's text",
-	FactTypes: []analysis.Fact{(*flows)(nil), (*origin)(nil)},
-	Run:       run,
+// Analyzer reports a value from outside that becomes part of a query's text. With its flag
+// strict, it also reports every text that wasn't written in the code (strict.go).
+var Analyzer = newAnalyzer()
+
+func newAnalyzer() *analysis.Analyzer {
+	a := &analysis.Analyzer{
+		Name:      "sqltext",
+		Doc:       "report a value from outside that becomes part of a query's text",
+		FactTypes: []analysis.Fact{(*flows)(nil), (*origin)(nil)},
+	}
+	strict := a.Flags.Bool("strict", false, "also report every query whose text wasn't written in the code")
+	a.Run = func(pass *analysis.Pass) (any, error) {
+		files := slices.DeleteFunc(slices.Clone(pass.Files), func(f *ast.File) bool { return typeutil.IsTestFile(pass, f) })
+		if *strict {
+			reportUnwritten(pass, files)
+		}
+
+		reportOutside(pass, files)
+
+		return nil, nil
+	}
+
+	return a
 }
 
 // flows says which parameters of a function end in a query that it runs, and
@@ -83,19 +100,16 @@ type checker struct {
 	worst   source // the worst part of a joined text, in a quiet walk
 }
 
-func run(pass *analysis.Pass) (any, error) {
+func reportOutside(pass *analysis.Pass, files []*ast.File) {
 	c := &checker{
 		pass: pass, holds: map[*types.Var][]value{}, from: map[*types.Var]source{}, settings: map[*types.Var]bool{},
 		checked: map[*types.Var][]check{}, elems: map[*types.Var]ast.Expr{}, lits: map[*types.Var][]*types.Signature{},
 		asks: map[ast.Node]bool{}, known: map[visit]source{}, done: map[token.Pos]bool{},
 	}
 
-	files := slices.DeleteFunc(slices.Clone(pass.Files), func(f *ast.File) bool { return typeutil.IsTestFile(pass, f) })
 	c.fillTable(files)
 	c.settle(c.judge)
 	c.exportFacts()
-
-	return nil, nil
 }
 
 // judge holds every query to the rule.
@@ -156,11 +170,12 @@ func (c *checker) exportFlows(fn *types.Func, asked map[visit]bool) {
 	}
 
 	sig := fn.Signature()
+	library := c.pass.Module != nil && c.pass.Module.Version != "" // nobody sees a report in it
 
 	fact := flows{Runs: slices.DeleteFunc(reached(sig, asked), func(p param) bool {
 		v := sig.Params().At(p.At)
 
-		return c.from[v] == unknown || c.unseen(v) == outside && p.Joined // in Gives, or reported here
+		return c.from[v] == unknown || c.unseen(v) == outside && p.Joined && !library // in Gives, or reported here
 	})}
 
 	if givesText(sig) {
@@ -203,10 +218,10 @@ func reached(sig *types.Signature, seen map[visit]bool) []param {
 	return params
 }
 
-func (c *checker) flows(fn *types.Func) flows {
+func flowsOf(pass *analysis.Pass, fn *types.Func) flows {
 	var fact flows
 
-	c.pass.ImportObjectFact(fn.Origin(), &fact)
+	pass.ImportObjectFact(fn.Origin(), &fact)
 
 	return fact
 }

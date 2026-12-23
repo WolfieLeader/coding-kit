@@ -223,28 +223,27 @@ func CalleeFunc(info *types.Info, call *ast.CallExpr) *types.Func {
 		return nil
 	}
 
-	fun := ast.Unparen(call.Fun)
-	if idx, ok := fun.(*ast.IndexExpr); ok {
-		fun = ast.Unparen(idx.X)
-	} else if idxList, ok := fun.(*ast.IndexListExpr); ok {
-		fun = ast.Unparen(idxList.X)
+	name := UsedIdent(call.Fun)
+	if name == nil {
+		return nil
 	}
 
-	switch fn := fun.(type) {
-	case *ast.Ident:
-		if obj, ok := info.Uses[fn].(*types.Func); ok {
-			return obj
-		}
-	case *ast.SelectorExpr:
-		if sel, ok := info.Selections[fn]; ok {
-			if obj, ok := sel.Obj().(*types.Func); ok {
-				return obj
-			}
-		}
+	fn, _ := info.Uses[name].(*types.Func)
 
-		if obj, ok := info.Uses[fn.Sel].(*types.Func); ok {
-			return obj
-		}
+	return fn
+}
+
+// UsedIdent returns the name in f, pkg.f, x.f and f[T], or nil.
+func UsedIdent(fun ast.Expr) *ast.Ident {
+	switch e := ast.Unparen(fun).(type) {
+	case *ast.Ident:
+		return e
+	case *ast.SelectorExpr:
+		return e.Sel
+	case *ast.IndexExpr:
+		return UsedIdent(e.X)
+	case *ast.IndexListExpr:
+		return UsedIdent(e.X)
 	}
 
 	return nil

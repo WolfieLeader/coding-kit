@@ -6,7 +6,8 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 
 ### Added
 - **A page for every analyzer**, in [docs/](docs): what it catches and why, how bad the mistake is ([Critical, High, Medium or Low](https://github.com/WolfieLeader/coding-kit/blob/main/kits/README.md#severity)), code that it reports, and code that it accepts. A test runs every example, so a page can't be wrong.
-- **`sqltext` reports a value that becomes part of a query's text**, in `database/sql`, `pgx` and `sqlx`. It follows the text through variables, builders, fields and your own functions, also in another package, and knows the request in Gin, Echo, Fiber and chi. A name that you check against your own list passes, and so does one that you quote.
+- **`sqltext` reports a value that becomes part of a query's text**, in `database/sql`, `pgx` and `sqlx`. It follows the text through variables, builders, fields and functions, also in another package or a library, and knows the request in Gin, Echo, Fiber and chi. A name that you check against your own list passes, and so does one that you quote.
+- **`-sqltext.strict` asks one question of every query:** was its text written in the code? A text that a caller picks is a `query.SQL` from the kit's [new template](https://github.com/WolfieLeader/coding-kit/tree/main/kits/go/templates/query), in which the compiler refuses a value. The rule's page lists [what it misses](docs/sqltext.md#strict-nothing-to-guess).
 
 ### Fixed
 - **`invisiblechar` sees data hidden in joiners.** Four zero-width joiners in a row, one between two English letters, or one between two variation selectors passed.
