@@ -13,11 +13,11 @@ Source: [top10.owasp.org](https://top10.owasp.org/2025).
 
 | Name on the list | Samples | TypeScript | Go | Blood | Elsewhere |
 | --- | --- | --- | --- | --- | --- |
-| A01 Broken Access Control | [14 of A01](bench.md#a01-broken-access-control) | 5 of 13 | 7 of 13 | 1 of 11 | — |
+| A01 Broken Access Control | [14 of A01](bench.md#a01-broken-access-control) | 6 of 13 | 7 of 13 | 3 of 11 | — |
 | A02 Security Misconfiguration | [7 of A02](bench.md#a02-security-misconfiguration) | 4 of 7 | 2 of 5 | 0 of 3 | [Configuration](#checks-outside-application-code) |
 | A03 Software Supply Chain Failures | — | · | · | · | [Supply chain](#checks-outside-application-code) |
 | A04 Cryptographic Failures | [6 of A04](bench.md#a04-cryptographic-failures) | 4 of 6 | 4 of 6 | 1 of 6 | — |
-| A05 Injection | [24 of A05](bench.md#a05-injection) | 11 of 22 | 7 of 18 | 7 of 14 | — |
+| A05 Injection | [24 of A05](bench.md#a05-injection) | 13 of 22 | 13 of 18 | 8 of 14 | — |
 | A06 Insecure Design | [3 of A06](bench.md#a06-insecure-design) | 0 of 3 | 0 of 2 | 0 of 2 | — |
 | A07 Authentication Failures | [8 of A07](bench.md#a07-authentication-failures) | 2 of 8 | 2 of 6 | 0 of 4 | — |
 | A08 Software or Data Integrity Failures | [3 of A08](bench.md#a08-software-and-data-integrity-failures) | 0 of 3 | 0 of 2 | 1 of 1 | — |
@@ -32,7 +32,7 @@ Source: [api-security.owasp.org](https://api-security.owasp.org/editions/2023/en
 | --- | --- | --- | --- | --- | --- |
 | API1 Broken Object Level Authorization | [owner](samples.md#owner) | 0 of 1 | 0 of 1 | 0 of 1 | — |
 | API2 Broken Authentication | [brute-force](samples.md#brute-force), [user-enumeration](samples.md#user-enumeration), [fast-hash](samples.md#fast-hash), [jwt-no-expiry](samples.md#jwt-no-expiry), [jwt-unverified](samples.md#jwt-unverified), [oauth-state](samples.md#oauth-state), [secret-literal](samples.md#secret-literal), [secret-fallback](samples.md#secret-fallback) | 2 of 8 | 2 of 7 | 0 of 5 | — |
-| API3 Broken Object Property Level Authorization | [mass-assign](samples.md#mass-assign) | 0 of 1 | 0 of 1 | 0 of 1 | — |
+| API3 Broken Object Property Level Authorization | [mass-assign](samples.md#mass-assign) | 1 of 1 | 0 of 1 | 0 of 1 | — |
 | API4 Unrestricted Resource Consumption | [body-limit](samples.md#body-limit), [redos](samples.md#redos), [graphql](samples.md#graphql) | 1 of 3 | 1 of 1 | · | — |
 | API5 Broken Function Level Authorization | [no-auth](samples.md#no-auth), [no-return](samples.md#no-return) | 0 of 2 | 1 of 2 | 1 of 2 | — |
 | API6 Unrestricted Access to Sensitive Business Flows | [brute-force](samples.md#brute-force), [race](samples.md#race) | 0 of 2 | 0 of 2 | 0 of 1 | — |
@@ -66,22 +66,22 @@ Source: [cwe.mitre.org](https://cwe.mitre.org/top25/archive/2026/2026_cwe_top25.
 | --- | --- | --- | --- | --- | --- |
 | CWE-79 Cross-site scripting | [html](samples.md#html), [html-escape-hatch](samples.md#html-escape-hatch), [dom-xss](samples.md#dom-xss), [react-html](samples.md#react-html), [js-url](samples.md#js-url) | 3 of 5 | 2 of 2 | 1 of 2 | — |
 | CWE-78 OS command injection | [shell](samples.md#shell), [option](samples.md#option), [model-output](samples.md#model-output), [mcp-tool](samples.md#mcp-tool) | 3 of 4 | 4 of 4 | 1 of 3 | — |
-| CWE-89 SQL injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 5 of 6 | 0 of 6 | 5 of 6 | — |
+| CWE-89 SQL injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 5 of 6 | 6 of 6 | 6 of 6 | — |
 | CWE-306 Missing authentication for a critical function | [no-auth](samples.md#no-auth), [debug-route](samples.md#debug-route) | 1 of 2 | 0 of 2 | 0 of 1 | — |
-| CWE-284 Improper access control | [no-auth](samples.md#no-auth), [owner](samples.md#owner), [no-return](samples.md#no-return), [mass-assign](samples.md#mass-assign) | 0 of 4 | 1 of 4 | 1 of 4 | — |
+| CWE-284 Improper access control | [no-auth](samples.md#no-auth), [owner](samples.md#owner), [no-return](samples.md#no-return), [mass-assign](samples.md#mass-assign) | 1 of 4 | 1 of 4 | 1 of 4 | — |
 | CWE-94 Code injection | [eval](samples.md#eval), [template](samples.md#template), [dynamic-import](samples.md#dynamic-import) | 0 of 2 | 0 of 2 | · | — |
-| CWE-22 Path traversal | [path](samples.md#path), [upload](samples.md#upload), [zip-slip](samples.md#zip-slip) | 2 of 2 | 3 of 3 | 0 of 2 | — |
+| CWE-22 Path traversal | [path](samples.md#path), [upload](samples.md#upload), [zip-slip](samples.md#zip-slip) | 2 of 2 | 3 of 3 | 2 of 2 | — |
 | CWE-502 Deserialization of untrusted data | [deserialize](samples.md#deserialize) | 0 of 1 | 0 of 1 | · | — |
 | CWE-416 Use after free | [memory](samples.md#memory) | · | 1 of 1 | · | — |
 | CWE-862 Missing authorization | [no-auth](samples.md#no-auth), [owner](samples.md#owner) | 0 of 2 | 0 of 2 | 0 of 2 | — |
-| CWE-20 Improper input validation | [operator](samples.md#operator), [nosql](samples.md#nosql), [mass-assign](samples.md#mass-assign), [negative-amount](samples.md#negative-amount) | 0 of 4 | 0 of 2 | 0 of 2 | — |
+| CWE-20 Improper input validation | [operator](samples.md#operator), [nosql](samples.md#nosql), [mass-assign](samples.md#mass-assign), [negative-amount](samples.md#negative-amount) | 3 of 4 | 0 of 2 | 0 of 2 | — |
 | CWE-787 Out-of-bounds write | [memory](samples.md#memory) | · | 1 of 1 | · | — |
 | CWE-918 Server-side request forgery | [ssrf](samples.md#ssrf) | 1 of 1 | 1 of 1 | 0 of 1 | — |
 | CWE-287 Improper authentication | [jwt-no-expiry](samples.md#jwt-no-expiry), [jwt-unverified](samples.md#jwt-unverified), [oauth-state](samples.md#oauth-state), [dropped-check](samples.md#dropped-check) | 0 of 4 | 0 of 3 | 1 of 2 | — |
-| CWE-434 Upload of a dangerous file | [upload](samples.md#upload) | 1 of 1 | 1 of 1 | 0 of 1 | — |
+| CWE-434 Upload of a dangerous file | [upload](samples.md#upload) | 1 of 1 | 1 of 1 | 1 of 1 | — |
 | CWE-122 Heap-based buffer overflow | [memory](samples.md#memory) | · | 1 of 1 | · | — |
 | CWE-288 Authentication bypass by another path | [no-return](samples.md#no-return), [fail-open](samples.md#fail-open) | 1 of 2 | 1 of 2 | 2 of 2 | — |
-| CWE-269 Improper privilege management | [mass-assign](samples.md#mass-assign) | 0 of 1 | 0 of 1 | 0 of 1 | Also [`roles.sql`](../../kits/sql/templates/roles.sql) and [`final-user`](../../kits/docker/RULES.md#final-user) |
+| CWE-269 Improper privilege management | [mass-assign](samples.md#mass-assign) | 1 of 1 | 0 of 1 | 0 of 1 | Also [`roles.sql`](../../kits/sql/templates/roles.sql) and [`final-user`](../../kits/docker/RULES.md#final-user) |
 | CWE-121 Stack-based buffer overflow | [memory](samples.md#memory) | · | 1 of 1 | · | — |
 | CWE-125 Out-of-bounds read | [memory](samples.md#memory) | · | 1 of 1 | · | — |
 | CWE-200 Exposure of sensitive information | [error-text](samples.md#error-text), [log-secret](samples.md#log-secret), [debug-route](samples.md#debug-route), [user-enumeration](samples.md#user-enumeration) | 3 of 4 | 2 of 4 | 1 of 3 | — |
@@ -96,19 +96,19 @@ Source: [portswigger.net](https://portswigger.net/web-security/all-topics). The 
 
 | Name on the list | Samples | TypeScript | Go | Blood | Elsewhere |
 | --- | --- | --- | --- | --- | --- |
-| SQL injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 5 of 6 | 0 of 6 | 5 of 6 | — |
+| SQL injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 5 of 6 | 6 of 6 | 6 of 6 | — |
 | Authentication | [brute-force](samples.md#brute-force), [user-enumeration](samples.md#user-enumeration), [fast-hash](samples.md#fast-hash) | 0 of 3 | 0 of 3 | 0 of 2 | — |
-| Path traversal | [path](samples.md#path), [zip-slip](samples.md#zip-slip) | 1 of 1 | 2 of 2 | 0 of 1 | — |
+| Path traversal | [path](samples.md#path), [zip-slip](samples.md#zip-slip) | 1 of 1 | 2 of 2 | 1 of 1 | — |
 | Command injection | [shell](samples.md#shell), [option](samples.md#option) | 1 of 2 | 2 of 2 | 1 of 2 | — |
 | Business logic vulnerabilities | [negative-amount](samples.md#negative-amount) | 0 of 1 | 0 of 1 | 0 of 1 | — |
 | Information disclosure | [error-text](samples.md#error-text), [debug-route](samples.md#debug-route), [log-secret](samples.md#log-secret) | 3 of 3 | 2 of 3 | 1 of 2 | — |
 | Access control | [no-auth](samples.md#no-auth), [owner](samples.md#owner), [no-return](samples.md#no-return) | 0 of 3 | 1 of 3 | 1 of 3 | — |
-| File upload vulnerabilities | [upload](samples.md#upload), [body-limit](samples.md#body-limit) | 1 of 2 | 2 of 2 | 0 of 1 | — |
+| File upload vulnerabilities | [upload](samples.md#upload), [body-limit](samples.md#body-limit) | 1 of 2 | 2 of 2 | 1 of 1 | — |
 | Race conditions | [race](samples.md#race) | 0 of 1 | 0 of 1 | 0 of 1 | — |
 | Server-side request forgery (SSRF) | [ssrf](samples.md#ssrf) | 1 of 1 | 1 of 1 | 0 of 1 | — |
 | XXE injection | [xxe](samples.md#xxe) | 0 of 1 | · | · | — |
-| NoSQL injection | [nosql](samples.md#nosql), [operator](samples.md#operator) | 0 of 2 | · | · | — |
-| API testing | [mass-assign](samples.md#mass-assign) | 0 of 1 | 0 of 1 | 0 of 1 | — |
+| NoSQL injection | [nosql](samples.md#nosql), [operator](samples.md#operator) | 2 of 2 | · | · | — |
+| API testing | [mass-assign](samples.md#mass-assign) | 1 of 1 | 0 of 1 | 0 of 1 | — |
 | Web cache deception | [cache](samples.md#cache) | 0 of 1 | 0 of 1 | 0 of 1 | — |
 | Cross-site scripting (XSS) | [html](samples.md#html), [html-escape-hatch](samples.md#html-escape-hatch), [dom-xss](samples.md#dom-xss), [react-html](samples.md#react-html), [js-url](samples.md#js-url) | 3 of 5 | 2 of 2 | 1 of 2 | — |
 | Cross-site request forgery (CSRF) | [csrf](samples.md#csrf) | 0 of 1 | 0 of 1 | 0 of 1 | — |
@@ -141,12 +141,12 @@ Source: [fortinet.com](https://www.fortinet.com/resources/cyberglossary/types-of
 | Spear-phishing attacks | — | · | · | · | Aimed at a person. No check of a repository sees it |
 | Ransomware | — | · | · | · | Runs on a device. No check of a repository sees it |
 | Password attacks | [brute-force](samples.md#brute-force), [fast-hash](samples.md#fast-hash) | 0 of 2 | 0 of 2 | 0 of 1 | — |
-| SQL injection attacks | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 5 of 6 | 0 of 6 | 5 of 6 | — |
+| SQL injection attacks | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 5 of 6 | 6 of 6 | 6 of 6 | — |
 | URL interpretation | [no-auth](samples.md#no-auth), [owner](samples.md#owner) | 0 of 2 | 0 of 2 | 0 of 2 | — |
 | DNS spoofing | [tls-off](samples.md#tls-off) | 1 of 1 | 1 of 1 | · | Happens in the network. The certificate check is what notices it |
 | Session hijacking | [headers](samples.md#headers), [token-storage](samples.md#token-storage) | 1 of 2 | 1 of 1 | 0 of 1 | — |
 | Brute force attacks | [brute-force](samples.md#brute-force), [weak-random](samples.md#weak-random) | 1 of 2 | 1 of 2 | 0 of 1 | — |
-| Web attacks | [csrf](samples.md#csrf), [mass-assign](samples.md#mass-assign) | 0 of 2 | 0 of 2 | 0 of 2 | The page names CSRF and parameter tampering |
+| Web attacks | [csrf](samples.md#csrf), [mass-assign](samples.md#mass-assign) | 1 of 2 | 0 of 2 | 0 of 2 | The page names CSRF and parameter tampering |
 | Insider threats | — | · | · | · | [Weakened checks](#checks-outside-application-code) |
 | Trojan horses | — | · | · | · | [Supply chain](#checks-outside-application-code) |
 | Drive-by attacks | [html](samples.md#html), [html-escape-hatch](samples.md#html-escape-hatch), [dom-xss](samples.md#dom-xss), [react-html](samples.md#react-html), [js-url](samples.md#js-url) | 3 of 5 | 2 of 2 | 1 of 2 | Runs on the visitor's device. The samples are how a script gets into the page |
@@ -165,7 +165,7 @@ Source: [trendaisecurity.com](https://www.trendaisecurity.com/en/what-is/cyber-a
 | Phishing and spear phishing | — | · | · | · | Aimed at a person. No check of a repository sees it |
 | Denial of Service (DoS) and Distributed Denial of Service (DDoS) | [body-limit](samples.md#body-limit), [redos](samples.md#redos), [graphql](samples.md#graphql) | 1 of 3 | 1 of 1 | · | The samples are one request that costs too much. A flood is stopped in front of the service |
 | Man-in-the-Middle (MitM) attacks | [tls-off](samples.md#tls-off), [plain-http](samples.md#plain-http) | 1 of 2 | 1 of 2 | 0 of 1 | — |
-| SQL Injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 5 of 6 | 0 of 6 | 5 of 6 | — |
+| SQL Injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 5 of 6 | 6 of 6 | 6 of 6 | — |
 | Zero-day exploits | — | · | · | · | Unknown by definition, so no list of known flaws has it |
 | Ransomware attacks | — | · | · | · | Runs on a device. No check of a repository sees it |
 | Supply chain attack | — | · | · | · | [Supply chain](#checks-outside-application-code) |
@@ -187,7 +187,7 @@ Source: [cloudflare.com](https://www.cloudflare.com/learning/security/threats/co
 | DoS/DDoS | [body-limit](samples.md#body-limit), [redos](samples.md#redos), [graphql](samples.md#graphql) | 1 of 3 | 1 of 1 | · | The samples are one request that costs too much. A flood is stopped in front of the service |
 | Ransomware | — | · | · | · | Runs on a device. No check of a repository sees it |
 | Account takeover | [brute-force](samples.md#brute-force), [user-enumeration](samples.md#user-enumeration), [fast-hash](samples.md#fast-hash), [headers](samples.md#headers), [token-storage](samples.md#token-storage), [oauth-state](samples.md#oauth-state) | 1 of 6 | 1 of 4 | 0 of 3 | — |
-| SQL injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 5 of 6 | 0 of 6 | 5 of 6 | — |
+| SQL injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 5 of 6 | 6 of 6 | 6 of 6 | — |
 | XSS and CSRF | [html](samples.md#html), [html-escape-hatch](samples.md#html-escape-hatch), [dom-xss](samples.md#dom-xss), [react-html](samples.md#react-html), [js-url](samples.md#js-url), [csrf](samples.md#csrf) | 3 of 6 | 2 of 3 | 1 of 3 | — |
 | Insider threats | — | · | · | · | [Weakened checks](#checks-outside-application-code) |
 | Supply chain attacks | — | · | · | · | [Supply chain](#checks-outside-application-code) |
@@ -202,7 +202,7 @@ Source: [medium.com](https://medium.com/@raushan1156/security-attacks-like-csrf-
 | --- | --- | --- | --- | --- | --- |
 | CSRF | [csrf](samples.md#csrf) | 0 of 1 | 0 of 1 | 0 of 1 | — |
 | XSS | [html](samples.md#html), [html-escape-hatch](samples.md#html-escape-hatch), [dom-xss](samples.md#dom-xss), [react-html](samples.md#react-html), [js-url](samples.md#js-url) | 3 of 5 | 2 of 2 | 1 of 2 | — |
-| SQL Injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 5 of 6 | 0 of 6 | 5 of 6 | — |
+| SQL Injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 5 of 6 | 6 of 6 | 6 of 6 | — |
 
 ## Checks outside application code
 
