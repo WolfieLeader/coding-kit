@@ -22,7 +22,7 @@ describe("check-dist production bundle leak guard", () => {
     mkdirSync(path.join(dir, "assets"));
     writeFileSync(path.join(dir, "assets/app.js"), 'export const status = "ok";\n', "utf8");
 
-    expect(findForbiddenMarkers(dir, ["__authoring", "DEV_BYPASS"])).toEqual([]);
+    expect(findForbiddenMarkers(dir, ["__authoring", "DEV_BYPASS"])).toStrictEqual([]);
   });
 
   it("reports every leaked marker with its dist-relative path", () => {
@@ -31,7 +31,7 @@ describe("check-dist production bundle leak guard", () => {
     mkdirSync(path.join(dir, "chunks"));
     writeFileSync(path.join(dir, "chunks/admin.js"), 'fetch("/__authoring/save");\n', "utf8");
 
-    expect(findForbiddenMarkers(dir, ["__authoring", "DEV_BYPASS"])).toEqual([
+    expect(findForbiddenMarkers(dir, ["__authoring", "DEV_BYPASS"])).toStrictEqual([
       { file: path.join("chunks", "admin.js"), marker: "__authoring" },
     ]);
   });

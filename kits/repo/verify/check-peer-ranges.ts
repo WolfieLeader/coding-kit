@@ -86,10 +86,10 @@ function compareParsedSemver(a: ParsedSemver, b: ParsedSemver): number {
 }
 
 function toParsed(input: SemverTuple | ParsedSemver): ParsedSemver {
-  if (Array.isArray(input)) {
+  if ("length" in input) {
     return { major: input[0], minor: input[1], patch: input[2], hasMinor: true, hasPatch: true };
   }
-  return input as ParsedSemver;
+  return input;
 }
 
 function extractComparatorTarget(comp: string): ParsedSemver | undefined {
@@ -101,64 +101,48 @@ function extractComparatorTarget(comp: string): ParsedSemver | undefined {
   return parseSemver(stripped);
 }
 
+/** The first version after everything that `1`, `1.x` or `1.2` stands for; none after an exact version. */
+function endOfXRange({ major, minor, hasMinor, hasPatch }: ParsedSemver): SemverTuple | undefined {
+  if (!hasMinor) return [major + 1, 0, 0];
+  return hasPatch ? undefined : [major, minor + 1, 0];
+}
+
+/** The first version that `^` leaves out: the next one that may break. */
+function endOfCaret({ major, minor, patch, hasMinor, hasPatch }: ParsedSemver): SemverTuple {
+  if (major > 0 || !hasMinor) return [major + 1, 0, 0];
+  return minor > 0 || !hasPatch ? [0, minor + 1, 0] : [0, 0, patch + 1];
+}
+
 /**
  * Evaluate whether a concrete version satisfies a single npm comparator
  * (`>=`, `>`, `<=`, `<`, `^`, `~`, `=`, x-range, or exact).
  */
-function satisfiesComparator(version: ParsedSemver, comp: string): boolean {
-  const trimmed = comp.trim();
-  if (trimmed === "*" || trimmed === "x" || trimmed === "X" || trimmed === "") {
-    return true;
-  }
-  if (trimmed.startsWith(">=")) {
-    const target = parseSemver(trimmed.slice(2));
-    return target !== undefined && compareParsedSemver(version, target) >= 0;
-  }
-  if (trimmed.startsWith("<=")) {
-    const target = parseSemver(trimmed.slice(2));
-    if (target === undefined) return false;
-    if (!target.hasMinor) return version.major <= target.major;
-    if (!target.hasPatch) {
-      return version.major < target.major || (version.major === target.major && version.minor <= target.minor);
-    }
-    return compareParsedSemver(version, target) <= 0;
-  }
-  if (trimmed.startsWith(">")) {
-    const target = parseSemver(trimmed.slice(1));
-    if (target === undefined) return false;
-    // Per npm node-semver: `>1` means `>=2.0.0`, and `>1.2` means `>=1.3.0`.
-    if (!target.hasMinor) {
-      return version.major >= target.major + 1;
-    }
-    if (!target.hasPatch) {
-      return version.major > target.major || (version.major === target.major && version.minor >= target.minor + 1);
-    }
-    return compareParsedSemver(version, target) > 0;
-  }
-  if (trimmed.startsWith("<")) {
-    const target = parseSemver(trimmed.slice(1));
-    return target !== undefined && compareParsedSemver(version, target) < 0;
-  }
-  if (trimmed.startsWith("^")) {
-    const target = parseSemver(trimmed.slice(1));
-    if (target === undefined || compareParsedSemver(version, target) < 0) return false;
-    if (target.major > 0 || !target.hasMinor) return version.major === target.major;
-    if (target.minor > 0 || !target.hasPatch) {
-      return version.major === 0 && version.minor === target.minor;
-    }
-    return version.major === 0 && version.minor === 0 && version.patch === target.patch;
-  }
-  if (trimmed.startsWith("~")) {
-    const target = parseSemver(trimmed.slice(1));
-    if (target === undefined || compareParsedSemver(version, target) < 0) return false;
-    if (!target.hasMinor) return version.major === target.major;
-    return version.major === target.major && version.minor === target.minor;
-  }
-  const target = parseSemver(trimmed.startsWith("=") ? trimmed.slice(1) : trimmed);
+export function satisfiesComparator(version: ParsedSemver, comp: string): boolean {
+  const [, operator = "", rest = ""] = /^(>=|<=|[<>^~=])?(.*)$/.exec(comp.trim()) ?? [];
+  if (operator === "" && ["", "*", "x", "X"].includes(rest)) return true;
+  const target = parseSemver(rest);
   if (target === undefined) return false;
-  if (!target.hasMinor) return version.major === target.major;
-  if (!target.hasPatch) return version.major === target.major && version.minor === target.minor;
-  return compareParsedSemver(version, target) === 0;
+
+  const order = compareParsedSemver(version, target);
+  const isBelow = (end: SemverTuple): boolean =>
+    compareParsedSemver(toParsed([version.major, version.minor, version.patch]), toParsed(end)) < 0;
+  const end = endOfXRange(target);
+  switch (operator) {
+    case ">=":
+      return order >= 0;
+    case "<":
+      return order < 0;
+    case ">":
+      return end === undefined ? order > 0 : !isBelow(end);
+    case "<=":
+      return end === undefined ? order <= 0 : isBelow(end);
+    case "^":
+      return order >= 0 && isBelow(endOfCaret(target));
+    case "~":
+      return order >= 0 && isBelow(target.hasMinor ? [target.major, target.minor + 1, 0] : [target.major + 1, 0, 0]);
+    default:
+      return end === undefined ? order === 0 : !isBelow([target.major, target.minor, 0]) && isBelow(end);
+  }
 }
 
 /**
@@ -301,8 +285,8 @@ export function checkPeerRanges(
   const violations: string[] = [];
   const peers = manifest.peerDependencies ?? {};
   const installed = {
-    ...(manifest.dependencies ?? {}),
-    ...(manifest.devDependencies ?? {}),
+    ...manifest.dependencies,
+    ...manifest.devDependencies,
   };
 
   for (const [pkg, peerRange] of Object.entries(peers)) {
@@ -366,9 +350,27 @@ function findLockfile(startDir: string): { readonly lockPath: string; readonly i
   return undefined;
 }
 
+/** The entries of one section of a `package.json` whose value is text. */
+function readSection(manifest: unknown, name: string): Record<string, string> {
+  const section: unknown = typeof manifest === "object" && manifest !== null ? Reflect.get(manifest, name) : undefined;
+  if (typeof section !== "object" || section === null) return {};
+  return Object.fromEntries(
+    Object.entries<unknown>({ ...section }).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+  );
+}
+
+function parseManifest(text: string): PackageManifest {
+  const manifest: unknown = JSON.parse(text);
+  return {
+    dependencies: readSection(manifest, "dependencies"),
+    devDependencies: readSection(manifest, "devDependencies"),
+    peerDependencies: readSection(manifest, "peerDependencies"),
+  };
+}
+
 function main(): void {
   const target = process.argv[2] ?? "package.json";
-  const manifest = JSON.parse(readFileSync(target, "utf8")) as PackageManifest;
+  const manifest = parseManifest(readFileSync(target, "utf8"));
   const lockInfo = findLockfile(path.dirname(path.resolve(target)));
   const resolved =
     lockInfo !== undefined

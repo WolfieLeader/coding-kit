@@ -149,11 +149,13 @@ export function auditDiff(diff: string): DiffAudit {
 
 /** Violations for each rule in Oxlint's `oxlint-suppressions.json`, whose files may move. */
 function baselineCounts(text: string): Map<string, number> {
-  const baseline = JSON.parse(text) as Readonly<Record<string, Readonly<Record<string, { readonly count: number }>>>>;
   const counts = new Map<string, number>();
-  for (const rules of Object.values(baseline)) {
-    for (const [rule, { count }] of Object.entries(rules)) counts.set(rule, (counts.get(rule) ?? 0) + count);
-  }
+  // `{ "src/a.ts": { "eslint/no-console": { "count": 2 } } }`: each count is under its rule's name.
+  JSON.parse(text, (rule: string, value: unknown) => {
+    if (typeof value !== "object" || value === null || !("count" in value)) return value;
+    counts.set(rule, (counts.get(rule) ?? 0) + Number(value.count));
+    return undefined;
+  });
   return counts;
 }
 

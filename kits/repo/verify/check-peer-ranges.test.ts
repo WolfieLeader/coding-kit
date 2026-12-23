@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { checkPeerRanges, parsePnpmLockResolvedVersions, satisfiesRange } from "./check-peer-ranges.ts";
 
@@ -19,7 +18,7 @@ describe("checkPeerRanges", () => {
         typescript: "7.1.0",
       },
     });
-    expect(violations).toEqual([]);
+    expect(violations).toStrictEqual([]);
   });
 
   it("flags drifted peer ranges and missing devDependencies", () => {
@@ -83,7 +82,7 @@ describe("checkPeerRanges", () => {
     ].join("\n");
 
     const resolved = parsePnpmLockResolvedVersions(lock, "kits/typescript/coding-kit");
-    expect(resolved).toEqual({ oxlint: "1.98.0", tsrs: "7.1.0" });
+    expect(resolved).toStrictEqual({ oxlint: "1.98.0", tsrs: "7.1.0" });
 
     expect(
       checkPeerRanges(
@@ -93,7 +92,7 @@ describe("checkPeerRanges", () => {
         },
         resolved,
       ),
-    ).toEqual([]);
+    ).toStrictEqual([]);
 
     expect(
       checkPeerRanges(
@@ -130,22 +129,19 @@ describe("checkPeerRanges", () => {
     ].join("\n");
 
     const parsed = parsePnpmLockResolvedVersions(multiDoc, "kits/typescript/coding-kit");
-    expect(parsed).toEqual({ tsrs: "7.1.0" });
+    expect(parsed).toStrictEqual({ tsrs: "7.1.0" });
     expect(
       checkPeerRanges({ peerDependencies: { tsrs: ">=7.1.0 <8" }, devDependencies: { tsrs: "catalog:" } }, parsed),
-    ).toEqual([]);
+    ).toStrictEqual([]);
     expect(
       checkPeerRanges({ peerDependencies: { tsrs: ">=7.2.0 <8" }, devDependencies: { tsrs: "catalog:" } }, parsed),
     ).toHaveLength(1);
+  });
 
-    // Also verify against the real workspace pnpm-lock.yaml when present so multi-doc drift never regresses.
-    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-    const realLockPath = path.join(repoRoot, "pnpm-lock.yaml");
-    if (existsSync(realLockPath)) {
-      const realLock = readFileSync(realLockPath, "utf8");
-      const realResolved = parsePnpmLockResolvedVersions(realLock, "kits/typescript/coding-kit");
-      expect(Object.keys(realResolved).length).toBeGreaterThanOrEqual(10);
-      expect(realResolved["tsrs"]).toMatch(/^\d+\.\d+\.\d+/);
-    }
+  const realLock = path.resolve(import.meta.dirname, "../../../pnpm-lock.yaml");
+  it.skipIf(!existsSync(realLock))("reads the lockfile of the repository around it", () => {
+    const resolved = parsePnpmLockResolvedVersions(readFileSync(realLock, "utf8"), "kits/typescript/coding-kit");
+    expect(Object.keys(resolved).length).toBeGreaterThanOrEqual(10);
+    expect(resolved["tsrs"]).toMatch(/^\d+\.\d+\.\d+/);
   });
 });

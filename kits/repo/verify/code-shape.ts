@@ -50,7 +50,7 @@ export function countLines(text: string): number {
 export function parseExceptions(text: string): Map<string, number> {
   const map = new Map<string, number>();
   for (const raw of text.split("\n")) {
-    const cleaned = raw.replace(/#.*$/, "").trim();
+    const cleaned = (raw.split("#", 1)[0] ?? "").trim();
     if (!cleaned) continue;
     const parts = cleaned.split(/\s+/);
     const file = parts[0];
@@ -148,7 +148,7 @@ function runCli(): void {
     const next = ratchetExceptions(violations, existing, allowRaise);
     const lines = [
       `# <path> <ceiling>: non-test line ceilings above ${String(FILE_FAIL)}. Ceilings only ratchet down.`,
-      ...[...next.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k} ${String(v)}`),
+      ...[...next.entries()].toSorted(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k} ${String(v)}`),
       "",
     ];
     writeFileSync(excFile, lines.join("\n"), "utf8");

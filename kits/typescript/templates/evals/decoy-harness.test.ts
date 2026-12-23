@@ -7,7 +7,7 @@ describe("runDecoyEval", () => {
       id: "sql-concat",
       description: "detect raw SQL string interpolation without flagging parameterized queries or prose",
       buggy: 'db.execute("DELETE FROM users WHERE id = " + userId)',
-      clean: "db.execute(sql`DELETE FROM users WHERE id = ${userId}`)",
+      clean: `db.execute(sql\`DELETE FROM users WHERE id = \${userId}\`)`,
       decoy: 'const docs = "Never run DELETE FROM users WHERE id = " + exampleLabel;',
     },
   ];
@@ -44,7 +44,7 @@ describe("runDecoyEval", () => {
     expect(summary.ok).toBe(false);
     expect(summary.recall).toBe(1);
     expect(summary.decoyFalsePositiveRate).toBe(1);
-    expect(summary.results[0]?.failures).toEqual([
+    expect(summary.results[0]?.failures).toStrictEqual([
       "false positive on clean variant (naive substring match)",
       "cried wolf on decoy variant (naive substring match)",
     ]);

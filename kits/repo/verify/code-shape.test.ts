@@ -23,7 +23,7 @@ describe("code-shape ratcheting file-size guard", () => {
 
     const report = evaluateCodeShape(files);
     expect(report.sources).toBe(3);
-    expect(report.files).toEqual([
+    expect(report.files).toStrictEqual([
       { path: "src/too-big.ts", lines: FILE_FAIL + 10, fails: true },
       { path: "src/warn.ts", lines: FILE_WARN + 5, fails: false },
     ]);
@@ -34,10 +34,10 @@ describe("code-shape ratcheting file-size guard", () => {
 
     const okReport = evaluateCodeShape(new Map([["src/legacy.ts", repeatLines(1600)]]), exceptions);
     expect(okReport.excepted).toBe(1);
-    expect(okReport.files).toEqual([]);
+    expect(okReport.files).toStrictEqual([]);
 
     const grownReport = evaluateCodeShape(new Map([["src/legacy.ts", repeatLines(1601)]]), exceptions);
-    expect(grownReport.files).toEqual([{ path: "src/legacy.ts", lines: 1601, fails: true }]);
+    expect(grownReport.files).toStrictEqual([{ path: "src/legacy.ts", lines: 1601, fails: true }]);
   });
 
   it("ratchets ceilings strictly downward unless allowRaise is set", () => {
@@ -52,7 +52,7 @@ describe("code-shape ratcheting file-size guard", () => {
     ]);
 
     const ratcheted = ratchetExceptions(current, existing, false);
-    expect([...ratcheted.entries()]).toEqual([
+    expect([...ratcheted.entries()]).toStrictEqual([
       ["src/shrank.ts", 1650],
       ["src/grew.ts", 1600],
     ]);

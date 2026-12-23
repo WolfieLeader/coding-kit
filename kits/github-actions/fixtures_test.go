@@ -427,7 +427,8 @@ func joined(found []finding) string {
 // each finding is, the jobs that take no timeout-minutes (a reusable
 // workflow call, and an alias of a job checked where it is anchored), the
 // keys it does not read (a comment, a block scalar's text, a merge key that
-// GitHub refuses), and the order of the findings.
+// GitHub refuses), a `with:` that a comment follows, and the order of the
+// findings.
 func TestCheckWorkflowsReport(t *testing.T) {
 	t.Parallel()
 
@@ -459,6 +460,16 @@ jobs:
     <<: *base
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.0
+  versions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: acme/setup@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: # the version production runs
+          node-version: "26" # current
+      - uses: acme/setup@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          node-version: 24
 `,
 	} {
 		if err := os.MkdirAll(filepath.Join(dir, path.Dir(name)), 0o750); err != nil {
@@ -478,6 +489,8 @@ jobs:
 		`.github/workflows/a.yml:17: timeout-minutes: job "missing"` + timeout,
 		`.github/workflows/a.yml:22: timeout-minutes: job "merged"` + timeout,
 		".github/workflows/a.yml:25: pin-parity: the version comment of actions/checkout is v7.0.0 here, and v7.0.1 at .github/workflows/a.yml:7: use one everywhere",
+		".github/workflows/a.yml:32: pin-parity: the node-version of acme/setup is 26 here, and 24 at .github/workflows/a.yml:35: use one everywhere",
+		".github/workflows/a.yml:35: pin-parity: the node-version of acme/setup is 24 here, and 26 at .github/workflows/a.yml:32: use one everywhere",
 	}
 
 	if got := strings.Split(joined(checkWorkflows(t, dir)), "\n"); !slices.Equal(got, want) {

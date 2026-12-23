@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
  */
 
 export interface SqlExecutor {
-  query<Row extends Record<string, unknown>>(sql: string, params?: readonly unknown[]): Promise<readonly Row[]>;
+  readonly query: (sql: string, params?: readonly unknown[]) => Promise<readonly Readonly<Record<string, unknown>>[]>;
 }
 
 export interface DbPostureReport {
@@ -26,16 +26,11 @@ export async function inspectDbPosture(
   db: SqlExecutor,
   appendOnlyTables: readonly string[] = [],
 ): Promise<DbPostureReport> {
-  const tzRows = await db.query<{ readonly tz: string }>("SELECT current_setting('TimeZone') AS tz");
-  const roleRows = await db.query<{
-    readonly role: string;
-    readonly rolsuper: boolean;
-    readonly rolbypassrls: boolean;
-  }>(
+  const tzRows = await db.query("SELECT current_setting('TimeZone') AS tz");
+  const roleRows = await db.query(
     "SELECT current_user AS role, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user",
   );
 
-  const tz = tzRows[0]?.tz ?? "";
   const role = roleRows[0];
   if (role === undefined) {
     throw new Error("Could not resolve current_user in pg_roles");
@@ -43,20 +38,21 @@ export async function inspectDbPosture(
 
   const tablesWithTruncate: string[] = [];
   for (const table of appendOnlyTables) {
-    const privRows = await db.query<{ readonly can_truncate: boolean }>(
+    const privRows = await db.query(
       "SELECT has_table_privilege(current_user, $1, 'TRUNCATE') AS can_truncate",
       [table],
     );
-    if (privRows[0]?.can_truncate === true) {
+    if (privRows[0]?.["can_truncate"] !== false) {
       tablesWithTruncate.push(table);
     }
   }
 
+  // Anything but a plain `false` counts as a privilege, so an answer nobody expected can't pass.
   return {
-    timezone: tz,
-    currentRole: role.role,
-    isSuperuser: role.rolsuper,
-    bypassesRls: role.rolbypassrls,
+    timezone: String(tzRows[0]?.["tz"]),
+    currentRole: String(role["role"]),
+    isSuperuser: role["rolsuper"] !== false,
+    bypassesRls: role["rolbypassrls"] !== false,
     tablesWithTruncate,
   };
 }
@@ -82,21 +78,21 @@ describe("database runtime security & UTC posture", () => {
   it("passes a least-privilege UTC role with no RLS bypass and no TRUNCATE on append-only tables", async () => {
     const safeDb: SqlExecutor = {
       async query(sql) {
-        if (sql.includes("TimeZone")) return [{ tz: "UTC" }] as never;
-        if (sql.includes("pg_roles")) return [{ role: "app_user", rolsuper: false, rolbypassrls: false }] as never;
-        return [{ can_truncate: false }] as never;
+        if (sql.includes("TimeZone")) return [{ tz: "UTC" }];
+        if (sql.includes("pg_roles")) return [{ role: "app_user", rolsuper: false, rolbypassrls: false }];
+        return [{ can_truncate: false }];
       },
     };
     const report = await inspectDbPosture(safeDb, ["audit_events", "ledger_entries"]);
-    expect(assertSafeDbPosture(report)).toEqual([]);
+    expect(assertSafeDbPosture(report)).toStrictEqual([]);
   });
 
   it("rejects non-UTC timezones, superuser/BYPASSRLS roles, and TRUNCATE privileges on append-only tables", async () => {
     const unsafeDb: SqlExecutor = {
       async query(sql) {
-        if (sql.includes("TimeZone")) return [{ tz: "America/New_York" }] as never;
-        if (sql.includes("pg_roles")) return [{ role: "postgres", rolsuper: true, rolbypassrls: true }] as never;
-        return [{ can_truncate: true }] as never;
+        if (sql.includes("TimeZone")) return [{ tz: "America/New_York" }];
+        if (sql.includes("pg_roles")) return [{ role: "postgres", rolsuper: true, rolbypassrls: true }];
+        return [{ can_truncate: true }];
       },
     };
     const report = await inspectDbPosture(unsafeDb, ["audit_events"]);
@@ -106,5 +102,10 @@ describe("database runtime security & UTC posture", () => {
     expect(violations[1]).toContain("rolsuper");
     expect(violations[2]).toContain("rolbypassrls");
     expect(violations[3]).toContain("TRUNCATE");
+  });
+
+  it("rejects an answer it can't read", async () => {
+    const report = await inspectDbPosture({ query: async () => [{}] }, ["audit_events"]);
+    expect(assertSafeDbPosture(report)).toHaveLength(4);
   });
 });

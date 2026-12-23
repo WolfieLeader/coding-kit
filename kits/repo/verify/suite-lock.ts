@@ -28,6 +28,10 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_POLL_MS = 250;
 const DEFAULT_STALE_MS = 30 * 60_000;
 
+function codeOf(error: unknown): unknown {
+  return error instanceof Error && "code" in error ? error.code : undefined;
+}
+
 function isProcessAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) {
     return false;
@@ -36,30 +40,22 @@ function isProcessAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
     // EPERM means the process exists under another user; ESRCH means it is gone.
-    return code === "EPERM";
+    return codeOf(error) === "EPERM";
   }
 }
 
 function readLockPayload(lockPath: string): LockPayload | null {
   try {
-    const raw = readFileSync(lockPath, "utf8");
-    const parsed = JSON.parse(raw) as Partial<LockPayload>;
-    if (
-      typeof parsed.pid === "number" &&
-      typeof parsed.token === "string" &&
-      typeof parsed.acquiredAt === "string" &&
-      typeof parsed.name === "string"
-    ) {
-      return {
-        pid: parsed.pid,
-        token: parsed.token,
-        acquiredAt: parsed.acquiredAt,
-        name: parsed.name,
-      };
-    }
-    return null;
+    const parsed: unknown = JSON.parse(readFileSync(lockPath, "utf8"));
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const { pid, token, acquiredAt, name }: { readonly [Name in keyof LockPayload]?: unknown } = parsed;
+    return typeof pid === "number" &&
+      typeof token === "string" &&
+      typeof acquiredAt === "string" &&
+      typeof name === "string"
+      ? { pid, token, acquiredAt, name }
+      : null;
   } catch {
     return null;
   }
@@ -87,7 +83,7 @@ function tryCreateLock(lockPath: string, payload: LockPayload): boolean {
     writeFileSync(fd, `${JSON.stringify(payload)}\n`, "utf8");
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+    if (codeOf(error) === "EEXIST") {
       return false;
     }
     throw error;
@@ -130,7 +126,7 @@ export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<
   const token = randomUUID();
   const deadline = Date.now() + timeoutMs;
 
-  while (true) {
+  for (;;) {
     const payload: LockPayload = {
       pid: process.pid,
       token,

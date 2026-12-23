@@ -26,12 +26,12 @@ describe("lifecycle", () => {
     expect(first).toBe(second);
 
     const result = await first;
-    expect(result).toEqual({
+    expect(result).toStrictEqual({
       signal: "SIGTERM",
       timedOut: false,
       errors: [],
     });
-    expect(order).toEqual(["http-server", "database"]);
+    expect(order).toStrictEqual(["http-server", "database"]);
     expect(completed).toHaveLength(1);
     expect(lifecycle.isShuttingDown()).toBe(true);
     expect(emitter.listenerCount("SIGINT")).toBe(0);
@@ -66,7 +66,7 @@ describe("lifecycle", () => {
     expect(result.timedOut).toBe(false);
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0]?.name).toBe("failing-worker");
-    expect(order).toEqual(["failing-worker", "db"]);
+    expect(order).toStrictEqual(["failing-worker", "db"]);
     expect(resolved?.signal).toBe("SIGINT");
   });
 

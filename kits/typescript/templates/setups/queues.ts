@@ -29,7 +29,7 @@ export interface EnqueueOptions {
 }
 
 export interface QueueProducer<TPayload> {
-  enqueue(payload: TPayload, options: EnqueueOptions): Promise<{ readonly jobId: string }>;
+  enqueue: (payload: TPayload, options: EnqueueOptions) => Promise<{ readonly jobId: string }>;
 }
 
 export type ClaimResult =
@@ -44,20 +44,20 @@ export interface IdempotencyStore {
    * - Returns `{ status: "in-flight" }` if another worker holds an unexpired lease.
    * - Returns `{ status: "claimed", fencingToken }` with a strictly increasing token otherwise.
    */
-  claim(key: string, leaseTtlSeconds: number): Promise<ClaimResult>;
+  claim: (key: string, leaseTtlSeconds: number) => Promise<ClaimResult>;
 
   /**
    * Persist a durable, non-expiring completion marker ONLY if `fencingToken` still matches
    * the current active lease and the key is not already completed.
    * Returns `false` if this worker was fenced out by a newer attempt or already completed.
    */
-  complete(key: string, fencingToken: number): Promise<boolean>;
+  complete: (key: string, fencingToken: number) => Promise<boolean>;
 
   /**
    * Release an active lease on transient failure ONLY if `fencingToken` matches,
    * so a stalled worker can never release a newer worker's active lease.
    */
-  release(key: string, fencingToken: number): Promise<void>;
+  release: (key: string, fencingToken: number) => Promise<void>;
 }
 
 export interface IdempotentWorkerContext {
@@ -100,15 +100,14 @@ export function createIdempotentHandler<TPayload>(
       return "in-flight";
     }
 
-    let committed = false;
-    let fenced = false;
+    const state = { committed: false, fenced: false };
     const commitComplete = async (): Promise<boolean> => {
-      if (committed) return true;
+      if (state.committed) return true;
       const ok = await store.complete(job.idempotencyKey, claim.fencingToken);
       if (ok) {
-        committed = true;
+        state.committed = true;
       } else {
-        fenced = true;
+        state.fenced = true;
       }
       return ok;
     };
@@ -119,16 +118,16 @@ export function createIdempotentHandler<TPayload>(
         idempotencyKey: job.idempotencyKey,
         commitComplete,
       });
-      if (!committed && !fenced) {
+      if (!state.committed && !state.fenced) {
         await commitComplete();
       }
-      if (fenced) {
+      if (state.fenced) {
         options.onDuplicate?.(job.idempotencyKey, "fenced");
         return "fenced";
       }
       return "processed";
     } catch (err) {
-      if (!committed) {
+      if (!state.committed) {
         await store.release(job.idempotencyKey, claim.fencingToken);
       }
       throw err;
@@ -203,13 +202,15 @@ export interface CloudflareQueueMessage<TPayload> {
   readonly body: TPayload;
   readonly attempts: number;
   readonly timestamp: Date;
-  ack(): void;
-  retry(options?: { readonly delaySeconds?: number }): void;
+  ack: () => void;
+  retry: (options?: { readonly delaySeconds?: number }) => void;
 }
 
 export async function processQueueBatch<TPayload>(
   messages: readonly CloudflareQueueMessage<TPayload>[],
   handleOne: (msg: CloudflareQueueMessage<TPayload>) => Promise<void>,
+  /** Logs the error: a retry hides it, and the last retry moves the message to the dead-letter queue. */
+  onRetry: (msg: CloudflareQueueMessage<TPayload>, error: unknown) => void,
 ): Promise<{ readonly acked: number; readonly retried: number }> {
   let acked = 0;
   let retried = 0;
@@ -218,7 +219,8 @@ export async function processQueueBatch<TPayload>(
       await handleOne(msg);
       msg.ack();
       acked += 1;
-    } catch {
+    } catch (error) {
+      onRetry(msg, error);
       const backoffSeconds = Math.min(300, 2 ** Math.min(msg.attempts, 8));
       msg.retry({ delaySeconds: backoffSeconds });
       retried += 1;

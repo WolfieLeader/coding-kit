@@ -25,17 +25,20 @@ export class ProcessScope {
   constructor(options: ProcessScopeOptions = {}) {
     this.#graceMs = Math.max(50, options.graceMs ?? 3_000);
     this.#signalsInstalled = options.installSignalHandlers ?? true;
-    const handleSignal = (signal: NodeJS.Signals) => {
-      void this.dispose().finally(() => {
+    const handleSignal = async (signal: NodeJS.Signals): Promise<void> => {
+      try {
+        await this.dispose();
+      } finally {
         try {
           process.kill(process.pid, signal);
         } catch {
+          // The process can't signal itself here, so it ends with the code that the signal stands for.
           process.exit(signal === "SIGINT" ? 130 : 143);
         }
-      });
+      }
     };
-    this.#onSigInt = () => handleSignal("SIGINT");
-    this.#onSigTerm = () => handleSignal("SIGTERM");
+    this.#onSigInt = () => void handleSignal("SIGINT");
+    this.#onSigTerm = () => void handleSignal("SIGTERM");
     if (this.#signalsInstalled) {
       process.once("SIGINT", this.#onSigInt);
       process.once("SIGTERM", this.#onSigTerm);
@@ -124,28 +127,11 @@ async function terminateChild(child: ChildProcess, graceMs: number, isProcessGro
   }
 
   await new Promise<void>((resolve) => {
-    let settled = false;
-    let killTimer: ReturnType<typeof setTimeout> | undefined;
     const finish = () => {
-      if (settled) return;
-      settled = true;
-      if (killTimer !== undefined) {
-        clearTimeout(killTimer);
-      }
+      clearTimeout(killTimer);
       resolve();
     };
-
-    child.once("exit", finish);
-    child.once("error", finish);
-
-    try {
-      signalChildOrGroup(child, "SIGTERM", isProcessGroup);
-    } catch {
-      finish();
-      return;
-    }
-
-    killTimer = setTimeout(() => {
+    const killTimer = setTimeout(() => {
       if (child.exitCode === null && child.signalCode === null) {
         try {
           signalChildOrGroup(child, "SIGKILL", isProcessGroup);
@@ -155,5 +141,15 @@ async function terminateChild(child: ChildProcess, graceMs: number, isProcessGro
       }
       finish();
     }, graceMs);
+
+    child.once("exit", finish);
+    child.once("error", finish);
+
+    try {
+      signalChildOrGroup(child, "SIGTERM", isProcessGroup);
+    } catch {
+      // The process already exited.
+      finish();
+    }
   });
 }

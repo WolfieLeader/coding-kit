@@ -78,7 +78,7 @@ export function resolveTlcCommand(env: Readonly<Record<string, string | undefine
 export function findTlaSpecs(dir: string): readonly string[] {
   return readdirSync(dir)
     .filter((entry) => entry.endsWith(".tla") || entry.endsWith(".tla.ts"))
-    .sort()
+    .toSorted()
     .map((entry) => join(dir, entry));
 }
 
@@ -106,7 +106,7 @@ export function runTlcSpec(tlc: TlcCommand, specPath: string): { readonly ok: bo
       stdio: "pipe",
     });
     const output = [res.stdout, res.stderr]
-      .filter((chunk) => (chunk ?? "").trim().length > 0)
+      .filter(Boolean)
       .join("\n");
     return evaluateTlaTsOutput(res.status ?? 1, output);
   }
@@ -142,7 +142,7 @@ export function runTlcSpec(tlc: TlcCommand, specPath: string): { readonly ok: bo
       stdio: "pipe",
     });
     const output = [res.stdout, res.stderr]
-      .filter((chunk) => (chunk ?? "").trim().length > 0)
+      .filter(Boolean)
       .join("\n");
     return { ok: res.status === 0, output };
   } finally {

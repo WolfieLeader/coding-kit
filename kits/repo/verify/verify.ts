@@ -144,10 +144,9 @@ function hasPackageScript(scriptName: string): boolean {
     return false;
   }
   try {
-    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as {
-      readonly scripts?: Readonly<Record<string, string>>;
-    };
-    return typeof pkg.scripts?.[scriptName] === "string";
+    const pkg: unknown = JSON.parse(readFileSync("package.json", "utf8"));
+    if (typeof pkg !== "object" || pkg === null || !("scripts" in pkg)) return false;
+    return typeof pkg.scripts === "object" && pkg.scripts !== null && scriptName in pkg.scripts;
   } catch {
     return false;
   }
@@ -190,7 +189,7 @@ export const LOCKED_DISABLE_RULES: readonly string[] = [
   "coding-kit/no-dynamic-regexp",
 ];
 
-const DISABLE_DIRECTIVE_RE = /^(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s+([\s\S]*))?$/;
+const DISABLE_DIRECTIVE_RE = /^(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s([\s\S]*))?$/;
 
 type ExtractedComment = {
   readonly line: number;
@@ -214,208 +213,70 @@ const REGEX_PRECEDING_KEYWORDS = new Set([
   "do",
 ]);
 
+const SPACE_RE = /\s+/y;
+const COMMENT_RE = /\/\/([^\n]*)|\/\*([\s\S]*?)(?:\*\/|$)/y;
+// A string and a regex end at a line break, so an apostrophe in JSX text can't swallow the lines after it.
+const STRING_RE = /'(?:\\[\s\S]|[^\\\n'])*'?|"(?:\\[\s\S]|[^\\\n"])*"?/y;
+const REGEX_RE = /\/(?:\\[\s\S]|\[(?:\\[\s\S]|[^\\\n\]])*\]?|[^\\\n/[])*(?:\/[a-z]*)?/iy;
+const WORD_RE = /[a-z_$][\w$]*/iy;
+const NUMBER_RE = /\d[\w.]*/y;
+/** The text of a template up to its end or to the next `${`. */
+const TEMPLATE_RE = /(?:\\[\s\S]|\$(?!\{)|[^\\$`])*(`|\$\{)?/y;
+
 /**
- * Extract JS/TS comments while skipping string literals, regex literals, and template literals
- * (including nested `${...}` template expressions) so test fixtures, regexes like `/\`/`, or
- * error messages cannot desynchronize scanning or hide locked disable directives.
+ * The comments of a JS or TS file. Strings, regexes and templates are read as such, with the code inside a
+ * template's `${...}`, so none of them can pass for a comment or hide one.
  */
 function extractComments(content: string): readonly ExtractedComment[] {
   const comments: ExtractedComment[] = [];
+  /** The open braces inside each `${...}` that we are in. */
+  const depths: number[] = [];
+  let at = 0;
   let line = 1;
-  let i = 0;
   let canStartRegex = true;
-  let prevNonWs = "";
-  // Stack of open brace depths for active `${ ... }` template interpolations.
-  const templateBraceDepths: number[] = [];
+  let previous = "";
 
-  const scanTemplateChunk = (): void => {
-    while (i < content.length) {
-      const cur = content[i];
-      if (cur === "\\") {
-        if (content[i + 1] === "\n") line += 1;
-        i += 2;
-        continue;
-      }
-      if (cur === "\n") {
-        line += 1;
-        i += 1;
-        continue;
-      }
-      if (cur === "`") {
-        i += 1;
-        canStartRegex = false;
-        prevNonWs = "`";
-        return;
-      }
-      if (cur === "$" && content[i + 1] === "{") {
-        templateBraceDepths.push(0);
-        canStartRegex = true;
-        prevNonWs = "{";
-        i += 2;
-        return;
-      }
-      i += 1;
+  const take = (token: RegExp): RegExpExecArray | null => {
+    token.lastIndex = at;
+    const match = token.exec(content);
+    if (match !== null) {
+      at += match[0].length;
+      line += match[0].split("\n").length - 1;
     }
+    return match;
   };
 
-  while (i < content.length) {
-    const ch = content[i];
-    const next = content[i + 1];
-
-    if (ch === "\n") {
-      line += 1;
-      i += 1;
+  while (at < content.length) {
+    if (take(SPACE_RE) !== null) continue;
+    const startLine = line;
+    const comment = take(COMMENT_RE);
+    if (comment !== null) {
+      comments.push({ line: startLine, text: (comment[1] ?? comment[2] ?? "").trim() });
       continue;
     }
 
-    if (ch === " " || ch === "\t" || ch === "\r") {
-      i += 1;
-      continue;
-    }
-
-    if (templateBraceDepths.length > 0) {
-      if (ch === "{") {
-        const top = templateBraceDepths[templateBraceDepths.length - 1] ?? 0;
-        templateBraceDepths[templateBraceDepths.length - 1] = top + 1;
-        canStartRegex = true;
-        i += 1;
-        continue;
-      }
-      if (ch === "}") {
-        const top = templateBraceDepths[templateBraceDepths.length - 1] ?? 0;
-        if (top === 0) {
-          templateBraceDepths.pop();
-          i += 1;
-          scanTemplateChunk();
-          continue;
-        }
-        templateBraceDepths[templateBraceDepths.length - 1] = top - 1;
-        canStartRegex = true;
-        i += 1;
-        continue;
-      }
-    }
-
-    // Single- and double-quoted JS strings cannot span unescaped newlines; stopping on `\n`
-    // prevents JSX apostrophes from swallowing later lines.
-    if (ch === "'" || ch === '"') {
-      const quote = ch;
-      i += 1;
-      while (i < content.length) {
-        const cur = content[i];
-        if (cur === "\\") {
-          if (content[i + 1] === "\n") line += 1;
-          i += 2;
-          continue;
-        }
-        if (cur === "\n") {
-          break;
-        }
-        if (cur === quote) {
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
-      canStartRegex = false;
-      continue;
-    }
-
-    if (ch === "`") {
-      i += 1;
-      scanTemplateChunk();
-      continue;
-    }
-
-    if (ch === "/" && next === "/") {
-      const startLine = line;
-      i += 2;
-      const start = i;
-      while (i < content.length && content[i] !== "\n") {
-        i += 1;
-      }
-      comments.push({ line: startLine, text: content.slice(start, i).trim() });
-      continue;
-    }
-
-    if (ch === "/" && next === "*") {
-      const startLine = line;
-      i += 2;
-      const start = i;
-      while (i < content.length && !(content[i] === "*" && content[i + 1] === "/")) {
-        if (content[i] === "\n") line += 1;
-        i += 1;
-      }
-      comments.push({ line: startLine, text: content.slice(start, i).trim() });
-      i += 2;
-      continue;
-    }
-
-    // Regex literal: `/pattern/flags` cannot span an unescaped newline; track `[...]` classes
-    // so `/\`/` or `/[/"']/` never enters template or string scanning mode, and ignore JSX `</`.
-    if (ch === "/" && canStartRegex && prevNonWs !== "<" && next !== "/" && next !== "*") {
-      i += 1;
-      let inCharClass = false;
-      while (i < content.length) {
-        const cur = content[i];
-        if (cur === "\\") {
-          i += 2;
-          continue;
-        }
-        if (cur === "\n") {
-          break;
-        }
-        if (cur === "[") {
-          inCharClass = true;
-          i += 1;
-          continue;
-        }
-        if (cur === "]" && inCharClass) {
-          inCharClass = false;
-          i += 1;
-          continue;
-        }
-        if (cur === "/" && !inCharClass) {
-          i += 1;
-          while (i < content.length && /[a-z]/i.test(content[i] ?? "")) {
-            i += 1;
-          }
-          break;
-        }
-        i += 1;
-      }
-      canStartRegex = false;
-      prevNonWs = "/";
-      continue;
-    }
-
-    if (ch !== undefined && /[A-Za-z_$]/.test(ch)) {
-      const start = i;
-      i += 1;
-      while (i < content.length && /[A-Za-z0-9_$]/.test(content[i] ?? "")) {
-        i += 1;
-      }
-      const word = content.slice(start, i);
+    const char = content[at] ?? "";
+    const depth = depths.at(-1);
+    const word = take(WORD_RE)?.[0];
+    if (word !== undefined) {
       canStartRegex = REGEX_PRECEDING_KEYWORDS.has(word);
-      prevNonWs = word[word.length - 1] ?? "";
-      continue;
-    }
-
-    if (ch !== undefined && /[0-9]/.test(ch)) {
-      i += 1;
-      while (i < content.length && /[0-9a-fA-FxXoObBn._]/.test(content[i] ?? "")) {
-        i += 1;
-      }
+    } else if (char === "`" || (char === "}" && depth === 0)) {
+      if (char === "}") depths.pop();
+      at += 1;
+      canStartRegex = take(TEMPLATE_RE)?.[1] === "${";
+      if (canStartRegex) depths.push(0);
+    } else if (take(STRING_RE) !== null || take(NUMBER_RE) !== null) {
       canStartRegex = false;
-      prevNonWs = "0";
-      continue;
+    } else if (canStartRegex && previous !== "<" && take(REGEX_RE) !== null) {
+      canStartRegex = false;
+    } else {
+      if (depth !== undefined && char === "{") depths[depths.length - 1] = depth + 1;
+      if (depth !== undefined && char === "}") depths[depths.length - 1] = depth - 1;
+      canStartRegex = char === "}" ? depth !== undefined : char !== ")" && char !== "]";
+      at += 1;
     }
-
-    canStartRegex = ch !== ")" && ch !== "]" && ch !== "}";
-    prevNonWs = ch ?? "";
-    i += 1;
+    previous = char;
   }
-
   return comments;
 }
 
@@ -469,7 +330,7 @@ function warnOnToolVersionDrift(quiet: boolean): void {
     if (!commandExists(tool)) continue;
     const res = spawnSync(tool, [...args], { env: STEP_ENV, encoding: "utf8", stdio: "pipe" });
     if (res.status !== 0) continue;
-    const installed = `${res.stdout ?? ""} ${res.stderr ?? ""}`.trim();
+    const installed = `${res.stdout} ${res.stderr}`.trim();
     const warning = versionWarning(tool, installed, combined);
     if (warning !== undefined) {
       console.warn(warning);
@@ -609,8 +470,11 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
   const runFull = options.full || detected.fallbackFull;
   const files = detected.files;
   const matches = (re: RegExp): boolean => runFull || files.some((file) => re.test(file));
-  const matchingFiles = (re: RegExp): string[] =>
-    files.filter((file) => re.test(file) && existsSync(file));
+  /** The files a tool reads: every tracked one of `globs` in a full run, and the changed ones that match `re` otherwise. */
+  const select = (re: RegExp, ...globs: readonly string[]): readonly string[] =>
+    (runFull ? gitLines(["ls-files", ...globs]).lines : files.filter((file) => re.test(file))).filter((file) =>
+      existsSync(file),
+    );
 
   const steps: Step[] = [];
   // A laptop may lack one of these tools. CI and a full run may not: they decide what merges.
@@ -651,51 +515,40 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     });
   }
 
-  if (matches(/\.(?:md|mdx|txt)$/)) {
-    const mdFiles = runFull ? gitLines(["ls-files", "*.md"]).lines : matchingFiles(/\.md$/);
-    if (mdFiles.length > 0) {
-      steps.push({
-        name: "lychee",
-        program: "lychee",
-        optional,
-        args: ["--offline", "--no-progress", "--include-fragments", ...mdFiles],
-      });
-    }
-
-    const proseFiles = runFull
-      ? gitLines(["ls-files", "*.md", "*.txt"]).lines
-      : matchingFiles(/\.(?:md|mdx|txt)$/);
-    if (proseFiles.length > 0) {
-      steps.push({
-        name: "typos",
-        program: "typos",
-        optional,
-        args: ["--format", "brief", "--force-exclude", ...proseFiles],
-      });
-    }
+  const mdFiles = select(/\.md$/, "*.md");
+  if (mdFiles.length > 0) {
+    steps.push({
+      name: "lychee",
+      program: "lychee",
+      optional,
+      args: ["--offline", "--no-progress", "--include-fragments", ...mdFiles],
+    });
   }
 
-  if (matches(/(?:^\.githooks\/|\.(?:sh|bash)$)/)) {
-    const shFiles = runFull
-      ? [...gitLines(["ls-files", "*.sh"]).lines, ...gitLines(["ls-files", ".githooks/*"]).lines].filter((f) =>
-          existsSync(f),
-        )
-      : matchingFiles(/(?:^\.githooks\/|\.(?:sh|bash)$)/);
+  const proseFiles = select(/\.(?:md|mdx|txt)$/, "*.md", "*.mdx", "*.txt");
+  if (proseFiles.length > 0) {
+    steps.push({
+      name: "typos",
+      program: "typos",
+      optional,
+      args: ["--format", "brief", "--force-exclude", ...proseFiles],
+    });
+  }
 
-    if (shFiles.length > 0) {
-      steps.push(
-        {
-          name: "shellcheck",
-          program: "shellcheck",
-          args: ["--norc", "--color=never", ...shFiles],
-        },
-        {
-          name: "shfmt",
-          program: "shfmt",
-          args: ["-d", ...shFiles],
-        },
-      );
-    }
+  const shFiles = select(/(?:^\.githooks\/|\.(?:sh|bash)$)/, "*.sh", "*.bash", ".githooks/*");
+  if (shFiles.length > 0) {
+    steps.push(
+      {
+        name: "shellcheck",
+        program: "shellcheck",
+        args: ["--norc", "--color=never", ...shFiles],
+      },
+      {
+        name: "shfmt",
+        program: "shfmt",
+        args: ["-d", ...shFiles],
+      },
+    );
   }
 
   if (matches(/^\.github\/workflows\//)) {
@@ -727,18 +580,15 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
   // input across files; a diff-aware run reads each changed file on its own, and --force-exclude
   // keeps named files under the same ignores (test folders, .semgrepignore) as a full run.
   const opengrepRules = "node_modules/coding-kit/opengrep";
-  const scriptFile = /\.[cm]?[jt]sx?$/;
-  if (existsSync(opengrepRules) && matches(scriptFile)) {
-    const changed = matchingFiles(scriptFile);
-    const targets = runFull ? ["--enable-interfile", "."] : changed.length > 0 ? ["--force-exclude", ...changed] : [];
-    if (targets.length > 0) {
-      steps.push({
-        name: "opengrep",
-        program: "opengrep",
-        optional,
-        args: ["scan", "--config", opengrepRules, "--no-rewrite-rule-ids", "--error", "--quiet", ...targets],
-      });
-    }
+  const scripts = select(/\.[cm]?[jt]sx?$/, "*.[jt]s", "*.[jt]sx", "*.[cm][jt]s");
+  if (existsSync(opengrepRules) && scripts.length > 0) {
+    const targets = runFull ? ["--enable-interfile", "."] : ["--force-exclude", ...scripts];
+    steps.push({
+      name: "opengrep",
+      program: "opengrep",
+      optional,
+      args: ["scan", "--config", opengrepRules, "--no-rewrite-rule-ids", "--error", "--quiet", ...targets],
+    });
   }
 
   if (existsSync("buf.yaml") && matches(/(?:\.proto|(?:^|\/)buf\.(?:yaml|lock))$/)) {

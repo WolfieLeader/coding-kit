@@ -44,12 +44,12 @@ function handleGetInvoice(principal: Principal | null, invoiceId: string): Respo
 }
 
 describe("authorization matrix and response security invariants", () => {
-  const cases: readonly {
+  it.each<{
     readonly name: string;
     readonly principal: Principal | null;
     readonly invoiceId: string;
     readonly expectedStatus: number;
-  }[] = [
+  }>([
     { name: "anonymous caller is rejected with 401", principal: null, invoiceId: "inv_1", expectedStatus: 401 },
     {
       name: "non-admin member in same tenant is rejected with 403",
@@ -75,15 +75,11 @@ describe("authorization matrix and response security invariants", () => {
       invoiceId: "inv_1",
       expectedStatus: 200,
     },
-  ];
-
-  for (const tc of cases) {
-    it(tc.name, () => {
-      const res = handleGetInvoice(tc.principal, tc.invoiceId);
-      expect(res.status).toBe(tc.expectedStatus);
-      // Sensitive payloads and all errors must never be cached by shared intermediaries.
-      expect(res.headers.get("cache-control")).toBe("no-store");
-      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-    });
-  }
+  ])("$name", ({ principal, invoiceId, expectedStatus }) => {
+    const res = handleGetInvoice(principal, invoiceId);
+    expect(res.status).toBe(expectedStatus);
+    // Sensitive payloads and all errors must never be cached by shared intermediaries.
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  });
 });

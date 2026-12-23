@@ -266,7 +266,17 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     });
   }
 
-  if (existsSync("kits/typescript/templates/ts/tsconfig.json") && matches(/^(?:(?:corpus|invariants)\/[^/]+\.ts$|kits\/(?:repo|typescript\/templates|go\/templates\/proto|github-actions\/templates)\/|\.github\/scripts\/|kits\/[^/]+\/scripts\/|\.claude\/settings\.json$|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$)/)) {
+  // Code that people copy passes the rules they copy with it.
+  if (matches(/^(?:kits\/(?:repo|typescript\/(?:templates|coding-kit\/src))\/|kits\/[^/]+\/scripts\/|(?:oxlint\.config\.ts|tsconfig\.json|pnpm-lock\.yaml)$)/)) {
+    steps.push({
+      name: "templates lint",
+      program: "pnpm",
+      // pnpm puts the type checker on PATH for oxlint, which takes no path with `..` in it.
+      args: ["--filter", "coding-kit", "exec", "sh", "-c", "cd ../../.. && oxlint --type-aware --deny-warnings --disable-nested-config kits"],
+    });
+  }
+
+  if (matches(/^(?:(?:corpus|invariants)\/[^/]+\.ts$|kits\/(?:repo|typescript\/templates|go\/templates\/proto|github-actions\/templates)\/|\.github\/scripts\/|kits\/[^/]+\/scripts\/|\.claude\/settings\.json$|(?:oxlint\.config\.ts|tsconfig\.json|package\.json|pnpm-workspace\.yaml|pnpm-lock\.yaml)$)/)) {
     // Every workflow template, so a new one can't skip the checks.
     const workflowTemplates = readdirSync("kits/github-actions/templates")
       .filter((name) => name.endsWith(".yml"))
@@ -276,7 +286,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       {
         name: "templates typecheck",
         program: "pnpm",
-        args: ["--filter", "coding-kit", "exec", "tsrs", "--noEmit", "-p", "../templates/ts/tsconfig.json"],
+        args: ["--filter", "coding-kit", "exec", "tsrs", "--noEmit", "-p", "../../../tsconfig.json"],
       },
       {
         name: "templates tests",

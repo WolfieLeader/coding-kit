@@ -108,22 +108,33 @@ export function isReplayableBody(body: unknown): boolean {
   return false;
 }
 
+/** Spreads retries out. From `crypto`, because the kit bans `Math.random` everywhere. */
+function randomFraction(): number {
+  const [value = 0] = crypto.getRandomValues(new Uint32Array(1));
+  return value / 2 ** 32;
+}
+
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new DOMException("Aborted", "AbortError");
+}
+
 async function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0) {
     return;
   }
+  if (signal?.aborted === true) {
+    throw abortError(signal);
+  }
   await new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-      return;
-    }
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
       resolve();
     }, ms);
     const onAbort = () => {
       clearTimeout(timer);
-      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+      if (signal !== undefined) {
+        reject(abortError(signal));
+      }
     };
     signal?.addEventListener("abort", onAbort, { once: true });
   });
@@ -156,7 +167,7 @@ export function createHttpClient(defaults: HttpClientOptions = {}) {
   const maxRetryAfterMs = defaults.maxRetryAfterMs ?? maxDelayMs;
   const fetchImpl = defaults.fetchImpl ?? fetch;
   const sleep = defaults.sleep ?? defaultSleep;
-  const random = defaults.random ?? Math.random;
+  const random = defaults.random ?? randomFraction;
 
   return {
     async request(url: string | URL, init: HttpRequestInit = {}): Promise<HttpAttemptResult> {
@@ -204,7 +215,7 @@ export function createHttpClient(defaults: HttpClientOptions = {}) {
             // Cancel/drain the discarded response body so the underlying connection returns to the pool.
             await response.body?.cancel().catch(() => undefined);
             const expDelay = Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1));
-            const delayMs = rawRetryAfter ?? Math.floor(random() * expDelay);
+            const delayMs = rawRetryAfter ?? random() * expDelay;
             await sleep(delayMs, callerSignal ?? undefined);
             continue;
           }
@@ -218,7 +229,7 @@ export function createHttpClient(defaults: HttpClientOptions = {}) {
             throw err;
           }
           const expDelay = Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1));
-          const delayMs = Math.floor(random() * expDelay);
+          const delayMs = random() * expDelay;
           await sleep(delayMs, callerSignal ?? undefined);
         }
       }

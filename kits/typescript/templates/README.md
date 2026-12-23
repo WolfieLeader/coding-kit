@@ -2,7 +2,7 @@
 
 Copy-and-adapt TypeScript scaffolding for strict TypeScript (Node 26 + `tsrs`): runtime helpers, tests, formal models, runtime verification and stack starters.
 
-Every template is self-contained and dependency-free at runtime, except the two `testing/effect-*.test.ts` files, which test an `effect` app (`effect-ui-ssr.test.ts` also needs `happy-dom`). Templates marked **CI-tested** below execute directly in this repository's `pnpm verify --full`; templates marked **Scaffold** are typechecked/linted in CI and run once copied into a target app with its runtime services or browser/mobile stack. The verifier, hooks and agent files every repository gets are in [`kits/repo/`](../../repo/README.md); the workflows are in [`kits/github-actions/templates/`](../../github-actions/README.md#workflow-templates).
+Every template is self-contained and dependency-free at runtime, except the two files in `testing/effect/`, which test an `effect` app (`ui-ssr.test.ts` also needs `happy-dom`). Templates marked **CI-tested** below execute directly in this repository's `pnpm verify --full`; templates marked **Scaffold** are typechecked/linted in CI and run once copied into a target app with its runtime services or browser/mobile stack. The verifier, hooks and agent files every repository gets are in [`kits/repo/`](../../repo/README.md); the workflows are in [`kits/github-actions/templates/`](../../github-actions/README.md#workflow-templates).
 
 ## Contents
 
@@ -19,10 +19,10 @@ Every template is self-contained and dependency-free at runtime, except the two 
 | [`formal/idempotent-queue.tla.ts`](formal/idempotent-queue.tla.ts) | CI-tested (`tla-ts`) | TypeScript-native `tla-ts` spec verifying `queues.ts` durable fenced completion under crashes and lease expiry | `specs/idempotent-queue.tla.ts` |
 | [`formal/verify-tla.ts`](formal/verify-tla.ts) | CI-tested (`verify-tla.test.ts` + live `tla-ts`) | Node 26 `tla-ts` (`*.tla.ts`/`*.tla`, fails on skipped functions) & Java TLC runner | `scripts/verify-tla.ts` |
 | [`formal/property.test.ts`](formal/property.test.ts) | CI-tested | Seeded PRNG Vitest property-test starter (round-trip, idempotency, state-machine safety) | `tests/property.test.ts` |
-| [`ts/`](ts/tsconfig.json) | CI-tested (`ts/tests/`) | 11 strict TS runtime helpers (including agent-safe CLI, retry HTTP client, `ProcessScope`, and `effect-logger.ts`) + unit tests | `src/runtime/` |
+| [`ts/`](ts/) | CI-tested (`ts/tests/`) | 11 strict TS runtime helpers (including agent-safe CLI, retry HTTP client, `ProcessScope`, and `effect-logger.ts`) + unit tests | `src/runtime/` |
 | [`testing/`](testing/vitest.config.ts) | Mixed (unit guards + CLS evaluator unit-tested; Playwright/`e2e`/`tear` scaffolds) | Vitest 5 (`shuffle: true`), W3C max-session-window CLS evaluator (`<= 0.001`), workflow/ARM64/shared-DB guards, no-network setup, authz tests, Playwright, `e2e`, `@anomaly/tear` MBT | `vitest.config.ts`, `playwright.config.ts`, `e2e.config.ts`, `tests/` |
-| [`testing/effect-body-limit.test.ts`](testing/effect-body-limit.test.ts) | CI-tested | `effect/http` body limit wired with `Layer.provideMerge` (`Layer.provide` is silently ignored): `limit + 1` bytes → `413`, `limit` bytes → `200` | `tests/body-limit.test.ts` |
-| [`testing/effect-ui-ssr.test.ts`](testing/effect-ui-ssr.test.ts) | CI-tested (`happy-dom`) | `effect/ui` page through `ssr()`, failing with `SsrError` on hydration mismatches that are silent in production | `tests/ssr.test.ts` |
+| [`testing/effect/body-limit.test.ts`](testing/effect/body-limit.test.ts) | CI-tested | `effect/http` body limit wired with `Layer.provideMerge` (`Layer.provide` is silently ignored): `limit + 1` bytes → `413`, `limit` bytes → `200` | `tests/body-limit.test.ts` |
+| [`testing/effect/ui-ssr.test.ts`](testing/effect/ui-ssr.test.ts) | CI-tested (`happy-dom`) | `effect/ui` page through `ssr()`, failing with `SsrError` on hydration mismatches that are silent in production | `tests/ssr.test.ts` |
 | [`setups/`](setups/README.md) | Typechecked (`queues.ts` & `auth.ts` CI-tested; DB/Valkey/Hono/TanStack scaffolds) | Recommended stack starters: PG 18 + Valkey 9 compose, Drizzle TLS pool, Hono + Effect bridge, TanStack Start + Query, Valkey cache, fenced queues, auth/JWT, `op://` `env.tpl` | repo root / `src/` |
 
 ## Runtime Helpers (`ts/`)
@@ -43,4 +43,4 @@ Every template is self-contained and dependency-free at runtime, except the two 
 
 ## Adopt
 
-Copy the files you want from the tables above, then update `scripts/feature-map.ts` and `ts/tsconfig.json` (removing the workspace-relative `typeRoots`/`paths` fallback once your repo installs `@types/node` and `vitest` locally).
+Copy the files you want from the tables above, then update `scripts/feature-map.ts`. They pass the kit's lint and its [`tsconfig/node.json`](../coding-kit/README.md#typescript-bases-coding-kittsconfig) as they are: `pnpm verify` holds them to both.

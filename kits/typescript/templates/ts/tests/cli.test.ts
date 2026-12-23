@@ -16,7 +16,7 @@ describe("parseCliMode", () => {
     expect(mode.dryRun).toBe(true);
     expect(mode.apply).toBe(false);
     expect(mode.interactive).toBe(false);
-    expect(mode.rest).toEqual(["sync", "--target", "staging"]);
+    expect(mode.rest).toStrictEqual(["sync", "--target", "staging"]);
 
     const ciMode = parseCliMode(["sync"], { isTTY: true, env: { CI: "true" } });
     expect(ciMode.interactive).toBe(false);
@@ -36,7 +36,7 @@ describe("parseCliMode", () => {
     expect(safeMode.apply).toBe(false);
     expect(safeMode.json).toBe(true);
     expect(safeMode.interactive).toBe(false);
-    expect(safeMode.rest).toEqual(["--apply"]);
+    expect(safeMode.rest).toStrictEqual(["--apply"]);
   });
 });
 
@@ -75,11 +75,11 @@ describe("createCliOutput", () => {
     cli.result({ ok: true, count: 12 }, "12 records");
 
     expect(err.join("")).toBe("scanning 12 records...\n");
-    expect(JSON.parse(out.join(""))).toEqual({ ok: true, count: 12 });
+    expect(JSON.parse(out.join(""))).toStrictEqual({ ok: true, count: 12 });
 
     const code = cli.error("refused without --apply", EXIT_CODE.BLOCKED, { hint: "pass --apply" });
     expect(code).toBe(EXIT_CODE.BLOCKED);
-    expect(JSON.parse(out[1] ?? "")).toEqual({
+    expect(JSON.parse(out[1] ?? "")).toStrictEqual({
       ok: false,
       exitCode: 3,
       error: "refused without --apply",
@@ -100,10 +100,11 @@ describe("recordUndoEntry", () => {
       });
       const lines = readFileSync(journal, "utf8").trim().split("\n");
       expect(lines).toHaveLength(1);
-      const parsed = JSON.parse(lines[0] ?? "") as Record<string, unknown>;
-      expect(parsed["action"]).toBe("archive-user");
-      expect(parsed["undoCommand"]).toBe("mycli restore-user usr_123 --apply");
-      expect(typeof parsed["timestamp"]).toBe("string");
+      expect(JSON.parse(lines[0] ?? "")).toMatchObject({
+        action: "archive-user",
+        undoCommand: "mycli restore-user usr_123 --apply",
+      });
+      expect(lines[0]).toMatch(/"timestamp":"\d{4}-\d{2}-\d{2}T/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

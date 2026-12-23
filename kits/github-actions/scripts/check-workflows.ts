@@ -45,6 +45,14 @@ type Occurrence = {
   readonly value: string;
 };
 
+/** One `key: value # comment` line of YAML. */
+type Entry = {
+  readonly isItem: boolean;
+  readonly key: string;
+  readonly value: string;
+  readonly comment: string;
+};
+
 type Finding = {
   readonly file: string;
   readonly line: number;
@@ -66,10 +74,7 @@ const AUDIT_PERSONAS: Readonly<Record<string, string>> = {
 };
 
 const COMMIT_SHA_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
-const USES_RE = /^(\s*)(?:-\s+)?uses:\s*["']?([^"'\s#]+)["']?(?:\s+#\s*(.+?))?\s*$/;
-const IMAGE_RE = /^\s*(?:-\s+)?image:\s*["']?([^"'\s#]+)["']?\s*(?:#.*)?$/;
-const KEY_VAL_RE = /^(\s*)([A-Za-z0-9_-]+):\s*(.*?)\s*$/;
-const MAPPING_KEY_RE = /^(\s*)(["']?)([^"'\s:#][^"':#]*?)\2:(?:\s+(.*?))?\s*$/;
+const KEY_RE = /^(["']?)([\w-]+)\1:(?:\s(.*))?$/;
 const VERSION_INPUT_RE = /^(?:version|[a-z0-9]+[-_]version)$/;
 
 const TIMEOUT_MESSAGE =
@@ -82,7 +87,7 @@ function collectFiles(root: string): string[] {
   const results: string[] = [];
   const workflowsDir = join(root, "workflows");
   if (existsSync(workflowsDir) && statSync(workflowsDir).isDirectory()) {
-    for (const entry of readdirSync(workflowsDir).sort()) {
+    for (const entry of readdirSync(workflowsDir).toSorted()) {
       const full = join(workflowsDir, entry);
       if (statSync(full).isFile() && /\.(?:yml|yaml)$/.test(entry)) {
         results.push(full);
@@ -93,7 +98,7 @@ function collectFiles(root: string): string[] {
   const actionsDir = join(root, "actions");
   if (existsSync(actionsDir) && statSync(actionsDir).isDirectory()) {
     const walk = (dir: string): void => {
-      for (const entry of readdirSync(dir).sort()) {
+      for (const entry of readdirSync(dir).toSorted()) {
         const full = join(dir, entry);
         const st = statSync(full);
         if (st.isDirectory()) {
@@ -109,15 +114,31 @@ function collectFiles(root: string): string[] {
   return results;
 }
 
-function unquote(raw: string): string {
-  const trimmed = raw.replace(/\s+#.*$/, "").trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1).trim();
+function isBlankOrComment(raw: string): boolean {
+  return /^\s*(?:#|$)/.test(raw);
+}
+
+function indentOf(raw: string): number {
+  return raw.length - raw.trimStart().length;
+}
+
+/** Splits a line such as `  - uses: owner/repo@sha # v1`; undefined when the line sets no key. */
+function readEntry(raw: string): Entry | undefined {
+  const text = raw.trim();
+  const isItem = text.startsWith("- ");
+  const match = KEY_RE.exec(isItem ? text.slice(2).trim() : text);
+  if (match === null) {
+    return undefined;
   }
-  return trimmed;
+  const rest = (match[3] ?? "").trim();
+  const end = rest.search(/(?:^|\s)#/);
+  const value = end < 0 ? rest : rest.slice(0, end).trim();
+  return {
+    isItem,
+    key: match[2] ?? "",
+    value: /^(?:"[^"]*"|'[^']*')$/.test(value) ? value.slice(1, -1).trim() : value,
+    comment: end < 0 ? "" : rest.slice(rest.indexOf("#", end) + 1).trim(),
+  };
 }
 
 function record(map: Map<string, Occurrence[]>, key: string, occ: Occurrence): void {
@@ -139,6 +160,56 @@ function imageRepo(ref: string): string {
   return withoutDigest;
 }
 
+// recordUses records what one `uses:` line pins, and reports a remote action that is not
+// pinned to a commit. It returns that action, whose inputs may pin a version too.
+function recordUses(
+  { value: ref, comment }: Entry,
+  place: { readonly file: string; readonly line: number },
+  pins: Map<string, Occurrence[]>,
+  findings: Finding[],
+): string {
+  if (ref.startsWith("./") || ref.startsWith("$/")) {
+    return "";
+  }
+  if (ref.startsWith("docker://")) {
+    recordImage(ref.slice("docker://".length), place, pins);
+    return "";
+  }
+
+  const at = ref.lastIndexOf("@");
+  if (at < 0) {
+    findings.push({ ...place, rule: "pin-parity", message: `remote uses "${ref}" has no @<sha> pin` });
+    return "";
+  }
+
+  const target = ref.slice(0, at);
+  const pin = ref.slice(at + 1);
+  const repo = target.split("/", 2).join("/");
+  if (!COMMIT_SHA_RE.test(pin)) {
+    findings.push({
+      ...place,
+      rule: "pin-parity",
+      message: `action "${target}" is pinned to "${pin}", not a full commit SHA`,
+    });
+  }
+  record(pins, `the commit of ${repo}`, { ...place, value: pin.toLowerCase() });
+  const versionTag = comment.split(/\s/, 1)[0] ?? "";
+  if (versionTag !== "") {
+    record(pins, `the version comment of ${repo}`, { ...place, value: versionTag });
+  }
+  return target;
+}
+
+function recordImage(
+  image: string,
+  place: { readonly file: string; readonly line: number },
+  pins: Map<string, Occurrence[]>,
+): void {
+  if (!/\s|\$\{\{/.test(image)) {
+    record(pins, `the image ${imageRepo(image)}`, { ...place, value: image });
+  }
+}
+
 // parsePins records each pin of a file under what it pins, such as "the commit of
 // actions/checkout", and reports each remote action that is not pinned to a commit.
 function parsePins(
@@ -147,118 +218,44 @@ function parsePins(
   pins: Map<string, Occurrence[]>,
   findings: Finding[],
 ): void {
-  let activeStepIndent = -1;
-  let activeAction = "";
+  // The action of the step being read, the step's indent, and the indent of its `with:`.
+  let action = "";
+  let stepIndent = -1;
   let withIndent = -1;
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = i + 1;
-    const raw = lines[i] ?? "";
-    const trimmed = raw.trim();
-    if (trimmed === "" || trimmed.startsWith("#")) {
+  for (const [i, raw] of lines.entries()) {
+    if (isBlankOrComment(raw)) {
       continue;
     }
-
-    const indent = raw.length - raw.trimStart().length;
-
-    // Reset step/with tracking once indentation leaves the current block.
-    if (withIndent >= 0 && indent <= withIndent) {
+    const indent = indentOf(raw);
+    if (indent <= withIndent) {
       withIndent = -1;
     }
-    if (activeStepIndent >= 0 && indent < activeStepIndent) {
-      activeStepIndent = -1;
-      activeAction = "";
-    }
-    if (activeStepIndent >= 0 && indent === activeStepIndent && trimmed.startsWith("- ")) {
-      activeStepIndent = -1;
-      activeAction = "";
+    if (indent < stepIndent || (indent === stepIndent && raw.startsWith("- ", indent))) {
+      action = "";
       withIndent = -1;
     }
 
-    const usesMatch = USES_RE.exec(raw);
-    if (usesMatch) {
-      const ref = usesMatch[2] ?? "";
-      const comment = (usesMatch[3] ?? "").trim();
-
-      if (ref.startsWith("./") || ref.startsWith("$/")) {
-        activeAction = "";
-        withIndent = -1;
-        continue;
-      }
-
-      if (ref.startsWith("docker://")) {
-        const img = ref.slice("docker://".length);
-        if (!img.includes("${{")) {
-          record(pins, `the image ${imageRepo(img)}`, { file, line, value: img });
-        }
-        activeAction = "";
-        withIndent = -1;
-        continue;
-      }
-
-      const at = ref.lastIndexOf("@");
-      if (at < 0) {
-        findings.push({ file, line, rule: "pin-parity", message: `remote uses "${ref}" has no @<sha> pin` });
-        activeAction = "";
-        continue;
-      }
-
-      const target = ref.slice(0, at);
-      const pin = ref.slice(at + 1);
-      const parts = target.split("/");
-      const repo = parts.length >= 2 ? `${parts[0]}/${parts[1]}` : target;
-
-      if (!COMMIT_SHA_RE.test(pin)) {
-        findings.push({
-          file,
-          line,
-          rule: "pin-parity",
-          message: `action "${target}" is pinned to "${pin}", not a full commit SHA`,
-        });
-      }
-
-      record(pins, `the commit of ${repo}`, { file, line, value: pin.toLowerCase() });
-
-      const versionTag = comment.split(/\s+/)[0] ?? "";
-      if (versionTag.length > 0) {
-        record(pins, `the version comment of ${repo}`, { file, line, value: versionTag });
-      }
-
-      // Track the enclosing step indent so a following `with:` block binds to this action.
-      activeStepIndent = raw.trimStart().startsWith("- ") ? indent : Math.max(0, indent - 2);
-      activeAction = target;
-      withIndent = -1;
+    const entry = readEntry(raw);
+    if (entry === undefined) {
       continue;
     }
-
-    if (activeAction !== "") {
-      const kv = KEY_VAL_RE.exec(raw);
-      if (kv) {
-        const keyIndent = (kv[1] ?? "").length;
-        const key = kv[2] ?? "";
-        const val = kv[3] ?? "";
-
-        if (key === "with" && val === "") {
-          withIndent = keyIndent;
-          continue;
-        }
-
-        if (withIndent >= 0 && keyIndent > withIndent && VERSION_INPUT_RE.test(key)) {
-          const cleanVal = unquote(val);
-          if (cleanVal.length > 0 && !cleanVal.includes("${{")) {
-            record(pins, `the ${key} of ${activeAction}`, { file, line, value: cleanVal });
-          }
-          continue;
-        }
+    const { key, value } = entry;
+    const place = { file, line: i + 1 };
+    if (key === "with" && value === "" && action !== "") {
+      withIndent = indent;
+    } else if (value === "") {
+      continue;
+    } else if (key === "uses") {
+      action = recordUses(entry, place, pins, findings);
+      stepIndent = entry.isItem ? indent : Math.max(0, indent - 2);
+      withIndent = -1;
+    } else if (withIndent >= 0 && VERSION_INPUT_RE.test(key)) {
+      if (!value.includes("${{")) {
+        record(pins, `the ${key} of ${action}`, { ...place, value });
       }
-    }
-
-    const imageMatch = IMAGE_RE.exec(raw);
-    if (imageMatch) {
-      const img = imageMatch[1] ?? "";
-      if (img.length > 0 && !img.includes("${{")) {
-        record(pins, `the image ${imageRepo(img)}`, { file, line, value: img });
-      }
+    } else if (key === "image") {
+      recordImage(value, place, pins);
     }
   }
 }
@@ -279,19 +276,17 @@ function checkTimeouts(lines: readonly string[], file: string, findings: Finding
     job = undefined;
   };
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const raw = lines[i] ?? "";
-    const trimmed = raw.trim();
-    if (trimmed === "" || trimmed.startsWith("#")) {
+  for (const [i, raw] of lines.entries()) {
+    if (isBlankOrComment(raw)) {
       continue;
     }
 
-    const indent = raw.length - raw.trimStart().length;
-    const key = MAPPING_KEY_RE.exec(raw);
+    const indent = indentOf(raw);
+    const entry = readEntry(raw);
 
     if (indent === 0) {
       finish();
-      inJobs = key?.[3] === "jobs" && (key[4] ?? "").replace(/^#.*$/, "") === "";
+      inJobs = entry?.key === "jobs" && entry.value === "";
       jobIndent = -1;
       continue;
     }
@@ -305,17 +300,16 @@ function checkTimeouts(lines: readonly string[], file: string, findings: Finding
 
     if (indent === jobIndent) {
       finish();
-      const value = (key?.[4] ?? "").replace(/^&\S+/, "").replace(/^\s*#.*$/, "").trim();
       // A job that is an alias or a flow mapping is not read here (see the header).
-      if (key && value === "") {
-        job = { name: key[3] ?? "", line: i + 1, exempt: false };
+      if (entry !== undefined && /^(?:&\S+)?$/.test(entry.value)) {
+        job = { name: entry.key, line: i + 1, exempt: false };
       }
       keyIndent = -1;
     } else if (job && indent > jobIndent) {
       if (keyIndent < 0) {
         keyIndent = indent;
       }
-      if (indent === keyIndent && (key?.[3] === "timeout-minutes" || key?.[3] === "uses")) {
+      if (indent === keyIndent && entry?.isItem === false && ["timeout-minutes", "uses"].includes(entry.key)) {
         job.exempt = true;
       }
     }
@@ -370,7 +364,7 @@ async function filterZizmor(): Promise<void> {
   try {
     parsed = await json(process.stdin);
   } catch {
-    parsed = undefined;
+    // Not JSON: the check below reports it.
   }
   if (!Array.isArray(parsed)) {
     console.error("error: --zizmor reads the JSON that zizmor --format=json prints on stdin");

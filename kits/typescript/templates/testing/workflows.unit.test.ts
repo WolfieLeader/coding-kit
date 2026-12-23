@@ -61,8 +61,8 @@ export function checkWorkflowContract(yaml: string, contract: WorkflowContract):
   const violations: WorkflowViolation[] = [];
 
   const onSection = extractTopLevelSection(yaml, "on");
-  const actualTriggers = extractIndentedKeys(onSection, 2).sort();
-  const expectedTriggers = [...contract.expectedTriggers].sort();
+  const actualTriggers = extractIndentedKeys(onSection, 2).toSorted();
+  const expectedTriggers = [...contract.expectedTriggers].toSorted();
   if (JSON.stringify(actualTriggers) !== JSON.stringify(expectedTriggers)) {
     violations.push({
       rule: "triggers",
@@ -71,8 +71,8 @@ export function checkWorkflowContract(yaml: string, contract: WorkflowContract):
   }
 
   const jobsSection = extractTopLevelSection(yaml, "jobs");
-  const actualJobs = extractIndentedKeys(jobsSection, 2).sort();
-  const expectedJobs = [...contract.expectedJobs].sort();
+  const actualJobs = extractIndentedKeys(jobsSection, 2).toSorted();
+  const expectedJobs = [...contract.expectedJobs].toSorted();
   if (JSON.stringify(actualJobs) !== JSON.stringify(expectedJobs)) {
     violations.push({
       rule: "jobs",
@@ -81,7 +81,7 @@ export function checkWorkflowContract(yaml: string, contract: WorkflowContract):
   }
 
   const allowedRunners = new Set(contract.allowedRunners);
-  for (const match of yaml.matchAll(/^\s+runs-on:\s*([^\s#]+)/gm)) {
+  for (const match of yaml.matchAll(/^[ \t]+runs-on:[ \t]*([^\s#]+)/gm)) {
     const runner = match[1]!;
     if (!allowedRunners.has(runner)) {
       violations.push({
@@ -126,7 +126,7 @@ export function checkWorkflowContract(yaml: string, contract: WorkflowContract):
     const jobBlocks = jobsSection.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m).filter((b) => /^  [a-zA-Z0-9_-]+:/.test(b));
     for (const block of jobBlocks) {
       const jobName = /^  ([a-zA-Z0-9_-]+):/.exec(block)?.[1] ?? "unknown";
-      if (!/^\s+timeout-minutes:\s*\d+/m.test(block)) {
+      if (!/^[ \t]+timeout-minutes:[ \t]*\d+/m.test(block)) {
         violations.push({
           rule: "job-timeout",
           detail: `job "${jobName}" is missing an explicit timeout-minutes budget`,
@@ -173,7 +173,7 @@ export function checkWorkflowContract(yaml: string, contract: WorkflowContract):
     }
     if (!inCacheStep) continue;
 
-    if (/^\s+key:\s*(.+)$/.test(line)) {
+    if (/^\s+key:\s*\S/.test(line)) {
       inRestoreKeys = false;
       if (!line.includes("runner.arch")) {
         violations.push({
@@ -233,7 +233,7 @@ export function checkSingleSharedDbContainer(
   }
 
   walk(root);
-  return offenders.sort();
+  return offenders.toSorted();
 }
 
 describe("CI workflow & container guards", () => {
@@ -252,7 +252,7 @@ describe("CI workflow & container guards", () => {
         requireCheckoutNoPersistCredentials: true,
         forbidWorkflowLevelPrPaths: true,
       }),
-    ).toEqual([]);
+    ).toStrictEqual([]);
   });
 
   it("verifies kits/github-actions/templates/image.yml honors ARM64 runner, triggers, draft skip, timeouts, and a separate publish job", () => {
@@ -269,33 +269,31 @@ describe("CI workflow & container guards", () => {
         requireCheckoutNoPersistCredentials: true,
         forbidWorkflowLevelPrPaths: true,
       }),
-    ).toEqual([]);
+    ).toStrictEqual([]);
   });
 
   it("rejects x86 runners, missing runner.arch in cache keys, missing draft skip, missing timeouts/persist-credentials, workflow PR paths, and extra jobs", () => {
-    const badYaml = [
-      "name: Bad",
-      "on:",
-      "  pull_request:",
-      "    paths:",
-      "      - 'src/**'",
-      "  workflow_dispatch:",
-      "concurrency:",
-      "  group: ci-${{ github.ref }}",
-      "jobs:",
-      "  verify:",
-      "    runs-on: ubuntu-latest",
-      "    steps:",
-      "      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd",
-      "      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830",
-      "        with:",
-      "          path: ~/.cache",
-      "          key: deps-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}",
-      "          restore-keys: |",
-      "            deps-${{ runner.os }}-",
-      "  stray_wrapper:",
-      "    runs-on: ubuntu-24.04-arm",
-    ].join("\n");
+    const badYaml = `name: Bad
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+  workflow_dispatch:
+concurrency:
+  group: ci-\${{ github.ref }}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache
+          key: deps-\${{ runner.os }}-\${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            deps-\${{ runner.os }}-
+  stray_wrapper:
+    runs-on: ubuntu-24.04-arm`;
 
     const violations = checkWorkflowContract(badYaml, {
       expectedTriggers: ["pull_request"],
@@ -309,7 +307,7 @@ describe("CI workflow & container guards", () => {
     });
 
     const rules = new Set(violations.map((v) => v.rule));
-    expect(rules).toEqual(
+    expect(rules).toStrictEqual(
       new Set([
         "triggers",
         "jobs",
@@ -340,7 +338,7 @@ describe("CI workflow & container guards", () => {
         'const c = await new PostgreSqlContainer("postgres:18").start();\n',
       );
 
-      expect(checkSingleSharedDbContainer(dir, new Set(["integration/migration-lock.test.ts"]))).toEqual([
+      expect(checkSingleSharedDbContainer(dir, new Set(["integration/migration-lock.test.ts"]))).toStrictEqual([
         "integration/leaky.test.ts",
       ]);
     } finally {

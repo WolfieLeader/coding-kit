@@ -9,12 +9,7 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 export function isLoopbackUrl(input: string | URL | Request): boolean {
   const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-  try {
-    const parsed = new URL(raw);
-    return LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
-  } catch {
-    return false;
-  }
+  return URL.canParse(raw) && LOOPBACK_HOSTS.has(new URL(raw).hostname.toLowerCase());
 }
 
 export function installNoNetworkGuard(options: { readonly allowHosts?: readonly string[] } = {}): () => void {
@@ -23,12 +18,7 @@ export function installNoNetworkGuard(options: { readonly allowHosts?: readonly 
 
   const guardedFetch: typeof fetch = (input, init) => {
     const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    let host = "";
-    try {
-      host = new URL(raw).hostname.toLowerCase();
-    } catch {
-      host = "";
-    }
+    const host = URL.canParse(raw) ? new URL(raw).hostname.toLowerCase() : "";
     if (!LOOPBACK_HOSTS.has(host) && !extraAllowed.has(host)) {
       return Promise.reject(
         new Error(
@@ -36,6 +26,7 @@ export function installNoNetworkGuard(options: { readonly allowHosts?: readonly 
         ),
       );
     }
+    // oxlint-disable-next-line coding-kit/require-fetch-deadline -- Passes on the options of the code under test.
     return originalFetch(input, init);
   };
 

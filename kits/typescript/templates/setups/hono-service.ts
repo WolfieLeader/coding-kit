@@ -13,6 +13,7 @@ import { errorResponse, jsonResponse } from "../ts/respond.ts";
  */
 
 export interface ServiceHealthDeps {
+  readonly logger: Logger;
   readonly checkDatabase: (signal: AbortSignal) => Promise<void>;
   readonly checkCache?: (signal: AbortSignal) => Promise<void>;
 }
@@ -59,7 +60,7 @@ export async function handleReadiness(deps: ServiceHealthDeps, timeoutMs = 2_000
     }
     return jsonResponse({ status: "ready" });
   } catch (err: unknown) {
-    void err;
+    deps.logger.warn("readiness_failed", { errorName: err instanceof Error ? err.name : "UnknownError" });
     return jsonResponse(
       { error: { code: "UNAVAILABLE", message: "Dependency readiness check failed." } },
       { status: 503, sensitive: true },

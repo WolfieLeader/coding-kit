@@ -54,9 +54,9 @@ export type ClsReport = {
 };
 
 export type PlaywrightLikePage = {
-  addInitScript(script: string): Promise<void>;
-  goto(url: string, options?: { readonly waitUntil?: "load" | "domcontentloaded" | "commit" }): Promise<unknown>;
-  evaluate<T>(script: string): Promise<T>;
+  addInitScript: (script: string) => Promise<void>;
+  goto: (url: string, options?: { readonly waitUntil?: "load" | "domcontentloaded" | "commit" }) => Promise<unknown>;
+  evaluate: (script: string) => Promise<ClsRawSnapshot | readonly LayoutShiftRecord[]>;
 };
 
 /**
@@ -150,8 +150,7 @@ export function evaluateCls(
         "CLS measurement unverified: bare empty array passed without `{ supported: true, entries: [] }` snapshot from CLS_READ_SCRIPT",
     };
   }
-  const supported = Array.isArray(input) ? true : (input as ClsRawSnapshot).supported;
-  const entries: readonly LayoutShiftRecord[] = Array.isArray(input) ? input : (input as ClsRawSnapshot).entries;
+  const { supported, entries } = "supported" in input ? input : { supported: true, entries: input };
 
   if (!supported) {
     return {
@@ -230,6 +229,6 @@ export async function measurePageCls(
   if (options.onLoaded !== undefined) {
     await options.onLoaded(page);
   }
-  const snapshot = await page.evaluate<ClsRawSnapshot | readonly LayoutShiftRecord[]>(CLS_READ_SCRIPT);
+  const snapshot = await page.evaluate(CLS_READ_SCRIPT);
   return evaluateCls(snapshot, options.budget ?? CLS_BUDGET);
 }

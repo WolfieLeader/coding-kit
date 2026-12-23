@@ -29,7 +29,7 @@ describe("createHttpClient", () => {
         if (call < 3) {
           return new Response("upstream busy", { status: 503 });
         }
-        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        return Response.json({ ok: true });
       },
     });
 
@@ -39,8 +39,8 @@ describe("createHttpClient", () => {
     expect(seenIds).toHaveLength(3);
     expect(new Set(seenIds).size).toBe(1);
     expect(seenIds[0]).toBe(result.requestId);
-    expect(seenRedirects).toEqual(["manual", "manual", "manual"]);
-    expect(delays).toEqual([50, 100]);
+    expect(seenRedirects).toStrictEqual(["manual", "manual", "manual"]);
+    expect(delays).toStrictEqual([50, 100]);
   });
 
   it("never auto-retries POST on 500 or network error, but honors explicit 429 Retry-After", async () => {
@@ -88,7 +88,7 @@ describe("createHttpClient", () => {
     });
     expect(post429Calls).toBe(2);
     expect(res429.response.status).toBe(201);
-    expect(delays).toEqual([2_000]);
+    expect(delays).toStrictEqual([2_000]);
   });
 
   it("never retries non-replayable streams and returns 429 immediately when Retry-After exceeds maxRetryAfterMs", async () => {
@@ -114,7 +114,7 @@ describe("createHttpClient", () => {
     });
     const streamRes = await streamClient.request("https://api.example.test/upload", {
       method: "POST",
-      body: Readable.from(["chunk"]) as unknown as NonNullable<RequestInit["body"]>,
+      body: new Blob(["chunk"]).stream(),
     });
     expect(streamCalls).toBe(1);
     expect(streamRes.response.status).toBe(429);
@@ -135,7 +135,7 @@ describe("createHttpClient", () => {
     const longRes = await longClient.request("https://api.example.test/items");
     expect(longCalls).toBe(1);
     expect(longRes.response.status).toBe(429);
-    expect(sleeps).toEqual([]);
+    expect(sleeps).toStrictEqual([]);
   });
 });
 
@@ -155,7 +155,7 @@ describe("parseRetryAfterMs & redactHeaders", () => {
       "x-client-request-id": "req-1",
       "content-type": "application/json",
     });
-    expect(safe).toEqual({
+    expect(safe).toStrictEqual({
       authorization: "[REDACTED]",
       "x-api-key": "[REDACTED]",
       "x-client-request-id": "req-1",

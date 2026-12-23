@@ -31,25 +31,15 @@ describe("logger", () => {
     });
 
     expect(lines).toHaveLength(1);
-    const entry = JSON.parse(lines[0]!.line) as Record<string, unknown>;
-    expect(entry["timestamp"]).toBe("2026-12-18T12:00:00.000Z");
-    expect(entry["level"]).toBe("info");
-    expect(entry["service"]).toBe("checkout");
-    expect(entry["userId"]).toBe("usr_abc");
-    expect(entry["password"]).toBe(REDACTED);
-    expect(entry["headers"]).toEqual({
-      authorization: REDACTED,
-      cookie: REDACTED,
-      "x-api-key": REDACTED,
+    expect(JSON.parse(lines[0]!.line)).toMatchObject({
+      timestamp: "2026-12-18T12:00:00.000Z",
+      level: "info",
+      service: "checkout",
+      userId: "usr_abc",
+      password: REDACTED,
+      headers: { authorization: REDACTED, cookie: REDACTED, "x-api-key": REDACTED },
+      nested: [{ clientSecret: REDACTED, refreshToken: REDACTED, apiKey: REDACTED, safe: "visible" }],
     });
-    expect(entry["nested"]).toEqual([
-      {
-        clientSecret: REDACTED,
-        refreshToken: REDACTED,
-        apiKey: REDACTED,
-        safe: "visible",
-      },
-    ]);
   });
 
   it("handles circular references, Error objects, BigInt, and child bindings safely", () => {
@@ -72,10 +62,11 @@ describe("logger", () => {
     });
 
     expect(lines).toHaveLength(1);
-    const parsed = JSON.parse(lines[0]!) as Record<string, unknown>;
-    expect(parsed["requestId"]).toBe("req_1");
-    expect(parsed["accessToken"]).toBe(REDACTED);
-    expect(parsed["cyclic"]).toEqual({ count: "99", self: "[Circular]" });
-    expect((parsed["err"] as Record<string, unknown>)["message"]).toBe("upstream timeout");
+    expect(JSON.parse(lines[0]!)).toMatchObject({
+      requestId: "req_1",
+      accessToken: REDACTED,
+      cyclic: { count: "99", self: "[Circular]" },
+      err: { message: "upstream timeout" },
+    });
   });
 });

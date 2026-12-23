@@ -13,14 +13,14 @@ describe("verify-tla", () => {
       writeFileSync(join(dir, "z.tla"), "");
       writeFileSync(join(dir, "a.tla.ts"), "");
       writeFileSync(join(dir, "ignore.ts"), "");
-      expect(findTlaSpecs(dir).map((p) => p.split("/").pop())).toEqual(["a.tla.ts", "z.tla"]);
+      expect(findTlaSpecs(dir).map((p) => p.split("/").pop())).toStrictEqual(["a.tla.ts", "z.tla"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
   it("fails tla-ts runs when any exported function is skipped despite exit code 0", () => {
-    expect(evaluateTlaTsOutput(0, "Checked 42 distinct states. No errors.")).toEqual({
+    expect(evaluateTlaTsOutput(0, "Checked 42 distinct states. No errors.")).toStrictEqual({
       ok: true,
       output: "Checked 42 distinct states. No errors.",
     });
