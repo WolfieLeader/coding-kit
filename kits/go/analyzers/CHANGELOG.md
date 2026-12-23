@@ -2,6 +2,11 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## Unreleased
+
+### Added
+- **A page for every analyzer**, in [docs/](docs): what it catches and why, code that it reports, and code that it accepts. A test runs every example, so a page can't be wrong.
+
 ## 0.3.1
 
 ### Changed

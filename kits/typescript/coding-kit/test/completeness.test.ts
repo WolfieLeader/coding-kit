@@ -266,7 +266,7 @@ describe("upstream rule completeness", () => {
     const analyzerRows = [
       ...fs
         .readFileSync(path.join(repoRoot, "kits/go/analyzers/README.md"), "utf8")
-        .matchAll(/^\| `[a-z0-9]+` \| (custom|`golang\.org\/x\/tools`) \|/gm),
+        .matchAll(/^\| \[`[a-z0-9]+`\]\(docs\/[a-z0-9]+\.md\) \| (custom|`golang\.org\/x\/tools`) \|/gm),
     ];
     const goPasses = `${String(analyzerRows.length)} \`go/analysis\` passes`;
     const goCustom = `${String(analyzerRows.filter((row) => row[1] === "custom").length)} custom Go analyzers`;
