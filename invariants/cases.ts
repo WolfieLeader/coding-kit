@@ -1,9 +1,10 @@
 /** Reads an invariant's file: the rule in plain words, and the cases that every kit must agree on. */
-export type Language = "TypeScript" | "Go";
-export const LANGUAGES: readonly Language[] = ["TypeScript", "Go"];
+export type Language = "TypeScript" | "Go" | "Blood";
+export const LANGUAGES: readonly Language[] = ["TypeScript", "Go", "Blood"];
 const FENCES: ReadonlyMap<string, Language> = new Map([
   ["ts", "TypeScript"],
   ["go", "Go"],
+  ["blood", "Blood"],
 ]);
 const KINDS = ["Bad", "Good", "Look-alike"] as const;
 
@@ -17,7 +18,8 @@ export type Case = {
   readonly expected: readonly string[];
 };
 export type Invariant = {
-  readonly rules: ReadonlyMap<Language, string>;
+  /** The rules that check it in each language: none when nothing does yet, and no entry when the file has no cases for it. */
+  readonly rules: ReadonlyMap<Language, readonly string[]>;
   readonly cases: ReadonlyMap<Language, readonly Case[]>;
 };
 
@@ -32,8 +34,8 @@ function unescapeCharacters(code: string): string {
 function checkFences(title: string, section: string): void {
   const fences = section.match(/^[ \t]*(?:```|~~~).*$/gm) ?? [];
   for (const [index, fence] of fences.entries()) {
-    const isValid = index % 2 === 0 ? /^```(?:ts|go)(?: \S+)?$/.test(fence) : fence === "```";
-    if (!isValid) throw new Error(`${title}: not the start or end of a ts or go block: ${fence}`);
+    const isValid = index % 2 === 0 ? /^```(?:ts|go|blood)(?: \S+)?$/.test(fence) : fence === "```";
+    if (!isValid) throw new Error(`${title}: not the start or end of a ts, go or blood block: ${fence}`);
   }
   if (fences.length % 2 === 1) throw new Error(`${title}: a code block has no end`);
 }
@@ -94,14 +96,25 @@ function parseCase(section: string, language: Language): Case | undefined {
   return { title, files, bad, expected: differs ? reported : bad };
 }
 
+/** The rules named for a language above the cases, such as "`G204` or `G702` (Go)" and "nothing yet (Go)". */
+function namedRules(head: string, language: Language): readonly string[] | undefined {
+  const named = new RegExp(`((?:\`[^\`]+\`(?:, | or )?)+|nothing yet) \\(${language}\\)`).exec(head)?.[1];
+  const isLeftOut = new RegExp(`^> \\*\\*No ${language} case:\\*\\* .+$`, "m").test(head);
+  if ((named === undefined) !== isLeftOut)
+    throw new Error(
+      `Above the cases, name the ${language} rule, or write "nothing yet (${language})" or a "No ${language} case" line with the reason`,
+    );
+  return named === undefined ? undefined : [...named.matchAll(/`([^`]+)`/g)].map(([, name = ""]) => name);
+}
+
 export function parseInvariant(text: string): Invariant {
   const [head = "", ...sections] = text.split(/^## /m);
-  const rules = new Map<Language, string>();
+  const rules = new Map<Language, readonly string[]>();
   const cases = new Map<Language, readonly Case[]>();
   for (const language of LANGUAGES) {
-    const rule = new RegExp(`\`([^\`]+)\` \\(${language}\\)`).exec(head)?.[1];
-    if (rule === undefined) throw new Error(`Name the ${language} rule above the cases`);
-    rules.set(language, rule);
+    const named = namedRules(head, language);
+    if (named === undefined) continue;
+    rules.set(language, named);
     const parsed = sections
       .map((section) => parseCase(section.trimEnd(), language))
       .filter((one) => one !== undefined);

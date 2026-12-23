@@ -1,0 +1,262 @@
+# A value never becomes part of a query's text
+
+A value pasted into a query can change what the query does: the name `' OR true --` deletes every user. Send the value beside the text, and pick a column's name from a fixed list.
+
+Checked by `no-raw-sql-sinks` (TypeScript), `G201` or `G202` (Go) and `sql-text` (Blood).
+
+## Bad: a value pasted into the text
+
+```ts
+import type { Client } from "pg";
+
+export async function remove(db: Client, name: string) {
+  await db.query(`DELETE FROM users WHERE name = '${name}'`); // bad
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+func remove(ctx context.Context, db *sql.DB, name string) error {
+	if _, err := db.ExecContext(ctx, "DELETE FROM users WHERE name = '"+name+"'"); err != nil { // bad
+		return fmt.Errorf("remove: %w", err)
+	}
+	return nil
+}
+```
+
+```blood
+namespace app
+
+pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec("DELETE FROM users WHERE name = '$name'", [])? // bad
+}
+```
+
+## Bad: the same, through a driver with its own functions
+
+```ts
+import type { Sql } from "postgres";
+
+export async function remove(sql: Sql, name: string) {
+  await sql.unsafe(`DELETE FROM users WHERE name = '${name}'`); // bad
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func remove(ctx context.Context, tx pgx.Tx, name string) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM users WHERE name = '"+name+"'"); err != nil { // bad
+		return fmt.Errorf("remove: %w", err)
+	}
+	return nil
+}
+```
+
+> **Go differs:** gosec knows `database/sql` and not `pgx`.
+
+> **No Blood case:** every driver is behind the one `sql` package.
+
+## Bad: the caller names the column to sort by
+
+```ts
+import { sql } from "drizzle-orm";
+
+export function sorted(order: string) {
+  return sql`SELECT id FROM users ORDER BY ${sql.raw(order)}`; // bad
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+func sorted(ctx context.Context, db *sql.DB, order string) (*sql.Rows, error) {
+	return db.QueryContext(ctx, fmt.Sprintf("SELECT id FROM users ORDER BY %s", order)) // bad
+}
+```
+
+> **Go differs:** gosec reads a query that stands alone or gets a name, and not one in a `return`.
+
+```blood
+namespace app
+
+pub fn sorted(order: str) -> sql.Query {
+    sql"SELECT id FROM users ORDER BY ${sql.unsafe_raw(order)}" // bad
+}
+```
+
+## Bad: the text goes through our own function
+
+```ts
+import type { Client } from "pg";
+
+async function run(db: Client, text: string) {
+  await db.query(text);
+}
+
+export async function remove(db: Client, name: string) {
+  await run(db, `DELETE FROM users WHERE name = '${name}'`); // bad
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+func run(ctx context.Context, db *sql.DB, text string) error {
+	if _, err := db.ExecContext(ctx, text); err != nil {
+		return fmt.Errorf("run: %w", err)
+	}
+	return nil
+}
+
+func remove(ctx context.Context, db *sql.DB, name string) error {
+	return run(ctx, db, "DELETE FROM users WHERE name = '"+name+"'") // bad
+}
+```
+
+> **Go differs:** gosec reads the text only in the call that runs the query.
+
+```blood
+namespace app
+
+fn run(text: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec(text, [])?
+}
+
+pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    run("DELETE FROM users WHERE name = '$name'")? // bad
+}
+```
+
+> **Blood differs:** `sql-text` follows a value inside one function.
+
+## Good: the value beside the text
+
+```ts
+import type { Client } from "pg";
+
+export async function remove(db: Client, name: string) {
+  await db.query("DELETE FROM users WHERE name = $1", [name]);
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+func remove(ctx context.Context, db *sql.DB, name string) error {
+	if _, err := db.ExecContext(ctx, "DELETE FROM users WHERE name = $1", name); err != nil {
+		return fmt.Errorf("remove: %w", err)
+	}
+	return nil
+}
+```
+
+```blood
+namespace app
+
+pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"DELETE FROM users WHERE name = $name".exec()?
+}
+```
+
+## Look-alike: the caller picks one of our own texts
+
+```ts
+import { sql } from "drizzle-orm";
+
+export function sorted(byName: boolean) {
+  return byName ? sql`SELECT id FROM users ORDER BY name` : sql`SELECT id FROM users ORDER BY id`;
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"database/sql"
+)
+
+func sorted(ctx context.Context, db *sql.DB, byName bool) (*sql.Rows, error) {
+	text := "SELECT id FROM users ORDER BY id"
+	if byName {
+		text = "SELECT id FROM users ORDER BY name"
+	}
+	return db.QueryContext(ctx, text)
+}
+```
+
+```blood
+namespace app
+
+pub fn sorted(by_name: bool) -> sql.Query {
+    if by_name { sql"SELECT id FROM users ORDER BY name" } else { sql"SELECT id FROM users ORDER BY id" }
+}
+```
+
+## Look-alike: a long text in two parts
+
+```ts
+import type { Client } from "pg";
+
+export async function active(db: Client) {
+  return await db.query("SELECT id FROM users " + "WHERE active");
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"database/sql"
+)
+
+const active = "WHERE active"
+
+func list(ctx context.Context, db *sql.DB) (*sql.Rows, error) {
+	return db.QueryContext(ctx, "SELECT id FROM users "+active)
+}
+```
+
+```blood
+namespace app
+
+const ACTIVE: str = "WHERE active"
+
+pub fn stop() -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec("UPDATE users SET seen = true $ACTIVE", [])?
+}
+```

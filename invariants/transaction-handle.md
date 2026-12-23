@@ -4,6 +4,8 @@ A query on the outer handle, inside the callback, runs outside the transaction: 
 
 Checked by `drizzle-no-outer-db-in-tx` (TypeScript) and `txscope` (Go).
 
+> **No Blood case:** `sql.tx` replaces the `sql.Db` service inside it, so there is no outer handle to reach.
+
 ## Bad: a write on the outer handle
 
 ```ts

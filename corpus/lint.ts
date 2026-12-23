@@ -22,14 +22,16 @@ const GO_BINARY = join(CACHE, "coding-kit");
 const CONFIG = "oxlint.corpus.config.mts";
 const MAX_OUTPUT = 512 * 1024 * 1024;
 
-/** The kit's config, with the kit's own rules only: no other plugin's rules are measured here. */
-function configFile(config: object): string {
+/** The kit's config. `isOwn` keeps the kit's own rules only: the corpus doesn't measure another plugin's rules. */
+function configFile(config: object, isOwn: boolean): string {
   const kit = pathToFileURL(join(TYPESCRIPT_KIT, "src/index.ts")).href;
   const pluginSpecifier = join(TYPESCRIPT_KIT, "src/plugin/index.ts");
-  return `import { defineCodingKitConfig } from ${JSON.stringify(kit)};
-const own = (rules) => Object.fromEntries(Object.entries(rules ?? {}).filter(([name]) => name.startsWith("coding-kit/")));
-const plugins = (entry) => (entry.jsPlugins ?? []).filter((plugin) => JSON.stringify(plugin).includes(${JSON.stringify(pluginSpecifier)}));
+  const load = `import { defineCodingKitConfig } from ${JSON.stringify(kit)};
 const config = defineCodingKitConfig({ ...${JSON.stringify(config)}, pluginSpecifier: ${JSON.stringify(pluginSpecifier)} });
+`;
+  if (!isOwn) return `${load}export default { ...config, options: {} };\n`;
+  return `${load}const own = (rules) => Object.fromEntries(Object.entries(rules ?? {}).filter(([name]) => name.startsWith("coding-kit/")));
+const plugins = (entry) => (entry.jsPlugins ?? []).filter((plugin) => JSON.stringify(plugin).includes(${JSON.stringify(pluginSpecifier)}));
 export default {
   ...config,
   options: {},
@@ -50,8 +52,8 @@ type Diagnostic = {
 };
 
 /** Fails when a rule crashes, or when Oxlint can't parse a file: no rule would have read it. */
-export async function lintTypeScript(dir: string, config: object): Promise<Found[]> {
-  writeFileSync(join(dir, CONFIG), configFile(config));
+export async function lintTypeScript(dir: string, config: object, isOwn = true): Promise<Found[]> {
+  writeFileSync(join(dir, CONFIG), configFile(config, isOwn));
   const { stdout, stderr } = await exec(
     join(TYPESCRIPT_KIT, "node_modules/.bin/oxlint"),
     ["-c", CONFIG, "--ignore-pattern", CONFIG, "--format=json", "."],
@@ -64,8 +66,8 @@ export async function lintTypeScript(dir: string, config: object): Promise<Found
     const span = labels[0]?.span;
     if (code === undefined)
       throw new Error(`${dir}/${filename}:${String(span?.line ?? 0)}: ${message}`);
-    const rule = /^coding-kit\((.+)\)$/.exec(code)?.[1];
-    return rule === undefined
+    const [, plugin, rule] = /^(.+?)\((.+)\)$/.exec(code) ?? [];
+    return rule === undefined || (isOwn && plugin !== "coding-kit")
       ? []
       : [{ rule, file: filename, line: span?.line ?? 0, column: span?.column ?? 0 }];
   });

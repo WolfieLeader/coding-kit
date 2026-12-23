@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { type Case, parseInvariant, problem } from "./cases.ts";
 
-const HEAD = "# A rule\n\nChecked by `one` (TypeScript) and `two` (Go).\n\n";
+const HEAD = "# A rule\n\nChecked by `one` (TypeScript) and `two` or `three` (Go).\n\n> **No Blood case:** why.\n\n";
 const block = (fence: string, code: string): string => `\`\`\`${fence}\n${code}\n\`\`\`\n`;
 const both = (title: string, code: string): string =>
   `## ${title}\n\n${block("ts", code)}\n${block("go", code)}\n`;
@@ -13,16 +13,31 @@ const parse = (cases: string): Case[] => [
 
 describe("an invariant's file", () => {
   it("names each kit's rule, and holds each case's files and marked lines", () => {
-    const { rules } = parseInvariant(HEAD + both("Bad: wrong", "x() // bad") + REST);
+    const { rules, cases } = parseInvariant(HEAD + both("Bad: wrong", "x() // bad") + REST);
     expect([...rules]).toEqual([
-      ["TypeScript", "one"],
-      ["Go", "two"],
+      ["TypeScript", ["one"]],
+      ["Go", ["two", "three"]],
     ]);
+    expect([...cases.keys()]).toEqual(["TypeScript", "Go"]);
     const [bad] = parse(
       `## Bad: wrong\n\n${block("ts src/a.ts", "a()\nb() // bad")}\n${block("ts", "c()")}\n${block("go", "x() // bad")}\n${REST}`,
     );
     expect([...(bad?.files.keys() ?? [])]).toEqual(["src/a.ts", "main.ts"]);
     expect(bad?.bad).toEqual(["src/a.ts:2"]);
+  });
+
+  it("may name no rule for a language, and still holds its cases", () => {
+    const head = HEAD.replace("`one` (TypeScript)", "nothing yet (TypeScript)");
+    const { rules, cases } = parseInvariant(head + both("Bad: wrong", "x() // bad") + REST);
+    expect(rules.get("TypeScript")).toEqual([]);
+    expect(cases.get("TypeScript")).toHaveLength(3);
+  });
+
+  it.each([
+    ["a language that the text above the cases forgets", HEAD.replace("> **No Blood case:** why.", ""), "name the Blood rule"],
+    ["a language with a rule that is also left out", `${HEAD}Also \`four\` (Blood).\n\n`, "name the Blood rule"],
+  ])("refuses %s", (_, head, message) => {
+    expect(() => parseInvariant(head + both("Bad: wrong", "x() // bad") + REST)).toThrow(message);
   });
 
   it("writes `<U+200B>` as the character that nobody could review", () => {

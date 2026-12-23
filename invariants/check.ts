@@ -4,30 +4,13 @@
  *
  *   node invariants/check.ts [invariant]
  */
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
-import { buildGo, type Found, lintGo, lintTypeScript } from "../corpus/lint.ts";
+import type { Found } from "../corpus/lint.ts";
 import { type Invariant, type Language, LANGUAGES, parseInvariant, problem } from "./cases.ts";
-
-/** A web service on Node, which turns on every rule these invariants name. */
-const TYPESCRIPT_CONFIG = {
-  runtime: ["node"],
-  style: "plain",
-  schema: "zod",
-  server: "hono",
-  database: "drizzle",
-};
-const ANALYZERS = join(import.meta.dirname, "../kits/go/analyzers");
+import { blood, go, typeScript } from "./kits.ts";
 
 const [only] = process.argv.slice(2);
 const invariants = new Map<string, Invariant>();
@@ -43,76 +26,74 @@ for (const file of readdirSync(import.meta.dirname).toSorted()) {
 if (invariants.size === 0) throw new Error(`No invariant named "${only ?? ""}"`);
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "invariants-")));
+/** The folder that a kit runs in, and in it the folder that holds one folder for each case. */
+const KITS: Readonly<Record<Language, { readonly dir: string; readonly cases: string; readonly run: (dir: string) => Promise<Found[]> }>> = {
+  TypeScript: { dir: join(root, "typescript"), cases: "", run: typeScript },
+  Go: { dir: join(root, "go"), cases: "src/cases", run: go },
+  Blood: { dir: join(root, "blood"), cases: "", run: blood },
+};
 
-/** The folder of one language's cases of an invariant. Each case is a folder in it, named by its number. */
-function casesDir(name: string, language: Language): string {
-  return language === "Go" ? join(root, "go", name, "src/cases") : join(root, "typescript", name);
-}
+/** The folder of a case. Blood's cases are one package, so each has a namespace, which a hyphen can't be in. */
+const caseFolder = (name: string, index: number): string => `${name.replaceAll("-", "_")}_${String(index + 1)}`;
 
-/** What each kit reports, with file paths relative to `casesDir`. */
-async function run(): Promise<Map<string, Found[]>> {
-  const found = new Map<string, Found[]>();
-  const all = await lintTypeScript(join(root, "typescript"), TYPESCRIPT_CONFIG);
-  await buildGo();
-  await Promise.all(
-    [...invariants].map(async ([name, { rules }]) => {
-      const own = all.filter(({ file }) => file.startsWith(`${name}/`));
-      found.set(
-        `${name} TypeScript`,
-        own.map((one) => ({ ...one, file: one.file.slice(name.length + 1) })),
-      );
-      // The analyzer's own tests hold stand-ins for the packages it knows, laid out as a GOPATH.
-      const stubs = join(ANALYZERS, rules.get("Go") ?? "", "testdata");
-      const env = {
-        GO111MODULE: "off",
-        GOFLAGS: "",
-        GOPATH: [join(root, "go", name), stubs].join(delimiter),
-      };
-      found.set(`${name} Go`, await lintGo(casesDir(name, "Go"), env));
-    }),
-  );
-  return found;
-}
+/** Only CI has to have Blood: it is a pre-alpha that few people have installed. */
+const hasBlood =
+  process.env["CI"] !== undefined ||
+  (process.env["PATH"] ?? "").split(delimiter).some((dir) => {
+    try {
+      return readdirSync(dir).includes("blood");
+    } catch {
+      return false;
+    }
+  });
+const languages = LANGUAGES.filter((language) => {
+  if (language === "Blood" && !hasBlood) return false;
+  return [...invariants.values()].some(({ cases }) => cases.has(language));
+});
 
 try {
   for (const [name, { cases }] of invariants) {
     for (const [language, list] of cases) {
       for (const [index, { files }] of list.entries()) {
+        const folder = caseFolder(name, index);
         for (const [file, code] of files) {
-          const path = join(casesDir(name, language), String(index + 1), file);
+          const path = join(KITS[language].dir, KITS[language].cases, folder, file);
           mkdirSync(dirname(path), { recursive: true });
-          writeFileSync(path, code);
+          writeFileSync(path, code.replace(/^namespace app$/m, `namespace flagged.${folder}`));
         }
       }
     }
   }
 
-  const found = await run();
+  const found = new Map(
+    await Promise.all(languages.map(async (language) => [language, await KITS[language].run(KITS[language].dir)] as const)),
+  );
   let failed = false;
   for (const [name, { rules, cases }] of invariants) {
-    for (const language of LANGUAGES) {
-      const list = cases.get(language) ?? [];
-      const rule = rules.get(language) ?? "";
-      const reports = found.get(`${name} ${language}`) ?? [];
+    for (const language of languages) {
+      const list = cases.get(language);
+      const named = rules.get(language);
+      if (list === undefined || named === undefined) continue;
       const known = list.filter(({ bad, expected }) => bad !== expected).length;
-      console.log(
-        `${name}: ${language} \`${rule}\`: ${String(list.length)} cases${known > 0 ? `, ${String(known)} known to differ` : ""}`,
-      );
+      const count = `${String(list.length)} cases${known > 0 ? `, ${String(known)} known to differ` : ""}`;
+      const who = named.length > 0 ? named.map((rule) => `\`${rule}\``).join(", ") : "nothing yet";
+      console.log(`${name}: ${language} ${who}: ${count}`);
       for (const [index, one] of list.entries()) {
-        const own = reports.filter(({ file }) => file.startsWith(`${String(index + 1)}/`));
-        const places = own.filter((report) => report.rule === rule);
-        const wrong = problem(
-          one,
-          new Set(
-            places.map(({ file, line }) => `${file.slice(file.indexOf("/") + 1)}:${String(line)}`),
-          ),
-        );
-        if (wrong === undefined) continue;
+        const folder = `${caseFolder(name, index)}/`;
+        const reports = (found.get(language) ?? []).filter(({ file }) => file.startsWith(folder));
+        const place = ({ file, line }: Found): string => `${file.slice(folder.length)}:${String(line)}`;
+        const refused = named.includes("blood check") ? undefined : reports.find(({ rule }) => rule === "blood check");
+        const wrong =
+          refused === undefined
+            ? named.length > 0 && problem(one, new Set(reports.filter(({ rule }) => named.includes(rule)).map(place)))
+            : `doesn't compile at ${place(refused)}`;
+        if (wrong === false || wrong === undefined) continue;
         failed = true;
         console.error(`  ✗ ${one.title}: ${wrong}`);
       }
     }
   }
+  if (!hasBlood) console.log("Blood isn't installed, so its cases did not run. CI runs them.");
   if (failed) process.exitCode = 1;
 } finally {
   rmSync(root, { recursive: true, force: true });

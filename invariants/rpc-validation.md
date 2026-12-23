@@ -4,6 +4,8 @@ The `buf.validate` rules in a `.proto` file run only when something calls protov
 
 Checked by `require-server-input-validation` (TypeScript) and `connectvalidate` (Go).
 
+> **No Blood case:** it has no RPC package. `req.json<T>()` refuses a body that is not a `T`.
+
 ## Bad: a server with no validation
 
 ```ts

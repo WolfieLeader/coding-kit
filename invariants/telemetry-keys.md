@@ -4,6 +4,8 @@ Every new value of a metric label is a new time series, so an ID there grows wit
 
 Checked by `safe-telemetry-keys` (TypeScript) and `telemetrykeys` (Go).
 
+> **No Blood case:** `metric-label` reads the labels of a metric, and nothing reads the names on a span yet.
+
 ## Bad: personal data on a span
 
 ```ts
