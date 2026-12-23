@@ -23,7 +23,6 @@ package boundedio
 import (
 	"go/ast"
 	"go/types"
-	"maps"
 	"slices"
 
 	"golang.org/x/tools/go/analysis"
@@ -76,10 +75,26 @@ func findLimits(pass *analysis.Pass, files []*ast.File) *limits {
 		}
 	}
 
+	isLimiter := func(e ast.Expr) bool {
+		id := typeutil.UsedIdent(e)
+		fn, _ := l.info.Uses[id].(*types.Func)
+
+		return typeutil.IsFunc(fn, "net/http", "MaxBytesHandler")
+	}
+
 	for _, file := range files {
+		called := map[*ast.Ident]bool{}
+
 		ast.Inspect(file, func(n ast.Node) bool {
-			if call, ok := n.(*ast.CallExpr); ok && typeutil.IsFunc(typeutil.CalleeFunc(l.info, call), "net/http", "MaxBytesHandler") {
-				l.addHandler(pass.Pkg, call.Args[0])
+			switch n := n.(type) {
+			case *ast.CallExpr:
+				if isLimiter(n.Fun) {
+					called[typeutil.UsedIdent(n.Fun)] = true
+					l.addHandler(pass.Pkg, n.Args[0])
+				}
+			case *ast.Ident:
+				// Kept under another name, it can wrap any handler.
+				l.all = l.all || isLimiter(n) && !called[n]
 			}
 
 			return true
@@ -118,7 +133,8 @@ func (l *limits) addHandler(pkg *types.Package, handler ast.Expr) {
 	}
 }
 
-// add adds fn and the functions it hands its request on to.
+// add adds fn and the functions it hands its request on to. Behind an
+// interface, or once the request is kept in a struct, that can be any.
 func (l *limits) add(fn ast.Node) {
 	if l.functions[fn] {
 		return
@@ -126,23 +142,39 @@ func (l *limits) add(fn ast.Node) {
 
 	l.functions[fn] = true
 
-	ast.Inspect(fn, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok || !slices.ContainsFunc(call.Args, func(a ast.Expr) bool {
-			return typeutil.IsNamedOrPtr(l.info.TypeOf(a), "net/http", "Request")
-		}) {
-			return true
+	isRequest := func(e ast.Expr) bool {
+		if pair, ok := e.(*ast.KeyValueExpr); ok {
+			e = pair.Value
 		}
 
-		callee := typeutil.CalleeFunc(l.info, call)
-		if decl := l.decls[callee]; decl != nil {
-			l.add(decl)
-		} else if callee == nil || callee.Name() == "ServeHTTP" {
-			l.all = true
+		return typeutil.IsNamedOrPtr(l.info.TypeOf(e), "net/http", "Request")
+	}
+
+	ast.Inspect(fn, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CompositeLit:
+			l.all = l.all || slices.ContainsFunc(n.Elts, isRequest)
+		case *ast.CallExpr:
+			if !slices.ContainsFunc(n.Args, isRequest) {
+				return true
+			}
+
+			callee := typeutil.CalleeFunc(l.info, n)
+			if decl := l.decls[callee]; decl != nil {
+				l.add(decl)
+			} else if callee == nil || callee.Name() == "ServeHTTP" || isInterfaceMethod(callee) {
+				l.all = true
+			}
 		}
 
 		return true
 	})
+}
+
+func isInterfaceMethod(fn *types.Func) bool {
+	recv := fn.Signature().Recv()
+
+	return recv != nil && types.IsInterface(recv.Type())
 }
 
 type checker struct {
@@ -156,9 +188,7 @@ type checker struct {
 	raw map[types.Object]bool
 }
 
-// check walks a function in the order it is written. A function in it runs
-// after the limit that stands above it, and may never run: what it sets counts
-// only inside it.
+// check walks a function, and the ones in it, in the order they are written.
 func (c *checker) check(fn ast.Node) {
 	ast.Inspect(fn, func(n ast.Node) bool {
 		switch n := n.(type) {
@@ -167,7 +197,8 @@ func (c *checker) check(fn ast.Node) {
 				return true
 			}
 
-			inner := checker{c.pass, c.limits, c.limited || c.limits.functions[n], maps.Clone(c.bounded), maps.Clone(c.raw)}
+			inner := *c
+			inner.limited = c.limited || c.limits.functions[n]
 			inner.check(n)
 
 			return false

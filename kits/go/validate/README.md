@@ -54,6 +54,8 @@ cfg, err := yaml.Parse[Config](v, data) // github.com/WolfieLeader/coding-kit/ki
 
 `T` is usually a struct; a slice, array or map of structs works too, and each element's tags run. `Parse[T](v, data)` runs the same checks on JSON that is not a request body, such as a queue message.
 
+**A large document that leaves many fields out is looked at twice**, first one object at a time, and is `malformed` when `validator` would write more than 32 MiB about it. In that first look a rule can't see the rest of the document: `ltecsfield=Max` in a row fails, and `sl.Top()` is the row itself. Check such a rule on the whole `T`.
+
 The field rules follow `encoding/json/v2`: a `case:ignore` field is found in any case, an `embed` struct's fields sit in the parent object, a field that shares its name with a shallower or tagged one is not required (v2 never fills it, and drops both of a tie), a `case:ignore` field does not take a key another field names exactly, a field behind a pointer to an unexported embedded struct may be missing (v2 cannot allocate it, and fails a body that sets it), an unexported embedded struct with a JSON name is a member, and an `embed` map or `jsontext.Value` stays empty, because unknown keys are refused. Give free-form data a named field, such as `Meta jsontext.Value` with the tag `json:"meta"`.
 
 ## Codes

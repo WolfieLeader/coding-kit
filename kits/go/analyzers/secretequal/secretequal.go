@@ -78,8 +78,12 @@ var hashedWords = []string{"signature", "hmac", "password", "passwd"}
 // storedWords mark a value the program holds, not one the caller sent.
 var storedWords = []string{"row", "record", "stored", "existing", "current", "saved", "persisted", "previous", "prev", "prior"}
 
-// passwordWords end the name of what a person types in, and types again.
 var passwordWords = []string{"password", "passwd"}
+
+// untypedWords mark a value that nobody types into a form.
+var untypedWords = []string{
+	"db", "expected", "hash", "hashed", "key", "apikey", "hmac", "mac", "signature", "token", "secret",
+}
 
 // againWords mark what a form asks for a second time.
 var againWords = []string{"confirm", "confirmed", "confirmation", "repeat", "repeated", "again", "retyped"}
@@ -295,8 +299,7 @@ func sameValueFields(info *types.Info, x, y ast.Expr) bool {
 }
 
 // typedTwice says whether x and y are the variables of a password and of its
-// confirmation, both from one form: password and confirmPassword, or confirm.
-// Any other name, such as dbPassword or passwordHash, is another value.
+// confirmation, both from one form, and not dbPassword or a hash.
 func typedTwice(x, y ast.Expr) bool {
 	first, okX := ast.Unparen(x).(*ast.Ident)
 	second, okY := ast.Unparen(y).(*ast.Ident)
@@ -304,20 +307,9 @@ func typedTwice(x, y ast.Expr) bool {
 		return false
 	}
 
-	password, confirm := typeutil.Words(first.Name), typeutil.Words(second.Name)
-	if containsAny(password, againWords) {
-		password, confirm = confirm, password
-	}
+	names := append(typeutil.Words(first.Name), typeutil.Words(second.Name)...)
 
-	if !containsAny(confirm, againWords) || containsAny(password, storedWords) ||
-		!containsAny(password[max(0, len(password)-1):], passwordWords) {
-		return false
-	}
-
-	password = slices.DeleteFunc(password, func(word string) bool { return word == "new" })
-	confirm = slices.DeleteFunc(confirm, func(word string) bool { return word == "new" || slices.Contains(againWords, word) })
-
-	return slices.Equal(password, confirm) || len(password) == 1 && len(confirm) == 0
+	return containsAny(names, againWords) && !containsAny(names, storedWords) && !containsAny(names, untypedWords)
 }
 
 // storedFields says whether x and y are the same field, no password, of two

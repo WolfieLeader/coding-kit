@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 )
 
@@ -174,4 +175,38 @@ func badInlineOther(a, b []byte) []byte {
 	}
 
 	return make([]byte, binary.BigEndian.Uint32(b)) // want "comes from the wire"
+}
+
+// The second length is another one: the header was read again, or moved on.
+func badInlineReused(r io.Reader, header []byte) ([]byte, []byte) {
+	if binary.BigEndian.Uint32(header) > maxFrame {
+		return nil, nil
+	}
+
+	key := make([]byte, binary.BigEndian.Uint32(header))
+	if _, err := io.ReadFull(r, header[:4]); err != nil {
+		return nil, nil
+	}
+
+	return key, make([]byte, binary.BigEndian.Uint32(header)) // want "comes from the wire"
+}
+
+func badInlineMoved(b []byte) []byte {
+	if binary.BigEndian.Uint32(b) > maxFrame {
+		return nil
+	}
+
+	b = b[4:]
+
+	return make([]byte, binary.BigEndian.Uint32(b)) // want "comes from the wire"
+}
+
+func goodInlinePrinted(b []byte) ([]byte, error) {
+	if binary.BigEndian.Uint32(b) > maxFrame {
+		return nil, fmt.Errorf("%w: %x", errTooLarge, b)
+	}
+
+	b = make([]byte, binary.BigEndian.Uint32(b))
+
+	return b, nil
 }

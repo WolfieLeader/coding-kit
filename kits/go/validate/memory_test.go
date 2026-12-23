@@ -3,6 +3,7 @@ package validate_test
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -175,6 +176,17 @@ func TestLargeDocuments(t *testing.T) {
 	if got, err := validate.Parse[[]embeds](v, []byte(orders)); err != nil || len(got) != 60_000 {
 		t.Errorf("60,000 orders in an embedded struct: %d orders, %v", len(got), err)
 	}
+	// v leaves each of the three structs alone while it is empty.
+	type shipment struct {
+		ID     int    `json:"id"`
+		Ship   Sparse `json:"ship,omitzero"   validate:"omitempty"`
+		Bill   Sparse `json:"bill,omitzero"   validate:"-"`
+		Pickup Sparse `json:"pickup,omitzero" validate:"structonly"`
+	}
+	ids := "[" + strings.TrimSuffix(strings.Repeat(`{"id":1},`, 60_000), ",") + "]"
+	if got, err := validate.Parse[[]shipment](v, []byte(ids)); err != nil || len(got) != 60_000 {
+		t.Errorf("60,000 shipments with no address: %d shipments, %v", len(got), err)
+	}
 	numbers := "[" + strings.TrimSuffix(strings.Repeat("7,", 500_000), ",") + "]"
 	if got, err := validate.Parse[[]int](v, []byte(numbers)); err != nil || len(got) != 500_000 {
 		t.Errorf("500,000 numbers: %d numbers, %v", len(got), err)
@@ -205,6 +217,31 @@ func TestLooksOnce(t *testing.T) {
 	}
 	if looks > 2*20_000 {
 		t.Errorf("20,000 objects were looked at %d times", looks)
+	}
+}
+
+// TestRuleOfTheWholeDocument lets a rule read the document from inside one row of it, which the look
+// at a single row can't give it.
+func TestRuleOfTheWholeDocument(t *testing.T) {
+	t.Parallel()
+	type row struct {
+		A *string `json:"a,omitzero"`
+		B *string `json:"b,omitzero"`
+		C *string `json:"c,omitzero"`
+	}
+	type sheet struct {
+		Kind string `json:"kind"`
+		Rows []row  `json:"rows" validate:"dive"`
+	}
+	v := validator.New(validator.WithRequiredStructEnabled())
+	v.RegisterStructValidation(func(sl validator.StructLevel) {
+		if whole, _ := reflect.TypeAssert[*sheet](sl.Top()); whole.Kind == "" {
+			sl.ReportError(whole.Kind, "kind", "Kind", "required", "")
+		}
+	}, row{})
+	rows := `{"kind":"a","rows":[` + strings.TrimSuffix(strings.Repeat("{},", 100_000), ",") + "]}"
+	if got, err := validate.Parse[sheet](v, []byte(rows)); err != nil || len(got.Rows) != 100_000 {
+		t.Errorf("100,000 rows: %d rows, %v", len(got.Rows), err)
 	}
 }
 

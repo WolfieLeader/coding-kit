@@ -114,3 +114,17 @@ type partly struct {
 func encodePartly(p partly) ([]byte, error) {
 	return json.Marshal(p)
 }
+
+// plain is wrapped without its method, so its fields are written after all.
+type wrapped struct {
+	Count int `json:"count,omitempty"` // want "omitempty does not omit zero numeric values"
+}
+
+func (w wrapped) MarshalJSON() ([]byte, error) {
+	type plain wrapped
+
+	return json.Marshal(struct {
+		plain
+		Kind string `json:"kind"`
+	}{plain(w), "x"})
+}

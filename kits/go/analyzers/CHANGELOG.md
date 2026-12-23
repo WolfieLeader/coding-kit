@@ -15,7 +15,7 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 - **`wirealloc` sees a length in the call itself** (`make([]byte, binary.BigEndian.Uint32(b))`), one with something added to it, and one that sizes a map or a channel. What a length leaves of a buffer (`len(b) - n`) passes.
 - **`httpclienttimeout` accepts `new(http.Client{Timeout: t})`.**
 - **`jsonduration` leaves generated files out**, as the others do.
-- **A name with no word in it, such as `__`, crashed `secretequal`**, and could crash `slogsafe` and `pgxrowsaffected`. `secretequal` also passes a password and its own confirmation in two variables.
+- **A name with no word in it, such as `__`, crashed `secretequal`**, and could crash `slogsafe` and `pgxrowsaffected`. `secretequal` also passes a password and its confirmation in two variables.
 - **`httperrortext` sees the text on its way out.** An error's text in a variable, in your own `writeError(w, 500, err.Error())`, or written after `w.WriteHeader(500)` passed, also through `enc := json.NewEncoder(w)`. In a `cli` it reports nothing: the client is the person who started the program, and wants to read what failed.
 - **`pgxrowsaffected` follows a transaction into a value of your own** (`q := querier{tx: tx}`), and passes an `UPDATE` that only empties columns, as it does a delete.
 - **`scannererr` leaves tests out.** A test whose scan was cut short fails on the line that it misses.

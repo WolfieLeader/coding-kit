@@ -103,33 +103,40 @@ func (f *failures) object(object reflect.Value, length int) {
 	if object.CanAddr() {
 		object = object.Addr() // no copy
 	}
-	for _, one := range fieldErrors(f.v.StructPartial(object.Interface(), empty...)) {
+	for _, one := range f.refused(object.Interface(), empty) {
 		f.size += failureSize + length + len(one.StructNamespace())
 	}
 }
 
+// refused returns what v writes about the empty fields of one object. A rule of the application that
+// reads the whole document can panic on a part of it, and says nothing here.
+func (f *failures) refused(object any, empty []string) (found validator.ValidationErrors) {
+	defer func() { _ = recover() }()
+
+	return fieldErrors(f.v.StructPartial(object, empty...))
+}
+
 // fields walks the fields of an object and returns empty with the names of those that hold nothing.
-// The fields of an embedded struct belong to the object, and v knows them by both names: base.Number.
+// The fields of a struct inside it belong to the object, as Ship.Street or, when it is embedded,
+// base.Number: v knows them by these names, and the tag of the struct says whether v looks at them.
 func (f *failures) fields(object reflect.Value, prefix string, length int, empty []string) []string {
 	for i := range object.NumField() {
 		field, value := object.Type().Field(i), object.Field(i)
-		name := prefix + field.Name
 		if field.Anonymous && reflect.Indirect(value).Kind() == reflect.Struct {
-			empty = f.fields(reflect.Indirect(value), name+".", length, empty)
-
+			value = reflect.Indirect(value)
+		} else if !field.IsExported() {
 			continue
 		}
-		if !field.IsExported() {
-			continue
-		}
-		isEmpty := value.IsZero()
-		if isEmpty {
+		name := prefix + field.Name
+		if value.IsZero() {
 			empty = append(empty, name)
 		} else {
 			f.size += length + 1 + len(name)
 		}
-		// An empty struct has fields of its own that v can refuse.
-		if !isEmpty || value.Kind() == reflect.Struct {
+		switch {
+		case value.Kind() == reflect.Struct:
+			empty = f.fields(value, name+".", length, empty)
+		case !value.IsZero():
 			free := 0
 			if f.ask && !strings.Contains(string(field.Tag), "dive") {
 				free = freePath

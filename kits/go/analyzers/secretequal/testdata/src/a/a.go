@@ -218,18 +218,18 @@ func badConfirmation(confirmationToken, given, confirm string, stored struct{ Pa
 		stored.Password == confirm // want "compare secrets in constant time"
 }
 
-func goodTypedTwiceNamed(password, confirmPassword, confirmation, adminPassword, confirmAdminPassword string) bool {
-	return password == confirmPassword && password == confirmation && adminPassword == confirmAdminPassword
+func goodTypedTwiceNamed(password, confirmPassword, confirmation, userPassword, adminPassword, adminConfirm string) bool {
+	return password == confirmPassword && password == confirmation && userPassword == confirmPassword && adminPassword == adminConfirm
 }
 
-var masterPassword string
+func goodTypedTwiceConverted(passwordBytes, confirmBytes []byte, passwordStr, passwordConfirmStr string) bool {
+	return bytes.Equal(passwordBytes, confirmBytes) && passwordStr == passwordConfirmStr
+}
 
-// Only a password's own confirmation comes from the same form.
-func badConfirmOther(confirmPassword, dbPassword, userPassword, expected string) bool {
+// What the program holds comes from no form.
+func badConfirmOther(confirmPassword, dbPassword, expected string) bool {
 	return confirmPassword == dbPassword || // want "compare secrets in constant time"
-		confirmPassword == userPassword || // want "compare secrets in constant time"
-		confirmPassword == expected || // want "compare secrets in constant time"
-		confirmPassword == masterPassword // want "compare secrets in constant time"
+		confirmPassword == expected // want "compare secrets in constant time"
 }
 
 func badConfirmNoPassword(apiKey, confirmKey, passwordHash, confirmHash, confirmPasswordHash string) bool {

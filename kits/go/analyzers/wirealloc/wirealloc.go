@@ -19,6 +19,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -268,24 +269,46 @@ func limits(info *types.Info, e *ast.BinaryExpr, uses func(ast.Expr) bool) bool 
 		!zero(info, e.X) && !zero(info, e.Y) && (uses(e.X) || uses(e.Y))
 }
 
-// compared says whether body compares the same length, decoded in place, before alloc.
+// compared says whether body compares the same length, decoded in place, before
+// alloc, and doesn't fill or move the buffer in between.
 func compared(info *types.Info, body *ast.BlockStmt, length, alloc *ast.CallExpr) bool {
 	decodes := func(e ast.Expr) bool {
 		call := wireLength(info, e)
 
 		return call != nil && types.ExprString(call) == types.ExprString(length)
 	}
+	isBuffer := func(e ast.Expr) bool { return buffer(e) == buffer(length.Args[0]) }
 	found := false
 
 	ast.Inspect(body, func(n ast.Node) bool {
-		if e, ok := n.(*ast.BinaryExpr); ok && e.Pos() < alloc.Pos() {
-			found = found || limits(info, e, decodes)
+		if n == nil || n.Pos() >= alloc.Pos() {
+			return false
 		}
 
-		return !found
+		switch n := n.(type) {
+		case *ast.BinaryExpr:
+			found = found || limits(info, n, decodes)
+		case *ast.AssignStmt:
+			found = found && (n.End() > alloc.Pos() || !slices.ContainsFunc(n.Lhs, isBuffer))
+		case *ast.CallExpr:
+			// A read into the buffer, such as io.ReadFull, brings another length.
+			fn := typeutil.CalleeFunc(info, n)
+			found = found && (fn == nil || !strings.HasPrefix(fn.Name(), "Read") || !slices.ContainsFunc(n.Args, isBuffer))
+		}
+
+		return true
 	})
 
 	return found
+}
+
+// buffer writes out the b of b[4:8].
+func buffer(e ast.Expr) string {
+	if part, ok := ast.Unparen(e).(*ast.SliceExpr); ok {
+		return buffer(part.X)
+	}
+
+	return types.ExprString(ast.Unparen(e))
 }
 
 // checked says whether obj, set at defined, is compared, passed on or set

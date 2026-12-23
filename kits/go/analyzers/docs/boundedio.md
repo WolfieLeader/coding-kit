@@ -71,6 +71,6 @@ func unpack(gz *gzip.Reader) ([]byte, error) {
 
 ## Details
 
-Unbounded reads of `http.Request.Body`, also through a variable (`body := r.Body`), and `*gzip.Reader` (decompression bombs). The fix it names: `http.MaxBytesReader` for request bodies, which fails past the limit; for gzip, read at most n+1 bytes and fail when more than n arrive, since `io.LimitReader` alone cuts the data with no error. A response body is left out: the program picked who answers. A handler behind `http.MaxBytesHandler` passes, and so does each one it hands the request on to. Around a mux, or a handler that comes in a variable, it covers every handler of the package.
+Unbounded reads of `http.Request.Body`, also through a variable (`body := r.Body`), and `*gzip.Reader` (decompression bombs). The fix it names: `http.MaxBytesReader` for request bodies, which fails past the limit; for gzip, read at most n+1 bytes and fail when more than n arrive, since `io.LimitReader` alone cuts the data with no error. A response body is left out: the program picked who answers. A handler behind `http.MaxBytesHandler` passes, and so does each one it hands the request on to. Around a mux, a handler that comes in a variable, or one that calls the next through an interface, it covers every handler of the package.
 
 **It can't see** a limit that another package sets, such as a middleware of your router. Set one in the handler too, or read the body through the kit's [`validate`](../../validate/README.md) module.

@@ -60,7 +60,7 @@ func run(pass *analysis.Pass) (any, error) {
 				_, isStruct := spec.Type.(*ast.StructType)
 				private := !spec.Name.IsExported() || pass.Pkg.Name() == "main"
 
-				return !isStruct || !private || filled[pass.TypesInfo.Defs[spec.Name]]
+				return !isStruct || !private || filled[pass.TypesInfo.TypeOf(spec.Name).Underlying()]
 			}
 
 			if st, isStruct := n.(*ast.StructType); isStruct && st.Fields != nil {
@@ -75,9 +75,10 @@ func run(pass *analysis.Pass) (any, error) {
 // filledStructs finds the types of the package's structs that its code fills
 // in, with a literal (T{A: 1}) or a field at a time (t.A = 1), or encodes as they
 // are, alone or inside another value (json.Marshal(list)). A test that does so
-// with a struct of the program says nothing about the program.
-func filledStructs(pass *analysis.Pass, insp *inspector.Inspector) map[types.Object]bool {
-	f := filler{pass, map[types.Object]bool{}, map[encoding]bool{}}
+// with a struct of the program says nothing about the program. What stands
+// behind a type is the key, and type plain event shares it with event.
+func filledStructs(pass *analysis.Pass, insp *inspector.Inspector) map[types.Type]bool {
+	f := filler{pass, map[types.Type]bool{}, map[encoding]bool{}}
 
 	insp.Preorder([]ast.Node{(*ast.CompositeLit)(nil), (*ast.AssignStmt)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node) {
 		switch n := n.(type) {
@@ -105,7 +106,7 @@ func filledStructs(pass *analysis.Pass, insp *inspector.Inspector) map[types.Obj
 
 type filler struct {
 	pass    *analysis.Pass
-	filled  map[types.Object]bool
+	filled  map[types.Type]bool
 	encoded map[encoding]bool // a type can hold itself
 }
 
@@ -118,7 +119,7 @@ type encoding struct {
 func (f filler) add(t types.Type, pos token.Pos) {
 	named, ok := t.(*types.Named)
 	if ok && (!typeutil.IsTestPos(f.pass, pos) || typeutil.IsTestPos(f.pass, named.Obj().Pos())) {
-		f.filled[named.Obj()] = true
+		f.filled[named.Origin().Underlying()] = true
 	}
 }
 
