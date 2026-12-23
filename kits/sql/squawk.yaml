@@ -93,7 +93,7 @@ rules:
   - rule: ban-alter-row-level-security
     default: off
     state: on
-    why: "Turning row level security on or off changes which rows every client can reach."
+    why: "Turning row level security on or off changes which rows every client can reach; check-migrations.sh passes turning it on for a table the same file creates, which has no client yet."
   - rule: ban-alter-sequence-values
     default: off
     state: on

@@ -265,6 +265,104 @@ func TestViewSecurityInvoker(t *testing.T) {
 			t.Errorf("security_invoker%s broke %v, want view-security-invoker", value, got)
 		}
 	}
+
+	// ALTER TABLE sets a view's options too, and a view may have any name.
+	for sql, want := range map[string][]string{
+		"ALTER TABLE v SET (security_invoker = false)":                  {"view-security-invoker"},
+		"ALTER TABLE v RESET (security_invoker)":                        {"view-security-invoker"},
+		"CREATE VIEW security_invoker AS SELECT 1":                      {"view-security-invoker"},
+		"ALTER TABLE v SET (security_invoker = true)":                   nil,
+		"ALTER TABLE t SET (fillfactor = 70)":                           nil,
+		"ALTER TABLE t ALTER COLUMN security_invoker SET DEFAULT false": nil,
+	} {
+		got := runScript(t, "", map[string]string{"001_v.sql": "-- +goose Up\nSET lock_timeout = '1s';\nSET statement_timeout = '5s';\n" + sql + ";\n"})
+		if !slices.Equal(got, want) {
+			t.Errorf("%s broke %v, want %v", sql, got, want)
+		}
+	}
+}
+
+// TestDoBlock holds that a statement inside a DO block is checked like one
+// outside it, on its own line.
+func TestDoBlock(t *testing.T) {
+	t.Parallel()
+
+	const up = "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n"
+
+	for _, tt := range []struct {
+		name, sql string
+		want      []string
+	}{
+		{
+			"behind a condition",
+			"DO $$\nBEGIN\n  IF EXISTS (SELECT FROM pg_class WHERE relname = 'orders; THEN') THEN\n    -- keep; the rest\n    DROP POLICY own ON orders;\n" +
+				"    ALTER TABLE orders DISABLE ROW LEVEL SECURITY;\n  END IF;\nEND\n$$;\n",
+			[]string{"ban-alter-row-level-security", "ban-drop-policy"},
+		},
+		{"after ELSE, in a loop, with a tag", "DO LANGUAGE plpgsql $do$ BEGIN IF true THEN NULL; ELSE LOOP TRUNCATE a CASCADE; EXIT; END LOOP; END IF; END $do$;\n", []string{"ban-truncate-cascade"}},
+		{"in a quoted body", "DO 'BEGIN DROP TABLE orders; RAISE NOTICE ''gone''; END';\n", []string{"ban-drop-table"}},
+		{"a view", "DO $$ BEGIN CREATE VIEW v AS SELECT 1; END $$;\n", []string{"view-security-invoker"}},
+		{"the second block", "DO $$ BEGIN PERFORM 1; END $$;\nDO $$ BEGIN DROP SCHEMA shop; END $$;\n", []string{"ban-drop-schema"}},
+		{"a role that may be there", "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'app') THEN CREATE ROLE app NOLOGIN; END IF; END $$;\n", nil},
+		{"a type that may be there", "DO $$ BEGIN CREATE TYPE status AS ENUM ('open', 'paid'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;\n", nil},
+		{"words that are no statement", "DO $$ BEGIN RAISE NOTICE 'x; DROP TABLE a;'; /* DROP TABLE b; */ PERFORM CASE WHEN true THEN 1 ELSE 2 END; END $$;\n", nil},
+	} {
+		if got := runScript(t, "", map[string]string{"001_do.sql": up + tt.sql}); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: broke %v, want %v", tt.name, got, tt.want)
+		}
+	}
+
+	out, _ := execScript(t, "", map[string]string{"001_do.sql": up + "DO $$\nBEGIN\n  DROP TABLE a;\n  CREATE VIEW v AS SELECT 1;\nEND $$;\n"})
+	for _, want := range []string{"migrations/001_do.sql:6:3: warning: ban-drop-table ", "migrations/001_do.sql:7: view-security-invoker: "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+
+	// A DO block still counts as a statement of a NO TRANSACTION file.
+	alone := "-- +goose NO TRANSACTION\n-- +goose Up\nSET lock_timeout = '1s';\nSET statement_timeout = '5s';\nVACUUM a;\nDO $$ BEGIN PERFORM 1; END $$;\n"
+	if got := runScript(t, "", map[string]string{"001_do.sql": alone}); !slices.Equal(got, []string{"no-transaction"}) {
+		t.Errorf("a DO block beside VACUUM broke %v, want [no-transaction]", got)
+	}
+}
+
+// TestCreatedHere holds that row level security and REVOKE pass on an object
+// the same file creates, which no client uses yet, and on no other.
+func TestCreatedHere(t *testing.T) {
+	t.Parallel()
+
+	const (
+		up    = "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n"
+		table = "CREATE TABLE shop.\"orders\" (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY);\n"
+		purge = "FUNCTION purge() RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$ DELETE FROM shop.sessions WHERE ended $$;\n"
+	)
+
+	rls, revoke := []string{"ban-alter-row-level-security"}, []string{"ban-revoke"}
+
+	for _, tt := range []struct {
+		name, sql string
+		want      []string
+	}{
+		{
+			"a table with its row level security",
+			table + "ALTER TABLE shop.orders ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;\nCREATE POLICY own ON shop.orders USING (id = 1);\nREVOKE ALL ON shop.orders FROM PUBLIC;\n",
+			nil,
+		},
+		{"a function only some may call", "CREATE " + purge + "REVOKE ALL ON FUNCTION purge() FROM PUBLIC;\nGRANT EXECUTE ON FUNCTION purge() TO app;\n", nil},
+		{"a schema", "CREATE SCHEMA shop;\nREVOKE ALL ON SCHEMA shop FROM PUBLIC;\n", nil},
+		{"another table", table + "ALTER TABLE shop.users ENABLE ROW LEVEL SECURITY;\n", rls},
+		{"turned off again", table + "ALTER TABLE shop.orders DISABLE ROW LEVEL SECURITY;\n", rls},
+		{"a table that may be there", strings.Replace(table, "TABLE", "TABLE IF NOT EXISTS", 1) + "ALTER TABLE shop.orders ENABLE ROW LEVEL SECURITY;\n", rls},
+		{"a table made after", "ALTER TABLE shop.orders ENABLE ROW LEVEL SECURITY;\n" + table, rls},
+		{"a policy with the name of a table", "CREATE POLICY orders ON orders USING (true);\nALTER TABLE orders ENABLE ROW LEVEL SECURITY;\n", rls},
+		{"one of two tables", table + "REVOKE ALL ON shop.orders, shop.users FROM PUBLIC;\n", revoke},
+		{"a function that is replaced", "CREATE OR REPLACE " + purge + "REVOKE ALL ON FUNCTION purge() FROM PUBLIC;\n", revoke},
+		{"a role", "CREATE SCHEMA shop;\nREVOKE shop FROM app;\n", revoke},
+	} {
+		if got := runScript(t, "", map[string]string{"001_new.sql": up + tt.sql}); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: broke %v, want %v", tt.name, got, tt.want)
+		}
+	}
 }
 
 var migrationChecks = []string{"squawk-ignore", "no-down", "transaction", "no-transaction", "table-rewrite", "postgres-19", "set-expression", "view-security-invoker"}

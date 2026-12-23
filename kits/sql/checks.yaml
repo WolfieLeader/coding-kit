@@ -45,4 +45,4 @@ rules:
   - rule: view-security-invoker
     state: on
     why: "PostgreSQL views default to security_invoker = false and evaluate underlying table permissions and row-level security as the view owner rather than the querying user (PostgreSQL 19 docs, CREATE VIEW)."
-    message: "add WITH (security_invoker = true) before AS so the view enforces the caller's permissions and row-level security"
+    message: "set security_invoker = true on the view, WITH (security_invoker = true) before AS in CREATE VIEW, so it enforces the caller's permissions and row-level security"
