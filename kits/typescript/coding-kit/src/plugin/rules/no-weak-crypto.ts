@@ -57,6 +57,11 @@ const GUARDED_WORDS = new Set([
   "signed",
   "token",
 ]);
+const PASSWORD_WORDS = new Set(["passphrase", "passwd", "password", "pwd"]);
+/** Calls that give back the same text in another form. */
+const SAME_TEXT = new Set(["String", "concat", "encode", "from", "normalize", "toString", "trim"]);
+/** They are slow by themselves. Bcrypt reads 72 bytes, so code hashes a longer password first. */
+const SLOW_HASH = /^(?:hash(?:Sync)?|scrypt\w*|argon2\w*|bcrypt\w*|pbkdf2\w*|derive\w*|importKey)$/i;
 /** gosec v2.30.0 G403 holds Go's RSA keys to the same floor (`rules/rsa.go:51-53`). */
 const MIN_MODULUS_BITS = 2048;
 /** RFC 8996 deprecates TLS 1.0 and 1.1; Node's default floor is `TLSv1.2` (`tls.DEFAULT_MIN_VERSION`). */
@@ -131,6 +136,46 @@ function guardsSecret(node: AstNode, context: RuleContext): boolean {
   return namesAround(node, context).some(
     (name) => namesSecret(name) || splitWords(name).some((word) => GUARDED_WORDS.has(word)),
   );
+}
+
+/** What goes into a hash: `createHash("sha256").update(a).update(b)`, also with the hash in a const. */
+function hashedValues(hash: AstNode, context: RuleContext): readonly AstNode[] {
+  const values: AstNode[] = [];
+  let at = hash;
+  while (at.parent?.type === "MemberExpression" && at.parent.parent?.callee === at.parent) {
+    const [value] = at.parent.parent.arguments ?? [];
+    if (value !== undefined && getMemberPropertyName(at.parent) === "update") values.push(value);
+    at = at.parent.parent;
+  }
+  const holder = at === hash && at.parent?.type === "VariableDeclarator" ? at.parent.id : undefined;
+  for (const { identifier, init } of (holder == null ? undefined : findVariable(holder, context))?.references ?? []) {
+    if (init !== true) values.push(...hashedValues(identifier, context));
+  }
+  return values;
+}
+
+/** `password`, `salt + user.password` and `encoder.encode(password)`, and not `passwordResetToken`. */
+function holdsPassword(value: AstNode): boolean {
+  let found = false;
+  walkAst(value, (part) => {
+    if (part.type === "CallExpression" && !SAME_TEXT.has(nameOf(part.callee) ?? "")) return false;
+    const name = part.type === "MemberExpression" ? getMemberPropertyName(part) : getIdentifierName(part);
+    found ||= PASSWORD_WORDS.has(splitWords(name ?? "").at(-1) ?? "");
+    return !found && (part.type !== "MemberExpression" || part.parent?.callee === part);
+  });
+  return found;
+}
+
+/**
+ * A password under a fast hash, unless a slow one takes the result, or the hash only makes two texts equally long for a
+ * comparison in constant time.
+ */
+function reportFastHash(node: AstNode, values: readonly AstNode[], context: RuleContext): void {
+  if (!values.some((value) => holdsPassword(value))) return;
+  const slow = closest(node.parent, (at) => at.type === "CallExpression" && SLOW_HASH.test(nameOf(at.callee) ?? ""));
+  if (slow !== undefined || /timing_?safe_?equal/i.test(context.sourceCode.getText(enclosingFunction(node) ?? node)))
+    return;
+  context.report({ node, messageId: "fastHash" });
 }
 
 function reportOldTls(node: AstNode, value: AstNode | null | undefined, context: RuleContext): void {
@@ -240,11 +285,13 @@ export const noWeakCrypto: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow broken cryptographic primitives: MD5/SHA-1 hashes, ECB/DES/RC4 ciphers, deprecated `createCipher`, static literal/zero IVs, RSA and DSA keys under 2048 bits, and TLS 1.0/1.1.",
+        "Disallow broken cryptographic primitives: MD5/SHA-1 hashes, a fast hash of a password, ECB/DES/RC4 ciphers, deprecated `createCipher`, static literal/zero IVs, RSA and DSA keys under 2048 bits, and TLS 1.0/1.1.",
     },
     messages: {
       weakHash:
         "`{{algorithm}}` is broken: someone can make other input with the same hash, or guess what went in. Use `sha256` or `sha512` for signatures and tokens, and `crypto.argon2` / `scrypt` (`Bun.password` on Bun) for passwords.",
+      fastHash:
+        "This hash is made to be fast: with a leaked table, one graphics card tries billions of passwords a second. Use a slow one for passwords: `crypto.argon2` or `scrypt` (`Bun.password` on Bun).",
       weakCipher:
         "Cipher `{{algorithm}}` is insecure (ECB leaks patterns; DES/RC4 are broken). Use authenticated encryption such as `aes-256-gcm` or `chacha20-poly1305`.",
       deprecatedCreateCipher:
@@ -343,7 +390,9 @@ function inspectBunHasher(
   if (bunClass === undefined) return;
   const algorithm =
     bunClass === "CryptoHasher" ? resolveStaticStringValues(args[0], context).find((a) => isWeakHashName(a)) : bunClass;
-  if (algorithm !== undefined && guardsSecret(node, context)) {
+  if (algorithm === undefined) {
+    reportFastHash(node, [...args.slice(1, 2), ...hashedValues(node, context)], context);
+  } else if (guardsSecret(node, context)) {
     context.report({ node, messageId: "weakHash", data: { algorithm } });
   }
 }
@@ -351,7 +400,9 @@ function inspectBunHasher(
 function inspectNodeCryptoCall(node: AstNode, cryptoFn: string, args: readonly AstNode[], context: RuleContext): void {
   if (cryptoFn === "createHash" || cryptoFn === "createHmac" || cryptoFn === "hash") {
     const weak = resolveStaticStringValues(args[0], context).find((a) => isWeakHashName(a));
-    if (weak !== undefined && (cryptoFn === "createHmac" || guardsSecret(node, context))) {
+    if (weak === undefined) {
+      reportFastHash(node, cryptoFn === "hash" ? args.slice(1, 2) : hashedValues(node, context), context);
+    } else if (cryptoFn === "createHmac" || guardsSecret(node, context)) {
       context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
     }
     return;
@@ -398,7 +449,9 @@ function inspectSubtleCryptoCall(
 ): void {
   if (method === "digest") {
     const weak = getSubtleAlgorithmNames(args[0], context).find((a) => isWeakHashName(a));
-    if (weak !== undefined && guardsSecret(node, context)) {
+    if (weak === undefined) {
+      reportFastHash(node, args.slice(1, 2), context);
+    } else if (guardsSecret(node, context)) {
       context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
     }
   } else if (method === "generateKey") {

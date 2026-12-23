@@ -1,0 +1,41 @@
+# no-stale-write
+
+Let the database count. Don't write a number that you read before.
+
+**Severity:** 🟠 High · **Stack:** Drizzle, Services · **Runs:** Prod only
+
+## Why
+
+Two requests at once read a balance of 100, take 80 each, and both write 20. One of the two is lost: the customer spent 160 of 100.
+
+## ❌ Bad
+
+```ts
+const [row] = await db.select().from(accounts).where(eq(accounts.id, id));
+await db
+  .update(accounts)
+  .set({ balance: row.balance - amount })
+  .where(eq(accounts.id, id));
+```
+
+```ts
+const post = await prisma.post.findUnique({ where: { id } });
+await prisma.post.update({ where: { id }, data: { views: post.views + 1 } });
+```
+
+## ✅ Good
+
+```ts
+await db
+  .update(accounts)
+  .set({ balance: sql`${accounts.balance} - ${amount}` })
+  .where(and(eq(accounts.id, id), gte(accounts.balance, amount)));
+```
+
+```ts
+await prisma.post.update({ where: { id }, data: { views: { increment: 1 } } });
+```
+
+## Details
+
+Reports `.update(table).set({ key: row.key + n })` of Drizzle and `update({ data: { key: row.key + n } })` of Prisma. A write that names the old value in its `where` passes, and so does one in a function that locks the row (`.for("update")`, `FOR UPDATE`) or asks for a stricter transaction (`isolationLevel`). A plain `db.transaction` alone does not help: Postgres lets both read the old value. A column whose name starts with `version`, `revision` or `lock` passes, because such code compares it before it writes.

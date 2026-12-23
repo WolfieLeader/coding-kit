@@ -1,0 +1,10 @@
+real	documenso/documenso/apps/remix/app/components/embed/embed-direct-template-client-page.tsx:241:9	any site that frames the page gets the signer's token
+real	documenso/documenso/apps/remix/app/components/embed/embed-document-signing-page-v1.tsx:180:9	any site that frames the page gets the signer's token
+real	documenso/documenso/apps/remix/app/components/embed/embed-document-signing-page-v1.tsx:226:7	any site that frames the page gets the signer's token
+real	documenso/documenso/apps/remix/app/components/embed/embed-document-signing-page-v1.tsx:308:7	any site that frames the page gets the signer's token
+real	documenso/documenso/apps/remix/app/components/embed/embed-document-signing-page-v1.tsx:324:7	any site that frames the page gets the signer's token
+false	documenso/documenso/apps/remix/app/routes/embed+/playground.tsx:183:5	the playground only prints the message as text
+real	documenso/documenso/apps/remix/app/routes/embed+/v1+/multisign+/_index.tsx:156:7	any site that frames the page gets the signer's token
+real	documenso/documenso/apps/remix/app/routes/embed+/v1+/multisign+/_index.tsx:173:7	any site that frames the page gets the signer's token
+real	documenso/documenso/apps/remix/app/routes/embed+/v1+/multisign+/_index.tsx:217:7	any site that frames the page gets the signer's token
+real	midday-ai/midday/apps/dashboard/src/hooks/use-app-oauth.ts:83:5	any window can say that the sign-in finished or failed

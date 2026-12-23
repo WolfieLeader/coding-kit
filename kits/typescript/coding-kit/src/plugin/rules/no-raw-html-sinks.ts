@@ -25,7 +25,10 @@ const DOCUMENT_WRITES = new Set(["write", "writeln"]);
 const DOCUMENT_PROPERTIES = new Set(["document", "contentDocument"]);
 
 function isStatic(node: AstNode | null | undefined, context: RuleContext): boolean {
-  return resolveAllStaticStringValues(node, context) !== undefined;
+  const target = resolveConstExpr(node, context);
+  // `<p>${isOpen ? "<b></b>" : ""}</p>`: every part of it is written in the code.
+  if (target?.type === "TemplateLiteral") return target.expressions?.every((part) => isStatic(part, context)) === true;
+  return resolveAllStaticStringValues(target, context) !== undefined;
 }
 
 /** `document`, `window.document`, `frame.contentWindow.document` or `frame.contentDocument`. */

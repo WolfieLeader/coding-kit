@@ -267,6 +267,32 @@ run(
   ],
 );
 
+const order = 'const sort = c.req.query("sort") ?? "id";';
+
+run(
+  "no-raw-sql-sinks",
+  "dynamicRawSql",
+  [
+    // Without both ends, or with `m`, a part of the text is enough.
+    `${order} if (!/^[a-z_]+/.test(sort)) return; db.select().from(t).orderBy(sql.raw(sort));`,
+    `${order} if (!/[a-z_]+$/.test(sort)) return; db.select().from(t).orderBy(sql.raw(sort));`,
+    `${order} if (!/^[a-z_]+$/m.test(sort)) return; db.select().from(t).orderBy(sql.raw(sort));`,
+    // `id--` turns the rest of the line into a comment, and `(` calls a function.
+    `${order} if (!/^[a-z-]+$/.test(sort)) return; db.select().from(t).orderBy(sql.raw(sort));`,
+    `${order} if (!/^[a-z ()]+$/.test(sort)) return; db.select().from(t).orderBy(sql.raw(sort));`,
+    `${order} if (!/^[A-z]+$/.test(sort)) return; db.select().from(t).orderBy(sql.raw(sort));`,
+    `${order} if (!/^id|name$/.test(sort)) return; db.select().from(t).orderBy(sql.raw(sort));`,
+    `${order} if (/^[a-z_]+$/.test(sort)) return; db.select().from(t).orderBy(sql.raw(sort));`,
+    `${order} if (!/^[a-z_]+$/.test(other)) return; db.select().from(t).orderBy(sql.raw(sort));`,
+  ],
+  [
+    `${order} if (!/^[a-z_]+$/.test(sort)) return; db.select().from(t).orderBy(sql.raw(sort));`,
+    `${order} if (!/^[a-z][a-z0-9_]{0,62}$/i.test(sort)) return; db.select().from(t).orderBy(sql.raw(sort));`,
+    `const NAME = /^\\w+$/; ${order} if (!NAME.test(sort)) return; db.select().from(t).orderBy(sql.raw(sort));`,
+    `${order} db.select().from(t).orderBy(sql.raw(/^\\w+$/.test(sort) ? sort : "id"));`,
+  ],
+);
+
 const leaked = "await fetch(`https://api.pwnedpasswords.com/range/${hash.slice(0, 5)}`);";
 
 run(

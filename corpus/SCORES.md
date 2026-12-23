@@ -45,6 +45,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-blocking-kdf` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `shutdown-handles-sigterm` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `websocket-server-security` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
+| `require-origin-check` | ✅ quiet | 0.1 | 10 | 10 | 90% |  |
 | `no-module-state` | ✅ quiet | 0.1 | 5 | 5 | 80% | 1 |
 | `react-no-leaked-render` | ✅ quiet | 0.1 | 5 | 5 | 80% |  |
 | `no-identical-branches` | ✅ trusted | 0.1 | 22 | 22 | 95% |  |
@@ -59,6 +60,8 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-static-element-id` | ✅ quiet | 0.0 | 3 | 3 | 100% | 2 |
 | `prefer-zod-validate` | ✅ quiet | 0.0 | 2 | 2 | 100% | 29 |
 | `no-cwd-relative-read` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
+| `no-public-cache-with-cookie` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
+| `require-token-checks` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `slow-test-reason` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `astro-security` | ➖ no report |  | 0 | 0 |  |  |
 | `create-route-property-order` | ➖ no report |  | 0 | 0 |  |  |
@@ -74,16 +77,24 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-arbitrary-values` | ➖ no report |  | 0 | 0 |  |  |
 | `no-boolean-sort-comparator` | ➖ no report |  | 0 | 0 |  |  |
 | `no-case-mismatched-compare` | ➖ no report |  | 0 | 0 |  |  |
+| `no-code-from-input` | ➖ no report |  | 0 | 0 |  |  |
 | `no-confusable-identifiers` | ➖ no report |  | 0 | 0 |  |  |
+| `no-dropped-check` | ➖ no report |  | 0 | 0 |  |  |
+| `no-host-header-link` | ➖ no report |  | 0 | 0 |  |  |
 | `no-inline-styles` | ➖ no report |  | 0 | 0 |  |  |
 | `no-leaky-test-globals` | ➖ no report |  | 0 | 0 |  |  |
 | `no-local-date-string` | ➖ no report |  | 0 | 0 |  | 1 |
 | `no-mocked-api-in-journeys` | ➖ no report |  | 0 | 0 |  |  |
+| `no-plain-http` | ➖ no report |  | 0 | 0 |  |  |
+| `no-proto-merge` | ➖ no report |  | 0 | 0 |  |  |
 | `no-public-env-secret` | ➖ no report |  | 0 | 0 |  |  |
 | `no-raw-colors` | ➖ no report |  | 0 | 0 |  |  |
+| `no-raw-html-answer` | ➖ no report |  | 0 | 0 |  |  |
 | `no-redacted-value` | ➖ no report |  | 0 | 0 |  |  |
+| `no-stale-write` | ➖ no report |  | 0 | 0 |  |  |
 | `no-style-assertions` | ➖ no report |  | 0 | 0 |  |  |
 | `no-tanstack-query-void-query-fn` | ➖ no report |  | 0 | 0 |  |  |
+| `no-token-in-web-storage` | ➖ no report |  | 0 | 0 |  |  |
 | `no-type-predicates` | ➖ no report |  | 0 | 0 |  | 1 |
 | `no-unconditional-self-recursion` | ➖ no report |  | 0 | 0 |  |  |
 | `no-zoom-lock` | ➖ no report |  | 0 | 0 |  |  |

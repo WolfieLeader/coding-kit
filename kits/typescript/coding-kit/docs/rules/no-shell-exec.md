@@ -30,7 +30,21 @@ import { $ } from "bun";
 await $`ls ${{ raw: folder }}`;
 ```
 
+Without a shell, a value can still be an option: `--upload-pack=<command>` makes `git fetch` run a command.
+
+```ts
+import { execFileSync } from "node:child_process";
+
+execFileSync("git", ["fetch", "origin", c.req.query("branch")]);
+```
+
 ## ✅ Good
+
+```ts
+import { execFileSync } from "node:child_process";
+
+execFileSync("git", ["fetch", "origin", "--", c.req.query("branch")]);
+```
 
 ```ts
 import { execFileSync } from "node:child_process";
@@ -48,4 +62,4 @@ spawn("sh", ["-c", 'echo "$1"', "_", userInput]);
 
 ## Details
 
-Refuse `child_process.exec`/`execSync`, `shell: true`, and `sh -c` with a dynamic script, including `Bun.spawn` and Bun Shell (`$`) with `{ raw: dynamic }`; use `execFile`/`spawn` with argv arrays. A script that is wholly written in the code passes, and in a test file one that no text from outside reaches. A number may stand in it. Text that was escaped for SQL or for a regex, or that passed a check such as `isRelativePath`, may not: `;` gets through both.
+Refuse `child_process.exec`/`execSync`, `shell: true`, and `sh -c` with a dynamic script, including `Bun.spawn` and Bun Shell (`$`) with `{ raw: dynamic }`; use `execFile`/`spawn` with argv arrays. In such an array, a value of the request is reported when it fills an argument whole, with no `"--"` before it: put one there, write a start in front (`refs/heads/${branch}`), or check it against a list or a pattern such as `/^\w+$/`. A script that is wholly written in the code passes, and in a test file one that no text from outside reaches. A number may stand in it. Text that was escaped for SQL or for a regex, or that passed a check such as `isRelativePath`, may not: `;` gets through both.

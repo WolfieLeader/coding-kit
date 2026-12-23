@@ -131,6 +131,20 @@ function isDynamicShellCommand(
   return false;
 }
 
+/** The argument that a request fills whole, where a program looks for its options: `["fetch", "origin", branch]`. */
+function inputAsOption(argv: readonly (AstNode | null)[], context: RuleContext): AstNode | undefined {
+  for (const [index, item] of argv.entries()) {
+    const before = resolveStaticString(argv[index - 1], context);
+    if (resolveStaticString(item, context) === "--") return undefined;
+    const text = resolveConstExpr(item, context);
+    const hasHead = text?.type === "TemplateLiteral" && text.quasis?.[0]?.value.raw !== "";
+    // `-m <text>` takes the next argument as its value.
+    if (item === null || item.type === "SpreadElement" || hasHead || before?.startsWith("-") === true) continue;
+    if (originOf(item, context) === "request") return item;
+  }
+  return undefined;
+}
+
 /** The argv of `Bun.spawn(argv, options)` or `Bun.spawn({ cmd: argv })`. */
 function bunSpawnArgv(arg: AstNode | undefined, context: RuleContext): readonly (AstNode | null)[] | undefined {
   let target = resolveConstExpr(arg, context);
@@ -190,6 +204,8 @@ export const noShellExec: RuleModule = {
         "Avoid `{{method}}()` with a value in the command: a shell reads it, so the value can run commands. Use `execFile`/`execFileSync` or `spawn` with an argv array.",
       noShellOption:
         "Avoid enabling `shell` in `{{method}}()`. Pass the executable and argv array directly without a subshell.",
+      inputAsOption:
+        'The request fills this argument whole, so it can be an option: `--upload-pack=<command>` makes `git fetch` run a command. Put `"--"` before it, or check it against a list or a pattern first.',
       noDynamicShell:
         "Avoid spawning a shell (`sh -c` / `cmd /c`) with a dynamic command string in `{{method}}()`. Invoke the target binary directly with an argv array or pass dynamic values as positional args.",
       noRawShell:
@@ -247,7 +263,10 @@ export const noShellExec: RuleModule = {
           const argv = bunSpawnArgv(node.arguments?.[0], context);
           if (argv !== undefined && isDynamicShellCommand(argv[0], argv.slice(1), context)) {
             context.report({ node, messageId: "noDynamicShell", data: { method: `Bun.${bunMethod}` } });
+            return;
           }
+          const option = argv === undefined ? undefined : inputAsOption(argv.slice(1), context);
+          if (option !== undefined) context.report({ node: option, messageId: "inputAsOption" });
           return;
         }
         const resolved = cpTracker.resolveCall(node, context);
@@ -269,6 +288,10 @@ export const noShellExec: RuleModule = {
           context.report({ node, messageId: "noDynamicShell", data: { method: fnName } });
           return;
         }
+
+        const argv = resolveConstExpr(args[1], context);
+        const option = argv?.type === "ArrayExpression" ? inputAsOption(argv.elements ?? [], context) : undefined;
+        if (option !== undefined) context.report({ node: option, messageId: "inputAsOption" });
 
         // `execFile(file, opts, cb)` or `spawn(cmd, args, opts)` can place options at index 1 or 2.
         const candidates = [args[optIndex], args[optIndex - 1]];

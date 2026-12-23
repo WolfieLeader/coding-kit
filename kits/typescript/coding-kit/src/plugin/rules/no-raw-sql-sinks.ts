@@ -1,6 +1,7 @@
 import {
   asNodeList,
   closest,
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -184,6 +185,20 @@ function originMark(node: AstNode, context: RuleContext): string {
   return origin === "fixed" ? " fixed " : origin === "unknown" ? OPEN : ANY_TEXT;
 }
 
+/** What `text += part` and `text = text + part` put into a variable before this use of it. */
+function writesBefore(use: AstNode, context: RuleContext): readonly AstNode[] {
+  const { defs, references = [] } = findVariable(use, context) ?? {};
+  const start = defs?.[0]?.node?.init;
+  if (start == null) return [];
+  const writes = references.flatMap(({ identifier }) => {
+    const { parent } = identifier;
+    const isBefore = identifier.range[0] < use.range[0];
+    const isWrite = parent?.type === "AssignmentExpression" && parent.left === identifier;
+    return isBefore && isWrite && isAstNode(parent.right) ? [parent.right] : [];
+  });
+  return writes.length === 0 ? [] : [start, ...writes];
+}
+
 /** The text a string expression builds, with a mark for each part that the code doesn't fix. */
 function builtText(node: AstNode | null | undefined, context: RuleContext, depth = 0): string {
   // `if (!COLUMNS.has(sort)) return` checked the variable, not the expression it came from.
@@ -195,6 +210,8 @@ function builtText(node: AstNode | null | undefined, context: RuleContext, depth
   const part = (inner: AstNode | null | undefined): string => builtText(inner, context, depth + 1);
 
   if (depth <= 6) {
+    const writes = target.type === "Identifier" ? writesBefore(target, context) : [];
+    if (writes.length > 0) return writes.map(part).join(" ");
     if (target.type === "TemplateLiteral") {
       const expressions = target.expressions ?? [];
       return (target.quasis ?? [])

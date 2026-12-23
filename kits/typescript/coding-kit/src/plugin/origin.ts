@@ -34,7 +34,10 @@ const RANK: Readonly<Record<Origin, number>> = { fixed: 0, unknown: 1, text: 2, 
 
 export const REQUEST_NAMES = new Set(["req", "request"]);
 const REQUEST_PARTS = new Set([
+  "arrayBuffer",
+  "blob",
   "body",
+  "bytes",
   "cookies",
   "formData",
   "get",
@@ -160,6 +163,7 @@ const OBJECT_COPIES = new Set(["assign", "freeze"]);
 /** Not `escapeHtml` or `sanitizeInput`: what one syntax calls safe, another still reads. */
 const ESCAPES = /(?:escape|quote)(?!_?(?:html|url))/i;
 /** `escapeId`, `quote_literal` and `mysql_real_escape_string`: every word of the name is about SQL. */
+const HTML_ESCAPES = /(?:clean|encode|escape|purify|sanitize)(?!_?(?:glob|like|reg_?exp?|shell|sql))/i;
 const SQL_ESCAPE_WORDS = new Set(
   [
     ["escape", "escaped", "quote", "quoted", "quotes", "apostrophe", "single", "real", "as", "for"],
@@ -340,13 +344,27 @@ function wholePattern(name: AstNode): AstNode {
 /** `[^\w-]`, which leaves no quote and no space. */
 const KEEPS_WORDS = /^\[\^-?(?:(?:\\[dw]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)+-?)?\]\+?$/;
 
+/** `^[a-z][a-z0-9_]*$`: letters, digits and `_` from start to end. A `-` could begin an option, or a comment in SQL. */
+const ONLY_WORDS =
+  /^\^(?:(?:\[(?:\\[dw]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)+\]|\\[dw]|\w)(?:[+*?]|\{\d+(?:,\d*)?\})?)+\$$/;
+
+/** `NAME.test(sort)`, where the pattern lets only words through. */
+function isWordTest(callee: AstNode | undefined, context: RuleContext): boolean {
+  const pattern =
+    getMemberPropertyName(callee) === "test" ? resolveConstExpr(callee?.object, context)?.value : undefined;
+  return pattern instanceof RegExp && !pattern.multiline && ONLY_WORDS.test(pattern.source);
+}
+
 /** `.replace(/[^\w]/g, "")`, `.replaceAll("'", "''")` and, but not for SQL, `.replace(/[.*+?^${}()|[\]\\]/g, …)`. */
 function isEscapingReplace(call: AstNode, trust: Trust): boolean {
   const [pattern, replacement] = (call.arguments ?? []).map((argument) => unwrapExpression(argument)?.value);
+  const isForAll = getMemberPropertyName(unwrapExpression(call.callee)) === "replaceAll";
+  if (trust === "html") {
+    return pattern instanceof RegExp ? pattern.global && pattern.source.includes("<") : isForAll && pattern === "<";
+  }
   const quote = replacement === "''" || replacement === '""' ? replacement.charAt(0) : undefined;
   // `.replace("'", "''")` stops at the first quote.
-  if (quote !== undefined && pattern === quote)
-    return getMemberPropertyName(unwrapExpression(call.callee)) === "replaceAll";
+  if (quote !== undefined && pattern === quote) return isForAll;
   if (!(pattern instanceof RegExp) || !pattern.global) return false;
   const { source } = pattern;
   if (quote !== undefined) return source.includes(quote);
@@ -437,6 +455,7 @@ function allows(test: AstNode | null | undefined, text: string, context: RuleCon
       const method = getMemberPropertyName(callee);
       const checked = (node.arguments ?? []).flatMap(askedValues);
       if (!checked.some((value) => context.sourceCode.getText(value) === text)) return false;
+      if (isWordTest(callee, context)) return true;
       const list = method !== undefined && ALLOWING_METHODS.has(method) ? callee?.object : undefined;
       if (list == null) return ALLOWS.test(method ?? getIdentifierName(callee) ?? "");
       // A list that the caller sends allows what the caller likes.
@@ -681,7 +700,7 @@ interface Frame {
  * What makes a value `fixed` besides being written in the code: an escape for `any` syntax, or one that holds for `sql`,
  * and a check by its name. With `written`, only a number does.
  */
-type Trust = "any" | "sql" | "written";
+type Trust = "any" | "html" | "sql" | "written";
 
 /** Says where a value comes from. A value made of several parts is as bad as its worst one. */
 export function originOf(node: AstNode | null | undefined, context: RuleContext, trust: Trust = "any"): Origin {
@@ -695,7 +714,8 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
   /** Functions that parse, and are being read. */
   const asked = new Set<AstNode>();
 
-  const isEscape = (name: string) => !isWritten && (trust === "sql" ? escapesSql(name) : ESCAPES.test(name));
+  const isEscape = (name: string) =>
+    !isWritten && (trust === "sql" ? escapesSql(name) : (trust === "html" ? HTML_ESCAPES : ESCAPES).test(name));
 
   const within = (next: Frame, read: () => Origin): Origin => {
     const before = frame;
@@ -1175,6 +1195,8 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     const name = getMemberPropertyName(target) ?? "";
     // The `size` of a set, and not the one in `?size=20`.
     const isCount = name === "size" && resolveConstExpr(target.object, context)?.type === "NewExpression";
+    // `new URL(url).pathname` holds `%22` and `%3C`, and not `"` and `<`.
+    if (trust === "html" && name === "pathname") return "fixed";
     if (PLAIN_MEMBERS.has(name) || isCount || (name === "origin" && isOwnAddress(target.object))) return "fixed";
     return typed(target, () => of(target.object, [name, ...path]));
   };

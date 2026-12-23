@@ -1,0 +1,51 @@
+# no-dropped-check
+
+Use the answer of every check, and return every answer that you make.
+
+**Severity:** 🟠 High · **Stack:** Security, Hono, Next.js · **Runs:** Prod only
+
+## Why
+
+`timingSafeEqual` and `bcrypt.compare` say yes or no. They never stop the code. When nobody reads the answer, a wrong password signs in.
+
+## ❌ Bad
+
+```ts
+import bcrypt from "bcrypt";
+
+await bcrypt.compare(password, user.hash);
+startSession(user);
+```
+
+In Hono an answer that is made and not returned is not sent. The code after it runs.
+
+```ts
+import { createMiddleware } from "hono/factory";
+
+export const adminOnly = createMiddleware(async (c, next) => {
+  if (!isAdmin(c)) c.json({ error: "forbidden" }, 403);
+  await next();
+});
+```
+
+## ✅ Good
+
+```ts
+import bcrypt from "bcrypt";
+
+if (!(await bcrypt.compare(password, user.hash))) throw new Unauthorized();
+startSession(user);
+```
+
+```ts
+import { createMiddleware } from "hono/factory";
+
+export const adminOnly = createMiddleware(async (c, next) => {
+  if (!isAdmin(c)) return c.json({ error: "forbidden" }, 403);
+  await next();
+});
+```
+
+## Details
+
+Reports a statement that is only a call of `timingSafeEqual`, `crypto.verify`, `createVerify(…).verify`, `crypto.subtle.verify`, `compare` and `verify` of bcrypt and argon2, `Bun.password.verify`, or `safeParse`. A check that throws, such as `jwtVerify` or `schema.parse`, may stand alone, and so may one with a callback. A comparison with a made-up hash passes (`bcrypt.compare(password, DUMMY_HASH)`): it makes sign-in take as long for a user who isn't there. Reports an answer too that nobody returns: `c.json(…)` and its likes in a file that uses Hono, `Response.json(…)`, `NextResponse.redirect(…)` and `new Response(…)`.

@@ -1509,6 +1509,8 @@ tester.run("no-plain-secret-compare (a page asks itself)", getRule("no-plain-sec
 
 tester.run("no-raw-html-sinks (where nothing runs)", getRule("no-raw-html-sinks"), {
   valid: [
+    // Every part of it is written in the code.
+    `host.innerHTML = \`<p>\${isOpen ? "<b></b>" : ""}</p>\`;`,
     'export const toText = (html: string) => { const t = document.createElement("template"); t.innerHTML = html; return t.content.textContent; };',
     'export const show = (html: string) => { const f = document.createElement("iframe"); f.setAttribute("sandbox", ""); f.srcdoc = html; };',
     'export const show = (html: string) => { const f = document.createElement("iframe"); f.sandbox = "allow-popups"; f.setAttribute("srcdoc", html); };',
