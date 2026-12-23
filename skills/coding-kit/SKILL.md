@@ -51,6 +51,8 @@ Copy every file from one tagged `coding-kit` commit, and record that commit (sec
 
 4. When the repository has feature folders or packages that should stay apart, write `test/architecture.test.ts` with `checkArchitecture()` from `"coding-kit/architecture"` ([Module boundaries](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/README.md#module-boundaries)). Give each import between modules that exists today an edge with its real reason, or tell the user which ones have none.
 
+5. When a report isn't clear, open the rule's page: `coding-kit(no-shell-exec)` is `node_modules/coding-kit/docs/rules/no-shell-exec.md`, with a bad and a good example.
+
 ### Path B: only some rules
 
 When a repository keeps its own linter config and wants specific custom rules:

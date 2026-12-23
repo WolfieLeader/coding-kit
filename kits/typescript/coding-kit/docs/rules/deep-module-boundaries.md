@@ -1,0 +1,46 @@
+# deep-module-boundaries
+
+Use another module only through its `index.ts`.
+
+**Stack:** Architecture · **Runs:** Opt-in (Architecture)
+
+## Why
+
+Once other code reaches into a module's inner files, you can't change them without breaking it.
+
+## ❌ Bad
+
+```ts
+// src/modules/orders/service.ts
+import { round } from "../billing/internal/calc.ts";
+```
+
+This makes every inner file public.
+
+```ts
+// src/modules/billing/index.ts
+export * from "./internal/calc.ts";
+```
+
+## ✅ Good
+
+```ts
+// src/modules/orders/service.ts
+import { charge } from "../billing/index.ts";
+```
+
+## Options
+
+The examples use:
+
+```json
+{
+  "roots": [
+    "src/modules"
+  ]
+}
+```
+
+## Details
+
+Import modules only through root entry files; block cross-module test fixtures and `export *` internals. It reads the text of an import; [`checkArchitecture()`](../../README.md#module-boundaries) follows it to the file.

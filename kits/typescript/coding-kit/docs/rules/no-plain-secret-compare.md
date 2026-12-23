@@ -1,0 +1,41 @@
+# no-plain-secret-compare
+
+Compare a secret with `crypto.timingSafeEqual`, not with `===`.
+
+**Stack:** Security · **Runs:** Always
+
+## Why
+
+`===` stops at the first character that differs, so the time it takes tells an attacker how much of a guess was right. The rule reports a caller's guess that meets a password, token, key, signature or HMAC. Two values that the program itself holds pass.
+
+## ❌ Bad
+
+```ts
+if (provided === storedApiKey) {
+  allow();
+}
+```
+
+## ✅ Good
+
+```ts
+import { createHash, timingSafeEqual } from "node:crypto";
+
+const digest = (text: string) => createHash("sha256").update(text).digest();
+
+if (timingSafeEqual(digest(provided), digest(storedApiKey))) {
+  allow();
+}
+```
+
+Asking whether there is a key at all tells an attacker nothing.
+
+```ts
+if (apiKey === "") {
+  throw new Error("API_KEY is not set");
+}
+```
+
+## Details
+
+Require `crypto.timingSafeEqual` where a caller's guess meets a secret, token, signature or HMAC. Two values that the program itself holds pass.

@@ -1,0 +1,47 @@
+# drizzle-sql-traps
+
+Don't spread a list into `and(...)` or `or(...)`.
+
+**Stack:** Drizzle · **Runs:** Backend
+
+## Why
+
+With an empty list, `and()` returns `undefined`. Drizzle then leaves the whole `WHERE` out, and the query matches every row.
+
+## ❌ Bad
+
+```ts
+import { and } from "drizzle-orm";
+
+const where = and(...filters);
+```
+
+```ts
+import { drizzle } from "drizzle-orm/postgres";
+
+const db = drizzle({ client, jit: true });
+```
+
+## ✅ Good
+
+```ts
+import { and, eq } from "drizzle-orm";
+
+const where = and(eq(users.id, id), eq(users.isActive, true));
+```
+
+## Options
+
+The examples use:
+
+```json
+{
+  "disallowJit": true
+}
+```
+
+The kit sets `disallowJit` for `cloudflare-workers` and `bun-compile`, where `jit: true` is refused or slower.
+
+## Details
+
+Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates; with `disallowJit` (on in `cloudflare-workers` and `bun-compile`), flag `jit: true`.

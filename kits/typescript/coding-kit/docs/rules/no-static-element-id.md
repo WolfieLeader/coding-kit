@@ -1,0 +1,32 @@
+# no-static-element-id
+
+Make an `id` with `useId()` where the page can hold the element twice.
+
+**Stack:** React · **Runs:** React (prod)
+
+## Why
+
+An `id` belongs to one element. When an icon is on the page twice, `url(#mask)` and `htmlFor` both lead to the first copy.
+
+## ❌ Bad
+
+```tsx
+const icon = <clipPath id="mask" />;
+```
+
+```tsx
+const list = rows.map((row) => <li key={row.id} id="row">{row.name}</li>);
+```
+
+## ✅ Good
+
+```tsx
+function Icon() {
+  const id = useId();
+  return <clipPath id={id} />;
+}
+```
+
+## Details
+
+Refuse a fixed `id` that the page is sure to hold twice: on an SVG `clipPath`, `mask` or gradient, which every copy of an icon repeats, and on an element made in `.map()`; use React `useId()`.

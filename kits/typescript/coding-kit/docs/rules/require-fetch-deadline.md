@@ -1,0 +1,57 @@
+# require-fetch-deadline
+
+Give every request a time limit.
+
+**Stack:** Services · **Runs:** Prod only
+
+## Why
+
+`fetch` waits as long as the other side likes, so one slow server can hold all your requests. In a service, a followed redirect also carries keys to another host.
+
+## ❌ Bad
+
+```ts
+const res = await fetch(url, { redirect: "error" });
+```
+
+The spread comes last, so it can take the limit away again.
+
+```ts
+const res = await fetch(url, { signal: AbortSignal.timeout(5_000), redirect: "error", ...init });
+```
+
+One signal for the life of the client fires once, and then every command fails.
+
+```ts
+import { Redis } from "@upstash/redis";
+
+export const redis = new Redis({ url, token, signal: AbortSignal.timeout(2_000) });
+```
+
+## ✅ Good
+
+```ts
+const res = await fetch(url, { signal: AbortSignal.timeout(5_000), redirect: "error" });
+```
+
+```ts
+import { Redis } from "@upstash/redis";
+
+export const redis = new Redis({ url, token, signal: () => AbortSignal.timeout(2_000) });
+```
+
+## Options
+
+The examples use:
+
+```json
+{
+  "requireManualRedirect": true
+}
+```
+
+The kit sets `requireManualRedirect` for services. The rule then also wants `redirect: "error"` or `"manual"`.
+
+## Details
+
+Require a `signal` on `fetch()`, and in services `redirect: "error"` or `"manual"` where the address is open or a key goes along. A page that asks its own site passes. Also a `signal` on every Upstash `Redis` client (a function at module scope), and `defaultTimeoutMs` on Connect transports.

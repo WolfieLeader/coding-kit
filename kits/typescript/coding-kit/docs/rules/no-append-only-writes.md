@@ -1,0 +1,41 @@
+# no-append-only-writes
+
+Only add rows to a table that is a history.
+
+**Stack:** Drizzle · **Runs:** Opt-in (Drizzle)
+
+## Why
+
+An audit log that can be changed proves nothing. To correct an entry, add another one. You name the tables.
+
+## ❌ Bad
+
+```ts
+await db.delete(auditEvents).where(eq(auditEvents.id, id));
+```
+
+```ts
+const query = sql`UPDATE audit_events SET actor = ${actor}`;
+```
+
+## ✅ Good
+
+```ts
+await db.insert(auditEvents).values({ action: "corrected", ref: id });
+```
+
+## Options
+
+The examples use:
+
+```json
+{
+  "tables": [
+    "auditEvents"
+  ]
+}
+```
+
+## Details
+
+Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables.

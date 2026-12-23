@@ -2,6 +2,15 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## Unreleased
+
+### Added
+- **A page for every rule**, in [`docs/rules`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/docs/rules/README.md) and in the package: why the rule is there, a bad example and a good one. The tests run each example. One list per tool says which rules of Oxlint, Effect, Stylelint and `html-validate` are on, and why.
+
+### Fixed
+- **`effect-error-channel` sees Drizzle's relational reads in a loop.** `yield* db.query.users.findFirst()` once per item passed, and `yield* db.select()` didn't.
+- **`no-unconditional-self-recursion` sees a call inside a sum.** `return depth(node.parent) + 1` with no way out passed.
+
 ## 0.3.1
 
 ### Highlights

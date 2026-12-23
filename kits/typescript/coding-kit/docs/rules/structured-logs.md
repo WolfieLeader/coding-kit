@@ -1,0 +1,37 @@
+# structured-logs
+
+Log a fixed message and put the values in fields.
+
+**Stack:** Services, Effect · **Runs:** Prod only
+
+## Why
+
+You can search for `orderId: 7`. You can't search for a sentence that is different every time. Headers and whole URLs carry tokens.
+
+## ❌ Bad
+
+```ts
+logger.error("failed for " + userId);
+```
+
+```ts
+logger.info({ headers: req.headers }, "request");
+```
+
+```ts
+console.log("saved");
+```
+
+## ✅ Good
+
+```ts
+logger.error({ err, userId }, "payment failed");
+```
+
+```ts
+Effect.logInfo("worker ready");
+```
+
+## Details
+
+Require structured fields + static messages, and refuse logging `req.headers`, a whole request URL, or a field whose name ends in a secret (`authToken`, `x-api-key`) unless a redacting or hashing call hides it. A command may use `console`, and a page `console.error` and `console.warn`.

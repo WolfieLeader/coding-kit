@@ -1,0 +1,33 @@
+# no-raw-sql-sinks
+
+Bind values into SQL. Never write them into its text.
+
+**Stack:** Security, Drizzle · **Runs:** Backend (prod)
+
+## Why
+
+A value inside the text of a query can change the query (SQL injection). A table or column name can't be bound, so check it against a list first.
+
+## ❌ Bad
+
+```ts
+const query = `SELECT * FROM users WHERE id = ${userId}`;
+```
+
+```ts
+const order = sql.raw(`ORDER BY ${column}`);
+```
+
+## ✅ Good
+
+```ts
+const rows = await db.execute(sql`SELECT id, name FROM users WHERE id = ${userId}`);
+```
+
+```ts
+const order = sql.raw("ASC");
+```
+
+## Details
+
+Refuse a value written into SQL text where a bind parameter can go, and a table or column name that any text can get into, through `sql.raw(...)`, `sql.identifier(...)`, `.execute()`, `.query()` or `$queryRawUnsafe`. A name that was checked against a list first passes.

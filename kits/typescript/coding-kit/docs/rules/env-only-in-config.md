@@ -1,0 +1,33 @@
+# env-only-in-config
+
+Read environment variables in one file.
+
+**Stack:** Services · **Runs:** Backend (prod)
+
+## Why
+
+One config module can check them all when the program starts. Spread over the code, a missing variable shows up in the middle of a request. `paths.config` names your config module.
+
+## ❌ Bad
+
+```ts
+const port = process.env.PORT;
+```
+
+## ✅ Good
+
+```ts
+import { config } from "./config.ts";
+
+const port = config.port;
+```
+
+```ts
+if (process.env.NODE_ENV === "test") {
+  mockClock();
+}
+```
+
+## Details
+
+Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` / Workers `c.env.*_SECRET` reads to the config module. Writes and `NODE_ENV` pass. With `astro: true` (on under Astro), point to `astro:env`, since Astro writes `import.meta.env` values into the build.
