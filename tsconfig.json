@@ -12,6 +12,7 @@
     "./corpus/*.ts",
     "./invariants/*.ts",
     "./kits/*/scripts/*.ts",
+    "./kits/repo/*.ts",
     "./kits/repo/claude/**/*.ts",
     "./kits/repo/githooks/*.ts",
     "./kits/repo/verify/**/*.ts",

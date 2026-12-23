@@ -302,6 +302,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
           "kits/typescript/templates/formal/verify-tla.test.ts",
           "kits/typescript/templates/testing",
           "kits/typescript/templates/verification/verify-cli.test.ts",
+          "kits/repo/rules.test.ts",
           "kits/repo/verify/verify.test.ts",
           "kits/repo/verify/code-shape.test.ts",
           "kits/repo/verify/check-dist.test.ts",

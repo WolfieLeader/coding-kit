@@ -27,6 +27,7 @@ This repository is public (`WolfieLeader/coding-kit`, npm package `coding-kit`).
 | --- | --- |
 | `README.md`, `ROADMAP.md` | Purpose, architecture, locked v1 scope, toolchain picks |
 | `kits/` | One folder per stack: its decisions, configs and templates, fixtures, completeness tests, and each package it publishes. `kits/go` holds the Go analyzers module (`kits/go/analyzers`, run as `go tool coding-kit`) and the `validate` module (`kits/go/validate`); `kits/typescript/coding-kit` is the `coding-kit` npm package with TypeScript + HTML/CSS configs, tsconfigs and 89 custom Oxlint rules; `kits/repo` is what every repository gets (`AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, `verify.ts`, git hooks, and the pinned, checksum-verified CLI installers in `kits/repo/tools/`); then SQL, GitHub Actions, Docker, Kubernetes, and Terraform. Python and Rust get `kits/python/` and `kits/rust/`. |
+| `internal/ruledocs/` | Reads the bad and good examples in a kit's `RULES.md` for the kit's Go tests |
 | `corpus/` | Every report the TypeScript and Go rules make on 15 pinned public repositories, with labels, and each rule's score |
 | `invariants/` | Each rule that two kits share, in plain words, with the cases that both must agree on |
 | `atlases/` | Facts-only, dated research catalogs (no decisions) |

@@ -28,6 +28,21 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
 | [`githooks/pre-push`](githooks/pre-push) | `shellcheck` + `shfmt` | POSIX `sh` hook blocking direct `main` pushes, messages `commit-msg` refuses (`git commit -n` skips it), local-path/private-term leaks, and failing checks | `.githooks/pre-push` |
 | [`tools/`](tools/README.md) | `sh tools/check.sh` in CI | Pinned, SHA-256-verified installers for every tool the kits run, on macOS (`macos.sh`, `Brewfile`) and Ubuntu (`ubuntu.sh`), listed in `tools.tsv` | `tools/` |
 
+## What it stops
+
+[RULES.md](RULES.md) shows bad and good examples for each:
+
+| Rule | Stops |
+| --- | --- |
+| [`commit-message`](RULES.md#commit-message) | A commit whose first line doesn't say what kind of change it is, or that names a tool as its author |
+| [`locked-disable`](RULES.md#locked-disable) | A comment that turns off a locked rule, or all of them |
+| [`strict-option`](RULES.md#strict-option) | A strict compiler option turned off with no reason |
+| [`lint-baseline`](RULES.md#lint-baseline) | New violations in the list of old ones |
+| [`exotic-spec`](RULES.md#exotic-spec) | A package from a branch, from a web address, or at `latest` |
+| [`duplicate-singleton`](RULES.md#duplicate-singleton) | Two versions of React, Effect or Drizzle |
+| [`invisible-character`](RULES.md#invisible-character) | A character that shows nothing or turns the text around |
+| [`bundle-leak`](RULES.md#bundle-leak) | A word that must never be in a bundle |
+
 ## Quick start
 
 1. Copy the files you want from the table above into your repository and make the git hooks executable:

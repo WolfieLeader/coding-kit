@@ -9,7 +9,7 @@ The one rule: every `zizmor` audit, every `actionlint` check, and every kit chec
 | [`decisions.yaml`](decisions.yaml) | The 42 `zizmor` audits, 18 `actionlint` checks, and 3 kit checks, on or off with reasons; `zizmor` settings; and `actionlint-gaps` where the pinned release predates GitHub syntax. |
 | [`actionlint.yaml`](actionlint.yaml) | Copyable `actionlint` config matching [`decisions.yaml`](decisions.yaml): it ignores the messages of the checks that are off and of the `actionlint-gaps`. |
 | [`zizmor.yml`](zizmor.yml) | Copyable `zizmor` config matching [`decisions.yaml`](decisions.yaml) (both offline and online audits). |
-| [`scripts/check-workflows.ts`](scripts/check-workflows.ts) | Dependency-free Node 26 TypeScript script running the kit checks: `pin-parity` (action SHA, version comment, toolchain version, and container image across workflows), `timeout-minutes`, and `update-bot`. Each finding prints as `file:line: rule: message`. |
+| [`scripts/check-workflows.ts`](scripts/check-workflows.ts) | Dependency-free Node 26 TypeScript script running the kit checks: `pin-parity` (action SHA, version comment, toolchain version, and container image across workflows), `timeout-minutes`, and `update-bot`. Each finding prints as `file:line: rule: message`, and [RULES.md](RULES.md) shows bad and good workflows for each. |
 | [`rules.sh`](rules.sh) | Writes `testdata/zizmor-audits.txt` (from `zizmor`'s source at the pinned tag) and `testdata/actionlint-checks.txt` (from the installed `actionlint`). Tests fail on any undecided or removed rule. |
 | [`testdata/fixtures/`](testdata/fixtures) | Flagged and clean fixtures per active rule. `go test ./kits/github-actions/...` runs the pinned `actionlint` with [`actionlint.yaml`](actionlint.yaml), `zizmor` with [`zizmor.yml`](zizmor.yml), and [`check-workflows.ts`](scripts/check-workflows.ts) over each, as the quick start does. |
 
@@ -66,13 +66,13 @@ Copy-and-adapt workflows that pass this kit's checks. They install the pinned to
 
 | Job | The pick | Who checks it |
 | --- | --- | --- |
-| Pin actions | Full commit hash with the release in a comment: `uses: actions/checkout@3d3c42e… # v7.0.1`. | `zizmor` `unpinned-uses` (`hash-pin`), `ref-version-mismatch` (online), and [`check-workflows.ts`](scripts/check-workflows.ts) `pin-parity` across workflows. |
+| Pin actions | Full commit hash with the release in a comment: `uses: actions/checkout@3d3c42e… # v7.0.1`. | `zizmor` `unpinned-uses` (`hash-pin`), `ref-version-mismatch` (online), and [`check-workflows.ts`](scripts/check-workflows.ts) [`pin-parity`](RULES.md#pin-parity) across workflows. |
 | Token permissions | `permissions: {}` or read-only at the top; each job asks only for what it needs. | `zizmor` `excessive-permissions` (`auditor`). |
 | Checkout credentials | `persist-credentials: false` on every `actions/checkout`. | `zizmor` `artipacked` (`auditor`: explicit `true` fails too). |
 | Pull request code | No `pull_request_target` or `workflow_run` unless strictly required, and never `allow-unsafe-pr-checkout`. | `zizmor` `dangerous-triggers`, `unsafe-checkout`. |
 | Concurrency | A `concurrency` group on every workflow, with `cancel-in-progress`. | `zizmor` `concurrency-limits` (`pedantic`). |
-| Timeouts | `timeout-minutes` on every job that runs steps (a reusable workflow call inherits the callee's). | [`check-workflows.ts`](scripts/check-workflows.ts) `timeout-minutes`. |
-| Update bot | Renovate, self-hosted and run by CI. Avoid `.github/dependabot.yml`; Dependabot security alerts need no file. | [`check-workflows.ts`](scripts/check-workflows.ts) `update-bot`. |
+| Timeouts | `timeout-minutes` on every job that runs steps (a reusable workflow call inherits the callee's). | [`check-workflows.ts`](scripts/check-workflows.ts) [`timeout-minutes`](RULES.md#timeout-minutes). |
+| Update bot | Renovate, self-hosted and run by CI. Avoid `.github/dependabot.yml`; Dependabot security alerts need no file. | [`check-workflows.ts`](scripts/check-workflows.ts) [`update-bot`](RULES.md#update-bot). |
 | Own actions | `uses: $/path` loads actions/workflows from the repository at the running commit instead of `./path` from the workspace. | `zizmor` `self-repository`. |
 
 Everything else active across `zizmor` and `actionlint`: template injection via `${{ }}` in `run:` scripts, cache poisoning, secrets outside an `environment`, unpinned container images, expression and type errors, unknown keys, runner labels and inputs, and `shellcheck` over every `run:` script. Turned off in [`zizmor.yml`](zizmor.yml), [`actionlint.yaml`](actionlint.yaml) and [`decisions.yaml`](decisions.yaml), each with its reason: `zizmor`'s `anonymous-definition`, `forbidden-uses`, `insecure-url-scheme`, `self-hosted-runner`, `stale-action-refs`, `undocumented-permissions`, and `actionlint`'s `credentials` (owned by `zizmor`'s `hardcoded-container-credentials`) and `pyflakes`.

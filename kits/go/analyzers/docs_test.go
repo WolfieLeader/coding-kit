@@ -55,7 +55,7 @@ func TestDocs(t *testing.T) {
 
 			page := readText(t, filepath.Join("docs", a.Name+".md"))
 			summary, _, _ := strings.Cut(strings.TrimPrefix(page, "# "+a.Name+"\n\n"), "\n")
-			if row := fmt.Sprintf("| [`%s`](docs/%[1]s.md) |", a.Name); !strings.Contains(readme, row) || !strings.Contains(readme, "| "+summary+" |") {
+			if row := fmt.Sprintf("| [%#q](docs/%[1]s.md) |", a.Name); !strings.Contains(readme, row) || !strings.Contains(readme, "| "+summary+" |") {
 				t.Errorf("README.md needs a row that starts with %s and ends with the page's first line: %s", row, summary)
 			}
 

@@ -34,6 +34,19 @@ func TestSqlcVetTemplate(t *testing.T) {
 		}
 	}
 
+	flagged := vet(t, dir)
+
+	want := []string{"BlockCommentDelete", "CommentWhere", "CommentedDelete", "DeactivateAll", "DeleteAll", "InlineCommentWhere", "StringWhere"}
+	if !slices.Equal(flagged, want) {
+		t.Errorf("write-needs-where reported %v, want %v", flagged, want)
+	}
+}
+
+// vet runs `sqlc vet` in dir and returns the names of the queries that
+// write-needs-where reports, sorted.
+func vet(t *testing.T, dir string) []string {
+	t.Helper()
+
 	cmd := exec.CommandContext(t.Context(), "sqlc", "vet")
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
@@ -54,10 +67,7 @@ func TestSqlcVetTemplate(t *testing.T) {
 	}
 	slices.Sort(flagged)
 
-	want := []string{"BlockCommentDelete", "CommentWhere", "CommentedDelete", "DeactivateAll", "DeleteAll", "InlineCommentWhere", "StringWhere"}
-	if !slices.Equal(flagged, want) {
-		t.Errorf("write-needs-where reported %v, want %v\n%s", flagged, want, out)
-	}
+	return flagged
 }
 
 func copyFile(t *testing.T, from, to string) {

@@ -168,7 +168,7 @@ Without the check, this call can hang a request forever, or follow a redirect an
 
 ### What it catches, by stack
 
-One example each, from the 89 custom TypeScript rules and the 24 custom Go analyzers:
+One example each, from the 89 custom TypeScript rules, the 24 custom Go analyzers and the other kits' own checks. Each link leads to bad and good code for every one of them, and the tests run all of it:
 
 | Stack | A bug it stops |
 | --- | --- |
@@ -181,6 +181,13 @@ One example each, from the 89 custom TypeScript rules and the 24 custom Go analy
 | [Security](./kits/typescript/coding-kit/docs/rules/README.md#security) | `token === expected` leaks the token through timing |
 | [Tests](./kits/typescript/coding-kit/docs/rules/README.md#tests) | a test with no assertion, which can never fail |
 | [Go](./kits/go/analyzers/README.md) | goose migrations that two deploys run at once, because neither takes a lock |
+| [SQL](./kits/sql/RULES.md) | an `UPDATE` with no `WHERE`, which turns off every user |
+| [GitHub Actions](./kits/github-actions/RULES.md) | tests on Node 26 and a release built with Node 24 |
+| [Docker](./kits/docker/RULES.md) | a container that gets the Docker socket, and so controls the host |
+| [Kubernetes](./kits/kubernetes/RULES.md) | a Service that sends traffic before the app is ready |
+| [Terraform](./kits/terraform/RULES.md) | state with no lock, so two runs can overwrite each other |
+| [Blood](./kits/blood/RULES.md) | a missing filter that drops the `WHERE`, so a `DELETE` takes every row |
+| [Repo](./kits/repo/RULES.md) | a sign-in bypass for tests that reaches the browser bundle |
 
 ## Products 📦
 
