@@ -41,6 +41,15 @@ An atlas holds facts only. It makes no recommendation and records no decision.
     3. *Stale caches:* stale incremental proof caches previously allowed false statements to pass; `THREAT_MODEL.md` forbids sharing caches with untrusted jobs and requires clean rebuilds after structural changes.
 - **Repository agent ergonomics (`AGENTS.md`):** 10-line progressive-disclosure routing table pointing directly to `skills/rattle/SKILL.md` and `skills/antt/SKILL.md`.
 
+## How linters and repositories test their own rules
+
+Read on 2026-12-22, at the linked commits.
+
+- **Oxlint:** a rule that says it can fix, with no test of the fix, fails its own tests: "reports that it can auto-fix violations, but no fix cases were provided" ([`tester.rs`](https://github.com/oxc-project/oxc/blob/a631387253a72b1a964faec003a1e039c4d24423/crates/oxc_linter/src/tester.rs#L592-L600)).
+- **Biome:** its evals of agent skills are graded on two known answers before any agent runs. "The answer key must pass every criterion. The untouched fixture must fail each criterion listed under `baselineFails`" ([`.agents/evals/README.md`](https://github.com/biomejs/biome/blob/5aa48594520558a2d96cbf10a1795e0131bc2d88/.agents/evals/README.md)).
+- **OpenCode:** bundles each public entry point and checks which packages the bundle holds ([`import-boundaries.test.ts`](https://github.com/anomalyco/opencode/blob/c6c3d3cb87aa3553e709baa54fd17058766c4d3b/packages/client/test/import-boundaries.test.ts)). It also carries a copy of the `anti-slop` Oxlint rules with the source commit and each change written down, at `warn` "while existing findings are fixed package by package" ([`UPSTREAM.md`](https://github.com/anomalyco/opencode/blob/c6c3d3cb87aa3553e709baa54fd17058766c4d3b/script/oxlint/anti-slop/UPSTREAM.md)).
+- **OpenAI Codex:** CI fails when the terminal UI depends on or imports the core package directly ([`verify_tui_core_boundary.py`](https://github.com/openai/codex/blob/157d33b49848f1155997c27723e67b6671f7bbb8/.github/scripts/verify_tui_core_boundary.py)).
+
 ## Cross-language lint and analyzer catalog
 
 | Source ecosystem | Upstream rule / mechanism | What it checks | Type info required? |

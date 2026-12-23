@@ -148,6 +148,19 @@ Four posts on claude.dev, read on 2026-12-22. The benchmark numbers are the auth
 - **Mixed models:** "Guidance that helps Sol or Luna may overconstrain GPT-6 Astra, so consider which models will use the instructions you leave behind."
 - **Permission for safe work:** its example tells the agent that "the local tests use disposable fixtures and have no production access", and to run them, fix what the change broke, and rerun "without asking for approval at each step".
 
+## Cursor — What its agent harness stopped doing
+
+Two posts, read on 2026-12-22. The numbers are Cursor's own.
+
+- **["Continually improving our agent harness"](https://cursor.com/blog/continually-improving-agent-harness), 2026-04-30:** in late 2024 the harness was "surfacing lint and type errors to the agent after every edit". Since then "we've adapted to increasing model capability by knocking down guardrails and providing more dynamic context". It measures a "Keep Rate": the share of the agent's changes still in the code after a fixed time.
+- **["Improved token efficiency for longer agent runs"](https://cursor.com/blog/improved-token-efficiency), 2026-09-23:** "Instead of long lists of \"DO NOT do this,\" \"You must,\" or \"Important\" instructions, we could simply define how a tool behaves and models would generally comply." That allowed it "to trim roughly 66% of our system prompt". It also "removed instructions that strongly encouraged agents to use subagents for codebase exploration".
+
+## Research — Fixed or deleted?
+
+- **Source:** Laura Wynter, ["Fixed or Deleted? External Feedback Lets Cheaper AI Coding Agents Repair Rule Violations"](https://arxiv.org/abs/2611.29162v2), abstract read on 2026-12-22. The checker it tests is a commercial product.
+- **A checker that names the place helps:** 25 pull requests with 31 planted defects. Its findings raised the share of runs repaired from 39% to 84%.
+- **Deleting looks like fixing:** "agents often cleared a defect by deleting a newly added file. Metrics based on whether the defect is gone count feature deletion as a success." The largest model did so alone in 44 of 125 runs.
+
 ## Coverage limits
 
 - Practitioners whose primary material is video-only or social-media threads without a canonical written essay (for example, talks reposted on X or YouTube) are not quoted directly here; only sources with a directly read written page or public repository are included.

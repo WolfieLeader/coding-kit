@@ -6,6 +6,7 @@ What a reviewer of this repository must know, person or agent. Read this file fr
 
 - **What was asked:** the change does that, all of it, and nothing else.
 - **What it rests on:** the premise still holds in the code that calls it.
+- **What each new or changed test catches:** name a realistic mistake in the code that would make it fail. With none, the test goes or gets rewritten.
 - **What `verify` lists under `look:`** deleted tests, new skips, and changes to the files that decide what passes.
 
 Then only the lines whose left side matches the diff. Each came from something that broke here:

@@ -1,12 +1,13 @@
 # Craft organizations and engineering ecosystems atlas
 
-Facts about how selected high-velocity open-source organizations and practitioners structure repositories, language rewrites, verification harnesses, deterministic testing, release security, and coding-agent workflows: **Anomaly** (`anomalyco`, including **Blood**), **Kit Langton** (`kitlangton`), **e2e** (`e2e-inc`), **Everything Open Source** (`EverythingOpenSource`), **OpenAI Codex** (`openai/codex`), **xAI** (`xai-org`), and **Biome** (`biomejs/biome`).
+Facts about how selected high-velocity open-source organizations and practitioners structure repositories, language rewrites, verification harnesses, deterministic testing, release security, and coding-agent workflows: **Anomaly** (`anomalyco`, including **Blood**), **Kit Langton** (`kitlangton`), **e2e** (`e2e-inc`), **Everything Open Source** (`EverythingOpenSource`), **OpenAI Codex** (`openai/codex`), **xAI** (`xai-org`), **Biome** (`biomejs/biome`), and **Kenn Software** (`kenn-io`). It also records what proved six ports to another language and one engine used from three.
 
 An atlas holds facts only. It makes no recommendation and records no decision.
 
 ## Snapshot
 
 - Date: 2026-12-18, for GitHub API repository metadata (stars, licenses, default branches, primary languages, push dates), `README.md`, `AGENTS.md`, `package.json`, `PRINCIPLES.md`, `DETERMINISM.md`, and primary websites (`anoma.ly`, `blood-lang.org`).
+- Kenn, the ports and the linters' own tests were read on 2026-12-22, at the commits that each page links.
 - All quotes in this atlas are verbatim from the primary pages and repositories cited beside them.
 
 ## Numbers
@@ -19,6 +20,7 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 | 9 | `kitlangton` repositories inspected in detail ([kitlangton.md](kitlangton.md)): `scrawl`, `2password`, `skills`, `effect-solutions`, `effect-institute`, `stack`, `motel`, `ghui`, and `psychopomp`. |
 | 5 | `e2e-inc` repositories inspected in detail ([e2e-and-oss.md](e2e-and-oss.md)): `e2e`, `e2e-software-factory`, `e2e-bench`, `scout`, and `unbox-ai`. |
 | 5 | Additional reference repositories inspected ([codex-and-xai.md](codex-and-xai.md)): `openai/codex`, `xai-org/grok-build`, `xai-org/x-algorithm`, `xai-org/xai-sdk-ts`, and `biomejs/biome`. |
+| 7 | Six ports between languages and one engine used from three, with what each was compared with ([kenn-and-ports.md](kenn-and-ports.md)). |
 | 12 | Cross-cutting engineering mechanisms mapped across the surveyed repos ([cross-cutting-patterns.md](cross-cutting-patterns.md)). |
 
 ## Files
@@ -31,6 +33,7 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 | [e2e-and-oss.md](e2e-and-oss.md) | `e2e-inc` (`e2e`, `e2e-software-factory`, `e2e-bench`, `scout`, `unbox-ai`, `.dev/skills/writing-tests/SKILL.md`) and `EverythingOpenSource` (`our-community`, `open-source-events`, `open-source-sprints`). |
 | [codex-and-xai.md](codex-and-xai.md) | `openai/codex` (`clippy.toml`, `pnpm-workspace.yaml`), `xai-org` (`grok-build`, `x-algorithm`, `xai-sdk-ts`), and `biomejs/biome` (`@biomejs/biome@2.6.11` rule catalog). |
 | [formal-and-cross-language.md](formal-and-cross-language.md) | `aidenybai/tla-ts` (native TypeScript TLA+ checker, published benchmarks and skip/domain limits) and Rust/Clippy, Blood, Go (`staticcheck`/`gosec`/`kit-vet`), Biome, and `cargo-deny` rule sources. |
+| [kenn-and-ports.md](kenn-and-ports.md) | Kenn's shared lint configuration, analyzers and review panel, and what proved six ports between languages and one engine used from three. |
 | [cross-cutting-patterns.md](cross-cutting-patterns.md) | Matrix of recurring verification, linting, testing, release-security, and agent-ergonomics mechanisms observed across the surveyed organizations. |
 
 ## Method
