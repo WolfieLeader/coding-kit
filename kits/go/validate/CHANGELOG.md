@@ -2,6 +2,16 @@
 
 All notable changes to the `validate` Go module (`github.com/WolfieLeader/coding-kit/kits/go/validate`) are documented in this file. A tag `kits/go/validate/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## Unreleased
+
+### Security
+- **A small body could fill a server's memory.** Four documents under 1 MiB took gigabytes, in `Decode`, `Parse`, `ParseXML`, `ParseValue` and `yaml.Parse`. Every version before this one is affected.
+  - **Many bad values under one long map key:** `validator` writes the key into every failure, so 502 KB of JSON took 7.3 GB. It needs a `T` with a map of values that have rules.
+  - **Deep nesting:** each level kept its whole path. 878 KB of XML took 2 GB for any `T`, and 287 KB of JSON took 1.8 GB for a `T` that holds itself.
+  - **YAML aliases:** 494 KB with 2,000 aliases of one string took 5.8 GB.
+
+  Each now takes under 20 MB. A document is `malformed` when the paths of its values add up to more than 1 MiB and more than 64 times its size, or when its YAML aliases write out to more than 1 MiB and more than 10 times its size. A real document reaches the first limit only when it nests hundreds of levels deep.
+
 ## 0.1.0
 
 ### Added

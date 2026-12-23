@@ -124,11 +124,15 @@ func Parse[T any](v *validator.Validate, data []byte) (T, error) {
 		return zero, decodeError(typ, err)
 	}
 
-	var issues []Issue
+	w := walk{limit: max(MaxBody, maxPathRatio*len(data))}
 	if tree == nil {
-		issues = append(issues, Issue{Code: "null"})
+		w.add("null")
 	}
-	presence(typ, tree, "", &issues)
+	w.presence(typ, tree)
+	if w.spent > w.limit {
+		return zero, fail(http.StatusBadRequest, "", "malformed")
+	}
+	issues := w.issues
 	if len(issues) < MaxIssues {
 		issues = append(issues, ruleIssues(v, typ, reflect.ValueOf(&out).Elem(), issues)...)
 	}
@@ -405,69 +409,111 @@ func pointerToken(s string) string {
 	return pointerEscaper.Replace(s)
 }
 
-// add appends an issue while out holds fewer than MaxIssues.
-func add(out *[]Issue, issue Issue) {
-	if len(*out) < MaxIssues {
-		*out = append(*out, issue)
+// trail is the place a walk is at, one token for each level. It becomes a path
+// only where there is a problem to report: a path kept for every level of a
+// deep document would hold the square of its size.
+type trail []string
+
+func (t trail) path() string {
+	var b strings.Builder
+	for _, token := range t {
+		b.WriteString("/" + pointerToken(token))
+	}
+
+	return b.String()
+}
+
+// maxPathRatio is how many times a document's size the paths of its values may
+// add up to, once they pass MaxBody. validator writes a path for each value that
+// fails a rule, so 5,000 bad items under one key of 500 KB would take 7 GB. A
+// list of one-digit numbers reaches 64 only where its own path is 128 long.
+const maxPathRatio = 64
+
+// walk reports missing and null members, up to MaxIssues of them.
+type walk struct {
+	at     trail
+	length int // of at, as a path
+	spent  int // the length of every path so far
+	limit  int // stop when spent is past it
+	issues []Issue
+}
+
+// enter runs check at a member or an item of the value the walk is at.
+func (w *walk) enter(token string, check func()) {
+	w.at = append(w.at, token)
+	w.length += 1 + len(token)
+	w.spent += w.length
+	if w.spent <= w.limit {
+		check()
+	}
+	w.length -= 1 + len(token)
+	w.at = w.at[:len(w.at)-1]
+}
+
+func (w *walk) add(code string) {
+	if len(w.issues) < MaxIssues {
+		w.issues = append(w.issues, Issue{Path: w.at.path(), Code: code})
 	}
 }
 
 // presence reports missing and null members of v, the decoded JSON, against t.
-func presence(t reflect.Type, v any, path string, out *[]Issue) {
-	if v == nil || opaque(t) || len(*out) >= MaxIssues {
+func (w *walk) presence(t reflect.Type, v any) {
+	if v == nil || opaque(t) || len(w.issues) >= MaxIssues {
 		return
 	}
 	switch t.Kind() {
 	case reflect.Pointer:
-		presence(t.Elem(), v, path, out)
+		w.presence(t.Elem(), v)
 	case reflect.Struct:
 		if obj, ok := v.(map[string]any); ok {
-			members(t, obj, path, out)
+			w.members(t, obj)
 		}
 	case reflect.Slice, reflect.Array:
 		items, _ := v.([]any)
 		for i, item := range items {
-			element(t.Elem(), item, path+"/"+strconv.Itoa(i), out)
+			w.enter(strconv.Itoa(i), func() { w.element(t.Elem(), item) })
 		}
 	case reflect.Map:
 		obj, _ := v.(map[string]any)
 		for _, key := range slices.Sorted(maps.Keys(obj)) {
-			element(t.Elem(), obj[key], path+"/"+pointerToken(key), out)
+			w.enter(key, func() { w.element(t.Elem(), obj[key]) })
 		}
 	default:
 	}
 }
 
-func element(t reflect.Type, v any, path string, out *[]Issue) {
+func (w *walk) element(t reflect.Type, v any) {
 	if v == nil && !nillable(t) {
-		add(out, Issue{Path: path, Code: "null"})
+		w.add("null")
 
 		return
 	}
-	presence(t, v, path, out)
+	w.presence(t, v)
 }
 
 // members reports t's missing and null members in obj.
-func members(t reflect.Type, obj map[string]any, path string, out *[]Issue) {
+func (w *walk) members(t reflect.Type, obj map[string]any) {
 	fields := fieldsOf(t)
 	for _, f := range fields {
-		if f.fallback {
-			continue
+		if !f.fallback {
+			w.enter(f.name, func() { w.member(obj, f, fields) })
 		}
-		child := path + "/" + pointerToken(f.name)
-		v, ok := member(obj, f, fields)
-		switch {
-		case !ok:
-			if !f.optional {
-				add(out, Issue{Path: child, Code: "required"})
-			}
-		case v == nil:
-			if !f.nullable {
-				add(out, Issue{Path: child, Code: "null"})
-			}
-		default:
-			presence(f.typ, v, child, out)
+	}
+}
+
+func (w *walk) member(obj map[string]any, f field, fields []field) {
+	v, ok := member(obj, f, fields)
+	switch {
+	case !ok:
+		if !f.optional {
+			w.add("required")
 		}
+	case v == nil:
+		if !f.nullable {
+			w.add("null")
+		}
+	default:
+		w.presence(f.typ, v)
 	}
 }
 
