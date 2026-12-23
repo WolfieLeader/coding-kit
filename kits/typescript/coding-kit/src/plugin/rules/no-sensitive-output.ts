@@ -1,5 +1,6 @@
 import {
   createBunTracker,
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -8,9 +9,10 @@ import {
   resolveBunApi,
   resolveConstExpr,
   resolveStaticBoolean,
-  isTransparentWrapper,
   unwrapExpression,
+  walkAst,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -150,7 +152,7 @@ const SAFE_TOKEN_PREFIXES = new Set([
   "scroll",
 ]);
 
-const ENV_SECRET_SUFFIX = /(?:_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_API_KEY)$/;
+const ENV_SECRET_SUFFIX = /(?:_SECRET|_TOKEN|_PASSWORD|_(?:API|ENCRYPTION|PRIVATE|SECRET|SECRET_ACCESS|SIGNING)_KEY)$/;
 const ERROR_NAME_PATTERN = /(?:^err$|^error$|^cause$|^ex$|^exception$|Error$|Err$)/;
 
 interface NoSensitiveOutputOptions {
@@ -191,6 +193,27 @@ function isSensitiveName(name: string, sensitiveWords: ReadonlySet<string>): boo
   return words.some((w) => sensitiveWords.has(w));
 }
 
+/**
+ * An endpoint may hand a new token or key to its owner. No one gets a password or another request's cookie back, and a
+ * reset token goes by email: in the answer, it lets anyone take over the account.
+ */
+const NEVER_ANSWERED = new Set([
+  "authorization",
+  "cookie",
+  "jwtsecret",
+  "passphrase",
+  "passwd",
+  "password",
+  "privatekey",
+  "resettoken",
+  "totpsecret",
+]);
+
+function isAnswerable(name: string): boolean {
+  const words = splitIdentifierWords(name);
+  return !NEVER_ANSWERED.has(words.slice(-2).join("")) && !words.some((word) => NEVER_ANSWERED.has(word));
+}
+
 function isWholeEnvNode(node: AstNode): boolean {
   const name = getIdentifierName(node);
   if (name === "env") return true;
@@ -222,11 +245,46 @@ function isEnvSecretMember(node: AstNode): boolean {
   return obj !== undefined && isWholeEnvNode(obj);
 }
 
-function isErrorValue(node: AstNode | null | undefined, catchParams: ReadonlySet<string>): boolean {
+/** `Error` and the like: anything can throw one, so nobody chose its message for a visitor. */
+const BUILT_IN_ERROR = /^(?:Aggregate|Eval|Range|Reference|Syntax|Type|URI)?Error$/;
+/** A driver writes these for the developer: they quote the query, its values and the names of columns. */
+const DATABASE_ERROR = /^(?:Database|Drizzle|Mongo|Neon|Postgres|Prisma|Query|Sql)/i;
+
+function isOwnErrorType(name: string): boolean {
+  return !BUILT_IN_ERROR.test(name) && !DATABASE_ERROR.test(name);
+}
+
+/** `err instanceof AppError && ...` for this very `err`, with a class that the project wrote to be shown. */
+function narrowsToOwnError(test: AstNode | null | undefined, name: string): boolean {
+  let narrows = false;
+  walkAst(test, (node) => {
+    if (node.type !== "BinaryExpression" || node.operator !== "instanceof") return;
+    const owner = unwrapExpression(node.right);
+    const type = getIdentifierName(owner) ?? getMemberPropertyName(owner) ?? "Error";
+    if (getIdentifierName(unwrapExpression(node.left)) === name && isOwnErrorType(type)) narrows = true;
+  });
+  return narrows;
+}
+
+/** An error of the project's own class, by its declared type or by the `instanceof` around the read. */
+function isOwnError(node: AstNode, name: string, context: RuleContext): boolean {
+  const type = findVariable(node, context)?.defs?.[0]?.name?.typeAnnotation?.typeAnnotation;
+  if (type?.type === "TSTypeReference") return isOwnErrorType(getIdentifierName(type.typeName) ?? "Error");
+  for (let child = node, parent = node.parent; parent !== null && parent !== undefined; parent = parent.parent) {
+    const isBranch = parent.type === "IfStatement" || parent.type === "ConditionalExpression";
+    if (isBranch && parent.consequent === child && narrowsToOwnError(parent.test, name)) return true;
+    child = parent;
+  }
+  return false;
+}
+
+/** `error`, or the variable of a `catch`. A visitor may read the message of the project's own error, never its stack. */
+function isErrorValue(node: AstNode | null | undefined, cfg: InspectConfig, part?: string): boolean {
   const target = unwrapExpression(node);
   if (target === undefined) return false;
   const name = getIdentifierName(target);
-  return name !== undefined && (ERROR_NAME_PATTERN.test(name) || catchParams.has(name));
+  if (name === undefined || !(ERROR_NAME_PATTERN.test(name) || cfg.catchParams.has(name))) return false;
+  return cfg.sink === "log" || part === "stack" || !isOwnError(target, name, cfg.context);
 }
 
 function isRedactedMakeCall(node: AstNode): boolean {
@@ -275,51 +333,6 @@ function unwrapFluentReceiverName(rawObj: AstNode | null | undefined): string | 
   return undefined;
 }
 
-function isCacheApiReceiver(rawObj: AstNode | null | undefined): boolean {
-  let obj = unwrapExpression(rawObj);
-  if (obj?.type === "AwaitExpression") {
-    obj = unwrapExpression(obj.argument);
-  }
-  if (obj === undefined) return false;
-  const id = getIdentifierName(obj);
-  if (id !== undefined) {
-    return id === "cache" || id.endsWith("Cache");
-  }
-  if (obj.type === "MemberExpression") {
-    const prop = getMemberPropertyName(obj);
-    if (prop === "default" && getIdentifierName(unwrapExpression(obj.object)) === "caches") {
-      return true;
-    }
-    return prop !== undefined && (prop === "cache" || prop.endsWith("Cache"));
-  }
-  if (obj.type === "CallExpression") {
-    const callee = unwrapExpression(obj.callee);
-    return (
-      callee?.type === "MemberExpression" &&
-      getIdentifierName(unwrapExpression(callee.object)) === "caches" &&
-      getMemberPropertyName(callee) === "open"
-    );
-  }
-  return false;
-}
-
-function isCacheApiPutNewResponse(node: AstNode): boolean {
-  if (node.type !== "NewExpression" || getIdentifierName(unwrapExpression(node.callee)) !== "Response") {
-    return false;
-  }
-  let arg = node;
-  let parent = node.parent;
-  while (parent !== null && parent !== undefined && isTransparentWrapper(parent)) {
-    arg = parent;
-    parent = parent.parent;
-  }
-  if (parent?.type !== "CallExpression" || parent.arguments?.[1] !== arg) return false;
-  const callee = unwrapExpression(parent.callee);
-  return (
-    callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "put" && isCacheApiReceiver(callee.object)
-  );
-}
-
 function classifySink(node: AstNode, contextNames: ReadonlySet<string>): "log" | "response" | undefined {
   if (node.type === "NewExpression" && getIdentifierName(unwrapExpression(node.callee)) === "Response") {
     return "response";
@@ -355,13 +368,17 @@ function classifySink(node: AstNode, contextNames: ReadonlySet<string>): "log" |
 }
 
 interface InspectConfig {
+  readonly context: RuleContext;
   readonly sink: "log" | "response";
   readonly sensitiveWords: ReadonlySet<string>;
   readonly catchParams: ReadonlySet<string>;
   readonly forbidErrorInResponses: boolean;
   readonly forbidErrorMessageInLogs: boolean;
-  readonly allowCacheTokenBody: boolean;
   readonly report: (node: AstNode, messageId: string, data?: Record<string, string>) => void;
+}
+
+function emitsSecret(name: string, cfg: InspectConfig): boolean {
+  return isSensitiveName(name, cfg.sensitiveWords) && (cfg.sink === "log" || !isAnswerable(name));
 }
 
 const VALUELESS_BINARY_OPS = new Set(["===", "!==", "==", "!=", "<", "<=", ">", ">=", "in", "instanceof"]);
@@ -388,7 +405,7 @@ function inspectMemberOutput(node: AstNode, cfg: InspectConfig): void {
     cfg.report(node, "rawUrlInLog");
     return;
   }
-  if ((prop === "message" || prop === "stack") && isErrorValue(node.object, cfg.catchParams)) {
+  if ((prop === "message" || prop === "stack") && isErrorValue(node.object, cfg, prop)) {
     if (cfg.sink === "response" && cfg.forbidErrorInResponses) {
       cfg.report(node, "errorResponse");
       return;
@@ -398,7 +415,7 @@ function inspectMemberOutput(node: AstNode, cfg: InspectConfig): void {
       return;
     }
   }
-  if (prop !== undefined && isSensitiveName(prop, cfg.sensitiveWords)) {
+  if (prop !== undefined && emitsSecret(prop, cfg)) {
     cfg.report(node, "sensitiveValue", { name: prop });
     return;
   }
@@ -420,7 +437,7 @@ function inspectObjectOutput(node: AstNode, cfg: InspectConfig): void {
     const unwrappedVal = isAstNode(prop.value) ? unwrapExpression(prop.value) : undefined;
     if (unwrappedVal !== undefined && isRedactedMakeCall(unwrappedVal)) continue;
     const key = getPropertyName(prop.key, Boolean(prop.computed));
-    if (key !== undefined && isSensitiveName(key, cfg.sensitiveWords)) {
+    if (key !== undefined && emitsSecret(key, cfg)) {
       cfg.report(prop, "sensitiveValue", { name: key });
       continue;
     }
@@ -458,7 +475,7 @@ function inspectCompoundOutput(node: AstNode, cfg: InspectConfig): void {
     const calleeId = getIdentifierName(callee);
     if (calleeId === "String") {
       const firstArg = node.arguments?.[0];
-      if (isErrorValue(firstArg, cfg.catchParams)) {
+      if (isErrorValue(firstArg, cfg)) {
         if (cfg.sink === "response" && cfg.forbidErrorInResponses) {
           cfg.report(node, "errorResponse");
           return;
@@ -507,13 +524,12 @@ function inspectOutputExpr(rawNode: AstNode | null | undefined, cfg: InspectConf
     return;
   }
   if (node.type === "Identifier") {
-    if (cfg.sink === "response" && cfg.forbidErrorInResponses && isErrorValue(node, cfg.catchParams)) {
+    if (cfg.sink === "response" && cfg.forbidErrorInResponses && isErrorValue(node, cfg)) {
       cfg.report(node, "errorResponse");
       return;
     }
-    if (cfg.allowCacheTokenBody) return;
     const name = getIdentifierName(node);
-    if (name !== undefined && isSensitiveName(name, cfg.sensitiveWords)) {
+    if (name !== undefined && emitsSecret(name, cfg)) {
       cfg.report(node, "sensitiveValue", { name });
     }
     return;
@@ -582,12 +598,12 @@ export const noSensitiveOutput: RuleModule = {
         if (name !== undefined) catchParams.add(name);
       }
       const cfg: InspectConfig = {
+        context,
         sink,
         sensitiveWords,
         catchParams,
         forbidErrorInResponses,
         forbidErrorMessageInLogs,
-        allowCacheTokenBody: isCacheApiPutNewResponse(node),
         report: (target, messageId, data) => {
           if (data !== undefined) {
             context.report({ node: target, messageId, data });

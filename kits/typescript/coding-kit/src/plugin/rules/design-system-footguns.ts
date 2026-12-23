@@ -1,4 +1,4 @@
-import type { RuleModule } from "../ast.ts";
+import type { AstNode, RuleModule } from "../ast.ts";
 import {
   collectCallClassTokens,
   collectJsxClassAttributeTokens,
@@ -12,27 +12,52 @@ interface BannedUtility {
 }
 
 const DEFAULT_FOOTGUN_CLASSES: Readonly<Record<string, BannedUtility>> = {
-  "transition-all": {
-    why: "animates every layout property and causes jank",
-    instead: "transition-colors, transition-opacity, or transition-transform",
-  },
   "h-screen": {
-    why: "uses 100vh which clips behind mobile browser chrome",
+    why: "is 100vh, and a phone's browser bars cover the end of it",
     instead: "h-dvh or h-svh",
   },
-  "min-h-screen": {
-    why: "uses 100vh which overflows behind mobile browser toolbars",
-    instead: "min-h-dvh or min-h-svh",
-  },
   "max-h-screen": {
-    why: "uses 100vh which miscomputes on mobile viewports",
+    why: "is 100vh, and a phone's browser bars cover the end of it",
     instead: "max-h-dvh or max-h-svh",
   },
-  "overflow-x-hidden": {
-    why: "breaks `position: sticky` descendants",
-    instead: "overflow-x-clip",
-  },
 };
+
+/** Tailwind's transition for one kind of change, by the utilities that make the change. */
+const TRANSITIONS: readonly (readonly [instead: string, utility: RegExp])[] = [
+  [
+    "transition-colors",
+    /^(?:bg|text|border|fill|stroke|decoration|from|via|to)-(?!\d|\[\d|(?:xs|sm|base|lg|xl|none|solid|dashed|cover|contain|center|left|right|[trblxyse])(?:-|$))/,
+  ],
+  ["transition-opacity", /^opacity-/],
+  ["transition-transform", /^-?(?:scale|translate|rotate|skew)-/],
+  ["transition-shadow", /^(?:shadow|ring)(?:-|$)/],
+];
+
+/** A variant that comes and goes while the page is open: `hover:`, `group-focus:`, `data-[state=open]:`. */
+const STATE_VARIANT =
+  /(?:hover|focus|active|disabled|checked|open|closed|selected|pressed|invalid|starting|data-|aria-)/;
+/** A width breakpoint that phones do not reach. */
+const WIDE_VARIANT = /(?:^|:)(?:md|lg|xl|2xl):/;
+
+/** Whether an element around this one shows only from a wide screen on: `hidden lg:block`. */
+function isHiddenOnPhones(node: AstNode): boolean {
+  for (let cur = node.parent; cur !== null && cur !== undefined; cur = cur.parent) {
+    if (cur.type !== "JSXElement") continue;
+    const tokens = (cur.openingElement?.attributes ?? []).flatMap((attr) => collectJsxClassAttributeTokens(attr));
+    const hides = tokens.some((token) => token.variants === "" && token.utility === "hidden");
+    if (hides && tokens.some((token) => WIDE_VARIANT.test(token.variants))) return true;
+  }
+  return false;
+}
+
+/** The one transition that covers all of a class list's state changes, or undefined when none or several do. */
+function exactTransition(transition: ClassToken, tokens: readonly ClassToken[]): string | undefined {
+  // Another string in the list is a condition's branch, and it can change anything.
+  if (tokens.some((token) => token.node !== transition.node)) return undefined;
+  const changes = tokens.filter((token) => STATE_VARIANT.test(token.variants));
+  if (changes.length === 0) return undefined;
+  return TRANSITIONS.find(([, utility]) => changes.every((change) => utility.test(change.utility)))?.[0];
+}
 
 const PHYSICAL_TO_LOGICAL: Readonly<Record<string, string>> = {
   "ml-": "ms-",
@@ -84,9 +109,11 @@ export const designSystemFootguns: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow universal CSS/Tailwind footguns (`transition-all`, `h-screen`/`min-h-screen`, `overflow-x-hidden`), with opt-in logical RTL enforcement and numeric `z-index` bans.",
+        "Refuse Tailwind classes that break on phones or stutter (`h-screen`, and `transition-all` where one exact transition covers the change), with opt-in logical RTL enforcement and numeric `z-index` bans.",
     },
     messages: {
+      wideTransition:
+        "`{{cls}}` also animates every size and position that changes, which stutters; only one kind of thing changes here, so use `{{instead}}`.",
       footgunClass: "Avoid `{{cls}}` ({{why}}); use `{{instead}}` instead.",
       physicalClass:
         "Avoid physical-direction class `{{cls}}` for RTL-safe layouts; use logical `{{instead}}` instead.",
@@ -113,15 +140,24 @@ export const designSystemFootguns: RuleModule = {
     const enforceLogical = options.enforceLogical === true;
     const banNumericZ = options.banNumericZIndex === true;
     const allowZZero = options.allowZZero !== false;
-    const bannedMap: Record<string, BannedUtility> = {
-      ...(banFootguns ? DEFAULT_FOOTGUN_CLASSES : undefined),
-      ...options.extraBannedClasses,
+
+    const findBanned = (token: ClassToken): BannedUtility | undefined => {
+      const extra = options.extraBannedClasses?.[token.utility];
+      if (extra !== undefined || !banFootguns || WIDE_VARIANT.test(token.variants)) return extra;
+      const footgun = DEFAULT_FOOTGUN_CLASSES[token.utility];
+      return footgun !== undefined && isHiddenOnPhones(token.node) ? undefined : footgun;
     };
 
     const inspectTokens = (tokens: readonly ClassToken[]): void => {
       const hasCenterTranslate = tokens.some((t) => t.utility === "-translate-x-1/2");
       for (const token of tokens) {
-        const footgun = bannedMap[token.utility];
+        const exact = banFootguns && token.utility === "transition-all" ? exactTransition(token, tokens) : undefined;
+        if (exact !== undefined) {
+          const instead = `${token.variants}${exact}`;
+          context.report({ node: token.node, messageId: "wideTransition", data: { cls: token.raw, instead } });
+          continue;
+        }
+        const footgun = findBanned(token);
         if (footgun !== undefined) {
           context.report({
             node: token.node,

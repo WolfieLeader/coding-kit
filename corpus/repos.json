@@ -4,7 +4,27 @@
       "repo": "anomalyco/browse",
       "sha": "a256cc5386c6767eb91d13764ee1e2b7503a3d51",
       "files": 421,
-      "config": { "runtime": ["node"], "style": "effect", "kind": "service" }
+      "config": {
+        "runtime": ["node"],
+        "style": "effect",
+        "kind": "service",
+        "paths": {
+          "tests": [
+            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+            "**/__tests__/**",
+            "**/tests/**",
+            "**/test/**"
+          ],
+          "scripts": ["cli/script/**", "stress/**"],
+          "config": ["cli/src/relay/config.ts", "cli/src/setup/environment.ts"]
+        },
+        "ignorePatterns": [
+          {
+            "files": ["rust/crates/browse-page/js/injected-script.js"],
+            "reason": "Playwright's own bundle, copied in."
+          }
+        ]
+      }
     },
     {
       "repo": "anomalyco/nightmail",
@@ -15,50 +35,212 @@
         "style": "plain",
         "schema": "zod",
         "server": "hono",
-        "packages": { "app": { "runtime": ["browser"], "frontend": "react" } }
+        "packages": {
+          "app": {
+            "runtime": ["browser"],
+            "frontend": "react"
+          }
+        },
+        "paths": {
+          "tests": [
+            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+            "**/__tests__/**",
+            "**/tests/**",
+            "**/test/**",
+            "api/tear/**"
+          ],
+          "scripts": ["api/scripts/**", "app/scripts/**", "sdk/src/migrate-inbound.ts"],
+          "config": ["api/src/config.ts", "support/src/env.ts"]
+        }
       }
     },
     {
       "repo": "anomalyco/opencode",
       "sha": "63258d4a6ff186f9052f7a32d20f00cbe23ca938",
       "files": 5514,
-      "config": { "runtime": ["bun"], "style": "effect", "server": "effect-server" }
+      "config": {
+        "runtime": ["bun"],
+        "style": "effect",
+        "server": "effect-server",
+        "packages": {
+          "packages/cli": {
+            "runtime": ["bun"],
+            "kind": "cli"
+          },
+          "packages/desktop": {
+            "runtime": ["browser"]
+          },
+          "packages/nav-menus": {
+            "runtime": ["browser"]
+          },
+          "packages/ui": {
+            "runtime": ["browser"]
+          }
+        },
+        "paths": {
+          "tests": [
+            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+            "**/__tests__/**",
+            "**/tests/**",
+            "**/test/**"
+          ],
+          "scripts": [
+            "packages/cli-rs/parity/**",
+            "packages/desktop/perf/**",
+            "packages/plugins/figma/skills/*/scripts/**",
+            "services/site/src/docs/script/**"
+          ],
+          "config": [
+            "packages/cli/src/env.ts",
+            "packages/data/core/src/resource.ts",
+            "packages/script/src/index.ts",
+            "services/site/src/lib/resource.node.ts"
+          ]
+        },
+        "ignorePatterns": [
+          {
+            "files": [
+              "script/oxlint/anti-slop/vendor/**",
+              "services/site/public/font/vendor/**",
+              "services/site/public/arcade3d/draco/**"
+            ],
+            "reason": "Other projects' code, copied in."
+          }
+        ]
+      }
     },
     {
       "repo": "documenso/documenso",
       "sha": "9ffe6f6dddc080e511b3dfac22e9de7f7d1f28b5",
       "files": 2513,
       "config": {
-        "runtime": ["node", "browser"],
+        "runtime": ["node"],
         "style": "plain",
-        "frontend": "react",
         "server": "hono",
-        "schema": "zod"
+        "schema": "zod",
+        "packages": {
+          "apps/docs": {
+            "runtime": ["node", "browser"],
+            "framework": "nextjs"
+          },
+          "apps/openpage-api": {
+            "runtime": ["node"],
+            "framework": "nextjs"
+          },
+          "apps/remix": {
+            "runtime": ["node", "browser"],
+            "frontend": "react",
+            "server": "hono"
+          },
+          "packages/ui": {
+            "runtime": ["browser"],
+            "frontend": "react"
+          }
+        },
+        "paths": {
+          "tests": [
+            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+            "**/__tests__/**",
+            "**/tests/**",
+            "**/test/**",
+            "packages/app-tests/e2e/**"
+          ],
+          "config": ["packages/lib/utils/env.ts", "packages/prisma/helper.ts"],
+          "scripts": ["packages/prisma/seed/**"]
+        }
       }
     },
     {
       "repo": "kitlangton/motel",
       "sha": "31186212365f705ba539c4befbf34a9b9e4bbcfe",
       "files": 105,
-      "config": { "runtime": ["bun"], "style": "effect", "server": "effect-server" }
+      "config": {
+        "runtime": ["bun"],
+        "style": "effect",
+        "server": "effect-server",
+        "paths": {
+          "tests": [
+            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+            "**/__tests__/**",
+            "**/tests/**",
+            "**/test/**"
+          ],
+          "scripts": ["skills/motel-debug/scripts/**"],
+          "config": ["src/config.ts"]
+        }
+      }
     },
     {
       "repo": "midday-ai/midday",
       "sha": "51587319f26a0ffaa9dfccab1920373cb65689b7",
       "files": 2037,
       "config": {
-        "runtime": ["node", "browser"],
+        "runtime": ["node"],
         "style": "plain",
-        "framework": "nextjs",
         "server": "hono",
-        "schema": "zod"
+        "schema": "zod",
+        "packages": {
+          "apps/dashboard": {
+            "runtime": ["node", "browser"],
+            "framework": "nextjs"
+          },
+          "apps/website": {
+            "runtime": ["node", "browser"],
+            "framework": "nextjs"
+          },
+          "packages/cli": {
+            "runtime": ["node"],
+            "kind": "cli"
+          },
+          "packages/ui": {
+            "runtime": ["browser"],
+            "frontend": "react"
+          },
+          "packages/workbench": {
+            "runtime": ["node", "browser"],
+            "frontend": "react",
+            "server": "hono"
+          }
+        },
+        "paths": {
+          "tests": [
+            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+            "**/__tests__/**",
+            "**/tests/**",
+            "**/test/**"
+          ],
+          "scripts": [
+            "packages/db/src/scripts/**",
+            "apps/api/evals/**",
+            "packages/insights/evals/**"
+          ],
+          "config": [
+            "packages/utils/src/envs.ts",
+            "packages/cli/src/utils/env.ts",
+            "apps/worker/src/utils/env.ts"
+          ]
+        }
       }
     },
     {
       "repo": "openauthjs/openauth",
       "sha": "98dc59625e656eace1d7be165500af8ec351be41",
       "files": 118,
-      "config": { "runtime": ["node"], "style": "plain", "server": "hono", "schema": "none" }
+      "config": {
+        "runtime": ["node"],
+        "style": "plain",
+        "server": "hono",
+        "schema": "none",
+        "paths": {
+          "tests": [
+            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+            "**/__tests__/**",
+            "**/tests/**",
+            "**/test/**"
+          ],
+          "scripts": ["www/generate.ts"]
+        }
+      }
     }
   ],
   "go": [

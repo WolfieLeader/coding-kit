@@ -127,7 +127,7 @@ tsTester.run("safe-redirect (TanStack & const-folded bypasses)", getRule("safe-r
       errors: [{ messageId: "unsafeRedirect" }],
     },
     {
-      code: "function f(userBase: string) { return Response.redirect(new URL('/path', userBase)); }",
+      code: "function f(request: Request) { return Response.redirect(new URL('/path', request.headers.get('origin'))); }",
       errors: [{ messageId: "unsafeRedirect" }],
     },
   ],
@@ -240,32 +240,33 @@ tsTester.run(
 // 8. no-weak-crypto: subtle.encrypt static IV, pbkdf2 sha1, createSign RSA-SHA1, const algo/IV, alias
 tsTester.run("no-weak-crypto (subtle IV, pbkdf2, createSign & const folding)", getRule("no-weak-crypto"), {
   valid: [
+    'import { createHash } from "node:crypto"; const etag = createHash("md5").update(html).digest("hex");',
     'import { createHash } from "node:crypto"; createHash("sha256").update(data).digest("hex");',
     'crypto.subtle.encrypt({ name: "AES-GCM", iv: crypto.getRandomValues(new Uint8Array(12)) }, key, data);',
   ],
   invalid: [
     {
-      code: 'import { createHash } from "node:crypto"; const algo = "md5"; createHash(algo);',
+      code: 'import { createHash } from "node:crypto"; const algo = "md5"; const signature = createHash(algo);',
       errors: [{ messageId: "weakHash" }],
     },
     {
-      code: 'import { createHash } from "node:crypto"; createHash("md" + "5");',
+      code: 'import { createHash } from "node:crypto"; const signature = createHash("md" + "5");',
       errors: [{ messageId: "weakHash" }],
     },
     {
-      code: 'import { createHash } from "node:crypto"; let alg = "sha1"; createHash(alg);',
+      code: 'import { createHash } from "node:crypto"; let alg = "sha1"; const signature = createHash(alg);',
       errors: [{ messageId: "weakHash" }],
     },
     {
-      code: 'import { createHash } from "node:crypto"; let alg; alg = "md5"; createHash(alg);',
+      code: 'import { createHash } from "node:crypto"; let alg; alg = "md5"; const signature = createHash(alg);',
       errors: [{ messageId: "weakHash" }],
     },
     {
-      code: 'import { createHash } from "node:crypto"; createHash(flag ? "md5" : "sha256");',
+      code: 'import { createHash } from "node:crypto"; const signature = createHash(flag ? "md5" : "sha256");',
       errors: [{ messageId: "weakHash" }],
     },
     {
-      code: 'import * as crypto from "node:crypto"; Reflect.apply(crypto.createHash, null, ["sha" + "1"]);',
+      code: 'import * as crypto from "node:crypto"; const signature = Reflect.apply(crypto.createHash, null, ["sha" + "1"]);',
       errors: [{ messageId: "weakHash" }],
     },
     {
@@ -429,28 +430,18 @@ tsTester.run("require-select-columns (relational query API & bare returning)", g
   valid: [
     "db.query.users.findMany({ columns: { id: true, name: true } });",
     "db.insert(users).values(row).returning({ id: users.id });",
+    // The caller gets the whole row, so another file decides which columns it needs.
+    "export const create = (row) => db.insert(users).values(row).returning();",
+    "export const list = () => db.query.users.findMany();",
   ],
   invalid: [
-    {
-      code: "db.insert(users).values(row).returning();",
-      errors: [{ messageId: "selectStar" }],
-    },
-    {
-      code: "db.update(users).set({ active: false }).where(eq(users.id, id)).returning();",
-      errors: [{ messageId: "selectStar" }],
-    },
-    {
-      code: "db.delete(users).where(eq(users.id, id)).returning();",
-      errors: [{ messageId: "selectStar" }],
-    },
-    {
-      code: "db.query.users.findMany();",
-      errors: [{ messageId: "selectStar" }],
-    },
-    {
-      code: "db.query.users.findFirst({ where: eq(users.id, id) });",
-      errors: [{ messageId: "selectStar" }],
-    },
+    ...[
+      "db.insert(users).values(row).returning();",
+      "db.update(users).set({ active: false }).where(eq(users.id, id)).returning();",
+      "db.delete(users).where(eq(users.id, id)).returning();",
+      "db.query.users.findMany();",
+      "db.query.users.findFirst({ where: eq(users.id, id) });",
+    ].map((code) => ({ code, errors: [{ messageId: "noColumns" }] })),
   ],
 });
 
@@ -545,17 +536,16 @@ tsTester.run("try-holds-only-io (Effect 4 Schema.decodeUnknownSync & alias)", ge
 tsTester.run("effect-error-channel (Effect.ignore, DB promise & cursor pagination)", getRule("effect-error-channel"), {
   valid: [
     'import { Effect } from "effect"; export const prog = Effect.gen(function* () { let cursor: string | undefined = "a"; while (cursor !== undefined) { const page = yield* fetchPage(cursor); cursor = page.next; } });',
-    'import { Effect } from "effect"; export const prog = eff.pipe(Effect.tapError(Effect.logError), Effect.ignore);',
+    // `ignore` is the written way to say that a failure here doesn't matter.
+    'import { Effect } from "effect"; export const prog = Effect.ignore(eff);',
+    'import { Effect } from "effect"; export const prog = eff.pipe(Effect.ignore);',
     'import { Effect } from "effect"; it.effect("runs effect natively", () => Effect.succeed(1));',
     'import { Effect } from "effect"; it.live("runs live effect", () => Effect.gen(function* () { return 1; }));',
   ],
   invalid: [
     {
-      code: 'import { Effect } from "effect"; export const prog = Effect.ignore(eff);',
-      errors: [{ messageId: "swallowedError" }],
-    },
-    {
-      code: 'import { Effect } from "effect"; export const prog = eff.pipe(Effect.ignore);',
+      // It hides defects too: a bug in `eff` leaves no trace.
+      code: 'import { Effect } from "effect"; export const prog = eff.pipe(Effect.ignoreCause);',
       errors: [{ messageId: "swallowedError" }],
     },
     {

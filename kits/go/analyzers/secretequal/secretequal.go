@@ -21,17 +21,27 @@
 // prefix ("sha256="+hex.EncodeToString(mac.Sum(nil))). A plain hash's Sum is a
 // checksum anyone can compute, so it is not.
 //
+// A token is also a word of a text and a mark in a list, and a signature the
+// shape of a record. These two words count only in a file that a guess can
+// reach: one that imports a server's packages (net/http, gRPC, Connect, a
+// router) or verifies something (crypto/hmac, crypto/subtle). A token that says
+// what it grants (resetToken, refreshToken) counts everywhere.
+//
 // Nobody guesses in these, so they are not reported: a comparison with a
-// constant; two fields of one value (r.Password != r.PasswordConfirm), since the
+// constant or a text put together with one (issuer+"/oauth/token", but not
+// "Bearer "+token); a digest that a Hash function returns for one value, since
+// a second is a key; two fields of one value (r.Password != r.PasswordConfirm), since the
 // caller sent both; and one field, other than a password, of two values both
 // named as stored (row.Token != current.Token).
 package secretequal
 
 import (
 	"go/ast"
+	exact "go/constant"
 	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -42,6 +52,13 @@ import (
 
 // secretWords are the words of a name, in lower case, that mark a secret.
 var secretWords = []string{"secret", "token", "password", "passwd", "signature", "hmac", "apikey"}
+
+// vagueWords have other meanings where no guess arrives.
+var vagueWords = []string{"token", "signature"}
+
+// grantingWords before "token" say what whoever holds it may do. An access token
+// is not one: far from a server, a client looks whether its own has changed.
+var grantingWords = []string{"api", "auth", "csrf", "invite", "refresh", "reset", "session", "verification"}
 
 // cursorWords before "token" make it a pagination cursor, which is no secret.
 var cursorWords = []string{"page", "next", "continuation"}
@@ -72,12 +89,26 @@ var Analyzer = &analysis.Analyzer{
 	Run:      run,
 }
 
+// guessPaths are the packages through which a guess arrives, or which verify one.
+var guessPaths = []string{
+	"net/http", "crypto/hmac", "crypto/subtle", "google.golang.org/grpc", "connectrpc.com/connect",
+	"github.com/coder/websocket", "github.com/danielgtaylor/huma", "github.com/gin-gonic/gin", "github.com/go-chi/chi",
+	"github.com/gofiber/fiber", "github.com/gorilla/mux", "github.com/labstack/echo",
+}
+
+func takesGuesses(imp *ast.ImportSpec) bool {
+	path := strings.Trim(imp.Path.Value, `"`)
+
+	return slices.ContainsFunc(guessPaths, func(p string) bool { return path == p || strings.HasPrefix(path, p+"/") })
+}
+
 const message = "compare secrets in constant time with subtle.ConstantTimeCompare or hmac.Equal: " +
 	"this comparison stops at the first byte that differs, and the time it takes tells an attacker how much of a guess was right"
 
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
 		vars := hashSums(pass.TypesInfo, insp)
+		guessed := false // whether a guess can reach the file at hand
 		nodes := []ast.Node{(*ast.File)(nil), (*ast.BinaryExpr)(nil), (*ast.CallExpr)(nil)}
 
 		insp.WithStack(nodes, func(n ast.Node, push bool, _ []ast.Node) bool {
@@ -87,16 +118,18 @@ func run(pass *analysis.Pass) (any, error) {
 
 			switch n := n.(type) {
 			case *ast.File:
+				guessed = slices.ContainsFunc(n.Imports, takesGuesses)
+
 				// A test compares what it made itself; nothing there is timed by an attacker.
 				return !typeutil.IsGenerated(n) && !typeutil.IsTestFile(pass, n)
 			case *ast.BinaryExpr:
-				if (n.Op == token.EQL || n.Op == token.NEQ) && comparesSecret(pass, vars, n.X, n.Y) {
+				if (n.Op == token.EQL || n.Op == token.NEQ) && comparesSecret(pass, vars, guessed, n.X, n.Y) {
 					pass.Reportf(n.OpPos, message)
 				}
 			case *ast.CallExpr:
 				fn := typeutil.CalleeFunc(pass.TypesInfo, n)
 				if (typeutil.IsFunc(fn, "bytes", "Equal") || typeutil.IsFunc(fn, "strings", "EqualFold")) &&
-					len(n.Args) == 2 && comparesSecret(pass, vars, n.Args[0], n.Args[1]) {
+					len(n.Args) == 2 && comparesSecret(pass, vars, guessed, n.Args[0], n.Args[1]) {
 					pass.Reportf(n.Pos(), message)
 				}
 			}
@@ -204,7 +237,7 @@ func isMACSum(info *types.Info, macs map[types.Object]bool, e ast.Expr) bool {
 
 // comparesSecret says whether x and y are text or bytes, neither a constant
 // nor both fields of one value, and one of them a secret.
-func comparesSecret(pass *analysis.Pass, vars macVars, x, y ast.Expr) bool {
+func comparesSecret(pass *analysis.Pass, vars macVars, guessed bool, x, y ast.Expr) bool {
 	if constant(pass, x) || constant(pass, y) || !textual(pass.TypesInfo.TypeOf(x)) || !textual(pass.TypesInfo.TypeOf(y)) ||
 		sameValueFields(pass.TypesInfo, x, y) {
 		return false
@@ -214,8 +247,30 @@ func comparesSecret(pass *analysis.Pass, vars macVars, x, y ast.Expr) bool {
 		return true
 	}
 
-	return (secretName(pass, x) || secretName(pass, y)) &&
+	return !public(pass, x) && !public(pass, y) && (secretName(pass, guessed, x) || secretName(pass, guessed, y)) &&
 		!storedFields(pass.TypesInfo, x, y)
+}
+
+// public says whether e is a digest that a Hash function returns, whose timing
+// tells nothing of the secret, or a text put together with a constant.
+func public(pass *analysis.Pass, e ast.Expr) bool {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.CallExpr:
+		fn := typeutil.CalleeFunc(pass.TypesInfo, e)
+
+		return fn != nil && len(e.Args) == 1 && typeutil.Words(fn.Name())[0] == "hash"
+	case *ast.BinaryExpr:
+		return (constant(pass, e.X) || constant(pass, e.Y)) && !bearer(pass, e.X)
+	}
+
+	return false
+}
+
+// bearer says whether e is the constant before the token of an Authorization header.
+func bearer(pass *analysis.Pass, e ast.Expr) bool {
+	value := pass.TypesInfo.Types[e].Value
+
+	return value != nil && value.Kind() == exact.String && strings.EqualFold(strings.TrimSpace(exact.StringVal(value)), "bearer")
 }
 
 // sameValueFields says whether x and y are fields of the same value, such as
@@ -301,28 +356,32 @@ func textual(t types.Type) bool {
 }
 
 // secretName says whether e is held in a name that marks a secret: a
-// variable, a field, a method's result, or a conversion of one of those.
-func secretName(pass *analysis.Pass, e ast.Expr) bool {
+// variable, a field, a method's result, a conversion of one of those, or an
+// Authorization header made of one.
+func secretName(pass *analysis.Pass, guessed bool, e ast.Expr) bool {
 	var name string
 
 	switch e := ast.Unparen(e).(type) {
+	case *ast.BinaryExpr:
+		return bearer(pass, e.X) && secretName(pass, guessed, e.Y)
 	case *ast.Ident:
 		name = e.Name
 	case *ast.SelectorExpr:
 		name = e.Sel.Name
 	case *ast.CallExpr:
 		if tv, ok := pass.TypesInfo.Types[e.Fun]; ok && tv.IsType() && len(e.Args) == 1 {
-			return secretName(pass, e.Args[0])
+			return secretName(pass, guessed, e.Args[0])
 		}
 
-		return secretName(pass, e.Fun)
+		return secretName(pass, guessed, e.Fun)
 	}
 
-	return secretWordsIn(typeutil.Words(name))
+	return secretWordsIn(typeutil.Words(name), guessed)
 }
 
-// secretWordsIn says whether the words of a name mark a secret.
-func secretWordsIn(ws []string) bool {
+// secretWordsIn says whether the words of a name mark a secret, in a file that
+// a guess can reach or not.
+func secretWordsIn(ws []string, guessed bool) bool {
 	if n := len(ws); n > 1 && slices.Contains(lastLabelWords, ws[n-1]) && ws[n-2] != "from" { // not tokenFromEnv
 		return ws[n-1] == "hash" && containsAny(ws, hashedWords)
 	}
@@ -333,7 +392,8 @@ func secretWordsIn(ws []string) bool {
 			w, next = "apikey", next+1
 		}
 
-		if !slices.Contains(secretWords, w) {
+		grants := w == "token" && i > 0 && slices.Contains(grantingWords, ws[i-1])
+		if !slices.Contains(secretWords, w) || !guessed && !grants && slices.Contains(vagueWords, w) {
 			continue
 		}
 

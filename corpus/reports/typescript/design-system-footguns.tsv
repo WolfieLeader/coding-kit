@@ -1,294 +1,56 @@
 real	documenso/documenso/apps/docs/src/app/(home)/page.tsx:196:21	only the border colour changes on hover; transition-colors covers it
--	documenso/documenso/apps/docs/src/app/(home)/page.tsx:211:21
--	documenso/documenso/apps/docs/src/app/(home)/page.tsx:42:21
--	documenso/documenso/apps/docs/src/app/(home)/page.tsx:56:21
-false	documenso/documenso/apps/docs/src/app/(home)/page.tsx:70:21	animates border colour and shadow together; no suggested class covers both
--	documenso/documenso/apps/docs/src/app/layout.tsx:32:23
--	documenso/documenso/apps/remix/app/components/dialogs/ai-field-detection-dialog.tsx:244:32
--	documenso/documenso/apps/remix/app/components/dialogs/ai-recipient-detection-dialog.tsx:206:32
--	documenso/documenso/apps/remix/app/components/dialogs/organisation-create-dialog.tsx:340:13
--	documenso/documenso/apps/remix/app/components/dialogs/organisation-create-dialog.tsx:373:15
--	documenso/documenso/apps/remix/app/components/dialogs/template-use-dialog.tsx:350:30
--	documenso/documenso/apps/remix/app/components/embed/embed-paywall.tsx:7:20
--	documenso/documenso/apps/remix/app/components/embed/multisign/multi-sign-document-signing-view.tsx:223:20
--	documenso/documenso/apps/remix/app/components/forms/public-profile-form.tsx:159:44
--	documenso/documenso/apps/remix/app/components/general/animated-document-scanner.tsx:30:19
--	documenso/documenso/apps/remix/app/components/general/document-signing/csc-recipient-blocked-page.tsx:28:20
--	documenso/documenso/apps/remix/app/components/general/document-signing/csc-recipient-signing-in-progress-page.tsx:63:20
-false	documenso/documenso/apps/remix/app/components/general/document-signing/document-signing-form.tsx:139:22	already a scroll container by overflow-y-auto; clip would compute to hidden
-real	documenso/documenso/apps/remix/app/components/general/document-signing/document-signing-page-view-v2.tsx:76:20	signing page is sized to 100vh, so its bottom hides behind phone toolbars
--	documenso/documenso/apps/remix/app/components/general/document/document-certificate-qr-view.tsx:179:20
--	documenso/documenso/apps/remix/app/components/general/envelope-editor/envelope-editor.tsx:178:20
-false	documenso/documenso/apps/remix/app/components/general/envelope/envelope-drop-zone-wrapper.tsx:163:44	list wrapper under a header, taller than the screen with either unit
--	documenso/documenso/apps/remix/app/components/general/folder/folder-card.tsx:138:21
--	documenso/documenso/apps/remix/app/components/general/folder/folder-card.tsx:58:23
--	documenso/documenso/apps/remix/app/components/general/generic-error-layout.tsx:61:20
--	documenso/documenso/apps/remix/app/routes/_authenticated+/dashboard.tsx:106:37
--	documenso/documenso/apps/remix/app/routes/_authenticated+/dashboard.tsx:180:39
--	documenso/documenso/apps/remix/app/routes/_authenticated+/o.$orgUrl._index.tsx:143:29
--	documenso/documenso/apps/remix/app/routes/_authenticated+/t.$teamUrl+/documents.$id.edit.tsx:60:22
+real	documenso/documenso/apps/docs/src/app/(home)/page.tsx:211:21	only colours change on hover; transition-colors covers them
+real	documenso/documenso/apps/remix/app/components/forms/public-profile-form.tsx:159:44	only colours change on hover; transition-colors covers them
+dropped	documenso/documenso/apps/remix/app/components/general/document-signing/document-signing-page-view-v2.tsx:76:20	signing page is sized to 100vh, so its bottom hides behind phone toolbars. The kit now asks only where the class is always wrong; here it depends on what the page holds
+real	documenso/documenso/apps/remix/app/components/general/envelope-editor/envelope-editor.tsx:178:20	as tall as 100vh, so its bottom hides behind phone toolbars
+real	documenso/documenso/apps/remix/app/components/general/folder/folder-card.tsx:138:21	only colours change on hover; transition-colors covers them
+real	documenso/documenso/apps/remix/app/components/general/folder/folder-card.tsx:58:23	only colours change on hover; transition-colors covers them
+real	documenso/documenso/apps/remix/app/components/general/generic-error-layout.tsx:61:20	centred in 100vh, so off centre behind phone toolbars
+real	documenso/documenso/apps/remix/app/routes/_authenticated+/dashboard.tsx:106:37	only colours change on hover; transition-colors covers them
+real	documenso/documenso/apps/remix/app/routes/_authenticated+/dashboard.tsx:180:39	only colours change on hover; transition-colors covers them
+real	documenso/documenso/apps/remix/app/routes/_authenticated+/o.$orgUrl._index.tsx:143:29	only colours change on hover; transition-colors covers them
+real	documenso/documenso/apps/remix/app/routes/_authenticated+/t.$teamUrl+/documents.$id.edit.tsx:60:22	centred in 100vh, so off centre behind phone toolbars
 real	documenso/documenso/apps/remix/app/routes/_authenticated+/t.$teamUrl+/documents.$id.edit.tsx:69:22	loading screen centred in 100vh, partly behind phone toolbars
-real	documenso/documenso/apps/remix/app/routes/_profile+/_layout.tsx:38:20	public profile page can be short; 100vh adds needless scroll on phones
-real	documenso/documenso/apps/remix/app/routes/_recipient+/_layout.tsx:38:20	layout of short recipient pages; 100vh adds needless scroll on phones
--	documenso/documenso/apps/remix/app/routes/_recipient+/sign.$token+/_index.tsx:449:22
--	documenso/documenso/apps/remix/app/routes/_recipient+/sign.$token+/_index.tsx:549:22
--	documenso/documenso/apps/remix/app/routes/_share+/_layout.tsx:5:21
--	documenso/documenso/apps/remix/app/routes/_unauthenticated+/_layout.tsx:8:21
--	documenso/documenso/apps/remix/app/routes/embed+/auth+/complete.tsx:52:20
--	documenso/documenso/apps/remix/app/routes/embed+/auth+/popup.tsx:358:20
--	documenso/documenso/apps/remix/app/routes/embed+/v1+/authoring+/_layout.tsx:124:22
--	documenso/documenso/apps/remix/app/routes/embed+/v2+/authoring+/_layout.tsx:160:30
--	documenso/documenso/apps/remix/app/routes/embed+/v2+/authoring+/envelope.create._index.tsx:147:22
-false	documenso/documenso/apps/remix/app/routes/embed+/v2+/authoring+/envelope.create._index.tsx:155:22	embed route shown in an iframe, where 100vh is the frame height
--	documenso/documenso/apps/remix/app/routes/embed+/v2+/authoring+/envelope.create._index.tsx:432:20
--	documenso/documenso/apps/remix/app/routes/embed+/v2+/authoring+/envelope.edit.$id.tsx:153:22
-false	documenso/documenso/apps/remix/app/routes/embed+/v2+/authoring+/envelope.edit.$id.tsx:161:22	embed route shown in an iframe, where 100vh is the frame height
--	documenso/documenso/apps/remix/app/routes/embed+/v2+/authoring+/envelope.edit.$id.tsx:372:20
-false	documenso/documenso/packages/email/preview/app/components/playground.tsx:124:20	developer tool with a fixed sidebar, used on a desktop only
--	documenso/documenso/packages/ui/components/common/copy-text-button.tsx:59:15
--	documenso/documenso/packages/ui/primitives/accordion.tsx:26:9
--	documenso/documenso/packages/ui/primitives/accordion.tsx:46:7
--	documenso/documenso/packages/ui/primitives/command.tsx:102:19
--	documenso/documenso/packages/ui/primitives/command.tsx:86:11
--	documenso/documenso/packages/ui/primitives/dialog.tsx:41:7
-false	documenso/documenso/packages/ui/primitives/input.tsx:15:11	animates the error ring, a box-shadow; no suggested class covers it
--	documenso/documenso/packages/ui/primitives/multiselect.tsx:426:19
--	documenso/documenso/packages/ui/primitives/pin-input.tsx:37:9
--	documenso/documenso/packages/ui/primitives/progress.tsx:16:17
--	documenso/documenso/packages/ui/primitives/sheet.tsx:100:16
--	documenso/documenso/packages/ui/primitives/sheet.tsx:42:7
--	documenso/documenso/packages/ui/primitives/sheet.tsx:75:16
--	documenso/documenso/packages/ui/primitives/signature-pad/signature-tabs.tsx:86:9
--	documenso/documenso/packages/ui/primitives/tabs.tsx:31:7
--	documenso/documenso/packages/ui/primitives/textarea.tsx:14:11
--	documenso/documenso/packages/ui/primitives/toast.tsx:18:7
--	documenso/documenso/packages/ui/primitives/toast.tsx:28:3
--	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/mfa/verify/page.tsx:16:22
--	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/oauth/layout.tsx:6:20
--	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/teams/page.tsx:43:22
--	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/connectors/callback/page.tsx:15:22
--	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/login/page.tsx:144:20
--	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/oauth-callback/page.tsx:32:22
--	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/p/[portalId]/portal-content.tsx:163:20
--	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/r/[linkId]/page.tsx:86:20
--	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/s/[shortId]/page.tsx:49:20
--	midday-ai/midday/apps/dashboard/src/app/global-error.tsx:25:24
--	midday-ai/midday/apps/dashboard/src/components/apps-tabs.tsx:19:15
-real	midday-ai/midday/apps/dashboard/src/components/apps-tabs.tsx:29:15	active tab margin animates with its colours; transition-colors stops that
--	midday-ai/midday/apps/dashboard/src/components/chat/tool-call-group.tsx:74:41
+dropped	documenso/documenso/apps/remix/app/routes/_profile+/_layout.tsx:38:20	public profile page can be short; 100vh adds needless scroll on phones. The kit now asks only where the class is always wrong; here it depends on what the page holds
+dropped	documenso/documenso/apps/remix/app/routes/_recipient+/_layout.tsx:38:20	layout of short recipient pages; 100vh adds needless scroll on phones. The kit now asks only where the class is always wrong; here it depends on what the page holds
+real	documenso/documenso/packages/ui/primitives/sheet.tsx:100:16	as tall as 100vh, so its bottom hides behind phone toolbars
+real	documenso/documenso/packages/ui/primitives/sheet.tsx:75:16	as tall as 100vh, so its bottom hides behind phone toolbars
+false	documenso/documenso/packages/ui/primitives/toast.tsx:18:7	a limit on a stack of messages that rarely reaches it
+real	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/oauth/layout.tsx:6:20	as tall as 100vh, so its bottom hides behind phone toolbars
+real	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/connectors/callback/page.tsx:15:22	centred in 100vh, so off centre behind phone toolbars
+real	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/oauth-callback/page.tsx:32:22	centred in 100vh, so off centre behind phone toolbars
+real	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/s/[shortId]/page.tsx:49:20	as tall as 100vh, so its bottom hides behind phone toolbars
+dropped	midday-ai/midday/apps/dashboard/src/components/apps-tabs.tsx:29:15	active tab margin animates with its colours; transition-colors stops that. The rule names a narrower transition only when one covers every change
+real	midday-ai/midday/apps/dashboard/src/components/chat/tool-call-group.tsx:74:41	centred in 100vh, so off centre behind phone toolbars
 false	midday-ai/midday/apps/dashboard/src/components/checkout-success-desktop.tsx:27:22	page of the desktop app's checkout, never shown on a phone
--	midday-ai/midday/apps/dashboard/src/components/desktop-sign-in-verify-code.tsx:27:22
--	midday-ai/midday/apps/dashboard/src/components/filter-list.tsx:232:40
+false	midday-ai/midday/apps/dashboard/src/components/desktop-sign-in-verify-code.tsx:27:22	a page of the desktop app, never shown on a phone
 real	midday-ai/midday/apps/dashboard/src/components/inbox/inbox-empty.tsx:11:20	empty inbox state is centred in 100vh, off centre behind phone toolbars
-false	midday-ai/midday/apps/dashboard/src/components/inbox/inbox-list-skeleton.tsx:17:21	static skeleton row; no property ever changes, so nothing animates
--	midday-ai/midday/apps/dashboard/src/components/inbox/inbox-tabs.tsx:21:15
--	midday-ai/midday/apps/dashboard/src/components/inbox/inbox-tabs.tsx:31:15
--	midday-ai/midday/apps/dashboard/src/components/invoice-view-wrapper.tsx:75:11
--	midday-ai/midday/apps/dashboard/src/components/invoice-view-wrapper.tsx:79:24
--	midday-ai/midday/apps/dashboard/src/components/invoice/payment-modal.tsx:113:22
--	midday-ai/midday/apps/dashboard/src/components/invoice/payment-modal.tsx:576:13
--	midday-ai/midday/apps/dashboard/src/components/invoice/payment-modal.tsx:602:9
--	midday-ai/midday/apps/dashboard/src/components/invoice/product-autocomplete.tsx:426:25
--	midday-ai/midday/apps/dashboard/src/components/invoice/product-autocomplete.tsx:439:27
--	midday-ai/midday/apps/dashboard/src/components/loading-transactions-event.tsx:128:21
--	midday-ai/midday/apps/dashboard/src/components/login-video-background.tsx:46:20
-false	midday-ai/midday/apps/dashboard/src/components/main-menu.tsx:142:13	fades opacity and slides together; no suggested class covers both
-false	midday-ai/midday/apps/dashboard/src/components/main-menu.tsx:202:15	the sidebar width is animated on purpose; no suggested class covers width
--	midday-ai/midday/apps/dashboard/src/components/main-menu.tsx:233:21
--	midday-ai/midday/apps/dashboard/src/components/main-menu.tsx:251:13
--	midday-ai/midday/apps/dashboard/src/components/metrics/metrics-view.tsx:223:28
--	midday-ai/midday/apps/dashboard/src/components/oauth/oauth-consent-screen.tsx:135:22
--	midday-ai/midday/apps/dashboard/src/components/oauth/oauth-consent-screen.tsx:183:22
--	midday-ai/midday/apps/dashboard/src/components/oauth/oauth-consent-screen.tsx:212:20
--	midday-ai/midday/apps/dashboard/src/components/oauth/oauth-error-message.tsx:200:20
--	midday-ai/midday/apps/dashboard/src/components/onboarding/onboarding-page.tsx:451:20
--	midday-ai/midday/apps/dashboard/src/components/setup-mfa.tsx:60:22
--	midday-ai/midday/apps/dashboard/src/components/sidebar.tsx:32:9
--	midday-ai/midday/apps/dashboard/src/components/sidebar.tsx:41:11
--	midday-ai/midday/apps/dashboard/src/components/tracker-calendar-type.tsx:46:17
-false	midday-ai/midday/apps/dashboard/src/components/tracker-timer.tsx:263:28	the button width is animated on purpose; no suggested class covers width
--	midday-ai/midday/apps/dashboard/src/components/tracker-timer.tsx:299:24
-false	midday-ai/midday/apps/dashboard/src/components/tracker/calendar-day.tsx:100:9	animates the selection ring, a box-shadow; no suggested class covers it
--	midday-ai/midday/apps/dashboard/src/components/transaction-tabs.tsx:44:15
--	midday-ai/midday/apps/dashboard/src/components/transaction-tabs.tsx:54:15
--	midday-ai/midday/apps/dashboard/src/components/vault/empty-states.tsx:11:20
--	midday-ai/midday/apps/dashboard/src/components/widgets/widget-cards.tsx:20:17
--	midday-ai/midday/apps/website/src/app/compare/page.tsx:51:20
--	midday-ai/midday/apps/website/src/app/compare/page.tsx:71:25
-false	midday-ai/midday/apps/website/src/app/layout.tsx:132:11	on body it moves to the viewport, so sticky children keep working
--	midday-ai/midday/apps/website/src/app/policy/page.tsx:16:20
--	midday-ai/midday/apps/website/src/app/story/page.tsx:14:20
--	midday-ai/midday/apps/website/src/app/terms/page.tsx:13:20
--	midday-ai/midday/apps/website/src/components/assistant.tsx:101:31
--	midday-ai/midday/apps/website/src/components/assistant.tsx:113:31
--	midday-ai/midday/apps/website/src/components/assistant.tsx:125:31
--	midday-ai/midday/apps/website/src/components/assistant.tsx:137:31
--	midday-ai/midday/apps/website/src/components/assistant.tsx:172:24
--	midday-ai/midday/apps/website/src/components/assistant.tsx:193:31
--	midday-ai/midday/apps/website/src/components/assistant.tsx:205:31
--	midday-ai/midday/apps/website/src/components/assistant.tsx:20:20
--	midday-ai/midday/apps/website/src/components/assistant.tsx:217:31
--	midday-ai/midday/apps/website/src/components/assistant.tsx:229:31
--	midday-ai/midday/apps/website/src/components/assistant.tsx:22:22
--	midday-ai/midday/apps/website/src/components/assistant.tsx:241:31
--	midday-ai/midday/apps/website/src/components/assistant.tsx:30:23
-false	midday-ai/midday/apps/website/src/components/assistant.tsx:38:23	background picture inside a block hidden below the lg breakpoint
-false	midday-ai/midday/apps/website/src/components/assistant.tsx:89:31	fades opacity and text colour together; no suggested class covers both
--	midday-ai/midday/apps/website/src/components/bank-coverage.tsx:52:20
--	midday-ai/midday/apps/website/src/components/chat-platform-page.tsx:28:20
--	midday-ai/midday/apps/website/src/components/chat.tsx:106:23
--	midday-ai/midday/apps/website/src/components/chat.tsx:363:20
--	midday-ai/midday/apps/website/src/components/comparison-page.tsx:29:20
-false	midday-ai/midday/apps/website/src/components/customers.tsx:101:24	shown only from the lg breakpoint, where there are no collapsing phone toolbars
--	midday-ai/midday/apps/website/src/components/customers.tsx:16:20
--	midday-ai/midday/apps/website/src/components/customers.tsx:18:22
--	midday-ai/midday/apps/website/src/components/customers.tsx:26:23
--	midday-ai/midday/apps/website/src/components/customers.tsx:34:23
--	midday-ai/midday/apps/website/src/components/docs/docs-chat-provider.tsx:77:11
--	midday-ai/midday/apps/website/src/components/download.tsx:111:29
-false	midday-ai/midday/apps/website/src/components/download.tsx:20:20	wraps a long marketing page, always taller than the screen on a phone
--	midday-ai/midday/apps/website/src/components/download.tsx:22:22
--	midday-ai/midday/apps/website/src/components/download.tsx:34:29
--	midday-ai/midday/apps/website/src/components/download.tsx:47:29
--	midday-ai/midday/apps/website/src/components/download.tsx:88:24
--	midday-ai/midday/apps/website/src/components/download.tsx:98:29
--	midday-ai/midday/apps/website/src/components/file-storage.tsx:101:24
--	midday-ai/midday/apps/website/src/components/file-storage.tsx:20:20
-false	midday-ai/midday/apps/website/src/components/file-storage.tsx:22:22	the class is lg:min-h-screen, so phones never get it
--	midday-ai/midday/apps/website/src/components/file-storage.tsx:30:23
--	midday-ai/midday/apps/website/src/components/file-storage.tsx:38:23
--	midday-ai/midday/apps/website/src/components/header.tsx:438:39
--	midday-ai/midday/apps/website/src/components/header.tsx:501:39
-false	midday-ai/midday/apps/website/src/components/header.tsx:760:39	fades opacity, border and scale together; no suggested class covers all three
--	midday-ai/midday/apps/website/src/components/header.tsx:778:47
--	midday-ai/midday/apps/website/src/components/header.tsx:798:39
--	midday-ai/midday/apps/website/src/components/hero-image.tsx:31:19
--	midday-ai/midday/apps/website/src/components/hero-image.tsx:44:19
--	midday-ai/midday/apps/website/src/components/inbox.tsx:104:24
--	midday-ai/midday/apps/website/src/components/inbox.tsx:17:20
--	midday-ai/midday/apps/website/src/components/inbox.tsx:19:22
--	midday-ai/midday/apps/website/src/components/inbox.tsx:27:23
--	midday-ai/midday/apps/website/src/components/inbox.tsx:35:23
-false	midday-ai/midday/apps/website/src/components/insights.tsx:110:24	shown only from the lg breakpoint, where there are no collapsing phone toolbars
--	midday-ai/midday/apps/website/src/components/insights.tsx:22:20
--	midday-ai/midday/apps/website/src/components/insights.tsx:24:22
--	midday-ai/midday/apps/website/src/components/insights.tsx:32:23
--	midday-ai/midday/apps/website/src/components/insights.tsx:40:23
--	midday-ai/midday/apps/website/src/components/integrations-grid.tsx:66:25
--	midday-ai/midday/apps/website/src/components/invoicing.tsx:102:24
--	midday-ai/midday/apps/website/src/components/invoicing.tsx:17:20
--	midday-ai/midday/apps/website/src/components/invoicing.tsx:19:22
--	midday-ai/midday/apps/website/src/components/invoicing.tsx:27:23
--	midday-ai/midday/apps/website/src/components/invoicing.tsx:35:23
--	midday-ai/midday/apps/website/src/components/mcp-chatgpt.tsx:149:20
--	midday-ai/midday/apps/website/src/components/mcp-claude.tsx:118:20
-false	midday-ai/midday/apps/website/src/components/mcp-cline.tsx:9:20	guide page plus footer is taller than a phone screen anyway
--	midday-ai/midday/apps/website/src/components/mcp-copilot.tsx:68:20
--	midday-ai/midday/apps/website/src/components/mcp-cursor.tsx:66:20
--	midday-ai/midday/apps/website/src/components/mcp-gemini.tsx:78:20
--	midday-ai/midday/apps/website/src/components/mcp-make.tsx:68:20
--	midday-ai/midday/apps/website/src/components/mcp-manus.tsx:9:20
--	midday-ai/midday/apps/website/src/components/mcp-n8n.tsx:68:20
--	midday-ai/midday/apps/website/src/components/mcp-opencode.tsx:80:20
--	midday-ai/midday/apps/website/src/components/mcp-perplexity.tsx:78:20
--	midday-ai/midday/apps/website/src/components/mcp-raycast.tsx:71:20
-false	midday-ai/midday/apps/website/src/components/mcp-windsurf.tsx:73:20	guide page is taller than a phone screen, so the minimum never applies
--	midday-ai/midday/apps/website/src/components/mcp-zapier.tsx:68:20
--	midday-ai/midday/apps/website/src/components/mcp-zed.tsx:73:20
--	midday-ai/midday/apps/website/src/components/mcp.tsx:188:20
--	midday-ai/midday/apps/website/src/components/mcp.tsx:190:22
--	midday-ai/midday/apps/website/src/components/mcp.tsx:198:23
-false	midday-ai/midday/apps/website/src/components/mcp.tsx:206:23	background picture inside a block hidden below the lg breakpoint
+real	midday-ai/midday/apps/dashboard/src/components/onboarding/onboarding-page.tsx:451:20	as tall as 100vh, so its bottom hides behind phone toolbars
+false	midday-ai/midday/apps/dashboard/src/components/sidebar.tsx:32:9	shows only from a middle width on
+real	midday-ai/midday/apps/dashboard/src/components/vault/empty-states.tsx:11:20	centred in 100vh, so off centre behind phone toolbars
+real	midday-ai/midday/apps/dashboard/src/components/widgets/widget-cards.tsx:20:17	only colours change on hover; transition-colors covers them
+real	midday-ai/midday/apps/website/src/app/compare/page.tsx:71:25	only colours change on hover; transition-colors covers them
+real	midday-ai/midday/apps/website/src/components/chat.tsx:106:23	only the opacity changes on hover; transition-opacity covers it
+real	midday-ai/midday/apps/website/src/components/integrations-grid.tsx:66:25	only colours change on hover; transition-colors covers them
 real	midday-ai/midday/apps/website/src/components/mcp.tsx:257:29	only the border colour changes on hover, and padding would animate on resize
--	midday-ai/midday/apps/website/src/components/mcp.tsx:275:24
--	midday-ai/midday/apps/website/src/components/mcp.tsx:298:29
-false	midday-ai/midday/apps/website/src/components/pre-accounting.tsx:135:24	shown only from the lg breakpoint, where there are no collapsing phone toolbars
--	midday-ai/midday/apps/website/src/components/pre-accounting.tsx:145:29
--	midday-ai/midday/apps/website/src/components/pre-accounting.tsx:158:29
--	midday-ai/midday/apps/website/src/components/pre-accounting.tsx:276:38
--	midday-ai/midday/apps/website/src/components/pre-accounting.tsx:318:32
--	midday-ai/midday/apps/website/src/components/pre-accounting.tsx:46:20
-false	midday-ai/midday/apps/website/src/components/pre-accounting.tsx:48:22	the class is lg:min-h-screen, so phones never get it
--	midday-ai/midday/apps/website/src/components/pre-accounting.tsx:60:29
-false	midday-ai/midday/apps/website/src/components/pre-accounting.tsx:73:29	animates blur and scale on load; no suggested class covers both
--	midday-ai/midday/apps/website/src/components/pricing.tsx:8:20
--	midday-ai/midday/apps/website/src/components/sdks.tsx:198:20
-false	midday-ai/midday/apps/website/src/components/sdks.tsx:200:22	the class is lg:min-h-screen, so phones never get it
--	midday-ai/midday/apps/website/src/components/sdks.tsx:208:23
--	midday-ai/midday/apps/website/src/components/sdks.tsx:216:23
--	midday-ai/midday/apps/website/src/components/sdks.tsx:251:27
--	midday-ai/midday/apps/website/src/components/sdks.tsx:265:27
--	midday-ai/midday/apps/website/src/components/sdks.tsx:279:27
-false	midday-ai/midday/apps/website/src/components/sdks.tsx:323:24	shown only from the lg breakpoint, where there are no collapsing phone toolbars
--	midday-ai/midday/apps/website/src/components/sdks.tsx:330:27
--	midday-ai/midday/apps/website/src/components/sdks.tsx:344:27
-false	midday-ai/midday/apps/website/src/components/sdks.tsx:358:27	animates border colour and scale together; no suggested class covers both
 real	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:112:30	only the border colour changes on hover; transition-colors covers it
--	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:133:30
--	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:154:30
--	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:176:30
--	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:26:30
--	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:47:30
--	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:68:30
--	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:89:30
--	midday-ai/midday/apps/website/src/components/sections/testimonials-section.tsx:177:24
-false	midday-ai/midday/apps/website/src/components/sections/testimonials-section.tsx:221:23	entry is a keyframe animation; swapping the transition class changes nothing
--	midday-ai/midday/apps/website/src/components/sections/testimonials-section.tsx:300:19
--	midday-ai/midday/apps/website/src/components/sections/testimonials-section.tsx:368:24
--	midday-ai/midday/apps/website/src/components/sections/testimonials-section.tsx:570:34
--	midday-ai/midday/apps/website/src/components/sections/testimonials-section.tsx:759:42
+real	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:133:30	only colours change on hover; transition-colors covers them
+real	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:154:30	only colours change on hover; transition-colors covers them
+real	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:176:30	only colours change on hover; transition-colors covers them
+real	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:26:30	only colours change on hover; transition-colors covers them
+real	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:47:30	only colours change on hover; transition-colors covers them
+real	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:68:30	only colours change on hover; transition-colors covers them
+real	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:89:30	only colours change on hover; transition-colors covers them
+real	midday-ai/midday/apps/website/src/components/sections/testimonials-section.tsx:177:24	only colours change on hover; transition-colors covers them
+real	midday-ai/midday/apps/website/src/components/sections/testimonials-section.tsx:368:24	only colours change on hover; transition-colors covers them
+real	midday-ai/midday/apps/website/src/components/sections/testimonials-section.tsx:570:34	only colours change on hover; transition-colors covers them
+real	midday-ai/midday/apps/website/src/components/sections/testimonials-section.tsx:759:42	only colours change on hover; transition-colors covers them
 real	midday-ai/midday/apps/website/src/components/sections/time-savings-section.tsx:121:25	only the border colour changes on hover; transition-colors covers it
--	midday-ai/midday/apps/website/src/components/sections/time-savings-section.tsx:172:25
--	midday-ai/midday/apps/website/src/components/sections/time-savings-section.tsx:23:32
--	midday-ai/midday/apps/website/src/components/sections/time-savings-section.tsx:39:32
--	midday-ai/midday/apps/website/src/components/sections/time-savings-section.tsx:55:32
--	midday-ai/midday/apps/website/src/components/sections/time-savings-section.tsx:76:25
--	midday-ai/midday/apps/website/src/components/sections/time-savings-section.tsx:94:32
--	midday-ai/midday/apps/website/src/components/startpage.tsx:260:20
--	midday-ai/midday/apps/website/src/components/startpage.tsx:262:22
--	midday-ai/midday/apps/website/src/components/startpage.tsx:263:24
-false	midday-ai/midday/apps/website/src/components/startpage.tsx:321:33	fades opacity and text colour together; no suggested class covers both
--	midday-ai/midday/apps/website/src/components/startpage.tsx:333:33
--	midday-ai/midday/apps/website/src/components/startpage.tsx:345:33
--	midday-ai/midday/apps/website/src/components/startpage.tsx:357:33
--	midday-ai/midday/apps/website/src/components/startpage.tsx:369:33
-false	midday-ai/midday/apps/website/src/components/startpage.tsx:381:33	fades opacity and text colour together; no suggested class covers both
--	midday-ai/midday/apps/website/src/components/startpage.tsx:424:28
--	midday-ai/midday/apps/website/src/components/startpage.tsx:440:29
--	midday-ai/midday/apps/website/src/components/startpage.tsx:475:31
--	midday-ai/midday/apps/website/src/components/startpage.tsx:493:31
--	midday-ai/midday/apps/website/src/components/startpage.tsx:523:32
--	midday-ai/midday/apps/website/src/components/startpage.tsx:682:41
-false	midday-ai/midday/apps/website/src/components/startpage.tsx:778:38	animates dot colour and scale together; no suggested class covers both
--	midday-ai/midday/apps/website/src/components/startpage.tsx:812:32
--	midday-ai/midday/apps/website/src/components/testimonials.tsx:166:20
--	midday-ai/midday/apps/website/src/components/time-tracking-calendar-animation.tsx:253:28
--	midday-ai/midday/apps/website/src/components/time-tracking.tsx:102:24
--	midday-ai/midday/apps/website/src/components/time-tracking.tsx:16:20
--	midday-ai/midday/apps/website/src/components/time-tracking.tsx:18:22
-false	midday-ai/midday/apps/website/src/components/time-tracking.tsx:26:23	background picture inside a block hidden below the lg breakpoint
--	midday-ai/midday/apps/website/src/components/time-tracking.tsx:34:23
--	midday-ai/midday/apps/website/src/components/transactions.tsx:105:24
-false	midday-ai/midday/apps/website/src/components/transactions.tsx:17:20	wraps a long marketing page, always taller than the screen on a phone
--	midday-ai/midday/apps/website/src/components/transactions.tsx:19:22
-false	midday-ai/midday/apps/website/src/components/transactions.tsx:27:23	background picture inside a block hidden below the lg breakpoint
--	midday-ai/midday/apps/website/src/components/transactions.tsx:35:23
--	midday-ai/midday/packages/ui/src/components/accordion.tsx:31:9
--	midday-ai/midday/packages/ui/src/components/accordion.tsx:56:7
-false	midday-ai/midday/packages/ui/src/components/command.tsx:63:7	already a scroll container by overflow-y-auto; clip would compute to hidden
-real	midday-ai/midday/packages/ui/src/components/editor/extentions/bubble-menu/link-item.tsx:77:25	only colours should fade on hover, while the border width changes too
--	midday-ai/midday/packages/ui/src/components/input-otp.tsx:40:11
--	midday-ai/midday/packages/ui/src/components/progress.tsx:20:17
--	midday-ai/midday/packages/ui/src/components/tabs.tsx:31:7
--	midday-ai/midday/packages/ui/src/components/toast.tsx:16:7
-real	midday-ai/midday/packages/ui/src/components/toast.tsx:25:3	only the swipe offset transitions; transition-transform covers it
--	midday-ai/midday/packages/workbench/src/ui/components/app-sidebar.tsx:170:22
--	midday-ai/midday/packages/workbench/src/ui/components/flows/flow-node.tsx:94:9
--	midday-ai/midday/packages/workbench/src/ui/components/layout/shell.tsx:11:24
--	midday-ai/midday/packages/workbench/src/ui/components/layout/shell.tsx:26:9
--	midday-ai/midday/packages/workbench/src/ui/components/ui/command.tsx:61:19
--	midday-ai/midday/packages/workbench/src/ui/components/ui/dropdown-menu.tsx:43:11
--	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:312:9
--	midday-ai/midday/packages/workbench/src/ui/components/ui/tabs.tsx:29:7
--	midday-ai/midday/packages/workbench/src/ui/router.tsx:203:22
--	midday-ai/midday/packages/workbench/src/ui/router.tsx:237:20
+real	midday-ai/midday/apps/website/src/components/sections/time-savings-section.tsx:172:25	only colours change on hover; transition-colors covers them
+dropped	midday-ai/midday/packages/ui/src/components/editor/extentions/bubble-menu/link-item.tsx:77:25	only colours should fade on hover, while the border width changes too. The rule names a narrower transition only when one covers every change
+false	midday-ai/midday/packages/ui/src/components/toast.tsx:16:7	a limit on a stack of messages that rarely reaches it
+dropped	midday-ai/midday/packages/ui/src/components/toast.tsx:25:3	only the swipe offset transitions; transition-transform covers it. The rule names a narrower transition only when one covers every change
+false	midday-ai/midday/packages/workbench/src/ui/components/app-sidebar.tsx:170:22	a tool that its team opens on a desktop
+false	midday-ai/midday/packages/workbench/src/ui/components/layout/shell.tsx:11:24	a tool that its team opens on a desktop
+false	midday-ai/midday/packages/workbench/src/ui/router.tsx:203:22	a tool that its team opens on a desktop
+false	midday-ai/midday/packages/workbench/src/ui/router.tsx:237:20	a tool that its team opens on a desktop

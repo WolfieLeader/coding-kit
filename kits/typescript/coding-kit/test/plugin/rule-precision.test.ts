@@ -124,41 +124,33 @@ tsTester.run("no-raw-sql-sinks (English prose & assertions #133)", getRule("no-r
 });
 
 // #134: no-sensitive-output exempts ONLY inline Cache API cache.put(key, new Response(token, ...)) while keeping env/req/error & non-cache .put checks strict
-tsTester.run("no-sensitive-output (Cache API put #134)", getRule("no-sensitive-output"), {
+tsTester.run("no-sensitive-output (answers that hand over a new token #134)", getRule("no-sensitive-output"), {
   valid: [
+    "async function f() { return c.json({ token: await issue(user) }, 201); }",
+    "function f() { return new Response(providerJwt); }",
     'await cache.put(cacheKey, new Response(providerJwt, { headers: { "cache-control": "max-age=3000" } }));',
-    'await caches.default.put(cacheKey, new Response(accessToken, { headers: { "cache-control": "max-age=60" } }));',
-    'await tokenCache.put(cacheKey, new Response(bearerToken, { headers: { "cache-control": "max-age=60" } }));',
-    'await (await caches.open("auth")).put(cacheKey, new Response(providerJwt));',
+    "if (err instanceof AppError) return c.json({ message: err.message }, 400);",
+    "const failed = (error: ApiError) => Response.json({ message: error.message });",
   ],
   invalid: [
+    { code: "logger.info({ token });", errors: [{ messageId: "sensitiveValue" }] },
+    { code: "return c.json({ id: user.id, password: user.password });", errors: [{ messageId: "sensitiveValue" }] },
+    { code: "return c.json({ cookie: c.req.header('cookie') });", errors: [{ messageId: "sensitiveValue" }] },
     {
-      code: "function f() { return new Response(providerJwt); }",
-      errors: [{ messageId: "sensitiveValue" }],
+      code: "if (err instanceof Error) return c.json({ message: err.message }, 500);",
+      errors: [{ messageId: "errorResponse" }],
     },
     {
-      code: "async function f() { const res = new Response(providerJwt); await cache.put(cacheKey, res); return res; }",
-      errors: [{ messageId: "sensitiveValue" }],
+      code: "const failed = (error: Error) => Response.json({ message: error.message });",
+      errors: [{ messageId: "errorResponse" }],
     },
     {
-      code: "async function f() { await cache.put(new Response(providerJwt), other); }",
-      errors: [{ messageId: "sensitiveValue" }],
-    },
-    {
-      code: "async function f() { await env.R2.put(cacheKey, new Response(providerJwt)); }",
-      errors: [{ messageId: "sensitiveValue" }],
-    },
-    {
-      code: "async function f() { await kv.put(cacheKey, new Response(providerJwt)); }",
-      errors: [{ messageId: "sensitiveValue" }],
+      code: "if (err instanceof AppError) log(err); else return c.json({ message: err.message }, 400);",
+      errors: [{ messageId: "errorResponse" }],
     },
     {
       code: "async function f() { await cache.put(cacheKey, new Response(env.API_SECRET)); }",
       errors: [{ messageId: "envSecret" }],
-    },
-    {
-      code: "async function f() { await cache.put(cacheKey, new Response(err.message)); }",
-      errors: [{ messageId: "errorResponse" }],
     },
     {
       code: "async function f() { await cache.put(cacheKey, Response.json({ env })); }",
@@ -212,27 +204,16 @@ tsTester.run("no-plain-secret-compare (status literals #135)", getRule("no-plain
   ],
 });
 
-// #136: effect-error-channel allows intentional Effect.catchTag / catchTags fallback to Effect.succeed(undefined)
-tsTester.run("effect-error-channel (catchTag undefined fallback #136)", getRule("effect-error-channel"), {
+// #136: naming the failure says which one may be dropped; `catchAll` drops the ones nobody thought of.
+tsTester.run("effect-error-channel (catchTag fallback #136)", getRule("effect-error-channel"), {
   valid: [
     'import { Effect } from "effect"; const cached = readEdgeCache(key).pipe(Effect.catchTag("CacheUnavailable", () => Effect.succeed(undefined)));',
     'import { Effect } from "effect"; const cached = Effect.catchTag(readEdgeCache(key), "CacheUnavailable", () => { return Effect.succeed(undefined); });',
     'import { Effect } from "effect"; const cached = readEdgeCache(key).pipe(Effect.catchTag("CacheUnavailable", () => Effect.succeed(null)));',
     'import { Effect } from "effect"; const cached = readEdgeCache(key).pipe(Effect.catchTags({ CacheUnavailable: () => Effect.succeed(undefined) }));',
+    'import { Effect } from "effect"; const cached = readEdgeCache(key).pipe(Effect.catchTag("CacheUnavailable", () => Effect.void));',
   ],
   invalid: [
-    {
-      code: 'import { Effect } from "effect"; const silent = readEdgeCache(key).pipe(Effect.catchTag("CacheUnavailable", () => Effect.void));',
-      errors: [{ messageId: "swallowedError", data: { method: "catchTag" } }],
-    },
-    {
-      code: 'import { Effect } from "effect"; const silent = readEdgeCache(key).pipe(Effect.catchTag("CacheUnavailable", () => Effect.succeed(void 0)));',
-      errors: [{ messageId: "swallowedError", data: { method: "catchTag" } }],
-    },
-    {
-      code: 'import { Effect } from "effect"; const silent = readEdgeCache(key).pipe(Effect.catchTags({ DbError: () => Effect.void }));',
-      errors: [{ messageId: "swallowedError", data: { method: "catchTags" } }],
-    },
     {
       code: 'import { Effect } from "effect"; const silent = readEdgeCache(key).pipe(Effect.catchAll(() => Effect.succeed(undefined)));',
       errors: [{ messageId: "swallowedError", data: { method: "catchAll" } }],
@@ -242,8 +223,8 @@ tsTester.run("effect-error-channel (catchTag undefined fallback #136)", getRule(
       errors: [{ messageId: "swallowedError", data: { method: "catch" } }],
     },
     {
-      code: 'import { Effect } from "effect"; const silent = readEdgeCache(key).pipe(Effect.catchTag("CacheUnavailable", () => Effect.succeed()));',
-      errors: [{ messageId: "swallowedError", data: { method: "catchTag" } }],
+      code: 'import { Effect } from "effect"; const silent = readEdgeCache(key).pipe(Effect.catch(() => Effect.void));',
+      errors: [{ messageId: "swallowedError", data: { method: "catch" } }],
     },
   ],
 });
@@ -518,31 +499,45 @@ tsTester.run("no-shell-exec (Bun.spawn and Bun Shell)", getRule("no-shell-exec")
 
 tsTester.run("no-weak-crypto (Bun.CryptoHasher, Bun.MD5 and Bun.SHA1)", getRule("no-weak-crypto"), {
   valid: [
+    // A cache key or an ETag: nothing gets out, and a collision costs one wrong hit.
+    "const cacheKey = Bun.MD5.hash(source);",
     'new Bun.CryptoHasher("sha256");',
     'Bun.CryptoHasher.hash("sha512", data);',
     "Bun.hash(data);",
     "const Bun = { MD5: class {} }; new Bun.MD5();",
   ],
   invalid: [
-    { code: 'new Bun.CryptoHasher("md5");', errors: [{ messageId: "weakHash", data: { algorithm: "md5" } }] },
-    { code: 'new Bun.CryptoHasher("sha1", key);', errors: [{ messageId: "weakHash", data: { algorithm: "sha1" } }] },
-    { code: 'Bun.CryptoHasher.hash("sha1", data);', errors: [{ messageId: "weakHash", data: { algorithm: "sha1" } }] },
-    { code: "new Bun.MD5();", errors: [{ messageId: "weakHash", data: { algorithm: "MD5" } }] },
-    { code: 'Bun.SHA1.hash(data, "hex");', errors: [{ messageId: "weakHash", data: { algorithm: "SHA1" } }] },
     {
-      code: 'import { CryptoHasher } from "bun"; new CryptoHasher("md4");',
-      errors: [{ messageId: "weakHash", data: { algorithm: "md4" } }],
-    },
-    {
-      code: 'import { MD5 } from "bun"; MD5.hash(x);',
-      errors: [{ messageId: "weakHash", data: { algorithm: "MD5" } }],
-    },
-    {
-      code: 'const { CryptoHasher } = Bun; new CryptoHasher("md5");',
+      code: 'const token = new Bun.CryptoHasher("md5");',
       errors: [{ messageId: "weakHash", data: { algorithm: "md5" } }],
     },
     {
-      code: 'const H = Bun.CryptoHasher; new H("sha1");',
+      code: 'const token = new Bun.CryptoHasher("sha1", key);',
+      errors: [{ messageId: "weakHash", data: { algorithm: "sha1" } }],
+    },
+    {
+      code: 'const token = Bun.CryptoHasher.hash("sha1", data);',
+      errors: [{ messageId: "weakHash", data: { algorithm: "sha1" } }],
+    },
+    { code: "const token = new Bun.MD5();", errors: [{ messageId: "weakHash", data: { algorithm: "MD5" } }] },
+    {
+      code: 'const token = Bun.SHA1.hash(data, "hex");',
+      errors: [{ messageId: "weakHash", data: { algorithm: "SHA1" } }],
+    },
+    {
+      code: 'import { CryptoHasher } from "bun"; const token = new CryptoHasher("md4");',
+      errors: [{ messageId: "weakHash", data: { algorithm: "md4" } }],
+    },
+    {
+      code: 'import { MD5 } from "bun"; const token = MD5.hash(x);',
+      errors: [{ messageId: "weakHash", data: { algorithm: "MD5" } }],
+    },
+    {
+      code: 'const { CryptoHasher } = Bun; const token = new CryptoHasher("md5");',
+      errors: [{ messageId: "weakHash", data: { algorithm: "md5" } }],
+    },
+    {
+      code: 'const H = Bun.CryptoHasher; const token = new H("sha1");',
       errors: [{ messageId: "weakHash", data: { algorithm: "sha1" } }],
     },
   ],
@@ -814,15 +809,15 @@ tsTester.run("no-leaky-test-globals (browser callbacks)", getRule("no-leaky-test
   ],
   invalid: [
     {
-      code: "await page.evaluate(() => { process.env.API_URL = 'x'; });",
+      code: "test('a', async () => { await page.evaluate(() => { process.env.API_URL = 'x'; }); });",
       errors: [{ messageId: "leakyGlobal", data: { target: "process.env" } }],
     },
     {
-      code: "await run(() => { window.layoutShift = 0; });",
+      code: "test('a', async () => { await run(() => { window.layoutShift = 0; }); });",
       errors: [{ messageId: "leakyGlobal", data: { target: "window" } }],
     },
     {
-      code: "await page.evaluate(window.layoutShift = 0);",
+      code: "test('a', async () => { await page.evaluate(window.layoutShift = 0); });",
       errors: [{ messageId: "leakyGlobal", data: { target: "window" } }],
     },
   ],
@@ -849,11 +844,12 @@ tsTester.run("no-sensitive-output (fields that describe a secret)", getRule("no-
   ],
 });
 
-// A test starts Effects with `runPromise`, so several of them meet as Promises.
-tsTester.run("effect-error-channel (Promise.all in tests)", getRule("effect-error-channel"), {
+// Outside an Effect, promises meet as promises: a test starts several with `runPromise`, an SDK call returns them.
+tsTester.run("effect-error-channel (Promise.all outside an Effect)", getRule("effect-error-channel"), {
   valid: [
     'import { Effect } from "effect"; import { it } from "vitest"; it("counts once", async () => { await Promise.all([Effect.runPromise(claim), Effect.runPromise(claim)]); });',
-    'import { Effect } from "effect"; import { expect } from "bun:test"; const seedAll = async () => Promise.all(seeds.map(seed));',
+    'import { Effect } from "effect"; const seedAll = async () => Promise.all(seeds.map(seed));',
+    'import { Effect } from "effect"; const both = Effect.tryPromise({ try: () => Promise.all([f(), g()]), catch: (cause) => new Failed({ cause }) });',
   ],
   invalid: [
     {
@@ -861,16 +857,9 @@ tsTester.run("effect-error-channel (Promise.all in tests)", getRule("effect-erro
       errors: [{ messageId: "promiseConcurrencyInEffect", data: { method: "all" } }],
     },
     {
-      code: 'import { Effect } from "effect"; const seedAll = async () => Promise.all(seeds.map(seed));',
+      code: 'import { Effect } from "effect"; const both = Effect.callback((resume) => { Promise.all([f(), g()]).then(done, fail); });',
       errors: [{ messageId: "promiseConcurrencyInEffect", data: { method: "all" } }],
     },
-    ...[
-      "Effect.tryPromise({ try: () => Promise.all([f(), g()]), catch: (cause) => new Failed({ cause }) })",
-      "Effect.callback((resume) => { Promise.all([f(), g()]).then(done, fail); })",
-    ].map((effect) => ({
-      code: `import { Effect } from "effect"; import { it } from "vitest"; const both = ${effect};`,
-      errors: [{ messageId: "promiseConcurrencyInEffect", data: { method: "all" } }],
-    })),
   ],
 });
 
@@ -902,43 +891,47 @@ tsTester.run("create-route-property-order (TanStack's own order)", getRule("crea
   ],
 });
 
-// Queue workers, polling and paging wait for the round before, so there is no list to batch.
+// A round trip per item is the cost: a loop that sends nothing has none to save. Queue workers, polling and paging
+// wait for the round before, so they have no list to batch.
 tsTester.run("effect-error-channel (loops that must wait)", getRule("effect-error-channel"), {
   valid: [
     inGen("while (true) { const job = yield* Queue.take(jobs); yield* run(job); }"),
     inGen("for (;;) { yield* Effect.log('tick'); yield* Effect.sleep('1 second'); }"),
-    inGen("while (true) { const page = yield* load(cursor); if (page.next === null) break; cursor = page.next; }"),
+    inGen("for (const id of ids) { yield* load(id); }"),
+    inGen(
+      "while (true) { const page = yield* db.select().from(t).limit(9); if (page.next === null) break; at = page.next; }",
+    ),
     inGen("do { yield* poll(); } while (!done);"),
     inGen("for (const item of items) { yield* Console.log(item.title); yield* Effect.logInfo('sent'); }"),
-    inGen("for (const host of hosts) { const hit = yield* probe(host); if (hit) return hit; }"),
-    inGen("for (const host of hosts) { if (yield* probe(host)) { found = host; break; } }"),
+    inGen("for (const host of hosts) { const hit = yield* http.get(host); if (hit) return hit; }"),
+    inGen("for (const host of hosts) { if (yield* http.get(host)) { found = host; break; } }"),
     inGen(
-      "scan: for (const h of hosts) { const open = yield* probe(h); for (const p of open) { if (p.ok) break scan; } }",
+      "scan: for (const h of hosts) { const open = yield* http.get(h); for (const p of open) { if (p.ok) break scan; } }",
     ),
   ],
   invalid: [
-    { code: inGen("for (const id of ids) { yield* load(id); }"), errors: [{ messageId: "yieldInLoop" }] },
+    { code: inGen("for (const id of ids) { yield* http.get(id); }"), errors: [{ messageId: "yieldInLoop" }] },
     {
-      code: inGen("for (let i = 0; i < ids.length; i += 1) { yield* load(ids[i]); }"),
+      code: inGen("for (let i = 0; i < ids.length; i += 1) { yield* db.select().from(t).where(eq(t.id, ids[i])); }"),
       errors: [{ messageId: "yieldInLoop" }],
     },
     {
       // The `return` belongs to the callback, so the loop still visits every item.
       code: inGen(
-        "for (const id of ids) { const row = yield* load(id); names.push(row.map((r) => { return r.name; })); }",
+        "for (const id of ids) { const row = yield* http.get(id); names.push(row.map((r) => { return r.name; })); }",
       ),
       errors: [{ messageId: "yieldInLoop" }],
     },
     ...[
       // Failing on a bad item is what `Effect.forEach` does too.
-      "for (const id of ids) { const user = yield* find(id); if (!user) return yield* Effect.fail(new NotFound({ id })); }",
-      "for (const id of ids) { const user = yield* find(id); if (!user) return yield* new NotFound({ id }); }",
+      "for (const id of ids) { const user = yield* http.get(id); if (!user) return yield* Effect.fail(new NotFound({ id })); }",
+      "for (const id of ids) { const user = yield* http.get(id); if (!user) return yield* new NotFound({ id }); }",
       // The `break` ends the `switch` or the inner loop, not this one.
-      "for (const e of events) { switch (e.kind) { case 'a': yield* insert(e); break; default: skip(e); } }",
-      "for (const o of orders) { yield* save(o); for (const l of o.lines) { if (l.bad) break; } }",
+      "for (const e of events) { switch (e.kind) { case 'a': yield* http.get(e); break; default: skip(e); } }",
+      "for (const o of orders) { yield* http.get(o); for (const l of o.lines) { if (l.bad) break; } }",
     ].map((loop) => ({ code: inGen(loop), errors: [{ messageId: "yieldInLoop" }] })),
     {
-      code: inGen("while (true) { for (const id of yield* Queue.takeAll(q)) { yield* load(id); } }"),
+      code: inGen("while (true) { for (const id of yield* Queue.takeAll(q)) { yield* http.get(id); } }"),
       errors: [{ messageId: "yieldInLoop" }],
     },
   ],
@@ -949,13 +942,33 @@ tsTester.run("no-module-state (constants and per-request stores)", getRule("no-m
     "const requestStore = new AsyncLocalStorage();",
     'const LAUNCH = new Date("2026-01-01T00:00:00Z");',
     "const PNG_HEADER = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);",
-    { code: "const queryClient = new QueryClient();", options: [{ flagClassInstances: false }] },
+    "const startedAt = new Date();",
+    'export const LIMITS = new Set(["a", "b"]);',
+    // One client for the whole server is what a pool is for.
+    "const db = new Pool({ max: 5 });",
+    // Made once, and then the same for everybody.
+    "let keys; export async function getKeys(url) { keys ??= await load(url); return keys; }",
+    // The program sets itself up.
+    "let auth; export function setAuth(next) { auth = next; }",
+    // An entry per route, not per caller.
+    "const routes = new Map(); export function route(path, handler) { routes.set(path, handler); }",
+    // Bounded.
+    "const seen = new Set(); export function mark(userId) { if (seen.size > 1000) seen.clear(); seen.add(userId); }",
   ],
   invalid: [
-    { code: "const startedAt = new Date();", errors: [{ messageId: "mutableInstance" }] },
-    { code: "const scratch = new Uint8Array(1024);", errors: [{ messageId: "mutableInstance" }] },
-    { code: "const queryClient = new QueryClient();", errors: [{ messageId: "mutableInstance" }] },
-    { code: 'export const LIMITS = new Set(["a", "b"]);', errors: [{ messageId: "mutableCollection" }] },
+    {
+      code: "let currentUser; export async function handler(req) { currentUser = await load(req); return page(); }",
+      errors: [{ messageId: "callData", data: { name: "currentUser" } }],
+    },
+    {
+      code: "export async function handler(req) { globalThis.session = await load(req); return page(); }",
+      errors: [{ messageId: "callData", data: { name: "globalThis.session" } }],
+    },
+    {
+      code: "const seen = new Set(); export function mark(userId) { seen.add(userId); }",
+      errors: [{ messageId: "grows", data: { name: "seen" } }],
+    },
+    { code: "const queryClient = new QueryClient();", errors: [{ messageId: "queryClient" }] },
   ],
 });
 
@@ -963,11 +976,26 @@ describe("no-module-state per stack", () => {
   const optionsOf = (stack: Partial<Parameters<typeof defineCodingKitConfig>[0]>): unknown =>
     defineCodingKitConfig({ runtime: ["browser"], style: "plain", ...stack }).rules?.["coding-kit/no-module-state"];
 
-  it("lets a browser-only package keep one client per page load, which no request shares", () => {
-    expect(optionsOf({ frontend: "react" })).toEqual(["error", { flagClassInstances: false }]);
+  it("is off in a browser-only app, whose module state no other user shares", () => {
+    expect(optionsOf({ frontend: "react" })).toBeUndefined();
   });
 
-  it("still flags it where a server renders the app", () => {
+  it("follows each package's own runtime, and the config check knows why", () => {
+    const inPackages = (root: "browser" | "node", unit: "browser" | "node"): unknown => {
+      const config = defineCodingKitConfig({
+        runtime: [root],
+        style: "plain",
+        packages: { "apps/x": { runtime: [unit] } },
+      });
+      expect(checkEffectiveConfig(structuredClone(config)).violations).toEqual([]);
+      const own = config.overrides?.find((entry) => entry.files.some((glob) => glob.startsWith("apps/x/")));
+      return own?.rules?.["coding-kit/no-module-state"];
+    };
+    expect(inPackages("node", "browser")).toBe("off");
+    expect(inPackages("browser", "node")).toBe("error");
+  });
+
+  it("is on where a server renders the app", () => {
     expect(optionsOf({ framework: "tanstack-start" })).toBe("error");
     // A server-rendered app may import the library.
     expect(optionsOf({ frontend: "react", kind: "library" })).toBe("error");
@@ -1002,29 +1030,35 @@ tsxTester.run("react-no-leaked-render (booleans and chains)", getRule("react-no-
   ],
 });
 
-// `useId()` returns a new value per mount, so it breaks a skip link and a URL such as /#pricing.
-tsxTester.run("no-static-element-id (link targets and component props)", getRule("no-static-element-id"), {
-  valid: [
-    'const el = <main id="main-content" />;',
-    'const el = <section id="pricing" />;',
-    'const el = <h2 id="refunds">Refunds</h2>;',
-    'const el = <FormattedMessage id="home.title" />;',
-    'const el = <Form.Field id="email" />;',
-  ],
-  invalid: [
-    {
-      // Two inline SVGs with one gradient ID: hiding the first unpaints the second.
-      code: 'const el = <linearGradient id="g" />;',
-      errors: [{ messageId: "staticId" }],
-    },
-    { code: 'const el = <input id="email" />;', errors: [{ messageId: "staticId" }] },
-    {
-      // Two open dialogs, one name: a screen reader reads the first title for both.
-      code: 'const el = <div role="dialog" aria-labelledby="title hint"><h2 id="title">Delete?</h2></div>;',
-      errors: [{ messageId: "staticId" }],
-    },
-  ],
-});
+// `useId()` returns a new value per mount, so it breaks a skip link and a URL such as /#pricing. An ID in a component
+// that a page shows once clashes with nothing; one in a list clashes with its neighbor.
+tsxTester.run(
+  "no-static-element-id (elements shown once, SVG definitions and lists)",
+  getRule("no-static-element-id"),
+  {
+    valid: [
+      'const el = <main id="main-content" />;',
+      'const el = <section id="pricing" />;',
+      'const el = <h2 id="refunds">Refunds</h2>;',
+      'const el = <FormattedMessage id="home.title" />;',
+      'const el = <Form.Field id="email" />;',
+      'const el = <input id="email" />;',
+      'const el = <div role="dialog" aria-labelledby="title"><h2 id="title">Delete?</h2></div>;',
+    ],
+    invalid: [
+      {
+        // Two inline SVGs with one gradient ID: hiding the first unpaints the second.
+        code: 'const el = <linearGradient id="g" />;',
+        errors: [{ messageId: "staticId" }],
+      },
+      {
+        // Each label focuses the first row's input.
+        code: 'const el = rows.map((row) => <li key={row.id}><label htmlFor="qty">Qty</label><input id="qty" /></li>);',
+        errors: [{ messageId: "staticId" }],
+      },
+    ],
+  },
+);
 
 const HONO = 'import { Hono } from "hono"; import { cors } from "hono/cors"; ';
 const REFLECTED = [{ messageId: "wildcardCorsCredentials" }];

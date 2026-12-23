@@ -1,4 +1,5 @@
 import {
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
@@ -8,6 +9,7 @@ import {
   isStaticString,
   splitWords,
   unwrapExpression,
+  walkAst,
   type AstNode,
   type RuleContext,
   type RuleModule,
@@ -129,6 +131,39 @@ function checkRequiredConsoleFields(context: RuleContext, obj: AstNode, required
   }
 }
 
+/** Who reads this file's console: a server's log (`undefined`), whoever ran the `command`, or whoever opened the `page`. */
+function readerOf(program: AstNode, context: RuleContext): "command" | "page" | undefined {
+  if (context.sourceCode.getText().startsWith("#!")) return "command";
+  let reader: "command" | "page" | undefined;
+  walkAst(program, (node) => {
+    if (isClientStatement(node)) reader = "page";
+    if (node.type === "MemberExpression") {
+      const owner = getIdentifierName(node.object) ?? "";
+      if (getMemberPropertyName(node) === "argv" && RUNTIMES.has(owner)) reader = "command";
+      if (PAGE_GLOBALS.has(owner) && isAstNode(node.object) && findVariable(node.object, context) === undefined)
+        reader ??= "page";
+    }
+    return reader !== "command";
+  });
+  return reader;
+}
+
+const RUNTIMES = new Set(["Bun", "process"]);
+const PAGE_GLOBALS = new Set(["document", "window"]);
+
+/** `"use client"`, or an import of a hook from React. */
+function isClientStatement(node: AstNode): boolean {
+  if (node.type === "ExpressionStatement") return getStringValue(node.expression) === "use client";
+  return (
+    node.type === "ImportDeclaration" &&
+    getStringValue(node.source) === "react" &&
+    (node.specifiers ?? []).some(({ imported }) => /^use[A-Z]/.test(getIdentifierName(imported) ?? ""))
+  );
+}
+
+/** A page's own failure goes to the browser's console: no server logger runs there. */
+const PAGE_METHODS = new Set(["error", "warn"]);
+
 export const structuredLogs: RuleModule = {
   meta: {
     type: "suggestion",
@@ -184,7 +219,25 @@ export const structuredLogs: RuleModule = {
       }
     }
 
+    let program: AstNode | undefined;
+    let reader: ReturnType<typeof readerOf> | "unread" = "unread";
+
+    const checkConsole = (node: AstNode, method: string, args: readonly AstNode[]): void => {
+      const fields = args.length === 1 ? unwrapExpression(args[0]) : undefined;
+      if (allowStructuredConsole && fields?.type === "ObjectExpression") {
+        checkLogObjectForSecrets(context, fields);
+        checkRequiredConsoleFields(context, fields, requiredFields);
+        return;
+      }
+      if (reader === "unread") reader = program === undefined ? undefined : readerOf(program, context);
+      if (reader === "command" || (reader === "page" && PAGE_METHODS.has(method))) return;
+      context.report({ node, messageId: "noConsole", data: { method } });
+    };
+
     return {
+      Program(node) {
+        program = node;
+      },
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
         if (callee?.type !== "MemberExpression") return;
@@ -195,13 +248,7 @@ export const structuredLogs: RuleModule = {
         const args = node.arguments ?? [];
 
         if (!allowConsole && isGlobalOrBareIdentifier(callee.object, "console") && CONSOLE_METHODS.has(method)) {
-          const firstArg = unwrapExpression(args[0]);
-          if (allowStructuredConsole && args.length === 1 && firstArg?.type === "ObjectExpression") {
-            checkLogObjectForSecrets(context, firstArg);
-            checkRequiredConsoleFields(context, firstArg, requiredFields);
-            return;
-          }
-          context.report({ node, messageId: "noConsole", data: { method } });
+          checkConsole(node, method, args);
           return;
         }
 

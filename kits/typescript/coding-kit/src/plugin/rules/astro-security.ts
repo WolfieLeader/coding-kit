@@ -1,4 +1,5 @@
 import {
+  FUNCTION_TYPES,
   createModuleImportTracker,
   getIdentifierName,
   getMemberPropertyName,
@@ -14,7 +15,6 @@ import {
 } from "../ast.ts";
 
 const ASTRO_CONFIG_FILE = /(?:^|[\\/])astro\.config\.[cm]?[jt]s$/;
-const FUNCTION_TYPES = new Set(["ArrowFunctionExpression", "FunctionDeclaration", "FunctionExpression"]);
 // Only a match that lets a path through counts: `!==` and `!` exempt a path, and an encoded path still meets the check.
 const EQUALITY = new Set(["===", "=="]);
 // `pathname.startsWith("/admin")`, and `pattern.test(pathname)` or `paths.includes(pathname)` the other way round.

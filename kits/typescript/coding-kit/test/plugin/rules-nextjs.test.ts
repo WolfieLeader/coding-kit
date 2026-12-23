@@ -92,7 +92,7 @@ tsTester.run("safe-redirect (Next.js)", getRule("safe-redirect"), {
       errors: [{ messageId: "unsafeRedirect" }],
     },
     {
-      code: 'import { permanentRedirect as moved } from "next/navigation"; moved(target);',
+      code: 'import { permanentRedirect as moved } from "next/navigation"; moved(redirectTo);',
       errors: [{ messageId: "unsafeRedirect" }],
     },
     {

@@ -72,7 +72,10 @@ export const noRestrictedImportNames: RuleModule = {
     // declaring identifier with its module. A read resolves its name through scope to tell bindings apart.
     const bindings = new Map<string, Map<number, string>>();
 
+    // A `.ts` file can't hold the JSX that replaces `createElement`.
+    const isPlainTs = /\.[cm]?ts$/.test(context.filename ?? "");
     const check = (node: AstNode, source: string, importName: string | undefined): void => {
+      if (isPlainTs && source === "react" && importName === "createElement") return;
       const message = importName === undefined ? undefined : banned.get(source)?.get(importName);
       if (importName !== undefined && message !== undefined) {
         context.report({ node, messageId: "restricted", data: { importName, source, message } });

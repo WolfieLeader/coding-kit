@@ -33,6 +33,14 @@ function isSpreadForwardingEnv(node: AstNode): boolean {
   return parent?.type === "SpreadElement";
 }
 
+/** `delete process.env.TOKEN` or `process.env.PORT = port`: hands a value to child processes, and reads none. */
+function writesEnv(env: AstNode): boolean {
+  const variable = env.parent;
+  const user = variable?.type === "MemberExpression" ? variable.parent : undefined;
+  if (user?.type === "UnaryExpression") return user.operator === "delete";
+  return user?.type === "AssignmentExpression" && user.operator === "=" && user.left === variable;
+}
+
 function isWorkersEnvMember(node: AstNode): string | undefined {
   if (node.type !== "MemberExpression" || getMemberPropertyName(node) !== "env") return undefined;
   const rootName = getIdentifierName(unwrapExpression(node.object));
@@ -45,6 +53,9 @@ function getEnvSource(node: AstNode, builtinKeys: ReadonlySet<string>): string |
   if (obj === undefined) return undefined;
 
   if (prop === "env") {
+    // Bundlers replace `process.env.NODE_ENV` where it stands, so it can't move to a config module.
+    const read = node.parent?.type === "MemberExpression" ? getMemberPropertyName(node.parent) : undefined;
+    if (read === "NODE_ENV") return undefined;
     for (const host of ENV_HOSTS) {
       if (isGlobalOrBareIdentifier(obj, host)) {
         return `${host}.env`;
@@ -187,7 +198,7 @@ export const envOnlyInConfig: RuleModule = {
         }
       },
       MemberExpression(node) {
-        if (isSpreadForwardingEnv(node)) return;
+        if (isSpreadForwardingEnv(node) || writesEnv(node)) return;
         const source = getEnvSource(node, builtinKeys);
         if (source !== undefined) {
           context.report({

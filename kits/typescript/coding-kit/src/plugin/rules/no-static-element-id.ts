@@ -1,20 +1,23 @@
-import { getStringValue, isAstNode, isStaticString, type AstNode, type RuleModule } from "../ast.ts";
+import {
+  enclosingFunction,
+  getMemberPropertyName,
+  isAstNode,
+  isStaticString,
+  unwrapExpression,
+  type AstNode,
+  type RuleModule,
+} from "../ast.ts";
 
-/** A skip link or a URL (`/#pricing`) points at these, so their ID must stay the same on every render. */
-const LINK_TARGETS = new Set([
-  "article",
-  "aside",
-  "footer",
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "header",
-  "main",
-  "nav",
-  "section",
+/** What `url(#id)` and `<use href="#id">` point at. The page draws every copy with the first one it finds. */
+const SVG_DEFINITIONS = new Set([
+  "clipPath",
+  "filter",
+  "linearGradient",
+  "marker",
+  "mask",
+  "pattern",
+  "radialGradient",
+  "symbol",
 ]);
 
 /** A lowercase tag is a DOM element; `<FormattedMessage id>` and `<Form.Field id>` name something else. */
@@ -25,12 +28,11 @@ function domTag(element: AstNode | null | undefined): string | undefined {
     : undefined;
 }
 
-/** Each names other elements by `id`, so a second copy of the component points at the first one's element. */
-const ID_REFERENCES = new Set(["htmlFor", "aria-labelledby", "aria-describedby", "aria-controls"]);
-
-function jsxValue(attribute: AstNode): AstNode | null | undefined {
-  const value = isAstNode(attribute.value) ? attribute.value : undefined;
-  return value?.type === "JSXExpressionContainer" ? value.expression : value;
+/** True in `rows.map((row) => <li id="row" />)`, which writes the same ID once per row. */
+function isPerItem(node: AstNode): boolean {
+  const fn = enclosingFunction(node);
+  const callee = fn?.parent?.type === "CallExpression" ? unwrapExpression(fn.parent.callee) : undefined;
+  return ["flatMap", "map"].includes(getMemberPropertyName(callee) ?? "");
 }
 
 export const noStaticElementId: RuleModule = {
@@ -38,35 +40,23 @@ export const noStaticElementId: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow static literal `id` props on DOM elements, except on a link target (`main`, `section`, a heading) that no `htmlFor` or ARIA attribute in the file names; repeated component instances produce duplicate DOM IDs that break those references.",
+        "Disallow a fixed `id` where the page is sure to hold it twice: on an SVG definition (`clipPath`, `mask`, a gradient), which every copy of an icon repeats, and on an element made in `.map()`.",
     },
     messages: {
       staticId:
-        "A static JSX `id` repeats when a component mounts more than once, breaking `htmlFor` and ARIA references. Generate a unique ID with `const id = useId()` from React.",
+        "Every copy of this element has the same `id`, so `url(#id)`, `htmlFor` and ARIA references all lead to the first one. Generate a unique ID with `const id = useId()` from React.",
     },
     schema: [],
   },
   create(context) {
-    const linkTargets = new Map<AstNode, string>();
-    const referenced = new Set<string>();
     return {
       JSXAttribute(node: AstNode) {
-        const attrName = isAstNode(node.name) && node.name.type === "JSXIdentifier" ? node.name.name : undefined;
-        if (typeof attrName !== "string") return;
-        const value = jsxValue(node);
-        if (ID_REFERENCES.has(attrName)) {
-          for (const id of getStringValue(value)?.split(/\s+/) ?? []) referenced.add(id);
-          return;
-        }
-        const tag = attrName === "id" && isStaticString(value) ? domTag(node.parent) : undefined;
+        const isId = isAstNode(node.name) && node.name.type === "JSXIdentifier" && node.name.name === "id";
+        const value = isAstNode(node.value) ? node.value : undefined;
+        if (!isId || !isStaticString(value?.type === "JSXExpressionContainer" ? value.expression : value)) return;
+        const tag = domTag(node.parent);
         if (tag === undefined) return;
-        if (LINK_TARGETS.has(tag)) linkTargets.set(node, getStringValue(value) ?? "");
-        else context.report({ node, messageId: "staticId" });
-      },
-      "Program:exit"() {
-        for (const [node, id] of linkTargets) {
-          if (referenced.has(id)) context.report({ node, messageId: "staticId" });
-        }
+        if (SVG_DEFINITIONS.has(tag) || isPerItem(node)) context.report({ node, messageId: "staticId" });
       },
     };
   },

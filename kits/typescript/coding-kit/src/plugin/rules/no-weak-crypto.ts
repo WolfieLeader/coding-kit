@@ -1,6 +1,8 @@
 import {
+  enclosingFunction,
   createBunTracker,
   createModuleImportTracker,
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -13,11 +15,14 @@ import {
   resolveConstExpr,
   resolveStaticString,
   resolveStaticStringValues,
+  splitWords,
   unwrapExpression,
+  walkAst,
   type AstNode,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { namesSecret } from "../sensitive-names.ts";
 
 const CRYPTO_MODULES = new Set(["crypto", "node:crypto"]);
 /** Bun's hashing classes: `CryptoHasher` takes the algorithm, and `MD5` / `SHA1` are one each. */
@@ -25,6 +30,31 @@ const BUN_HASH_CLASSES = new Set(["CryptoHasher", "MD5", "SHA1"]);
 const WEAK_HASHES = new Set(["md4", "md5", "sha1", "sha-1", "ripemd160"]);
 const WEAK_SIGN_PATTERN = /(?:^|-)(?:md4|md5|sha1|sha-1)$/i;
 const WEAK_CIPHER_PATTERN = /(?:^|-)(?:ecb|des|rc2|rc4|bf)(?:$|-)/i;
+/** What a broken hash gives away or lets someone forge. A cache key, an ETag or an ID made with one loses nothing. */
+const GUARDED_WORDS = new Set([
+  "auth",
+  "authenticate",
+  "credential",
+  "credentials",
+  "csrf",
+  "hmac",
+  "invite",
+  "mac",
+  "nonce",
+  "otp",
+  "passphrase",
+  "passwd",
+  "password",
+  "pin",
+  "pw",
+  "pwd",
+  "secret",
+  "session",
+  "sign",
+  "signature",
+  "signed",
+  "token",
+]);
 /** gosec v2.30.0 G403 holds Go's RSA keys to the same floor (`rules/rsa.go:51-53`). */
 const MIN_MODULUS_BITS = 2048;
 /** RFC 8996 deprecates TLS 1.0 and 1.1; Node's default floor is `TLSv1.2` (`tls.DEFAULT_MIN_VERSION`). */
@@ -43,6 +73,43 @@ function shortModulus(arg: AstNode | undefined, context: RuleContext): number | 
 function reportShortKey(node: AstNode, arg: AstNode | undefined, context: RuleContext): void {
   const bits = shortModulus(arg, context);
   if (bits !== undefined) context.report({ node, messageId: "shortKey", data: { bits: String(bits) } });
+}
+
+/** The nearest node around this one, itself included, that `matches`. */
+function closest(node: AstNode | null | undefined, matches: (node: AstNode) => boolean): AstNode | undefined {
+  let current = node;
+  while (current !== null && current !== undefined && !matches(current)) current = current.parent;
+  return current ?? undefined;
+}
+
+/**
+ * Every name around a hash: in its part of the statement, on the function and class that make it, and where the file
+ * uses the variable or the helper that holds it.
+ */
+function namesAround(node: AstNode, context: RuleContext, isUse = false): string[] {
+  const part = closest(node, ({ parent }) => /Statement$|Declaration$|^Program$/.test(parent?.type ?? "Program"));
+  const fn = enclosingFunction(part);
+  const owner = fn?.type === "FunctionDeclaration" ? fn.id : (fn?.parent?.id ?? fn?.parent?.key);
+  const names = [getIdentifierName(owner) ?? ""];
+  walkAst(part, (inner) => {
+    names.push(getIdentifierName(inner) ?? getStringValue(inner) ?? "");
+  });
+  if (isUse) return names;
+  names.push(getIdentifierName(closest(fn, ({ type }) => type === "ClassDeclaration")?.id) ?? "");
+  const holder =
+    part?.type === "VariableDeclarator" ? part.id : part?.parent?.type === "ReturnStatement" ? owner : null;
+  const uses = isAstNode(holder) ? findVariable(holder, context)?.references : undefined;
+  for (const { identifier, init } of uses ?? []) {
+    if (init !== true) names.push(...namesAround(identifier, context, true));
+  }
+  return names;
+}
+
+/** True when a name around the hash says that it guards something. */
+function guardsSecret(node: AstNode, context: RuleContext): boolean {
+  return namesAround(node, context).some(
+    (name) => namesSecret(name) || splitWords(name).some((word) => GUARDED_WORDS.has(word)),
+  );
 }
 
 function reportOldTls(node: AstNode, value: AstNode | null | undefined, context: RuleContext): void {
@@ -122,7 +189,7 @@ export const noWeakCrypto: RuleModule = {
     },
     messages: {
       weakHash:
-        "`{{algorithm}}` is cryptographically broken. Use `sha256` or `sha512` for integrity hashes and `crypto.argon2` / `scrypt` (`Bun.password` on Bun) for passwords.",
+        "`{{algorithm}}` is broken: someone can make other input with the same hash, or guess what went in. Use `sha256` or `sha512` for signatures and tokens, and `crypto.argon2` / `scrypt` (`Bun.password` on Bun) for passwords.",
       weakCipher:
         "Cipher `{{algorithm}}` is insecure (ECB leaks patterns; DES/RC4 are broken). Use authenticated encryption such as `aes-256-gcm` or `chacha20-poly1305`.",
       deprecatedCreateCipher:
@@ -221,13 +288,15 @@ function inspectBunHasher(
   if (bunClass === undefined) return;
   const algorithm =
     bunClass === "CryptoHasher" ? resolveStaticStringValues(args[0], context).find((a) => isWeakHashName(a)) : bunClass;
-  if (algorithm !== undefined) context.report({ node, messageId: "weakHash", data: { algorithm } });
+  if (algorithm !== undefined && guardsSecret(node, context)) {
+    context.report({ node, messageId: "weakHash", data: { algorithm } });
+  }
 }
 
 function inspectNodeCryptoCall(node: AstNode, cryptoFn: string, args: readonly AstNode[], context: RuleContext): void {
   if (cryptoFn === "createHash" || cryptoFn === "createHmac" || cryptoFn === "hash") {
     const weak = resolveStaticStringValues(args[0], context).find((a) => isWeakHashName(a));
-    if (weak !== undefined) {
+    if (weak !== undefined && (cryptoFn === "createHmac" || guardsSecret(node, context))) {
       context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
     }
     return;
@@ -274,7 +343,7 @@ function inspectSubtleCryptoCall(
 ): void {
   if (method === "digest") {
     const weak = getSubtleAlgorithmNames(args[0], context).find((a) => isWeakHashName(a));
-    if (weak !== undefined) {
+    if (weak !== undefined && guardsSecret(node, context)) {
       context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
     }
   } else if (method === "generateKey") {

@@ -1,114 +1,53 @@
 import {
   findVariable,
   getIdentifierName,
-  getMemberPropertyName,
+  getStringValue,
   isAllowedRelativePath,
   isAstNode,
-  isStaticString,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
   type RuleContext,
   type RuleModule,
-  type ScopeVariable,
 } from "../ast.ts";
+import { originOf } from "../origin.ts";
 
 interface NoDynamicMemberWriteOptions {
   readonly allowPaths?: readonly string[];
 }
 
-function isStaticKey(node: AstNode | null | undefined): boolean {
+/** A variable that holds `{}`, or is typed `Record<string, …>` or `{ [name: string]: … }`: a table, and no page element. */
+function isTable(node: AstNode | null | undefined, context: RuleContext): boolean {
   const target = unwrapExpression(node);
-  if (target === undefined) return false;
-  if (target.type === "Literal") {
-    return typeof target.value === "string" || typeof target.value === "number";
+  if (target?.type !== "Identifier") return false;
+  const defined = findVariable(target, context)?.defs?.[0];
+  // A caller can pass an element for `el: Record<string, unknown>`.
+  if (defined?.node?.type !== "VariableDeclarator") return false;
+  const type = defined.name?.typeAnnotation?.typeAnnotation;
+  if (type?.type === "TSTypeReference") return getIdentifierName(type.typeName) === "Record";
+  if (type?.type === "TSTypeLiteral") return (type.members ?? []).some(({ type: kind }) => kind === "TSIndexSignature");
+  return resolveConstExpr(target, context)?.type === "ObjectExpression";
+}
+
+/** `/v1/logs?kind=${kind}`: with a character that no property name has, the key is never `innerHTML` or `__proto__`. */
+function namesNoProperty(key: AstNode | null | undefined, context: RuleContext): boolean {
+  const target = resolveConstExpr(key, context);
+  if (target?.type === "ConditionalExpression" && isAstNode(target.consequent)) {
+    return namesNoProperty(target.consequent, context) && namesNoProperty(target.alternate, context);
   }
-  return isStaticString(target);
-}
-
-const NUMERIC_OPERATORS = new Set(["-", "*", "/", "%", "**", "|", "&", "^", "<<", ">>", ">>>"]);
-const NUMERIC_METHODS = new Set(["indexOf", "lastIndexOf", "findIndex", "findLastIndex", "charCodeAt"]);
-/** Methods whose callback gets the index second. `forEach` is not one: a Map's passes the key. */
-const INDEX_CALLBACK_METHODS = new Set(["map", "flatMap", "filter", "find", "findIndex", "some", "every"]);
-/** Other collections pass the key there too, so the name must say it is an index. */
-const INDEX_NAME = /^(?:[ijn]|idx|index|\w+(?:Idx|Index))$/;
-
-function isNumberTyped(binding: AstNode | undefined): boolean {
-  return binding?.typeAnnotation?.typeAnnotation?.type === "TSNumberKeyword";
-}
-
-/** The `index` of `list.map((item, index) => ...)`. */
-function isIndexParameter(binding: AstNode | undefined): boolean {
-  const callback = binding?.parent;
-  if (callback?.type !== "ArrowFunctionExpression" && callback?.type !== "FunctionExpression") return false;
-  const call = callback.parent;
-  return (
-    callback.params?.[1] === binding &&
-    INDEX_NAME.test(getIdentifierName(binding) ?? "") &&
-    call?.type === "CallExpression" &&
-    call.arguments?.[0] === callback &&
-    INDEX_CALLBACK_METHODS.has(getMemberPropertyName(unwrapExpression(call.callee)) ?? "")
-  );
-}
-
-/** True when a variable starts as a number and every write keeps it one. */
-function holdsNumber(variable: ScopeVariable, context: RuleContext, seen: Map<ScopeVariable, boolean>): boolean {
-  // A write such as `i = i + step` asks about `i` again: the other writes decide.
-  const known = seen.get(variable);
-  if (known !== undefined) return known;
-  seen.set(variable, true);
-  const def = variable.defs?.[0];
-  const declared =
-    def?.node?.type === "VariableDeclarator"
-      ? def.node.id?.type === "Identifier" && isNumericKey(def.node.init, context, seen)
-      : isNumberTyped(def?.name) || isIndexParameter(def?.name);
-  const result =
-    declared &&
-    variable.defs?.length === 1 &&
-    variable.references.every((reference) => {
-      if (reference.init === true || reference.isWrite?.() !== true) return true;
-      const write = reference.identifier.parent;
-      if (write?.type === "UpdateExpression") return true;
-      if (write?.type !== "AssignmentExpression" || write.left !== reference.identifier) return false;
-      return NUMERIC_OPERATORS.has(write.operator?.slice(0, -1) ?? "") || isNumericKey(write.right, context, seen);
-    });
-  seen.set(variable, result);
-  return result;
-}
-
-/** True for a key that is a number, or text that starts or ends with one: neither names a DOM sink or `__proto__`. */
-function isNumericKey(
-  node: AstNode | null | undefined,
-  context: RuleContext,
-  seen: Map<ScopeVariable, boolean> = new Map(),
-): boolean {
-  const target = unwrapExpression(node);
-  switch (target?.type) {
-    case "Literal":
-      return typeof target.value === "number";
-    case "UpdateExpression":
-      return true;
-    case "UnaryExpression":
-      return target.operator === "-" || target.operator === "+" || target.operator === "~";
-    case "BinaryExpression":
-      return target.operator === "+"
-        ? isNumericKey(target.left, context, seen) || isNumericKey(target.right, context, seen)
-        : NUMERIC_OPERATORS.has(target.operator ?? "");
-    case "MemberExpression":
-      return getMemberPropertyName(target) === "length";
-    case "CallExpression": {
-      const callee = unwrapExpression(target.callee);
-      return (
-        getIdentifierName(unwrapExpression(callee?.object)) === "Math" ||
-        NUMERIC_METHODS.has(getMemberPropertyName(callee) ?? "")
-      );
-    }
-    case "Identifier": {
-      const variable = findVariable(target, context);
-      return variable !== undefined && holdsNumber(variable, context, seen);
-    }
-    default:
-      return false;
+  if (target?.type === "BinaryExpression" && target.operator === "+") {
+    return namesNoProperty(target.left, context) || namesNoProperty(target.right, context);
   }
+  const texts = target?.type === "TemplateLiteral" ? target.quasis?.map(({ value }) => value.cooked) : undefined;
+  return (texts ?? [getStringValue(target)]).some((text) => /[^\w$]/.test(text ?? ""));
+}
+
+/** Text a caller can pick, for an element or an object of unknown kind. For a table, only text from a request. */
+function isOpenKey(member: AstNode, context: RuleContext): boolean {
+  const key = isAstNode(member.property) ? member.property : undefined;
+  if (namesNoProperty(key, context)) return false;
+  const origin = originOf(key, context);
+  return origin === "request" || (origin === "text" && !isTable(member.object, context));
 }
 
 function collectWrittenMembers(rawTarget: AstNode | null | undefined): AstNode[] {
@@ -167,7 +106,7 @@ export const noDynamicMemberWrite: RuleModule = {
 
     const reportDynamicTargets = (target: AstNode | null | undefined): void => {
       for (const member of collectWrittenMembers(target)) {
-        if (member.computed && !isStaticKey(member.property) && !isNumericKey(member.property, context)) {
+        if (member.computed && isOpenKey(member, context)) {
           context.report({ node: member, messageId: "dynamicWrite" });
         }
       }

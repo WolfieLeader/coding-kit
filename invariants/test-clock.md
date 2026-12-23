@@ -11,9 +11,10 @@ import { setTimeout } from "node:timers/promises";
 import { expect, it } from "vitest";
 import { cache } from "./cache.ts";
 
-it("expires", async () => {
+it("saves", async () => {
+  cache.set("a", 1);
   await setTimeout(50); // bad
-  expect(cache.size).toBe(0);
+  expect(cache.size).toBe(1);
 });
 ```
 
@@ -27,10 +28,10 @@ import (
 
 func size() int { return 0 }
 
-func TestExpires(t *testing.T) {
+func TestSaves(t *testing.T) {
 	<-time.After(50 * time.Millisecond) // bad
-	if size() != 0 {
-		t.Fatal("not expired")
+	if size() != 1 {
+		t.Fatal("not saved")
 	}
 }
 ```
@@ -187,7 +188,7 @@ it("expires", async () => {
     if (row.isLast) break;
     cache.set(row.key, row.value);
     await setTimeout(50); // bad
-    expect(cache.size).toBe(0);
+    expect(cache.size).toBe(1);
   }
 });
 ```
@@ -221,6 +222,40 @@ func TestExpires(t *testing.T) {
 		if size() != 0 {
 			t.Error("not expired")
 		}
+	}
+}
+```
+
+## Look-alike: a wait that shows that nothing came
+
+```ts main.test.ts
+import { setTimeout } from "node:timers/promises";
+import { expect, it } from "vitest";
+import { calls, stop } from "./poll.ts";
+
+it("stays quiet after a stop", async () => {
+  stop();
+  await setTimeout(50);
+  expect(calls).toHaveLength(0);
+});
+```
+
+```go main_test.go
+package poll
+
+import (
+	"testing"
+	"time"
+)
+
+func stop()      {}
+func calls() int { return 0 }
+
+func TestStaysQuiet(t *testing.T) {
+	stop()
+	time.Sleep(50 * time.Millisecond)
+	if calls() != 0 {
+		t.Fatal("polled after the stop")
 	}
 }
 ```

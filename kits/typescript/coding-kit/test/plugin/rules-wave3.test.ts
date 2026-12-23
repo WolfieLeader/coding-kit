@@ -85,6 +85,8 @@ tsTester.run("prefer-zod-validate", getRule("prefer-zod-validate"), {
     'import { z } from "zod"; const parsed = zUser.safeParse(input); if (parsed.success) { console.log(parsed.data); }',
     // Arbitrary non-Zod object implementing safeParse must not receive Zod-specific advice:
     "const parser = { safeParse: (v: unknown) => ({ success: Boolean(v) }) }; if (parser.safeParse(input).success) { run(); }",
+    // Zod marks these as deprecated, so `typescript/no-deprecated` reports them.
+    'import { z } from "zod"; const zMail = z.string().email(); const zRole = z.nativeEnum(Role);',
   ],
   invalid: [
     {
@@ -112,17 +114,9 @@ tsTester.run("prefer-zod-validate", getRule("prefer-zod-validate"), {
       errors: [{ messageId: "legacyRecord" }],
     },
     {
-      code: 'import { z } from "zod"; const zMail = z.string().email();',
-      errors: [{ messageId: "legacyStringFormat" }],
-    },
-    {
-      code: 'import { z } from "zod"; const zRole = z.nativeEnum(Role);',
-      errors: [{ messageId: "legacyNativeEnum" }],
-    },
-    {
       // Astro re-exports zod 4 from `astro/zod`.
-      code: 'import { z } from "astro/zod"; const zMail = z.string().email();',
-      errors: [{ messageId: "legacyStringFormat" }],
+      code: 'import { z } from "astro/zod"; const zMap = z.record(z.number());',
+      errors: [{ messageId: "legacyRecord" }],
     },
   ],
 });
@@ -558,7 +552,7 @@ tsTester.run("no-module-state (QueryClient SSR leak)", getRule("no-module-state"
   invalid: [
     {
       code: "export const queryClient = new QueryClient();",
-      errors: [{ messageId: "mutableInstance" }],
+      errors: [{ messageId: "queryClient" }],
     },
   ],
 });
@@ -761,21 +755,12 @@ tsTester.run("effect-error-channel (Promise concurrency inside Effect modules)",
   valid: [
     "export const both = Promise.all([fetchA(), fetchB()]);",
     'import { Effect } from "effect"; export const both = Effect.all({ a, b }, { concurrency: 4 });',
+    'import { Effect } from "effect"; export const both = Promise.all([a, b]);',
   ],
-  invalid: [
-    {
-      code: 'import { Effect } from "effect"; export const both = Promise.all([a, b]);',
-      errors: [{ messageId: "promiseConcurrencyInEffect" }],
-    },
-    {
-      code: 'import { Effect } from "effect"; export const settled = Promise.allSettled([a, b]);',
-      errors: [{ messageId: "promiseConcurrencyInEffect" }],
-    },
-    {
-      code: 'import { Effect } from "effect"; export const first = Promise.race([a, b]);',
-      errors: [{ messageId: "promiseConcurrencyInEffect" }],
-    },
-  ],
+  invalid: ["all", "allSettled", "race"].map((method) => ({
+    code: `import { Effect } from "effect"; export const p = Effect.gen(function* () { const both = Promise.${method}([a, b]); });`,
+    errors: [{ messageId: "promiseConcurrencyInEffect", data: { method } }],
+  })),
 });
 
 describe("createOnce fast-skip optimization", () => {
@@ -980,6 +965,9 @@ export const t = pgTable("t", { a: text("integer()") });`,
 export const a = integer();`,
     `import { integer, pgTable } from "drizzle-orm/pg-core";
 export const n = Number.integer(1);`,
+    // A count of seats never reaches 2 billion; a table's rows can.
+    `import { integer, pgTable, smallint } from "drizzle-orm/pg-core";
+export const t = pgTable("t", { seats: integer(), stars: smallint().notNull() });`,
     `import { timestamp } from "drizzle-orm/pg-core";
 const tz = { withTimezone: true } as const;
 export const at = timestamp("at", tz);`,
@@ -998,7 +986,7 @@ export const t = pgTable("t", {
     },
     {
       code: `import { integer, pgTable, serial, smallint, smallserial } from "drizzle-orm/pg-core";
-export const t = pgTable("t", { a: integer(), b: smallint(), c: serial(), d: smallserial() });`,
+export const t = pgTable("t", { a: integer().primaryKey(), b: smallint().generatedAlwaysAsIdentity(), c: serial(), d: smallserial() });`,
       errors: [
         { messageId: "narrow", data: { name: "integer" } },
         { messageId: "narrow", data: { name: "smallint" } },
@@ -1008,12 +996,12 @@ export const t = pgTable("t", { a: integer(), b: smallint(), c: serial(), d: sma
     },
     {
       code: `import { integer as int4, pgTable } from "drizzle-orm/pg-core";
-export const t = pgTable("t", { a: int4() });`,
+export const t = pgTable("t", { a: int4().primaryKey() });`,
       errors: [{ messageId: "narrow", data: { name: "integer" } }],
     },
     {
       code: `import * as pg from "drizzle-orm/pg-core";
-export const t = pg.pgTable("t", { a: pg.integer(), at: pg.timestamp() });`,
+export const t = pg.pgTable("t", { a: pg.integer().primaryKey(), at: pg.timestamp() });`,
       errors: [{ messageId: "narrow" }, { messageId: "timestamp" }],
     },
   ],

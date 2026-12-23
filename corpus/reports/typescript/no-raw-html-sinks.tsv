@@ -3,3 +3,6 @@ false	anomalyco/nightmail/app/src/features/campaigns/block-content.ts:141:3	temp
 false	anomalyco/nightmail/app/src/features/campaigns/presence-overlay.tsx:116:50	the name is escaped; everything else is constants and numbers
 false	anomalyco/nightmail/app/src/features/campaigns/presence-overlay.tsx:172:36	the name is escaped; everything else is constants and numbers
 false	anomalyco/nightmail/app/src/features/campaigns/presence-overlay.tsx:174:42	the name is escaped; everything else is constants and numbers
+false	anomalyco/opencode/packages/nav-menus/src/index.ts:155:7	the markup is the menu's own SVG files
+false	anomalyco/opencode/packages/ui/src/icons/icon/icon.tsx:32:5	the package's own icon sprite
+false	anomalyco/opencode/packages/ui/src/icons/icon/icon.tsx:45:3	the package's own icon sprite

@@ -1,4 +1,5 @@
 import {
+  FUNCTION_TYPES,
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
@@ -13,11 +14,6 @@ import {
 // its own counter or a table's row is a fixed wait. Go's testclock draws the same line, and invariants/test-clock.md
 // holds the cases that both must agree on.
 
-export const FUNCTION_TYPES: ReadonlySet<string> = new Set([
-  "ArrowFunctionExpression",
-  "FunctionDeclaration",
-  "FunctionExpression",
-]);
 const LOOP_TYPES = new Set(["DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement"]);
 const CLOCKS = new Set(["Date", "performance"]);
 /** They take from the list that the loop empties. */

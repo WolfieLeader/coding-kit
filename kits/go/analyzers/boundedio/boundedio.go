@@ -4,9 +4,11 @@
 // Specifically it flags:
 //   - io.ReadAll / json.NewDecoder / json.UnmarshalRead / io.Copy (to non-Discard)
 //     on (*http.Request).Body unless wrapped with http.MaxBytesReader or io.LimitReader.
-//   - io.ReadAll on (*http.Response).Body unless wrapped with io.LimitReader.
 //   - io.ReadAll / io.Copy on *compress/gzip.Reader unless wrapped with
 //     io.LimitReader or http.MaxBytesReader (decompression bomb defense).
+//
+// A response is left out: the program picked the host, and most hosts it picks
+// are its own or a vendor's fixed address.
 //
 // The messages do not prescribe io.LimitReader: it "stops with EOF after n
 // bytes" (Go 1.27.5 src/io/io.go:458-459), so a body over the limit reads as
@@ -14,7 +16,7 @@
 // once it copied n bytes, whatever follows (src/io/io.go:357-372).
 // http.MaxBytesReader returns a *MaxBytesError for a read past the limit
 // (src/net/http/request.go:1202-1205), so the messages name it for request
-// bodies, and for the rest a read of at most n+1 bytes that fails when the
+// bodies, and for a gzip stream a read of at most n+1 bytes that fails when the
 // n+1st arrives.
 package boundedio
 
@@ -29,10 +31,10 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
-// Analyzer reports unbounded reads of HTTP request/response bodies and gzip readers.
+// Analyzer reports unbounded reads of HTTP request bodies and gzip readers.
 var Analyzer = &analysis.Analyzer{
 	Name:     "boundedio",
-	Doc:      "report unbounded reads of http.Request.Body, http.Response.Body, and gzip.Reader",
+	Doc:      "report unbounded reads of http.Request.Body and gzip.Reader",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run:      run,
 }
@@ -149,7 +151,7 @@ const readAtMost = "read at most n+1 bytes (io.LimitReader(r, n+1)) and return a
 
 func checkCall(pass *analysis.Pass, call *ast.CallExpr, bounded map[types.Object]bool) {
 	fn := typeutil.CalleeFunc(pass.TypesInfo, call)
-	readerArg, isReadAll := readTarget(pass.TypesInfo, fn, call)
+	readerArg := readTarget(pass.TypesInfo, fn, call)
 	if readerArg == nil || isBoundingCall(pass.TypesInfo, readerArg) {
 		return
 	}
@@ -160,47 +162,40 @@ func checkCall(pass *analysis.Pass, call *ast.CallExpr, bounded map[types.Object
 		return
 	}
 
-	if reqObj := httpBodyOwner(pass.TypesInfo, readerArg, "Request"); reqObj != nil && !bounded[reqObj] {
+	if req := requestBodyOwner(pass.TypesInfo, readerArg); req != nil && !bounded[req] {
 		pass.Reportf(readerArg.Pos(), "unbounded read of http.Request.Body; wrap it with http.MaxBytesReader, which fails with *http.MaxBytesError past the limit")
-
-		return
-	}
-
-	if isReadAll {
-		if respObj := httpBodyOwner(pass.TypesInfo, readerArg, "Response"); respObj != nil && !bounded[respObj] {
-			pass.Reportf(readerArg.Pos(), "unbounded io.ReadAll on http.Response.Body; "+readAtMost)
-		}
 	}
 }
 
-func readTarget(info *types.Info, fn *types.Func, call *ast.CallExpr) (ast.Expr, bool) {
+func readTarget(info *types.Info, fn *types.Func, call *ast.CallExpr) ast.Expr {
 	if fn == nil {
-		return nil, false
+		return nil
 	}
 
 	switch {
 	case typeutil.IsFunc(fn, "io", "ReadAll") && len(call.Args) == 1:
-		return call.Args[0], true
+		return call.Args[0]
 	case typeutil.IsFunc(fn, "encoding/json", "NewDecoder") && len(call.Args) == 1:
-		return call.Args[0], false
+		return call.Args[0]
 	case typeutil.IsFunc(fn, "encoding/json/v2", "UnmarshalRead") && len(call.Args) >= 2:
-		return call.Args[0], false
+		return call.Args[0]
 	case typeutil.IsFunc(fn, "encoding/json/jsontext", "NewDecoder") && len(call.Args) >= 1:
-		return call.Args[0], false
+		return call.Args[0]
 	case typeutil.IsFunc(fn, "io", "Copy") && len(call.Args) == 2 && !isIODiscard(info, call.Args[0]):
-		return call.Args[1], false
+		return call.Args[1]
 	default:
-		return nil, false
+		return nil
 	}
 }
 
-func httpBodyOwner(info *types.Info, expr ast.Expr, typeName string) types.Object {
+// requestBodyOwner returns the r of r.Body, when r is an http.Request.
+func requestBodyOwner(info *types.Info, expr ast.Expr) types.Object {
 	sel, ok := ast.Unparen(expr).(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "Body" {
 		return nil
 	}
 
-	if !typeutil.IsNamedOrPtr(info.TypeOf(sel.X), "net/http", typeName) {
+	if !typeutil.IsNamedOrPtr(info.TypeOf(sel.X), "net/http", "Request") {
 		return nil
 	}
 

@@ -1,5 +1,6 @@
 import {
   type AstNode,
+  asNodeList,
   getIdentifierName,
   getMemberPropertyName,
   getStringValue,
@@ -12,6 +13,9 @@ import {
 const OTHER_TEST_RUNNERS = new Set(["bun:test", "node:test", "@playwright/test", "@jest/globals"]);
 
 const GLOBAL_OBJECTS = new Set(["globalThis", "global", "window", "self"]);
+
+/** A test declared with `globals: true`, so without an import. A preload file or a fixture declares none. */
+const DECLARES_TEST = /(?<![.\w])(?:describe|it|test)(?:\.\w+)*\(/;
 
 /** Playwright methods that send their callback to the browser, where the test process's globals do not exist. */
 const BROWSER_CALLBACK_METHODS = new Set([
@@ -86,24 +90,23 @@ export const noLeakyTestGlobals: RuleModule = {
     },
   },
   create(context) {
-    // `vi.stubEnv()` is Vitest's. A file with neither import may still run in Vitest, with `globals: true`.
-    let otherRunner = false;
-    let vitest = false;
+    // `vi.stubEnv()` is Vitest's.
+    let isVitest = false;
     return {
-      ImportDeclaration(node) {
-        const source = getStringValue(node.source) ?? "";
-        if (OTHER_TEST_RUNNERS.has(source)) otherRunner = true;
-        if (source === "vitest") vitest = true;
+      Program(node) {
+        const sources = asNodeList(node.body).map((statement) => getStringValue(statement.source) ?? "");
+        const hasOtherRunner = sources.some((source) => OTHER_TEST_RUNNERS.has(source));
+        isVitest = sources.includes("vitest") || (!hasOtherRunner && DECLARES_TEST.test(context.sourceCode.getText()));
       },
       AssignmentExpression(node) {
-        if (otherRunner && !vitest) return;
+        if (!isVitest) return;
         const target = getLeakedGlobalTarget(context, node.left);
         if (target !== undefined) {
           context.report({ node, messageId: "leakyGlobal", data: { target } });
         }
       },
       UnaryExpression(node) {
-        if (node.operator !== "delete" || (otherRunner && !vitest)) return;
+        if (node.operator !== "delete" || !isVitest) return;
         const target = getLeakedGlobalTarget(context, node.argument);
         if (target !== undefined) {
           context.report({ node, messageId: "leakyGlobal", data: { target } });

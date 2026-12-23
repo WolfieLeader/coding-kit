@@ -1,4 +1,5 @@
 import {
+  FUNCTION_TYPES,
   type AstNode,
   createBunTracker,
   createModuleImportTracker,
@@ -22,7 +23,6 @@ const BUN_PASSWORD = new Map([
   ["hashSync", "Bun.password.hash"],
   ["verifySync", "Bun.password.verify"],
 ]);
-const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 
 /** Module-level code runs once at load, before the service takes requests. */
 function isInsideFunction(node: AstNode): boolean {

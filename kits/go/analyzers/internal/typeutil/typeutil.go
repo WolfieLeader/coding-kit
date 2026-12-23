@@ -77,11 +77,29 @@ func IsGenerated(f *ast.File) bool {
 	return true
 }
 
-// IsTestFile reports whether f is a Go test source file.
+// IsTestFile reports whether f holds test code: a _test.go file, or a helper
+// or a stand-in server that imports testing. A file that asks testing.Testing()
+// runs outside tests too.
 func IsTestFile(pass *analysis.Pass, f *ast.File) bool {
-	name := pass.Fset.Position(f.Pos()).Filename
+	if strings.HasSuffix(pass.Fset.Position(f.Pos()).Filename, "_test.go") {
+		return true
+	}
 
-	return strings.HasSuffix(name, "_test.go")
+	return ImportsPath(f, "testing") && !slices.ContainsFunc(f.Decls, func(d ast.Decl) bool { return asksTesting(pass.TypesInfo, d) })
+}
+
+func asksTesting(info *types.Info, decl ast.Decl) bool {
+	asks := false
+
+	ast.Inspect(decl, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			asks = asks || IsFunc(CalleeFunc(info, call), "testing", "Testing")
+		}
+
+		return !asks
+	})
+
+	return asks
 }
 
 // HasBuildTag reports whether f has a //go:build constraint that names any of

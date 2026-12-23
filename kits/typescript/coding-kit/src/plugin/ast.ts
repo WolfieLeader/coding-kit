@@ -43,6 +43,7 @@ export interface AstNode {
   readonly expression?: AstNode | null;
   readonly expressions?: readonly AstNode[];
   readonly quasis?: readonly AstTemplateElement[];
+  readonly members?: readonly AstNode[];
   readonly left?: AstNode | null;
   readonly right?: AstNode | null;
   readonly argument?: AstNode | null;
@@ -348,6 +349,8 @@ export function findVariable(node: AstNode, context: RuleContext): ScopeVariable
   const name = getIdentifierName(node);
   if (name === undefined) return undefined;
   let scope = context.sourceCode.getScope?.(node);
+  // Inside a class its name is a second variable, which only the class body uses.
+  if (node.parent?.type === "ClassDeclaration" && node.parent.id === node) scope = scope?.upper;
   while (scope !== null && scope !== undefined) {
     const variable = scope.variables.find((candidate) => candidate.name === name && (candidate.defs?.length ?? 0) > 0);
     if (variable !== undefined) return variable;
@@ -1303,4 +1306,17 @@ export function allowsAnyOrigin(node: AstNode | null | undefined, context: RuleC
   if (returned?.type === "Literal") return returned.value === true || returned.value === "*";
   const given = getIdentifierName(unwrapExpression(value.params?.[0]));
   return given !== undefined && getIdentifierName(returned) === given;
+}
+
+export const FUNCTION_TYPES: ReadonlySet<string> = new Set([
+  "ArrowFunctionExpression",
+  "FunctionDeclaration",
+  "FunctionExpression",
+]);
+
+/** The function around a node, or undefined at module scope. */
+export function enclosingFunction(node: AstNode | null | undefined): AstNode | undefined {
+  let current = node?.parent;
+  while (current !== null && current !== undefined && !FUNCTION_TYPES.has(current.type)) current = current.parent;
+  return current ?? undefined;
 }

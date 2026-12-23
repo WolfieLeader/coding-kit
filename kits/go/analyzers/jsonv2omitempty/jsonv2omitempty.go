@@ -5,13 +5,16 @@
 // not Go zero values (0, false, zero time.Time); use omitzero instead. The
 // gate is the package, not the file, because a struct is often declared in
 // one file and marshaled in another; a file that imports encoding/json (v1)
-// and not v2 is left alone, since its structs are v1's.
+// and not v2 is left alone, since its structs are v1's. So is a struct that
+// only its own package can fill in or encode, and never does: it is decoded, and
+// a tag for encoding changes nothing.
 package jsonv2omitempty
 
 import (
 	"go/ast"
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -37,7 +40,9 @@ func run(pass *analysis.Pass) (any, error) {
 			return
 		}
 
-		insp.WithStack([]ast.Node{(*ast.File)(nil), (*ast.StructType)(nil)}, func(n ast.Node, push bool, _ []ast.Node) bool {
+		filled := filledStructs(pass.TypesInfo, insp)
+
+		insp.WithStack([]ast.Node{(*ast.File)(nil), (*ast.TypeSpec)(nil), (*ast.StructType)(nil)}, func(n ast.Node, push bool, _ []ast.Node) bool {
 			if !push {
 				return false
 			}
@@ -48,6 +53,13 @@ func run(pass *analysis.Pass) (any, error) {
 				return !typeutil.IsGenerated(f) && !v1Only
 			}
 
+			if spec, isType := n.(*ast.TypeSpec); isType {
+				_, isStruct := spec.Type.(*ast.StructType)
+				private := !spec.Name.IsExported() || pass.Pkg.Name() == "main"
+
+				return !isStruct || !private || filled[pass.TypesInfo.Defs[spec.Name]]
+			}
+
 			if st, isStruct := n.(*ast.StructType); isStruct && st.Fields != nil {
 				checkFields(pass, st.Fields.List)
 			}
@@ -55,6 +67,46 @@ func run(pass *analysis.Pass) (any, error) {
 			return true
 		})
 	})
+}
+
+// filledStructs finds the types of the package's structs that its code fills
+// in, with a literal (T{A: 1}) or a field at a time (t.A = 1), or encodes as they
+// are (json.Marshal(t)).
+func filledStructs(info *types.Info, insp *inspector.Inspector) map[types.Object]bool {
+	filled := map[types.Object]bool{}
+	fill := func(e ast.Expr) {
+		t := info.TypeOf(e)
+		if p, ok := t.(*types.Pointer); ok {
+			t = p.Elem()
+		}
+
+		if named, ok := t.(*types.Named); ok {
+			filled[named.Obj()] = true
+		}
+	}
+
+	insp.Preorder([]ast.Node{(*ast.CompositeLit)(nil), (*ast.AssignStmt)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node) {
+		switch n := n.(type) {
+		case *ast.CompositeLit:
+			if len(n.Elts) > 0 {
+				fill(n)
+			}
+		case *ast.CallExpr:
+			if fn := typeutil.CalleeFunc(info, n); fn != nil && strings.HasPrefix(fn.Name(), "Marshal") {
+				for _, arg := range n.Args {
+					fill(arg)
+				}
+			}
+		case *ast.AssignStmt:
+			for _, l := range n.Lhs {
+				if sel, ok := ast.Unparen(l).(*ast.SelectorExpr); ok {
+					fill(sel.X)
+				}
+			}
+		}
+	})
+
+	return filled
 }
 
 func checkFields(pass *analysis.Pass, fields []*ast.Field) {

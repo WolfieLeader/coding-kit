@@ -335,7 +335,7 @@ tsTester.run("safe-redirect", getRule("safe-redirect"), {
       errors: [{ messageId: "unsafeRedirect" }],
     },
     {
-      code: "Response.redirect(new URL(userPath, request.url));",
+      code: "Response.redirect(new URL(req.query.path, request.url));",
       errors: [{ messageId: "unsafeRedirect" }],
     },
     {
@@ -343,7 +343,7 @@ tsTester.run("safe-redirect", getRule("safe-redirect"), {
       errors: [{ messageId: "unsafeRedirect" }],
     },
     {
-      code: 'window.location.replace("https://untrusted.example");',
+      code: 'window.location.replace("//untrusted.example");',
       errors: [{ messageId: "unsafeRedirect" }],
     },
     {
@@ -431,39 +431,25 @@ tsTester.run("no-module-state", getRule("no-module-state"), {
     "const handler = (x: number) => x + 1;",
     "class Service { cache = new Map(); }",
     "function handleRequest() { let count = 0; const seen = new Set(); const list = []; const obj = {}; return { count, seen, list, obj }; }",
+    // A count, a queue and a weak collection keep nothing about one caller.
+    "let requestCount = 0; export function handle(req) { requestCount += 1; }",
+    "const queue: string[] = []; export function add(job) { queue.push(job); } export function next() { return queue.shift(); }",
+    "const refs = new WeakMap(); export function track(user) { refs.set(user, 1); }",
+    // Entries leave when the caller does.
+    "const open = new Map(); export function join(userId, s) { open.set(userId, s); } export function leave(userId) { open.delete(userId); }",
   ],
   invalid: [
     {
-      code: "let requestCount = 0;",
-      errors: [{ messageId: "topLevelLet", data: { kind: "let", name: "requestCount" } }],
+      code: "export let activeUser: string | null = null; export function handle(req) { activeUser = req.user; }",
+      errors: [{ messageId: "callData", data: { name: "activeUser" } }],
     },
     {
-      code: "export let activeUser: string | null = null;",
-      errors: [{ messageId: "topLevelLet", data: { kind: "let", name: "activeUser" } }],
+      code: "const sessionCache = new Map<string, string>(); export function get(sessionId, value) { sessionCache.set(sessionId, value); }",
+      errors: [{ messageId: "grows", data: { name: "sessionCache" } }],
     },
     {
-      code: "const sessionCache = new Map<string, string>();",
-      errors: [{ messageId: "mutableCollection", data: { collection: "Map", name: "sessionCache" } }],
-    },
-    {
-      code: "export const seenIds = new Set<string>();",
-      errors: [{ messageId: "mutableCollection", data: { collection: "Set", name: "seenIds" } }],
-    },
-    {
-      code: "const refs = new WeakMap();",
-      errors: [{ messageId: "mutableCollection", data: { collection: "WeakMap", name: "refs" } }],
-    },
-    {
-      code: "const tracked = new WeakSet();",
-      errors: [{ messageId: "mutableCollection", data: { collection: "WeakSet", name: "tracked" } }],
-    },
-    {
-      code: "const queue: string[] = [];",
-      errors: [{ messageId: "mutableLiteral", data: { name: "queue" } }],
-    },
-    {
-      code: "const store = {} as Record<string, unknown>;",
-      errors: [{ messageId: "mutableLiteral", data: { name: "store" } }],
+      code: "const log: string[] = []; export function handle(req) { log.push(req.user.email); }",
+      errors: [{ messageId: "grows", data: { name: "log" } }],
     },
   ],
 });
@@ -770,6 +756,8 @@ tsTester.run("require-catch-binding", getRule("require-catch-binding"), {
     "try { work(); } catch (err) { return { ok: false, error: err }; }",
     'try { work(); } catch (err) { logger.error({ err }, "work failed"); return null; }',
     "try { work(); } catch (err) { if (err instanceof NotFoundError) return null; throw err; }",
+    // It asks whether something works, and the answer is no.
+    "function parse(text) { try { return new URL(text); } catch { return null; } }",
   ],
   invalid: [
     {
@@ -781,7 +769,7 @@ tsTester.run("require-catch-binding", getRule("require-catch-binding"), {
       errors: [{ messageId: "emptyCatch" }],
     },
     {
-      code: "try { work(); } catch { return null; }",
+      code: "try { work(); } catch { return []; }",
       errors: [{ messageId: "missingBinding" }],
     },
     {
@@ -808,45 +796,28 @@ tsTester.run("no-junk-drawer-folders", getRule("no-junk-drawer-folders"), {
     'import { helper } from "@babel/helpers";',
     'import { parseDate } from "./dates/parse.ts";',
     'import { cn } from "./ui/classnames.ts";',
+    // The file is reported once, where it can be renamed, and not in every file that imports it.
+    'import { format } from "../helpers";',
+    'import { cn } from "@/lib/utils";',
+    // `slug.ts` says what it holds.
+    { code: "export const a = 1, b = 2, c = 3;", filename: "src/utils/slug.ts" },
+    // One function shares its folder's subject, and types or another file's exports are not code that collects here.
+    { code: "export function readLines() {}", filename: "src/import/utils.ts" },
+    {
+      code: "export const a = 1; export type B = 1; export interface C {} export { d, e } from './d.ts'; export * from './f.ts';",
+      filename: "src/import/utils/index.ts",
+    },
   ],
   invalid: [
     {
-      code: 'import { slugify } from "./utils/slug.ts";',
-      errors: [{ messageId: "junkDrawer", data: { source: "./utils/slug.ts", segment: "utils" } }],
-    },
-    {
-      code: 'import { format } from "../helpers";',
-      errors: [{ messageId: "junkDrawer", data: { source: "../helpers", segment: "helpers" } }],
-    },
-    {
-      code: 'import { ID } from "./common/types.ts";',
-      errors: [{ messageId: "junkDrawer", data: { source: "./common/types.ts", segment: "common" } }],
-    },
-    {
-      code: 'import { stuff } from "./misc";',
-      errors: [{ messageId: "junkDrawer", data: { source: "./misc", segment: "misc" } }],
-    },
-    {
-      code: 'import { cn } from "@/lib/utils";',
-      errors: [{ messageId: "junkDrawer", data: { source: "@/lib/utils", segment: "utils" } }],
-    },
-    {
-      code: 'export { format } from "~/shared/utils";',
-      errors: [{ messageId: "junkDrawer", data: { source: "~/shared/utils", segment: "shared" } }],
-    },
-    {
-      code: "export const x = 1;",
+      code: "export const a = 1; export function b() {} class C {} export { C };",
       filename: "src/billing/utils.ts",
       errors: [{ messageId: "junkFile", data: { name: "utils.ts" } }],
     },
     {
-      code: "export const x = 1;",
-      filename: "src/helpers/format.ts",
-      errors: [{ messageId: "junkFolder", data: { name: "helpers" } }],
-    },
-    {
-      code: 'const mod = await import("./helpers/date.ts");',
-      errors: [{ messageId: "junkDrawer", data: { source: "./helpers/date.ts", segment: "helpers" } }],
+      code: "export const a = 1, b = 2; export default function c() {}",
+      filename: "src/helpers/index.ts",
+      errors: [{ messageId: "junkFile", data: { name: "helpers/index.ts" } }],
     },
   ],
 });
@@ -859,14 +830,13 @@ tsxTester.run("react-effect-discipline", getRule("react-effect-discipline"), {
     "useEffect(() => { if (isOpen) { setFocused(true); } }, [isOpen]);",
     "React.useEffect(() => { const sub = store.subscribe(setState); return () => sub.unsubscribe(); }, [store]);",
     "useEffect(() => { const ws = new WebSocket(wsUrl); return () => ws.close(); }, [wsUrl]);",
+    // The same title again changes nothing.
+    "useEffect(() => { document.title = title; });",
   ],
   invalid: [
     {
-      code: "useEffect(() => { document.title = title; });",
-      errors: [{ messageId: "missingDeps" }],
-    },
-    {
-      code: "React.useEffect(() => { trackPageView(); });",
+      // Each render sets the state, which renders again.
+      code: "useEffect(() => { setTotal(items.length); });",
       errors: [{ messageId: "missingDeps" }],
     },
     {
@@ -928,6 +898,9 @@ tsTester.run("no-json-parse-cast", getRule("no-json-parse-cast"), {
     "const raw = JSON.parse(input) as unknown;",
     "const parsed = schema.parse(JSON.parse(input));",
     "const x = value as User;",
+    // The program wrote the text itself, from the same type.
+    "import { totals } from './totals'; for (const [key] of totals) { const [team, day] = JSON.parse(key) as [string, string]; }",
+    "export const copy = (user: User) => JSON.parse(JSON.stringify(user)) as User;",
   ],
   invalid: [
     {
@@ -946,6 +919,14 @@ tsTester.run("no-json-parse-cast", getRule("no-json-parse-cast"), {
       code: "const data = globalThis.JSON.parse(input) as Config;",
       errors: [{ messageId: "unsafeCast" }],
     },
+    // An older release, another program or a stranger wrote the text.
+    ...[
+      "const config = JSON.parse(await readFile(path, 'utf8')) as Config;",
+      "const saved = localStorage.getItem('settings'); const settings = JSON.parse(saved) as Settings;",
+      "socket.onmessage = (event) => apply(JSON.parse(event.data) as Update);",
+      "export const read = (value: string) => JSON.parse(value) as Row;",
+      "app.get('/', (c) => list(JSON.parse(c.req.query('filter')) as Filter));",
+    ].map((code) => ({ code, errors: [{ messageId: "unsafeCast" }] })),
   ],
 });
 
@@ -1231,19 +1212,19 @@ tsTester.run("no-leaky-test-globals", getRule("no-leaky-test-globals"), {
   ],
   invalid: [
     {
-      code: 'process.env.API_URL = "http://localhost";',
+      code: 'test("a", () => { process.env.API_URL = "http://localhost"; });',
       errors: [{ messageId: "leakyGlobal", data: { target: "process.env" } }],
     },
     {
-      code: "delete process.env.API_URL;",
+      code: "test('a', () => { delete process.env.API_URL; });",
       errors: [{ messageId: "leakyGlobal", data: { target: "process.env" } }],
     },
     {
-      code: "globalThis.fetch = mockFetch;",
+      code: "test('a', () => { globalThis.fetch = mockFetch; });",
       errors: [{ messageId: "leakyGlobal", data: { target: "globalThis" } }],
     },
     {
-      code: "window.location = fake;",
+      code: "test('a', () => { window.location = fake; });",
       errors: [{ messageId: "leakyGlobal", data: { target: "window" } }],
     },
   ],
@@ -1571,22 +1552,25 @@ tsTester.run("no-unguarded-throwing-builtin", getRule("no-unguarded-throwing-bui
     "Effect.try({ try: () => JSON.parse(raw), catch: (cause) => new ParseError({ cause }) });",
     "Effect.tryPromise({ try: async () => decodeURIComponent(raw), catch: (cause) => new DecodeError({ cause }) });",
     "function f(JSON: { parse(s: string): unknown }) { return JSON.parse(raw); }",
+    // Another file decides what the text is.
+    "import { text } from './seed'; const data = JSON.parse(text);",
+    "const n = BigInt(input);",
   ],
   invalid: [
     {
-      code: "const data = JSON.parse(raw);",
+      code: "const data = JSON.parse(await req.text());",
       errors: [{ messageId: "unguarded", data: { name: "JSON.parse" } }],
     },
     {
-      code: "const decoded = decodeURIComponent(param);",
+      code: "const decoded = decodeURIComponent(req.query.name);",
       errors: [{ messageId: "unguarded", data: { name: "decodeURIComponent" } }],
     },
     {
-      code: "const bytes = atob(b64);",
+      code: "const bytes = atob(req.headers.get('x-key'));",
       errors: [{ messageId: "unguarded", data: { name: "atob" } }],
     },
     {
-      code: "const n = BigInt(input);",
+      code: "const n = BigInt(req.query.amount);",
       errors: [{ messageId: "unguarded", data: { name: "BigInt" } }],
     },
     {
@@ -1638,19 +1622,17 @@ tsTester.run("require-select-columns", getRule("require-select-columns"), {
     'import { eq } from "drizzle-orm";\nawait db.select({ id: users.id }).from(users).where(eq(users.id, id));',
     'import { eq } from "drizzle-orm";\nawait db.selectDistinctOn([users.email], { id: users.id }).from(users);',
     'await qb.select("u.id").from("users", "u");',
+    // Another line picks the columns.
+    'import { eq } from "drizzle-orm";\nawait db.select({ ...cols }).from(users);',
   ],
   invalid: [
     {
       code: 'import { eq } from "drizzle-orm";\nawait db.select().from(users).where(eq(users.id, id));',
-      errors: [{ messageId: "selectStar", data: { name: "select" } }],
+      errors: [{ messageId: "noColumns", data: { name: "select" } }],
     },
     {
       code: 'import { getTableColumns } from "drizzle-orm";\nawait db.select(getTableColumns(users)).from(users);',
-      errors: [{ messageId: "columnsHidden", data: { name: "select" } }],
-    },
-    {
-      code: 'import { eq } from "drizzle-orm";\nawait db.select({ ...cols }).from(users);',
-      errors: [{ messageId: "columnsHidden", data: { name: "select" } }],
+      errors: [{ messageId: "noColumns", data: { name: "select" } }],
     },
   ],
 });
@@ -1684,11 +1666,11 @@ tsxTester.run("no-static-element-id", getRule("no-static-element-id"), {
   valid: ["const el = <input id={fieldId} />;", "const el = <input id={`field-${suffix}`} />;"],
   invalid: [
     {
-      code: 'const el = <input id="email" />;',
+      code: 'const el = <clipPath id="mask" />;',
       errors: [{ messageId: "staticId" }],
     },
     {
-      code: 'const el = <div id={"static-modal"} />;',
+      code: 'const el = rows.map((row) => <div key={row.id} id={"static-modal"} />);',
       errors: [{ messageId: "staticId" }],
     },
   ],
@@ -1702,11 +1684,20 @@ tsxTester.run("no-pending-disabled", getRule("no-pending-disabled"), {
   ],
   invalid: [
     {
-      code: "const el = <button disabled={isPending}>Save</button>;",
+      code: "const el = <button onClick={() => save(form)} disabled={isPending}>Save</button>;",
       errors: [{ messageId: "pendingDisabled" }],
     },
     {
-      code: "const el = <button disabled={mutation.isLoading || !ready}>Save</button>;",
+      code: 'const el = <button type="submit" disabled={mutation.isLoading || !ready}>Save</button>;',
+      errors: [{ messageId: "pendingDisabled" }],
+    },
+    {
+      code: 'const el = <fieldset disabled={isPending}><button type="submit">Save</button></fieldset>;',
+      errors: [{ messageId: "pendingDisabled" }],
+    },
+    {
+      // The caret jumps out of the field while the user types.
+      code: 'const el = <form><input name="title" disabled={isPending} /></form>;',
       errors: [{ messageId: "pendingDisabled" }],
     },
   ],
@@ -1795,7 +1786,7 @@ tsTester.run("hardened effect-error-channel", getRule("effect-error-channel"), {
   ],
   invalid: [
     {
-      code: 'import { Effect } from "effect";\nclass MyErr extends Error {}',
+      code: 'import { Effect } from "effect";\nclass MyErr extends Error {}\nconst p = Effect.fail(new MyErr());',
       errors: [{ messageId: "errorClass", data: { name: "Error" } }],
     },
     {
@@ -1807,11 +1798,11 @@ tsTester.run("hardened effect-error-channel", getRule("effect-error-channel"), {
       errors: [{ messageId: "throwInGenerator" }],
     },
     {
-      code: 'import { Effect } from "effect";\nconst p = Effect.gen(function* () { for (const x of items) { yield* work(x); } });',
+      code: 'import { Effect } from "effect";\nconst p = Effect.gen(function* () { for (const x of items) { yield* http.get(x); } });',
       errors: [{ messageId: "yieldInLoop" }],
     },
     {
-      code: 'import { Effect } from "effect";\nconst p = Effect.forEach(items, work, { concurrency: "unbounded" });',
+      code: 'import { Effect } from "effect";\nconst p = Effect.forEach(items, (id) => http.get(id), { concurrency: "unbounded" });',
       errors: [{ messageId: "unboundedConcurrency", data: { method: "forEach" } }],
     },
     {
@@ -1849,15 +1840,15 @@ tsTester.run("hardened safe-redirect", getRule("safe-redirect"), {
   ],
   invalid: [
     {
-      code: "c.redirect(`/${userPath}`);",
+      code: "c.redirect(`/${c.req.query('path')}`);",
       errors: [{ messageId: "unsafeRedirect" }],
     },
     {
-      code: "new Response(null, { headers: { Location: userUrl } });",
+      code: "new Response(null, { headers: { Location: req.query.url } });",
       errors: [{ messageId: "unsafeRedirect" }],
     },
     {
-      code: 'headers.set("Location", userUrl);',
+      code: 'headers.set("Location", req.query.url);',
       errors: [{ messageId: "unsafeRedirect" }],
     },
   ],
@@ -1883,16 +1874,16 @@ tsTester.run("security review regressions: safe-redirect", getRule("safe-redirec
   invalid: [
     { code: 'Response.redirect("/\\t/evil.com");', errors: [{ messageId: "unsafeRedirect" }] },
     { code: "c.redirect(`/\\t${nextPath}`);", errors: [{ messageId: "unsafeRedirect" }] },
-    { code: 'res.setHeader("Location", userUrl);', errors: [{ messageId: "unsafeRedirect" }] },
-    { code: "res.writeHead(302, { Location: userUrl });", errors: [{ messageId: "unsafeRedirect" }] },
-    { code: 'new Headers([["Location", userUrl]]);', errors: [{ messageId: "unsafeRedirect" }] },
-    { code: "top.location.href = userUrl;", errors: [{ messageId: "unsafeRedirect" }] },
-    { code: "parent.location = userUrl;", errors: [{ messageId: "unsafeRedirect" }] },
-    { code: 'Response.redirect(new URL("/ok", userBase));', errors: [{ messageId: "unsafeRedirect" }] },
+    { code: 'res.setHeader("Location", req.query.url);', errors: [{ messageId: "unsafeRedirect" }] },
+    { code: "res.writeHead(302, { Location: req.query.url });", errors: [{ messageId: "unsafeRedirect" }] },
+    { code: 'new Headers([["Location", req.query.url]]);', errors: [{ messageId: "unsafeRedirect" }] },
+    { code: "top.location.href = req.query.url;", errors: [{ messageId: "unsafeRedirect" }] },
+    { code: "parent.location = req.query.url;", errors: [{ messageId: "unsafeRedirect" }] },
+    { code: 'Response.redirect(new URL("/ok", req.query.base));', errors: [{ messageId: "unsafeRedirect" }] },
     { code: 'res.redirect(req.query.next || "/dashboard");', errors: [{ messageId: "unsafeRedirect" }] },
     { code: 'c.redirect(next ?? "/");', errors: [{ messageId: "unsafeRedirect" }] },
-    { code: 'res.redirect(ok ? userUrl : "/home");', errors: [{ messageId: "unsafeRedirect" }] },
-    { code: 'window.location.href = userUrl || "/home";', errors: [{ messageId: "unsafeRedirect" }] },
+    { code: 'res.redirect(ok ? req.query.url : "/home");', errors: [{ messageId: "unsafeRedirect" }] },
+    { code: 'window.location.href = req.query.url || "/home";', errors: [{ messageId: "unsafeRedirect" }] },
   ],
 });
 
@@ -1934,11 +1925,11 @@ tsTester.run("security review regressions: require-select-columns", getRule("req
   invalid: [
     {
       code: 'import { db } from "./db"; db.select().from(users);',
-      errors: [{ messageId: "selectStar" }],
+      errors: [{ messageId: "noColumns" }],
     },
     {
       code: 'import { eq } from "drizzle-orm"; db.select()!.from(users);',
-      errors: [{ messageId: "selectStar" }],
+      errors: [{ messageId: "noColumns" }],
     },
   ],
 });
@@ -1950,7 +1941,7 @@ tsTester.run(
     valid: [],
     invalid: [
       {
-        code: "try { items.map(async (raw) => JSON.parse(raw)); } catch (e) { handle(e); }",
+        code: "try { items.map(async () => JSON.parse(req.body)); } catch (e) { handle(e); }",
         errors: [{ messageId: "unguarded" }],
       },
     ],

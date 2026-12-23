@@ -19,6 +19,23 @@ All notable changes to `coding-kit` are documented in this file.
   - **`no-unfailable-test`:** `page.waitForTimeout` and `ctx.waitUntil` no longer count as a check.
   - **`websocket-server-security`:** a `verifyClient` that accepts everyone is flagged.
   - **`drizzle-no-outer-db-in-tx`:** a helper that gets both `db` and the innermost `tx` passes.
+- **29 rules ask for proof before they report.** On [7 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md), the rules that were often wrong went from 33 to 12. A rule now stays silent when another file decides, and names what it looks for:
+  - **SQL, redirects, regexes and property writes:** `no-raw-sql-sinks`, `safe-redirect`, `no-dynamic-regexp` and `no-dynamic-member-write` report text that a caller can pick, and pass a name that another file sets. The fix they name passes too: a check against a list of the allowed ones, before the use or around it.
+  - **Input:** `no-json-parse-cast` and `no-unguarded-throwing-builtin` report text from outside the program, and pass what the program wrote itself. `Partial<T>` no longer passes on what a request sent.
+  - **What a request sent** is followed from every common read of it (`const { body } = req`, `cookies()`, `getCookie(c, …)`, `c.req.valid(…)`, a WebSocket message) through the functions, lists and texts of its file.
+  - **Secrets:** `no-plain-secret-compare` passes two values that the program holds, `no-weak-crypto` passes a hash that guards nothing, and `no-sensitive-output` passes the message of an error class that the project wrote. It now reports a stack, a reset token and an `env` name that ends in `_SECRET_KEY`.
+  - **`no-module-state`** reports what one request leaves for the next, and passes a constant table, a lazy singleton and a setup function, unless it keeps one caller's user or credentials. The options `allowedClasses` and `flagClassInstances` are gone.
+  - **`require-select-columns`** reports a query whose rows are used for a few columns, for none, or as a whole response, and passes one whose rows go elsewhere.
+  - **`no-junk-drawer-folders`** reports a file named after no subject once it exports three values, and passes imports from one.
+  - **`effect-error-channel`** passes `Effect.ignore` and a named `catchTag`, and reports a loop only when each item reads a database or sends a request. A failure that is a plain `new Error()` is left to the compiler, which already reported it (`globalErrorInEffectFailure` in `coding-kit/tsconfig/effect.json`).
+  - **Screens:** `no-pending-disabled` reports only the element that holds the focus, `no-static-element-id` only an `id` that is sure to repeat, `require-image-dimensions` only an image whose size nothing sets, and `design-system-footguns` only `h-screen` on a phone and a `transition-all` with one exact replacement. `min-h-screen` and `overflow-x-hidden` pass.
+  - **Tests:** a wait before a check that nothing came passes `no-real-time-wait-in-tests`, and a value read from an Effect Schema's `ast` is no restated constant for `no-unfailable-test`.
+  - **`structured-logs`** lets a command use `console`, and a page `console.error` and `console.warn`.
+  - **`prefer-zod-validate`** leaves `z.string().email()` and `z.nativeEnum()` to `typescript/no-deprecated`.
+- **`no-type-predicates` is on only where `paths.schemaBoundary` names the files that may declare them.** On public code, 1 of the 47 reports that we read was right: a small `x is T` that checks what it says needs no schema.
+- **Scripts and examples get fewer rules.** Logs, deadlines, state between requests and the config module say nothing about code that a person runs by hand. The rules on secrets, SQL, shells and TLS stay on. `paths.scripts` names more folders.
+- **Five more rules are off in tests:** `bounded-decompress`, `no-json-parse-cast`, `safe-redirect`, `effect-pipe` and `effect-error-channel`. `no-leaky-test-globals` passes setup files.
+- **A browser package under a Node root** no longer gets the server's `no-module-state`.
 
 ### Fixed
 - **Fewer false reports in nine rules**, measured on seven public repositories:

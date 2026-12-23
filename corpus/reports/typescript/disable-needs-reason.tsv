@@ -1,13 +1,11 @@
 -	anomalyco/browse/cli/src/cli/registry.ts:7:1
 -	anomalyco/nightmail/api/api.acceptance.test.ts:70514:82
-false	anomalyco/nightmail/api/src/billing/stripe/client.ts:26:1	the comment right above says Stripe objects are untyped at this edge
 real	anomalyco/nightmail/api/src/mailbox/setup.ts:92:3	any for the SES command; the comment above covers only pacing
 -	anomalyco/nightmail/api/tear/delivery/delivery.host.ts:84:1
 -	anomalyco/nightmail/app/src/components/AppShell.tsx:305:239
 -	anomalyco/nightmail/app/src/components/EmailFrame.tsx:157:16
 -	anomalyco/nightmail/app/src/components/ui/tooltip.tsx:56:14
 -	anomalyco/nightmail/app/src/features/campaigns/index.tsx:230:29
-false	anomalyco/nightmail/app/src/features/campaigns/index.tsx:844:109	the comment above explains why the field follows only the saved URL
 real	anomalyco/nightmail/app/src/features/docs/connect-agent.tsx:106:134	leaves mine out of the baseline effect, unexplained
 -	anomalyco/nightmail/app/src/features/docs/connect-agent.tsx:175:14
 -	anomalyco/nightmail/app/src/features/docs/first-send.tsx:39:62
@@ -22,12 +20,10 @@ real	anomalyco/nightmail/app/src/features/inbound/inboxes.tsx:58:186	reset effec
 -	anomalyco/nightmail/app/src/features/inbound/ritual-connections.tsx:68:23
 -	anomalyco/nightmail/app/src/features/inbound/rituals.tsx:123:10
 -	anomalyco/nightmail/app/src/features/inbound/rituals.tsx:320:23
--	anomalyco/nightmail/app/src/features/inbound/rituals.tsx:323:94
 real	anomalyco/nightmail/app/src/features/inbound/rituals.tsx:365:77	leaves land and scope out of the refetch effect, unexplained
 -	anomalyco/nightmail/app/src/features/inbound/rituals.tsx:371:34
 -	anomalyco/nightmail/app/src/features/inbound/rituals.tsx:502:34
 -	anomalyco/nightmail/app/src/features/inbound/rituals.tsx:525:19
--	anomalyco/nightmail/app/src/features/inbound/rituals.tsx:558:197
 -	anomalyco/nightmail/app/src/features/inbound/rituals.tsx:566:18
 -	anomalyco/nightmail/app/src/features/inbound/threads.tsx:216:93
 real	anomalyco/nightmail/app/src/features/inbound/threads.tsx:268:120	leaves send out of the reset effect, unexplained
@@ -46,13 +42,12 @@ real	anomalyco/nightmail/app/src/features/onboarding/get-started.tsx:33:126	run-
 -	anomalyco/nightmail/app/src/features/onboarding/index.tsx:270:130
 -	anomalyco/nightmail/app/src/features/onboarding/index.tsx:283:10
 -	anomalyco/nightmail/app/src/features/onboarding/index.tsx:321:117
-real	anomalyco/nightmail/app/src/features/onboarding/index.tsx:323:112	leaves workspaceId out; the comment covers only the stored check
+dropped	anomalyco/nightmail/app/src/features/onboarding/index.tsx:323:112	leaves workspaceId out; the comment covers only the stored check. A comment stands beside it, and a rule can't judge whether it says enough
 -	anomalyco/nightmail/app/src/features/onboarding/index.tsx:480:100
 real	anomalyco/nightmail/app/src/features/onboarding/index.tsx:503:60	leaves onMissing out of the effect, unexplained
-real	anomalyco/nightmail/app/src/features/onboarding/index.tsx:505:136	leaves onContinue out, so a stale callback is possible; unexplained
+dropped	anomalyco/nightmail/app/src/features/onboarding/index.tsx:505:136	leaves onContinue out, so a stale callback is possible; unexplained. A comment stands beside it, and a rule can't judge whether it says enough
 -	anomalyco/nightmail/app/src/features/operator/notes.tsx:104:225
 -	anomalyco/nightmail/app/src/features/operator/notes.tsx:36:81
--	anomalyco/nightmail/app/src/features/overview/first-run.tsx:150:101
 -	anomalyco/nightmail/app/src/features/overview/first-run.tsx:160:16
 -	anomalyco/nightmail/app/src/features/overview/first-run.tsx:165:10
 -	anomalyco/nightmail/app/src/features/overview/first-run.tsx:188:13
@@ -61,40 +56,15 @@ real	anomalyco/nightmail/app/src/features/onboarding/index.tsx:505:136	leaves on
 -	anomalyco/nightmail/app/src/features/settings/domains.tsx:118:27
 -	anomalyco/nightmail/app/src/features/settings/keys.tsx:53:27
 -	anomalyco/nightmail/sdk/src/client/types.gen.ts:154:3
--	anomalyco/nightmail/sdk/src/core/types.gen.ts:97:1
 -	anomalyco/opencode/packages/ai/test/promise-api.test.ts:221:5
 -	anomalyco/opencode/packages/ai/test/promise-api.test.ts:226:5
 -	anomalyco/opencode/packages/ai/test/promise-api.test.ts:236:5
 -	anomalyco/opencode/packages/ai/test/promise-api.test.ts:243:5
--	anomalyco/opencode/packages/client/src/effect/rpc.ts:70:5
--	anomalyco/opencode/packages/client/src/promise/rpc.ts:100:5
--	anomalyco/opencode/packages/client/src/promise/rpc.ts:112:19
--	anomalyco/opencode/packages/client/src/promise/rpc.ts:79:17
--	anomalyco/opencode/packages/client/src/rpc-runtime.ts:47:3
--	anomalyco/opencode/packages/core/src/rpc.ts:157:7
--	anomalyco/opencode/packages/core/src/rpc.ts:281:3
--	anomalyco/opencode/packages/core/src/rpc.ts:96:13
--	anomalyco/opencode/packages/core/src/schema.ts:30:1
 -	anomalyco/opencode/packages/core/test/automation.test.ts:255:11
--	anomalyco/opencode/packages/core/test/location-activity.test.ts:44:9
--	anomalyco/opencode/packages/core/test/location-layer.test.ts:65:7
--	anomalyco/opencode/packages/core/test/plugin/plan.test.ts:57:13
--	anomalyco/opencode/packages/core/test/session-compact.test.ts:60:7
--	anomalyco/opencode/packages/core/test/session-execution.test.ts:2919:11
 -	anomalyco/opencode/packages/core/test/session-prompt.test.ts:100:11
--	anomalyco/opencode/packages/core/test/session-skill.test.ts:50:9
--	anomalyco/opencode/packages/core/test/subagent-join-restart.test.ts:128:15
 -	anomalyco/opencode/packages/core/test/subagent-join-restart.test.ts:145:11
--	anomalyco/opencode/packages/core/test/subagent-join-restart.test.ts:164:13
-false	anomalyco/opencode/packages/core/test/subagent-report.test.ts:1698:11	the comment right above says why the partial layer is enough
-false	anomalyco/opencode/packages/plugin-browser/src/proxy.ts:172:5	a SAFETY comment right above gives the reason
--	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:129:9
--	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:137:19
--	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:165:3
--	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:98:13
 -	documenso/documenso/apps/docs/src/app/og/docs/[...slug]/route.tsx:70:10
 -	documenso/documenso/apps/docs/src/mdx-components.tsx:8:1
--	documenso/documenso/apps/openpage-api/lib/growth/get-monthly-completed-document.ts:16:9
 -	documenso/documenso/apps/openpage-api/lib/growth/get-signer-conversion.ts:15:9
 real	documenso/documenso/apps/openpage-api/lib/growth/get-user-monthly-growth.ts:14:9	as any inside a SQL window order, unexplained
 -	documenso/documenso/apps/remix/app/components/dialogs/admin-organisation-member-update-dialog.tsx:115:5
@@ -106,10 +76,7 @@ real	documenso/documenso/apps/remix/app/components/dialogs/public-profile-templa
 -	documenso/documenso/apps/remix/app/components/dialogs/team-group-update-dialog.tsx:101:5
 -	documenso/documenso/apps/remix/app/components/dialogs/team-member-update-dialog.tsx:109:5
 -	documenso/documenso/apps/remix/app/components/dialogs/template-direct-link-dialog.tsx:184:5
--	documenso/documenso/apps/remix/app/components/embed/embed-direct-template-client-page.tsx:333:5
--	documenso/documenso/apps/remix/app/components/embed/embed-document-signing-page-v1.tsx:299:5
 -	documenso/documenso/apps/remix/app/components/embed/embed-document-signing-page-v1.tsx:337:5
--	documenso/documenso/apps/remix/app/components/embed/embed-document-signing-page-v2.tsx:207:5
 -	documenso/documenso/apps/remix/app/components/embed/embed-document-signing-page-v2.tsx:214:5
 -	documenso/documenso/apps/remix/app/components/forms/2fa/enable-authenticator-app-dialog.tsx:135:5
 -	documenso/documenso/apps/remix/app/components/forms/subscription-claim-form.tsx:245:106
@@ -124,7 +91,6 @@ real	documenso/documenso/apps/remix/app/components/forms/subscription-claim-form
 -	documenso/documenso/apps/remix/app/components/general/document/document-edit-form.tsx:427:5
 real	documenso/documenso/apps/remix/app/components/general/document/document-page-view-information.tsx:43:5	effect dependencies differ from what is read, unexplained
 -	documenso/documenso/apps/remix/app/components/general/document/document-upload-button-legacy.tsx:71:5
--	documenso/documenso/apps/remix/app/components/general/envelope-editor/content-settings-form-provider.tsx:80:5
 -	documenso/documenso/apps/remix/app/components/general/envelope-editor/envelope-editor-settings-dialog.tsx:203:9
 -	documenso/documenso/apps/remix/app/components/general/envelope-editor/envelope-editor-upload-page.tsx:369:5
 -	documenso/documenso/apps/remix/app/components/general/envelope-editor/envelope-editor.tsx:126:5
@@ -136,7 +102,6 @@ real	documenso/documenso/apps/remix/app/components/general/envelope-editor/envel
 -	documenso/documenso/apps/remix/app/components/general/template/template-edit-form.tsx:292:5
 -	documenso/documenso/apps/remix/app/components/general/template/template-page-view-information.tsx:47:5
 -	documenso/documenso/apps/remix/app/components/tables/admin-organisation-overview-table.tsx:158:5
--	documenso/documenso/apps/remix/app/components/tables/admin-organisation-stats-table.tsx:227:5
 -	documenso/documenso/apps/remix/app/entry.client.tsx:118:1
 -	documenso/documenso/apps/remix/app/routes/_authenticated+/admin+/organisations.$id.tsx:594:5
 -	documenso/documenso/apps/remix/app/routes/_authenticated+/admin+/organisations.$id.tsx:610:9
@@ -144,12 +109,6 @@ real	documenso/documenso/apps/remix/app/components/general/envelope-editor/envel
 -	documenso/documenso/apps/remix/app/routes/_authenticated+/admin+/organisations.$id.tsx:620:9
 -	documenso/documenso/apps/remix/app/routes/_authenticated+/admin+/organisations.$id.tsx:906:104
 -	documenso/documenso/apps/remix/app/routes/_authenticated+/o.$orgUrl.settings.billing.tsx:87:5
--	documenso/documenso/apps/remix/app/routes/embed+/v1+/authoring+/document.create.tsx:94:13
--	documenso/documenso/apps/remix/app/routes/embed+/v1+/authoring+/document.edit.$id.tsx:235:13
--	documenso/documenso/apps/remix/app/routes/embed+/v1+/authoring+/template.create.tsx:87:13
--	documenso/documenso/apps/remix/app/routes/embed+/v1+/authoring+/template.edit.$id.tsx:234:13
--	documenso/documenso/apps/remix/app/routes/embed+/v1+/multisign+/_index.tsx:279:5
--	documenso/documenso/apps/remix/app/utils/polyfills/promise-with-resolvers.ts:13:1
 -	documenso/documenso/apps/remix/app/utils/super-json-loader.ts:1:1
 -	documenso/documenso/apps/remix/app/utils/super-json-loader.ts:3:1
 -	documenso/documenso/apps/remix/app/utils/super-json-loader.ts:5:1
@@ -176,7 +135,6 @@ real	documenso/documenso/packages/app-tests/e2e/api/trpc/search-templates.spec.t
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-field-groups.spec.ts:565:5
 real	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-recipient-autosave-race.spec.ts:101:7	console log in a test helper, with no reason
 real	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-recipient-autosave-race.spec.ts:127:3	log of persisted recipients left in a test, unexplained
--	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-recipient-autosave-race.spec.ts:179:5
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-recipient-autosave-race.spec.ts:181:5
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-recipient-autosave-race.spec.ts:183:5
 -	documenso/documenso/packages/app-tests/e2e/envelope-editor-v2/envelope-recipient-autosave-race.spec.ts:187:5
@@ -209,7 +167,6 @@ real	documenso/documenso/packages/auth/server/index.ts:63:5	cast of an error sta
 -	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-callback-url.ts:272:3
 -	documenso/documenso/packages/ee/server-only/signing/csc/transport.ts:53:3
 -	documenso/documenso/packages/ee/server-only/signing/csc/transport.ts:55:3
--	documenso/documenso/packages/ee/server-only/stripe/get-internal-claim-plans.ts:36:5
 real	documenso/documenso/packages/ee/server-only/stripe/get-internal-claim-plans.ts:39:5	metadata claim id cast; the comment above covers the earlier product cast
 real	documenso/documenso/packages/ee/server-only/stripe/get-internal-claim-plans.ts:54:7	silences a line that has no assertion on it; no reason
 real	documenso/documenso/packages/ee/server-only/stripe/get-internal-claim-plans.ts:68:7	silences a line that has no assertion on it; no reason
@@ -220,16 +177,14 @@ real	documenso/documenso/packages/ee/server-only/stripe/get-internal-claim-plans
 -	documenso/documenso/packages/lib/client-only/hooks/use-content-images.ts:132:5
 -	documenso/documenso/packages/lib/client-only/hooks/use-editor-form-array.ts:71:5
 -	documenso/documenso/packages/lib/client-only/hooks/use-editor-form-array.ts:81:3
-real	documenso/documenso/packages/lib/client-only/hooks/use-editor-form-array.ts:88:3	form values cast to TItem; the comment covers mutation, not the cast
-false	documenso/documenso/packages/lib/client-only/hooks/use-effect-once.ts:11:3	the comment right above says the dependencies are avoided on purpose
+dropped	documenso/documenso/packages/lib/client-only/hooks/use-editor-form-array.ts:88:3	form values cast to TItem; the comment covers mutation, not the cast. A comment stands beside it, and a rule can't judge whether it says enough
 -	documenso/documenso/packages/lib/client-only/hooks/use-envelope-autosave.ts:52:11
 -	documenso/documenso/packages/lib/client-only/hooks/use-envelope-autosave.ts:56:9
 -	documenso/documenso/packages/lib/client-only/providers/envelope-editor-provider.tsx:512:11
 -	documenso/documenso/packages/lib/client-only/providers/i18n-server.tsx:38:1
 real	documenso/documenso/packages/lib/client-only/providers/i18n-server.tsx:42:3	assertion rule silenced on the reduce, with no reason
 -	documenso/documenso/packages/lib/client-only/providers/i18n-server.tsx:55:1
--	documenso/documenso/packages/lib/errors/app-error.ts:233:3
-real	documenso/documenso/packages/lib/errors/app-error.ts:251:5	cast of a fully unknown error, unexplained
+dropped	documenso/documenso/packages/lib/errors/app-error.ts:251:5	cast of a fully unknown error, unexplained. A comment stands beside it, and a rule can't judge whether it says enough
 -	documenso/documenso/packages/lib/jobs/client/_internal/job.ts:29:1
 real	documenso/documenso/packages/lib/jobs/client/_internal/json.ts:13:1	any as the default type parameter, unexplained
 -	documenso/documenso/packages/lib/jobs/client/base.ts:11:3
@@ -238,8 +193,6 @@ real	documenso/documenso/packages/lib/jobs/client/_internal/json.ts:13:1	any as 
 -	documenso/documenso/packages/lib/jobs/client/bullmq.ts:28:3
 real	documenso/documenso/packages/lib/jobs/client/bullmq.ts:329:11	stored job result cast to T with no word on why it is safe
 -	documenso/documenso/packages/lib/jobs/client/bullmq.ts:380:7
--	documenso/documenso/packages/lib/jobs/client/inngest.ts:102:9
--	documenso/documenso/packages/lib/jobs/client/inngest.ts:52:9
 -	documenso/documenso/packages/lib/jobs/client/local.ts:205:13
 real	documenso/documenso/packages/lib/jobs/client/local.ts:235:9	parsed job options cast after validation, unexplained
 -	documenso/documenso/packages/lib/jobs/client/local.ts:415:11
@@ -251,12 +204,10 @@ real	documenso/documenso/packages/lib/jobs/definitions/internal/seal-document.ha
 -	documenso/documenso/packages/lib/server-only/auth/create-passkey-authentication-options.ts:57:13
 -	documenso/documenso/packages/lib/server-only/auth/create-passkey-registration-options.ts:40:7
 -	documenso/documenso/packages/lib/server-only/document-conversion/circuit-breaker.ts:17:3
--	documenso/documenso/packages/lib/server-only/document/find-documents.ts:71:1
--	documenso/documenso/packages/lib/server-only/document/get-stats.ts:15:1
 -	documenso/documenso/packages/lib/server-only/document/send-document.ts:688:5
 -	documenso/documenso/packages/lib/server-only/email/email-transport-config.ts:82:3
 -	documenso/documenso/packages/lib/server-only/envelope/create-envelope.ts:615:11
-real	documenso/documenso/packages/lib/server-only/envelope/find-envelopes.ts:56:1	any in the query builder type, with no word on why
+dropped	documenso/documenso/packages/lib/server-only/envelope/find-envelopes.ts:56:1	any in the query builder type, with no word on why. A comment stands beside it, and a rule can't judge whether it says enough
 -	documenso/documenso/packages/lib/server-only/htmltopdf/get-audit-logs-pdf.ts:18:3
 -	documenso/documenso/packages/lib/server-only/htmltopdf/get-certificate-pdf.ts:18:3
 -	documenso/documenso/packages/lib/server-only/license/license-client.ts:204:7
@@ -270,14 +221,11 @@ real	documenso/documenso/packages/lib/server-only/envelope/find-envelopes.ts:56:
 -	documenso/documenso/packages/lib/server-only/pdf/legacy-insert-field-in-pdf.ts:298:7
 -	documenso/documenso/packages/lib/server-only/pdf/legacy-insert-field-in-pdf.ts:38:5
 -	documenso/documenso/packages/lib/server-only/pdf/render-audit-logs.ts:448:3
--	documenso/documenso/packages/lib/server-only/pdf/render-audit-logs.ts:651:62
 -	documenso/documenso/packages/lib/server-only/pdf/render-audit-logs.ts:679:5
 -	documenso/documenso/packages/lib/server-only/pdf/render-certificate.ts:289:7
 -	documenso/documenso/packages/lib/server-only/pdf/render-certificate.ts:586:3
 -	documenso/documenso/packages/lib/server-only/pdf/render-certificate.ts:613:5
--	documenso/documenso/packages/lib/server-only/pdf/render-certificate.ts:820:62
 -	documenso/documenso/packages/lib/server-only/pdf/render-certificate.ts:847:5
--	documenso/documenso/packages/lib/server-only/rate-limit/check-organisation-rate-limits.ts:22:5
 -	documenso/documenso/packages/lib/server-only/rate-limit/rate-limit.ts:37:3
 -	documenso/documenso/packages/lib/server-only/recipient/get-recipient-by-id.ts:76:5
 -	documenso/documenso/packages/lib/server-only/site-settings/get-site-setting.ts:20:3
@@ -305,7 +253,6 @@ real	documenso/documenso/packages/lib/utils/document-audit-logs.ts:179:3	double 
 -	documenso/documenso/packages/lib/utils/remember.ts:2:3
 -	documenso/documenso/packages/lib/utils/render-email-with-i18n.tsx:10:5
 -	documenso/documenso/packages/lib/utils/teams.ts:231:3
--	documenso/documenso/packages/prisma/index.ts:82:3
 -	documenso/documenso/packages/prisma/seed-database.ts:11:7
 real	documenso/documenso/packages/prisma/seed/initial-seed.ts:413:11	field metadata cast to the Prisma type, unexplained
 -	documenso/documenso/packages/prisma/types/types.d.ts:1:1
@@ -320,8 +267,6 @@ real	documenso/documenso/packages/prisma/seed/initial-seed.ts:413:11	field metad
 real	documenso/documenso/packages/trpc/utils/data-transformer.ts:13:3	any on the deserialize input, unexplained
 -	documenso/documenso/packages/trpc/utils/data-transformer.ts:5:3
 -	documenso/documenso/packages/trpc/utils/openapi-fetch-handler.ts:141:11
--	documenso/documenso/packages/trpc/utils/openapi-fetch-handler.ts:171:5
--	documenso/documenso/packages/trpc/utils/openapi-fetch-handler.ts:200:5
 -	documenso/documenso/packages/trpc/utils/openapi-fetch-handler.ts:203:5
 -	documenso/documenso/packages/ui/components/document/expiration-period-picker.tsx:77:5
 -	documenso/documenso/packages/ui/components/recipient/recipient-role-select.tsx:25:10
@@ -346,7 +291,5 @@ real	documenso/documenso/packages/ui/primitives/template-flow/add-template-setti
 false	documenso/documenso/packages/ui/tailwind.config.cjs:1:1	a .cjs config can only load modules with require
 -	documenso/documenso/scripts/copy-wellknown.cjs:3:1
 -	kitlangton/motel/web/src/components/Waterfall.tsx:155:3
--	midday-ai/midday/apps/api/src/__tests__/helpers/test-context.ts:14:1
 -	midday-ai/midday/packages/ui/src/components/multiple-selector.tsx:328:7
 -	midday-ai/midday/packages/ui/src/components/multiple-selector.tsx:354:7
--	midday-ai/midday/packages/workbench/src/core/queue-manager.ts:36:3

@@ -5,13 +5,13 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
-  isStaticString,
   resolveConstExpr,
   unwrapExpression,
   type AstNode,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { originOf } from "../origin.ts";
 
 const RAW_SQL_RECEIVERS = new Set(["sql", "Prisma", "knex", "kysely"]);
 const QUERY_SINK_METHODS = new Set(["query", "execute", "exec", "prepare", "unsafe"]);
@@ -148,63 +148,61 @@ function isQuerySinkCall(call: AstNode): boolean {
   return method !== undefined && QUERY_SINK_METHODS.has(method);
 }
 
-function collectDynamicStringText(
-  node: AstNode | null | undefined,
-  context: RuleContext,
-  depth = 0,
-): { readonly text: string; readonly hasDynamic: boolean } {
-  if (depth > 6) return { text: "", hasDynamic: true };
+/** Stand for a part of the text that the code doesn't fix: one the file can't trace, and one that lets any text in. */
+const OPEN = "\u0001";
+const ANY_TEXT = "\u0002";
+
+/** Where a bind parameter can go: `= $1`, `LIKE $1`, `IN ($1`, `VALUES ($1, $2`. */
+const VALUE_POSITION = /(?:[=<>]|\b(?:BETWEEN|I?LIKE|LIMIT|OFFSET)\b|\b(?:IN|VALUES)\s*\((?:[^()]*,)?)\s*\u0001/i;
+/** They take no bind parameter anywhere, so an open part can only be checked by hand. */
+const NEVER_BINDS =
+  /^\s*(?:ALTER|COMMENT|COPY|CREATE|DROP|EXECUTE|GRANT|LISTEN|LOCK|NOTIFY|PREPARE|RESET|REVOKE|SET|TRUNCATE|VACUUM)\b/i;
+
+/** True for `name = '\u0001'`: an odd number of quotes comes before the open part. */
+function hasOpenPartInQuotes(text: string): boolean {
+  let quotes = 0;
+  for (const char of text) {
+    if (char === "'") quotes += 1;
+    if (char === OPEN && quotes % 2 === 1) return true;
+  }
+  return false;
+}
+
+/**
+ * True when a value goes into the SQL text that should be bound, or a name goes in that can be any text. An open name,
+ * such as a table that a caller picks, isn't reported: SQL can't bind one, and the file doesn't show a problem.
+ */
+function letsInputIn(text: string): boolean {
+  if (text.includes(ANY_TEXT)) return true;
+  return !NEVER_BINDS.test(text) && (hasOpenPartInQuotes(text) || VALUE_POSITION.test(text));
+}
+
+/** The text a string expression builds, with a mark for each part that the code doesn't fix. */
+function builtText(node: AstNode | null | undefined, context: RuleContext, depth = 0): string {
   const target = resolveConstExpr(node, context);
-  if (target === undefined) return { text: "", hasDynamic: false };
-
+  if (target === undefined) return "";
   const literal = getStringValue(target);
-  if (literal !== undefined) return { text: literal, hasDynamic: false };
+  if (literal !== undefined) return literal;
+  const part = (inner: AstNode | null | undefined): string => builtText(inner, context, depth + 1);
 
-  if (target.type === "TemplateLiteral") {
-    const quasis = target.quasis ?? [];
-    const exprs = target.expressions ?? [];
-    let text = "";
-    let hasDynamic = false;
-    for (let i = 0; i < quasis.length; i += 1) {
-      text += quasis[i]?.value.cooked ?? quasis[i]?.value.raw ?? "";
-      if (i < exprs.length) {
-        const sub = collectDynamicStringText(exprs[i], context, depth + 1);
-        if (sub.hasDynamic) {
-          hasDynamic = true;
-          text += " $EXPR ";
-        } else {
-          text += sub.text;
-        }
-      }
+  if (depth <= 6) {
+    if (target.type === "TemplateLiteral") {
+      const expressions = target.expressions ?? [];
+      return (target.quasis ?? [])
+        .map(({ value }, i) => `${value.cooked ?? value.raw}${i < expressions.length ? part(expressions[i]) : ""}`)
+        .join("");
     }
-    return { text, hasDynamic };
-  }
-
-  if (target.type === "BinaryExpression" && target.operator === "+") {
-    const left = collectDynamicStringText(target.left, context, depth + 1);
-    const right = collectDynamicStringText(target.right, context, depth + 1);
-    return {
-      text: `${left.text}${right.text}`,
-      hasDynamic: left.hasDynamic || right.hasDynamic,
-    };
-  }
-
-  if (target.type === "CallExpression") {
-    const callee = unwrapExpression(target.callee);
+    if (target.type === "BinaryExpression" && target.operator === "+") return part(target.left) + part(target.right);
+    if (target.type === "ConditionalExpression" && isAstNode(target.consequent)) {
+      return `${part(target.consequent)} ${part(target.alternate)}`;
+    }
+    const callee = target.type === "CallExpression" ? unwrapExpression(target.callee) : undefined;
     if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "concat") {
-      const base = collectDynamicStringText(callee.object, context, depth + 1);
-      let text = base.text;
-      let hasDynamic = base.hasDynamic;
-      for (const arg of target.arguments ?? []) {
-        const sub = collectDynamicStringText(arg, context, depth + 1);
-        text += sub.text;
-        hasDynamic = hasDynamic || sub.hasDynamic;
-      }
-      return { text, hasDynamic };
+      return part(callee.object) + (target.arguments ?? []).map(part).join("");
     }
   }
-
-  return { text: " $EXPR ", hasDynamic: true };
+  const origin = originOf(target, context);
+  return origin === "fixed" ? " fixed " : origin === "unknown" ? OPEN : ANY_TEXT;
 }
 
 function looksLikeSqlText(text: string, insideSink: boolean): boolean {
@@ -216,15 +214,19 @@ function looksLikeSqlText(text: string, insideSink: boolean): boolean {
 }
 
 function looksLikeSqlTemplate(node: AstNode, insideSink: boolean, context: RuleContext): boolean {
-  const { text, hasDynamic } = collectDynamicStringText(node, context);
-  if (!hasDynamic) return false;
-  return looksLikeSqlText(text, insideSink);
+  const text = builtText(node, context);
+  return letsInputIn(text) && looksLikeSqlText(text, insideSink);
 }
+
+/** prisma.$queryRaw`…` binds each value, as sql`…` does; `$queryRawUnsafe(…)` doesn't. */
+const PRISMA_TAGS = new Set(["$executeRaw", "$queryRaw"]);
 
 function isSqlTaggedExpression(node: AstNode | undefined, sqlTags: ReadonlySet<string>): boolean {
   const target = unwrapExpression(node);
   if (target?.type !== "TaggedTemplateExpression") return false;
   const tag = unwrapExpression((target as AstNode & { readonly tag?: AstNode | null }).tag);
+  const method = tag?.type === "MemberExpression" ? getMemberPropertyName(tag) : undefined;
+  if (method !== undefined && PRISMA_TAGS.has(method)) return true;
   const name = getIdentifierName(tag);
   return name !== undefined && sqlTags.has(name);
 }
@@ -239,14 +241,14 @@ function isRawExecuteArgument(firstArg: AstNode, sqlTags: ReadonlySet<string>): 
   );
 }
 
-function isDynamicPgQueryArgument(firstArg: AstNode, sqlTags: ReadonlySet<string>): boolean {
-  if (isStaticString(firstArg) || isSqlTaggedExpression(firstArg, sqlTags)) return false;
+/** `client.query(`…`)` and `client.query({ text: `…` })`. */
+function isOpenPgQuery(firstArg: AstNode, sqlTags: ReadonlySet<string>, context: RuleContext): boolean {
+  if (isSqlTaggedExpression(firstArg, sqlTags)) return false;
   const target = unwrapExpression(firstArg);
-  if (target?.type === "TemplateLiteral" || target?.type === "BinaryExpression") return true;
-  if (target?.type !== "ObjectExpression") return false;
-  const textProp = getObjectProperty(target, "text");
-  const textVal = isAstNode(textProp?.value) ? unwrapExpression(textProp.value) : undefined;
-  return textVal?.type === "TemplateLiteral" || textVal?.type === "BinaryExpression";
+  const text = target?.type === "ObjectExpression" ? getObjectProperty(target, "text")?.value : target;
+  const query = isAstNode(text) ? unwrapExpression(text) : undefined;
+  const isBuilt = query?.type === "TemplateLiteral" || query?.type === "BinaryExpression";
+  return isBuilt && letsInputIn(builtText(query, context));
 }
 
 export const noRawSqlSinks: RuleModule = {
@@ -266,7 +268,7 @@ export const noRawSqlSinks: RuleModule = {
       dynamicDriverQuery:
         "Passing a dynamic query string to the Postgres driver enables SQL injection; pass a static query string and bind values via parameters.",
       interpolatedSql:
-        "Do not interpolate runtime values into a raw SQL template string; use a parameterized sql`...` tagged template or bound query parameters.",
+        "Do not interpolate runtime values into a raw SQL template string; use a parameterized sql`...` tagged template or bound query parameters. A table or column name can't be a parameter: first check it against a list of the allowed ones (`if (!COLUMNS.has(sort)) return`).",
     },
     schema: [],
   },
@@ -363,7 +365,7 @@ export const noRawSqlSinks: RuleModule = {
         if (firstArg === undefined) return;
 
         if (isRawSqlCall(node)) {
-          if (!isStaticString(firstArg)) {
+          if (letsInputIn(builtText(firstArg, context))) {
             context.report({ node, messageId: "dynamicRawSql" });
           }
           return;
@@ -373,8 +375,8 @@ export const noRawSqlSinks: RuleModule = {
           if (skipDirectTemplateLiteral && firstArg.type === "TemplateLiteral") return;
           const resolvedArg = resolveConstExpr(firstArg, context);
           if (resolvedArg === undefined || isSqlTaggedExpression(resolvedArg, sqlTags)) return;
-          const { text, hasDynamic } = collectDynamicStringText(resolvedArg, context);
-          if (hasDynamic && looksLikeSqlText(text, true)) {
+          const text = builtText(resolvedArg, context);
+          if (letsInputIn(text) && looksLikeSqlText(text, true)) {
             context.report({ node: reportNode, messageId: "interpolatedSql" });
           }
         };
@@ -383,7 +385,7 @@ export const noRawSqlSinks: RuleModule = {
         if (callee?.type === "Identifier") {
           const calleeName = getIdentifierName(callee);
           if (calleeName !== undefined && sqlIdentifierAliases.has(calleeName)) {
-            if (!isStaticString(resolveConstExpr(firstArg, context))) {
+            if (letsInputIn(builtText(firstArg, context))) {
               context.report({ node, messageId: "dynamicIdentifier" });
             }
             return;
@@ -400,7 +402,7 @@ export const noRawSqlSinks: RuleModule = {
           calleeObj?.type === "MemberExpression" ? getMemberPropertyName(calleeObj) : getIdentifierName(calleeObj);
 
         if (method === "identifier" && objName !== undefined && sqlObjectAliases.has(objName)) {
-          if (!isStaticString(resolveConstExpr(firstArg, context))) {
+          if (letsInputIn(builtText(firstArg, context))) {
             context.report({ node, messageId: "dynamicIdentifier" });
           }
           return;
@@ -415,7 +417,7 @@ export const noRawSqlSinks: RuleModule = {
           usesPgDriver &&
           method !== undefined &&
           PG_DRIVER_METHODS.has(method) &&
-          isDynamicPgQueryArgument(resolvedFirst, sqlTags)
+          isOpenPgQuery(resolvedFirst, sqlTags, context)
         ) {
           context.report({ node, messageId: "dynamicDriverQuery" });
           return;

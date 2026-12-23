@@ -7,12 +7,14 @@ import {
   getStringValue,
   hasSpreadElement,
   isAstNode,
+  resolveConstExpr,
   unwrapExpression,
   walkAst,
   type AstNode,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { namesSecret } from "../sensitive-names.ts";
 
 const LEGACY_HONO_ADAPTERS: Readonly<Record<string, string>> = {
   "hono/cloudflare-pages": "@hono/cloudflare-workers",
@@ -33,6 +35,22 @@ const ECHOING_VALIDATORS: ReadonlyMap<string, string> = new Map([
   ["@hono/arktype-validator", "arktypeValidator"],
   ["hono-openapi", "validator"],
 ]);
+
+/** `password` in the route's schema or handler, or a check on `header`, which holds `authorization`. */
+function checksSecret(call: AstNode, context: RuleContext): boolean {
+  const [target, schema] = call.arguments ?? [];
+  const kind = getStringValue(target);
+  if (kind === "header") return true;
+  // A URL is in every access log already.
+  if (kind === "param" || kind === "query") return false;
+  let found = false;
+  const visit = (node: AstNode): void => {
+    found ||= namesSecret(getIdentifierName(node) ?? "");
+  };
+  walkAst(call.parent?.type === "CallExpression" ? call.parent : call, visit);
+  walkAst(resolveConstExpr(schema, context), visit);
+  return found;
+}
 
 function isBooleanTrue(raw: AstNode | null | undefined): boolean {
   const node = unwrapExpression(raw);
@@ -129,7 +147,7 @@ export const honoSecurityAndRpc: RuleModule = {
         const validatorName = directName === undefined ? undefined : echoingValidators.get(directName);
         if (validatorName !== undefined) {
           const args = node.arguments ?? [];
-          if (args.length < 3 && !args.some((arg) => arg.type === "SpreadElement")) {
+          if (args.length < 3 && !args.some((arg) => arg.type === "SpreadElement") && checksSecret(node, context)) {
             context.report({ node, messageId: "validatorEchoesInput", data: { name: validatorName } });
           }
           return;

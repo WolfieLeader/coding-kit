@@ -13,8 +13,19 @@
 // Update* method, whose SQL is not in sight, counts too. Another column (WHERE
 // user_id = $1) may match many rows, or none. A bulk or sweeper UPDATE (no
 // WHERE, WHERE expires_at < now(), id = ANY($1), WHERE status = 'pending') may
-// match no row, and that is fine. So is an UPDATE by id alone after the function
-// read the row with the same id: the row is there.
+// match no row, and that is fine.
+//
+// Outside a transaction, an UPDATE by id counts when the caller names the row.
+// The program found the row itself, so it is there, when the id is a field of a
+// value (row.ID, not req.ID, nor one that a Decode or Unmarshal filled in), a
+// loop's variable, or one a Scan filled in. Moving that row on from one status
+// or state (SET status = 'accepted' WHERE id = $1 AND status = 'pending') counts
+// all the same, since another request may have done so. In a transaction only a
+// version and an unused token count, since the function has seen the row; one
+// that is handed something to run on (q Querier, and not a DB, Pool or Conn) may
+// be in one. A row that is already as the UPDATE leaves it (SET deleted_at =
+// now() WHERE id = $1 AND deleted_at IS NULL) is fine too.
+//
 // DELETE is left out on purpose: a delete that
 // matches no row usually is the result the caller wants (idempotent cleanup,
 // logout, expiry), and an agent told to check it returns not-found there.
@@ -23,6 +34,7 @@ package pgxrowsaffected
 import (
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"regexp"
 	"slices"
@@ -108,47 +120,110 @@ func isUpdateCall(info *types.Info, call *ast.CallExpr, stack []ast.Node) bool {
 		return true
 	}
 
-	return slices.ContainsFunc(constantStrings(info, call), func(sql string) bool {
-		return keyedUpdate(sql) && !readBefore(info, call, sql, stack)
-	})
+	for at, arg := range call.Args {
+		tv := info.Types[arg]
+		if tv.Value == nil || tv.Value.Kind() != constant.String {
+			continue
+		}
+
+		sql := stripComments(constant.StringVal(tv.Value))
+		where := keyedWhereOf(sql)
+		if where == "" {
+			continue
+		}
+
+		if versioned(where) || spendsToken(where) {
+			return true
+		}
+
+		if inTransaction(info, call) || setsTerm(sql, where, nullTerm) {
+			return false
+		}
+
+		return setsTerm(sql, where, stateTerm) || !foundRow(info, idArg(call.Args[at+1:], sql), stack)
+	}
+
+	return false
 }
 
-// constantStrings returns the values of a call's constant string arguments.
-func constantStrings(info *types.Info, call *ast.CallExpr) []string {
-	var out []string
+// inTransaction says whether the call may run on a transaction: the value or
+// its type is named so (tx, *sql.Tx, transactionQueries), or it is a parameter
+// that is no DB, Pool or Conn.
+func inTransaction(info *types.Info, call *ast.CallExpr) bool {
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
 
-	for _, arg := range call.Args {
-		if tv, ok := info.Types[arg]; ok && tv.Value != nil && tv.Value.Kind() == constant.String {
-			out = append(out, constant.StringVal(tv.Value))
+	typeName := types.TypeString(info.TypeOf(sel.X), func(*types.Package) string { return "" })
+	if id, ok := ast.Unparen(sel.X).(*ast.Ident); ok && !database.MatchString(typeName) {
+		if v, ok := info.Uses[id].(*types.Var); ok && v.Kind() == types.ParamVar {
+			return true
 		}
 	}
 
-	return out
+	return slices.ContainsFunc(append(typeutil.Words(types.ExprString(sel.X)), typeutil.Words(typeName)...), func(w string) bool {
+		return w == "tx" || w == "transaction"
+	})
 }
 
-// readBefore says whether the function that holds update, an UPDATE by id
-// alone, reads the row with the same id earlier.
-func readBefore(info *types.Info, update *ast.CallExpr, sql string, stack []ast.Node) bool {
-	table, id := rowByID(info, update, sql, updatedTable)
+// setsTerm says whether the UPDATE sets a column that a term of its own WHERE
+// clause asks about. SET deleted_at = now() WHERE deleted_at IS NULL: a row
+// without it is as the UPDATE would leave it. SET status = 'accepted' WHERE
+// status = 'pending': one of two requests gets to do that.
+func setsTerm(sql, where string, term *regexp.Regexp) bool {
+	set := sql[:len(sql)-len(whereStart.FindString(sql))]
 
-	i := slices.IndexFunc(stack, func(n ast.Node) bool {
-		_, isFunc := n.(*ast.FuncDecl)
-
-		return isFunc
+	return slices.ContainsFunc(term.FindAllStringSubmatch(where, -1), func(m []string) bool {
+		return regexp.MustCompile(`(?i)[\s,]` + regexp.QuoteMeta(m[1]) + `\s*=`).MatchString(set)
 	})
-	if id == "" || i < 0 {
+}
+
+// idArg returns the argument that sets the row's own id, or nil when it is
+// named (@id) or not in sight.
+func idArg(args []ast.Expr, sql string) ast.Expr {
+	m := idParam.FindStringSubmatchIndex(sql)
+	if m == nil {
+		return nil
+	}
+
+	n := strings.Count(strs.ReplaceAllString(sql[:m[1]], "''"), "?") // a "?" takes the next argument
+	if m[2] >= 0 {
+		n, _ = strconv.Atoi(sql[m[2]:m[3]])
+	}
+
+	if n < 1 || n > len(args) {
+		return nil
+	}
+
+	return ast.Unparen(args[n-1])
+}
+
+// foundRow says whether the program found the row that id names: row.ID and
+// job.ID, but not req.ID; and a variable that a loop or a Scan(&id) sets.
+func foundRow(info *types.Info, id ast.Expr, stack []ast.Node) bool {
+	if sel, ok := id.(*ast.SelectorExpr); ok {
+		return !callerNamed.MatchString(types.ExprString(sel.X)) && !decoded(info, sel.X, stack)
+	}
+
+	name, ok := id.(*ast.Ident)
+	if !ok || decoded(info, name, stack) {
 		return false
 	}
 
 	found := false
+	is := func(e ast.Expr) bool {
+		other, ok := e.(*ast.Ident)
 
-	ast.Inspect(stack[i], func(n ast.Node) bool {
-		if call, ok := n.(*ast.CallExpr); ok && call.End() < update.Pos() {
-			found = found || slices.ContainsFunc(constantStrings(info, call), func(read string) bool {
-				from, readID := rowByID(info, call, read, readTable)
+		return ok && info.ObjectOf(other) == info.ObjectOf(name)
+	}
 
-				return readID == id && strings.EqualFold(from, table)
-			})
+	ast.Inspect(stack[1], func(n ast.Node) bool { // the declaration that holds the call
+		switch n := n.(type) {
+		case *ast.RangeStmt:
+			found = found || is(n.Key) || is(n.Value)
+		case *ast.UnaryExpr:
+			found = found || n.Op == token.AND && is(n.X)
 		}
 
 		return !found
@@ -157,31 +232,37 @@ func readBefore(info *types.Info, update *ast.CallExpr, sql string, stack []ast.
 	return found
 }
 
-// rowByID returns the table of a statement whose WHERE is only the row's id,
-// and the argument that sets it, or nothing for any other statement.
-func rowByID(info *types.Info, call *ast.CallExpr, sql string, tableOf *regexp.Regexp) (table, id string) {
-	sql = stripComments(sql)
-	from, where := tableOf.FindStringSubmatch(sql), idAlone.FindStringSubmatch(sql)
-	at := slices.IndexFunc(call.Args, func(arg ast.Expr) bool {
-		tv := info.Types[arg]
+// decoded says whether the program read e from a body: json.NewDecoder(r.Body).Decode(&todo).
+func decoded(info *types.Info, e ast.Expr, stack []ast.Node) bool {
+	name, ok := ast.Unparen(e).(*ast.Ident)
+	if !ok {
+		return false
+	}
 
-		return tv.Value != nil && tv.Value.Kind() == constant.String
+	found := false
+
+	ast.Inspect(stack[1], func(n ast.Node) bool {
+		call, isCall := n.(*ast.CallExpr)
+		if !isCall {
+			return !found
+		}
+
+		if fn := typeutil.CalleeFunc(info, call); fn != nil && decoder.MatchString(fn.Name()) {
+			found = found || slices.ContainsFunc(call.Args, func(arg ast.Expr) bool {
+				if ref, isRef := ast.Unparen(arg).(*ast.UnaryExpr); isRef && ref.Op == token.AND {
+					arg = ref.X
+				}
+
+				other, isIdent := ast.Unparen(arg).(*ast.Ident)
+
+				return isIdent && info.ObjectOf(other) == info.ObjectOf(name)
+			})
+		}
+
+		return !found
 	})
 
-	if len(from) < 2 || len(where) < 2 || at < 0 {
-		return "", ""
-	}
-
-	n, err := strconv.Atoi(where[1])
-	if err != nil { // a "?", the last one
-		n = strings.Count(strs.ReplaceAllString(sql, "''"), "?")
-	}
-
-	if at += n; at >= len(call.Args) {
-		return "", ""
-	}
-
-	return from[1], types.ExprString(call.Args[at])
+	return found
 }
 
 // A WHERE clause picks one row when it is only terms joined by AND, each a
@@ -211,11 +292,17 @@ var (
 	// WHERE token = $1 AND used_at IS NULL.
 	keyedByToken = regexp.MustCompile(`(?is)` + start + `(?:\w+_)?(?:token|code|nonce)(?:_hash)?` + equals)
 	unused       = regexp.MustCompile(`(?i)\sIS\s+NULL|=\s*false\b`)
+	spent        = regexp.MustCompile(`(?i)` + start + `(?:used|accepted|redeemed|claimed|consumed|spent)\w*"?(?:\s+IS\s+NULL|\s*=\s*false\b)`)
 
 	updatedTable = regexp.MustCompile(`(?is)^UPDATE\s+(?:ONLY\s+)?([\w."]+)`)
-	readTable    = regexp.MustCompile(`(?is)^SELECT\s.*?\sFROM\s+([\w."]+)`)
-	idAlone      = regexp.MustCompile(`(?is)\sWHERE\s+(?:[\w"]+\.)*"?(?:id|uuid)"?\s*=\s*(?:\$(\d+)|(\?))(?:::\w+)?` +
-		`(?:\s+FOR\s+(?:NO\s+KEY\s+)?UPDATE)?\s*;?\s*$`)
+	idParam      = regexp.MustCompile(`(?is)\sWHERE\b.*?[\s.(]"?(?:id|uuid)"?\s*=\s*(?:\$(\d+)|\?)`)
+	// callerNamed matches a value that came with the call: req.ID, input.User.ID.
+	callerNamed = regexp.MustCompile(`(?i)^(?:req|request|input|in|params?|body|cmd|args?)\b`)
+	decoder     = regexp.MustCompile(`^(?:Decode|Unmarshal|Bind|ShouldBind|ReadJSON)`)
+	database    = regexp.MustCompile(`(?i)(?:db|pool|conn)$`)
+	whereStart  = regexp.MustCompile(`(?is)\sWHERE\s.*$`)
+	nullTerm    = regexp.MustCompile(`(?i)([\w"]+)\s+IS\s+(?:NOT\s+)?NULL`)
+	stateTerm   = regexp.MustCompile(`(?i)(status|state)\s*=\s*''`)
 	// comments matches a comment, or a string literal to keep, since a
 	// comment marker in one is text.
 	comments = regexp.MustCompile(`(?s)` + quoted + `|--[^\n]*|/\*.*?\*/`)
@@ -234,30 +321,39 @@ func stripComments(sql string) string {
 
 // keyedUpdate says whether sql is an UPDATE of the rows one set of key
 // values picks.
-func keyedUpdate(sql string) bool {
-	s := stripComments(sql)
-	upper := strings.ToUpper(s)
-	if !strings.HasPrefix(upper, "UPDATE ") && !strings.HasPrefix(upper, "UPDATE\t") && !strings.HasPrefix(upper, "UPDATE\n") {
-		return false
-	}
+func keyedUpdate(sql string) bool { return keyedWhereOf(sql) != "" }
 
+// keyedWhereOf returns the WHERE clause of such an UPDATE, its texts emptied,
+// or "" for any other statement.
+func keyedWhereOf(sql string) string {
+	s := stripComments(sql)
+
+	table := updatedTable.FindStringSubmatch(s)
 	m := keyedWhere.FindStringSubmatch(s)
-	if len(m) != 2 {
-		return false
+	if table == nil || m == nil {
+		return ""
 	}
 
 	// A literal's text is not a term: 'id = $1' is not a key.
 	where := strs.ReplaceAllString(m[1], "''")
+	name := strings.TrimSuffix(strings.Trim(table[1][strings.LastIndex(table[1], ".")+1:], `"`), "s")
 
-	if table := updatedTable.FindStringSubmatch(s); len(table) > 1 {
-		for _, m := range keyedByNamedID.FindAllStringSubmatch(where, -1) {
-			if name := table[1][strings.LastIndex(table[1], ".")+1:]; strings.EqualFold(m[1], strings.TrimSuffix(strings.Trim(name, `"`), "s")) {
-				return true
-			}
-		}
+	namedID := slices.ContainsFunc(keyedByNamedID.FindAllStringSubmatch(where, -1), func(m []string) bool {
+		return strings.EqualFold(m[1], name)
+	})
+	if namedID || keyedByID.MatchString(where) || versioned(where) || spendsToken(where) {
+		return where
 	}
 
-	return keyedByID.MatchString(where) ||
-		keyedByVersion.MatchString(where) && len(params.FindAllString(where, 2)) == 2 ||
-		keyedByToken.MatchString(where) && unused.MatchString(where)
+	return ""
+}
+
+func versioned(where string) bool {
+	return keyedByVersion.MatchString(where) && len(params.FindAllString(where, 2)) == 2
+}
+
+// spendsToken says whether the clause lets one of two requests through: WHERE
+// token = $1 AND used_at IS NULL, or WHERE id = $1 AND accepted = false.
+func spendsToken(where string) bool {
+	return keyedByToken.MatchString(where) && unused.MatchString(where) || spent.MatchString(where)
 }

@@ -76,7 +76,7 @@ func TestAdd(t *testing.T) { // bad
 import { test } from "@playwright/test";
 
 test("opens the shop", async ({ page }) => { // bad
-  await page.goto("/");
+  void page.goto("/");
   await page.waitForTimeout(1000);
 });
 ```

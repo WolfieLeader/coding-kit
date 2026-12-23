@@ -1,68 +1,30 @@
-import { getStringValue, type AstNode, type RuleModule } from "../ast.ts";
+import { asNodeList, type AstNode, type RuleModule } from "../ast.ts";
 
-const JUNK_DRAWER_SEGMENTS = new Set(["utils", "util", "helpers", "helper", "common", "shared", "misc", "experiments"]);
+const CATCH_ALL_NAMES = new Set(["utils", "util", "helpers", "helper", "common", "shared", "misc", "experiments"]);
 const EXTENSION_SUFFIX = /\.(?:[cm]?[jt]sx?)$/i;
+/** One or two functions can still share one subject, which the folder names. From three on, the file collects. */
+const COLLECTS_FROM = 3;
+const TYPE_DECLARATIONS = new Set(["TSInterfaceDeclaration", "TSTypeAliasDeclaration"]);
 
-function isLocalOrAliasSpecifier(specifier: string): boolean {
-  return (
-    specifier.startsWith(".") ||
-    specifier.startsWith("/") ||
-    specifier.startsWith("@/") ||
-    specifier.startsWith("~/") ||
-    specifier.startsWith("#") ||
-    specifier.startsWith("src/")
-  );
-}
-
-function findJunkDrawerSegment(specifier: string): string | undefined {
-  if (!isLocalOrAliasSpecifier(specifier)) return undefined;
-
-  const withoutQuery = specifier.split("?")[0] ?? specifier;
-  const cleaned = withoutQuery.startsWith("#")
-    ? (withoutQuery.slice(1).split("#")[0] ?? "")
-    : (withoutQuery.split("#")[0] ?? "");
-  const withoutExt = cleaned.replace(EXTENSION_SUFFIX, "");
-
-  const segments = withoutExt.split("/").filter((s) => s.length > 0 && s !== "." && s !== "..");
-  for (const segment of segments) {
-    const lower = segment.toLowerCase();
-    if (JUNK_DRAWER_SEGMENTS.has(lower)) {
-      return segment;
-    }
-  }
-
-  return undefined;
-}
-
-function projectRelativeParts(filename: string): string[] {
-  const normalized = filename.replaceAll("\\", "/");
-  // Inspect only segments under a project source root when an absolute OS path is given,
-  // avoiding false positives from parent directories like `/tmp/shared/...`.
-  const anchorMatch = /(?:^|\/)((?:src|app|apps|packages|libs|lib|server|web|client)\/.*)$/.exec(normalized);
-  const rel = anchorMatch?.[1] ?? normalized.split("/").slice(-2).join("/");
-  return rel.split("/").filter((part) => part.length > 0);
-}
-
-function findJunkInFilename(filename: string): { readonly kind: "folder" | "file"; readonly name: string } | undefined {
-  if (filename.length === 0 || filename === "<input>") return undefined;
-  const parts = projectRelativeParts(filename);
-  if (parts.length === 0) return undefined;
-
-  const file = parts[parts.length - 1] ?? "";
-  const dirParts = parts.slice(0, -1);
-
-  for (const folder of dirParts) {
-    if (JUNK_DRAWER_SEGMENTS.has(folder.toLowerCase())) {
-      return { kind: "folder", name: folder };
-    }
-  }
-
+/** The catch-all name a file goes by: its own (`utils.ts`), or its folder's when it is an index (`utils/index.ts`). */
+function catchAllName(filename: string): string | undefined {
+  const [folder = "", file = ""] = filename.replaceAll("\\", "/").split("/").slice(-2);
   const base = file.replace(EXTENSION_SUFFIX, "").toLowerCase();
-  if (JUNK_DRAWER_SEGMENTS.has(base)) {
-    return { kind: "file", name: file };
-  }
+  if (CATCH_ALL_NAMES.has(base)) return file;
+  return base === "index" && CATCH_ALL_NAMES.has(folder.toLowerCase()) ? `${folder}/${file}` : undefined;
+}
 
-  return undefined;
+/** How many values the file itself exports: not types, and not what it passes on from another file. */
+function countOwnExports(program: AstNode): number {
+  let count = 0;
+  for (const statement of asNodeList(program.body)) {
+    if (statement.type === "ExportDefaultDeclaration") count += 1;
+    if (statement.type !== "ExportNamedDeclaration" || statement.source) continue;
+    const { declaration } = statement;
+    if (!declaration) count += statement.specifiers?.length ?? 0;
+    else if (!TYPE_DECLARATIONS.has(declaration.type)) count += declaration.declarations?.length ?? 1;
+  }
+  return count;
 }
 
 export const noJunkDrawerFolders: RuleModule = {
@@ -70,53 +32,20 @@ export const noJunkDrawerFolders: RuleModule = {
     type: "suggestion",
     docs: {
       description:
-        "Disallow catch-all folders and filenames (utils, helpers, common, shared, misc, experiments) in favor of domain-named modules.",
+        "Refuse a file named after no subject (`utils.ts`, `helpers.ts`, `common.ts`, `shared.ts`, `misc.ts`, or the index of such a folder), once it exports three values or more: unrelated code collects there.",
     },
     messages: {
-      junkDrawer:
-        "Avoid importing from catch-all path '{{source}}' ('{{segment}}'); move this code into a domain-named module (e.g., billing/, auth/, dates/).",
-      junkFolder:
-        "Folder '{{name}}/' names a catch-all category instead of an owner; move this file into a domain-named module.",
       junkFile:
         "File '{{name}}' names a catch-all category instead of what it owns. Name it after its concrete responsibility or move it into a domain module.",
     },
     schema: [],
   },
   create(context) {
-    const checkSource = (sourceNode: AstNode | null | undefined): void => {
-      const source = getStringValue(sourceNode);
-      if (source === undefined || sourceNode === null || sourceNode === undefined) return;
-      const segment = findJunkDrawerSegment(source);
-      if (segment !== undefined) {
-        context.report({
-          node: sourceNode,
-          messageId: "junkDrawer",
-          data: { source, segment },
-        });
-      }
-    };
-
     return {
       Program(node) {
-        const hit = findJunkInFilename(context.filename ?? "");
-        if (hit === undefined) return;
-        if (hit.kind === "file") {
-          context.report({ node, messageId: "junkFile", data: { name: hit.name } });
-        } else {
-          context.report({ node, messageId: "junkFolder", data: { name: hit.name } });
-        }
-      },
-      ImportDeclaration(node) {
-        checkSource(node.source);
-      },
-      ExportNamedDeclaration(node) {
-        checkSource(node.source);
-      },
-      ExportAllDeclaration(node) {
-        checkSource(node.source);
-      },
-      ImportExpression(node) {
-        checkSource(node.source);
+        const name = catchAllName(context.filename ?? "");
+        if (name !== undefined && countOwnExports(node) >= COLLECTS_FROM)
+          context.report({ node, messageId: "junkFile", data: { name } });
       },
     };
   },

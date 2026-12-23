@@ -1,5 +1,6 @@
 import {
   createModuleImportTracker,
+  getMemberPropertyName,
   getObjectProperty,
   isAstNode,
   resolveConstExpr,
@@ -10,6 +11,20 @@ import {
 } from "../ast.ts";
 
 const NARROW = new Set(["integer", "smallint", "serial", "smallserial"]);
+/** What makes a column a key: `serial` counts up by itself, and these methods say so for the others. */
+const KEY_METHODS = new Set(["primaryKey", "generatedAlwaysAsIdentity", "generatedByDefaultAsIdentity"]);
+
+/** A key gets a new number for each row ever written, where a count or a size stays small. */
+function isKey(name: string, column: AstNode): boolean {
+  if (name.endsWith("serial")) return true;
+  let current = column;
+  while (current.parent?.type === "MemberExpression" && current.parent.object === current) {
+    if (KEY_METHODS.has(getMemberPropertyName(current.parent) ?? "")) return true;
+    if (current.parent.parent?.type !== "CallExpression") return false;
+    current = current.parent.parent;
+  }
+  return false;
+}
 
 /** Whether a builder's arguments set `withTimezone: true`. */
 function withTimezone(args: readonly AstNode[], context: RuleContext): boolean {
@@ -26,13 +41,13 @@ export const drizzleColumnTypes: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Reject Drizzle PostgreSQL columns that squawk reports only in the SQL `drizzle-kit generate` writes: `timestamp()` without `withTimezone: true`, and the 32-bit and 16-bit `integer()`, `smallint()`, `serial()` and `smallserial()`.",
+        "Reject Drizzle PostgreSQL columns that squawk reports only in the SQL `drizzle-kit generate` writes: `timestamp()` without `withTimezone: true`, and a 32-bit or 16-bit key.",
     },
     messages: {
       timestamp:
         "`timestamp()` without `withTimezone: true` stores a time with no offset: write `timestamp(name, { withTimezone: true })`.",
       narrow:
-        '`{{name}}()` is a 32-bit or 16-bit column, and it runs out of values: write `bigint(name, { mode: "number" })`, with `.generatedAlwaysAsIdentity()` for a key.',
+        'A `{{name}}()` key is 32 or 16 bits wide, and it runs out of values: write `bigint(name, { mode: "number" }).generatedAlwaysAsIdentity()`.',
     },
     schema: [],
   },
@@ -48,7 +63,7 @@ export const drizzleColumnTypes: RuleModule = {
       },
       CallExpression(node) {
         const name = tracker.resolveCallName(node.callee, context);
-        if (name !== undefined && NARROW.has(name)) {
+        if (name !== undefined && NARROW.has(name) && isKey(name, node)) {
           context.report({ node, messageId: "narrow", data: { name } });
         } else if (name === "timestamp" && !withTimezone(node.arguments ?? [], context)) {
           context.report({ node, messageId: "timestamp" });

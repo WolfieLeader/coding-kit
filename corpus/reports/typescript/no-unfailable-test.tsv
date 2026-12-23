@@ -1,4 +1,3 @@
--	anomalyco/browse/cli/test/relay-http-close.test.ts:9:1
 real	anomalyco/browse/test/net-quiet.test.ts:91:12	copies the NET_QUIET_TYPES list; the line above tests its use
 -	anomalyco/browse/test/relay-discovery.test.ts:35:12
 -	anomalyco/opencode/packages/ai/test/examples.test.ts:66:3
@@ -8,45 +7,10 @@ real	anomalyco/opencode/packages/ai/test/exports.test.ts:343:12	repeats the API 
 -	anomalyco/opencode/packages/ai/test/exports.test.ts:57:12
 -	anomalyco/opencode/packages/ai/test/provider/mistral-chat.test.ts:27:12
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.test.ts:1776:10
--	anomalyco/opencode/packages/cli-rs/parity/app/scenarios.test.tsx:43:3
--	anomalyco/opencode/packages/cli/src/commands/handlers/api.test.ts:66:3
-false	anomalyco/opencode/packages/client/test/contract-identity.test.ts:37:10	deliberate pin of a public schema name, read from schema metadata
-false	anomalyco/opencode/packages/client/test/contract-identity.test.ts:38:10	deliberate pin of a public schema name, read from schema metadata
--	anomalyco/opencode/packages/client/test/solid-data.test.ts:631:1
--	anomalyco/opencode/packages/core/test/codemode/snapshot-file.test.ts:285:3
--	anomalyco/opencode/packages/core/test/database-migration.test.ts:152:3
 -	anomalyco/opencode/packages/core/test/effect/layer-node/layer-node-types.test.ts:263:1
--	anomalyco/opencode/packages/core/test/file-mutation.test.ts:217:3
--	anomalyco/opencode/packages/core/test/mcp/config.test.ts:171:3
--	anomalyco/opencode/packages/core/test/mcp/oauth.test.ts:1025:5
--	anomalyco/opencode/packages/core/test/mcp/oauth.test.ts:587:5
--	anomalyco/opencode/packages/core/test/mcp/resilience.test.ts:73:3
--	anomalyco/opencode/packages/core/test/plugin/provider-azure.test.ts:553:3
 -	anomalyco/opencode/packages/core/test/plugin/provider-lmstudio.test.ts:29:12
 -	anomalyco/opencode/packages/core/test/plugin/provider-ollama.test.ts:82:18
--	anomalyco/opencode/packages/core/test/plugin/provider-opencode-artifacts.test.ts:278:3
 -	anomalyco/opencode/packages/core/test/plugin/provider-vllm.test.ts:68:18
--	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:157:14
--	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:230:14
-false	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:293:14	requests is the fixture's recorder of real calls, not a constant
--	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:310:14
--	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:388:16
--	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:407:16
--	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:443:16
--	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:530:14
--	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:551:14
--	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:552:14
-false	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:553:14	requests is the fixture's recorder of real calls, not a constant
--	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:56:16
--	anomalyco/opencode/packages/core/test/plugin/websearch.test.ts:57:16
--	anomalyco/opencode/packages/core/test/push-list.test.ts:86:3
-false	anomalyco/opencode/packages/core/test/session-activation.test.ts:67:3	an unresolved command fails the yielded effect and so the test
--	anomalyco/opencode/packages/core/test/session-run-coordinator.test.ts:53:3
--	anomalyco/opencode/packages/core/test/session-run-coordinator.test.ts:550:3
--	anomalyco/opencode/packages/core/test/shared-schema.test.ts:182:10
-false	anomalyco/opencode/packages/core/test/shared-schema.test.ts:183:10	deliberate pin of a public schema name, read from schema metadata
-false	anomalyco/opencode/packages/core/test/shell-retention.test.ts:391:1	until() dies when the shell's saved state never changes
--	anomalyco/opencode/packages/core/test/tool-execute.test.ts:780:3
 real	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:159:12	repeats a key of the alias table; other lines test the mapping
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:160:12
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:193:12
@@ -58,15 +22,6 @@ real	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:201:12	r
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:246:12
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:247:12
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:248:12
--	anomalyco/opencode/packages/http-recorder/test/http.test.ts:140:3
--	anomalyco/opencode/packages/http-recorder/test/http.test.ts:19:3
-false	anomalyco/opencode/packages/plugin-browser/test/tunnel.test.ts:84:1	opening a tunnel past the 64 slots rejects when slots are not freed
--	anomalyco/opencode/packages/plugins/cloudflare-artifacts/test/cloudflare-artifacts.test.ts:79:3
--	anomalyco/opencode/packages/plugins/cloudflare-artifacts/test/live.test.ts:147:3
-false	anomalyco/opencode/packages/plugins/vercel-artifacts/test/live.test.ts:46:3	ArtifactConformance.run asserts every case with expect
--	anomalyco/opencode/packages/schema/test/config.test.ts:151:12
--	anomalyco/opencode/packages/schema/test/contract-hygiene.test.ts:297:12
-false	anomalyco/opencode/packages/schema/test/contract-hygiene.test.ts:298:12	deliberate pin of a public schema name, read from schema metadata
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:169:12
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:174:12
 real	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:180:12	repeats Event.ephemeral from the source; the exact durable list already covers it
@@ -87,27 +42,14 @@ real	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:66:12	copies
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:71:12
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:72:12
 -	anomalyco/opencode/packages/schema/test/event-manifest.test.ts:73:12
-false	anomalyco/opencode/packages/schema/test/session-error.test.ts:7:12	deliberate pin of a public schema name, read from schema metadata
--	anomalyco/opencode/packages/schema/test/vcs.test.ts:6:10
 -	anomalyco/opencode/packages/sdk/test/contract-identity.test.ts:113:10
 -	anomalyco/opencode/packages/sdk/test/contract-identity.test.ts:114:10
--	anomalyco/opencode/packages/sdk/test/environment.test.ts:539:3
 -	anomalyco/opencode/packages/server/test/worktree.test.ts:12:3
 -	anomalyco/opencode/packages/simulation/test/protocol.test.ts:369:12
 -	anomalyco/opencode/packages/simulation/test/protocol.test.ts:385:12
--	anomalyco/opencode/packages/tui/test/cli/tui/data.test.tsx:2106:1
--	anomalyco/opencode/packages/tui/test/cli/tui/data.test.tsx:2383:1
--	anomalyco/opencode/packages/tui/test/cli/tui/data.test.tsx:2825:1
-false	anomalyco/opencode/packages/tui/test/cli/tui/use-event.test.tsx:271:3	the test hangs until its timeout unless the request is aborted
 -	anomalyco/opencode/packages/tui/test/config.test.tsx:18:10
--	anomalyco/opencode/packages/tui/test/context/session-tabs.test.tsx:301:1
--	anomalyco/opencode/packages/tui/test/context/session-tabs.test.tsx:333:1
--	anomalyco/opencode/packages/tui/test/context/session-tabs.test.tsx:641:1
--	anomalyco/opencode/packages/tui/test/context/session-tabs.test.tsx:655:1
 -	anomalyco/opencode/packages/tui/test/keybind.test.ts:7:10
 -	anomalyco/opencode/packages/tui/test/keybind.test.ts:8:10
--	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:1763:3
--	anomalyco/opencode/packages/tui/test/mini/stream-v2.transport.test.ts:4557:3
 -	anomalyco/opencode/packages/tui/test/ui/layout.test.ts:11:10
 -	anomalyco/opencode/packages/ui/src/navigation/segmented-control/segmented-control.test.ts:74:12
 real	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:57:12	copies ten swatch values; the test above checks them against the theme
@@ -127,8 +69,7 @@ real	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:80:12	copies a swat
 -	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:90:12
 -	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:91:12
 -	anomalyco/opencode/packages/ui/src/theme/swatch.test.ts:92:12
-real	anomalyco/opencode/services/site/test/media.test.ts:6:12	mediaBase literal copied; the next line tests mediaUrl with it
--	anomalyco/opencode/services/site/test/security-headers.test.ts:33:12
+dropped	anomalyco/opencode/services/site/test/media.test.ts:6:12	mediaBase literal copied; the next line tests mediaUrl with it. One literal that the next line checks is a fair test
 -	anomalyco/opencode/services/site/test/voice-routes.test.ts:20:40
 -	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:57:14
 -	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:58:14
@@ -136,7 +77,6 @@ real	anomalyco/opencode/services/site/test/media.test.ts:6:12	mediaBase literal 
 -	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:60:14
 real	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:61:14	copies the scope list; the consent URL test checks the behavior
 -	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:62:14
--	midday-ai/midday/packages/accounting/src/providers/quickbooks.test.ts:165:5
 -	midday-ai/midday/packages/accounting/src/providers/xero.test.ts:89:14
 -	midday-ai/midday/packages/accounting/src/providers/xero.test.ts:90:14
 -	midday-ai/midday/packages/accounting/src/providers/xero.test.ts:91:14

@@ -4,6 +4,12 @@ const SIZED_CLASS_RE = /(?:^|[\s"'`])(?:aspect-|size-)[^\s"'`]+/;
 const WIDTH_CLASS_RE = /(?:^|[\s"'`])w-(?!auto\b|fit\b|min\b|max\b)[^\s"'`]+/;
 const HEIGHT_CLASS_RE = /(?:^|[\s"'`])h-(?!auto\b|fit\b|min\b|max\b)[^\s"'`]+/;
 
+/** Tailwind writes these; a name such as `thumb` or `logo` has its size in a stylesheet. */
+const UTILITY_CLASS_RE =
+  /^(?:[\w-]+:)*!?-?(?:(?:min-|max-)?[hw]|[mp][trblxyse]?|bg|block|border|col|contain|flex|grid|grow|inline|inset|object|opacity|order|rounded|row|shadow|shrink|transition|z)(?:-|$)/;
+/** Pictures that a server draws from JSX: a social preview, or an email. Nobody sees one move. */
+const DRAWN_FILE_RE = /(?:open-?graph|og-image|twitter-image|[/\\](?:emails?|og)[/\\])/i;
+
 function getJsxTagName(opening: AstNode): string | undefined {
   const name = opening.name;
   if (!isAstNode(name)) return undefined;
@@ -28,9 +34,13 @@ function getJsxAttrStringValue(attr: AstNode): string | undefined {
   return undefined;
 }
 
+/** True when the class sets both sides, takes the image out of the page's flow, fills its box, or leads to a stylesheet. */
 function attrHasSizingClass(attr: AstNode, getText: (n?: AstNode) => string): boolean {
   const text = getJsxAttrStringValue(attr) ?? getText(attr);
-  return SIZED_CLASS_RE.test(text) || (WIDTH_CLASS_RE.test(text) && HEIGHT_CLASS_RE.test(text));
+  if (SIZED_CLASS_RE.test(text) || (WIDTH_CLASS_RE.test(text) && HEIGHT_CLASS_RE.test(text))) return true;
+  if (/(?:^|[\s"'`])(?:absolute|fixed|hidden|(?:max-)?h-full)(?:$|[\s"'`])/.test(text)) return true;
+  const names = getJsxAttrStringValue(attr)?.split(/\s+/).filter(Boolean) ?? [];
+  return names.length > 0 && !names.some((name) => UTILITY_CLASS_RE.test(name));
 }
 
 function inspectImgAttributes(
@@ -89,6 +99,7 @@ export const requireImageDimensions: RuleModule = {
     schema: [],
   },
   create(context) {
+    if (DRAWN_FILE_RE.test(context.filename ?? "")) return {};
     return {
       JSXOpeningElement(node) {
         if (getJsxTagName(node) !== "img") return;

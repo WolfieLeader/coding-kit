@@ -3,6 +3,7 @@ package a
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 
 	"pgconn"
 )
@@ -174,50 +175,88 @@ func goodNotUnique(ctx context.Context, p Pool) error {
 	return err
 }
 
-// The row was just read, so it is there.
-func goodRead(ctx context.Context, tx Tx) error {
-	var owner int
-	if err := tx.QueryRow(ctx, "SELECT owner_id FROM files WHERE id = $1", 1).Scan(&owner); err != nil {
-		return err
-	}
-
-	_, err := tx.Exec(ctx, "UPDATE files SET size = $2 WHERE id = $1", 1, 2)
+// In a transaction the function has seen the row, whoever names it.
+func goodInTransaction(ctx context.Context, tx Tx, target int) error {
+	_, err := tx.Exec(ctx, "UPDATE users SET role = 'member' WHERE id = $1 AND status = 'active'", target)
 
 	return err
 }
 
-// A locked read finds the row too.
-func goodLocked(ctx context.Context, tx Tx, id int) error {
-	var size int
-	if err := tx.QueryRow(ctx, "SELECT size FROM files WHERE id = $1 FOR UPDATE", id).Scan(&size); err != nil {
-		return err
-	}
+type Querier interface {
+	Exec(ctx context.Context, query string, args ...any) (pgconn.CommandTag, error)
+}
 
-	_, err := tx.Exec(ctx, "UPDATE files SET size = $1 WHERE id = $2", size+1, id)
+// So has the caller of a function that is handed something to run on.
+func goodHanded(ctx context.Context, q Querier, id int) error {
+	_, err := q.Exec(ctx, "UPDATE users SET role = 'member' WHERE id = $1", id)
 
 	return err
 }
 
-// The row that was read is another one.
-func badOtherRow(ctx context.Context, tx Tx, actor, target int) error {
-	var role string
-	if err := tx.QueryRow(ctx, "SELECT role FROM users WHERE id = $1", actor).Scan(&role); err != nil {
+type user struct{ ID int }
+
+// The program found these rows itself.
+func goodFound(ctx context.Context, db *sql.DB, u user, ids []int) error {
+	if _, err := db.ExecContext(ctx, "UPDATE users SET name = ?, seen = now() WHERE id = ?", "?", u.ID); err != nil {
 		return err
 	}
 
-	_, err := tx.Exec(ctx, "UPDATE users SET role = 'member' WHERE id = $1", target) // want "discarding pgconn.CommandTag from UPDATE"
+	for _, id := range ids {
+		if _, err := db.ExecContext(ctx, "UPDATE users SET seen = now() WHERE id = $1", id); err != nil {
+			return err
+		}
+	}
+
+	var id int
+	if err := db.QueryRowContext(ctx, "SELECT id FROM users WHERE email = $1", "a").Scan(&id); err != nil {
+		return err
+	}
+
+	_, err := db.ExecContext(ctx, "UPDATE users SET seen = now() WHERE id = $1", id)
 
 	return err
 }
 
-// Neither read says that the row is there.
-func badCount(ctx context.Context, tx Tx, id int) error {
-	var n int
-	if err := tx.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&n); err != nil {
+// A row that is gone already is as the caller wants it.
+func goodAlreadySo(ctx context.Context, p Pool, id int) error {
+	_, err := p.Exec(ctx, "UPDATE users SET seen = now(), deleted_at = now() WHERE id = $1 AND deleted_at IS NULL", id)
+
+	return err
+}
+
+// The caller names these rows.
+func badCallers(ctx context.Context, p Pool, req user, id int) error {
+	if _, err := p.Exec(ctx, "UPDATE users SET name = 'a' WHERE id = $1", req.ID); err != nil { // want "discarding pgconn.CommandTag from UPDATE"
 		return err
 	}
 
-	_, err := tx.Exec(ctx, "UPDATE users SET role = 'member' WHERE id = $1", id) // want "discarding pgconn.CommandTag from UPDATE"
+	_, err := p.Exec(ctx, "UPDATE users SET name = 'a' WHERE id = $1", id) // want "discarding pgconn.CommandTag from UPDATE"
+
+	return err
+}
+
+// The caller sent this row, whatever its name.
+func badDecoded(ctx context.Context, p Pool, body []byte) error {
+	var todo user
+	if err := json.Unmarshal(body, &todo); err != nil {
+		return err
+	}
+
+	_, err := p.Exec(ctx, "UPDATE users SET name = 'a' WHERE id = $1", todo.ID) // want "discarding pgconn.CommandTag from UPDATE"
+
+	return err
+}
+
+// Two requests can both read the invitation as pending; one gets to accept it.
+func badMovesOn(ctx context.Context, p Pool, invite user) error {
+	_, err := p.Exec(ctx, "UPDATE invites SET status = 'accepted' WHERE id = $1 AND status = 'pending'", invite.ID) // want "discarding pgconn.CommandTag from UPDATE"
+
+	return err
+}
+
+// One of two requests that accept an invitation finds it taken.
+func badSpent(ctx context.Context, tx Tx, invite user) error {
+	_, err := tx.Exec(ctx, "UPDATE invites SET accepted_at = now() WHERE id = $1 AND accepted_at IS NULL", invite.ID) // want "discarding pgconn.CommandTag from UPDATE"
 
 	return err
 }
@@ -264,17 +303,6 @@ func badStale(ctx context.Context, tx Tx) error {
 	}
 
 	_, err := tx.Exec(ctx, "UPDATE files SET size = $2 WHERE id = $1 AND version = $3", 1, 2, version) // want "discarding pgconn.CommandTag from UPDATE"
-
-	return err
-}
-
-func badOtherTable(ctx context.Context, tx Tx) error {
-	var owner int
-	if err := tx.QueryRow(ctx, "SELECT owner_id FROM folders WHERE id = $1", 1).Scan(&owner); err != nil {
-		return err
-	}
-
-	_, err := tx.Exec(ctx, "UPDATE files SET owner_id = $2 WHERE id = $1", 1, owner) // want "discarding pgconn.CommandTag from UPDATE"
 
 	return err
 }

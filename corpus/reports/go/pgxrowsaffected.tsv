@@ -1,164 +1,17 @@
--	kenn-io/agentsview/cmd/perfsim/opencode.go:158:2
--	kenn-io/agentsview/cmd/perfsim/opencode.go:166:3
+real	kenn-io/agentsview/cmd/perfsim/opencode.go:166:3	a built id could match nothing, so the simulated edit silently never happens
 real	kenn-io/agentsview/cmd/perfsim/opencode.go:174:2	Built id could match nothing, so the simulated edit silently never happens
--	kenn-io/agentsview/cmd/perfsim/opencode_v2.go:122:8
-false	kenn-io/agentsview/cmd/perfsim/opencode_v2.go:127:6	Turns inserted above need this session row through a foreign key
-false	kenn-io/agentsview/internal/db/archive_content.go:1030:6	Id was read earlier in the same transaction
--	kenn-io/agentsview/internal/db/archive_content.go:846:7
-false	kenn-io/agentsview/internal/db/archive_content.go:854:6	Id was read earlier in the same transaction
--	kenn-io/agentsview/internal/db/checkpoint.go:229:5
--	kenn-io/agentsview/internal/db/db.go:5430:6
--	kenn-io/agentsview/internal/db/friction.go:134:5
--	kenn-io/agentsview/internal/db/messages.go:1809:5
--	kenn-io/agentsview/internal/db/messages.go:4375:5
--	kenn-io/agentsview/internal/db/messages_diff.go:707:6
--	kenn-io/agentsview/internal/db/messages_diff.go:710:6
--	kenn-io/agentsview/internal/db/messages_diff.go:714:6
--	kenn-io/agentsview/internal/db/money_migration.go:228:7
--	kenn-io/agentsview/internal/db/orphaned.go:115:6
-false	kenn-io/agentsview/internal/db/orphaned.go:3332:6	Id was read earlier in the same transaction
-false	kenn-io/agentsview/internal/db/orphaned.go:3391:6	Id was read earlier in the same transaction
--	kenn-io/agentsview/internal/db/orphaned.go:3449:6
--	kenn-io/agentsview/internal/db/orphaned.go:3497:6
--	kenn-io/agentsview/internal/db/plan_usage.go:247:5
-false	kenn-io/agentsview/internal/db/recall_evidence_window.go:700:6	Id was read earlier in the same transaction
-false	kenn-io/agentsview/internal/db/recall_evidence_window.go:704:7	Id was read earlier in the same transaction
-false	kenn-io/agentsview/internal/db/remote_origin_metadata.go:713:6	Id was read earlier in the same transaction
--	kenn-io/agentsview/internal/db/repository_touches.go:541:2
--	kenn-io/agentsview/internal/db/repository_touches.go:593:6
--	kenn-io/agentsview/internal/db/repository_touches.go:688:6
--	kenn-io/agentsview/internal/db/secret_findings.go:121:5
--	kenn-io/agentsview/internal/db/session_batch.go:1018:6
-false	kenn-io/agentsview/internal/db/session_batch.go:825:6	Row was just written in the same transaction
-false	kenn-io/agentsview/internal/db/session_labels.go:192:5	Existence was read first and is returned to the caller
-false	kenn-io/agentsview/internal/db/session_pr_links.go:324:2	Helper; callers read the session in the same transaction
-false	kenn-io/agentsview/internal/db/session_project_assignments.go:176:5	Id was read earlier in the same transaction
--	kenn-io/agentsview/internal/db/session_project_assignments.go:92:5
--	kenn-io/agentsview/internal/db/session_replace.go:146:5
-false	kenn-io/agentsview/internal/db/sessions.go:2326:2	Clearing a mark that is not set is a harmless no-op
--	kenn-io/agentsview/internal/db/sessions.go:3312:2
+false	kenn-io/agentsview/internal/db/sessions.go:3312:2	the importer has just read or written the session
 false	kenn-io/agentsview/internal/db/sessions.go:3549:2	Callers stamp a session they just wrote; a deleted one needs none
-false	kenn-io/agentsview/internal/db/sessions.go:4200:5	Session row was just written in the same transaction
--	kenn-io/agentsview/internal/db/sessions.go:7190:2
--	kenn-io/agentsview/internal/db/sessions.go:7336:2
--	kenn-io/agentsview/internal/db/signals.go:423:6
--	kenn-io/agentsview/internal/db/staged_content.go:813:6
-false	kenn-io/agentsview/internal/db/staged_content.go:817:2	Row was just written in the same transaction
--	kenn-io/agentsview/internal/db/strip_images.go:312:6
--	kenn-io/agentsview/internal/db/strip_images.go:320:6
--	kenn-io/agentsview/internal/db/usage_rollup.go:870:6
-false	kenn-io/agentsview/internal/db/usage_rollup.go:897:4	Id was read earlier in the same transaction
--	kenn-io/agentsview/internal/db/worktree_reclassification.go:565:3
--	kenn-io/agentsview/internal/postgres/codex_page_pins.go:220:6
--	kenn-io/agentsview/internal/postgres/push.go:1811:7
--	kenn-io/agentsview/internal/postgres/push.go:3535:4
-false	kenn-io/agentsview/internal/postgres/push_existing_session_batch.go:727:6	Row was just written in the same transaction
--	kenn-io/agentsview/internal/postgres/push_new_session_batch.go:361:6
--	kenn-io/agentsview/internal/postgres/raw_projection_curation.go:193:2
--	kenn-io/agentsview/internal/postgres/raw_projection_fence.go:130:3
-false	kenn-io/agentsview/internal/postgres/raw_projection_rows.go:358:5	Row was just written in the same transaction
--	kenn-io/agentsview/internal/postgres/schema.go:1085:7
 false	kenn-io/agentsview/internal/postgres/store.go:458:2	The only handler checks the session before and after the rename
--	kenn-io/agentsview/internal/postgres/store.go:473:2
--	kenn-io/msgvault/internal/store/account_attribution.go:150:7
-false	kenn-io/msgvault/internal/store/attachment_policy.go:199:7	Id was read earlier in the same transaction
--	kenn-io/msgvault/internal/store/attachment_role_repair.go:117:8
--	kenn-io/msgvault/internal/store/carddav_conflict_intent.go:109:5
--	kenn-io/msgvault/internal/store/carddav_conflict_intent.go:112:5
--	kenn-io/msgvault/internal/store/carddav_conflict_intent.go:171:6
-false	kenn-io/msgvault/internal/store/carddav_conflict_intent.go:237:6	Row was read and locked earlier in the same transaction
-false	kenn-io/msgvault/internal/store/carddav_conflict_intent.go:253:6	Row was read and locked earlier in the same transaction
--	kenn-io/msgvault/internal/store/carddav_conflict_intent.go:256:3
-false	kenn-io/msgvault/internal/store/carddav_conflict_intent.go:279:6	Row was read and locked earlier in the same transaction
--	kenn-io/msgvault/internal/store/carddav_inference.go:930:6
--	kenn-io/msgvault/internal/store/carddav_resources.go:1710:6
--	kenn-io/msgvault/internal/store/carddav_resources.go:330:7
--	kenn-io/msgvault/internal/store/conversation_policy_cleanup_progress.go:71:8
--	kenn-io/msgvault/internal/store/conversation_policy_missing_vectors.go:138:8
--	kenn-io/msgvault/internal/store/delivery_policy.go:631:5
--	kenn-io/msgvault/internal/store/dialect_pg.go:525:2
--	kenn-io/msgvault/internal/store/email_headers.go:261:3
-false	kenn-io/msgvault/internal/store/email_headers.go:78:6	Id was read earlier in the same transaction
-false	kenn-io/msgvault/internal/store/identity_match_apply.go:278:8	Id was read earlier in the same transaction
-false	kenn-io/msgvault/internal/store/imap_draft_lifecycle.go:480:6	A draft already moved on is an expected, harmless outcome
--	kenn-io/msgvault/internal/store/imap_memberships.go:1190:6
 false	kenn-io/msgvault/internal/store/loops.go:818:2	Comment says a stale save must be dropped
-false	kenn-io/msgvault/internal/store/messages.go:1461:7	Id was read earlier in the same transaction
--	kenn-io/msgvault/internal/store/messages.go:2214:5
--	kenn-io/msgvault/internal/store/messages.go:2894:6
--	kenn-io/msgvault/internal/store/messages.go:3267:2
--	kenn-io/msgvault/internal/store/messages.go:3903:9
--	kenn-io/msgvault/internal/store/messages.go:3911:8
--	kenn-io/msgvault/internal/store/messages.go:3927:7
--	kenn-io/msgvault/internal/store/messages.go:3933:13
--	kenn-io/msgvault/internal/store/messages.go:4003:5
--	kenn-io/msgvault/internal/store/messages.go:4134:6
--	kenn-io/msgvault/internal/store/messages.go:4502:3
-false	kenn-io/msgvault/internal/store/messages.go:4529:3	Only caller has just saved this message
--	kenn-io/msgvault/internal/store/messages.go:4578:2
-false	kenn-io/msgvault/internal/store/messages.go:8243:2	Refreshes a derived size; a missing message has nothing to correct
-false	kenn-io/msgvault/internal/store/messages.go:8574:2	No match is an expected, harmless outcome here
--	kenn-io/msgvault/internal/store/messages.go:9058:5
--	kenn-io/msgvault/internal/store/meta_comment_replies.go:69:2
--	kenn-io/msgvault/internal/store/microsoft_mail_labels.go:195:5
-false	kenn-io/msgvault/internal/store/microsoft_mail_labels.go:44:7	Id was read earlier in the same transaction
--	kenn-io/msgvault/internal/store/migrate_attachment_bytes_hash.go:190:6
-false	kenn-io/msgvault/internal/store/migrate_participant_service_scope.go:96:6	Id was read earlier in the same transaction
-false	kenn-io/msgvault/internal/store/migrate_phone_unique.go:439:5	Id was read earlier in the same transaction
-false	kenn-io/msgvault/internal/store/migrations.go:1186:7	Id was just read; the extra guard makes no match a valid skip
--	kenn-io/msgvault/internal/store/migrations.go:495:8
-false	kenn-io/msgvault/internal/store/migrations.go:678:6	Id was read earlier in the same transaction
--	kenn-io/msgvault/internal/store/migrations.go:771:6
--	kenn-io/msgvault/internal/store/packs.go:445:6
--	kenn-io/msgvault/internal/store/packs.go:450:6
--	kenn-io/msgvault/internal/store/packs.go:455:6
--	kenn-io/msgvault/internal/store/person_create.go:290:6
--	kenn-io/msgvault/internal/store/person_enrichment_runs.go:460:8
--	kenn-io/msgvault/internal/store/person_enrichment_runs.go:517:7
-false	kenn-io/msgvault/internal/store/person_enrichment_work.go:2099:5	Row was read earlier in the same transaction
--	kenn-io/msgvault/internal/store/person_enrichment_work.go:416:7
--	kenn-io/msgvault/internal/store/person_merges.go:525:6
-false	kenn-io/msgvault/internal/store/person_splits.go:1039:5	Existence was just checked in the same transaction; no match is harmless
--	kenn-io/msgvault/internal/store/person_splits.go:302:10
--	kenn-io/msgvault/internal/store/person_splits.go:374:7
--	kenn-io/msgvault/internal/store/person_splits.go:382:7
--	kenn-io/msgvault/internal/store/person_splits.go:435:6
--	kenn-io/msgvault/internal/store/person_splits.go:462:6
--	kenn-io/msgvault/internal/store/person_sweep_budget.go:1134:6
--	kenn-io/msgvault/internal/store/person_sweep_budget.go:120:3
--	kenn-io/msgvault/internal/store/person_sweep_budget.go:1294:5
--	kenn-io/msgvault/internal/store/person_sweep_budget.go:1307:2
--	kenn-io/msgvault/internal/store/person_sweep_budget.go:155:13
--	kenn-io/msgvault/internal/store/person_sweep_budget.go:188:3
--	kenn-io/msgvault/internal/store/person_sweep_budget.go:400:6
--	kenn-io/msgvault/internal/store/person_sweep_budget.go:421:3
-false	kenn-io/msgvault/internal/store/person_sweep_commit.go:161:6	Row was read earlier in the same transaction
--	kenn-io/msgvault/internal/store/person_sweep_commit.go:266:6
--	kenn-io/msgvault/internal/store/remote_images.go:39:3
-false	kenn-io/msgvault/internal/store/source_merge_transfer.go:199:7	Id was read earlier in the same transaction
--	kenn-io/msgvault/internal/store/source_merge_transfer.go:309:7
-false	kenn-io/msgvault/internal/store/source_merge_transfer.go:43:7	Id was read earlier in the same transaction
--	kenn-io/msgvault/internal/store/source_merge_transfer.go:583:2
--	kenn-io/msgvault/internal/store/subset.go:2693:5
-real	kenn-io/msgvault/internal/store/sync.go:1022:3	A missing run loses the saved progress yet reports success
--	kenn-io/msgvault/internal/store/sync.go:1061:3
--	kenn-io/msgvault/internal/store/visual_publications.go:361:4
--	kenn-io/msgvault/scripts/meeting-fixture/main.go:101:5
--	kenn-io/roborev/internal/storage/ci_branch_reviews.go:458:5
--	kenn-io/roborev/internal/storage/ci_panels.go:454:2
--	kenn-io/roborev/internal/storage/ci_panels.go:574:2
--	kenn-io/roborev/internal/storage/ci_panels.go:584:2
-false	kenn-io/roborev/internal/storage/ci_panels.go:601:5	An already posted or retired panel is an expected skip
--	kenn-io/roborev/internal/storage/db.go:2210:8
--	kenn-io/roborev/internal/storage/db.go:2219:7
-false	kenn-io/roborev/internal/storage/db.go:2676:7	Id was read earlier in the same transaction
--	kenn-io/roborev/internal/storage/jobs.go:1201:2
-false	kenn-io/roborev/internal/storage/legacy_reviews.go:184:7	Id was read earlier in the same transaction
--	kenn-io/roborev/internal/storage/postgres_legacy_conversion.go:149:5
--	kenn-io/roborev/internal/storage/postgres_legacy_reviews.go:185:7
-false	kenn-io/roborev/internal/storage/repos.go:419:5	Repository row was read under the same write lock
--	kenn-io/roborev/internal/storage/review_attempts.go:250:6
-false	kenn-io/roborev/internal/storage/sync.go:1322:6	Marks a legacy copy only if one is still open
--	kenn-io/roborev/internal/storage/sync.go:1469:6
--	kenn-io/roborev/internal/storage/sync.go:388:2
+false	kenn-io/msgvault/internal/store/messages.go:2894:6	runs in the transaction that has just written the message
+false	kenn-io/msgvault/internal/store/messages.go:4601:3	the message was read earlier in the same transaction
+false	kenn-io/msgvault/internal/store/meta_comment_replies.go:69:2	the comment says that only a reply still being sent takes a result
+dropped	kenn-io/msgvault/internal/store/sync.go:1022:3	A missing run loses the saved progress yet reports success. The function is handed what it runs on, so the check takes it to be in a transaction
+false	kenn-io/msgvault/internal/store/visual_publications.go:361:4	runs in a transaction that has read the row, under a lock
+false	kenn-io/msgvault/internal/store/visual_reconciliation.go:265:6	the row was read earlier in the same transaction
+false	kenn-io/roborev/internal/storage/ci_panels.go:454:2	clearing a claim that is gone changes nothing
+false	kenn-io/roborev/internal/storage/ci_panels.go:574:2	its two callers hold the panel they have just read
+real	kenn-io/roborev/internal/storage/jobs.go:1201:2	no caller outside the tests, and a wrong job reports success
+real	kenn-io/roborev/internal/storage/sync.go:388:2	no caller outside the tests, and a wrong repository reports success
 false	kenn-io/roborev/internal/storage/sync.go:663:2	Only tests call it, always with a job they just created
