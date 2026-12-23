@@ -57,6 +57,10 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           queries: security-extended
+          # Its mistakes are planted: the Opengrep rules are tested on it.
+          config: |
+            paths-ignore:
+              - kits/typescript/coding-kit/opengrep/request-input.ts
       # CodeQL reads the Go that a build compiles. The repository has three
       # modules, and autobuild builds only the one at the root.
       - name: Build every Go module
