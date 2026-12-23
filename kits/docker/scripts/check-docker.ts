@@ -556,11 +556,13 @@ function serviceFindings(s: unknown, volumes: unknown, at: (key: string, rule: R
     }
   }
   for (const v of list(field(s, "volumes"))) {
-    const source = text(field(v, "source"));
+    const [from, target] = [text(field(v, "source")), text(field(v, "target"))];
+    // Compose 2.38, which GitHub's runners have, cuts "${VAR:-/path}:/target" at the first colon.
+    const source = /\$\{[^}]*$/.test(from) ? `${from}:${target}` : from;
     const path = text(field(field(field(volumes, source), "driver_opts"), "device")) || source;
     // A monitor reads the host's disks through / mounted read-only.
     const writableRoot = path === "/" && field(v, "read_only") !== true;
-    if (SOCKET_RE.test(path) || text(field(v, "target")).endsWith("/docker.sock") || writableRoot) {
+    if (SOCKET_RE.test(path) || target.endsWith("/docker.sock") || writableRoot) {
       out.push(at("volumes", "compose-docker-socket", `mounts ${path}`));
     }
   }
