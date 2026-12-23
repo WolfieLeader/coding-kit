@@ -1,0 +1,1 @@
+false	kenn-io/agentsview/internal/db/skills.go:117:30	only the program calls it, with a SELECT that it wrote

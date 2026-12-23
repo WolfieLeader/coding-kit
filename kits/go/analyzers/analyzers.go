@@ -23,6 +23,7 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/secretequal"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/shutdown"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/slogsafe"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/sqltext"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/telemetrykeys"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/testclock"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/timeequal"
@@ -67,6 +68,7 @@ func Custom() []*analysis.Analyzer {
 		secretequal.Analyzer,
 		shutdown.Analyzer,
 		slogsafe.Analyzer,
+		sqltext.Analyzer,
 		telemetrykeys.Analyzer,
 		testclock.Analyzer,
 		timeequal.Analyzer,

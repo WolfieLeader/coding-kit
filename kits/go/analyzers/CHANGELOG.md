@@ -6,6 +6,7 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 
 ### Added
 - **A page for every analyzer**, in [docs/](docs): what it catches and why, code that it reports, and code that it accepts. A test runs every example, so a page can't be wrong.
+- **`sqltext` reports a value that becomes part of a query's text**, in `database/sql`, `pgx` and `sqlx`. It follows the text through variables, builders, fields and your own functions, also in another package, and knows the request in Gin, Echo, Fiber and chi. A name that you check against your own list passes, and so does one that you quote.
 
 ### Fixed
 - **`invisiblechar` sees data hidden in joiners.** Four zero-width joiners in a row, one between two English letters, or one between two variation selectors passed.

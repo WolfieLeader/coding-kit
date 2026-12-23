@@ -168,7 +168,7 @@ Without the check, this call can hang a request forever, or follow a redirect an
 
 ### What it catches, by stack
 
-One example each, from the 89 custom TypeScript rules, the 24 custom Go analyzers and the other kits' own checks. Each link leads to bad and good code for every one of them, and the tests run all of it:
+One example each, from the 89 custom TypeScript rules, the 25 custom Go analyzers and the other kits' own checks. Each link leads to bad and good code for every one of them, and the tests run all of it:
 
 | Stack | A bug it stops |
 | --- | --- |
@@ -195,7 +195,7 @@ One example each, from the 89 custom TypeScript rules, the 24 custom Go analyzer
 | --- | --- | --- | --- |
 | 🤖 | **Agent setup** | Lean [`AGENTS.md`](./kits/repo/AGENTS.md), Claude Code [`settings.json`](./kits/repo/claude/settings.json) (secret reads denied, destructive commands ask first), [git hooks](./kits/repo/githooks), a diff-aware [`verify.ts`](./kits/repo/verify), the [`coding-kit` skill](./skills/coding-kit/SKILL.md), [recommended skills](./SKILLS.md#recommended) and [5 read-only reviewers](./agents/README.md) | Copy |
 | 🟦 | [**TypeScript, HTML & CSS**](./kits/typescript/coding-kit/README.md) | 843 decided Oxlint rules, 89 custom Oxlint rules, 2 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
-| 🐹 | [**Go analyzers**](./kits/go/analyzers/README.md) | 26 `go/analysis` passes (24 custom Go analyzers, 2 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
+| 🐹 | [**Go analyzers**](./kits/go/analyzers/README.md) | 27 `go/analysis` passes (25 custom Go analyzers, 2 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
 | 🐹 | [**Go input validation**](./kits/go/validate/README.md) | Untrusted JSON, XML, YAML, TOML or TOON into a typed value, checked by your go-playground/validator: unknown or repeated keys, missing fields and oversized bodies are errors, and errors are safe to log | `go get` (`validate`) |
 | 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes, Terraform and Blood: every rule decided, copyable configs and checks | Copy |
 | 🔧 | [**CLI tools**](./kits/repo/tools/README.md) | Pinned, SHA-256-verified installers for the tools the kits run, on macOS and Ubuntu | `sh kits/repo/tools/macos.sh` |
@@ -207,7 +207,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | Kit | Stack | What it ships | Get it |
 | --- | --- | --- | --- |
 | [**TypeScript, HTML & CSS**](./kits/typescript/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 843 decided Oxlint rules, 89 custom Oxlint rules, 2 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
-| [**Go**](./kits/go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [Go analyzers](./kits/go/analyzers/README.md) (`go tool coding-kit`) with 26 `go/analysis` passes (24 custom Go analyzers, 2 upstream); [`validate`](./kits/go/validate/README.md) for typed, checked JSON, XML, YAML, TOML and TOON; route and architecture test templates | Go modules `kits/go/analyzers` and `validate`, plus a copied profile |
+| [**Go**](./kits/go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [Go analyzers](./kits/go/analyzers/README.md) (`go tool coding-kit`) with 27 `go/analysis` passes (25 custom Go analyzers, 2 upstream); [`validate`](./kits/go/validate/README.md) for typed, checked JSON, XML, YAML, TOML and TOON; route and architecture test templates | Go modules `kits/go/analyzers` and `validate`, plus a copied profile |
 | [**Repo**](./kits/repo/README.md) | Any stack | `AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, diff-aware `verify.ts` and its guards, git hooks, pinned CLI installers | Copy |
 | [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, migration immutability check, database invariant templates (`utc`, `roles`, `query-plans`) | Copy |
 | [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, `zizmor.yml`, `check-workflows.ts` for pin parity, job timeouts and the update bot | Copy |

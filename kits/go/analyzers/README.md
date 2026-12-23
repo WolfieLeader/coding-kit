@@ -32,7 +32,7 @@ Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an anal
 CODING_KIT_ROLE=cli coding-kit ./...
 ```
 
-## Included analyzers (26)
+## Included analyzers (27)
 
 Each name opens its page: why the analyzer is there, a bad example, a good one, and exactly what it reports. The tests run each example.
 
@@ -56,6 +56,7 @@ Each name opens its page: why the analyzer is there, a bad example, a good one, 
 | [`secretequal`](docs/secretequal.md) | custom | Compare a secret in constant time. |
 | [`shutdown`](docs/shutdown.md) | custom | Stop a server cleanly on `SIGTERM`, within a time limit. |
 | [`slogsafe`](docs/slogsafe.md) | custom | Log the fields you need, not whole URLs, headers and structs. |
+| [`sqltext`](docs/sqltext.md) | custom | Build a query from your own constants, and send every value as a parameter. |
 | [`telemetrykeys`](docs/telemetrykeys.md) | custom | Keep personal data out of traces, and IDs out of metric labels. |
 | [`testclock`](docs/testclock.md) | custom | Don't let a unit test wait for real time. |
 | [`timeequal`](docs/timeequal.md) | custom | Compare two times with `Equal`. |

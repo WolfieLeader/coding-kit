@@ -2,7 +2,7 @@
 
 A value pasted into a query can change what the query does: the name `' OR true --` deletes every user. Send the value beside the text, and pick a column's name from a fixed list.
 
-Checked by `no-raw-sql-sinks` (TypeScript), `G201` or `G202` (Go) and `sql-text` (Blood).
+Checked by `no-raw-sql-sinks` (TypeScript), `sqltext` (Go) and `sql-text` (Blood).
 
 ## Bad: a value pasted into the text
 
@@ -67,8 +67,6 @@ func remove(ctx context.Context, tx pgx.Tx, name string) error {
 }
 ```
 
-> **Go differs:** gosec knows `database/sql` and not `pgx`.
-
 > **No Blood case:** every driver is behind the one `sql` package.
 
 ## Bad: the caller names the column to sort by
@@ -94,8 +92,6 @@ func sorted(ctx context.Context, db *sql.DB, order string) (*sql.Rows, error) {
 	return db.QueryContext(ctx, fmt.Sprintf("SELECT id FROM users ORDER BY %s", order)) // bad
 }
 ```
-
-> **Go differs:** gosec reads a query that stands alone or gets a name, and not one in a `return`.
 
 ```blood
 namespace app
@@ -139,8 +135,6 @@ func remove(ctx context.Context, db *sql.DB, name string) error {
 	return run(ctx, db, "DELETE FROM users WHERE name = '"+name+"'") // bad
 }
 ```
-
-> **Go differs:** gosec reads the text only in the call that runs the query.
 
 ```blood
 namespace app
@@ -280,15 +274,19 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
+)
+
+var (
+	columns   = map[string]bool{"id": true, "name": true}
+	errColumn = errors.New("no such column")
 )
 
 func sorted(ctx context.Context, db *sql.DB, column string) (*sql.Rows, error) {
-	text := "SELECT id FROM users ORDER BY id"
-	switch column {
-	case "name":
-		text = "SELECT id FROM users ORDER BY name"
+	if !columns[column] {
+		return nil, errColumn
 	}
-	return db.QueryContext(ctx, text)
+	return db.QueryContext(ctx, "SELECT id FROM users ORDER BY "+column)
 }
 ```
 
