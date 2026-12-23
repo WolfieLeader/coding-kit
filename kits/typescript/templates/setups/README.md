@@ -4,6 +4,8 @@ Copy-and-adapt golden-path starters matching [`kits/typescript/coding-kit/STACK.
 
 Every TypeScript file here compiles cleanly under strict TypeScript 7 (`tsrs --noEmit`) with zero hidden assumptions.
 
+Drizzle 1.0 is a release candidate, so name it: `pnpm add drizzle-orm@rc` and `pnpm add -D drizzle-kit@rc`. Without `@rc` you get 0.45, which has no `drizzle-orm/postgres`.
+
 | File | Stack piece | Highlights |
 | --- | --- | --- |
 | [`docker-compose.dev.yml`](docker-compose.dev.yml) | PostgreSQL 19 + Valkey 9.2 | Loopback-only ports (`127.0.0.1`), UTC timezone, healthchecks, `noeviction` vs `allkeys-lru` notes |
