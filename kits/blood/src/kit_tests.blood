@@ -67,6 +67,7 @@ test "blood check and blood lint accept both fixtures" {
             let t = std.r#test.TempDir.new()?
             defer t.close_quiet()
             copy_fixture(name, t.path())?
+            assert call(t.path(), "blood", ["pkg", "fetch"])?.1 == 0
             assert call(t.path(), "blood", ["check"])? == ("ok: check\n", 0)
             assert call(t.path(), "blood", ["lint", name.clone()])? == ("ok: 0 lint findings\n", 0)
         }
@@ -80,6 +81,7 @@ test "blood-lint.json turns rules off" {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         copy_fixture("clean", t.path())?
+        assert call(t.path(), "blood", ["pkg", "fetch"])?.1 == 0
         write_file(t.join("extra.blood")?, r#"namespace clean
 
 pub fn first(found: Option<i64>) -> i64 {

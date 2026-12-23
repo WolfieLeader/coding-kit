@@ -384,7 +384,8 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
   if (matches(/^kits\/blood\//)) {
     const blood = { program: "blood", cwd: "kits/blood", optional: process.env["CI"] === undefined };
     steps.push(
-      { ...blood, name: "blood check", args: ["check"] },
+      { ...blood, name: "blood packages", args: ["pkg", "fetch"] },
+      { ...blood, name: "blood check", args: ["check"], after: "blood packages" },
       { ...blood, name: "blood lint", args: ["lint", "coding_kit"], after: "blood check" },
       { ...blood, name: "blood test", args: ["test"], after: "blood lint" },
     );

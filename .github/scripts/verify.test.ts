@@ -65,7 +65,7 @@ describe("selectSteps", () => {
   // Two runs of Blood in one package stop each other, so each waits for the one before it.
   it("runs the Blood kit's own steps one after the other when it changes", () => {
     const steps = selectSteps(["kits/blood/src/sql.blood"]).filter((step) => step.program === "blood");
-    expect(steps.map((step) => step.name)).toEqual(["blood check", "blood lint", "blood test"]);
+    expect(steps.map((step) => step.name)).toEqual(["blood packages", "blood check", "blood lint", "blood test"]);
     expect(steps.slice(1).map((step) => step.after)).toEqual(steps.slice(0, -1).map((step) => step.name));
   });
 
