@@ -19,7 +19,8 @@
 //   update-bot       No .github/dependabot.y*ml: the kit's pick for update pull requests
 //                    is Renovate.
 //
-// It reads YAML line by line, so it reads what a workflow writes in block style. A job
+// It reads YAML line by line, so it reads what a workflow writes in block style. The text of
+// a block scalar (`run: |`) is skipped: a file that a step writes isn't this workflow. A job
 // written as one flow mapping (`build: {runs-on: …}`) is not read. A job that is an
 // alias (`test: *build`) repeats the job its anchor is on, which is checked there.
 // A merge key (`<<: *defaults`) is not followed: GitHub does not support it, and
@@ -222,12 +223,18 @@ function parsePins(
   let action = "";
   let stepIndent = -1;
   let withIndent = -1;
+  // The indent of the key whose block scalar is being read. Its text isn't this workflow's YAML.
+  let scalarIndent = -1;
 
   for (const [i, raw] of lines.entries()) {
     if (isBlankOrComment(raw)) {
       continue;
     }
     const indent = indentOf(raw);
+    if (scalarIndent >= 0 && indent > scalarIndent) {
+      continue;
+    }
+    scalarIndent = -1;
     if (indent <= withIndent) {
       withIndent = -1;
     }
@@ -241,6 +248,9 @@ function parsePins(
       continue;
     }
     const { key, value } = entry;
+    if (/^[|>][-+\d]*$/.test(value)) {
+      scalarIndent = /^\s*(?:-\s+)?/.exec(raw)?.[0].length ?? indent;
+    }
     const place = { file, line: i + 1 };
     if (key === "with" && value === "" && action !== "") {
       withIndent = indent;
