@@ -1,0 +1,43 @@
+real	anomalyco/browse/stress/canary/run.ts:45:11	canary service loops without end, Slack answer never read
+false	anomalyco/browse/stress/firefox-webext-e2e.ts:454:15	test harness polls a tiny local answer
+false	anomalyco/browse/stress/firefox-webext-e2e.ts:467:7	test harness shuts its own local relay down
+false	anomalyco/browse/stress/firefox-webext-e2e.ts:479:9	test harness waits for the port to close
+false	anomalyco/browse/stress/firefox-webext-e2e.ts:609:13	test reads only headers of a local page
+false	anomalyco/browse/stress/fuzz.ts:87:11	fuzz script polls a tiny local answer
+false	anomalyco/browse/stress/perf/stack.ts:117:52	test harness polls a tiny local answer
+false	anomalyco/nightmail/api/scripts/e2e.ts:322:11	end-to-end script, five requests before it exits
+false	anomalyco/nightmail/api/scripts/preview-smoke.ts:92:9	smoke script, three requests before it exits
+false	anomalyco/opencode/packages/cli/script/service-smoke.ts:152:9	a 304 answer has no body, and the script exits
+false	anomalyco/opencode/packages/cli/script/service-smoke.ts:51:9	smoke script, one request before it exits
+false	anomalyco/opencode/packages/cli/script/service-smoke.ts:55:9	smoke script, one request before it exits
+false	anomalyco/opencode/packages/cli/script/service-smoke.ts:65:9	smoke script, one request before it exits
+false	anomalyco/opencode/packages/cli/script/service-smoke.ts:69:9	smoke script, one request before it exits
+false	anomalyco/opencode/packages/cli/script/service-smoke.ts:74:9	smoke script, one request before it exits
+real	anomalyco/opencode/packages/core/src/plugin/provider/chatgpt.ts:410:15	long-running service revokes a token, reads only the status
+false	anomalyco/opencode/packages/desktop/perf/streaming.bench.ts:73:15	benchmark posts once per run to a local mock
+false	anomalyco/opencode/packages/desktop/perf/streaming.bench.ts:94:15	benchmark resets a local mock once per run
+real	anomalyco/opencode/script/github/close-issues.ts:130:11	loop over many issues, each answer left unread
+real	anomalyco/opencode/script/github/close-issues.ts:137:11	loop over many issues, each new comment left unread
+false	anomalyco/opencode/script/github/close-prs.ts:275:9	script makes this request once, then exits
+false	anomalyco/opencode/services/site/src/component/video-editor/editor.tsx:529:18	browser code, the browser manages its connections
+false	documenso/documenso/apps/remix/app/components/general/app-command-menu.tsx:874:13	browser code, the browser manages its connections
+false	documenso/documenso/packages/api/v1/examples/01-create-and-send-document.ts:41:3	example script, one upload before it exits
+false	documenso/documenso/packages/ui/components/common/language-switcher-dialog.tsx:27:5	browser code, the browser manages its connections
+false	documenso/documenso/packages/ui/components/document/document-share-button.tsx:101:5	browser code, no-cors answer cannot be read
+real	midday-ai/midday/apps/api/src/rest/routers/apps/slack/interactions.ts:320:13	long-running API posts to Slack and drops the answer
+real	midday-ai/midday/apps/api/src/rest/routers/apps/slack/interactions.ts:361:13	long-running API posts to Slack and drops the answer
+real	midday-ai/midday/apps/api/src/rest/routers/apps/slack/interactions.ts:413:13	long-running API posts to Slack and drops the answer
+real	midday-ai/midday/apps/api/src/rest/routers/apps/slack/interactions.ts:453:13	long-running API posts to Slack and drops the answer
+real	midday-ai/midday/apps/api/src/rest/routers/apps/slack/messages.ts:111:15	long-running API posts to a webhook, reads only the status
+real	midday-ai/midday/packages/banking/src/providers/teller/teller-api.ts:29:7	API server probes every minute, answer never read
+real	midday-ai/midday/packages/health/src/probes.ts:186:13	API server probes every minute, balance answer never read
+real	midday-ai/midday/packages/health/src/probes.ts:205:13	API server probes every minute, domain list never read
+real	midday-ai/midday/packages/health/src/probes.ts:228:13	API server probes every minute, product list never read
+real	midday-ai/midday/packages/health/src/probes.ts:245:13	API server probes every minute, body never read or canceled
+real	midday-ai/midday/packages/health/src/probes.ts:263:13	API server probes every minute, model list never read
+real	midday-ai/midday/packages/health/src/probes.ts:328:13	API server probes repeatedly, model list never read
+real	midday-ai/midday/packages/health/src/probes.ts:347:13	API server probes repeatedly, search results never read
+real	midday-ai/midday/packages/health/src/probes.ts:372:13	API server probes repeatedly, GraphQL answer never read
+real	midday-ai/midday/packages/health/src/probes.ts:396:13	API server probes repeatedly, model list never read
+real	midday-ai/midday/packages/health/src/probes.ts:65:13	API server probes the auth service, body never read
+false	openauthjs/openauth/examples/client/react/src/App.tsx:9:11	browser example, the browser manages its connections

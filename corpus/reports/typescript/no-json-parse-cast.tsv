@@ -1,0 +1,250 @@
+-	anomalyco/browse/cli/script/pack.ts:35:18
+-	anomalyco/browse/cli/src/execute/webmcp.ts:166:19
+-	anomalyco/browse/cli/src/relay/browser-pairing.ts:78:19
+-	anomalyco/browse/cli/src/relay/config.ts:27:19
+-	anomalyco/browse/cli/src/relay/port.ts:61:19
+-	anomalyco/browse/cli/src/relay/port.ts:77:19
+-	anomalyco/browse/cli/src/setup/dev-extension.ts:23:20
+-	anomalyco/browse/cli/src/setup/dev-extension.ts:59:22
+false	anomalyco/browse/cli/src/setup/dev-extension.ts:65:17	one optional string from its own packaged file, inside a try
+-	anomalyco/browse/cli/src/setup/environment.ts:122:12
+-	anomalyco/browse/cli/src/setup/legacy.ts:50:21
+-	anomalyco/browse/cli/src/setup/mcp.ts:73:22
+-	anomalyco/browse/cli/src/setup/migrate.ts:222:21
+-	anomalyco/browse/cli/src/setup/migrate.ts:233:24
+false	anomalyco/browse/cli/src/snapshot/ref-selector.ts:33:18	regex already guarantees a JSON string literal
+-	anomalyco/browse/cli/src/update.ts:103:12
+-	anomalyco/browse/cli/src/update/auto-update.ts:161:12
+-	anomalyco/browse/cli/src/update/auto-update.ts:83:22
+-	anomalyco/browse/cli/test/cli-contract.test.ts:107:22
+-	anomalyco/browse/cli/test/cli-contract.test.ts:141:23
+-	anomalyco/browse/cli/test/cli-contract.test.ts:91:22
+-	anomalyco/browse/cli/test/execute-error-stack.test.ts:58:20
+-	anomalyco/browse/cli/test/execute-realm-cpu-budget.test.ts:23:10
+-	anomalyco/browse/cli/test/execute-realm.test.ts:61:10
+-	anomalyco/browse/cli/test/execute-rejections.test.ts:21:10
+-	anomalyco/browse/cli/test/extension-rpc.test.ts:101:19
+-	anomalyco/browse/cli/test/mcp-exit.test.ts:95:23
+-	anomalyco/browse/cli/test/mcp-output-schema.test.ts:313:22
+-	anomalyco/browse/cli/test/relay-harness.ts:143:23
+-	anomalyco/browse/cli/test/relay-harness.ts:51:25
+-	anomalyco/browse/cli/test/relay-harness.ts:67:53
+-	anomalyco/browse/cli/test/relay-restart-targets.integration.test.ts:167:21
+-	anomalyco/browse/cli/test/relay-restart-targets.integration.test.ts:249:19
+-	anomalyco/browse/cli/test/relay-restart-targets.integration.test.ts:302:25
+-	anomalyco/browse/cli/test/relay-restart-targets.integration.test.ts:349:19
+-	anomalyco/browse/cli/test/relay-restart-targets.integration.test.ts:444:19
+false	anomalyco/browse/cli/test/relay-restart-targets.integration.test.ts:47:21	test reads a file the relay under test wrote
+-	anomalyco/browse/cli/test/relay-restart-targets.integration.test.ts:495:21
+false	anomalyco/browse/cli/test/relay-restart-targets.integration.test.ts:517:23	test polls a file the relay under test wrote
+-	anomalyco/browse/cli/test/relay-restart-targets.integration.test.ts:572:23
+false	anomalyco/browse/cli/test/relay-restart-targets.integration.test.ts:58:19	test edits a file the relay under test wrote
+-	anomalyco/browse/cli/test/release-vectors.test.ts:31:19
+-	anomalyco/browse/cli/test/release-vectors.test.ts:32:19
+-	anomalyco/browse/cli/test/support/node-realm.ts:48:12
+-	anomalyco/browse/cli/test/windows-create-process.test.ts:142:21
+-	anomalyco/browse/cli/test/windows-create-process.test.ts:167:13
+false	anomalyco/browse/firefox-ext/src/content/main.ts:392:25	every entry's fields are checked by type right after
+-	anomalyco/browse/scripts/check-artifacts.ts:127:11
+-	anomalyco/browse/scripts/check-artifacts.ts:149:22
+false	anomalyco/browse/scripts/check-artifacts.ts:242:22	script casts to unknown values, then checks each field
+-	anomalyco/browse/scripts/check-artifacts.ts:285:24
+-	anomalyco/browse/scripts/check-artifacts.ts:307:17
+-	anomalyco/browse/scripts/check-artifacts.ts:408:27
+-	anomalyco/browse/scripts/check-artifacts.ts:45:10
+-	anomalyco/browse/scripts/check-artifacts.ts:469:15
+-	anomalyco/browse/scripts/check-artifacts.ts:49:10
+-	anomalyco/browse/scripts/npm-package.ts:59:11
+-	anomalyco/browse/scripts/npm-package.ts:63:18
+false	anomalyco/browse/scripts/npm-package.ts:79:20	script reads its own package.json as unknown values
+-	anomalyco/browse/scripts/package-firefox.ts:216:15
+-	anomalyco/browse/scripts/release-check.ts:28:38
+-	anomalyco/browse/scripts/version.ts:77:16
+-	anomalyco/browse/stress/firefox-webext-e2e.ts:103:15
+false	anomalyco/browse/stress/firefox-webext-e2e.ts:275:17	stress harness casts to unknown values, then checks each
+false	anomalyco/browse/stress/firefox-webext-e2e.ts:490:12	stress test reads a tokens file it checks
+-	anomalyco/browse/stress/firefox-webext-e2e.ts:538:14
+false	anomalyco/browse/stress/firefox-webext-e2e.ts:561:10	stress helper reads a tool answer it asserts on
+-	anomalyco/browse/stress/installed.ts:106:11
+false	anomalyco/browse/stress/installed.ts:503:24	stress test reads settings the installer just wrote
+false	anomalyco/browse/stress/lib/installed.ts:245:22	stress helper checks the key field, inside a try
+-	anomalyco/browse/stress/lib/installed.ts:99:10
+false	anomalyco/browse/stress/stealth/run.ts:243:37	stress script reads a scorecard it wrote earlier
+-	anomalyco/browse/stress/stealth/run.ts:261:20
+-	anomalyco/browse/stress/stealth/run.ts:87:20
+-	anomalyco/browse/test/isolated/agent-relay-code-exchange.ts:65:21
+-	anomalyco/browse/test/isolated/agent-relay-hint-then-19988.ts:36:24
+-	anomalyco/browse/test/isolated/agent-relay-pinned-address.ts:34:24
+false	anomalyco/browse/test/isolated/agent-relay-proven-cleared.ts:35:21	test double reads the handshake message
+-	anomalyco/browse/test/isolated/agent-relay-scan-code-port.ts:37:24
+false	anomalyco/browse/test/isolated/agent-relay-scan-trust.ts:40:21	test double reads the handshake message
+-	anomalyco/browse/test/isolated/agent-relay-spoofer-default.ts:38:21
+-	anomalyco/browse/test/isolated/agent-relay-spoofer-skip.ts:38:21
+-	anomalyco/browse/test/isolated/agent-relay-tab-load.ts:747:20
+-	anomalyco/browse/test/isolated/agent-relay-token-refused.ts:36:21
+false	anomalyco/browse/test/isolated/toolbar-queue.ts:247:23	test inspects one field of a sent message
+-	anomalyco/browse/test/relay-stub.ts:37:23
+-	anomalyco/nightmail/api/api.acceptance.test.ts:1260:19
+-	anomalyco/nightmail/api/api.acceptance.test.ts:12836:50
+-	anomalyco/nightmail/api/api.acceptance.test.ts:16645:66
+-	anomalyco/nightmail/api/api.acceptance.test.ts:17819:62
+false	anomalyco/nightmail/api/api.acceptance.test.ts:19271:58	test reads captured log lines
+false	anomalyco/nightmail/api/api.acceptance.test.ts:1968:21	test double reads the ids passed to it
+-	anomalyco/nightmail/api/api.acceptance.test.ts:2253:17
+-	anomalyco/nightmail/api/api.acceptance.test.ts:35648:90
+-	anomalyco/nightmail/api/api.acceptance.test.ts:35667:61
+-	anomalyco/nightmail/api/api.acceptance.test.ts:35771:55
+-	anomalyco/nightmail/api/api.acceptance.test.ts:35807:63
+-	anomalyco/nightmail/api/api.acceptance.test.ts:35846:21
+false	anomalyco/nightmail/api/api.acceptance.test.ts:35865:19	test reads one captured log line
+-	anomalyco/nightmail/api/api.acceptance.test.ts:404:20
+false	anomalyco/nightmail/api/api.acceptance.test.ts:54110:47	test reads a response it asserts on
+-	anomalyco/nightmail/api/api.acceptance.test.ts:57819:24
+-	anomalyco/nightmail/api/api.acceptance.test.ts:59366:22
+-	anomalyco/nightmail/api/api.acceptance.test.ts:69800:38
+-	anomalyco/nightmail/api/api.acceptance.test.ts:69851:40
+-	anomalyco/nightmail/api/api.acceptance.test.ts:69909:92
+false	anomalyco/nightmail/api/api.acceptance.test.ts:70113:38	test reads captured batches it asserts on
+-	anomalyco/nightmail/api/api.acceptance.test.ts:70150:23
+-	anomalyco/nightmail/api/api.acceptance.test.ts:70181:112
+-	anomalyco/nightmail/api/api.acceptance.test.ts:71091:103
+-	anomalyco/nightmail/api/api.acceptance.test.ts:72780:18
+-	anomalyco/nightmail/api/scripts/check-premerge.ts:404:11
+-	anomalyco/nightmail/api/scripts/check-premerge.ts:615:16
+-	anomalyco/nightmail/api/scripts/lint-api-routes.ts:389:7
+-	anomalyco/nightmail/api/scripts/lint-api-routes.ts:497:20
+-	anomalyco/nightmail/api/scripts/nightly-report.ts:441:20
+-	anomalyco/nightmail/api/scripts/preview-smoke.ts:34:17
+-	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1224:63
+-	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1236:10
+-	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1270:37
+-	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:588:10
+false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:670:179	fixture script reads a statement parameter it built
+-	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:817:18
+-	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:819:55
+false	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:841:102	fixture script reads a statement parameter it built
+-	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:187:10
+-	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:372:10
+-	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:609:109
+false	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:652:37	fixture script replaces ids in its own JSON
+false	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:671:24	fixture script reads a statement parameter it built
+-	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:672:34
+-	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:74:24
+-	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:880:69
+-	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:883:24
+-	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:884:34
+-	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:888:43
+-	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:889:35
+-	anomalyco/nightmail/api/scripts/rust-send-fixtures.ts:914:18
+false	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:48:34	simulated email service, its caller is the app's own adapter
+-	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:67:23
+-	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:70:26
+-	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:73:42
+-	anomalyco/nightmail/api/src/analytics/rollups.ts:50:19
+-	anomalyco/nightmail/api/src/audience/hygiene/sources.ts:37:30
+-	anomalyco/nightmail/api/src/auth/account-login.ts:102:17
+-	anomalyco/nightmail/api/src/auth/oidc-resource.ts:200:20
+-	anomalyco/nightmail/api/src/auth/oidc-resource.ts:290:19
+false	anomalyco/nightmail/api/src/billing/stripe/webhook.ts:165:19	signature verified, then every used field is checked by type
+false	anomalyco/nightmail/api/src/campaigns/room.ts:63:20	header set only by its own Worker from a typed person
+-	anomalyco/nightmail/api/src/domains/connect.ts:63:21
+-	anomalyco/nightmail/api/src/mailbox/inbound/overview.ts:106:32
+-	anomalyco/nightmail/api/src/mailbox/inbound/overview.ts:72:37
+-	anomalyco/nightmail/api/src/operator/disk-alert.ts:77:19
+false	anomalyco/nightmail/api/src/protocol/gateway.ts:172:13	token's signature checked first, then its key id and expiry
+-	anomalyco/nightmail/api/src/standing/delivery-history.ts:155:88
+-	anomalyco/nightmail/api/src/standing/delivery-history.ts:167:89
+-	anomalyco/nightmail/api/src/standing/delivery-history.ts:176:88
+-	anomalyco/nightmail/api/src/standing/engine.ts:223:22
+-	anomalyco/nightmail/app/home-tv.ts:73:21
+-	anomalyco/nightmail/app/site-pages.ts:103:24
+-	anomalyco/nightmail/app/src/components/EmailPreview.tsx:169:55
+false	anomalyco/nightmail/app/src/components/ui/primitives.tsx:479:53	toasts this page just wrote, inside a try
+-	anomalyco/nightmail/app/src/features/newsletters/shared.ts:61:23
+-	anomalyco/nightmail/app/src/features/support/socket.ts:48:18
+-	anomalyco/nightmail/app/src/features/support/socket.ts:64:17
+false	anomalyco/nightmail/sdk/src/core/queryKeySerializer.gen.ts:39:12	parses what it stringified one line earlier
+-	anomalyco/nightmail/sdk/src/migrate-inbound.ts:89:22
+-	anomalyco/nightmail/support/src/agent/github.ts:107:23
+-	anomalyco/nightmail/support/src/conversation/chat.ts:236:24
+-	anomalyco/nightmail/support/src/conversation/email.ts:435:70
+-	anomalyco/nightmail/support/src/conversation/email.ts:511:46
+-	anomalyco/nightmail/support/src/conversation/inbox.ts:146:23
+-	anomalyco/nightmail/support/src/conversation/inbox.ts:149:28
+false	anomalyco/nightmail/support/src/conversation/store.ts:128:18	only this class writes the row, from the same type
+-	anomalyco/nightmail/support/src/conversation/store.ts:448:29
+false	anomalyco/nightmail/support/src/conversation/store.ts:448:86	reads rows this class wrote, then checks the text fields by type
+-	anomalyco/nightmail/support/src/conversation/store.ts:470:29
+-	anomalyco/nightmail/support/src/conversation/store.ts:511:17
+-	anomalyco/nightmail/support/src/conversation/store.ts:56:24
+-	anomalyco/nightmail/support/src/conversation/store.ts:98:27
+-	anomalyco/nightmail/support/src/ledger.ts:250:41
+-	anomalyco/nightmail/support/src/limits.ts:164:57
+-	anomalyco/nightmail/support/src/tickets.ts:111:15
+-	anomalyco/nightmail/support/src/tickets.ts:70:89
+-	anomalyco/nightmail/support/src/worker.ts:253:45
+-	anomalyco/nightmail/support/src/worker.ts:59:22
+-	anomalyco/nightmail/support/test/support.test.ts:3671:21
+-	anomalyco/opencode/packages/cli-rs/parity/lib/records.ts:16:17
+-	anomalyco/opencode/packages/cli-rs/parity/oracle/C.3-stats.ts:14:17
+-	anomalyco/opencode/packages/cli-rs/parity/oracle/F.7-folds.ts:370:37
+-	anomalyco/opencode/packages/cli/script/build-node.ts:177:18
+-	anomalyco/opencode/packages/client/src/promise/generated/client.ts:538:23
+real	anomalyco/opencode/packages/client/src/promise/service.ts:118:12	file's pid is later sent SIGKILL without a check
+-	anomalyco/opencode/packages/client/src/solid/data.ts:1017:23
+-	anomalyco/opencode/packages/client/src/solid/data.ts:1705:21
+-	anomalyco/opencode/packages/client/src/solid/data.ts:1742:23
+-	anomalyco/opencode/packages/core/test/fixture/flock-worker.ts:29:10
+false	anomalyco/opencode/packages/core/test/plugin/models-dev.test.ts:895:20	test parses a literal written in place
+false	anomalyco/opencode/packages/core/test/plugin/provider-opencode-watches.test.ts:167:21	test server reads the client's own message
+-	anomalyco/opencode/packages/core/test/tool-image-generate.test.ts:642:14
+-	anomalyco/opencode/packages/data/app/src/routes/[lab]/[model].tsx:63:4
+-	anomalyco/opencode/packages/data/app/src/share/sections.ts:590:4
+-	anomalyco/opencode/packages/desktop/perf/busy-fixture.ts:152:32
+-	anomalyco/opencode/packages/desktop/perf/busy-fixture.ts:163:16
+-	anomalyco/opencode/packages/http-recorder/script/pack.ts:12:15
+-	anomalyco/opencode/packages/script/src/pack.ts:32:15
+-	anomalyco/opencode/packages/sdk/script/verify-package.ts:34:17
+-	anomalyco/opencode/packages/simulation/test/recording.test.ts:131:22
+-	anomalyco/opencode/packages/simulation/test/recording.test.ts:29:22
+-	anomalyco/opencode/packages/simulation/test/recording.test.ts:66:22
+-	anomalyco/opencode/packages/theme/script/schema.ts:27:3
+-	anomalyco/opencode/packages/tui/src/context/storage.tsx:39:18
+real	anomalyco/opencode/packages/tui/src/context/storage.tsx:67:24	state file outlives versions, wrong shape goes straight into the store
+-	anomalyco/opencode/packages/tui/src/editor.ts:56:25
+-	anomalyco/opencode/packages/tui/src/prompt/frecency.tsx:18:16
+-	anomalyco/opencode/packages/tui/src/util/persistence.ts:9:10
+-	anomalyco/opencode/script/lint-changed.ts:47:18
+false	anomalyco/opencode/services/site/script/i18n-plugin.ts:40:14	build plugin reads output of its own script
+-	anomalyco/opencode/services/site/src/client/dom.ts:27:15
+-	anomalyco/opencode/services/site/src/client/islands/press-lightbox.tsx:17:22
+-	anomalyco/opencode/services/site/src/component/site/card-morph.ts:120:19
+-	anomalyco/opencode/services/site/src/component/site/search-reveal.ts:24:34
+real	anomalyco/opencode/services/site/src/component/site/settings-panel.tsx:822:24	localStorage outlives releases, a stored null breaks the settings panel
+-	anomalyco/opencode/services/site/src/component/video-editor/editor.tsx:202:13
+-	anomalyco/opencode/services/site/src/component/video-editor/editor.tsx:211:13
+-	anomalyco/opencode/services/site/src/component/video-editor/server.ts:243:16
+-	anomalyco/opencode/services/site/src/component/video-editor/server.ts:270:16
+-	anomalyco/opencode/services/site/src/component/video-editor/server.ts:274:12
+-	anomalyco/opencode/services/site/src/component/video-editor/server.ts:296:31
+false	anomalyco/opencode/services/site/src/component/video-editor/server.ts:95:10	development-only editor reads files it saved itself
+-	anomalyco/opencode/services/site/src/docs/client.ts:459:15
+false	anomalyco/opencode/services/site/src/lib/github-api.ts:34:23	development-only cache of a GitHub answer
+-	documenso/documenso/packages/app-tests/e2e/api/v1/organisation-rate-limits.spec.ts:257:12
+-	documenso/documenso/packages/app-tests/e2e/api/v2/organisation-rate-limits.spec.ts:280:12
+false	documenso/documenso/packages/prisma/index.ts:55:20	development query log, already typed as unknown values
+-	documenso/documenso/packages/ui/primitives/multiselect.tsx:111:23
+false	kitlangton/motel/scripts/validate-release.ts:64:19	release script reads npm output and fails loudly
+false	kitlangton/motel/scripts/validate-release.ts:78:22	release script reads its own package.json
+-	kitlangton/motel/src/daemon.ts:201:11
+-	kitlangton/motel/src/httpListPolicy.ts:57:10
+real	kitlangton/motel/src/registry.ts:79:18	other versions write this registry, url and version are never checked
+-	kitlangton/motel/src/services/TelemetryStore.ts:217:16
+-	kitlangton/motel/src/services/TelemetryStore.ts:231:18
+false	kitlangton/motel/src/services/TelemetryStore.ts:2332:22	same store writes the column, one field read with a fallback
+false	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:864:30	test captures the request body it asserts on
+real	midday-ai/midday/packages/cache/src/redis-client.ts:56:14	shared Redis values cast to any type, old shapes survive a deploy
+-	midday-ai/midday/packages/cli/src/client/api.ts:170:24
+real	midday-ai/midday/packages/cli/src/config/store.ts:43:12	credentials file on disk may be old or edited, fields unchecked
+-	midday-ai/midday/packages/cli/src/config/store.ts:66:12
+-	midday-ai/midday/packages/ui/src/components/multiple-selector.tsx:127:23

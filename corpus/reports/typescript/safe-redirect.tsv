@@ -1,0 +1,218 @@
+-	anomalyco/browse/cli/test/guarded-agents-browser.ts:41:59
+-	anomalyco/browse/src/status/onboarding.tsx:295:83
+-	anomalyco/browse/src/status/welcome.ts:3:18
+-	anomalyco/browse/stress/lib/fixtures.ts:75:116
+-	anomalyco/nightmail/api/api.acceptance.test.ts:1142:64
+-	anomalyco/nightmail/api/api.acceptance.test.ts:1174:103
+-	anomalyco/nightmail/api/api.acceptance.test.ts:1180:142
+-	anomalyco/nightmail/api/api.acceptance.test.ts:1187:120
+false	anomalyco/nightmail/api/api.acceptance.test.ts:1213:119	test feeds bad locations on purpose
+-	anomalyco/nightmail/api/api.acceptance.test.ts:3974:127
+-	anomalyco/nightmail/api/src/audience/unsubscribe.ts:35:287
+-	anomalyco/nightmail/api/src/audience/unsubscribe.ts:86:71
+-	anomalyco/nightmail/api/src/auth/account-login.ts:649:25
+-	anomalyco/nightmail/api/src/auth/account-login.ts:673:25
+-	anomalyco/nightmail/api/src/campaigns/routes.ts:170:26
+-	anomalyco/nightmail/api/src/docs/dashboard-reference.ts:76:29
+-	anomalyco/nightmail/api/src/domains/routes.ts:298:46
+-	anomalyco/nightmail/api/src/mailbox/inbound/threads.ts:543:117
+-	anomalyco/nightmail/api/src/mailbox/inbound/threads.ts:560:25
+-	anomalyco/nightmail/api/src/sending/templates.ts:136:26
+-	anomalyco/nightmail/api/src/server.ts:106:96
+-	anomalyco/nightmail/api/src/worker.ts:556:129
+-	anomalyco/nightmail/api/src/worker.ts:603:93
+-	anomalyco/nightmail/app/painted-boot.js:51:49
+-	anomalyco/nightmail/app/public/signed-in/signed-in.js:28:24
+-	anomalyco/nightmail/app/src/data/context.tsx:489:109
+-	anomalyco/nightmail/app/src/data/context.tsx:620:207
+-	anomalyco/nightmail/app/src/features/settings/billing.tsx:228:34
+false	anomalyco/nightmail/app/src/features/settings/billing.tsx:470:56	checkout URL from the product's own API must leave the site
+false	anomalyco/opencode/packages/ai/test/media.test.ts:295:34	test server's redirect
+false	anomalyco/opencode/packages/core/test/effect-app-node-platform.test.ts:135:36	test server's redirect
+-	anomalyco/opencode/packages/core/test/fixture/oidc.ts:44:34
+false	anomalyco/opencode/packages/core/test/plugin/provider-litellm.test.ts:100:36	test sign-in server's redirect
+-	anomalyco/opencode/packages/core/test/plugin/provider-opencode.test.ts:1844:40
+-	anomalyco/opencode/packages/core/test/plugin/provider-opencode.test.ts:1908:77
+-	anomalyco/opencode/packages/core/test/plugin/provider-opencode.test.ts:1954:38
+-	anomalyco/opencode/packages/core/test/plugin/provider-opencode.test.ts:2003:40
+-	anomalyco/opencode/packages/core/test/plugin/provider-opencode.test.ts:2266:40
+-	anomalyco/opencode/packages/core/test/tool-execute.test.ts:884:68
+false	anomalyco/opencode/packages/core/test/tool-webfetch.test.ts:546:91	test server's redirect
+false	anomalyco/opencode/packages/core/test/tool-webfetch.test.ts:578:91	test server's redirect
+-	anomalyco/opencode/packages/core/test/tool-webfetch.test.ts:586:98
+-	anomalyco/opencode/packages/data/app/src/component/model-compare-detail.tsx:222:28
+false	anomalyco/opencode/packages/data/app/src/component/model-compare-detail.tsx:453:28	internal path built from catalog slugs
+-	anomalyco/opencode/packages/data/app/src/middleware.ts:54:21
+false	anomalyco/opencode/packages/data/app/src/routes/breadcrumb-select.tsx:46:32	links are built from the base path and catalog IDs
+-	anomalyco/opencode/packages/data/app/src/routes/compare-selector.tsx:40:32
+-	anomalyco/opencode/packages/data/app/src/routes/compare/index.tsx:210:28
+-	anomalyco/opencode/packages/data/app/src/routes/stats-shell.tsx:298:56
+-	anomalyco/opencode/packages/desktop/apps/web/boot.js:1530:24
+-	anomalyco/opencode/packages/desktop/apps/web/boot.js:67:22
+-	anomalyco/opencode/packages/desktop/apps/web/boot.js:69:22
+-	anomalyco/opencode/packages/desktop/apps/web/sw.js:563:38
+-	anomalyco/opencode/packages/desktop/apps/web/sw.js:567:36
+false	anomalyco/opencode/packages/desktop/apps/web/sw.js:571:34	target is the service worker's own scope URL plus a query
+-	anomalyco/opencode/packages/desktop/scripts/web-serve.ts:108:61
+-	anomalyco/opencode/packages/server/src/handlers/artifact.ts:207:36
+-	anomalyco/opencode/packages/tui/test/cli/tui/command-palette.test.tsx:119:16
+-	anomalyco/opencode/packages/tui/test/cli/tui/command-palette.test.tsx:200:16
+-	anomalyco/opencode/packages/tui/test/cli/tui/data.test.tsx:85:54
+false	anomalyco/opencode/packages/tui/test/cli/tui/dialog-open.test.tsx:972:16	local variable named location in a terminal test, not the browser's
+false	anomalyco/opencode/packages/tui/test/cli/tui/dialog-session-list.test.tsx:166:16	local variable named location in a terminal test, not the browser's
+-	anomalyco/opencode/packages/tui/test/cli/tui/prompt-move.test.tsx:376:16
+false	anomalyco/opencode/packages/tui/test/fixture/local.tsx:58:16	local variable named location in a test fixture, not the browser's
+-	anomalyco/opencode/services/site/src/client/entry.ts:112:21
+-	anomalyco/opencode/services/site/src/client/entry.ts:124:31
+-	anomalyco/opencode/services/site/src/client/overlays/search.tsx:36:47
+-	anomalyco/opencode/services/site/src/component/language-picker.tsx:106:50
+-	anomalyco/opencode/services/site/src/component/language-sheet.tsx:64:50
+false	anomalyco/opencode/services/site/src/component/site/arcade/chrome.tsx:204:48	search palette only passes a same-origin pathname
+-	anomalyco/opencode/services/site/src/component/site/arcade/chrome.tsx:96:60
+false	anomalyco/opencode/services/site/src/component/site/arcade/settings.tsx:34:35	page's own pathname with a fixed suffix swapped
+-	anomalyco/opencode/services/site/src/component/site/site.tsx:1585:83
+-	anomalyco/opencode/services/site/src/component/site/site.tsx:666:30
+false	anomalyco/opencode/services/site/src/docs/client.ts:165:31	option values are links the page itself rendered
+-	anomalyco/opencode/services/site/src/docs/client.ts:407:26
+-	anomalyco/opencode/services/site/src/docs/middleware.ts:30:77
+false	anomalyco/opencode/services/site/src/docs/middleware.ts:35:78	docs helper returns paths under fixed bases or one fixed host
+-	anomalyco/opencode/services/site/src/lib/legacy.ts:97:26
+-	anomalyco/opencode/services/site/src/middleware.ts:101:32
+-	anomalyco/opencode/services/site/src/middleware.ts:54:71
+false	anomalyco/opencode/services/site/src/middleware.ts:82:32	helper returns only fixed product paths
+-	anomalyco/opencode/services/update/src/index.ts:189:67
+-	anomalyco/opencode/services/update/src/index.ts:304:28
+-	anomalyco/opencode/services/update/src/index.ts:507:28
+-	documenso/documenso/apps/remix/app/components/general/billing-plans.tsx:187:30
+-	documenso/documenso/apps/remix/app/components/general/billing-plans.tsx:335:30
+real	documenso/documenso/apps/remix/app/components/general/direct-template/direct-template-page.tsx:121:32	copied from API v1 documents, which store any string, script URLs included
+-	documenso/documenso/apps/remix/app/components/general/document-signing/document-signing-page-view-v1.tsx:129:30
+false	documenso/documenso/apps/remix/app/components/general/envelope-signing/envelope-signing-complete-dialog.tsx:210:34	server builds it from the configured web app URL
+real	documenso/documenso/apps/remix/app/components/general/envelope-signing/envelope-signing-complete-dialog.tsx:315:32	API v1 stores any string here, so a script URL can reach this
+-	documenso/documenso/apps/remix/app/components/general/envelope-signing/envelope-signing-complete-dialog.tsx:98:30
+-	documenso/documenso/apps/remix/app/routes/embed+/auth+/popup.tsx:264:38
+false	documenso/documenso/apps/remix/server/middleware.ts:35:23	helper returns fixed paths or a fixed prefix plus one segment
+-	documenso/documenso/packages/api/hono.ts:18:38
+-	documenso/documenso/packages/app-tests/e2e/document-auth/access-auth-external-2fa.spec.ts:362:60
+false	documenso/documenso/packages/auth/client/index.ts:364:32	provider URL is built by the product's own server
+-	documenso/documenso/packages/auth/client/index.ts:384:32
+-	documenso/documenso/packages/auth/client/index.ts:403:32
+-	documenso/documenso/packages/auth/client/index.ts:422:34
+-	documenso/documenso/packages/auth/client/index.ts:60:28
+false	documenso/documenso/packages/auth/client/index.ts:73:30	only caller passes the literal sign-in path
+-	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-callback-url.ts:111:23
+real	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-callback-url.ts:160:23	return path check lets encoded dot segments through that become another host
+-	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-callback-url.ts:221:21
+-	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-callback-url.ts:39:23
+-	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-callback-url.ts:46:21
+-	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-callback-url.ts:68:23
+false	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-callback-url.ts:86:25	helper returns a fixed path with a fixed status
+false	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-organisation-callback-url.ts:130:21	configured web app URL plus an organisation path
+-	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-organisation-callback-url.ts:67:23
+-	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-organisation-callback-url.ts:79:25
+-	documenso/documenso/packages/auth/server/lib/utils/handle-oauth-organisation-callback-url.ts:90:25
+-	documenso/documenso/packages/auth/server/lib/utils/redirect.ts:28:28
+-	documenso/documenso/packages/auth/server/lib/utils/redirect.ts:30:28
+-	documenso/documenso/packages/auth/server/routes/embed.ts:195:25
+-	documenso/documenso/packages/auth/server/routes/embed.ts:203:25
+-	documenso/documenso/packages/auth/server/routes/embed.ts:206:23
+-	documenso/documenso/packages/ee/server-only/signing/csc/hono/oauth-authorize.ts:101:25
+-	documenso/documenso/packages/ee/server-only/signing/csc/hono/oauth-authorize.ts:158:23
+-	documenso/documenso/packages/ee/server-only/signing/csc/hono/oauth-authorize.ts:222:21
+-	documenso/documenso/packages/ee/server-only/signing/csc/hono/oauth-authorize.ts:79:27
+-	documenso/documenso/packages/ee/server-only/signing/csc/hono/oauth-callback.ts:120:27
+-	documenso/documenso/packages/ee/server-only/signing/csc/hono/oauth-callback.ts:145:25
+-	documenso/documenso/packages/ee/server-only/signing/csc/hono/oauth-callback.ts:198:23
+-	documenso/documenso/packages/ee/server-only/signing/csc/hono/oauth-callback.ts:317:25
+-	documenso/documenso/packages/ee/server-only/signing/csc/hono/oauth-callback.ts:359:27
+-	documenso/documenso/packages/ee/server-only/signing/csc/hono/oauth-callback.ts:451:21
+-	midday-ai/midday/apps/api/src/rest/routers/apps/fortnox/oauth-callback.ts:101:9
+-	midday-ai/midday/apps/api/src/rest/routers/apps/fortnox/oauth-callback.ts:148:9
+-	midday-ai/midday/apps/api/src/rest/routers/apps/fortnox/oauth-callback.ts:158:9
+false	midday-ai/midday/apps/api/src/rest/routers/apps/fortnox/oauth-callback.ts:72:21	OpenAPI description of the header, not a redirect
+-	midday-ai/midday/apps/api/src/rest/routers/apps/gmail/oauth-callback.ts:104:9
+-	midday-ai/midday/apps/api/src/rest/routers/apps/gmail/oauth-callback.ts:133:11
+false	midday-ai/midday/apps/api/src/rest/routers/apps/gmail/oauth-callback.ts:152:9	configured origin; path is sanitized in the builder
+false	midday-ai/midday/apps/api/src/rest/routers/apps/gmail/oauth-callback.ts:168:9	configured origin; path is sanitized in the builder
+-	midday-ai/midday/apps/api/src/rest/routers/apps/gmail/oauth-callback.ts:60:21
+false	midday-ai/midday/apps/api/src/rest/routers/apps/outlook/oauth-callback.ts:104:9	configured origin; path is sanitized in the builder
+-	midday-ai/midday/apps/api/src/rest/routers/apps/outlook/oauth-callback.ts:133:11
+false	midday-ai/midday/apps/api/src/rest/routers/apps/outlook/oauth-callback.ts:152:9	configured origin; path is sanitized in the builder
+false	midday-ai/midday/apps/api/src/rest/routers/apps/outlook/oauth-callback.ts:168:9	configured origin; path is sanitized in the builder
+-	midday-ai/midday/apps/api/src/rest/routers/apps/outlook/oauth-callback.ts:60:21
+false	midday-ai/midday/apps/api/src/rest/routers/apps/quickbooks/oauth-callback.ts:112:9	configured dashboard origin plus a fixed path
+-	midday-ai/midday/apps/api/src/rest/routers/apps/quickbooks/oauth-callback.ts:171:9
+false	midday-ai/midday/apps/api/src/rest/routers/apps/quickbooks/oauth-callback.ts:181:9	configured dashboard origin plus a fixed path
+false	midday-ai/midday/apps/api/src/rest/routers/apps/quickbooks/oauth-callback.ts:83:21	OpenAPI description of the header, not a redirect
+-	midday-ai/midday/apps/api/src/rest/routers/apps/slack/oauth-callback.ts:263:25
+-	midday-ai/midday/apps/api/src/rest/routers/apps/slack/oauth-callback.ts:86:21
+-	midday-ai/midday/apps/api/src/rest/routers/apps/xero/oauth-callback.ts:101:9
+-	midday-ai/midday/apps/api/src/rest/routers/apps/xero/oauth-callback.ts:154:9
+-	midday-ai/midday/apps/api/src/rest/routers/apps/xero/oauth-callback.ts:164:9
+false	midday-ai/midday/apps/api/src/rest/routers/apps/xero/oauth-callback.ts:72:21	OpenAPI description of the header, not a redirect
+-	midday-ai/midday/apps/api/src/rest/routers/invoice-payments.ts:171:21
+-	midday-ai/midday/apps/api/src/rest/routers/invoice-payments.ts:195:9
+-	midday-ai/midday/apps/api/src/rest/routers/invoice-payments.ts:249:25
+-	midday-ai/midday/apps/api/src/rest/routers/invoice-payments.ts:257:9
+-	midday-ai/midday/apps/dashboard/src/actions/verify-otp-action.ts:41:16
+-	midday-ai/midday/apps/dashboard/src/actions/verify-otp-action.ts:59:14
+-	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/s/[shortId]/page.tsx:39:16
+false	midday-ai/midday/apps/dashboard/src/app/api/auth/callback/route.ts:25:34	configured origin with the fixed verify path
+-	midday-ai/midday/apps/dashboard/src/app/api/auth/callback/route.ts:45:38
+-	midday-ai/midday/apps/dashboard/src/app/api/auth/callback/route.ts:67:38
+-	midday-ai/midday/apps/dashboard/src/app/api/auth/callback/route.ts:86:38
+-	midday-ai/midday/apps/dashboard/src/app/api/auth/callback/route.ts:96:34
+false	midday-ai/midday/apps/dashboard/src/app/api/auth/callback/route.ts:99:32	redirects to the configured origin only
+-	midday-ai/midday/apps/dashboard/src/app/api/enablebanking/session/route.ts:18:34
+false	midday-ai/midday/apps/dashboard/src/app/api/enablebanking/session/route.ts:36:34	path already went through the redirect sanitizer and joins the configured origin
+-	midday-ai/midday/apps/dashboard/src/app/api/enablebanking/session/route.ts:48:34
+-	midday-ai/midday/apps/dashboard/src/app/api/enablebanking/session/route.ts:60:7
+-	midday-ai/midday/apps/dashboard/src/app/api/enablebanking/session/route.ts:83:9
+-	midday-ai/midday/apps/dashboard/src/app/api/enablebanking/session/route.ts:90:9
+false	midday-ai/midday/apps/dashboard/src/app/api/enablebanking/session/route.ts:95:32	fixed root path on the configured origin
+-	midday-ai/midday/apps/dashboard/src/app/api/gocardless/reconnect/route.ts:14:34
+-	midday-ai/midday/apps/dashboard/src/app/api/gocardless/reconnect/route.ts:37:7
+false	midday-ai/midday/apps/dashboard/src/app/api/gocardless/reconnect/route.ts:42:5	configured origin and fixed path; the ID only sits in the query
+-	midday-ai/midday/apps/dashboard/src/components/checkout-success-desktop.tsx:20:31
+-	midday-ai/midday/apps/dashboard/src/components/desktop-sign-in-verify-code.tsx:20:31
+-	midday-ai/midday/apps/dashboard/src/components/enablebanking-connect.tsx:45:30
+-	midday-ai/midday/apps/dashboard/src/components/gocardless-connect.tsx:57:30
+-	midday-ai/midday/apps/dashboard/src/components/manage-subscription.tsx:26:32
+-	midday-ai/midday/apps/dashboard/src/components/modals/connectors-modal.tsx:471:34
+real	midday-ai/midday/apps/dashboard/src/components/oauth/oauth-consent-screen.tsx:77:32	client registration accepts any scheme, so a script URL can run here
+-	midday-ai/midday/apps/dashboard/src/components/reconnect-provider.tsx:169:34
+-	midday-ai/midday/apps/dashboard/src/components/reconnect-provider.tsx:191:34
+-	midday-ai/midday/apps/dashboard/src/components/unified-app.tsx:370:34
+-	midday-ai/midday/apps/dashboard/src/hooks/use-app-oauth.ts:128:32
+-	midday-ai/midday/apps/dashboard/src/proxy.ts:50:34
+-	midday-ai/midday/apps/dashboard/src/proxy.ts:58:38
+-	midday-ai/midday/apps/dashboard/src/proxy.ts:76:36
+false	midday-ai/midday/packages/app-store/src/slack/initialize.ts:35:28	install URL comes from the product's own API
+false	openauthjs/openauth/examples/client/astro/src/middleware.ts:30:28	authorize URL is built from the configured issuer
+-	openauthjs/openauth/examples/client/cloudflare-api/api.ts:29:44
+-	openauthjs/openauth/examples/client/cloudflare-api/api.ts:41:11
+-	openauthjs/openauth/examples/client/cloudflare-api/api.ts:56:36
+-	openauthjs/openauth/examples/client/lambda-api/api.ts:15:23
+false	openauthjs/openauth/examples/client/nextjs/app/actions.ts:52:12	authorize URL is built from the configured issuer
+-	openauthjs/openauth/examples/client/nextjs/app/api/callback/route.ts:10:32
+-	openauthjs/openauth/examples/client/react/src/AuthContext.tsx:94:21
+-	openauthjs/openauth/examples/issuer/custom-frontend/auth/issuer.ts:29:23
+-	openauthjs/openauth/examples/quickstart/sst/app/actions.ts:53:12
+false	openauthjs/openauth/examples/quickstart/sst/app/api/callback/route.ts:14:32	request's own origin and the root path
+-	openauthjs/openauth/examples/quickstart/standalone/app/actions.ts:53:12
+-	openauthjs/openauth/examples/quickstart/standalone/app/api/callback/route.ts:14:32
+real	openauthjs/openauth/packages/openauth/src/issuer.ts:1065:37	provider comes unchecked from the query; a leading slash makes another host
+false	openauthjs/openauth/packages/openauth/src/issuer.ts:1067:51	provider name is a key of the issuer's own config
+-	openauthjs/openauth/packages/openauth/src/issuer.ts:1152:23
+-	openauthjs/openauth/packages/openauth/src/issuer.ts:544:35
+-	openauthjs/openauth/packages/openauth/src/issuer.ts:569:35
+-	openauthjs/openauth/packages/openauth/src/provider/arctic.ts:47:27
+-	openauthjs/openauth/packages/openauth/src/provider/arctic.ts:53:42
+-	openauthjs/openauth/packages/openauth/src/provider/oauth2.ts:157:25
+false	openauthjs/openauth/packages/openauth/src/provider/oauth2.ts:245:27	configured provider endpoint; input only sets query values
+-	openauthjs/openauth/packages/openauth/src/provider/oauth2.ts:264:29
+-	openauthjs/openauth/packages/openauth/src/provider/oauth2.ts:290:29
+-	openauthjs/openauth/packages/openauth/src/provider/oidc.ts:150:27
+-	openauthjs/openauth/packages/openauth/src/provider/oidc.ts:155:42
+-	openauthjs/openauth/packages/openauth/src/provider/password.ts:484:44
+-	openauthjs/openauth/packages/openauth/src/provider/password.ts:531:29

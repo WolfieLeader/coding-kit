@@ -1,0 +1,3 @@
+false	kenn-io/msgvault/internal/carddav/dav_remote.go:326:20	address book URL; credentials in it are refused and sent as headers
+false	kenn-io/msgvault/internal/carddav/dav_remote.go:332:17	address book URL; credentials in it are refused and sent as headers
+false	kenn-io/msgvault/internal/rederive/account_attribution.go:34:115	summary struct holds only counters, a duration and two flags

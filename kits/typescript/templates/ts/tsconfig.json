@@ -38,6 +38,7 @@
     "../../../repo/verify/**/*.ts",
     "../formal/**/*.ts",
     "../../../../.github/scripts/*.ts",
+    "../../../../corpus/*.ts",
     "../../../*/scripts/*.ts"
   ]
 }

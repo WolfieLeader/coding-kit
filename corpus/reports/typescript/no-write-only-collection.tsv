@@ -1,0 +1,5 @@
+real	anomalyco/browse/cli/test/cdp-runtime.test.ts:84:9	CDP events are collected but never returned or asserted
+real	anomalyco/nightmail/api/api.acceptance.test.ts:9903:13	bucket stand-in stores mail objects that no line reads
+real	anomalyco/opencode/packages/core/src/session/execution/restart.ts:1225:19	jobs are added and deleted, but nothing asks whether one is live
+real	anomalyco/opencode/packages/tui/src/component/prompt/autocomplete.tsx:630:11	command names are added and never checked for duplicates
+real	documenso/documenso/packages/prisma/seed/organisations.ts:20:9	invites are pushed, but each member is added directly

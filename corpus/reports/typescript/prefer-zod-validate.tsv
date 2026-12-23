@@ -1,0 +1,397 @@
+-	anomalyco/nightmail/api/src/config.ts:184:37
+-	anomalyco/nightmail/api/src/config.ts:188:40
+-	anomalyco/nightmail/api/src/config.ts:210:53
+-	anomalyco/nightmail/api/src/config.ts:252:15
+-	anomalyco/nightmail/api/src/config.ts:256:30
+-	anomalyco/nightmail/api/src/config.ts:281:40
+-	anomalyco/nightmail/api/src/config.ts:309:20
+-	anomalyco/nightmail/api/src/config.ts:43:22
+-	anomalyco/nightmail/api/src/protocol/submit.ts:105:28
+-	documenso/documenso/apps/remix/app/components/dialogs/email-transport-send-test-dialog.tsx:22:7
+false	documenso/documenso/apps/remix/app/components/dialogs/envelope-distribute-dialog.tsx:58:25	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/apps/remix/app/components/dialogs/folder-update-dialog.tsx:35:15
+-	documenso/documenso/apps/remix/app/components/dialogs/organisation-member-invite-dialog.tsx:84:23
+-	documenso/documenso/apps/remix/app/components/dialogs/organisation-member-update-dialog.tsx:38:9
+-	documenso/documenso/apps/remix/app/components/dialogs/team-group-create-dialog.tsx:47:17
+-	documenso/documenso/apps/remix/app/components/dialogs/team-group-update-dialog.tsx:39:9
+-	documenso/documenso/apps/remix/app/components/dialogs/team-member-create-dialog.tsx:56:17
+-	documenso/documenso/apps/remix/app/components/dialogs/team-member-update-dialog.tsx:38:9
+-	documenso/documenso/apps/remix/app/components/dialogs/webhook-test-dialog.tsx:30:10
+-	documenso/documenso/apps/remix/app/components/embed/authoring/configure-document-view.types.ts:29:25
+-	documenso/documenso/apps/remix/app/components/embed/authoring/configure-fields-view.types.ts:10:13
+-	documenso/documenso/apps/remix/app/components/forms/branding-preferences-form.tsx:56:16
+-	documenso/documenso/apps/remix/app/components/forms/document-preferences-form.tsx:102:29
+-	documenso/documenso/apps/remix/app/components/forms/document-preferences-form.tsx:98:25
+-	documenso/documenso/apps/remix/app/components/forms/email-transport-form.tsx:21:16
+false	documenso/documenso/apps/remix/app/components/general/document/document-attachments-popover.tsx:28:8	zod 3.25.76 is installed, which has no top-level z.url()
+-	documenso/documenso/apps/remix/app/components/general/document/embedded-editor-attachment-popover.tsx:26:8
+-	documenso/documenso/apps/remix/app/components/general/envelope-editor/envelope-editor-settings-dialog.tsx:104:25
+-	documenso/documenso/apps/remix/app/components/general/envelope-editor/envelope-editor-settings-dialog.tsx:118:29
+-	documenso/documenso/apps/remix/app/components/general/envelope-editor/envelope-editor-settings-dialog.tsx:90:17
+-	documenso/documenso/apps/remix/app/components/general/envelope-editor/envelope-editor-settings-dialog.tsx:92:15
+-	documenso/documenso/apps/remix/app/components/general/template/template-page-view-documents-table.tsx:40:11
+-	documenso/documenso/apps/remix/app/components/general/template/template-page-view-documents-table.tsx:44:11
+-	documenso/documenso/apps/remix/app/components/tables/admin-document-recipient-item-table.tsx:35:9
+-	documenso/documenso/apps/remix/app/components/tables/webhook-calls-table.tsx:27:11
+-	documenso/documenso/apps/remix/app/components/tables/webhook-calls-table.tsx:30:13
+false	documenso/documenso/apps/remix/app/routes/_authenticated+/o.$orgUrl.settings.groups.$id.tsx:120:21	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/api/v1/schema.ts:153:13
+-	documenso/documenso/packages/api/v1/schema.ts:173:21
+-	documenso/documenso/packages/api/v1/schema.ts:179:27
+-	documenso/documenso/packages/api/v1/schema.ts:207:15
+-	documenso/documenso/packages/api/v1/schema.ts:226:13
+-	documenso/documenso/packages/api/v1/schema.ts:243:13
+-	documenso/documenso/packages/api/v1/schema.ts:254:21
+-	documenso/documenso/packages/api/v1/schema.ts:279:15
+-	documenso/documenso/packages/api/v1/schema.ts:297:13
+-	documenso/documenso/packages/api/v1/schema.ts:342:21
+false	documenso/documenso/packages/api/v1/schema.ts:345:27	zod 3.25.76 is installed, where z.enum takes no enum object
+false	documenso/documenso/packages/api/v1/schema.ts:382:13	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/api/v1/schema.ts:397:9
+-	documenso/documenso/packages/api/v1/schema.ts:433:9
+-	documenso/documenso/packages/api/v1/schema.ts:439:15
+-	documenso/documenso/packages/api/v1/schema.ts:440:18
+-	documenso/documenso/packages/api/v1/schema.ts:441:15
+-	documenso/documenso/packages/api/v1/schema.ts:453:9
+-	documenso/documenso/packages/api/v1/schema.ts:478:9
+false	documenso/documenso/packages/api/v1/schema.ts:498:9	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/api/v1/schema.ts:549:17
+-	documenso/documenso/packages/api/v1/schema.ts:555:9
+-	documenso/documenso/packages/api/v1/schema.ts:576:9
+-	documenso/documenso/packages/api/v1/schema.ts:577:15
+-	documenso/documenso/packages/api/v1/schema.ts:578:18
+-	documenso/documenso/packages/api/v1/schema.ts:579:15
+-	documenso/documenso/packages/api/v1/schema.ts:588:9
+-	documenso/documenso/packages/api/v1/schema.ts:609:11
+-	documenso/documenso/packages/auth/server/lib/handoff/hash-auth-handoff-nonce.ts:5:40
+-	documenso/documenso/packages/auth/server/lib/session/session-cookies.ts:34:10
+false	documenso/documenso/packages/lib/client-only/hooks/use-editor-fields.ts:31:9	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/lib/client-only/hooks/use-editor-recipients.ts:20:9
+-	documenso/documenso/packages/lib/client-only/hooks/use-editor-recipients.ts:36:19
+-	documenso/documenso/packages/lib/client-only/hooks/use-embed-popup-auth.ts:444:13
+-	documenso/documenso/packages/lib/client-only/hooks/use-embed-popup-auth.ts:450:13
+-	documenso/documenso/packages/lib/client-only/hooks/use-embed-popup-auth.ts:456:13
+-	documenso/documenso/packages/lib/constants/embed-auth.ts:104:10
+-	documenso/documenso/packages/lib/jobs/definitions/internal/execute-webhook.ts:10:10
+-	documenso/documenso/packages/lib/server-only/ai/envelope/detect-recipients/schema.ts:7:9
+-	documenso/documenso/packages/lib/server-only/team/get-teams.ts:18:20
+-	documenso/documenso/packages/lib/server-only/webhooks/assert-webhook-url.ts:105:34
+-	documenso/documenso/packages/lib/server-only/webhooks/assert-webhook-url.ts:8:19
+-	documenso/documenso/packages/lib/server-only/webhooks/is-private-url.ts:3:19
+-	documenso/documenso/packages/lib/server-only/webhooks/trigger/schema.ts:5:10
+-	documenso/documenso/packages/lib/types/admin-rules.ts:22:37
+-	documenso/documenso/packages/lib/types/data-content-meta.ts:7:39
+-	documenso/documenso/packages/lib/types/default-recipients.ts:9:9
+-	documenso/documenso/packages/lib/types/document-audit-logs.ts:434:20
+-	documenso/documenso/packages/lib/types/document-audit-logs.ts:447:12
+-	documenso/documenso/packages/lib/types/document-meta.ts:126:17
+-	documenso/documenso/packages/lib/types/document-meta.ts:93:54
+false	documenso/documenso/packages/lib/types/document-visibility.ts:4:42	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/lib/types/envelope-content-meta.ts:207:43
+-	documenso/documenso/packages/lib/types/envelope-content-meta.ts:213:48
+false	documenso/documenso/packages/lib/types/envelope-editor.ts:227:9	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/lib/types/envelope-editor.ts:231:14
+-	documenso/documenso/packages/lib/types/envelope-editor.ts:242:14
+-	documenso/documenso/packages/lib/types/organisation-email.ts:17:13
+-	documenso/documenso/packages/lib/types/user-auth-method.ts:15:38
+-	documenso/documenso/packages/lib/types/webhook-payload.ts:37:9
+-	documenso/documenso/packages/lib/types/webhook-payload.ts:38:15
+-	documenso/documenso/packages/lib/types/webhook-payload.ts:39:18
+-	documenso/documenso/packages/lib/types/webhook-payload.ts:40:15
+false	documenso/documenso/packages/lib/types/webhook-payload.ts:53:17	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/lib/types/webhook-payload.ts:59:23
+-	documenso/documenso/packages/lib/types/webhook-payload.ts:73:15
+-	documenso/documenso/packages/lib/types/webhook-payload.ts:75:11
+false	documenso/documenso/packages/lib/types/webhook-payload.ts:82:11	zod 3.25.76 is installed, where z.enum takes no enum object
+false	documenso/documenso/packages/lib/types/webhook-payload.ts:97:10	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/lib/universal/extract-request-metadata.ts:5:19
+-	documenso/documenso/packages/prisma/types/document-legacy-schema.ts:21:11
+-	documenso/documenso/packages/prisma/types/template-legacy-schema.ts:13:35
+-	documenso/documenso/packages/trpc/server/admin-router/create-user.types.ts:5:10
+-	documenso/documenso/packages/trpc/server/admin-router/delete-subscription-claim.types.ts:4:7
+-	documenso/documenso/packages/trpc/server/admin-router/email-transport/create-email-transport.types.ts:8:16
+-	documenso/documenso/packages/trpc/server/admin-router/email-transport/send-test-email-transport.types.ts:5:7
+-	documenso/documenso/packages/trpc/server/admin-router/email-transport/update-email-transport.types.ts:27:18
+-	documenso/documenso/packages/trpc/server/admin-router/update-user.types.ts:10:18
+-	documenso/documenso/packages/trpc/server/document-router/attachment/create-attachment.types.ts:7:11
+-	documenso/documenso/packages/trpc/server/document-router/attachment/update-attachment.types.ts:9:11
+-	documenso/documenso/packages/trpc/server/document-router/create-document-temporary.types.ts:71:15
+-	documenso/documenso/packages/trpc/server/document-router/create-document.types.ts:70:15
+-	documenso/documenso/packages/trpc/server/document-router/find-documents-internal.types.ts:11:11
+-	documenso/documenso/packages/trpc/server/document-router/find-documents.types.ts:22:11
+-	documenso/documenso/packages/trpc/server/document-router/find-documents.types.ts:23:11
+-	documenso/documenso/packages/trpc/server/document-router/get-inbox-count.types.ts:7:17
+-	documenso/documenso/packages/trpc/server/document-router/schema.ts:15:42
+-	documenso/documenso/packages/trpc/server/embedding-router/create-embedding-document.types.ts:39:13
+false	documenso/documenso/packages/trpc/server/embedding-router/create-embedding-document.types.ts:63:21	zod 3.25.76 is installed, where z.enum takes no enum object
+false	documenso/documenso/packages/trpc/server/embedding-router/create-embedding-template.types.ts:35:13	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/trpc/server/embedding-router/create-embedding-template.types.ts:59:21
+-	documenso/documenso/packages/trpc/server/embedding-router/update-embedding-document.types.ts:38:13
+-	documenso/documenso/packages/trpc/server/embedding-router/update-embedding-document.types.ts:64:21
+-	documenso/documenso/packages/trpc/server/embedding-router/update-embedding-template.types.ts:37:13
+-	documenso/documenso/packages/trpc/server/embedding-router/update-embedding-template.types.ts:63:21
+-	documenso/documenso/packages/trpc/server/enterprise-router/find-organisation-email-domain.types.ts:9:13
+false	documenso/documenso/packages/trpc/server/enterprise-router/update-organisation-authentication-portal.types.ts:13:28	zod 3.25.76 is installed, which has no top-level z.url()
+-	documenso/documenso/packages/trpc/server/envelope-router/attachment/create-attachment.types.ts:20:11
+-	documenso/documenso/packages/trpc/server/envelope-router/attachment/update-attachment.types.ts:21:11
+-	documenso/documenso/packages/trpc/server/envelope-router/bulk-move-envelopes.types.ts:22:17
+-	documenso/documenso/packages/trpc/server/envelope-router/create-envelope.types.ts:42:9
+-	documenso/documenso/packages/trpc/server/envelope-router/create-envelope.types.ts:86:15
+-	documenso/documenso/packages/trpc/server/envelope-router/envelope-recipients/create-envelope-recipients.types.ts:25:9
+-	documenso/documenso/packages/trpc/server/envelope-router/envelope-recipients/update-envelope-recipients.types.ts:26:9
+-	documenso/documenso/packages/trpc/server/envelope-router/find-envelopes.types.ts:19:9
+-	documenso/documenso/packages/trpc/server/envelope-router/find-envelopes.types.ts:21:11
+-	documenso/documenso/packages/trpc/server/envelope-router/find-envelopes.types.ts:22:11
+-	documenso/documenso/packages/trpc/server/envelope-router/set-envelope-fields.types.ts:17:17
+-	documenso/documenso/packages/trpc/server/envelope-router/set-envelope-fields.types.ts:26:15
+-	documenso/documenso/packages/trpc/server/envelope-router/set-envelope-recipients.types.ts:18:9
+false	documenso/documenso/packages/trpc/server/envelope-router/set-envelope-recipients.types.ts:25:17	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/trpc/server/envelope-router/update-envelope.types.ts:36:21
+-	documenso/documenso/packages/trpc/server/envelope-router/use-envelope.types.ts:124:15
+-	documenso/documenso/packages/trpc/server/field-router/schema.ts:113:13
+-	documenso/documenso/packages/trpc/server/field-router/schema.ts:135:13
+-	documenso/documenso/packages/trpc/server/folder-router/schema.ts:58:17
+-	documenso/documenso/packages/trpc/server/organisation-router/create-organisation-group.types.ts:17:21
+-	documenso/documenso/packages/trpc/server/organisation-router/create-organisation-member-invites.types.ts:21:27
+-	documenso/documenso/packages/trpc/server/organisation-router/find-organisation-groups.types.ts:19:22
+-	documenso/documenso/packages/trpc/server/organisation-router/find-organisation-groups.types.ts:20:10
+-	documenso/documenso/packages/trpc/server/organisation-router/find-organisation-groups.types.ts:52:21
+-	documenso/documenso/packages/trpc/server/organisation-router/find-organisation-member-invites.types.ts:18:11
+-	documenso/documenso/packages/trpc/server/organisation-router/get-organisation-member-invites.types.ts:7:11
+-	documenso/documenso/packages/trpc/server/organisation-router/get-organisation-session.types.ts:18:24
+-	documenso/documenso/packages/trpc/server/organisation-router/get-organisation-session.types.ts:26:28
+-	documenso/documenso/packages/trpc/server/organisation-router/update-organisation-group.types.ts:19:21
+-	documenso/documenso/packages/trpc/server/organisation-router/update-organisation-members.types.ts:18:11
+-	documenso/documenso/packages/trpc/server/organisation-router/update-organisation-settings.types.ts:18:25
+-	documenso/documenso/packages/trpc/server/recipient-router/schema.ts:145:66
+-	documenso/documenso/packages/trpc/server/recipient-router/schema.ts:150:13
+-	documenso/documenso/packages/trpc/server/recipient-router/schema.ts:29:9
+false	documenso/documenso/packages/trpc/server/recipient-router/schema.ts:39:9	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/trpc/server/recipient-router/schema.ts:88:13
+-	documenso/documenso/packages/trpc/server/team-router/create-team-groups.types.ts:18:17
+-	documenso/documenso/packages/trpc/server/team-router/create-team-members.types.ts:10:19
+-	documenso/documenso/packages/trpc/server/team-router/find-team-groups.types.ts:19:22
+false	documenso/documenso/packages/trpc/server/team-router/find-team-groups.types.ts:20:10	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/trpc/server/team-router/find-team-groups.types.ts:32:30
+-	documenso/documenso/packages/trpc/server/team-router/find-team-members.types.ts:17:17
+-	documenso/documenso/packages/trpc/server/team-router/find-team-members.types.ts:18:25
+-	documenso/documenso/packages/trpc/server/team-router/find-teams.types.ts:30:24
+-	documenso/documenso/packages/trpc/server/team-router/get-team-members.types.ts:25:15
+-	documenso/documenso/packages/trpc/server/team-router/get-team-members.types.ts:26:23
+-	documenso/documenso/packages/trpc/server/team-router/get-team.types.ts:29:20
+-	documenso/documenso/packages/trpc/server/team-router/update-team-group.types.ts:18:15
+false	documenso/documenso/packages/trpc/server/team-router/update-team-member.types.ts:18:11	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/trpc/server/team-router/update-team-settings.types.ts:22:25
+-	documenso/documenso/packages/trpc/server/template-router/schema.ts:187:15
+-	documenso/documenso/packages/trpc/server/template-router/schema.ts:248:15
+-	documenso/documenso/packages/trpc/server/template-router/schema.ts:253:9
+-	documenso/documenso/packages/trpc/server/template-router/schema.ts:259:15
+-	documenso/documenso/packages/trpc/server/template-router/schema.ts:292:19
+-	documenso/documenso/packages/trpc/server/template-router/schema.ts:297:13
+false	documenso/documenso/packages/trpc/server/template-router/schema.ts:308:9	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/trpc/server/template-router/schema.ts:69:17
+-	documenso/documenso/packages/trpc/server/webhook-router/find-webhook-calls.types.ts:10:12
+-	documenso/documenso/packages/trpc/server/webhook-router/find-webhook-calls.types.ts:8:11
+-	documenso/documenso/packages/trpc/server/webhook-router/schema.ts:23:12
+-	documenso/documenso/packages/trpc/server/webhook-router/schema.ts:51:10
+-	documenso/documenso/packages/trpc/server/webhook-router/schema.ts:6:34
+-	documenso/documenso/packages/ui/primitives/document-flow/add-fields.types.ts:10:13
+-	documenso/documenso/packages/ui/primitives/document-flow/add-settings.types.ts:15:15
+-	documenso/documenso/packages/ui/primitives/document-flow/add-settings.types.ts:35:29
+-	documenso/documenso/packages/ui/primitives/document-flow/add-signers.types.ts:14:13
+-	documenso/documenso/packages/ui/primitives/document-flow/add-signers.types.ts:19:17
+-	documenso/documenso/packages/ui/primitives/document-flow/add-subject.types.ts:13:25
+-	documenso/documenso/packages/ui/primitives/document-flow/types.ts:24:13
+-	documenso/documenso/packages/ui/primitives/template-flow/add-template-fields.types.ts:10:13
+false	documenso/documenso/packages/ui/primitives/template-flow/add-template-placeholder-recipients.types.ts:14:15	zod 3.25.76 is installed, where z.enum takes no enum object
+-	documenso/documenso/packages/ui/primitives/template-flow/add-template-placeholder-recipients.types.ts:19:19
+-	documenso/documenso/packages/ui/primitives/template-flow/add-template-settings.types.tsx:17:17
+-	documenso/documenso/packages/ui/primitives/template-flow/add-template-settings.types.tsx:18:15
+-	documenso/documenso/packages/ui/primitives/template-flow/add-template-settings.types.tsx:30:25
+-	documenso/documenso/packages/ui/primitives/template-flow/add-template-settings.types.tsx:44:29
+-	midday-ai/midday/apps/api/src/mcp/tools/customers.ts:226:15
+real	midday-ai/midday/apps/api/src/mcp/tools/customers.ts:228:18	zod 4.3.6 is installed, z.email() replaces the deprecated string method
+-	midday-ai/midday/apps/api/src/mcp/tools/documents.ts:188:15
+-	midday-ai/midday/apps/api/src/mcp/tools/documents.ts:286:15
+-	midday-ai/midday/apps/api/src/mcp/tools/documents.ts:334:23
+-	midday-ai/midday/apps/api/src/mcp/tools/documents.ts:335:18
+-	midday-ai/midday/apps/api/src/mcp/tools/documents.ts:379:23
+-	midday-ai/midday/apps/api/src/mcp/tools/documents.ts:380:18
+-	midday-ai/midday/apps/api/src/mcp/tools/documents.ts:99:15
+-	midday-ai/midday/apps/api/src/mcp/tools/inbox.ts:177:15
+-	midday-ai/midday/apps/api/src/mcp/tools/invoice-recurring.ts:131:15
+real	midday-ai/midday/apps/api/src/mcp/tools/invoice-recurring.ts:166:15	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/api/src/mcp/tools/invoice-recurring.ts:214:23
+-	midday-ai/midday/apps/api/src/mcp/tools/invoice-recurring.ts:340:15
+-	midday-ai/midday/apps/api/src/mcp/tools/invoice-recurring.ts:404:15
+real	midday-ai/midday/apps/api/src/mcp/tools/invoice-recurring.ts:468:15	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/api/src/mcp/tools/invoice-recurring.ts:82:23
+-	midday-ai/midday/apps/api/src/mcp/tools/invoice-templates.ts:119:15
+-	midday-ai/midday/apps/api/src/mcp/tools/invoice-templates.ts:68:15
+-	midday-ai/midday/apps/api/src/mcp/tools/invoices.ts:1221:15
+-	midday-ai/midday/apps/api/src/mcp/tools/invoices.ts:1222:23
+-	midday-ai/midday/apps/api/src/mcp/tools/invoices.ts:1557:15
+-	midday-ai/midday/apps/api/src/mcp/tools/invoices.ts:1558:19
+-	midday-ai/midday/apps/api/src/mcp/tools/invoices.ts:1661:22
+real	midday-ai/midday/apps/api/src/mcp/tools/invoices.ts:489:15	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/api/src/mcp/tools/invoices.ts:707:15
+-	midday-ai/midday/apps/api/src/mcp/tools/invoices.ts:787:15
+-	midday-ai/midday/apps/api/src/mcp/tools/invoices.ts:873:23
+-	midday-ai/midday/apps/api/src/mcp/tools/tags.ts:66:15
+-	midday-ai/midday/apps/api/src/mcp/tools/tracker.ts:241:15
+-	midday-ai/midday/apps/api/src/mcp/tools/tracker.ts:377:22
+real	midday-ai/midday/apps/api/src/mcp/tools/tracker.ts:458:23	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/api/src/mcp/tools/tracker.ts:549:15
+-	midday-ai/midday/apps/api/src/mcp/tools/transactions.ts:443:20
+-	midday-ai/midday/apps/api/src/mcp/tools/transactions.ts:487:20
+-	midday-ai/midday/apps/api/src/mcp/tools/transactions.ts:558:28
+-	midday-ai/midday/apps/api/src/mcp/tools/transactions.ts:765:20
+-	midday-ai/midday/apps/api/src/mcp/tools/transactions.ts:967:20
+-	midday-ai/midday/apps/api/src/rest/routers/oauth.ts:276:29
+real	midday-ai/midday/apps/api/src/rest/routers/oauth.ts:286:29	zod 4.3.6 is installed, z.url() replaces the deprecated string method
+-	midday-ai/midday/apps/api/src/rest/routers/oauth.ts:296:29
+real	midday-ai/midday/apps/api/src/schemas/accounting.ts:17:27	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/api/src/schemas/accounting.ts:25:27
+real	midday-ai/midday/apps/api/src/trpc/routers/connectors.ts:60:22	zod 4.3.6 is installed, z.url() replaces the deprecated string method
+-	midday-ai/midday/apps/api/src/trpc/routers/invoice-payments.ts:98:34
+-	midday-ai/midday/apps/api/src/trpc/routers/invoice-template.ts:23:27
+-	midday-ai/midday/apps/api/src/trpc/routers/invoice-template.ts:50:13
+-	midday-ai/midday/apps/api/src/trpc/routers/invoice-template.ts:66:27
+-	midday-ai/midday/apps/api/src/trpc/routers/invoice-template.ts:73:27
+-	midday-ai/midday/apps/api/src/trpc/routers/invoice.ts:129:20
+-	midday-ai/midday/apps/api/src/trpc/routers/user.ts:46:31
+-	midday-ai/midday/apps/website/src/actions/schema.ts:15:10
+-	midday-ai/midday/apps/website/src/actions/schema.ts:4:10
+real	midday-ai/midday/apps/worker/src/schemas/accounting.ts:29:13	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/worker/src/schemas/accounting.ts:37:11
+-	midday-ai/midday/apps/worker/src/schemas/accounting.ts:39:17
+real	midday-ai/midday/apps/worker/src/schemas/accounting.ts:40:18	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/worker/src/schemas/accounting.ts:42:26
+-	midday-ai/midday/apps/worker/src/schemas/accounting.ts:68:11
+real	midday-ai/midday/apps/worker/src/schemas/accounting.ts:69:11	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/worker/src/schemas/accounting.ts:71:27
+-	midday-ai/midday/apps/worker/src/schemas/customers.ts:8:15
+-	midday-ai/midday/apps/worker/src/schemas/customers.ts:9:11
+-	midday-ai/midday/apps/worker/src/schemas/documents.ts:10:11
+-	midday-ai/midday/apps/worker/src/schemas/documents.ts:16:11
+-	midday-ai/midday/apps/worker/src/schemas/documents.ts:25:11
+-	midday-ai/midday/apps/worker/src/schemas/documents.ts:31:15
+-	midday-ai/midday/apps/worker/src/schemas/documents.ts:32:11
+-	midday-ai/midday/apps/worker/src/schemas/inbox.ts:17:11
+-	midday-ai/midday/apps/worker/src/schemas/inbox.ts:18:30
+-	midday-ai/midday/apps/worker/src/schemas/inbox.ts:26:11
+-	midday-ai/midday/apps/worker/src/schemas/inbox.ts:32:16
+real	midday-ai/midday/apps/worker/src/schemas/inbox.ts:33:19	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/worker/src/schemas/inbox.ts:63:19
+-	midday-ai/midday/apps/worker/src/schemas/inbox.ts:71:7
+-	midday-ai/midday/apps/worker/src/schemas/inbox.ts:8:11
+-	midday-ai/midday/apps/worker/src/schemas/inbox.ts:9:21
+real	midday-ai/midday/apps/worker/src/schemas/invoices.ts:21:14	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/worker/src/schemas/invoices.ts:23:11
+-	midday-ai/midday/apps/worker/src/schemas/invoices.ts:29:16
+-	midday-ai/midday/apps/worker/src/schemas/invoices.ts:53:14
+-	midday-ai/midday/apps/worker/src/schemas/invoices.ts:64:14
+-	midday-ai/midday/apps/worker/src/schemas/invoices.ts:76:14
+-	midday-ai/midday/apps/worker/src/schemas/invoices.ts:88:14
+-	midday-ai/midday/apps/worker/src/schemas/notifications.ts:105:14
+-	midday-ai/midday/apps/worker/src/schemas/notifications.ts:114:14
+-	midday-ai/midday/apps/worker/src/schemas/notifications.ts:11:11
+-	midday-ai/midday/apps/worker/src/schemas/notifications.ts:122:14
+-	midday-ai/midday/apps/worker/src/schemas/notifications.ts:131:14
+-	midday-ai/midday/apps/worker/src/schemas/notifications.ts:134:16
+-	midday-ai/midday/apps/worker/src/schemas/notifications.ts:142:14
+-	midday-ai/midday/apps/worker/src/schemas/notifications.ts:145:16
+-	midday-ai/midday/apps/worker/src/schemas/notifications.ts:152:16
+-	midday-ai/midday/apps/worker/src/schemas/notifications.ts:163:14
+-	midday-ai/midday/apps/worker/src/schemas/notifications.ts:72:14
+-	midday-ai/midday/apps/worker/src/schemas/notifications.ts:81:14
+real	midday-ai/midday/apps/worker/src/schemas/notifications.ts:89:14	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/worker/src/schemas/notifications.ts:97:14
+real	midday-ai/midday/apps/worker/src/schemas/teams.ts:14:11	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/worker/src/schemas/teams.ts:21:11
+real	midday-ai/midday/apps/worker/src/schemas/teams.ts:22:10	zod 4.3.6 is installed, z.email() replaces the deprecated string method
+-	midday-ai/midday/apps/worker/src/schemas/teams.ts:31:11
+-	midday-ai/midday/apps/worker/src/schemas/teams.ts:32:10
+-	midday-ai/midday/apps/worker/src/schemas/transactions.ts:104:14
+-	midday-ai/midday/apps/worker/src/schemas/transactions.ts:10:14
+-	midday-ai/midday/apps/worker/src/schemas/transactions.ts:13:27
+real	midday-ai/midday/apps/worker/src/schemas/transactions.ts:31:11	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+real	midday-ai/midday/apps/worker/src/schemas/transactions.ts:32:11	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/worker/src/schemas/transactions.ts:33:14
+-	midday-ai/midday/apps/worker/src/schemas/transactions.ts:41:16
+-	midday-ai/midday/apps/worker/src/schemas/transactions.ts:42:11
+-	midday-ai/midday/apps/worker/src/schemas/transactions.ts:50:18
+real	midday-ai/midday/apps/worker/src/schemas/transactions.ts:53:11	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/apps/worker/src/schemas/transactions.ts:61:27
+-	midday-ai/midday/apps/worker/src/schemas/transactions.ts:62:11
+-	midday-ai/midday/apps/worker/src/schemas/transactions.ts:8:11
+-	midday-ai/midday/apps/worker/src/schemas/transactions.ts:95:11
+-	midday-ai/midday/apps/worker/src/schemas/transactions.ts:9:11
+-	midday-ai/midday/packages/accounting/src/types.ts:19:10
+-	midday-ai/midday/packages/banking/src/env.ts:16:18
+-	midday-ai/midday/packages/jobs/src/schema.ts:103:11
+-	midday-ai/midday/packages/jobs/src/schema.ts:112:11
+-	midday-ai/midday/packages/jobs/src/schema.ts:113:11
+-	midday-ai/midday/packages/jobs/src/schema.ts:114:14
+-	midday-ai/midday/packages/jobs/src/schema.ts:117:27
+-	midday-ai/midday/packages/jobs/src/schema.ts:154:17
+-	midday-ai/midday/packages/jobs/src/schema.ts:161:11
+-	midday-ai/midday/packages/jobs/src/schema.ts:162:17
+-	midday-ai/midday/packages/jobs/src/schema.ts:171:7
+-	midday-ai/midday/packages/jobs/src/schema.ts:177:11
+real	midday-ai/midday/packages/jobs/src/schema.ts:202:11	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/packages/jobs/src/schema.ts:210:14
+real	midday-ai/midday/packages/jobs/src/schema.ts:219:11	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+real	midday-ai/midday/packages/jobs/src/schema.ts:21:14	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/packages/jobs/src/schema.ts:29:14
+-	midday-ai/midday/packages/jobs/src/schema.ts:44:11
+-	midday-ai/midday/packages/jobs/src/schema.ts:45:17
+-	midday-ai/midday/packages/jobs/src/schema.ts:59:11
+-	midday-ai/midday/packages/jobs/src/schema.ts:68:19
+-	midday-ai/midday/packages/jobs/src/schema.ts:74:11
+real	midday-ai/midday/packages/jobs/src/schema.ts:87:11	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/packages/jobs/src/schema.ts:92:14
+-	midday-ai/midday/packages/jobs/src/schema.ts:94:23
+-	midday-ai/midday/packages/jobs/src/tasks/bank/sync/account.ts:18:9
+-	midday-ai/midday/packages/jobs/src/tasks/bank/transactions/upsert.ts:29:13
+-	midday-ai/midday/packages/jobs/src/tasks/bank/transactions/upsert.ts:30:20
+-	midday-ai/midday/packages/jobs/src/tasks/inbox/batch-process-matching.ts:10:13
+-	midday-ai/midday/packages/jobs/src/tasks/inbox/batch-process-matching.ts:11:23
+real	midday-ai/midday/packages/jobs/src/tasks/inbox/match-transactions-bidirectional.ts:20:13	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/packages/jobs/src/tasks/inbox/match-transactions-bidirectional.ts:21:32
+-	midday-ai/midday/packages/jobs/src/tasks/invoice/notifications/send-notifications.ts:11:16
+real	midday-ai/midday/packages/jobs/src/tasks/invoice/operations/check-status.ts:11:16	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/packages/jobs/src/tasks/transactions/enrich-transaction.ts:29:29
+-	midday-ai/midday/packages/jobs/src/tasks/transactions/enrich-transaction.ts:30:13
+-	midday-ai/midday/packages/notifications/src/base.ts:92:7
+real	midday-ai/midday/packages/notifications/src/base.ts:94:10	zod 4.3.6 is installed, z.email() replaces the deprecated string method
+-	midday-ai/midday/packages/notifications/src/base.ts:97:12
+real	midday-ai/midday/packages/notifications/src/schemas.ts:127:12	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/packages/notifications/src/schemas.ts:128:18
+-	midday-ai/midday/packages/notifications/src/schemas.ts:142:12
+-	midday-ai/midday/packages/notifications/src/schemas.ts:143:18
+-	midday-ai/midday/packages/notifications/src/schemas.ts:157:12
+-	midday-ai/midday/packages/notifications/src/schemas.ts:158:18
+real	midday-ai/midday/packages/notifications/src/schemas.ts:171:14	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method
+-	midday-ai/midday/packages/notifications/src/schemas.ts:180:14
+-	midday-ai/midday/packages/notifications/src/schemas.ts:188:14
+-	midday-ai/midday/packages/notifications/src/schemas.ts:196:14
+-	midday-ai/midday/packages/notifications/src/schemas.ts:200:18
+-	midday-ai/midday/packages/notifications/src/schemas.ts:221:14
+-	midday-ai/midday/packages/notifications/src/schemas.ts:225:18
+-	midday-ai/midday/packages/notifications/src/schemas.ts:234:14
+-	midday-ai/midday/packages/notifications/src/schemas.ts:241:14
+-	midday-ai/midday/packages/notifications/src/schemas.ts:250:14
+-	midday-ai/midday/packages/notifications/src/schemas.ts:258:14
+-	midday-ai/midday/packages/notifications/src/schemas.ts:261:16
+-	midday-ai/midday/packages/notifications/src/schemas.ts:267:16
+-	midday-ai/midday/packages/notifications/src/schemas.ts:268:14
+-	midday-ai/midday/packages/notifications/src/schemas.ts:279:16
+-	midday-ai/midday/packages/notifications/src/schemas.ts:287:16
+-	midday-ai/midday/packages/notifications/src/schemas.ts:42:12
+-	midday-ai/midday/packages/notifications/src/schemas.ts:49:7
+-	midday-ai/midday/packages/notifications/src/schemas.ts:4:11
+-	midday-ai/midday/packages/notifications/src/schemas.ts:51:10
+-	midday-ai/midday/packages/notifications/src/schemas.ts:54:12
+-	midday-ai/midday/packages/notifications/src/schemas.ts:5:11
+real	midday-ai/midday/packages/notifications/src/schemas.ts:84:14	zod 4.3.6 is installed, z.email() replaces the deprecated string method

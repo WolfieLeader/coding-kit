@@ -1,0 +1,33 @@
+false	binwiederhier/ntfy/cluster/cluster_test.go:208:14	Opt-in soak test that paces real traffic through Postgres
+false	e2b-dev/infra/packages/api/internal/orchestrator/placement/placement_benchmark_test.go:354:13	Benchmark simulating load; the fake clock does not accept a benchmark
+false	e2b-dev/infra/packages/api/internal/orchestrator/placement/placement_benchmark_test.go:386:13	Benchmark simulating load; the fake clock does not accept a benchmark
+false	e2b-dev/infra/packages/api/internal/orchestrator/placement/placement_benchmark_test.go:704:15	Benchmark simulating load; the fake clock does not accept a benchmark
+false	e2b-dev/infra/packages/api/internal/orchestrator/placement/placement_benchmark_test.go:723:15	Benchmark simulating load; the fake clock does not accept a benchmark
+false	kenn-io/agentsview/cmd/agentsview/export_sessions_test.go:994:13	Waits for a real child process
+false	kenn-io/agentsview/internal/rawderive/subprocess_test.go:51:5	Child process is meant to hang until the parent kills it
+false	kenn-io/agentsview/internal/rawderive/subprocess_test.go:54:5	Child process is meant to hang until the parent kills it
+false	kenn-io/agentsview/internal/rawderive/subprocess_test.go:67:5	Child process is meant to hang until the parent kills it
+false	kenn-io/agentsview/internal/rawderive/subprocess_test.go:70:5	Child process is meant to hang until the parent kills it
+false	kenn-io/agentsview/internal/rawderive/subprocess_test.go:79:6	Child process is meant to hang until the parent kills it
+real	kenn-io/agentsview/internal/server/server_test.go:1466:12	The recorder already signals each write, so polling every tick is unneeded
+real	kenn-io/agentsview/internal/server/server_test.go:1505:12	In-process emit loop hides a missing ready signal in the subscriber
+false	kenn-io/agentsview/internal/server/server_test.go:349:12	Waits for a real server address to answer
+false	kenn-io/agentsview/internal/sync/watcher_test.go:921:18	Paces writes to real files watched by the operating system
+false	kenn-io/msgvault/cmd/msgvault/cmd/serve_config_test.go:65:14	Waits for a real server port to open
+false	kenn-io/msgvault/internal/api/handlers_test.go:4039:10	Polls connection counts of a real database pool
+false	kenn-io/msgvault/internal/recordingref/worker_test.go:47:10	The feed watermark uses the database's own clock
+false	kenn-io/msgvault/internal/recordingref/worker_test.go:72:10	The feed watermark uses the database's own clock
+false	kenn-io/msgvault/internal/store/carddav_target_switch_test.go:59:12	Polls a real Postgres lock
+false	kenn-io/msgvault/internal/store/dedup_backfill_pg_test.go:458:12	Polls a real Postgres lock
+false	kenn-io/msgvault/internal/store/meeting_link_decisions_test.go:773:14	Polls a real database lock
+false	kenn-io/msgvault/internal/store/meeting_link_decisions_test.go:847:12	Polls a real database lock
+false	kenn-io/msgvault/internal/store/message_body_atomic_test.go:138:10	Polls a real Postgres lock
+false	kenn-io/msgvault/internal/store/pg_maintenance_internal_test.go:355:12	Polls a real Postgres lock, which a fake clock cannot drive
+false	kenn-io/msgvault/internal/store/source_merge_lock_pg_test.go:68:12	Polls a real Postgres lock
+false	kenn-io/msgvault/internal/store/vcard_resource_envelopes_test.go:821:12	Paces a real second writer that contends for the SQLite lock
+false	kenn-io/msgvault/internal/store/vcard_resource_envelopes_test.go:887:12	Paces a real second writer that contends for the SQLite lock
+false	kenn-io/msgvault/pkg/archive/lifecycle_test.go:21:12	Polls a real Postgres lock
+real	kenn-io/roborev/internal/daemon/config_watcher_test.go:111:12	A 300 ms wait can end before the reload, so nothing is checked
+false	livekit/livekit/test/flexfec_downstream_test.go:395:13	Waits for media packets over a real network connection
+false	usememos/memos/store/test/reaction_test.go:408:11	Polls connection counts of a real database pool
+false	usememos/memos/store/test/space_parent_lock_test.go:230:12	Polls a real Postgres lock

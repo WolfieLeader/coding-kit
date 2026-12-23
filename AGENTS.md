@@ -28,6 +28,7 @@ Make `coding-kit` a zero-slop, paved-path enforcement framework and toolkit whos
 | --- | --- |
 | `README.md`, `ROADMAP.md` | Purpose, architecture, locked v1 scope, toolchain picks |
 | `kits/` | One folder per stack: its decisions, configs and templates, fixtures, completeness tests, and each package it publishes. `kits/go` holds the Go analyzers module (`kits/go/analyzers`, run as `go tool coding-kit`) and the `validate` module (`kits/go/validate`); `kits/typescript/coding-kit` is the `coding-kit` npm package with TypeScript + HTML/CSS configs, tsconfigs and 89 custom Oxlint rules; `kits/repo` is what every repository gets (`AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, `verify.ts`, git hooks, and the pinned, checksum-verified CLI installers in `kits/repo/tools/`); then SQL, GitHub Actions, Docker, Kubernetes, and Terraform. Python and Rust get `kits/python/` and `kits/rust/`. |
+| `corpus/` | Every report the TypeScript and Go rules make on 15 pinned public repositories, with labels, and each rule's score |
 | `atlases/` | Facts-only, dated research catalogs (no decisions) |
 | `skills/`, `.agents/skills`, `agents/` | The one `coding-kit` skill (`.agents/skills -> ../skills` for multi-harness discovery) and read-only fresh-context reviewer agents |
 | `.github/scripts/verify.ts`, `.github/scripts/check-skills.ts` | Diff-aware (`pnpm verify`) & full (`pnpm verify --full`) verification and skill security/frontmatter validation |
@@ -39,6 +40,7 @@ Make `coding-kit` a zero-slop, paved-path enforcement framework and toolkit whos
 - `pnpm verify` — fast, diff-aware offline checks on changed files. Run after every edit.
 - `pnpm verify --full` — full offline suite across docs, shell, workflows, packages, and Go tests.
 - `sh kits/repo/tools/check.sh` — verify `kits/repo/tools/tools.tsv`, `kits/repo/tools/Brewfile`, `kits/repo/tools/macos.sh`, and Go pins agree.
+- `node corpus/run.ts typescript` (or `go`) — after changing a rule: rerun it on public code, then read and label the change in `corpus/reports/`.
 - `KIT_ONLINE=1 go test ./...` — online checks (Go proxy pick verification, `govulncheck`, online audits).
 - In `kits/go`: `go run ./cmd/render` — regenerate `profiles/`, `LINTERS.md`, `STACK.md`, and generated fixtures after changing YAML sources.
 

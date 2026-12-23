@@ -1,0 +1,89 @@
+false	anomalyco/browse/cli/test/capture-lifetime.test.ts:103:24	two short wrappers around one call; reads fine as it is
+false	anomalyco/browse/cli/test/capture-lifetime.test.ts:21:24	two short wrappers around one call; reads fine as it is
+false	anomalyco/browse/cli/test/capture-lifetime.test.ts:43:25	two short wrappers around one call; reads fine as it is
+-	anomalyco/browse/cli/test/capture-lifetime.test.ts:76:25
+false	anomalyco/browse/cli/test/extension-rpc.test.ts:107:17	two short wrappers around one call; reads fine as it is
+false	anomalyco/browse/cli/test/extension-rpc.test.ts:113:23	two short wrappers around one call; reads fine as it is
+-	anomalyco/browse/cli/test/extension-rpc.test.ts:34:23
+false	anomalyco/browse/cli/test/extension-rpc.test.ts:46:12	two short wrappers around one call; reads fine as it is
+false	anomalyco/browse/cli/test/extension-rpc.test.ts:63:28	two short wrappers around one call; reads fine as it is
+-	anomalyco/browse/cli/test/extension-rpc.test.ts:75:25
+-	anomalyco/browse/cli/test/extension-rpc.test.ts:90:25
+-	anomalyco/browse/cli/test/extension-rpc.test.ts:99:17
+-	anomalyco/browse/cli/test/mcp-output-schema.test.ts:295:27
+-	anomalyco/browse/cli/test/relay-client.test.ts:55:26
+-	anomalyco/browse/cli/test/relay-port.test.ts:255:24
+false	anomalyco/browse/cli/test/relay-port.test.ts:444:26	two short wrappers around one call; reads fine as it is
+-	anomalyco/browse/cli/test/relay-port.test.ts:540:26
+false	anomalyco/opencode/packages/ai/test/tool-standard-schema.test.ts:148:26	two short wrappers around one call; reads fine as it is
+-	anomalyco/opencode/packages/cli/src/acp/turn.ts:508:58
+-	anomalyco/opencode/packages/cli/test/stats.test.ts:142:25
+false	anomalyco/opencode/packages/cli/test/stats.test.ts:148:25	two short wrappers around one call; reads fine as it is
+-	anomalyco/opencode/packages/cli/test/stats.test.ts:154:25
+-	anomalyco/opencode/packages/codemode/test/suspend.test.ts:20:3
+-	anomalyco/opencode/packages/codemode/test/suspend.test.ts:24:3
+-	anomalyco/opencode/packages/core/src/project/icon.ts:23:24
+false	anomalyco/opencode/packages/core/src/session/runner/step.ts:187:31	two plain value reads on an exit; nothing runs in order
+false	anomalyco/opencode/packages/core/src/workspace.ts:618:25	andThen is already a pipe step; its argument is another effect, not a chain
+-	anomalyco/opencode/packages/core/test/codemode/agents.test.ts:748:25
+-	anomalyco/opencode/packages/core/test/codemode/durable.test.ts:119:12
+false	anomalyco/opencode/packages/core/test/codemode/durable.test.ts:131:12	two plain value reads on an exit; nothing runs in order
+-	anomalyco/opencode/packages/core/test/codemode/execute-durable.test.ts:1368:39
+-	anomalyco/opencode/packages/core/test/codemode/execute-durable.test.ts:375:36
+-	anomalyco/opencode/packages/core/test/codemode/execute-durable.test.ts:411:36
+false	anomalyco/opencode/packages/core/test/codemode/execute-durable.test.ts:425:36	two plain value reads on an exit; nothing runs in order
+false	anomalyco/opencode/packages/core/test/codemode/execute-durable.test.ts:456:36	two plain value reads on an exit; nothing runs in order
+false	anomalyco/opencode/packages/core/test/codemode/execute-durable.test.ts:660:36	two plain value reads on an exit; nothing runs in order
+real	anomalyco/opencode/packages/core/test/effect/cross-spawn-spawner.test.ts:362:31	exit, scoped and flatMap nest three deep on one line
+false	anomalyco/opencode/packages/core/test/effect/cross-spawn-spawner.test.ts:362:43	second report on the same expression; the outer one already covers this inner pair
+false	anomalyco/opencode/packages/core/test/effect/cross-spawn-spawner.test.ts:384:16	one short scoped command; pipe is no clearer
+false	anomalyco/opencode/packages/core/test/fixture/machine-worker.ts:155:25	two short wrappers around one call; reads fine as it is
+-	anomalyco/opencode/packages/core/test/fixture/machine-worker.ts:165:26
+-	anomalyco/opencode/packages/core/test/fixture/machine-worker.ts:169:25
+false	anomalyco/opencode/packages/core/test/fixture/machine-worker.ts:197:33	two short wrappers around one call; reads fine as it is
+-	anomalyco/opencode/packages/core/test/fixture/sqlite-node-client.ts:25:33
+-	anomalyco/opencode/packages/core/test/fixture/sqlite-node-client.ts:26:13
+-	anomalyco/opencode/packages/core/test/fixture/sqlite-node-client.ts:66:50
+-	anomalyco/opencode/packages/core/test/mcp/oauth.test.ts:589:13
+false	anomalyco/opencode/packages/core/test/mcp/stdio.test.ts:275:9	two wrappers opening a scoped generator; pipe only moves them below the body
+false	anomalyco/opencode/packages/core/test/mcp/stdio.test.ts:82:9	two wrappers opening a scoped generator; pipe only moves them below the body
+-	anomalyco/opencode/packages/core/test/plugin/permission-assert.test.ts:52:21
+false	anomalyco/opencode/packages/core/test/plugin/permission-assert.test.ts:57:23	two plain value reads on an exit; nothing runs in order
+-	anomalyco/opencode/packages/core/test/plugin/promise-tool.test.ts:102:12
+false	anomalyco/opencode/packages/core/test/plugin/promise-tool.test.ts:103:12	two plain value reads on an exit; nothing runs in order
+false	anomalyco/opencode/packages/core/test/plugin/promise-tool.test.ts:137:12	two plain value reads on an exit; nothing runs in order
+false	anomalyco/opencode/packages/core/test/session-native.test.ts:96:16	two short wrappers around one check; reads fine as it is
+-	anomalyco/opencode/packages/core/test/shell-parse-parity.test.ts:90:18
+-	anomalyco/opencode/packages/core/test/shell-parse-syntax.test.ts:162:20
+false	anomalyco/opencode/packages/core/test/shell-parse-syntax.test.ts:176:18	two short wrappers around one call; reads fine as it is
+real	anomalyco/opencode/packages/core/test/sqlite-interrupt.test.ts:27:35	fork, scope and andThen nest three deep over five lines
+-	anomalyco/opencode/packages/core/test/sqlite-interrupt.test.ts:28:15
+false	anomalyco/opencode/packages/core/test/sqlite-interrupt.test.ts:82:16	one-line reserve then yield inside a scope; pipe is no clearer
+false	anomalyco/opencode/packages/core/test/sqlite-interrupt.test.ts:98:16	one-line reserve then yield inside a scope; pipe is no clearer
+false	anomalyco/opencode/packages/core/test/sqlite-workerd.test.ts:145:11	two wrappers around Layer.build; pipe would only reorder them
+-	anomalyco/opencode/packages/core/test/tool-schema.test.ts:304:16
+-	anomalyco/opencode/packages/core/test/tool-schema.test.ts:330:23
+false	anomalyco/opencode/packages/core/test/tool-schema.test.ts:363:16	two short wrappers around one call; reads fine as it is
+false	anomalyco/opencode/packages/core/test/tool-schema.test.ts:392:16	two short wrappers around one call; reads fine as it is
+-	anomalyco/opencode/packages/core/test/tool-schema.test.ts:432:16
+false	anomalyco/opencode/packages/core/test/tool-schema.test.ts:438:16	two short wrappers around one call; reads fine as it is
+false	anomalyco/opencode/packages/core/test/tool-schema.test.ts:444:16	two short wrappers around one call; reads fine as it is
+false	anomalyco/opencode/packages/core/test/tool-schema.test.ts:450:16	two short wrappers around one call; reads fine as it is
+-	anomalyco/opencode/packages/core/test/tool-schema.test.ts:465:42
+-	anomalyco/opencode/packages/core/test/tool-schema.test.ts:490:16
+-	anomalyco/opencode/packages/core/test/v1-migration.test.ts:30:3
+-	anomalyco/opencode/packages/http-recorder/test/cassette.test.ts:19:24
+real	anomalyco/opencode/packages/http-recorder/test/http.test.ts:183:28	steps sit on both sides: provide in a pipe, exit and run wrapped outside
+false	anomalyco/opencode/packages/sdk/test/environment.test.ts:472:11	two short wrappers around one call; reads fine as it is
+-	anomalyco/opencode/packages/server/test/event-feed.test.ts:137:14
+false	anomalyco/opencode/packages/server/test/event-feed.test.ts:197:14	two plain value reads on an exit; nothing runs in order
+-	anomalyco/opencode/packages/server/test/machine-iroh.test.ts:313:27
+real	anomalyco/opencode/packages/server/test/machine-iroh.test.ts:524:25	exit and scoped wrap a call that already has a multi-step pipe
+-	anomalyco/opencode/packages/server/test/machine-link.test.ts:768:9
+false	anomalyco/opencode/packages/server/test/machine-link.test.ts:800:12	two short wrappers around dial; reads fine as it is
+-	anomalyco/opencode/packages/server/test/machine-link.test.ts:802:12
+false	anomalyco/opencode/packages/server/test/worktree.test.ts:12:31	two short wrappers around one call; reads fine as it is
+-	anomalyco/opencode/packages/simulation/test/network.test.ts:8:9
+false	anomalyco/opencode/packages/util/test/global.test.ts:46:27	two short wrappers around Layer.build; reads fine as it is
+real	kitlangton/motel/src/localServer.ts:202:20	map wraps flatMap inside another flatMap; the steps read inside out
+real	kitlangton/motel/src/localServer.ts:213:20	map wraps flatMap inside another flatMap; the steps read inside out

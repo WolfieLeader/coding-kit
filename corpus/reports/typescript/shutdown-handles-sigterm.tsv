@@ -1,0 +1,1 @@
+false	anomalyco/browse/cli/src/setup.ts:437:3	Ctrl+C only skips an optional wait here; SIGTERM should still end the command

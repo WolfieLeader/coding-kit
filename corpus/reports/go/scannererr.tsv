@@ -1,0 +1,18 @@
+real	binwiederhier/ntfy/client/client.go:268:13	A dropped stream returns nil, so the caller never logs why
+real	binwiederhier/ntfy/examples/subscribe-go/main.go:15:13	Example client exits silently when the stream drops
+real	binwiederhier/ntfy/tools/loadgen/main.go:43:13	Prints that the stream ended but hides the read error behind it
+false	e2b-dev/infra/packages/shared/pkg/proxy/long_lived_test.go:328:14	Echo handler; the client side checks every reply
+false	kenn-io/agentsview/cmd/agentsview/doctor_memory_test.go:33:13	Fake agent loop only waits for its input to close
+false	kenn-io/agentsview/cmd/agentsview/managed_caddy_test.go:418:14	Log reader ends when the process is killed; a missing line times out
+false	kenn-io/agentsview/cmd/agentsview/startup_restart_test.go:400:13	The loop is meant to end with the 3 second deadline error
+real	kenn-io/agentsview/internal/parser/antigravity_cli.go:1135:8	A cut read returns a partial project map as if complete
+real	kenn-io/agentsview/internal/parser/antigravity_cli.go:1187:8	A cut history can pick the wrong workspace or miss an ambiguity
+real	kenn-io/agentsview/internal/parser/antigravity_cli.go:1254:8	A line over the limit silently drops all later user messages
+real	kenn-io/agentsview/internal/parser/codex.go:2219:7	A cut read answers no, and the one-time migration never runs again
+false	kenn-io/agentsview/internal/parser/discovery.go:1254:7	Yes or no probe; a failed read already means no, like a failed open
+false	kenn-io/agentsview/internal/parser/discovery.go:1483:13	Best-effort lookup skips unreadable trace files, same as a failed open
+false	kenn-io/agentsview/internal/server/import_test.go:815:15	Test asserts the final event, so a cut stream already fails
+false	kenn-io/msgvault/internal/imap/idle_test.go:63:11	Fake mail server; the test ends the loop by closing the connection
+false	kenn-io/msgvault/internal/oauth/oauth_test.go:603:16	A missing line already fails the test through its 5 second timeout
+false	kenn-io/roborev/cmd/roborev/agent_setup_test.go:385:13	Fake server child process; end of input is its exit signal
+real	kenn-io/roborev/cmd/roborev/postcommit.go:377:13	Cut hook input skips pushed branches without any message

@@ -1,0 +1,88 @@
+false	anomalyco/nightmail/api/src/db/audience.ts:45:128	members unsubscribed from one list, far below two billion
+false	anomalyco/nightmail/api/src/db/audience.ts:45:15	members subscribed to one list, far below two billion
+-	anomalyco/nightmail/api/src/db/audience.ts:45:181
+-	anomalyco/nightmail/api/src/db/audience.ts:45:73
+false	anomalyco/nightmail/api/src/db/audience.ts:48:326	contacts imported from one file
+-	anomalyco/nightmail/api/src/db/audience.ts:49:270
+false	anomalyco/nightmail/api/src/db/core.ts:30:13	attempts of one queued job
+false	anomalyco/nightmail/api/src/db/flows.ts:18:129	events of one workspace in one day
+false	anomalyco/nightmail/api/src/db/flows.ts:22:13	edit revision of one flow
+false	anomalyco/nightmail/api/src/db/flows.ts:22:134	live version number of one flow
+-	anomalyco/nightmail/api/src/db/flows.ts:26:112
+false	anomalyco/nightmail/api/src/db/flows.ts:27:128	hand-raised version number of the email renderer
+false	anomalyco/nightmail/api/src/db/flows.ts:30:198	edit revision of one flow
+-	anomalyco/nightmail/api/src/db/flows.ts:31:12
+-	anomalyco/nightmail/api/src/db/flows.ts:41:144
+-	anomalyco/nightmail/api/src/db/flows.ts:50:98
+-	anomalyco/nightmail/api/src/db/flows.ts:58:135
+false	anomalyco/nightmail/api/src/db/mailbox.ts:100:152	attachments on one email
+-	anomalyco/nightmail/api/src/db/mailbox.ts:100:91
+-	anomalyco/nightmail/api/src/db/mailbox.ts:118:17
+-	anomalyco/nightmail/api/src/db/mailbox.ts:118:77
+false	anomalyco/nightmail/api/src/db/mailbox.ts:127:14	size in bytes of one email attachment, megabytes at most
+false	anomalyco/nightmail/api/src/db/mailbox.ts:135:20	recovery attempts of one mail receipt
+false	anomalyco/nightmail/api/src/db/mailbox.ts:175:164	retry attempts setting, default 9
+false	anomalyco/nightmail/api/src/db/mailbox.ts:175:99	webhook timeout in seconds, small by definition
+false	anomalyco/nightmail/api/src/db/mailbox.ts:182:14	per-minute rate setting of one endpoint
+false	anomalyco/nightmail/api/src/db/mailbox.ts:192:14	retry generation of one webhook delivery
+false	anomalyco/nightmail/api/src/db/mailbox.ts:193:17	delivery attempts of one webhook call
+-	anomalyco/nightmail/api/src/db/mailbox.ts:193:80
+false	anomalyco/nightmail/api/src/db/mailbox.ts:54:54	missed MX checks in a row for one domain
+false	anomalyco/nightmail/api/src/db/mailbox.ts:84:106	messages in one mail thread
+-	anomalyco/nightmail/api/src/db/operations.ts:17:421
+false	anomalyco/nightmail/api/src/db/operations.ts:17:480	retry generation of one webhook delivery
+-	anomalyco/nightmail/api/src/db/operations.ts:17:540
+-	anomalyco/nightmail/api/src/db/operations.ts:18:170
+false	anomalyco/nightmail/api/src/db/operations.ts:18:228	HTTP status code, three digits
+false	anomalyco/nightmail/api/src/db/sending.ts:103:133	size in bytes of one email attachment, megabytes at most
+false	anomalyco/nightmail/api/src/db/sending.ts:122:54	edit revision of one campaign
+-	anomalyco/nightmail/api/src/db/sending.ts:123:73
+false	anomalyco/nightmail/api/src/db/sending.ts:128:10	recipients of one campaign, far below two billion
+false	anomalyco/nightmail/api/src/db/sending.ts:128:111	emails expanded for one campaign, far below two billion
+false	anomalyco/nightmail/api/src/db/sending.ts:128:163	emails canceled in one campaign
+-	anomalyco/nightmail/api/src/db/sending.ts:128:59
+false	anomalyco/nightmail/api/src/db/sending.ts:131:15	daily pacing cap of one campaign
+-	anomalyco/nightmail/api/src/db/sending.ts:132:63
+false	anomalyco/nightmail/api/src/db/sending.ts:136:100	count of list-probe quarantines on one campaign
+-	anomalyco/nightmail/api/src/db/sending.ts:147:21
+false	anomalyco/nightmail/api/src/db/sending.ts:150:13	index into a short list of ramp steps
+false	anomalyco/nightmail/api/src/db/sending.ts:150:99	review ordinal where a ramp started, bounded by recipients
+-	anomalyco/nightmail/api/src/db/sending.ts:154:119
+-	anomalyco/nightmail/api/src/db/sending.ts:154:13
+-	anomalyco/nightmail/api/src/db/sending.ts:154:56
+-	anomalyco/nightmail/api/src/db/sending.ts:156:19
+false	anomalyco/nightmail/api/src/db/sending.ts:156:70	size of a campaign's first small batch
+false	anomalyco/nightmail/api/src/db/sending.ts:165:97	edit revision of one campaign
+-	anomalyco/nightmail/api/src/db/sending.ts:168:20
+false	anomalyco/nightmail/api/src/db/sending.ts:171:107	classifier requests charged to one campaign review, bounded by its recipients
+-	anomalyco/nightmail/api/src/db/sending.ts:171:66
+-	anomalyco/nightmail/api/src/db/sending.ts:174:64
+false	anomalyco/nightmail/api/src/db/sending.ts:177:277	emails reserved in one region's sending limit
+false	anomalyco/nightmail/api/src/db/sending.ts:86:47	position of a recipient within one review
+false	anomalyco/nightmail/api/src/db/sending.ts:90:179	dispatch attempts of one email
+-	anomalyco/nightmail/api/src/db/sending.ts:93:18
+false	anomalyco/nightmail/api/src/db/templates.ts:10:166	size in bytes of one template asset
+false	anomalyco/nightmail/api/src/db/templates.ts:6:87	edit revision of one template
+false	anomalyco/nightmail/api/src/db/templates.ts:7:76	revision of one template, raised by a person's edit
+false	midday-ai/midday/packages/db/src/schema.ts:1070:26	payment terms in days
+-	midday-ai/midday/packages/db/src/schema.ts:1081:18
+false	midday-ai/midday/packages/db/src/schema.ts:1374:23	days of history a bank offers
+-	midday-ai/midday/packages/db/src/schema.ts:1375:29
+false	midday-ai/midday/packages/db/src/schema.ts:1376:17	popularity rank of a bank, a small number
+-	midday-ai/midday/packages/db/src/schema.ts:1418:19
+false	midday-ai/midday/packages/db/src/schema.ts:1669:27	month of the year, 1 to 12
+false	midday-ai/midday/packages/db/src/schema.ts:2165:23	payment terms in days, default 30
+-	midday-ai/midday/packages/db/src/schema.ts:2207:17
+-	midday-ai/midday/packages/db/src/schema.ts:2924:31
+-	midday-ai/midday/packages/db/src/schema.ts:3794:15
+false	midday-ai/midday/packages/db/src/schema.ts:4098:17	calendar year fits a smallint for millennia
+-	midday-ai/midday/packages/db/src/schema.ts:4099:19
+-	midday-ai/midday/packages/db/src/schema.ts:709:19
+-	midday-ai/midday/packages/db/src/schema.ts:792:19
+-	midday-ai/midday/packages/db/src/schema.ts:793:20
+false	midday-ai/midday/packages/db/src/schema.ts:794:24	every X days setting of a recurring invoice
+false	midday-ai/midday/packages/db/src/schema.ts:798:15	number of invoices after which a series ends
+false	midday-ai/midday/packages/db/src/schema.ts:801:24	invoices generated by one recurring series
+false	midday-ai/midday/packages/db/src/schema.ts:802:26	failures in a row, used to pause a series
+-	midday-ai/midday/packages/db/src/schema.ts:813:20
+false	midday-ai/midday/packages/db/src/schema.ts:957:24	position of an invoice in its series

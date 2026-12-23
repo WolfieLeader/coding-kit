@@ -1,0 +1,29 @@
+false	anomalyco/nightmail/app/src/features/campaigns/CampaignAttachments.tsx:30:75	stylesheet fixes the thumbnail box at 32 by 32 pixels
+real	anomalyco/nightmail/app/src/features/operator/notes.tsx:122:114	height is automatic, so the form below drops when the screenshot loads
+false	anomalyco/nightmail/app/src/features/operator/notes.tsx:25:93	stylesheet fixes the thumbnail box at 52 by 30 pixels
+false	anomalyco/nightmail/app/src/features/pricing/page/set.tsx:28:7	stylesheet places it absolutely with a set width and height
+false	anomalyco/nightmail/app/src/features/pricing/page/set.tsx:29:7	stylesheet places it absolutely with a set width and height
+false	documenso/documenso/apps/docs/src/app/og/docs/[...slug]/route.tsx:71:9	drawn into a social preview picture, not a page
+real	documenso/documenso/apps/remix/app/components/general/envelope-editor/envelope-editor-header.tsx:163:13	width is unknown until load, so the separator and title jump sideways
+real	documenso/documenso/apps/remix/app/components/general/envelope-signing/envelope-signer-header.tsx:38:13	width is unknown until load, so the separator and title jump sideways
+false	documenso/documenso/apps/remix/app/components/general/generic-error-layout.tsx:68:11	background inside an absolutely placed box, so it moves nothing
+false	documenso/documenso/apps/remix/app/routes/_internal+/[__htmltopdf]+/certificate.tsx:260:31	page is turned into a PDF, where nobody sees a shift
+false	documenso/documenso/apps/remix/app/routes/_share+/share.$slug.opengraph.tsx:101:11	drawn into a social preview picture, not a page
+false	documenso/documenso/apps/remix/app/routes/_share+/share.$slug.opengraph.tsx:74:7	drawn into a social preview picture, not a page
+false	documenso/documenso/apps/remix/app/routes/_unauthenticated+/_layout.tsx:11:11	background inside an absolutely placed box, so it moves nothing
+false	documenso/documenso/packages/ui/components/signing-card.tsx:145:13	centred in a card with a fixed aspect ratio, so nothing moves
+false	documenso/documenso/packages/ui/components/signing-card.tsx:193:7	background inside an absolutely placed box, so it moves nothing
+false	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/p/[portalId]/opengraph-image.tsx:40:13	drawn into a social preview picture, not a page
+false	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/r/[linkId]/opengraph-image.tsx:103:11	drawn into a social preview picture, not a page
+false	midday-ai/midday/apps/dashboard/src/components/image-viewer.tsx:60:13	fills a full-size viewer and stays invisible until it has loaded
+false	midday-ai/midday/apps/dashboard/src/components/invoice/email-preview.tsx:258:19	height is fixed by a class and it sits alone in its row
+false	midday-ai/midday/apps/dashboard/src/components/invoice/logo.tsx:52:13	fills an 80 pixel high box, so nothing moves
+false	midday-ai/midday/apps/dashboard/src/components/sheets/app-detail-sheet.tsx:45:11	a style rule beside it fixes the picture at 64 by 64 pixels
+false	midday-ai/midday/apps/dashboard/src/components/unified-app.tsx:194:11	a style rule beside it fixes the picture at 64 by 64 pixels
+false	midday-ai/midday/apps/website/src/components/mcp-cursor.tsx:135:17	height is fixed and the button sits alone, so nothing moves
+false	midday-ai/midday/apps/website/src/components/mcp-cursor.tsx:141:17	height is fixed and the button sits alone, so nothing moves
+false	midday-ai/midday/packages/email/emails/invoice.tsx:133:15	email markup with a fixed inline height, alone in its own section
+false	midday-ai/midday/packages/invoice/src/templates/html/components/logo.tsx:9:7	inline style fixes the height at 80, alone in its own block
+false	midday-ai/midday/packages/invoice/src/templates/og/components/avatar.tsx:10:7	drawn into a social preview picture, not a page
+false	midday-ai/midday/packages/mcp-apps/src/invoice/logo.tsx:15:7	height is fixed by a class and nothing sits beside it
+real	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:867:5	remote keyboard picture has width only; the composer above jumps when it loads

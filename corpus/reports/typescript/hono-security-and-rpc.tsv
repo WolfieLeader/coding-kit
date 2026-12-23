@@ -1,0 +1,43 @@
+false	anomalyco/nightmail/api/src/app.ts:502:15	the called helper already turns framework HTTP errors into the right status
+false	documenso/documenso/apps/remix/server/api/ai/detect-fields.ts:17:3	echoes only an envelope ID, team ID and note
+false	documenso/documenso/apps/remix/server/api/ai/detect-recipients.ts:17:3	echoes only an envelope ID and team ID
+false	documenso/documenso/apps/remix/server/api/download/download.ts:151:5	echoes only an envelope ID from the URL
+false	documenso/documenso/apps/remix/server/api/download/download.ts:225:5	echoes only an envelope ID from the URL
+false	documenso/documenso/apps/remix/server/api/download/download.ts:323:42	echoes only a document ID and version from the URL
+false	documenso/documenso/apps/remix/server/api/download/download.ts:58:5	echoes only an ID from the URL
+false	documenso/documenso/apps/remix/server/api/download/download.ts:59:5	echoes only a version from the query
+false	documenso/documenso/apps/remix/server/api/files/files.ts:142:5	echoes URL parts the caller just sent
+false	documenso/documenso/apps/remix/server/api/files/files.ts:243:5	echoes URL parts the caller just sent
+false	documenso/documenso/apps/remix/server/api/files/files.ts:295:5	echoes URL parts the caller just sent
+false	documenso/documenso/apps/remix/server/api/files/files.ts:32:24	an uploaded file turns into an empty object in the reply
+false	documenso/documenso/apps/remix/server/api/files/files.ts:67:5	echoes only IDs the caller just sent
+false	documenso/documenso/apps/remix/server/api/files/files.ts:68:5	fails only when the query token isn't text
+false	documenso/documenso/apps/remix/server/api/files/routes/get-data-content-image-by-token.ts:20:3	echoes URL parts the caller just sent
+false	documenso/documenso/apps/remix/server/api/files/routes/get-data-content-image.ts:28:3	echoes only IDs from the URL
+false	documenso/documenso/apps/remix/server/api/files/routes/get-data-content-image.ts:29:3	fails only when the query token isn't text
+false	documenso/documenso/apps/remix/server/api/files/routes/get-envelope-item-pdf-by-token.ts:25:3	echoes URL parts the caller just sent
+false	documenso/documenso/apps/remix/server/api/files/routes/get-envelope-item-pdf.ts:33:3	echoes only IDs and a version from the URL
+false	documenso/documenso/apps/remix/server/api/files/routes/get-envelope-item-pdf.ts:34:3	fails only when the query token isn't text
+real	documenso/documenso/packages/auth/server/routes/email-password.ts:194:20	a too-weak sign-up password comes back in the 400 body
+real	documenso/documenso/packages/auth/server/routes/email-password.ts:261:29	current and new passwords come back in the 400 body
+false	documenso/documenso/packages/auth/server/routes/email-password.ts:323:26	fails only when the token is empty or not text
+false	documenso/documenso/packages/auth/server/routes/email-password.ts:355:33	echoes only the email the caller just typed
+false	documenso/documenso/packages/auth/server/routes/email-password.ts:385:29	echoes only the email the caller just typed
+real	documenso/documenso/packages/auth/server/routes/email-password.ts:422:28	a too-weak new password and reset token come back in the 400
+false	documenso/documenso/packages/auth/server/routes/email-password.ts:505:5	fails only when the code isn't text, so none is repeated
+false	documenso/documenso/packages/auth/server/routes/email-password.ts:551:5	fails only when a code isn't text, so none is repeated
+false	documenso/documenso/packages/auth/server/routes/email-password.ts:597:5	fails only when the token isn't text, so none is repeated
+real	documenso/documenso/packages/auth/server/routes/email-password.ts:68:23	a sign-in with a short password gets that password back
+false	documenso/documenso/packages/auth/server/routes/oauth.ts:18:30	echoes only a return path
+false	documenso/documenso/packages/auth/server/routes/oauth.ts:31:33	echoes only a return path
+false	documenso/documenso/packages/auth/server/routes/oauth.ts:44:28	echoes only a return path
+false	documenso/documenso/packages/auth/server/routes/passkey.ts:25:23	the site's own client always sends both fields as text
+false	documenso/documenso/packages/auth/server/routes/sign-out.ts:86:29	fails only when the session ID is empty or not text
+false	documenso/documenso/packages/auth/server/routes/two-factor.ts:115:33	fails only when the token is empty or not text
+false	documenso/documenso/packages/auth/server/routes/two-factor.ts:40:20	only a wrong-length code, useless for sign-in, is repeated
+false	documenso/documenso/packages/auth/server/routes/two-factor.ts:78:21	fails only when a code isn't text, so none is repeated
+false	documenso/documenso/packages/ee/server-only/signing/csc/hono/oauth-authorize.ts:60:3	echoes URL query values the caller just sent
+false	documenso/documenso/packages/ee/server-only/signing/csc/hono/oauth-callback.ts:78:3	echoes URL query values the caller just sent
+false	documenso/documenso/packages/ee/server-only/signing/csc/hono/session-status.ts:26:3	echoes URL query values the caller just sent
+false	midday-ai/midday/apps/api/src/rest/utils/ip.ts:3:29	project uses Hono 4, where this import is correct
+false	openauthjs/openauth/packages/openauth/src/issuer.ts:1139:15	sends every error back as an OAuth error; no HTTP exceptions are thrown

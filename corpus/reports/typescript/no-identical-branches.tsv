@@ -1,0 +1,22 @@
+real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1026:81	Buffer.from has an overload for string or number array, so one call does
+real	anomalyco/nightmail/api/src/campaigns/blocks.ts:428:100	paragraph and other nodes both go through textInline
+real	anomalyco/nightmail/api/src/campaigns/blocks.ts:432:80	paragraph and other nodes both go through textInline
+real	anomalyco/nightmail/app/src/features/home/tv/tv.tsx:111:99	row step is 18 with or without a heading
+real	anomalyco/opencode/packages/cli-rs/parity/lib/app.ts:173:46	strings and arrays are both spread the same way
+false	anomalyco/opencode/packages/core/src/mcp/target.ts:54:3	each branch keeps its variant's config paired with its type for TypeScript
+real	anomalyco/opencode/packages/desktop/plugins/context/palette.js:188:24	dark and light both mix from layer1
+real	anomalyco/opencode/packages/tui/test/component/session-tabs-status.test.tsx:49:15	both orientations call useTheme()
+real	anomalyco/opencode/packages/ui/src/data-display/project-avatar/procedural-craft.ts:413:42	pattern kind picks 1 or 1, so the factor does nothing
+real	anomalyco/opencode/packages/ui/src/theme/resolve.ts:289:43	isDark picks the same palette step both ways for success base
+real	anomalyco/opencode/packages/ui/src/theme/resolve.ts:290:44	isDark picks the same palette step both ways for success hover
+real	anomalyco/opencode/packages/ui/src/theme/resolve.ts:292:43	isDark picks the same palette step both ways for warning base
+real	anomalyco/opencode/packages/ui/src/theme/resolve.ts:293:44	isDark picks the same palette step both ways for warning hover
+real	anomalyco/opencode/packages/ui/src/theme/resolve.ts:295:42	isDark picks the same palette step both ways for critical base
+real	anomalyco/opencode/packages/ui/src/theme/resolve.ts:296:43	isDark picks the same palette step both ways for critical hover
+real	anomalyco/opencode/packages/ui/src/theme/resolve.ts:298:37	isDark picks the same palette step both ways for info base
+real	anomalyco/opencode/packages/ui/src/theme/resolve.ts:299:38	isDark picks the same palette step both ways for info hover
+real	anomalyco/opencode/packages/ui/src/theme/resolve.ts:363:49	isDark picks the same palette step both ways for the delete icon hover
+real	documenso/documenso/scripts/generate-overflow-test-pdf.mjs:211:31	function check returns contentFn uncalled in both branches
+real	midday-ai/midday/apps/website/src/components/integrations-grid.tsx:72:21	width class is w-10 for both kinds of app
+real	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:1043:21	invoices and other documents both use 90 days
+real	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:3626:36	placeholder colour is the same in dark and light

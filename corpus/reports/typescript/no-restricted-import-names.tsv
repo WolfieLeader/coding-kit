@@ -1,0 +1,358 @@
+-	anomalyco/nightmail/app/src/components/ui/primitives.tsx:1:59
+-	anomalyco/nightmail/app/src/features/campaigns/CampaignAttachments.tsx:1:10
+-	anomalyco/nightmail/app/src/features/campaigns/EmailComposer.tsx:1:10
+-	anomalyco/nightmail/app/src/features/campaigns/react-email-shim.ts:7:10
+-	anomalyco/nightmail/app/src/features/campaigns/react-email-shim.ts:7:25
+-	anomalyco/nightmail/app/src/features/operator/skeletons.tsx:1:10
+real	anomalyco/nightmail/app/src/features/support-inbox/conversation.tsx:1:10	React 19 is installed; the conversation view can take ref as a prop
+-	anomalyco/nightmail/app/src/lib/preloadable.ts:1:25
+-	documenso/documenso/packages/ee/server-only/lib/send-organisation-account-link-confirmation-email.ts:15:10
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-account-disabled-email.handler.ts:5:10
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-admin-recipient-removed-emails.handler.ts:4:10
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-admin-user-created-email.handler.ts:6:10
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-document-cancelled-emails.handler.ts:6:10
+false	documenso/documenso/packages/lib/jobs/definitions/emails/send-document-completed-emails.handler.ts:6:10	plain .ts file cannot hold JSX; one typed createElement call for an email
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-document-created-from-direct-template-email.handler.ts:4:10
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-document-deleted-emails.handler.ts:3:10
+false	documenso/documenso/packages/lib/jobs/definitions/emails/send-document-pending-email.handler.ts:6:10	plain .ts file cannot hold JSX; one typed createElement call for an email
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-organisation-limit-alert-email.handler.ts:7:10
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-organisation-limits-updated-email.handler.ts:5:10
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-organisation-member-joined-email.handler.ts:4:10
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-organisation-member-left-email.handler.ts:4:10
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-owner-recipient-expired-email.handler.ts:4:10
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-recipient-removed-email.handler.ts:4:10
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-recipient-signed-email.handler.ts:5:10
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-rejection-emails.handler.ts:9:10
+-	documenso/documenso/packages/lib/jobs/definitions/emails/send-signing-email.handler.ts:14:10
+-	documenso/documenso/packages/lib/jobs/definitions/internal/bulk-send-template.handler.ts:8:10
+-	documenso/documenso/packages/lib/jobs/definitions/internal/process-signing-reminder.handler.ts:14:10
+-	documenso/documenso/packages/lib/server-only/2fa/email/send-2fa-token-email.ts:6:10
+-	documenso/documenso/packages/lib/server-only/admin/admin-super-delete-document.ts:5:10
+-	documenso/documenso/packages/lib/server-only/auth/send-confirmation-email.ts:5:10
+-	documenso/documenso/packages/lib/server-only/auth/send-forgot-password.ts:5:10
+-	documenso/documenso/packages/lib/server-only/auth/send-reset-password.ts:5:10
+-	documenso/documenso/packages/lib/server-only/document/resend-document.ts:21:10
+-	documenso/documenso/packages/lib/server-only/document/send-delete-email.ts:4:10
+-	documenso/documenso/packages/lib/server-only/organisation/create-organisation-member-invites.ts:12:10
+-	documenso/documenso/packages/lib/server-only/organisation/delete-organisation-email.ts:4:10
+false	documenso/documenso/packages/lib/server-only/team/create-team-email-verification.ts:10:10	plain .ts file cannot hold JSX; one typed createElement call for an email
+false	documenso/documenso/packages/lib/server-only/team/delete-team-email.ts:6:10	plain .ts file cannot hold JSX; one typed createElement call for an email
+-	documenso/documenso/packages/lib/server-only/team/delete-team.ts:7:10
+-	documenso/documenso/packages/ui/components/document/document-visibility-select.tsx:11:10
+-	documenso/documenso/packages/ui/components/recipient/recipient-role-select.tsx:8:10
+-	documenso/documenso/packages/ui/components/template/template-type-select.tsx:9:10
+-	documenso/documenso/packages/ui/icons/signature.tsx:2:10
+-	documenso/documenso/packages/ui/icons/verified.tsx:2:10
+-	documenso/documenso/packages/ui/primitives/accordion.tsx:18:26
+real	documenso/documenso/packages/ui/primitives/accordion.tsx:39:26	React 19 is installed; AccordionContent can take ref as a prop
+-	documenso/documenso/packages/ui/primitives/accordion.tsx:9:23
+-	documenso/documenso/packages/ui/primitives/alert-dialog.tsx:19:28
+-	documenso/documenso/packages/ui/primitives/alert-dialog.tsx:35:28
+-	documenso/documenso/packages/ui/primitives/alert-dialog.tsx:66:26
+-	documenso/documenso/packages/ui/primitives/alert-dialog.tsx:75:32
+-	documenso/documenso/packages/ui/primitives/alert-dialog.tsx:84:27
+-	documenso/documenso/packages/ui/primitives/alert-dialog.tsx:93:27
+-	documenso/documenso/packages/ui/primitives/alert.tsx:31:15
+-	documenso/documenso/packages/ui/primitives/alert.tsx:40:20
+real	documenso/documenso/packages/ui/primitives/alert.tsx:48:26	React 19 is installed; AlertDescription can take ref as a prop
+-	documenso/documenso/packages/ui/primitives/avatar.tsx:19:21
+-	documenso/documenso/packages/ui/primitives/avatar.tsx:28:24
+-	documenso/documenso/packages/ui/primitives/avatar.tsx:6:16
+-	documenso/documenso/packages/ui/primitives/button.tsx:60:16
+-	documenso/documenso/packages/ui/primitives/card.tsx:18:14
+-	documenso/documenso/packages/ui/primitives/card.tsx:52:20
+-	documenso/documenso/packages/ui/primitives/card.tsx:60:19
+-	documenso/documenso/packages/ui/primitives/card.tsx:68:25
+-	documenso/documenso/packages/ui/primitives/card.tsx:76:21
+-	documenso/documenso/packages/ui/primitives/card.tsx:82:20
+-	documenso/documenso/packages/ui/primitives/checkbox.tsx:7:18
+-	documenso/documenso/packages/ui/primitives/command.tsx:109:22
+-	documenso/documenso/packages/ui/primitives/command.tsx:116:22
+-	documenso/documenso/packages/ui/primitives/command.tsx:132:26
+-	documenso/documenso/packages/ui/primitives/command.tsx:141:21
+-	documenso/documenso/packages/ui/primitives/command.tsx:56:22
+real	documenso/documenso/packages/ui/primitives/command.tsx:75:26	React 19 is installed; CommandTextInput can take ref as a prop
+-	documenso/documenso/packages/ui/primitives/command.tsx:96:21
+-	documenso/documenso/packages/ui/primitives/command.tsx:9:17
+-	documenso/documenso/packages/ui/primitives/context-menu.tsx:118:30
+-	documenso/documenso/packages/ui/primitives/context-menu.tsx:141:26
+-	documenso/documenso/packages/ui/primitives/context-menu.tsx:156:30
+-	documenso/documenso/packages/ui/primitives/context-menu.tsx:19:31
+real	documenso/documenso/packages/ui/primitives/context-menu.tsx:41:31	React 19 is installed; ContextMenuSubContent can take ref as a prop
+-	documenso/documenso/packages/ui/primitives/context-menu.tsx:57:28
+-	documenso/documenso/packages/ui/primitives/context-menu.tsx:75:25
+-	documenso/documenso/packages/ui/primitives/context-menu.tsx:94:33
+real	documenso/documenso/packages/ui/primitives/dialog.tsx:109:21	React 19 is installed; DialogTitle can take ref as a prop
+-	documenso/documenso/packages/ui/primitives/dialog.tsx:122:27
+-	documenso/documenso/packages/ui/primitives/dialog.tsx:34:23
+-	documenso/documenso/packages/ui/primitives/dialog.tsx:50:23
+-	documenso/documenso/packages/ui/primitives/document-flow/field-item-advanced-settings.tsx:23:10
+-	documenso/documenso/packages/ui/primitives/dropdown-menu.tsx:108:34
+-	documenso/documenso/packages/ui/primitives/dropdown-menu.tsx:132:31
+-	documenso/documenso/packages/ui/primitives/dropdown-menu.tsx:155:27
+-	documenso/documenso/packages/ui/primitives/dropdown-menu.tsx:170:31
+-	documenso/documenso/packages/ui/primitives/dropdown-menu.tsx:32:32
+-	documenso/documenso/packages/ui/primitives/dropdown-menu.tsx:54:32
+-	documenso/documenso/packages/ui/primitives/dropdown-menu.tsx:70:29
+-	documenso/documenso/packages/ui/primitives/dropdown-menu.tsx:89:26
+-	documenso/documenso/packages/ui/primitives/form/form.tsx:100:21
+-	documenso/documenso/packages/ui/primitives/form/form.tsx:117:25
+-	documenso/documenso/packages/ui/primitives/form/form.tsx:126:21
+-	documenso/documenso/packages/ui/primitives/form/form.tsx:67:18
+-	documenso/documenso/packages/ui/primitives/form/form.tsx:80:19
+-	documenso/documenso/packages/ui/primitives/hover-card.tsx:10:26
+-	documenso/documenso/packages/ui/primitives/input.tsx:7:15
+-	documenso/documenso/packages/ui/primitives/label.tsx:10:15
+-	documenso/documenso/packages/ui/primitives/menubar.tsx:105:21
+-	documenso/documenso/packages/ui/primitives/menubar.tsx:124:29
+-	documenso/documenso/packages/ui/primitives/menubar.tsx:148:26
+-	documenso/documenso/packages/ui/primitives/menubar.tsx:171:22
+-	documenso/documenso/packages/ui/primitives/menubar.tsx:17:17
+-	documenso/documenso/packages/ui/primitives/menubar.tsx:186:26
+real	documenso/documenso/packages/ui/primitives/menubar.tsx:30:24	React 19 is installed; MenubarTrigger can take ref as a prop
+real	documenso/documenso/packages/ui/primitives/menubar.tsx:46:27	React 19 is installed; MenubarSubTrigger can take ref as a prop
+-	documenso/documenso/packages/ui/primitives/menubar.tsx:68:27
+real	documenso/documenso/packages/ui/primitives/menubar.tsx:84:24	React 19 is installed; MenubarContent can take ref as a prop
+-	documenso/documenso/packages/ui/primitives/navigation-menu.tsx:24:28
+-	documenso/documenso/packages/ui/primitives/navigation-menu.tsx:43:31
+-	documenso/documenso/packages/ui/primitives/navigation-menu.tsx:62:31
+-	documenso/documenso/packages/ui/primitives/navigation-menu.tsx:80:32
+-	documenso/documenso/packages/ui/primitives/navigation-menu.tsx:8:24
+-	documenso/documenso/packages/ui/primitives/navigation-menu.tsx:98:33
+-	documenso/documenso/packages/ui/primitives/password-input.tsx:9:23
+-	documenso/documenso/packages/ui/primitives/pin-input.tsx:20:23
+-	documenso/documenso/packages/ui/primitives/pin-input.tsx:26:22
+-	documenso/documenso/packages/ui/primitives/pin-input.tsx:55:27
+-	documenso/documenso/packages/ui/primitives/pin-input.tsx:7:18
+-	documenso/documenso/packages/ui/primitives/popover.tsx:12:24
+-	documenso/documenso/packages/ui/primitives/progress.tsx:6:18
+real	documenso/documenso/packages/ui/primitives/radio-group.tsx:16:24	React 19 is installed; RadioGroupItem can take ref as a prop
+real	documenso/documenso/packages/ui/primitives/radio-group.tsx:42:29	React 19 is installed; RadioGroupSegmented can take ref as a prop
+-	documenso/documenso/packages/ui/primitives/radio-group.tsx:57:33
+-	documenso/documenso/packages/ui/primitives/radio-group.tsx:7:20
+real	documenso/documenso/packages/ui/primitives/scroll-area.tsx:21:19	React 19 is installed; ScrollBar can take ref as a prop
+real	documenso/documenso/packages/ui/primitives/scroll-area.tsx:6:20	React 19 is installed; ScrollArea can take ref as a prop
+-	documenso/documenso/packages/ui/primitives/select.tsx:113:25
+-	documenso/documenso/packages/ui/primitives/select.tsx:16:23
+real	documenso/documenso/packages/ui/primitives/select.tsx:50:23	React 19 is installed; SelectContent can take ref as a prop
+-	documenso/documenso/packages/ui/primitives/select.tsx:80:21
+-	documenso/documenso/packages/ui/primitives/select.tsx:89:20
+-	documenso/documenso/packages/ui/primitives/separator.tsx:6:19
+-	documenso/documenso/packages/ui/primitives/sheet.tsx:147:22
+-	documenso/documenso/packages/ui/primitives/sheet.tsx:178:20
+-	documenso/documenso/packages/ui/primitives/sheet.tsx:187:26
+-	documenso/documenso/packages/ui/primitives/sheet.tsx:36:22
+-	documenso/documenso/packages/ui/primitives/slider.tsx:6:16
+-	documenso/documenso/packages/ui/primitives/spinner.tsx:26:17
+real	documenso/documenso/packages/ui/primitives/spinner.tsx:36:20	React 19 is installed; SpinnerBox can take ref as a prop
+-	documenso/documenso/packages/ui/primitives/split-button.tsx:14:21
+real	documenso/documenso/packages/ui/primitives/split-button.tsx:28:27	React 19 is installed; SplitButtonAction can take ref as a prop
+-	documenso/documenso/packages/ui/primitives/split-button.tsx:55:29
+-	documenso/documenso/packages/ui/primitives/switch.tsx:6:16
+-	documenso/documenso/packages/ui/primitives/table.tsx:18:21
+-	documenso/documenso/packages/ui/primitives/table.tsx:24:19
+-	documenso/documenso/packages/ui/primitives/table.tsx:32:21
+-	documenso/documenso/packages/ui/primitives/table.tsx:40:18
+-	documenso/documenso/packages/ui/primitives/table.tsx:52:19
+-	documenso/documenso/packages/ui/primitives/table.tsx:5:15
+-	documenso/documenso/packages/ui/primitives/table.tsx:67:19
+-	documenso/documenso/packages/ui/primitives/table.tsx:82:22
+-	documenso/documenso/packages/ui/primitives/tabs.tsx:24:21
+-	documenso/documenso/packages/ui/primitives/tabs.tsx:40:21
+-	documenso/documenso/packages/ui/primitives/tabs.tsx:8:18
+-	documenso/documenso/packages/ui/primitives/textarea.tsx:7:18
+-	documenso/documenso/packages/ui/primitives/toast.tsx:11:23
+-	documenso/documenso/packages/ui/primitives/toast.tsx:42:15
+-	documenso/documenso/packages/ui/primitives/toast.tsx:51:21
+-	documenso/documenso/packages/ui/primitives/toast.tsx:67:20
+-	documenso/documenso/packages/ui/primitives/toast.tsx:87:20
+-	documenso/documenso/packages/ui/primitives/toast.tsx:96:26
+-	documenso/documenso/packages/ui/primitives/toggle.tsx:29:16
+-	documenso/documenso/packages/ui/primitives/tooltip.tsx:10:24
+-	documenso/documenso/packages/ui/primitives/tooltip.tsx:17:24
+-	midday-ai/midday/apps/dashboard/src/components/avatar-upload.tsx:9:10
+-	midday-ai/midday/apps/dashboard/src/components/inbox/inbox-item.tsx:13:10
+-	midday-ai/midday/apps/website/src/components/docs/chat-panel.tsx:8:3
+-	midday-ai/midday/apps/website/src/components/mdx.tsx:92:12
+-	midday-ai/midday/apps/website/src/components/mdx.tsx:96:9
+-	midday-ai/midday/packages/ui/src/components/accordion.tsx:10:23
+real	midday-ai/midday/packages/ui/src/components/accordion.tsx:21:26	React 19 is installed; AccordionTrigger can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/accordion.tsx:49:26
+-	midday-ai/midday/packages/ui/src/components/alert-dialog.tsx:100:27
+-	midday-ai/midday/packages/ui/src/components/alert-dialog.tsx:112:27
+-	midday-ai/midday/packages/ui/src/components/alert-dialog.tsx:14:28
+real	midday-ai/midday/packages/ui/src/components/alert-dialog.tsx:29:28	React 19 is installed; AlertDialogContent can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/alert-dialog.tsx:75:26
+-	midday-ai/midday/packages/ui/src/components/alert-dialog.tsx:87:32
+real	midday-ai/midday/packages/ui/src/components/alert.tsx:22:15	React 19 is installed; Alert can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/alert.tsx:35:20
+-	midday-ai/midday/packages/ui/src/components/alert.tsx:47:26
+real	midday-ai/midday/packages/ui/src/components/animated-size-container.tsx:4:3	React 19 is installed; the animated size container can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/avatar.tsx:23:32
+-	midday-ai/midday/packages/ui/src/components/avatar.tsx:49:21
+-	midday-ai/midday/packages/ui/src/components/avatar.tsx:61:24
+-	midday-ai/midday/packages/ui/src/components/avatar.tsx:8:16
+-	midday-ai/midday/packages/ui/src/components/button.tsx:41:16
+-	midday-ai/midday/packages/ui/src/components/card.tsx:16:20
+-	midday-ai/midday/packages/ui/src/components/card.tsx:28:19
+-	midday-ai/midday/packages/ui/src/components/card.tsx:43:25
+-	midday-ai/midday/packages/ui/src/components/card.tsx:4:14
+real	midday-ai/midday/packages/ui/src/components/card.tsx:51:21	React 19 is installed; CardContent can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/card.tsx:59:20
+-	midday-ai/midday/packages/ui/src/components/carousel.tsx:146:25
+-	midday-ai/midday/packages/ui/src/components/carousel.tsx:168:22
+-	midday-ai/midday/packages/ui/src/components/carousel.tsx:190:26
+-	midday-ai/midday/packages/ui/src/components/carousel.tsx:220:22
+real	midday-ai/midday/packages/ui/src/components/carousel.tsx:45:18	React 19 is installed; Carousel can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/chart.tsx:139:29
+-	midday-ai/midday/packages/ui/src/components/chart.tsx:302:28
+-	midday-ai/midday/packages/ui/src/components/chart.tsx:36:24
+-	midday-ai/midday/packages/ui/src/components/checkbox.tsx:8:18
+-	midday-ai/midday/packages/ui/src/components/command.tsx:101:26
+-	midday-ai/midday/packages/ui/src/components/command.tsx:113:21
+-	midday-ai/midday/packages/ui/src/components/command.tsx:38:22
+real	midday-ai/midday/packages/ui/src/components/command.tsx:56:21	React 19 is installed; CommandList can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/command.tsx:72:22
+-	midday-ai/midday/packages/ui/src/components/command.tsx:85:22
+-	midday-ai/midday/packages/ui/src/components/command.tsx:9:17
+-	midday-ai/midday/packages/ui/src/components/context-menu.tsx:115:30
+-	midday-ai/midday/packages/ui/src/components/context-menu.tsx:137:26
+-	midday-ai/midday/packages/ui/src/components/context-menu.tsx:155:30
+-	midday-ai/midday/packages/ui/src/components/context-menu.tsx:20:31
+-	midday-ai/midday/packages/ui/src/components/context-menu.tsx:41:31
+-	midday-ai/midday/packages/ui/src/components/context-menu.tsx:56:28
+-	midday-ai/midday/packages/ui/src/components/context-menu.tsx:73:25
+real	midday-ai/midday/packages/ui/src/components/context-menu.tsx:91:33	React 19 is installed; ContextMenuCheckboxItem can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/dialog.tsx:102:21
+-	midday-ai/midday/packages/ui/src/components/dialog.tsx:117:27
+-	midday-ai/midday/packages/ui/src/components/dialog.tsx:14:23
+-	midday-ai/midday/packages/ui/src/components/dialog.tsx:29:23
+-	midday-ai/midday/packages/ui/src/components/dialog.tsx:58:32
+-	midday-ai/midday/packages/ui/src/components/drawer.tsx:24:23
+-	midday-ai/midday/packages/ui/src/components/drawer.tsx:36:23
+-	midday-ai/midday/packages/ui/src/components/drawer.tsx:79:21
+real	midday-ai/midday/packages/ui/src/components/drawer.tsx:94:27	React 19 is installed; DrawerDescription can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/dropdown-menu.tsx:108:34
+real	midday-ai/midday/packages/ui/src/components/dropdown-menu.tsx:133:31	React 19 is installed; DropdownMenuRadioItem can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/dropdown-menu.tsx:155:27
+-	midday-ai/midday/packages/ui/src/components/dropdown-menu.tsx:173:31
+-	midday-ai/midday/packages/ui/src/components/dropdown-menu.tsx:20:32
+-	midday-ai/midday/packages/ui/src/components/dropdown-menu.tsx:42:32
+-	midday-ai/midday/packages/ui/src/components/dropdown-menu.tsx:58:29
+-	midday-ai/midday/packages/ui/src/components/dropdown-menu.tsx:88:26
+-	midday-ai/midday/packages/ui/src/components/editor/extentions/slash-command/slash-menu.tsx:4:3
+-	midday-ai/midday/packages/ui/src/components/form.tsx:103:21
+-	midday-ai/midday/packages/ui/src/components/form.tsx:126:25
+-	midday-ai/midday/packages/ui/src/components/form.tsx:143:21
+-	midday-ai/midday/packages/ui/src/components/form.tsx:72:18
+-	midday-ai/midday/packages/ui/src/components/form.tsx:86:19
+real	midday-ai/midday/packages/ui/src/components/hover-card.tsx:11:26	React 19 is installed; HoverCardContent can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/input-otp.tsx:20:23
+-	midday-ai/midday/packages/ui/src/components/input-otp.tsx:28:22
+-	midday-ai/midday/packages/ui/src/components/input-otp.tsx:58:27
+-	midday-ai/midday/packages/ui/src/components/input-otp.tsx:8:18
+-	midday-ai/midday/packages/ui/src/components/input.tsx:7:15
+-	midday-ai/midday/packages/ui/src/components/label.tsx:12:15
+-	midday-ai/midday/packages/ui/src/components/multiple-selector.tsx:175:26
+-	midday-ai/midday/packages/ui/src/components/multiple-selector.tsx:6:10
+-	midday-ai/midday/packages/ui/src/components/navigation-menu.tsx:22:28
+-	midday-ai/midday/packages/ui/src/components/navigation-menu.tsx:43:31
+-	midday-ai/midday/packages/ui/src/components/navigation-menu.tsx:61:31
+-	midday-ai/midday/packages/ui/src/components/navigation-menu.tsx:78:32
+real	midday-ai/midday/packages/ui/src/components/navigation-menu.tsx:7:24	React 19 is installed; NavigationMenu can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/navigation-menu.tsx:96:33
+-	midday-ai/midday/packages/ui/src/components/popover.tsx:11:24
+-	midday-ai/midday/packages/ui/src/components/progress.tsx:7:18
+-	midday-ai/midday/packages/ui/src/components/radio-group.tsx:21:24
+-	midday-ai/midday/packages/ui/src/components/radio-group.tsx:7:20
+-	midday-ai/midday/packages/ui/src/components/scroll-area.tsx:29:19
+-	midday-ai/midday/packages/ui/src/components/scroll-area.tsx:7:20
+-	midday-ai/midday/packages/ui/src/components/select.tsx:112:21
+-	midday-ai/midday/packages/ui/src/components/select.tsx:124:20
+-	midday-ai/midday/packages/ui/src/components/select.tsx:146:25
+-	midday-ai/midday/packages/ui/src/components/select.tsx:19:23
+-	midday-ai/midday/packages/ui/src/components/select.tsx:45:30
+-	midday-ai/midday/packages/ui/src/components/select.tsx:62:32
+-	midday-ai/midday/packages/ui/src/components/select.tsx:80:23
+-	midday-ai/midday/packages/ui/src/components/separator.tsx:7:19
+-	midday-ai/midday/packages/ui/src/components/sheet.tsx:116:20
+-	midday-ai/midday/packages/ui/src/components/sheet.tsx:128:26
+-	midday-ai/midday/packages/ui/src/components/sheet.tsx:16:22
+-	midday-ai/midday/packages/ui/src/components/sheet.tsx:56:22
+-	midday-ai/midday/packages/ui/src/components/slider.tsx:7:16
+-	midday-ai/midday/packages/ui/src/components/switch.tsx:7:16
+real	midday-ai/midday/packages/ui/src/components/table.tsx:16:21	React 19 is installed; TableHeader can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/table.tsx:28:19
+-	midday-ai/midday/packages/ui/src/components/table.tsx:40:21
+real	midday-ai/midday/packages/ui/src/components/table.tsx:4:15	React 19 is installed; Table can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/table.tsx:52:18
+real	midday-ai/midday/packages/ui/src/components/table.tsx:60:19	React 19 is installed; TableHead can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/table.tsx:75:19
+real	midday-ai/midday/packages/ui/src/components/table.tsx:90:22	React 19 is installed; TableCaption can take ref as a prop
+-	midday-ai/midday/packages/ui/src/components/tabs.tsx:24:21
+-	midday-ai/midday/packages/ui/src/components/tabs.tsx:39:21
+-	midday-ai/midday/packages/ui/src/components/tabs.tsx:9:18
+-	midday-ai/midday/packages/ui/src/components/textarea.tsx:7:18
+-	midday-ai/midday/packages/ui/src/components/toast.tsx:106:26
+-	midday-ai/midday/packages/ui/src/components/toast.tsx:46:15
+-	midday-ai/midday/packages/ui/src/components/toast.tsx:61:21
+-	midday-ai/midday/packages/ui/src/components/toast.tsx:76:20
+-	midday-ai/midday/packages/ui/src/components/toast.tsx:94:20
+-	midday-ai/midday/packages/ui/src/components/toast.tsx:9:23
+-	midday-ai/midday/packages/ui/src/components/tooltip.tsx:13:24
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/button.tsx:42:16
+real	midday-ai/midday/packages/workbench/src/ui/components/ui/chart.tsx:46:24	React 19 is installed; ChartContainer can take ref as a prop
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/chart.tsx:96:29
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/command.tsx:106:21
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/command.tsx:37:22
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/command.tsx:55:21
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/command.tsx:67:22
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/command.tsx:79:22
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/command.tsx:8:17
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/command.tsx:94:26
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/dialog.tsx:11:23
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/dialog.tsx:26:23
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/dialog.tsx:78:21
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/dialog.tsx:93:27
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/input.tsx:5:15
+real	midday-ai/midday/packages/workbench/src/ui/components/ui/scroll-area.tsx:23:19	React 19 is installed; ScrollBar can take ref as a prop
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/scroll-area.tsx:5:20
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/select.tsx:109:20
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/select.tsx:10:23
+real	midday-ai/midday/packages/workbench/src/ui/components/ui/select.tsx:131:25	React 19 is installed; SelectSeparator can take ref as a prop
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/select.tsx:30:30
+real	midday-ai/midday/packages/workbench/src/ui/components/ui/select.tsx:47:32	React 19 is installed; SelectScrollDownButton can take ref as a prop
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/select.tsx:65:23
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/select.tsx:97:21
+real	midday-ai/midday/packages/workbench/src/ui/components/ui/separator.tsx:8:19	React 19 is installed; Separator can take ref as a prop
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sheet.tsx:105:20
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sheet.tsx:117:26
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sheet.tsx:18:22
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sheet.tsx:56:22
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:168:17
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:271:24
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:297:21
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:326:22
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:344:22
+real	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:362:23	React 19 is installed; SidebarHeader can take ref as a prop
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:377:23
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:392:26
+real	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:407:24	React 19 is installed; SidebarContent can take ref as a prop
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:425:22
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:440:27
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:461:28
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:484:29
+real	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:497:21	React 19 is installed; SidebarMenu can take ref as a prop
+real	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:50:25	React 19 is installed; SidebarProvider can take ref as a prop
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:510:25
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:545:27
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:604:27
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:635:26
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:656:29
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:691:24
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:708:28
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/sidebar.tsx:714:30
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/tabs.tsx:22:21
+real	midday-ai/midday/packages/workbench/src/ui/components/ui/tabs.tsx:40:21	React 19 is installed; TabsContent can take ref as a prop
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/tabs.tsx:7:18
+-	midday-ai/midday/packages/workbench/src/ui/components/ui/tooltip.tsx:14:24

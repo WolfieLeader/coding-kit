@@ -216,6 +216,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | 🧪 **Proved on code** | Every custom rule has its own tests on code it must flag and code it must pass, and a test fails when one has none. Each kit runs its decided configs over bad and good fixtures |
 | 📌 **Pinned tools** | CLI installers verify SHA-256 checksums, and CI pins every action to a commit |
 | 📚 **Sourced** | [Dated, facts-only research atlases](./atlases/README.md) behind each decision |
+| 🎯 **Measured** | [Every report the TypeScript and Go rules make on 15 public repositories](./corpus/README.md), labeled, with a [score for each rule](./corpus/SCORES.md) |
 | 🧾 **MIT** | Fork it, vendor it, change it |
 
 ## For Coding Agents 🤖

@@ -1,0 +1,1 @@
+false	kenn-io/agentsview/internal/config/config.go:583:28	the config type encodes durations with its own marshalers, so json/v2 does not fail

@@ -1,0 +1,154 @@
+false	anomalyco/nightmail/app/public/theme.js:148:9	key always starts with the fixed text /v1/metrics?
+-	anomalyco/nightmail/app/public/theme.js:152:7
+-	anomalyco/nightmail/app/public/theme.js:159:9
+-	anomalyco/nightmail/app/scripts/cls-fixture.mjs:322:15
+-	anomalyco/nightmail/app/scripts/cls-fixture.mjs:986:16
+-	anomalyco/nightmail/app/scripts/cls.mjs:1711:5
+-	anomalyco/nightmail/app/scripts/cls.mjs:1806:5
+false	anomalyco/nightmail/app/scripts/cls.mjs:861:15	keys are a literal list of method names in a test script
+-	anomalyco/nightmail/app/scripts/score-card-masks.mjs:70:41
+-	anomalyco/nightmail/app/src/components/EmailInsight.tsx:262:64
+-	anomalyco/nightmail/app/src/data/support-inbox.ts:135:69
+-	anomalyco/nightmail/app/src/data/support-inbox.ts:147:99
+false	anomalyco/nightmail/app/src/features/audience/import.tsx:43:85	keys are the object's own names from Object.keys
+-	anomalyco/nightmail/app/src/features/campaigns/composer-preview.tsx:15:5
+-	anomalyco/nightmail/app/src/features/campaigns/merge.ts:44:72
+-	anomalyco/nightmail/app/src/features/campaigns/merge.ts:56:16
+-	anomalyco/nightmail/app/src/features/design-sheet/index.tsx:50:5
+-	anomalyco/nightmail/app/src/features/flows/FlowGraph.tsx:168:75
+-	anomalyco/nightmail/app/src/features/flows/graph.ts:110:5
+-	anomalyco/nightmail/app/src/features/home/tv/crt/commercial/atlas.js:382:7
+false	anomalyco/nightmail/app/src/features/home/tv/crt/commercial/atlas.js:384:5	callers pass literal glyph set names
+-	anomalyco/nightmail/app/src/features/home/tv/crt/commercial/gpu.js:197:7
+-	anomalyco/nightmail/app/src/features/home/tv/crt/commercial/show.js:1327:39
+-	anomalyco/nightmail/app/src/features/home/tv/crt/commercial/show.js:205:5
+-	anomalyco/nightmail/app/src/features/home/tv/crt/commercial/show.js:735:9
+-	anomalyco/nightmail/app/src/features/home/tv/crt/commercial/tween.js:42:7
+-	anomalyco/nightmail/app/src/features/inbound/builder.tsx:467:7
+false	anomalyco/nightmail/app/src/features/inbound/builder.tsx:473:29	key is one of the fixed sides of the split
+false	anomalyco/nightmail/app/src/features/inbound/builder.tsx:474:31	key is one of the fixed sides of the split
+-	anomalyco/nightmail/app/src/features/inbound/builder.tsx:475:30
+false	anomalyco/nightmail/app/src/features/inbound/builder.tsx:476:97	key is one of the fixed sides of the split
+-	anomalyco/nightmail/app/src/features/inbound/builder.tsx:477:39
+false	anomalyco/nightmail/app/src/features/inbound/builder.tsx:480:9	key is one of the fixed sides of the split
+-	anomalyco/nightmail/app/src/features/inbound/builder.tsx:487:9
+-	anomalyco/nightmail/app/src/features/inbound/builder.tsx:492:9
+-	anomalyco/nightmail/app/src/features/inbound/builder.tsx:511:7
+false	anomalyco/nightmail/app/src/features/inbound/recipes.tsx:374:11	field names come from the server's recipe catalog
+false	anomalyco/nightmail/app/src/features/inbound/recipes.tsx:375:16	field names come from the server's recipe catalog
+-	anomalyco/nightmail/app/src/features/inbound/rituals.tsx:219:100
+false	anomalyco/nightmail/app/src/features/inbound/rituals.tsx:219:108	swaps two array items by their number index
+-	anomalyco/nightmail/app/src/features/inbound/rituals.tsx:59:14
+-	anomalyco/nightmail/app/src/features/operator/deliverability.tsx:119:63
+false	anomalyco/nightmail/app/src/features/operator/deliverability.tsx:20:144	keys are the object's own names from Object.keys
+-	anomalyco/nightmail/app/src/features/settings/billing.tsx:340:84
+false	anomalyco/nightmail/app/src/features/support-inbox/index.tsx:102:61	key is built from a scope and a view, joined by a colon
+-	anomalyco/nightmail/app/src/features/support-inbox/index.tsx:86:35
+-	anomalyco/nightmail/app/src/lib/webhook-headers.ts:20:16
+-	anomalyco/nightmail/app/src/lib/webhook-headers.ts:21:32
+-	anomalyco/nightmail/app/src/lib/webhook-headers.ts:22:33
+-	anomalyco/nightmail/app/src/lib/webhook-headers.ts:23:35
+false	anomalyco/nightmail/app/src/lib/webhook-headers.ts:24:44	key always starts with headers. and an index
+-	anomalyco/nightmail/app/src/lib/webhook-headers.ts:26:34
+-	anomalyco/nightmail/app/src/lib/webhook-headers.ts:27:35
+-	anomalyco/nightmail/app/src/lib/webhook-headers.ts:28:36
+false	anomalyco/nightmail/app/src/lib/webhook-headers.ts:29:40	key always starts with headers. and an index
+-	documenso/documenso/apps/remix/app/components/dialogs/ai-field-detection-dialog.tsx:132:7
+-	documenso/documenso/apps/remix/app/components/general/envelope-editor/canvas/use-envelope-canvas-line-anchors.ts:136:9
+-	documenso/documenso/apps/remix/app/entry.client.tsx:63:15
+-	documenso/documenso/apps/remix/app/routes/_authenticated+/t.$teamUrl+/documents._index.tsx:117:11
+false	documenso/documenso/apps/remix/app/routes/_authenticated+/t.$teamUrl+/documents._index.tsx:123:11	key is an envelope id from the server
+-	documenso/documenso/apps/remix/app/routes/embed+/playground.tsx:276:9
+-	documenso/documenso/apps/remix/app/routes/embed+/playground.tsx:365:9
+-	documenso/documenso/apps/remix/app/utils/css-vars.ts:20:7
+-	documenso/documenso/packages/app-tests/constants/content-alignment-pdf.ts:180:7
+false	documenso/documenso/packages/email/preview/app/lib/templates.tsx:401:5	keys come from a template config written in the code
+-	documenso/documenso/packages/email/transports/normalize-headers.ts:24:5
+false	documenso/documenso/packages/lib/constants/document-conversion.ts:86:5	key is an imported constant file type
+-	documenso/documenso/packages/lib/jobs/client/bullmq.ts:100:5
+-	documenso/documenso/packages/lib/jobs/client/local.ts:60:5
+false	documenso/documenso/packages/lib/server-only/admin/get-documents-stats.ts:26:5	key is a status from a database enum
+-	documenso/documenso/packages/lib/server-only/admin/get-recipients-stats.ts:24:5
+-	documenso/documenso/packages/lib/server-only/admin/get-recipients-stats.ts:25:5
+-	documenso/documenso/packages/lib/server-only/admin/get-recipients-stats.ts:26:5
+-	documenso/documenso/packages/lib/server-only/envelope/duplicate-envelope.ts:199:7
+-	documenso/documenso/packages/lib/server-only/organisation/get-organisation-analytics-status-breakdown.ts:55:5
+false	documenso/documenso/packages/lib/server-only/pdf/helpers.ts:108:7	the if around it allows only two literal names
+-	documenso/documenso/packages/lib/server-only/pdf/helpers.ts:118:9
+-	documenso/documenso/packages/lib/server-only/pdf/helpers.ts:121:7
+-	documenso/documenso/packages/lib/server-only/team/get-team-analytics-status-breakdown.ts:56:5
+false	documenso/documenso/packages/lib/server-only/template/create-document-from-direct-template.ts:649:7	key is an item id from the database
+false	documenso/documenso/packages/lib/server-only/template/create-document-from-template.ts:539:7	key is an item id from the database
+-	documenso/documenso/packages/lib/server-only/webhooks/v2/webhook.ts:235:5
+false	documenso/documenso/packages/lib/utils/admin-rules.ts:335:5	key comes from the loader table's own names, filtered before use
+-	documenso/documenso/packages/lib/utils/field-groups.ts:80:5
+-	documenso/documenso/packages/lib/utils/normalize-branding-colors.ts:37:7
+-	documenso/documenso/packages/lib/utils/teams.ts:237:7
+-	documenso/documenso/packages/prisma/seed/analytics-seed.ts:753:5
+-	documenso/documenso/packages/prisma/seed/analytics-seed.ts:758:5
+false	documenso/documenso/packages/trpc/server/admin-router/email-transport/update-email-transport.ts:40:11	keys are a constant list of secret field names
+false	documenso/documenso/packages/trpc/server/admin-router/update-subscription-claim.ts:65:7	keys are flag names from a validated flags object
+false	documenso/documenso/packages/trpc/server/embedding-router/update-embedding-envelope.ts:305:9	key was checked to start with a fixed prefix
+-	documenso/documenso/packages/trpc/utils/openapi-fetch-handler.ts:16:5
+-	documenso/documenso/packages/trpc/utils/openapi-fetch-handler.ts:32:7
+-	documenso/documenso/packages/trpc/utils/openapi-fetch-handler.ts:36:7
+-	documenso/documenso/packages/trpc/utils/zod-form-data.ts:79:9
+-	documenso/documenso/packages/ui/primitives/multiselect.tsx:103:7
+-	documenso/documenso/packages/ui/primitives/multiselect.tsx:114:5
+-	midday-ai/midday/apps/api/src/mcp/schemas.ts:540:23
+false	midday-ai/midday/apps/api/src/mcp/tools/tracker.ts:412:13	keys are dates from the server's own result
+-	midday-ai/midday/apps/api/src/mcp/tools/tracker.ts:417:15
+false	midday-ai/midday/apps/api/src/mcp/tools/tracker.ts:429:11	keys are dates from the server's own result
+false	midday-ai/midday/apps/api/src/rest/routers/desktop.ts:139:7	rewrites keys the object already has
+-	midday-ai/midday/apps/dashboard/src/components/notification-settings.tsx:71:9
+false	midday-ai/midday/apps/dashboard/src/components/search/search.tsx:722:9	key is a result type the server sets
+-	midday-ai/midday/apps/dashboard/src/components/search/search.tsx:738:9
+-	midday-ai/midday/apps/dashboard/src/components/search/search.tsx:747:7
+false	midday-ai/midday/apps/dashboard/src/components/search/search.tsx:796:9	key is a group name taken from the same object
+-	midday-ai/midday/apps/dashboard/src/components/tables/transactions/data-table.tsx:446:15
+-	midday-ai/midday/apps/dashboard/src/hooks/use-sticky-columns.ts:63:9
+-	midday-ai/midday/apps/dashboard/src/hooks/use-table-settings.ts:96:11
+false	midday-ai/midday/apps/dashboard/src/store/inbox.ts:27:9	key is a row id from the server
+-	midday-ai/midday/apps/dashboard/src/store/inbox.ts:54:11
+-	midday-ai/midday/apps/dashboard/src/utils/table-settings.ts:68:7
+false	midday-ai/midday/apps/dashboard/src/utils/transaction-filters.ts:115:5	keys are typed filter names the callers write in code
+-	midday-ai/midday/apps/website/src/components/chat.tsx:545:25
+false	midday-ai/midday/apps/website/src/lib/blog.ts:25:7	keys come from the site's own blog files
+-	midday-ai/midday/apps/website/src/lib/docs.ts:43:9
+false	midday-ai/midday/apps/worker/src/processors/accounting/sync-attachments.ts:229:11	key is an attachment id from the server
+-	midday-ai/midday/apps/worker/src/processors/inbox/no-match-scheduler.ts:62:13
+-	midday-ai/midday/apps/worker/src/processors/transactions/export-team-data.ts:49:9
+-	midday-ai/midday/apps/worker/src/processors/transactions/export-team-data.ts:51:9
+false	midday-ai/midday/apps/worker/src/processors/transactions/export-team-data.ts:53:9	keys are column names of a database row
+false	midday-ai/midday/packages/db/src/client.ts:50:9	keys are a constant list of error fields
+-	midday-ai/midday/packages/db/src/queries/customer-enrichment.ts:129:7
+false	midday-ai/midday/packages/db/src/queries/exhange-rates.ts:91:7	key is a currency code from the rates table
+-	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:153:11
+real	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:941:7	currency is any text the API accepts, used as a plain object key
+false	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:949:9	key is a project id from the database
+-	midday-ai/midday/packages/db/src/scripts/eval-similar-transactions.ts:29:5
+false	midday-ai/midday/packages/db/src/scripts/matching-eval-db.ts:90:5	command-line options of the developers' own script
+-	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:118:7
+-	midday-ai/midday/packages/db/src/worker-client.ts:53:9
+-	midday-ai/midday/packages/documents/src/processors/base-extraction-engine.ts:450:11
+-	midday-ai/midday/packages/documents/src/processors/base-extraction-engine.ts:538:11
+false	midday-ai/midday/packages/documents/src/utils/cross-field-validation.ts:365:7	key is a field name the validation code itself sets
+false	midday-ai/midday/packages/documents/src/utils/cross-field-validation.ts:392:7	key is a field name the validation code itself sets
+-	midday-ai/midday/packages/documents/src/utils/merging.ts:218:11
+-	midday-ai/midday/packages/documents/src/utils/merging.ts:224:11
+false	midday-ai/midday/packages/documents/src/utils/merging.ts:228:9	keys are field names of a parsed invoice
+false	midday-ai/midday/packages/documents/src/utils/merging.ts:233:7	keys are field names of a parsed invoice
+-	midday-ai/midday/packages/documents/src/utils/merging.ts:284:11
+false	midday-ai/midday/packages/documents/src/utils/merging.ts:290:11	keys are field names of a parsed receipt
+-	midday-ai/midday/packages/documents/src/utils/merging.ts:294:9
+-	midday-ai/midday/packages/documents/src/utils/merging.ts:299:7
+real	midday-ai/midday/packages/import/src/csv-mapping-prompt.ts:62:9	key is a column name from the user's file; __proto__ would be dropped
+false	midday-ai/midday/packages/jobs/src/tasks/inbox/no-match-scheduler.ts:57:13	key is a team id from the database
+-	midday-ai/midday/packages/ui/src/components/animations/dashboard-animation.tsx:92:15
+-	midday-ai/midday/packages/ui/src/components/multiple-selector.tsx:119:7
+-	midday-ai/midday/packages/ui/src/components/multiple-selector.tsx:130:5
+-	midday-ai/midday/packages/workbench/src/api/router.ts:79:13
+-	midday-ai/midday/packages/workbench/src/core/queue-manager.ts:1004:11
+-	midday-ai/midday/packages/workbench/src/core/queue-manager.ts:1653:9
+real	midday-ai/midday/packages/workbench/src/ui/components/smart-search.tsx:57:7	key is any word typed in the search box; __proto__:x is lost
+false	midday-ai/midday/packages/workbench/src/ui/components/ui/chart.tsx:53:11	key always starts with --color-, so it can't be __proto__

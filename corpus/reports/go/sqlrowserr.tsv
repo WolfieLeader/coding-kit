@@ -1,0 +1,17 @@
+real	binwiederhier/ntfy/message/cache_sqlite_internal_test.go:25:16	A cut query plan leaves the check empty, so the test passes
+real	binwiederhier/ntfy/tools/pgimport/main.go:1024:21	A cut read compares only part of the rows and passes
+real	binwiederhier/ntfy/tools/pgimport/main.go:1032:17	A Postgres error at the end reads as no more rows
+real	binwiederhier/ntfy/tools/pgimport/main.go:1096:15	A cut read makes the content check report OK on partial data
+real	binwiederhier/ntfy/tools/pgimport/main.go:516:15	A cut read imports only some tiers and commits
+real	binwiederhier/ntfy/tools/pgimport/main.go:552:15	A cut read imports only some users and commits
+real	binwiederhier/ntfy/tools/pgimport/main.go:597:15	A cut read imports only some access rules and commits
+real	binwiederhier/ntfy/tools/pgimport/main.go:635:15	A cut read imports only some tokens and commits
+real	binwiederhier/ntfy/tools/pgimport/main.go:671:15	A cut read imports only some phone numbers and commits
+real	binwiederhier/ntfy/tools/pgimport/main.go:847:15	A cut read imports only some push subscriptions and commits
+real	binwiederhier/ntfy/tools/pgimport/main.go:883:20	A cut read imports part of the rows and still commits
+real	binwiederhier/ntfy/user/manager_sqlite_schema.go:488:15	A cut username list skips users, then the old table is dropped
+real	kenn-io/roborev/internal/daemon/ci_poller.go:2293:15	A read error is reported as repository not found, or hides an ambiguity
+real	kenn-io/roborev/internal/storage/db.go:1741:15	A missed column is not copied, then the old table is dropped
+real	kenn-io/roborev/internal/storage/db.go:2472:16	A missed column is not copied, then the old table is dropped
+real	kenn-io/roborev/internal/storage/db.go:573:26	A missed column loses its data when the old table is dropped
+real	kenn-io/roborev/internal/storage/repos.go:602:15	A cut read shows undercounted statistics as final
