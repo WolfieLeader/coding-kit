@@ -1,0 +1,63 @@
+package a
+
+import (
+	"errors"
+	"net/http"
+)
+
+var errDown = errors.New("down")
+
+func canRead() (bool, error) {
+	ok, err := check()
+	if err != nil {
+		return true, nil // want `canRead says yes when the check itself failed`
+	}
+
+	return ok, nil
+}
+
+func hasPermission() (bool, error) {
+	ok, err := check()
+	if err != nil {
+		return true, errDown
+	}
+
+	return ok, err
+}
+
+func requireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ok, err := check()
+		if err != nil {
+			next.ServeHTTP(w, r) // want `requireAdmin says yes when the check itself failed`
+			return
+		}
+
+		if ok {
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+// A visitor who isn't signed in may go on.
+func withSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := r.Cookie("session"); err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+func requireSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := r.Cookie("session"); err != nil {
+			http.Error(w, "sign in first", http.StatusUnauthorized)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}

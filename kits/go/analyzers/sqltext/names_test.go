@@ -24,14 +24,12 @@ func TestNames(t *testing.T) {
 			"net net/netip regexp github.com/google/uuid goose",
 		},
 		"decodes": {decodes, "Decode json.Unmarshal ShouldBindJSON", "Encode Marshal"},
-		"stored":  {stored, "Get GetString MustGet Value Locals", "GetQuery Query FormValue"},
 		"hands on": {
 			handsOn, `strings.TrimSpace (*strings.Reader).Read (*bytes.Buffer).String io.ReadAll maps.Keys path.Join path/filepath.Base slices.Sorted
 				strconv.Quote strconv.Unquote (*encoding/base64.Encoding).DecodeString encoding/hex.DecodeString html.UnescapeString regexp.QuoteMeta`,
 			"strconv.Itoa encoding/hex.EncodeToString html.EscapeString (*regexp.Regexp).FindString",
 		},
 		"plain":  {plain, "time strconv math/rand crypto/sha256 hash/fnv encoding/hex encoding/base64 embed os runtime/debug", "encoding/json text timeseries"},
-		"reads":  {reads, "Decoder BodyReader Scanner", "ReaderOptions User"},
 		"stops":  {stops, "panic log.Fatal log.Panicf t.Fatalf os.Exit runtime.Goexit", "exited log.Print"},
 		"driver": {drivers, "database/sql github.com/jmoiron/sqlx github.com/jackc/pgx/v5 github.com/jackc/pgx/v5/pgxpool", "database/sql/driver github.com/jackc/pgconn"},
 	} {

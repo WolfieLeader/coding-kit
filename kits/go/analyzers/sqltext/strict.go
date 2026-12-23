@@ -25,7 +25,7 @@ func reportUnwritten(pass *analysis.Pass, files []*ast.File) {
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.CallExpr:
-				sig, ok := under[*types.Signature](pass.TypesInfo.TypeOf(n.Fun))
+				sig, ok := typeutil.Under[*types.Signature](pass.TypesInfo.TypeOf(n.Fun))
 				if !ok || pass.TypesInfo.Types[n.Fun].IsType() {
 					return true
 				}
@@ -98,7 +98,7 @@ func driverText(sig *types.Signature) int {
 	}
 
 	if at < 0 || !isString(sig.Params().At(at).Type()) || !slices.ContainsFunc(slices.Collect(sig.Results().Variables()), func(v *types.Var) bool {
-		return isDriver(v) && slices.Contains(answers, typeName(v.Type()))
+		return isDriver(v) && slices.Contains(answers, typeutil.TypeName(v.Type()))
 	}) {
 		return -1
 	}
@@ -211,7 +211,7 @@ func (v vars) isWritten(text ast.Expr) bool {
 
 // isSQL reports the type query.SQL of the kit's template, which only its own package can fill.
 func isSQL(t types.Type) bool {
-	s, ok := under[*types.Struct](t)
+	s, ok := typeutil.Under[*types.Struct](t)
 
-	return ok && typeName(t) == "SQL" && !slices.ContainsFunc(slices.Collect(s.Fields()), (*types.Var).Exported)
+	return ok && typeutil.TypeName(t) == "SQL" && !slices.ContainsFunc(slices.Collect(s.Fields()), (*types.Var).Exported)
 }

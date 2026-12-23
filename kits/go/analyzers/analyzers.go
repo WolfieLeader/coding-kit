@@ -9,8 +9,11 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/boundedio"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/connectvalidate"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/connstream"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/droppedcheck"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/failopen"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/franzgo"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/gooselock"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/hostlink"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/httpclienttimeout"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/httperrortext"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
@@ -18,15 +21,23 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/jsonduration"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/jsonv2omitempty"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/mainrootctx"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/massassign"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/origincheck"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/passwordhash"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/pgxrowsaffected"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/plainhttp"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/protojson"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/requestcode"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/secretequal"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/sharedcache"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/shutdown"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/slogsafe"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/sqltext"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/stalewrite"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/telemetrykeys"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/testclock"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/timeequal"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/tokencheck"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/txscope"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/unfailabletest"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/validatetag"
@@ -71,27 +82,38 @@ func Custom() []*analysis.Analyzer {
 		boundedio.Analyzer,
 		connectvalidate.Analyzer,
 		connstream.Analyzer,
+		droppedcheck.Analyzer,
+		failopen.Analyzer,
 		franzgo.Analyzer,
 		gooselock.Analyzer,
+		hostlink.Analyzer,
 		httpclienttimeout.Analyzer,
 		httperrortext.Analyzer,
 		invisiblechar.Analyzer,
 		jsonduration.Analyzer,
-		protojson.Analyzer,
-		unfailabletest.Analyzer,
-		wirealloc.Analyzer,
 		jsonv2omitempty.Analyzer,
 		mainrootctx.Analyzer,
+		massassign.Analyzer,
+		origincheck.Analyzer,
+		passwordhash.Analyzer,
 		pgxrowsaffected.Analyzer,
+		plainhttp.Analyzer,
+		protojson.Analyzer,
+		requestcode.Analyzer,
 		secretequal.Analyzer,
+		sharedcache.Analyzer,
 		shutdown.Analyzer,
 		slogsafe.Analyzer,
 		sqltext.Analyzer,
+		stalewrite.Analyzer,
 		telemetrykeys.Analyzer,
 		testclock.Analyzer,
 		timeequal.Analyzer,
+		tokencheck.Analyzer,
 		txscope.Analyzer,
+		unfailabletest.Analyzer,
 		validatetag.Analyzer,
 		websocketorigin.Analyzer,
+		wirealloc.Analyzer,
 	}
 }

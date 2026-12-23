@@ -1,0 +1,350 @@
+// Package tokencheck reports three mistakes with a JSON Web Token.
+//
+// ParseUnverified reads a token and doesn't look at its signature, so anyone
+// can write one that says they are an admin. Its own documentation says: "don't
+// use this method unless you know what you're doing". These pass: a function that
+// reads a token this way to pick the key, and then parses the same token with it
+// (not one that falls back to it when the check failed);
+// an id_token that golang.org/x/oauth2 just got from the provider itself; and a
+// function with Unverified in its name, which leaves the question to its caller.
+//
+// Parse and ParseWithClaims say with their error that the signature is wrong, and
+// fill in the claims all the same. So token, _ := jwt.Parse(raw, key) takes any
+// token, unless the function asks token.Valid.
+//
+// NewWithClaims with claims that are written in the code and have no exp makes a
+// token that works forever, also after someone stole it, and so does New when
+// nothing sets "exp" on it. Claims that another function makes or gets, or that
+// get their end later, pass.
+package tokencheck
+
+import (
+	"go/ast"
+	"go/types"
+	"regexp"
+	"slices"
+
+	"golang.org/x/tools/go/analysis"
+
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/httpreq"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
+)
+
+var (
+	jwtPackage = regexp.MustCompile(`^github\.com/(?:golang-jwt/jwt|go-jose/go-jose)(?:/v\d+)?(?:/jwt)?$`)
+	golangJWT  = regexp.MustCompile(`^github\.com/golang-jwt/jwt(?:/v\d+)?$`)
+	unverified = regexp.MustCompile(`(?i)insecure|unsafe|unverified|withoutverif`)
+	parses     = regexp.MustCompile(`^(?:Claims|Parse|ParseWithClaims)$`)
+	verifies   = regexp.MustCompile(`^(?:[Vv]erify|[Vv]alidate)`)
+	prints     = regexp.MustCompile(`^(?:fmt|log|log/slog)$`)
+)
+
+// Analyzer reports a token that nobody checks, and one that never ends.
+var Analyzer = &analysis.Analyzer{
+	Name: "tokencheck",
+	Doc:  "report a JSON Web Token read without its signature, or signed with no end",
+	Run:  run,
+}
+
+const noEnd = "this token has no end, so a stolen one works forever: set ExpiresAt (\"exp\" in a MapClaims)"
+
+func run(pass *analysis.Pass) (any, error) {
+	httpreq.Decls(pass, func(s *httpreq.Scope) {
+		for call, fn := range s.Calls {
+			if fn.Pkg() == nil || !jwtPackage.MatchString(fn.Pkg().Path()) {
+				continue
+			}
+
+			switch fn.Name() {
+			case "ParseUnverified", "UnsafeClaimsWithoutVerification", "UnsafePayloadWithoutVerification":
+				if token := tokenOf(call, fn.Name()); !isVerifiedToo(s, call, token) && !isFromProvider(s, token) && !saysUnverified(s) {
+					pass.Reportf(call.Pos(), "%s reads the token and checks nothing, so anyone can write one that says they are an admin: "+
+						"use ParseWithClaims with the issuer's key", fn.Name())
+				}
+			case "NewWithClaims":
+				if len(call.Args) > 1 && hasNoEnd(s, call.Args[1], map[ast.Expr]bool{}) {
+					pass.Reportf(call.Args[1].Pos(), noEnd)
+				}
+			case "New":
+				if golangJWT.MatchString(fn.Pkg().Path()) && staysEndless(s, call) {
+					pass.Reportf(call.Pos(), noEnd)
+				}
+			}
+		}
+
+		for _, call := range droppedErrors(s) {
+			pass.Reportf(call.Pos(), "%s says with its error that the signature is wrong, and nobody reads it, "+
+				"so anyone can write a token that says they are an admin: check the error before you use the claims", typeutil.UsedIdent(call.Fun).Name)
+		}
+	})
+
+	return nil, nil
+}
+
+// droppedErrors returns jwt.Parse(raw, key) of token, _ := jwt.Parse(raw, key), when
+// the declaration doesn't ask token.Valid either.
+func droppedErrors(s *httpreq.Scope) []*ast.CallExpr {
+	var dropped []*ast.CallExpr
+
+	for n := range ast.Preorder(s.Decl) {
+		var (
+			call *ast.CallExpr
+			to   []ast.Expr
+		)
+
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			if t := s.Info.TypeOf(n.X); n.Sel.Name == "Valid" && t != nil && typeutil.TypeName(t) == "Token" {
+				return nil
+			}
+		case *ast.ExprStmt:
+			call, _ = ast.Unparen(n.X).(*ast.CallExpr)
+		case *ast.AssignStmt:
+			if len(n.Rhs) == 1 && isBlank(n.Lhs[len(n.Lhs)-1]) {
+				call, _ = ast.Unparen(n.Rhs[0]).(*ast.CallExpr)
+				to = n.Lhs
+			}
+		}
+
+		fn := typeutil.CalleeFunc(s.Info, call)
+		if fn == nil || fn.Pkg() == nil || !jwtPackage.MatchString(fn.Pkg().Path()) {
+			continue
+		}
+
+		// Parse with both dropped gives nothing to use.
+		isUsed := fn.Name() == "Parse" && len(to) == 2 && !isBlank(to[0])
+		if isUsed || fn.Name() == "ParseWithClaims" || typeutil.TypeName(recvOf(fn)) == "JSONWebToken" && fn.Name() == "Claims" {
+			dropped = append(dropped, call)
+		}
+	}
+
+	return dropped
+}
+
+func recvOf(fn *types.Func) types.Type {
+	if recv := fn.Signature().Recv(); recv != nil {
+		return recv.Type()
+	}
+
+	return types.Typ[types.Invalid]
+}
+
+func isBlank(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+
+	return ok && id.Name == "_"
+}
+
+// tokenOf returns the token that call reads: parser.ParseUnverified(token, …), or
+// token.UnsafeClaimsWithoutVerification(…).
+func tokenOf(call *ast.CallExpr, name string) ast.Expr {
+	if name == "ParseUnverified" && len(call.Args) > 0 {
+		return call.Args[0]
+	}
+
+	return receiver(call)
+}
+
+// isFromProvider reports answer.Extra("id_token").(string), which needs no other
+// proof when it came over TLS (OpenID Connect Core 3.1.3.7).
+func isFromProvider(s *httpreq.Scope, token ast.Expr) bool {
+	return token != nil && slices.ContainsFunc(append(s.Held(token), token), func(e ast.Expr) bool {
+		if text, ok := ast.Unparen(e).(*ast.TypeAssertExpr); ok {
+			e = text.X
+		}
+
+		call, ok := ast.Unparen(e).(*ast.CallExpr)
+
+		return ok && typeutil.IsMethod(typeutil.CalleeFunc(s.Info, call), "golang.org/x/oauth2", "Token", "Extra") &&
+			s.Text(call.Args[0]) == "id_token"
+	})
+}
+
+func saysUnverified(s *httpreq.Scope) bool {
+	fn, ok := s.Decl.(*ast.FuncDecl)
+
+	return ok && unverified.MatchString(fn.Name.Name)
+}
+
+// isVerifiedToo reports whether the declaration also checks the token that call
+// reads. In if err != nil { ParseUnverified(…) } the check has just failed.
+func isVerifiedToo(s *httpreq.Scope, call *ast.CallExpr, token ast.Expr) bool {
+	if token == nil {
+		return false
+	}
+
+	facts := s.When(call)
+
+	for other, fn := range s.Calls {
+		isCheck := fn.Pkg() != nil && jwtPackage.MatchString(fn.Pkg().Path()) && parses.MatchString(fn.Name()) ||
+			verifies.MatchString(fn.Name()) && !httpreq.IsShape(fn)
+
+		if isCheck && slices.ContainsFunc(append(slices.Clone(other.Args), receiver(other)), func(e ast.Expr) bool {
+			return e != nil && types.ExprString(e) == types.ExprString(token)
+		}) && !slices.ContainsFunc(facts, func(f httpreq.Fact) bool { return s.Failed(f) == other }) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func receiver(call *ast.CallExpr) ast.Expr {
+	if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
+		return sel.X
+	}
+
+	return nil
+}
+
+// hasNoEnd reports claims that are written here, all of them, and say nothing of when the token ends.
+func hasNoEnd(s *httpreq.Scope, claims ast.Expr, seen map[ast.Expr]bool) bool {
+	held := s.Held(claims)
+	if len(held) != 1 || seen[held[0]] || setsEnd(s, claims) {
+		return false
+	}
+
+	seen[held[0]] = true
+
+	lit := literal(held[0])
+	if lit == nil {
+		return false
+	}
+
+	if _, ok := typeutil.Under[*types.Map](s.Info.TypeOf(lit)); ok {
+		return !slices.ContainsFunc(lit.Elts, func(e ast.Expr) bool {
+			kv, ok := e.(*ast.KeyValueExpr)
+
+			return !ok || s.Text(kv.Key) == "exp" || s.Text(kv.Key) == ""
+		})
+	}
+
+	return structHasNoEnd(s, lit, seen)
+}
+
+// structHasNoEnd looks for ExpiresAt in a struct, and in the claims that it embeds.
+func structHasNoEnd(s *httpreq.Scope, lit *ast.CompositeLit, seen map[ast.Expr]bool) bool {
+	st, ok := typeutil.Under[*types.Struct](s.Info.TypeOf(lit))
+	if !ok || !canEnd(s.Info.TypeOf(lit)) {
+		return false // it says elsewhere when it ends
+	}
+
+	for i, value := range lit.Elts {
+		field := st.Field(min(i, st.NumFields()-1))
+
+		if kv, ok := value.(*ast.KeyValueExpr); ok {
+			name, _ := kv.Key.(*ast.Ident)
+			field, _ = s.Info.ObjectOf(name).(*types.Var)
+			value = kv.Value
+		}
+
+		switch {
+		case field == nil || field.Name() == "ExpiresAt":
+			return false
+		case field.Embedded() && canEnd(field.Type()):
+			return hasNoEnd(s, value, seen)
+		}
+	}
+
+	return true
+}
+
+// canEnd reports a type with the field ExpiresAt, also in one that it embeds.
+func canEnd(t types.Type) bool {
+	obj, _, _ := types.LookupFieldOrMethod(t, true, nil, "ExpiresAt")
+	end, ok := obj.(*types.Var)
+
+	return ok && end.IsField()
+}
+
+// setsEnd reports claims.ExpiresAt = …, claims["exp"] = … and a function that
+// gets the claims and may set it, anywhere in the declaration.
+func setsEnd(s *httpreq.Scope, claims ast.Expr) bool {
+	name, ok := ast.Unparen(claims).(*ast.Ident)
+	if !ok {
+		return false
+	}
+
+	for call, fn := range s.Calls {
+		if fn.Name() != "NewWithClaims" && (fn.Pkg() == nil || !prints.MatchString(fn.Pkg().Path())) &&
+			slices.ContainsFunc(call.Args, func(e ast.Expr) bool { return uses(s, e, name) }) {
+			return true
+		}
+	}
+
+	return assigns(s, func(to ast.Expr) bool {
+		switch to := to.(type) {
+		case *ast.SelectorExpr:
+			return (to.Sel.Name == "ExpiresAt" || canEnd(s.Info.TypeOf(to))) && uses(s, to.X, name)
+		case *ast.IndexExpr:
+			return s.Text(to.Index) == "exp" && uses(s, to.X, name)
+		}
+
+		return false
+	})
+}
+
+// assigns reports whether the declaration assigns to such a place.
+func assigns(s *httpreq.Scope, isIt func(ast.Expr) bool) bool {
+	for n := range ast.Preorder(s.Decl) {
+		if assign, ok := n.(*ast.AssignStmt); ok && slices.ContainsFunc(assign.Lhs, func(to ast.Expr) bool { return isIt(ast.Unparen(to)) }) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// staysEndless reports token := jwt.New(method) that is signed here, when nothing here gives it an end.
+func staysEndless(s *httpreq.Scope, made *ast.CallExpr) bool {
+	isSigned := false
+
+	for call, fn := range s.Calls {
+		isIt := func(e ast.Expr) bool { return s.IsMadeOf(e, made) }
+
+		switch {
+		case call == made:
+		case fn.Name() == "SignedString" && isIt(receiver(call)):
+			isSigned = true
+		case slices.ContainsFunc(call.Args, isIt):
+			return false // it may set the end
+		}
+	}
+
+	return isSigned && !assigns(s, func(to ast.Expr) bool {
+		switch to := to.(type) {
+		case *ast.SelectorExpr:
+			return to.Sel.Name == "ExpiresAt" || to.Sel.Name == "Claims"
+		case *ast.IndexExpr:
+			return s.Text(to.Index) == "exp"
+		}
+
+		return false
+	})
+}
+
+// uses reports whether e is the variable name, or a field of it.
+func uses(s *httpreq.Scope, e ast.Expr, name *ast.Ident) bool {
+	for {
+		switch x := ast.Unparen(e).(type) {
+		case *ast.SelectorExpr:
+			e = x.X
+		case *ast.UnaryExpr:
+			e = x.X
+		case *ast.Ident:
+			return s.Info.ObjectOf(x) == s.Info.ObjectOf(name)
+		default:
+			return false
+		}
+	}
+}
+
+func literal(e ast.Expr) *ast.CompositeLit {
+	if addr, ok := ast.Unparen(e).(*ast.UnaryExpr); ok {
+		e = addr.X
+	}
+
+	lit, _ := ast.Unparen(e).(*ast.CompositeLit)
+
+	return lit
+}

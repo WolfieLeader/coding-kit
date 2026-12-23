@@ -30,11 +30,12 @@
 // Nobody guesses in these, so they are not reported: a comparison with a
 // constant or a text put together with one (issuer+"/oauth/token", but not
 // "Bearer "+token); a digest that a Hash function returns for one value, since
-// a second is a key; two fields of one value (r.Password != r.PasswordConfirm), since the
-// caller sent both; one field, other than a password, of two values both named
-// as stored (row.Token != current.Token); two fields or more of a value and its
-// older copy, compared in one condition to see whether anything changed; and a
-// token looked for among the words of a header with strings.EqualFold.
+// a second is a key; two fields of one value (r.Password != r.PasswordConfirm),
+// since the caller sent both; one field, other than a password, of two values
+// both named as stored (row.Token != current.Token); two fields or more of a
+// value and its older copy, compared in one condition to see whether anything
+// changed; and a token looked for among the words of a header with
+// strings.EqualFold.
 package secretequal
 
 import (
@@ -42,6 +43,7 @@ import (
 	exact "go/constant"
 	"go/token"
 	"go/types"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -71,7 +73,7 @@ var labelWords = []string{"name", "type", "kind", "id"}
 // lastLabelWords do so at the end of the name, whatever stands between:
 // accountPasswordResetPath, apiKeyEnv, tokenUsage.
 var lastLabelWords = []string{
-	"usage", "count", "limit", "path", "url", "endpoint", "env", "prefix", "hash", "fingerprint", "parameter",
+	"usage", "count", "limit", "path", "url", "endpoint", "env", "file", "prefix", "hash", "fingerprint", "parameter",
 }
 
 // hashedWords make a name that ends in hash a secret all the same: signatureHash, passwordHash.
@@ -96,6 +98,10 @@ var againWords = []string{"confirm", "confirmed", "confirmation", "repeat", "rep
 
 // requestWords mark one the caller did send, whatever else the name says: currentReq.
 var requestWords = []string{"req", "request", "body", "query", "header", "params", "form"}
+
+// scheme matches what stands before the secret of an Authorization header, also
+// in the format of a Sprintf: "Bearer ", "Token %s".
+var scheme = regexp.MustCompile(`^(?:[A-Za-z][\w-]* (?:%[sv])?|(?i:bearer))$`)
 
 // Analyzer reports secrets compared in variable time.
 var Analyzer = &analysis.Analyzer{
@@ -123,7 +129,7 @@ const message = "compare secrets in constant time with subtle.ConstantTimeCompar
 
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
-		vars := hashSums(pass.TypesInfo, insp)
+		vars := heldBy(pass, insp)
 		kept := copies(pass.TypesInfo, insp)
 		guessed := false // whether a guess can reach the file at hand
 		nodes := []ast.Node{(*ast.File)(nil), (*ast.BinaryExpr)(nil), (*ast.CallExpr)(nil)}
@@ -156,11 +162,17 @@ func run(pass *analysis.Pass) (any, error) {
 	})
 }
 
-// macVars holds the variables set from hmac.New (macs) and from an HMAC's Sum (sums).
-type macVars struct{ macs, sums map[types.Object]bool }
+// held holds the variables set from hmac.New (macs), from an HMAC's Sum (sums)
+// and from a text around a secret (texts), such as "Bearer "+cfg.Token, and those
+// that go through the words of a header (words), which HTTP calls tokens.
+type held struct {
+	macs, sums, words map[types.Object]bool
+	texts             map[types.Object]ast.Expr
+}
 
-// hashSums finds the variables set from hmac.New and from an HMAC's Sum.
-func hashSums(info *types.Info, insp *inspector.Inspector) macVars {
+// heldBy finds the variables that hold an HMAC or a text around a secret.
+func heldBy(pass *analysis.Pass, insp *inspector.Inspector) held {
+	info := pass.TypesInfo
 	macs := map[types.Object]bool{} // variables set from hmac.New
 	assignments(insp, func(id *ast.Ident, value ast.Expr) {
 		if call, ok := ast.Unparen(value).(*ast.CallExpr); ok && typeutil.IsFunc(typeutil.CalleeFunc(info, call), "crypto/hmac", "New") {
@@ -170,16 +182,47 @@ func hashSums(info *types.Info, insp *inspector.Inspector) macVars {
 		}
 	})
 
-	sums := map[types.Object]bool{}
+	sums, texts := map[types.Object]bool{}, map[types.Object]ast.Expr{}
 	assignments(insp, func(id *ast.Ident, value ast.Expr) {
+		obj := info.ObjectOf(id)
+		if obj == nil {
+			return
+		}
+
 		if isMACSum(info, macs, unwrap(info, value)) {
-			if obj := info.ObjectOf(id); obj != nil {
-				sums[obj] = true
+			sums[obj] = true
+		}
+
+		if inside := inText(pass, value); inside != nil {
+			texts[obj] = inside
+		}
+	})
+
+	return held{macs, sums, headerWords(info, insp), texts}
+}
+
+// headerWords finds token in for _, token := range strings.Split(r.Header.Get("Connection"), ",").
+func headerWords(info *types.Info, insp *inspector.Inspector) map[types.Object]bool {
+	words := map[types.Object]bool{}
+
+	insp.Preorder([]ast.Node{(*ast.RangeStmt)(nil)}, func(n ast.Node) {
+		loop, _ := n.(*ast.RangeStmt)
+
+		isOfHeader := false
+
+		for part := range ast.Preorder(loop.X) {
+			e, ok := part.(ast.Expr)
+			isOfHeader = isOfHeader || ok && typeutil.IsNamedType(info.TypeOf(e), "net/http", "Header")
+		}
+
+		for _, e := range []ast.Expr{loop.Key, loop.Value} {
+			if id, ok := e.(*ast.Ident); ok && isOfHeader && info.Defs[id] != nil {
+				words[info.Defs[id]] = true
 			}
 		}
 	})
 
-	return macVars{macs, sums}
+	return words
 }
 
 // assignments calls record with each identifier an assignment or a var
@@ -254,7 +297,7 @@ func isMACSum(info *types.Info, macs map[types.Object]bool, e ast.Expr) bool {
 
 // comparesSecret says whether x and y are text or bytes, neither a constant
 // nor both fields of one value, and one of them a secret.
-func comparesSecret(pass *analysis.Pass, vars macVars, guessed bool, x, y ast.Expr) bool {
+func comparesSecret(pass *analysis.Pass, vars held, guessed bool, x, y ast.Expr) bool {
 	if constant(pass, x) || constant(pass, y) || !textual(pass.TypesInfo.TypeOf(x)) || !textual(pass.TypesInfo.TypeOf(y)) ||
 		sameValueFields(pass.TypesInfo, x, y) {
 		return false
@@ -264,7 +307,7 @@ func comparesSecret(pass *analysis.Pass, vars macVars, guessed bool, x, y ast.Ex
 		return true
 	}
 
-	return !public(pass, x) && !public(pass, y) && !typedTwice(pass, x, y) && (secretName(pass, guessed, x) || secretName(pass, guessed, y)) &&
+	return !public(pass, x) && !public(pass, y) && !typedTwice(pass, x, y) && (secretName(pass, vars, guessed, x) || secretName(pass, vars, guessed, y)) &&
 		!storedFields(pass.TypesInfo, x, y)
 }
 
@@ -411,17 +454,46 @@ func public(pass *analysis.Pass, e ast.Expr) bool {
 
 		return fn != nil && len(e.Args) == 1 && typeutil.Words(fn.Name())[0] == "hash"
 	case *ast.BinaryExpr:
-		return (constant(pass, e.X) || constant(pass, e.Y)) && !bearer(pass, e.X)
+		return (constant(pass, e.X) || constant(pass, e.Y)) && !scheme.MatchString(text(pass, e.X))
 	}
 
 	return false
 }
 
-// bearer says whether e is the constant before the token of an Authorization header.
-func bearer(pass *analysis.Pass, e ast.Expr) bool {
-	value := pass.TypesInfo.Types[e].Value
+// text returns the constant text of e, or "".
+func text(pass *analysis.Pass, e ast.Expr) string {
+	if value := pass.TypesInfo.Types[e].Value; value != nil && value.Kind() == exact.String {
+		return exact.StringVal(value)
+	}
 
-	return value != nil && value.Kind() == exact.String && strings.EqualFold(strings.TrimSpace(exact.StringVal(value)), "bearer")
+	return ""
+}
+
+// inText returns what a text is made around: cfg.Token in "Bearer "+cfg.Token,
+// fmt.Sprintf("Bearer %s", cfg.Token), []byte(cfg.Token) and
+// strings.ToLower(cfg.Token), and the name in os.Getenv("ADMIN_TOKEN").
+func inText(pass *analysis.Pass, e ast.Expr) ast.Expr {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.BinaryExpr:
+		if scheme.MatchString(text(pass, e.X)) {
+			return e.Y
+		}
+	case *ast.CallExpr:
+		fn := typeutil.CalleeFunc(pass.TypesInfo, e)
+
+		switch {
+		case typeutil.IsFunc(fn, "fmt", "Sprintf") && len(e.Args) == 2 && scheme.MatchString(text(pass, e.Args[0])):
+			return e.Args[1]
+		case len(e.Args) != 1:
+			return nil
+		case pass.TypesInfo.Types[e.Fun].IsType(), typeutil.IsFunc(fn, "os", "Getenv"),
+			typeutil.IsFunc(fn, "strings", "ToLower"), typeutil.IsFunc(fn, "strings", "ToUpper"),
+			typeutil.IsFunc(fn, "strings", "TrimSpace"):
+			return e.Args[0]
+		}
+	}
+
+	return nil
 }
 
 // sameValueFields says whether x and y are fields of the same value, such as
@@ -492,7 +564,7 @@ func containsAny(names, set []string) bool {
 }
 
 // holdsMAC says whether e is an HMAC's Sum, or a variable set from one.
-func holdsMAC(pass *analysis.Pass, vars macVars, e ast.Expr) bool {
+func holdsMAC(pass *analysis.Pass, vars held, e ast.Expr) bool {
 	inner := unwrap(pass.TypesInfo, e)
 	if id, ok := inner.(*ast.Ident); ok && vars.sums[pass.TypesInfo.Uses[id]] {
 		return true
@@ -526,24 +598,33 @@ func textual(t types.Type) bool {
 }
 
 // secretName says whether e is held in a name that marks a secret: a
-// variable, a field, a method's result, a conversion of one of those, or an
-// Authorization header made of one.
-func secretName(pass *analysis.Pass, guessed bool, e ast.Expr) bool {
+// variable, a field, a method's result, or a text around one of those, also when
+// a variable of another name holds it: want := "Bearer " + cfg.Token.
+func secretName(pass *analysis.Pass, vars held, guessed bool, e ast.Expr) bool {
+	if inside := inText(pass, e); inside != nil {
+		return secretName(pass, vars, guessed, inside)
+	}
+
 	var name string
 
 	switch e := ast.Unparen(e).(type) {
-	case *ast.BinaryExpr:
-		return bearer(pass, e.X) && secretName(pass, guessed, e.Y)
+	case *ast.BasicLit:
+		name = text(pass, e)
 	case *ast.Ident:
+		if vars.words[pass.TypesInfo.Uses[e]] {
+			return false
+		}
+
+		// Without the texts, as want = "Bearer " + want leads back to itself.
+		if inside := vars.texts[pass.TypesInfo.Uses[e]]; inside != nil && secretName(pass, held{words: vars.words}, guessed, inside) {
+			return true
+		}
+
 		name = e.Name
 	case *ast.SelectorExpr:
 		name = e.Sel.Name
 	case *ast.CallExpr:
-		if tv, ok := pass.TypesInfo.Types[e.Fun]; ok && tv.IsType() && len(e.Args) == 1 {
-			return secretName(pass, guessed, e.Args[0])
-		}
-
-		return secretName(pass, guessed, e.Fun)
+		return secretName(pass, vars, guessed, e.Fun)
 	}
 
 	return secretWordsIn(typeutil.Words(name), guessed)

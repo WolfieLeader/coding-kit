@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/httpreq"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
@@ -153,7 +154,7 @@ func (c *checker) exportFacts() {
 				}
 			}
 
-			if s, ok := under[*types.Struct](obj.Type()); ok {
+			if s, ok := typeutil.Under[*types.Struct](obj.Type()); ok {
 				for f := range s.Fields() {
 					if f.Pkg() == c.pass.Pkg { // not so in type Range net.IPNet
 						c.exportOrigin(f, f, unknown)
@@ -198,7 +199,7 @@ func (c *checker) exportOrigin(of types.Object, v *types.Var, safest source) {
 		from = max(c.variable(v, false), c.worst)
 	})
 
-	if (from <= safest || from == request) && of.Exported() && isText(v.Type()) && len(c.holds[v]) > 0 {
+	if (from <= safest || from == request) && of.Exported() && httpreq.IsText(v.Type()) && len(c.holds[v]) > 0 {
 		c.pass.ExportObjectFact(of, &origin{from})
 	}
 }

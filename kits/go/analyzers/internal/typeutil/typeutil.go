@@ -4,6 +4,7 @@ package typeutil
 import (
 	"go/ast"
 	"go/build/constraint"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"os"
@@ -378,4 +379,37 @@ func Words(name string) []string {
 	}
 
 	return ws
+}
+
+// Under returns t's underlying type as a T.
+func Under[T types.Type](t types.Type) (T, bool) {
+	if t == nil {
+		var none T
+
+		return none, false
+	}
+
+	u, ok := t.Underlying().(T)
+
+	return u, ok
+}
+
+// IsTrue reports a constant that is true.
+func IsTrue(info *types.Info, e ast.Expr) bool {
+	value := info.Types[e].Value
+
+	return value != nil && value.Kind() == constant.Bool && constant.BoolVal(value)
+}
+
+// TypeName returns the name of t or *t, or "" when it has none.
+func TypeName(t types.Type) string {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = p.Elem()
+	}
+
+	if n, ok := types.Unalias(t).(*types.Named); ok {
+		return n.Obj().Name()
+	}
+
+	return ""
 }

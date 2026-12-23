@@ -1,0 +1,1 @@
+../../../websocketorigin/testdata/src/github.com
