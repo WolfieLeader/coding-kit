@@ -76,6 +76,29 @@ pub fn stop() -> i64 needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+## Bad: a filter that can be left out
+
+```ts
+import type { SQL } from "drizzle-orm";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { users } from "./schema.ts";
+
+export async function remove(db: NodePgDatabase, filter?: SQL) {
+  await db.delete(users).where(filter); // bad
+}
+```
+
+> **No Go case:** the filter is text, and an empty one is the delete of every row above.
+
+```blood
+namespace app
+
+pub fn remove(name: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filter = sql.where_all([sql.opt(name, |n: str| sql"name = $n")])
+    sql"DELETE FROM users $filter".exec()? // bad
+}
+```
+
 ## Good: one row
 
 ```ts

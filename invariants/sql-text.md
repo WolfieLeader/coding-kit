@@ -260,3 +260,46 @@ pub fn stop() -> i64 needs { sql.Db } fails { sql.Error } {
     sql.exec("UPDATE users SET seen = true $ACTIVE", [])?
 }
 ```
+
+## Look-alike: a name that is checked against our own list
+
+```ts
+import type { Client } from "pg";
+
+const COLUMNS: ReadonlySet<string> = new Set(["id", "name"]);
+
+export async function sorted(db: Client, column: string) {
+  if (!COLUMNS.has(column)) throw new Error("no such column");
+  return await db.query(`SELECT id FROM users ORDER BY ${column}`);
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"database/sql"
+)
+
+func sorted(ctx context.Context, db *sql.DB, column string) (*sql.Rows, error) {
+	text := "SELECT id FROM users ORDER BY id"
+	switch column {
+	case "name":
+		text = "SELECT id FROM users ORDER BY name"
+	}
+	return db.QueryContext(ctx, text)
+}
+```
+
+```blood
+namespace app
+
+pub fn sorted(column: str) -> sql.Query {
+    let order = match column {
+        "name" => "name",
+        _ => "id",
+    }
+    sql"SELECT id FROM users ORDER BY ${sql.unsafe_raw(order)}"
+}
+```

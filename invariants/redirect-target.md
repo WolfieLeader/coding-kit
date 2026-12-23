@@ -90,3 +90,37 @@ pub fn back(req: http.Request) -> http.Response {
     http.Response.status(302).with_header("location", to)
 }
 ```
+
+## Look-alike: an address that is checked to be ours
+
+```ts
+import { Hono } from "hono";
+
+export const app = new Hono().get("/back", (c) => {
+  const target = new URL(c.req.query("next") ?? "/", c.req.url);
+  if (target.origin !== "https://app.example.com") return c.redirect("/");
+  return c.redirect(target.href);
+});
+```
+
+```go
+package back
+
+import (
+	"net/http"
+	"net/url"
+)
+
+func back(w http.ResponseWriter, r *http.Request) {
+	target, err := url.Parse(r.FormValue("next"))
+	if err != nil || target.Host != "app.example.com" {
+		http.Redirect(w, r, "/", http.StatusFound)
+		return
+	}
+	http.Redirect(w, r, "https://app.example.com"+target.EscapedPath(), http.StatusFound) // reported
+}
+```
+
+> **Go differs:** gosec sees neither the check nor the fixed host in front.
+
+> **No Blood case:** its kit has no rule to compare yet.

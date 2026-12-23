@@ -34,6 +34,36 @@ pub fn login(token: str) -> Option<str> {
 }
 ```
 
+## Bad: a script can read the session
+
+```ts
+import { Hono } from "hono";
+import { setCookie } from "hono/cookie";
+
+export const app = new Hono().post("/login", (c) => {
+  setCookie(c, "session", crypto.randomUUID(), { httpOnly: false, secure: true, sameSite: "Lax" }); // bad
+  return c.body(null, 204);
+});
+```
+
+```go
+package login
+
+import "net/http"
+
+func login(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{Name: "session", Value: token, Secure: true, SameSite: http.SameSiteLaxMode}) // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn login(token: str) -> Option<str> {
+    http.Cookie.format("session", token, http.CookieOptions { http_only: false }) // bad
+}
+```
+
 ## Good: all three are on
 
 ```ts
