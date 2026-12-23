@@ -199,3 +199,24 @@ pub fn armed(order: Order, name: str) -> i64 needs { sql.Db } fails { sql.Error 
 pub fn defaulted(order: Option<str>) -> sql.Query {
     sql.unsafe_raw("ORDER BY id ${order ?? "ASC"}")
 }
+
+priv fn text_for(name: str) -> str { "DELETE FROM users WHERE name = '$name'" }
+
+/// Our own function builds the text.
+pub fn forget_for(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec(text_for(name), [])?
+}
+
+pub fn forget_listed(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec(std.text.join(["DELETE FROM users WHERE name = '", name.clone(), "'"], ""), [])?
+}
+
+pub fn forget_added(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let text = std.text.concat("DELETE FROM users WHERE name = ", name)
+    sql.exec(text, [])?
+}
+
+/// The caller gives the pieces, and our own function makes a query of them.
+pub fn run_pieces(pieces: Vec<str>) needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec(std.text.join(pieces, " "), [])?
+}

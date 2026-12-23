@@ -225,6 +225,10 @@ describe("commit-msg", () => {
     "Merge branch 'main' into feature",
     "Merge remote-tracking branch 'origin/main' into feature",
     'Revert "fix(hooks): a"\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567.',
+    'Reapply "fix(hooks): a"\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567.',
+    "Merge branches 'a' and 'b' into feature",
+    "docs: say where the connector comes from\n\nIt is generated with Airbyte.",
+    "fix: a\n\nCo-authored-by: Claude Abbott <claude.abbott@example.com>",
   ])("accepts %j", (message) => {
     expect(commitMsg(message)).toStrictEqual({ status: 0, stderr: "" });
   });
@@ -233,6 +237,9 @@ describe("commit-msg", () => {
     "fix: a\n\nCo-authored-by: renovate[bot] <bot@example.com>",
     "fix: a\n\nGenerated with [Claude Code](https://example.com)",
     "fix: a\n\nAssisted-by: Claude",
+    "fix: a\n\nCo-authored-by: Claude <claude@example.com>",
+    "fix: a\n\nCo-authored-by: Claude Code <claude@example.com>",
+    "fix: a\n\nThis was generated with AI.",
     "fix: a\n\nGenerated-by: Codex",
     "Merge",
     'Revert "wip',

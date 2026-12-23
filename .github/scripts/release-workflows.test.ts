@@ -51,6 +51,24 @@ describe("release workflows", () => {
     expect(found).toEqual([]);
   });
 
+  it("publishes only on tags that the ruleset keeps for maintainers", () => {
+    const ruleset: { readonly conditions: { readonly ref_name: { readonly include: readonly string[] } } } = JSON.parse(
+      readFileSync(join(root, ".github/rulesets/release-tags.json"), "utf8"),
+    );
+    // A `*` of a ruleset stands for anything but a slash.
+    const kept = ruleset.conditions.ref_name.include.map(
+      (pattern) => new RegExp(`^${pattern.split("*").map(RegExp.escape).join("[^/]*")}$`),
+    );
+    const tags = readdirSync(join(root, ".github/workflows")).flatMap((file) => {
+      const text = readFileSync(join(root, ".github/workflows", file), "utf8");
+      const block = PUBLISH.test(text) ? (/^    tags:\n((?: {6}- .+\n)+)/m.exec(text)?.[1] ?? "") : "";
+      return [...block.matchAll(/- "(.+)"/g)].map((match) => `refs/tags/${(match[1] ?? "").replaceAll("*", "1")}`);
+    });
+
+    expect(tags).toEqual(["refs/tags/v1.1.1", "refs/tags/kits/go/1/v1.1.1"]);
+    expect(tags.filter((tag) => !kept.some((pattern) => pattern.test(tag)))).toEqual([]);
+  });
+
   it("flags a publish on a push to main, beside a tag, or by hand", () => {
     const job = "jobs:\n  release:\n    steps:\n      - run: cargo publish\n";
     expect(untaggedRelease(`on:\n  push:\n    branches: [main]\n${job}`)).toBe(

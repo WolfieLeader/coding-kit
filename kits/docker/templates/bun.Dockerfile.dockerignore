@@ -2,6 +2,7 @@
 .git
 **/node_modules
 **/dist
+**/.npmrc
 **/.env
 **/.env.*
 !**/.env.example

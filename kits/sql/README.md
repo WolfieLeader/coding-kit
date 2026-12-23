@@ -68,6 +68,7 @@ The kit's own checks are in [checks.yaml](checks.yaml), and [RULES.md](RULES.md)
 | [`postgres-19`](RULES.md#postgres-19) | `REPACK` when targeting PostgreSQL 18 |
 | [`set-expression`](RULES.md#set-expression) | `ALTER COLUMN ... SET EXPRESSION` |
 | [`view-security-invoker`](RULES.md#view-security-invoker) | a `CREATE VIEW` without `WITH (security_invoker = true)`, or an `ALTER` that turns it off, which checks the view owner's permissions and row-level security instead of the caller's |
+| [`all-rows`](RULES.md#all-rows) | a `DELETE` or an `UPDATE` with no `WHERE` of its own, also inside a `WITH` or a `DO` block. Write `WHERE true` when every row is meant |
 
 The linters a project already runs hold the rest of the decisions, in its code:
 

@@ -1,0 +1,58 @@
+# Neither container lists the port, so nothing says which of the two serves it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pair
+spec:
+  selector:
+    matchLabels:
+      app: pair
+  template:
+    metadata:
+      labels:
+        app: pair
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: proxy
+          image: registry.example.com/proxy:1.2.3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+        - name: exporter
+          image: registry.example.com/exporter:1.2.3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pair
+spec:
+  selector:
+    app: pair
+  ports:
+    - port: 80
+      targetPort: 8080

@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 /**
  * Trojan Source (CVE-2021-42574) BiDi controls, zero-width formatting characters, invisible Hangul
@@ -139,7 +138,6 @@ function runCli(): void {
   }
 }
 
-const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+if (import.meta.main) {
   runCli();
 }

@@ -1,8 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 
 import { findDisallowedDisables, runSteps, type Step } from "../../kits/repo/verify/verify.ts";
 
@@ -33,7 +32,11 @@ function cleanGitEnv(): NodeJS.ProcessEnv {
 const STEP_ENV = cleanGitEnv();
 
 function gitLines(gitArgs: readonly string[]): { readonly ok: boolean; readonly lines: string[] } {
-  const res = spawnSync("git", ["-c", "core.quotePath=false", ...gitArgs], { encoding: "utf8", env: STEP_ENV });
+  const res = spawnSync("git", ["-c", "core.quotePath=false", ...gitArgs], {
+    encoding: "utf8",
+    env: STEP_ENV,
+    maxBuffer: 256 * 1024 * 1024,
+  });
   if (res.status !== 0) {
     return { ok: false, lines: [] };
   }
@@ -71,11 +74,11 @@ const goModules = gitLines(["ls-files", "go.mod", "*/go.mod"])
   .lines.filter((file) => !file.includes("testdata/"))
   .map((file) => dirname(file));
 
-// selectSteps picks the checks for the changed files, run from the
-// repository root; undefined means every check, on every file.
 // The tracked Markdown files, listed once per process.
 let markdown: readonly string[] | undefined;
 
+// selectSteps picks the checks for the changed files, run from the
+// repository root; undefined means every check, on every file.
 export function selectSteps(changed: readonly string[] | undefined): Step[] {
   const runFull = changed === undefined;
   const files = changed ?? [];
@@ -125,9 +128,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
 
   // The package checks its own src and test. Everything else is copied into projects that run this formatter.
   const script = /^(?!kits\/typescript\/coding-kit\/(?:src|test)\/).+\.[cm]?[jt]sx?$/;
-  const scripts = runFull
-    ? gitLines(["ls-files", "*.ts", "*.tsx", "*.js", "*.mjs"]).lines.filter((file) => script.test(file))
-    : matchingFiles(script);
+  const scripts = runFull ? gitLines(["ls-files"]).lines.filter((file) => script.test(file)) : matchingFiles(script);
   if (scripts.length > 0) {
     steps.push({
       name: "oxfmt",
@@ -343,6 +344,8 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
           "kits/repo/rules.test.ts",
           "kits/repo/verify/verify.test.ts",
           "kits/repo/verify/code-shape.test.ts",
+          "kits/repo/verify/entry.test.ts",
+          "kits/repo/verify/suite-lock.test.ts",
           "kits/repo/verify/check-dist.test.ts",
           "kits/repo/verify/check-unicode.test.ts",
           "kits/repo/verify/check-deps.test.ts",
@@ -431,7 +434,11 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
   // The Blood kit is a Blood package. One step after the other, because two runs in one package stop
   // each other. CI has to have Blood.
   if (matches(/^kits\/blood\//)) {
-    const blood = { program: "blood", cwd: "kits/blood", optional: process.env["CI"] === undefined };
+    const blood = {
+      program: "blood",
+      cwd: "kits/blood",
+      optional: process.env["CI"] === undefined,
+    };
     steps.push(
       { ...blood, name: "blood packages", args: ["pkg", "fetch"] },
       { ...blood, name: "blood check", args: ["check"], after: "blood packages" },
@@ -499,6 +506,6 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   await main();
 }

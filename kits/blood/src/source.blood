@@ -13,6 +13,15 @@ priv enum Source {
     Unknown
 }
 
+/// What the checks know of the texts and numbers of a program.
+priv struct Known {
+    /// What is written in the code, or a number, on every run: a constant `COLUMNS`, a function
+    /// `direction()` that picks between fixed texts, and the field of a struct, `Page.size`.
+    fixed: Set<str>
+    /// The functions that put a value into the text that they return: `text_for()`.
+    built: Set<str>
+}
+
 /// Of two texts that can end up in one place, the one to worry about.
 priv fn worse(move a: Source, move b: Source) -> Source {
     match a {
@@ -111,31 +120,32 @@ priv fn items(code: [Token], open: u64) -> Vec<(u64, u64)> {
 }
 
 /// Where the text of an expression comes from. `code` is the function around it.
-priv fn source(code: [Token], constants: Set<str>, expr: [Token], path: Vec<str>) -> Source {
+priv fn source(code: [Token], known: Known, expr: [Token], path: Vec<str>) -> Source {
     if expr.len() == 0 { return .Unknown }
     let first = expr[0]
     if first.kind is .Text {
-        return worse(text_source(code, constants, first, path), joined_source(code, constants, expr, path))
+        return worse(text_source(code, known, first, path), joined_source(code, known, expr, path))
     }
+    if is_at(expr, 1, "(") && (first.text == "std.text.concat" || first.text == "std.text.join") { return parts_source(code, known, expr, path) }
     let method = last_part(first.text)
     if is_joining_method(method) && is_at(expr, 1, "(") && first.text.contains(".") {
         let owner = first.text[..first.text.len() - method.len() - 1]
-        return worse(name_source(code, constants, owner, path), joined_source(code, constants, expr, path))
+        return worse(name_source(code, known, owner, path), joined_source(code, known, expr, path))
     }
     match first.text {
         "return" | "fail" | "break" | "continue" | "true" | "false" => .Fixed
-        "move" | "view" => source(code, constants, expr[1..], path)
-        "if" | "match" | "{" => any_source(code, constants, expr, results(expr), path)
+        "move" | "view" => source(code, known, expr[1..], path)
+        "if" | "match" | "{" => any_source(code, known, expr, results(expr), path)
         // `["a", "b"]`, for a loop over it.
-        "[" => any_source(code, constants, expr, items(expr, 0), path)
-        _ => value_source(code, constants, expr, path)
+        "[" => any_source(code, known, expr, items(expr, 0), path)
+        _ => value_source(code, known, expr, path)
     }
 }
 
 /// A string is fixed when all it puts into its text is.
-priv fn text_source(code: [Token], constants: Set<str>, text: Token, path: Vec<str>) -> Source {
+priv fn text_source(code: [Token], known: Known, text: Token, path: Vec<str>) -> Source {
     for hole in text.holes {
-        if !(source(code, constants, hole.tokens, path) is .Fixed) { return .Holds(hole.code.clone()) }
+        if !(source(code, known, hole.tokens, path) is .Fixed) { return .Holds(hole.code.clone()) }
     }
     .Fixed
 }
@@ -143,7 +153,7 @@ priv fn text_source(code: [Token], constants: Set<str>, text: Token, path: Vec<s
 priv fn is_joining_method(name: str) -> bool { name == "concat" || name == "replace" }
 
 /// What `"...".concat(x)` and `"...".replace("{}", x)` add to a text: their last argument.
-priv fn joined_source(code: [Token], constants: Set<str>, expr: [Token], path: Vec<str>) -> Source {
+priv fn joined_source(code: [Token], known: Known, expr: [Token], path: Vec<str>) -> Source {
     let found: Source = .Fixed
     let i: u64 = 0
     while i < expr.len() {
@@ -151,7 +161,7 @@ priv fn joined_source(code: [Token], constants: Set<str>, expr: [Token], path: V
             let args = arguments(expr, i)
             if !args.is_empty() {
                 let (from, to) = args[args.len() - 1]
-                found = worse(move found, added_source(code, constants, expr[from..to], path))
+                found = worse(move found, added_source(code, known, expr[from..to], path))
             }
         }
         i = if is_opener(expr[i]) { closing(expr, i) + 1 } else { i + 1 }
@@ -159,9 +169,22 @@ priv fn joined_source(code: [Token], constants: Set<str>, expr: [Token], path: V
     found
 }
 
+/// `std.text.concat(a, b)`, `std.text.join(["a", b], " ")`, or `std.text.join(parts, " ")`.
+priv fn parts_source(code: [Token], known: Known, expr: [Token], path: Vec<str>) -> Source {
+    let is_list = is_at(expr, 2, "[")
+    if !is_list && is_at(expr, 0, "std.text.join") {
+        let (from, to) = items(expr, 1).get(0) ?? return .Unknown
+        let list = source(code, known, expr[from..to], path)
+        return if list is .Given(name) { .Holds(name.clone()) } else { list }
+    }
+    let found: Source = .Fixed
+    for (from, to) in items(expr, if is_list { 2 } else { 1 }) { found = worse(move found, added_source(code, known, expr[from..to], path)) }
+    found
+}
+
 /// What is added to a text, where the code has to say that it is fixed.
-priv fn added_source(code: [Token], constants: Set<str>, expr: [Token], path: Vec<str>) -> Source {
-    let more = source(code, constants, expr, path)
+priv fn added_source(code: [Token], known: Known, expr: [Token], path: Vec<str>) -> Source {
+    let more = source(code, known, expr, path)
     if more is .Fixed { more } else if more is .Holds(_) { more } else { .Holds(expr[0].text.clone()) }
 }
 
@@ -191,14 +214,14 @@ priv fn results(expr: [Token]) -> Vec<(u64, u64)> {
 }
 
 /// The worst of the texts that can end up in one place.
-priv fn any_source(code: [Token], constants: Set<str>, expr: [Token], places: Vec<(u64, u64)>, path: Vec<str>) -> Source {
+priv fn any_source(code: [Token], known: Known, expr: [Token], places: Vec<(u64, u64)>, path: Vec<str>) -> Source {
     let found: Source = .Fixed
-    for (from, to) in places { found = worse(move found, source(code, constants, expr[from..to], path)) }
+    for (from, to) in places { found = worse(move found, source(code, known, expr[from..to], path)) }
     found
 }
 
 /// A name, a number, a calculation with only numbers in it, or texts such as `order ?? "ASC"`.
-priv fn value_source(code: [Token], constants: Set<str>, expr: [Token], path: Vec<str>) -> Source {
+priv fn value_source(code: [Token], known: Known, expr: [Token], path: Vec<str>) -> Source {
     let i: u64 = 0
     let found: Source = .Fixed
     while i < expr.len() {
@@ -206,21 +229,26 @@ priv fn value_source(code: [Token], constants: Set<str>, expr: [Token], path: Ve
         if t.kind is .Name {
             let is_call = is_at(expr, i + 1, "(")
             let method = last_part(t.text)
-            if is_call && (is_number_method(method) || t.text.starts_with("std.num.") || is_empty_text(t.text) || is_constant(code, constants, "${t.text}()")) {
+            if is_call && (is_number_method(method) || t.text.starts_with("std.num.") || is_empty_text(t.text) || is_constant(code, known.fixed, "${t.text}()")) {
+                i = closing(expr, i + 1)
+            } else if is_call && is_constant(code, known.built, "${t.text}()") {
+                // Only the same texts of ours make the same text.
+                let args = arguments(expr, i)
+                if args.is_empty() || !(any_source(code, known, expr, args, path) is .Fixed) { found = worse(move found, .Holds("${t.text}(...)")) }
                 i = closing(expr, i + 1)
             } else if is_call && is_same_text_method(method) && t.text.contains(".") {
                 let owner = t.text[..t.text.len() - method.len() - 1]
-                found = worse(move found, name_source(code, constants, owner, path))
+                found = worse(move found, name_source(code, known, owner, path))
                 i = closing(expr, i + 1)
             } else if is_call {
                 return .Unknown
             } else {
-                found = worse(move found, name_source(code, constants, t.text, path))
+                found = worse(move found, name_source(code, known, t.text, path))
                 // COLUMNS[i]
                 while is_at(expr, i + 1, "[") { i = closing(expr, i + 1) }
             }
         } else if t.kind is .Text {
-            found = worse(move found, text_source(code, constants, t, path))
+            found = worse(move found, text_source(code, known, t, path))
             while is_at(expr, i + 1, "$${") { i = closing(expr, i + 1) }
         } else if !std.text.is_ascii_digit(t.text.byte(0)) && !"+-*/%().,?".contains(t.text) {
             return .Unknown
@@ -286,8 +314,8 @@ priv fn is_constant(code: [Token], constants: Set<str>, name: str) -> bool {
 
 /// What a variable holds: everything that a line of this function gives it. `seen` has the variables
 /// that led here.
-priv fn name_source(code: [Token], constants: Set<str>, name: str, seen: Vec<str>) -> Source {
-    if is_constant(code, constants, name) { return .Fixed }
+priv fn name_source(code: [Token], known: Known, name: str, seen: Vec<str>) -> Source {
+    if is_constant(code, known.fixed, name) { return .Fixed }
     // `text = text.concat(x)`: what else the variable gets is being read already.
     if seen.contains(name) { return .Fixed }
     if seen.len() == MAX_STEPS { return .Unknown }
@@ -303,7 +331,7 @@ priv fn name_source(code: [Token], constants: Set<str>, name: str, seen: Vec<str
             let args = arguments(code, i)
             if args.len() == 1 {
                 let (from, to) = args[0]
-                found = worse(move found, added_source(code, constants, code[from..to], path))
+                found = worse(move found, added_source(code, known, code[from..to], path))
             }
         } else if code[i].text == name {
             if is_at(code, i + 1, ":") && is_number(code, i + 2) { return .Fixed }
@@ -313,11 +341,11 @@ priv fn name_source(code: [Token], constants: Set<str>, name: str, seen: Vec<str
             if is_lent { found = worse(move found, .Unknown) }
             if giver(code, i) is .Some(given) && given.0 < given.1 {
                 is_given = true
-                found = worse(move found, source(code, constants, code[given.0..given.1], path))
+                found = worse(move found, source(code, known, code[given.0..given.1], path))
             } else if tuple_giver(code, i) is .Some(from) {
                 // Which part of the tuple it is stays open, so only all of them say something.
                 is_given = true
-                if !(source(code, constants, code[from..expression_end(code, from)], path) is .Fixed) { found = worse(move found, .Unknown) }
+                if !(source(code, known, code[from..expression_end(code, from)], path) is .Fixed) { found = worse(move found, .Unknown) }
             }
         }
     }

@@ -188,3 +188,19 @@ pub fn picked(place: u64, order: Order, ids: Vec<i64>) needs { sql.Db } fails { 
     let _ = sql.exec("INSERT INTO archive SELECT ${FIELDS[place]} FROM users ORDER BY $column $direction", [])?
     for id in ids { let _ = sql.exec("DELETE FROM users WHERE id = $id", [])? }
 }
+
+priv fn count_text(table: str) -> str { "INSERT INTO archive SELECT id, name FROM $table" }
+
+/// Our own function gets a text of ours, and the pieces of a query are ours too.
+pub fn copy_joined(is_old: bool) needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec(count_text(if is_old { "old_users" } else { "users" }), [])?
+    let _ = sql.exec(std.text.join(["INSERT INTO archive", "SELECT ${COLUMNS} FROM users"], " "), [])?
+    let _ = sql.exec(std.text.concat("DELETE FROM users WHERE ", if is_old { "kind = 'old'" } else { "true" }), [])?
+}
+
+/// The text gets a second value, so its first one is a piece and not a query.
+pub fn copy_in_steps() needs { sql.Db } fails { sql.Error } {
+    let text = "INSERT INTO archive"
+    text = "$text SELECT id, name FROM users"
+    let _ = sql.exec(text, [])?
+}

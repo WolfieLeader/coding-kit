@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 
 export type PackageManifest = {
   readonly name?: string;
@@ -383,7 +382,6 @@ function main(): void {
   console.log(`peer-ranges ok (${target})`);
 }
 
-const invoked = process.argv[1];
-if (invoked !== undefined && path.resolve(invoked) === path.resolve(fileURLToPath(import.meta.url))) {
+if (import.meta.main) {
   main();
 }

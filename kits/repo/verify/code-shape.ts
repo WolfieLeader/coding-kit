@@ -6,7 +6,6 @@
 //   downward unless `--allow-raise` is passed explicitly.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import process from "node:process";
 
 export const FILE_WARN = 800;
@@ -124,7 +123,10 @@ function runCli(): void {
   const allowRaise = args.has("--allow-raise");
   const excFile = "scripts/file-size-exceptions.txt";
 
-  const listed = spawnSync("git", ["ls-files", "-z"], { encoding: "utf8" });
+  const listed = spawnSync("git", ["ls-files", "-z"], {
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
   if (listed.status !== 0) {
     console.error("code-shape: git ls-files failed");
     process.exit(2);
@@ -170,7 +172,6 @@ function runCli(): void {
   }
 }
 
-const invokedPath = process.argv[1];
-if (invokedPath !== undefined && path.resolve(invokedPath) === path.resolve(new URL(import.meta.url).pathname)) {
+if (import.meta.main) {
   runCli();
 }

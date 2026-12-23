@@ -166,7 +166,7 @@ pub fn check_files(files: Vec<File>) -> Vec<Finding> needs { std.sys.Fs } fails 
             check_definition(definition, program, part.home, mut reports)
             if program.in_tx.contains(part.name) { reports.retain { r => r.check != "sql-tx" } }
             for r in reports { found.push(Finding { file: file.path.clone(), line: r.line, check: r.check.clone(), message: r.message.clone() }) }
-            statements(definition, program.constants, file.path, mut queries)
+            statements(definition, program, part.home, file.path, mut queries)
         }
         for query in queries { check_words(query, mut found) }
         let package = nearest(manifests, file.path) ?? continue

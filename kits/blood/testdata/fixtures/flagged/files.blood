@@ -100,3 +100,31 @@ pub fn add_note(req: http.Request, shelf: Shelf) needs { std.sys.Fs } fails { st
     save_note("/srv/notes", name, "")?
     shelf.save(name)?
 }
+
+/// `std.path.join` leaves the folder out for a name that starts with a slash.
+pub fn read_joined(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("..") { return .None }
+    .Some(std.sys.Fs.read_text(std.path.join("/srv/files", name))?)
+}
+
+priv fn path_for(name: str) -> str { "/srv/files/$name.txt" }
+
+/// Our own function builds the path.
+pub fn read_built(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(path_for(req.param(0) ?? ""))?
+}
+
+priv fn name_of(req: http.Request) -> str {
+    if req.header("X-Name") is .Some(name) { return name }
+    req.param(0) ?? "index"
+}
+
+priv fn path_of(name: str) -> Option<str> { if name.is_empty() { .None } else { .Some(path_for(name)) } }
+
+/// One reads the name, and another, which can say no, builds the path.
+pub fn read_chosen(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = name_of(req)
+    let path = path_of(name) ?? return .None
+    .Some(std.sys.Fs.read_text(path)?)
+}

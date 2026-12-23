@@ -1,7 +1,5 @@
 import { spawnSync } from "node:child_process";
-import path from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 
 export type TypecheckMetrics = {
   readonly files?: number;
@@ -209,7 +207,6 @@ function main(): void {
   console.log(`typecheck budget ok: ${JSON.stringify(metrics)}`);
 }
 
-const invoked = process.argv[1];
-if (invoked !== undefined && path.resolve(invoked) === path.resolve(fileURLToPath(import.meta.url))) {
+if (import.meta.main) {
   main();
 }

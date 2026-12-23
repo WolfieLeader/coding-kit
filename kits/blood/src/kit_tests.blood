@@ -193,6 +193,26 @@ test "only a package with SQLite has its queries read by SQLite" {
     }
 }
 
+/// A bracket after a name is a list, whatever language the name is in. The value in it is the first one.
+test "a value in a list of PostgreSQL is still a value" {
+    let head = "Package { name: \"app\" toolchain: \"0.0.19\" deps: [Dep { name: \"sql.pg\" }] }"
+    let code = "fn f(owner: Option<i64>, id: i64) -> sql.Query { sql\"SELECT é[1] FROM a WHERE tag = ANY(ARRAY[$$owner]) AND"
+    provide { std.sys.SystemFs } {
+        assert found_in(head, "$code id = $$id\" }")?.is_empty()
+        assert found_in(head, "$code owner = $$owner\" }")? == ["app/main.blood:1: sql-null"]
+    }
+}
+
+test "a DELETE inside a WITH needs a WHERE of its own" {
+    let head = "Package { name: \"app\" toolchain: \"0.0.19\" deps: [Dep { name: \"sql.pg\" }] }"
+    provide { std.sys.SystemFs } {
+        for rows in ["", "WHERE true"] {
+            let found = found_in(head, "fn f() -> sql.Query { sql\"WITH gone AS (DELETE FROM a $rows RETURNING id) SELECT id FROM gone WHERE id > 1\" }")?
+            assert found == if rows.is_empty() { ["app/main.blood:1: sql-all-rows"] } else { [] }
+        }
+    }
+}
+
 /// Two databases of one package can each have a table with the same name.
 test "a table that is created twice in two ways is not used" {
     let manifest = "Package { name: \"app\" toolchain: \"0.0.19\" deps: [Dep { name: \"bsqlite\" }] }"

@@ -19,9 +19,7 @@ priv struct Part {
 }
 
 priv struct Program {
-    /// What is written in the code, or a number, on every run: a constant `COLUMNS`, a function
-    /// `direction()` that picks between fixed texts, and the field of a struct, `Page.size`.
-    constants: Set<str>
+    known: Known
     /// By name, with its namespace: `shop.cart.add`, `shop.cart.Line.total`.
     functions: Map<str, Function>
     /// The fields of its structs that are text: `Upload.name`.
@@ -29,6 +27,8 @@ priv struct Program {
     /// The functions that each caller calls in `provide { sql.InTx(...) }`, so their queries are in
     /// its transaction.
     in_tx: Set<str>
+    /// The names whose text runs as a query somewhere: `CLEAR` of `sql.exec(CLEAR, [])`.
+    queried: Set<str>
 }
 
 /// What a call of a function has to know.
@@ -41,7 +41,21 @@ priv struct Function {
     /// Which of its parameters it runs as the text of a query.
     texts: Vec<QueryText> = []
     /// Which of its parameters it opens as the path of a file, with no check of what is in them.
-    paths: Vec<u64> = []
+    paths: Vec<PathPart> = []
+    /// Which of its parameters are in the text that it returns, with no check either.
+    gives: Vec<PathPart> = []
+}
+
+/// An argument of a call that gets into a path.
+@derive(Copy, Eq)
+priv struct PathPart {
+    index: u64
+    /// It is the `http.Request`, and what the caller sent in it gets there.
+    is_request: bool = false
+    /// Other text comes before it, so a slash at its start leaves no folder.
+    is_after: bool = false
+    /// `std.path.normalize` or a `resolve` took each `..` out on the way.
+    is_normal: bool = false
 }
 
 /// The argument of a call that is the text of a query.
@@ -76,6 +90,7 @@ priv fn read_unit(file: File) -> Unit {
 }
 
 priv fn read_program(units: Vec<Unit>, move constants: Set<str>) -> Program {
+    let known = Known { fixed: move constants, built: Set.new() }
     let functions: Map<str, Function> = Map.new()
     let texts: Set<str> = Set.new()
     let databases = database_names(units)
@@ -98,10 +113,16 @@ priv fn read_program(units: Vec<Unit>, move constants: Set<str>) -> Program {
             }
         }
     }
-    while add_constants(units, mut constants) {}
+    while add_constants(units, mut known) {}
+    while add_built(units, mut known) {}
     let in_tx = in_transactions(units, functions)
-    let program = Program { constants, functions, texts, in_tx }
+    let program = Program { known, functions, texts, in_tx, queried: Set.new() }
     while add_uses(units, mut program) {}
+    for unit in units {
+        for part in unit.parts {
+            for name in queried_names(unit.code[part.from..part.to], program, part.home) { let _ = program.queried.insert(last_part(name).clone()) }
+        }
+    }
     program
 }
 
@@ -126,7 +147,7 @@ priv fn is_database(databases: Set<str>, name: str) -> bool { databases.contains
 
 /// A function can call another one that picks between fixed texts, and so on. Returns whether it found
 /// one more. When two have one name, both have to be fixed.
-priv fn add_constants(units: Vec<Unit>, mut constants: Set<str>) -> bool {
+priv fn add_constants(units: Vec<Unit>, mut known: Known) -> bool {
     let found: Map<str, bool> = Map.new()
     for unit in units {
         for part in unit.parts {
@@ -134,7 +155,7 @@ priv fn add_constants(units: Vec<Unit>, mut constants: Set<str>) -> bool {
             let code = unit.code[part.from..part.to]
             let at = keyword(code)
             if is_at(code, at, "fn") {
-                let is_fixed = constants.contains("${part.name}()") || gives_fixed(code, constants)
+                let is_fixed = known.fixed.contains("${part.name}()") || gives_fixed(code, known)
                 for name in ["${code[at + 1].text}()", "${part.name}()"] { found.insert(name.clone(), is_fixed && (found.get(name) ?? true)) }
             }
             if !is_at(code, at, "struct") { continue }
@@ -146,22 +167,56 @@ priv fn add_constants(units: Vec<Unit>, mut constants: Set<str>) -> bool {
         }
     }
     let is_new = false
-    for entry in found.into_entries() { if entry.1 && constants.insert(entry.0.clone()) { is_new = true } }
+    for entry in found.into_entries() { if entry.1 && known.fixed.insert(entry.0.clone()) { is_new = true } }
     is_new
 }
 
+/// The same for a function that puts a value into the text that it returns, or gets that from another.
+priv fn add_built(units: Vec<Unit>, mut known: Known) -> bool {
+    let found: Map<str, bool> = Map.new()
+    for unit in units {
+        for part in unit.parts {
+            let code = unit.code[part.from..part.to]
+            let at = keyword(code)
+            if part.name.is_empty() || !is_at(code, at, "fn") { continue }
+            let is_built = gives_text(code) && returned(code).any({ r => source(code, known, code[r.0..r.1], []) is .Holds(_) })
+            for name in ["${code[at + 1].text}()", "${part.name}()"] { found.insert(name.clone(), is_built && (found.get(name) ?? true)) }
+        }
+    }
+    let is_new = false
+    for entry in found.into_entries() { if entry.1 && known.built.insert(entry.0.clone()) { is_new = true } }
+    is_new
+}
+
+/// `-> str`, and `-> Option<str>`.
+priv fn gives_text(code: [Token]) -> bool { is_text(code, body_start(code) + 3) }
+
+/// Where the values are that a function returns: after each `return`, and at the end of its body.
+priv fn returned(code: [Token]) -> Vec<(u64, u64)> {
+    let open = body_open(code, body_start(code))
+    let end = closing(code, open)
+    let all: Vec<(u64, u64)> = []
+    for i in open..end { if is_at(code, i, "return") { add_values(code, i + 1, expression_end(code, i + 1), mut all) } }
+    if end < code.len() { add_values(code, open, end + 1, mut all) }
+    all
+}
+
+/// The expression itself, or each one that an `if`, a `match` or a block comes to.
+priv fn add_values(code: [Token], from: u64, to: u64, mut all: Vec<(u64, u64)>) {
+    if !is_at(code, from, "if") && !is_at(code, from, "match") && !is_at(code, from, "{") {
+        all.push((from, to))
+        return
+    }
+    for (start, end) in results(code[from..to]) { add_values(code, from + start, from + end, mut all) }
+}
+
 /// Whether all that a function can return is a number or a fixed text.
-priv fn gives_fixed(code: [Token], constants: Set<str>) -> bool {
+priv fn gives_fixed(code: [Token], known: Known) -> bool {
     let arrow = body_start(code) + 1
     if !is_at(code, arrow, "-") { return false }
     if is_number(code, arrow + 2) { return true }
-    let open = body_open(code, arrow)
-    if !is_text(code, arrow + 2) || open == code.len() { return false }
-    let end = closing(code, open)
-    for i in open..end {
-        if is_at(code, i, "return") && !(source(code, constants, code[i + 1..expression_end(code, i + 1)], []) is .Fixed) { return false }
-    }
-    source(code, constants, code[open..end], []) is .Fixed
+    let all = returned(code)
+    gives_text(code) && !all.is_empty() && all.all({ r => source(code, known, code[r.0..r.1], []) is .Fixed })
 }
 
 /// The functions that ask for the database and are only used in `provide { sql.InTx(...) }`, or in
@@ -217,7 +272,7 @@ priv fn add_uses(units: Vec<Unit>, mut program: Program) -> bool {
                 for text in query_texts(code, program, part.home, i) {
                     if text.index >= args.len() || is_sql_piece(code[i].text) { continue }
                     let (from, to) = args[text.index]
-                    let .Given(given) = source(code, program.constants, code[from..to], []) else { continue }
+                    let .Given(given) = source(code, program.known, code[from..to], []) else { continue }
                     let own = QueryText { index: f.parameters.find_index({ p => p == given }) ?? continue, is_direct: text.is_direct }
                     if f.texts.contains(own) { continue }
                     f.texts.push(own)
@@ -225,16 +280,33 @@ priv fn add_uses(units: Vec<Unit>, mut program: Program) -> bool {
                 }
                 for path in path_arguments(code, program, part.home, i) {
                     for at in 0..f.parameters.len() {
-                        if f.paths.contains(at) || !is_open_path(code, program, part.home, i, path, Trail { parameter: f.parameters[at].clone() }) { continue }
-                        f.paths.push(at)
+                        if f.paths.any({ p => p.index == at }) { continue }
+                        let trail = open_path(code, program, part.home, i, path, f.parameters[at]) ?? continue
+                        f.paths.push(PathPart { index: at, is_after: trail.is_after })
                         is_new = true
                     }
                 }
+            }
+            for at in 0..f.parameters.len() {
+                if !gives_text(code) || f.gives.any({ p => p.index == at }) { continue }
+                f.gives.push(given_back(code, program, part.home, f.parameters[at], at) ?? continue)
+                is_new = true
             }
             program.functions.insert(part.name.clone(), move f)
         }
     }
     is_new
+}
+
+/// Whether a function puts a parameter into the text that it returns, with no check of what is in it.
+priv fn given_back(code: [Token], program: Program, home: str, parameter: str, index: u64) -> Option<PathPart> {
+    let is_request = type_of(code, parameter) == "http.Request"
+    for (from, to) in returned(code) {
+        let trail = Trail { home: home.clone(), parameter: if is_request { "" } else { parameter.clone() } }
+        if !holds_request(code[..from], program, code[from..to], "", mut trail) || is_checked(code, program, from, trail) { continue }
+        return .Some(PathPart { index, is_request, is_after: trail.is_after, is_normal: trail.is_normal })
+    }
+    .None
 }
 
 /// Two packages of a repository can each have a function of one name, and a call can mean either.

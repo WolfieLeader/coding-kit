@@ -15,7 +15,8 @@
 #      each file: no squawk-ignore and no Down section, nothing a transaction
 #      refuses in a file that runs in one, one such statement alone in a NO
 #      TRANSACTION file, no two files with one goose version, security_invoker
-#      views, no SET EXPRESSION, and no table rewrite before PostgreSQL 19.
+#      views, no SET EXPRESSION, no DELETE or UPDATE without a WHERE, and no
+#      table rewrite before PostgreSQL 19.
 #      Both read the statements in a DO block like any other, but not those
 #      EXECUTE runs from a string. ENABLE ROW LEVEL SECURITY and REVOKE pass on
 #      an object the same file creates: no client uses it yet.
@@ -60,6 +61,7 @@ table_rewrite="VACUUM FULL and CLUSTER block reads and writes for the whole rewr
 postgres_19="REPACK needs PostgreSQL 19: set PG_VERSION=19.0 once every database the migrations run on is 19"
 set_expression="SET EXPRESSION changes what existing clients read: add a new generated column with the new expression and move the readers to it"
 view_security_invoker="set security_invoker = true on the view, WITH (security_invoker = true) before AS in CREATE VIEW, so it enforces the caller's permissions and row-level security"
+all_rows="this changes every row of the table: add a WHERE, or write WHERE true when every row is meant"
 
 if ! command -v squawk >/dev/null 2>&1; then
 	echo "error: squawk is not installed (see kits/repo/tools/tools.tsv for the pinned release)" >&2
@@ -142,7 +144,7 @@ text='
 '
 
 # unwrap prints a file with each DO block replaced by the statements in it
-# that change the schema, each at its own place:
+# that change the schema or its rows, each at its own place:
 #   DO $$ BEGIN DROP TABLE a; END $$;   ->   DO'';       DROP TABLE a;
 unwrap() {
 	# The blocks' bodies alone, for squawk to split into words.
@@ -185,13 +187,14 @@ unwrap() {
 		$2 !~ /^"/ || $1 ~ /^(WHITESPACE|COMMENT)@/ { next }
 		{ from = span($1) }
 		inside {
-			if ($1 !~ /^SEMICOLON@/) next
-			put(start, substr(body, start + 1, at[2] - start))
+			# Of a DELETE or an UPDATE, PL/pgSQL can keep what it returns.
+			if ($1 !~ /^(SEMICOLON|RETURNING_KW)@/) next
+			put(start, substr(body, start + 1, from - start) ";")
 			inside = 0
 			first = 1
 			next
 		}
-		first && $1 ~ /^(ALTER|CLUSTER|CREATE|DROP|REINDEX|REVOKE|TRUNCATE)_KW@/ {
+		first && $1 ~ /^(ALTER|CLUSTER|CREATE|DELETE|DROP|REINDEX|REVOKE|TRUNCATE|UPDATE)_KW@/ {
 			start = from
 			inside = 1
 			next
@@ -259,7 +262,7 @@ statements() {
 		-v m_transaction="$transaction" -v m_no_transaction="$no_transaction" \
 		-v drizzle="$4" -v m_drizzle_transaction="$drizzle_transaction" \
 		-v m_table_rewrite="$table_rewrite" -v m_postgres_19="$postgres_19" \
-		-v m_set_expression="$set_expression" -v m_view="$view_security_invoker" '
+		-v m_set_expression="$set_expression" -v m_view="$view_security_invoker" -v m_all_rows="$all_rows" '
 		BEGIN {
 			while ((getline text <file) > 0) {
 				lines++
@@ -269,6 +272,16 @@ statements() {
 		}
 		function report(at, rule, message) {
 			printf "%s:%d: %s: %s\n", file, at, rule, message
+		}
+		function line_at(from, at) {
+			for (at = lines; at > 1 && start[at] > from; at--)
+				continue
+			return at
+		}
+		# leave ends each DELETE and UPDATE that a node this deep is not in.
+		function leave(deep) {
+			for (; writes && deep <= depth[writes]; writes--)
+				if (!some[writes] && !(down && place[writes] > down)) report(place[writes], "all-rows", m_all_rows)
 		}
 		function flush(outside) {
 			if (kind == "" || (down && line > down)) {
@@ -290,14 +303,25 @@ statements() {
 			if (major < 19 && (kind == "CLUSTER" || (kind == "VACUUM" && full))) report(line, "table-rewrite", m_table_rewrite)
 			kind = ""
 		}
+		NF == 1 {
+			match($0, /^ */)
+			leave(RLENGTH)
+			if ($1 ~ /^WHERE_/ && writes && RLENGTH == depth[writes] + 2) some[writes] = 1
+			if ($1 ~ /^(DELETE|UPDATE)@/) {
+				depth[++writes] = RLENGTH
+				some[writes] = 0
+				place[writes] = $1
+				sub(/.*@/, "", place[writes])
+				place[writes] = line_at(place[writes] + 0)
+			}
+		}
 		/^  [A-Z_]+@/ {
 			flush()
 			split($1, node, "@")
 			if (node[1] == "WHITESPACE" || node[1] == "COMMENT") next
 			kind = node[1]
 			split(node[2], span, ".")
-			for (line = lines; line > 1 && start[line] > span[1] + 0; line--)
-				continue
+			line = line_at(span[1] + 0)
 			concurrent = whole = full = setexpression = watch = 0
 			invoker = previous = options = ""
 			next
@@ -306,7 +330,7 @@ statements() {
 		{ split($1, token, "@") }
 		token[1] == "WHITESPACE" || token[1] == "COMMENT" { next }
 		token[1] == "CONCURRENTLY_KW" { concurrent = 1 }
-		token[1] == "SYSTEM_KW" || token[1] == "DATABASE_KW" { whole = 1 }
+		token[1] ~ /^(SYSTEM|DATABASE|SCHEMA)_KW$/ { whole = 1 }
 		token[1] == "FULL_KW" { full = 1 }
 		token[1] == "EXPRESSION_KW" && previous == "SET_KW" { setexpression = 1 }
 		token[1] == "L_PAREN" && previous ~ /^(WITH|SET|RESET)_KW$/ { options = previous }
@@ -327,6 +351,7 @@ statements() {
 		}
 		{ previous = token[1] }
 		END {
+			leave(0)
 			flush()
 			if (notx && work != 1) {
 				report(notx, "no-transaction", "the file holds " work + 0 " statements other than SET: " m_no_transaction)

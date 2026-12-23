@@ -27,6 +27,14 @@ pub fn remove(owner: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+❌ The query is in a constant:
+
+```blood
+const CLEAR: str = "DELETE FROM tasks"
+
+pub fn clear() -> i64 needs { sql.Db } fails { sql.Error } { sql.exec(CLEAR, [])? }
+```
+
 ✅ Say which rows, and write `WHERE true` when you mean all of them:
 
 ```blood
@@ -388,6 +396,18 @@ priv fn read(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std
 
 pub fn download(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     read(req.param(0) ?? "")?
+}
+```
+
+❌ `std.path.join` drops the folder when the name is `/etc/passwd`, which has no `..`:
+
+```blood
+priv fn path_of(name: str) -> str { std.path.join("/srv/files", name) }
+
+pub fn download(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("..") { return .None }
+    .Some(std.sys.Fs.read_text(path_of(name))?)
 }
 ```
 

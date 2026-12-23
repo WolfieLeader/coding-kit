@@ -118,3 +118,13 @@ pub fn misspelled(ids: Vec<i64>) -> i64 needs { sql.Db } fails { sql.Error } {
             FORM tasks WHERE id IN ${sql.list(ids)}) kinds
         """.scalar<i64>()?
 }
+
+const CLEAR: str = "DELETE FROM tasks"
+
+/// The text of the query is in a constant, in a variable, or in a piece that runs.
+pub fn clear() needs { sql.Db } fails { sql.Error } {
+    let text = "UPDATE tasks SET title = ''"
+    let _ = sql.exec(CLEAR, [])?
+    let _ = sql.exec(text, [])?
+    let _ = sql.unsafe_raw("DELETE FROM tasks").exec()?
+}

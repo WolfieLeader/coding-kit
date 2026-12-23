@@ -51,15 +51,14 @@ priv fn is_definition(word: str) -> bool {
 
 /// Every mistake in one definition.
 priv fn check_definition(code: [Token], program: Program, home: str, mut found: Vec<Report>) {
-    let constants = program.constants
     for i in 0..code.len() {
         let t = code[i]
         match t.kind {
-            .Text => if is_script_flag(t) { check_shell(code, constants, i, mut found) }
+            .Text => if is_script_flag(t) { check_shell(code, program.known, i, mut found) }
             .Name => {
                 check_sql_text(code, program, home, i, mut found)
                 check_transaction(code, program, home, i, mut found)
-                check_shell_call(code, constants, i, mut found)
+                check_shell_call(code, program.known, i, mut found)
                 check_path(code, program, home, i, mut found)
                 check_secret(code, i, mut found)
                 check_deadline(code, i, mut found)
@@ -137,7 +136,7 @@ priv fn check_sql_text(code: [Token], program: Program, home: str, i: u64, mut f
         if query.index >= args.len() { continue }
         let expr = code[args[query.index].0..args[query.index].1]
         if query.is_direct && !has_quoted_hole(first_text(code, expr) ?? continue) { continue }
-        let text = source(code, program.constants, expr, [])
+        let text = source(code, program.known, expr, [])
         if text is .Holds(value) {
             let fix = "write sql\"... $$value\", which binds it, sql.ident for a name, or pick between fixed texts with if or match"
             if !is_sql_call(t.text) { fix = "let `${t.text}` take a sql.Query, and give it sql\"... $$value\"" }
@@ -202,15 +201,30 @@ priv fn is_script_flag(t: Token) -> bool {
     true
 }
 
+/// Whether `cmd.args = ["-c", ...]` is for a `cmd` that the code names, and that is no shell.
+priv fn is_other_program(code: [Token], flag: u64) -> bool {
+    let open = opening(code, flag) ?? return false
+    if open < 2 || !is_at(code, open - 1, "=") || !code[open - 2].text.ends_with(".args") { return false }
+    let command = code[open - 2].text[..code[open - 2].text.len() - ".args".len()]
+    let is_other = false
+    for i in 0..open {
+        if !is_at(code, i, command) || !(given_at(code, i) is .Some(_)) { continue }
+        let args = arguments(code, i + 2)
+        is_other = !args.is_empty() && code[args[0].0].kind is .Text && !is_shell(code[args[0].0])
+    }
+    is_other
+}
+
 /// The script after `-c`, when the program before it is a shell.
-priv fn check_shell(code: [Token], constants: Set<str>, flag: u64, mut found: Vec<Report>) {
+priv fn check_shell(code: [Token], known: Known, flag: u64, mut found: Vec<Report>) {
+    if is_other_program(code, flag) { return }
     let shell = ""
     for i in 0..flag {
         if is_shell(code[i]) { shell = code[i].text.clone() }
     }
     if shell.is_empty() { return }
     let (from, to) = script_after(code, flag) ?? return
-    if source(code, constants, code[from..to], []) is .Holds(value) {
+    if source(code, known, code[from..to], []) is .Holds(value) {
         found.push(Report {
             line: code[from].line,
             check: "shell-text",
@@ -230,19 +244,19 @@ priv fn script_after(code: [Token], flag: u64) -> Option<(u64, u64)> {
 }
 
 /// The functions of the standard library that hand a whole script to a shell.
-priv fn check_shell_call(code: [Token], constants: Set<str>, i: u64, mut found: Vec<Report>) {
+priv fn check_shell_call(code: [Token], known: Known, i: u64, mut found: Vec<Report>) {
     let t = code[i]
     let is_call = t.text == "std.sys.shell_command" || t.text == "std.sys.shell_command_for" || t.text == "std.sys.Command.win_shell"
     if !is_call { return }
-    for arg in arguments(code, i) {
-        if source(code, constants, code[arg.0..arg.1], []) is .Holds(value) {
-            found.push(Report {
-                line: t.line,
-                check: "shell-text",
-                message: "the shell runs what is in `$value` as code: run the program with std.sys.command and pass the value in args",
-            })
-            return
-        }
+    let args = arguments(code, i)
+    // The program or the system comes before the script.
+    let (from, to) = args.get(args.len().saturating_sub(1)) ?? return
+    if source(code, known, code[from..to], []) is .Holds(value) {
+        found.push(Report {
+            line: t.line,
+            check: "shell-text",
+            message: "the shell runs what is in `$value` as code: run the program with std.sys.command and pass the value in args",
+        })
     }
 }
 

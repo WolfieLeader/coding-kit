@@ -94,7 +94,7 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`toolchain-pin`](RULES.md#toolchain-pin) | ⚪ Low | A project with no `toolchain` | `blood toolchain use 0.0.19` |
 | [`store-in-git`](RULES.md#store-in-git) | 🟡 Medium | Tracked files under `.blood/` | `.blood/` in `.gitignore` |
 
-**The tests keep the list honest.** They run `blood check` and `blood lint` on [93 planted mistakes](testdata/fixtures/flagged) and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
+**The tests keep the list honest.** They run `blood check` and `blood lint` on [104 planted mistakes](testdata/fixtures/flagged) and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
 
 **Blood catches these itself:**
 
@@ -145,7 +145,8 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 
 ## Known limits
 
-- The checks read text and know no types. They follow a value inside one function. `sql-text` and `file-path` also follow the text of a query and a path through your own functions, but not through a service.
+- The checks read text and know no types. They follow a value inside one function. `sql-text` and `file-path` also follow the text of a query and a path into your own functions and out of them, but not through a service or a field of a struct.
+- `sql-text` doesn't see what your own function builds for `bsqlite`, where a piece without quotes is often right.
 - `file-path` knows what comes from an `http.Request`. A typed route hands its values over as plain parameters, which look like any other. A path that starts with a folder kept in a variable counts as checked.
 - `sql-tx` reads one block at a time. It knows the block of `sql.tx` and any block that gets a `sql.Tx`, and not one of your own that gets only the number of the transaction.
 - `sql-tx` is silent in a function that your code calls only in `provide { sql.InTx(...) }`. With another function of the same name in the program it can't tell, and reports.

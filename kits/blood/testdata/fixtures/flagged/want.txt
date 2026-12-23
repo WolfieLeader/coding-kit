@@ -5,6 +5,7 @@ commands.blood:24: shell-text
 commands.blood:31: shell-text
 commands.blood:38: shell-text
 commands.blood:43: shell-text
+commands.blood:51: shell-text
 files.blood:4: file-path
 files.blood:11: file-path
 files.blood:18: file-path
@@ -18,6 +19,9 @@ files.blood:74: file-path
 files.blood:82: file-path
 files.blood:100: file-path
 files.blood:101: file-path
+files.blood:108: file-path
+files.blood:115: file-path
+files.blood:129: file-path
 package.blood:1: toolchain-pin
 queries.blood:4: sql-text
 queries.blood:8: sql-text
@@ -47,6 +51,10 @@ queries.blood:178: sql-text
 queries.blood:187: sql-text
 queries.blood:196: sql-text
 queries.blood:200: sql-text
+queries.blood:207: sql-text
+queries.blood:211: sql-text
+queries.blood:216: sql-text
+queries.blood:221: sql-text
 secrets.blood:5: secret-type
 secrets.blood:6: secret-type
 secrets.blood:10: secret-type
@@ -78,6 +86,9 @@ tables.blood:100: sql-null
 tables.blood:104: sql-null
 tables.blood:110: sql-null
 tables.blood:118: sql-invalid
+tables.blood:122: sql-all-rows
+tables.blood:126: sql-all-rows
+tables.blood:129: sql-all-rows
 transactions.blood:6: sql-tx
 transactions.blood:15: sql-tx
 transactions.blood:16: sql-tx

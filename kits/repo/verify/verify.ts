@@ -1,9 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { availableParallelism, homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 
 import { withSuiteLock } from "./suite-lock.ts";
 
@@ -102,7 +101,12 @@ function gitLines(
   gitArgs: readonly string[],
   cwd: string = process.cwd(),
 ): { readonly ok: boolean; readonly lines: string[] } {
-  const res = spawnSync("git", ["-c", "core.quotePath=false", ...gitArgs], { encoding: "utf8", cwd, env: STEP_ENV });
+  const res = spawnSync("git", ["-c", "core.quotePath=false", ...gitArgs], {
+    encoding: "utf8",
+    cwd,
+    env: STEP_ENV,
+    maxBuffer: 256 * 1024 * 1024, // A large repository's file names pass the default of 1 MB.
+  });
   if (res.status !== 0) {
     return { ok: false, lines: [] };
   }
@@ -113,6 +117,19 @@ function gitLines(
       .map((line) => line.trim())
       .filter((line) => line.length > 0),
   };
+}
+
+/** Every tracked file that matches. No answer is an error, since it would read as "nothing to check". */
+function trackedFiles(...globs: readonly string[]): readonly string[] {
+  const { ok, lines } = gitLines(["ls-files", ...globs]);
+  if (!ok) throw new Error("verify: git ls-files failed. Is this a Git repository?");
+  return lines;
+}
+
+function hasYaml(dir: string): boolean {
+  return (
+    existsSync(dir) && readdirSync(dir, { recursive: true, encoding: "utf8" }).some((file) => /\.ya?ml$/.test(file))
+  );
 }
 
 export type ChangedFilesResult = {
@@ -139,7 +156,9 @@ export function detectChangedFiles(baseRef: string, cwd: string = process.cwd())
 }
 
 function commandExists(name: string): boolean {
-  const res = spawnSync("sh", ["-c", `command -v "$1" >/dev/null 2>&1`, "_", name], { env: STEP_ENV });
+  const res = spawnSync("sh", ["-c", `command -v "$1" >/dev/null 2>&1`, "_", name], {
+    env: STEP_ENV,
+  });
   return res.status === 0;
 }
 
@@ -385,23 +404,37 @@ async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> 
           show: true,
           text: `skip  ${step.name}: nothing checked this, since ${step.program} isn't installed`,
         }
-      : { ok: false, show: true, text: `FAIL  ${step.name}\n  missing required tool: ${step.program}` };
+      : {
+          ok: false,
+          show: true,
+          text: `FAIL  ${step.name}\n  missing required tool: ${step.program}`,
+        };
   }
 
   const started = Date.now();
-  const { status, stdout, stderr } = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
-    (resolve) => {
-      const child = spawn(step.program, step.args, { cwd: step.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
-      const out: Buffer[] = [];
-      const err: Buffer[] = [];
-      child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-      child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
-      child.on("error", (error) => err.push(Buffer.from(String(error))));
-      child.on("close", (code) => {
-        resolve({ status: code, stdout: Buffer.concat(out).toString(), stderr: Buffer.concat(err).toString() });
+  const { status, stdout, stderr } = await new Promise<{
+    status: number | null;
+    stdout: string;
+    stderr: string;
+  }>((resolve) => {
+    const child = spawn(step.program, step.args, {
+      cwd: step.cwd,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+    child.on("error", (error) => err.push(Buffer.from(String(error))));
+    child.on("close", (code) => {
+      resolve({
+        status: code,
+        stdout: Buffer.concat(out).toString(),
+        stderr: Buffer.concat(err).toString(),
       });
-    },
-  );
+    });
+  });
   const title = `${step.name} (${String(Date.now() - started)}ms)`;
   const indent = (text: string): string => text.replaceAll(/^/gm, "  ");
 
@@ -418,7 +451,11 @@ async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> 
     return { ok: false, show: true, text: `FAIL  ${title}\n${indent(shown.join("\n"))}` };
   }
   const said = step.speaks === true ? stdout.trimEnd() : "";
-  return { ok: true, show: said !== "", text: `ok    ${title}${said === "" ? "" : `\n${indent(said)}`}` };
+  return {
+    ok: true,
+    show: said !== "",
+    text: `ok    ${title}${said === "" ? "" : `\n${indent(said)}`}`,
+  };
 }
 
 /**
@@ -484,6 +521,35 @@ export function bufSteps(baseRef: string, cwd: string = process.cwd()): Step[] {
   return steps;
 }
 
+/** Both tools fail when they find nothing to read. */
+function workflowSteps(matches: (re: RegExp) => boolean): readonly Step[] {
+  const steps: Step[] = [];
+  if (hasYaml(".github/workflows") && matches(/^\.github\/workflows\//)) {
+    steps.push({
+      name: "actionlint",
+      program: "actionlint",
+      args: [],
+    });
+  }
+  if ((hasYaml(".github/workflows") || hasYaml(".github/actions")) && matches(/^\.github\//)) {
+    steps.push({
+      name: "zizmor",
+      program: "zizmor",
+      args: [
+        "--offline",
+        "--persona=auditor",
+        "--min-severity",
+        "medium",
+        "--strict-collection",
+        "--no-ignores",
+        "--no-config",
+        ".github",
+      ],
+    });
+  }
+  return steps;
+}
+
 function buildSteps(options: VerifyOptions): readonly Step[] {
   const detected = options.full
     ? { fallbackFull: true, files: [] as readonly string[] }
@@ -493,9 +559,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
   const matches = (re: RegExp): boolean => runFull || files.some((file) => re.test(file));
   /** The files a tool reads: every tracked one of `globs` in a full run, and the changed ones that match `re` otherwise. */
   const select = (re: RegExp, ...globs: readonly string[]): readonly string[] =>
-    (runFull ? gitLines(["ls-files", ...globs]).lines : files.filter((file) => re.test(file))).filter((file) =>
-      existsSync(file),
-    );
+    (runFull ? trackedFiles(...globs) : files.filter((file) => re.test(file))).filter((file) => existsSync(file));
 
   const steps: Step[] = [];
   // A laptop may lack one of these tools. CI and a full run may not: they decide what merges.
@@ -572,30 +636,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     );
   }
 
-  if (matches(/^\.github\/workflows\//)) {
-    steps.push({
-      name: "actionlint",
-      program: "actionlint",
-      args: [],
-    });
-  }
-
-  if (matches(/^\.github\//)) {
-    steps.push({
-      name: "zizmor",
-      program: "zizmor",
-      args: [
-        "--offline",
-        "--persona=auditor",
-        "--min-severity",
-        "medium",
-        "--strict-collection",
-        "--no-ignores",
-        "--no-config",
-        ".github",
-      ],
-    });
-  }
+  steps.push(...workflowSteps(matches));
 
   // The coding-kit package's Opengrep taint rules (SSRF, path traversal). A full run follows request
   // input across files; a diff-aware run reads each changed file on its own, and --force-exclude
@@ -681,10 +722,8 @@ async function main(): Promise<void> {
     options.full || detected.fallbackFull
       ? [
           ...new Set([
-            ...gitLines(["ls-files", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs", "*.cts", "*.cjs"]).lines,
-            ...gitLines(["ls-files", "--others", "--exclude-standard"]).lines.filter((file) =>
-              /\.(?:[cm]?[tj]sx?)$/.test(file),
-            ),
+            ...trackedFiles("*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs", "*.cts", "*.cjs"),
+            ...trackedFiles("--others", "--exclude-standard").filter((file) => /\.(?:[cm]?[tj]sx?)$/.test(file)),
           ]),
         ]
       : detected.files.filter((file) => /\.(?:[cm]?[tj]sx?)$/.test(file))
@@ -723,7 +762,6 @@ async function main(): Promise<void> {
   }
 }
 
-const invoked = process.argv[1];
-if (invoked !== undefined && path.resolve(invoked) === path.resolve(fileURLToPath(import.meta.url))) {
+if (import.meta.main) {
   await main();
 }

@@ -76,7 +76,9 @@ const AUDIT_PERSONAS: Readonly<Record<string, string>> = {
 
 const COMMIT_SHA_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
 const KEY_RE = /^(["']?)([\w-]+)\1:(?:\s(.*))?$/;
-const VERSION_INPUT_RE = /^(?:version|[a-z0-9]+[-_]version)$/;
+const VERSION_INPUT_RE = /^[a-z0-9]+[-_]version$/;
+/** Of these actions, `version` is the version of a tool. Of others it can be what they release. */
+const TOOL_ACTION_RE = /setup|install|lint/i;
 
 const TIMEOUT_MESSAGE =
   "sets no timeout-minutes, so a hung step holds the runner for 360 minutes: set it a little above the job's longest run";
@@ -255,7 +257,7 @@ function parsePins(lines: readonly string[], file: string, pins: Map<string, Occ
       action = recordUses(entry, place, pins, findings);
       stepIndent = entry.isItem ? indent : Math.max(0, indent - 2);
       withIndent = -1;
-    } else if (withIndent >= 0 && VERSION_INPUT_RE.test(key)) {
+    } else if (withIndent >= 0 && (VERSION_INPUT_RE.test(key) || (key === "version" && TOOL_ACTION_RE.test(action)))) {
       if (!value.includes("${{")) {
         record(pins, `the ${key} of ${action}`, { ...place, value });
       }

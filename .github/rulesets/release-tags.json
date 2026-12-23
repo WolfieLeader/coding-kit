@@ -7,7 +7,7 @@
       "exclude": [],
       "include": [
         "refs/tags/v*",
-        "refs/tags/kits/go/analyzers/v*",
+        "refs/tags/kits/go/*/v*",
         "refs/tags/go/*/v*"
       ]
     }

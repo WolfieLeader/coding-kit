@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 /**
  * Copy-and-adapt dependency hygiene guard (cargo-deny equivalent for pnpm workspaces):
@@ -156,6 +155,6 @@ function runCli(): void {
   }
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   runCli();
 }

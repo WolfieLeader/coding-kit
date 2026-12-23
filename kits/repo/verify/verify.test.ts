@@ -80,6 +80,66 @@ describe("detectChangedFiles", () => {
   });
 });
 
+describe("a repository", () => {
+  /** What `verify` says it would run, from the message for a check that doesn't exist. */
+  const checks = (repo: string): string =>
+    spawnSync(process.execPath, [join(import.meta.dirname, "verify.ts"), "--full", "--quiet", "--part=none"], {
+      cwd: repo,
+      encoding: "utf8",
+    }).stderr;
+
+  it("with more file names than 1 MB is read whole", () => {
+    const repo = mkdtempSync(join(tmpdir(), "coding-kit-large-"));
+    try {
+      git(repo, ["init", "-b", "main"]);
+      const empty = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: repo, encoding: "utf8", input: "" });
+      const names = Array.from({ length: 6000 }, (_, i) => `packages/${"a".repeat(200)}/${String(i)}.md`);
+      execFileSync("git", ["update-index", "--index-info"], {
+        cwd: repo,
+        input: names.map((name) => `100644 ${empty.trim()}\t${name}\n`).join(""),
+      });
+      git(repo, ["commit", "-q", "-m", "docs: many"]);
+      const detected = detectChangedFiles("main", repo); // None of them is on disk, so each one reads as deleted.
+      expect({ ...detected, files: detected.files.length }).toStrictEqual({ fallbackFull: false, files: 6000 });
+
+      writeFileSync(join(repo, "script.sh"), "echo hi\n");
+      git(repo, ["add", "script.sh"]);
+      expect(checks(repo)).toContain("shellcheck");
+      const shape = spawnSync(process.execPath, [join(import.meta.dirname, "code-shape.ts")], { cwd: repo });
+      expect(shape.status).toBe(0);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("with no workflow gets no check of workflows", () => {
+    const repo = mkdtempSync(join(tmpdir(), "coding-kit-plain-"));
+    try {
+      git(repo, ["init", "-b", "main"]);
+      mkdirSync(join(repo, ".github"));
+      writeFileSync(join(repo, ".github/CODEOWNERS"), "* @example/team\n");
+      git(repo, ["add", "."]);
+      git(repo, ["commit", "-m", "init"]);
+      expect(checks(repo)).not.toMatch(/actionlint|zizmor/);
+
+      mkdirSync(join(repo, ".github/workflows"));
+      writeFileSync(join(repo, ".github/workflows/ci.yml"), "on: push\n");
+      expect(checks(repo)).toMatch(/actionlint.*zizmor/);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("that Git can't read is an error, and not an empty one", () => {
+    const repo = mkdtempSync(join(tmpdir(), "coding-kit-none-"));
+    try {
+      expect(checks(repo)).toContain("git ls-files failed");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("bufSteps", () => {
   const userProto = (fields: string): string =>
     `syntax = "proto3";\n\npackage acme.user.v1;\n\nmessage User {\n${fields}}\n`;

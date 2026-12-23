@@ -222,6 +222,8 @@ func TestDrizzleMigrations(t *testing.T) {
 		{"concurrent index", "CREATE INDEX CONCURRENTLY orders_at ON orders (at);\n", []string{"drizzle-transaction"}},
 		{"goose annotation", "-- +goose NO TRANSACTION\nCREATE INDEX CONCURRENTLY orders_at ON orders (at);\n", []string{"drizzle-transaction"}},
 		{"vacuum", "VACUUM orders;\n", []string{"drizzle-transaction"}},
+		{"index of a schema", "REINDEX SCHEMA public;\n", []string{"drizzle-transaction"}},
+		{"every row in a block", "DO $$ BEGIN DELETE FROM orders; END $$;\n", []string{"all-rows"}},
 	} {
 		got := runScript(t, "", map[string]string{"20260101000000_orders/migration.sql": timeouts + tt.sql})
 		if !slices.Equal(got, tt.want) {
@@ -365,7 +367,7 @@ func TestCreatedHere(t *testing.T) {
 	}
 }
 
-var migrationChecks = []string{"squawk-ignore", "no-down", "transaction", "no-transaction", "table-rewrite", "postgres-19", "set-expression", "view-security-invoker"}
+var migrationChecks = []string{"squawk-ignore", "no-down", "transaction", "no-transaction", "table-rewrite", "postgres-19", "set-expression", "view-security-invoker", "all-rows"}
 
 // TestMigrationHistory runs the script the way CI runs it: in a repository
 // whose origin/main holds the merged migrations, with the history check on.
