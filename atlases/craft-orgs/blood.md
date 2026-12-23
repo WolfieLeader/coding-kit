@@ -1,6 +1,20 @@
 # Blood (`blood-lang.org` / `anomalyco/blood`)
 
-Facts gathered on 2026-12-18 from `https://blood-lang.org/`, `https://github.com/anomalyco/blood`, and the public Blood-authored repositories `anomalyco/thorn`, `anomalyco/casket`, and `anomalyco/bpack`.
+Facts gathered on 2026-12-18 from `https://blood-lang.org/`, `https://github.com/anomalyco/blood`, and the public Blood-authored repositories `anomalyco/thorn`, `anomalyco/casket`, and `anomalyco/bpack`. The compiler came out on 2026-12-22, and the first section is about it. What other programs were rewritten in Blood is in [blood-ports.md](blood-ports.md).
+
+## The public compiler, 0.0.19
+
+Source: `anomalyco/blood` at [`a8c7ce6`](https://github.com/anomalyco/blood/tree/a8c7ce6ff357d75f3cebb35ce35b2744b13e9bd6), and the `0.0.19` release for macOS arm64, run on 2026-12-23.
+
+- **Status:** "early pre-alpha". Syntax and flags are deleted in the commit that replaces them, [with no deprecation](https://github.com/anomalyco/blood/blob/a8c7ce6ff357d75f3cebb35ce35b2744b13e9bd6/AGENTS.md#L39). The project says its ownership checker "still accepts some unsafe programs", and that its TLS and cryptography are unaudited ([SECURITY.md](https://github.com/anomalyco/blood/blob/a8c7ce6ff357d75f3cebb35ce35b2744b13e9bd6/.github/SECURITY.md#L25-L48)).
+- **Releases:** archives of 122 to 125 MB for Linux x86-64, Linux arm64 and macOS arm64, with SHA-256 sums. Each holds the compiler, its standard library, and an agent skill in `share/skill`.
+- **Pinning:** `toolchain: "0.0.19"` in `package.blood` or `workspace.blood` makes `blood` download and run that version.
+- **Linter:** a closed set of [60 rules](https://github.com/anomalyco/blood/blob/a8c7ce6ff357d75f3cebb35ce35b2744b13e9bd6/compiler/lint/types.blood) with no way to add one. 23 are warnings, which make `blood lint` exit 1, and 37 are advice, which doesn't. `blood-lint.json` turns a rule off by name, and a name it doesn't know is an error. 14 rules look at the folder's name: the same code gets `lex_stutter_error` under `pkg/` and nothing under `libs/`.
+- **Secrets:** `std.Redacted<str>` has no `==`, prints `<REDACTED>`, and doesn't fit in a log field.
+- **What `check` and `lint` accept:** a value pasted into the text of `sql.exec`, or into a script for `sh -c`; an HTTP client with its deadline turned off; a server that waits for `SIGINT` only; a metric label with a user's ID ([fixtures](../../kits/blood/testdata/fixtures/flagged)). A query is only text to them, so a misspelled column and a `DELETE` with no `WHERE` pass too.
+- **Packages:** `blood pkg` takes a dependency from Git by tag, branch or commit, or from Blood's own release, and `package.lock` holds the commit and a BLAKE3 hash. There is no registry. A dependency gets a capability only when `package.blood` names it, and one that a dependency brings along needs a `Grant` line of its own. `blood run` refuses the `main` of a dependency, and a test can call it.
+- **Not there yet:** `blood fmt`.
+- **Published speed:** `blood check` after an edit took 78 ms, and `cargo check` 541 ms on the same generated code. A development build after an edit took 9,480 ms, and Cargo's 743 ms. Three runs at most, marked provisional, on `0.0.17` ([benchmarks](https://github.com/anomalyco/blood-benchmarks/blob/a093f1b164ce82a11b5e2d418816631dace3a19e/README.md#L80-L97)).
 
 ## Language design and status
 

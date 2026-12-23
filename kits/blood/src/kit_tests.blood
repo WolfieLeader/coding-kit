@@ -1,0 +1,232 @@
+/// The checks on planted mistakes and on correct code, run the way a project runs them, with Blood
+/// beside them. Also: every decision of decisions.yaml is what the files here do.
+namespace coding_kit
+
+/// Runs a program in a folder: what it printed, and its exit code.
+priv fn call(dir: str, program: str, args: Vec<str>) -> (str, u8) needs { std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.cwd = dir.clone()
+    let out = std.sys.Process.run_status(command)?
+    ("${out.stdout}${out.stderr}", if out.status is .Code(code) { code } else { 255 })
+}
+
+/// Copies testdata/fixtures/<name> and blood-lint.json into a new repository.
+priv fn copy_fixture(name: str, dir: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let from = "testdata/fixtures/$name"
+    for entry in std.sys.Fs.list(from)? { let _ = std.sys.Fs.copy_file("$from/${entry.name}", "$dir/${entry.name}")? }
+    let _ = std.sys.Fs.copy_file("blood-lint.json", "$dir/blood-lint.json")?
+    let _ = call(dir, "git", ["init", "-q"])?
+    let _ = call(dir, "git", ["add", "--force", "--all"])?
+}
+
+priv fn write_file(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+/// `file:line: check` of each.
+priv fn places(found: Vec<Finding>) -> Vec<str> { found.map({ f => "${f.file}:${f.line}: ${f.check}" }) }
+
+test "finds every planted mistake" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        copy_fixture("flagged", t.path())?
+        std.sys.Fs.make_dir_all(t.join("app/.blood/db")?)?
+        write_file(t.join("app/.blood/db/head")?, "")?
+        write_file(t.join("app/.blood/db/log")?, "")?
+        let _ = call(t.path(), "git", ["add", "--force", "--all"])?
+        let want: Vec<str> = ["app/.blood:1: store-in-git"]
+        want.append_move(std.sys.Fs.read_text("testdata/fixtures/flagged/want.txt")?.trim().split("\n"))
+        assert places(check_repository(t.path())?) == want
+        for check in CHECKS { assert want.any({ line => line.ends_with(": ${check.0}") }) }
+    }
+}
+
+/// The one test that the README gives to a project.
+test "the coding kit finds no mistakes in itself" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert run(".", []) == 0
+    }
+}
+
+test "is silent on correct code" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        copy_fixture("clean", t.path())?
+        assert places(check_repository(t.path())?).is_empty()
+    }
+}
+
+/// Blood itself accepts the planted mistakes, which is why these checks exist. When a release starts
+/// to report one, this fails, and the check that Blood now has goes away.
+test "blood check and blood lint accept both fixtures" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        for name in ["flagged", "clean"] {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            copy_fixture(name, t.path())?
+            assert call(t.path(), "blood", ["check"])? == ("ok: check\n", 0)
+            assert call(t.path(), "blood", ["lint", name.clone()])? == ("ok: 0 lint findings\n", 0)
+        }
+    }
+}
+
+/// With blood-lint.json a rule that is off is silent, and one that is on still fails the run. Without
+/// this, a file that Blood stopped reading would look like clean code.
+test "blood-lint.json turns rules off" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        copy_fixture("clean", t.path())?
+        write_file(t.join("extra.blood")?, r#"namespace clean
+
+pub fn first(found: Option<i64>) -> i64 {
+    if found is .Some(_) {
+        match found {
+            .Some(n) => { return n }
+            .None => { return 0 }
+        }
+    }
+    let forgotten: i64 = 1
+    0
+}
+"#)?
+        let on = "lint[unused_local]"
+        let off = "lint[redundant_is_before_match]"
+        let (with, code) = call(t.path(), "blood", ["lint", "clean"])?
+        assert code == 1 && with.contains(on) && !with.contains(off)
+        std.sys.Fs.remove(t.join("blood-lint.json")?)?
+        assert call(t.path(), "blood", ["lint", "clean"])?.0.contains(off)
+    }
+}
+
+test "a file that was deleted and not staged is no error" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        copy_fixture("flagged", t.path())?
+        std.sys.Fs.remove(t.join("tables.blood")?)?
+        assert !check_repository(t.path())?.any({ f => f.file == "tables.blood" })
+    }
+}
+
+test "the program exits 1 for a finding, 0 without one and 2 when it can't run" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.Stdio.Null } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        assert run(t.path(), []) == 2
+        copy_fixture("clean", t.path())?
+        assert run(t.path(), []) == 0
+        write_file(t.join("package.blood")?, "Package { name: \"clean\" }")?
+        assert run(t.path(), []) == 1
+        assert run(t.path(), ["--allow", "toolchain-pin"]) == 0
+        assert run(t.path(), ["--allow", "toolchain-pins"]) == 2
+        assert run(t.path(), ["--allow"]) == 2
+        assert run(t.path(), ["compare", "port.json"]) == 2
+        write_file(t.join("port.json")?, r#"{"old": ["echo"], "new": ["printf", "%s\n"], "cases": [{"name": "a word", "args": ["hi"]}]}"#)?
+        assert run(t.path(), ["compare", "port.json"]) == 0
+        write_file(t.join("port.json")?, r#"{"old": ["echo"], "new": ["printf"], "cases": [{"name": "a word", "args": ["hi"]}]}"#)?
+        assert run(t.path(), ["compare", "port.json"]) == 1
+    }
+}
+
+/// The findings of a package with this manifest and this code.
+priv fn found_in(manifest: str, code: str) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
+    places(check_files([
+        File { path: "app/package.blood", text: manifest.clone() },
+        File { path: "app/main.blood", text: code.clone() },
+    ])?)
+}
+
+/// SQLite can't read every query that PostgreSQL can.
+test "only a package with SQLite has its queries read by SQLite" {
+    let code = "fn f() needs { sql.Db } { sql\"SELECT DISTINCT ON (id) id FROM a\".exec()? }"
+    let head = "Package { name: \"app\" toolchain: \"0.0.19\" deps: ["
+    provide { std.sys.SystemFs } {
+        assert found_in("$head Dep { name: \"sql.sqlite\" }] }", code)? == ["app/main.blood:1: sql-invalid"]
+        assert found_in("$head Dep { name: \"sql.pg\" }] }", code)?.is_empty()
+        assert found_in("$head Dep { name: \"sql.sqlite\" }, Dep { name: \"sql.pg\" }] }", code)?.is_empty()
+    }
+}
+
+/// Two databases of one package can each have a table with the same name.
+test "a table that is created twice in two ways is not used" {
+    let manifest = "Package { name: \"app\" toolchain: \"0.0.19\" deps: [Dep { name: \"bsqlite\" }] }"
+    let ask = "fn f(mut db: bsqlite.Database) { db.exec(\"CREATE TABLE a (id INTEGER)\")? db.exec(\"SELECT size FROM a\")? }"
+    let other = "fn g(mut db: bsqlite.Database) { db.exec(\"CREATE TABLE a (id INTEGER, size INTEGER)\")? }"
+    provide { std.sys.SystemFs } {
+        assert found_in(manifest, ask)? == ["app/main.blood:1: sql-invalid"]
+        assert found_in(manifest, "$ask\n$other")?.is_empty()
+    }
+}
+
+test "a package of a workspace has its workspace's compiler" {
+    let package = File { path: "a/package.blood", text: "Package { name: \"a\" }" }
+    let pinned = File { path: "workspace.blood", text: "Workspace { toolchain: \"0.0.19\" }" }
+    let open = File { path: "workspace.blood", text: "Workspace { }" }
+    provide { std.sys.SystemFs } {
+        assert places(check_files([package.clone()])?) == ["a/package.blood:1: toolchain-pin"]
+        assert places(check_files([package.clone(), pinned])?).is_empty()
+        assert places(check_files([package, open])?) == ["workspace.blood:1: toolchain-pin"]
+    }
+}
+
+/// The items of a list of decisions.yaml.
+priv fn items_of(doc: yaml.Doc, list: Option<yaml.NodeId>) -> Vec<yaml.NodeId> {
+    let all: Vec<yaml.NodeId> = []
+    let id = list ?? return all
+    for i in 0..doc.child_count(id) { if doc.at(id, i) is .Some(item) { all.push(item) } }
+    all
+}
+
+priv fn text_of(doc: yaml.Doc, item: yaml.NodeId, key: str) -> str { doc.as_str(doc.get(item, key) ?? return "") ?? "" }
+
+/// The rules of `blood lint` in a state, sorted.
+priv fn rules_that_are(doc: yaml.Doc, root: yaml.NodeId, state: str) -> Vec<str> {
+    let rules: Vec<str> = []
+    for group in items_of(doc, doc.get(root, "lint")) {
+        if text_of(doc, group, "state") != state { continue }
+        for rule in items_of(doc, doc.get(group, "rules")) { rules.push(doc.as_str(rule) ?? "") }
+    }
+    rules.sort()
+    rules
+}
+
+test "every check and every lint rule is decided once, with a reason" {
+    provide { std.sys.SystemFs } {
+        let doc = yaml.parse(std.sys.Fs.read_text("decisions.yaml")?)?
+        let root = doc.root_id().get()?
+        let checks = items_of(doc, doc.get(root, "checks"))
+        assert checks.map({ c => text_of(doc, c, "id") }) == [c.0.clone() for c in CHECKS]
+        for group in items_of(doc, doc.get(root, "lint")) { checks.push(group) }
+        for each in checks { assert text_of(doc, each, "why").ends_with(".") }
+
+        let version = text_of(doc, root, "blood")
+        let lines = std.sys.Fs.read_text("testdata/lint-rules.txt")?.trim().split("\n")
+        assert lines[0] == "# blood $version"
+        let rules = [line.split(" ")[0].clone() for line in lines[1..]]
+        let decided = rules_that_are(doc, root, "on")
+        decided.append_move(rules_that_are(doc, root, "off"))
+        decided.sort()
+        assert decided == rules
+        assert std.json.decode<Lint>(std.sys.Fs.read_text("blood-lint.json")?)?.allow == rules_that_are(doc, root, "off")
+    }
+}
+
+@derive(std.Json)
+priv struct Lint {
+    allow: Vec<str>
+}
+
+test "every file here names the same version of Blood" {
+    provide { std.sys.SystemFs } {
+        let doc = yaml.parse(std.sys.Fs.read_text("decisions.yaml")?)?
+        let version = text_of(doc, doc.root_id().get()?, "blood")
+        assert std.sys.Fs.read_text("package.blood")?.contains("toolchain: \"$version\"")
+        assert std.sys.Fs.read_text("testdata/fixtures/clean/package.blood")?.contains("toolchain: \"$version\"")
+        assert std.sys.Fs.read_text("scripts/install-blood.sh")?.contains("\nversion=$version\n")
+        assert std.sys.Fs.read_text("README.md")?.contains("blood toolchain use $version\n")
+    }
+}

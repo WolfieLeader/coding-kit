@@ -1,0 +1,129 @@
+/// Correct queries that look like the flagged ones.
+namespace clean
+
+@derive(sql.Row)
+pub struct Task {
+    pub title: str
+}
+
+pub fn migrate() -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL, parent_id INTEGER, done_at INTEGER)".exec()?
+}
+
+pub fn titles() -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FROM tasks ORDER BY id".query_as<Task>()?
+}
+
+pub fn add(title: str, parent_id: Option<i64>) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"""
+        INSERT INTO tasks (title, parent_id)
+        VALUES ($title, $parent_id)
+        """.exec()?
+}
+
+/// After SET, `=` gives a value, and NULL is one.
+pub fn reopen(id: i64, parent_id: Option<i64>) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"UPDATE tasks SET done_at = NULL, parent_id = $parent_id WHERE id = $id".exec()?
+}
+
+pub fn children(parent_id: Option<i64>) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FROM tasks WHERE parent_id IS $parent_id".query_as<Task>()?
+}
+
+/// `WHERE true` says that every row is meant.
+pub fn clear() -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"DELETE FROM tasks WHERE true".exec()?
+}
+
+/// A piece of a query is no query, and a query with a piece in it can't be read alone.
+pub fn open_only(is_open: bool) -> sql.Query {
+    if is_open { sql"WHERE done_at IS NULL" } else { sql"" }
+}
+
+pub fn list_titles(is_open: bool) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    let filter = open_only(is_open)
+    sql"SELECT title FROM tasks $filter ORDER BY id".query_as<Task>()?
+}
+
+pub fn erase(filter: sql.Query) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"DELETE FROM tasks $filter".exec()?
+}
+
+/// No CREATE TABLE here has this table, so its columns aren't known.
+pub fn country(id: i64) -> Option<str> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT country FROM customers WHERE id = $id".scalar_opt<str>()?
+}
+
+/// A name from WITH is no table.
+pub fn open_count() -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"WITH open AS (SELECT id FROM tasks WHERE done_at IS NULL) SELECT count(*) FROM open".scalar<i64>()?
+}
+
+/// The words of a query in a text for people, and in a quoted value.
+pub fn help() -> str {
+    "SELECT a task, then press Enter"
+}
+
+pub fn quoted() -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"SELECT count(*) FROM tasks WHERE title <> 'x = NULL; DELETE FROM tasks'".scalar<i64>()?
+}
+
+/// SQLite changes a column by building the table again. Each step sees the tables as they are then.
+pub fn changes() -> Vec<sql.Migration> {
+    [
+        sql.Migration { version: 1, name: "people", up: "CREATE TABLE people (id INTEGER PRIMARY KEY, first TEXT, last TEXT)" },
+        sql.Migration { version: 2, name: "one name", up: """
+            CREATE TABLE people_new (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+            INSERT INTO people_new (id, name) SELECT id, first || ' ' || last FROM people;
+            DROP TABLE people;
+            ALTER TABLE people_new RENAME TO people;
+            CREATE INDEX people_by_name ON people (name);
+        """ },
+        sql.Migration { version: 3, name: "city", up: "ALTER TABLE people ADD COLUMN city TEXT NOT NULL DEFAULT ''" },
+        // This table is made somewhere else.
+        sql.Migration { version: 4, name: "country", up: "CREATE INDEX customers_by_country ON customers (country)" },
+    ]
+}
+
+pub fn city(name: str) -> Option<str> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT city FROM people WHERE name = $name LIMIT 1".scalar_opt<str>()?
+}
+
+/// One part of this WHERE is always there.
+pub fn erase_children(parent_id: i64, title: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filter = sql.where_all([
+        sql.eq(sql.ident("parent_id"), parent_id),
+        sql.opt(title, |t| sql.eq(sql.ident("title"), t)),
+    ])
+    sql"DELETE FROM tasks $filter".exec()?
+}
+
+/// The inner WHERE doesn't make the outer SET a condition.
+pub fn move_all(id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"UPDATE tasks SET title = (SELECT max(title) FROM tasks WHERE id > 0), parent_id = NULL WHERE id = $id".exec()?
+}
+
+/// An `id` is never NULL, and the other query leaves the NULLs out.
+pub fn leaves() -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"""
+        SELECT title FROM tasks
+        WHERE id NOT IN (SELECT id FROM people)
+            AND id NOT IN (SELECT parent_id FROM tasks WHERE parent_id IS NOT NULL)
+        ORDER BY id
+        """.query_as<Task>()?
+}
+
+/// The AND of BETWEEN is no other condition, and brackets say what belongs together.
+pub fn search(from: i64, to: i64, title: str) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"""
+        SELECT title FROM tasks
+        WHERE (id BETWEEN $from AND $to OR title = $title)
+            AND CASE WHEN done_at IS NULL OR done_at > 0 THEN 1 ELSE 0 END = 1
+        ORDER BY id LIMIT 20
+        """.query_as<Task>()?
+}
+
+/// Which row it is doesn't matter here.
+pub fn has_open() -> bool needs { sql.Db } fails { sql.Error } {
+    sql"SELECT count(*) FROM (SELECT 1 FROM tasks WHERE done_at IS NULL LIMIT 5)".scalar<i64>()? > 0
+}

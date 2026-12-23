@@ -1,0 +1,23 @@
+namespace flagged
+
+pub fn timeout() -> http.ClientTimeout {
+    http.ClientTimeout { connect_ms: 5_000, total_ms: 0 }
+}
+
+pub fn stop() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys.IoError } {
+    std.sys.Signals.open([.Int])?
+}
+
+pub fn requests() -> metrics.CounterVec fails { metrics.Error } {
+    metrics.CounterVec.new(["route", "user_id"])?
+}
+
+pub fn logins(mut registry: metrics.Registry) -> metrics.CounterVec fails { metrics.Error } {
+    registry.counter_vec("logins_total", "Logins", ["method", "email"])?
+}
+
+pub fn patient() -> http.ClientTimeout {
+    let timeout = http.ClientTimeout.default()
+    timeout.total_ms = 0
+    timeout
+}

@@ -7,6 +7,7 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 ## Snapshot
 
 - Date: 2026-12-18, for GitHub API repository metadata (stars, licenses, default branches, primary languages, push dates), `README.md`, `AGENTS.md`, `package.json`, `PRINCIPLES.md`, `DETERMINISM.md`, and primary websites (`anoma.ly`, `blood-lang.org`).
+- The Blood compiler and the programs rewritten in it were read on 2026-12-23, at the commits that their pages link.
 - Kenn, the ports and the linters' own tests were read on 2026-12-22, at the commits that each page links.
 - All quotes in this atlas are verbatim from the primary pages and repositories cited beside them.
 
@@ -29,6 +30,7 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 | --- | --- |
 | [anomaly.md](anomaly.md) | Anomaly (`anoma.ly`, `anomalyco`): repository catalog, Rust/TypeScript/Zig architecture, `tear` deterministic simulation framework (`PRINCIPLES.md`, `DETERMINISM.md`), `psychoscript`, `strobe`, and per-repo `AGENTS.md` / CI / lint / release security practices. |
 | [blood.md](blood.md) | Blood (`blood-lang.org`, `anomalyco/blood`): language properties, published benchmarks for `bgrep`/`bfd`/`bdu`/`bjq`/`bawk`, and systems infrastructure written in Blood (`thorn`, `casket`, `bpack`) with published benchmarks. |
+| [blood-ports.md](blood-ports.md) | 17 programs rewritten in Blood or from it: what each compares itself with, how differences are recorded, and what went wrong. |
 | [kitlangton.md](kitlangton.md) | Kit Langton (`kitlangton`): Effect v4 skills and learning apps, agent-first CLIs (`scrawl`, `2password`, `stack`, `motel`, `ghui`, `psychopomp`), and documented safety/verification conventions. |
 | [e2e-and-oss.md](e2e-and-oss.md) | `e2e-inc` (`e2e`, `e2e-software-factory`, `e2e-bench`, `scout`, `unbox-ai`, `.dev/skills/writing-tests/SKILL.md`) and `EverythingOpenSource` (`our-community`, `open-source-events`, `open-source-sprints`). |
 | [codex-and-xai.md](codex-and-xai.md) | `openai/codex` (`clippy.toml`, `pnpm-workspace.yaml`), `xai-org` (`grok-build`, `x-algorithm`, `xai-sdk-ts`), and `biomejs/biome` (`@biomejs/biome@2.6.11` rule catalog). |
@@ -46,5 +48,5 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 ## Coverage limits
 
 - Private repositories referenced in public docs (for example `anomalyco/secrets` or `anomalyco/blood-private`) were not inspected.
-- Blood compiler and standard library source code had not yet been published on 2026-12-18 (`anomalyco/blood` README states "The full Blood compiler and standard library source drops next week"); Blood facts come from `blood-lang.org`, `anomalyco/blood`, and the public Blood-authored repositories `thorn`, `casket`, and `bpack`.
+- The Blood facts from 2026-12-18 are older than the public compiler, and come from `blood-lang.org`, the `anomalyco/blood` README, `thorn`, `casket` and `bpack`. The first section of [blood.md](blood.md) is about the compiler itself.
 - Star counts, package versions, and push dates reflect the 2026-12-18 snapshot and change continuously.

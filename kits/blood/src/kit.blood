@@ -1,0 +1,276 @@
+/// The Blood kit. It finds mistakes that `blood check` and `blood lint` accept in Blood 0.0.19, and it
+/// holds a rewrite to the program it replaces (compare.blood). A project calls it from one test, because
+/// `blood run` refuses the `main` of a dependency, and a build of this package is the same as a command:
+///
+///     assert coding_kit.run(".", []) == 0
+///     coding-kit compare port.json
+///
+/// The checks read the files that git tracks below a folder, leaving out tests and `testdata`. Each
+/// finding prints as `file:line: check: message`. `--allow metric-label` turns a check off.
+///
+/// They know no types, and follow a value inside one function only.
+namespace coding_kit
+
+/// Every check, and what it fails on. decisions.yaml has the reason for each.
+pub const CHECKS: [(str, str); 15] = [
+    ("sql-text", "a value inside the text of a query"),
+    ("sql-invalid", "a query that Blood's SQLite can't run"),
+    ("sql-all-rows", "a DELETE or an UPDATE with no WHERE"),
+    ("sql-null", "a comparison with NULL, or with an Option that can be"),
+    ("sql-not-in", "a NOT IN over a query that can hold a NULL"),
+    ("sql-and-or", "AND and OR side by side with no brackets"),
+    ("sql-no-order", "a LIMIT with no ORDER BY"),
+    ("sql-required-column", "a new NOT NULL column with no DEFAULT"),
+    ("shell-text", "a value inside a script that a shell runs"),
+    ("secret-type", "a password, a key or a token that is a str"),
+    ("deadline-off", "an HTTP client with total_ms: 0"),
+    ("stop-signal", "a program that waits for Int and not for Term"),
+    ("metric-label", "a metric label with a value for each user or request"),
+    ("toolchain-pin", "a project that names no compiler version"),
+    ("store-in-git", "a tracked file under .blood/"),
+]
+
+/// A tracked file.
+pub struct File {
+    pub path: str
+    pub text: str
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } { run(".", std.os.args()) }
+
+/// The program in a folder: `[]`, `["--allow", CHECK, ...]` or `["compare", "port.json"]`. Returns its
+/// exit code, which is 0 for no finding, 1 for any and 2 when it can't run.
+pub fn run(root: str, args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if args.len() == 2 && args[0] == "compare" {
+        let (said, code) = compare_file(std.path.join(root, args[1]))
+        std.sys.Stdio.eprintln(said)
+        return code
+    }
+    let allowed: Vec<str> = []
+    let i: u64 = 0
+    while i < args.len() {
+        let is_check = i + 1 < args.len() && CHECKS.any({ c => c.0 == args[i + 1] })
+        if args[i] != "--allow" || !is_check { return usage() }
+        allowed.push(args[i + 1].clone())
+        i += 2
+    }
+    let found = try { check_repository(root)? } catch {
+        Refused { why } => {
+            std.sys.Stdio.eprintln("coding_kit: $why")
+            return 2
+        }
+    }
+    found.retain { f => !allowed.contains(f.check) }
+    let report = ""
+    for f in found { report.push("${f.file}:${f.line}: ${f.check}: ${f.message}\n") }
+    try { std.sys.Stdio.write_out(report)? } catch { std.sys.IoError { .. } => return 2 }
+    if found.is_empty() { 0 } else { 1 }
+}
+
+priv fn usage() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("usage: coding-kit [--allow CHECK]...")
+    std.sys.Stdio.eprintln("       coding-kit compare port.json")
+    for check in CHECKS { std.sys.Stdio.eprintln("  ${check.0}: ${check.1}") }
+    2
+}
+
+/// The checks can't run at all.
+pub struct Refused {
+    pub why: str
+}
+
+/// Every mistake in the files that git tracks below a folder.
+pub fn check_repository(root: str) -> Vec<Finding> needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    let paths = tracked_paths(root)?
+    let files: Vec<File> = []
+    for path in paths {
+        if !path.ends_with(".blood") || is_in_store(path) { continue }
+        if read_file(root, path)? is .Some(file) { files.push(file.clone()) }
+    }
+    let found = check_files(files)?
+    found.append_move(stores(paths))
+    found.sort_by { a, b => if a.file == b.file { a.line.cmp(b.line) } else { a.file.cmp(b.file) } }
+    found.dedup()
+    found
+}
+
+/// A file that was deleted and not yet staged is still in git's list, and is none here.
+priv fn read_file(root: str, path: str) -> Option<File> needs { std.sys.Fs } fails { Refused } {
+    let at = std.path.join(root, path)
+    try {
+        if !std.sys.Fs.exists(at)? { return .None }
+        .Some(File { path: path.clone(), text: std.sys.Fs.read_text(at)? })
+    } catch {
+        std.sys.IoError { .. } => fail Refused { why: "can't read $path" }
+        Malformed { .. } => fail Refused { why: "$path is not UTF-8 text" }
+    }
+}
+
+priv fn tracked_paths(root: str) -> Vec<str> needs { std.sys.Process } fails { Refused } {
+    let git = std.sys.command("git")
+    git.args = ["ls-files", "-z"]
+    git.cwd = root.clone()
+    let out = try { std.sys.Process.run(git)?.stdout } catch {
+        std.sys.Nonzero { output } => fail Refused { why: "git ls-files: ${output.stderr.trim()}" }
+        std.sys.IoError { .. } => fail Refused { why: "can't run git" }
+    }
+    let paths = out.split("\0")
+    paths.retain { p => !p.is_empty() && !"/$p".contains("/testdata/") }
+    paths
+}
+
+priv fn is_in_store(path: str) -> bool { "/$path/".contains("/.blood/") }
+
+/// One finding for each store in git, and not one for each of its files.
+priv fn stores(paths: Vec<str>) -> Vec<Finding> {
+    let found: Vec<Finding> = []
+    for path in paths {
+        let at = "/$path/".find("/.blood/") ?? continue
+        let store = "$path/"[..at + 6].clone()
+        if found.any({ f => f.file == store }) { continue }
+        found.push(Finding {
+            file: move store,
+            line: 1,
+            check: "store-in-git",
+            message: "blood trusts the results in its store, so a store from git can hide an error: git rm -r --cached it and add .blood/ to .gitignore",
+        })
+    }
+    found
+}
+
+/// Every mistake in these files.
+pub fn check_files(files: Vec<File>) -> Vec<Finding> needs { std.sys.Fs } fails { Refused } {
+    let constants = constant_names(files)
+    let found: Vec<Finding> = []
+    // The statements of each package that uses SQLite, by the folder of its manifest.
+    let databases: std.OrderedMap<str, Vec<Statement>> = std.OrderedMap.new()
+    let manifests: Vec<Manifest> = []
+    for file in files {
+        if is_manifest(file.path) { manifests.push(read_manifest(file)) }
+    }
+    check_pins(manifests, mut found)
+    for file in files {
+        if is_test_file(file.path) || is_manifest(file.path) { continue }
+        let code = tokenize(file.text)
+        let queries: Vec<Statement> = []
+        for part in definitions(code) {
+            let definition = code[part.0..part.1]
+            if is_test(definition) { continue }
+            let reports: Vec<Report> = []
+            check_definition(definition, constants, mut reports)
+            for r in reports { found.push(Finding { file: file.path.clone(), line: r.line, check: r.check.clone(), message: r.message.clone() }) }
+            statements(definition, constants, file.path, mut queries)
+        }
+        for query in queries { check_words(query, mut found) }
+        let package = nearest(manifests, file.path) ?? continue
+        if !package.is_sqlite { continue }
+        let all = databases.remove(package.folder) ?? []
+        all.append_move(move queries)
+        databases.insert(package.folder.clone(), move all)
+    }
+    for entry in databases.into_entries() {
+        try { check_with_sqlite(entry.1, mut found)? } catch { _ => fail Refused { why: "SQLite can't open a database in memory" } }
+    }
+    found
+}
+
+/// The names of the constants in every file. A constant holds the same text on every run.
+priv fn constant_names(files: Vec<File>) -> Set<str> {
+    let names: Set<str> = Set.new()
+    for file in files {
+        for line in file.text.lines() {
+            let rest = line.trim()
+            for mark in ["pub ", "priv "] {
+                if rest.starts_with(mark) { rest = rest[mark.len()..].clone() }
+            }
+            if !rest.starts_with("const ") { continue }
+            let end = rest.find(":") ?? continue
+            let _ = names.insert(last_part(rest[6..end].trim()).clone())
+        }
+    }
+    names
+}
+
+priv fn is_test_file(path: str) -> bool {
+    path.ends_with("_tests.blood") || path.ends_with("_spec.blood") || "/$path".ends_with("/tests.blood")
+}
+
+/// Whether a definition is a test, whose values are its own.
+priv fn is_test(code: [Token]) -> bool {
+    for i in 0..code.len() {
+        if is_at(code, i, "test") || is_at(code, i, "prop") { return true }
+        if is_at(code, i, "fn") || (code[i].kind is .Name && is_definition(code[i].text)) { return false }
+    }
+    false
+}
+
+/// A `package.blood` or a `workspace.blood`.
+priv struct Manifest {
+    path: str
+    /// With a slash at its end, or "" for the root.
+    folder: str
+    line: u64
+    is_workspace: bool
+    is_pinned: bool
+    is_sqlite: bool
+}
+
+priv fn is_manifest(path: str) -> bool {
+    "/$path".ends_with("/package.blood") || "/$path".ends_with("/workspace.blood")
+}
+
+priv fn read_manifest(file: File) -> Manifest {
+    let code = tokenize(file.text)
+    let is_pinned = false
+    let has_sqlite = false
+    let has_postgres = false
+    for i in 0..code.len() {
+        if is_at(code, i, "toolchain") && is_at(code, i + 1, ":") { is_pinned = true }
+        // Dep { name: "sql.sqlite", ... }
+        if !is_at(code, i, "name") || i + 2 >= code.len() { continue }
+        match code[i + 2].text {
+            "sql.sqlite" | "bsqlite" => { has_sqlite = true }
+            "sql.pg" | "pg" => { has_postgres = true }
+            _ => {}
+        }
+    }
+    Manifest {
+        path: file.path.clone(),
+        folder: folder_of(file.path),
+        line: if code.is_empty() { 1 } else { code[0].line },
+        is_workspace: file.path.ends_with("workspace.blood"),
+        is_pinned,
+        // A query for both has to be written for the smaller of the two, and nothing here knows which.
+        is_sqlite: has_sqlite && !has_postgres,
+    }
+}
+
+/// `a/b/` of `a/b/c`.
+priv fn folder_of(path: str) -> str {
+    let slash = path.rfind("/") ?? return ""
+    path[..slash + 1].clone()
+}
+
+/// The package that a file is in.
+priv fn nearest(manifests: Vec<Manifest>, path: str) -> Option<Manifest> {
+    let best: Option<Manifest> = .None
+    for m in manifests {
+        if m.is_workspace || !path.starts_with(m.folder) { continue }
+        let is_closer = if best is .Some(b) { m.folder.len() >= b.folder.len() } else { true }
+        if is_closer { best = .Some(m.clone()) }
+    }
+    best
+}
+
+/// A project's root file with no `toolchain`. A package of a workspace has its workspace's.
+priv fn check_pins(manifests: Vec<Manifest>, mut found: Vec<Finding>) {
+    for m in manifests {
+        if m.is_pinned || (!m.is_workspace && manifests.any({ w => w.is_workspace && m.folder.starts_with(w.folder) })) { continue }
+        found.push(Finding {
+            file: m.path.clone(),
+            line: m.line,
+            check: "toolchain-pin",
+            message: "no toolchain, so the next compiler builds this code, and Blood keeps no old syntax working: run blood toolchain use <version>",
+        })
+    }
+}

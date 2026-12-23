@@ -1,0 +1,84 @@
+namespace flagged
+
+pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec("DELETE FROM users WHERE name = '$name'", [])?
+}
+
+pub fn count(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.scalar<i64>(
+        "SELECT count(*) FROM users WHERE name = '${name.trim()}'",
+        [],
+    )?
+}
+
+pub fn rename(from: str, to: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let text = "UPDATE users SET name = '$to' WHERE name = '$from'"
+    sql.exec(text, [])?
+}
+
+pub fn purge(column: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let text = "DELETE FROM users"
+    text.push(" WHERE $column IS NULL")
+    sql.exec(text, [])?
+}
+
+pub fn direction(order: str) -> sql.Query {
+    sql.unsafe_raw(order)
+}
+
+pub fn filter(name: str) -> sql.Query {
+    sql.frag("name = '$name'")
+}
+
+pub fn sort(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let text: str = ""
+    text = "DELETE FROM users WHERE name = '$name'"
+    sql.exec(text, [])?
+}
+
+/// The value comes in after the text.
+pub fn forget(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let text = "DELETE FROM users WHERE name = '"
+    text.push(name)
+    text.push("'")
+    sql.exec(text, [])?
+}
+
+/// Only one of the two texts holds the value.
+pub fn prune(name: str, is_all: bool) -> i64 needs { sql.Db } fails { sql.Error } {
+    let text = if is_all { "DELETE FROM users WHERE true" } else { "DELETE FROM users WHERE name = '$name'" }
+    sql.exec(text, [])?
+}
+
+/// `sql"..."` binds its values, and this is no value.
+pub fn sorted(order: str) -> sql.Query {
+    sql"SELECT id FROM users ORDER BY ${sql.unsafe_raw(order)}"
+}
+
+pub service Repo {
+    fn ordered(order: str) -> sql.Query;
+    fn quotes(line: str) -> str;
+}
+
+pub layer Repo.Live: Repo {
+    fn ordered(order: str) -> sql.Query { sql.unsafe_raw(order) }
+    /// A quote in a character literal ends no string.
+    fn quotes(line: str) -> str { "found ${count_byte(line, '"')}" }
+}
+
+pub fn after_quotes(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec("DELETE FROM users WHERE name = '$name'", [])?
+}
+
+priv fn count_byte(line: str, byte: u8) -> u64 {
+    let count: u64 = 0
+    for i in 0..line.len() {
+        if line.byte(i) == byte { count += 1 }
+    }
+    count
+}
+
+/// The database's own package has no sql"...", and takes values apart from the query.
+pub fn forget_direct(mut db: bsqlite.Database, name: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.exec("DELETE FROM users WHERE name = '$name'")?
+}

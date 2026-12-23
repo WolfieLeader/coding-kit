@@ -25,6 +25,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | **Docker** | `hadolint` (+ ShellCheck), BuildKit, Compose Spec | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates. | [docker](atlases/docker/README.md) |
 | **Kubernetes** | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter`, Pod Security Admission | Decided checks, Pod Security restricted, Helm values & drain test templates. | [kubernetes](atlases/kubernetes/README.md) |
 | **Terraform** | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets. | [terraform](atlases/terraform/README.md) |
+| **Blood** *(experimental)* | Blood 0.0.19 | A Blood package: 15 checks for what the compiler and linter accept, 8 of them in SQL, and a comparison for rewrites. Every `blood lint` rule decided, pinned installer. Blood is a pre-alpha, so the kit stays thin and moves with each release. | [blood](atlases/craft-orgs/blood.md), [ports](atlases/craft-orgs/blood-ports.md) |
 | **Agent settings & Tools** | [`kits/repo/claude/settings.json`](kits/repo/claude/settings.json), `kits/repo/tools/tools.tsv` | Claude Code permission rules (secret reads denied, destructive git and deploy commands ask first, attribution off); checksum-verified macOS & Ubuntu CLI installers (`rg`, `fd`, `jq`, `yq`, `ast-grep`, `gh`, `betterleaks`, `osv-scanner`, `typos`, `lychee`, `rumdl`, `scc`, `shellcheck`, `shfmt`). | [cli-tools](atlases/cli-tools/README.md) |
 | **SDLC Templates, Skills & Reviewers** | `agentskills.io` spec, `SkillSpector` | Copyable lean `AGENTS.md`, diff-aware `.github/scripts/verify.ts`, `.githooks/`, feature-map verification CLI starter, TLA+ & property-test starters, tested TS runtime helpers, curated skills, fresh-context reviewer agents. | [agent-sdlc](atlases/agent-sdlc/README.md), [skills](atlases/skills/README.md) |
 
@@ -48,7 +49,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 
 ## Plan
 
-Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters only when it replaces something.
+Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters only when it replaces something. The Blood kit is the one exception, added on 2026-12-23, the day after the compiler came out.
 
 | Release | What it adds | Done when | State |
 | --- | --- | --- | --- |

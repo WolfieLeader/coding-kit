@@ -1,0 +1,18 @@
+namespace clean
+
+pub fn timeout() -> http.ClientTimeout {
+    http.ClientTimeout { connect_ms: 5_000, total_ms: 10_000 }
+}
+
+/// Has no limit for the whole answer, and keeps the one between two reads.
+pub fn stream_timeout() -> http.ClientTimeout {
+    http.ClientTimeout.streaming()
+}
+
+pub fn stop() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys.IoError } {
+    std.sys.Signals.open([.Int, .Term])?
+}
+
+pub fn requests() -> metrics.CounterVec fails { metrics.Error } {
+    metrics.CounterVec.new(["route", "status"])?
+}

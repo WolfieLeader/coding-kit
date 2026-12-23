@@ -113,6 +113,18 @@ Copy the kit's files from a tagged commit into your repository and run its tools
 </details>
 
 <details>
+<summary><b>By hand: Blood</b></summary>
+
+```bash
+blood pkg add https://github.com/WolfieLeader/coding-kit.git --branch main \
+  --path kits/blood --name coding_kit --test --caps Clock,Env,Fs,Process,Stdio
+```
+
+One test then runs the checks in `blood test`. [Quick start](./kits/blood/README.md#quick-start)
+
+</details>
+
+<details>
 <summary><b>By hand: agent settings & CLI tools</b></summary>
 
 ```bash
@@ -178,7 +190,7 @@ One example each, from the 89 custom TypeScript rules and the 24 custom Go analy
 | 🟦 | [**TypeScript, HTML & CSS**](./kits/typescript/coding-kit/README.md) | 843 decided Oxlint rules, 89 custom Oxlint rules, 2 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
 | 🐹 | [**Go analyzers**](./kits/go/analyzers/README.md) | 26 `go/analysis` passes (24 custom Go analyzers, 2 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
 | 🐹 | [**Go input validation**](./kits/go/validate/README.md) | Untrusted JSON, XML, YAML, TOML or TOON into a typed value, checked by your go-playground/validator: unknown or repeated keys, missing fields and oversized bodies are errors, and errors are safe to log | `go get` (`validate`) |
-| 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes and Terraform: every rule decided, copyable configs and checks | Copy |
+| 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes, Terraform and Blood: every rule decided, copyable configs and checks | Copy |
 | 🔧 | [**CLI tools**](./kits/repo/tools/README.md) | Pinned, SHA-256-verified installers for the tools the kits run, on macOS and Ubuntu | `sh kits/repo/tools/macos.sh` |
 
 ## Kits 🧰
@@ -195,6 +207,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | [**Docker**](./kits/docker/README.md) *(experimental)* | `hadolint`, ShellCheck, BuildKit, Compose | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates | Copy |
 | [**Kubernetes**](./kits/kubernetes/README.md) *(experimental)* | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values and graceful-drain test templates | Copy |
 | [**Terraform**](./kits/terraform/README.md) *(experimental)* | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets | Copy |
+| [**Blood**](./kits/blood/README.md) *(experimental)* | Blood 0.0.19 | A Blood package with 15 checks for what the compiler and linter accept, 8 of them in SQL (a `DELETE` with no `WHERE`, a misspelled column), a comparison for rewrites, every `blood lint` rule decided, pinned installer | `blood pkg add` |
 | **Python** *(planned)* | — | — | — |
 | **Rust** *(planned)* | — | — | — |
 

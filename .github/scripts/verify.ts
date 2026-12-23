@@ -379,6 +379,17 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     );
   }
 
+  // The Blood kit is a Blood package. One step after the other, because two runs in one package stop
+  // each other. CI has to have Blood.
+  if (matches(/^kits\/blood\//)) {
+    const blood = { program: "blood", cwd: "kits/blood", optional: process.env["CI"] === undefined };
+    steps.push(
+      { ...blood, name: "blood check", args: ["check"] },
+      { ...blood, name: "blood lint", args: ["lint", "coding_kit"], after: "blood check" },
+      { ...blood, name: "blood test", args: ["test"], after: "blood lint" },
+    );
+  }
+
   if (matches(/(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^kits\/|^\.golangci\.yml$)/)) {
     for (const dir of goModules) {
       const label = dir === "." ? "root" : dir;

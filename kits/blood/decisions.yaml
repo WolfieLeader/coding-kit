@@ -1,0 +1,70 @@
+# The Blood kit's decisions. Blood is a pre-alpha: each release can change the language and the
+# rules, so everything here is about one version.
+blood: 0.0.19
+
+# The checks of src/: mistakes that this version's `blood check` and `blood lint` both accept. A test
+# runs those two over testdata/fixtures/flagged, and fails on the day they report one.
+checks:
+  - id: sql-text
+    why: sql.exec and its family take any str, so a value pasted into it can change the query. sql"..." binds the same value.
+  - id: sql-invalid
+    why: To the compiler a query is only text, so a misspelled column fails in production. Blood's own SQLite can read it now, with the tables that the code creates.
+  - id: sql-all-rows
+    why: A DELETE or an UPDATE with no WHERE changes the whole table, and a WHERE built only from sql.opt is no WHERE when each value is .None.
+  - id: sql-null
+    why: Nothing equals NULL, so = NULL matches no row, and an Option binds NULL when it is .None.
+  - id: sql-not-in
+    why: One NULL in the inner query makes NOT IN match no row. It reports only a column that a CREATE TABLE here lets be NULL, because without that most reports were wrong on a real mail app.
+  - id: sql-and-or
+    why: AND goes before OR, so a search added with OR shows the rows of other customers. Brackets cost nothing.
+  - id: sql-no-order
+    why: A database gives rows in any order it likes, so a LIMIT with no ORDER BY repeats rows on one page and loses them on another. LIMIT 1 and LIMIT 2 ask whether a row is there, and stay.
+  - id: sql-required-column
+    why: The change passes on the empty table of a test, and fails on the first table that has rows.
+  - id: shell-text
+    why: std.sys runs a program without a shell, but nothing stops a value from landing inside the script that sh -c is given.
+  - id: secret-type
+    why: std.Redacted has no ==, prints <REDACTED>, and doesn't fit in a log field. A secret kept as str loses all three.
+  - id: deadline-off
+    why: The HTTP client has a deadline by default, and total_ms 0 is how a caller turns it off for a request that isn't a stream.
+  - id: stop-signal
+    why: A program that waits for Ctrl-C only is killed in the middle of its work, because containers and service managers send SIGTERM.
+  - id: metric-label
+    why: One time series is kept for each value of a label, so a label with a user's ID fills the memory.
+  - id: toolchain-pin
+    why: Blood deletes old syntax in the release that replaces it, and without a pin the next compiler reads this code.
+  - id: store-in-git
+    why: The store under .blood/ holds results that later runs trust, so one from a pull request can hide an error.
+
+# Every rule of `blood lint`. A warning makes it exit 1, and an advice only prints.
+lint:
+  - state: on
+    why: Each of these is a bug, or a test that can't fail.
+    rules: [assertless_test, blocking_sleep_in_task, conditional_assert, duplicate_match_arm, empty_catch_swallow, irrefutable_let_assert, is_and_fallthrough, silent_catch, silent_try_discard, sleep_in_test, unchecked_hash_mul, unsafe_text_push_byte, unused_closure_param, unused_local, unused_pure_result]
+  - state: on
+    why: Code that nothing reaches, and notes left for later, read like finished work.
+    rules: [todo_left_in_prod, unwired_export]
+  - state: on
+    why: A capability or an error that a signature names and the body never uses makes every caller handle something that can't happen.
+    rules: [dead_provide_arena, unused_fails, unused_needs]
+  - state: on
+    why: The compiler can't tell two str or two bool arguments apart, so a call with them swapped compiles.
+    rules: [bool_param_flag, shadowed_param, swappable_str_params]
+  - state: on
+    why: The checker proves that the copy, the allocation or the second look-up isn't needed, and the fix is as easy to read.
+    rules: [clone_in_loop, clone_then_clear, discarded_allocating_call, eager_front_compact, large_copy_struct, loop_transient_buffer, map_double_probe, needless_clone, needless_get_cloned, redundant_self_copy, remove_front_in_loop, reverse_pop_drain, unmarked_copy, while_push_grow]
+  - state: on
+    why: A function marked to wrap that calls arithmetic which traps, or that wraps nothing, doesn't do what its mark says.
+    rules: [checked_arith_in_wrap_helper, redundant_overflow_wrap]
+  - state: on
+    why: A button that holds no text has no name for a screen reader.
+    rules: [ui_empty_button_box]
+  - state: "off"
+    why: Two ways to write the same thing. Which one is a matter of taste, and neither has a bug that the other avoids.
+    rules: [indexed_for_mut, manual_for_else, redundant_is_before_match, ui_hoisted_style, ui_paired_open_end]
+  - state: "off"
+    why: A rule about Blood's own source, chosen by the folder's name (compiler/, std/, pkg/). The same code is right in libs/ and wrong in pkg/.
+    rules: [ambient_libc, banned_knob_name, derive_output_concat, endian_suffix_missing, error_other_variant, feature_other, lex_banned_suffix, lex_make_constructor, lex_of_prefix, lex_stutter_error, lex_stutter_type, multi_letter_generic, retired_std_alias, wildcard_enum_match]
+  - state: "off"
+    why: The function it was about is gone from the standard library. The name stays only to keep the numbers of the others.
+    rules: [silent_vec_append]
