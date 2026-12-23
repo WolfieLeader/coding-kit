@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkLockfileSingletons, checkPackageJsonDeps } from "./verify/check-deps.ts";
-import { auditBaseline, auditDiff } from "./verify/check-diff-integrity.ts";
+import { auditBaseline, auditStrict } from "./verify/check-diff-integrity.ts";
 import { findForbiddenMarkers } from "./verify/check-dist.ts";
 import { scanTextForInvisibleChars } from "./verify/check-unicode.ts";
 import { findDisallowedDisables } from "./verify/verify.ts";
@@ -41,7 +41,7 @@ const CHECKS: Readonly<Record<string, (code: string) => readonly unknown[]>> = {
       return status === 0 ? [] : [stderr];
     }),
   "locked-disable": (code) => findDisallowedDisables("example.ts", code),
-  "strict-option": (code) => auditDiff(`diff --git a/tsconfig.json b/tsconfig.json\n${code}`).stops,
+  "strict-option": (code) => auditStrict("tsconfig.json", side(code, "-"), side(code, "+")).stops,
   "lint-baseline": (code) => auditBaseline("oxlint-suppressions.json", side(code, "-"), side(code, "+")),
   "exotic-spec": (code) => checkPackageJsonDeps(JSON.parse(code)),
   "duplicate-singleton": (code) => checkLockfileSingletons(code),

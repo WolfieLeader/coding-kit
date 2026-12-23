@@ -5,14 +5,14 @@ import { fileURLToPath } from "node:url";
 /**
  * Copy-and-adapt dependency hygiene guard (cargo-deny equivalent for pnpm workspaces):
  * 1. Refuses a `package.json` spec that is not a version from a registry, or that takes any later one.
- * 2. Refuses a package in `pnpm-lock.yaml` that came from git, a web address or a folder, whoever asked
- *    for it: a catalog, an override, or another package.
+ * 2. Refuses a package in `pnpm-lock.yaml` that came from git, a web address or a folder outside the
+ *    workspace, whoever asked for it: a catalog, an override, or another package.
  * 3. Detects duplicate resolved versions of singleton packages (react, react-dom, effect, drizzle-orm)
  *    in pnpm-lock.yaml before runtime context or hook bugs appear.
  */
 
-/** `1.2.3`, `^1.2`, `1.x`, `<3`, and the dash in `1.0.0 - 2.0.0`. */
-const VERSION_RE = /^(?:(?:[<>]=?|[~^=])?v?\d[\w.+*-]*|-)$/;
+/** `1.2.3`, `^1.2`, `1.x`, `<3`, and the dash in `1.0.0 - 2.0.0`. A tag such as `0.72-stable` moves. */
+const VERSION_RE = /^(?:(?:[<>]=?|[~^=])?v?(?:\d+(?:\.(?:\d+|[xX*])){0,2}|\d+\.\d+\.\d+[-+][\w.+-]+)|-)$/;
 
 /** Whether the spec names versions from a registry, and says where they end. */
 function isBounded(spec: string): boolean {
@@ -37,6 +37,9 @@ export interface DepViolation {
   readonly detail: string;
 }
 
+/** Where the lockfile may take a tarball from. Add your private registry. */
+export const DEFAULT_REGISTRY_HOSTS: readonly string[] = ["registry.npmjs.org"];
+
 const SECTIONS: readonly string[] = ["dependencies", "devDependencies", "optionalDependencies"];
 
 /** Reads a parsed `package.json`, whatever it holds. */
@@ -58,33 +61,50 @@ export function checkPackageJsonDeps(pkgJson: unknown): readonly DepViolation[] 
   return violations;
 }
 
-/** The top-level `packages:` keys of pnpm-lock.yaml v9: `  pkg@1.2.3:` or `  '@scope/pkg@https://…':`. */
-function lockedPackages(lockfileYaml: string): readonly { readonly pkg: string; readonly source: string }[] {
-  const packages: { readonly pkg: string; readonly source: string }[] = [];
-  const lines = lockfileYaml.split(/\r?\n/);
-  let inPackages = false;
-  for (const line of lines) {
-    if (/^packages:\s*$/.test(line)) {
-      inPackages = true;
-      continue;
-    }
-    if (inPackages && line.length > 0 && !/^\s/.test(line)) {
-      inPackages = false;
-      continue;
-    }
-    if (!inPackages) continue;
+type Locked = {
+  readonly pkg: string;
+  /** What follows the name: a version, or where the package came from. */
+  readonly source: string;
+  /** The address in its `resolution`, when the lockfile names one. */
+  tarball?: string;
+};
 
-    const [, pkg, source] = /^  ['"]?(@?[^@'"\s]+)@([^'"]+?)['"]?:/.exec(line) ?? [];
-    if (pkg !== undefined && source !== undefined) packages.push({ pkg, source });
+/** The `packages:` of pnpm-lock.yaml v9, keyed `pkg@1.2.3:` or `'@scope/pkg@https://…':`, and the workspace's folders. */
+function readLockfile(lockfileYaml: string): { readonly packages: readonly Locked[]; readonly folders: ReadonlySet<string> } {
+  const packages: Locked[] = [];
+  const folders = new Set<string>();
+  let section = "";
+  for (const line of lockfileYaml.split(/\r?\n/)) {
+    section = /^(\w+):/.exec(line)?.[1] ?? section;
+    const [, quoted, plain] = /^  (?:'([^']+)'|(\S+)):(?:\s|$)/.exec(line) ?? [];
+    const key = quoted ?? plain;
+    if (section === "importers" && key !== undefined) folders.add(key);
+    if (section !== "packages") continue;
+    const at = key?.indexOf("@", 1) ?? -1;
+    if (key !== undefined && at > 0) packages.push({ pkg: key.slice(0, at), source: key.slice(at + 1) });
+    const tarball = /^    resolution: .*\btarball: ([^\s,}]+)/.exec(line)?.[1];
+    const last = packages.at(-1);
+    if (tarball !== undefined && last !== undefined) last.tarball = tarball;
   }
-  return packages;
+  return { packages, folders };
 }
 
 /** A registry package is locked by its version. Any other is locked by where it came from. */
-export function checkLockfileSources(lockfileYaml: string): readonly DepViolation[] {
-  return lockedPackages(lockfileYaml)
-    .filter(({ source }) => !/^\d/.test(source))
-    .map(({ pkg, source }) => ({
+export function checkLockfileSources(
+  lockfileYaml: string,
+  registryHosts: readonly string[] = DEFAULT_REGISTRY_HOSTS,
+): readonly DepViolation[] {
+  const { packages, folders } = readLockfile(lockfileYaml);
+  return packages
+    .map(({ pkg, source, tarball }) => {
+      // The workspace's own package, which pnpm copies in with `injectWorkspacePackages`, or a Node release.
+      if (folders.has(source.replace(/^file:/, "")) || source.startsWith("runtime:")) return { pkg, source: undefined };
+      if (!/^\d/.test(source)) return { pkg, source };
+      const isForeign = tarball !== undefined && !registryHosts.includes(URL.parse(tarball)?.host ?? "");
+      return { pkg, source: isForeign ? tarball : undefined };
+    })
+    .filter(({ source }) => source !== undefined)
+    .map(({ pkg, source = "" }) => ({
       kind: "exotic-spec",
       pkg,
       detail: `pnpm-lock.yaml takes it from "${source}", which is no registry. \`pnpm why ${pkg}\` says who asked for it.`,
@@ -96,7 +116,7 @@ export function checkLockfileSingletons(
   singletons: readonly string[] = DEFAULT_SINGLETON_PACKAGES,
 ): readonly DepViolation[] {
   const versionsByPkg = new Map<string, Set<string>>();
-  for (const { pkg, source } of lockedPackages(lockfileYaml)) {
+  for (const { pkg, source } of readLockfile(lockfileYaml).packages) {
     if (singletons.includes(pkg)) versionsByPkg.set(pkg, (versionsByPkg.get(pkg) ?? new Set()).add(source));
   }
 

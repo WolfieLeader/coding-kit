@@ -67,7 +67,7 @@ export function report(line: string): void {
 
 ## strict-option
 
-Turning off a strict option makes every error of that kind disappear, and the check is green. [`check-diff-integrity.ts`](verify/check-diff-integrity.ts) reads the branch's diff for it.
+Turning off a strict option makes every error of that kind disappear, and the check is green. [`check-diff-integrity.ts`](verify/check-diff-integrity.ts) compares each `tsconfig.json` with the main branch.
 
 ❌ No reason:
 

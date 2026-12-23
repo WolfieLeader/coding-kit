@@ -6,12 +6,12 @@ import { fileURLToPath } from "node:url";
 /**
  * Trojan Source (CVE-2021-42574) BiDi controls, zero-width formatting characters, invisible Hangul
  * fillers (U+034F, U+115F, U+1160, U+180E, U+3164, U+FFA0, U+FFF9..U+FFFB), Unicode Tag block
- * characters (U+E0000..U+E007F), 2+ consecutive Variation Selectors, and a NUL byte. Allows UTF-8 BOM
- * at byte 0, a single Variation Selector (U+FE00..U+FE0F or IVS), and ZWJ (U+200D) or ZWNJ (U+200C)
- * where a script or an emoji needs one: not between two English letters, nor four in a row.
+ * characters (U+E0000..U+E007F), 2+ Variation Selectors with nothing visible between, and a NUL byte.
+ * Allows UTF-8 BOM at byte 0, a single Variation Selector (U+FE00..U+FE0F or IVS), and ZWJ (U+200D)
+ * or ZWNJ (U+200C) where a script or an emoji needs one: not between two English letters, nor four in a row.
  */
 export const INVISIBLE_CHAR_RE =
-  /\0|\u034F|(?<=\w)[\u200C\u200D]+(?=\w)|[\u200C\u200D]{4,}|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]|[\u{E0000}-\u{E007F}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]{2,}/gu;
+  /\0|\u034F|(?<=\w)[\u200C\u200D]+(?=\w)|[\u200C\u200D]{4,}|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]|[\u{E0000}-\u{E007F}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}](?:[\u200C\u200D]*[\uFE00-\uFE0F\u{E0100}-\u{E01EF}])+/gu;
 
 export interface UnicodeFinding {
   readonly file: string;
@@ -25,11 +25,12 @@ function formatCodePoint(ch: string): string {
   return `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
 }
 
-/** Source and settings are text whatever they hold. Git shows one with a NUL byte as binary, with no diff. */
-const TEXT_FILE_RE = /\.(?:[cm]?[jt]sx?|jsonc?|ya?ml|toml|md|mdx|html|css|go|py|rs|sh|sql|tf)$/;
+/** These are text whatever they hold, as is a `Dockerfile`. Git shows one with a NUL byte as binary, with no diff. */
+const TEXT_FILE_RE =
+  /(?:\.(?:[cm]?[jt]sx?|svelte|vue|astro|jsonc?|ya?ml|toml|xml|svg|mdx?|txt|html?|s?css|go|mod|py|rs|rb|java|kts?|swift|php|c|cc|cpp|h|sh|sql|graphql|proto|tf|hcl|blood)|file)$/i;
 
 function isBinary(file: string, buf: Buffer): boolean {
-  return !TEXT_FILE_RE.test(file) && buf.subarray(0, 8192).includes(0);
+  return !TEXT_FILE_RE.test(file) && !buf.subarray(0, 2).equals(Buffer.from("#!")) && buf.subarray(0, 8192).includes(0);
 }
 
 export function scanTextForInvisibleChars(file: string, text: string): readonly UnicodeFinding[] {

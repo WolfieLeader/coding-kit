@@ -101,6 +101,34 @@ describe("pre-push", () => {
     expect(prePush(dir, sha).stderr).not.toContain("matched a private term");
   });
 
+  it("reads a remote it never fetched as empty, and says how to fix that", () => {
+    const { dir } = repo("fix: a");
+    git(dir, "commit", "-q", "-n", "--allow-empty", "-m", "old history without a type");
+    writeFileSync(join(dir, "notes.txt"), `see /${["Users", "alice", "src"].join("/")}\n`);
+    git(dir, "add", "notes.txt");
+    git(dir, "commit", "-q", "-n", "-m", "docs: add notes");
+    git(dir, "remote", "add", "upstream", "git@example.com:upstream.git");
+    git(dir, "update-ref", "refs/remotes/upstream/main", "HEAD");
+    git(dir, "commit", "-q", "-n", "--allow-empty", "-m", "fix: b");
+    const sha = git(dir, "rev-parse", "HEAD");
+
+    const first = prePush(dir, sha).stderr;
+    expect(first).toContain("workstation path");
+    expect(first).toContain("run git fetch origin first");
+    git(dir, "update-ref", "refs/remotes/origin/main", "HEAD~1");
+    expect(prePush(dir, sha).stderr).toContain("Can't find package.json");
+  });
+
+  it("reads a line with a byte that is not UTF-8", () => {
+    const { dir } = repo("fix: a");
+    writeFileSync(join(dir, ".git", "info", "private-terms"), "acme-internal\n");
+    writeFileSync(join(dir, "notes.txt"), Buffer.from("caf\u00E9 acme-internal\n", "latin1"));
+    git(dir, "add", "notes.txt");
+    git(dir, "commit", "-q", "-n", "-m", "docs: add notes");
+    const env = { ...process.env, LC_ALL: "en_US.UTF-8" };
+    expect(prePush(dir, git(dir, "rev-parse", "HEAD"), undefined, env).stderr).toContain("matched a private term");
+  });
+
   it("refuses to push past a list of private terms it can't read", () => {
     const { dir, sha } = repo("fix: a");
     writeFileSync(join(dir, ".git", "info", "private-terms"), "acme(\n");
