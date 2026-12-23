@@ -354,16 +354,23 @@ function isHandledInPipe(node: AstNode, effectNames: ReadonlySet<string>): boole
   });
 }
 
+/** `db` for `db`, `users` for `db.query.users`. */
+function getLastName(node: AstNode | undefined): string | undefined {
+  return node?.type === "MemberExpression" ? getMemberPropertyName(node) : getIdentifierName(node);
+}
+
 /** Whether the code reads a database or sends a request, which a loop over a list repeats per item. */
 function readsRemote(node: AstNode | null | undefined): boolean {
   let reads = false;
   walkAst(node, (child) => {
     const callee = child.type === "CallExpression" ? unwrapExpression(child.callee) : undefined;
-    const method = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
+    const method = getLastName(callee) ?? "";
     if (method === "inArray") return false;
     const owner = callee?.type === "MemberExpression" ? unwrapExpression(callee.object) : undefined;
-    const name = owner?.type === "MemberExpression" ? getMemberPropertyName(owner) : getIdentifierName(owner);
-    reads ||= method === "fetch" || (READ_METHODS.has(method ?? "") && REMOTE_OWNER.test(name ?? ""));
+    // Drizzle's relational reads end in the table: `db.query.users.findFirst()`.
+    const table = owner?.type === "MemberExpression" ? unwrapExpression(owner.object) : undefined;
+    const isRemote = REMOTE_OWNER.test(getLastName(owner) ?? "") || getLastName(table) === "query";
+    reads ||= method === "fetch" || (READ_METHODS.has(method) && isRemote);
     return !reads;
   });
   return reads;
