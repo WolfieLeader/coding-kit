@@ -249,6 +249,16 @@ func script(t *testing.T, dir string, files ...string) []finding {
 	return out
 }
 
+// A glob that matches nothing must not pass as a clean run.
+func TestNoFiles(t *testing.T) {
+	t.Parallel()
+
+	lines, code := checkDocker(t, t.TempDir(), "")
+	if code != 2 || len(lines) == 0 || !strings.Contains(lines[0], "no file to check") {
+		t.Errorf("check-docker.ts with no files exited %d with %q, want 2 and why", code, lines)
+	}
+}
+
 // fixture is a file of testdata/fixtures. Its comment lines may say:
 //
 //	# flags: DL3008,final-user   the rules a flagged fixture breaks, exactly

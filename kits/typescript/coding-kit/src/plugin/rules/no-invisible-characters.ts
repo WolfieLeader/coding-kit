@@ -1,4 +1,4 @@
-import { getIdentifierName, type AstNode, type RuleModule } from "../ast.ts";
+import { getIdentifierName, walkAst, type AstNode, type RuleModule } from "../ast.ts";
 
 /**
  * Flags Trojan Source BiDi override characters (CVE-2021-42574), invisible zero-width formatting
@@ -7,6 +7,9 @@ import { getIdentifierName, type AstNode, type RuleModule } from "../ast.ts";
  * Variation Selectors (Unicode smuggling).
  * Permits UTF-8 BOM at offset 0, and permits ZWJ (U+200D), ZWNJ (U+200C), and a single Variation
  * Selector in string/comment text (e.g. emoji) — while ALWAYS rejecting them inside identifiers.
+ * Permits a pair of direction isolates (U+2066..U+2069) on one line of one string, template or JSX text
+ * that has right-to-left letters or a placeholder: translations need them. Nested ones stay out, since
+ * they can swap two parts of a string that is code itself, such as a query.
  */
 const INVISIBLE_CHAR_PATTERN =
   /\u034F|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]|[\u{E0000}-\u{E007F}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]{2,}/gu;
@@ -23,6 +26,62 @@ function findInvisibleInIdentifier(name: string): string | undefined {
     }
   }
   return undefined;
+}
+
+/** `{name}` or `{{name}}`, and a template's `${code}` once blanked. */
+const PLACEHOLDER = /\{[^{}]*\}/;
+/** Text that is code itself: moving a comment's mark on screen hides what runs. */
+const COMMENT_MARK = /\/\*|--/;
+const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
+
+/** Offsets in `text` of the isolates that a translation needs. `${code}` in a template is blanked to `{   }`. */
+function translationIsolates(text: string, hasCode: boolean): number[] {
+  if (COMMENT_MARK.test(text)) return [];
+  const hasRightToLeft = RIGHT_TO_LEFT.test(text);
+  const offsets: number[] = [];
+  let depth = 0;
+  let opener = 0;
+  let nested = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code === 10) depth = 0;
+    else if (code >= 0x2066 && code <= 0x2068) {
+      nested = depth > 0;
+      if (depth === 0) opener = i;
+      depth += 1;
+    } else if (code === 0x2069 && depth > 0) {
+      depth -= 1;
+      if (depth > 0 || nested) continue;
+      const isolated = text.slice(opener, i);
+      if (!hasRightToLeft && !PLACEHOLDER.test(isolated)) continue;
+      const rightToLeft = RIGHT_TO_LEFT.test(isolated);
+      const direction = text.charCodeAt(opener);
+      // Read right to left, by request or by its first letter, a template's code would change places.
+      if (direction === 0x2067 ? rightToLeft && !hasCode : direction === 0x2066 || !(rightToLeft && hasCode)) {
+        offsets.push(opener, i);
+      }
+    }
+  }
+  return offsets;
+}
+
+/** Offsets in the file of the isolates that its strings, templates and JSX texts need. */
+function findTranslationIsolates(program: AstNode, text: string): ReadonlySet<number> {
+  const out = new Set<number>();
+  if (!text.includes("\u2069")) return out;
+  walkAst(program, (node) => {
+    const isText = node.type === "TemplateLiteral" || node.type === "JSXText" || typeof node.value === "string";
+    if (!isText || node.parent?.type === "TaggedTemplateExpression") return;
+    const [start, end] = node.range;
+    const expressions = node.expressions ?? [];
+    let own = text.slice(start, end);
+    for (const { range } of expressions) {
+      const [from, to] = [range[0] - start, range[1] - start];
+      own = own.slice(0, from) + " ".repeat(to - from) + own.slice(to);
+    }
+    for (const offset of translationIsolates(own, expressions.length > 0)) out.add(start + offset);
+  });
+  return out;
 }
 
 function formatCodePoint(ch: string): string {
@@ -66,6 +125,7 @@ export const noInvisibleCharacters: RuleModule = {
       JSXIdentifier: checkIdentifier,
       Program(node) {
         const text = context.sourceCode.text ?? context.sourceCode.getText(node);
+        const isolates = findTranslationIsolates(node, text);
         INVISIBLE_CHAR_PATTERN.lastIndex = 0;
 
         let line = 1;
@@ -84,7 +144,7 @@ export const noInvisibleCharacters: RuleModule = {
             cursor += 1;
           }
 
-          if (!(offset === 0 && ch === "\uFEFF")) {
+          if (!(offset === 0 && ch === "\uFEFF") && !isolates.has(offset)) {
             const col = offset - lineStart;
             context.report({
               loc: {

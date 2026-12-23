@@ -694,6 +694,9 @@ function main(): void {
   if (files.length === 0) {
     files.push(...DEFAULT_FILES.filter((f) => existsSync(f)));
   }
+  if (files.length === 0) {
+    usage(`no file to check: pass one, or run from the folder that holds ${DEFAULT_FILES.join(", ")}`);
+  }
 
   const findings: Finding[] = [];
   const dockerfiles = new Map<string, string[]>();

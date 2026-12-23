@@ -13,9 +13,10 @@
 // A field with no json tag, and a struct declared in a package without
 // encoding/json/v2, are checked where a v2 Marshal or Unmarshal call reaches
 // them, through fields, pointers, slices, arrays and map values. There every
-// exported field counts, tagged or not, since v2 encodes untagged fields too;
-// a type with its own JSON methods is skipped, since v2 never reads its
-// fields. An untagged field no v2 call reaches is left alone.
+// exported field counts, tagged or not, since v2 encodes untagged fields too.
+// A type with its own JSON methods is checked only there, since v2 never reads
+// its fields in a direction that has a method: one with MarshalJSON alone still
+// fails in Unmarshal. An untagged field no v2 call reaches is left alone.
 package jsonduration
 
 import (
@@ -48,7 +49,9 @@ func run(pass *analysis.Pass) (any, error) {
 			return
 		}
 
-		insp.WithStack([]ast.Node{(*ast.File)(nil), (*ast.StructType)(nil)}, func(n ast.Node, push bool, _ []ast.Node) bool {
+		reached := map[*types.Var]bool{}
+
+		insp.WithStack([]ast.Node{(*ast.File)(nil), (*ast.StructType)(nil)}, func(n ast.Node, push bool, stack []ast.Node) bool {
 			if !push {
 				return false
 			}
@@ -57,48 +60,86 @@ func run(pass *analysis.Pass) (any, error) {
 				return !typeutil.IsGenerated(f)
 			}
 
-			if st, isStruct := n.(*ast.StructType); isStruct && st.Fields != nil {
-				checkFields(pass, st.Fields.List)
+			if st, isStruct := n.(*ast.StructType); isStruct && st.Fields != nil && !encodesItself(pass, st, stack) {
+				checkFields(pass, st.Fields.List, reached)
 			}
 
 			return true
 		})
 
-		reached := map[*types.Var]bool{}
-
 		insp.Preorder([]ast.Node{(*ast.CallExpr)(nil)}, func(n ast.Node) {
 			call, _ := n.(*ast.CallExpr)
-			if arg := v2Value(pass, call); arg != nil {
-				checkReached(pass, call, pass.TypesInfo.TypeOf(arg), reached)
+			if arg, methods := v2Value(pass, call); arg != nil {
+				checkReached(pass, call, pass.TypesInfo.TypeOf(arg), methods, reached)
 			}
 		})
 	})
 }
 
-// v2Value returns the value an encoding/json/v2 call marshals or fills.
-func v2Value(pass *analysis.Pass, call *ast.CallExpr) ast.Expr {
+var (
+	marshalMethods   = []string{"MarshalJSON", "MarshalJSONTo"}
+	unmarshalMethods = []string{"UnmarshalJSON", "UnmarshalJSONFrom"}
+)
+
+// v2Value returns the value an encoding/json/v2 call marshals or fills, and the
+// methods with which a type does that itself.
+func v2Value(pass *analysis.Pass, call *ast.CallExpr) (ast.Expr, []string) {
 	fn := typeutil.CalleeFunc(pass.TypesInfo, call)
 
 	switch {
 	case typeutil.IsFunc(fn, v2, "Marshal") && len(call.Args) > 0:
-		return call.Args[0]
-	case (typeutil.IsFunc(fn, v2, "MarshalWrite") || typeutil.IsFunc(fn, v2, "MarshalEncode") ||
-		typeutil.IsFunc(fn, v2, "Unmarshal") || typeutil.IsFunc(fn, v2, "UnmarshalRead") ||
+		return call.Args[0], marshalMethods
+	case (typeutil.IsFunc(fn, v2, "MarshalWrite") || typeutil.IsFunc(fn, v2, "MarshalEncode")) && len(call.Args) > 1:
+		return call.Args[1], marshalMethods
+	case (typeutil.IsFunc(fn, v2, "Unmarshal") || typeutil.IsFunc(fn, v2, "UnmarshalRead") ||
 		typeutil.IsFunc(fn, v2, "UnmarshalDecode")) && len(call.Args) > 1:
-		return call.Args[1]
+		return call.Args[1], unmarshalMethods
 	}
 
-	return nil
+	return nil, nil
 }
 
 // checkReached reports, at an encoding/json/v2 call, each time.Duration field
-// without a format option that the call reaches, unless the struct check
-// above already reported it: a json-tagged field of this package's own
-// structs.
-func checkReached(pass *analysis.Pass, call *ast.CallExpr, t types.Type, seen map[*types.Var]bool) {
+// without a format option that the call reaches, unless seen holds it: the
+// struct check above, or an earlier call, already reported it. A type with one
+// of methods does the call's work itself.
+func checkReached(pass *analysis.Pass, call *ast.CallExpr, t types.Type, methods []string, seen map[*types.Var]bool) {
 	var walk func(types.Type)
 
+	// walkFields walks the fields of st, but none that a struct around it
+	// replaces: an outer field hides an embedded one with the same name.
+	var walkFields func(owner string, st *types.Struct, hidden []string)
+
 	visited := map[types.Type]bool{}
+	walkFields = func(owner string, st *types.Struct, hidden []string) {
+		names := slices.Clone(hidden)
+		for i := range st.NumFields() {
+			names = append(names, jsonName(st, i))
+		}
+
+		for i := range st.NumFields() {
+			field := st.Field(i)
+			if !field.Exported() && !field.Embedded() || reflect.StructTag(st.Tag(i)).Get("json") == "-" {
+				continue // v2 never reads it
+			}
+
+			if slices.Contains(hidden, jsonName(st, i)) {
+				continue
+			}
+
+			if inner, isNamed := embedded(field, st.Tag(i)); isNamed && !hasMethod(inner, methods) {
+				if innerStruct, isStruct := inner.Underlying().(*types.Struct); isStruct && !visited[inner] {
+					visited[inner] = true
+					walkFields(inner.Obj().Name(), innerStruct, names)
+				}
+
+				continue
+			}
+
+			walk(field.Type())
+			reportField(pass, call, owner, field, st.Tag(i), seen)
+		}
+	}
 	walk = func(t types.Type) {
 		if t == nil || visited[t] {
 			return
@@ -115,20 +156,11 @@ func checkReached(pass *analysis.Pass, call *ast.CallExpr, t types.Type, seen ma
 			walk(u.Elem())
 		case *types.Map:
 			walk(u.Elem())
+		case *types.Struct:
+			walkFields("struct", u, nil)
 		case *types.Named:
-			st, isStruct := u.Underlying().(*types.Struct)
-			if !isStruct || customJSON(u) {
-				return
-			}
-
-			for i := range st.NumFields() {
-				field := st.Field(i)
-				if !field.Exported() && !field.Embedded() || reflect.StructTag(st.Tag(i)).Get("json") == "-" {
-					continue // v2 never reads it
-				}
-
-				walk(field.Type())
-				reportField(pass, call, u, field, st.Tag(i), seen)
+			if st, isStruct := u.Underlying().(*types.Struct); isStruct && !hasMethod(u, methods) {
+				walkFields(u.Obj().Name(), st, nil)
 			}
 		}
 	}
@@ -136,17 +168,42 @@ func checkReached(pass *analysis.Pass, call *ast.CallExpr, t types.Type, seen ma
 	walk(t)
 }
 
+// jsonName returns the name of the i-th field of st in JSON.
+func jsonName(st *types.Struct, i int) string {
+	if name, _, _ := strings.Cut(reflect.StructTag(st.Tag(i)).Get("json"), ","); name != "" {
+		return name
+	}
+
+	return st.Field(i).Name()
+}
+
+// embedded returns the type of a field whose own fields v2 writes in place: an
+// embedded one with no name in its tag.
+func embedded(field *types.Var, tag string) (*types.Named, bool) {
+	if name, _, _ := strings.Cut(reflect.StructTag(tag).Get("json"), ","); !field.Embedded() || name != "" {
+		return nil, false
+	}
+
+	t := types.Unalias(field.Type())
+	if ptr, isPtr := t.(*types.Pointer); isPtr {
+		t = types.Unalias(ptr.Elem())
+	}
+
+	named, ok := t.(*types.Named)
+
+	return named, ok
+}
+
 // reportField reports field of struct owner once, when it is a time.Duration
-// with no format option that the struct check has not reported.
-func reportField(pass *analysis.Pass, call *ast.CallExpr, owner *types.Named, field *types.Var, tag string, seen map[*types.Var]bool) {
-	_, tagged := reflect.StructTag(tag).Lookup("json")
-	if owner.Obj().Pkg() == pass.Pkg && tagged || seen[field] || !durationWithoutFormat(field, tag) {
+// with no format option.
+func reportField(pass *analysis.Pass, call *ast.CallExpr, owner string, field *types.Var, tag string, seen map[*types.Var]bool) {
+	if seen[field] || !durationWithoutFormat(field, tag) {
 		return
 	}
 
 	seen[field] = true
 	pass.Reportf(call.Pos(), "encoding/json/v2 fails at run time on %s.%s: a time.Duration with no format option; "+
-		"add one to the field's json tag (e.g. json:\"...,format:nano\" or format:iso8601)", owner.Obj().Name(), field.Name())
+		"add one to the field's json tag (e.g. json:\"...,format:nano\" or format:iso8601)", owner, field.Name())
 }
 
 // durationWithoutFormat says whether v2 marshals field, a time.Duration, with
@@ -162,16 +219,37 @@ func durationWithoutFormat(field *types.Var, tag string) bool {
 	return !ok || !typeutil.HasTagOption(opts, "format")
 }
 
-// customJSON says whether t encodes itself, so v2 never reads its fields.
-func customJSON(t *types.Named) bool {
-	methods := types.NewMethodSet(types.NewPointer(t))
+// hasMethod says whether t, or a pointer to it, has one of methods.
+func hasMethod(t *types.Named, methods []string) bool {
+	set := types.NewMethodSet(types.NewPointer(t))
 
-	return slices.ContainsFunc([]string{"MarshalJSON", "MarshalJSONTo", "UnmarshalJSON", "UnmarshalJSONFrom"}, func(name string) bool {
-		return methods.Lookup(nil, name) != nil
-	})
+	return slices.ContainsFunc(methods, func(name string) bool { return set.Lookup(nil, name) != nil })
 }
 
-func checkFields(pass *analysis.Pass, fields []*ast.Field) {
+// encodesItself says whether st is the body of a type declared with a JSON method of its own.
+func encodesItself(pass *analysis.Pass, st *ast.StructType, stack []ast.Node) bool {
+	if len(stack) < 2 {
+		return false
+	}
+
+	spec, ok := stack[len(stack)-2].(*ast.TypeSpec)
+	if !ok {
+		return false
+	}
+
+	obj := pass.TypesInfo.Defs[spec.Name]
+	if obj == nil {
+		return false
+	}
+
+	named, ok := types.Unalias(obj.Type()).(*types.Named)
+
+	return ok && spec.Type == st && (hasMethod(named, marshalMethods) || hasMethod(named, unmarshalMethods))
+}
+
+// checkFields reports each json-tagged time.Duration field with no format
+// option, and adds it to seen.
+func checkFields(pass *analysis.Pass, fields []*ast.Field, seen map[*types.Var]bool) {
 	for _, field := range fields {
 		if !typeutil.IsExportedField(field) {
 			continue
@@ -184,6 +262,12 @@ func checkFields(pass *analysis.Pass, fields []*ast.Field) {
 		_, opts, hasJSON := typeutil.JSONTag(field)
 		if hasJSON && !typeutil.HasTagOption(opts, "format") {
 			pass.Reportf(field.Tag.Pos(), `time.Duration JSON field lacks explicit format option (e.g. json:"...,format:nano" or format:iso8601); encoding/json/v2 fails at run time without one`)
+
+			for _, name := range field.Names {
+				if v, ok := pass.TypesInfo.Defs[name].(*types.Var); ok {
+					seen[v] = true
+				}
+			}
 		}
 	}
 }

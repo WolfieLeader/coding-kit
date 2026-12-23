@@ -15,3 +15,12 @@ const (
 	StatusNew Status = iota
 	StatusPaid
 )
+
+// CacheKey is read by older releases.
+const CacheKey = "template:info"
+
+const (
+	connectBound = 10 * time.Second
+	writeBound   = 5 * time.Second
+	totalBound   = connectBound + writeBound
+)

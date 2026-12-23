@@ -19,7 +19,7 @@ type Inner struct {
 	Retry time.Duration `json:"retry"`
 }
 
-// Custom encodes itself, so v2 never reads its fields.
+// Custom encodes itself, so v2 reads its fields only to fill one.
 type Custom struct {
 	Wait time.Duration `json:"wait"`
 }

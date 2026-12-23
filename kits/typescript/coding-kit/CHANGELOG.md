@@ -2,6 +2,24 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## 0.3.1
+
+### Changed
+- **`no-plain-secret-compare` can be disabled on one line with `-- <reason>`.** It still flags some values that are no secret, and a rule that refuses to be corrected must be right. A config still can't turn it off without a reasoned `override()`.
+
+### Fixed
+- **Fewer false reports in nine rules**, measured on seven public repositories:
+  - **`no-plain-secret-compare`:** a plain hash or digest is a checksum, so comparing one passes. So do test files, enum members, `Symbol` and object tokens, two fields of one object, one field of two values both named as stored (`row.token`, `current.token`), a password confirmation, and a token or signature compared with a short literal that is not read from a request. The result of `createHmac(...)`, `subtle.sign("HMAC", ...)` or a helper with `hmac` in its name is now tracked through variables and reported whatever its name.
+  - **`no-invisible-characters`:** a pair of direction isolates (U+2066 to U+2069) on one line passes in a string, template or JSX text with right-to-left letters or a placeholder, where translations need it. Nested pairs, pairs that would reorder a template's `${code}`, and pairs in a tagged template or beside a comment mark (`/*`, `--`) are still flagged.
+  - **`no-dynamic-member-write`:** number keys pass, since a number names neither `innerHTML` nor `__proto__`.
+  - **`drizzle-no-outer-db-in-tx`:** transactions of Drizzle's Effect drivers pass. They keep the connection in the fiber, so the outer `db` joins the transaction.
+  - **`drizzle-sql-traps`:** a list that must hold a predicate passes: one that starts with `eq(...)` or another operator, or one behind a length check. A list whose items may be `undefined`, or that is emptied after the check, is still flagged.
+  - **`no-leaky-test-globals`:** files that import `bun:test`, `node:test`, `@playwright/test` or `@jest/globals` pass, because the fix it names is Vitest's.
+  - **`no-unfailable-test`:** hooks and helpers such as `test.extend` and `test.step` are no longer read as tests.
+  - **`no-constant-lookup`:** `x.length < 0` passes in a file that also checks `x.length` with `Number.isInteger` or its siblings, where `x` is untrusted.
+  - **`no-identical-branches`:** branches that differ only in text inside a string or template are different.
+- **`effect-pipe`:** only a `pipe` imported from `effect` counts as a no-op with one argument. Its autofix used to delete a call to your own function named `pipe`, such as `pipe(stream)` that builds a stdio entry.
+
 ## 0.3.0
 
 ### Highlights

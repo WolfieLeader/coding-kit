@@ -21,7 +21,18 @@ const COMPARING_MATCHERS = new Set([
 ]);
 
 const TEST_CALL_NAMES = new Set(["test", "it"]);
-const SKIP_TEST_MODIFIERS = new Set(["todo", "skip", "fails"]);
+/** The members of `test` that still declare a test; the rest are hooks (`beforeEach`), groups (`describe`) and tools (`mock`). */
+const TEST_MODIFIERS = new Set([
+  "only",
+  "concurrent",
+  "sequential",
+  "serial",
+  // @effect/vitest
+  "effect",
+  "live",
+  "scoped",
+  "scopedLive",
+]);
 const ASSERTION_HELPER_PATTERN = /(?:^|[^a-z])(?:expect|assert|verify|check|should|must)/i;
 
 function findExpectCall(callee: AstNode): AstNode | undefined {
@@ -57,9 +68,10 @@ function getTestCallback(node: AstNode): AstNode | undefined {
   const root = callee.type === "MemberExpression" ? getRootIdentifierName(callee) : getIdentifierName(callee);
   if (root === undefined || !TEST_CALL_NAMES.has(root)) return undefined;
 
-  if (callee.type === "MemberExpression") {
-    const prop = getMemberPropertyName(callee);
-    if (prop !== undefined && SKIP_TEST_MODIFIERS.has(prop)) return undefined;
+  for (let part = callee; part.type === "MemberExpression";) {
+    const object = unwrapExpression(part.object);
+    if (object === undefined || !TEST_MODIFIERS.has(getMemberPropertyName(part) ?? "")) return undefined;
+    part = object;
   }
 
   for (const arg of node.arguments ?? []) {

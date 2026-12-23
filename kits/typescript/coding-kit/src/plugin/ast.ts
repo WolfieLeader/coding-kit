@@ -35,6 +35,7 @@ export interface AstNode {
   readonly shorthand?: boolean;
   readonly async?: boolean;
   readonly generator?: boolean;
+  readonly delegate?: boolean;
   readonly object?: AstNode | null;
   readonly property?: AstNode | null;
   readonly callee?: AstNode | null;
@@ -342,6 +343,19 @@ function getSingleAssignedInit(
   return undefined;
 }
 
+/** The variable an identifier refers to, looked up through its enclosing scopes. */
+export function findVariable(node: AstNode, context: RuleContext): ScopeVariable | undefined {
+  const name = getIdentifierName(node);
+  if (name === undefined) return undefined;
+  let scope = context.sourceCode.getScope?.(node);
+  while (scope !== null && scope !== undefined) {
+    const variable = scope.variables.find((candidate) => candidate.name === name && (candidate.defs?.length ?? 0) > 0);
+    if (variable !== undefined) return variable;
+    scope = scope.upper;
+  }
+  return undefined;
+}
+
 /**
  * Resolve a local `const` or single-assigned `let` identifier (via lexical scope analysis) to its
  * initializer AST node. Returns the original unwrapped node otherwise.
@@ -358,20 +372,8 @@ export function resolveConstExpr(
 
   const visitedDefs = new Set<AstNode>();
   for (let depth = 0; depth < maxDepth && current.type === "Identifier"; depth += 1) {
-    const name = getIdentifierName(current);
-    if (name === undefined) break;
-
-    let scope = context.sourceCode.getScope(current);
-    let foundInit: AstNode | undefined;
-    while (scope !== null && scope !== undefined) {
-      const variable = scope.variables.find((v) => v.name === name && (v.defs?.length ?? 0) > 0);
-      if (variable !== undefined) {
-        foundInit = getSingleAssignedInit(variable, visitedDefs);
-        break;
-      }
-      scope = scope.upper;
-    }
-
+    const variable = findVariable(current, context);
+    const foundInit = variable === undefined ? undefined : getSingleAssignedInit(variable, visitedDefs);
     if (foundInit === undefined) break;
     current = foundInit;
   }

@@ -5,7 +5,8 @@ import { canonicalizeOxlintRuleName } from "./rule-names.ts";
 import type { CodingKitExceptionRecord } from "./types.ts";
 
 /**
- * Security-critical rules that must never be weakened or disabled via inline comments or unreasoned config overrides.
+ * Security-critical rules that a config must never weaken or disable without a reasoned override. Inline comments can
+ * disable none of them but `no-plain-secret-compare`, whose reports are not right often enough yet: see `disable-needs-reason`.
  */
 export const LOCKED_KIT_RULES: readonly string[] = [
   "coding-kit/disable-needs-reason",

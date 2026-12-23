@@ -2,6 +2,15 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## 0.3.1
+
+### Fixed
+- **`pgxrowsaffected`:** flags an `UPDATE` only when its `WHERE` picks one row: by its `id` or `uuid` (or `payment_id` of `payments`), by a version check (`account_id = $1 AND version = $2`), or by an unused token (`token = $1 AND used_at IS NULL`). An `UPDATE` by `id` alone passes when the function already read the row with that same `id`.
+- **`secretequal`:** settings and counts about a secret (`tokenUsage`, `tokenEndpoint`, `apiKeyEnv`), token hashes (`tokenHash`), and one field of two values both named as stored (`row.Token`, `current.Token`) pass. An HMAC's sum is reported whatever its name.
+- **`unfailabletest`:** an assertion on a named string constant, or on two named constants, passes: it pins a value on purpose.
+- **`jsonduration`:** a type with its own JSON methods is checked only at the `encoding/json/v2` calls that reach it, and only in a direction it has no method for. The call check now also reads structs with no name.
+- **`timeequal`:** `t != t.UTC()` passes. It asks whether `t` is in UTC, which `Equal` cannot answer.
+
 ## 0.3.0
 
 ### Breaking

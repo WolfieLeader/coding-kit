@@ -15,11 +15,14 @@
 //     out: they check a layout the compiler chooses, or gate by platform. So
 //     is a constant of the package under test whose type is declared there
 //     too, an enum such as StatusPaid: pinning its value guards the numbers
-//     stored or sent.
+//     stored or sent. So is a named string (assert.Equal(t, "template:info",
+//     cacheKey)), a key or name others read, and two named constants, which
+//     must agree. Constants of package time name units, not values.
 package unfailabletest
 
 import (
 	"go/ast"
+	goconstant "go/constant"
 	"go/token"
 	"go/types"
 	"slices"
@@ -143,7 +146,7 @@ func checkAssertion(pass *analysis.Pass, call *ast.CallExpr) {
 		args = args[1:]
 	}
 
-	if len(args) >= 2 && constant(pass, args[0]) && constant(pass, args[1]) {
+	if len(args) >= 2 && restates(pass, args[0], args[1]) {
 		pass.Reportf(call.Pos(), message)
 	}
 }
@@ -155,13 +158,49 @@ func checkIf(pass *analysis.Pass, stmt *ast.IfStmt) {
 		return
 	}
 
-	if constant(pass, cond.X) && constant(pass, cond.Y) && onlyFails(pass.TypesInfo, stmt.Body) {
+	if restates(pass, cond.X, cond.Y) && onlyFails(pass.TypesInfo, stmt.Body) {
 		pass.Reportf(stmt.Pos(), message)
 	}
 }
 
 const message = "this assertion compares two constants: it restates the code and fails only when someone changes " +
 	"the constant on purpose; delete it, or assert behavior that uses the constant"
+
+// restates says whether x and y are constants whose comparison guards nothing:
+// not a named string, and not two named constants, unless they are the same.
+func restates(pass *analysis.Pass, x, y ast.Expr) bool {
+	if !constant(pass, x) || !constant(pass, y) {
+		return false
+	}
+
+	if types.ExprString(x) == types.ExprString(y) {
+		return true
+	}
+
+	namedX, namedY := named(pass.TypesInfo, x), named(pass.TypesInfo, y)
+	text := pass.TypesInfo.Types[x].Value.Kind() == goconstant.String
+
+	return !(namedX && namedY) && !(text && (namedX || namedY))
+}
+
+// named says whether e reads a package's constant, other than a unit of
+// package time. One declared in the test itself pins nothing.
+func named(info *types.Info, e ast.Expr) bool {
+	found := false
+
+	ast.Inspect(e, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			if obj, isConst := info.Uses[id].(*types.Const); isConst && obj.Pkg() != nil && obj.Pkg().Path() != "time" &&
+				obj.Parent() == obj.Pkg().Scope() {
+				found = true
+			}
+		}
+
+		return !found
+	})
+
+	return found
+}
 
 // constant says whether e is a compile-time constant that does not come from
 // package unsafe (a layout the compiler picks), runtime (GOOS and GOARCH,

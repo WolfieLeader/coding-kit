@@ -12,12 +12,19 @@
 // word are not secrets either: a token after page, next or continuation is a
 // pagination cursor (nextPageToken, NextToken), and a secret word followed by
 // name, type, kind or id labels a secret without holding it (secretName,
-// tokenType). The Sum of an HMAC from hmac.New is a secret too, and so is a
-// variable set from one, through one encoding call or conversion and a
-// constant prefix ("sha256="+hex.EncodeToString(mac.Sum(nil))). A plain
-// hash's Sum is a checksum anyone can compute, so it is not. A comparison with a
-// constant is not reported, nor one of two fields of the same value
-// (r.Password != r.PasswordConfirm): the caller sent both.
+// tokenType). So does a name that ends in a word such as path, env, usage or
+// hash (accountPasswordResetPath, apiKeyEnv), but not the hash of a signature
+// or a password.
+//
+// The Sum of an HMAC from hmac.New is a secret whatever its name, and so is a
+// variable set from one, through one encoding call or conversion and a constant
+// prefix ("sha256="+hex.EncodeToString(mac.Sum(nil))). A plain hash's Sum is a
+// checksum anyone can compute, so it is not.
+//
+// Nobody guesses in these, so they are not reported: a comparison with a
+// constant; two fields of one value (r.Password != r.PasswordConfirm), since the
+// caller sent both; and one field, other than a password, of two values both
+// named as stored (row.Token != current.Token).
 package secretequal
 
 import (
@@ -43,6 +50,21 @@ var cursorWords = []string{"page", "next", "continuation"}
 
 // labelWords after a secret word make the name a label of the secret.
 var labelWords = []string{"name", "type", "kind", "id"}
+
+// lastLabelWords do so at the end of the name, whatever stands between:
+// accountPasswordResetPath, apiKeyEnv, tokenUsage.
+var lastLabelWords = []string{
+	"usage", "count", "limit", "path", "url", "endpoint", "env", "prefix", "hash", "fingerprint", "parameter",
+}
+
+// hashedWords make a name that ends in hash a secret all the same: signatureHash, passwordHash.
+var hashedWords = []string{"signature", "hmac", "password", "passwd"}
+
+// storedWords mark a value the program holds, not one the caller sent.
+var storedWords = []string{"row", "record", "stored", "existing", "current", "saved", "persisted", "previous", "prev", "prior"}
+
+// requestWords mark one the caller did send, whatever else the name says: currentReq.
+var requestWords = []string{"req", "request", "body", "query", "header", "params", "form"}
 
 // Analyzer reports secrets compared in variable time.
 var Analyzer = &analysis.Analyzer{
@@ -190,7 +212,12 @@ func comparesSecret(pass *analysis.Pass, vars macVars, x, y ast.Expr) bool {
 		return false
 	}
 
-	return secret(pass, vars, x) || secret(pass, vars, y)
+	if holdsMAC(pass, vars, x) || holdsMAC(pass, vars, y) {
+		return true
+	}
+
+	return (secretName(pass, x) || secretName(pass, y)) &&
+		!storedFields(pass.TypesInfo, x, y)
 }
 
 // sameValueFields says whether x and y are fields of the same value, such as
@@ -208,14 +235,47 @@ func sameValueFields(info *types.Info, x, y ast.Expr) bool {
 		types.ExprString(sx.X) == types.ExprString(sy.X)
 }
 
-// secret says whether e is named like a secret, or holds an HMAC's Sum.
-func secret(pass *analysis.Pass, vars macVars, e ast.Expr) bool {
+// storedFields says whether x and y are the same field, no password, of two
+// values both named as stored: row.Token and current.Token.
+func storedFields(info *types.Info, x, y ast.Expr) bool {
+	sx, okX := ast.Unparen(x).(*ast.SelectorExpr)
+	sy, okY := ast.Unparen(y).(*ast.SelectorExpr)
+
+	return okX && okY && sx.Sel.Name == sy.Sel.Name && info.Selections[sx] != nil && info.Selections[sy] != nil &&
+		!containsAny(words(sx.Sel.Name), []string{"password", "passwd"}) &&
+		stored(sx.X) && stored(sy.X)
+}
+
+func stored(e ast.Expr) bool {
+	names := pathWords(e)
+
+	return containsAny(names, storedWords) && !containsAny(names, requestWords)
+}
+
+// pathWords returns the words of every name in a.b.c.
+func pathWords(e ast.Expr) []string {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		return words(e.Name)
+	case *ast.SelectorExpr:
+		return append(pathWords(e.X), words(e.Sel.Name)...)
+	}
+
+	return nil
+}
+
+func containsAny(names, set []string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return slices.Contains(set, name) })
+}
+
+// holdsMAC says whether e is an HMAC's Sum, or a variable set from one.
+func holdsMAC(pass *analysis.Pass, vars macVars, e ast.Expr) bool {
 	inner := unwrap(pass.TypesInfo, e)
 	if id, ok := inner.(*ast.Ident); ok && vars.sums[pass.TypesInfo.Uses[id]] {
 		return true
 	}
 
-	return isMACSum(pass.TypesInfo, vars.macs, inner) || secretName(pass, e)
+	return isMACSum(pass.TypesInfo, vars.macs, inner)
 }
 
 func constant(pass *analysis.Pass, e ast.Expr) bool {
@@ -265,6 +325,10 @@ func secretName(pass *analysis.Pass, e ast.Expr) bool {
 
 // secretWordsIn says whether the words of a name mark a secret.
 func secretWordsIn(ws []string) bool {
+	if n := len(ws); n > 1 && slices.Contains(lastLabelWords, ws[n-1]) && ws[n-2] != "from" { // not tokenFromEnv
+		return ws[n-1] == "hash" && containsAny(ws, hashedWords)
+	}
+
 	for i, w := range ws {
 		next := i + 1
 		if w == "api" && next < len(ws) && ws[next] == "key" {

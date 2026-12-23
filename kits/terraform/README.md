@@ -66,7 +66,7 @@ In addition to the TFLint rulesets in [`rules/`](rules), [`check-terraform.ts`](
 | `state-locking` | `local` and `inmem` backends; `s3` without `use_lockfile = true`; `http` without `lock_address`; `oss` without `tablestore_table`; `consul` with `lock = false`. Partial backend blocks pass when every sibling `*.tfbackend` file configures locking. |
 | `module-source-pin` | A Git or Mercurial module source without `?ref=` pinned to a full commit ID. |
 | `literal-pins` | Variables, locals, or functions in module `source`/`version`, provider requirements, or `required_version`. |
-| `secret-variables` | A `sensitive` or `ephemeral` variable with a default, or a variable named like a secret (`password`, `token`, `api_key`, …) marked as neither. |
+| `secret-variables` | A `sensitive` or `ephemeral` variable with a default other than `null` or `""`, or a variable named like a secret (`password`, `token`, `api_key`, …) marked as neither. |
 | `state-in-git` | Tracked state files, state backups, or anything under `.terraform/`. |
 | `inline-suppression` | `tflint-ignore`, `trivy:ignore`, `tfsec:ignore`, `checkov:skip`, `bridgecrew:skip`, `cortex:skip`, and `kics-scan` comments. |
 | `tofu-files` | `.tofu`, `.tofu.json`, and `.tofutest.hcl` files, which `tflint` does not read. |

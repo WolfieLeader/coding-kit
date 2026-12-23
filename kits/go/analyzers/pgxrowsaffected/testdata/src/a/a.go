@@ -154,3 +154,127 @@ func badGuarded(ctx context.Context, p Pool) error {
 
 	return err
 }
+
+type Row interface{ Scan(dest ...any) error }
+
+type Tx interface {
+	Pool
+	QueryRow(ctx context.Context, query string, args ...any) Row
+}
+
+// A column that is not the row's own key may match many rows, or none.
+func goodNotUnique(ctx context.Context, p Pool) error {
+	_, err := p.Exec(ctx, "UPDATE aliases SET person_id = $1 WHERE person_id = $2", 1, 2)
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE sessions SET revoked = true WHERE user_id = $1 AND revoked = false", 1)
+
+	return err
+}
+
+// The row was just read, so it is there.
+func goodRead(ctx context.Context, tx Tx) error {
+	var owner int
+	if err := tx.QueryRow(ctx, "SELECT owner_id FROM files WHERE id = $1", 1).Scan(&owner); err != nil {
+		return err
+	}
+
+	_, err := tx.Exec(ctx, "UPDATE files SET size = $2 WHERE id = $1", 1, 2)
+
+	return err
+}
+
+// A locked read finds the row too.
+func goodLocked(ctx context.Context, tx Tx, id int) error {
+	var size int
+	if err := tx.QueryRow(ctx, "SELECT size FROM files WHERE id = $1 FOR UPDATE", id).Scan(&size); err != nil {
+		return err
+	}
+
+	_, err := tx.Exec(ctx, "UPDATE files SET size = $1 WHERE id = $2", size+1, id)
+
+	return err
+}
+
+// The row that was read is another one.
+func badOtherRow(ctx context.Context, tx Tx, actor, target int) error {
+	var role string
+	if err := tx.QueryRow(ctx, "SELECT role FROM users WHERE id = $1", actor).Scan(&role); err != nil {
+		return err
+	}
+
+	_, err := tx.Exec(ctx, "UPDATE users SET role = 'member' WHERE id = $1", target) // want "discarding pgconn.CommandTag from UPDATE"
+
+	return err
+}
+
+// Neither read says that the row is there.
+func badCount(ctx context.Context, tx Tx, id int) error {
+	var n int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&n); err != nil {
+		return err
+	}
+
+	_, err := tx.Exec(ctx, "UPDATE users SET role = 'member' WHERE id = $1", id) // want "discarding pgconn.CommandTag from UPDATE"
+
+	return err
+}
+
+// The caller's version may be stale even when the row is locked.
+func badLockedVersion(ctx context.Context, tx Tx, id, version int) error {
+	var size int
+	if err := tx.QueryRow(ctx, "SELECT size FROM files WHERE id = $1 FOR UPDATE", id).Scan(&size); err != nil {
+		return err
+	}
+
+	_, err := tx.Exec(ctx, "UPDATE files SET size = 0 WHERE id = $1 AND version = $2", id, version) // want "discarding pgconn.CommandTag from UPDATE"
+
+	return err
+}
+
+// Two requests that redeem one token, and a lost version race, both match no row.
+func badRaces(ctx context.Context, p Pool, token string, account, version int) error {
+	_, err := p.Exec(ctx, "UPDATE resets SET used_at = now() WHERE token = $1 AND used_at IS NULL", token) // want "discarding pgconn.CommandTag from UPDATE"
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE invites SET accepted = true WHERE code = $1 AND accepted = false", token) // want "discarding pgconn.CommandTag from UPDATE"
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE payments SET status = 'captured' WHERE payment_id = $1 AND status = 'authorized'", account) // want "discarding pgconn.CommandTag from UPDATE"
+	if err != nil {
+		return err
+	}
+
+	_, err = p.Exec(ctx, "UPDATE accounts SET version = version + 1 WHERE account_id = $1 AND version = $2", account, version) // want "discarding pgconn.CommandTag from UPDATE"
+
+	return err
+}
+
+// A version read without a lock may be stale by the UPDATE: this is the race the check is for.
+func badStale(ctx context.Context, tx Tx) error {
+	var version int
+	if err := tx.QueryRow(ctx, "SELECT version FROM files WHERE id = $1", 1).Scan(&version); err != nil {
+		return err
+	}
+
+	_, err := tx.Exec(ctx, "UPDATE files SET size = $2 WHERE id = $1 AND version = $3", 1, 2, version) // want "discarding pgconn.CommandTag from UPDATE"
+
+	return err
+}
+
+func badOtherTable(ctx context.Context, tx Tx) error {
+	var owner int
+	if err := tx.QueryRow(ctx, "SELECT owner_id FROM folders WHERE id = $1", 1).Scan(&owner); err != nil {
+		return err
+	}
+
+	_, err := tx.Exec(ctx, "UPDATE files SET owner_id = $2 WHERE id = $1", 1, owner) // want "discarding pgconn.CommandTag from UPDATE"
+
+	return err
+}

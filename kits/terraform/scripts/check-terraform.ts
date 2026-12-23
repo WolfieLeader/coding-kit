@@ -542,7 +542,7 @@ function variable(add: Add, file: string, block: Block): void {
   const { attrs } = block.body;
   const marked = attrs.get("sensitive")?.value === true || attrs.get("ephemeral")?.value === true;
   const def = attrs.get("default");
-  if (marked && def && !(def.literal && def.value === null)) {
+  if (marked && def && !(def.literal && (def.value === null || def.value === ""))) {
     add(
       "secret-variables",
       file,
