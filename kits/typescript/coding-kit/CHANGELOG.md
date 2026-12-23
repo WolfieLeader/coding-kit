@@ -27,7 +27,7 @@ All notable changes to `coding-kit` are documented in this file.
   - **`no-real-time-wait-in-tests`:** accepts a wait for a mark on the real clock.
 - **`safe-redirect` reports a script address that has your host.** `if (url.host !== HOST) return; location.href = url.href` passed, and `javascript://your-host/%0aalert(1)` gets through that check. Compare the `origin`, or the `protocol` too.
 - **A list that the caller sends allows nothing.** `if (!fields.includes(sort)) return` counted as a check in five rules, also with `fields` from the same request.
-- **`no-raw-sql-sinks`: an escape for a regex or a shell is none for SQL.** `escapeRegExp(name)` and `shellQuote(name)` counted as one, and leave `'` as it is.
+- **`no-raw-sql-sinks` counts only an escape written for SQL.** `escapeRegExp(name)`, `escapeHtml(name)` and `CSS.escape(name)` counted as one, and leave `'` as it is.
 - **`effect-pipe` keeps the order of the parts.** Its fix made `x + y * 2` of `pipe(x + y) * 2`.
 - **The rules that follow a value no longer hang on one file.** Comparisons of variables that depend on each other made the work multiply: one file of 1,680 lines took 50 seconds, and takes a quarter of one now.
 - **`no-append-only-writes` reads SQL with a comment that has no end once.** It took 16 times as long for a text 4 times as long.

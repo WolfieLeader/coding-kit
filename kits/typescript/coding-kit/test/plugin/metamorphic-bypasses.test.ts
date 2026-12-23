@@ -730,7 +730,17 @@ tsTester.run("no-shell-exec (what another syntax calls safe)", getRule("no-shell
 
 tsTester.run("no-raw-sql-sinks (what another syntax calls safe)", getRule("no-raw-sql-sinks"), {
   valid: [
-    "export const f = (name: string) => sql.raw(`name = ${escapeLiteral(name)}`);",
+    ...[
+      "escapeLiteral",
+      "escapeId",
+      "quoteIdent",
+      "quote_literal",
+      "client.escapeIdentifier",
+      "mysql.escape",
+      "sqlEscape",
+      "quoteTableName",
+    ].map((escape) => `export const f = (name: string) => sql.raw(\`SELECT \${${escape}(name)}\`);`),
+    "export const f = (name: string) => sql.raw(`name = '${name.replace(/'/g, \"''\")}'`);",
     // It writes a quote as `\\x27`.
     "export const f = (name: string) => sql.raw(`name ~ '${RegExp.escape(name)}'`);",
     "export const f = (name: string) => sql.raw(`name = '${name.replaceAll(\"'\", \"''\")}'`);",
@@ -742,6 +752,19 @@ tsTester.run("no-raw-sql-sinks (what another syntax calls safe)", getRule("no-ra
     "export const f = (name: string) => sql.raw(`name ~ '${escapeStringRegexp(name)}'`);",
     "export const f = (name: string) => sql.raw(`name ~ '${regexEscape(name)}'`);",
     "export const f = (name: string) => sql.raw(`name = '${shellQuote(name)}'`);",
+    ...[
+      "escapeLike",
+      "escapeGlob",
+      "escapeMarkdown",
+      "escapeCsv",
+      "escapeBash",
+      "unescape",
+      "unquote",
+      "CSS.escape",
+    ].map((escape) => `export const f = (name: string) => sql.raw(\`name = '\${${escape}(name)}'\`);`),
+    "import escape from 'escape-string-regexp'; export const f = (name: string) => sql.raw(`name ~ '${escape(name)}'`);",
+    "import { quote } from 'shell-quote'; export const f = (name: string) => sql.raw(`name = '${quote([name])}'`);",
+    "export const f = (name: string) => sql.raw(`name = '${name.replaceAll(\"x\", \"''\")}'`);",
     "export const f = (name: string) => sql.raw(`name ~ '${name.replace(/[.*+?^${}()|[\\]\\\\]/g, \"\\\\$&\")}'`);",
   ].map((code) => ({ code, errors: 1 })),
 });
@@ -781,4 +804,85 @@ tsTester.run("no-raw-sql-sinks (an allow list that the caller sends)", getRule("
     'app.get("/", async (c) => { const sort = c.req.query("sort"); if (!new Set(c.req.queries("f")).has(sort)) return; await pool.query(`SELECT id FROM users ORDER BY ${sort}`); });',
     'app.get("/", async (c) => { const sort = c.req.query("sort").valueOf(); await pool.query(`SELECT id FROM users ORDER BY ${sort}`); });',
   ].map((code) => ({ code, errors: [{ messageId: "interpolatedSql" }] })),
+});
+
+tsTester.run(
+  "no-shell-exec (a value that comes in later, or that a schema let through by a name)",
+  getRule("no-shell-exec"),
+  {
+    valid: [
+      `${SHELL} export const run = () => { let ref; ({ ref } = { ref: "HEAD" }); return execSync(\`git show \${ref}\`); };`,
+      `${SHELL} export const run = () => { let cmd; for (cmd of ["git status", "git log"]) execSync(cmd); };`,
+    ],
+    invalid: [
+      "export const run = async () => { let ref = 'HEAD'; ({ ref } = await request.json()); execSync(`git show ${ref}`); };",
+      "export const run = async () => { let ref = 'HEAD'; ({ from: { ref = 'x' } } = await request.json()); execSync(`git show ${ref}`); };",
+      "export const run = () => { let ref = 'HEAD'; [ref] = process.argv.slice(2); execSync(`git show ${ref}`); };",
+      "export const run = (list: string[]) => { let cmd = 'ls'; for (cmd of list) execSync(cmd); };",
+      'import { z } from "zod"; const S = z.object({ n: z.string().refine((x) => isSafePath(x)) }); export const run = async (r: Request) => { const p = S.parse(await r.json()); execSync(`git log ${p.n}`); };',
+    ].map((code) => ({ code: `${SHELL} ${code}`, errors: [{ messageId: "noExec" }] })),
+  },
+);
+
+tsTester.run("bounded-decompress (a schema that checks by a name)", getRule("bounded-decompress"), {
+  valid: [],
+  invalid: [
+    {
+      code: 'import { gunzipSync } from "node:zlib"; import { z } from "zod"; const S = z.object({ data: z.string().refine((v) => isAllowed(v)) }); export const unpack = (body: unknown) => gunzipSync(Buffer.from(S.parse(body).data, "base64"));',
+      errors: [{ messageId: "unboundedDecompress" }],
+    },
+  ],
+});
+
+const OPTIONAL =
+  "import { eq, type SQL } from 'drizzle-orm'; export async function wipe(f) { let where: SQL | undefined;";
+tsTester.run(
+  "drizzle-write-needs-where (a condition that is taken away, or that nothing asked for)",
+  getRule("drizzle-write-needs-where"),
+  {
+    valid: [
+      "where = eq(users.id, f.id); for (const x of f.list) where = and(where, eq(users.team, x)); await db.delete(users).where(where);",
+      "for (const x of f.list) { where = eq(users.id, x); await db.delete(users).where(where); where = undefined; }",
+      "switch (f.by) { case 'id': where = eq(users.id, f.id); break; default: throw new Error(); } await db.delete(users).where(where);",
+      "where = eq(users.id, f.id); assert.ok(where); await db.delete(users).where(where);",
+      ...["where", "where !== undefined", "where != null", "where !== undefined && f.sure"].map(
+        (test) => `if (f.id) where = eq(users.id, f.id); assert(${test}); await db.delete(users).where(where);`,
+      ),
+      "if (f.id) where = eq(users.id, f.id); assert.ok(where); await db.delete(users).where(where);",
+      "if (f.id) where = eq(users.id, f.id); assertDefined(where); await db.delete(users).where(where);",
+    ].map((code) => `${OPTIONAL} ${code} }`),
+    invalid: [
+      "where = eq(users.id, f.id); for (const x of f.list) { await db.delete(users).where(where); where = undefined; }",
+      "switch (f.by) { case 'id': if (f.q) break; where = eq(users.id, f.id); break; default: throw new Error(); } await db.delete(users).where(where);",
+      "switch (f.by) { case 'id': { if (f.q) break; where = eq(users.id, f.id); break; } default: throw new Error(); } await db.delete(users).where(where);",
+      "where = eq(users.id, f.id); ({ where } = f); await db.delete(users).where(where);",
+      "function reset() { where = undefined; } where = eq(users.id, f.id); reset(); await db.delete(users).where(where);",
+      "let other: SQL | undefined; where = and(where, other); await db.delete(users).where(where);",
+      "let other: SQL | undefined; for (const x of f.list) { where = other; other = where; } await db.delete(users).where(where);",
+      // 30 optional filters, and still nothing that is always there.
+      `${Array.from({ length: 30 }, (_, i) => `if (f.a${i}) where = and(where, eq(users.id, f.a${i}));`).join(" ")} await db.delete(users).where(where);`,
+      ...[
+        "assert(!where)",
+        "assert(where === undefined)",
+        "assert(f || where)",
+        "assert(where !== null)",
+        "assertType(where)",
+      ].map((check) => `if (f.id) where = eq(users.id, f.id); ${check}; await db.delete(users).where(where);`),
+    ].map((code) => ({ code: `${OPTIONAL} ${code} }`, errors: [{ messageId: "deleteMissingWhere" }] })),
+  },
+);
+
+const NONCE = 'import { createCipheriv, randomFill, randomFillSync } from "node:crypto";';
+const SEAL = 'return createCipheriv("aes-256-gcm", key, iv).update(text);';
+tsTester.run("no-weak-crypto (a nonce that is made and filled for each message)", getRule("no-weak-crypto"), {
+  valid: [
+    `${NONCE} export async function seal(text) { const iv = Buffer.alloc(12); await new Promise((done) => randomFill(iv, done)); ${SEAL} }`,
+    `${NONCE} export function seal(text) { const iv = Buffer.alloc(12); const fill = () => randomFillSync(iv); fill(); ${SEAL} }`,
+  ],
+  invalid: [
+    {
+      code: `${NONCE} export function makeSeal() { const iv = Buffer.alloc(12); const fill = () => randomFillSync(iv); fill(); return (text) => { ${SEAL} }; }`,
+      errors: 1,
+    },
+  ],
 });

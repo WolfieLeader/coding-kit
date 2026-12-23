@@ -1336,6 +1336,13 @@ export function hasUseServerDirective(statements: readonly AstNode[]): boolean {
   return false;
 }
 
+/** The nearest node around this one, itself included, that `matches`. */
+export function closest(node: AstNode | null | undefined, matches: (node: AstNode) => boolean): AstNode | undefined {
+  let current = node;
+  while (current !== null && current !== undefined && !matches(current)) current = current.parent;
+  return current ?? undefined;
+}
+
 /** The function around a node, or undefined at module scope. */
 export function enclosingFunction(node: AstNode | null | undefined): AstNode | undefined {
   let current = node?.parent;

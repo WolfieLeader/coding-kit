@@ -1382,3 +1382,35 @@ tester.run("effect-pipe (the fix keeps the order of the parts)", getRule("effect
     ["const n = (a ?? b).pipe();", "const n = (a ?? b);", "trivialMethodPipe"],
   ].map(([code = "", output = "", messageId = ""]) => ({ code, output, errors: [{ messageId }] })),
 });
+
+// What a lookup finds is ours, also when the request says what to look for.
+tester.run("safe-redirect (an address that is registered for the client)", getRule("safe-redirect"), {
+  valid: [
+    "app.get('/', async (req, res) => { const { redirect_uri, client_id } = req.query; const client = await Client.find({ id: client_id }); if (!client.redirectUris.includes(redirect_uri)) return res.status(400).end(); res.redirect(redirect_uri); });",
+    "app.get('/', async (c) => { const next = c.req.query('next'); const client = await clients.find(c.req.query('client_id')); if (!client.redirectUris.includes(next)) return c.text('bad', 400); return c.redirect(next); });",
+  ],
+  invalid: [
+    {
+      code: "app.get('/', async (c) => { const next = c.req.query('next'); const all = c.req.query('all').split(','); if (!all.includes(next)) return c.text('bad', 400); return c.redirect(next); });",
+      errors: 1,
+    },
+  ],
+});
+
+const SORTED = "if (!columns.includes(sort)) return; db.execute(sql.raw(`SELECT id FROM a ORDER BY ${sort}`)); });";
+tester.run("no-raw-sql-sinks (a list that a lookup or a check of ours gives)", getRule("no-raw-sql-sinks"), {
+  valid: [
+    "const report = await reports.find({ where: { id: c.req.param('id') } }); const { columns } = report;",
+    "const columns = catalog.entries(c.req.param('schema'));",
+    "const columns = c.req.query('f').split(',').filter((f) => COLUMNS.has(f));",
+  ].map((code) => `app.get('/', async (c) => { const sort = c.req.query('sort'); ${code} ${SORTED}`),
+  invalid: [
+    "const columns = c.req.query('f').split(',').filter((f) => f.length > 0);",
+    "const columns = c.req.query('f').split(',').filter((f) => !COLUMNS.has(f));",
+    "const columns = c.req.query('f').split(',').toSorted();",
+    "const columns = Object.keys(await c.req.json());",
+  ].map((code) => ({
+    code: `app.get('/', async (c) => { const sort = c.req.query('sort'); ${code} ${SORTED}`,
+    errors: 1,
+  })),
+});

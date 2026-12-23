@@ -1,4 +1,5 @@
 import {
+  closest,
   enclosingFunction,
   createBunTracker,
   createModuleImportTracker,
@@ -76,13 +77,6 @@ function reportShortKey(node: AstNode, arg: AstNode | undefined, context: RuleCo
   if (bits !== undefined) context.report({ node, messageId: "shortKey", data: { bits: String(bits) } });
 }
 
-/** The nearest node around this one, itself included, that `matches`. */
-function closest(node: AstNode | null | undefined, matches: (node: AstNode) => boolean): AstNode | undefined {
-  let current = node;
-  while (current !== null && current !== undefined && !matches(current)) current = current.parent;
-  return current ?? undefined;
-}
-
 /**
  * Every name around a hash: in its part of the statement, on the function and class that make it, and where the file
  * uses the variable or the helper that holds it.
@@ -148,14 +142,19 @@ function calledName(node: AstNode | null | undefined): string {
   return (node?.type === "CallExpression" ? nameOf(unwrapExpression(node.callee)) : undefined) ?? "";
 }
 
-/** `const iv = new Uint8Array(12); crypto.getRandomValues(iv);`, around the use: a fill elsewhere runs once. */
+/**
+ * `const iv = new Uint8Array(12); crypto.getRandomValues(iv);`, around the use: a fill elsewhere runs once. For an array
+ * that the same function makes, a fill in a callback of that function counts too.
+ */
 function isFilledLater(node: AstNode, arg: AstNode | undefined, context: RuleContext): boolean {
   const name = unwrapExpression(arg);
-  const uses = name?.type === "Identifier" ? (findVariable(name, context)?.references ?? []) : [];
-  return uses.some(({ identifier: { parent } }) => {
+  const variable = name?.type === "Identifier" ? findVariable(name, context) : undefined;
+  const maker = enclosingFunction(variable?.defs?.[0]?.name);
+  const isMadeHere = maker !== undefined && maker === enclosingFunction(node);
+  return (variable?.references ?? []).some(({ identifier: { parent } }) => {
     const fn = enclosingFunction(parent);
     const isAround = fn === undefined ? enclosingFunction(node) === undefined : closest(node, (at) => at === fn) === fn;
-    return isAround && FILLS.has(calledName(parent));
+    return (isAround || isMadeHere) && FILLS.has(calledName(parent));
   });
 }
 

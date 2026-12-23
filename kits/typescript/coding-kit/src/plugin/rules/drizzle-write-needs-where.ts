@@ -1,5 +1,7 @@
 import {
   asNodeList,
+  closest,
+  enclosingFunction,
   findVariable,
   FUNCTION_TYPES,
   getBlockStatements,
@@ -8,6 +10,7 @@ import {
   isAstNode,
   isConstantLiteral,
   isUndefinedNode,
+  nameOf,
   resolveConstExpr,
   unwrapExpression,
   walkAst,
@@ -15,7 +18,7 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
-import { leaves } from "../origin.ts";
+import { implies, leaves } from "../origin.ts";
 
 const DRIZZLE_RECEIVER_PATTERN = /^(?:db|tx|trx|conn|database|drizzle)$|(?:Db|Tx|Trx|Database|Drizzle)$/;
 
@@ -77,14 +80,39 @@ function isDeclaredOptional(context: RuleContext, target: AstNode): boolean {
   return type?.type === "TSUnionType" && (type.types ?? []).some((part) => part.type === "TSUndefinedKeyword");
 }
 
-/** `assert(where)` and `invariant(where !== undefined)`, which throw when it is missing. */
-const ASSERTS = /^(?:assert|invariant)/i;
+/** `assert(where)`, `assert.ok(where)`, `assertDefined(where)` and `invariant(where !== undefined)` throw without it. */
+const ASSERTS = /^(?:(?:tiny_?)?invariant|assert(?:\.ok)?|assert_?(?:defined|exists|non_?null(?:able|ish)?|present))$/i;
+
+function isAssert(call: AstNode, name: string): boolean {
+  const callee = unwrapExpression(call.callee);
+  const owner = callee?.type === "MemberExpression" ? `${getIdentifierName(callee.object) ?? ""}.` : "";
+  if (!ASSERTS.test(`${owner}${nameOf(callee) ?? ""}`)) return false;
+  return implies(call.arguments?.[0], (part, negated) => {
+    if (part.type !== "BinaryExpression") return !negated && getIdentifierName(part) === name;
+    const sides = [part.left, part.right].map((side) => unwrapExpression(side));
+    const isNull = sides.some((side) => side?.type === "Literal" && side.value === null);
+    const differs = negated ? ["==", "==="] : ["!=", "!=="];
+    return (
+      sides.some((side) => getIdentifierName(side) === name) &&
+      ((part.operator === differs[0] && isNull) ||
+        (differs.includes(part.operator ?? "") && sides.some(isUndefinedNode)))
+    );
+  });
+}
+
+/** For a variable that is being asked about: whether it holds a condition. */
+type Known = ReadonlyMap<string, boolean>;
 
 /** Whether every way through a statement gives the variable a value, or leaves the function. */
-function sets(name: string, statement: AstNode): boolean {
+function sets(name: string, statement: AstNode, context: RuleContext, known: Known): boolean {
   const setsOrLeaves = (part: AstNode | readonly AstNode[] | null | undefined): boolean =>
-    isAstNode(part) && (leaves(part) || sets(name, part));
-  if (statement.type === "BlockStatement") return getBlockStatements(statement).some(setsOrLeaves);
+    isAstNode(part) && (leaves(part) || sets(name, part, context, known));
+  /** Statements in a row, with no `break` before the one that sets it. */
+  const inOrder = (statements: readonly AstNode[]): boolean => {
+    const at = statements.findIndex(setsOrLeaves);
+    return at >= 0 && !statements.slice(0, at).some((s) => contains(s, ({ type }) => type === "BreakStatement"));
+  };
+  if (statement.type === "BlockStatement") return inOrder(getBlockStatements(statement));
   if (statement.type === "IfStatement") return setsOrLeaves(statement.consequent) && setsOrLeaves(statement.alternate);
   if (statement.type === "TryStatement") {
     return setsOrLeaves(statement.block) && (statement.handler == null || setsOrLeaves(statement.handler.body));
@@ -95,47 +123,65 @@ function sets(name: string, statement: AstNode): boolean {
     const bodies = cases
       .map(({ consequent }) => asNodeList(consequent))
       .filter((body, i) => i === cases.length - 1 || body.length > 0);
-    return cases.some(({ test }) => test === null) && bodies.every((body) => body.some(setsOrLeaves));
+    return cases.some(({ test }) => test === null) && bodies.every(inOrder);
   }
   const node = statement.type === "ExpressionStatement" ? unwrapExpression(statement.expression) : undefined;
-  if (node?.type === "CallExpression" && ASSERTS.test(getIdentifierName(unwrapExpression(node.callee)) ?? "")) {
-    return contains(node.arguments?.[0], (part) => getIdentifierName(part) === name);
-  }
-  return node?.type === "AssignmentExpression" && getIdentifierName(node.left) === name;
+  if (node?.type === "CallExpression") return isAssert(node, name);
+  return (
+    node?.type === "AssignmentExpression" &&
+    node.operator !== "&&=" &&
+    getIdentifierName(node.left) === name &&
+    !canVanish(context, node.right, new Map([...known, [name, false]]))
+  );
 }
 
 /** `if (a) { where = eq(…); } else { where = eq(…); }` above the use, with nothing after it that takes the value away. */
-function isSetBefore(use: AstNode, context: RuleContext): boolean {
+function isSetBefore(use: AstNode, context: RuleContext, known: Known): boolean {
   const name = getIdentifierName(use) ?? "";
+  const isName = (node: AstNode): boolean => getIdentifierName(node) === name;
   const clears = (node: AstNode): boolean =>
-    node.type === "AssignmentExpression" && getIdentifierName(node.left) === name && canVanish(context, node.right);
+    node.type === "AssignmentExpression" &&
+    (getIdentifierName(node.left) === name
+      ? canVanish(context, node.right, new Map([...known, [name, true]]))
+      : ["ArrayPattern", "ObjectPattern"].includes(node.left?.type ?? "") && contains(node.left, isName));
+  const fn = enclosingFunction(use);
+  // `const reset = () => { where = undefined; }` can run at any time.
+  const isClearedElsewhere = (findVariable(use, context)?.references ?? []).some(({ identifier }) => {
+    const change = closest(identifier, ({ type }) => type === "AssignmentExpression");
+    return change !== undefined && enclosingFunction(change) !== fn && clears(change);
+  });
+  if (isClearedElsewhere) return false;
   let child = use;
   for (let cur = use.parent; cur != null && !FUNCTION_TYPES.has(cur.type); child = cur, cur = cur.parent) {
     const statements = getBlockStatements(cur);
     for (const statement of statements.slice(0, Math.max(0, statements.indexOf(child))).toReversed()) {
       if (contains(statement, clears)) return false;
-      if (sets(name, statement)) return true;
+      // In a loop, what comes after the use is before the next one.
+      if (sets(name, statement, context, known)) return !contains(child, clears);
     }
   }
   return false;
 }
 
 /** Drizzle drops an undefined condition, and `and()`/`or()` of only undefined ones, and then writes every row. */
-function canVanish(context: RuleContext, arg: AstNode | null | undefined): boolean {
+function canVanish(context: RuleContext, arg: AstNode | null | undefined, known: Known = new Map()): boolean {
   const named = unwrapExpression(arg);
-  if (named !== undefined && isDeclaredOptional(context, named)) return !isSetBefore(named, context);
+  const isSet = known.get(getIdentifierName(named) ?? "");
+  if (isSet !== undefined) return !isSet;
+  if (named !== undefined && isDeclaredOptional(context, named)) return !isSetBefore(named, context, known);
   const node = resolveConstExpr(arg, context);
   if (node === undefined || isUndefinedNode(node)) return true;
   if (node.type === "Literal") return node.value === null;
   if (node.type === "ConditionalExpression") {
     return (
-      canVanish(context, isAstNode(node.consequent) ? node.consequent : undefined) || canVanish(context, node.alternate)
+      canVanish(context, isAstNode(node.consequent) ? node.consequent : undefined, known) ||
+      canVanish(context, node.alternate, known)
     );
   }
   // `a && b` can be a falsy `a`; `a || b` and `a ?? b` fall back to `b`.
-  if (node.type === "LogicalExpression") return node.operator === "&&" || canVanish(context, node.right);
+  if (node.type === "LogicalExpression") return node.operator === "&&" || canVanish(context, node.right, known);
   if (node.type === "CallExpression" && CONDITION_JOINERS.has(getIdentifierName(unwrapExpression(node.callee)) ?? "")) {
-    return (node.arguments ?? []).every((condition) => canVanish(context, condition));
+    return (node.arguments ?? []).every((condition) => canVanish(context, condition, known));
   }
   return false;
 }
