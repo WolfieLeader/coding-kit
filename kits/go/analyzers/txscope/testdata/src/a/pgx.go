@@ -112,3 +112,34 @@ func (s *Service) BadNested(ctx context.Context) error {
 		})
 	})
 }
+
+// Whatever the helper is called, its callback gets a transaction.
+func (s *Service) withRetries(ctx context.Context, fn func(tx pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.conn, fn)
+}
+
+func (s *Service) BadHelper(ctx context.Context) error {
+	return s.withRetries(ctx, func(tx pgx.Tx) error {
+		_, err := s.conn.Exec(ctx, "UPDATE users SET active = true") // want "uses outer s.conn instead of transaction parameter tx"
+
+		return err
+	})
+}
+
+func (s *Service) GoodHelper(ctx context.Context) error {
+	return s.withRetries(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE users SET active = true")
+
+		return err
+	})
+}
+
+// A goroutine can't share the transaction's connection.
+func (s *Service) GoodGoroutine(ctx context.Context) error {
+	return s.withRetries(ctx, func(tx pgx.Tx) error {
+		go func() { _, _ = s.conn.Exec(ctx, "SELECT pg_advisory_lock(1)") }()
+		_, err := tx.Exec(ctx, "UPDATE users SET active = true")
+
+		return err
+	})
+}

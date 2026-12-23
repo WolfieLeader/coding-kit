@@ -46,4 +46,4 @@ func pay(ctx context.Context, conn *pgx.Conn, id int64) error {
 
 ## Details
 
-Calling an outer DB/pool/queries handle inside a transaction callback closure (`pgx.BeginFunc`, `BeginTxFunc`, `InTx`-style helpers) instead of the callback's transaction parameter, or handing one to another function that doesn't get the transaction too. A handle is a type whose `Exec`/`Query` takes a context or the SQL first, or sqlc's `Queries`/`Querier`.
+Calling an outer DB/pool/queries handle inside a transaction callback closure (`pgx.BeginFunc`, `BeginTxFunc`, `InTx`-style helpers, and any function whose callback gets a `pgx.Tx` or `*sql.Tx`) instead of the callback's transaction parameter, or handing one to another function that doesn't get the transaction too. A handle is a type whose `Exec`/`Query` takes a context or the SQL first, or sqlc's `Queries`/`Querier`. A `go` statement passes: a goroutine must not share the connection.

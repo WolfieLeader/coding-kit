@@ -63,7 +63,7 @@ func run(pass *analysis.Pass) (any, error) {
 				return !typeutil.IsGenerated(f)
 			}
 
-			if call, isCall := n.(*ast.CallExpr); isCall && isTxHelperCall(call) {
+			if call, isCall := n.(*ast.CallExpr); isCall {
 				checkTxCall(pass, call, report)
 			}
 
@@ -79,11 +79,17 @@ func checkTxCall(pass *analysis.Pass, call *ast.CallExpr, report reporter) {
 			continue
 		}
 
-		if txParam := findTxParam(pass.TypesInfo, fnLit); txParam != nil {
+		if txParam := findTxParam(pass.TypesInfo, fnLit); txParam != nil && (isTx(txParam.Type()) || isTxHelperCall(call)) {
 			checkTxBody(pass, fnLit, txParam, report)
 			checkTxArgs(pass, fnLit, txParam, report)
 		}
 	}
+}
+
+// isTx reports a driver's own transaction: whatever calls the callback with
+// one, its body runs in it.
+func isTx(t types.Type) bool {
+	return typeutil.IsNamedOrPtr(t, "database/sql", "Tx") || typeutil.IsNamedOrPtr(t, "github.com/jackc/pgx/v5", "Tx")
 }
 
 func isTxHelperCall(call *ast.CallExpr) bool {
@@ -154,12 +160,7 @@ func looksLikeTxType(t types.Type) bool {
 }
 
 func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, report reporter) {
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-
+	inspectCalls(fn.Body, func(call *ast.CallExpr) bool {
 		sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 		if !ok {
 			return true
@@ -195,9 +196,8 @@ func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, repor
 // to another function. bind(conn, tx) gets the transaction too, and runs on
 // that.
 func checkTxArgs(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, report reporter) {
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok || slices.ContainsFunc(call.Args, func(arg ast.Expr) bool { return exprUsesObj(pass.TypesInfo, arg, txParam) }) {
+	inspectCalls(fn.Body, func(call *ast.CallExpr) bool {
+		if slices.ContainsFunc(call.Args, func(arg ast.Expr) bool { return exprUsesObj(pass.TypesInfo, arg, txParam) }) {
 			return true
 		}
 
@@ -209,6 +209,20 @@ func checkTxArgs(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, repor
 		}
 
 		return true
+	})
+}
+
+// inspectCalls visits the calls that run in the transaction. A goroutine must
+// not share its connection, so an outer handle is right after `go`.
+func inspectCalls(body ast.Node, visit func(*ast.CallExpr) bool) {
+	ast.Inspect(body, func(n ast.Node) bool {
+		if _, isGo := n.(*ast.GoStmt); isGo {
+			return false
+		}
+
+		call, isCall := n.(*ast.CallExpr)
+
+		return !isCall || visit(call)
 	})
 }
 
