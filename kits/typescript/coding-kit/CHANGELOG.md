@@ -20,6 +20,7 @@ All notable changes to `coding-kit` are documented in this file.
   - **`require-secure-cookie-flags`:** a session cookie with `httpOnly: false`. Only a cookie that page scripts must read, such as a CSRF token, may have it.
   - **`no-weak-crypto`:** one random nonce made when the module loads and used for every message.
   - **`coding-kit.ssrf` and `coding-kit.path-traversal`:** handlers with more than one statement, a nested `data: { url }`, `node:https`, `undici`, `import { promises as fs }`, and `startsWith(ROOT)` with no separator, which also passes the folder `ROOT-private`.
+- **`websocket-server-security` knows `upgradeWebSocket` from `@hono/node-server`, `@hono/deno` and `hono/deno`.** They accept every origin too.
 - **Five rules accept the fix that they ask for:**
   - **`safe-redirect` and `no-raw-sql-sinks`:** a value compared with the allowed ones (`url.origin !== SITE`, `order === "asc" || order === "desc"`), not only one looked up in a list.
   - **`no-sensitive-output`:** a secret's name over a value that shows none (`password: "[redacted]"`, `token: hashToken(token)`), and names such as `passwordAgeDays` and `cookieConsent`.
