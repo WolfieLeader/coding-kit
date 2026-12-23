@@ -49,7 +49,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 
 ## Plan
 
-Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters only when it replaces something. The Blood kit is the one exception, added on 2026-12-23, the day after the compiler came out.
+Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters only when it replaces something. Two exceptions came on 2026-12-23: the Blood kit, the day after the compiler came out, and the [application security atlas](atlases/application-security/README.md), which measures the existing rules against 71 attacks.
 
 | Release | What it adds | Done when | State |
 | --- | --- | --- | --- |
