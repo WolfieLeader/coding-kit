@@ -32,3 +32,9 @@ func passOn(data []byte) ([]byte, error) {
 
 	return json.Marshal(in)
 }
+
+// tree holds itself, and only a test encodes it.
+type tree struct {
+	Size int `json:"size,omitempty"`
+	Left *tree
+}

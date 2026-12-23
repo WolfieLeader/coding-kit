@@ -8,7 +8,7 @@ All notable changes to the `validate` Go module (`github.com/WolfieLeader/coding
 - **A small body could fill a server's memory.** Documents under 1 MiB took gigabytes, in every parser of this module. Every version before this one is affected.
   - **Many bad values under one long map key:** `validator` writes the key into every failure, so 502 KB of JSON took 7.3 GB. It needs a `T` with a map of values that have rules.
   - **Deep nesting:** each level kept its whole path. 878 KB of XML took 2 GB for any `T`, and 287 KB of JSON took 1.8 GB for a `T` that holds itself.
-  - **Many empty objects:** 996 KB of `{}` took 1 GB for a `T` whose items have ten required pointers.
+  - **Many empty objects:** 996 KB of `{}` took 1 GB for a `T` whose items have ten required pointers. With conditional rules (`required_if`, `required_with`, `eqfield`), 976 KB took 489 MB.
   - **A long map key above missing members:** 977 KB of JSON took 864 MB for a `T` with a map of lists.
   - **YAML aliases and TOON rows:** 494 KB with 2,000 aliases of one string took 5.8 GB, and 199 KB with 1,000 rows under one long key took 1.6 GB.
 
@@ -16,6 +16,7 @@ All notable changes to the `validate` Go module (`github.com/WolfieLeader/coding
 - **A small body could hold a processor for seconds.** The YAML and TOML libraries compared each key with every other key. 680 KB of YAML with 100,000 keys took 27 seconds and now takes less than one. 848 KB of TOML with 80,000 keys took 6 seconds, and TOML with more than about 60,000 keys, or 13,000 tables of three keys, is now `malformed`. The tables of one `[[item]]` list don't add up.
 
 ### Fixed
+- **YAML took a key twice when one of the two was an alias:** `&a role: user` and `*a : admin` gave `admin`. It is `malformed` now.
 - **A long list of plain values was refused.** 500,000 numbers in a field with a long name were `malformed`, though no rule read them. Items now count towards the memory limit only when their field's tag has `dive`, or when the document's own keys make their paths long.
 
 ## 0.1.0

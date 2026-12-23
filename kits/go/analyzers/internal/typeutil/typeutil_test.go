@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"slices"
 	"testing"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
@@ -71,6 +72,25 @@ func TestHasBuildTag(t *testing.T) {
 		f := parse(t, "//go:build "+tc.build+"\n\npackage a\n")
 		if got := typeutil.HasBuildTag(f, "integration", "e2e"); got != tc.want {
 			t.Errorf("//go:build %s: HasBuildTag = %v, want %v", tc.build, got, tc.want)
+		}
+	}
+}
+
+func TestWords(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string][]string{
+		"user.email":  {"user", "email"},
+		"userEmail":   {"user", "email"},
+		"HTTPServer":  {"http", "server"},
+		"_private_id": {"private", "id"},
+		// Callers ask for the first and the last word, so there is always one.
+		"_":  {"_"},
+		"__": {"__"},
+		"":   {""},
+	} {
+		if got := typeutil.Words(name); !slices.Equal(got, want) {
+			t.Errorf("Words(%q) = %q, want %q", name, got, want)
 		}
 	}
 }

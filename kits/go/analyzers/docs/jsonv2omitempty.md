@@ -38,4 +38,4 @@ func encode(event Event) ([]byte, error) {
 
 ## Details
 
-`json:"...,omitempty"` on `bool`, numeric, or `time.Time` fields in packages where a file imports `encoding/json/v2` (does not omit zero values; suggests `omitzero`). A file that imports only `encoding/json` (v1) is left alone, and so is a private struct that the package only decodes, also when a test fills it in.
+`json:"...,omitempty"` on `bool`, numeric, or `time.Time` fields in packages where a file imports `encoding/json/v2` (does not omit zero values; suggests `omitzero`). A file that imports only `encoding/json` (v1) is left alone, and so is a private struct that the package neither fills in nor encodes, alone or in a list, a map or a field. A test that does so doesn't count.

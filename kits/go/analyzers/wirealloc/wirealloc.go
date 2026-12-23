@@ -63,8 +63,9 @@ func run(pass *analysis.Pass) (any, error) {
 
 func checkBody(pass *analysis.Pass, body *ast.BlockStmt) {
 	lengths := wireLengths(pass.TypesInfo, body)
-	if len(lengths) == 0 {
-		return
+	report := func(size ast.Expr, name string) {
+		pass.Reportf(size.Pos(), "%s comes from the wire and sizes an allocation with no limit: "+
+			"compare it with a maximum and fail before the allocation", name)
 	}
 
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -78,11 +79,14 @@ func checkBody(pass *analysis.Pass, body *ast.BlockStmt) {
 		}
 
 		for _, size := range sizes(pass.TypesInfo, call) {
+			if isWireLength(pass.TypesInfo, size) {
+				report(size, types.ExprString(size))
+			}
+
 			for obj, defined := range lengths {
 				if uses(pass.TypesInfo, size, obj) && !clamped(pass.TypesInfo, size, obj) &&
 					!checked(pass.TypesInfo, body, obj, defined, call) {
-					pass.Reportf(size.Pos(), "%s comes from the wire and sizes an allocation with no limit: "+
-						"compare it with a maximum and fail before the allocation", obj.Name())
+					report(size, obj.Name())
 				}
 			}
 		}
@@ -141,8 +145,13 @@ func readTarget(info *types.Info, call *ast.CallExpr) ast.Expr {
 }
 
 // isWireLength says whether e decodes a 32- or 64-bit length, through any
-// conversions.
+// conversions and what makes it larger: int(binary.BigEndian.Uint32(b)) + 4.
 func isWireLength(info *types.Info, e ast.Expr) bool {
+	if sum, ok := ast.Unparen(e).(*ast.BinaryExpr); ok {
+		return slices.Contains([]token.Token{token.ADD, token.SUB, token.MUL, token.SHL}, sum.Op) &&
+			(isWireLength(info, sum.X) || isWireLength(info, sum.Y))
+	}
+
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
 	if !ok {
 		return false
@@ -174,14 +183,12 @@ func wide(t types.Type) bool {
 	return slices.Contains([]types.BasicKind{types.Int32, types.Int64, types.Uint32, types.Uint64, types.Int, types.Uint}, basic.Kind())
 }
 
-// sizes returns the length and capacity arguments of make([]T, ...) and the
-// argument of a Grow method or slices.Grow.
+// sizes returns the arguments of make that say how much to reserve, for a
+// slice, a map or a channel, and the argument of a Grow method or slices.Grow.
 func sizes(info *types.Info, call *ast.CallExpr) []ast.Expr {
 	if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok && id.Name == "make" && len(call.Args) > 1 {
 		if _, isBuiltin := info.Uses[id].(*types.Builtin); isBuiltin {
-			if _, isSlice := types.Unalias(info.TypeOf(call.Args[0])).Underlying().(*types.Slice); isSlice {
-				return call.Args[1:]
-			}
+			return call.Args[1:]
 		}
 
 		return nil

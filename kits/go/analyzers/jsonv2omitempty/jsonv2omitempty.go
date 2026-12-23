@@ -73,45 +73,86 @@ func run(pass *analysis.Pass) (any, error) {
 
 // filledStructs finds the types of the package's structs that its code fills
 // in, with a literal (T{A: 1}) or a field at a time (t.A = 1), or encodes as they
-// are (json.Marshal(t)). A test that does so with a struct of the program says
-// nothing about the program.
+// are, alone or inside another value (json.Marshal(list)). A test that does so
+// with a struct of the program says nothing about the program.
 func filledStructs(pass *analysis.Pass, insp *inspector.Inspector) map[types.Object]bool {
-	info := pass.TypesInfo
-	filled := map[types.Object]bool{}
-	inTest := func(pos token.Pos) bool { return typeutil.IsTestPos(pass, pos) }
-	fill := func(e ast.Expr) {
-		t := info.TypeOf(e)
-		if p, ok := t.(*types.Pointer); ok {
-			t = p.Elem()
-		}
-
-		if named, ok := t.(*types.Named); ok && (!inTest(e.Pos()) || inTest(named.Obj().Pos())) {
-			filled[named.Obj()] = true
-		}
-	}
+	f := filler{pass, map[types.Object]bool{}, map[encoding]bool{}}
 
 	insp.Preorder([]ast.Node{(*ast.CompositeLit)(nil), (*ast.AssignStmt)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node) {
 		switch n := n.(type) {
 		case *ast.CompositeLit:
 			if len(n.Elts) > 0 {
-				fill(n)
+				f.fill(n)
 			}
 		case *ast.CallExpr:
-			if fn := typeutil.CalleeFunc(info, n); fn != nil && strings.HasPrefix(fn.Name(), "Marshal") {
+			if fn := typeutil.CalleeFunc(pass.TypesInfo, n); fn != nil && strings.HasPrefix(fn.Name(), "Marshal") {
 				for _, arg := range n.Args {
-					fill(arg)
+					f.encode(pass.TypesInfo.TypeOf(arg), arg.Pos())
 				}
 			}
 		case *ast.AssignStmt:
 			for _, l := range n.Lhs {
 				if sel, ok := ast.Unparen(l).(*ast.SelectorExpr); ok {
-					fill(sel.X)
+					f.fill(sel.X)
 				}
 			}
 		}
 	})
 
-	return filled
+	return f.filled
+}
+
+type filler struct {
+	pass    *analysis.Pass
+	filled  map[types.Object]bool
+	encoded map[encoding]bool // a type can hold itself
+}
+
+type encoding struct {
+	obj    types.Object
+	inTest bool
+}
+
+// add marks t as filled at pos.
+func (f filler) add(t types.Type, pos token.Pos) {
+	named, ok := t.(*types.Named)
+	if ok && (!typeutil.IsTestPos(f.pass, pos) || typeutil.IsTestPos(f.pass, named.Obj().Pos())) {
+		f.filled[named.Obj()] = true
+	}
+}
+
+// fill marks the type of e, or the one it points to.
+func (f filler) fill(e ast.Expr) {
+	t := f.pass.TypesInfo.TypeOf(e)
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+
+	f.add(t, e.Pos())
+}
+
+// encode marks t and what encoding it reaches: the items of a list or a map,
+// and the fields of a struct.
+func (f filler) encode(t types.Type, pos token.Pos) {
+	f.add(t, pos)
+
+	if named, ok := t.(*types.Named); ok {
+		key := encoding{named.Obj(), typeutil.IsTestPos(f.pass, pos)}
+		if f.encoded[key] {
+			return
+		}
+
+		f.encoded[key] = true
+	}
+
+	switch t := t.Underlying().(type) {
+	case *types.Struct:
+		for field := range t.Fields() {
+			f.encode(field.Type(), pos)
+		}
+	case interface{ Elem() types.Type }: // a pointer, a list, an array or a map
+		f.encode(t.Elem(), pos)
+	}
 }
 
 func checkFields(pass *analysis.Pass, fields []*ast.Field) {

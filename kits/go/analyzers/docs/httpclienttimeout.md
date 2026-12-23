@@ -33,4 +33,4 @@ func newClient() *http.Client {
 
 ## Details
 
-`http.Client{}` / `new(http.Client)` / zero-value `http.Client` with no `Timeout`. A custom `Transport`, an explicit `Timeout: 0` (a stream that must stay open), and a local client whose requests carry a context with a deadline pass.
+`http.Client{}` / `new(http.Client)` / `new(http.Client{})` / zero-value `http.Client` with no `Timeout`. A custom `Transport`, an explicit `Timeout: 0` (a stream that must stay open), and a local client whose requests carry a context with a deadline pass.

@@ -29,6 +29,8 @@ describe("check-unicode", () => {
       `const tag = "x\u{E0001}y";`,
       `const hangul = "a\u3164b";`,
       `const stackedVs = "a\uFE00\uFE01b";`,
+      `const music = "a\u{1D173}b";`,
+      `const old = "a\u206Ab";`,
     ].join("\n");
 
     const findings = scanTextForInvisibleChars("src/a.ts", sample);
@@ -38,6 +40,8 @@ describe("check-unicode", () => {
       { file: "src/a.ts", line: 4, column: 15, codePoint: "U+E0001" },
       { file: "src/a.ts", line: 5, column: 18, codePoint: "U+3164" },
       { file: "src/a.ts", line: 6, column: 21, codePoint: "U+FE00" },
+      { file: "src/a.ts", line: 7, column: 17, codePoint: "U+1D173" },
+      { file: "src/a.ts", line: 8, column: 15, codePoint: "U+206A" },
     ]);
   });
 

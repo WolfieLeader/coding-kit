@@ -82,6 +82,7 @@ func TestParse(t *testing.T) {
 		{"repeated key", valid + "name: web\n", []validate.Issue{{Code: "malformed"}}},
 		{"key repeated as an int", valid + "labels: {1: a, \"1\": b}\n", []validate.Issue{{Code: "malformed"}}},
 		{"key repeated as an anchor", valid + "labels: {&a x: 1, *a : a, *a : b}\n", []validate.Issue{{Code: "malformed"}}},
+		{"key repeated through an alias", valid + "labels: {&a role: user, *a : admin}\n", []validate.Issue{{Code: "malformed"}}},
 		{"merge repeated", valid + "x: &x {}\nlabels: {<<: *x, <<: *x}\n", []validate.Issue{{Code: "malformed"}}},
 		{"two documents", valid + "---\nname: web\n", []validate.Issue{{Code: "malformed"}}},
 		{"empty", "", []validate.Issue{{Code: "malformed"}}},

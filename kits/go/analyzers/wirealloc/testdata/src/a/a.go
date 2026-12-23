@@ -117,3 +117,34 @@ func badMinSelf(header []byte) []byte {
 
 	return make([]byte, min(n, n+1)) // want "n comes from the wire"
 }
+
+func badInline(header []byte) []byte {
+	return make([]byte, binary.BigEndian.Uint32(header)) // want "comes from the wire"
+}
+
+func badInlineConverted(header []byte) []byte {
+	return make([]byte, 0, int(binary.BigEndian.Uint32(header))+4) // want "comes from the wire"
+}
+
+func badPlus(header []byte) []byte {
+	n := int(binary.BigEndian.Uint32(header)) + 4
+
+	return make([]byte, n) // want "n comes from the wire"
+}
+
+func badMap(header []byte) map[string]int {
+	n := binary.BigEndian.Uint32(header)
+
+	return make(map[string]int, n) // want "n comes from the wire"
+}
+
+func goodInlineMin(header []byte) []byte {
+	return make([]byte, min(binary.BigEndian.Uint32(header), maxFrame))
+}
+
+// A remainder is below what it is divided by.
+func goodRemainder(header []byte) []byte {
+	n := binary.BigEndian.Uint32(header) % maxFrame
+
+	return make([]byte, n)
+}

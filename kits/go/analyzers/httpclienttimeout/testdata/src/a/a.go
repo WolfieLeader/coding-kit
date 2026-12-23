@@ -7,9 +7,10 @@ import (
 )
 
 func bad() {
-	_ = &http.Client{}   // want "http.Client literal has no Timeout"
-	_ = http.Client{}    // want "http.Client literal has no Timeout"
-	_ = new(http.Client) // want `new\(http\.Client\) has no Timeout`
+	_ = &http.Client{}     // want "http.Client literal has no Timeout"
+	_ = http.Client{}      // want "http.Client literal has no Timeout"
+	_ = new(http.Client)   // want `new\(http\.Client\) has no Timeout`
+	_ = new(http.Client{}) // want "http.Client literal has no Timeout"
 
 	var c http.Client // want "zero-value http.Client c has no Timeout"
 	_ = c
@@ -17,6 +18,7 @@ func bad() {
 
 func good() {
 	_ = &http.Client{Timeout: 10 * time.Second}
+	_ = new(http.Client{Timeout: 10 * time.Second})
 	_ = &http.Client{Timeout: 0} // a stream that must stay open, and says so
 	_ = &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: 5 * time.Second}}
 

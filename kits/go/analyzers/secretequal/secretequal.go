@@ -78,6 +78,9 @@ var hashedWords = []string{"signature", "hmac", "password", "passwd"}
 // storedWords mark a value the program holds, not one the caller sent.
 var storedWords = []string{"row", "record", "stored", "existing", "current", "saved", "persisted", "previous", "prev", "prior"}
 
+// againWords mark what a form asks for a second time.
+var againWords = []string{"confirm", "confirmed", "confirmation", "repeat", "repeated", "again", "retyped"}
+
 // requestWords mark one the caller did send, whatever else the name says: currentReq.
 var requestWords = []string{"req", "request", "body", "query", "header", "params", "form"}
 
@@ -247,7 +250,7 @@ func comparesSecret(pass *analysis.Pass, vars macVars, guessed bool, x, y ast.Ex
 		return true
 	}
 
-	return !public(pass, x) && !public(pass, y) && (secretName(pass, guessed, x) || secretName(pass, guessed, y)) &&
+	return !public(pass, x) && !public(pass, y) && !typedTwice(x, y) && (secretName(pass, guessed, x) || secretName(pass, guessed, y)) &&
 		!storedFields(pass.TypesInfo, x, y)
 }
 
@@ -286,6 +289,20 @@ func sameValueFields(info *types.Info, x, y ast.Expr) bool {
 
 	return selX != nil && selY != nil && selX.Kind() == types.FieldVal && selY.Kind() == types.FieldVal &&
 		types.ExprString(sx.X) == types.ExprString(sy.X)
+}
+
+// typedTwice says whether x and y are the variables of a password and of its
+// confirmation, both from one form.
+func typedTwice(x, y ast.Expr) bool {
+	first, okX := ast.Unparen(x).(*ast.Ident)
+	second, okY := ast.Unparen(y).(*ast.Ident)
+	if !okX || !okY {
+		return false
+	}
+
+	names := append(typeutil.Words(first.Name), typeutil.Words(second.Name)...)
+
+	return containsAny(names, againWords) && !containsAny(names, storedWords) && !containsAny(names, []string{"token", "secret", "signature"})
 }
 
 // storedFields says whether x and y are the same field, no password, of two

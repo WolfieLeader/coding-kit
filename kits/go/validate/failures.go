@@ -105,14 +105,17 @@ func (f *failures) field(parent reflect.Value, index, length int) {
 		}
 		f.size += length
 		f.walk(value, length, free)
-	} else if f.refused == nil || f.refusesEmpty(parent.Type(), field.Name) {
+	} else if f.refused == nil || f.refusesEmpty(parent, field) {
 		f.size += failureSize + length
 	}
 }
 
-// refusesEmpty reports whether v refuses the field of an empty t: such a field
+// refusesEmpty reports whether v refuses the empty field of parent: such a field
 // costs a document nothing to leave out, and each object without it is a failure.
-func (f *failures) refusesEmpty(t reflect.Type, name string) bool {
+// One look at an empty parent says so for every rule but those that read another
+// field: required_if=Kind card.
+func (f *failures) refusesEmpty(parent reflect.Value, field reflect.StructField) bool {
+	t := parent.Type()
 	names, ok := f.refused[t]
 	if !ok {
 		names = map[string]bool{}
@@ -122,5 +125,9 @@ func (f *failures) refusesEmpty(t reflect.Type, name string) bool {
 		f.refused[t] = names
 	}
 
-	return names[name]
+	if names[field.Name] || !strings.Contains(string(field.Tag), "required_") && !strings.Contains(string(field.Tag), "field=") {
+		return names[field.Name]
+	}
+
+	return !parent.CanInterface() || f.v.StructPartial(parent.Interface(), field.Name) != nil
 }

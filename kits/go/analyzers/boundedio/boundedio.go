@@ -23,86 +23,103 @@ package boundedio
 import (
 	"go/ast"
 	"go/types"
+	"maps"
+	"slices"
 
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/passes/inspect"
-	"golang.org/x/tools/go/ast/inspector"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
 // Analyzer reports unbounded reads of HTTP request bodies and gzip readers.
 var Analyzer = &analysis.Analyzer{
-	Name:     "boundedio",
-	Doc:      "report unbounded reads of http.Request.Body and gzip.Reader",
-	Requires: []*analysis.Analyzer{inspect.Analyzer},
-	Run:      run,
+	Name: "boundedio",
+	Doc:  "report unbounded reads of http.Request.Body and gzip.Reader",
+	Run:  run,
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
-		nodes := []ast.Node{
-			(*ast.File)(nil),
-			(*ast.FuncDecl)(nil),
-			(*ast.FuncLit)(nil),
+	limited := limitsHandlers(pass)
+
+	for _, file := range pass.Files {
+		if typeutil.IsGenerated(file) || typeutil.IsTestFile(pass, file) {
+			continue
 		}
 
-		insp.WithStack(nodes, func(n ast.Node, push bool, _ []ast.Node) bool {
-			if !push {
-				return false
-			}
+		for _, decl := range file.Decls {
+			c := checker{pass, limited, map[types.Object]bool{}, map[types.Object]bool{}}
+			c.check(decl)
+		}
+	}
 
-			switch node := n.(type) {
-			case *ast.File:
-				return !typeutil.IsGenerated(node) && !typeutil.IsTestFile(pass, node)
-			case *ast.FuncDecl:
-				if node.Body != nil {
-					checkBody(pass, node.Body)
-				}
-			case *ast.FuncLit:
-				if node.Body != nil {
-					checkBody(pass, node.Body)
-				}
-			}
+	return nil, nil
+}
 
-			return true
-		})
+// limitsHandlers says whether the package puts its handlers behind
+// http.MaxBytesHandler, which limits every body before a handler reads it.
+func limitsHandlers(pass *analysis.Pass) bool {
+	return slices.ContainsFunc(slices.Collect(maps.Values(pass.TypesInfo.Uses)), func(obj types.Object) bool {
+		fn, ok := obj.(*types.Func)
+
+		return ok && typeutil.IsFunc(fn, "net/http", "MaxBytesHandler")
 	})
 }
 
-func checkBody(pass *analysis.Pass, body *ast.BlockStmt) {
-	boundedBodies := map[types.Object]bool{}
+type checker struct {
+	pass *analysis.Pass
+	// limited says that a limit stands before every handler of the package.
+	limited bool
+	// bounded holds each request whose Body, and each variable that, got a limit.
+	bounded map[types.Object]bool
+	// raw holds each variable that is a request's body without one.
+	raw map[types.Object]bool
+}
 
-	// Walk statements inside this function body without descending into nested
-	// closures (each closure is analyzed independently by the outer inspector).
-	ast.Inspect(body, func(n ast.Node) bool {
-		if _, isLit := n.(*ast.FuncLit); isLit {
-			return false
-		}
-
-		if assign, ok := n.(*ast.AssignStmt); ok {
-			recordBounded(pass.TypesInfo, assign, boundedBodies)
-		}
-
-		if call, ok := n.(*ast.CallExpr); ok {
-			checkCall(pass, call, boundedBodies)
+// check walks a declaration in the order it is written, functions in it
+// included: they run after the limit that stands above them.
+func (c *checker) check(decl ast.Decl) {
+	ast.Inspect(decl, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for i := range min(len(n.Lhs), len(n.Rhs)) {
+				c.record(n.Lhs[i], n.Rhs[i])
+			}
+		case *ast.ValueSpec:
+			for i := range min(len(n.Names), len(n.Values)) {
+				c.record(n.Names[i], n.Values[i])
+			}
+		case *ast.CallExpr:
+			c.checkCall(n)
 		}
 
 		return true
 	})
 }
 
-func recordBounded(info *types.Info, assign *ast.AssignStmt, bounded map[types.Object]bool) {
-	limit := min(len(assign.Lhs), len(assign.Rhs))
-	for i := range limit {
-		if !isBoundingCall(info, assign.Rhs[i]) {
-			continue
-		}
-
-		if obj := boundedTarget(info, assign.Lhs[i]); obj != nil {
-			bounded[obj] = true
-		}
+func (c *checker) record(target, value ast.Expr) {
+	obj := boundedTarget(c.pass.TypesInfo, target)
+	if obj == nil {
+		return
 	}
+
+	if isBoundingCall(c.pass.TypesInfo, value) {
+		c.bounded[obj] = true
+	}
+
+	if _, isVariable := ast.Unparen(target).(*ast.Ident); isVariable {
+		c.raw[obj] = c.isRaw(value)
+	}
+}
+
+// isRaw says whether e is a request's body that no limit stands before.
+func (c *checker) isRaw(e ast.Expr) bool {
+	if id, ok := ast.Unparen(e).(*ast.Ident); ok {
+		return c.raw[c.pass.TypesInfo.Uses[id]]
+	}
+
+	req := requestBodyOwner(c.pass.TypesInfo, e)
+
+	return req != nil && !c.bounded[req] && !c.limited
 }
 
 func boundedTarget(info *types.Info, lhs ast.Expr) types.Object {
@@ -149,21 +166,17 @@ func isBoundingCall(info *types.Info, expr ast.Expr) bool {
 // past the limit to tell a full body from a cut one.
 const readAtMost = "read at most n+1 bytes (io.LimitReader(r, n+1)) and return an error when more than n arrive"
 
-func checkCall(pass *analysis.Pass, call *ast.CallExpr, bounded map[types.Object]bool) {
-	fn := typeutil.CalleeFunc(pass.TypesInfo, call)
-	readerArg := readTarget(pass.TypesInfo, fn, call)
-	if readerArg == nil || isBoundingCall(pass.TypesInfo, readerArg) {
+func (c *checker) checkCall(call *ast.CallExpr) {
+	info := c.pass.TypesInfo
+	readerArg := readTarget(info, typeutil.CalleeFunc(info, call), call)
+	if readerArg == nil {
 		return
 	}
 
-	if typeutil.IsNamedOrPtr(pass.TypesInfo.TypeOf(readerArg), "compress/gzip", "Reader") {
-		pass.Reportf(readerArg.Pos(), "unbounded read of *gzip.Reader risks decompression bombs; "+readAtMost)
-
-		return
-	}
-
-	if req := requestBodyOwner(pass.TypesInfo, readerArg); req != nil && !bounded[req] {
-		pass.Reportf(readerArg.Pos(), "unbounded read of http.Request.Body; wrap it with http.MaxBytesReader, which fails with *http.MaxBytesError past the limit")
+	if typeutil.IsNamedOrPtr(info.TypeOf(readerArg), "compress/gzip", "Reader") {
+		c.pass.Reportf(readerArg.Pos(), "unbounded read of *gzip.Reader risks decompression bombs; "+readAtMost)
+	} else if c.isRaw(readerArg) {
+		c.pass.Reportf(readerArg.Pos(), "unbounded read of http.Request.Body; wrap it with http.MaxBytesReader, which fails with *http.MaxBytesError past the limit")
 	}
 }
 
@@ -173,15 +186,15 @@ func readTarget(info *types.Info, fn *types.Func, call *ast.CallExpr) ast.Expr {
 	}
 
 	switch {
-	case typeutil.IsFunc(fn, "io", "ReadAll") && len(call.Args) == 1:
-		return call.Args[0]
-	case typeutil.IsFunc(fn, "encoding/json", "NewDecoder") && len(call.Args) == 1:
+	case typeutil.IsFunc(fn, "io", "ReadAll"), typeutil.IsFunc(fn, "encoding/json", "NewDecoder"),
+		typeutil.IsFunc(fn, "encoding/xml", "NewDecoder"), typeutil.IsFunc(fn, "encoding/gob", "NewDecoder"),
+		fn.Name() == "ReadFrom" && fn.Signature().Recv() != nil && len(call.Args) == 1:
 		return call.Args[0]
 	case typeutil.IsFunc(fn, "encoding/json/v2", "UnmarshalRead") && len(call.Args) >= 2:
 		return call.Args[0]
 	case typeutil.IsFunc(fn, "encoding/json/jsontext", "NewDecoder") && len(call.Args) >= 1:
 		return call.Args[0]
-	case typeutil.IsFunc(fn, "io", "Copy") && len(call.Args) == 2 && !isIODiscard(info, call.Args[0]):
+	case (typeutil.IsFunc(fn, "io", "Copy") || typeutil.IsFunc(fn, "io", "CopyBuffer")) && len(call.Args) >= 2 && !isIODiscard(info, call.Args[0]):
 		return call.Args[1]
 	default:
 		return nil

@@ -253,7 +253,8 @@ func checkNewCall(pass *analysis.Pass, call *ast.CallExpr, stack []ast.Node, con
 		return
 	}
 
-	if !typeutil.IsNamedType(pass.TypesInfo.TypeOf(call.Args[0]), "net/http", "Client") {
+	// new(http.Client{...}) is a literal, and checked as one.
+	if arg := pass.TypesInfo.Types[call.Args[0]]; !arg.IsType() || !typeutil.IsNamedType(arg.Type, "net/http", "Client") {
 		return
 	}
 

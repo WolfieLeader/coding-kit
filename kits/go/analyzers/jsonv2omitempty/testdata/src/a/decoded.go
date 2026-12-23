@@ -38,3 +38,44 @@ func Build(limit int) any {
 
 	return b
 }
+
+// A driver fills these in, and the package encodes what holds them.
+type row struct {
+	Count int `json:"count,omitempty"` // want "omitempty does not omit zero numeric values"
+	Next  *row
+}
+
+type page struct {
+	Rows  []row        `json:"rows"`
+	ByID  map[int]cell `json:"by_id"`
+	Total int          `json:"total,omitempty"` // want "omitempty does not omit zero numeric values"
+}
+
+type cell struct {
+	Size int `json:"size,omitempty"` // want "omitempty does not omit zero numeric values"
+}
+
+type envelope struct {
+	Lines []line `json:"lines"`
+}
+
+type line struct {
+	Size int `json:"size,omitempty"` // want "omitempty does not omit zero numeric values"
+}
+
+func encodeEnvelope(lines []line) ([]byte, error) {
+	e := envelope{Lines: lines}
+
+	return json.Marshal(e)
+}
+
+type only struct {
+	Size int `json:"size,omitempty"` // want "omitempty does not omit zero numeric values"
+}
+
+func encodeRows(p *page, list [][]*only) ([]byte, []byte) {
+	a, _ := json.Marshal(p)
+	b, _ := json.Marshal(list)
+
+	return a, b
+}

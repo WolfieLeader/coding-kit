@@ -30,6 +30,21 @@ type Sparse struct {
 	E *string `json:"e" validate:"required"`
 }
 
+// Paid has rules that an object fails only for what another of its members says.
+type Paid struct {
+	Kind    string  `json:"k,omitzero"`
+	Number  *string `json:"number"     validate:"required_if=Kind c"`
+	Holder  *string `json:"holder"     validate:"required_if=Kind c"`
+	Expiry  *string `json:"expiry"     validate:"required_if=Kind c"`
+	Street  *string `json:"street"     validate:"required_with=Kind"`
+	City    *string `json:"city"       validate:"required_with=Kind"`
+	Region  *string `json:"region"     validate:"required_with=Kind"`
+	Postal  *string `json:"postal"     validate:"required_with=Kind"`
+	Country *string `json:"country"    validate:"required_with=Kind"`
+	Again   string  `json:"b,omitzero" validate:"eqfield=Kind"`
+	Limit   int     `json:"l,omitzero" validate:"required_with=Kind"`
+}
+
 // Own decodes itself, and holds fields that have rules.
 type Own struct {
 	Named map[string]Tree `validate:"dive"`
@@ -55,6 +70,7 @@ func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's
 	inYAML := func(doc string) error { _, err := yaml.Parse[Tree](v, []byte(doc)); return err }
 	lines := func(doc string) error { _, err := validate.Parse[[]Sparse](v, []byte(doc)); return err }
 	need := func(doc string) error { _, err := validate.Parse[map[string][]Sparse](v, []byte(doc)); return err }
+	paid := func(doc string) error { _, err := validate.Parse[[]Paid](v, []byte(doc)); return err }
 	own := func(doc string) error { _, err := validate.Parse[Own](v, []byte(doc)); return err }
 	inTOON := func(doc string) error {
 		_, err := toon.Parse[map[string][]map[string]string](v, []byte(doc))
@@ -77,6 +93,7 @@ func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's
 		{"JSON of rule failures in a type that decodes itself", own, `{"` + strings.Repeat("k", 500_000) + `":{"tags":` + list(`""`, 1_200) + `}}`},
 		{"JSON of missing members under one long key", need, `{"` + strings.Repeat("/", 1_000_000) + `":` + list("null", 100) + `}`},
 		{"JSON of empty objects", lines, list("{}", 340_000)},
+		{"JSON of objects that owe what one member asks for", paid, list(`{"k":"c"}`, 100_000)},
 		{"YAML aliases of one long string", inYAML, "a: &a " + strings.Repeat("A", 500_000) + "\nb: [" + strings.Repeat("*a,", 2_000) + "]\n"},
 		{"YAML aliases and rule failures", inYAML, "named:\n  ? &a " + strings.Repeat("A", 800_000) + "\n  : tags: [" +
 			strings.Repeat("*a, ", 8) + strings.Repeat(`"",`, 460) + "]\n"},
@@ -129,6 +146,16 @@ func TestLargeDocuments(t *testing.T) {
 	rows := "[" + strings.TrimSuffix(strings.Repeat(`{"id":1},`, 60_000), ",") + "]"
 	if got, err := validate.Parse[[]contact](v, []byte(rows)); err != nil || len(got) != 60_000 {
 		t.Errorf("60,000 rows with most fields left out: %d rows, %v", len(got), err)
+	}
+	type order struct {
+		Kind   string  `json:"kind"`
+		Number *string `json:"number" validate:"required_if=Kind card"`
+		Holder *string `json:"holder" validate:"required_if=Kind card"`
+		Expiry *string `json:"expiry" validate:"required_if=Kind card"`
+	}
+	orders := "[" + strings.TrimSuffix(strings.Repeat(`{"kind":"cash"},`, 60_000), ",") + "]"
+	if got, err := validate.Parse[[]order](v, []byte(orders)); err != nil || len(got) != 60_000 {
+		t.Errorf("60,000 orders that owe no card: %d orders, %v", len(got), err)
 	}
 	numbers := "[" + strings.TrimSuffix(strings.Repeat("7,", 500_000), ",") + "]"
 	if got, err := validate.Parse[[]int](v, []byte(numbers)); err != nil || len(got) != 500_000 {

@@ -199,3 +199,21 @@ func badBuilt(header, token, given, key, tokenHash string) bool {
 func goodPublic(token, storedDigest, tokenURL, issuer string) bool {
 	return hashToken(token) == storedDigest && tokenURL != issuer && token != issuer+"/oauth/token"
 }
+
+// A name without a word in it.
+func __(s string) string { return s }
+
+func badNoWords(password, given string) bool {
+	return password == __(given) // want "compare secrets in constant time"
+}
+
+// The caller typed both.
+func goodTypedTwice(password, confirm, newPassword, repeatedPassword string) bool {
+	return password == confirm && newPassword != repeatedPassword
+}
+
+// The token of a confirmation mail is a secret, and so is a password on file.
+func badConfirmation(confirmationToken, given, confirm string, stored struct{ Password string }) bool {
+	return confirmationToken == given || // want "compare secrets in constant time"
+		stored.Password == confirm // want "compare secrets in constant time"
+}

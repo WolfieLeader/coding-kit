@@ -2,7 +2,7 @@
 
 Stop a server cleanly on `SIGTERM`, within a time limit.
 
-**Severity:** 🟡 Medium · **Stack:** Services · **Runs:** Not with `CODING_KIT_ROLE=cli`
+**Severity:** 🟡 Medium · **Stack:** Services · **Runs:** Always, its signal check not with `CODING_KIT_ROLE=cli`
 
 ## Why
 

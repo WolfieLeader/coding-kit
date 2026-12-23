@@ -32,7 +32,7 @@ Hold every query to a text that was written in the code ([strict](docs/sqltext.m
 coding-kit -sqltext.strict ./...
 ```
 
-Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an analyzer on purpose; `shutdown` and `httperrortext` skip `cli`:
+Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an analyzer on purpose; with `cli`, `httperrortext` is off and `shutdown` leaves out its signal check:
 
 ```sh
 CODING_KIT_ROLE=cli coding-kit ./...

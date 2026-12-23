@@ -52,3 +52,24 @@ func (s *Store) Good(ctx context.Context) error {
 		return s.queries.WithTx(tx).CreateUser(ctx, "alice")
 	})
 }
+
+type group struct{}
+
+func (*group) Go(func() error) {}
+
+// A goroutine must not share the connection, whoever starts it.
+func (s *Store) GoodGroup(ctx context.Context, g *group) error {
+	return s.db.InTx(ctx, func(tx Tx) error {
+		g.Go(func() error { return s.db.Exec(ctx, "SELECT 1") })
+
+		return tx.Exec(ctx, "SELECT 1")
+	})
+}
+
+func (s *Store) BadBesideGroup(ctx context.Context, g *group) error {
+	return s.db.InTx(ctx, func(tx Tx) error {
+		g.Go(func() error { return s.db.Exec(ctx, "SELECT 1") })
+
+		return s.db.Exec(ctx, "SELECT 1") // want "uses outer s.db instead of transaction parameter tx"
+	})
+}

@@ -35,7 +35,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **`effect-error-channel` sees Drizzle's relational reads in a loop.** `yield* db.query.users.findFirst()` once per item passed, and `yield* db.select()` didn't.
 - **`no-unconditional-self-recursion` sees a call inside a sum.** `return depth(node.parent) + 1` with no way out passed.
 - **`coding-kit.ssrf` accepts a query parameter on a fixed host.** It reported `url.searchParams.set("q", input)`, and an input in `url.pathname` or `url.search`, which can't change the host.
-- **`no-invisible-characters` sees data hidden in joiners.** Four zero-width joiners in a row, one between two English letters, or one between two variation selectors passed.
+- **`no-invisible-characters` sees data hidden in joiners.** Four zero-width joiners in a row, one between two English letters, or one between two variation selectors passed. So did the characters that Unicode says to show as nothing and that few programs know: old format characters, and those of music and shorthand.
 - **Eight rules see a longer way to the same mistake.** The six lint rules make no new report on [7 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md):
   - **`no-sensitive-output`:** an error's text that gets a name first, an error from `.catch((e) => ...)` or `onError`, all headers through `c.req.header()` or `Object.fromEntries(req.headers)`, and the fields of `logger.child()`.
   - **`no-raw-sql-sinks`:** a query joined from a list, and quotes doubled with a `replace` that stops at the first one.

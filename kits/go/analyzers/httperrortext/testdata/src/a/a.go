@@ -1,6 +1,7 @@
 package a
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -31,4 +32,29 @@ func handler(w http.ResponseWriter, r *http.Request) {
 
 	// Text that holds no error.
 	http.Error(w, fmt.Sprintf("%d items", 3), http.StatusInternalServerError)
+}
+
+// The log line reads a header of w and writes nothing to it.
+func goodLog(w http.ResponseWriter, err error) {
+	w.WriteHeader(http.StatusInternalServerError)
+	slog.Error("failed", "request_id", w.Header().Get("X-Request-Id"), "err", err.Error())
+}
+
+func badEncoders(w http.ResponseWriter, err error) {
+	w.WriteHeader(http.StatusInternalServerError)
+
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()}) // want `sends the error's text to the client`
+
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", " ")
+	_ = enc.Encode(map[string]string{"error": err.Error()}) // want `sends the error's text to the client`
+}
+
+// What a write returns is no writer.
+func goodWriteError(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusInternalServerError)
+
+	if _, err := fmt.Fprintln(w, "failed"); err != nil {
+		slog.Error("write", "err", err.Error())
+	}
 }

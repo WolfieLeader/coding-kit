@@ -67,11 +67,17 @@ func run(pass *analysis.Pass) (any, error) {
 			return true
 		})
 
-		insp.Preorder([]ast.Node{(*ast.CallExpr)(nil)}, func(n ast.Node) {
+		insp.Nodes([]ast.Node{(*ast.File)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node, _ bool) bool {
+			if f, isFile := n.(*ast.File); isFile {
+				return !typeutil.IsGenerated(f)
+			}
+
 			call, _ := n.(*ast.CallExpr)
 			if arg, methods := v2Value(pass, call); arg != nil {
 				checkReached(pass, call, pass.TypesInfo.TypeOf(arg), methods, reached)
 			}
+
+			return true
 		})
 	})
 }
