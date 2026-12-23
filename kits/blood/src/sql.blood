@@ -127,7 +127,7 @@ priv fn statements(code: [Token], constants: Set<str>, file: str, mut out: Vec<S
         let is_statement = !first.is_empty() && starts_statement(first[0].text)
         if !(is_run || is_argument || is_migration || (t.is_sql && is_statement)) { continue }
         let slots: Vec<Slot> = []
-        for hole in t.holes { slots.push(if t.is_sql { slot(code, constants, hole) } else { .Unknown }) }
+        for hole in t.holes { slots.push(if t.is_sql { slot(code, constants, hole, i) } else { .Unknown }) }
         split(t, first, move slots, file, is_migration, is_migration && is_at(code, i - 2, "down"), mut out)
     }
 }
@@ -141,17 +141,28 @@ priv fn is_sql_run_before(code: [Token], open: u64) -> bool {
     takes_sql(code, i) && !is_sql_piece(code[i].text) && !args.is_empty() && args[0].0 == open + 1
 }
 
-/// What a hole is, as far as the code around it says.
-priv fn slot(code: [Token], constants: Set<str>, hole: Hole) -> Slot {
+/// What a hole of the query at `query` is, as far as the code around it says.
+priv fn slot(code: [Token], constants: Set<str>, hole: Hole, query: u64) -> Slot {
     if hole.tokens.len() == 1 && hole.tokens[0].kind is .Name {
-        for i in 0..code.len() {
+        for i in 0..query {
             if !is_at(code, i, hole.code) || !is_at(code, i + 1, ":") { continue }
-            if is_at(code, i + 2, "Option") || is_at(code, i + 2, "std.Option") { return .Optional }
+            if is_at(code, i + 2, "Option") || is_at(code, i + 2, "std.Option") {
+                return if is_named_again(code[i + 1..query], hole.code) { .Unknown } else { .Optional }
+            }
             if is_text(code, i + 2) || (i + 2 < code.len() && is_number_type(code[i + 2].text)) { return .Value }
         }
     }
     if can_drop_out(code, hole) { return .Filter }
     if value_source(code, constants, hole.tokens, MAX_STEPS) is .Fixed { .Value } else { .Unknown }
+}
+
+/// Whether `let x = x ?? ...` or `.Some(x)` gives the name to another value.
+priv fn is_named_again(code: [Token], name: str) -> bool {
+    for i in 2..code.len() {
+        let is_new = is_at(code, i - 1, "let") && is_at(code, i + 1, "=")
+        if is_at(code, i, name) && (is_new || (is_at(code, i - 1, "(") && is_at(code, i - 2, "Some"))) { return true }
+    }
+    false
 }
 
 /// Whether a hole is `sql.where_all([sql.opt(...), ...])`, by itself or through a variable, in which
@@ -275,7 +286,7 @@ priv fn check_conditions(s: Statement, all: [Word], mut found: Vec<Finding>) {
         let is_hole = word == "\0"
         let is_null = word == "NULL" || (is_hole && holes < s.slots.len() && s.slots[holes] is .Optional)
         if is_hole { holes += 1 }
-        if !clause.is_condition || !is_null || i == 0 { continue }
+        if !clause.is_condition || !is_null || i == 0 || (is_hole && has_null_branch(all, i)) { continue }
         let is_equal = is_word(all, i - 1, "=")
         let is_different = is_word(all, i - 1, ">") && i >= 2 && is_word(all, i - 2, "<")
         if !is_equal && !is_different { continue }
@@ -284,6 +295,25 @@ priv fn check_conditions(s: Statement, all: [Word], mut found: Vec<Finding>) {
         let why = if is_hole { "this value is an Option, and nothing equals NULL, so .None matches no row" } else { "nothing equals NULL, so this matches no row" }
         found.push(finding(s, all[i].at, "sql-null", "$why: write $write${if is_hole { ", or IS [NOT] DISTINCT FROM in PostgreSQL" } else { " NULL" }}"))
     }
+}
+
+/// `($owner IS NULL OR owner = $owner)`: in the brackets around the word at `i`, a value that is NULL has
+/// a branch of its own.
+priv fn has_null_branch(all: [Word], i: u64) -> bool {
+    let depth = all[i].depth
+    let from = i
+    while from > 0 && all[from - 1].depth >= depth { from -= 1 }
+    let has_or = false
+    let has_test = false
+    for at in from..all.len() {
+        if all[at].depth < depth { break }
+        if all[at].depth > depth { continue }
+        if is_word(all, at, "OR") { has_or = true }
+        // $owner::text IS NULL
+        let next = if is_word(all, at + 1, ":") { at + 4 } else { at + 1 }
+        if is_word(all, at, "\0") && is_word(all, next, "IS") && is_word(all, next + 1, "NULL") { has_test = true }
+    }
+    has_or && has_test
 }
 
 priv fn finding(s: Statement, at: u64, check: str, message: str) -> Finding {

@@ -107,7 +107,14 @@ priv fn items(code: [Token], open: u64) -> Vec<(u64, u64)> {
 priv fn source(code: [Token], constants: Set<str>, expr: [Token], steps: u64) -> Source {
     if expr.len() == 0 || steps == 0 { return .Unknown }
     let first = expr[0]
-    if first.kind is .Text { return text_source(code, constants, first, steps) }
+    if first.kind is .Text {
+        return worse(text_source(code, constants, first, steps), joined_source(code, constants, expr, steps))
+    }
+    let method = last_part(first.text)
+    if is_joining_method(method) && is_at(expr, 1, "(") && first.text.contains(".") {
+        let owner = first.text[..first.text.len() - method.len() - 1]
+        return worse(name_source(code, constants, owner, steps - 1), joined_source(code, constants, expr, steps))
+    }
     match first.text {
         "return" | "fail" | "break" | "continue" | "true" | "false" => .Fixed
         "move" | "view" => source(code, constants, expr[1..], steps)
@@ -125,6 +132,31 @@ priv fn text_source(code: [Token], constants: Set<str>, text: Token, steps: u64)
         if !(source(code, constants, hole.tokens, steps - 1) is .Fixed) { return .Holds(hole.code.clone()) }
     }
     .Fixed
+}
+
+priv fn is_joining_method(name: str) -> bool { name == "concat" || name == "replace" }
+
+/// What `"...".concat(x)` and `"...".replace("{}", x)` add to a text: their last argument.
+priv fn joined_source(code: [Token], constants: Set<str>, expr: [Token], steps: u64) -> Source {
+    let found: Source = .Fixed
+    let i: u64 = 0
+    while i < expr.len() {
+        if expr[i].kind is .Name && is_joining_method(last_part(expr[i].text)) {
+            let args = arguments(expr, i)
+            if !args.is_empty() {
+                let (from, to) = args[args.len() - 1]
+                found = worse(move found, added_source(code, constants, expr[from..to], steps))
+            }
+        }
+        i = if is_opener(expr[i]) { closing(expr, i) + 1 } else { i + 1 }
+    }
+    found
+}
+
+/// What is added to a text, where the code has to say that it is fixed.
+priv fn added_source(code: [Token], constants: Set<str>, expr: [Token], steps: u64) -> Source {
+    let more = source(code, constants, expr, steps)
+    if more is .Unknown { .Holds(expr[0].text.clone()) } else { more }
 }
 
 /// `if a { "x" } else { "y" }` comes from each of its blocks.
@@ -247,9 +279,7 @@ priv fn name_source(code: [Token], constants: Set<str>, name: str, steps: u64) -
             let args = arguments(code, i)
             if args.len() == 1 {
                 let (from, to) = args[0]
-                let more = source(code, constants, code[from..to], steps)
-                if more is .Unknown { more = .Holds(code[from].text.clone()) }
-                found = worse(move found, move more)
+                found = worse(move found, added_source(code, constants, code[from..to], steps))
             }
         } else if code[i].text == name {
             if is_at(code, i + 1, ":") && i + 2 < code.len() && is_number_type(code[i + 2].text) { return .Fixed }

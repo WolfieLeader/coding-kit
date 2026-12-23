@@ -82,3 +82,26 @@ priv fn count_byte(line: str, byte: u8) -> u64 {
 pub fn forget_direct(mut db: bsqlite.Database, name: str) needs { std.sys.Fs } fails { bsqlite.Error } {
     let _ = db.exec("DELETE FROM users WHERE name = '$name'")?
 }
+
+pub fn forget_joined(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec("DELETE FROM users WHERE name = '".concat(name).concat("'"), [])?
+}
+
+pub fn forget_filled(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let text = "DELETE FROM users WHERE name = '{}'"
+    sql.exec(text.replace("{}", name.trim()), [])?
+}
+
+pub fn forget_later(mut db: bsqlite.Database, name: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let text = "DELETE FROM users WHERE name = '$name'"
+    let _ = db.exec(text)?
+}
+
+/// It has a list for the values, and the value isn't in it.
+pub fn forget_params(mut db: bsqlite.Database, name: str) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    db.exec_params("DELETE FROM users WHERE name = '$name'", [])?
+}
+
+pub fn forget_returning(mut db: bsqlite.Database, name: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.returning("DELETE FROM users WHERE name = '".concat(name).concat("' RETURNING id"))?
+}

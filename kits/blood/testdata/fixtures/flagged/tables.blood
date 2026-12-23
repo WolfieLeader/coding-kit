@@ -89,3 +89,8 @@ pub fn changes() -> Vec<sql.Migration> {
         """ },
     ]
 }
+
+/// Only the title has a branch for `.None`.
+pub fn find(title: Option<str>, parent_id: Option<i64>) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FROM tasks WHERE ($title IS NULL OR title = $title) AND parent_id = $parent_id".query_as<Task>()?
+}
