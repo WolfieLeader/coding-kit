@@ -4,6 +4,13 @@ All notable changes to `coding-kit` are documented in this file.
 
 ## 0.3.1
 
+### Highlights
+- **Fewer false reports.** Every rule now runs on public repositories, and each report that we read has a label. The TypeScript rules that were often wrong went from 33 to 14, and [each of those has a written reason](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/noisy.tsv) to stay on.
+- **What a request sends is followed further:** through a schema, a server function and the functions of its file, into SQL, redirects and regexes.
+- **Module boundaries by file:** `checkArchitecture()` holds which modules may import each other, as one test.
+- **`verify.ts` says when it couldn't check.** A missing scanner fails in CI instead of passing without a word.
+- **One setting to remove:** `allowedClasses` and `flagClassInstances` of `no-module-state`, if your config has them.
+
 ### Breaking
 - **`no-module-state` no longer takes `allowedClasses` and `flagClassInstances`.** Remove them from your config: Oxlint refuses an option that a rule doesn't know.
 
