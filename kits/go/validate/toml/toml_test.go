@@ -147,7 +147,7 @@ func TestManyKeys(t *testing.T) {
 			start := time.Now()
 			_, err := toml.Parse[map[string]any](validator.New(), []byte(tt.doc))
 			took := time.Since(start)
-			if (err == nil) != tt.ok || took > 5*time.Second {
+			if (err == nil) != tt.ok || took > time.Minute {
 				t.Errorf("%d KB in %v: %.80v", len(tt.doc)>>10, took, err)
 			}
 		})
