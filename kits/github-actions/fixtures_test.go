@@ -260,7 +260,8 @@ func script(t *testing.T, dir, stdin string, args ...string) []finding {
 
 	cmd := exec.CommandContext(t.Context(), "node", append([]string{path}, args...)...)
 	cmd.Dir = dir
-	cmd.Stdin = strings.NewReader(stdin)
+	// More than a pipe holds, so the script must wait for the rest of it.
+	cmd.Stdin = strings.NewReader(strings.Repeat(" ", 1<<20) + stdin)
 	cmd.Stderr = &errOut
 
 	err = cmd.Run()

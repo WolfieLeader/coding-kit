@@ -16,7 +16,7 @@ Targets Go 1.27 (`go1.27.5`) and `golangci-lint` v2.16.0, and nothing older.
 | [validate/](validate/README.md) | `validate`: Go module whose `Decode[T]` reads a JSON body with `encoding/json/v2`, requires every non-optional field and runs your own go-playground/validator, answering with JSON Pointer problems that never echo the input. XML, YAML, TOML and TOON get the same checks through the same `json` tags. |
 | `templates/Makefile` | Copy-and-adapt parallel verification Makefile (`make verify`, `make full`, `make fix`). |
 | `templates/routes/` | Copy-and-adapt HTTP route test that fails when served routes differ from a reviewed list. |
-| `templates/architecture/` | Copy-and-adapt plain `go test` architectural check for package folders, `doc.go`, and vertical slice import boundaries. |
+| `templates/architecture/` | Copy-and-adapt test that holds package folders, `doc.go`, and which modules may import each other. |
 | [`templates/proto/buf.yaml`](templates/proto/buf.yaml) | Copy-and-adapt `buf` v2 config (`STANDARD` lint with `PROTOVALIDATE`, `FILE` breaking); with it at the root, `verify.ts` runs `buf format`, `buf lint` and `buf breaking` against the merge base, so a removed or renumbered field fails. Copy to `buf.yaml`. |
 
 ## What the profiles enforce
@@ -65,7 +65,7 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
 
 4. **Copy structural templates** where they fit:
    - `templates/routes/` — copy `routes.go` and `routes_test.go` into your HTTP server package to fail tests whenever a route is added or removed without updating the reviewed list.
-   - `templates/architecture/architecture_test.go.tmpl` — copy to your module root as `architecture_test.go`, set `repoLayout` (`folders`, `slicePatterns`, `edges`), and let plain `go test ./...` enforce package layout, `doc.go`, and vertical slice import boundaries.
+   - `templates/architecture/architecture_test.go.tmpl` — copy next to `go.mod` as `architecture_test.go` and set `policy`: the `folders` that may hold a package, the `modules` that import each other only through an edge, the `roots` that may import them all, and the `edges`, each with its reason. Shared code imports no module. The TypeScript kit's [`checkArchitecture()`](../typescript/coding-kit/README.md#module-boundaries) holds the same policy.
 
 5. **Install the pinned CLI tools** (`golangci-lint`, `betterleaks`, `govulncheck`, `actionlint`, `zizmor`, `hadolint`) using [kits/repo/tools/README.md](../repo/tools/README.md).
 

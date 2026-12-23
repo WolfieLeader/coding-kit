@@ -47,3 +47,61 @@ func good(r *http.Request, u SafeUser, err error) {
 	slog.Info("user", slog.Any("user", u), slog.Any("err", err))
 	slog.Info("hdr", "ua", r.Header.Get("User-Agent"))
 }
+
+type redacted string
+
+func (redacted) LogValue() slog.Value { return slog.StringValue("[redacted]") }
+
+func hashOf(s string) string { return s[:0] }
+
+func badSecret(token string, raw []byte) {
+	slog.Info("login", "password", token)              // want "logging a field named for a secret"
+	slog.Info("login", "accessToken", token)           // want "logging a field named for a secret"
+	slog.Info("login", slog.String("api_key", token))  // want "logging a field named for a secret"
+	slog.Default().With("Authorization", string(raw))  // want "logging a field named for a secret"
+	slog.Info("login", slog.Any("client_secret", raw)) // want "logging a field named for a secret"
+}
+
+func goodSecret(token string, used int, present bool) {
+	slog.Info("login", "password", "[redacted]", "token", redacted(token), "secret", hashOf(token))
+	slog.Info("login", "token", present, "tokens", used, "token_type", token, "next_page_token", token)
+}
+
+type counts struct {
+	Added, Removed int
+	Dry            bool
+	Took           time.Duration
+}
+
+func goodCounts(c counts) { slog.Info("done", "counts", c) }
+
+func unmask(s string) string { return s }
+
+type hashMap map[string]string
+
+func (m hashMap) get(id string) string { return m[id] }
+
+type secret struct{ Name, Value string }
+
+// Each of these gives the secret back, or never hid it.
+func badHidden(token string, m hashMap, s secret) {
+	slog.Info("login", "auth_token", token)     // want "logging a field named for a secret"
+	slog.Info("login", "x-api-key", token)      // want "logging a field named for a secret"
+	slog.Info("login", "token", unmask(token))  // want "logging a field named for a secret"
+	slog.Info("login", "token", m.get("a"))     // want "logging a field named for a secret"
+	slog.Info("login", "clientSecret", s.Value) // want "logging a field named for a secret"
+}
+
+func goodHidden(hashedToken string, s secret, err error) {
+	slog.Info("login", "token", hashedToken, "secret", s.Name, "password", err)
+	slog.Info("login", "time_to_first_token", hashedToken, "has_password", hashedToken)
+}
+
+type card struct {
+	CVV   int
+	Month int
+}
+
+func badNumber(c card) {
+	slog.Info("paid", "card", c) // want "logging struct a.card directly"
+}

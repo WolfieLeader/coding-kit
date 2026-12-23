@@ -28,7 +28,7 @@ Read-only specialist reviewer prompts designed to run in a **fresh context windo
 Invoke the reviewer in a fresh subagent or separate session with read-only tools (`Read`, `Grep`, `Glob`) and pass:
 
 1. The reviewer prompt from `agents/<name>.md`.
-2. The target diff (`git diff origin/main...HEAD`) or plan document, plus the repository's `AGENTS.md` and relevant invariant docs.
+2. The target diff (`git diff origin/main...HEAD`) or plan document, plus the repository's `AGENTS.md`, its `REVIEW.md` from the default branch, and relevant invariant docs.
 3. Explicitly ask the reviewer to return:
    - Verdict (`APPROVE`, `CHANGES_REQUESTED`, or `NEEDS_DECISION`).
    - Concrete findings with `file:line` evidence, a concrete failure scenario, and a one-line fix.

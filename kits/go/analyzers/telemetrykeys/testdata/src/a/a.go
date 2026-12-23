@@ -38,8 +38,8 @@ func badMetrics(userID string) metric.MeasurementOption {
 
 	return metric.WithAttributes(
 		attribute.String("http.route", "/orders/{id}"),
-		attribute.String("client.ip", userID),  // want `metric label "client.ip" takes a new value`
-		attribute.String("user.email", userID), // want `metric label "user.email" takes a new value`
+		attribute.String("client.ip", userID),  // want `metric label "client.ip" names personal data or a secret`
+		attribute.String("user.email", userID), // want `metric label "user.email" names personal data or a secret`
 	)
 }
 
@@ -64,4 +64,40 @@ func goodQualified(span trace.Span, n int) metric.MeasurementOption {
 	_ = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "emails_total"}, []string{"email_type"})
 
 	return metric.WithAttributes(attribute.String("email.type", "receipt"))
+}
+
+func badMoreSpan(span trace.Span, value string) {
+	span.SetAttributes(
+		attribute.String("access_token", value),   // want `span attribute "access_token" names personal data`
+		attribute.String("url.full", value),       // want `span attribute "url.full" names personal data`
+		attribute.String("client.address", value), // want `span attribute "client.address" names personal data`
+		attribute.String("ip", value),             // want `span attribute "ip" names personal data`
+		attribute.String("token_type", value),
+		attribute.String("token.usage", value),
+		attribute.String("server.ip", value),
+		attribute.String("secret.name", value),
+	)
+}
+
+func badMoreMetric(value string) metric.MeasurementOption {
+	return metric.WithAttributes(
+		attribute.String("enduser.id", value), // want `metric label "enduser.id" takes a new value`
+		attribute.String("userid", value),     // want `metric label "userid" takes a new value`
+		attribute.String("grid", value),
+	)
+}
+
+func badWholeWords(span trace.Span, value string) metric.MeasurementOption {
+	span.SetAttributes(
+		attribute.String("customer.apiKey", value), // want `span attribute "customer.apiKey" names personal data`
+		attribute.String("url.query", value),       // want `span attribute "url.query" names personal data`
+		attribute.String("phone_number", value),    // want `span attribute "phone_number" names personal data`
+		attribute.String("email.domain", value),
+		attribute.String("hashed_email", value),
+		attribute.String("next_page_token", value),
+		attribute.String("server.ip_address", value),
+		attribute.Int("gen_ai.response.token", 12), // a count
+	)
+
+	return metric.WithAttributes(attribute.String("user_id_hash", value)) // want `metric label "user_id_hash" takes a new value`
 }

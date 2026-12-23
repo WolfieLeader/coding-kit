@@ -2,13 +2,16 @@
 
 What every repository gets, whatever its stack: the agent instructions and permissions, the diff-aware verifier and its guards, the git hooks that run it, and the pinned CLI installers.
 
+What the scanners report on real code is in [atlases/security-tools/](../../atlases/security-tools/README.md), and how teams set up their agents in [atlases/agent-sdlc/](../../atlases/agent-sdlc/README.md).
+
 Templates marked **CI-tested** below execute directly in this repository's `pnpm verify --full`. This repository runs the hooks it ships: `.githooks` links to [`githooks/`](githooks/).
 
 ## Contents
 
 | Template | Verification | Purpose | Copy To |
 | --- | --- | --- | --- |
-| [`AGENTS.md`](AGENTS.md) | Lint/docs | Lean repository map, craft bar, and inverted pyramid of constraints | `AGENTS.md` |
+| [`AGENTS.md`](AGENTS.md) | Lint/docs | What the code can't show an agent: commands, one way per job and why, how to work, what to ask first | `AGENTS.md` |
+| [`REVIEW.md`](REVIEW.md) | Lint/docs | What a reviewer looks at, what the checks already cover, and the risks you accepted | `REVIEW.md` |
 | [`CLAUDE.md`](CLAUDE.md) | Lint/docs | Single-line `@AGENTS.md` pointer keeping one canonical instruction file | `CLAUDE.md` |
 | [`claude/settings.json`](claude/settings.json) | CI-tested (`settings.test.ts`) | Claude Code settings: deny reads of secret files, `--no-verify` and `gh pr merge --admin`; ask before `reset --hard`, force pushes, merges and `terraform`/`kubectl`/`helm` changes; empty commit and PR attribution | `.claude/settings.json` |
 | [`verify/verify.ts`](verify/verify.ts) | CI-tested (`verify.test.ts`) | Zero-dependency Node 26 diff-aware verifier (`--full`, `--fast`, `--part`, `--quiet`, `NODE_COMPILE_CACHE`, `TURBO_SCM_BASE`, locked-disable scan, `buf format`, `buf lint` and `buf breaking` when `buf.yaml` exists) | `scripts/verify.ts` |
@@ -19,7 +22,7 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
 | [`verify/check-deps.ts`](verify/check-deps.ts) | CI-tested (`check-deps.test.ts`) | Exotic/wildcard direct-dep ban and singleton lockfile duplicate check (`cargo-deny` equivalent) | `scripts/check-deps.ts` |
 | [`verify/profile-typecheck.ts`](verify/profile-typecheck.ts) | CI-tested (`profile-typecheck.test.ts`) | `tsrs`/`tsc --extendedDiagnostics` time, memory, and instantiation budget gate | `scripts/profile-typecheck.ts` |
 | [`verify/check-peer-ranges.ts`](verify/check-peer-ranges.ts) | CI-tested (`check-peer-ranges.test.ts`) | Ensures `peerDependencies` ranges stay satisfied by tested `devDependencies` | `scripts/check-peer-ranges.ts` |
-| [`verify/check-diff-integrity.ts`](verify/check-diff-integrity.ts) | CI-tested (`check-diff-integrity.test.ts`) | Anti-reward-hacking diff guard catching deleted tests, added `.skip`/`.only`, and weakened configs | `scripts/check-diff-integrity.ts` |
+| [`verify/check-diff-integrity.ts`](verify/check-diff-integrity.ts) | CI-tested (`check-diff-integrity.test.ts`) | Stops a strict compiler option turned off with no reason and an Oxlint baseline that grows, and lists for the reviewer what else a branch takes away: tests, assertions, new skips, and changes to the files that decide what passes. `verify.ts` runs it, and CI adds the list to the job summary | `scripts/check-diff-integrity.ts` |
 | [`betterleaks.toml`](betterleaks.toml) | CI-tested (this repository's `.betterleaks.toml` links to it) | Secret scan policy: provider tokens and private keys fail anywhere; generic passwords, keys and credential URLs fail outside tests, fixtures, docs, `.example` and compose files | `.betterleaks.toml` |
 | [`githooks/commit-msg`](githooks/commit-msg) | `shellcheck` + `shfmt` | POSIX `sh` hook enforcing feature branches, Conventional Commits, and no AI trailers | `.githooks/commit-msg` |
 | [`githooks/pre-push`](githooks/pre-push) | `shellcheck` + `shfmt` | POSIX `sh` hook blocking direct `main` pushes, messages `commit-msg` refuses (`git commit -n` skips it), local-path/private-term leaks, and failing checks | `.githooks/pre-push` |
@@ -46,4 +49,18 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
    }
    ```
 
-3. Update `AGENTS.md` with your repository's map and commands.
+3. Fill in `AGENTS.md` and `REVIEW.md` for your repository, and delete the lines that don't apply.
+
+4. Make a person approve changes to the files that decide what passes. In `.github/CODEOWNERS`, give an owner to `/scripts/`, `/.github/`, `/.githooks/`, `/.claude/`, `tsconfig*.json`, `oxlint*` and `.golangci.yml`, and require code owner review in the branch rules.
+
+## What a green `verify` proves
+
+| A green run says | It doesn't say |
+| --- | --- |
+| The code compiles, and no rule that is on has a report | That each rule catches every case: they read code, and don't run it |
+| The tests pass | That the tests check the right thing. Look at the deleted and changed ones under `look:` |
+| No strict compiler option was turned off without a reason, and the list of suppressed violations didn't grow | That nobody changed a check. It lists that change, and a code owner approves it |
+| No secret in a known format is in the files | That no secret ever was: revoke one that was pushed |
+| The changed files hold. `--full` checks them all | That the change does what was asked. A reviewer decides that, with `verify-cli.ts` as proof |
+
+On your computer, a check whose tool isn't installed prints `skip`. In CI and with `--full` it fails.

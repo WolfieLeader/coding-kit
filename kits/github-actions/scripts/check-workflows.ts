@@ -37,6 +37,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import process from "node:process";
+import { json } from "node:stream/consumers";
 
 type Occurrence = {
   readonly file: string;
@@ -364,10 +365,10 @@ function personaRank(persona: unknown): number {
   return PERSONAS.indexOf(typeof persona === "string" ? persona.toLowerCase() : "");
 }
 
-function filterZizmor(): void {
+async function filterZizmor(): Promise<void> {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(0, "utf8"));
+    parsed = await json(process.stdin);
   } catch {
     parsed = undefined;
   }
@@ -414,10 +415,9 @@ function report(findings: Finding[]): void {
   process.exit(1);
 }
 
-function main(): void {
+async function main(): Promise<void> {
   if (process.argv[2] === "--zizmor") {
-    filterZizmor();
-    return;
+    return filterZizmor();
   }
   const targetDir = process.argv[2] ?? ".github";
   if (!existsSync(targetDir)) {
@@ -451,4 +451,4 @@ function main(): void {
   console.log(`ok: ${String(files.length)} workflow and action files checked`);
 }
 
-main();
+await main();

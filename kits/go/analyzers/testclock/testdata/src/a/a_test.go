@@ -11,8 +11,43 @@ func TestBad(t *testing.T) {
 
 	_ = time.Tick(10 * time.Millisecond) // want "time.Tick leaks"
 
-	tk := time.NewTicker(10 * time.Millisecond) // want "time.NewTicker uses wall-clock time"
-	tk.Stop()
+	for range 3 {
+		<-time.After(10 * time.Millisecond) // want "bare <-time.After is a wall-clock sleep"
+	}
+
+	// The break ends the select, and not the loop.
+	for range 3 {
+		select {
+		default:
+			break
+		}
+
+		<-time.After(10 * time.Millisecond) // want "bare <-time.After is a wall-clock sleep"
+	}
+
+	for i := 0; i < 3; i++ {
+		<-time.After(10 * time.Millisecond) // want "bare <-time.After is a wall-clock sleep"
+	}
+}
+
+// The wait is for the thing, and the pause only sets how often it looks.
+func TestPolls(t *testing.T) {
+	ready := func() bool { return true }
+
+	for !ready() {
+		<-time.After(10 * time.Millisecond)
+	}
+
+	for range 50 {
+		if ready() {
+			break
+		}
+
+		<-time.After(10 * time.Millisecond)
+	}
+
+	tk := time.NewTicker(10 * time.Millisecond)
+	defer tk.Stop()
 }
 
 func TestGood(t *testing.T) {
@@ -39,4 +74,77 @@ func TestGood(t *testing.T) {
 		tk := time.NewTicker(time.Minute)
 		defer tk.Stop()
 	})
+}
+
+// The clock and the loop's own count move without the thing under test.
+func TestFixedWaits(t *testing.T) {
+	<-time.NewTimer(10 * time.Millisecond).C  // want "bare <-time.NewTimer\\(...\\).C is a wall-clock sleep"
+	<-time.NewTicker(10 * time.Millisecond).C // want "bare <-time.NewTicker\\(...\\).C is a wall-clock sleep"
+
+	end := time.Now().Add(time.Second)
+	for time.Now().Before(end) {
+		<-time.After(10 * time.Millisecond) // want "bare <-time.After is a wall-clock sleep"
+	}
+
+	left := 5
+	for left > 0 {
+		left--
+		<-time.After(10 * time.Millisecond) // want "bare <-time.After is a wall-clock sleep"
+	}
+
+	for _, row := range []struct{ last bool }{{false}, {true}} {
+		if row.last {
+			break
+		}
+
+		<-time.After(10 * time.Millisecond) // want "bare <-time.After is a wall-clock sleep"
+	}
+}
+
+func work() error { return nil }
+
+func TestStopsOnFailure(t *testing.T) {
+	for range 3 {
+		if err := work(); err != nil {
+			return
+		}
+
+		<-time.After(10 * time.Millisecond) // want "bare <-time.After is a wall-clock sleep"
+	}
+}
+
+func TestPollsAnotherGoroutine(t *testing.T) {
+	var state struct{ ready bool }
+
+	count := 0
+	done := make(chan struct{})
+
+	go func() { count++ }()
+
+	for count < 3 {
+		<-time.After(10 * time.Millisecond)
+	}
+
+	for !state.ready {
+		<-time.After(10 * time.Millisecond)
+	}
+
+outer:
+	for {
+		select {
+		case <-done:
+			break outer
+		default:
+		}
+
+		<-time.After(10 * time.Millisecond)
+	}
+
+	for {
+		if err := work(); err == nil {
+			break
+		}
+
+		<-time.After(10 * time.Millisecond)
+	}
 }

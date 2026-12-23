@@ -39,6 +39,7 @@
     "../formal/**/*.ts",
     "../../../../.github/scripts/*.ts",
     "../../../../corpus/*.ts",
+    "../../../../invariants/*.ts",
     "../../../*/scripts/*.ts"
   ]
 }

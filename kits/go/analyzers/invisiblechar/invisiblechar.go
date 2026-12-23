@@ -14,6 +14,8 @@ package invisiblechar
 import (
 	"fmt"
 	"go/ast"
+	"regexp"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/tools/go/analysis"
@@ -49,6 +51,22 @@ var names = map[rune]string{
 	0xFFF9: "INTERLINEAR ANNOTATION ANCHOR",
 	0xFFFA: "INTERLINEAR ANNOTATION SEPARATOR",
 	0xFFFB: "INTERLINEAR ANNOTATION TERMINATOR",
+}
+
+// regionFlag is the flag of England, Scotland or Wales: a black flag, gbeng,
+// gbsct or gbwls in tag letters, and the tag that ends them.
+var regionFlag = regexp.MustCompile(`^\x{1F3F4}\x{E0067}\x{E0062}` +
+	`(?:\x{E0065}\x{E006E}\x{E0067}|\x{E0073}\x{E0063}\x{E0074}|\x{E0077}\x{E006C}\x{E0073})\x{E007F}`)
+
+// lineBreak says whether the zero-width space at src[offset:] stands between
+// two letters of a script where it says where a line may break. Chinese and
+// Japanese break between any two letters without it.
+func lineBreak(src []byte, offset, size int) bool {
+	before, _ := utf8.DecodeLastRune(src[:offset])
+	after, _ := utf8.DecodeRune(src[offset+size:])
+	scripts := []*unicode.RangeTable{unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar}
+
+	return unicode.In(before, scripts...) && unicode.In(after, scripts...)
 }
 
 func name(r rune) (string, bool) {
@@ -105,6 +123,11 @@ func check(pass *analysis.Pass, file *ast.File) error {
 		}
 		r, size := utf8.DecodeRune(src[offset:])
 		switch {
+		case r == 0x1F3F4 && regionFlag.Match(src[offset:]):
+			stacked = 0
+			size = len(regionFlag.Find(src[offset:]))
+		case r == 0x200B && lineBreak(src, offset, size):
+			stacked = 0
 		case isVariationSelector(r):
 			stacked++
 			if stacked == 2 {

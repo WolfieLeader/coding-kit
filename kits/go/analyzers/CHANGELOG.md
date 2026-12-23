@@ -4,6 +4,15 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 
 ## 0.3.1
 
+### Changed
+- **Six analyzers now hold the same line as the TypeScript kit**, on [cases written once for both](https://github.com/WolfieLeader/coding-kit/tree/main/invariants):
+  - **`testclock`:** a pause between two looks at a condition passes. A loop that looks only at the clock, its own counter or a table's row is still a fixed wait, and `<-time.NewTimer(d).C` is flagged. `time.NewTicker` in a variable is not: on public code it polled a real database or process.
+  - **`slogsafe`:** flags a field whose name ends in a secret (`auth_token`, `userPassword`, `x-api-key`), unless a redacting or hashing call, a constant or a `LogValue` method hides the value. A struct of only numbers and flags passes.
+  - **`telemetrykeys`:** a key must end in the word, so `email.domain`, `hashed_email` and `next_page_token` pass, and `token_value`, `authorization`, `jwt` and `url.query` are flagged. `user.id` passes on a span, and not on a metric.
+  - **`txscope`:** flags an outer handle that the callback passes to a function which doesn't get the transaction too. A place inside two transactions is reported once.
+  - **`httpclienttimeout`:** a local client whose requests carry a context with a deadline passes, and so does an explicit `Timeout: 0`.
+  - **`invisiblechar`:** the flags of England, Scotland and Wales pass, and so does a zero-width space between Thai, Lao, Khmer or Burmese letters, where it marks a line break.
+
 ### Fixed
 - **`pgxrowsaffected`:** flags an `UPDATE` only when its `WHERE` picks one row: by its `id` or `uuid` (or `payment_id` of `payments`), by a version check (`account_id = $1 AND version = $2`), or by an unused token (`token = $1 AND used_at IS NULL`). An `UPDATE` by `id` alone passes when the function already read the row with that same `id`.
 - **`secretequal`:** settings and counts about a secret (`tokenUsage`, `tokenEndpoint`, `apiKeyEnv`), token hashes (`tokenHash`), and one field of two values both named as stored (`row.Token`, `current.Token`) pass. An HMAC's sum is reported whatever its name.

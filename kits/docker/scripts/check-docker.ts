@@ -51,6 +51,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
 import process from "node:process";
+import { json } from "node:stream/consumers";
 
 type Finding = {
   readonly file: string;
@@ -628,10 +629,10 @@ function fixedVersions(vulnerability: unknown, name: string, ecosystem: string):
   return [...new Set(fixed)];
 }
 
-function checkVulnerabilities(image: string): never {
+async function checkVulnerabilities(image: string): Promise<never> {
   let scan: unknown;
   try {
-    scan = JSON.parse(readFileSync(0, "utf8"));
+    scan = await json(process.stdin);
   } catch (error) {
     return usage(`read osv-scanner's JSON on standard input: ${String(error)}`);
   }
@@ -665,14 +666,14 @@ function usage(message: string): never {
   return process.exit(2);
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const args = process.argv.slice(2);
   if (args[0] === "--vulnerabilities") {
     const image = args[1];
     if (args.length !== 2 || image === undefined) {
       usage("--vulnerabilities takes one image");
     }
-    checkVulnerabilities(image);
+    return checkVulnerabilities(image);
   }
 
   const targets: string[] = [];
@@ -731,4 +732,4 @@ function main(): void {
   console.log(`ok: ${String(new Set([...files, ...dockerfiles.keys()]).size)} files checked`);
 }
 
-main();
+await main();

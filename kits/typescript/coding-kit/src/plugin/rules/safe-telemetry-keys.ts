@@ -5,56 +5,37 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
+  splitWords,
   type RuleContext,
   type RuleModule,
   unwrapExpression,
 } from "../ast.ts";
+import { namesPersonalData } from "../sensitive-names.ts";
 
-/**
- * Raw PII / secret keys that must never appear on either metrics OR trace spans.
- */
-const PII_OR_SECRET_KEYS = new Set([
-  "email",
-  "user.email",
-  "ip",
-  "ip_address",
-  "ipaddress",
-  "client_ip",
-  "clientip",
-  "client.address",
-  "full_url",
-  "fullurl",
-  "raw_url",
-  "rawurl",
-  "url.full",
-  "token",
+/** Things there is one of for each user, request or event. Their IDs belong on a span, and on no metric. */
+const ENTITIES = new Set([
+  "user",
+  "enduser",
+  "request",
+  "req",
+  "session",
+  "trace",
+  "span",
+  "order",
+  "customer",
+  "account",
+  "device",
+  "message",
+  "msg",
+  "event",
+  "transaction",
+  "payment",
+  "correlation",
+  "conversation",
+  "visitor",
 ]);
-
-/**
- * High-cardinality ID keys that explode metric time-series cardinality (allowed on sampled trace spans
- * per OpenTelemetry guidance, but disallowed on metric labels).
- */
-const METRIC_HIGH_CARDINALITY_KEYS = new Set([
-  "user_id",
-  "userid",
-  "account_id",
-  "accountid",
-  "customer_id",
-  "customerid",
-  "session_id",
-  "sessionid",
-  "request_id",
-  "requestid",
-  "trace_id",
-  "traceid",
-  "order_id",
-  "orderid",
-  "uuid",
-  "user.id",
-  "enduser.id",
-  "session.id",
-  "http.request.id",
-]);
+/** A last word that leaves one value for each ID: `user_id_hash`. Any other says something about it: `user_id_type`. */
+const SAME_ID = new Set(["value", "raw", "hash"]);
 
 /** Span methods where raw PII is forbidden, while correlation IDs (`user_id`, `request_id`) are permitted. */
 const SPAN_SINGLE_KEY_OR_OBJECT_METHODS = new Set(["setAttribute", "annotateCurrentSpan", "annotateSpans"]);
@@ -66,11 +47,17 @@ const METRIC_RECEIVER_PATTERN =
   /(?:^|[_$])(?:metric|counter|gauge|histogram|summary|meter)$|(?:Counter|Gauge|Histogram|Summary|Metric)$/;
 const METRIC_LABEL_METHODS = new Set(["labels", "inc", "dec", "observe", "add", "record"]);
 
+/** Whether a metric label with this name takes a new value for each user, request or event. */
+function isUnbounded(key: string): boolean {
+  const words = splitWords(key);
+  while (SAME_ID.has(words.at(-1) ?? "")) words.pop();
+  const word = words.at(-1) ?? "";
+  if (word === "uuid" || ((word === "id" || word === "ids") && ENTITIES.has(words.at(-2) ?? ""))) return true;
+  return word.endsWith("id") && ENTITIES.has(word.slice(0, -2));
+}
+
 function isDisallowedTelemetryKey(key: string, metricContext: boolean): boolean {
-  const normalized = key.toLowerCase();
-  if (PII_OR_SECRET_KEYS.has(normalized)) return true;
-  if (metricContext && METRIC_HIGH_CARDINALITY_KEYS.has(normalized)) return true;
-  return false;
+  return namesPersonalData(key) || (metricContext && isUnbounded(key));
 }
 
 function reportObjectKeys(context: RuleContext, objNode: AstNode | undefined, metricContext: boolean): void {

@@ -1,17 +1,23 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { withSuiteLock } from "./suite-lock.ts";
 
-type Step = {
+export type Step = {
   readonly name: string;
   readonly program: string;
   readonly args: readonly string[];
   readonly cwd?: string;
   readonly heavy?: boolean;
+  /** Prints what a passing step says, also with --quiet. */
+  readonly speaks?: boolean;
+  /** Without its program the step is skipped, and says so. Otherwise it fails. */
+  readonly optional?: boolean;
+  /** The name of an earlier step that must end first. */
+  readonly after?: string;
 };
 
 export type VerifyOptions = {
@@ -44,6 +50,9 @@ export function parseArgs(argv: readonly string[], env: NodeJS.ProcessEnv = proc
     } else if (arg === "--part" && argv[i + 1] !== undefined) {
       part = argv[i + 1];
       i += 1;
+    } else if (arg !== "--") {
+      // Ignored, a mistyped --full would run the small check and look like the big one.
+      throw new Error(`verify: unknown option "${arg}"`);
     }
   }
 
@@ -500,43 +509,78 @@ export function selectStepsByPart<T extends { readonly name: string }>(
   return { matched };
 }
 
-function runStep(step: Step, quiet: boolean, stepEnv: NodeJS.ProcessEnv): boolean {
+/** `show`: print the text also with --quiet. */
+type StepResult = { readonly ok: boolean; readonly show: boolean; readonly text: string };
+
+async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> {
   if (!commandExists(step.program)) {
-    console.error(`FAIL  ${step.name}\n  missing required tool: ${step.program}`);
-    return false;
+    return step.optional === true
+      ? { ok: true, show: true, text: `skip  ${step.name}: nothing checked this, since ${step.program} isn't installed` }
+      : { ok: false, show: true, text: `FAIL  ${step.name}\n  missing required tool: ${step.program}` };
   }
 
   const started = Date.now();
-  const res = spawnSync(step.program, step.args, {
-    cwd: step.cwd ?? process.cwd(),
-    env: stepEnv,
-    encoding: "utf8",
-    stdio: "pipe",
-  });
-  const elapsedMs = Date.now() - started;
+  const { status, stdout, stderr } = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
+    (resolve) => {
+      const child = spawn(step.program, step.args, { cwd: step.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+      const out: Buffer[] = [];
+      const err: Buffer[] = [];
+      child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+      child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+      child.on("error", (error) => err.push(Buffer.from(String(error))));
+      child.on("close", (code) => {
+        resolve({ status: code, stdout: Buffer.concat(out).toString(), stderr: Buffer.concat(err).toString() });
+      });
+    },
+  );
+  const title = `${step.name} (${String(Date.now() - started)}ms)`;
+  const indent = (text: string): string => text.replaceAll(/^/gm, "  ");
 
-  if (res.status !== 0) {
-    console.error(`FAIL  ${step.name} (${String(elapsedMs)}ms)`);
-    const out = [res.stdout, res.stderr]
-      .filter((chunk) => chunk.trim().length > 0)
-      .join("\n");
-    if (out.length > 0) {
-      const lines = out.trimEnd().split("\n");
-      const shown = lines.length > MAX_FAILURE_LINES ? lines.slice(-MAX_FAILURE_LINES) : lines;
-      if (lines.length > MAX_FAILURE_LINES) {
-        console.error(`  ... (${String(lines.length - MAX_FAILURE_LINES)} earlier lines omitted)`);
-      }
-      for (const line of shown) {
-        console.error(`  ${line}`);
-      }
+  if (status !== 0) {
+    const lines = [stdout, stderr].map((text) => text.trimEnd()).filter(Boolean).join("\n").split("\n");
+    const shown = lines.slice(-MAX_FAILURE_LINES);
+    if (shown.length < lines.length) {
+      shown.unshift(`... (${String(lines.length - shown.length)} earlier lines omitted)`);
     }
-    return false;
+    return { ok: false, show: true, text: `FAIL  ${title}\n${indent(shown.join("\n"))}` };
   }
+  const said = step.speaks === true ? stdout.trimEnd() : "";
+  return { ok: true, show: said !== "", text: `ok    ${title}${said === "" ? "" : `\n${indent(said)}`}` };
+}
 
-  if (!quiet) {
-    console.log(`ok    ${step.name} (${String(elapsedMs)}ms)`);
+/**
+ * Runs the steps side by side, `limit` at a time, and prints each result in the order given. A step
+ * with `after` waits for that step. Returns how many failed.
+ */
+export async function runSteps(
+  steps: readonly Step[],
+  { quiet, env, limit = Math.max(2, Math.floor(availableParallelism() / 3)) }: {
+    readonly quiet: boolean;
+    readonly env: NodeJS.ProcessEnv;
+    readonly limit?: number;
+  },
+): Promise<number> {
+  const results = steps.map(() => Promise.withResolvers<StepResult>());
+  const queue = steps.entries();
+  const work = async (): Promise<void> => {
+    for (const [index, step] of queue) {
+      await results[steps.findIndex(({ name }) => name === step.after)]?.promise;
+      results[index]?.resolve(await runStep(step, env));
+    }
+  };
+  void Promise.all(Array.from({ length: limit }, work));
+
+  let failed = 0;
+  for (const { promise } of results) {
+    const { ok, show, text } = await promise;
+    if (!ok) {
+      failed += 1;
+      console.error(text);
+    } else if (show || !quiet) {
+      console.log(text);
+    }
   }
-  return true;
+  return failed;
 }
 
 /**
@@ -569,25 +613,26 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     files.filter((file) => re.test(file) && existsSync(file));
 
   const steps: Step[] = [];
+  // A laptop may lack one of these tools. CI and a full run may not: they decide what merges.
+  const optional = !options.full && process.env["CI"] === undefined;
 
   // Secrets in the branch's commits (HEAD's whole history with --full). Allow comments are off, so a
   // finding is waved only through .betterleaks.toml or a hashed .betterleaksignore entry.
-  if (commandExists("betterleaks")) {
-    steps.push({
-      name: "betterleaks",
-      program: "betterleaks",
-      args: [
-        "git",
-        "--no-banner",
-        "--no-color",
-        "--redact",
-        "--no-allow-signatures",
-        ...(existsSync(".betterleaks.toml") ? ["--config", ".betterleaks.toml"] : []),
-        ...(existsSync(".betterleaksignore") ? ["--ignore-file", ".betterleaksignore"] : []),
-        `--revision=${runFull ? "HEAD" : `${options.baseRef}..HEAD`}`,
-      ],
-    });
-  }
+  steps.push({
+    name: "betterleaks",
+    program: "betterleaks",
+    optional,
+    args: [
+      "git",
+      "--no-banner",
+      "--no-color",
+      "--redact",
+      "--no-allow-signatures",
+      ...(existsSync(".betterleaks.toml") ? ["--config", ".betterleaks.toml"] : []),
+      ...(existsSync(".betterleaksignore") ? ["--ignore-file", ".betterleaksignore"] : []),
+      `--revision=${runFull ? "HEAD" : `${options.baseRef}..HEAD`}`,
+    ],
+  });
 
   if (existsSync("scripts/check-unicode.ts")) {
     steps.push({
@@ -597,12 +642,22 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     });
   }
 
+  if (existsSync("scripts/check-diff-integrity.ts")) {
+    steps.push({
+      name: "diff integrity",
+      program: "node",
+      args: ["scripts/check-diff-integrity.ts", options.baseRef],
+      speaks: true,
+    });
+  }
+
   if (matches(/\.(?:md|mdx|txt)$/)) {
     const mdFiles = runFull ? gitLines(["ls-files", "*.md"]).lines : matchingFiles(/\.md$/);
-    if (mdFiles.length > 0 && commandExists("lychee")) {
+    if (mdFiles.length > 0) {
       steps.push({
         name: "lychee",
         program: "lychee",
+        optional,
         args: ["--offline", "--no-progress", "--include-fragments", ...mdFiles],
       });
     }
@@ -610,10 +665,11 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     const proseFiles = runFull
       ? gitLines(["ls-files", "*.md", "*.txt"]).lines
       : matchingFiles(/\.(?:md|mdx|txt)$/);
-    if (proseFiles.length > 0 && commandExists("typos")) {
+    if (proseFiles.length > 0) {
       steps.push({
         name: "typos",
         program: "typos",
+        optional,
         args: ["--format", "brief", "--force-exclude", ...proseFiles],
       });
     }
@@ -672,13 +728,14 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
   // keeps named files under the same ignores (test folders, .semgrepignore) as a full run.
   const opengrepRules = "node_modules/coding-kit/opengrep";
   const scriptFile = /\.[cm]?[jt]sx?$/;
-  if (existsSync(opengrepRules) && commandExists("opengrep") && matches(scriptFile)) {
+  if (existsSync(opengrepRules) && matches(scriptFile)) {
     const changed = matchingFiles(scriptFile);
     const targets = runFull ? ["--enable-interfile", "."] : changed.length > 0 ? ["--force-exclude", ...changed] : [];
     if (targets.length > 0) {
       steps.push({
         name: "opengrep",
         program: "opengrep",
+        optional,
         args: ["scan", "--config", opengrepRules, "--no-rewrite-rule-ids", "--error", "--quiet", ...targets],
       });
     }
@@ -722,11 +779,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
   ].some(
     (name) => existsSync(name),
   );
-  if (
-    hasKnipConfig &&
-    (existsSync("node_modules/.bin/knip") || commandExists("knip")) &&
-    matches(/\.(?:ts|tsx|js|jsx|mjs|cjs|json)$/)
-  ) {
+  if (hasKnipConfig && matches(/\.(?:ts|tsx|js|jsx|mjs|cjs|json)$/)) {
     steps.push(
       {
         name: "knip",
@@ -741,7 +794,12 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     );
   }
 
-  return steps;
+  // pnpm steps share node_modules and build output, so each waits for the one before it.
+  const pnpm = steps.filter(({ program }) => program === "pnpm");
+  return steps.map((step) => {
+    const before = pnpm[pnpm.indexOf(step) - 1];
+    return before === undefined ? step : { ...step, after: before.name };
+  });
 }
 
 async function main(): Promise<void> {
@@ -781,22 +839,12 @@ async function main(): Promise<void> {
   const lightSteps = steps.filter((step) => step.heavy !== true);
   const heavySteps = steps.filter((step) => step.heavy === true);
 
-  let failed = 0;
-
-  for (const step of lightSteps) {
-    if (!runStep(step, options.quiet, stepEnv)) {
-      failed += 1;
-    }
-  }
+  let failed = await runSteps(lightSteps, { quiet: options.quiet, env: stepEnv });
 
   if (heavySteps.length > 0) {
-    await withSuiteLock({ name: "verify-full" }, () => {
-      for (const step of heavySteps) {
-        if (!runStep(step, options.quiet, stepEnv)) {
-          failed += 1;
-        }
-      }
-    });
+    failed += await withSuiteLock({ name: "verify-full" }, async () =>
+      runSteps(heavySteps, { quiet: options.quiet, env: stepEnv, limit: 1 }),
+    );
   }
 
   if (failed > 0) {

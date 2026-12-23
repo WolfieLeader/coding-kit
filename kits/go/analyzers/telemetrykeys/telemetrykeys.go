@@ -16,10 +16,10 @@
 //     not to use (https://prometheus.io/docs/practices/naming/#labels).
 //
 // A key is cut into words at dots, underscores, dashes and case changes, so
-// user.email, userEmail and user_email all hold the word email. A qualifier
-// after the word (email.verified, password.length, email_type) names a
-// property, not the data, and a Bool attribute holds none. Only keys written
-// as constants are read.
+// user.email, userEmail and user_email all end in the word email. A later word
+// (email.verified, password.length, email_hash) makes it a fact about the
+// data, not the data, and a Bool attribute holds none. Only keys written as
+// constants are read.
 package telemetrykeys
 
 import (
@@ -28,12 +28,12 @@ import (
 	"go/types"
 	"slices"
 	"strings"
-	"unicode"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
 	"golang.org/x/tools/go/ast/inspector"
 
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/sensitive"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
@@ -53,26 +53,15 @@ const (
 	promauto   = "github.com/prometheus/client_golang/prometheus/promauto"
 )
 
-// personalWords name personal data or a secret; personalPairs do so as two
-// words in a row.
-var (
-	personalWords = []string{"email", "phone", "password", "passwd", "ssn", "iban", "cookie", "secret", "cvv", "dob", "birthdate"}
-	personalPairs = [][2]string{{"card", "number"}, {"birth", "date"}}
-)
-
-// entityWords before "id" (or "ids", "uuid") name a value with no bound:
-// one per user, request or event.
+// entityWords before "id" (or "ids") name a value with no bound: one per
+// user, request or event.
 var entityWords = []string{
-	"user", "request", "req", "session", "trace", "span", "order", "customer", "account", "device",
+	"user", "enduser", "request", "req", "session", "trace", "span", "order", "customer", "account", "device",
 	"message", "msg", "event", "transaction", "payment", "correlation", "conversation", "visitor",
 }
 
-// unboundedWords hold an unbounded value on their own.
-var unboundedWords = []string{"email", "uuid", "phone"}
-
-// qualifierWords after a matched word make the key a property of the value,
-// not the value: email.verified, password.length, email_type.
-var qualifierWords = []string{"type", "template", "kind", "verified", "valid", "enabled", "status", "length", "len", "count"}
+// sameID are last words that leave one value for each ID: user_id_hash.
+var sameID = []string{"value", "raw", "hash"}
 
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
@@ -100,15 +89,15 @@ func checkCall(pass *analysis.Pass, call *ast.CallExpr) {
 	switch {
 	case typeutil.IsFunc(fn, trace, "WithAttributes") || isSetAttributes(fn):
 		for _, arg := range call.Args {
-			if key, ok := attributeKey(pass.TypesInfo, arg); ok && personal(words(key)) {
+			if key, ok := attributeKey(pass.TypesInfo, arg); ok && sensitive.PersonalData(key) {
 				pass.Reportf(arg.Pos(), "span attribute %q names personal data: traces are kept and searched with "+
 					"fewer access controls than the database; record the user's ID or a hash instead", key)
 			}
 		}
 	case typeutil.IsFunc(fn, metric, "WithAttributes"):
 		for _, arg := range call.Args {
-			if key, ok := attributeKey(pass.TypesInfo, arg); ok && unbounded(words(key)) {
-				reportMetric(pass, arg, key)
+			if key, ok := attributeKey(pass.TypesInfo, arg); ok {
+				checkLabel(pass, arg, key)
 			}
 		}
 	case isPrometheusVec(fn) && len(call.Args) == 2:
@@ -124,15 +113,21 @@ func checkLabels(pass *analysis.Pass, list ast.Expr) {
 	}
 
 	for _, elt := range labels.Elts {
-		if key, ok := constString(pass.TypesInfo, elt); ok && unbounded(words(key)) {
-			reportMetric(pass, elt, key)
+		if key, ok := constString(pass.TypesInfo, elt); ok {
+			checkLabel(pass, elt, key)
 		}
 	}
 }
 
-func reportMetric(pass *analysis.Pass, at ast.Node, key string) {
-	pass.Reportf(at.Pos(), "metric label %q takes a new value per user or request, and every value is a new time series: "+
-		"drop the label and put the ID on the span or the log line", key)
+func checkLabel(pass *analysis.Pass, at ast.Node, key string) {
+	switch {
+	case unbounded(key):
+		pass.Reportf(at.Pos(), "metric label %q takes a new value per user or request, and every value is a new time series: "+
+			"drop the label and put the ID on the span or the log line", key)
+	case sensitive.PersonalData(key):
+		pass.Reportf(at.Pos(), "metric label %q names personal data or a secret, and more people read metrics than the database: "+
+			"drop the label", key)
+	}
 }
 
 // isSetAttributes says whether fn is a SetAttributes method that takes
@@ -161,7 +156,8 @@ func isPrometheusVec(fn *types.Func) bool {
 
 // attributeKey returns the constant key of attribute.String("k", v) (or Int,
 // Int64 ...), or of attribute.Key("k").String(v). A Bool or BoolSlice
-// attribute holds no data, so it has no key to read.
+// attribute holds no data, and a number under a token's name counts tokens, so
+// neither has a key to read.
 func attributeKey(info *types.Info, e ast.Expr) (string, bool) {
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
 	if !ok {
@@ -173,20 +169,17 @@ func attributeKey(info *types.Info, e ast.Expr) (string, bool) {
 		return "", false
 	}
 
-	if fn.Signature().Recv() != nil {
-		sel, isSel := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-		if !isSel {
-			return "", false
-		}
-
-		return constString(info, sel.X)
+	var name ast.Expr
+	if sel, isSel := ast.Unparen(call.Fun).(*ast.SelectorExpr); isSel && fn.Signature().Recv() != nil {
+		name = sel.X
+	} else if len(call.Args) > 0 {
+		name = call.Args[0]
 	}
 
-	if len(call.Args) == 0 {
-		return "", false
-	}
+	key, ok := constString(info, name)
+	isNumber := strings.HasPrefix(fn.Name(), "Int") || strings.HasPrefix(fn.Name(), "Float")
 
-	return constString(info, call.Args[0])
+	return key, ok && !(isNumber && strings.HasSuffix(strings.ToLower(key), "token"))
 }
 
 func constString(info *types.Info, e ast.Expr) (string, bool) {
@@ -198,75 +191,21 @@ func constString(info *types.Info, e ast.Expr) (string, bool) {
 	return constant.StringVal(tv.Value), true
 }
 
-func personal(ws []string) bool {
-	for i, w := range ws {
-		if slices.Contains(personalWords, w) && !qualified(ws[i+1:]) {
-			return true
-		}
-
-		if i+1 < len(ws) && slices.Contains(personalPairs, [2]string{w, ws[i+1]}) && !qualified(ws[i+2:]) {
-			return true
-		}
+// unbounded says whether a metric label with this name takes a new value for
+// each user, request or event.
+func unbounded(key string) bool {
+	ws := typeutil.Words(key)
+	for len(ws) > 1 && slices.Contains(sameID, ws[len(ws)-1]) {
+		ws = ws[:len(ws)-1]
 	}
 
-	return false
-}
-
-func unbounded(ws []string) bool {
-	for i, w := range ws {
-		if qualified(ws[i+1:]) {
-			continue
-		}
-
-		if slices.Contains(unboundedWords, w) {
-			return true
-		}
-
-		if (w == "id" || w == "ids" || w == "uuid") && i > 0 && slices.Contains(entityWords, ws[i-1]) {
-			return true
-		}
-
-		if w == "ip" && i > 0 && (ws[i-1] == "client" || ws[i-1] == "remote" || ws[i-1] == "user") {
-			return true
-		}
+	if len(ws) == 0 {
+		return false
 	}
 
-	return false
-}
+	last := ws[len(ws)-1]
+	entity, isID := strings.CutSuffix(last, "id")
 
-// qualified says whether rest, the words after a match, hold a qualifier.
-func qualified(rest []string) bool {
-	return slices.ContainsFunc(rest, func(w string) bool { return slices.Contains(qualifierWords, w) })
-}
-
-// words cuts a key into lower-case words at '.', '_', '-', ' ' and case
-// changes: user.email, userEmail and user_email are all user, email.
-func words(key string) []string {
-	var (
-		ws    []string
-		start int
-	)
-
-	runes := []rune(key)
-	flush := func(end int) {
-		if end > start {
-			ws = append(ws, strings.ToLower(string(runes[start:end])))
-		}
-	}
-
-	for i, r := range runes {
-		switch {
-		case r == '.' || r == '_' || r == '-' || r == ' ':
-			flush(i)
-			start = i + 1
-		case i > start && unicode.IsUpper(r) &&
-			(!unicode.IsUpper(runes[i-1]) || i+1 < len(runes) && unicode.IsLower(runes[i+1])):
-			flush(i)
-			start = i
-		}
-	}
-
-	flush(len(runes))
-
-	return ws
+	return last == "uuid" || isID && slices.Contains(entityWords, entity) ||
+		(last == "id" || last == "ids") && len(ws) > 1 && slices.Contains(entityWords, ws[len(ws)-2])
 }

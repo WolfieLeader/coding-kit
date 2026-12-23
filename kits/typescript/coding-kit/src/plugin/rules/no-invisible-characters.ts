@@ -14,6 +14,15 @@ import { getIdentifierName, walkAst, type AstNode, type RuleModule } from "../as
 const INVISIBLE_CHAR_PATTERN =
   /\u034F|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]|[\u{E0000}-\u{E007F}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]{2,}/gu;
 
+/** The flags of England, Scotland and Wales: a black flag, `gbeng`, `gbsct` or `gbwls` in tag letters, and an end. */
+const REGION_FLAG =
+  /\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}/gu;
+/** U+200B says where a line may break in these scripts. Chinese and Japanese break between any two letters without it. */
+const LINE_BREAK = (() => {
+  const letter = "[\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmer}\\p{sc=Myanmar}]";
+  return new RegExp(`(?<=${letter})\\u200B(?=${letter})`, "gu");
+})();
+
 function findInvisibleInIdentifier(name: string): string | undefined {
   for (const ch of name) {
     const cp = ch.codePointAt(0);
@@ -124,38 +133,20 @@ export const noInvisibleCharacters: RuleModule = {
       PrivateIdentifier: checkIdentifier,
       JSXIdentifier: checkIdentifier,
       Program(node) {
-        const text = context.sourceCode.text ?? context.sourceCode.getText(node);
+        const source = context.sourceCode.text ?? context.sourceCode.getText(node);
+        // Blanked at the same length, so that an offset stays an offset in the file.
+        const text = source.replace(REGION_FLAG, (flag) => " ".repeat(flag.length)).replace(LINE_BREAK, " ");
         const isolates = findTranslationIsolates(node, text);
-        INVISIBLE_CHAR_PATTERN.lastIndex = 0;
-
-        let line = 1;
-        let lineStart = 0;
-        let cursor = 0;
-
-        let match = INVISIBLE_CHAR_PATTERN.exec(text);
-        while (match !== null) {
-          const ch = match[0];
-          const offset = match.index;
-          while (cursor < offset) {
-            if (text.charCodeAt(cursor) === 10) {
-              line += 1;
-              lineStart = cursor + 1;
-            }
-            cursor += 1;
-          }
-
-          if (!(offset === 0 && ch === "\uFEFF") && !isolates.has(offset)) {
-            const col = offset - lineStart;
-            context.report({
-              loc: {
-                start: { line, column: col },
-                end: { line, column: col + ch.length },
-              },
-              messageId: "invisibleChar",
-              data: { codePoint: formatCodePoint(ch) },
-            });
-          }
-          match = INVISIBLE_CHAR_PATTERN.exec(text);
+        for (const { 0: ch, index } of text.matchAll(INVISIBLE_CHAR_PATTERN)) {
+          if ((index === 0 && ch === "\uFEFF") || isolates.has(index)) continue;
+          context.report({
+            loc: {
+              start: context.sourceCode.getLocFromIndex(index),
+              end: context.sourceCode.getLocFromIndex(index + ch.length),
+            },
+            messageId: "invisibleChar",
+            data: { codePoint: formatCodePoint(ch) },
+          });
         }
       },
     };

@@ -118,6 +118,36 @@ Essays, guides, and architectural frameworks published by AI labs, platform engi
   4. Human review comments ("Ephemeral and unscalable; never leave a recurring correction here").
 - **Five audit dimensions:** (1) viral anti-patterns and suppressions (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `#[allow(...)]`, `# noqa`); (2) runtime self-verification ("hands and eyes" via a small driving CLI and feature map rather than a "brain in a vat"); (3) selective formal verification and property testing for state-heavy flows and core algorithms while explicitly skipping simple CRUD or UI; (4) instruction ablation and bankruptcy testing on high-cost rules; and (5) one narrow high-trust feedback loop (triage-to-evidence or bounded autonomous lane) with a meta-loop that turns recurring failures into better code and checks.
 
+## Claude Code team — Instructions, harness structure, verification and review
+
+Four posts on claude.dev, read on 2026-12-22. The benchmark numbers are the authors' own, on what they call "a toy support-desk benchmark".
+
+- **Lance Martin, "Unhobbling agent harnesses", 2026-12-08**, https://claude.dev/blog/unhobbling-agent-harnesses/
+  - **Structure that stopped helping:** "a verification ritual telling the agent to look the order up again after any refund or escalation raised cost by ~23% per ticket", "a reviewer that checks every tool call raised cost per ticket by ~89% and didn’t improve accuracy", a mandate to delegate fact-finding raised it ~55%, and a booster ("be extra careful on every ticket") 11%.
+  - **Its own prompt:** "Claude Code removed over 80% of its system prompt, including many fixed rules, with no measurable loss on coding evaluations."
+  - **Guidance:** "For the rules you keep, say when they apply and why." "Run checks on finished work against clear completion criteria." "Avoid boosters (IMPORTANT, MUST, CRITICAL) and scripted reasoning."
+- **Lydia Hallie, "Rethinking Claude Code best practices", 2026-12-16**, https://claude.dev/blog/rethinking-claude-code-best-practices/
+  - **What belongs in the file:** "Your CLAUDE.md file should really only include the things that Claude cannot see from your code".
+  - **Hard rules:** "A never or always in your CLAUDE.md is still up to the model. So if it really can't be broken, it should be a deny rule, a hook or a CI check."
+- **Addy Osmani, "How the Claude Code team thinks about verification", 2026-11-16**, https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/
+  - **Out of reach:** "If a change can modify the check that judges it, the check is broken. Code Review reads the REVIEW.md file from the base or default branch, never from the pull request's changes."
+  - **Triggers:** the team keeps "a reliability checklist with 39 items, each with a trigger that can be read from a diff, a check, and the incidents or PRs behind it"; the reviewer checks only the items whose trigger matches, "usually 3 to 10".
+  - **Gates start by watching:** a new commit gate has "off, observe, and enforce modes". Observe mode logs what it would have blocked.
+  - **From a miss to a rule:** a pattern "must occur in at least two PRs and be identifiable from a diff to be considered a potential rule".
+- **Mohamed Hegazy, "Our PRs doubled every 45 days. Here's how code review kept up.", 2026-12-08**, https://claude.dev/blog/our-prs-doubled-every-45-days/
+  - **What to measure against:** review comments "can be subjective", so the team built its eval from outcomes: incidents, public issues, reverts, fix-forwards and failed canary releases.
+  - **Reported results:** "By the end of September, Code Review was catching close to 80% of the real incidents in our eval." Reverts per 1,000 merged changes fell from 4.9 in June to 1.6 in October 2026, over more than seven times as many changes.
+  - **A simpler gate worked better:** a decision tree over files, risk and size had fine recall, but "we were flagging too many safe changes as issues".
+
+## OpenAI — Rethinking skills and prompts for GPT-6 Astra
+
+- **Source:** https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra, read on 2026-12-22.
+- **`AGENTS.md`:** "Because `AGENTS.md` applies whenever the model works in your repository, you should frequently revisit each instruction and ask yourself whether it's still needed." "Requiring a stack of docs or a full repo map before every edit is excessive for a typo fix."
+- **Testing:** "Previous models needed encouragement to run tests and check their work. GPT-6 Astra does that on its own, so the same instructions can lead to unnecessary testing."
+- **Skills:** descriptions "should be as short as possible while making it clear when the model should use them", and a skill with several workflows has "a minimal router that points to supporting docs and scripts". "Many skills were written as elaborate itineraries or recipes", and "overly specific guidance can now hinder results where it previously helped".
+- **Mixed models:** "Guidance that helps Sol or Luna may overconstrain GPT-6 Astra, so consider which models will use the instructions you leave behind."
+- **Permission for safe work:** its example tells the agent that "the local tests use disposable fixtures and have no production access", and to run them, fix what the change broke, and rerun "without asking for approval at each step".
+
 ## Coverage limits
 
 - Practitioners whose primary material is video-only or social-media threads without a canonical written essay (for example, talks reposted on X or YouTube) are not quoted directly here; only sources with a directly read written page or public repository are included.

@@ -49,6 +49,8 @@ Copy every file from one tagged `coding-kit` commit, and record that commit (sec
    - Next.js packages: make the `typecheck` script `next typegen && tsc --noEmit`. Route types and `next-env.d.ts` come only from `next dev`, `next build` or [`next typegen`](https://nextjs.org/docs/app/api-reference/cli/next#next-typegen-options), so a bare `tsc` in CI checks no route types.
    - Optional: `stylelint.config.mjs` (`stylelintConfig`), `.htmlvalidate.mjs` (`htmlValidateConfig`), `knip.config.ts` (`knipConfig`), all imported from `"coding-kit"`.
 
+4. When the repository has feature folders or packages that should stay apart, write `test/architecture.test.ts` with `checkArchitecture()` from `"coding-kit/architecture"` ([Module boundaries](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/README.md#module-boundaries)). Give each import between modules that exists today an edge with its real reason, or tell the user which ones have none.
+
 ### Path B: only some rules
 
 When a repository keeps its own linter config and wants specific custom rules:
@@ -59,6 +61,7 @@ When a repository keeps its own linter config and wants specific custom rules:
 ### Legacy repositories
 
 - Turn `coding-kit` on package by package in a monorepo, new packages first.
+- Run `pnpm exec oxlint --suppress-all` once and commit `oxlint-suppressions.json`. It holds the violations of that day, so only new ones fail. Fix the locked rules' violations first: the diff guard (section 4) refuses them there. Run `pnpm exec oxlint --prune-suppressions` after each fix; the guard fails when the file grows.
 - Narrow each temporary exception with `override({ files, rules, reason })` naming when it goes, never with broad `disable` comments.
 
 ## 2. Go
@@ -80,7 +83,7 @@ When a repository keeps its own linter config and wants specific custom rules:
 
 4. Copy the structural templates that apply:
    - `kits/go/templates/routes/`: tests fail on unreviewed HTTP route drift.
-   - `kits/go/templates/architecture/architecture_test.go.tmpl`: holds package layout and slice boundaries in plain `go test ./...`.
+   - `kits/go/templates/architecture/architecture_test.go.tmpl`: holds package folders and which modules may import each other. Set `policy` to the folders the repository has.
 
 ## 3. SQL and infrastructure kits
 
@@ -99,14 +102,14 @@ Run each kit's checks in the verify script and in CI. Keep the copied configs as
 ## 4. Verify script, hooks and pinned tools
 
 1. **Tools:** install the pinned tools (`betterleaks`, `actionlint`, `zizmor`, `shellcheck`, `shfmt`, `typos`, `lychee`, `osv-scanner`, `squawk`) with `sh kits/repo/tools/macos.sh` or `sh kits/repo/tools/ubuntu.sh`, which read `kits/repo/tools/tools.tsv` and check each sha256.
-2. **Verify script:** copy and adapt `kits/repo/verify/verify.ts` (Node 26 runs TypeScript as is). A default run checks the files changed since `origin/main`; `--full` runs the whole offline suite, in CI too.
+2. **Verify script:** copy and adapt `kits/repo/verify/verify.ts`, with `suite-lock.ts` and `check-diff-integrity.ts` beside it (Node 26 runs TypeScript as is). A default run checks the files changed since `origin/main`; `--full` runs the whole offline suite, in CI too. The diff guard stops a strict compiler option turned off with no reason and a lint baseline that grows, and lists what else the branch takes away (tests, assertions, checks) for the reviewer.
 3. **Git hooks:** copy `kits/repo/githooks/commit-msg` (Conventional Commits, no commits on `main`) and `kits/repo/githooks/pre-push` (no pushes to `main`, runs verify) into `.githooks/`, then run:
 
    ```sh
    git config core.hooksPath .githooks
    ```
 
-4. **Agent setup:** copy `kits/repo/AGENTS.md`, `kits/repo/CLAUDE.md` and `kits/repo/claude/settings.json`, and adapt the map and commands to the repository.
+4. **Agent setup:** copy `kits/repo/AGENTS.md`, `kits/repo/REVIEW.md`, `kits/repo/CLAUDE.md` and `kits/repo/claude/settings.json`. Fill in what the repository has, and delete the lines that don't apply: each one costs every session.
 5. **CI parity:** run `pnpm verify --full` (or `make full` in Go) in CI with the same tool versions as local runs.
 
 ## 5. Tests the kit is built around

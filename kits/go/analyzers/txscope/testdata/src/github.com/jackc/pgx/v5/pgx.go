@@ -10,6 +10,7 @@ type Rows interface{}
 type TxOptions struct{}
 
 type Tx interface {
+	Begin(ctx context.Context) (Tx, error)
 	Exec(ctx context.Context, sql string, args ...any) (CommandTag, error)
 	Query(ctx context.Context, sql string, args ...any) (Rows, error)
 }

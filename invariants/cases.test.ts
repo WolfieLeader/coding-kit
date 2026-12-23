@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+
+import { type Case, parseInvariant, problem } from "./cases.ts";
+
+const HEAD = "# A rule\n\nChecked by `one` (TypeScript) and `two` (Go).\n\n";
+const block = (fence: string, code: string): string => `\`\`\`${fence}\n${code}\n\`\`\`\n`;
+const both = (title: string, code: string): string =>
+  `## ${title}\n\n${block("ts", code)}\n${block("go", code)}\n`;
+const REST = both("Good: right", "ok()") + both("Look-alike: near", "near()");
+const parse = (cases: string): Case[] => [
+  ...(parseInvariant(HEAD + cases).cases.get("TypeScript") ?? []),
+];
+
+describe("an invariant's file", () => {
+  it("names each kit's rule, and holds each case's files and marked lines", () => {
+    const { rules } = parseInvariant(HEAD + both("Bad: wrong", "x() // bad") + REST);
+    expect([...rules]).toEqual([
+      ["TypeScript", "one"],
+      ["Go", "two"],
+    ]);
+    const [bad] = parse(
+      `## Bad: wrong\n\n${block("ts src/a.ts", "a()\nb() // bad")}\n${block("ts", "c()")}\n${block("go", "x() // bad")}\n${REST}`,
+    );
+    expect([...(bad?.files.keys() ?? [])]).toEqual(["src/a.ts", "main.ts"]);
+    expect(bad?.bad).toEqual(["src/a.ts:2"]);
+  });
+
+  it("writes `<U+200B>` as the character that nobody could review", () => {
+    const [bad] = parse(both("Bad: hidden", '"a<U+200B>b" // bad') + REST);
+    expect(bad?.files.get("main.ts")).toBe('"a\u200Bb" // bad\n');
+  });
+
+  it.each([
+    ["a Bad case with no marked line", both("Bad: wrong", "x()") + REST, "mark each bad line"],
+    [
+      "a marked line in a Good case",
+      both("Bad: wrong", "x() // bad") + both("Good: right", "y() // bad"),
+      "mark each bad line",
+    ],
+    ["a missing kind", both("Bad: wrong", "x() // bad") + both("Good: right", "ok()"), "Look-alike"],
+    ["another title", both("Wrong", "x() // bad") + REST, "start it with Bad, Good, Look-alike"],
+    [
+      "a language left out without a reason",
+      `## Bad: wrong\n\n${block("ts", "x() // bad")}\n${REST}`,
+      'add a Go case, or a "No Go case" line',
+    ],
+    ["a misspelled language", `## Bad: wrong\n\n${block("typescript", "x() // bad")}`, "not the start or end"],
+    ["a code block with no end", "## Bad: wrong\n\n```ts\nx() // bad\n", "has no end"],
+    [
+      "a file that the rule doesn't read",
+      `## Bad: wrong\n\n${block("ts a.test.ts", "x() // bad")}\n${block("go", "x() // bad")}\n${REST}`,
+      "like one in a Bad case: .test.ts",
+    ],
+    [
+      "a known difference with nothing to show for it",
+      `${both("Bad: wrong", "x() // bad")}## Good: right\n\n> **TypeScript differs:** why.\n\n${block("ts", "ok()")}\n${block("go", "ok()")}`,
+      "a kit differs when",
+    ],
+  ])("refuses %s", (_, cases, message) => {
+    expect(() => parse(cases)).toThrow(message);
+  });
+});
+
+describe("a kit's answer", () => {
+  const known = "\n> **TypeScript differs:** why.\n";
+  const [bad] = parse(both("Bad: wrong", "x() // bad") + REST);
+  const [silent] = parse(both("Bad: wrong", "x() // bad").replace("\n\n", `\n${known}\n`) + REST);
+  const [, reported] = parse(
+    `${both("Bad: wrong", "x() // bad")}## Good: right\n${known}\n${block("ts", "ok() // reported")}\n${block("go", "ok()")}\n${both("Look-alike: near", "near()")}`,
+  );
+  const answer = (one: Case | undefined, ...places: string[]): string | undefined => {
+    if (one === undefined) throw new Error("no case");
+    return problem(one, new Set(places));
+  };
+
+  it("is right on exactly the marked lines", () => {
+    expect(answer(bad, "main.ts:1")).toBeUndefined();
+    expect(answer(bad)).toBe("doesn't report main.ts:1");
+    expect(answer(bad, "main.ts:1", "main.ts:2")).toBe("reports main.ts:2");
+  });
+
+  it("must be the known difference, and nothing else", () => {
+    expect(answer(silent)).toBeUndefined();
+    expect(answer(silent, "main.ts:2")).toBe("reports main.ts:2");
+    expect(answer(reported, "main.ts:1")).toBeUndefined();
+  });
+
+  it("asks to drop a known difference that is gone", () => {
+    expect(answer(silent, "main.ts:1")).toBe("agrees now, so drop its known difference");
+    expect(answer(reported)).toBe("agrees now, so drop its known difference");
+  });
+});

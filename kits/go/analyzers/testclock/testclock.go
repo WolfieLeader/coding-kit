@@ -1,8 +1,11 @@
-// Package testclock reports wall-clock waits and tickers in unit tests
-// (*_test.go) outside testing/synctest bubbles.
+// Package testclock reports wall-clock waits in unit tests (*_test.go) outside
+// testing/synctest bubbles.
 //
 // forbidigo catches time.Sleep in tests, but agents routinely disguise sleeps
-// as <-time.After(...), time.Tick(...), or polling time.NewTicker(...) loops.
+// as <-time.After(...), <-time.NewTimer(...).C or time.Tick(...). A wait in a
+// loop that ends early when a condition holds is not reported, and neither is a
+// ticker in a variable: on public code it polls a real database or process,
+// which synctest can't drive.
 // Integration and end-to-end tests are skipped: files marked with
 // //go:build integration or e2e (or a tag built on one, integration_tests), files named *_integration_test.go or
 // *_e2e_test.go, and packages with a folder named integration or e2e below
@@ -25,7 +28,7 @@ import (
 // Analyzer reports wall-clock sleep/ticker disguises in unit test files.
 var Analyzer = &analysis.Analyzer{
 	Name:     "testclock",
-	Doc:      "report bare <-time.After, time.Tick, and time.NewTicker in unit tests outside testing/synctest",
+	Doc:      "report bare <-time.After and time.Tick in unit tests outside testing/synctest",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run:      run,
 }
@@ -92,15 +95,16 @@ func checkCall(pass *analysis.Pass, call *ast.CallExpr, stack []ast.Node) {
 	switch {
 	case typeutil.IsFunc(fn, "time", "Tick"):
 		pass.Reportf(call.Pos(), "time.Tick leaks and uses wall-clock time in unit tests; use testing/synctest or a fake clock")
-	case typeutil.IsFunc(fn, "time", "NewTicker"):
-		pass.Reportf(call.Pos(), "time.NewTicker uses wall-clock time in unit tests; run inside testing/synctest or inject a clock")
-	case typeutil.IsFunc(fn, "time", "After") && isBareReceive(stack):
+	case typeutil.IsFunc(fn, "time", "After") && isBareReceive(stack) && !pausesPolling(pass.TypesInfo, stack):
 		pass.Reportf(call.Pos(), "bare <-time.After is a wall-clock sleep in unit tests; use testing/synctest or synchronization")
+	case (typeutil.IsFunc(fn, "time", "NewTimer") || typeutil.IsFunc(fn, "time", "NewTicker")) &&
+		isBareReceive(stack[:len(stack)-1]) && !pausesPolling(pass.TypesInfo, stack):
+		pass.Reportf(call.Pos(), "bare <-time.%s(...).C is a wall-clock sleep in unit tests; use testing/synctest or synchronization", fn.Name())
 	}
 }
 
-// isBareReceive reports whether call is directly received from (<-time.After(...))
-// outside a select case (CommClause). Select timeout guards are allowed.
+// isBareReceive reports whether the last node of stack is directly received
+// from (<-time.After(...)) outside a select case (CommClause). Select timeout guards are allowed.
 func isBareReceive(stack []ast.Node) bool {
 	if len(stack) < 2 {
 		return false

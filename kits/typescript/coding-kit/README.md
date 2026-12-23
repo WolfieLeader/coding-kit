@@ -268,9 +268,9 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | `coding-kit/require-secure-cookie-flags` | Backend (prod) | Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers, `setCookie()` calls, Astro's `Astro.cookies.set` / `context.cookies.set` and Effect's `Cookies.makeCookie`/`set`/`setAll` and `HttpServerResponse.setCookie`/`setCookies` (allows CSRF double-submit with `secure: true` + `sameSite`) |
 | `coding-kit/no-sensitive-output` | Backend (prod) | Refuse emitting whole `env`, whole `req`, env secrets, error internals in HTTP responses (including `Bun.serve({ development: true })` without an `error` handler), or credentials |
 | `coding-kit/no-public-env-secret` | Web App (prod) | Refuse reading `NEXT_PUBLIC_*`, `VITE_*` or `PUBLIC_*` variables named like a secret (`SECRET`, `PASSWORD`, `PRIVATE_KEY`, `SERVICE_ROLE`): the bundler inlines them into browser code |
-| `coding-kit/websocket-server-security` | Backend (prod) | Block WebSocket upgrades (`ws`, Bun `server.upgrade`, Hono `upgradeWebSocket`, Workers `WebSocketPair`) in a file that never checks `Origin`, `ws` servers without `maxPayload` (100 MiB default) or a ping heartbeat, and Durable Object sockets kept in `this.*` collections that hibernation empties |
+| `coding-kit/websocket-server-security` | Backend (prod) | Block WebSocket upgrades (`ws`, Bun `server.upgrade`, Hono `upgradeWebSocket`, Workers `WebSocketPair`) in a file that never checks `Origin`, `ws` servers without `maxPayload` (100 MiB default) or a ping heartbeat, a `verifyClient` that accepts everyone, and Durable Object sockets kept in `this.*` collections that hibernation empties |
 | `coding-kit/require-server-input-validation` | Backend, TanStack Start, Next.js, Astro (prod) | Validate what clients send to server functions: `.validator(...)` on `createServerFn` reading `data` (and flag the removed pre-1.0 `.inputValidator(...)`), `input` on Astro `defineAction` handlers that read their input, `unknown` or `FormData` parameters on `"use server"` functions (Next.js Server Actions), and `createValidateInterceptor()` on a Connect server whose file sets no `interceptors` and never imports protovalidate |
-| `coding-kit/no-invisible-characters` | Always | Refuse Trojan Source BiDi controls, zero-width chars, and Unicode Tag characters. A pair of direction isolates may stay in right-to-left text |
+| `coding-kit/no-invisible-characters` | Always | Refuse Trojan Source BiDi controls, zero-width chars, and Unicode Tag characters. A pair of direction isolates may stay in right-to-left text, and so may the zero-width space between Thai, Lao, Khmer or Burmese letters and the flags of England, Scotland and Wales |
 | `coding-kit/no-confusable-identifiers` | Always | Refuse mixed-script Latin/Cyrillic/Greek homoglyph identifiers |
 | `coding-kit/require-route-security-test` | Opt-in (Security) | Require a matching `.security.test.ts` file for every route module under a configured `routesDir` |
 
@@ -302,8 +302,8 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | --- | --- | --- |
 | `coding-kit/require-fetch-deadline` | Prod only | Require an explicit `signal` on `fetch()` (and `redirect: "error"` or `"manual"` in services), a `signal` on every Upstash `Redis` client (a function at module scope), and `defaultTimeoutMs` on Connect transports |
 | `coding-kit/fetch-body-consumed` | Backend (prod) | Require reading or cancelling every awaited `fetch` response body (except `HEAD`) |
-| `coding-kit/structured-logs` | Prod only | Require structured fields + static messages, and refuse logging raw secrets or `req.headers` |
-| `coding-kit/safe-telemetry-keys` | Backend (prod) | Refuse high-cardinality/PII keys (`user_id`, `email`, `request_id`, `url.full`) on metrics and spans |
+| `coding-kit/structured-logs` | Prod only | Require structured fields + static messages, and refuse logging `req.headers`, a whole request URL, or a field whose name ends in a secret (`authToken`, `x-api-key`) unless a redacting or hashing call hides it |
+| `coding-kit/safe-telemetry-keys` | Backend (prod) | Refuse span keys that end in personal data or a secret (`user.email`, `api_key`, `url.full`), and metric labels with a value for each user or request (`user_id`, `request_id`). A fact about the data passes (`email.domain`, `next_page_token`) |
 | `coding-kit/env-only-in-config` | Backend (prod) | Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` / Workers `c.env.*_SECRET` reads to the config module; with `astro: true` (on under Astro), point to `astro:env`, since Astro writes `import.meta.env` values into the build |
 | `coding-kit/shutdown-handles-sigterm` | Node or Bun + Service (prod) | Require a `SIGTERM` listener whenever a service listens for `SIGINT`, and refuse `Effect.runFork`/`runPromise` of `Layer.launch(...)`: on `SIGTERM` it exits without running the Layer's finalizers, so use `NodeRuntime.runMain`/`BunRuntime.runMain` |
 | `coding-kit/no-blocking-kdf` | Node or Bun + Service (prod) | Refuse `pbkdf2Sync`, `scryptSync`, `argon2Sync`, `@node-rs/argon2` `hashSync`/`verifySync` and `Bun.password.hashSync`/`verifySync` inside functions: with 4 logins at once they stalled the event loop for 34 to 676 ms, and their async forms for under 2 ms |
@@ -360,7 +360,7 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
 | `coding-kit/drizzle-write-needs-where` | Backend | Require `.where(...)` on Drizzle `update` and `delete` chains, with a condition that cannot be `undefined` |
-| `coding-kit/drizzle-no-outer-db-in-tx` | Backend | Refuse calling outer `db` inside `db.transaction((tx) => ...)` callbacks instead of `tx`. Drizzle's Effect drivers pass: there `db` joins the open transaction |
+| `coding-kit/drizzle-no-outer-db-in-tx` | Backend | Refuse calling outer `db` inside `db.transaction((tx) => ...)` callbacks instead of `tx`. A helper that also gets the innermost `tx` passes, and Drizzle's Effect drivers pass: there `db` joins the open transaction |
 | `coding-kit/drizzle-sql-traps` | Backend | Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates; with `disallowJit` (on in `cloudflare-workers` and `bun-compile`), flag `jit: true` |
 | `coding-kit/drizzle-column-types` | Backend | Refuse `timestamp()` without `withTimezone: true` and the 32-bit and 16-bit `integer()`, `smallint()`, `serial()` and `smallserial()` from `drizzle-orm/pg-core`, which squawk otherwise sees only in the generated SQL |
 | `coding-kit/drizzle-no-legacy-v0-api` | Backend | Flag removed Drizzle `relations()` (`defineRelations`) and deprecated `.enableRLS()` (`pgTable.withRLS`) |
@@ -390,8 +390,8 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 
 | Rule | Scope | What it enforces |
 | --- | --- | --- |
-| `coding-kit/no-unfailable-test` | Tests only | Require at least one assertion per test and refuse constant or restated assertions |
-| `coding-kit/no-real-time-wait-in-tests` | Tests only | Refuse `setTimeout`, `waitForTimeout`, `Bun.sleep`, Playwright `waitUntil: "networkidle"`, and one-shot Playwright checks (`isVisible({ timeout })`, `expect(await locator.isVisible())`) in tests |
+| `coding-kit/no-unfailable-test` | Tests only | Require at least one assertion per test and refuse constant or restated assertions. A wait for a condition counts, and a wait for time (`waitForTimeout`) doesn't |
+| `coding-kit/no-real-time-wait-in-tests` | Tests only | Refuse a fixed wait: `setTimeout`, `setInterval`, `waitForTimeout`, `Bun.sleep`, Playwright `waitUntil: "networkidle"`, and one-shot Playwright checks (`isVisible({ timeout })`, `expect(await locator.isVisible())`) in tests. A pause between two looks at a condition passes, and so does a limit in `Promise.race` |
 | `coding-kit/no-leaky-test-globals` | Tests only | Refuse direct `process.env`/`globalThis`/`window` mutation in Vitest tests; use `vi.stubEnv`/`vi.stubGlobal`. Playwright's browser callbacks may set page globals |
 | `coding-kit/slow-test-reason` | Tests only | Require a >=10-char reason on `test.slow()` and disallow undocumented `test.setTimeout()` |
 | `coding-kit/no-mocked-api-in-journeys` | Tests only (E2E) | Refuse `page.route()`/`context.route()` answering first-party API endpoints with an invented success in E2E journey tests; injected faults and changed copies of a real answer pass |
@@ -403,13 +403,43 @@ Each rule is listed once, under the stack it is about. **Scope** says where it r
 | --- | --- | --- |
 | `coding-kit/import-boundaries` | Auto (via helpers) | Enforce additive import restrictions from `domainPurity()`, `coreOnlyImports()`, and `boundaries()` without clobbering `eslint/no-restricted-imports` |
 | `coding-kit/no-restricted-import-names` | Auto (via the stack) | Ban some of a module's exports (`forwardRef` and `createElement` from `react`, Effect's `Schema` under `schema: "zod"`) where they are read: a named import or re-export, or a member of a namespace or default import, `import()` or `require()`. Oxlint's `importNames` would also reject every `import * as React from "react"` |
-| `coding-kit/deep-module-boundaries` | Opt-in (Architecture) | Import modules only through root entry files; block cross-module test fixtures and `export *` internals |
+| `coding-kit/deep-module-boundaries` | Opt-in (Architecture) | Import modules only through root entry files; block cross-module test fixtures and `export *` internals. It reads the text of an import; [`checkArchitecture()`](#module-boundaries) follows it to the file |
 | `coding-kit/no-junk-drawer-folders` | Always | Refuse imports from vague `/utils`, `/helpers`, `/common`, `/misc` folders |
 
-Opt-in architectural boundary helpers exported from `"coding-kit"`:
+#### Module boundaries
+
+`checkArchitecture()` holds one line: **a module imports another only through an edge that says why.** Write it as a test, and `vitest run` holds it:
 
 ```ts
-import { boundaries, coreOnlyImports, defineCodingKitConfig, domainPurity } from "coding-kit";
+// test/architecture.test.ts
+import { checkArchitecture } from "coding-kit/architecture";
+import { expect, it } from "vitest";
+
+it("keeps the modules apart", () => {
+  expect(
+    checkArchitecture({
+      modules: ["src/features/*"], // each folder is a module
+      roots: ["src/main.ts", "src/routes", "test"], // these may import every module
+      edges: [{ from: "src/features/orders", to: "src/features/billing", why: "An order holds funds first." }],
+    }),
+  ).toEqual([]);
+});
+```
+
+- **It follows an import to its file:** a `tsconfig.json` path, a longer relative path, a type import, `import()` and a workspace package all count as what they reach. An alias that it can't follow is reported.
+- **Shared code** (neither a module nor a root) imports no module. Through it, every module would reach that one.
+- **A module is imported through its `index.ts`**, or through its package's `exports`. `entries` names other files, and `entries: []` opens them all.
+- **Nothing goes stale:** an edge that nothing uses and a folder that matches nothing are reported.
+- **Install** `oxc-parser` and `oxc-resolver` beside the kit: `pnpm add -D -E oxc-parser@0.162.0 oxc-resolver@11.25.0`. It reads 2,500 files in under a second.
+
+The Go kit's [`architecture_test.go`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/go/templates/architecture/architecture_test.go.tmpl) holds the same policy with the same words.
+
+#### Banned imports
+
+Helpers from `"coding-kit"` that ban packages and globals in some folders. They read the text of an import, so use them for package names, and `checkArchitecture()` for folders:
+
+```ts
+import { coreOnlyImports, defineCodingKitConfig, domainPurity } from "coding-kit";
 
 export default defineCodingKitConfig({
   runtime: ["node"],
@@ -418,7 +448,6 @@ export default defineCodingKitConfig({
   overrides: [
     domainPurity({ files: ["src/domain/**/*.ts"], extraBannedImports: ["^drizzle-orm"] }),
     coreOnlyImports({ files: ["src/**/*.ts"], excludeFiles: ["src/core/**"] }),
-    ...boundaries([{ files: ["src/features/billing/**/*.ts"], disallow: ["^\\.\\./auth/internal/"] }]),
   ],
 });
 ```

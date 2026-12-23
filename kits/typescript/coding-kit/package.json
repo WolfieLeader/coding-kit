@@ -46,6 +46,10 @@
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs"
     },
+    "./architecture": {
+      "types": "./dist/architecture/index.d.mts",
+      "import": "./dist/architecture/index.mjs"
+    },
     "./plugin": {
       "types": "./dist/plugin/index.d.mts",
       "import": "./dist/plugin/index.mjs"
@@ -60,6 +64,8 @@
     "eslint-plugin-regexp": ">=3.0.0 <4",
     "html-validate": ">=11.0.0 <12",
     "knip": ">=6.0.0 <7",
+    "oxc-parser": ">=0.162.0 <1",
+    "oxc-resolver": ">=11.25.0 <12",
     "oxfmt": ">=0.83.0 <1",
     "oxlint": ">=1.98.0 <2",
     "stylelint": ">=18.0.0 <19",
@@ -72,6 +78,8 @@
     "eslint-plugin-regexp": { "optional": true },
     "html-validate": { "optional": true },
     "knip": { "optional": true },
+    "oxc-parser": { "optional": true },
+    "oxc-resolver": { "optional": true },
     "oxfmt": { "optional": true },
     "oxlint": { "optional": true },
     "stylelint": { "optional": true },
@@ -88,6 +96,8 @@
     "happy-dom": "21.0.4",
     "html-validate": "11.29.0",
     "knip": "6.57.0",
+    "oxc-parser": "0.162.0",
+    "oxc-resolver": "11.25.0",
     "oxfmt": "0.84.0",
     "oxlint": "1.99.0",
     "publint": "0.3.25",

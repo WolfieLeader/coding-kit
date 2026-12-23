@@ -1,241 +1,230 @@
-// Copy this file to your module root as architecture_test.go, adjust the
-// package name and layout below, and run `go test ./...`.
+// Copy this file next to go.mod as architecture_test.go, set the package name
+// and the policy, and run `go test ./...`. It needs no tool and no library.
 //
-// It enforces three structural rules using `go list` with zero external tools:
-//  1. Every package sits in a declared folder.
-//  2. Every non-test package documents itself in doc.go.
-//  3. A slice imports another slice only through a declared edge (with a
-//     reason), and unused edges fail so exceptions never go stale.
+// It reads the imports of every file itself, whatever the file's build tags,
+// so `go test` runs it again when one of them changes.
 package architecture_test
 
 import (
-	"bytes"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"errors"
-	"io"
-	"os/exec"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"maps"
+	"os"
+	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-type archEdge struct {
-	from string
-	to   string
-	why  string
-}
+// edge lets one module import another, and says why.
+type edge struct{ from, to, why string }
 
-type archLayout struct {
-	// buildTags are extra tags passed to `go list` so tagged packages are checked too.
-	buildTags []string
-	// folders are the directories a package may live in, relative to go.mod:
-	// ".", an exact directory, or "dir/*" for any direct child of dir.
+// policy names folders by their path from go.mod: "internal/platform" is that
+// folder, and "internal/slices/*" is each folder in internal/slices.
+var policy = struct {
+	// folders are the only ones that may hold a package.
 	folders []string
-	// slicePatterns are folders whose packages are isolated vertical slices.
-	slicePatterns []string
-	// edges are the explicit cross-slice imports allowed, each with a reason.
-	edges []archEdge
-}
-
-// Customize this layout for your repository.
-var repoLayout = archLayout{
-	folders: []string{
-		".",
-		"cmd/*",
-		"internal/platform",
-		"internal/platform/*",
-		"internal/slices/*",
-	},
-	slicePatterns: []string{
-		"internal/slices/*",
-	},
-	edges: []archEdge{
+	// modules import each other only through an edge. Shared code, which is
+	// neither a module nor a root, imports no module.
+	modules []string
+	// roots put the modules together, so they may import each of them.
+	roots []string
+	edges []edge
+}{
+	folders: []string{".", "cmd/*", "internal/platform", "internal/platform/*", "internal/slices/*"},
+	modules: []string{"internal/slices/*"},
+	roots:   []string{".", "cmd/*"},
+	edges:   []edge{
 		// {from: "internal/slices/orders", to: "internal/slices/billing", why: "Orders reserve funds before confirming."},
 	},
 }
 
-type listedPackage struct {
-	Dir            string   `json:"Dir"`
-	ImportPath     string   `json:"ImportPath"`
-	GoFiles        []string `json:"GoFiles"`
-	CgoFiles       []string `json:"CgoFiles"`
-	IgnoredGoFiles []string `json:"IgnoredGoFiles"`
-	Imports        []string `json:"Imports"`
-	TestImports    []string `json:"TestImports"`
-	XTestImports   []string `json:"XTestImports"`
-	Module         *struct {
-		Dir string `json:"Dir"`
-	} `json:"Module"`
-}
-
-func TestArchitecture(t *testing.T) {
+func TestModulesImportEachOtherOnlyThroughEdges(t *testing.T) {
 	t.Parallel()
 
-	pkgs := listPackages(t, repoLayout.buildTags)
-	if len(pkgs) == 0 {
-		t.Fatal("go list returned no packages")
-	}
+	used := make(map[edge]bool)
 
-	root := pkgs[0].Module.Dir
-	relByImport := make(map[string]string, len(pkgs))
-	relByPkg := make(map[string]string, len(pkgs))
+	for dir, pkg := range readPackages(t) {
+		from := owner(policy.modules, dir)
 
-	for i := range pkgs {
-		rel, err := filepath.Rel(root, pkgs[i].Dir)
-		if err != nil {
-			t.Fatalf("resolve %s relative to %s: %v", pkgs[i].Dir, root, err)
-		}
-
-		rel = filepath.ToSlash(rel)
-		relByImport[pkgs[i].ImportPath] = rel
-		relByPkg[pkgs[i].ImportPath] = rel
-	}
-
-	used := make(map[[2]string]bool, len(repoLayout.edges))
-
-	for i := range pkgs {
-		p := &pkgs[i]
-		dir := relByPkg[p.ImportPath]
-
-		if !slices.ContainsFunc(repoLayout.folders, func(pat string) bool { _, ok := holds(pat, dir, false); return ok }) {
-			t.Errorf("%s: package is outside declared folders; move it or update repoLayout.folders", dir)
-		}
-
-		code := slices.DeleteFunc(
-			slices.Concat(p.GoFiles, p.CgoFiles, p.IgnoredGoFiles),
-			func(name string) bool { return strings.HasSuffix(name, "_test.go") },
-		)
-		if len(code) > 0 && !slices.Contains(code, "doc.go") {
-			t.Errorf("%s: package has code without doc.go; put its package comment in doc.go", dir)
-		}
-
-		from := owningSlice(repoLayout.slicePatterns, dir)
-		if from == "" {
-			continue
-		}
-
-		for _, imp := range slices.Concat(p.Imports, p.TestImports, p.XTestImports) {
-			impDir, local := relByImport[imp]
-			to := owningSlice(repoLayout.slicePatterns, impDir)
-
-			if !local || to == "" || to == from {
+		for at, imported := range pkg.imports {
+			to := owner(policy.modules, imported)
+			if to == "" || to == from {
 				continue
 			}
 
-			allowed := slices.ContainsFunc(repoLayout.edges, func(e archEdge) bool {
-				return e.from == from && e.to == to
-			})
-			if !allowed {
-				t.Errorf("%s imports %s: slice %s may not import slice %s (add an edge with a reason, or extract shared code)", dir, impDir, from, to)
+			allowed := slices.IndexFunc(policy.edges, func(e edge) bool { return e.from == from && e.to == to })
 
-				continue
+			switch {
+			case allowed >= 0:
+				used[policy.edges[allowed]] = true
+			case from != "":
+				t.Errorf("%s: %s may not import %s: move what both need to shared code, or add an edge that says why", at, from, to)
+			case owner(policy.roots, dir) == "":
+				t.Errorf("%s: shared code may not import the module %s: pass in what it needs, or move this package into a module", at, to)
 			}
-
-			used[[2]string{from, to}] = true
 		}
 	}
 
-	for _, e := range repoLayout.edges {
-		if e.why == "" {
-			t.Errorf("edge %s -> %s must state why it exists", e.from, e.to)
+	for _, e := range policy.edges {
+		if strings.TrimSpace(e.why) == "" {
+			t.Errorf("the edge from %s to %s doesn't say why", e.from, e.to)
 		}
 
-		if !used[[2]string{e.from, e.to}] {
-			t.Errorf("unused edge %s -> %s: remove it from repoLayout.edges", e.from, e.to)
+		if !used[e] {
+			t.Errorf("nothing uses the edge from %s to %s: remove it", e.from, e.to)
 		}
 	}
 }
 
-func listPackages(t *testing.T, tags []string) []listedPackage {
+func TestPackagesAreInTheirFolders(t *testing.T) {
+	t.Parallel()
+
+	packages := readPackages(t)
+
+	for dir, pkg := range packages {
+		if owner(policy.folders, dir) != dir {
+			t.Errorf("%s: no package may be here: move it, or add the folder to the policy", dir)
+		}
+
+		if len(pkg.code) > 0 && !slices.Contains(pkg.code, "doc.go") {
+			t.Errorf("%s: put the package comment in doc.go", dir)
+		}
+	}
+
+	for _, pattern := range slices.Concat(policy.folders, policy.modules, policy.roots) {
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(packages)), func(dir string) bool { return match(pattern, dir) != "" }) {
+			t.Errorf("%q matches no package: correct it, or remove it from the policy", pattern)
+		}
+	}
+}
+
+type goPackage struct {
+	// code names the files that aren't tests.
+	code []string
+	// imports holds the folder of each import from this Go module, by the place that imports it.
+	imports map[string]string
+}
+
+// readPackages reads the packages of this Go module, by folder.
+func readPackages(t *testing.T) map[string]*goPackage {
 	t.Helper()
 
-	args := []string{"list", "-json"}
-	if len(tags) > 0 {
-		args = append(args, "-tags="+strings.Join(tags, ","))
-	}
+	root := modulePath(t) + "/"
+	packages := make(map[string]*goPackage)
 
-	args = append(args, "./...")
+	err := filepath.WalkDir(".", func(file string, entry fs.DirEntry, err error) error {
+		file = filepath.ToSlash(file)
 
-	cmd := exec.CommandContext(t.Context(), "go", args...)
+		switch {
+		case err != nil:
+			return err
+		case entry.IsDir() && file != "." && isOutside(file):
+			return fs.SkipDir
+		case entry.IsDir() || path.Ext(file) != ".go" || strings.ContainsAny(entry.Name()[:1], "._"):
+			return nil
+		}
 
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+		files := token.NewFileSet()
 
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, stderr.String())
-	}
+		parsed, err := parser.ParseFile(files, file, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
 
-	dec := jsontext.NewDecoder(bytes.NewReader(out))
+		pkg := packages[path.Dir(file)]
+		if pkg == nil {
+			pkg = &goPackage{imports: make(map[string]string)}
+			packages[path.Dir(file)] = pkg
+		}
 
-	var pkgs []listedPackage
+		if !strings.HasSuffix(file, "_test.go") {
+			pkg.code = append(pkg.code, entry.Name())
+		}
 
-	for {
-		var p listedPackage
-		if err := json.UnmarshalDecode(dec, &p); err != nil {
-			if errors.Is(err, io.EOF) {
-				break
+		for _, spec := range parsed.Imports {
+			imported, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				return err
 			}
 
-			t.Fatalf("decode go list output: %v", err)
+			if dir, ok := strings.CutPrefix(imported, root); ok {
+				pkg.imports[files.Position(spec.Path.Pos()).String()] = dir
+			}
 		}
 
-		if p.Module == nil {
-			continue
-		}
-
-		pkgs = append(pkgs, p)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("read the packages: %v", err)
 	}
 
-	return pkgs
+	return packages
 }
 
-// owningSlice returns the deepest declared slice folder holding dir, or "".
-func owningSlice(patterns []string, dir string) string {
-	var held string
+// isOutside reports whether the go command leaves a folder out of this Go
+// module: vendored code, test data, hidden folders, and Go modules in it.
+func isOutside(dir string) bool {
+	name := path.Base(dir)
+	if strings.ContainsAny(name[:1], "._") || slices.Contains([]string{"node_modules", "testdata", "vendor"}, name) {
+		return true
+	}
 
-	for _, pat := range patterns {
-		if root, ok := holds(pat, dir, true); ok && len(root) > len(held) {
-			held = root
+	_, err := os.Stat(path.Join(dir, "go.mod"))
+
+	return err == nil
+}
+
+func modulePath(t *testing.T) string {
+	t.Helper()
+
+	mod, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatalf("keep this test next to go.mod: %v", err)
+	}
+
+	for line := range strings.Lines(string(mod)) {
+		if words := strings.Fields(line); len(words) > 1 && words[0] == "module" {
+			return strings.Trim(words[1], "\"`")
 		}
 	}
 
-	return held
+	t.Fatal("go.mod names no module")
+
+	return ""
 }
 
-// holds reports whether pattern matches dir (relative to go.mod).
-// Pattern formats: ".", "a/b" (exact), or "a/*" (direct child of a).
-// When under is true, subdirectories below the matched folder also match.
-func holds(pattern, dir string, under bool) (string, bool) {
-	top, wild := strings.CutSuffix(pattern, "/*")
-	if pattern == "*" {
-		top, wild = ".", true
+// owner returns the folder that the closest of the patterns gives dir, or "".
+func owner(patterns []string, dir string) string {
+	var closest string
+
+	for _, pattern := range patterns {
+		if folder := match(pattern, dir); len(folder) > len(closest) {
+			closest = folder
+		}
 	}
 
-	rest, inside := strings.CutPrefix(dir, top+"/")
-	if top == "." {
-		rest, inside = dir, dir != "."
+	return closest
+}
+
+// match returns the folder that pattern names around dir, or "":
+// internal/slices/orders for internal/slices/* and internal/slices/orders/store.
+func match(pattern, dir string) string {
+	if dir == pattern || strings.HasPrefix(dir, pattern+"/") {
+		return pattern
 	}
 
-	switch {
-	case !wild && dir == pattern:
-		return dir, true
-	case !wild && under && inside:
-		return pattern, true
-	case !wild || !inside:
-		return "", false
+	parent, isWild := strings.CutSuffix(pattern, "*")
+	rest, isInside := strings.CutPrefix(dir, parent)
+
+	if !isWild || !isInside || dir == "." {
+		return ""
 	}
 
-	child, deeper, hasDeeper := strings.Cut(rest, "/")
-	if hasDeeper && !under && deeper != "" {
-		return "", false
-	}
+	child, _, _ := strings.Cut(rest, "/")
 
-	if top == "." {
-		return child, true
-	}
-
-	return top + "/" + child, true
+	return parent + child
 }

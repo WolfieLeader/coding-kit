@@ -17,7 +17,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 
 | Area | v1 Targets | Layers / Contents | Atlas |
 | --- | --- | --- | --- |
-| **TypeScript (`coding-kit` npm package)** | Node 26, TypeScript 7 (`tsrs`), Oxlint, Oxfmt, Vitest 5, Knip, React 19 (+ React Compiler), TanStack Start / Router / Query, Effect 4, Zod 4, Hono, Drizzle ORM | Runtime: `node`, `workers`, `browser`. UI: `react`. Framework: `tanstack-start`. Style: `effect` (single style). Role: `service`, `web-app`, `library` (`tsdown` + `publint` + `attw`), `cli`. Custom Oxlint plugin (`coding-kit/plugin`) + `eslint-plugin-regexp`. | [typescript](atlases/typescript/README.md), [picks](atlases/picks/README.md) |
+| **TypeScript (`coding-kit` npm package)** | Node 26, TypeScript 7 (`tsrs`), Oxlint, Oxfmt, Vitest 5, Knip, React 19 (+ React Compiler), TanStack Start / Router / Query, Effect 4, Zod 4, Hono, Drizzle ORM | Runtime: `node`, `workers`, `browser`. UI: `react`. Framework: `tanstack-start`. Style: `effect` (single style). Role: `service`, `web-app`, `library` (`tsdown` + `publint` + `attw`), `cli`. 89 custom Oxlint rules (`coding-kit/plugin`) + `eslint-plugin-regexp`. | [typescript](atlases/typescript/README.md), [picks](atlases/picks/README.md) |
 | **HTML & CSS (`coding-kit` npm package)** | Stylelint 18, `stylelint-plugin-use-baseline`, `html-validate`, Oxfmt, Tailwind CSS 4 | `base` (Baseline target), `tailwind`, `logical` (RTL/flow-relative), motion/UI static checks. | [html-css](atlases/html-css/README.md), [ui-ux](atlases/ui-ux/README.md) |
 | **Go** | Go 1.27, `golangci-lint` 2.16, Go analyzers | Roles: `service`, `library`, `cli`. 26 `go/analysis` passes, parallel `Makefile`, architecture & route test templates. | [go-lint](atlases/go-lint/README.md) |
 | **SQL** | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Decided `squawk` rules, migration immutability & runner checks, DB invariant SQL templates (`utc`, `roles`, `query-plans`). | [sql](atlases/sql/README.md) |
@@ -46,28 +46,32 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | Testing | Vitest 5 (+ Playwright for E2E) | Jest, Mocha, Ava, Tap |
 | React data / forms / routing | TanStack Query, React 19 form actions, TanStack Router/Start, DOMPurify, Vite 8 | SWR, Redux, Zustand, react-hook-form, Formik, React Router, Webpack |
 
-## Status
+## Plan
 
-| Milestone | State |
-| --- | --- |
-| All 17 facts-only atlases (`atlases/`) | done |
-| Go kit (`golangci-lint` profiles, Go analyzers with 26 `go/analysis` passes, fixtures) | done |
-| Per-artifact releases: npm `coding-kit` (`vX.Y.Z`) and the Go analyzers (`kits/go/analyzers/vX.Y.Z`) and `validate` (`kits/go/validate/vX.Y.Z`), each with its own changelog | done |
-| Checksum-verified `kits/repo/tools/` | done |
-| [`corpus/`](corpus/README.md): the TypeScript and Go rules run on 15 pinned public repositories in CI, with labeled reports and a score for each rule | in progress |
-| Retire the `agent-guard` hook for tested Claude Code permission rules (`kits/repo/claude/settings.json`) | done |
-| SQL, Docker, Kubernetes, Terraform, GitHub Actions rule decisions & fixtures | done |
-| Foundation & repo-owned `.github/scripts/verify.ts` + `.githooks/` | done |
-| [`kits/typescript/coding-kit`](kits/typescript/coding-kit/README.md) npm package (composable TS + HTML/CSS configs + 89 custom Oxlint rules) | done |
-| Bun 1.5 runtime: `bun` and `bun-compile` runtimes and `tsconfig/bun.json`; `bun compile` rules and prebuilt zod parsers ([atlas](atlases/bun/README.md)) | in progress |
-| Retire `kits/cmd/kit`, isolate the Go analyzers module, decouple infra kits | done |
-| Copyable SDLC templates in each kit ([`kits/repo/`](kits/repo/README.md), [`kits/typescript/templates/`](kits/typescript/templates/README.md)), the [`coding-kit` skill](skills/coding-kit/SKILL.md) with [recommended external skills](SKILLS.md), fresh-context [`agents/`](agents/README.md) + consumer proof | done |
+Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters only when it replaces something.
 
-## Later (explicitly deferred out of v1)
+| Release | What it adds | Done when | State |
+| --- | --- | --- | --- |
+| 0.3.1 | Fewer false reports. [`corpus/`](corpus/README.md): the TypeScript and Go rules run on 15 pinned public repositories, and each report has a label. [`invariants/`](invariants/README.md): one spec per rule that two kits share. [Module boundaries](kits/typescript/coding-kit/README.md#module-boundaries) by the file an import reaches. A verifier that shows what a branch takes away, and says when it couldn't check. Quieter rules | No rule that is on by default is noisy in the corpus | in progress |
+| 0.4 | A measured answer to "does the kit help?": the same tasks with nothing, with the instructions only, with the checks only, and with both. Hidden tests decide | The result is published, whatever it says | next |
+| 1.0 | A production repository runs the kit, and a check that tells when a copied config has drifted | An upgrade there needs no hand edits, and no rule is off without a reason | later |
 
-Not started until v1 is complete and proven in daily production use:
+### How 0.4 measures
 
-- Additional `framework` values: `astro` next, then Vue, Nuxt, Svelte, SvelteKit, SolidJS, Expo (React Native), NitroUI.
-- Additional `runtime` values: `convex`.
-- Additional language kits: Rust, Python, Swift, Kotlin.
-- Additional atlases: serverless/workers deep dive, cloud SDKs.
+- **Enough tasks:** to see a difference of 10 points takes about 120 to 200 tasks. Fewer would measure luck.
+- **Tasks in chains,** where a later one builds on the earlier code: a paved path pays off on the second change, not on the first.
+- **Hidden tests decide,** and not the kit's own checks. A person reads a sample of their verdicts first.
+- **The same limits** of time, money and tools in each arm, written down before the first run.
+- **The five [reviewers](agents/README.md)** get diffs with a bug, without one, and with something that only looks like one.
+
+### After 1.0
+
+- Language kits for Python and Rust. Each starts with three specs from `invariants/`, and grows from there.
+- More values for `framework` (Vue, Nuxt, Svelte, SvelteKit, SolidJS, Expo, NitroUI) and `runtime` (`convex`), then Swift and Kotlin.
+
+## Done
+
+- The facts-only [atlases](atlases/README.md), and the decisions, configs and tests of every kit in the table above.
+- One release per artifact, each with its own changelog: the npm package (`vX.Y.Z`), the Go analyzers (`kits/go/analyzers/vX.Y.Z`) and `validate` (`kits/go/validate/vX.Y.Z`).
+- Pinned, checksum-verified installers for every tool ([`kits/repo/tools/`](kits/repo/tools/README.md)).
+- Bun 1.5 as a runtime (`bun`, `bun-compile`), with rules for `bun compile` and prebuilt Zod parsers ([atlas](atlases/bun/README.md)).

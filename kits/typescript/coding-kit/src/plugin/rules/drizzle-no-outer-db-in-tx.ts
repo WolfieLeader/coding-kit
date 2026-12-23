@@ -149,30 +149,23 @@ export const drizzleNoOuterDbInTx: RuleModule = {
             : getIdentifierName(callee);
         if (calleeOwner !== undefined && NON_DB_CALL_OWNERS.has(calleeOwner)) return;
 
-        for (const rawArg of node.arguments ?? []) {
+        const passed = (node.arguments ?? []).flatMap((rawArg): AstNode[] => {
           const arg = unwrapExpression(rawArg.type === "SpreadElement" ? rawArg.argument : rawArg);
-          if (arg === undefined) continue;
-          const candidates: AstNode[] =
-            arg.type === "ObjectExpression"
-              ? (arg.properties ?? []).flatMap((p) => (p.type === "Property" && isAstNode(p.value) ? [p.value] : []))
-              : [arg];
-          for (const candidate of candidates) {
-            const key = receiverPath(candidate);
-            if (key === undefined) continue;
-            for (let i = scopeStack.length - 1; i >= 0; i -= 1) {
-              const scope = scopeStack[i];
-              if (scope === undefined) continue;
-              if (scope.txParamName !== undefined && key === scope.txParamName) break;
-              if (key === scope.outerKey) {
-                context.report({
-                  node: candidate,
-                  messageId: "outerDbInTx",
-                  data: { outer: scope.outerKey, tx: scope.txParamName ?? "tx" },
-                });
-                break;
-              }
-            }
-          }
+          if (arg?.type !== "ObjectExpression") return arg === undefined ? [] : [arg];
+          return (arg.properties ?? []).flatMap((p) => (p.type === "Property" && isAstNode(p.value) ? [p.value] : []));
+        });
+        // `bind(db, tx)` gets the transaction too, and runs on that.
+        const tx = scopeStack.at(-1)?.txParamName;
+        if (tx !== undefined && passed.some((arg) => receiverPath(arg) === tx)) return;
+        for (const candidate of passed) {
+          const key = receiverPath(candidate);
+          const scope = scopeStack.findLast(({ outerKey }) => outerKey === key);
+          if (scope === undefined) continue;
+          context.report({
+            node: candidate,
+            messageId: "outerDbInTx",
+            data: { outer: scope.outerKey, tx: scope.txParamName ?? "tx" },
+          });
         }
       },
 

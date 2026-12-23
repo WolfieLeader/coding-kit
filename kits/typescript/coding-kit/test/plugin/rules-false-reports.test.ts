@@ -557,3 +557,97 @@ tester.run("disable-needs-reason (no-plain-secret-compare is not locked)", getRu
     { code: "// oxlint-disable-next-line coding-kit/no-shell-exec -- the command is a constant\nrun();", errors: 1 },
   ],
 });
+
+tester.run("drizzle-no-outer-db-in-tx (a helper that gets both handles)", getRule("drizzle-no-outer-db-in-tx"), {
+  valid: ["db.transaction(async (tx) => { await bind(db, tx).save(row); });"],
+  invalid: [
+    { code: "db.transaction(async (tx) => { await save(db); });", errors: outerDb },
+    // Only the innermost transaction makes it right.
+    {
+      code: "db.transaction(async (tx) => { await tx.transaction(async (inner) => { await save(tx); }); });",
+      errors: outerDb,
+    },
+  ],
+});
+
+const realTimeWait = [{ messageId: "realTimeWait" }];
+tester.run("no-real-time-wait-in-tests (what counts as polling)", getRule("no-real-time-wait-in-tests"), {
+  valid: [
+    // Something else fills the queue while the loop sleeps.
+    "async function drain() { while (!queue.closed) { await new Promise((r) => setTimeout(r, 5)); } }",
+    "async function until() { for (;;) { try { await connect(); return; } catch { await new Promise((r) => setTimeout(r, 10)); } } }",
+    "async function until() { while (true) { const row = await find(id); if (row) break; await new Promise((r) => setTimeout(r, 10)); } }",
+    "await new Promise((resolve) => { const timer = setInterval(() => { if (ready()) { clearInterval(timer); resolve(); } }, 10); });",
+    "await new Promise((_, reject) => setTimeout(() => reject(new Error('late')), 500));",
+  ],
+  invalid: [
+    // The clock and the loop's own count move without the thing under test.
+    {
+      code: "async function wait() { while (Date.now() < end) { await new Promise((r) => setTimeout(r, 10)); } }",
+      errors: realTimeWait,
+    },
+    {
+      code: "async function wait() { let left = 5; while (left > 0) { left -= 1; await new Promise((r) => setTimeout(r, 10)); } }",
+      errors: realTimeWait,
+    },
+    {
+      code: "async function wait() { while (queue.length) { queue.pop(); await new Promise((r) => setTimeout(r, 10)); } }",
+      errors: realTimeWait,
+    },
+    {
+      code: "async function wait() { for (const row of rows) { if (row.last) break; await new Promise((r) => setTimeout(r, 10)); } }",
+      errors: realTimeWait,
+    },
+    {
+      code: "await Promise.race([work(), new Promise((r) => setTimeout(r, 50))]); await new Promise((r) => setTimeout(r, 50));",
+      errors: realTimeWait,
+    },
+  ],
+});
+
+const sensitiveField = [{ messageId: "sensitiveField" }];
+tester.run("structured-logs (what names and hides a secret)", getRule("structured-logs"), {
+  valid: [
+    'logger.info({ token: createHash("sha256").update(token).digest("hex") }, "seen");',
+    'logger.info({ token: await hashToken(token) }, "seen");',
+    'logger.info({ nextPageToken, passwordReset: true, hashedPassword, hasToken }, "page");',
+    // Neither is an incoming request.
+    'logger.error({ url: error.request.url }, "upstream failed");',
+    'logger.info({ url: c.url }, "chart");',
+  ],
+  invalid: [
+    { code: 'logger.info({ userPassword }, "login");', errors: sensitiveField },
+    { code: 'logger.info({ "x-api-key": key }, "login");', errors: sensitiveField },
+    // Each of these gives the secret back.
+    { code: 'logger.info({ token: Redacted.value(token) }, "login");', errors: sensitiveField },
+    { code: 'logger.info({ token: unmask(token) }, "login");', errors: sensitiveField },
+    { code: 'logger.info({ token: hashMap.get(id) }, "login");', errors: sensitiveField },
+  ],
+});
+
+const personalKey = [{ messageId: "highCardinalityKey" }];
+tester.run("safe-telemetry-keys (whole words)", getRule("safe-telemetry-keys"), {
+  valid: [
+    'span.setAttribute("hashed_email", hash);',
+    'span.setAttribute("email.domain", domain);',
+    'span.setAttribute("gen_ai.time_to_first_token", ms);',
+    'span.setAttribute("server.ip_address", host);',
+  ],
+  invalid: [
+    { code: 'span.setAttribute("customer.apiKey", key);', errors: personalKey },
+    { code: 'span.setAttribute("url.query", url.search);', errors: personalKey },
+    { code: "requestCounter.inc({ user_id_hash: hash });", errors: personalKey },
+  ],
+});
+
+tester.run("no-unfailable-test (a wait is no check)", getRule("no-unfailable-test"), {
+  valid: [
+    'test("opens", async ({ page }) => { await page.waitForURL("/home"); });',
+    'test("drains", async () => { await waitUntil(() => queue.empty); });',
+  ],
+  invalid: [
+    { code: 'test("opens", async ({ page }) => { await page.waitForTimeout(500); });', errors: noAssertion },
+    // Cloudflare's `ctx.waitUntil` keeps a Worker alive.
+    { code: 'test("saves", () => { ctx.waitUntil(save()); });', errors: noAssertion },
+  ],
+});

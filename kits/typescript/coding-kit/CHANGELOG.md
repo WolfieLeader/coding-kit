@@ -4,8 +4,21 @@ All notable changes to `coding-kit` are documented in this file.
 
 ## 0.3.1
 
+### Added
+- **The agent files are half as long.** [`AGENTS.md`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/AGENTS.md) keeps only what the code can't show, each with its reason, and [`REVIEW.md`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/REVIEW.md) tells a reviewer what to look at and which risks are accepted.
+- **`verify.ts` never passes what it couldn't check.** A missing scanner prints `skip` on your computer, and fails in CI and with `--full`. Until now it was left out without a word. A mistyped option is refused.
+- **`checkArchitecture()` from `coding-kit/architecture`** holds which modules may import each other, as one Vitest test. It follows each import to the file it reaches, where `boundaries()` and `deep-module-boundaries` read its text and miss an alias or a longer path. It needs `oxc-parser` and `oxc-resolver`, both optional peers. See [Module boundaries](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/README.md#module-boundaries).
+
 ### Changed
 - **`no-plain-secret-compare` can be disabled on one line with `-- <reason>`.** It still flags some values that are no secret, and a rule that refuses to be corrected must be right. A config still can't turn it off without a reasoned `override()`.
+- **Seven rules now hold the same line as the Go analyzers**, on [cases written once for both](https://github.com/WolfieLeader/coding-kit/tree/main/invariants):
+  - **`no-real-time-wait-in-tests`:** a pause between two looks at a condition passes, and so does a limit in `Promise.race`. A loop that looks only at the clock, its own counter or a table's row is still a fixed wait. A timer callback that holds the check is now flagged, and so is `setInterval` used to wait.
+  - **`structured-logs`:** a secret is found by the last words of the field's name, so `authToken`, `userPassword` and `x-api-key` are flagged, and `next_page_token` and `hasPassword` pass. A redacting or hashing call hides a value (`redact`, `mask`, `hash`, `digest`); `unmask` and `Redacted.value` don't. Logging a whole request URL is flagged.
+  - **`safe-telemetry-keys`:** keys are read the same way, so `token_value`, `authorization`, `jwt` and `url.query` are flagged, and `email.domain`, `hashed_email` and `time_to_first_token` pass. `user.id` passes on a span, and not on a metric.
+  - **`no-invisible-characters`:** the flags of England, Scotland and Wales pass, and so does a zero-width space between Thai, Lao, Khmer or Burmese letters, where it marks a line break.
+  - **`no-unfailable-test`:** `page.waitForTimeout` and `ctx.waitUntil` no longer count as a check.
+  - **`websocket-server-security`:** a `verifyClient` that accepts everyone is flagged.
+  - **`drizzle-no-outer-db-in-tx`:** a helper that gets both `db` and the innermost `tx` passes.
 
 ### Fixed
 - **Fewer false reports in nine rules**, measured on seven public repositories:

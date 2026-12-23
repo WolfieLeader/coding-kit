@@ -65,3 +65,50 @@ func (s *Service) BadCtxFirst(ctx context.Context) error {
 		return err
 	})
 }
+
+func save(context.Context, any) error { return nil }
+
+func (s *Service) BadPassed(ctx context.Context) error {
+	return pgx.BeginFunc(ctx, s.conn, func(tx pgx.Tx) error {
+		if err := save(ctx, tx); err != nil {
+			return err
+		}
+
+		return save(ctx, s.conn) // want "passes outer s.conn inside transaction callback instead of transaction parameter tx"
+	})
+}
+
+// Neither is the handle that opened the transaction.
+func (s *Service) GoodPassed(ctx context.Context) error {
+	return pgx.BeginFunc(ctx, s.conn, func(tx pgx.Tx) error {
+		if err := save(ctx, s.q); err != nil {
+			return err
+		}
+
+		return save(ctx, s.ws)
+	})
+}
+
+func bind(*pgx.Conn, pgx.Tx) error { return nil }
+
+// The helper gets the transaction as well.
+func (s *Service) GoodBoth(ctx context.Context) error {
+	return pgx.BeginFunc(ctx, s.conn, func(tx pgx.Tx) error { return bind(s.conn, tx) })
+}
+
+type Pair struct{ first, second *pgx.Conn }
+
+func (p *Pair) BadOther(ctx context.Context) error {
+	return pgx.BeginFunc(ctx, p.first, func(tx pgx.Tx) error {
+		return save(ctx, p.second) // want "passes outer p.second inside transaction callback instead of transaction parameter tx"
+	})
+}
+
+// One place gets one report, with two callbacks around it.
+func (s *Service) BadNested(ctx context.Context) error {
+	return pgx.BeginFunc(ctx, s.conn, func(tx pgx.Tx) error {
+		return pgx.BeginFunc(ctx, tx, func(inner pgx.Tx) error {
+			return save(ctx, s.conn) // want "passes outer s.conn inside transaction callback instead of transaction parameter tx"
+		})
+	})
+}

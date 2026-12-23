@@ -4,13 +4,13 @@ package typeutil
 import (
 	"go/ast"
 	"go/build/constraint"
-	"go/token"
 	"go/types"
 	"os"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -312,9 +312,34 @@ func IsContextRoot(info *types.Info, call *ast.CallExpr) bool {
 	return IsFunc(fn, "context", "Background") || IsFunc(fn, "context", "TODO")
 }
 
-// IsZeroInt reports whether expr is the integer literal 0.
-func IsZeroInt(expr ast.Expr) bool {
-	lit, ok := ast.Unparen(expr).(*ast.BasicLit)
+// Words cuts a name or a key into lower-case words at '.', '_', '-', ' ' and case
+// changes: user.email, userEmail and user_email are all user, email.
+func Words(name string) []string {
+	var (
+		ws    []string
+		start int
+	)
 
-	return ok && lit.Kind == token.INT && lit.Value == "0"
+	runes := []rune(name)
+	flush := func(end int) {
+		if end > start {
+			ws = append(ws, strings.ToLower(string(runes[start:end])))
+		}
+	}
+
+	for i, r := range runes {
+		switch {
+		case r == '.' || r == '_' || r == '-' || r == ' ':
+			flush(i)
+			start = i + 1
+		case i > start && unicode.IsUpper(r) &&
+			(!unicode.IsUpper(runes[i-1]) || i+1 < len(runes) && unicode.IsLower(runes[i+1])):
+			flush(i)
+			start = i
+		}
+	}
+
+	flush(len(runes))
+
+	return ws
 }

@@ -831,6 +831,17 @@ export function walkAst(root: AstNode | null | undefined, visit: (node: AstNode)
   }
 }
 
+/** The lower-case words of a name: `user.email`, `userEmail` and `user_email` are all `user`, `email`. */
+export function splitWords(raw: string): string[] {
+  const spaced = raw
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/(?<![A-Z])([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/[^a-zA-Z0-9]+/g, " ")
+    .trim();
+  if (spaced.length === 0) return [];
+  return spaced.toLowerCase().split(/\s+/);
+}
+
 /** Return the statement array of a BlockStatement or Program. */
 export function getBlockStatements(node: AstNode | null | undefined): readonly AstNode[] {
   if (node === null || node === undefined) return [];
