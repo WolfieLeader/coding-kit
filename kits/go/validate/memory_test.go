@@ -1,6 +1,8 @@
 package validate_test
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"runtime"
 	"strings"
 	"testing"
@@ -8,7 +10,7 @@ import (
 	"github.com/go-playground/validator/v10"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/validate"
-	"github.com/WolfieLeader/coding-kit/kits/go/validate/toml"
+	"github.com/WolfieLeader/coding-kit/kits/go/validate/toon"
 	"github.com/WolfieLeader/coding-kit/kits/go/validate/yaml"
 )
 
@@ -17,6 +19,24 @@ type Tree struct {
 	Kids  []Tree          `json:"kids,omitzero"`
 	Named map[string]Tree `json:"named,omitzero" validate:"dive"`
 	Tags  []string        `json:"tags,omitzero"  validate:"dive,min=1"`
+}
+
+// Sparse has rules that an empty object fails without a word in the document.
+type Sparse struct {
+	A *string `json:"a" validate:"required"`
+	B *string `json:"b" validate:"required"`
+	C *string `json:"c" validate:"required"`
+	D *string `json:"d" validate:"required"`
+	E *string `json:"e" validate:"required"`
+}
+
+// Own decodes itself, and holds fields that have rules.
+type Own struct {
+	Named map[string]Tree `validate:"dive"`
+}
+
+func (o *Own) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, &o.Named)
 }
 
 // TestMemory holds a document's cost to its size: a body under MaxBody that nests deep, or repeats
@@ -33,7 +53,15 @@ func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's
 	xml := func(doc string) error { _, err := validate.ParseXML[Tree](v, []byte(doc)); return err }
 	json := func(doc string) error { _, err := validate.Parse[Tree](v, []byte(doc)); return err }
 	inYAML := func(doc string) error { _, err := yaml.Parse[Tree](v, []byte(doc)); return err }
-	inTOML := func(doc string) error { _, err := toml.Parse[Tree](v, []byte(doc)); return err }
+	lines := func(doc string) error { _, err := validate.Parse[[]Sparse](v, []byte(doc)); return err }
+	own := func(doc string) error { _, err := validate.Parse[Own](v, []byte(doc)); return err }
+	inTOON := func(doc string) error {
+		_, err := toon.Parse[map[string][]map[string]string](v, []byte(doc))
+		return err
+	}
+	list := func(item string, n int) string {
+		return "[" + strings.TrimSuffix(strings.Repeat(item+",", n), ",") + "]"
+	}
 
 	for _, tt := range []struct {
 		name  string
@@ -44,10 +72,13 @@ func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's
 		{"XML of map keys", xml, "<r>" + nest("<named><"+long+">", "</"+long+"></named>", 600_000) + "</r>"},
 		{"JSON of map keys", json, strings.Repeat(`{"named":{"`+long+`":`, 4_900) + "{}" + strings.Repeat("}}", 4_900)},
 		{"JSON of lists", json, strings.Repeat(`{"kids":[`, 4_900) + "{}" + strings.Repeat("]}", 4_900)},
-		{"JSON of rule failures under one long key", json, `{"named":{"` + strings.Repeat("k", 500_000) + `":{"tags":[` +
-			strings.TrimSuffix(strings.Repeat(`"",`, 5_000), ",") + `]}}}`},
+		{"JSON of rule failures under one long key", json, `{"named":{"` + strings.Repeat("k", 500_000) + `":{"tags":` + list(`""`, 5_000) + `}}}`},
+		{"JSON of rule failures in a type that decodes itself", own, `{"` + strings.Repeat("k", 500_000) + `":{"tags":` + list(`""`, 1_200) + `}}`},
+		{"JSON of empty objects", lines, list("{}", 340_000)},
 		{"YAML aliases of one long string", inYAML, "a: &a " + strings.Repeat("A", 500_000) + "\nb: [" + strings.Repeat("*a,", 2_000) + "]\n"},
-		{"TOML tables", inTOML, "[" + strings.TrimSuffix(strings.Repeat("named.k.", 1_000), ".") + "]\n"},
+		{"YAML aliases and rule failures", inYAML, "named:\n  ? &a " + strings.Repeat("A", 800_000) + "\n  : tags: [" +
+			strings.Repeat("*a, ", 8) + strings.Repeat(`"",`, 460) + "]\n"},
+		{"TOON rows under one long key", inTOON, "rows[1000]{" + strings.Repeat("k", 200_000) + "}:" + strings.Repeat("\n  x", 1_000)},
 	} {
 		t.Run(tt.name, func(t *testing.T) { //nolint:paralleltest // as above.
 			var before, after runtime.MemStats
@@ -56,9 +87,49 @@ func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's
 			runtime.ReadMemStats(&after)
 			used := after.TotalAlloc - before.TotalAlloc
 			t.Logf("%d KB in, %d MB allocated: %.80v", len(tt.doc)>>10, used>>20, err)
-			if used > 100<<20 {
+			if used > 200<<20 {
 				t.Errorf("%d KB of input allocated %d MB", len(tt.doc)>>10, used>>20)
 			}
 		})
+	}
+}
+
+// TestLargeDocuments holds the memory limit to documents that nobody sends to do harm.
+func TestLargeDocuments(t *testing.T) {
+	t.Parallel()
+	type contact struct {
+		ID                     int    `json:"id"`
+		Name                   string `json:"name,omitzero"  validate:"max=64"`
+		Email                  string `json:"email,omitzero" validate:"omitempty,email"`
+		Phone                  string `json:"phone,omitzero" validate:"max=20"`
+		ShippingAddressLine1   string `json:"shipping_address_line_1,omitzero" validate:"max=64"`
+		ShippingAddressLine2   string `json:"shipping_address_line_2,omitzero" validate:"max=64"`
+		ShippingAddressCity    string `json:"shipping_address_city,omitzero" validate:"max=64"`
+		ShippingAddressRegion  string `json:"shipping_address_region,omitzero" validate:"max=64"`
+		ShippingAddressPostal  string `json:"shipping_address_postal,omitzero" validate:"max=64"`
+		BillingAddressLine1    string `json:"billing_address_line_1,omitzero" validate:"max=64"`
+		BillingAddressLine2    string `json:"billing_address_line_2,omitzero" validate:"max=64"`
+		BillingAddressCity     string `json:"billing_address_city,omitzero" validate:"max=64"`
+		BillingAddressRegion   string `json:"billing_address_region,omitzero" validate:"max=64"`
+		BillingAddressPostal   string `json:"billing_address_postal,omitzero" validate:"max=64"`
+		PreferredContactName   string `json:"preferred_contact_name,omitzero" validate:"max=64"`
+		PreferredContactPhone  string `json:"preferred_contact_phone,omitzero" validate:"max=64"`
+		PreferredContactEmail  string `json:"preferred_contact_email,omitzero" validate:"max=64"`
+		LastSeenCampaignCode   string `json:"last_seen_campaign_code,omitzero" validate:"max=64"`
+		FirstSeenCampaignCode  string `json:"first_seen_campaign_code,omitzero" validate:"max=64"`
+		MarketingConsentText   string `json:"marketing_consent_text,omitzero" validate:"max=64"`
+		MarketingConsentSource string `json:"marketing_consent_source,omitzero" validate:"max=64"`
+		InternalAccountOwner   string `json:"internal_account_owner,omitzero" validate:"max=64"`
+		InternalAccountRegion  string `json:"internal_account_region,omitzero" validate:"max=64"`
+		InternalAccountNote    string `json:"internal_account_note,omitzero" validate:"max=64"`
+	}
+	v := validator.New(validator.WithRequiredStructEnabled())
+	rows := "[" + strings.TrimSuffix(strings.Repeat(`{"id":1},`, 60_000), ",") + "]"
+	if got, err := validate.Parse[[]contact](v, []byte(rows)); err != nil || len(got) != 60_000 {
+		t.Errorf("60,000 rows with most fields left out: %d rows, %v", len(got), err)
+	}
+	numbers := "[" + strings.TrimSuffix(strings.Repeat("7,", 500_000), ",") + "]"
+	if got, err := validate.Parse[[]int](v, []byte(numbers)); err != nil || len(got) != 500_000 {
+		t.Errorf("500,000 numbers: %d numbers, %v", len(got), err)
 	}
 }

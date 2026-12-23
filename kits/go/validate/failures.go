@@ -1,0 +1,113 @@
+package validate
+
+import (
+	"reflect"
+	"strconv"
+
+	"github.com/go-playground/validator/v10"
+)
+
+// validator collects every failure before it returns one, and writes each
+// one's path twice. So a small body can ask for gigabytes: 5,000 bad items
+// under one key of 500 KB, or 300,000 empty objects of a type with ten required
+// pointers. What a document could make it write is limited to maxFailures
+// bytes, or to failuresRatio times the document's size when that is more.
+const (
+	maxFailures   = 32 * MaxBody
+	failuresRatio = 8
+)
+
+// failureSize is about what validator keeps for one failure beside its path.
+const failureSize = 300
+
+// failures adds up the most that v could write about a value.
+type failures struct {
+	v     *validator.Validate
+	limit int
+	size  int
+	// refused holds, for each struct type, the fields that v refuses when they are empty. While it is
+	// nil, every empty field counts.
+	refused map[reflect.Type]map[string]bool
+}
+
+// tooMany reports whether v could write more than the limit about value.
+func tooMany(v *validator.Validate, value reflect.Value, documentSize int) bool {
+	f := failures{v: v, limit: max(maxFailures, failuresRatio*documentSize)}
+	f.walk(value, 0)
+	if f.size <= f.limit {
+		return false
+	}
+	// Rare: a value this large is walked again, and asks v which empty fields it refuses.
+	f.size, f.refused = 0, map[reflect.Type]map[string]bool{}
+	f.walk(value, 0)
+
+	return f.size > f.limit
+}
+
+// walk adds what v could write below value, whose own path is length long. It
+// follows the Go value and not the JSON, because v does: a type that decodes
+// itself can hold fields that have rules.
+func (f *failures) walk(value reflect.Value, length int) {
+	if f.size > f.limit {
+		return
+	}
+	switch value.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		if !value.IsNil() {
+			f.walk(value.Elem(), length)
+		}
+	case reflect.Struct:
+		for i := range value.NumField() {
+			f.field(value, i, length)
+		}
+	case reflect.Slice, reflect.Array:
+		if value.Type().Elem().Kind() == reflect.Uint8 {
+			return // bytes, and not a list
+		}
+		for i := range value.Len() {
+			f.enter(value.Index(i), length+len("[]")+len(strconv.Itoa(i)))
+		}
+	case reflect.Map:
+		for item := value.MapRange(); item.Next(); {
+			key := 20 // the most digits a number has
+			if item.Key().Kind() == reflect.String {
+				key = item.Key().Len()
+			}
+			f.enter(item.Value(), length+len("[]")+key)
+		}
+	default:
+	}
+}
+
+func (f *failures) enter(value reflect.Value, length int) {
+	f.size += length
+	f.walk(value, length)
+}
+
+func (f *failures) field(parent reflect.Value, index, length int) {
+	field, value := parent.Type().Field(index), parent.Field(index)
+	if !field.IsExported() && !field.Anonymous {
+		return
+	}
+	length += 1 + len(field.Name)
+	if !value.IsZero() {
+		f.enter(value, length)
+	} else if f.refused == nil || f.refusesEmpty(parent.Type(), field.Name) {
+		f.size += failureSize + length
+	}
+}
+
+// refusesEmpty reports whether v refuses the field of an empty t: such a field
+// costs a document nothing to leave out, and each object without it is a failure.
+func (f *failures) refusesEmpty(t reflect.Type, name string) bool {
+	names, ok := f.refused[t]
+	if !ok {
+		names = map[string]bool{}
+		for _, one := range fieldErrors(f.v.Struct(reflect.New(t).Interface())) {
+			names[one.StructField()] = true
+		}
+		f.refused[t] = names
+	}
+
+	return names[name]
+}

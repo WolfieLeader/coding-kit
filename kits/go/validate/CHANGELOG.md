@@ -5,12 +5,13 @@ All notable changes to the `validate` Go module (`github.com/WolfieLeader/coding
 ## Unreleased
 
 ### Security
-- **A small body could fill a server's memory.** Four documents under 1 MiB took gigabytes, in `Decode`, `Parse`, `ParseXML`, `ParseValue` and `yaml.Parse`. Every version before this one is affected.
+- **A small body could fill a server's memory.** Documents under 1 MiB took gigabytes, in every parser of this module. Every version before this one is affected.
   - **Many bad values under one long map key:** `validator` writes the key into every failure, so 502 KB of JSON took 7.3 GB. It needs a `T` with a map of values that have rules.
   - **Deep nesting:** each level kept its whole path. 878 KB of XML took 2 GB for any `T`, and 287 KB of JSON took 1.8 GB for a `T` that holds itself.
-  - **YAML aliases:** 494 KB with 2,000 aliases of one string took 5.8 GB.
+  - **Many empty objects:** 996 KB of `{}` took 1 GB for a `T` whose items have ten required pointers.
+  - **YAML aliases and TOON rows:** 494 KB with 2,000 aliases of one string took 5.8 GB, and 199 KB with 1,000 rows under one long key took 1.6 GB.
 
-  Each now takes under 20 MB. A document is `malformed` when the paths of its values add up to more than 1 MiB and more than 64 times its size, or when its YAML aliases write out to more than 1 MiB and more than 10 times its size. A real document reaches the first limit only when it nests hundreds of levels deep.
+  The empty objects now take 192 MB, and each of the others under 60 MB. A document is `malformed` when what `validator` could write about its failures passes 32 MiB and 8 times its size, or when its YAML aliases or TOON rows write out to more than 1 MiB and 10 times its size. A field that is left out counts only when your rules refuse it empty, so 60,000 rows with most fields left out still pass. A list of up to 1 MiB of bad items still costs about 100 times its size: give a list a `max` rule.
 
 ## 0.1.0
 

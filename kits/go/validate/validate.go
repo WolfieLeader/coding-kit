@@ -124,16 +124,16 @@ func Parse[T any](v *validator.Validate, data []byte) (T, error) {
 		return zero, decodeError(typ, err)
 	}
 
-	w := walk{limit: max(MaxBody, maxPathRatio*len(data))}
+	var w walk
 	if tree == nil {
 		w.add("null")
 	}
 	w.presence(typ, tree)
-	if w.spent > w.limit {
-		return zero, fail(http.StatusBadRequest, "", "malformed")
-	}
 	issues := w.issues
 	if len(issues) < MaxIssues {
+		if tooMany(v, reflect.ValueOf(&out).Elem(), len(data)) {
+			return zero, fail(http.StatusBadRequest, "", "malformed")
+		}
 		issues = append(issues, ruleIssues(v, typ, reflect.ValueOf(&out).Elem(), issues)...)
 	}
 	if len(issues) > 0 {
@@ -423,30 +423,16 @@ func (t trail) path() string {
 	return b.String()
 }
 
-// maxPathRatio is how many times a document's size the paths of its values may
-// add up to, once they pass MaxBody. validator writes a path for each value that
-// fails a rule, so 5,000 bad items under one key of 500 KB would take 7 GB. A
-// list of one-digit numbers reaches 64 only where its own path is 128 long.
-const maxPathRatio = 64
-
 // walk reports missing and null members, up to MaxIssues of them.
 type walk struct {
 	at     trail
-	length int // of at, as a path
-	spent  int // the length of every path so far
-	limit  int // stop when spent is past it
 	issues []Issue
 }
 
 // enter runs check at a member or an item of the value the walk is at.
 func (w *walk) enter(token string, check func()) {
 	w.at = append(w.at, token)
-	w.length += 1 + len(token)
-	w.spent += w.length
-	if w.spent <= w.limit {
-		check()
-	}
-	w.length -= 1 + len(token)
+	check()
 	w.at = w.at[:len(w.at)-1]
 }
 
@@ -650,10 +636,7 @@ func ruleIssues(v *validator.Validate, t reflect.Type, value reflect.Value, seen
 	default:
 		return nil
 	}
-	errs, ok := errors.AsType[validator.ValidationErrors](err)
-	if !ok {
-		return nil
-	}
+	errs := fieldErrors(err)
 	reported := make(map[string]bool, len(seen))
 	for _, issue := range seen {
 		reported[issue.Path] = true
@@ -683,6 +666,13 @@ func ruleIssues(v *validator.Validate, t reflect.Type, value reflect.Value, seen
 	sortByPath(issues[start:])
 
 	return issues[:min(len(issues), MaxIssues-len(seen))]
+}
+
+// fieldErrors is the failures in what validator returned, if any.
+func fieldErrors(err error) validator.ValidationErrors {
+	errs, _ := errors.AsType[validator.ValidationErrors](err)
+
+	return errs
 }
 
 func sortByPath(issues []Issue) {
