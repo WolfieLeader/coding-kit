@@ -6,10 +6,10 @@ Custom `go/analysis` passes and upstream `golang.org/x/tools` passes not yet wir
 
 ```sh
 # Pinned in the project's go.mod as a tool (run via `go tool coding-kit ./...`)
-go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.3.0
+go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.3.1
 
 # Or a standalone binary on PATH
-go install github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.3.0
+go install github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.3.1
 ```
 
 Run directly on any module:
