@@ -387,7 +387,8 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       { ...blood, name: "blood packages", args: ["pkg", "fetch"] },
       { ...blood, name: "blood check", args: ["check"], after: "blood packages" },
       { ...blood, name: "blood lint", args: ["lint", "coding_kit"], after: "blood check" },
-      { ...blood, name: "blood test", args: ["test"], after: "blood lint" },
+      // Some tests compile a new Blood project, which takes 12 s on CI. Blood's own limit is 30 s.
+      { ...blood, name: "blood test", args: ["test", "--timeout", "120"], after: "blood lint" },
     );
   }
 
