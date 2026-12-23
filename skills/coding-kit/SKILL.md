@@ -84,7 +84,7 @@ When a repository keeps its own linter config and wants specific custom rules:
 3. Copy `kits/go/templates/Makefile` to the module root (`make verify`, `make full`, `make fix`) and set `ROLE` and `INTEGRATION_TAGS`.
 
 4. Copy the structural templates that apply:
-   - `kits/go/templates/routes/`: tests fail on unreviewed HTTP route drift.
+   - `kits/go/templates/routes/`: a test knocks on every route, and fails for one that answers a caller with no session and isn't on the reviewed public list.
    - `kits/go/templates/architecture/architecture_test.go.tmpl`: holds package folders and which modules may import each other. Set `policy` to the folders the repository has.
 
 ## 3. SQL and infrastructure kits

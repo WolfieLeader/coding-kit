@@ -6,6 +6,7 @@ All notable changes to `coding-kit` are documented in this file.
 
 ### Added
 - **A page for every rule**, in [`docs/rules`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/docs/rules/README.md) and in the package: why the rule is there, a bad example and a good one. The tests run each example. The two Opengrep rules have [a page too](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/docs/opengrep.md). One list per tool says which rules of Oxlint, Effect, Stylelint and `html-validate` are on, and why.
+- **A test that knocks on every route**, for Hono (`testing/route-walk.ts`) and Go (`go/templates/routes/walk_test.go`). It asks the app for its routes, and a new one fails until it refuses a caller with no session, or a person puts it on the public list with a reason. It also reports a write that another site can send, a body with no limit, a signed-in answer that a shared cache may keep, a page that any site can frame, and a debug page. You give it your app, a way to sign in and the public list.
 
 ### Fixed
 - **`effect-error-channel` sees Drizzle's relational reads in a loop.** `yield* db.query.users.findFirst()` once per item passed, and `yield* db.select()` didn't.
@@ -29,6 +30,7 @@ All notable changes to `coding-kit` are documented in this file.
 
 Copy these templates again if you use them:
 - **`go/templates/service/main.go.tmpl` finishes its requests on SIGTERM.** The signal's context was every request's context too, so the drain cancelled what it waited for.
+- **`go/templates/routes/routes_test.go` lists only the public routes.** A route that refuses a caller with no session needs no line, so `Unreviewed` is gone.
 - **`go/templates/routes/routes.go` keeps its `ServeMux` private.** A route registered on the one inside was served, and missing from the reviewed list.
 - **`setups/queues.ts` never acknowledges a job that isn't done.** When another worker held the lease, or this one lost it, the handler returned, and the broker deleted the job. It now throws, so the broker delivers it again. Let your broker retry for longer than the lease.
 - **`ts/env.ts` keeps the value out of its errors.** A malformed URL was printed whole when startup failed, with its password.
