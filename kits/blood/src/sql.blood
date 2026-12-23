@@ -153,7 +153,7 @@ priv fn slot(code: [Token], constants: Set<str>, hole: Hole, query: u64) -> Slot
         }
     }
     if can_drop_out(code, hole) { return .Filter }
-    if value_source(code, constants, hole.tokens, MAX_STEPS) is .Fixed { .Value } else { .Unknown }
+    if value_source(code, constants, hole.tokens, []) is .Fixed { .Value } else { .Unknown }
 }
 
 /// Whether `let x = x ?? ...` or `.Some(x)` gives the name to another value.

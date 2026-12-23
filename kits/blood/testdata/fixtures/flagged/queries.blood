@@ -105,3 +105,59 @@ pub fn forget_params(mut db: bsqlite.Database, name: str) -> i64 needs { std.sys
 pub fn forget_returning(mut db: bsqlite.Database, name: str) needs { std.sys.Fs } fails { bsqlite.Error } {
     let _ = db.returning("DELETE FROM users WHERE name = '".concat(name).concat("' RETURNING id"))?
 }
+
+priv fn run_text(text: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec(text, [])?
+}
+
+/// The value goes through two functions of ours.
+@inline
+priv fn run_twice(is_loud: bool, text: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let more = text.clone()
+    if is_loud { run_text("DELETE FROM archive WHERE true")? } else { run_text(more)? }
+}
+
+pub fn forget_here(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    run_text("DELETE FROM users WHERE name = '$name'")?
+}
+
+pub fn forget_far(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let text = "DELETE FROM users WHERE name = '".concat(name).concat("'")
+    run_twice(false, text)?
+}
+
+pub struct Archive {
+    table: str
+}
+
+priv fn Archive.run(archive: Archive, text: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let _ = archive.table.len()
+    sql.exec(text, [])?
+}
+
+pub fn forget_archived(archive: Archive, name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    archive.run("DELETE FROM archive WHERE name = '$name'")?
+}
+
+priv fn run_direct(mut db: bsqlite.Database, text: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.exec(text)?
+}
+
+pub fn forget_directly(mut db: bsqlite.Database, name: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    run_direct(mut db, "DELETE FROM users WHERE name = '$name'")?
+}
+
+/// A builder joins too.
+pub fn forget_built(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let text = std.text.Builder.new()
+    text.push_str("DELETE FROM users WHERE name = '")
+    text.push_str(name)
+    text.push_str("'")
+    sql.exec(text.to_str(), [])?
+}
+
+pub fn forget_lines(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let text = std.text.Builder.from_str("DELETE FROM users WHERE name =")
+    text.push_line("'$name'")
+    sql.exec(text.finish(), [])?
+}

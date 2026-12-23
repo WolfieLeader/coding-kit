@@ -98,3 +98,47 @@ pub fn drop_direct(mut db: bsqlite.Database, name: str, is_old: bool) needs { st
     let text = "DELETE FROM $table WHERE name = ?1 AND kind <> 'none' RETURNING id"
     let _ = db.returning_params(text, [bsqlite.OwnedVal.text(name)])?
 }
+
+priv fn run_text(text: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec(text, [])?
+}
+
+/// Our own function gets fixed texts, a constant and a number.
+pub fn clear_users(is_all: bool, number: u64) needs { sql.Db } fails { sql.Error } {
+    let _ = run_text(if is_all { "DELETE FROM users WHERE true" } else { "DELETE FROM users WHERE kind = 'old'" })?
+    let _ = run_text("INSERT INTO archive SELECT ${COLUMNS} FROM users ORDER BY id LIMIT $number")?
+}
+
+/// A text for a person, in a function that runs a fixed one.
+priv fn run_named(name: str, text: str) -> str needs { sql.Db } fails { sql.Error } {
+    let count = sql.exec(text, [])?
+    "$name: $count rows"
+}
+
+pub fn clear_named(name: str) -> str needs { sql.Db } fails { sql.Error } {
+    run_named("for $name", "DELETE FROM users WHERE true")?
+}
+
+/// A builder of fixed pieces and numbers.
+pub fn clear_built(is_newest: bool, number: u64) -> i64 needs { sql.Db } fails { sql.Error } {
+    let text = std.text.Builder.with_capacity(64)
+    text.push_str("INSERT INTO archive SELECT ${COLUMNS} FROM users ORDER BY id")
+    if is_newest { text.push_str(" DESC") }
+    text.push_str(" LIMIT $number")
+    sql.exec("${text.to_str()} OFFSET 1", [])?
+}
+
+/// The pieces of a query with no quotes around them, as bsqlite needs them.
+priv fn run_direct(mut db: bsqlite.Database, text: str, name: str) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    db.exec_params(text, [bsqlite.OwnedVal.text(name)])?
+}
+
+pub fn drop_directly(mut db: bsqlite.Database, table: str, name: str) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    run_direct(mut db, "DELETE FROM $table WHERE name = ?1 AND kind <> 'none'", "it's $name")?
+}
+
+pub fn copy_pages(count: u64) needs { sql.Db } fails { sql.Error } {
+    for i in 0..count {
+        let _ = sql.exec("INSERT INTO archive SELECT id, name FROM users ORDER BY id LIMIT 20 OFFSET ${i * 20}", [])?
+    }
+}

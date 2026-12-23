@@ -1,0 +1,117 @@
+/// Finds the queries beside a transaction: in its block, and not on its handle.
+namespace coding_kit
+
+/// Where the handle of the transaction is that the call at `at` opens, and where its block ends:
+/// `sql.tx(|mut tx: sql.Tx| ...)`, `sql.tx { mut tx => ... }`, or our own function with such a block.
+priv fn transaction_block(code: [Token], at: u64) -> Option<(u64, u64)> {
+    let is_ours = code[at].text == "sql.tx" || code[at].text.starts_with("sql.tx_")
+    let from = at + 1
+    let end = code.len()
+    if call_open(code, at) is .Some(open) {
+        end = closing(code, open)
+        from = end + 1
+        if !is_at(code, from, "{") {
+            from = open + 1
+            while from < end && !is_at(code, from, "|") && !is_at(code, from, "{") {
+                from = if is_opener(code[from]) { closing(code, from) + 1 } else { from + 1 }
+            }
+        }
+    }
+    if !is_at(code, from, "{") && !is_at(code, from, "|") { return .None }
+    if is_at(code, from, "{") { end = closing(code, from) }
+    let handle = from + 1
+    while is_at(code, handle, "mut") || is_at(code, handle, "(") { handle += 1 }
+    let is_typed = is_at(code, handle + 1, ":") && is_at(code, handle + 2, "sql.Tx")
+    if handle < end && (is_ours || is_typed) { .Some((handle, end)) } else { .None }
+}
+
+priv fn check_transaction(code: [Token], program: Program, home: str, i: u64, mut found: Vec<Report>) {
+    let (handle, end) = transaction_block(code, i) ?? return
+    let tx = code[handle].text
+    let at = handle + 1
+    while at < end {
+        // provide { sql.InTx(tx.id()) } { ... } sends its queries into the transaction.
+        if is_at(code, at, "provide") && is_at(code, at + 1, "{") {
+            let layers = closing(code, at + 1)
+            if names(code[at + 2..layers], tx) || code[at + 2..layers].any({ t => t.text.starts_with("sql.") }) {
+                at = closing(code, layers + 1) + 1
+                continue
+            }
+        }
+        if code[at].kind is .Name && runs_outside(code, program, home, at, tx) {
+            found.push(Report {
+                line: code[at].line,
+                check: "sql-tx",
+                message: "this runs outside the transaction around it, so a rollback leaves what it did: give the query to `$tx`, or put the call in provide { sql.InTx($tx.id()) } { ... }",
+            })
+        }
+        // A block in this one is checked by itself.
+        at = if transaction_block(code, at) is .Some(inner) { inner.1 } else { at + 1 }
+    }
+}
+
+/// Whether the code uses a variable: `tx`, or `tx.id()`.
+priv fn names(code: [Token], name: str) -> bool {
+    code.any({ t => t.kind is .Name && (t.text == name || t.text.starts_with("$name.")) })
+}
+
+/// Whether the call at `at` runs a query, and not on the handle `tx`.
+priv fn runs_outside(code: [Token], program: Program, home: str, at: u64, tx: str) -> bool {
+    let name = code[at].text
+    if transaction_block(code, at) is .Some(_) { return true }
+    let open = call_open(code, at) ?? return false
+    if asks_database(name) { return true }
+    let is_whole = !is_at(code, at - 1, ".")
+    if is_whole && callee(code, program, home, name) is .Some(called) {
+        return called.0.needs_db && !names(code[open..closing(code, open)], tx)
+    }
+    // tx.exec(query) has the query as its argument, and query.exec() has none.
+    let method = last_part(name)
+    if !(runs_query(method) || method == "run") || method == "prepare" || closing(code, open) > open + 1 { return false }
+    if !is_whole { return is_query(code, program, home, chain_start(code, at - 1)) }
+    if method.len() == name.len() { return false }
+    let owner = name[..name.len() - method.len() - 1]
+    if type_of(code, owner) == "sql.Query" { return true }
+    for i in 0..at {
+        if is_at(code, i, owner) && given_at(code, i) is .Some(from) && is_query(code, program, home, from) { return true }
+    }
+    false
+}
+
+/// The functions of Blood's sql package that run on the `sql.Db` around them.
+priv fn asks_database(name: str) -> bool {
+    if !name.starts_with("sql.") { return false }
+    match name[4..] {
+        "column" | "each" | "migrate" | "savepoint" | "exec_script" | "patch_one" | "patch_opt" | "Batch.run" => true
+        rest => (is_sql_call(name) && !is_sql_piece(name)) || rest.starts_with("load_many") || rest.starts_with("insert_many")
+    }
+}
+
+/// Whether the expression at `at` is a query that can run: `sql"..."`, `sql.batch()`, or the call of a
+/// function that returns one.
+priv fn is_query(code: [Token], program: Program, home: str, at: u64) -> bool {
+    if at >= code.len() { return false }
+    let t = code[at]
+    if t.kind is .Text { return t.is_sql }
+    if t.kind is .Other { return false }
+    t.text.starts_with("sql.") || (callee(code, program, home, t.text) is .Some(called) && called.0.gives_query)
+}
+
+/// Where the expression before the dot at `dot` starts: `find(id)` in `find(id).with_prepare(.Never).exec()`.
+priv fn chain_start(code: [Token], dot: u64) -> u64 {
+    let i = dot
+    while i > 0 {
+        i -= 1
+        if is_closer(code[i]) {
+            let depth: u64 = 1
+            while i > 0 && depth > 0 {
+                i -= 1
+                if is_closer(code[i]) { depth += 1 }
+                if is_opener(code[i]) { depth -= 1 }
+            }
+        } else if !(code[i].kind is .Other) && !(i > 0 && is_at(code, i - 1, ".")) {
+            return i
+        }
+    }
+    0
+}

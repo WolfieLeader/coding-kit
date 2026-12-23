@@ -2,7 +2,7 @@
 
 The name `../../etc/passwd` walks out of the folder it is joined to. Open files through something that stays inside.
 
-Checked by `coding-kit.path-traversal` (TypeScript), `G703` (Go) and nothing yet (Blood).
+Checked by `coding-kit.path-traversal` (TypeScript), `G703` (Go) and `file-path` (Blood).
 
 ## Bad: the name is joined to the folder
 
