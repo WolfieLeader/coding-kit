@@ -4,7 +4,7 @@
 
 services:
   postgres:
-    image: postgres:19-alpine
+    image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: dev-only-password
@@ -22,7 +22,7 @@ services:
       retries: 10
 
   valkey:
-    image: valkey/valkey:9-alpine
+    image: valkey/valkey:9-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
     environment:
       TZ: UTC
     # Use `allkeys-lru` for pure caching; switch to `noeviction` if running BullMQ on this instance.

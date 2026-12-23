@@ -6,7 +6,7 @@ import { errorResponse, jsonResponse } from "../ts/respond.ts";
  * Copy-and-adapt Hono 5 service starter (+ optional Effect bridge).
  *
  * Wire into `new Hono()` in your service entrypoint:
- * - Register `bodyLimit` (from `hono/body-limit`) and `securityHeadersMiddleware` on all routes.
+ * - Register `bodyLimit` (from `hono/body-limit`) and `secureHeaders` (from `hono/secure-headers`) on all routes.
  * - Register `createErrorHandler(logger)` via `app.onError(...)`.
  * - Expose `/healthz` (process alive) and `/readyz` (dependencies reachable).
  * - Use `runEffectHandler` (or `ManagedRuntime` in full-Effect services) to run Effect 4 inside Hono routes.
@@ -23,6 +23,10 @@ export function applySecurityHeaders(response: Response, options: { readonly sen
   headers.set("x-content-type-options", "nosniff");
   headers.set("referrer-policy", "strict-origin-when-cross-origin");
   headers.set("x-frame-options", "DENY");
+  headers.set("strict-transport-security", "max-age=31536000");
+  if (!headers.has("content-security-policy")) {
+    headers.set("content-security-policy", "frame-ancestors 'none'");
+  }
   if (options.sensitive === true) {
     headers.set("cache-control", "no-store");
   }
@@ -31,6 +35,11 @@ export function applySecurityHeaders(response: Response, options: { readonly sen
     statusText: response.statusText,
     headers,
   });
+}
+
+/** Hono's `HTTPException`: its middleware throws one for 401, 403 and 413, with the answer inside. */
+function isHttpException(err: unknown): err is { readonly status: number; readonly getResponse: () => Response } {
+  return err instanceof Error && "getResponse" in err && "status" in err;
 }
 
 export function createErrorHandler(logger: Logger): (err: unknown, requestId?: string) => Response {
@@ -42,6 +51,8 @@ export function createErrorHandler(logger: Logger): (err: unknown, requestId?: s
       }
       return errorResponse(err, opts);
     }
+
+    if (isHttpException(err) && err.status < 500) return err.getResponse();
 
     logger.error("unhandled_request_error", {
       requestId,

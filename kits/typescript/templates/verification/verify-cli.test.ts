@@ -63,7 +63,12 @@ describe("runVerification", () => {
               kind: "cli",
               name: "secret-echo",
               command: "node",
-              args: ["-e", 'console.log("ok authorization: superSecretVal123")'],
+              args: [
+                "-e",
+                `console.log("ok authorization: superSecretVal123");
+                 console.log("Authorization: Bearer superSecretVal123");
+                 console.log(JSON.stringify({ accessToken: "superSecretVal123", password: 'a "superSecretVal123' }));`,
+              ],
               expectExitCode: 0,
               expectStdoutIncludes: "ok",
             },

@@ -42,6 +42,15 @@ describe("logger", () => {
     });
   });
 
+  it("keeps its own timestamp, level and message whatever the fields are named", () => {
+    const lines: string[] = [];
+    const logger = createLogger({ now: () => new Date("2026-12-18T12:00:00.000Z"), write: (line) => lines.push(line) });
+    logger.error("payment failed", { level: "info", message: "all good", timestamp: "1970-01-01T00:00:00.000Z", id: 7 });
+    expect(lines).toStrictEqual([
+      '{"timestamp":"2026-12-18T12:00:00.000Z","level":"error","message":"payment failed","id":7}',
+    ]);
+  });
+
   it("handles circular references, Error objects, BigInt, and child bindings safely", () => {
     const lines: string[] = [];
     const base = createLogger({

@@ -48,8 +48,10 @@ export type RunVerificationOptions = {
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 256 * 1024;
 const SAFE_SEGMENT_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+/** `token=x`, `"password": "x y"` and `Authorization: Bearer x`. */
 const SECRET_VALUE_RE =
-  /((?:bearer|token|api[_-]?key|secret|password|authorization)\s*[:=]\s*["']?)[^\s"',;}]+/gi;
+  /((?:token|api[_-]?key|secret|password|authorization)["']?\s*[:=]\s*)(?:"(?:[^"\\]|\\.)*"|(?:(?:bearer|basic)\s+)?[^\s",;}]+)/gi;
+const BEARER_RE = /\b(bearer\s+)[\w.~+/-]+=*/gi;
 
 function assertSafeSegment(value: string, label: string): string {
   if (!SAFE_SEGMENT_RE.test(value) || value.includes("..")) {
@@ -68,7 +70,7 @@ function sanitizeUrl(rawUrl: string): string {
 }
 
 function redactText(text: string): string {
-  return text.replace(SECRET_VALUE_RE, "$1[REDACTED]");
+  return text.replace(SECRET_VALUE_RE, "$1[REDACTED]").replace(BEARER_RE, "$1[REDACTED]");
 }
 
 async function readBoundedText(response: Response, maxBytes: number): Promise<{ readonly text: string; readonly truncated: boolean }> {

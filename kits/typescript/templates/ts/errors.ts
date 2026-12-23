@@ -68,7 +68,9 @@ const DEFAULT_PUBLIC_MESSAGES: Readonly<Record<ErrorCode, string>> = {
 
 export type AppErrorOptions = {
   readonly code: ErrorCode;
+  /** For the log. The caller never sees it. */
   readonly message: string;
+  /** What the caller sees. Without it, a sentence that fits the code. */
   readonly publicMessage?: string;
   readonly details?: Readonly<Record<string, unknown>>;
   readonly cause?: unknown;
@@ -95,10 +97,7 @@ export class AppError extends Error {
     this.name = "AppError";
     this.code = options.code;
     this.status = ERROR_HTTP_STATUS[options.code];
-    this.publicMessage =
-      options.code === "INTERNAL"
-        ? (options.publicMessage ?? DEFAULT_PUBLIC_MESSAGES.INTERNAL)
-        : (options.publicMessage ?? options.message);
+    this.publicMessage = options.publicMessage ?? DEFAULT_PUBLIC_MESSAGES[options.code];
     this.details = options.details;
   }
 

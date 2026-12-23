@@ -108,13 +108,9 @@ export function createLogger(options: LoggerOptions = {}): Logger {
   };
 
   const emit = (level: LogLevel, message: string, fields?: LogFields): void => {
-    const merged: Record<string, unknown> = {
-      timestamp: now().toISOString(),
-      level,
-      message,
-      ...redactFields(baseBindings),
-      ...(fields !== undefined ? redactFields(fields) : {}),
-    };
+    const own = { timestamp: now().toISOString(), level, message };
+    // First so that they lead the line, and last so that no field replaces them.
+    const merged = { ...own, ...redactFields({ ...baseBindings, ...fields }), ...own };
     write(JSON.stringify(merged), level);
   };
 

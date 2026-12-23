@@ -30,9 +30,17 @@ describe("auth setup primitives", () => {
     expect(await verifyPassword("wrong", highCostHash)).toBe(false);
   });
 
+  it("does the work of a check when there is no such user", async () => {
+    const started = process.cpuUsage();
+    expect(await verifyPassword("any-password", undefined)).toBe(false);
+    expect(process.cpuUsage(started).user).toBeGreaterThan(5_000);
+  });
+
   it("compares tokens in constant time", () => {
     expect(constantTimeEqual("tok_abc", "tok_abc")).toBe(true);
     expect(constantTimeEqual("tok_abc", "tok_abd")).toBe(false);
     expect(constantTimeEqual("tok_abc", "tok_abcd")).toBe(false);
+    // An unset secret must not let an empty token in.
+    expect(constantTimeEqual("", "")).toBe(false);
   });
 });
