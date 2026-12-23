@@ -106,6 +106,31 @@ describe("runVerification", () => {
     }
   });
 
+  it.each([
+    "bearer=SECRET123",
+    "Authorization: Token SECRET123",
+    '{"password":"SECRET123',
+    JSON.stringify({ body: JSON.stringify({ password: "SECRET123" }) }),
+    "api_key='SECRET123 x'",
+  ])("keeps the secret out of the saved output: %s", async (line) => {
+    const outDir = mkdtempSync(join(tmpdir(), "coding-kit-vcli-secret-"));
+    try {
+      const command = { command: "node", args: ["-e", "console.log(process.argv[1])", line] };
+      const probe = { kind: "cli", name: "echo", ...command, expectExitCode: 0, expectStdoutIncludes: "" } as const;
+      const artifacts = [{ name: "echo.txt", kind: "text", required: true }] as const;
+      await runVerification({
+        features: [{ id: "cli", title: "CLI", owner: "platform", routes: [], probes: [probe], artifacts }],
+        baseUrl: "http://127.0.0.1:3000",
+        outDir,
+      });
+      const saved = readFileSync(join(outDir, "cli", "echo.txt"), "utf8");
+      expect(saved).toContain("[REDACTED]");
+      expect(saved).not.toContain("SECRET123");
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
   it("reports a command that can't start as a failed probe", async () => {
     const outDir = mkdtempSync(join(tmpdir(), "coding-kit-vcli-missing-"));
     try {

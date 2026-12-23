@@ -110,7 +110,8 @@ export function createLogger(options: LoggerOptions = {}): Logger {
   const emit = (level: LogLevel, message: string, fields?: LogFields): void => {
     const own = { timestamp: now().toISOString(), level, message };
     // First so that they lead the line, and last so that no field replaces them.
-    const merged = { ...own, ...redactFields({ ...baseBindings, ...fields }), ...own };
+    // Apart, so that a value in both the bindings and the fields is written twice, and not as circular.
+    const merged = { ...own, ...redactFields(baseBindings), ...redactFields(fields ?? {}), ...own };
     write(JSON.stringify(merged), level);
   };
 

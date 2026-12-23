@@ -51,6 +51,13 @@ describe("logger", () => {
     ]);
   });
 
+  it("writes a value that is in both the bindings and the fields twice", () => {
+    const lines: string[] = [];
+    const user = { id: 1 };
+    createLogger({ write: (line) => lines.push(line) }).child({ user }).info("transfer", { actor: user });
+    expect(JSON.parse(lines[0] ?? "")).toMatchObject({ user: { id: 1 }, actor: { id: 1 } });
+  });
+
   it("handles circular references, Error objects, BigInt, and child bindings safely", () => {
     const lines: string[] = [];
     const base = createLogger({
