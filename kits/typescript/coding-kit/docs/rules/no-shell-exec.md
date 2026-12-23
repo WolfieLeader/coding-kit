@@ -48,4 +48,4 @@ spawn("sh", ["-c", 'echo "$1"', "_", userInput]);
 
 ## Details
 
-Refuse `child_process.exec`/`execSync`, `shell: true`, and `sh -c` with a dynamic script, including `Bun.spawn` and Bun Shell (`$`) with `{ raw: dynamic }`; use `execFile`/`spawn` with argv arrays.
+Refuse `child_process.exec`/`execSync`, `shell: true`, and `sh -c` with a dynamic script, including `Bun.spawn` and Bun Shell (`$`) with `{ raw: dynamic }`; use `execFile`/`spawn` with argv arrays. A script that is wholly written in the code passes, and in a test file one that no text from outside reaches.

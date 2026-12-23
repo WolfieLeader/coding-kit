@@ -1,4 +1,6 @@
 import {
+  enclosingFunction,
+  FUNCTION_TYPES,
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
@@ -6,6 +8,7 @@ import {
   getStringValue,
   isAstNode,
   isUndefinedNode,
+  nameOf,
   resolveConstExpr,
   resolveStaticBoolean,
   unwrapExpression,
@@ -28,6 +31,8 @@ const RESOURCE_STARTERS = new Set([
   "getUserMedia",
   "watchPosition",
 ]);
+
+const STOPS_ONCE = new Set(["clearTimeout", "cancelAnimationFrame", "cancelIdleCallback"]);
 
 const RESOURCE_CONSTRUCTORS = new Set([
   "AbortController",
@@ -98,6 +103,48 @@ function removesItself(call: AstNode, context: RuleContext): boolean {
   );
 }
 
+/** Starters that run their callback once. */
+const RUN_ONCE = new Set(["setTimeout", "requestAnimationFrame", "requestIdleCallback"]);
+const MOVES_VIEW = new Set(["blur", "focus", "scroll", "scrollBy", "scrollIntoView", "scrollTo"]);
+
+/** `() => list.current?.scrollTo(...)`: once the element is gone, a late run finds none and does nothing. */
+function onlyMovesView(callback: AstNode | undefined): boolean {
+  if (callback === undefined || !FUNCTION_TYPES.has(callback.type) || !isAstNode(callback.body)) return false;
+  const { body } = callback;
+  const steps = body.type === "BlockStatement" ? getBlockStatements(body).map((step) => step.expression) : [body];
+  return (
+    steps.length > 0 &&
+    steps.every((step) => {
+      const call = isAstNode(step) ? unwrapExpression(step) : undefined;
+      const callee = call?.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
+      return callee?.optional === true && MOVES_VIEW.has(getMemberPropertyName(callee) ?? "");
+    })
+  );
+}
+
+/** `timer.current = setTimeout(...)`, where the cleanup of another effect stops `timer.current`. */
+function isStoppedByAnotherEffect(call: AstNode, effect: AstNode, context: RuleContext): boolean {
+  const kept = call.parent?.type === "AssignmentExpression" ? unwrapExpression(call.parent.left) : undefined;
+  if (kept?.type !== "MemberExpression" || getMemberPropertyName(kept) !== "current") return false;
+  const name = context.sourceCode.getText(kept);
+  let stops = false;
+  walkAst(enclosingFunction(effect), (node) => {
+    const parent = node.parent;
+    // `return () => clearTimeout(timer.current)`, right in the effect's own function.
+    const isCleanup =
+      FUNCTION_TYPES.has(node.type) &&
+      (parent?.type === "ReturnStatement" || (parent?.type === "ArrowFunctionExpression" && parent.body === node));
+    const owner = isCleanup ? enclosingFunction(node)?.parent : undefined;
+    if (owner?.type !== "CallExpression" || !isEffectHookCall(owner)) return;
+    walkAst(node, (step) => {
+      const isStop = step.type === "CallExpression" && STOPS_ONCE.has(nameOf(step.callee) ?? "");
+      const stopped = isStop ? unwrapExpression(step.arguments?.[0]) : undefined;
+      if (stopped !== undefined && context.sourceCode.getText(stopped) === name) stops = true;
+    });
+  });
+  return stops;
+}
+
 /** `fetch(url)` or a Hono client's `$get`, which load data. A POST from an effect sends some, such as a page view. */
 function loadsData(call: AstNode, name: string, context: RuleContext): boolean {
   if (name === "$get") return true;
@@ -118,6 +165,8 @@ function findFetchOrResourceStart(
   let fetchNode: AstNode | undefined;
   let started: { readonly node: AstNode; readonly name: string } | undefined;
   const listeners = new Set<AstNode>();
+  const needsCleanup = (call: AstNode): boolean =>
+    !onlyMovesView(unwrapExpression(call.arguments?.[0])) && !isStoppedByAnotherEffect(call, callback, context);
 
   walkAst(isAstNode(callback.body) ? callback.body : undefined, (current) => {
     // A listener runs on its event, not when the effect does.
@@ -137,6 +186,7 @@ function findFetchOrResourceStart(
       if (listener !== undefined) listeners.add(listener);
       if (removesItself(current, context)) return undefined;
     }
+    if (RUN_ONCE.has(name) && !needsCleanup(current)) return undefined;
     if (RESOURCE_STARTERS.has(name)) started ??= { node: current, name };
     return undefined;
   });

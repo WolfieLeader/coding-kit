@@ -38,4 +38,4 @@ if (apiKey === "") {
 
 ## Details
 
-Require `crypto.timingSafeEqual` where a caller's guess meets a secret, token, signature or HMAC. Two values that the program itself holds pass.
+Require `crypto.timingSafeEqual` where a caller's guess meets a secret, token, signature or HMAC. Two values that the program itself holds pass. So does a kept value that the next line replaces (`if (kept === token) return client; kept = token;`).

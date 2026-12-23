@@ -37,4 +37,4 @@ const data = Effect.try({
 
 ## Details
 
-Require `try/catch` or `Effect.try*` around `JSON.parse`, `decodeURIComponent`, `atob` and `BigInt` on text from a request or `localStorage`.
+Require `try/catch` or `Effect.try*` around `JSON.parse`, `decodeURIComponent`, `atob` and `BigInt` on text from a request or `localStorage`. It passes when every call of a private function sits in a `try`, when a signature over the text was checked first, and for `BigInt` when a regex allowed only digits.

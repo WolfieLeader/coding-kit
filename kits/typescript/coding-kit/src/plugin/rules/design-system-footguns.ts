@@ -46,13 +46,24 @@ const STATE_VARIANT =
 /** A width breakpoint that phones do not reach. */
 const WIDE_VARIANT = /(?:^|:)(?:md|lg|xl|2xl):/;
 
-/** Whether an element around this one shows only from a wide screen on: `hidden lg:block`. */
+const DISPLAY = /^(?:block|contents|flex|flow-root|grid|inline|inline-block|inline-flex|inline-grid|table)$/;
+
+/** `hidden lg:block`, and not `hidden data-open:flex lg:p-4`, which a phone can show too. */
+function showsOnlyWhenWide(tokens: readonly ClassToken[]): boolean {
+  const shows = tokens.filter((token) => DISPLAY.test(token.utility));
+  return (
+    tokens.some((token) => token.variants === "" && token.utility === "hidden") &&
+    shows.length > 0 &&
+    shows.every((token) => WIDE_VARIANT.test(token.variants))
+  );
+}
+
+/** Whether an element around this one shows only from a wide screen on. */
 function isHiddenOnPhones(node: AstNode): boolean {
   for (let cur = node.parent; cur !== null && cur !== undefined; cur = cur.parent) {
     if (cur.type !== "JSXElement") continue;
     const tokens = (cur.openingElement?.attributes ?? []).flatMap((attr) => collectJsxClassAttributeTokens(attr));
-    const hides = tokens.some((token) => token.variants === "" && token.utility === "hidden");
-    if (hides && tokens.some((token) => WIDE_VARIANT.test(token.variants))) return true;
+    if (showsOnlyWhenWide(tokens)) return true;
   }
   return false;
 }
@@ -153,7 +164,10 @@ export const designSystemFootguns: RuleModule = {
       if (extra !== undefined || !banFootguns || WIDE_VARIANT.test(token.variants)) return extra;
       const isTallPage = token.utility === "min-h-screen" && tokens.some((t) => PLACES_BY_HEIGHT.test(t.utility));
       const footgun = isTallPage ? TALL_PAGE : DEFAULT_FOOTGUN_CLASSES[token.utility];
-      return footgun !== undefined && isHiddenOnPhones(token.node) ? undefined : footgun;
+      if (footgun === undefined) return undefined;
+      // Another string in the list is a condition's branch, so only the same one says when this element shows.
+      const own = tokens.filter((t) => t.node === token.node);
+      return showsOnlyWhenWide(own) || isHiddenOnPhones(token.node) ? undefined : footgun;
     };
 
     const inspectTokens = (tokens: readonly ClassToken[]): void => {

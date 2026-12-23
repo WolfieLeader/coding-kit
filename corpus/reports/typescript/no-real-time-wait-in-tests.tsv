@@ -136,9 +136,6 @@ false	anomalyco/nightmail/api/api.acceptance.test.ts:71169:28	proves no late wak
 -	anomalyco/nightmail/api/api.acceptance.test.ts:71638:81
 -	anomalyco/nightmail/api/api.acceptance.test.ts:71639:71
 -	anomalyco/nightmail/api/api.acceptance.test.ts:71640:47
--	anomalyco/nightmail/api/tear/admission/admission.host.ts:247:30
--	anomalyco/nightmail/api/tear/admission/admission.host.ts:249:30
--	anomalyco/nightmail/api/tear/delivery/delivery.host.ts:833:53
 -	anomalyco/nightmail/api/tear/dispatch/dispatch.host.ts:307:53
 -	anomalyco/nightmail/api/tear/dispatch/dispatch.host.ts:308:63
 -	anomalyco/nightmail/api/tear/safety/tenant-isolation.host.ts:58:45
@@ -251,8 +248,6 @@ dropped	anomalyco/opencode/packages/tui/test/component/session-tabs-marquee.test
 -	anomalyco/opencode/packages/tui/test/session-media-refs.test.tsx:203:9
 -	documenso/documenso/packages/app-tests/e2e/admin/global-search.spec.ts:408:9
 -	documenso/documenso/packages/app-tests/e2e/admin/users/create-user.spec.ts:195:9
--	documenso/documenso/packages/app-tests/e2e/api/v1/organisation-rate-limits.spec.ts:198:34
--	documenso/documenso/packages/app-tests/e2e/api/v1/organisation-rate-limits.spec.ts:214:36
 -	documenso/documenso/packages/app-tests/e2e/api/v1/organisation-rate-limits.spec.ts:513:38
 -	documenso/documenso/packages/app-tests/e2e/api/v2/find-documents.spec.ts:341:7
 -	documenso/documenso/packages/app-tests/e2e/api/v2/find-documents.spec.ts:347:7
@@ -260,10 +255,7 @@ dropped	anomalyco/opencode/packages/tui/test/component/session-tabs-marquee.test
 -	documenso/documenso/packages/app-tests/e2e/api/v2/find-documents.spec.ts:371:7
 -	documenso/documenso/packages/app-tests/e2e/api/v2/find-envelopes.spec.ts:258:7
 -	documenso/documenso/packages/app-tests/e2e/api/v2/find-envelopes.spec.ts:275:7
-false	documenso/documenso/packages/app-tests/e2e/api/v2/organisation-rate-limits.spec.ts:221:34	aligns to the server's real rate-limit window; its clock cannot be faked
--	documenso/documenso/packages/app-tests/e2e/api/v2/organisation-rate-limits.spec.ts:237:36
 -	documenso/documenso/packages/app-tests/e2e/api/v2/organisation-rate-limits.spec.ts:600:38
-false	documenso/documenso/packages/app-tests/e2e/document-auth/access-auth-external-2fa.spec.ts:712:11	waits for the server's real 15-minute bucket to turn; its clock cannot be faked
 -	documenso/documenso/packages/app-tests/e2e/document-auth/assistant-grouped-dictation-ui.spec.ts:60:9
 -	documenso/documenso/packages/app-tests/e2e/document-auth/next-recipient-dictation.spec.ts:304:9
 -	documenso/documenso/packages/app-tests/e2e/document-auth/next-recipient-dictation.spec.ts:334:9

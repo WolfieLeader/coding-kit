@@ -49,4 +49,4 @@ app.onError((err, c) => {
 
 ## Details
 
-Block `cors()` that sends credentials to any origin (`"*"`, or a function that echoes the origin), `onError` missing `HTTPException`, removed Hono v4 adapters, and, without a hook, validators whose default 400 echoes a password or the `authorization` header (`sValidator`, `vValidator`, `arktypeValidator`, `hono-openapi`'s `validator`).
+Block `cors()` that sends credentials to any origin (`"*"`, or a function that echoes the origin), `onError` missing `HTTPException`, removed Hono v4 adapters, and, without a hook, validators whose default 400 echoes a password or the `authorization` header (`sValidator`, `vValidator`, `arktypeValidator`, `hono-openapi`'s `validator`). A body of only plain `z.string()` fields passes, since its error says only that a text is missing.

@@ -3,15 +3,17 @@ import {
   getMemberPropertyName,
   getPropertyName,
   getRootIdentifierName,
+  findVariable,
   isGlobalOrBareIdentifier,
   isShadowedIdentifier,
+  isTransparentWrapper,
   resolveConstExpr,
   unwrapExpression,
   type AstNode,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
-import { originOf } from "../origin.ts";
+import { isGuarded, isSigned, originOf } from "../origin.ts";
 
 const THROWING_GLOBALS = new Set(["atob", "BigInt", "decodeURIComponent"]);
 const EFFECT_TRY_METHODS = new Set(["try", "tryPromise"]);
@@ -111,7 +113,27 @@ function runsInPlace(fn: AstNode): boolean {
   return method !== undefined && IN_PLACE_ARRAY_METHODS.has(method) && getRootIdentifierName(callee) !== "Effect";
 }
 
-function isInsideGuardedTry(node: AstNode): boolean {
+/** The calls of a function that no other file can call, or undefined when anyone else may. */
+function ownCalls(fn: AstNode, context: RuleContext): readonly AstNode[] | undefined {
+  const declared = fn.parent?.type === "VariableDeclarator" ? fn.parent : fn;
+  const declaration = declared === fn ? fn : declared.parent;
+  if (declared.id?.type !== "Identifier" || declaration?.parent?.type.startsWith("Export") === true) return undefined;
+  const uses = (findVariable(declared.id, context)?.references ?? []).filter(({ init }) => init !== true);
+  const calls = uses.flatMap(({ identifier: { parent }, identifier }) =>
+    parent?.type === "CallExpression" && parent.callee === identifier ? [parent] : [],
+  );
+  return calls.length > 0 && calls.length === uses.length ? calls : undefined;
+}
+
+/** A failed promise reaches the `catch` around it only when something awaits it there. */
+function isAwaited(call: AstNode): boolean {
+  let whole = call.parent;
+  while (whole != null && isTransparentWrapper(whole)) whole = whole.parent;
+  return whole?.type === "AwaitExpression";
+}
+
+/** Whether a `try` catches what this throws, in this function or around every call of it. */
+function isInsideGuardedTry(node: AstNode, context: RuleContext, seen = new Set<AstNode>()): boolean {
   let child: AstNode = node;
   for (
     let current = node.parent;
@@ -127,10 +149,39 @@ function isInsideGuardedTry(node: AstNode): boolean {
       }
     }
     if (isFunctionNode(current) && !runsInPlace(current)) {
-      return isEffectTryCallback(current);
+      if (isEffectTryCallback(current)) return true;
+      if (current.generator === true || seen.has(current)) return false;
+      seen.add(current);
+      const calls = ownCalls(current, context);
+      const isAsync = current.async === true;
+      return calls?.every((call) => (!isAsync || isAwaited(call)) && isInsideGuardedTry(call, context, seen)) === true;
     }
   }
   return false;
+}
+
+/** `/^\d+$/`, `/^[0-9]{1,19}$/`: text that `BigInt` always reads. */
+const ONLY_DIGITS = /^\^(?:\\d|\[0-9\]|\[\\d\])(?:[+*]|\{\d+(?:,\d*)?\})?\$$/;
+
+/** `BigInt(id)` past `if (!/^\d+$/.test(id)) return`, or after `!/^\d+$/.test(id) ||`. */
+function isChecked(text: AstNode, name: string, context: RuleContext): boolean {
+  if (isSigned(text, context)) return true;
+  const written = context.sourceCode.getText(text);
+  return (
+    name === "BigInt" &&
+    isGuarded(text, (part, negated) => {
+      const callee = part.type === "CallExpression" && !negated ? unwrapExpression(part.callee) : undefined;
+      const pattern = resolveConstExpr(callee?.object, context)?.value;
+      return (
+        getMemberPropertyName(callee) === "test" &&
+        pattern instanceof RegExp &&
+        !pattern.multiline &&
+        ONLY_DIGITS.test(pattern.source) &&
+        part.arguments?.[0] !== undefined &&
+        context.sourceCode.getText(part.arguments[0]) === written
+      );
+    })
+  );
 }
 
 export const noUnguardedThrowingBuiltin: RuleModule = {
@@ -151,13 +202,20 @@ export const noUnguardedThrowingBuiltin: RuleModule = {
       CallExpression(node) {
         const name = getThrowingBuiltinName(context, node.callee);
         const args = node.arguments ?? [];
-        if (name !== undefined && isOutsideText(args[0], context) && !isInsideGuardedTry(node)) {
+        const text = args[0];
+        if (
+          name !== undefined &&
+          text !== undefined &&
+          isOutsideText(text, context) &&
+          !isInsideGuardedTry(node, context) &&
+          !isChecked(text, name, context)
+        ) {
           context.report({ node, messageId: "unguarded", data: { name } });
         }
 
         for (const arg of args) {
           const passed = getThrowingBuiltinName(context, arg);
-          if (passed !== undefined && !isInsideGuardedTry(arg)) {
+          if (passed !== undefined && !isInsideGuardedTry(arg, context)) {
             context.report({ node: arg, messageId: "unguarded", data: { name: passed } });
           }
         }

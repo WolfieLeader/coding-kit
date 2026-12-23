@@ -1,6 +1,5 @@
 false	anomalyco/browse/scripts/cws-auth.ts:128:27	script exists to print this token once
 false	anomalyco/nightmail/api/src/mailbox/inboxes/passwords.ts:90:57	new app password is shown once to its owner
-false	anomalyco/nightmail/api/src/webhooks/endpoints.ts:668:48	the error field is a fixed public code
 false	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat/v2.ts:1176:84	the answer goes to a plugin in the same process
 false	anomalyco/opencode/packages/cli/src/commands/handlers/auth/export.ts:22:43	export command prints credentials on purpose, after a warning
 false	anomalyco/opencode/packages/cli/src/server-process.ts:234:78	generated password is shown so the user can sign in

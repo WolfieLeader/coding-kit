@@ -10,6 +10,23 @@ All notable changes to `coding-kit` are documented in this file.
 - **`require-server-input-validation` reports a request body with a type and no check:** `c.req.json<Reset>()`, `const body: Reset = await c.req.json()`, and `.set(await c.req.json())`. A client can send an object where the type says text, or add `isAdmin`. Parse the body with a schema first.
 
 ### Fixed
+- **Fourteen rules make fewer false reports**, measured on [7 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md). None of them lost a right one:
+  - **`safe-redirect`:** follows the functions of the same file, and accepts a target after `new URL(target, SITE).origin !== SITE` sent the others away.
+  - **`hono-security-and-rpc`:** accepts a body of only plain `z.string()` fields, and an `onError` that takes its status from the error. In a chain of routes it blamed one for the password of another.
+  - **`no-unguarded-throwing-builtin`:** accepts text with a checked signature, `BigInt` on digits, and a private function that is only called inside a `try`.
+  - **`no-json-parse-cast`:** accepts text with a checked signature, and a cast whose fields the next statement checks.
+  - **`no-shell-exec`:** accepts a script that is wholly written in the code.
+  - **`bounded-decompress`:** accepts data that is written in the code.
+  - **`no-plain-secret-compare`:** accepts a kept value that the next line replaces.
+  - **`react-effect-discipline`:** accepts one late scroll that does nothing on a missing element, and a timer that another effect's cleanup stops.
+  - **`no-sensitive-output`:** accepts a `const error` that holds only fixed codes.
+  - **`require-secure-cookie-flags`:** accepts a cookie whose whole value is written in the code, unless its name signs someone in.
+  - **`design-system-footguns`:** accepts `h-screen` on an element with `hidden md:flex`. It now reports one that `data-open:flex` shows on a phone.
+  - **`require-fetch-deadline`:** accepts a page's own file by a relative address, and an extension's own file. It now reports `new URL("/users", API_URL)`, which passed as the page's own site.
+  - **`effect-error-channel`:** accepts a loop over batches, a caught value that the pipe around the generator reads, and `Promise.all` of `import()` calls.
+  - **`no-real-time-wait-in-tests`:** accepts a wait for a mark on the real clock.
+- **`safe-redirect` reports a script address that has your host.** `if (url.host !== HOST) return; location.href = url.href` passed, and `javascript://your-host/%0aalert(1)` gets through that check. Compare the `origin`, or the `protocol` too.
+- **The rules that follow a value no longer hang on one file.** Comparisons of variables that depend on each other made the work multiply: one file of 1,680 lines took 50 seconds, and takes a quarter of one now.
 - **`effect-error-channel` sees Drizzle's relational reads in a loop.** `yield* db.query.users.findFirst()` once per item passed, and `yield* db.select()` didn't.
 - **`no-unconditional-self-recursion` sees a call inside a sum.** `return depth(node.parent) + 1` with no way out passed.
 - **`coding-kit.ssrf` accepts a query parameter on a fixed host.** It reported `url.searchParams.set("q", input)`, and an input in `url.pathname` or `url.search`, which can't change the host.

@@ -1,6 +1,10 @@
 import {
   claimsNothing,
+  collectPatternIdentifiers,
+  getBlockStatements,
+  getIdentifierName,
   getMemberPropertyName,
+  getStringValue,
   isGlobalOrBareIdentifier,
   resolveConstExpr,
   unwrapExpression,
@@ -8,7 +12,7 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
-import { letsAnyTextIn, originOf } from "../origin.ts";
+import { isSigned, leaves, letsAnyTextIn, originOf } from "../origin.ts";
 
 /**
  * A file, the browser's lasting storage and an answer over the network: another program or an older release wrote the
@@ -24,6 +28,50 @@ function parsedText(node: AstNode | null | undefined): AstNode | undefined {
   if (callee?.type !== "MemberExpression") return undefined;
   const isParse = isGlobalOrBareIdentifier(callee.object, "JSON") && getMemberPropertyName(callee) === "parse";
   return isParse ? target.arguments?.[0] : undefined;
+}
+
+/** What `typeof` calls a value that holds no others: `"object"` says nothing about what is inside. */
+const PLAIN_TYPES = new Set(["bigint", "boolean", "number", "string"]);
+const NUMBER_CHECKS = new Set(["isFinite", "isInteger", "isSafeInteger"]);
+
+/** `typeof id !== "string"` and `Number.isInteger(rank)` say what the value is when the code runs. */
+function checkedName(test: AstNode): string | undefined {
+  if (test.type === "BinaryExpression") {
+    const { left, right } = test;
+    const [side, other] = left?.type === "UnaryExpression" ? [left, right] : [right, left];
+    const isTypeof = side?.type === "UnaryExpression" && side.operator === "typeof";
+    return isTypeof && PLAIN_TYPES.has(getStringValue(other) ?? "") ? getIdentifierName(side.argument) : undefined;
+  }
+  const callee = test.type === "CallExpression" ? unwrapExpression(test.callee) : undefined;
+  return NUMBER_CHECKS.has(getMemberPropertyName(callee) ?? "") ? getIdentifierName(test.arguments?.[0]) : undefined;
+}
+
+/**
+ * `const [id, rank] = JSON.parse(text) as Cursor`, where the next statement is an `if` that checks the type of every
+ * one of them and leaves. One name with no check keeps the report.
+ */
+function isCheckedNext(cast: AstNode): boolean {
+  const declarator = cast.parent;
+  const declaration = declarator?.type === "VariableDeclarator" ? declarator.parent : undefined;
+  if (declarator?.id?.type !== "ArrayPattern" && declarator?.id?.type !== "ObjectPattern") return false;
+  const statements = getBlockStatements(declaration?.parent);
+  const next = declaration == null ? undefined : statements[statements.indexOf(declaration) + 1];
+  if (next?.type !== "IfStatement" || !leaves(next.consequent)) return false;
+  const names = new Set<string>();
+  collectPatternIdentifiers(declarator.id, names);
+  const visit = (test: AstNode | null | undefined): void => {
+    const part = unwrapExpression(test);
+    if (part?.type === "LogicalExpression" && part.operator === "||") {
+      visit(part.left);
+      visit(part.right);
+    } else if (part?.type === "UnaryExpression" && part.operator === "!") {
+      names.delete(checkedName(unwrapExpression(part.argument) ?? part) ?? "");
+    } else if (part?.type === "BinaryExpression" && part.operator === "!==") {
+      names.delete(checkedName(part) ?? "");
+    }
+  };
+  visit(next.test);
+  return names.size === 0;
 }
 
 /** False for a map's own key or a row of the program's own table, which it wrote with `JSON.stringify` from the type. */
@@ -49,6 +97,7 @@ export const noJsonParseCast: RuleModule = {
     const checkAssertion = (node: AstNode): void => {
       const text = parsedText(node.expression);
       if (text === undefined || !comesFromOutside(text, context)) return;
+      if (isCheckedNext(node) || isSigned(text, context)) return;
       const isSent = originOf(text, context) === "request";
       if (claimsNothing(node.typeAnnotation, isSent)) return;
       // If wrapped in an outer concrete assertion (e.g. `JSON.parse(x) as unknown as T`),

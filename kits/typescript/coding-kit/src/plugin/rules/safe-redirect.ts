@@ -15,7 +15,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 import { originOf } from "../origin.ts";
-import { hostParts } from "../url-host.ts";
+import { hostParts, isCheckedUrl, mayRunCode } from "../url-host.ts";
 
 const TANSTACK_ROUTER_PACKAGES = new Set(["@tanstack/react-router", "@tanstack/router-core"]);
 // next/navigation's `redirect` and `permanentRedirect` take the target URL first, and accept absolute URLs.
@@ -43,11 +43,24 @@ const WHATWG_STRIPPED_WS = /[\t\r\n]/;
 const HANDED_TARGET = /^(?:redirect|return|callback|continue|next)(?:_?(?:to|url|uri|path))?$/i;
 
 /** `(await checkout()).url`, and `data.url` after `const data = await response.json()`: the app's own server picked it. */
-function isAwaitedAnswer(node: AstNode, context: RuleContext): boolean {
+function isAwaitedAnswer(node: AstNode, context: RuleContext, depth = 0): boolean {
   let root: AstNode | undefined = node;
   while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
-  const defined = root?.type === "Identifier" ? findVariable(root, context)?.defs?.[0]?.node : undefined;
-  return (defined?.type === "VariableDeclarator" ? unwrapExpression(defined.init) : root)?.type === "AwaitExpression";
+  const variable = root?.type === "Identifier" ? findVariable(root, context) : undefined;
+  const defined = variable?.defs?.[0]?.node;
+  if (defined?.type !== "VariableDeclarator") return root?.type === "AwaitExpression";
+  const init = unwrapExpression(defined.init);
+  if (init?.type === "AwaitExpression") return true;
+  // `let url = ""`, and then `url = answer.checkoutUrl` in each branch.
+  const later = (variable?.references ?? []).filter((ref) => ref.init !== true && ref.isWrite?.() === true);
+  return (
+    (init === undefined || getStringValue(init) !== undefined) &&
+    later.length > 0 &&
+    later.every(({ identifier: { parent } }) => {
+      const value = parent?.type === "AssignmentExpression" ? unwrapExpression(parent.right) : undefined;
+      return value !== undefined && depth < 2 && isAwaitedAnswer(value, context, depth + 1);
+    })
+  );
 }
 
 /** True when someone else may pick the site: it came with a request, or its name says that it was handed on. */
@@ -92,7 +105,8 @@ function isSafeRedirectTarget(
   inBrowser = false,
 ): boolean {
   const target = resolveConstExpr(node, context);
-  if (target === undefined) return true;
+  // `if (new URL(target, SITE).origin !== SITE) return` names the variable, and not what it was made from.
+  if (node === undefined || target === undefined || isCheckedUrl(node, context)) return true;
 
   const staticValues = resolveAllStaticStringValues(target, context);
   if (staticValues !== undefined && staticValues.length > 0) return staticValues.every(isFixedTarget);
@@ -111,6 +125,7 @@ function isSafeRedirectTarget(
       return true;
     }
   }
+  if (inBrowser && mayRunCode(target, context)) return false;
   return !hostParts(target, context).some((part) => isHandedTarget(part, inBrowser, context));
 }
 

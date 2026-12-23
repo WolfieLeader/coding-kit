@@ -47,4 +47,4 @@ const { data: user } = useQuery(userOptions(id));
 
 ## Details
 
-Require a cleanup for what `useEffect` starts, refuse loading data in it, and require a dependency array where it starts something or sets state.
+Require a cleanup for what `useEffect` starts, refuse loading data in it, and require a dependency array where it starts something or sets state. A single late scroll or focus passes when it does nothing on a missing element (`list.current?.scrollTo()`), and so does a timer in a ref that another effect's cleanup stops.

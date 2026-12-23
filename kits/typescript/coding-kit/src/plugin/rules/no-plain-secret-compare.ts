@@ -2,6 +2,7 @@ import {
   enclosingFunction,
   getIdentifierName,
   findVariable,
+  getBlockStatements,
   getMemberPropertyName,
   getObjectProperty,
   getRootIdentifierName,
@@ -15,7 +16,7 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
-import { letsAnyTextIn, originOf } from "../origin.ts";
+import { leaves, letsAnyTextIn, originOf } from "../origin.ts";
 import { namesSecret } from "../sensitive-names.ts";
 
 const EQUALITY_OPERATORS = new Set(["===", "!==", "==", "!="]);
@@ -224,7 +225,7 @@ const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const CREDENTIAL_WORDS = new Set(["password", "passwd", "secret", "key", "authorization", "header", "bearer"]);
 /** Eight or more characters with a digit among the letters: nobody writes that for a lexer. */
 const KEY_SHAPED = /^(?=.*\d)(?=.*[a-z])[\w.+/=-]{8,}$/i;
-const PICKING_METHODS = new Set(["filter", "find", "findIndex", "findLast", "some"]);
+const PICKING_METHODS = new Set(["filter", "find", "findIndex", "findLast", "map", "some"]);
 const PASSWORD_WORDS = new Set(["password", "passwd"]);
 const CONFIRMING_WORDS = new Set(["confirm", "confirmation", "repeat", "repeated", "again", "retype"]);
 const EXPECTING_WORDS = new Set(["expected", "stored", "actual", "computed", "valid", "correct", "configured"]);
@@ -343,6 +344,32 @@ function isSentAsIs(node: AstNode | undefined, context: RuleContext): boolean {
   while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
   const init = root === undefined ? undefined : findVariable(root, context)?.defs?.[0]?.node?.init;
   return /^\w+\.req\.valid\([^()]*\)$/.test(context.sourceCode.getText(isAstNode(init) ? init : root));
+}
+
+/**
+ * `if (this.#token === token) return this.#client`, and `this.#token = token` below it: whoever sends another value
+ * replaces the one that was kept, so there is nothing to guess. In the branch for the same value it says nothing.
+ */
+function isReplaced(comparison: AstNode, sides: readonly (AstNode | undefined)[], context: RuleContext): boolean {
+  const { getText } = context.sourceCode;
+  const [left, right] = sides.map((side) => (side === undefined ? "" : getText(side)));
+  let branch = comparison;
+  while (branch.parent?.type === "LogicalExpression") branch = branch.parent;
+  const test = branch.parent?.type === "IfStatement" && branch.parent.test === branch ? branch.parent : undefined;
+  const block = test?.parent;
+  if (test === undefined || block?.type !== "BlockStatement" || !leaves(test.consequent)) return false;
+  // `===` with `&&` leaves when both match, so what follows runs for any other value.
+  const isSame = comparison.operator === "===" && (branch === comparison || branch.operator === "&&");
+  const statements = getBlockStatements(block);
+  return (
+    isSame &&
+    statements.slice(statements.indexOf(test) + 1).some(({ type, expression }) => {
+      if (type !== "ExpressionStatement" || expression?.type !== "AssignmentExpression") return false;
+      if (expression.operator !== "=" || expression.left == null || expression.right == null) return false;
+      const pair = [getText(expression.left), getText(expression.right)];
+      return (pair[0] === left && pair[1] === right) || (pair[0] === right && pair[1] === left);
+    })
+  );
 }
 
 /** True when nobody guesses: one caller sent both operands, or both are stored. */
@@ -484,7 +511,7 @@ export const noPlainSecretCompare: RuleModule = {
           allowLiterals,
           false,
         );
-        if (secretName !== undefined) {
+        if (secretName !== undefined && !isReplaced(node, [node.left ?? undefined, node.right ?? undefined], context)) {
           context.report({
             node,
             messageId: "plainCompare",

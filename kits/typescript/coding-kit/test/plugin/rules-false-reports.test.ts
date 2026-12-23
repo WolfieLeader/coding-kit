@@ -942,3 +942,396 @@ tester.run("no-sensitive-output (a secret's name over a value that shows none)",
     'app.post("/", (c) => c.json({ password: user.passwordHash }));',
   ].map((code) => ({ code, errors: [{ messageId: "sensitiveValue" }] })),
 });
+
+/** Past the check, only someone with the key wrote `body`. */
+const SIGNED = [
+  "const sent = Buffer.from(sig); const own = Buffer.from(createHmac('sha256', KEY).update(body).digest('hex')); if (sent.length !== own.length || !timingSafeEqual(sent, own)) throw new Error('refused');",
+  "if (!verifyStripeSignature(KEY, body, sig)) return c.json({}, 401);",
+  "const isValid = await validateHookWebhook({ body, header: sig }); if (!isValid) { log('refused'); return c.json({}, 401); }",
+  "if (!equal(sig, mac(KEY, 'v1:' + body))) throw refused();",
+];
+const NOT_SIGNED = [
+  // Another value was checked.
+  "if (!timingSafeEqual(Buffer.from(sig), Buffer.from(KEY))) return c.json({}, 401);",
+  "if (!verifyStripeSignature(KEY, sig)) return c.json({}, 401);",
+  // The code goes on, whatever the answer was.
+  "if (!verifyStripeSignature(KEY, body, sig)) log('refused');",
+  "verifyStripeSignature(KEY, body, sig);",
+  "if (!verifyStripeSignature(KEY, body, sig) && isStrict) return c.json({}, 401);",
+  "if (verifyStripeSignature(KEY, body, sig)) return c.json({}, 401);",
+  // It says nothing about who wrote the text.
+  "if (!equal(sig, body)) return c.json({}, 401);",
+];
+const signedRoute = (check: string, use: string) =>
+  `app.post("/hook", async (c) => { const body = await c.req.text(); const sig = c.req.header("x-signature") ?? ""; ${check} ${use} });`;
+
+tester.run("no-unguarded-throwing-builtin (signed)", getRule("no-unguarded-throwing-builtin"), {
+  valid: SIGNED.map((check) => signedRoute(check, "return c.json(run(JSON.parse(body)));")),
+  invalid: [
+    ...NOT_SIGNED.map((check) => signedRoute(check, "return c.json(run(JSON.parse(body)));")),
+    "export async function run(req: Request) { if (!verifyWebhook(req.headers)) return; return JSON.parse(req.body); }",
+  ].map((code) => ({ code, errors: [{ messageId: "unguarded" }] })),
+});
+
+tester.run("no-json-parse-cast (signed)", getRule("no-json-parse-cast"), {
+  valid: SIGNED.map((check) => signedRoute(check, "return c.json(run(JSON.parse(body) as Hook));")),
+  invalid: NOT_SIGNED.map((check) => ({
+    code: signedRoute(check, "return c.json(run(JSON.parse(body) as Hook));"),
+    errors: [{ messageId: "unsafeCast" }],
+  })),
+});
+
+const cursorOf = (rest: string) => `export function decode(cursor: string) { ${rest} return find(host, rank); }`;
+const CURSOR = "const [host, rank] = JSON.parse(cursor) as [string, number];";
+tester.run("no-json-parse-cast (checked in the next statement)", getRule("no-json-parse-cast"), {
+  valid: [
+    `${CURSOR} if (typeof host !== "string" || !Number.isInteger(rank) || rank < 0) throw new Error("bad cursor");`,
+    'const { host, rank } = JSON.parse(cursor) as Cursor; if (typeof host !== "string" || "number" !== typeof rank) { return null; }',
+  ].map(cursorOf),
+  invalid: [
+    // One name has no check.
+    `${CURSOR} if (typeof host !== "string") throw new Error("bad cursor");`,
+    'const { host, ...rest } = JSON.parse(cursor) as Cursor; if (typeof host !== "string") return null;',
+    // A wrong value passes unless both are wrong.
+    `${CURSOR} if (typeof host !== "string" && !Number.isInteger(rank)) throw new Error("bad cursor");`,
+    `${CURSOR} if (typeof host !== "string" || !Number.isInteger(rank)) log("bad cursor");`,
+    `${CURSOR} if (typeof host === "string" || Number.isInteger(rank)) throw new Error("bad cursor");`,
+    // What is inside the list is still anything.
+    `${CURSOR} if (typeof host !== "object" || !Array.isArray(rank)) throw new Error("bad cursor");`,
+    `${CURSOR} use(host); if (typeof host !== "string" || !Number.isInteger(rank)) throw new Error("bad cursor");`,
+  ].map((rest) => ({ code: cursorOf(rest), errors: [{ messageId: "unsafeCast" }] })),
+});
+
+const afterCursor = (use: string) =>
+  `export const page = (c: Context) => { const after = c.req.query("after"); ${use} };`;
+tester.run("no-unguarded-throwing-builtin (only digits)", getRule("no-unguarded-throwing-builtin"), {
+  valid: [
+    "if (!/^\\d+$/.test(after)) return null; return BigInt(after);",
+    "if (!/^\\d+$/.test(after) || BigInt(after) > MAX) throw refused();",
+    "return /^[0-9]{1,19}$/.test(after) ? BigInt(after) : 0n;",
+  ].map(afterCursor),
+  invalid: [
+    "if (!/\\d+/.test(after)) return null; return BigInt(after);",
+    "if (!/^\\d+$/m.test(after)) return null; return BigInt(after);",
+    "if (!/^[\\d.]+$/.test(after)) return null; return BigInt(after);",
+    "if (!/^\\d+$/.test(before)) return null; return BigInt(after);",
+    "if (/^\\d+$/.test(after) || BigInt(after) > MAX) throw refused();",
+    // Digits are no percent code and no JSON object, but this says nothing about them.
+    "if (!/^\\d+$/.test(before)) return null; return JSON.parse(after);",
+  ].map((use) => ({ code: afterCursor(use), errors: [{ messageId: "unguarded" }] })),
+});
+
+const READ = "function read(form: FormData) { return JSON.parse(form.get('payload')); }";
+const READ_LATER = "async function read(req: Request) { return JSON.parse(await req.text()); }";
+tester.run("no-unguarded-throwing-builtin (every caller catches)", getRule("no-unguarded-throwing-builtin"), {
+  valid: [
+    `${READ} export function run(form: FormData) { try { return read(form); } catch { return null; } }`,
+    `${READ_LATER} export async function run(req: Request) { try { return await read(req); } catch { return null; } }`,
+    `const read = (form: FormData) => JSON.parse(form.get('payload')); export function run(form: FormData) { try { return read(form); } catch { return null; } }`,
+  ],
+  invalid: [
+    `${READ} export function run(form: FormData) { try { return read(form); } catch { return null; } } export const other = (form: FormData) => read(form);`,
+    `export ${READ} export function run(form: FormData) { try { return read(form); } catch { return null; } }`,
+    `${READ} export { read }; export function run(form: FormData) { try { return read(form); } catch { return null; } }`,
+    // The promise leaves the `try` before it fails.
+    `${READ_LATER} export async function run(req: Request) { try { return read(req); } catch { return null; } }`,
+    `${READ} export function run(form: FormData) { try { later(() => read(form)); } catch { return null; } }`,
+    `${READ} export function run(all: FormData[]) { try { return start(read); } catch { return null; } }`,
+    `${READ} export function run(form: FormData) { try { return 1; } finally { read(form); } }`,
+    // Nobody calls it here.
+    READ,
+  ].map((code) => ({ code, errors: [{ messageId: "unguarded" }] })),
+});
+
+tester.run("no-shell-exec (a script that the code wrote)", getRule("no-shell-exec"), {
+  valid: [
+    'execSync("git rev-parse --short HEAD");',
+    'execSync(isShort ? "git rev-parse --short HEAD" : "git rev-parse HEAD");',
+    "execSync(`kill -9 ${Number(id)}`);",
+    'spawnSync("powershell.exe", ["-Command", `$x = 1; ${isAdd ? "$x + 1" : "$x"}`]);',
+    'const COMMAND = "git status"; execSync(COMMAND);',
+  ].map(
+    (use) =>
+      `import { execSync, spawnSync } from "node:child_process"; export function run(isShort: boolean, isAdd: boolean, id: string) { ${use} }`,
+  ),
+  invalid: [
+    "execSync(id);",
+    "execSync(`git show ${id}`);",
+    'execSync("git show " + id);',
+    'execSync(isShort ? "git status" : id);',
+    "execSync(process.env.COMMAND);",
+    "const COMMAND = `git show ${id}`; execSync(COMMAND);",
+    "let command = 'git show '; command += id; execSync(command);",
+    "execSync(...parts);",
+    "execSync(load());",
+    // A page escaper keeps `;` and `$(`.
+    "execSync(`echo ${escapeHtml(id)}`);",
+  ].map((use) => ({
+    code: `import { execSync } from "node:child_process"; export function run(isShort: boolean, id: string) { ${use} }`,
+    errors: [{ messageId: "noExec" }],
+  })),
+});
+
+tester.run("no-shell-exec (a test's own script)", getRule("no-shell-exec"), {
+  valid: [
+    {
+      code: 'import { serve } from "./fake"; const child = Bun.spawn(["sh", "-c", `sleep 1; run --server ${serve().url}`]);',
+      filename: "/repo/run/process.test.ts",
+    },
+  ],
+  invalid: [
+    {
+      code: 'const child = Bun.spawn(["sh", "-c", `sleep 1; ${part} run --server ${fake.url}`]);',
+      filename: "/repo/run/process.ts",
+      errors: [{ messageId: "noDynamicShell" }],
+    },
+    {
+      code: 'const run = (command: string) => Bun.spawn(["sh", "-c", command]);',
+      filename: "/repo/run/process.test.ts",
+      errors: [{ messageId: "noDynamicShell" }],
+    },
+  ],
+});
+
+const UNZIP = 'import { gunzipSync } from "node:zlib";';
+tester.run("bounded-decompress (bytes that ship in the code)", getRule("bounded-decompress"), {
+  valid: [
+    `${UNZIP} const FONT = "H4sIA"; export const font = gunzipSync(Buffer.from(FONT, "base64"));`,
+    'import { MASKS } from "./masks.js"; const inflate = async (text: string) => new Response(new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream("gzip"))).text(); export const masks = inflate(MASKS);',
+  ],
+  invalid: [
+    { code: `${UNZIP} export const unpack = (body: Buffer) => gunzipSync(body);`, id: "unboundedDecompress" },
+    {
+      code: `${UNZIP} export const unpack = async (c) => gunzipSync(await c.req.arrayBuffer());`,
+      id: "unboundedDecompress",
+    },
+    {
+      // One caller sends its own.
+      code: 'import { MASKS } from "./masks.js"; const inflate = async (text: string) => new Response(new Blob([atob(text)]).stream().pipeThrough(new DecompressionStream("gzip"))).text(); export const masks = inflate(MASKS); app.post("/", async (c) => c.text(await inflate(await c.req.text())));',
+      id: "unboundedWebStream",
+    },
+    {
+      code: 'export const unpack = (blob: Blob) => blob.stream().pipeThrough(new DecompressionStream("gzip"));',
+      id: "unboundedWebStream",
+    },
+  ].map(({ code, id }) => ({ code, errors: [{ messageId: id }] })),
+});
+
+const client = (body: string) =>
+  `class Client { #keptToken?: string; #lastToken?: string; #api?: Api; get(token: string) { ${body} } }`;
+tester.run("no-plain-secret-compare (a value that the next one replaces)", getRule("no-plain-secret-compare"), {
+  valid: [
+    "if (this.#api && this.#keptToken === token) return this.#api; this.#keptToken = token; this.#api = make(token); return this.#api;",
+    "return recipients.map((recipient) => (recipient.token === token ? recipient : { ...recipient, token: '' }));",
+  ].map(client),
+  invalid: [
+    "if (this.#keptToken === token) return this.#api; return make(token);",
+    // It keeps the right one, after someone found it.
+    "if (this.#keptToken === token) { this.#keptToken = token; return this.#api; } throw refused();",
+    "if (this.#keptToken !== token) throw refused(); this.#keptToken = token;",
+    "if (this.#keptToken === token || isOpen) return this.#api; if (isNew) { this.#keptToken = token; }",
+    "if (this.#keptToken === token) return this.#api; this.#lastToken = token;",
+  ].map((body) => ({ code: client(body), errors: [{ messageId: "plainCompare" }] })),
+});
+
+const FORGOT =
+  '.post("/forgot", sValidator("json", Forgot), async (c) => { const { email } = c.req.valid("json"); await send(email); })';
+const HONO = 'import { sValidator } from "@hono/standard-validator";';
+tester.run("hono-security-and-rpc (a failed check that holds no secret)", getRule("hono-security-and-rpc"), {
+  valid: [
+    `${HONO} app.post("/2fa", sValidator("json", z.object({ token: z.string(), password: z.string().trim().optional() })), run);`,
+    // The route before it takes a password, and this one doesn't.
+    `${HONO} import { Forgot } from "./types"; app.post("/in", async (c) => signIn(await read(c), password))${FORGOT};`,
+    `${HONO} import { Forgot } from "./types"; app.post("/forgot", sValidator("json", Forgot), async (c) => { const { email } = c.req.valid("json"); await sendPassword(email, password); });`,
+    'import { Hono } from "hono"; app.onError((err, c) => { const failure = describe(err); return c.json({ error: failure.code }, failure.status); });',
+    'import { Hono } from "hono"; app.onError(async (err, c) => { const { known } = await describe(err); let answer = known; return c.json({ error: answer.code }, answer.status as Status); });',
+  ],
+  invalid: [
+    // The email fails, and the whole body goes back.
+    `${HONO} app.post("/in", sValidator("json", z.object({ password: z.string(), email: z.email() })), run);`,
+    `${HONO} app.post("/in", sValidator("json", z.object({ password: z.string().min(8) })), run);`,
+    `${HONO} app.post("/in", sValidator("json", z.object({ password: z.string(), ...rest })), run);`,
+    `${HONO} import { In } from "./types"; app.post("/in", sValidator("json", In), async (c) => { const { email, password } = c.req.valid("json"); });`,
+    `${HONO} import { In } from "./types"; app.post("/in", sValidator("json", In), async (c) => { const { email } = c.req.valid("json"); const body = c.req.valid("json"); check(body.password); });`,
+    `${HONO} import { In } from "./types"; app.post("/in", sValidator("json", In), async (c) => { const { email, ...rest } = c.req.valid("json"); check(rest.password); });`,
+  ].map((code) => ({ code, errors: [{ messageId: "validatorEchoesInput" }] })),
+});
+
+tester.run("hono-security-and-rpc (an error that keeps its status)", getRule("hono-security-and-rpc"), {
+  valid: ['import { Hono } from "hono"; app.onError((err, c) => toResponse(err, c));'],
+  invalid: [
+    "const message = textOf(err); return c.json({ message }, 500);",
+    "const failure = describe(err); return c.json({ message: failure.message }, 500);",
+    "const failure = describe(c); return c.json({ message: failure.message }, failure.status);",
+    "const failure = describe(err); if (isOld) return c.json({}, 500); return c.json({}, failure.status);",
+  ].map((body) => ({
+    code: `import { Hono } from "hono"; app.onError((err, c) => { ${body} });`,
+    errors: [{ messageId: "onErrorMissingHttpException" }],
+  })),
+});
+
+tester.run("safe-redirect (traced and checked targets)", getRule("safe-redirect"), {
+  valid: [
+    // A function of this file writes the start of the address.
+    'function moved(path: string) { if (path === "/old") return "/new"; if (path.startsWith("/a")) return `/b${path.slice(2)}`; } export const get = (c) => { const next = moved(c.req.path); if (next) return c.redirect(next); };',
+    'const target = (req: Request) => { const to = new URL("./", scope); to.search = new URL(req.url).search; return to; }; export const get = (req: Request) => Response.redirect(target(req).href, 302);',
+    'function send(status: number, location: string) { return new Response(null, { status, headers: { Location: location } }); } export const get = (c) => (c.req.path === "/x" ? send(301, `/docs${c.req.path}`) : send(302, "https://example.com/login"));',
+    'export const go = (redirectUrl: string) => { const url = new URL(redirectUrl, SITE); if (url.origin !== SITE) { window.location.href = "/"; } else { window.location.href = redirectUrl; } };',
+    "export const go = (redirectUrl: string) => { if (new URL(redirectUrl, SITE).origin !== SITE) return; window.location.href = redirectUrl; };",
+    'export const go = (next: string) => { const url = new URL(next, SITE); if (url.protocol !== "https:" || url.host !== HOST) return; window.location.href = url.href; };',
+    'export const pay = async () => { let redirectUrl = ""; if (isNew) { const made = await create(); redirectUrl = made.checkoutUrl; } else { redirectUrl = (await renew()).url; } window.location.href = redirectUrl; };',
+  ],
+  invalid: [
+    'function moved(c) { return c.req.query("next") ?? "/"; } export const get = (c) => c.redirect(moved(c));',
+    'function moved(next: string) { if (isOld) return "/new"; return next; } export const get = (c) => c.redirect(moved(c.req.query("next")));',
+    'const target = (next: string) => new URL(next, SITE); export const get = (c) => c.redirect(target(c.req.query("next")).href);',
+    'function send(location: string) { return new Response(null, { headers: { Location: location } }); } export const get = (c) => (isOld ? send("/new") : send(c.req.query("next")));',
+    // Its host is right, and it runs code.
+    "export const go = (redirectUrl: string) => { if (new URL(redirectUrl, SITE).host !== HOST) return; window.location.href = redirectUrl; };",
+    "export const go = (next: string) => { const url = new URL(next, SITE); if (url.host !== HOST) return; window.location.href = url.href; };",
+    "export const go = (next: string) => { const url = new URL(next, SITE); if (!HOSTS.has(url.hostname)) return; window.location.assign(url.toString()); };",
+    "export const go = (redirectUrl: string) => { if (new URL(redirectUrl, SITE).origin !== SITE) { window.location.href = redirectUrl; } };",
+    "export const go = (redirectUrl: string, other: string) => { if (new URL(other, SITE).origin !== SITE) return; window.location.href = redirectUrl; };",
+    "export const go = (redirectUrl: string, other: string) => { if (new URL(redirectUrl, SITE).origin !== other) return; window.location.href = redirectUrl; };",
+    'export const pay = async (props) => { let redirectUrl = ""; if (isNew) { redirectUrl = (await create()).url; } else { redirectUrl = props.redirectUrl; } window.location.href = redirectUrl; };',
+    'export const loop = (props) => { let next = ""; let returnTo = props.returnTo; next = returnTo; returnTo = next; window.location.href = next; };',
+  ].map((code) => ({ code, errors: [{ messageId: "unsafeRedirect" }] })),
+});
+
+tester.run("react-effect-discipline (a late scroll and a kept timer)", getRule("react-effect-discipline"), {
+  valid: [
+    "useEffect(() => { setTimeout(() => { list.current?.scrollTo({ top: 0 }); }, 30); }, [rows]);",
+    "useEffect(() => { if (open) requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView()); }, [open]);",
+    "function Steps() { useEffect(() => { timer.current = setTimeout(next, 1000); }, [step]); useEffect(() => { return () => { if (timer.current) clearTimeout(timer.current); }; }, []); }",
+    "function Steps() { useEffect(() => { timer.current = setTimeout(next, 1000); }, [step]); useEffect(() => () => clearTimeout(timer.current), []); }",
+  ],
+  invalid: [
+    // It throws when the element is gone, does more than scroll, or never stops.
+    "useEffect(() => { setTimeout(() => document.getElementById(id).scrollIntoView(), 30); }, [id]);",
+    "useEffect(() => { setTimeout(() => { list.current?.scrollTo(0, 0); setDone(true); }, 30); }, [rows]);",
+    "useEffect(() => { setTimeout(() => {}, 30); }, [rows]);",
+    "useEffect(() => { setInterval(() => list.current?.scrollTo(0, 0), 30); }, [rows]);",
+    // Only a click stops it, another timer is stopped, or the ref keeps the last of many intervals.
+    "function Steps() { useEffect(() => { timer.current = setTimeout(next, 1000); }, [step]); const stop = () => { clearTimeout(timer.current); }; }",
+    "function Steps() { useEffect(() => { timer.current = setTimeout(next, 1000); }, [step]); useEffect(() => { clearTimeout(timer.current); }, []); }",
+    "function Steps() { useEffect(() => { timer.current = setTimeout(next, 1000); }, [step]); useEffect(() => () => clearTimeout(other.current), []); }",
+    "function Steps() { useEffect(() => { timer.current = setInterval(next, 1000); }, [step]); useEffect(() => () => clearInterval(timer.current), []); }",
+  ].map((code) => ({ code, errors: [{ messageId: "missingCleanup" }] })),
+});
+
+tester.run("no-sensitive-output (a code under the name error)", getRule("no-sensitive-output"), {
+  valid: [
+    'app.get("/", async (c) => { try { await run(); } catch (e) { const error = e instanceof Late ? "LATE" : e instanceof ApiError ? e.code : null; return c.json({ error }); } });',
+  ],
+  invalid: [
+    'app.get("/", async (c) => { try { await run(); } catch (e) { const error = e instanceof Late ? "LATE" : e; return c.json({ error }); } });',
+    'app.get("/", async (c) => { try { await run(); } catch (e) { const error = e instanceof Late ? "LATE" : e.message; return c.json({ error }); } });',
+    'app.get("/", async (c) => { try { await run(); } catch (error) { return c.json({ error }); } });',
+    'app.get("/", async (c) => { const { error } = await run(); return c.json({ error }); });',
+  ].map((code) => ({ code, errors: [{ messageId: "errorResponse" }] })),
+});
+
+tester.run("require-secure-cookie-flags (a fixed text)", getRule("require-secure-cookie-flags"), {
+  valid: [
+    'cookieStore.set(Cookies.LastButton, "otp", { expires });',
+    'cookieStore.set("force_primary", "true", { httpOnly: false, sameSite: "lax" });',
+    'setCookie(c, "locale", "en");',
+    'const page = { headers: { "set-cookie": "seen=1; Path=/" } };',
+  ],
+  invalid: [
+    // The value is a person's, or the name signs someone in.
+    "cookieStore.set(Cookies.LastButton, button, { expires });",
+    'cookieStore.set("session", "dev", { expires });',
+    'cookieStore.set(Cookies.SessionId, "dev", { expires });',
+    'cookieStore.set("csrf", "fixed", { expires });',
+    'setSignedCookie(c, "cart", cartId, "secret", { path: "/" });',
+    "setCookie(c, name, value);",
+    'const page = { headers: { "set-cookie": "session=1; Path=/" } };',
+    'const page = { headers: { "set-cookie": `seen=${id}; Path=/` } };',
+  ].map((code) => ({ code, errors: [{ messageId: "missingFlags" }] })),
+});
+
+tester.run("design-system-footguns (an element that phones never show)", getRule("design-system-footguns"), {
+  valid: ['const side = <aside className={cn("h-screen w-16 hidden md:flex", className)} />;'],
+  invalid: [
+    'const side = <aside className={cn("h-screen w-16 hidden data-open:flex md:p-4", className)} />;',
+    'const side = <aside className={cn("h-screen", isOpen ? "flex" : "hidden", "md:flex")} />;',
+    'const side = <div className="hidden data-open:block md:p-4"><aside className="h-screen" /></div>;',
+  ].map((code) => ({ code, errors: [{ messageId: "footgunClass" }] })),
+});
+
+tester.run("require-fetch-deadline (the page's own files)", getRule("require-fetch-deadline"), {
+  valid: [
+    'const file = await fetch(chrome.runtime.getURL("build.json"), { cache: "no-store" });',
+    "const suffix = `?v=${build}`; const url = `app_bg.wasm${suffix}`; const wasm = await fetch(url);",
+    'await fetch(new URL("/logo.svg", import.meta.url));',
+    'await fetch(new URL("/logo.svg", window.location.href));',
+  ],
+  invalid: [
+    'await fetch(files.getURL("build.json"));',
+    // The base picks the host.
+    'await fetch(new URL("/users", API_URL));',
+    'await fetch(new URL("users/1", env.API_URL));',
+    "await fetch(`https${rest}`);",
+    "await fetch(`${host}/users`);",
+  ].map((code) => ({ code, errors: [{ messageId: "missingSignal" }] })),
+});
+
+const effectCase = (code: string) => `import { Effect } from "effect"; ${code}`;
+
+tester.run("effect-error-channel (handled around, and batched)", getRule("effect-error-channel"), {
+  valid: [
+    'export const load = Effect.promise(() => Promise.all([import("./a.ts"), import("./b.ts")]));',
+    "export const run = Effect.gen(function* () { return yield* Effect.tryPromise({ try: () => load(), catch: (cause) => cause }); }).pipe(Effect.catch((error) => print(error)));",
+    "export const run = Effect.gen(function* () { return yield* Effect.try({ try: () => load(), catch: (cause) => cause }); }).pipe(Effect.match({ onFailure: (error) => ({ issues: [String(error)] }), onSuccess: (value) => value }));",
+    "export const drop = Effect.fn(function* (ids) { for (const batch of batches(ids)) { yield* db.delete(files).where(inArray(files.id, batch)); } });",
+    "export const drop = Effect.fn(function* (ids) { for (const batch of batches(ids)) { yield* db.select().from(files).where(inArray(files.id, batch)); } });",
+  ].map(effectCase),
+  invalid: [
+    [
+      'export const load = Effect.promise(() => Promise.all([import("./a.ts"), fetch(url)]));',
+      "rejectingPromise",
+      "promiseConcurrencyInEffect",
+    ],
+    [
+      "export const load = Effect.promise(() => Promise.all([import(name)]));",
+      "rejectingPromise",
+      "promiseConcurrencyInEffect",
+    ],
+    [
+      "export const run = Effect.gen(function* () { return yield* Effect.tryPromise({ try: () => load(), catch: (cause) => cause }); });",
+      "untypedFail",
+    ],
+    // It takes the error and doesn't look, or takes only some errors.
+    [
+      "export const run = Effect.gen(function* () { return yield* Effect.tryPromise({ try: () => load(), catch: (cause) => cause }); }).pipe(Effect.catch((error) => print()));",
+      "untypedFail",
+    ],
+    [
+      'export const run = Effect.gen(function* () { return yield* Effect.tryPromise({ try: () => load(), catch: (cause) => cause }); }).pipe(Effect.catchTag("Late", (error) => print(error)));',
+      "untypedFail",
+    ],
+    [
+      "export const read = Effect.fn(function* (ids) { for (const id of ids) { yield* db.select().from(files).where(inArray(files.id, [id])); } });",
+      "yieldInLoop",
+    ],
+    [
+      "export const read = Effect.fn(function* (users) { for (const user of users) { yield* db.select().from(files).where(inArray(files.id, user.files)); } });",
+      "yieldInLoop",
+    ],
+  ].map(([code = "", ...ids]) => ({ code: effectCase(code), errors: ids.map((messageId) => ({ messageId })) })),
+});
+
+tester.run("no-real-time-wait-in-tests (a mark on the real clock)", getRule("no-real-time-wait-in-tests"), {
+  valid: [
+    "const left = windowMs - (Date.now() % windowMs); await new Promise((resolve) => setTimeout(resolve, left + 100));",
+    "await Bun.sleep(60_000 - (Date.now() % 60_000));",
+    "const ms = Date.now() % 60_000; await new Promise((resolve) => setTimeout(resolve, 60_000 - ms + 50));",
+  ],
+  invalid: [
+    "const left = until - Date.now(); await new Promise((resolve) => setTimeout(resolve, left));",
+    "await new Promise((resolve) => setTimeout(resolve, count % 2 ? 100 : 200));",
+    "await new Promise((resolve) => setTimeout(resolve, 5000 + (Date.now() % 100)));",
+    "await new Promise((resolve) => setTimeout(resolve, 5000 - (Date.now() % 1)));",
+  ].map((code) => ({ code, errors: [{ messageId: "realTimeWait" }] })),
+});

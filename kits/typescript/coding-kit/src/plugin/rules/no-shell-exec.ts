@@ -13,6 +13,7 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { letsAnyTextIn, originOf } from "../origin.ts";
 
 const CHILD_PROCESS_SPECIFIERS = new Set(["node:child_process", "child_process"]);
 const BUN_SPAWN_METHODS = new Set(["spawn", "spawnSync"]);
@@ -77,6 +78,19 @@ function isDynamicShellInvocation(args: readonly AstNode[], context: RuleContext
   return isDynamicShellCommand(args[0], argvNode.elements ?? [], context);
 }
 
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+
+/**
+ * Whether a shell can run something that the code didn't write. `git rev-parse HEAD`, a text picked from two and a
+ * number can't carry a command. A test makes up its own script, so there only a value that any caller sets counts.
+ */
+function isOpenScript(script: AstNode | null | undefined, context: RuleContext): boolean {
+  if (script === null || script === undefined || resolveStaticString(script, context) !== undefined) return false;
+  return TEST_FILE.test(context.filename ?? "")
+    ? letsAnyTextIn(script, context)
+    : originOf(script, context) !== "fixed";
+}
+
 /** True when `program` is a shell (directly or through `env`) and the script after its `-c` flag is not static. */
 function isDynamicShellCommand(
   program: AstNode | null | undefined,
@@ -111,7 +125,7 @@ function isDynamicShellCommand(
       if (strs.some((s) => isShellCommandFlag(s))) {
         const scriptArg = elements[i + 1];
         if (scriptArg === null || scriptArg === undefined) continue;
-        if (resolveStaticString(scriptArg, context) === undefined) {
+        if (isOpenScript(scriptArg, context)) {
           return true;
         }
       }
@@ -176,7 +190,7 @@ export const noShellExec: RuleModule = {
     schema: [],
     messages: {
       noExec:
-        "Avoid `{{method}}()` which invokes a subshell and enables command injection. Use `execFile`/`execFileSync` or `spawn` with an argv array.",
+        "Avoid `{{method}}()` with a value in the command: a shell reads it, so the value can run commands. Use `execFile`/`execFileSync` or `spawn` with an argv array.",
       noShellOption:
         "Avoid enabling `shell` in `{{method}}()`. Pass the executable and argv array directly without a subshell.",
       noDynamicShell:
@@ -244,7 +258,10 @@ export const noShellExec: RuleModule = {
         const { name: fnName, args } = resolved;
 
         if (ALWAYS_SHELL_METHODS.has(fnName)) {
-          context.report({ node, messageId: "noExec", data: { method: fnName } });
+          // With no argument to read, `exec(...parts)` may run anything.
+          if (args[0] === undefined || args[0].type === "SpreadElement" || isOpenScript(args[0], context)) {
+            context.report({ node, messageId: "noExec", data: { method: fnName } });
+          }
           return;
         }
 

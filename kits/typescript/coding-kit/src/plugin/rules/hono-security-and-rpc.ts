@@ -1,9 +1,11 @@
 import {
   allowsAnyOrigin,
+  collectPatternIdentifiers,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
   getPropertyName,
+  getRootIdentifierName,
   getStringValue,
   hasSpreadElement,
   isAstNode,
@@ -36,6 +38,52 @@ const ECHOING_VALIDATORS: ReadonlyMap<string, string> = new Map([
   ["hono-openapi", "validator"],
 ]);
 
+/** They change text that passed, and refuse none. */
+const REFUSES_NO_TEXT = new Set(["default", "describe", "nullable", "nullish", "optional", "toLowerCase", "trim"]);
+
+/** `z.string().trim().optional()`: only a value that is no text at all fails. */
+function takesEveryText(schema: AstNode | null | undefined): boolean {
+  const call = unwrapExpression(schema);
+  const callee = call?.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
+  const name = getMemberPropertyName(callee) ?? "";
+  if (getIdentifierName(unwrapExpression(callee?.object)) === "z") return name === "string";
+  return REFUSES_NO_TEXT.has(name) && takesEveryText(callee?.object);
+}
+
+/**
+ * `z.object({ code: z.string() })`: a password that is text always passes, so no failed check can hold it. One field
+ * that can refuse text, such as an email, fails with the whole body.
+ */
+function refusesNoText(schema: AstNode | undefined, context: RuleContext): boolean {
+  const call = resolveConstExpr(schema, context);
+  const callee = call?.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
+  if (getMemberPropertyName(callee) !== "object" || getIdentifierName(unwrapExpression(callee?.object)) !== "z") {
+    return false;
+  }
+  const shape = resolveConstExpr(call?.arguments?.[0], context);
+  return (
+    shape?.type === "ObjectExpression" &&
+    (shape.properties ?? []).every(({ value }) => isAstNode(value) && takesEveryText(value))
+  );
+}
+
+/** The fields in `const { email } = c.req.valid("json")`; undefined stands for a way of reading that names none. */
+function readFields(route: readonly AstNode[], kind: string | undefined): readonly (string | undefined)[] {
+  const fields: (string | undefined)[] = [];
+  const visit = (node: AstNode): void => {
+    if (node.type !== "CallExpression" || getMemberPropertyName(unwrapExpression(node.callee)) !== "valid") return;
+    if (getStringValue(node.arguments?.[0]) !== kind) return;
+    const pattern = node.parent?.type === "VariableDeclarator" ? node.parent.id : undefined;
+    const names = pattern?.type === "ObjectPattern" ? (pattern.properties ?? []) : [];
+    if (names.length === 0) fields.push(undefined);
+    for (const { type, key, computed } of names) {
+      fields.push(type === "Property" ? getPropertyName(key, computed) : undefined);
+    }
+  };
+  for (const part of route) walkAst(part, visit);
+  return fields;
+}
+
 /** `password` in the route's schema or handler, or a check on `header`, which holds `authorization`. */
 function checksSecret(call: AstNode, context: RuleContext): boolean {
   const [target, schema] = call.arguments ?? [];
@@ -43,11 +91,18 @@ function checksSecret(call: AstNode, context: RuleContext): boolean {
   if (kind === "header") return true;
   // A URL is in every access log already.
   if (kind === "param" || kind === "query") return false;
+  if (refusesNoText(schema, context)) return false;
+  // Not the callee: in `app.post("/in", …).post("/forgot", …)` it holds every route before this one.
+  const route = call.parent?.type === "CallExpression" ? (call.parent.arguments ?? []) : [call];
+  const isElsewhere = resolveConstExpr(schema, context)?.type === "Identifier";
+  // The schema is in another file, and the handler says which fields it has.
+  const fields = isElsewhere ? readFields(route, kind) : [];
+  if (fields.length > 0 && !fields.includes(undefined)) return fields.some((field = "") => namesSecret(field));
   let found = false;
   const visit = (node: AstNode): void => {
     found ||= namesSecret(getIdentifierName(node) ?? "");
   };
-  walkAst(call.parent?.type === "CallExpression" ? call.parent : call, visit);
+  for (const part of route) walkAst(part, visit);
   walkAst(resolveConstExpr(schema, context), visit);
   return found;
 }
@@ -63,7 +118,7 @@ function isBooleanTrue(raw: AstNode | null | undefined): boolean {
  */
 function answersEveryErrorItself(handler: AstNode, context: RuleContext): boolean {
   const text = context.sourceCode.getText(handler);
-  if (/\b(?:HTTPException|getResponse)\b/.test(text)) return false;
+  if (/\b(?:HTTPException|getResponse)\b/.test(text) || takesStatusFromError(handler)) return false;
   const params = (handler.params ?? []).map((param) => getIdentifierName(param));
   // With no `c`, only a handler that makes a Response is Hono's: `stream.onError((err) => report(err))` is not.
   if (params.length < 2) return /\bnew Response\(|\bResponse\.json\(/.test(text);
@@ -72,6 +127,31 @@ function answersEveryErrorItself(handler: AstNode, context: RuleContext): boolea
     const args = answer?.type === "CallExpression" ? (answer.arguments ?? []).map((arg) => getIdentifierName(arg)) : [];
     return params.every((param) => param !== undefined && args.includes(param));
   });
+}
+
+/**
+ * `const failure = describe(err); return c.json(failure.body, failure.status)`: a function in another place reads the
+ * error, and its status goes out. With `c.json(…, 500)` every framework error would still end as a 500.
+ */
+function takesStatusFromError(handler: AstNode): boolean {
+  const error = getIdentifierName(handler.params?.[0]);
+  const described = new Set<string>();
+  walkAst(isAstNode(handler.body) ? handler.body : undefined, (node) => {
+    const init = node.type === "VariableDeclarator" ? unwrapExpression(node.init) : undefined;
+    const call = init?.type === "AwaitExpression" ? unwrapExpression(init.argument) : init;
+    const isGiven = call?.type === "CallExpression" && call.arguments?.some((arg) => getIdentifierName(arg) === error);
+    if (error !== undefined && isGiven === true) collectPatternIdentifiers(node.id, described);
+    // `let answer = described`.
+    if (described.has(getIdentifierName(init) ?? "")) collectPatternIdentifiers(node.id, described);
+  });
+  const answers = returnedValues(handler).map((value) => unwrapExpression(value));
+  return (
+    answers.length > 0 &&
+    answers.every((answer) => {
+      const status = answer?.type === "CallExpression" ? unwrapExpression(answer.arguments?.[1]) : undefined;
+      return getMemberPropertyName(status) === "status" && described.has(getRootIdentifierName(status) ?? "");
+    })
+  );
 }
 
 function returnedValues(fn: AstNode): (AstNode | null | undefined)[] {

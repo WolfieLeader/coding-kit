@@ -12,6 +12,7 @@ import {
   nameOf,
   onlyReturnedValue,
   resolveConstExpr,
+  splitWords,
   unwrapExpression,
   walkAst,
   type AstNode,
@@ -319,6 +320,10 @@ function isEscapingReplace(call: AstNode): boolean {
 
 /** Comparisons whose other side is being read: in `if (a !== b) return`, each of the two asks about the other. */
 const comparing = new Set<AstNode>();
+/** What the other side of a comparison was found to be. Without it, checks that ask about each other never end. */
+const ownSides = new WeakMap<AstNode, boolean>();
+/** Sides that were not our own while another comparison was still being read, which can change its answer. */
+const unsureSides = new Set<AstNode>();
 
 /** `url.origin === SITE`, where the other side is no text that anyone can send. */
 function isEqualToOwn(comparison: AstNode, text: string, context: RuleContext): boolean {
@@ -326,33 +331,54 @@ function isEqualToOwn(comparison: AstNode, text: string, context: RuleContext): 
   if (left == null || right == null || comparing.has(comparison)) return false;
   const [leftText, rightText] = [left, right].map((side) => context.sourceCode.getText(side));
   const other = leftText === text ? right : rightText === text ? left : undefined;
-  if (other === undefined) return false;
+  if (other === undefined || unsureSides.has(other)) return false;
+  const known = ownSides.get(other);
+  if (known !== undefined) return known;
   comparing.add(comparison);
   const isOwn = !letsAnyTextIn(other, context);
   comparing.delete(comparison);
+  if (isOwn || comparing.size === 0) ownSides.set(other, isOwn);
+  else unsureSides.add(other);
+  if (comparing.size === 0) unsureSides.clear();
   return isOwn;
 }
 
-/**
- * Whether the code allows the value written as `text` wherever `test` is true, or, with `negated`, wherever it is
- * false: past `if (!sort || !COLUMNS.has(sort)) return`, and in `sort === "id" || sort === "name" ? sort : "id"`.
- */
-function allows(test: AstNode | null | undefined, text: string, context: RuleContext, negated = false): boolean {
+/** Whether `test` being true, or with `negated` being false, means that one of its parts `holds`. */
+function implies(
+  test: AstNode | null | undefined,
+  holds: (part: AstNode, negated: boolean) => boolean,
+  negated = false,
+): boolean {
   const node = unwrapExpression(test);
-  if (node?.type === "UnaryExpression" && node.operator === "!") return allows(node.argument, text, context, !negated);
+  if (node?.type === "UnaryExpression" && node.operator === "!") return implies(node.argument, holds, !negated);
   if (node?.type === "LogicalExpression") {
-    const sides = [node.left, node.right].map((side) => allows(side, text, context, negated));
+    const sides = [node.left, node.right].map((side) => implies(side, holds, negated));
     return node.operator === (negated ? "||" : "&&") ? sides.includes(true) : !sides.includes(false);
   }
-  if (node?.type === "BinaryExpression") {
-    return node.operator === (negated ? "!==" : "===") && isEqualToOwn(node, text, context);
-  }
-  if (node?.type !== "CallExpression" || negated) return false;
-  const callee = unwrapExpression(node.callee);
-  const method = getMemberPropertyName(callee);
-  const says =
-    (method !== undefined && ALLOWING_METHODS.has(method)) || ALLOWS.test(method ?? getIdentifierName(callee) ?? "");
-  return says && (node.arguments ?? []).some((argument) => context.sourceCode.getText(argument) === text);
+  return node !== undefined && holds(node, negated);
+}
+
+/**
+ * Whether the code allows the value written as `text` wherever `test` is true: past `if (!COLUMNS.has(sort)) return`,
+ * and in `sort === "id" || sort === "name" ? sort : "id"`.
+ */
+function allows(test: AstNode | null | undefined, text: string, context: RuleContext, isNegated = false): boolean {
+  return implies(
+    test,
+    (node, negated) => {
+      if (node.type === "BinaryExpression") {
+        return node.operator === (negated ? "!==" : "===") && isEqualToOwn(node, text, context);
+      }
+      if (node.type !== "CallExpression" || negated) return false;
+      const callee = unwrapExpression(node.callee);
+      const method = getMemberPropertyName(callee);
+      const says =
+        (method !== undefined && ALLOWING_METHODS.has(method)) ||
+        ALLOWS.test(method ?? getIdentifierName(callee) ?? "");
+      return says && (node.arguments ?? []).some((argument) => context.sourceCode.getText(argument) === text);
+    },
+    isNegated,
+  );
 }
 
 /** The function that a declaration names: `function run() {}`, `const run = () => {}`. */
@@ -362,36 +388,121 @@ function functionIn(defined: AstNode | undefined): AstNode | undefined {
 }
 
 /** Whether a statement leaves the function or the loop: `return`, or a block that ends in one. */
-function leaves(statement: AstNode | null | undefined): boolean {
-  const last = statement?.type === "BlockStatement" ? asNodeList(statement.body).at(-1) : statement;
+export function leaves(statement: AstNode | readonly AstNode[] | null | undefined): boolean {
+  const only = isAstNode(statement) ? statement : undefined;
+  const last = only?.type === "BlockStatement" ? asNodeList(only.body).at(-1) : only;
   return ["ReturnStatement", "ThrowStatement", "ContinueStatement"].includes(last?.type ?? "");
 }
 
-/** `if (!COLUMNS.includes(sort)) return;` before the use, or `COLUMNS.includes(sort) ? sort : "name"` around it. */
-export function isChecked(use: AstNode, context: RuleContext, path: Path = []): boolean {
-  // `const { sort } = data` reads what a check of `data.sort` allowed.
-  const text = [context.sourceCode.getText(use), ...path].join(".");
+/**
+ * Whether this code runs only where a test says that something `holds`: past `if (!ok) return;`, in the branch of an
+ * `if` or a `?:`, and after `ok &&` or `!ok ||`.
+ */
+export function isGuarded(use: AstNode, holds: (part: AstNode, negated: boolean) => boolean): boolean {
   for (
     let child = use, parent = use.parent;
     parent !== null && parent !== undefined && !FUNCTION_TYPES.has(parent.type);
     child = parent, parent = parent.parent
   ) {
     const isBranch = parent.type === "ConditionalExpression" || parent.type === "IfStatement";
-    if (isBranch && parent.consequent === child && allows(parent.test, text, context)) return true;
+    if (isBranch && parent.consequent === child && implies(parent.test, holds)) return true;
+    if (isBranch && parent.alternate === child && implies(parent.test, holds, true)) return true;
+    if (parent.type === "LogicalExpression" && parent.right === child && parent.operator !== "??") {
+      if (implies(parent.left, holds, parent.operator === "||")) return true;
+    }
     if (parent.type !== "BlockStatement" && parent.type !== "Program") continue;
     const statements = asNodeList(parent.body);
-    const isGuarded = statements
+    const isPast = statements
       .slice(0, statements.indexOf(child))
       .some(
         (statement) =>
-          statement.type === "IfStatement" &&
-          isAstNode(statement.consequent) &&
-          leaves(statement.consequent) &&
-          allows(statement.test, text, context, true),
+          statement.type === "IfStatement" && leaves(statement.consequent) && implies(statement.test, holds, true),
       );
-    if (isGuarded) return true;
+    if (isPast) return true;
   }
   return false;
+}
+
+/** `if (!COLUMNS.includes(sort)) return;` before the use, or `COLUMNS.includes(sort) ? sort : "name"` around it. */
+export function isChecked(use: AstNode, context: RuleContext, path: Path = []): boolean {
+  // `const { sort } = data` reads what a check of `data.sort` allowed.
+  const text = [context.sourceCode.getText(use), ...path].join(".");
+  return isGuarded(use, (part, negated) => allows(part, text, context, negated));
+}
+
+/** `timingSafeEqual(a, b)`, `constantTimeEqual(a, b)`: nobody compares anything but proofs that way. */
+const EQUAL_IN_CONSTANT_TIME = /^(?:timing_?safe|constant_?time)_?(?:equals?|compare)$/i;
+const EQUAL = /equals?$/i;
+/** `verifyStripeSignature(secret, body, header)`, `validateWebhook({ body, header })`. */
+const VERIFIES = /^(?:is|check|validate|verify)\w*(?:hmac|signature|webhook)/i;
+const MAC_WORDS = new Set(["hmac", "mac", "sign", "signature"]);
+
+/** Whether `test` is true of an identifier in an expression, or in what its variables were made from. */
+function someSource(
+  node: AstNode,
+  context: RuleContext,
+  test: (identifier: AstNode, variable: ScopeVariable) => boolean,
+  seen = new Set<ScopeVariable>(),
+): boolean {
+  let isFound = false;
+  walkAst(node, (part) => {
+    const variable = part.type === "Identifier" && !isFound ? findVariable(part, context) : undefined;
+    if (variable === undefined) return !isFound;
+    isFound = test(part, variable);
+    const defined = variable.defs?.[0]?.node;
+    if (isFound || seen.has(variable) || defined?.type !== "VariableDeclarator" || !isAstNode(defined.init)) {
+      return !isFound;
+    }
+    seen.add(variable);
+    isFound = someSource(defined.init, context, test, seen);
+    return !isFound;
+  });
+  return isFound;
+}
+
+/** `req.body` for the `req` in `req.body.slice(1)`: what is read of a variable, without the methods. */
+function readOf(identifier: AstNode, context: RuleContext): string {
+  let whole = identifier;
+  while (whole.parent?.type === "MemberExpression" && whole.parent.object === whole) {
+    if (whole.parent.parent?.type === "CallExpression" && whole.parent.parent.callee === whole.parent) break;
+    whole = whole.parent;
+  }
+  return context.sourceCode.getText(whole);
+}
+
+/**
+ * Whether someone with the key signed this very text, and this code runs only after the signature was right: past
+ * `if (!timingSafeEqual(sent, hmac(secret, body))) return`. A check of another value says nothing about this one.
+ */
+export function isSigned(text: AstNode, context: RuleContext): boolean {
+  const sent: { readonly variable: ScopeVariable; readonly name: unknown; readonly read: string }[] = [];
+  walkAst(text, (part) => {
+    const variable = part.type === "Identifier" ? findVariable(part, context) : undefined;
+    if (variable !== undefined && letsAnyTextIn(part, context)) {
+      sent.push({ variable, name: part.name, read: readOf(part, context) });
+    }
+  });
+  // `verify(req.body)` and `verify(req)` cover `req.body`, and `verify(req.headers)` doesn't.
+  const covers = (part: AstNode): boolean =>
+    sent.length > 0 &&
+    sent.every(({ variable, name, read }) =>
+      someSource(part, context, (identifier, other) => {
+        return other === variable && [name, read].includes(readOf(identifier, context));
+      }),
+    );
+  return isGuarded(text, (part, negated) => {
+    if (negated) return false;
+    // `const isValid = await verifySignature(body, header); if (!isValid) return`.
+    const answer = resolveConstExpr(part, context);
+    const call = unwrapExpression(answer?.type === "AwaitExpression" ? answer.argument : answer);
+    if (call?.type !== "CallExpression") return false;
+    const name = nameOf(call.callee) ?? "";
+    const args = call.arguments ?? [];
+    if (VERIFIES.test(name) || EQUAL_IN_CONSTANT_TIME.test(name)) return args.some(covers);
+    const isMac = (arg: AstNode): boolean =>
+      arg.type === "CallExpression" && splitWords(nameOf(arg.callee) ?? "").some((word) => MAC_WORDS.has(word));
+    return EQUAL.test(name) && args.some((arg) => isMac(arg) && covers(arg));
+  });
 }
 
 /** True when the file shows that any text can get in: it came with a request, or its type allows it. */

@@ -320,12 +320,22 @@ function callbackErrors(node: AstNode): string[] {
   return names;
 }
 
+/** `const error = isOwn ? e.code : "FAILED"`: the name says error, and it holds a code or a text of the program. */
+function isFixedCode(node: AstNode | null | undefined): boolean {
+  const value = unwrapExpression(node);
+  if (value?.type === "ConditionalExpression") {
+    return isAstNode(value.consequent) && isFixedCode(value.consequent) && isFixedCode(value.alternate);
+  }
+  return value?.type === "Literal" || getMemberPropertyName(value) === "code";
+}
+
 /** `error`, or the variable of a `catch`. A visitor may read the message of the project's own error, never its stack. */
 function isErrorValue(node: AstNode | null | undefined, cfg: InspectConfig, part?: string): boolean {
   const target = unwrapExpression(node);
   if (target === undefined) return false;
   const name = getIdentifierName(target);
   if (name === undefined || !(ERROR_NAME_PATTERN.test(name) || cfg.catchParams.has(name))) return false;
+  if (!cfg.catchParams.has(name) && isFixedCode(resolveConstExpr(target, cfg.context))) return false;
   return cfg.sink === "log" || part === "stack" || !isOwnError(target, name, cfg.context);
 }
 

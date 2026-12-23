@@ -2,15 +2,12 @@ false	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:48:34	a stand-in ser
 false	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:67:23	a stand-in service reads what the client just wrote
 false	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:70:26	a stand-in for the mail service; the program itself sends to it
 false	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:73:42	a stand-in for the mail service; the program itself sends to it
-false	anomalyco/nightmail/api/src/auth/audit.ts:331:54	the pattern before it lets only digits through
 false	anomalyco/nightmail/api/src/auth/oidc-resource.ts:290:19	the proof was verified before this line
 false	anomalyco/nightmail/api/src/campaigns/room.ts:63:20	the Worker itself writes this header; nobody outside can call the object
 false	anomalyco/nightmail/api/src/campaigns/room.ts:63:31	the worker itself sets this header
-false	anomalyco/nightmail/api/src/mailbox/object-route.ts:30:35	the worker itself sets this header
 false	anomalyco/nightmail/api/src/mcp/server.ts:389:199	parses text the server just wrote
 false	anomalyco/nightmail/api/src/mcp/server.ts:595:66	parses the server's own serialized tool list
 false	anomalyco/nightmail/api/src/protocol/gateway.ts:139:29	the worker itself sets this header
-false	anomalyco/nightmail/api/src/protocol/gateway.ts:172:13	the lines before it check the server's own signature
 false	anomalyco/nightmail/api/src/rituals/version.ts:79:16	the route's schema lets only digits through
 real	anomalyco/nightmail/app/src/features/legal/index.tsx:37:60	a broken percent code in the address throws while the page renders
 real	anomalyco/nightmail/app/src/features/settings/workspace.tsx:49:71	malformed percent code in the page's hash throws uncaught in the animation frame
@@ -23,10 +20,7 @@ false	anomalyco/opencode/services/site/src/component/video-editor/server.ts:34:1
 real	anomalyco/opencode/services/site/src/docs/client.ts:272:59	a broken percent code in the address throws uncaught
 real	anomalyco/opencode/services/site/src/routes/press/index.tsx:73:62	a broken percent code in the address throws uncaught
 false	documenso/documenso/packages/ui/primitives/document-flow/field-item-advanced-settings.tsx:167:49	the same dialog wrote it
-false	midday-ai/midday/apps/api/src/rest/routers/apps/slack/interactions.ts:175:10	the route's try catches this helper; the signature is checked first
-false	midday-ai/midday/apps/api/src/rest/routers/webhooks/plaid/index.ts:96:18	the signature was verified before this line
 false	midday-ai/midday/apps/api/src/rest/routers/webhooks/polar/index.ts:85:15	the signature was verified before this line
 real	midday-ai/midday/apps/api/src/rest/routers/webhooks/teller/index.ts:64:18	parses the body before the signature check, so junk answers with a 500
 real	midday-ai/midday/apps/dashboard/src/app/[locale]/(public)/i/[token]/page.tsx:85:32	Next already decoded viewer, so a stray percent sign fails the invoice page
 false	midday-ai/midday/apps/website/src/app/api/geo/route.ts:51:9	the host sets this header and encodes it
-false	midday-ai/midday/packages/app-store/src/slack/server/verify.ts:46:10	the signature was verified before this line

@@ -30,4 +30,4 @@ const view = <button className="transition-colors hover:bg-muted" />;
 
 ## Details
 
-Refuse `h-screen` and `max-h-screen` on what a phone shows, `min-h-screen` where the layout centers by it, and `transition-all` where one exact transition covers the change (opt-in RTL & z-index).
+Refuse `h-screen` and `max-h-screen` on what a phone shows, `min-h-screen` where the layout centers by it, and `transition-all` where one exact transition covers the change (opt-in RTL & z-index). An element that phones never show (`hidden md:flex`) passes.

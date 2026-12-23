@@ -5,6 +5,7 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
+  nameOf,
   resolveConstExpr,
   resolveStaticBoolean,
   resolveStaticString,
@@ -25,6 +26,12 @@ const EFFECT_STORE_COOKIE = new Set(["setCookie", "setAllCookie"]);
 /** A cookie that signs someone in, by its name: `session`, `__Host-sid`, `connect.sid`, `auth-token`. */
 const SIGNS_IN = /sess|(?:^|[^a-z])sid(?:$|[^a-z])|auth|token|jwt/i;
 const CSRF = /[cx]srf/i;
+
+/** `locale=en`: a text that the code wrote, under a name that signs nobody in. There is nothing in it to steal. */
+function holdsNoSecret(value: string | undefined, names: readonly string[]): boolean {
+  return value !== undefined && !names.some((name) => SIGNS_IN.test(name) || CSRF.test(name));
+}
+
 const HEADER_SETTERS = new Set(["set", "append", "header", "setHeader"]);
 // Astro's `Astro.cookies` and the `cookies` of an endpoint, middleware or Action context set no flags by default.
 const ASTRO_COOKIE_OWNERS = new Set(["Astro", "context", "ctx"]);
@@ -89,7 +96,8 @@ function isExplicitSameSiteSafe(node: AstNode | null | undefined, context: RuleC
   return lower === "lax" || lower === "strict";
 }
 
-function missingCookieFlagsFromHeaderValue(headerValue: string): string[] {
+function missingCookieFlagsFromHeaderValue(headerValue: string, isFixed: boolean): string[] {
+  if (isFixed && holdsNoSecret(headerValue, [headerValue.split("=")[0] ?? ""])) return [];
   const lower = headerValue.toLowerCase();
   // Cookie deletion (`Max-Age=0`) does not mint a session cookie.
   if (/\bmax-age\s*=\s*0\b/.test(lower)) return [];
@@ -215,7 +223,7 @@ export const requireSecureCookieFlags: RuleModule = {
           if (item === null || item === undefined) continue;
           const text = getHeaderStaticParts(resolveConstExpr(item, context));
           if (text === undefined) continue;
-          const missing = missingCookieFlagsFromHeaderValue(text);
+          const missing = missingCookieFlagsFromHeaderValue(text, resolveStaticString(item, context) !== undefined);
           if (missing.length > 0) {
             context.report({ node: item, messageId: "missingFlags", data: { missing: missing.join(", ") } });
           }
@@ -223,14 +231,15 @@ export const requireSecureCookieFlags: RuleModule = {
       },
       CallExpression(node) {
         const args = node.arguments ?? [];
+        // `setCookie(c, "session", id, ...)`, `setCookie("session", id, ...)`, or a constant that holds the name.
+        const names = args.slice(0, 2).map((arg) => resolveStaticString(arg, context) ?? nameOf(arg) ?? "");
         const signsIn = (): boolean => {
-          // `setCookie(c, "session", id, ...)`, `setCookie("session", id, ...)`, or a constant that holds the name.
-          const names = args
-            .slice(0, 2)
-            .map((arg) => resolveStaticString(arg, context) ?? getIdentifierName(arg) ?? "");
           return names.some((name) => SIGNS_IN.test(name)) && !names.some((name) => CSRF.test(name));
         };
         const checkOptsObject = (optsNode: AstNode | undefined, at: AstNode = node): void => {
+          const isSigned = nameOf(node.callee) === "setSignedCookie";
+          const valueAt = isSigned ? 2 : (optsNode === undefined ? args.length : args.indexOf(optsNode)) - 1;
+          if (at === node && holdsNoSecret(resolveStaticString(args[valueAt], context), names)) return;
           if (optsNode === undefined) {
             context.report({
               node: at,
@@ -279,7 +288,7 @@ export const requireSecureCookieFlags: RuleModule = {
             if (item === null || item === undefined) continue;
             const text = getHeaderStaticParts(resolveConstExpr(item, context));
             if (text === undefined) continue;
-            const missing = missingCookieFlagsFromHeaderValue(text);
+            const missing = missingCookieFlagsFromHeaderValue(text, resolveStaticString(item, context) !== undefined);
             if (missing.length > 0) {
               context.report({ node: item, messageId: "missingFlags", data: { missing: missing.join(", ") } });
             }

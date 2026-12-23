@@ -1,6 +1,5 @@
 false	anomalyco/browse/cli/src/setup/dev-extension.ts:125:67	zip is pinned by size and checksum before unpacking
 false	anomalyco/nightmail/api/src/analytics/rollups.ts:48:94	reads objects this service gathered and compressed itself
-false	anomalyco/nightmail/api/src/standing/score-card.ts:60:156	inflates a constant shipped in the code
 false	anomalyco/nightmail/app/link-card.ts:39:16	build step reads the project's own font file
 false	anomalyco/opencode/packages/cli-rs/script/zip.ts:25:73	zip is pinned by a checksum in the script before unpacking
 false	anomalyco/opencode/packages/cli/src/app-assets.ts:21:44	assets are built into the program itself

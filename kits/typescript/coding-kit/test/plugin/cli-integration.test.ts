@@ -170,7 +170,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  process.env.LEAKED = "1";',
         '  if (url.toLowerCase() === "HTTPS") { chmodSync("a", 755); }',
         "  void ({ rejectUnauthorized: false });",
-        '  exec("ls");',
+        "  exec(command);",
         "  gunzipSync(buf);",
         '  createHash("md5").update(secret);',
         '  scryptSync(url, "salt", 64);',

@@ -2,8 +2,6 @@
 false	anomalyco/browse/cli/src/relay/helpers.ts:197:26	only reads data: URLs, checked by the caller, so there is no network
 -	anomalyco/browse/firefox-ext/src/relay-client.ts:76:24
 dropped	anomalyco/browse/scripts/cws-auth.ts:110:26	token exchange with an outside host leaves the terminal waiting if it stalls. A person or a job watches a script and stops it
-false	anomalyco/browse/src/background/agent-relay.ts:130:24	extension reads a file from its own package, with no network
--	anomalyco/browse/src/background/agent-relay/handshake.ts:126:42
 dropped	anomalyco/nightmail/api/scripts/nightly-report.ts:278:28	nightly job waits on the Cloudflare API; a deadline would reach its catch. A person or a job watches a script and stops it
 -	anomalyco/nightmail/api/src/audience/hygiene/mail-dns.ts:11:26
 false	anomalyco/nightmail/api/src/auth/account-login.ts:119:26	passes on the OAuth library's options, which hold a six-second signal and manual redirect
@@ -22,7 +20,9 @@ false	anomalyco/nightmail/app/src/features/home/tv/tv.tsx:499:77	browser loads d
 -	anomalyco/opencode/.opencode/tool/github-pr-search.ts:4:26
 dropped	anomalyco/opencode/packages/cli-rs/script/notices.ts:138:32	five-try retry loop can't retry a stalled request without a deadline. A person or a job watches a script and stops it
 -	anomalyco/opencode/packages/cli/src/commands/handlers/api.ts:37:7
+real	anomalyco/opencode/packages/cli/src/commands/handlers/api.ts:90:28	CLI waits silently on the server when it stalls
 real	anomalyco/opencode/packages/cli/src/commands/handlers/session/import.ts:17:13	CLI import waits silently on any address the user gives
+real	anomalyco/opencode/packages/cli/src/commands/handlers/session/import.ts:40:7	CLI import waits silently on the server when it stalls
 -	anomalyco/opencode/packages/data/app/src/lib/page-data.public.ts:49:5
 real	anomalyco/opencode/packages/data/app/src/routes/model-catalog.ts:365:10	a server function waits on an outside catalog with no deadline
 -	anomalyco/opencode/packages/data/app/src/routes/model-catalog.ts:371:10
@@ -30,8 +30,6 @@ real	anomalyco/opencode/packages/data/app/src/routes/stats-shell.tsx:27:10	serve
 -	anomalyco/opencode/packages/data/app/src/share/logos.ts:12:14
 -	anomalyco/opencode/packages/data/app/src/share/share.tsx:1716:61
 -	anomalyco/opencode/packages/data/app/src/share/spectrum.ts:28:60
-false	anomalyco/opencode/packages/desktop/apps/web/boot.js:1615:25	the page loads its own site's file, which can be large
--	anomalyco/opencode/packages/desktop/apps/web/boot.js:1619:18
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:416:7
 -	anomalyco/opencode/packages/desktop/apps/web/sw.js:303:28
 -	anomalyco/opencode/packages/desktop/apps/web/sw.js:391:32
@@ -168,7 +166,6 @@ real	midday-ai/midday/packages/health/src/probes.ts:65:25	a redirect would carry
 -	midday-ai/midday/packages/trpc/src/fetch-with-retry.ts:45:20
 -	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:87:3
 false	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:94:3	browser preloads a decorative sound file and nothing waits for it
--	midday-ai/midday/packages/workbench/src/ui/lib/api.ts:63:28
 -	openauthjs/openauth/packages/openauth/src/provider/oauth2.ts:171:29
 real	openauthjs/openauth/packages/openauth/src/provider/oidc.ts:109:5	login waits on the issuer, and the pending promise is kept for later logins
 -	openauthjs/openauth/packages/openauth/src/provider/oidc.ts:121:25

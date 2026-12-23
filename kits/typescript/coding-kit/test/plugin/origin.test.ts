@@ -124,3 +124,15 @@ tester.run("originOf", seeOrigin as unknown as Parameters<RuleTester["run"]>[1],
     codes.map((code) => ({ code, errors: [{ message: origin }] })),
   ),
 });
+
+// Each of these comparisons asks about the variables of the others. Without a memory of the ones already asked, the
+// work multiplies with every line: these nine took 42 seconds.
+const TANGLE = Array.from({ length: 9 }, (_, i) => {
+  const [next, last] = [`v${(i + 1) % 9}`, `v${(i + 8) % 9}`];
+  return `let v${i} = load(${i}); if (${next} === ${last}) v${i} = ${next}; if (v${i} !== ${last}) ${next} = v${i};`;
+}).join("\n");
+
+tester.run("originOf (variables that depend on each other)", seeOrigin as unknown as Parameters<RuleTester["run"]>[1], {
+  valid: [],
+  invalid: [{ code: `${TANGLE}\nif (v0 === v1) see(v0);`, errors: 1 }],
+});

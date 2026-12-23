@@ -46,7 +46,6 @@ real	midday-ai/midday/apps/dashboard/src/components/oauth/oauth-consent-screen.t
 real	midday-ai/midday/apps/dashboard/src/components/oauth/oauth-error-message.tsx:200:20	short centered card: on a phone the address bar pushes it below the middle and adds a scroll
 real	midday-ai/midday/apps/dashboard/src/components/onboarding/onboarding-page.tsx:451:20	as tall as 100vh, so its bottom hides behind phone toolbars
 real	midday-ai/midday/apps/dashboard/src/components/setup-mfa.tsx:60:22	short centered card: on a phone the address bar pushes it below the middle and adds a scroll
-false	midday-ai/midday/apps/dashboard/src/components/sidebar.tsx:32:9	shows only from a middle width on
 real	midday-ai/midday/apps/dashboard/src/components/vault/empty-states.tsx:11:20	centred in 100vh, so off centre behind phone toolbars
 real	midday-ai/midday/apps/dashboard/src/components/widgets/widget-cards.tsx:20:17	only colours change on hover; transition-colors covers them
 real	midday-ai/midday/apps/website/src/app/compare/page.tsx:71:25	only colours change on hover; transition-colors covers them

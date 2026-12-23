@@ -1311,15 +1311,15 @@ tsTester.run("no-shell-exec", getRule("no-shell-exec"), {
   ],
   invalid: [
     {
-      code: 'import { exec } from "node:child_process";\nexec("ls -la");',
+      code: 'import { exec } from "node:child_process";\nexec(command);',
       errors: [{ messageId: "noExec", data: { method: "exec" } }],
     },
     {
-      code: 'import cp from "node:child_process";\ncp.execSync("rm -rf tmp");',
+      code: 'import cp from "node:child_process";\ncp.execSync(command);',
       errors: [{ messageId: "noExec", data: { method: "execSync" } }],
     },
     {
-      code: 'import { exec } from "node:child_process";\nimport { promisify } from "node:util";\nconst execAsync = promisify(exec);\nexecAsync("ls");',
+      code: 'import { exec } from "node:child_process";\nimport { promisify } from "node:util";\nconst execAsync = promisify(exec);\nexecAsync(command);',
       errors: [{ messageId: "noExec", data: { method: "exec" } }],
     },
     {
@@ -1327,11 +1327,11 @@ tsTester.run("no-shell-exec", getRule("no-shell-exec"), {
       errors: [{ messageId: "noExec", data: { method: "execSync" } }],
     },
     {
-      code: 'const exec = require("node:child_process").exec;\nexec("ls");',
+      code: 'const exec = require("node:child_process").exec;\nexec(command);',
       errors: [{ messageId: "noExec", data: { method: "exec" } }],
     },
     {
-      code: 'export async function f() { const { exec } = await import("node:child_process"); exec("ls"); }',
+      code: 'export async function f() { const { exec } = await import("node:child_process"); exec(command); }',
       errors: [{ messageId: "noExec", data: { method: "exec" } }],
     },
     {
