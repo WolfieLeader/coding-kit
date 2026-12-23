@@ -39,6 +39,14 @@ Copy these templates again if you use them:
 - **`ts/http-client.ts` backs off whatever `Retry-After` says.** `0`, `-1` or `1.5` made it retry at once. `redactHeaders` also hides session, JWT and `x-auth` headers.
 - **`ts/lifecycle.ts` requires `onComplete`.** The time limit ended the wait and not the process, and nothing said so. End the process there.
 - **`github-actions/templates/publish-npm.yml` refuses a package with a `.gyp` file.** npm builds one on install, so it runs code with no install script to show for it.
+- **`sql/scripts/check-migrations.sh` reads the statements in a `DO` block.** A dropped table, or row security turned off, passed there, and so did a view that `ALTER TABLE` stops from using the caller's rights.
+- **`sql/scripts/check-migrations.sh` accepts row security and `REVOKE` on what the same file creates.** It reported the first migration that sets up a table safely.
+- **`sql/templates/roles.sql` sees what a role can become.** Membership of a role with `SUPERUSER` or `BYPASSRLS`, `CREATE` on the database, and a timeout of `0ms` passed.
+- **`kubernetes/templates/kubernetes_test.go.tmpl` fails on a file it doesn't read.** A manifest in a subfolder, or a values file named `values.prod.yaml` or `envs/prod.yaml`, was left out without a word. It reads `.json` manifests now.
+- **`docker/scripts/check-docker.ts` sees every way to the engine's socket:** the folder that holds it, a writable `/`, a volume's device, a path in a variable, and `use_api_socket`. It also reports `user: root` on a Compose service that builds its image.
+- **`docker/scripts/check-docker.ts` reads heredocs and `#!` lines as BuildKit does.** A `<<` in a string or a sum hid the rest of the Dockerfile, and a `# syntax=` line after `#!` wasn't checked.
+- **`terraform/scripts/check-terraform.ts` checks three more things it skipped:** an `oci://` module at a tag, blocks in JSON arrays, and a root module with a provider and no backend. This last one can be new in your report: add a backend.
+- **`terraform/scripts/check-terraform.ts` accepts a switch and an empty default.** It reported `enable_api_token` of type `bool`, and a sensitive variable whose default is `{}` or `[]`.
 
 ### Security
 Copy these files again if you use them:

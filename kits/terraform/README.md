@@ -65,10 +65,10 @@ In addition to the TFLint rulesets in [`rules/`](rules), [`check-terraform.ts`](
 | Check | Fails on |
 | --- | --- |
 | [`lock-file`](RULES.md#lock-file) | A root module using providers or modules without a tracked `.terraform.lock.hcl`, a provider from the other engine's registry, or fewer `h1:` checksums than target platforms. |
-| [`state-locking`](RULES.md#state-locking) | `local` and `inmem` backends; `s3` without `use_lockfile = true`; `http` without `lock_address`; `oss` without `tablestore_table`; `consul` with `lock = false`. Partial backend blocks pass when every sibling `*.tfbackend` file configures locking. |
-| [`module-source-pin`](RULES.md#module-source-pin) | A Git or Mercurial module source without `?ref=` pinned to a full commit ID. |
+| [`state-locking`](RULES.md#state-locking) | A folder with a `provider` block and no `backend` or `cloud` block, whose state is then a local file (not a module a call names, nor a folder under `examples` or `tests`); `local` and `inmem` backends; `s3` without `use_lockfile = true`; `http` without `lock_address`; `oss` without `tablestore_table`; `consul` with `lock = false`. Partial backend blocks pass when every sibling `*.tfbackend` file configures locking. |
+| [`module-source-pin`](RULES.md#module-source-pin) | A Git or Mercurial module source without `?ref=` pinned to a full commit ID, or an `oci://` one without `?digest=sha256:…`. |
 | [`literal-pins`](RULES.md#literal-pins) | Variables, locals, or functions in module `source`/`version`, provider requirements, or `required_version`. |
-| [`secret-variables`](RULES.md#secret-variables) | A `sensitive` or `ephemeral` variable with a default other than `null` or `""`, or a variable named like a secret (`password`, `token`, `api_key`, …) marked as neither. |
+| [`secret-variables`](RULES.md#secret-variables) | A `sensitive` or `ephemeral` variable with a default other than `null` or an empty one, or a variable named like a secret (`password`, `token`, `api_key`, …) marked as neither. A `bool` holds no secret. |
 | [`state-in-git`](RULES.md#state-in-git) | Tracked state files, state backups, or anything under `.terraform/`. |
 | [`inline-suppression`](RULES.md#inline-suppression) | `tflint-ignore`, `trivy:ignore`, `tfsec:ignore`, `checkov:skip`, `bridgecrew:skip`, `cortex:skip`, and `kics-scan` comments. |
 | [`tofu-files`](RULES.md#tofu-files) | `.tofu`, `.tofu.json`, and `.tofutest.hcl` files, which `tflint` does not read. |
@@ -107,6 +107,7 @@ The `inline-suppression` check already bans all candidate suppression comments (
 - `check-terraform.ts` reads HCL with its own small reader: it does not check syntax (`fmt` and `validate` do) and evaluates nothing, so a pin is literal only when it is written as a value.
 - AWS, Azure, and Google TFLint rulesets validate against their bundled provider SDK versions; newer resource attributes may flag until the ruleset is bumped.
 - Archive module sources (HTTP, S3, GCS) are not checked for pins.
+- A folder with no `backend`, `cloud` or `provider` block reads as a module: one that you apply with a provider set up from the environment alone is not reported.
 - `terraform test` / `tofu test` is not run by static checks because real providers create infrastructure.
 
 ## Change a pin
