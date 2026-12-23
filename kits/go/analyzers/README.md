@@ -26,7 +26,7 @@ Disable a single analyzer when investigating:
 coding-kit -slogsafe=false ./...
 ```
 
-Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an analyzer on purpose; `shutdown` skips `cli`:
+Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an analyzer on purpose; `shutdown` and `httperrortext` skip `cli`:
 
 ```sh
 CODING_KIT_ROLE=cli coding-kit ./...

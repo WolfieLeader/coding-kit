@@ -306,3 +306,109 @@ func badStale(ctx context.Context, tx Tx) error {
 
 	return err
 }
+
+type bound struct {
+	ctx context.Context
+	q   Pool
+}
+
+func (b bound) Exec(query string, args ...any) (pgconn.CommandTag, error) {
+	return b.q.Exec(b.ctx, query, args...)
+}
+
+func bind(q Pool, _ *sql.TxOptions) bound { return bound{q: q} }
+
+func inTx(run func(tx Tx) error) error { return run(nil) }
+
+// A value made of the transaction runs on it.
+func goodBound(ctx context.Context, id int) error {
+	return inTx(func(tx Tx) error {
+		q := bound{ctx: ctx, q: tx}
+		_, err := q.Exec("UPDATE users SET name = 'a' WHERE id = $1", id)
+		if err != nil {
+			return err
+		}
+
+		_, err = q.Exec("UPDATE users SET name = 'a' WHERE id = $1 AND version = $2", id, 1) // want "discarding pgconn.CommandTag from UPDATE"
+
+		return err
+	})
+}
+
+func badBound(ctx context.Context, p Pool, tx Tx, id int) error {
+	q := bound{ctx: ctx, q: p}
+	if _, err := q.Exec("UPDATE users SET name = 'a' WHERE id = $1", id); err != nil { // want "discarding pgconn.CommandTag from UPDATE"
+		return err
+	}
+
+	options := bind(p, &sql.TxOptions{})
+	if _, err := options.Exec("UPDATE users SET name = 'a' WHERE id = $1", id); err != nil { // want "discarding pgconn.CommandTag from UPDATE"
+		return err
+	}
+
+	either := bound{ctx: ctx, q: p}
+	if id > 1 {
+		either = bound{ctx: ctx, q: tx}
+	}
+
+	_, err := either.Exec("UPDATE users SET name = 'a' WHERE id = $1", id) // want "discarding pgconn.CommandTag from UPDATE"
+
+	return err
+}
+
+// Like a delete: a row that is gone holds none of it.
+func goodCleared(ctx context.Context, p Pool, id int) error {
+	if _, err := p.Exec(ctx, "UPDATE jobs SET claimed_at = NULL WHERE id = $1", id); err != nil {
+		return err
+	}
+
+	_, err := p.Exec(ctx, "UPDATE jobs SET note = '', claimed_at = null WHERE id = $1", id)
+
+	return err
+}
+
+func badCleared(ctx context.Context, p Pool, id int) error {
+	if _, err := p.Exec(ctx, "UPDATE jobs SET claimed_at = NULL, owner = $2 WHERE id = $1", id, 2); err != nil { // want "discarding pgconn.CommandTag from UPDATE"
+		return err
+	}
+
+	if _, err := p.Exec(ctx, "UPDATE jobs SET note = 'claimed_at = NULL' WHERE id = $1", id); err != nil { // want "discarding pgconn.CommandTag from UPDATE"
+		return err
+	}
+
+	if _, err := p.Exec(ctx, "UPDATE jobs SET status = '' WHERE id = $1 AND status = 'held'", id); err != nil { // want "discarding pgconn.CommandTag from UPDATE"
+		return err
+	}
+
+	if _, err := p.Exec(ctx, "UPDATE jobs SET deleted_at = NULL WHERE id = $1", id); err != nil { // want "discarding pgconn.CommandTag from UPDATE"
+		return err
+	}
+
+	_, err := p.Exec(ctx, "UPDATE jobs SET claimed_at = NULL WHERE id = $1 AND version = $2", id, 3) // want "discarding pgconn.CommandTag from UPDATE"
+
+	return err
+}
+
+func badReplaced(ctx context.Context, p Pool, tx Tx, id int) error {
+	var declared = bound{ctx: ctx, q: p}
+	if id > 1 {
+		declared = bound{ctx: ctx, q: tx}
+	}
+
+	if _, err := declared.Exec("UPDATE users SET name = 'a' WHERE id = $1", id); err != nil { // want "discarding pgconn.CommandTag from UPDATE"
+		return err
+	}
+
+	q := bound{ctx: ctx, q: tx}
+	q.q = p
+	_, err := q.Exec("UPDATE users SET name = 'a' WHERE id = $1", id) // want "discarding pgconn.CommandTag from UPDATE"
+
+	return err
+}
+
+func goodDeclared(ctx context.Context, tx Tx, id int) error {
+	var q = &bound{ctx: ctx, q: tx}
+	_, err := q.Exec("UPDATE users SET name = 'a' WHERE id = $1", id)
+
+	return err
+}

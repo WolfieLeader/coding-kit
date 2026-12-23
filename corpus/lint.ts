@@ -1,5 +1,6 @@
 /** Runs the rules of one kit on a folder, as a repository that installed the kit would, and says where they report. */
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -18,8 +19,10 @@ const exec = promisify(execFile);
 const ROOT = join(import.meta.dirname, "..");
 const TYPESCRIPT_KIT = join(ROOT, "kits/typescript/coding-kit");
 const GO_KIT = join(ROOT, "kits/go/analyzers");
-const GO_BINARY = join(CACHE, "coding-kit");
-const CONFIG = "oxlint.corpus.config.mts";
+/** One for each checkout of the kit: two that run at once would otherwise score each other's rules. */
+const CHECKOUT = createHash("sha256").update(ROOT).digest("hex").slice(0, 8);
+const GO_BINARY = join(CACHE, `coding-kit-${CHECKOUT}`);
+const CONFIG = `oxlint.corpus-${CHECKOUT}.config.mts`;
 const MAX_OUTPUT = 512 * 1024 * 1024;
 
 /** The kit's config. `isOwn` keeps the kit's own rules only: the corpus doesn't measure another plugin's rules. */
@@ -56,7 +59,7 @@ export async function lintTypeScript(dir: string, config: object, isOwn = true):
   writeFileSync(join(dir, CONFIG), configFile(config, isOwn));
   const { stdout, stderr } = await exec(
     join(TYPESCRIPT_KIT, "node_modules/.bin/oxlint"),
-    ["-c", CONFIG, "--ignore-pattern", CONFIG, "--format=json", "."],
+    ["-c", CONFIG, "--ignore-pattern", "oxlint.corpus*.config.mts", "--format=json", "."],
     { cwd: dir, maxBuffer: MAX_OUTPUT },
     // Oxlint exits 1 when it reports something.
   ).catch((error: unknown) => error as { readonly stdout: string; readonly stderr: string });

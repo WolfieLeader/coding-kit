@@ -2,7 +2,7 @@
 
 Log a server error, and don't send its text.
 
-**Stack:** HTTP · **Runs:** Always
+**Stack:** HTTP · **Runs:** Not with `CODING_KIT_ROLE=cli`
 
 ## Why
 
@@ -34,4 +34,4 @@ func fail(w http.ResponseWriter, err error) {
 
 ## Details
 
-An error's text sent with a constant 5xx status, in one of three ways: `http.Error(w, msg, code)`, your own function that gets the `ResponseWriter`, the status and the text, and any write to the `ResponseWriter` after its `WriteHeader(code)` in the same block. The text can be `err.Error()`, an error passed to `fmt.Sprint`, `Sprintf` or `Sprintln`, or a variable that only ever holds such a text. A server error's text can name hosts, users, paths, SQL or secrets. Fix: log the error and send `http.StatusText(code)`. A 4xx (the caller's own mistake) and a status known only at run time are not reported.
+An error's text sent with a constant 5xx status, in one of three ways: `http.Error(w, msg, code)`, your own function that gets the `ResponseWriter`, the status and the text, and any write to the `ResponseWriter` after its `WriteHeader(code)` in the same block. The text can be `err.Error()`, an error passed to `fmt.Sprint`, `Sprintf` or `Sprintln`, or a variable that only ever holds such a text. A server error's text can name hosts, users, paths, SQL or secrets. Fix: log the error and send `http.StatusText(code)`. A 4xx (the caller's own mistake) and a status known only at run time are not reported. Nor is anything in a `cli`: its server answers the person who started the program, who needs to read what failed. `errors.Is(err, ErrBusy)` changes nothing, since `err` often wraps the database's error too.

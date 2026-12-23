@@ -7,11 +7,13 @@
 // one file and marshaled in another; a file that imports encoding/json (v1)
 // and not v2 is left alone, since its structs are v1's. So is a struct that
 // only its own package can fill in or encode, and never does: it is decoded, and
-// a tag for encoding changes nothing.
+// a tag for encoding changes nothing. What a test does with the program's struct
+// doesn't count.
 package jsonv2omitempty
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -40,7 +42,7 @@ func run(pass *analysis.Pass) (any, error) {
 			return
 		}
 
-		filled := filledStructs(pass.TypesInfo, insp)
+		filled := filledStructs(pass, insp)
 
 		insp.WithStack([]ast.Node{(*ast.File)(nil), (*ast.TypeSpec)(nil), (*ast.StructType)(nil)}, func(n ast.Node, push bool, _ []ast.Node) bool {
 			if !push {
@@ -71,16 +73,19 @@ func run(pass *analysis.Pass) (any, error) {
 
 // filledStructs finds the types of the package's structs that its code fills
 // in, with a literal (T{A: 1}) or a field at a time (t.A = 1), or encodes as they
-// are (json.Marshal(t)).
-func filledStructs(info *types.Info, insp *inspector.Inspector) map[types.Object]bool {
+// are (json.Marshal(t)). A test that does so with a struct of the program says
+// nothing about the program.
+func filledStructs(pass *analysis.Pass, insp *inspector.Inspector) map[types.Object]bool {
+	info := pass.TypesInfo
 	filled := map[types.Object]bool{}
+	inTest := func(pos token.Pos) bool { return typeutil.IsTestPos(pass, pos) }
 	fill := func(e ast.Expr) {
 		t := info.TypeOf(e)
 		if p, ok := t.(*types.Pointer); ok {
 			t = p.Elem()
 		}
 
-		if named, ok := t.(*types.Named); ok {
+		if named, ok := t.(*types.Named); ok && (!inTest(e.Pos()) || inTest(named.Obj().Pos())) {
 			filled[named.Obj()] = true
 		}
 	}
