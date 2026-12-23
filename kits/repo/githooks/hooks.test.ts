@@ -231,6 +231,12 @@ describe("commit-msg", () => {
     "fix: a\n\nCo-authored-by: Claude Abbott <claude.abbott@example.com>",
     "fix: a\n\nCo-authored-by: Claude-Henri Codet <claude@example.com>",
     "fix: a\n\nCo-authored-by: Jean-Claude <jc@example.com>",
+    "fix: a\n\nCo-authored-by: Marie Claude <mc@example.com>",
+    "fix: a\n\nCo-authored-by: Claude, Jean <jc@example.com>",
+    "fix: a\n\nCo-authored-by: Claude Лебедев <claude@example.com>",
+    "fix: a\n\nCo-authored-by: Claude 王 <claude@example.com>",
+    "fix: a\n\nCo-authored-by: claude42 <claude@example.com>",
+    "fix: a\n\nAssisted-by: Jean-Claude Dupont <jc@example.com>",
   ])("accepts %j", (message) => {
     expect(commitMsg(message)).toStrictEqual({ status: 0, stderr: "" });
   });
@@ -246,7 +252,10 @@ describe("commit-msg", () => {
     "fix: a\n\nCo-authored-by: Claude Fable 5 <claude@example.com>",
     "fix: a\n\nCo-authored-by: Claude (Opus) <claude@example.com>",
     "fix: a\n\nCo-authored-by: Claude Agent SDK <claude@example.com>",
-    "fix: a\n\nCo-authored-by: Claude, an assistant <claude@example.com>",
+    "fix: a\n\nCo-authored-by: Ann Lee via Claude <claude@example.com>",
+    "fix: a\n\nCo-authored-by: ClaudeCode <claude@example.com>",
+    "fix: a\n\nCo-authored-by: Claude 5 <claude@example.com>",
+    "fix: a\n\nCo-authored-by: a tool (claude-sonnet) <claude@example.com>",
     "fix: a\n\nCo-authored-by: claude-opus-5 <claude@example.com>",
     "fix: a\n\nThis was generated with AI.",
     "fix: a\n\nGenerated-by: Codex",

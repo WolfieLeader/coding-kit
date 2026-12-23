@@ -163,9 +163,12 @@ unwrap() {
 				# Two quotes are one inside a quoted body, and after an E so is a backslash and a quote.
 				lead = body ~ /^[Ee]/ ? "  " : " "
 				body = substr(body, length(lead) + 1, length(body) - length(lead) - 1)
-				if (lead == "  ") gsub(/\\\047/, " \047", body)
+				if (lead == "  ") gsub(/\\\047/, " \001", body)
 				if (lead == "  ") gsub(/\\./, "  ", body)
-				gsub(/\047\047/, " \047", body)
+				gsub(/\047\047/, " \001", body)
+				# Two of these side by side stay so: a quote in a text of the block.
+				while (gsub(/\001 \001/, " \001\001", body)) continue
+				gsub(/\001/, "\047", body)
 				put(from, lead body " ")
 			}
 		}

@@ -24,10 +24,10 @@ if ! printf '%s\n' "$subject" | grep -Eq '^((feat|fix|docs|style|refactor|perf|t
 	exit 1
 fi
 
-# Strip comment lines and git commit -v scissors diff before checking trailers. Claude is a person's name too, so a
-# co-author by that name needs a second sign: no family name, or a model's.
+# Strip comment lines and git commit -v scissors diff before checking trailers. Claude is a person's name too, so it
+# needs a second sign: no family name, a model's, or a version.
 body=$(awk '/^# ------------------------ >8 ------------------------$/ { exit } !/^#/ { print }' "$msg_file")
-if printf '%s\n' "$body" | grep -Eiq '(^(assisted|generated)-by:.*claude|^co-authored-by:([^<]*[^-<])?claude[^a-z<]*(<|,|$|[0-9]|(agent|ai|code|fable|haiku|mythos|opus|sonnet)([^a-z]|$))|^(co-authored|assisted|generated)-by:.*(anthropic|openai|codex|copilot|gemini|cursor|chatgpt|\[bot\])|generated with \[?(claude|ai|copilot|codex|gemini)([^a-z]|$))'; then
+if printf '%s\n' "$body" | grep -Eiq '(^(co-authored|assisted|generated)-by:(([^<]* (&|and|via|with))? *claude *(<|$)|([^<]*[^a-z<-])?claude([ (/_-]+v?[0-9]|[ (/_-]*(agent|ai|code|fable|haiku|mythos|opus|sonnet)([^a-z]|$))|.*(anthropic|openai|codex|copilot|gemini|cursor|chatgpt|\[bot\]))|generated with \[?(claude|ai|copilot|codex|gemini)([^a-z]|$))'; then
 	echo "commit-msg: AI/tool attribution trailers are not allowed" >&2
 	exit 1
 fi

@@ -1,16 +1,29 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { withSuiteLock } from "./suite-lock.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "coding-kit-lock-"));
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
+});
+
+/** Runs once, right after the lock file at this path is written. */
+const written = vi.hoisted(() => new Map<unknown, () => void>());
+vi.mock(import("node:fs"), async (importOriginal) => {
+  const fs = await importOriginal();
+  const writeAndTell: typeof fs.writeFileSync = (path, ...rest) => {
+    fs.writeFileSync(path, ...rest);
+    const tell = written.get(path);
+    written.delete(path);
+    tell?.();
+  };
+  return { ...fs, writeFileSync: writeAndTell };
 });
 
 const crashed = JSON.stringify({
@@ -70,6 +83,15 @@ describe("withSuiteLock", () => {
   it.each([
     ["that its process is still writing", (path: string) => writeFileSync(path, "")],
     [
+      "that another user holds",
+      (path: string) => {
+        writeFileSync(path, JSON.stringify({ ...JSON.parse(crashed), pid: process.pid }));
+        chmodSync(path, 0);
+        const minuteAgo = Date.now() / 1000 - 60;
+        utimesSync(path, minuteAgo, minuteAgo);
+      },
+    ],
+    [
       "that it can't remove",
       (path: string) => {
         mkdirSync(path);
@@ -84,6 +106,17 @@ describe("withSuiteLock", () => {
     );
     expect(readdirSync(dir)).toStrictEqual(["kept.lock"]);
     rmSync(lockPath, { recursive: true });
+  });
+
+  // A process can be stopped between making the file and writing to it, and then the file looks old.
+  it("waits for a lock that another process took over while it was written", async () => {
+    const lockPath = join(dir, "taken.lock");
+    const other = JSON.stringify({ ...JSON.parse(crashed), pid: process.pid });
+    written.set(lockPath, () => writeFileSync(lockPath, other));
+    await expect(withSuiteLock({ lockPath, timeoutMs: 20, pollIntervalMs: 5 }, () => "in")).rejects.toThrow(
+      `held by PID ${String(process.pid)}`,
+    );
+    rmSync(lockPath);
   });
 
   it("waits for a lock whose process runs, and says who has it", async () => {

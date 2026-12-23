@@ -502,6 +502,12 @@ jobs:
       - uses: goreleaser/goreleaser-action@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           version: v2.7
+      - uses: google-github-actions/deploy-appengine@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          version: staging
+      - uses: google-github-actions/deploy-appengine@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          version: production
 `,
 	} {
 		if err := os.MkdirAll(filepath.Join(dir, path.Dir(name)), 0o750); err != nil {

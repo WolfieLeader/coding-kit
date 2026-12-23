@@ -47,8 +47,8 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
-/** Who has the lock: "nobody" when there is none, and `null` for a file that says nothing. */
-type Holder = LockPayload | "nobody" | null;
+/** Who has the lock: "nobody" when there is none, "another user" when only they can read it, `null` when it says nothing. */
+type Holder = LockPayload | "nobody" | "another user" | null;
 
 function readLockPayload(lockPath: string): Holder {
   try {
@@ -63,20 +63,22 @@ function readLockPayload(lockPath: string): Holder {
       ? { pid, token, acquiredAt, name }
       : null;
   } catch (error) {
-    return codeOf(error) === "ENOENT" ? "nobody" : null;
+    if (codeOf(error) === "ENOENT") return "nobody";
+    return codeOf(error) === "EACCES" ? "another user" : null;
   }
 }
 
 function tokenOf(holder: Holder): string {
-  return holder === null || holder === "nobody" ? "none" : holder.token;
+  return typeof holder === "object" && holder !== null ? holder.token : "none";
 }
 
 function isStaleLock(lockPath: string, holder: Holder, staleAfterMs: number): boolean {
   // Its owner may just have released it: no lock is no old lock.
   if (holder === "nobody") return false;
-  // Its owner is writing it, unless it is there for longer.
-  if (holder === null) {
-    return Date.now() - (statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > WRITING_MS;
+  if (holder === null || holder === "another user") {
+    const age = Date.now() - (statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs ?? Infinity);
+    // When it says nothing, its owner is still writing it.
+    return age > (holder === null ? WRITING_MS : staleAfterMs);
   }
   if (!isProcessAlive(holder.pid)) return true;
   const acquiredMs = Date.parse(holder.acquiredAt);
@@ -85,8 +87,9 @@ function isStaleLock(lockPath: string, holder: Holder, staleAfterMs: number): bo
 
 function tryCreateLock(lockPath: string, payload: LockPayload): boolean {
   try {
-    writeFileSync(lockPath, `${JSON.stringify(payload)}\n`, { flag: "wx" });
-    return true;
+    writeFileSync(lockPath, `${JSON.stringify(payload)}\n`, { flag: "wx", mode: 0o600 });
+    // Another process may have taken the file for an old one, when this one was stopped before it wrote.
+    return tokenOf(readLockPayload(lockPath)) === tokenOf(payload);
   } catch (error) {
     if (codeOf(error) === "EEXIST") return false;
     throw error;
@@ -181,9 +184,9 @@ export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<
     if (Date.now() >= deadline) {
       const holder = readLockPayload(lockPath);
       const detail =
-        holder !== null && holder !== "nobody"
+        typeof holder === "object" && holder !== null
           ? `held by PID ${String(holder.pid)} since ${holder.acquiredAt}`
-          : "held by another process";
+          : `held by ${holder ?? "another process"}`;
       throw new Error(`Timed out waiting for suite lock ${lockPath} (${detail})`);
     }
 

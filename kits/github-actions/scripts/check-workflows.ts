@@ -78,7 +78,11 @@ const COMMIT_SHA_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
 const KEY_RE = /^(["']?)([\w-]+)\1:(?:\s(.*))?$/;
 const VERSION_INPUT_RE = /^[a-z0-9]+[-_]version$/;
 /** Their `version` is the release that they make. Of any other action it is the version of a tool. */
-const RELEASE_ACTIONS = new Set(["getsentry/action-release", "release-drafter/release-drafter"]);
+const RELEASE_ACTIONS = new Set([
+  "getsentry/action-release",
+  "google-github-actions/deploy-appengine",
+  "release-drafter/release-drafter",
+]);
 
 const TIMEOUT_MESSAGE =
   "sets no timeout-minutes, so a hung step holds the runner for 360 minutes: set it a little above the job's longest run";
