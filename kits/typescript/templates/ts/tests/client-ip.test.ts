@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { createTrustedProxyMatcher, extractClientIp } from "../client-ip.ts";
 
 describe("client-ip", () => {

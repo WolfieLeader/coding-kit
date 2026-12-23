@@ -2,7 +2,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it, vi } from "vitest";
+
 import {
   bufSteps,
   buildStepEnv,
@@ -172,9 +174,9 @@ describe("findDisallowedDisables", () => {
   it.each(["require-secure-cookie-flags", "no-confusable-identifiers", "no-append-only-writes", "no-redacted-value"])(
     "refuses an inline disable of %s",
     (rule) => {
-      expect(findDisallowedDisables("src/a.ts", `// oxlint-disable-next-line coding-kit/${rule} -- bypass`)).toStrictEqual([
-        `src/a.ts:1: inline disable of locked rule coding-kit/${rule}`,
-      ]);
+      expect(
+        findDisallowedDisables("src/a.ts", `// oxlint-disable-next-line coding-kit/${rule} -- bypass`),
+      ).toStrictEqual([`src/a.ts:1: inline disable of locked rule coding-kit/${rule}`]);
     },
   );
 
@@ -292,7 +294,10 @@ describe("runSteps", () => {
 
   it("says that it skips a step whose program is optional and missing, also with quiet", async () => {
     const said = ["skip  scan: nothing checked this, since no-such-tool isn't installed"];
-    expect(await run([step("scan", "", { program: "no-such-tool", optional: true })], true)).toStrictEqual({ failed: 0, said });
+    expect(await run([step("scan", "", { program: "no-such-tool", optional: true })], true)).toStrictEqual({
+      failed: 0,
+      said,
+    });
   });
 });
 

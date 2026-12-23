@@ -1,16 +1,17 @@
 // Cases for request-input.yaml, checked by `opengrep test`. Each line under a ruleid comment must be
 // reported, and each line under an ok comment must not. This file is never compiled or published.
 import fs from "node:fs";
-import * as fsp from "node:fs/promises";
 import { existsSync, promises } from "node:fs";
 import { promises as disk } from "node:fs";
-import https, { request as send } from "node:https";
+import * as fsp from "node:fs/promises";
 import { readFile } from "node:fs/promises";
+import https, { request as send } from "node:https";
 import path from "node:path";
-import openBrowser from "open";
+
 import { createServerFn } from "@tanstack/react-start";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { Hono } from "hono";
+import openBrowser from "open";
 import * as z from "zod";
 
 const app = new Hono();
@@ -424,5 +425,8 @@ declare const Bun: { file(path: string): unknown };
 declare function safeUrl(input: string | undefined): string;
 declare function resolveInside(root: string, input: string): string;
 type Handlers = {
-  handle(name: string, f: (args: { params: { id: string; url: string }; query: { url: string }; payload: { url: string } }) => unknown): Handlers;
+  handle(
+    name: string,
+    f: (args: { params: { id: string; url: string }; query: { url: string }; payload: { url: string } }) => unknown,
+  ): Handlers;
 };

@@ -55,11 +55,7 @@ export class ProcessScope {
    * Spawn a child process without a shell (`shell: false` always enforced) in its own POSIX
    * process group (`detached: true` on non-Windows) and enroll it in this scope for teardown.
    */
-  spawn(
-    command: string,
-    args: readonly string[] = [],
-    options: Omit<SpawnOptions, "shell"> = {},
-  ): ChildProcess {
+  spawn(command: string, args: readonly string[] = [], options: Omit<SpawnOptions, "shell"> = {}): ChildProcess {
     if (this.#disposed) {
       throw new Error("ProcessScope has already been disposed");
     }
@@ -102,9 +98,7 @@ export class ProcessScope {
 
     const live = [...this.#children];
     this.#children.clear();
-    await Promise.all(
-      live.map((child) => terminateChild(child, this.#graceMs, this.#detachedChildren.has(child))),
-    );
+    await Promise.all(live.map((child) => terminateChild(child, this.#graceMs, this.#detachedChildren.has(child))));
   }
 
   async [Symbol.asyncDispose](): Promise<void> {

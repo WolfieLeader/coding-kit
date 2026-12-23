@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 
 const SAFE_READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const RETRYABLE_READ_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
-const SENSITIVE_HEADER_RE = /(?:authorization|cookie|token|secret|session|jwt|api[-_]?key|signature|(?:^|-)auth(?:-|$))/i;
+const SENSITIVE_HEADER_RE =
+  /(?:authorization|cookie|token|secret|session|jwt|api[-_]?key|signature|(?:^|-)auth(?:-|$))/i;
 
 export type HttpClientOptions = {
   /** Base timeout per attempt in milliseconds (default: 10_000). */
@@ -64,10 +65,7 @@ export function redactHeaders(headers: RequestInit["headers"] | undefined): Reco
  * milliseconds without clamping. Returns `undefined` if absent or invalid. Every HTTP-date starts
  * with a weekday, and `Date.parse` also takes `-1` or `1.5` for a date.
  */
-export function parseRawRetryAfterMs(
-  headerValue: string | null,
-  nowMs: number = Date.now(),
-): number | undefined {
+export function parseRawRetryAfterMs(headerValue: string | null, nowMs: number = Date.now()): number | undefined {
   if (headerValue === null) {
     return undefined;
   }

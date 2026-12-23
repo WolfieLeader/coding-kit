@@ -1,6 +1,8 @@
 import { once } from "node:events";
 import process from "node:process";
+
 import { describe, expect, it, vi } from "vitest";
+
 import { ProcessScope } from "../subprocess.ts";
 
 describe("ProcessScope", () => {

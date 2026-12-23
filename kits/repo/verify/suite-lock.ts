@@ -163,7 +163,8 @@ export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<
 
     if (Date.now() >= deadline) {
       const holder = readLockPayload(lockPath);
-      const detail = holder !== null ? `held by PID ${String(holder.pid)} since ${holder.acquiredAt}` : "held by another process";
+      const detail =
+        holder !== null ? `held by PID ${String(holder.pid)} since ${holder.acquiredAt}` : "held by another process";
       throw new Error(`Timed out waiting for suite lock ${lockPath} (${detail})`);
     }
 
@@ -174,10 +175,7 @@ export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<
 /**
  * Runs an async task while holding the atomic suite lock, always releasing on exit or error.
  */
-export async function withSuiteLock<T>(
-  options: SuiteLockOptions,
-  fn: () => Promise<T> | T,
-): Promise<T> {
+export async function withSuiteLock<T>(options: SuiteLockOptions, fn: () => Promise<T> | T): Promise<T> {
   const handle = await acquireSuiteLock(options);
   try {
     return await fn();

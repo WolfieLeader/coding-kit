@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+
 import { describe, expect, it } from "vitest";
+
 import { checkPeerRanges, parsePnpmLockResolvedVersions, satisfiesRange } from "./check-peer-ranges.ts";
 
 describe("checkPeerRanges", () => {

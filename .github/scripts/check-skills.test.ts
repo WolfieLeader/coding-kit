@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 const scriptPath = resolve(import.meta.dirname, "check-skills.ts");

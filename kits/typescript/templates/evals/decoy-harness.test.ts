@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { runDecoyEval, type DecoyCase } from "./decoy-harness.ts";
 
 describe("runDecoyEval", () => {

@@ -2,7 +2,9 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
+
 import { describe, expect, it } from "vitest";
+
 import { selectSteps } from "./verify.ts";
 
 const root = resolve(import.meta.dirname, "..", "..");
@@ -41,9 +43,9 @@ describe("selectSteps", () => {
 
   // kits/repo/tools/check.sh compares the pins these files hold, so a change to any of them runs it.
   it("runs the tools parity check when a file it reads changes", () => {
-    const read = [...readFileSync(resolve(root, "kits/repo/tools/check.sh"), "utf8").matchAll(/\$root\/([\w./-]+)/g)].map(
-      (match) => match[1] ?? "",
-    );
+    const read = [
+      ...readFileSync(resolve(root, "kits/repo/tools/check.sh"), "utf8").matchAll(/\$root\/([\w./-]+)/g),
+    ].map((match) => match[1] ?? "");
     expect(read).toContain("kits/sql/squawk.yaml");
     expect(read.filter((file) => !selectSteps([file]).some((step) => step.name === "tools parity"))).toEqual([]);
   });
@@ -56,7 +58,10 @@ describe("selectSteps", () => {
 
   // A kit script is copied into other repositories, so it is checked as strictly as the templates.
   it("typechecks and lints a kit's script when it changes", () => {
-    for (const file of ["kits/github-actions/scripts/check-workflows.ts", "kits/terraform/scripts/check-terraform.ts"]) {
+    for (const file of [
+      "kits/github-actions/scripts/check-workflows.ts",
+      "kits/terraform/scripts/check-terraform.ts",
+    ]) {
       const names = selectSteps([file]).map((step) => step.name);
       expect(names).toEqual(expect.arrayContaining(["templates typecheck", "templates lint"]));
     }

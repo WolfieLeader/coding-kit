@@ -30,10 +30,7 @@ export function mapResult<T, U, E>(result: Result<T, E>, fn: (value: T) => U): R
   return result.ok ? ok(fn(result.value)) : result;
 }
 
-export function flatMapResult<T, U, E>(
-  result: Result<T, E>,
-  fn: (value: T) => Result<U, E>,
-): Result<U, E> {
+export function flatMapResult<T, U, E>(result: Result<T, E>, fn: (value: T) => Result<U, E>): Result<U, E> {
   return result.ok ? fn(result.value) : result;
 }
 

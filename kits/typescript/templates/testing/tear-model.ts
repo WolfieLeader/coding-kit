@@ -53,8 +53,6 @@ export function checkLedgerInvariants(state: LedgerState): void {
     throw new Error(`Invariant violated: negative holds (${String(state.holds)})`);
   }
   if (state.holds > state.balance) {
-    throw new Error(
-      `Invariant violated: holds (${String(state.holds)}) exceeded balance (${String(state.balance)})`,
-    );
+    throw new Error(`Invariant violated: holds (${String(state.holds)}) exceeded balance (${String(state.balance)})`);
   }
 }

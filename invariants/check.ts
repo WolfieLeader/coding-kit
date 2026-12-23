@@ -27,7 +27,9 @@ if (invariants.size === 0) throw new Error(`No invariant named "${only ?? ""}"`)
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "invariants-")));
 /** The folder that a kit runs in, and in it the folder that holds one folder for each case. */
-const KITS: Readonly<Record<Language, { readonly dir: string; readonly cases: string; readonly run: (dir: string) => Promise<Found[]> }>> = {
+const KITS: Readonly<
+  Record<Language, { readonly dir: string; readonly cases: string; readonly run: (dir: string) => Promise<Found[]> }>
+> = {
   TypeScript: { dir: join(root, "typescript"), cases: "", run: typeScript },
   Go: { dir: join(root, "go"), cases: "src/cases", run: go },
   Blood: { dir: join(root, "blood"), cases: "", run: blood },
@@ -66,7 +68,9 @@ try {
   }
 
   const found = new Map(
-    await Promise.all(languages.map(async (language) => [language, await KITS[language].run(KITS[language].dir)] as const)),
+    await Promise.all(
+      languages.map(async (language) => [language, await KITS[language].run(KITS[language].dir)] as const),
+    ),
   );
   let failed = false;
   for (const [name, { rules, cases }] of invariants) {

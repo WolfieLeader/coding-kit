@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import {
   CLS_OBSERVER_INIT_SCRIPT,
   CLS_READ_SCRIPT,

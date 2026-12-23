@@ -95,7 +95,18 @@ const UNCONFINED_RE = /^(?:(?:seccomp|apparmor)[:=]unconfined|label[:=]disable|s
 // The engine's socket, also as the default of a variable, or the folder that holds it.
 const SOCKET_RE = /\/(?:docker|podman)\.sock\}?$|^(?:\/var)?\/run(?:\/podman)?\/?$/;
 const ROOT_USER_RE = /^(?:root|0+)(?::|$)/;
-const UTC_ZONES = new Set(["UTC", "ETC/UTC", "UTC0", "GMT", "GMT0", "ETC/GMT", "ETC/GMT+0", "ETC/GMT-0", "ETC/GMT0", "Z"]);
+const UTC_ZONES = new Set([
+  "UTC",
+  "ETC/UTC",
+  "UTC0",
+  "GMT",
+  "GMT0",
+  "ETC/GMT",
+  "ETC/GMT+0",
+  "ETC/GMT-0",
+  "ETC/GMT0",
+  "Z",
+]);
 const HOST_KEYS = ["network_mode", "pid", "ipc", "uts", "cgroup", "userns_mode"];
 
 function finding(file: string, line: number, rule: Rule, what: string): Finding {
@@ -459,7 +470,9 @@ function deployedFindings(df: Dockerfile, targets: readonly string[]): Finding[]
       out.push(finding(df.file, user.line, "final-user", `${what} runs as USER ${user.found}`));
     }
 
-    const tz = lastOf(df, i, (cmd) => (cmd.kind === "env" ? cmd.pairs.findLast(([key]) => key === "TZ")?.[1] : undefined));
+    const tz = lastOf(df, i, (cmd) =>
+      cmd.kind === "env" ? cmd.pairs.findLast(([key]) => key === "TZ")?.[1] : undefined,
+    );
     const zone = tz && expand(tz.found, tz.vars, df.escape).trim();
     if (tz && zone !== undefined && !UTC_ZONES.has(zone.replace(/^:/, "").toUpperCase())) {
       out.push(finding(df.file, tz.line, "utc-timezone", `${what} sets ENV TZ=${zone}`));
@@ -537,7 +550,11 @@ function keyLine(lines: readonly string[], service: string, key: string): number
 
 // serviceFindings checks what a service's settings give it of the host's powers and isolation,
 // where its image comes from, and the user it sets over the one of the Dockerfile it builds.
-function serviceFindings(s: unknown, volumes: unknown, at: (key: string, rule: Rule, what: string) => Finding): Finding[] {
+function serviceFindings(
+  s: unknown,
+  volumes: unknown,
+  at: (key: string, rule: Rule, what: string) => Finding,
+): Finding[] {
   const out: Finding[] = [];
   if (field(s, "privileged") === true) {
     out.push(at("privileged", "compose-privileged", "privileged: true"));
@@ -637,7 +654,9 @@ function checkCompose(file: string): { findings: Finding[]; builds: Map<string, 
       builds.set(dockerfile, [...(builds.get(dockerfile) ?? []), text(field(build, "target"))]);
     }
     if (!existsSync(`${dockerfile}.dockerignore`) && !existsSync(join(context, ".dockerignore"))) {
-      findings.push(at("build", "dockerignore", `no .dockerignore in its build context ${relative(top, context) || "."}`));
+      findings.push(
+        at("build", "dockerignore", `no .dockerignore in its build context ${relative(top, context) || "."}`),
+      );
     }
   }
   return { findings, builds };
@@ -750,7 +769,10 @@ async function main(): Promise<void> {
   if (findings.length > 0) {
     const sorted = findings.toSorted(
       (a, b) =>
-        a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule) || a.message.localeCompare(b.message),
+        a.file.localeCompare(b.file) ||
+        a.line - b.line ||
+        a.rule.localeCompare(b.rule) ||
+        a.message.localeCompare(b.message),
     );
     for (const f of sorted) {
       console.error(`${f.file}:${String(f.line)}: ${f.rule}: ${f.message}`);

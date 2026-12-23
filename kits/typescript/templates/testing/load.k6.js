@@ -1,7 +1,7 @@
+import { check, sleep } from "k6";
 // Copy-and-adapt k6 load, latency-SLO, and rate-limit smoke script.
 // Run: BASE_URL=http://127.0.0.1:8787 k6 run kits/typescript/templates/testing/load.k6.js
 import http from "k6/http";
-import { check, sleep } from "k6";
 
 const BASE_URL = __ENV.BASE_URL || "http://127.0.0.1:8787";
 

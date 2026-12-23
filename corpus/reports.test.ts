@@ -1,17 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  checkReasons,
-  formatReports,
-  merge,
-  parseReasons,
-  parseReports,
-  renderScores,
-  score,
-} from "./reports.ts";
+import { checkReasons, formatReports, merge, parseReasons, parseReports, renderScores, score } from "./reports.ts";
 
-const RECORD =
-  "false\ta/b/x.ts:2:1\ta fixed value\n-\ta/b/x.ts:3:1\nreal\ta/b/y.ts:1:1\ta token in a log\n";
+const RECORD = "false\ta/b/x.ts:2:1\ta fixed value\n-\ta/b/x.ts:3:1\nreal\ta/b/y.ts:1:1\ta token in a log\n";
 
 describe("reports", () => {
   it("reads back what it writes, in one order", () => {
@@ -26,9 +17,7 @@ describe("reports", () => {
 
   it("keeps labels, drops a false report that is gone, and keeps a real one as missed", () => {
     const after = merge(parseReports(RECORD), ["a/b/x.ts:3:1", "a/b/z.ts:9:1"]);
-    expect(formatReports(after)).toBe(
-      "-\ta/b/x.ts:3:1\nmissed\ta/b/y.ts:1:1\ta token in a log\n-\ta/b/z.ts:9:1\n",
-    );
+    expect(formatReports(after)).toBe("-\ta/b/x.ts:3:1\nmissed\ta/b/y.ts:1:1\ta token in a log\n-\ta/b/z.ts:9:1\n");
   });
 
   it("keeps a missed report until the rule finds it again", () => {

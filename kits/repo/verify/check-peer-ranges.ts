@@ -21,8 +21,7 @@ export type ParsedSemver = {
 
 export type SemverTuple = readonly [number, number, number];
 
-const ANCHORED_SEMVER_RE =
-  /^v?(\d+)(?:\.(\d+|x|X|\*))?(?:\.(\d+|x|X|\*))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+const ANCHORED_SEMVER_RE = /^v?(\d+)(?:\.(\d+|x|X|\*))?(?:\.(\d+|x|X|\*))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 
 function parseSemver(raw: string): ParsedSemver | undefined {
   const match = ANCHORED_SEMVER_RE.exec(raw.trim());
@@ -45,7 +44,10 @@ function parseSemver(raw: string): ParsedSemver | undefined {
 }
 
 export function parseBaseSemver(raw: string): SemverTuple | undefined {
-  const stripped = raw.trim().replace(/^[~^=]/, "").trim();
+  const stripped = raw
+    .trim()
+    .replace(/^[~^=]/, "")
+    .trim();
   const parsed = parseSemver(stripped);
   if (parsed === undefined) return undefined;
   return [parsed.major, parsed.minor, parsed.patch];
@@ -188,8 +190,7 @@ export function satisfiesRange(version: SemverTuple | string, range: string): bo
     if (hyphen?.[1] !== undefined && hyphen[2] !== undefined) {
       const comps = [`>=${hyphen[1]}`, `<=${hyphen[2]}`];
       return (
-        prereleaseAllowedBySet(parsedVersion, comps) &&
-        comps.every((comp) => satisfiesComparator(parsedVersion, comp))
+        prereleaseAllowedBySet(parsedVersion, comps) && comps.every((comp) => satisfiesComparator(parsedVersion, comp))
       );
     }
     // Collapse operator whitespace (`>= 18.0.0` => `>=18.0.0`) before splitting on spaces.
@@ -207,10 +208,7 @@ export function satisfiesRange(version: SemverTuple | string, range: string): bo
  * (e.g. `kits/typescript/coding-kit` or `.`) so `catalog:` and caret ranges are checked against the
  * actual locked version installed in `node_modules`.
  */
-export function parsePnpmLockResolvedVersions(
-  lockfileContent: string,
-  importerKey: string,
-): Record<string, string> {
+export function parsePnpmLockResolvedVersions(lockfileContent: string, importerKey: string): Record<string, string> {
   const resolved: Record<string, string> = {};
   const lines = lockfileContent.split("\n");
   let inImporters = false;
@@ -317,18 +315,17 @@ export function checkPeerRanges(
       );
       continue;
     }
-    const cleanedDev = devSpec.trim().replace(/^[~^=]/, "").trim();
+    const cleanedDev = devSpec
+      .trim()
+      .replace(/^[~^=]/, "")
+      .trim();
     const version = parseSemver(cleanedDev);
     if (version === undefined) {
-      violations.push(
-        `peerDependency "${pkg}" cannot be verified against non-semver devDependency "${devSpec}"`,
-      );
+      violations.push(`peerDependency "${pkg}" cannot be verified against non-semver devDependency "${devSpec}"`);
       continue;
     }
     if (!satisfiesRange(cleanedDev, peerRange)) {
-      violations.push(
-        `peerDependency "${pkg}": "${peerRange}" does not match installed devDependency "${devSpec}"`,
-      );
+      violations.push(`peerDependency "${pkg}": "${peerRange}" does not match installed devDependency "${devSpec}"`);
     }
   }
 

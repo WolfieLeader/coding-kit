@@ -9,11 +9,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-export const DEFAULT_FORBIDDEN_MARKERS = [
-  "__dev_only",
-  "__authoring",
-  "DEV_ADMIN_BYPASS",
-] as const;
+export const DEFAULT_FORBIDDEN_MARKERS = ["__dev_only", "__authoring", "DEV_ADMIN_BYPASS"] as const;
 
 export interface BundleLeakFinding {
   readonly file: string;

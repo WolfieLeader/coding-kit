@@ -25,9 +25,7 @@ export type Invariant = {
 
 /** `<U+200B>` stands for that character, which nobody could see or review here. */
 function unescapeCharacters(code: string): string {
-  return code.replaceAll(/<U\+([0-9A-F]{4,6})>/g, (_, hex: string) =>
-    String.fromCodePoint(Number.parseInt(hex, 16)),
-  );
+  return code.replaceAll(/<U\+([0-9A-F]{4,6})>/g, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)));
 }
 
 /** Throws on a code block that no kit would run, because of a typo in its first line. */
@@ -43,11 +41,7 @@ function checkFences(title: string, section: string): void {
 /** The places of the lines that end in the comment `// <mark>`. */
 function marked(files: ReadonlyMap<string, string>, mark: string): string[] {
   return [...files].flatMap(([file, code]) =>
-    code
-      .split("\n")
-      .flatMap((line, index) =>
-        line.endsWith(`// ${mark}`) ? [`${file}:${String(index + 1)}`] : [],
-      ),
+    code.split("\n").flatMap((line, index) => (line.endsWith(`// ${mark}`) ? [`${file}:${String(index + 1)}`] : [])),
   );
 }
 
@@ -60,9 +54,7 @@ function parseCase(section: string, language: Language): Case | undefined {
   const title = section.split("\n", 1)[0] ?? "";
   const files = new Map<string, string>();
   checkFences(title, section);
-  for (const [, fence = "", name, code = ""] of section.matchAll(
-    /^```(\w+)(?: (\S+))?\n(.*?)^```$/gms,
-  )) {
+  for (const [, fence = "", name, code = ""] of section.matchAll(/^```(\w+)(?: (\S+))?\n(.*?)^```$/gms)) {
     if (FENCES.get(fence) !== language) continue;
     const file = name ?? `main.${fence}`;
     if (files.has(file)) throw new Error(`${title}: two ${language} files are named ${file}`);
@@ -73,20 +65,14 @@ function parseCase(section: string, language: Language): Case | undefined {
   const differs = new RegExp(`^> \\*\\*${language} differs:\\*\\* .+$`, "m").test(section);
   const missing = new RegExp(`^> \\*\\*No ${language} case:\\*\\* (.+)$`, "m").test(section);
   if (files.size === 0) {
-    if (!missing)
-      throw new Error(
-        `${title}: add a ${language} case, or a "No ${language} case" line with the reason`,
-      );
+    if (!missing) throw new Error(`${title}: add a ${language} case, or a "No ${language} case" line with the reason`);
     return undefined;
   }
-  if (missing)
-    throw new Error(`${title}: has a ${language} case, so drop its "No ${language} case" line`);
+  if (missing) throw new Error(`${title}: has a ${language} case, so drop its "No ${language} case" line`);
   const bad = marked(files, "bad");
   const reported = marked(files, "reported");
   if (title.startsWith("Bad: ") !== bad.length > 0) {
-    throw new Error(
-      `${title}: mark each bad line of a Bad case, and of no other, with "// bad" (${language})`,
-    );
+    throw new Error(`${title}: mark each bad line of a Bad case, and of no other, with "// bad" (${language})`);
   }
   if (reported.length > 0 ? bad.length > 0 || !differs : differs && bad.length === 0) {
     throw new Error(
@@ -115,9 +101,7 @@ export function parseInvariant(text: string): Invariant {
     const named = namedRules(head, language);
     if (named === undefined) continue;
     rules.set(language, named);
-    const parsed = sections
-      .map((section) => parseCase(section.trimEnd(), language))
-      .filter((one) => one !== undefined);
+    const parsed = sections.map((section) => parseCase(section.trimEnd(), language)).filter((one) => one !== undefined);
     for (const kind of KINDS) {
       if (!parsed.some(({ title }) => title.startsWith(`${kind}: `)))
         throw new Error(`Add a "${kind}: " case for ${language}`);
@@ -140,8 +124,5 @@ export function problem({ bad, expected }: Case, reported: ReadonlySet<string>):
   if (silent.length === 0 && extra.length === 0) return undefined;
   if (expected !== bad && bad.length === reported.size && bad.every((place) => reported.has(place)))
     return "agrees now, so drop its known difference";
-  return [
-    ...silent.map((place) => `doesn't report ${place}`),
-    ...extra.map((place) => `reports ${place}`),
-  ].join(", ");
+  return [...silent.map((place) => `doesn't report ${place}`), ...extra.map((place) => `reports ${place}`)].join(", ");
 }

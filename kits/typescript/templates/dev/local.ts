@@ -9,8 +9,7 @@ import path from "node:path";
  * Derived from https://fetch.spec.whatwg.org/#port-blocking (non-privileged subset >= 1024).
  */
 export const BROWSER_BLOCKED_PORTS: ReadonlySet<number> = new Set([
-  1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669,
-  6679, 6697, 10080,
+  1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
 ]);
 
 export type WorktreePorts = {
@@ -35,9 +34,7 @@ function portsForSlot(slot: number, basePort: number): WorktreePorts {
 }
 
 function hasBrowserBlockedPort(ports: WorktreePorts): boolean {
-  return [ports.web, ports.api, ports.db, ports.cache, ports.otel].some((port) =>
-    BROWSER_BLOCKED_PORTS.has(port),
-  );
+  return [ports.web, ports.api, ports.db, ports.cache, ports.otel].some((port) => BROWSER_BLOCKED_PORTS.has(port));
 }
 
 /**
@@ -261,10 +258,7 @@ export type RecordedPid = {
  * Verify a PID's live command line still matches what we originally started before
  * sending a signal — avoiding accidental termination of a reused PID.
  */
-export function isOwnedProcess(
-  recorded: RecordedPid,
-  liveCommandLine: string | undefined,
-): boolean {
+export function isOwnedProcess(recorded: RecordedPid, liveCommandLine: string | undefined): boolean {
   if (!Number.isInteger(recorded.pid) || recorded.pid <= 1) {
     return false;
   }

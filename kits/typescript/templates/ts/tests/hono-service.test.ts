@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { applySecurityHeaders, createErrorHandler, handleReadiness, runEffectHandler } from "../../setups/hono-service.ts";
+
+import {
+  applySecurityHeaders,
+  createErrorHandler,
+  handleReadiness,
+  runEffectHandler,
+} from "../../setups/hono-service.ts";
 import { createLogger } from "../logger.ts";
 
 /** The shape of Hono's `HTTPException`. */
@@ -23,7 +29,11 @@ describe("createErrorHandler", () => {
     expect(response.status).toBe(401);
     expect(response.headers.get("www-authenticate")).toBe("Bearer");
     expect(await response.json()).toMatchObject({ error: { code: "UNAUTHORIZED", requestId: "req_1" } });
-    expect(JSON.parse(lines.pop() ?? "")).toMatchObject({ level: "info", status: 401, reason: "no key 7 in 10.0.0.12" });
+    expect(JSON.parse(lines.pop() ?? "")).toMatchObject({
+      level: "info",
+      status: 401,
+      reason: "no key 7 in 10.0.0.12",
+    });
   });
 
   it("keeps a status that has no code of ours", async () => {

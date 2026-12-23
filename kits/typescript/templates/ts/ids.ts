@@ -68,11 +68,7 @@ export function parseId(value: string, expectedLength?: number): ParsedId | null
 /**
  * Validates that a string is a well-formed prefixed opaque ID, optionally enforcing prefix and token length.
  */
-export function isValidId(
-  value: string,
-  expectedPrefix?: string,
-  expectedLength?: number,
-): boolean {
+export function isValidId(value: string, expectedPrefix?: string, expectedLength?: number): boolean {
   const parsed = parseId(value, expectedLength);
   if (parsed === null) {
     return false;

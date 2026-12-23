@@ -20,7 +20,12 @@ const TYPESCRIPT_CONFIG = {
 type Output = { readonly stdout: string; readonly stderr: string; readonly code?: number | string };
 
 /** The output of a tool that exits with 1 when it reports something. */
-async function report(program: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv = {}): Promise<Output> {
+async function report(
+  program: string,
+  args: readonly string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv = {},
+): Promise<Output> {
   return await exec(program, args, { cwd, env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 }).catch(
     (error: unknown) => {
       const output = error as Output;
@@ -46,7 +51,12 @@ export async function typeScript(dir: string): Promise<Found[]> {
   };
   return [
     ...lint,
-    ...results.map(({ check_id, path, start }) => ({ rule: check_id, file: path, line: start.line, column: start.col })),
+    ...results.map(({ check_id, path, start }) => ({
+      rule: check_id,
+      file: path,
+      line: start.line,
+      column: start.col,
+    })),
   ];
 }
 
@@ -71,7 +81,10 @@ export async function go(path: string): Promise<Found[]> {
   writeFileSync(join(path, "golangci.yml"), profile.replace("relative-path-mode: gomod", "relative-path-mode: wd"));
   const run = ["run", "--config", join(path, "golangci.yml"), "--allow-parallel-runners"];
   const all = ["--max-issues-per-linter=0", "--max-same-issues=0", "--output.json.path=stdout", "--show-stats=false"];
-  const [own, { stdout }] = await Promise.all([lintGo(cases, env), report("golangci-lint", [...run, ...all, "./..."], cases, env)]);
+  const [own, { stdout }] = await Promise.all([
+    lintGo(cases, env),
+    report("golangci-lint", [...run, ...all, "./..."], cases, env),
+  ]);
   const { Issues } = JSON.parse(stdout) as { readonly Issues: readonly Issue[] };
   return [
     ...own,
@@ -91,19 +104,23 @@ export async function go(path: string): Promise<Found[]> {
 export async function blood(dir: string): Promise<Found[]> {
   const kit = join(dir, "../blood-kit");
   // A copy, because two runs in one Blood package stop each other, and `blood test` may run in the kit.
-  for (const part of ["package.blood", "package.lock", "src"]) cpSync(join(KITS, "blood", part), join(kit, part), { recursive: true });
+  for (const part of ["package.blood", "package.lock", "src"])
+    cpSync(join(KITS, "blood", part), join(kit, part), { recursive: true });
   for (const part of ["package.blood", "package.lock"])
     cpSync(join(KITS, "blood/testdata/fixtures/flagged", part), join(dir, part));
   cpSync(join(KITS, "blood/blood-lint.json"), join(dir, "blood-lint.json"));
   await Promise.all([
-    exec("blood", ["pkg", "fetch"], { cwd: kit }).then(async () => await exec("blood", ["build", "coding_kit.main", "-o", "coding-kit"], { cwd: kit })),
+    exec("blood", ["pkg", "fetch"], { cwd: kit }).then(
+      async () => await exec("blood", ["build", "coding_kit.main", "-o", "coding-kit"], { cwd: kit }),
+    ),
     exec("blood", ["pkg", "fetch"], { cwd: dir }),
   ]);
   const found = (rule: string, file: string, line: string): Found => ({ rule, file, line: Number(line), column: 0 });
 
   const refused: Found[] = [];
   const { stderr } = await report("blood", ["check", "--all-errors"], dir);
-  for (const [, file = "", line = ""] of stderr.matchAll(/^ --> (.+\.blood):(\d+):\d+$/gm)) refused.push(found("blood check", file, line));
+  for (const [, file = "", line = ""] of stderr.matchAll(/^ --> (.+\.blood):(\d+):\d+$/gm))
+    refused.push(found("blood check", file, line));
   for (const file of new Set(refused.map((one) => one.file))) rmSync(join(dir, file));
 
   await exec("git", ["init", "--quiet"], { cwd: dir });

@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 // A merge to main never releases: only a workflow that runs on a pushed tag, and on nothing else, may publish a
@@ -63,7 +64,9 @@ describe("release workflows", () => {
     );
     expect(untaggedRelease(`on: push\n${job}`)).toBe("it publishes, and its `on:` is not a block");
     expect(untaggedRelease(`on:\n  push:\n    tags: ["v*"]\n${job}`)).toBeUndefined();
-    expect(untaggedRelease("on:\n  pull_request:\njobs:\n  test:\n    steps:\n      - run: pnpm test\n")).toBeUndefined();
+    expect(
+      untaggedRelease("on:\n  pull_request:\njobs:\n  test:\n    steps:\n      - run: pnpm test\n"),
+    ).toBeUndefined();
   });
 });
 

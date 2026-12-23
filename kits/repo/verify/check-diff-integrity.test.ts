@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
+
 import { auditBaseline, auditConflicts, auditDiff, auditStrict } from "./check-diff-integrity.ts";
 
 /** A diff of one file, as `git diff --unified=0` prints it. */
@@ -115,7 +117,8 @@ describe("auditDiff", () => {
 
   it("lists deleted tests, and none that only moved", () => {
     expect(auditDiff(deleted("src/pay.test.ts", "-pay();"))).toStrictEqual(["test files deleted: src/pay.test.ts"]);
-    const moved = "diff --git a/src/pay.test.ts b/src/billing/pay.test.ts\nsimilarity index 100%\nrename from src/pay.test.ts\n";
+    const moved =
+      "diff --git a/src/pay.test.ts b/src/billing/pay.test.ts\nsimilarity index 100%\nrename from src/pay.test.ts\n";
     expect(auditDiff(moved)).toStrictEqual([]);
     expect(auditDiff(deleted("src/pay.ts", "-pay();"))).toStrictEqual([]);
   });
@@ -124,16 +127,22 @@ describe("auditDiff", () => {
     const renamed = (from: string, to: string): string =>
       `diff --git a/${from} b/${to}\nsimilarity index 100%\nrename from ${from}\nrename to ${to}\n`;
     for (const from of [".claude/settings.json", ".githooks/pre-push", ".golangci.yml"]) {
-      expect(auditDiff(renamed(from, "old/file"))).toStrictEqual([`files that decide what passes: ${from} (now old/file)`]);
+      expect(auditDiff(renamed(from, "old/file"))).toStrictEqual([
+        `files that decide what passes: ${from} (now old/file)`,
+      ]);
     }
-    expect(auditDiff(renamed("src/pay.test.ts", "src/pay.old.ts"))).toStrictEqual(["test files deleted: src/pay.test.ts"]);
+    expect(auditDiff(renamed("src/pay.test.ts", "src/pay.old.ts"))).toStrictEqual([
+      "test files deleted: src/pay.test.ts",
+    ]);
     expect(auditDiff(renamed("src/pay.ts", "src/billing/pay.ts"))).toStrictEqual([]);
   });
 
   it("counts assertions over the whole branch, so a moved one isn't lost", () => {
     const removed = change("a.test.ts", "-expect(total).toBe(3);", "-expect(tax).toBe(1);");
     expect(auditDiff(removed)).toStrictEqual(["assertions down by 2: a.test.ts (-2)"]);
-    expect(auditDiff(removed + change("b.test.ts", "+expect(total).toBe(3);", "+expect(tax).toBe(1);"))).toStrictEqual([]);
+    expect(auditDiff(removed + change("b.test.ts", "+expect(total).toBe(3);", "+expect(tax).toBe(1);"))).toStrictEqual(
+      [],
+    );
     expect(auditDiff(change("pay_test.go", '-	t.Fatalf("got %d", got)', "+	// t.Fatal(got)"))).toStrictEqual([
       "assertions down by 1: pay_test.go (-1)",
     ]);
@@ -215,8 +224,8 @@ describe("auditBaseline", () => {
 
   it("accepts a first one, without the locked rules", () => {
     expect(auditBaseline("x.json", undefined, before)).toStrictEqual([]);
-    expect(auditBaseline("x.json", undefined, baseline({ "a.ts": { "coding-kit/no-tls-verify-off": 1 } }))).toStrictEqual([
-      "x.json silences coding-kit/no-tls-verify-off, which is locked: fix the code",
-    ]);
+    expect(
+      auditBaseline("x.json", undefined, baseline({ "a.ts": { "coding-kit/no-tls-verify-off": 1 } })),
+    ).toStrictEqual(["x.json silences coding-kit/no-tls-verify-off, which is locked: fix the code"]);
   });
 });

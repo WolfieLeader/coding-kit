@@ -1,7 +1,9 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
 import { describe, expect, it } from "vitest";
+
 import {
   BROWSER_BLOCKED_PORTS,
   composeProjectOf,
@@ -59,9 +61,9 @@ describe("worktree local dev isolation", () => {
     expect(
       isOwnedProcess({ pid: 42100, expectedCommandFragment: "vite --port 12340" }, "node /bin/vite --port 12340"),
     ).toBe(true);
-    expect(
-      isOwnedProcess({ pid: 42100, expectedCommandFragment: "vite --port 12340" }, "postgres: worker"),
-    ).toBe(false);
+    expect(isOwnedProcess({ pid: 42100, expectedCommandFragment: "vite --port 12340" }, "postgres: worker")).toBe(
+      false,
+    );
     expect(isOwnedProcess({ pid: 42100, expectedCommandFragment: "" }, "anything")).toBe(false);
     expect(isOwnedProcess({ pid: 1, expectedCommandFragment: "init" }, "init")).toBe(false);
     expect(() => portsOf("/workspace/wt", 60_000)).toThrow(RangeError);

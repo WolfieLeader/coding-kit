@@ -51,26 +51,28 @@ export function errorResponse(error: unknown, options: ErrorResponseOptions = {}
   }
 
   if (isAppError(error)) {
-    const body = options.requestId !== undefined
-      ? { error: { ...error.toPublicPayload().error, requestId: options.requestId } }
-      : error.toPublicPayload();
+    const body =
+      options.requestId !== undefined
+        ? { error: { ...error.toPublicPayload().error, requestId: options.requestId } }
+        : error.toPublicPayload();
     return Response.json(body, { status: error.status, headers });
   }
 
-  const body = options.requestId !== undefined
-    ? {
-        error: {
-          code: "INTERNAL" as const,
-          message: "Internal server error",
-          requestId: options.requestId,
-        },
-      }
-    : {
-        error: {
-          code: "INTERNAL" as const,
-          message: "Internal server error",
-        },
-      };
+  const body =
+    options.requestId !== undefined
+      ? {
+          error: {
+            code: "INTERNAL" as const,
+            message: "Internal server error",
+            requestId: options.requestId,
+          },
+        }
+      : {
+          error: {
+            code: "INTERNAL" as const,
+            message: "Internal server error",
+          },
+        };
 
   return Response.json(body, { status: 500, headers });
 }

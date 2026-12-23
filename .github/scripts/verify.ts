@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+
 import { findDisallowedDisables, runSteps, type Step } from "../../kits/repo/verify/verify.ts";
 
 export const args = new Set(process.argv.slice(2));
@@ -13,7 +14,10 @@ function cleanGitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   const res = spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" });
   if (res.status === 0) {
-    for (const key of res.stdout.split("\n").map((s) => s.trim()).filter(Boolean)) {
+    for (const key of res.stdout
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean)) {
       delete env[key];
     }
   } else {
@@ -119,14 +123,26 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     }
   }
 
+  // The package checks its own src and test. Everything else is copied into projects that run this formatter.
+  const script = /^(?!kits\/typescript\/coding-kit\/(?:src|test)\/).+\.[cm]?[jt]sx?$/;
+  const scripts = runFull
+    ? gitLines(["ls-files", "*.ts", "*.tsx", "*.js", "*.mjs"]).lines.filter((file) => script.test(file))
+    : matchingFiles(script);
+  if (scripts.length > 0) {
+    steps.push({
+      name: "oxfmt",
+      program: "./kits/typescript/coding-kit/node_modules/.bin/oxfmt",
+      args: ["--config", "kits/typescript/coding-kit/oxfmt.config.ts", "--check", ...scripts],
+    });
+  }
+
   // Git hooks are the extensionless files in kits/repo/githooks, which .githooks links to.
   const shell = /(?:^kits\/repo\/githooks\/[^/.]+$|\.(?:sh|bash)$)/;
   if (matches(shell)) {
     const shFiles = runFull
-      ? [
-          ...gitLines(["ls-files", "*.sh"]).lines,
-          ...gitLines(["ls-files", "kits/repo/githooks/*"]).lines,
-        ].filter((f) => shell.test(f) && existsSync(f))
+      ? [...gitLines(["ls-files", "*.sh"]).lines, ...gitLines(["ls-files", "kits/repo/githooks/*"]).lines].filter(
+          (f) => shell.test(f) && existsSync(f),
+        )
       : matchingFiles(shell);
     if (shFiles.length > 0) {
       steps.push(
@@ -209,7 +225,10 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     });
   }
 
-  if (existsSync(".github/scripts/check-skills.ts") && matches(/^(?:skills\/|agents\/|\.github\/scripts\/check-skills(?:\.test)?\.ts$)/)) {
+  if (
+    existsSync(".github/scripts/check-skills.ts") &&
+    matches(/^(?:skills\/|agents\/|\.github\/scripts\/check-skills(?:\.test)?\.ts$)/)
+  ) {
     steps.push(
       {
         name: "skills & agents check",
@@ -271,16 +290,31 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
   }
 
   // Code that people copy passes the rules they copy with it.
-  if (matches(/^(?:kits\/(?:repo|typescript\/(?:templates|coding-kit\/src))\/|kits\/[^/]+\/scripts\/|(?:oxlint\.config\.ts|tsconfig\.json|pnpm-lock\.yaml)$)/)) {
+  if (
+    matches(
+      /^(?:kits\/(?:repo|typescript\/(?:templates|coding-kit\/src))\/|kits\/[^/]+\/scripts\/|(?:oxlint\.config\.ts|tsconfig\.json|pnpm-lock\.yaml)$)/,
+    )
+  ) {
     steps.push({
       name: "templates lint",
       program: "pnpm",
       // pnpm puts the type checker on PATH for oxlint, which takes no path with `..` in it.
-      args: ["--filter", "coding-kit", "exec", "sh", "-c", "cd ../../.. && oxlint --type-aware --deny-warnings --disable-nested-config kits"],
+      args: [
+        "--filter",
+        "coding-kit",
+        "exec",
+        "sh",
+        "-c",
+        "cd ../../.. && oxlint --type-aware --deny-warnings --disable-nested-config kits",
+      ],
     });
   }
 
-  if (matches(/^(?:(?:corpus|invariants)\/[^/]+\.ts$|kits\/(?:repo|typescript\/templates|go\/templates\/proto|github-actions\/templates)\/|\.github\/scripts\/|kits\/[^/]+\/scripts\/|\.claude\/settings\.json$|(?:oxlint\.config\.ts|tsconfig\.json|package\.json|pnpm-workspace\.yaml|pnpm-lock\.yaml)$)/)) {
+  if (
+    matches(
+      /^(?:(?:corpus|invariants)\/[^/]+\.ts$|kits\/(?:repo|typescript\/templates|go\/templates\/proto|github-actions\/templates)\/|\.github\/scripts\/|kits\/[^/]+\/scripts\/|\.claude\/settings\.json$|(?:oxlint\.config\.ts|tsconfig\.json|package\.json|pnpm-workspace\.yaml|pnpm-lock\.yaml)$)/,
+    )
+  ) {
     // Every workflow template, so a new one can't skip the checks.
     const workflowTemplates = readdirSync("kits/github-actions/templates")
       .filter((name) => name.endsWith(".yml"))
@@ -334,18 +368,15 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       {
         name: "templates workflows (zizmor)",
         program: "zizmor",
-        args: [
-          "--offline",
-          "--persona=auditor",
-          "--no-ignores",
-          "--strict-collection",
-          ...workflowTemplates,
-        ],
+        args: ["--offline", "--persona=auditor", "--no-ignores", "--strict-collection", ...workflowTemplates],
       },
     );
   }
 
-  if (existsSync("kits/typescript/coding-kit/package.json") && matches(/^(?:kits\/typescript\/coding-kit\/package\.json$|kits\/repo\/verify\/check-peer-ranges\.ts$)/)) {
+  if (
+    existsSync("kits/typescript/coding-kit/package.json") &&
+    matches(/^(?:kits\/typescript\/coding-kit\/package\.json$|kits\/repo\/verify\/check-peer-ranges\.ts$)/)
+  ) {
     steps.push({
       name: "coding-kit peer ranges",
       program: "node",
@@ -353,7 +384,11 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     });
   }
 
-  if (matches(/^(?:kits\/repo\/tools\/|kits\/go\/decisions\.yaml$|\.node-version$|package\.json$|kits\/sql\/squawk\.yaml$)/)) {
+  if (
+    matches(
+      /^(?:kits\/repo\/tools\/|kits\/go\/decisions\.yaml$|\.node-version$|package\.json$|kits\/sql\/squawk\.yaml$)/,
+    )
+  ) {
     steps.push({
       name: "tools parity",
       program: "sh",
@@ -361,7 +396,12 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     });
   }
 
-  if (existsSync("kits/typescript/coding-kit/package.json") && matches(/^(?:kits\/typescript\/coding-kit\/|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|\.github\/scripts\/check-effective-config\.ts$)/)) {
+  if (
+    existsSync("kits/typescript/coding-kit/package.json") &&
+    matches(
+      /^(?:kits\/typescript\/coding-kit\/|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|\.github\/scripts\/check-effective-config\.ts$)/,
+    )
+  ) {
     steps.push(
       {
         name: "coding-kit package check",
@@ -371,7 +411,11 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       {
         name: "coding-kit effective config",
         program: "node",
-        args: [".github/scripts/check-effective-config.ts", "kits/typescript/coding-kit/oxlint.config.ts", "./src/plugin/index.ts"],
+        args: [
+          ".github/scripts/check-effective-config.ts",
+          "kits/typescript/coding-kit/oxlint.config.ts",
+          "./src/plugin/index.ts",
+        ],
         after: "coding-kit package check",
       },
       {

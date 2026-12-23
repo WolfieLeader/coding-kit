@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  AppError,
-  err,
-  flatMapResult,
-  isAppError,
-  isErr,
-  isOk,
-  mapResult,
-  ok,
-} from "../errors.ts";
+
+import { AppError, err, flatMapResult, isAppError, isErr, isOk, mapResult, ok } from "../errors.ts";
 
 describe("Result helpers", () => {
   it("constructs and narrows Ok and Err values", () => {
