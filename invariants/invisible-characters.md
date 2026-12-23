@@ -90,6 +90,18 @@ package role
 const role = "ad<U+200C>min" // bad
 ```
 
+## Bad: variation selectors with joiners between them
+
+```ts
+export const name = "ok<U+E0148><U+200D><U+E0165><U+200D><U+E016C>"; // bad
+```
+
+```go
+package role
+
+const name = "ok<U+E0148><U+200D><U+E0165><U+200D><U+E016C>" // bad
+```
+
 ## Bad: a direction override
 
 ```ts
@@ -119,13 +131,13 @@ const separator = "\u200b"
 ## Look-alike: an emoji made of several characters
 
 ```ts
-export const family = "👩<U+200D>💻 ❤<U+FE0F>";
+export const family = "👩<U+200D>💻 ❤<U+FE0F> 👁<U+FE0F><U+200D>🗨<U+FE0F>";
 ```
 
 ```go
 package role
 
-const family = "👩<U+200D>💻 ❤<U+FE0F>"
+const family = "👩<U+200D>💻 ❤<U+FE0F> 👁<U+FE0F><U+200D>🗨<U+FE0F>"
 ```
 
 ## Look-alike: a joiner that Persian needs

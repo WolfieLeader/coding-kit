@@ -10,7 +10,7 @@ All notable changes to `coding-kit` are documented in this file.
 ### Fixed
 - **`effect-error-channel` sees Drizzle's relational reads in a loop.** `yield* db.query.users.findFirst()` once per item passed, and `yield* db.select()` didn't.
 - **`no-unconditional-self-recursion` sees a call inside a sum.** `return depth(node.parent) + 1` with no way out passed.
-- **`no-invisible-characters` sees data hidden in joiners.** Four zero-width joiners in a row, or one between two English letters, passed.
+- **`no-invisible-characters` sees data hidden in joiners.** Four zero-width joiners in a row, one between two English letters, or one between two variation selectors passed.
 
 ### Security
 Copy these files again if you use them:

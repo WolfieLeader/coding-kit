@@ -142,7 +142,7 @@ func check(pass *analysis.Pass, file *ast.File) error {
 		case r == 0x200B && lineBreak(src, offset, size):
 			stacked = 0
 		case r == 0x200C || r == 0x200D:
-			stacked = 0
+			// Selectors with only joiners between them are stacked too.
 			row := len(joiners.Find(src[offset:]))
 			if row >= 4*size || (isWord(src, offset-1) && isWord(src, offset+row)) {
 				pass.Reportf(tf.Pos(offset), "zero-width joiners that join nothing can hide data; delete them or write them as escapes")
