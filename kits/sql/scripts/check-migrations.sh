@@ -151,7 +151,7 @@ unwrap() {
 	LC_ALL=C awk -v file="$1" "$text"'
 		BEGIN { src = slurp(file) }
 		/^  [A-Z_]+@/ { block = $1 ~ /^DO@/ }
-		block && $1 ~ /^(DOLLAR_QUOTED_)?STRING@/ {
+		block && $1 ~ /^(DOLLAR_QUOTED_|ESC_)?STRING@/ {
 			from = span($1)
 			body = substr(src, from + 1, at[2] - from)
 			erase(end, from)
@@ -160,10 +160,13 @@ unwrap() {
 				erase(from, from + RLENGTH)
 				erase(end - RLENGTH, end)
 			} else {
-				# Two quotes are one inside a quoted body.
-				body = substr(body, 2, length(body) - 2)
+				# Two quotes are one inside a quoted body, and after an E so is a backslash and a quote.
+				lead = body ~ /^[Ee]/ ? "  " : " "
+				body = substr(body, length(lead) + 1, length(body) - length(lead) - 1)
+				if (lead == "  ") gsub(/\\\047/, " \047", body)
+				if (lead == "  ") gsub(/\\./, "  ", body)
 				gsub(/\047\047/, " \047", body)
-				put(from, " " body " ")
+				put(from, lead body " ")
 			}
 		}
 		END {
@@ -185,21 +188,33 @@ unwrap() {
 			next
 		}
 		$2 !~ /^"/ || $1 ~ /^(WHITESPACE|COMMENT)@/ { next }
-		{ from = span($1) }
+		{
+			from = span($1)
+			word = toupper(substr($2, 2, length($2) - 2))
+		}
 		inside {
-			# Of a DELETE or an UPDATE, PL/pgSQL can keep what it returns.
-			if ($1 !~ /^(SEMICOLON|RETURNING_KW)@/) next
+			# PL/pgSQL keeps what a statement returns, or loops over it.
+			if (word == "(") deep++
+			if (word == ")") deep--
+			if (word == "SELECT" && !deep) selects = 1
+			kept = word == "RETURNING" || (selects && word == "INTO") || (loops && word == "LOOP")
+			if (word != ";" && (deep || !kept)) next
 			put(start, substr(body, start + 1, from - start) ";")
 			inside = 0
 			first = 1
 			next
 		}
-		first && $1 ~ /^(ALTER|CLUSTER|CREATE|DELETE|DROP|REINDEX|REVOKE|TRUNCATE|UPDATE)_KW@/ {
+		first && $1 ~ /^(ALTER|CLUSTER|CREATE|DELETE|DROP|MERGE|REINDEX|REVOKE|TRUNCATE|UPDATE|WITH)_KW@/ {
 			start = from
 			inside = 1
+			deep = selects = 0
+			loops = last == "IN"
 			next
 		}
-		{ first = $1 ~ /^SEMICOLON@/ || toupper($2) ~ /^"(BEGIN|THEN|ELSE|LOOP)"$/ }
+		{
+			first = word ~ /^(;|BEGIN|THEN|ELSE|LOOP|IN|>)$/
+			last = word
+		}
 		END { printf "%s", src }' "$work/parse" "$work/words"
 }
 

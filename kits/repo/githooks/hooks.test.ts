@@ -229,6 +229,8 @@ describe("commit-msg", () => {
     "Merge branches 'a' and 'b' into feature",
     "docs: say where the connector comes from\n\nIt is generated with Airbyte.",
     "fix: a\n\nCo-authored-by: Claude Abbott <claude.abbott@example.com>",
+    "fix: a\n\nCo-authored-by: Claude-Henri Codet <claude@example.com>",
+    "fix: a\n\nCo-authored-by: Jean-Claude <jc@example.com>",
   ])("accepts %j", (message) => {
     expect(commitMsg(message)).toStrictEqual({ status: 0, stderr: "" });
   });
@@ -237,8 +239,15 @@ describe("commit-msg", () => {
     "fix: a\n\nCo-authored-by: renovate[bot] <bot@example.com>",
     "fix: a\n\nGenerated with [Claude Code](https://example.com)",
     "fix: a\n\nAssisted-by: Claude",
+    "fix: a\n\nAssisted-by: Claude (Opus 5)",
+    "fix: a\n\nGenerated-by: Claude/Opus",
     "fix: a\n\nCo-authored-by: Claude <claude@example.com>",
     "fix: a\n\nCo-authored-by: Claude Code <claude@example.com>",
+    "fix: a\n\nCo-authored-by: Claude Fable 5 <claude@example.com>",
+    "fix: a\n\nCo-authored-by: Claude (Opus) <claude@example.com>",
+    "fix: a\n\nCo-authored-by: Claude Agent SDK <claude@example.com>",
+    "fix: a\n\nCo-authored-by: Claude, an assistant <claude@example.com>",
+    "fix: a\n\nCo-authored-by: claude-opus-5 <claude@example.com>",
     "fix: a\n\nThis was generated with AI.",
     "fix: a\n\nGenerated-by: Codex",
     "Merge",

@@ -531,7 +531,8 @@ function workflowSteps(matches: (re: RegExp) => boolean): readonly Step[] {
       args: [],
     });
   }
-  if ((hasYaml(".github/workflows") || hasYaml(".github/actions")) && matches(/^\.github\//)) {
+  const hasDependabot = existsSync(".github/dependabot.yml") || existsSync(".github/dependabot.yaml");
+  if ((hasYaml(".github/workflows") || hasYaml(".github/actions") || hasDependabot) && matches(/^\.github\//)) {
     steps.push({
       name: "zizmor",
       program: "zizmor",

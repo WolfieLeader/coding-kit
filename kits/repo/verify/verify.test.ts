@@ -122,6 +122,10 @@ describe("a repository", () => {
       git(repo, ["commit", "-m", "init"]);
       expect(checks(repo)).not.toMatch(/actionlint|zizmor/);
 
+      writeFileSync(join(repo, ".github/dependabot.yml"), "version: 2\nupdates: []\n");
+      expect(checks(repo)).toContain("zizmor");
+      expect(checks(repo)).not.toContain("actionlint");
+
       mkdirSync(join(repo, ".github/workflows"));
       writeFileSync(join(repo, ".github/workflows/ci.yml"), "on: push\n");
       expect(checks(repo)).toMatch(/actionlint.*zizmor/);

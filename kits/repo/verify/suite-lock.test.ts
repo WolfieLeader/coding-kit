@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -57,13 +57,33 @@ describe("withSuiteLock", () => {
   it.each([
     ["whose process is gone", ".lock", crashed],
     ["that holds no JSON", ".lock", ""],
-    ["whose process is gone, after a waiter crashed too", ".lock.looking", crashed],
+    ["whose process is gone, after a waiter crashed too", ".lock.a", crashed],
   ])("takes over a lock %s", async (_, file, text) => {
     const lockPath = join(dir, ".lock");
     writeFileSync(lockPath, crashed);
     writeFileSync(join(dir, file), text);
+    utimesSync(join(dir, file), 0, 0);
     expect(await withSuiteLock({ lockPath, timeoutMs: 1000, pollIntervalMs: 5 }, () => "in")).toBe("in");
     expect(readdirSync(dir)).toStrictEqual([]);
+  });
+
+  it.each([
+    ["that its process is still writing", (path: string) => writeFileSync(path, "")],
+    [
+      "that it can't remove",
+      (path: string) => {
+        mkdirSync(path);
+        utimesSync(path, 0, 0);
+      },
+    ],
+  ])("waits for a lock %s", async (_, make) => {
+    const lockPath = join(dir, "kept.lock");
+    make(lockPath);
+    await expect(withSuiteLock({ lockPath, timeoutMs: 20, pollIntervalMs: 5 }, () => "in")).rejects.toThrow(
+      "Timed out waiting",
+    );
+    expect(readdirSync(dir)).toStrictEqual(["kept.lock"]);
+    rmSync(lockPath, { recursive: true });
   });
 
   it("waits for a lock whose process runs, and says who has it", async () => {

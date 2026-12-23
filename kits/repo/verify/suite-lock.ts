@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { linkSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -27,6 +27,8 @@ const DEFAULT_LOCK_NAME = "heavy-suite";
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_POLL_MS = 250;
 const DEFAULT_STALE_MS = 30 * 60_000;
+/** Longer than a process needs to write its lock file. */
+const WRITING_MS = 10_000;
 
 function codeOf(error: unknown): unknown {
   return error instanceof Error && "code" in error ? error.code : undefined;
@@ -46,13 +48,16 @@ function isProcessAlive(pid: number): boolean {
 }
 
 /** Who has the lock: "nobody" when there is none, and `null` for a file that says nothing. */
-function readLockPayload(lockPath: string): LockPayload | "nobody" | null {
+type Holder = LockPayload | "nobody" | null;
+
+function readLockPayload(lockPath: string): Holder {
   try {
     const parsed: unknown = JSON.parse(readFileSync(lockPath, "utf8"));
     if (typeof parsed !== "object" || parsed === null) return null;
     const { pid, token, acquiredAt, name }: { readonly [Name in keyof LockPayload]?: unknown } = parsed;
     return typeof pid === "number" &&
       typeof token === "string" &&
+      /^[\w-]+$/.test(token) &&
       typeof acquiredAt === "string" &&
       typeof name === "string"
       ? { pid, token, acquiredAt, name }
@@ -62,58 +67,65 @@ function readLockPayload(lockPath: string): LockPayload | "nobody" | null {
   }
 }
 
-function isStaleLock(lockPath: string, staleAfterMs: number): boolean {
-  const payload = readLockPayload(lockPath);
+function tokenOf(holder: Holder): string {
+  return holder === null || holder === "nobody" ? "none" : holder.token;
+}
+
+function isStaleLock(lockPath: string, holder: Holder, staleAfterMs: number): boolean {
   // Its owner may just have released it: no lock is no old lock.
-  if (payload === "nobody") return false;
-  if (payload === null || !isProcessAlive(payload.pid)) return true;
-  const acquiredMs = Date.parse(payload.acquiredAt);
+  if (holder === "nobody") return false;
+  // Its owner is writing it, unless it is there for longer.
+  if (holder === null) {
+    return Date.now() - (statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > WRITING_MS;
+  }
+  if (!isProcessAlive(holder.pid)) return true;
+  const acquiredMs = Date.parse(holder.acquiredAt);
   return Number.isNaN(acquiredMs) || Date.now() - acquiredMs > staleAfterMs;
 }
 
-/** Links a file that is already written, so nobody ever reads half a lock and takes it for an old one. */
 function tryCreateLock(lockPath: string, payload: LockPayload): boolean {
-  const written = `${lockPath}.${randomUUID()}`;
-  writeFileSync(written, `${JSON.stringify(payload)}\n`, { mode: 0o600, flag: "wx" });
   try {
-    linkSync(written, lockPath);
+    writeFileSync(lockPath, `${JSON.stringify(payload)}\n`, { flag: "wx" });
     return true;
   } catch (error) {
     if (codeOf(error) === "EEXIST") return false;
     throw error;
-  } finally {
-    unlinkSync(written);
+  }
+}
+
+/** Fails for a lock that is gone already, and for one that another user made. */
+function tryRemove(lockPath: string): boolean {
+  try {
+    unlinkSync(lockPath);
+    return true;
+  } catch {
+    return false;
   }
 }
 
 /**
- * Removes an old lock, and says whether this waiter was the one to look. Only one looks at a time, under a lock of its
- * own: a second one that saw the old lock could otherwise remove the new lock of a third.
+ * Removes an old lock, and says whether it did. Only the process that creates the file named after the lock's token may:
+ * a second one that saw the old lock could otherwise remove the new lock of a third. When that process crashes here, its
+ * file is an old lock too.
  */
 function removeStaleLock(lockPath: string, staleAfterMs: number, payload: LockPayload): boolean {
-  const looking = `${lockPath}.looking`;
-  if (!tryCreateLock(looking, payload)) {
-    if (isStaleLock(looking, staleAfterMs)) rmSync(looking, { force: true });
+  const holder = readLockPayload(lockPath);
+  if (!isStaleLock(lockPath, holder, staleAfterMs)) return false;
+  const claim = `${lockPath}.${tokenOf(holder)}`;
+  if (!tryCreateLock(claim, payload)) {
+    removeStaleLock(claim, staleAfterMs, payload);
     return false;
   }
   try {
-    if (isStaleLock(lockPath, staleAfterMs)) rmSync(lockPath, { force: true });
-    return true;
+    const now = readLockPayload(lockPath);
+    return tokenOf(now) === tokenOf(holder) && isStaleLock(lockPath, now, staleAfterMs) && tryRemove(lockPath);
   } finally {
-    rmSync(looking, { force: true });
+    tryRemove(claim);
   }
 }
 
-function releaseIfOwned(lockPath: string, token: string): void {
-  const current = readLockPayload(lockPath);
-  if (current === null || current === "nobody" || current.token !== token) {
-    return;
-  }
-  try {
-    unlinkSync(lockPath);
-  } catch {
-    // Already removed by another cleanup path.
-  }
+function releaseIfOwned(lockPath: string, payload: LockPayload): void {
+  if (tokenOf(readLockPayload(lockPath)) === tokenOf(payload)) tryRemove(lockPath);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -123,7 +135,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * Acquires a machine-wide lock file, which `link` creates whole or not at all, and takes over one whose process is gone.
+ * Acquires a machine-wide lock file, which only one process can create, and takes over one whose process is gone.
  */
 export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<SuiteLockHandle> {
   const name = options.name ?? DEFAULT_LOCK_NAME;
@@ -152,7 +164,7 @@ export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<
         }
         released = true;
         process.off("exit", cleanup);
-        releaseIfOwned(lockPath, token);
+        releaseIfOwned(lockPath, payload);
       };
       process.on("exit", cleanup);
 
@@ -162,7 +174,7 @@ export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<
       };
     }
 
-    if (isStaleLock(lockPath, staleAfterMs) && removeStaleLock(lockPath, staleAfterMs, payload)) {
+    if (removeStaleLock(lockPath, staleAfterMs, payload)) {
       continue;
     }
 
