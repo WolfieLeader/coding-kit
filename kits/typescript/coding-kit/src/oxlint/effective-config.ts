@@ -107,7 +107,8 @@ const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
 
 /**
  * Code that a person or CI runs by hand, examples included, and what stands in for a real service while someone develops:
- * `fake-server.ts`, `mail.mock.ts`. Folders count only at the root and in a package: `app/scripts/page.tsx` is a page,
+ * `fake-server.ts`, `mail.mock.ts`. A product can have mock interviews and mock exams, so of `mock-*` only the names of
+ * what stands in for something count. Folders count only at the root and in a package: `app/scripts/page.tsx` is a page,
  * `app/fixtures/page.tsx` can list football games, and Astro keeps browser code in `src/scripts`. `paths.scripts` names
  * any other folder.
  */
@@ -116,7 +117,8 @@ export const SCRIPT_FILES: readonly string[] = [
   ".github/scripts/**",
   "{apps,packages,services}/*/{script,scripts,bench,benchmarks,examples}/**",
   "{apps,packages,services}/{script,scripts}/**",
-  "**/{fake,mock,simulated,stub}-*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+  "**/{fake,simulated,stub}-*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+  "**/mock-{api,backend,client,data,db,provider,server,service}*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
   "**/*.{fake,mock,stub}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
   "**/{__fixtures__,__mocks__}/**",
 ];

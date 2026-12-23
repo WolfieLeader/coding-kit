@@ -59,12 +59,18 @@ function awaited(call: AstNode): AstNode {
   return value;
 }
 
+const READERS = new Set(["Date", "JSON"]);
+
 /** Whether a schema gets the value: `zReset.parse(body)`, `Schema.decodeUnknownSync(Reset)(body)`. */
 function isParsed(value: AstNode): boolean {
   const call = value.parent;
   if (call?.type !== "CallExpression") return false;
   const callee = unwrapExpression(call.callee);
-  return PARSES.test(nameOf(callee?.type === "CallExpression" ? callee.callee : callee) ?? "");
+  const parser = callee?.type === "CallExpression" ? unwrapExpression(callee.callee) : callee;
+  // `JSON.parse(raw)` and `decode(token)` read the text, and check nothing in it.
+  const isReader =
+    parser?.type === "Identifier" || READERS.has(getIdentifierName(unwrapExpression(parser?.object)) ?? "");
+  return PARSES.test(nameOf(parser) ?? "") && !isReader;
 }
 
 /** Whether the code uses the value, or the parameter, only to give it to a schema. */

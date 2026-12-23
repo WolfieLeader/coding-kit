@@ -23,8 +23,8 @@ const EFFECT_SET_COOKIE = new Set(["set", "setUnsafe", "setCookie", "setCookieUn
 const EFFECT_SET_COOKIES = new Set(["setAll", "setAllUnsafe", "setCookies", "setCookiesUnsafe"]);
 // `Cookies.setCookie` and `setAllCookie` store a finished Cookie, whose flags came from `makeCookie`.
 const EFFECT_STORE_COOKIE = new Set(["setCookie", "setAllCookie"]);
-/** A cookie that signs someone in, by its name: `session`, `__Host-sid`, `connect.sid`, `auth-token`. */
-const SIGNS_IN = /sess|(?:^|[^a-z])sid(?:$|[^a-z])|auth|token|jwt/i;
+/** A cookie that signs someone in, by its name: `session`, `__Host-sid`, `connect.sid`, `auth-token`, `remember_me`. */
+const SIGNS_IN = /sess|(?:^|[^a-z])sid(?:$|[^a-z])|auth|token|jwt|api_?-?key|remember|refresh/i;
 const CSRF = /[cx]srf/i;
 
 /** What a visitor chose, by the cookie's name: `theme`, `preferred_team`, `sidebar:state`. */
@@ -61,7 +61,8 @@ function missingCookieFlagsFromObject(
 ): string[] {
   const obj = resolveConstExpr(optionsNode, context);
   if (obj?.type !== "ObjectExpression") return [];
-  const hasSpread = (obj.properties ?? []).some((p) => p.type === "SpreadElement");
+  const spreads = (obj.properties ?? []).filter((p) => p.type === "SpreadElement");
+  const hasSpread = spreads.length > 0;
 
   const missing: string[] = [];
   const httpOnly = getObjectProperty(obj, "httpOnly");
@@ -82,8 +83,14 @@ function missingCookieFlagsFromObject(
 
   // A page script reads some cookies on purpose, a CSRF token or a theme, and their code says so with
   // `httpOnly: false`, `secure: true` and `sameSite`. It has no business with the one that signs someone in.
-  // `{ ...cookieOptions, httpOnly: false }` takes the other two from the project's own defaults.
-  const isSpreadSafe = hasSpread && secure === undefined && sameSite === undefined;
+  // `{ ...cookieOptions, httpOnly: false }` takes the other two from the project's own defaults, unless this file shows
+  // that they aren't there.
+  const areDefaultsSafe = spreads.every(({ argument }) => {
+    const defaults = resolveConstExpr(argument, context);
+    if (defaults?.type !== "ObjectExpression") return true;
+    return ["secure", "sameSite"].every((name) => getObjectProperty(defaults, name) !== undefined);
+  });
+  const isSpreadSafe = hasSpread && areDefaultsSafe && secure === undefined && sameSite === undefined;
   const isReadOnPurpose =
     !signsIn && explicitHttpOnlyFalse && (isSpreadSafe || (explicitSecureTrue && explicitSameSiteSafe));
 

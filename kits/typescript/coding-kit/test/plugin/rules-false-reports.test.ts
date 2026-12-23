@@ -1776,13 +1776,15 @@ tester.run("safe-redirect (a check named for a link)", getRule("safe-redirect"),
   valid: [
     "const run = (req) => { if (query.next && isValidInternalRedirect({ redirectPath: query.next, currentUrl: req.url })) return NextResponse.redirect(new URL(query.next, req.url)); };",
     'import { sameSitePath } from "./urls"; headers.set("Location", sameSitePath(c.req.query("callback")) ?? "/deleted");',
-    // A path that doesn't start with `//` stays here, whatever site the address had.
+    // From our own origin, a path that doesn't start with `//` stays here.
     'const url = new URL(c.req.query("next"), SITE); if (url.origin !== SITE || url.pathname.startsWith("//")) return; c.redirect(`${url.pathname}${url.search}`);',
-    'const path = new URL(c.req.query("next"), SITE).pathname; c.redirect(path.startsWith("//") ? "/" : path);',
-    'const sameSitePath = (value) => { const target = new URL(value, BASE); if (target.pathname.startsWith("//")) return null; return `${target.pathname}${target.search}`; }; headers.set("Location", sameSitePath(c.req.query("callback")) ?? "/deleted");',
+    'const sameSitePath = (value) => { const target = new URL(value, BASE); if (target.origin !== BASE || target.pathname.startsWith("//")) return null; return `${target.pathname}${target.search}`; }; headers.set("Location", sameSitePath(c.req.query("callback")) ?? "/deleted");',
     'const sameSiteUrl = (value) => { const target = new URL(value, BASE); return target.origin === BASE ? target.href : null; }; headers.set("Location", sameSiteUrl(c.req.query("callback")) ?? "/deleted");',
   ],
   invalid: [
+    // `a:/\\evil.example` has no site, and its path `/\\evil.example` is one.
+    'const path = new URL(c.req.query("next"), SITE).pathname; c.redirect(path.startsWith("//") ? "/" : path);',
+    'const sameSitePath = (value) => { const target = new URL(value, BASE); if (target.pathname.startsWith("//")) return null; return `${target.pathname}${target.search}`; }; headers.set("Location", sameSitePath(c.req.query("callback")) ?? "/deleted");',
     // `https://shop.example//evil.example` has our origin, and its path is another site.
     'const sameSitePath = (value) => { const target = new URL(value, BASE); return target.origin === BASE ? `${target.pathname}${target.search}` : null; }; headers.set("Location", sameSitePath(c.req.query("callback")) ?? "/deleted");',
     'const url = new URL(c.req.query("next"), SITE); if (url.pathname.startsWith("/")) c.redirect(url.pathname);',

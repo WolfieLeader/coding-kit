@@ -13,6 +13,7 @@ import {
   type AstNode,
   type RuleContext,
   type RuleModule,
+  answersRequests,
 } from "../ast.ts";
 
 const READS_BODY = new Set(["arrayBuffer", "blob", "body", "bytes", "formData", "json", "text"]);
@@ -73,7 +74,7 @@ export const fetchBodyConsumed: RuleModule = {
     return {
       // A browser reads the body to its end by itself, and has no pool that runs dry.
       Program(node) {
-        inPage = asNodeList(node.body).some((statement) => isClientStatement(statement));
+        inPage = !answersRequests(node) && asNodeList(node.body).some((statement) => isClientStatement(statement));
       },
       ExpressionStatement(node) {
         let expression = unwrapExpression(node.expression);

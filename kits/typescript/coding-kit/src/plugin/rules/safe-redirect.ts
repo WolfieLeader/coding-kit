@@ -13,9 +13,11 @@ import {
   type AstNode,
   type RuleContext,
   type RuleModule,
+  nameOf,
+  walkAst,
 } from "../ast.ts";
 import { originOf } from "../origin.ts";
-import { hostParts, isCheckedUrl, mayRunCode } from "../url-host.ts";
+import { calledFunction, hostParts, isCheckedUrl, mayRunCode } from "../url-host.ts";
 
 const TANSTACK_ROUTER_PACKAGES = new Set(["@tanstack/react-router", "@tanstack/router-core"]);
 // next/navigation's `redirect` and `permanentRedirect` take the target URL first, and accept absolute URLs.
@@ -36,7 +38,7 @@ const HEADER_RECEIVER_NAME =
   /^(?:headers?|hdrs?|resHeaders?|responseHeaders?|replyHeaders?|outHeaders?|initHeaders?)$/i;
 const LOCATION_METHODS = new Set(["assign", "replace"]);
 const SAFE_HELPER_PATTERN =
-  /^(?:(?:safe|validate|sanitize|toSafe|assertSafe)redirect|(?:to|get)?(?:safe|same_?(?:origin|site))_?(?:path|redirect|url))/i;
+  /^(?:(?:safe|validate|sanitize|toSafe|assertSafe)redirect|(?:to|get)?(?:safe|same_?(?:origin|site))_?(?:path|redirect|url)$)/i;
 /** `safePath`: what the code checked, as `isSafePath(next)` and `safeRedirect(next)` say it of a function. */
 const SAFE_NAME = /^(?:safe|sanitized|validated)(?:[A-Z_]|$)/;
 const SAFE_SAME_SITE_PATH = /^\/(?![/\\\t\r\n])/;
@@ -72,6 +74,20 @@ function isHandedTarget(node: AstNode, inBrowser: boolean, context: RuleContext)
   if (origin === "request" || origin === "fixed") return origin === "request";
   const name = node.type === "MemberExpression" ? getMemberPropertyName(node) : getIdentifierName(node);
   return HANDED_TARGET.test(name ?? "") && !(inBrowser && isAwaitedAnswer(node, context));
+}
+
+/** Whether a helper decides anything: `safeUrl` that only parses its text, or decodes it, checks nothing. */
+function decides(call: AstNode, context: RuleContext): boolean {
+  const fn = calledFunction(call, context);
+  if (fn === undefined) return true;
+  let found = false;
+  walkAst(fn, (node) => {
+    found ||= node.type === "IfStatement" || node.type === "ConditionalExpression";
+    found ||= node.type === "LogicalExpression" && node.operator !== "??";
+    found ||= node.type === "CallExpression" && /^(?:has|includes|replace|startsWith)$/.test(nameOf(node.callee) ?? "");
+    return !found;
+  });
+  return found;
 }
 
 interface SafeRedirectOptions {
@@ -135,7 +151,8 @@ function isSafeRedirectTarget(
   if (target.type === "CallExpression") {
     const callee = unwrapExpression(target.callee);
     const calleeName = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
-    if (calleeName !== undefined && (SAFE_HELPER_PATTERN.test(calleeName) || allowBuilders.has(calleeName))) {
+    const isHelper = SAFE_HELPER_PATTERN.test(calleeName ?? "") && decides(target, context);
+    if (isHelper || allowBuilders.has(calleeName ?? "")) {
       // A helper in this file that returns `url.pathname` lets `https://example.com//evil.example` through.
       return !hostParts(target, context).some((part) => getMemberPropertyName(part) === "pathname");
     }

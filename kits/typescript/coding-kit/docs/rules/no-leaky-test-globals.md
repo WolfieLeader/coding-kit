@@ -33,4 +33,4 @@ test("loads", () => {
 
 ## Details
 
-Refuse direct `process.env`/`globalThis`/`window` mutation in a Vitest test file; use `vi.stubEnv`/`vi.stubGlobal`. A change that `afterEach`, `beforeEach` or a `finally` puts back passes, also through a helper that they call, and so does one that is the same for every test of the file: at the top, in a hook of the file, or in the only `describe`. Each global is reported once. Setup files, and Playwright's browser callbacks, may set globals.
+Refuse direct `process.env`/`globalThis`/`window` mutation in a Vitest test file; use `vi.stubEnv`/`vi.stubGlobal`. A change that `afterEach`, `beforeEach` or a `finally` puts back passes, also through a helper that they call or that wraps the test (`it("a", withMode(() => { … }))`), and so does one that is the same for every test of the file: at the top, in a hook of the file, or in the only `describe`. Each global is reported once. Setup files, and Playwright's browser callbacks, may set globals.

@@ -179,7 +179,7 @@ const NO_SQL_PACKAGE = /css|glob(?!al)|html|markdown|reg_?exp?|shell|url/i;
 /** `COLUMNS.includes(sort)` and `ALLOWED.has(next)`, or a function that says so by its name: `isSafePath(next)`. */
 const ALLOWING_METHODS = new Set(["has", "includes"]);
 const ALLOWS =
-  /^(?:is|assert|ensure)_?(?:valid_?)?(?:allowed|internal_?(?:link|path|redirect|route|url)|known|local|relative|safe|same_?(?:origin|site)|trusted)/i;
+  /^(?:is|assert|ensure)_?(?:valid_?)?(?:allowed|internal_?(?:link|path|redirect|route|url)|known|local(?!e|i[sz]|_?date|_?time)|relative|safe|same_?(?:origin|site)|trusted)/i;
 /** `PAGE_SIZE`: by convention, a value that someone wrote down in the code. */
 const CONSTANT = /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)*$/;
 
@@ -383,19 +383,42 @@ function isEqualToOwn(comparison: AstNode, text: string, context: RuleContext): 
   return other !== undefined && isOwn(other, comparison, () => letsAnyTextIn(other, context));
 }
 
-/** Whether `test` being true, or with `negated` being false, means that one of its parts `holds`. */
+/**
+ * Whether `test` being true, or with `negated` being false, means that one of its parts `holds`. With a `context`, a
+ * test can wait in a const: `const isKnown = COLUMNS.has(sort);`.
+ */
 export function implies(
   test: AstNode | null | undefined,
   holds: (part: AstNode, negated: boolean) => boolean,
   negated = false,
+  context?: RuleContext,
 ): boolean {
   const node = unwrapExpression(test);
-  if (node?.type === "UnaryExpression" && node.operator === "!") return implies(node.argument, holds, !negated);
+  if (node?.type === "UnaryExpression" && node.operator === "!") {
+    return implies(node.argument, holds, !negated, context);
+  }
   if (node?.type === "LogicalExpression") {
-    const sides = [node.left, node.right].map((side) => implies(side, holds, negated));
+    const sides = [node.left, node.right].map((side) => implies(side, holds, negated, context));
     return node.operator === (negated ? "||" : "&&") ? sides.includes(true) : !sides.includes(false);
   }
-  return node !== undefined && holds(node, negated);
+  if (node === undefined || holds(node, negated)) return node !== undefined;
+  const made = node.type === "Identifier" && context !== undefined ? resolveConstExpr(node, context) : undefined;
+  return made !== undefined && made.type !== "Identifier" && implies(made, holds, negated, context);
+}
+
+/** What `isAllowed({ redirectPath: next, base })` asks about. In `isAllowed({ user, action, sort })`, that is the user. */
+const ASKED_KEYS = new Set(["href", "link", "path", "target", "to", "uri", "url", "value"]);
+
+/** `next` in `isSafe(next)`, in `isSafe({ path: next, base })` and in `isSafe({ next })`. */
+function askedValues(argument: AstNode): readonly AstNode[] {
+  if (argument.type !== "ObjectExpression") return [argument];
+  const properties = argument.properties ?? [];
+  return properties
+    .filter(({ key, computed }) => {
+      return properties.length === 1 || ASKED_KEYS.has(splitWords(getPropertyName(key, computed) ?? "").at(-1) ?? "");
+    })
+    .map(({ value }) => value)
+    .filter(isAstNode);
 }
 
 /**
@@ -412,12 +435,7 @@ function allows(test: AstNode | null | undefined, text: string, context: RuleCon
       if (node.type !== "CallExpression" || negated) return false;
       const callee = unwrapExpression(node.callee);
       const method = getMemberPropertyName(callee);
-      // `isSafe(next)`, and `isSafe({ path: next, base })`.
-      const checked = (node.arguments ?? []).flatMap((argument) =>
-        argument.type === "ObjectExpression"
-          ? (argument.properties ?? []).map(({ value }) => value).filter(isAstNode)
-          : [argument],
-      );
+      const checked = (node.arguments ?? []).flatMap(askedValues);
       if (!checked.some((value) => context.sourceCode.getText(value) === text)) return false;
       const list = method !== undefined && ALLOWING_METHODS.has(method) ? callee?.object : undefined;
       if (list == null) return ALLOWS.test(method ?? getIdentifierName(callee) ?? "");
@@ -447,30 +465,57 @@ export function leaves(statement: AstNode | readonly AstNode[] | null | undefine
   return ["ReturnStatement", "ThrowStatement", "ContinueStatement"].includes(last?.type ?? "");
 }
 
+/** Where the code gives `sort`, or the `data` of `data.sort`, another value. */
+function writesOf(use: AstNode, path: Path, context: RuleContext): readonly number[] {
+  const { getText } = context.sourceCode;
+  const text = `${[getText(use), ...path].join(".")}.`;
+  let root = unwrapExpression(use);
+  while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
+  const references = root?.type === "Identifier" ? (findVariable(root, context)?.references ?? []) : [];
+  return references
+    .filter((ref) => {
+      const { whole } = wholeMember(ref.identifier);
+      if (whole === ref.identifier) return ref.init !== true && ref.isWrite?.() === true;
+      const isSet = whole.parent?.type === "AssignmentExpression" && whole.parent.left === whole;
+      return isSet && text.startsWith(`${getText(whole)}.`);
+    })
+    .map(({ identifier }) => identifier.range[0]);
+}
+
 /**
  * Whether this code runs only where a test says that something `holds`: past `if (!ok) return;`, in the branch of an
- * `if` or a `?:`, and after `ok &&` or `!ok ||`.
+ * `if` or a `?:`, and after `ok &&` or `!ok ||`. A test says nothing about a value that came after it.
  */
-export function isGuarded(use: AstNode, holds: (part: AstNode, negated: boolean) => boolean): boolean {
+export function isGuarded(
+  use: AstNode,
+  context: RuleContext,
+  holds: (part: AstNode, negated: boolean) => boolean,
+  path: Path = [],
+): boolean {
+  const writes = writesOf(use, path, context);
+  const says = (test: AstNode | null | undefined, isNegated = false): boolean =>
+    implies(
+      test,
+      (part, negated) => holds(part, negated) && !writes.some((at) => part.range[0] < at && at < use.range[0]),
+      isNegated,
+      context,
+    );
   for (
     let child = use, parent = use.parent;
     parent !== null && parent !== undefined && !FUNCTION_TYPES.has(parent.type);
     child = parent, parent = parent.parent
   ) {
     const isBranch = parent.type === "ConditionalExpression" || parent.type === "IfStatement";
-    if (isBranch && parent.consequent === child && implies(parent.test, holds)) return true;
-    if (isBranch && parent.alternate === child && implies(parent.test, holds, true)) return true;
+    if (isBranch && parent.consequent === child && says(parent.test)) return true;
+    if (isBranch && parent.alternate === child && says(parent.test, true)) return true;
     if (parent.type === "LogicalExpression" && parent.right === child && parent.operator !== "??") {
-      if (implies(parent.left, holds, parent.operator === "||")) return true;
+      if (says(parent.left, parent.operator === "||")) return true;
     }
     if (parent.type !== "BlockStatement" && parent.type !== "Program") continue;
     const statements = asNodeList(parent.body);
     const isPast = statements
       .slice(0, statements.indexOf(child))
-      .some(
-        (statement) =>
-          statement.type === "IfStatement" && leaves(statement.consequent) && implies(statement.test, holds, true),
-      );
+      .some(({ type, consequent, test }) => type === "IfStatement" && leaves(consequent) && says(test, true));
     if (isPast) return true;
   }
   return false;
@@ -480,7 +525,7 @@ export function isGuarded(use: AstNode, holds: (part: AstNode, negated: boolean)
 export function isChecked(use: AstNode, context: RuleContext, path: Path = []): boolean {
   // `const { sort } = data` reads what a check of `data.sort` allowed.
   const text = [context.sourceCode.getText(use), ...path].join(".");
-  return isGuarded(use, (part, negated) => allows(part, text, context, negated));
+  return isGuarded(use, context, (part, negated) => allows(part, text, context, negated), path);
 }
 
 /** `timingSafeEqual(a, b)`, `constantTimeEqual(a, b)`: nobody compares anything but proofs that way. */
@@ -543,7 +588,7 @@ export function isSigned(text: AstNode, context: RuleContext): boolean {
         return other === variable && [name, read].includes(readOf(identifier, context));
       }),
     );
-  return isGuarded(text, (part, negated) => {
+  return isGuarded(text, context, (part, negated) => {
     if (negated) return false;
     // `const isValid = await verifySignature(body, header); if (!isValid) return`.
     const answer = resolveConstExpr(part, context);

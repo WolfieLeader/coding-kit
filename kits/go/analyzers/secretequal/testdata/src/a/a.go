@@ -250,10 +250,47 @@ func badConfirmNoPassword(apiKey, confirmKey, passwordHash, confirmHash, confirm
 
 type credential struct{ User, Password, AccessToken, RefreshToken string }
 
+type keeper struct{ expected credential }
+
 // Did anything change since the last save?
-func goodChanged(previous, saved credential, lastAccessToken, lastRefreshToken string) bool {
-	return previous.User != saved.User || (previous.Password != saved.Password) ||
-		saved.AccessToken != lastAccessToken || saved.RefreshToken != lastRefreshToken
+func goodChanged(previous, saved credential) bool {
+	return previous.User != saved.User || (previous.Password != saved.Password) || previous.AccessToken != saved.AccessToken
+}
+
+// The copy is the program's own.
+func goodRefreshed(refresh func() credential) func() bool {
+	var lastAccessToken, lastRefreshToken string
+
+	return func() bool {
+		tok := refresh()
+		changed := tok.AccessToken != lastAccessToken || tok.RefreshToken != lastRefreshToken
+		lastAccessToken = tok.AccessToken
+		lastRefreshToken = tok.RefreshToken
+
+		return changed
+	}
+}
+
+func (k keeper) goodSame(fresh credential) bool {
+	prior := k.expected
+
+	return fresh.AccessToken == prior.AccessToken && fresh.RefreshToken == prior.RefreshToken
+}
+
+// A caller passes both, so they can be guesses at the ones before.
+func badRefresh(saved credential, oldAccessToken, oldRefreshToken string) bool {
+	return saved.AccessToken == oldAccessToken && // want "compare secrets in constant time"
+		saved.RefreshToken == oldRefreshToken // want "compare secrets in constant time"
+}
+
+func badOldPassword(saved credential, form func(string) string) bool {
+	oldUser, oldPassword := form("old_user"), form("old_password")
+
+	return saved.User != oldUser || saved.Password != oldPassword // want "compare secrets in constant time"
+}
+
+func badOldStruct(saved, old credential) bool {
+	return saved.User == old.User && saved.Password == old.Password // want "compare secrets in constant time"
 }
 
 // One comparison can be a guess at the secret before the last change, and so can one with what a caller sent.
@@ -278,6 +315,26 @@ func goodHeaderWord(header, token string) bool {
 	}
 
 	return false
+}
+
+func goodHeaderPart(header, token string) bool {
+	for _, part := range strings.Split(header, ",") {
+		if strings.EqualFold(strings.TrimSpace(strings.Split(part, ";")[0]), token) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func badFoldToken(header, adminToken, token string, apiTokens []string) bool {
+	for _, one := range apiTokens {
+		if strings.EqualFold(one, token) { // want "compare secrets in constant time"
+			return true
+		}
+	}
+
+	return strings.EqualFold(token, adminToken) // want "compare secrets in constant time"
 }
 
 func badFold(given, apiToken string) bool {

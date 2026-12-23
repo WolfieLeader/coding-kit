@@ -1,6 +1,8 @@
 import {
   type AstNode,
   asNodeList,
+  closest,
+  enclosingFunction,
   findVariable,
   FUNCTION_TYPES,
   getIdentifierName,
@@ -9,6 +11,7 @@ import {
   isAstNode,
   isShadowedIdentifier,
   nameOf,
+  resolveConstExpr,
   type RuleContext,
   type RuleModule,
   unwrapExpression,
@@ -64,25 +67,63 @@ function isOnlyDescribe(callback: AstNode): boolean {
 /** After them, or before the next test, the value is the one from before. */
 const PUTS_BACK = new Set(["afterEach", "beforeEach", "finally"]);
 
+/** What makes a change, and the function whose tests it covers, when that isn't the whole file. */
+interface Maker {
+  readonly by: string;
+  readonly within?: AstNode | undefined;
+}
+
 /**
  * What makes a change: a hook of the file, `file` itself, a `finally`, a hook of one `describe`, which the other tests
  * don't expect, or a test. `function restore() { … }` is made by the `afterEach(restore)` or the `finally` that calls it.
  */
-function madeBy(node: AstNode, context: RuleContext, isCall = false): string {
+function madeBy(node: AstNode, context: RuleContext, isCall = false): Maker {
   let maker = "file";
   for (let child = node, parent = node.parent; parent != null; child = parent, parent = parent.parent) {
-    if (parent.type === "TryStatement" && parent.finalizer === child) return "finally";
+    if (parent.type === "TryStatement" && parent.finalizer === child) {
+      return { by: "finally", within: enclosingFunction(parent) };
+    }
     if (!FUNCTION_TYPES.has(child.type) && !(isCall && child === node)) continue;
     const caller = parent.type === "CallExpression" ? (nameOf(parent.callee) ?? "") : "";
-    if (HOOKS.has(maker)) return maker.startsWith("after") || isOnlyDescribe(child) ? maker : "describe";
+    if (HOOKS.has(maker)) {
+      return { by: maker.startsWith("after") || isOnlyDescribe(child) ? maker : "describe", within: child };
+    }
     maker = HOOKS.has(caller) ? caller : "test";
     const name = isAstNode(child.id) ? child.id : parent.type === "VariableDeclarator" ? parent.id : null;
     if (name == null || isCall) continue;
     const calls = (findVariable(name, context)?.references ?? []).filter((ref) => ref.init !== true);
-    const hook = calls.map(({ identifier }) => madeBy(identifier, context, true)).find((by) => PUTS_BACK.has(by));
+    const hook = calls.map(({ identifier }) => madeBy(identifier, context, true)).find(({ by }) => PUTS_BACK.has(by));
     if (hook !== undefined) return hook;
   }
-  return maker;
+  return { by: maker };
+}
+
+/** Whether a clean-up runs after this change: a hook of a `describe` around it, or the `finally` of the same test. */
+function putsBack(cleanUp: Change, change: Change): boolean {
+  const isAfter = PUTS_BACK.has(cleanUp.by) || (cleanUp.by === "afterAll" && change.by === "describe");
+  const isSame = cleanUp.key === change.key || cleanUp.key === `${change.key.slice(0, change.key.lastIndexOf("."))}.*`;
+  if (!isAfter || !isSame) return false;
+  // A helper such as `setMode("dark")` runs wherever a test calls it.
+  const isHelper = helperName(enclosingFunction(change.node)) !== undefined;
+  if (cleanUp.within === undefined || isHelper) return true;
+  // `test("a", withMode(() => { … }))`, where `withMode` calls what it got and puts the value back.
+  const helper = helperName(closest(cleanUp.within, (at) => helperName(at) !== undefined));
+  const isInHelper = (at: AstNode): boolean =>
+    at.type === "CallExpression" && helper !== undefined && nameOf(at.callee) === helper;
+  return closest(change.node, (at) => at === cleanUp.within || isInHelper(at)) !== undefined;
+}
+
+/** `withMode` for `function withMode() {}` and `const withMode = () => {}`. */
+function helperName(fn: AstNode | undefined): string | undefined {
+  if (fn === undefined || !FUNCTION_TYPES.has(fn.type)) return undefined;
+  return nameOf(fn.id) ?? (fn.parent?.type === "VariableDeclarator" ? nameOf(fn.parent.id) : undefined);
+}
+
+/** `globalThis.fetch = original`, with `const original = globalThis.fetch;` before. */
+function isPutBack(changed: AstNode, context: RuleContext): boolean {
+  const { parent } = changed;
+  const value = parent?.type === "AssignmentExpression" ? resolveConstExpr(parent.right, context) : undefined;
+  return value !== undefined && context.sourceCode.getText(value) === context.sourceCode.getText(changed);
 }
 
 /** `process.env.TZ`, and `process.env.*` for `process.env[name]`, which can be any of them. */
@@ -121,11 +162,11 @@ function getLeakedGlobalTarget(context: RuleContext, target: AstNode | null | un
   return undefined;
 }
 
-interface Change {
+interface Change extends Maker {
   readonly node: AstNode;
   readonly target: string;
   readonly key: string;
-  readonly by: string;
+  readonly isPutBack?: boolean;
 }
 
 /** React's own switch for tests, which every test of a file sets alike. */
@@ -133,17 +174,12 @@ const TEST_SWITCH = "globalThis.IS_REACT_ACT_ENVIRONMENT";
 
 /** The changes that another test can see: made in a test or for one `describe`, and never put back. Once for each global. */
 function findLeaks(changes: readonly Change[]): readonly Change[] {
-  const putBackBy = (...makers: readonly string[]): ReadonlySet<string> =>
-    new Set(changes.filter(({ by }) => makers.includes(by)).map(({ key }) => key));
-  const afterEachTest = putBackBy(...PUTS_BACK);
-  const afterDescribe = putBackBy("afterAll");
-  const isIn = (keys: ReadonlySet<string>, key: string): boolean =>
-    keys.has(key) || keys.has(`${key.slice(0, key.lastIndexOf("."))}.*`);
   const leaks = new Map<string, Change>();
   for (const change of changes) {
     const { by, key } = change;
-    if ((by !== "describe" && by !== "test") || key === TEST_SWITCH || leaks.has(key)) continue;
-    if (!isIn(afterEachTest, key) && !(by === "describe" && isIn(afterDescribe, key))) leaks.set(key, change);
+    if ((by !== "describe" && by !== "test") || change.isPutBack === true) continue;
+    if (key === TEST_SWITCH || leaks.has(key)) continue;
+    if (!changes.some((other) => putsBack(other, change))) leaks.set(key, change);
   }
   return [...leaks.values()];
 }
@@ -168,7 +204,13 @@ export const noLeakyTestGlobals: RuleModule = {
     const note = (node: AstNode, changed: AstNode | null | undefined): void => {
       const target = getLeakedGlobalTarget(context, changed);
       if (changed == null || target === undefined) return;
-      changes.push({ node, target, key: keyOf(changed, target), by: madeBy(node, context) });
+      changes.push({
+        node,
+        target,
+        key: keyOf(changed, target),
+        isPutBack: isPutBack(changed, context),
+        ...madeBy(node, context),
+      });
     };
     return {
       AssignmentExpression(node) {
@@ -176,9 +218,9 @@ export const noLeakyTestGlobals: RuleModule = {
         // `afterEach(() => { process.env = saved; })` puts every variable back.
         const left = unwrapExpression(node.left);
         if (getMemberPropertyName(left) === "env" && getIdentifierName(unwrapExpression(left?.object)) === "process") {
-          const by = madeBy(node, context);
-          if (by !== "test" && by !== "describe")
-            changes.push({ node, target: "process.env", key: "process.env.*", by });
+          const maker = madeBy(node, context);
+          if (maker.by !== "test" && maker.by !== "describe")
+            changes.push({ node, target: "process.env", key: "process.env.*", ...maker });
         }
       },
       UnaryExpression(node) {

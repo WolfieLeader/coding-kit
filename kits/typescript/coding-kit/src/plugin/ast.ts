@@ -614,6 +614,22 @@ export function isClientStatement(node: AstNode): boolean {
   );
 }
 
+/** What a framework calls for a request, in a file that can hold a page too: Remix, Next.js, Astro and SvelteKit. */
+const REQUEST_HANDLERS = /^(?:action|getServerSideProps|loader|DELETE|GET|PATCH|POST|PUT)$/;
+
+/** Whether a file exports a function that a server runs for each request. */
+export function answersRequests(program: AstNode): boolean {
+  return asNodeList(program.body).some((statement) => {
+    if (statement.type !== "ExportNamedDeclaration") return false;
+    const names = [
+      statement.declaration?.id,
+      ...(statement.declaration?.declarations ?? []).map(({ id }) => id),
+      ...(statement.specifiers ?? []).map(({ exported }) => exported),
+    ];
+    return names.some((name) => REQUEST_HANDLERS.test(getIdentifierName(name) ?? ""));
+  });
+}
+
 export function isTestFile(context: RuleContext): boolean {
   return /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(context.filename ?? "");
 }

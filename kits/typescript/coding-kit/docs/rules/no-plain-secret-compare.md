@@ -38,4 +38,4 @@ if (apiKey === "") {
 
 ## Details
 
-Require `crypto.timingSafeEqual` where a caller's guess meets a secret, token, signature or HMAC. Two values that the program itself holds pass. So does a kept value that the next line replaces (`if (kept === token) return client; kept = token;`), and a file format's own mark (`view.getUint32(0) === END_SIGNATURE`).
+Require `crypto.timingSafeEqual` where a caller's guess meets a secret, token, signature or HMAC. Two values that the program itself holds pass. So does a kept value that the next line replaces (`if (kept === token) return client; kept = token;`), and a file format's own mark (`view.getUint32(0) === END_SIGNATURE`). Code that runs in a page passes too, but not in a file that also answers requests or reads the environment.

@@ -1,4 +1,5 @@
 import {
+  closest,
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
@@ -34,8 +35,8 @@ function isDocument(node: AstNode | null | undefined): boolean {
   return DOCUMENT_PROPERTIES.has(getMemberPropertyName(target) ?? "");
 }
 
-/** Each use of a variable made with `document.createElement(tag)`, as text: `frame.sandbox = ""`, `template.content`. */
-function usesOfElement(target: AstNode | null | undefined, tag: string, context: RuleContext): readonly string[] {
+/** Each use of a variable made with `document.createElement(tag)`: `frame.sandbox = ""`, `template.content`. */
+function usesOfElement(target: AstNode | null | undefined, tag: string, context: RuleContext): readonly AstNode[] {
   const made = resolveConstExpr(target, context);
   const callee = made?.type === "CallExpression" ? unwrapExpression(made.callee) : undefined;
   if (getMemberPropertyName(callee) !== "createElement" || target == null) return [];
@@ -47,8 +48,26 @@ function usesOfElement(target: AstNode | null | undefined, tag: string, context:
     const { parent } = use;
     const isActedOn =
       parent?.type === "CallExpression" ? parent.callee === use : parent?.type === "AssignmentExpression";
-    return context.sourceCode.getText(isActedOn ? (parent ?? use) : use);
+    return isActedOn ? (parent ?? use) : use;
   });
+}
+
+/** `frame.sandbox = ""`, `frame.setAttribute("sandbox", "")` or `frame.sandbox.add("allow-forms")`, with no scripts. */
+function forbidsScripts(use: AstNode, context: RuleContext): boolean {
+  const callee = unwrapExpression(use.callee);
+  const [first, second] = use.arguments ?? [];
+  const isAdded = getMemberPropertyName(callee) === "add";
+  const isSet = getMemberPropertyName(callee) === "setAttribute";
+  const values = use.type === "AssignmentExpression" ? [use.right] : isAdded ? use.arguments : isSet ? [second] : [];
+  return (
+    first?.type !== "SpreadElement" &&
+    values !== undefined &&
+    values.length > 0 &&
+    values.every((value) => {
+      const texts = resolveAllStaticStringValues(value, context);
+      return texts !== undefined && texts.every((text) => !text.includes("allow-scripts"));
+    })
+  );
 }
 
 /**
@@ -57,9 +76,13 @@ function usesOfElement(target: AstNode | null | undefined, tag: string, context:
  */
 function runsNothing(target: AstNode | null | undefined, context: RuleContext): boolean {
   const template = usesOfElement(target, "template", context);
-  if (template.length > 0) return template.every((use) => /\.innerHTML\b|\.textContent$/.test(use));
-  const sandbox = usesOfElement(target, "iframe", context).filter((use) => /\bsandbox\b/.test(use));
-  return sandbox.length > 0 && sandbox.every((use) => /["'`]/.test(use) && !use.includes("allow-scripts"));
+  const textOf = (use: AstNode): string => context.sourceCode.getText(use);
+  if (template.length > 0) return template.every((use) => /\.innerHTML\b|\.textContent$/.test(textOf(use)));
+  const sandbox = usesOfElement(target, "iframe", context).filter((use) => /\bsandbox\b/.test(textOf(use)));
+  const made = closest(resolveConstExpr(target, context), ({ type }) => type === "VariableDeclaration")?.parent;
+  // One that is set in an `if` can be missing.
+  const isAlwaysSet = sandbox.some((use) => use.parent?.parent === made);
+  return isAlwaysSet && sandbox.every((use) => forbidsScripts(use, context));
 }
 
 export const noRawHtmlSinks: RuleModule = {

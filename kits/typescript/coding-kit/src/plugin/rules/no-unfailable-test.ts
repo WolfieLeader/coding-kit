@@ -95,9 +95,12 @@ function getTestCallback(node: AstNode): AstNode | undefined {
   return undefined;
 }
 
-/** `accepts an empty patch`: the claim is that nothing throws, and a throw fails the test. */
+/**
+ * `accepts an empty patch`: the claim is that nothing throws, and a throw fails the test. `only accepts numbers` and
+ * `does not accept an expired token` claim that something does.
+ */
 const CLAIMS_NO_THROW =
-  /\b(?:accepts?|allows?|permits?|tolerates?|(?:does(?:n't| not)|never|without) (?:crash|reject|throw)(?:ing)?)\b/i;
+  /(?<!\b(?:longer|never|not|only|\w+n't) )\b(?:accepts?|tolerates?)\b|\b(?:does(?:n't| not)|never|without) (?:crash|reject|throw)(?:ing)?\b/i;
 
 interface NoUnfailableTestOptions {
   readonly assertFunctionNames?: readonly string[];

@@ -14,6 +14,7 @@ import {
   type AstNode,
   type RuleModule,
 } from "../ast.ts";
+import { leaves, PARSES } from "../origin.ts";
 
 /**
  * They throw when the input is bad, a file is gone already or a browser keeps storage from the page, and say nothing
@@ -90,7 +91,8 @@ const MOST_STEPS = 4;
 
 /**
  * `try { return build(locale); } catch { return build(undefined); }`: one step, and another answer for when it fails.
- * `return []` and `return 0` look like a result.
+ * `return []` and `return 0` look like a result, and `return true` lets everyone in when the check breaks,
+ * unless the `try` only asks whether it breaks and returns `false` itself.
  */
 function hasOtherAnswer(tryBlock: AstNode | null | undefined, statements: readonly AstNode[]): boolean {
   const [only] = statements;
@@ -99,6 +101,7 @@ function hasOtherAnswer(tryBlock: AstNode | null | undefined, statements: readon
   if (getBlockStatements(tryBlock).length > MOST_STEPS) return false;
   const isEmpty =
     typeof answer.value === "number" ||
+    (answer.value === true && getBlockStatements(tryBlock).at(-1)?.argument?.value !== false) ||
     answer.value === "" ||
     answer.type === "NewExpression" ||
     answer.elements?.length === 0 ||
@@ -114,18 +117,36 @@ function hasOtherAnswer(tryBlock: AstNode | null | undefined, statements: readon
 const READS_JSON = new Set(["formData", "json"]);
 const NAMES_CAUSE = /\b(?:invalid|malformed)(?:\b|_)/i;
 
-/** `try { body = await c.req.json(); } catch { return c.json({ error: "Invalid JSON" }, 400); }`: the answer says why. */
+function isCalling(node: AstNode | null | undefined): boolean {
+  let calls = false;
+  walkAst(node, ({ type }) => {
+    calls ||= type === "CallExpression";
+  });
+  return calls;
+}
+
+/**
+ * `try { body = await c.req.json(); } catch { return c.json({ error: "Invalid JSON" }, 400); }`: the answer says why. With
+ * `placeOrder(body)` in the same `try`, it would hide a failed order.
+ */
 function namesCause(tryBlock: AstNode | null | undefined, body: AstNode): boolean {
-  const awaited: string[] = [];
+  const called: string[] = [];
   walkAst(tryBlock, (node) => {
-    if (node.type === "AwaitExpression") awaited.push(nameOf(unwrapExpression(node.argument)?.callee) ?? "");
+    // `if (!sent.success) return refuse(sent.error);` answers for the body too.
+    if (node.type === "IfStatement" && leaves(node.consequent) && !isCalling(node.test)) return false;
+    if (node.type === "CallExpression") called.push(nameOf(node.callee) ?? "");
+    return undefined;
   });
   const texts: string[] = [];
   walkAst(body, (node) => {
     texts.push(getStringValue(node) ?? "");
   });
-  const isRead = awaited.length > 0 && awaited.every((name) => READS_JSON.has(name));
-  return isRead && texts.some((text) => NAMES_CAUSE.test(text));
+  const isRead = called.some((name) => READS_JSON.has(name));
+  return (
+    isRead &&
+    called.every((name) => READS_JSON.has(name) || PARSES.test(name)) &&
+    texts.some((text) => NAMES_CAUSE.test(text))
+  );
 }
 
 const SKIP_KEYS = new Set(["parent", "loc", "range", "start", "end", "tokens", "comments"]);

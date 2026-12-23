@@ -482,12 +482,19 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     for (const file of [
       "apps/scripts/seed.ts",
       "src/dev/fake-server.ts",
+      "src/dev/mock-server.ts",
       "src/mail.mock.ts",
       "src/__fixtures__/a.ts",
     ]) {
       expect(isIn(SCRIPT_FILES, file), file).toBe(true);
     }
-    for (const file of ["app/api/test/route.ts", "app/scripts/page.tsx", "app/fixtures/page.tsx", "src/mocks.ts"]) {
+    for (const file of [
+      "app/api/test/route.ts",
+      "app/scripts/page.tsx",
+      "app/fixtures/page.tsx",
+      "src/mocks.ts",
+      "src/routes/mock-interviews.ts",
+    ]) {
       expect(isIn([...TEST_FILES, ...SCRIPT_FILES], file), file).toBe(false);
     }
   });

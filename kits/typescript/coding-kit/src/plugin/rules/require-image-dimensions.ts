@@ -46,7 +46,7 @@ function attrHasSizingClass(attr: AstNode, getText: (n?: AstNode) => string): bo
 /** Out of the page's flow, or with a size of its own that cuts off what is too big. */
 function isFixedBox(classes: string): boolean {
   if (/(?:^|\s)(?:absolute|fixed)(?:\s|$)/.test(classes)) return true;
-  const isSized = /(?:^|\s)size-/.test(classes) || (/(?:^|\s)w-/.test(classes) && /(?:^|\s)h-/.test(classes));
+  const isSized = SIZED_CLASS_RE.test(classes) || (WIDTH_CLASS_RE.test(classes) && HEIGHT_CLASS_RE.test(classes));
   return isSized && /(?:^|\s)overflow-(?:clip|hidden)(?:\s|$)/.test(classes);
 }
 

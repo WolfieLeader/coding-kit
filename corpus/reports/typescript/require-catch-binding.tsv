@@ -237,6 +237,7 @@ dropped	anomalyco/nightmail/api/src/ses/byo/regional.ts:642:91	JSON, schema and 
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:4:6147
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.js:4:6343
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat/v2.ts:1290:11
+-	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat/v2.ts:1305:7
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/host.ts:145:9
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/host.ts:160:9
 -	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/host.ts:165:5
@@ -299,6 +300,7 @@ real	anomalyco/opencode/packages/desktop/apps/browser-engine/src/extensions/shim
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:600:5
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:654:5
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:658:35
+false	anomalyco/opencode/packages/desktop/apps/web/boot.js:680:5	an answer that is no JSON is a challenge, which is what it asks
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:701:5
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:702:66
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:796:5

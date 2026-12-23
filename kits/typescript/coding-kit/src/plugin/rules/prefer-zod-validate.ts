@@ -5,6 +5,7 @@ import {
   unwrapExpression,
   type AstNode,
   type RuleModule,
+  getStringValue,
 } from "../ast.ts";
 import { isOlderThan } from "../versions.ts";
 
@@ -75,6 +76,8 @@ export const preferZodValidate: RuleModule = {
     const miniSafeParseFns = new Map<string, "safeParse" | "safeParseAsync">();
     let hasClassicZod = false;
     let hasMiniZod = false;
+    // `zod/v4` is Zod 4 in every version that has it, 3.25 too.
+    let isZod4Path = false;
 
     const syncTrackers = (): void => {
       if (classicTracker.namespaces.size > 0 || classicTracker.named.size > 0) {
@@ -106,6 +109,7 @@ export const preferZodValidate: RuleModule = {
         if (disallowCompile && node.source?.value === "zod/compile") {
           context.report({ node, messageId: "disallowCompile" });
         }
+        if (getStringValue(node.source)?.includes("/v4") === true) isZod4Path = true;
         classicTracker.onImportDeclaration(node);
         miniTracker.onImportDeclaration(node);
         syncTrackers();
@@ -145,7 +149,9 @@ export const preferZodValidate: RuleModule = {
         const args = node.arguments ?? [];
 
         if (method === "record" && args.length === 1) {
-          if (!isOlderThan(context.filename, "zod", [4, 0])) context.report({ node, messageId: "legacyRecord" });
+          if (isZod4Path || !isOlderThan(context.filename, "zod", [4, 0])) {
+            context.report({ node, messageId: "legacyRecord" });
+          }
           return;
         }
         if (disallowCompile && method === "compile") {

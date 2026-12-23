@@ -296,12 +296,36 @@ function narrowsToOwnError(test: AstNode | null | undefined, name: string): bool
   return narrows;
 }
 
+/** What the calls in this file pass for the parameter `name`. */
+function passed(name: AstNode, context: RuleContext): readonly AstNode[] {
+  const { node: fn, name: param } = findVariable(name, context)?.defs?.[0] ?? {};
+  const index = param === undefined ? -1 : (fn?.params?.indexOf(param) ?? -1);
+  const called = fn?.id ?? (fn?.parent?.type === "VariableDeclarator" ? fn.parent.id : undefined);
+  if (index < 0 || !isAstNode(called)) return [];
+  return (findVariable(called, context)?.references ?? []).flatMap(({ identifier: { parent } }) => {
+    const argument = parent?.type === "CallExpression" ? parent.arguments?.[index] : undefined;
+    return argument === undefined ? [] : [argument];
+  });
+}
+
+/** `String(err)`, `err.message` and `` `Failed: ${err.message}` ``. */
+function tellsError(text: AstNode): boolean {
+  let tells = false;
+  walkAst(text, (node) => {
+    tells ||= /^(?:message|stack)$/.test(getMemberPropertyName(node) ?? "");
+    tells ||= node.type === "CallExpression" && getIdentifierName(node.callee) === "String";
+    return !tells;
+  });
+  return tells;
+}
+
 /** An error of the project's own class, by its declared type or by the `instanceof` around the read. */
 function isOwnError(node: AstNode, name: string, context: RuleContext): boolean {
   const type = findVariable(node, context)?.defs?.[0]?.name?.typeAnnotation?.typeAnnotation;
-  // `error: string` and `error: "expired" | "used"`: a text that the caller chose.
+  // `error: "expired" | "used"`, and `error: string` when no caller in this file passes on what it caught.
   const choices = type?.type === "TSUnionType" ? (type.types ?? []) : [type];
-  if (choices.every((choice) => choice?.type === "TSStringKeyword" || choice?.type === "TSLiteralType")) return true;
+  if (choices.every((choice) => choice?.type === "TSLiteralType")) return true;
+  if (type?.type === "TSStringKeyword") return !passed(node, context).some((text) => tellsError(text));
   if (type?.type === "TSTypeReference") return isOwnErrorType(getIdentifierName(type.typeName) ?? "Error");
   for (let child = node, parent = node.parent; parent !== null && parent !== undefined; parent = parent.parent) {
     const isBranch = parent.type === "IfStatement" || parent.type === "ConditionalExpression";

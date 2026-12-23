@@ -66,14 +66,14 @@ function withoutEmptyFilter(node: AstNode | null | undefined, context: RuleConte
   return test !== undefined && dropsOnlyEmpty(test, context) ? unwrapExpression(callee?.object) : undefined;
 }
 
-/** `(...where: readonly [SQL, ...SQL[]])`: the type refuses an empty list. */
+/** `(...where: readonly [SQL, ...SQL[]])`: the type refuses an empty list. A `Filter` may be `SQL | undefined`. */
 function isTypedFilled(list: AstNode, context: RuleContext): boolean {
   const name = findVariable(list, context)?.defs?.[0]?.name;
   const annotation =
     name?.typeAnnotation ?? (name?.parent?.type === "RestElement" ? name.parent.typeAnnotation : undefined);
   let type = annotation?.typeAnnotation;
   if (type?.type === "TSTypeOperator") type = type.typeAnnotation;
-  return type?.type === "TSTupleType" && type.elementTypes?.[0]?.type === "TSTypeReference";
+  return type?.type === "TSTupleType" && getIdentifierName(type.elementTypes?.[0]?.typeName) === "SQL";
 }
 
 /** The list behind `list.map(...)`, which has as many items. */
