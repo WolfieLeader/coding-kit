@@ -193,16 +193,18 @@ describe("pre-push", () => {
   it("refuses the pusher's own home folder, and passes a container's", () => {
     const { dir } = repo("fix: a");
     const home = "/home/alice";
+    // On macOS the system mounts /home on demand, so each git that looks there for its settings would wait.
+    const env = { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: "/dev/null" };
     writeFileSync(join(dir, "Dockerfile"), "WORKDIR /home/node/app\n");
     git(dir, "add", "Dockerfile");
     git(dir, "commit", "-q", "-m", "build: add a Dockerfile");
-    const clean = prePush(dir, git(dir, "rev-parse", "HEAD"), undefined, { ...process.env, HOME: home });
+    const clean = prePush(dir, git(dir, "rev-parse", "HEAD"), undefined, env);
     expect(clean.stderr).not.toContain("workstation path");
 
     writeFileSync(join(dir, "notes.txt"), `see ${home}/src/app\n`);
     git(dir, "add", "notes.txt");
     git(dir, "commit", "-q", "-m", "docs: add notes");
-    const leaked = prePush(dir, git(dir, "rev-parse", "HEAD"), undefined, { ...process.env, HOME: home });
+    const leaked = prePush(dir, git(dir, "rev-parse", "HEAD"), undefined, env);
     expect(leaked.stderr).toContain("workstation path");
   });
 });
