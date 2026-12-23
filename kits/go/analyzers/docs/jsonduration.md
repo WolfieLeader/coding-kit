@@ -2,7 +2,7 @@
 
 Say how `encoding/json/v2` writes a `time.Duration`.
 
-**Stack:** JSON v2 · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** JSON v2 · **Runs:** Always
 
 ## Why
 

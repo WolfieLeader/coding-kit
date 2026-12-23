@@ -2,7 +2,7 @@
 
 Keeps an import out of the folders where it doesn't belong.
 
-**Stack:** Architecture · **Runs:** Auto (via helpers)
+**Severity:** 🟡 Medium · **Stack:** Architecture · **Runs:** Auto (via helpers)
 
 ## Why
 

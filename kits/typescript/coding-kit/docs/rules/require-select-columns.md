@@ -2,7 +2,7 @@
 
 Ask the database for the columns you use.
 
-**Stack:** Drizzle · **Runs:** Backend (prod)
+**Severity:** 🟡 Medium · **Stack:** Drizzle · **Runs:** Backend (prod)
 
 ## Why
 

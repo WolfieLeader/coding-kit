@@ -2,7 +2,7 @@
 
 Keep personal data out of traces, and IDs out of metric labels.
 
-**Stack:** Services · **Runs:** Backend (prod)
+**Severity:** 🟡 Medium · **Stack:** Services · **Runs:** Backend (prod)
 
 ## Why
 

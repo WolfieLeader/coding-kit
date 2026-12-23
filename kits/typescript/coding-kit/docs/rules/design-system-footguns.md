@@ -2,7 +2,7 @@
 
 Refuses two Tailwind classes that go wrong on a phone or stutter.
 
-**Stack:** Design system, React · **Runs:** Web App (prod)
+**Severity:** 🟡 Medium · **Stack:** Design system, React · **Runs:** Web App (prod)
 
 ## Why
 

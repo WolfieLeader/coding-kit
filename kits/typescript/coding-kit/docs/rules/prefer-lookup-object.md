@@ -2,7 +2,7 @@
 
 Use a table for a long `switch` that only turns one value into another.
 
-**Stack:** Core TypeScript · **Runs:** Opt-in (Style)
+**Severity:** ⚪ Low · **Stack:** Core TypeScript · **Runs:** Opt-in (Style)
 
 ## Why
 

@@ -2,7 +2,7 @@
 
 Change a global with `vi.stubEnv` or `vi.stubGlobal`.
 
-**Stack:** Tests · **Runs:** Tests only
+**Severity:** ⚪ Low · **Stack:** Tests · **Runs:** Tests only
 
 ## Why
 

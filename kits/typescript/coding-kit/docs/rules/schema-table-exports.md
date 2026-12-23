@@ -2,7 +2,7 @@
 
 Keep queries and helpers out of the schema files.
 
-**Stack:** Drizzle · **Runs:** Opt-in (Drizzle)
+**Severity:** ⚪ Low · **Stack:** Drizzle · **Runs:** Opt-in (Drizzle)
 
 ## Why
 

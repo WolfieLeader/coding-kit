@@ -2,7 +2,7 @@
 
 Let people zoom.
 
-**Stack:** React, Next.js · **Runs:** React
+**Severity:** 🟡 Medium · **Stack:** React, Next.js · **Runs:** React
 
 ## Why
 

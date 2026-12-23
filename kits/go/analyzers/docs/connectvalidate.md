@@ -2,7 +2,7 @@
 
 Check requests on a Connect server.
 
-**Stack:** Connect · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** Connect · **Runs:** Always
 
 ## Why
 

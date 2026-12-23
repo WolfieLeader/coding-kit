@@ -2,7 +2,7 @@
 
 Make the root context in `main()` and pass it on.
 
-**Stack:** Contexts · **Runs:** In `main.go`
+**Severity:** ⚪ Low · **Stack:** Contexts · **Runs:** In `main.go`
 
 ## Why
 

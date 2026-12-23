@@ -2,7 +2,7 @@
 
 Write Hono routes with `createRoute`, so each one is checked and documented.
 
-**Stack:** Hono · **Runs:** Opt-in (Hono OpenAPI)
+**Severity:** ⚪ Low · **Stack:** Hono · **Runs:** Opt-in (Hono OpenAPI)
 
 ## Why
 

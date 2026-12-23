@@ -2,7 +2,7 @@
 
 Handle Kafka errors, and commit after the work is done.
 
-**Stack:** Kafka (franz-go) · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** Kafka (franz-go) · **Runs:** Always
 
 ## Why
 

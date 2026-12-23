@@ -2,7 +2,7 @@
 
 Return something from `queryFn`.
 
-**Stack:** TanStack · **Runs:** React (prod)
+**Severity:** 🟡 Medium · **Stack:** TanStack · **Runs:** React (prod)
 
 ## Why
 

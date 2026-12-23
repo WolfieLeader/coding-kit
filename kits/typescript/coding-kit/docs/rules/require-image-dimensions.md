@@ -2,7 +2,7 @@
 
 Say how big an image is before it loads.
 
-**Stack:** Design system, React · **Runs:** Web App (prod)
+**Severity:** ⚪ Low · **Stack:** Design system, React · **Runs:** Web App (prod)
 
 ## Why
 

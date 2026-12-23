@@ -2,7 +2,7 @@
 
 Make the `QueryClient` once, not on every render.
 
-**Stack:** TanStack · **Runs:** React (prod)
+**Severity:** 🟡 Medium · **Stack:** TanStack · **Runs:** React (prod)
 
 ## Why
 

@@ -2,7 +2,7 @@
 
 Compare a number before `&&` in JSX.
 
-**Stack:** React · **Runs:** React (prod)
+**Severity:** 🟡 Medium · **Stack:** React · **Runs:** React (prod)
 
 ## Why
 

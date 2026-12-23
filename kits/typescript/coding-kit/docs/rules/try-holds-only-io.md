@@ -2,7 +2,7 @@
 
 Keep only the call that can fail inside `Effect.tryPromise`.
 
-**Stack:** Effect · **Runs:** Always (Effect files)
+**Severity:** ⚪ Low · **Stack:** Effect · **Runs:** Always (Effect files)
 
 ## Why
 

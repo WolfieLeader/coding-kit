@@ -2,7 +2,7 @@
 
 Keep personal data out of traces, and IDs out of metric labels.
 
-**Stack:** OpenTelemetry, Prometheus · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** OpenTelemetry, Prometheus · **Runs:** Always
 
 ## Why
 

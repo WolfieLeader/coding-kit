@@ -2,7 +2,7 @@
 
 Ask a `bufio.Scanner` for its error after the loop.
 
-**Stack:** Standard library · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Standard library · **Runs:** Always
 
 ## Why
 

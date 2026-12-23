@@ -2,7 +2,7 @@
 
 Start the name of a Zod schema with `z`.
 
-**Stack:** Zod · **Runs:** Opt-in (Zod)
+**Severity:** ⚪ Low · **Stack:** Zod · **Runs:** Opt-in (Zod)
 
 ## Why
 

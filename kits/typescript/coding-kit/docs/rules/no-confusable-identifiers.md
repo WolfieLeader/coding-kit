@@ -2,7 +2,7 @@
 
 Refuses a name that mixes alphabets to look like another name.
 
-**Stack:** Security · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** Security · **Runs:** Always
 
 ## Why
 

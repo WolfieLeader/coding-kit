@@ -2,7 +2,7 @@
 
 Clean up what `useEffect` starts, list what it depends on, and don't load data in it.
 
-**Stack:** React · **Runs:** React
+**Severity:** 🟡 Medium · **Stack:** React · **Runs:** React
 
 ## Why
 

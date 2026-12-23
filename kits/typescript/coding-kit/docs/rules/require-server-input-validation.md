@@ -2,7 +2,7 @@
 
 Check what a client sends to a server function or a route before you use it.
 
-**Stack:** Security, Hono, TanStack, Next.js, Astro · **Runs:** Backend, TanStack Start, Next.js, Astro (prod)
+**Severity:** 🟠 High · **Stack:** Security, Hono, TanStack, Next.js, Astro · **Runs:** Backend, TanStack Start, Next.js, Astro (prod)
 
 ## Why
 

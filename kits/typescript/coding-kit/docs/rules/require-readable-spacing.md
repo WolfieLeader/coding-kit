@@ -2,7 +2,7 @@
 
 Leave a blank line after the imports and around large declarations.
 
-**Stack:** Core TypeScript · **Runs:** Opt-in (autofix)
+**Severity:** ⚪ Low · **Stack:** Core TypeScript · **Runs:** Opt-in (autofix)
 
 ## Why
 

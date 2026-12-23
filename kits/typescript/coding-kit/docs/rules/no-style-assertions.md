@@ -2,7 +2,7 @@
 
 Test what people see, not which classes it has.
 
-**Stack:** Tests · **Runs:** Opt-in (UI Tests)
+**Severity:** ⚪ Low · **Stack:** Tests · **Runs:** Opt-in (UI Tests)
 
 ## Why
 

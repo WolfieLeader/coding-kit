@@ -2,7 +2,7 @@
 
 Check who opens a WebSocket, how much they send and whether they are still there.
 
-**Stack:** Security, Hono · **Runs:** Backend (prod)
+**Severity:** 🟠 High · **Stack:** Security, Hono · **Runs:** Backend (prod)
 
 ## Why
 

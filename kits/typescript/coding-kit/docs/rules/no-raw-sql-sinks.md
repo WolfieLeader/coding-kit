@@ -2,7 +2,7 @@
 
 Bind values into SQL. Never write them into its text.
 
-**Stack:** Security, Drizzle · **Runs:** Backend (prod)
+**Severity:** 🔴 Critical · **Stack:** Security, Drizzle · **Runs:** Backend (prod)
 
 ## Why
 

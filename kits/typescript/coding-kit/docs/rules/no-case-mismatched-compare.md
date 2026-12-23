@@ -2,7 +2,7 @@
 
 Refuses a comparison that can never be true because of upper and lower case.
 
-**Stack:** Core TypeScript · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Core TypeScript · **Runs:** Always
 
 ## Why
 

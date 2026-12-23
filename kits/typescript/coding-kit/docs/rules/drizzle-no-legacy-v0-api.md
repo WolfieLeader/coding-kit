@@ -2,7 +2,7 @@
 
 Use the Drizzle 1.0 names.
 
-**Stack:** Drizzle · **Runs:** Backend
+**Severity:** ⚪ Low · **Stack:** Drizzle · **Runs:** Backend
 
 ## Why
 

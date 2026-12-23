@@ -9,6 +9,8 @@ import { baselineDecisions, stylelintDecisions } from "../src/stylelint/decision
 export interface RuleEntry {
   readonly rule: string;
   readonly summary: string;
+  /** One of the four in kits/README.md. */
+  readonly severity: string;
   /** The stack the rule is about, then the others it helps. */
   readonly stacks: readonly string[];
   readonly runs: string;
@@ -170,8 +172,8 @@ export function renderIndex(rules: readonly RuleEntry[]): string {
     return [
       `## ${stack}`,
       table(
-        ["Rule", "In one line", "Runs"],
-        own.map((entry) => [link(entry), cell(entry.summary), entry.runs]),
+        ["Rule", "Severity", "In one line", "Runs"],
+        own.map((entry) => [link(entry), entry.severity, cell(entry.summary), entry.runs]),
       ),
       ...(others.length > 0 ? [`**Also for ${stack}:** ${others.map(link).join(", ")}`] : []),
       ...(more.length > 0
@@ -186,6 +188,7 @@ export function renderIndex(rules: readonly RuleEntry[]): string {
     "# Rules",
     `The kit's own ${String(rules.length)} rules, by stack. Each page says why, with a bad and a good example. The tests run every example, so a page can't be wrong about its rule.`,
     [
+      "- **Severity:** how bad one mistake is, [in four steps](https://github.com/WolfieLeader/coding-kit/blob/main/kits/README.md#severity).",
       "- **Always:** in every file.",
       "- **Prod:** not in tests. `paths.tests` names yours, when they aren't `*.test.*`, `*.spec.*` or in a `test`, `tests` or `__tests__` folder.",
       "- **Opt-in:** off until you turn it on. **Auto:** the stack or a helper sets it.",

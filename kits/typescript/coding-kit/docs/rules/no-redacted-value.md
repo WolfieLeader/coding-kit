@@ -2,7 +2,7 @@
 
 Open a `Redacted` secret only in the file that sends it.
 
-**Stack:** Effect · **Runs:** Opt-in (Effect)
+**Severity:** 🟡 Medium · **Stack:** Effect · **Runs:** Opt-in (Effect)
 
 ## Why
 

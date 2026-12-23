@@ -2,7 +2,7 @@
 
 Compare two times with `Equal`.
 
-**Stack:** Standard library · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Standard library · **Runs:** Always
 
 ## Why
 

@@ -2,7 +2,7 @@
 
 Keep the check of a server's certificate on.
 
-**Stack:** Security, Drizzle · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** Security, Drizzle · **Runs:** Always
 
 ## Why
 

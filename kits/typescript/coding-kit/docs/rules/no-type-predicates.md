@@ -2,7 +2,7 @@
 
 Let a schema prove a type, not a hand-written `x is T`.
 
-**Stack:** Core TypeScript · **Runs:** Opt-in (prod)
+**Severity:** ⚪ Low · **Stack:** Core TypeScript · **Runs:** Opt-in (prod)
 
 ## Why
 

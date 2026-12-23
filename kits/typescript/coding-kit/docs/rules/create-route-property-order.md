@@ -2,7 +2,7 @@
 
 Write the options of a TanStack route in the order they run.
 
-**Stack:** TanStack · **Runs:** TanStack Start (prod)
+**Severity:** ⚪ Low · **Stack:** TanStack · **Runs:** TanStack Start (prod)
 
 ## Why
 

@@ -2,7 +2,7 @@
 
 Every route file needs a security test beside it.
 
-**Stack:** Security · **Runs:** Opt-in (Security)
+**Severity:** 🟡 Medium · **Stack:** Security · **Runs:** Opt-in (Security)
 
 ## Why
 

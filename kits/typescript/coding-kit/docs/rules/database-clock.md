@@ -2,7 +2,7 @@
 
 Take the time from the database, not from the server.
 
-**Stack:** Drizzle · **Runs:** Opt-in (Drizzle)
+**Severity:** 🟡 Medium · **Stack:** Drizzle · **Runs:** Opt-in (Drizzle)
 
 ## Why
 

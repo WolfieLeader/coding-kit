@@ -2,7 +2,7 @@
 
 Name a file after what it is about.
 
-**Stack:** Architecture · **Runs:** Prod only
+**Severity:** ⚪ Low · **Stack:** Architecture · **Runs:** Prod only
 
 ## Why
 

@@ -2,7 +2,7 @@
 
 Store a time with its zone, and a key in 64 bits.
 
-**Stack:** Drizzle · **Runs:** Backend
+**Severity:** 🟡 Medium · **Stack:** Drizzle · **Runs:** Backend
 
 ## Why
 

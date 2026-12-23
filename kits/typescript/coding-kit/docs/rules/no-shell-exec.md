@@ -2,7 +2,7 @@
 
 Run a program directly, with its arguments in a list. Don't go through a shell.
 
-**Stack:** Security · **Runs:** Always
+**Severity:** 🔴 Critical · **Stack:** Security · **Runs:** Always
 
 ## Why
 

@@ -2,7 +2,7 @@
 
 Refuses a local list, set or map that is filled and never read.
 
-**Stack:** Core TypeScript · **Runs:** Always
+**Severity:** ⚪ Low · **Stack:** Core TypeScript · **Runs:** Always
 
 ## Why
 

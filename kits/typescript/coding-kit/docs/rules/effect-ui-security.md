@@ -2,7 +2,7 @@
 
 Keep raw HTML, inline scripts, plain secrets and the DevTools out of an Effect UI page.
 
-**Stack:** Effect UI · **Runs:** Effect UI (prod)
+**Severity:** 🟠 High · **Stack:** Effect UI · **Runs:** Effect UI (prod)
 
 ## Why
 

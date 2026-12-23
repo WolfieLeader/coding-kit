@@ -2,7 +2,7 @@
 
 Don't fake your own API in an end-to-end test.
 
-**Stack:** Tests · **Runs:** Tests only (E2E)
+**Severity:** 🟡 Medium · **Stack:** Tests · **Runs:** Tests only (E2E)
 
 ## Why
 

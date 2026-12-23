@@ -2,7 +2,7 @@
 
 Don't keep one request's data where the next request finds it.
 
-**Stack:** Core TypeScript, TanStack, Drizzle · **Runs:** Prod only
+**Severity:** 🟠 High · **Stack:** Core TypeScript, TanStack, Drizzle · **Runs:** Prod only
 
 ## Why
 

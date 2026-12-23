@@ -2,7 +2,7 @@
 
 Use the Effect 4 names.
 
-**Stack:** Effect · **Runs:** Always (Effect files)
+**Severity:** ⚪ Low · **Stack:** Effect · **Runs:** Always (Effect files)
 
 ## Why
 

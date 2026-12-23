@@ -2,7 +2,7 @@
 
 Give every `http.Client` a time limit.
 
-**Stack:** HTTP · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** HTTP · **Runs:** Always
 
 ## Why
 

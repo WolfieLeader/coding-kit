@@ -47,7 +47,7 @@ func TestREADMEListsEveryAnalyzer(t *testing.T) {
 	}
 
 	var got []string
-	for _, m := range regexp.MustCompile("(?m)^\\| \\[`([a-z0-9]+)`\\]\\(docs/[a-z0-9]+\\.md\\) \\| (custom|`golang\\.org/x/tools`) \\|").FindAllStringSubmatch(string(readme), -1) {
+	for _, m := range regexp.MustCompile("(?m)^\\| \\[`([a-z0-9]+)`\\]\\(docs/[a-z0-9]+\\.md\\) \\| \\S+ \\w+ \\| (custom|`golang\\.org/x/tools`) \\|").FindAllStringSubmatch(string(readme), -1) {
 		got = append(got, m[1]+" "+m[2])
 	}
 

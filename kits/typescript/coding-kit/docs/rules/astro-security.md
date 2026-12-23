@@ -2,7 +2,7 @@
 
 Check the user in the route, not by its path in middleware, and keep Astro's CSRF check on.
 
-**Stack:** Astro · **Runs:** Astro (prod)
+**Severity:** 🟠 High · **Stack:** Astro · **Runs:** Astro (prod)
 
 ## Why
 

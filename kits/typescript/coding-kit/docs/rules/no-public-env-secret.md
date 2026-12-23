@@ -2,7 +2,7 @@
 
 Don't give a secret a public prefix.
 
-**Stack:** Security, TanStack, Next.js, Astro · **Runs:** Web App (prod)
+**Severity:** 🔴 Critical · **Stack:** Security, TanStack, Next.js, Astro · **Runs:** Web App (prod)
 
 ## Why
 

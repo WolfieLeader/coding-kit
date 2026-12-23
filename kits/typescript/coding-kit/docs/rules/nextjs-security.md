@@ -2,7 +2,7 @@
 
 Catches Next.js settings and calls that leak data or fail only in production.
 
-**Stack:** Next.js · **Runs:** Next.js (prod)
+**Severity:** 🟠 High · **Stack:** Next.js · **Runs:** Next.js (prod)
 
 ## Why
 

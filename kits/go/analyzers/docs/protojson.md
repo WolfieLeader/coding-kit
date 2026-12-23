@@ -2,7 +2,7 @@
 
 Write protobuf messages as JSON with `protojson`.
 
-**Stack:** Protobuf · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Protobuf · **Runs:** Always
 
 ## Why
 

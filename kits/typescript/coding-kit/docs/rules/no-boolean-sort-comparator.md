@@ -2,7 +2,7 @@
 
 Return a number from a sort function, not `true` or `false`.
 
-**Stack:** Core TypeScript · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Core TypeScript · **Runs:** Always
 
 ## Why
 

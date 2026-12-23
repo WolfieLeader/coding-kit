@@ -2,7 +2,7 @@
 
 Read a request's body and unpacked data only up to a limit.
 
-**Stack:** HTTP · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** HTTP · **Runs:** Always
 
 ## Why
 
