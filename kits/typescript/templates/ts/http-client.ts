@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 const SAFE_READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const RETRYABLE_READ_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
-const SENSITIVE_HEADER_RE = /(?:authorization|cookie|token|secret|api[-_]?key|signature)/i;
+const SENSITIVE_HEADER_RE = /(?:authorization|cookie|token|secret|session|jwt|api[-_]?key|signature|(?:^|-)auth(?:-|$))/i;
 
 export type HttpClientOptions = {
   /** Base timeout per attempt in milliseconds (default: 10_000). */
@@ -61,7 +61,8 @@ export function redactHeaders(headers: RequestInit["headers"] | undefined): Reco
 
 /**
  * Parse a raw `Retry-After` HTTP header (delta-seconds or HTTP-date) into non-negative
- * milliseconds without clamping. Returns `undefined` if absent or invalid.
+ * milliseconds without clamping. Returns `undefined` if absent or invalid. Every HTTP-date starts
+ * with a weekday, and `Date.parse` also takes `-1` or `1.5` for a date.
  */
 export function parseRawRetryAfterMs(
   headerValue: string | null,
@@ -74,7 +75,7 @@ export function parseRawRetryAfterMs(
   if (/^\d+$/.test(trimmed)) {
     return Math.max(0, Number(trimmed) * 1_000);
   }
-  const dateMs = Date.parse(trimmed);
+  const dateMs = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test(trimmed) ? Date.parse(trimmed) : Number.NaN;
   if (!Number.isNaN(dateMs)) {
     return Math.max(0, dateMs - nowMs);
   }
@@ -215,7 +216,7 @@ export function createHttpClient(defaults: HttpClientOptions = {}) {
             // Cancel/drain the discarded response body so the underlying connection returns to the pool.
             await response.body?.cancel().catch(() => undefined);
             const expDelay = Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1));
-            const delayMs = rawRetryAfter ?? random() * expDelay;
+            const delayMs = Math.max(rawRetryAfter ?? 0, random() * expDelay);
             await sleep(delayMs, callerSignal ?? undefined);
             continue;
           }

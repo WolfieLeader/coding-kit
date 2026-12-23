@@ -18,6 +18,9 @@ export type Logger = {
 
 export const REDACTED = "[REDACTED]";
 
+/** Deeper values are cut: a request can nest one until the stack is full, and a log line must never throw. */
+const MAX_DEPTH = 10;
+
 const SENSITIVE_KEY_PARTS: readonly string[] = [
   "password",
   "passwd",
@@ -29,6 +32,7 @@ const SENSITIVE_KEY_PARTS: readonly string[] = [
   "privatekey",
   "credential",
   "sessionid",
+  "jwt",
 ];
 
 function isSensitiveKey(key: string): boolean {
@@ -36,7 +40,15 @@ function isSensitiveKey(key: string): boolean {
   return SENSITIVE_KEY_PARTS.some((part) => normalized.includes(part));
 }
 
-function sanitizeValue(value: unknown, seen: WeakSet<object>): unknown {
+/** One `[key, value]` of a list of pairs, such as `[...headers]`. */
+function sanitizeItem(item: unknown, parents: readonly object[]): unknown {
+  return Array.isArray(item) && item.length === 2 && typeof item[0] === "string" && isSensitiveKey(item[0])
+    ? [item[0], REDACTED]
+    : sanitizeValue(item, parents);
+}
+
+/** `parents` are the objects around the value. One of them again is a circle. */
+function sanitizeValue(value: unknown, parents: readonly object[]): unknown {
   if (value === null || value === undefined) {
     return value;
   }
@@ -47,8 +59,15 @@ function sanitizeValue(value: unknown, seen: WeakSet<object>): unknown {
     return value;
   }
   if (value instanceof Date) {
-    return value.toISOString();
+    return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
   }
+  if (parents.includes(value)) {
+    return "[Circular]";
+  }
+  if (parents.length >= MAX_DEPTH) {
+    return "[Too deep]";
+  }
+  const inside = [...parents, value];
   if (value instanceof Error) {
     const record: Record<string, unknown> = {
       name: value.name,
@@ -60,35 +79,33 @@ function sanitizeValue(value: unknown, seen: WeakSet<object>): unknown {
     if ("code" in value && typeof value.code === "string") {
       record["code"] = value.code;
     }
+    if (value.cause !== undefined) {
+      record["cause"] = sanitizeValue(value.cause, inside);
+    }
     return record;
   }
-  if (seen.has(value)) {
-    return "[Circular]";
-  }
-  seen.add(value);
-
   if (Array.isArray(value)) {
-    return value.map((item) => sanitizeValue(item, seen));
+    return value.map((item) => sanitizeItem(item, inside));
   }
 
-  return sanitizeFields(value, seen);
+  return sanitizeFields(value, inside);
 }
 
-function sanitizeFields(value: object, seen: WeakSet<object>): Record<string, unknown> {
+function sanitizeFields(value: object, parents: readonly object[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {
-    out[k] = isSensitiveKey(k) ? REDACTED : sanitizeValue(v, seen);
+    out[k] = isSensitiveKey(k) ? REDACTED : sanitizeValue(v, parents);
   }
   return out;
 }
 
 /** Replaces every secret inside a value of any shape. */
 export function redactValue(value: unknown): unknown {
-  return sanitizeValue(value, new WeakSet());
+  return sanitizeValue(value, []);
 }
 
 export function redactFields(fields: LogFields): Record<string, unknown> {
-  return sanitizeFields(fields, new WeakSet([fields]));
+  return sanitizeFields(fields, [fields]);
 }
 
 function defaultWrite(line: string, level: LogLevel): void {
@@ -97,7 +114,8 @@ function defaultWrite(line: string, level: LogLevel): void {
 }
 
 /**
- * Creates a structured JSON logger that automatically redacts secret and PII keys.
+ * Creates a structured JSON logger that redacts each field whose key names a secret.
+ * It doesn't know personal data, such as an email: leave that out of the fields.
  */
 export function createLogger(options: LoggerOptions = {}): Logger {
   const write = options.write ?? defaultWrite;

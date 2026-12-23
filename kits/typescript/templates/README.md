@@ -31,15 +31,15 @@ Every template is self-contained and dependency-free at runtime, except the two 
 | --- | --- | --- |
 | [`ts/env.ts`](ts/env.ts) | Fail-fast startup env parser (`requireString`, `optionalString`, `requireInt`, `requireUrl`) | [`ts/tests/env.test.ts`](ts/tests/env.test.ts) |
 | [`ts/errors.ts`](ts/errors.ts) | `Result<T, E>` helpers and `AppError` with HTTP status mapping and safe public payloads | [`ts/tests/errors.test.ts`](ts/tests/errors.test.ts) |
-| [`ts/logger.ts`](ts/logger.ts) | Structured JSON logger with recursive redaction of secrets, tokens, cookies, and API keys | [`ts/tests/logger.test.ts`](ts/tests/logger.test.ts) |
-| [`ts/lifecycle.ts`](ts/lifecycle.ts) | Graceful `SIGINT`/`SIGTERM` coordinator with LIFO hooks and bounded drain timeout | [`ts/tests/lifecycle.test.ts`](ts/tests/lifecycle.test.ts) |
+| [`ts/logger.ts`](ts/logger.ts) | Structured JSON logger with recursive redaction of secrets, tokens, cookies, and API keys by their key; personal data is yours to leave out | [`ts/tests/logger.test.ts`](ts/tests/logger.test.ts) |
+| [`ts/lifecycle.ts`](ts/lifecycle.ts) | Graceful `SIGINT`/`SIGTERM` coordinator with LIFO hooks and bounded drain timeout; your `onComplete` ends the process | [`ts/tests/lifecycle.test.ts`](ts/tests/lifecycle.test.ts) |
 | [`ts/ids.ts`](ts/ids.ts) | Prefixed opaque external ID generator and validator backed by `crypto.getRandomValues` | [`ts/tests/ids.test.ts`](ts/tests/ids.test.ts) |
 | [`ts/client-ip.ts`](ts/client-ip.ts) | Right-to-left trusted-proxy `X-Forwarded-For` parser using `node:net` `isIP` | [`ts/tests/client-ip.test.ts`](ts/tests/client-ip.test.ts) |
-| [`ts/respond.ts`](ts/respond.ts) | JSON HTTP response helper setting `Cache-Control: no-store` on sensitive payloads and errors | [`ts/tests/respond.test.ts`](ts/tests/respond.test.ts) |
+| [`ts/respond.ts`](ts/respond.ts) | JSON HTTP response helper setting `Cache-Control: no-store` on sensitive payloads and errors, with 204 for `undefined` | [`ts/tests/respond.test.ts`](ts/tests/respond.test.ts) |
 | [`ts/effect-logger.ts`](ts/effect-logger.ts) | Plain-object secret-key redaction wrapper for `Effect.log` / `Logger.consoleJson` | [`ts/tests/effect-logger.test.ts`](ts/tests/effect-logger.test.ts) |
 | [`ts/cli.ts`](ts/cli.ts) | Agent-safe CLI parser (`--json`, `--dry-run`/`--apply`, exit codes, bounded lines, JSONL undo journal) | [`ts/tests/cli.test.ts`](ts/tests/cli.test.ts) |
 | [`ts/http-client.ts`](ts/http-client.ts) | Retrying `fetch` client (`x-client-request-id`, reads + `429` only, `redirect: "manual"`, header redaction) | [`ts/tests/http-client.test.ts`](ts/tests/http-client.test.ts) |
-| [`ts/subprocess.ts`](ts/subprocess.ts) | `ProcessScope` enrolled subprocess manager with automatic `SIGINT`/`SIGTERM` cleanup and `shell: false` | [`ts/tests/subprocess.test.ts`](ts/tests/subprocess.test.ts) |
+| [`ts/subprocess.ts`](ts/subprocess.ts) | `ProcessScope` enrolled subprocess manager with automatic `SIGINT`/`SIGTERM` cleanup, grandchildren included, and `shell: false` | [`ts/tests/subprocess.test.ts`](ts/tests/subprocess.test.ts) |
 
 ## Adopt
 

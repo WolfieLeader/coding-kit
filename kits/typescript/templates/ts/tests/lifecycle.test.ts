@@ -75,6 +75,7 @@ describe("lifecycle", () => {
     const lifecycle = createLifecycle({
       target: emitter,
       timeoutMs: 25,
+      onComplete: () => {},
     });
 
     lifecycle.onShutdown("stuck", () => new Promise<void>(() => {}));
@@ -86,7 +87,7 @@ describe("lifecycle", () => {
 
   it("removes signal listeners on dispose", () => {
     const emitter = new EventEmitter();
-    const lifecycle = createLifecycle({ target: emitter });
+    const lifecycle = createLifecycle({ target: emitter, onComplete: () => {} });
     expect(emitter.listenerCount("SIGINT")).toBe(1);
     expect(emitter.listenerCount("SIGTERM")).toBe(1);
 

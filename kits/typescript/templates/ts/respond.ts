@@ -23,12 +23,20 @@ function buildHeaders(extra: ResponseHeadersInit | undefined, noStore: boolean):
   return headers;
 }
 
+/** The statuses that `Response` refuses a body for. */
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+
 /**
  * Builds a JSON HTTP `Response`, setting `Cache-Control: no-store` when `sensitive` is true.
+ * `undefined` has no JSON, so it is answered without a body, with a 204 unless you set a status.
  */
 export function jsonResponse(data: unknown, options: JsonResponseOptions = {}): Response {
-  const status = options.status ?? 200;
+  const status = options.status ?? (data === undefined ? 204 : 200);
   const headers = buildHeaders(options.headers, options.sensitive === true);
+  if (data === undefined || NULL_BODY_STATUSES.has(status)) {
+    headers.delete("content-type");
+    return new Response(null, { status, headers });
+  }
   return Response.json(data, { status, headers });
 }
 

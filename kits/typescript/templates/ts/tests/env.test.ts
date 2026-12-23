@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { EnvError, optionalString, requireInt, requireString, requireUrl } from "../env.ts";
 
@@ -23,6 +24,21 @@ describe("env", () => {
     expect(() => requireInt("PORT", {}, { PORT: "999999999999999999999" })).toThrow(EnvError);
     expect(() => requireInt("PORT", { min: 1024 }, { PORT: "80" })).toThrow(EnvError);
     expect(() => requireInt("PORT", { max: 100 }, { PORT: "101" })).toThrow(EnvError);
+  });
+
+  it("names the variable and never its value, which may hold a password", () => {
+    const source = { DATABASE_URL: "postgres://app:Xy/7example@db.internal:5432/app", PORT: "7example" };
+    const failures = [() => requireUrl("DATABASE_URL", {}, source), () => requireInt("PORT", {}, source)];
+    for (const read of failures) {
+      let said = "";
+      try {
+        read();
+      } catch (error) {
+        said = inspect(error);
+      }
+      expect(said).toMatch(/Invalid environment variable (?:DATABASE_URL|PORT)/);
+      expect(said).not.toContain("7example");
+    }
   });
 
   it("requireUrl parses valid URLs and blocks disallowed protocols", () => {

@@ -88,11 +88,16 @@ export function createErrorHandler(logger: Logger): (err: unknown, requestId?: s
 
 export async function handleReadiness(deps: ServiceHealthDeps, timeoutMs = 2_000): Promise<Response> {
   const signal = AbortSignal.timeout(timeoutMs);
-  try {
+  // Raced, because a check may ignore the signal: `pg` takes none.
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(new DOMException("Readiness timed out", "TimeoutError")), { once: true });
+  });
+  const check = async (): Promise<void> => {
     await deps.checkDatabase(signal);
-    if (deps.checkCache !== undefined) {
-      await deps.checkCache(signal);
-    }
+    await deps.checkCache?.(signal);
+  };
+  try {
+    await Promise.race([check(), timedOut]);
     return jsonResponse({ status: "ready" });
   } catch (err: unknown) {
     deps.logger.warn("readiness_failed", { errorName: err instanceof Error ? err.name : "UnknownError" });

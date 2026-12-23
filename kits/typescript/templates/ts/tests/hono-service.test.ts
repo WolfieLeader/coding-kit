@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applySecurityHeaders, createErrorHandler } from "../../setups/hono-service.ts";
+import { applySecurityHeaders, createErrorHandler, handleReadiness, runEffectHandler } from "../../setups/hono-service.ts";
 import { createLogger } from "../logger.ts";
 
 /** The shape of Hono's `HTTPException`. */
@@ -55,5 +55,32 @@ describe("applySecurityHeaders", () => {
     const bare = applySecurityHeaders(new Response(""));
     expect(bare.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
     expect(bare.headers.get("strict-transport-security")).toBe("max-age=31536000");
+  });
+});
+
+describe("handleReadiness", () => {
+  const logger = createLogger({ write: () => undefined });
+
+  it("answers 503 at the limit when a check never ends and ignores the signal", async () => {
+    const hangs = () => new Promise<void>(() => {});
+    expect((await handleReadiness({ logger, checkDatabase: hangs }, 20)).status).toBe(503);
+    expect((await handleReadiness({ logger, checkDatabase: async () => {}, checkCache: hangs }, 20)).status).toBe(503);
+  });
+
+  it("answers 200 when the checks pass and 503 when one fails", async () => {
+    const passes = async (): Promise<void> => {};
+    expect((await handleReadiness({ logger, checkDatabase: passes, checkCache: passes })).status).toBe(200);
+    const fails = async (): Promise<void> => {
+      throw new Error("connection refused");
+    };
+    expect((await handleReadiness({ logger, checkDatabase: fails })).status).toBe(503);
+  });
+});
+
+describe("runEffectHandler", () => {
+  it("answers 204 when the work returns nothing", async () => {
+    const response = await runEffectHandler(async () => undefined, createLogger({ write: () => undefined }));
+    expect(response.status).toBe(204);
+    expect(response.headers.get("cache-control")).toBe("no-store");
   });
 });

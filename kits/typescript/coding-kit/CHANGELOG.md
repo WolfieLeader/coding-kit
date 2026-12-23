@@ -25,6 +25,20 @@ All notable changes to `coding-kit` are documented in this file.
   - **`safe-redirect` and `no-raw-sql-sinks`:** a value compared with the allowed ones (`url.origin !== SITE`, `order === "asc" || order === "desc"`), not only one looked up in a list.
   - **`no-sensitive-output`:** a secret's name over a value that shows none (`password: "[redacted]"`, `token: hashToken(token)`), and names such as `passwordAgeDays` and `cookieConsent`.
   - **`coding-kit.ssrf` and `coding-kit.path-traversal`:** input that is a number, the key of a fixed table, in an allowed list, or checked by a schema or a whole-text regex with no room for a `/`.
+- **`check-workflows.ts` skips the text of a `run: |` block.** An `image:` or `uses:` in a file that a step writes was read as the workflow's own.
+
+Copy these templates again if you use them:
+- **`go/templates/service/main.go.tmpl` finishes its requests on SIGTERM.** The signal's context was every request's context too, so the drain cancelled what it waited for.
+- **`go/templates/routes/routes.go` keeps its `ServeMux` private.** A route registered on the one inside was served, and missing from the reviewed list.
+- **`setups/queues.ts` never acknowledges a job that isn't done.** When another worker held the lease, or this one lost it, the handler returned, and the broker deleted the job. It now throws, so the broker delivers it again. Let your broker retry for longer than the lease.
+- **`ts/env.ts` keeps the value out of its errors.** A malformed URL was printed whole when startup failed, with its password.
+- **`setups/hono-service.ts` answers `/readyz` at its time limit.** A database check that ignored the abort signal held the answer forever.
+- **`ts/respond.ts` answers `undefined` with a 204.** It threw, so a handler that returned nothing answered 500 after its work was done. A status that takes no body, such as 204, threw too.
+- **`ts/subprocess.ts` stops every grandchild.** One that ignored SIGTERM, or outlived its parent, kept running.
+- **`ts/logger.ts` never throws, and loses less.** An invalid date or a very deep value threw from the log call, an object in two fields was written once and then as `[Circular]`, and an error's `cause` was left out. It also redacts a secret in a list of pairs, such as `[...headers]`, and a key that holds `jwt`.
+- **`ts/http-client.ts` backs off whatever `Retry-After` says.** `0`, `-1` or `1.5` made it retry at once. `redactHeaders` also hides session, JWT and `x-auth` headers.
+- **`ts/lifecycle.ts` requires `onComplete`.** The time limit ended the wait and not the process, and nothing said so. End the process there.
+- **`github-actions/templates/publish-npm.yml` refuses a package with a `.gyp` file.** npm builds one on install, so it runs code with no install script to show for it.
 
 ### Security
 Copy these files again if you use them:

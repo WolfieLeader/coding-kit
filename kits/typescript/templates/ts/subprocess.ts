@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 
 export type ProcessScopeOptions = {
   /** Milliseconds to wait after `SIGTERM` before escalating to `SIGKILL` (default: 3_000). */
@@ -45,9 +46,9 @@ export class ProcessScope {
     }
   }
 
-  /** Number of currently tracked live child processes. */
+  /** Number of children that run, or left a process of their group behind that does. */
   get activeCount(): number {
-    return this.#children.size;
+    return [...this.#children].filter((child) => isAlive(child, this.#detachedChildren.has(child))).length;
   }
 
   /**
@@ -77,7 +78,9 @@ export class ProcessScope {
     const untrack = () => {
       this.#children.delete(child);
     };
-    child.once("exit", untrack);
+    child.once("exit", () => {
+      if (!isAlive(child, useProcessGroup)) untrack();
+    });
     child.once("error", untrack);
 
     return child;
@@ -121,35 +124,28 @@ function signalChildOrGroup(child: ChildProcess, signal: NodeJS.Signals, isProce
   child.kill(signal);
 }
 
-async function terminateChild(child: ChildProcess, graceMs: number, isProcessGroup: boolean): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) {
-    return;
+function isAlive(child: ChildProcess, isProcessGroup: boolean): boolean {
+  if (child.pid === undefined) return false;
+  if (child.exitCode === null && child.signalCode === null) return true;
+  if (!isProcessGroup || process.platform === "win32") return false;
+  try {
+    // Signal 0 only asks whether the group has a process left.
+    process.kill(-child.pid, 0);
+    return true;
+  } catch {
+    return false;
   }
+}
 
-  await new Promise<void>((resolve) => {
-    const finish = () => {
-      clearTimeout(killTimer);
-      resolve();
-    };
-    const killTimer = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) {
-        try {
-          signalChildOrGroup(child, "SIGKILL", isProcessGroup);
-        } catch {
-          // Process already exited between the check and kill().
-        }
-      }
-      finish();
-    }, graceMs);
+async function terminateChild(child: ChildProcess, graceMs: number, isProcessGroup: boolean): Promise<void> {
+  if (!isAlive(child, isProcessGroup)) return;
+  signalChildOrGroup(child, "SIGTERM", isProcessGroup);
 
-    child.once("exit", finish);
-    child.once("error", finish);
-
-    try {
-      signalChildOrGroup(child, "SIGTERM", isProcessGroup);
-    } catch {
-      // The process already exited.
-      finish();
-    }
-  });
+  const deadline = performance.now() + graceMs;
+  while (isAlive(child, isProcessGroup) && performance.now() < deadline) {
+    await sleep(20);
+  }
+  if (isAlive(child, isProcessGroup)) {
+    signalChildOrGroup(child, "SIGKILL", isProcessGroup);
+  }
 }
