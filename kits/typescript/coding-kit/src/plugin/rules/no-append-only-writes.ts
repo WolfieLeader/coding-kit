@@ -20,7 +20,10 @@ function toSnakeCase(name: string): string {
 
 function stripSqlCommentsAndStrings(sqlText: string): string {
   // Single pass prevents `'--'` or `'/*'` inside SQL string literals from eating real statements.
-  return sqlText.replace(/'(?:''|[^'])*'|--[^\n]*|\/\*[\s\S]*?\*\//g, (match) => (match.startsWith("'") ? "''" : " "));
+  // A comment with no end runs to the end: looking for its end from each `/*` again took 0.5 s for 120 KB.
+  return sqlText.replace(/'(?:''|[^'])*'|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (match) =>
+    match.startsWith("'") ? "''" : " ",
+  );
 }
 
 function isChainedWithOnConflictDoUpdate(node: AstNode): boolean {
