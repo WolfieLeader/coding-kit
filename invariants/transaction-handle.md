@@ -2,9 +2,7 @@
 
 A query on the outer handle, inside the callback, runs outside the transaction: a rollback doesn't undo it, and it can wait forever for a second connection from a full pool.
 
-Checked by `drizzle-no-outer-db-in-tx` (TypeScript) and `txscope` (Go).
-
-> **No Blood case:** `sql.tx` replaces the `sql.Db` service inside it, so there is no outer handle to reach.
+Checked by `drizzle-no-outer-db-in-tx` (TypeScript), `txscope` (Go) and nothing yet (Blood).
 
 ## Bad: a write on the outer handle
 
@@ -36,6 +34,17 @@ func add(ctx context.Context, conn *pgx.Conn) error {
 		_, err := conn.Exec(ctx, "INSERT INTO users DEFAULT VALUES") // bad
 		return err
 	})
+}
+```
+
+```blood
+namespace app
+
+pub fn add(name: str) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"INSERT INTO users (name) VALUES ($name)")?
+        let _ = sql"INSERT INTO users (name) VALUES ($name)".exec()? // bad
+    })?
 }
 ```
 
@@ -74,6 +83,8 @@ func (s *Store) add(ctx context.Context) error {
 }
 ```
 
+> **No Blood case:** the handle is the `sql.Db` service, never a field.
+
 ## Bad: the outer handle is passed to a helper
 
 ```ts
@@ -105,6 +116,21 @@ func add(ctx context.Context, conn *pgx.Conn) error {
 		}
 		return addUser(ctx, conn, "b") // bad
 	})
+}
+```
+
+```blood
+namespace app
+
+fn add_user(name: str) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO users (name) VALUES ($name)".exec()?
+}
+
+pub fn add(name: str) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"INSERT INTO users (name) VALUES ($name)")?
+        add_user(name)? // bad
+    })?
 }
 ```
 
@@ -148,6 +174,8 @@ func (s *Store) add(ctx context.Context) error {
 }
 ```
 
+> **No Blood case:** the handle is the `sql.Db` service, never a field.
+
 ## Good: every query on the transaction
 
 ```ts
@@ -174,6 +202,16 @@ func add(ctx context.Context, conn *pgx.Conn) error {
 		_, err := tx.Exec(ctx, "INSERT INTO users DEFAULT VALUES")
 		return err
 	})
+}
+```
+
+```blood
+namespace app
+
+pub fn add(name: str) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"INSERT INTO users (name) VALUES ($name)")?
+    })?
 }
 ```
 
@@ -213,6 +251,17 @@ func add(ctx context.Context, conn *pgx.Conn) error {
 }
 ```
 
+```blood
+namespace app
+
+pub fn add(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"INSERT INTO users (name) VALUES ($name)")?
+    })?
+    sql"DELETE FROM drafts WHERE name = $name".exec()?
+}
+```
+
 ## Look-alike: a helper that gets the handle and the transaction
 
 ```ts
@@ -241,6 +290,20 @@ func add(ctx context.Context, conn *pgx.Conn) error {
 	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 		return bind(conn, tx).add(ctx)
 	})
+}
+```
+
+```blood
+namespace app
+
+fn add_user(name: str) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO users (name) VALUES ($name)".exec()?
+}
+
+pub fn add(name: str) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        provide { sql.InTx(tx.id()) } { add_user(name)? }
+    })?
 }
 ```
 
@@ -279,5 +342,16 @@ func (s *Store) add(ctx context.Context) error {
 		_, err := tx.Exec(ctx, "INSERT INTO users DEFAULT VALUES")
 		return err
 	})
+}
+```
+
+```blood
+namespace app
+
+pub fn add(name: str) needs { sql.Db, std.Log } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        std.Log.info("adding a user", [])
+        let _ = tx.exec(sql"INSERT INTO users (name) VALUES ($name)")?
+    })?
 }
 ```

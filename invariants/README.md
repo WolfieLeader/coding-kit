@@ -25,7 +25,7 @@ One Markdown file for each invariant, such as [sql-text.md](sql-text.md): what h
 Two lines record where the kits are not the same. Both need a reason, and `check.ts` fails when a difference is gone:
 
 - `> **Go differs:** <reason>`: this kit is silent on a Bad case today, or reports the line that ends in `// reported`.
-- `> **No Go case:** <reason>`: the language can't have this mistake. Above the cases, it leaves the language out of the file.
+- `> **No Go case:** <reason>`: the language can't have this mistake, or its kit has no rule to compare yet. Above the cases, it leaves the language out of the file.
 
 ## Add one
 
