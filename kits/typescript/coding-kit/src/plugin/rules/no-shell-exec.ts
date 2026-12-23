@@ -88,7 +88,7 @@ function isOpenScript(script: AstNode | null | undefined, context: RuleContext):
   if (script === null || script === undefined || resolveStaticString(script, context) !== undefined) return false;
   return TEST_FILE.test(context.filename ?? "")
     ? letsAnyTextIn(script, context)
-    : originOf(script, context, true) !== "fixed";
+    : originOf(script, context, "written") !== "fixed";
 }
 
 /** True when `program` is a shell (directly or through `env`) and the script after its `-c` flag is not static. */

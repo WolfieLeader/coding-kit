@@ -728,6 +728,24 @@ tsTester.run("no-shell-exec (what another syntax calls safe)", getRule("no-shell
   })),
 });
 
+tsTester.run("no-raw-sql-sinks (what another syntax calls safe)", getRule("no-raw-sql-sinks"), {
+  valid: [
+    "export const f = (name: string) => sql.raw(`name = ${escapeLiteral(name)}`);",
+    // It writes a quote as `\\x27`.
+    "export const f = (name: string) => sql.raw(`name ~ '${RegExp.escape(name)}'`);",
+    "export const f = (name: string) => sql.raw(`name = '${name.replaceAll(\"'\", \"''\")}'`);",
+  ],
+  invalid: [
+    // Each of these leaves `'` as it is.
+    "export const f = (name: string) => sql.raw(`name ~ '${escapeRegExp(name)}'`);",
+    "export const f = (name: string) => sql.raw(`name ~ '${_.escapeRegExp(name)}'`);",
+    "export const f = (name: string) => sql.raw(`name ~ '${escapeStringRegexp(name)}'`);",
+    "export const f = (name: string) => sql.raw(`name ~ '${regexEscape(name)}'`);",
+    "export const f = (name: string) => sql.raw(`name = '${shellQuote(name)}'`);",
+    "export const f = (name: string) => sql.raw(`name ~ '${name.replace(/[.*+?^${}()|[\\]\\\\]/g, \"\\\\$&\")}'`);",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
 tsTester.run("bounded-decompress (a check of the type says nothing about the size)", getRule("bounded-decompress"), {
   valid: [],
   invalid: [

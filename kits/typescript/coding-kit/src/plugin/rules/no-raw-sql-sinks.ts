@@ -178,7 +178,7 @@ function letsInputIn(text: string): boolean {
 }
 
 function originMark(node: AstNode, context: RuleContext): string {
-  const origin = originOf(node, context);
+  const origin = originOf(node, context, "sql");
   return origin === "fixed" ? " fixed " : origin === "unknown" ? OPEN : ANY_TEXT;
 }
 

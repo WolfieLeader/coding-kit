@@ -156,6 +156,8 @@ const OBJECT_LISTS = new Set(["entries", "fromEntries", "keys", "values"]);
 const OBJECT_COPIES = new Set(["assign", "freeze"]);
 /** Not `escapeHtml` or `sanitizeInput`: what one syntax calls safe, another still reads. */
 const ESCAPES = /(?:escape|quote)(?!_?(?:html|url))/i;
+/** `escapeRegExp` and `shellQuote` leave the quotes of SQL as they are. */
+const ESCAPES_NO_SQL = /reg_?ex|shell/i;
 /** `COLUMNS.includes(sort)` and `ALLOWED.has(next)`, or a function that says so by its name: `isSafePath(next)`. */
 const ALLOWING_METHODS = new Set(["has", "includes"]);
 const ALLOWS = /^(?:is|assert|ensure)_?(?:allowed|known|local|relative|safe|same_?(?:origin|site)|trusted)/i;
@@ -306,8 +308,8 @@ function pathInPattern(name: AstNode, whole: AstNode | null | undefined): Path {
 /** `[^\w-]`, which leaves no quote and no space. */
 const KEEPS_WORDS = /^\[\^-?(?:(?:\\[dw]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)+-?)?\]\+?$/;
 
-/** `.replace(/[^\w]/g, "")`, `.replace(/[.*+?^${}()|[\]\\]/g, …)` and `.replaceAll("'", "''")`. */
-function isEscapingReplace(call: AstNode): boolean {
+/** `.replace(/[^\w]/g, "")`, `.replaceAll("'", "''")` and, but not for SQL, `.replace(/[.*+?^${}()|[\]\\]/g, …)`. */
+function isEscapingReplace(call: AstNode, trust: Trust): boolean {
   const [pattern, replacement] = (call.arguments ?? []).map((argument) => unwrapExpression(argument)?.value);
   const isQuoteDoubled = replacement === "''" || replacement === '""';
   // `.replace("'", "''")` stops at the first quote.
@@ -315,7 +317,8 @@ function isEscapingReplace(call: AstNode): boolean {
   if (!(pattern instanceof RegExp) || !pattern.global) return false;
   if (isQuoteDoubled) return true;
   const { source } = pattern;
-  return replacement === "" ? KEEPS_WORDS.test(source) : /^\(?\[(?!\^)[^(]*\(/.test(source) && /\]\)?$/.test(source);
+  if (replacement === "") return KEEPS_WORDS.test(source);
+  return trust === "any" && /^\(?\[(?!\^)[^(]*\(/.test(source) && /\]\)?$/.test(source);
 }
 
 /** Comparisons whose other side is being read: in `if (a !== b) return`, each of the two asks about the other. */
@@ -585,10 +588,14 @@ interface Frame {
 }
 
 /**
- * Says where a value comes from. A value made of several parts is as bad as its worst one. With `isWritten`, `fixed` is
- * only what the code wrote or a number: a check by its name, and an escape for another syntax, count for nothing.
+ * What makes a value `fixed` besides being written in the code: an escape for `any` syntax, or one that holds for `sql`,
+ * and a check by its name. With `written`, only a number does.
  */
-export function originOf(node: AstNode | null | undefined, context: RuleContext, isWritten = false): Origin {
+type Trust = "any" | "sql" | "written";
+
+/** Says where a value comes from. A value made of several parts is as bad as its worst one. */
+export function originOf(node: AstNode | null | undefined, context: RuleContext, trust: Trust = "any"): Origin {
+  const isWritten = trust === "written";
   let frame: Frame = { known: new Map(), open: new Set() };
   /** The functions that were read, each with the paths of its result. */
   const entered = new Map<AstNode, Set<string>>();
@@ -597,6 +604,9 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
   const renamed = new Set<ScopeVariable>();
   /** Functions that parse, and are being read. */
   const asked = new Set<AstNode>();
+
+  const isEscape = (name: string) =>
+    !isWritten && ESCAPES.test(name) && !(trust === "sql" && ESCAPES_NO_SQL.test(name));
 
   const within = (next: Frame, read: () => Origin): Origin => {
     const before = frame;
@@ -685,7 +695,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     if (named === undefined || fn === undefined) return "unknown";
     if (FUNCTION_TYPES.has(fn.type) && fn === named) return ofReturns(fn, path);
     const name = getIdentifierName(fn) ?? "";
-    if (PLAIN_FUNCTIONS.has(name) || (!isWritten && ESCAPES.test(name))) return "fixed";
+    if (PLAIN_FUNCTIONS.has(name) || isEscape(name)) return "fixed";
     const { node: defined, name: definedAs } = findVariable(fn, context)?.defs?.[0] ?? {};
     const isNamed = definedAs !== undefined && definedAs === defined?.id;
     const body = FUNCTION_TYPES.has(fn.type) ? fn : isNamed ? functionIn(defined) : undefined;
@@ -941,7 +951,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
       return getIdentifierName(first) === "String" ? of(callee.object, path) : ofResult(first, path.slice(1));
     }
     if (REPLACES.has(method)) {
-      return !isWritten && isEscapingReplace(call) ? "fixed" : worst([of(callee.object), of(second)]);
+      return !isWritten && isEscapingReplace(call, trust) ? "fixed" : worst([of(callee.object), of(second)]);
     }
     const inValue = method === "get" ? ["", "1", ...path] : ITEM_METHODS.has(method) ? ["", ...path] : [];
     const at = LIST_METHODS.has(method) ? [...withoutPositions(path.slice(0, 1)), ...path.slice(1)] : inValue;
@@ -958,7 +968,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     if (method === "valid") return ofSent([validatorSchema(call)], path);
     if (owner === "HttpServerRequest" && method.startsWith("schema")) return ofSent([first], path);
     if (PLAIN_METHODS.has(method) || PLAIN_OBJECTS.has(owner)) return "fixed";
-    if (!isWritten && ESCAPES.test(method)) return "fixed";
+    if (isEscape(method)) return "fixed";
     if (owner === "Object" && OBJECT_LISTS.has(method)) return ofEach(valuesIn(call));
     if (PASSING_OBJECTS.has(owner) || (owner === "Object" && OBJECT_COPIES.has(method))) {
       return ofEach(valuesIn(call), path);
