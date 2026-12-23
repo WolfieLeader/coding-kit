@@ -31,6 +31,18 @@ function git(cwd: string, args: readonly string[]): void {
 }
 
 describe("detectChangedFiles", () => {
+  it("names a file whose name is not English", () => {
+    const repo = mkdtempSync(join(tmpdir(), "coding-kit-names-"));
+    try {
+      git(repo, ["init", "-b", "main"]);
+      git(repo, ["commit", "--allow-empty", "-m", "init"]);
+      writeFileSync(join(repo, "é.ts"), "export {};\n");
+      expect(detectChangedFiles("main", repo).files).toStrictEqual(["é.ts"]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it("reports deletions, both sides of renames, and falls back to full on unknown base", () => {
     const repo = mkdtempSync(join(tmpdir(), "coding-kit-verify-"));
     try {

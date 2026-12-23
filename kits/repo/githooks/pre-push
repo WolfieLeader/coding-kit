@@ -33,15 +33,21 @@ while read -r local_ref local_sha remote_ref _remote_sha; do
 				exit 1
 			fi
 		done
-		if git log -p "$local_sha" --not --remotes -- . ':!.githooks/pre-push' ':!kits/repo/githooks/pre-push' | grep -E '^\+' | grep -E "$HYGIENE_RE" >/dev/null 2>&1; then
+		# A commit that only another remote has is new to this one. --text and -a also read a file that
+		# .gitattributes or a NUL byte makes binary.
+		if git log -p --text "$local_sha" --not --remotes="$1" -- . ':!.githooks/pre-push' ':!kits/repo/githooks/pre-push' | grep -aE '^\+' | grep -aE "$HYGIENE_RE" >/dev/null 2>&1; then
 			echo "pre-push: outgoing diff contains a local workstation path or tailnet host" >&2
 			exit 1
 		fi
 		if [ -f "$terms" ]; then
-			if git log -p "$local_sha" --not --remotes | grep -Eif "$terms" >/dev/null 2>&1; then
-				echo "pre-push: outgoing commits matched a private term in .git/info/private-terms" >&2
-				exit 1
-			fi
+			status=0
+			git log -p --text "$local_sha" --not --remotes="$1" | grep -aEif "$terms" >/dev/null 2>&1 || status=$?
+			case "$status" in
+			0) echo "pre-push: outgoing commits matched a private term in .git/info/private-terms" >&2 ;;
+			1) continue ;;
+			*) echo "pre-push: grep can't read .git/info/private-terms; fix its pattern" >&2 ;;
+			esac
+			exit 1
 		fi
 	fi
 done

@@ -1,3 +1,7 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { auditBaseline, auditDiff } from "./check-diff-integrity.ts";
 
@@ -19,6 +23,34 @@ describe("auditDiff", () => {
     expect(auditDiff(change("tsconfig.json", '-  "strict": true')).looks[0]).toBe("tsconfig.json no longer sets strict");
     expect(auditDiff(change("tsconfig.json", '-  "strict": true', '+  "strict": true,')).looks).toHaveLength(1);
     expect(auditDiff(change("src/data.json", '+  "strict": false')).stops).toStrictEqual([]);
+  });
+
+  it("reads an option whose value is on the next line", () => {
+    const split = change("tsconfig.json", '+    "strict":', "+      false,", "+    // loose for now");
+    expect(auditDiff(split).stops).toStrictEqual(['tsconfig.json turns off "strict": say why in a comment on that line']);
+  });
+
+  it("reads a file that .gitattributes keeps out of a diff", () => {
+    const dir = mkdtempSync(join(tmpdir(), "integrity-"));
+    const run = (command: string, ...args: readonly string[]): ReturnType<typeof spawnSync> =>
+      spawnSync(command, args, { cwd: dir, encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: undefined } });
+    try {
+      run("git", "init", "-q", "-b", "main");
+      run("git", "config", "user.name", "Test");
+      run("git", "config", "user.email", "test@example.com");
+      writeFileSync(join(dir, "tsconfig.json"), '{ "strict": true }\n');
+      run("git", "add", ".");
+      run("git", "commit", "-q", "-n", "-m", "a");
+      writeFileSync(join(dir, ".gitattributes"), "tsconfig.json -diff\n");
+      writeFileSync(join(dir, "tsconfig.json"), '{ "strict": false }\n');
+      run("git", "add", ".");
+      const { status, stdout, stderr } = run("node", join(import.meta.dirname, "check-diff-integrity.ts"), "main");
+      expect(stderr).toContain('tsconfig.json turns off "strict"');
+      expect(stdout).toContain("files that decide what passes: .gitattributes");
+      expect(status).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("lists deleted tests, and none that only moved", () => {

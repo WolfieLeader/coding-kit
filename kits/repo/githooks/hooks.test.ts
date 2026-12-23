@@ -88,6 +88,35 @@ describe("pre-push", () => {
     expect(res.stderr).toContain("matched a private term");
   });
 
+  it("scans commits that another remote already has", () => {
+    const { dir } = repo("fix: a");
+    writeFileSync(join(dir, ".git", "info", "private-terms"), "acme-internal\n");
+    git(dir, "commit", "-q", "-n", "--allow-empty", "-m", "fix: name acme-internal");
+    const sha = git(dir, "rev-parse", "HEAD");
+    for (const remote of ["origin", "private"]) git(dir, "remote", "add", remote, `git@example.com:${remote}.git`);
+
+    git(dir, "update-ref", "refs/remotes/private/feature", sha);
+    expect(prePush(dir, sha).stderr).toContain("matched a private term");
+    git(dir, "update-ref", "refs/remotes/origin/feature", sha);
+    expect(prePush(dir, sha).stderr).not.toContain("matched a private term");
+  });
+
+  it("refuses to push past a list of private terms it can't read", () => {
+    const { dir, sha } = repo("fix: a");
+    writeFileSync(join(dir, ".git", "info", "private-terms"), "acme(\n");
+    expect(prePush(dir, sha).stderr).toContain("can't read");
+  });
+
+  it("scans a file that .gitattributes calls binary", () => {
+    const { dir } = repo("fix: a");
+    writeFileSync(join(dir, ".git", "info", "private-terms"), "acme-internal\n");
+    writeFileSync(join(dir, ".gitattributes"), "*.txt binary\n");
+    writeFileSync(join(dir, "notes.txt"), "acme-internal \0\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "docs: add notes");
+    expect(prePush(dir, git(dir, "rev-parse", "HEAD")).stderr).toContain("matched a private term");
+  });
+
   it("refuses the pusher's own home folder, and passes a container's", () => {
     const { dir } = repo("fix: a");
     const home = "/home/alice";

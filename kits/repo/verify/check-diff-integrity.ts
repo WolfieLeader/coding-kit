@@ -31,6 +31,7 @@ const DECIDES_RE = new RegExp(
     String.raw`^scripts/(?:verify|check-[^/]+)\.[cm]?[tj]s$`,
     String.raw`(?:^|/)\.claude/settings\.json$`,
     String.raw`(?:^|/)CODEOWNERS$`,
+    String.raw`(?:^|/)\.gitattributes$`,
     String.raw`(?:^|/)(?:oxlint|eslint|vitest|playwright|stylelint|knip)(?:\.config)?\.[cm]?[tj]sx?$`,
     String.raw`(?:^|/)(?:\.oxlintrc|biome|knip|\.htmlvalidate)\.jsonc?$`,
     String.raw`(?:^|/)tsconfig(?:\.[^/]+)?\.json$`,
@@ -56,7 +57,9 @@ const STRICT_OPTION = [
   "erasableSyntaxOnly",
   "verbatimModuleSyntax",
 ].join("|");
-const OPTION_RE = new RegExp(String.raw`"(${STRICT_OPTION})"\s*:\s*(true|false)\b(?:[^/]*//\s*(\S.*))?`);
+/** The value may be on the line after its option. */
+const OPTION_RE = new RegExp(String.raw`"(${STRICT_OPTION})"\s*:\s*(true|false)\b(?:[^/\n]*//\s*(\S.*))?`, "g");
+const options = (lines: readonly string[]): readonly RegExpExecArray[] => [...lines.join("\n").matchAll(OPTION_RE)];
 
 const SKIP_RE =
   /\b(?:it|test|describe|suite)(?:\.\w+)*\.(?:skip|only|todo|fails|fixme|skipIf|runIf)\b|\b(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|\bt\.Skip(?:f|Now)?\s*\(|^\/\/go:build\s+ignore\b/;
@@ -102,22 +105,21 @@ function list(items: readonly string[]): string {
   return items.slice(0, 5).join("; ") + (more > 0 ? ` and ${String(more)} more` : "");
 }
 
-/** Reads a diff made with `git diff --unified=0 --find-renames`. */
+/** Reads a diff made with `git diff --text --unified=0 --find-renames`. */
 export function auditDiff(diff: string): DiffAudit {
   const stops: string[] = [];
   const looks: string[] = [];
   const files = parseDiff(diff);
 
   for (const { file, added, removed } of files.filter((one) => /(?:^|\/)tsconfig[^/]*\.json$/.test(one.file))) {
-    for (const line of added) {
-      const [, option, value, reason] = OPTION_RE.exec(line) ?? [];
-      if (option === undefined || value !== "false") continue;
+    for (const [, option = "", value, reason] of options(added)) {
+      if (value !== "false") continue;
       if (reason === undefined) stops.push(`${file} turns off "${option}": say why in a comment on that line`);
       else looks.push(`${file} turns off "${option}": ${reason}`);
     }
-    const kept = added.map((line) => OPTION_RE.exec(line)?.[1]);
-    const gone = removed.map((line) => OPTION_RE.exec(line)).filter((found) => found?.[2] === "true");
-    const names = gone.map((found) => found?.[1] ?? "").filter((name) => !kept.includes(name));
+    const kept = options(added).map(([, option]) => option);
+    const gone = options(removed).filter(([, , value]) => value === "true");
+    const names = gone.map(([, option = ""]) => option).filter((name) => !kept.includes(name));
     if (names.length > 0) looks.push(`${file} no longer sets ${list(names)}`);
   }
 
@@ -186,7 +188,7 @@ function main(): void {
   const diff =
     base === undefined
       ? undefined
-      : git(["-c", "diff.noprefix=false", "diff", "--no-ext-diff", "--unified=0", "--find-renames", base]);
+      : git(["-c", "diff.noprefix=false", "diff", "--no-ext-diff", "--text", "--unified=0", "--find-renames", base]);
   if (base === undefined || diff === undefined) {
     console.error(`diff integrity: no commit in common with ${ref}: fetch it, or pass another base`);
     process.exit(2);

@@ -45,6 +45,20 @@ describe("check-unicode", () => {
     expect(scanTextForInvisibleChars("src/ok.ts", sample)).toStrictEqual([]);
   });
 
+  it("flags joiners that carry data", () => {
+    const sample = `const a = "ok\u200C\u200D\u200C\u200C";\nconst b = "ad\u200Cmin";\nconst c = "API\u200Cها";\n`;
+    expect(scanTextForInvisibleChars("src/a.ts", sample).map(({ line }) => line)).toStrictEqual([1, 2]);
+  });
+
+  // Git shows a file with a NUL byte as binary, so a reviewer sees no diff at all.
+  it("reads source with a NUL byte in it", () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, "a.ts"), "// \0\nexport const role = 1;\n");
+    expect(scanFilesForInvisibleChars(dir, ["a.ts"])).toStrictEqual([
+      { file: "a.ts", line: 1, column: 4, codePoint: "U+0000" },
+    ]);
+  });
+
   it("flags BOM after offset 0", () => {
     const findings = scanTextForInvisibleChars("src/bom.ts", "const a = 1;\n\uFEFFconst b = 2;\n");
     expect(findings).toStrictEqual([{ file: "src/bom.ts", line: 2, column: 1, codePoint: "U+FEFF" }]);

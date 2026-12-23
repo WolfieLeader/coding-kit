@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { availableParallelism, homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -84,7 +84,7 @@ export function buildStepEnv(
     delete env["GIT_COMMON_DIR"];
   }
   // Enable Node 26 bytecode compile cache across child invocations for faster repeated runs.
-  env["NODE_COMPILE_CACHE"] ??= path.join(tmpdir(), "node-compile-cache");
+  env["NODE_COMPILE_CACHE"] ??= path.join(homedir(), ".cache/node-compile-cache");
   // Align Turborepo `--affected` base ref with verify's baseRef when running diff-aware.
   if (options !== undefined && !options.full && env["TURBO_SCM_BASE"] === undefined) {
     env["TURBO_SCM_BASE"] = options.baseRef;
@@ -98,7 +98,7 @@ function gitLines(
   gitArgs: readonly string[],
   cwd: string = process.cwd(),
 ): { readonly ok: boolean; readonly lines: string[] } {
-  const res = spawnSync("git", gitArgs, { encoding: "utf8", cwd, env: STEP_ENV });
+  const res = spawnSync("git", ["-c", "core.quotePath=false", ...gitArgs], { encoding: "utf8", cwd, env: STEP_ENV });
   if (res.status !== 0) {
     return { ok: false, lines: [] };
   }
