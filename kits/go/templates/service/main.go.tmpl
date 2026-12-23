@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -55,10 +54,10 @@ func run(parent context.Context, logger *slog.Logger) error {
 		_, _ = w.Write([]byte(`{"status":"ready"}`))
 	})
 
+	// Not ctx as BaseContext: SIGTERM would cancel every request that the drain below waits for.
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           mux,
-		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -67,7 +66,7 @@ func run(parent context.Context, logger *slog.Logger) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("http_listening", slog.String("addr", addr))
+		logger.InfoContext(ctx, "http_listening", slog.String("addr", addr))
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -78,7 +77,7 @@ func run(parent context.Context, logger *slog.Logger) error {
 	case err := <-errCh:
 		return err
 	case <-ctx.Done():
-		logger.Info("http_draining")
+		logger.InfoContext(ctx, "http_draining")
 		drainCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
 		return srv.Shutdown(drainCtx)
