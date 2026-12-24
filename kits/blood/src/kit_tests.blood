@@ -157,6 +157,35 @@ test "a file that was deleted and not staged is no error" {
     }
 }
 
+/// With `false` in place of the last `true`, nobody could post. The failure is what has to change.
+test "a lost failure is told to refuse, and never the yes of everyone else" {
+    let head = "fn can_post(id: i64) -> bool needs { sql.Db } {\n    let banned = sql\"SELECT is_banned FROM users WHERE id = $$id\".scalar<bool>()"
+    let tail = "\n    if banned { return false }\n    true\n}"
+    provide { std.sys.SystemFs } {
+        for lost in ["?? false", "catch { e => false }", "?? (1 == 2)"] {
+            let found = check_files([
+                File { path: "package.blood", text: "Package { name: \"app\" toolchain: \"0.0.19\" }" },
+                File { path: "main.blood", text: "$head $lost$tail" },
+            ])?
+            assert places(found) == ["main.blood:2: fail-open"]
+            assert found[0].message.contains("return false") && !found[0].message.contains("say false there")
+        }
+        assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", "$head ?? return false$tail")?.is_empty()
+    }
+}
+
+/// Someone who calls a service of their own has to read here what to do, and not only what is wrong.
+test "a client over http:// is told how to make an exception for its own network" {
+    provide { std.sys.SystemFs } {
+        let found = check_files([
+            File { path: "package.blood", text: "Package { name: \"app\" toolchain: \"0.0.19\" }" },
+            File { path: "main.blood", text: "fn billing() -> http.ClientFetchConfig { http.ClientFetchConfig { allow_http: true, allow_private_ips: true } }" },
+        ])?
+        assert places(found) == ["main.blood:1: plain-http"]
+        assert found[0].message.contains("your own network") && found[0].message.contains("--allow plain-http:")
+    }
+}
+
 test "the program exits 1 for a finding, 0 without one and 2 when it can't run" {
     provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.Stdio.Null } {
         let t = std.r#test.TempDir.new()?
@@ -286,6 +315,17 @@ test "a large handler is attacked in few steps, and its mistake is found" {
             assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", large_handler(own))? == ["app/main.blood:19: file-path"]
         }
     }
+}
+
+/// Each query can fail or work, and each answer is a yes or a no, so the ways through double with every line.
+test "a question with many calls is compared in few steps" {
+    let lines: Vec<str> = ["fn can_post(id: i64) -> bool needs { sql.Db } {"]
+    for n in 0..40 { lines.push("    if sql\"SELECT is_$n FROM users WHERE id = $$id\".scalar<bool>() ?? false { return false }") }
+    lines.push("    true\n}")
+    let program = read_program([read_unit(File { path: "main.blood", text: std.text.join(lines, "\n") })], Set.new())
+    let place = Place { home: program.units[0].parts[0].home.clone(), offset: 0 }
+    let all = search(program, program.units[0].code, place, Quest { aim: .Broken, question: "can_post" }, [])
+    assert all.steps < 1_000_000 && all.found.any({ a => a.use == .Yes })
 }
 
 /// Someone can send a file that only wants to keep the kit busy, and an editor saves one that is half written.

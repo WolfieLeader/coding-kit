@@ -1,0 +1,91 @@
+package clean
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"net/http"
+	"os/exec"
+	"syscall"
+	"time"
+
+	"connectrpc.com/connect/v2"
+)
+
+// The enums in this file belong to another package, which adds members when it likes. The default
+// branch is the answer for the rest of them.
+
+// Status maps the codes that a client acts on.
+func Status(code connect.Code) int {
+	switch code {
+	case connect.CodeNotFound:
+		return http.StatusNotFound
+	case connect.CodeUnavailable:
+		return http.StatusServiceUnavailable
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+// Color picks the color of a log line. A level can also lie between two names.
+func Color(level slog.Level) string {
+	switch level {
+	case slog.LevelError:
+		return "red"
+	case slog.LevelWarn:
+		return "yellow"
+	default:
+		return ""
+	}
+}
+
+// Reason explains the errors that an operator can fix.
+func Reason(errno syscall.Errno) string {
+	switch errno {
+	case syscall.ENOSPC:
+		return "the disk is full"
+	case syscall.EACCES:
+		return "no access to the file"
+	default:
+		return errno.Error()
+	}
+}
+
+// Stops reports whether a signal asks the program to end.
+func Stops(sig syscall.Signal) bool {
+	switch sig {
+	case syscall.SIGINT, syscall.SIGTERM:
+		return true
+	default:
+		return false
+	}
+}
+
+// tokenURL is an address, whatever its name and its path say.
+const tokenURL = "https://auth.example.com/oauth/token"
+
+// TokenURL returns where a client gets a token.
+func TokenURL() string { return tokenURL }
+
+// Resolve asks git for a commit. No shell reads ref, and git takes it for no option.
+func Resolve(ctx context.Context, ref string) (string, error) {
+	out, err := exec.CommandContext(ctx, "git", "rev-parse", "--verify", "--end-of-options", ref).Output()
+	if err != nil {
+		return "", fmt.Errorf("resolve %s: %w", ref, err)
+	}
+
+	return string(out), nil
+}
+
+// Backoff waits longer after each attempt. The spread keeps clients apart, and nobody gains from guessing it.
+func Backoff(attempt int) time.Duration {
+	return time.Second<<attempt + rand.N(time.Second)
+}
+
+// Deal shuffles in an order that a test can repeat.
+func Deal(cards []string, seed uint64) {
+	source := rand.New(rand.NewPCG(seed, seed))
+	source.Shuffle(len(cards), func(i, j int) { cards[i], cards[j] = cards[j], cards[i] })
+	rand.Shuffle(len(cards), func(i, j int) { cards[i], cards[j] = cards[j], cards[i] })
+}

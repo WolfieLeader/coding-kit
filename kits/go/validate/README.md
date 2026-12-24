@@ -58,6 +58,28 @@ cfg, err := yaml.Parse[Config](v, data) // github.com/WolfieLeader/coding-kit/ki
 
 The field rules follow `encoding/json/v2`: a `case:ignore` field is found in any case, an `embed` struct's fields sit in the parent object, a field that shares its name with a shallower or tagged one is not required (v2 never fills it, and drops both of a tie), a `case:ignore` field does not take a key another field names exactly, a field behind a pointer to an unexported embedded struct may be missing (v2 cannot allocate it, and fails a body that sets it), an unexported embedded struct with a JSON name is a member, and an `embed` map or `jsontext.Value` stays empty, because unknown keys are refused. Give free-form data a named field, such as `Meta jsontext.Value` with the tag `json:"meta"`.
 
+## Durations
+
+A `time.Duration` field answers `invalid_type` for every value, `"5s"` and `5000000000` alike: `encoding/json/v2` has no default form for it, and Go 1.27 refuses a `format` option in its tag. Give the field a named type that reads text:
+
+```go
+// Duration is a time.Duration that a document writes as text, such as "1m30s".
+type Duration time.Duration
+
+func (d *Duration) UnmarshalText(text []byte) error {
+	parsed, err := time.ParseDuration(string(text))
+	*d = Duration(parsed)
+
+	return err
+}
+
+type Job struct {
+	Timeout Duration `json:"timeout" validate:"min=1000000000"` // one second, in nanoseconds
+}
+```
+
+`"1m30s"` fills it, and a number or other text is `invalid_type`. `ExampleParse_duration` in [`example_test.go`](example_test.go) runs this type.
+
 ## Codes
 
 | Code | Status | Meaning |

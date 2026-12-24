@@ -180,10 +180,10 @@ checks:
         [externalErrorReassign]
   gosec:
     - state: on
-      why: "Secrets in the code, unsafe calls, servers without timeouts, URL path traversal, and contexts that are dropped."
+      why: "Unsafe calls, servers without timeouts, URL path traversal, and contexts that are dropped."
       checks:
-        [G101, G102, G103, G106, G107, G108, G109, G110, G111, G112, G113, G114, G117, G118,
-         G119, G120, G121, G122, G123, G124, G125]
+        [G102, G103, G106, G107, G108, G109, G110, G111, G112, G113, G114, G117, G118, G119,
+         G120, G121, G122, G123, G124, G125]
     - state: on
       why: "Injection: SQL built from strings, templates fed unescaped data, commands built from input."
       checks:
@@ -208,6 +208,10 @@ checks:
       why: "Taint analysis: data from a request that reaches a query, a command, a path, a log or a response."
       checks:
         [G701, G702, G703, G704, G705, G706, G707, G708, G709, G710]
+    - state: off
+      why: "betterleaks owns secrets in the code. G101 goes by the name of a variable too, and reports an address such as tokenURL = \"https://auth.example.com/oauth/token\"."
+      checks:
+        [G101]
     - state: off
       why: "errcheck owns unchecked errors, with the kit's one list of calls whose error may be dropped."
       checks:

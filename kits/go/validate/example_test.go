@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"time"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/validate"
 	"github.com/go-playground/validator/v10"
@@ -46,6 +47,35 @@ func Example() {
 	// 400 {"title":"Bad Request","status":400,"issues":[{"path":"/admin","code":"required"}]}
 	// 400 {"title":"Bad Request","status":400,"issues":[{"path":"/email","code":"email"},{"path":"/name","code":"min","param":"1"}]}
 	// 400 {"title":"Bad Request","status":400,"issues":[{"path":"","code":"unknown_key"}]}
+}
+
+// Duration is a time.Duration that a document writes as text, such as "1m30s".
+type Duration time.Duration
+
+func (d *Duration) UnmarshalText(text []byte) error {
+	parsed, err := time.ParseDuration(string(text))
+	*d = Duration(parsed)
+
+	return err
+}
+
+func ExampleParse_duration() {
+	type Job struct {
+		Timeout Duration `json:"timeout" validate:"min=1000000000"` // one second, in nanoseconds
+	}
+	v := validator.New(validator.WithRequiredStructEnabled())
+	for _, doc := range []string{`{"timeout":"1m30s"}`, `{"timeout":"5ms"}`, `{"timeout":"soon"}`, `{"timeout":90}`} {
+		job, err := validate.Parse[Job](v, []byte(doc))
+		fmt.Println(time.Duration(job.Timeout), err)
+	}
+	_, err := validate.Parse[[]time.Duration](v, []byte(`["1m30s",90]`))
+	fmt.Println("time.Duration itself:", err)
+	// Output:
+	// 1m30s <nil>
+	// 0s validate: /timeout min=1000000000
+	// 0s validate: /timeout invalid_type
+	// 0s validate: /timeout invalid_type
+	// time.Duration itself: validate: /0 invalid_type
 }
 
 func ExampleParseXML() {

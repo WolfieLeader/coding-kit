@@ -29,7 +29,7 @@ Targets Go 1.27 (`go1.27.5`) and `golangci-lint` v2.16.0, and nothing older.
 - **Calls:** no `panic` outside `_test.go` files, no `os.Exit` outside `main`, no root context outside `main` and tests, no process-wide logger or HTTP client, no `time.Sleep` in tests.
 - **Security:** `gosec` (SAST) in `golangci-lint`, `betterleaks` for secrets in `make verify`, and `govulncheck` (SCA) in `make full`.
 - **Suppressions:** `nolintlint` requires every `//nolint` comment to name specific linters and explain why.
-- **Errors nobody can act on:** `errcheck` is told which calls those are (`Close` on an `io.ReadCloser`, `Rollback` after `Commit`, writes to `http.ResponseWriter`), each with its reason in `settings.yaml`. Any other dropped error is written `_ = f()` with `//nolint:errcheck` and the reason.
+- **Errors nobody can act on:** `errcheck` is told which calls those are (`Close` on an `io.ReadCloser`, `Rollback` after `Commit`, writes to `http.ResponseWriter`), each with its reason in `settings.yaml`. Any other dropped error is written `_ = f()`, with a comment that says why it can go.
 - **Go 1.27** in `go.mod`, with `exclude`, `godebug`, and `ignore` directives forbidden via `gomoddirectives`.
 
 The roles differ in a few rules: a `cli` may print and use the local time zone; a `library`'s doc comments are checked with `godoclint`.
@@ -134,7 +134,7 @@ Inside those linters every check is decided by name in `checks.yaml`, and a prof
 - A call ban sees names, not arguments: `time.LoadLocation("Local")` passes the ban on the local zone. So does a method reached through an embedded type, such as `Local` on a struct that embeds `time.Time`.
 - `musttag` reports a struct without tags even when the type marshals itself (`MarshalJSON`, `MarshalJSONTo`, `MarshalText`, `MarshalYAML`). For configured functions (`encoding/json/v2`, `go.yaml.in/yaml/v4`), `golangci-lint` has no setting to say which interfaces excuse a type; add the tags.
 - `gocheckcompilerdirectives` v1.4.0 reports an unknown `//go:` directive only when something follows it: `//go:noinlin` alone passes.
-- `errcheck` reports `defer f.Close()` on a file that was only read: it cannot tell that file from one that was written, where the error means lost data. Write `_ = f.Close()` with `//nolint:errcheck` and the reason.
+- `errcheck` reports `defer f.Close()` on a file that was only read: it cannot tell that file from one that was written, where the error means lost data. Write `defer func() { _ = f.Close() }()`, which passes. A `//nolint:errcheck` beside it has nothing left to silence, and `nolintlint` reports it.
 - `musttag` does not know `sigs.k8s.io/yaml`, the choice for types with JSON tags.
 - `rowserrcheck` reports rows from `pgx` only in a package that imports `github.com/jackc/pgx/v5` itself. A package that reaches `pgx` through `pgxpool` alone is not checked.
 - `a != b` on two `time.Time` values is not reported by `golangci-lint` alone (`staticcheck QF1009` knows `==` only, and `revive`'s `time-equal` is off for flaky type loading). The [Go analyzers](analyzers/README.md)' `timeequal` reports it.

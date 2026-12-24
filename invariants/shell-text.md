@@ -95,11 +95,9 @@ import (
 )
 
 func list(ctx context.Context, dir string) ([]byte, error) {
-	return exec.CommandContext(ctx, "ls", "--", dir).Output() // reported
+	return exec.CommandContext(ctx, "ls", "--", dir).Output()
 }
 ```
-
-> **Go differs:** `G204` reports every argument that isn't a constant, with a shell or without. Say why it is safe in a `//nolint:gosec` comment.
 
 ```blood
 namespace app

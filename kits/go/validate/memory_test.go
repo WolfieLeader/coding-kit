@@ -111,7 +111,7 @@ func (o *Own) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // TestMemory holds a document's cost to its size: a body under MaxBody that nests deep, or repeats
 // one long value through aliases, must not fill the server's memory. It runs alone, because it
 // counts what the whole process allocates.
-func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's allocations.
+func TestMemory(t *testing.T) {
 	v := validator.New(validator.WithRequiredStructEnabled())
 	v.RegisterAlias("card", "required_if=Kind c")
 	nest := func(open, end string, size int) string {
@@ -161,7 +161,7 @@ func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's
 			strings.Repeat("*a, ", 8) + strings.Repeat(`"",`, 460) + "]\n"},
 		{"TOON rows under one long key", inTOON, "rows[1000]{" + strings.Repeat("k", 200_000) + "}:" + strings.Repeat("\n  x", 1_000)},
 	} {
-		t.Run(tt.name, func(t *testing.T) { //nolint:paralleltest // as above.
+		t.Run(tt.name, func(t *testing.T) {
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 			err := tt.parse(tt.doc)
