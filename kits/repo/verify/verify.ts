@@ -1,8 +1,9 @@
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { availableParallelism, homedir } from "node:os";
+import { availableParallelism, constants, homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { type SuiteLockOptions, SuiteLockTimeout, withSuiteLock } from "./suite-lock.ts";
 
@@ -467,7 +468,34 @@ function withOmitted(text: string, lines: number): string {
 /** `show`: print the text also with --quiet. */
 type StepResult = { readonly ok: boolean; readonly show: boolean; readonly text: string };
 
-async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> {
+/** A closed terminal sends SIGHUP to its own processes only, and a step in its own group is none of them. */
+const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+/** How long a step may take to end by itself once it is told to. */
+const STOP_GRACE_MS = 3000;
+/** Windows has no process groups, and gives a detached child a window. */
+const HAS_GROUPS = process.platform !== "win32";
+
+/** Reaches the step's tool, and what that started in its group. Says whether one was still there; signal 0 only asks. */
+function signalStep(child: ChildProcess, signal: NodeJS.Signals | 0): boolean {
+  if (child.pid === undefined) return false;
+  try {
+    return HAS_GROUPS ? process.kill(-child.pid, signal) : child.kill(signal);
+  } catch {
+    return false;
+  }
+}
+
+/** Ends the steps, and then this process: its end releases the suite lock, so not before they are gone. */
+async function stopAndExit(running: ReadonlySet<ChildProcess>, signal: NodeJS.Signals): Promise<void> {
+  // A step leaves `running` when its tool ends, and what the tool started can still be there then.
+  const told = [...running].filter((child) => signalStep(child, "SIGTERM"));
+  const deadline = performance.now() + STOP_GRACE_MS;
+  while (told.some((child) => signalStep(child, 0)) && performance.now() < deadline) await sleep(20);
+  for (const child of told) signalStep(child, "SIGKILL");
+  process.exit(128 + constants.signals[signal]);
+}
+
+async function runStep(step: Step, env: NodeJS.ProcessEnv, running: Set<ChildProcess>): Promise<StepResult> {
   if (!commandExists(step.program)) {
     return step.optional === true
       ? {
@@ -490,11 +518,16 @@ async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> 
       cwd: step.cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],
+      detached: HAS_GROUPS,
     });
+    running.add(child);
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
     child.on("error", (error) => err.push(Buffer.from(String(error))));
-    child.on("close", resolve);
+    child.on("close", (code) => {
+      running.delete(child);
+      resolve(code);
+    });
   });
   const title = `${step.name} (${String(Date.now() - started)}ms)`;
   const indent = (text: string): string => text.replaceAll(/^/gm, "  ");
@@ -525,7 +558,8 @@ export type RunOptions = {
 
 /**
  * Runs the steps side by side, `limit` at a time, and prints each result in the order given. A step
- * with `after` waits for that step. Returns how many failed.
+ * with `after` waits for that step. Returns how many failed. A signal that ends this process first stops
+ * every step that runs, with all that its tool started.
  */
 export async function runSteps(
   steps: readonly Step[],
@@ -535,27 +569,45 @@ export async function runSteps(
     limit = env["CI"] === undefined ? localGoPackages() : Math.max(2, Math.floor(availableParallelism() / 3)),
   }: RunOptions,
 ): Promise<number> {
+  const running = new Set<ChildProcess>();
+  let stopping = false;
+  const stop = (signal: NodeJS.Signals): void => {
+    // Ctrl-C arrives twice when a package manager passes it on.
+    if (stopping) return;
+    stopping = true;
+    void stopAndExit(running, signal);
+  };
+
   const results = steps.map(() => Promise.withResolvers<StepResult>());
   const queue = steps.entries();
   const work = async (): Promise<void> => {
     for (const [index, step] of queue) {
       await results[steps.findIndex(({ name }) => name === step.after)]?.promise;
-      results[index]?.resolve(await runStep(step, env));
+      const result = await runStep(step, env, running);
+      // The signal ended this step, and the process is next: start no other, and call this one no failure.
+      if (stopping) return;
+      results[index]?.resolve(result);
     }
   };
-  void Promise.all(Array.from({ length: limit }, work));
 
-  let failed = 0;
-  for (const { promise } of results) {
-    const { ok, show, text } = await promise;
-    if (!ok) {
-      failed += 1;
-      console.error(text);
-    } else if (show || !quiet) {
-      console.log(text);
+  for (const signal of STOP_SIGNALS) process.on(signal, stop);
+  try {
+    void Promise.all(Array.from({ length: limit }, work));
+
+    let failed = 0;
+    for (const { promise } of results) {
+      const { ok, show, text } = await promise;
+      if (!ok) {
+        failed += 1;
+        console.error(text);
+      } else if (show || !quiet) {
+        console.log(text);
+      }
     }
+    return failed;
+  } finally {
+    for (const signal of STOP_SIGNALS) process.off(signal, stop);
   }
-  return failed;
 }
 
 /** Runs the steps while no other suite on this machine does. When the lock never comes free, none ran, so all failed. */

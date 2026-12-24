@@ -1,9 +1,11 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   copyFileSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -487,6 +489,68 @@ describe("runSuiteSteps", () => {
     using lock = lockFile();
     const lockPath = join(lock.lockPath, "no-such-folder", "suite.lock");
     await expect(runSuiteSteps({ lockPath }, [passing], { quiet: true, env: process.env })).rejects.toThrow("ENOENT");
+  });
+});
+
+// A tool that outlives a cancelled run takes a core for days, and nobody knows what it belongs to.
+describe.skipIf(process.platform === "win32")("a run that is cancelled", () => {
+  it.each([
+    ["SIGINT", 130, "sleep 60"],
+    ["SIGTERM", 143, "sleep 60"],
+    // The terminal was closed. It tells only its own processes, and a step's group is no longer one of them.
+    ["SIGHUP", 129, "sleep 60"],
+    ["SIGTERM", 143, "trap '' TERM; while :; do sleep 0.1; done"],
+  ] as const)("by %s ends with %i, and stops its step and what that started: %s", async (signal, code, grandchild) => {
+    const dir = mkdtempSync(join(tmpdir(), "coding-kit-cancel-"));
+    const pidOf = (name: string): number => Number(readFileSync(join(dir, name), "utf8"));
+    const names = ["child", "grandchild"];
+    const script = `trap 'sleep 0.2; touch cleaned; exit' TERM; (${grandchild}) > /dev/null 2>&1 & echo $! > grandchild; echo $$ > child; wait`;
+    const source = `
+      const { runSuiteSteps } = await import(${JSON.stringify(join(import.meta.dirname, "verify.ts"))});
+      const steps = [
+        { name: "stuck", program: "sh", args: ["-c", ${JSON.stringify(script)}] },
+        { name: "next", program: "touch", args: ["next"] },
+      ];
+      await runSuiteSteps({ lockPath: "suite.lock" }, steps, { quiet: false, env: process.env, limit: 1 });`;
+    const runner = spawn(process.execPath, ["--input-type=module", "-e", source], { cwd: dir, stdio: "pipe" });
+    const said: string[] = [];
+    runner.stdout.on("data", (chunk: Buffer) => said.push(chunk.toString()));
+    runner.stderr.on("data", (chunk: Buffer) => said.push(chunk.toString()));
+    const ended = once(runner, "close");
+    try {
+      await vi.waitFor(() => expect(names.map(pidOf).every((pid) => pid > 0)).toBe(true), 5000);
+      runner.kill(signal);
+      const how = await ended;
+      // The system may take a moment to clear a dead process, and signal 0 asks whether it is there.
+      for (const name of names)
+        await vi.waitFor(() => expect(() => process.kill(pidOf(name), 0), name).toThrow("ESRCH"));
+      expect(how).toStrictEqual([code, null]);
+      // Its tool had the time to clean up.
+      expect(existsSync(join(dir, "cleaned"))).toBe(true);
+      expect(existsSync(join(dir, "suite.lock"))).toBe(false);
+      // Nothing started after the signal, and a step that was stopped is no step that failed.
+      expect(existsSync(join(dir, "next"))).toBe(false);
+      expect(said.join("")).toBe("");
+    } finally {
+      for (const name of names) {
+        try {
+          process.kill(pidOf(name), "SIGKILL");
+        } catch {
+          // Gone, as it should be.
+        }
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("listens for signals only while steps run", async () => {
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+    const listeners = (): readonly number[] => signals.map((signal) => process.listenerCount(signal));
+    const before = listeners();
+    const running = runSteps([{ name: "a", program: "true", args: [] }], { quiet: true, env: process.env });
+    expect(listeners()).toStrictEqual(before.map((count) => count + 1));
+    await running;
+    expect(listeners()).toStrictEqual(before);
   });
 });
 
