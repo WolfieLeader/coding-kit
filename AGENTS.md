@@ -31,7 +31,7 @@ This repository is public (`WolfieLeader/coding-kit`, npm package `coding-kit`).
 | `corpus/` | Every report the TypeScript and Go rules make on 15 pinned public repositories, with labels, and each rule's score |
 | `invariants/` | Each rule that two or more kits share, in plain words, with the cases that TypeScript, Go and Blood must agree on: bugs, attacks and speed |
 | `atlases/` | Facts-only, dated research catalogs (no decisions) |
-| `skills/`, `.agents/skills`, `agents/` | The one `coding-kit` skill (`.agents/skills -> ../skills` for multi-harness discovery) and read-only fresh-context reviewer agents |
+| `skills/`, `.agents/skills`, `.claude/skills`, `agents/` | The one `coding-kit` skill (`.agents/skills` and `.claude/skills` link to `skills/`; Claude Code reads only `.claude/skills`) and read-only fresh-context reviewer agents |
 | `.github/scripts/verify.ts`, `.github/scripts/check-skills.ts` | Diff-aware (`pnpm verify`) & full (`pnpm verify --full`) verification and skill security/frontmatter validation |
 | `.githooks/` | A link to `kits/repo/githooks/`, so the repo runs the hooks it ships: `commit-msg` (Conventional Commits, no AI trailers, no `main`) and `pre-push` (each outgoing message again, private-name scan, verify) |
 | `SKILLS.md` | How to install the `coding-kit` skill, the recommended external skills, the catalog and the vetting checklist |
