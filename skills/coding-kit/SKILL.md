@@ -116,6 +116,7 @@ Run each kit's checks in the verify script and in CI. Keep the copied configs as
 
 4. **Agent setup:** copy `kits/repo/AGENTS.md`, `kits/repo/REVIEW.md`, `kits/repo/CLAUDE.md` and `kits/repo/claude/settings.json`. Fill in what the repository has, and delete the lines that don't apply: each one costs every session.
 5. **CI parity:** run `pnpm verify --full` (or `make full` in Go) in CI with the same tool versions as local runs.
+6. **Parallel worktrees:** when several agents or people work in worktrees on one computer, also copy `kits/typescript/templates/dev/local.ts` to `scripts/` (each worktree gets its own ports and Compose project, and `planWorktreeGc` plans a safe cleanup) and `kits/typescript/templates/ts/subprocess.ts` to `src/runtime/` (`ProcessScope` stops the child processes that a script starts). Before you remove a worktree, do the checks of "Many worktrees on one computer" in `kits/repo/README.md`.
 
 ## 5. Tests the kit is built around
 
