@@ -70,6 +70,7 @@ const FORMS = new Set(["formData", "searchParams"]);
 const FORM_READS = new Set(["get", "getAll", "entries", "values"]);
 /** What whoever wrote the link decides about a page's address. The path is one that the app has. */
 const ADDRESS_PARTS = new Set(["hash", "search"]);
+const OWN_SITE = new Set(["host", "hostname", "origin", "port", "protocol"]);
 /** React Router's and TanStack Router's read of that address, then Next.js's and Hono's of a request. */
 const REQUEST_READS = new Set(["useLocation", "useSearchParams", "cookies", "headers"]);
 /** `getCookie(c, "sort")`, or a helper around it: `getCsrfCookie(c)`. A `getUserFromCookie` returns a user. */
@@ -94,7 +95,7 @@ const ROUTE_PARTS = new Map([
 /** They put back what an escape took out: `%3C` is a `<` again. */
 const DECODERS = new Set(["atob", "decodeURI", "decodeURIComponent", "unescape"]);
 /** What is left of a text can begin with something else than the text did. */
-const CUTS = new Set(["replace", "replaceAll", "slice", "split", "substring"]);
+const CUTS = new Set(["replace", "replaceAll", "slice", "split", "substr", "substring"]);
 /** `Query.parse(input)`, `v.safeParse(Query, input)` and `Schema.decodeUnknownSync(Query)(input)`. */
 export const PARSES =
   /^(?:safe)?(?:decode|parser?|validate)(?:Unknown)?(?:Async|Effect|Either|Exit|Option|Promise|Sync)?$/i;
@@ -396,9 +397,18 @@ export function matchedBy(
   const callee = unwrapExpression(call.callee);
   const method = getMemberPropertyName(callee);
   const [argument] = call.arguments ?? [];
-  const [holder, text] = method === "test" ? [callee?.object, argument] : [argument, callee?.object ?? undefined];
-  const pattern = method === "test" || method === "match" ? resolveConstExpr(holder, context)?.value : undefined;
+  const isTest = method === "exec" || method === "test";
+  const [holder, text] = isTest ? [callee?.object, argument] : [argument, callee?.object ?? undefined];
+  const pattern = isTest || method === "match" ? resolveConstExpr(holder, context)?.value : undefined;
   return pattern instanceof RegExp ? { text, pattern } : {};
+}
+
+/** `ref.slice(0, 40)`, `url.split("#")[0]` and `url.replace(/\/$/, "")` begin as before. */
+function keepsStart(call: AstNode, method: string, path: Path): boolean {
+  const [first, second] = (call.arguments ?? []).map((argument) => unwrapExpression(argument)?.value);
+  if (method === "split") return path[0] === "0";
+  if (method !== "replace") return first === 0;
+  return first instanceof RegExp && /^(?:\\\W|[\w-])+\+?\$$/.test(first.source) && second === "";
 }
 
 /** `<` or `[<>&"]` by itself, also as one of `&|<|>`. `<script>` and `<[^>]*>` leave `<img src=x onerror=…`. */
@@ -637,8 +647,11 @@ function writesOf(use: AstNode, path: Path, context: RuleContext): readonly AstN
 function replaces(statement: AstNode, use: AstNode, context: RuleContext): boolean {
   const write = unwrapExpression(lastStatement(statement)?.expression);
   if (write?.type !== "AssignmentExpression" || write.operator !== "=") return false;
-  const isOwnValue =
-    resolveStaticString(write.right, context) !== undefined || CONSTANT.test(nameOf(write.right) ?? "");
+  // `const DEFAULT = c.req.query("d")` in the function holds what someone sent.
+  const declared = write.right == null ? undefined : findVariable(write.right, context)?.defs?.[0]?.node;
+  const isConstant =
+    CONSTANT.test(nameOf(write.right) ?? "") && (declared === undefined || enclosingFunction(declared) === undefined);
+  const isOwnValue = isConstant || resolveStaticString(write.right, context) !== undefined;
   return isOwnValue && textOf(write.left, context) === textOf(use, context);
 }
 
@@ -649,7 +662,9 @@ function assertedBy(expression: AstNode | null | undefined, context: RuleContext
   const target = unwrapExpression(expression);
   const call = target?.type === "AwaitExpression" ? unwrapExpression(target.argument) : target;
   if (/^(?:assert(?:\.ok)?|invariant)$/.test(textOf(call?.callee, context))) return call?.arguments?.[0];
-  return /^assert/i.test(nameOf(call?.callee) ?? "") ? call : undefined;
+  // `ensureSafePath(next)` gives back another one, and `ensureSafe(next)` says something about this one.
+  const isAsserting = /^assert|^ensure_?(?:allowed|safe|same_?(?:origin|site)|trusted\w*)$/i;
+  return isAsserting.test(nameOf(call?.callee) ?? "") ? call : undefined;
 }
 
 /**
@@ -1262,7 +1277,8 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
       if (name === "String") return of(callee.object, path);
       return DECODERS.has(name ?? "") ? changed(() => of(callee.object, path)) : ofResult(first, path.slice(1));
     }
-    if (trust === "option" && CUTS.has(method) && !isChanged) return changed(() => ofDerived(call, callee, path));
+    if (trust === "option" && CUTS.has(method) && !isChanged && !keepsStart(call, method, path))
+      return changed(() => ofDerived(call, callee, path));
     if (REPLACES.has(method)) {
       const isEscaping = !isWritten && !isChanged && isEscapingReplace(call, trust);
       return isEscaping ? "fixed" : worst([of(callee.object), of(second)]);
@@ -1415,6 +1431,9 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     // The `size` of a set, and not the one in `?size=20`.
     const isCount = name === "size" && resolveConstExpr(target.object, context)?.type === "NewExpression";
     if (PLAIN_MEMBERS.has(name) || isCount || (name === "origin" && isOwnAddress(target.object))) return "fixed";
+    // `location.origin`: no link changes the site that a page is on.
+    const isPage = /^(?:(?:document|globalThis|self|window)\.)?location$/.test(textOf(target.object, context));
+    if (isPage && OWN_SITE.has(name) && rootVariable(target, context) === undefined) return "fixed";
     return typed(target, () => of(target.object, [name, ...path]));
   };
 

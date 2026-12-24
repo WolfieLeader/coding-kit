@@ -22,10 +22,11 @@ const PAGES = new Set(["globalThis", "self", "window"]);
 const namesToken = (name: string | undefined): boolean =>
   name !== undefined && namesSecret(name) && !/cookies?$/i.test(name) && !NO_SECRET.test(name);
 
-/** Names that say nothing, so in `{ token: response.data }` the key does. `{ token: pair.symbol }` holds no secret. */
-const SAYS_NOTHING = /^(?:\d+|access|body|content|current|data|raw|refresh|result|text|value)$/i;
+/** `token.symbol` says something about a token, and is none. */
+const DESCRIBES =
+  /^(?:address|base|chain_?id|count|decimals|expir\w*|from|id|input|label|logo\w*|name|output|symbol|to|type|visible)$/i;
 /** `showPassword` is a yes or no, and `fromToken` one of a pair. */
-const NO_SECRET = /^(?:can|from|hide|input|needs|output|remember|show|to)_?(?=[A-Z])/;
+const NO_SECRET = /^(?:can|hide|needs|show)_?(?=[A-Z])|^(?:from|input|output|to)_?[Tt]oken/;
 
 /** `localStorage` or `window.localStorage`, also in a const, and not a variable of that name. */
 function isStore(node: AstNode | null | undefined, context: RuleContext): boolean {
@@ -51,8 +52,8 @@ function tokenIn(value: AstNode, context: RuleContext): string | undefined {
     const read = value?.type === "MemberExpression" ? getMemberPropertyName(value) : undefined;
     // `{ token: null }`.
     if (part !== value && value?.type === "Literal") return false;
-    const isNamedByKey = part.type === "Property" && SAYS_NOTHING.test(read ?? "value");
-    const key = isNamedByKey ? getPropertyName(part.key) : undefined;
+    // In `{ selectedToken: token.symbol }`, what is read says more than the key, and in `{ token: response.data }` less.
+    const key = part.type === "Property" && !DESCRIBES.test(read ?? "") ? getPropertyName(part.key) : undefined;
     found ??= [read ?? getIdentifierName(part), key].find(namesToken);
     return found === undefined && read === undefined;
   });

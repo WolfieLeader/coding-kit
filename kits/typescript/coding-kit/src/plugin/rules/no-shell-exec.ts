@@ -117,7 +117,7 @@ function isDynamicShellCommand(
           return true;
         }
         const rest = JOINING_SHELLS.has(base) ? elements.slice(i + 2) : [];
-        if (rest.some((part) => originOf(part, context) === "request")) return true;
+        if (rest.some((part) => originOf(part, context, "written") === "request")) return true;
       }
     }
   }
@@ -172,6 +172,8 @@ function firstPart(
 function beginsWithWord(use: AstNode, context: RuleContext): boolean {
   const text = textOf(use, context);
   return isGuarded(use, context, (part, negated) => {
+    // `if (ref && ref.startsWith("-")) return`: an empty one is no option either.
+    if (negated && textOf(part, context) === text) return true;
     const matched = matchedBy(part, context);
     if (matched.pattern !== undefined) {
       const isRight = negated ? /^\^-\+?$/.test(matched.pattern.source) : refusesDash(matched.pattern);

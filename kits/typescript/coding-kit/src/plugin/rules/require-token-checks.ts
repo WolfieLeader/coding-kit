@@ -88,8 +88,8 @@ function isMadeHere(token: AstNode, context: RuleContext): boolean {
 
 /** `readBody(event)` and `getForm(request)` read what a visitor sent. */
 const READS_INPUT = /^(?:get|parse|read)\w*(?:body|form|input|json|params?|payload|query)$/i;
-/** `exchangeCode(c, code)` takes the request along, and asks the provider. */
-const ASKS_PROVIDER = /code|exchange|grant|token/i;
+/** `exchangeCode(c, code)` takes the request along, and asks the provider. `getTokens(req)` may read the request. */
+const ASKS_PROVIDER = /^(?:exchange|redeem)|grant/i;
 
 /**
  * `await answer.json()` and `await client.exchange(code)`, also in `Tokens.parse(…)` and as the `data` of either, and not

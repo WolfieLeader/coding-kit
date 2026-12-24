@@ -64,7 +64,7 @@ const PASSWORD_WORDS = new Set(["passphrase", "passwd", "password", "pwd"]);
 /** Calls that give back the same text in another form. */
 const SAME_TEXT = new Set(["String", "concat", "encode", "from", "normalize", "toString", "trim"]);
 /** They are slow by themselves. Bcrypt reads 72 bytes, so code hashes a longer password first. */
-const SLOW_HASH = /^(?:hash(?:Password|Sync)?|scrypt\w*|argon2\w*|bcrypt\w*|pbkdf2\w*|derive\w*)$/i;
+const SLOW_HASH = /^(?:hash(?:Password|Sync)?|scrypt\w*|argon2\w*|bcrypt\w*|pbkdf2\w*|derive\w*|kdf)$/i;
 /** They make a fast hash, or ask Web Crypto for one. */
 const FAST_HASH = /(?:^|\.)(?:createHash|createHmac|digest|md5|sha\d*)$/i;
 /** gosec v2.30.0 G403 holds Go's RSA keys to the same floor (`rules/rsa.go:51-53`). */
@@ -193,8 +193,8 @@ function isPbkdf2(algorithm: AstNode | undefined, context: RuleContext): boolean
 }
 
 /**
- * `const hash = (text) => argon.hash(text, OPTIONS)`: a function of this file that hands the text to another file or
- * package, and makes no fast hash itself.
+ * `const hash = (text) => argon.hash(text, OPTIONS)`: a function of this file that calls a slow hash, by its name, and
+ * makes no fast one itself.
  */
 function wrapsSlowHash(own: AstNode, context: RuleContext): boolean {
   const found = { fast: false, slow: false };
@@ -205,8 +205,8 @@ function wrapsSlowHash(own: AstNode, context: RuleContext): boolean {
     const isNodes = /^(?:node:)?crypto$/.test(from);
     found.fast ||= FAST_HASH.test(name) || (isNodes && name === "hash");
     // `Bun.password.hash(text)`.
-    found.slow ||= /argon2|bcrypt|password|pbkdf2|scrypt/i.test(context.sourceCode.getText(callee));
-    found.slow ||= from !== "" && !isNodes;
+    found.slow ||= /argon2|bcrypt|Bun\.password\.hash|pbkdf2|scrypt/i.test(context.sourceCode.getText(callee));
+    found.slow ||= from !== "" && !isNodes && SLOW_HASH.test(name.split(".").at(-1) ?? "");
   });
   return found.slow && !found.fast;
 }

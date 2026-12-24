@@ -53,6 +53,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **`require-catch-binding` reports `return next()` in a `catch`:** it lets everyone in when the check breaks.
 - **An `unescape` is no escape.** Every rule that follows a value took it for one, by its name.
 - **A name that is used in its own value no longer stops the linter.** `const url = new URL(url)`, half-written in an editor, ended in "Maximum call stack size exceeded" in every rule that follows a value, and long chains of `a = b + b` took minutes. A test now throws 41 such shapes at all rules.
+- **`safe-redirect` accepts `url.origin === location.origin`** as a check in a page, the one that its page asks for.
 - **`safe-redirect` accepts `www.${url.hostname}`** written back into the request's own URL, and `req.headers.host.split(":")[0]`.
 - **A pattern that allows only plain words counts as a check.** `if (!/^[a-z_]+$/.test(sort)) return;` was reported in every rule that follows a value. One that also allows a `-` counts too, but not for SQL (`--` begins a comment) or for an argument of a program. The same now holds for a pattern in a schema (`z.string().regex(…)`), which passed for SQL before.
 - **`no-raw-html-sinks` accepts HTML that is wholly written in the code,** also when a condition picks one of its parts.

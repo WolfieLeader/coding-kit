@@ -3,8 +3,10 @@ import {
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
+  getStringValue,
   importedName,
   isAstNode,
+  nameOf,
   resolveConstExpr,
   unwrapExpression,
   walkAst,
@@ -24,6 +26,15 @@ function answerName(callee: AstNode | undefined): string | undefined {
   let owner = unwrapExpression(callee?.object);
   while (owner?.type === "CallExpression") owner = unwrapExpression(unwrapExpression(owner.callee)?.object);
   return getIdentifierName(owner);
+}
+
+/** `res.type("txt")` before `.send(text)`: a browser shows it as text. */
+function isPlainText(callee: AstNode | undefined): boolean {
+  const call = unwrapExpression(callee?.object);
+  if (call?.type !== "CallExpression") return false;
+  const before = unwrapExpression(call.callee);
+  const type = /^(?:contentType|type)$/.test(nameOf(before) ?? "") ? getStringValue(call.arguments?.[0]) : undefined;
+  return type === undefined ? isPlainText(before) : !/htm|svg|xml/i.test(type);
 }
 
 /** The names that a text or an object is made of: `page` in `page + "</p>"`, `out` in `out.join("")`, `headers` in `{ headers }`. */
@@ -98,7 +109,7 @@ export const noRawHtmlAnswer: RuleModule = {
         const isRaw = from === "hono/html" && name === "raw";
         if (method !== "html" && !isRaw && !isAnswer) return;
         // `res.send({ q })` answers with JSON.
-        if (isAnswer && resolveConstExpr(text, context)?.type === "ObjectExpression") return;
+        if (isAnswer && (isPlainText(callee) || resolveConstExpr(text, context)?.type === "ObjectExpression")) return;
         if (showsRequest(text) && (!isAnswer || mentions(text, /<[a-z!/]/i)))
           context.report({ node, messageId: "rawAnswer" });
       },

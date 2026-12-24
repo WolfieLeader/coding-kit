@@ -17,9 +17,10 @@ import {
   type RuleModule,
 } from "../ast.ts";
 import { matchedBy } from "../origin.ts";
+import { calledFunction } from "../url-host.ts";
 
-/** What another file says about a key, by its name. A list of `protocols` says nothing. */
-const ASKS_KEY = /allow|block|danger|forbid|proto(?!c)|safe/i;
+/** What another file says about a key, by its name. Lists of `protocols` and `blocks` say nothing. */
+const ASKS_KEY = /allow|block(?!s$)|danger|forbid|proto(?!c)|safe/i;
 
 /** The name of a function or a method, and of the variable that holds it. */
 function functionName(fn: AstNode): string | undefined {
@@ -75,14 +76,32 @@ function asksOwn(call: AstNode, into: string, context: RuleContext): boolean {
   return /^hasOwn(?:Property)?$/.test(method) && (argument === into || owner === into);
 }
 
-/** The keys that `/^(?:__proto__|constructor)$/.test(key)` and `key.startsWith("__")` ask for. */
+/** The words in the texts and the patterns of a function: `__proto__` in `(key) => key === "__proto__"`. */
+function wordsIn(fn: AstNode): readonly string[] {
+  const words: string[] = [];
+  walkAst(fn, ({ value }) => {
+    if (typeof value === "string") words.push(value);
+    if (value instanceof RegExp) words.push(...value.source.split(/\W+/));
+  });
+  return words;
+}
+
+/**
+ * The keys that `/^(?:__proto__|constructor)$/.test(key)` and `key.startsWith("__")` ask for, also in a function of this
+ * file that gets the key. A pattern that tests `source[key]` asks for none.
+ */
 function wordsAsked(
   call: AstNode,
   isKey: (part: AstNode | null | undefined) => boolean,
+  key: string,
   context: RuleContext,
 ): readonly string[] {
   const { text, pattern } = matchedBy(call, context);
-  if (isKey(text)) return pattern?.source.split(/\W+/) ?? [];
+  if (pattern !== undefined) {
+    return context.sourceCode.getText(text).endsWith(`[${key}]`) ? [] : pattern.source.split(/\W+/);
+  }
+  const own = isKey(call.arguments?.[0]) ? calledFunction(call, context) : undefined;
+  if (own !== undefined) return wordsIn(own);
   const callee = unwrapExpression(call.callee);
   const isStart = getMemberPropertyName(callee) === "startsWith" && isKey(callee?.object);
   return isStart && getStringValue(call.arguments?.[0])?.startsWith("__") === true ? ["__proto__"] : [];
@@ -115,7 +134,7 @@ function isCareful(
     const isObject = [part.parent?.left, part.parent?.right].some((side) => getStringValue(side) === "object");
     asks.value ||= isTypeof && isObject && values.includes(getText(part.argument ?? undefined));
     if (part.type !== "CallExpression") return;
-    for (const word of wordsAsked(part, isKey, context)) names.add(word);
+    for (const word of wordsAsked(part, isKey, key, context)) names.add(word);
     const argument = getText(part.arguments?.[0]);
     asks.value ||= /^is\w*(?:obj|record)/i.test(nameOf(part.callee) ?? "") && values.includes(argument);
     asks.key ||= isKey(part.arguments?.[0]) && knowsKey(part, context);

@@ -61,6 +61,11 @@ function functionOf(node: AstNode | null | undefined, context: RuleContext): Ast
   return fn !== undefined && FUNCTION_TYPES.has(fn.type) ? fn : undefined;
 }
 
+/** `typeof event.data` and `+event.data.height` leave a word or a number. `!event.data.off` is an answer, but for a test. */
+function leavesNoText(parent: AstNode | null | undefined, isWhole: boolean): boolean {
+  return parent?.type === "UnaryExpression" && (parent.operator !== "!" || isWhole || isInTest(parent));
+}
+
 /** `!event.data` in `if (!event.data || isOld) return`. */
 function isInTest(part: AstNode): boolean {
   const { parent } = part;
@@ -81,8 +86,8 @@ function isOnlyAsked(data: AstNode, context: RuleContext, seen = new Set<AstNode
   const { parent } = whole;
   // `if (!event.data) return` and `event.data && event.data.type === "close"`.
   const isThere = parent?.test === whole || (parent?.operator === "&&" && parent.left === whole);
-  // `typeof event.data` and `+event.data.height` leave a word or a number. `!event.data.off` is an answer.
-  if (isThere || (parent?.type === "UnaryExpression" && (parent.operator !== "!" || isInTest(parent)))) return true;
+  // The first round asks about all of it: `const isEmpty = !event.data`.
+  if (isThere || leavesNoText(parent, whole === data && seen.size === 1)) return true;
   if (parent?.type === "CallExpression")
     return parent.callee !== whole && /^(?:has|is)[A-Z]/.test(nameOf(parent.callee) ?? "");
   if (parent?.type === "VariableDeclarator") {

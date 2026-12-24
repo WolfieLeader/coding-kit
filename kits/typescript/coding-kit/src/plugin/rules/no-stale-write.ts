@@ -25,11 +25,13 @@ const HOLDS_ROW =
  * One worker took this very row, and no other gets it until it is done: `claimed.attempts`, `claimedJob.attempts`. A
  * `claimedCoupon` is one that a customer used.
  */
-const CLAIMED = /^(?:claimed|leased)(?:event|item|job|message|row|task)?s?$/i;
-/** `await claimJobs(10)` and `await queue.lease()`. */
-const CLAIMS = /^(?:claim|lease)/i;
-/** `eq(jobs.status, "claimed")` and `eq(jobs.leaseId, leaseId)` in a `where` ask whether this worker still has the row. */
-const HAS_ROW = /^(?:claimed|leased?|locked)(?:_?(?:by|id))?$/i;
+const CLAIMED =
+  /^(?:claimed|leased)(?:batch|deliver(?:ies|y)|email|event|item|job|message|outbox|row|task|webhook|work)?s?$/i;
+/** `await claimNextJobs(10)` and `await queue.lease()`. `claimDailyBonus()` hands out no work. */
+const CLAIMS =
+  /^(?:claim|lease)(?:e?d|\w*(?:batch|deliver(?:ies|y)|email|event|item|job|message|outbox|row|task|webhook|work)s?)?$/i;
+/** The column that says which worker has a row. */
+const HOLDER = /^(?:claimed|leased|locked)_?by(?:_?id)?$|^(?:claim|lease|lock)_?(?:id|token)$/i;
 /** They let a row through that someone else changed. */
 const ORDERS = /^(?:gte?|lte?|ne|not)$/;
 
@@ -74,6 +76,20 @@ function readBefore(property: AstNode, context: RuleContext): AstNode | undefine
 }
 
 /**
+ * `eq(jobs.leaseId, leaseId)`, `{ lockedBy: worker }` and `eq(jobs.status, "claimed")` beside the key of the row: this
+ * worker still has it. The `leaseId` of a flat is a key itself.
+ */
+function asksHolder(part: AstNode, row: string, context: RuleContext): boolean {
+  const isEqual = part.type === "CallExpression" && nameOf(part.callee) === "eq";
+  const [column, value] = isEqual ? (part.arguments ?? []) : [part.key, part.value];
+  const isBeside = (part.parent?.arguments ?? part.parent?.properties ?? []).length > 1;
+  if (!isBeside || !isAstNode(value)) return false;
+  const name = nameOf(isAstNode(column) ? column : undefined) ?? "";
+  if (/^(?:state|status)$/i.test(name)) return /^(?:claimed|leased|locked)$/i.test(getStringValue(value) ?? "");
+  return HOLDER.test(name) && !context.sourceCode.getText(value).startsWith(row);
+}
+
+/**
  * The old value, or the version of its row, once more in the `where` of the same statement: it writes only when nothing
  * changed. Or the `where` asks whether this worker still has the row.
  */
@@ -92,8 +108,7 @@ function isCompared(statement: AstNode, old: AstNode, context: RuleContext): boo
           VERSIONS.test(getMemberPropertyName(inner) ?? "") && getText(inner.object ?? undefined) === row;
         const isOurs = CLAIMED.test(getIdentifierName(inner.callee) ?? "") && getText(inner.arguments?.[0]) === row;
         const isRead = getText(inner) === getText(old) || isVersion;
-        const word = getStringValue(inner) ?? getMemberPropertyName(inner) ?? getPropertyName(inner.key) ?? "";
-        found ||= (isRead && isSame(inner)) || isOurs || HAS_ROW.test(word);
+        found ||= (isRead && isSame(inner)) || isOurs || asksHolder(inner, row, context);
       });
     }
   });

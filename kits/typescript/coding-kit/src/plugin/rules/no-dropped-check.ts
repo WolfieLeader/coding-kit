@@ -39,8 +39,8 @@ const ANSWERS = new Set(["error", "json", "next", "redirect", "rewrite"]);
 /** For a user who isn't there, sign-in compares with a made-up hash, so that it takes as long as for one who is. */
 function takesTimeOnly(call: AstNode): boolean {
   const names = (call.arguments ?? []).map((argument) => nameOf(argument) ?? "");
-  // `NO_USER_HASH`, and as the first argument for argon2.
-  return names.some((name) => /decoy|dummy|fake|placeholder|^(?:default|invalid|no_?user|timing)\w*hash$/i.test(name));
+  // `HASH_FOR_NO_USER`, and as the first argument for argon2.
+  return names.some((name) => /decoy|dummy|fake|no_?user|placeholder|^(?:default|invalid|timing)\w*hash$/i.test(name));
 }
 
 /** Whether the call asks a yes-or-no question about a secret, a signature or input, and only returns the answer. */
