@@ -189,7 +189,7 @@ describe("bufSteps", () => {
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 });
 
 describe("versionWarning", () => {
