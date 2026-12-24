@@ -27,6 +27,13 @@ export const users = pgTable("users", { id: text("id") });
 export type User = typeof users.$inferSelect;
 ```
 
+```ts
+import { text } from "drizzle-orm/pg-core";
+import { appSchema } from "./schema.ts";
+
+export const audit = appSchema.table("audit", { id: text("id") });
+```
+
 ## Details
 
-Restrict DB schema files to exporting Drizzle table/enum/schema/view/relation definitions and types.
+Restrict DB schema files to exporting Drizzle table/enum/schema/view/relation definitions and types. A `pgSchema` from another file counts where the code defines something with it: `appSchema.table("audit", { … })`.

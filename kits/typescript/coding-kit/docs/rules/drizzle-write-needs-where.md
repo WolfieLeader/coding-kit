@@ -44,4 +44,4 @@ await db.delete(users).where(and(...filters));
 
 Require `.where(...)` on Drizzle `update` and `delete` chains, with a condition that cannot be `undefined`: an optional parameter, or a variable that only one branch fills, can be. One that every branch fills, or that `assert(where)` checked, passes.
 
-A list of conditions needs one that is always there, or `if (filters.length === 0) return` before the write. In a parameter, the type `readonly [SQL, ...SQL[]]` says that there is a first one, and `SQL[]` says that there may be none.
+A list of conditions needs one that is always there, or `if (filters.length === 0) return` before the write. A `pop()`, a `splice()`, `filters.length = 0` or `filters = []` after that takes it away again. A list that another function gets before the write (`addTeam(filters)`) passes, because that one may fill it; `console.log(filters)` doesn't. In a parameter, the type `readonly [SQL, ...SQL[]]` says that there is a first one, and `SQL[]` and `[SQL?]` say that there may be none.
