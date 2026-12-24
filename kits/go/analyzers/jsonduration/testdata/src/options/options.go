@@ -59,7 +59,8 @@ func wrong(w Wrong) ([]byte, error) {
 
 // Tagged is refused before v2 looks for a marshaler.
 type Tagged struct {
-	Every time.Duration `json:"every,format:nano"` // want `refuses a struct with a format: tag option, so Every fails`
+	Every time.Duration `json:"every,format:nano"`  // want `refuses a struct with a format: tag option, so Every fails`
+	At    time.Time     `json:"at,format:DateOnly"` // want `refuses a struct with a format: tag option, so At fails`
 }
 
 func tagged(t Tagged, s dep.Settings) error {
@@ -114,6 +115,30 @@ func addedToGiven(a Added, opts ...json.Options) ([]byte, error) {
 	opts = append(opts, json.Deterministic(true))
 
 	return json.Marshal(a, opts...)
+}
+
+// Set gets its options from the elements of a list.
+type Set struct{ Every time.Duration }
+
+func set(s Set, pretty bool) ([]byte, error) {
+	opts := make([]json.Options, 1)
+	opts[0] = json.WithMarshalers(shared.Marshalers)
+
+	if pretty {
+		(opts)[0] = json.JoinOptions(opts[0], jsontext.Multiline(true))
+	}
+
+	return json.Marshal(s, opts...)
+}
+
+// Unset has a list with no option for it.
+type Unset struct{ Every time.Duration }
+
+func unset(u Unset) ([]byte, error) {
+	opts := make([]json.Options, 1)
+	opts[0] = json.Deterministic(true)
+
+	return json.Marshal(u, opts...) // want `so Unset.Every fails`
 }
 
 func pair() ([]byte, any) { return nil, new(Added) }
