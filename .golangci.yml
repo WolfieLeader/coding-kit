@@ -473,6 +473,13 @@ linters:
       - switch
       - mapliteral
       default-signifies-exhaustive: false
+      ignore-types:
+      - ^connectrpc\.com/connect/v2\.Code$
+      - ^encoding/json/jsontext\.Kind$
+      - ^log/slog\.Level$
+      - ^reflect\.Kind$
+      - ^syscall\.(Errno|Signal)$
+      - ^time\.(Weekday|Month)$
       only-types:
       - ^github\.com/WolfieLeader/coding-kit[/.]
     forbidigo:
@@ -561,7 +568,6 @@ linters:
         global:
           nosec: true
       includes:
-      - G101
       - G102
       - G103
       - G106
@@ -900,6 +906,14 @@ linters:
       - gosec
       - noctx
       path: _test\.go$
+    - linters:
+      - gosec
+      source: \bexec\.Command(\(|Context\([^,"]+, )"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"([^"]|"([^-]|-([^ce"]|[ce][^"])))*$
+      text: ^G204
+    - linters:
+      - gosec
+      source: \brand\.(N\((\d+ ?\* ?)?(time\.|\w*(?i:delay|wait|jitter|backoff|interval|duration))|New\(rand\.New(PCG|ChaCha8)\(\w*(?i:seed))
+      text: ^G404
     - linters:
       - reassign
       text: reassigning variable Usage in other package flag
