@@ -38,10 +38,10 @@ while read -r local_ref local_sha remote_ref _remote_sha; do
 	fi
 	if [ -n "$local_ref" ]; then
 		# git commit -n skips commit-msg, so read each outgoing message again.
-		for commit in $(git rev-list "$local_sha" --not --remotes); do
+		for commit in $(git rev-list "$local_sha" --not "$known"); do
 			git log -1 --format=%B "$commit" >"$msg"
 			if ! COMMIT_MSG_ONLY=1 sh "$hooks/commit-msg" "$msg"; then
-				echo "pre-push: commit $(printf '%.12s' "$commit") has a message commit-msg refuses; reword it with git rebase -i" >&2
+				echo "pre-push: commit $(printf '%.12s' "$commit") has a message commit-msg refuses; reword it with git rebase -i, or $hint" >&2
 				exit 1
 			fi
 		done

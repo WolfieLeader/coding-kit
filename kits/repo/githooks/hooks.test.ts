@@ -104,9 +104,20 @@ describe("pre-push", () => {
     expect(prePush(dir, sha).stderr).not.toContain("matched a private term");
   });
 
+  it("reads the message of a commit that another remote already has", () => {
+    const { dir, sha } = repo("wip");
+    for (const remote of ["origin", "private"]) git(dir, "remote", "add", remote, `git@example.com:${remote}.git`);
+
+    git(dir, "update-ref", "refs/remotes/private/feature", sha);
+    const refused = prePush(dir, sha).stderr;
+    expect(refused).toContain(`commit ${sha.slice(0, 12)}`);
+    expect(refused).toContain("run git fetch origin first");
+    git(dir, "update-ref", "refs/remotes/origin/feature", sha);
+    expect(prePush(dir, sha).stderr).toContain("Can't find package.json");
+  });
+
   it("reads a remote it never fetched as empty, and says how to fix that", () => {
     const { dir } = repo("fix: a");
-    git(dir, "commit", "-q", "-n", "--allow-empty", "-m", "old history without a type");
     writeFileSync(join(dir, "notes.txt"), `see ${ALICE}\n`);
     git(dir, "add", "notes.txt");
     git(dir, "commit", "-q", "-n", "-m", "docs: add notes");
