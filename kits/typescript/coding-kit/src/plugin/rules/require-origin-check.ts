@@ -61,6 +61,13 @@ function functionOf(node: AstNode | null | undefined, context: RuleContext): Ast
   return fn !== undefined && FUNCTION_TYPES.has(fn.type) ? fn : undefined;
 }
 
+/** `!event.data` in `if (!event.data || isOld) return`. */
+function isInTest(part: AstNode): boolean {
+  const { parent } = part;
+  if (parent?.type === "LogicalExpression" || parent?.type === "UnaryExpression") return isInTest(parent);
+  return parent?.test === part;
+}
+
 /**
  * `event.data === "done"`, `switch (event.data.type)` and `isDone(event.data)`: what was sent only says which of the
  * code's own steps comes next. Also through `const { type } = event.data`.
@@ -74,7 +81,8 @@ function isOnlyAsked(data: AstNode, context: RuleContext, seen = new Set<AstNode
   const { parent } = whole;
   // `if (!event.data) return` and `event.data && event.data.type === "close"`.
   const isThere = parent?.test === whole || (parent?.operator === "&&" && parent.left === whole);
-  if (parent?.type === "UnaryExpression" || isThere) return true;
+  // `typeof event.data` and `+event.data.height` leave a word or a number. `!event.data.off` is an answer.
+  if (isThere || (parent?.type === "UnaryExpression" && (parent.operator !== "!" || isInTest(parent)))) return true;
   if (parent?.type === "CallExpression")
     return parent.callee !== whole && /^(?:has|is)[A-Z]/.test(nameOf(parent.callee) ?? "");
   if (parent?.type === "VariableDeclarator") {

@@ -20,10 +20,12 @@ const PAGES = new Set(["globalThis", "self", "window"]);
 
 /** Whether a key or a value is a token, by its name. `accept-cookie` says what a visitor clicked. */
 const namesToken = (name: string | undefined): boolean =>
-  name !== undefined && namesSecret(name) && !/cookies?$/i.test(name);
+  name !== undefined && namesSecret(name) && !/cookies?$/i.test(name) && !NO_SECRET.test(name);
 
-/** `token.symbol` says something about a token, and is none. */
-const DESCRIBES = /^(?:address|chain_?id|count|decimals|expir\w*|id|label|logo\w*|name|symbol|type)$/i;
+/** Names that say nothing, so in `{ token: response.data }` the key does. `{ token: pair.symbol }` holds no secret. */
+const SAYS_NOTHING = /^(?:\d+|access|body|content|current|data|raw|refresh|result|text|value)$/i;
+/** `showPassword` is a yes or no, and `fromToken` one of a pair. */
+const NO_SECRET = /^(?:can|from|hide|input|needs|output|remember|show|to)_?(?=[A-Z])/;
 
 /** `localStorage` or `window.localStorage`, also in a const, and not a variable of that name. */
 function isStore(node: AstNode | null | undefined, context: RuleContext): boolean {
@@ -47,8 +49,10 @@ function tokenIn(value: AstNode, context: RuleContext): string | undefined {
     }
     const value = part.type === "Property" && isAstNode(part.value) ? unwrapExpression(part.value) : part;
     const read = value?.type === "MemberExpression" ? getMemberPropertyName(value) : undefined;
-    // In `{ selectedToken: token.symbol }`, what is read says more than the key, and in `{ token: response.data }` less.
-    const key = part.type === "Property" && !DESCRIBES.test(read ?? "") ? getPropertyName(part.key) : undefined;
+    // `{ token: null }`.
+    if (part !== value && value?.type === "Literal") return false;
+    const isNamedByKey = part.type === "Property" && SAYS_NOTHING.test(read ?? "value");
+    const key = isNamedByKey ? getPropertyName(part.key) : undefined;
     found ??= [read ?? getIdentifierName(part), key].find(namesToken);
     return found === undefined && read === undefined;
   });

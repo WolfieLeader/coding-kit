@@ -94,6 +94,12 @@ function decides(call: AstNode, context: RuleContext): boolean {
   return found;
 }
 
+function isHelperCall(node: AstNode, allowBuilders: ReadonlySet<string>, context: RuleContext): boolean {
+  if (node.type !== "CallExpression") return false;
+  const name = nameOf(node.callee) ?? "";
+  return allowBuilders.has(name) || (SAFE_HELPER_PATTERN.test(name) && decides(node, context));
+}
+
 interface SafeRedirectOptions {
   readonly allow?: readonly string[];
 }
@@ -126,6 +132,7 @@ function isSafeRedirectTarget(
   allowBuilders: ReadonlySet<string>,
   context: RuleContext,
   inBrowser = false,
+  seen = new Set<AstNode>(),
 ): boolean {
   const target = resolveConstExpr(node, context);
   // A parameter, or a `let` that one branch sets. The value of a `const` can be read, so its name proves nothing.
@@ -144,22 +151,20 @@ function isSafeRedirectTarget(
 
   // `sameSitePath(next) ?? "/"`.
   if (target.type === "LogicalExpression" && target.operator !== "&&") {
+    // `const next = next ?? "/"` leads back to itself, and adds nothing to what the rest says.
+    if (seen.has(target)) return true;
+    seen.add(target);
     return [target.left, target.right].every((side) =>
-      isSafeRedirectTarget(side ?? undefined, allowBuilders, context, inBrowser),
+      isSafeRedirectTarget(side ?? undefined, allowBuilders, context, inBrowser, seen),
     );
   }
 
   // Allow explicit redirect sanitization helpers or configured builders.
-  if (target.type === "CallExpression") {
-    const callee = unwrapExpression(target.callee);
-    const calleeName = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
-    const isHelper = SAFE_HELPER_PATTERN.test(calleeName ?? "") && decides(target, context);
-    if (isHelper || allowBuilders.has(calleeName ?? "")) {
-      // A helper in this file that returns `url.pathname` lets `https://example.com//evil.example` through.
-      return !hostParts(target, context).some((part) => getMemberPropertyName(part) === "pathname");
-    }
+  if (isHelperCall(target, allowBuilders, context)) {
+    // A helper in this file that returns `url.pathname` lets `https://example.com//evil.example` through.
+    return !hostParts(target, context).some((part) => getMemberPropertyName(part) === "pathname");
   }
-  if (inBrowser && mayRunCode(target, context)) return false;
+  if (inBrowser && mayRunCode(node, context)) return false;
   // `url.host = next` changes what `new URL(…)` made, and only the name `url` shows it.
   const whole = target.type === "NewExpression" ? node : target;
   return !hostParts(whole, context).some((part) => isHandedTarget(part, inBrowser, context));

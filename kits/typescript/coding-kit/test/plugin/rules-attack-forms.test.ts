@@ -64,6 +64,24 @@ forms("no-raw-html-answer", {
       page('c.req.query("n").replace(/(<)script/g, "")'),
       page('new URL(c.req.url).pathname.split("/").map(decodeURIComponent).join(" / ")'),
       'app.get("/", (req, res) => res.send("<p>" + req.query.name));',
+      'app.get("/tags/:t", (c) => { const segments = new URL(c.req.url).pathname.split("/").filter(Boolean); const tag = decodeURIComponent(segments[1]); return c.html(`<h1>${tag}</h1>`); });',
+      'app.get("/", (c) => { const path = new URL(c.req.url).pathname; return c.html(`<p>${decodeURIComponent(path)}</p>`); });',
+      'app.get("/", (c) => { const url = new URL(c.req.url); const slug = url.pathname.slice(1); return c.html(`<p>${decodeURIComponent(slug)}</p>`); });',
+      'app.get("/", (c) => { const url = new URL(c.req.url); const parts = url.pathname.split("/"); const name = decodeURIComponent(parts[2]); return c.html(`<p>${name}</p>`); });',
+      'app.get("/", (c) => { const url = new URL(c.req.url); const parts = url.pathname.split("/"); return c.html(`<p>${parts.map(decodeURIComponent).join("/")}</p>`); });',
+      'app.get("/", (c) => { const url = new URL(c.req.url); return c.html(`<p>${url.pathname.split("/").map((s) => decodeURIComponent(s)).join("/")}</p>`); });',
+      'app.get("/", (c) => { const url = new URL(c.req.url); const parts = url.pathname.split("/"); return c.html(`<p>${parts.map((s) => decodeURIComponent(s)).join("/")}</p>`); });',
+      'app.get("/", (c) => { const url = new URL(c.req.url); const [, name] = url.pathname.split("/"); return c.html(`<p>${decodeURIComponent(name)}</p>`); });',
+      'export default { fetch(request) { const url = new URL(request.url); const path = url.pathname; const title = decodeURIComponent(path); return new Response(`<h1>${title}</h1>`, { headers: { "content-type": "text/html" } }); } };',
+      'app.get("/", (c) => { return c.html(`<p>${decodeURIComponent(c.req.query("n").replace(/</g, "&lt;"))}</p>`); });',
+      'app.get("/", (c) => { return c.html(`<p>${atob(c.req.query("n").replace(/[^\\w\\s]/g, ""))}</p>`); });',
+      'app.get("/", (c) => { return c.html(`<p>${c.req.query("n").replace(/[^\\p{ASCII}]/gu, "")}</p>`); });',
+      'app.get("/", (c) => { return c.html(`<p>${c.req.query("n").replace(/[^\\p{L}\\p{N}\\p{P}\\p{S}\\s]/gu, "")}</p>`); });',
+      'app.get("/", (c) => { return c.html(`<p>${c.req.query("n").replace(/[^\\p{L}\\p{N}\\p{P}\\p{Z}\\p{Sm}]/gu, "")}</p>`); });',
+      'app.get("/", (req, res) => { let html = ""; items.forEach((i) => (html += `<li>${req.query.q}</li>`)); res.send(html); });',
+      `app.get("/", (req, res) => { const out = []; out.push("<p>" + req.query.q + "</p>"); res.send(out.join("")); });`,
+      'app.get("/", (req, res) => { const html = render(req.query.q); res.send(html); function render(q) { return `<p>${q}</p>`; } });',
+      'const render = (q) => `<p>${q}</p>`; app.get("/", (req, res) => { res.send(render(req.query.q)); });',
     ],
   },
   valid: [
@@ -82,6 +100,7 @@ forms("no-raw-html-answer", {
     'const h = (request) => { const accept = request.headers.get("accept"); if (accept?.includes("text/html")) return page(); const headers = { "content-type": "text/plain" }; return new Response(`${request.headers.get("q")}`, { headers }); };',
     page('c.req.query("n").replace(/[^\\w\\s]/g, "")'),
     page('c.req.query("n").replace(/&|<|>/g, "")'),
+    'const url = new URL(url.pathname); app.get("/", (c) => c.html(`<p>${url.pathname}</p>`));',
   ],
 });
 
@@ -107,6 +126,8 @@ forms("no-proto-merge", {
         "for (const key in source) { if (isObject(source[key])) merge(target[key], safeClone(source[key], key)); else target[key] = source[key]; }",
       ),
       `const BLOCKED = new Set(["id"]); ${merge(`for (const key in source) { if (BLOCKED.has(key)) continue; ${deeper} }`)}`,
+      "function merge(target, source) { for (const key in source) { if (/__proto__|constructor/.test(source[key])) continue; if (isObject(source[key])) merge(target[key], source[key]); else target[key] = source[key]; } }",
+      `import { protocols } from "./x"; function merge(target, source) { for (const key in source) { if (protocols.includes(key)) continue; if (isObject(source[key])) merge(target[key], source[key]); else target[key] = source[key]; } }`,
     ],
   },
   valid: [
@@ -123,6 +144,11 @@ forms("no-proto-merge", {
     merge(
       'for (const key in source) { if (key === "__proto__") continue; if (typeof target[key] === "object") merge(target[key], source[key]); else target[key] = source[key]; }',
     ),
+    `function merge(target, source) { for (const key in source) { if (key.startsWith("__") || key === "constructor") continue; if (isObject(source[key])) merge(target[key], source[key]); else target[key] = source[key]; } }`,
+    "function merge(target, source) { for (const key in source) { if (isPrototypePollution(String(key))) continue; if (isObject(source[key])) merge(target[key], source[key]); else target[key] = source[key]; } }",
+    `const config = { blocked: new Set(["__proto__","constructor"]) }; function merge(target, source) { for (const key in source) { if (config.blocked.has(key)) continue; if (isObject(source[key])) merge(target[key], source[key]); else target[key] = source[key]; } }`,
+    `import { keys } from "./x"; function merge(target, source) { for (const key in source) { if (keys.FORBIDDEN.has(key)) continue; if (isObject(source[key])) merge(target[key], source[key]); else target[key] = source[key]; } }`,
+    `class A { #blocked = new Set(["__proto__","constructor"]); merge(target, source) { for (const key in source) { if (this.#blocked.has(key)) continue; if (isObject(source[key])) this.merge(target[key], source[key]); else target[key] = source[key]; } } }`,
   ],
 });
 
@@ -135,6 +161,7 @@ forms("require-origin-check", {
       listen("console.log(event.origin); run(event.data.command);"),
       listen("const { type, command } = event.data; if (type === 'run') run(command);"),
       listen("const message = event.data ?? {}; run(message.command);"),
+      `window.addEventListener("message", (event) => { const isOn = !event.data.off; setAdmin(isOn); });`,
     ],
     partialHost: [
       'if (!origin.includes(".example.com")) deny();',
@@ -186,6 +213,9 @@ forms("require-token-checks", {
         "const read = (token) => { const got = decodeJwt(token); const all = got ?? {}; if (got.exp < now()) return; return all.sub; };",
       ),
       jose("decodeJwt", "const { id_token } = await parse(event.body); use(decodeJwt(id_token).sub);"),
+      `import { decodeJwt, jwtVerify } from "jose"; export default defineEventHandler(async (h3) => { const { idToken } = await readBody(h3); return find(decodeJwt(idToken).sub); });`,
+      `import { decodeJwt, jwtVerify } from "jose"; export default defineEventHandler(async (e) => { const { idToken } = await readBody(e); return find(decodeJwt(idToken).sub); });`,
+      `import { decodeJwt, jwtVerify } from "jose"; app.post("/", async (c) => { const { idToken } = await getBody(c.req.raw); return find(decodeJwt(idToken).sub); });`,
     ],
     endless: [jwt("jwt.sign({ id }, secret, (err, token) => { send(token); });")],
   },
@@ -219,6 +249,11 @@ forms("require-token-checks", {
       "const endOf = (token) => { const decoded = decodeJwt(token); return decoded ? decoded.exp : 0; };",
     ),
     jose("decodeJwt", "const isOver = (token) => { const got = decodeJwt(token); return got && got.exp < now(); };"),
+    `import { decodeJwt, jwtVerify } from "jose"; app.get("/cb", async (c) => { const tokens = await exchangeCode(c, code); return find(decodeJwt(tokens.id_token).sub); });`,
+    `import { decodeJwt, jwtVerify } from "jose"; app.get("/cb", async (req, res) => { const { data } = await axios.post(TOKEN_URL, body); return find(decodeJwt(data.id_token).sub); });`,
+    `import { decodeJwt, jwtVerify } from "jose"; app.get("/cb", async (req, res) => { const response = await axios.post(TOKEN_URL, body); return find(decodeJwt(response.data.id_token).sub); });`,
+    `import { decodeJwt, jwtVerify } from "jose"; app.get("/cb", async (req, res) => { const parsed = Tokens.safeParse(await answer.json()); return find(decodeJwt(parsed.data.id_token).sub); });`,
+    `import { decodeJwt, jwtVerify } from "jose"; app.get("/cb", async (req, res) => { const tokens = await google.validateAuthorizationCode(code, verifier); return find(decodeJwt(tokens.idToken()).sub); });`,
   ],
 });
 
@@ -230,6 +265,8 @@ forms("no-dropped-check", {
       "crypto.subtle.timingSafeEqual(a, b); go();",
       'import { timingSafeEqual } from "hono/utils/buffer"; await timingSafeEqual(a, b); go();',
       'import { timingSafeEqual } from "node:crypto"; isLong && timingSafeEqual(a, b); go();',
+      `import { timingSafeEqual } from "node:crypto"; timingSafeEqual(timingHeader, expected);`,
+      `import bcrypt from "bcrypt"; await bcrypt.compare(maybeInvalidPassword, user.hash);`,
     ],
     unsentAnswer: [
       'import { Hono } from "hono"; app.use(async (c, next) => { isAdmin(c) || c.json({ error: "no" }, 403); await next(); });',
@@ -244,6 +281,9 @@ forms("no-dropped-check", {
     'import argon2 from "argon2"; if (!user) { await argon2.verify(DUMMY_HASH, password); return null; }',
     'import bcrypt from "bcrypt"; if (!user) { await bcrypt.compare(password, NO_USER_HASH); return deny(); }',
     'import bcrypt from "bcrypt"; if (!user) { await bcrypt.compare(password, DEFAULT_HASH); return deny(); }',
+    `import { Hono } from "hono"; const load = async (res) => { await res.json(Schema); };`,
+    `import { Hono } from "hono"; async function send(client) { await client.json({ a: 1 }); }`,
+    `import { Hono } from "hono"; async function send(reply) { await reply.html("<p>"); }`,
   ],
 });
 
@@ -253,6 +293,12 @@ forms("no-host-header-link", {
       'const h = async (req) => { const link = req.protocol + "://" + req.get("host") + "/reset?token=" + token; await sendMail(user.email, link); };',
       'const h = async (req) => { await sendMail(user.email, `${req.protocol}://` + req.get("host") + "/reset"); };',
       'const h = (req, res) => { res.send(`<a href="https://${req.get("host")}/home">Home</a>`); };',
+      'const reset = async (ctx) => { await sendMail(user.email, `https://${ctx.get("host")}/reset?token=${token}`); };',
+      'const reset = async (ctx) => { await sendMail(user.email, `https://${ctx.request.get("host")}/reset?token=${token}`); };',
+      'const reset = async (ctx) => { await sendMail(user.email, `https://${ctx.req.get("host")}/reset?token=${token}`); };',
+      'const reset = async (ctx) => { await sendMail(user.email, `https://${this.req.get("host")}/reset?token=${token}`); };',
+      'const reset = async (h: Headers) => { await sendMail(user.email, `https://${h.get("host")}/reset?token=${token}`); };',
+      'const reset = async (context) => { await sendMail(user.email, `https://${context.req.get("Host")}/reset?token=${token}`); };',
     ],
   },
   valid: [
@@ -260,6 +306,7 @@ forms("no-host-header-link", {
     "var url = url || `https://${req.headers.host}/x`;",
     'const h = (req, res) => { res.status(201).send({ url: `https://${req.get("host")}/files/${id}` }); };',
     "const h = async (req) => { await sendMail(user.email, `https://${known.get('host')}/reset?token=${token}`); };",
+    'const reset = async (req) => { await sendMail(user.email, `https://${new URL(req.url, `http://${req.headers.host}`).searchParams.get("host")}/reset?token=${token}`); };',
   ],
 });
 
@@ -276,6 +323,8 @@ forms("no-stale-write", {
       "async function claim(user, reward) { if (reward.claimed) return; await db.update(users).set({ balance: user.balance + reward.amount }).where(eq(users.id, user.id)); }",
       "async function claim(user, reward) { logger.info(`claimed ${reward.id}`); await db.update(users).set({ balance: user.balance + reward.amount }).where(eq(users.id, user.id)); }",
       "await db.update(coupons).set({ claimed: coupon.claimed + 1 }).where(eq(coupons.id, coupon.id));",
+      "await db.update(jobs).set({ balance: row.balance - 1 }).where(and(eq(a.id, id), lt(a.updatedAt, row.updatedAt)));",
+      "async function f(user) { const claimedCoupon = await coupons.find(code); await db.update(coupons).set({ uses: claimedCoupon.uses + 1 }).where(eq(coupons.id, claimedCoupon.id)); }",
     ],
   },
   valid: [
@@ -289,6 +338,12 @@ forms("no-stale-write", {
     // Code that is still being typed must not stop the linter.
     "const balance = balance + 1; await db.update(accounts).set({ balance }).where(eq(accounts.id, id));",
     `const a0 = b; ${sums} await db.update(accounts).set({ balance: a40 }).where(eq(accounts.id, id));`,
+    `await db.update(jobs).set({ attempts: job.attempts + 1 }).where(and(eq(jobs.id, job.id), eq(jobs.status, "claimed")));`,
+    "await db.update(jobs).set({ attempts: job.attempts + 1 }).where(and(eq(jobs.id, job.id), eq(jobs.claimedBy, workerId)));",
+    "await db.update(jobs).set({ attempts: job.attempts + 1 }).where(and(eq(jobs.id, job.id), eq(jobs.leaseId, leaseId)));",
+    "for (const job of claimed) await db.update(jobs).set({ attempts: job.attempts + 1 }).where(eq(jobs.id, job.id));",
+    "async function run() { const claimed = await claimJobs(); for (const job of claimed) { await db.update(jobs).set({ attempts: job.attempts + 1 }).where(eq(jobs.id, job.id)); } }",
+    "async function run() { const [job] = await claimed(); await db.update(jobs).set({ attempts: job.attempts + 1 }).where(eq(jobs.id, job.id)); }",
   ],
 });
 
@@ -341,6 +396,11 @@ forms("no-token-in-web-storage", {
   valid: [
     'localStorage.setItem("accept-cookie", value);',
     'localStorage.setItem("swap", JSON.stringify({ selectedToken: token.symbol }));',
+    `localStorage.setItem("s", JSON.stringify({ fromToken: pair.from, toToken: pair.to }));`,
+    `localStorage.setItem("s", JSON.stringify({ tokenAddress: pair.base }));`,
+    `localStorage.setItem("s", JSON.stringify({ showPassword: form.visible }));`,
+    `localStorage.setItem("s", JSON.stringify({ token: null }));`,
+    `localStorage.setItem("s", JSON.stringify({ inputToken: swap.input, outputToken: swap.output }));`,
   ],
 });
 
@@ -357,6 +417,11 @@ forms("no-shell-exec", {
       // `cmd` and PowerShell join what follows into the script.
       spawn('spawn("cmd", ["/c", "start", "", req.query.url]);'),
       spawn('spawn("powershell.exe", ["-Command", "Start-Process", req.body.url]);'),
+      `import { spawn, execSync } from "node:child_process"; const Q = z.object({ url: z.string().url() }); const h = async (req) => { const { url } = Q.parse(req.body); spawn("cmd", ["/c", "start", "", url]); };`,
+      `import { spawn, execSync } from "node:child_process"; const Q = z.object({ url: z.string().url() }); const h = async (req) => { const { url } = Q.parse(req.body); spawn("cmd", ["/c", "start", "", url.replace("&", "^&")]); };`,
+      `import { spawn } from "node:child_process"; const Q = z.object({ url: z.url() }); const h = async (c) => { const { url } = Q.parse(await c.req.json()); spawn("cmd", ["/c", "start", "", url]); };`,
+      `import { spawn } from "node:child_process"; const Q = z.object({ n: z.string().regex(/^[a-z][^"]*$/) }); const h = async (c) => { const { n } = Q.parse(await c.req.json()); spawn("cmd", ["/c", "echo", n]); };`,
+      `import { spawn } from "node:child_process"; const Q = z.object({ n: z.string().regex(/^(?!-)/) }); const h = async (c) => { const { n } = Q.parse(await c.req.json()); spawn("powershell", ["-Command", "Get-Item", n]); };`,
     ],
     inputAsOption: [
       spawn('spawn("git", ["clone", "--depth=1", req.body.url]);'),
@@ -383,6 +448,11 @@ forms("no-shell-exec", {
       spawn('const { ref } = req.body; if (ref.startsWith("--")) return; spawn("git", ["checkout", ref]);'),
       spawn('const { ref } = req.body; if (!/^[^/]+$/.test(ref)) return; spawn("git", ["checkout", ref]);'),
       spawn('const { ref } = req.body; if (!/^a{0,3}[a-z-]+$/.test(ref)) return; spawn("git", ["checkout", ref]);'),
+      `import { spawn, execSync } from "node:child_process"; const h = async (req) => { const { branch } = req.body; await ensureLocalBranch(branch); spawn("git", ["checkout", branch]); };`,
+      `import { spawn, execSync } from "node:child_process"; const Q = z.object({ url: z.string().url() }); const h = async (req) => { const { url } = Q.parse(req.body); spawn("git", ["clone", url.split("://")[1]]); };`,
+      `import { spawn, execSync } from "node:child_process"; const Q = z.object({ url: z.string().url() }); const h = async (req) => { const { url } = Q.parse(req.body); const name = url.split("/").pop(); spawn("tar", ["xf", name]); };`,
+      String.raw`import { spawn, execSync } from "node:child_process"; const Q = z.object({ tag: z.string().regex(/^v[\w.-]+$/) }); const h = async (req) => { const { tag } = Q.parse(req.body); spawn("git", ["checkout", tag.slice(1)]); };`,
+      `import { spawn } from "node:child_process"; const Q = z.object({ url: z.url().transform((u) => u.slice(8)) }); const h = async (c) => { const { url } = Q.parse(await c.req.json()); spawn("git", ["clone", url]); };`,
     ],
   },
   valid: [
@@ -410,6 +480,17 @@ forms("no-shell-exec", {
     ),
     spawn('const { ref } = req.body; if (!/^(?!-)[\\w-]+$/.test(ref)) return; spawn("git", ["checkout", ref]);'),
     spawn('import { join } from "node:path"; spawn("cat", [join(import.meta.dirname, req.query.f)]);'),
+    `import { spawn } from "node:child_process"; import path from "pathe"; spawn("cat", [path.join(ROOT, req.query.f)]);`,
+    `import { spawn } from "node:child_process"; const url = new URL(req.body.repo); spawn("git", ["clone", String(url)]);`,
+    'import { spawn } from "node:child_process"; const url = new URL(req.body.repo); spawn("git", ["clone", `${url}`]);',
+    `import { spawn } from "node:child_process"; const { ref } = req.body; if (/^-/.test(ref)) return; spawn("git", ["checkout", ref]);`,
+    `import { spawn } from "node:child_process"; const { ref } = req.body; if (!/^(?!-)(main|dev)$/.test(ref)) return; spawn("git", ["checkout", ref]);`,
+    String.raw`import { spawn } from "node:child_process"; const { v } = req.body; if (!/^(?:v)?\d+$/.test(v)) return; spawn("git", ["checkout", v]);`,
+    String.raw`import { spawn } from "node:child_process"; const { v } = req.body; if (!/^@?[a-z0-9][\w./-]*$/.test(v)) return; spawn("npm", ["view", v]);`,
+    `import { spawn } from "node:child_process"; const { v } = req.body; assert(/^[a-z]+$/.test(v)); spawn("git", ["checkout", v]);`,
+    `import { spawn } from "node:child_process"; import path from "node:path"; const p = path.join(p, "x"); spawn("cat", [p]);`,
+    `import { spawn } from "node:child_process"; const p = p + "x"; spawn("cat", [p]);`,
+    'import { spawn } from "node:child_process"; const p = `${p}`; spawn("cat", [p]);',
   ],
 });
 
@@ -421,6 +502,9 @@ forms("no-weak-crypto", {
       'import { createHash } from "node:crypto"; const hash = (password) => createHash("sha256").update(password).digest("hex"); await save({ password: hash(password) });',
       'import { createHash } from "node:crypto"; function deriveKey(password) { return createHash("sha256").update(password).digest(); } use(deriveKey(password));',
       'import { createHash } from "node:crypto"; const secret = createHash("sha256").update(password).digest(); const key = await crypto.subtle.importKey("raw", secret, "AES-GCM", false, ["encrypt"]);',
+      `import { createHash } from "node:crypto"; function hash(password) { /* TODO: move to bcrypt */ return createHash("sha256").update(password).digest("hex"); } await save({ password: hash(password) });`,
+      `import { createHash } from "node:crypto"; async function hash(password) { if (LEGACY) return createHash("sha256").update(password).digest("hex"); return bcrypt.hash(password, 12); } await save({ password: await hash(password) });`,
+      `const d = await crypto.subtle.digest("SHA-256", enc.encode(password)); const k = await crypto.subtle.importKey("raw", d, "HKDF", false, ["deriveKey"]);`,
     ],
   },
   valid: [
@@ -432,6 +516,12 @@ forms("no-weak-crypto", {
     'const { createHash } = require("node:crypto"); const { hash } = require("bcrypt"); const store = (password) => hash(createHash("sha512").update(password).digest("base64"), 12);',
     'import { createHash, scrypt } from "node:crypto"; const scryptAsync = promisify(scrypt); const store = (password) => scryptAsync(createHash("sha512").update(password).digest(), salt, 64);',
     'import { createHash } from "node:crypto"; const hash = (text) => bcrypt.hash(text, 12); const store = (password) => hash(createHash("sha512").update(password).digest("base64"));',
+    `const ALG = "PBKDF2"; const d = await crypto.subtle.digest("SHA-256", enc.encode(password)); const k = await crypto.subtle.importKey("raw", d, ALG, false, ["deriveKey"]);`,
+    `const ALG = { name: "PBKDF2" }; const d = await crypto.subtle.digest("SHA-256", enc.encode(password)); const k = await crypto.subtle.importKey("raw", d, ALG, false, ["deriveKey"]);`,
+    `import { createHash } from "node:crypto"; import { hash } from "@node-rs/argon2"; const hashPassword = (text) => hash(text, OPTS); const f = (password) => hashPassword(createHash("sha512").update(password).digest("base64"));`,
+    `import { createHash } from "node:crypto"; import { kdf } from "./kdf"; const deriveKey = (text) => kdf(text, OPTS); const f = (password) => deriveKey(createHash("sha512").update(password).digest("base64"));`,
+    `import { createHash } from "node:crypto"; import * as argon from "./slow"; const hash = (text) => argon.hash(text); const f = (password) => hash(createHash("sha512").update(password).digest("base64"));`,
+    `import { createHash } from "node:crypto"; import { genSalt, hash as slow } from "bcryptjs"; const hash = async (text) => slow(text, await genSalt(10)); const f = (password) => hash(createHash("sha512").update(password).digest("base64"));`,
   ],
 });
 
@@ -478,6 +568,23 @@ forms("safe-redirect", {
         'const next = c.req.query("next"); for (const step of steps) { if (!ALLOWED.has(next)) break; } return c.redirect(next);',
       ),
       redirect("return c.redirect(`https://example.com${req.body.path}`);"),
+      `const go = () => { const url = new URL(new URLSearchParams(location.search).get("next")); if (url.host !== HOST) return; location.assign(url); };`,
+      `const go = () => { const url = new URL(new URLSearchParams(location.search).get("next")); if (url.host !== HOST) return; location.href = url; };`,
+      'const go = () => { const url = new URL(new URLSearchParams(location.search).get("next")); if (url.host !== HOST) return; location.href = `${url}`; };',
+      `const go = () => { const url = new URL(new URLSearchParams(location.search).get("next")); if (url.hostname !== "example.com") return; window.location.replace(url); };`,
+      'http.createServer((req, res) => { const host = new URL(req.url, `http://${req.headers.host}`).searchParams.get("host"); res.redirect(`https://${host}/x`); });',
+      'http.createServer((req, res) => { const params = new URL(req.url, `http://${req.headers.host}`).searchParams; res.redirect(`https://${params.get("host")}/x`); });',
+      `import { Hono } from "hono"; app.get("/go", async (c) => { const url = new URL(c.req.url); url.host = new URL(c.req.header("referer")).searchParams.get("host"); return c.redirect(url); });`,
+      `import { Hono } from "hono"; app.get("/go", async (c) => { const url = new URL(c.req.query("next")); if (!isAllowedUrl(url)) return; url.host = c.req.query("host"); return c.redirect(url.href); });`,
+      `import { Hono } from "hono"; app.get("/go", async (c) => { const url = new URL(c.req.url); url.href = url.href.split("next=").pop(); return c.redirect(url.href); });`,
+      'app.get("/", (req, res) => { res.redirect(`${req.query.origin}/x`); });',
+      'app.get("/", (req, res) => { const { origin } = req.query; res.redirect(`${origin}/x`); });',
+      `import { Hono } from "hono"; app.get("/go", async (c) => { const next = c.req.query("next"); ensureAllowedLength(next); return c.redirect(next); });`,
+      // The path of `https://site//evil.com` is `//evil.com`, which is another site.
+      "app.use((c) => { const url = new URL(c.req.url); return c.redirect(`${url.pathname}/`); });",
+      'app.use((req, res) => { const url = new URL(req.url, `http://${req.headers.host}`); res.redirect(url.href.replace("http:", "https:")); });',
+      'app.get("/", (req, res) => { const { origin } = req.query; res.redirect(origin); });',
+      'app.get("/", (c) => { const next = new URL(c.req.query("next")); return c.redirect(`${next.origin}/x`); });',
     ],
   },
   valid: [
@@ -514,6 +621,35 @@ forms("safe-redirect", {
     'const go = (request) => { const url = new URL(request.url); url.host = request.headers.get("x-forwarded-host") ?? url.host; return NextResponse.redirect(url); };',
     redirect('return c.redirect(`https://${c.req.header("host")}${c.req.path}`);'),
     redirect("return c.redirect(`https://${req.headers.host}${req.originalUrl}`);"),
+    "export function middleware(request) { const url = new URL(request.url); url.href = `${url.origin}/login?next=${encodeURIComponent(url.pathname)}`; return NextResponse.redirect(url); }",
+    'export default { async fetch(request) { const url = new URL(request.url); if (url.hostname === "example.com") { url.hostname = `www.${url.hostname}`; return Response.redirect(url.href, 301); } } };',
+    'import { Hono } from "hono"; app.get("/go", async (c) => { const url = new URL(c.req.url); url.href = `${url.origin}/login`; return c.redirect(url.href); });',
+    'import { Hono } from "hono"; app.get("/go", async (c) => { const url = new URL(c.req.url); url.href = `${url.origin}/login`; return c.redirect(url); });',
+    `import { Hono } from "hono"; app.get("/go", async (c) => { const url = new URL(c.req.url); url.href = url.href + "/"; return c.redirect(url.href); });`,
+    `import { Hono } from "hono"; app.get("/go", async (c) => { const url = new URL(c.req.url); url.href = new URL("/x", url).href; return c.redirect(url.href); });`,
+    'import { Hono } from "hono"; app.get("/go", async (c) => { let url = new URL(c.req.url); url.href = `${url.origin}/login`; return c.redirect(url); });',
+    'import { Hono } from "hono"; app.get("/go", async (c) => { const url = new URL(c.req.url); if (!url.hostname.startsWith("www.")) { url.hostname = `www.${url.hostname}`; return c.redirect(url.href, 301); } });',
+    `import { Hono } from "hono"; app.get("/go", async (c) => { const url = new URL(c.req.url); url.hostname = "www." + url.hostname; return c.redirect(url.href, 301); });`,
+    `import { Hono } from "hono"; app.get("/go", async (c) => { const url = new URL(c.req.url); const host = url.hostname.replace("www.", ""); url.hostname = host; return c.redirect(url.href, 301); });`,
+    "export default { async fetch(request) { const url = new URL(request.url); url.hostname = `www.${url.hostname}`; return Response.redirect(url.toString(), 301); } };",
+    'export default { async fetch(request) { const url = new URL(request.url); const [sub] = url.hostname.split("."); url.hostname = `${sub}.example.com`; return Response.redirect(url.toString(), 301); } };',
+    'app.use((req, res) => { const host = req.headers.host.split(":")[0]; res.redirect(`https://${host}:8443${req.url}`); });',
+    'app.use((req, res) => { const host = req.headers.host.replace(/^www\\./, ""); res.redirect(301, `https://${host}${req.url}`); });',
+    `import { Hono } from "hono"; app.get("/go", async (c) => { const next = c.req.query("next"); assert(ALLOWED.has(next)); return c.redirect(next); });`,
+    `import { Hono } from "hono"; app.get("/go", async (c) => { const next = c.req.query("next"); invariant(ALLOWED.has(next), "no"); return c.redirect(next); });`,
+    `import { Hono } from "hono"; app.get("/go", async (c) => { let next = c.req.query("next"); if (next && !ALLOWED.has(next)) next = "/"; return c.redirect(next ?? "/"); });`,
+    `import { Hono } from "hono"; app.get("/go", async (c) => { let next = c.req.query("next") ?? "/"; if (!ALLOWED.has(next)) next = DEFAULT_PATH; return c.redirect(next); });`,
+    `import { Hono } from "hono"; app.get("/go", async (c) => { let next = c.req.query("next") ?? "/"; if (!ALLOWED.has(next)) { log("bad"); next = "/"; } return c.redirect(next); });`,
+    "const go = async (c, session) => { const url = new URL(url); return c.redirect(url); };",
+    "const go = async (c, session) => { const url = new URL(url.href); url.host = url; return c.redirect(url); };",
+    "const go = async (c, session) => { const { origin } = new URL(origin); return c.redirect(`${origin}/x`); };",
+    "const go = async (c, session) => { let url; url = new URL(url.origin); url.host = url.host; return c.redirect(url); };",
+    "const go = async (c, session) => { const a = new URL(c.req.url); const b = new URL(a); b.href = a.href; a.href = b.href; return c.redirect(a); };",
+    "const go = async (c, session) => { const url = new URL(c.req.url); url.host = new URL(url).host; return c.redirect(url); };",
+    'const go = async (c, session) => { const url = new URL("/login", c.req.url); url.href = `${url.origin}${url.pathname}?next=1`; return c.redirect(url); };',
+    "const go = () => { const url = new URL(location.href); url.href = `${url.origin}/x`; location.href = url.href; };",
+    'app.use((c) => { const url = new URL(c.req.url); return c.redirect(url.href.replace("http:", "https:"), 301); });',
+    "app.use((c) => { const url = new URL(c.req.url); return c.redirect(`${url.origin}${url.pathname}/`); });",
   ],
 });
 
@@ -533,6 +669,8 @@ forms("no-raw-sql-sinks", {
       `async function find(db, a, name: string) { let q = "SELECT * FROM t"; ${manyLines} q = q + " AND name = '" + name + "'"; return db.query(q); }`,
       // `fail` of SvelteKit returns an answer. Only `error` and `redirect` throw.
       'import { fail } from "@sveltejs/kit"; const f = async ({ request, locals }) => { const sort = (await request.formData()).get("sort"); if (!COLUMNS.has(sort)) fail(400); return locals.db.query(`SELECT * FROM t ORDER BY ${sort}`); };',
+      "const h = async (req) => { const { name } = req.body; await ensureKnownUser(name); return db.query(`SELECT * FROM t WHERE n = '${name}'`); };",
+      "const h = async (req) => { const { name } = req.body; await ensureLocalUser(name); return db.query(`SELECT * FROM t WHERE n = '${name}'`); };",
     ],
   },
   valid: [

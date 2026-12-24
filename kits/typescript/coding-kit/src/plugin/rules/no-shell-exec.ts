@@ -117,7 +117,7 @@ function isDynamicShellCommand(
           return true;
         }
         const rest = JOINING_SHELLS.has(base) ? elements.slice(i + 2) : [];
-        if (rest.some((part) => originOf(part, context, "option") === "request")) return true;
+        if (rest.some((part) => originOf(part, context) === "request")) return true;
       }
     }
   }
@@ -128,47 +128,54 @@ function isDynamicShellCommand(
 const WHOLE_OPTION =
   /=|^--(?:all|bare|force|json|mirror|no-[\w-]+|prune|quiet|recursive|silent|tags|verbose|yes)$|^--?$/;
 
-/** `path.join` of `node:path`, and not of a variable that is called `path`. */
+/** `path.join` of `node:path` or `pathe`, and not of a variable that is called `path`. */
 function pathMethod(callee: AstNode | null | undefined, context: RuleContext): string | undefined {
   const { from = "", name = "" } = importedName(callee, context) ?? {};
-  return /^(?:node:)?path(?:\/posix)?$/.test(from) ? name.split(".").at(-1) : undefined;
+  return /^(?:(?:node:)?path(?:\/posix)?|pathe)$/.test(from) ? name.split(".").at(-1) : undefined;
 }
 
 /** The part of an argument that decides its first character, or undefined when the code or a whole path does. */
-function firstPart(item: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
+function firstPart(
+  item: AstNode | null | undefined,
+  context: RuleContext,
+  seen = new Set<AstNode>(),
+): AstNode | undefined {
   const target = resolveConstExpr(item, context);
-  if (getStringValue(target) !== undefined) return undefined;
-  if (target?.type === "TemplateLiteral") {
-    return target.quasis?.[0]?.value.raw === "" ? firstPart(target.expressions?.[0], context) : undefined;
+  // `const name = name + "x"` leads back to itself.
+  if (target === undefined || seen.has(target) || getStringValue(target) !== undefined) return undefined;
+  seen.add(target);
+  if (target.type === "TemplateLiteral") {
+    return target.quasis?.[0]?.value.raw === "" ? firstPart(target.expressions?.[0], context, seen) : undefined;
   }
-  if (target?.type === "BinaryExpression" && target.operator === "+") {
-    return firstPart(resolveStaticString(target.left, context) === "" ? target.right : target.left, context);
+  if (target.type === "BinaryExpression" && target.operator === "+") {
+    return firstPart(resolveStaticString(target.left, context) === "" ? target.right : target.left, context, seen);
   }
-  if (target?.type === "CallExpression") {
+  if (target.type === "CallExpression") {
+    if (getIdentifierName(target.callee) === "String") return firstPart(target.arguments?.[0], context, seen);
     const method = pathMethod(target.callee, context);
     if (method === "resolve") return undefined;
     const [folder] = target.arguments ?? [];
     // `path.join(ROOT, name)`. In `path.join("files", name)`, `../--force` leaves only the `--force`.
     if (method === "join" && resolveStaticString(folder, context)?.startsWith("/") !== false) {
-      return firstPart(folder, context);
+      return firstPart(folder, context, seen);
     }
   }
   // `new URL(address).href` begins with `https:`, and its `hostname` with what someone sent.
-  const whole = target?.type === "CallExpression" ? unwrapExpression(target.callee) : target;
-  const owner = resolveConstExpr(whole?.object, context);
-  const isUrl = owner?.type === "NewExpression" && getIdentifierName(owner.callee) === "URL";
-  return isUrl && /^(?:href|origin|toString)$/.test(getMemberPropertyName(whole) ?? "")
-    ? undefined
-    : unwrapExpression(item);
+  const member = target.type === "CallExpression" ? unwrapExpression(target.callee) : target;
+  const isWhole = /^(?:href|origin|toString)$/.test(getMemberPropertyName(member) ?? "");
+  const url = isWhole ? resolveConstExpr(member?.object, context) : target;
+  const isUrl = url?.type === "NewExpression" && getIdentifierName(url.callee) === "URL";
+  return isUrl ? undefined : unwrapExpression(item);
 }
 
-/** Past `if (!/^[a-z0-9]+$/.test(ref)) return`, `if (ref.startsWith("-")) throw …` and `if (!url.startsWith("https://"))`. */
+/** Past `if (!/^[a-z0-9]+$/.test(ref)) return`, `if (/^-/.test(ref)) throw …` and `if (!url.startsWith("https://")) …`. */
 function beginsWithWord(use: AstNode, context: RuleContext): boolean {
   const text = textOf(use, context);
   return isGuarded(use, context, (part, negated) => {
     const matched = matchedBy(part, context);
     if (matched.pattern !== undefined) {
-      return !negated && textOf(matched.text, context) === text && refusesDash(matched.pattern);
+      const isRight = negated ? /^\^-\+?$/.test(matched.pattern.source) : refusesDash(matched.pattern);
+      return isRight && textOf(matched.text, context) === text;
     }
     const callee = part.type === "CallExpression" ? unwrapExpression(part.callee) : undefined;
     if (getMemberPropertyName(callee) !== "startsWith" || textOf(callee?.object, context) !== text) return false;

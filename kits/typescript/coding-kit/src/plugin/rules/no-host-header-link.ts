@@ -1,6 +1,7 @@
 import {
   findVariable,
   getIdentifierName,
+  getMemberPropertyName,
   getStringValue,
   nameOf,
   unwrapExpression,
@@ -30,6 +31,9 @@ function endOf(text: AstNode | null | undefined): string | undefined {
   return target?.type === "TemplateLiteral" ? target.quasis?.at(-1)?.value.raw : getStringValue(target);
 }
 
+/** `url.searchParams` and `url.pathname` say nothing about the site that `url` was made with. */
+const NO_SITE = /^(?:hash|pathname|search|searchParams)$/;
+
 /** Whether the link carries a secret, or goes into a message or a page: `await mail(link)`, also through a const. */
 function reachesOthers(text: AstNode, context: RuleContext, seen = new Set<AstNode>()): boolean {
   if (seen.has(text)) return false;
@@ -41,6 +45,7 @@ function reachesOthers(text: AstNode, context: RuleContext, seen = new Set<AstNo
     const taken =
       at.type === "CallExpression" ? at.callee : at.type === "TaggedTemplateExpression" ? at.tag : undefined;
     if (at !== text && SENDS.test(nameOf(taken) ?? "") && !answersVisitor(at)) return true;
+    if (at.parent?.object === at && NO_SITE.test(getMemberPropertyName(at.parent) ?? "")) return false;
     if (at.type !== "VariableDeclarator" || at.id == null || seen.has(at)) continue;
     seen.add(at);
     const uses = (findVariable(at.id, context)?.references ?? []).filter(({ init }) => init !== true);

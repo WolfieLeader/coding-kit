@@ -26,12 +26,17 @@ const OWN_NETWORK =
   /^(?:\[.*\]|[^.]*|.*\.(?:arpa|internal|lan|local|localdomain|localhost|svc|test)|(?:0|10|127)(?:\.\d+){3}|(?:169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d+){2})$/i;
 
 /** The text that an address surely starts with, and whether that is all of it. */
-function startOf(node: AstNode | undefined, context: RuleContext): { readonly text: string; readonly isAll: boolean } {
+function startOf(
+  node: AstNode | undefined,
+  context: RuleContext,
+  seen = new Set<AstNode>(),
+): { readonly text: string; readonly isAll: boolean } {
   const whole = resolveStaticString(node, context);
   if (whole !== undefined) return { text: whole, isAll: true };
   const target = resolveConstExpr(node, context);
-  if (target?.type === "BinaryExpression" && target.operator === "+") {
-    const { text, isAll } = startOf(target.left ?? undefined, context);
+  // `const url = url + "/"` leads back to itself.
+  if (target?.type === "BinaryExpression" && target.operator === "+" && !seen.has(target)) {
+    const { text, isAll } = startOf(target.left ?? undefined, context, seen.add(target));
     return { text: isAll ? text + (getStringValue(target.right) ?? "") : text, isAll: false };
   }
   if (target?.type !== "TemplateLiteral") return { text: "", isAll: false };

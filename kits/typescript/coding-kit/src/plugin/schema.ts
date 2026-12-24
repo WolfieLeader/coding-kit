@@ -37,8 +37,8 @@ export interface SchemaFunctions {
   readonly allowsListed: (fn: AstNode, at: Path) => boolean;
   /** Whether a pattern such as `/^[a-z_]+$/` lets only harmless text through. */
   readonly allowsPattern: (pattern: RegExp) => boolean;
-  /** Whether a whole URL is harmless: it begins with its scheme. */
-  readonly allowsUrl: boolean;
+  /** Whether a whole URL is harmless: it begins with its scheme. What a `transform` cuts out of one is not. */
+  readonly allowsUrl: () => boolean;
 }
 
 const LIBRARY =
@@ -325,7 +325,7 @@ export function takesAnyText(
   /** The schemas that are being read, each with the length of the path. */
   const open = new Map<AstNode, number>();
 
-  const isNarrow = (name: string): boolean => NARROW.has(name) || (name === "url" && functions.allowsUrl);
+  const isNarrow = (name: string): boolean => NARROW.has(name) || (name === "url" && functions.allowsUrl());
 
   const reader =
     (schema: AstNode | null | undefined): Reader =>
@@ -575,7 +575,7 @@ export function takesAnyText(
     if (target === undefined) return true;
     const known = answers.get(target) ?? new Map<string, TakesText>();
     answers.set(target, known);
-    const key = at.join("\0");
+    const key = [String(functions.allowsUrl()), ...at].join("\0");
     if (known.has(key)) return known.get(key);
     // Broken code: `const Query = Query.shape.a.or(Query.shape.b)` leads back here one name deeper each time.
     const before = open.get(target);

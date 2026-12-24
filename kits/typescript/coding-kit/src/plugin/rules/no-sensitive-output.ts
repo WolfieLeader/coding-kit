@@ -452,6 +452,8 @@ interface InspectConfig {
   readonly forbidErrorInResponses: boolean;
   readonly forbidErrorMessageInLogs: boolean;
   readonly report: (node: AstNode, messageId: string, data?: Record<string, string>) => void;
+  /** The values that were read on the way through one const. `const fields = { ...fields }` leads back to itself. */
+  readonly seen?: Set<AstNode>;
 }
 
 function emitsSecret(name: string, cfg: InspectConfig): boolean {
@@ -584,15 +586,18 @@ function inspectCompoundOutput(node: AstNode, cfg: InspectConfig): void {
 /** `const message = error.message` in an answer, and `const fields = { password }` in a log. */
 function inspectConst(node: AstNode, cfg: InspectConfig): void {
   const value = resolveConstExpr(node, cfg.context);
-  if (value === undefined || value === node) return;
+  const { seen = new Set() } = cfg;
+  if (value === undefined || value === node || seen.has(value)) return;
+  seen.add(value);
   if (cfg.sink === "log") {
-    if (value.type === "ObjectExpression") inspectObjectOutput(value, cfg);
+    if (value.type === "ObjectExpression") inspectObjectOutput(value, { ...cfg, seen });
     return;
   }
   // The name of any other const is what its author says about it. The text of an error stays one under each name.
   let isReported = false;
   inspectOutputExpr(value, {
     ...cfg,
+    seen,
     report: (_, messageId) => {
       if (messageId !== "errorResponse" || isReported) return;
       isReported = true;

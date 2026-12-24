@@ -44,16 +44,28 @@ function isTable(node: AstNode | null | undefined, context: RuleContext): boolea
 }
 
 /** `/v1/logs?kind=${kind}`: with a character that no property name has, the key is never `innerHTML` or `__proto__`. */
-function namesNoProperty(key: AstNode | null | undefined, context: RuleContext): boolean {
+function namesNoProperty(
+  key: AstNode | null | undefined,
+  context: RuleContext,
+  known = new Map<AstNode, boolean>(),
+): boolean {
   const target = resolveConstExpr(key, context);
-  if (target?.type === "ConditionalExpression" && isAstNode(target.consequent)) {
-    return namesNoProperty(target.consequent, context) && namesNoProperty(target.alternate, context);
-  }
-  if (target?.type === "BinaryExpression" && target.operator === "+") {
-    return namesNoProperty(target.left, context) || namesNoProperty(target.right, context);
-  }
-  const texts = target?.type === "TemplateLiteral" ? target.quasis?.map(({ value }) => value.cooked) : undefined;
-  return (texts ?? [getStringValue(target)]).some((text) => /[^\w$]/.test(text ?? ""));
+  if (target === undefined) return false;
+  const before = known.get(target);
+  if (before !== undefined) return before;
+  // `const key = key + "a"` leads back to itself.
+  known.set(target, false);
+  const { left, right, consequent, alternate } = target;
+  const names = (part: AstNode | null | undefined): boolean => namesNoProperty(part, context, known);
+  const texts = target.type === "TemplateLiteral" ? target.quasis?.map(({ value }) => value.cooked) : undefined;
+  const answer =
+    target.type === "ConditionalExpression" && isAstNode(consequent)
+      ? names(consequent) && names(alternate)
+      : target.type === "BinaryExpression" && target.operator === "+"
+        ? names(left) || names(right)
+        : (texts ?? [getStringValue(target)]).some((text) => /[^\w$]/.test(text ?? ""));
+  known.set(target, answer);
+  return answer;
 }
 
 /** `for (const [code] of Object.entries(text)) text[code] = …`, `Object.keys(text)` or `in text`: `text` has that key. */

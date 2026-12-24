@@ -40,7 +40,7 @@ const ANSWERS = new Set(["error", "json", "next", "redirect", "rewrite"]);
 function takesTimeOnly(call: AstNode): boolean {
   const names = (call.arguments ?? []).map((argument) => nameOf(argument) ?? "");
   // `NO_USER_HASH`, and as the first argument for argon2.
-  return names.some((name) => /decoy|^default_?hash$|dummy|fake|invalid|no_?user|placeholder|timing/i.test(name));
+  return names.some((name) => /decoy|dummy|fake|placeholder|^(?:default|invalid|no_?user|timing)\w*hash$/i.test(name));
 }
 
 /** Whether the call asks a yes-or-no question about a secret, a signature or input, and only returns the answer. */
@@ -72,15 +72,18 @@ function startsWithVerifier(owner: AstNode, context: RuleContext): boolean {
   return false;
 }
 
-/** `c.json(…)` for the first parameter `c` of a Hono handler, `Response.json(…)` or `new Response(…)`. */
-function makesAnswer(made: AstNode, usesHono: boolean): boolean {
+/**
+ * `c.json(…)` for the first parameter `c` of a Hono handler, `Response.json(…)` or `new Response(…)`. With `await`, only
+ * for a name that nothing else has: `await res.json(Schema)` reads an answer, and `await client.json(body)` sends one.
+ */
+function makesAnswer(made: AstNode, usesHono: boolean, isAwaited: boolean): boolean {
   const callee = unwrapExpression(made.callee);
   if (made.type === "NewExpression") return ANSWER_MAKERS.has(getIdentifierName(callee) ?? "");
   const method = getMemberPropertyName(callee) ?? "";
   const owner = getIdentifierName(unwrapExpression(callee?.object));
   if (owner === undefined) return false;
   if (ANSWER_MAKERS.has(owner)) return ANSWERS.has(method);
-  if (!usesHono || !HONO_ANSWERS.has(method)) return false;
+  if (!usesHono || !HONO_ANSWERS.has(method) || (isAwaited && !/^(?:c|context|ctx)$/.test(owner))) return false;
   for (let fn = enclosingFunction(made); fn !== undefined; fn = enclosingFunction(fn)) {
     if (fn.params?.some((param) => getIdentifierName(param) === owner) === true) return true;
   }
@@ -119,8 +122,7 @@ export const noDroppedCheck: RuleModule = {
           const callee = unwrapExpression(made.callee);
           const name = getMemberPropertyName(callee) ?? getIdentifierName(callee) ?? "";
           context.report({ node, messageId: "dropped", data: { name } });
-          // `await res.text()` reads the answer of another server, and `await c.json(…)` makes one.
-        } else if ((!isAwaited || made.arguments?.length !== 0) && makesAnswer(made, usesHono)) {
+        } else if (makesAnswer(made, usesHono, isAwaited)) {
           context.report({ node, messageId: "unsentAnswer" });
         }
       },

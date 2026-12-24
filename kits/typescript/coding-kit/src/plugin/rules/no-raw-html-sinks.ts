@@ -24,10 +24,15 @@ const HTML_METHOD_ARGUMENT: ReadonlyMap<string, number> = new Map([
 const DOCUMENT_WRITES = new Set(["write", "writeln"]);
 const DOCUMENT_PROPERTIES = new Set(["document", "contentDocument"]);
 
-function isStatic(node: AstNode | null | undefined, context: RuleContext): boolean {
+function isStatic(node: AstNode | null | undefined, context: RuleContext, seen = new Set<AstNode>()): boolean {
   const target = resolveConstExpr(node, context);
+  // `const html = `<p>${html}</p>`` leads back to itself, and adds nothing to what the rest says.
+  if (target !== undefined && seen.has(target)) return true;
   // `<p>${isOpen ? "<b></b>" : ""}</p>`: every part of it is written in the code.
-  if (target?.type === "TemplateLiteral") return target.expressions?.every((part) => isStatic(part, context)) === true;
+  if (target?.type === "TemplateLiteral") {
+    seen.add(target);
+    return target.expressions?.every((part) => isStatic(part, context, seen)) === true;
+  }
   return resolveAllStaticStringValues(target, context) !== undefined;
 }
 

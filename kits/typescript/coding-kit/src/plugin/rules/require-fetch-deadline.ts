@@ -228,14 +228,19 @@ function sendsKeptSecret(context: RuleContext, init: AstNode | undefined): boole
 const OWN_BASE = /(?:^|\.)(?:location(?:\.(?:href|origin))?|baseURI|(?:req|request)\.url)$|^import\.meta\.url$/;
 
 /** The start of the address, when it is written here: `/api/` in `/api/${id}`. */
-function addressStart(context: RuleContext, node: AstNode | undefined): string {
+function addressStart(context: RuleContext, node: AstNode | undefined, seen = new Set<AstNode>()): string {
   const target = resolveConstExpr(node, context);
-  if (target?.type === "TemplateLiteral") return target.quasis?.[0]?.value.cooked ?? "";
-  if (target?.type === "BinaryExpression") return addressStart(context, target.left ?? undefined);
-  if (target?.type === "NewExpression" && getIdentifierName(unwrapExpression(target.callee)) === "URL") {
+  // `const url = new URL(url)` leads back to itself.
+  if (target === undefined || seen.has(target)) return "";
+  seen.add(target);
+  if (target.type === "TemplateLiteral") return target.quasis?.[0]?.value.cooked ?? "";
+  if (target.type === "BinaryExpression") return addressStart(context, target.left ?? undefined, seen);
+  if (target.type === "NewExpression" && getIdentifierName(unwrapExpression(target.callee)) === "URL") {
     const [path, base] = target.arguments ?? [];
     // The base picks the host: `new URL("/users", API_URL)`.
-    return base === undefined || OWN_BASE.test(context.sourceCode.getText(base)) ? addressStart(context, path) : "";
+    return base === undefined || OWN_BASE.test(context.sourceCode.getText(base))
+      ? addressStart(context, path, seen)
+      : "";
   }
   return getStringValue(target) ?? "";
 }

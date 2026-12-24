@@ -16,9 +16,10 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { matchedBy } from "../origin.ts";
 
-/** What another file says about a key, by its name. */
-const ASKS_KEY = /allow|block|danger|forbid|proto|safe/i;
+/** What another file says about a key, by its name. A list of `protocols` says nothing. */
+const ASKS_KEY = /allow|block|danger|forbid|proto(?!c)|safe/i;
 
 /** The name of a function or a method, and of the variable that holds it. */
 function functionName(fn: AstNode): string | undefined {
@@ -53,13 +54,15 @@ function loopedObject(key: AstNode, context: RuleContext): AstNode | undefined {
   return loop?.type === "ForOfStatement" ? listedObject(loop.right, context) : undefined;
 }
 
-/** `isUnsafeKey(key)`, and `FORBIDDEN_KEYS.has(key)` with a list of another file. */
+/** `isUnsafeKey(key)`, and `FORBIDDEN_KEYS.has(key)` or `config.blocked.has(key)` with a list that is not written here. */
 function knowsKey(call: AstNode, context: RuleContext): boolean {
   const callee = unwrapExpression(call.callee);
   const method = nameOf(callee) ?? "";
   if (method !== "has" && method !== "includes") return ASKS_KEY.test(method);
   const list = resolveConstExpr(callee?.object, context);
-  return list?.type === "Identifier" && ASKS_KEY.test(getIdentifierName(list) ?? "");
+  const isMember = list?.type === "MemberExpression";
+  const name = isMember && isAstNode(list.property) ? list.property.name : getIdentifierName(list);
+  return typeof name === "string" && ASKS_KEY.test(name);
 }
 
 /** `Object.hasOwn(into, key)`, `into.hasOwnProperty(key)` and `Object.prototype.hasOwnProperty.call(into, key)`. */
@@ -70,6 +73,19 @@ function asksOwn(call: AstNode, into: string, context: RuleContext): boolean {
   const argument = context.sourceCode.getText(call.arguments?.[0]);
   if (method === "call") return owner.endsWith("hasOwnProperty") && argument === into;
   return /^hasOwn(?:Property)?$/.test(method) && (argument === into || owner === into);
+}
+
+/** The keys that `/^(?:__proto__|constructor)$/.test(key)` and `key.startsWith("__")` ask for. */
+function wordsAsked(
+  call: AstNode,
+  isKey: (part: AstNode | null | undefined) => boolean,
+  context: RuleContext,
+): readonly string[] {
+  const { text, pattern } = matchedBy(call, context);
+  if (isKey(text)) return pattern?.source.split(/\W+/) ?? [];
+  const callee = unwrapExpression(call.callee);
+  const isStart = getMemberPropertyName(callee) === "startsWith" && isKey(callee?.object);
+  return isStart && getStringValue(call.arguments?.[0])?.startsWith("__") === true ? ["__proto__"] : [];
 }
 
 /**
@@ -86,10 +102,11 @@ function isCareful(
   const { getText } = context.sourceCode;
   const names = new Set<string>();
   const asks = { key: false, value: false };
+  /** `key` or `String(key)`. */
+  const isKey = (part: AstNode | null | undefined): boolean =>
+    [key, `String(${key})`].includes(getText(part ?? undefined));
   walkAst(merge, (part) => {
     names.add(getStringValue(part) ?? "");
-    // `/^(?:__proto__|constructor|prototype)$/.test(key)`.
-    if (part.value instanceof RegExp) for (const word of part.value.source.split(/\W+/)) names.add(word);
     // `BLOCKED.has(key)`, with the list outside the function.
     const made = part.type === "Identifier" ? resolveConstExpr(part, context) : undefined;
     if (/^(?:Array|New)Expression$/.test(made?.type ?? "")) for (const word of literalsIn(made)) names.add(word);
@@ -98,9 +115,10 @@ function isCareful(
     const isObject = [part.parent?.left, part.parent?.right].some((side) => getStringValue(side) === "object");
     asks.value ||= isTypeof && isObject && values.includes(getText(part.argument ?? undefined));
     if (part.type !== "CallExpression") return;
+    for (const word of wordsAsked(part, isKey, context)) names.add(word);
     const argument = getText(part.arguments?.[0]);
     asks.value ||= /^is\w*(?:obj|record)/i.test(nameOf(part.callee) ?? "") && values.includes(argument);
-    asks.key ||= argument === key && knowsKey(part, context);
+    asks.key ||= isKey(part.arguments?.[0]) && knowsKey(part, context);
     asks.key ||= asksOwn(part, into, context);
   });
   // `constructor` leads there too, but not where the target's value has to be an object: it is a function.

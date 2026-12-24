@@ -86,15 +86,32 @@ function isMadeHere(token: AstNode, context: RuleContext): boolean {
   return /^sign/i.test(nameOf(resolveConstExpr(token, context)?.callee) ?? "");
 }
 
-/** `await answer.json()` and `await client.exchange(code)`, also in `Tokens.parse(…)`, and not `await readBody(event)`. */
-function isAnswer(node: AstNode | null | undefined, context: RuleContext): boolean {
+/** `readBody(event)` and `getForm(request)` read what a visitor sent. */
+const READS_INPUT = /^(?:get|parse|read)\w*(?:body|form|input|json|params?|payload|query)$/i;
+/** `exchangeCode(c, code)` takes the request along, and asks the provider. */
+const ASKS_PROVIDER = /code|exchange|grant|token/i;
+
+/**
+ * `await answer.json()` and `await client.exchange(code)`, also in `Tokens.parse(…)` and as the `data` of either, and not
+ * `await readBody(event)`.
+ */
+function isAnswer(node: AstNode | null | undefined, context: RuleContext, seen = new Set<AstNode>()): boolean {
   const target = resolveConstExpr(node, context);
-  const call = target?.type === "AwaitExpression" ? unwrapExpression(target.argument) : target;
-  if (call?.type !== "CallExpression") return /^(?:account|tokens?)$/.test(nameOf(call) ?? "");
+  // `const tokens = parse(tokens)` leads back to itself.
+  if (target === undefined || seen.has(target)) return false;
+  seen.add(target);
+  if (getMemberPropertyName(target) === "data") return isAnswer(target.object, context, seen);
+  const call = target.type === "AwaitExpression" ? unwrapExpression(target.argument) : target;
+  if (call?.type !== "CallExpression") {
+    const { node: declared, name } = findVariable(target, context)?.defs?.[0] ?? {};
+    const isData = declared?.id?.type === "ObjectPattern" && getPropertyName(name?.parent?.key) === "data";
+    return /^(?:account|tokens?)$/.test(nameOf(call) ?? "") || (isData && isAnswer(declared.init, context, seen));
+  }
   const parts = call.arguments ?? [];
-  if (/parse$/i.test(nameOf(call.callee) ?? "")) return parts.some((part) => isAnswer(part, context));
-  const isRead = parts.some((part) => /^(?:c|ctx|context|event|req|request)$/.test(nameOf(part) ?? ""));
-  return call !== target && !isRead;
+  const name = nameOf(call.callee) ?? "";
+  if (/parse$/i.test(name)) return parts.some((part) => isAnswer(part, context, seen));
+  const getsRequest = parts.some((part) => /^(?:c|context|ctx|event|req|request)$/.test(nameOf(part) ?? ""));
+  return call !== target && !READS_INPUT.test(name) && (!getsRequest || ASKS_PROVIDER.test(name));
 }
 
 /**
@@ -104,7 +121,9 @@ function isAnswer(node: AstNode | null | undefined, context: RuleContext): boole
 function isFromProvider(token: AstNode, context: RuleContext): boolean {
   if (originOf(token, context) === "request") return false;
   // `const idToken = tokens.id_token`.
-  const made = resolveConstExpr(token, context);
+  const value = resolveConstExpr(token, context);
+  // `tokens.idToken()`.
+  const made = value?.type === "CallExpression" ? unwrapExpression(value.callee) : value;
   if (made === undefined || ![token, made].some((part) => /^id_?token$/i.test(nameOf(part) ?? ""))) return false;
   if (made.type === "MemberExpression") return isAnswer(made.object, context);
   return isAnswer(findVariable(made, context)?.defs?.[0]?.node?.init, context);

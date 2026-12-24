@@ -13,6 +13,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 import { originOf } from "../origin.ts";
+import { calledFunction } from "../url-host.ts";
 
 /** Express says that the text of `res.send(text)` is HTML, and a browser guesses it for `res.end(text)`. */
 const ANSWER_METHODS = new Set(["end", "send", "write"]);
@@ -25,31 +26,43 @@ function answerName(callee: AstNode | undefined): string | undefined {
   return getIdentifierName(owner);
 }
 
-/** The names that a text or an object is made of: `page` in `page + "</p>"`, and `headers` in `{ headers }`. */
+/** The names that a text or an object is made of: `page` in `page + "</p>"`, `out` in `out.join("")`, `headers` in `{ headers }`. */
 function namesIn(node: AstNode | null | undefined): readonly AstNode[] {
   const target = unwrapExpression(node);
   if (target?.type === "Identifier") return [target];
+  if (target?.type === "CallExpression") return namesIn(unwrapExpression(target.callee)?.object);
   if (target?.type === "BinaryExpression") return [target.left, target.right].flatMap(namesIn);
   if (target?.type === "TemplateLiteral") return (target.expressions ?? []).flatMap(namesIn);
   return (target?.properties ?? []).flatMap(({ value }) => (isAstNode(value) ? namesIn(value) : []));
 }
 
 /**
- * The texts in a value, and in the lines that put something into its names: `headers = new Headers()`,
- * `headers.set("content-type", …)`. Only what stands in quotes: `Record<string, unknown>` is no tag.
+ * The texts in a value, in the lines that put something into its names (`headers = new Headers()`,
+ * `headers.set("content-type", …)`), and in the functions of this file that make it. Only what stands in quotes:
+ * `Record<string, unknown>` is no tag.
  */
 function textsOf(node: AstNode | undefined, context: RuleContext): string {
   const uses = namesIn(node).flatMap((name) => findVariable(name, context)?.references ?? []);
   const lines = uses
     .map(({ identifier }) => closest(identifier, ({ type }) => /Statement$|Function|^VariableDeclarator$/.test(type)))
-    .filter((line) => line?.type === "ExpressionStatement" || line?.type === "VariableDeclarator");
+    // `(item) => (html += "<li>")`.
+    .map((line) => (isAstNode(line?.body) ? unwrapExpression(line.body) : line))
+    .filter((line) =>
+      /^(?:AssignmentExpression|CallExpression|ExpressionStatement|VariableDeclarator)$/.test(line?.type ?? ""),
+    );
   const texts: string[] = [];
-  for (const part of [node, ...lines]) {
-    walkAst(part, ({ value, quasis = [] }) => {
-      if (typeof value === "string") texts.push(value);
-      texts.push(...quasis.map((quasi) => quasi.value.raw));
+  const functions = new Set<AstNode>();
+  const read = (part: AstNode | undefined): void => {
+    walkAst(part, (inner) => {
+      if (typeof inner.value === "string") texts.push(inner.value);
+      texts.push(...(inner.quasis ?? []).map(({ value }) => value.raw));
+      const called = inner.type === "CallExpression" ? calledFunction(inner, context) : undefined;
+      if (called === undefined || functions.has(called)) return;
+      functions.add(called);
+      read(called);
     });
-  }
+  };
+  for (const part of [node, ...lines]) read(part);
   return texts.join("\n");
 }
 

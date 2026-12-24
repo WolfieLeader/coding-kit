@@ -1,10 +1,12 @@
 import {
   closest,
   enclosingFunction,
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
   getPropertyName,
+  getStringValue,
   isAstNode,
   nameOf,
   resolveConstExpr,
@@ -19,8 +21,17 @@ const STEPS = new Set(["+", "-"]);
 /** The database holds the row, or refuses the second of two writers. */
 const HOLDS_ROW =
   /\.for\(\s*["'`](?:no key )?update|\bFOR (?:NO KEY )?UPDATE\b|isolationLevel|SERIALIZABLE|REPEATABLE READ|\.forUpdate\(/i;
-/** `claimed.attempts` and `where: leased(row)`: one worker took this very row, and no other gets it until it is done. */
-const CLAIMED = /^(?:claimed|leased)/i;
+/**
+ * One worker took this very row, and no other gets it until it is done: `claimed.attempts`, `claimedJob.attempts`. A
+ * `claimedCoupon` is one that a customer used.
+ */
+const CLAIMED = /^(?:claimed|leased)(?:event|item|job|message|row|task)?s?$/i;
+/** `await claimJobs(10)` and `await queue.lease()`. */
+const CLAIMS = /^(?:claim|lease)/i;
+/** `eq(jobs.status, "claimed")` and `eq(jobs.leaseId, leaseId)` in a `where` ask whether this worker still has the row. */
+const HAS_ROW = /^(?:claimed|leased?|locked)(?:_?(?:by|id))?$/i;
+/** They let a row through that someone else changed. */
+const ORDERS = /^(?:gte?|lte?|ne|not)$/;
 
 /** What says which version of a row was read. Such code compares it before it writes. */
 const VERSIONS = /^(?:lock|revision|version)|^updated_?at$/i;
@@ -69,6 +80,8 @@ function readBefore(property: AstNode, context: RuleContext): AstNode | undefine
 function isCompared(statement: AstNode, old: AstNode, context: RuleContext): boolean {
   const { getText } = context.sourceCode;
   const row = getText(old.object ?? undefined);
+  const isSame = ({ parent }: AstNode): boolean =>
+    !ORDERS.test((parent?.type === "Property" ? getPropertyName(parent.key) : nameOf(parent?.callee)) ?? "");
   let found = false;
   walkAst(statement, (node) => {
     const isOption = node.type === "Property" && getPropertyName(node.key) === "where" && isAstNode(node.value);
@@ -78,11 +91,24 @@ function isCompared(statement: AstNode, old: AstNode, context: RuleContext): boo
         const isVersion =
           VERSIONS.test(getMemberPropertyName(inner) ?? "") && getText(inner.object ?? undefined) === row;
         const isOurs = CLAIMED.test(getIdentifierName(inner.callee) ?? "") && getText(inner.arguments?.[0]) === row;
-        found ||= getText(inner) === getText(old) || isVersion || isOurs;
+        const isRead = getText(inner) === getText(old) || isVersion;
+        const word = getStringValue(inner) ?? getMemberPropertyName(inner) ?? getPropertyName(inner.key) ?? "";
+        found ||= (isRead && isSame(inner)) || isOurs || HAS_ROW.test(word);
       });
     }
   });
   return found;
+}
+
+/** `job` in `const [job] = await claimJobs()` and in `for (const job of claimed)`: a queue handed it out. */
+function isClaimed(row: AstNode | null | undefined, context: RuleContext): boolean {
+  const name = getIdentifierName(unwrapExpression(row));
+  if (row == null || name === undefined) return false;
+  const declared = findVariable(row, context)?.defs?.[0]?.node;
+  const loop = declared?.parent?.parent;
+  const from = unwrapExpression(loop?.type === "ForOfStatement" ? loop.right : declared?.init);
+  const made = from?.type === "AwaitExpression" ? unwrapExpression(from.argument) : from;
+  return CLAIMED.test(name) || CLAIMS.test(nameOf(made?.callee) ?? "") || CLAIMED.test(getIdentifierName(made) ?? "");
 }
 
 function isMethod(call: AstNode | null | undefined, name: string): boolean {
@@ -123,7 +149,7 @@ export const noStaleWrite: RuleModule = {
         const within = enclosingFunction(enclosingFunction(node)) ?? enclosingFunction(node);
         for (const property of values.properties ?? []) {
           const old = property.type === "Property" ? readBefore(property, context) : undefined;
-          if (old === undefined || isCompared(statement, old, context) || CLAIMED.test(getText(old))) continue;
+          if (old === undefined || isCompared(statement, old, context) || isClaimed(old.object, context)) continue;
           if (HOLDS_ROW.test(getText(within))) continue;
           const column = getPropertyName(property.key) ?? "";
           context.report({ node: property, messageId: "staleWrite", data: { old: getText(old), column } });

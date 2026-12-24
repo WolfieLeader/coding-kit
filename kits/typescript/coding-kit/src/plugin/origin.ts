@@ -91,8 +91,10 @@ const ROUTE_PARTS = new Map([
   ["json", "body"],
   ["param", "params"],
 ]);
-/** They return the text that goes in, in another form. */
-const DECODERS = new Set(["String", "atob", "decodeURI", "decodeURIComponent", "unescape"]);
+/** They put back what an escape took out: `%3C` is a `<` again. */
+const DECODERS = new Set(["atob", "decodeURI", "decodeURIComponent", "unescape"]);
+/** What is left of a text can begin with something else than the text did. */
+const CUTS = new Set(["replace", "replaceAll", "slice", "split", "substring"]);
 /** `Query.parse(input)`, `v.safeParse(Query, input)` and `Schema.decodeUnknownSync(Query)(input)`. */
 export const PARSES =
   /^(?:safe)?(?:decode|parser?|validate)(?:Unknown)?(?:Async|Effect|Either|Exit|Option|Promise|Sync)?$/i;
@@ -354,16 +356,32 @@ const ONLY_WORDS =
 const WORDS_AND_DASHES =
   /^\^(?:(?:\[-?(?:\\[dw-]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)+-?\]|\\[dw-]|[\w-])(?:[+*?]|\{\d+(?:,\d*)?\})?)+\$$/;
 
-/** One character of a pattern: `[a-z]`, `\d` or `v`. */
-const ONE = String.raw`(?:\[(?:\\.|[^\]\\])+\]|\\[dw]|\w)`;
-/** The first one, after one that may be missing: `v?\d`. */
-const FIRST = new RegExp(String.raw`^(?:(${ONE})[?*])?(${ONE})(?![?*]|\{0)`);
+/** One character of a pattern: `[a-z]`, `\d`, `@` or `v`. */
+const ONE = String.raw`(?:\[(?:\\.|[^\]\\])+\]|\\[dw]|[\w@/])`;
+/** The first one, after one that may be missing: `v?\d`, `(?:v)?\d`. */
+const FIRST = new RegExp(String.raw`^(?:(${ONE}|\((?:\?:)?${ONE}+\))[?*])?(${ONE})(?![?*]|\{0)`);
+
+/** Whether a pattern is one of several, `^a|b$`, and not only in a group: `^(?:a|b)$`. */
+function hasWays(source: string): boolean {
+  let depth = 0;
+  let isInList = false;
+  for (let at = 0; at < source.length; at += 1) {
+    const character = source.charAt(at);
+    if (character === "\\") at += 1;
+    else if (isInList) isInList = character !== "]";
+    else if (character === "[") isInList = true;
+    else if (character === "(") depth += 1;
+    else if (character === ")") depth -= 1;
+    else if (character === "|" && depth === 0) return true;
+  }
+  return false;
+}
 
 /** Whether no text that the pattern lets through begins with a `-`: `^[a-z0-9][a-z0-9-]*$`, `^(main|develop)$`. */
 export function refusesDash({ source, multiline }: RegExp): boolean {
-  const [, group] = /^\^\((?:\?:)?([^()]*)\)\$$/.exec(source) ?? [];
-  if (multiline || !source.startsWith("^") || (group === undefined && source.includes("|"))) return false;
+  if (multiline || !source.startsWith("^") || hasWays(source)) return false;
   if (source.startsWith("^(?!-)")) return true;
+  const [, group] = /^\^\((?:\?:)?([^()]*)\)\$$/.exec(source) ?? [];
   return (group?.split("|") ?? [source.slice(1)]).every((way) => {
     const [, optional, first = "-"] = FIRST.exec(way) ?? [];
     return ![optional ?? first, first].some((one) => new RegExp(one).test("-"));
@@ -390,9 +408,10 @@ function takesEveryTag(source: string): boolean {
 }
 
 /** `[^\w\s]` takes everything that HTML reads as more than text. */
-function keepsNoSyntax(source: string): boolean {
+function keepsNoSyntax({ source, flags }: RegExp): boolean {
   if (!/^\[\^(?:\\.|[^\]\\])+\]\+?$/.test(source)) return false;
-  const taken = new RegExp(source);
+  // Without `u`, `\p{L}` is a list of five characters. With `g`, a test begins where the last one ended.
+  const taken = new RegExp(source, flags.replaceAll(/[gy]/g, ""));
   return ["<", ">", "&", '"', "'"].every((character) => taken.test(character));
 }
 
@@ -403,7 +422,7 @@ function isEscapingReplace(call: AstNode, trust: Trust): boolean {
   if (trust === "option") return false;
   if (trust === "html") {
     if (!(pattern instanceof RegExp)) return isForAll && pattern === "<";
-    const isKept = keepsNoSyntax(pattern.source) && typeof replacement === "string" && !/[<>&"']/.test(replacement);
+    const isKept = keepsNoSyntax(pattern) && typeof replacement === "string" && !/[<>&"']/.test(replacement);
     return pattern.global && (isKept || takesEveryTag(pattern.source));
   }
   const quote = replacement === "''" || replacement === '""' ? replacement.charAt(0) : undefined;
@@ -461,19 +480,29 @@ export function implies(
   holds: (part: AstNode, negated: boolean) => boolean,
   negated = false,
   context?: RuleContext,
+  /** What each const says when it is true, and when it is false. */
+  known: readonly [Map<AstNode, boolean>, Map<AstNode, boolean>] = [new Map(), new Map()],
 ): boolean {
   const node = unwrapExpression(test);
   if (node?.type === "UnaryExpression" && node.operator === "!") {
-    return implies(node.argument, holds, !negated, context);
+    return implies(node.argument, holds, !negated, context, known);
   }
-  if (node?.type === "AwaitExpression") return implies(node.argument, holds, negated, context);
+  if (node?.type === "AwaitExpression") return implies(node.argument, holds, negated, context, known);
   if (node?.type === "LogicalExpression") {
-    const sides = [node.left, node.right].map((side) => implies(side, holds, negated, context));
+    const sides = [node.left, node.right].map((side) => implies(side, holds, negated, context, known));
     return node.operator === (negated ? "||" : "&&") ? sides.includes(true) : !sides.includes(false);
   }
   if (node === undefined || holds(node, negated)) return node !== undefined;
   const made = node.type === "Identifier" && context !== undefined ? resolveConstExpr(node, context) : undefined;
-  return made !== undefined && made.type !== "Identifier" && implies(made, holds, negated, context);
+  if (made === undefined || made.type === "Identifier") return false;
+  const answers = known[negated ? 1 : 0];
+  const before = answers.get(made);
+  if (before !== undefined) return before;
+  // `const isKnown = isKnown && …` leads back to itself.
+  answers.set(made, false);
+  const answer = implies(made, holds, negated, context, known);
+  answers.set(made, answer);
+  return answer;
 }
 
 /** What `isAllowed({ redirectPath: next, base })` asks about. In `isAllowed({ user, action, sort })`, that is the user. */
@@ -505,6 +534,8 @@ function allows(
   return implies(
     test,
     (node, negated) => {
+      // `if (next && !ALLOWED.has(next)) return`: past it, `next` is allowed, or empty.
+      if (negated && isValue(node)) return true;
       if (node.type === "BinaryExpression") {
         return node.operator === (negated ? "!==" : "===") && isEqualToOwn(node, isValue, context);
       }
@@ -578,13 +609,13 @@ function rootVariable(node: AstNode, context: RuleContext): ScopeVariable | unde
   return root?.type === "Identifier" ? findVariable(root, context) : undefined;
 }
 
-/** A write to one of them changes the others: `url.host = next` changes `url.origin`. */
+/** A write to one of them changes the others, and the whole URL: `url.host = next` changes `url.origin`. */
 const URL_SITE = /\.(?:host|hostname|href|origin)\.$/;
 
 /** Where the code gives `sort`, or the `data` of `data.sort`, another value. */
 function writesOf(use: AstNode, path: Path, context: RuleContext): readonly AstNode[] {
   const { getText } = context.sourceCode;
-  const text = `${[textOf(use, context), ...path].join(".")}.`.replace(URL_SITE, ".href.");
+  const text = `${[textOf(use, context), ...path].join(".")}.`;
   return (rootVariable(use, context)?.references ?? [])
     .filter((ref) => {
       const { whole } = wholeMember(ref.identifier);
@@ -593,30 +624,32 @@ function writesOf(use: AstNode, path: Path, context: RuleContext): readonly AstN
       const isFilled = parent?.type === "CallExpression" && parent.arguments?.[0] === whole;
       if (isFilled && getText(unwrapExpression(parent.callee)) === "Object.assign") return true;
       if (whole === ref.identifier) return ref.init !== true && ref.isWrite?.() === true;
-      const written = `${getText(whole)}.`.replace(URL_SITE, ".href.");
-      return parent?.type === "AssignmentExpression" && parent.left === whole && text.startsWith(written);
+      if (parent?.type !== "AssignmentExpression" || parent.left !== whole) return false;
+      const written = `${getText(whole)}.`;
+      const url = written.replace(URL_SITE, ".");
+      const isSite = url !== written && [text, text.replace(URL_SITE, ".")].includes(url);
+      return isSite || text.startsWith(written.endsWith(".href.") ? url : written);
     })
     .map(({ identifier }) => identifier);
 }
 
 /** `next = "/"` in `if (!ALLOWED.has(next)) next = "/";`: past it, the value is an allowed one or this one. */
-function replaces(statement: AstNode | null | undefined, use: AstNode, context: RuleContext): boolean {
-  const body = statement?.type === "BlockStatement" ? asNodeList(statement.body) : [statement];
-  const write = body.length === 1 ? unwrapExpression(body[0]?.expression) : undefined;
+function replaces(statement: AstNode, use: AstNode, context: RuleContext): boolean {
+  const write = unwrapExpression(lastStatement(statement)?.expression);
   if (write?.type !== "AssignmentExpression" || write.operator !== "=") return false;
-  const isSame = textOf(write.left, context) === textOf(use, context);
-  return isSame && resolveStaticString(write.right, context) !== undefined;
+  const isOwnValue =
+    resolveStaticString(write.right, context) !== undefined || CONSTANT.test(nameOf(write.right) ?? "");
+  return isOwnValue && textOf(write.left, context) === textOf(use, context);
 }
 
 const LOOPS = new Set(["DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement"]);
 
-const ASSERTS = /^(?:assert|ensure)/i;
-
-/** `assertAllowed` in `assertAllowed(next)` and `await assertAllowed(next)`. */
-function calledName(expression: AstNode | null | undefined): string {
+/** The test in `assert(ALLOWED.has(next))`, or all of `await assertAllowed(next)`: past either, it was right. */
+function assertedBy(expression: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
   const target = unwrapExpression(expression);
   const call = target?.type === "AwaitExpression" ? unwrapExpression(target.argument) : target;
-  return nameOf(call?.callee) ?? "";
+  if (/^(?:assert(?:\.ok)?|invariant)$/.test(textOf(call?.callee, context))) return call?.arguments?.[0];
+  return /^assert/i.test(nameOf(call?.callee) ?? "") ? call : undefined;
 }
 
 /**
@@ -645,7 +678,7 @@ export function isGuarded(
     implies(test, (part, negated) => holds(part, negated) && !isOld(part, own), isNegated, context);
   const isPast = ({ type, consequent, test, expression }: AstNode): boolean => {
     // `assertAllowed(next);` throws when it isn't.
-    if (type === "ExpressionStatement") return ASSERTS.test(calledName(expression)) && says(expression);
+    if (type === "ExpressionStatement") return says(assertedBy(expression, context));
     if (type !== "IfStatement" || !isAstNode(consequent)) return false;
     // A `break` goes past the rest of this block. `break outer` can end one that this code is not in.
     const last = lastStatement(consequent);
@@ -852,9 +885,22 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
   const renamed = new Set<ScopeVariable>();
   /** Functions that parse, and are being read. */
   const asked = new Set<AstNode>();
+  /** Addresses of a URL that are being read: `const url = new URL(url.pathname)` leads back to itself. */
+  const addresses = new Set<AstNode>();
+  /** Whether the code decodes or cuts what is being read: an escape and a safe start no longer say anything about it. */
+  let isChanged = false;
+
+  const changed = (read: () => Origin): Origin => {
+    const before = isChanged;
+    isChanged = true;
+    const origin = read();
+    isChanged = before;
+    return origin;
+  };
 
   const isEscape = (name: string) =>
     !isWritten &&
+    !isChanged &&
     trust !== "option" &&
     (trust === "sql" ? escapesSql(name) : (trust === "html" ? HTML_ESCAPES : ESCAPES).test(name));
 
@@ -939,6 +985,9 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     return argumentOf(unwrapExpression(at.call?.arguments?.[index]), at.outer);
   };
 
+  /** What is read at a path can depend on what becomes of it. */
+  const keyOf = (path: Path): string => [String(isChanged), ...path].join("\0");
+
   /** What a function returns, for a function written in place or named here. */
   const ofResult = (named: AstNode | undefined, path: Path, call?: AstNode): Origin => {
     const fn = argumentOf(named);
@@ -955,7 +1004,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     const gets = (way: Path): Origin => (call === undefined ? ofPassed(named, way) : ofArguments(call, way));
     const around = readingsOf(body);
     const at = around.length === 0 ? path : [];
-    const key = at.join("\0");
+    const key = keyOf(at);
     const before = entered.get(body) ?? new Set();
     // Looked at already, so only what goes in this time is new.
     if (around.some((reading) => reading.key === key) || (reads > MOST_READS && before.has(key))) return gets([""]);
@@ -1077,8 +1126,9 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
       allowsListed(fn, at) {
         return !isWritten && allowsItem(fn, at, context, trust);
       },
-      allowsPattern: (pattern) => (trust === "option" && refusesDash(pattern)) || allowsOnlyWords(pattern, trust),
-      allowsUrl: trust === "option",
+      allowsPattern: (pattern) =>
+        (trust === "option" && !isChanged && refusesDash(pattern)) || allowsOnlyWords(pattern, trust),
+      allowsUrl: () => trust === "option" && !isChanged,
     });
   const ofSent = (schemas: readonly (AstNode | undefined)[], path: Path): Origin =>
     letsText(schemas, path) ? "request" : "fixed";
@@ -1208,11 +1258,14 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     const [first, second] = (call.arguments ?? []).map((argument) => unwrapExpression(argument));
     if (method === "reduce") return worst([ofResult(first, path), ofEach(parts, path)]);
     if (MAPS.has(method)) {
-      const isDecoder = first?.type === "Identifier" && DECODERS.has(getIdentifierName(first) ?? "");
-      return isDecoder ? ofDecoded(callee.object, path) : ofResult(first, path.slice(1));
+      const name = first?.type === "Identifier" ? getIdentifierName(first) : undefined;
+      if (name === "String") return of(callee.object, path);
+      return DECODERS.has(name ?? "") ? changed(() => of(callee.object, path)) : ofResult(first, path.slice(1));
     }
+    if (trust === "option" && CUTS.has(method) && !isChanged) return changed(() => ofDerived(call, callee, path));
     if (REPLACES.has(method)) {
-      return !isWritten && isEscapingReplace(call, trust) ? "fixed" : worst([of(callee.object), of(second)]);
+      const isEscaping = !isWritten && !isChanged && isEscapingReplace(call, trust);
+      return isEscaping ? "fixed" : worst([of(callee.object), of(second)]);
     }
     // `fields.filter((field) => COLUMNS.has(field))`.
     if (!isWritten && PICKING_METHODS.has(method) && first !== undefined && allowsItem(first, [], context, trust))
@@ -1264,14 +1317,9 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     if (parsed !== undefined || name === undefined) return parsed ?? "unknown";
     if (REQUEST_READS.has(name) || COOKIE_READ.test(name)) return "request";
     if (name === "structuredClone") return ofEach(call.arguments, path);
-    return DECODERS.has(name) ? ofDecoded(call.arguments?.[0]) : ofResult(callee, path, call);
+    if (name === "String") return of(call.arguments?.[0]);
+    return DECODERS.has(name) ? changed(() => of(call.arguments?.[0])) : ofResult(callee, path, call);
   };
-
-  /** `decodeURIComponent(url.pathname)` gives back the `<` that a URL holds as `%3C`. */
-  const ofDecoded = (part: AstNode | null | undefined, path: Path = []): Origin =>
-    trust === "html" && /\bpathname\b/.test(context.sourceCode.getText(part ?? undefined))
-      ? originOf(part, context)
-      : of(part, path);
 
   /** The declared type decides what the code leaves open. */
   const typed = (target: AstNode, trace: () => Origin): Origin => {
@@ -1317,7 +1365,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     const { known, open } = frame;
     const isOpen = open.has(variable);
     const at = isOpen ? [] : hasMoved(variable) ? withoutPositions(path) : path;
-    const key = at.join("\0");
+    const key = keyOf(at);
     const answers = known.get(variable) ?? new Map<string, Origin>();
     const found = answers.get(key);
     if (found !== undefined) return found;
@@ -1348,10 +1396,17 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
 
   /** A URL whose path holds `%3C`, and not `<`. In `a:<img src=x>`, which someone else can pick whole, nothing does that. */
   const escapesPath = (target: AstNode): boolean => {
-    if (!/url$|^location$/i.test(nameOf(target.type === "NewExpression" ? target.callee : target) ?? "")) return false;
     const made = resolveConstExpr(target, context);
+    const name = nameOf(made?.type === "NewExpression" ? made.callee : target) ?? "";
+    if (!/url$|^location$/i.test(name)) return false;
     const [address] = made?.type === "NewExpression" ? (made.arguments ?? []) : [];
-    return address === undefined || isRequestUrl(address) || of(address) !== "request";
+    if (address === undefined || isRequestUrl(address)) return true;
+    if (addresses.has(address)) return false;
+    addresses.add(address);
+    const isUrl = resolveConstExpr(address, context)?.type === "NewExpression";
+    const isEscaped = isUrl ? escapesPath(address) : of(address) !== "request";
+    addresses.delete(address);
+    return isEscaped;
   };
 
   const ofMember = (target: AstNode, path: Path): Origin => {
@@ -1424,7 +1479,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
   const of = (part: AstNode | null | undefined, path: Path = []): Origin => {
     const target = unwrapExpression(part);
     if (target === undefined) return "fixed";
-    if (trust === "html" && path[0] === "pathname" && escapesPath(target)) return "fixed";
+    if (trust === "html" && !isChanged && path[0] === "pathname" && escapesPath(target)) return "fixed";
     return path[0] !== undefined && isRequestPart(ownerName(target), path[0])
       ? "request"
       : (ofNode[target.type]?.(target, path) ?? "unknown");
