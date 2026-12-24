@@ -21,6 +21,7 @@ import {
   findDisallowedDisables,
   localGoPackages,
   localWorkerLimit,
+  OutputTail,
   parseArgs,
   runSteps,
   runSuiteSteps,
@@ -289,7 +290,8 @@ describe("parseArgs & buildStepEnv", () => {
     const env = buildStepEnv({ PATH: process.env["PATH"] }, parsed, 18);
     expect(env["NODE_COMPILE_CACHE"]).toBeTruthy();
     expect(env["TURBO_SCM_BASE"]).toBe("origin/release");
-    expect(env["TURBO_CONCURRENCY"]).toBe("50%");
+    // Turborepo multiplies this by the workers that each package's own test run takes.
+    expect(env["TURBO_CONCURRENCY"]).toBe("4");
     expect(env["GOMAXPROCS"]).toBe("9");
     expect(env["RAYON_NUM_THREADS"]).toBe("9");
 
@@ -325,6 +327,40 @@ describe("parseArgs & buildStepEnv", () => {
     const mixed = selectStepsByPart(steps, "pnpm lint,database-1");
     expect(mixed.matched).toStrictEqual([]);
     expect(mixed.error).toContain("database-1");
+  });
+});
+
+describe("OutputTail", () => {
+  const lines = (from: number, to: number): string =>
+    Array.from({ length: to - from }, (_, i) => `line ${String(from + i)}\n`).join("");
+
+  it("keeps the last whole lines, and counts the others", () => {
+    const tail = new OutputTail(100);
+    for (let i = 0; i < 1000; i += 1) tail.push(Buffer.from(`line ${String(i)}\n`));
+    const kept = tail.text.split("\n").length - 1;
+    expect(kept).toBeGreaterThan(5);
+    expect(tail.text).toBe(lines(1000 - kept, 1000));
+    expect(tail.omitted).toBe(1000 - kept);
+  });
+
+  // A tool that prints in a loop filled the memory until the whole run died.
+  it("holds a bounded part of an endless stream, also when it is one line", () => {
+    for (const chunk of [Buffer.alloc(1000, "x"), Buffer.from(`${"é".repeat(500)}\n`)]) {
+      const tail = new OutputTail(5000);
+      for (let i = 0; i < 1000; i += 1) {
+        tail.push(chunk);
+        expect(tail.size).toBeLessThanOrEqual(10_000);
+      }
+      expect(tail.text.length).toBeGreaterThan(1000);
+      expect(tail.text).not.toContain("\uFFFD");
+    }
+  });
+
+  it("changes nothing in a short output", () => {
+    const tail = new OutputTail(100);
+    tail.push(Buffer.from("a\n"));
+    tail.push(Buffer.from("b"));
+    expect([tail.text, tail.omitted]).toStrictEqual(["a\nb", 0]);
   });
 });
 
@@ -385,6 +421,16 @@ describe("runSteps", () => {
     expect(said[1]).toBe("FAIL  missing\n  missing required tool: no-such-tool");
   });
 
+  it("counts the lines it threw away while the step ran", async () => {
+    const { said } = await run([
+      step("endless", 'console.log(Array.from({ length: 300_000 }, (_, i) => i).join("\\n")); process.exitCode = 1;'),
+    ]);
+    expect(said[0]).toMatch(
+      /^FAIL {2}endless\n {2}\.\.\. \(299920 earlier lines omitted\)\n {2}299920\n[^]*\n {2}299999$/,
+    );
+    expect(said[0]?.split("\n")).toHaveLength(82);
+  });
+
   it("is silent about a passing step with quiet, unless the step speaks", async () => {
     const steps = [step("a", 'console.log("x")'), step("b", 'console.log("look: y")', { speaks: true })];
     expect((await run(steps, true)).said).toStrictEqual(["ok    b\n  look: y"]);
@@ -441,6 +487,40 @@ describe("runSuiteSteps", () => {
     using lock = lockFile();
     const lockPath = join(lock.lockPath, "no-such-folder", "suite.lock");
     await expect(runSuiteSteps({ lockPath }, [passing], { quiet: true, env: process.env })).rejects.toThrow("ENOENT");
+  });
+});
+
+// Two worktrees that lint and scan at once take every core and most of the memory, as two test suites do.
+describe("the machine-wide lock", () => {
+  it("is held by one name while the heavy steps run, and by nobody while the light ones do", () => {
+    const repo = mkdtempSync(join(tmpdir(), "coding-kit-locked-"));
+    try {
+      const bin = join(repo, "bin");
+      mkdirSync(bin);
+      symlinkSync(process.execPath, join(bin, "node"));
+      const held = 'test -e "$TMPDIR/suite-lock-verify-suite.lock"';
+      for (const tool of ["opengrep", "pnpm"]) writeFileSync(join(bin, tool), `#!/bin/sh\n${held}\n`, { mode: 0o755 });
+      writeFileSync(join(bin, "shellcheck"), `#!/bin/sh\n! ${held}\n`, { mode: 0o755 });
+      git(repo, ["init", "-b", "main"]);
+      git(repo, ["commit", "--allow-empty", "-m", "init"]);
+      mkdirSync(join(repo, "node_modules/coding-kit/opengrep"), { recursive: true });
+      const scripts = { typecheck: "tsc", lint: "oxlint", test: "vitest run" };
+      writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts }));
+      writeFileSync(join(repo, "app.ts"), "");
+      writeFileSync(join(repo, "run.sh"), "");
+
+      const steps = ["shellcheck", "opengrep", "pnpm typecheck", "pnpm lint", "pnpm test"];
+      const { stdout, stderr } = spawnSync(
+        "node",
+        [join(import.meta.dirname, "verify.ts"), "--base=main", `--part=${steps.join(",")}`],
+        { cwd: repo, encoding: "utf8", env: { HOME: repo, TMPDIR: repo, PATH: `${bin}:/usr/bin:/bin` } },
+      );
+      expect(`${stdout}${stderr}`.replaceAll(/ \(\d+ms\)/g, "").trim()).toBe(
+        steps.map((name) => `ok    ${name}`).join("\n"),
+      );
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });
 

@@ -12,7 +12,7 @@ export type Step = {
   readonly args: readonly string[];
   readonly cwd?: string;
   readonly heavy?: boolean;
-  /** Runs under the machine-wide suite lock so parallel worktrees do not contend on CPU or RAM. */
+  /** Runs under the machine-wide suite lock, so that parallel worktrees and repositories don't fight over CPU and RAM. */
   readonly suite?: boolean;
   /** Prints what a passing step says, also with --quiet. */
   readonly speaks?: boolean;
@@ -68,7 +68,11 @@ export function parseArgs(argv: readonly string[], env: NodeJS.ProcessEnv = proc
 }
 
 const MAX_FAILURE_LINES = 80;
-const SUITE_LOCK_TIMEOUT_MS = 10 * 60_000;
+/** What is kept of each stream of a step, far more than the lines that a failure shows. */
+const MAX_OUTPUT_BYTES = 256 * 1024;
+
+/** One lock for every repository on this computer that runs this script: their heavy steps share its cores and memory. */
+export const SUITE_LOCK: SuiteLockOptions = { name: "verify-suite", timeoutMs: 10 * 60_000 };
 
 /** Half of local cores (minimum 2) so developer machines stay responsive while agents run in parallel. */
 export function localWorkerLimit(cpus: number = availableParallelism()): number {
@@ -105,7 +109,8 @@ export function buildStepEnv(
   // Cap local concurrency at half the machine so parallel agent worktrees never peg CPU or RAM.
   if (env["CI"] === undefined) {
     const workers = String(localWorkerLimit(cpus));
-    env["TURBO_CONCURRENCY"] ??= "50%";
+    // Each task starts workers of its own, so half the cores here would be half of them times half of them.
+    env["TURBO_CONCURRENCY"] ??= String(localGoPackages(cpus));
     env["GOMAXPROCS"] ??= workers;
     env["RAYON_NUM_THREADS"] ??= workers;
   }
@@ -414,6 +419,51 @@ export function selectStepsByPart<T extends { readonly name: string }>(
   return { matched };
 }
 
+/** The end of what a step prints, from the start of a line. All of it can be more than the memory holds. */
+export class OutputTail {
+  #chunks: Buffer[] = [];
+  #size = 0;
+  #omitted = 0;
+  readonly #maxBytes: number;
+
+  constructor(maxBytes: number = MAX_OUTPUT_BYTES) {
+    this.#maxBytes = maxBytes;
+  }
+
+  push(chunk: Buffer): void {
+    this.#chunks.push(chunk);
+    this.#size += chunk.length;
+    // Cut only at twice the limit, so that a stream of small chunks isn't copied again for each one.
+    if (this.#size <= 2 * this.#maxBytes) return;
+    const all = Buffer.concat(this.#chunks);
+    const cut = all.length - this.#maxBytes;
+    const nextLine = all.indexOf("\n", cut) + 1;
+    // A line longer than the limit is cut inside.
+    const start = nextLine === 0 || nextLine === all.length ? cut : nextLine;
+    this.#omitted += all.toString("latin1", 0, start).split("\n").length - 1;
+    // A copy, because a view keeps all of it in memory.
+    this.#chunks = [Buffer.from(all.subarray(start))];
+    this.#size = all.length - start;
+  }
+
+  get text(): string {
+    return Buffer.concat(this.#chunks).toString();
+  }
+
+  get size(): number {
+    return this.#size;
+  }
+
+  /** How many lines came before the text. */
+  get omitted(): number {
+    return this.#omitted;
+  }
+}
+
+function withOmitted(text: string, lines: number): string {
+  return lines === 0 ? text : `... (${String(lines)} earlier lines omitted)\n${text}`;
+}
+
 /** `show`: print the text also with --quiet. */
 type StepResult = { readonly ok: boolean; readonly show: boolean; readonly text: string };
 
@@ -433,45 +483,33 @@ async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> 
   }
 
   const started = Date.now();
-  const { status, stdout, stderr } = await new Promise<{
-    status: number | null;
-    stdout: string;
-    stderr: string;
-  }>((resolve) => {
+  const out = new OutputTail();
+  const err = new OutputTail();
+  const status = await new Promise<number | null>((resolve) => {
     const child = spawn(step.program, step.args, {
       cwd: step.cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],
     });
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
     child.on("error", (error) => err.push(Buffer.from(String(error))));
-    child.on("close", (code) => {
-      resolve({
-        status: code,
-        stdout: Buffer.concat(out).toString(),
-        stderr: Buffer.concat(err).toString(),
-      });
-    });
+    child.on("close", resolve);
   });
   const title = `${step.name} (${String(Date.now() - started)}ms)`;
   const indent = (text: string): string => text.replaceAll(/^/gm, "  ");
 
   if (status !== 0) {
-    const lines = [stdout, stderr]
-      .map((text) => text.trimEnd())
+    const lines = [out, err]
+      .map(({ text }) => text.trimEnd())
       .filter(Boolean)
       .join("\n")
       .split("\n");
     const shown = lines.slice(-MAX_FAILURE_LINES);
-    if (shown.length < lines.length) {
-      shown.unshift(`... (${String(lines.length - shown.length)} earlier lines omitted)`);
-    }
-    return { ok: false, show: true, text: `FAIL  ${title}\n${indent(shown.join("\n"))}` };
+    const omitted = out.omitted + err.omitted + lines.length - shown.length;
+    return { ok: false, show: true, text: `FAIL  ${title}\n${indent(withOmitted(shown.join("\n"), omitted))}` };
   }
-  const said = step.speaks === true ? stdout.trimEnd() : "";
+  const said = step.speaks === true ? withOmitted(out.text.trimEnd(), out.omitted) : "";
   return {
     ok: true,
     show: said !== "",
@@ -688,6 +726,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
       name: "opengrep",
       program: "opengrep",
       optional,
+      suite: true,
       args: ["scan", "--config", opengrepRules, "--no-rewrite-rule-ids", "--error", "--quiet", ...targets],
     });
   }
@@ -715,7 +754,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
           program: "pnpm",
           args: ["run", script],
           heavy: script === "test" && options.full,
-          suite: script === "test",
+          suite: true,
         });
       }
     }
@@ -796,7 +835,7 @@ async function main(): Promise<void> {
   let failed = await runSteps(lightSteps, { quiet: options.quiet, env: stepEnv });
 
   if (lockedSteps.length > 0) {
-    failed += await runSuiteSteps({ name: "verify-suite", timeoutMs: SUITE_LOCK_TIMEOUT_MS }, lockedSteps, {
+    failed += await runSuiteSteps(SUITE_LOCK, lockedSteps, {
       quiet: options.quiet,
       env: stepEnv,
       limit: 1,
