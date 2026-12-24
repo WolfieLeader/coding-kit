@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/go-playground/validator/v10"
@@ -203,6 +204,34 @@ func TestDecode(t *testing.T) {
 	}
 }
 
+func TestDecodeUnreadable(t *testing.T) {
+	t.Parallel()
+
+	r := httptest.NewRequest(http.MethodPost, "/orders", iotest.ErrReader(errors.New("the client hung up")))
+	r.Header.Set("Content-Type", "application/json")
+	_, err := validate.Decode[Order](validator.New(validator.WithRequiredStructEnabled()), httptest.NewRecorder(), r)
+	if err == nil || err.Error() != "validate: (body) unreadable" {
+		t.Errorf("got %v, want (body) unreadable", err)
+	}
+}
+
+// TestWriteErrorHidesOthers checks that an error from elsewhere, or one that JSON
+// can't hold, answers with a bare 500.
+func TestWriteErrorHidesOthers(t *testing.T) {
+	t.Parallel()
+
+	for _, err := range []error{
+		errors.New("pq: password authentication failed"),
+		&validate.Error{Status: http.StatusBadRequest, Issues: []validate.Issue{{Path: "\xff", Code: "null"}}},
+	} {
+		w := httptest.NewRecorder()
+		validate.WriteError(w, err)
+		if w.Code != http.StatusInternalServerError || w.Body.String() != "Internal Server Error\n" {
+			t.Errorf("%v: got %d %q, want a bare 500", err, w.Code, w.Body)
+		}
+	}
+}
+
 // TestIssuesAreCapped sends thousands of bad elements: the answer stops at
 // MaxIssues, so the work stays linear in the body.
 func TestIssuesAreCapped(t *testing.T) {
@@ -382,6 +411,39 @@ type Big struct {
 	N jsontext.Value `json:"n"`
 }
 
+// Hides has fields that are no members: one that its tag leaves out, and an unexported one.
+type Hides struct {
+	Name   string `json:"name"`
+	Secret string `json:"-"`
+	seen   bool   //nolint:unused // encoding/json/v2 must not see it.
+}
+
+// Itself decodes itself, so what is inside it is not for a path to name.
+type Itself struct {
+	N int `json:"n"`
+}
+
+func (i *Itself) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Itself
+
+	return json.UnmarshalDecode(dec, (*plain)(i))
+}
+
+type HoldsItself struct {
+	Own Itself `json:"own"`
+}
+
+type Rated struct {
+	Stars int `json:"stars" validate:"lte=5"`
+}
+
+type Pointers struct {
+	Rated
+	Ship  *Rated   `json:"ship"`
+	Items []*Rated `json:"items" validate:"dive"`
+	More  *[]Rated `json:"more" validate:"omitnil,dive"`
+}
+
 // TestShapes covers targets beyond a plain struct: embedded fallbacks,
 // lists and maps of structs, case-insensitive names and numbers too large
 // for a float64.
@@ -436,6 +498,15 @@ func TestShapes(t *testing.T) {
 		{"case ignore other case", parse[Flags](v), `{"ADMIN":true}`, ""},
 		{"case ignore folded", parse[Flags](v), `{"ad_min":true}`, ""},
 		{"case ignore wrong type", parse[Flags](v), `{"ADMIN":"yes"}`, "/admin invalid_type"},
+		{"left out", parse[Hides](v), `{"name":"a"}`, ""},
+		{"left out set", parse[Hides](v), `{"name":"a","Secret":"x"}`, "(body) unknown_key"},
+		{"unexported set", parse[Hides](v), `{"name":"a","seen":true}`, "(body) unknown_key"},
+		{"decodes itself", parse[HoldsItself](v), `{"own":{"n":"x"}}`, "/own invalid_type"},
+		{"keys for a list", parse[Order](v), `{"tags":{"S3CRET":1,"S3CRET":2}}`, "/tags invalid_type"},
+		{
+			"rules behind embeds and pointers", parse[Pointers](v), `{"stars":6,"ship":{"stars":7},"items":[{"stars":8}],"more":[{"stars":9}]}`,
+			"/stars lte=5; /ship/stars lte=5; /items/0/stars lte=5; /more/0/stars lte=5",
+		},
 		{"big number", parse[Big](v), `{"n":1e400}`, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
