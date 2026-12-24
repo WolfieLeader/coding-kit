@@ -898,6 +898,7 @@ tsTester.run("effect-error-channel (loops that must wait)", getRule("effect-erro
     inGen("while (true) { const job = yield* Queue.take(jobs); yield* run(job); }"),
     inGen("for (;;) { yield* Effect.log('tick'); yield* Effect.sleep('1 second'); }"),
     inGen("for (const id of ids) { yield* load(id); }"),
+    inGen("for (const id of ids) { yield* Effect.logInfo(cache.users.get(id)); }"),
     inGen(
       "while (true) { const page = yield* db.select().from(t).limit(9); if (page.next === null) break; at = page.next; }",
     ),
@@ -911,6 +912,10 @@ tsTester.run("effect-error-channel (loops that must wait)", getRule("effect-erro
   ],
   invalid: [
     { code: inGen("for (const id of ids) { yield* http.get(id); }"), errors: [{ messageId: "yieldInLoop" }] },
+    {
+      code: inGen("for (const id of ids) { yield* db.query.users.findFirst({ where: { id } }); }"),
+      errors: [{ messageId: "yieldInLoop" }],
+    },
     {
       code: inGen("for (let i = 0; i < ids.length; i += 1) { yield* db.select().from(t).where(eq(t.id, ids[i])); }"),
       errors: [{ messageId: "yieldInLoop" }],

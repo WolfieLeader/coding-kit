@@ -265,7 +265,7 @@ func (k *Kit) linters(repo fs.FS) ([]byte, error) {
 			continue
 		}
 
-		fmt.Fprintf(&out, "| `%s` | %s | %s | %s | %s | %s | %s |\n", d.Name, ruling(d), cell(d.Why), row[0], row[1], row[2], row[3])
+		fmt.Fprintf(&out, "| [`%[1]s`](https://golangci-lint.run/docs/linters/configuration/#%[1]s) | %[2]s | %[3]s | %[4]s | %[5]s | %[6]s | %[7]s |\n", d.Name, ruling(d), cell(d.Why), row[0], row[1], row[2], row[3])
 	}
 
 	if err := errors.Join(missing...); err != nil {
@@ -275,6 +275,18 @@ func (k *Kit) linters(repo fs.FS) ([]byte, error) {
 	k.checksPage(&out)
 
 	return []byte(out.String()), nil
+}
+
+// checkDocs is where each linter with checks of its own explains them.
+var checkDocs = map[string]string{
+	"gocritic":    "https://go-critic.com/overview.html",
+	"godoclint":   "https://github.com/godoc-lint/godoc-lint",
+	"gosec":       "https://github.com/securego/gosec/blob/master/RULES.md",
+	"govet":       "https://pkg.go.dev/golang.org/x/tools/go/analysis/passes",
+	"modernize":   "https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/modernize",
+	"revive":      "https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md",
+	"staticcheck": "https://staticcheck.dev/docs/checks/",
+	"testifylint": "https://github.com/Antonboom/testifylint",
 }
 
 // checksPage renders the checks inside the linters that have their own.
@@ -291,7 +303,7 @@ func (k *Kit) checksPage(out *strings.Builder) {
 	}
 
 	for _, linter := range names {
-		fmt.Fprintf(out, "\n### %s\n\n| Decision | Checks | Why |\n| --- | --- | --- |\n", linter)
+		fmt.Fprintf(out, "\n### %s\n\n[What each check means](%s).\n\n| Decision | Checks | Why |\n| --- | --- | --- |\n", linter, checkDocs[linter])
 
 		for _, group := range k.Checks[linter] {
 			fmt.Fprintf(out, "| %s | %s | %s |\n", group.State, code(group.Checks), cell(group.Why))

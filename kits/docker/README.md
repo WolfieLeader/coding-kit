@@ -51,21 +51,21 @@ Every rule across all four sources is decided with a factual reason and verified
 | BuildKit v0.35.2 checks | Dockerfile frontend static checks (`SecretsUsedInArgOrEnv`, `UndefinedArgInFrom`, etc.) | [buildkit.yaml](buildkit.yaml) (22 checks) |
 | Kit checks | Pinning, non-root deployed stages, UTC, `.dockerignore`, and Compose security, run by [scripts/check-docker.ts](scripts/check-docker.ts) | [checks.yaml](checks.yaml) (11 checks) |
 
-The kit's own checks in [checks.yaml](checks.yaml):
+The kit's own checks. [RULES.md](RULES.md) shows bad and good code for each, and where other tools explain theirs:
 
 | Check | Fails on |
 | --- | --- |
-| `pinned-image` | a `FROM`, `COPY --from`, `RUN --mount=from=`, or `# syntax=` image without both a tag and a `@sha256:` digest, or using `latest` |
-| `final-user` | a deployed stage that ends with no `USER` or with a non-numeric / root (`0`) user |
-| `utc-timezone` | a deployed stage that sets `ENV TZ` to a timezone other than UTC |
-| `dockerignore` | a build with no `.dockerignore` or `<Dockerfile>.dockerignore` |
-| `compose-schema` | a Compose file `docker compose config` rejects |
-| `compose-privileged` | `privileged: true`, a privileged hook, or `cap_add: [ALL]` |
-| `compose-unconfined` | `seccomp:unconfined`, `apparmor:unconfined`, `label:disable`, or `systempaths=unconfined` |
-| `compose-docker-socket` | a bind mount of `docker.sock` or `podman.sock` |
-| `compose-host-namespace` | `network_mode`, `pid`, `ipc`, `uts`, `cgroup`, or `userns_mode` set to `host` |
-| `compose-pinned-image` | a service image without a tag and digest (variable-interpolated images are left to the deployer) |
-| `compose-inline-dockerfile` | `dockerfile_inline`, which Dockerfile linters do not read |
+| [`pinned-image`](RULES.md#pinned-image) | a `FROM`, `COPY --from`, `RUN --mount=from=`, or `# syntax=` image without both a tag and a `@sha256:` digest, or using `latest` |
+| [`final-user`](RULES.md#final-user) | a deployed stage that ends with no `USER` or with a non-numeric / root (`0`) user |
+| [`utc-timezone`](RULES.md#utc-timezone) | a deployed stage that sets `ENV TZ` to a timezone other than UTC |
+| [`dockerignore`](RULES.md#dockerignore) | a build with no `.dockerignore` or `<Dockerfile>.dockerignore` |
+| [`compose-schema`](RULES.md#compose-schema) | a Compose file `docker compose config` rejects |
+| [`compose-privileged`](RULES.md#compose-privileged) | `privileged: true`, a privileged hook, or `cap_add: [ALL]` |
+| [`compose-unconfined`](RULES.md#compose-unconfined) | `seccomp:unconfined`, `apparmor:unconfined`, `label:disable`, or `systempaths=unconfined` |
+| [`compose-docker-socket`](RULES.md#compose-docker-socket) | a bind mount of `docker.sock` or `podman.sock` |
+| [`compose-host-namespace`](RULES.md#compose-host-namespace) | `network_mode`, `pid`, `ipc`, `uts`, `cgroup`, or `userns_mode` set to `host` |
+| [`compose-pinned-image`](RULES.md#compose-pinned-image) | a service image without a tag and digest (variable-interpolated images are left to the deployer) |
+| [`compose-inline-dockerfile`](RULES.md#compose-inline-dockerfile) | `dockerfile_inline`, which Dockerfile linters do not read |
 
 A Dockerfile BuildKit cannot parse or turn into a build fails step 2 with an error, so no kit check repeats it.
 

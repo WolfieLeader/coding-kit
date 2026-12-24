@@ -1,0 +1,34 @@
+# no-sensitive-output
+
+Keep secrets, whole requests and error details out of logs and responses.
+
+**Stack:** Security, Hono · **Runs:** Backend (prod)
+
+## Why
+
+Logs are copied to many places, and a response goes to whoever asked. `env` and `req` hold keys and cookies, and an error's message can name hosts, paths and SQL.
+
+## ❌ Bad
+
+```ts
+logger.info({ env }, "started");
+```
+
+```ts
+c.json({ detail: err.message }, 500);
+```
+
+## ✅ Good
+
+```ts
+logger.info({ region: env.REGION }, "started");
+```
+
+```ts
+logger.error({ err }, "payment failed");
+c.json({ error: "payment_failed" }, 500);
+```
+
+## Details
+
+Refuse whole `env`, whole `req`, env secrets and credentials in logs and responses, and error internals in responses (including `Bun.serve({ development: true })` without an `error` handler). The message of an error class that the project wrote may be sent, its stack never.

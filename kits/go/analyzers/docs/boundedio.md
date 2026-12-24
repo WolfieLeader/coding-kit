@@ -1,0 +1,74 @@
+# boundedio
+
+Read a request's body and unpacked data only up to a limit.
+
+**Stack:** HTTP · **Runs:** Always
+
+## Why
+
+A caller can send as many bytes as they like, and a few kilobytes of gzip can unpack to gigabytes. Either one takes all the memory.
+
+## ❌ Bad
+
+```go
+import (
+	"io"
+	"net/http"
+)
+
+func upload(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	return io.ReadAll(r.Body)
+}
+```
+
+```go
+import (
+	"compress/gzip"
+	"io"
+)
+
+func unpack(gz *gzip.Reader) ([]byte, error) {
+	return io.ReadAll(gz)
+}
+```
+
+## ✅ Good
+
+```go
+import (
+	"io"
+	"net/http"
+)
+
+func upload(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	return io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+}
+```
+
+`io.LimitReader` alone cuts the data with no error, so read one byte more and check.
+
+```go
+import (
+	"compress/gzip"
+	"errors"
+	"io"
+)
+
+const maxSize = 10 << 20
+
+func unpack(gz *gzip.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(gz, maxSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxSize {
+		return nil, errors.New("the file is too large")
+	}
+
+	return data, nil
+}
+```
+
+## Details
+
+Unbounded reads of `http.Request.Body` and `*gzip.Reader` (decompression bombs). The fix it names: `http.MaxBytesReader` for request bodies, which fails past the limit; for gzip, read at most n+1 bytes and fail when more than n arrive, since `io.LimitReader` alone cuts the data with no error. A response body is left out: the program picked who answers.

@@ -1,0 +1,91 @@
+/// The examples of RULES.md: the kit reports each bad one, by its own check alone, and no good one, and
+/// Blood itself accepts them all.
+namespace coding_kit
+
+/// A block of RULES.md, with the check whose section it is in.
+priv struct Example {
+    check: str
+    is_bad: bool
+    language: str
+    code: str
+}
+
+priv fn examples_of(text: str) -> Vec<Example> {
+    let all: Vec<Example> = []
+    let check = ""
+    let is_bad = false
+    // The block that is open, which starts with its language.
+    let block: Option<str> = .None
+    for line in text.lines() {
+        if block is .Some(open) {
+            if line != "```" {
+                block = .Some("$open$line\n")
+                continue
+            }
+            let end = open.find("\n") ?? continue
+            all.push(Example { check: check.clone(), is_bad, language: open[..end].clone(), code: open[end + 1..].clone() })
+            block = .None
+        } else if line.starts_with("```") {
+            block = .Some("${line[3..]}\n")
+        } else if line.starts_with("## ") {
+            check = line[3..].clone()
+        } else if line.starts_with("❌") || line.starts_with("✅") {
+            is_bad = line.starts_with("❌")
+        }
+    }
+    all
+}
+
+/// The checks that report an example: of a tree as `git ls-files` prints it, a manifest, or code.
+priv fn reports_on(example: Example, manifest: str) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
+    let found = if example.language == "text" {
+        stores(example.code.trim().split("\n"))
+    } else if example.code.starts_with("Package {") {
+        check_files([File { path: "package.blood", text: example.code.clone() }])?
+    } else {
+        check_files([
+            File { path: "package.blood", text: manifest.clone() },
+            File { path: "main.blood", text: example.code.clone() },
+        ])?
+    }
+    found.map({ f => f.check.clone() })
+}
+
+test "each example of RULES.md is what it says" {
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
+        let manifest = std.sys.Fs.read_text("testdata/fixtures/clean/package.blood")?
+        let readme = std.sys.Fs.read_text("README.md")?
+        let examples = examples_of(std.sys.Fs.read_text("RULES.md")?)
+        // An assert doesn't print its values.
+        let wrong: u64 = 0
+        for example in examples {
+            let want: Vec<str> = if example.is_bad { [example.check.clone()] } else { [] }
+            let got = reports_on(example, manifest)?
+            if got == want { continue }
+            wrong += 1
+            std.sys.Stdio.eprintln("${example.check}: ${got.len()} reports, want ${want.len()} of its own:\n${example.code}")
+        }
+        assert wrong == 0
+        for check in CHECKS {
+            for is_bad in [true, false] { assert examples.any({ e => e.check == check.0 && e.is_bad == is_bad }) }
+            assert readme.contains("(RULES.md#${check.0})")
+        }
+    }
+}
+
+test "blood check and blood lint accept each example of RULES.md" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        copy_fixture("clean", t.path())?
+        let i: u64 = 0
+        for example in examples_of(std.sys.Fs.read_text("RULES.md")?) {
+            i += 1
+            if example.language != "blood" || example.code.starts_with("Package {") { continue }
+            write_file(t.join("example_$i.blood")?, "namespace clean.example_$i\n\n${example.code}")?
+        }
+        assert call(t.path(), "blood", ["pkg", "fetch"])?.1 == 0
+        assert call(t.path(), "blood", ["check"])? == ("ok: check\n", 0)
+        assert call(t.path(), "blood", ["lint", "clean"])? == ("ok: 0 lint findings\n", 0)
+    }
+}

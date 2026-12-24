@@ -13,9 +13,10 @@ import { effectDiagnostics } from "../src/oxlint/effect-diagnostics.ts";
 import { defineCodingKitConfig, layerSpecs, OPT_IN_KIT_RULES, picks } from "../src/oxlint/index.ts";
 import { canonicalizeOxlintRuleName } from "../src/oxlint/rule-names.ts";
 import { resolveStack } from "../src/oxlint/stack.ts";
-import type { CodingKitConfigOptions, OxlintPluginKey } from "../src/oxlint/types.ts";
+import type { OxlintPluginKey } from "../src/oxlint/types.ts";
 import { codingKitRules } from "../src/plugin/index.ts";
 import { baselineDecisions, stylelintDecisions } from "../src/stylelint/decisions.ts";
+import { EVERY_LAYER } from "./every-layer.ts";
 
 interface OxlintRuleEntry {
   readonly scope: string;
@@ -265,7 +266,7 @@ describe("upstream rule completeness", () => {
     const analyzerRows = [
       ...fs
         .readFileSync(path.join(repoRoot, "kits/go/analyzers/README.md"), "utf8")
-        .matchAll(/^\| `[a-z0-9]+` \| (custom|`golang\.org\/x\/tools`) \|/gm),
+        .matchAll(/^\| \[`[a-z0-9]+`\]\(docs\/[a-z0-9]+\.md\) \| (custom|`golang\.org\/x\/tools`) \|/gm),
     ];
     const goPasses = `${String(analyzerRows.length)} \`go/analysis\` passes`;
     const goCustom = `${String(analyzerRows.filter((row) => row[1] === "custom").length)} custom Go analyzers`;
@@ -337,19 +338,6 @@ function regexpRuleCount(): number {
   const config = defineCodingKitConfig({ runtime: ["universal"], style: "plain" });
   return Object.keys(config.rules ?? {}).filter((name) => name.startsWith("regexp/")).length;
 }
-
-/** Stacks that between them turn on every layer (checked below), so a rule some layer turns on shows up here. */
-const EVERY_LAYER: readonly CodingKitConfigOptions[] = [
-  { runtime: ["node"], style: "plain", kind: "service" },
-  { runtime: ["bun-compile"], style: "effect", server: "effect-server" },
-  { runtime: ["cloudflare-workers"], style: "plain", server: "hono" },
-  { runtime: ["browser"], style: "plain", framework: "tanstack-start" },
-  { runtime: ["node", "browser"], style: "plain", framework: "nextjs" },
-  { runtime: ["node", "browser"], style: "plain", framework: "astro" },
-  { runtime: ["browser"], style: "effect", frontend: "effect-ui" },
-  { runtime: ["node"], style: "plain", kind: "library" },
-  { runtime: ["node"], style: "plain", kind: "cli" },
-];
 
 function rulesOnInSomeLayer(): Set<string> {
   const on = new Set<string>();

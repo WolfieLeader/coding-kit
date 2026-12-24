@@ -1,0 +1,37 @@
+# httperrortext
+
+Log a server error, and don't send its text.
+
+**Stack:** HTTP · **Runs:** Always
+
+## Why
+
+The text of an internal error can name hosts, users, file paths and SQL, and it goes to whoever asked.
+
+## ❌ Bad
+
+```go
+import "net/http"
+
+func fail(w http.ResponseWriter, err error) {
+	http.Error(w, err.Error(), http.StatusInternalServerError)
+}
+```
+
+## ✅ Good
+
+```go
+import (
+	"log/slog"
+	"net/http"
+)
+
+func fail(w http.ResponseWriter, err error) {
+	slog.Error("request failed", "err", err)
+	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+}
+```
+
+## Details
+
+`http.Error(w, msg, code)` with a constant 5xx `code` and a `msg` that holds an error's text (`err.Error()`, or an error passed to `fmt.Sprint`, `Sprintf` or `Sprintln`): a server error's text can name hosts, users, paths, SQL or secrets. Fix: log the error and send `http.StatusText(code)`. A 4xx (the caller's own mistake) and a status known only at run time are not reported.

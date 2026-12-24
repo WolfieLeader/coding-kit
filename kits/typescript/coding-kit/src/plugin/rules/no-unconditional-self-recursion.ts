@@ -12,6 +12,10 @@ function isDirectSelfCall(rawExpr: AstNode | null | undefined, fnName: string): 
   const expr = unwrapExpression(rawExpr);
   if (expr === undefined) return false;
   if (expr.type === "AwaitExpression") return isDirectSelfCall(expr.argument, fnName);
+  // `depth(node.parent) + 1` runs both sides, unlike `&&`, `||` and `??`.
+  if (expr.type === "BinaryExpression") {
+    return isDirectSelfCall(expr.left, fnName) || isDirectSelfCall(expr.right, fnName);
+  }
   if (expr.type !== "CallExpression") return false;
   return getIdentifierName(unwrapExpression(expr.callee)) === fnName;
 }

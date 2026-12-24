@@ -1,0 +1,293 @@
+# Docker rules
+
+Each check of [`check-docker.ts`](scripts/check-docker.ts): why it's there, what it reports, and what to write instead. [Other tools' rules](#rules-of-other-tools) are at the end.
+
+`go test ./kits/docker/` runs every example. hadolint and BuildKit accept the bad ones, so only this script catches them.
+
+## pinned-image
+
+A tag moves when its publisher pushes again, so the same Dockerfile builds other code tomorrow. A digest names one image for good, and the tag beside it says which release it is.
+
+❌ The image has no digest:
+
+```dockerfile
+FROM gcr.io/distroless/static-debian13:nonroot
+COPY server /server
+USER 65532:65532
+ENTRYPOINT ["/server"]
+```
+
+❌ An image that `COPY` pulls counts too:
+
+```dockerfile
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+COPY --from=busybox:1.37.0 /bin/wget /wget
+USER 65532:65532
+ENTRYPOINT ["/wget"]
+```
+
+✅ Give it a tag and a digest:
+
+```dockerfile
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+COPY server /server
+USER 65532:65532
+ENTRYPOINT ["/server"]
+```
+
+## final-user
+
+A container runs as root unless its image says otherwise. Kubernetes can't check a user's name, so with `runAsNonRoot` it only starts a numeric one.
+
+❌ No `USER`, so it runs as root:
+
+```dockerfile
+FROM debian:13.2-slim@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+COPY server /server
+ENTRYPOINT ["/server"]
+```
+
+❌ Kubernetes refuses a name:
+
+```dockerfile
+FROM debian:13.2-slim@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+COPY server /server
+USER nobody
+ENTRYPOINT ["/server"]
+```
+
+✅ A number that isn't 0:
+
+```dockerfile
+FROM debian:13.2-slim@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+COPY server /server
+USER 65532:65532
+ENTRYPOINT ["/server"]
+```
+
+## dockerignore
+
+With no ignore file, the whole folder goes to the build. `COPY . .` then puts `.env` and `.git` in the image.
+
+❌ Nothing keeps `.env` out:
+
+```dockerfile
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+WORKDIR /app
+COPY . .
+USER 65532:65532
+CMD ["server.js"]
+```
+
+✅ Leave everything out, then name what goes in:
+
+```dockerfile
+# Dockerfile
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+WORKDIR /app
+COPY . .
+USER 65532:65532
+CMD ["server.js"]
+# .dockerignore
+*
+!server.js
+```
+
+## compose-schema
+
+Docker Compose refuses a file with a key it doesn't know, but you only see that when you run it.
+
+❌ `port` is no key of a service:
+
+```yaml
+services:
+  app:
+    image: ${APP_IMAGE}
+    port: ["8080:8080"]
+```
+
+✅ `ports` is:
+
+```yaml
+services:
+  app:
+    image: ${APP_IMAGE}
+    ports: ["8080:8080"]
+```
+
+## compose-privileged
+
+A privileged container has every capability and the host's devices. A process in it can take over the host.
+
+❌ Everything is open:
+
+```yaml
+services:
+  vpn:
+    image: ${VPN_IMAGE}
+    privileged: true
+```
+
+❌ `ALL` is the same thing:
+
+```yaml
+services:
+  vpn:
+    image: ${VPN_IMAGE}
+    cap_add: [ALL]
+```
+
+✅ Add only the capability it needs:
+
+```yaml
+services:
+  vpn:
+    image: ${VPN_IMAGE}
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+```
+
+## compose-unconfined
+
+Seccomp, AppArmor and SELinux keep a container away from the host's kernel. `unconfined` turns that off.
+
+❌ No system call is blocked:
+
+```yaml
+services:
+  browser:
+    image: ${BROWSER_IMAGE}
+    security_opt: ["seccomp:unconfined"]
+```
+
+✅ A profile that allows the calls it needs:
+
+```yaml
+services:
+  browser:
+    image: ${BROWSER_IMAGE}
+    security_opt: ["seccomp:./chrome-seccomp.json", "no-new-privileges:true"]
+```
+
+## compose-docker-socket
+
+Whoever can write to the Docker socket can start a privileged container, so the socket is root on the host. `:ro` doesn't help: it protects the file, and not what you send through it.
+
+❌ The proxy can control the host:
+
+```yaml
+services:
+  proxy:
+    image: ${PROXY_IMAGE}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+```
+
+✅ Give it a file with what it needs:
+
+```yaml
+services:
+  proxy:
+    image: ${PROXY_IMAGE}
+    volumes:
+      - ./routes.yaml:/etc/proxy/routes.yaml:ro
+```
+
+## compose-host-namespace
+
+With `host`, the container sees the host's network, processes or memory, as if it had no container around it.
+
+❌ It can reach every port that listens on the host:
+
+```yaml
+services:
+  api:
+    image: ${API_IMAGE}
+    network_mode: host
+```
+
+✅ Open the one port:
+
+```yaml
+services:
+  api:
+    image: ${API_IMAGE}
+    ports: ["8080:8080"]
+```
+
+## compose-pinned-image
+
+The same as [`pinned-image`](#pinned-image), for an image that Compose pulls. An image that comes from a variable is up to whoever sets it.
+
+❌ `18` is another release next month:
+
+```yaml
+services:
+  db:
+    image: postgres:18
+```
+
+✅ Give it a tag and a digest:
+
+```yaml
+services:
+  db:
+    image: postgres:18.1-alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+```
+
+## compose-inline-dockerfile
+
+No linter reads a Dockerfile that is inside a Compose file.
+
+❌ Nothing checks these lines:
+
+```yaml
+services:
+  app:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM debian
+        COPY . /app
+```
+
+✅ Put it in a file:
+
+```yaml
+services:
+  app:
+    build:
+      context: .
+      dockerfile: app.Dockerfile
+```
+
+## utc-timezone
+
+Another time zone skips an hour and repeats one each year, so logs go out of order and a daily job runs twice.
+
+❌ The container lives in New York:
+
+```dockerfile
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+ENV TZ=America/New_York
+COPY server /server
+USER 65532:65532
+ENTRYPOINT ["/server"]
+```
+
+✅ Leave it at UTC, and turn a time into the user's zone when you show it:
+
+```dockerfile
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+COPY server /server
+USER 65532:65532
+ENTRYPOINT ["/server"]
+```
+
+## Rules of other tools
+
+| Tool | On or off, and why | What each rule means |
+| --- | --- | --- |
+| hadolint | [hadolint.yaml](hadolint.yaml) | `https://github.com/hadolint/hadolint/wiki/DL3006` |
+| ShellCheck, in `RUN` | [shellcheck.yaml](shellcheck.yaml) | `https://www.shellcheck.net/wiki/SC2086` |
+| BuildKit | [buildkit.yaml](buildkit.yaml) | [Docker's build checks](https://docs.docker.com/reference/build-checks/) |

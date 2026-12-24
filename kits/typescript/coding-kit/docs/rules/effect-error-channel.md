@@ -1,0 +1,79 @@
+# effect-error-channel
+
+Give each failure a type, and never lose one.
+
+**Stack:** Effect · **Runs:** Prod only (Effect files)
+
+## Why
+
+Effect tracks failures in its types, but only when you name them. A failure without a type can't be handled by name, `Effect.die("text")` has no stack trace, and an Effect that nobody runs does nothing, silently.
+
+## ❌ Bad
+
+Without `catch`, the failure has no useful type.
+
+```ts
+import { Effect } from "effect";
+
+const user = Effect.tryPromise({ try: () => fetch(url, { signal }) });
+```
+
+Every failure disappears here.
+
+```ts
+import { Effect } from "effect";
+
+const saved = save(order).pipe(Effect.catch(() => Effect.void));
+```
+
+One query per item, one after the other.
+
+```ts
+import { Effect } from "effect";
+
+const program = Effect.gen(function* () {
+  for (const id of ids) {
+    yield* db.query.users.findFirst({ where: { id } });
+  }
+});
+```
+
+This is thrown past everything that handles typed errors.
+
+```ts
+import { Effect } from "effect";
+
+const program = Effect.gen(function* () {
+  const user = yield* loadUser;
+  if (!user.isActive) throw new Error("inactive");
+});
+```
+
+## ✅ Good
+
+```ts
+import { Data, Effect } from "effect";
+
+class HttpError extends Data.TaggedError("HttpError")<{ cause: unknown }> {}
+
+const user = Effect.tryPromise({
+  try: () => fetch(url, { signal }),
+  catch: (cause) => new HttpError({ cause }),
+});
+```
+
+```ts
+import { Effect } from "effect";
+
+const saved = save(order).pipe(Effect.catch((error) => Effect.logError(error)));
+```
+
+```ts
+import { Effect } from "effect";
+
+const users = Effect.forEach(ids, loadUser, { concurrency: 4 });
+```
+
+## Details
+
+No text or caught value as a failure (the compiler reports a plain `new Error()`: use `tsconfig/effect.json`), `Effect.try*` catch mappers, bounded concurrency, no database read or request per list item (queue, polling and first-match loops pass), no rejecting `Effect.promise`, no unrun Effects. `Effect.ignore` and a named `catchTag` say that a failure may be dropped, so they pass; `Effect.ignoreCause` and an empty `catchAll` don't.

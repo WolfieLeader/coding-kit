@@ -168,19 +168,26 @@ Without the check, this call can hang a request forever, or follow a redirect an
 
 ### What it catches, by stack
 
-One example each, from the 89 custom TypeScript rules and the 24 custom Go analyzers:
+One example each, from the 89 custom TypeScript rules, the 24 custom Go analyzers and the other kits' own checks. Each link leads to bad and good code for every one of them, and the tests run all of it:
 
 | Stack | A bug it stops |
 | --- | --- |
-| [Hono](./kits/typescript/coding-kit/README.md#hono-rules) | `cors({ origin: (o) => o, credentials: true })` lets any site read a signed-in user's answers |
-| [Effect and Effect UI](./kits/typescript/coding-kit/README.md#effect-and-effect-ui-rules) | `Effect.ignore(save)` drops the error with no log |
-| [React](./kits/typescript/coding-kit/README.md#react-rules) | a timer or listener that `useEffect` starts and never stops |
-| [TanStack](./kits/typescript/coding-kit/README.md#tanstack-rules) | a `redirect()` that is built and never thrown, so nobody is redirected |
-| [Next.js and Astro](./kits/typescript/coding-kit/README.md#nextjs-and-astro-rules) | middleware that protects pages by matching their path, which other spellings of the path get around |
-| [Drizzle](./kits/typescript/coding-kit/README.md#drizzle-rules) | `db.delete(users).where(and(undefined))` deletes every row |
-| [Security](./kits/typescript/coding-kit/README.md#security-rules) | `token === expected` leaks the token through timing |
-| [Tests](./kits/typescript/coding-kit/README.md#tests-rules) | a test with no assertion, which can never fail |
+| [Hono](./kits/typescript/coding-kit/docs/rules/README.md#hono) | `cors({ origin: (o) => o, credentials: true })` lets any site read a signed-in user's answers |
+| [Effect and Effect UI](./kits/typescript/coding-kit/docs/rules/README.md#effect) | `Effect.ignore(save)` drops the error with no log |
+| [React](./kits/typescript/coding-kit/docs/rules/README.md#react) | a timer or listener that `useEffect` starts and never stops |
+| [TanStack](./kits/typescript/coding-kit/docs/rules/README.md#tanstack) | a `redirect()` that is built and never thrown, so nobody is redirected |
+| [Next.js and Astro](./kits/typescript/coding-kit/docs/rules/README.md#nextjs) | middleware that protects pages by matching their path, which other spellings of the path get around |
+| [Drizzle](./kits/typescript/coding-kit/docs/rules/README.md#drizzle) | `db.delete(users).where(and(undefined))` deletes every row |
+| [Security](./kits/typescript/coding-kit/docs/rules/README.md#security) | `token === expected` leaks the token through timing |
+| [Tests](./kits/typescript/coding-kit/docs/rules/README.md#tests) | a test with no assertion, which can never fail |
 | [Go](./kits/go/analyzers/README.md) | goose migrations that two deploys run at once, because neither takes a lock |
+| [SQL](./kits/sql/RULES.md) | an `UPDATE` with no `WHERE`, which turns off every user |
+| [GitHub Actions](./kits/github-actions/RULES.md) | tests on Node 26 and a release built with Node 24 |
+| [Docker](./kits/docker/RULES.md) | a container that gets the Docker socket, and so controls the host |
+| [Kubernetes](./kits/kubernetes/RULES.md) | a Service that sends traffic before the app is ready |
+| [Terraform](./kits/terraform/RULES.md) | state with no lock, so two runs can overwrite each other |
+| [Blood](./kits/blood/RULES.md) | a missing filter that drops the `WHERE`, so a `DELETE` takes every row |
+| [Repo](./kits/repo/RULES.md) | a sign-in bypass for tests that reaches the browser bundle |
 
 ## Products 📦
 

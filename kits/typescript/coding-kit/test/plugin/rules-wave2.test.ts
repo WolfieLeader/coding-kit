@@ -138,6 +138,8 @@ tsTester.run("no-unconditional-self-recursion", getRule("no-unconditional-self-r
   valid: [
     "function fact(n: number): number { if (n <= 1) return 1; return n * fact(n - 1); }",
     'export async function randomUUID() { const { randomUUID } = await import("uncrypto"); return randomUUID(); }',
+    "function depth(node?: Node): number { return node === undefined ? 0 : depth(node.parent) + 1; }",
+    "function last(node: Node): boolean { return node.isLast || last(node.next); }",
   ],
   invalid: [
     {
@@ -146,6 +148,10 @@ tsTester.run("no-unconditional-self-recursion", getRule("no-unconditional-self-r
     },
     {
       code: "const spin = () => spin();",
+      errors: [{ messageId: "unconditionalRecursion" }],
+    },
+    {
+      code: "function depth(node: Node): number { return depth(node.parent) + 1; }",
       errors: [{ messageId: "unconditionalRecursion" }],
     },
   ],

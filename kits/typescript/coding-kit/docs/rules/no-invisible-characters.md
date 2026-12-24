@@ -1,0 +1,35 @@
+# no-invisible-characters
+
+Refuses characters that you can't see in the source.
+
+**Stack:** Security · **Runs:** Always
+
+## Why
+
+A hidden character makes code read differently from what runs, which is how a Trojan Source attack gets past review. Below, `<U+202E>` stands for the hidden character.
+
+## ❌ Bad
+
+```ts
+const role = "user<U+202E>admin";
+```
+
+```ts
+const name = "a<U+200B>b";
+```
+
+## ✅ Good
+
+Write the escape when you need the character.
+
+```ts
+const zeroWidthSpace = "\u200B";
+```
+
+```ts
+const flag = "☀️";
+```
+
+## Details
+
+Refuse Trojan Source BiDi controls, zero-width chars, and Unicode Tag characters. A pair of direction isolates may stay in right-to-left text, and so may the zero-width space between Thai, Lao, Khmer or Burmese letters and the flags of England, Scotland and Wales.

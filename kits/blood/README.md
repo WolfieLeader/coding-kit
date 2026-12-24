@@ -69,23 +69,25 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 
 ## The checks
 
+[RULES.md](RULES.md) shows bad and good code for each.
+
 | Check | Fails on | Write instead |
 | --- | --- | --- |
-| `sql-all-rows` | A `DELETE` or an `UPDATE` with no `WHERE`, or whose `WHERE` is only `sql.opt` pieces that can all be `.None` | A `WHERE`. Write `WHERE true` when you mean every row |
-| `sql-text` | A value inside the text of a query | `sql"... WHERE name = $name"`, which binds it |
-| `sql-invalid` | A query that Blood's own SQLite refuses with the tables that your code creates: a misspelled column, a missing table, a broken statement | The column that is there |
-| `sql-null` | `= NULL`, or `=` with an `Option` | `IS NULL`, `IS $value`, or `sql.opt` |
-| `sql-not-in` | `NOT IN (SELECT ...)` over a column that can be `NULL`: one `NULL` and it matches nothing | `NOT EXISTS` |
-| `sql-and-or` | `AND` and `OR` side by side | Brackets |
-| `sql-no-order` | `LIMIT` with no `ORDER BY`. `LIMIT 1` and `LIMIT 2` are fine | `ORDER BY` a unique column |
-| `sql-required-column` | `ADD COLUMN ... NOT NULL` with no `DEFAULT`: it fails on a table that has rows | A `DEFAULT` |
-| `shell-text` | A value inside a script that `sh -c` or `shell_command` runs | `std.sys.command` with `args`, or `$$1` in the script |
-| `secret-type` | A `password`, `api_key`, `access_token` and the like of type `str` | `std.Redacted<str>` |
-| `deadline-off` | `http.ClientTimeout` with `total_ms: 0` | A limit, or `ClientTimeout.streaming()` |
-| `stop-signal` | `Signals.open` that has `.Int` and no `.Term` | `[.Int, .Term]` |
-| `metric-label` | A metric label such as `user_id` or `request_id` | A log field or a trace |
-| `toolchain-pin` | A project with no `toolchain` | `blood toolchain use 0.0.19` |
-| `store-in-git` | Tracked files under `.blood/` | `.blood/` in `.gitignore` |
+| [`sql-all-rows`](RULES.md#sql-all-rows) | A `DELETE` or an `UPDATE` with no `WHERE`, or whose `WHERE` is only `sql.opt` pieces that can all be `.None` | A `WHERE`. Write `WHERE true` when you mean every row |
+| [`sql-text`](RULES.md#sql-text) | A value inside the text of a query | `sql"... WHERE name = $name"`, which binds it |
+| [`sql-invalid`](RULES.md#sql-invalid) | A query that Blood's own SQLite refuses with the tables that your code creates: a misspelled column, a missing table, a broken statement | The column that is there |
+| [`sql-null`](RULES.md#sql-null) | `= NULL`, or `=` with an `Option` | `IS NULL`, `IS $value`, or `sql.opt` |
+| [`sql-not-in`](RULES.md#sql-not-in) | `NOT IN (SELECT ...)` over a column that can be `NULL`: one `NULL` and it matches nothing | `NOT EXISTS` |
+| [`sql-and-or`](RULES.md#sql-and-or) | `AND` and `OR` side by side | Brackets |
+| [`sql-no-order`](RULES.md#sql-no-order) | `LIMIT` with no `ORDER BY`. `LIMIT 1` and `LIMIT 2` are fine | `ORDER BY` a unique column |
+| [`sql-required-column`](RULES.md#sql-required-column) | `ADD COLUMN ... NOT NULL` with no `DEFAULT`: it fails on a table that has rows | A `DEFAULT` |
+| [`shell-text`](RULES.md#shell-text) | A value inside a script that `sh -c` or `shell_command` runs | `std.sys.command` with `args`, or `$$1` in the script |
+| [`secret-type`](RULES.md#secret-type) | A `password`, `api_key`, `access_token` and the like of type `str` | `std.Redacted<str>` |
+| [`deadline-off`](RULES.md#deadline-off) | `http.ClientTimeout` with `total_ms: 0` | A limit, or `ClientTimeout.streaming()` |
+| [`stop-signal`](RULES.md#stop-signal) | `Signals.open` that has `.Int` and no `.Term` | `[.Int, .Term]` |
+| [`metric-label`](RULES.md#metric-label) | A metric label such as `user_id` or `request_id` | A log field or a trace |
+| [`toolchain-pin`](RULES.md#toolchain-pin) | A project with no `toolchain` | `blood toolchain use 0.0.19` |
+| [`store-in-git`](RULES.md#store-in-git) | Tracked files under `.blood/` | `.blood/` in `.gitignore` |
 
 **The tests keep the list honest.** They run `blood check` and `blood lint` on [45 planted mistakes](testdata/fixtures/flagged) and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
 

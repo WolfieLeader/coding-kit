@@ -60,18 +60,18 @@ tofu providers lock \
 
 The facts behind them are in [atlases/terraform/](../../atlases/terraform/README.md).
 
-In addition to the TFLint rulesets in [`rules/`](rules), [`check-terraform.ts`](scripts/check-terraform.ts) runs 8 structural checks decided in [`decisions.yaml`](decisions.yaml) over the files git tracks (a root module is a directory with a `backend` or `cloud` block):
+In addition to the TFLint rulesets in [`rules/`](rules), [`check-terraform.ts`](scripts/check-terraform.ts) runs 8 structural checks decided in [`decisions.yaml`](decisions.yaml) over the files git tracks (a root module is a directory with a `backend` or `cloud` block). [RULES.md](RULES.md) shows bad and good code for each:
 
 | Check | Fails on |
 | --- | --- |
-| `lock-file` | A root module using providers or modules without a tracked `.terraform.lock.hcl`, a provider from the other engine's registry, or fewer `h1:` checksums than target platforms. |
-| `state-locking` | `local` and `inmem` backends; `s3` without `use_lockfile = true`; `http` without `lock_address`; `oss` without `tablestore_table`; `consul` with `lock = false`. Partial backend blocks pass when every sibling `*.tfbackend` file configures locking. |
-| `module-source-pin` | A Git or Mercurial module source without `?ref=` pinned to a full commit ID. |
-| `literal-pins` | Variables, locals, or functions in module `source`/`version`, provider requirements, or `required_version`. |
-| `secret-variables` | A `sensitive` or `ephemeral` variable with a default other than `null` or `""`, or a variable named like a secret (`password`, `token`, `api_key`, …) marked as neither. |
-| `state-in-git` | Tracked state files, state backups, or anything under `.terraform/`. |
-| `inline-suppression` | `tflint-ignore`, `trivy:ignore`, `tfsec:ignore`, `checkov:skip`, `bridgecrew:skip`, `cortex:skip`, and `kics-scan` comments. |
-| `tofu-files` | `.tofu`, `.tofu.json`, and `.tofutest.hcl` files, which `tflint` does not read. |
+| [`lock-file`](RULES.md#lock-file) | A root module using providers or modules without a tracked `.terraform.lock.hcl`, a provider from the other engine's registry, or fewer `h1:` checksums than target platforms. |
+| [`state-locking`](RULES.md#state-locking) | `local` and `inmem` backends; `s3` without `use_lockfile = true`; `http` without `lock_address`; `oss` without `tablestore_table`; `consul` with `lock = false`. Partial backend blocks pass when every sibling `*.tfbackend` file configures locking. |
+| [`module-source-pin`](RULES.md#module-source-pin) | A Git or Mercurial module source without `?ref=` pinned to a full commit ID. |
+| [`literal-pins`](RULES.md#literal-pins) | Variables, locals, or functions in module `source`/`version`, provider requirements, or `required_version`. |
+| [`secret-variables`](RULES.md#secret-variables) | A `sensitive` or `ephemeral` variable with a default other than `null` or `""`, or a variable named like a secret (`password`, `token`, `api_key`, …) marked as neither. |
+| [`state-in-git`](RULES.md#state-in-git) | Tracked state files, state backups, or anything under `.terraform/`. |
+| [`inline-suppression`](RULES.md#inline-suppression) | `tflint-ignore`, `trivy:ignore`, `tfsec:ignore`, `checkov:skip`, `bridgecrew:skip`, `cortex:skip`, and `kics-scan` comments. |
+| [`tofu-files`](RULES.md#tofu-files) | `.tofu`, `.tofu.json`, and `.tofutest.hcl` files, which `tflint` does not read. |
 
 The engine's own `validate` (quick start step 4) fails on errors and warnings. It needs `init`'s providers, so it runs beside the script, not in it.
 

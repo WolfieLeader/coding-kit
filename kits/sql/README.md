@@ -53,20 +53,20 @@ squawk --config /dev/null --pg-version 18.0 --assume-in-transaction \
 
 `squawk` v2.75.0 has 78 rules, all decided in [squawk.yaml](squawk.yaml): 65 on (47 of 51 default-on, 18 of 27 opt-in) and 13 off.
 
-The kit's own checks are in [checks.yaml](checks.yaml). `scripts/check-migrations.sh` runs them, and the fixture tests run the script itself on [testdata/fixtures](testdata/fixtures):
+The kit's own checks are in [checks.yaml](checks.yaml), and [RULES.md](RULES.md) shows bad and good SQL for each. `scripts/check-migrations.sh` runs them, and the fixture tests run the script itself on [testdata/fixtures](testdata/fixtures):
 
 | Check | Fails on |
 | --- | --- |
-| `squawk-ignore` | an inline `squawk-ignore` comment |
-| `no-down` | a `-- +goose Down` section, in any case, as goose reads it |
-| `transaction` | a statement PostgreSQL refuses in a transaction block (`CONCURRENTLY`, `VACUUM`, `ALTER SYSTEM`, ...) in a goose file that runs in one |
-| `drizzle-transaction` | the same statements in a Drizzle migration, which always runs in one transaction |
-| `no-transaction` | a `NO TRANSACTION` file with anything other than `SET` and one non-transactional statement |
-| `migration-version` | two files in a folder with the same goose version |
-| `table-rewrite` | `VACUUM FULL` or `CLUSTER` on PostgreSQL 18 (`squawk`'s `prefer-repack` reports them from 19) |
-| `postgres-19` | `REPACK` when targeting PostgreSQL 18 |
-| `set-expression` | `ALTER COLUMN ... SET EXPRESSION` |
-| `view-security-invoker` | a `CREATE VIEW` without `WITH (security_invoker = true)`, which checks the view owner's permissions and row-level security instead of the caller's |
+| [`squawk-ignore`](RULES.md#squawk-ignore) | an inline `squawk-ignore` comment |
+| [`no-down`](RULES.md#no-down) | a `-- +goose Down` section, in any case, as goose reads it |
+| [`transaction`](RULES.md#transaction) | a statement PostgreSQL refuses in a transaction block (`CONCURRENTLY`, `VACUUM`, `ALTER SYSTEM`, ...) in a goose file that runs in one |
+| [`drizzle-transaction`](RULES.md#drizzle-transaction) | the same statements in a Drizzle migration, which always runs in one transaction |
+| [`no-transaction`](RULES.md#no-transaction) | a `NO TRANSACTION` file with anything other than `SET` and one non-transactional statement |
+| [`migration-version`](RULES.md#migration-version) | two files in a folder with the same goose version |
+| [`table-rewrite`](RULES.md#table-rewrite) | `VACUUM FULL` or `CLUSTER` on PostgreSQL 18 (`squawk`'s `prefer-repack` reports them from 19) |
+| [`postgres-19`](RULES.md#postgres-19) | `REPACK` when targeting PostgreSQL 18 |
+| [`set-expression`](RULES.md#set-expression) | `ALTER COLUMN ... SET EXPRESSION` |
+| [`view-security-invoker`](RULES.md#view-security-invoker) | a `CREATE VIEW` without `WITH (security_invoker = true)`, which checks the view owner's permissions and row-level security instead of the caller's |
 
 The linters a project already runs hold the rest of the decisions, in its code:
 
@@ -115,7 +115,7 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 
 | Rule | Fails on |
 | --- | --- |
-| `write-needs-where` | a query that starts with `UPDATE` or `DELETE` (after any comments) and has no `WHERE` outside its strings and comments. Write `WHERE true` when every row is meant. A `WHERE` inside a subquery or a CTE hides a missing one. The TypeScript kit's `drizzle-write-needs-where` holds the same rule for Drizzle. |
+| [`write-needs-where`](RULES.md#write-needs-where) | a query that starts with `UPDATE` or `DELETE` (after any comments) and has no `WHERE` outside its strings and comments. Write `WHERE true` when every row is meant. A `WHERE` inside a subquery or a CTE hides a missing one. The TypeScript kit's `drizzle-write-needs-where` holds the same rule for Drizzle. |
 
 `go test -run TestSqlcVetTemplate ./kits/sql/` runs the pinned `sqlc` on [testdata/sqlc](testdata/sqlc) and checks which queries it reports.
 

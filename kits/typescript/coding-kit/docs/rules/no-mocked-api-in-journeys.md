@@ -1,0 +1,32 @@
+# no-mocked-api-in-journeys
+
+Don't fake your own API in an end-to-end test.
+
+**Stack:** Tests · **Runs:** Tests only (E2E)
+
+## Why
+
+The point of the test is to see whether the page and the server agree. With a made-up answer it passes while the real one is broken. A made-up failure is fine.
+
+## ❌ Bad
+
+```ts
+// e2e/checkout.spec.ts
+await page.route("**/api/orders", (route) => route.fulfill({ json: [] }));
+```
+
+## ✅ Good
+
+```ts
+// e2e/checkout.spec.ts
+await page.route("**/api/orders", (route) => route.fulfill({ status: 503 }));
+```
+
+```ts
+// e2e/checkout.spec.ts
+await expect(page.getByText("Order sent")).toBeVisible();
+```
+
+## Details
+
+Refuse `page.route()`/`context.route()` answering first-party API endpoints with an invented success in E2E journey tests; injected faults and changed copies of a real answer pass.

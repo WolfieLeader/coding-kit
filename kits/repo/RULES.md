@@ -1,0 +1,179 @@
+# Repository rules
+
+What the kit's hooks and scripts stop, why, and what to write instead. They work in every language.
+
+`rules.test.ts` runs every example.
+
+## commit-message
+
+The first line says what kind of change it is, and what it does. People find the change that broke something by reading these lines. The hook [`commit-msg`](githooks/commit-msg) checks it.
+
+❌ It says nothing:
+
+```text
+fixed stuff
+```
+
+❌ A tool is no author:
+
+```text
+fix(cart): keep the discount when an item is removed
+
+Co-authored-by: Claude <noreply@example.com>
+```
+
+✅ A kind, a place and a sentence:
+
+```text
+fix(cart): keep the discount when an item is removed
+```
+
+## locked-disable
+
+Some rules stop security holes and lost data, so a comment can't turn them off. The list is `LOCKED_DISABLE_RULES` in [`verify.ts`](verify/verify.ts). A comment that names no rule turns off all of them.
+
+❌ It turns off every rule in the file:
+
+```ts
+/* oxlint-disable */
+export const total = 1;
+```
+
+❌ `no-shell-exec` is locked:
+
+```ts
+import { exec } from "node:child_process";
+
+export function list(dir: string): void {
+  // oxlint-disable-next-line coding-kit/no-shell-exec -- the folder is ours
+  exec(`ls ${dir}`);
+}
+```
+
+✅ Name the rule, and say why. A locked rule asks for other code:
+
+```ts
+import { execFile } from "node:child_process";
+
+export function list(dir: string): void {
+  execFile("ls", ["--", dir]);
+}
+
+export function report(line: string): void {
+  // oxlint-disable-next-line no-console -- this is a command, and its output is the answer
+  console.log(line);
+}
+```
+
+## strict-option
+
+Turning off a strict option makes every error of that kind disappear, and the check is green. [`check-diff-integrity.ts`](verify/check-diff-integrity.ts) reads the branch's diff for it.
+
+❌ No reason:
+
+```diff
+-    "noUncheckedIndexedAccess": true,
++    "noUncheckedIndexedAccess": false,
+```
+
+✅ A reason on the same line. The script shows it to the reviewer:
+
+```diff
+-    "noImplicitReturns": true,
++    "noImplicitReturns": false, // the generated client has 40 of these
+```
+
+## lint-baseline
+
+A baseline (`oxlint-suppressions.json`) lets an old repository start with the rules today and fix its old code later. New code stays out of it, so its numbers only go down. [`check-diff-integrity.ts`](verify/check-diff-integrity.ts) compares them with the main branch.
+
+❌ Two new ones:
+
+```diff
+-{ "src/cart.ts": { "eslint/eqeqeq": { "count": 3 } } }
++{ "src/cart.ts": { "eslint/eqeqeq": { "count": 5 } } }
+```
+
+✅ One is fixed:
+
+```diff
+-{ "src/cart.ts": { "eslint/eqeqeq": { "count": 3 } } }
++{ "src/cart.ts": { "eslint/eqeqeq": { "count": 2 } } }
+```
+
+## exotic-spec
+
+A package from a branch, from a web address, or at `latest` can be other code tomorrow. [`check-deps.ts`](verify/check-deps.ts) checks `package.json`.
+
+❌ Whatever is on that branch today:
+
+```json
+{ "dependencies": { "left-pad": "github:acme/left-pad" } }
+```
+
+✅ A version from the registry:
+
+```json
+{ "dependencies": { "left-pad": "1.3.0" } }
+```
+
+## duplicate-singleton
+
+React, Effect and Drizzle keep things in memory that only one copy can hold. With two copies, a hook or a service isn't found, and the error doesn't say why. [`check-deps.ts`](verify/check-deps.ts) checks `pnpm-lock.yaml`.
+
+❌ Two Reacts:
+
+```yaml
+packages:
+  react@19.2.0:
+    resolution: { integrity: sha512-aaaa }
+  react@19.3.1:
+    resolution: { integrity: sha512-bbbb }
+```
+
+✅ One:
+
+```yaml
+packages:
+  react@19.3.1:
+    resolution: { integrity: sha512-bbbb }
+```
+
+## invisible-character
+
+Some characters show nothing, and some turn the text around, so a reviewer reads other code than the one that runs. [`check-unicode.ts`](verify/check-unicode.ts) reads every file in git. The example writes the character as `<U+202E>`, because you can't see it.
+
+❌ The editor shows this line in another order:
+
+```ts
+export const role = "user<U+202E>";
+```
+
+✅ Write its code when you need it:
+
+```ts
+export const rightToLeft = "\u202E";
+```
+
+## bundle-leak
+
+What is in the bundle, everyone can read. [`check-dist.ts`](verify/check-dist.ts) looks for the words that you list as never to be shipped.
+
+❌ The way around the login is in the browser:
+
+```js
+// dist/app.js
+if (params.get("key") === DEV_ADMIN_BYPASS) logIn("admin");
+```
+
+✅ It stays on the server:
+
+```js
+// dist/app.js
+await fetch("/login", { method: "POST", body: form });
+```
+
+## Other checks
+
+- [`code-shape.ts`](verify/code-shape.ts) warns about a file of more than 800 lines, and fails above 1,500.
+- [`betterleaks.toml`](betterleaks.toml) finds secrets, and says beside each rule what it finds and where it stays silent.

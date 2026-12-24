@@ -1,0 +1,113 @@
+# GitHub Actions rules
+
+Each check of [`check-workflows.ts`](scripts/check-workflows.ts): why it's there, what it reports, and what to write instead. [zizmor's and actionlint's rules](#rules-of-other-tools) are at the end.
+
+`go test ./kits/github-actions/` runs every example. Each shows only the lines that matter, and leaves out a workflow's `on`, `permissions` and `concurrency`.
+
+## pin-parity
+
+A tag can move, so an action is pinned to its commit. Two workflows that use two versions of it, or of Node, test one thing and ship another.
+
+❌ CI tests with Node 26, and the release builds with Node 24:
+
+```yaml
+# .github/workflows/ci.yml
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+# .github/workflows/release.yml
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+```
+
+✅ Read the version from one file:
+
+```yaml
+# .github/workflows/ci.yml
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+# .github/workflows/release.yml
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+```
+
+## timeout-minutes
+
+A step that hangs keeps its runner for 6 hours, and the pull request waits with it.
+
+❌ No limit:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: make test
+```
+
+✅ A little more than the longest run takes:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make test
+```
+
+## update-bot
+
+This one is a choice: the kit updates with Renovate, and two bots open every pull request twice. Dependabot's security alerts need no file, and keep working.
+
+❌ Dependabot opens the updates:
+
+```yaml
+# .github/dependabot.yml
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+```
+
+✅ Renovate does:
+
+```json
+// renovate.json
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:best-practices"]
+}
+```
+
+## Rules of other tools
+
+| Tool | On or off, and why | What each rule means |
+| --- | --- | --- |
+| zizmor | [`zizmor-audits`](decisions.yaml) | [zizmor's audits](https://docs.zizmor.sh/audits/) |
+| actionlint | [`actionlint-checks`](decisions.yaml) | [actionlint's checks](https://github.com/rhysd/actionlint/blob/v1.7.12/docs/checks.md) |
