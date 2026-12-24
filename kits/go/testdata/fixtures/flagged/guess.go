@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os/exec"
+	"time"
 )
 
 const letters = "abcdefghijklmnopqrstuvwxyz0123456789"
@@ -18,6 +19,28 @@ func Token() string {
 	}
 
 	return string(token)
+}
+
+// Code builds the same token with the generic N.
+func Code() string {
+	code := make([]byte, 32)
+	for i := range code {
+		code[i] = letters[rand.N(len(letters))] // want gosec
+	}
+
+	return string(code)
+}
+
+// OneTimePassword builds a code of six digits that an attacker can work out.
+func OneTimePassword() string {
+	return fmt.Sprintf("%06d", rand.N(1_000_000)) // want gosec
+}
+
+// Session seeds the source with the time, which an attacker knows too.
+func Session() uint64 {
+	source := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0)) // want gosec
+
+	return source.Uint64()
 }
 
 // ListFolder gives a shell a value as a part of its script.
@@ -37,6 +60,38 @@ func ListOnWindows(ctx context.Context, dir string) error {
 	}
 
 	return exec.CommandContext(ctx, "powershell.exe", "-Command", "Get-ChildItem "+dir).Run() // want gosec
+}
+
+// Wrapped gives a shell the same script through a program that starts it.
+func Wrapped(ctx context.Context, container, script string) error {
+	if err := exec.CommandContext(ctx, "env", "sh", "-c", script).Run(); err != nil { // want gosec
+		return fmt.Errorf("env: %w", err)
+	}
+
+	if err := exec.CommandContext(ctx, "sudo", "sh", "-c", script).Run(); err != nil { // want gosec
+		return fmt.Errorf("sudo: %w", err)
+	}
+
+	return exec.CommandContext(ctx, "docker", "exec", container, "sh", "-c", script).Run() // want gosec
+}
+
+// Evaluate runs a value as code of another language.
+func Evaluate(ctx context.Context, code string) error {
+	if err := exec.CommandContext(ctx, "python3", "-c", code).Run(); err != nil { // want gosec
+		return fmt.Errorf("python: %w", err)
+	}
+
+	return exec.CommandContext(ctx, "node", "-e", code).Run() // want gosec
+}
+
+// InShell runs a script in the shell that the caller picks.
+func InShell(ctx context.Context, shell, script string) error {
+	return exec.CommandContext(ctx, shell, "-c", script).Run() // want gosec
+}
+
+// InShellForever does the same without a context.
+func InShellForever(shell, script string) error {
+	return exec.Command(shell, "-c", script).Run() // want gosec,noctx
 }
 
 // Start runs whatever program it is given.

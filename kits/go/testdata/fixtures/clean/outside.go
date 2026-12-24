@@ -78,10 +78,25 @@ func Resolve(ctx context.Context, ref string) (string, error) {
 	return string(out), nil
 }
 
+// List hands a folder over behind "--", so that ls takes it for no option.
+func List(ctx context.Context, dir string) error {
+	if err := exec.CommandContext(ctx, "ls", "--", dir).Run(); err != nil {
+		return fmt.Errorf("list %s: %w", dir, err)
+	}
+
+	return nil
+}
+
 // Backoff waits longer after each attempt. The spread keeps clients apart, and nobody gains from guessing it.
 func Backoff(attempt int) time.Duration {
 	return time.Second<<attempt + rand.N(time.Second)
 }
+
+// Waits holds how long a client waits between two attempts.
+type Waits struct{ MaxDelay time.Duration }
+
+// Pick returns a wait that no other client has.
+func (w Waits) Pick() time.Duration { return rand.N(w.MaxDelay) }
 
 // Deal shuffles in an order that a test can repeat.
 func Deal(cards []string, seed uint64) {

@@ -153,17 +153,20 @@ exclusions:
     linters: [bodyclose, gocognit, gosec, noctx]
   # G204 reports every command with a variable in it. A program that the code names, such as
   # exec.CommandContext(ctx, "git", "rev-parse", ref), hands the value on as one argument, and
-  # nothing runs it. What stays is a program that a variable names, and a shell: a name that ends
-  # in sh, md (cmd), ll (powershell) or xe (.exe). G702 follows what a request says into any program.
+  # nothing runs it. What stays is a program that a variable names, a shell, which is a name that
+  # ends in sh, md (cmd), ll (powershell) or xe (.exe), and any program with the option -c or -e,
+  # which run a value as code: env sh -c, python3 -c, node -e. G702 follows what a request says
+  # into any program.
   - linters: [gosec]
     text: ^G204
-    source: '\bexec\.Command(Context)?\(([^,"]+, )?"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"'
-  # math/rand/v2 is the kit's pick for what nobody gains from guessing: a spread between retries
-  # (rand.N), an order that a test repeats (rand.New) and a shuffle. A token is picked letter by
-  # letter with rand.IntN, which G404 still reports.
+    source: '\bexec\.Command(\(|Context\([^,"]+, )"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"([^"]|"([^-]|-([^ce"]|[ce][^"])))*$'
+  # math/rand/v2 is the kit's pick for what nobody gains from guessing. This lifts G404 from a
+  # spread between retries, which is rand.N of a time or of a name such as delay or jitter, and
+  # from an order that a test repeats, which is rand.New with a seed. G404 still reports the rest:
+  # a letter or a number of a code, and a source that the clock seeds.
   - linters: [gosec]
     text: ^G404
-    source: '\brand\.(N|New|Shuffle)\('
+    source: '\brand\.(N\((\d+ ?\* ?)?(time\.|[\w.]*(?i:delay|wait|jitter|backoff|interval|duration))|New\(rand\.New(PCG|ChaCha8)\([\w.]*(?i:seed))'
   # Setting flag.Usage is how the flag package documents changing a command's help text.
   - linters: [reassign]
     text: reassigning variable Usage in other package flag
