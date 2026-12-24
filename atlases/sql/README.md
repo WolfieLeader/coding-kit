@@ -9,7 +9,7 @@ How public projects lint, check and test SQL migrations and queries: the tools a
   - squawk v2.75.0 (the kit's pin);
   - sqlfluff 4.6.0 and sqruff v0.44.0;
   - Postgres Language Server 0.28.2, eugene 0.8.5, pgspot 0.9.4 and splinter 2026.11.0;
-  - Atlas v1.4.0, pgTAP v1.3.4 and sqlc v1.31.1 (the kit's pin);
+  - Atlas v1.4.0, pgTAP v1.3.4 and sqlc v1.31.1 (the kit's pin at the snapshot);
   - drizzle-kit 1.0.0-rc.6;
   - strong_migrations v3.0.0, django-migration-linter v7.0.0 and skeema v1.14.2;
   - PostgreSQL 19 manual; PostgreSQL 18.7 and 19.0 in [postgres-18-19.md](postgres-18-19.md).
