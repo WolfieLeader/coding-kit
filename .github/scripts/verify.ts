@@ -3,13 +3,13 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import process from "node:process";
 
-import { withSuiteLock } from "../../kits/repo/verify/suite-lock.ts";
 import {
   buildStepEnv,
   findDisallowedDisables,
   localGoPackages,
   localWorkerLimit,
   runSteps,
+  runSuiteSteps,
   type Step,
 } from "../../kits/repo/verify/verify.ts";
 
@@ -93,12 +93,14 @@ function localThreadsArgs(env: NodeJS.ProcessEnv = process.env): readonly string
 
 function goModuleTrigger(dir: string): RegExp {
   if (dir === "kits/go/analyzers") {
-    return /^(?:kits\/go\/analyzers\/|go\.(?:mod|sum)$|\.golangci\.yml$)/;
+    // validatetag's test compares its validator with the one in validate's go.mod.
+    return /^(?:kits\/go\/analyzers\/|kits\/go\/validate\/go\.mod$|go\.(?:mod|sum)$|\.golangci\.yml$)/;
   }
   if (dir === "kits/go/validate") {
     return /^(?:kits\/go\/validate\/|\.golangci\.yml$)/;
   }
-  return /(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^kits\/(?:docker|github-actions|go|kubernetes|repo\/tools|sql|terraform)\/|^\.golangci\.yml$)/;
+  // kits/go/atlas_test.go reads the go-lint atlas.
+  return /(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^atlases\/go-lint\/|^kits\/(?:docker|github-actions|go|kubernetes|repo\/tools|sql|terraform)\/|^\.golangci\.yml$)/;
 }
 
 // The tracked Markdown files, listed once per process.
@@ -285,7 +287,8 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     );
   }
 
-  if (matches(/^\.github\/scripts\/verify(?:\.test)?\.ts$/)) {
+  // This script runs its steps and takes its lock with the code in kits/repo/verify.
+  if (matches(/^(?:\.github\/scripts\/verify(?:\.test)?\.ts$|kits\/repo\/verify\/.*\.ts$)/)) {
     steps.push({
       name: "verify unit tests",
       program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
@@ -584,9 +587,11 @@ async function main(): Promise<void> {
 
   if (suiteSteps.length > 0) {
     const suiteLimit = process.env["CI"] !== undefined ? 2 : 1;
-    failed += await withSuiteLock({ name: "coding-kit-verify", timeoutMs: SUITE_LOCK_TIMEOUT_MS }, async () =>
-      runSteps(suiteSteps, { quiet, env: STEP_ENV, limit: suiteLimit }),
-    );
+    failed += await runSuiteSteps({ name: "coding-kit-verify", timeoutMs: SUITE_LOCK_TIMEOUT_MS }, suiteSteps, {
+      quiet,
+      env: STEP_ENV,
+      limit: suiteLimit,
+    });
   }
 
   if (failed > 0) {

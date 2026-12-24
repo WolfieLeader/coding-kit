@@ -23,6 +23,11 @@ export type SuiteLockHandle = {
   readonly release: () => void;
 };
 
+/** The lock never came free. A caller prints the message, which says it all, and not the stack. */
+export class SuiteLockTimeout extends Error {
+  override readonly name = "SuiteLockTimeout";
+}
+
 const DEFAULT_LOCK_NAME = "heavy-suite";
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_POLL_MS = 250;
@@ -66,6 +71,12 @@ function readLockPayload(lockPath: string): Holder {
     if (codeOf(error) === "ENOENT") return "nobody";
     return codeOf(error) === "EACCES" ? "another user" : null;
   }
+}
+
+function describeHolder(holder: Holder): string {
+  return typeof holder === "object" && holder !== null
+    ? `held by PID ${String(holder.pid)}, since ${holder.acquiredAt}`
+    : `held by ${holder ?? "another process"}`;
 }
 
 function tokenOf(holder: Holder): string {
@@ -139,6 +150,7 @@ function sleep(ms: number): Promise<void> {
 
 /**
  * Acquires a machine-wide lock file, which only one process can create, and takes over one whose process is gone.
+ * While another process has it, says so once on stderr. Throws a {@link SuiteLockTimeout} when the time is up.
  */
 export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<SuiteLockHandle> {
   const name = options.name ?? DEFAULT_LOCK_NAME;
@@ -150,6 +162,7 @@ export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<
 
   const token = randomUUID();
   const deadline = Date.now() + timeoutMs;
+  let told = false;
 
   for (;;) {
     const payload: LockPayload = {
@@ -181,13 +194,15 @@ export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<
       continue;
     }
 
+    const holder = readLockPayload(lockPath);
     if (Date.now() >= deadline) {
-      const holder = readLockPayload(lockPath);
-      const detail =
-        typeof holder === "object" && holder !== null
-          ? `held by PID ${String(holder.pid)} since ${holder.acquiredAt}`
-          : `held by ${holder ?? "another process"}`;
-      throw new Error(`Timed out waiting for suite lock ${lockPath} (${detail})`);
+      throw new SuiteLockTimeout(
+        `Timed out waiting for ${name} lock (${describeHolder(holder)}): run this again when that process has ended. The lock is ${lockPath}`,
+      );
+    }
+    if (!told && holder !== "nobody") {
+      told = true;
+      console.error(`waiting for ${name} lock (${describeHolder(holder)})`);
     }
 
     await sleep(pollIntervalMs);

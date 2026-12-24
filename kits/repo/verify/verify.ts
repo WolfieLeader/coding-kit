@@ -4,7 +4,7 @@ import { availableParallelism, homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-import { withSuiteLock } from "./suite-lock.ts";
+import { type SuiteLockOptions, SuiteLockTimeout, withSuiteLock } from "./suite-lock.ts";
 
 export type Step = {
   readonly name: string;
@@ -479,6 +479,12 @@ async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> 
   };
 }
 
+export type RunOptions = {
+  readonly quiet: boolean;
+  readonly env: NodeJS.ProcessEnv;
+  readonly limit?: number;
+};
+
 /**
  * Runs the steps side by side, `limit` at a time, and prints each result in the order given. A step
  * with `after` waits for that step. Returns how many failed.
@@ -489,11 +495,7 @@ export async function runSteps(
     quiet,
     env,
     limit = env["CI"] === undefined ? localGoPackages() : Math.max(2, Math.floor(availableParallelism() / 3)),
-  }: {
-    readonly quiet: boolean;
-    readonly env: NodeJS.ProcessEnv;
-    readonly limit?: number;
-  },
+  }: RunOptions,
 ): Promise<number> {
   const results = steps.map(() => Promise.withResolvers<StepResult>());
   const queue = steps.entries();
@@ -516,6 +518,21 @@ export async function runSteps(
     }
   }
   return failed;
+}
+
+/** Runs the steps while no other suite on this machine does. When the lock never comes free, none ran, so all failed. */
+export async function runSuiteSteps(
+  lock: SuiteLockOptions,
+  steps: readonly Step[],
+  options: RunOptions,
+): Promise<number> {
+  try {
+    return await withSuiteLock(lock, async () => runSteps(steps, options));
+  } catch (error) {
+    if (!(error instanceof SuiteLockTimeout)) throw error;
+    console.error(`FAIL  ${steps.map(({ name }) => name).join(", ")}\n  ${error.message}`);
+    return steps.length;
+  }
 }
 
 /**
@@ -779,9 +796,11 @@ async function main(): Promise<void> {
   let failed = await runSteps(lightSteps, { quiet: options.quiet, env: stepEnv });
 
   if (lockedSteps.length > 0) {
-    failed += await withSuiteLock({ name: "verify-suite", timeoutMs: SUITE_LOCK_TIMEOUT_MS }, async () =>
-      runSteps(lockedSteps, { quiet: options.quiet, env: stepEnv, limit: 1 }),
-    );
+    failed += await runSuiteSteps({ name: "verify-suite", timeoutMs: SUITE_LOCK_TIMEOUT_MS }, lockedSteps, {
+      quiet: options.quiet,
+      env: stepEnv,
+      limit: 1,
+    });
   }
 
   if (failed > 0) {
