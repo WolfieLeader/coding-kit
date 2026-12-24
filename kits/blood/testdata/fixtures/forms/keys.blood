@@ -61,7 +61,7 @@ priv fn Envelope.seal(e: Envelope, stamp: [u8]) -> u64 { e.size + stamp.len() }
 pub fn ok_kn2(envelope: Envelope) -> u64 { envelope.seal([1u8, 2u8]) }
 
 // ---- secret-in-code: the type of a constant, and a key of a JWT that is made of a text
-const COOKIE_SECRET: view str = "k3JxfQz71LmXw0RtY5vNc2Bd9HsJp4Ga" // want secret-in-code
+const COOKIE_SECRET: str = "k3JxfQz71LmXw0RtY5vNc2Bd9HsJp4Ga" // want secret-in-code
 pub fn ks1() -> jwt.SigningKey fails { jwt.Error } {
     jwt.SigningKey.hs256(std.bytes.of_str("k3JxfQz71LmXw0RtY5vNc2Bd9HsJp4Ga"))? // want secret-in-code
 }

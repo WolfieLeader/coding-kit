@@ -1,4 +1,4 @@
-/// The Blood kit. It finds mistakes that `blood check` and `blood lint` accept in Blood 0.0.19, and it
+/// The Blood kit. It finds mistakes that `blood check` and `blood lint` accept in Blood 0.0.22, and it
 /// holds a rewrite to the program it replaces (compare.blood). A project calls it from one test, because
 /// `blood run` refuses the `main` of a dependency, and a build of this package is the same as a command:
 ///
