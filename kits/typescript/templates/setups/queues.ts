@@ -11,6 +11,10 @@
  * 2. **External API side effects (e.g. Stripe charges):** pass the stable `job.idempotencyKey`
  *    (NEVER the per-attempt `fencingToken`) as the downstream provider's idempotency key, then
  *    call `ctx.commitComplete()` after the provider confirms success.
+ *
+ * A broker takes a normal return as "done" and deletes the job, so the handler throws whenever the
+ * job isn't known to be done: another worker holds its lease, or this one lost it. Let your broker
+ * retry for longer than `leaseTtlSeconds`: a job whose worker was killed runs again only after that.
  */
 
 export interface QueueJob<TPayload> {
@@ -82,12 +86,14 @@ export interface IdempotentWorkerOptions {
  * lease acquisition and durable completion tracking. Guarantees at-most-once execution ONLY
  * when paired with either an atomic DB transaction (`commitComplete()` in the same tx) or a
  * downstream provider idempotency key (`ctx.idempotencyKey`).
+ *
+ * Returns when the job is done, now or before, and throws when the broker must deliver it again.
  */
 export function createIdempotentHandler<TPayload>(
   store: IdempotencyStore,
   handler: (job: QueueJob<TPayload>, ctx: IdempotentWorkerContext) => Promise<void>,
   options: IdempotentWorkerOptions = {},
-): (job: QueueJob<TPayload>) => Promise<"processed" | "duplicate" | "in-flight" | "fenced"> {
+): (job: QueueJob<TPayload>) => Promise<"processed" | "duplicate"> {
   const leaseTtlSeconds = options.leaseTtlSeconds ?? 300;
   return async (job) => {
     const claim = await store.claim(job.idempotencyKey, leaseTtlSeconds);
@@ -97,7 +103,7 @@ export function createIdempotentHandler<TPayload>(
     }
     if (claim.status === "in-flight") {
       options.onDuplicate?.(job.idempotencyKey, "in-flight");
-      return "in-flight";
+      throw new Error("the job is in flight in another worker");
     }
 
     const state = { committed: false, fenced: false };
@@ -123,7 +129,7 @@ export function createIdempotentHandler<TPayload>(
       }
       if (state.fenced) {
         options.onDuplicate?.(job.idempotencyKey, "fenced");
-        return "fenced";
+        throw new Error("the lease expired before the job was done");
       }
       return "processed";
     } catch (err) {

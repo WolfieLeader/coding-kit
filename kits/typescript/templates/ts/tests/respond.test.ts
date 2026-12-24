@@ -54,6 +54,24 @@ describe("respond", () => {
     });
   });
 
+  it("answers nothing with 204, and gives no body to a status that takes none", async () => {
+    const done = resultResponse(ok(undefined), { sensitive: true });
+    expect(done.status).toBe(204);
+    expect(done.headers.get("cache-control")).toBe("no-store");
+    expect(done.headers.get("content-type")).toBeNull();
+
+    expect(jsonResponse(undefined, { status: 202 }).status).toBe(202);
+    for (const status of [204, 205, 304]) {
+      const res = jsonResponse({ ignored: true }, { status });
+      expect(res.status).toBe(status);
+      expect(res.body).toBeNull();
+    }
+
+    const empty = jsonResponse(null);
+    expect(empty.status).toBe(200);
+    expect(await empty.text()).toBe("null");
+  });
+
   it("maps Result<T, AppError> cleanly", async () => {
     const okRes = resultResponse(ok({ id: "ord_1" }), { status: 200 });
     expect(okRes.status).toBe(200);

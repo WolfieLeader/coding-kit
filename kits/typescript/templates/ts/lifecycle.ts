@@ -14,10 +14,15 @@ export type SignalEmitter = {
 };
 
 export type LifecycleOptions = {
+  /** How long the hooks may take. It ends the wait for them, not the process. */
   readonly timeoutMs?: number;
   readonly signals?: readonly ShutdownSignal[];
   readonly target?: SignalEmitter;
-  readonly onComplete?: (result: ShutdownResult) => void;
+  /**
+   * End the process here: `(result) => process.exit(result.timedOut ? 1 : 0)`. Without it, a hook
+   * that hangs or a connection that stays open keeps the process alive past the limit.
+   */
+  readonly onComplete: (result: ShutdownResult) => void;
 };
 
 export type LifecycleCoordinator = {
@@ -33,7 +38,7 @@ const DEFAULT_SIGNALS: readonly ShutdownSignal[] = ["SIGINT", "SIGTERM"];
 /**
  * Coordinates graceful shutdown on SIGINT/SIGTERM with LIFO hook ordering and a bounded drain timeout.
  */
-export function createLifecycle(options: LifecycleOptions = {}): LifecycleCoordinator {
+export function createLifecycle(options: LifecycleOptions): LifecycleCoordinator {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     throw new RangeError("timeoutMs must be a positive finite number");
@@ -99,7 +104,7 @@ export function createLifecycle(options: LifecycleOptions = {}): LifecycleCoordi
         timedOut: outcome === "timeout",
         errors,
       };
-      options.onComplete?.(result);
+      options.onComplete(result);
       return result;
     })();
 

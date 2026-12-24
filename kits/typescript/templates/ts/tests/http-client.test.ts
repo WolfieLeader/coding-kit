@@ -140,11 +140,29 @@ describe("createHttpClient", () => {
 });
 
 describe("parseRetryAfterMs & redactHeaders", () => {
+  it.each(["0", "-1", "0.5", "1.5", "Thu, 01 Jan 2026 00:00:00 GMT"])(
+    "backs off all the same when Retry-After is %s",
+    async (retryAfter) => {
+      const delays: number[] = [];
+      const client = createHttpClient({
+        baseDelayMs: 100,
+        random: () => 0.5,
+        sleep: async (ms) => {
+          delays.push(ms);
+        },
+        fetchImpl: async () => new Response("busy", { status: 429, headers: { "retry-after": retryAfter } }),
+      });
+      await client.request("https://api.example.test/items");
+      expect(delays).toStrictEqual([50, 100]);
+    },
+  );
+
   it("parses delta-seconds and HTTP-dates clamped to maxDelayMs", () => {
     expect(parseRetryAfterMs("3", 10_000)).toBe(3_000);
     expect(parseRetryAfterMs("999", 5_000)).toBe(5_000);
     const now = Date.UTC(2026, 0, 1, 0, 0, 0);
     expect(parseRetryAfterMs("Thu, 01 Jan 2026 00:00:04 GMT", 10_000, now)).toBe(4_000);
+    expect(parseRetryAfterMs("Thursday, 01-Jan-26 00:00:04 GMT", 10_000, now)).toBe(4_000);
     expect(parseRetryAfterMs("invalid", 10_000, now)).toBeUndefined();
   });
 
@@ -152,12 +170,20 @@ describe("parseRetryAfterMs & redactHeaders", () => {
     const safe = redactHeaders({
       authorization: "Bearer super-secret",
       "x-api-key": "sk_live_123",
+      "x-auth": "example",
+      "x-session-id": "example",
+      "x-jwt-assertion": "example",
+      "x-author-id": "usr_1",
       "x-client-request-id": "req-1",
       "content-type": "application/json",
     });
     expect(safe).toStrictEqual({
       authorization: "[REDACTED]",
       "x-api-key": "[REDACTED]",
+      "x-auth": "[REDACTED]",
+      "x-session-id": "[REDACTED]",
+      "x-jwt-assertion": "[REDACTED]",
+      "x-author-id": "usr_1",
       "x-client-request-id": "req-1",
       "content-type": "application/json",
     });

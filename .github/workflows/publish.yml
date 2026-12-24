@@ -120,7 +120,9 @@ jobs:
             echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${pkg_version}."
             exit 1
           fi
-          if [ "$has_install_scripts" != "false" ]; then
+          # npm runs `node-gyp rebuild` on install when a package has a .gyp file, with no script to show for it.
+          gyp=$(tar -tzf "$tarball" | grep -E '^[^/]+/[^/]*\.gyp$' || true)
+          if [ "$has_install_scripts" != "false" ] || [ -n "$gyp" ]; then
             echo "::error::Refusing to publish $pkg_name@$pkg_version with lifecycle install scripts."
             exit 1
           fi

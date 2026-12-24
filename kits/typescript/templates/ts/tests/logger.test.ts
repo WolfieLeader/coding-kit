@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLogger, REDACTED } from "../logger.ts";
+import { createLogger, type LogFields, REDACTED } from "../logger.ts";
 
 describe("logger", () => {
   it("emits valid JSON lines and redacts sensitive keys recursively", () => {
@@ -84,5 +84,52 @@ describe("logger", () => {
       cyclic: { count: "99", self: "[Circular]" },
       err: { message: "upstream timeout" },
     });
+  });
+
+  /** Logs the fields and reads the line back. */
+  const logged = (fields: LogFields): unknown => {
+    const lines: string[] = [];
+    createLogger({ write: (line) => lines.push(line) }).info("event", fields);
+    return JSON.parse(lines[0] ?? "");
+  };
+
+  it("never throws for a date that is no date, or a value nested deeper than the stack", () => {
+    const deep: unknown = JSON.parse(`${"[".repeat(9_000)}${"]".repeat(9_000)}`);
+    expect(logged({ at: new Date(Number.NaN), deep })).toMatchObject({ at: "Invalid Date" });
+    expect(JSON.stringify(logged({ deep }))).toContain("[Too deep]");
+    expect(logged({ a: { b: { c: { d: [{ e: 1 }] } } } })).toMatchObject({ a: { b: { c: { d: [{ e: 1 }] } } } });
+  });
+
+  it("writes an object twice when two fields hold it", () => {
+    const user = { id: 1 };
+    expect(logged({ user, actor: user, both: [user, user] })).toMatchObject({
+      user: { id: 1 },
+      actor: { id: 1 },
+      both: [{ id: 1 }, { id: 1 }],
+    });
+  });
+
+  it("redacts secrets in a list of pairs, and keeps a list of names", () => {
+    const headers = [...new Headers({ authorization: "Bearer example", accept: "text/html" })];
+    expect(logged({ headers, missing: ["password", "email"] })).toMatchObject({
+      headers: [
+        ["accept", "text/html"],
+        ["authorization", REDACTED],
+      ],
+      missing: ["password", "email"],
+    });
+  });
+
+  it("writes what caused an error, and stops at a cause that is its own cause", () => {
+    const cause = new Error("connection refused", { cause: { host: "db", password: "example" } });
+    expect(logged({ err: new Error("save failed", { cause }) })).toMatchObject({
+      err: {
+        message: "save failed",
+        cause: { message: "connection refused", cause: { host: "db", password: REDACTED } },
+      },
+    });
+    const own = new Error("loop");
+    own.cause = own;
+    expect(logged({ err: own })).toMatchObject({ err: { message: "loop", cause: "[Circular]" } });
   });
 });

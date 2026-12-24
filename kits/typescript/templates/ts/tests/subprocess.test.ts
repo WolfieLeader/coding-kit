@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import process from "node:process";
 import { describe, expect, it, vi } from "vitest";
 import { ProcessScope } from "../subprocess.ts";
@@ -60,5 +61,30 @@ describe("ProcessScope", () => {
     await scope.dispose();
     // The system may take a moment to clear a dead process, and signal 0 asks whether it is there.
     await vi.waitFor(() => expect(() => process.kill(grandchildPid, 0)).toThrow("ESRCH"));
+  });
+
+  it.each([
+    ["ignores SIGTERM", "(trap '' TERM; while :; do sleep 0.1; done) > /dev/null & echo $!; wait"],
+    ["outlives its parent", "sleep 60 > /dev/null & echo $!"],
+  ])("stops a grandchild that %s", async (_name, script) => {
+    if (process.platform === "win32") return;
+    const scope = new ProcessScope({ graceMs: 300, installSignalHandlers: false });
+    const child = scope.spawn("sh", ["-c", script], { stdio: ["ignore", "pipe", "ignore"] });
+    const grandchildPid = await new Promise<number>((resolve) => {
+      child.stdout?.once("data", (chunk: Buffer) => resolve(Number(chunk.toString("utf8"))));
+    });
+    if (child.exitCode === null && !script.endsWith("wait")) await once(child, "exit");
+
+    try {
+      expect(scope.activeCount).toBe(1);
+      await scope.dispose();
+      await vi.waitFor(() => expect(() => process.kill(grandchildPid, 0)).toThrow("ESRCH"));
+    } finally {
+      try {
+        process.kill(grandchildPid, "SIGKILL");
+      } catch {
+        // Gone, as it should be.
+      }
+    }
   });
 });

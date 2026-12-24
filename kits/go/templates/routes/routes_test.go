@@ -2,6 +2,8 @@ package routes_test
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -55,5 +57,24 @@ func TestUnreviewedFindsTheDifference(t *testing.T) {
 	added, removed := routes.Unreviewed(mux.Patterns(), append(slices.Clone(reviewed), "GET /metrics"))
 	if !slices.Equal(added, []string{"DELETE /orders/{id}", "GET /internal/debug"}) || !slices.Equal(removed, []string{"GET /metrics"}) {
 		t.Errorf("added %q, removed %q", added, removed)
+	}
+}
+
+// TestMuxServesOnlyWhatItLists proves that Mux serves its routes, and lends no
+// *http.ServeMux that would take one without listing it.
+func TestMuxServesOnlyWhatItLists(t *testing.T) {
+	t.Parallel()
+
+	res := httptest.NewRecorder()
+	newHandler().ServeHTTP(res, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health", http.NoBody))
+
+	if res.Code != http.StatusNoContent {
+		t.Errorf("GET /health answers %d", res.Code)
+	}
+
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[routes.Mux]()) {
+		if f.IsExported() {
+			t.Errorf("Mux exports %s, which takes routes that Patterns doesn't list", f.Name)
+		}
 	}
 }

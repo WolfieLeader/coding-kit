@@ -1,5 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // A merge to main never releases: only a workflow that runs on a pushed tag, and on nothing else, may publish a
@@ -62,5 +64,53 @@ describe("release workflows", () => {
     expect(untaggedRelease(`on: push\n${job}`)).toBe("it publishes, and its `on:` is not a block");
     expect(untaggedRelease(`on:\n  push:\n    tags: ["v*"]\n${job}`)).toBeUndefined();
     expect(untaggedRelease("on:\n  pull_request:\njobs:\n  test:\n    steps:\n      - run: pnpm test\n")).toBeUndefined();
+  });
+});
+
+/** The script of the step with the given name. */
+function stepScript(workflow: string, name: string): string {
+  const lines = readFileSync(join(root, workflow), "utf8").split("\n");
+  const start = lines.indexOf("        run: |", lines.indexOf(`      - name: ${name}`)) + 1;
+  const end = lines.findIndex((line, i) => i >= start && !/^(?: {10}|$)/.test(line));
+  return lines.slice(start, end).join("\n");
+}
+
+describe.each([".github/workflows/publish.yml", "kits/github-actions/templates/publish-npm.yml"])("%s", (workflow) => {
+  it.each<[string, string, Record<string, string>, string | undefined]>([
+    ["passes a package without install scripts", "1.2.3", { "docs/x.gyp": "" }, undefined],
+    ["refuses a tag of another version", "1.2.4", {}, "does not match"],
+    ["refuses a .gyp file, which npm builds on install", "1.2.3", { "binding.gyp": "{}" }, "install scripts"],
+  ])("%s", (_name, version, files, refusal) => {
+    const temp = mkdtempSync(join(tmpdir(), "release-"));
+    try {
+      const manifest = JSON.stringify({ name: "coding-kit", version, scripts: { build: "tsc" } });
+      for (const [file, content] of Object.entries({ "package.json": manifest, ...files })) {
+        const path = join(temp, "package", file);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, content);
+      }
+      // Outside the folder that it packs: GNU tar fails when a file there changes.
+      const packed = spawnSync("tar", ["-czf", "a.tgz", "package"], { cwd: temp });
+      expect(packed.status).toBe(0);
+      renameSync(join(temp, "a.tgz"), join(temp, "package", "a.tgz"));
+
+      const script = join(temp, "step.sh");
+      writeFileSync(script, stepScript(workflow, "Inspect tarball manifest as data"));
+      const run = spawnSync("bash", ["-eo", "pipefail", script], {
+        encoding: "utf8",
+        env: {
+          PATH: process.env["PATH"],
+          RUNNER_TEMP: temp,
+          GITHUB_REF_TYPE: "tag",
+          GITHUB_REF_NAME: "v1.2.3",
+          GITHUB_STEP_SUMMARY: join(temp, "summary.md"),
+        },
+      });
+      expect(run.stderr).toBe("");
+      expect(run.status).toBe(refusal === undefined ? 0 : 1);
+      expect(run.stdout).toContain(refusal ?? "");
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
   });
 });

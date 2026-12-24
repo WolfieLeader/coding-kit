@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createIdempotentHandler,
   createInMemoryIdempotencyStore,
+  processQueueBatch,
   type QueueJob,
 } from "../../setups/queues.ts";
 
@@ -69,7 +70,7 @@ describe("createIdempotentHandler (fenced lease + durable completion + provider 
     await firstWorkerStarted;
 
     nowMs = 1_000;
-    expect(await handle(makeJob(2))).toBe("in-flight");
+    await expect(handle(makeJob(2))).rejects.toThrow("in flight");
 
     nowMs = 10_000;
     allowFirstWorkerToFinish?.();
@@ -94,7 +95,7 @@ describe("createIdempotentHandler (fenced lease + durable completion + provider 
       },
       { leaseTtlSeconds: 5 },
     );
-    expect(await soloHandle(makeJob(1))).toBe("fenced");
+    await expect(soloHandle(makeJob(1))).rejects.toThrow("lease expired");
 
     // 2. Lease expires mid-charge while worker 2 claims and completes:
     //    using stable `ctx.idempotencyKey` keeps real provider charges === 1,
@@ -133,7 +134,7 @@ describe("createIdempotentHandler (fenced lease + durable completion + provider 
     expect(provider.charges).toBe(1);
 
     resumeStaleWorker?.();
-    expect(await worker1).toBe("fenced");
+    await expect(worker1).rejects.toThrow("lease expired");
     expect(provider.charges).toBe(1);
 
     // 3. Crash after external charge before local commit: retry replays provider idempotently and commits once.
@@ -178,5 +179,58 @@ describe("createIdempotentHandler (fenced lease + durable completion + provider 
     // Worker 2's lease must still be intact and completable!
     expect(await tokenStore.complete("job-fence", second.fencingToken)).toBe(true);
     expect((await tokenStore.claim("job-fence", 5)).status).toBe("completed");
+  });
+});
+
+describe("processQueueBatch with an idempotent handler", () => {
+  /** Delivers the job once more at the given time, and says what became of the message. */
+  function setup() {
+    let nowMs = 0;
+    let runs = 0;
+    const store = createInMemoryIdempotencyStore(() => nowMs);
+    const handle = createIdempotentHandler(store, async () => {
+      runs += 1;
+    });
+    const deliver = async (atMs: number): Promise<"acked" | "retried" | undefined> => {
+      nowMs = atMs;
+      let outcome: "acked" | "retried" | undefined;
+      const message = {
+        id: "msg_1",
+        body: makeJob(1),
+        attempts: 1,
+        timestamp: new Date(0),
+        ack: () => {
+          outcome = "acked";
+        },
+        retry: () => {
+          outcome = "retried";
+        },
+      };
+      await processQueueBatch(
+        [message],
+        async (m) => {
+          await handle(m.body);
+        },
+        () => undefined,
+      );
+      return outcome;
+    };
+    return { store, deliver, runs: () => runs };
+  }
+
+  it("runs a job whose worker was killed, once its lease is over", async () => {
+    const { store, deliver, runs } = setup();
+    await store.claim(makeJob(1).idempotencyKey, 300); // The first worker claims it, and never comes back.
+    expect(await deliver(30_000)).toBe("retried");
+    expect(runs()).toBe(0);
+    expect(await deliver(301_000)).toBe("acked");
+    expect(runs()).toBe(1);
+  });
+
+  it("acknowledges a job that is already done", async () => {
+    const { deliver, runs } = setup();
+    expect(await deliver(0)).toBe("acked");
+    expect(await deliver(1_000)).toBe("acked");
+    expect(runs()).toBe(1);
   });
 });

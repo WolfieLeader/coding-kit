@@ -1,8 +1,9 @@
 export class EnvError extends Error {
   readonly variable: string;
 
-  constructor(variable: string, reason: string, options?: ErrorOptions) {
-    super(`Invalid environment variable ${variable}: ${reason}`, options);
+  /** `reason` never holds the value: it may be a secret, and Node prints the error when startup fails. */
+  constructor(variable: string, reason: string) {
+    super(`Invalid environment variable ${variable}: ${reason}`);
     this.name = "EnvError";
     this.variable = variable;
   }
@@ -68,7 +69,7 @@ export function requireInt(
 ): number {
   const raw = requireString(name, source);
   if (!INT_PATTERN.test(raw)) {
-    throw new EnvError(name, `expected integer, got ${JSON.stringify(raw)}`);
+    throw new EnvError(name, "must be an integer");
   }
   const value = Number(raw);
   if (!Number.isSafeInteger(value)) {
@@ -91,12 +92,10 @@ export function requireUrl(
   options: UrlOptions = {},
   source: EnvSource = process.env,
 ): URL {
-  const raw = requireString(name, source);
-  let parsed: URL;
-  try {
-    parsed = new URL(raw);
-  } catch (err: unknown) {
-    throw new EnvError(name, "invalid URL", { cause: err });
+  // Not `new URL()`: the error it throws holds the whole value.
+  const parsed = URL.parse(requireString(name, source));
+  if (parsed === null) {
+    throw new EnvError(name, "invalid URL");
   }
   const allowed = options.protocols ?? DEFAULT_URL_PROTOCOLS;
   if (!allowed.includes(parsed.protocol)) {

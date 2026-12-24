@@ -470,6 +470,22 @@ jobs:
       - uses: acme/setup@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           node-version: 24
+  text:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      db:
+        image: postgres:19
+    steps:
+      - run: | # a file that isn't this workflow
+          services:
+            db:
+              image: postgres:18
+
+          steps:
+            - uses: acme/text@v1
+        name: write
+      - uses: acme/after@v1
 `,
 	} {
 		if err := os.MkdirAll(filepath.Join(dir, path.Dir(name)), 0o750); err != nil {
@@ -491,6 +507,7 @@ jobs:
 		".github/workflows/a.yml:25: pin-parity: the version comment of actions/checkout is v7.0.0 here, and v7.0.1 at .github/workflows/a.yml:7: use one everywhere",
 		".github/workflows/a.yml:32: pin-parity: the node-version of acme/setup is 26 here, and 24 at .github/workflows/a.yml:35: use one everywhere",
 		".github/workflows/a.yml:35: pin-parity: the node-version of acme/setup is 24 here, and 26 at .github/workflows/a.yml:32: use one everywhere",
+		`.github/workflows/a.yml:51: pin-parity: action "acme/after" is pinned to "v1", not a full commit SHA`,
 	}
 
 	if got := strings.Split(joined(checkWorkflows(t, dir)), "\n"); !slices.Equal(got, want) {
