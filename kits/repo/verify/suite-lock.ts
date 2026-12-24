@@ -8,7 +8,6 @@ export type SuiteLockOptions = {
   readonly lockPath?: string;
   readonly timeoutMs?: number;
   readonly pollIntervalMs?: number;
-  readonly staleAfterMs?: number;
 };
 
 type LockPayload = {
@@ -31,7 +30,6 @@ export class SuiteLockTimeout extends Error {
 const DEFAULT_LOCK_NAME = "heavy-suite";
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_POLL_MS = 250;
-const DEFAULT_STALE_MS = 30 * 60_000;
 /** Longer than a process needs to write its lock file. */
 const WRITING_MS = 10_000;
 
@@ -83,17 +81,13 @@ function tokenOf(holder: Holder): string {
   return typeof holder === "object" && holder !== null ? holder.token : "none";
 }
 
-function isStaleLock(lockPath: string, holder: Holder, staleAfterMs: number): boolean {
-  // Its owner may just have released it: no lock is no old lock.
-  if (holder === "nobody") return false;
-  if (holder === null || holder === "another user") {
-    const age = Date.now() - (statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs ?? Infinity);
-    // When it says nothing, its owner is still writing it.
-    return age > (holder === null ? WRITING_MS : staleAfterMs);
-  }
-  if (!isProcessAlive(holder.pid)) return true;
-  const acquiredMs = Date.parse(holder.acquiredAt);
-  return Number.isNaN(acquiredMs) || Date.now() - acquiredMs > staleAfterMs;
+/** A lock is old when its process is gone. Its age proves nothing: a slow suite still runs under it. */
+function isStaleLock(lockPath: string, holder: Holder): boolean {
+  // Its owner may just have released it: no lock is no old lock. Another user's doesn't say which process has it.
+  if (holder === "nobody" || holder === "another user") return false;
+  if (holder !== null) return !isProcessAlive(holder.pid);
+  // When it says nothing, its owner is still writing it, or ended before that.
+  return Date.now() - (statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > WRITING_MS;
 }
 
 function tryCreateLock(lockPath: string, payload: LockPayload): boolean {
@@ -122,17 +116,17 @@ function tryRemove(lockPath: string): boolean {
  * a second one that saw the old lock could otherwise remove the new lock of a third. When that process crashes here, its
  * file is an old lock too.
  */
-function removeStaleLock(lockPath: string, staleAfterMs: number, payload: LockPayload): boolean {
+function removeStaleLock(lockPath: string, payload: LockPayload): boolean {
   const holder = readLockPayload(lockPath);
-  if (!isStaleLock(lockPath, holder, staleAfterMs)) return false;
+  if (!isStaleLock(lockPath, holder)) return false;
   const claim = `${lockPath}.${tokenOf(holder)}`;
   if (!tryCreateLock(claim, payload)) {
-    removeStaleLock(claim, staleAfterMs, payload);
+    removeStaleLock(claim, payload);
     return false;
   }
   try {
     const now = readLockPayload(lockPath);
-    return tokenOf(now) === tokenOf(holder) && isStaleLock(lockPath, now, staleAfterMs) && tryRemove(lockPath);
+    return tokenOf(now) === tokenOf(holder) && isStaleLock(lockPath, now) && tryRemove(lockPath);
   } finally {
     tryRemove(claim);
   }
@@ -158,7 +152,6 @@ export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<
   const lockPath = options.lockPath ?? join(tmpdir(), `suite-lock-${safeName}.lock`);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_MS;
-  const staleAfterMs = options.staleAfterMs ?? DEFAULT_STALE_MS;
 
   const token = randomUUID();
   const deadline = Date.now() + timeoutMs;
@@ -190,14 +183,14 @@ export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<
       };
     }
 
-    if (removeStaleLock(lockPath, staleAfterMs, payload)) {
+    if (removeStaleLock(lockPath, payload)) {
       continue;
     }
 
     const holder = readLockPayload(lockPath);
     if (Date.now() >= deadline) {
       throw new SuiteLockTimeout(
-        `Timed out waiting for ${name} lock (${describeHolder(holder)}): run this again when that process has ended. The lock is ${lockPath}`,
+        `Timed out waiting for ${name} lock (${describeHolder(holder)}): run this again when that process has ended. If it runs no suite, its number was reused: delete ${lockPath}`,
       );
     }
     if (!told && holder !== "nobody") {
