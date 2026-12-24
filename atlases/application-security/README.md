@@ -24,6 +24,16 @@ Attacks on applications, and what stops them in TypeScript, Go and Blood: nine p
 | 9 of 71 | Attacks that nothing in the bench reports, in any language |
 | 1 of 14 | Samples of 7 slow habits, such as one query per row, that the checks name |
 
+## What only a test finds
+
+Nothing in the bench reports these nine, because the code isn't wrong: a rule of the app is missing. The kits have a test to copy for seven.
+
+| Attack | Test |
+| --- | --- |
+| [no-auth](samples.md#no-auth), [csrf](samples.md#csrf), [clickjacking](samples.md#clickjacking) | It knocks on every route: [Hono](../../kits/typescript/templates/testing/route-walk.ts), [Go](../../kits/go/templates/routes/walk_test.go) |
+| [owner](samples.md#owner), [brute-force](samples.md#brute-force), [user-enumeration](samples.md#user-enumeration), [negative-amount](samples.md#negative-amount) | A helper for each, and one for races: [TypeScript](../../kits/typescript/templates/testing/abuse.ts), [Go](../../kits/go/templates/routes/abuse_test.go) |
+| [graphql](samples.md#graphql), [prompt-injection](samples.md#prompt-injection) | None yet |
+
 ## Files
 
 | File | Contents |
