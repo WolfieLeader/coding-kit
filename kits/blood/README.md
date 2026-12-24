@@ -32,7 +32,7 @@
 3. Add the kit. `--test` keeps it out of the program you ship, and `package.lock` holds the exact commit:
 
    ```sh
-   blood pkg add https://github.com/WolfieLeader/coding-kit.git --branch main \
+   blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag v0.4.0 \
      --path kits/blood --name coding_kit --test --caps Clock,Env,Fs,Process,Stdio
    ```
 

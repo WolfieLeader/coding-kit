@@ -75,7 +75,7 @@ When a repository keeps its own linter config and wants specific custom rules:
 2. Pin the Go analyzers and `deadcode` as Go tools at explicit versions:
 
    ```sh
-   go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.3.1
+   go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.4.0
    go get -tool golang.org/x/tools/cmd/deadcode@v0.54.0
    ```
 

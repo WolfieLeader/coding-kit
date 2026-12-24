@@ -97,4 +97,24 @@ describe(".github/scripts/release-notes.ts", () => {
     expect(notModule.status).toBe(1);
     expect(notModule.stderr).toContain("kits/typescript/coding-kit/go.mod");
   });
+
+  it("names the newest release in every install line, so nobody installs a bug that is fixed", () => {
+    const read = (path: string) => readFileSync(resolve(root, path), "utf8");
+    const newest = (dir: string) => /^## (\d+\.\d+\.\d+)$/m.exec(read(`${dir}/CHANGELOG.md`))?.[1];
+    const files = spawnSync("git", ["ls-files", "*.md", ":!atlases", ":!*CHANGELOG.md"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    const docs = files.stdout.trim().split("\n").map(read).join("\n");
+    const installs: readonly (readonly [RegExp, string | undefined])[] = [
+      [/WolfieLeader\/coding-kit(?: coding-kit@v|@v|\.git --(?:tag v|branch ))([\w.-]+)/g, pkg.version],
+      [/kits\/go\/analyzers\/cmd\/coding-kit@v([\w.-]+)/g, newest("kits/go/analyzers")],
+      [/kits\/go\/validate@v([\w.-]+)/g, newest("kits/go/validate")],
+    ];
+    for (const [line, version] of installs) {
+      expect(new Set(Array.from(docs.matchAll(line), (match) => match[1]))).toEqual(new Set([version]));
+    }
+    // Blood installs its kit from the npm package's tag.
+    expect(read("kits/blood/package.blood")).toContain(`version: "${pkg.version}"`);
+  });
 });

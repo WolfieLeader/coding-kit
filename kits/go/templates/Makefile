@@ -52,10 +52,10 @@ fuzz: prepare
 lint: prepare
 	golangci-lint run ./...
 
-# Add -sqltext.strict once your release of the analyzers has it (v0.3.1 doesn't): then the text of
-# every query was written in the code, or is a query.SQL (templates/query).
+# -sqltext.strict: the text of every query was written in the code, or is a query.SQL (templates/query).
+# Leave it out while an older project still builds its queries as text.
 coding-kit: prepare
-	CODING_KIT_ROLE=$(ROLE) go tool coding-kit ./...
+	CODING_KIT_ROLE=$(ROLE) go tool coding-kit -sqltext.strict ./...
 
 # Compile build-tagged tests without running them so they never bit-rot.
 tagged-tests: prepare
