@@ -10,7 +10,7 @@
 # rules the arms of `Rule::is_opt_in`, in crates/squawk_linter/src/lib.rs at the tag.
 set -eu
 
-squawk=v2.76.0
+squawk=v2.77.0
 
 kit=$(cd "$(dirname "$0")" && pwd)
 out="$kit/testdata/rules"

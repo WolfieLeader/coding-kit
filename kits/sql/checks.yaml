@@ -32,7 +32,7 @@ rules:
     message: "two migrations in this folder have the same version: give this one a version after the folder's newest"
   - rule: table-rewrite
     state: on
-    why: "VACUUM FULL and CLUSTER hold an ACCESS EXCLUSIVE lock for the whole rewrite, PostgreSQL 18 has no online form of either, and squawk's prefer-repack reports them only from 19 on (crates/squawk_linter/src/rules/prefer_repack.rs:94 at v2.76.0)."
+    why: "VACUUM FULL and CLUSTER hold an ACCESS EXCLUSIVE lock for the whole rewrite, PostgreSQL 18 has no online form of either, and squawk's prefer-repack reports them only from 19 on (crates/squawk_linter/src/rules/prefer_repack.rs:94 at v2.77.0)."
     message: "VACUUM FULL and CLUSTER block reads and writes for the whole rewrite: take it out of the migrations, or set PG_VERSION=19.0 and write REPACK (CONCURRENTLY) in a NO TRANSACTION file"
   - rule: postgres-19
     state: on

@@ -262,7 +262,7 @@ func TestRowsInBlocks(t *testing.T) {
 }
 
 // TestReportLines holds that squawk's findings and the script's own name the
-// same 1-based line, the way editors read file:line:column: squawk v2.76.0's
+// same 1-based line, the way editors read file:line:column: squawk v2.77.0's
 // gcc report counts lines and columns from 0.
 func TestReportLines(t *testing.T) {
 	t.Parallel()

@@ -444,7 +444,7 @@ while IFS= read -r file; do
 		--exclude "$exclude" \
 		--stdin-filepath="$file" <"$work/lint.sql") || failed=1
 	if [ "$SQUAWK_REPORTER" = gcc ]; then
-		# squawk v2.76.0's gcc report counts lines and columns from 0; editors
+		# squawk v2.77.0's gcc report counts lines and columns from 0; editors
 		# and this script's own findings count from 1.
 		report=$(printf '%s\n' "$report" | awk 'match($0, /:[0-9]+:[0-9]+: /) {
 			split(substr($0, RSTART + 1, RLENGTH - 3), at, ":")

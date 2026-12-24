@@ -14,7 +14,7 @@ sh scripts/check-migrations.sh migrations
 
 What `scripts/check-migrations.sh` runs:
 
-- Runs `squawk` v2.76.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) always runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it. Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
+- Runs `squawk` v2.77.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) always runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it. Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
 - Runs the kit's own migration checks below on `squawk`'s parse of each file (`squawk --debug parse`), so a string or a comment never reads as a statement.
 - Reads the statements in a `DO` block like any other, and passes `ENABLE ROW LEVEL SECURITY` and `REVOKE` on an object the same file creates, which no client uses yet.
 - Verifies migration immutability against `origin/main` (or `origin/$GITHUB_BASE_REF` in GitHub Actions, configurable via `BASE_REF`): fails if a merged migration was modified or deleted, or if a new migration sorts before the latest merged one in its folder.
@@ -48,11 +48,11 @@ squawk --config /dev/null --pg-version 18.0 --assume-in-transaction \
 | 9 | **PostgreSQL only.** | Every rule above is PostgreSQL's. |
 | 10 | **One migrator at a time.** Go services apply migrations with goose's `Provider` and a session lock (the Go analyzers' `gooselock`). TypeScript services run Drizzle's migrator once per deploy, in a single migrate job, never at the start of each replica. | `goose`'s package functions take no lock; `goose.WithSessionLocker` ([provider_options.go:74](https://github.com/pressly/goose/blob/v3.30.2/provider_options.go#L74)) with `lock.NewPostgresSessionLocker` ([lock/postgres.go:71](https://github.com/pressly/goose/blob/v3.30.2/lock/postgres.go#L71)) does. Drizzle's migrator takes no lock (`drizzle-orm/up-migrations/pg-program.js` at 1.0.0-rc.6). |
 | 11 | **PostgreSQL 18 is the floor, 19 is opt-in.** Target PostgreSQL 18 by default (`PG_VERSION=18.0`), and switch to `19.0` once every database runs 19. | Only one managed service ran 19 in production on 2026-12-15, and 19's `REPACK` is a syntax error on 18 ([postgres-18-19.md](../../atlases/sql/postgres-18-19.md#recommendation)). |
-| 12 | **Files `sqlc` reads keep to PostgreSQL 17 syntax.** `sqlc`'s own syntax error enforces it; the table below gives the 17 form. | `sqlc` v1.31.1 parses with PostgreSQL 17's parser and refuses `VIRTUAL`, `WITHOUT OVERLAPS`, `NOT NULL ... NOT VALID`, `ON CONFLICT DO SELECT`, and `RETURNING old/new`. |
+| 12 | **Files `sqlc` reads use PostgreSQL 18 syntax, and not 19's.** `sqlc`'s own syntax error enforces it, also when `PG_VERSION` is `19.0`. | `sqlc` v1.32.0 parses with PostgreSQL 18's parser ([oliphant](https://github.com/sqlc-dev/oliphant/tree/v0.2.1)). It reads `RETURNING OLD/NEW`, `VIRTUAL`, `WITHOUT OVERLAPS` and `NOT NULL ... NOT VALID`, and refuses 19's `ON CONFLICT DO SELECT` and `REPACK`. `TestSqlcSyntax` runs each. |
 
 ## Decided rules
 
-`squawk` v2.76.0 has 79 rules, all decided in [squawk.yaml](squawk.yaml): 65 on (47 of 52 default-on, 18 of 27 opt-in) and 14 off.
+`squawk` v2.77.0 has 79 rules, all decided in [squawk.yaml](squawk.yaml): 65 on (47 of 52 default-on, 18 of 27 opt-in) and 14 off.
 
 The kit's own checks are in [checks.yaml](checks.yaml), and [RULES.md](RULES.md) shows bad and good SQL for each. `scripts/check-migrations.sh` runs them, and the fixture tests run the script itself on [testdata/fixtures](testdata/fixtures):
 
@@ -96,12 +96,13 @@ No tool checks for `drizzle-kit push` in scripts and CI; decision 1 rules it out
 | Write | Not | Where |
 | --- | --- | --- |
 | `id uuid PRIMARY KEY DEFAULT uuidv7()` on a new table | `gen_random_uuid()` for a key the index sorts by | 18 |
-| `ADD CONSTRAINT c NOT NULL col NOT VALID`, then `VALIDATE CONSTRAINT c` in the next migration | `SET NOT NULL` on a large table | 18, not where `sqlc` reads |
-| `GENERATED ALWAYS AS (expr) VIRTUAL`, the keyword written out | a bare `GENERATED ALWAYS AS (expr)`, which is virtual on 18 and stored on 17 | 18, not where `sqlc` reads |
-| `REPACK (CONCURRENTLY) t` alone in a `NO TRANSACTION` file | `VACUUM FULL`, `CLUSTER` | 19 |
-| `INSERT ... ON CONFLICT DO SELECT ... RETURNING` | `ON CONFLICT DO UPDATE SET x = x` | 19, TypeScript |
+| `ADD CONSTRAINT c NOT NULL col NOT VALID`, then `VALIDATE CONSTRAINT c` in the next migration | `SET NOT NULL` on a large table | 18 |
+| `GENERATED ALWAYS AS (expr) VIRTUAL`, the keyword written out | a bare `GENERATED ALWAYS AS (expr)`, which is virtual on 18 and a syntax error on 17 | 18 |
+| `UPDATE ... RETURNING OLD.status AS old_status, NEW.status AS new_status` | a `SELECT` before the `UPDATE`, which another request can get in between | 18 |
+| `REPACK (CONCURRENTLY) t` alone in a `NO TRANSACTION` file | `VACUUM FULL`, `CLUSTER` | 19, not where `sqlc` reads |
+| `INSERT ... ON CONFLICT DO SELECT ... RETURNING` | `ON CONFLICT DO UPDATE SET x = x` | 19, not where `sqlc` reads |
 
-In files `sqlc` reads, use the PostgreSQL 17 form: `CHECK (col IS NOT NULL) NOT VALID`, then `VALIDATE CONSTRAINT` and `SET NOT NULL` ([fixtures](testdata/fixtures/clean)); `STORED`; `EXCLUDE USING gist` for `WITHOUT OVERLAPS`; a CTE that selects the row before an `UPDATE` for `RETURNING old/new`.
+Name both columns of a `RETURNING OLD.x, NEW.x` in a `sqlc` query, or the Go fields are `X` and `X_2`. In an `INSERT`, `sqlc` makes the `OLD` ones nullable: a new row has none before it.
 
 Drizzle 1.0.0-rc.6 has no helper for three of them:
 
@@ -137,7 +138,7 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 
 - The script does not read SQL that a `DO` block runs from a string with `EXECUTE`, or the body of a function.
 - `goose`'s command line runs a `NO TRANSACTION` file's statements on a connection pool (`migration_sql.go` at v3.30.2), so a session `SET` may in theory reach a different connection than the statement after it. `goose.Provider` runs them on one connection.
-- `squawk` v2.76.0 knows PostgreSQL 19 (`prefer-repack`) and parses its syntax. What it misses: no rule checks that a statement exists in the declared release (covered for `REPACK` by `postgres-19`), and `adding-not-nullable-field` names the `CHECK` path rather than 18's `NOT NULL ... NOT VALID`.
+- `squawk` v2.77.0 knows PostgreSQL 19 (`prefer-repack`) and parses its syntax. What it misses: no rule checks that a statement exists in the declared release (covered for `REPACK` by `postgres-19`), and `adding-not-nullable-field` names the `CHECK` path rather than 18's `NOT NULL ... NOT VALID`.
 
 ## Picks
 
@@ -146,8 +147,8 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 | Apply Go migrations | `goose` v3.30.2 | `golang-migrate`, Atlas, `sql-migrate`, `dbmate` |
 | Apply TypeScript migrations | Drizzle's migrator (drizzle-orm 1.0.0-rc.6) | `dbmate`, `graphile-migrate`, `drizzle-kit push` |
 | Generate TypeScript migrations | `drizzle-kit` 1.0.0-rc.6 | unreviewed schema pushes |
-| Lint migrations | `squawk` v2.76.0 | a second migration linter |
-| Check Go queries | `sqlc` v1.31.1 | a SQL text linter |
+| Lint migrations | `squawk` v2.77.0 | a second migration linter |
+| Check Go queries | `sqlc` v1.32.0 | a SQL text linter |
 
 The facts behind each are in [atlases/sql/](../../atlases/sql/README.md).
 

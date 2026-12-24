@@ -44,7 +44,7 @@ How public projects lint, check and test SQL migrations and queries: the tools a
 
 ## What the kit runs today
 
-The [SQL kit](../../kits/sql/README.md) documents the decided `squawk` rules, migration immutability checks ([check-migrations.sh](../../kits/sql/scripts/check-migrations.sh)), `sqlc vet --no-remote`, and PostgreSQL invariant templates.
+The [SQL kit](../../kits/sql/README.md) documents the decided `squawk` rules, migration immutability checks ([check-migrations.sh](../../kits/sql/scripts/check-migrations.sh)), `sqlc vet`, and PostgreSQL invariant templates.
 
 ## Method
 

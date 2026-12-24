@@ -10,6 +10,8 @@ What PostgreSQL 18 and 19 change about how agents write schema, migrations and q
 
 Legend: ✅ fine · 🔧 small fix · ⚠️ needs a decision · 🛑 blocks · 🐛 bug
 
+**Since then (2026-12-24):** sqlc v1.32.0 replaced `pg_query_go` with [oliphant](https://github.com/sqlc-dev/oliphant/tree/v0.2.1) v0.2.1, PostgreSQL 18's parser ([#4561](https://github.com/sqlc-dev/sqlc/pull/4561), [#4562](https://github.com/sqlc-dev/sqlc/pull/4562)). Run: it compiles `RETURNING OLD/NEW`, `VIRTUAL`, `WITHOUT OVERLAPS`, `PERIOD`, `NOT ENFORCED` and `NOT NULL ... NOT VALID`, types `uuidv7()` as a UUID, and still refuses 19's `ON CONFLICT DO SELECT` and `REPACK`. What this page says of sqlc is about v1.31.1.
+
 ## Versions
 
 [postgresql.org/support/versioning](https://www.postgresql.org/support/versioning/) on 2026-12-15:
