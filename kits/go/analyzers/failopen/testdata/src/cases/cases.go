@@ -322,3 +322,67 @@ func canUserSignUp(email string) bool {
 	}
 	return !taken
 }
+
+func canCurrentUserUpdate(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true // want `canCurrentUserUpdate says yes when the check itself failed,`
+	}
+	return ok
+}
+
+func canTeamList(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true // want `canTeamList says yes when the check itself failed,`
+	}
+	return ok
+}
+
+func canViewerComment(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true // want `canViewerComment says yes when the check itself failed,`
+	}
+	return ok
+}
+
+func canParseList(path string) bool {
+	ok, err := has(path)
+	if err != nil {
+		return true
+	}
+	return ok
+}
+
+func canRenderView(path string) bool {
+	ok, err := has(path)
+	if err != nil {
+		return true
+	}
+	return ok
+}
+
+func canApplyUpdate(path string) bool {
+	ok, err := has(path)
+	if err != nil {
+		return true
+	}
+	return ok
+}
+
+func canParseUserList(path string) bool {
+	ok, err := has(path)
+	if err != nil {
+		return true
+	}
+	return ok
+}
+
+func canHandleDelete(path string) bool {
+	ok, err := has(path)
+	if err != nil {
+		return true
+	}
+	return ok
+}
