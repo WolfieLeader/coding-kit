@@ -244,10 +244,14 @@ export type WorktreeState = {
   readonly project: string;
   readonly existsOnDisk: boolean;
   readonly mergedIntoMain: boolean;
+  /** `git status --porcelain` prints something: changed or untracked files. */
+  readonly dirty?: boolean;
+  /** `git rev-list --count HEAD --not --remotes`: commits that no remote has. */
+  readonly unpushedCommits?: number;
 };
 
 export type GcAction = {
-  readonly kind: "compose-down" | "worktree-remove";
+  readonly kind: "compose-down" | "worktree-remove" | "worktree-prune";
   readonly target: string;
   readonly command: readonly string[];
   readonly reason: string;
@@ -257,6 +261,9 @@ export type GcAction = {
  * Plan stale Compose project and merged-worktree cleanup.
  * Returns executable argv arrays without running anything so callers stay dry-run by default
  * and require explicit `--apply` before removing resources.
+ *
+ * A merged worktree that still holds work stays as it is, with its containers: someone can go on in it after the merge.
+ * Fill in `dirty` and `unpushedCommits`, since the plan can't tell a worktree without work from one nobody looked at.
  */
 export function planWorktreeGc(states: readonly WorktreeState[]): readonly GcAction[] {
   const actions: GcAction[] = [];
@@ -272,7 +279,9 @@ export function planWorktreeGc(states: readonly WorktreeState[]): readonly GcAct
       continue;
     }
 
-    if (state.mergedIntoMain) {
+    // Any count but 0 keeps it, also `NaN` or a negative one from a caller that failed to read it.
+    const holdsWork = state.dirty === true || (state.unpushedCommits ?? 0) !== 0;
+    if (state.mergedIntoMain && !holdsWork) {
       actions.push(
         {
           kind: "compose-down",
@@ -288,6 +297,15 @@ export function planWorktreeGc(states: readonly WorktreeState[]): readonly GcAct
         },
       );
     }
+  }
+
+  if (states.some((state) => !state.existsOnDisk)) {
+    actions.push({
+      kind: "worktree-prune",
+      target: "git-worktrees",
+      command: ["git", "worktree", "prune"],
+      reason: "one or more worktree paths no longer exist on disk",
+    });
   }
 
   return actions;

@@ -171,12 +171,57 @@ describe("worktree local dev isolation", () => {
       "compose-down:app-22222222",
       "compose-down:app-33333333",
       "worktree-remove:/workspace/wt-merged",
+      "worktree-prune:git-worktrees",
     ]);
     // Never includes `-v` (volume destruction) or `--force` in automated GC plans.
     for (const action of actions) {
       expect(action.command).not.toContain("-v");
       expect(action.command).not.toContain("--force");
     }
+  });
+
+  const merged = { path: "/workspace/wt", project: "app-1", existsOnDisk: true, mergedIntoMain: true };
+
+  it.each([
+    { dirty: true },
+    { unpushedCommits: 2 },
+    { dirty: true, unpushedCommits: 0 },
+    { dirty: false, unpushedCommits: 1 },
+    // A count that no `git rev-list --count` prints: the caller failed to read it.
+    { unpushedCommits: Number.NaN },
+    { unpushedCommits: -1 },
+  ])("leaves a merged worktree alone that still holds work: %o", (work) => {
+    expect(planWorktreeGc([{ ...merged, ...work }])).toStrictEqual([]);
+  });
+
+  it("removes a merged worktree that holds no work", () => {
+    const actions = planWorktreeGc([{ ...merged, dirty: false, unpushedCommits: 0 }]);
+    expect(actions.map(({ kind, target }) => `${kind}:${target}`)).toStrictEqual([
+      "compose-down:app-1",
+      "worktree-remove:/workspace/wt",
+    ]);
+  });
+
+  it("prunes once, and last, however many worktrees are gone", () => {
+    const gone = { existsOnDisk: false, mergedIntoMain: false };
+    const actions = planWorktreeGc([
+      { ...gone, path: "/workspace/gone-a", project: "app-a" },
+      { ...gone, path: "/workspace/gone-b", project: "app-b" },
+      merged,
+    ]);
+    expect(actions.map(({ kind, target }) => `${kind}:${target}`)).toStrictEqual([
+      "compose-down:app-a",
+      "compose-down:app-b",
+      "compose-down:app-1",
+      "worktree-remove:/workspace/wt",
+      "worktree-prune:git-worktrees",
+    ]);
+    expect(actions.at(-1)).toStrictEqual({
+      kind: "worktree-prune",
+      target: "git-worktrees",
+      command: ["git", "worktree", "prune"],
+      reason: "one or more worktree paths no longer exist on disk",
+    });
   });
 
   it("verifies PID ownership before sending a shutdown signal", () => {
