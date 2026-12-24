@@ -48,3 +48,15 @@ pub fn ending(child: std.sys.IoChild) -> std.sys.Command {
     cmd.args = ["-c", "kill -TERM -${child.pid()}"]
     cmd
 }
+
+/// The value goes to git, and the shell before it has a script of its own.
+pub fn commit_as(name: str) -> (std.sys.Command, std.sys.Command) {
+    let hook = std.sys.command("sh")
+    hook.args = ["hook.sh"]
+    let cmd = std.sys.command("git")
+    cmd.args = ["-c", "user.name=$name", "status"]
+    (hook, cmd)
+}
+
+/// The first argument is the program, and the script after it is fixed.
+pub fn list_windows(root: str) -> std.sys.Command { std.sys.Command.win_shell("$root\\cmd.exe", "dir") }

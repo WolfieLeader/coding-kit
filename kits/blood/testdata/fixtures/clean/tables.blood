@@ -183,3 +183,23 @@ pub fn count_below(parent_id: Option<i64>) -> i64 needs { sql.Db } fails { sql.E
 pub fn count_titles(ids: Vec<i64>) -> i64 needs { sql.Db } fails { sql.Error } {
     sql"SELECT count(*) FROM (SELECT DISTINCT title, parent_id FROM tasks WHERE id IN ${sql.list(ids)}) kinds".scalar<i64>()?
 }
+
+const REMOVE: str = "DELETE FROM tasks"
+
+/// A text that gets its WHERE later, and one that is a message.
+pub fn remove_done(is_all: bool) -> str needs { sql.Db } fails { sql.Error } {
+    let text = "UPDATE tasks SET title = ''"
+    if !is_all { text = text.concat(" WHERE done_at > 0") }
+    if is_all { text.push(" WHERE true") }
+    let _ = sql.exec(text, [])?
+    let _ = sql.exec("${REMOVE} WHERE done_at > 0", [])?
+    let said = "DELETE FROM tasks"
+    said
+}
+
+/// A CHECK says NOT NULL of a column that is there, or of one that can be NULL.
+pub fn checks() -> Vec<sql.Migration> {
+    [
+        sql.Migration { version: 1, name: "a", up: "ALTER TABLE tasks ADD COLUMN note TEXT CHECK (note IS NOT NULL OR title = '')" },
+    ]
+}

@@ -132,3 +132,64 @@ pub fn copy_note(req: http.Request) needs { std.sys.Fs } fails { std.sys.IoError
     let text = open_note(req.param(0) ?? "")? ?? ""
     save_note("/srv/notes", "last.txt", "$text ${req.header("X-Note") ?? ""}")?
 }
+
+/// After a folder of ours, a slash at the start of the name changes nothing.
+pub fn dotless(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("..") { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+
+pub fn relative(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("..") || name.starts_with("/") { return .None }
+    .Some(std.sys.Fs.read_text(std.path.join("/srv/files", name))?)
+}
+
+priv fn inside(name: str) -> Option<str> { if name.contains("/") || name.contains("..") { .None } else { .Some("/srv/files/$name") } }
+
+/// The function that builds the path checks the name.
+pub fn built(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    .Some(std.sys.Fs.read_text(inside(req.param(0) ?? "") ?? return .None)?)
+}
+
+priv fn path_in(folder: str, name: str) -> str { std.path.normalize("$folder/$name") }
+
+/// Its caller checks the name, or the path that has no `..` left.
+pub fn built_twice(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("..") { return "" }
+    let other = path_in("/srv/files", req.header("X-Name") ?? "")
+    if !other.starts_with("/srv/files/") { return "" }
+    std.sys.Fs.read_text(path_in("/srv/files", name))?.concat(std.sys.Fs.read_text(other)?)
+}
+
+priv fn letters(name: str) -> u64 { name.len() }
+
+priv fn kind_of(name: str) -> str { if name == "old" { "old" } else { "new" } }
+
+/// Our own function comes to a number, or to a text of ours.
+pub fn counted(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    std.sys.Fs.read_text("/srv/${kind_of(name)}/${letters(name)}")?
+}
+
+/// The folder is written first, also when the name is added to it on a line of its own.
+pub fn pushed(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("..") { return .None }
+    let path = "/srv/files/"
+    path.push(name)
+    .Some(std.sys.Fs.read_text(path)?)
+}
+
+priv fn read_file(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("/srv/files/$name")?
+}
+
+/// Our own function writes the folder first, and opens the file.
+pub fn read_checked(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("..") { return "" }
+    read_file(name)?
+}

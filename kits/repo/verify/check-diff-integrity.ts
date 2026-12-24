@@ -1,8 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import path from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 
 import { LOCKED_DISABLE_RULES } from "./verify.ts";
 
@@ -270,7 +268,6 @@ function main(): void {
   if (stops.length + grown.length > 0) process.exit(1);
 }
 
-const invoked = process.argv[1];
-if (invoked !== undefined && path.resolve(invoked) === path.resolve(fileURLToPath(import.meta.url))) {
+if (import.meta.main) {
   main();
 }

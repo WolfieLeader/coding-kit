@@ -501,7 +501,7 @@ func serviceReadiness(t *testing.T, objects []object, pods []pod) {
 			}
 
 			for _, c := range p.spec.Containers {
-				if port := servedPort(ports, c); port != "" && c.ReadinessProbe == nil {
+				if port := servedPort(ports, p.spec, c); port != "" && c.ReadinessProbe == nil {
 					report(t, p.workload.at(), "service-readiness-probe", fmt.Sprintf("container %q receives the traffic of Service %s on port %s "+
 						"and has no readinessProbe: add one that succeeds once the container serves", c.Name, service.name(), port))
 				}
@@ -522,8 +522,13 @@ func selects(selector map[string]any, labels map[string]string) bool {
 }
 
 // servedPort returns the first target of a Service's ports that the
-// container declares, by number or by name, or "".
-func servedPort(ports []any, c corev1.Container) string {
+// container declares, by number or by name, or "". A port that it does not
+// declare gets traffic too, and a container alone in its pod serves it.
+func servedPort(ports []any, pod corev1.PodSpec, c corev1.Container) string {
+	alone := len(pod.Containers) == 1 && !slices.ContainsFunc(pod.InitContainers, func(sidecar corev1.Container) bool {
+		return sidecar.RestartPolicy != nil
+	})
+
 	for _, port := range ports {
 		target := fmt.Sprint(cmp.Or(lookup(port, "targetPort"), lookup(port, "port")))
 
@@ -531,6 +536,10 @@ func servedPort(ports []any, c corev1.Container) string {
 			if target == strconv.Itoa(int(declared.ContainerPort)) || declared.Name != "" && target == declared.Name {
 				return target
 			}
+		}
+
+		if _, err := strconv.Atoi(target); err == nil && alone {
+			return target
 		}
 	}
 

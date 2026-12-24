@@ -45,8 +45,7 @@ export function findForbiddenMarkers(
   return findings;
 }
 
-const invokedPath = process.argv[1];
-if (invokedPath !== undefined && path.resolve(invokedPath) === path.resolve(new URL(import.meta.url).pathname)) {
+if (import.meta.main) {
   const targetDir = process.argv[2] ?? "dist";
   const findings = findForbiddenMarkers(targetDir);
   if (findings.length > 0) {

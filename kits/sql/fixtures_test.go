@@ -222,8 +222,38 @@ func TestDrizzleMigrations(t *testing.T) {
 		{"concurrent index", "CREATE INDEX CONCURRENTLY orders_at ON orders (at);\n", []string{"drizzle-transaction"}},
 		{"goose annotation", "-- +goose NO TRANSACTION\nCREATE INDEX CONCURRENTLY orders_at ON orders (at);\n", []string{"drizzle-transaction"}},
 		{"vacuum", "VACUUM orders;\n", []string{"drizzle-transaction"}},
+		{"index of a schema", "REINDEX SCHEMA public;\n", []string{"drizzle-transaction"}},
 	} {
 		got := runScript(t, "", map[string]string{"20260101000000_orders/migration.sql": timeouts + tt.sql})
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: broke %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestRowsInBlocks holds that all-rows reads a statement in a DO block where
+// PL/pgSQL puts one: in a loop, behind a label or with its result kept.
+func TestRowsInBlocks(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name, sql string
+		want      []string
+	}{
+		{"every row", "DO $$ BEGIN DELETE FROM orders; END $$;\n", []string{"all-rows"}},
+		{"every row in a WITH in a block", "DO $$ BEGIN WITH gone AS (DELETE FROM orders RETURNING id) INSERT INTO old SELECT id FROM gone WHERE id > 1; END $$;\n", []string{"all-rows"}},
+		{"every row in a counted WITH", "DO $$ DECLARE n int; BEGIN WITH gone AS (DELETE FROM orders RETURNING id) SELECT count(*) INTO n FROM gone; END $$;\n", []string{"all-rows"}},
+		{"every row in a loop over them", "DO $$ DECLARE r record; BEGIN FOR r IN UPDATE orders SET at = now() RETURNING id LOOP NULL; END LOOP; END $$;\n", []string{"all-rows"}},
+		{"every row after a label", "DO $$ BEGIN <<all>> DELETE FROM orders; END $$;\n", []string{"all-rows"}},
+		{"every row in an escaped block", `DO E'BEGIN\nDELETE FROM orders; RAISE NOTICE \'done\'; END';` + "\n", []string{"all-rows"}},
+		{"some rows in a block with a doubled quote", "DO 'BEGIN DELETE FROM orders WHERE a = ''it''''s'' OR b = ''''; END';\n", nil},
+		{"some rows in an escaped block with a doubled quote", `DO E'BEGIN DELETE FROM orders WHERE a = \'it\'\'s\' OR b = \'\'; END';` + "\n", nil},
+		{"a merge in a block", "DO $$ BEGIN MERGE INTO orders USING old ON orders.id = old.id WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN DO NOTHING; END $$;\n", nil},
+		{"some rows into a table of the block", "DO $$ BEGIN CREATE TEMP TABLE gone ON COMMIT DROP AS WITH x AS (DELETE FROM orders WHERE id = 1 RETURNING id) SELECT id FROM x; END $$;\n", nil},
+		{"some rows in a loop over them", "DO $$ DECLARE r record; BEGIN FOR r IN DELETE FROM orders WHERE id = 1 RETURNING id LOOP DELETE FROM old WHERE id = r.id; END LOOP; END $$;\n", nil},
+		{"some rows of a WITH, kept", "DO $$ DECLARE n int; BEGIN WITH gone AS (DELETE FROM orders WHERE id = 1 RETURNING id) INSERT INTO old SELECT id FROM gone RETURNING id INTO n; END $$;\n", nil},
+	} {
+		got := runScript(t, "", map[string]string{"001_a.sql": "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n" + tt.sql})
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("%s: broke %v, want %v", tt.name, got, tt.want)
 		}
@@ -365,7 +395,7 @@ func TestCreatedHere(t *testing.T) {
 	}
 }
 
-var migrationChecks = []string{"squawk-ignore", "no-down", "transaction", "no-transaction", "table-rewrite", "postgres-19", "set-expression", "view-security-invoker"}
+var migrationChecks = []string{"squawk-ignore", "no-down", "transaction", "no-transaction", "table-rewrite", "postgres-19", "set-expression", "view-security-invoker", "all-rows"}
 
 // TestMigrationHistory runs the script the way CI runs it: in a repository
 // whose origin/main holds the merged migrations, with the history check on.

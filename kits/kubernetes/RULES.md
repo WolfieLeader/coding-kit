@@ -35,6 +35,32 @@ spec:
           ports: [{ containerPort: 8080 }]
 ```
 
+❌ A port that the container doesn't list gets the traffic too:
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector: { app: api }
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  selector: { matchLabels: { app: api } }
+  template:
+    metadata: { labels: { app: api } }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: api
+          image: ghcr.io/acme/api:1.4.0
+```
+
 ✅ Kubernetes waits for the first good answer:
 
 ```yaml

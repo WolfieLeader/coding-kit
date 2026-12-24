@@ -805,7 +805,7 @@ function parseArgs(args: readonly string[]): { engine: string; platforms: readon
 
 function main(): void {
   const { engine, platforms } = parseArgs(process.argv.slice(2));
-  const listed = spawnSync("git", ["ls-files", "-z"], { encoding: "utf8" });
+  const listed = spawnSync("git", ["ls-files", "-z"], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
   if (listed.status !== 0) {
     usage(`git ls-files failed, so this is no git repository: ${listed.stderr.trim()}`);
   }

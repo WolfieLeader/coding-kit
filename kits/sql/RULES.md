@@ -256,6 +256,29 @@ CREATE VIEW open_orders WITH (security_invoker = true) AS
 SELECT id, customer_id FROM orders WHERE status = 'open';
 ```
 
+## all-rows
+
+A `DELETE` or an `UPDATE` with no `WHERE` changes every row, and no later migration brings the old values back. `TRUNCATE` says so in its name, so it passes.
+
+❌ Meant for the orders with no status, and it reopens the closed ones too:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+UPDATE orders SET status = 'open';
+```
+
+✅ Say which rows, and write `WHERE true` when you mean all of them:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+UPDATE orders SET status = 'open' WHERE status IS NULL;
+DELETE FROM drafts WHERE true;
+```
+
 ## write-needs-where
 
 An `UPDATE` or a `DELETE` with no `WHERE` changes every row. `sqlc vet` runs this rule, from the kit's [sqlc.yaml](templates/sqlc.yaml).

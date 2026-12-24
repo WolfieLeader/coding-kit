@@ -1,7 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 
 // Release notes come from the `## <version>` section of the changelog. The publish workflows run this
 // before they build a tag and again to write the GitHub Release, so a tag without notes never ships.
@@ -71,6 +69,6 @@ function runCli(): void {
   }
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   runCli();
 }

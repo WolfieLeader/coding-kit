@@ -43,3 +43,12 @@ pub fn listing(dir: str) -> std.sys.Command {
     cmd.args = ["-c", "ls ".concat(dir)]
     cmd
 }
+
+/// The value goes to the first of the two.
+pub fn hooked(name: str) -> (std.sys.Command, std.sys.Command) {
+    let hook = std.sys.command("sh")
+    let cmd = std.sys.command("git")
+    hook.args = ["-c", "echo $name"]
+    cmd.args = ["status"]
+    (hook, cmd)
+}

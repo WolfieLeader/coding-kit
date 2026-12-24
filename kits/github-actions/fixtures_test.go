@@ -486,6 +486,28 @@ jobs:
             - uses: acme/text@v1
         name: write
       - uses: acme/after@v1
+  releases: # what they release, and not a tool
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: getsentry/action-release@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          version: 1.4.0
+      - uses: getsentry/action-release@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          version: 2.0.0
+      - uses: goreleaser/goreleaser-action@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          version: v2.6
+      - uses: goreleaser/goreleaser-action@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          version: v2.7
+      - uses: google-github-actions/deploy-appengine@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          version: staging
+      - uses: google-github-actions/deploy-appengine@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          version: production
 `,
 	} {
 		if err := os.MkdirAll(filepath.Join(dir, path.Dir(name)), 0o750); err != nil {
@@ -508,6 +530,8 @@ jobs:
 		".github/workflows/a.yml:32: pin-parity: the node-version of acme/setup is 26 here, and 24 at .github/workflows/a.yml:35: use one everywhere",
 		".github/workflows/a.yml:35: pin-parity: the node-version of acme/setup is 24 here, and 26 at .github/workflows/a.yml:32: use one everywhere",
 		`.github/workflows/a.yml:51: pin-parity: action "acme/after" is pinned to "v1", not a full commit SHA`,
+		".github/workflows/a.yml:64: pin-parity: the version of goreleaser/goreleaser-action is v2.6 here, and v2.7 at .github/workflows/a.yml:67: use one everywhere",
+		".github/workflows/a.yml:67: pin-parity: the version of goreleaser/goreleaser-action is v2.7 here, and v2.6 at .github/workflows/a.yml:64: use one everywhere",
 	}
 
 	if got := strings.Split(joined(checkWorkflows(t, dir)), "\n"); !slices.Equal(got, want) {

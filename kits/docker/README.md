@@ -31,7 +31,7 @@ node scripts/check-docker.ts --vulnerabilities <image> <osv.json
 
 ## Templates
 
-[templates/](templates) holds three ready-to-copy distroless Dockerfiles and their matching `.dockerignore` files. Both pass every rule in this kit, use BuildKit cache mounts, pin every base image by tag and digest, and run as numeric non-root `USER 65532:65532`:
+[templates/](templates) holds three ready-to-copy distroless Dockerfiles and their matching `.dockerignore` files. All three pass every rule in this kit, use BuildKit cache mounts, pin every base image by tag and digest, and run as numeric non-root `USER 65532:65532`:
 
 | Stack | Dockerfile | `.dockerignore` | Runtime base |
 | --- | --- | --- | --- |

@@ -23,7 +23,7 @@ export async function smokeTarball(packageDir: string): Promise<number> {
   return ruleCount;
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const [packageDir] = process.argv.slice(2);
   if (!packageDir) {
     throw new Error("Usage: node .github/scripts/smoke-tarball.ts <unpacked coding-kit directory>");

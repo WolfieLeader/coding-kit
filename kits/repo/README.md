@@ -15,7 +15,7 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
 | [`CLAUDE.md`](CLAUDE.md) | Lint/docs | Single-line `@AGENTS.md` pointer keeping one canonical instruction file | `CLAUDE.md` |
 | [`claude/settings.json`](claude/settings.json) | CI-tested (`settings.test.ts`) | Claude Code settings: deny reads of secret files, `--no-verify` and `gh pr merge --admin`; ask before `reset --hard`, force pushes, merges and `terraform`/`kubectl`/`helm` changes; empty commit and PR attribution | `.claude/settings.json` |
 | [`verify/verify.ts`](verify/verify.ts) | CI-tested (`verify.test.ts`) | Zero-dependency Node 26 diff-aware verifier (`--full`, `--fast`, `--part`, `--quiet`, `NODE_COMPILE_CACHE`, `TURBO_SCM_BASE`, locked-disable scan, `buf format`, `buf lint` and `buf breaking` when `buf.yaml` exists) | `scripts/verify.ts` |
-| [`verify/suite-lock.ts`](verify/suite-lock.ts) | Typechecked | Atomic `O_CREAT \| O_EXCL` lockfile with PID staleness recovery for heavy test suites | `scripts/suite-lock.ts` |
+| [`verify/suite-lock.ts`](verify/suite-lock.ts) | Typechecked | A lock file that lets one heavy test suite run at a time, and that takes over from a process that is gone | `scripts/suite-lock.ts` |
 | [`verify/code-shape.ts`](verify/code-shape.ts) | CI-tested (`code-shape.test.ts`) | Ratcheting non-test file-size ceiling guard (`warn > 800`, `fail > 1,500`; ceilings only drop) | `scripts/code-shape.ts` |
 | [`verify/check-dist.ts`](verify/check-dist.ts) | CI-tested (`check-dist.test.ts`) | Production bundle leak guard failing builds if dev-only or secret markers reach `dist/`. A marker is part of a string, since a minifier renames variables | `scripts/check-dist.ts` |
 | [`verify/check-unicode.ts`](verify/check-unicode.ts) | CI-tested (`check-unicode.test.ts` + repo scan) | Trojan Source BiDi, zero-width, and Unicode Tag block scanner across tracked files | `scripts/check-unicode.ts` |
@@ -74,8 +74,8 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
 | --- | --- |
 | The code compiles, and no rule that is on has a report | That each rule catches every case: they read code, and don't run it |
 | The tests pass | That the tests check the right thing. Look at the deleted and changed ones under `look:` |
-| No strict compiler option was turned off without a reason, and the list of suppressed violations didn't grow | That nobody changed a check. It lists that change, and a code owner approves it |
-| No secret in a known format is in the files | That no secret ever was: revoke one that was pushed |
+| No strict compiler option was set to `false` without a reason, and the list of suppressed violations didn't grow | That nobody changed a check, or took the line of an option out, which can mean that a config it extends has it. It lists both under `look:`, and a code owner approves them |
+| No secret in a known format is in the commits of this branch. `--full` reads all of them | That a file you haven't committed has none, or that nobody saw one that was pushed: revoke it |
 | The changed files hold. `--full` checks them all | That the change does what was asked. A reviewer decides that, with `verify-cli.ts` as proof |
 
 On your computer, a check whose tool isn't installed prints `skip`. In CI and with `--full` it fails.

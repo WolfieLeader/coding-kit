@@ -46,3 +46,7 @@ rules:
     state: on
     why: "PostgreSQL views default to security_invoker = false and evaluate underlying table permissions and row-level security as the view owner rather than the querying user (PostgreSQL 19 docs, CREATE VIEW)."
     message: "set security_invoker = true on the view, WITH (security_invoker = true) before AS in CREATE VIEW, so it enforces the caller's permissions and row-level security"
+  - rule: all-rows
+    state: on
+    why: "DELETE and UPDATE with no WHERE change every row of the table, no migration that follows brings the old values back, and nothing in the statement says whether that was meant."
+    message: "this changes every row of the table: add a WHERE, or write WHERE true when every row is meant"
