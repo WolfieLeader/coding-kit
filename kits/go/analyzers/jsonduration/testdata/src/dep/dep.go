@@ -49,3 +49,8 @@ type Base struct {
 type Outer = struct {
 	Limit time.Duration `json:"limit"`
 }
+
+type Old struct {
+	Every time.Duration `json:"every,format:units"`
+	Since time.Duration `json:"-"`
+}
