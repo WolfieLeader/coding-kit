@@ -4,6 +4,8 @@
 
 Checked by `no-plain-secret-compare` (TypeScript) and `secretequal` (Go).
 
+> **No Blood case:** `secret-type` refuses a secret that is plain text, and a `std.Redacted` one has no `==`.
+
 ## Bad: a caller's API key
 
 ```ts

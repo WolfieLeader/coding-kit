@@ -4,6 +4,8 @@ A fixed wait is too short on a busy machine and too long on every other one. Mov
 
 Checked by `no-real-time-wait-in-tests` (TypeScript) and `testclock` (Go).
 
+> **No Blood case:** the clock is a service, so a test that waits for the real one has to ask for it by name.
+
 ## Bad: a sleep before the check
 
 ```ts main.test.ts

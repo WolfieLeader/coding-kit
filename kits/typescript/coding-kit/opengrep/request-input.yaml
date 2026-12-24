@@ -83,6 +83,16 @@ rules:
               metavariable: $T
               regex: ^(?:`|["'])(?:https?://[^/${}`"'\s]+/|/[^/${}`"'\s])
       - pattern: encodeURIComponent(...)
+      # A query parameter, or all of a URL's path or query, can't change its host.
+      - patterns:
+          - pattern-inside: $U.searchParams.set(...)
+          - pattern: $X
+      - patterns:
+          - pattern: $U.$PART = $X
+          - metavariable-regex:
+              metavariable: $PART
+              regex: ^(?:pathname|search|hash)$
+          - focus-metavariable: $X
       # Code that branches on the URL's host checked it.
       - patterns:
           - pattern-either:

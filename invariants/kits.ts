@@ -1,0 +1,122 @@
+/** Runs every tool of a kit on one folder of cases, and says which of them reports where. */
+import { execFile } from "node:child_process";
+import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { promisify } from "node:util";
+
+import { buildGo, type Found, lintGo, lintTypeScript } from "../corpus/lint.ts";
+
+const exec = promisify(execFile);
+const KITS = join(import.meta.dirname, "../kits");
+/** A web service on Node, which turns on every rule these invariants name. */
+const TYPESCRIPT_CONFIG = {
+  runtime: ["node"],
+  style: "plain",
+  schema: "zod",
+  server: "hono",
+  database: "drizzle",
+};
+
+type Output = { readonly stdout: string; readonly stderr: string; readonly code?: number | string };
+
+/** The output of a tool that exits with 1 when it reports something. */
+async function report(program: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv = {}): Promise<Output> {
+  return await exec(program, args, { cwd, env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 }).catch(
+    (error: unknown) => {
+      const output = error as Output;
+      if (output.code !== 1) throw new Error(`${program} failed: ${output.stderr}`, { cause: error });
+      return output;
+    },
+  );
+}
+
+/** Oxlint with the kit's whole config, and Opengrep with its taint rules. */
+export async function typeScript(dir: string): Promise<Found[]> {
+  const scan = ["scan", "--config", join(KITS, "typescript/coding-kit/opengrep/request-input.yaml")];
+  const [lint, { stdout }] = await Promise.all([
+    lintTypeScript(dir, TYPESCRIPT_CONFIG, false),
+    report("opengrep", [...scan, "--no-rewrite-rule-ids", "--no-git-ignore", "--quiet", "--json", "."], dir),
+  ]);
+  const { results } = JSON.parse(stdout) as {
+    readonly results: readonly {
+      readonly check_id: string;
+      readonly path: string;
+      readonly start: { readonly line: number; readonly col: number };
+    }[];
+  };
+  return [
+    ...lint,
+    ...results.map(({ check_id, path, start }) => ({ rule: check_id, file: path, line: start.line, column: start.col })),
+  ];
+}
+
+type Issue = {
+  readonly FromLinter: string;
+  readonly Text: string;
+  readonly Pos: { readonly Filename: string; readonly Line: number; readonly Column: number };
+};
+
+/** The kit's analyzers, and golangci-lint with its service profile. `path` is a GOPATH, whose `src/cases` holds the cases. */
+export async function go(path: string): Promise<Found[]> {
+  const cases = join(path, "src/cases");
+  const analyzers = join(KITS, "go/analyzers");
+  await buildGo();
+  // The analyzers' own tests hold stand-ins for the packages they know, laid out as a GOPATH.
+  const stubs = readdirSync(analyzers, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map(({ name }) => join(analyzers, name, "testdata"));
+  const env = { GO111MODULE: "off", GOFLAGS: "", GOPATH: [path, ...stubs].join(delimiter) };
+  // The profile's paths start at `go.mod`, and a GOPATH has none.
+  const profile = readFileSync(join(KITS, "go/profiles/service.golangci.yml"), "utf8");
+  writeFileSync(join(path, "golangci.yml"), profile.replace("relative-path-mode: gomod", "relative-path-mode: wd"));
+  const run = ["run", "--config", join(path, "golangci.yml"), "--allow-parallel-runners"];
+  const all = ["--max-issues-per-linter=0", "--max-same-issues=0", "--output.json.path=stdout", "--show-stats=false"];
+  const [own, { stdout }] = await Promise.all([lintGo(cases, env), report("golangci-lint", [...run, ...all, "./..."], cases, env)]);
+  const { Issues } = JSON.parse(stdout) as { readonly Issues: readonly Issue[] };
+  return [
+    ...own,
+    ...Issues.map(({ FromLinter, Text, Pos }) => {
+      if (FromLinter === "typecheck") throw new Error(`${Pos.Filename}:${String(Pos.Line)}: ${Text}`);
+      // gosec, gocritic and staticcheck start with the check's own name: "G202: SQL string concatenation".
+      const rule = /^(\w+): /.exec(Text)?.[1] ?? FromLinter;
+      return { rule, file: Pos.Filename, line: Pos.Line, column: Pos.Column };
+    }),
+  ];
+}
+
+/**
+ * Blood's compiler and linter, and the kit's checks. `dir` is the Blood package that holds the cases.
+ * A refused case never reaches the linter, so what the compiler refuses is reported and then left out.
+ */
+export async function blood(dir: string): Promise<Found[]> {
+  const kit = join(dir, "../blood-kit");
+  // A copy, because two runs in one Blood package stop each other, and `blood test` may run in the kit.
+  for (const part of ["package.blood", "package.lock", "src"]) cpSync(join(KITS, "blood", part), join(kit, part), { recursive: true });
+  for (const part of ["package.blood", "package.lock"])
+    cpSync(join(KITS, "blood/testdata/fixtures/flagged", part), join(dir, part));
+  cpSync(join(KITS, "blood/blood-lint.json"), join(dir, "blood-lint.json"));
+  await Promise.all([
+    exec("blood", ["pkg", "fetch"], { cwd: kit }).then(async () => await exec("blood", ["build", "coding_kit.main", "-o", "coding-kit"], { cwd: kit })),
+    exec("blood", ["pkg", "fetch"], { cwd: dir }),
+  ]);
+  const found = (rule: string, file: string, line: string): Found => ({ rule, file, line: Number(line), column: 0 });
+
+  const refused: Found[] = [];
+  const { stderr } = await report("blood", ["check", "--all-errors"], dir);
+  for (const [, file = "", line = ""] of stderr.matchAll(/^ --> (.+\.blood):(\d+):\d+$/gm)) refused.push(found("blood check", file, line));
+  for (const file of new Set(refused.map((one) => one.file))) rmSync(join(dir, file));
+
+  await exec("git", ["init", "--quiet"], { cwd: dir });
+  await exec("git", ["add", "--all", "--", "*.blood"], { cwd: dir });
+  const lint = await report("blood", ["lint", "flagged"], dir);
+  const own = await report(join(kit, "coding-kit"), [], dir);
+  return [
+    ...refused,
+    ...[...`${lint.stdout}${lint.stderr}`.matchAll(/^(\S+\.blood):(\d+):\d+: \w+ lint\[(\w+)\]/gm)].map(
+      ([, file = "", line = "", rule = ""]) => found(rule, file, line),
+    ),
+    ...[...`${own.stdout}${own.stderr}`.matchAll(/^(\S+\.blood):(\d+): ([\w-]+): /gm)].map(
+      ([, file = "", line = "", rule = ""]) => found(rule, file, line),
+    ),
+  ];
+}

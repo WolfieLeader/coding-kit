@@ -57,6 +57,23 @@ app.get("/helper", (c) => {
   return fetch(safeUrl(c.req.query("u")));
 });
 
+app.get("/rate", (c) => {
+  const url = new URL("https://rates.example.com/v1/latest");
+  url.searchParams.set("base", c.req.query("base") ?? "EUR");
+  // ok: coding-kit.ssrf
+  void fetch(url);
+  url.search = new URLSearchParams({ base: c.req.query("base") ?? "EUR" }).toString();
+  // ok: coding-kit.ssrf
+  void fetch(url);
+  url.host = c.req.query("host") ?? "";
+  // ruleid: coding-kit.ssrf
+  void fetch(url);
+  const own = new URL(c.req.query("u") ?? "");
+  own.searchParams.set("base", "EUR");
+  // ruleid: coding-kit.ssrf
+  return fetch(own);
+});
+
 app.get("/socket", (c) => {
   // ruleid: coding-kit.ssrf
   return new WebSocket(c.req.header("x-upstream") ?? "");

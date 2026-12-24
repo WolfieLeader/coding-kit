@@ -4,6 +4,8 @@ A test that checks nothing, or compares two constants, passes whatever the code 
 
 Checked by `no-unfailable-test` (TypeScript) and `unfailabletest` (Go).
 
+> **No Blood case:** the kit has no rule for tests yet, and `blood test` passes an empty one.
+
 ## Bad: an empty test
 
 ```ts main.test.ts

@@ -6,6 +6,8 @@ In the cases, `<U+200B>` stands for the character itself.
 
 Checked by `no-invisible-characters` (TypeScript) and `invisiblechar` (Go).
 
+> **No Blood case:** neither the compiler nor the kit reads for them. `check-unicode.ts` of the repo kit does, in every file.
+
 ## Bad: a zero-width space in a string
 
 ```ts

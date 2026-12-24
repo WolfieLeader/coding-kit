@@ -2,7 +2,7 @@
 
 A terminal sends SIGINT. Kubernetes, Docker and systemd send SIGTERM, and a service that handles only the first is killed in the middle of its requests on every deploy.
 
-Checked by `shutdown-handles-sigterm` (TypeScript) and `shutdown` (Go).
+Checked by `shutdown-handles-sigterm` (TypeScript), `shutdown` (Go) and `stop-signal` (Blood).
 
 ## Bad: only SIGINT
 
@@ -24,6 +24,14 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt) // bad
 	<-stop
+}
+```
+
+```blood
+namespace app
+
+pub fn stop() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys.IoError } {
+    std.sys.Signals.open([.Int])? // bad
 }
 ```
 
@@ -51,6 +59,8 @@ func main() {
 }
 ```
 
+> **No Blood case:** a watcher has no form that fires once.
+
 ## Good: both signals
 
 ```ts
@@ -76,6 +86,14 @@ func main() {
 }
 ```
 
+```blood
+namespace app
+
+pub fn stop() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys.IoError } {
+    std.sys.Signals.open([.Int, .Term])?
+}
+```
+
 ## Good: both signals, from a list
 
 ```ts
@@ -98,6 +116,15 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, signals...)
 	<-stop
+}
+```
+
+```blood
+namespace app
+
+pub fn stop() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys.IoError } {
+    let both: Vec<std.sys.Signal> = [.Int, .Term]
+    std.sys.Signals.open(both)?
 }
 ```
 
@@ -140,6 +167,8 @@ import (
 func onTerminate(stop chan os.Signal) { signal.Notify(stop, syscall.SIGTERM) }
 ```
 
+> **No Blood case:** one watcher holds every signal that a service stops on, so two files can't share the work.
+
 ## Look-alike: a signal that stops nothing
 
 ```ts
@@ -158,4 +187,12 @@ import (
 )
 
 func onReload(reload chan os.Signal) { signal.Notify(reload, syscall.SIGHUP) }
+```
+
+```blood
+namespace app
+
+pub fn on_reload() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys.IoError } {
+    std.sys.Signals.open([.Hup])?
+}
 ```

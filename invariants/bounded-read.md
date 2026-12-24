@@ -4,6 +4,8 @@ A small compressed message can unpack to gigabytes, and a body can go on without
 
 Checked by `bounded-decompress` (TypeScript) and `boundedio` (Go).
 
+> **No Blood case:** the standard library's unpackers stop at 64 MiB and its HTTP server refuses a body over 1 MiB, unless the code says otherwise.
+
 ## Bad: unpacking with no limit
 
 ```ts

@@ -240,8 +240,12 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     });
   }
 
-  // The cases that both kits must agree on.
-  if (matches(/^(?:invariants\/|corpus\/(?:lint|repos)\.ts$|kits\/go\/analyzers\/|kits\/typescript\/coding-kit\/src\/)/)) {
+  // The cases that the kits must agree on.
+  if (
+    matches(
+      /^(?:invariants\/|corpus\/(?:lint|repos)\.ts$|kits\/blood\/|kits\/go\/(?:analyzers|profiles)\/|kits\/typescript\/coding-kit\/(?:src|opengrep)\/)/,
+    )
+  ) {
     steps.push({ name: "invariants", program: "node", args: ["invariants/check.ts"] });
   }
 

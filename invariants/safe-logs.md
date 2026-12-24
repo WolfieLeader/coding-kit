@@ -4,6 +4,8 @@ Logs are copied, kept and read by more people than the database. A request's hea
 
 Checked by `structured-logs` (TypeScript) and `slogsafe` (Go).
 
+> **No Blood case:** `secret-type` refuses a secret that is plain text, and a `std.Redacted` one prints as `<REDACTED>`.
+
 ## Bad: all of a request's headers
 
 ```ts
