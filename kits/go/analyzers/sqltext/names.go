@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/httpreq"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
@@ -25,15 +26,11 @@ var (
 
 	// decodes names a function that fills a struct from a text.
 	decodes = regexp.MustCompile(`(?i)decode|unmarshal|bind`)
-	// stored names a method that returns what the program itself put with the request.
-	stored = regexp.MustCompile(`^(?:(?:Must)?Get(?:String)?|Value|Locals)$`)
 
 	// handsOn names the functions of Go that return the text they get.
 	handsOn = regexp.MustCompile(`^\(?\*?(?:bytes|io|maps|path|path/filepath|slices|strings)\.|^strconv\.\w*[qQ]uote|^\(?\*?encoding/\w+\.(?:Encoding\)\.)?Decode|^html\.Un|^regexp\.QuoteMeta$`)
 	// plain names the packages whose functions return times, numbers, hashes, or the program's own files.
 	plain = regexp.MustCompile(`^(?:time|strconv|math|crypto|hash|encoding/(?:hex|base64)|embed|os|runtime)(?:/|$)`)
-
-	requestPackages = []string{"net/http", "net/url", "mime/multipart"}
 )
 
 // saysSafe reports a name such as quotedColumn.
@@ -50,142 +47,20 @@ func isCheck(fn *types.Func) bool {
 }
 
 func givesText(sig *types.Signature) bool {
-	return sig.Results().Len() > 0 && isText(sig.Results().At(0).Type())
-}
-
-func under[T types.Type](t types.Type) (T, bool) {
-	if t == nil {
-		var none T
-
-		return none, false
-	}
-
-	u, ok := t.Underlying().(T)
-
-	return u, ok
+	return sig.Results().Len() > 0 && httpreq.IsText(sig.Results().At(0).Type())
 }
 
 // isSet reports a map that says yes or no.
 func isSet(m *types.Map) bool {
-	b, ok := under[*types.Basic](m.Elem())
+	b, ok := typeutil.Under[*types.Basic](m.Elem())
 
 	return ok && b.Kind() == types.Bool
 }
 
-func isBuilder(t types.Type) bool {
-	return typeutil.IsNamedOrPtr(t, "strings", "Builder") || typeutil.IsNamedOrPtr(t, "bytes", "Buffer")
-}
-
-// deepest is how far isText looks into a type, which may hold itself: type Tree map[string]Tree.
-const deepest = 8
-
-// isText reports a type that can hold a caller's text. A number, a time and an
-// ID can't.
-func isText(t types.Type) bool { return holdsText(t, 0) }
-
-func holdsText(t types.Type, depth int) bool {
-	if t == nil || depth > deepest {
-		return false
-	}
-
-	if isBuilder(t) || isReader(t) || typeutil.IsNamedOrPtr(t, "strings", "Replacer") {
-		return true
-	}
-
-	holds := func(t types.Type) bool { return holdsText(t, depth+1) }
-
-	switch u := t.Underlying().(type) {
-	case *types.Basic:
-		return u.Info()&types.IsString != 0
-	case *types.Slice:
-		b, ok := under[*types.Basic](u.Elem())
-
-		return ok && (b.Kind() == types.Byte || b.Kind() == types.Rune) || holds(u.Elem())
-	case *types.Array:
-		return holds(u.Elem())
-	case *types.Chan:
-		return holds(u.Elem())
-	case *types.Map:
-		return holds(u.Elem()) || holds(u.Key())
-	case *types.Pointer:
-		return holds(u.Elem())
-	case *types.Union:
-		return slices.ContainsFunc(slices.Collect(u.Terms()), func(term *types.Term) bool { return holds(term.Type()) })
-	case *types.Interface: // any, or what a type parameter may be
-		return u.NumExplicitMethods() == 0 &&
-			!slices.ContainsFunc(slices.Collect(u.EmbeddedTypes()), func(t types.Type) bool { return !holds(t) })
-	case *types.Signature: // iter.Seq: a function that gets a function for each text
-		if u.Params().Len() == 1 && u.Results().Len() == 0 {
-			yield, ok := under[*types.Signature](u.Params().At(0).Type())
-
-			return ok && holds(yield.Params())
-		}
-	case *types.Tuple:
-		return slices.ContainsFunc(slices.Collect(u.Variables()), func(v *types.Var) bool { return holds(v.Type()) })
-	}
-
-	return false
-}
-
 func isError(t types.Type) bool {
-	errorType, ok := under[*types.Interface](types.Universe.Lookup("error").Type())
+	errorType, ok := typeutil.Under[*types.Interface](types.Universe.Lookup("error").Type())
 
 	return ok && types.Implements(t, errorType)
-}
-
-// isRequest reports a request, a part of one that isn't text itself, or what a
-// router makes of it: a type with a field or a method Request.
-func isRequest(t types.Type) bool {
-	if t == nil {
-		return false
-	}
-
-	for _, name := range []string{"Request", "URL", "Values", "Header", "Form", "FileHeader"} {
-		for _, path := range requestPackages {
-			if typeutil.IsNamedOrPtr(t, path, name) {
-				return true
-			}
-		}
-	}
-
-	switch obj, _, _ := types.LookupFieldOrMethod(t, true, nil, "Request"); obj := obj.(type) {
-	case *types.Var:
-		return isHTTPRequest(obj.Type())
-	case *types.Func:
-		return obj.Signature().Results().Len() == 1 && isHTTPRequest(obj.Signature().Results().At(0).Type())
-	}
-
-	return false
-}
-
-func isHTTPRequest(t types.Type) bool {
-	return typeutil.IsNamedOrPtr(t, "net/http", "Request") || typeutil.IsNamedOrPtr(t, "github.com/valyala/fasthttp", "Request")
-}
-
-var reads = regexp.MustCompile(`(?:Decoder|Reader|Scanner)$`)
-
-// isReader reports a type that hands on the text it reads.
-func isReader(t types.Type) bool {
-	if t == nil {
-		return false
-	}
-
-	obj, _, _ := types.LookupFieldOrMethod(t, true, nil, "Read")
-	_, isMethod := obj.(*types.Func)
-
-	return isMethod || reads.MatchString(typeName(t))
-}
-
-func typeName(t types.Type) string {
-	if p, ok := types.Unalias(t).(*types.Pointer); ok {
-		t = p.Elem()
-	}
-
-	if n, ok := types.Unalias(t).(*types.Named); ok {
-		return n.Obj().Name()
-	}
-
-	return ""
 }
 
 // isMessage reports a Protocol Buffers message, which the caller of an RPC fills in.

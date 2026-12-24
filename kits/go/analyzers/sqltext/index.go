@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/httpreq"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
@@ -150,7 +151,7 @@ func (c *checker) give(v *types.Var, val value) {
 	v = v.Origin()
 	c.holds[v] = append(c.holds[v], val)
 
-	if _, isPtr := under[*types.Pointer](v.Type()); isPtr && !v.IsField() {
+	if _, isPtr := typeutil.Under[*types.Pointer](v.Type()); isPtr && !v.IsField() {
 		if of := c.varOf(val.expr); of != nil {
 			c.holds[of] = append(c.holds[of], value{of: v}) // what is written through the pointer
 		}
@@ -230,11 +231,11 @@ func (c *checker) index(root ast.Node, results *types.Tuple) {
 		case *ast.CompositeLit:
 			c.fields(n)
 		case *ast.SelectorExpr:
-			if s, ok := info.Selections[n]; ok && settings.MatchString(typeName(s.Recv())) {
+			if s, ok := info.Selections[n]; ok && settings.MatchString(typeutil.TypeName(s.Recv())) {
 				c.settings[c.varOf(n)] = true
 			}
 		case *ast.IndexExpr:
-			if m, ok := under[*types.Map](info.TypeOf(n.X)); ok && isSet(m) {
+			if m, ok := typeutil.Under[*types.Map](info.TypeOf(n.X)); ok && isSet(m) {
 				c.lookups = append(c.lookups, lookup{c.since(n.End()), n.X, n.Index})
 			}
 		case *ast.SwitchStmt:
@@ -410,11 +411,11 @@ func (c *checker) cases(s *ast.SwitchStmt) {
 
 func (c *checker) fields(lit *ast.CompositeLit) {
 	t := c.pass.TypesInfo.TypeOf(lit)
-	if p, ok := under[*types.Pointer](t); ok {
+	if p, ok := typeutil.Under[*types.Pointer](t); ok {
 		t = p.Elem()
 	}
 
-	s, ok := under[*types.Struct](t)
+	s, ok := typeutil.Under[*types.Struct](t)
 	if !ok {
 		return
 	}
@@ -555,14 +556,14 @@ func (c *checker) bind(sig *types.Signature, call *ast.CallExpr) {
 // fill notes what a call that we can't see into writes to: Scan(&name), Decode(&in).
 func (c *checker) fill(call *ast.CallExpr, decodes bool) {
 	for _, a := range call.Args {
-		p, ok := under[*types.Pointer](c.pass.TypesInfo.TypeOf(a))
-		if !ok || isBuilder(p) {
+		p, ok := typeutil.Under[*types.Pointer](c.pass.TypesInfo.TypeOf(a))
+		if !ok || httpreq.IsBuilder(p) {
 			continue
 		}
 
 		c.give(c.varOf(a), value{expr: call, filled: true})
 
-		if s, isStruct := under[*types.Struct](p.Elem()); isStruct && decodes {
+		if s, isStruct := typeutil.Under[*types.Struct](p.Elem()); isStruct && decodes {
 			for f := range s.Fields() {
 				if f.Exported() {
 					c.from[f.Origin()] = outside

@@ -842,6 +842,9 @@ export async function read(token: string, key: Uint8Array) {
 Go:
 
 ```go
+func issue(userID string, key []byte) (string, error) {
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": userID}).SignedString(key)
+}
 func read(token string, key []byte) (*jwt.Token, error) {
 	return jwt.Parse(token, func(*jwt.Token) (any, error) { return key, nil })
 }

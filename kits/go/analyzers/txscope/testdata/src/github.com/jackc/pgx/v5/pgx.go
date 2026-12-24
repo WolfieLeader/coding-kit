@@ -7,6 +7,18 @@ type CommandTag struct{}
 
 type Rows interface{ Scan(dest ...any) error }
 
+type Row interface{ Scan(dest ...any) error }
+
+type RowToFunc[T any] func(Rows) (T, error)
+
+func CollectOneRow[T any](rows Rows, to RowToFunc[T]) (T, error) { return to(rows) }
+
+func RowToStructByName[T any](Rows) (T, error) {
+	var row T
+
+	return row, nil
+}
+
 type TxOptions struct{}
 
 type Batch struct{}

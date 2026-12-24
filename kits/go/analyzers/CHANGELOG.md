@@ -8,6 +8,18 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 - **A page for every analyzer**, in [docs/](docs): what it catches and why, how bad the mistake is ([Critical, High, Medium or Low](https://github.com/WolfieLeader/coding-kit/blob/main/kits/README.md#severity)), code that it reports, and code that it accepts. A test runs every example, so a page can't be wrong.
 - **`sqltext` reports a value that becomes part of a query's text**, in `database/sql`, `pgx` and `sqlx`. It follows the text through variables, builders, fields and functions, also in another package or a library, and knows the request in Gin, Echo, Fiber and chi. A name that you check against your own list passes, and so does one that you quote.
 - **`-sqltext.strict` asks one question of every query:** was its text written in the code? A text that a caller picks is a `query.SQL` from the kit's [new template](https://github.com/WolfieLeader/coding-kit/tree/main/kits/go/templates/query), in which the compiler refuses a value. The rule's page lists [what it misses](docs/sqltext.md#strict-nothing-to-guess).
+- **Eleven analyzers for attacks that nothing reported.** Of the [57 attack samples in Go](https://github.com/WolfieLeader/coding-kit/blob/main/atlases/application-security/bench.md), the kit now names 48; it was 32.
+  - **`tokencheck`:** a JSON Web Token that is read without its signature, or signed with no end.
+  - **`requestcode`:** a request that writes a template, picks a plugin or is read with `encoding/gob`.
+  - **`stalewrite`:** an `UPDATE` that counts on a value read before, so that one of two requests is lost.
+  - **`massassign`:** a body that sets `IsAdmin`, or the owner of a row.
+  - **`origincheck`:** a site matched by a part of its name, or an answer that every site may read with the visitor's cookie.
+  - **`hostlink`:** a link in a mail or a page whose site comes from the request's own `Host` header.
+  - **`sharedcache`:** `Cache-Control: public` on an answer that was made for one visitor.
+  - **`failopen`:** a check of someone's rights that says yes when it failed itself.
+  - **`droppedcheck`:** a check, such as `hmac.Equal`, whose answer nobody reads.
+  - **`passwordhash`:** a password in a fast hash such as SHA-256.
+  - **`plainhttp`:** a request to another machine over `http://` or `ws://`.
 
 ### Fixed
 - **`invisiblechar` sees data hidden in joiners.** Four zero-width joiners in a row, one between two English letters, or one between two variation selectors passed. So did characters that few programs show: old format characters (U+206A-206F), those of music and shorthand, and code points without a character yet.
@@ -18,6 +30,7 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 - **A name with no word in it, such as `__`, crashed `secretequal`**, and could crash `slogsafe` and `pgxrowsaffected`. `secretequal` also passes a password and its confirmation in two variables.
 - **A file that imports `testify` is test code**, wherever it lies, as one that imports `testing` is.
 - **`secretequal` passes two questions that only look like a check.** `a.Token != old.Token || a.Name != old.Name` asks whether anything changed, and `strings.EqualFold(token, "close")` reads a word of a header.
+- **`secretequal` sees a secret inside a text.** `header == "Bearer "+cfg.Token`, `fmt.Sprintf("Token %s", token)` and `os.Getenv("ADMIN_TOKEN")` passed.
 - **`httperrortext` sees the text on its way out.** An error's text in a variable, in your own `writeError(w, 500, err.Error())`, or written after `w.WriteHeader(500)` passed, also through `enc := json.NewEncoder(w)`. In a `cli` it reports nothing: the client is the person who started the program, and wants to read what failed.
 - **`pgxrowsaffected` follows a transaction into a value of your own** (`q := querier{tx: tx}`), and passes an `UPDATE` that only empties columns, as it does a delete.
 - **`scannererr` leaves tests out.** A test whose scan was cut short fails on the line that it misses.

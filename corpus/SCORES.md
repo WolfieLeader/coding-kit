@@ -143,13 +143,24 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `sqlrowserr` | ✅ quiet | 0.0 | 17 | 17 | 100% |  |
 | `connectvalidate` | ➖ no report |  | 0 | 0 |  |  |
 | `connstream` | ➖ no report |  | 0 | 0 |  |  |
+| `droppedcheck` | ➖ no report |  | 0 | 0 |  |  |
+| `failopen` | ➖ no report |  | 0 | 0 |  |  |
 | `franzgo` | ➖ no report |  | 0 | 0 |  |  |
 | `gooselock` | ➖ no report |  | 0 | 0 |  |  |
+| `hostlink` | ➖ no report |  | 0 | 0 |  |  |
 | `invisiblechar` | ➖ no report |  | 0 | 0 |  |  |
+| `massassign` | ➖ no report |  | 0 | 0 |  |  |
+| `origincheck` | ➖ no report |  | 0 | 0 |  |  |
+| `passwordhash` | ➖ no report |  | 0 | 0 |  |  |
+| `plainhttp` | ➖ no report |  | 0 | 0 |  |  |
 | `protojson` | ➖ no report |  | 0 | 0 |  |  |
+| `requestcode` | ➖ no report |  | 0 | 0 |  |  |
+| `sharedcache` | ➖ no report |  | 0 | 0 |  |  |
+| `stalewrite` | ➖ no report |  | 0 | 0 |  |  |
 | `telemetrykeys` | ➖ no report |  | 0 | 0 |  |  |
 | `testclock` | ➖ no report |  | 0 | 0 |  | 3 |
 | `timeequal` | ➖ no report |  | 0 | 0 |  |  |
+| `tokencheck` | ➖ no report |  | 0 | 0 |  |  |
 | `txscope` | ➖ no report |  | 0 | 0 |  |  |
 | `validatetag` | ➖ no report |  | 0 | 0 |  |  |
 | `websocketorigin` | ➖ no report |  | 0 | 0 |  |  |

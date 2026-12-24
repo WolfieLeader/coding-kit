@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/httpreq"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
@@ -41,7 +42,7 @@ func (c *checker) text(e ast.Expr, result int, joined bool) source {
 	case tv.Value != nil:
 		return ours
 	case tv.Type == nil:
-	case isRequest(tv.Type):
+	case httpreq.IsRequest(tv.Type):
 		return request
 	case isError(tv.Type):
 		if v := c.varOf(e); v != nil && v.Parent() == v.Pkg().Scope() {
@@ -49,7 +50,7 @@ func (c *checker) text(e ast.Expr, result int, joined bool) source {
 		}
 
 		return unknown // it often repeats the value
-	case !isText(tv.Type):
+	case !httpreq.IsText(tv.Type):
 		return ours
 	}
 
@@ -223,7 +224,7 @@ func (c *checker) unseen(v *types.Var) source {
 // imported says where the text in a field of another package's struct comes from.
 func (c *checker) imported(field *types.Var) source {
 	switch path := field.Pkg().Path(); {
-	case slices.Contains(requestPackages, path):
+	case slices.Contains(httpreq.Packages, path):
 		return request
 	case holdsSQL.MatchString(field.Name()):
 		return ours
@@ -271,7 +272,7 @@ func (c *checker) call(call *ast.CallExpr, result int, joined bool) source {
 	recv := fn.Signature().Recv()
 
 	switch name, path := fn.FullName(), fn.Pkg().Path(); {
-	case slices.Contains(requestPackages, path), isMessage(recv):
+	case slices.Contains(httpreq.Packages, path), isMessage(recv):
 		return request
 	case strings.HasPrefix(name, "fmt.Sprint"):
 		c.format(call.Args)
@@ -329,12 +330,12 @@ func (c *checker) call(call *ast.CallExpr, result int, joined bool) source {
 // request, when it gets the request or something that reads from it.
 func (c *checker) given(call *ast.CallExpr) source {
 	fn := typeutil.CalleeFunc(c.pass.TypesInfo, call)
-	if fn != nil && stored.MatchString(fn.Name()) {
+	if fn != nil && httpreq.IsStored(fn) {
 		return unknown
 	}
 
 	for _, a := range c.parts(call) {
-		if t := c.pass.TypesInfo.TypeOf(a); (isRequest(t) || isReader(t) || fn != nil && decodes.MatchString(fn.Name())) && c.text(a, 0, false) == request {
+		if t := c.pass.TypesInfo.TypeOf(a); (httpreq.IsRequest(t) || httpreq.IsReader(t) || fn != nil && decodes.MatchString(fn.Name())) && c.text(a, 0, false) == request {
 			return request
 		}
 	}

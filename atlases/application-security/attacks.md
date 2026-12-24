@@ -13,16 +13,16 @@ Source: [top10.owasp.org](https://top10.owasp.org/2025).
 
 | Name on the list | Samples | TypeScript | Go | Blood | Elsewhere |
 | --- | --- | --- | --- | --- | --- |
-| A01 Broken Access Control | [14 of A01](bench.md#a01-broken-access-control) | 10 of 13 | 7 of 13 | 3 of 11 | — |
-| A02 Security Misconfiguration | [7 of A02](bench.md#a02-security-misconfiguration) | 6 of 7 | 2 of 5 | 0 of 3 | [Configuration](#checks-outside-application-code) |
+| A01 Broken Access Control | [14 of A01](bench.md#a01-broken-access-control) | 10 of 13 | 10 of 13 | 3 of 11 | — |
+| A02 Security Misconfiguration | [7 of A02](bench.md#a02-security-misconfiguration) | 6 of 7 | 3 of 5 | 0 of 3 | [Configuration](#checks-outside-application-code) |
 | A03 Software Supply Chain Failures | — | · | · | · | [Supply chain](#checks-outside-application-code) |
-| A04 Cryptographic Failures | [6 of A04](bench.md#a04-cryptographic-failures) | 6 of 6 | 4 of 6 | 1 of 6 | — |
-| A05 Injection | [24 of A05](bench.md#a05-injection) | 21 of 22 | 13 of 18 | 8 of 14 | — |
-| A06 Insecure Design | [3 of A06](bench.md#a06-insecure-design) | 1 of 3 | 0 of 2 | 0 of 2 | — |
-| A07 Authentication Failures | [8 of A07](bench.md#a07-authentication-failures) | 6 of 8 | 2 of 6 | 0 of 4 | — |
-| A08 Software or Data Integrity Failures | [3 of A08](bench.md#a08-software-and-data-integrity-failures) | 3 of 3 | 0 of 2 | 1 of 1 | — |
+| A04 Cryptographic Failures | [6 of A04](bench.md#a04-cryptographic-failures) | 6 of 6 | 6 of 6 | 1 of 6 | — |
+| A05 Injection | [24 of A05](bench.md#a05-injection) | 21 of 22 | 17 of 18 | 8 of 14 | — |
+| A06 Insecure Design | [3 of A06](bench.md#a06-insecure-design) | 1 of 3 | 1 of 2 | 0 of 2 | — |
+| A07 Authentication Failures | [8 of A07](bench.md#a07-authentication-failures) | 6 of 8 | 4 of 6 | 0 of 4 | — |
+| A08 Software or Data Integrity Failures | [3 of A08](bench.md#a08-software-and-data-integrity-failures) | 3 of 3 | 2 of 2 | 1 of 1 | — |
 | A09 Security Logging and Alerting Failures | [2 of A09](bench.md#a09-logging-failures) | 2 of 2 | 2 of 2 | 1 of 1 | — |
-| A10 Mishandling of Exceptional Conditions | [4 of A10](bench.md#a10-mishandled-errors-and-limits) | 3 of 4 | 2 of 3 | 1 of 2 | — |
+| A10 Mishandling of Exceptional Conditions | [4 of A10](bench.md#a10-mishandled-errors-and-limits) | 3 of 4 | 3 of 3 | 1 of 2 | — |
 
 ## OWASP API Security Top 10 2023
 
@@ -31,15 +31,15 @@ Source: [api-security.owasp.org](https://api-security.owasp.org/editions/2023/en
 | Name on the list | Samples | TypeScript | Go | Blood | Elsewhere |
 | --- | --- | --- | --- | --- | --- |
 | API1 Broken Object Level Authorization | [owner](samples.md#owner) | 0 of 1 | 0 of 1 | 0 of 1 | — |
-| API2 Broken Authentication | [brute-force](samples.md#brute-force), [user-enumeration](samples.md#user-enumeration), [fast-hash](samples.md#fast-hash), [jwt-no-expiry](samples.md#jwt-no-expiry), [jwt-unverified](samples.md#jwt-unverified), [oauth-state](samples.md#oauth-state), [secret-literal](samples.md#secret-literal), [secret-fallback](samples.md#secret-fallback) | 6 of 8 | 2 of 7 | 0 of 5 | — |
-| API3 Broken Object Property Level Authorization | [mass-assign](samples.md#mass-assign) | 1 of 1 | 0 of 1 | 0 of 1 | — |
+| API2 Broken Authentication | [brute-force](samples.md#brute-force), [user-enumeration](samples.md#user-enumeration), [fast-hash](samples.md#fast-hash), [jwt-no-expiry](samples.md#jwt-no-expiry), [jwt-unverified](samples.md#jwt-unverified), [oauth-state](samples.md#oauth-state), [secret-literal](samples.md#secret-literal), [secret-fallback](samples.md#secret-fallback) | 6 of 8 | 5 of 7 | 0 of 5 | — |
+| API3 Broken Object Property Level Authorization | [mass-assign](samples.md#mass-assign) | 1 of 1 | 1 of 1 | 0 of 1 | — |
 | API4 Unrestricted Resource Consumption | [body-limit](samples.md#body-limit), [redos](samples.md#redos), [graphql](samples.md#graphql) | 1 of 3 | 1 of 1 | · | — |
 | API5 Broken Function Level Authorization | [no-auth](samples.md#no-auth), [no-return](samples.md#no-return) | 1 of 2 | 1 of 2 | 1 of 2 | — |
-| API6 Unrestricted Access to Sensitive Business Flows | [brute-force](samples.md#brute-force), [race](samples.md#race) | 1 of 2 | 0 of 2 | 0 of 1 | — |
+| API6 Unrestricted Access to Sensitive Business Flows | [brute-force](samples.md#brute-force), [race](samples.md#race) | 1 of 2 | 1 of 2 | 0 of 1 | — |
 | API7 Server Side Request Forgery | [ssrf](samples.md#ssrf) | 1 of 1 | 1 of 1 | 0 of 1 | — |
-| API8 Security Misconfiguration | [7 of A02](bench.md#a02-security-misconfiguration) | 6 of 7 | 2 of 5 | 0 of 3 | [Configuration](#checks-outside-application-code) |
+| API8 Security Misconfiguration | [7 of A02](bench.md#a02-security-misconfiguration) | 6 of 7 | 3 of 5 | 0 of 3 | [Configuration](#checks-outside-application-code) |
 | API9 Improper Inventory Management | — | · | · | · | [`routes.go`](../../kits/go/templates/routes/routes.go) lists every route of a Go service, and its test knocks on each one |
-| API10 Unsafe Consumption of APIs | [tls-off](samples.md#tls-off), [plain-http](samples.md#plain-http), [deserialize](samples.md#deserialize) | 3 of 3 | 1 of 3 | 0 of 1 | — |
+| API10 Unsafe Consumption of APIs | [tls-off](samples.md#tls-off), [plain-http](samples.md#plain-http), [deserialize](samples.md#deserialize) | 3 of 3 | 3 of 3 | 0 of 1 | — |
 
 ## OWASP Top 10 for Agentic Applications 2026
 
@@ -51,7 +51,7 @@ Source: [genai.owasp.org](https://genai.owasp.org/wp-content/uploads/2026/11/OWA
 | ASI02 Tool Misuse and Exploitation | [mcp-tool](samples.md#mcp-tool), [model-output](samples.md#model-output) | 2 of 2 | 2 of 2 | 0 of 1 | — |
 | ASI03 Identity and Privilege Abuse | — | · | · | · | [`settings.json`](../../kits/repo/claude/settings.json) (commands that an agent may not run) |
 | ASI04 Agentic Supply Chain Vulnerabilities | — | · | · | · | [Supply chain](#checks-outside-application-code) |
-| ASI05 Unexpected Code Execution (RCE) | [mcp-tool](samples.md#mcp-tool), [model-output](samples.md#model-output), [eval](samples.md#eval), [dynamic-import](samples.md#dynamic-import) | 4 of 4 | 2 of 3 | 0 of 1 | — |
+| ASI05 Unexpected Code Execution (RCE) | [mcp-tool](samples.md#mcp-tool), [model-output](samples.md#model-output), [eval](samples.md#eval), [dynamic-import](samples.md#dynamic-import) | 4 of 4 | 3 of 3 | 0 of 1 | — |
 | ASI06 Memory and Context Poisoning | — | · | · | · | [Hidden text](#checks-outside-application-code) |
 | ASI07 Insecure Inter-Agent Communication | — | · | · | · | Not covered |
 | ASI08 Cascading Failures | — | · | · | · | Not covered |
@@ -68,27 +68,27 @@ Source: [cwe.mitre.org](https://cwe.mitre.org/top25/archive/2026/2026_cwe_top25.
 | CWE-78 OS command injection | [shell](samples.md#shell), [option](samples.md#option), [model-output](samples.md#model-output), [mcp-tool](samples.md#mcp-tool) | 4 of 4 | 4 of 4 | 1 of 3 | — |
 | CWE-89 SQL injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 6 of 6 | 6 of 6 | 6 of 6 | — |
 | CWE-306 Missing authentication for a critical function | [no-auth](samples.md#no-auth), [debug-route](samples.md#debug-route) | 1 of 2 | 0 of 2 | 0 of 1 | — |
-| CWE-284 Improper access control | [no-auth](samples.md#no-auth), [owner](samples.md#owner), [no-return](samples.md#no-return), [mass-assign](samples.md#mass-assign) | 2 of 4 | 1 of 4 | 1 of 4 | — |
-| CWE-94 Code injection | [eval](samples.md#eval), [template](samples.md#template), [dynamic-import](samples.md#dynamic-import) | 2 of 2 | 0 of 2 | · | — |
+| CWE-284 Improper access control | [no-auth](samples.md#no-auth), [owner](samples.md#owner), [no-return](samples.md#no-return), [mass-assign](samples.md#mass-assign) | 2 of 4 | 2 of 4 | 1 of 4 | — |
+| CWE-94 Code injection | [eval](samples.md#eval), [template](samples.md#template), [dynamic-import](samples.md#dynamic-import) | 2 of 2 | 2 of 2 | · | — |
 | CWE-22 Path traversal | [path](samples.md#path), [upload](samples.md#upload), [zip-slip](samples.md#zip-slip) | 2 of 2 | 3 of 3 | 2 of 2 | — |
-| CWE-502 Deserialization of untrusted data | [deserialize](samples.md#deserialize) | 1 of 1 | 0 of 1 | · | — |
+| CWE-502 Deserialization of untrusted data | [deserialize](samples.md#deserialize) | 1 of 1 | 1 of 1 | · | — |
 | CWE-416 Use after free | [memory](samples.md#memory) | · | 1 of 1 | · | — |
 | CWE-862 Missing authorization | [no-auth](samples.md#no-auth), [owner](samples.md#owner) | 0 of 2 | 0 of 2 | 0 of 2 | — |
-| CWE-20 Improper input validation | [operator](samples.md#operator), [nosql](samples.md#nosql), [mass-assign](samples.md#mass-assign), [negative-amount](samples.md#negative-amount) | 3 of 4 | 0 of 2 | 0 of 2 | — |
+| CWE-20 Improper input validation | [operator](samples.md#operator), [nosql](samples.md#nosql), [mass-assign](samples.md#mass-assign), [negative-amount](samples.md#negative-amount) | 3 of 4 | 1 of 2 | 0 of 2 | — |
 | CWE-787 Out-of-bounds write | [memory](samples.md#memory) | · | 1 of 1 | · | — |
 | CWE-918 Server-side request forgery | [ssrf](samples.md#ssrf) | 1 of 1 | 1 of 1 | 0 of 1 | — |
-| CWE-287 Improper authentication | [jwt-no-expiry](samples.md#jwt-no-expiry), [jwt-unverified](samples.md#jwt-unverified), [oauth-state](samples.md#oauth-state), [dropped-check](samples.md#dropped-check) | 4 of 4 | 0 of 3 | 1 of 2 | — |
+| CWE-287 Improper authentication | [jwt-no-expiry](samples.md#jwt-no-expiry), [jwt-unverified](samples.md#jwt-unverified), [oauth-state](samples.md#oauth-state), [dropped-check](samples.md#dropped-check) | 4 of 4 | 3 of 3 | 1 of 2 | — |
 | CWE-434 Upload of a dangerous file | [upload](samples.md#upload) | 1 of 1 | 1 of 1 | 1 of 1 | — |
 | CWE-122 Heap-based buffer overflow | [memory](samples.md#memory) | · | 1 of 1 | · | — |
-| CWE-288 Authentication bypass by another path | [no-return](samples.md#no-return), [fail-open](samples.md#fail-open) | 2 of 2 | 1 of 2 | 2 of 2 | — |
-| CWE-269 Improper privilege management | [mass-assign](samples.md#mass-assign) | 1 of 1 | 0 of 1 | 0 of 1 | Also [`roles.sql`](../../kits/sql/templates/roles.sql) and [`final-user`](../../kits/docker/RULES.md#final-user) |
+| CWE-288 Authentication bypass by another path | [no-return](samples.md#no-return), [fail-open](samples.md#fail-open) | 2 of 2 | 2 of 2 | 2 of 2 | — |
+| CWE-269 Improper privilege management | [mass-assign](samples.md#mass-assign) | 1 of 1 | 1 of 1 | 0 of 1 | Also [`roles.sql`](../../kits/sql/templates/roles.sql) and [`final-user`](../../kits/docker/RULES.md#final-user) |
 | CWE-121 Stack-based buffer overflow | [memory](samples.md#memory) | · | 1 of 1 | · | — |
 | CWE-125 Out-of-bounds read | [memory](samples.md#memory) | · | 1 of 1 | · | — |
 | CWE-200 Exposure of sensitive information | [error-text](samples.md#error-text), [log-secret](samples.md#log-secret), [debug-route](samples.md#debug-route), [user-enumeration](samples.md#user-enumeration) | 3 of 4 | 2 of 4 | 1 of 3 | — |
-| CWE-863 Incorrect authorization | [owner](samples.md#owner), [origin](samples.md#origin) | 1 of 2 | 0 of 2 | 0 of 2 | — |
-| CWE-693 Protection mechanism failure | [tls-off](samples.md#tls-off), [headers](samples.md#headers), [clickjacking](samples.md#clickjacking), [dropped-check](samples.md#dropped-check), [fail-open](samples.md#fail-open) | 4 of 5 | 2 of 5 | 2 of 4 | — |
+| CWE-863 Incorrect authorization | [owner](samples.md#owner), [origin](samples.md#origin) | 1 of 2 | 1 of 2 | 0 of 2 | — |
+| CWE-693 Protection mechanism failure | [tls-off](samples.md#tls-off), [headers](samples.md#headers), [clickjacking](samples.md#clickjacking), [dropped-check](samples.md#dropped-check), [fail-open](samples.md#fail-open) | 4 of 5 | 4 of 5 | 2 of 4 | — |
 | CWE-77 Command injection | [shell](samples.md#shell), [option](samples.md#option), [model-output](samples.md#model-output), [mcp-tool](samples.md#mcp-tool) | 4 of 4 | 4 of 4 | 1 of 3 | — |
-| CWE-98 PHP file inclusion | [dynamic-import](samples.md#dynamic-import) | 1 of 1 | 0 of 1 | · | PHP by name; the sample loads a module that the caller names |
+| CWE-98 PHP file inclusion | [dynamic-import](samples.md#dynamic-import) | 1 of 1 | 1 of 1 | · | PHP by name; the sample loads a module that the caller names |
 
 ## PortSwigger Web Security Academy, all topics
 
@@ -97,35 +97,35 @@ Source: [portswigger.net](https://portswigger.net/web-security/all-topics). The 
 | Name on the list | Samples | TypeScript | Go | Blood | Elsewhere |
 | --- | --- | --- | --- | --- | --- |
 | SQL injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 6 of 6 | 6 of 6 | 6 of 6 | — |
-| Authentication | [brute-force](samples.md#brute-force), [user-enumeration](samples.md#user-enumeration), [fast-hash](samples.md#fast-hash) | 1 of 3 | 0 of 3 | 0 of 2 | — |
+| Authentication | [brute-force](samples.md#brute-force), [user-enumeration](samples.md#user-enumeration), [fast-hash](samples.md#fast-hash) | 1 of 3 | 1 of 3 | 0 of 2 | — |
 | Path traversal | [path](samples.md#path), [zip-slip](samples.md#zip-slip) | 1 of 1 | 2 of 2 | 1 of 1 | — |
 | Command injection | [shell](samples.md#shell), [option](samples.md#option) | 2 of 2 | 2 of 2 | 1 of 2 | — |
 | Business logic vulnerabilities | [negative-amount](samples.md#negative-amount) | 0 of 1 | 0 of 1 | 0 of 1 | — |
 | Information disclosure | [error-text](samples.md#error-text), [debug-route](samples.md#debug-route), [log-secret](samples.md#log-secret) | 3 of 3 | 2 of 3 | 1 of 2 | — |
 | Access control | [no-auth](samples.md#no-auth), [owner](samples.md#owner), [no-return](samples.md#no-return) | 1 of 3 | 1 of 3 | 1 of 3 | — |
 | File upload vulnerabilities | [upload](samples.md#upload), [body-limit](samples.md#body-limit) | 1 of 2 | 2 of 2 | 1 of 1 | — |
-| Race conditions | [race](samples.md#race) | 1 of 1 | 0 of 1 | 0 of 1 | — |
+| Race conditions | [race](samples.md#race) | 1 of 1 | 1 of 1 | 0 of 1 | — |
 | Server-side request forgery (SSRF) | [ssrf](samples.md#ssrf) | 1 of 1 | 1 of 1 | 0 of 1 | — |
 | XXE injection | [xxe](samples.md#xxe) | 1 of 1 | · | · | — |
 | NoSQL injection | [nosql](samples.md#nosql), [operator](samples.md#operator) | 2 of 2 | · | · | — |
-| API testing | [mass-assign](samples.md#mass-assign) | 1 of 1 | 0 of 1 | 0 of 1 | — |
-| Web cache deception | [cache](samples.md#cache) | 1 of 1 | 0 of 1 | 0 of 1 | — |
+| API testing | [mass-assign](samples.md#mass-assign) | 1 of 1 | 1 of 1 | 0 of 1 | — |
+| Web cache deception | [cache](samples.md#cache) | 1 of 1 | 1 of 1 | 0 of 1 | — |
 | Cross-site scripting (XSS) | [html](samples.md#html), [html-escape-hatch](samples.md#html-escape-hatch), [dom-xss](samples.md#dom-xss), [react-html](samples.md#react-html), [js-url](samples.md#js-url) | 5 of 5 | 2 of 2 | 1 of 2 | — |
 | Cross-site request forgery (CSRF) | [csrf](samples.md#csrf) | 0 of 1 | 0 of 1 | 0 of 1 | — |
-| Cross-origin resource sharing (CORS) | [cors](samples.md#cors), [origin](samples.md#origin) | 2 of 2 | 0 of 2 | 0 of 2 | — |
+| Cross-origin resource sharing (CORS) | [cors](samples.md#cors), [origin](samples.md#origin) | 2 of 2 | 2 of 2 | 0 of 2 | — |
 | Clickjacking | [clickjacking](samples.md#clickjacking) | 0 of 1 | 0 of 1 | 0 of 1 | — |
 | DOM-based vulnerabilities | [dom-xss](samples.md#dom-xss), [js-url](samples.md#js-url), [post-message](samples.md#post-message) | 3 of 3 | · | · | — |
 | WebSockets | [websocket](samples.md#websocket) | 1 of 1 | 1 of 1 | · | — |
-| Insecure deserialization | [deserialize](samples.md#deserialize) | 1 of 1 | 0 of 1 | · | — |
+| Insecure deserialization | [deserialize](samples.md#deserialize) | 1 of 1 | 1 of 1 | · | — |
 | MCP server vulnerabilities | [mcp-tool](samples.md#mcp-tool) | 1 of 1 | 1 of 1 | · | — |
 | Web LLM attacks | [prompt-injection](samples.md#prompt-injection), [model-output](samples.md#model-output) | 1 of 2 | 1 of 2 | 0 of 2 | — |
 | GraphQL API vulnerabilities | [graphql](samples.md#graphql) | 0 of 1 | · | · | — |
-| Server-side template injection | [template](samples.md#template) | · | 0 of 1 | · | — |
-| Web cache poisoning | [cache-poisoning](samples.md#cache-poisoning) | 1 of 1 | 0 of 1 | 0 of 1 | — |
-| HTTP Host header attacks | [host-header](samples.md#host-header) | 1 of 1 | 0 of 1 | 0 of 1 | — |
+| Server-side template injection | [template](samples.md#template) | · | 1 of 1 | · | — |
+| Web cache poisoning | [cache-poisoning](samples.md#cache-poisoning) | 1 of 1 | 1 of 1 | 0 of 1 | — |
+| HTTP Host header attacks | [host-header](samples.md#host-header) | 1 of 1 | 1 of 1 | 0 of 1 | — |
 | HTTP request smuggling | [smuggling](samples.md#smuggling) | 1 of 1 | · | · | — |
 | OAuth authentication | [oauth-state](samples.md#oauth-state) | 1 of 1 | · | · | — |
-| JWT attacks | [jwt-no-expiry](samples.md#jwt-no-expiry), [jwt-unverified](samples.md#jwt-unverified), [secret-literal](samples.md#secret-literal) | 3 of 3 | 1 of 3 | 0 of 2 | — |
+| JWT attacks | [jwt-no-expiry](samples.md#jwt-no-expiry), [jwt-unverified](samples.md#jwt-unverified), [secret-literal](samples.md#secret-literal) | 3 of 3 | 3 of 3 | 0 of 2 | — |
 | Prototype pollution | [proto](samples.md#proto) | 1 of 1 | · | · | — |
 
 ## Fortinet, types of cyber attacks
@@ -135,23 +135,23 @@ Source: [fortinet.com](https://www.fortinet.com/resources/cyberglossary/types-of
 | Name on the list | Samples | TypeScript | Go | Blood | Elsewhere |
 | --- | --- | --- | --- | --- | --- |
 | DoS and DDoS attacks | [body-limit](samples.md#body-limit), [redos](samples.md#redos), [graphql](samples.md#graphql) | 1 of 3 | 1 of 1 | · | The samples are one request that costs too much. A flood is stopped in front of the service |
-| MITM attacks | [tls-off](samples.md#tls-off), [plain-http](samples.md#plain-http) | 2 of 2 | 1 of 2 | 0 of 1 | — |
+| MITM attacks | [tls-off](samples.md#tls-off), [plain-http](samples.md#plain-http) | 2 of 2 | 2 of 2 | 0 of 1 | — |
 | Phishing attacks | — | · | · | · | Aimed at a person. No check of a repository sees it |
 | Whale-phishing attacks | — | · | · | · | Aimed at a person. No check of a repository sees it |
 | Spear-phishing attacks | — | · | · | · | Aimed at a person. No check of a repository sees it |
 | Ransomware | — | · | · | · | Runs on a device. No check of a repository sees it |
-| Password attacks | [brute-force](samples.md#brute-force), [fast-hash](samples.md#fast-hash) | 1 of 2 | 0 of 2 | 0 of 1 | — |
+| Password attacks | [brute-force](samples.md#brute-force), [fast-hash](samples.md#fast-hash) | 1 of 2 | 1 of 2 | 0 of 1 | — |
 | SQL injection attacks | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 6 of 6 | 6 of 6 | 6 of 6 | — |
 | URL interpretation | [no-auth](samples.md#no-auth), [owner](samples.md#owner) | 0 of 2 | 0 of 2 | 0 of 2 | — |
 | DNS spoofing | [tls-off](samples.md#tls-off) | 1 of 1 | 1 of 1 | · | Happens in the network. The certificate check is what notices it |
 | Session hijacking | [headers](samples.md#headers), [token-storage](samples.md#token-storage) | 2 of 2 | 1 of 1 | 0 of 1 | — |
 | Brute force attacks | [brute-force](samples.md#brute-force), [weak-random](samples.md#weak-random) | 1 of 2 | 1 of 2 | 0 of 1 | — |
-| Web attacks | [csrf](samples.md#csrf), [mass-assign](samples.md#mass-assign) | 1 of 2 | 0 of 2 | 0 of 2 | The page names CSRF and parameter tampering |
+| Web attacks | [csrf](samples.md#csrf), [mass-assign](samples.md#mass-assign) | 1 of 2 | 1 of 2 | 0 of 2 | The page names CSRF and parameter tampering |
 | Insider threats | — | · | · | · | [Weakened checks](#checks-outside-application-code) |
 | Trojan horses | — | · | · | · | [Supply chain](#checks-outside-application-code) |
 | Drive-by attacks | [html](samples.md#html), [html-escape-hatch](samples.md#html-escape-hatch), [dom-xss](samples.md#dom-xss), [react-html](samples.md#react-html), [js-url](samples.md#js-url) | 5 of 5 | 2 of 2 | 1 of 2 | Runs on the visitor's device. The samples are how a script gets into the page |
 | XSS attacks | [html](samples.md#html), [html-escape-hatch](samples.md#html-escape-hatch), [dom-xss](samples.md#dom-xss), [react-html](samples.md#react-html), [js-url](samples.md#js-url) | 5 of 5 | 2 of 2 | 1 of 2 | — |
-| Eavesdropping attacks | [tls-off](samples.md#tls-off), [plain-http](samples.md#plain-http) | 2 of 2 | 1 of 2 | 0 of 1 | — |
+| Eavesdropping attacks | [tls-off](samples.md#tls-off), [plain-http](samples.md#plain-http) | 2 of 2 | 2 of 2 | 0 of 1 | — |
 | Birthday attack | [weak-hash](samples.md#weak-hash) | 1 of 1 | 1 of 1 | 0 of 1 | — |
 | Malware attack | — | · | · | · | [Supply chain](#checks-outside-application-code) |
 
@@ -164,7 +164,7 @@ Source: [trendaisecurity.com](https://www.trendaisecurity.com/en/what-is/cyber-a
 | Malware attacks | — | · | · | · | [Supply chain](#checks-outside-application-code) |
 | Phishing and spear phishing | — | · | · | · | Aimed at a person. No check of a repository sees it |
 | Denial of Service (DoS) and Distributed Denial of Service (DDoS) | [body-limit](samples.md#body-limit), [redos](samples.md#redos), [graphql](samples.md#graphql) | 1 of 3 | 1 of 1 | · | The samples are one request that costs too much. A flood is stopped in front of the service |
-| Man-in-the-Middle (MitM) attacks | [tls-off](samples.md#tls-off), [plain-http](samples.md#plain-http) | 2 of 2 | 1 of 2 | 0 of 1 | — |
+| Man-in-the-Middle (MitM) attacks | [tls-off](samples.md#tls-off), [plain-http](samples.md#plain-http) | 2 of 2 | 2 of 2 | 0 of 1 | — |
 | SQL Injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 6 of 6 | 6 of 6 | 6 of 6 | — |
 | Zero-day exploits | — | · | · | · | Unknown by definition, so no list of known flaws has it |
 | Ransomware attacks | — | · | · | · | Runs on a device. No check of a repository sees it |
@@ -186,13 +186,13 @@ Source: [cloudflare.com](https://www.cloudflare.com/learning/security/threats/co
 | Phishing | — | · | · | · | Aimed at a person. No check of a repository sees it |
 | DoS/DDoS | [body-limit](samples.md#body-limit), [redos](samples.md#redos), [graphql](samples.md#graphql) | 1 of 3 | 1 of 1 | · | The samples are one request that costs too much. A flood is stopped in front of the service |
 | Ransomware | — | · | · | · | Runs on a device. No check of a repository sees it |
-| Account takeover | [brute-force](samples.md#brute-force), [user-enumeration](samples.md#user-enumeration), [fast-hash](samples.md#fast-hash), [headers](samples.md#headers), [token-storage](samples.md#token-storage), [oauth-state](samples.md#oauth-state) | 4 of 6 | 1 of 4 | 0 of 3 | — |
+| Account takeover | [brute-force](samples.md#brute-force), [user-enumeration](samples.md#user-enumeration), [fast-hash](samples.md#fast-hash), [headers](samples.md#headers), [token-storage](samples.md#token-storage), [oauth-state](samples.md#oauth-state) | 4 of 6 | 2 of 4 | 0 of 3 | — |
 | SQL injection | [sql-request](samples.md#sql-request), [sql-direct](samples.md#sql-direct), [sql-append](samples.md#sql-append), [sql-helper](samples.md#sql-helper), [sql-wrapper](samples.md#sql-wrapper), [sql-order](samples.md#sql-order) | 6 of 6 | 6 of 6 | 6 of 6 | — |
 | XSS and CSRF | [html](samples.md#html), [html-escape-hatch](samples.md#html-escape-hatch), [dom-xss](samples.md#dom-xss), [react-html](samples.md#react-html), [js-url](samples.md#js-url), [csrf](samples.md#csrf) | 5 of 6 | 2 of 3 | 1 of 3 | — |
 | Insider threats | — | · | · | · | [Weakened checks](#checks-outside-application-code) |
 | Supply chain attacks | — | · | · | · | [Supply chain](#checks-outside-application-code) |
 | Vulnerability exploits | — | · | · | · | [Supply chain](#checks-outside-application-code) |
-| On-path attacks | [tls-off](samples.md#tls-off), [plain-http](samples.md#plain-http) | 2 of 2 | 1 of 2 | 0 of 1 | — |
+| On-path attacks | [tls-off](samples.md#tls-off), [plain-http](samples.md#plain-http) | 2 of 2 | 2 of 2 | 0 of 1 | — |
 
 ## Security Attacks like CSRF, XSS, SQL Injection (Medium)
 

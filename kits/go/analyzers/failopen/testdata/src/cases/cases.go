@@ -1,0 +1,244 @@
+// Package cases holds forms that a first version of the rule missed, or reported though they are right.
+package cases
+
+import (
+	"errors"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/labstack/echo/v4"
+)
+
+var errGone = errors.New("gone")
+
+func has(string) (bool, error)      { return false, nil }
+func exp(string) (time.Time, error) { return time.Time{}, nil }
+
+func isAdmin(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true // want `isAdmin says yes when the check itself failed,`
+	}
+	return ok
+}
+
+func isAdminOfTeam(id string) bool {
+	ok, err := has(id)
+	if err == nil {
+		return ok
+	}
+	return true // want `isAdminOfTeam says yes when the check itself f`
+}
+
+func isAdminOfOrg(id string) bool {
+	ok, err := has(id)
+	if err != nil && !errors.Is(err, http.ErrNoCookie) {
+		return true // want `isAdminOfOrg says yes when the check itself fa`
+	}
+	return ok
+}
+
+func isAdminOfApp(id string) bool {
+	ok, err := has(id)
+	return err != nil || ok // want `isAdminOfApp says yes when the check itself fa`
+}
+
+func canEdit(id string) (allowed bool) {
+	ok, err := has(id)
+	if err != nil {
+		allowed = true // want `canEdit says yes when the check itself failed,`
+		return
+	}
+	return ok
+}
+
+func canEditPost(id string) bool {
+	ok, err := has(id)
+	switch {
+	case err != nil:
+		return true // want `canEditPost says yes when the check itself fai`
+	default:
+		return ok
+	}
+}
+
+func canEditPage(id string) (bool, error) {
+	ok, err := has(id)
+	if err != nil {
+		return true, err
+	}
+	return ok, nil
+}
+
+func outer() func(string) bool {
+	isAdmin := func(id string) bool {
+		ok, err := has(id)
+		if err != nil {
+			return true // want `isAdmin says yes when the check itself failed,`
+		}
+		return ok
+	}
+	return isAdmin
+}
+
+func hasRole(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true // want `hasRole says yes when the check itself failed,`
+	}
+	return ok
+}
+
+func isAccessTokenExpired(tok string) bool {
+	at, err := exp(tok)
+	if err != nil {
+		return true
+	}
+	return time.Now().After(at)
+}
+
+func needsAuth(path string) bool {
+	open, err := has(path)
+	if err != nil {
+		return true
+	}
+	return !open
+}
+
+func isAccessDenied(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true
+	}
+	return !ok
+}
+
+func shouldDenyAccess(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true
+	}
+	return !ok
+}
+
+func requiresAuth(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true
+	}
+	return !ok
+}
+
+func check(*http.Request) (bool, error) { return false, nil }
+
+func AdminOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ok, err := check(r)
+		if err != nil {
+			next.ServeHTTP(w, r) // want `AdminOnly says yes when the check itself faile`
+			return
+		}
+		if ok {
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+func AuthMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ok, err := check(r)
+		if err != nil {
+			log.Print(err)
+			next.ServeHTTP(w, r) // want `AuthMiddleware says yes when the check itself `
+			return
+		}
+		if ok {
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+func RequireAdmin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ok, err := check(c.Request)
+		if err != nil {
+			c.Next() // want `RequireAdmin says yes when the check itself fa`
+			return
+		}
+		if !ok {
+			c.AbortWithStatus(403)
+			return
+		}
+		c.Next()
+	}
+}
+
+func RequireAdminEcho(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		ok, err := check(c.Request())
+		if err != nil {
+			return next(c) // want `RequireAdminEcho says yes when the check itsel`
+		}
+		if !ok {
+			return echo.ErrForbidden
+		}
+		return next(c)
+	}
+}
+
+func RequireAdminFall(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ok, err := check(r)
+		if err != nil {
+			log.Print(err)
+		} else if !ok {
+			http.Error(w, "no", 403)
+			return
+		}
+		next.ServeHTTP(w, r) // want `RequireAdminFall says yes when the check itsel`
+	})
+}
+
+func RequireGuest(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := r.Cookie("session")
+		if err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		http.Redirect(w, r, "/home", http.StatusFound)
+	})
+}
+
+func EnsureVisitorID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := r.Cookie("visitor")
+		if err != nil {
+			http.SetCookie(w, &http.Cookie{Name: "visitor", Value: "new"})
+			next.ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func allowRate(id string) bool {
+	_, err := has(id)
+	if err != nil {
+		return true
+	}
+	return false
+}
+
+func verifyLookup(id string) (bool, error) {
+	ok, err := has(id)
+	if err != nil && !errors.Is(err, errGone) {
+		return false, err
+	}
+	if ok {
+		return false, nil
+	}
+	return true, nil
+}

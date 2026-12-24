@@ -38,7 +38,7 @@ Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an anal
 CODING_KIT_ROLE=cli coding-kit ./...
 ```
 
-## Included analyzers (27)
+## Included analyzers (38)
 
 Each name opens its page: why the analyzer is there, a bad example, a good one, and exactly what it reports. The tests run each example.
 
@@ -49,23 +49,34 @@ Each name opens its page: why the analyzer is there, a bad example, a good one, 
 | [`boundedio`](docs/boundedio.md) | 🟠 High | custom | Read a request's body and unpacked data only up to a limit. |
 | [`connectvalidate`](docs/connectvalidate.md) | 🟠 High | custom | Check requests on a Connect server. |
 | [`connstream`](docs/connstream.md) | 🟠 High | custom | Read a raw connection only up to a limit. |
+| [`droppedcheck`](docs/droppedcheck.md) | 🟠 High | custom | Use the answer of every check. |
+| [`failopen`](docs/failopen.md) | 🟠 High | custom | Refuse when the check itself fails. |
 | [`franzgo`](docs/franzgo.md) | 🟠 High | custom | Handle Kafka errors, and commit after the work is done. |
 | [`gooselock`](docs/gooselock.md) | 🟡 Medium | custom | Take a lock before you run migrations. |
+| [`hostlink`](docs/hostlink.md) | 🟠 High | custom | Take the address of your site from the config, not from the request. |
 | [`httpclienttimeout`](docs/httpclienttimeout.md) | 🟠 High | custom | Give every `http.Client` a time limit. |
 | [`httperrortext`](docs/httperrortext.md) | 🟡 Medium | custom | Log a server error, and don't send its text. |
 | [`invisiblechar`](docs/invisiblechar.md) | 🟠 High | custom | Refuses characters that you can't see in the source. |
 | [`jsonduration`](docs/jsonduration.md) | 🟡 Medium | custom | Say how `encoding/json/v2` writes a `time.Duration`. |
 | [`jsonv2omitempty`](docs/jsonv2omitempty.md) | 🟡 Medium | custom | Use `omitzero` to leave out a zero in `encoding/json/v2`. |
 | [`mainrootctx`](docs/mainrootctx.md) | ⚪ Low | custom | Make the root context in `main()` and pass it on. |
+| [`massassign`](docs/massassign.md) | 🟠 High | custom | Decode a request into a type with only the fields that the caller may choose. |
+| [`origincheck`](docs/origincheck.md) | 🟠 High | custom | Compare the whole origin, and answer only the sites that you know. |
+| [`passwordhash`](docs/passwordhash.md) | 🟠 High | custom | Hash a password with a slow hash: Argon2id or bcrypt. |
 | [`pgxrowsaffected`](docs/pgxrowsaffected.md) | 🟡 Medium | custom | Check that an `UPDATE` of one row found it. |
+| [`plainhttp`](docs/plainhttp.md) | 🟠 High | custom | Call other machines over `https://` and `wss://`. |
 | [`protojson`](docs/protojson.md) | 🟡 Medium | custom | Write protobuf messages as JSON with `protojson`. |
+| [`requestcode`](docs/requestcode.md) | 🔴 Critical | custom | Don't run or load what a request sends. |
 | [`secretequal`](docs/secretequal.md) | 🟠 High | custom | Compare a secret in constant time. |
+| [`sharedcache`](docs/sharedcache.md) | 🟠 High | custom | Don't let a shared cache keep an answer that was made for one visitor. |
 | [`shutdown`](docs/shutdown.md) | 🟡 Medium | custom | Stop a server cleanly on `SIGTERM`, within a time limit. |
 | [`slogsafe`](docs/slogsafe.md) | 🟠 High | custom | Log the fields you need, not whole URLs, headers and structs. |
 | [`sqltext`](docs/sqltext.md) | 🔴 Critical | custom | Build a query from your own constants, and send every value as a parameter. |
+| [`stalewrite`](docs/stalewrite.md) | 🟠 High | custom | Let the database count. Don't write a number that you read before. |
 | [`telemetrykeys`](docs/telemetrykeys.md) | 🟡 Medium | custom | Keep personal data out of traces, and IDs out of metric labels. |
 | [`testclock`](docs/testclock.md) | ⚪ Low | custom | Don't let a unit test wait for real time. |
 | [`timeequal`](docs/timeequal.md) | 🟡 Medium | custom | Compare two times with `Equal`. |
+| [`tokencheck`](docs/tokencheck.md) | 🔴 Critical | custom | Check a token before you believe it, and give it an end when you sign it. |
 | [`txscope`](docs/txscope.md) | 🟠 High | custom | Inside a transaction, use `tx` and not the pool. |
 | [`unfailabletest`](docs/unfailabletest.md) | 🟡 Medium | custom | Write a test that can fail. |
 | [`validatetag`](docs/validatetag.md) | 🟡 Medium | custom | Catches `validate` tags that panic or check nothing. |
