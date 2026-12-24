@@ -1,5 +1,4 @@
 import {
-  closest,
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
@@ -27,9 +26,22 @@ function isStylePassthrough(node: AstNode): boolean {
 /** What writes to an object after it is made: `vars.width = 1` and `Object.assign(vars, position)`. */
 const WRITING_PARENTS = new Set(["CallExpression", "MemberExpression"]);
 
-/** What a value is given to, past any cast: the member access in `(vars as any)[key] = 1`. */
-const givenTo = (value: AstNode): AstNode | undefined =>
-  closest(value.parent, (parent) => !isTransparentWrapper(parent));
+/** `isOn ? vars : other` and `fallback ?? vars` may be `vars`. What a choice only asks for goes no further. */
+function mayBe(choice: AstNode, value: AstNode): boolean {
+  if (choice.type === "ConditionalExpression") return choice.test !== value;
+  return choice.type === "LogicalExpression" && (choice.operator !== "&&" || choice.right === value);
+}
+
+/** What a value is given to, past any cast or choice: the member access in `(vars as any)[key] = 1`. */
+function givenTo(value: AstNode): AstNode | undefined {
+  let from = value;
+  let { parent } = value;
+  while (isAstNode(parent) && (isTransparentWrapper(parent) || mayBe(parent, from))) {
+    from = parent;
+    ({ parent } = parent);
+  }
+  return parent ?? undefined;
+}
 
 /** The name that a value gets: `ref` in `const ref = vars as Style` and in `ref = vars`. */
 function nameGiven(value: AstNode): AstNode | undefined {

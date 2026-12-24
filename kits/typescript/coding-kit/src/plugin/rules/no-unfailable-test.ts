@@ -152,10 +152,13 @@ function isCheck({ type, callee }: AstNode): boolean {
 /** They read an array, and leave it as it is. */
 const ARRAY_READS = /^(?:at|concat|entries|every|filter|find\w*|flat\w*|includes|indexOf|join|map|reduce|slice|some)$/;
 
-/** What drives the test, and not the code under test: `expect.assertions(1)`, `vi.useFakeTimers()`. */
+/** What drives the test, and not the code under test: `expect.assertions(1)`, `vi.clearAllMocks()`. */
 const RUNNERS = new Set(["expect", "jest", "vi"]);
-/** `vi.advanceTimersByTime(1000)` and `jest.runAllTimers()` run the code that waits for the clock. */
-const RUNS_CODE = /^(?:advance|run)/;
+/**
+ * `vi.advanceTimersByTime(1000)` and `jest.runAllTimers()` run the code that waits for the clock. The others change
+ * what a getter reads: `vi.stubEnv("MAX", "100")` before `limits.max`.
+ */
+const MOVES_STATE = /^(?:advance|run|(?:setSystemTime|spyOn|stubEnv|stubGlobal|useFakeTimers)$)/;
 const PURE_GLOBALS = new Set([
   "Array",
   "Boolean",
@@ -184,7 +187,7 @@ function changesNothing(call: AstNode, own: string, context: RuleContext): boole
     root = object?.type === "CallExpression" ? unwrapExpression(object.callee) : object;
   }
   const name = getIdentifierName(root) ?? "";
-  if (RUNNERS.has(name)) return !RUNS_CODE.test(method);
+  if (RUNNERS.has(name)) return !MOVES_STATE.test(method);
   // `Object.values(loaders).forEach(run)` calls `run`, and a `Number` of this file can be anything.
   if (root !== owner || root === undefined || !PURE_GLOBALS.has(name)) return false;
   if (findVariable(root, context) !== undefined) return false;

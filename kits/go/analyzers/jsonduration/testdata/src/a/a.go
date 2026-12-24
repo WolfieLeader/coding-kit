@@ -14,3 +14,13 @@ type Config struct {
 	NoJSONTag  time.Duration  `yaml:"no_json_tag"`
 	unexported time.Duration  `json:"unexported"`
 }
+
+// Event has times, which v2 writes on its own, but not with an option.
+type Event struct {
+	BadDay   time.Time  `json:"bad_day,format:DateOnly"`              // want `^Go 1.27 refuses a struct with a format: tag option, so BadDay fails at run time\. Remove the option, and a time.Time is written as RFC 3339\. For another form, use a named type with MarshalText and UnmarshalText, or json.WithMarshalers and json.WithUnmarshalers$`
+	BadPtr   *time.Time `json:"bad_ptr,omitzero,format:'2006-01-02'"` // want `so BadPtr fails`
+	Good     time.Time  `json:"good"`
+	GoodZero *time.Time `json:"good_zero,omitzero"`
+	Untagged time.Time
+	Ignored  time.Time `json:"-"`
+}

@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -79,6 +80,27 @@ describe("check-unicode", () => {
   it("flags BOM after offset 0", () => {
     const findings = scanTextForInvisibleChars("src/bom.ts", "const a = 1;\n\uFEFFconst b = 2;\n");
     expect(findings).toStrictEqual([{ file: "src/bom.ts", line: 2, column: 1, codePoint: "U+FEFF" }]);
+  });
+
+  it("skips a file that is gone, as in a commit that deletes it", () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, "bad.ts"), "// \u202E\n");
+    symlinkSync("loop.ts", join(dir, "loop.ts"));
+    expect(scanFilesForInvisibleChars(dir, ["gone.ts", "bad.ts/gone.ts", "loop.ts", "bad.ts"])).toHaveLength(1);
+  });
+
+  // Whoever may read everything can read this one too.
+  it.skipIf(process.getuid?.() === 0)("fails on a file that it can't read, and passes none unread", () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, "closed.ts"), "// \u202E\n");
+    chmodSync(join(dir, "closed.ts"), 0o000);
+    expect(() => scanFilesForInvisibleChars(dir, ["closed.ts"])).toThrow(/EACCES/);
+  });
+
+  it.skipIf(process.platform === "win32")("doesn't wait for whoever writes to a pipe", () => {
+    const dir = makeTempDir();
+    execFileSync("mkfifo", [join(dir, "pipe")]);
+    expect(scanFilesForInvisibleChars(dir, ["pipe"])).toStrictEqual([]);
   });
 
   it("skips directories (submodules), binary files, and ignored prefixes", () => {

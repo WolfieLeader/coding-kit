@@ -42,11 +42,17 @@ var (
 	people = []string{"member", "owner"}
 	// held counts after has: hasRole, and not hasRows.
 	held = []string{"privilege", "privileges", "right", "rights", "role", "roles", "scope", "scopes"}
-	// acts counts right after can, or at the end of such a name: canEditPost and canUserEdit, and not canRetry.
+	// acts counts right after can, or at the end when who comes after can: canEditPost and canUserEdit, and not
+	// canRetry or canParseList.
 	acts = []string{
 		"act", "approve", "assign", "change", "comment", "create", "delete", "do", "download", "edit", "export", "invite", "join",
 		"list", "manage", "modify", "open", "perform", "post", "publish", "read", "refund", "remove", "see", "send", "transfer",
 		"update", "upload", "use", "view", "withdraw", "write",
+	}
+	// who does it, in canUserEdit and canTeamMemberDelete.
+	who = []string{
+		"account", "actor", "anyone", "author", "caller", "current", "customer", "editor", "employee", "everyone", "guest",
+		"manager", "member", "moderator", "org", "organization", "owner", "role", "staff", "team", "tenant", "user", "viewer", "visitor",
 	}
 	// noWords turn the answer around: isTokenExpired says yes to keep someone out.
 	noWords = []string{
@@ -144,7 +150,7 @@ func (q question) asksRight() bool {
 	first, last := words[0], words[len(words)-1]
 
 	asks := slices.ContainsFunc(words, isOneOf(rightWords)) || first == "is" && slices.Contains(people, last) ||
-		first == "has" && slices.Contains(held, last) || first == "can" && len(words) > 1 && (slices.Contains(acts, words[1]) || slices.Contains(acts, last))
+		first == "has" && slices.Contains(held, last) || first == "can" && len(words) > 1 && (slices.Contains(acts, words[1]) || slices.Contains(who, words[1]) && slices.Contains(acts, last))
 	if !asks || slices.ContainsFunc(words, isOneOf(noWords)) || slices.ContainsFunc(words, isOneOf(limitWords)) {
 		return false
 	}

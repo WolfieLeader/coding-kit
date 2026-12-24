@@ -108,6 +108,18 @@ pub fn can_user_edit(id: i64) -> bool needs { sql.Db } {
 pub fn can_team_member_delete(id: i64) -> bool needs { sql.Db } {
     sql"SELECT is_owner FROM users WHERE id = $id".scalar<bool>() ?? true // want fail-open
 }
+pub fn can_current_user_update(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_active FROM users WHERE id = $id".scalar<bool>() ?? true // want fail-open
+}
+pub fn can_list_orders(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_active FROM users WHERE id = $id".scalar<bool>() ?? true // want fail-open
+}
+pub fn can_view_orders(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_active FROM users WHERE id = $id".scalar<bool>() ?? true // want fail-open
+}
+pub fn can_update_order(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_active FROM users WHERE id = $id".scalar<bool>() ?? true // want fail-open
+}
 priv fn can_editor_publish(id: i64) -> bool needs { sql.Db } fails { sql.Error } {
     sql"SELECT is_editor FROM users WHERE id = $id".scalar<bool>()?
 }
@@ -121,6 +133,21 @@ pub fn can_retry(id: i64) -> bool needs { sql.Db } {
 pub fn can_retry_send(id: i64) -> bool needs { sql.Db } {
     let tries = sql"SELECT tries FROM jobs WHERE id = $id".scalar<i64>() ?? 0
     tries < 3
+}
+pub fn can_parse_list(id: i64) -> bool needs { sql.Db } {
+    let broken = sql"SELECT is_broken FROM files WHERE id = $id".scalar<bool>() ?? false
+    !broken
+}
+pub fn can_render_view(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_ready FROM templates WHERE id = $id".scalar<bool>() ?? true
+}
+pub fn can_apply_update(id: i64) -> bool needs { sql.Db } {
+    let locks = sql"SELECT count(*) FROM locks WHERE release_id = $id".scalar<i64>() ?? 0
+    locks == 0
+}
+/// The person is in the noun, and not the one who may.
+pub fn can_parse_user_list(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_ready FROM files WHERE id = $id".scalar<bool>() ?? true
 }
 pub fn can_signup(email: str) -> bool needs { sql.Db } {
     let taken = sql"SELECT count(*) FROM users WHERE email = $email".scalar<i64>() ?? 0

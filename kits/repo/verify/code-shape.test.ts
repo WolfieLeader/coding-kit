@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, describe, expect, it } from "vitest";
 
 import { FILE_FAIL, FILE_WARN, evaluateCodeShape, parseExceptions, ratchetExceptions } from "./code-shape.ts";
 
@@ -54,5 +59,33 @@ describe("code-shape ratcheting file-size guard", () => {
     const raised = ratchetExceptions(current, existing, true);
     expect(raised.get("src/new-offender.ts")).toBe(1550);
     expect(raised.get("src/grew.ts")).toBe(1700);
+  });
+});
+
+describe("code-shape on a repository", () => {
+  const dir = mkdtempSync(join(tmpdir(), "coding-kit-shape-"));
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const run = (...args: readonly string[]) =>
+    spawnSync(process.execPath, [join(import.meta.dirname, "code-shape.ts"), ...args], { cwd: dir, encoding: "utf8" });
+
+  it("needs no list of exceptions, holds the one that it writes, and passes a file that is gone", () => {
+    writeFileSync(join(dir, "big.ts"), repeatLines(FILE_FAIL + 10));
+    writeFileSync(join(dir, "gone.ts"), repeatLines(FILE_FAIL + 10));
+    mkdirSync(join(dir, "old"));
+    writeFileSync(join(dir, "old/gone.ts"), repeatLines(FILE_FAIL + 10));
+    mkdirSync(join(dir, "scripts"));
+    spawnSync("git", ["init", "--quiet"], { cwd: dir });
+    spawnSync("git", ["add", "--all"], { cwd: dir });
+    rmSync(join(dir, "gone.ts"));
+    rmSync(join(dir, "old"), { recursive: true });
+    writeFileSync(join(dir, "old"), "a file now");
+
+    expect(run()).toMatchObject({ status: 1, stdout: `FAIL   ${String(FILE_FAIL + 10)} lines  big.ts\n` });
+    expect(run("--update-exceptions", "--allow-raise")).toMatchObject({ status: 0, stderr: "" });
+    expect(run()).toMatchObject({ status: 0, stdout: "" });
+    writeFileSync(join(dir, "big.ts"), repeatLines(FILE_FAIL + 11));
+    expect(run().status).toBe(1);
   });
 });

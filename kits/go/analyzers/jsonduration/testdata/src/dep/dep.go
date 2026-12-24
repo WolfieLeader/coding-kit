@@ -15,6 +15,12 @@ type Settings struct {
 	internal time.Duration
 }
 
+// Stamped has a time that v2 can write, and one that it refuses.
+type Stamped struct {
+	At  time.Time  `json:"at"`
+	Day *time.Time `json:"day,format:DateOnly"`
+}
+
 type Inner struct {
 	Retry time.Duration `json:"retry"`
 }

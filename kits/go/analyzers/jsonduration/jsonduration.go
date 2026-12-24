@@ -1,12 +1,13 @@
-// Package jsonduration reports time.Duration struct fields that encoding/json/v2
-// fails on, in packages where a file imports it.
+// Package jsonduration reports time.Duration and time.Time struct fields that
+// encoding/json/v2 fails on, in packages where a file imports it.
 //
 // It has no default representation for time.Duration, so marshaling and
 // unmarshaling one fail at run time (Go 1.27.5 src/encoding/json/v2/
 // arshal_time.go:49-62 and 81-94). A format option in the tag is no way out: Go
 // dropped it before the release (go.dev/issue/79071), and refuses the whole struct
 // for it (fields.go:258-260, arshal_default.go:1138 and 1316). It does so before it
-// asks a marshaler of the call, and also when a field around it hides this one.
+// asks a marshaler of the call, and also when a field around it hides this one. A
+// time.Time has a representation, RFC 3339, so it is reported only with the option.
 //
 // encoding/json (v1) sets FormatDurationAsNano (DefaultV1Flags,
 // internal/jsonflags/flags.go:51-64) and writes nanoseconds, so there a field
@@ -40,10 +41,10 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
-// Analyzer reports time.Duration fields that encoding/json/v2 fails on.
+// Analyzer reports time.Duration and time.Time fields that encoding/json/v2 fails on.
 var Analyzer = &analysis.Analyzer{
 	Name:     "jsonduration",
-	Doc:      "report time.Duration struct fields that encoding/json/v2 fails on at run time, with or without a format: tag option",
+	Doc:      "report time.Duration struct fields that encoding/json/v2 fails on at run time, and time.Time fields with a format: tag option",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run:      run,
 }
@@ -150,10 +151,15 @@ func v2Calls(pass *analysis.Pass, insp *inspector.Inspector) []v2Call {
 	return calls
 }
 
-// valuesGiven returns what the package gives to each of its variables.
+// valuesGiven returns what the package gives to each of its variables, and to the
+// elements of a list: opts[0] = json.Deterministic(true).
 func valuesGiven(info *types.Info, insp *inspector.Inspector) map[types.Object][]ast.Expr {
 	given := map[types.Object][]ast.Expr{}
 	give := func(to ast.Expr, values ...ast.Expr) {
+		if element, ok := to.(*ast.IndexExpr); ok {
+			to = ast.Unparen(element.X)
+		}
+
 		if id, ok := to.(*ast.Ident); ok {
 			given[info.ObjectOf(id)] = append(given[info.ObjectOf(id)], values...)
 		}
@@ -239,8 +245,8 @@ func isOfJSON(fn *types.Func) bool {
 	return fn.Pkg() != nil && slices.Contains([]string{"encoding/json", v2, "encoding/json/jsontext"}, fn.Pkg().Path())
 }
 
-// checkReached reports, at an encoding/json/v2 call, each time.Duration field that
-// the call reaches and v2 fails on, unless seen holds it: the struct check, or an
+// checkReached reports, at an encoding/json/v2 call, each field that the call
+// reaches and v2 fails on, unless seen holds it: the struct check, or an
 // earlier call, already reported it. A type with one of the call's methods does its
 // work itself.
 func checkReached(pass *analysis.Pass, call v2Call, seen map[*types.Var]bool) {
@@ -341,27 +347,37 @@ func embedded(field *types.Var, tag string) (*types.Named, bool) {
 	return named, ok
 }
 
-// reportField reports field of struct owner once, when it is a time.Duration that
-// v2 fails on: one with a format option, or one that no option of the call covers.
+// reportField reports field of struct owner once, when v2 fails on it.
 func reportField(pass *analysis.Pass, call v2Call, owner string, field *types.Var, tag string, seen map[*types.Var]bool) {
-	if seen[field] || field.Embedded() || !typeutil.IsNamedOrPtr(field.Type(), "time", "Duration") ||
-		call.hasOption && !hasFormat(tag) {
-		return
+	if why := whyFails(field.Type(), hasFormat(tag), call.hasOption); why != "" && !seen[field] && !field.Embedded() {
+		seen[field] = true
+		pass.Reportf(call.Pos(), why, owner+"."+field.Name())
 	}
-
-	seen[field] = true
-	report(pass, call, owner+"."+field.Name(), hasFormat(tag))
 }
 
-// report says why v2 fails on the field with this name, and what works instead.
-func report(pass *analysis.Pass, at analysis.Range, name string, isFormatted bool) {
-	why := "encoding/json/v2 has no default representation for a time.Duration, and Go 1.27 refuses a format: tag option too, so %s fails at run time."
-	if isFormatted {
-		why = "Go 1.27 refuses a struct with a format: tag option, so %s fails at run time. Remove the option."
+const (
+	refused = "Go 1.27 refuses a struct with a format: tag option, so %s fails at run time. Remove the option"
+	instead = ". Use a named type with MarshalText and UnmarshalText, a number that names its unit (TimeoutMS int64), " +
+		"or json.WithMarshalers and json.WithUnmarshalers"
+)
+
+// whyFails says why v2 fails on a field of type t and what works instead, or "": on a
+// time.Duration that no option of the call covers, and on any time with a format option.
+func whyFails(t types.Type, isFormatted, hasOption bool) string {
+	isDuration := typeutil.IsNamedOrPtr(t, "time", "Duration")
+
+	switch {
+	case isDuration && isFormatted:
+		return refused + instead
+	case isDuration && !hasOption:
+		return "encoding/json/v2 has no default representation for a time.Duration, and Go 1.27 refuses a format: tag option too, " +
+			"so %s fails at run time" + instead
+	case isFormatted && typeutil.IsNamedOrPtr(t, "time", "Time"):
+		return refused + ", and a time.Time is written as RFC 3339. For another form, use a named type with MarshalText and UnmarshalText, " +
+			"or json.WithMarshalers and json.WithUnmarshalers"
 	}
 
-	pass.Reportf(at.Pos(), why+" Use a named type with MarshalText and UnmarshalText, a number that names its unit (TimeoutMS int64), "+
-		"or json.WithMarshalers and json.WithUnmarshalers", name)
+	return ""
 }
 
 // hasFormat says whether the json tag in tag has a format option.
@@ -390,22 +406,22 @@ func encodesItself(pass *analysis.Pass, st *ast.StructType, stack []ast.Node) bo
 	return ok && spec.Type == st && (hasMethod(named, marshalMethods) || hasMethod(named, unmarshalMethods))
 }
 
-// checkFields reports each json-tagged time.Duration field that v2 fails on, and
-// adds it to seen. When a call of the package has an option for a time.Duration,
-// a field without a format option may work, so the calls decide.
+// checkFields reports each json-tagged field that v2 fails on, and adds it to
+// seen. When a call of the package has an option for a time.Duration, a field
+// without a format option may work, so the calls decide.
 func checkFields(pass *analysis.Pass, fields []*ast.Field, hasOption bool, seen map[*types.Var]bool) {
 	for _, field := range fields {
 		_, opts, hasJSON := typeutil.JSONTag(field)
-		isFormatted := typeutil.HasTagOption(opts, "format")
+		why := whyFails(pass.TypesInfo.TypeOf(field.Type), typeutil.HasTagOption(opts, "format"), hasOption)
 
-		if !hasJSON || hasOption && !isFormatted || !typeutil.IsNamedOrPtr(pass.TypesInfo.TypeOf(field.Type), "time", "Duration") {
+		if !hasJSON || why == "" {
 			continue
 		}
 
 		for _, name := range field.Names {
 			if v, ok := pass.TypesInfo.Defs[name].(*types.Var); ok && v.Exported() {
 				seen[v] = true
-				report(pass, field.Tag, name.Name, isFormatted)
+				pass.Reportf(field.Tag.Pos(), why, name.Name)
 			}
 		}
 	}

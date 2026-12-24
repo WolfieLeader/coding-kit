@@ -908,11 +908,11 @@ linters:
       path: _test\.go$
     - linters:
       - gosec
-      source: \bexec\.Command(\(|Context\([^,"]+, )"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"([^"]|"([^-]|-([^ce"]|[ce][^"])))*$
+      source: \bexec\.Command(\(|Context\([^,"]+, )"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"([^"]|"([^-]|-(([ilux]|[eilux]{2,})?"|[eilux]*([^-ceilux"]|c[^"])|[eilux]+-|-([^e]|e[^v]|ev[^a]|eva[^l]))))*$
       text: ^G204
     - linters:
       - gosec
-      source: \brand\.(N\((\d+ ?\* ?)?(time\.|\w*(?i:delay|wait|jitter|backoff|interval|duration))|New\(rand\.New(PCG|ChaCha8)\(\w*(?i:seed))
+      source: \brand\.(N\((\d+ ?\* ?)?(time\.|[\w.]*(?i:delay|wait|jitter|backoff|interval|duration))|New\(rand\.New(PCG|ChaCha8)\([\w.]*(?i:seed))
       text: ^G404
     - linters:
       - reassign

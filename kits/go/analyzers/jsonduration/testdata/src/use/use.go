@@ -32,3 +32,7 @@ type Hides struct {
 func encodeHides(h Hides) ([]byte, error) {
 	return json.Marshal(h) // want `refuses a struct with a format: tag option, so Old.Every fails`
 }
+
+func encodeStamped(s dep.Stamped) ([]byte, error) {
+	return json.Marshal(s) // want `refuses a struct with a format: tag option, so Stamped.Day fails at run time\. Remove the option, and a time.Time`
+}

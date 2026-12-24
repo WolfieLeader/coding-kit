@@ -26,4 +26,4 @@ const bar = <div className="w-(--progress)" style={{ "--progress": "50%" }} />;
 
 ## Details
 
-Allow only `--*` CSS custom properties and `style` passthrough in JSX `style` props. A `const` of the same file that holds nothing but `--*` properties passes too: `const vars = { "--c": color }; <i style={vars} />`. One that something writes to later, also through a cast or a second name (`const ref = vars; ref.color = "red"`), or that another file has, is reported.
+Allow only `--*` CSS custom properties and `style` passthrough in JSX `style` props. A `const` of the same file that holds nothing but `--*` properties passes too: `const vars = { "--c": color }; <i style={vars} />`. One that something writes to later, also through a cast or a second name (`const ref = vars; ref.color = "red"`, or `const ref = isOn ? vars : other`), or that another file has, is reported.

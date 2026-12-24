@@ -147,6 +147,15 @@ forms("no-inline-styles", {
       'const vars = { "--gap": gap }; const ref = vars; vars.color = "red"; <p style={ref} />',
       'const vars = { "--gap": gap }; const ref = vars; const all = vars; ref.color = "red"; <p style={all} />',
       'let vars; vars = { "--gap": gap }; const ref = vars; ref.color = "red"; <p style={vars} />',
+      // The other name may hold another object too.
+      'const vars = { "--gap": gap }; const ref = isOn ? vars : other; ref.color = "red"; <p style={vars} />',
+      'const vars = { "--gap": gap }; const ref = isOn ? other : (vars as Style); ref.color = "red"; <p style={vars} />',
+      'const vars = { "--gap": gap }; const ref = fallback ?? vars; ref.color = "red"; <p style={vars} />',
+      'const vars = { "--gap": gap }; const ref = vars || other; ref.color = "red"; <p style={vars} />',
+      'const vars = { "--gap": gap }; const ref = isOn && vars; ref.color = "red"; <p style={vars} />',
+      'const vars = { "--gap": gap }; let ref; ref = isOn ? (isWide ? vars : a) : b; ref.color = "red"; <p style={vars} />',
+      'const vars = { "--gap": gap }; (isOn ? vars : other).color = "red"; <p style={vars} />',
+      'const vars = { "--gap": gap }; Object.assign(isOn ? vars : other, position); <p style={vars} />',
     ],
   },
   valid: [
@@ -157,6 +166,10 @@ forms("no-inline-styles", {
     'const vars = { "--c": color }; const other = { ...vars }; other.width = 1; <i style={vars} />',
     'function Dot({ color }) { const vars = { "--c": color }; return <i style={vars} />; }',
     'const vars = { "--c": color }; <i style={isOn ? vars : undefined} />',
+    'const vars = { "--c": color }; const ref = isOn ? vars : other; <i style={vars} title={ref} />',
+    // It is only asked for, and not handed on.
+    'const vars = { "--c": color }; const ref = vars ? other : more; ref.color = "red"; <i style={vars} />',
+    'const vars = { "--c": color }; const ref = vars && other; ref.color = "red"; <i style={vars} />',
     'const vars = { "--c": color }; <i style={{ ...vars, "--gap": 1 }} />',
     'const vars = { "--c": color }; <div style={vars}><i style={vars} /></div>',
   ],

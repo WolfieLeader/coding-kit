@@ -78,6 +78,25 @@ func Resolve(ctx context.Context, ref string) (string, error) {
 	return string(out), nil
 }
 
+// ResolveIn does the same in another folder: -C is no -c.
+func ResolveIn(ctx context.Context, dir, ref string) (string, error) {
+	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", ref).Output()
+	if err != nil {
+		return "", fmt.Errorf("resolve %s in %s: %w", ref, dir, err)
+	}
+
+	return string(out), nil
+}
+
+// Apply gives a program options that run nothing, though they start or end as the ones of a shell do.
+func Apply(ctx context.Context, dir, name string) error {
+	if err := exec.CommandContext(ctx, "kubectl", "-l", name, "--exclude", dir, "-config", dir, "-f", "-").Run(); err != nil {
+		return fmt.Errorf("apply %s: %w", name, err)
+	}
+
+	return nil
+}
+
 // List hands a folder over behind "--", so that ls takes it for no option.
 func List(ctx context.Context, dir string) error {
 	if err := exec.CommandContext(ctx, "ls", "--", dir).Run(); err != nil {

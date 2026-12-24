@@ -928,7 +928,7 @@ linters:
       path: _test\.go$
     - linters:
       - gosec
-      source: \bexec\.Command(\(|Context\([^,"]+, )"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"([^"]|"([^-]|-([^ce"]|[ce][^"])))*$
+      source: \bexec\.Command(\(|Context\([^,"]+, )"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"([^"]|"([^-]|-(([ilux]|[eilux]{2,})?"|[eilux]*([^-ceilux"]|c[^"])|[eilux]+-|-([^e]|e[^v]|ev[^a]|eva[^l]))))*$
       text: ^G204
     - linters:
       - gosec
