@@ -135,9 +135,7 @@ func (b body) chosen(st *types.Struct, isRow bool) string {
 		return ok && isOfGORM(typeutil.CalleeFunc(b.Info, call))
 	})
 
-	if isMessage(st) {
-		return ""
-	}
+	inChat := isMessage(st)
 
 	for i := range st.NumFields() {
 		field, tag := st.Field(i), reflect.StructTag(st.Tag(i))
@@ -149,6 +147,10 @@ func (b body) chosen(st *types.Struct, isRow bool) string {
 			if name := b.chosen(inner, isRow); name != "" {
 				return name
 			}
+		}
+
+		if inChat && (field.Name() == "Role" || field.Name() == "Roles") {
+			continue
 		}
 
 		_, isColumn := tag.Lookup("db")

@@ -1,6 +1,10 @@
 package a
 
 import (
+	"encoding/json"
+	"errors"
+	"time"
+
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/oauth2"
 )
@@ -98,4 +102,37 @@ func fillsAnother(id string, others []any) {
 	mine := &claims{Role: id}
 	fill(others[0])
 	_ = jwt.NewWithClaims(jwt.SigningMethodHS256, mine) // want `this token has no end`
+}
+
+// A pointer to the claims is the claims.
+func byAddress(id string, at time.Time, body []byte) {
+	c := claims{Role: id}
+	_ = jwt.NewWithClaims(jwt.SigningMethodHS256, &c) // want `this token has no end`
+
+	mine := jwt.MapClaims{"sub": id}
+	_ = jwt.NewWithClaims(jwt.SigningMethodHS256, (&mine)) // want `this token has no end`
+
+	ends := claims{Role: id}
+	ends.ExpiresAt = jwt.NewNumericDate(at)
+	_ = jwt.NewWithClaims(jwt.SigningMethodHS256, &ends)
+
+	filled := claims{Role: id}
+	_ = json.Unmarshal(body, &filled)
+	_ = jwt.NewWithClaims(jwt.SigningMethodHS256, &filled)
+
+	var given claims
+	_ = jwt.NewWithClaims(jwt.SigningMethodHS256, &given)
+}
+
+func twoErrors() (error, error) { return nil, nil }
+
+// One call fills both arguments of errors.Is, and the token is checked below.
+func peek(raw string, key jwt.Keyfunc) error {
+	if errors.Is(twoErrors()) {
+		_, _, _ = jwt.NewParser().ParseUnverified(raw, jwt.MapClaims{})
+	}
+
+	_, err := jwt.Parse(raw, key)
+
+	return err
 }

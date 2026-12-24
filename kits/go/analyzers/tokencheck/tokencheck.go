@@ -20,6 +20,7 @@ package tokencheck
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"regexp"
 	"slices"
@@ -195,6 +196,10 @@ func receiver(call *ast.CallExpr) ast.Expr {
 
 // hasNoEnd reports claims that are written here, all of them, and say nothing of when the token ends.
 func hasNoEnd(s *httpreq.Scope, claims ast.Expr, seen map[ast.Expr]bool) bool {
+	if addr, ok := ast.Unparen(claims).(*ast.UnaryExpr); ok && addr.Op == token.AND {
+		claims = addr.X
+	}
+
 	held := s.Held(claims)
 	if len(held) != 1 || seen[held[0]] || setsEnd(s, claims) {
 		return false

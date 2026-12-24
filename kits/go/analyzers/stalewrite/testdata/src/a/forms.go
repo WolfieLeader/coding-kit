@@ -164,3 +164,33 @@ func total(ctx context.Context, db *sql.DB, all limits, o *order) error {
 
 	return err
 }
+
+type pages struct{}
+
+func (pages) Get(context.Context, ...any) error { return nil }
+
+// A query reads into &size, and only gets -size and !isLast.
+func nextPage(ctx context.Context, db *sql.DB, all pages, size, limit int64, isLast bool, id int64) error {
+	if err := all.Get(ctx, -size, !isLast); err != nil {
+		return err
+	}
+
+	if err := all.Get(ctx, "SELECT name FROM items LIMIT $1", -limit); err != nil {
+		return err
+	}
+
+	_, err := db.ExecContext(ctx, "UPDATE lists SET size = $1, most = $2 WHERE id = $3", size+1, limit+1, id)
+
+	return err
+}
+
+func readByGet(ctx context.Context, db *sql.DB, all pages, id int64) error {
+	var size int64
+	if err := all.Get(ctx, &size); err != nil {
+		return err
+	}
+
+	_, err := db.ExecContext(ctx, "UPDATE lists SET size = $1 WHERE id = $2", size+1, id) // want `size was read before this write`
+
+	return err
+}

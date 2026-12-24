@@ -82,7 +82,9 @@ func isInside(host string) bool {
 		return ownNames.MatchString(host)
 	}
 
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || carrierNetwork.Contains(ip.Unmap())
+	ip = ip.Unmap() // ::ffff:0.0.0.0 is 0.0.0.0
+
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || carrierNetwork.Contains(ip)
 }
 
 // start returns the text that an address surely starts with. A part that the code

@@ -245,13 +245,17 @@ func UsedIdent(fun ast.Expr) *ast.Ident {
 }
 
 // Target returns what stmt puts value in, the c of a, c := 1, value and of
-// var c = value, or nil when stmt is another node.
+// var c = value, or nil when stmt is another node or doesn't assign value.
 func Target(stmt ast.Node, value ast.Expr) ast.Expr {
 	switch stmt := stmt.(type) {
 	case *ast.AssignStmt:
-		return stmt.Lhs[slices.Index(stmt.Rhs, value)]
+		if i := slices.Index(stmt.Rhs, value); i >= 0 {
+			return stmt.Lhs[i]
+		}
 	case *ast.ValueSpec:
-		return stmt.Names[slices.Index(stmt.Values, value)]
+		if i := slices.Index(stmt.Values, value); i >= 0 {
+			return stmt.Names[i]
+		}
 	}
 
 	return nil
