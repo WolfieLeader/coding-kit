@@ -1,4 +1,6 @@
+import { once } from "node:events";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -68,6 +70,23 @@ describe("worktree local dev isolation", () => {
     expect(isOwnedProcess({ pid: 1, expectedCommandFragment: "init" }, "init")).toBe(false);
     expect(() => portsOf("/workspace/wt", 60_000)).toThrow(RangeError);
     expect(BROWSER_BLOCKED_PORTS.has(6679)).toBe(true);
+  });
+
+  it("finds a free slot with its probes, and leaves one where a server listens", async () => {
+    const lockDir = mkdtempSync(path.join(tmpdir(), "coding-kit-slots-"));
+    const server = createServer();
+    try {
+      const free = await reserveWorktreePorts("/workspace/probed", { lockDir });
+      free.release();
+      await once(server.listen(free.ports.db, "127.0.0.1"), "listening");
+
+      const next = await reserveWorktreePorts("/workspace/probed", { lockDir });
+      expect(next.ports.slot).not.toBe(free.ports.slot);
+      expect(existsSync(free.lockFile)).toBe(false);
+    } finally {
+      server.close();
+      rmSync(lockDir, { recursive: true, force: true });
+    }
   });
 
   it("reserves collision-free ports via atomic lockfiles even when two worktree paths hash to the same slot", async () => {

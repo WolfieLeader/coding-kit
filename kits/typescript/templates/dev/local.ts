@@ -85,13 +85,13 @@ async function isHostPortAvailable(port: number, host: string, ignoreUnsupported
   });
 }
 
+/** One address after the other: on Linux, a probe of `0.0.0.0` fails while the one of `127.0.0.1` listens. */
 async function isPortAvailable(port: number): Promise<boolean> {
-  const [v4Loopback, v4Wildcard, v6Loopback] = await Promise.all([
-    isHostPortAvailable(port, "127.0.0.1", false),
-    isHostPortAvailable(port, "0.0.0.0", false),
-    isHostPortAvailable(port, "::1", true),
-  ]);
-  return v4Loopback && v4Wildcard && v6Loopback;
+  return (
+    (await isHostPortAvailable(port, "127.0.0.1")) &&
+    (await isHostPortAvailable(port, "0.0.0.0")) &&
+    (await isHostPortAvailable(port, "::1", true))
+  );
 }
 
 export type ReservedWorktreePorts = {

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { errorMonitor } from "node:events";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -69,13 +70,12 @@ export class ProcessScope {
       this.#detachedChildren.add(child);
     }
 
-    const untrack = () => {
-      this.#children.delete(child);
+    const untrackDead = (): void => {
+      if (!isAlive(child, useProcessGroup)) this.#children.delete(child);
     };
-    child.once("exit", () => {
-      if (!isAlive(child, useProcessGroup)) untrack();
-    });
-    child.once("error", untrack);
+    child.once("exit", untrackDead);
+    // Only looks on: a listener for `error` would hide from you that the command can't start.
+    child.once(errorMonitor, untrackDead);
 
     return child;
   }

@@ -115,7 +115,8 @@ Copy these templates again if you use them:
 - **`ts/env.ts` keeps the value out of its errors.** A malformed URL was printed whole when startup failed, with its password.
 - **`setups/hono-service.ts` answers `/readyz` at its time limit.** A database check that ignored the abort signal held the answer forever.
 - **`ts/respond.ts` answers `undefined` with a 204.** It threw, so a handler that returned nothing answered 500 after its work was done. A status that takes no body, such as 204, threw too.
-- **`ts/subprocess.ts` stops every grandchild.** One that ignored SIGTERM, or outlived its parent, kept running. Beside `ts/lifecycle.ts`, it also ended the process before the shutdown was done.
+- **`ts/subprocess.ts` stops every grandchild.** One that ignored SIGTERM, or outlived its parent, kept running. Beside `ts/lifecycle.ts`, it also ended the process before the shutdown was done. A command that can't start is an error now, unless you listen for it: it failed without a word.
+- **`dev/local.ts` finds free ports on Linux.** `reserveWorktreePorts()` failed there each time, because its own probes of one port got in each other's way.
 - **`setups/docker-compose.dev.yml` starts.** PostgreSQL 18 and later refuse a volume at `/var/lib/postgresql/data`.
 - **`setups/valkey.ts` has a time limit.** A cache that hung held the request forever.
 - **`ts/logger.ts` never throws, and loses less.** An invalid date or a very deep value threw from the log call, an object in two fields was written once and then as `[Circular]`, and an error's `cause` was left out. It also redacts a secret in a list of pairs, such as `[...headers]`, and a key that holds `jwt`.
