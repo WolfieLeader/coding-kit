@@ -361,6 +361,79 @@ describe("end-to-end consumer monorepo proof", () => {
     expect(good.status, good.output).toBe(0);
   });
 
+  it("approves the Effect modules that the kit's own import bans send a CLI to, and no other unstable one", () => {
+    const appDir = join(root, "apps", "effect-cli");
+    mkdirSync(join(appDir, "src"), { recursive: true });
+    writeFileSync(
+      join(appDir, "tsconfig.json"),
+      JSON.stringify({
+        extends: ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/effect.json"],
+        include: ["src/**/*.ts"],
+      }),
+    );
+    writeFileSync(
+      join(appDir, "src", "cli.ts"),
+      [
+        'import { Effect, FileSystem, Path, Stdio, Terminal } from "effect";',
+        'import { CliError, Command } from "effect/cli";',
+        'import type { PlatformError } from "effect/PlatformError";',
+        'import { ChildProcess, ChildProcessSpawner } from "effect/process";',
+        "",
+        "export const failed = (cause: PlatformError) => new CliError.UserError({ cause });",
+        "",
+        'export const install = Command.make("install", {}, () =>',
+        "  Effect.gen(function* () {",
+        "    const fs = yield* FileSystem.FileSystem;",
+        "    const path = yield* Path.Path;",
+        "    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;",
+        "    yield* Stdio.Stdio;",
+        "    yield* Terminal.Terminal;",
+        '    yield* fs.makeDirectory(path.join("a", "b"));',
+        '    yield* spawner.exitCode(ChildProcess.make("ls", []));',
+        "  }),",
+        ");",
+        "",
+      ].join("\n"),
+    );
+    const cli = runBin("effect-tsgo", ["tsrs", "--noEmit", "-p", "tsconfig.json"], appDir);
+    expect(cli.status, cli.output).toBe(0);
+
+    writeFileSync(
+      join(appDir, "src", "sql.ts"),
+      'import { SqlClient } from "effect/sql";\n\nexport const client = SqlClient.SqlClient;\n',
+    );
+    const sql = runBin("effect-tsgo", ["tsrs", "--noEmit", "-p", "tsconfig.json"], appDir);
+    expect(sql.status).not.toBe(0);
+    expect(sql.output).toContain("unstableApiUsage");
+    expect(sql.output).not.toContain("cli.ts");
+  });
+
+  it("runs Knip with knipConfig() whether a project has generated files or not, and still finds an unused file", () => {
+    const appDir = join(root, "apps", "knip-app");
+    const write = (file: string, text: string): void => writeFileSync(join(appDir, "src", file), text);
+    mkdirSync(join(appDir, "src"), { recursive: true });
+    writeFileSync(join(appDir, "package.json"), JSON.stringify({ name: "knip-app", private: true, type: "module" }));
+    writeFileSync(
+      join(appDir, "knip.config.ts"),
+      'import { knipConfig } from "coding-kit";\n\nexport default knipConfig({ ignoreDependencies: ["coding-kit"] });\n',
+    );
+    write("index.ts", "console.log(1);\n");
+    const without = runBin("knip", ["--no-progress"], appDir);
+    expect(without.status, without.output).toBe(0);
+
+    write("index.ts", 'import { routes } from "./routes.gen.ts";\n\nconsole.log(routes);\n');
+    write("routes.gen.ts", "export const routes = 1;\n");
+    write("schemas.gen.ts", "export const unused = 1;\n");
+    const generated = runBin("knip", ["--no-progress"], appDir);
+    expect(generated.status, generated.output).toBe(0);
+
+    write("forgotten.ts", "export const unused = 1;\n");
+    const unused = runBin("knip", ["--no-progress"], appDir);
+    expect(unused.status).not.toBe(0);
+    expect(unused.output).toContain("src/forgotten.ts");
+    expect(unused.output).not.toContain("schemas.gen.ts");
+  });
+
   it("allows cloudflare:workers env reads in Workers tests and paths.config while flagging prod imports once", () => {
     const workerDir = join(root, "apps", "worker");
     const clean = runBin("oxlint", ["-c", "oxlint.config.ts", "src/config.ts", "test/worker.test.ts"], workerDir);

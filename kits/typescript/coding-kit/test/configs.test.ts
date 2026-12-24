@@ -1050,18 +1050,20 @@ describe("knipConfig()", () => {
     const config = knipConfig({
       entry: ["src/index.ts"],
       ignoreFiles: ["custom/generated.ts"],
+      ignoreIssues: { "**/*.gen.ts": ["exports"], "src/api.ts": ["types"] },
       rules: { duplicates: "off" },
     });
 
     expect(config.treatConfigHintsAsErrors).toBe(true);
     expect(config.treatTagHintsAsErrors).toBe(true);
     expect(config.entry).toEqual(["src/index.ts"]);
-    expect(config.ignoreFiles).toEqual([
-      "**/*.gen.ts",
-      "**/routeTree.gen.ts",
-      "worker-configuration.d.ts",
-      "custom/generated.ts",
-    ]);
+    expect(config.ignoreFiles).toEqual(["custom/generated.ts"]);
+    expect(config.ignoreIssues).toEqual({
+      "**/*.gen.ts": ["files", "exports"],
+      "**/routeTree.gen.ts": ["files"],
+      "worker-configuration.d.ts": ["files"],
+      "src/api.ts": ["types"],
+    });
     expect(config.rules?.files).toBe("error");
     expect(config.rules?.exports).toBe("error");
     expect(config.rules?.duplicates).toBe("off");
