@@ -64,6 +64,7 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
    - `make verify` — fast offline checks in parallel after warming the Go cache (`golangci-lint`, the Go analyzers, build-tagged test compilation, `go test -race`, `go mod tidy -diff`, `betterleaks`, `actionlint`, `zizmor`).
    - `make full` — everything in `verify` plus `-shuffle=on`, 1x benchmarks, integration tests, `deadcode`, `go fix -diff`, `govulncheck`, and `hadolint`.
    - `make fix` — safe mechanical fixes (`golangci-lint run --fix`, `go fix ./...`, `go mod tidy`).
+   - On your computer two targets run at a time, each on half the cores (`make full JOBS=4 GOMAXPROCS=4` picks your own). In CI they use the whole machine.
    - `make fuzz` — run each `Fuzz*` target for `FUZZ_TIME` (60s) to find new failing inputs; plain `go test` already replays the seeds and `testdata/fuzz/`.
 
 4. **Copy structural templates** where they fit:

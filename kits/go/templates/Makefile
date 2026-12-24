@@ -7,7 +7,18 @@
 #   make fuzz    — run each fuzz target for FUZZ_TIME to find new failing inputs
 #   make clean   — clear the Go test cache
 
-JOBS                ?= $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
+CPUS                := $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
+
+# A Go target takes every core it can get, so ten of them at once ask for ten times the machine.
+# On your computer two targets run at a time, each on half the cores. CI has the machine for itself.
+ifdef CI
+JOBS                ?= $(CPUS)
+else
+JOBS                ?= 2
+GOMAXPROCS          ?= $(shell [ $(CPUS) -lt 4 ] && echo 2 || expr $(CPUS) / 2)
+export GOMAXPROCS
+endif
+
 ROLE                ?= service
 INTEGRATION_TAGS    ?= integration
 TEST_TIMEOUT        ?= 2m
