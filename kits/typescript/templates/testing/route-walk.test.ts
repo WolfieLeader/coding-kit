@@ -146,6 +146,10 @@ describe("walkRoutes", () => {
         ),
     },
     {
+      name: "a PUT, which a browser sends to another site only after asking",
+      add: (app) => app.on("PUT", "/orders/:id", session, limit, ok),
+    },
+    {
       name: "a private cache",
       add: (app) =>
         app.get("/api/me", () => new Response("{}", { headers: { "cache-control": "private, max-age=60" } })),
@@ -202,6 +206,7 @@ describe("walkRoutes", () => {
         headers: {
           "access-control-allow-origin": origin,
           "access-control-allow-credentials": "true",
+          "access-control-allow-methods": "PUT, POST",
         },
       });
     };
@@ -284,6 +289,13 @@ describe("walkRoutes", () => {
         app.on("OPTIONS", "/open", others("https://attacker.example")).post("/open", csrf(), session, limit, ok),
       publicRoutes: { ...PUBLIC, "OPTIONS /open": "a browser asks with no session" },
       problem: "POST /open: answers 204 to another site (application/json)",
+    },
+    {
+      name: "CORS that lets every site send a PUT",
+      add: (app) =>
+        app.on("OPTIONS", "/open", others("https://attacker.example")).on("PUT", "/open", csrf(), session, limit, ok),
+      publicRoutes: { ...PUBLIC, "OPTIONS /open": "a browser asks with no session" },
+      problem: "PUT /open: answers 204 to another site (application/json)",
     },
     {
       name: "a write with no body limit",

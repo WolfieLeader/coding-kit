@@ -140,4 +140,13 @@ describe("logger", () => {
     own.cause = own;
     expect(logged({ err: own })).toMatchObject({ err: { message: "loop", cause: "[Circular]" } });
   });
+
+  it("writes the message when a field can't be read", () => {
+    const fields = {
+      get total(): number {
+        throw new Error("no rows");
+      },
+    };
+    expect(logged(fields)).toMatchObject({ level: "info", fields: "[Unreadable]" });
+  });
 });

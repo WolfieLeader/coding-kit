@@ -27,22 +27,20 @@ export class ProcessScope {
     this.#graceMs = Math.max(50, options.graceMs ?? 3_000);
     this.#signalsInstalled = options.installSignalHandlers ?? true;
     const handleSignal = async (signal: NodeJS.Signals): Promise<void> => {
+      // Someone else shuts the process down too, such as `lifecycle.ts`: a second signal would cut that off.
+      const isAlone = process.listenerCount(signal) === 0;
       try {
         await this.dispose();
       } finally {
-        try {
-          process.kill(process.pid, signal);
-        } catch {
-          // The process can't signal itself here, so it ends with the code that the signal stands for.
-          process.exit(signal === "SIGINT" ? 130 : 143);
-        }
+        if (isAlone) endWith(signal);
       }
     };
     this.#onSigInt = () => void handleSignal("SIGINT");
     this.#onSigTerm = () => void handleSignal("SIGTERM");
     if (this.#signalsInstalled) {
-      process.once("SIGINT", this.#onSigInt);
-      process.once("SIGTERM", this.#onSigTerm);
+      // First in the line, so that it sees the others before they take themselves off.
+      process.prependOnceListener("SIGINT", this.#onSigInt);
+      process.prependOnceListener("SIGTERM", this.#onSigTerm);
     }
   }
 
@@ -103,6 +101,15 @@ export class ProcessScope {
 
   async [Symbol.asyncDispose](): Promise<void> {
     await this.dispose();
+  }
+}
+
+function endWith(signal: NodeJS.Signals): void {
+  try {
+    process.kill(process.pid, signal);
+  } catch {
+    // The process can't signal itself here, so it ends with the code that the signal stands for.
+    process.exit(signal === "SIGINT" ? 130 : 143);
   }
 }
 

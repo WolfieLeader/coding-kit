@@ -10,12 +10,12 @@ All notable changes to `coding-kit` are documented in this file.
 - **`require-server-input-validation` reports a request body with a type and no check:** `c.req.json<Reset>()`, `const body: Reset = await c.req.json()`, and `.set(await c.req.json())`. A client can send an object where the type says text, or add `isAdmin`. Parse the body with a schema first.
 
 ### Fixed
-- **Fourteen rules make fewer false reports**, measured on [7 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md). None of them lost a right one:
+- **Fourteen rules make fewer false reports**, measured on [7 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md). None of them lost a right one there:
   - **`safe-redirect`:** follows the functions of the same file, and accepts a target after `new URL(target, SITE).origin !== SITE` sent the others away.
   - **`hono-security-and-rpc`:** accepts a body of only plain `z.string()` fields, and an `onError` that takes its status from the error. In a chain of routes it blamed one for the password of another.
   - **`no-unguarded-throwing-builtin`:** accepts text with a checked signature, `BigInt` on digits, and a private function that is only called inside a `try`.
   - **`no-json-parse-cast`:** accepts text with a checked signature, and a cast whose fields the next statement checks.
-  - **`no-shell-exec`:** accepts a script that is wholly written in the code.
+  - **`no-shell-exec`:** accepts a script that is wholly written in the code, with numbers in it.
   - **`bounded-decompress`:** accepts data that is written in the code.
   - **`no-plain-secret-compare`:** accepts a kept value that the next line replaces.
   - **`react-effect-discipline`:** accepts one late scroll that does nothing on a missing element, and a timer that another effect's cleanup stops.
@@ -26,6 +26,9 @@ All notable changes to `coding-kit` are documented in this file.
   - **`effect-error-channel`:** accepts a loop over batches, a caught value that the pipe around the generator reads, and `Promise.all` of `import()` calls.
   - **`no-real-time-wait-in-tests`:** accepts a wait for a mark on the real clock.
 - **`safe-redirect` reports a script address that has your host.** `if (url.host !== HOST) return; location.href = url.href` passed, and `javascript://your-host/%0aalert(1)` gets through that check. Compare the `origin`, or the `protocol` too.
+- **A list that the caller sends allows nothing.** `if (!fields.includes(sort)) return` counted as a check in five rules, also with `fields` from the same request.
+- **`no-raw-sql-sinks` counts only an escape written for SQL.** `escapeRegExp(name)`, `escapeHtml(name)` and `CSS.escape(name)` counted as one, and leave `'` as it is.
+- **`effect-pipe` keeps the order of the parts.** Its fix made `x + y * 2` of `pipe(x + y) * 2`.
 - **The rules that follow a value no longer hang on one file.** Comparisons of variables that depend on each other made the work multiply: one file of 1,680 lines took 50 seconds, and takes a quarter of one now.
 - **`no-append-only-writes` reads SQL with a comment that has no end once.** It took 16 times as long for a text 4 times as long.
 - **`defineCodingKitConfig()` leaves out `node_modules`.** Oxlint skips it only where a `.gitignore` does, so in a new project with none, `oxlint` read every package and didn't finish in 3 minutes.
@@ -36,10 +39,10 @@ All notable changes to `coding-kit` are documented in this file.
 - **Eight rules see a longer way to the same mistake.** The six lint rules make no new report on [7 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md):
   - **`no-sensitive-output`:** an error's text that gets a name first, an error from `.catch((e) => ...)` or `onError`, all headers through `c.req.header()` or `Object.fromEntries(req.headers)`, and the fields of `logger.child()`.
   - **`no-raw-sql-sinks`:** a query joined from a list, and quotes doubled with a `replace` that stops at the first one.
-  - **`drizzle-write-needs-where`:** a condition that is an optional parameter, or that only one branch sets.
+  - **`drizzle-write-needs-where`:** a condition that is an optional parameter, or that only one branch sets. One that every branch sets passes.
   - **`drizzle-no-outer-db-in-tx`:** the callback of a helper that opens the transaction, whatever its name.
   - **`require-secure-cookie-flags`:** a session cookie with `httpOnly: false`. Only a cookie that page scripts must read, such as a CSRF token, may have it.
-  - **`no-weak-crypto`:** one random nonce made when the module loads and used for every message.
+  - **`no-weak-crypto`:** one random nonce made or filled when the module loads and used for every message.
   - **`coding-kit.ssrf` and `coding-kit.path-traversal`:** handlers with more than one statement, a nested `data: { url }`, `node:https`, `undici`, `import { promises as fs }`, and `startsWith(ROOT)` with no separator, which also passes the folder `ROOT-private`.
 - **`websocket-server-security` knows `upgradeWebSocket` from `@hono/node-server`, `@hono/deno` and `hono/deno`.** They accept every origin too.
 - **Five rules accept the fix that they ask for:**
@@ -56,7 +59,9 @@ Copy these templates again if you use them:
 - **`ts/env.ts` keeps the value out of its errors.** A malformed URL was printed whole when startup failed, with its password.
 - **`setups/hono-service.ts` answers `/readyz` at its time limit.** A database check that ignored the abort signal held the answer forever.
 - **`ts/respond.ts` answers `undefined` with a 204.** It threw, so a handler that returned nothing answered 500 after its work was done. A status that takes no body, such as 204, threw too.
-- **`ts/subprocess.ts` stops every grandchild.** One that ignored SIGTERM, or outlived its parent, kept running.
+- **`ts/subprocess.ts` stops every grandchild.** One that ignored SIGTERM, or outlived its parent, kept running. Beside `ts/lifecycle.ts`, it also ended the process before the shutdown was done.
+- **`setups/docker-compose.dev.yml` starts.** PostgreSQL 18 and later refuse a volume at `/var/lib/postgresql/data`.
+- **`setups/valkey.ts` has a time limit.** A cache that hung held the request forever.
 - **`ts/logger.ts` never throws, and loses less.** An invalid date or a very deep value threw from the log call, an object in two fields was written once and then as `[Circular]`, and an error's `cause` was left out. It also redacts a secret in a list of pairs, such as `[...headers]`, and a key that holds `jwt`.
 - **`ts/http-client.ts` backs off whatever `Retry-After` says.** `0`, `-1` or `1.5` made it retry at once. `redactHeaders` also hides session, JWT and `x-auth` headers.
 - **`ts/lifecycle.ts` requires `onComplete`.** The time limit ended the wait and not the process, and nothing said so. End the process there.

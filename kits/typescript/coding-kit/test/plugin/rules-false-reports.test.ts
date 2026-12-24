@@ -1335,3 +1335,82 @@ tester.run("no-real-time-wait-in-tests (a mark on the real clock)", getRule("no-
     "await new Promise((resolve) => setTimeout(resolve, 5000 - (Date.now() % 1)));",
   ].map((code) => ({ code, errors: [{ messageId: "realTimeWait" }] })),
 });
+
+tester.run("drizzle-write-needs-where (a condition that every branch sets)", getRule("drizzle-write-needs-where"), {
+  valid: [
+    "if (f.id) { where = eq(users.id, f.id); } else { where = eq(users.id, me); }",
+    "if (f.id) where = eq(users.id, f.id); else return;",
+    'switch (f.by) { case "id": where = eq(users.id, f.id); break; case "me": case "self": where = eq(users.id, me); break; default: throw new Error("by"); }',
+    "where ??= eq(users.id, me);",
+    "where = eq(users.id, me); if (f.team) where = and(where, eq(users.team, f.team));",
+    "if (f.id) where = eq(users.id, f.id); assert(where);",
+    "if (f.id) where = eq(users.id, f.id); invariant(where !== undefined);",
+    "try { where = build(f); } catch { return; }",
+  ].map(
+    (code) => `async function stop(db, f) { let where: SQL | undefined; ${code} await db.delete(users).where(where); }`,
+  ),
+  invalid: [
+    "if (f.id) { where = eq(users.id, f.id); } else if (f.me) { where = eq(users.id, me); }",
+    'switch (f.by) { case "id": where = eq(users.id, f.id); break; case "me": where = eq(users.id, me); break; }',
+    'switch (f.by) { case "id": where = eq(users.id, f.id); break; default: log(f); }',
+    'switch (f.by) { case "id": where = eq(users.id, f.id); break; default: }',
+    "where = undefined;",
+    "where = eq(users.id, me); if (f.all) where = undefined;",
+    "where = f.id && eq(users.id, f.id);",
+    "try { where = build(f); } catch { log(f); }",
+    "const set = () => { where = eq(users.id, me); };",
+    "assert(f);",
+  ].map((code) => ({
+    code: `async function stop(db, f) { let where: SQL | undefined; ${code} await db.delete(users).where(where); }`,
+    errors: [{ messageId: "deleteMissingWhere" }],
+  })),
+});
+
+tester.run("effect-pipe (the fix keeps the order of the parts)", getRule("effect-pipe"), {
+  valid: [],
+  invalid: [
+    [
+      'import { pipe } from "effect"; const n = pipe(x + y) * 2;',
+      'import { pipe } from "effect"; const n = (x + y) * 2;',
+      "trivialPipe",
+    ],
+    [
+      'import { pipe } from "effect"; const n = pipe((n) => n + 1)(3);',
+      'import { pipe } from "effect"; const n = ((n) => n + 1)(3);',
+      "trivialPipe",
+    ],
+    ["const n = (a ?? b).pipe();", "const n = (a ?? b);", "trivialMethodPipe"],
+  ].map(([code = "", output = "", messageId = ""]) => ({ code, output, errors: [{ messageId }] })),
+});
+
+// What a lookup finds is ours, also when the request says what to look for.
+tester.run("safe-redirect (an address that is registered for the client)", getRule("safe-redirect"), {
+  valid: [
+    "app.get('/', async (req, res) => { const { redirect_uri, client_id } = req.query; const client = await Client.find({ id: client_id }); if (!client.redirectUris.includes(redirect_uri)) return res.status(400).end(); res.redirect(redirect_uri); });",
+    "app.get('/', async (c) => { const next = c.req.query('next'); const client = await clients.find(c.req.query('client_id')); if (!client.redirectUris.includes(next)) return c.text('bad', 400); return c.redirect(next); });",
+  ],
+  invalid: [
+    {
+      code: "app.get('/', async (c) => { const next = c.req.query('next'); const all = c.req.query('all').split(','); if (!all.includes(next)) return c.text('bad', 400); return c.redirect(next); });",
+      errors: 1,
+    },
+  ],
+});
+
+const SORTED = "if (!columns.includes(sort)) return; db.execute(sql.raw(`SELECT id FROM a ORDER BY ${sort}`)); });";
+tester.run("no-raw-sql-sinks (a list that a lookup or a check of ours gives)", getRule("no-raw-sql-sinks"), {
+  valid: [
+    "const report = await reports.find({ where: { id: c.req.param('id') } }); const { columns } = report;",
+    "const columns = catalog.entries(c.req.param('schema'));",
+    "const columns = c.req.query('f').split(',').filter((f) => COLUMNS.has(f));",
+  ].map((code) => `app.get('/', async (c) => { const sort = c.req.query('sort'); ${code} ${SORTED}`),
+  invalid: [
+    "const columns = c.req.query('f').split(',').filter((f) => f.length > 0);",
+    "const columns = c.req.query('f').split(',').filter((f) => !COLUMNS.has(f));",
+    "const columns = c.req.query('f').split(',').toSorted();",
+    "const columns = Object.keys(await c.req.json());",
+  ].map((code) => ({
+    code: `app.get('/', async (c) => { const sort = c.req.query('sort'); ${code} ${SORTED}`,
+    errors: 1,
+  })),
+});

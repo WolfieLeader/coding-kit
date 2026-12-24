@@ -101,6 +101,48 @@ pub fn sorted(order: str) -> sql.Query {
 }
 ```
 
+## Bad: the caller sends the list that the column is checked against
+
+```ts
+import type { Context } from "hono";
+import type { Client } from "pg";
+
+export async function sorted(c: Context, db: Client) {
+  const order = c.req.query("order") ?? "id";
+  const fields = (c.req.query("fields") ?? "").split(",");
+  if (!fields.includes(order)) return c.body(null, 400);
+  return c.json(await db.query(`SELECT id FROM users ORDER BY ${order}`)); // bad
+}
+```
+
+```go
+package store
+
+import (
+	"database/sql"
+	"net/http"
+	"slices"
+	"strings"
+)
+
+func sorted(db *sql.DB, r *http.Request) (*sql.Rows, error) {
+	order := r.FormValue("order")
+	if !slices.Contains(strings.Split(r.FormValue("fields"), ","), order) {
+		return nil, http.ErrNotSupported
+	}
+	return db.QueryContext(r.Context(), "SELECT id FROM users ORDER BY "+order) // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn sorted(order: str, fields: Set<str>) -> sql.Query {
+    if !fields.contains(order) { return sql"SELECT id FROM users" }
+    sql"SELECT id FROM users ORDER BY ${sql.unsafe_raw(order)}" // bad
+}
+```
+
 ## Bad: the text goes through our own function
 
 ```ts

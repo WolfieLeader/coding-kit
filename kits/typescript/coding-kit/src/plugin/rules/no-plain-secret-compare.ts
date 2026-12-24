@@ -9,6 +9,7 @@ import {
   getStringValue,
   isAstNode,
   isNullishOrEmpty,
+  isTestFile,
   resolveConstExpr,
   splitWords,
   unwrapExpression,
@@ -218,8 +219,6 @@ const NON_SECRET_STATUS_LITERALS = new Set([
   "unauthorized",
   "forbidden",
 ]);
-
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
 /** Words that make a literal a credential. A token or signature equal to a literal is often a lexer's, or a file's magic bytes. */
 const CREDENTIAL_WORDS = new Set(["password", "passwd", "secret", "key", "authorization", "header", "bearer"]);
@@ -497,7 +496,7 @@ export const noPlainSecretCompare: RuleModule = {
   },
   create(context) {
     // A tla-ts model's tokens are counters, and no program runs it. A test compares what it made itself.
-    if (context.filename?.endsWith(".tla.ts") === true || TEST_FILE.test(context.filename ?? "")) return {};
+    if (context.filename?.endsWith(".tla.ts") === true || isTestFile(context)) return {};
     const options = (context.options?.[0] ?? {}) as NoPlainSecretCompareOptions;
     const allowLiterals = new Set<string>(options.allowLiterals ?? []);
 

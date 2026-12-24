@@ -145,6 +145,11 @@ export async function walkRoutes(
       preflight.headers.get("access-control-allow-origin") === OTHER_SITE &&
       preflight.headers.get("access-control-allow-credentials") === "true";
 
+    // A form can only GET and POST. Any other method needs the preflight to name it.
+    const allowed = preflight.headers.get("access-control-allow-methods") ?? "";
+    const isReachable = method === "POST" || (letsJsonIn && allowed.toUpperCase().includes(method));
+    if (!isReachable) return;
+
     for (const type of letsJsonIn ? [...FORM_TYPES, "application/json"] : FORM_TYPES) {
       const { status } = await sendSignedIn(method, path, {
         ...foreign,

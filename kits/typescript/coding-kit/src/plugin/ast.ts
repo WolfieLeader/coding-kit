@@ -603,6 +603,10 @@ export function getMemberPropertyName(node: AstNode | null | undefined): string 
   return getPropertyName(node.property, Boolean(node.computed));
 }
 
+export function isTestFile(context: RuleContext): boolean {
+  return /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(context.filename ?? "");
+}
+
 /** `parse` in `Query.parse`, and `parse` itself: the last name of an expression. */
 export function nameOf(node: AstNode | null | undefined): string | undefined {
   const target = unwrapExpression(node);
@@ -1330,6 +1334,13 @@ export function hasUseServerDirective(statements: readonly AstNode[]): boolean {
     if (expression.value === "use server") return true;
   }
   return false;
+}
+
+/** The nearest node around this one, itself included, that `matches`. */
+export function closest(node: AstNode | null | undefined, matches: (node: AstNode) => boolean): AstNode | undefined {
+  let current = node;
+  while (current !== null && current !== undefined && !matches(current)) current = current.parent;
+  return current ?? undefined;
 }
 
 /** The function around a node, or undefined at module scope. */

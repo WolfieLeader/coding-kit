@@ -4,6 +4,7 @@ import {
   createModuleImportTracker,
   getObjectProperty,
   isAstNode,
+  isTestFile,
   isUndefinedNode,
   resolveBunApi,
   resolveConstExpr,
@@ -78,17 +79,13 @@ function isDynamicShellInvocation(args: readonly AstNode[], context: RuleContext
   return isDynamicShellCommand(args[0], argvNode.elements ?? [], context);
 }
 
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
-
 /**
  * Whether a shell can run something that the code didn't write. `git rev-parse HEAD`, a text picked from two and a
  * number can't carry a command. A test makes up its own script, so there only a value that any caller sets counts.
  */
 function isOpenScript(script: AstNode | null | undefined, context: RuleContext): boolean {
   if (script === null || script === undefined || resolveStaticString(script, context) !== undefined) return false;
-  return TEST_FILE.test(context.filename ?? "")
-    ? letsAnyTextIn(script, context)
-    : originOf(script, context) !== "fixed";
+  return isTestFile(context) ? letsAnyTextIn(script, context) : originOf(script, context, "written") !== "fixed";
 }
 
 /** True when `program` is a shell (directly or through `env`) and the script after its `-c` flag is not static. */

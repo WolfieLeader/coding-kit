@@ -32,7 +32,7 @@ export type Origin = "fixed" | "unknown" | "text" | "request";
 
 const RANK: Readonly<Record<Origin, number>> = { fixed: 0, unknown: 1, text: 2, request: 3 };
 
-const REQUEST_NAMES = new Set(["req", "request"]);
+export const REQUEST_NAMES = new Set(["req", "request"]);
 const REQUEST_PARTS = new Set([
   "body",
   "cookies",
@@ -107,7 +107,6 @@ const PLAIN_METHODS = new Set([
   "toExponential",
   "toFixed",
   "toISOString",
-  "valueOf",
 ]);
 /** Text or a list that is made of what goes in. */
 const PASSING_METHODS = new Set([
@@ -139,6 +138,7 @@ const PASSING_METHODS = new Set([
   "trim",
   "trimEnd",
   "trimStart",
+  "valueOf",
   "values",
 ]);
 const MAPS = new Set(["flatMap", "map"]);
@@ -148,6 +148,9 @@ const PASSING_OBJECTS = new Set(["JSON", "Promise"]);
 /** They return the list, or a part of it. */
 const LIST_METHODS = new Set(["concat", "filter", "reverse", "slice", "sort", "toReversed", "toSorted"]);
 const ITEM_METHODS = new Set(["at", "find", "findLast"]);
+const PICKING_METHODS = new Set(["filter", "find", "findLast"]);
+/** On a list or a map they get a callback, or nothing. */
+const OWN_METHODS = new Set([...PICKING_METHODS, "entries", "keys", "values"]);
 /** They move the items of a list, in the list itself. */
 const MOVING_METHODS = new Set(["reverse", "shift", "sort", "splice", "unshift"]);
 /** Their callback gets an item first, and its index second. */
@@ -156,6 +159,20 @@ const OBJECT_LISTS = new Set(["entries", "fromEntries", "keys", "values"]);
 const OBJECT_COPIES = new Set(["assign", "freeze"]);
 /** Not `escapeHtml` or `sanitizeInput`: what one syntax calls safe, another still reads. */
 const ESCAPES = /(?:escape|quote)(?!_?(?:html|url))/i;
+/** `escapeId`, `quote_literal` and `mysql_real_escape_string`: every word of the name is about SQL. */
+const SQL_ESCAPE_WORDS = new Set(
+  [
+    ["escape", "escaped", "quote", "quoted", "quotes", "apostrophe", "single", "double", "real", "as", "for"],
+    ["db", "sql", "my", "mysql", "pg", "postgre", "postgres", "postgresql", "sqlite"],
+    ["column", "field", "key", "schema", "string", "table", "value"],
+    ["id", "ident", "identifier", "literal", "name"],
+  ].flatMap((words) => words.flatMap((word) => [word, `${word}s`])),
+);
+/** Not `escapeLike`, `shellQuote` or `unescape`, which leave the quotes of SQL. */
+function escapesSql(name: string): boolean {
+  return ESCAPES.test(name) && splitWords(name).every((word) => SQL_ESCAPE_WORDS.has(word));
+}
+const NO_SQL_PACKAGE = /html|markdown|reg_?exp?|shell|(?<![a-z])(?:css|glob|url)(?![a-z])/i;
 /** `COLUMNS.includes(sort)` and `ALLOWED.has(next)`, or a function that says so by its name: `isSafePath(next)`. */
 const ALLOWING_METHODS = new Set(["has", "includes"]);
 const ALLOWS = /^(?:is|assert|ensure)_?(?:allowed|known|local|relative|safe|same_?(?:origin|site)|trusted)/i;
@@ -303,19 +320,34 @@ function pathInPattern(name: AstNode, whole: AstNode | null | undefined): Path {
   return path;
 }
 
+const PATTERN_PARTS = new Set(["ArrayPattern", "ObjectPattern", "Property", "RestElement"]);
+
+/** `{ ref }` in `({ ref } = input)`, or the name itself when it stands in no pattern. */
+function wholePattern(name: AstNode): AstNode {
+  let whole = name;
+  for (let { parent } = name; parent != null; { parent } = parent) {
+    const isDefault = parent.type === "AssignmentPattern" && parent.left === whole;
+    if (!isDefault && !PATTERN_PARTS.has(parent.type)) break;
+    whole = parent;
+  }
+  return whole;
+}
+
 /** `[^\w-]`, which leaves no quote and no space. */
 const KEEPS_WORDS = /^\[\^-?(?:(?:\\[dw]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)+-?)?\]\+?$/;
 
-/** `.replace(/[^\w]/g, "")`, `.replace(/[.*+?^${}()|[\]\\]/g, …)` and `.replaceAll("'", "''")`. */
-function isEscapingReplace(call: AstNode): boolean {
+/** `.replace(/[^\w]/g, "")`, `.replaceAll("'", "''")` and, but not for SQL, `.replace(/[.*+?^${}()|[\]\\]/g, …)`. */
+function isEscapingReplace(call: AstNode, trust: Trust): boolean {
   const [pattern, replacement] = (call.arguments ?? []).map((argument) => unwrapExpression(argument)?.value);
-  const isQuoteDoubled = replacement === "''" || replacement === '""';
+  const quote = replacement === "''" || replacement === '""' ? replacement.charAt(0) : undefined;
   // `.replace("'", "''")` stops at the first quote.
-  if (isQuoteDoubled && getMemberPropertyName(unwrapExpression(call.callee)) === "replaceAll") return true;
+  if (quote !== undefined && pattern === quote)
+    return getMemberPropertyName(unwrapExpression(call.callee)) === "replaceAll";
   if (!(pattern instanceof RegExp) || !pattern.global) return false;
-  if (isQuoteDoubled) return true;
   const { source } = pattern;
-  return replacement === "" ? KEEPS_WORDS.test(source) : /^\(?\[(?!\^)[^(]*\(/.test(source) && /\]\)?$/.test(source);
+  if (quote !== undefined) return source.includes(quote);
+  if (replacement === "") return KEEPS_WORDS.test(source);
+  return trust === "any" && /^\(?\[(?!\^)[^(]*\(/.test(source) && /\]\)?$/.test(source);
 }
 
 /** Comparisons whose other side is being read: in `if (a !== b) return`, each of the two asks about the other. */
@@ -325,26 +357,30 @@ const ownSides = new WeakMap<AstNode, boolean>();
 /** Sides that were not our own while another comparison was still being read, which can change its answer. */
 const unsureSides = new Set<AstNode>();
 
+/** Whether `side`, which `check` holds a value against, is our own, so not `isSent`. */
+function isOwn(side: AstNode, check: AstNode, isSent: () => boolean): boolean {
+  const known = ownSides.get(side);
+  if (known !== undefined || unsureSides.has(side)) return known ?? false;
+  comparing.add(check);
+  const isOurs = !isSent();
+  comparing.delete(check);
+  if (isOurs || comparing.size === 0) ownSides.set(side, isOurs);
+  else unsureSides.add(side);
+  if (comparing.size === 0) unsureSides.clear();
+  return isOurs;
+}
+
 /** `url.origin === SITE`, where the other side is no text that anyone can send. */
 function isEqualToOwn(comparison: AstNode, text: string, context: RuleContext): boolean {
   const { left, right } = comparison;
   if (left == null || right == null || comparing.has(comparison)) return false;
   const [leftText, rightText] = [left, right].map((side) => context.sourceCode.getText(side));
   const other = leftText === text ? right : rightText === text ? left : undefined;
-  if (other === undefined || unsureSides.has(other)) return false;
-  const known = ownSides.get(other);
-  if (known !== undefined) return known;
-  comparing.add(comparison);
-  const isOwn = !letsAnyTextIn(other, context);
-  comparing.delete(comparison);
-  if (isOwn || comparing.size === 0) ownSides.set(other, isOwn);
-  else unsureSides.add(other);
-  if (comparing.size === 0) unsureSides.clear();
-  return isOwn;
+  return other !== undefined && isOwn(other, comparison, () => letsAnyTextIn(other, context));
 }
 
 /** Whether `test` being true, or with `negated` being false, means that one of its parts `holds`. */
-function implies(
+export function implies(
   test: AstNode | null | undefined,
   holds: (part: AstNode, negated: boolean) => boolean,
   negated = false,
@@ -372,13 +408,20 @@ function allows(test: AstNode | null | undefined, text: string, context: RuleCon
       if (node.type !== "CallExpression" || negated) return false;
       const callee = unwrapExpression(node.callee);
       const method = getMemberPropertyName(callee);
-      const says =
-        (method !== undefined && ALLOWING_METHODS.has(method)) ||
-        ALLOWS.test(method ?? getIdentifierName(callee) ?? "");
-      return says && (node.arguments ?? []).some((argument) => context.sourceCode.getText(argument) === text);
+      if (!(node.arguments ?? []).some((argument) => context.sourceCode.getText(argument) === text)) return false;
+      const list = method !== undefined && ALLOWING_METHODS.has(method) ? callee?.object : undefined;
+      if (list == null) return ALLOWS.test(method ?? getIdentifierName(callee) ?? "");
+      // A list that the caller sends allows what the caller likes.
+      return !comparing.has(node) && isOwn(list, node, () => originOf(list, context) === "request");
     },
     isNegated,
   );
+}
+
+/** `(field) => COLUMNS.has(field)`, or for `at` a field of the item: `(row) => COLUMNS.has(row.name)`. */
+function allowsItem(fn: AstNode, at: Path, context: RuleContext): boolean {
+  const name = getIdentifierName(fn.params?.[0]);
+  return name !== undefined && allows(onlyReturnedValue(fn), [name, ...at].join("."), context);
 }
 
 /** The function that a declaration names: `function run() {}`, `const run = () => {}`. */
@@ -579,8 +622,15 @@ interface Frame {
   readonly open: Set<ScopeVariable>;
 }
 
+/**
+ * What makes a value `fixed` besides being written in the code: an escape for `any` syntax, or one that holds for `sql`,
+ * and a check by its name. With `written`, only a number does.
+ */
+type Trust = "any" | "sql" | "written";
+
 /** Says where a value comes from. A value made of several parts is as bad as its worst one. */
-export function originOf(node: AstNode | null | undefined, context: RuleContext): Origin {
+export function originOf(node: AstNode | null | undefined, context: RuleContext, trust: Trust = "any"): Origin {
+  const isWritten = trust === "written";
   let frame: Frame = { known: new Map(), open: new Set() };
   /** The functions that were read, each with the paths of its result. */
   const entered = new Map<AstNode, Set<string>>();
@@ -589,6 +639,8 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
   const renamed = new Set<ScopeVariable>();
   /** Functions that parse, and are being read. */
   const asked = new Set<AstNode>();
+
+  const isEscape = (name: string) => !isWritten && (trust === "sql" ? escapesSql(name) : ESCAPES.test(name));
 
   const within = (next: Frame, read: () => Origin): Origin => {
     const before = frame;
@@ -677,8 +729,10 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
     if (named === undefined || fn === undefined) return "unknown";
     if (FUNCTION_TYPES.has(fn.type) && fn === named) return ofReturns(fn, path);
     const name = getIdentifierName(fn) ?? "";
-    if (PLAIN_FUNCTIONS.has(name) || ESCAPES.test(name)) return "fixed";
     const { node: defined, name: definedAs } = findVariable(fn, context)?.defs?.[0] ?? {};
+    const source = defined?.parent?.type === "ImportDeclaration" ? getStringValue(defined.parent.source) : undefined;
+    const isForSql = trust !== "sql" || !NO_SQL_PACKAGE.test(source ?? "");
+    if (PLAIN_FUNCTIONS.has(name) || (isEscape(name) && isForSql)) return "fixed";
     const isNamed = definedAs !== undefined && definedAs === defined?.id;
     const body = FUNCTION_TYPES.has(fn.type) ? fn : isNamed ? functionIn(defined) : undefined;
     if (body === undefined) return "unknown";
@@ -772,7 +826,14 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
     // `data.page = 1` says nothing about `data.sort`.
     if (way.some((name, index) => name !== "" && (path[index] ?? "") !== "" && name !== path[index])) return "fixed";
     const rest = path.slice(way.length);
-    if (parent?.type === "AssignmentExpression" && parent.left === whole) return of(parent.right, rest);
+    // `({ ref } = input)`, `[ref] = parts` and `for (ref of parts)`.
+    const target = wholePattern(whole);
+    const into = [...pathInPattern(whole, target), ...rest];
+    if (target.parent?.left === target) {
+      if (target.parent.type === "AssignmentExpression") return of(target.parent.right, into);
+      if (target.parent.type === "ForOfStatement") return of(target.parent.right, ["", ...into]);
+      if (target.parent.type === "ForInStatement") return of(target.parent.right);
+    }
     // `Object.assign(options, input)`.
     if (parts[0] === whole && nameOf(parent?.callee) === "assign") return ofEach(parts.slice(1), rest);
     if (ADDING_METHODS.has(method ?? "")) return method === "set" ? ofEntry(parts, rest) : ofEach(parts, rest.slice(1));
@@ -798,8 +859,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
         return origin !== "fixed";
       },
       allowsListed(fn, at) {
-        const name = getIdentifierName(fn.params?.[0]);
-        return name !== undefined && allows(onlyReturnedValue(fn), [name, ...at].join("."), context);
+        return !isWritten && allowsItem(fn, at, context);
       },
     });
   const ofSent = (schemas: readonly (AstNode | undefined)[], path: Path): Origin =>
@@ -932,10 +992,17 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
     if (MAPS.has(method)) {
       return getIdentifierName(first) === "String" ? of(callee.object, path) : ofResult(first, path.slice(1));
     }
-    if (REPLACES.has(method)) return isEscapingReplace(call) ? "fixed" : worst([of(callee.object), of(second)]);
+    if (REPLACES.has(method)) {
+      return !isWritten && isEscapingReplace(call, trust) ? "fixed" : worst([of(callee.object), of(second)]);
+    }
+    // `fields.filter((field) => COLUMNS.has(field))`.
+    if (!isWritten && PICKING_METHODS.has(method) && first !== undefined && allowsItem(first, [], context))
+      return "fixed";
     const inValue = method === "get" ? ["", "1", ...path] : ITEM_METHODS.has(method) ? ["", ...path] : [];
     const at = LIST_METHODS.has(method) ? [...withoutPositions(path.slice(0, 1)), ...path.slice(1)] : inValue;
-    return worst([of(callee.object, at), PASSING_METHODS.has(method) ? ofEach(parts) : "unknown"]);
+    // What `clients.find({ id })` finds is not what it got.
+    const isLookup = !PASSING_METHODS.has(method) || (OWN_METHODS.has(method) && parts.length > 0);
+    return worst([of(callee.object, at), isLookup ? "unknown" : ofEach(parts)]);
   };
 
   /** `JSON.parse(text)`, `Object.values(row)`, `Query.parse(input)`, and every other method. */
@@ -947,7 +1014,8 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
     const owner = getIdentifierName(object) ?? "";
     if (method === "valid") return ofSent([validatorSchema(call)], path);
     if (owner === "HttpServerRequest" && method.startsWith("schema")) return ofSent([first], path);
-    if (PLAIN_METHODS.has(method) || PLAIN_OBJECTS.has(owner) || ESCAPES.test(method)) return "fixed";
+    if (PLAIN_METHODS.has(method) || PLAIN_OBJECTS.has(owner)) return "fixed";
+    if (isEscape(method) && !(trust === "sql" && owner === "CSS")) return "fixed";
     if (owner === "Object" && OBJECT_LISTS.has(method)) return ofEach(valuesIn(call));
     if (PASSING_OBJECTS.has(owner) || (owner === "Object" && OBJECT_COPIES.has(method))) {
       return ofEach(valuesIn(call), path);
@@ -991,9 +1059,11 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
 
   const ofIdentifier = (target: AstNode, path: Path): Origin => {
     const name = getIdentifierName(target) ?? "";
-    if (name === "undefined" || isChecked(target, context) || isChecked(target, context, path)) return "fixed";
+    if (name === "undefined") return "fixed";
+    if (!isWritten && (isChecked(target, context) || isChecked(target, context, path))) return "fixed";
     const variable = findVariable(target, context);
-    const isConstant = CONSTANT.test(name);
+    // `const DIR = process.env.DIR` shows that nobody wrote it down.
+    const isConstant = CONSTANT.test(name) && !(isWritten && variable?.defs?.[0]?.node?.type === "VariableDeclarator");
     // Nothing in the file declares it. That's `process`, or a snippet whose name nothing narrows.
     if (variable === undefined) return isConstant ? "fixed" : name in globalThis ? "unknown" : "text";
     const isParameter = FUNCTION_TYPES.has(variable.defs?.[0]?.node?.type ?? "");
@@ -1036,7 +1106,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
   };
 
   const ofMember = (target: AstNode, path: Path): Origin => {
-    if (isChecked(target, context)) return "fixed";
+    if (!isWritten && isChecked(target, context)) return "fixed";
     const name = getMemberPropertyName(target) ?? "";
     // The `size` of a set, and not the one in `?size=20`.
     const isCount = name === "size" && resolveConstExpr(target.object, context)?.type === "NewExpression";
