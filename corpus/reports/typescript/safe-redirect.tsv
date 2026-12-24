@@ -1,5 +1,4 @@
 false	anomalyco/nightmail/api/src/auth/account-login.ts:649:25	the target was checked just above
-false	anomalyco/opencode/packages/desktop/scripts/web-serve.ts:108:61	local development server
 false	anomalyco/opencode/services/update/src/index.ts:189:67	the release job wrote this address in the database
 real	documenso/documenso/apps/remix/app/components/general/direct-template/direct-template-page.tsx:121:32	copied from API v1 documents, which store any string, script URLs included
 real	documenso/documenso/apps/remix/app/components/general/document-signing/document-signing-page-view-v1.tsx:129:30	API v1 stores any text here, so a script URL can reach the browser

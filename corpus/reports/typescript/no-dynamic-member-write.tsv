@@ -1,10 +1,5 @@
 false	anomalyco/opencode/packages/desktop/apps/web/boot.js:471:3	the page's own settings by their own names
 false	anomalyco/opencode/packages/desktop/apps/web/boot.js:475:3	the page's own settings by their own names
-false	anomalyco/opencode/packages/desktop/perf/launch-spans.ts:127:22	a speed test groups its own spans
-false	anomalyco/opencode/packages/desktop/perf/launch-spans.ts:129:9	a speed test groups its own spans
-false	anomalyco/opencode/packages/desktop/perf/launch-spans.ts:135:7	a speed test groups its own spans
-false	anomalyco/opencode/packages/desktop/perf/mock-server.ts:309:3	a stand-in server for a speed test
-false	anomalyco/opencode/packages/desktop/perf/mock-server.ts:444:9	a mock server for speed tests on this machine only
 dropped	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:941:7	currency is any text the API accepts, used as a plain object key. Another file decides the key, so the rule can't tell it from a safe one
 dropped	midday-ai/midday/packages/import/src/csv-mapping-prompt.ts:62:9	key is a column name from the user's file; __proto__ would be dropped. Another file decides the key, so the rule can't tell it from a safe one
 real	midday-ai/midday/packages/workbench/src/api/router.ts:79:13	the key comes from the request's tags, so __proto__ is lost

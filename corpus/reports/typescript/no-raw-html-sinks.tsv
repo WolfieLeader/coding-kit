@@ -1,4 +1,3 @@
-false	anomalyco/nightmail/app/src/components/EmailFrame.tsx:143:3	the frame is sandboxed without scripts, which is how mail should be shown
 false	anomalyco/nightmail/app/src/features/campaigns/block-content.ts:141:3	template element runs nothing, and only known node types are copied out
 false	anomalyco/nightmail/app/src/features/campaigns/presence-overlay.tsx:116:50	the name is escaped; everything else is constants and numbers
 false	anomalyco/nightmail/app/src/features/campaigns/presence-overlay.tsx:172:36	the name is escaped; everything else is constants and numbers

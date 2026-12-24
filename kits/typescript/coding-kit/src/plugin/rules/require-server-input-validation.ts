@@ -59,20 +59,27 @@ function awaited(call: AstNode): AstNode {
   return value;
 }
 
+const READERS = new Set(["Date", "JSON"]);
+
 /** Whether a schema gets the value: `zReset.parse(body)`, `Schema.decodeUnknownSync(Reset)(body)`. */
 function isParsed(value: AstNode): boolean {
   const call = value.parent;
   if (call?.type !== "CallExpression") return false;
   const callee = unwrapExpression(call.callee);
-  return PARSES.test(nameOf(callee?.type === "CallExpression" ? callee.callee : callee) ?? "");
+  const parser = callee?.type === "CallExpression" ? unwrapExpression(callee.callee) : callee;
+  // `JSON.parse(raw)` and `decode(token)` read the text, and check nothing in it.
+  const isReader =
+    parser?.type === "Identifier" || READERS.has(getIdentifierName(unwrapExpression(parser?.object)) ?? "");
+  return PARSES.test(nameOf(parser) ?? "") && !isReader;
 }
 
-/** Whether the code uses the value only to give it to a schema. */
+/** Whether the code uses the value, or the parameter, only to give it to a schema. */
 function isOnlyParsed(value: AstNode, context: RuleContext): boolean {
   if (isParsed(value)) return true;
   const { parent } = value;
-  const variable = parent?.type === "VariableDeclarator" && parent.id != null && findVariable(parent.id, context);
-  if (!variable) return false;
+  const name = parent?.type === "VariableDeclarator" ? parent.id : value.type === "Identifier" ? value : undefined;
+  const variable = name == null ? undefined : findVariable(name, context);
+  if (variable === undefined) return false;
   const uses = variable.references.filter(({ init }) => init !== true);
   return uses.length > 0 && uses.every(({ identifier }) => isParsed(identifier));
 }
@@ -246,7 +253,7 @@ export const requireServerInputValidation: RuleModule = {
       checked.add(target);
       for (const param of target.params ?? []) {
         const type = getParamType(param);
-        if (type !== undefined && !isUntrustedType(type)) {
+        if (type !== undefined && !isUntrustedType(type) && !isOnlyParsed(param, context)) {
           context.report({ node: param, messageId: "typedInput" });
         }
       }

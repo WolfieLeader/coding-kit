@@ -17,6 +17,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 import { namesSecret } from "../sensitive-names.ts";
+import { isOlderThan } from "../versions.ts";
 
 const LEGACY_HONO_ADAPTERS: Readonly<Record<string, string>> = {
   "hono/cloudflare-pages": "@hono/cloudflare-workers",
@@ -123,7 +124,8 @@ function answersEveryErrorItself(handler: AstNode, context: RuleContext): boolea
   // With no `c`, only a handler that makes a Response is Hono's: `stream.onError((err) => report(err))` is not.
   if (params.length < 2) return /\bnew Response\(|\bResponse\.json\(/.test(text);
   return ![handler.body, ...returnedValues(handler)].some((value) => {
-    const answer = isAstNode(value) ? unwrapExpression(value) : undefined;
+    // `const answer = toResponse(err, c); answer.headers.set(…); return answer;`
+    const answer = isAstNode(value) ? resolveConstExpr(value, context) : undefined;
     const args = answer?.type === "CallExpression" ? (answer.arguments ?? []).map((arg) => getIdentifierName(arg)) : [];
     return params.every((param) => param !== undefined && args.includes(param));
   });
@@ -209,7 +211,7 @@ export const honoSecurityAndRpc: RuleModule = {
           }
         }
         const replacement = LEGACY_HONO_ADAPTERS[src];
-        if (replacement !== undefined) {
+        if (replacement !== undefined && !isOlderThan(context.filename, "hono", [5, 0])) {
           context.report({
             node: node.source ?? node,
             messageId: "legacyAdapterImport",

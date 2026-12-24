@@ -29,4 +29,4 @@ function Icon() {
 
 ## Details
 
-Refuse a fixed `id` that the page is sure to hold twice: on an SVG `clipPath`, `mask` or gradient, which every copy of an icon repeats, and on an element made in `.map()`; use React `useId()`.
+Refuse a fixed `id` that the page is sure to hold twice: on an SVG `clipPath`, `mask` or gradient in an icon, a logo, a badge, a spinner or an avatar (by the name of the file or the component), which every copy repeats, and on an element made in `.map()`; use React `useId()`.

@@ -6,7 +6,6 @@ real	anomalyco/browse/test/net-quiet.test.ts:91:12	copies the NET_QUIET_TYPES li
 real	anomalyco/opencode/packages/ai/test/exports.test.ts:343:12	repeats the API name literal from anthropic-messages.ts
 -	anomalyco/opencode/packages/ai/test/exports.test.ts:57:12
 -	anomalyco/opencode/packages/ai/test/provider/mistral-chat.test.ts:27:12
--	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/compat.test.ts:1776:10
 -	anomalyco/opencode/packages/core/test/effect/layer-node/layer-node-types.test.ts:263:1
 -	anomalyco/opencode/packages/core/test/plugin/provider-lmstudio.test.ts:29:12
 -	anomalyco/opencode/packages/core/test/plugin/provider-ollama.test.ts:82:18

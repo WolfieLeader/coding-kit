@@ -1,12 +1,10 @@
-design-system-footguns	3 in 4 are right. On a phone, a centered card 100vh tall sits low and scrolls for nothing. The false ones show inside a frame, or hold more than a screen.
 effect-error-channel	It finds errors that disappear, such as a `tryPromise` with no `catch`, whose users read only "An unknown error occurred". The false ones drop a failure on purpose while cleaning up, or give it a message a few lines below.
-env-only-in-config	A convention: one module reads the environment. 3 in 4 reports are right, in repositories that never adopted it.
+env-only-in-config	A convention: one module reads the environment. 4 in 5 reports are right, in repositories that never adopted it.
 jsonv2omitempty	4 in 5 are right. The others are structs that are only read, never written as JSON, and another package can decide that.
 no-json-parse-cast	It guards data from outside. The false ones read what the program itself wrote, or are checked field by field where they are used.
 no-junk-drawer-folders	8 in 10 are right. One app keeps 37 files on billing, teams and signing in a single `lib/utils/`, where nobody looks for them. The false ones hold one subject, which the folder above names.
 no-pending-disabled	9 in 10 are right. It is noisy only because it finds so many.
 no-plain-secret-compare	Both real ones let an attacker guess a secret by timing. The false ones compare the caller's own two values, a value that is no secret, or a test server's key.
-no-real-time-wait-in-tests	3 in 5 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock.
-no-unguarded-throwing-builtin	It finds input that crashes a request. The false ones read what the program itself wrote, or a header that its own host set.
-require-catch-binding	3 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule.
-require-fetch-deadline	Half can hang for good. The others load the page's own files, or make no request at all.
+no-real-time-wait-in-tests	2 in 3 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock.
+require-catch-binding	4 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule.
+require-fetch-deadline	3 in 5 can hang for good. The others load the page's own files, or make no request at all.

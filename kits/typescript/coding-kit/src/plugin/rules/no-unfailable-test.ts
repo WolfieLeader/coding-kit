@@ -1,5 +1,6 @@
 import {
   FUNCTION_TYPES,
+  enclosingFunction,
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
@@ -94,6 +95,13 @@ function getTestCallback(node: AstNode): AstNode | undefined {
   return undefined;
 }
 
+/**
+ * `accepts an empty patch`: the claim is that nothing throws, and a throw fails the test. `only accepts numbers` and
+ * `does not accept an expired token` claim that something does.
+ */
+const CLAIMS_NO_THROW =
+  /(?<!\b(?:longer|never|not|only|\w+n't) )\b(?:accepts?|tolerates?)\b|\b(?:does(?:n't| not)|never|without) (?:crash|reject|throw)(?:ing)?\b/i;
+
 interface NoUnfailableTestOptions {
   readonly assertFunctionNames?: readonly string[];
 }
@@ -117,6 +125,21 @@ function isImported(node: AstNode, context: RuleContext): boolean {
   if (specifier?.type.startsWith("Import") !== true) return false;
   // `requests` from `./fixture` records what the code under test did.
   return !TEST_HELPERS.test(getStringValue(specifier.parent?.source) ?? "");
+}
+
+/** `expect(limiter.inFlight).toBe(0)` after the test awaited something: a count or a switch of a `limiter` can move. */
+function mayHaveMoved(actual: AstNode, expected: AstNode | undefined): boolean {
+  const isCount = expected?.type === "Literal" && ["boolean", "number"].includes(typeof expected.value);
+  if (!isCount || actual.type !== "MemberExpression" || !/^[a-z]/.test(getRootIdentifierName(actual) ?? "")) {
+    return false;
+  }
+  const body = enclosingFunction(actual)?.body;
+  let hasWaited = false;
+  walkAst(isAstNode(body) ? body : undefined, (node) => {
+    hasWaited ||= node.type === "AwaitExpression" && node.range[0] < actual.range[0];
+    return !hasWaited;
+  });
+  return hasWaited;
 }
 
 /** `sleep(50)` and `page.waitForTimeout(1000)` only wait. */
@@ -203,7 +226,12 @@ export const noUnfailableTest: RuleModule = {
     return {
       CallExpression(node) {
         const testCallback = getTestCallback(node);
-        if (testCallback !== undefined && !hasAnyAssertionOrHelper(testCallback, extraAssertNames, context)) {
+        const claimsNoThrow = CLAIMS_NO_THROW.test(getStringValue(node.arguments?.[0]) ?? "");
+        if (
+          testCallback !== undefined &&
+          !claimsNoThrow &&
+          !hasAnyAssertionOrHelper(testCallback, extraAssertNames, context)
+        ) {
           context.report({ node, messageId: "noAssertion" });
           return;
         }
@@ -225,7 +253,12 @@ export const noUnfailableTest: RuleModule = {
         }
 
         const expected = node.arguments?.[0];
-        if (COMPARING_MATCHERS.has(matcherName) && isLiteralExpected(expected) && isImported(actual, context)) {
+        if (
+          COMPARING_MATCHERS.has(matcherName) &&
+          isLiteralExpected(expected) &&
+          isImported(actual, context) &&
+          !mayHaveMoved(actual, unwrapExpression(expected))
+        ) {
           context.report({
             node: actual,
             messageId: "restated",

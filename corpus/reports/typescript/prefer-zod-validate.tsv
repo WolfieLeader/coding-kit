@@ -1,10 +1,5 @@
 real	anomalyco/nightmail/api/src/config.ts:309:20	only asks yes or no; zod 4.6.7 has validate, which builds no issues
 real	anomalyco/nightmail/api/src/protocol/submit.ts:105:28	only asks yes or no, per header; zod 4.6.7 has validate
-false	documenso/documenso/packages/lib/client-only/hooks/use-embed-popup-auth.ts:444:13	this package runs zod 3.25, which has no validate
-false	documenso/documenso/packages/lib/client-only/hooks/use-embed-popup-auth.ts:450:13	this package runs zod 3.25, which has no validate
-false	documenso/documenso/packages/lib/client-only/hooks/use-embed-popup-auth.ts:456:13	this package runs zod 3.25, which has no validate
-false	documenso/documenso/packages/lib/server-only/webhooks/assert-webhook-url.ts:105:34	this package runs zod 3.25, which has no validate
-false	documenso/documenso/packages/trpc/server/recipient-router/schema.ts:145:66	this package runs zod 3.25, which has no validate
 dropped	midday-ai/midday/apps/api/src/mcp/tools/customers.ts:228:18	zod 4.3.6 is installed, z.email() replaces the deprecated string method. Typescript/no-deprecated reports it
 dropped	midday-ai/midday/apps/api/src/mcp/tools/invoice-recurring.ts:166:15	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method. Typescript/no-deprecated reports it
 dropped	midday-ai/midday/apps/api/src/mcp/tools/invoice-recurring.ts:468:15	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method. Typescript/no-deprecated reports it
@@ -24,7 +19,6 @@ dropped	midday-ai/midday/apps/worker/src/schemas/teams.ts:22:10	zod 4.3.6 is ins
 dropped	midday-ai/midday/apps/worker/src/schemas/transactions.ts:31:11	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method. Typescript/no-deprecated reports it
 dropped	midday-ai/midday/apps/worker/src/schemas/transactions.ts:32:11	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method. Typescript/no-deprecated reports it
 dropped	midday-ai/midday/apps/worker/src/schemas/transactions.ts:53:11	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method. Typescript/no-deprecated reports it
-false	midday-ai/midday/packages/accounting/src/types.ts:19:10	zod 4.3.6 is installed, and it has no validate
 dropped	midday-ai/midday/packages/jobs/src/schema.ts:202:11	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method. Typescript/no-deprecated reports it
 dropped	midday-ai/midday/packages/jobs/src/schema.ts:219:11	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method. Typescript/no-deprecated reports it
 dropped	midday-ai/midday/packages/jobs/src/schema.ts:21:14	zod 4.3.6 is installed, z.uuid() replaces the deprecated string method. Typescript/no-deprecated reports it

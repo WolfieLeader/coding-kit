@@ -1,4 +1,6 @@
 import {
+  asNodeList,
+  closest,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -229,14 +231,31 @@ function looksLikeSqlTemplate(node: AstNode, insideSink: boolean, context: RuleC
 }
 
 /** prisma.$queryRaw`…` binds each value, as sql`…` does; `$queryRawUnsafe(…)` doesn't. */
-const PRISMA_TAGS = new Set(["$executeRaw", "$queryRaw"]);
+const BINDING_TAGS = new Set(["$executeRaw", "$queryRaw"]);
+/** Their `sql` only tells an editor what language the text is. */
+const TEXT_TAG_PACKAGES = new Set(["code-tag", "common-tags", "fake-tag", "noop-tag"]);
+
+function isStringRaw(node: AstNode | null | undefined): boolean {
+  const target = unwrapExpression(node);
+  return getMemberPropertyName(target) === "raw" && getIdentifierName(unwrapExpression(target?.object)) === "String";
+}
+
+/** Prisma.sql`…`, and the this.sql`…` that a class takes from its base, as Cloudflare's agents do. */
+function isBindingMember(tag: AstNode): boolean {
+  if (getMemberPropertyName(tag) !== "sql") return false;
+  const owner = unwrapExpression(tag.object);
+  if (owner?.type !== "ThisExpression") return getIdentifierName(owner) === "Prisma";
+  const { superClass, body } = closest(tag, ({ type }) => type.startsWith("Class") && type !== "ClassBody") ?? {};
+  const members = isAstNode(body) ? asNodeList(body.body) : [];
+  return superClass != null && !members.some(({ key }) => getIdentifierName(key) === "sql");
+}
 
 function isSqlTaggedExpression(node: AstNode | undefined, sqlTags: ReadonlySet<string>): boolean {
   const target = unwrapExpression(node);
   if (target?.type !== "TaggedTemplateExpression") return false;
   const tag = unwrapExpression((target as AstNode & { readonly tag?: AstNode | null }).tag);
   const method = tag?.type === "MemberExpression" ? getMemberPropertyName(tag) : undefined;
-  if (method !== undefined && PRISMA_TAGS.has(method)) return true;
+  if (tag?.type === "MemberExpression") return BINDING_TAGS.has(method ?? "") || isBindingMember(tag);
   const name = getIdentifierName(tag);
   return name !== undefined && sqlTags.has(name);
 }
@@ -313,6 +332,9 @@ export const noRawSqlSinks: RuleModule = {
         if (source === undefined) return;
         if (isDrizzleSource(source)) usesDrizzle = true;
         if (isPgDriverSource(source)) usesPgDriver = true;
+        if (TEXT_TAG_PACKAGES.has(source)) {
+          for (const { local } of node.specifiers ?? []) sqlTags.delete(getIdentifierName(local) ?? "");
+        }
         if (!isDrizzleSource(source)) return;
 
         for (const spec of node.specifiers ?? []) {
@@ -331,6 +353,7 @@ export const noRawSqlSinks: RuleModule = {
       VariableDeclarator(node) {
         const init = unwrapExpression(node.init);
         if (init === undefined) return;
+        if (isStringRaw(init)) sqlTags.delete(getIdentifierName(node.id) ?? "");
 
         // Track `const s = sql;`
         const initName = getIdentifierName(init);

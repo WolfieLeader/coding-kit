@@ -16,6 +16,7 @@ import {
   type AstNode,
   type RuleContext,
   type RuleModule,
+  findVariable,
 } from "../ast.ts";
 
 const EFFECT_HOOKS = new Set(["useEffect", "useLayoutEffect"]);
@@ -174,7 +175,9 @@ function findFetchOrResourceStart(
     if (current.type !== "CallExpression" && current.type !== "NewExpression") return undefined;
     const callee = unwrapExpression(current.callee);
     const name = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
-    if (name === undefined) return undefined;
+    // `const { interval, setInterval } = useFilters()`: the setter of a state, and no timer. A package's `fetch` is one.
+    const defined = callee?.type === "Identifier" ? findVariable(callee, context)?.defs?.[0]?.node : undefined;
+    if (name === undefined || (defined !== undefined && !defined.type.startsWith("Import"))) return undefined;
 
     if (current.type === "NewExpression") {
       if (RESOURCE_CONSTRUCTORS.has(name)) started ??= { node: current, name };

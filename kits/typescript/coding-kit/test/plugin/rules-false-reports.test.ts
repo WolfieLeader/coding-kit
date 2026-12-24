@@ -533,11 +533,11 @@ tester.run("no-leaky-test-globals (other test runners)", getRule("no-leaky-test-
     'import os from "node:os"; if (/win/.test(os.platform())) delete process.env.SHELL; process.env.HOME = home;',
   ],
   invalid: [
-    { code: 'import { test } from "vitest"; process.env.API_URL = "x";', errors: leakyGlobal },
+    { code: 'import { test } from "vitest"; test("a", () => { process.env.API_URL = "x"; });', errors: leakyGlobal },
     { code: 'import { load } from "./load"; test("a", () => { process.env.API_URL = "x"; });', errors: leakyGlobal },
     { code: 'it.each(cases)("a", () => { globalThis.fetch = fake; });', errors: leakyGlobal },
     {
-      code: 'import { test } from "vitest"; import { chromium } from "@playwright/test"; globalThis.fetch = fake;',
+      code: 'import { test } from "vitest"; import { chromium } from "@playwright/test"; test("a", () => { globalThis.fetch = fake; });',
       errors: leakyGlobal,
     },
   ],
@@ -1413,4 +1413,510 @@ tester.run("no-raw-sql-sinks (a list that a lookup or a check of ours gives)", g
     code: `app.get('/', async (c) => { const sort = c.req.query('sort'); ${code} ${SORTED}`,
     errors: 1,
   })),
+});
+
+tester.run("design-system-footguns (a frame, and a list of toasts)", getRule("design-system-footguns"), {
+  valid: [
+    { code: 'const view = <div className="h-screen" />;', filename: "/repo/app/routes/embed/form.tsx" },
+    { code: 'const view = <div className="h-screen" />;', filename: "/repo/app/routes/embed+/form.tsx" },
+    'const view = <ToastPrimitives.Viewport className="fixed top-0 flex max-h-screen w-full" />;',
+  ],
+  invalid: [
+    { code: 'const view = <div className="h-screen" />;', filename: "/repo/app/routes/embedding.tsx", errors: 1 },
+    { code: 'const view = <ToastViewport className="h-screen" />;', errors: 1 },
+    { code: 'const view = <Sheet className="max-h-screen" />;', errors: 1 },
+  ],
+});
+
+const FILTERS = 'import { and, type SQL } from "drizzle-orm"; export function find(...list: (SQL | undefined)[]) {';
+tester.run("drizzle-sql-traps (a filter that only takes out what is missing)", getRule("drizzle-sql-traps"), {
+  valid: [
+    `${FILTERS} const all = [isNull(users.deletedAt), a, b]; return and(...all.filter(Boolean)); }`,
+    `${FILTERS} const all = [isNull(users.deletedAt), a]; return and(...all.filter((c) => c !== undefined)); }`,
+    `${FILTERS} const all = [isNull(users.deletedAt), a]; return and(...all.filter((c) => !!c)); }`,
+    `${FILTERS} const all = [isNull(users.deletedAt), a]; return and(...all.filter((c): c is SQL => c != null)); }`,
+    `${FILTERS} const known = list.filter((c) => c !== undefined) as SQL[]; if (known.length > 0) return and(...known); }`,
+    'import { and, type SQL } from "drizzle-orm"; export const find = (...list: readonly [SQL, ...SQL[]]) => and(...list);',
+    'import { and, type SQL } from "drizzle-orm"; export function find(list: [SQL, SQL]) { return and(...list); }',
+  ],
+  invalid: [
+    `${FILTERS} return and(...list.filter(Boolean)); }`,
+    `${FILTERS} return list.length > 0 ? and(...list.filter(Boolean)) : undefined; }`,
+    `${FILTERS} const all = [isNull(users.deletedAt), a]; return and(...all.filter((c) => c.isActive)); }`,
+    'import { and, type SQL } from "drizzle-orm"; export const find = (...list: readonly [...SQL[]]) => and(...list);',
+    'import { and, type SQL } from "drizzle-orm"; export const find = (...list: [SQL | undefined, ...SQL[]]) => and(...list);',
+    'import { and, type SQL } from "drizzle-orm"; export function find(list: [SQL, SQL]) { list.pop(); return and(...list); }',
+  ].map((code) => ({ code, errors: [{ messageId: "spreadCondition" }] })),
+});
+
+const EFFECT = 'import { Effect } from "effect";';
+tester.run("effect-error-channel (the end of a scope)", getRule("effect-error-channel"), {
+  valid: [
+    `${EFFECT} const open = Effect.gen(function* () { yield* Effect.addFinalizer(() => close(db).pipe(Effect.catch(() => Effect.void))); });`,
+    `${EFFECT} const open = Effect.gen(function* () { yield* Effect.addFinalizer(() => close(db).pipe(Effect.ignore)); });`,
+  ],
+  invalid: [`${EFFECT} const saved = save(order).pipe(Effect.catch(() => Effect.void));`].map((code) => ({
+    code,
+    errors: 1,
+  })),
+});
+
+tester.run("effect-pipe (one argument makes a step)", getRule("effect-pipe"), {
+  valid: [`${EFFECT} const saved = user.pipe(Effect.andThen(Effect.flatMap(loadTeam, save)));`],
+  invalid: [
+    `${EFFECT} const saved = Effect.andThen(Effect.flatMap(loadUser, loadTeam), save);`,
+    `${EFFECT} const saved = user.pipe(Effect.andThen(Effect.map(Effect.flatMap(loadUser, loadTeam), save)));`,
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("env-only-in-config (what a terminal says about itself)", getRule("env-only-in-config"), {
+  valid: ["SHELL", "TERM_PROGRAM", "TMUX", "XDG_CONFIG_HOME", "HOME"].map(
+    (key) => `export const value = process.env.${key};`,
+  ),
+  invalid: ["SHELL_KEY", "TERMS_URL", "DATABASE_URL"].map((key) => ({
+    code: `export const value = process.env.${key};`,
+    errors: 1,
+  })),
+});
+
+tester.run("no-confusable-identifiers (a table of letters)", getRule("no-confusable-identifiers"), {
+  valid: [
+    'const SUPERSCRIPTS = { \u03B1: "a", \u03B2: "b", \u03C3: "s" };',
+    'const TURKISH = { \u0131: "i", \u011F: "g", \u015F: "s" };',
+  ],
+  invalid: [
+    'const table = { \u0430: "a" };',
+    'const table = { \u0430: "a", name: "b" };',
+    'const table = { \u0131: "i", name: "b" };',
+    'const table = { \u0131: "i", \u0436: "b" };',
+    'const table = { \u0430: "a", \u0435: "b" };',
+    'const table = { p\u0430ss: "a", \u0436: "b" };',
+    'const \u0430 = { \u0436: "b" };',
+  ].map((code) => ({ code, errors: code.includes("\u0435") ? 2 : 1 })),
+});
+
+const IN_PAGE = 'const saved = localStorage.getItem("token");';
+tester.run("no-plain-secret-compare (a page asks itself)", getRule("no-plain-secret-compare"), {
+  valid: [`${IN_PAGE} export const isSame = (token: string) => token === saved;`],
+  invalid: [
+    // A comment, a text and a variable of the server's own are no page.
+    "// Reads the document. export const isSame = 1;\nexport const check = (token: string) => token === storedToken;",
+    'const PAGE = "window.state = 1"; export const check = (token: string) => token === storedToken;',
+    "const document = load(); document.open(); export const check = (token: string) => token === storedToken;",
+    `${IN_PAGE} app.get("/", (c) => { if (c.req.query("token") === storedToken) return c.text("ok"); });`,
+  ].map((code) => ({ code, errors: [{ messageId: "plainCompare" }] })),
+});
+
+tester.run("no-raw-html-sinks (where nothing runs)", getRule("no-raw-html-sinks"), {
+  valid: [
+    'export const toText = (html: string) => { const t = document.createElement("template"); t.innerHTML = html; return t.content.textContent; };',
+    'export const show = (html: string) => { const f = document.createElement("iframe"); f.setAttribute("sandbox", ""); f.srcdoc = html; };',
+    'export const show = (html: string) => { const f = document.createElement("iframe"); f.sandbox = "allow-popups"; f.setAttribute("srcdoc", html); };',
+  ],
+  invalid: [
+    'export const add = (html: string) => { const t = document.createElement("template"); t.innerHTML = html; document.body.append(t.content); };',
+    'export const make = (html: string) => { const t = document.createElement("template"); t.innerHTML = html; return t; };',
+    'export const toText = (html: string) => { const t = document.createElement("div"); t.innerHTML = html; return t.textContent; };',
+    'export const show = (html: string) => { const f = document.createElement("iframe"); f.srcdoc = html; };',
+    'export const show = (html: string) => { const f = document.createElement("iframe"); f.sandbox = "allow-scripts"; f.srcdoc = html; };',
+    'export const show = (html: string) => { const f = document.createElement("iframe"); f.sandbox = ""; f.sandbox.add("allow-scripts"); f.srcdoc = html; };',
+    'export const show = (html: string, rights: string) => { const f = document.createElement("iframe"); f.sandbox = rights; f.srcdoc = html; };',
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("no-static-element-id (a chart that the page draws once)", getRule("no-static-element-id"), {
+  valid: [
+    'export const SalesChart = () => <svg><linearGradient id="fill" /></svg>;',
+    { code: 'export const Hero = () => <clipPath id="a" />;', filename: "/repo/src/hero.tsx" },
+  ],
+  invalid: [
+    { code: 'export const GithubIcon = () => <svg><clipPath id="a" /></svg>;', errors: 1 },
+    { code: 'export const Github = () => <clipPath id="a" />;', filename: "/repo/src/icons.tsx", errors: 1 },
+    { code: 'export const Bars = () => <svg>{bars.map((bar) => <mask key={bar} id="a" />)}</svg>;', errors: 1 },
+  ],
+});
+
+tester.run("no-unguarded-throwing-builtin (text of our own)", getRule("no-unguarded-throwing-builtin"), {
+  valid: [
+    "JSON.parse(JSON.stringify(req.body));",
+    "const text = JSON.stringify(req.body); const copy = JSON.parse(text);",
+    "JSON.parse(withDates(JSON.stringify(req.body)));",
+  ],
+  invalid: [
+    "JSON.parse(req.body);",
+    // One place to put a `try` around.
+    "JSON.parse(decodeURIComponent(req.body));",
+    "save(decodeURIComponent(req.query.name));",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("react-no-leaked-render (a number that is text already)", getRule("react-no-leaked-render"), {
+  valid: ["const view = <p>{formattedAmount && <b>{formattedAmount}</b>}</p>;"],
+  invalid: [{ code: "const view = <p>{amount && <b>{amount}</b>}</p>;", errors: 1 }],
+});
+
+tester.run("require-catch-binding (a question that a throw answers)", getRule("require-catch-binding"), {
+  valid: [
+    "export function isDate(value: unknown) { try { return value instanceof Date; } catch { return false; } }",
+    "export function isZone(zone: string) { try { new Intl.DateTimeFormat('en', { timeZone: zone }); return true; } catch { return false; } }",
+    "let hasStore = true; try { localStorage.getItem('a'); } catch { hasStore = false; }",
+    "export function size(value: unknown) { try { return JSON.stringify(value).length; } catch { return null; } }",
+    "export function clean(path: string) { try { unlinkSync(path); return true; } catch { return false; } }",
+  ],
+  invalid: [
+    "export async function save(order: unknown) { try { if (order instanceof Order) await store(order); } catch {} }",
+    "let list = []; try { list = load(); } catch { list = []; }",
+    "try { answer = await fetch(url, { body: JSON.stringify(order) }); } catch { throw new Unavailable(); }",
+    "try { socket.send(JSON.stringify(order)); } catch {}",
+    "try { save(order); } catch { left = order; count = 0; }",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("require-image-dimensions (a size that stands outside)", getRule("require-image-dimensions"), {
+  valid: [
+    { code: 'const page = <img src={logo} alt="Logo" />;', filename: "/repo/src/pdf/invoice.tsx" },
+    'const page = <div><style>{".logo img { width: 80px; height: 80px }"}</style><img src={logo} alt="Logo" /></div>;',
+    'const page = <div className="absolute inset-0"><img src={cover} alt="" /></div>;',
+  ],
+  invalid: [
+    'const page = <div><style>{".logo { color: red }"}</style><img src={logo} alt="Logo" /></div>;',
+    'const page = <div className="relative"><img src={cover} alt="" /></div>;',
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("require-secure-cookie-flags (what a visitor chose)", getRule("require-secure-cookie-flags"), {
+  valid: [
+    'setCookie(c, "theme", theme);',
+    'setCookie(c, "preferred_team", team);',
+    'setCookie(c, "team_view", view, { ...cookieOptions, httpOnly: false });',
+    "const PREFERRED_TEAM = pick(); res.headers.append('Set-Cookie', `${PREFERRED_TEAM}=${team}; Path=/`);",
+  ],
+  invalid: [
+    'setCookie(c, "sid", session);',
+    'setCookie(c, "theme_session", session);',
+    'setCookie(c, "sid", session, { ...cookieOptions, httpOnly: false });',
+    'setCookie(c, "team_view", view, { httpOnly: false });',
+    "res.headers.append('Set-Cookie', `${SESSION}=${id}; Path=/`);",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("try-holds-only-io (a function for later)", getRule("try-holds-only-io"), {
+  valid: [
+    `${EFFECT} const open = Effect.tryPromise({ try: () => mount({ onSave: (next) => Effect.runPromise(save(next)) }), catch: (cause) => new MountError({ cause }) });`,
+  ],
+  invalid: [
+    {
+      code: `${EFFECT} const open = Effect.tryPromise({ try: () => Effect.runPromise(save(next)), catch: (cause) => new SaveError({ cause }) });`,
+      errors: [{ messageId: "nestedRunInTry" }],
+    },
+  ],
+});
+
+tester.run("no-leaky-test-globals (put back, or the same for every test)", getRule("no-leaky-test-globals"), {
+  valid: [
+    'beforeEach(() => { zone = process.env.TZ; process.env.TZ = "UTC"; }); afterEach(() => { process.env.TZ = zone; }); test("a", run);',
+    'afterEach(() => { delete window.config; }); test("a", () => { window.config = { salt: 1 }; });',
+    'afterEach(() => { delete globalThis.config; }); test("a", () => { window.config = { salt: 1 }; });',
+    'beforeEach(() => { delete process.env.CLOUD; }); test("a", () => { process.env.CLOUD = "1"; });',
+    'test("a", () => { window.name = "off"; try { run(); } finally { window.name = ""; } });',
+    'afterEach(() => { process.env = saved; }); test("a", () => { process.env.CLOUD = "1"; });',
+    'afterEach(() => { for (const key of KEYS) { delete process.env[key]; } }); test("a", () => { process.env.CLOUD = "1"; });',
+    'describe("a", () => { beforeAll(() => { process.env.TZ = "UTC"; }); afterAll(() => { delete process.env.TZ; }); test("b", run); });',
+    'describe("all", () => { beforeAll(() => { process.env.PORT = port; }); test("a", run); test("b", run); });',
+    'const clear = () => { for (const key of KEYS) delete process.env[key]; }; describe("a", () => { beforeEach(clear); test("b", () => { process.env.CLOUD = "1"; }); });',
+    'function mock() { globalThis.fetch = fake; } function restore() { globalThis.fetch = original; } test("a", () => { mock(); try { run(); } finally { restore(); } });',
+    // Vitest gives each file its own globals, and all of its tests get this one.
+    'process.env.SECRET ??= "a"; test("a", run);',
+    'vi.hoisted(() => { process.env.SECRET = "a"; }); test("a", run);',
+    // A setup file.
+    'import { afterEach } from "vitest"; window.scrollTo = () => {}; afterEach(cleanup);',
+  ],
+  invalid: [
+    'test("a", () => { process.env.CLOUD = "1"; });',
+    'afterEach(() => { delete process.env.TZ; }); test("a", () => { process.env.CLOUD = "1"; });',
+    'afterAll(() => { delete process.env.CLOUD; }); test("a", () => { process.env.CLOUD = "1"; });',
+    'process.env.CLOUD = ""; test("a", () => { process.env.CLOUD = "1"; });',
+    'function mock() { globalThis.fetch = fake; } test("a", () => { mock(); run(); });',
+    'test("a", () => { process.env.CLOUD = "1"; run(); delete process.env["OTHER"]; process.env.CLOUD = ""; });',
+    // The tests of the other `describe` see it.
+    'describe("a", () => { beforeEach(() => { process.env.CLOUD = "1"; }); test("b", run); }); describe("c", more);',
+    'describe("a", () => { beforeEach(() => { process.env.CLOUD = "1"; }); test("b", run); }); test("c", run);',
+    'describe("all", () => { describe("a", () => { beforeEach(() => { process.env.CLOUD = "1"; }); test("b", run); }); test("c", run); });',
+  ].map((code) => ({ code, errors: code.includes("OTHER") ? 2 : 1 })),
+});
+
+tester.run("require-catch-binding (another answer is ready)", getRule("require-catch-binding"), {
+  valid: [
+    "function make(locale: string) { try { return build(locale); } catch { return build(undefined); } }",
+    "function forms(zone: string) { try { return new Intl.PluralRules(zone).resolvedOptions(); } catch { return ['one', 'other']; } }",
+    "function short(link: string) { try { const url = new URL(link); url.hash = ''; url.search = ''; return url.toString(); } catch { return '[url]'; } }",
+    "async function copy() { try { await navigator.clipboard.writeText(url); setCopied(true); timer.current = setTimeout(reset, 2000); toast('Copied'); } catch { toast('Could not copy'); } }",
+    "async function read(c) { try { const sent = zOrder.safeParse(await c.req.json()); if (!sent.success) return refuse(sent.error); order = sent.data; } catch { return fail('INVALID_REQUEST', 'The body is no JSON'); } }",
+  ],
+  invalid: [
+    "async function read(c) { try { body = await c.req.json(); } catch { return c.json({ error: 'Something went wrong' }, 500); } }",
+    "async function read(c) { try { body = await c.req.json(); await save(body); } catch { return c.json({ error: 'Invalid JSON' }, 400); } }",
+    "function count() { try { return rows(); } catch { return 0; } }",
+    "function list() { try { return rows(); } catch { return []; } }",
+    "function name() { try { return rows(); } catch { return ''; } }",
+    "function version() { try { return execSync('git describe'); } catch { return 'unknown'; } }",
+    "async function user(id: string) { try { return await load(id); } catch { return GUEST(id); } }",
+    "function isStopped(pid: number) { try { process.kill(pid, 0); return false; } catch { return true; } }",
+    "function open() { try { const db = connect(); const row = db.first(); const text = db.text(row); check(text); return { text }; } catch { return { error: 'unavailable' }; } }",
+    "async function copy() { try { await navigator.clipboard.writeText(url); await save(url); await send(url); } catch { toast('Could not copy'); } }",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("no-raw-sql-sinks (Prisma.sql binds)", getRule("no-raw-sql-sinks"), {
+  valid: [
+    "const rows = await prisma.$queryRaw(Prisma.sql`SELECT id FROM users WHERE team = ${teamId}`);",
+    "const people = Prisma.sql`SELECT email FROM viewers WHERE team = ${teamId}`;",
+  ],
+  invalid: [
+    "const rows = await prisma.$queryRawUnsafe(`SELECT id FROM users WHERE team = ${teamId}`);",
+    "const rows = Prisma.raw(`SELECT id FROM users WHERE team = ${teamId}`);",
+    "const text = dedent`SELECT id FROM users WHERE team = ${teamId}`;",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("safe-redirect (a target named as checked)", getRule("safe-redirect"), {
+  valid: ["let safePath = null; if (isOurs(next)) { safePath = `${url.pathname}`; } c.redirect(safePath);"],
+  invalid: [
+    "const safePath = c.req.query('next'); c.redirect(safePath);",
+    "let safePath = c.req.query('next'); c.redirect(safePath);",
+    // The path of `https://x//evil.example` is `//evil.example`, which is another site again.
+    "const target = new URL(c.req.query('next'), SITE); const safe = new URL(`${target.pathname}${target.search}`, SITE); c.redirect(safe);",
+    "const safeNext = `${c.req.query('next')}`; c.redirect(safeNext);",
+    "const safeUrl = new URL(c.req.query('next')); c.redirect(safeUrl);",
+    "const unsafePath = `/${c.req.query('next')}`; c.redirect(unsafePath);",
+    "const safetyUrl = new URL(c.req.query('next')); c.redirect(safetyUrl);",
+    // A site that registered here can have picked `javascript:`.
+    "useMutation({ onSuccess: (data) => { window.location.href = data.redirect_url; } });",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("no-dynamic-member-write (a table of any type)", getRule("no-dynamic-member-write"), {
+  valid: [
+    "const record: CsvRow = {}; for (const name of names) { record[name.trim()] = cells[name]; }",
+    "const byId = rows.reduce((table, row) => { table[row.id.toString()] = row; return table; }, {});",
+  ],
+  invalid: [
+    "function show(el: HTMLElement, name: string) { el[name] = value; }",
+    "const byId = rows.reduce((node, row: string) => { node[row] = 1; return node; }, element);",
+    "const tags: Tags = {}; const { name } = await c.req.json(); tags[name] = 1;",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("react-effect-discipline (a setter named like a timer)", getRule("react-effect-discipline"), {
+  valid: [
+    "const { period, setInterval } = useFilters(); useEffect(() => { setInterval(period); }, [period, setInterval]);",
+  ],
+  invalid: [{ code: "useEffect(() => { setInterval(tick, 1000); }, []);", errors: 1 }],
+});
+
+tester.run("hono-security-and-rpc (an answer kept for a moment)", getRule("hono-security-and-rpc"), {
+  valid: [
+    'import { Hono } from "hono"; app.onError((err, c) => { const answer = toResponse(err, c); answer.headers.set("X-Id", id); return answer; });',
+  ],
+  invalid: [
+    {
+      code: 'import { Hono } from "hono"; app.onError((err, c) => { const answer = c.json({ error: "Failed" }, 500); report(err, c); return answer; });',
+      errors: 1,
+    },
+  ],
+});
+
+tester.run("require-image-dimensions (a box of its own size)", getRule("require-image-dimensions"), {
+  valid: [
+    'const icon = <div className="size-8 shrink-0 overflow-hidden rounded"><img src={src} alt="" /></div>;',
+    'const icon = <div className="h-8 w-8 overflow-hidden"><img src={src} alt="" /></div>;',
+  ],
+  invalid: [
+    'const icon = <div className="size-8"><img src={src} alt="" /></div>;',
+    'const icon = <div className="h-8 overflow-hidden"><img src={src} alt="" /></div>;',
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("no-unfailable-test (the claim is that nothing throws)", getRule("no-unfailable-test"), {
+  valid: [
+    'test("accepts an empty patch", () => { check({}); });',
+    'test("does not throw on a missing name", () => { check({ name: undefined }); });',
+  ],
+  invalid: [
+    'test("adds an order", () => { addOrder(order); });',
+    'test("accepts an order", () => { expect(true).toBe(true); });',
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("fetch-body-consumed (a page has no pool)", getRule("fetch-body-consumed"), {
+  valid: [
+    '"use client"; export const save = async () => { await fetch("/api/save", { method: "POST" }); };',
+    'import { useState } from "react"; const save = async () => { const answer = await fetch("/api/save"); setOk(answer.ok); };',
+  ],
+  invalid: [
+    { code: 'import { cache } from "react"; const ping = async () => { await fetch(url); };', errors: 1 },
+    { code: "const ping = async () => { const answer = await fetch(url); return answer.ok; };", errors: 1 },
+    // Solid draws terminal apps too.
+    { code: 'import { createSignal } from "solid-js"; const save = async () => { await fetch(url); };', errors: 1 },
+  ],
+});
+
+tester.run("no-plain-secret-compare (a file's own mark)", getRule("no-plain-secret-compare"), {
+  valid: [
+    'import { END_SIGNATURE } from "./format"; export const isEnd = (view: DataView, at: number) => view.getUint32(at, true) === END_SIGNATURE;',
+    "const LOCAL_SIGNATURE = 0x04034b50; export const isLocal = (reader: Reader, at: number) => reader.u32(at) === LOCAL_SIGNATURE;",
+  ],
+  invalid: [
+    'export const check = (req: Request) => req.headers.get("x-signature") === process.env.WEBHOOK_SIGNATURE;',
+    'app.post("/", (c) => { if (c.req.header("x-signature") !== expectedSignature) return c.text("no", 401); });',
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("safe-redirect (a check named for a link)", getRule("safe-redirect"), {
+  valid: [
+    "const run = (req) => { if (query.next && isValidInternalRedirect({ redirectPath: query.next, currentUrl: req.url })) return NextResponse.redirect(new URL(query.next, req.url)); };",
+    'import { sameSitePath } from "./urls"; headers.set("Location", sameSitePath(c.req.query("callback")) ?? "/deleted");',
+    // From our own origin, a path that doesn't start with `//` stays here.
+    'const url = new URL(c.req.query("next"), SITE); if (url.origin !== SITE || url.pathname.startsWith("//")) return; c.redirect(`${url.pathname}${url.search}`);',
+    'const sameSitePath = (value) => { const target = new URL(value, BASE); if (target.origin !== BASE || target.pathname.startsWith("//")) return null; return `${target.pathname}${target.search}`; }; headers.set("Location", sameSitePath(c.req.query("callback")) ?? "/deleted");',
+    'const sameSiteUrl = (value) => { const target = new URL(value, BASE); return target.origin === BASE ? target.href : null; }; headers.set("Location", sameSiteUrl(c.req.query("callback")) ?? "/deleted");',
+  ],
+  invalid: [
+    // `a:/\\evil.example` has no site, and its path `/\\evil.example` is one.
+    'const path = new URL(c.req.query("next"), SITE).pathname; c.redirect(path.startsWith("//") ? "/" : path);',
+    'const sameSitePath = (value) => { const target = new URL(value, BASE); if (target.pathname.startsWith("//")) return null; return `${target.pathname}${target.search}`; }; headers.set("Location", sameSitePath(c.req.query("callback")) ?? "/deleted");',
+    // `https://shop.example//evil.example` has our origin, and its path is another site.
+    'const sameSitePath = (value) => { const target = new URL(value, BASE); return target.origin === BASE ? `${target.pathname}${target.search}` : null; }; headers.set("Location", sameSitePath(c.req.query("callback")) ?? "/deleted");',
+    'const url = new URL(c.req.query("next"), SITE); if (url.pathname.startsWith("/")) c.redirect(url.pathname);',
+    'const next = c.req.query("next"); if (next.startsWith("//")) return; c.redirect(next);',
+    // A well-formed address can be anybody's.
+    "if (isValidUrl(c.req.query('next'))) c.redirect(c.req.query('next'));",
+    "if (isValidInternalRedirect({ redirectPath: other })) c.redirect(c.req.query('next'));",
+    "if (isInternalUser(next)) c.redirect(c.req.query('next'));",
+    "const parsePath = (value) => value.trim(); c.redirect(parsePath(c.req.query('next')));",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+const READ_BODY = "const body = await c.req.json();";
+tester.run("no-dynamic-member-write (its own keys, and a response called req)", getRule("no-dynamic-member-write"), {
+  valid: [
+    `${READ_BODY} for (const [code, value] of Object.entries(body)) body[code] = value.trim();`,
+    `${READ_BODY} for (const code of Object.keys(body)) body[code] = "";`,
+    `${READ_BODY} for (const code in body) body[code] = "";`,
+    "const read = async () => { const req = await fetch(URL_OF_API); return req.json(); }; const row: Row = {}; const fields = await read(); row[fields.name] = 1;",
+  ],
+  invalid: [
+    `${READ_BODY} for (const [code, value] of Object.entries(body)) texts[code] = value;`,
+    `${READ_BODY} for (const [code, value] of Object.entries(body)) body[value] = code;`,
+    `${READ_BODY} for (const name of body.names) body[name] = 1;`,
+    'app.post("/", async (c) => { const { req } = c; const body = await req.json(); const row: Row = {}; row[body.name] = 1; });',
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("no-tls-verify-off (what a test expects)", getRule("no-tls-verify-off"), {
+  valid: [
+    "expect(connect).toHaveBeenCalledWith({ ssl: { rejectUnauthorized: false } });",
+    'test.each([["no-verify", { rejectUnauthorized: false }]])("%s", check);',
+  ],
+  invalid: [
+    { code: 'test("a", async () => { await connect({ ssl: { rejectUnauthorized: false } }); });', errors: 1 },
+    { code: "expect(await connect({ ssl: { rejectUnauthorized: false } })).toBe(true);", errors: 1 },
+  ],
+});
+
+tester.run("no-unfailable-test (a value that moved)", getRule("no-unfailable-test"), {
+  valid: [
+    'import { limiter } from "./limiter"; test("lets go", async () => { await run(); expect(limiter.inFlight).toBe(0); });',
+  ],
+  invalid: [
+    'import { limits } from "./limits"; test("allows a hundred", () => { expect(limits.api).toEqual({ max: 100 }); });',
+    'import { limits } from "./limits"; test("allows a hundred", async () => { await run(); expect(limits.name).toBe("api"); });',
+    'import { limits } from "./limits"; test("allows a hundred", async () => { expect(limits.max).toBe(100); await run(); });',
+    'import { Limits } from "./limits"; test("allows a hundred", async () => { await run(); expect(Limits.max).toBe(100); });',
+    'import { limits } from "./limits"; test("allows a hundred", async () => { expect(limits.api).toEqual({ max: 100 }); await run(); });',
+    'import { MAX } from "./limits"; test("allows a hundred", async () => { await run(); expect(MAX).toBe(100); });',
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("no-sensitive-output (what is no secret beside one)", getRule("no-sensitive-output"), {
+  valid: [
+    "logger.info(`Email: ${SEED_CREDENTIALS.manager.email}`);",
+    "Sentry.captureException(cause, { tags: { ...(request && { path: request.path }) } });",
+    'const refuse = (status: number, error: string) => Response.json({ error, code: "refused" }, { status });',
+    'const refuse = (error: "expired" | "used") => Response.json({ error });',
+  ],
+  invalid: [
+    "logger.info(`Password: ${SEED_CREDENTIALS.manager.password}`);",
+    "logger.info(SEED_CREDENTIALS.manager);",
+    "logger.info(request || fallback);",
+    "const refuse = (error: unknown) => Response.json({ error });",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("no-json-parse-cast (a text in quotes)", getRule("no-json-parse-cast"), {
+  valid: ['export const unescape = (raw: string) => JSON.parse(`"${raw}"`) as string;'],
+  invalid: [
+    'export const unescape = (raw: string) => JSON.parse(`"${raw}"`) as Settings;',
+    "export const unescape = (raw: string) => JSON.parse(raw) as string;",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("disable-needs-reason (switched on again)", getRule("disable-needs-reason"), {
+  valid: [
+    "/* eslint-disable no-console -- the output under test */\nconsole.log(1);\n/* eslint-enable no-console */",
+    "/* oxlint-disable no-console -- the output under test */\nconsole.log(1);\n/* oxlint-enable */",
+  ],
+  invalid: [
+    "/* eslint-disable no-console -- the output under test */\nconsole.log(1);",
+    "/* eslint-disable no-console -- the output under test */\nconsole.log(1);\n/* eslint-enable no-alert */",
+    "/* eslint-disable no-console */\nconsole.log(1);\n/* eslint-enable no-console */",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("require-server-input-validation (only a schema reads it)", getRule("require-server-input-validation"), {
+  valid: [
+    '"use server"; export const authorize = async (params: any) => { const sent = zAuthorize.safeParse(params); return sent.success; };',
+  ],
+  invalid: [
+    '"use server"; export const authorize = async (params: any) => { const sent = zAuthorize.safeParse(params); return load(params.id); };',
+    '"use server"; export const authorize = async (params: Params) => load(params.id);',
+    '"use server"; export const authorize = async (params: Params) => true;',
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("no-leaky-test-globals (once for each global)", getRule("no-leaky-test-globals"), {
+  valid: ['test("a", () => { globalThis.IS_REACT_ACT_ENVIRONMENT = true; render(page); });'],
+  invalid: [
+    {
+      code: 'test("a", () => { window.surveys = one; }); test("b", () => { window.surveys = two; window.layer = []; });',
+      errors: 2,
+    },
+  ],
+});
+
+tester.run("no-weak-crypto (the list of leaked passwords)", getRule("no-weak-crypto"), {
+  valid: [
+    'import { createHash } from "node:crypto"; const sum = createHash("sha1").update(password).digest("hex"); await fetch(`https://api.pwnedpasswords.com/range/${sum.slice(0, 5)}`);',
+  ],
+  invalid: [
+    {
+      code: 'import { createHash } from "node:crypto"; const sum = createHash("sha1").update(password).digest("hex"); await save(sum);',
+      errors: 1,
+    },
+    {
+      code: 'import { createHash } from "node:crypto"; const sum = createHash("md5").update(password).digest("hex"); await fetch(`https://api.pwnedpasswords.com/range/${sum.slice(0, 5)}`);',
+      errors: 1,
+    },
+  ],
+});
+
+tester.run("no-real-time-wait-in-tests (a stand-in that takes a while)", getRule("no-real-time-wait-in-tests"), {
+  valid: [
+    'test("one at a time", async () => { const load = vi.fn(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); return 1; }); await runAll(load); });',
+    'test("one at a time", async () => { api.load.mockImplementation(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); return 1; }); await runAll(api); });',
+  ],
+  invalid: [
+    'test("one at a time", async () => { start(); await new Promise((resolve) => setTimeout(resolve, 50)); expect(done).toBe(true); });',
+    'test("one at a time", async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); }); expect(done).toBe(true); });',
+  ].map((code) => ({ code, errors: 1 })),
 });

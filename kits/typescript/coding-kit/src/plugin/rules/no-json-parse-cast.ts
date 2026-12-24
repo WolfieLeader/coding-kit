@@ -74,6 +74,12 @@ function isCheckedNext(cast: AstNode): boolean {
   return names.size === 0;
 }
 
+/** ``JSON.parse(`"${raw}"`) as string``: between the quotes stands a text, or the parse throws. */
+function isQuotedText(text: AstNode, type: AstNode | null | undefined): boolean {
+  const pieces = text.type === "TemplateLiteral" ? (text.quasis ?? []).map(({ value }) => value.cooked ?? "") : [];
+  return type?.type === "TSStringKeyword" && pieces[0] === '"' && pieces.at(-1) === '"';
+}
+
 /** False for a map's own key or a row of the program's own table, which it wrote with `JSON.stringify` from the type. */
 function comesFromOutside(text: AstNode, context: RuleContext): boolean {
   const source = context.sourceCode.getText(resolveConstExpr(text, context) ?? text);
@@ -97,7 +103,7 @@ export const noJsonParseCast: RuleModule = {
     const checkAssertion = (node: AstNode): void => {
       const text = parsedText(node.expression);
       if (text === undefined || !comesFromOutside(text, context)) return;
-      if (isCheckedNext(node) || isSigned(text, context)) return;
+      if (isCheckedNext(node) || isSigned(text, context) || isQuotedText(text, node.typeAnnotation)) return;
       const isSent = originOf(text, context) === "request";
       if (claimsNothing(node.typeAnnotation, isSent)) return;
       // If wrapped in an outer concrete assertion (e.g. `JSON.parse(x) as unknown as T`),

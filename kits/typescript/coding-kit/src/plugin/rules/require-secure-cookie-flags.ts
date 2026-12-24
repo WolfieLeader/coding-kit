@@ -23,13 +23,20 @@ const EFFECT_SET_COOKIE = new Set(["set", "setUnsafe", "setCookie", "setCookieUn
 const EFFECT_SET_COOKIES = new Set(["setAll", "setAllUnsafe", "setCookies", "setCookiesUnsafe"]);
 // `Cookies.setCookie` and `setAllCookie` store a finished Cookie, whose flags came from `makeCookie`.
 const EFFECT_STORE_COOKIE = new Set(["setCookie", "setAllCookie"]);
-/** A cookie that signs someone in, by its name: `session`, `__Host-sid`, `connect.sid`, `auth-token`. */
-const SIGNS_IN = /sess|(?:^|[^a-z])sid(?:$|[^a-z])|auth|token|jwt/i;
+/** A cookie that signs someone in, by its name: `session`, `__Host-sid`, `connect.sid`, `auth-token`, `remember_me`. */
+const SIGNS_IN = /sess|(?:^|[^a-z])sid(?:$|[^a-z])|auth|token|jwt|api_?-?key|remember|refresh/i;
 const CSRF = /[cx]srf/i;
 
-/** `locale=en`: a text that the code wrote, under a name that signs nobody in. There is nothing in it to steal. */
+/** What a visitor chose, by the cookie's name: `theme`, `preferred_team`, `sidebar:state`. */
+const PREFERENCE = /prefer|theme|locale|(?:^|[^a-z])lang(?:$|[^a-z])|language|currency|time_?zone|sidebar|layout/i;
+
+/**
+ * `locale=en`: a text that the code wrote, or a visitor's choice, under a name that signs nobody in. There is nothing
+ * in it to steal.
+ */
 function holdsNoSecret(value: string | undefined, names: readonly string[]): boolean {
-  return value !== undefined && !names.some((name) => SIGNS_IN.test(name) || CSRF.test(name));
+  const isHarmless = value !== undefined || names.some((name) => PREFERENCE.test(name));
+  return isHarmless && !names.some((name) => SIGNS_IN.test(name) || CSRF.test(name));
 }
 
 const HEADER_SETTERS = new Set(["set", "append", "header", "setHeader"]);
@@ -54,7 +61,8 @@ function missingCookieFlagsFromObject(
 ): string[] {
   const obj = resolveConstExpr(optionsNode, context);
   if (obj?.type !== "ObjectExpression") return [];
-  const hasSpread = (obj.properties ?? []).some((p) => p.type === "SpreadElement");
+  const spreads = (obj.properties ?? []).filter((p) => p.type === "SpreadElement");
+  const hasSpread = spreads.length > 0;
 
   const missing: string[] = [];
   const httpOnly = getObjectProperty(obj, "httpOnly");
@@ -75,7 +83,16 @@ function missingCookieFlagsFromObject(
 
   // A page script reads some cookies on purpose, a CSRF token or a theme, and their code says so with
   // `httpOnly: false`, `secure: true` and `sameSite`. It has no business with the one that signs someone in.
-  const isReadOnPurpose = !signsIn && explicitHttpOnlyFalse && explicitSecureTrue && explicitSameSiteSafe;
+  // `{ ...cookieOptions, httpOnly: false }` takes the other two from the project's own defaults, unless this file shows
+  // that they aren't there.
+  const areDefaultsSafe = spreads.every(({ argument }) => {
+    const defaults = resolveConstExpr(argument, context);
+    if (defaults?.type !== "ObjectExpression") return true;
+    return ["secure", "sameSite"].every((name) => getObjectProperty(defaults, name) !== undefined);
+  });
+  const isSpreadSafe = hasSpread && areDefaultsSafe && secure === undefined && sameSite === undefined;
+  const isReadOnPurpose =
+    !signsIn && explicitHttpOnlyFalse && (isSpreadSafe || (explicitSecureTrue && explicitSameSiteSafe));
 
   if (!isReadOnPurpose && (explicitHttpOnlyFalse || (!hasSpread && httpOnly === undefined))) {
     missing.push("httpOnly: true");
@@ -96,8 +113,8 @@ function isExplicitSameSiteSafe(node: AstNode | null | undefined, context: RuleC
   return lower === "lax" || lower === "strict";
 }
 
-function missingCookieFlagsFromHeaderValue(headerValue: string, isFixed: boolean): string[] {
-  if (isFixed && holdsNoSecret(headerValue, [headerValue.split("=")[0] ?? ""])) return [];
+function missingCookieFlagsFromHeaderValue(headerValue: string, isFixed: boolean, name = ""): string[] {
+  if (holdsNoSecret(isFixed ? headerValue : undefined, [headerValue.split("=")[0] ?? "", name])) return [];
   const lower = headerValue.toLowerCase();
   // Cookie deletion (`Max-Age=0`) does not mint a session cookie.
   if (/\bmax-age\s*=\s*0\b/.test(lower)) return [];
@@ -122,6 +139,13 @@ function getHeaderStaticParts(node: AstNode | null | undefined): string | undefi
     return `${left}${right}`;
   }
   return undefined;
+}
+
+/** `PREFERRED_TEAM` in `` `${PREFERRED_TEAM}=${team}; Path=/` ``. */
+function cookieNameVariable(header: AstNode | undefined): string | undefined {
+  return header?.type === "TemplateLiteral" && header.quasis?.[0]?.value.raw === ""
+    ? nameOf(header.expressions?.[0])
+    : undefined;
 }
 
 function isCookieDeletionOptions(optionsNode: AstNode | undefined, context: RuleContext): boolean {
@@ -211,6 +235,17 @@ export const requireSecureCookieFlags: RuleModule = {
     schema: [],
   },
   create(context) {
+    const checkHeader = (item: AstNode): void => {
+      const header = resolveConstExpr(item, context);
+      const text = getHeaderStaticParts(header);
+      if (text === undefined) return;
+      const isFixed = resolveStaticString(item, context) !== undefined;
+      const missing = missingCookieFlagsFromHeaderValue(text, isFixed, cookieNameVariable(header));
+      if (missing.length > 0) {
+        context.report({ node: item, messageId: "missingFlags", data: { missing: missing.join(", ") } });
+      }
+    };
+
     return {
       Property(node) {
         const key = getPropertyName(node.key, Boolean(node.computed));
@@ -221,12 +256,7 @@ export const requireSecureCookieFlags: RuleModule = {
           val.type === "ArrayExpression" ? (val.elements ?? []) : [val];
         for (const item of headerNodes) {
           if (item === null || item === undefined) continue;
-          const text = getHeaderStaticParts(resolveConstExpr(item, context));
-          if (text === undefined) continue;
-          const missing = missingCookieFlagsFromHeaderValue(text, resolveStaticString(item, context) !== undefined);
-          if (missing.length > 0) {
-            context.report({ node: item, messageId: "missingFlags", data: { missing: missing.join(", ") } });
-          }
+          checkHeader(item);
         }
       },
       CallExpression(node) {
@@ -286,12 +316,7 @@ export const requireSecureCookieFlags: RuleModule = {
             rawHeaderArg?.type === "ArrayExpression" ? (rawHeaderArg.elements ?? []) : [args[1]];
           for (const item of headerNodes) {
             if (item === null || item === undefined) continue;
-            const text = getHeaderStaticParts(resolveConstExpr(item, context));
-            if (text === undefined) continue;
-            const missing = missingCookieFlagsFromHeaderValue(text, resolveStaticString(item, context) !== undefined);
-            if (missing.length > 0) {
-              context.report({ node: item, messageId: "missingFlags", data: { missing: missing.join(", ") } });
-            }
+            checkHeader(item);
           }
         }
       },

@@ -1,4 +1,5 @@
 import { getMemberPropertyName, getPropertyName, getStringValue, unwrapExpression, type RuleModule } from "../ast.ts";
+import { isOlderThan } from "../versions.ts";
 
 export const drizzleNoLegacyV0Api: RuleModule = {
   meta: {
@@ -22,9 +23,9 @@ export const drizzleNoLegacyV0Api: RuleModule = {
       ImportDeclaration(node) {
         const mod = getStringValue(node.source);
         if (mod === undefined) return;
-        if (mod === "drizzle-orm" || mod.startsWith("drizzle-orm/")) {
-          importsDrizzle = true;
-        }
+        if (mod !== "drizzle-orm" && !mod.startsWith("drizzle-orm/")) return;
+        if (isOlderThan(context.filename, "drizzle-orm", [1, 0])) return;
+        importsDrizzle = true;
         if (mod === "drizzle-orm") {
           for (const spec of node.specifiers ?? []) {
             if (spec.type === "ImportSpecifier" && getPropertyName(spec.imported) === "relations") {

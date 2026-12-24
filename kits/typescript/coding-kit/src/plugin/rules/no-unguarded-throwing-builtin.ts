@@ -12,6 +12,7 @@ import {
   type AstNode,
   type RuleContext,
   type RuleModule,
+  nameOf,
 } from "../ast.ts";
 import { isGuarded, isSigned, originOf } from "../origin.ts";
 
@@ -40,6 +41,24 @@ function isFunctionNode(node: AstNode): boolean {
   return (
     node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression"
   );
+}
+
+/** `JSON.parse(JSON.stringify(row))`, also with one call around the inner one: the text was written a moment ago. */
+function isOwnJson(node: AstNode | undefined, context: RuleContext): boolean {
+  const text = resolveConstExpr(node, context);
+  const call = text?.type === "CallExpression" && text.arguments?.length === 1 ? text : undefined;
+  // `getItem(JSON.stringify(key))` reads another text, under that key.
+  if (/^(?:find|get|load|read)/.test(nameOf(call?.callee) ?? "")) return false;
+  return [call, call?.arguments?.[0]].some(
+    (made) =>
+      made !== undefined && /^JSON\.stringify\(/.test(context.sourceCode.getText(resolveConstExpr(made, context))),
+  );
+}
+
+/** `JSON.parse(decodeURIComponent(text))` is one place to put a `try` around, and one report. */
+function isInsideThrowing(node: AstNode, context: RuleContext): boolean {
+  const outer = node.parent;
+  return outer?.type === "CallExpression" && getThrowingBuiltinName(context, outer.callee) !== undefined;
 }
 
 /** Text the program didn't write: from a request, or kept by an older release in the browser. */
@@ -169,7 +188,7 @@ function isChecked(text: AstNode, name: string, context: RuleContext): boolean {
   const written = context.sourceCode.getText(text);
   return (
     name === "BigInt" &&
-    isGuarded(text, (part, negated) => {
+    isGuarded(text, context, (part, negated) => {
       const callee = part.type === "CallExpression" && !negated ? unwrapExpression(part.callee) : undefined;
       const pattern = resolveConstExpr(callee?.object, context)?.value;
       return (
@@ -207,6 +226,8 @@ export const noUnguardedThrowingBuiltin: RuleModule = {
           name !== undefined &&
           text !== undefined &&
           isOutsideText(text, context) &&
+          !isInsideThrowing(node, context) &&
+          !(name === "JSON.parse" && isOwnJson(text, context)) &&
           !isInsideGuardedTry(node, context) &&
           !isChecked(text, name, context)
         ) {

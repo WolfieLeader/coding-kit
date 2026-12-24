@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { htmlValidateConfig } from "../src/html-validate/index.ts";
 import { knipConfig } from "../src/knip/index.ts";
 import { defaultOxfmtConfig, oxfmtConfig } from "../src/oxfmt/index.ts";
+import { SCRIPT_FILES } from "../src/oxlint/effective-config.ts";
 import {
   boundaries,
   checkEffectiveConfig,
@@ -448,17 +449,53 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
       "**/test/**",
       "test/**",
       "services/api/e2e/**",
+      "services/e2e_tests/**",
+      "e2e-tests/**",
       "apps/*/src/**/*.test.{ts,tsx}",
     ]) {
       expect(() => defineCodingKitConfig({ ...NODE, paths: { tests: [testGlob] } }), testGlob).not.toThrow();
     }
     // A route folder named test (`app/api/test/route.ts`) is production code, so only `paths.tests` opts it in.
     expect(TEST_FILES).not.toContain("**/test/**");
-    for (const badGlob of ["src/**", "**/*.ts", "src/**/*.ts", "**/e2e/**", "**/src/**", "src/**/test*", "**"]) {
+    for (const badGlob of [
+      "src/**",
+      "**/*.ts",
+      "src/**/*.ts",
+      "**/e2e/**",
+      "e2e-tools/**",
+      "**/src/**",
+      "src/**/test*",
+      "**",
+    ]) {
       expect(() => defineCodingKitConfig({ ...NODE, paths: { tests: [badGlob] } }), badGlob).toThrow(/paths\.tests/);
     }
     for (const badGlob of ["src/*/**", "{src,lib}/**", "**/src/**", "**/**", "*/**"]) {
       expect(() => defineCodingKitConfig({ ...NODE, paths: { config: [badGlob] } }), badGlob).toThrow(/paths\.config/);
+    }
+  });
+
+  it("knows a test, a script and a stand-in by their place, and takes a page or a route for none of them", () => {
+    const isIn = (globs: readonly string[], file: string) => globs.some((glob) => path.matchesGlob(file, glob));
+    for (const file of ["src/__mocks__/stripe.ts", "apps/web/playwright/login.ts", "packages/e2e/users.ts"]) {
+      expect(isIn(TEST_FILES, file), file).toBe(true);
+    }
+    for (const file of [
+      "apps/scripts/seed.ts",
+      "src/dev/fake-server.ts",
+      "src/dev/mock-server.ts",
+      "src/mail.mock.ts",
+      "src/__fixtures__/a.ts",
+    ]) {
+      expect(isIn(SCRIPT_FILES, file), file).toBe(true);
+    }
+    for (const file of [
+      "app/api/test/route.ts",
+      "app/scripts/page.tsx",
+      "app/fixtures/page.tsx",
+      "src/mocks.ts",
+      "src/routes/mock-interviews.ts",
+    ]) {
+      expect(isIn([...TEST_FILES, ...SCRIPT_FILES], file), file).toBe(false);
     }
   });
 

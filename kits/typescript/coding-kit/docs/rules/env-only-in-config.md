@@ -30,4 +30,4 @@ if (process.env.NODE_ENV === "test") {
 
 ## Details
 
-Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` / Workers `c.env.*_SECRET` reads to the config module. Writes and `NODE_ENV` pass. With `astro: true` (on under Astro), point to `astro:env`, since Astro writes `import.meta.env` values into the build.
+Restrict `process.env` / `import.meta.env` / `Bun.env` / `Deno.env` / Workers `c.env.*_SECRET` reads to the config module. Writes and `NODE_ENV` pass, and so does what a shell or a terminal says about itself (`TERM`, `HOME`, `NO_COLOR`). With `astro: true` (on under Astro), point to `astro:env`, since Astro writes `import.meta.env` values into the build.

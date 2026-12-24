@@ -79,10 +79,16 @@ func IsGenerated(f *ast.File) bool {
 }
 
 // IsTestFile reports whether f holds test code: a _test.go file, or a helper
-// or a stand-in server that imports testing. A file that asks testing.Testing()
-// runs outside tests too.
+// or a stand-in server that imports testing or testify. A file that asks
+// testing.Testing() runs outside tests too.
 func IsTestFile(pass *analysis.Pass, f *ast.File) bool {
 	if strings.HasSuffix(pass.Fset.Position(f.Pos()).Filename, "_test.go") {
+		return true
+	}
+
+	if slices.ContainsFunc(f.Imports, func(imp *ast.ImportSpec) bool {
+		return strings.HasPrefix(imp.Path.Value, `"github.com/stretchr/testify/`)
+	}) {
 		return true
 	}
 

@@ -1,4 +1,5 @@
 import {
+  closest,
   FUNCTION_TYPES,
   findVariable,
   getBlockStatements,
@@ -435,8 +436,19 @@ function isFixedList(node: AstNode | undefined): boolean {
   return items !== undefined && items.every((item) => item !== null && item.type !== "SpreadElement");
 }
 
+/** The end of a scope runs when the work is over, so a failure there has nobody left to tell. */
+function isFinalizer(node: AstNode): boolean {
+  return (
+    closest(node, (around) => {
+      const callee = around.type === "CallExpression" ? unwrapExpression(around.callee) : undefined;
+      return getMemberPropertyName(callee) === "addFinalizer";
+    }) !== undefined
+  );
+}
+
 /** `Effect.ignoreCause` with no `{ log: true }` or level: it hides bugs (defects), where `Effect.ignore` does not. */
-function swallowsError(method: string, args: readonly AstNode[]): boolean {
+function swallowsError(node: AstNode, method: string, args: readonly AstNode[]): boolean {
+  if (isFinalizer(node)) return false;
   if (method !== "ignoreCause") return false;
   return !args.some((arg) => {
     const target = unwrapExpression(arg);
@@ -546,7 +558,7 @@ function inspectCatchCall(
 ): boolean {
   if (CATCH_METHODS.has(method) && args.length > 0) {
     const handler = args[args.length - 1];
-    if (isSilentSwallowHandler(handler, effectNames)) {
+    if (isSilentSwallowHandler(handler, effectNames) && !isFinalizer(node)) {
       report(node, "swallowedError", { method });
     }
     return true;
@@ -808,7 +820,7 @@ export const effectErrorChannel: RuleModule = {
           return;
         }
 
-        if (swallowsError(method, args)) {
+        if (swallowsError(node, method, args)) {
           context.report({ node, messageId: "swallowedError", data: { method } });
         }
       },
@@ -833,7 +845,7 @@ export const effectErrorChannel: RuleModule = {
           const prevMethod = getEffectMethod(prev, effectNames);
           return prevMethod !== undefined && ERROR_OBSERVING_PIPE_METHOD.test(prevMethod);
         });
-        if (!priorObserved) {
+        if (!priorObserved && !isFinalizer(node)) {
           context.report({ node, messageId: "swallowedError", data: { method } });
         }
       },

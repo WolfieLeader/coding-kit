@@ -32,4 +32,4 @@ element.append(item);
 
 ## Details
 
-Refuse a dynamic string in a DOM API that parses HTML: `innerHTML`, `outerHTML` and `srcdoc` (also through `setAttribute`), `insertAdjacentHTML`, `document.write`/`writeln`, `createContextualFragment`, `setHTMLUnsafe` and `parseHTMLUnsafe`. Static strings, `textContent` and the Sanitizer API's `setHTML` pass; the one module that renders HTML through DOMPurify lifts it with `override()`, as with `react/no-danger`.
+Refuse a dynamic string in a DOM API that parses HTML: `innerHTML`, `outerHTML` and `srcdoc` (also through `setAttribute`), `insertAdjacentHTML`, `document.write`/`writeln`, `createContextualFragment`, `setHTMLUnsafe` and `parseHTMLUnsafe`. Static strings, `textContent`, the Sanitizer API's `setHTML`, a `<template>` that the code only reads, and a frame whose `sandbox` allows no scripts pass; the one module that renders HTML through DOMPurify lifts it with `override()`, as with `react/no-danger`.

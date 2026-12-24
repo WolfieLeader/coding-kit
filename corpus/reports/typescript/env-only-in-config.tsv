@@ -19,10 +19,8 @@
 -	anomalyco/browse/cli/src/paths.ts:15:28
 -	anomalyco/browse/cli/src/paths.ts:15:64
 -	anomalyco/browse/cli/src/paths.ts:18:46
--	anomalyco/browse/cli/src/paths.ts:209:106
 -	anomalyco/browse/cli/src/paths.ts:261:54
 -	anomalyco/browse/cli/src/paths.ts:278:83
--	anomalyco/browse/cli/src/paths.ts:60:46
 -	anomalyco/browse/cli/src/relay/client.ts:579:29
 -	anomalyco/browse/cli/src/relay/housekeeping.ts:91:35
 -	anomalyco/browse/cli/src/relay/lifecycle.ts:431:41
@@ -41,12 +39,9 @@
 -	anomalyco/browse/cli/src/setup/agent-config.ts:43:11
 -	anomalyco/browse/cli/src/setup/agent-config.ts:61:18
 -	anomalyco/browse/cli/src/setup/agent-config.ts:61:60
--	anomalyco/browse/cli/src/setup/binary.ts:119:31
-false	anomalyco/browse/cli/src/setup/binary.ts:120:16	installer reads the user's zsh folder, a shell fact rather than app config
 -	anomalyco/browse/cli/src/setup/binary.ts:69:48
 -	anomalyco/browse/cli/src/setup/binary.ts:69:7
 -	anomalyco/browse/cli/src/setup/binary.ts:69:87
--	anomalyco/browse/cli/src/setup/binary.ts:70:8
 -	anomalyco/browse/cli/src/setup/browsers.ts:124:18
 -	anomalyco/browse/cli/src/setup/browsers.ts:327:17
 -	anomalyco/browse/cli/src/setup/browsers.ts:72:19
@@ -55,13 +50,9 @@ false	anomalyco/browse/cli/src/setup/binary.ts:120:16	installer reads the user's
 -	anomalyco/browse/cli/src/setup/browsers.ts:74:49
 -	anomalyco/browse/cli/src/setup/legacy-runtime.ts:50:30
 -	anomalyco/browse/cli/src/setup/legacy.ts:11:24
--	anomalyco/browse/cli/src/setup/legacy.ts:14:22
 -	anomalyco/browse/cli/src/setup/legacy.ts:90:59
 -	anomalyco/browse/cli/src/setup/mcp.ts:224:16
 -	anomalyco/browse/cli/src/setup/migrate.ts:291:7
--	anomalyco/browse/cli/src/setup/migrate.ts:327:43
--	anomalyco/browse/cli/src/setup/migrate.ts:327:90
--	anomalyco/browse/cli/src/setup/migrate.ts:328:7
 -	anomalyco/browse/cli/src/update.ts:141:41
 -	anomalyco/browse/cli/src/update.ts:54:20
 -	anomalyco/browse/cli/src/update/auto-update.ts:118:102
@@ -118,10 +109,6 @@ false	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/host.ts:699:21	e
 -	anomalyco/opencode/packages/cli/src/commands/handlers/default.ts:110:21
 -	anomalyco/opencode/packages/cli/src/commands/handlers/default.ts:114:15
 -	anomalyco/opencode/packages/cli/src/commands/handlers/stats.ts:328:29
--	anomalyco/opencode/packages/cli/src/commands/handlers/stats.ts:52:40
--	anomalyco/opencode/packages/cli/src/commands/handlers/uninstall.ts:125:15
--	anomalyco/opencode/packages/cli/src/commands/handlers/uninstall.ts:126:15
--	anomalyco/opencode/packages/cli/src/commands/handlers/uninstall.ts:145:54
 -	anomalyco/opencode/packages/cli/src/config/config.ts:32:21
 -	anomalyco/opencode/packages/cli/src/config/config.ts:33:50
 -	anomalyco/opencode/packages/cli/src/database-path.ts:6:5
@@ -165,24 +152,20 @@ false	anomalyco/opencode/packages/cli-rs/crates/plugin/src/pipe/host.ts:699:21	e
 -	anomalyco/opencode/packages/cli/src/server-process.ts:49:21
 -	anomalyco/opencode/packages/cli/src/server-process.ts:81:21
 -	anomalyco/opencode/packages/cli/src/services/standalone.ts:29:13
--	anomalyco/opencode/packages/cli/src/services/updater.ts:213:35
 -	anomalyco/opencode/packages/cli/src/services/updater.ts:241:52
 real	anomalyco/opencode/packages/cli/src/services/updater.ts:241:9	same setting is also read in server-process.ts, so the two can drift
 -	anomalyco/opencode/packages/cli/src/services/updater.ts:608:50
 -	anomalyco/opencode/packages/cli/src/ssh-askpass.ts:11:56
 -	anomalyco/opencode/packages/cli/src/ssh-askpass.ts:18:14
 -	anomalyco/opencode/packages/cli/src/ssh-askpass.ts:20:16
--	anomalyco/opencode/packages/client/src/service-probe.ts:44:15
 -	anomalyco/opencode/packages/core/perf/snapshot.ts:26:14
 -	anomalyco/opencode/packages/core/src/config/variable.ts:29:35
 -	anomalyco/opencode/packages/core/src/database/v1-migration.bun.ts:829:7
 -	anomalyco/opencode/packages/core/src/effect/websocket-constructor/options.ts:22:65
 -	anomalyco/opencode/packages/core/src/filesystem/watcher-binding.ts:11:5
 -	anomalyco/opencode/packages/core/src/flag/resolve.ts:18:23
--	anomalyco/opencode/packages/core/src/git.ts:255:20
 -	anomalyco/opencode/packages/core/src/git.ts:256:61
 -	anomalyco/opencode/packages/core/src/git.ts:266:9
--	anomalyco/opencode/packages/core/src/git.ts:267:19
 -	anomalyco/opencode/packages/core/src/git.ts:268:30
 -	anomalyco/opencode/packages/core/src/image/photon-wasm.node.ts:3:16
 false	anomalyco/opencode/packages/core/src/integration.ts:463:58	looks up variable names that each provider lists at run time
@@ -252,13 +235,6 @@ false	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:64:1
 -	anomalyco/opencode/packages/core/src/plugin/provider/snowflake-cortex.ts:173:40
 -	anomalyco/opencode/packages/core/src/plugin/provider/snowflake-cortex.ts:262:10
 -	anomalyco/opencode/packages/core/src/plugin/provider/snowflake-cortex.ts:262:48
--	anomalyco/opencode/packages/core/src/plugin/skill.ts:100:50
--	anomalyco/opencode/packages/core/src/plugin/skill.ts:100:7
--	anomalyco/opencode/packages/core/src/plugin/skill.ts:101:34
--	anomalyco/opencode/packages/core/src/plugin/skill.ts:101:7
--	anomalyco/opencode/packages/core/src/plugin/skill.ts:102:44
--	anomalyco/opencode/packages/core/src/plugin/skill.ts:102:7
--	anomalyco/opencode/packages/core/src/plugin/skill.ts:111:5
 -	anomalyco/opencode/packages/core/src/plugin/skill.ts:112:5
 -	anomalyco/opencode/packages/core/src/plugin/skill.ts:113:5
 -	anomalyco/opencode/packages/core/src/plugin/skill.ts:70:60
@@ -271,12 +247,9 @@ false	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:64:1
 -	anomalyco/opencode/packages/core/src/shell/parse.ts:634:28
 -	anomalyco/opencode/packages/core/src/shell/parse.ts:635:17
 -	anomalyco/opencode/packages/core/src/shell/select.ts:109:9
--	anomalyco/opencode/packages/core/src/shell/select.ts:184:17
--	anomalyco/opencode/packages/core/src/shell/select.ts:193:39
 -	anomalyco/opencode/packages/core/src/util/git-executable.ts:24:18
 -	anomalyco/opencode/packages/core/src/util/which.ts:12:48
 -	anomalyco/opencode/packages/core/src/util/which.ts:12:71
--	anomalyco/opencode/packages/core/src/util/which.ts:6:42
 -	anomalyco/opencode/packages/core/src/util/which.ts:6:62
 -	anomalyco/opencode/packages/core/src/wellknown.ts:90:79
 -	anomalyco/opencode/packages/data/app/src/lib/flag.ts:5:11
@@ -308,8 +281,6 @@ false	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:64:1
 -	anomalyco/opencode/packages/plugins/s3-artifacts/index.ts:85:62
 -	anomalyco/opencode/packages/plugins/vercel-artifacts/index.ts:35:60
 -	anomalyco/opencode/packages/plugins/vercel-artifacts/index.ts:37:70
--	anomalyco/opencode/packages/tui/src/app.tsx:269:22
--	anomalyco/opencode/packages/tui/src/app.tsx:269:62
 -	anomalyco/opencode/packages/tui/src/app.tsx:285:13
 -	anomalyco/opencode/packages/tui/src/app.tsx:379:49
 -	anomalyco/opencode/packages/tui/src/app.tsx:386:43
@@ -327,27 +298,14 @@ false	anomalyco/opencode/packages/core/src/plugin/provider/google-vertex.ts:64:1
 -	anomalyco/opencode/packages/tui/src/context/editor.ts:117:19
 -	anomalyco/opencode/packages/tui/src/context/editor.ts:117:55
 -	anomalyco/opencode/packages/tui/src/context/editor.ts:121:25
--	anomalyco/opencode/packages/tui/src/context/editor.ts:121:60
 -	anomalyco/opencode/packages/tui/src/editor-zed.ts:189:5
--	anomalyco/opencode/packages/tui/src/editor.ts:15:18
--	anomalyco/opencode/packages/tui/src/editor.ts:15:40
 -	anomalyco/opencode/packages/tui/src/feature-plugins/system/storybook/media.tsx:41:33
 -	anomalyco/opencode/packages/tui/src/mini/theme.ts:324:23
 -	anomalyco/opencode/packages/tui/src/plugin/builtins.ts:33:7
 -	anomalyco/opencode/packages/tui/src/util/system.ts:14:63
--	anomalyco/opencode/packages/tui/src/util/system.ts:19:19
--	anomalyco/opencode/packages/tui/src/util/system.ts:19:47
--	anomalyco/opencode/packages/tui/src/util/system.ts:20:19
-false	anomalyco/opencode/packages/tui/src/util/system.ts:20:58	describes the user's terminal, a machine fact rather than app config
--	anomalyco/opencode/packages/tui/src/util/system.ts:21:23
--	anomalyco/opencode/packages/tui/src/util/system.ts:21:55
 -	anomalyco/opencode/packages/tui/src/util/watch.ts:11:20
 real	anomalyco/opencode/packages/tui/src/util/watch.ts:11:64	same switch is parsed again by hand in server-process.ts
 -	anomalyco/opencode/packages/util/src/cross-spawn-spawner.ts:173:57
--	anomalyco/opencode/packages/util/src/global-roots.ts:5:14
--	anomalyco/opencode/packages/util/src/global-roots.ts:6:15
--	anomalyco/opencode/packages/util/src/global-roots.ts:7:16
--	anomalyco/opencode/packages/util/src/global-roots.ts:8:15
 -	anomalyco/opencode/packages/util/src/global.ts:17:12
 -	anomalyco/opencode/packages/util/src/global.ts:79:42
 real	anomalyco/opencode/packages/util/src/observability.ts:22:15	hidden default repeats the read that the CLI entry already does
@@ -405,7 +363,6 @@ real	anomalyco/opencode/packages/util/src/observability.ts:22:15	hidden default 
 real	kitlangton/motel/src/localServer.ts:43:14	config.ts exists and is imported, yet this is read here twice
 -	kitlangton/motel/src/localServer.ts:515:18
 -	kitlangton/motel/src/locator.ts:62:17
--	kitlangton/motel/src/registry.ts:10:2
 -	kitlangton/motel/src/registry.ts:18:36
 -	kitlangton/motel/src/startupBench.ts:13:36
 -	midday-ai/midday/apps/api/src/bot/runtime.ts:241:13
@@ -614,7 +571,6 @@ real	midday-ai/midday/apps/worker/src/utils/accounting-auth.ts:74:19	provider cr
 -	midday-ai/midday/packages/cache/src/shared-redis.ts:7:7
 -	midday-ai/midday/packages/cache/src/shared-redis.ts:8:12
 -	midday-ai/midday/packages/categories/src/embeddings.ts:4:24
--	midday-ai/midday/packages/cli/src/config/store.ts:21:15
 -	midday-ai/midday/packages/cli/src/config/store.ts:79:18
 -	midday-ai/midday/packages/customers/src/enrichment/company-enrich.ts:68:18
 -	midday-ai/midday/packages/db/src/client.ts:105:21

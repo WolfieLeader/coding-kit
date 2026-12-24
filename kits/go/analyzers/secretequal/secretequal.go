@@ -31,8 +31,10 @@
 // constant or a text put together with one (issuer+"/oauth/token", but not
 // "Bearer "+token); a digest that a Hash function returns for one value, since
 // a second is a key; two fields of one value (r.Password != r.PasswordConfirm), since the
-// caller sent both; and one field, other than a password, of two values both
-// named as stored (row.Token != current.Token).
+// caller sent both; one field, other than a password, of two values both named
+// as stored (row.Token != current.Token); two fields or more of a value and its
+// older copy, compared in one condition to see whether anything changed; and a
+// token looked for among the words of a header with strings.EqualFold.
 package secretequal
 
 import (
@@ -78,6 +80,9 @@ var hashedWords = []string{"signature", "hmac", "password", "passwd"}
 // storedWords mark a value the program holds, not one the caller sent.
 var storedWords = []string{"row", "record", "stored", "existing", "current", "saved", "persisted", "previous", "prev", "prior"}
 
+// olderWords mark a copy that was kept to see whether something changed.
+var olderWords = []string{"last", "old", "previous", "prev", "prior"}
+
 var passwordWords = []string{"password", "passwd"}
 
 // untypedWords mark a value that nobody types into a form.
@@ -119,10 +124,11 @@ const message = "compare secrets in constant time with subtle.ConstantTimeCompar
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
 		vars := hashSums(pass.TypesInfo, insp)
+		kept := copies(pass.TypesInfo, insp)
 		guessed := false // whether a guess can reach the file at hand
 		nodes := []ast.Node{(*ast.File)(nil), (*ast.BinaryExpr)(nil), (*ast.CallExpr)(nil)}
 
-		insp.WithStack(nodes, func(n ast.Node, push bool, _ []ast.Node) bool {
+		insp.WithStack(nodes, func(n ast.Node, push bool, stack []ast.Node) bool {
 			if !push {
 				return false
 			}
@@ -134,12 +140,12 @@ func run(pass *analysis.Pass) (any, error) {
 				// A test compares what it made itself; nothing there is timed by an attacker.
 				return !typeutil.IsGenerated(n) && !typeutil.IsTestFile(pass, n)
 			case *ast.BinaryExpr:
-				if (n.Op == token.EQL || n.Op == token.NEQ) && comparesSecret(pass, vars, guessed, n.X, n.Y) {
+				if (n.Op == token.EQL || n.Op == token.NEQ) && comparesSecret(pass, vars, guessed, n.X, n.Y) && !asksChange(pass.TypesInfo, kept, condition(stack)) {
 					pass.Reportf(n.OpPos, message)
 				}
 			case *ast.CallExpr:
 				fn := typeutil.CalleeFunc(pass.TypesInfo, n)
-				if (typeutil.IsFunc(fn, "bytes", "Equal") || typeutil.IsFunc(fn, "strings", "EqualFold")) &&
+				if (typeutil.IsFunc(fn, "bytes", "Equal") || typeutil.IsFunc(fn, "strings", "EqualFold") && !headerWord(pass.TypesInfo, stack, n)) &&
 					len(n.Args) == 2 && comparesSecret(pass, vars, guessed, n.Args[0], n.Args[1]) {
 					pass.Reportf(n.Pos(), message)
 				}
@@ -260,6 +266,140 @@ func comparesSecret(pass *analysis.Pass, vars macVars, guessed bool, x, y ast.Ex
 
 	return !public(pass, x) && !public(pass, y) && !typedTwice(pass, x, y) && (secretName(pass, guessed, x) || secretName(pass, guessed, y)) &&
 		!storedFields(pass.TypesInfo, x, y)
+}
+
+// headerWord says whether strings.EqualFold looks for a word in a header, such
+// as Connection: HTTP calls it a token, and its case does not matter. The word
+// comes from a loop over the parts of a text: strings.SplitSeq(value, ",").
+func headerWord(info *types.Info, stack []ast.Node, call *ast.CallExpr) bool {
+	named := slices.ContainsFunc(call.Args, func(arg ast.Expr) bool {
+		id, ok := ast.Unparen(arg).(*ast.Ident)
+
+		return ok && id.Name == "token"
+	})
+
+	return named && slices.ContainsFunc(stack, func(n ast.Node) bool {
+		loop, ok := n.(*ast.RangeStmt)
+		if !ok {
+			return false
+		}
+
+		parts, ok := ast.Unparen(loop.X).(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+
+		fn := typeutil.CalleeFunc(info, parts)
+
+		return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "strings" &&
+			(strings.HasPrefix(fn.Name(), "Split") || strings.HasPrefix(fn.Name(), "Fields")) &&
+			slices.ContainsFunc(call.Args, func(arg ast.Expr) bool { return mentions(info, arg, loop.Key) || mentions(info, arg, loop.Value) })
+	})
+}
+
+// mentions says whether e holds the variable that loop declares as name.
+func mentions(info *types.Info, e, name ast.Expr) bool {
+	declared, ok := name.(*ast.Ident)
+	if !ok || declared.Name == "_" {
+		return false
+	}
+
+	found := false
+
+	ast.Inspect(e, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		found = found || ok && info.Uses[id] != nil && info.Uses[id] == info.Defs[declared]
+
+		return !found
+	})
+
+	return found
+}
+
+// copies finds the variables that hold a copy of the program's own field:
+// lastAccessToken in lastAccessToken = tok.AccessToken. What a caller sent, and
+// what a parameter holds, is no copy.
+func copies(info *types.Info, insp *inspector.Inspector) map[types.Object]bool {
+	kept := map[types.Object]bool{}
+	assignments(insp, func(id *ast.Ident, value ast.Expr) {
+		field, ok := ast.Unparen(value).(*ast.SelectorExpr)
+		if !ok || info.Selections[field] == nil || containsAny(pathWords(field), requestWords) {
+			return
+		}
+		if obj := info.ObjectOf(id); obj != nil {
+			kept[obj] = true
+		}
+	})
+
+	return kept
+}
+
+// asksChange says whether cond compares two fields or more of a value and its
+// older copy: tok.Access != lastAccess || tok.Refresh != lastRefresh. One alone
+// can be a guess at an older secret that is still accepted, and so can any with
+// a value that a caller passes.
+func asksChange(info *types.Info, kept map[types.Object]bool, cond ast.Expr) bool {
+	pairs := 0
+
+	ast.Inspect(cond, func(n ast.Node) bool {
+		bin, ok := n.(*ast.BinaryExpr)
+		if ok && (bin.Op == token.EQL || bin.Op == token.NEQ) &&
+			(olderCopy(info, kept, bin.Op, bin.X, bin.Y) || olderCopy(info, kept, bin.Op, bin.Y, bin.X)) {
+			pairs++
+		}
+
+		return true
+	})
+
+	return pairs > 1
+}
+
+// olderCopy says whether was and is hold one field, and was the older one:
+// lastAccessToken and tok.AccessToken, or prior.Token and saved.Token. Under ==
+// two values can be a stored one and a guess, so there was must be a copy that
+// this package made itself.
+func olderCopy(info *types.Info, kept map[types.Object]bool, op token.Token, was, is ast.Expr) bool {
+	field, ok := ast.Unparen(is).(*ast.SelectorExpr)
+	if !ok || containsAny(pathWords(is), requestWords) || containsAny(pathWords(was), requestWords) {
+		return false
+	}
+
+	if sel, ok := ast.Unparen(was).(*ast.SelectorExpr); ok {
+		owner, isVar := ast.Unparen(sel.X).(*ast.Ident)
+
+		return sel.Sel.Name == field.Sel.Name && containsAny(pathWords(sel.X), olderWords) &&
+			(op == token.NEQ || isVar && kept[info.Uses[owner]])
+	}
+
+	id, ok := ast.Unparen(was).(*ast.Ident)
+	if !ok || !kept[info.Uses[id]] {
+		return false
+	}
+
+	words := pathWords(was)
+
+	return len(words) > 1 && slices.Contains(olderWords, words[0]) && slices.Equal(words[1:], typeutil.Words(field.Sel.Name))
+}
+
+// condition returns the whole && and || expression that the last node of stack is part of.
+func condition(stack []ast.Node) ast.Expr {
+	var cond ast.Expr
+
+	for _, n := range slices.Backward(stack) {
+		switch n := n.(type) {
+		case *ast.ParenExpr:
+			cond = n
+		case *ast.BinaryExpr:
+			if cond != nil && n.Op != token.LAND && n.Op != token.LOR {
+				return cond
+			}
+			cond = n
+		default:
+			return cond
+		}
+	}
+
+	return cond
 }
 
 // public says whether e is a digest that a Hash function returns, whose timing

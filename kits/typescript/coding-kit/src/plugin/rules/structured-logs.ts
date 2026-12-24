@@ -5,6 +5,7 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
+  isClientStatement,
   isGlobalOrBareIdentifier,
   isStaticString,
   unwrapExpression,
@@ -125,16 +126,6 @@ function readerOf(program: AstNode, context: RuleContext): "command" | "page" | 
 
 const RUNTIMES = new Set(["Bun", "process"]);
 const PAGE_GLOBALS = new Set(["document", "window"]);
-
-/** `"use client"`, or an import of a hook from React. */
-function isClientStatement(node: AstNode): boolean {
-  if (node.type === "ExpressionStatement") return getStringValue(node.expression) === "use client";
-  return (
-    node.type === "ImportDeclaration" &&
-    getStringValue(node.source) === "react" &&
-    (node.specifiers ?? []).some(({ imported }) => /^use[A-Z]/.test(getIdentifierName(imported) ?? ""))
-  );
-}
 
 /** A page's own failure goes to the browser's console: no server logger runs there. */
 const PAGE_METHODS = new Set(["error", "warn"]);

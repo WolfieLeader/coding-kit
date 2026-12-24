@@ -228,3 +228,22 @@ func rotated(row, current row) bool {
 	return row.Token != current.Token
 }
 ```
+
+## Look-alike: did anything change
+
+```ts
+type Session = { refreshToken: string; accessToken: string };
+
+export const changed = (next: Session, old: Session) =>
+  next.refreshToken !== old.refreshToken || next.accessToken !== old.accessToken;
+```
+
+```go
+package auth
+
+type session struct{ RefreshToken, AccessToken string }
+
+func changed(next, old session) bool {
+	return next.RefreshToken != old.RefreshToken || next.AccessToken != old.AccessToken
+}
+```

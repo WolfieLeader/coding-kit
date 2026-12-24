@@ -55,6 +55,11 @@ function isRuleEnabledError(value: unknown): boolean {
 
 /** Prod-only rules that coding-kit itself lifts in its generated test-file override. */
 const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
+  "coding-kit/drizzle-no-outer-db-in-tx",
+  "coding-kit/drizzle-write-needs-where",
+  "coding-kit/no-local-date-string",
+  "coding-kit/no-plain-secret-compare",
+  "coding-kit/safe-file-mode",
   "coding-kit/no-junk-drawer-folders",
   "coding-kit/bounded-decompress",
   "coding-kit/require-fetch-deadline",
@@ -101,30 +106,45 @@ const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
 ]);
 
 /**
- * Code that a person or CI runs by hand, examples included. Only at the root and in a package: `app/scripts/page.tsx` is a page, and
- * Astro keeps browser code in `src/scripts`. `paths.scripts` names any other folder.
+ * Code that a person or CI runs by hand, examples included, and what stands in for a real service while someone develops:
+ * `fake-server.ts`, `mail.mock.ts`. A product can have mock interviews and mock exams, so of `mock-*` only the names of
+ * what stands in for something count. Folders count only at the root and in a package: `app/scripts/page.tsx` is a page,
+ * `app/fixtures/page.tsx` can list football games, and Astro keeps browser code in `src/scripts`. `paths.scripts` names
+ * any other folder.
  */
 export const SCRIPT_FILES: readonly string[] = [
   "{script,scripts,bench,benchmarks,examples}/**",
   ".github/scripts/**",
   "{apps,packages,services}/*/{script,scripts,bench,benchmarks,examples}/**",
+  "{apps,packages,services}/{script,scripts}/**",
+  "**/{fake,simulated,stub}-*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+  "**/mock-{api,backend,client,data,db,provider,server,service}*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+  "**/*.{fake,mock,stub}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+  "**/{__fixtures__,__mocks__}/**",
 ];
 
 /**
- * Rules about code that serves people: its logs, its state between requests, its limits. A script prints to a
- * terminal, runs once and stops where someone sees it. The rules on secrets, SQL, shells and TLS stay on there.
+ * Rules about code that serves people: its logs, its state between requests, its limits, and what a stranger can send
+ * it. A script prints to a terminal, runs once and stops where someone sees it, and nobody else calls it. The rules on
+ * SQL, shells, TLS, weak crypto and printed secrets stay on there.
  */
 export const SCRIPT_LIFTED_RULES: readonly string[] = [
+  "coding-kit/bounded-decompress",
   "coding-kit/env-only-in-config",
   "coding-kit/fetch-body-consumed",
   "coding-kit/no-cwd-relative-read",
+  "coding-kit/no-dynamic-member-write",
   "coding-kit/no-dynamic-regexp",
   "coding-kit/no-json-parse-cast",
   "coding-kit/no-module-state",
+  "coding-kit/no-plain-secret-compare",
   "coding-kit/no-type-predicates",
   "coding-kit/no-unguarded-throwing-builtin",
   "coding-kit/require-fetch-deadline",
+  "coding-kit/require-server-input-validation",
+  "coding-kit/safe-redirect",
   "coding-kit/structured-logs",
+  "coding-kit/websocket-server-security",
 ];
 
 export interface EffectiveConfigCheckOptions {
@@ -215,10 +235,10 @@ export function isCatchAllSourceGlob(glob: string): boolean {
   return false;
 }
 
-// Explicit test-only globs: `*.test.*` files and `__tests__/**`, `tests/**` or `test/**` folders under any folders
-// (`src/**/*.spec.ts`), and `e2e/**`, `tear/**` (property tests) or `test-utils/**` under named or `*` folders (`services/api/e2e/**`).
+// Explicit test-only globs: `*.test.*` files and `__mocks__/**`, `__tests__/**`, `tests/**` or `test/**` folders under any
+// folders (`src/**/*.spec.ts`), and `e2e/**`, `e2e-tests/**`, `playwright/**`, `tear/**` (property tests) or `test-utils/**` under named or `*` folders (`services/api/e2e/**`).
 export const SAFE_TEST_FILE_GLOB_RE =
-  /^(?:(?:[^/*{}]+\/|\*\*?\/)*(?:\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:__tests__|tests?)\/\*\*)|(?:(?:[^/*{}]+|\*)\/)*(?:e2e|tear|test-utils)\/\*\*)$/;
+  /^(?:(?:[^/*{}]+\/|\*\*?\/)*(?:\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:__mocks__|__tests__|tests?)\/\*\*)|(?:(?:[^/*{}]+|\*)\/)*(?:e2e(?:[-_]tests?)?|playwright|tear|test-utils)\/\*\*)$/;
 
 export function isSafeTestFileGlob(glob: string): boolean {
   if (glob.includes("..") || glob.startsWith("/") || isCatchAllSourceGlob(glob)) return false;

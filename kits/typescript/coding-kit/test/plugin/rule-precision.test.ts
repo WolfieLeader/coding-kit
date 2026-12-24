@@ -1053,7 +1053,7 @@ tsxTester.run(
     invalid: [
       {
         // Two inline SVGs with one gradient ID: hiding the first unpaints the second.
-        code: 'const el = <linearGradient id="g" />;',
+        code: 'const GoogleIcon = () => <linearGradient id="g" />;',
         errors: [{ messageId: "staticId" }],
       },
       {

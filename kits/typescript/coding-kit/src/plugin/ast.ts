@@ -66,6 +66,7 @@ export interface AstNode {
   readonly tag?: AstNode | null;
   readonly quasi?: AstNode | null;
   readonly typeAnnotation?: AstNode | null;
+  readonly elementTypes?: readonly AstNode[];
   readonly typeName?: AstNode | null;
   readonly typeArguments?: AstNode | null;
   readonly returnType?: AstNode | null;
@@ -601,6 +602,32 @@ export function getPropertyName(node: AstNode | null | undefined, computed = fal
 export function getMemberPropertyName(node: AstNode | null | undefined): string | undefined {
   if (node?.type !== "MemberExpression") return undefined;
   return getPropertyName(node.property, Boolean(node.computed));
+}
+
+/** `"use client"`, or an import of a hook from React: the file runs in a page. */
+export function isClientStatement(node: AstNode): boolean {
+  if (node.type === "ExpressionStatement") return getStringValue(node.expression) === "use client";
+  return (
+    node.type === "ImportDeclaration" &&
+    getStringValue(node.source) === "react" &&
+    (node.specifiers ?? []).some(({ imported }) => /^use[A-Z]/.test(getIdentifierName(imported) ?? ""))
+  );
+}
+
+/** What a framework calls for a request, in a file that can hold a page too: Remix, Next.js, Astro and SvelteKit. */
+const REQUEST_HANDLERS = /^(?:action|getServerSideProps|loader|DELETE|GET|PATCH|POST|PUT)$/;
+
+/** Whether a file exports a function that a server runs for each request. */
+export function answersRequests(program: AstNode): boolean {
+  return asNodeList(program.body).some((statement) => {
+    if (statement.type !== "ExportNamedDeclaration") return false;
+    const names = [
+      statement.declaration?.id,
+      ...(statement.declaration?.declarations ?? []).map(({ id }) => id),
+      ...(statement.specifiers ?? []).map(({ exported }) => exported),
+    ];
+    return names.some((name) => REQUEST_HANDLERS.test(getIdentifierName(name) ?? ""));
+  });
 }
 
 export function isTestFile(context: RuleContext): boolean {

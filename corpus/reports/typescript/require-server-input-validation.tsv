@@ -3,7 +3,6 @@ false	anomalyco/opencode/packages/data/app/src/routes/[lab]/[model].tsx:66:39	pu
 false	anomalyco/opencode/packages/data/app/src/routes/[lab]/[model].tsx:66:57	public read, any text is a valid lookup, bad types just fail
 false	anomalyco/opencode/packages/data/app/src/routes/[lab]/index.tsx:51:37	public read, any text is a valid lookup, bad types just fail
 real	anomalyco/opencode/services/legacy/src/share.ts:165:24	a body with no sessionID throws, and the client gets a 500
-false	anomalyco/opencode/services/site/script/assets/stub-model.ts:59:32	a demo script serves only itself
 false	anomalyco/opencode/services/site/src/lib/changelog.ts:49:43	page is clamped to range, a bad value returns no entries
 false	anomalyco/opencode/services/site/src/lib/changelog.ts:49:57	public read, filter only compared with known areas, bad types just fail
 false	anomalyco/opencode/services/site/src/lib/changelog.ts:56:44	tag is only compared with known release tags

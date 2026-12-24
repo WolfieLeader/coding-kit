@@ -4,8 +4,6 @@ false	anomalyco/browse/cli/src/setup/migrate.ts:233:24	each entry's type is chec
 real	anomalyco/browse/cli/src/update.ts:103:12	another release may have written this file
 real	anomalyco/browse/cli/src/update/auto-update.ts:161:12	the release before this one wrote this file
 false	anomalyco/browse/firefox-ext/src/content/main.ts:392:25	every entry's fields are checked by type right after
-false	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:48:34	a stand-in for the mail service; the program itself sends to it
-false	anomalyco/nightmail/api/src/adapters/simulated-ses.ts:67:23	a stand-in service reads what the client just wrote
 false	anomalyco/nightmail/api/src/auth/oidc-resource.ts:290:19	the proof was verified before this line
 false	anomalyco/nightmail/api/src/campaigns/room.ts:63:20	the Worker itself writes this header; nobody outside can call the object
 false	anomalyco/nightmail/app/home-tv.ts:73:21	a file from the same repository, read by the build
@@ -13,7 +11,6 @@ false	anomalyco/nightmail/app/src/features/newsletters/shared.ts:61:23	the numbe
 false	anomalyco/nightmail/support/src/conversation/store.ts:511:17	a column that the same code writes
 false	anomalyco/nightmail/support/src/tickets.ts:111:15	a column that the same code writes
 real	anomalyco/opencode/packages/client/src/promise/service.ts:118:12	file's pid is later sent SIGKILL without a check
-false	anomalyco/opencode/packages/script/src/pack.ts:32:15	the repository's own package.json, read by its build
 real	anomalyco/opencode/packages/tui/src/context/storage.tsx:67:24	state file outlives versions, wrong shape goes straight into the store
 real	anomalyco/opencode/packages/tui/src/prompt/frecency.tsx:18:16	another release may have written this file
 real	anomalyco/opencode/packages/tui/src/util/persistence.ts:9:10	reads any stored file as any type

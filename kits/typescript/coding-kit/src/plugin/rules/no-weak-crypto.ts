@@ -61,6 +61,7 @@ const GUARDED_WORDS = new Set([
 const MIN_MODULUS_BITS = 2048;
 /** RFC 8996 deprecates TLS 1.0 and 1.1; Node's default floor is `TLSv1.2` (`tls.DEFAULT_MIN_VERSION`). */
 const OLD_TLS_VERSIONS = new Set(["TLSv1", "TLSv1.1"]);
+const LEAKED_LIST = /^https:\/\/api\.pwnedpasswords\.com\//;
 
 /** `modulusLength` below 2048 in `generateKeyPair` options or a WebCrypto RSA algorithm. */
 function shortModulus(arg: AstNode | undefined, context: RuleContext): number | undefined {
@@ -100,8 +101,33 @@ function namesAround(node: AstNode, context: RuleContext, isUse = false): string
   return names;
 }
 
+/** `fetch(`https://api.pwnedpasswords.com/range/${start}`)`, also with the address in a const. */
+function asksList(within: AstNode, context: RuleContext): boolean {
+  let found = false;
+  walkAst(within, (node) => {
+    if (/^(?:Identifier|Literal|TemplateLiteral)$/.test(node.type)) {
+      const text = resolveStaticString(node, context) ?? node.quasis?.[0]?.value.raw ?? "";
+      found ||= LEAKED_LIST.test(text);
+    }
+    return !found;
+  });
+  return found;
+}
+
+/** The public list of leaked passwords is asked by the first letters of a SHA-1, and by nothing else. */
+function asksLeakedList(node: AstNode, context: RuleContext): boolean {
+  if (!/sha-?1\b/i.test(context.sourceCode.getText(node))) return false;
+  const maker = enclosingFunction(node) ?? closest(node, ({ type }) => type === "Program");
+  if (maker === undefined) return false;
+  const name = maker.id ?? (maker.parent?.type === "VariableDeclarator" ? maker.parent.id : undefined);
+  const callers = isAstNode(name) ? (findVariable(name, context)?.references ?? []) : [];
+  const users = [maker, ...callers.map(({ identifier }) => enclosingFunction(identifier))];
+  return users.some((fn) => fn !== undefined && asksList(fn, context));
+}
+
 /** True when a name around the hash says that it guards something. */
 function guardsSecret(node: AstNode, context: RuleContext): boolean {
+  if (asksLeakedList(node, context)) return false;
   return namesAround(node, context).some(
     (name) => namesSecret(name) || splitWords(name).some((word) => GUARDED_WORDS.has(word)),
   );

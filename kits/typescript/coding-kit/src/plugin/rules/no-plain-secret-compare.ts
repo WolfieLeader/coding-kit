@@ -1,4 +1,5 @@
 import {
+  closest,
   enclosingFunction,
   getIdentifierName,
   findVariable,
@@ -13,9 +14,12 @@ import {
   resolveConstExpr,
   splitWords,
   unwrapExpression,
+  walkAst,
   type AstNode,
   type RuleContext,
   type RuleModule,
+  answersRequests,
+  nameOf,
 } from "../ast.ts";
 import { leaves, letsAnyTextIn, originOf } from "../origin.ts";
 import { namesSecret } from "../sensitive-names.ts";
@@ -271,6 +275,23 @@ function isEnumMember(node: AstNode | undefined): boolean {
   );
 }
 
+/**
+ * `view.getUint32(at) === LOCAL_FILE_SIGNATURE`: a file format's mark, compared with what a file holds. The proof of one
+ * message comes as text, or with a request, and its secret from the environment.
+ */
+function isFileMark(node: AstNode | undefined, other: AstNode | undefined, context: RuleContext): boolean {
+  if (!/^[A-Z][A-Z\d_]*_SIGNATURE$/.test(getIdentifierName(unwrapExpression(node)) ?? "")) return false;
+  // `0x06054b50`: no signature of a message is a number.
+  if (typeof resolveConstExpr(node, context)?.value === "number") return true;
+  return !letsAnyTextIn(other, context) && !readsEnv(node, context);
+}
+
+/** `process.env.ADMIN_TOKEN`, also through a const: a server's own. */
+function readsEnv(node: AstNode | undefined, context: RuleContext): boolean {
+  const value = resolveConstExpr(node, context);
+  return value !== undefined && /\bprocess\.env\b/.test(context.sourceCode.getText(value));
+}
+
 /** An object or symbol made to be compared by identity, or bytes written out as numbers (`Buffer.from([0x89, 0x50])`). */
 function isIdentityOrFixedBytes(node: AstNode | undefined, context: RuleContext): boolean {
   const value = resolveConstExpr(node, context);
@@ -446,6 +467,26 @@ function namedSecret(
   return mustBeKnown ? secrets[0] : secrets.find((name) => hasWord(splitWords(name), CREDENTIAL_WORDS));
 }
 
+/** What only a page or an extension has. Nobody but its own visitor can time what runs there. */
+const PAGE_GLOBALS = new Set(["chrome", "document", "localStorage", "sessionStorage", "window"]);
+
+function runsInPage(compared: AstNode | undefined, context: RuleContext): boolean {
+  let found = false;
+  const file = closest(compared, ({ type }) => type === "Program");
+  if (file === undefined || answersRequests(file)) return false;
+  walkAst(file, (node) => {
+    // `page.evaluate(() => document.title)`: a program that drives a page.
+    if (node.type === "CallExpression" && /^(?:evaluate|\$\$?eval)/.test(nameOf(node.callee) ?? "")) return false;
+    const owner = node.type === "MemberExpression" ? unwrapExpression(node.object) : undefined;
+    found ||=
+      owner !== undefined &&
+      PAGE_GLOBALS.has(getIdentifierName(owner) ?? "") &&
+      findVariable(owner, context) === undefined;
+    return !found;
+  });
+  return found;
+}
+
 /** The name of the secret that comparing the two operands leaks, if either is one. */
 function comparedSecret(
   left: AstNode | undefined,
@@ -464,9 +505,13 @@ function comparedSecret(
     (node) =>
       isCommandLineArgument(node, context) ||
       isEnumMember(unwrapExpression(node)) ||
-      isIdentityOrFixedBytes(node, context),
+      isIdentityOrFixedBytes(node, context) ||
+      isFileMark(node, node === left ? right : left, context),
   );
   if (isKnown || isNoGuess(left, right, context)) return undefined;
+  const asksCaller = operands.some((node) => originOf(node, context) === "request");
+  const isServers = asksCaller || operands.some((node) => readsEnv(node, context));
+  if (!isServers && runsInPage(left, context)) return undefined;
   // Timing tells a secret only to someone who sends guesses. Two values of our own have no such someone.
   return operands.some((node) => letsAnyTextIn(node, context) || isSent(node, context)) ? secret : undefined;
 }

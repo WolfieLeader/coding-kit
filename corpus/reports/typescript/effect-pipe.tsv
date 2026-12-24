@@ -1,7 +1,6 @@
 false	anomalyco/opencode/packages/cli/src/acp/turn.ts:508:58	two short wraps around Effect.void read fine on one line
 real	anomalyco/opencode/packages/core/src/project/icon.ts:23:24	runSync, cached and tryPromise nest three deep over many lines
 false	anomalyco/opencode/packages/core/src/session/runner/step.ts:187:31	two plain value reads on an exit; nothing runs in order
-false	anomalyco/opencode/packages/core/src/workspace.ts:618:25	andThen is already a pipe step; its argument is another effect, not a chain
 dropped	anomalyco/opencode/packages/core/test/effect/cross-spawn-spawner.test.ts:362:31	exit, scoped and flatMap nest three deep on one line. Tests may nest short steps
 dropped	anomalyco/opencode/packages/core/test/sqlite-interrupt.test.ts:27:35	fork, scope and andThen nest three deep over five lines. Tests may nest short steps
 dropped	anomalyco/opencode/packages/http-recorder/test/http.test.ts:183:28	steps sit on both sides: provide in a pipe, exit and run wrapped outside. Tests may nest short steps

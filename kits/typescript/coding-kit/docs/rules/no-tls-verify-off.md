@@ -48,4 +48,4 @@ The kit sets `drizzleExplicitSsl` for Node and Bun. A Drizzle connection must th
 
 ## Details
 
-Refuse `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED="0"`, no-op `checkServerIdentity`, and `drizzle-orm/postgres` `ssl: true` or `"require"` (on Node and Bun, also a connection with no `ssl`).
+Refuse `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED="0"`, no-op `checkServerIdentity`, and `drizzle-orm/postgres` `ssl: true` or `"require"` (on Node and Bun, also a connection with no `ssl`). What a test expects passes: `expect(connect).toHaveBeenCalledWith({ rejectUnauthorized: false })`.
