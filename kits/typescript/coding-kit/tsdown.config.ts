@@ -10,6 +10,7 @@ export default defineConfig({
     index: "src/index.ts",
     "architecture/index": "src/architecture/index.ts",
     "plugin/index": "src/plugin/index.ts",
+    "vite-plus/index": "src/vite-plus.ts",
     "bin/coding-kit": "src/bin/coding-kit.ts",
   },
   format: ["esm"],

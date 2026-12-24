@@ -18,7 +18,7 @@
 ## Highlights ✨
 
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules
-- **One root import** — import every config helper directly from `"coding-kit"`; `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist for the tools that load them, and `"coding-kit/architecture"` for a test
+- **One root import** — import every config helper directly from `"coding-kit"`; `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist for the tools that load them, `"coding-kit/architecture"` for a boundary test, and `"coding-kit/vite-plus"` for Vite+ repos
 - **100% explicit rule coverage** — completeness-tested against 843 decided Oxlint rules (889 total with deferred framework plugins), 160 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
 - **100 custom Oxlint AST rules** — each stops a bug, a leak or a security hole that upstream rules miss, and [has a page](docs/rules/README.md) with a bad and a good example: security, Hono, Effect, React, TanStack, Next.js, Astro, Drizzle, Zod, tests and core TypeScript
 - **2 Opengrep taint rules** — follow request input across functions and files to an outbound request's host (SSRF) or a `node:fs` path (path traversal), which a rule that reads one file cannot see
@@ -132,11 +132,13 @@ export default oxfmtConfig({
 pnpm exec tsrs --noEmit
 pnpm exec oxlint --type-aware
 pnpm exec oxfmt --check .
+# For coding-agent loops (one-line summary + concise findings):
+pnpm exec oxlint --type-aware --format agent
 ```
 
 ## Imports 📥
 
-Only **4 entry points** exist — no tool-by-tool subpath guessing:
+Only **5 entry points** exist — no tool-by-tool subpath guessing:
 
 ```typescript
 // 1. Everything for JS/TS config files (Oxlint, Oxfmt, Stylelint, html-validate, Knip, plugin)
@@ -158,6 +160,9 @@ import {
 
 // 4. The import policy of a module boundary test
 import { checkArchitecture } from "coding-kit/architecture";
+
+// 5. Vite+ unified config (vite.config.ts -> { lint, fmt } with zero vite-plus runtime dep)
+import { defineVitePlusCodingKit } from "coding-kit/vite-plus";
 ```
 
 ## Stack 🧩
