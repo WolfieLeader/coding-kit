@@ -3,6 +3,7 @@ package validate
 import (
 	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/go-playground/validator/v10"
 )
@@ -20,41 +21,48 @@ const (
 // failureSize is about what validator keeps for one failure beside its path.
 const failureSize = 300
 
+// freePath is how much of a path is not counted for the items of a field whose
+// tag has no dive: v leaves them alone, so 500,000 numbers under a long name
+// cost nothing. What is past it counts, since a rule can also dive through an
+// alias or RegisterStructValidationMapRules, which no tag shows.
+const freePath = 256
+
 // failures adds up the most that v could write about a value.
 type failures struct {
 	v     *validator.Validate
 	limit int
 	size  int
 	// refused holds, for each struct type, the fields that v refuses when they are empty. While it is
-	// nil, every empty field counts.
+	// nil, every empty field and every item counts.
 	refused map[reflect.Type]map[string]bool
 }
 
 // tooMany reports whether v could write more than the limit about value.
 func tooMany(v *validator.Validate, value reflect.Value, documentSize int) bool {
 	f := failures{v: v, limit: max(maxFailures, failuresRatio*documentSize)}
-	f.walk(value, 0)
+	f.walk(value, 0, 0)
 	if f.size <= f.limit {
 		return false
 	}
-	// Rare: a value this large is walked again, and asks v which empty fields it refuses.
+	// Rare: a value this large is walked again, with a look at which rules its fields have.
 	f.size, f.refused = 0, map[reflect.Type]map[string]bool{}
-	f.walk(value, 0)
+	f.walk(value, 0, 0)
 
 	return f.size > f.limit
 }
 
 // walk adds what v could write below value, whose own path is length long. It
 // follows the Go value and not the JSON, because v does: a type that decodes
-// itself can hold fields that have rules.
-func (f *failures) walk(value reflect.Value, length int) {
+// itself can hold fields that have rules. An item's path counts past its first
+// free bytes.
+func (f *failures) walk(value reflect.Value, length, free int) {
 	if f.size > f.limit {
 		return
 	}
 	switch value.Kind() {
 	case reflect.Pointer, reflect.Interface:
 		if !value.IsNil() {
-			f.walk(value.Elem(), length)
+			f.walk(value.Elem(), length, free)
 		}
 	case reflect.Struct:
 		for i := range value.NumField() {
@@ -65,7 +73,7 @@ func (f *failures) walk(value reflect.Value, length int) {
 			return // bytes, and not a list
 		}
 		for i := range value.Len() {
-			f.enter(value.Index(i), length+len("[]")+len(strconv.Itoa(i)))
+			f.item(value.Index(i), length+len("[]")+len(strconv.Itoa(i)), free)
 		}
 	case reflect.Map:
 		for item := value.MapRange(); item.Next(); {
@@ -73,15 +81,15 @@ func (f *failures) walk(value reflect.Value, length int) {
 			if item.Key().Kind() == reflect.String {
 				key = item.Key().Len()
 			}
-			f.enter(item.Value(), length+len("[]")+key)
+			f.item(item.Value(), length+len("[]")+key, free)
 		}
 	default:
 	}
 }
 
-func (f *failures) enter(value reflect.Value, length int) {
-	f.size += length
-	f.walk(value, length)
+func (f *failures) item(value reflect.Value, length, free int) {
+	f.size += max(length-free, 0)
+	f.walk(value, length, free)
 }
 
 func (f *failures) field(parent reflect.Value, index, length int) {
@@ -91,7 +99,12 @@ func (f *failures) field(parent reflect.Value, index, length int) {
 	}
 	length += 1 + len(field.Name)
 	if !value.IsZero() {
-		f.enter(value, length)
+		free := 0
+		if f.refused != nil && !strings.Contains(string(field.Tag), "dive") {
+			free = freePath
+		}
+		f.size += length
+		f.walk(value, length, free)
 	} else if f.refused == nil || f.refusesEmpty(parent.Type(), field.Name) {
 		f.size += failureSize + length
 	}

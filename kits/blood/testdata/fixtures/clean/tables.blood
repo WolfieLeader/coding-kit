@@ -127,3 +127,35 @@ pub fn search(from: i64, to: i64, title: str) -> Vec<Task> needs { sql.Db } fail
 pub fn has_open() -> bool needs { sql.Db } fails { sql.Error } {
     sql"SELECT count(*) FROM (SELECT 1 FROM tasks WHERE done_at IS NULL LIMIT 5)".scalar<i64>()? > 0
 }
+
+/// `.None` has a branch of its own. PostgreSQL wants the type of a value that it only compares with NULL.
+pub fn filtered(title: Option<str>) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FROM tasks WHERE ($title IS NULL OR title = $title) ORDER BY id".query_as<Task>()?
+}
+
+pub fn filtered_in_postgres(title: Option<str>) -> sql.Query {
+    sql"SELECT name FROM customers WHERE (name = $title OR $title::text IS NULL) ORDER BY id"
+}
+
+/// The same name, which is the value inside the Option from there on.
+pub fn first_like(text: str) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    let title: Option<str> = sql"SELECT title FROM tasks WHERE title LIKE $text ORDER BY id LIMIT 1".scalar_opt<str>()?
+    if title is .Some(title) {
+        return sql"SELECT title FROM tasks WHERE title = $title ORDER BY id".query_as<Task>()?
+    }
+    []
+}
+
+pub fn count_like(text: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let title: Option<str> = sql"SELECT title FROM tasks WHERE title LIKE $text ORDER BY id LIMIT 1".scalar_opt<str>()?
+    match title {
+        .Some(title) => sql"SELECT count(*) FROM tasks WHERE title = $title".scalar<i64>()?
+        .None => 0
+    }
+}
+
+pub fn count_same(text: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let title: Option<str> = sql"SELECT title FROM tasks WHERE title LIKE $text ORDER BY id LIMIT 1".scalar_opt<str>()?
+    let title = title ?? return 0
+    sql"SELECT count(*) FROM tasks WHERE title = $title".scalar<i64>()?
+}

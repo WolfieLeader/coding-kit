@@ -85,3 +85,16 @@ pub fn forget_direct(mut db: bsqlite.Database, name: str, is_old: bool) -> i64 n
     let table = if is_old { "old_users" } else { "users" }
     db.exec_params("DELETE FROM $table WHERE name = ?1 AND kind <> 'none'", [bsqlite.OwnedVal.text(name)])?
 }
+
+/// Fixed texts, a constant and a number, joined to a fixed text.
+pub fn select_page(is_newest: bool, number: u64) -> sql.Query {
+    let direction = if is_newest { " DESC" } else { " ASC" }
+    let text = "SELECT {} FROM users ORDER BY id".replace("{}", COLUMNS).concat(direction)
+    sql.unsafe_raw(text.concat(" LIMIT 20 OFFSET ").concat("$number"))
+}
+
+pub fn drop_direct(mut db: bsqlite.Database, name: str, is_old: bool) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let table = if is_old { "old_users" } else { "users" }
+    let text = "DELETE FROM $table WHERE name = ?1 AND kind <> 'none' RETURNING id"
+    let _ = db.returning_params(text, [bsqlite.OwnedVal.text(name)])?
+}

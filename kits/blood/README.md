@@ -89,7 +89,7 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`toolchain-pin`](RULES.md#toolchain-pin) | A project with no `toolchain` | `blood toolchain use 0.0.19` |
 | [`store-in-git`](RULES.md#store-in-git) | Tracked files under `.blood/` | `.blood/` in `.gitignore` |
 
-**The tests keep the list honest.** They run `blood check` and `blood lint` on [45 planted mistakes](testdata/fixtures/flagged) and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
+**The tests keep the list honest.** They run `blood check` and `blood lint` on [52 planted mistakes](testdata/fixtures/flagged) and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
 
 **Blood catches these itself:**
 

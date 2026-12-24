@@ -77,16 +77,28 @@ priv fn is_sql_call(name: str) -> bool {
     }
 }
 
+/// The text that starts an expression: a string, or the one that a line gives this variable.
+priv fn first_text(code: [Token], expr: [Token]) -> Option<str> {
+    if expr[0].kind is .Text { return .Some(expr[0].text.clone()) }
+    if expr.len() > 1 { return .None }
+    for i in 0..code.len() {
+        if is_at(code, i, expr[0].text) && given_at(code, i) is .Some(from) && from < code.len() && code[from].kind is .Text {
+            return .Some(code[from].text.clone())
+        }
+    }
+    .None
+}
+
 /// Whether the call at `i` takes SQL as plain text: `sql.exec(...)`, or `db.prepare("SELECT ...")` of
 /// bsqlite.
 priv fn takes_sql(code: [Token], i: u64) -> bool {
     let name = code[i].text
     if !(code[i].kind is .Name) || is_sql_call(name) { return code[i].kind is .Name }
     match last_part(name) {
-        "exec" | "prepare" | "query" => {
+        "exec" | "exec_params" | "prepare" | "query" | "query_params" | "returning" | "returning_params" => {
             let args = arguments(code, i)
-            if args.is_empty() || !name.contains(".") || !(code[args[0].0].kind is .Text) { return false }
-            let first = words(code[args[0].0].text)
+            if args.is_empty() || !name.contains(".") { return false }
+            let first = words(first_text(code, code[args[0].0..args[0].1]) ?? return false)
             !first.is_empty() && starts_statement(first[0].text)
         }
         _ => false
@@ -104,7 +116,7 @@ priv fn check_sql_text(code: [Token], constants: Set<str>, i: u64, mut found: Ve
     let (from, to) = args[0]
     let expr = code[from..to]
     // bsqlite has no piece of a query, so a program that builds one from pieces it wrote has to paste.
-    if !is_sql_call(t.text) && !has_quoted_hole(expr[0].text) { return }
+    if !is_sql_call(t.text) && !has_quoted_hole(first_text(code, expr) ?? return) { return }
     let text = source(code, constants, expr, MAX_STEPS)
     if text is .Holds(value) {
         let fix = "write sql\"... $$value\", which binds it, sql.ident for a name, or pick between fixed texts with if or match"
@@ -119,14 +131,14 @@ priv fn check_sql_text(code: [Token], constants: Set<str>, i: u64, mut found: Ve
     }
 }
 
-/// `'$name'`, a value that is pasted into the quotes of a query.
+/// `'$name'`, a value that is pasted into the quotes of a query, or `'` at its end, where one is to come.
 priv fn has_quoted_hole(text: str) -> bool {
     let is_quoted = false
     for i in 0..text.len() {
         if text.byte(i) == '\'' { is_quoted = !is_quoted }
         if text.byte(i) == 0 && is_quoted { return true }
     }
-    false
+    is_quoted
 }
 
 /// Whether a function takes its text from whoever calls it.
@@ -253,8 +265,15 @@ priv fn has_derive(code: [Token], name: str) -> bool {
 /// Whether this function puts the variable in a std.Redacted.
 priv fn is_redacted_here(code: [Token], name: str) -> bool {
     for i in 0..code.len() {
-        if !is_at(code, i, "std.Redacted.new") && !is_at(code, i, "Redacted.new") { continue }
-        for at in i + 1..closing(code, i + 1) {
+        let open = i + 1
+        if is_at(code, i, "std.Redacted") || is_at(code, i, "Redacted") {
+            // std.Redacted<str>.new(...)
+            if !is_at(code, i + 4, ".") || !is_at(code, i + 5, "new") { continue }
+            open = i + 6
+        } else if !is_at(code, i, "std.Redacted.new") && !is_at(code, i, "Redacted.new") {
+            continue
+        }
+        for at in open..closing(code, open) {
             if is_at(code, at, name) || is_at(code, at, "$name.clone") { return true }
         }
     }

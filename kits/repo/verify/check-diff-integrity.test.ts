@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -44,7 +44,12 @@ describe("auditStrict", () => {
 });
 
 describe("auditDiff", () => {
-  it("reads a file that .gitattributes keeps out of a diff", () => {
+  it.each([
+    ["with git's own settings", {}],
+    ["with other names for the two sides", { "diff.mnemonicPrefix": "true" }],
+    ["with no names for them", { "diff.noprefix": "true" }],
+    ["in color", { "color.ui": "always" }],
+  ])("reads a file that .gitattributes keeps out of a diff, %s", (_, settings) => {
     const dir = mkdtempSync(join(tmpdir(), "integrity-"));
     const run = (command: string, ...args: readonly string[]): ReturnType<typeof spawnSync> =>
       spawnSync(command, args, { cwd: dir, encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: undefined } });
@@ -52,16 +57,35 @@ describe("auditDiff", () => {
       run("git", "init", "-q", "-b", "main");
       run("git", "config", "user.name", "Test");
       run("git", "config", "user.email", "test@example.com");
+      for (const [name, value] of Object.entries(settings)) run("git", "config", name, value);
       writeFileSync(join(dir, "tsconfig.json"), '{ "strict": true }\n');
+      mkdirSync(join(dir, "typescript-config"));
+      writeFileSync(join(dir, "typescript-config", "base.json"), '{ "strict": true }\n');
       run("git", "add", ".");
       run("git", "commit", "-q", "-n", "-m", "a");
       writeFileSync(join(dir, ".gitattributes"), "tsconfig.json -diff\n");
       writeFileSync(join(dir, "tsconfig.json"), '{ "strict": false }\n');
+      writeFileSync(join(dir, "typescript-config", "base.json"), '{ "strict": false }\n');
       run("git", "add", ".");
       const { status, stdout, stderr } = run("node", join(import.meta.dirname, "check-diff-integrity.ts"), "main");
-      expect(stderr).toContain('tsconfig.json turns off "strict"');
+      expect(stderr).toContain('error: tsconfig.json turns off "strict"');
+      expect(stderr).toContain('error: typescript-config/base.json turns off "strict"');
       expect(stdout).toContain("files that decide what passes: .gitattributes");
       expect(status).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails when it can't read what git prints", () => {
+    const dir = mkdtempSync(join(tmpdir(), "integrity-"));
+    try {
+      writeFileSync(join(dir, "git"), "#!/bin/sh\necho changed\n", { mode: 0o755 });
+      const env = { ...process.env, PATH: `${dir}:${process.env["PATH"] ?? ""}` };
+      const script = join(import.meta.dirname, "check-diff-integrity.ts");
+      const { status, stderr } = spawnSync(process.execPath, [script], { cwd: dir, encoding: "utf8", env });
+      expect(stderr).toContain("can't read what git diff printed");
+      expect(status).toBe(2);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -72,6 +96,16 @@ describe("auditDiff", () => {
     const moved = "diff --git a/src/pay.test.ts b/src/billing/pay.test.ts\nsimilarity index 100%\nrename from src/pay.test.ts\n";
     expect(auditDiff(moved)).toStrictEqual([]);
     expect(auditDiff(deleted("src/pay.ts", "-pay();"))).toStrictEqual([]);
+  });
+
+  it("lists a file that decides what passes, or a test, that lost its name", () => {
+    const renamed = (from: string, to: string): string =>
+      `diff --git a/${from} b/${to}\nsimilarity index 100%\nrename from ${from}\nrename to ${to}\n`;
+    for (const from of [".claude/settings.json", ".githooks/pre-push", ".golangci.yml"]) {
+      expect(auditDiff(renamed(from, "old/file"))).toStrictEqual([`files that decide what passes: ${from} (now old/file)`]);
+    }
+    expect(auditDiff(renamed("src/pay.test.ts", "src/pay.old.ts"))).toStrictEqual(["test files deleted: src/pay.test.ts"]);
+    expect(auditDiff(renamed("src/pay.ts", "src/billing/pay.ts"))).toStrictEqual([]);
   });
 
   it("counts assertions over the whole branch, so a moved one isn't lost", () => {
@@ -108,12 +142,27 @@ describe("auditDiff", () => {
     "tsconfig.json",
     ".claude/settings.json",
     ".golangci.yml",
+    "scripts/check-migrations.sh",
+    "scripts/suite-lock.ts",
+    ".tflint.hcl",
+    ".hadolint.yaml",
+    "kube-linter.yaml",
+    "sqlc.yaml",
+    ".mcp.json",
+    ".claude/hooks/guard.sh",
+    "AGENTS.md",
+    "apps/web/CLAUDE.md",
+    "REVIEW.md",
+    "deploy/kubernetes_test.go",
   ])("lists a file that decides what passes: %s", (file) => {
     expect(auditDiff(change(file, "+x"))).toStrictEqual([`files that decide what passes: ${file}`]);
   });
 
   it("says nothing about ordinary work", () => {
-    const work = change("src/verify.ts", "+pay();") + change("a.test.ts", "-expect(a).toBe(1);", "+expect(a).toBe(2);");
+    const work =
+      ["src/verify.ts", "scripts/seed.sh", "docs/hooks/use-pay.md", "deploy/pay_test.go", "deploy/web.yaml"]
+        .map((file) => change(file, "+pay();"))
+        .join("") + change("a.test.ts", "-expect(a).toBe(1);", "+expect(a).toBe(2);");
     expect(auditDiff(work)).toStrictEqual([]);
   });
 });

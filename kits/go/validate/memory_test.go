@@ -54,6 +54,7 @@ func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's
 	json := func(doc string) error { _, err := validate.Parse[Tree](v, []byte(doc)); return err }
 	inYAML := func(doc string) error { _, err := yaml.Parse[Tree](v, []byte(doc)); return err }
 	lines := func(doc string) error { _, err := validate.Parse[[]Sparse](v, []byte(doc)); return err }
+	need := func(doc string) error { _, err := validate.Parse[map[string][]Sparse](v, []byte(doc)); return err }
 	own := func(doc string) error { _, err := validate.Parse[Own](v, []byte(doc)); return err }
 	inTOON := func(doc string) error {
 		_, err := toon.Parse[map[string][]map[string]string](v, []byte(doc))
@@ -74,6 +75,7 @@ func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's
 		{"JSON of lists", json, strings.Repeat(`{"kids":[`, 4_900) + "{}" + strings.Repeat("]}", 4_900)},
 		{"JSON of rule failures under one long key", json, `{"named":{"` + strings.Repeat("k", 500_000) + `":{"tags":` + list(`""`, 5_000) + `}}}`},
 		{"JSON of rule failures in a type that decodes itself", own, `{"` + strings.Repeat("k", 500_000) + `":{"tags":` + list(`""`, 1_200) + `}}`},
+		{"JSON of missing members under one long key", need, `{"` + strings.Repeat("/", 1_000_000) + `":` + list("null", 100) + `}`},
 		{"JSON of empty objects", lines, list("{}", 340_000)},
 		{"YAML aliases of one long string", inYAML, "a: &a " + strings.Repeat("A", 500_000) + "\nb: [" + strings.Repeat("*a,", 2_000) + "]\n"},
 		{"YAML aliases and rule failures", inYAML, "named:\n  ? &a " + strings.Repeat("A", 800_000) + "\n  : tags: [" +
@@ -131,5 +133,31 @@ func TestLargeDocuments(t *testing.T) {
 	numbers := "[" + strings.TrimSuffix(strings.Repeat("7,", 500_000), ",") + "]"
 	if got, err := validate.Parse[[]int](v, []byte(numbers)); err != nil || len(got) != 500_000 {
 		t.Errorf("500,000 numbers: %d numbers, %v", len(got), err)
+	}
+	type weather struct {
+		DailyWeatherSummary struct {
+			TemperatureReadings struct {
+				DegreesCelsiusPerMinute []int `json:"celsius" validate:"max=600000"`
+			} `json:"temperature"`
+		} `json:"daily"`
+	}
+	got, err := validate.Parse[weather](v, []byte(`{"daily":{"temperature":{"celsius":`+numbers+`}}}`))
+	if err != nil || len(got.DailyWeatherSummary.TemperatureReadings.DegreesCelsiusPerMinute) != 500_000 {
+		t.Errorf("500,000 numbers with a long name and no rule of their own: %v", err)
+	}
+}
+
+// TestManyBadItems refuses a list whose every item would fail a rule under a long name.
+func TestManyBadItems(t *testing.T) {
+	t.Parallel()
+	type post struct {
+		ModerationQueueEntryForReviewersOfTheCommunityTeamInEveryRegionAndLanguage struct {
+			TagsThatTheAuthorOfThePostChose []string `json:"tags" validate:"dive,min=1"`
+		} `json:"entry"`
+	}
+	v := validator.New(validator.WithRequiredStructEnabled())
+	_, err := validate.Parse[post](v, []byte(`{"entry":{"tags":[`+strings.TrimSuffix(strings.Repeat(`"",`, 340_000), ",")+`]}}`))
+	if err == nil || err.Error() != "validate: (body) malformed" {
+		t.Errorf("340,000 bad items: %v, want malformed", err)
 	}
 }

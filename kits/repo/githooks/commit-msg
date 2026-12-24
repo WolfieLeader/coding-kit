@@ -26,7 +26,7 @@ fi
 
 # Strip comment lines and git commit -v scissors diff before checking trailers.
 body=$(awk '/^# ------------------------ >8 ------------------------$/ { exit } !/^#/ { print }' "$msg_file")
-if printf '%s\n' "$body" | grep -Eiq '(^co-authored-by:.*(claude|anthropic|openai|codex|copilot|gemini|cursor|chatgpt|\[bot\])|generated with (claude|ai|copilot|codex|gemini))'; then
+if printf '%s\n' "$body" | grep -Eiq '(^(co-authored|assisted|generated)-by:.*(claude|anthropic|openai|codex|copilot|gemini|cursor|chatgpt|\[bot\])|generated with \[?(claude|ai|copilot|codex|gemini))'; then
 	echo "commit-msg: AI/tool attribution trailers are not allowed" >&2
 	exit 1
 fi

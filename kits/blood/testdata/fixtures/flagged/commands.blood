@@ -37,3 +37,9 @@ pub fn count_files(dir: str) -> std.sys.Command needs { std.sys.Env } {
     script.push(dir)
     std.sys.shell_command(script)
 }
+
+pub fn listing(dir: str) -> std.sys.Command {
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", "ls ".concat(dir)]
+    cmd
+}

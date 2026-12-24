@@ -423,10 +423,12 @@ func (t trail) path() string {
 	return b.String()
 }
 
-// walk reports missing and null members, up to MaxIssues of them.
+// walk reports missing and null members, up to MaxIssues of them, and stops
+// early when their paths, which hold the document's own keys, are long.
 type walk struct {
 	at     trail
 	issues []Issue
+	size   int // of the issues' paths
 }
 
 // enter runs check at a member or an item of the value the walk is at.
@@ -437,8 +439,10 @@ func (w *walk) enter(token string, check func()) {
 }
 
 func (w *walk) add(code string) {
-	if len(w.issues) < MaxIssues {
-		w.issues = append(w.issues, Issue{Path: w.at.path(), Code: code})
+	if len(w.issues) < MaxIssues && w.size <= 4*MaxBody {
+		path := w.at.path()
+		w.size += len(path)
+		w.issues = append(w.issues, Issue{Path: path, Code: code})
 	}
 }
 

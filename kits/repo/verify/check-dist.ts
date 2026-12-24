@@ -2,6 +2,9 @@
 //
 // Run as the final step of `pnpm build` so dev-only authoring modules, internal endpoints,
 // or secret env variable names never silently ship in a production bundle.
+//
+// A marker is part of a string or a property name, as in `const bypass = "DEV_ADMIN_BYPASS:letmein"`: a
+// minifier renames a variable, and the marker with it.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";

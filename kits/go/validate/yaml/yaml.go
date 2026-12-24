@@ -36,7 +36,10 @@ func Parse[T any](v *validator.Validate, data []byte) (T, error) {
 // repeat, so 2,000 aliases of one 500 KB string would take 4 GB.
 const maxAliasRatio = 10
 
-var errAliases = errors.New("yaml: aliases repeat too much")
+var (
+	errAliases  = errors.New("yaml: aliases repeat too much")
+	errRepeated = errors.New("yaml: a key is repeated")
+)
 
 // written is n's size with each alias written out. An alias inside its own
 // anchor adds nothing: the library refuses it.
@@ -66,8 +69,11 @@ func decode(data []byte) (any, error) {
 		return nil, errAliases
 	}
 	asWritten(&doc)
+	if repeatsKey(&doc) {
+		return nil, errRepeated
+	}
 	var value any
-	err := doc.Load(&value)
+	err := doc.Load(&value, goyaml.WithUniqueKeys(false))
 
 	return value, err
 }
@@ -84,4 +90,29 @@ func asWritten(n *goyaml.Node) {
 	if tag := n.ShortTag(); n.Kind == goyaml.ScalarNode && (tag == "!!timestamp" || tag == "!!binary") {
 		n.Tag = "!!str"
 	}
+}
+
+// repeatsKey reports whether a mapping has a key twice, by kind and text as the
+// library tells keys apart. The library compares every two keys, so 100,000 of
+// them would take it 27 seconds.
+func repeatsKey(n *goyaml.Node) bool {
+	type key struct {
+		kind goyaml.Kind
+		text string
+	}
+	seen := map[key]bool{}
+	for i, child := range n.Content {
+		if n.Kind == goyaml.MappingNode && i%2 == 0 {
+			k := key{child.Kind, child.Value}
+			if seen[k] {
+				return true
+			}
+			seen[k] = true
+		}
+		if repeatsKey(child) {
+			return true
+		}
+	}
+
+	return false
 }

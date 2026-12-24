@@ -3,6 +3,7 @@ package yaml_test
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +81,8 @@ func TestParse(t *testing.T) {
 		{"not a number", edit(t, "8080", ".nan"), []validate.Issue{{Path: "/servers/0/port", Code: "invalid_type"}}},
 		{"repeated key", valid + "name: web\n", []validate.Issue{{Code: "malformed"}}},
 		{"key repeated as an int", valid + "labels: {1: a, \"1\": b}\n", []validate.Issue{{Code: "malformed"}}},
+		{"key repeated as an anchor", valid + "labels: {&a x: 1, *a : a, *a : b}\n", []validate.Issue{{Code: "malformed"}}},
+		{"merge repeated", valid + "x: &x {}\nlabels: {<<: *x, <<: *x}\n", []validate.Issue{{Code: "malformed"}}},
 		{"two documents", valid + "---\nname: web\n", []validate.Issue{{Code: "malformed"}}},
 		{"empty", "", []validate.Issue{{Code: "malformed"}}},
 		{"syntax", "name: [api\n", []validate.Issue{{Code: "malformed"}}},
@@ -106,5 +109,22 @@ func TestParse(t *testing.T) {
 				t.Errorf("a failed Parse returned %+v, want the zero value", got)
 			}
 		})
+	}
+}
+
+// TestManyKeys holds the search for a repeated key to one look at each: comparing all pairs took 27
+// seconds here.
+func TestManyKeys(t *testing.T) {
+	t.Parallel()
+
+	const n = 100_000
+	var doc strings.Builder
+	for i := range n {
+		doc.WriteString(strconv.FormatInt(int64(i), 36) + ": 1\n")
+	}
+	start := time.Now()
+	got, err := yaml.Parse[map[string]int](validator.New(), []byte(doc.String()))
+	if took := time.Since(start); err != nil || len(got) != n || took > time.Minute {
+		t.Errorf("%d keys: got %d in %v, %v", n, len(got), took, err)
 	}
 }
