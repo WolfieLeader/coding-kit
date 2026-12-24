@@ -244,9 +244,9 @@ export type WorktreeState = {
   readonly project: string;
   readonly existsOnDisk: boolean;
   readonly mergedIntoMain: boolean;
-  /** `git status --porcelain` prints something: changed or untracked files. */
+  /** `git status --porcelain` prints something. It hides ignored files, such as `.env`, and Git removes those unasked. */
   readonly dirty?: boolean;
-  /** `git rev-list --count HEAD --not --remotes`: commits that no remote has. */
+  /** `git rev-list --count HEAD --not --remotes`, after `git fetch --prune`: commits that no remote has. */
   readonly unpushedCommits?: number;
 };
 
@@ -264,6 +264,7 @@ export type GcAction = {
  *
  * A merged worktree that still holds work stays as it is, with its containers: someone can go on in it after the merge.
  * Fill in `dirty` and `unpushedCommits`, since the plan can't tell a worktree without work from one nobody looked at.
+ * After a squash merge, the branch's own commits count as unpushed once its remote branch is gone: a person decides.
  */
 export function planWorktreeGc(states: readonly WorktreeState[]): readonly GcAction[] {
   const actions: GcAction[] = [];
