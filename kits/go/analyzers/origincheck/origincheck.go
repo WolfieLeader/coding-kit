@@ -116,12 +116,19 @@ func optionsIn(s *httpreq.Scope) map[any]*options {
 		}
 	}
 
+	owners := ownersIn(s)
+
 	for n := range ast.Preorder(s.Decl) {
 		switch n := n.(type) {
 		case *ast.CompositeLit:
+			var of any = n
+			if v := owners[n]; v != nil {
+				of = v
+			}
+
 			for _, e := range n.Elts {
 				if kv, ok := e.(*ast.KeyValueExpr); ok {
-					set(ownerOf(s, n), types.ExprString(kv.Key), kv.Value)
+					set(of, types.ExprString(kv.Key), kv.Value)
 				}
 			}
 		case *ast.AssignStmt:
@@ -136,22 +143,22 @@ func optionsIn(s *httpreq.Scope) map[any]*options {
 	return found
 }
 
-// ownerOf returns the variable c of c := cors.Options{…}, whose fields the code may set later, or the options themselves.
-func ownerOf(s *httpreq.Scope, options *ast.CompositeLit) any {
+// ownersIn returns the variable c for the options of c := cors.Options{…}: the code may set their other fields later.
+func ownersIn(s *httpreq.Scope) map[ast.Expr]*types.Var {
+	owners := map[ast.Expr]*types.Var{}
+
 	for n := range ast.Preorder(s.Decl) {
-		if assign, ok := n.(*ast.AssignStmt); ok && len(assign.Rhs) == 1 && s.Var(assign.Lhs[0]) != nil {
+		if assign, ok := n.(*ast.AssignStmt); ok && len(assign.Rhs) == 1 {
 			given := ast.Unparen(assign.Rhs[0])
 			if addr, ok := given.(*ast.UnaryExpr); ok {
 				given = ast.Unparen(addr.X)
 			}
 
-			if given == ast.Expr(options) {
-				return s.Var(assign.Lhs[0])
-			}
+			owners[given] = s.Var(assign.Lhs[0])
 		}
 	}
 
-	return options
+	return owners
 }
 
 // letsAllIn reports func(string) bool { return true }, and the name of such a function.
