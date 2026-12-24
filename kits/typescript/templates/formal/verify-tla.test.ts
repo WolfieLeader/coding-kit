@@ -39,23 +39,30 @@ describe("verify-tla", () => {
     expect(res.output).toContain("tla-ts");
   });
 
-  it("model-checks lease-lock.tla.ts and idempotent-queue.tla.ts cleanly and catches a planted invariant violation", () => {
-    const tlc = resolveTlcCommand();
-    expect(tlc?.kind).toBe("tla-ts");
-    if (tlc === null) return;
-
+  // Each of these starts tla-ts once or twice, which takes seconds on a busy machine.
+  describe("with tla-ts", { timeout: 30_000 }, () => {
     const formalDir = dirname(fileURLToPath(import.meta.url));
-    const leaseResult = runTlcSpec(tlc, join(formalDir, "lease-lock.tla.ts"));
-    expect(leaseResult.ok, leaseResult.output).toBe(true);
 
-    const queueResult = runTlcSpec(tlc, join(formalDir, "idempotent-queue.tla.ts"));
-    expect(queueResult.ok, queueResult.output).toBe(true);
+    /** Checks `source` as a spec of its own. */
+    function check(source: string): { readonly ok: boolean; readonly output: string } {
+      const tlc = resolveTlcCommand();
+      if (tlc?.kind !== "tla-ts") throw new Error("tla-ts is not installed");
+      const dir = mkdtempSync(join(tmpdir(), "coding-kit-tla-spec-"));
+      try {
+        writeFileSync(join(dir, "spec.tla.ts"), source);
+        return runTlcSpec(tlc, join(dir, "spec.tla.ts"));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
 
-    const dir = mkdtempSync(join(tmpdir(), "coding-kit-tla-bug-"));
-    try {
-      const broken = join(dir, "broken.tla.ts");
-      writeFileSync(
-        broken,
+    it.each(["lease-lock.tla.ts", "idempotent-queue.tla.ts"])("finds nothing wrong in %s", (spec) => {
+      const result = check(readFileSync(join(formalDir, spec), "utf8"));
+      expect(result.ok, result.output).toBe(true);
+    });
+
+    it("catches a planted invariant violation", () => {
+      const result = check(
         [
           "let completed = 0;",
           "export const finish = () => { completed += 1; };",
@@ -63,63 +70,46 @@ describe("verify-tla", () => {
           "",
         ].join("\n"),
       );
-      const bad = runTlcSpec(tlc, broken);
-      expect(bad.ok).toBe(false);
-      expect(bad.output).toMatch(/violated|atMostOnce/i);
+      expect(result.ok).toBe(false);
+      expect(result.output).toMatch(/violated|atMostOnce/i);
+    });
 
-      // Mutant-kill gate: prove every safety guard is actually tested by a non-tautological invariant.
-      const leaseSrc = readFileSync(join(formalDir, "lease-lock.tla.ts"), "utf8");
-      const noFenceLease = leaseSrc.replace("if (tok < storageMaxToken) {", "if (false && tok < storageMaxToken) {");
-      expect(noFenceLease).not.toBe(leaseSrc);
-      const leaseMutant = join(dir, "lease-no-fence.tla.ts");
-      writeFileSync(leaseMutant, noFenceLease);
-      const leaseMutantRes = runTlcSpec(tlc, leaseMutant);
-      expect(leaseMutantRes.ok, "removing fence guard must fail lease-lock.tla.ts").toBe(false);
-
-      const queueSrc = readFileSync(join(formalDir, "idempotent-queue.tla.ts"), "utf8");
-      const noProviderDedup = queueSrc.replace(
-        "if (!providerChargedForJobKey) {",
-        "if (true || !providerChargedForJobKey) {",
-      );
-      expect(noProviderDedup).not.toBe(queueSrc);
-      const queueMutant = join(dir, "queue-no-dedup.tla.ts");
-      writeFileSync(queueMutant, noProviderDedup);
-      const queueMutantRes = runTlcSpec(tlc, queueMutant);
-      expect(queueMutantRes.ok, "removing provider idempotency key must fail idempotent-queue.tla.ts").toBe(false);
-
-      const noReleaseTokenCheck = queueSrc.replace(
-        'if (storeStatus === "leased" && storeToken === tok) {',
-        'if (storeStatus === "leased") {',
-      );
-      expect(noReleaseTokenCheck).not.toBe(queueSrc);
-      const releaseMutant = join(dir, "queue-no-release-token.tla.ts");
-      writeFileSync(releaseMutant, noReleaseTokenCheck);
-      const releaseMutantRes = runTlcSpec(tlc, releaseMutant);
-      expect(releaseMutantRes.ok, "removing token check in release must fail idempotent-queue.tla.ts").toBe(false);
-
-      const noCommitTokenCheck = queueSrc.replace(
-        'if (storeStatus === "leased" && !leaseExpired && storeToken === tok) {',
-        'if (storeStatus === "leased" && !leaseExpired) {',
-      );
-      expect(noCommitTokenCheck).not.toBe(queueSrc);
-      const commitTokenMutant = join(dir, "queue-no-commit-token.tla.ts");
-      writeFileSync(commitTokenMutant, noCommitTokenCheck);
-      expect(
-        runTlcSpec(tlc, commitTokenMutant).ok,
-        "removing token check in commit must fail idempotent-queue.tla.ts",
-      ).toBe(false);
-
-      const claimIgnoresCompleted = queueSrc.replace('if (storeStatus === "completed") return;', "");
-      expect(claimIgnoresCompleted).not.toBe(queueSrc);
-      const claimCompletedMutant = join(dir, "queue-claim-ignores-completed.tla.ts");
-      writeFileSync(claimCompletedMutant, claimIgnoresCompleted);
-      expect(
-        runTlcSpec(tlc, claimCompletedMutant).ok,
-        "claiming after completion must fail idempotent-queue.tla.ts",
-      ).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-    // Spawns 8 tla-ts subprocesses (2 clean specs + 1 planted spec + 5 mutant kills) under parallel CI load.
-  }, 30_000);
+    // Every guard is held by an invariant that can fail: without the guard, the check does.
+    it.each([
+      {
+        guard: "the fence",
+        spec: "lease-lock.tla.ts",
+        from: "if (tok < storageMaxToken) {",
+        to: "if (false && tok < storageMaxToken) {",
+      },
+      {
+        guard: "the provider's idempotency key",
+        spec: "idempotent-queue.tla.ts",
+        from: "if (!providerChargedForJobKey) {",
+        to: "if (true || !providerChargedForJobKey) {",
+      },
+      {
+        guard: "the token check in release",
+        spec: "idempotent-queue.tla.ts",
+        from: 'if (storeStatus === "leased" && storeToken === tok) {',
+        to: 'if (storeStatus === "leased") {',
+      },
+      {
+        guard: "the token check in commit",
+        spec: "idempotent-queue.tla.ts",
+        from: 'if (storeStatus === "leased" && !leaseExpired && storeToken === tok) {',
+        to: 'if (storeStatus === "leased" && !leaseExpired) {',
+      },
+      {
+        guard: "the stop after completion",
+        spec: "idempotent-queue.tla.ts",
+        from: 'if (storeStatus === "completed") return;',
+        to: "",
+      },
+    ])("fails $spec without $guard", ({ spec, from, to }) => {
+      const source = readFileSync(join(formalDir, spec), "utf8");
+      expect(source).toContain(from);
+      expect(check(source.replace(from, to)).ok).toBe(false);
+    });
+  });
 });

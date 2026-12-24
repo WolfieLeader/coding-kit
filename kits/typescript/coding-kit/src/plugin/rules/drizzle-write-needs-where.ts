@@ -107,8 +107,8 @@ function isAssert(call: AstNode, name: string): boolean {
 
 /** For a variable that is being asked about: whether it holds a condition. */
 type Known = ReadonlyMap<string, boolean>;
-/** Each variable asks a few times about the one it is made of, so a long chain of them is not followed to its end. */
-const MOST_KNOWN = 4;
+/** Each variable asks a few times about the one it is made of, so a longer chain of them is not followed to its end. */
+const MOST_KNOWN = 8;
 
 const LOOPS = new Set(["DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement"]);
 
@@ -172,15 +172,24 @@ function isSetBefore(use: AstNode, context: RuleContext, known: Known): boolean 
     return change !== undefined && enclosingFunction(change) !== fn && clears(change);
   });
   if (isClearedElsewhere) return false;
+  const isIn = (node: AstNode, around: unknown): boolean =>
+    isAstNode(around) && around.range[0] <= node.range[0] && node.range[1] <= around.range[1];
+  /** By its place in the code, and not in the other branch of an `if`. */
+  const runsBefore = (node: AstNode): boolean =>
+    node.range[0] < use.range[0] &&
+    closest(node, (at) => at.type === "IfStatement" && isIn(node, at.consequent) && isIn(use, at.alternate)) ===
+      undefined;
   let child = use;
   let isInLoop = false;
   for (let cur = use.parent; cur != null && !FUNCTION_TYPES.has(cur.type); child = cur, cur = cur.parent) {
     isInLoop ||= LOOPS.has(child.type);
-    const statements = getBlockStatements(cur);
+    const statements = cur.type === "SwitchCase" ? asNodeList(cur.consequent) : getBlockStatements(cur);
     for (const statement of statements.slice(0, Math.max(0, statements.indexOf(child))).toReversed()) {
       if (contains(statement, clears)) return false;
       // In a loop, what comes after the use is before the next one.
-      if (sets(name, statement, context, known)) return !isInLoop || !contains(child, clears);
+      if (sets(name, statement, context, known)) {
+        return !contains(child, (node) => (isInLoop || runsBefore(node)) && clears(node));
+      }
     }
   }
   return false;

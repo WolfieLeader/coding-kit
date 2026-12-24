@@ -247,6 +247,7 @@ func TestRowsInBlocks(t *testing.T) {
 		{"every row after a label", "DO $$ BEGIN <<all>> DELETE FROM orders; END $$;\n", []string{"all-rows"}},
 		{"every row in an escaped block", `DO E'BEGIN\nDELETE FROM orders; RAISE NOTICE \'done\'; END';` + "\n", []string{"all-rows"}},
 		{"some rows in a block with a doubled quote", "DO 'BEGIN DELETE FROM orders WHERE a = ''it''''s'' OR b = ''''; END';\n", nil},
+		{"every row in an escaped block after a text that ends in a backslash", `DO E'DECLARE x text; BEGIN x := ''C:\\''; DELETE FROM orders; END';` + "\n", []string{"all-rows"}},
 		{"some rows in an escaped block with a doubled quote", `DO E'BEGIN DELETE FROM orders WHERE a = \'it\'\'s\' OR b = \'\'; END';` + "\n", nil},
 		{"a merge in a block", "DO $$ BEGIN MERGE INTO orders USING old ON orders.id = old.id WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN DO NOTHING; END $$;\n", nil},
 		{"some rows into a table of the block", "DO $$ BEGIN CREATE TEMP TABLE gone ON COMMIT DROP AS WITH x AS (DELETE FROM orders WHERE id = 1 RETURNING id) SELECT id FROM x; END $$;\n", nil},

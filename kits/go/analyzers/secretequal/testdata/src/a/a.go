@@ -232,6 +232,16 @@ func badConfirmOther(confirmPassword, dbPassword, expected string) bool {
 		confirmPassword == expected // want "compare secrets in constant time"
 }
 
+// What the program holds is typed by nobody.
+var ownPassword string
+
+func badConfirmOwn(confirmPassword, passwordAgain, masterPassword, realPassword, configPassword string) bool {
+	return confirmPassword == ownPassword || // want "compare secrets in constant time"
+		confirmPassword == masterPassword || // want "compare secrets in constant time"
+		passwordAgain == realPassword || // want "compare secrets in constant time"
+		passwordAgain == configPassword // want "compare secrets in constant time"
+}
+
 func badConfirmNoPassword(apiKey, confirmKey, passwordHash, confirmHash, confirmPasswordHash string) bool {
 	return apiKey == confirmKey || // want "compare secrets in constant time"
 		passwordHash == confirmHash || // want "compare secrets in constant time"

@@ -133,8 +133,8 @@ func (l *limits) addHandler(pkg *types.Package, handler ast.Expr) {
 	}
 }
 
-// add adds fn and the functions it hands its request on to. Behind an
-// interface, or once the request is kept in a struct, that can be any.
+// add adds fn and the functions it hands its request on to. Behind an interface, that is each method
+// of the package with that name. A handler or a function from elsewhere can be any.
 func (l *limits) add(fn ast.Node) {
 	if l.functions[fn] {
 		return
@@ -142,34 +142,62 @@ func (l *limits) add(fn ast.Node) {
 
 	l.functions[fn] = true
 
-	isRequest := func(e ast.Expr) bool {
-		if pair, ok := e.(*ast.KeyValueExpr); ok {
-			e = pair.Value
+	ast.Inspect(fn, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || !l.passesRequest(call) {
+			return true
 		}
 
-		return typeutil.IsNamedOrPtr(l.info.TypeOf(e), "net/http", "Request")
-	}
-
-	ast.Inspect(fn, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.CompositeLit:
-			l.all = l.all || slices.ContainsFunc(n.Elts, isRequest)
-		case *ast.CallExpr:
-			if !slices.ContainsFunc(n.Args, isRequest) {
-				return true
-			}
-
-			callee := typeutil.CalleeFunc(l.info, n)
-			if decl := l.decls[callee]; decl != nil {
-				l.add(decl)
-			} else if callee == nil || callee.Name() == "ServeHTTP" || isInterfaceMethod(callee) {
-				l.all = true
+		callee := typeutil.CalleeFunc(l.info, call)
+		if decl := l.decls[callee]; decl != nil {
+			l.add(decl)
+		} else if callee == nil || callee.Name() == "ServeHTTP" {
+			l.all = true
+		} else if isInterfaceMethod(callee) {
+			for _, decl := range l.decls {
+				if decl.Recv != nil && decl.Name.Name == callee.Name() {
+					l.add(decl)
+				}
 			}
 		}
 
 		return true
 	})
 }
+
+// passesRequest says whether a call gets a request, or a struct that holds one, as an argument or as the
+// value whose method it calls.
+func (l *limits) passesRequest(call *ast.CallExpr) bool {
+	if method, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && l.holdsRequest(method.X) {
+		return true
+	}
+
+	return slices.ContainsFunc(call.Args, l.holdsRequest)
+}
+
+// holdsRequest says whether e is a request, or a struct with a field that is one.
+func (l *limits) holdsRequest(e ast.Expr) bool {
+	t := l.info.TypeOf(e)
+	if t == nil || isRequest(t) {
+		return t != nil
+	}
+
+	if pointer, ok := t.Underlying().(*types.Pointer); ok {
+		t = pointer.Elem()
+	}
+
+	if held, ok := t.Underlying().(*types.Struct); ok {
+		for field := range held.Fields() {
+			if isRequest(field.Type()) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func isRequest(t types.Type) bool { return typeutil.IsNamedOrPtr(t, "net/http", "Request") }
 
 func isInterfaceMethod(fn *types.Func) bool {
 	recv := fn.Signature().Recv()

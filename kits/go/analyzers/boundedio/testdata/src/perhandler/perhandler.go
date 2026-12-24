@@ -54,3 +54,15 @@ func route(w http.ResponseWriter, r *http.Request) {
 func called(_ http.ResponseWriter, r *http.Request) {
 	_, _ = io.ReadAll(r.Body)
 }
+
+// sessions is what another package offers: it reads the request, and runs no handler.
+type sessions interface {
+	Get(r *http.Request, name string) (string, error)
+}
+
+func profile(store sessions) http.Handler {
+	return http.MaxBytesHandler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = store.Get(r, "session")
+		_, _ = io.ReadAll(r.Body)
+	}), 1024)
+}

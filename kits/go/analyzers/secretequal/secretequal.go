@@ -82,7 +82,8 @@ var passwordWords = []string{"password", "passwd"}
 
 // untypedWords mark a value that nobody types into a form.
 var untypedWords = []string{
-	"db", "expected", "hash", "hashed", "key", "apikey", "hmac", "mac", "signature", "token", "secret",
+	"db", "master", "real", "actual", "expected", "config", "configured",
+	"hash", "hashed", "key", "apikey", "hmac", "mac", "signature", "token", "secret",
 }
 
 // againWords mark what a form asks for a second time.
@@ -257,7 +258,7 @@ func comparesSecret(pass *analysis.Pass, vars macVars, guessed bool, x, y ast.Ex
 		return true
 	}
 
-	return !public(pass, x) && !public(pass, y) && !typedTwice(x, y) && (secretName(pass, guessed, x) || secretName(pass, guessed, y)) &&
+	return !public(pass, x) && !public(pass, y) && !typedTwice(pass, x, y) && (secretName(pass, guessed, x) || secretName(pass, guessed, y)) &&
 		!storedFields(pass.TypesInfo, x, y)
 }
 
@@ -299,17 +300,22 @@ func sameValueFields(info *types.Info, x, y ast.Expr) bool {
 }
 
 // typedTwice says whether x and y are the variables of a password and of its
-// confirmation, both from one form, and not dbPassword or a hash.
-func typedTwice(x, y ast.Expr) bool {
+// confirmation, both from one form, and not dbPassword, a hash or a variable of
+// the package.
+func typedTwice(pass *analysis.Pass, x, y ast.Expr) bool {
 	first, okX := ast.Unparen(x).(*ast.Ident)
 	second, okY := ast.Unparen(y).(*ast.Ident)
-	if !okX || !okY {
+	if !okX || !okY || ofPackage(pass, first) || ofPackage(pass, second) {
 		return false
 	}
 
 	names := append(typeutil.Words(first.Name), typeutil.Words(second.Name)...)
 
 	return containsAny(names, againWords) && !containsAny(names, storedWords) && !containsAny(names, untypedWords)
+}
+
+func ofPackage(pass *analysis.Pass, id *ast.Ident) bool {
+	return pass.Pkg.Scope().Lookup(id.Name) == pass.TypesInfo.Uses[id]
 }
 
 // storedFields says whether x and y are the same field, no password, of two

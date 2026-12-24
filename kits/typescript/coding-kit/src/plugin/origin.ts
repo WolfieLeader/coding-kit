@@ -162,17 +162,20 @@ const ESCAPES = /(?:escape|quote)(?!_?(?:html|url))/i;
 /** `escapeId`, `quote_literal` and `mysql_real_escape_string`: every word of the name is about SQL. */
 const SQL_ESCAPE_WORDS = new Set(
   [
-    ["escape", "escaped", "quote", "quoted", "quotes", "apostrophe", "single", "double", "real", "as", "for"],
-    ["db", "sql", "my", "mysql", "pg", "postgre", "postgres", "postgresql", "sqlite"],
+    ["escape", "escaped", "quote", "quoted", "quotes", "apostrophe", "single", "real", "as", "for"],
+    ["db", "sql", "my", "mysql", "pg", "postgre", "postgres", "postgresql", "sq", "lite", "sqlite"],
     ["column", "field", "key", "schema", "string", "table", "value"],
     ["id", "ident", "identifier", "literal", "name"],
   ].flatMap((words) => words.flatMap((word) => [word, `${word}s`])),
 );
-/** Not `escapeLike`, `shellQuote` or `unescape`, which leave the quotes of SQL. */
+/** Not `escapeLike`, `shellQuote` or `unescape`, which leave the quotes of SQL, or `quoteFor`, which says for nobody. */
 function escapesSql(name: string): boolean {
-  return ESCAPES.test(name) && splitWords(name).every((word) => SQL_ESCAPE_WORDS.has(word));
+  const words = splitWords(name);
+  return (
+    ESCAPES.test(name) && !/^(?:as|for)$/.test(words.at(-1) ?? "") && words.every((word) => SQL_ESCAPE_WORDS.has(word))
+  );
 }
-const NO_SQL_PACKAGE = /html|markdown|reg_?exp?|shell|(?<![a-z])(?:css|glob|url)(?![a-z])/i;
+const NO_SQL_PACKAGE = /css|glob(?!al)|html|markdown|reg_?exp?|shell|url/i;
 /** `COLUMNS.includes(sort)` and `ALLOWED.has(next)`, or a function that says so by its name: `isSafePath(next)`. */
 const ALLOWING_METHODS = new Set(["has", "includes"]);
 const ALLOWS = /^(?:is|assert|ensure)_?(?:allowed|known|local|relative|safe|same_?(?:origin|site)|trusted)/i;

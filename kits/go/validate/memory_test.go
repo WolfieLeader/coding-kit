@@ -57,6 +57,48 @@ type Hidden struct {
 	In    Sparse `json:"in,omitzero"`
 }
 
+// Sheet has rows whose rule reads the whole document, so no row can be looked at alone.
+type Sheet struct {
+	Kind  string  `json:"kind"`
+	Rows  []Row   `json:"rows,omitzero"  validate:"dive"`
+	Lines []Entry `json:"lines,omitzero" validate:"dive"`
+	Boxes []Boxes `json:"boxes,omitzero" validate:"dive"`
+}
+
+// Row has a struct rule that reads the Sheet.
+type Row Sparse
+
+// Entry has a field rule that reads the Sheet.
+type Entry struct {
+	Kind string `json:"k,omitzero" validate:"known"`
+	Sparse
+}
+
+// Boxes holds an array, which is full of empty objects before a document names one.
+type Boxes struct {
+	All [6]Sparse `json:"all,omitzero" validate:"dive"`
+}
+
+// sheets returns a validator with the rules that read the Sheet.
+func sheets() *validator.Validate {
+	v := validator.New(validator.WithRequiredStructEnabled())
+	v.RegisterStructValidation(func(sl validator.StructLevel) {
+		if whole, _ := reflect.TypeAssert[*Sheet](sl.Top()); whole.Kind == "" {
+			sl.ReportError(whole.Kind, "kind", "Kind", "required", "")
+		}
+	}, Row{})
+	err := v.RegisterValidation("known", func(fl validator.FieldLevel) bool {
+		whole, _ := reflect.TypeAssert[*Sheet](fl.Top())
+
+		return whole.Kind != ""
+	}, true)
+	if err != nil {
+		panic(err)
+	}
+
+	return v
+}
+
 // Own decodes itself, and holds fields that have rules.
 type Own struct {
 	Named map[string]Tree `validate:"dive"`
@@ -85,6 +127,8 @@ func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's
 	need := func(doc string) error { _, err := validate.Parse[map[string][]Sparse](v, []byte(doc)); return err }
 	paid := func(doc string) error { _, err := validate.Parse[[]Paid](v, []byte(doc)); return err }
 	hidden := func(doc string) error { _, err := validate.Parse[[]Hidden](v, []byte(doc)); return err }
+	readsAll := sheets()
+	sheet := func(doc string) error { _, err := validate.Parse[Sheet](readsAll, []byte(doc)); return err }
 	own := func(doc string) error { _, err := validate.Parse[Own](v, []byte(doc)); return err }
 	inTOON := func(doc string) error {
 		_, err := toon.Parse[map[string][]map[string]string](v, []byte(doc))
@@ -109,6 +153,9 @@ func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's
 		{"JSON of empty objects", lines, list("{}", 340_000)},
 		{"JSON of objects that owe what one member asks for", paid, list(`{"k":"c"}`, 100_000)},
 		{"JSON of objects whose rules no tag shows", hidden, list(`{"k":"c"}`, 100_000)},
+		{"JSON of objects whose struct rule reads the whole document", sheet, `{"kind":"a","rows":` + list("{}", 200_000) + "}"},
+		{"JSON of objects whose field rule reads the whole document", sheet, `{"kind":"a","lines":` + list("{}", 200_000) + "}"},
+		{"JSON of objects that hold an array", sheet, `{"kind":"a","boxes":` + list("{}", 80_000) + "}"},
 		{"YAML aliases of one long string", inYAML, "a: &a " + strings.Repeat("A", 500_000) + "\nb: [" + strings.Repeat("*a,", 2_000) + "]\n"},
 		{"YAML aliases and rule failures", inYAML, "named:\n  ? &a " + strings.Repeat("A", 800_000) + "\n  : tags: [" +
 			strings.Repeat("*a, ", 8) + strings.Repeat(`"",`, 460) + "]\n"},
