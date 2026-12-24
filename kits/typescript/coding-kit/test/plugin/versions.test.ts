@@ -1,14 +1,20 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { isOlderThan } from "../../src/plugin/versions.ts";
 
+/** Holds every project, so that one removal takes them all. */
+const projects = mkdtempSync(join(tmpdir(), "coding-kit-versions-"));
+afterAll(() => {
+  rmSync(projects, { recursive: true, force: true });
+});
+
 /** A project with these files; the path of one source file in `packages/api`. */
 function project(files: Readonly<Record<string, string>>): string {
-  const root = mkdtempSync(join(tmpdir(), "coding-kit-versions-"));
+  const root = mkdtempSync(join(projects, "project-"));
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(dirname(join(root, name)), { recursive: true });
     writeFileSync(join(root, name), text);
