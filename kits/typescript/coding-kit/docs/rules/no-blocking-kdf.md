@@ -2,7 +2,7 @@
 
 Hash passwords with the async function.
 
-**Stack:** Services · **Runs:** Node or Bun + Service (prod)
+**Severity:** 🟡 Medium · **Stack:** Services · **Runs:** Node or Bun + Service (prod)
 
 ## Why
 

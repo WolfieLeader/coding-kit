@@ -2,7 +2,7 @@
 
 Give every request a time limit.
 
-**Stack:** Services · **Runs:** Prod only
+**Severity:** 🟠 High · **Stack:** Services · **Runs:** Prod only
 
 ## Why
 

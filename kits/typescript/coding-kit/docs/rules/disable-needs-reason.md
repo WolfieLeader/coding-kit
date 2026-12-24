@@ -2,7 +2,7 @@
 
 Say why when you turn a rule off.
 
-**Stack:** Core TypeScript · **Runs:** Always
+**Severity:** ⚪ Low · **Stack:** Core TypeScript · **Runs:** Always
 
 ## Why
 

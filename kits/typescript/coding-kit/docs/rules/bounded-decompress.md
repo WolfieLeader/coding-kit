@@ -2,7 +2,7 @@
 
 Give every decompression a size limit.
 
-**Stack:** Security · **Runs:** Prod only
+**Severity:** 🟠 High · **Stack:** Security · **Runs:** Prod only
 
 ## Why
 

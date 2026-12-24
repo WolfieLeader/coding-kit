@@ -2,7 +2,7 @@
 
 Give each failure a type, and never lose one.
 
-**Stack:** Effect · **Runs:** Prod only (Effect files)
+**Severity:** 🟡 Medium · **Stack:** Effect · **Runs:** Prod only (Effect files)
 
 ## Why
 

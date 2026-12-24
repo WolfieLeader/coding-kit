@@ -2,7 +2,7 @@
 
 Do something with an error that you catch.
 
-**Stack:** Core TypeScript · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Core TypeScript · **Runs:** Always
 
 ## Why
 

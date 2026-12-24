@@ -2,7 +2,7 @@
 
 Don't disable the button that was just pressed.
 
-**Stack:** React · **Runs:** React (prod)
+**Severity:** 🟡 Medium · **Stack:** React · **Runs:** React (prod)
 
 ## Why
 

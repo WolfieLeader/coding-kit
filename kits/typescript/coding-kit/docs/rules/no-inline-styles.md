@@ -2,7 +2,7 @@
 
 Style with classes, not with a `style` prop.
 
-**Stack:** Design system, React · **Runs:** Opt-in (Design System)
+**Severity:** ⚪ Low · **Stack:** Design system, React · **Runs:** Opt-in (Design System)
 
 ## Why
 

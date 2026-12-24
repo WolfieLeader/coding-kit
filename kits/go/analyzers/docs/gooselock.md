@@ -2,7 +2,7 @@
 
 Take a lock before you run migrations.
 
-**Stack:** Databases (goose) · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Databases (goose) · **Runs:** Always
 
 ## Why
 

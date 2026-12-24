@@ -2,7 +2,7 @@
 
 Refuses some of a module's exports, and leaves the rest.
 
-**Stack:** Architecture, React, Effect · **Runs:** Auto (via the stack)
+**Severity:** ⚪ Low · **Stack:** Architecture, React, Effect · **Runs:** Auto (via the stack)
 
 ## Why
 

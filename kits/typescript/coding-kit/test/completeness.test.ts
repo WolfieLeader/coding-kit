@@ -266,7 +266,7 @@ describe("upstream rule completeness", () => {
     const analyzerRows = [
       ...fs
         .readFileSync(path.join(repoRoot, "kits/go/analyzers/README.md"), "utf8")
-        .matchAll(/^\| \[`[a-z0-9]+`\]\(docs\/[a-z0-9]+\.md\) \| (custom|`golang\.org\/x\/tools`) \|/gm),
+        .matchAll(/^\| \[`[a-z0-9]+`\]\(docs\/[a-z0-9]+\.md\) \| \S+ \w+ \| (custom|`golang\.org\/x\/tools`) \|/gm),
     ];
     const goPasses = `${String(analyzerRows.length)} \`go/analysis\` passes`;
     const goCustom = `${String(analyzerRows.filter((row) => row[1] === "custom").length)} custom Go analyzers`;
@@ -331,6 +331,37 @@ describe("upstream rule completeness", () => {
       const kitReadme = fs.readFileSync(path.join(repoRoot, "kits", kit, "README.md"), "utf8");
       expect(kitReadme, `kits/${kit}/README.md needs a quick start`).toMatch(/^## Quick start$/m);
     }
+  });
+
+  it("gives every check of a kit's own a severity from kits/README.md", () => {
+    const kits = path.resolve(import.meta.dirname, "../../..");
+    const read = (file: string): string => fs.readFileSync(path.join(kits, file), "utf8");
+    const scale = new Set(
+      [...(/^## Severity\n(.+?)^## /ms.exec(read("README.md"))?.[1] ?? "").matchAll(/^\| (\S+ [A-Z][a-z]+) \|/gm)].map(
+        ([, severity]) => severity,
+      ),
+    );
+    expect(scale.size).toBe(4);
+
+    const severityOf = (text: string): string | undefined => /^\*\*Severity:\*\* (\S+ \w+)/m.exec(text)?.[1];
+    const pagesIn = (dir: string): [string, string | undefined][] =>
+      fs
+        .readdirSync(path.join(kits, dir))
+        .filter((file) => file !== "README.md")
+        .map((file) => [path.basename(file, ".md"), severityOf(read(`${dir}/${file}`))]);
+    const [, ...sections] = read("blood/RULES.md").split(/^## /m);
+    const inTables = new Map([
+      ...pagesIn("go/analyzers/docs"),
+      ...sections
+        .map((text): [string, string | undefined] => [text.slice(0, text.indexOf("\n")), severityOf(text)])
+        .filter(([name]) => name !== "Rules of `blood lint`"),
+    ]);
+    const all = [...pagesIn("typescript/coding-kit/docs/rules"), ...inTables];
+    expect(all.filter(([, severity]) => severity === undefined || !scale.has(severity))).toEqual([]);
+
+    const tables = `${read("go/analyzers/README.md")}${read("blood/README.md")}`;
+    const rows = [...tables.matchAll(/^\| \[`([a-z\d-]+)`\]\(\S+\) \| ([^|]+) \|/gm)];
+    expect(new Map(rows.map(([, name = "", severity]) => [name, severity]))).toEqual(inTables);
   });
 });
 

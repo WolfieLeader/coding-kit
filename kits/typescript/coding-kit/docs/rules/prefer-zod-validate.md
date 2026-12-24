@@ -2,7 +2,7 @@
 
 Use `.validate()` when you only need yes or no.
 
-**Stack:** Zod · **Runs:** Prod only
+**Severity:** ⚪ Low · **Stack:** Zod · **Runs:** Prod only
 
 ## Why
 

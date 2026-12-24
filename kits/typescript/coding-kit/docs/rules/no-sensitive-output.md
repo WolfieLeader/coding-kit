@@ -2,7 +2,7 @@
 
 Keep secrets, whole requests and error details out of logs and responses.
 
-**Stack:** Security, Hono · **Runs:** Backend (prod)
+**Severity:** 🟠 High · **Stack:** Security, Hono · **Runs:** Backend (prod)
 
 ## Why
 

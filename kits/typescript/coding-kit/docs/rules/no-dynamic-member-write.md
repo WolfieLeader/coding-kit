@@ -2,7 +2,7 @@
 
 Don't write to a property that the caller names.
 
-**Stack:** React · **Runs:** Browser / React (prod)
+**Severity:** 🟠 High · **Stack:** React · **Runs:** Browser / React (prod)
 
 ## Why
 

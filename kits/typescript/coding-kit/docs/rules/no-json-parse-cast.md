@@ -2,7 +2,7 @@
 
 Check JSON from outside before you give it a type.
 
-**Stack:** Core TypeScript · **Runs:** Prod only
+**Severity:** 🟡 Medium · **Stack:** Core TypeScript · **Runs:** Prod only
 
 ## Why
 

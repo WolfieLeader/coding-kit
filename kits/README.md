@@ -26,10 +26,21 @@ A new kit, such as Python or Rust, is done when it has each of these. The root R
 | Decisions | Every rule of every tool on or off with a one-sentence reason, in YAML beside the kit |
 | Completeness test | Fails when a tool adds or removes a rule, until the rule is decided |
 | Fixtures | Bad and good examples, run against the decided config by the kit's tests |
-| Rule pages | For each check of the kit's own: why it is there, bad code and good code, in `RULES.md` or a page each. A test runs every example, and fails when a check has none. Rules of other tools link to those tools' docs |
+| Rule pages | For each check of the kit's own: its [severity](#severity), why it is there, bad code and good code, in `RULES.md` or a page each. A test runs every example, and fails when a check has none. Rules of other tools link to those tools' docs |
 | Pins | Each tool's version in [`kits/repo/tools/tools.tsv`](repo/tools/tools.tsv) (checksum-verified), and the kit names the same version. Blood is the exception: its release is a 125 MB folder with no Intel Mac build, so [its kit](blood/scripts/install-blood.sh) installs it |
 | Atlas | The dated facts its decisions cite, in [`atlases/`](../atlases/README.md) |
 | Release, if it ships a package | Its own `CHANGELOG.md`, a `<dir>/vX.Y.Z` tag, a workflow that refuses a tag off `main` or without notes, and a row in the root README's Releases table |
+
+## Severity
+
+How bad one real mistake is. Each page of a kit's own check says it. [Scores](../corpus/SCORES.md) says something else: how often a report is right.
+
+| Severity | What one mistake does |
+| --- | --- |
+| 🔴 Critical | It opens or destroys everything: a stranger runs code, reads or wipes a whole table, or gets a secret |
+| 🟠 High | A stranger harms some users or stops the service, or saved data goes wrong |
+| 🟡 Medium | A wrong result, a slow or broken page, a job that hangs, or an error that nobody sees |
+| ⚪ Low | Nothing breaks today. The code is harder to read, test or change |
 
 ## How a kit decides
 

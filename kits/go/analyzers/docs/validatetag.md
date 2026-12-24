@@ -2,7 +2,7 @@
 
 Catches `validate` tags that panic or check nothing.
 
-**Stack:** Validation (go-playground) · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Validation (go-playground) · **Runs:** Always
 
 ## Why
 

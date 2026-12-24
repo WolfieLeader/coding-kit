@@ -2,7 +2,7 @@
 
 Give every Drizzle `update` and `delete` a `.where(...)` that is always set.
 
-**Stack:** Drizzle · **Runs:** Backend
+**Severity:** 🔴 Critical · **Stack:** Drizzle · **Runs:** Backend
 
 ## Why
 

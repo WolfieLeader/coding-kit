@@ -2,7 +2,7 @@
 
 Say which sites may open a WebSocket.
 
-**Stack:** WebSockets (coder/websocket) · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** WebSockets (coder/websocket) · **Runs:** Always
 
 ## Why
 

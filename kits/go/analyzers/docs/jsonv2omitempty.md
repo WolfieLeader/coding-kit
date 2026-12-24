@@ -2,7 +2,7 @@
 
 Use `omitzero` to leave out a zero in `encoding/json/v2`.
 
-**Stack:** JSON v2 · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** JSON v2 · **Runs:** Always
 
 ## Why
 

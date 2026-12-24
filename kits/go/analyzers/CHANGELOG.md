@@ -5,7 +5,7 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 ## Unreleased
 
 ### Added
-- **A page for every analyzer**, in [docs/](docs): what it catches and why, code that it reports, and code that it accepts. A test runs every example, so a page can't be wrong.
+- **A page for every analyzer**, in [docs/](docs): what it catches and why, how bad the mistake is ([Critical, High, Medium or Low](https://github.com/WolfieLeader/coding-kit/blob/main/kits/README.md#severity)), code that it reports, and code that it accepts. A test runs every example, so a page can't be wrong.
 - **`sqltext` reports a value that becomes part of a query's text**, in `database/sql`, `pgx` and `sqlx`. It follows the text through variables, builders, fields and your own functions, also in another package, and knows the request in Gin, Echo, Fiber and chi. A name that you check against your own list passes, and so does one that you quote.
 
 ### Fixed

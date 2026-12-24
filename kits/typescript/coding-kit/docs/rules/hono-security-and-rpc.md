@@ -2,7 +2,7 @@
 
 Catches four Hono mistakes: open CORS, swallowed HTTP errors, echoed passwords and removed imports.
 
-**Stack:** Hono · **Runs:** Backend (prod)
+**Severity:** 🟠 High · **Stack:** Hono · **Runs:** Backend (prod)
 
 ## Why
 

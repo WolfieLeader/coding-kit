@@ -2,7 +2,7 @@
 
 Don't let any text become a regular expression.
 
-**Stack:** Core TypeScript · **Runs:** Prod only
+**Severity:** 🟠 High · **Stack:** Core TypeScript · **Runs:** Prod only
 
 ## Why
 

@@ -2,7 +2,7 @@
 
 Put text into the page as text, not as HTML.
 
-**Stack:** Security, React, Effect UI, Astro · **Runs:** Browser / React / Effect UI / Astro (prod)
+**Severity:** 🟠 High · **Stack:** Security, React, Effect UI, Astro · **Runs:** Browser / React / Effect UI / Astro (prod)
 
 ## Why
 

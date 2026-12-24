@@ -2,7 +2,7 @@
 
 Write file permissions in octal, and let nobody else write.
 
-**Stack:** Security · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** Security · **Runs:** Always
 
 ## Why
 

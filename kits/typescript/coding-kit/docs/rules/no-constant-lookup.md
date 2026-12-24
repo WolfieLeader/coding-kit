@@ -2,7 +2,7 @@
 
 Refuses a lookup or a comparison that always gives the same answer.
 
-**Stack:** Core TypeScript · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Core TypeScript · **Runs:** Always
 
 ## Why
 

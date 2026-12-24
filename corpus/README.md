@@ -65,5 +65,6 @@ The run fails when a rule becomes noisy and has no reason, and when a rule has a
 ## Limits
 
 - The score says how often a report is right. It can't say how many bugs a rule misses, except through `missed`.
+- It doesn't say how bad the mistake is either. That is the rule's [severity](../kits/README.md#severity), on its page.
 - Go files for one platform (`_linux.go`, `//go:build`) are left out, so that macOS and Linux agree.
 - To move a repository to a newer commit, change its `sha`, run, and label again: its places have new line numbers.

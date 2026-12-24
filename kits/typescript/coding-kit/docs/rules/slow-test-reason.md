@@ -2,7 +2,7 @@
 
 Say why a test is slow.
 
-**Stack:** Tests · **Runs:** Tests only
+**Severity:** ⚪ Low · **Stack:** Tests · **Runs:** Tests only
 
 ## Why
 

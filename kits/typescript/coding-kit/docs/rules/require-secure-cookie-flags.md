@@ -2,7 +2,7 @@
 
 Set `HttpOnly`, `Secure` and `SameSite` on every cookie the server sends.
 
-**Stack:** Security, Hono, Effect, Astro · **Runs:** Backend (prod)
+**Severity:** 🟠 High · **Stack:** Security, Hono, Effect, Astro · **Runs:** Backend (prod)
 
 ## Why
 

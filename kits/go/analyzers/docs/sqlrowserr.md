@@ -2,7 +2,7 @@
 
 Ask `sql.Rows` for its error after the loop.
 
-**Stack:** Databases · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Databases · **Runs:** Always
 
 ## Why
 

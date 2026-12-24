@@ -2,7 +2,7 @@
 
 Use another module only through its `index.ts`.
 
-**Stack:** Architecture · **Runs:** Opt-in (Architecture)
+**Severity:** ⚪ Low · **Stack:** Architecture · **Runs:** Opt-in (Architecture)
 
 ## Why
 

@@ -36,35 +36,35 @@ CODING_KIT_ROLE=cli coding-kit ./...
 
 Each name opens its page: why the analyzer is there, a bad example, a good one, and exactly what it reports. The tests run each example.
 
-| Analyzer | Source | In one line |
-| --- | --- | --- |
-| [`scannererr`](docs/scannererr.md) | `golang.org/x/tools` | Ask a `bufio.Scanner` for its error after the loop. |
-| [`sqlrowserr`](docs/sqlrowserr.md) | `golang.org/x/tools` | Ask `sql.Rows` for its error after the loop. |
-| [`boundedio`](docs/boundedio.md) | custom | Read a request's body and unpacked data only up to a limit. |
-| [`connectvalidate`](docs/connectvalidate.md) | custom | Check requests on a Connect server. |
-| [`connstream`](docs/connstream.md) | custom | Read a raw connection only up to a limit. |
-| [`franzgo`](docs/franzgo.md) | custom | Handle Kafka errors, and commit after the work is done. |
-| [`gooselock`](docs/gooselock.md) | custom | Take a lock before you run migrations. |
-| [`httpclienttimeout`](docs/httpclienttimeout.md) | custom | Give every `http.Client` a time limit. |
-| [`httperrortext`](docs/httperrortext.md) | custom | Log a server error, and don't send its text. |
-| [`invisiblechar`](docs/invisiblechar.md) | custom | Refuses characters that you can't see in the source. |
-| [`jsonduration`](docs/jsonduration.md) | custom | Say how `encoding/json/v2` writes a `time.Duration`. |
-| [`jsonv2omitempty`](docs/jsonv2omitempty.md) | custom | Use `omitzero` to leave out a zero in `encoding/json/v2`. |
-| [`mainrootctx`](docs/mainrootctx.md) | custom | Make the root context in `main()` and pass it on. |
-| [`pgxrowsaffected`](docs/pgxrowsaffected.md) | custom | Check that an `UPDATE` of one row found it. |
-| [`protojson`](docs/protojson.md) | custom | Write protobuf messages as JSON with `protojson`. |
-| [`secretequal`](docs/secretequal.md) | custom | Compare a secret in constant time. |
-| [`shutdown`](docs/shutdown.md) | custom | Stop a server cleanly on `SIGTERM`, within a time limit. |
-| [`slogsafe`](docs/slogsafe.md) | custom | Log the fields you need, not whole URLs, headers and structs. |
-| [`sqltext`](docs/sqltext.md) | custom | Build a query from your own constants, and send every value as a parameter. |
-| [`telemetrykeys`](docs/telemetrykeys.md) | custom | Keep personal data out of traces, and IDs out of metric labels. |
-| [`testclock`](docs/testclock.md) | custom | Don't let a unit test wait for real time. |
-| [`timeequal`](docs/timeequal.md) | custom | Compare two times with `Equal`. |
-| [`txscope`](docs/txscope.md) | custom | Inside a transaction, use `tx` and not the pool. |
-| [`unfailabletest`](docs/unfailabletest.md) | custom | Write a test that can fail. |
-| [`validatetag`](docs/validatetag.md) | custom | Catches `validate` tags that panic or check nothing. |
-| [`websocketorigin`](docs/websocketorigin.md) | custom | Say which sites may open a WebSocket. |
-| [`wirealloc`](docs/wirealloc.md) | custom | Check a length from the network before you allocate it. |
+| Analyzer | [Severity](../../README.md#severity) | Source | In one line |
+| --- | --- | --- | --- |
+| [`scannererr`](docs/scannererr.md) | 🟡 Medium | `golang.org/x/tools` | Ask a `bufio.Scanner` for its error after the loop. |
+| [`sqlrowserr`](docs/sqlrowserr.md) | 🟡 Medium | `golang.org/x/tools` | Ask `sql.Rows` for its error after the loop. |
+| [`boundedio`](docs/boundedio.md) | 🟠 High | custom | Read a request's body and unpacked data only up to a limit. |
+| [`connectvalidate`](docs/connectvalidate.md) | 🟠 High | custom | Check requests on a Connect server. |
+| [`connstream`](docs/connstream.md) | 🟠 High | custom | Read a raw connection only up to a limit. |
+| [`franzgo`](docs/franzgo.md) | 🟠 High | custom | Handle Kafka errors, and commit after the work is done. |
+| [`gooselock`](docs/gooselock.md) | 🟡 Medium | custom | Take a lock before you run migrations. |
+| [`httpclienttimeout`](docs/httpclienttimeout.md) | 🟠 High | custom | Give every `http.Client` a time limit. |
+| [`httperrortext`](docs/httperrortext.md) | 🟡 Medium | custom | Log a server error, and don't send its text. |
+| [`invisiblechar`](docs/invisiblechar.md) | 🟠 High | custom | Refuses characters that you can't see in the source. |
+| [`jsonduration`](docs/jsonduration.md) | 🟡 Medium | custom | Say how `encoding/json/v2` writes a `time.Duration`. |
+| [`jsonv2omitempty`](docs/jsonv2omitempty.md) | 🟡 Medium | custom | Use `omitzero` to leave out a zero in `encoding/json/v2`. |
+| [`mainrootctx`](docs/mainrootctx.md) | ⚪ Low | custom | Make the root context in `main()` and pass it on. |
+| [`pgxrowsaffected`](docs/pgxrowsaffected.md) | 🟡 Medium | custom | Check that an `UPDATE` of one row found it. |
+| [`protojson`](docs/protojson.md) | 🟡 Medium | custom | Write protobuf messages as JSON with `protojson`. |
+| [`secretequal`](docs/secretequal.md) | 🟠 High | custom | Compare a secret in constant time. |
+| [`shutdown`](docs/shutdown.md) | 🟡 Medium | custom | Stop a server cleanly on `SIGTERM`, within a time limit. |
+| [`slogsafe`](docs/slogsafe.md) | 🟠 High | custom | Log the fields you need, not whole URLs, headers and structs. |
+| [`sqltext`](docs/sqltext.md) | 🔴 Critical | custom | Build a query from your own constants, and send every value as a parameter. |
+| [`telemetrykeys`](docs/telemetrykeys.md) | 🟡 Medium | custom | Keep personal data out of traces, and IDs out of metric labels. |
+| [`testclock`](docs/testclock.md) | ⚪ Low | custom | Don't let a unit test wait for real time. |
+| [`timeequal`](docs/timeequal.md) | 🟡 Medium | custom | Compare two times with `Equal`. |
+| [`txscope`](docs/txscope.md) | 🟠 High | custom | Inside a transaction, use `tx` and not the pool. |
+| [`unfailabletest`](docs/unfailabletest.md) | 🟡 Medium | custom | Write a test that can fail. |
+| [`validatetag`](docs/validatetag.md) | 🟡 Medium | custom | Catches `validate` tags that panic or check nothing. |
+| [`websocketorigin`](docs/websocketorigin.md) | 🟠 High | custom | Say which sites may open a WebSocket. |
+| [`wirealloc`](docs/wirealloc.md) | 🟠 High | custom | Check a length from the network before you allocate it. |
 
 Every custom analyzer skips generated files (`ast.IsGenerated`).
 

@@ -2,7 +2,7 @@
 
 Write a test that can fail.
 
-**Stack:** Tests · **Runs:** Tests only
+**Severity:** 🟡 Medium · **Stack:** Tests · **Runs:** Tests only
 
 ## Why
 

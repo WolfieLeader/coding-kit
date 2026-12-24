@@ -2,7 +2,7 @@
 
 Make an `id` with `useId()` where the page can hold the element twice.
 
-**Stack:** React · **Runs:** React (prod)
+**Severity:** 🟡 Medium · **Stack:** React · **Runs:** React (prod)
 
 ## Why
 

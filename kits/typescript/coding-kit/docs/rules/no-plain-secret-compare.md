@@ -2,7 +2,7 @@
 
 Compare a secret with `crypto.timingSafeEqual`, not with `===`.
 
-**Stack:** Security · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** Security · **Runs:** Always
 
 ## Why
 

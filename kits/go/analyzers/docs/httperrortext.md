@@ -2,7 +2,7 @@
 
 Log a server error, and don't send its text.
 
-**Stack:** HTTP · **Runs:** Not with `CODING_KIT_ROLE=cli`
+**Severity:** 🟡 Medium · **Stack:** HTTP · **Runs:** Not with `CODING_KIT_ROLE=cli`
 
 ## Why
 

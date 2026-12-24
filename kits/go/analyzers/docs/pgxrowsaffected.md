@@ -2,7 +2,7 @@
 
 Check that an `UPDATE` of one row found it.
 
-**Stack:** Databases · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Databases · **Runs:** Always
 
 ## Why
 

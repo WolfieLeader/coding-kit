@@ -2,7 +2,7 @@
 
 Refuses a function that always calls itself.
 
-**Stack:** Core TypeScript · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Core TypeScript · **Runs:** Always
 
 ## Why
 

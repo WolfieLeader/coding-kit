@@ -2,7 +2,7 @@
 
 Only add rows to a table that is a history.
 
-**Stack:** Drizzle · **Runs:** Opt-in (Drizzle)
+**Severity:** 🟠 High · **Stack:** Drizzle · **Runs:** Opt-in (Drizzle)
 
 ## Why
 

@@ -2,7 +2,7 @@
 
 Log the fields you need, not whole URLs, headers and structs.
 
-**Stack:** Logging (slog) · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** Logging (slog) · **Runs:** Always
 
 ## Why
 

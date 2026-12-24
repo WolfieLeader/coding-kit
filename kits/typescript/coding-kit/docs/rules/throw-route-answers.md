@@ -2,7 +2,7 @@
 
 Throw or return what `redirect()` and `notFound()` give you.
 
-**Stack:** TanStack, Next.js · **Runs:** TanStack Start, Next.js (prod)
+**Severity:** 🟠 High · **Stack:** TanStack, Next.js · **Runs:** TanStack Start, Next.js (prod)
 
 ## Why
 

@@ -2,7 +2,7 @@
 
 Read environment variables in one file.
 
-**Stack:** Services · **Runs:** Backend (prod)
+**Severity:** ⚪ Low · **Stack:** Services · **Runs:** Backend (prod)
 
 ## Why
 

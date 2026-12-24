@@ -2,7 +2,7 @@
 
 Read the body of a response, or cancel it.
 
-**Stack:** Services · **Runs:** Backend (prod)
+**Severity:** 🟡 Medium · **Stack:** Services · **Runs:** Backend (prod)
 
 ## Why
 

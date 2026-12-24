@@ -2,7 +2,7 @@
 
 Use the theme's sizes, not numbers in square brackets.
 
-**Stack:** Design system, React · **Runs:** Opt-in (Design System)
+**Severity:** ⚪ Low · **Stack:** Design system, React · **Runs:** Opt-in (Design System)
 
 ## Why
 

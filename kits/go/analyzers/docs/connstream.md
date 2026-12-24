@@ -2,7 +2,7 @@
 
 Read a raw connection only up to a limit.
 
-**Stack:** Networking · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** Networking · **Runs:** Always
 
 ## Why
 

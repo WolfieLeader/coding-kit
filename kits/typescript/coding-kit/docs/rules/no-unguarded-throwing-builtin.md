@@ -2,7 +2,7 @@
 
 Catch the error of a built-in that throws on bad input.
 
-**Stack:** Core TypeScript · **Runs:** Prod only
+**Severity:** 🟡 Medium · **Stack:** Core TypeScript · **Runs:** Prod only
 
 ## Why
 

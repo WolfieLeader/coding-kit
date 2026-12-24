@@ -2,7 +2,7 @@
 
 Stop cleanly on `SIGTERM`, not only on Ctrl-C.
 
-**Stack:** Services, Effect · **Runs:** Node or Bun + Service (prod)
+**Severity:** 🟡 Medium · **Stack:** Services, Effect · **Runs:** Node or Bun + Service (prod)
 
 ## Why
 

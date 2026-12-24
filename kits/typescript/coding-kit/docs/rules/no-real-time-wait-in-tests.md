@@ -2,7 +2,7 @@
 
 Wait for something to happen, not for time to pass.
 
-**Stack:** Tests · **Runs:** Tests only
+**Severity:** ⚪ Low · **Stack:** Tests · **Runs:** Tests only
 
 ## Why
 

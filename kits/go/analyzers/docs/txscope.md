@@ -2,7 +2,7 @@
 
 Inside a transaction, use `tx` and not the pool.
 
-**Stack:** Databases · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** Databases · **Runs:** Always
 
 ## Why
 

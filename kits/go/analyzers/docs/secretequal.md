@@ -2,7 +2,7 @@
 
 Compare a secret in constant time.
 
-**Stack:** Security · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** Security · **Runs:** Always
 
 ## Why
 

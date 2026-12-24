@@ -2,7 +2,7 @@
 
 Catches three Effect server mistakes: open CORS, an app rebuilt on every request, and connections that never close.
 
-**Stack:** Effect · **Runs:** Backend (prod)
+**Severity:** 🟠 High · **Stack:** Effect · **Runs:** Backend (prod)
 
 ## Why
 

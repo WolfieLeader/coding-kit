@@ -2,7 +2,7 @@
 
 Refuses characters that you can't see in the source.
 
-**Stack:** Security · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** Security · **Runs:** Always
 
 ## Why
 

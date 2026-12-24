@@ -2,7 +2,7 @@
 
 Don't let a unit test wait for real time.
 
-**Stack:** Tests · **Runs:** Unit tests only
+**Severity:** ⚪ Low · **Stack:** Tests · **Runs:** Unit tests only
 
 ## Why
 

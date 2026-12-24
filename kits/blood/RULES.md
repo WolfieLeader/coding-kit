@@ -6,6 +6,8 @@ Each check of the kit: why it's there, what it reports, and what to write instea
 
 ## sql-all-rows
 
+**Severity:** 🔴 Critical
+
 A `DELETE` or an `UPDATE` with no `WHERE` changes the whole table.
 
 ❌ Every task gets this title:
@@ -38,6 +40,8 @@ pub fn clear() -> i64 needs { sql.Db } fails { sql.Error } {
 ```
 
 ## sql-text
+
+**Severity:** 🔴 Critical
 
 A value inside the text of a query becomes a part of the query. The name `' OR true --` then deletes every user.
 
@@ -104,6 +108,8 @@ pub fn page(order: Order, from: u64) -> sql.Query {
 
 ## sql-invalid
 
+**Severity:** 🟡 Medium
+
 To the compiler a query is only text. This check gives it to Blood's own SQLite, with the tables that your code creates.
 
 ❌ The column is `title`:
@@ -131,6 +137,8 @@ pub fn title(id: i64) -> Option<str> needs { sql.Db } fails { sql.Error } {
 ```
 
 ## sql-null
+
+**Severity:** 🟡 Medium
 
 In SQL nothing equals `NULL`, not even `NULL`. A query with `= NULL` finds no row, and gives no error.
 
@@ -164,6 +172,8 @@ pub fn count_children(parent: Option<i64>) -> i64 needs { sql.Db } fails { sql.E
 
 ## sql-not-in
 
+**Severity:** 🟡 Medium
+
 One `NULL` in the inner query, and `NOT IN` finds no row at all.
 
 ❌ The first task with no parent makes this 0:
@@ -192,6 +202,8 @@ pub fn count_leaves() -> i64 needs { sql.Db } fails { sql.Error } {
 
 ## sql-and-or
 
+**Severity:** 🟠 High
+
 `AND` goes before `OR`. A search that someone adds with `OR` leaves the customer's own rows, and counts everyone's.
 
 ❌ It also finds the notes of other customers:
@@ -211,6 +223,8 @@ pub fn count(owner: i64, text: str) -> i64 needs { sql.Db } fails { sql.Error } 
 ```
 
 ## sql-no-order
+
+**Severity:** 🟡 Medium
 
 A database gives rows in any order it likes. With pages, one row then shows up twice and another never.
 
@@ -232,6 +246,8 @@ pub fn page(from: i64) -> sql.Query {
 
 ## sql-required-column
 
+**Severity:** 🟡 Medium
+
 The change works in a test, because the table is empty. In production the table has rows, and what would they get?
 
 ❌ It fails on the first table with a row:
@@ -251,6 +267,8 @@ pub fn changes() -> Vec<sql.Migration> {
 ```
 
 ## sql-tx
+
+**Severity:** 🟠 High
 
 A rollback undoes what ran in the transaction. A plain `sql"...".exec()` in the block of `sql.tx` takes another connection, so what it did stays. With one connection to write, it waits for a transaction that waits for it.
 
@@ -317,6 +335,8 @@ pub fn close_both(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
 
 ## shell-text
 
+**Severity:** 🔴 Critical
+
 A value inside a shell script becomes a part of the script. The folder `x; rm -rf ~` then runs `rm`.
 
 ❌ The shell reads the folder's name as code:
@@ -346,6 +366,8 @@ pub fn count(dir: str) -> std.sys.Command {
 ```
 
 ## file-path
+
+**Severity:** 🟠 High
 
 The name `../../etc/passwd` walks out of the folder that it is joined to. A name comes from the caller by a parameter, the query, a header, a form or a JSON body.
 
@@ -402,6 +424,8 @@ pub fn inside(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std
 
 ## secret-type
 
+**Severity:** 🟠 High
+
 A secret that is a `str` can land in a log, and `==` on it tells an attacker how many letters were right.
 
 ❌ Nothing protects the key:
@@ -427,6 +451,8 @@ pub fn is_allowed(settings: Settings, given: str) -> bool {
 ```
 
 ## deadline-off
+
+**Severity:** 🟠 High
 
 The HTTP client gives up on an answer after a minute. `total_ms: 0` turns that off, and one server that sends a byte now and then holds the task forever.
 
@@ -456,6 +482,8 @@ pub fn events_timeout() -> http.ClientTimeout {
 
 ## stop-signal
 
+**Severity:** 🟡 Medium
+
 Containers and service managers stop a program with `SIGTERM`. A program that waits for Ctrl-C only is cut off in the middle of its work.
 
 ❌ Only Ctrl-C:
@@ -476,6 +504,8 @@ pub fn stop() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys
 
 ## metric-label
 
+**Severity:** 🟡 Medium
+
 A metric keeps one line of numbers for each value of a label. With a label for each user, that fills the memory.
 
 ❌ A line for each user:
@@ -495,6 +525,8 @@ pub fn requests() -> metrics.CounterVec fails { metrics.Error } {
 ```
 
 ## toolchain-pin
+
+**Severity:** ⚪ Low
 
 Blood is young, and a release can delete the syntax that you use. Without a pin, each computer compiles with whatever it has.
 
@@ -518,6 +550,8 @@ Package {
 ```
 
 ## store-in-git
+
+**Severity:** 🟡 Medium
 
 `.blood/` holds results that later runs trust. One that comes from a pull request can hide an error.
 

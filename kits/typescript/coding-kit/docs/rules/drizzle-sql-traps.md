@@ -2,7 +2,7 @@
 
 Don't spread a list into `and(...)` or `or(...)`.
 
-**Stack:** Drizzle · **Runs:** Backend
+**Severity:** 🟠 High · **Stack:** Drizzle · **Runs:** Backend
 
 ## Why
 

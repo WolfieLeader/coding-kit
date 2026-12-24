@@ -2,7 +2,7 @@
 
 Log a fixed message and put the values in fields.
 
-**Stack:** Services, Effect · **Runs:** Prod only
+**Severity:** ⚪ Low · **Stack:** Services, Effect · **Runs:** Prod only
 
 ## Why
 

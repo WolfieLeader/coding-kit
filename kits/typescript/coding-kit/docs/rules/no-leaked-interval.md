@@ -2,7 +2,7 @@
 
 Keep the handle of `setInterval`, so you can stop it.
 
-**Stack:** Core TypeScript · **Runs:** Prod only
+**Severity:** 🟡 Medium · **Stack:** Core TypeScript · **Runs:** Prod only
 
 ## Why
 

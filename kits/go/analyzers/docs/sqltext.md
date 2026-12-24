@@ -2,7 +2,7 @@
 
 Build a query from your own constants, and send every value as a parameter.
 
-**Stack:** Databases · **Runs:** Always
+**Severity:** 🔴 Critical · **Stack:** Databases · **Runs:** Always
 
 ## Why
 

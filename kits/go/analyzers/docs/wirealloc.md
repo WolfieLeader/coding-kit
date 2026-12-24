@@ -2,7 +2,7 @@
 
 Check a length from the network before you allocate it.
 
-**Stack:** Networking · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** Networking · **Runs:** Always
 
 ## Why
 

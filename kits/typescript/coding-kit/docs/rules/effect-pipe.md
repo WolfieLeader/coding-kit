@@ -2,7 +2,7 @@
 
 Write Effect steps in the order they run.
 
-**Stack:** Effect · **Runs:** Prod only (Effect files)
+**Severity:** ⚪ Low · **Stack:** Effect · **Runs:** Prod only (Effect files)
 
 ## Why
 

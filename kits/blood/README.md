@@ -74,25 +74,25 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 
 [RULES.md](RULES.md) shows bad and good code for each.
 
-| Check | Fails on | Write instead |
-| --- | --- | --- |
-| [`sql-all-rows`](RULES.md#sql-all-rows) | A `DELETE` or an `UPDATE` with no `WHERE`, or whose `WHERE` is only `sql.opt` pieces that can all be `.None` | A `WHERE`. Write `WHERE true` when you mean every row |
-| [`sql-text`](RULES.md#sql-text) | A value inside the text of a query | `sql"... WHERE name = $name"`, which binds it |
-| [`sql-invalid`](RULES.md#sql-invalid) | A query that Blood's own SQLite refuses with the tables that your code creates: a misspelled column, a missing table, a broken statement | The column that is there |
-| [`sql-null`](RULES.md#sql-null) | `= NULL`, or `=` with an `Option` | `IS NULL`, `IS $value`, or `sql.opt` |
-| [`sql-not-in`](RULES.md#sql-not-in) | `NOT IN (SELECT ...)` over a column that can be `NULL`: one `NULL` and it matches nothing | `NOT EXISTS` |
-| [`sql-and-or`](RULES.md#sql-and-or) | `AND` and `OR` side by side | Brackets |
-| [`sql-no-order`](RULES.md#sql-no-order) | `LIMIT` with no `ORDER BY`. `LIMIT 1` and `LIMIT 2` are fine | `ORDER BY` a unique column |
-| [`sql-required-column`](RULES.md#sql-required-column) | `ADD COLUMN ... NOT NULL` with no `DEFAULT`: it fails on a table that has rows | A `DEFAULT` |
-| [`sql-tx`](RULES.md#sql-tx) | A query in the block of `sql.tx` that isn't given to the transaction, also in a function that the block calls | `tx.exec(sql"...")`, or `provide { sql.InTx(tx.id()) }` around the call |
-| [`shell-text`](RULES.md#shell-text) | A value inside a script that `sh -c` or `shell_command` runs | `std.sys.command` with `args`, or `$$1` in the script |
-| [`file-path`](RULES.md#file-path) | What an `http.Request` holds in the path that `std.sys.Fs` opens | A check that the name has no `/` and no `..`, `std.path.file_name`, or a `match` over your own names |
-| [`secret-type`](RULES.md#secret-type) | A `password`, `api_key`, `access_token` and the like of type `str` | `std.Redacted<str>` |
-| [`deadline-off`](RULES.md#deadline-off) | `http.ClientTimeout` with `total_ms: 0` and no `idle_ms` beside it | A limit, `ClientTimeout.streaming()`, or an `idle_ms` for a stream |
-| [`stop-signal`](RULES.md#stop-signal) | `Signals.open` that has `.Int` and no `.Term` | `[.Int, .Term]` |
-| [`metric-label`](RULES.md#metric-label) | A metric label such as `user_id` or `request_id` | A log field or a trace |
-| [`toolchain-pin`](RULES.md#toolchain-pin) | A project with no `toolchain` | `blood toolchain use 0.0.19` |
-| [`store-in-git`](RULES.md#store-in-git) | Tracked files under `.blood/` | `.blood/` in `.gitignore` |
+| Check | [Severity](../README.md#severity) | Fails on | Write instead |
+| --- | --- | --- | --- |
+| [`sql-all-rows`](RULES.md#sql-all-rows) | 🔴 Critical | A `DELETE` or an `UPDATE` with no `WHERE`, or whose `WHERE` is only `sql.opt` pieces that can all be `.None` | A `WHERE`. Write `WHERE true` when you mean every row |
+| [`sql-text`](RULES.md#sql-text) | 🔴 Critical | A value inside the text of a query | `sql"... WHERE name = $name"`, which binds it |
+| [`sql-invalid`](RULES.md#sql-invalid) | 🟡 Medium | A query that Blood's own SQLite refuses with the tables that your code creates: a misspelled column, a missing table, a broken statement | The column that is there |
+| [`sql-null`](RULES.md#sql-null) | 🟡 Medium | `= NULL`, or `=` with an `Option` | `IS NULL`, `IS $value`, or `sql.opt` |
+| [`sql-not-in`](RULES.md#sql-not-in) | 🟡 Medium | `NOT IN (SELECT ...)` over a column that can be `NULL`: one `NULL` and it matches nothing | `NOT EXISTS` |
+| [`sql-and-or`](RULES.md#sql-and-or) | 🟠 High | `AND` and `OR` side by side | Brackets |
+| [`sql-no-order`](RULES.md#sql-no-order) | 🟡 Medium | `LIMIT` with no `ORDER BY`. `LIMIT 1` and `LIMIT 2` are fine | `ORDER BY` a unique column |
+| [`sql-required-column`](RULES.md#sql-required-column) | 🟡 Medium | `ADD COLUMN ... NOT NULL` with no `DEFAULT`: it fails on a table that has rows | A `DEFAULT` |
+| [`sql-tx`](RULES.md#sql-tx) | 🟠 High | A query in the block of `sql.tx` that isn't given to the transaction, also in a function that the block calls | `tx.exec(sql"...")`, or `provide { sql.InTx(tx.id()) }` around the call |
+| [`shell-text`](RULES.md#shell-text) | 🔴 Critical | A value inside a script that `sh -c` or `shell_command` runs | `std.sys.command` with `args`, or `$$1` in the script |
+| [`file-path`](RULES.md#file-path) | 🟠 High | What an `http.Request` holds in the path that `std.sys.Fs` opens | A check that the name has no `/` and no `..`, `std.path.file_name`, or a `match` over your own names |
+| [`secret-type`](RULES.md#secret-type) | 🟠 High | A `password`, `api_key`, `access_token` and the like of type `str` | `std.Redacted<str>` |
+| [`deadline-off`](RULES.md#deadline-off) | 🟠 High | `http.ClientTimeout` with `total_ms: 0` and no `idle_ms` beside it | A limit, `ClientTimeout.streaming()`, or an `idle_ms` for a stream |
+| [`stop-signal`](RULES.md#stop-signal) | 🟡 Medium | `Signals.open` that has `.Int` and no `.Term` | `[.Int, .Term]` |
+| [`metric-label`](RULES.md#metric-label) | 🟡 Medium | A metric label such as `user_id` or `request_id` | A log field or a trace |
+| [`toolchain-pin`](RULES.md#toolchain-pin) | ⚪ Low | A project with no `toolchain` | `blood toolchain use 0.0.19` |
+| [`store-in-git`](RULES.md#store-in-git) | 🟡 Medium | Tracked files under `.blood/` | `.blood/` in `.gitignore` |
 
 **The tests keep the list honest.** They run `blood check` and `blood lint` on [93 planted mistakes](testdata/fixtures/flagged) and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
 

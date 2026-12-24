@@ -2,7 +2,7 @@
 
 Refuses an `if` or a `? :` that does the same thing both ways.
 
-**Stack:** Core TypeScript · **Runs:** Always
+**Severity:** 🟡 Medium · **Stack:** Core TypeScript · **Runs:** Always
 
 ## Why
 

@@ -64,10 +64,10 @@ function readPage(rule: string): Page {
       }),
     ),
   );
-  // A page starts with its name, one line on what the rule is for, and where it runs.
-  const [, summary = "", stacks = "", runs = ""] =
-    /^# .+\n\n(.+)\n\n\*\*Stack:\*\* (.+) · \*\*Runs:\*\* (.+)\n/u.exec(text) ?? [];
-  return { rule, summary, stacks: stacks.split(", "), runs, text, options, examples };
+  // A page starts with its name, one line on what the rule is for, how bad the mistake is, and where it runs.
+  const [, summary = "", severity = "", stacks = "", runs = ""] =
+    /^# .+\n\n(.+)\n\n\*\*Severity:\*\* (.+) · \*\*Stack:\*\* (.+) · \*\*Runs:\*\* (.+)\n/u.exec(text) ?? [];
+  return { rule, summary, severity, stacks: stacks.split(", "), runs, text, options, examples };
 }
 
 const documented = fs

@@ -2,7 +2,7 @@
 
 Use SHA-256, AES-GCM and long keys where something is protected.
 
-**Stack:** Security · **Runs:** Always
+**Severity:** 🟠 High · **Stack:** Security · **Runs:** Always
 
 ## Why
 

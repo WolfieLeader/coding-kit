@@ -2,7 +2,7 @@
 
 Redirect only to a path you wrote, or to a target you checked against a list.
 
-**Stack:** Security, Hono, Astro · **Runs:** Prod only
+**Severity:** 🟠 High · **Stack:** Security, Hono, Astro · **Runs:** Prod only
 
 ## Why
 

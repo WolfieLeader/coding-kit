@@ -2,7 +2,7 @@
 
 Find a file from the folder of the code, not from where the program was started.
 
-**Stack:** Services · **Runs:** Node or Bun + Service (prod)
+**Severity:** 🟡 Medium · **Stack:** Services · **Runs:** Node or Bun + Service (prod)
 
 ## Why
 
