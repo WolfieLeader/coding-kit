@@ -89,6 +89,7 @@
       "Bash(git push * v0.*)",
       "Bash(git push * v1.*)",
       "Bash(git push * kits/go/*)",
+      "Bash(git push * kits/blood/*)",
       "Bash(git push *--force)",
       "Bash(git push *--force *)",
       "Bash(git push -f *)",

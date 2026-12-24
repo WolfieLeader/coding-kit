@@ -156,8 +156,9 @@ describe("Claude Code settings template", () => {
     expect(decide(template, command)).toBe("neither");
   });
 
-  it("stops this repository's Go module tags, and no branch or path beside them", () => {
+  it("stops this repository's Go module and Blood kit tags, and no branch or path beside them", () => {
     expect(decide(repo, "git push origin kits/go/analyzers/v0.4.0")).toBe("deny");
+    expect(decide(repo, "git push origin kits/blood/v0.4.0")).toBe("deny");
     expect(decide(repo, "git push -u origin fix/kits-go")).toBe("neither");
     expect(decide(repo, "git add kits/go/README.md")).toBe("neither");
   });
