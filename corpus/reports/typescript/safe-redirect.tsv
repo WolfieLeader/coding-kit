@@ -4,6 +4,9 @@ real	documenso/documenso/apps/remix/app/components/general/direct-template/direc
 real	documenso/documenso/apps/remix/app/components/general/document-signing/document-signing-page-view-v1.tsx:129:30	API v1 stores any text here, so a script URL can reach the browser
 real	documenso/documenso/apps/remix/app/components/general/envelope-signing/envelope-signing-complete-dialog.tsx:315:32	API v1 stores any string here, so a script URL can reach this
 real	documenso/documenso/apps/remix/app/components/general/envelope-signing/envelope-signing-complete-dialog.tsx:98:30	API v1 stores any text here, so a script URL can reach the browser
+false	documenso/documenso/apps/remix/app/routes/_recipient+/sign.$token+/_index.tsx:159:20	the sender of the document picks this page, and the server runs no script URL
+false	documenso/documenso/apps/remix/app/routes/_recipient+/sign.$token+/_index.tsx:261:20	the sender of the document picks this page, and the server runs no script URL
+real	documenso/documenso/apps/remix/app/routes/_unauthenticated+/signin.tsx:63:20	the origin is checked, and the path can still start with two slashes
 false	documenso/documenso/apps/remix/app/routes/embed+/auth+/popup.tsx:264:38	the target was checked just above
 false	documenso/documenso/packages/auth/client/index.ts:60:28	the app's own API picked the page
 false	documenso/documenso/packages/auth/client/index.ts:73:30	only caller passes the literal sign-in path

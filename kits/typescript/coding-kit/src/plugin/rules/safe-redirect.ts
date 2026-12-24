@@ -1,5 +1,7 @@
 import {
+  calledFunction,
   createModuleImportTracker,
+  enclosingFunction,
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
@@ -16,13 +18,22 @@ import {
   nameOf,
   walkAst,
 } from "../ast.ts";
+import { letsSiteThrough } from "../attack.ts";
 import { originOf } from "../origin.ts";
-import { calledFunction, hostParts, isCheckedUrl, mayRunCode, readsHost } from "../url-host.ts";
+import { hostParts, isCheckedUrl, mayRunCode, readsHost } from "../url-host.ts";
 
 const TANSTACK_ROUTER_PACKAGES = new Set(["@tanstack/react-router", "@tanstack/router-core"]);
-// next/navigation's `redirect` and `permanentRedirect` take the target URL first, and accept absolute URLs.
-const NEXT_NAVIGATION_PACKAGES = new Set(["next/navigation"]);
-const NEXT_REDIRECTS = new Set(["redirect", "permanentRedirect"]);
+/** Their `redirect(url)` takes any address, also of another site. */
+const URL_FIRST_PACKAGES = new Set([
+  "@remix-run/cloudflare",
+  "@remix-run/node",
+  "@remix-run/react",
+  "@remix-run/server-runtime",
+  "next/navigation",
+  "react-router",
+  "react-router-dom",
+]);
+const URL_FIRST_REDIRECTS = new Set(["permanentRedirect", "redirect", "redirectDocument", "replace"]);
 const REDIRECT_RECEIVERS = new Set([
   "Response",
   "NextResponse",
@@ -74,7 +85,7 @@ function isAwaitedAnswer(node: AstNode, context: RuleContext, depth = 0): boolea
  */
 function isHandedTarget(node: AstNode, inBrowser: boolean, context: RuleContext): boolean {
   if (readsHost(node, context)) return false;
-  const origin = originOf(node, context);
+  const origin = originOf(node, context, "site");
   if (origin === "request" || origin === "fixed") return origin === "request";
   const name = node.type === "MemberExpression" ? getMemberPropertyName(node) : getIdentifierName(node);
   return HANDED_TARGET.test(name ?? "") && !(inBrowser && isAwaitedAnswer(node, context));
@@ -137,7 +148,7 @@ function isSafeRedirectTarget(
   const target = resolveConstExpr(node, context);
   // A parameter, or a `let` that one branch sets. The value of a `const` can be read, so its name proves nothing.
   if (target?.type === "Identifier" && SAFE_NAME.test(getIdentifierName(target) ?? "")) {
-    if (originOf(target, context) !== "request") return true;
+    if (originOf(target, context, "site") !== "request") return true;
   }
   // `if (new URL(target, SITE).origin !== SITE) return` names the variable, and not what it was made from.
   if (node === undefined || target === undefined || isCheckedUrl(node, context)) return true;
@@ -157,6 +168,16 @@ function isSafeRedirectTarget(
     return [target.left, target.right].every((side) =>
       isSafeRedirectTarget(side ?? undefined, allowBuilders, context, inBrowser, seen),
     );
+  }
+
+  if (target.type === "CallExpression") {
+    const { arguments: given = [] } = target;
+    const sent = given.find((argument) => originOf(argument, context, "site") === "request") ?? given[0];
+    // `safePath(next)` that lets another site through is as safe as `next` is.
+    if (letsSiteThrough(target, sent, context) && !seen.has(target)) {
+      seen.add(target);
+      return isSafeRedirectTarget(sent, allowBuilders, context, inBrowser, seen);
+    }
   }
 
   // Allow explicit redirect sanitization helpers or configured builders.
@@ -196,6 +217,19 @@ function isLocationHrefTarget(node: AstNode | null | undefined): boolean {
     return isLocationObject(target.object);
   }
   return false;
+}
+
+/**
+ * `url.pathname` in a loader that reads `params.id`: the router matched `/orders/:id` before, and `//evil.example`
+ * doesn't match that. It does match the route `*`, whose part has no name.
+ */
+function isMatchedPath(node: AstNode | undefined, context: RuleContext): boolean {
+  let path = unwrapExpression(node);
+  while (path?.type === "CallExpression") path = unwrapExpression(unwrapExpression(path.callee)?.object);
+  const route = enclosingFunction(node);
+  if (getMemberPropertyName(path) !== "pathname" || route === undefined) return false;
+  const text = context.sourceCode.getText(route);
+  return /\bparams\.\w|\}\s*=\s*(?:\w+\.)?params\b/.test(text) && !/["']\*["']/.test(text);
 }
 
 function isHeadersObjectContext(node: AstNode): boolean {
@@ -266,20 +300,20 @@ export const safeRedirect: RuleModule = {
     const options = (context.options?.[0] ?? {}) as SafeRedirectOptions;
     const allowBuilders = new Set<string>(options.allow ?? []);
     const routerTracker = createModuleImportTracker(TANSTACK_ROUTER_PACKAGES);
-    const nextTracker = createModuleImportTracker(NEXT_NAVIGATION_PACKAGES);
+    const urlTracker = createModuleImportTracker(URL_FIRST_PACKAGES);
 
     return {
       ImportDeclaration(node) {
         routerTracker.onImportDeclaration(node);
-        nextTracker.onImportDeclaration(node);
+        urlTracker.onImportDeclaration(node);
       },
       TSImportEqualsDeclaration(node) {
         routerTracker.onImportEqualsDeclaration(node);
-        nextTracker.onImportEqualsDeclaration(node);
+        urlTracker.onImportEqualsDeclaration(node);
       },
       VariableDeclarator(node) {
         routerTracker.onVariableDeclarator(node);
-        nextTracker.onVariableDeclarator(node);
+        urlTracker.onVariableDeclarator(node);
       },
       ObjectExpression(node) {
         if (!isHeadersObjectContext(node)) return;
@@ -326,9 +360,10 @@ export const safeRedirect: RuleModule = {
           return;
         }
 
-        const nextName = nextTracker.resolveCallName(node.callee, context);
-        if (nextName !== undefined) {
-          if (NEXT_REDIRECTS.has(nextName) && !isSafeRedirectTarget(args[0], allowBuilders, context)) {
+        const imported = urlTracker.resolveCallName(node.callee, context);
+        if (imported !== undefined) {
+          const isSafe = isMatchedPath(args[0], context) || isSafeRedirectTarget(args[0], allowBuilders, context);
+          if (URL_FIRST_REDIRECTS.has(imported) && !isSafe) {
             context.report({ node: args[0] ?? node, messageId: "unsafeRedirect" });
           }
           return;

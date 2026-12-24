@@ -18,6 +18,7 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { canBeEmpty } from "../empty-list.ts";
 import { implies, leaves } from "../origin.ts";
 
 const DRIZZLE_RECEIVER_PATTERN = /^(?:db|tx|trx|conn|database|drizzle)$|(?:Db|Tx|Trx|Database|Drizzle)$/;
@@ -214,7 +215,10 @@ function canVanish(
   if (before !== undefined) return before;
   // `const where = a ? where : b` leads back to itself.
   answers.set(node, false);
-  const vanishes = (part: AstNode | null | undefined): boolean => canVanish(context, part, known, answers);
+  const vanishes = (part: AstNode | null | undefined): boolean =>
+    part?.type === "SpreadElement"
+      ? canBeEmpty(part.argument, vanishes, context)
+      : canVanish(context, part, known, answers);
   const isJoined = CONDITION_JOINERS.has(getIdentifierName(unwrapExpression(node.callee)) ?? "");
   const answer =
     node.type === "ConditionalExpression"

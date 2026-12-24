@@ -1,4 +1,5 @@
 import {
+  calledFunction,
   findVariable,
   FUNCTION_TYPES,
   getIdentifierName,
@@ -178,7 +179,7 @@ function isCheckedPath(use: AstNode, context: RuleContext): boolean {
 
 /** Whether the code compared this text, or the site of the URL that it makes, with one of its own. */
 export function isCheckedUrl(use: AstNode, context: RuleContext): boolean {
-  return isChecked(use, context) || isCheckedAsUrl(use, context);
+  return isChecked(use, context, [], "site") || isCheckedAsUrl(use, context);
 }
 
 /** `host` in `host.split(":")[0]` and `host.replace("www.", "")`: what the code cuts a text out of. */
@@ -253,16 +254,6 @@ export function readsHost(node: AstNode | null | undefined, context: RuleContext
   const owner = unwrapExpression(target.object);
   if (getMemberPropertyName(owner) === "headers") return HOST_HEADERS.has(name);
   return name === "hostname" && REQUEST_NAMES.has(getIdentifierName(owner) ?? "");
-}
-
-/** The function of this file that a call runs, or undefined for one that another file has, or that a value stands for. */
-export function calledFunction(call: AstNode, context: RuleContext): AstNode | undefined {
-  const callee = unwrapExpression(call.callee);
-  const variable = callee?.type === "Identifier" ? findVariable(callee, context) : undefined;
-  const defined = variable?.defs?.[0]?.node;
-  const isReplaced = variable?.references.some((ref) => ref.init !== true && ref.isWrite?.() === true) === true;
-  const fn = defined?.type === "VariableDeclarator" ? unwrapExpression(defined.init) : defined;
-  return fn === undefined || isReplaced || !FUNCTION_TYPES.has(fn.type) ? undefined : fn;
 }
 
 /** What a function of this file returns. */

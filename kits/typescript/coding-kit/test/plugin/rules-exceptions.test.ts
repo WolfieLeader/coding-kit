@@ -26,6 +26,12 @@ function run(rule: string, messageId: string, mistakes: readonly (string | Case)
 
 const next = 'const next = c.req.query("next") ?? "/";';
 
+/** A handler that redirects to what `safePath` returns, and one that asks `isSafePath` first. */
+const goesTo = (body: string): string =>
+  `function safePath(next: string) { ${body} } app.get("/back", (c) => c.redirect(safePath(c.req.query("next") ?? "/")));`;
+const asks = (body: string): string =>
+  `const isSafePath = (next: string): boolean => ${body}; app.get("/back", (c) => { ${next} if (!isSafePath(next)) return c.text("no", 400); return c.redirect(next); });`;
+
 run(
   "safe-redirect",
   "unsafeRedirect",
@@ -46,6 +52,36 @@ run(
     `${next} if (!isAllowed({ user: c.get("user"), action: "list", next })) return c.text("no", 403); return c.redirect(next);`,
     `${next} if (!isValidLocale(next)) return c.text("no", 400); return c.redirect(next);`,
     `${next} if (!isValidLocalDate(next)) return c.text("no", 400); return c.redirect(next);`,
+    // A browser drops the tab of `/<tab>/evil.example`, and reads `/\evil.example` as `//evil.example`.
+    goesTo(`return next.startsWith("/") && !next.startsWith("//") ? next : "/";`),
+    goesTo(
+      String.raw`if (!next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return "/"; return next;`,
+    ),
+    goesTo(String.raw`return /^\/(?![/\\])/.test(next) ? next : "/";`),
+    goesTo(
+      `if (typeof next !== "string" || next === "" || next[0] !== "/" || next.charAt(1) === "/") return "/"; return next;`,
+    ),
+    goesTo(
+      `const text = decodeURIComponent(next); return text.startsWith("/") && !text.startsWith("//") ? text : "/";`,
+    ),
+    goesTo(`if (next.includes("://")) return "/"; return next;`),
+    `const LOCAL = /^\\/(?!\\/)/; ${goesTo(`return LOCAL.test(next) ? next : "/";`)}`,
+    `const isLocal = (text: string) => text.startsWith("/") && !text.startsWith("//"); ${goesTo(`return isLocal(next) ? next : "/";`)}`,
+    // `https://app.example.com.evil.example` starts with our address.
+    `const SITE = "https://app.example.com"; ${goesTo(`return next.startsWith(SITE) ? next : SITE;`)}`,
+    goesTo(
+      `try { const url = new URL(next, "https://app.example.com"); return url.protocol === "https:" ? url.href : "/"; } catch { return "/"; }`,
+    ),
+    `import { redirect } from "react-router"; export async function loader({ request }: { request: Request }) { return redirect(new URL(request.url).searchParams.get("next") ?? "/"); }`,
+    `import { redirectDocument } from "@remix-run/node"; export async function action({ request }: { request: Request }) { const form = await request.formData(); return redirectDocument(String(form.get("next"))); }`,
+    `import { redirect } from "react-router"; const HOME = "/"; export function safeRedirect(to: FormDataEntryValue | null, home: string = HOME) { if (!to || typeof to !== "string") { return home; } if (!to.startsWith("/") || to.startsWith("//")) { return home; } return to; } export async function action({ request }: { request: Request }) { const form = await request.formData(); const to = safeRedirect(form.get("next"), "/orders"); return redirect(to); }`,
+    `export function toPage(next: string) { return next || "/"; } app.get("/back", (c) => c.redirect(toPage(c.req.query("next") ?? "/")));`,
+    // `//evil.example/` matches the route `*`, and none that has a part with a name.
+    `import { redirect } from "react-router"; export async function loader({ request }: Args) { const url = new URL(request.url); if (url.pathname.endsWith("/")) throw redirect(url.pathname.slice(0, -1)); }`,
+    `import { redirect } from "react-router"; export async function loader({ request, params }: Args) { const url = new URL(request.url); if (!(await find(params["*"]))) throw redirect(url.pathname.replace("/old", "/new")); }`,
+    asks(`next.startsWith("/") && !next.startsWith("//")`),
+    `const isSafeUrl = (url: string) => url.startsWith("/"); export function go(returnTo: string) { if (isSafeUrl(returnTo)) window.location.href = returnTo; }`,
+    asks(String.raw`/^\/(?![/\\])/.test(next)`),
   ],
   [
     `const url = new URL(c.req.query("next") ?? "/", SITE); if (url.origin !== SITE || url.pathname.startsWith("//")) return c.redirect("/"); return c.redirect(url.pathname);`,
@@ -54,10 +90,30 @@ run(
     // The page to open waits in a `let` that one branch sets.
     `const url = new URL(c.req.query("next") ?? "/", SITE); let safePath: string | null = null; const isSafe = url.origin === SITE && !url.pathname.startsWith("//"); if (isSafe) { safePath = \`\${url.pathname}\${url.search}\`; } if (safePath) return c.redirect(safePath);`,
     `import { safeUrl } from "./url"; app.get("/login", (c) => c.redirect(safeUrl(c.req.query("next") ?? "/")));`,
-    `const safePath = (text: string) => (text.startsWith("/") && !text.startsWith("//") ? text : "/"); app.get("/login", (c) => c.redirect(safePath(c.req.query("next") ?? "/")));`,
     `${next} if (!isSafePath({ path: next, base })) return c.text("no", 400); return c.redirect(next);`,
     `${next} if (!isAllowed({ next })) return c.text("no", 400); return c.redirect(next);`,
     `${next} if (!isLocalPath(next)) return c.text("no", 400); return c.redirect(next);`,
+    goesTo(
+      `const url = new URL(next, "https://app.example.com"); return url.origin === "https://app.example.com" ? url.href : "/";`,
+    ),
+    goesTo(String.raw`return /^\/[a-z0-9]/.test(next) ? next : "/";`),
+    goesTo(String.raw`return /^\/[\w/-]*$/.test(next) && !next.startsWith("//") ? next : "/";`),
+    goesTo(
+      String.raw`if (!next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\") || /[\t\r\n]/.test(next)) return "/"; return next;`,
+    ),
+    goesTo(String.raw`const text = next.replace(/[\t\r\n]/g, ""); return /^\/(?![/\\])/.test(text) ? text : "/";`),
+    goesTo(`return ["/", "/home"].includes(next) ? next : "/";`),
+    goesTo(`return next.startsWith("/app/") ? next : "/";`),
+    goesTo(`return next.startsWith("https://app.example.com/") ? next : "/";`),
+    `const PAGES = new Set(["/", "/home"]); ${goesTo(`return PAGES.has(next) ? next : "/";`)}`,
+    // Another file has the list, so this one can't tell.
+    `import { PAGES } from "./pages"; ${goesTo(`return PAGES.some((page) => next.startsWith(page)) ? next : "/";`)}`,
+    asks(`new URL(next, "https://app.example.com").origin === "https://app.example.com"`),
+    `import { redirect } from "react-router"; export async function loader({ request, params }: Args) { const url = new URL(request.url); throw redirect(url.pathname.replace(\`/orders/\${params.id}\`, "/orders")); }`,
+    `import { redirect } from "react-router"; export async function loader({ request, params }: Args) { const { id } = params; const url = new URL(request.url); throw redirect(url.pathname.replace(\`/orders/\${id}\`, "/orders")); }`,
+    `import { redirect } from "react-router"; export async function loader({ request, params }: Args) { const page = new URL(request.url).searchParams; if (params.id) return redirect(\`/orders/\${params.id}\`); return redirect(\`/login?\${page}\`); }`,
+    `import { redirect } from "react-router"; import { safeRedirect } from "./redirects"; export async function loader({ request }: Args) { return redirect(safeRedirect(new URL(request.url).searchParams.get("next"))); }`,
+    asks(String.raw`/^\/[a-z0-9]/.test(next)`),
   ],
 );
 

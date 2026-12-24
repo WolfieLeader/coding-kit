@@ -8,3 +8,4 @@ no-plain-secret-compare	Both real ones let an attacker guess a secret by timing.
 no-real-time-wait-in-tests	2 in 3 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock.
 require-catch-binding	4 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule.
 require-fetch-deadline	3 in 5 can hang for good. The others load the page's own files, or make no request at all.
+safe-redirect	Half of them let a stranger pick the site, or run a script URL. In the others another file wrote the address or checked it, and a saved `returnTo` looks the same either way.

@@ -21,6 +21,7 @@ import {
   type RuleContext,
   type ScopeVariable,
 } from "./ast.ts";
+import { letsSiteThrough } from "./attack.ts";
 import { isLibraryName, isNamespace, takesAnyText, type Path } from "./schema.ts";
 
 /**
@@ -442,7 +443,7 @@ function isEscapingReplace(call: AstNode, trust: Trust): boolean {
   const { source } = pattern;
   if (quote !== undefined) return source.includes(quote);
   if (replacement === "") return KEEPS_WORDS.test(source);
-  return trust === "any" && /^\(?\[(?!\^)[^(]*\(/.test(source) && /\]\)?$/.test(source);
+  return (trust === "any" || trust === "site") && /^\(?\[(?!\^)[^(]*\(/.test(source) && /\]\)?$/.test(source);
 }
 
 /** Comparisons whose other side is being read: in `if (a !== b) return`, each of the two asks about the other. */
@@ -558,7 +559,11 @@ function allows(
       }
       if (!(node.arguments ?? []).flatMap(askedValues).some(isValue)) return false;
       const list = method !== undefined && ALLOWING_METHODS.has(method) ? callee?.object : undefined;
-      if (list == null) return ALLOWS.test(method ?? getIdentifierName(callee) ?? "");
+      if (list == null) {
+        const sent = (node.arguments ?? []).find(isValue);
+        const isWeak = trust === "site" && letsSiteThrough(node, sent, context);
+        return ALLOWS.test(method ?? getIdentifierName(callee) ?? "") && !isWeak;
+      }
       // A list that the caller sends allows what the caller likes.
       return !comparing.has(node) && isOwn(list, node, () => originOf(list, context) === "request");
     },
@@ -894,9 +899,10 @@ interface Frame {
 
 /**
  * What makes a value `fixed` besides being written in the code: an escape for `any` syntax, or one that holds for `html`
- * or `sql`, and a check by its name. No escape keeps a text from being an `option`. With `written`, only a number does.
+ * or `sql`, and a check by its name, which for a `site` may not let another one through. No escape keeps a text from
+ * being an `option`. With `written`, only a number does.
  */
-type Trust = "any" | "html" | "option" | "sql" | "written";
+type Trust = "any" | "html" | "option" | "site" | "sql" | "written";
 
 /** Says where a value comes from. A value made of several parts is as bad as its worst one. */
 export function originOf(node: AstNode | null | undefined, context: RuleContext, trust: Trust = "any"): Origin {

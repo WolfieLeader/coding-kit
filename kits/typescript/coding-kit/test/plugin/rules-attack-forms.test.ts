@@ -808,3 +808,61 @@ forms("require-catch-binding", {
     missingBinding: ["const check = (c, next) => { try { verifySignature(body, header); } catch { return next(); } };"],
   },
 });
+
+// Drizzle's `and()` of nothing is `undefined`, and a write with that condition reaches every row.
+forms("drizzle-write-needs-where", {
+  invalid: {
+    updateMissingWhere: [
+      "async function f(name?: string) { const filters = []; if (name) { filters.push(eq(users.name, name)); } await db.update(users).set(row).where(and(...filters)); }",
+    ],
+    deleteMissingWhere: [
+      "async function f(name?: string) { const filters: SQL[] = []; if (name) filters.push(eq(users.name, name)); await db.delete(users).where(and(...filters)); }",
+      "async function f(name?: string) { const filters: SQL[] = []; name && filters.push(eq(users.name, name)); await db.delete(users).where(and(...filters)); }",
+      "async function f(name?: string) { const filters = []; if (name) filters.push(eq(users.name, name)); const where = and(...filters); await db.delete(users).where(where); }",
+      "async function f(ids: string[]) { const filters = []; for (const id of ids) { filters.push(eq(users.id, id)); } await db.delete(users).where(or(...filters)); }",
+      "async function f(filters: SQL[]) { await db.delete(users).where(and(...filters)); }",
+      "async function f(filters: readonly SQL[]) { await db.delete(users).where(and(...filters)); }",
+      "async function f(filters: Array<SQL>) { await db.delete(users).where(and(...filters)); }",
+      "async function f(...filters: SQL[]) { await db.delete(users).where(and(...filters)); }",
+      "async function f(ids: string[]) { await db.delete(users).where(or(...ids.map((id) => eq(users.id, id)))); }",
+      "async function f() { const rows = await db.select().from(old); await db.delete(users).where(or(...rows.map((row) => eq(users.id, row.id)))); }",
+      "async function f(a, b) { await db.delete(users).where(and(...[a && eq(users.a, a), b && eq(users.b, b)].filter(Boolean))); }",
+      "async function f(name) { const filters = [name ? eq(users.name, name) : undefined]; await db.delete(users).where(and(...filters)); }",
+      "async function f(name) { const filters = []; filters.push(name ? eq(users.name, name) : undefined); await db.delete(users).where(and(...filters)); }",
+      "async function f(ids: string[]) { const filters = ids.map((id) => eq(users.id, id)); await db.delete(users).where(or(...filters)); }",
+      "async function f() { const filters = filters.map(same); await db.delete(users).where(and(...filters)); }",
+      "async function f() { const filters = []; filters.push(...filters.map(same)); await db.delete(users).where(and(...filters)); }",
+      "async function f() { const a = [], b = []; a.push(...b); b.push(...a); await db.delete(users).where(and(...a)); }",
+      // Neither check says that there is one.
+      "async function f(filters: SQL[]) { if (filters.length > 100) return; await db.delete(users).where(and(...filters)); }",
+      "async function f(filters: SQL[]) { if (filters.length === 0) log('all'); await db.delete(users).where(and(...filters)); }",
+      // The condition comes after the write.
+      "async function f(filters: SQL[]) { const all = []; await db.delete(users).where(and(...all)); all.push(eq(users.id, id)); }",
+    ],
+  },
+  valid: [
+    // One condition is always there.
+    "async function f(name?: string) { const filters: SQL[] = [eq(users.team, team)]; if (name) filters.push(eq(users.name, name)); await db.delete(users).where(and(...filters)); }",
+    "async function f(name?: string) { const filters: SQL[] = []; if (name) filters.push(eq(users.name, name)); filters.push(eq(users.team, team)); await db.delete(users).where(and(...filters)); }",
+    "async function f(filters: SQL[]) { await db.delete(users).where(and(eq(users.team, team), ...filters)); }",
+    "async function f(filters: SQL[]) { await db.delete(users).where(and(...[eq(users.team, team), ...filters])); }",
+    'const NAMES = ["a", "b"]; await db.delete(users).where(or(...NAMES.map((name) => eq(users.name, name))));',
+    // Its type says so.
+    "async function f(...where: readonly [SQL, ...SQL[]]) { await db.delete(users).where(and(...where)); }",
+    "async function f(ids: readonly [string, ...string[]]) { await db.delete(users).where(or(...ids.map((id) => eq(users.id, id)))); }",
+    "async function f(query) { let filters: SQL[]; filters = filtersOf(query); await db.delete(users).where(and(...filters)); }",
+    // A list made of itself.
+    "async function f() { const filters = filters.map(same); await db.select().from(users).where(and(...filters)); }",
+    // An empty one never gets here.
+    "async function f(filters: SQL[]) { if (filters.length === 0) return; await db.delete(users).where(and(...filters)); }",
+    "async function f(ids: string[]) { if (!ids.length) throw new Error('none'); await db.delete(users).where(or(...ids.map((id) => eq(users.id, id)))); }",
+    "async function f(ids: string[]) { if (ids.length > 0) { await db.delete(users).where(or(...ids.map((id) => eq(users.id, id)))); } }",
+    "async function f(ids?: string[]) { if (ids === undefined || ids.length < 1) return; await db.delete(users).where(or(...ids.map((id) => eq(users.id, id)))); }",
+    "async function f(ids: string[]) { return ids.length ? db.delete(users).where(or(...ids.map((id) => eq(users.id, id)))) : []; }",
+    // Another function fills it, or made it.
+    "async function f() { const filters: SQL[] = []; addTeam(filters); await db.delete(users).where(and(...filters)); }",
+    "async function f(query) { await db.delete(users).where(and(...filtersOf(query))); }",
+    // A read of every row is a list page.
+    "async function f(filters: SQL[]) { return await db.select().from(users).where(and(...filters)); }",
+  ],
+});

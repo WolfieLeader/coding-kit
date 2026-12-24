@@ -6,7 +6,7 @@ Give every Drizzle `update` and `delete` a `.where(...)` that is always set.
 
 ## Why
 
-Without one, the write changes every row of the table. A condition that can be `undefined` is no condition, because Drizzle leaves it out.
+Without one, the write changes every row of the table. A condition that can be `undefined` is no condition, because Drizzle leaves it out. So does `and(...filters)` with an empty list.
 
 ## ❌ Bad
 
@@ -16,6 +16,12 @@ await db.delete(sessions);
 
 ```ts
 await db.update(users).set({ role: "member" }).returning();
+```
+
+```ts
+const filters: SQL[] = [];
+if (name !== undefined) filters.push(eq(users.name, name));
+await db.delete(users).where(and(...filters));
 ```
 
 ## ✅ Good
@@ -28,6 +34,14 @@ await db.delete(sessions).where(eq(sessions.userId, userId));
 await db.update(users).set({ role: "member" }).where(eq(users.id, id));
 ```
 
+```ts
+const filters: SQL[] = [eq(users.teamId, teamId)];
+if (name !== undefined) filters.push(eq(users.name, name));
+await db.delete(users).where(and(...filters));
+```
+
 ## Details
 
 Require `.where(...)` on Drizzle `update` and `delete` chains, with a condition that cannot be `undefined`: an optional parameter, or a variable that only one branch fills, can be. One that every branch fills, or that `assert(where)` checked, passes.
+
+A list of conditions needs one that is always there, or `if (filters.length === 0) return` before the write. In a parameter, the type `readonly [SQL, ...SQL[]]` says that there is a first one, and `SQL[]` says that there may be none.

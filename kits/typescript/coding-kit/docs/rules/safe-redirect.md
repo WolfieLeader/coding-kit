@@ -27,6 +27,15 @@ const url = new URL(c.req.query("next") ?? "/", SITE);
 if (url.origin === SITE) c.redirect(url.pathname);
 ```
 
+A slash at the start proves nothing. A browser drops the tab of `/<tab>/evil.example`, and reads `/\evil.example` as `//evil.example`. Parse the text and compare the `origin`.
+
+```ts
+function safePath(next: string) {
+  return next.startsWith("/") && !next.startsWith("//") ? next : "/";
+}
+c.redirect(safePath(c.req.query("next") ?? "/"));
+```
+
 ## ✅ Good
 
 ```ts
@@ -47,4 +56,4 @@ if (url.origin === SITE) c.redirect(url.href);
 
 ## Details
 
-Refuse a redirect to a site someone else may pick: a value from the request, or a name that says it was handed on (`next`, `returnTo`). `Astro.redirect` and `context.redirect` included. A target that was checked against a list first passes, and so does a URL whose `origin` was compared with yours. A check or a helper named for it counts: `if (isSafePath(next))`, `sameSitePath(next)`; a helper in the same file has to decide something, not only parse the text. `isValidUrl(next)` doesn't: a well-formed address can be anybody's. The request's own `Host` header passes, because a link can't change what a visitor's browser sends there. Its path alone doesn't: `https://your-site//evil.com` has the path `//evil.com`, so write `${url.origin}${url.pathname}`. In a browser, a check of the `host` alone is not enough: `javascript://your-host/%0aalert(1)` has the right one and runs code. Compare the `origin`, or the `protocol` too. The rule reads the functions of the same file, so an address that they build on a fixed start passes.
+Refuse a redirect to a site someone else may pick: a value from the request, or a name that says it was handed on (`next`, `returnTo`). It reads `Location` headers, `window.location`, `Astro.redirect`, and the `redirect` of Hono, Express, Next.js, TanStack Router, React Router and Remix. A target that was checked against a list first passes, and so does a URL whose `origin` was compared with yours. A check or a helper named for it counts: `if (isSafePath(next))`, `sameSitePath(next)`. When the function is in the same file, the rule runs it on addresses of another site, and reports the redirect when one gets through. `isValidUrl(next)` doesn't: a well-formed address can be anybody's. The request's own `Host` header passes, because a link can't change what a visitor's browser sends there. Its path alone doesn't: `https://your-site//evil.com` has the path `//evil.com`, so write `${url.origin}${url.pathname}`. In a browser, a check of the `host` alone is not enough: `javascript://your-host/%0aalert(1)` has the right one and runs code. Compare the `origin`, or the `protocol` too. The rule reads the functions of the same file, so an address that they build on a fixed start passes.

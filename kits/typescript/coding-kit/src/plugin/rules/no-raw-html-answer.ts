@@ -1,4 +1,5 @@
 import {
+  calledFunction,
   closest,
   findVariable,
   getIdentifierName,
@@ -15,7 +16,6 @@ import {
   type RuleModule,
 } from "../ast.ts";
 import { originOf } from "../origin.ts";
-import { calledFunction } from "../url-host.ts";
 
 /** Express says that the text of `res.send(text)` is HTML, and a browser guesses it for `res.end(text)`. */
 const ANSWER_METHODS = new Set(["end", "send", "write"]);
