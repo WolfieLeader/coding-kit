@@ -86,7 +86,7 @@ func count(string) (int, error) { return 0, errors.New("down") }
 
 ## Details
 
-**A yes from a failed check.** `return true` on the lines that run only when the check gave an error, in a function that answers a `bool` and whose name asks about rights: a word such as `admin`, `allowed`, `access`, `verify` or `signature`, or `can` with what it lets you do (`canDelete`). A name whose yes keeps someone out (`isBlocked`, `isTokenExpired`) passes. It knows the error in an `if`, an `else`, a `switch`, `err != nil || !ok`, a named result and a function in a variable.
+**A yes from a failed check.** `return true` on the lines that run only when the check gave an error, in a function that answers a `bool` and whose name asks about rights: a word such as `admin`, `allowed`, `access`, `verify` or `signature`, or `can` with what it lets you do (`canDelete`, `canRefundOrder`, `canUserEdit`). A name whose yes keeps someone out (`isBlocked`, `isTokenExpired`) passes. It knows the error in an `if`, an `else`, a `switch`, `err != nil || !ok`, a named result and a function in a variable.
 
 These pass: a limiter, an error that is an answer (`sql.ErrNoRows`), and `return true, err`, whose caller sees the error.
 

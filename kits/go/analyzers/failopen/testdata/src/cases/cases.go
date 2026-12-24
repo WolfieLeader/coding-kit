@@ -242,3 +242,83 @@ func verifyLookup(id string) (bool, error) {
 	}
 	return true, nil
 }
+
+func canWithdraw(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true // want `canWithdraw says yes when the check itself fai`
+	}
+	return ok
+}
+
+func canRefund(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true // want `canRefund says yes when the check itself faile`
+	}
+	return ok
+}
+
+func canExportUsers(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true // want `canExportUsers says yes when the check itself `
+	}
+	return ok
+}
+
+func canTransfer(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true // want `canTransfer says yes when the check itself fai`
+	}
+	return ok
+}
+
+func canUserEdit(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true // want `canUserEdit says yes when the check itself fai`
+	}
+	return ok
+}
+
+func canTeamMemberDelete(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true // want `canTeamMemberDelete says yes when the check it`
+	}
+	return ok
+}
+
+func canRetry(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true
+	}
+	return ok
+}
+
+func canRetrySend(id string) bool {
+	ok, err := has(id)
+	if err != nil {
+		return true
+	}
+	return ok
+}
+
+func canSignup(email string) bool {
+	taken, err := has(email)
+	if err != nil {
+		return true
+	}
+	return !taken
+}
+
+func canUserSignUp(email string) bool {
+	taken, err := has(email)
+	if err != nil {
+		return true
+	}
+	return !taken
+}
