@@ -16,8 +16,11 @@ var Packages = []string{"net/http", "net/url", "mime/multipart"}
 // stored names a method that returns what the program itself put with the request.
 var stored = regexp.MustCompile(`^(?:(?:Must)?Get(?:String)?|Value|Locals)$`)
 
-// IsStored reports a method that returns what the program itself put with the request.
-func IsStored(fn *types.Func) bool { return stored.MatchString(fn.Name()) }
+// IsStored reports a method that returns what the program itself put with the
+// request. Get does so in Gin and Echo, and reads a header in Fiber.
+func IsStored(fn *types.Func) bool {
+	return stored.MatchString(fn.Name()) && !(isOfFiber(fn) && fn.Name() == "Get")
+}
 
 // IsBuilder reports a strings.Builder or a bytes.Buffer.
 func IsBuilder(t types.Type) bool {

@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gofiber/fiber/v2"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -90,6 +91,12 @@ func Router(c *gin.Context, db *sql.DB) {
 	var in struct{ Sort string }
 	c.ShouldBindJSON(&in)
 	db.Query("SELECT id FROM users ORDER BY " + in.Sort) // want `in.Sort becomes part`
+}
+
+// Get of Fiber's context reads a header, and Locals what a middleware put there.
+func Fiber(c *fiber.Ctx, db *sql.DB) {
+	db.Query("SELECT id FROM users ORDER BY " + c.Get("X-Sort")) // want `c.Get\("X-Sort"\) becomes part`
+	db.Query("SELECT id FROM " + c.Locals("schema").(string) + ".users")
 }
 
 func Helpers(r *http.Request, db *sqlx.DB) {

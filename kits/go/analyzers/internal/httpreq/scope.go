@@ -31,6 +31,7 @@ type Scope struct {
 	pkg     *pkg
 	holds   map[*types.Var][]ast.Expr // what each variable is given
 	settled map[*types.Var]bool       // starts with a value, and has no other writer than the ones in holds
+	empty   map[*types.Var]bool       // the same, and starts without a value: var ok bool
 	errors  map[*types.Var][]ast.Expr // the calls that each error comes from
 	parents map[ast.Node]ast.Node
 }
@@ -281,8 +282,12 @@ func (s *Scope) readCall(call *ast.CallExpr, seen map[*types.Var]bool) ast.Expr 
 	}
 
 	if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && fn.Signature().Recv() != nil {
-		isOwn := IsStored(fn) && !slices.Contains(Packages, fn.Pkg().Path())
-		if IsRequest(s.Info.TypeOf(sel.X)) && !isOwn || s.read(sel.X, seen) != nil {
+		isRequest := IsRequest(s.Info.TypeOf(sel.X))
+		if isRequest && IsStored(fn) && !slices.Contains(Packages, fn.Pkg().Path()) {
+			return nil
+		}
+
+		if isRequest || s.read(sel.X, seen) != nil {
 			return call
 		}
 	}
@@ -316,7 +321,7 @@ func (s *Scope) index() {
 	}
 
 	s.holds, s.errors, s.parents = map[*types.Var][]ast.Expr{}, map[*types.Var][]ast.Expr{}, map[ast.Node]ast.Node{}
-	s.settled = map[*types.Var]bool{}
+	s.settled, s.empty = map[*types.Var]bool{}, map[*types.Var]bool{}
 
 	ast.PreorderStack(s.Decl, nil, func(n ast.Node, stack []ast.Node) bool {
 		if len(stack) > 0 {
@@ -339,11 +344,22 @@ func (s *Scope) index() {
 			}
 
 			s.give(names, n.Values)
+
+			if len(n.Values) == 0 {
+				s.startEmpty(n.Names)
+			}
+		case *ast.FuncType:
+			if n.Results != nil {
+				for _, result := range n.Results.List {
+					s.startEmpty(result.Names)
+				}
+			}
 		case *ast.RangeStmt:
 			s.give([]ast.Expr{n.Key, n.Value}, []ast.Expr{n.X, n.X})
 		case *ast.UnaryExpr:
 			if n.Op == token.AND {
 				delete(s.settled, s.Var(n.X))
+				delete(s.empty, s.Var(n.X))
 			}
 		case *ast.CallExpr:
 			s.indexCall(n)
@@ -370,6 +386,12 @@ func (s *Scope) give(to, from []ast.Expr) {
 			s.settled[v] = s.settled[v] || v.Pos() == e.Pos()
 			s.holds[v] = append(s.holds[v], given)
 		}
+	}
+}
+
+func (s *Scope) startEmpty(names []*ast.Ident) {
+	for _, name := range names {
+		s.empty[s.Var(name)] = true
 	}
 }
 

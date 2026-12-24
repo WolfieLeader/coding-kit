@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/gofiber/fiber/v2"
 )
 
 func checkedInPlace(r *http.Request, hosts map[string]bool, token string) bool {
@@ -63,3 +65,12 @@ func intoField(r *http.Request, token string) error {
 }
 
 func mailWith(any) error { return nil }
+
+// Get of Fiber's context reads a header, and Locals what a middleware put there.
+func fiberForwarded(c *fiber.Ctx, token string) error {
+	if err := mail("https://" + c.Locals("host").(string) + "/reset?token=" + token); err != nil {
+		return err
+	}
+
+	return mail("https://" + c.Get("X-Forwarded-Host") + "/reset?token=" + token) // want `whoever sends the request`
+}
