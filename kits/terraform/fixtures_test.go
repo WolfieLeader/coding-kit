@@ -413,6 +413,12 @@ func TestChecks(t *testing.T) {
 			"main.tf": "module \"a\" {\n  source = \"hg::https://example.com/r?rev=tip\"\n}\n" +
 				"module \"b\" {\n  source = \"git::https://example.com/r.git//sub?ref=0123456789abcdef0123456789abcdef01234567\"\n}\n",
 		}, []string{"main.tf:2: module-source-pin"}},
+		// The engines get such an address over HTTP, so its ref pins nothing: only git:: makes it a repository.
+		{"a repository's https address without git::, whatever its ref", map[string]string{
+			"main.tf": "module \"a\" {\n  source = \"https://example.com/org/a.git\"\n}\nmodule \"b\" {\n  source = \"https://example.com/org/b.git?ref=main\"\n}\n" +
+				"module \"c\" {\n  source = \"https://example.com/org/c.git//modules/c?ref=0123456789abcdef0123456789abcdef01234567\"\n}\n" +
+				"module \"d\" {\n  source = \"https://example.com/org/d.git/archive/v1.2.0.zip\"\n}\nmodule \"e\" {\n  source = \"https://example.com/e.gitops.zip?from=x.git\"\n}\n",
+		}, []string{"main.tf:2: module-source-pin", "main.tf:5: module-source-pin", "main.tf:8: module-source-pin"}},
 		{"OCI sources: a tag moves, a digest does not", map[string]string{
 			"main.tf": "module \"a\" {\n  source = \"oci://ghcr.io/org/a?tag=v1.2.0\"\n}\nmodule \"b\" {\n  source = \"oci://ghcr.io/org/b\"\n}\n" +
 				"module \"c\" {\n  source = \"oci://ghcr.io/org/c//sub?digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n}\n",
