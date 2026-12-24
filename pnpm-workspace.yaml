@@ -6,7 +6,7 @@ packages:
 minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
-# Skills come only from skills/ and the catalog in SKILLS.md; .agents/skills links to skills/.
+# Skills come only from skills/ and the catalog in SKILLS.md; .agents/skills and .claude/skills link to skills/.
 permissions:
   tsdown:
     skills: false
