@@ -10,11 +10,12 @@ import { LOCKED_DISABLE_RULES } from "./verify.ts";
  *
  *   node scripts/check-diff-integrity.ts [base]
  *
- * It stops two of them: a strict compiler option turned off with no reason, and a lint baseline that
- * grows. The rest is often honest work, so it is listed for the reviewer and stops nothing: a deleted
- * test, fewer assertions, a new skip, and a change to a file that decides what passes. On 1,155
- * commits of three public repositories it stopped 1, rightly, and listed something for 1 in 11, before
- * the list of deciding files grew.
+ * It stops three things: a strict compiler option turned off with no reason, a lint baseline that
+ * grows, and a merge that isn't finished, which no other check sees in a Markdown file. The rest is
+ * often honest work, so it is listed for the reviewer and stops nothing: a deleted test, fewer
+ * assertions, a new skip, and a change to a file that decides what passes. On 1,155 commits of three
+ * public repositories it stopped 1, rightly, and listed something for 1 in 11, before the list of
+ * deciding files grew.
  */
 export type DiffAudit = {
   readonly stops: readonly string[];
@@ -64,7 +65,7 @@ const STRICT_OPTION = [
 ].join("|");
 const OPTION_RE = new RegExp(String.raw`"(${STRICT_OPTION})"\s*:\s*(true|false)\b`, "g");
 /** A string, which may hold "//", or a comment. */
-const COMMENT_RE = /"(?:[^"\\\n]|\\.)*"|\/\/.*|\/\*[\s\S]*?\*\//g;
+const COMMENT_RE = /"(?:[^"\\\n]|\\.)*"|\/\/.*|\/\*[\s\S]*?(?:\*\/|$)/g;
 /** Also what a shared package of them holds, such as `packages/typescript-config/base.json`. */
 const TSCONFIG_RE = /(?:^|\/)(?:tsconfig[^/]*|(?:tsconfig|typescript-config)\/[^/]+)\.json$/;
 
@@ -110,19 +111,26 @@ type FileDiff = {
   readonly from: string;
   readonly file: string;
   isDeleted: boolean;
+  /** Has `<<<<<<< HEAD` or `>>>>>>> branch` at the start of a line. */
+  hasConflict: boolean;
   readonly added: string[];
   readonly removed: string[];
 };
+
+const CONFLICT_RE = /^\+(?:<{7}|>{7}) \S/;
 
 function parseDiff(diff: string): FileDiff[] {
   const files: FileDiff[] = [];
   for (const line of diff.split("\n")) {
     const [, from, file] = /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/.exec(line) ?? [];
     const current = files.at(-1);
-    if (from !== undefined && file !== undefined) files.push({ from, file, isDeleted: false, added: [], removed: [] });
+    if (from !== undefined && file !== undefined) files.push({ from, file, isDeleted: false, hasConflict: false, added: [], removed: [] });
     else if (current === undefined || line.startsWith("--- ") || line.startsWith("+++ ")) continue;
     else if (line.startsWith("deleted file mode ")) current.isDeleted = true;
-    else if (line.startsWith("+")) current.added.push(line.slice(1).trim());
+    else if (line.startsWith("+")) {
+      current.added.push(line.slice(1).trim());
+      current.hasConflict ||= CONFLICT_RE.test(line);
+    }
     else if (line.startsWith("-")) current.removed.push(line.slice(1).trim());
   }
   return files;
@@ -142,6 +150,12 @@ function assertions(lines: readonly string[]): number {
 function list(items: readonly string[]): string {
   const more = items.length - 5;
   return items.slice(0, 5).join("; ") + (more > 0 ? ` and ${String(more)} more` : "");
+}
+
+export function auditConflicts(diff: string): readonly string[] {
+  return parseDiff(diff)
+    .filter(({ hasConflict }) => hasConflict)
+    .map(({ file }) => `${file} has a conflict marker: finish the merge, or indent it when it is an example`);
 }
 
 /** What a reviewer should look at in a diff made with `git diff --text --unified=0 --find-renames`. */
@@ -233,6 +247,7 @@ function main(): void {
     .map(({ from, file }) => auditStrict(file, git(["show", `${base}:${from}`]) ?? "", readFileSync(file, "utf8")));
   const stops = strict.flatMap((one) => one.stops);
   const looks = [...strict.flatMap((one) => one.looks), ...auditDiff(diff)];
+  stops.push(...auditConflicts(diff));
   const baselines = git(["ls-files", "--cached", "--others", "--exclude-standard", "*oxlint-suppressions.json"]) ?? "";
   const grown = baselines
     .split("\n")

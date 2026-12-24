@@ -667,6 +667,8 @@ tsTester.run("no-redacted-value-regressions", getRule("no-redacted-value"), {
 
 tsTester.run("no-append-only-writes-regressions", getRule("no-append-only-writes"), {
   valid: [
+    // A comment with no end runs to the end of the text.
+    { code: "sql`SELECT 1 /* UPDATE audit_log SET amount = 0`;", options: [{ sqlTables: ["audit_log"] }] },
     {
       code: "sql`WITH e AS (INSERT INTO audit_log (id) VALUES (1)) INSERT INTO users (id) VALUES (1) ON CONFLICT DO UPDATE SET id = 2`;",
       options: [{ sqlTables: ["audit_log"] }],

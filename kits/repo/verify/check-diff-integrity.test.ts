@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { auditBaseline, auditDiff, auditStrict } from "./check-diff-integrity.ts";
+import { auditBaseline, auditConflicts, auditDiff, auditStrict } from "./check-diff-integrity.ts";
 
 /** A diff of one file, as `git diff --unified=0` prints it. */
 function change(file: string, ...lines: readonly string[]): string {
@@ -40,6 +40,28 @@ describe("auditStrict", () => {
     ["one in a comment", ON, '{ "strict": true /* "noImplicitAny": false */ }'],
   ])("says nothing about %s", (_, before, after) => {
     expect(auditStrict("tsconfig.json", before, after)).toStrictEqual({ stops: [], looks: [] });
+  });
+});
+
+describe("auditConflicts", () => {
+  const [ours, theirs] = ["<".repeat(7), ">".repeat(7)];
+
+  it.each([
+    ["a whole conflict", [`+${ours} HEAD`, "+a", "+=======", "+b", `+${theirs} 1a2b3c4 (fix: b)`]],
+    ["half of one", [`+${theirs} feat/b`]],
+  ])("stops %s", (_, lines) => {
+    expect(auditConflicts(change("CHANGELOG.md", ...lines))).toStrictEqual([
+      "CHANGELOG.md has a conflict marker: finish the merge, or indent it when it is an example",
+    ]);
+  });
+
+  it.each([
+    ["a heading's underline", ["+Changes", "+======="]],
+    ["a marker that the branch takes away", [`-${ours} HEAD`]],
+    ["an example that is indented", [`+    ${ours} HEAD`]],
+    ["a longer line", [`+${ours}<`, `+${theirs}>> quoted`]],
+  ])("says nothing about %s", (_, lines) => {
+    expect(auditConflicts(change("README.md", ...lines))).toStrictEqual([]);
   });
 });
 
