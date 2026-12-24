@@ -8,11 +8,12 @@
 /// The checks read the files that git tracks below a folder, leaving out tests and `testdata`. Each
 /// finding prints as `file:line: check: message`. `--allow metric-label` turns a check off.
 ///
-/// They know no types, and follow a value inside one function only.
+/// They know no types. They follow a value inside one function, and the text of a query also into the
+/// functions that it is given to.
 namespace coding_kit
 
 /// Every check, and what it fails on. decisions.yaml has the reason for each.
-pub const CHECKS: [(str, str); 15] = [
+pub const CHECKS: [(str, str); 17] = [
     ("sql-text", "a value inside the text of a query"),
     ("sql-invalid", "a query that Blood's SQLite can't run"),
     ("sql-all-rows", "a DELETE or an UPDATE with no WHERE"),
@@ -21,7 +22,9 @@ pub const CHECKS: [(str, str); 15] = [
     ("sql-and-or", "AND and OR side by side with no brackets"),
     ("sql-no-order", "a LIMIT with no ORDER BY"),
     ("sql-required-column", "a new NOT NULL column with no DEFAULT"),
+    ("sql-tx", "a query beside the transaction that it is written in"),
     ("shell-text", "a value inside a script that a shell runs"),
+    ("file-path", "what a request sends in the path of a file"),
     ("secret-type", "a password, a key or a token that is a str"),
     ("deadline-off", "an HTTP client with total_ms: 0"),
     ("stop-signal", "a program that waits for Int and not for Term"),
@@ -140,7 +143,6 @@ priv fn stores(paths: Vec<str>) -> Vec<Finding> {
 
 /// Every mistake in these files.
 pub fn check_files(files: Vec<File>) -> Vec<Finding> needs { std.sys.Fs } fails { Refused } {
-    let constants = constant_names(files)
     let found: Vec<Finding> = []
     // The statements of each package that uses SQLite, by the folder of its manifest.
     let databases: std.OrderedMap<str, Vec<Statement>> = std.OrderedMap.new()
@@ -149,17 +151,17 @@ pub fn check_files(files: Vec<File>) -> Vec<Finding> needs { std.sys.Fs } fails 
         if is_manifest(file.path) { manifests.push(read_manifest(file)) }
     }
     check_pins(manifests, mut found)
-    for file in files {
-        if is_test_file(file.path) || is_manifest(file.path) { continue }
-        let code = tokenize(file.text)
+    let units = [read_unit(file) for file in files if !is_test_file(file.path) && !is_manifest(file.path)]
+    let program = read_program(units, constant_names(files))
+    for file in units {
         let queries: Vec<Statement> = []
-        for part in definitions(code) {
-            let definition = code[part.0..part.1]
+        for part in file.parts {
+            let definition = file.code[part.from..part.to]
             if is_test(definition) { continue }
             let reports: Vec<Report> = []
-            check_definition(definition, constants, mut reports)
+            check_definition(definition, program, part.home, mut reports)
             for r in reports { found.push(Finding { file: file.path.clone(), line: r.line, check: r.check.clone(), message: r.message.clone() }) }
-            statements(definition, constants, file.path, mut queries)
+            statements(definition, program.constants, file.path, mut queries)
         }
         for query in queries { check_words(query, mut found) }
         let package = nearest(manifests, file.path) ?? continue
@@ -197,11 +199,8 @@ priv fn is_test_file(path: str) -> bool {
 
 /// Whether a definition is a test, whose values are its own.
 priv fn is_test(code: [Token]) -> bool {
-    for i in 0..code.len() {
-        if is_at(code, i, "test") || is_at(code, i, "prop") { return true }
-        if is_at(code, i, "fn") || (code[i].kind is .Name && is_definition(code[i].text)) { return false }
-    }
-    false
+    let at = keyword(code)
+    is_at(code, at, "test") || is_at(code, at, "prop")
 }
 
 /// A `package.blood` or a `workspace.blood`.

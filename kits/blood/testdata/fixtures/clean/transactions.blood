@@ -1,0 +1,55 @@
+namespace clean
+
+pub fn pay(from: i64, to: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    let before = sql"SELECT cents FROM accounts WHERE id = $from".scalar<i64>()?
+    let left = sql.tx(|mut tx: sql.Tx| -> i64 {
+        let query = sql"UPDATE accounts SET cents = $before - 1 WHERE id = $from"
+        let _ = tx.exec(query)?
+        let batch = sql.batch()
+        let _ = batch.exec(sql"UPDATE accounts SET cents = cents + 1 WHERE id = $to")
+        let _ = sql.Batch.run_in(move batch, tx)?
+        tx.scalar<i64>(sql"SELECT cents FROM accounts WHERE id = $from")?
+    })?
+    let _ = sql"DELETE FROM drafts WHERE id = $from".exec()?
+    left
+}
+
+priv fn debit(id: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"UPDATE accounts SET cents = cents - 1 WHERE id = $id".exec()?
+}
+
+/// Every method of the handle needs the database too, and this function gets the handle.
+priv fn credit(tx: sql.Tx, id: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = tx.exec(sql"UPDATE accounts SET cents = cents + 1 WHERE id = $id")?
+}
+
+priv fn close_in(tx_id: u64, id: i64) needs { sql.Db } fails { sql.Error } {
+    provide { sql.InTx(tx_id) } { let _ = sql"DELETE FROM accounts WHERE id = $id".exec()? }
+}
+
+/// `sql.InTx` sends a query without the handle into the transaction.
+pub fn debit_both(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx_write { mut tx =>
+        provide { sql.InTx(tx.id()) } {
+            debit(from)?
+            let _ = sql"UPDATE accounts SET cents = cents - 1 WHERE id = $to".exec()?
+        }
+        credit(tx, from)?
+        close_in(tx.id(), to)?
+    }?
+}
+
+pub struct Job { pub name: str }
+
+pub fn Job.exec(job: Job) -> u64 { job.name.len() }
+
+priv fn log_text(id: i64) -> str { "closing $id" }
+
+/// Work that is no query: a function without the database, and a method that has the name of one.
+pub fn close(job: Job, id: i64) -> u64 needs { sql.Db, std.Log } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> u64 {
+        std.Log.info(log_text(id), [])
+        let _ = tx.exec(sql"DELETE FROM accounts WHERE id = $id")?
+        job.exec()
+    })?
+}

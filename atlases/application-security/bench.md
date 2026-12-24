@@ -11,9 +11,9 @@ Which check reported each [sample](samples.md) on 2026-12-23.
 
 | | Attacks | Slow habits |
 | --- | ---: | ---: |
-| TypeScript | 31 of 68 | 0 of 6 |
-| Go | 26 of 57 | 1 of 6 |
-| Blood | 12 of 44 | 0 of 2 |
+| TypeScript | 34 of 68 | 0 of 6 |
+| Go | 32 of 57 | 1 of 6 |
+| Blood | 15 of 44 | 0 of 2 |
 | CodeQL TypeScript | 6 of 68 | 0 of 6 |
 | CodeQL Go | 11 of 57 | 0 of 6 |
 
@@ -22,22 +22,22 @@ A table's number is out of the samples in that language, so the languages aren't
 Two things that the misses come from:
 
 - **CodeQL reports a value only when it knows where the value came from.** Its [supported frameworks](https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/) don't list Hono (TypeScript) or pgx (Go), which the samples use, and in some samples the value is a parameter of a function, not part of a request. On a program built with Express and `database/sql` it would report more.
-- **gosec's SQL rules know `database/sql` and not pgx.** G201 and G202 (v2.30.0, `rules/sql.go`) and the taint rule G701 (v2.31.0) have only `database/sql` as the place where a query runs.
+- **gosec's SQL rules know `database/sql` and not pgx.** G201 and G202 (v2.30.0, `rules/sql.go`) and the taint rule G701 (v2.31.0) have only `database/sql` as the place where a query runs. This repository's own `sqltext` reads both.
 
 ## A01 Broken access control
 
 | Attack | TypeScript | Go | Blood | CodeQL |
 | --- | --- | --- | --- | --- |
-| [Input in a file path](samples.md#path) | `coding-kit.path-traversal` | `G703` | missed | Go |
+| [Input in a file path](samples.md#path) | `coding-kit.path-traversal` | `G703` | `file-path` | Go |
 | [The caller chooses the URL that the server fetches](samples.md#ssrf) | `coding-kit.ssrf` | `G704` | missed | Go |
 | [The caller chooses where a redirect goes](samples.md#redirect) | `safe-redirect` | `G710` | missed | Go |
 | [A route that deletes and asks for no session](samples.md#no-auth) | missed | missed | missed | missed |
 | [A signed-in user reads another customer's row by its id](samples.md#owner) | missed | missed | missed | missed |
 | [An allowed site matched by the end of its name](samples.md#origin) | missed | missed | missed | TypeScript |
 | [A guard that answers 403 and doesn't stop](samples.md#no-return) | missed | `gocritic` | `unused_pure_result` | missed |
-| [The whole body is written to the row, `isAdmin` included](samples.md#mass-assign) | missed | missed | missed | missed |
+| [The whole body is written to the row, `isAdmin` included](samples.md#mass-assign) | `require-server-input-validation` | missed | missed | missed |
 | [A form on another site changes data with the visitor's cookie](samples.md#csrf) | missed | missed | missed | missed |
-| [An upload is saved under the name that the caller gave it](samples.md#upload) | `coding-kit.path-traversal` | `G703` | missed | missed |
+| [An upload is saved under the name that the caller gave it](samples.md#upload) | `coding-kit.path-traversal` | `G703` | `file-path` | missed |
 | [A file in an archive names a path outside the folder](samples.md#zip-slip) | · | `G305` | · | missed |
 | [A message from any window is obeyed](samples.md#post-message) | missed | · | · | TypeScript |
 | [A signed-in answer that a shared cache may keep](samples.md#cache) | missed | missed | missed | missed |
@@ -70,19 +70,19 @@ Two things that the misses come from:
 
 | Attack | TypeScript | Go | Blood | CodeQL |
 | --- | --- | --- | --- | --- |
-| [SQL text built from a request's parameter](samples.md#sql-request) | `no-raw-sql-sinks` | missed | `sql-text` | missed |
-| [SQL text built in the call](samples.md#sql-direct) | `no-raw-sql-sinks` | missed | `sql-text` | missed |
-| [SQL text appended to a variable](samples.md#sql-append) | missed | missed | `sql-text` | missed |
-| [SQL text from a function in the same file](samples.md#sql-helper) | `no-raw-sql-sinks` | missed | `sql-text` | missed |
-| [SQL text passed to our own wrapper of the driver](samples.md#sql-wrapper) | `no-raw-sql-sinks` | missed | missed | missed |
-| [The caller names the ORDER BY column](samples.md#sql-order) | `no-raw-sql-sinks` | missed | `sql-text` | missed |
-| [Operator injection: an unchecked body becomes a filter](samples.md#operator) | missed | · | · | missed |
+| [SQL text built from a request's parameter](samples.md#sql-request) | `no-raw-sql-sinks` | `sqltext` | `sql-text` | missed |
+| [SQL text built in the call](samples.md#sql-direct) | `no-raw-sql-sinks` | `sqltext` | `sql-text` | missed |
+| [SQL text appended to a variable](samples.md#sql-append) | missed | `sqltext` | `sql-text` | missed |
+| [SQL text from a function in the same file](samples.md#sql-helper) | `no-raw-sql-sinks` | `sqltext` | `sql-text` | missed |
+| [SQL text passed to our own wrapper of the driver](samples.md#sql-wrapper) | `no-raw-sql-sinks` | `sqltext` | `sql-text` | missed |
+| [The caller names the ORDER BY column](samples.md#sql-order) | `no-raw-sql-sinks` | `sqltext` | `sql-text` | missed |
+| [Operator injection: an unchecked body becomes a filter](samples.md#operator) | `require-server-input-validation` | · | · | missed |
 | [Input in the text that a shell runs](samples.md#shell) | `no-shell-exec` | `G204` | `shell-text` | missed |
 | [Input that starts with `-` becomes an option of a program](samples.md#option) | missed | `G204`<br>`G702` | missed | Go |
 | [HTML built from input on the server](samples.md#html) | missed | `G705` | compiler | Go |
 | [The same, through the library's own escape hatch](samples.md#html-escape-hatch) | missed | `G203` | missed | Go |
 | [Input that runs as code](samples.md#eval) | missed | · | · | missed |
-| [A query object from the body, where `{"$ne": null}` matches everyone](samples.md#nosql) | missed | · | · | missed |
+| [A query object from the body, where `{"$ne": null}` matches everyone](samples.md#nosql) | `require-server-input-validation` | · | · | missed |
 | [The address bar's text becomes HTML in the browser](samples.md#dom-xss) | `no-raw-html-sinks` | · | · | TypeScript |
 | [A comment is shown as HTML in React](samples.md#react-html) | `no-danger` | · | · | missed |
 | [The next page comes from the address bar, and can be `javascript:`](samples.md#js-url) | `safe-redirect` | · | · | TypeScript |

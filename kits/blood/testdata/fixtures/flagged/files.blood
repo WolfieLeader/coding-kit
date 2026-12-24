@@ -1,0 +1,83 @@
+namespace flagged
+
+pub fn download(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("/srv/files/${req.param(0) ?? ""}")?
+}
+
+/// The folder's name is also the start of its neighbour's: /srv/files-old.
+pub fn download_beside(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, http.Answered } {
+    let path = std.path.normalize("/srv/files/${req.param(0) ?? ""}")
+    if !path.starts_with("/srv/files") { fail http.Answered { answer: http.Response.status(404) } }
+    std.sys.Fs.read_text(path)?
+}
+
+/// `..` is still in the path that begins with the folder.
+pub fn download_dots(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, http.Answered } {
+    let path = std.path.join("/srv/files", req.param(0) ?? "")
+    if !path.starts_with("/srv/files/") { fail http.Answered { answer: http.Response.status(404) } }
+    std.sys.Fs.read_text(path)?
+}
+
+/// An upload tells its name in a header.
+pub fn upload(req: http.Request) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(name) = req.header("X-File-Name") else { return }
+    std.sys.Fs.write("/srv/uploads/".concat(name), std.bytes.of_str("empty"))?
+}
+
+/// The check says that the name is there, and not what is in it.
+pub fn remove_file(mut req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let pairs = http.Form.parse(std.bytes.to_str(req.body_bytes())?)
+    if http.Form.get_cloned(pairs, "name") is .Some(name) && !name.is_empty() && name.ends_with(".txt") {
+        std.sys.Fs.remove("/srv/files/$name")?
+    }
+    http.Response.status(204)
+}
+
+pub fn list_files(req: http.Request) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    match req.header("X-Folder") {
+        .Some(folder) => std.sys.Fs.list("/srv/files/$folder")?.len()
+        .None => 0
+    }
+}
+
+@derive(std.Json)
+pub struct Move {
+    pub from: str
+    pub to: Option<str>
+    pub count: u64
+}
+
+pub fn rename_file(req: http.Request) needs { std.sys.Fs } fails { std.sys.IoError, http.Answered } {
+    let body = req.json<Move>()?
+    std.sys.Fs.rename("/srv/files/new", "/srv/files/${body.from.trim()}")?
+}
+
+/// A check that only counts stops nothing.
+pub fn read_counted(req: http.Request, mut count: u64) -> std.Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let name = req.param(0) ?? "a"
+    if name.contains("..") { count += 1 }
+    let path = std.text.Builder.from_str("/srv/files/")
+    path.push_str(name)
+    std.sys.Fs.read(path.to_str())?
+}
+
+pub fn read_pairs(req: http.Request) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    for (key, value) in http.Form.parse(std.bytes.to_str(req.query())?) {
+        if key == "file" { std.sys.Fs.make_dir_all("/srv/files/$value")? }
+    }
+}
+
+/// Any other name is the caller's.
+pub fn read_other(req: http.Request) -> std.Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    match req.param(0) ?? "" {
+        "daily" => std.sys.Fs.read("/srv/files/daily.txt")?
+        other => std.sys.Fs.read("/srv/files/$other")?
+    }
+}
+
+/// `....//` is `../` once this has taken the inner one out.
+pub fn read_stripped(req: http.Request) -> std.Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let name = try { std.bytes.to_str(req.query())? } catch { std.Malformed { .. } => "all" }
+    let path = if name.is_empty() { "/srv/files/all" } else { "/srv/files/${name.replace("../", "")}" }
+    std.sys.Fs.read(path)?
+}

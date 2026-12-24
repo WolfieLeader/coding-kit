@@ -1,0 +1,110 @@
+namespace clean
+
+const KINDS: [str; 2] = ["daily", "weekly"]
+
+pub fn download(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("/") || name.contains("..") { return http.Response.status(404) }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+
+/// The path has no `..` left, and the slash keeps /srv/files-old out.
+pub fn download_inside(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = std.path.normalize("/srv/files/${req.param(0) ?? ""}")
+    if path.starts_with("/srv/files/") { http.Response.ok(std.sys.Fs.read_text(path)?) } else { http.Response.status(404) }
+}
+
+/// Only the last part of the name is left.
+pub fn upload(req: http.Request, move bytes: std.Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+    let name = std.path.file_name(req.header("X-File-Name") ?? "")?
+    std.sys.Fs.write(std.path.join("/srv/uploads", name), bytes)?
+}
+
+/// The caller picks one of our own names.
+pub fn report(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let kind = req.param(0) ?? ""
+    let file = match kind {
+        "weekly" => "weekly.txt"
+        _ => "daily.txt"
+    }
+    let folder = if kind == "old" { "/srv/old" } else { "/srv/files" }
+    std.sys.Fs.read_text("$folder/$file")?
+}
+
+pub fn listed(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.NotFound } {
+    let kind = req.param(0) ?? ""
+    if !KINDS.any({ k => k == kind }) { fail std.NotFound {} }
+    std.sys.Fs.read_text("/srv/files/$kind.txt")?
+}
+
+priv fn is_plain(name: str) -> bool {
+    for i in 0..name.len() {
+        if !std.text.is_ascii_alpha(name.byte(i)) { return false }
+    }
+    !name.is_empty()
+}
+
+pub fn plain(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? return .None
+    let is_right = is_plain(name)
+    if !is_right { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+
+pub fn lettered(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let .Some(name) = req.header("X-Name") else { return .None }
+    for i in 0..name.len() {
+        if !std.text.is_ascii_alpha(name.byte(i)) { return .None }
+    }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+
+/// A number has no slash.
+pub fn numbered(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let id = std.text.parse_u64(req.param(0) ?? "")?
+    std.sys.Fs.read_text("/srv/files/$id")?
+}
+
+@derive(std.Json)
+pub struct Note {
+    pub id: u64
+    pub text: str
+}
+
+/// What a caller sends is the text in the file, and only a number is in its name.
+pub fn save(req: http.Request) needs { std.sys.Fs } fails { std.sys.IoError, http.Answered } {
+    let note = req.json<Note>()?
+    std.sys.Fs.write("/srv/notes/${note.id}", std.bytes.of_str(note.text))?
+}
+
+pub struct Folders {
+    pub path: str
+}
+
+pub fn load(folders: Folders, req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(folders.path)?
+    if req.param(0) is .Some(name) { text.replace("{name}", name) } else { text }
+}
+
+pub fn replaced(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = (req.param(0) ?? "").replace("/", "_")
+    let kind = req.header("X-Kind") ?? "daily"
+    if kind.contains("/") || kind.contains("..") { kind = "daily" }
+    std.sys.Fs.read_text("/srv/$kind/$name")?
+}
+
+/// The name is a key of our own map, and the path is what we put there.
+pub fn looked_up(req: http.Request, paths: Map<str, str>) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = paths.get(req.param(0) ?? "") ?? return .None
+    .Some(std.sys.Fs.read_text(path)?)
+}
+
+priv fn check_name(name: str) fails { std.NotFound } {
+    if name.contains("/") || name.contains("..") { fail std.NotFound {} }
+}
+
+pub fn checked(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.NotFound } {
+    let name = req.param(0) ?? ""
+    check_name(name)?
+    std.sys.Fs.read_text("/srv/files/$name")?
+}

@@ -148,8 +148,6 @@ pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
 }
 ```
 
-> **Blood differs:** `sql-text` follows a value inside one function.
-
 ## Good: the value beside the text
 
 ```ts

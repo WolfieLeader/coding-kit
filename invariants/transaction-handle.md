@@ -2,7 +2,7 @@
 
 A query on the outer handle, inside the callback, runs outside the transaction: a rollback doesn't undo it, and it can wait forever for a second connection from a full pool.
 
-Checked by `drizzle-no-outer-db-in-tx` (TypeScript), `txscope` (Go) and nothing yet (Blood).
+Checked by `drizzle-no-outer-db-in-tx` (TypeScript), `txscope` (Go) and `sql-tx` (Blood).
 
 ## Bad: a write on the outer handle
 
@@ -211,7 +211,20 @@ func add(ctx context.Context, conn *pgx.Conn) error {
 }
 ```
 
-> **No Blood case:** its kit has no rule to compare yet, and `sql.tx` is the only way in.
+```blood
+namespace app
+
+fn in_transaction(run: |mut sql.Tx| -> () from { run }) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () { run(mut tx) })?
+}
+
+pub fn add(name: str) needs { sql.Db } fails { sql.Error } {
+    in_transaction(|mut tx: sql.Tx| -> () {
+        let _ = (try tx.exec(sql"INSERT INTO users (name) VALUES ($name)")).ok()
+        let _ = (try sql"INSERT INTO users (name) VALUES ($name)".exec()).ok() // bad
+    })?
+}
+```
 
 ## Good: every query on the transaction
 

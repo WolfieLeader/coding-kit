@@ -50,14 +50,17 @@ priv fn is_definition(word: str) -> bool {
 }
 
 /// Every mistake in one definition.
-priv fn check_definition(code: [Token], constants: Set<str>, mut found: Vec<Report>) {
+priv fn check_definition(code: [Token], program: Program, home: str, mut found: Vec<Report>) {
+    let constants = program.constants
     for i in 0..code.len() {
         let t = code[i]
         match t.kind {
             .Text => if is_script_flag(t) { check_shell(code, constants, i, mut found) }
             .Name => {
-                check_sql_text(code, constants, i, mut found)
+                check_sql_text(code, program, home, i, mut found)
+                check_transaction(code, program, home, i, mut found)
                 check_shell_call(code, constants, i, mut found)
+                check_path(code, program, home, i, mut found)
                 check_secret(code, i, mut found)
                 check_deadline(code, i, mut found)
                 check_signals(code, i, mut found)
@@ -94,40 +97,59 @@ priv fn first_text(code: [Token], expr: [Token]) -> Option<str> {
 priv fn takes_sql(code: [Token], i: u64) -> bool {
     let name = code[i].text
     if !(code[i].kind is .Name) || is_sql_call(name) { return code[i].kind is .Name }
-    match last_part(name) {
-        "exec" | "exec_params" | "prepare" | "query" | "query_params" | "returning" | "returning_params" => {
-            let args = arguments(code, i)
-            if args.is_empty() || !name.contains(".") { return false }
-            let first = words(first_text(code, code[args[0].0..args[0].1]) ?? return false)
-            !first.is_empty() && starts_statement(first[0].text)
-        }
+    let args = arguments(code, i)
+    if args.is_empty() || !name.contains(".") || !is_bsqlite_method(last_part(name)) { return false }
+    let first = words(first_text(code, code[args[0].0..args[0].1]) ?? return false)
+    !first.is_empty() && starts_statement(first[0].text)
+}
+
+priv fn is_bsqlite_method(name: str) -> bool {
+    match name {
+        "exec" | "exec_params" | "prepare" | "query" | "query_params" | "returning" | "returning_params" => true
         _ => false
     }
+}
+
+/// The same where the function doesn't have the text: `db.exec(text)`.
+priv fn is_bsqlite_call(code: [Token], name: str) -> bool {
+    let dot = name.rfind(".") ?? return false
+    is_bsqlite_method(name[dot + 1..]) && type_of(code, name[..dot]) == "bsqlite.Database"
 }
 
 /// The two that paste a piece of text into a query.
 priv fn is_sql_piece(name: str) -> bool { name == "sql.frag" || name == "sql.unsafe_raw" }
 
-priv fn check_sql_text(code: [Token], constants: Set<str>, i: u64, mut found: Vec<Report>) {
+/// Which arguments of the call at `i` are the text of a query, also of a call of our own function.
+priv fn query_texts(code: [Token], program: Program, home: str, i: u64) -> Vec<QueryText> {
+    if !(code[i].kind is .Name) || call_open(code, i) is .None { return [] }
+    let name = code[i].text
+    if is_sql_call(name) { return [QueryText { index: 0, is_direct: false }] }
+    if callee(code, program, home, name) is .Some(called) && !called.0.texts.is_empty() && !(i > 0 && is_at(code, i - 1, ".")) {
+        return [QueryText { index: t.index - called.1, is_direct: t.is_direct } for t in called.0.texts if t.index >= called.1]
+    }
+    if takes_sql(code, i) || is_bsqlite_call(code, name) { [QueryText { index: 0, is_direct: true }] } else { [] }
+}
+
+priv fn check_sql_text(code: [Token], program: Program, home: str, i: u64, mut found: Vec<Report>) {
     let t = code[i]
-    if !takes_sql(code, i) { return }
     let args = arguments(code, i)
-    if args.is_empty() { return }
-    let (from, to) = args[0]
-    let expr = code[from..to]
-    // bsqlite has no piece of a query, so a program that builds one from pieces it wrote has to paste.
-    if !is_sql_call(t.text) && !has_quoted_hole(first_text(code, expr) ?? return) { return }
-    let text = source(code, constants, expr, MAX_STEPS)
-    if text is .Holds(value) {
-        let fix = "write sql\"... $$value\", which binds it, sql.ident for a name, or pick between fixed texts with if or match"
-        if !is_sql_call(t.text) { fix = "write ?1 without the quotes, and give the value as a parameter" }
-        found.push(Report { line: t.line, check: "sql-text", message: "`$value` becomes part of the SQL, so its text can change the query: $fix" })
-    } else if is_sql_piece(t.text) && expr.len() == 1 && is_text_parameter(code, expr[0].text) {
-        found.push(Report {
-            line: t.line,
-            check: "sql-text",
-            message: "the caller chooses the SQL in `${expr[0].text}`: take an enum or a bool, and pick the text here",
-        })
+    for query in query_texts(code, program, home, i) {
+        if query.index >= args.len() { continue }
+        let expr = code[args[query.index].0..args[query.index].1]
+        if query.is_direct && !has_quoted_hole(first_text(code, expr) ?? continue) { continue }
+        let text = source(code, program.constants, expr, [])
+        if text is .Holds(value) {
+            let fix = "write sql\"... $$value\", which binds it, sql.ident for a name, or pick between fixed texts with if or match"
+            if !is_sql_call(t.text) { fix = "let `${t.text}` take a sql.Query, and give it sql\"... $$value\"" }
+            if query.is_direct { fix = "write ?1 without the quotes, and give the value as a parameter" }
+            found.push(Report { line: t.line, check: "sql-text", message: "`$value` becomes part of the SQL, so its text can change the query: $fix" })
+        } else if is_sql_piece(t.text) && expr.len() == 1 && is_text_parameter(code, expr[0].text) {
+            found.push(Report {
+                line: t.line,
+                check: "sql-text",
+                message: "the caller chooses the SQL in `${expr[0].text}`: take an enum or a bool, and pick the text here",
+            })
+        }
     }
 }
 
@@ -188,7 +210,7 @@ priv fn check_shell(code: [Token], constants: Set<str>, flag: u64, mut found: Ve
     }
     if shell.is_empty() { return }
     let (from, to) = script_after(code, flag) ?? return
-    if source(code, constants, code[from..to], MAX_STEPS) is .Holds(value) {
+    if source(code, constants, code[from..to], []) is .Holds(value) {
         found.push(Report {
             line: code[from].line,
             check: "shell-text",
@@ -213,7 +235,7 @@ priv fn check_shell_call(code: [Token], constants: Set<str>, i: u64, mut found: 
     let is_call = t.text == "std.sys.shell_command" || t.text == "std.sys.shell_command_for" || t.text == "std.sys.Command.win_shell"
     if !is_call { return }
     for arg in arguments(code, i) {
-        if source(code, constants, code[arg.0..arg.1], MAX_STEPS) is .Holds(value) {
+        if source(code, constants, code[arg.0..arg.1], []) is .Holds(value) {
             found.push(Report {
                 line: t.line,
                 check: "shell-text",

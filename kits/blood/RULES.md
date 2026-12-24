@@ -49,6 +49,30 @@ pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+❌ The text goes through our own function, whose callers now have to give it a fixed text:
+
+```blood
+priv fn run(text: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec(text, [])?
+}
+
+pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    run("DELETE FROM users WHERE name = '$name'")?
+}
+```
+
+❌ A builder joins the text and the name:
+
+```blood
+pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let text = std.text.Builder.new()
+    text.push_str("DELETE FROM users WHERE name = '")
+    text.push_str(name)
+    text.push_str("'")
+    sql.exec(text.to_str(), [])?
+}
+```
+
 ✅ With `sql` before the text, the name is sent beside the query:
 
 ```blood
@@ -205,6 +229,51 @@ pub fn changes() -> Vec<sql.Migration> {
 }
 ```
 
+## sql-tx
+
+A rollback undoes what ran in the transaction. A plain `sql"...".exec()` in the block of `sql.tx` takes another connection, so what it did stays. With one connection to write, it waits for a transaction that waits for it.
+
+❌ When the second query fails, the money has already left the first account:
+
+```blood
+pub fn pay(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = sql"UPDATE accounts SET cents = cents - 1 WHERE id = $from".exec()?
+        let _ = tx.exec(sql"UPDATE accounts SET cents = cents + 1 WHERE id = $to")?
+    })?
+}
+```
+
+❌ A function that asks for `sql.Db` gets the one outside:
+
+```blood
+priv fn debit(id: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"UPDATE accounts SET cents = cents - 1 WHERE id = $id".exec()?
+}
+
+pub fn pay(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        debit(from)?
+        let _ = tx.exec(sql"UPDATE accounts SET cents = cents + 1 WHERE id = $to")?
+    })?
+}
+```
+
+✅ Give each query to `tx`. `sql.InTx` puts a function's queries in the transaction:
+
+```blood
+priv fn debit(id: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"UPDATE accounts SET cents = cents - 1 WHERE id = $id".exec()?
+}
+
+pub fn pay(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        provide { sql.InTx(tx.id()) } { debit(from)? }
+        let _ = tx.exec(sql"UPDATE accounts SET cents = cents + 1 WHERE id = $to")?
+    })?
+}
+```
+
 ## shell-text
 
 A value inside a shell script becomes a part of the script. The folder `x; rm -rf ~` then runs `rm`.
@@ -232,6 +301,49 @@ pub fn count(dir: str) -> std.sys.Command {
     let cmd = std.sys.command("sh")
     cmd.args = ["-c", "ls \"$$1\" | wc -l", "sh", dir.clone()]
     cmd
+}
+```
+
+## file-path
+
+The name `../../etc/passwd` walks out of the folder that it is joined to. A name comes from the caller by a parameter, the query, a header, a form or a JSON body.
+
+❌ The caller names the file:
+
+```blood
+pub fn download(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("/srv/files/${req.param(0) ?? ""}")?
+}
+```
+
+❌ `/srv/files-old` starts with `/srv/files` too:
+
+```blood
+pub fn download(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = std.path.normalize("/srv/files/${req.param(0) ?? ""}")
+    if !path.starts_with("/srv/files") { return .None }
+    .Some(std.sys.Fs.read_text(path)?)
+}
+```
+
+✅ Refuse a name with a `/` or a `..` in it, or keep only the last part of it. For a path with folders in it, normalize it and compare its start with the folder and a `/`:
+
+```blood
+pub fn download(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("/") || name.contains("..") { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+
+pub fn remove(req: http.Request) needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+    let name = std.path.file_name(req.param(0) ?? "")?
+    std.sys.Fs.remove("/srv/files/$name")?
+}
+
+pub fn inside(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = std.path.normalize("/srv/files/${req.param(0) ?? ""}")
+    if !path.starts_with("/srv/files/") { return .None }
+    .Some(std.sys.Fs.read_text(path)?)
 }
 ```
 

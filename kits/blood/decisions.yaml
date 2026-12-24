@@ -21,8 +21,12 @@ checks:
     why: A database gives rows in any order it likes, so a LIMIT with no ORDER BY repeats rows on one page and loses them on another. LIMIT 1 and LIMIT 2 ask whether a row is there, and stay.
   - id: sql-required-column
     why: The change passes on the empty table of a test, and fails on the first table that has rows.
+  - id: sql-tx
+    why: Inside sql.tx a plain sql"..." still compiles, and runs on the sql.Db outside. A rollback leaves what it did, and with one connection to write it waits for the transaction that waits for it.
   - id: shell-text
     why: std.sys runs a program without a shell, but nothing stops a value from landing inside the script that sh -c is given.
+  - id: file-path
+    why: std.sys.Fs opens the path it gets, and std.path.join keeps every `..` in it, so a name from a request can walk out of the folder.
   - id: secret-type
     why: std.Redacted has no ==, prints <REDACTED>, and doesn't fit in a log field. A secret kept as str loses all three.
   - id: deadline-off

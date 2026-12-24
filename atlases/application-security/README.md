@@ -16,12 +16,12 @@ Attacks on applications, and what stops them in TypeScript, Go and Blood: nine p
 | ---: | --- |
 | 9 | Attack lists, with 134 names in all. Many names are on several lists |
 | 71 | Attacks with a sample in at least one of TypeScript, Go and Blood |
-| 31 of 68 | TypeScript samples of an attack that this repository's checks name |
-| 26 of 57 | Go samples of an attack that they name |
-| 12 of 44 | Blood samples of an attack that they name, the compiler included |
+| 34 of 68 | TypeScript samples of an attack that this repository's checks name |
+| 32 of 57 | Go samples of an attack that they name |
+| 15 of 44 | Blood samples of an attack that they name, the compiler included |
 | 6 of 68, 11 of 57 | The same TypeScript and Go samples that CodeQL names. It lists neither Hono nor pgx as supported |
-| 5 of 6, 0 of 6, 5 of 6 | SQL injection samples that the checks name in TypeScript, Go (through pgx) and Blood |
-| 28 of 71 | Attacks that nothing in the bench reports, in any language |
+| 5 of 6, 6 of 6, 6 of 6 | SQL injection samples that the checks name in TypeScript, Go (through pgx) and Blood |
+| 25 of 71 | Attacks that nothing in the bench reports, in any language |
 | 1 of 14 | Samples of 7 slow habits, such as one query per row, that the checks name |
 
 ## Files

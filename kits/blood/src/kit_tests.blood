@@ -142,6 +142,21 @@ priv fn found_in(manifest: str, code: str) -> Vec<str> needs { std.sys.Fs } fail
     ])?)
 }
 
+test "a file that stops inside a call is read to its end" {
+    provide { std.sys.SystemFs } {
+        assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", "fn f() {\n    g(")?.is_empty()
+    }
+}
+
+/// Each line reads the text of the one before, so reading all of them for each took minutes.
+test "a text that many lines add to is read once" {
+    let lines = "    text = text.concat(\" AND seen\")\n".repeat(200)
+    let code = "fn f() needs { sql.Db } {\n    let text = \"SELECT id FROM users WHERE active\"\n${lines}    sql.exec(text, [])?\n}"
+    provide { std.sys.SystemFs } {
+        assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", code)?.is_empty()
+    }
+}
+
 /// SQLite can't read every query that PostgreSQL can.
 test "only a package with SQLite has its queries read by SQLite" {
     let code = "fn f() needs { sql.Db } { sql\"SELECT DISTINCT ON (id) id FROM a\".exec()? }"

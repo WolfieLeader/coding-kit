@@ -6,10 +6,10 @@
 
 | What | What it does |
 | --- | --- |
-| [The package `coding_kit`](src/kit.blood) | 15 checks for mistakes that `blood check` and `blood lint` both accept, 8 of them in SQL. Also holds a rewrite to the program it replaces |
+| [The package `coding_kit`](src/kit.blood) | 17 checks for mistakes that `blood check` and `blood lint` both accept, 9 of them in SQL. Also holds a rewrite to the program it replaces |
 | [`blood-lint.json`](blood-lint.json) | Turns off the 20 lint rules that are about taste, or about Blood's own source |
 | [`scripts/install-blood.sh`](scripts/install-blood.sh) | Installs the pinned release after checking its SHA-256: Linux x86-64 and arm64, macOS arm64 |
-| [`decisions.yaml`](decisions.yaml) | All 60 lint rules on or off, and the 15 checks, each with a reason |
+| [`decisions.yaml`](decisions.yaml) | All 60 lint rules on or off, and the 17 checks, each with a reason |
 
 ## Quick start
 
@@ -81,7 +81,9 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`sql-and-or`](RULES.md#sql-and-or) | `AND` and `OR` side by side | Brackets |
 | [`sql-no-order`](RULES.md#sql-no-order) | `LIMIT` with no `ORDER BY`. `LIMIT 1` and `LIMIT 2` are fine | `ORDER BY` a unique column |
 | [`sql-required-column`](RULES.md#sql-required-column) | `ADD COLUMN ... NOT NULL` with no `DEFAULT`: it fails on a table that has rows | A `DEFAULT` |
+| [`sql-tx`](RULES.md#sql-tx) | A query in the block of `sql.tx` that isn't given to the transaction, also in a function that the block calls | `tx.exec(sql"...")`, or `provide { sql.InTx(tx.id()) }` around the call |
 | [`shell-text`](RULES.md#shell-text) | A value inside a script that `sh -c` or `shell_command` runs | `std.sys.command` with `args`, or `$$1` in the script |
+| [`file-path`](RULES.md#file-path) | What an `http.Request` holds in the path that `std.sys.Fs` opens | A check that the name has no `/` and no `..`, `std.path.file_name`, or a `match` over your own names |
 | [`secret-type`](RULES.md#secret-type) | A `password`, `api_key`, `access_token` and the like of type `str` | `std.Redacted<str>` |
 | [`deadline-off`](RULES.md#deadline-off) | `http.ClientTimeout` with `total_ms: 0` | A limit, or `ClientTimeout.streaming()` |
 | [`stop-signal`](RULES.md#stop-signal) | `Signals.open` that has `.Int` and no `.Term` | `[.Int, .Term]` |
@@ -89,7 +91,7 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`toolchain-pin`](RULES.md#toolchain-pin) | A project with no `toolchain` | `blood toolchain use 0.0.19` |
 | [`store-in-git`](RULES.md#store-in-git) | Tracked files under `.blood/` | `.blood/` in `.gitignore` |
 
-**The tests keep the list honest.** They run `blood check` and `blood lint` on [52 planted mistakes](testdata/fixtures/flagged) and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
+**The tests keep the list honest.** They run `blood check` and `blood lint` on [80 planted mistakes](testdata/fixtures/flagged) and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
 
 **Blood catches these itself:**
 
@@ -140,7 +142,9 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 
 ## Known limits
 
-- The checks read text and know no types. They follow a value inside one function, and not into another.
+- The checks read text and know no types. They follow a value inside one function. `sql-text` also follows the text of a query through your own functions, but not through a service.
+- `file-path` knows what comes from an `http.Request`. A typed route hands its values over as plain parameters, which look like any other. A path that starts with a folder kept in a variable counts as checked.
+- `sql-tx` reads one block at a time. It also reports a transaction in a function whose callers all put it in `sql.InTx`.
 - They know the calls of Blood's `sql`, `bsqlite` and `std.sys`. Another driver called directly, such as `pg.Conn.query`, isn't checked.
 - `sql-invalid` runs where the package depends on `bsqlite` or `sql.sqlite`. A query for PostgreSQL gets the other SQL checks only.
 - `secret-type` goes by the name. A browser or a password manager has to hold a password as text, and allows that check.

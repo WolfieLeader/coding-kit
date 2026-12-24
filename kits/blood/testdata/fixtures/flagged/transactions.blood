@@ -1,0 +1,89 @@
+/// Queries beside the transaction around them: a rollback leaves what they did.
+namespace flagged
+
+pub fn pay(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = sql"UPDATE accounts SET cents = cents - 1 WHERE id = $from".exec()?
+        let _ = tx.exec(sql"UPDATE accounts SET cents = cents + 1 WHERE id = $to")?
+    })?
+}
+
+/// The block follows the call, and the first query is in a variable.
+pub fn close(id: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx_write { mut tx =>
+        let query = sql"UPDATE accounts SET cents = 0 WHERE id = $id"
+        let _ = query.exec()?
+        let _ = sql.exec("UPDATE balances SET cents = 0 WHERE id = ?", [.Int(id)])?
+        let _ = tx.exec(sql"DELETE FROM accounts WHERE id = $id")?
+    }?
+}
+
+priv fn debit(id: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"UPDATE accounts SET cents = cents - 1 WHERE id = $id".exec()?
+}
+
+/// The function gets no handle, so its query runs on the connection outside.
+pub fn debit_both(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx_retry(3, |mut tx: sql.Tx| -> Result<(), sql.Error> {
+        debit(from)?
+        let _ = tx.exec(sql"UPDATE accounts SET cents = cents - 1 WHERE id = $to")?
+        .Ok(())
+    })?
+}
+
+priv fn account(id: i64) -> sql.Query { sql"SELECT cents FROM accounts WHERE id = $id" }
+
+@derive(Copy)
+pub struct Ledger { pub year: i64 }
+
+pub fn Ledger.add(ledger: Ledger, cents: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO entries (year, cents) VALUES (${ledger.year}, $cents)".exec()?
+}
+
+/// A query that a function builds, a method, a batch and a list of rows.
+pub fn book(ledger: Ledger, id: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let cents = account(id).scalar<i64>()?
+        ledger.add(cents)?
+        let batch = sql.batch()
+        let _ = batch.exec(sql"DELETE FROM accounts WHERE id = $id")
+        let _ = sql.Batch.run(move batch)?
+        let _ = sql.insert_many("entries", ["cents"], [cents], |c: i64, mut out: Vec<sql.Val>| -> () { out.push(sql.int(c)) })?
+        let _ = tx.exec(sql"UPDATE balances SET cents = 0 WHERE id = $id")?
+    })?
+}
+
+@derive(Copy, sql.Table)
+@sql.Table(name: "entries")
+pub struct Entry {
+    pub id: i64
+    pub cents: i64
+}
+
+/// The functions that sql.Table writes know no transaction either.
+pub fn copy(id: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let entry = tx.query_one<Entry>(sql"SELECT id, cents FROM entries WHERE id = $id")?
+        let _ = Entry.insert(entry)?
+    })?
+}
+
+priv fn in_transaction(work: |mut sql.Tx| -> () from { work }) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () { work(mut tx) })?
+}
+
+/// Our own function opens the transaction.
+pub fn drop_account(id: i64) needs { sql.Db } fails { sql.Error } {
+    in_transaction(|mut tx: sql.Tx| -> () {
+        let _ = (try tx.exec(sql"DELETE FROM entries WHERE id = $id")).ok()
+        let _ = (try sql"DELETE FROM accounts WHERE id = $id".exec()).ok()
+    })?
+}
+
+/// A transaction beside the one around it.
+pub fn close_both(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"DELETE FROM accounts WHERE id = $from")?
+        sql.tx(|mut inner: sql.Tx| -> () { let _ = inner.exec(sql"DELETE FROM accounts WHERE id = $to")? })?
+    })?
+}
