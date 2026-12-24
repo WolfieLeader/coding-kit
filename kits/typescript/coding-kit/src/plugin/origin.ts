@@ -307,19 +307,44 @@ const KEEPS_WORDS = /^\[\^-?(?:(?:\\[dw]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)+-?)?\
 /** `.replace(/[^\w]/g, "")`, `.replace(/[.*+?^${}()|[\]\\]/g, …)` and `.replaceAll("'", "''")`. */
 function isEscapingReplace(call: AstNode): boolean {
   const [pattern, replacement] = (call.arguments ?? []).map((argument) => unwrapExpression(argument)?.value);
-  if (replacement === "''" || replacement === '""') return true;
+  const isQuoteDoubled = replacement === "''" || replacement === '""';
+  // `.replace("'", "''")` stops at the first quote.
+  if (isQuoteDoubled && getMemberPropertyName(unwrapExpression(call.callee)) === "replaceAll") return true;
   if (!(pattern instanceof RegExp) || !pattern.global) return false;
+  if (isQuoteDoubled) return true;
   const { source } = pattern;
   return replacement === "" ? KEEPS_WORDS.test(source) : /^\(?\[(?!\^)[^(]*\(/.test(source) && /\]\)?$/.test(source);
 }
 
-/** Whether `test` says that the code allows the value written as `text`, or, with `negated`, that it doesn't. */
+/** Comparisons whose other side is being read: in `if (a !== b) return`, each of the two asks about the other. */
+const comparing = new Set<AstNode>();
+
+/** `url.origin === SITE`, where the other side is no text that anyone can send. */
+function isEqualToOwn(comparison: AstNode, text: string, context: RuleContext): boolean {
+  const { left, right } = comparison;
+  if (left == null || right == null || comparing.has(comparison)) return false;
+  const [leftText, rightText] = [left, right].map((side) => context.sourceCode.getText(side));
+  const other = leftText === text ? right : rightText === text ? left : undefined;
+  if (other === undefined) return false;
+  comparing.add(comparison);
+  const isOwn = !letsAnyTextIn(other, context);
+  comparing.delete(comparison);
+  return isOwn;
+}
+
+/**
+ * Whether the code allows the value written as `text` wherever `test` is true, or, with `negated`, wherever it is
+ * false: past `if (!sort || !COLUMNS.has(sort)) return`, and in `sort === "id" || sort === "name" ? sort : "id"`.
+ */
 function allows(test: AstNode | null | undefined, text: string, context: RuleContext, negated = false): boolean {
   const node = unwrapExpression(test);
   if (node?.type === "UnaryExpression" && node.operator === "!") return allows(node.argument, text, context, !negated);
   if (node?.type === "LogicalExpression") {
-    const isEnough = node.operator === (negated ? "||" : "&&");
-    return isEnough && [node.left, node.right].some((side) => allows(side, text, context, negated));
+    const sides = [node.left, node.right].map((side) => allows(side, text, context, negated));
+    return node.operator === (negated ? "||" : "&&") ? sides.includes(true) : !sides.includes(false);
+  }
+  if (node?.type === "BinaryExpression") {
+    return node.operator === (negated ? "!==" : "===") && isEqualToOwn(node, text, context);
   }
   if (node?.type !== "CallExpression" || negated) return false;
   const callee = unwrapExpression(node.callee);
@@ -354,26 +379,18 @@ export function isChecked(use: AstNode, context: RuleContext, path: Path = []): 
     if (isBranch && parent.consequent === child && allows(parent.test, text, context)) return true;
     if (parent.type !== "BlockStatement" && parent.type !== "Program") continue;
     const statements = asNodeList(parent.body);
-    const isGuarded = statements.slice(0, statements.indexOf(child)).some(
-      (statement) =>
-        statement.type === "IfStatement" &&
-        isAstNode(statement.consequent) &&
-        leaves(statement.consequent) &&
-        // Past `if (!ok) return`, the value is one that the code allows.
-        isRefused(statement.test, text, context),
-    );
+    const isGuarded = statements
+      .slice(0, statements.indexOf(child))
+      .some(
+        (statement) =>
+          statement.type === "IfStatement" &&
+          isAstNode(statement.consequent) &&
+          leaves(statement.consequent) &&
+          allows(statement.test, text, context, true),
+      );
     if (isGuarded) return true;
   }
   return false;
-}
-
-/** Whether a value that the code doesn't allow makes `test` true: `!sort || !COLUMNS.has(sort)`. */
-function isRefused(test: AstNode | null | undefined, text: string, context: RuleContext): boolean {
-  const node = unwrapExpression(test);
-  if (node?.type === "LogicalExpression" && node.operator === "||") {
-    return isRefused(node.left, text, context) || isRefused(node.right, text, context);
-  }
-  return node?.type === "UnaryExpression" && node.operator === "!" && allows(node.argument, text, context);
 }
 
 /** True when the file shows that any text can get in: it came with a request, or its type allows it. */
@@ -893,12 +910,25 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext)
     return origin;
   };
 
+  /** `new URL(c.req.url)`: the browser fills in the site, and the caller only what follows. */
+  const isOwnAddress = (url: AstNode | null | undefined): boolean => {
+    const made = resolveConstExpr(url, context);
+    const [address, ...others] = made?.type === "NewExpression" ? (made.arguments ?? []) : [];
+    const whole = unwrapExpression(address);
+    return (
+      others.length === 0 &&
+      whole?.type === "MemberExpression" &&
+      getMemberPropertyName(whole) === "url" &&
+      REQUEST_NAMES.has(nameOf(whole.object) ?? "")
+    );
+  };
+
   const ofMember = (target: AstNode, path: Path): Origin => {
     if (isChecked(target, context)) return "fixed";
     const name = getMemberPropertyName(target) ?? "";
     // The `size` of a set, and not the one in `?size=20`.
     const isCount = name === "size" && resolveConstExpr(target.object, context)?.type === "NewExpression";
-    if (PLAIN_MEMBERS.has(name) || isCount) return "fixed";
+    if (PLAIN_MEMBERS.has(name) || isCount || (name === "origin" && isOwnAddress(target.object))) return "fixed";
     return typed(target, () => of(target.object, [name, ...path]));
   };
 

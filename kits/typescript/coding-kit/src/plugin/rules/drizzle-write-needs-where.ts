@@ -1,4 +1,5 @@
 import {
+  findVariable,
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
@@ -65,8 +66,18 @@ function walkFluentChainSteps(callNode: AstNode): ChainStep[] {
 
 const CONDITION_JOINERS = new Set(["and", "or"]);
 
+/** `where?: SQL` and `let where: SQL | undefined`: the code says itself that it may be missing. */
+function isDeclaredOptional(context: RuleContext, arg: AstNode | null | undefined): boolean {
+  const target = unwrapExpression(arg);
+  const name = target?.type === "Identifier" ? findVariable(target, context)?.defs?.[0]?.name : undefined;
+  if (name?.optional === true) return true;
+  const type = name?.typeAnnotation?.typeAnnotation;
+  return type?.type === "TSUnionType" && (type.types ?? []).some((part) => part.type === "TSUndefinedKeyword");
+}
+
 /** Drizzle drops an undefined condition, and `and()`/`or()` of only undefined ones, and then writes every row. */
 function canVanish(context: RuleContext, arg: AstNode | null | undefined): boolean {
+  if (isDeclaredOptional(context, arg)) return true;
   const node = resolveConstExpr(arg, context);
   if (node === undefined || isUndefinedNode(node)) return true;
   if (node.type === "Literal") return node.value === null;

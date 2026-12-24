@@ -2,9 +2,56 @@ false	e2b-dev/infra/packages/envd/internal/api/error.go:19:3	fallback after a fa
 false	e2b-dev/infra/packages/envd/main.go:487:5	only the authenticated orchestrator calls this, and it reports the text
 false	e2b-dev/infra/packages/envd/main.go:493:5	only the authenticated orchestrator calls this, and it reports the text
 false	e2b-dev/infra/packages/envd/main.go:500:4	only the authenticated orchestrator calls this, and it reports why the upgrade failed
+real	e2b-dev/infra/packages/shared/pkg/proxy/handler.go:151:4	a public proxy sends why routing failed inside; the line above already logs it
+false	kenn-io/agentsview/internal/server/huma_routes_recall.go:123:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/agentsview/internal/server/huma_routes_recall.go:132:3	a single-user program: the client is the owner's own, and it shows why the call failed
 false	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:101:3	manifest error sent to the user's own sync client, which prints the text
 false	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:137:3	metadata error sent to the user's own sync client, which prints the text
 false	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:177:3	archive plan error sent to the user's own sync client, which prints the text
 false	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:193:5	compressor setup error; the peer is the user's own sync client, which prints it
 false	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:227:3	archive error sent to the user's own sync client, which prints the text
 false	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:98:3	fixed sentinel text for an unsupported manifest, part of the sync protocol
+false	kenn-io/agentsview/internal/server/recall.go:101:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/agentsview/internal/server/recall.go:130:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/agentsview/internal/server/recall.go:238:4	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/agentsview/internal/server/recall.go:256:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/agentsview/internal/server/recall.go:368:2	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/agentsview/internal/server/recall.go:470:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/agentsview/internal/server/recall.go:570:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/agentsview/internal/server/recall.go:619:4	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/agentsview/internal/server/recall.go:623:4	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/agentsview/internal/server/recall.go:626:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/backup_freeze.go:174:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/calendar_control.go:110:4	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/calendar_control.go:118:4	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/calendar_events.go:59:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/carddav.go:1385:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/carddav.go:1390:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/carddav.go:1392:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/cli_handlers.go:1077:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/cli_handlers.go:2529:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/cli_handlers.go:2539:4	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/cli_message_export.go:60:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/embeddings_status.go:54:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/files.go:499:4	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/handlers.go:2818:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/handlers.go:2963:4	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/handlers.go:2967:4	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/handlers.go:5003:4	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/local_embeddings.go:60:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/mail_sign_in.go:136:4	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/mail_sign_in.go:142:5	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/mail_sign_in.go:222:2	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/person_tiers.go:116:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/person_tiers.go:86:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/telegram_chats.go:58:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/visual_search.go:128:4	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/visual_search.go:132:4	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/visual_status.go:112:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/visual_status.go:196:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/visual_status.go:203:3	a single-user program: the client is the owner's own, and it shows why the call failed
+false	kenn-io/msgvault/internal/api/visual_status.go:229:3	a single-user program: the client is the owner's own, and it shows why the call failed
+real	livekit/livekit/pkg/service/whipservice.go:357:6	the helper encodes the text of an internal RPC error into the answer of a public endpoint
+real	livekit/livekit/pkg/service/whipservice.go:360:5	the helper encodes the text of an internal RPC error into the answer of a public endpoint
+real	livekit/livekit/pkg/service/whipservice.go:409:6	the helper encodes the text of an internal RPC error into the answer of a public endpoint
+real	livekit/livekit/pkg/service/whipservice.go:412:5	the helper encodes the text of an internal RPC error into the answer of a public endpoint

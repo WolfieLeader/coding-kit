@@ -60,4 +60,4 @@ func logUser(user User) {
 
 ## Details
 
-Logging raw URLs or queries (`r.URL`, `r.URL.String()`, `r.URL.Redacted()`, `r.URL.RawQuery`, `r.URL.Query()`, `r.URL.User`, `r.Form`, `r.Form.Encode()`, `r.RequestURI`), `net/http.Header`, structs without `slog.LogValuer`/`error`/`fmt.Stringer` (a struct of only numbers and flags passes), or a field whose name ends in a secret (`auth_token`, `x-api-key`) unless a redacting or hashing call hides the value. A `url.URL` is reported though it is a `fmt.Stringer`: `String` keeps the password and the query.
+Logging raw URLs or queries (`r.URL`, `r.URL.String()`, `r.URL.Redacted()`, `r.URL.RawQuery`, `r.URL.Query()`, `r.URL.User`, `r.Form`, `r.Form.Encode()`, `r.RequestURI`), `net/http.Header`, structs without `slog.LogValuer`/`error`/`fmt.Stringer` (a struct of only numbers and flags passes), a list or a map of such structs, where slog doesn't call `LogValue`, or a field whose name ends in a secret (`auth_token`, `x-api-key`) unless a redacting or hashing call hides the value. A `url.URL` is reported though it is a `fmt.Stringer`: `String` keeps the password and the query.

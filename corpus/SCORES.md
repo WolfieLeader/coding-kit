@@ -22,7 +22,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-pending-disabled` | 🔧 noisy | 1.5 | 206 | 36 | 91% | 1 |
 | `design-system-footguns` | 🔧 noisy | 1.5 | 70 | 70 | 75% | 6 |
 | `hono-security-and-rpc` | 🔧 noisy | 1.2 | 18 | 18 | 22% |  |
-| `no-sensitive-output` | 🔧 noisy | 1.0 | 23 | 23 | 47% |  |
+| `no-sensitive-output` | ✅ quiet | 0.9 | 22 | 22 | 50% |  |
 | `react-effect-discipline` | ✅ quiet | 0.9 | 18 | 18 | 38% |  |
 | `bounded-decompress` | ✅ quiet | 0.9 | 10 | 10 | 0% |  |
 | `require-secure-cookie-flags` | ✅ quiet | 0.8 | 15 | 15 | 40% |  |
@@ -113,7 +113,6 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
 | `design-system-footguns` | 3 in 4 are right. On a phone, a centered card 100vh tall sits low and scrolls for nothing. The false ones show inside a frame, or hold more than a screen. |
 | `hono-security-and-rpc` | It guards passwords in error responses. The false ones are bodies that only a broken client gets wrong, or whose schema is in another file. |
-| `no-sensitive-output` | It guards secrets in logs and responses. The false ones print a new secret once to its owner, or stay inside one process. |
 
 ## Go
 
@@ -122,11 +121,11 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
 | `jsonv2omitempty` | 🔧 noisy | 8.0 | 485 | 42 | 76% |  |
+| `httperrortext` | 🔧 noisy | 3.6 | 57 | 57 | 8% |  |
 | `secretequal` | ✅ quiet | 1.0 | 18 | 18 | 22% |  |
 | `pgxrowsaffected` | ✅ quiet | 0.8 | 16 | 16 | 25% | 1 |
 | `httpclienttimeout` | ✅ quiet | 0.8 | 13 | 13 | 15% | 1 |
 | `scannererr` | ✅ quiet | 0.7 | 18 | 18 | 44% |  |
-| `httperrortext` | ✅ quiet | 0.7 | 10 | 10 | 0% |  |
 | `mainrootctx` | ✅ quiet | 0.5 | 8 | 8 | 12% |  |
 | `testclock` | ✅ quiet | 0.3 | 5 | 5 | 0% | 3 |
 | `boundedio` | ✅ quiet | 0.3 | 23 | 23 | 82% | 2 |
@@ -151,3 +150,4 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | Noisy rule | Why it stays on |
 | --- | --- |
 | `jsonv2omitempty` | 3 in 4 are right. The others are structs that are only read, never written as JSON, and another package can decide that. |
+| `httperrortext` | It guards server details in public answers, and both public servers that send them do it through a helper of their own. The false ones are almost all in two single-user programs, where the client is the owner and wants to read what failed. |

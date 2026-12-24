@@ -176,6 +176,43 @@ func (s *Store) add(ctx context.Context) error {
 
 > **No Blood case:** the handle is the `sql.Db` service, never a field.
 
+## Bad: our own helper opens the transaction
+
+```ts
+import { db } from "./db.ts";
+import { withRetries } from "./retries.ts";
+import { users } from "./schema.ts";
+
+export const add = (name: string) =>
+  withRetries(async (tx) => {
+    await tx.insert(users).values({ name });
+    await db.insert(users).values({ name }); // bad
+  });
+```
+
+```go
+package store
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func withRetries(ctx context.Context, conn *pgx.Conn, run func(tx pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, conn, run)
+}
+
+func add(ctx context.Context, conn *pgx.Conn) error {
+	return withRetries(ctx, conn, func(tx pgx.Tx) error {
+		_, err := conn.Exec(ctx, "INSERT INTO users DEFAULT VALUES") // bad
+		return err
+	})
+}
+```
+
+> **No Blood case:** its kit has no rule to compare yet, and `sql.tx` is the only way in.
+
 ## Good: every query on the transaction
 
 ```ts

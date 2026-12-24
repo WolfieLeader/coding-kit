@@ -18,6 +18,8 @@ const BEFORE_HOST = /^(?:https?:)?\/{0,2}$/;
 const OPEN_HOST = /^https?:\/\/[^/?#]+$/;
 /** They return the URL that the object holds. */
 const URL_TEXTS = new Set(["href", "toString"]);
+/** Whichever of them the code checked, the URL can go to no other site. */
+const URL_HOSTS = ["origin", "host", "hostname"];
 
 function isTrustedUrlBase(node: AstNode | undefined): boolean {
   const base = unwrapExpression(node);
@@ -91,7 +93,12 @@ export function hostParts(node: AstNode | null | undefined, context: RuleContext
   const callee = target.type === "CallExpression" ? unwrapExpression(target.callee) : target;
   const member = getMemberPropertyName(callee) ?? getIdentifierName(target) ?? "";
   if (member === "origin") return [];
-  if (URL_TEXTS.has(member) && callee?.type === "MemberExpression") return hostParts(callee.object, context);
+  if (URL_TEXTS.has(member) && callee?.type === "MemberExpression") {
+    const url = callee.object;
+    // `if (!ORIGINS.has(url.origin)) return` checked where the whole URL goes.
+    if (isAstNode(url) && URL_HOSTS.some((part) => isChecked(url, context, [part]))) return [];
+    return hostParts(url, context);
+  }
   // `const { redirectPath } = await read(c)`: the name says as much as what it holds.
   const named = unwrapExpression(node);
   return named === undefined || named === target ? [target] : [named, target];

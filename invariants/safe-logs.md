@@ -2,7 +2,7 @@
 
 Logs are copied, kept and read by more people than the database. A request's headers, a token or a URL's query puts a working credential in them.
 
-Checked by `structured-logs` (TypeScript) and `slogsafe` (Go).
+Checked by `structured-logs` or `no-sensitive-output` (TypeScript) and `slogsafe` (Go).
 
 > **No Blood case:** `secret-type` refuses a secret that is plain text, and a `std.Redacted` one prints as `<REDACTED>`.
 
@@ -24,6 +24,49 @@ import (
 
 func seen(r *http.Request) {
 	slog.Info("request", "headers", r.Header) // bad
+}
+```
+
+## Bad: the headers through another call
+
+```ts
+import { Hono } from "hono";
+import { logger } from "./logger.ts";
+
+export const app = new Hono().use(async (c, next) => {
+  logger.info({ headers: c.req.header() }, "request"); // bad
+  logger.info({ headers: Object.fromEntries(c.req.raw.headers) }, "request"); // bad
+  await next();
+});
+```
+
+```go
+package server
+
+import (
+	"log/slog"
+	"net/http"
+)
+
+func seen(r *http.Request) {
+	slog.Info("request", slog.Any("headers", r.Header.Clone())) // bad
+}
+```
+
+## Bad: a list of whole accounts
+
+> **No TypeScript case:** the linter reads one file without its types, so it can't know what is in a list.
+
+```go
+package server
+
+import "log/slog"
+
+type Account struct{ Name, Password string }
+
+func listed(accounts []Account, byID map[string]*Account) {
+	slog.Info("listed", "accounts", accounts) // bad
+	slog.Info("listed", "accounts", byID)     // bad
 }
 ```
 

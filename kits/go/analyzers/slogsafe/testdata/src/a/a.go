@@ -105,3 +105,26 @@ type card struct {
 func badNumber(c card) {
 	slog.Info("paid", "card", c) // want "logging struct a.card directly"
 }
+
+type hidden struct{ Number string }
+
+func (hidden) LogValue() slog.Value { return slog.StringValue("hidden") }
+
+type cards []hidden
+
+func (c cards) LogValue() slog.Value { return slog.IntValue(len(c)) }
+
+// A list or a map writes the fields of each struct, and slog doesn't call
+// LogValue there.
+func badLists(list []card, byID map[string]*card, pages [2][]card, hiding []hidden) {
+	slog.Info("paid", "cards", list)   // want `logging \[\]a.card writes every field of each a.card`
+	slog.Info("paid", "cards", byID)   // want `logging map\[string\]\*a.card writes every field of each \*a.card`
+	slog.Info("paid", "cards", pages)  // want `logging \[2\]\[\]a.card writes every field of each a.card`
+	slog.Info("paid", "cards", hiding) // want `slog doesn't call LogValue inside a list or a map`
+}
+
+type tree map[string]tree
+
+func goodLists(ids []string, tally []counts, names map[string]int, times []time.Time, own cards, files tree) {
+	slog.Info("paid", "ids", ids, "tally", tally, "names", names, "times", times, "cards", own, "files", files)
+}

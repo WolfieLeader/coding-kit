@@ -10,6 +10,8 @@
 //  4. Logging a whole struct value that does not implement slog.LogValuer,
 //     error, or fmt.Stringer (dumps all fields including secrets/PII), unless
 //     its fields hold only numbers and flags.
+//  5. Logging a list or a map of such structs. slog calls LogValue only on the
+//     value itself, so a LogValue on the struct doesn't help here.
 package slogsafe
 
 import (
@@ -206,7 +208,15 @@ func checkLoggedValue(pass *analysis.Pass, expr ast.Expr) {
 
 	if isUnsafeStruct(t) {
 		pass.Reportf(expr.Pos(), "logging struct %s directly may leak sensitive fields; implement slog.LogValuer or log explicit fields",
-			types.TypeString(t, func(p *types.Package) string { return p.Name() }))
+			types.TypeString(t, (*types.Package).Name))
+
+		return
+	}
+
+	if item := itemType(t); item != nil && !hasMethod(t, "LogValue", "Error", "String") &&
+		!hasMethod(item, "Error", "String") && holdsText(item) {
+		pass.Reportf(expr.Pos(), "logging %s writes every field of each %s, and slog doesn't call LogValue inside a list or a map; log their IDs or a count",
+			types.TypeString(t, (*types.Package).Name), types.TypeString(item, (*types.Package).Name))
 	}
 }
 
@@ -246,10 +256,36 @@ func isUnsafeStruct(t types.Type) bool {
 		return false
 	}
 
-	if hasSafeFormatting(t) {
-		return false
+	return !hasMethod(t, "LogValue", "Error", "String") && holdsText(t)
+}
+
+// itemType is what a list or a map holds, through any number of them, and nil
+// for a type that is neither.
+func itemType(t types.Type) types.Type {
+	var item types.Type
+
+	// A type can hold itself: type tree map[string]tree.
+	for range 4 {
+		switch u := t.Underlying().(type) {
+		case *types.Slice:
+			item = u.Elem()
+		case *types.Array:
+			item = u.Elem()
+		case *types.Map:
+			item = u.Elem()
+		default:
+			return item
+		}
+
+		t = item
 	}
 
+	return item
+}
+
+// holdsText says whether t is a struct, or a pointer to one, with a field that
+// is more than a number or a flag, or that is named for a secret.
+func holdsText(t types.Type) bool {
 	base := types.Unalias(t)
 	if ptr, ok := base.(*types.Pointer); ok {
 		base = types.Unalias(ptr.Elem())
@@ -270,13 +306,11 @@ func isUnsafeStruct(t types.Type) bool {
 	return false
 }
 
-// hasSafeFormatting reports whether t (or *t) implements slog.LogValuer, error, or fmt.Stringer.
-func hasSafeFormatting(t types.Type) bool {
+// hasMethod reports whether t (or *t) has one of the named methods.
+func hasMethod(t types.Type, names ...string) bool {
 	for _, candidate := range []types.Type{t, types.NewPointer(t)} {
-		mset := types.NewMethodSet(candidate)
-		if mset.Lookup(nil, "LogValue") != nil ||
-			mset.Lookup(nil, "Error") != nil ||
-			mset.Lookup(nil, "String") != nil {
+		methods := types.NewMethodSet(candidate)
+		if slices.ContainsFunc(names, func(name string) bool { return methods.Lookup(nil, name) != nil }) {
 			return true
 		}
 	}

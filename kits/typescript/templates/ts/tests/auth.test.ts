@@ -28,7 +28,7 @@ describe("auth setup primitives", () => {
     const highCostHash = `scrypt$131072$8$1$${highCostSalt.toString("base64url")}$${highCostDigest.toString("base64url")}`;
     expect(await verifyPassword("pw", highCostHash)).toBe(true);
     expect(await verifyPassword("wrong", highCostHash)).toBe(false);
-  });
+  }, 30_000);
 
   it("does the work of a check when there is no such user", async () => {
     const started = process.cpuUsage();

@@ -44,6 +44,56 @@ pub fn download(req: http.Request) -> http.Response needs { std.sys.Fs } fails {
 }
 ```
 
+## Bad: a check that also lets the folder's neighbours in
+
+```ts
+import { Hono } from "hono";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+const ROOT = "/srv/files";
+
+export const app = new Hono().get("/file", async (c) => {
+  const path = resolve(ROOT, c.req.query("name") ?? "");
+  if (!path.startsWith(ROOT)) return c.text("not found", 404);
+  return c.text(await readFile(path, "utf8")); // bad
+});
+```
+
+```go
+package files
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+func download(w http.ResponseWriter, r *http.Request) {
+	path := filepath.Join("/srv/files", r.FormValue("name"))
+	if !strings.HasPrefix(path, "/srv/files") {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if _, err := os.Stat(path); err != nil { // bad
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+```
+
+```blood
+namespace app
+
+pub fn download(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = "/srv/files/${req.param(0) ?? ""}"
+    if !path.starts_with("/srv/files") { return http.Response.status(404) }
+    http.Response.ok(std.sys.Fs.read_text(path)?) // bad
+}
+```
+
 ## Good: nothing outside the folder opens
 
 ```ts
@@ -122,5 +172,56 @@ pub struct Config { path: str }
 
 pub fn load(config: Config) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     std.sys.Fs.read_text(config.path)?
+}
+```
+
+## Look-alike: a name that is checked to stay inside
+
+```ts
+import { Hono } from "hono";
+import { readFile } from "node:fs/promises";
+import { resolve, sep } from "node:path";
+
+const ROOT = "/srv/files";
+
+export const app = new Hono().get("/file", async (c) => {
+  const path = resolve(ROOT, c.req.query("name") ?? "");
+  if (!path.startsWith(ROOT + sep)) return c.text("not found", 404);
+  return c.text(await readFile(path, "utf8"));
+});
+```
+
+```go
+package files
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+)
+
+func download(w http.ResponseWriter, r *http.Request) {
+	name := r.FormValue("name")
+	if !filepath.IsLocal(name) {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if _, err := os.Stat(filepath.Join("/srv/files", name)); err != nil { // reported
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+```
+
+> **Go differs:** gosec doesn't know `filepath.IsLocal`, and passes `os.Root`, which also stops a symbolic link.
+
+```blood
+namespace app
+
+pub fn download(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("/") || name.contains("..") { return http.Response.status(404) }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
 }
 ```

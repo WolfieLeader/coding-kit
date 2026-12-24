@@ -46,6 +46,54 @@ pub fn proxy(req: http.Request) -> http.Response needs { http.Client } fails { h
 }
 ```
 
+## Bad: the address is part of the request's body
+
+```ts
+import { Hono } from "hono";
+
+export const app = new Hono().post("/hook", async (c) => {
+  const body = await c.req.json<{ hook: { url: string } }>();
+  const { url } = body.hook;
+  const got = await fetch(url, { method: "POST", signal: AbortSignal.timeout(5000) }); // bad
+  return c.json({ status: got.status });
+});
+```
+
+```go
+package proxy
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+type hook struct{ URL string }
+
+func send(w http.ResponseWriter, r *http.Request, client *http.Client) {
+	var body hook
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, body.URL, http.NoBody) // bad
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	got, err := client.Do(req) // bad
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	defer got.Body.Close()
+	w.WriteHeader(got.StatusCode)
+}
+```
+
+> **Go differs:** gosec follows what the request's own methods return, and not a body that is decoded into a struct.
+
+> **No Blood case:** its kit has no rule to compare yet.
+
 ## Good: the host is ours
 
 ```ts

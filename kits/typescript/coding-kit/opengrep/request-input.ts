@@ -2,15 +2,24 @@
 // reported, and each line under an ok comment must not. This file is never compiled or published.
 import fs from "node:fs";
 import * as fsp from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, promises } from "node:fs";
+import { promises as disk } from "node:fs";
+import https, { request as send } from "node:https";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import openBrowser from "open";
 import { createServerFn } from "@tanstack/react-start";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { Hono } from "hono";
+import * as z from "zod";
 
 const app = new Hono();
+const InvoiceId = z.uuid();
+const Title = z.string().min(1);
+const FILES: Record<string, string> = { terms: "terms.html" };
+const REGIONS: Record<string, string> = { eu: "https://eu.example.com/status" };
+const ALLOWED_URLS = new Set(["https://hooks.example.com/a"]);
+const seen = new Set<string>();
 
 // The input reaches fetch through another function.
 function proxy(target: string) {
@@ -104,6 +113,25 @@ export const load = createServerFn({ method: "POST" })
     return fetch(data.url);
   });
 
+export const longLoad = createServerFn({ method: "POST" }).handler(async ({ data }) => {
+  // ruleid: coding-kit.ssrf
+  const response = await fetch(data.url);
+  return await response.text();
+});
+
+export const contextLoad = createServerFn({ method: "POST" }).handler(async (ctx) => {
+  const { url } = ctx.data;
+  // ruleid: coding-kit.ssrf
+  const response = await fetch(url);
+  return await response.text();
+});
+
+export const nestedLoad = createServerFn({ method: "POST" }).handler(async ({ data: { url } }) => {
+  // ruleid: coding-kit.ssrf
+  const response = await fetch(url);
+  return await response.text();
+});
+
 export const typedLoad = createServerFn({ method: "POST" })
   .inputValidator((input: { url: string }) => input)
   .handler(async ({ data }: { data: { url: string } }) => {
@@ -141,6 +169,46 @@ export const effectHandlers = (handlers: Handlers) =>
       HttpClientRequest.get(`https://api.example.com/items/${params.id}`),
     );
 
+export const longHandlers = (handlers: Handlers) =>
+  handlers
+    .handle("read", ({ query }) => {
+      const { url } = query;
+      // ruleid: coding-kit.ssrf
+      const response = client.get(url);
+      return response;
+    })
+    .handle("args", (args) => {
+      const { url } = args.payload;
+      // ruleid: coding-kit.ssrf
+      const response = client.get(url);
+      return response;
+    });
+
+app.get("/node", (c) => {
+  const url = c.req.query("url") ?? "";
+  // ruleid: coding-kit.ssrf
+  void globalThis.fetch(url);
+  // ruleid: coding-kit.ssrf
+  https.get(url);
+  // ruleid: coding-kit.ssrf
+  https.request(url, { method: "POST" });
+  // ruleid: coding-kit.ssrf
+  send(url);
+  // ok: coding-kit.ssrf
+  https.get(`https://api.example.com/items/${url}`);
+  // ok: coding-kit.ssrf
+  https.createServer((req, res) => res.end(req.url)).listen(8080);
+  // ok: coding-kit.ssrf
+  return c.text(cache.get(url));
+});
+
+app.get("/checked-text", async (c) => {
+  const target = c.req.query("u") ?? "";
+  if (!ALLOWED_HOSTS.has(new URL(target).hostname)) return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(target);
+});
+
 app.get("/files", async (c) => {
   const name = c.req.query("name") ?? "";
   // path.join keeps `../`.
@@ -177,6 +245,58 @@ app.get("/checked-file", async (c) => {
   return c.body(await readFile(file));
 });
 
+app.get("/checked-root", async (c) => {
+  const file = path.resolve(ROOT, c.req.query("f") ?? "");
+  if (!file.startsWith(ROOT + path.sep)) return c.text("not found", 404);
+  // ok: coding-kit.path-traversal
+  return c.body(await readFile(file));
+});
+
+app.get("/checked-text", async (c) => {
+  const file = path.resolve(ROOT, c.req.query("f") ?? "");
+  if (!file.startsWith(`${ROOT}/`)) return c.text("not found", 404);
+  // ok: coding-kit.path-traversal
+  return c.body(await readFile(file));
+});
+
+app.get("/checked-relative", async (c) => {
+  const file = path.resolve(ROOT, c.req.query("f") ?? "");
+  const inside = path.relative(ROOT, file);
+  if (inside.startsWith("..") || path.isAbsolute(inside)) return c.text("not found", 404);
+  // ok: coding-kit.path-traversal
+  return c.body(await readFile(file));
+});
+
+// `../files-private/keys` ends in `/srv/files-private/keys`, which starts with `/srv/files` too.
+app.get("/half-checked", async (c) => {
+  const file = path.join("/srv/files", c.req.query("f") ?? "");
+  if (!file.startsWith("/srv/files")) return c.text("not found", 404);
+  // ruleid: coding-kit.path-traversal
+  return c.body(await readFile(file));
+});
+
+app.get("/half-checked-root", async (c) => {
+  const file = path.join(ROOT, c.req.query("f") ?? "");
+  if (!file.startsWith(ROOT)) return c.text("not found", 404);
+  // ruleid: coding-kit.path-traversal
+  return c.body(await readFile(file));
+});
+
+app.get("/dot", async (c) => {
+  const name = c.req.query("f") ?? "";
+  if (name.startsWith(".")) return c.text("not found", 404);
+  // ruleid: coding-kit.path-traversal
+  return c.body(await readFile(`/srv/files/${name}`));
+});
+
+app.get("/promises", async (c) => {
+  const file = `/srv/files/${c.req.query("f")}`;
+  // ruleid: coding-kit.path-traversal
+  await disk.readFile(file);
+  // ruleid: coding-kit.path-traversal
+  return c.body(await promises.readFile(file));
+});
+
 app.get("/open", (c) => {
   // Only node:fs functions read files: this `open` starts a browser.
   // ok: coding-kit.path-traversal
@@ -185,7 +305,119 @@ app.get("/open", (c) => {
   return c.text(String(window.open(c.req.query("p") ?? "")));
 });
 
+// Input that a check has narrowed to texts with no `/` and no `..`.
+app.get("/narrowed/:id", async (c) => {
+  const id = c.req.param("id");
+  // ok: coding-kit.path-traversal
+  await readFile(`/srv/files/${Number.parseInt(id, 10)}.pdf`);
+  // ok: coding-kit.path-traversal
+  await readFile(`/srv/files/${z.uuid().parse(id)}.pdf`);
+  // ok: coding-kit.path-traversal
+  await readFile(`/srv/files/${z.string().uuid().parse(id)}.pdf`);
+  // ok: coding-kit.path-traversal
+  await readFile(`/srv/files/logo-${z.enum(["small", "large"]).parse(id)}.png`);
+  // ok: coding-kit.path-traversal
+  await readFile(`/srv/files/${InvoiceId.parse(id)}.pdf`);
+  // ok: coding-kit.path-traversal
+  await readFile(path.join("/srv/files", FILES[id]));
+  // Any text passes these.
+  // ruleid: coding-kit.path-traversal
+  await readFile(`/srv/files/${z.string().parse(id)}.pdf`);
+  // ruleid: coding-kit.path-traversal
+  await readFile(`/srv/files/${z.uuid().or(z.string()).parse(id)}.pdf`);
+  // ruleid: coding-kit.path-traversal
+  await readFile(`/srv/files/${Title.parse(id)}.pdf`);
+  const body = await c.req.json();
+  // ruleid: coding-kit.path-traversal
+  return c.body(await readFile(path.join("/srv/files", body["file"])));
+});
+
+app.get("/slug/:slug", async (c) => {
+  const slug = c.req.param("slug");
+  if (!/^[a-z0-9-]{1,64}$/.test(slug)) return c.notFound();
+  // ok: coding-kit.path-traversal
+  return c.body(await readFile(`/srv/files/${slug}.html`));
+});
+
+app.get("/image/:name", async (c) => {
+  const name = c.req.param("name");
+  if (!/^[\w-]+\.(?:png|jpg)$/.test(name)) return c.notFound();
+  // ok: coding-kit.path-traversal
+  return c.body(await readFile(`/srv/files/${name}`));
+});
+
+app.get("/noted-slug/:slug", async (c) => {
+  const slug = c.req.param("slug");
+  if (!/^[a-z0-9-]+$/.test(slug)) console.warn("odd slug");
+  // ruleid: coding-kit.path-traversal
+  return c.body(await readFile(`/srv/files/${slug}.html`));
+});
+
+app.get("/some-slug/:slug", async (c) => {
+  const slug = c.req.param("slug");
+  if (!/[a-z0-9-]{1,64}/.test(slug)) return c.notFound();
+  // ruleid: coding-kit.path-traversal
+  return c.body(await readFile(`/srv/files/${slug}.html`));
+});
+
+app.get("/dotted/:name", async (c) => {
+  const name = c.req.param("name");
+  if (!/^[\w./-]+$/.test(name)) return c.notFound();
+  // ruleid: coding-kit.path-traversal
+  return c.body(await readFile(`/srv/files/${name}`));
+});
+
+app.get("/either/:name", async (c) => {
+  const name = c.req.param("name");
+  if (!/^a|b$/.test(name)) return c.notFound();
+  // ruleid: coding-kit.path-traversal
+  return c.body(await readFile(`/srv/files/${name}`));
+});
+
+app.get("/listed", async (c) => {
+  const url = c.req.query("url") ?? "";
+  if (!ALLOWED_URLS.has(url)) return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/region/:region", async (c) => {
+  const url = REGIONS[c.req.param("region")];
+  if (url === undefined) return c.notFound();
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/in-list", async (c) => {
+  const url = c.req.query("url") ?? "";
+  if (ALLOWED_URLS.has(url)) {
+    // ok: coding-kit.ssrf
+    return fetch(url);
+  }
+  return c.text("not allowed", 400);
+});
+
+// A cache and a list of what was seen say nothing about where the URL goes.
+app.get("/cached", async (c) => {
+  const url = c.req.query("url") ?? "";
+  if (!cache.has(url)) {
+    // ruleid: coding-kit.ssrf
+    const response = await fetch(url);
+    cache.set(url, await response.text());
+  }
+  return c.text(cache.get(url) ?? "");
+});
+
+app.get("/seen", async (c) => {
+  const url = c.req.query("url") ?? "";
+  if (seen.has(url)) return c.text("seen", 409);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
 declare const ALLOWED_HOSTS: Set<string>;
+declare const ROOT: string;
+declare const cache: Map<string, string>;
 declare const client: { get(url: string): unknown };
 declare const queue: { handler(f: (job: { data: { url: string } }) => unknown): unknown };
 declare const Bun: { file(path: string): unknown };

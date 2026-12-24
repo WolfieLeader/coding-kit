@@ -243,6 +243,11 @@ app.get("/ws", upgradeWebSocket(() => ({ onMessage() {} })));`,
       code: `import { upgradeWebSocket as ws } from "@hono/cloudflare-workers";\ndeclare const app: any;\napp.get("/ws", ws(() => ({})));`,
       errors: [{ messageId: "originNotChecked" }],
     },
+    // Every adapter that has one, now and in Hono 4.
+    ...["@hono/node-server", "@hono/deno", "hono/deno"].map((adapter) => ({
+      code: `import { upgradeWebSocket } from "${adapter}";\nimport { Hono } from "hono";\nexport const routes = new Hono().get("/ws", upgradeWebSocket(() => ({ onMessage() {} })));`,
+      errors: [{ messageId: "originNotChecked" }],
+    })),
     {
       // @hono/node-ws runs ws with its defaults: no pings, and no Origin check of its own.
       code: `import { createNodeWebSocket } from "@hono/node-ws";

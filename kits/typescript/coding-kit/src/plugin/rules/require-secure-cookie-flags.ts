@@ -22,6 +22,9 @@ const EFFECT_SET_COOKIE = new Set(["set", "setUnsafe", "setCookie", "setCookieUn
 const EFFECT_SET_COOKIES = new Set(["setAll", "setAllUnsafe", "setCookies", "setCookiesUnsafe"]);
 // `Cookies.setCookie` and `setAllCookie` store a finished Cookie, whose flags came from `makeCookie`.
 const EFFECT_STORE_COOKIE = new Set(["setCookie", "setAllCookie"]);
+/** A cookie that signs someone in, by its name: `session`, `__Host-sid`, `connect.sid`, `auth-token`. */
+const SIGNS_IN = /sess|(?:^|[^a-z])sid(?:$|[^a-z])|auth|token|jwt/i;
+const CSRF = /[cx]srf/i;
 const HEADER_SETTERS = new Set(["set", "append", "header", "setHeader"]);
 // Astro's `Astro.cookies` and the `cookies` of an endpoint, middleware or Action context set no flags by default.
 const ASTRO_COOKIE_OWNERS = new Set(["Astro", "context", "ctx"]);
@@ -37,7 +40,11 @@ function isInvalidSameSite(node: AstNode | null | undefined, context: RuleContex
   return false;
 }
 
-function missingCookieFlagsFromObject(optionsNode: AstNode | undefined, context: RuleContext): string[] {
+function missingCookieFlagsFromObject(
+  optionsNode: AstNode | undefined,
+  context: RuleContext,
+  signsIn: boolean,
+): string[] {
   const obj = resolveConstExpr(optionsNode, context);
   if (obj?.type !== "ObjectExpression") return [];
   const hasSpread = (obj.properties ?? []).some((p) => p.type === "SpreadElement");
@@ -59,11 +66,11 @@ function missingCookieFlagsFromObject(optionsNode: AstNode | undefined, context:
   const explicitSameSiteSafe =
     sameSite !== undefined && isAstNode(sameSite.value) && isExplicitSameSiteSafe(sameSite.value, context);
 
-  // Double-submit CSRF cookies intentionally set `httpOnly: false` while enforcing both
-  // `secure: true` and `sameSite: "Lax" | "Strict"`.
-  const isCsrfDoubleSubmit = explicitHttpOnlyFalse && explicitSecureTrue && explicitSameSiteSafe;
+  // A page script reads some cookies on purpose, a CSRF token or a theme, and their code says so with
+  // `httpOnly: false`, `secure: true` and `sameSite`. It has no business with the one that signs someone in.
+  const isReadOnPurpose = !signsIn && explicitHttpOnlyFalse && explicitSecureTrue && explicitSameSiteSafe;
 
-  if (!isCsrfDoubleSubmit && (explicitHttpOnlyFalse || (!hasSpread && httpOnly === undefined))) {
+  if (!isReadOnPurpose && (explicitHttpOnlyFalse || (!hasSpread && httpOnly === undefined))) {
     missing.push("httpOnly: true");
   }
   if (explicitSecureFalse || (!hasSpread && secure === undefined)) {
@@ -215,6 +222,14 @@ export const requireSecureCookieFlags: RuleModule = {
         }
       },
       CallExpression(node) {
+        const args = node.arguments ?? [];
+        const signsIn = (): boolean => {
+          // `setCookie(c, "session", id, ...)`, `setCookie("session", id, ...)`, or a constant that holds the name.
+          const names = args
+            .slice(0, 2)
+            .map((arg) => resolveStaticString(arg, context) ?? getIdentifierName(arg) ?? "");
+          return names.some((name) => SIGNS_IN.test(name)) && !names.some((name) => CSRF.test(name));
+        };
         const checkOptsObject = (optsNode: AstNode | undefined, at: AstNode = node): void => {
           if (optsNode === undefined) {
             context.report({
@@ -225,14 +240,13 @@ export const requireSecureCookieFlags: RuleModule = {
             return;
           }
           if (isCookieDeletionOptions(optsNode, context)) return;
-          const missing = missingCookieFlagsFromObject(optsNode, context);
+          const missing = missingCookieFlagsFromObject(optsNode, context, signsIn());
           if (missing.length > 0) {
             context.report({ node: optsNode, messageId: "missingFlags", data: { missing: missing.join(", ") } });
           }
         };
 
         const callee = unwrapExpression(node.callee);
-        const args = node.arguments ?? [];
 
         if (callee !== undefined && checkEffectCookieCall(callee, args, context, checkOptsObject)) return;
 

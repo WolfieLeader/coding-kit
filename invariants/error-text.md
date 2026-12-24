@@ -33,6 +33,76 @@ pub fn count() -> http.Response needs { sql.Db } {
 }
 ```
 
+## Bad: the text gets a name first
+
+```ts
+import { Hono } from "hono";
+
+export const app = new Hono().onError((err, c) => {
+  const message = `count failed: ${err.message}`;
+  return c.json({ error: message }, 500); // bad
+});
+```
+
+```go
+package api
+
+import (
+	"fmt"
+	"net/http"
+)
+
+func count(w http.ResponseWriter, _ *http.Request, run func() error) {
+	if err := run(); err != nil {
+		message := fmt.Sprintf("count failed: %v", err)
+		http.Error(w, message, http.StatusInternalServerError) // bad
+	}
+}
+```
+
+```blood
+namespace app
+
+pub fn count() -> http.Response needs { sql.Db } {
+    try { http.Response.ok("${sql"SELECT count(*) FROM users WHERE true".scalar<i64>()?}") } catch {
+        e => {
+            let message = "count failed: $e"
+            http.Response.ok(message) // bad
+        }
+    }
+}
+```
+
+## Bad: the answer is written by hand
+
+```ts
+export async function count(run: () => Promise<number>): Promise<Response> {
+  try {
+    return Response.json({ count: await run() });
+  } catch (error) {
+    return new Response(String(error), { status: 500 }); // bad
+  }
+}
+```
+
+```go
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+func count(w http.ResponseWriter, _ *http.Request, run func() error) {
+	if err := run(); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()}) // bad
+	}
+}
+```
+
+> **No Blood case:** a handler returns its answer, and writes none by hand.
+
 ## Good: a fixed answer, and the error in the log
 
 ```ts

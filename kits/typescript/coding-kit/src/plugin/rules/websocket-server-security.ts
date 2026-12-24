@@ -29,9 +29,12 @@ const WS_SERVER_EXPORTS = new Set(["WebSocketServer", "Server"]);
 const HONO_WS_MODULES = new Set([
   "@hono/bun",
   "@hono/cloudflare-workers",
+  "@hono/deno",
+  "@hono/node-server",
   "@hono/node-ws",
   "hono/bun",
   "hono/cloudflare-workers",
+  "hono/deno",
 ]);
 // `checkOrigin`, `allowedOrigins`, `ORIGIN`; not `originalUrl`.
 const ORIGIN_NAME = /origin(?!al)/i;
