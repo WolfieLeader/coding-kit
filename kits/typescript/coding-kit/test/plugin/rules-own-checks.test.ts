@@ -75,6 +75,10 @@ run(
     // More than a file shows: a part that is spread in, and a name that is worked out.
     `const safePath = ({ next }: Target) => (next.startsWith("/") ? next : "/"); app.get("/", (c) => c.redirect(safePath({ ...defaults, next: c.req.query("next") })));`,
     `const safePath = ({ [KEY]: next }: Target) => (next.startsWith("/") ? next : "/"); app.get("/", (c) => c.redirect(safePath({ next: c.req.query("next") })));`,
+    // A pattern that never ends for the text `https://my-shop-checkout-preview.example.com.evil.example`.
+    goesTo(
+      String.raw`return /^https:\/\/([\w-]+\.?)+\/$/.test(next) && next.startsWith("https://my-shop-checkout-preview.example.com") ? next : "/";`,
+    ),
     // Long texts and lists would fill the memory, so the rule stops, and the name counts.
     goesTo(
       `${Array.from({ length: 9 }, (_, i) => `const t${i + 1} = ${i === 0 ? "next + next" : `t${i} + t${i}`};`).join(" ")} return t9.length > 5000 ? next : "/";`,
@@ -108,6 +112,11 @@ run(
     opens(
       `const url = new URL(next, "https://app.example.com"); return url.host === "app.example.com" ? url.href : "/";`,
     ),
+    // `https://own.example//evil.example` has the path `//evil.example`.
+    opens(
+      `const url = new URL(next, location.origin); if (url.origin !== location.origin) return "/"; return url.pathname + url.search;`,
+    ),
+    `const isSafe = (next: string, site: string) => next.startsWith(site); export function go(returnTo: string) { if (isSafe(returnTo, "https://app.example.com")) window.location.href = returnTo; }`,
     asksFirst(`return new URL(next, location.origin).host === location.host;`),
     asksFirst(String.raw`return !/^(?:https?:|[/\\\s])/i.test(next);`),
   ],
@@ -119,6 +128,9 @@ run(
       `const url = new URL(next, location.origin); return url.protocol === "https:" && url.host === location.host;`,
     ),
     `const isSafeUrl = (next: string) => new URL(next, location.origin).host === location.host; export function go(returnTo: string) { if (!isSafeUrl(returnTo)) return; if (!PAGES.has(returnTo)) return; window.location.href = returnTo; }`,
+    opens(
+      `const { origin, pathname, search } = new URL(next, location.origin); if (origin !== location.origin) return "/"; return location.origin + pathname + search;`,
+    ),
     // Another thing called `location` is no page.
     `import { location } from "./shop"; ${opens(`return new URL(next, location.origin).host === location.host ? next : "/";`)}`,
   ],
@@ -186,6 +198,14 @@ run(
     ),
     remove(`const filters = [eq(users.team, team)]; const all = filters; all.length = 0;`),
     remove(`let filters = [eq(users.team, team)]; filters = [];`),
+    remove(`const filters = [eq(users.team, team)]; filters.length -= 1;`),
+    `async function f() { const filters = [eq(users.team, team)]; for (const step of steps) { switch (step.kind) { case "all": { filters.length = 0; break; } } await db.delete(users).where(and(...filters)); } }`,
+    // Not in both branches.
+    remove(`let filters: SQL[] = []; if (name) { filters = [eq(users.name, name)]; } else { log("all"); }`),
+    remove(
+      `const filters: SQL[] = []; if (name) filters.push(eq(users.name, name)); else if (team) filters.push(eq(users.team, team));`,
+    ),
+    `async function f() { const filters: SQL[] = []; if (name) { filters.push(eq(users.name, name)); } else { await db.delete(users).where(and(...filters)); filters.push(eq(users.team, team)); } }`,
     remove(`let filters = [eq(users.team, team)]; if (name) filters = [];`),
     remove(`let filters: SQL[] = []; if (name) filters = [eq(users.name, name)];`),
     `async function f() { const filters = [eq(users.team, team)]; for (const step of steps) { await db.delete(users).where(and(...filters)); filters.length = 0; } }`,
@@ -208,12 +228,21 @@ run(
     remove(`const filters: SQL[] = []; const all = filters; all.push(eq(users.team, team));`),
     remove(`const filters: SQL[] = []; (filters as unknown[]).push(eq(users.team, team));`),
     remove(`const filters: SQL[] = []; filters[0] = eq(users.team, team);`),
-    ...["0 === filters.length", "1 > filters.length", "filters.length < 2", "filters.length !== 1"].map((none) =>
-      remove(`if (${none}) return;`, given),
-    ),
-    ...["0 < filters.length", "filters.length >= 2", "filters.length === 1", "2 <= filters.length"].map(
-      (some) => `${given} { if (${some}) await db.delete(users).where(and(...filters)); }`,
-    ),
+    ...[
+      "0 === filters.length",
+      "1 > filters.length",
+      "filters.length <= 0",
+      "filters.length == 0",
+      "filters.length < 2",
+      "filters.length !== 1",
+    ].map((none) => remove(`if (${none}) return;`, given)),
+    ...[
+      "0 < filters.length",
+      "filters.length >= 2",
+      "filters.length != 0",
+      "filters.length === 1",
+      "2 <= filters.length",
+    ].map((some) => `${given} { if (${some}) await db.delete(users).where(and(...filters)); }`),
     remove(`const LEAST = 1; if (filters.length < LEAST) return;`, given),
     remove(`filters.push(eq(users.team, team));`, given),
     remove(`filters.length = 0; filters.push(eq(users.team, team));`, given),
@@ -233,6 +262,16 @@ run(
     `async function f() { const filters = [eq(users.team, team)]; for (const step of steps) { if (step.last) { filters.length = 0; break; } await db.delete(users).where(and(...filters)); } }`,
     `async function f() { const filters = [eq(users.team, team)]; for (const step of steps) { if (step.last) { filters.length = 0; continue; } filters.push(step.filter); await db.delete(users).where(and(...filters)); } }`,
     remove(`const filters: SQL[] = []; if (!addTeam(filters)) return;`),
+    remove(`const filters: SQL[] = []; await Promise.all(names.map((name) => addName(filters, name)));`),
+    `async function f() { let filters: SQL[] = []; for (filters of lists) { await db.delete(users).where(and(...filters)); } }`,
+    // In both branches, or one that leaves.
+    remove(
+      `let filters: SQL[] = []; if (name) { filters = [eq(users.name, name)]; } else { filters = [eq(users.team, team)]; }`,
+    ),
+    remove(
+      `const filters: SQL[] = []; if (name) filters.push(eq(users.name, name)); else if (team) filters.push(eq(users.team, team)); else filters.push(eq(users.id, id));`,
+    ),
+    remove(`const filters: SQL[] = []; if (name) filters.push(eq(users.name, name)); else return;`),
     remove(`const filters: SQL[] = []; try { filters.push(teamOf(name)); } catch { return; }`),
     remove(`const filters: SQL[] = []; do { filters.push(next()); } while (more());`),
     // Emptied for the next round, and asked about in each.

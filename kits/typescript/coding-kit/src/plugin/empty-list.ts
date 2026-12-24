@@ -88,20 +88,6 @@ const ALWAYS_RUN: ReadonlyMap<string, readonly string[]> = new Map<string, reado
 
 const isBefore = (first: AstNode, second: AstNode): boolean => first.range[1] <= second.range[0];
 
-/** Whether `change` has run wherever the code gets to `use`. */
-function runsBefore(change: AstNode, use: AstNode, context: RuleContext): boolean {
-  let part = change;
-  for (let { parent } = change; parent != null; { parent } = parent) {
-    const always = ALWAYS_RUN.get(parent.type);
-    if (always?.every((key) => Reflect.get(parent, key) !== part) === true) return false;
-    if (isInside(use, parent)) return isBefore(change, use);
-    // A `try` may have stopped before it, when the `catch` goes on.
-    if (parent.block === part && isAstNode(parent.handler?.body) && !leaves(parent.handler.body, context)) return false;
-    part = parent;
-  }
-  return false;
-}
-
 /** Whether the code can get from `change` to `use`, also in the next round of a loop around both. */
 function leadsTo(change: AstNode, use: AstNode, isNextRound = false): boolean {
   let part = change;
@@ -113,14 +99,10 @@ function leadsTo(change: AstNode, use: AstNode, isNextRound = false): boolean {
     if (FUNCTION_TYPES.has(parent.type)) return false;
     const last = parent.type === "BlockStatement" ? asNodeList(parent.body).at(-1)?.type : undefined;
     if (last === "ReturnStatement" || last === "ThrowStatement") return false;
-    if (last === "BreakStatement" || (last === "ContinueStatement" && !isNextRound)) {
-      if (
-        isInside(
-          use,
-          closest(parent, ({ type }) => LOOPS.has(type)),
-        )
-      )
-        return false;
+    const isBreak = last === "BreakStatement";
+    if (isBreak || (last === "ContinueStatement" && !isNextRound)) {
+      const left = closest(parent, ({ type }) => LOOPS.has(type) || (isBreak && type === "SwitchStatement"));
+      if (isInside(use, left)) return false;
     }
     part = parent;
   }
@@ -131,6 +113,34 @@ function leadsTo(change: AstNode, use: AstNode, isNextRound = false): boolean {
 interface Change {
   readonly at: AstNode;
   readonly kind: "empties" | "fills" | "hands";
+}
+
+/**
+ * Whether every way through `around` runs `change`, or one of `changes` in the other branch of an `if`. A branch that
+ * leaves the function needs none.
+ */
+function alwaysRuns(
+  change: AstNode,
+  around: AstNode | undefined,
+  changes: readonly AstNode[],
+  context: RuleContext,
+): boolean {
+  let part = change;
+  for (let { parent } = change; part !== around && parent != null; { parent } = parent) {
+    const keys = ALWAYS_RUN.get(parent.type);
+    const isSkipped = keys?.every((key) => Reflect.get(parent, key) !== part) === true;
+    const other = parent.consequent === part ? parent.alternate : parent.consequent;
+    const isInBoth =
+      parent.type === "IfStatement" &&
+      isAstNode(other) &&
+      (leaves(other, context) ||
+        changes.some((same) => isInside(same, other) && alwaysRuns(same, other, changes, context)));
+    if (isSkipped && !isInBoth) return false;
+    // A `try` may have stopped before it, when the `catch` goes on.
+    if (parent.block === part && isAstNode(parent.handler?.body) && !leaves(parent.handler.body, context)) return false;
+    part = parent;
+  }
+  return part === around;
 }
 
 /** What holds a value as it is: `{ filters }` in `addTeam({ filters })`. */
@@ -180,7 +190,8 @@ function changeOf(member: AstNode, question: Question): Change["kind"] | undefin
     return name === "splice" && given.length > 0 && count !== 0 && !(Number(start) > 0) ? "empties" : undefined;
   }
   if (name === "length") {
-    const isLess = operator === "--" || (left === member && !(Number(unwrapExpression(right)?.value) > 0));
+    const isKept = operator === "=" && Number(unwrapExpression(right)?.value) > 0;
+    const isLess = operator === "--" || (left === member && !isKept);
     return isLess ? "empties" : undefined;
   }
   return left === member && operator === "=" && right != null && !question.isNothing(right) ? "fills" : undefined;
@@ -196,7 +207,9 @@ function changesOf(variable: ScopeVariable, question: Question, seen = new Set([
     if (ref.isWrite?.() === true) {
       // Another name for the list goes on to stand for something else.
       if (seen.size > 1) return [];
-      const at = closest(parent, ({ type }) => type === "AssignmentExpression") ?? whole;
+      const at = closest(parent, ({ type }) => type === "AssignmentExpression");
+      // `for (filters of lists)`.
+      if (at === undefined) return [{ at: whole, kind: "hands" }];
       const isEmptied = at.left === whole && at.operator === "=" && isEmptyAt(at.right, question);
       return [{ at, kind: isEmptied ? "empties" : "fills" }];
     }
@@ -240,13 +253,12 @@ function isEmptyAt(list: AstNode | null | undefined, question: Question, otherwi
   return answer;
 }
 
-/** The widest loop around `use` that runs again without `since`. */
-function widestLoop(use: AstNode, since: AstNode): AstNode | undefined {
+/** The widest loop or function around `node` that `other` is outside of. */
+function widest(other: AstNode, node: AstNode, types: ReadonlySet<string>): AstNode | undefined {
   let found: AstNode | undefined;
-  closest(use, (node) => {
-    if (LOOPS.has(node.type) && !isInside(since, node)) found = node;
-    return false;
-  });
+  for (let { parent } = node; parent != null && !isInside(other, parent); { parent } = parent) {
+    if (types.has(parent.type)) found = parent;
+  }
   return found;
 }
 
@@ -255,7 +267,7 @@ function isVariableEmpty(variable: ScopeVariable, use: AstNode, question: Questi
   const { context } = question;
   const changes = changesOf(variable, question);
   const isLost = (since: AstNode): boolean => {
-    const loop = widestLoop(use, since);
+    const loop = widest(since, use, LOOPS);
     return changes.some(
       ({ at, kind }) =>
         kind === "empties" &&
@@ -263,8 +275,14 @@ function isVariableEmpty(variable: ScopeVariable, use: AstNode, question: Questi
           (loop !== undefined && isInside(at, loop) && leadsTo(at, use, true))),
     );
   };
-  const isSure = ({ at, kind }: Change): boolean =>
-    kind === "hands" ? isBefore(at, use) && leadsTo(at, use) : kind === "fills" && runsBefore(at, use, context);
+  const fills = changes.filter(({ kind }) => kind === "fills").map(({ at }) => at);
+  const isSure = ({ at, kind }: Change): boolean => {
+    if (kind === "empties" || !isBefore(at, use)) return false;
+    // `names.map((name) => addName(filters, name))` runs its callback, as far as this file shows.
+    if (kind === "hands") return leadsTo(widest(use, at, FUNCTION_TYPES) ?? at, use);
+    const around = closest(at, (node) => isInside(use, node));
+    return leadsTo(at, use) && alwaysRuns(at, around, fills, context);
+  };
   if (changes.some((change) => isSure(change) && !isLost(change.at))) return false;
   const isKnown = (part: AstNode, negated: boolean): boolean =>
     saysNotEmpty(part, negated, variable.name, context) && !isLost(part);
