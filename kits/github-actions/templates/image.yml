@@ -78,7 +78,7 @@ jobs:
       - name: Send generated requests to every API operation (Schemathesis)
         run: >-
           docker run --rm --network container:app
-          schemathesis/schemathesis:v4.36.4@sha256:b1974efe09adc29826a6cf7377bc972504c8f138a814706fb43bf86bc737073c
+          schemathesis/schemathesis:v4.36.5@sha256:99257264f68626e01d55a07478fc8a58f4f6a4a09d1899c1ddc5a98fb3239ba4
           run --origin "http://127.0.0.1:$PORT" "http://127.0.0.1:$PORT$OPENAPI_PATH"
       - name: Print the program's output
         if: always() && !cancelled()
