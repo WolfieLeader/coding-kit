@@ -70,18 +70,20 @@ func TestRulesMatchValidator(t *testing.T) {
 }
 
 // validatorSource finds validator's source at validatorVersion in the module
-// cache, where testing kits/go/validate puts it, and downloads it only when
-// KIT_ONLINE is set.
+// cache, where testing kits/go/validate puts it, and downloads it only in CI or
+// when KIT_ONLINE is set. CI tests each module on a runner of its own, with an
+// empty cache, where a skip would pass for a check that ran.
 func validatorSource(t *testing.T) string {
 	t.Helper()
 
+	offline := os.Getenv("KIT_ONLINE") == "" && os.Getenv("CI") == ""
 	module := validatorPath + "@" + validatorVersion
 	cmd := exec.CommandContext(t.Context(), "go", "mod", "download", "-json", module)
-	if os.Getenv("KIT_ONLINE") == "" {
+	if offline {
 		cmd.Env = append(os.Environ(), "GOPROXY=off")
 	}
 	out, err := cmd.Output()
-	if err != nil && os.Getenv("KIT_ONLINE") == "" {
+	if err != nil && offline {
 		t.Skipf("%s is not in the module cache: run go test in kits/go/validate first, or set KIT_ONLINE=1", module)
 	}
 	if err != nil {

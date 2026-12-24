@@ -6,7 +6,7 @@ import process from "node:process";
 
 import { describe, expect, it } from "vitest";
 
-import { selectSteps } from "./verify.ts";
+import { selectSteps, VERIFY_PARTS } from "./verify.ts";
 
 const root = resolve(import.meta.dirname, "..", "..");
 const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
@@ -15,7 +15,7 @@ const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" 
 const always = new Set(["betterleaks", "lychee", "unicode safety"]);
 
 // Files that only the checks every run gets read, or that no check reads:
-// agent harness settings, issue forms, the exported rulesets and the banner.
+// agent harness settings, issue forms and the banner.
 const unchecked = new Set([
   ".agents/skills",
   ".claude/skills",
@@ -23,8 +23,6 @@ const unchecked = new Set([
   ".codex/config.toml",
   ".github/ISSUE_TEMPLATE/false-positive.yml",
   ".github/ISSUE_TEMPLATE/rule-gap.yml",
-  ".github/rulesets/main.json",
-  ".github/rulesets/release-tags.json",
   ".betterleaks.toml",
   ".gitignore",
   ".mcp.json",
@@ -67,6 +65,12 @@ describe("selectSteps", () => {
     // .github/scripts/verify.ts runs its steps with these two.
     ["kits/repo/verify/verify.ts", "verify unit tests"],
     ["kits/repo/verify/suite-lock.ts", "verify unit tests"],
+    // .github/scripts/release-workflows.test.ts compares the workflows with the parts, and with the branch rules.
+    [".github/scripts/verify.ts", "release unit tests"],
+    [".github/rulesets/main.json", "release unit tests"],
+    // .github/scripts/release-notes.test.ts reads the Blood kit's version and its notes.
+    ["kits/blood/CHANGELOG.md", "release unit tests"],
+    ["kits/blood/package.blood", "release unit tests"],
   ])("a change to %s runs %s", (file, name) => {
     expect(selectSteps([file]).map((step) => step.name)).toContain(name);
   });
@@ -121,6 +125,53 @@ describe("selectSteps", () => {
     const locked = new Set(steps.filter((step) => step.suite === true).map((step) => step.name));
     const wrong = steps.filter((step) => step.suite !== true && step.after !== undefined && locked.has(step.after));
     expect(wrong.map((step) => step.name)).toEqual([]);
+  });
+
+  // CI runs only the parts, so a step that is in none of them would never run there, and nothing would say so.
+  it("gives each step of a full run to exactly one part", () => {
+    const names = (steps: ReturnType<typeof selectSteps>): string[] => steps.map((step) => step.name).toSorted();
+    const parts = VERIFY_PARTS.map((part) => selectSteps(undefined, part));
+    expect(names(parts.flat())).toEqual(names(selectSteps(undefined)));
+    expect(new Set(names(parts.flat())).size).toBe(parts.flat().length);
+    expect(parts.filter((steps) => steps.length === 0)).toEqual([]);
+  });
+
+  // A step waits only for one of its own run, so in two parts the second would start without the first.
+  it("keeps a step in one part with the step it waits for", () => {
+    for (const part of VERIFY_PARTS) {
+      const steps = selectSteps(undefined, part);
+      const waits = steps.flatMap(({ after }) => (after === undefined ? [] : [after]));
+      expect(steps.map((step) => step.name)).toEqual(expect.arrayContaining(waits));
+    }
+  });
+
+  // CI installs Blood and the npm packages only for the parts that need them.
+  it("puts the steps that need Blood in the blood part, and gives the Go parts nothing but Go", () => {
+    expect(selectSteps(undefined, "blood").map((step) => step.name)).toEqual([
+      "invariants",
+      "blood packages",
+      "blood check",
+      "blood lint",
+      "blood test",
+    ]);
+    const go = VERIFY_PARTS.filter((part) => part.startsWith("go-")).flatMap((part) => selectSteps(undefined, part));
+    expect(go.filter((step) => !step.name.startsWith("go test ("))).toEqual([]);
+  });
+
+  it.each([
+    ["a part that does not exist", "--part=go", 2, 'unknown part "go"'],
+    ["a part with no name", "--part=", 2, 'unknown part ""'],
+    // It would run the small check and look like the big one.
+    ["an option that does not exist", "--ful", 1, "Unknown option '--ful'"],
+  ])("refuses %s", (_, option, status, message) => {
+    // Without the refusal it would start a full run here.
+    const run = spawnSync(process.execPath, [".github/scripts/verify.ts", "--full", option], {
+      encoding: "utf8",
+      timeout: 4000,
+    });
+    expect(run.stdout).toBe("");
+    expect(run.stderr).toContain(message);
+    expect(run.status).toBe(status);
   });
 
   // A matcher that names a moved folder runs nothing, and the diff-aware run

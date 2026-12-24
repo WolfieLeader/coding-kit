@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { selectSteps } from "./verify.ts";
+import { selectSteps, VERIFY_PARTS } from "./verify.ts";
 
 // A merge to main never releases: only a workflow that runs on a pushed tag, and on nothing else, may publish a
 // package or a GitHub Release. A new registry (PyPI, crates.io) gets its own tag-triggered workflow.
@@ -40,6 +40,14 @@ function untaggedRelease(text: string): string | undefined {
 
 const root = resolve(import.meta.dirname, "..", "..");
 
+/** The text of a job of a workflow, and the ids of all its jobs. */
+function readJob(file: string, id: string): { readonly text: string; readonly ids: readonly string[] } {
+  const jobs = readFileSync(join(root, ".github/workflows", file), "utf8").split(/^jobs:\n/m)[1] ?? "";
+  // Whatever starts at this depth is a job, also with a comment after its name.
+  const blocks = new Map(jobs.split(/^(?= {2}[^ #])/m).map((text) => [text.slice(2, text.indexOf(":")), text]));
+  return { text: blocks.get(id) ?? "", ids: [...blocks.keys()] };
+}
+
 describe("release workflows", () => {
   it("publishes only from a workflow that runs on a pushed tag alone", () => {
     const found: string[] = [];
@@ -71,17 +79,59 @@ describe("release workflows", () => {
     expect(tags.filter((tag) => !kept.some((pattern) => pattern.test(tag)))).toEqual([]);
   });
 
-  // A release runs only on a tag, so a tool that is missing there shows when it is too late.
-  it("checks a release with every tool that a pull request is checked with", () => {
+  // A release runs only on a tag, so what is missing there shows when it is too late.
+  it("checks a release with every tool and check that a pull request is checked with", () => {
+    // The `if:` too: it says which parts a tool is installed for.
     const steps = (file: string) =>
-      (readFileSync(join(root, ".github/workflows", file), "utf8").split("run: pnpm verify:full")[0] ?? "")
-        .split("\n      - ")
+      readJob(file, "verify")
+        .text.split("\n      - ")
         .filter((step) => step.startsWith("name: ") && /^ {8}run:/m.test(step))
-        .map((step) => step.slice(step.indexOf("run:")).trimEnd());
+        .map((step) => step.trimEnd().replaceAll(/^(?:name:| *#).*\n/gm, ""));
     const kit = steps("kit.yml");
 
-    expect(kit.length).toBeGreaterThanOrEqual(4);
+    expect(kit).toHaveLength(6);
     expect(kit.filter((step) => !steps("publish.yml").includes(step))).toEqual([]);
+  });
+
+  it.each(["kit.yml", "publish.yml"])("runs every part of the verification in %s", (file) => {
+    const { text } = readJob(file, "verify");
+    expect(/^ {8}part: \[(.+)\]$/m.exec(text)?.[1]?.split(", ")).toEqual(VERIFY_PARTS);
+    expect(text).toMatch(
+      /^ {6}- name: .+\n {8}run: node --run verify:full -- "--part=\$PART"\n {8}env:\n {10}PART: \$\{\{ matrix\.part \}\}$/m,
+    );
+    expect(text).not.toMatch(/continue-on-error|^ {4}if:|^ {8}(?:include|exclude):/m);
+  });
+
+  it("publishes only after every part of the verification passed", () => {
+    for (const [id, needs] of [
+      ["publish", "verify"],
+      ["release", "publish"],
+    ] as const) {
+      const { text } = readJob("publish.yml", id);
+      expect(text).toMatch(new RegExp(`^ {4}needs: ${needs}\\b`, "m"));
+      // With `if: always()` a job runs also when the one it needs failed.
+      expect(text).not.toMatch(/^ {4}if:/m);
+    }
+  });
+
+  // An earlier, less trusted run may have written what a cache holds. zizmor doesn't report actions/cache/restore here.
+  it("restores no cache in a workflow that publishes", () => {
+    const publishing = readdirSync(join(root, ".github/workflows"))
+      .map((file) => [file, readFileSync(join(root, ".github/workflows", file), "utf8")] as const)
+      .filter(([, text]) => PUBLISH.test(text));
+    expect(publishing.map(([file]) => file)).toEqual(["publish.yml", "release-blood.yml", "release-go.yml"]);
+    expect(publishing.filter(([, text]) => /actions\/cache|^ *cache:/m.test(text)).map(([file]) => file)).toEqual([]);
+  });
+
+  // A cache that a pull request wrote would be code that nobody reviewed. actions/cache saves too, after the job.
+  it("saves a cache only on a push to main", () => {
+    const saves = readdirSync(join(root, ".github/workflows"))
+      .flatMap((file) => readFileSync(join(root, ".github/workflows", file), "utf8").split("\n      - "))
+      .filter((step) => /uses: actions\/cache(?:\/save)?@/.test(step));
+    expect(saves).toHaveLength(2);
+    for (const step of saves) {
+      expect(step).toMatch(/^ {8}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && [^|]+$/m);
+    }
   });
 
   it("flags a publish on a push to main, beside a tag, or by hand", () => {
@@ -111,16 +161,50 @@ function stepScript(workflow: string, name: string): string {
   return lines.slice(start, end).join("\n");
 }
 
+describe("the check that the branch rules require", () => {
+  it("waits for the only other job, and runs also when that failed", () => {
+    const ruleset = readFileSync(join(root, ".github/rulesets/main.json"), "utf8");
+    const { text, ids } = readJob("kit.yml", "check");
+    const context = /^ {4}name: (.+)$/m.exec(text)?.[1];
+    expect([...ruleset.matchAll(/"context": "(.+)"/g)].map((match) => match[1])).toEqual([context]);
+    // It reads the result of this one job, so another job's failure would pass.
+    expect(ids).toEqual(["verify", "check"]);
+    expect(text).toMatch(/^ {4}needs: verify$/m);
+    // The job's own condition is the only one: a step that is skipped, or may fail, leaves the job green.
+    expect(text.match(/^.*\bif: .+$/gm)).toEqual(["    if: always()"]);
+    expect(text).not.toContain("continue-on-error");
+    expect(text).toMatch(/^ {10}RESULT: \$\{\{ needs\.verify\.result \}\}$/m);
+  });
+
+  it.each([
+    ["success", 0],
+    ["failure", 1],
+    ["cancelled", 1],
+    ["skipped", 1],
+    ["", 1],
+  ])("turns the result '%s' into exit code %i", (result, status) => {
+    const script = stepScript(".github/workflows/kit.yml", "Fail unless every part passed");
+    expect(script).toContain("$RESULT");
+    expect(spawnSync("bash", ["-e", "-c", script], { env: { RESULT: result } }).status).toBe(status);
+  });
+});
+
 // Whoever may push a tag can put it on any commit, so each release asks whether main has that commit.
 describe.each(["publish.yml", "release-blood.yml", "release-go.yml"])("%s", (file) => {
   const text = () => readFileSync(join(root, ".github/workflows", file), "utf8");
 
   it("refuses a tagged commit that is not on main, before it runs anything else", () => {
     const [first = ""] = text().split("\n    steps:\n")[1]?.split("\n  release:\n") ?? [];
-    expect([...first.matchAll(/^ {6}- name: (.+)$/gm)].slice(0, 2).map((match) => match[1])).toEqual([
+    const steps = first.split(/^ {6}- /m).slice(1);
+    expect(steps.slice(0, 2).map((step) => /^name: (.+)$/m.exec(step)?.[1])).toEqual([
       "Check out repository",
       "Verify tagged commit is on main",
     ]);
+    expect(steps[1]).not.toMatch(/^ {8}(?:if|continue-on-error):/m);
+    // The next question, whether the tag has notes and the manifest's version, is asked on every run too.
+    expect(steps.find((step) => step.includes("release-notes.ts"))).toMatch(
+      /^name: .+\n {8}run: node \.github\/scripts\/release-notes\.ts "\$GITHUB_REF_NAME" > \/dev\/null\n$/,
+    );
 
     const temp = mkdtempSync(join(tmpdir(), "release-"));
     try {
