@@ -4,7 +4,7 @@
 
 ## Design principles
 
-- **Native-first, zero monolithic runner.** Each ecosystem uses its own tools and fast, diff-aware verification (`.github/scripts/verify.ts` + Turborepo for TypeScript; parallel `Makefile` for Go). The only compiled Go binary is the [Go analyzers](kits/go/analyzers/README.md) (`go tool coding-kit`, `go/analysis` passes). TypeScript stays on the native tools and doesn't depend on Vite+; the exported Oxlint and Oxfmt configs still fit under `lint` and `fmt` in its `vite.config.ts`.
+- **Native-first, zero monolithic runner.** Each ecosystem uses its own tools and fast, diff-aware verification (`.github/scripts/verify.ts` + Turborepo for TypeScript; parallel `Makefile` for Go). The only compiled Go binary is the [Go analyzers](kits/go/analyzers/README.md) (`go tool coding-kit`, `go/analysis` passes). TypeScript stays on the native tools and doesn't depend on Vite+; for a project that uses it, `coding-kit/vite-plus` gives the same Oxlint and Oxfmt configs as the `lint` and `fmt` of its `vite.config.ts`.
 - **Hybrid distribution.** Heavy, composable rule matrices (TypeScript, HTML, CSS) ship as one npm package (`coding-kit`) using peer version ranges — never rigid exact-patch lock-in — with `extends` support for monorepos and project-local plugins. Templates, scripts, hooks, infra configs, and skills are visible, copy-and-adapt files owned by each repository.
 - **Atlas first.** An [atlas](atlases/README.md) records verifiable facts with sources. Kits cite the atlas and decide every upstream rule explicitly with a reason; completeness tests fail when a tool adds or drops a rule.
 - **Newest stable release.** Target the newest stable release of each language, runtime, and framework (`tsrs` 7.1.0 stable; only `drizzle-orm` 1.0.0-rc.6 remains an approved RC). Both root and consumer `pnpm-workspace.yaml` enforce `minimumReleaseAge: 1440` (1 day) + `minimumReleaseAgeStrict: true` with explicit dated `minimumReleaseAgeExclude` entries when needed.
@@ -17,7 +17,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 
 | Area | v1 Targets | Layers / Contents | Atlas |
 | --- | --- | --- | --- |
-| **TypeScript (`coding-kit` npm package)** | Node 26, TypeScript 7 (`tsrs`), Oxlint, Oxfmt, Vitest 5, Knip, React 19 (+ React Compiler), TanStack Start / Router / Query, Effect 4, Zod 4, Hono, Drizzle ORM | Runtime: `node`, `workers`, `browser`. UI: `react`. Framework: `tanstack-start`. Style: `effect` (single style). Role: `service`, `web-app`, `library` (`tsdown` + `publint` + `attw`), `cli`. 100 custom Oxlint rules (`coding-kit/plugin`) + `eslint-plugin-regexp`. | [typescript](atlases/typescript/README.md), [picks](atlases/picks/README.md) |
+| **TypeScript (`coding-kit` npm package)** | Node 26, Bun 1.5, Cloudflare Workers, TypeScript 7 (`tsrs`), Oxlint, Oxfmt, Vitest 5, Knip, React 19 (+ React Compiler), TanStack Start / Router / Query, Next.js 16, Astro 7, Effect 4, Zod 4, Hono, Drizzle ORM | `runtime`: `node`, `bun`, `bun-compile`, `cloudflare-workers`, `browser`, `universal`. `style`: `effect` (recommended), `plain`. `frontend`: `react`, `effect-ui`. `framework`: `tanstack-start`, `nextjs`, `astro`. `server`: `hono`, `effect-server`. `schema`: `zod`, `effect-schema`, `valibot`, `arktype`, `typebox`, `none`. `kind`: `service`, `library` (`tsdown` + `publint` + `attw`), `cli`. 100 custom Oxlint rules (`coding-kit/plugin`) + `eslint-plugin-regexp`. | [typescript](atlases/typescript/README.md), [picks](atlases/picks/README.md) |
 | **HTML & CSS (`coding-kit` npm package)** | Stylelint 18, `stylelint-plugin-use-baseline`, `html-validate`, Oxfmt, Tailwind CSS 4 | `base` (Baseline target), `tailwind`, `logical` (RTL/flow-relative), motion/UI static checks. | [html-css](atlases/html-css/README.md), [ui-ux](atlases/ui-ux/README.md) |
 | **Go** | Go 1.27, `golangci-lint` 2.16, Go analyzers | Roles: `service`, `library`, `cli`. 38 `go/analysis` passes, parallel `Makefile`, architecture & route test templates. | [go-lint](atlases/go-lint/README.md) |
 | **SQL** | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Decided `squawk` rules, migration immutability & runner checks, DB invariant SQL templates (`utc`, `roles`, `query-plans`). | [sql](atlases/sql/README.md) |
@@ -147,7 +147,7 @@ First check whether `kube-linter`, TFLint, Trivy or `hadolint` has it. A rule en
 
 ### Agent settings and supply chain
 
-- [ ] **Dangerous git commands in another order:** `git push origin feat/x --force`, `git push origin +feat/x`, `git -C . reset --hard`, `git -c … push` and `git clean -xdf` pass the patterns. A hook that parses the command holds this better than a longer list
+- [ ] **Dangerous git commands written another way:** `git -C . push --tags`, `git -c … push --force`, `git restore src/a.ts`, `git restore -SW src/a.ts` and `git checkout main -- src/a.ts` pass the patterns. A hook that parses the command holds this better than a longer list
 - [ ] **No rule keeps an agent from editing** `.claude/` or `.githooks/`
 - [ ] **How long to wait for a new release:** pnpm waits 1 day and Dependabot 7. Decide on one
 - [ ] **What gets installed:** an unpinned server in `.mcp.json`, `curl … | bash`, and flags that turn a certificate check off

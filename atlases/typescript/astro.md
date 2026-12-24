@@ -41,7 +41,7 @@ What changed in Astro 6 and 7 that touches config and linting, how islands and A
 - Two majors in 2026 (March, June); minors every 3 to 8 weeks; patches several times a week.
 - Support: "The Core team will provide extended maintenance **for security fixes only** for one previous major version." (docs /upgrade-astro/). So 6.x gets security backports only; 5.x is unsupported.
 - `astro@7.5.2` dependencies (`package.json:144–159`): `vite ^8.4.2`, `rolldown ~1.5.0`, `zod ^4.6.7`, `@astrojs/compiler-rs ^0.6.0`, `shiki ^4.6.1`, `unstorage ^1.17.6`; optional `sharp ^0.35.4`; `engines.node >=22.23.4` (`package.json:200`). devDependency `hono ^5.0.1` (`package.json:187`).
-- Adapters: `@astrojs/node@11.2.1` and `@astrojs/cloudflare@15.0.0` both peer `astro ^7.5.0`. `@astrojs/react@7.1.10` peers React 17, 18 and 19 and `oxc-transform-react >=0.145.0 <0.157.0`.
+- Adapters: `@astrojs/node@11.2.1` and `@astrojs/cloudflare@15.0.0` both peer `astro ^7.5.0`. `@astrojs/react@7.1.11` (2026-12-21, read 2026-12-24) peers `astro ^7.4.9`, React 17, 18 and 19 and `oxc-transform-react >=0.145.0 <0.157.0`.
 
 ## What changed in 6 and 7
 
