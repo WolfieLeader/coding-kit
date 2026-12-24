@@ -23,7 +23,7 @@
 | Client IP | `src/runtime/client-ip.ts` | Anyone can send `X-Forwarded-For`; only the trusted proxies' part counts |
 | Shutdown | `src/runtime/lifecycle.ts` | Open work ends in reverse order, within a time limit |
 | Time and randomness | Pass in a `Clock` or an `Rng` | Tests run without waiting |
-| Integration and browser tests | `scripts/suite-lock.ts` | Two suites on one machine fight over ports and databases |
+| Test suites and parallel worktrees | `scripts/verify.ts` and `scripts/suite-lock.ts` | Two suites on one machine fight over CPU, RAM, ports and databases |
 | Command-line tools | `--json` on stdout, progress on stderr, exit `0`, `1` (failed) or `2` (wrong usage) | An agent reads the answer without guessing. A tool that changes something only shows the change until it gets `--apply` |
 
 ## How to work

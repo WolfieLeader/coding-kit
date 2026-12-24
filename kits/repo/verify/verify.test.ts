@@ -10,6 +10,8 @@ import {
   buildStepEnv,
   detectChangedFiles,
   findDisallowedDisables,
+  localGoPackages,
+  localWorkerLimit,
   parseArgs,
   runSteps,
   selectStepsByPart,
@@ -274,9 +276,32 @@ describe("parseArgs & buildStepEnv", () => {
       part: "lint",
     });
 
-    const env = buildStepEnv({ PATH: process.env["PATH"] }, parsed);
+    const env = buildStepEnv({ PATH: process.env["PATH"] }, parsed, 18);
     expect(env["NODE_COMPILE_CACHE"]).toBeTruthy();
     expect(env["TURBO_SCM_BASE"]).toBe("origin/release");
+    expect(env["TURBO_CONCURRENCY"]).toBe("50%");
+    expect(env["GOMAXPROCS"]).toBe("9");
+    expect(env["RAYON_NUM_THREADS"]).toBe("9");
+
+    // CI keeps full runner capacity; explicit caller overrides always win locally.
+    const ciEnv = buildStepEnv({ PATH: process.env["PATH"], CI: "true" }, parsed, 18);
+    expect(ciEnv["TURBO_CONCURRENCY"]).toBeUndefined();
+    expect(ciEnv["GOMAXPROCS"]).toBeUndefined();
+    expect(ciEnv["RAYON_NUM_THREADS"]).toBeUndefined();
+
+    const customEnv = buildStepEnv(
+      { PATH: process.env["PATH"], TURBO_CONCURRENCY: "2", GOMAXPROCS: "3", RAYON_NUM_THREADS: "4" },
+      parsed,
+      18,
+    );
+    expect(customEnv["TURBO_CONCURRENCY"]).toBe("2");
+    expect(customEnv["GOMAXPROCS"]).toBe("3");
+    expect(customEnv["RAYON_NUM_THREADS"]).toBe("4");
+
+    expect([localWorkerLimit(2), localWorkerLimit(8), localWorkerLimit(18)]).toStrictEqual([2, 4, 9]);
+    expect([localGoPackages(2), localGoPackages(4), localGoPackages(8), localGoPackages(18)]).toStrictEqual([
+      2, 2, 2, 4,
+    ]);
 
     const steps = [{ name: "betterleaks" }, { name: "pnpm lint" }, { name: "pnpm test" }];
     expect(selectStepsByPart(steps, "pnpm lint").matched.map((s) => s.name)).toStrictEqual(["pnpm lint"]);

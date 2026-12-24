@@ -12,6 +12,8 @@ export type Step = {
   readonly args: readonly string[];
   readonly cwd?: string;
   readonly heavy?: boolean;
+  /** Runs under the machine-wide suite lock so parallel worktrees do not contend on CPU or RAM. */
+  readonly suite?: boolean;
   /** Prints what a passing step says, also with --quiet. */
   readonly speaks?: boolean;
   /** Without its program the step is skipped, and says so. Otherwise it fails. */
@@ -66,10 +68,22 @@ export function parseArgs(argv: readonly string[], env: NodeJS.ProcessEnv = proc
 }
 
 const MAX_FAILURE_LINES = 80;
+const SUITE_LOCK_TIMEOUT_MS = 10 * 60_000;
+
+/** Half of local cores (minimum 2) so developer machines stay responsive while agents run in parallel. */
+export function localWorkerLimit(cpus: number = availableParallelism()): number {
+  return cpus <= 2 ? 2 : Math.max(2, Math.floor(cpus / 2));
+}
+
+/** Quarter of local cores (minimum 2) for memory-heavy parallel builds such as `go test -race`. */
+export function localGoPackages(cpus: number = availableParallelism()): number {
+  return cpus <= 4 ? 2 : Math.max(2, Math.floor(cpus / 4));
+}
 
 export function buildStepEnv(
   baseEnv: NodeJS.ProcessEnv = process.env,
   options?: Pick<VerifyOptions, "full" | "baseRef">,
+  cpus: number = availableParallelism(),
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...baseEnv };
   const res = spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8", env });
@@ -88,6 +102,13 @@ export function buildStepEnv(
   }
   // Enable Node 26 bytecode compile cache across child invocations for faster repeated runs.
   env["NODE_COMPILE_CACHE"] ??= path.join(homedir(), ".cache/node-compile-cache");
+  // Cap local concurrency at half the machine so parallel agent worktrees never peg CPU or RAM.
+  if (env["CI"] === undefined) {
+    const workers = String(localWorkerLimit(cpus));
+    env["TURBO_CONCURRENCY"] ??= "50%";
+    env["GOMAXPROCS"] ??= workers;
+    env["RAYON_NUM_THREADS"] ??= workers;
+  }
   // Align Turborepo `--affected` base ref with verify's baseRef when running diff-aware.
   if (options !== undefined && !options.full && env["TURBO_SCM_BASE"] === undefined) {
     env["TURBO_SCM_BASE"] = options.baseRef;
@@ -467,7 +488,7 @@ export async function runSteps(
   {
     quiet,
     env,
-    limit = Math.max(2, Math.floor(availableParallelism() / 3)),
+    limit = env["CI"] === undefined ? localGoPackages() : Math.max(2, Math.floor(availableParallelism() / 3)),
   }: {
     readonly quiet: boolean;
     readonly env: NodeJS.ProcessEnv;
@@ -667,6 +688,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
       program: "pnpm",
       args: turboArgs,
       heavy: options.full,
+      suite: true,
     });
   } else if (existsSync("package.json") && matches(/\.(?:ts|tsx|js|jsx|mjs|cjs|json)$/)) {
     for (const script of ["typecheck", "lint", "test"] as const) {
@@ -676,6 +698,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
           program: "pnpm",
           args: ["run", script],
           heavy: script === "test" && options.full,
+          suite: script === "test",
         });
       }
     }
@@ -705,12 +728,16 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     );
   }
 
-  // pnpm steps share node_modules and build output, so each waits for the one before it.
-  const pnpm = steps.filter(({ program }) => program === "pnpm");
-  return steps.map((step) => {
-    const before = pnpm[pnpm.indexOf(step) - 1];
-    return before === undefined ? step : { ...step, after: before.name };
-  });
+  const isLocked = (step: Step): boolean => step.heavy === true || step.suite === true;
+  // pnpm steps share node_modules and build output, so each waits for the one before it within its phase.
+  const chainPnpm = (phase: readonly Step[]): Step[] => {
+    const pnpm = phase.filter(({ program }) => program === "pnpm");
+    return phase.map((step) => {
+      const before = pnpm[pnpm.indexOf(step) - 1];
+      return before === undefined ? step : { ...step, after: before.name };
+    });
+  };
+  return [...chainPnpm(steps.filter((step) => !isLocked(step))), ...chainPnpm(steps.filter(isLocked))];
 }
 
 async function main(): Promise<void> {
@@ -746,14 +773,14 @@ async function main(): Promise<void> {
     process.exit(2);
   }
   const steps = selection.matched;
-  const lightSteps = steps.filter((step) => step.heavy !== true);
-  const heavySteps = steps.filter((step) => step.heavy === true);
+  const lightSteps = steps.filter((step) => step.heavy !== true && step.suite !== true);
+  const lockedSteps = steps.filter((step) => step.heavy === true || step.suite === true);
 
   let failed = await runSteps(lightSteps, { quiet: options.quiet, env: stepEnv });
 
-  if (heavySteps.length > 0) {
-    failed += await withSuiteLock({ name: "verify-full" }, async () =>
-      runSteps(heavySteps, { quiet: options.quiet, env: stepEnv, limit: 1 }),
+  if (lockedSteps.length > 0) {
+    failed += await withSuiteLock({ name: "verify-suite", timeoutMs: SUITE_LOCK_TIMEOUT_MS }, async () =>
+      runSteps(lockedSteps, { quiet: options.quiet, env: stepEnv, limit: 1 }),
     );
   }
 

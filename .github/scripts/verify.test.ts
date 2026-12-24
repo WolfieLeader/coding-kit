@@ -120,4 +120,39 @@ describe("selectSteps", () => {
     const changed = new Set(tracked.flatMap((file) => selectSteps([file]).map((step) => step.name)));
     expect(names.filter((name) => !changed.has(name))).toEqual([]);
   });
+
+  it("serializes heavy test suites under the suite lock and skips unrelated Go modules on TypeScript or Blood edits", () => {
+    const fullSteps = selectSteps(undefined);
+    for (const name of [
+      "go test (root)",
+      "go test (kits/go/analyzers)",
+      "go test (kits/go/validate)",
+      "coding-kit package test",
+      "blood test",
+      "invariants",
+    ]) {
+      expect(fullSteps.find((step) => step.name === name)?.suite, name).toBe(true);
+    }
+
+    const tsOnly = selectSteps(["kits/typescript/coding-kit/src/index.ts"]).map((step) => step.name);
+    expect(tsOnly).not.toContain("go test (kits/go/analyzers)");
+    expect(tsOnly).not.toContain("go test (kits/go/validate)");
+
+    const bloodOnly = selectSteps(["kits/blood/src/sql.blood"]).map((step) => step.name);
+    expect(bloodOnly).not.toContain("go test (kits/go/analyzers)");
+    expect(bloodOnly).not.toContain("go test (kits/go/validate)");
+
+    const analyzersOnly = selectSteps(["kits/go/analyzers/analyzers.go"]).map((step) => step.name);
+    expect(analyzersOnly).toContain("go test (kits/go/analyzers)");
+    expect(analyzersOnly).not.toContain("go test (kits/go/validate)");
+
+    if (process.env["CI"] === undefined) {
+      const goStep = fullSteps.find((step) => step.name === "go test (root)");
+      expect(goStep?.args).toContain("-p");
+      const vitestStep = fullSteps.find((step) => step.name === "verify unit tests");
+      expect(vitestStep?.args.some((arg) => arg.startsWith("--maxWorkers="))).toBe(true);
+      const oxfmtStep = fullSteps.find((step) => step.name === "oxfmt");
+      expect(oxfmtStep?.args.some((arg) => arg.startsWith("--threads="))).toBe(true);
+    }
+  });
 });
