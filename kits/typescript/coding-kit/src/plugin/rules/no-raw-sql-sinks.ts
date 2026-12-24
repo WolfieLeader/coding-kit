@@ -145,13 +145,6 @@ function isPgDriverSource(source: string): boolean {
   return PG_DRIVER_SOURCES.has(source) || source.startsWith("drizzle-orm/postgres/");
 }
 
-function isQuerySinkCall(call: AstNode): boolean {
-  const callee = unwrapExpression(call.callee);
-  if (callee?.type !== "MemberExpression") return false;
-  const method = getMemberPropertyName(callee);
-  return method !== undefined && QUERY_SINK_METHODS.has(method);
-}
-
 /** Stand for a part of the text that the code doesn't fix: one the file can't trace, and one that lets any text in. */
 const OPEN = "\u0001";
 const ANY_TEXT = "\u0002";
@@ -360,6 +353,24 @@ export const noRawSqlSinks: RuleModule = {
       return method === "unsafe";
     };
 
+    /** `db.query(…)`, and `run(…)` after `const run = db.query`. */
+    const isQuerySinkCall = (call: AstNode): boolean => {
+      const callee = unwrapExpression(call.callee);
+      const isMember = callee?.type === "MemberExpression";
+      return isMember
+        ? QUERY_SINK_METHODS.has(getMemberPropertyName(callee) ?? "")
+        : querySinkAliases.has(getIdentifierName(callee) ?? "");
+    };
+
+    /** A query built before the call. `TemplateLiteral` reports the one that is written in it. */
+    const checkInterpolatedArg = (argument: AstNode): void => {
+      if (argument.type === "TemplateLiteral") return;
+      const text = builtText(argument, context);
+      if (letsInputIn(text) && looksLikeSqlText(text, true)) {
+        context.report({ node: argument, messageId: "interpolatedSql" });
+      }
+    };
+
     return {
       ImportDeclaration(node) {
         const source = getStringValue(node.source);
@@ -438,16 +449,6 @@ export const noRawSqlSinks: RuleModule = {
           return;
         }
 
-        const checkInterpolatedArg = (reportNode: AstNode, skipDirectTemplateLiteral: boolean): void => {
-          if (skipDirectTemplateLiteral && firstArg.type === "TemplateLiteral") return;
-          const resolvedArg = resolveConstExpr(firstArg, context);
-          if (resolvedArg === undefined || isSqlTaggedExpression(resolvedArg, sqlTags)) return;
-          const text = builtText(resolvedArg, context);
-          if (letsInputIn(text) && looksLikeSqlText(text, true)) {
-            context.report({ node: reportNode, messageId: "interpolatedSql" });
-          }
-        };
-
         const callee = unwrapExpression(node.callee);
         if (callee?.type === "Identifier") {
           const calleeName = getIdentifierName(callee);
@@ -457,9 +458,7 @@ export const noRawSqlSinks: RuleModule = {
             }
             return;
           }
-          if (calleeName !== undefined && querySinkAliases.has(calleeName)) {
-            checkInterpolatedArg(node, false);
-          }
+          if (isQuerySinkCall(node)) checkInterpolatedArg(firstArg);
           return;
         }
         if (callee?.type !== "MemberExpression") return;
@@ -489,9 +488,7 @@ export const noRawSqlSinks: RuleModule = {
           context.report({ node, messageId: "dynamicDriverQuery" });
           return;
         }
-        if (method !== undefined && QUERY_SINK_METHODS.has(method)) {
-          checkInterpolatedArg(firstArg, true);
-        }
+        if (isQuerySinkCall(node)) checkInterpolatedArg(firstArg);
       },
       TemplateLiteral(node) {
         if ((node.expressions?.length ?? 0) === 0) return;

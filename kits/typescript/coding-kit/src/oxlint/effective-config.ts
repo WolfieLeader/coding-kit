@@ -168,8 +168,6 @@ export const SCRIPT_LIFTED_RULES: readonly string[] = [
 export interface EffectiveConfigCheckOptions {
   /** Additional rule names (beyond `coding-kit/*`) that must remain enabled unless declared in exceptions. */
   readonly requiredRules?: readonly string[];
-  /** Test-file globs that are permitted to lift prod-only kit rules without a manual exception entry. */
-  readonly testFiles?: readonly string[];
   /** Expected coding-kit JS plugin specifier (defaults to `"coding-kit/plugin"`). */
   readonly expectedPluginSpecifier?: string;
 }
@@ -317,14 +315,6 @@ function sameStringList(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
-function isExplicitTestGlobSet(files: readonly string[], allowedTestSets: readonly (readonly string[])[]): boolean {
-  if (files.length === 0) return false;
-  if (allowedTestSets.some((t) => sameStringList(files, t) && t.every((glob) => isSafeTestFileGlob(glob)))) {
-    return true;
-  }
-  return files.every((glob) => isSafeTestFileGlob(glob));
-}
-
 function checkSecurityRuleOptions(
   location: string,
   ruleName: string,
@@ -335,6 +325,16 @@ function checkSecurityRuleOptions(
   if (!Array.isArray(value) || value.length < 2) return;
   const opt = asRecord(value[1]);
   if (opt === undefined) return;
+
+  const allowPaths = ruleName.startsWith("coding-kit/") ? asStringArray(opt["allowPaths"]) : [];
+  // Each entry is a folder too: `src` allows what `src/**` does.
+  if (
+    allowPaths.some(
+      (path) => isCatchAllSourceGlob(path) || isCatchAllSourceGlob(`${path.replace(/(?<!\/)\/+$/, "")}/**`),
+    )
+  ) {
+    violations.push(`${location} weakens '${ruleName}' with catch-all \`allowPaths\`: ${allowPaths.join(", ")}.`);
+  }
 
   if (ruleName === "coding-kit/no-sensitive-output") {
     const words = opt["sensitiveWords"];
@@ -349,11 +349,6 @@ function checkSecurityRuleOptions(
     const locked = opt["lockedRules"];
     if (Array.isArray(locked) && locked.length === 0) {
       violations.push(`${location} weakens '${ruleName}' by setting \`lockedRules: []\`.`);
-    }
-  } else if (ruleName === "coding-kit/no-type-predicates" || ruleName === "coding-kit/no-dynamic-member-write") {
-    const allowPaths = asStringArray(opt["allowPaths"]);
-    if (allowPaths.some((p) => isCatchAllSourceGlob(p))) {
-      violations.push(`${location} weakens '${ruleName}' with catch-all \`allowPaths\`: ${allowPaths.join(", ")}.`);
     }
   } else if (ruleName === "coding-kit/no-plain-secret-compare") {
     const allowLiterals = asStringArray(opt["allowLiterals"]);
@@ -462,7 +457,6 @@ function checkEffectiveOverrides(
   overrides: readonly unknown[],
   exceptions: readonly CodingKitExceptionRecord[],
   required: ReadonlySet<string>,
-  allowedTestSets: readonly (readonly string[])[],
   rootRules: Record<string, unknown> | undefined,
   packageLifts: ReadonlyMap<string, ReadonlySet<string>>,
   violations: string[],
@@ -492,7 +486,7 @@ function checkEffectiveOverrides(
       }
     }
 
-    const isTestOverride = isExplicitTestGlobSet(files, allowedTestSets);
+    const isTestOverride = files.length > 0 && files.every((glob) => isSafeTestFileGlob(glob));
     const isScriptOverride = sameStringList(files, SCRIPT_FILES);
     const hasCatchAllGlob = files.some((glob) => isCatchAllSourceGlob(glob));
 
@@ -612,8 +606,7 @@ export function checkEffectiveConfig(
 
   const overrides = root["overrides"];
   if (Array.isArray(overrides)) {
-    const allowedTestSets: readonly (readonly string[])[] = options.testFiles !== undefined ? [options.testFiles] : [];
-    checkEffectiveOverrides(overrides, exceptions, required, allowedTestSets, rootRules, packageLifts, violations);
+    checkEffectiveOverrides(overrides, exceptions, required, rootRules, packageLifts, violations);
   }
 
   return {

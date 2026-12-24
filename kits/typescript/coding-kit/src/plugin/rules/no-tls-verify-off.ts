@@ -94,22 +94,12 @@ function isFalsyRejectUnauthorized(node: AstNode | null | undefined, context: Ru
   return val?.type === "Literal" && val.value === 0;
 }
 
+/** Node turns the check off for `"0"` only, and Bun for `"false"` too: with any other text it stays on. */
 function isDisablingTlsEnvValue(node: AstNode | null | undefined, context: RuleContext): boolean {
-  const val = resolveConstExpr(node, context);
-  if (val === undefined) return false;
-  if (resolveStaticBoolean(val, context) === false) return true;
-  if (val.type === "Literal") {
-    if (val.value === 0 || val.value === false || val.value === null) return true;
-    if (typeof val.value === "string") {
-      return val.value === "0" || val.value === "";
-    }
-    return false;
-  }
-  const strs = resolveStaticStringValues(val, context);
-  if (strs.length > 0) {
-    return strs.some((s) => s === "0" || s === "");
-  }
-  return isUndefinedNode(val);
+  return (
+    isFalsyRejectUnauthorized(node, context) ||
+    resolveStaticStringValues(node, context).some((text) => text === "0" || text === "false")
+  );
 }
 
 function isFalsyLiteralOrUndefined(node: AstNode | null | undefined): boolean {

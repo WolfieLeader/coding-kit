@@ -1,4 +1,5 @@
 import {
+  functionOf,
   FUNCTION_TYPES,
   claimsNothing,
   createModuleImportTracker,
@@ -107,13 +108,13 @@ function isTypedBody(call: AstNode, context: RuleContext): boolean {
 
 /** True when an Astro Action handler reads its first parameter, the request input. */
 function actionHandlerReadsInput(handler: AstNode | undefined, context: RuleContext): boolean {
-  const fn = unwrapExpression(handler);
-  if (fn?.type !== "ArrowFunctionExpression" && fn?.type !== "FunctionExpression") return false;
+  const fn = functionOf(handler, context);
+  if (fn === undefined) return false;
   const input = fn.params?.[0];
   if (input?.type === "ObjectPattern" || input?.type === "ArrayPattern") return true;
   const name = getIdentifierName(input);
   if (name === undefined || name.startsWith("_")) return false;
-  const variable = context.sourceCode.getDeclaredVariables?.(fn).find((v) => v.name === name);
+  const variable = context.sourceCode.getDeclaredVariables(fn).find((v) => v.name === name);
   return variable === undefined || variable.references.length > 0;
 }
 
@@ -126,26 +127,29 @@ function isUnvalidatedAction(node: AstNode, context: RuleContext): boolean {
   return actionHandlerReadsInput(isAstNode(handler) ? handler : undefined, context);
 }
 
-function handlerReadsDataParam(handlerArg: AstNode | undefined): boolean {
-  const fn = unwrapExpression(handlerArg);
+/** True when `{ data }` or `{ ...rest }` takes the input out of a handler's context. */
+function takesData(pattern: AstNode | null | undefined): boolean {
+  return (
+    pattern?.type === "ObjectPattern" &&
+    (pattern.properties ?? []).some(
+      (prop) => prop.type === "RestElement" || getPropertyName(prop.key, Boolean(prop.computed)) === "data",
+    )
+  );
+}
+
+/** True when the handler of a server function reads `data`, which its caller sends: `({ data })` or `ctx.data`. */
+function handlerReadsData(handler: AstNode | undefined, context: RuleContext): boolean {
+  const fn = functionOf(handler, context);
   if (fn === undefined) return false;
-  if (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") return false;
-  const firstParam = fn.params?.[0];
-  if (firstParam === undefined) return false;
-
-  if (firstParam.type === "ObjectPattern") {
-    for (const prop of firstParam.properties ?? []) {
-      if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "data") {
-        return true;
-      }
-      if (prop.type === "RestElement") return true;
-    }
-    return false;
-  }
-
-  // `handler((ctx) => ...)` — check if `ctx.data` is referenced via source text (cheap & safe).
-  const paramName = getIdentifierName(firstParam);
-  return paramName !== undefined;
+  const param = fn.params?.[0];
+  const variable = context.sourceCode.getDeclaredVariables(fn).find(({ name }) => name === getIdentifierName(param));
+  const reads = variable?.references.map(({ identifier }) => identifier.parent) ?? [];
+  return (
+    takesData(param) ||
+    reads.some((read) =>
+      read?.type === "VariableDeclarator" ? takesData(read.id) : getMemberPropertyName(read) === "data",
+    )
+  );
 }
 
 /** Whether a middleware validates the input: its chain calls `.validator(...)`, or it is imported under a name that says so. */
@@ -167,11 +171,10 @@ function middlewareValidates(node: AstNode | null | undefined, context: RuleCont
 }
 
 /** `(d: { id: string }) => d` or `(d) => d as T`: it gives the input a type and checks nothing. */
-function isEmptyValidator(node: AstNode | undefined): boolean {
-  const fn = unwrapExpression(node);
-  if (fn?.type !== "ArrowFunctionExpression" && fn?.type !== "FunctionExpression") return false;
-  const param = fn.params?.[0];
-  const body = isAstNode(fn.body) ? fn.body : undefined;
+function isEmptyValidator(node: AstNode | undefined, context: RuleContext): boolean {
+  const fn = functionOf(node, context);
+  const param = fn?.params?.[0];
+  const body = isAstNode(fn?.body) ? fn.body : undefined;
   const statements = body?.type === "BlockStatement" ? getBlockStatements(body) : undefined;
   const returned = statements === undefined ? body : statements.length === 1 ? statements[0]?.argument : undefined;
   const name = getIdentifierName(param);
@@ -350,7 +353,7 @@ export const requireServerInputValidation: RuleModule = {
         if (hasValidator === undefined) return;
 
         if (method === "validator") {
-          if (isEmptyValidator(node.arguments?.[0])) context.report({ node, messageId: "emptyValidator" });
+          if (isEmptyValidator(node.arguments?.[0], context)) context.report({ node, messageId: "emptyValidator" });
           return;
         }
 
@@ -359,16 +362,7 @@ export const requireServerInputValidation: RuleModule = {
           return;
         }
 
-        if (!hasValidator && handlerReadsDataParam(node.arguments?.[0])) {
-          const fn = unwrapExpression(node.arguments?.[0]);
-          const firstParam = fn?.params?.[0];
-          if (firstParam?.type === "Identifier") {
-            const paramName = getIdentifierName(firstParam);
-            const bodyText = isAstNode(fn?.body) ? context.sourceCode.getText(fn.body) : "";
-            if (paramName !== undefined && !bodyText.includes(`${paramName}.data`)) {
-              return;
-            }
-          }
+        if (!hasValidator && handlerReadsData(node.arguments?.[0], context)) {
           context.report({ node, messageId: "missingValidator" });
         }
       },

@@ -42,6 +42,12 @@ interface NoRedactedValueOptions {
   readonly revealMethods?: readonly string[];
 }
 
+/** `import type { Redacted }` and `export { type Redacted }`: a type opens nothing. */
+function isTypeOnly(node: AstNode): boolean {
+  const { exportKind, importKind } = node as AstNode & { readonly exportKind?: string; readonly importKind?: string };
+  return exportKind === "type" || importKind === "type";
+}
+
 function isTypeOnlyContext(node: AstNode): boolean {
   let cur: AstNode | null | undefined = node.parent;
   while (cur !== null && cur !== undefined) {
@@ -149,12 +155,12 @@ export const noRedactedValue: RuleModule = {
 
     return {
       ImportDeclaration(node) {
-        if ((node as AstNode & { readonly importKind?: string }).importKind === "type") return;
+        if (isTypeOnly(node)) return;
         const source = getStringValue(node.source);
         if (source !== "effect/Redacted" && source !== "effect") return;
 
         for (const spec of node.specifiers ?? []) {
-          if ((spec as AstNode & { readonly importKind?: string }).importKind === "type") continue;
+          if (isTypeOnly(spec)) continue;
           const local = getIdentifierName(spec.local);
           if (local === undefined) continue;
 
@@ -178,22 +184,17 @@ export const noRedactedValue: RuleModule = {
         }
       },
       ExportAllDeclaration(node) {
-        const source = getStringValue(node.source);
-        if (source === "effect/Redacted") {
+        if (getStringValue(node.source) === "effect/Redacted" && !isTypeOnly(node)) {
           context.report({ node, messageId: "whole" });
         }
       },
       ExportNamedDeclaration(node) {
         const source = getStringValue(node.source);
-        if (source === "effect/Redacted") {
-          context.report({ node, messageId: "whole" });
-          return;
-        }
-        if (source === "effect") {
-          for (const spec of node.specifiers ?? []) {
-            if (getIdentifierName(spec.local) === "Redacted") {
-              context.report({ node: spec, messageId: "whole" });
-            }
+        if (isTypeOnly(node) || (source !== "effect/Redacted" && source !== "effect")) return;
+        for (const spec of node.specifiers ?? []) {
+          if (isTypeOnly(spec)) continue;
+          if (source === "effect/Redacted" || getIdentifierName(spec.local) === "Redacted") {
+            context.report({ node: spec, messageId: "whole" });
           }
         }
       },

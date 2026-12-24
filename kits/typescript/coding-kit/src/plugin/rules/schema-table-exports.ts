@@ -49,43 +49,32 @@ function isDrizzleCoreSource(source: string): boolean {
   );
 }
 
-function unwrapSchemaCall(rawNode: AstNode | null | undefined): AstNode | undefined {
-  let node = unwrapExpression(rawNode);
-  while (node?.type === "CallExpression") {
-    const callee = unwrapExpression(node.callee);
-    if (callee?.type === "MemberExpression") {
-      const prop = getMemberPropertyName(callee);
-      if (prop !== undefined && CHAINED_SCHEMA_MODIFIERS.has(prop)) {
-        node = unwrapExpression(callee.object);
-        continue;
-      }
-    }
-    break;
+/** What a chain of calls starts with, and the methods after it: `auth` and `table` for `auth.table("users", {})`. */
+function readChain(init: AstNode | null | undefined): { readonly root: string; readonly methods: readonly string[] } {
+  const methods: string[] = [];
+  let node = unwrapExpression(init);
+  while (node?.type === "CallExpression" || node?.type === "MemberExpression") {
+    if (node.type === "MemberExpression") methods.unshift(getMemberPropertyName(node) ?? "");
+    node = unwrapExpression(node.type === "MemberExpression" ? node.object : node.callee);
   }
-  return node;
+  return { root: getIdentifierName(node) ?? "", methods };
 }
 
+/** `pgTable(…)`, `pgTable.withRLS(…)`, `pgView(…).existing()` and `auth.table(…)` of `const auth = pgSchema("auth")`. */
 function isAllowedSchemaInit(
   init: AstNode | null | undefined,
   importedBuilders: ReadonlySet<string>,
   schemaVars: ReadonlySet<string>,
 ): boolean {
-  const call = unwrapSchemaCall(init);
-  if (call?.type !== "CallExpression") return false;
-  const callee = unwrapExpression(call.callee);
-  const direct = getIdentifierName(callee);
-  if (direct !== undefined && importedBuilders.has(direct)) return true;
-  if (callee?.type === "MemberExpression") {
-    const obj = getIdentifierName(unwrapExpression(callee.object));
-    const prop = getMemberPropertyName(callee);
-    if (obj !== undefined && schemaVars.has(obj) && prop !== undefined && SCHEMA_BUILDER_METHODS.has(prop)) {
-      return true;
-    }
-    if (obj !== undefined && importedBuilders.has(obj) && prop !== undefined && CHAINED_SCHEMA_MODIFIERS.has(prop)) {
-      return true;
-    }
-  }
-  return false;
+  if (unwrapExpression(init)?.type !== "CallExpression") return false;
+  const { root, methods } = readChain(init);
+  const [first = "", ...rest] = methods;
+  if (importedBuilders.has(root)) return methods.every((method) => CHAINED_SCHEMA_MODIFIERS.has(method));
+  return (
+    schemaVars.has(root) &&
+    SCHEMA_BUILDER_METHODS.has(first) &&
+    rest.every((method) => CHAINED_SCHEMA_MODIFIERS.has(method))
+  );
 }
 
 export const schemaTableExports: RuleModule = {
@@ -114,13 +103,15 @@ export const schemaTableExports: RuleModule = {
   create(context) {
     const options = (context.options?.[0] ?? {}) as SchemaTableExportsOptions;
     const helperFiles = new Set<string>(options.helperFiles ?? ["columns.ts"]);
-    const baseName = getBasename(context.filename ?? "");
+    const baseName = getBasename(context.filename);
     if (helperFiles.has(baseName)) {
       return {};
     }
 
     const allowedBuilderNames = new Set<string>(options.builders ?? DEFAULT_BUILDERS);
     const importedBuilders = new Set<string>();
+    /** The local names of `pgSchema`, and of what it made. */
+    const schemaMakers = new Set<string>();
     const schemaVars = new Set<string>();
 
     return {
@@ -133,19 +124,13 @@ export const schemaTableExports: RuleModule = {
           const local = getIdentifierName(spec.local);
           if (imported !== undefined && local !== undefined && allowedBuilderNames.has(imported)) {
             importedBuilders.add(local);
+            if (imported === "pgSchema") schemaMakers.add(local);
           }
         }
       },
       VariableDeclarator(node) {
-        const call = unwrapSchemaCall(node.init);
-        if (call?.type !== "CallExpression") return;
-        const calleeName = getIdentifierName(unwrapExpression(call.callee));
-        const localName = getIdentifierName(node.id);
-        if (calleeName !== undefined && importedBuilders.has(calleeName) && localName !== undefined) {
-          if (calleeName === "pgSchema") {
-            schemaVars.add(localName);
-          }
-        }
+        const name = getIdentifierName(node.id);
+        if (name !== undefined && schemaMakers.has(readChain(node.init).root)) schemaVars.add(name);
       },
       ExportDefaultDeclaration(node) {
         context.report({ node, messageId: "defaultExport" });

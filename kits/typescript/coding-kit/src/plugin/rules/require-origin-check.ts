@@ -1,7 +1,7 @@
 import {
   enclosingFunction,
   findVariable,
-  FUNCTION_TYPES,
+  functionOf,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -52,13 +52,6 @@ function isWindow(node: AstNode | null | undefined, context: RuleContext): boole
   return (
     getIdentifierName(target) === "window" && target !== undefined && !isShadowedIdentifier(context, target, "window")
   );
-}
-
-/** A function in place, or one of this file by its name. */
-function functionOf(node: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
-  const target = resolveConstExpr(node, context);
-  const fn = target?.type === "Identifier" ? findVariable(target, context)?.defs?.[0]?.node : target;
-  return fn !== undefined && FUNCTION_TYPES.has(fn.type) ? fn : undefined;
 }
 
 /** `typeof event.data` and `+event.data.height` leave a word or a number. `!event.data.off` is an answer, but for a test. */

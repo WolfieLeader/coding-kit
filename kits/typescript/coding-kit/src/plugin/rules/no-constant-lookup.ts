@@ -30,7 +30,7 @@ function isLengthOrSizeAccess(node: AstNode | null | undefined, context: RuleCon
   if (target?.type !== "MemberExpression") return false;
   const prop = getMemberPropertyName(target);
   if (prop !== "length" && prop !== "size") return false;
-  const file = context.sourceCode.text ?? context.sourceCode.getText();
+  const file = context.sourceCode.text;
   const text = context.sourceCode.getText(target);
   return !NUMBER_CHECKS.some((check) => file.includes(`Number.${check}(${text})`));
 }

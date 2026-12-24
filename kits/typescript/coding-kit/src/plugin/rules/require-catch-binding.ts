@@ -278,7 +278,7 @@ export const requireCatchBinding: RuleModule = {
         if (!isAstNode(body)) return;
 
         // A comment in the block says why the error is dropped.
-        comments ??= context.sourceCode.getAllComments?.() ?? [];
+        comments ??= context.sourceCode.getAllComments();
         const isExplained = comments.some(({ range }) => range[0] > node.range[0] && range[1] < node.range[1]);
         const dropsOnPurpose = isExplained || isProbe(node.parent?.block);
 

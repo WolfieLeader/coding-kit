@@ -167,10 +167,11 @@ export const designSystemFootguns: RuleModule = {
     const enforceLogical = options.enforceLogical === true;
     const banNumericZ = options.banNumericZIndex === true;
     const allowZZero = options.allowZZero !== false;
-    const isInFrame = SHOWN_IN_FRAME.test(context.filename ?? "");
+    const isInFrame = SHOWN_IN_FRAME.test(context.filename);
 
     const findBanned = (token: ClassToken, tokens: readonly ClassToken[]): BannedUtility | undefined => {
-      const extra = options.extraBannedClasses?.[token.utility];
+      const written = token.raw.slice(token.variants.length); // `!mt-4`, whose utility is `mt-4`
+      const extra = options.extraBannedClasses?.[written] ?? options.extraBannedClasses?.[token.utility];
       if (extra !== undefined || !banFootguns || WIDE_VARIANT.test(token.variants)) return extra;
       const isTallPage = token.utility === "min-h-screen" && tokens.some((t) => PLACES_BY_HEIGHT.test(t.utility));
       const footgun = isTallPage ? TALL_PAGE : DEFAULT_FOOTGUN_CLASSES[token.utility];

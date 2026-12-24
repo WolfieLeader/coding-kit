@@ -82,6 +82,27 @@ run(
     asks(`next.startsWith("/") && !next.startsWith("//")`),
     `const isSafeUrl = (url: string) => url.startsWith("/"); export function go(returnTo: string) { if (isSafeUrl(returnTo)) window.location.href = returnTo; }`,
     asks(String.raw`/^\/(?![/\\])/.test(next)`),
+    // Only the way that the text goes through the function shows that another site gets out.
+    ...[
+      // The path of `https://evil.example//evil.example` is `//evil.example`.
+      `if (!next.startsWith("https://")) return "/"; return new URL(next).pathname;`,
+      `try { return new URL(next).pathname; } catch { return "/"; }`,
+      `try { return String(new URL(next).toString()); } catch { return "/"; }`,
+      `if (next.length > 200) return "/"; return next;`,
+      `if (next.length >= 200) return "/"; return next;`,
+      `return next.length < 200 ? next : "/";`,
+      `return next.length <= 200 ? next : "/";`,
+      `if (next == "") { return "/"; } else { return next; }`,
+      `if (next != "") return next; return "/";`,
+      `if (typeof next !== "string") throw new Error("no text"); return next;`,
+      `let text = next; text = text.trim(); return text;`,
+      `return next.split("?")[0] || "/";`,
+      `return (!next.includes(":") && next) || "/";`,
+      `return "https://app.example.com" + next;`,
+      "return `https://app.example.com${next}`;",
+      `return next.startsWith("//") ? safePath(next.slice(1)) : next;`,
+      `if (next === "/") return "/"; else if (next === "") return "/home"; return next;`,
+    ].map(goesTo),
   ],
   [
     `const url = new URL(c.req.query("next") ?? "/", SITE); if (url.origin !== SITE || url.pathname.startsWith("//")) return c.redirect("/"); return c.redirect(url.pathname);`,
@@ -114,6 +135,23 @@ run(
     `import { redirect } from "react-router"; export async function loader({ request, params }: Args) { const page = new URL(request.url).searchParams; if (params.id) return redirect(\`/orders/\${params.id}\`); return redirect(\`/login?\${page}\`); }`,
     `import { redirect } from "react-router"; import { safeRedirect } from "./redirects"; export async function loader({ request }: Args) { return redirect(safeRedirect(new URL(request.url).searchParams.get("next"))); }`,
     asks(String.raw`/^\/[a-z0-9]/.test(next)`),
+    ...[
+      `if (!next.startsWith("/app/")) throw new Error("no page"); return next;`,
+      'return next.startsWith("/") ? `https://app.example.com${next}` : "/";',
+      `return -next.length === 0 ? next : "/";`,
+      `return next === "" ? "/" : safePath(next);`,
+      // More than this file, or this reader, can tell. The name says that the function checks.
+      `const url = new URL(next, "https://app.example.com"); return url.port === "" && url.host === "app.example.com" ? url.href : "/";`,
+      `const url = new URL(next, BASE); return url.origin === BASE ? url.href : "/";`,
+      `const [page] = next.split("?"); return PAGES.has(page) ? next : "/";`,
+      `log(next); return PAGES[next] ?? "/";`,
+      `for (const page of PAGES) if (page === next) return page; return "/";`,
+      `return PAGES[Number(next)] ?? "/";`,
+      `return new Map([["home", "/home"]]).get(next) ?? "/";`,
+      `try { return PAGES.get(next); } catch { return "/"; }`,
+      `return next.length * 2 === 0 ? next : "/";`,
+      `return next === "" ? "/" : { next };`,
+    ].map(goesTo),
   ],
 );
 

@@ -57,7 +57,6 @@ const NON_SECRET_TOKEN_QUALIFIERS = new Set([
 
 function isExplicitlyNonSecretToken(name: string): boolean {
   const words = splitWords(name);
-  if (words.length === 0) return false;
   const wordSet = new Set(words);
   if (!wordSet.has("token")) return false;
   return words.some((word) => NON_SECRET_TOKEN_QUALIFIERS.has(word));
@@ -541,7 +540,7 @@ export const noPlainSecretCompare: RuleModule = {
   },
   create(context) {
     // A tla-ts model's tokens are counters, and no program runs it. A test compares what it made itself.
-    if (context.filename?.endsWith(".tla.ts") === true || isTestFile(context)) return {};
+    if (context.filename.endsWith(".tla.ts") || isTestFile(context)) return {};
     const options = (context.options?.[0] ?? {}) as NoPlainSecretCompareOptions;
     const allowLiterals = new Set<string>(options.allowLiterals ?? []);
 

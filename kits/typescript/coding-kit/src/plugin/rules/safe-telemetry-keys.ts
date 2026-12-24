@@ -1,10 +1,11 @@
 import {
   type AstNode,
-  getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
   getPropertyName,
   getStringValue,
   isAstNode,
+  nameOf,
   splitWords,
   type RuleContext,
   type RuleModule,
@@ -37,9 +38,17 @@ const ENTITIES = new Set([
 /** A last word that leaves one value for each ID: `user_id_hash`. Any other says something about it: `user_id_type`. */
 const SAME_ID = new Set(["value", "raw", "hash"]);
 
-/** Span methods where raw PII is forbidden, while correlation IDs (`user_id`, `request_id`) are permitted. */
-const SPAN_SINGLE_KEY_OR_OBJECT_METHODS = new Set(["setAttribute", "annotateCurrentSpan", "annotateSpans"]);
-const SPAN_OBJECT_ATTR_METHODS = new Set(["setAttributes", "withAttributes", "withSpan"]);
+/** They take one key and its value. */
+const PAIR_METHODS = new Set(["setAttribute", "annotateCurrentSpan", "annotateSpans", "tagged"]);
+/** They take an object of keys. A span may carry the ID of a user or a request, and no personal data. */
+const OBJECT_METHODS = new Set([
+  "annotateCurrentSpan",
+  "annotateSpans",
+  "setAttributes",
+  "tagged",
+  "taggedWithLabels",
+  "withAttributes",
+]);
 
 /** Metric-tagging methods (Effect Metric / Prometheus / OTel meters) where unbounded IDs explode cardinality. */
 const METRIC_TAG_METHODS = new Set(["tagged", "taggedWithLabels"]);
@@ -60,28 +69,23 @@ function isDisallowedTelemetryKey(key: string, metricContext: boolean): boolean 
   return namesPersonalData(key) || (metricContext && isUnbounded(key));
 }
 
+function reportKey(
+  context: RuleContext,
+  node: AstNode | null | undefined,
+  key: string | undefined,
+  metricContext: boolean,
+): void {
+  if (node == null || key === undefined || !isDisallowedTelemetryKey(key, metricContext)) return;
+  context.report({ node, messageId: "highCardinalityKey", data: { key } });
+}
+
 function reportObjectKeys(context: RuleContext, objNode: AstNode | undefined, metricContext: boolean): void {
   const obj = unwrapExpression(objNode);
   if (obj?.type !== "ObjectExpression") return;
   for (const prop of obj.properties ?? []) {
     if (prop.type !== "Property") continue;
-    const keyName = getPropertyName(prop.key, Boolean(prop.computed));
-    if (keyName !== undefined && isDisallowedTelemetryKey(keyName, metricContext)) {
-      context.report({
-        node: prop.key ?? prop,
-        messageId: "highCardinalityKey",
-        data: { key: keyName },
-      });
-    }
+    reportKey(context, prop.key, getPropertyName(prop.key, Boolean(prop.computed)), metricContext);
   }
-}
-
-function extractReceiverName(node: AstNode | null | undefined): string | undefined {
-  const target = unwrapExpression(node);
-  if (target === undefined) return undefined;
-  if (target.type === "Identifier") return getIdentifierName(target);
-  if (target.type === "MemberExpression") return getMemberPropertyName(target);
-  return undefined;
 }
 
 export const safeTelemetryKeys: RuleModule = {
@@ -102,63 +106,24 @@ export const safeTelemetryKeys: RuleModule = {
     return {
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
-        if (callee?.type !== "MemberExpression") return;
-        const method = getMemberPropertyName(callee);
-        if (method === undefined) return;
+        const method = getMemberPropertyName(callee) ?? "";
         const args = node.arguments ?? [];
-        if (args.length === 0) return;
+        const isMetric = METRIC_RECEIVER_PATTERN.test(nameOf(callee?.object) ?? "");
 
-        if (METRIC_TAG_METHODS.has(method)) {
-          if (method === "tagged") {
-            const firstStr = getStringValue(args[0]);
-            if (firstStr !== undefined && isDisallowedTelemetryKey(firstStr, true) && args[0] !== undefined) {
-              context.report({ node: args[0], messageId: "highCardinalityKey", data: { key: firstStr } });
-              return;
-            }
-          }
-          reportObjectKeys(context, args[0], true);
-          return;
+        if (PAIR_METHODS.has(method)) {
+          // Before the value: `annotateSpans("email", to)` and `annotateSpans(effect, "email", to)`.
+          const key = args.at(-2);
+          reportKey(context, key, getStringValue(key), METRIC_TAG_METHODS.has(method));
         }
-
-        if (SPAN_SINGLE_KEY_OR_OBJECT_METHODS.has(method)) {
-          const firstStr = getStringValue(args[0]);
-          if (firstStr !== undefined && isDisallowedTelemetryKey(firstStr, false) && args[0] !== undefined) {
-            context.report({ node: args[0], messageId: "highCardinalityKey", data: { key: firstStr } });
-            return;
-          }
-          reportObjectKeys(context, args[0], false);
-          return;
-        }
-
-        if (SPAN_OBJECT_ATTR_METHODS.has(method)) {
-          if (method === "withSpan") {
-            const opts = unwrapExpression(args[1]);
-            if (opts?.type === "ObjectExpression") {
-              for (const prop of opts.properties ?? []) {
-                if (
-                  prop.type === "Property" &&
-                  getPropertyName(prop.key, Boolean(prop.computed)) === "attributes" &&
-                  isAstNode(prop.value)
-                ) {
-                  reportObjectKeys(context, prop.value, false);
-                }
-              }
-            }
-            return;
-          }
-          const receiver = extractReceiverName(callee.object);
-          const isMetricReceiver =
-            receiver !== undefined && (receiver === "Metric" || METRIC_RECEIVER_PATTERN.test(receiver));
-          reportObjectKeys(context, args[0], isMetricReceiver);
-          return;
-        }
-
-        if (METRIC_LABEL_METHODS.has(method)) {
-          const receiver = extractReceiverName(callee.object);
-          if (receiver === undefined || !METRIC_RECEIVER_PATTERN.test(receiver)) return;
+        if (method === "withSpan") {
           for (const arg of args) {
-            reportObjectKeys(context, arg, true);
+            const attributes = getObjectProperty(unwrapExpression(arg), "attributes")?.value;
+            if (isAstNode(attributes)) reportObjectKeys(context, attributes, false);
           }
+          return;
+        }
+        if (OBJECT_METHODS.has(method) || (isMetric && METRIC_LABEL_METHODS.has(method))) {
+          for (const arg of args) reportObjectKeys(context, arg, isMetric || METRIC_TAG_METHODS.has(method));
         }
       },
     };

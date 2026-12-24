@@ -64,10 +64,6 @@ export function normalizeMeaningfulReason(value: unknown): string | undefined {
   return trimmed;
 }
 
-export function hasValidOverrideReason(entry: object): boolean {
-  return getOverrideReason(entry) !== undefined;
-}
-
 export function getOverrideReason(entry: object): string | undefined {
   if (!(overrideReason in entry)) return undefined;
   const reason = (entry as { readonly [overrideReason]?: unknown })[overrideReason];

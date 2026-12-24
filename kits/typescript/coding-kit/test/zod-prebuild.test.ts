@@ -274,6 +274,53 @@ describe("prebuildZodParsers", () => {
     ]);
   });
 
+  it("writes numbers, dates and big integers that JSON has no form for, and answers as zod does", async () => {
+    const values = {
+      Literals: z.literal(['a\u2028"b', 0, 1.5, Number.NaN, Number.NEGATIVE_INFINITY, 10n, true, null, undefined]),
+      Range: z.number().gt(Number.NEGATIVE_INFINITY).lt(Number.POSITIVE_INFINITY).multipleOf(0.1),
+      Big: z.bigint().min(10n).multipleOf(5n),
+      Since: z.date().min(new Date(0)).max(new Date(86_400_000)),
+      Pair: z.tuple([z.literal(1), z.string()]).rest(z.boolean()),
+      Kind: z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("__proto__") }),
+        z.object({ kind: z.literal(1n) }),
+      ]),
+      notASchema: 3,
+    };
+    const { js, built, skipped } = prebuildZodParsers(values, { schemasImport: "./schemas.ts" });
+    expect(skipped).toEqual([]);
+    expect(built).toEqual(["Big", "Kind", "Literals", "Pair", "Range", "Since"]);
+
+    // The generated module takes the schemas from an import, which a data: URL cannot hold, so the test passes them in.
+    const holder = globalThis as unknown as Record<string, unknown>;
+    holder["prebuildSchemas"] = values;
+    const source = js
+      .replace(/import \* as schemas from "[^"]+";/u, "const schemas = globalThis.prebuildSchemas;")
+      .replaceAll(/from "(zod[^"]*)"/gu, (_all, name: string) => `from ${JSON.stringify(import.meta.resolve(name))}`);
+    const generated = (await import(`data:text/javascript,${encodeURIComponent(source)}`)) as Record<string, z.ZodType>;
+    delete holder["prebuildSchemas"];
+
+    const inputs = [
+      ...['a\u2028"b', "b", 0, -0, 1.5, 0.3, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY],
+      ...[10n, 12n, 15n, true, null, undefined, {}, { kind: "__proto__" }, { kind: 1n }, { kind: 1 }],
+      ...[new Date(0), new Date(-1), new Date(1e12), new Date(Number.NaN), [1, "a", true], [1], [2, "a"]],
+    ];
+    for (const name of built) {
+      const prebuiltSchema = generated[name] ?? z.never();
+      const original = Reflect.get(values, name) as z.ZodType;
+      for (const input of inputs) {
+        const { success, data } = original.safeParse(input);
+        expect(fastPath(prebuiltSchema)(input), name).toEqual(success ? data : z.INVALID);
+      }
+    }
+  });
+
+  it("refuses an export that generated code could not name", () => {
+    expect(() => prebuildZodParsers({ "user-name": z.string() }, { schemasImport: "./s.ts" })).toThrow(
+      'export "user-name" is not an identifier',
+    );
+  });
+
   it("prebuilds schemas that use zod's own helper functions", () => {
     const helpers = prebuildZodParsers(
       { Jwt: z.jwt(), Url: z.url(), Base64: z.base64(), Ipv6: z.ipv6() },

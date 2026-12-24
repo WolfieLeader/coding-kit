@@ -18,7 +18,10 @@ export interface ClassToken {
 
 const DEFAULT_CLASS_FUNCTIONS = new Set(["cn", "clsx", "cx", "cva", "twMerge", "twJoin"]);
 
-/** Split a Tailwind token into its leading variant prefix (`md:hover:`) and base utility (`bg-red-500`). */
+/**
+ * Split a Tailwind token into its leading variant prefix (`md:hover:`) and base utility (`bg-red-500`). The mark for
+ * `!important` goes: `bg-red-500!`, and `!bg-red-500` in Tailwind 3.
+ */
 export function splitTailwindVariants(token: string): { readonly variants: string; readonly utility: string } {
   let depth = 0;
   let lastColon = -1;
@@ -28,8 +31,7 @@ export function splitTailwindVariants(token: string): { readonly variants: strin
     else if ((ch === "]" || ch === ")") && depth > 0) depth -= 1;
     else if (ch === ":" && depth === 0) lastColon = i;
   }
-  if (lastColon === -1) return { variants: "", utility: token };
-  return { variants: token.slice(0, lastColon + 1), utility: token.slice(lastColon + 1) };
+  return { variants: token.slice(0, lastColon + 1), utility: token.slice(lastColon + 1).replace(/^!|!$/g, "") };
 }
 
 function pushTokens(text: string, node: AstNode, out: ClassToken[]): void {

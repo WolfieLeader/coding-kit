@@ -69,9 +69,8 @@ export const noTanstackQueryVoidQueryFn: RuleModule = {
         const firstArg = unwrapExpression(node.arguments?.[0]);
         if (firstArg?.type !== "ObjectExpression") return;
         const queryFnProp = getObjectProperty(firstArg, "queryFn");
-        if (queryFnProp === undefined || !isAstNode(queryFnProp.value)) return;
-        const fn = unwrapExpression(queryFnProp.value);
-        if (fn === undefined || (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression")) return;
+        const fn = isAstNode(queryFnProp?.value) ? unwrapExpression(queryFnProp.value) : undefined;
+        if (fn?.type !== "ArrowFunctionExpression" && fn?.type !== "FunctionExpression") return;
 
         if (!returnsExplicitValue(fn)) {
           context.report({ node: fn, messageId: "voidQueryFn" });

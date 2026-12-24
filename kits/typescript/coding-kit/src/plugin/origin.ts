@@ -1080,7 +1080,10 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
 
   /** What the callers in this file pass as the parameter `name`, or what its type allows when they are elsewhere. */
   const ofCallers = (fn: AstNode, name: AstNode, way: Path): Origin => {
-    if (fn.parent?.type === "CallExpression" && fn.parent.callee !== fn) return typed(name, () => ofPassed(fn, way));
+    // `((sort) => …)(input)` and `each((sort) => …)` show all that they get. One run in place that has a name can call itself too.
+    if (fn.parent?.type === "CallExpression" && (fn.parent.callee !== fn || !fn.id)) {
+      return typed(name, () => ofPassed(fn, way));
+    }
     const declaration = fn.type === "FunctionDeclaration" ? fn : fn.parent?.parent;
     const isExported = declaration?.parent?.type.startsWith("Export") === true;
     const uses = isExported ? [] : usesOf(fn);

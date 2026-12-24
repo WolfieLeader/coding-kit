@@ -124,10 +124,7 @@ function checkStatementList(
     context.report({
       node: next,
       messageId: needsBlankAfterImport ? "afterImports" : "aroundBlock",
-      fix: (fixer) =>
-        fixer.insertTextBeforeRange !== undefined
-          ? fixer.insertTextBeforeRange([lineStart, lineStart], eol)
-          : fixer.replaceText(next, `${eol}${context.sourceCode.getText(next)}`),
+      fix: (fixer) => fixer.insertTextBeforeRange([lineStart, lineStart], eol),
     });
   }
 }
@@ -148,11 +145,11 @@ export const requireReadableSpacing: RuleModule = {
     schema: [],
   },
   create(context) {
-    if (/\.d\.[cm]?ts$/i.test(context.filename ?? "")) {
+    if (/\.d\.[cm]?ts$/i.test(context.filename)) {
       return {};
     }
-    const fullText = context.sourceCode.text ?? context.sourceCode.getText();
-    const comments = context.sourceCode.getAllComments?.() ?? [];
+    const fullText = context.sourceCode.text;
+    const comments = context.sourceCode.getAllComments();
 
     return {
       Program(node) {

@@ -73,7 +73,7 @@ function devtoolsModuleLocals(node: AstNode, source: string, out: Set<string>): 
 
 /** True when a development flag chooses this call, or the file is a development-only entry. */
 function isDevelopmentOnly(node: AstNode, context: RuleContext): boolean {
-  if (DEV_ENTRY_FILE.test(context.filename ?? "")) return true;
+  if (DEV_ENTRY_FILE.test(context.filename)) return true;
   for (let current = node.parent; current !== null && current !== undefined; current = current.parent) {
     const condition =
       current.type === "ConditionalExpression" || current.type === "IfStatement"

@@ -36,7 +36,7 @@ export const requireRouteSecurityTest: RuleModule = {
     ],
   },
   create(context) {
-    const filename = context.filename ?? "";
+    const filename = context.filename;
     if (filename === "" || filename === "<input>" || /\.(?:test|spec)\.[cm]?[tj]sx?$/i.test(filename)) {
       return {};
     }

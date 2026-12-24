@@ -286,9 +286,9 @@ export const noModuleState: RuleModule = {
   },
   create(context) {
     // A tla-ts model declares its state as top-level `let`s; `tla` checks it and no program runs it.
-    if (context.filename?.endsWith(".tla.ts") === true) return {};
+    if (context.filename.endsWith(".tla.ts")) return {};
     // A component's module state is almost always the browser's, which has one user. The query client is not.
-    const isComponentFile = /\.[jt]sx$/.test(context.filename ?? "");
+    const isComponentFile = /\.[jt]sx$/.test(context.filename);
     const options = (context.options?.[0] ?? {}) as NoModuleStateOptions;
     const sockets: SocketImports = { direct: new Map(), namespaces: new Map() };
 

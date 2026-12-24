@@ -36,7 +36,8 @@ function extractRoutePatternText(arg: AstNode | undefined): string | undefined {
   const str = getStringValue(node);
   if (str !== undefined) return str;
   if (node.type === "Literal" && node.value instanceof RegExp) {
-    return node.value.source;
+    // `/\/api\/cart/` is about the path `/api/cart`.
+    return node.value.source.replaceAll("\\/", "/");
   }
   if (node.type === "TemplateLiteral") {
     return (node.quasis ?? []).map((q) => q.value.cooked ?? q.value.raw).join("*");
@@ -58,7 +59,7 @@ function readsVariable(node: AstNode): boolean {
 /** What the variable was declared from, also through `const { items } = ...`. */
 function declaredFrom(identifier: AstNode, context: RuleContext): AstNode | null | undefined {
   const name = getIdentifierName(identifier);
-  for (let scope = context.sourceCode.getScope?.(identifier); scope; scope = scope.upper) {
+  for (let scope = context.sourceCode.getScope(identifier); scope; scope = scope.upper) {
     const variable = scope.variables.find((v) => v.name === name);
     if (variable !== undefined) return variable.defs?.[0]?.node?.init;
   }
@@ -170,7 +171,7 @@ export const noMockedApiInJourneys: RuleModule = {
     ],
   },
   create(context) {
-    const filename = context.filename ?? "";
+    const filename = context.filename;
     if (!E2E_FILE_RE.test(filename)) {
       return {};
     }

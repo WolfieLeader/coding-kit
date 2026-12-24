@@ -1,4 +1,6 @@
-import { getStringValue, type AstNode, type RuleModule } from "../ast.ts";
+import { posix } from "node:path";
+
+import { boundaryPaths, getStringValue, type AstNode, type RuleModule } from "../ast.ts";
 
 interface DeepModuleBoundariesOptions {
   readonly roots?: readonly string[];
@@ -9,65 +11,28 @@ interface DeepModuleBoundariesOptions {
 }
 
 interface ModuleCoords {
+  readonly path: string;
   readonly root: string;
   readonly name: string;
   readonly inside: readonly string[];
 }
 
-function normalizePath(p: string): string {
-  return p.replaceAll("\\", "/").replace(/^\.\//, "");
+function cleanRoot(root: string): string {
+  return root
+    .replaceAll("\\", "/")
+    .replace(/^\.\//, "")
+    .replace(/^\/+|(?<!\/)\/+$/g, "");
 }
 
-function relativeToRoot(filename: string, cwd: string | undefined, roots: readonly string[]): string {
-  const normFile = normalizePath(filename);
-  if (cwd !== undefined && cwd.length > 0) {
-    const normCwd = normalizePath(cwd).replace(/(?<!\/)\/+$/, "");
-    if (normFile.startsWith(`${normCwd}/`)) {
-      return normFile.slice(normCwd.length + 1);
-    }
-  }
-  // Fall back to matching the longest configured root segment inside absolute filenames so
-  // linting from a subdirectory produces identical coordinates to linting from the repo root.
-  for (const rawRoot of roots) {
-    const root = normalizePath(rawRoot).replace(/^\/+|(?<!\/)\/+$/g, "");
-    if (root.length === 0) continue;
-    const marker = `/${root}/`;
-    const idx = normFile.indexOf(marker);
-    if (idx !== -1) {
-      return normFile.slice(idx + 1);
-    }
-  }
-  return normFile.replace(/^\/+/, "");
-}
-
-function resolveRelativePath(fromFile: string, specifier: string): string | undefined {
-  if (!specifier.startsWith(".")) return undefined;
-  const parts = fromFile.split("/");
-  parts.pop();
-  for (const seg of specifier.split("/")) {
-    if (seg === "" || seg === ".") continue;
-    if (seg === "..") {
-      if (parts.length === 0) return undefined;
-      parts.pop();
-    } else {
-      parts.push(seg);
-    }
-  }
-  return parts.join("/");
-}
-
-function locateInRoots(relPath: string, roots: readonly string[]): ModuleCoords | undefined {
-  for (const rawRoot of roots) {
-    const root = normalizePath(rawRoot).replace(/^\/+|(?<!\/)\/+$/g, "");
-    if (root.length === 0) continue;
-    if (!relPath.startsWith(`${root}/`)) continue;
-    const rest = relPath
-      .slice(root.length + 1)
+/** The module that the first of `paths` inside a root belongs to. */
+function locateInRoots(paths: readonly string[], roots: readonly string[]): ModuleCoords | undefined {
+  for (const path of paths) {
+    const root = roots.find((candidate) => path.startsWith(`${candidate}/`));
+    const [name, ...inside] = path
+      .slice((root?.length ?? 0) + 1)
       .split("/")
-      .filter((s) => s.length > 0);
-    const modName = rest[0];
-    if (modName === undefined) continue;
-    return { root, name: modName, inside: rest.slice(1) };
+      .filter((part) => part.length > 0);
+    if (root !== undefined && name !== undefined) return { path, root, name, inside };
   }
   return undefined;
 }
@@ -113,7 +78,7 @@ export const deepModuleBoundaries: RuleModule = {
   },
   create(context) {
     const options = (context.options?.[0] ?? {}) as DeepModuleBoundariesOptions;
-    const roots = options.roots ?? [];
+    const roots = (options.roots ?? []).map(cleanRoot);
     if (roots.length === 0) return {};
 
     const testFolders = new Set<string>(options.testFolders ?? ["tests", "__tests__"]);
@@ -121,15 +86,16 @@ export const deepModuleBoundaries: RuleModule = {
     const allowLooseFiles = options.allowLooseFiles === true;
     const allowDirectoryImports = options.allowDirectoryImports === true;
 
-    const currentFile = relativeToRoot(context.filename ?? "", context.cwd, roots);
-    const fromCoords = locateInRoots(currentFile, roots);
-    const fromIsTest = isTestPath(currentFile, testFolders);
+    const paths = boundaryPaths(context);
+    const fromCoords = locateInRoots(paths, roots);
+    const fromIsTest = isTestPath(fromCoords?.path ?? paths[0] ?? "", testFolders);
 
     const checkSpecifier = (node: AstNode, specifier: string | undefined, isExportAll: boolean): void => {
-      if (specifier === undefined) return;
-      const resolved = resolveRelativePath(currentFile, specifier);
-      if (resolved === undefined) return;
-      const target = locateInRoots(resolved, roots);
+      if (specifier?.startsWith(".") !== true) return;
+      const target = locateInRoots(
+        paths.map((path) => posix.join(posix.dirname(path), specifier)),
+        roots,
+      );
       if (target === undefined) return;
 
       const sameModule = fromCoords !== undefined && fromCoords.root === target.root && fromCoords.name === target.name;
@@ -143,7 +109,7 @@ export const deepModuleBoundaries: RuleModule = {
 
       if (target.inside.length === 1) return;
 
-      if (isTestPath(resolved, testFolders)) {
+      if (isTestPath(target.path, testFolders)) {
         if (!sameModule || !fromIsTest) {
           context.report({ node, messageId: "crossModuleFixture", data: { specifier } });
         }

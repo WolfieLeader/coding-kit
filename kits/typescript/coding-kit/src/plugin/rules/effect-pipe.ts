@@ -179,7 +179,7 @@ function buildPipedReplacement(context: RuleContext, steps: readonly string[], s
 }
 
 function hasCommentsOutsideSubject(context: RuleContext, outer: AstNode, subject: AstNode): boolean {
-  const comments = context.sourceCode.getAllComments?.() ?? [];
+  const comments = context.sourceCode.getAllComments();
   for (const c of comments) {
     if (c.range[0] >= outer.range[0] && c.range[1] <= outer.range[1]) {
       if (c.range[0] < subject.range[0] || c.range[1] > subject.range[1]) {

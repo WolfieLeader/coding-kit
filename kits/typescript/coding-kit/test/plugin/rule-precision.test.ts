@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { checkEffectiveConfig } from "../../src/oxlint/effective-config.ts";
 import { defineCodingKitConfig } from "../../src/oxlint/index.ts";
-import { isAllowedRelativePath, type RuleContext } from "../../src/plugin/ast.ts";
+import { configRelativePaths, isAllowedRelativePath, type RuleContext } from "../../src/plugin/ast.ts";
 import plugin from "../../src/plugin/index.ts";
 
 RuleTester.describe = describe;
@@ -283,7 +283,19 @@ function runOxlintJson(configPath: string, files: readonly string[], cwd: string
   }
 }
 
-describe("no-dynamic-member-write workspace-root allowPaths (#137)", () => {
+/** A config in `folder` that keeps the modules under `features` apart, with both boundary rules. */
+function boundaryConfig(folder: string, features: string): string {
+  const cfg = join(folder, ".oxlintrc.json");
+  const patterns = [{ regex: "internal", message: "Use index.ts." }];
+  const rules = {
+    "coding-kit/deep-module-boundaries": ["error", { roots: [features] }],
+    "coding-kit/import-boundaries": ["error", { policies: [{ files: ["docs/**", `${features}/**`], patterns }] }],
+  };
+  writeFileSync(cfg, JSON.stringify({ plugins: [], jsPlugins: [pluginEntry], rules }), "utf8");
+  return cfg;
+}
+
+describe("path options in a monorepo", () => {
   let rootDir = "";
   let pkgDir = "";
   let allowedFile = "";
@@ -353,19 +365,59 @@ describe("no-dynamic-member-write workspace-root allowPaths (#137)", () => {
   });
 
   it("rejects .. traversal and paths outside workspace root", () => {
-    const makeCtx = (filename: string, cwd?: string): RuleContext => ({
-      filename,
-      ...(cwd !== undefined ? { cwd } : {}),
-      sourceCode: { getText: () => "", getLocFromIndex: () => ({ line: 1, column: 0 }) },
-      report: () => {},
-    });
+    const at = (filename: string, allowPaths: readonly string[]): boolean =>
+      isAllowedRelativePath({ filename, cwd: pkgDir }, allowPaths);
 
-    expect(
-      isAllowedRelativePath(makeCtx(join(pkgDir, "src/core/dom/../../features/page.ts"), pkgDir), ["src/core/dom"]),
-    ).toBe(false);
-    expect(isAllowedRelativePath(makeCtx("src/core/dom/../../features/page.ts"), ["src/core/dom"])).toBe(false);
-    expect(isAllowedRelativePath(makeCtx("/tmp/evil.ts", pkgDir), ["tmp"])).toBe(false);
-    expect(isAllowedRelativePath(makeCtx("/src/core/dom/evil.ts", pkgDir), ["src/core/dom"])).toBe(false);
+    expect(at(join(pkgDir, "src/core/dom/../../features/page.ts"), ["src/core/dom"])).toBe(false);
+    expect(at("src/core/dom/../../features/page.ts", ["src/core/dom"])).toBe(false);
+    expect(at("/tmp/evil.ts", ["tmp"])).toBe(false);
+    expect(at("/src/core/dom/evil.ts", ["src/core/dom"])).toBe(false);
+    // An entry that names no folder allows nothing, not everything.
+    expect(at("src/core/dom/image.ts", ["", "/", "./"])).toBe(false);
+  });
+
+  // One monorepo config is run from the root, from a package, and by an editor. Each must report the same.
+  it.each([
+    ["the root's config, run from the root", "root", "apps/web/src/features", "."],
+    ["the root's config, run from the package", "root", "apps/web/src/features", "apps/web"],
+    ["the package's own config, run from the root", "package", "src/features", "."],
+    ["the package's own config, run from the package", "package", "src/features", "apps/web"],
+  ])("finds the same boundary breaks with %s", (_name, owner, features, from) => {
+    const cfg = boundaryConfig(owner === "root" ? rootDir : pkgDir, features);
+    const cart = join(pkgDir, "src", "features", "cart");
+    mkdirSync(cart, { recursive: true });
+    writeFileSync(join(cart, "index.ts"), 'export { price } from "../catalog/lib/internal.ts";\n', "utf8");
+
+    const found = runOxlintJson(cfg, [join(cart, "index.ts")], join(rootDir, from)).map(({ code }) => code);
+    rmSync(cfg);
+    expect(found.toSorted()).toEqual(["coding-kit(deep-module-boundaries)", "coding-kit(import-boundaries)"]);
+  });
+
+  // A linked folder has two paths, and a boundary written for either one holds.
+  it.each(["apps/web/src/linked", "shared"])("finds the boundary breaks of a linked folder under `%s`", (features) => {
+    const cart = join(rootDir, "shared", "cart");
+    mkdirSync(cart, { recursive: true });
+    writeFileSync(join(cart, "index.ts"), 'export { price } from "../catalog/lib/internal.ts";\n', "utf8");
+    const link = join(pkgDir, "src", "linked");
+    rmSync(link, { force: true });
+    symlinkSync(join(rootDir, "shared"), link);
+    const cfg = boundaryConfig(rootDir, features);
+
+    const found = runOxlintJson(cfg, ["apps/web/src/linked/cart/index.ts"], rootDir).map(({ code }) => code);
+    rmSync(cfg);
+    expect(found.toSorted()).toEqual(["coding-kit(deep-module-boundaries)", "coding-kit(import-boundaries)"]);
+  });
+
+  it("names a file from the folders that hold it only", () => {
+    const filename = join(rootDir, "apps", "api", "page.ts");
+    expect(configRelativePaths({ filename, cwd: pkgDir })).toEqual(["apps/api/page.ts"]);
+  });
+
+  it("reads a file that isn't on disk yet, in a folder reached through a symbolic link", () => {
+    const link = join(rootDir, "link");
+    symlinkSync(pkgDir, link);
+    expect(isAllowedRelativePath({ filename: "src/new/page.ts", cwd: link }, ["src/new"])).toBe(true);
+    expect(isAllowedRelativePath({ filename: join(link, "src/new/page.ts"), cwd: pkgDir }, ["src/new"])).toBe(true);
   });
 
   it("rejects global allowLiterals on no-plain-secret-compare and catch-all allowPaths on no-dynamic-member-write in checkEffectiveConfig", () => {
@@ -658,14 +710,7 @@ tsTester.run("no-sensitive-output (Bun.serve development error page)", getRule("
 
 describe("path boundaries accept folders and globs", () => {
   const at = (filename: string, allowPaths: readonly string[]): boolean =>
-    isAllowedRelativePath(
-      {
-        filename,
-        sourceCode: { getText: () => "", getLocFromIndex: () => ({ line: 1, column: 0 }) },
-        report: () => {},
-      },
-      allowPaths,
-    );
+    isAllowedRelativePath({ filename, cwd: "/repo" }, allowPaths);
 
   it("matches the README's `src/core/schemas/**` the same as the bare folder", () => {
     for (const entry of ["src/core/schemas", "src/core/schemas/", "src/core/schemas/**", "src/core/schemas/**/*"]) {

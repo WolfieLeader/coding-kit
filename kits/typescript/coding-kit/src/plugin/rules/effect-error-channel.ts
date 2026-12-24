@@ -121,12 +121,8 @@ function unwrapPipeChain(
   while (current?.type === "CallExpression") {
     const callee = unwrapExpression(current.callee);
     if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "pipe") {
-      for (const arg of current.arguments ?? []) {
-        const pipeMethod = getEffectMethod(arg, effectNames);
-        if (pipeMethod !== undefined && RECOVERY_PIPE_METHOD.test(pipeMethod)) {
-          hasRecovery = true;
-        }
-      }
+      const steps = current.arguments ?? [];
+      hasRecovery ||= steps.some((step) => RECOVERY_PIPE_METHOD.test(getStepMethod(step, effectNames)));
       current = unwrapExpression(callee.object);
       continue;
     }

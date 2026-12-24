@@ -8,7 +8,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { boundaries, coreOnlyImports, defineCodingKitConfig, domainPurity, override } from "../../src/oxlint/index.ts";
 import { RULE_PRECHECKS } from "../../src/plugin/fast.ts";
 import { codingKitRules } from "../../src/plugin/index.ts";
-import { testLinearPattern } from "../../src/plugin/rules/import-boundaries.ts";
+import { testLinearPattern, unsupportedPatternSyntax } from "../../src/plugin/rules/import-boundaries.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -679,6 +679,9 @@ describe("coreOnlyImports and additive import boundaries", () => {
       "^a)",
       "*a",
       "^[a-z",
+      "^[z-a]",
+      "^[\\S]",
+      "^a\\",
     ]) {
       expect(() => boundaries([{ files: ["src/**"], disallow: [regex], message }]), regex).toThrow(
         /coding-kit\/import-boundaries cannot match/,
@@ -705,6 +708,34 @@ describe("coreOnlyImports and additive import boundaries", () => {
     const start = performance.now();
     expect(testLinearPattern("^(a+)+$", `${"a".repeat(40)}!`)).toBe(false);
     expect(performance.now() - start).toBeLessThan(50);
+  });
+
+  it("reads a boundary pattern as RegExp does, or refuses it", () => {
+    const inputs = ["", "a", "d", "0", "-", ".", "aa", "a-", "-a", "a.d", "da", "w/a", "ad0", "(a", "[a]", "^", "]"];
+    const wrong: string[] = [];
+    let compared = 0;
+    /** Every text of up to `length` of these parts, put into a pattern by `make`. */
+    const compareAll = (parts: readonly string[], length: number, make: (body: string) => string, body = ""): void => {
+      const pattern = make(body);
+      if (unsupportedPatternSyntax(pattern) === undefined) {
+        compared += 1;
+        const native = new RegExp(pattern);
+        const isSame = inputs.every((input) => testLinearPattern(pattern, input) === native.test(input));
+        if (!isSame) wrong.push(pattern);
+      }
+      if (length > 0) for (const part of parts) compareAll(parts, length - 1, make, body + part);
+    };
+
+    const syntax = ["a", "-", ".", "\\", "[", "]", "(", ")", "|", "^", "$", "*", "+", "?", "?:", "d", "w"];
+    compareAll(syntax, 3, (body) => body);
+    const inClass = ["a", "d", "-", "^", "\\d", "\\w", "\\-", "\\]", ".", "["];
+    compareAll(inClass, 4, (body) => `^[${body}]$`);
+    const inGroup = ["a", "d", ".", "|", "^", "$", "a*", "d+", "a?", "(a|d)", "(?:a|)", "()"];
+    compareAll(inGroup, 3, (body) => `(${body})*d`);
+    compareAll(inGroup, 3, (body) => `^(?:${body})+$`);
+
+    expect(wrong).toEqual([]);
+    expect(compared).toBeGreaterThan(10_000);
   });
 
   it("keeps require-readable-spacing opt-in (out of default base) and bans Promise.allKeyed / Workers z.compile", () => {
@@ -1170,11 +1201,31 @@ const boundaryOptions = [
   { policies: [{ files: ["src/web/**"], patterns: [{ regex: "^pg$", message: "Import pg only inside core/." }] }] },
 ];
 const restricted = { messageId: "restricted", data: { specifier: "pg", message: "Import pg only inside core/." } };
+// A package's own policy: its globs count inside `scopeFiles` only.
+const scopedOptions = [
+  {
+    policies: [
+      {
+        ...boundaryOptions[0]?.policies[0],
+        files: ["**/*.ts"],
+        excludeFiles: ["**/db.ts"],
+        scopeFiles: ["apps/web/**"],
+        scopeExcludeFiles: ["apps/web/scripts/**"],
+      },
+    ],
+  },
+];
 tsTester.run("import-boundaries", getRule("import-boundaries"), {
   valid: [
     { code: 'import { Pool } from "pg";', filename: "src/core/db.ts", options: boundaryOptions },
     { code: 'import format from "pg-format";', filename: "src/web/page.tsx", options: boundaryOptions },
     { code: 'import { Pool } from "pg";', filename: "src/web/page.tsx" },
+    { code: "const pool = 1; export { pool };", filename: "src/web/page.tsx", options: boundaryOptions },
+    { code: "require(name); require(); load('pg');", filename: "src/web/page.tsx", options: boundaryOptions },
+    { code: 'import { Pool } from "pg";', filename: "apps/api/page.ts", options: scopedOptions },
+    { code: 'import { Pool } from "pg";', filename: "apps/web/scripts/seed.ts", options: scopedOptions },
+    { code: 'import { Pool } from "pg";', filename: "apps/web/db.ts", options: scopedOptions },
+    { code: 'import { Pool } from "pg";', filename: "apps/web/page.tsx", options: scopedOptions },
   ],
   invalid: [
     {
@@ -1184,6 +1235,8 @@ tsTester.run("import-boundaries", getRule("import-boundaries"), {
       errors: [restricted],
     },
     { code: 'export * from "pg";', filename: "src/web/db.ts", options: boundaryOptions, errors: [restricted] },
+    { code: 'export { Pool } from "pg";', filename: "src/web/db.ts", options: boundaryOptions, errors: [restricted] },
+    { code: 'import { Pool } from "pg";', filename: "apps/web/page.ts", options: scopedOptions, errors: [restricted] },
     {
       code: 'const pg = await import("pg");',
       filename: "src/web/load.ts",

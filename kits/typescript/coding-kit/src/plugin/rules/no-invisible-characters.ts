@@ -137,7 +137,7 @@ export const noInvisibleCharacters: RuleModule = {
       PrivateIdentifier: checkIdentifier,
       JSXIdentifier: checkIdentifier,
       "Program:exit"(node) {
-        const source = context.sourceCode.text ?? context.sourceCode.getText(node);
+        const source = context.sourceCode.text;
         // Blanked at the same length, so that an offset stays an offset in the file.
         const text = source.replace(REGION_FLAG, (flag) => " ".repeat(flag.length)).replace(LINE_BREAK, " ");
         const isolates = findTranslationIsolates(node, text);
