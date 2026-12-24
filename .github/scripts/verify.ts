@@ -74,6 +74,20 @@ const goModules = gitLines(["ls-files", "go.mod", "*/go.mod"])
   .lines.filter((file) => !file.includes("testdata/"))
   .map((file) => dirname(file));
 
+// How much of its own code the tests of a published Go module must reach, in percent. Raise a number when
+// the tests reach more. The npm package has its own in kits/typescript/coding-kit/vitest.config.ts.
+const goCoverage: Readonly<Record<string, number>> = { "kits/go/analyzers": 99, "kits/go/validate": 98 };
+
+// Runs a module's tests, then compares the total of `go tool cover` with $1.
+const goTestWithFloor = `
+profile=$(mktemp) || exit
+trap 'rm -f "$profile"' EXIT
+go test -race -count=1 -coverpkg=./... -coverprofile="$profile" ./... || exit
+go tool cover -func="$profile" | awk -v floor="$1" '
+  { reached = $NF + 0 }
+  END { print "the tests reach " reached "% of the code, and at least " floor "% is asked"; exit reached < floor }'
+`;
+
 // The tracked Markdown files, listed once per process.
 let markdown: readonly string[] | undefined;
 
@@ -463,12 +477,12 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
   if (matches(/(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^kits\/|^\.golangci\.yml$)/)) {
     for (const dir of goModules) {
       const label = dir === "." ? "root" : dir;
-      steps.push({
-        name: `go test (${label})`,
-        program: "go",
-        args: runFull ? ["test", "-race", "-count=1", "./..."] : ["test", "./..."],
-        cwd: dir,
-      });
+      const floor = runFull ? goCoverage[dir] : undefined;
+      const test =
+        floor === undefined
+          ? { program: "go", args: runFull ? ["test", "-race", "-count=1", "./..."] : ["test", "./..."] }
+          : { program: "sh", args: ["-c", goTestWithFloor, "sh", String(floor)] };
+      steps.push({ ...test, name: `go test (${label})`, cwd: dir });
     }
   }
 

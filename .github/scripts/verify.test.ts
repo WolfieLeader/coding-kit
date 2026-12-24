@@ -67,6 +67,14 @@ describe("selectSteps", () => {
     }
   });
 
+  // A module that is published without its floor would lose its tests without a word.
+  it("holds the published Go modules to how much of them their tests reach", () => {
+    const published = tracked.filter((file) => /^kits\/go\/[a-z]+\/CHANGELOG\.md$/.test(file));
+    const steps = selectSteps(undefined).filter((step) => step.name.startsWith("go test") && step.program === "sh");
+    expect(steps.map((step) => `${String(step.cwd)}/CHANGELOG.md`)).toEqual(published);
+    expect(steps.every((step) => Number(step.args.at(-1)) >= 98)).toBe(true);
+  });
+
   // Two runs of Blood in one package stop each other, so each waits for the one before it.
   it("runs the Blood kit's own steps one after the other when it changes", () => {
     const steps = selectSteps(["kits/blood/src/sql.blood"]).filter((step) => step.program === "blood");
