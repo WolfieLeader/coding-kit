@@ -1,14 +1,10 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
 import { describe, expect, it } from "vitest";
-import {
-  EXIT_CODE,
-  createCliOutput,
-  formatBoundedLines,
-  parseCliMode,
-  recordUndoEntry,
-} from "../cli.ts";
+
+import { EXIT_CODE, createCliOutput, formatBoundedLines, parseCliMode, recordUndoEntry } from "../cli.ts";
 
 describe("parseCliMode", () => {
   it("defaults to dry-run and non-interactive in CI or non-TTY", () => {

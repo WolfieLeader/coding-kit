@@ -108,10 +108,7 @@ export const FEATURE_MAP: readonly FeatureSpec[] = [
   },
 ];
 
-export function selectFeatures(
-  map: readonly FeatureSpec[],
-  ids: readonly string[],
-): readonly FeatureSpec[] {
+export function selectFeatures(map: readonly FeatureSpec[], ids: readonly string[]): readonly FeatureSpec[] {
   if (ids.length === 0) {
     return map;
   }

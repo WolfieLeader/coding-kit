@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { afterEach, describe, expect, it } from "vitest";
 
 import { scanFilesForInvisibleChars, scanTextForInvisibleChars } from "./check-unicode.ts";
@@ -41,7 +42,7 @@ describe("check-unicode", () => {
   });
 
   it("allows UTF-8 BOM at offset 0, ZWJ emoji, ZWNJ, and Variation Selectors", () => {
-    const sample = "\uFEFFconst emoji = \"👩\u200D💻\";\nconst vs = \"☀\uFE0F\";\nconst zwnj = \"می\u200Cخواهم\";\n";
+    const sample = '\uFEFFconst emoji = "👩\u200D💻";\nconst vs = "☀\uFE0F";\nconst zwnj = "می\u200Cخواهم";\n';
     expect(scanTextForInvisibleChars("src/ok.ts", sample)).toStrictEqual([]);
   });
 

@@ -4,6 +4,7 @@ import { availableParallelism, homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+
 import { withSuiteLock } from "./suite-lock.ts";
 
 export type Step = {
@@ -74,7 +75,10 @@ export function buildStepEnv(
   const env: NodeJS.ProcessEnv = { ...baseEnv };
   const res = spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8", env });
   if (res.status === 0) {
-    for (const key of res.stdout.split("\n").map((s) => s.trim()).filter(Boolean)) {
+    for (const key of res.stdout
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean)) {
       delete env[key];
     }
   } else {
@@ -376,7 +380,11 @@ type StepResult = { readonly ok: boolean; readonly show: boolean; readonly text:
 async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> {
   if (!commandExists(step.program)) {
     return step.optional === true
-      ? { ok: true, show: true, text: `skip  ${step.name}: nothing checked this, since ${step.program} isn't installed` }
+      ? {
+          ok: true,
+          show: true,
+          text: `skip  ${step.name}: nothing checked this, since ${step.program} isn't installed`,
+        }
       : { ok: false, show: true, text: `FAIL  ${step.name}\n  missing required tool: ${step.program}` };
   }
 
@@ -398,7 +406,11 @@ async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> 
   const indent = (text: string): string => text.replaceAll(/^/gm, "  ");
 
   if (status !== 0) {
-    const lines = [stdout, stderr].map((text) => text.trimEnd()).filter(Boolean).join("\n").split("\n");
+    const lines = [stdout, stderr]
+      .map((text) => text.trimEnd())
+      .filter(Boolean)
+      .join("\n")
+      .split("\n");
     const shown = lines.slice(-MAX_FAILURE_LINES);
     if (shown.length < lines.length) {
       shown.unshift(`... (${String(lines.length - shown.length)} earlier lines omitted)`);
@@ -415,7 +427,11 @@ async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> 
  */
 export async function runSteps(
   steps: readonly Step[],
-  { quiet, env, limit = Math.max(2, Math.floor(availableParallelism() / 3)) }: {
+  {
+    quiet,
+    env,
+    limit = Math.max(2, Math.floor(availableParallelism() / 3)),
+  }: {
     readonly quiet: boolean;
     readonly env: NodeJS.ProcessEnv;
     readonly limit?: number;
@@ -459,7 +475,12 @@ export function bufSteps(baseRef: string, cwd: string = process.cwd()): Step[] {
   if (base !== undefined && !gitLines(["cat-file", "-e", `${base}:buf.yaml`], cwd).ok) {
     return steps;
   }
-  steps.push({ name: "buf breaking", program: "buf", args: ["breaking", "--against", `.git#ref=${base ?? baseRef}`], cwd });
+  steps.push({
+    name: "buf breaking",
+    program: "buf",
+    args: ["breaking", "--against", `.git#ref=${base ?? baseRef}`],
+    cwd,
+  });
   return steps;
 }
 
@@ -626,9 +647,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     "knip.ts",
     "knip.config.ts",
     "knip.config.js",
-  ].some(
-    (name) => existsSync(name),
-  );
+  ].some((name) => existsSync(name));
   if (hasKnipConfig && matches(/\.(?:ts|tsx|js|jsx|mjs|cjs|json)$/)) {
     steps.push(
       {
@@ -658,16 +677,17 @@ async function main(): Promise<void> {
   const detected = options.full
     ? { fallbackFull: true, files: [] as readonly string[] }
     : detectChangedFiles(options.baseRef);
-  const tsFiles = (options.full || detected.fallbackFull
-    ? [
-        ...new Set([
-          ...gitLines(["ls-files", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs", "*.cts", "*.cjs"]).lines,
-          ...gitLines(["ls-files", "--others", "--exclude-standard"]).lines.filter((file) =>
-            /\.(?:[cm]?[tj]sx?)$/.test(file),
-          ),
-        ]),
-      ]
-    : detected.files.filter((file) => /\.(?:[cm]?[tj]sx?)$/.test(file))
+  const tsFiles = (
+    options.full || detected.fallbackFull
+      ? [
+          ...new Set([
+            ...gitLines(["ls-files", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs", "*.cts", "*.cjs"]).lines,
+            ...gitLines(["ls-files", "--others", "--exclude-standard"]).lines.filter((file) =>
+              /\.(?:[cm]?[tj]sx?)$/.test(file),
+            ),
+          ]),
+        ]
+      : detected.files.filter((file) => /\.(?:[cm]?[tj]sx?)$/.test(file))
   ).filter((file) => existsSync(file));
   const disableViolations = tsFiles.flatMap((file) => findDisallowedDisables(file, readFileSync(file, "utf8")));
   if (disableViolations.length > 0) {

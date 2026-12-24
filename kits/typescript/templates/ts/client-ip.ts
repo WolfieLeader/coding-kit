@@ -13,9 +13,7 @@ function normalizeIp(raw: string): string | null {
   if (trimmed.length === 0) {
     return null;
   }
-  const unmapped = trimmed.toLowerCase().startsWith("::ffff:")
-    ? trimmed.slice("::ffff:".length)
-    : trimmed;
+  const unmapped = trimmed.toLowerCase().startsWith("::ffff:") ? trimmed.slice("::ffff:".length) : trimmed;
   return isIP(unmapped) !== 0 ? unmapped : null;
 }
 
@@ -33,7 +31,7 @@ function parseIpv4ToUint32(ip: string): number | null {
     if (!Number.isInteger(octet) || octet < 0 || octet > 255) {
       return null;
     }
-    acc = (acc * 256) + octet;
+    acc = acc * 256 + octet;
   }
   return acc >>> 0;
 }
@@ -79,7 +77,7 @@ export function createTrustedProxyMatcher(entries: readonly string[]): TrustedPr
     if (ipInt === null) {
       return false;
     }
-    return ipv4Cidrs.some((cidr) => ((ipInt & cidr.mask) >>> 0) === cidr.network);
+    return ipv4Cidrs.some((cidr) => (ipInt & cidr.mask) >>> 0 === cidr.network);
   };
 }
 
@@ -101,10 +99,7 @@ export function extractClientIp(input: ClientIpInput): string | null {
     return remote;
   }
 
-  const headerValue =
-    typeof input.xForwardedFor === "string"
-      ? input.xForwardedFor
-      : input.xForwardedFor?.join(",");
+  const headerValue = typeof input.xForwardedFor === "string" ? input.xForwardedFor : input.xForwardedFor?.join(",");
   if (headerValue === undefined || headerValue.trim().length === 0) {
     return remote;
   }

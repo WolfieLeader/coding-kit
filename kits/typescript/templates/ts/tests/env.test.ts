@@ -1,5 +1,7 @@
 import { inspect } from "node:util";
+
 import { describe, expect, it } from "vitest";
+
 import { EnvError, optionalString, requireInt, requireString, requireUrl } from "../env.ts";
 
 describe("env", () => {

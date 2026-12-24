@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  FILE_FAIL,
-  FILE_WARN,
-  evaluateCodeShape,
-  parseExceptions,
-  ratchetExceptions,
-} from "./code-shape.ts";
+import { FILE_FAIL, FILE_WARN, evaluateCodeShape, parseExceptions, ratchetExceptions } from "./code-shape.ts";
 
 function repeatLines(count: number): string {
   return Array.from({ length: count }, (_, i) => `export const x${String(i)} = ${String(i)};`).join("\n") + "\n";

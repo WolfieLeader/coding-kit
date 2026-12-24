@@ -160,9 +160,7 @@ export function createCliOutput(mode: Pick<CliMode, "json">, streams: CliStreams
     },
     error(message: string, code: ExitCode = EXIT_CODE.ERROR, details?: Record<string, unknown>): ExitCode {
       if (mode.json) {
-        streams.stdout(
-          `${JSON.stringify({ ...details, ok: false, exitCode: code, error: message })}\n`,
-        );
+        streams.stdout(`${JSON.stringify({ ...details, ok: false, exitCode: code, error: message })}\n`);
       } else {
         streams.stderr(`error: ${message}\n`);
       }

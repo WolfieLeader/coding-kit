@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
+
 import { checkLockfileSingletons, checkPackageJsonDeps } from "./verify/check-deps.ts";
 import { auditBaseline, auditStrict } from "./verify/check-diff-integrity.ts";
 import { findForbiddenMarkers } from "./verify/check-dist.ts";
@@ -55,7 +57,8 @@ const sections = read("RULES.md")
   .map((text) => ({ rule: text.slice(0, text.indexOf("\n")), parts: text.split(/^✅/mu) }))
   .filter(({ rule }) => rule !== "Other checks");
 
-const examples = (text = ""): string[] => [...text.matchAll(/^```\w+\n([\s\S]*?)^```$/gmu)].map(([, code = ""]) => code);
+const examples = (text = ""): string[] =>
+  [...text.matchAll(/^```\w+\n([\s\S]*?)^```$/gmu)].map(([, code = ""]) => code);
 
 describe("RULES.md", () => {
   it("has a section for each check, and README.md links to it", () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { DEFAULT_ID_LENGTH, generateId, isValidId, parseId } from "../ids.ts";
 
 describe("ids", () => {

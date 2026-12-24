@@ -37,9 +37,7 @@ export function parseReports(text: string): Reports {
 export function formatReports(reports: Reports): string {
   return [...reports]
     .toSorted(([a], [b]) => (a < b ? -1 : 1))
-    .map(
-      ([place, { label, reason }]) => `${label}\t${place}${reason === "" ? "" : `\t${reason}`}\n`,
-    )
+    .map(([place, { label, reason }]) => `${label}\t${place}${reason === "" ? "" : `\t${reason}`}\n`)
     .join("");
 }
 
@@ -48,15 +46,11 @@ export function merge(before: Reports, places: Iterable<string>): Reports {
   const after = new Map<string, Report>();
   for (const place of places) {
     const old = before.get(place) ?? { label: "-", reason: "" };
-    after.set(
-      place,
-      old.label === "missed" || old.label === "dropped" ? { ...old, label: "real" } : old,
-    );
+    after.set(place, old.label === "missed" || old.label === "dropped" ? { ...old, label: "real" } : old);
   }
   for (const [place, old] of before) {
     if (after.has(place)) continue;
-    if (old.label === "real" || old.label === "missed")
-      after.set(place, { ...old, label: "missed" });
+    if (old.label === "real" || old.label === "missed") after.set(place, { ...old, label: "missed" });
     if (old.label === "dropped") after.set(place, old);
   }
   return after;
@@ -83,10 +77,7 @@ export function readReasons(): Reasons {
 export function readKit(kit: Kit): Map<string, Reports> {
   const rules = new Map<string, Reports>();
   for (const file of readdirSync(join(REPORTS, kit)).toSorted()) {
-    rules.set(
-      file.replace(/\.tsv$/, ""),
-      parseReports(readFileSync(join(REPORTS, kit, file), "utf8")),
-    );
+    rules.set(file.replace(/\.tsv$/, ""), parseReports(readFileSync(join(REPORTS, kit, file), "utf8")));
   }
   return rules;
 }
@@ -94,8 +85,7 @@ export function readKit(kit: Kit): Map<string, Reports> {
 export function writeKit(kit: Kit, rules: ReadonlyMap<string, Reports>): void {
   rmSync(join(REPORTS, kit), { recursive: true, force: true });
   mkdirSync(join(REPORTS, kit), { recursive: true });
-  for (const [rule, reports] of rules)
-    writeFileSync(join(REPORTS, kit, `${rule}.tsv`), formatReports(reports));
+  for (const [rule, reports] of rules) writeFileSync(join(REPORTS, kit, `${rule}.tsv`), formatReports(reports));
 }
 
 export function count(reports: Reports, label: Label): number {
@@ -121,9 +111,7 @@ export type Score = {
  * ones here, and its share says little; what makes people ignore a rule is `noisy`.
  */
 export function score(reports: Reports, files: number): Score {
-  const made = [...reports.values()].filter(
-    ({ label }) => label !== "missed" && label !== "dropped",
-  ).length;
+  const made = [...reports.values()].filter(({ label }) => label !== "missed" && label !== "dropped").length;
   const found = count(reports, "real");
   const labeled = found + count(reports, "false");
   if (labeled === 0)
@@ -148,15 +136,12 @@ export function checkReasons(
 ): string[] {
   const noisy = new Set<string>();
   for (const [kit, rules] of kits)
-    for (const [rule, reports] of rules)
-      if (score(reports, files[kit]).verdict === "noisy") noisy.add(rule);
+    for (const [rule, reports] of rules) if (score(reports, files[kit]).verdict === "noisy") noisy.add(rule);
   return [
     ...[...noisy]
       .filter((rule) => !reasons.has(rule))
       .map((rule) => `${rule} is noisy: narrow it, make it optional, or say why it stays on.`),
-    ...[...reasons.keys()]
-      .filter((rule) => !noisy.has(rule))
-      .map((rule) => `${rule} is not noisy: delete its reason.`),
+    ...[...reasons.keys()].filter((rule) => !noisy.has(rule)).map((rule) => `${rule} is not noisy: delete its reason.`),
   ];
 }
 
@@ -185,10 +170,7 @@ export function renderScores(
       dropped: count(reports, "dropped"),
       ...score(reports, files[kit]),
     }));
-    rows.sort(
-      (a, b) =>
-        (b.noise ?? -1) - (a.noise ?? -1) || b.reports - a.reports || (a.rule < b.rule ? -1 : 1),
-    );
+    rows.sort((a, b) => (b.noise ?? -1) - (a.noise ?? -1) || b.reports - a.reports || (a.rule < b.rule ? -1 : 1));
     lines.push(`## ${kit === "go" ? "Go" : "TypeScript"}`, "");
     lines.push(`${String(files[kit])} files.`, "");
     lines.push(

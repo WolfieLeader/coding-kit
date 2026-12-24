@@ -67,8 +67,7 @@ export async function lintTypeScript(dir: string, config: object, isOwn = true):
   const { diagnostics } = JSON.parse(stdout) as { readonly diagnostics: readonly Diagnostic[] };
   return diagnostics.flatMap(({ code, message, filename, labels }) => {
     const span = labels[0]?.span;
-    if (code === undefined)
-      throw new Error(`${dir}/${filename}:${String(span?.line ?? 0)}: ${message}`);
+    if (code === undefined) throw new Error(`${dir}/${filename}:${String(span?.line ?? 0)}: ${message}`);
     const [, plugin, rule] = /^(.+?)\((.+)\)$/.exec(code) ?? [];
     return rule === undefined || (isOwn && plugin !== "coding-kit")
       ? []
@@ -89,10 +88,7 @@ export async function buildGo(): Promise<string[]> {
   return [...names].map(([, name]) => name ?? "");
 }
 
-type GoOutput = Record<
-  string,
-  Record<string, readonly { readonly posn: string }[] | { readonly error: string }>
->;
+type GoOutput = Record<string, Record<string, readonly { readonly posn: string }[] | { readonly error: string }>>;
 
 /** Fails when a package does not compile. */
 export async function lintGo(dir: string, env: NodeJS.ProcessEnv): Promise<Found[]> {

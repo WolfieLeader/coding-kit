@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+
 import { LOCKED_DISABLE_RULES } from "./verify.ts";
 
 /**
@@ -124,14 +125,14 @@ function parseDiff(diff: string): FileDiff[] {
   for (const line of diff.split("\n")) {
     const [, from, file] = /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/.exec(line) ?? [];
     const current = files.at(-1);
-    if (from !== undefined && file !== undefined) files.push({ from, file, isDeleted: false, hasConflict: false, added: [], removed: [] });
+    if (from !== undefined && file !== undefined)
+      files.push({ from, file, isDeleted: false, hasConflict: false, added: [], removed: [] });
     else if (current === undefined || line.startsWith("--- ") || line.startsWith("+++ ")) continue;
     else if (line.startsWith("deleted file mode ")) current.isDeleted = true;
     else if (line.startsWith("+")) {
       current.added.push(line.slice(1).trim());
       current.hasConflict ||= CONFLICT_RE.test(line);
-    }
-    else if (line.startsWith("-")) current.removed.push(line.slice(1).trim());
+    } else if (line.startsWith("-")) current.removed.push(line.slice(1).trim());
   }
   return files;
 }
@@ -216,13 +217,18 @@ export function auditBaseline(file: string, before: string | undefined, after: s
     if (LOCKED_DISABLE_RULES.includes(rule)) return [`${file} silences ${rule}, which is locked: fix the code`];
     const old = was === undefined ? count : (was.get(rule) ?? 0);
     return count > old
-      ? [`${file} grew for ${rule}, from ${String(old)} to ${String(count)}: fix the code, and run oxlint --prune-suppressions`]
+      ? [
+          `${file} grew for ${rule}, from ${String(old)} to ${String(count)}: fix the code, and run oxlint --prune-suppressions`,
+        ]
       : [];
   });
 }
 
 function git(args: readonly string[]): string | undefined {
-  const res = spawnSync("git", ["-c", "core.quotePath=false", ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  const res = spawnSync("git", ["-c", "core.quotePath=false", ...args], {
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
   return res.status === 0 ? res.stdout : undefined;
 }
 
@@ -231,7 +237,8 @@ function main(): void {
   const base = git(["merge-base", ref, "HEAD"])?.trim();
   // The flags undo the git settings that would change how the diff reads.
   const plain = ["--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short"];
-  const diff = base === undefined ? undefined : git(["diff", ...plain, "--text", "--unified=0", "--find-renames", base]);
+  const diff =
+    base === undefined ? undefined : git(["diff", ...plain, "--text", "--unified=0", "--find-renames", base]);
   if (base === undefined || diff === undefined) {
     console.error(`diff integrity: no commit in common with ${ref}: fetch it, or pass another base`);
     process.exit(2);

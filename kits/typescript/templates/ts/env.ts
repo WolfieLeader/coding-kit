@@ -46,11 +46,7 @@ export function requireString(name: string, source: EnvSource = process.env): st
 /**
  * Reads an optional environment variable, returning `fallback` when unset or blank.
  */
-export function optionalString(
-  name: string,
-  fallback: string,
-  source: EnvSource = process.env,
-): string {
+export function optionalString(name: string, fallback: string, source: EnvSource = process.env): string {
   const raw = readRaw(name, source);
   if (raw === undefined) {
     return fallback;
@@ -62,11 +58,7 @@ export function optionalString(
 /**
  * Reads a required base-10 safe integer with optional inclusive bounds.
  */
-export function requireInt(
-  name: string,
-  options: IntOptions = {},
-  source: EnvSource = process.env,
-): number {
+export function requireInt(name: string, options: IntOptions = {}, source: EnvSource = process.env): number {
   const raw = requireString(name, source);
   if (!INT_PATTERN.test(raw)) {
     throw new EnvError(name, "must be an integer");
@@ -87,11 +79,7 @@ export function requireInt(
 /**
  * Reads a required URL and verifies that its protocol is in the allowlist.
  */
-export function requireUrl(
-  name: string,
-  options: UrlOptions = {},
-  source: EnvSource = process.env,
-): URL {
+export function requireUrl(name: string, options: UrlOptions = {}, source: EnvSource = process.env): URL {
   // Not `new URL()`: the error it throws holds the whole value.
   const parsed = URL.parse(requireString(name, source));
   if (parsed === null) {

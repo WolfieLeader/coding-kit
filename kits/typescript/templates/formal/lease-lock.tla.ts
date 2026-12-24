@@ -76,6 +76,4 @@ export const storageMatchesLatestWriter = () =>
   lastWriterToken === storageMaxToken && storageMaxToken >= 0 && storageMaxToken <= currentToken;
 
 export const activeLeaseMatchesToken = () =>
-  leaseOwner === "none" ||
-  leaseExpired ||
-  getWorkerToken(leaseOwner) === currentToken;
+  leaseOwner === "none" || leaseExpired || getWorkerToken(leaseOwner) === currentToken;

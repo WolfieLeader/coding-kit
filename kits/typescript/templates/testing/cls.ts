@@ -220,10 +220,7 @@ export type MeasurePageClsOptions = {
  * Navigate to `url` with the CLS observer armed from byte zero, execute optional interactions,
  * drain trailing layout-shift records, and evaluate the maximum session window against `budget`.
  */
-export async function measurePageCls(
-  page: PlaywrightLikePage,
-  options: MeasurePageClsOptions,
-): Promise<ClsReport> {
+export async function measurePageCls(page: PlaywrightLikePage, options: MeasurePageClsOptions): Promise<ClsReport> {
   await page.addInitScript(CLS_OBSERVER_INIT_SCRIPT);
   await page.goto(options.url, { waitUntil: "load" });
   if (options.onLoaded !== undefined) {

@@ -2,6 +2,7 @@ import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 /**
@@ -238,7 +239,9 @@ export function checkSingleSharedDbContainer(
 
 describe("CI workflow & container guards", () => {
   it("verifies kits/github-actions/templates/verify.yml honors ARM64 runner, triggers, draft skip, and clean-worktree gate", () => {
-    const verifyYmlPath = resolve(fileURLToPath(new URL("../../../github-actions/templates/verify.yml", import.meta.url)));
+    const verifyYmlPath = resolve(
+      fileURLToPath(new URL("../../../github-actions/templates/verify.yml", import.meta.url)),
+    );
     const yaml = readFileSync(verifyYmlPath, "utf8");
 
     expect(
@@ -256,7 +259,9 @@ describe("CI workflow & container guards", () => {
   });
 
   it("verifies kits/github-actions/templates/image.yml honors ARM64 runner, triggers, draft skip, timeouts, and a separate publish job", () => {
-    const imageYmlPath = resolve(fileURLToPath(new URL("../../../github-actions/templates/image.yml", import.meta.url)));
+    const imageYmlPath = resolve(
+      fileURLToPath(new URL("../../../github-actions/templates/image.yml", import.meta.url)),
+    );
     const yaml = readFileSync(imageYmlPath, "utf8");
 
     expect(

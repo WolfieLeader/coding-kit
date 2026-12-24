@@ -12,7 +12,6 @@ import { join } from "node:path";
 
 import plugin from "../kits/typescript/coding-kit/src/plugin/index.ts";
 import { buildGo, lintGo, lintTypeScript } from "./lint.ts";
-import { checkFiles, checkout, type GoRepo, REPOS, type TypeScriptRepo } from "./repos.ts";
 import {
   checkReasons,
   count,
@@ -28,22 +27,11 @@ import {
   writeKit,
   writeScores,
 } from "./reports.ts";
+import { checkFiles, checkout, type GoRepo, REPOS, type TypeScriptRepo } from "./repos.ts";
 
 type Places = Map<string, Set<string>>;
 
-const TYPESCRIPT_FILES = [
-  ".ts",
-  ".tsx",
-  ".js",
-  ".jsx",
-  ".mjs",
-  ".cjs",
-  ".mts",
-  ".cts",
-  ".astro",
-  ".vue",
-  ".svelte",
-];
+const TYPESCRIPT_FILES = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".astro", ".vue", ".svelte"];
 const FILES: Readonly<Record<Kit, number>> = {
   typescript: REPOS.typescript.reduce((sum, { files }) => sum + files, 0),
   go: REPOS.go.reduce((sum, { files }) => sum + files, 0),
@@ -98,9 +86,7 @@ async function runGo(repos: readonly GoRepo[]): Promise<Places> {
 function printChanges(rule: string, before: Reports, after: Reports): boolean {
   if (formatReports(before) === formatReports(after)) return false;
   const added = [...after.keys()].filter((place) => !before.has(place));
-  const gone = [...before].filter(
-    ([place]) => !after.has(place) || after.get(place)?.label === "missed",
-  );
+  const gone = [...before].filter(([place]) => !after.has(place) || after.get(place)?.label === "missed");
   console.log(`${rule}: ${String(added.length)} added, ${String(gone.length)} gone`);
   for (const place of added.slice(0, 20)) console.log(`  + ${place}`);
   for (const [place, { label }] of gone.slice(0, 20)) console.log(`  - ${place} (${label})`);
@@ -109,9 +95,7 @@ function printChanges(rule: string, before: Reports, after: Reports): boolean {
 
 async function main(args: readonly string[]): Promise<void> {
   const check = args.includes("--check");
-  const kits = KITS.filter(
-    (kit) => args.includes(kit) || !KITS.some((other) => args.includes(other)),
-  );
+  const kits = KITS.filter((kit) => args.includes(kit) || !KITS.some((other) => args.includes(other)));
 
   const record = new Map<Kit, Map<string, Reports>>(KITS.map((kit) => [kit, readKit(kit)]));
   let changed = false;
@@ -143,9 +127,7 @@ async function main(args: readonly string[]): Promise<void> {
   else writeScores(scores);
 
   if (missed > 0) {
-    console.error(
-      `\n${String(missed)} real reports are missed: fix the rule, or correct a label that was wrong.`,
-    );
+    console.error(`\n${String(missed)} real reports are missed: fix the rule, or correct a label that was wrong.`);
     process.exitCode = 1;
   }
   for (const problem of checkReasons(record, FILES, reasons)) {

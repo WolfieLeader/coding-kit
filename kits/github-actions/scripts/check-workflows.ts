@@ -213,12 +213,7 @@ function recordImage(
 
 // parsePins records each pin of a file under what it pins, such as "the commit of
 // actions/checkout", and reports each remote action that is not pinned to a commit.
-function parsePins(
-  lines: readonly string[],
-  file: string,
-  pins: Map<string, Occurrence[]>,
-  findings: Finding[],
-): void {
+function parsePins(lines: readonly string[], file: string, pins: Map<string, Occurrence[]>, findings: Finding[]): void {
   // The action of the step being read, the step's indent, and the indent of its `with:`.
   let action = "";
   let stepIndent = -1;

@@ -105,9 +105,7 @@ export function runTlcSpec(tlc: TlcCommand, specPath: string): { readonly ok: bo
       encoding: "utf8",
       stdio: "pipe",
     });
-    const output = [res.stdout, res.stderr]
-      .filter(Boolean)
-      .join("\n");
+    const output = [res.stdout, res.stderr].filter(Boolean).join("\n");
     return evaluateTlaTsOutput(res.status ?? 1, output);
   }
 
@@ -125,25 +123,13 @@ export function runTlcSpec(tlc: TlcCommand, specPath: string): { readonly ok: bo
 
   const metaDir = mkdtempSync(join(tmpdir(), "tlc-meta-"));
   try {
-    const args = [
-      ...tlc.baseArgs,
-      "-workers",
-      "auto",
-      "-cleanup",
-      "-metadir",
-      metaDir,
-      "-config",
-      cfgPath,
-      specPath,
-    ];
+    const args = [...tlc.baseArgs, "-workers", "auto", "-cleanup", "-metadir", metaDir, "-config", cfgPath, specPath];
     const res = spawnSync(tlc.program, args, {
       cwd: dirname(specPath),
       encoding: "utf8",
       stdio: "pipe",
     });
-    const output = [res.stdout, res.stderr]
-      .filter(Boolean)
-      .join("\n");
+    const output = [res.stdout, res.stderr].filter(Boolean).join("\n");
     return { ok: res.status === 0, output };
   } finally {
     rmSync(metaDir, { recursive: true, force: true });

@@ -111,7 +111,6 @@ export const activeLeaseBelongsToCurrentHolder = () =>
 // Fails immediately if a stale worker's `release()` can delete the store record without checking `storeToken === tok`.
 export const noStolenActiveLease = () => {
   const currentHolderStillRunning =
-    nextToken > 0 &&
-    ((w1Token === nextToken && w1Phase !== "idle") || (w2Token === nextToken && w2Phase !== "idle"));
+    nextToken > 0 && ((w1Token === nextToken && w1Phase !== "idle") || (w2Token === nextToken && w2Phase !== "idle"));
   return !currentHolderStillRunning || storeStatus !== "none";
 };

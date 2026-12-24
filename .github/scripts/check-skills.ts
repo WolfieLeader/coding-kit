@@ -52,7 +52,9 @@ function parseArgs(argv: readonly string[]): { readonly skillsDir: string; reado
       agentsDir = path.resolve(next);
       i += 1;
     } else {
-      console.error(`Usage: node .github/scripts/check-skills.ts [--root <dir>] [--skills-dir <dir>] [--agents-dir <dir>]`);
+      console.error(
+        `Usage: node .github/scripts/check-skills.ts [--root <dir>] [--skills-dir <dir>] [--agents-dir <dir>]`,
+      );
       process.exit(2);
     }
   }
@@ -66,10 +68,7 @@ function parseArgs(argv: readonly string[]): { readonly skillsDir: string; reado
 function unquoteScalar(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    return trimmed
-      .slice(1, -1)
-      .replaceAll('\\"', '"')
-      .replaceAll("\\\\", "\\");
+    return trimmed.slice(1, -1).replaceAll('\\"', '"').replaceAll("\\\\", "\\");
   }
   if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
     return trimmed.slice(1, -1).replaceAll("''", "'");
@@ -416,7 +415,10 @@ function validateSkillFile(filePath: string, dirName: string, relPath: string, v
     validateAllowedTools(relPath, "allowed-tools", allowedTools, false, violations);
   }
 
-  const body = lines.slice(bodyStartLine - 1).join("\n").trim();
+  const body = lines
+    .slice(bodyStartLine - 1)
+    .join("\n")
+    .trim();
   if (body.length === 0) {
     violations.push({
       file: relPath,
@@ -507,7 +509,10 @@ function validateAgentFile(filePath: string, relPath: string, violations: Violat
     validateAllowedTools(relPath, "allowed-tools", allowedTools, true, violations);
   }
 
-  const body = lines.slice(bodyStartLine - 1).join("\n").trim();
+  const body = lines
+    .slice(bodyStartLine - 1)
+    .join("\n")
+    .trim();
   if (body.length === 0) {
     violations.push({
       file: relPath,

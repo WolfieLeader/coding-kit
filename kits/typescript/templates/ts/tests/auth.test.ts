@@ -1,5 +1,7 @@
 import { scrypt } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
+
 import { constantTimeEqual, hashPassword, scryptMaxMemFor, verifyPassword } from "../../setups/auth.ts";
 
 describe("auth setup primitives", () => {

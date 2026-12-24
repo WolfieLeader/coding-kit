@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { checkTypecheckBudget, parseExtendedDiagnostics, parseProfileArgs } from "./profile-typecheck.ts";
 
 describe("profile-typecheck", () => {

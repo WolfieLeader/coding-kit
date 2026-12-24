@@ -4,12 +4,9 @@ import { type Case, parseInvariant, problem } from "./cases.ts";
 
 const HEAD = "# A rule\n\nChecked by `one` (TypeScript) and `two` or `three` (Go).\n\n> **No Blood case:** why.\n\n";
 const block = (fence: string, code: string): string => `\`\`\`${fence}\n${code}\n\`\`\`\n`;
-const both = (title: string, code: string): string =>
-  `## ${title}\n\n${block("ts", code)}\n${block("go", code)}\n`;
+const both = (title: string, code: string): string => `## ${title}\n\n${block("ts", code)}\n${block("go", code)}\n`;
 const REST = both("Good: right", "ok()") + both("Look-alike: near", "near()");
-const parse = (cases: string): Case[] => [
-  ...(parseInvariant(HEAD + cases).cases.get("TypeScript") ?? []),
-];
+const parse = (cases: string): Case[] => [...(parseInvariant(HEAD + cases).cases.get("TypeScript") ?? [])];
 
 describe("an invariant's file", () => {
   it("names each kit's rule, and holds each case's files and marked lines", () => {
@@ -34,7 +31,11 @@ describe("an invariant's file", () => {
   });
 
   it.each([
-    ["a language that the text above the cases forgets", HEAD.replace("> **No Blood case:** why.", ""), "name the Blood rule"],
+    [
+      "a language that the text above the cases forgets",
+      HEAD.replace("> **No Blood case:** why.", ""),
+      "name the Blood rule",
+    ],
     ["a language with a rule that is also left out", `${HEAD}Also \`four\` (Blood).\n\n`, "name the Blood rule"],
   ])("refuses %s", (_, head, message) => {
     expect(() => parseInvariant(head + both("Bad: wrong", "x() // bad") + REST)).toThrow(message);

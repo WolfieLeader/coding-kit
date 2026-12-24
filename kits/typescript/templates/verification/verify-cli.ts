@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+
 import {
   FEATURE_MAP,
   selectFeatures,
@@ -83,7 +84,10 @@ function redactText(text: string): string {
   return SECRET_RES.reduce((redacted, secret) => redacted.replace(secret, "$1[REDACTED]"), text);
 }
 
-async function readBoundedText(response: Response, maxBytes: number): Promise<{ readonly text: string; readonly truncated: boolean }> {
+async function readBoundedText(
+  response: Response,
+  maxBytes: number,
+): Promise<{ readonly text: string; readonly truncated: boolean }> {
   if (response.body === null) {
     return { text: "", truncated: false };
   }
@@ -173,8 +177,7 @@ async function runHttpProbe(
     );
 
     const statusOk = response.status === probe.expectStatus;
-    const bodyOk =
-      probe.expectBodyIncludes === undefined || bodyText.includes(probe.expectBodyIncludes);
+    const bodyOk = probe.expectBodyIncludes === undefined || bodyText.includes(probe.expectBodyIncludes);
     const ok = statusOk && bodyOk;
     const detail = ok
       ? `HTTP ${String(response.status)}`
@@ -242,12 +245,7 @@ function runCliProbe(featureId: string, probe: CliProbe, outDir: string): ProbeR
   };
 }
 
-function runBrowserProbe(
-  featureId: string,
-  probe: BrowserProbe,
-  baseUrl: string,
-  outDir: string,
-): ProbeResult {
+function runBrowserProbe(featureId: string, probe: BrowserProbe, baseUrl: string, outDir: string): ProbeResult {
   const started = Date.now();
   const safeScreenshot = assertSafeSegment(probe.screenshotFile, "screenshot file");
   const screenshotPath = join(outDir, safeScreenshot);
@@ -284,9 +282,7 @@ function runBrowserProbe(
   };
 }
 
-export async function runVerification(
-  options: RunVerificationOptions,
-): Promise<VerificationSummary> {
+export async function runVerification(options: RunVerificationOptions): Promise<VerificationSummary> {
   const catalog = options.features ?? FEATURE_MAP;
   const selected = selectFeatures(catalog, options.featureIds ?? []);
   const dryRun = options.dryRun === true;
@@ -409,9 +405,7 @@ async function main(): Promise<void> {
   const summary = await runVerification({ featureIds, baseUrl, outDir, dryRun });
   for (const result of summary.results) {
     const tag = result.status === "passed" ? "ok  " : result.status === "skipped" ? "SKIP" : "FAIL";
-    console.log(
-      `${tag}  ${result.featureId}/${result.probeName} (${result.kind}) — ${result.detail}`,
-    );
+    console.log(`${tag}  ${result.featureId}/${result.probeName} (${result.kind}) — ${result.detail}`);
   }
 
   if (summary.failed > 0) {

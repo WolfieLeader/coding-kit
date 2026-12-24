@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+
 import { afterEach, describe, expect, it } from "vitest";
 
 const hooks = resolve(import.meta.dirname);
@@ -240,4 +241,3 @@ describe("commit-msg", () => {
     expect(commitMsg(message).status).toBe(1);
   });
 });
-

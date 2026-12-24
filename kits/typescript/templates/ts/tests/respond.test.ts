@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { AppError, err, ok } from "../errors.ts";
 import { errorResponse, jsonResponse, resultResponse } from "../respond.ts";
 
@@ -77,9 +78,7 @@ describe("respond", () => {
     expect(okRes.status).toBe(200);
     expect(await okRes.json()).toStrictEqual({ id: "ord_1" });
 
-    const errRes = resultResponse(
-      err(new AppError({ code: "CONFLICT", message: "Duplicate idempotency key" })),
-    );
+    const errRes = resultResponse(err(new AppError({ code: "CONFLICT", message: "Duplicate idempotency key" })));
     expect(errRes.status).toBe(409);
     expect(errRes.headers.get("cache-control")).toBe("no-store");
   });

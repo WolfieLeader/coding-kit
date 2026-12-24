@@ -41,7 +41,9 @@ export function applySecurityHeaders(response: Response, options: { readonly sen
 }
 
 /** Hono's `HTTPException`: its middleware throws one for 401, 403 and 413, with the answer inside. */
-function isHttpException(err: unknown): err is Error & { readonly status: number; readonly getResponse: () => Response } {
+function isHttpException(
+  err: unknown,
+): err is Error & { readonly status: number; readonly getResponse: () => Response } {
   return err instanceof Error && "getResponse" in err && "status" in err;
 }
 
@@ -90,7 +92,9 @@ export async function handleReadiness(deps: ServiceHealthDeps, timeoutMs = 2_000
   const signal = AbortSignal.timeout(timeoutMs);
   // Raced, because a check may ignore the signal: `pg` takes none.
   const timedOut = new Promise<never>((_resolve, reject) => {
-    signal.addEventListener("abort", () => reject(new DOMException("Readiness timed out", "TimeoutError")), { once: true });
+    signal.addEventListener("abort", () => reject(new DOMException("Readiness timed out", "TimeoutError")), {
+      once: true,
+    });
   });
   const check = async (): Promise<void> => {
     await deps.checkDatabase(signal);

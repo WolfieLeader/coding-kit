@@ -78,7 +78,8 @@ function forAll<T>(
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       throw new Error(
-        `Property failed (seed=${String(seed)}, case=${String(index)}, input=${JSON.stringify(sample)}): ${msg}`, { cause: error },
+        `Property failed (seed=${String(seed)}, case=${String(index)}, input=${JSON.stringify(sample)}): ${msg}`,
+        { cause: error },
       );
     }
   }

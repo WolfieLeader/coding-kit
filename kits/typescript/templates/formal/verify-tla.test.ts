@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import { evaluateTlaTsOutput, findTlaSpecs, resolveTlcCommand, runTlcSpec } from "./verify-tla.ts";
@@ -68,10 +69,7 @@ describe("verify-tla", () => {
 
       // Mutant-kill gate: prove every safety guard is actually tested by a non-tautological invariant.
       const leaseSrc = readFileSync(join(formalDir, "lease-lock.tla.ts"), "utf8");
-      const noFenceLease = leaseSrc.replace(
-        "if (tok < storageMaxToken) {",
-        "if (false && tok < storageMaxToken) {",
-      );
+      const noFenceLease = leaseSrc.replace("if (tok < storageMaxToken) {", "if (false && tok < storageMaxToken) {");
       expect(noFenceLease).not.toBe(leaseSrc);
       const leaseMutant = join(dir, "lease-no-fence.tla.ts");
       writeFileSync(leaseMutant, noFenceLease);

@@ -57,9 +57,7 @@ export function createLifecycle(options: LifecycleOptions): LifecycleCoordinator
     listeners.clear();
   };
 
-  const runHooks = async (
-    errors: { readonly name: string; readonly error: unknown }[],
-  ): Promise<void> => {
+  const runHooks = async (errors: { readonly name: string; readonly error: unknown }[]): Promise<void> => {
     // Run in reverse registration order: stop ingress first, then drain workers, then close pools.
     for (let i = hooks.length - 1; i >= 0; i -= 1) {
       const entry = hooks[i];
@@ -90,10 +88,7 @@ export function createLifecycle(options: LifecycleOptions): LifecycleCoordinator
         timer.unref();
       });
 
-      const outcome = await Promise.race([
-        runHooks(errors).then(() => "done" as const),
-        timeoutPromise,
-      ]);
+      const outcome = await Promise.race([runHooks(errors).then(() => "done" as const), timeoutPromise]);
 
       if (timer !== undefined) {
         clearTimeout(timer);

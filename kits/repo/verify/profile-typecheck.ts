@@ -120,10 +120,7 @@ export function parseProfileArgs(args: readonly string[]): ParsedProfileArgs {
  * Enforce compile-time performance budgets so slow type inference or runaway
  * generic instantiations are caught in CI before they slow down every agent turn.
  */
-export function checkTypecheckBudget(
-  metrics: TypecheckMetrics,
-  budget: TypecheckBudget,
-): BudgetCheckResult {
+export function checkTypecheckBudget(metrics: TypecheckMetrics, budget: TypecheckBudget): BudgetCheckResult {
   const violations: string[] = [];
 
   if (budget.maxTotalSeconds !== undefined) {
@@ -156,9 +153,7 @@ export function checkTypecheckBudget(
     } else if (metrics.memoryUsedK === undefined) {
       violations.push("missing 'Memory used' metric in --extendedDiagnostics output");
     } else if (metrics.memoryUsedK > budget.maxMemoryK) {
-      violations.push(
-        `Memory used ${String(metrics.memoryUsedK)}K exceeded budget ${String(budget.maxMemoryK)}K`,
-      );
+      violations.push(`Memory used ${String(metrics.memoryUsedK)}K exceeded budget ${String(budget.maxMemoryK)}K`);
     }
   }
 

@@ -1,7 +1,9 @@
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
+
 import type { FeatureSpec } from "./feature-map.ts";
 import { runVerification } from "./verify-cli.ts";
 
@@ -142,7 +144,14 @@ describe("runVerification", () => {
             owner: "platform",
             routes: [],
             probes: [
-              { kind: "cli", name: "missing", command: "no-such-command", args: [], expectExitCode: 0, expectStdoutIncludes: "ok" },
+              {
+                kind: "cli",
+                name: "missing",
+                command: "no-such-command",
+                args: [],
+                expectExitCode: 0,
+                expectStdoutIncludes: "ok",
+              },
             ],
             artifacts: [],
           },
@@ -170,9 +179,9 @@ describe("runVerification", () => {
           artifacts: [],
         },
       ];
-      await expect(
-        runVerification({ features: bad, baseUrl: "http://127.0.0.1:3000", outDir }),
-      ).rejects.toThrow(RangeError);
+      await expect(runVerification({ features: bad, baseUrl: "http://127.0.0.1:3000", outDir })).rejects.toThrow(
+        RangeError,
+      );
     } finally {
       rmSync(outDir, { recursive: true, force: true });
     }

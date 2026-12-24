@@ -8,8 +8,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { cachedFile } from "./repos.ts";
 import { KITS, readKit } from "./reports.ts";
+import { cachedFile } from "./repos.ts";
 
 const AROUND = 8;
 
@@ -32,8 +32,6 @@ for (const { place } of next) {
   const line = Number(at);
   console.log(`=== ${place}`);
   for (let i = Math.max(1, line - AROUND); i <= Math.min(lines.length, line + AROUND); i += 1) {
-    console.log(
-      `${i === line ? ">" : " "}${String(i).padStart(5)} ${(lines[i - 1] ?? "").slice(0, 200)}`,
-    );
+    console.log(`${i === line ? ">" : " "}${String(i).padStart(5)} ${(lines[i - 1] ?? "").slice(0, 200)}`);
   }
 }

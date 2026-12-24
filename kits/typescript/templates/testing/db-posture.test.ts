@@ -38,10 +38,9 @@ export async function inspectDbPosture(
 
   const tablesWithTruncate: string[] = [];
   for (const table of appendOnlyTables) {
-    const privRows = await db.query(
-      "SELECT has_table_privilege(current_user, $1, 'TRUNCATE') AS can_truncate",
-      [table],
-    );
+    const privRows = await db.query("SELECT has_table_privilege(current_user, $1, 'TRUNCATE') AS can_truncate", [
+      table,
+    ]);
     if (privRows[0]?.["can_truncate"] !== false) {
       tablesWithTruncate.push(table);
     }

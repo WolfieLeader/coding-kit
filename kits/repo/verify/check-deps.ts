@@ -19,17 +19,17 @@ function isBounded(spec: string): boolean {
   if (/^(?:workspace|catalog):/.test(spec)) return true;
   const range = spec.replace(/^(?:npm|jsr):(?:(?:@[^/@]+\/)?[^/@]+@)?/, "");
   return range.split("||").every((part) => {
-    const versions = part.trim().replaceAll(/([<>=~^])\s+/g, "$1").split(/\s+/);
-    return versions.every((version) => VERSION_RE.test(version)) && versions.some((version) => !version.startsWith(">"));
+    const versions = part
+      .trim()
+      .replaceAll(/([<>=~^])\s+/g, "$1")
+      .split(/\s+/);
+    return (
+      versions.every((version) => VERSION_RE.test(version)) && versions.some((version) => !version.startsWith(">"))
+    );
   });
 }
 
-export const DEFAULT_SINGLETON_PACKAGES: readonly string[] = [
-  "react",
-  "react-dom",
-  "effect",
-  "drizzle-orm",
-];
+export const DEFAULT_SINGLETON_PACKAGES: readonly string[] = ["react", "react-dom", "effect", "drizzle-orm"];
 
 export interface DepViolation {
   readonly kind: "exotic-spec" | "duplicate-singleton";
@@ -70,7 +70,10 @@ type Locked = {
 };
 
 /** The `packages:` of pnpm-lock.yaml v9, keyed `pkg@1.2.3:` or `'@scope/pkg@https://…':`, and the workspace's folders. */
-function readLockfile(lockfileYaml: string): { readonly packages: readonly Locked[]; readonly folders: ReadonlySet<string> } {
+function readLockfile(lockfileYaml: string): {
+  readonly packages: readonly Locked[];
+  readonly folders: ReadonlySet<string>;
+} {
   const packages: Locked[] = [];
   const folders = new Set<string>();
   let section = "";
