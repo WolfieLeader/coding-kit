@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -61,12 +61,20 @@ function importPath(fromFile: string, toFile: string): string {
   return relative.startsWith("../") ? relative : `./${relative}`;
 }
 
+function readArgs(args: readonly string[]) {
+  try {
+    return parseArgs({
+      args: [...args],
+      allowPositionals: true,
+      options: { out: { type: "string" }, check: { type: "boolean", default: false } },
+    });
+  } catch (err: unknown) {
+    return fail(`${err instanceof Error ? err.message : String(err)}\n${USAGE}`, 2);
+  }
+}
+
 async function prebuild(name: string, command: Command, args: readonly string[]): Promise<void> {
-  const { values, positionals } = parseArgs({
-    args: [...args],
-    allowPositionals: true,
-    options: { out: { type: "string" }, check: { type: "boolean", default: false } },
-  });
+  const { values, positionals } = readArgs(args);
   const [schemasArg, ...extra] = positionals;
   if (schemasArg === undefined || extra.length > 0 || values.out === undefined) fail(USAGE, 2);
   if (!values.out.endsWith(command.suffix)) {
@@ -98,11 +106,12 @@ async function prebuild(name: string, command: Command, args: readonly string[])
     return;
   }
 
+  mkdirSync(path.dirname(jsFile), { recursive: true });
   for (const [file, text] of files) writeFileSync(file, text);
   process.stdout.write(`${result.report(path.relative(process.cwd(), jsFile))}\n`);
 }
 
 const [name, ...rest] = process.argv.slice(2);
-const command = name === undefined ? undefined : COMMANDS[name];
+const command = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
 if (name === undefined || command === undefined) fail(USAGE, 2);
 await prebuild(name, command, rest);

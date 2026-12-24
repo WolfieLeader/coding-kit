@@ -14,12 +14,17 @@ import {
 } from "../ast.ts";
 
 const PLAYWRIGHT_TARGETS = new Set(["page", "context", "browserContext"]);
-const E2E_FILE_RE = /(?:^|[\\/])(?:e2e|journeys)[\\/]|[._-]e2e\.[cm]?[tj]sx?$/i;
+const E2E_FOLDER_RE = /(?:^|[\\/])(?:e2e|journeys)[\\/]/i;
+const E2E_NAME_RE = /[._-]e2e\.[cm]?[tj]sx?$/i;
 const DEFAULT_API_RE = /(?:^|\/|\*\*\/)api(?:\/|$|\?)|\/_serverFn(?:\/|$)/i;
 const EXTERNAL_URL_RE = /^https?:\/\/([^/?#]+)/i;
 const LOCALHOST_HOST_RE = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
 
-function isExternalThirdPartyUrl(pattern: string): boolean {
+/** `^https?://api.stripe.com/`. In `^https://[^/]+/`, the host is any one, also ours. */
+const EXTERNAL_PATTERN_RE = /^\^?https?\??:\/\/[^/]*[\w-]\.[a-z]{2,}(?::\d+)?(?:\/|$)/i;
+
+function isExternalThirdPartyUrl(pattern: string, isRegExp: boolean): boolean {
+  if (isRegExp) return EXTERNAL_PATTERN_RE.test(pattern);
   const match = EXTERNAL_URL_RE.exec(pattern.trim());
   if (match === null || match[1] === undefined) return false;
   return !LOCALHOST_HOST_RE.test(match[1]);
@@ -30,14 +35,13 @@ interface NoMockedApiOptions {
   readonly apiPrefixes?: readonly string[];
 }
 
-function extractRoutePatternText(arg: AstNode | undefined): string | undefined {
-  const node = unwrapExpression(arg);
+function extractRoutePatternText(node: AstNode | undefined): string | undefined {
   if (node === undefined) return undefined;
   const str = getStringValue(node);
   if (str !== undefined) return str;
   if (node.type === "Literal" && node.value instanceof RegExp) {
-    // `/\/api\/cart/` is about the path `/api/cart`.
-    return node.value.source.replaceAll("\\/", "/");
+    // `/\/api\/v1\.0/` is about the path `/api/v1.0`. A `\w` stays one.
+    return node.value.source.replaceAll(/\\([^\w])/g, "$1");
   }
   if (node.type === "TemplateLiteral") {
     return (node.quasis ?? []).map((q) => q.value.cooked ?? q.value.raw).join("*");
@@ -172,7 +176,7 @@ export const noMockedApiInJourneys: RuleModule = {
   },
   create(context) {
     const filename = context.filename;
-    if (!E2E_FILE_RE.test(filename)) {
+    if (!E2E_FOLDER_RE.test(filename) && !E2E_NAME_RE.test(filename)) {
       return {};
     }
     const options = (context.options?.[0] ?? {}) as NoMockedApiOptions;
@@ -187,12 +191,14 @@ export const noMockedApiInJourneys: RuleModule = {
         const receiver = getIdentifierName(unwrapExpression(callee.object));
         if (receiver === undefined || !PLAYWRIGHT_TARGETS.has(receiver)) return;
 
-        const patternText = extractRoutePatternText(node.arguments?.[0]);
+        const pattern = unwrapExpression(node.arguments?.[0]);
+        const patternText = extractRoutePatternText(pattern);
         if (patternText === undefined) return;
         const matchesApi =
           customPrefixes.length > 0
             ? customPrefixes.some((p) => patternText.includes(p))
-            : !isExternalThirdPartyUrl(patternText) && DEFAULT_API_RE.test(patternText);
+            : !isExternalThirdPartyUrl(patternText, pattern?.value instanceof RegExp) &&
+              DEFAULT_API_RE.test(patternText);
         if (!matchesApi) return;
         if (isAllowedHandler(node.arguments?.[1], context)) return;
 
