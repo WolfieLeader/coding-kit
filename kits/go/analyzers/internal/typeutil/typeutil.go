@@ -338,7 +338,8 @@ func IsContextRoot(info *types.Info, call *ast.CallExpr) bool {
 }
 
 // Words cuts a name or a key into lower-case words at '.', '_', '-', ' ' and case
-// changes: user.email, userEmail and user_email are all user, email.
+// changes: user.email, userEmail and user_email are all user, email. A name
+// without a word, such as _, is its own, so there is always a first and a last.
 func Words(name string) []string {
 	var (
 		ws    []string
@@ -365,6 +366,10 @@ func Words(name string) []string {
 	}
 
 	flush(len(runes))
+
+	if len(ws) == 0 {
+		return []string{name}
+	}
 
 	return ws
 }

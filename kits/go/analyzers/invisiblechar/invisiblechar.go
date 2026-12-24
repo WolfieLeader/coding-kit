@@ -54,6 +54,25 @@ var names = map[rune]string{
 	0xFFFB: "INTERLINEAR ANNOTATION TERMINATOR",
 }
 
+// ranges holds the ones that stand in a row. With names, the joiners and the
+// variation selectors, they are Unicode's Default_Ignorable_Code_Point: what a
+// program shows as nothing. Only the Mongolian variation selectors are left out,
+// which Mongolian text needs.
+var ranges = []struct {
+	first, last rune
+	name        string
+}{
+	{0x17B4, 0x17B5, "KHMER INHERENT VOWEL"},
+	{0x2065, 0x2065, "UNASSIGNED"},
+	{0x206A, 0x206F, "DEPRECATED FORMAT CHARACTER"},
+	{0xFFF0, 0xFFF8, "UNASSIGNED"},
+	{0x1BCA0, 0x1BCA3, "SHORTHAND FORMAT CHARACTER"},
+	{0x1D173, 0x1D17A, "MUSICAL SYMBOL FORMAT CHARACTER"},
+	{0xE0000, 0xE007F, "TAG CHARACTER"},
+	{0xE0080, 0xE00FF, "UNASSIGNED"},
+	{0xE01F0, 0xE0FFF, "UNASSIGNED"},
+}
+
 // regionFlag is the flag of England, Scotland or Wales: a black flag, gbeng,
 // gbsct or gbwls in tag letters, and the tag that ends them.
 var regionFlag = regexp.MustCompile(`^\x{1F3F4}\x{E0067}\x{E0062}` +
@@ -83,8 +102,10 @@ func lineBreak(src []byte, offset, size int) bool {
 }
 
 func name(r rune) (string, bool) {
-	if r >= 0xE0000 && r <= 0xE007F {
-		return "TAG CHARACTER", true
+	for _, row := range ranges {
+		if r >= row.first && r <= row.last {
+			return row.name, true
+		}
 	}
 	n, ok := names[r]
 

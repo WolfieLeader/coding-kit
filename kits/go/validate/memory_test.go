@@ -3,6 +3,7 @@ package validate_test
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -30,6 +31,32 @@ type Sparse struct {
 	E *string `json:"e" validate:"required"`
 }
 
+// Paid has rules that an object fails only for what another of its members says.
+type Paid struct {
+	Kind    string  `json:"k,omitzero"`
+	Number  *string `json:"number"     validate:"required_if=Kind c"`
+	Holder  *string `json:"holder"     validate:"required_if=Kind c"`
+	Expiry  *string `json:"expiry"     validate:"required_if=Kind c"`
+	Street  *string `json:"street"     validate:"required_with=Kind"`
+	City    *string `json:"city"       validate:"required_with=Kind"`
+	Region  *string `json:"region"     validate:"required_with=Kind"`
+	Postal  *string `json:"postal"     validate:"required_with=Kind"`
+	Country *string `json:"country"    validate:"required_with=Kind"`
+	Again   string  `json:"b,omitzero" validate:"eqfield=Kind"`
+	Limit   int     `json:"l,omitzero" validate:"required_with=Kind"`
+}
+
+// Hidden has rules that its tags don't show: an alias, one that reads another field, and those of a
+// struct inside that no document has to name.
+type Hidden struct {
+	Kind  string `json:"k,omitzero"`
+	Part1 string `json:"p1,omitzero" validate:"fieldcontains=Kind"`
+	Part2 string `json:"p2,omitzero" validate:"fieldcontains=Kind"`
+	Card1 string `json:"c1,omitzero" validate:"card"`
+	Card2 string `json:"c2,omitzero" validate:"card"`
+	In    Sparse `json:"in,omitzero"`
+}
+
 // Own decodes itself, and holds fields that have rules.
 type Own struct {
 	Named map[string]Tree `validate:"dive"`
@@ -44,6 +71,7 @@ func (o *Own) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // counts what the whole process allocates.
 func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's allocations.
 	v := validator.New(validator.WithRequiredStructEnabled())
+	v.RegisterAlias("card", "required_if=Kind c")
 	nest := func(open, end string, size int) string {
 		n := size / len(open+end)
 
@@ -55,6 +83,8 @@ func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's
 	inYAML := func(doc string) error { _, err := yaml.Parse[Tree](v, []byte(doc)); return err }
 	lines := func(doc string) error { _, err := validate.Parse[[]Sparse](v, []byte(doc)); return err }
 	need := func(doc string) error { _, err := validate.Parse[map[string][]Sparse](v, []byte(doc)); return err }
+	paid := func(doc string) error { _, err := validate.Parse[[]Paid](v, []byte(doc)); return err }
+	hidden := func(doc string) error { _, err := validate.Parse[[]Hidden](v, []byte(doc)); return err }
 	own := func(doc string) error { _, err := validate.Parse[Own](v, []byte(doc)); return err }
 	inTOON := func(doc string) error {
 		_, err := toon.Parse[map[string][]map[string]string](v, []byte(doc))
@@ -77,6 +107,8 @@ func TestMemory(t *testing.T) { //nolint:paralleltest // it counts the process's
 		{"JSON of rule failures in a type that decodes itself", own, `{"` + strings.Repeat("k", 500_000) + `":{"tags":` + list(`""`, 1_200) + `}}`},
 		{"JSON of missing members under one long key", need, `{"` + strings.Repeat("/", 1_000_000) + `":` + list("null", 100) + `}`},
 		{"JSON of empty objects", lines, list("{}", 340_000)},
+		{"JSON of objects that owe what one member asks for", paid, list(`{"k":"c"}`, 100_000)},
+		{"JSON of objects whose rules no tag shows", hidden, list(`{"k":"c"}`, 100_000)},
 		{"YAML aliases of one long string", inYAML, "a: &a " + strings.Repeat("A", 500_000) + "\nb: [" + strings.Repeat("*a,", 2_000) + "]\n"},
 		{"YAML aliases and rule failures", inYAML, "named:\n  ? &a " + strings.Repeat("A", 800_000) + "\n  : tags: [" +
 			strings.Repeat("*a, ", 8) + strings.Repeat(`"",`, 460) + "]\n"},
@@ -130,6 +162,31 @@ func TestLargeDocuments(t *testing.T) {
 	if got, err := validate.Parse[[]contact](v, []byte(rows)); err != nil || len(got) != 60_000 {
 		t.Errorf("60,000 rows with most fields left out: %d rows, %v", len(got), err)
 	}
+	type order struct {
+		Kind   string  `json:"kind"`
+		Number *string `json:"number" validate:"required_if=Kind card"`
+		Holder *string `json:"holder" validate:"required_if=Kind card"`
+		Expiry *string `json:"expiry" validate:"required_if=Kind card"`
+	}
+	orders := "[" + strings.TrimSuffix(strings.Repeat(`{"kind":"cash"},`, 60_000), ",") + "]"
+	if got, err := validate.Parse[[]order](v, []byte(orders)); err != nil || len(got) != 60_000 {
+		t.Errorf("60,000 orders that owe no card: %d orders, %v", len(got), err)
+	}
+	type embeds struct{ order }
+	if got, err := validate.Parse[[]embeds](v, []byte(orders)); err != nil || len(got) != 60_000 {
+		t.Errorf("60,000 orders in an embedded struct: %d orders, %v", len(got), err)
+	}
+	// v leaves each of the three structs alone while it is empty.
+	type shipment struct {
+		ID     int    `json:"id"`
+		Ship   Sparse `json:"ship,omitzero"   validate:"omitempty"`
+		Bill   Sparse `json:"bill,omitzero"   validate:"-"`
+		Pickup Sparse `json:"pickup,omitzero" validate:"structonly"`
+	}
+	ids := "[" + strings.TrimSuffix(strings.Repeat(`{"id":1},`, 60_000), ",") + "]"
+	if got, err := validate.Parse[[]shipment](v, []byte(ids)); err != nil || len(got) != 60_000 {
+		t.Errorf("60,000 shipments with no address: %d shipments, %v", len(got), err)
+	}
 	numbers := "[" + strings.TrimSuffix(strings.Repeat("7,", 500_000), ",") + "]"
 	if got, err := validate.Parse[[]int](v, []byte(numbers)); err != nil || len(got) != 500_000 {
 		t.Errorf("500,000 numbers: %d numbers, %v", len(got), err)
@@ -144,6 +201,47 @@ func TestLargeDocuments(t *testing.T) {
 	got, err := validate.Parse[weather](v, []byte(`{"daily":{"temperature":{"celsius":`+numbers+`}}}`))
 	if err != nil || len(got.DailyWeatherSummary.TemperatureReadings.DegreesCelsiusPerMinute) != 500_000 {
 		t.Errorf("500,000 numbers with a long name and no rule of their own: %v", err)
+	}
+}
+
+// TestLooksOnce holds the memory limit to one look at each object, beside v's own: a look for each
+// empty field made a type with 100 of them take 14 seconds for 1 MB.
+func TestLooksOnce(t *testing.T) {
+	t.Parallel()
+	looks := 0
+	v := validator.New(validator.WithRequiredStructEnabled())
+	v.RegisterStructValidation(func(validator.StructLevel) { looks++ }, Paid{})
+	rows := "[" + strings.TrimSuffix(strings.Repeat("{},", 20_000), ",") + "]"
+	if got, err := validate.Parse[[]Paid](v, []byte(rows)); err != nil || len(got) != 20_000 {
+		t.Errorf("20,000 empty objects: %d objects, %v", len(got), err)
+	}
+	if looks > 2*20_000 {
+		t.Errorf("20,000 objects were looked at %d times", looks)
+	}
+}
+
+// TestRuleOfTheWholeDocument lets a rule read the document from inside one row of it, which the look
+// at a single row can't give it.
+func TestRuleOfTheWholeDocument(t *testing.T) {
+	t.Parallel()
+	type row struct {
+		A *string `json:"a,omitzero"`
+		B *string `json:"b,omitzero"`
+		C *string `json:"c,omitzero"`
+	}
+	type sheet struct {
+		Kind string `json:"kind"`
+		Rows []row  `json:"rows" validate:"dive"`
+	}
+	v := validator.New(validator.WithRequiredStructEnabled())
+	v.RegisterStructValidation(func(sl validator.StructLevel) {
+		if whole, _ := reflect.TypeAssert[*sheet](sl.Top()); whole.Kind == "" {
+			sl.ReportError(whole.Kind, "kind", "Kind", "required", "")
+		}
+	}, row{})
+	rows := `{"kind":"a","rows":[` + strings.TrimSuffix(strings.Repeat("{},", 100_000), ",") + "]}"
+	if got, err := validate.Parse[sheet](v, []byte(rows)); err != nil || len(got.Rows) != 100_000 {
+		t.Errorf("100,000 rows: %d rows, %v", len(got.Rows), err)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"io"
 	"net/http"
@@ -59,4 +60,45 @@ func goodReadAtMost(gz *gzip.Reader) ([]byte, error) {
 	}
 
 	return plain, nil
+}
+
+func badOtherReaders(r *http.Request) {
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(r.Body) // want `unbounded read of http.Request.Body`
+
+	var v struct{}
+	_ = xml.NewDecoder(r.Body).Decode(&v) // want `unbounded read of http.Request.Body`
+}
+
+func badThroughVariable(w http.ResponseWriter, r *http.Request) {
+	body := r.Body
+	_, _ = io.ReadAll(body) // want `unbounded read of http.Request.Body`
+
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	_, _ = io.ReadAll(body) // want `unbounded read of http.Request.Body`
+	body = r.Body
+	_, _ = io.ReadAll(body)
+}
+
+// The function runs after the limit is set.
+func goodInFunction(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	read := func() ([]byte, error) { return io.ReadAll(r.Body) }
+	_, _ = read()
+}
+
+func badInFunction() http.HandlerFunc {
+	return func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body) // want `unbounded read of http.Request.Body`
+	}
+}
+
+var badInVariable = func(_ http.ResponseWriter, r *http.Request) {
+	_, _ = io.ReadAll(r.Body) // want `unbounded read of http.Request.Body`
+}
+
+func goodLimitInFunction(w http.ResponseWriter, r *http.Request) {
+	limit := func(n int64) { r.Body = http.MaxBytesReader(w, r.Body, n) }
+	limit(1 << 20)
+	_, _ = io.ReadAll(r.Body)
 }

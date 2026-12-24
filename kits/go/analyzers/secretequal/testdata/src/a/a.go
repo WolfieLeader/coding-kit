@@ -199,3 +199,41 @@ func badBuilt(header, token, given, key, tokenHash string) bool {
 func goodPublic(token, storedDigest, tokenURL, issuer string) bool {
 	return hashToken(token) == storedDigest && tokenURL != issuer && token != issuer+"/oauth/token"
 }
+
+// A name without a word in it.
+func __(s string) string { return s }
+
+func badNoWords(password, given string) bool {
+	return password == __(given) // want "compare secrets in constant time"
+}
+
+// The caller typed both.
+func goodTypedTwice(password, confirm, newPassword, repeatedPassword string) bool {
+	return password == confirm && newPassword != repeatedPassword
+}
+
+// The token of a confirmation mail is a secret, and so is a password on file.
+func badConfirmation(confirmationToken, given, confirm string, stored struct{ Password string }) bool {
+	return confirmationToken == given || // want "compare secrets in constant time"
+		stored.Password == confirm // want "compare secrets in constant time"
+}
+
+func goodTypedTwiceNamed(password, confirmPassword, confirmation, userPassword, adminPassword, adminConfirm string) bool {
+	return password == confirmPassword && password == confirmation && userPassword == confirmPassword && adminPassword == adminConfirm
+}
+
+func goodTypedTwiceConverted(passwordBytes, confirmBytes []byte, passwordStr, passwordConfirmStr string) bool {
+	return bytes.Equal(passwordBytes, confirmBytes) && passwordStr == passwordConfirmStr
+}
+
+// What the program holds comes from no form.
+func badConfirmOther(confirmPassword, dbPassword, expected string) bool {
+	return confirmPassword == dbPassword || // want "compare secrets in constant time"
+		confirmPassword == expected // want "compare secrets in constant time"
+}
+
+func badConfirmNoPassword(apiKey, confirmKey, passwordHash, confirmHash, confirmPasswordHash string) bool {
+	return apiKey == confirmKey || // want "compare secrets in constant time"
+		passwordHash == confirmHash || // want "compare secrets in constant time"
+		passwordHash == confirmPasswordHash // want "compare secrets in constant time"
+}

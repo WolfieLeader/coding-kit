@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 )
 
@@ -116,4 +117,96 @@ func badMinSelf(header []byte) []byte {
 	n := binary.BigEndian.Uint32(header)
 
 	return make([]byte, min(n, n+1)) // want "n comes from the wire"
+}
+
+func badInline(header []byte) []byte {
+	return make([]byte, binary.BigEndian.Uint32(header)) // want "comes from the wire"
+}
+
+func badInlineConverted(header []byte) []byte {
+	return make([]byte, 0, int(binary.BigEndian.Uint32(header))+4) // want "comes from the wire"
+}
+
+func badPlus(header []byte) []byte {
+	n := int(binary.BigEndian.Uint32(header)) + 4
+
+	return make([]byte, n) // want "n comes from the wire"
+}
+
+func badMap(header []byte) map[string]int {
+	n := binary.BigEndian.Uint32(header)
+
+	return make(map[string]int, n) // want "n comes from the wire"
+}
+
+func goodInlineMin(header []byte) []byte {
+	return make([]byte, min(binary.BigEndian.Uint32(header), maxFrame))
+}
+
+// A remainder is below what it is divided by.
+func goodRemainder(header []byte) []byte {
+	n := binary.BigEndian.Uint32(header) % maxFrame
+
+	return make([]byte, n)
+}
+
+// What is left of a buffer is no longer than the buffer.
+func goodRest(b []byte) []byte {
+	n := len(b) - int(binary.BigEndian.Uint32(b))
+
+	return make([]byte, n)
+}
+
+func badMinus(header []byte) []byte {
+	return make([]byte, binary.BigEndian.Uint32(header)-4) // want "comes from the wire"
+}
+
+func goodInlineCompared(b []byte) []byte {
+	if binary.BigEndian.Uint32(b) > maxFrame {
+		return nil
+	}
+
+	return make([]byte, int(binary.BigEndian.Uint32(b))+4)
+}
+
+func badInlineOther(a, b []byte) []byte {
+	if binary.BigEndian.Uint32(a) > maxFrame || binary.BigEndian.Uint32(b) > 0 {
+		return nil
+	}
+
+	return make([]byte, binary.BigEndian.Uint32(b)) // want "comes from the wire"
+}
+
+// The second length is another one: the header was read again, or moved on.
+func badInlineReused(r io.Reader, header []byte) ([]byte, []byte) {
+	if binary.BigEndian.Uint32(header) > maxFrame {
+		return nil, nil
+	}
+
+	key := make([]byte, binary.BigEndian.Uint32(header))
+	if _, err := io.ReadFull(r, header[:4]); err != nil {
+		return nil, nil
+	}
+
+	return key, make([]byte, binary.BigEndian.Uint32(header)) // want "comes from the wire"
+}
+
+func badInlineMoved(b []byte) []byte {
+	if binary.BigEndian.Uint32(b) > maxFrame {
+		return nil
+	}
+
+	b = b[4:]
+
+	return make([]byte, binary.BigEndian.Uint32(b)) // want "comes from the wire"
+}
+
+func goodInlinePrinted(b []byte) ([]byte, error) {
+	if binary.BigEndian.Uint32(b) > maxFrame {
+		return nil, fmt.Errorf("%w: %x", errTooLarge, b)
+	}
+
+	b = make([]byte, binary.BigEndian.Uint32(b))
+
+	return b, nil
 }

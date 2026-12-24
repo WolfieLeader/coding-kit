@@ -13,11 +13,13 @@
 package wirealloc
 
 import (
+	"cmp"
 	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -63,8 +65,9 @@ func run(pass *analysis.Pass) (any, error) {
 
 func checkBody(pass *analysis.Pass, body *ast.BlockStmt) {
 	lengths := wireLengths(pass.TypesInfo, body)
-	if len(lengths) == 0 {
-		return
+	report := func(size ast.Expr, name string) {
+		pass.Reportf(size.Pos(), "%s comes from the wire and sizes an allocation with no limit: "+
+			"compare it with a maximum and fail before the allocation", name)
 	}
 
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -78,11 +81,14 @@ func checkBody(pass *analysis.Pass, body *ast.BlockStmt) {
 		}
 
 		for _, size := range sizes(pass.TypesInfo, call) {
+			if length := wireLength(pass.TypesInfo, size); length != nil && !compared(pass.TypesInfo, body, length, call) {
+				report(size, types.ExprString(size))
+			}
+
 			for obj, defined := range lengths {
 				if uses(pass.TypesInfo, size, obj) && !clamped(pass.TypesInfo, size, obj) &&
 					!checked(pass.TypesInfo, body, obj, defined, call) {
-					pass.Reportf(size.Pos(), "%s comes from the wire and sizes an allocation with no limit: "+
-						"compare it with a maximum and fail before the allocation", obj.Name())
+					report(size, obj.Name())
 				}
 			}
 		}
@@ -101,7 +107,7 @@ func wireLengths(info *types.Info, body *ast.BlockStmt) map[types.Object]token.P
 		case *ast.FuncLit:
 			return false
 		case *ast.AssignStmt:
-			if len(n.Rhs) == 1 && len(n.Lhs) > 0 && isWireLength(info, n.Rhs[0]) {
+			if len(n.Rhs) == 1 && len(n.Lhs) > 0 && wireLength(info, n.Rhs[0]) != nil {
 				set(info, lengths, n.Lhs[0], n.Pos())
 			}
 		case *ast.CallExpr:
@@ -140,23 +146,38 @@ func readTarget(info *types.Info, call *ast.CallExpr) ast.Expr {
 	return addr.X
 }
 
-// isWireLength says whether e decodes a 32- or 64-bit length, through any
-// conversions.
-func isWireLength(info *types.Info, e ast.Expr) bool {
+// wireLength returns the call in e that decodes a 32- or 64-bit length, through
+// any conversions and arithmetic: int(binary.BigEndian.Uint32(b)) + 4. What a
+// length is taken from sets the limit: len(b) - int(binary.BigEndian.Uint32(b)).
+func wireLength(info *types.Info, e ast.Expr) *ast.CallExpr {
+	if sum, ok := ast.Unparen(e).(*ast.BinaryExpr); ok {
+		switch sum.Op {
+		case token.ADD, token.MUL, token.SHL:
+			return cmp.Or(wireLength(info, sum.X), wireLength(info, sum.Y))
+		case token.SUB:
+			return wireLength(info, sum.X)
+		default:
+			return nil
+		}
+	}
+
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
 	if !ok {
-		return false
+		return nil
 	}
 
 	if tv, isConv := info.Types[call.Fun]; isConv && tv.IsType() && len(call.Args) == 1 {
-		return isWireLength(info, call.Args[0])
+		return wireLength(info, call.Args[0])
 	}
 
-	fn := typeutil.CalleeFunc(info, call)
-	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != binary {
-		return false
+	if fn := typeutil.CalleeFunc(info, call); fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == binary && decodesLength(fn) {
+		return call
 	}
 
+	return nil
+}
+
+func decodesLength(fn *types.Func) bool {
 	if fn.Signature().Recv() != nil {
 		// ByteOrder methods on binary.BigEndian, LittleEndian and NativeEndian.
 		return fn.Name() == "Uint32" || fn.Name() == "Uint64"
@@ -174,14 +195,12 @@ func wide(t types.Type) bool {
 	return slices.Contains([]types.BasicKind{types.Int32, types.Int64, types.Uint32, types.Uint64, types.Int, types.Uint}, basic.Kind())
 }
 
-// sizes returns the length and capacity arguments of make([]T, ...) and the
-// argument of a Grow method or slices.Grow.
+// sizes returns the arguments of make that say how much to reserve, for a
+// slice, a map or a channel, and the argument of a Grow method or slices.Grow.
 func sizes(info *types.Info, call *ast.CallExpr) []ast.Expr {
 	if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok && id.Name == "make" && len(call.Args) > 1 {
 		if _, isBuiltin := info.Uses[id].(*types.Builtin); isBuiltin {
-			if _, isSlice := types.Unalias(info.TypeOf(call.Args[0])).Underlying().(*types.Slice); isSlice {
-				return call.Args[1:]
-			}
+			return call.Args[1:]
 		}
 
 		return nil
@@ -244,6 +263,54 @@ func uses(info *types.Info, e ast.Expr, obj types.Object) bool {
 	return found
 }
 
+// limits says whether e compares what uses finds with anything but zero.
+func limits(info *types.Info, e *ast.BinaryExpr, uses func(ast.Expr) bool) bool {
+	return slices.Contains([]token.Token{token.LSS, token.LEQ, token.GTR, token.GEQ}, e.Op) &&
+		!zero(info, e.X) && !zero(info, e.Y) && (uses(e.X) || uses(e.Y))
+}
+
+// compared says whether body compares the same length, decoded in place, before
+// alloc, and doesn't fill or move the buffer in between.
+func compared(info *types.Info, body *ast.BlockStmt, length, alloc *ast.CallExpr) bool {
+	decodes := func(e ast.Expr) bool {
+		call := wireLength(info, e)
+
+		return call != nil && types.ExprString(call) == types.ExprString(length)
+	}
+	isBuffer := func(e ast.Expr) bool { return buffer(e) == buffer(length.Args[0]) }
+	found := false
+
+	ast.Inspect(body, func(n ast.Node) bool {
+		if n == nil || n.Pos() >= alloc.Pos() {
+			return false
+		}
+
+		switch n := n.(type) {
+		case *ast.BinaryExpr:
+			found = found || limits(info, n, decodes)
+		case *ast.AssignStmt:
+			found = found && (n.End() > alloc.Pos() || !slices.ContainsFunc(n.Lhs, isBuffer))
+		case *ast.CallExpr:
+			// A read into the buffer, such as io.ReadFull, brings another length.
+			fn := typeutil.CalleeFunc(info, n)
+			found = found && (fn == nil || !strings.HasPrefix(fn.Name(), "Read") || !slices.ContainsFunc(n.Args, isBuffer))
+		}
+
+		return true
+	})
+
+	return found
+}
+
+// buffer writes out the b of b[4:8].
+func buffer(e ast.Expr) string {
+	if part, ok := ast.Unparen(e).(*ast.SliceExpr); ok {
+		return buffer(part.X)
+	}
+
+	return types.ExprString(ast.Unparen(e))
+}
+
 // checked says whether obj, set at defined, is compared, passed on or set
 // again somewhere in body before alloc.
 func checked(info *types.Info, body *ast.BlockStmt, obj types.Object, defined token.Pos, alloc *ast.CallExpr) bool {
@@ -257,8 +324,7 @@ func checked(info *types.Info, body *ast.BlockStmt, obj types.Object, defined to
 
 		switch n := n.(type) {
 		case *ast.BinaryExpr:
-			found = slices.Contains([]token.Token{token.LSS, token.LEQ, token.GTR, token.GEQ}, n.Op) &&
-				before(n) && !zero(info, n.X) && !zero(info, n.Y) && (uses(info, n.X, obj) || uses(info, n.Y, obj))
+			found = before(n) && limits(info, n, func(e ast.Expr) bool { return uses(info, e, obj) })
 		case *ast.CallExpr:
 			if n != alloc && before(n) && slices.ContainsFunc(n.Args, func(a ast.Expr) bool { return uses(info, a, obj) }) {
 				_, isConv := info.Types[n.Fun]

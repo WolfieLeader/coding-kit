@@ -244,16 +244,13 @@ func checkCompositeLit(pass *analysis.Pass, lit *ast.CompositeLit, stack []ast.N
 }
 
 func checkNewCall(pass *analysis.Pass, call *ast.CallExpr, stack []ast.Node, configured map[types.Object]bool) {
-	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
-	if !ok || id.Name != "new" || len(call.Args) != 1 {
+	if !isNew(pass.TypesInfo, call) || !typeutil.IsNamedType(pass.TypesInfo.TypeOf(call.Args[0]), "net/http", "Client") {
 		return
 	}
 
-	if _, isBuiltin := pass.TypesInfo.Uses[id].(*types.Builtin); !isBuiltin {
-		return
-	}
-
-	if !typeutil.IsNamedType(pass.TypesInfo.TypeOf(call.Args[0]), "net/http", "Client") {
+	// new(http.Client{...}) is a literal, and checked as one. A copy of another
+	// client has its limit, which http.DefaultClient lacks.
+	if !pass.TypesInfo.Types[call.Args[0]].IsType() && !isDefaultClient(pass.TypesInfo, call.Args[0]) {
 		return
 	}
 
@@ -261,7 +258,35 @@ func checkNewCall(pass *analysis.Pass, call *ast.CallExpr, stack []ast.Node, con
 		return
 	}
 
-	pass.Reportf(call.Pos(), "new(http.Client) has no Timeout; set a positive Timeout")
+	pass.Reportf(call.Pos(), "%s has no Timeout; set a positive Timeout", types.ExprString(call))
+}
+
+func isNew(info *types.Info, call *ast.CallExpr) bool {
+	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	if !ok || id.Name != "new" || len(call.Args) != 1 {
+		return false
+	}
+
+	_, isBuiltin := info.Uses[id].(*types.Builtin)
+
+	return isBuiltin
+}
+
+// isDefaultClient says whether e is *http.DefaultClient.
+func isDefaultClient(info *types.Info, e ast.Expr) bool {
+	star, ok := ast.Unparen(e).(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+
+	id := typeutil.UsedIdent(star.X)
+	if id == nil {
+		return false
+	}
+
+	obj := info.Uses[id]
+
+	return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "net/http" && obj.Name() == "DefaultClient"
 }
 
 func checkValueSpec(pass *analysis.Pass, spec *ast.ValueSpec, configured map[types.Object]bool) {
@@ -292,6 +317,10 @@ func assignedVar(info *types.Info, stack []ast.Node) types.Object {
 		switch parent := stack[i].(type) {
 		case *ast.UnaryExpr, *ast.ParenExpr:
 			continue
+		case *ast.CallExpr:
+			if !isNew(info, parent) {
+				return nil
+			}
 		case *ast.AssignStmt:
 			if len(parent.Lhs) == 1 {
 				if id, ok := ast.Unparen(parent.Lhs[0]).(*ast.Ident); ok {

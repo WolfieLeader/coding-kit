@@ -44,6 +44,30 @@ package role
 const name = "a<U+3164>b" // bad
 ```
 
+## Bad: a mark that only a music program reads
+
+```ts
+export const role = "admin<U+1D173>"; // bad
+```
+
+```go
+package role
+
+const role = "admin<U+1D173>" // bad
+```
+
+## Bad: a format character that Unicode gave up
+
+```ts
+export const role = "admin<U+206A>"; // bad
+```
+
+```go
+package role
+
+const role = "admin<U+206A>" // bad
+```
+
 ## Bad: a break between two letters that never need one
 
 ```ts

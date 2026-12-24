@@ -23,3 +23,5 @@ func TestRead(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func encodeTree(t *tree) ([]byte, error) { return json.Marshal(t) }

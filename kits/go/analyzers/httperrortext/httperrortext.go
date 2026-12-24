@@ -21,6 +21,7 @@ import (
 	"go/constant"
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -86,10 +87,14 @@ type checker struct {
 	// texts holds each variable of the file that is given a value, and whether
 	// every value is an error's text.
 	texts map[types.Object]bool
+	// wrapped holds the variable that each writer or encoder was made for: w for
+	// enc := json.NewEncoder(w).
+	wrapped map[types.Object]types.Object
 }
 
 func (c *checker) readVariables(file *ast.File) {
 	c.texts = map[types.Object]bool{}
+	c.wrapped = map[types.Object]types.Object{}
 
 	set := func(name ast.Expr, value func() bool) {
 		id, ok := name.(*ast.Ident)
@@ -105,6 +110,8 @@ func (c *checker) readVariables(file *ast.File) {
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.AssignStmt:
+			c.readWrapper(n)
+
 			for i, name := range n.Lhs {
 				set(name, func() bool { return len(n.Lhs) == len(n.Rhs) && c.holdsErrorText(n.Rhs[i]) })
 			}
@@ -118,6 +125,22 @@ func (c *checker) readVariables(file *ast.File) {
 
 		return true
 	})
+}
+
+// readWrapper records the w of enc := json.NewEncoder(w).
+func (c *checker) readWrapper(assign *ast.AssignStmt) {
+	call, ok := ast.Unparen(assign.Rhs[0]).(*ast.CallExpr)
+	if !ok || len(assign.Lhs) != 1 || len(call.Args) == 0 {
+		return
+	}
+
+	fn := typeutil.CalleeFunc(c.pass.TypesInfo, call)
+	name, isName := assign.Lhs[0].(*ast.Ident)
+	writer, isWriter := ast.Unparen(call.Args[0]).(*ast.Ident)
+
+	if isName && isWriter && fn != nil && strings.HasPrefix(fn.Name(), "New") {
+		c.wrapped[c.pass.TypesInfo.ObjectOf(name)] = c.pass.TypesInfo.Uses[writer]
+	}
 }
 
 // sendsStatusAndText says whether the call gets a ResponseWriter, a 5xx status
@@ -185,12 +208,33 @@ func (c *checker) serverStatusWriter(stmt ast.Stmt) types.Object {
 	return c.pass.TypesInfo.Uses[id]
 }
 
-func (c *checker) uses(call *ast.CallExpr, obj types.Object) bool {
+// uses says whether the call is one of the writer's own, or gets it or what
+// was made for it. What a method of the writer returns is another value:
+// w.Header().Get("X-Request-Id") in a log line writes nothing.
+func (c *checker) uses(call *ast.CallExpr, writer types.Object) bool {
+	isWriter := func(e ast.Expr) bool {
+		id, ok := ast.Unparen(e).(*ast.Ident)
+		if !ok {
+			return false
+		}
+		obj := c.pass.TypesInfo.Uses[id]
+
+		return obj == writer || c.wrapped[obj] == writer
+	}
+
+	if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && isWriter(sel.X) {
+		return true
+	}
+
 	found := false
 
 	ast.Inspect(call, func(n ast.Node) bool {
-		id, ok := n.(*ast.Ident)
-		found = found || ok && c.pass.TypesInfo.Uses[id] == obj
+		if sel, ok := n.(*ast.SelectorExpr); ok && isWriter(sel.X) {
+			return false
+		}
+
+		e, ok := n.(ast.Expr)
+		found = found || ok && isWriter(e)
 
 		return !found
 	})

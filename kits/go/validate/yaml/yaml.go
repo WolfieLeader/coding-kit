@@ -103,7 +103,11 @@ func repeatsKey(n *goyaml.Node) bool {
 	seen := map[key]bool{}
 	for i, child := range n.Content {
 		if n.Kind == goyaml.MappingNode && i%2 == 0 {
-			k := key{child.Kind, child.Value}
+			name := child
+			if child.Alias != nil {
+				name = child.Alias // *role : admin, where &role stands before a "role"
+			}
+			k := key{name.Kind, name.Value}
 			if seen[k] {
 				return true
 			}

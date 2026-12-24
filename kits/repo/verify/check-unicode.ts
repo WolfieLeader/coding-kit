@@ -5,13 +5,14 @@ import { fileURLToPath } from "node:url";
 
 /**
  * Trojan Source (CVE-2021-42574) BiDi controls, zero-width formatting characters, invisible Hangul
- * fillers (U+034F, U+115F, U+1160, U+180E, U+3164, U+FFA0, U+FFF9..U+FFFB), Unicode Tag block
- * characters (U+E0000..U+E007F), 2+ Variation Selectors with nothing visible between, and a NUL byte.
+ * fillers and the rest of Unicode's Default_Ignorable_Code_Point (what a program shows as nothing),
+ * Unicode Tag block characters (U+E0000..U+E007F), 2+ Variation Selectors with nothing visible
+ * between, and a NUL byte. Mongolian's own selectors stay out: its text needs them.
  * Allows UTF-8 BOM at byte 0, a single Variation Selector (U+FE00..U+FE0F or IVS), and ZWJ (U+200D)
  * or ZWNJ (U+200C) where a script or an emoji needs one: not between two English letters, nor four in a row.
  */
 export const INVISIBLE_CHAR_RE =
-  /\0|\u034F|(?<=\w)[\u200C\u200D]+(?=\w)|[\u200C\u200D]{4,}|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]|[\u{E0000}-\u{E007F}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}](?:[\u200C\u200D]*[\uFE00-\uFE0F\u{E0100}-\u{E01EF}])+/gu;
+  /\0|\u034F|\u17B4|\u17B5|(?<=\w)[\u200C\u200D]+(?=\w)|[\u200C\u200D]{4,}|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF0-\uFFFB]|[\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E00FF}\u{E01F0}-\u{E0FFF}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}](?:[\u200C\u200D]*[\uFE00-\uFE0F\u{E0100}-\u{E01EF}])+/gu;
 
 export interface UnicodeFinding {
   readonly file: string;

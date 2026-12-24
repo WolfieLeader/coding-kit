@@ -75,8 +75,8 @@ func relocates(pass *analysis.Pass, t, moved ast.Expr) bool {
 	}) && types.ExprString(ast.Unparen(sel.X)) == types.ExprString(ast.Unparen(t))
 }
 
-// isFileTime reports file.ModTime(). Two of them come from the file system, share
-// its location, and hold no monotonic clock.
+// isFileTime reports file.ModTime(), which holds no monotonic clock. The times of
+// two files of one file system also share a location; an archive's may have another.
 func isFileTime(pass *analysis.Pass, e ast.Expr) bool {
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
 

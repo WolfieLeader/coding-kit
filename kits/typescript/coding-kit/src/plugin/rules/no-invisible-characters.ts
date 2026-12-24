@@ -2,9 +2,9 @@ import { getIdentifierName, walkAst, type AstNode, type RuleModule } from "../as
 
 /**
  * Flags Trojan Source BiDi override characters (CVE-2021-42574), invisible zero-width formatting
- * characters, Hangul fillers / invisible identifier chars (U+034F, U+115F, U+1160, U+180E,
- * U+3164, U+FFA0, U+FFF9..U+FFFB), Unicode Tag block (U+E0000..U+E007F), and 2+
- * Variation Selectors with nothing visible between them (Unicode smuggling).
+ * characters, Hangul fillers and the rest of Unicode's Default_Ignorable_Code_Point (what a program
+ * shows as nothing), Unicode Tag block (U+E0000..U+E007F), and 2+ Variation Selectors with nothing
+ * visible between them (Unicode smuggling). Mongolian's own selectors stay out: its text needs them.
  * Permits UTF-8 BOM at offset 0, and permits ZWJ (U+200D), ZWNJ (U+200C), and a single Variation
  * Selector in string/comment text (e.g. emoji) — while ALWAYS rejecting them inside identifiers.
  * A joiner between two English letters, or four in a row, joins nothing and can spell out hidden data.
@@ -13,7 +13,7 @@ import { getIdentifierName, walkAst, type AstNode, type RuleModule } from "../as
  * they can swap two parts of a string that is code itself, such as a query.
  */
 const INVISIBLE_CHAR_PATTERN =
-  /\u034F|(?<=\w)[\u200C\u200D]+(?=\w)|[\u200C\u200D]{4,}|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]|[\u{E0000}-\u{E007F}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}](?:[\u200C\u200D]*[\uFE00-\uFE0F\u{E0100}-\u{E01EF}])+/gu;
+  /\u034F|\u17B4|\u17B5|(?<=\w)[\u200C\u200D]+(?=\w)|[\u200C\u200D]{4,}|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF0-\uFFFB]|[\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E00FF}\u{E01F0}-\u{E0FFF}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}](?:[\u200C\u200D]*[\uFE00-\uFE0F\u{E0100}-\u{E01EF}])+/gu;
 
 /** The flags of England, Scotland and Wales: a black flag, `gbeng`, `gbsct` or `gbwls` in tag letters, and an end. */
 const REGION_FLAG =

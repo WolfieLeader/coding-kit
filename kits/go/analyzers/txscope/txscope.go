@@ -59,8 +59,9 @@ func run(pass *analysis.Pass) (any, error) {
 				return false
 			}
 
+			// A test reads through the pool to see what others see before the commit.
 			if f, isFile := n.(*ast.File); isFile {
-				return !typeutil.IsGenerated(f)
+				return !typeutil.IsGenerated(f) && !typeutil.IsTestFile(pass, f)
 			}
 
 			if call, isCall := n.(*ast.CallExpr); isCall {
@@ -213,7 +214,8 @@ func checkTxArgs(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, repor
 }
 
 // inspectCalls visits the calls that run in the transaction. A goroutine must
-// not share its connection, so an outer handle is right after `go`.
+// not share its connection, so an outer handle is right after `go`, and in what
+// a Go method starts: sync.WaitGroup's and errgroup.Group's.
 func inspectCalls(body ast.Node, visit func(*ast.CallExpr) bool) {
 	ast.Inspect(body, func(n ast.Node) bool {
 		if _, isGo := n.(*ast.GoStmt); isGo {
@@ -221,8 +223,13 @@ func inspectCalls(body ast.Node, visit func(*ast.CallExpr) bool) {
 		}
 
 		call, isCall := n.(*ast.CallExpr)
+		if !isCall {
+			return true
+		}
 
-		return !isCall || visit(call)
+		sel, isMethod := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+
+		return (!isMethod || sel.Sel.Name != "Go") && visit(call)
 	})
 }
 

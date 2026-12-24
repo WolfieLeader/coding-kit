@@ -7,9 +7,10 @@ import (
 )
 
 func bad() {
-	_ = &http.Client{}   // want "http.Client literal has no Timeout"
-	_ = http.Client{}    // want "http.Client literal has no Timeout"
-	_ = new(http.Client) // want `new\(http\.Client\) has no Timeout`
+	_ = &http.Client{}     // want "http.Client literal has no Timeout"
+	_ = http.Client{}      // want "http.Client literal has no Timeout"
+	_ = new(http.Client)   // want `new\(http\.Client\) has no Timeout`
+	_ = new(http.Client{}) // want "http.Client literal has no Timeout"
 
 	var c http.Client // want "zero-value http.Client c has no Timeout"
 	_ = c
@@ -17,6 +18,7 @@ func bad() {
 
 func good() {
 	_ = &http.Client{Timeout: 10 * time.Second}
+	_ = new(http.Client{Timeout: 10 * time.Second})
 	_ = &http.Client{Timeout: 0} // a stream that must stay open, and says so
 	_ = &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: 5 * time.Second}}
 
@@ -100,4 +102,26 @@ func badField(ctx context.Context, req *http.Request) (*api, error) {
 	_, err := a.client.Do(req.WithContext(ctx))
 
 	return a, err
+}
+
+func goodNewLiteralSetLater() *http.Client {
+	c := new(http.Client{})
+	c.Timeout = 10 * time.Second
+
+	return c
+}
+
+func goodNewCopySetLater() *http.Client {
+	c := new(*http.DefaultClient)
+	c.Timeout = 10 * time.Second
+
+	return c
+}
+
+var limited = http.Client{Timeout: 10 * time.Second}
+
+func goodNewCopy() *http.Client { return new(limited) }
+
+func badNewCopy() *http.Client {
+	return new(*http.DefaultClient) // want `new\(\*http\.DefaultClient\) has no Timeout`
 }
