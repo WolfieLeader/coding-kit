@@ -54,6 +54,23 @@ jobs:
           node-version-file: .node-version
 ```
 
+✅ To test on every version you support, use a matrix:
+
+```yaml
+# .github/workflows/ci.yml
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        node: ["22", "26"]
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+```
+
 ## timeout-minutes
 
 A step that hangs keeps its runner for 6 hours, and the pull request waits with it.
