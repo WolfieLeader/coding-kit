@@ -22,6 +22,9 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
+// limits are the fields of a client that hold its limit.
+var limits = []string{"Timeout", "Transport"}
+
 // Analyzer reports net/http.Client values created without a Timeout.
 var Analyzer = &analysis.Analyzer{
 	Name:     "httpclienttimeout",
@@ -61,7 +64,7 @@ func run(pass *analysis.Pass) (any, error) {
 	})
 }
 
-// configuredClients returns the clients that a later statement gives a limit.
+// configuredClients returns the variables whose client another statement gives a limit.
 func configuredClients(pass *analysis.Pass) map[types.Object]bool {
 	out := map[types.Object]bool{}
 
@@ -84,17 +87,13 @@ func configuredClients(pass *analysis.Pass) map[types.Object]bool {
 func recordClientConfig(info *types.Info, assign *ast.AssignStmt, out map[types.Object]bool) {
 	for _, lhs := range assign.Lhs {
 		sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
-		if !ok || (sel.Sel.Name != "Timeout" && sel.Sel.Name != "Transport") {
+		if !ok || !slices.Contains(limits, sel.Sel.Name) {
 			continue
 		}
 
-		id, ok := ast.Unparen(sel.X).(*ast.Ident)
-		if !ok {
-			continue
-		}
-
-		if obj := info.Uses[id]; obj != nil && typeutil.IsNamedOrPtr(obj.Type(), "net/http", "Client") {
-			out[obj] = true
+		// A field is one for every value of its type, so it says nothing about the others.
+		if v, ok := clientVar(info, sel.X).(*types.Var); ok && !v.IsField() && typeutil.IsNamedOrPtr(v.Type(), "net/http", "Client") {
+			out[v] = true
 		}
 	}
 }
@@ -180,63 +179,23 @@ func setsDeadline(fn *types.Func) bool {
 	})
 }
 
-type clientFields struct {
-	hasTimeout   bool
-	hasTransport bool
-}
+// setsLimit reports a literal that writes a Timeout or a Transport. One without
+// field names writes them all.
+func setsLimit(lit *ast.CompositeLit) bool {
+	return slices.ContainsFunc(lit.Elts, func(e ast.Expr) bool {
+		field, ok := e.(*ast.KeyValueExpr)
 
-func inspectClientLit(info *types.Info, lit *ast.CompositeLit) clientFields {
-	var fields clientFields
-
-	for i, elt := range lit.Elts {
-		if kv, ok := elt.(*ast.KeyValueExpr); ok {
-			recordKeyValue(&fields, kv)
-
-			continue
-		}
-
-		recordPositional(&fields, info, i, elt)
-	}
-
-	return fields
-}
-
-func recordKeyValue(fields *clientFields, kv *ast.KeyValueExpr) {
-	key, ok := kv.Key.(*ast.Ident)
-	if !ok {
-		return
-	}
-
-	switch key.Name {
-	case "Timeout":
-		fields.hasTimeout = true
-	case "Transport":
-		fields.hasTransport = true
-	}
-}
-
-func recordPositional(fields *clientFields, info *types.Info, index int, elt ast.Expr) {
-	// Positional http.Client{Transport, CheckRedirect, Jar, Timeout}
-	if index == 0 && !isNilIdent(info, elt) {
-		fields.hasTransport = true
-	}
-
-	if index == 3 {
-		fields.hasTimeout = true
-	}
+		return !ok || slices.Contains(limits, types.ExprString(field.Key))
+	})
 }
 
 func checkCompositeLit(pass *analysis.Pass, lit *ast.CompositeLit, stack []ast.Node, configured map[types.Object]bool) {
-	if !typeutil.IsNamedType(pass.TypesInfo.TypeOf(lit), "net/http", "Client") {
+	// In []*http.Client{{}} the inner literal has the pointer's type.
+	if !typeutil.IsNamedOrPtr(pass.TypesInfo.TypeOf(lit), "net/http", "Client") {
 		return
 	}
 
-	fields := inspectClientLit(pass.TypesInfo, lit)
-	if fields.hasTimeout || fields.hasTransport {
-		return
-	}
-
-	if assignedObj := assignedVar(pass.TypesInfo, stack); assignedObj != nil && configured[assignedObj] {
+	if setsLimit(lit) || isLimited(pass.TypesInfo, stack, configured) {
 		return
 	}
 
@@ -254,7 +213,7 @@ func checkNewCall(pass *analysis.Pass, call *ast.CallExpr, stack []ast.Node, con
 		return
 	}
 
-	if assignedObj := assignedVar(pass.TypesInfo, stack); assignedObj != nil && configured[assignedObj] {
+	if isLimited(pass.TypesInfo, stack, configured) {
 		return
 	}
 
@@ -279,22 +238,13 @@ func isDefaultClient(info *types.Info, e ast.Expr) bool {
 		return false
 	}
 
-	id := typeutil.UsedIdent(star.X)
-	if id == nil {
-		return false
-	}
-
-	obj := info.Uses[id]
+	obj := clientVar(info, star.X)
 
 	return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "net/http" && obj.Name() == "DefaultClient"
 }
 
 func checkValueSpec(pass *analysis.Pass, spec *ast.ValueSpec, configured map[types.Object]bool) {
-	if len(spec.Values) > 0 || spec.Type == nil {
-		return
-	}
-
-	if !typeutil.IsNamedType(pass.TypesInfo.TypeOf(spec.Type), "net/http", "Client") {
+	if len(spec.Values) > 0 || !typeutil.IsNamedType(pass.TypesInfo.TypeOf(spec.Type), "net/http", "Client") {
 		return
 	}
 
@@ -312,48 +262,73 @@ func checkValueSpec(pass *analysis.Pass, spec *ast.ValueSpec, configured map[typ
 	}
 }
 
-func assignedVar(info *types.Info, stack []ast.Node) types.Object {
-	for i := len(stack) - 2; i >= 0; i-- {
-		switch parent := stack[i].(type) {
-		case *ast.UnaryExpr, *ast.ParenExpr:
-			continue
-		case *ast.CallExpr:
-			if !isNew(info, parent) {
-				return nil
-			}
-		case *ast.AssignStmt:
-			if len(parent.Lhs) == 1 {
-				if id, ok := ast.Unparen(parent.Lhs[0]).(*ast.Ident); ok {
-					if obj := info.Defs[id]; obj != nil {
-						return obj
-					}
-
-					return info.Uses[id]
-				}
-			}
-
-			return nil
-		case *ast.ValueSpec:
-			if len(parent.Names) == 1 {
-				return info.Defs[parent.Names[0]]
-			}
-
-			return nil
-		default:
-			return nil
-		}
-	}
-
-	return nil
-}
-
-func isNilIdent(info *types.Info, expr ast.Expr) bool {
-	id, ok := ast.Unparen(expr).(*ast.Ident)
-	if !ok {
+// isLimited reports whether the client at the end of stack is stored where other
+// code gives it a limit: in a variable, or in an s.client that the same
+// declaration sets later.
+func isLimited(info *types.Info, stack []ast.Node, configured map[types.Object]bool) bool {
+	place := storedIn(info, stack)
+	if place == nil {
 		return false
 	}
 
-	_, ok = info.Uses[id].(*types.Nil)
+	if configured[clientVar(info, place)] {
+		return true
+	}
 
-	return ok
+	for n := range ast.Preorder(stack[1]) {
+		assign, ok := n.(*ast.AssignStmt)
+		if ok && assign.Pos() > stack[len(stack)-1].Pos() && slices.ContainsFunc(assign.Lhs, func(e ast.Expr) bool {
+			set, ok := e.(*ast.SelectorExpr)
+
+			return ok && slices.Contains(limits, set.Sel.Name) && types.ExprString(set.X) == types.ExprString(place)
+		}) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// storedIn returns what the value at the end of stack is stored in: client,
+// s.client, and s.client too for s := service{client: value}. It returns nil for
+// a value that goes elsewhere.
+func storedIn(info *types.Info, stack []ast.Node) ast.Expr {
+	at := len(stack) - 1
+	for isAround(info, stack[at-1]) {
+		at--
+	}
+
+	if field, ok := stack[at-1].(*ast.KeyValueExpr); ok {
+		name, isName := field.Key.(*ast.Ident)
+		if holder := storedIn(info, stack[:at-1]); holder != nil && isName {
+			return &ast.SelectorExpr{X: holder, Sel: name}
+		}
+
+		return nil
+	}
+
+	value, _ := stack[at].(ast.Expr)
+
+	return typeutil.Target(stack[at-1], value)
+}
+
+// isAround matches what stands around a new client: &http.Client{}, new(http.Client{}).
+func isAround(info *types.Info, n ast.Node) bool {
+	switch n := n.(type) {
+	case *ast.UnaryExpr, *ast.ParenExpr:
+		return true
+	case *ast.CallExpr:
+		return isNew(info, n)
+	}
+
+	return false
+}
+
+// clientVar returns the variable or field that expr names: client, s.client.
+func clientVar(info *types.Info, expr ast.Expr) types.Object {
+	if id := typeutil.UsedIdent(expr); id != nil {
+		return info.ObjectOf(id)
+	}
+
+	return nil
 }

@@ -66,3 +66,19 @@ func goodFile(f *os.File) (any, error) {
 
 	return v, json.NewDecoder(f).Decode(&v)
 }
+
+var handle = func(conn net.Conn) error {
+	rd := bufio.NewReader(conn)
+
+	var v any
+
+	return json.NewDecoder(rd).Decode(&v) // want "a decoder on a raw connection"
+}
+
+var handleFile = func(f *os.File) error {
+	rd := bufio.NewReader(f)
+
+	var v any
+
+	return json.NewDecoder(rd).Decode(&v)
+}

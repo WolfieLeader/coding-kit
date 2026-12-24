@@ -157,26 +157,22 @@ func hasPositiveTag(expr constraint.Expr, negated bool, tags []string) bool {
 		return hasPositiveTag(x.X, !negated, tags)
 	case *constraint.AndExpr:
 		return hasPositiveTag(x.X, negated, tags) || hasPositiveTag(x.Y, negated, tags)
-	case *constraint.OrExpr:
-		return hasPositiveTag(x.X, negated, tags) || hasPositiveTag(x.Y, negated, tags)
 	}
 
-	return false
+	or, ok := expr.(*constraint.OrExpr)
+
+	return ok && (hasPositiveTag(or.X, negated, tags) || hasPositiveTag(or.Y, negated, tags))
 }
 
 // IsNamedType reports whether t is the named type pkgPath.name (not a pointer).
 func IsNamedType(t types.Type, pkgPath, name string) bool {
-	if t == nil {
-		return false
-	}
-
 	named, ok := types.Unalias(t).(*types.Named)
 	if !ok {
 		return false
 	}
 
 	obj := named.Obj()
-	if obj == nil || obj.Name() != name {
+	if obj.Name() != name {
 		return false
 	}
 
@@ -187,10 +183,6 @@ func IsNamedType(t types.Type, pkgPath, name string) bool {
 
 // IsNamedOrPtr reports whether t is pkgPath.name or *pkgPath.name.
 func IsNamedOrPtr(t types.Type, pkgPath, name string) bool {
-	if t == nil {
-		return false
-	}
-
 	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
 		t = ptr.Elem()
 	}
@@ -201,10 +193,6 @@ func IsNamedOrPtr(t types.Type, pkgPath, name string) bool {
 // IsNamedTypeSuffix reports whether t (or *t) is a named type whose package path
 // equals pkgSuffix or ends with "/"+pkgSuffix and whose name is typeName.
 func IsNamedTypeSuffix(t types.Type, pkgSuffix, typeName string) bool {
-	if t == nil {
-		return false
-	}
-
 	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
 		t = ptr.Elem()
 	}
@@ -215,7 +203,7 @@ func IsNamedTypeSuffix(t types.Type, pkgSuffix, typeName string) bool {
 	}
 
 	obj := named.Obj()
-	if obj == nil || obj.Name() != typeName || obj.Pkg() == nil {
+	if obj.Name() != typeName || obj.Pkg() == nil {
 		return false
 	}
 
@@ -256,6 +244,19 @@ func UsedIdent(fun ast.Expr) *ast.Ident {
 	return nil
 }
 
+// Target returns what stmt puts value in, the c of a, c := 1, value and of
+// var c = value, or nil when stmt is another node.
+func Target(stmt ast.Node, value ast.Expr) ast.Expr {
+	switch stmt := stmt.(type) {
+	case *ast.AssignStmt:
+		return stmt.Lhs[slices.Index(stmt.Rhs, value)]
+	case *ast.ValueSpec:
+		return stmt.Names[slices.Index(stmt.Values, value)]
+	}
+
+	return nil
+}
+
 // IsFunc reports whether fn is pkgPath.name (package-level function).
 func IsFunc(fn *types.Func, pkgPath, name string) bool {
 	if fn == nil || fn.Name() != name || fn.Pkg() == nil {
@@ -288,7 +289,7 @@ func IsMethod(fn *types.Func, pkgPath, typeName, name string) bool {
 func ImportsPath(file *ast.File, pkgPath string) bool {
 	want := `"` + pkgPath + `"`
 	for _, imp := range file.Imports {
-		if imp.Path != nil && imp.Path.Value == want {
+		if imp.Path.Value == want {
 			return true
 		}
 	}
@@ -303,10 +304,7 @@ func JSONTag(field *ast.Field) (string, []string, bool) {
 		return "", nil, false
 	}
 
-	unquoted, err := strconv.Unquote(field.Tag.Value)
-	if err != nil {
-		return "", nil, false
-	}
+	unquoted, _ := strconv.Unquote(field.Tag.Value) // the parser has read it
 
 	val, ok := reflect.StructTag(unquoted).Lookup("json")
 	if !ok || val == "-" {
@@ -325,13 +323,9 @@ func HasTagOption(opts []string, opt string) bool {
 	})
 }
 
-// IsExportedField reports whether field declares at least one exported identifier
-// (or is an anonymous embedded exported type).
+// IsExportedField reports whether field declares at least one exported name. An
+// embedded field declares none.
 func IsExportedField(field *ast.Field) bool {
-	if len(field.Names) == 0 {
-		return false
-	}
-
 	return slices.ContainsFunc(field.Names, func(id *ast.Ident) bool {
 		return id.IsExported()
 	})

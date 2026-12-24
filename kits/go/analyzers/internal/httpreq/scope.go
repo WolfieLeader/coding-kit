@@ -30,6 +30,7 @@ type Scope struct {
 
 	pkg     *pkg
 	holds   map[*types.Var][]ast.Expr // what each variable is given
+	settled map[*types.Var]bool       // starts with a value, and has no other writer than the ones in holds
 	errors  map[*types.Var][]ast.Expr // the calls that each error comes from
 	parents map[ast.Node]ast.Node
 }
@@ -96,6 +97,18 @@ func (s *Scope) Held(e ast.Expr) []ast.Expr {
 	}
 
 	return s.holds[v]
+}
+
+// Always reports whether e is so, or everything that the variable e can hold. What a
+// caller gives, a zero value and a write through a pointer are not in sight: with one
+// of those, the program picks at run time.
+func (s *Scope) Always(e ast.Expr, is func(ast.Expr) bool) bool {
+	held := s.Held(e)
+	if v := s.Var(e); v != nil && !s.settled[v] && s.pkg.start(v) == nil {
+		return false
+	}
+
+	return !slices.ContainsFunc(held, func(e ast.Expr) bool { return !is(e) })
 }
 
 // Given returns what the declaration gives to v.
@@ -188,6 +201,8 @@ func (s *Scope) read(e ast.Expr, seen map[*types.Var]bool) ast.Expr {
 	case *ast.SliceExpr:
 		return s.read(e.X, seen)
 	case *ast.StarExpr:
+		return s.read(e.X, seen)
+	case *ast.UnaryExpr: // &r.Host
 		return s.read(e.X, seen)
 	case *ast.SelectorExpr:
 		if !IsText(s.Info.TypeOf(e)) && !IsRequest(s.Info.TypeOf(e)) {
@@ -301,6 +316,7 @@ func (s *Scope) index() {
 	}
 
 	s.holds, s.errors, s.parents = map[*types.Var][]ast.Expr{}, map[*types.Var][]ast.Expr{}, map[ast.Node]ast.Node{}
+	s.settled = map[*types.Var]bool{}
 
 	ast.PreorderStack(s.Decl, nil, func(n ast.Node, stack []ast.Node) bool {
 		if len(stack) > 0 {
@@ -325,6 +341,10 @@ func (s *Scope) index() {
 			s.give(names, n.Values)
 		case *ast.RangeStmt:
 			s.give([]ast.Expr{n.Key, n.Value}, []ast.Expr{n.X, n.X})
+		case *ast.UnaryExpr:
+			if n.Op == token.AND {
+				delete(s.settled, s.Var(n.X))
+			}
 		case *ast.CallExpr:
 			s.indexCall(n)
 		}
@@ -347,6 +367,7 @@ func (s *Scope) give(to, from []ast.Expr) {
 		case isError(v.Type()):
 			s.errors[v] = append(s.errors[v], ast.Unparen(given))
 		default:
+			s.settled[v] = s.settled[v] || v.Pos() == e.Pos()
 			s.holds[v] = append(s.holds[v], given)
 		}
 	}

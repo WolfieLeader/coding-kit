@@ -37,3 +37,7 @@ func providers(db *sql.DB, fsys fs.FS, dialect goose.Dialect, locker goose.Sessi
 	_, _ = goose.NewProvider(goose.DialectSQLite3, db, fsys)
 	_, _ = goose.NewProvider(dialect, db, fsys)
 }
+
+func handedOn(db *sql.DB, run func(func(*sql.DB, string) error) error) {
+	_ = run(goose.Up) // want `goose\.Up takes no lock`
+}

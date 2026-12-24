@@ -28,8 +28,8 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 ### Fixed
 - **`invisiblechar` sees data hidden in joiners.** Four zero-width joiners in a row, one between two English letters, or one between two variation selectors passed. So did characters that few programs show: old format characters (U+206A-206F), those of music and shorthand, and code points without a character yet.
 - **`boundedio` sees more reads, and more limits.** `buf.ReadFrom(r.Body)`, `xml.NewDecoder(r.Body)` and `body := r.Body` passed. What `http.MaxBytesHandler` limits, and a function below the limit, were reported.
-- **`wirealloc` sees a length in the call itself** (`make([]byte, binary.BigEndian.Uint32(b))`), one with something added to it, and one that sizes a map or a channel. What a length leaves of a buffer (`len(b) - n`) passes.
-- **`httpclienttimeout` accepts `new(http.Client{Timeout: t})`.**
+- **`wirealloc` sees a length in the call itself** (`make([]byte, binary.BigEndian.Uint32(b))`), one with something added to it, one that sizes a map or a channel, and one of two that a line reads (`keys, vals := …, …`). What a length leaves of a buffer (`len(b) - n`) passes.
+- **`httpclienttimeout` accepts `new(http.Client{Timeout: t})`,** and a client in a field, `s.client`, that gets its `Timeout` on a later line of the same function. It reports one in a list (`[]*http.Client{{}}`).
 - **`jsonduration` leaves generated files out**, as the others do.
 - **A name with no word in it, such as `__`, crashed `secretequal`**, and could crash `slogsafe` and `pgxrowsaffected`. `secretequal` also passes a password and its confirmation in two variables.
 - **A file that imports `testify` is test code**, wherever it lies, as one that imports `testing` is.
@@ -38,11 +38,16 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 - **`httperrortext` sees the text on its way out.** An error's text in a variable, in your own `writeError(w, 500, err.Error())`, or written after `w.WriteHeader(500)` passed, also through `enc := json.NewEncoder(w)`. In a `cli` it reports nothing: the client is the person who started the program, and wants to read what failed.
 - **`pgxrowsaffected` follows a transaction into a value of your own** (`q := querier{tx: tx}`), and passes an `UPDATE` that only empties columns, as it does a delete.
 - **`scannererr` leaves tests out.** A test whose scan was cut short fails on the line that it misses.
-- **`mainrootctx` passes the stop signal's own context:** `signal.NotifyContext(context.Background(), os.Interrupt)` in a `run()` that gets no context.
+- **`mainrootctx` passes the stop signal's own context:** `signal.NotifyContext(context.Background(), os.Interrupt)` in a `run()` that gets no context, also with the signals in a list (`stopSignals...`).
 - **`testclock` passes a constant wait of 10 minutes or more.** `go test` kills the test before that, so it stands for a process that hangs.
 - **`timeequal` passes the times of two files** (`a.ModTime() != b.ModTime()`), which hold no monotonic clock.
 - **`jsonv2omitempty` leaves out a private struct that only a test fills in**, and reports one that is encoded in a list, a map or a field of another.
 - **`txscope` knows a transaction by its type.** The callback of a helper with a name of its own passed, although it got a `pgx.Tx` or `*sql.Tx`. A `go` statement in the callback is no longer reported, nor `wg.Go(func() { … })`: a goroutine must not share the connection. Tests are left out.
+- **`txscope` sees more ways to the outer handle:** `store.Pool` of another package, one that a function returns (`s.handle().Exec`), one beside a transaction that the callback ignores (`_ pgx.Tx`), and a query on `r.db` of GORM. A subquery that GORM writes into `tx.Where(…)` passes. A method of sqlc that gets the `tx` as an argument passes.
+- **`shutdown` follows a variable.** `ctx := context.Background(); srv.Shutdown(ctx)` passed, and so did a list of signals without `SIGTERM`. `signal.Notify(ch)`, which catches every signal, was reported.
+- **`websocketorigin` and `telemetrykeys` follow a variable,** of the function or of the package. `patterns := []string{"*"}` passed, and so did labels in a variable, or added with `append`.
+- **`franzgo` sees a dropped result in more forms:** `_ = cl.PollFetches(ctx)`, `var f = cl.PollFetches(ctx)`, and a `ProduceSync` beside another value.
+- **`unfailabletest` passes a sum with `unsafe.Sizeof` in it,** as it does the size alone.
 - **`slogsafe` looks into lists and maps.** `slog.Info("paid", "cards", cards)` wrote every field of each card, also when the struct has a `LogValue`: slog calls it only on the value itself.
 
 ## 0.3.1

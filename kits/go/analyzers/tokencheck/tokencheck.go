@@ -169,10 +169,6 @@ func saysUnverified(s *httpreq.Scope) bool {
 // isVerifiedToo reports whether the declaration also checks the token that call
 // reads. In if err != nil { ParseUnverified(…) } the check has just failed.
 func isVerifiedToo(s *httpreq.Scope, call *ast.CallExpr, token ast.Expr) bool {
-	if token == nil {
-		return false
-	}
-
 	facts := s.When(call)
 
 	for other, fn := range s.Calls {

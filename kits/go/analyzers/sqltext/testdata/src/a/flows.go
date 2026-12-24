@@ -229,3 +229,11 @@ func Odd(ctx context.Context, conn *pgx.Conn, db *sql.DB, order string) {
 func contextAndQuery() (context.Context, string) { return nil, "SELECT 1" }
 
 func contextConnAndText() (context.Context, *pgx.Conn, string) { return nil, nil, "SELECT 1" }
+
+func twoTexts() (string, string) { return "SELECT 1", "" }
+
+func joinTexts(a, b string) string { return a + b }
+
+func fromTwo(ctx context.Context, db *sql.DB) {
+	_, _ = db.QueryContext(ctx, joinTexts(twoTexts()))
+}

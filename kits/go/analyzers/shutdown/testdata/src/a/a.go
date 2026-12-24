@@ -46,3 +46,29 @@ type Proxy struct{ http *http.Server }
 func (p *Proxy) Close() error {
 	return p.http.Close() // want "immediately terminates active connections"
 }
+
+func badShutdownKept(srv *http.Server) {
+	ctx := context.Background()
+	_ = srv.Shutdown(ctx) // want "unbounded context"
+}
+
+func goodShutdownSetLater(srv *http.Server) {
+	ctx := context.Background()
+
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+
+	_ = srv.Shutdown(ctx)
+}
+
+var hardStop = func(srv *http.Server) error {
+	return srv.Close() // want "immediately terminates active connections"
+}
+
+func stopWithDefault(ctx context.Context, srv *http.Server) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	return srv.Shutdown(ctx)
+}

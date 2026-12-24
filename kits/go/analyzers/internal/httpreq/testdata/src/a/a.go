@@ -118,3 +118,17 @@ func checked(r *http.Request, u *url.URL, names []string) {
 	g, _, _ := strings.Cut(r.FormValue("g"), "/")
 	sink(g) // want `reads r\.FormValue`
 }
+
+type sites struct{ byHost map[string]string }
+
+func fieldOfOurs(r *http.Request, s sites) {
+	if s.byHost != nil {
+		sink(r.Host) // want `reads r\.Host`
+	}
+}
+
+func URLParam(r *http.Request, name string) string { return "" }
+
+func router(r *http.Request) {
+	sink(URLParam(r, "id")) // want `reads URLParam\(r, "id"\)`
+}

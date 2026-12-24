@@ -124,10 +124,10 @@ One of 14 samples is reported: text joined with `+` in a loop, in Go.
 
 **Go**
 
-- [ ] `txscope`: `r.debit(ctx)` that uses `r.pool`, `func(_ pgx.Tx)`, and an explicit `pool.Begin`
+- [ ] `txscope`: `r.debit(ctx)` that uses `r.pool`, and an explicit `pool.Begin`
 - [ ] `secretequal`: an HMAC that a helper returns
-- [ ] `websocketorigin`: `"*"` in a variable
-- [ ] `boundedio`: `bufio.NewReader(r.Body)`, the `zlib` and deflate readers of `compress`, and `FormFile` without a limit
+- [ ] `origincheck`: the origin in one round of a loop, and the credentials in the next
+- [ ] `boundedio`: `c.Request.Body` of Gin, `bufio.NewReader(r.Body)`, the `zlib` and deflate readers of `compress`, and `FormFile` without a limit
 - [ ] False reports of `gosec`, which the kit runs: G407 on `NewGCMWithRandomNonce`, G703 after `filepath.IsLocal`, and G710 after a check of the host
 
 **Blood**

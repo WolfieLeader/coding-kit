@@ -108,8 +108,16 @@ func wireLengths(info *types.Info, body *ast.BlockStmt) map[types.Object]token.P
 		case *ast.FuncLit:
 			return false
 		case *ast.AssignStmt:
-			if len(n.Rhs) == 1 && len(n.Lhs) > 0 && wireLength(info, n.Rhs[0]) != nil {
-				set(info, lengths, n.Lhs[0], n.Pos())
+			for i, value := range n.Rhs {
+				if wireLength(info, value) != nil {
+					set(info, lengths, n.Lhs[i], n.Pos())
+				}
+			}
+		case *ast.ValueSpec:
+			for i, value := range n.Values {
+				if wireLength(info, value) != nil {
+					set(info, lengths, n.Names[i], n.Pos())
+				}
 			}
 		case *ast.CallExpr:
 			if target := readTarget(info, n); target != nil {

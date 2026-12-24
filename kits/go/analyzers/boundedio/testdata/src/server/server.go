@@ -20,3 +20,15 @@ func handler() http.Handler {
 func (s *server) upload(_ http.ResponseWriter, r *http.Request) {
 	_, _ = io.ReadAll(r.Body)
 }
+
+func routes(mux *http.ServeMux) {
+	mux.Handle("/again", http.MaxBytesHandler(http.HandlerFunc(again), 1<<20))
+}
+
+func again(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/again" {
+		again(w, r)
+	}
+
+	_, _ = io.ReadAll(r.Body)
+}

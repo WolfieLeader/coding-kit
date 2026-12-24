@@ -82,8 +82,6 @@ func run(pass *analysis.Pass) (any, error) {
 			}
 		}
 
-		slices.SortFunc(opened, func(a, b ast.Expr) int { return int(a.Pos() - b.Pos()) })
-
 		for _, e := range opened {
 			pass.Reportf(e.Pos(), "every site may read this answer with the visitor's cookie: hold the origin against your list, "+
 				"as in if slices.Contains(allowed, origin), before you send it back, and add Vary: Origin")

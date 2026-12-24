@@ -84,7 +84,17 @@ func isStopSignal(info *types.Info, stack []ast.Node) bool {
 		return false
 	}
 
-	if signals := notify.Args[1:]; len(signals) > 0 && !slices.ContainsFunc(signals, func(e ast.Expr) bool { return stops(info, e) }) {
+	signals := notify.Args[1:]
+	if notify.Ellipsis.IsValid() {
+		list, isHere := signals[0].(*ast.CompositeLit)
+		if !isHere { // nothing here says that it stops for less
+			list = &ast.CompositeLit{}
+		}
+
+		signals = list.Elts
+	}
+
+	if len(signals) > 0 && !slices.ContainsFunc(signals, func(e ast.Expr) bool { return stops(info, e) }) {
 		return false
 	}
 
@@ -104,12 +114,12 @@ func isStopSignal(info *types.Info, stack []ast.Node) bool {
 
 // stops matches os.Interrupt, syscall.SIGINT and syscall.SIGTERM.
 func stops(info *types.Info, e ast.Expr) bool {
-	sel, ok := ast.Unparen(e).(*ast.SelectorExpr)
-	if !ok {
+	id := typeutil.UsedIdent(e)
+	if id == nil {
 		return false
 	}
 
-	obj := info.Uses[sel.Sel]
+	obj := info.Uses[id]
 
 	return obj != nil && obj.Pkg() != nil && slices.Contains([]string{"os", "syscall", "golang.org/x/sys/unix"}, obj.Pkg().Path()) &&
 		slices.Contains([]string{"Interrupt", "SIGINT", "SIGTERM"}, obj.Name())

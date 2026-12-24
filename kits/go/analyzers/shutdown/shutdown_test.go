@@ -14,7 +14,7 @@ import (
 func TestAnalyzer(t *testing.T) {
 	t.Parallel()
 
-	analysistest.Run(t, analysistest.TestData(), shutdown.Analyzer, "a", "sigint", "sigsplit")
+	analysistest.Run(t, analysistest.TestData(), shutdown.Analyzer, "a", "sigint", "sigsplit", "sigall", "siglist", "siglistint", "sigother", "sigsent", "siggiven", "sigadded")
 }
 
 // TestCLI checks that a cli's SIGINT-only handler passes, and that the same

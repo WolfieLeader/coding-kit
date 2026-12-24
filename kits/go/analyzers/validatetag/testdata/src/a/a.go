@@ -123,3 +123,21 @@ type Bad struct {
 	AW    []Tagged         `validate:"unique=Tags"`             // want `unique=Tags on a list of a.Tagged: Tags is a \[\]string, and validator panics, it cannot hash it`
 	AX    uint             `validate:"oneof=1 -1"`              // want `oneof value "-1" never equals an integer field`
 }
+
+type Forms[T any] struct {
+	Lat      float64        `validate:"min=-90.5,max=90"`
+	Mode     string         `validate:"eq=a|ne=b"`
+	Keys     map[string]int `validate:"dive,keys,min=1"`
+	Port     uint16
+	Rate     float32
+	At, Then time.Time
+	Holder   any
+	Value    T
+	ByPort   string    `validate:"required_if=Port 0x50 Rate 0.5 Lat 1.5 Then x Holder y"`
+	Badly    string    `validate:"required_if=Port -1 Rate x"` // want `required_if Port -1: validator panics, it cannot read "-1"` `required_if Rate x: validator panics, it cannot read "x"`
+	Missing  string    `validate:"required_if=Nope x"`         // want `required_if names "Nope", which is not a field`
+	Unlike   time.Time `validate:"unique=At"`
+	Differs  time.Time `validate:"unique=Port"` // want `unique=Port on a field of type time.Time: Port is a uint16, and validator panics on a different kind`
+	Generic  []T       `validate:"unique"`
+	Deep     string    `validate:"eqfield=Then.Year,nefield=Port.Low"`
+}

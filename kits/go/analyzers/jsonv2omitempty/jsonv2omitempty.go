@@ -183,10 +183,6 @@ func checkFields(pass *analysis.Pass, fields []*ast.Field) {
 }
 
 func needsOmitZero(t types.Type) string {
-	if t == nil {
-		return ""
-	}
-
 	if typeutil.IsNamedType(t, "time", "Time") {
 		return "time.Time"
 	}

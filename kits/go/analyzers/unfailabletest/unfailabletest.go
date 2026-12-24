@@ -218,21 +218,20 @@ func constant(pass *analysis.Pass, e ast.Expr) bool {
 	skip := false
 
 	ast.Inspect(e, func(n ast.Node) bool {
-		if sel, ok := n.(*ast.SelectorExpr); ok {
-			if obj := info.Uses[sel.Sel]; obj != nil && obj.Pkg() != nil && (obj.Pkg() == types.Unsafe || obj.Pkg().Path() == "runtime") {
-				skip = true
-			}
+		id, ok := n.(*ast.Ident)
+		if !ok {
+			return !skip
 		}
 
-		if id, ok := n.(*ast.Ident); ok {
-			switch obj := info.Uses[id].(type) {
-			case *types.Builtin:
-				skip = obj.Pkg() == types.Unsafe
-			case *types.Const:
-				named, isNamed := types.Unalias(obj.Type()).(*types.Named)
-				skip = isNamed && obj.Pkg() != nil && obj.Pkg().Path() == tested && named.Obj().Pkg() == obj.Pkg()
-			}
+		obj := info.Uses[id]
+		if obj == nil || obj.Pkg() == nil {
+			return true
 		}
+
+		named, isNamed := types.Unalias(obj.Type()).(*types.Named)
+		_, isConst := obj.(*types.Const)
+		skip = skip || obj.Pkg() == types.Unsafe || obj.Pkg().Path() == "runtime" ||
+			isConst && isNamed && obj.Pkg().Path() == tested && named.Obj().Pkg() == obj.Pkg()
 
 		return !skip
 	})

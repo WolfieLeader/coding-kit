@@ -121,35 +121,29 @@ func outlivesTest(info *types.Info, call *ast.CallExpr) bool {
 }
 
 // isBareReceive reports whether the last node of stack is directly received
-// from (<-time.After(...)) outside a select case (CommClause). Select timeout guards are allowed.
+// from (<-time.After(...)) outside a select case (CommClause). Select timeout guards are
+// allowed; out <- <-time.After(d) is none, since a select waits for what it sends first.
 func isBareReceive(stack []ast.Node) bool {
-	if len(stack) < 2 {
-		return false
-	}
-
 	unary, ok := stack[len(stack)-2].(*ast.UnaryExpr)
 	if !ok || unary.Op != token.ARROW {
 		return false
 	}
 
-	for i := len(stack) - 3; i >= 0; i-- {
-		switch node := stack[i].(type) {
-		case *ast.ParenExpr:
-			continue
-		case *ast.ExprStmt, *ast.AssignStmt:
-			if i > 0 {
-				if cc, ok := stack[i-1].(*ast.CommClause); ok && cc.Comm == node {
-					return false
-				}
-			}
-
-			return true
-		default:
-			return true
-		}
+	at := len(stack) - 3
+	for isParen(stack[at]) {
+		at--
 	}
 
-	return true
+	guard, ok := stack[at-1].(*ast.CommClause)
+	_, isSend := stack[at].(*ast.SendStmt)
+
+	return !ok || guard.Comm != stack[at] || isSend
+}
+
+func isParen(n ast.Node) bool {
+	_, ok := n.(*ast.ParenExpr)
+
+	return ok
 }
 
 func inSynctest(pass *analysis.Pass, stack []ast.Node) bool {

@@ -116,7 +116,8 @@ func hostIn(s *httpreq.Scope, e ast.Expr) ast.Expr {
 	case *ast.CallExpr:
 		return hostInFormat(s, e)
 	case *ast.CompositeLit:
-		if !typeutil.IsNamedType(s.Info.TypeOf(e), "net/url", "URL") {
+		// In []*url.URL{{Host: host}} the inner literal has the pointer's type.
+		if !typeutil.IsNamedOrPtr(s.Info.TypeOf(e), "net/url", "URL") {
 			return nil
 		}
 

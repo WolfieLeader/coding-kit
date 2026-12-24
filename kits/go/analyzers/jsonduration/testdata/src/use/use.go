@@ -17,3 +17,7 @@ func decode(b []byte) ([]dep.Settings, error) {
 
 	return s, err
 }
+
+func encodeLists(l dep.Lists) ([]byte, error) {
+	return json.Marshal(l) // want `on Item.Every` `on Kept.Until` `on Base.Since` `on struct.Limit`
+}

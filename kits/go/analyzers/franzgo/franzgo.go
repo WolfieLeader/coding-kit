@@ -100,24 +100,11 @@ func checkCall(pass *analysis.Pass, call *ast.CallExpr, stack []ast.Node) {
 // dropped says whether the call's result goes nowhere: a statement of its
 // own, or an assignment to _.
 func dropped(call *ast.CallExpr, stack []ast.Node) bool {
-	if len(stack) < 2 {
-		return false
-	}
+	parent := stack[len(stack)-2]
+	_, isAlone := parent.(*ast.ExprStmt)
+	id, isName := typeutil.Target(parent, call).(*ast.Ident)
 
-	switch parent := stack[len(stack)-2].(type) {
-	case *ast.ExprStmt:
-		return true
-	case *ast.AssignStmt:
-		if len(parent.Lhs) != 1 || len(parent.Rhs) != 1 || parent.Rhs[0] != call {
-			return false
-		}
-
-		id, ok := parent.Lhs[0].(*ast.Ident)
-
-		return ok && id.Name == "_"
-	}
-
-	return false
+	return isAlone || isName && id.Name == "_"
 }
 
 // errorReaders are the Fetches methods that read the fetch errors, or hand
@@ -132,28 +119,19 @@ func checkFetches(pass *analysis.Pass, call *ast.CallExpr, stack []ast.Node) {
 		"(a closed client or a canceled context comes back as a fetch error, so the loop never stops)"
 
 	parent := stack[len(stack)-2]
-	if sel, ok := parent.(*ast.SelectorExpr); ok {
-		if !slices.Contains(errorReaders, sel.Sel.Name) {
-			pass.Reportf(call.Pos(), message)
-		}
+	if sel, ok := parent.(*ast.SelectorExpr); ok && !slices.Contains(errorReaders, sel.Sel.Name) || dropped(call, stack) {
+		pass.Reportf(call.Pos(), message)
 
 		return
 	}
 
-	assign, ok := parent.(*ast.AssignStmt)
-	if !ok || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
-		return
-	}
-
-	id, ok := assign.Lhs[0].(*ast.Ident)
+	id, ok := typeutil.Target(parent, call).(*ast.Ident)
 	if !ok {
 		return
 	}
 
-	fetches := pass.TypesInfo.ObjectOf(id)
-	body := enclosingBody(stack)
-
-	if fetches != nil && body != nil && !errorsRead(pass.TypesInfo, body, fetches) {
+	// Any function of the package can read the errors of a package's variable.
+	if fetches := pass.TypesInfo.ObjectOf(id); fetches.Parent() != pass.Pkg.Scope() && !errorsRead(pass.TypesInfo, enclosingFunc(stack), fetches) {
 		pass.Reportf(id.Pos(), message)
 	}
 }
@@ -190,17 +168,15 @@ func errorsRead(info *types.Info, body ast.Node, fetches types.Object) bool {
 	return read
 }
 
-func enclosingBody(stack []ast.Node) ast.Node {
+// enclosingFunc returns the function around the end of stack.
+func enclosingFunc(stack []ast.Node) ast.Node {
 	for _, n := range slices.Backward(stack) {
-		switch n := n.(type) {
-		case *ast.FuncDecl:
-			return n.Body
-		case *ast.FuncLit:
-			return n.Body
+		if _, ok := n.(*ast.FuncLit); ok {
+			return n
 		}
 	}
 
-	return nil
+	return stack[1]
 }
 
 // checkCommitOrder reports CommitRecords(ctx, rs...) followed, in the same

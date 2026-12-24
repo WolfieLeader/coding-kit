@@ -1,7 +1,9 @@
 package a
 
 import (
+	"database/sql"
 	"errors"
+	"log"
 	"net/http"
 )
 
@@ -60,4 +62,37 @@ func requireSession(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+func ensureSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := check(); err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func adminArea(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ok, err := check()
+		switch {
+		case err != nil:
+			log.Print(err)
+			next.ServeHTTP(w, r) // want `adminArea`
+		case !ok:
+			w.WriteHeader(403)
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+func canView(find func() error) bool {
+	if err := find(); errors.Is(err, sql.ErrNoRows) {
+		return true
+	}
+
+	return false
 }

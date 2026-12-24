@@ -412,3 +412,35 @@ func goodDeclared(ctx context.Context, tx Tx, id int) error {
 
 	return err
 }
+
+type run func(ctx context.Context, query string, args ...any) (pgconn.CommandTag, error)
+
+type txQuerier struct {
+	ctx context.Context
+	q   *sql.Tx
+}
+
+func (*txQuerier) Exec(query string, args ...any) (sql.Result, error) { return nil, nil }
+
+func forms(ctx context.Context, db *sql.DB, exec run, active map[string]bool, args []any) {
+	_, ok := active["user"]
+	if !ok {
+		return
+	}
+
+	_, _ = exec(ctx, "UPDATE users SET active = false WHERE id = $1", args[0]) // want "discarding pgconn.CommandTag from UPDATE"
+	_, _ = db.Exec("UPDATE users SET active = false WHERE id = $2", args...)   // want "discarding sql.Result from UPDATE"
+	_, _ = db.Exec("UPDATE users SET active = false WHERE id = $1", rows()[0].ID)
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+
+	bound := &txQuerier{ctx: ctx, q: tx}
+	_, _ = bound.Exec("UPDATE users SET active = false WHERE id = $1", 1)
+}
+
+type row struct{ ID string }
+
+func rows() []row { return nil }

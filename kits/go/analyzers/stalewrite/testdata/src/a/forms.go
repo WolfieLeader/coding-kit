@@ -147,3 +147,20 @@ func spendOtherVersion(ctx context.Context, q queries, id, amount int64, other a
 
 	return q.UpdateAccount(ctx, UpdateAccountParams{ID: a.ID, Balance: a.Balance - amount, Version: other.Version}) // want `a\.Balance was read before this write`
 }
+
+type order struct{ ID, Subtotal, Shipping, Total int64 }
+
+type limits struct{}
+
+func (limits) Get(context.Context, *order) (int64, error) { return 0, nil }
+
+// The order comes from the caller, and Get reads something for it.
+func total(ctx context.Context, db *sql.DB, all limits, o *order) error {
+	if _, err := all.Get(ctx, o); err != nil {
+		return err
+	}
+
+	_, err := db.ExecContext(ctx, "UPDATE orders SET total = $1 WHERE id = $2", o.Subtotal+o.Shipping, o.ID)
+
+	return err
+}

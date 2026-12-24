@@ -158,11 +158,11 @@ func (s *Scope) when(n ast.Node, ends func([]ast.Stmt) bool) []Fact {
 				facts = append(facts, Fact{parent.X, parent.Op == token.LAND})
 			}
 		case *ast.BlockStmt:
-			facts = append(facts, before(parent.List, child, ends)...)
+			facts = append(facts, s.before(parent.List, child, ends)...)
 		case *ast.CommClause:
-			facts = append(facts, before(parent.Body, child, ends)...)
+			facts = append(facts, s.before(parent.Body, child, ends)...)
 		case *ast.CaseClause:
-			facts = append(facts, before(parent.Body, child, ends)...)
+			facts = append(facts, s.before(parent.Body, child, ends)...)
 			if sw, ok := s.parents[s.parents[parent]].(*ast.SwitchStmt); ok {
 				facts = append(facts, inCase(sw, parent)...)
 			}
@@ -173,7 +173,7 @@ func (s *Scope) when(n ast.Node, ends func([]ast.Stmt) bool) []Fact {
 }
 
 // before returns what the statements before child settle.
-func before(list []ast.Stmt, child ast.Node, ends func([]ast.Stmt) bool) []Fact {
+func (s *Scope) before(list []ast.Stmt, child ast.Node, ends func([]ast.Stmt) bool) []Fact {
 	var facts []Fact
 
 	for _, stmt := range list {
@@ -185,7 +185,7 @@ func before(list []ast.Stmt, child ast.Node, ends func([]ast.Stmt) bool) []Fact 
 		case *ast.IfStmt:
 			facts = append(facts, afterIf(stmt, ends)...)
 		case *ast.SwitchStmt:
-			facts = append(facts, afterSwitch(stmt, ends)...)
+			facts = append(facts, s.afterSwitch(stmt, ends)...)
 		}
 	}
 
@@ -232,7 +232,7 @@ func inCase(sw *ast.SwitchStmt, at *ast.CaseClause) []Fact {
 	return facts
 }
 
-func afterSwitch(sw *ast.SwitchStmt, ends func([]ast.Stmt) bool) []Fact {
+func (s *Scope) afterSwitch(sw *ast.SwitchStmt, ends func([]ast.Stmt) bool) []Fact {
 	var (
 		facts  []Fact
 		passes []ast.Expr // the cases that go on
@@ -244,7 +244,7 @@ func afterSwitch(sw *ast.SwitchStmt, ends func([]ast.Stmt) bool) []Fact {
 	for _, stmt := range sw.Body.List {
 		clause, _ := stmt.(*ast.CaseClause)
 
-		switch goesOn := !ends(clause.Body); {
+		switch goesOn := !ends(clause.Body) || s.goesOn(clause.Body, s.parents[sw]); {
 		case clause.List == nil:
 			others = goesOn
 		case goesOn:
@@ -259,6 +259,46 @@ func afterSwitch(sw *ast.SwitchStmt, ends func([]ast.Stmt) bool) []Fact {
 	}
 
 	return facts
+}
+
+// goesOn reports a break or a continue in body that only ends something inside
+// of end, so that the code after it, in end, still runs.
+func (s *Scope) goesOn(body []ast.Stmt, end ast.Node) bool {
+	return slices.ContainsFunc(body, func(stmt ast.Stmt) bool {
+		for n := range ast.Preorder(stmt) {
+			if branch, ok := n.(*ast.BranchStmt); ok {
+				to := s.target(branch, end)
+				if to != nil && to.Pos() < body[0].Pos() {
+					return true
+				}
+			}
+		}
+
+		return false
+	})
+}
+
+// target returns the loop, switch or select inside of end that branch ends or
+// goes on with, or nil.
+func (s *Scope) target(branch *ast.BranchStmt, end ast.Node) ast.Node {
+	for at := s.parents[branch]; at != nil && at != end; at = s.parents[at] {
+		switch at := at.(type) {
+		case *ast.LabeledStmt:
+			if branch.Label != nil && branch.Label.Name == at.Label.Name {
+				return at
+			}
+		case *ast.ForStmt, *ast.RangeStmt:
+			if branch.Label == nil {
+				return at
+			}
+		case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+			if branch.Label == nil && branch.Tok == token.BREAK {
+				return at
+			}
+		}
+	}
+
+	return nil
 }
 
 // oneOf returns the condition tag == a || tag == b, and a || b without a tag.
@@ -471,7 +511,8 @@ func (s *Scope) vouches(call *ast.CallExpr, is bool, isIt func(ast.Expr) bool) b
 }
 
 // Together reports whether one run of the function can reach both a and b: not
-// the two branches of an if, and not what comes after a branch that leaves.
+// the two branches of an if, and not what comes after a branch that leaves. Each
+// round of a loop counts as a run of its own.
 func (s *Scope) Together(a, b ast.Node) bool {
 	s.index()
 
@@ -494,7 +535,8 @@ func (s *Scope) Together(a, b ast.Node) bool {
 		case *ast.IfStmt:
 			return other != ast.Node(parent.Body) || child != ast.Node(parent.Else)
 		case *ast.BlockStmt:
-			if _, isCase := child.(*ast.CaseClause); isCase {
+			switch child.(type) {
+			case *ast.CaseClause, *ast.CommClause:
 				return false
 			}
 		}
@@ -523,15 +565,24 @@ func (s *Scope) IsBefore(stmt ast.Stmt, later ast.Node) bool {
 // leavesFrom reports whether a branch around n, inside of end, leaves.
 func (s *Scope) leavesFrom(n, end ast.Node) bool {
 	for at := s.parents[n]; at != nil && at != end; at = s.parents[at] {
+		var body []ast.Stmt
+
 		switch at := at.(type) {
 		case *ast.BlockStmt:
-			if Leaves(at.List) {
-				return true
-			}
+			body = at.List
 		case *ast.CaseClause:
-			if Leaves(at.Body) {
-				return true
-			}
+			body = at.Body
+		case *ast.CommClause:
+			body = at.Body
+		}
+
+		// What stands before n can leave without having run it.
+		if from := slices.IndexFunc(body, func(stmt ast.Stmt) bool { return n.Pos() < stmt.End() }); from > 0 {
+			body = body[from:]
+		}
+
+		if Leaves(body) && !s.goesOn(body, end) {
+			return true
 		}
 	}
 

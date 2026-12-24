@@ -69,3 +69,24 @@ func goodBodies(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, message, http.StatusInternalServerError)
 	}
 }
+
+type answer struct{ w http.ResponseWriter }
+
+func fail(status int) {}
+
+func waits(w http.ResponseWriter, a answer, err error, done <-chan struct{}) {
+	var texts [1]string
+
+	select {
+	case <-done:
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(err.Error())) // want `sends the error's text to the client`
+	default:
+		fail(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(err.Error()))
+	}
+
+	a.w.WriteHeader(http.StatusInternalServerError)
+	texts[0] = err.Error()
+	_, _ = a.w.Write([]byte(texts[0]))
+}
