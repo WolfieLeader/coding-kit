@@ -9,7 +9,7 @@ The kit has **13** of these rules on. A rule's name opens its own docs, with exa
 | Rule | Runs in | Why it is on |
 | --- | --- | --- |
 | [no-super-linear-backtracking](https://ota-meshi.github.io/eslint-plugin-regexp/rules/no-super-linear-backtracking.html) | Everywhere | disallow exponential and polynomial backtracking |
-| [no-super-linear-move](https://ota-meshi.github.io/eslint-plugin-regexp/rules/no-super-linear-move.html) | Everywhere | disallow quantifiers that cause quadratic moves |
+| [no-super-linear-move](https://ota-meshi.github.io/eslint-plugin-regexp/rules/no-super-linear-move.html) | Everywhere, not in tests | disallow quantifiers that cause quadratic moves |
 | [no-empty-alternative](https://ota-meshi.github.io/eslint-plugin-regexp/rules/no-empty-alternative.html) | Everywhere | disallow alternatives without elements |
 | [no-useless-quantifier](https://ota-meshi.github.io/eslint-plugin-regexp/rules/no-useless-quantifier.html) | Everywhere | disallow quantifiers that can be removed |
 | [no-dupe-characters-character-class](https://ota-meshi.github.io/eslint-plugin-regexp/rules/no-dupe-characters-character-class.html) | Everywhere | disallow duplicate characters in the RegExp character class |

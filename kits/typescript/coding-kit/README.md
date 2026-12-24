@@ -165,6 +165,15 @@ import { checkArchitecture } from "coding-kit/architecture";
 import { defineVitePlusCodingKit } from "coding-kit/vite-plus";
 ```
 
+With Vite+, one `vite.config.ts` holds both the lint and the format settings:
+
+```typescript
+import { defineVitePlusCodingKit } from "coding-kit/vite-plus";
+import { defineConfig } from "vite-plus";
+
+export default defineConfig(defineVitePlusCodingKit({ lint: { runtime: ["node"], style: "plain" } }));
+```
+
 ## Stack 🧩
 
 **One rule: say where the code runs and what it uses, and the kit bans every second way.** Each package picks one tool per job, so people and coding agents never keep two schema libraries, two servers or two error models side by side.
@@ -179,7 +188,7 @@ import { defineVitePlusCodingKit } from "coding-kit/vite-plus";
 | `schema` | `zod`, `effect-schema`, `valibot`, `arktype`, `typebox`, `none` | `effect-schema` under `style: "effect"`, else `zod`; packages inherit it | Bans every other schema library |
 | `kind` | `service`, `library`, `cli` | Set by `server` (service) | Logging, shutdown, backend and library-stability rules |
 
-Every package also gets `eslint-plugin-regexp`'s checks, with no key: a regex that backtracks on crafted input freezes any runtime (ReDoS).
+Every package also gets `eslint-plugin-regexp`'s checks, with no key: a regex that backtracks on crafted input freezes any runtime (ReDoS). `regexp/no-super-linear-move` is off in tests and scripts.
 
 Some keys imply others, and a key that contradicts them fails when the config loads, naming the package:
 
@@ -259,7 +268,7 @@ const plugin = effectPluginConfig(stack);
 - **By stack:** [core TypeScript](docs/rules/README.md#core-typescript), [security](docs/rules/README.md#security), [services](docs/rules/README.md#services), [Hono](docs/rules/README.md#hono), [Effect](docs/rules/README.md#effect), [Effect UI](docs/rules/README.md#effect-ui), [React](docs/rules/README.md#react), [TanStack](docs/rules/README.md#tanstack), [Next.js](docs/rules/README.md#nextjs), [Astro](docs/rules/README.md#astro), [Drizzle](docs/rules/README.md#drizzle), [Zod](docs/rules/README.md#zod), [design system](docs/rules/README.md#design-system), [tests](docs/rules/README.md#tests) and [architecture](docs/rules/README.md#architecture).
 - **The rules of Oxlint, Effect, Stylelint and `html-validate`:** [one list per tool](docs/rules/README.md#rules-of-other-tools) says which are on, where and why. Each name opens that rule's own docs.
 - **Prod only:** off in test files. `paths.tests` names yours, when they aren't `*.test.*`, `*.spec.*` or in a `tests`, `__tests__`, `__mocks__`, `e2e`, `e2e-tests`, `playwright` or `test-utils` folder.
-- **Scripts:** `scripts`, `script`, `bench`, `benchmarks` and `examples` at the root and in a package, `apps/scripts`, and `.github/scripts` get no rule about code that serves people: logs, deadlines, state between requests, what a stranger can send, the config module. Neither does what stands in for a real service: `fake-server.ts`, `mail.mock.ts`, `__fixtures__`. The rules on secrets in the code, SQL, shells and TLS stay on. `paths.scripts` names more folders.
+- **Scripts:** `scripts`, `script`, `bench`, `benchmarks` and `examples` at the root and in a package, `apps/scripts`, and `.github/scripts` get no rule about code that serves people: logs, deadlines, state between requests, what a stranger can send, how a regex grows with a long text (`regexp/no-super-linear-move`), the config module. Neither does what stands in for a real service: `fake-server.ts`, `mail.mock.ts`, `__fixtures__`. The rules on secrets in the code, SQL, shells and TLS stay on. `paths.scripts` names more folders.
 - **A rule asks for proof.** It reports what this file shows, and stays silent when another file decides, so a report is worth reading. [What each rule reports on 7 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md) says how often it is right.
 
 ### Module boundaries

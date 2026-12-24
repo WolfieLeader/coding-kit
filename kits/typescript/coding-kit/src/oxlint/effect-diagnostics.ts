@@ -487,7 +487,7 @@ export const effectDiagnostics: Readonly<Record<string, EffectDiagnosticDecision
   },
   scopeInLayerEffect: {
     on: ["effect"],
-    why: "A layer that needs a Scope under `Layer.effect` ties resources to the wrong lifetime; `Layer.scoped` closes them with the layer.",
+    why: "Effect 3's `Layer.effect` leaves the Scope to whoever builds the layer, so its resources don't close with the layer. Effect 4's closes them itself and has no `Layer.scoped`, so this reports Effect 3 code only.",
   },
   serviceNotAsClass: {
     off: "Taste: another spelling of the same program, with no bug behind it.",

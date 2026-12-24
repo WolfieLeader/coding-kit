@@ -62,7 +62,7 @@ The kit has **33** of these rules on and **52** off. A rule's name opens its own
 | [jsx-fragments](https://oxc.rs/docs/guide/usage/linter/rules/react/jsx-fragments) | `<></>` and `<Fragment>` render the same; the form is taste. |
 | [jsx-handler-names](https://oxc.rs/docs/guide/usage/linter/rules/react/jsx-handler-names) | Handler naming is taste. |
 | [jsx-max-depth](https://oxc.rs/docs/guide/usage/linter/rules/react/jsx-max-depth) | A nesting cap pushes code into extra components without fixing a bug. |
-| [jsx-no-constructed-context-values](https://oxc.rs/docs/guide/usage/linter/rules/react/jsx-no-constructed-context-values) | React Compiler 1.0 memoizes an object literal passed as a context value (compiled with babel-plugin-react-compiler 1.0.0 on @babel/core 7.29.19), so it keeps its identity between renders. |
+| [jsx-no-constructed-context-values](https://oxc.rs/docs/guide/usage/linter/rules/react/jsx-no-constructed-context-values) | React Compiler memoizes an object literal passed as a context value (compiled with oxc-transform-react 0.164.0), so it keeps its identity between renders. |
 | [jsx-no-duplicate-props](https://oxc.rs/docs/guide/usage/linter/rules/react/jsx-no-duplicate-props) | The type checker owns it (TS17001, "JSX elements cannot have multiple attributes with the same name"). |
 | [jsx-no-literals](https://oxc.rs/docs/guide/usage/linter/rules/react/jsx-no-literals) | It asks for a translation call around every string, which only an app with i18n wants. |
 | [jsx-no-target-blank](https://oxc.rs/docs/guide/usage/linter/rules/react/jsx-no-target-blank) | The HTML standard makes target="_blank" imply noopener unless rel says opener, and the default referrer policy sends only the origin, so the missing rel it reports leaks nothing today (html.spec.whatwg.org/multipage/links.html, "get an element's noopener"). |
@@ -80,7 +80,7 @@ The kit has **33** of these rules on and **52** off. A rule's name opens its own
 | [no-is-mounted](https://oxc.rs/docs/guide/usage/linter/rules/react/no-is-mounted) | The type checker owns it (TS2339, React 19's Component type has no isMounted). |
 | [no-multi-comp](https://oxc.rs/docs/guide/usage/linter/rules/react/no-multi-comp) | Several small components in one file is how a page is built; the file split is taste. |
 | [no-namespace](https://oxc.rs/docs/guide/usage/linter/rules/react/no-namespace) | The type checker owns it (TS2339, "Property 'svg:circle' does not exist on type 'JSX.IntrinsicElements'"). |
-| [no-object-type-as-default-prop](https://oxc.rs/docs/guide/usage/linter/rules/react/no-object-type-as-default-prop) | React Compiler 1.0 memoizes a default such as items = [] (compiled with babel-plugin-react-compiler 1.0.0 on @babel/core 7.29.19), so it keeps its identity between renders. |
+| [no-object-type-as-default-prop](https://oxc.rs/docs/guide/usage/linter/rules/react/no-object-type-as-default-prop) | React Compiler memoizes a default such as items = [] (compiled with oxc-transform-react 0.164.0), so it keeps its identity between renders. |
 | [no-redundant-should-component-update](https://oxc.rs/docs/guide/usage/linter/rules/react/no-redundant-should-component-update) | It is about PureComponent classes, which prefer-function-component already refuses. |
 | [no-render-return-value](https://oxc.rs/docs/guide/usage/linter/rules/react/no-render-return-value) | The type checker owns it (TS2339, react-dom 19 has no render). |
 | [no-set-state](https://oxc.rs/docs/guide/usage/linter/rules/react/no-set-state) | It bans component state, which React apps need. |

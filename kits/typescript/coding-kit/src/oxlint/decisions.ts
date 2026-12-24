@@ -1712,7 +1712,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
         "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/jsx_no_comment_textnodes.rs",
     },
     "jsx-no-constructed-context-values": {
-      off: "React Compiler 1.0 memoizes an object literal passed as a context value (compiled with babel-plugin-react-compiler 1.0.0 on @babel/core 7.29.19), so it keeps its identity between renders.",
+      off: "React Compiler memoizes an object literal passed as a context value (compiled with oxc-transform-react 0.164.0), so it keeps its identity between renders.",
     },
     "jsx-no-duplicate-props": {
       off: 'The type checker owns it (TS17001, "JSX elements cannot have multiple attributes with the same name").',
@@ -1801,7 +1801,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       off: "The type checker owns it (TS2339, \"Property 'svg:circle' does not exist on type 'JSX.IntrinsicElements'\").",
     },
     "no-object-type-as-default-prop": {
-      off: "React Compiler 1.0 memoizes a default such as items = [] (compiled with babel-plugin-react-compiler 1.0.0 on @babel/core 7.29.19), so it keeps its identity between renders.",
+      off: "React Compiler memoizes a default such as items = [] (compiled with oxc-transform-react 0.164.0), so it keeps its identity between renders.",
     },
     "no-react-children": {
       on: ["react"],

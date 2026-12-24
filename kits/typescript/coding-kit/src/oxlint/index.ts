@@ -871,6 +871,8 @@ function buildConfigForLayers(
     for (const ruleName of REGEXP_RULES) {
       rules[ruleName] = "error";
     }
+    // It asks how a pattern grows with a long text. The text of a test or a script is its author's own.
+    prodOnlyRules.add("regexp/no-super-linear-move");
   }
 
   // Typed architectural path configuration (`paths` is setup, not an exception).

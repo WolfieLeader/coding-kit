@@ -114,6 +114,7 @@ const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
   "coding-kit/no-token-in-web-storage",
   "coding-kit/require-origin-check",
   "coding-kit/require-token-checks",
+  "regexp/no-super-linear-move",
 ]);
 
 /**
@@ -163,6 +164,7 @@ export const SCRIPT_LIFTED_RULES: readonly string[] = [
   "coding-kit/safe-redirect",
   "coding-kit/structured-logs",
   "coding-kit/websocket-server-security",
+  "regexp/no-super-linear-move",
 ];
 
 export interface EffectiveConfigCheckOptions {

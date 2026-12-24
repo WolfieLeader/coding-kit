@@ -41,12 +41,16 @@ const oxlint = (key: keyof typeof oxlintDecisions, title: string): Tool => ({
 const toKebab = (name: string): string =>
   name.replaceAll(/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/gu, "-").toLowerCase();
 
+const base = defineCodingKitConfig({ runtime: ["universal"], style: "plain" });
 /** The kit turns on 13 rules of this plugin and says nothing about the rest, so the reason is the rule's own line. */
 const regexpDecisions = Object.fromEntries(
-  Object.keys(defineCodingKitConfig({ runtime: ["universal"], style: "plain" }).rules ?? {})
+  Object.keys(base.rules ?? {})
     .filter((name) => name.startsWith("regexp/"))
-    .map((name) => name.slice("regexp/".length))
-    .map((rule) => [rule, { on: ["base"], why: regexp.rules?.[rule]?.meta?.docs?.description ?? "" }]),
+    .map((name) => {
+      const rule = name.slice("regexp/".length);
+      const prodOnly = base.overrides?.some(({ rules }) => rules?.[name] === "off") ?? false;
+      return [rule, { on: ["base"], prodOnly, why: regexp.rules?.[rule]?.meta?.docs?.description ?? "" }];
+    }),
 );
 
 export const tools: readonly Tool[] = [
