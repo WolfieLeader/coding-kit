@@ -17,13 +17,15 @@ var postgresImages = map[string]string{
 }
 
 // templateSchema is a project the templates pass on: a runtime role that
-// reads and writes the rows of a table another role owns, and an index for
-// its query.
+// reads and writes the rows of a table another role owns, with a timeout for
+// this database that wins over the one for all of them, and an index for its
+// query.
 const templateSchema = `
 CREATE ROLE owner NOLOGIN;
 CREATE ROLE app LOGIN;
 ALTER ROLE app SET TimeZone = 'UTC';
-ALTER ROLE app SET statement_timeout = '5s';
+ALTER ROLE app SET statement_timeout = 0;
+ALTER ROLE app IN DATABASE app SET statement_timeout = '5s';
 ALTER ROLE app SET idle_in_transaction_session_timeout = '10s';
 CREATE SCHEMA shop AUTHORIZATION owner;
 SET ROLE owner;
@@ -88,6 +90,14 @@ func TestTemplates(t *testing.T) {
 					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
 					"",
 					"CREATE ROLE support BYPASSRLS ROLE app", "DROP ROLE support", "member of a privileged role: support",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"ALTER ROLE app IN DATABASE app SET idle_in_transaction_session_timeout = 0",
+					"ALTER ROLE app IN DATABASE app RESET idle_in_transaction_session_timeout",
+					"no idle_in_transaction_session_timeout of its own",
 				},
 				{
 					"query-plans.sql", "app", nil,

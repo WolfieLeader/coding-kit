@@ -17,13 +17,17 @@
 -- table or the server's files, a table it owns or could take over, TRUNCATE,
 -- CREATE on a schema or the database, an MD5 password, which PostgreSQL 18
 -- deprecates, or no TimeZone, statement_timeout or
--- idle_in_transaction_session_timeout of its own.
-CREATE FUNCTION pg_temp.kit_check_role(name text) RETURNS void LANGUAGE plpgsql AS $$
+-- idle_in_transaction_session_timeout of its own. The SET clauses put back what
+-- it changes to read those three.
+CREATE FUNCTION pg_temp.kit_check_role(name text) RETURNS void LANGUAGE plpgsql
+    SET TimeZone FROM CURRENT SET statement_timeout FROM CURRENT SET idle_in_transaction_session_timeout FROM CURRENT
+AS $$
 DECLARE
     r pg_authid;
     problems text[] := '{}';
     hits text;
     setting text;
+    value text;
 BEGIN
     SELECT * INTO r FROM pg_authid WHERE rolname = name;
     IF NOT FOUND THEN
@@ -75,12 +79,17 @@ BEGIN
     END IF;
 
     FOREACH setting IN ARRAY ARRAY['TimeZone', 'statement_timeout', 'idle_in_transaction_session_timeout'] LOOP
-        IF NOT EXISTS (
-            SELECT FROM pg_db_role_setting AS s, unnest(s.setconfig) AS c
-            WHERE s.setrole = r.oid AND s.setdatabase IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))
-              AND lower(c) LIKE lower(setting) || '=%' AND c !~ '=0+ *[a-z]*$'
-        ) THEN
-            problems := array_append(problems, format('no %s of its own: ALTER ROLE %I SET %s = ...', setting, name, setting));
+        -- What the role gets here: its setting for this database wins over its setting for all of them.
+        SELECT substr(c, strpos(c, '=') + 1) INTO value
+        FROM pg_db_role_setting AS s, unnest(s.setconfig) AS c
+        WHERE s.setrole = r.oid AND s.setdatabase IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))
+          AND lower(split_part(c, '=', 1)) = lower(setting)
+        ORDER BY s.setdatabase = 0
+        LIMIT 1;
+        -- PostgreSQL reads the value, so that every way to write no timeout counts: 0.0s, 0x0, or 400us, which it rounds.
+        IF value IS NULL OR set_config(setting, value, true) = '0' THEN
+            problems := array_append(problems, format('no %s of its own: ALTER ROLE %I IN DATABASE %I SET %s = ...',
+                                                      setting, name, current_database(), setting));
         END IF;
     END LOOP;
 
@@ -123,7 +132,10 @@ BEGIN
             format('GRANT CREATE ON DATABASE %I TO kit_planted', current_database()),
             'ALTER ROLE kit_planted RESET statement_timeout',
             'ALTER ROLE kit_planted SET idle_in_transaction_session_timeout = 0',
-            'ALTER ROLE kit_planted SET statement_timeout = ''0ms'''
+            'ALTER ROLE kit_planted SET statement_timeout = ''0ms''',
+            'ALTER ROLE kit_planted SET statement_timeout = ''0.0s''',
+            'ALTER ROLE kit_planted SET statement_timeout = ''400us''',
+            format('ALTER ROLE kit_planted IN DATABASE %I SET statement_timeout = 0', current_database())
         ] LOOP
             BEGIN
                 EXECUTE plant;
