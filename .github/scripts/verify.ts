@@ -11,12 +11,12 @@ import {
   runSteps,
   runSuiteSteps,
   type Step,
+  SUITE_LOCK,
 } from "../../kits/repo/verify/verify.ts";
 
 export const args = new Set(process.argv.slice(2));
 const full = args.has("--full");
 const quiet = args.has("--quiet");
-const SUITE_LOCK_TIMEOUT_MS = 10 * 60_000;
 
 const STEP_ENV: NodeJS.ProcessEnv = { ...buildStepEnv(process.env), GOWORK: "off" };
 
@@ -357,6 +357,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     steps.push({
       name: "templates lint",
       program: "pnpm",
+      suite: true,
       // pnpm puts the type checker on PATH for oxlint, which takes no path with `..` in it.
       args: [
         "--filter",
@@ -383,6 +384,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       {
         name: "templates typecheck",
         program: "pnpm",
+        suite: true,
         args: ["--filter", "coding-kit", "exec", "tsrs", "--noEmit", "-p", "../../../tsconfig.json"],
       },
       {
@@ -421,6 +423,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       {
         name: "formal models (tla-ts)",
         program: "node",
+        suite: true,
         args: ["kits/typescript/templates/formal/verify-tla.ts"],
       },
       {
@@ -469,11 +472,13 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       {
         name: "coding-kit package check",
         program: "pnpm",
+        suite: true,
         args: ["--filter", "coding-kit", "check"],
       },
       {
         name: "coding-kit effective config",
         program: "node",
+        suite: true,
         args: [
           ".github/scripts/check-effective-config.ts",
           "kits/typescript/coding-kit/oxlint.config.ts",
@@ -587,7 +592,7 @@ async function main(): Promise<void> {
 
   if (suiteSteps.length > 0) {
     const suiteLimit = process.env["CI"] !== undefined ? 2 : 1;
-    failed += await runSuiteSteps({ name: "coding-kit-verify", timeoutMs: SUITE_LOCK_TIMEOUT_MS }, suiteSteps, {
+    failed += await runSuiteSteps(SUITE_LOCK, suiteSteps, {
       quiet,
       env: STEP_ENV,
       limit: suiteLimit,

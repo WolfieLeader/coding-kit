@@ -2,7 +2,8 @@ import { availableParallelism } from "node:os";
 
 import { defineConfig } from "vitest/config";
 
-const workerCap = availableParallelism() <= 2 ? 2 : "50%";
+// Half the cores. Of two, Vitest itself needs the other one.
+const workerCap = availableParallelism() <= 2 ? 1 : "50%";
 
 export default defineConfig({
   test: {

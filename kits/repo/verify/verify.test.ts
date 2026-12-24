@@ -1,9 +1,11 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   copyFileSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -21,6 +23,7 @@ import {
   findDisallowedDisables,
   localGoPackages,
   localWorkerLimit,
+  OutputTail,
   parseArgs,
   runSteps,
   runSuiteSteps,
@@ -289,7 +292,8 @@ describe("parseArgs & buildStepEnv", () => {
     const env = buildStepEnv({ PATH: process.env["PATH"] }, parsed, 18);
     expect(env["NODE_COMPILE_CACHE"]).toBeTruthy();
     expect(env["TURBO_SCM_BASE"]).toBe("origin/release");
-    expect(env["TURBO_CONCURRENCY"]).toBe("50%");
+    // Turborepo multiplies this by the workers that each package's own test run takes.
+    expect(env["TURBO_CONCURRENCY"]).toBe("4");
     expect(env["GOMAXPROCS"]).toBe("9");
     expect(env["RAYON_NUM_THREADS"]).toBe("9");
 
@@ -325,6 +329,40 @@ describe("parseArgs & buildStepEnv", () => {
     const mixed = selectStepsByPart(steps, "pnpm lint,database-1");
     expect(mixed.matched).toStrictEqual([]);
     expect(mixed.error).toContain("database-1");
+  });
+});
+
+describe("OutputTail", () => {
+  const lines = (from: number, to: number): string =>
+    Array.from({ length: to - from }, (_, i) => `line ${String(from + i)}\n`).join("");
+
+  it("keeps the last whole lines, and counts the others", () => {
+    const tail = new OutputTail(100);
+    for (let i = 0; i < 1000; i += 1) tail.push(Buffer.from(`line ${String(i)}\n`));
+    const kept = tail.text.split("\n").length - 1;
+    expect(kept).toBeGreaterThan(5);
+    expect(tail.text).toBe(lines(1000 - kept, 1000));
+    expect(tail.omitted).toBe(1000 - kept);
+  });
+
+  // A tool that prints in a loop filled the memory until the whole run died.
+  it("holds a bounded part of an endless stream, also when it is one line", () => {
+    for (const chunk of [Buffer.alloc(1000, "x"), Buffer.from(`${"é".repeat(500)}\n`)]) {
+      const tail = new OutputTail(5000);
+      for (let i = 0; i < 1000; i += 1) {
+        tail.push(chunk);
+        expect(tail.size).toBeLessThanOrEqual(10_000);
+      }
+      expect(tail.text.length).toBeGreaterThan(1000);
+      expect(tail.text).not.toContain("\uFFFD");
+    }
+  });
+
+  it("changes nothing in a short output", () => {
+    const tail = new OutputTail(100);
+    tail.push(Buffer.from("a\n"));
+    tail.push(Buffer.from("b"));
+    expect([tail.text, tail.omitted]).toStrictEqual(["a\nb", 0]);
   });
 });
 
@@ -385,6 +423,16 @@ describe("runSteps", () => {
     expect(said[1]).toBe("FAIL  missing\n  missing required tool: no-such-tool");
   });
 
+  it("counts the lines it threw away while the step ran", async () => {
+    const { said } = await run([
+      step("endless", 'console.log(Array.from({ length: 300_000 }, (_, i) => i).join("\\n")); process.exitCode = 1;'),
+    ]);
+    expect(said[0]).toMatch(
+      /^FAIL {2}endless\n {2}\.\.\. \(299920 earlier lines omitted\)\n {2}299920\n[^]*\n {2}299999$/,
+    );
+    expect(said[0]?.split("\n")).toHaveLength(82);
+  });
+
   it("is silent about a passing step with quiet, unless the step speaks", async () => {
     const steps = [step("a", 'console.log("x")'), step("b", 'console.log("look: y")', { speaks: true })];
     expect((await run(steps, true)).said).toStrictEqual(["ok    b\n  look: y"]);
@@ -441,6 +489,102 @@ describe("runSuiteSteps", () => {
     using lock = lockFile();
     const lockPath = join(lock.lockPath, "no-such-folder", "suite.lock");
     await expect(runSuiteSteps({ lockPath }, [passing], { quiet: true, env: process.env })).rejects.toThrow("ENOENT");
+  });
+});
+
+// A tool that outlives a cancelled run takes a core for days, and nobody knows what it belongs to.
+describe.skipIf(process.platform === "win32")("a run that is cancelled", () => {
+  it.each([
+    ["SIGINT", 130, "sleep 60"],
+    ["SIGTERM", 143, "sleep 60"],
+    // The terminal was closed. It tells only its own processes, and a step's group is no longer one of them.
+    ["SIGHUP", 129, "sleep 60"],
+    ["SIGTERM", 143, "trap '' TERM; while :; do sleep 0.1; done"],
+  ] as const)("by %s ends with %i, and stops its step and what that started: %s", async (signal, code, grandchild) => {
+    const dir = mkdtempSync(join(tmpdir(), "coding-kit-cancel-"));
+    const pidOf = (name: string): number => Number(readFileSync(join(dir, name), "utf8"));
+    const names = ["child", "grandchild"];
+    const script = `trap 'sleep 0.2; touch cleaned; exit' TERM; (${grandchild}) > /dev/null 2>&1 & echo $! > grandchild; echo $$ > child; wait`;
+    const source = `
+      const { runSuiteSteps } = await import(${JSON.stringify(join(import.meta.dirname, "verify.ts"))});
+      const steps = [
+        { name: "stuck", program: "sh", args: ["-c", ${JSON.stringify(script)}] },
+        { name: "next", program: "touch", args: ["next"] },
+      ];
+      await runSuiteSteps({ lockPath: "suite.lock" }, steps, { quiet: false, env: process.env, limit: 1 });`;
+    const runner = spawn(process.execPath, ["--input-type=module", "-e", source], { cwd: dir, stdio: "pipe" });
+    const said: string[] = [];
+    runner.stdout.on("data", (chunk: Buffer) => said.push(chunk.toString()));
+    runner.stderr.on("data", (chunk: Buffer) => said.push(chunk.toString()));
+    const ended = once(runner, "close");
+    try {
+      await vi.waitFor(() => expect(names.map(pidOf).every((pid) => pid > 0)).toBe(true), 5000);
+      runner.kill(signal);
+      const how = await ended;
+      // The system may take a moment to clear a dead process, and signal 0 asks whether it is there.
+      for (const name of names)
+        await vi.waitFor(() => expect(() => process.kill(pidOf(name), 0), name).toThrow("ESRCH"));
+      expect(how).toStrictEqual([code, null]);
+      // Its tool had the time to clean up.
+      expect(existsSync(join(dir, "cleaned"))).toBe(true);
+      expect(existsSync(join(dir, "suite.lock"))).toBe(false);
+      // Nothing started after the signal, and a step that was stopped is no step that failed.
+      expect(existsSync(join(dir, "next"))).toBe(false);
+      expect(said.join("")).toBe("");
+    } finally {
+      for (const name of names) {
+        try {
+          process.kill(pidOf(name), "SIGKILL");
+        } catch {
+          // Gone, as it should be.
+        }
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("listens for signals only while steps run", async () => {
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+    const listeners = (): readonly number[] => signals.map((signal) => process.listenerCount(signal));
+    const before = listeners();
+    const running = runSteps([{ name: "a", program: "true", args: [] }], { quiet: true, env: process.env });
+    expect(listeners()).toStrictEqual(before.map((count) => count + 1));
+    await running;
+    expect(listeners()).toStrictEqual(before);
+  });
+});
+
+// Two worktrees that lint and scan at once take every core and most of the memory, as two test suites do.
+describe("the machine-wide lock", () => {
+  it("is held by one name while the heavy steps run, and by nobody while the light ones do", () => {
+    const repo = mkdtempSync(join(tmpdir(), "coding-kit-locked-"));
+    try {
+      const bin = join(repo, "bin");
+      mkdirSync(bin);
+      symlinkSync(process.execPath, join(bin, "node"));
+      const held = 'test -e "$TMPDIR/suite-lock-verify-suite.lock"';
+      for (const tool of ["opengrep", "pnpm"]) writeFileSync(join(bin, tool), `#!/bin/sh\n${held}\n`, { mode: 0o755 });
+      writeFileSync(join(bin, "shellcheck"), `#!/bin/sh\n! ${held}\n`, { mode: 0o755 });
+      git(repo, ["init", "-b", "main"]);
+      git(repo, ["commit", "--allow-empty", "-m", "init"]);
+      mkdirSync(join(repo, "node_modules/coding-kit/opengrep"), { recursive: true });
+      const scripts = { typecheck: "tsc", lint: "oxlint", test: "vitest run" };
+      writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts }));
+      writeFileSync(join(repo, "app.ts"), "");
+      writeFileSync(join(repo, "run.sh"), "");
+
+      const steps = ["shellcheck", "opengrep", "pnpm typecheck", "pnpm lint", "pnpm test"];
+      const { stdout, stderr } = spawnSync(
+        "node",
+        [join(import.meta.dirname, "verify.ts"), "--base=main", `--part=${steps.join(",")}`],
+        { cwd: repo, encoding: "utf8", env: { HOME: repo, TMPDIR: repo, PATH: `${bin}:/usr/bin:/bin` } },
+      );
+      expect(`${stdout}${stderr}`.replaceAll(/ \(\d+ms\)/g, "").trim()).toBe(
+        steps.map((name) => `ok    ${name}`).join("\n"),
+      );
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });
 

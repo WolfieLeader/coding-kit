@@ -17,7 +17,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **`checkEffectiveConfig()` has no `testFiles` option.** It changed nothing: delete it from your call.
 
 ### Added
-- **A [Blood kit](https://github.com/WolfieLeader/coding-kit/blob/main/kits/blood/README.md)** *(experimental)*, written in Blood: 33 checks for what its compiler and linter accept, 10 of them in SQL. `blood pkg add` installs it from this release's tag.
+- **A [Blood kit](https://github.com/WolfieLeader/coding-kit/blob/main/kits/blood/README.md)** *(experimental)*, written in Blood 0.0.22: 33 checks for what its compiler and linter accept, 10 of them in SQL. `blood pkg add` installs it from this release's tag.
 - **`go/templates/Makefile` holds every query to text that was written in the code**, with `-sqltext.strict` of the Go analyzers 0.4.0. Leave the flag out while an older project still builds its queries as text.
 - **A page for every rule**, in [`docs/rules`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/docs/rules/README.md) and in the package: why the rule is there, how bad the mistake is ([Critical, High, Medium or Low](https://github.com/WolfieLeader/coding-kit/blob/main/kits/README.md#severity)), a bad example and a good one. The tests run each example. The two Opengrep rules have [a page too](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/docs/opengrep.md). One list per tool says which rules of Oxlint, Effect, Stylelint and `html-validate` are on, and why.
 - **A test that knocks on every route**, for Hono (`testing/route-walk.ts`) and Go (`go/templates/routes/walk_test.go`). It asks the app for its routes, and a new one fails until it refuses a caller with no session, or a person puts it on the public list with a reason. It also reports a write that another site can send, a body with no limit, a signed-in answer that a shared cache may keep, a page that any site can frame, and a debug page. You give it your app, a way to sign in and the public list.
@@ -126,10 +126,11 @@ Copy these templates again if you use them:
 - **`setups/tanstack-start.ts` sets no `gcTime`.** TanStack Query's own default is the same 5 minutes in a browser, and starts no timer on the server, where each query kept one running for 5 minutes.
 - **`go/profiles/*.golangci.yml` report less that is right.** The rest of each check stays on:
   - **`G101` is off.** Betterleaks finds secrets in the code, and this one also reported an address, such as `tokenURL = "https://auth.example.com/oauth/token"`.
-  - **`G204` accepts a program that the code names,** such as `exec.CommandContext(ctx, "git", "rev-parse", ref)`. It still reports a shell, also behind `env`, `sudo` or `docker exec`, and code for `python3 -c`, `bash -lc` or `node --eval`.
+  - **`G204` accepts a program that the code names,** such as `exec.CommandContext(ctx, "git", "rev-parse", ref)`. It still reports a shell, also behind `env`, `sudo` or `docker exec`, and code for `python3 -c`, `bash -lc`, `sh -ce` or `node --eval`.
   - **`G404` accepts a spread between retries** (`rand.N(time.Second)`) and an order that a test repeats (`rand.New(rand.NewPCG(seed, seed))`). It still reports a letter or a number of a code, and a source that the clock seeds.
   - **`exhaustive` accepts a `default`** for `connect.Code`, `slog.Level`, `syscall.Errno` and `syscall.Signal`, which have more values than a switch can name.
 - **`go/templates/Makefile` waits for a lint in another worktree,** with `golangci-lint run --allow-serial-runners`. The second one ended with exit code 3.
+- **`go/templates/Makefile` leaves room for your other work.** On your computer it runs two targets at a time, each on half the cores. `make full` started ten, and each took them all. `JOBS` and `GOMAXPROCS` change that, and CI still uses the whole machine.
 - **`go/templates/service/main.go.tmpl` finishes its requests on SIGTERM.** The signal's context was every request's context too, so the drain cancelled what it waited for.
 - **`go/templates/routes/routes_test.go` lists only the public routes.** A route that refuses a caller with no session needs no line, so `Unreviewed` is gone.
 - **`go/templates/routes/routes.go` keeps its `ServeMux` private.** A route registered on the one inside was served, and missing from the reviewed list.
@@ -139,10 +140,14 @@ Copy these templates again if you use them:
 - **`ts/respond.ts` answers `undefined` with a 204.** It threw, so a handler that returned nothing answered 500 after its work was done. A status that takes no body, such as 204, threw too.
 - **`ts/subprocess.ts` stops every grandchild.** One that ignored SIGTERM, or outlived its parent, kept running. Beside `ts/lifecycle.ts`, it also ended the process before the shutdown was done. A command that can't start is an error now, unless you listen for it: it failed without a word.
 - **`dev/local.ts` finds free ports on Linux.** `reserveWorktreePorts()` failed there each time, because its own probes of one port got in each other's way.
+- **`dev/local.ts` keeps a merged worktree that still holds work.** Give `planWorktreeGc()` what Git says: with uncommitted changes (`dirty`) or commits that no remote has (`unpushedCommits`), it plans no removal. For folders that are gone, it adds one `git worktree prune`.
 - **`testing/vitest.config.ts` takes half the cores,** so that your computer stays usable. It finds the tests in `tests/` too, and has `forceRerunTriggers`, where you add the files that your tests read while they run.
-- **`repo/verify/verify.ts` leaves room for your other work.** On your computer the tools take half the cores, and the test suites of all your worktrees run one at a time. CI still uses the whole machine. Copy `repo/verify/suite-lock.ts` with it.
+- **`repo/verify/verify.ts` leaves room for your other work.** On your computer the tools take half the cores, and Turborepo a quarter, because each of its tasks starts workers of its own. The tests, lint, type check and Opengrep scan of all your worktrees and repositories run one at a time. CI still uses the whole machine. Copy `repo/verify/suite-lock.ts` with it.
+- **`repo/verify/verify.ts` keeps only the end of what a check prints.** One that printed in a loop filled the memory.
+- **`repo/verify/verify.ts` stops what it started when you cancel it.** On `SIGINT`, `SIGTERM` or a closed terminal, it ends each running check with the processes of its group, and then releases the lock. A linter could run on for hours after its run was gone.
 - **`repo/verify/suite-lock.ts` says whom it waits for,** once: `waiting for verify-suite lock (held by PID 4242, since …)`. A push that waited looked as if it hung. When the time is up, `verify.ts` prints one line in place of a stack trace.
 - **`repo/verify/suite-lock.ts` lets one process take over an old lock.** Two that found it at once could both get in.
+- **`repo/verify/suite-lock.ts` never takes a lock from a process that still runs.** After 30 minutes it did, and two suites ran at once. The option `staleAfterMs` is gone: a lock is old when its process is.
 - **`repo/githooks/commit-msg` reads more messages right.** It accepts `Reapply "…"`, a merge of several branches, and a co-author who shares a name with a tool. It refuses a tool in `Assisted-by:` and `Generated-by:` too.
 - **`setups/docker-compose.dev.yml` starts.** PostgreSQL 18 and later refuse a volume at `/var/lib/postgresql/data`.
 - **`setups/valkey.ts` has a time limit.** A cache that hung held the request forever.
@@ -153,6 +158,7 @@ Copy these templates again if you use them:
 - **`sql/scripts/check-migrations.sh` reads the statements in a `DO` block.** A dropped table, or row security turned off, passed there, and so did a view that `ALTER TABLE` stops from using the caller's rights.
 - **`sql/scripts/check-migrations.sh` reports an `UPDATE` or a `DELETE` with no `WHERE`** (`all-rows`), also in a `WITH` or a `DO` block. This can be new in your report: write `WHERE true` where you mean every row.
 - **`sql/scripts/check-migrations.sh` accepts row security and `REVOKE` on what the same file creates.** It reported the first migration that sets up a table safely.
+- **The SQL kit lets `sqlc` read PostgreSQL 18 syntax,** such as `RETURNING OLD/NEW` and `VIRTUAL`. `sqlc` 1.32.0 has 18's parser, and still refuses what is new in 19. The kit now pins it, and `squawk` 2.77.0.
 - **`sql/templates/roles.sql` sees what a role can become.** Membership of a role with `SUPERUSER` or `BYPASSRLS`, `CREATE` on the database, and a timeout of `0ms` passed.
 - **`sql/templates/roles.sql` lets PostgreSQL read a role's timeouts.** `0.0s` and `400us` are no timeout, and passed. So did a `0` from `ALTER ROLE … IN DATABASE`, which wins over the role's own setting. A good timeout that is set that way counts now.
 - **`kubernetes/templates/kubernetes_test.go.tmpl` fails on a file it doesn't read.** A manifest in a subfolder, or a values file named `values.prod.yaml` or `envs/prod.yaml`, was left out without a word. It reads `.json` manifests now.

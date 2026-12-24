@@ -51,14 +51,14 @@ direct() {
 	echo "$name $version -> $prefix/bin/$bin"
 }
 
-squawk=https://github.com/sbdchd/squawk/releases/download/v2.76.0
+squawk=https://github.com/sbdchd/squawk/releases/download/v2.77.0
 opengrep=https://github.com/opengrep/opengrep/releases/download/v2.2.0
 terraform=https://releases.hashicorp.com/terraform/1.17.3
 tofu=https://github.com/opentofu/opentofu/releases/download/v1.13.13
 linters=https://github.com/terraform-linters
 
 if [ "$arch" = arm64 ]; then
-	direct squawk v2.76.0 "$squawk/squawk-darwin-arm64" 4a1b667b2f5fb25f6c843c08facbc3ba290c209aa6ab4876f6bb2c8eb86d977b ""
+	direct squawk v2.77.0 "$squawk/squawk-darwin-arm64" 056e34f00423f8865a8f6620a926b21c99d90428e4dd39842fdb059b3a7e5af4 ""
 	direct opengrep v2.2.0 "$opengrep/opengrep_osx_arm64" d7883ca87e3f6370cf3c86719ac478c688bbc91a6a959b52ed513b4e55f26618 ""
 	direct terraform 1.17.3 "$terraform/terraform_1.17.3_darwin_arm64.zip" 1ec818694f4905a016f34daf131ea6e8a058d1c8fb031eca3b63a19d1f22d184 terraform
 	direct opentofu 1.13.13 "$tofu/tofu_1.13.13_darwin_arm64.tar.gz" adc367bc4250e6654d937750c45c9d07eab312ada42dabbb9c5d52faaa0e1268 tofu
@@ -67,7 +67,7 @@ if [ "$arch" = arm64 ]; then
 	direct tflint-ruleset-google 0.41.0 "$linters/tflint-ruleset-google/releases/download/v0.41.0/tflint-ruleset-google_darwin_arm64.zip" bcfaa5613f70632c5a04540775c88552d5ab9ba5c2bbb5e46fc03b4be3ae630a tflint-ruleset-google
 	direct tflint-ruleset-azurerm 0.33.0 "$linters/tflint-ruleset-azurerm/releases/download/v0.33.0/tflint-ruleset-azurerm_darwin_arm64.zip" af434684e202bdac741bff19425417b2848f807624be130877a0e3fe7a1ed531 tflint-ruleset-azurerm
 else
-	direct squawk v2.76.0 "$squawk/squawk-darwin-x64" 754e882c0fc1c07ead64ba4d471f7ad7a7cfcf4d6321f50ba61e4ffe8d6b2df1 ""
+	direct squawk v2.77.0 "$squawk/squawk-darwin-x64" cb4db3085c04657a28fbc6e3b3208dfce3d40385349b8731fd3afd1f7b662864 ""
 	direct opengrep v2.2.0 "$opengrep/opengrep_osx_x86" 764387bef0eab6ce0ce211c4e7c515530a772c1bd08c28e6863963bbe77035fc ""
 	direct terraform 1.17.3 "$terraform/terraform_1.17.3_darwin_amd64.zip" f5dc415ff9368b0856f3c97c90191bf4715f9f9cfcbd6e9c9926515cd1f9f2c4 terraform
 	direct opentofu 1.13.13 "$tofu/tofu_1.13.13_darwin_amd64.tar.gz" a6af28fad7da89039391e2b5f9b1fc98ea022c974f839f00b12caee41a102530 tofu

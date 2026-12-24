@@ -1,8 +1,9 @@
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { availableParallelism, homedir } from "node:os";
+import { availableParallelism, constants, homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { type SuiteLockOptions, SuiteLockTimeout, withSuiteLock } from "./suite-lock.ts";
 
@@ -12,7 +13,7 @@ export type Step = {
   readonly args: readonly string[];
   readonly cwd?: string;
   readonly heavy?: boolean;
-  /** Runs under the machine-wide suite lock so parallel worktrees do not contend on CPU or RAM. */
+  /** Runs under the machine-wide suite lock, so that parallel worktrees and repositories don't fight over CPU and RAM. */
   readonly suite?: boolean;
   /** Prints what a passing step says, also with --quiet. */
   readonly speaks?: boolean;
@@ -68,7 +69,11 @@ export function parseArgs(argv: readonly string[], env: NodeJS.ProcessEnv = proc
 }
 
 const MAX_FAILURE_LINES = 80;
-const SUITE_LOCK_TIMEOUT_MS = 10 * 60_000;
+/** What is kept of each stream of a step, far more than the lines that a failure shows. */
+const MAX_OUTPUT_BYTES = 256 * 1024;
+
+/** One lock for every repository on this computer that runs this script: their heavy steps share its cores and memory. */
+export const SUITE_LOCK: SuiteLockOptions = { name: "verify-suite", timeoutMs: 10 * 60_000 };
 
 /** Half of local cores (minimum 2) so developer machines stay responsive while agents run in parallel. */
 export function localWorkerLimit(cpus: number = availableParallelism()): number {
@@ -105,7 +110,8 @@ export function buildStepEnv(
   // Cap local concurrency at half the machine so parallel agent worktrees never peg CPU or RAM.
   if (env["CI"] === undefined) {
     const workers = String(localWorkerLimit(cpus));
-    env["TURBO_CONCURRENCY"] ??= "50%";
+    // Each task starts workers of its own, so half the cores here would be half of them times half of them.
+    env["TURBO_CONCURRENCY"] ??= String(localGoPackages(cpus));
     env["GOMAXPROCS"] ??= workers;
     env["RAYON_NUM_THREADS"] ??= workers;
   }
@@ -414,10 +420,82 @@ export function selectStepsByPart<T extends { readonly name: string }>(
   return { matched };
 }
 
+/** The end of what a step prints, from the start of a line. All of it can be more than the memory holds. */
+export class OutputTail {
+  #chunks: Buffer[] = [];
+  #size = 0;
+  #omitted = 0;
+  readonly #maxBytes: number;
+
+  constructor(maxBytes: number = MAX_OUTPUT_BYTES) {
+    this.#maxBytes = maxBytes;
+  }
+
+  push(chunk: Buffer): void {
+    this.#chunks.push(chunk);
+    this.#size += chunk.length;
+    // Cut only at twice the limit, so that a stream of small chunks isn't copied again for each one.
+    if (this.#size <= 2 * this.#maxBytes) return;
+    const all = Buffer.concat(this.#chunks);
+    const cut = all.length - this.#maxBytes;
+    const nextLine = all.indexOf("\n", cut) + 1;
+    // A line longer than the limit is cut inside.
+    const start = nextLine === 0 || nextLine === all.length ? cut : nextLine;
+    this.#omitted += all.toString("latin1", 0, start).split("\n").length - 1;
+    // A copy, because a view keeps all of it in memory.
+    this.#chunks = [Buffer.from(all.subarray(start))];
+    this.#size = all.length - start;
+  }
+
+  get text(): string {
+    return Buffer.concat(this.#chunks).toString();
+  }
+
+  get size(): number {
+    return this.#size;
+  }
+
+  /** How many lines came before the text. */
+  get omitted(): number {
+    return this.#omitted;
+  }
+}
+
+function withOmitted(text: string, lines: number): string {
+  return lines === 0 ? text : `... (${String(lines)} earlier lines omitted)\n${text}`;
+}
+
 /** `show`: print the text also with --quiet. */
 type StepResult = { readonly ok: boolean; readonly show: boolean; readonly text: string };
 
-async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> {
+/** A closed terminal sends SIGHUP to its own processes only, and a step in its own group is none of them. */
+const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+/** How long a step may take to end by itself once it is told to. */
+const STOP_GRACE_MS = 3000;
+/** Windows has no process groups, and gives a detached child a window. */
+const HAS_GROUPS = process.platform !== "win32";
+
+/** Reaches the step's tool, and what that started in its group. Says whether one was still there; signal 0 only asks. */
+function signalStep(child: ChildProcess, signal: NodeJS.Signals | 0): boolean {
+  if (child.pid === undefined) return false;
+  try {
+    return HAS_GROUPS ? process.kill(-child.pid, signal) : child.kill(signal);
+  } catch {
+    return false;
+  }
+}
+
+/** Ends the steps, and then this process: its end releases the suite lock, so not before they are gone. */
+async function stopAndExit(running: ReadonlySet<ChildProcess>, signal: NodeJS.Signals): Promise<void> {
+  // A step leaves `running` when its tool ends, and what the tool started can still be there then.
+  const told = [...running].filter((child) => signalStep(child, "SIGTERM"));
+  const deadline = performance.now() + STOP_GRACE_MS;
+  while (told.some((child) => signalStep(child, 0)) && performance.now() < deadline) await sleep(20);
+  for (const child of told) signalStep(child, "SIGKILL");
+  process.exit(128 + constants.signals[signal]);
+}
+
+async function runStep(step: Step, env: NodeJS.ProcessEnv, running: Set<ChildProcess>): Promise<StepResult> {
   if (!commandExists(step.program)) {
     return step.optional === true
       ? {
@@ -433,45 +511,38 @@ async function runStep(step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> 
   }
 
   const started = Date.now();
-  const { status, stdout, stderr } = await new Promise<{
-    status: number | null;
-    stdout: string;
-    stderr: string;
-  }>((resolve) => {
+  const out = new OutputTail();
+  const err = new OutputTail();
+  const status = await new Promise<number | null>((resolve) => {
     const child = spawn(step.program, step.args, {
       cwd: step.cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],
+      detached: HAS_GROUPS,
     });
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
+    running.add(child);
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
     child.on("error", (error) => err.push(Buffer.from(String(error))));
     child.on("close", (code) => {
-      resolve({
-        status: code,
-        stdout: Buffer.concat(out).toString(),
-        stderr: Buffer.concat(err).toString(),
-      });
+      running.delete(child);
+      resolve(code);
     });
   });
   const title = `${step.name} (${String(Date.now() - started)}ms)`;
   const indent = (text: string): string => text.replaceAll(/^/gm, "  ");
 
   if (status !== 0) {
-    const lines = [stdout, stderr]
-      .map((text) => text.trimEnd())
+    const lines = [out, err]
+      .map(({ text }) => text.trimEnd())
       .filter(Boolean)
       .join("\n")
       .split("\n");
     const shown = lines.slice(-MAX_FAILURE_LINES);
-    if (shown.length < lines.length) {
-      shown.unshift(`... (${String(lines.length - shown.length)} earlier lines omitted)`);
-    }
-    return { ok: false, show: true, text: `FAIL  ${title}\n${indent(shown.join("\n"))}` };
+    const omitted = out.omitted + err.omitted + lines.length - shown.length;
+    return { ok: false, show: true, text: `FAIL  ${title}\n${indent(withOmitted(shown.join("\n"), omitted))}` };
   }
-  const said = step.speaks === true ? stdout.trimEnd() : "";
+  const said = step.speaks === true ? withOmitted(out.text.trimEnd(), out.omitted) : "";
   return {
     ok: true,
     show: said !== "",
@@ -487,7 +558,8 @@ export type RunOptions = {
 
 /**
  * Runs the steps side by side, `limit` at a time, and prints each result in the order given. A step
- * with `after` waits for that step. Returns how many failed.
+ * with `after` waits for that step. Returns how many failed. A signal that ends this process first stops
+ * every step that runs, with all that its tool started.
  */
 export async function runSteps(
   steps: readonly Step[],
@@ -497,27 +569,45 @@ export async function runSteps(
     limit = env["CI"] === undefined ? localGoPackages() : Math.max(2, Math.floor(availableParallelism() / 3)),
   }: RunOptions,
 ): Promise<number> {
+  const running = new Set<ChildProcess>();
+  let stopping = false;
+  const stop = (signal: NodeJS.Signals): void => {
+    // Ctrl-C arrives twice when a package manager passes it on.
+    if (stopping) return;
+    stopping = true;
+    void stopAndExit(running, signal);
+  };
+
   const results = steps.map(() => Promise.withResolvers<StepResult>());
   const queue = steps.entries();
   const work = async (): Promise<void> => {
     for (const [index, step] of queue) {
       await results[steps.findIndex(({ name }) => name === step.after)]?.promise;
-      results[index]?.resolve(await runStep(step, env));
+      const result = await runStep(step, env, running);
+      // The signal ended this step, and the process is next: start no other, and call this one no failure.
+      if (stopping) return;
+      results[index]?.resolve(result);
     }
   };
-  void Promise.all(Array.from({ length: limit }, work));
 
-  let failed = 0;
-  for (const { promise } of results) {
-    const { ok, show, text } = await promise;
-    if (!ok) {
-      failed += 1;
-      console.error(text);
-    } else if (show || !quiet) {
-      console.log(text);
+  for (const signal of STOP_SIGNALS) process.on(signal, stop);
+  try {
+    void Promise.all(Array.from({ length: limit }, work));
+
+    let failed = 0;
+    for (const { promise } of results) {
+      const { ok, show, text } = await promise;
+      if (!ok) {
+        failed += 1;
+        console.error(text);
+      } else if (show || !quiet) {
+        console.log(text);
+      }
     }
+    return failed;
+  } finally {
+    for (const signal of STOP_SIGNALS) process.off(signal, stop);
   }
-  return failed;
 }
 
 /** Runs the steps while no other suite on this machine does. When the lock never comes free, none ran, so all failed. */
@@ -688,6 +778,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
       name: "opengrep",
       program: "opengrep",
       optional,
+      suite: true,
       args: ["scan", "--config", opengrepRules, "--no-rewrite-rule-ids", "--error", "--quiet", ...targets],
     });
   }
@@ -715,7 +806,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
           program: "pnpm",
           args: ["run", script],
           heavy: script === "test" && options.full,
-          suite: script === "test",
+          suite: true,
         });
       }
     }
@@ -796,7 +887,7 @@ async function main(): Promise<void> {
   let failed = await runSteps(lightSteps, { quiet: options.quiet, env: stepEnv });
 
   if (lockedSteps.length > 0) {
-    failed += await runSuiteSteps({ name: "verify-suite", timeoutMs: SUITE_LOCK_TIMEOUT_MS }, lockedSteps, {
+    failed += await runSuiteSteps(SUITE_LOCK, lockedSteps, {
       quiet: options.quiet,
       env: stepEnv,
       limit: 1,

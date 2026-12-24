@@ -285,11 +285,11 @@ Every rule at 4.6.0. "Core" is whether `groups` names `core`. "`force_enable`" m
 
 [sqlc-dev/sqlc](https://github.com/sqlc-dev/sqlc) compiles queries against a schema and generates code. `sqlc vet` runs lint rules on the queries.
 
-- **Release.** [v1.31.1](https://github.com/sqlc-dev/sqlc/releases/tag/v1.31.1), published 2026-04-22, commit `a95e91d`. MIT ([LICENSE](https://github.com/sqlc-dev/sqlc/blob/v1.31.1/LICENSE)). The kit pins this version and runs `sqlc vet --no-remote` ([kits/go/README.md](../../kits/go/README.md)).
+- **Release.** [v1.31.1](https://github.com/sqlc-dev/sqlc/releases/tag/v1.31.1), published 2026-04-22, commit `a95e91d`. MIT ([LICENSE](https://github.com/sqlc-dev/sqlc/blob/v1.31.1/LICENSE)). At the snapshot the kit pinned this version and ran `sqlc vet --no-remote`; since 2026-12-24 it pins v1.32.0 and runs `sqlc vet` ([kits/go/README.md](../../kits/go/README.md)).
 - **Rules.** None built in except `sqlc/db-prepare`. "Rules are defined in the `sqlc` configuration file. They consist of a name, message, and a Common Expression Language (CEL) expression." ([vet.md L1-L10](https://github.com/sqlc-dev/sqlc/blob/v1.31.1/docs/howto/vet.md#L1-L10))
 - **Rules that need a database.** Rules that read `postgresql.explain` or `mysql.explain` need a "database connection configured" ([vet.md L46-L48](https://github.com/sqlc-dev/sqlc/blob/v1.31.1/docs/howto/vet.md#L46-L48)); the docs' examples include `postgresql.explain.plan.node_type == 'Seq Scan'` ([L128-L139](https://github.com/sqlc-dev/sqlc/blob/v1.31.1/docs/howto/vet.md#L128-L139)). `sqlc/db-prepare` "will attempt to prepare each of your queries against the connected database", and "`sqlc` does not apply schema migrations" to it ([L177-L200](https://github.com/sqlc-dev/sqlc/blob/v1.31.1/docs/howto/vet.md#L177-L200)).
 - **Inline suppression.** `/* @sqlc-vet-disable sqlc/db-prepare no-pg */`, or no rules to skip all ([vet.md L262-L283](https://github.com/sqlc-dev/sqlc/blob/v1.31.1/docs/howto/vet.md#L262-L283)). No flag refuses it.
-- **Network.** `--no-remote` "disable remote execution" ([cmd.go L40](https://github.com/sqlc-dev/sqlc/blob/v1.31.1/internal/cmd/cmd.go#L40)).
+- **Network.** `--no-remote` "disable remote execution" ([cmd.go L40](https://github.com/sqlc-dev/sqlc/blob/v1.31.1/internal/cmd/cmd.go#L40)). v1.32.0 (2026-12-23) has no remote execution, and no such flag ([#4417](https://github.com/sqlc-dev/sqlc/pull/4417)).
 - **Surveyed use.** coder/coder runs `sqlc vet` against PostgreSQL 17 in CI, and `sqlc verify` in its Makefile ([repos.md](repos.md)).
 
 ## drizzle-kit check

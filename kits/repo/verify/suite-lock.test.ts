@@ -41,8 +41,8 @@ const crashed = JSON.stringify({
 const WORKER = `
 import { rmSync, writeFileSync } from "node:fs";
 import { withSuiteLock } from ${JSON.stringify(join(import.meta.dirname, "suite-lock.ts"))};
-const [lockPath, inside, left] = process.argv.slice(1);
-for (let round = 0; round < 100; round += 1) {
+const [lockPath, inside, left, rounds] = process.argv.slice(1);
+for (let round = 0; round < Number(rounds); round += 1) {
   await withSuiteLock({ lockPath, pollIntervalMs: 0, timeoutMs: 20_000 }, () => {
     writeFileSync(inside, "", { flag: "wx" });
     rmSync(inside);
@@ -50,6 +50,9 @@ for (let round = 0; round < 100; round += 1) {
   });
 }
 `;
+
+/** Each round makes and removes files, which a developer's computer indexes and watches. CI tries harder. */
+const CONTENTION = process.env["CI"] === undefined ? { processes: 4, rounds: 15 } : { processes: 8, rounds: 100 };
 
 describe("withSuiteLock", () => {
   it.each([
@@ -61,8 +64,16 @@ describe("withSuiteLock", () => {
       const lockPath = join(dir, "many.lock");
       const run = promisify(execFile);
       await Promise.all(
-        Array.from({ length: 8 }, () =>
-          run(process.execPath, ["--input-type=module", "-e", WORKER, lockPath, join(dir, "inside"), left]),
+        Array.from({ length: CONTENTION.processes }, () =>
+          run(process.execPath, [
+            "--input-type=module",
+            "-e",
+            WORKER,
+            lockPath,
+            join(dir, "inside"),
+            left,
+            String(CONTENTION.rounds),
+          ]),
         ),
       );
       rmSync(lockPath, { force: true });
@@ -86,13 +97,20 @@ describe("withSuiteLock", () => {
 
   it.each([
     ["that its process is still writing", (path: string) => writeFileSync(path, "")],
+    // A full suite can take longer than any limit on its age, and two at once is what the lock is there to stop.
+    [
+      "that its process has had for hours",
+      (path: string) => {
+        writeFileSync(path, JSON.stringify({ ...JSON.parse(crashed), pid: process.pid, acquiredAt: new Date(0) }));
+        utimesSync(path, 0, 0);
+      },
+    ],
     [
       "that another user holds",
       (path: string) => {
         writeFileSync(path, JSON.stringify({ ...JSON.parse(crashed), pid: process.pid }));
         chmodSync(path, 0);
-        const minuteAgo = Date.now() / 1000 - 60;
-        utimesSync(path, minuteAgo, minuteAgo);
+        utimesSync(path, 0, 0);
       },
     ],
     [

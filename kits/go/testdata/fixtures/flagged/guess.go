@@ -80,6 +80,18 @@ func Wrapped(ctx context.Context, container, script string) error {
 		return fmt.Errorf("env -e: %w", err)
 	}
 
+	if err := exec.CommandContext(ctx, "docker", "exec", container, "sh", "-ce", script).Run(); err != nil { // want gosec
+		return fmt.Errorf("docker -ce: %w", err)
+	}
+
+	if err := exec.CommandContext(ctx, "env", "bash", "-cx", script).Run(); err != nil { // want gosec
+		return fmt.Errorf("env -cx: %w", err)
+	}
+
+	if err := exec.CommandContext(ctx, "env", "bash", "-cex", script).Run(); err != nil { // want gosec
+		return fmt.Errorf("env -cex: %w", err)
+	}
+
 	return exec.CommandContext(ctx, "docker", "exec", container, "sh", "-c", script).Run() // want gosec
 }
 

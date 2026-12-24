@@ -12,13 +12,13 @@
 // (spreading `...configDefaults.forceRerunTriggers` from `vitest/config`).
 import { availableParallelism } from "node:os";
 
-const workerCap = availableParallelism() <= 2 ? 2 : "50%";
+// Half the cores. Of two, Vitest itself needs the other one.
+const workerCap = availableParallelism() <= 2 ? 1 : "50%";
 
 export const vitestConfig = {
   test: {
     environment: "node",
     pool: "forks",
-    // Keep half the machine free on multi-core laptops while using both cores on 2-vCPU CI runners.
     maxWorkers: workerCap,
     env: {
       TZ: "UTC",

@@ -115,6 +115,14 @@ describe("selectSteps", () => {
     expect(steps.slice(1).map((step) => step.after)).toEqual(steps.slice(0, -1).map((step) => step.name));
   });
 
+  // The light steps all run before the ones under the lock, so a light one that needs a locked one never waits for it.
+  it("lets no light step wait for one under the lock", () => {
+    const steps = selectSteps(undefined);
+    const locked = new Set(steps.filter((step) => step.suite === true).map((step) => step.name));
+    const wrong = steps.filter((step) => step.suite !== true && step.after !== undefined && locked.has(step.after));
+    expect(wrong.map((step) => step.name)).toEqual([]);
+  });
+
   // A matcher that names a moved folder runs nothing, and the diff-aware run
   // before a push then skips that folder's checks without a word.
   it("gives every tracked file a check of its own", () => {
@@ -141,6 +149,13 @@ describe("selectSteps", () => {
       "go test (kits/go/analyzers)",
       "go test (kits/go/validate)",
       "coding-kit package test",
+      "coding-kit package check",
+      "coding-kit effective config",
+      "templates lint",
+      "templates typecheck",
+      "templates tests",
+      "formal models (tla-ts)",
+      "opengrep",
       "blood test",
       "invariants",
     ]) {

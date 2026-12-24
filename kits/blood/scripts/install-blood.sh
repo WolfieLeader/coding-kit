@@ -5,26 +5,26 @@
 #   sh scripts/install-blood.sh                      into $HOME/.local
 #   PREFIX=/usr/local sh scripts/install-blood.sh
 #
-# A release is a folder of about 125 MB: the compiler and its standard library. It goes to
+# A release is a folder of about 220 MB: the compiler and its standard library. It goes to
 # $PREFIX/blood-<version>, with a link in $PREFIX/bin. `blood test` and `blood build` also need
 # Clang; `blood check`, `blood lint` and `blood test --engine vm` don't.
 set -eu
 
-version=0.0.20
+version=0.0.22
 prefix="${PREFIX:-$HOME/.local}"
 
 case "$(uname -sm)" in
 'Linux x86_64')
 	platform=linux-x86_64
-	sum=84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7
+	sum=f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
 	;;
 'Linux aarch64' | 'Linux arm64')
 	platform=linux-arm64
-	sum=0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c
+	sum=2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468
 	;;
 'Darwin arm64')
 	platform=macos-arm64
-	sum=37dc883a2d77a5331526331da3afc10ed796ebaae739c5d676e05614f3cd4d92
+	sum=c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4
 	;;
 *)
 	echo "install-blood.sh: Blood $version has no build for $(uname -sm)" >&2
