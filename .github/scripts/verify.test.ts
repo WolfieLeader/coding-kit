@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import process from "node:process";
 
 import { describe, expect, it } from "vitest";
@@ -74,6 +75,24 @@ describe("selectSteps", () => {
     const steps = selectSteps(undefined).filter((step) => step.name.startsWith("go test") && step.program === "sh");
     expect(steps.map((step) => `${String(step.cwd)}/CHANGELOG.md`)).toEqual(published);
     expect(steps.every((step) => step.args.at(-1) === "90")).toBe(true);
+  });
+
+  it.each([
+    ["passes a total at the floor", "a.go:1:\tf\t0.0%\ntotal:\t(statements)\t90.0%", 0, 0],
+    ["fails a total under it", "a.go:1:\tf\t100.0%\ntotal:\t(statements)\t89.9%", 0, 1],
+    ["fails when go tool cover stops before the total", "a.go:1:\tf\t100.0%", 1, 1],
+    ["fails when go tool cover prints nothing", "", 1, 1],
+  ])("%s", (_, printed, coverStatus, status) => {
+    const step = selectSteps(undefined).find(({ name }) => name === "go test (kits/go/validate)");
+    const dir = mkdtempSync(join(tmpdir(), "floor-"));
+    try {
+      const go = `#!/bin/sh\n[ "$1" = test ] && exit 0\nprintf '%s\\n' '${printed}'\nexit ${String(coverStatus)}\n`;
+      writeFileSync(join(dir, "go"), go, { mode: 0o755 });
+      const env = { ...process.env, PATH: `${dir}:${String(process.env["PATH"])}` };
+      expect(spawnSync("sh", [...(step?.args ?? [])], { env }).status).toBe(status);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // Two runs of Blood in one package stop each other, so each waits for the one before it.

@@ -85,8 +85,9 @@ profile=$(mktemp) || exit
 trap 'rm -f "$profile"' EXIT
 go test -race -count=1 -coverpkg=./... -coverprofile="$profile" ./... || exit
 go tool cover -func="$profile" | awk -v floor="$1" '
-  { reached = $NF + 0 }
-  END { print "the tests reach " reached "% of the code, and at least " floor "% is asked"; exit reached < floor }'
+  /^total:/ { seen++; reached = $NF + 0 }
+  END { if (seen != 1) { print "go tool cover printed no total"; exit 1 }
+    print "the tests reach " reached "% of the code, and at least " floor "% is asked"; exit reached < floor }'
 `;
 
 // The tracked Markdown files, listed once per process.
@@ -287,7 +288,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
   if (
     existsSync(".github/scripts/release-notes.ts") &&
     matches(
-      /^(?:\.github\/scripts\/release-(?:notes|workflows)(?:\.test)?\.ts$|kits\/typescript\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|kits\/go\/[a-z]+\/CHANGELOG\.md$|\.github\/workflows\/|kits\/github-actions\/templates\/)/,
+      /^(?:\.github\/scripts\/(?:release-(?:notes|workflows)|smoke-tarball)(?:\.test)?\.ts$|kits\/typescript\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|kits\/go\/[a-z]+\/CHANGELOG\.md$|\.github\/workflows\/|kits\/github-actions\/templates\/)/,
     )
   ) {
     steps.push({
@@ -301,6 +302,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
         ".local/**",
         ".github/scripts/release-notes.test.ts",
         ".github/scripts/release-workflows.test.ts",
+        ".github/scripts/smoke-tarball.test.ts",
       ],
     });
   }
