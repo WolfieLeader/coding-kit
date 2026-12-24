@@ -118,7 +118,7 @@ login.blood:12: request-url: the caller picks the site ... (it lets `/\t/evil.ex
 
 Nothing happens for real: the kit reads the function step by step, and opens no file and no address.
 
-**The tests keep the list honest.** They run `blood check` and `blood lint` on 569 planted mistakes, [one after the other](testdata/fixtures/flagged) and [in many forms](testdata/fixtures/forms), and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
+**The tests keep the list honest.** They run `blood check` and `blood lint` on 590 planted mistakes, [one after the other](testdata/fixtures/flagged) and [in many forms](testdata/fixtures/forms), and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
 
 **Blood catches these itself:**
 
@@ -186,7 +186,8 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 - `stale-write` reads the database from your `package.blood`. With SQLite and PostgreSQL in one package, it takes it for PostgreSQL.
 - `weak-crypto` also reports SHA-256 inside a protocol that needs it, such as SPAKE2.
 - `fail-open` and `dropped-check` go by the name of the function: `is_admin`, `can_edit`, `verify_token`. `body-struct` goes by the name of the field.
-- `fail-open` knows `can_` before what someone does with a thing, such as `edit`, `view` or `delete`, and says nothing of `can_retry` or `can_register`. No entry in a list or a map is an answer for it, so `blocked.get(ip) ?? false` passes.
+- `fail-open` knows `can_` with what someone does, right after it or at the end, such as `can_edit`, `can_refund` or `can_user_edit`, and says nothing of `can_retry` or `can_register`. No entry in a list or a map is an answer for it, so `blocked.get(ip) ?? false` passes.
+- `fail-open` reports a failure that is the last thing the function asks. What it asks afterwards can be the reason for the yes, so a lost ban check before a second question passes: `let banned = is_banned(id) ?? false`, then `!banned && is_member(id)`. `?? return false` is safe in both.
 - `dropped-check` takes `let _ = verify_token(token)` for something that you meant.
 - `secret-in-code` goes by the name beside the text: `api_key == "8f3k..."` is a finding, and `key == "8f3k..."` isn't. A key with a known start under any other name, such as `AKIA`, is for the [secret scan of the Repo kit](../repo/README.md).
 - `secret-in-code` lets a constant with a plain word or a sentence pass, such as `ADMIN_PASSWORD = "password"`: most of those are the name of a field or a text for a page.

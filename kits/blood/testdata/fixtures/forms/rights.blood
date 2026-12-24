@@ -86,8 +86,39 @@ pub fn is_allowed_early(blocked: Map<str, bool>, address: str) -> bool {
     true
 }
 
+// ---- fail-open: money and data that leave, and the thing or the person between `can` and the act
+pub fn can_withdraw(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_active FROM accounts WHERE id = $id".scalar<bool>() ?? true // want fail-open
+}
+pub fn can_refund(id: i64) -> bool needs { sql.Db } {
+    let refunds = sql"SELECT count(*) FROM refunds WHERE order_id = $id".scalar<i64>() ?? 0 // want fail-open
+    refunds == 0
+}
+pub fn can_export_users(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_staff FROM users WHERE id = $id".scalar<bool>() ?? true // want fail-open
+}
+pub fn can_transfer(id: i64) -> bool needs { sql.Db } {
+    let frozen = sql"SELECT is_frozen FROM accounts WHERE id = $id".scalar<bool>() ?? false // want fail-open
+    !frozen
+}
+pub fn can_user_edit(id: i64) -> bool needs { sql.Db } {
+    let banned = sql"SELECT is_banned FROM users WHERE id = $id".scalar<bool>() ?? false // want fail-open
+    !banned
+}
+pub fn can_team_member_delete(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_owner FROM users WHERE id = $id".scalar<bool>() ?? true // want fail-open
+}
+priv fn can_editor_publish(id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    sql"SELECT is_editor FROM users WHERE id = $id".scalar<bool>()?
+}
+pub fn is_shown(id: i64) -> bool needs { sql.Db } { can_editor_publish(id) ?? true } // want fail-open
+
 // ---- fail-open: these ask whether something works, and not who may do it
 pub fn can_retry(id: i64) -> bool needs { sql.Db } {
+    let tries = sql"SELECT tries FROM jobs WHERE id = $id".scalar<i64>() ?? 0
+    tries < 3
+}
+pub fn can_retry_send(id: i64) -> bool needs { sql.Db } {
     let tries = sql"SELECT tries FROM jobs WHERE id = $id".scalar<i64>() ?? 0
     tries < 3
 }
