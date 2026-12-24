@@ -27,12 +27,12 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "annotation-no-unknown": {
     on: ["base"],
     why: "A misspelt annotation such as a misspelt `!important` makes the browser drop the whole declaration.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/annotation-no-unknown/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/annotation-no-unknown/README.md",
   },
   "at-charset-rule-no-invalid": {
     on: ["base"],
     why: "A `@charset` that is not the first thing in the file, or not in its exact form, is ignored by the browser.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/at-charset-rule-no-invalid/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/at-charset-rule-no-invalid/README.md",
   },
   "at-rule-allowed-list": {
     off: "An allowed list is a project's own choice, and no list is right for every project.",
@@ -40,13 +40,13 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "at-rule-descriptor-no-unknown": {
     on: ["base"],
     why: "The browser ignores a descriptor its at-rule does not define, such as a misspelt `font-display` in `@font-face`.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/at-rule-descriptor-no-unknown/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/at-rule-descriptor-no-unknown/README.md",
   },
   "at-rule-descriptor-value-no-unknown": {
     on: ["base"],
     why: "The browser ignores a descriptor whose value its at-rule does not accept, such as `font-display: quick`.",
     source:
-      "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/at-rule-descriptor-value-no-unknown/README.md",
+      "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/at-rule-descriptor-value-no-unknown/README.md",
   },
   "at-rule-disallowed-list": {
     off: "A disallowed list is a project's own choice, and no list is right for every project.",
@@ -57,12 +57,12 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "at-rule-no-deprecated": {
     on: ["base"],
     why: "A removed at-rule such as `@viewport` or `@nest` is ignored together with everything inside it.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/at-rule-no-deprecated/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/at-rule-no-deprecated/README.md",
   },
   "at-rule-no-unknown": {
     on: ["base"],
     why: "The browser drops an at-rule it does not know together with its block, so a typo silently removes styles.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/at-rule-no-unknown/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/at-rule-no-unknown/README.md",
   },
   "at-rule-no-vendor-prefix": {
     off: "It flags every prefix autoprefixer knows rather than what the Baseline target lacks, so its fix can remove a prefix a target browser still needs.",
@@ -76,7 +76,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
         why: "The rule media-query-no-invalid owns invalid `@media` preludes, as stylelint-config-recommended 19.1.0 sets it.",
       },
     },
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/at-rule-prelude-no-invalid/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/at-rule-prelude-no-invalid/README.md",
   },
   "at-rule-property-required-list": {
     off: "A required list is a project's own choice, and no list is right for every project.",
@@ -84,7 +84,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "block-no-empty": {
     on: ["base"],
     why: "An empty block styles nothing; it is unfinished work or a leftover, and deleting it changes no rendering.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/block-no-empty/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/block-no-empty/README.md",
   },
   "block-no-redundant-nested-style-rules": {
     off: "A redundant `& { }` wrapper renders the same as its contents, so removing it is churn.",
@@ -109,8 +109,8 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   },
   "color-no-invalid-hex": {
     on: ["base"],
-    why: "An invalid hex color drops its declaration, and this rule also reads custom property values, which declaration-property-value-no-unknown skips (checked with stylelint 18.2.0).",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/color-no-invalid-hex/README.md",
+    why: "An invalid hex color drops its declaration, and this rule also reads custom property values, which declaration-property-value-no-unknown skips (checked with stylelint 18.3.0).",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/color-no-invalid-hex/README.md",
   },
   "comment-empty-line-before": {
     off: "Empty lines are oxfmt's to place.",
@@ -141,7 +141,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
     on: ["base"],
     why: "A custom property used without `var()`, as in `color: --brand`, is an invalid value the browser drops.",
     source:
-      "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/custom-property-no-missing-var-function/README.md",
+      "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/custom-property-no-missing-var-function/README.md",
   },
   "custom-property-pattern": {
     off: "Naming is taste.",
@@ -150,7 +150,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
     on: ["base"],
     why: "The second custom property of the same name overrides the first, so the first is dead code or a mistake.",
     source:
-      "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/declaration-block-no-duplicate-custom-properties/README.md",
+      "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/declaration-block-no-duplicate-custom-properties/README.md",
   },
   "declaration-block-no-duplicate-properties": {
     on: ["base"],
@@ -162,7 +162,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
       },
     },
     source:
-      "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/declaration-block-no-duplicate-properties/README.md",
+      "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/declaration-block-no-duplicate-properties/README.md",
   },
   "declaration-block-no-redundant-longhand-properties": {
     off: "Merging longhands into a shorthand resets the sub-properties it does not name, so the fix can change rendering; 13 of 64 surveyed stylelint configs turn it off.",
@@ -172,7 +172,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
     on: ["base"],
     why: "A shorthand after its longhand resets the longhand, so the longhand is dead code or a mistake.",
     source:
-      "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/declaration-block-no-shorthand-property-overrides/README.md",
+      "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/declaration-block-no-shorthand-property-overrides/README.md",
   },
   "declaration-empty-line-before": {
     off: "Empty lines are oxfmt's to place.",
@@ -202,13 +202,13 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
     on: ["base"],
     why: "A removed keyword, such as a deprecated system color like `ThreeDDarkShadow`, invalidates its declaration.",
     source:
-      "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/declaration-property-value-keyword-no-deprecated/README.md",
+      "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/declaration-property-value-keyword-no-deprecated/README.md",
   },
   "declaration-property-value-no-unknown": {
     on: ["base"],
     why: "The browser ignores a declaration whose value its property does not accept, such as `width: 10` without a unit.",
     source:
-      "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/declaration-property-value-no-unknown/README.md",
+      "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/declaration-property-value-no-unknown/README.md",
   },
   "display-notation": {
     off: "Short and full `display` values render the same, so the notation is taste.",
@@ -219,13 +219,13 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "font-family-no-duplicate-names": {
     on: ["base"],
     why: "A font family named twice is a copy mistake, and the second name never applies.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/font-family-no-duplicate-names/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/font-family-no-duplicate-names/README.md",
   },
   "font-family-no-missing-generic-family-keyword": {
     on: ["base"],
     why: "Without a generic family the browser falls back to its default font when the named fonts fail to load.",
     source:
-      "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/font-family-no-missing-generic-family-keyword/README.md",
+      "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/font-family-no-missing-generic-family-keyword/README.md",
   },
   "font-weight-notation": {
     off: "Numeric and named font weights render the same, so the notation is taste.",
@@ -236,24 +236,24 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "function-calc-no-unspaced-operator": {
     on: ["base"],
     why: "`calc(1px+2px)` is invalid because `+` and `-` need spaces around them, and the browser drops the declaration.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/function-calc-no-unspaced-operator/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/function-calc-no-unspaced-operator/README.md",
   },
   "function-disallowed-list": {
     off: "A disallowed list is a project's own choice, and no list is right for every project.",
   },
   "function-linear-gradient-no-nonstandard-direction": {
     on: ["base"],
-    why: "A prefixed-era direction such as `linear-gradient(top, ...)` is invalid unprefixed, and this rule also reads custom property values, which declaration-property-value-no-unknown skips (checked with stylelint 18.2.0).",
+    why: "A prefixed-era direction such as `linear-gradient(top, ...)` is invalid unprefixed, and this rule also reads custom property values, which declaration-property-value-no-unknown skips (checked with stylelint 18.3.0).",
     source:
-      "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/function-linear-gradient-no-nonstandard-direction/README.md",
+      "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/function-linear-gradient-no-nonstandard-direction/README.md",
   },
   "function-name-case": {
     off: "Function names are case-insensitive, so case is oxfmt's or taste.",
   },
   "function-no-unknown": {
     on: ["base"],
-    why: "An unknown function makes its value invalid, and this rule also reads custom property values, which declaration-property-value-no-unknown skips (checked with stylelint 18.2.0).",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/function-no-unknown/README.md",
+    why: "An unknown function makes its value invalid, and this rule also reads custom property values, which declaration-property-value-no-unknown skips (checked with stylelint 18.3.0).",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/function-no-unknown/README.md",
   },
   "function-url-no-scheme-relative": {
     off: "A scheme-relative URL loads over HTTPS on an HTTPS page, so it is a defect only on plain HTTP pages, which the kit does not target.",
@@ -277,12 +277,12 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
     on: ["base"],
     why: "A keyframe selector written twice in one `@keyframes` block is a copy mistake, and the first is overridden.",
     source:
-      "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/keyframe-block-no-duplicate-selectors/README.md",
+      "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/keyframe-block-no-duplicate-selectors/README.md",
   },
   "keyframe-declaration-no-important": {
     on: ["base"],
     why: "Browsers ignore a declaration marked `!important` inside a keyframe.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/keyframe-declaration-no-important/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/keyframe-declaration-no-important/README.md",
   },
   "keyframe-selector-notation": {
     off: "`from` and `0%` mean the same, so the notation is taste.",
@@ -311,7 +311,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "media-feature-name-no-unknown": {
     on: ["base"],
     why: "A media query with an unknown feature never matches, so its styles never apply.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/media-feature-name-no-unknown/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/media-feature-name-no-unknown/README.md",
   },
   "media-feature-name-no-vendor-prefix": {
     off: "It flags every prefix autoprefixer knows rather than what the Baseline target lacks, so its fix can remove a prefix a target browser still needs.",
@@ -326,7 +326,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
     on: ["base"],
     why: "A media feature with a value it does not accept never matches, so its styles never apply.",
     source:
-      "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/media-feature-name-value-no-unknown/README.md",
+      "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/media-feature-name-value-no-unknown/README.md",
   },
   "media-feature-range-notation": {
     off: "Range and prefix notation match the same, and range notation is already Baseline widely available, so the choice is taste.",
@@ -334,23 +334,23 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "media-query-no-invalid": {
     on: ["base"],
     why: "An invalid media query is treated as `not all`, so its styles never apply.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/media-query-no-invalid/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/media-query-no-invalid/README.md",
   },
   "media-type-no-deprecated": {
     on: ["base"],
     why: "Deprecated media types such as `tv` and `handheld` match nothing in current browsers.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/media-type-no-deprecated/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/media-type-no-deprecated/README.md",
   },
   "named-grid-areas-no-invalid": {
     on: ["base"],
     why: "Grid areas that are not rectangles, or rows of different lengths, make the whole `grid-template-areas` declaration invalid.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/named-grid-areas-no-invalid/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/named-grid-areas-no-invalid/README.md",
   },
   "nesting-selector-no-missing-scoping-root": {
     on: ["base"],
     why: "A `&` with no parent rule resolves to the root element, so it styles the whole page by mistake.",
     source:
-      "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/nesting-selector-no-missing-scoping-root/README.md",
+      "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/nesting-selector-no-missing-scoping-root/README.md",
   },
   "no-descending-specificity": {
     off: "It compares selectors that match different elements and is the rule surveyed configs turn off most, 26 of 64.",
@@ -359,7 +359,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "no-duplicate-at-import-rules": {
     on: ["base"],
     why: "Importing the same file twice loads its rules twice, and the second copy wins the cascade over rules written between them.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/no-duplicate-at-import-rules/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/no-duplicate-at-import-rules/README.md",
   },
   "no-duplicate-selectors": {
     off: "Merging two rules with the same selector moves one past the rules between them, which changes the cascade; 11 of 64 surveyed configs turn it off.",
@@ -372,22 +372,22 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "no-invalid-double-slash-comments": {
     on: ["base"],
     why: "CSS has no `//` comments, so the browser reads `// text` as part of the next declaration or selector and drops it.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/no-invalid-double-slash-comments/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/no-invalid-double-slash-comments/README.md",
   },
   "no-invalid-position-at-import-rule": {
     on: ["base"],
     why: "Browsers ignore an `@import` that comes after any rule other than `@charset` and `@layer` statements.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/no-invalid-position-at-import-rule/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/no-invalid-position-at-import-rule/README.md",
   },
   "no-invalid-position-declaration": {
     on: ["base"],
     why: "A declaration outside any rule or at-rule block applies to nothing.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/no-invalid-position-declaration/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/no-invalid-position-declaration/README.md",
   },
   "no-irregular-whitespace": {
     on: ["base"],
     why: "A non-breaking or zero-width space looks like a space but is not CSS whitespace, so it breaks the selector or value it sits in.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/no-irregular-whitespace/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/no-irregular-whitespace/README.md",
   },
   "no-unknown-animations": {
     off: "Stylelint reads one file at a time, so it reports every animation whose `@keyframes` live in another stylesheet.",
@@ -414,20 +414,20 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
       value: "flow-relative",
       why: "Flow-relative properties follow the writing mode, and every one of them is Baseline widely available.",
     },
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/property-layout-mappings/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/property-layout-mappings/README.md",
   },
   "property-no-deprecated": {
     on: ["base"],
     why: "A removed property invalidates its declaration, and a deprecated one such as `word-wrap` has a standard replacement.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/property-no-deprecated/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/property-no-deprecated/README.md",
   },
   "property-no-unknown": {
     on: ["base"],
     why: "The browser ignores a property it does not know, so a typo silently removes the declaration.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/property-no-unknown/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/property-no-unknown/README.md",
   },
   "property-no-vendor-prefix": {
-    off: "It flags every prefix autoprefixer knows rather than what the Baseline target lacks, so it asks to remove `-webkit-user-select` while plugin/use-baseline reports `user-select` as not widely available (checked with stylelint 18.2.0).",
+    off: "It flags every prefix autoprefixer knows rather than what the Baseline target lacks, so it asks to remove `-webkit-user-select` while plugin/use-baseline reports `user-select` as not widely available (checked with stylelint 18.3.0).",
   },
   "relative-selector-nesting-notation": {
     off: "Explicit and implicit `&` render the same, so the notation is taste.",
@@ -444,7 +444,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "selector-anb-no-unmatchable": {
     on: ["base"],
     why: "An `An+B` argument that is always 0, such as `:nth-child(0n)`, matches no element, so the rule never applies.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/selector-anb-no-unmatchable/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/selector-anb-no-unmatchable/README.md",
   },
   "selector-attribute-name-disallowed-list": {
     off: "A disallowed list is a project's own choice, and no list is right for every project.",
@@ -507,12 +507,12 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "selector-no-deprecated": {
     on: ["base"],
     why: "A removed selector such as `::shadow` invalidates the whole rule it sits in.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/selector-no-deprecated/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/selector-no-deprecated/README.md",
   },
   "selector-no-invalid": {
     on: ["base"],
     why: "One invalid selector in a selector list invalidates the whole rule, so every selector in the list stops applying.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/selector-no-invalid/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/selector-no-invalid/README.md",
   },
   "selector-no-qualifying-type": {
     off: "Qualifying a class by type is valid, and banning it is a methodology choice.",
@@ -520,7 +520,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "selector-no-unmatchable": {
     on: ["base"],
     why: "A selector no element can match, such as `label:enabled`, makes the rule dead code.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/selector-no-unmatchable/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/selector-no-unmatchable/README.md",
   },
   "selector-no-vendor-prefix": {
     off: "It flags every prefix autoprefixer knows rather than what the Baseline target lacks, so its fix can remove a prefix a target browser still needs.",
@@ -537,7 +537,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "selector-pseudo-class-no-unknown": {
     on: ["base"],
     why: "An unknown pseudo-class invalidates the selector, so the rule never applies.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/selector-pseudo-class-no-unknown/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/selector-pseudo-class-no-unknown/README.md",
   },
   "selector-pseudo-element-allowed-list": {
     off: "An allowed list is a project's own choice, and no list is right for every project.",
@@ -551,7 +551,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
   "selector-pseudo-element-no-unknown": {
     on: ["base"],
     why: "An unknown pseudo-element invalidates the selector, so the rule never applies.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/selector-pseudo-element-no-unknown/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/selector-pseudo-element-no-unknown/README.md",
   },
   "selector-type-case": {
     off: "HTML element names in selectors are case-insensitive, so case is taste.",
@@ -565,7 +565,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
         why: "A custom element name holds a hyphen and is valid without being known, as stylelint-config-recommended 19.1.0 sets it.",
       },
     },
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/selector-type-no-unknown/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/selector-type-no-unknown/README.md",
   },
   "shorthand-property-no-redundant-values": {
     off: "`margin: 1px 1px` and `margin: 1px` render the same, so the notation is taste.",
@@ -579,12 +579,12 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
         why: "The rules at-rule-prelude-no-invalid and declaration-property-value-no-unknown own those places, as stylelint-config-recommended 19.1.0 sets it.",
       },
     },
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/string-no-newline/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/string-no-newline/README.md",
   },
   "syntax-string-no-invalid": {
     on: ["base"],
     why: "An `@property` whose `syntax` string is invalid is ignored, so the custom property is not registered.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/syntax-string-no-invalid/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/syntax-string-no-invalid/README.md",
   },
   "time-min-milliseconds": {
     off: "A short duration is a design decision, and the rule cannot tell an instant transition from a typo.",
@@ -602,12 +602,12 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
       value: "flow-relative",
       why: "The `vi` and `vb` units follow the writing mode and are Baseline widely available.",
     },
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/unit-layout-mappings/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/unit-layout-mappings/README.md",
   },
   "unit-no-unknown": {
     on: ["base"],
-    why: "An unknown unit makes the value invalid, and this rule also reads custom property values and media queries, which declaration-property-value-no-unknown skips (checked with stylelint 18.2.0).",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/unit-no-unknown/README.md",
+    why: "An unknown unit makes the value invalid, and this rule also reads custom property values and media queries, which declaration-property-value-no-unknown skips (checked with stylelint 18.3.0).",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/unit-no-unknown/README.md",
   },
   "value-keyword-case": {
     off: "CSS keywords are case-insensitive, so case is taste.",
@@ -619,12 +619,12 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
       value: "flow-relative",
       why: "Flow-relative keywords such as `inline-start` follow the writing mode.",
     },
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/value-keyword-layout-mappings/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/value-keyword-layout-mappings/README.md",
   },
   "value-no-invalid": {
     on: ["base"],
     why: "A value that is invalid whatever its property, such as an unclosed function, drops its declaration.",
-    source: "https://github.com/stylelint/stylelint/blob/18.2.0/lib/rules/value-no-invalid/README.md",
+    source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/value-no-invalid/README.md",
   },
   "value-no-vendor-prefix": {
     off: "It flags every prefix autoprefixer knows rather than what the Baseline target lacks, so its fix can remove a prefix a target browser still needs.",
