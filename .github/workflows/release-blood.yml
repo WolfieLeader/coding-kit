@@ -1,0 +1,98 @@
+name: Release Blood kit
+
+# A tag `kits/blood/vX.Y.Z` releases the Blood kit, the Blood package `coding_kit` in `kits/blood`.
+# Blood has no registry: `blood pkg add --tag` reads the tag from Git, so the tag is the release.
+# - `blood` refuses a tag whose commit is not on main, whose version differs from `kits/blood/package.blood`
+#   or whose changelog has no `## X.Y.Z` notes, then runs the kit's checks and tests at the tag.
+# - `release` writes the GitHub Release `coding-kit-blood@vX.Y.Z` from those notes, never marked Latest
+#   (the npm package keeps it); the README's Blood badge finds it by that name.
+on:
+  push:
+    tags:
+      - "kits/blood/v*.*.*"
+
+permissions: {}
+
+concurrency:
+  group: release-blood-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  blood:
+    name: Check and test the Blood kit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify tagged commit is on main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Refusing to release tag ${GITHUB_REF_NAME}: commit ${GITHUB_SHA} is not on origin/main."
+            exit 1
+          fi
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Verify tag matches package version and has changelog notes
+        run: node .github/scripts/release-notes.ts "$GITHUB_REF_NAME" > /dev/null
+      - name: Install the Blood release the Blood kit decides for
+        run: |
+          PREFIX="$RUNNER_TEMP/blood" sh kits/blood/scripts/install-blood.sh
+          echo "$RUNNER_TEMP/blood/bin" >> "$GITHUB_PATH"
+      - name: Check, lint and test the kit
+        # The commands of `.github/scripts/verify.ts`, which release-workflows.test.ts compares.
+        run: |
+          cd kits/blood
+          blood pkg fetch
+          blood check
+          blood lint coding_kit
+          blood test --timeout 120 --timeout "coding_kit.blood check and blood lint accept the fixtures=360"
+
+  release:
+    name: Write GitHub Release from changelog
+    needs: blood
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # Required to create or edit the GitHub Release for this tag.
+    steps:
+      - name: Check out tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Extract release notes
+        run: node .github/scripts/release-notes.ts "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME##*/}"
+          args=(--verify-tag --latest=false --title "coding-kit-blood@$version" --notes-file "$RUNNER_TEMP/notes.md")
+          if [[ "${version%%+*}" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          # A re-run edits the release it already made instead of failing.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" "${args[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" "${args[@]}"
+          fi

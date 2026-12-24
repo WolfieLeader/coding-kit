@@ -8,6 +8,7 @@
       "include": [
         "refs/tags/v*",
         "refs/tags/kits/go/*/v*",
+        "refs/tags/kits/blood/v*",
         "refs/tags/go/*/v*"
       ]
     }

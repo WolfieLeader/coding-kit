@@ -5,8 +5,9 @@ name: Release Go module
 # - `module` refuses a tag whose commit is not on main or whose module changelog has no `## X.Y.Z`
 #   notes, tests the module at the tag, then asks proxy.golang.org for the version so `go get` and
 #   the checksum database have it at once.
-# - `release` writes the GitHub Release `coding-kit-go@vX.Y.Z` (or `kits/go/<module>@vX.Y.Z`) from those notes, never
-#   marked Latest (the npm package keeps it); the README's Go module badge finds it by that name.
+# - `release` writes the GitHub Release `coding-kit-go@vX.Y.Z` (`coding-kit-validate-go@vX.Y.Z` for `validate`, and
+#   `kits/go/<module>@vX.Y.Z` for any other module) from those notes, never marked Latest (the npm package keeps it);
+#   the README's Go module badge finds it by that name.
 # npm releases stay in publish.yml, the file npm Trusted Publishing is bound to.
 on:
   push:
@@ -86,6 +87,8 @@ jobs:
           title="$module@$version"
           if [[ "$module" == kits/go/analyzers ]]; then
             title="coding-kit-go@$version"
+          elif [[ "$module" == kits/go/validate ]]; then
+            title="coding-kit-validate-go@$version"
           fi
           args=(--verify-tag --latest=false --title "$title" --notes-file "$RUNNER_TEMP/notes.md")
           if [[ "${version%%+*}" == *-* ]]; then

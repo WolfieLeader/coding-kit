@@ -12,6 +12,7 @@ They run inside the tools you already use: no wrapper, no service, no telemetry.
   <a href="https://opensource.org/licenses/MIT" rel="nofollow"><img src="https://img.shields.io/github/license/WolfieLeader/coding-kit?color=DC343B" alt="License"></a>
   <a href="https://www.npmjs.com/package/coding-kit" rel="nofollow"><img src="https://img.shields.io/npm/v/coding-kit?label=npm%20coding-kit&color=0078D4" alt="npm version"></a>
   <a href="https://github.com/WolfieLeader/coding-kit/releases?q=coding-kit-go" rel="nofollow"><img src="https://img.shields.io/github/v/release/WolfieLeader/coding-kit?filter=coding-kit-go%40*&display_name=release&label=go%20module&color=00ADD8" alt="Go module version"></a>
+  <a href="https://github.com/WolfieLeader/coding-kit/releases?q=coding-kit-blood" rel="nofollow"><img src="https://img.shields.io/github/v/release/WolfieLeader/coding-kit?filter=coding-kit-blood%40*&display_name=release&label=blood%20kit&color=8A0303" alt="Blood kit version"></a>
   <a href="https://www.npmjs.com/package/coding-kit" rel="nofollow"><img src="https://img.shields.io/npm/dt/coding-kit.svg?color=03C03C" alt="npm downloads"></a>
   <a href="https://github.com/WolfieLeader/coding-kit" rel="nofollow"><img src="https://img.shields.io/github/stars/WolfieLeader/coding-kit" alt="stars"></a>
 </p>
@@ -116,7 +117,7 @@ Copy the kit's files from a tagged commit into your repository and run its tools
 <summary><b>By hand: Blood</b></summary>
 
 ```bash
-blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag v0.4.0 \
+blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag kits/blood/v0.4.0 \
   --path kits/blood --name coding_kit --test --caps Clock,Env,Fs,Process,Stdio
 ```
 
@@ -257,13 +258,14 @@ To make this a standing rule, add this line to your repository's `AGENTS.md` (op
 
 ## Releases 🏷️
 
-A merge to `main` releases nothing. Each artifact releases only when a maintainer pushes its tag, and its workflow refuses a tag whose commit is not on `main` or whose changelog has no `## X.Y.Z` section.
+A merge to `main` releases nothing. Each artifact releases only when a maintainer pushes its tag, and its workflow refuses a tag whose commit is not on `main` or whose changelog has no `## X.Y.Z` section. Each workflow writes a GitHub Release: `coding-kit@X.Y.Z`, `coding-kit-go@vX.Y.Z`, `coding-kit-validate-go@vX.Y.Z` or `coding-kit-blood@vX.Y.Z`.
 
 | Artifact | Tag | Published to | Changelog |
 | --- | --- | --- | --- |
 | `coding-kit` (npm) | `vX.Y.Z` | npm, with provenance ([`publish.yml`](./.github/workflows/publish.yml)) | [CHANGELOG.md](./kits/typescript/coding-kit/CHANGELOG.md) |
 | Go analyzers (`kits/go/analyzers` module) | `kits/go/analyzers/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./kits/go/analyzers/CHANGELOG.md) |
 | `validate` (Go module) | `kits/go/validate/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./kits/go/validate/CHANGELOG.md) |
+| Blood kit (`coding_kit` package) | `kits/blood/vX.Y.Z` | the tag itself, which `blood pkg add` reads ([`release-blood.yml`](./.github/workflows/release-blood.yml)) | [CHANGELOG.md](./kits/blood/CHANGELOG.md) |
 
 The copy-and-adapt kits, templates and skills ship no package: copy them from a tagged commit. Python and Rust kits will release the same way, to PyPI and crates.io.
 

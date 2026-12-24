@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -98,6 +99,81 @@ describe(".github/scripts/release-notes.ts", () => {
     expect(notModule.stderr).toContain("kits/typescript/coding-kit/go.mod");
   });
 
+  it("reads a Blood kit tag's notes from the kit's changelog", () => {
+    const read = (path: string) => readFileSync(resolve(root, path), "utf8");
+    const version = /^ {4}version: "(.+)"$/m.exec(read("kits/blood/package.blood"))?.[1] ?? "";
+    const ok = spawnSync("node", [".github/scripts/release-notes.ts", `kits/blood/v${version}`], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    expect(ok.stderr).toBe("");
+    expect(ok.stdout).toBe(releaseNotes({ tag: `v${version}`, version, changelog: read("kits/blood/CHANGELOG.md") }));
+  });
+
+  const manifest = 'Package {\n    name: "kit"\n    version: "0.4.0"\n    toolchain: "0.0.22"\n}\n';
+  const bloodChangelog = "# Changelog\n\n## 0.4.1\n\n- Next.\n\n## 0.4.0\n\n- First.\n";
+  it.each<[string, string, Record<string, string>, string, string]>([
+    [
+      "prints the section of the manifest's version",
+      "kits/blood/v0.4.0",
+      { "package.blood": manifest, "CHANGELOG.md": bloodChangelog },
+      "- First.\n",
+      "",
+    ],
+    [
+      "refuses a tag of another version, also when it has notes",
+      "kits/blood/v0.4.1",
+      { "package.blood": manifest, "CHANGELOG.md": bloodChangelog },
+      "",
+      "Tag v0.4.1 does not match kits/blood/package.blood version 0.4.0.\n",
+    ],
+    [
+      "refuses a tag without the v",
+      "kits/blood/0.4.0",
+      { "package.blood": manifest, "CHANGELOG.md": bloodChangelog },
+      "",
+      "Tag 0.4.0 does not match kits/blood/package.blood version 0.4.0.\n",
+    ],
+    [
+      "refuses a version with no section",
+      "kits/blood/v0.4.0",
+      { "package.blood": manifest, "CHANGELOG.md": "# Changelog\n\n## 0.3.0\n\n- Old.\n" },
+      "",
+      'kits/blood/CHANGELOG.md has no "## 0.4.0" section.\n',
+    ],
+    [
+      "refuses a manifest with no version",
+      "kits/blood/v0.4.0",
+      { "package.blood": 'Package {\n    toolchain: "0.0.22"\n}\n', "CHANGELOG.md": bloodChangelog },
+      "",
+      "kits/blood/package.blood has no version.\n",
+    ],
+    [
+      "refuses a folder with no manifest",
+      "kits/blood/v0.4.0",
+      { "CHANGELOG.md": bloodChangelog },
+      "",
+      "Tag kits/blood/v0.4.0 is not <dir>/v<version> with a kits/blood/go.mod or a kits/blood/package.blood.\n",
+    ],
+  ])("Blood kit tag: %s", (_name, tag, files, stdout, stderr) => {
+    const temp = mkdtempSync(join(tmpdir(), "release-notes-"));
+    try {
+      for (const [file, content] of Object.entries(files)) {
+        const path = join(temp, "kits/blood", file);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, content);
+      }
+      const run = spawnSync("node", [resolve(root, ".github/scripts/release-notes.ts"), tag], {
+        cwd: temp,
+        encoding: "utf8",
+      });
+      expect({ stdout: run.stdout, stderr: run.stderr }).toEqual({ stdout, stderr });
+      expect(run.status).toBe(stderr === "" ? 0 : 1);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
   it("names the newest release in every install line, so nobody installs a bug that is fixed", () => {
     const read = (path: string) => readFileSync(resolve(root, path), "utf8");
     const newest = (dir: string) => /^## (\d+\.\d+\.\d+)$/m.exec(read(`${dir}/CHANGELOG.md`))?.[1];
@@ -108,13 +184,13 @@ describe(".github/scripts/release-notes.ts", () => {
     const docs = files.stdout.trim().split("\n").map(read).join("\n");
     const installs: readonly (readonly [RegExp, string | undefined])[] = [
       [/WolfieLeader\/coding-kit(?: coding-kit@v|@v|\.git --(?:tag v|branch ))([\w.-]+)/g, pkg.version],
+      [/WolfieLeader\/coding-kit\.git --tag kits\/blood\/v([\w.-]+)/g, newest("kits/blood")],
       [/kits\/go\/analyzers\/cmd\/coding-kit@v([\w.-]+)/g, newest("kits/go/analyzers")],
       [/kits\/go\/validate@v([\w.-]+)/g, newest("kits/go/validate")],
     ];
     for (const [line, version] of installs) {
       expect(new Set(Array.from(docs.matchAll(line), (match) => match[1]))).toEqual(new Set([version]));
     }
-    // Blood installs its kit from the npm package's tag.
-    expect(read("kits/blood/package.blood")).toContain(`version: "${pkg.version}"`);
+    expect(read("kits/blood/package.blood")).toContain(`version: "${String(newest("kits/blood"))}"`);
   });
 });
