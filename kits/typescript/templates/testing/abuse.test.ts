@@ -1,3 +1,5 @@
+import { isIPv4 } from "node:net";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -10,7 +12,15 @@ import {
   tellingProblems,
 } from "./abuse.ts";
 
-type Hole = "address limit" | "any amount" | "any caller" | "no limit" | "race" | "telling body" | "telling status";
+type Hole =
+  | "address limit"
+  | "any amount"
+  | "any caller"
+  | "no limit"
+  | "race"
+  | "telling body"
+  | "telling location"
+  | "telling status";
 
 /** A bank with one mistake, or none. */
 function bank(hole?: Hole): Send {
@@ -23,6 +33,10 @@ function bank(hole?: Hole): Send {
     const count = (tries.get(key) ?? 0) + 1;
     tries.set(key, count);
     if (count > 5 && hole !== "no limit") return new Response("Too many tries", { status: 429 });
+    if (hole === "telling location") {
+      const location = email === "alice@example.com" ? "/sign-in?error=password" : "/sign-in?error=account";
+      return new Response(null, { status: 303, headers: { location } });
+    }
     if (email === "alice@example.com") return new Response("Wrong email or password", { status: 401 });
     if (hole === "telling status") return new Response("Wrong email or password", { status: 404 });
     return new Response(hole === "telling body" ? "No such account" : "Wrong email or password", {
@@ -94,9 +108,15 @@ describe("abuse", () => {
     ["telling", "telling status", ["the status says who has an account: 401 | 404"]],
     ["telling", "telling body", ["the body says who has an account: Wrong email or password | No such account"]],
     [
+      "telling",
+      "telling location",
+      ["the location says who has an account: /sign-in?error=password | /sign-in?error=account"],
+    ],
+    [
       "amount",
       "any amount",
       [
+        "answers 201 to 0, not 400",
         "answers 201 to -1, not 400",
         "answers 201 to -0.01, not 400",
         "answers 201 to 0.001, not 400",
@@ -106,6 +126,37 @@ describe("abuse", () => {
     ["race", "race", ["20 of 20 requests at once got through, not 1"]],
   ])("%s: finds the hole %s", async (check, hole, problems) => {
     expect(await CHECKS[check](hole)).toStrictEqual(problems);
+  });
+
+  it.each([404, 500, 503])("says when a sign-in answers %i to everyone, and compares nothing", async (status) => {
+    const send = () => new Response(null, { status });
+    expect(await tellingProblems(send, signIn("alice@example.com"), signIn("nobody@example.com"))).toStrictEqual([
+      `answers ${String(status)} to a wrong password. Send what the app takes`,
+    ]);
+  });
+
+  it("claims an address of its own for each password", async () => {
+    const addresses: string[] = [];
+    const send = (request: Request): Response => {
+      addresses.push(request.headers.get("x-forwarded-for") ?? "");
+      return new Response(null, { status: 401 });
+    };
+    expect(await guessProblems(send, () => signIn("alice@example.com"), 600)).toHaveLength(1);
+    expect(addresses.filter((address) => !isIPv4(address) || /\.(?:0|255)\b/.test(address))).toStrictEqual([]);
+    expect(new Set(addresses).size).toBe(600);
+  });
+
+  it("leaves no answer open", async () => {
+    let open = 0;
+    const send = (): Response => {
+      open += 1;
+      return new Response(new ReadableStream({ cancel: () => void (open -= 1) }));
+    };
+    await strangerProblems(send, records, alice, bob);
+    await guessProblems(send, () => signIn("alice@example.com"));
+    await amountProblems(send, pay);
+    await raceProblems(send, () => pay(1));
+    expect(open).toBe(0);
   });
 
   it("says when it asked for something that nobody may do", async () => {

@@ -10,7 +10,9 @@
  *   export default defineConfig({
  *     plugins: [
  *       tanstackStart(),
- *       react({ babel: { plugins: ["babel-plugin-react-compiler"] } }),
+ *       // React Compiler: `pnpm add -D oxc-transform-react`, with `@vitejs/plugin-react` 6.1 or later. Its inline Babel
+ *       // option is gone since 6.0.
+ *       react({ compiler: true }),
  *       tailwindcss(),
  *     ],
  *   });

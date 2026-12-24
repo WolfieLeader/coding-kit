@@ -7,8 +7,7 @@ import { configRelativePaths } from "../../src/plugin/ast.ts";
 /** The folders on the disk and where each really is, and those that nobody may read. */
 const disk = vi.hoisted(() => ({ links: new Map<string, string>(), refused: new Set<string>() }));
 
-vi.mock("node:fs", async (original) => ({
-  ...(await original<typeof import("node:fs")>()),
+vi.mock("node:fs", () => ({
   existsSync: (path: string) => disk.links.has(path) || disk.refused.has(path),
   realpathSync: (path: string) => {
     const real = disk.links.get(path);

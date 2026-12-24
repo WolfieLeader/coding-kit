@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import path from "node:path";
 
 /**
@@ -102,10 +102,73 @@ export type ReservedWorktreePorts = {
 
 export type ReservePortsOptions = {
   readonly basePort?: number;
+  /** Default: `coding-kit-worktree-slots` in `$XDG_RUNTIME_DIR`, or in `~/.cache` without one. */
   readonly lockDir?: string;
   /** Set `false` in restricted sandboxes that disallow loopback binds. Default: `true`. */
   readonly probeTcp?: boolean;
 };
+
+/**
+ * A folder that only this user can write. In a shared one such as `/tmp`, anyone can take every slot, or leave a link to
+ * a file of this user in place of a lock. In `~/.cache`, the lock of a process that was killed stays until its worktree
+ * reserves again, or someone deletes it.
+ */
+function defaultLockDir(): string {
+  const runtimeDir = process.env["XDG_RUNTIME_DIR"];
+  const parent = runtimeDir === undefined || runtimeDir === "" ? path.join(homedir(), ".cache") : runtimeDir;
+  return path.join(parent, "coding-kit-worktree-slots");
+}
+
+function codeOf(err: unknown): unknown {
+  return err instanceof Error && "code" in err ? err.code : undefined;
+}
+
+const { O_CREAT, O_EXCL, O_NOFOLLOW, O_RDONLY, O_WRONLY } = constants;
+
+/** The worktree in a lockfile: none for a file that is gone, and an empty one for a link, which this never follows. */
+function readHolder(lockFile: string): string | undefined {
+  let fd: number;
+  try {
+    // Windows has no `O_NOFOLLOW`, and `| undefined` changes nothing.
+    fd = openSync(lockFile, O_RDONLY | O_NOFOLLOW);
+  } catch (err) {
+    if (codeOf(err) === "ENOENT") return undefined;
+    if (codeOf(err) === "ELOOP") return "";
+    throw err;
+  }
+  try {
+    return readFileSync(fd, "utf8").trim();
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Takes a slot: it is `new`, or this worktree's `own` from before, or `held` by another one. */
+function takeLock(lockFile: string, worktree: string): "held" | "new" | "own" {
+  // Its holder can give it back between the two steps. A slot that keeps changing hands is somebody's.
+  for (let tries = 0; tries < 3; tries += 1) {
+    let fd: number;
+    try {
+      fd = openSync(lockFile, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0o600);
+    } catch (err) {
+      if (codeOf(err) !== "EEXIST") throw err;
+      const holder = readHolder(lockFile);
+      if (holder === undefined) continue;
+      return holder === worktree ? "own" : "held";
+    }
+    try {
+      writeFileSync(fd, `${worktree}\n`, "utf8");
+    } catch (err) {
+      closeSync(fd);
+      // An empty lock has no owner who could give it back.
+      rmSync(lockFile, { force: true });
+      throw err;
+    }
+    closeSync(fd);
+    return "new";
+  }
+  return "held";
+}
 
 /**
  * Reserve a collision-free slot for `worktreePath` using both an atomic `O_CREAT | O_EXCL`
@@ -118,11 +181,11 @@ export async function reserveWorktreePorts(
   options: ReservePortsOptions = {},
 ): Promise<ReservedWorktreePorts> {
   const basePort = options.basePort ?? 10_000;
-  const lockDir = options.lockDir ?? path.join(tmpdir(), "coding-kit-worktree-slots");
+  const lockDir = options.lockDir ?? defaultLockDir();
   const probeTcp = options.probeTcp ?? true;
   const preferred = portsOf(worktreePath, basePort);
   const normalized = path.resolve(worktreePath);
-  mkdirSync(lockDir, { recursive: true });
+  mkdirSync(lockDir, { recursive: true, mode: 0o700 });
 
   for (let offset = 0; offset < 800; offset += 1) {
     const slot = (preferred.slot + offset) % 800;
@@ -130,30 +193,11 @@ export async function reserveWorktreePorts(
     if (hasBrowserBlockedPort(candidate)) continue;
 
     const lockFile = path.join(lockDir, `slot-${String(basePort)}-${String(slot)}.lock`);
-    let fd: number | undefined;
-    let alreadyOwnedBySelf = false;
-    try {
-      fd = openSync(lockFile, "wx");
-      writeFileSync(fd, `${normalized}\n`, "utf8");
-      closeSync(fd);
-      fd = undefined;
-    } catch (err) {
-      if (fd !== undefined) closeSync(fd);
-      const code = err instanceof Error && "code" in err ? err.code : undefined;
-      if (code === "EEXIST") {
-        // Idempotent re-reservation by the exact same worktree path: preserve its existing lock
-        // and running servers rather than probing its own bound ports and deleting the lockfile.
-        const holder = readFileSync(lockFile, "utf8").trim();
-        if (holder !== normalized) {
-          continue;
-        }
-        alreadyOwnedBySelf = true;
-      } else {
-        throw err;
-      }
-    }
+    const lock = takeLock(lockFile, normalized);
+    if (lock === "held") continue;
 
-    if (probeTcp && !alreadyOwnedBySelf) {
+    // The worktree's own servers may listen on the ports of a lock that it has from before.
+    if (probeTcp && lock === "new") {
       const checks = await Promise.all([
         isPortAvailable(candidate.web),
         isPortAvailable(candidate.api),
@@ -167,14 +211,14 @@ export async function reserveWorktreePorts(
       }
     }
 
+    // Only the handle that acquired the lock removes it, and only once: after that, it can be another worktree's.
+    let isOurs = lock === "new";
     return {
       ports: candidate,
       lockFile,
       release: () => {
-        // Only the handle that originally acquired the lock removes it; idempotent re-reservations leave it intact.
-        if (!alreadyOwnedBySelf) {
-          rmSync(lockFile, { force: true });
-        }
+        if (isOurs) rmSync(lockFile, { force: true });
+        isOurs = false;
       },
     };
   }
