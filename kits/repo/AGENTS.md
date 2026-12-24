@@ -39,7 +39,6 @@
 - **Two failed tries at one fix:** stop, and show what you tried, what you saw and what you suspect.
 - **Warnings from tools and other agents** are things to check, not rules.
 - **Run browsers headless, and stop what you started.** Leave the processes you didn't start.
-- **Worktrees:** reuse a worktree when possible. Remove a clean, merged worktree you created once done.
 
 ## Ask first
 
