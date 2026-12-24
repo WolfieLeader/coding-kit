@@ -22,6 +22,7 @@ var (
 	goBlock    = regexp.MustCompile("(?s)```go\n(.*?)```")
 	fileMarker = regexp.MustCompile(`^// (\S+\.go)\n`)
 	hiddenChar = regexp.MustCompile(`<U\+([0-9A-F]{4,5})>`)
+	linkTarget = regexp.MustCompile(`\]\(([^)]*)\)`)
 )
 
 // loadErrors keeps what analysistest says, apart from the reports: the examples carry no want comments.
@@ -66,6 +67,17 @@ func TestDocs(t *testing.T) {
 			writeExamples(t, gopath, a.Name+"/good", good, 0, want)
 			checkExamples(t, gopath, a, want)
 		})
+	}
+}
+
+// TestChangelogLinks holds each link to a whole address: a section becomes the text of a GitHub release, where docs/ leads nowhere.
+func TestChangelogLinks(t *testing.T) {
+	t.Parallel()
+
+	for _, link := range linkTarget.FindAllStringSubmatch(readText(t, "CHANGELOG.md"), -1) {
+		if !strings.HasPrefix(link[1], "https://") {
+			t.Errorf("CHANGELOG.md: %s is a relative link", link[1])
+		}
 	}
 }
 
