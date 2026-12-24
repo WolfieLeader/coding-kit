@@ -17,6 +17,12 @@ const passwordHash = createHash("md5").update(password).digest("hex");
 ```
 
 ```ts
+import { createHash } from "node:crypto";
+
+const kept = createHash("sha1").update(resetCode).digest("hex");
+```
+
+```ts
 import { createCipheriv } from "node:crypto";
 
 createCipheriv("aes-256-gcm", key, Buffer.alloc(12));
@@ -50,4 +56,4 @@ const etag = createHash("md5").update(body).digest("hex");
 
 ## Details
 
-Refuse MD5/SHA-1 (including `Bun.CryptoHasher`, `Bun.MD5`, `Bun.SHA1`) where the hash guards something: a password, a token, a signature. A cache key or ETag passes, and so does the SHA-1 that the list of leaked passwords (`api.pwnedpasswords.com`) asks for. A password in SHA-256 or any other fast hash is reported too, unless `bcrypt`, `scrypt` or their like takes the result, also through a const or a function of the same file (your own function named `hash` counts by the calls in its body, not by its name or a comment), or `timingSafeEqual` compares it in the same function. Also ECB/DES/RC4 ciphers, `createCipher`, static/zero IVs, one random IV that is made or filled when the module loads and used for every message, RSA and DSA keys under 2048 bits, and `minVersion` `TLSv1` or `TLSv1.1`.
+Refuse MD5/SHA-1 (including `Bun.CryptoHasher`, `Bun.MD5`, `Bun.SHA1`) where the hash guards something: a password, a token, a signature, or a code that opens an account (`resetCode`, `verificationCode`, `oneTimeCode`). A `statusCode` or a `zipCode` opens nothing, and a bare `code` counts only beside a name that says so, as in `login(email, code)`: it is source code as often. A cache key or ETag passes, and so does the SHA-1 that the list of leaked passwords (`api.pwnedpasswords.com`) asks for. A password in SHA-256 or any other fast hash is reported too, unless `bcrypt`, `scrypt` or their like takes the result, also through a const or a function of the same file (your own function named `hash` counts by the calls in its body, not by its name or a comment), or `timingSafeEqual` compares it in the same function. Also ECB/DES/RC4 ciphers, `createCipher`, static/zero IVs, one random IV that is made or filled when the module loads and used for every message, RSA and DSA keys under 2048 bits, and `minVersion` `TLSv1` or `TLSv1.1`.

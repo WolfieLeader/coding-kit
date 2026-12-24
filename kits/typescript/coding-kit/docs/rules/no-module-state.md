@@ -18,6 +18,14 @@ export function handle(req) {
 }
 ```
 
+```ts
+const members = new Map<string, Member>();
+
+export function save(id: string, member: Member) {
+  members.set(id, member);
+}
+```
+
 On Workers, a database client at the top fails on the second request.
 
 ```ts
@@ -53,4 +61,6 @@ The kit sets `socketClients` for `cloudflare-workers`, where a socket belongs to
 
 ## Details
 
-Refuse server state at module scope that one request leaves for the next: a variable, an object, a map or a `globalThis` property that keeps a caller's data, a collection that only grows, and a shared TanStack `QueryClient`. On `cloudflare-workers`, also Postgres, MySQL and Redis clients made there.
+Refuse server state at module scope that one request leaves for the next: a variable, an object, a map or a `globalThis` property that keeps a caller's data, a collection that gains an entry per caller and loses none, and a shared TanStack `QueryClient`. On `cloudflare-workers`, also Postgres, MySQL and Redis clients made there.
+
+An entry belongs to a caller when its key or its value is named for one (`userId`, `member`, `session`). Code that only reads the collection, such as `return seen`, `[...seen]` or `c.json(seen)`, doesn't bound it. The rule says nothing when the file looks at its size, takes entries out, or hands the collection to another function, which may.

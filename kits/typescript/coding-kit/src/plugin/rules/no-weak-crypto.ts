@@ -47,6 +47,7 @@ const GUARDED_WORDS = new Set([
   "mac",
   "nonce",
   "otp",
+  "passcode",
   "passphrase",
   "passwd",
   "password",
@@ -60,6 +61,11 @@ const GUARDED_WORDS = new Set([
   "signed",
   "token",
 ]);
+/** A code that opens an account: `resetCode`, `one_time_code`. A `statusCode` or a `zipCode` opens nothing. */
+const OPENING_CODE =
+  /(?:^|_)(?:2fa|access|activation|authorization|backup|confirm(?:ation)?|device|email|invitation|login|mfa|one_time|pairing|recovery|reset|security|sign_?(?:in|up)|sms|totp|verif(?:y|ication))_codes?$/;
+/** A bare `code` is source code as often, so a name beside it says what it opens: `login(email, code)`. */
+const ACCOUNT_WORDS = new Set(["account", "email", "login", "otps", "phone", "reset", "sms", "verification", "verify"]);
 const PASSWORD_WORDS = new Set(["passphrase", "passwd", "password", "pwd"]);
 /** Calls that give back the same text in another form. */
 const SAME_TEXT = new Set(["String", "concat", "encode", "from", "normalize", "toString", "trim"]);
@@ -138,8 +144,13 @@ function asksLeakedList(node: AstNode, context: RuleContext): boolean {
 /** True when a name around the hash says that it guards something. */
 function guardsSecret(node: AstNode, context: RuleContext): boolean {
   if (asksLeakedList(node, context)) return false;
-  return namesAround(node, context).some(
-    (name) => namesSecret(name) || splitWords(name).some((word) => GUARDED_WORDS.has(word)),
+  const names = namesAround(node, context);
+  const hasWord = (listed: ReadonlySet<string>): boolean =>
+    names.some((name) => splitWords(name).some((word) => listed.has(word)));
+  return (
+    names.some((name) => namesSecret(name) || OPENING_CODE.test(splitWords(name).join("_"))) ||
+    hasWord(GUARDED_WORDS) ||
+    (names.includes("code") && hasWord(ACCOUNT_WORDS))
   );
 }
 

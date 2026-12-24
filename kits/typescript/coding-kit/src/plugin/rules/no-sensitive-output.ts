@@ -475,6 +475,8 @@ function classifySink(node: AstNode, contextNames: ReadonlySet<string>): "log" |
 interface InspectConfig {
   readonly context: RuleContext;
   readonly sink: "log" | "response";
+  /** The value is the whole answer, as in `new Response(token)`: no name next to it says that it is handed over. */
+  readonly isBody?: boolean;
   readonly sensitiveWords: ReadonlySet<string>;
   readonly catchParams: ReadonlySet<string>;
   readonly forbidErrorInResponses: boolean;
@@ -484,8 +486,19 @@ interface InspectConfig {
   readonly seen?: Set<AstNode>;
 }
 
+/** Made to be sent to the page: a CSRF token goes back in the next request, and a public key is for everyone. */
+const FOR_THE_PAGE = new Set(["csrf", "public", "publishable", "xsrf"]);
+
 function emitsSecret(name: string, cfg: InspectConfig): boolean {
-  return isSensitiveName(name, cfg.sensitiveWords) && (cfg.sink === "log" || !isAnswerable(name));
+  if (!isSensitiveName(name, cfg.sensitiveWords)) return false;
+  if (cfg.sink === "log" || !isAnswerable(name)) return true;
+  return cfg.isBody === true && !splitIdentifierWords(name).some((word) => FOR_THE_PAGE.has(word));
+}
+
+/** `cache.put(key, new Response(token))` keeps the token on the server. */
+function isKept(response: AstNode): boolean {
+  const call = response.parent;
+  return call?.type === "CallExpression" && getMemberPropertyName(unwrapExpression(call.callee)) === "put";
 }
 
 const VALUELESS_BINARY_OPS = new Set(["===", "!==", "==", "!=", "<", "<=", ">", ">=", "in", "instanceof"]);
@@ -594,7 +607,7 @@ function inspectObjectOutput(node: AstNode, cfg: InspectConfig): void {
 
 function inspectCompoundOutput(node: AstNode, cfg: InspectConfig): void {
   if (node.type === "ObjectExpression") {
-    inspectObjectOutput(node, cfg);
+    inspectObjectOutput(node, { ...cfg, isBody: false });
     return;
   }
   if (node.type === "ArrayExpression") {
@@ -775,6 +788,7 @@ export const noSensitiveOutput: RuleModule = {
       const cfg: InspectConfig = {
         context,
         sink,
+        isBody: sink === "response" && !isKept(node),
         sensitiveWords,
         catchParams,
         forbidErrorInResponses,

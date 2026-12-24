@@ -3,18 +3,20 @@ import {
   getMemberPropertyName,
   getPropertyName,
   getRootIdentifierName,
+  getStringValue,
   findVariable,
   isGlobalOrBareIdentifier,
   isShadowedIdentifier,
   isTransparentWrapper,
   resolveConstExpr,
   unwrapExpression,
+  walkAst,
   type AstNode,
   type RuleContext,
   type RuleModule,
   nameOf,
 } from "../ast.ts";
-import { isGuarded, isSigned, originOf } from "../origin.ts";
+import { isGuarded, isInside, isSigned, originOf } from "../origin.ts";
 
 const THROWING_GLOBALS = new Set(["atob", "BigInt", "decodeURIComponent"]);
 const EFFECT_TRY_METHODS = new Set(["try", "tryPromise"]);
@@ -61,11 +63,33 @@ function isInsideThrowing(node: AstNode, context: RuleContext): boolean {
   return outer?.type === "CallExpression" && getThrowingBuiltinName(context, outer.callee) !== undefined;
 }
 
-/** Text the program didn't write: from a request, or kept by an older release in the browser. */
+/** Whether a function gets each message of a socket, a window or a worker: `socket.onmessage = (event) => …`. */
+function handlesMessages(fn: AstNode): boolean {
+  const holder = fn.parent;
+  if (holder?.type === "AssignmentExpression") return getMemberPropertyName(holder.left) === "onmessage";
+  const isListener = holder?.type === "CallExpression" && nameOf(holder.callee) === "addEventListener";
+  return isListener && getStringValue(holder.arguments?.[0]) === "message";
+}
+
+/** `event.data` of such a message, `data` in `({ data }) => …`, and the text of a parameter typed `MessageEvent`. */
+function isFromMessage(text: AstNode, context: RuleContext): boolean {
+  let isSent = false;
+  walkAst(text, (part) => {
+    const from = part.type === "Identifier" ? findVariable(part, context)?.defs?.[0] : undefined;
+    const event = from?.node?.params?.[0];
+    if (from?.node === undefined || from.name === undefined || !isInside(from.name, event)) return;
+    const type = getIdentifierName(event?.typeAnnotation?.typeAnnotation?.typeName);
+    isSent ||= type === "MessageEvent" || handlesMessages(from.node);
+  });
+  return isSent;
+}
+
+/** Text the program didn't write: from a request or a message, or kept by an older release in the browser. */
 function isOutsideText(node: AstNode | undefined, context: RuleContext): boolean {
   if (originOf(node, context) === "request") return true;
   const target = resolveConstExpr(node, context);
-  return target !== undefined && /\blocalStorage\./.test(context.sourceCode.getText(target));
+  if (target === undefined) return false;
+  return /\b(?:local|session)Storage\./.test(context.sourceCode.getText(target)) || isFromMessage(target, context);
 }
 
 function getThrowingBuiltinName(context: RuleContext, rawNode: AstNode | null | undefined): string | undefined {
@@ -208,7 +232,7 @@ export const noUnguardedThrowingBuiltin: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Require `JSON.parse`, `decodeURIComponent`, `atob`, and `BigInt` with dynamic arguments to run inside a `try/catch` block or `Effect.try` / `Effect.tryPromise`.",
+        "Require `JSON.parse`, `decodeURIComponent`, `atob`, and `BigInt` on text from outside (a request, a message, browser storage) to run inside a `try/catch` block or `Effect.try` / `Effect.tryPromise`.",
     },
     messages: {
       unguarded:

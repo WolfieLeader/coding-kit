@@ -4,9 +4,17 @@ All notable changes to `coding-kit` are documented in this file.
 
 ## Unreleased
 
+### Added
+- **`require-select-columns` reports whole rows that a function returns to other files:** `export const find = () => db.select().from(users)`, also from `.returning()`, `findFirst()`, a transaction or a method. For a function that only its own file calls, it reads what the callers do with the rows. On public code about 3 in 4 of the new reports load columns that no caller reads, or send all of them to a client. Name the columns that the callers need.
+- **`require-select-columns` sees a whole table deeper in the columns:** `{ by: { user: users } }`, `{ user: schema.users }` and `{ user: getTableColumns(users) }`.
+- **`no-unguarded-throwing-builtin` reports text from `sessionStorage`** and from messages: `socket.onmessage`, `addEventListener("message", …)` and a parameter typed `MessageEvent`.
+- **`no-weak-crypto` reports MD5 and SHA-1 of a code that opens an account:** `resetCode`, `verificationCode`, `oneTimeCode`, and a bare `code` beside a name such as `email` or `login`. `statusCode` and `zipCode` pass.
+
 ### Fixed
 - **`coding-kit/tsconfig/effect.json` accepts a CLI written with Effect.** The kit sends you to `effect/cli` and `@effect/platform-node`, then refused the first and every service of the second with `unstableApiUsage`. It now approves `effect/cli`, `effect/process`, `FileSystem`, `Path`, `PlatformError`, `Stdio`, `Terminal` and `@effect/vitest`.
 - **`knipConfig()` passes in a project whose generated files are all imported, or that has none.** Knip gave a hint for each of the kit's own patterns that hid nothing, and the kit makes hints fail. A pattern that you add to `ignoreFiles` still has to hide something.
+- **`no-module-state` sees two more collections that only grow:** one that a function returns (`() => seen`), and one whose value names the caller and not its key (`members.set(id, member)`).
+- **`no-sensitive-output` reports a token that is the whole answer:** `new Response(accessToken)` and `c.text(apiKey)` passed. An answer that names it, `Response.json({ token })`, still passes, and so does `cache.put(key, new Response(token))`.
 
 ## 0.4.0
 

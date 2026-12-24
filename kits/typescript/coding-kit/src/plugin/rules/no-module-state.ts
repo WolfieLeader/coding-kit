@@ -232,21 +232,34 @@ function keepsCaller({ node, name, value }: Write, context: RuleContext): boolea
   return runsPerCall(node) && namesCaller([name, context.sourceCode.getText(value ?? undefined)]);
 }
 
+/** They read a whole list, and take nothing out of it: `Array.from(seen)`, `c.json(seen)`, `JSON.stringify(seen)`. */
+const READS = new Set(["from", "json", "stringify"]);
+
+/** `return seen`, `[...seen]`, `for (const user of seen)` and `c.json(seen)`: the whole collection, read and kept. */
+function isRead(node: AstNode): boolean {
+  const parent = node.parent;
+  if (parent?.type === "ForOfStatement") return parent.right === node;
+  if (parent?.type === "CallExpression") return READS.has(getMemberPropertyName(unwrapExpression(parent.callee)) ?? "");
+  return parent?.type === "ReturnStatement" || parent?.type === "SpreadElement" || parent?.body === node;
+}
+
 /** The first call that adds an entry per caller to a collection from which nothing is ever taken out. */
 function growsPerCall(variable: ScopeVariable, context: RuleContext): AstNode | undefined {
   let adds: AstNode | undefined;
   for (const { identifier, init } of variable.references) {
-    if (init === true) continue;
+    if (init === true || isRead(identifier)) continue;
     const member = identifier.parent;
-    // Passed on, returned or replaced: other code may empty it.
+    // Passed on or replaced: other code may empty it.
     if (member?.type !== "MemberExpression" || member.object !== identifier) return undefined;
     const method = getMemberPropertyName(member);
     if (BOUNDS.has(method ?? "")) return undefined;
     const call = member.parent;
     if (call?.type !== "CallExpression" || call.callee !== member || !ADDS.has(method ?? "")) continue;
-    const key = call.arguments?.[0];
-    if (runsPerCall(call) && comesFromCall(key, context) && namesCaller([context.sourceCode.getText(key)]))
-      adds ??= call;
+    // `members.set(id, member)`: a bare `id` names nobody, and the value beside it does.
+    const isCallers = (part: AstNode): boolean =>
+      comesFromCall(part, context) && namesCaller([context.sourceCode.getText(part)]);
+    const args = call.arguments ?? [];
+    if (runsPerCall(call) && comesFromCall(args[0], context) && args.some(isCallers)) adds ??= call;
   }
   return adds;
 }

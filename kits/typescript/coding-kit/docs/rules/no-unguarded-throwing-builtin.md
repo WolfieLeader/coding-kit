@@ -18,6 +18,10 @@ const name = decodeURIComponent(req.query.name);
 const data = JSON.parse(await req.text());
 ```
 
+```ts
+socket.onmessage = (event) => run(JSON.parse(event.data));
+```
+
 ## ✅ Good
 
 ```ts
@@ -37,4 +41,6 @@ const data = Effect.try({
 
 ## Details
 
-Require `try/catch` or `Effect.try*` around `JSON.parse`, `decodeURIComponent`, `atob` and `BigInt` on text from a request or `localStorage`. It passes when every call of a private function sits in a `try`, when a signature over the text was checked first, and for `BigInt` when a regex allowed only digits.
+Require `try/catch` or `Effect.try*` around `JSON.parse`, `decodeURIComponent`, `atob` and `BigInt` on text from outside: a request, `localStorage`, `sessionStorage`, or a message of a socket, a window or a worker (`socket.on("message", …)`, `addEventListener("message", …)`, `onmessage`, a parameter typed `MessageEvent`). It passes when every call of a private function sits in a `try`, when a signature over the text was checked first, and for `BigInt` when a regex allowed only digits.
+
+It says nothing about text whose source the file doesn't show to be outside, such as a `raw: string` parameter, a database column, a file or an environment variable. On public code nearly all of those are the program's own text, or a place where a crash with a clear error is right.

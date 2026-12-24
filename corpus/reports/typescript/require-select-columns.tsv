@@ -1,3 +1,4 @@
+-	anomalyco/nightmail/api/src/audience/consent.ts:200:27
 real	anomalyco/nightmail/api/src/audience/query.ts:313:26	uses three of eleven columns
 real	anomalyco/nightmail/api/src/audience/routes.ts:239:32	uses one of fourteen columns
 real	anomalyco/nightmail/api/src/audience/routes.ts:266:66	only checks a row was deleted, yet returns every column
@@ -7,20 +8,31 @@ dropped	anomalyco/nightmail/api/src/audience/routes.ts:289:81	whole segment rows
 real	anomalyco/nightmail/api/src/audience/routes.ts:292:62	a column added later goes out with the answer
 real	anomalyco/nightmail/api/src/audience/routes.ts:296:62	a column added later goes out with the answer
 real	anomalyco/nightmail/api/src/audience/routes.ts:299:99	only checks that a row was deleted, yet returns every column
+real	anomalyco/nightmail/api/src/audience/schemas.ts:118:109	two of its four callers only check that the contact exists, yet it loads the name and the properties
+-	anomalyco/nightmail/api/src/audience/schemas.ts:127:109
 real	anomalyco/nightmail/api/src/audience/topics.ts:181:27	uses one of nine columns
 false	anomalyco/nightmail/api/src/audience/unsubscribe.ts:38:27	uses every token column but the creation time
 real	anomalyco/nightmail/api/src/domains/receiving/hosts.ts:340:25	uses three of 22 columns
+false	anomalyco/nightmail/api/src/domains/receiving/hosts.ts:67:17	its callers read most of the host's columns
 real	anomalyco/nightmail/api/src/flows/activation.ts:248:28	uses two of twelve columns
 real	anomalyco/nightmail/api/src/flows/activation.ts:316:30	uses two columns, yet returns the whole definition and its artifacts
 dropped	anomalyco/nightmail/api/src/flows/events.ts:38:27	callers use only the id, yet it loads the contact's personal data. The row leaves the function, so the rule can't see what its callers read
+-	anomalyco/nightmail/api/src/flows/inputs.ts:63:27
 false	anomalyco/nightmail/api/src/flows/inputs.ts:94:23	the table has five small columns
-dropped	anomalyco/nightmail/api/src/mailbox/inboxes/address-keys.ts:179:29	caller needs the id, yet it returns the API key's hash. The row leaves the function, so the rule can't see what its callers read
+-	anomalyco/nightmail/api/src/mailbox/events.ts:70:10
+-	anomalyco/nightmail/api/src/mailbox/inboxes/address-keys.ts:176:25
+real	anomalyco/nightmail/api/src/mailbox/inboxes/address-keys.ts:179:29	caller needs the id, yet it returns the API key's hash
+real	anomalyco/nightmail/api/src/mailbox/inboxes/address-keys.ts:59:29	its caller shows the key without its hash, yet the function returns the hash
 real	anomalyco/nightmail/api/src/mailbox/routes.ts:338:31	uses two of 22 columns
 false	anomalyco/nightmail/api/src/mailbox/routes.ts:629:31	the table has six small columns
+-	anomalyco/nightmail/api/src/mailbox/send.ts:414:23
+-	anomalyco/nightmail/api/src/mailbox/send.ts:526:23
 real	anomalyco/nightmail/api/src/mailbox/setup.ts:420:22	uses four of 22 columns, for every row
+-	anomalyco/nightmail/api/src/mailbox/store.ts:123:23
 real	anomalyco/nightmail/api/src/sending/events.ts:326:25	uses three columns, yet loads the key's hash
 real	anomalyco/nightmail/api/src/sending/events.ts:338:23	uses three columns, yet loads the key's hash
 false	anomalyco/nightmail/api/src/sending/routes.ts:322:27	the table has five small columns
+false	anomalyco/nightmail/api/src/sending/schemas.ts:497:23	its callers show the whole email
 false	anomalyco/nightmail/api/src/ses/region-state.ts:24:14	the table has four small columns
 real	anomalyco/nightmail/api/src/ses/regions.ts:101:27	uses one column, yet loads the whole report
 real	anomalyco/nightmail/api/src/ses/regions.ts:103:29	uses two columns, yet loads the job's payload
@@ -33,13 +45,122 @@ real	anomalyco/nightmail/api/src/webhooks/deliveries.ts:143:27	uses the ID and U
 real	anomalyco/nightmail/api/src/webhooks/deliveries.ts:52:28	reads two flags, yet loads the encrypted secret and headers
 real	anomalyco/nightmail/api/src/webhooks/deliveries.ts:55:23	uses four columns, yet loads the payload
 real	anomalyco/nightmail/api/src/webhooks/deliveries.ts:97:30	audit needs five fields, yet it loads encrypted secret and headers
+-	anomalyco/nightmail/api/src/webhooks/endpoints.ts:1206:48
+-	anomalyco/nightmail/api/src/webhooks/endpoints.ts:1250:48
+-	anomalyco/nightmail/api/src/webhooks/endpoints.ts:236:23
+false	anomalyco/nightmail/api/src/webhooks/endpoints.ts:301:23	its callers build the endpoint's full view from the row
+-	anomalyco/nightmail/api/src/webhooks/endpoints.ts:365:27
+-	anomalyco/nightmail/api/src/webhooks/endpoints.ts:448:101
+-	anomalyco/nightmail/api/src/webhooks/endpoints.ts:696:98
 real	anomalyco/nightmail/api/src/webhooks/endpoints.ts:732:23	uses id and paused, yet loads encrypted secret and target
 dropped	midday-ai/midday/apps/api/src/trpc/middleware/team-permission.ts:45:20	uses only teamId, yet loads the whole user on each request. The row leaves the function, so the rule can't see what its callers read
-dropped	midday-ai/midday/packages/db/src/queries/apps.ts:552:26	caller only checks that a row came back, not its config. The row leaves the function, so the rule can't see what its callers read
+real	midday-ai/midday/packages/db/src/queries/accounting-sync.ts:150:25	goes to the client as it is, so a column added later goes out too
+-	midday-ai/midday/packages/db/src/queries/accounting-sync.ts:546:26
+-	midday-ai/midday/packages/db/src/queries/accounting-sync.ts:63:26
+-	midday-ai/midday/packages/db/src/queries/activities.ts:155:22
+-	midday-ai/midday/packages/db/src/queries/activities.ts:232:26
+-	midday-ai/midday/packages/db/src/queries/activities.ts:258:26
+-	midday-ai/midday/packages/db/src/queries/activities.ts:28:26
+-	midday-ai/midday/packages/db/src/queries/activities.ts:51:26
+real	midday-ai/midday/packages/db/src/queries/activities.ts:84:24	goes to the client as it is, so a column added later goes out too
+false	midday-ai/midday/packages/db/src/queries/apps.ts:136:29	its callers need the config, which is most of the row
+-	midday-ai/midday/packages/db/src/queries/apps.ts:183:25
+-	midday-ai/midday/packages/db/src/queries/apps.ts:229:26
+real	midday-ai/midday/packages/db/src/queries/apps.ts:262:26	sends the app's config, where its access token is, to the client
+real	midday-ai/midday/packages/db/src/queries/apps.ts:295:26	its caller reads only the team, yet it loads the app's config with its tokens
+-	midday-ai/midday/packages/db/src/queries/apps.ts:34:26
+-	midday-ai/midday/packages/db/src/queries/apps.ts:350:28
+-	midday-ai/midday/packages/db/src/queries/apps.ts:374:26
+-	midday-ai/midday/packages/db/src/queries/apps.ts:440:26
+-	midday-ai/midday/packages/db/src/queries/apps.ts:472:26
+-	midday-ai/midday/packages/db/src/queries/apps.ts:530:28
+real	midday-ai/midday/packages/db/src/queries/apps.ts:552:26	caller only checks that a row came back, not its config
+real	midday-ai/midday/packages/db/src/queries/apps.ts:602:26	its caller ignores the row, which holds the tokens it just saved
+-	midday-ai/midday/packages/db/src/queries/apps.ts:83:26
+-	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:118:10
+real	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:22:26	sends the account's number and IBAN columns to the client with the rest
+-	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:49:26
+-	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:75:26
+real	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:96:10	sends the number and IBAN columns of every account to the client with the rest
+-	midday-ai/midday/packages/db/src/queries/bank-connections.ts:143:34
+-	midday-ai/midday/packages/db/src/queries/bank-connections.ts:267:10
+false	midday-ai/midday/packages/db/src/queries/document-tag-assignments.ts:15:26	three-column table, all three values came from the caller
+-	midday-ai/midday/packages/db/src/queries/document-tag-assignments.ts:37:26
+-	midday-ai/midday/packages/db/src/queries/document-tag-assignments.ts:65:10
+real	midday-ai/midday/packages/db/src/queries/documents.ts:31:10	sends the document's text and four search vectors to the client with the rest
+real	midday-ai/midday/packages/db/src/queries/documents.ts:363:10	its caller ignores the rows, yet each comes back with the document's text
+-	midday-ai/midday/packages/db/src/queries/documents.ts:406:10
 real	midday-ai/midday/packages/db/src/queries/inbox-matching.ts:258:32	uses only the score of the row it returns
-dropped	midday-ai/midday/packages/db/src/queries/invoice-products.ts:133:26	returned raw to the client, including the unlisted search vector. The row leaves the function, so the rule can't see what its callers read
+-	midday-ai/midday/packages/db/src/queries/insights.ts:108:26
+-	midday-ai/midday/packages/db/src/queries/insights.ts:147:22
+real	midday-ai/midday/packages/db/src/queries/insights.ts:186:26	callers read three columns, yet it loads the whole insight with its texts
+-	midday-ai/midday/packages/db/src/queries/insights.ts:225:26
+-	midday-ai/midday/packages/db/src/queries/insights.ts:242:26
+-	midday-ai/midday/packages/db/src/queries/insights.ts:607:26
+-	midday-ai/midday/packages/db/src/queries/insights.ts:629:26
+-	midday-ai/midday/packages/db/src/queries/insights.ts:64:26
+-	midday-ai/midday/packages/db/src/queries/insights.ts:660:26
+-	midday-ai/midday/packages/db/src/queries/insights.ts:690:26
+false	midday-ai/midday/packages/db/src/queries/institutions.ts:81:26	its caller reads nine of twelve columns
+-	midday-ai/midday/packages/db/src/queries/institutions.ts:98:26
+real	midday-ai/midday/packages/db/src/queries/invoice-products.ts:133:26	returned raw to the client, including the unlisted search vector
+real	midday-ai/midday/packages/db/src/queries/invoice-products.ts:150:26	goes to the client with the search vector
+-	midday-ai/midday/packages/db/src/queries/invoice-products.ts:165:16
+-	midday-ai/midday/packages/db/src/queries/invoice-products.ts:211:16
+-	midday-ai/midday/packages/db/src/queries/invoice-products.ts:229:16
+-	midday-ai/midday/packages/db/src/queries/invoice-products.ts:59:26
+-	midday-ai/midday/packages/db/src/queries/invoice-products.ts:91:26
+-	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:1018:26
+-	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:112:26
+-	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:273:26
+real	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:571:26	two of its three callers ignore the row, which holds the whole template
 real	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:609:27	uses two columns of a wide table
-dropped	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:647:26	whole invoice series row is returned raw to the dashboard client. The row leaves the function, so the rule can't see what its callers read
-dropped	midday-ai/midday/packages/db/src/queries/provider-notification-batches.ts:49:27	the only caller ignores the returned batch and its payload. The row leaves the function, so the rule can't see what its callers read
+-	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:623:26
+real	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:647:26	whole invoice series row is returned raw to the dashboard client
+real	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:706:28	goes to the client as it is, so a column added later goes out too
+real	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:721:26	goes to the client as it is, so a column added later goes out too
+-	midday-ai/midday/packages/db/src/queries/invoice-recurring.ts:747:26
+-	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:205:28
+-	midday-ai/midday/packages/db/src/queries/invoice-templates.ts:415:29
+real	midday-ai/midday/packages/db/src/queries/invoices.ts:1118:26	most callers only check that a row came back, and others send all of it to the client
+-	midday-ai/midday/packages/db/src/queries/invoices.ts:816:26
+real	midday-ai/midday/packages/db/src/queries/notification-settings.ts:68:26	goes to the client as it is, so a column added later goes out too
+real	midday-ai/midday/packages/db/src/queries/platform-identities.ts:116:29	callers read only the ID
+real	midday-ai/midday/packages/db/src/queries/platform-identities.ts:135:27	callers read only the ID
+real	midday-ai/midday/packages/db/src/queries/platform-identities.ts:164:27	all five callers ignore the row
+-	midday-ai/midday/packages/db/src/queries/platform-identities.ts:187:25
+-	midday-ai/midday/packages/db/src/queries/platform-identities.ts:208:10
+false	midday-ai/midday/packages/db/src/queries/platform-identities.ts:22:26	its callers read most of the ten columns
+-	midday-ai/midday/packages/db/src/queries/platform-identities.ts:251:25
+real	midday-ai/midday/packages/db/src/queries/platform-identities.ts:273:25	callers read only the team and the user
+-	midday-ai/midday/packages/db/src/queries/platform-identities.ts:298:25
+-	midday-ai/midday/packages/db/src/queries/platform-identities.ts:45:26
+false	midday-ai/midday/packages/db/src/queries/platform-identities.ts:61:26	ten-column identity row, passed whole to its callers
+real	midday-ai/midday/packages/db/src/queries/platform-identities.ts:77:10	its one caller reads two of ten columns, for every row
+-	midday-ai/midday/packages/db/src/queries/provider-notification-batches.ts:108:27
+real	midday-ai/midday/packages/db/src/queries/provider-notification-batches.ts:33:29	the only caller ignores the batch and its payload
+real	midday-ai/midday/packages/db/src/queries/provider-notification-batches.ts:49:27	the only caller ignores the returned batch and its payload
+-	midday-ai/midday/packages/db/src/queries/provider-notification-batches.ts:71:26
+-	midday-ai/midday/packages/db/src/queries/provider-notification-batches.ts:89:10
+false	midday-ai/midday/packages/db/src/queries/teams.ts:370:27	the table has five small columns
+-	midday-ai/midday/packages/db/src/queries/teams.ts:435:27
+-	midday-ai/midday/packages/db/src/queries/teams.ts:480:27
+real	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:269:24	goes to the client as it is, so a column added later goes out too
+-	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:345:24
+-	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:458:24
 real	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:526:23	uses a few columns of a wide table
-dropped	midday-ai/midday/packages/db/src/queries/transaction-matching.ts:1068:26	callers only check that a row came back. The row leaves the function, so the rule can't see what its callers read
+real	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:586:24	goes to the client as it is, so a column added later goes out too
+-	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:648:24
+real	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:749:10	its caller reads two of 13 columns
+false	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:985:23	its caller reads most of the columns
+real	midday-ai/midday/packages/db/src/queries/transaction-attachments.ts:32:24	one caller ignores the rows, and the other sends them to the client as they are
+real	midday-ai/midday/packages/db/src/queries/transaction-categories.ts:185:26	goes to the client as it is, so a column added later goes out too
+real	midday-ai/midday/packages/db/src/queries/transaction-categories.ts:286:26	goes to the client as it is, so a column added later goes out too
+real	midday-ai/midday/packages/db/src/queries/transaction-categories.ts:322:26	goes to the client as it is, so a column added later goes out too
+-	midday-ai/midday/packages/db/src/queries/transaction-category-embeddings.ts:15:26
+-	midday-ai/midday/packages/db/src/queries/transaction-category-embeddings.ts:42:26
+-	midday-ai/midday/packages/db/src/queries/transaction-category-embeddings.ts:73:26
+real	midday-ai/midday/packages/db/src/queries/transaction-matching.ts:1068:26	callers only check that a row came back
+-	midday-ai/midday/packages/db/src/queries/transaction-tags.ts:15:10
+-	midday-ai/midday/packages/db/src/queries/transactions.ts:2009:10
+-	midday-ai/midday/packages/db/src/queries/user-invites.ts:159:27
