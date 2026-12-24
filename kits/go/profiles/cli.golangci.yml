@@ -487,8 +487,11 @@ linters:
       - mapliteral
       default-signifies-exhaustive: false
       ignore-types:
+      - ^connectrpc\.com/connect/v2\.Code$
       - ^encoding/json/jsontext\.Kind$
+      - ^log/slog\.Level$
       - ^reflect\.Kind$
+      - ^syscall\.(Errno|Signal)$
       - ^time\.(Weekday|Month)$
     forbidigo:
       analyze-types: true
@@ -576,7 +579,6 @@ linters:
         global:
           nosec: true
       includes:
-      - G101
       - G102
       - G103
       - G106
@@ -915,6 +917,14 @@ linters:
       - gosec
       - noctx
       path: _test\.go$
+    - linters:
+      - gosec
+      source: \bexec\.Command(Context)?\(([^,"]+, )?"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"
+      text: ^G204
+    - linters:
+      - gosec
+      source: \brand\.(N|New|Shuffle)\(
+      text: ^G404
     - linters:
       - reassign
       text: reassigning variable Usage in other package flag

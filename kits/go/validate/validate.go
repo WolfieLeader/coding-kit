@@ -239,7 +239,7 @@ func opaque(t reflect.Type) bool {
 // wins, then the one its tag names; when that leaves a tie, v2 drops them all.
 func fieldsOf(t reflect.Type) []field {
 	if cached, ok := fieldCache.Load(t); ok {
-		return cached.([]field) //nolint:forcetypeassert // fieldCache holds only []field.
+		return cached.([]field) // fieldCache holds only []field.
 	}
 	type entry struct {
 		typ   reflect.Type

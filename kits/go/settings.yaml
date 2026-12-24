@@ -55,14 +55,21 @@ settings:
     # A default branch does not excuse a missing case.
     default-signifies-exhaustive: false
     # A project cannot add a member to another package's enum, so a profile skips these enums of
-    # the standard library (projects can also set only-types to their own module path in
-    # .golangci.yml). A Go release may add a jsontext.Kind, so the default branch is how a caller
-    # stays right; a switch that names a few weekdays or months and a default is how such
-    # code is written; and reflection code handles the few of reflect.Kind's 26 members it
-    # walks, with a default for the rest.
+    # the standard library and of the kit's picks (projects can also set only-types to their own
+    # module path in .golangci.yml). A Go release may add a jsontext.Kind, so the default branch is
+    # how a caller stays right; a switch that names a few weekdays or months and a default is how
+    # such code is written; and reflection code handles the few of reflect.Kind's 26 members it
+    # walks, with a default for the rest. The same goes for the 16 codes of Connect, for a slog.Level,
+    # which can lie between two names, and for the 100 and more errors and signals of syscall.
     # The reference file names this option ignore-enum-types. v2.16.0 reads that name with a
     # warning that ignore-types replaced it, and `config verify` refuses it.
-    ignore-types: ['^encoding/json/jsontext\.Kind$', '^reflect\.Kind$', '^time\.(Weekday|Month)$']
+    ignore-types:
+      - '^connectrpc\.com/connect/v2\.Code$'
+      - '^encoding/json/jsontext\.Kind$'
+      - '^log/slog\.Level$'
+      - '^reflect\.Kind$'
+      - '^syscall\.(Errno|Signal)$'
+      - '^time\.(Weekday|Month)$'
   gochecksumtype:
     # A default branch does not excuse a missing variant, as for exhaustive. The linter's own default is true.
     default-signifies-exhaustive: false
@@ -144,6 +151,19 @@ exclusions:
   # context and a body left open end with the test, and go test -timeout bounds them.
   - path: _test\.go$
     linters: [bodyclose, gocognit, gosec, noctx]
+  # G204 reports every command with a variable in it. A program that the code names, such as
+  # exec.CommandContext(ctx, "git", "rev-parse", ref), hands the value on as one argument, and
+  # nothing runs it. What stays is a program that a variable names, and a shell: a name that ends
+  # in sh, md (cmd), ll (powershell) or xe (.exe). G702 follows what a request says into any program.
+  - linters: [gosec]
+    text: ^G204
+    source: '\bexec\.Command(Context)?\(([^,"]+, )?"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"'
+  # math/rand/v2 is the kit's pick for what nobody gains from guessing: a spread between retries
+  # (rand.N), an order that a test repeats (rand.New) and a shuffle. A token is picked letter by
+  # letter with rand.IntN, which G404 still reports.
+  - linters: [gosec]
+    text: ^G404
+    source: '\brand\.(N|New|Shuffle)\('
   # Setting flag.Usage is how the flag package documents changing a command's help text.
   - linters: [reassign]
     text: reassigning variable Usage in other package flag

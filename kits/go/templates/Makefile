@@ -49,8 +49,9 @@ fuzz: prepare
 		done; \
 	done
 
+# --allow-serial-runners: a run in another worktree is waited for. Without it the second one exits 3.
 lint: prepare
-	golangci-lint run ./...
+	golangci-lint run --allow-serial-runners ./...
 
 # -sqltext.strict: the text of every query was written in the code, or is a query.SQL (templates/query).
 # Leave it out while an older project still builds its queries as text.

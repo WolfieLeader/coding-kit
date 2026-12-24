@@ -35,7 +35,7 @@ func reportUnwritten(pass *analysis.Pass, files []*ast.File) {
 				for _, at := range textArgs(pass, typeutil.CalleeFunc(pass.TypesInfo, n), sig) {
 					text := n.Args[min(at, len(n.Args)-1)] // run(both()) has one argument
 					if !vars.isWritten(text) {
-						pass.Reportf(text.Pos(), "%s isn't written in the code: use a constant, send values as parameters, and build a text that changes from query.SQL", types.ExprString(text))
+						pass.Reportf(text.Pos(), "%s isn't written in the code: use a constant, send values as parameters, and build a text that changes from query.SQL, the type in coding-kit's kits/go/templates/query/", types.ExprString(text))
 					}
 				}
 			case *ast.Ident:

@@ -36,8 +36,8 @@ func TestRulesMatchValidator(t *testing.T) {
 		if !ok || len(spec.Values) != 1 || (spec.Names[0].Name != "bakedInValidators" && spec.Names[0].Name != "bakedInAliases") {
 			return true
 		}
-		for _, elt := range spec.Values[0].(*ast.CompositeLit).Elts { //nolint:forcetypeassert // both are map literals.
-			key, _ := strconv.Unquote(elt.(*ast.KeyValueExpr).Key.(*ast.BasicLit).Value) //nolint:forcetypeassert // keys are string literals.
+		for _, elt := range spec.Values[0].(*ast.CompositeLit).Elts { // both are map literals.
+			key, _ := strconv.Unquote(elt.(*ast.KeyValueExpr).Key.(*ast.BasicLit).Value) // keys are string literals.
 			want[key] = true
 		}
 

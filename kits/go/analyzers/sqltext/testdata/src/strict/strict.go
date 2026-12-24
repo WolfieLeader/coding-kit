@@ -133,7 +133,7 @@ func (q SQL) With(more string) string { return q.text + more } // want With:"0 t
 func bad(ctx context.Context, conn *pgx.Conn, db *sql.DB, x *sqlx.DB, own querier, name string, o order) {
 	conn.Query(ctx, "SELECT id FROM users WHERE name = '"+name+"'")     // want `isn't written in the code` `becomes part of`
 	conn.Query(ctx, fmt.Sprintf("SELECT id FROM users ORDER BY %v", o)) // want `isn't written in the code`
-	conn.Query(ctx, other)                                              // want `other isn't written in the code`
+	conn.Query(ctx, other)                                              // want `other isn't written in the code: .*from query\.SQL, the type in coding-kit's kits/go/templates/query/$`
 	conn.Query(ctx, Exposed)                                            // want `Exposed isn't written in the code`
 
 	text := "SELECT id FROM users"

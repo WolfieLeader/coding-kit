@@ -86,6 +86,7 @@ When a repository keeps its own linter config and wants specific custom rules:
 4. Copy the structural templates that apply:
    - `kits/go/templates/routes/`: a test knocks on every route, and fails for one that answers a caller with no session and isn't on the reviewed public list.
    - `kits/go/templates/architecture/architecture_test.go.tmpl`: holds package folders and which modules may import each other. Set `policy` to the folders the repository has.
+   - `kits/go/templates/query/`: the type `query.SQL`, for a query whose text changes, such as a filter or a sort order. Copy both files as they are. The Makefile's `-sqltext.strict` refuses other text that wasn't written in the code; leave the flag out while an older project still builds its queries as text.
 
 ## 3. SQL and infrastructure kits
 

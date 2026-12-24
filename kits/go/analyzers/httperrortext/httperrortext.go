@@ -41,7 +41,7 @@ var Analyzer = &analysis.Analyzer{
 const message = "%s sends the error's text to the client with a 5xx status, " +
 	"and it can name hosts, users, paths, SQL or secrets: log the error and send http.StatusText(code)"
 
-var errorType = types.Universe.Lookup("error").Type().Underlying().(*types.Interface) //nolint:forcetypeassert // the universe's error is an interface.
+var errorType = types.Universe.Lookup("error").Type().Underlying().(*types.Interface) // the universe's error is an interface.
 
 func run(pass *analysis.Pass) (any, error) {
 	if typeutil.Role() == "cli" {
