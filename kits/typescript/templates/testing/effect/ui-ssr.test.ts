@@ -19,8 +19,8 @@ import { describe, expect, it } from "vitest";
  * assertion. Replace `Page` and its props with your root component; for a
  * routed app pass `Router.props(AppRoute)` and provide `Router.memory`.
  *
- * Keep one element around the view's content, as `h.main` does here: in
- * effect 4.2.1, `ssr` misses a change to the view's top-level element itself
+ * Keep one element around the view's content, as `h.main` does here: before
+ * effect 4.2.2, `ssr` misses a change to the view's top-level element itself
  * (https://github.com/Effect-TS/effect/issues/12068).
  */
 

@@ -1,6 +1,6 @@
 # The Blood kit's decisions. Blood is a pre-alpha: each release can change the language and the
 # rules, so everything here is about one version.
-blood: 0.0.19
+blood: 0.0.20
 
 # The checks of src/: mistakes that this version's `blood check` and `blood lint` both accept. A test
 # runs those two over testdata/fixtures/flagged, and fails on the day they report one.

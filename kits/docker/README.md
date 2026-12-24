@@ -18,7 +18,7 @@ docker buildx build --check --build-arg BUILDKIT_DOCKERFILE_CHECK=skip=Consisten
 # 3. The kit's own checks (Node 26+; Compose files through docker compose config)
 node scripts/check-docker.ts Dockerfile compose.yaml
 
-# 4. The vulnerabilities each deployed image's distribution has fixed (osv-scanner v2.8.0)
+# 4. The vulnerabilities each deployed image's distribution has fixed (osv-scanner v2.8.1)
 osv-scanner scan image --format=json --config=/dev/stdin --allow-no-lockfiles <image> </dev/null >osv.json || true
 node scripts/check-docker.ts --vulnerabilities <image> <osv.json
 ```
@@ -82,7 +82,7 @@ A Dockerfile BuildKit cannot parse or turn into a build fails step 2 with an err
 | Dockerfile lint | `hadolint` v2.17.0 | `trivy` v0.77.0: inline `#trivy:ignore` cannot be disabled and its release pipeline was compromised in March 2026 (GHSA-69fq-xp46-6x23). `dockle` v0.4.15: stale since 2025-01-06. Checkov: pip-only, 11 Dockerfile checks. |
 | Build checks | BuildKit v0.35.2 (`docker buildx build --check`) | Ad-hoc regex checks miss BuildKit frontend evaluation. |
 | Compose validation | `docker compose config` | `dclint`: stale, inline disables cannot be turned off. KICS: no release binaries. |
-| Image vulnerabilities | `osv-scanner` v2.8.0 | `trivy` (GHSA-69fq-xp46-6x23); `grype` (duplicate scanner). |
+| Image vulnerabilities | `osv-scanner` v2.8.1 | `trivy` (GHSA-69fq-xp46-6x23); `grype` (duplicate scanner). |
 
 The facts behind each refusal are in [atlases/docker/tools.md](../../atlases/docker/tools.md).
 

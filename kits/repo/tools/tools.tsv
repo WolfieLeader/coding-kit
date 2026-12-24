@@ -5,7 +5,7 @@
 # GitHub's digest for the asset and the publisher's checksum file (ast-grep publishes none). squawk's rows
 # use its static musl builds: the glibc ones need glibc 2.34 or newer. They match GitHub's digests; squawk
 # publishes no checksum file. The Terraform, OpenTofu, TFLint and TFLint ruleset rows were added on 2026-12-15
-# from the publishers' checksum files (terraform_1.17.3_SHA256SUMS, tofu_1.13.12_SHA256SUMS and each
+# from the publishers' checksum files (terraform_1.17.3_SHA256SUMS, tofu_1.13.13_SHA256SUMS and each
 # release's checksums.txt). The helm and kubeconform rows match the publishers' checksum files
 # (get.helm.sh/*.sha256sum, kubeconform's CHECKSUMS); kube-linter publishes none, and its rows match
 # GitHub's digests for the assets. All three were checked on 2026-12-15.
@@ -20,6 +20,8 @@
 # Opengrep publishes no checksum file, only a Cosign signature per binary.
 # The betterleaks rows (2026-12-21), which replace gitleaks (security patches only since 8.30.1),
 # match the publisher's checksums.txt and GitHub's digest for each asset.
+# The opentofu, osv-scanner, rumdl and squawk rows were moved on 2026-12-24: each sha256 matches GitHub's
+# digest for the asset and the download, and the publisher's checksum file (squawk publishes none).
 go	go1.27.5	amd64	https://go.dev/dl/go1.27.5.linux-amd64.tar.gz	174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91	go
 go	go1.27.5	arm64	https://go.dev/dl/go1.27.5.linux-arm64.tar.gz	6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb	go
 ripgrep	16.0.0	amd64	https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz	54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0	ripgrep-16.0.0-x86_64-unknown-linux-musl/rg
@@ -56,18 +58,18 @@ typos-cli	v1.53.0	amd64	https://github.com/crate-ci/typos/releases/download/v1.5
 typos-cli	v1.53.0	arm64	https://github.com/crate-ci/typos/releases/download/v1.53.0/typos-v1.53.0-aarch64-unknown-linux-musl.tar.gz	836dc050ba38f728ec8ed35ecb6d47d2959a8a6a9f22003c2dac0e08e605f7e6	./typos
 lychee	lychee-v0.24.2	amd64	https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-musl.tar.gz	73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5	lychee-x86_64-unknown-linux-musl/lychee
 lychee	lychee-v0.24.2	arm64	https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-aarch64-unknown-linux-musl.tar.gz	5d0b0e3aeab240f41920c633a6eaf97599be6eedda034b36e858ede7dba5e535	lychee-aarch64-unknown-linux-musl/lychee
-rumdl	v0.4.3	amd64	https://github.com/rvben/rumdl/releases/download/v0.4.3/rumdl-v0.4.3-x86_64-unknown-linux-musl.tar.gz	e414f025a8577a63c4b635ecce610a40a28f3de7dc6a378f6ee08af5ae321431	rumdl
-rumdl	v0.4.3	arm64	https://github.com/rvben/rumdl/releases/download/v0.4.3/rumdl-v0.4.3-aarch64-unknown-linux-musl.tar.gz	117b1350cd8ca846ebf93160c88940acbbbc2e6d7d7b4b69d92ef1b275ed468c	rumdl
+rumdl	v0.4.4	amd64	https://github.com/rvben/rumdl/releases/download/v0.4.4/rumdl-v0.4.4-x86_64-unknown-linux-musl.tar.gz	790ee6380c6dc5488f66eb8bfdcf0148132641cd797db89f2b7ad75a950f88c0	rumdl
+rumdl	v0.4.4	arm64	https://github.com/rvben/rumdl/releases/download/v0.4.4/rumdl-v0.4.4-aarch64-unknown-linux-musl.tar.gz	d7ac186cd48b5f7740c985f1106a4f1be761e852d273aa1d1bd2d6b29547b45a	rumdl
 buf	v1.76.0	amd64	https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64	a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8	
 buf	v1.76.0	arm64	https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-aarch64	fdb1d5ab6aedbc5b87974e6266ac45c34335fc68675682809871185d0df8ed49	
 sqlc	v1.31.1	amd64	https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_amd64.tar.gz	497ae4fcdfa64c5b0c311ffe4c2bd991e43991e82e5367792ed78bc2dca27354	sqlc
 sqlc	v1.31.1	arm64	https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_arm64.tar.gz	b7cae247740d0c51a1e657479e5b2d21e6fef428f596682a01bc55bf4ab8a23d	sqlc
 goose	v3.30.2	amd64	https://github.com/pressly/goose/releases/download/v3.30.2/goose_linux_x86_64	82d5818c1f33a28396822ce6bbaa18d05ee1c4591ed4b2257a2395743f2d12b5	
 goose	v3.30.2	arm64	https://github.com/pressly/goose/releases/download/v3.30.2/goose_linux_arm64	405956e6af9cfc4d585423eadccdce74c337b51d632986c83bbeeb763d235730	
-squawk	v2.75.0	amd64	https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-linux-musl-x64	52aca7f94616f2fee276d6815ed96d34f307e74227166a20ff3f7318d56369ca	
-squawk	v2.75.0	arm64	https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-linux-musl-arm64	a41d3d0d4ef76ff2408e03723c90bdd2ee413f51f1103fc0ec2c1f59eee632c0	
-osv-scanner	v2.8.0	amd64	https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_amd64	8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494	
-osv-scanner	v2.8.0	arm64	https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_arm64	ec0fa80a543d7d932b9dbc2e8dab5ccf683a10ca236dde51070509bb04a43f63	
+squawk	v2.76.0	amd64	https://github.com/sbdchd/squawk/releases/download/v2.76.0/squawk-linux-musl-x64	4e2e1b6f602e443a30bf817b4b048e914840d31a55f82dc6ddd37187fd9da77a	
+squawk	v2.76.0	arm64	https://github.com/sbdchd/squawk/releases/download/v2.76.0/squawk-linux-musl-arm64	4b3894d7afc7e50db71f7c81aa2a5361991e15baaeba9676d62dfce737f58dd4	
+osv-scanner	v2.8.1	amd64	https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64	57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f	
+osv-scanner	v2.8.1	arm64	https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_arm64	883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc	
 opengrep	v2.2.0	amd64	https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_x86	c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74	
 opengrep	v2.2.0	arm64	https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_aarch64	135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca	
 scc	v4.1.0	amd64	https://github.com/boyter/scc/releases/download/v4.1.0/scc_Linux_x86_64.tar.gz	c7328436d3027f4357d3d7853f7dc3ac2bbcb4ca08f1adad91a27c593884079b	scc
@@ -80,8 +82,8 @@ kube-linter	v0.8.3	amd64	https://github.com/stackrox/kube-linter/releases/downlo
 kube-linter	v0.8.3	arm64	https://github.com/stackrox/kube-linter/releases/download/v0.8.3/kube-linter-linux_arm64	9c39d35252e0dcafb16b26197b9e93ba578e44eb402c3c6660fc94e08f94094f	
 terraform	1.17.3	amd64	https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip	c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510	terraform
 terraform	1.17.3	arm64	https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_arm64.zip	f776c79bfd8ab9c2ddef36a2a2c27b8b44f9cd0ab56f7e6ce1e39e5884a985db	terraform
-opentofu	1.13.12	amd64	https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_amd64.tar.gz	febcebe26ebe2929634b30af516666aa37ca41a96d327c05282180e3f135eaa7	tofu
-opentofu	1.13.12	arm64	https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_arm64.tar.gz	527353c62e14b9204064511e0b41edf01891e920f4ae916bf729513ac850ddc1	tofu
+opentofu	1.13.13	amd64	https://github.com/opentofu/opentofu/releases/download/v1.13.13/tofu_1.13.13_linux_amd64.tar.gz	a3abfbe70027d0fe860b3c47d8fb4cdc7c306a74cc7ffaf1761cd7a99234088f	tofu
+opentofu	1.13.13	arm64	https://github.com/opentofu/opentofu/releases/download/v1.13.13/tofu_1.13.13_linux_arm64.tar.gz	379df860e3b0961bb78d25762a6ef2b670a461cf40df4da9684221b4d9625a8e	tofu
 tflint	0.66.0	amd64	https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_amd64.zip	22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e	tflint
 tflint	0.66.0	arm64	https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_arm64.zip	1105a0a5ddee7cdac7957a3475571a946b839192ea1bc0c722c6c4686001067e	tflint
 tflint-ruleset-aws	0.50.0	amd64	https://github.com/terraform-linters/tflint-ruleset-aws/releases/download/v0.50.0/tflint-ruleset-aws_linux_amd64.zip	cdd433fdbc0929e7b9f9709dd9e72237fdfe1fc235674445c284b1e4b94a5c26	tflint-ruleset-aws

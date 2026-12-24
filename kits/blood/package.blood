@@ -2,7 +2,7 @@
 Package {
     name: "coding_kit"
     version: "0.4.0"
-    toolchain: "0.0.19"
+    toolchain: "0.0.20"
     entry: "coding_kit.main"
     src: "src"
     caps: [.Clock, .Env, .Fs, .Process, .Stdio]

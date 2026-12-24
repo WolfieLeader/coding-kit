@@ -1,4 +1,4 @@
-# Every rule of squawk v2.75.0, decided.
+# Every rule of squawk v2.76.0, decided.
 #
 # squawk lints PostgreSQL migrations for statements that lock, rewrite, or break the code that is
 # still running while a deploy rolls out. A rule is on when what it reports is one of those and the
@@ -6,18 +6,18 @@
 # decisions on the command line (--include for the opt-in rules that are on, --exclude for the default
 # rules that are off) and reads no .squawk.toml.
 #
-#   rule      the name squawk reports. testdata/rules/squawk.txt lists the rules squawk v2.75.0 has.
+#   rule      the name squawk reports. testdata/rules/squawk.txt lists the rules squawk v2.76.0 has.
 #   default   on when squawk runs the rule unless told not to, off for an opt-in rule
 #             (Rule::is_opt_in in crates/squawk_linter/src/lib.rs).
 #   state     on or off.
 #   why       one sentence of fact.
 #
-# Sources: the docs page of each rule at https://github.com/sbdchd/squawk/tree/v2.75.0/docs/docs, its
+# Sources: the docs page of each rule at https://github.com/sbdchd/squawk/tree/v2.76.0/docs/docs, its
 # source at crates/squawk_linter/src/rules/, and the survey in atlases/sql/ (tools.md for every rule,
 # recurring-checks.md for the reasons five public configs give for turning rules off).
-squawk: v2.75.0
-# The newest PostgreSQL major the rules of squawk v2.75.0 know: prefer-repack reports only from 19
-# (crates/squawk_linter/src/rules/prefer_repack.rs:61), and squawk lints for 15.0 unless told
+squawk: v2.76.0
+# The newest PostgreSQL major the rules of squawk v2.76.0 know: prefer-repack reports only from 19
+# (crates/squawk_linter/src/rules/prefer_repack.rs:94), and squawk lints for 15.0 unless told
 # (crates/squawk_linter/src/version.rs). PostgreSQL 19.0 was released on 2026-11-19
 # (https://www.postgresql.org/support/versioning/).
 postgres: 19
@@ -246,6 +246,10 @@ rules:
     default: on
     state: on
     why: "ADD UNIQUE builds its index under an ACCESS EXCLUSIVE lock; CREATE UNIQUE INDEX CONCURRENTLY and then ADD CONSTRAINT ... USING INDEX do not block."
+  - rule: dropping-foreign-key-constraint
+    default: on
+    state: off
+    why: "ban-drop-constraint, which is on, reports every DROP CONSTRAINT, so this rule only adds a second report for one named <table>_<column>_fkey; the fix its docs page names, a short lock_timeout, is what require-lock-timeout asks for."
   - rule: identifier-too-long
     default: on
     state: on
@@ -333,4 +337,4 @@ rules:
   - rule: unused-ignore
     default: on
     state: on
-    why: "It reports a squawk-ignore comment that names no rule (crates/squawk_linter/src/ignore.rs at v2.75.0), no configuration can name it (squawk's TryFrom has no arm for it), and the kit refuses every squawk-ignore comment besides."
+    why: "It reports a squawk-ignore comment that names no rule (crates/squawk_linter/src/ignore.rs at v2.76.0), no configuration can name it (squawk's TryFrom has no arm for it), and the kit refuses every squawk-ignore comment besides."

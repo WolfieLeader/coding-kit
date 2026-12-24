@@ -86,7 +86,7 @@ The kit has **64** of these rules on and **37** off. A rule's name opens its own
 | [attribute-empty-style](https://html-validate.org/rules/attribute-empty-style.html) | `alt` and `alt=""` mean the same, so the style is taste. |
 | [class-pattern](https://html-validate.org/rules/class-pattern.html) | Naming is taste. |
 | [deprecated-class](https://html-validate.org/rules/deprecated-class.html) | A deprecated class list is a project's own choice, and no list is right for every project. |
-| [deprecated-rule](https://html-validate.org/rules/deprecated-rule.html) | No rule is deprecated in html-validate 11.29.0, and the kit names only rules it decided, so the rule has nothing to report; the completeness test catches what an upgrade changes. |
+| [deprecated-rule](https://html-validate.org/rules/deprecated-rule.html) | No rule is deprecated in html-validate 11.30.0, and the kit names only rules it decided, so the rule has nothing to report; the completeness test catches what an upgrade changes. |
 | [doctype-style](https://html-validate.org/rules/doctype-style.html) | The doctype is case-insensitive, so case is taste. |
 | [element-case](https://html-validate.org/rules/element-case.html) | HTML element names are case-insensitive, so case is oxfmt's or taste. |
 | [id-pattern](https://html-validate.org/rules/id-pattern.html) | Naming is taste. |
@@ -102,7 +102,7 @@ The kit has **64** of these rules on and **37** off. A rule's name opens its own
 | [no-redundant-role](https://html-validate.org/rules/no-redundant-role.html) | `<ul role="list">` looks redundant but restores list semantics that Safari drops when `list-style: none` is set, so the fix breaks correct code. |
 | [no-style-tag](https://html-validate.org/rules/no-style-tag.html) | A `<style>` element is valid HTML, and critical CSS inlined in the head is a common performance technique. |
 | [no-trailing-whitespace](https://html-validate.org/rules/no-trailing-whitespace.html) | Trailing whitespace is oxfmt's to remove. |
-| [no-unknown-attributes](https://html-validate.org/rules/no-unknown-attributes.html) | It is experimental and in no preset of html-validate 11.29.0, and it reports htmx `hx-*` attributes. |
+| [no-unknown-attributes](https://html-validate.org/rules/no-unknown-attributes.html) | It is experimental and in no preset of html-validate 11.30.0, and it reports htmx `hx-*` attributes. |
 | [no-unknown-elements](https://html-validate.org/rules/no-unknown-elements.html) | It reports every custom element until the project writes element metadata for it. |
 | [no-utf8-bom](https://html-validate.org/rules/no-utf8-bom.html) | Browsers read a UTF-8 byte order mark as the encoding and render the page the same. |
 | [prefer-button](https://html-validate.org/rules/prefer-button.html) | `<input type="submit">` is valid and accessible when its `value` names it, so the choice is taste. |

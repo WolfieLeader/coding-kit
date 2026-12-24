@@ -1,16 +1,16 @@
 # The Terraform kit's pins, its engines and its own checks, decided.
 #
 # The rules of TFLint and its rulesets are decided in rules/<ruleset>.yaml. Every version is the
-# newest stable release on 2026-12-15, pinned exactly; kits/repo/tools/tools.tsv pins the same releases by
+# newest stable release on 2026-12-15 (OpenTofu: 2026-12-24), pinned exactly; kits/repo/tools/tools.tsv pins the same releases by
 # sha256, and the tests fail when the two disagree.
 engines:
   # A project names one engine, with check-terraform.ts --engine (its binary). The lock file's
   # providers must come from that engine's registry, so a project never runs both.
   opentofu:
-    version: 1.13.12
+    version: 1.13.13
     binary: tofu
     registry: registry.opentofu.org
-    why: "MPL-2.0 (LICENSE at v1.13.12), init writes the checksums of every platform into the lock file (website/docs/language/files/dependency-lock.mdx:332-337), and it encrypts state and plans itself (website/docs/language/state/encryption.mdx)."
+    why: "MPL-2.0 (LICENSE at v1.13.13), init writes the checksums of every platform into the lock file (website/docs/language/files/dependency-lock.mdx:332-337), and it encrypts state and plans itself (website/docs/language/state/encryption.mdx)."
   terraform:
     version: 1.17.3
     binary: terraform
@@ -31,13 +31,13 @@ checks:
   - id: module-source-pin
     why: "A git or Mercurial module source runs whatever its ref names at init and the lock file does not record modules, so only a full commit ID names the same code every time, as only a digest does for an oci:// source; 464 surveyed root module calls pin a commit, 124 a tag."
   - id: literal-pins
-    why: "OpenTofu 1.13.12 takes variables in module sources, and Terraform 1.17.3 does too for a variable marked const, and in provider requirements (#39153); a -var at plan time would then swap a pin nobody reviewed."
+    why: "OpenTofu 1.13.13 takes variables in module sources, and Terraform 1.17.3 does too for a variable marked const, and in provider requirements (#39153); a -var at plan time would then swap a pin nobody reviewed."
   - id: lock-file
     why: "The lock file pins every provider to checksums (website/docs/language/files/dependency-lock.mdx:51 says to commit it), so a root module commits it, with providers from its engine's registry and an h1: checksum for each platform that runs it."
   - id: state-locking
     why: "Two applies against one state without a lock corrupt it; local and inmem state live on one machine, and so does the state of a root module with no backend, the s3, http and oss backends lock only when told to (use_lockfile, lock_address, tablestore_table), and consul can be told not to (lock = false)."
   - id: state-in-git
-    why: "Local state is plain-text JSON holding every attribute a resource returns, initial passwords among them (website/docs/language/state/sensitive-data.mdx:8-12 at OpenTofu v1.13.12), and .terraform holds provider binaries and the backend settings."
+    why: "Local state is plain-text JSON holding every attribute a resource returns, initial passwords among them (website/docs/language/state/sensitive-data.mdx:8-12 at OpenTofu v1.13.13), and .terraform holds provider binaries and the backend settings."
   - id: secret-variables
     why: "A sensitive or ephemeral variable with a default, other than null or an empty one, puts the secret in the code, and a variable named like a secret that is neither sensitive nor ephemeral shows its value in every plan."
 # The engine's own validate, which the quick start runs in each root module after init: it reads

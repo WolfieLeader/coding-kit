@@ -10,21 +10,21 @@
 # Clang; `blood check`, `blood lint` and `blood test --engine vm` don't.
 set -eu
 
-version=0.0.19
+version=0.0.20
 prefix="${PREFIX:-$HOME/.local}"
 
 case "$(uname -sm)" in
 'Linux x86_64')
 	platform=linux-x86_64
-	sum=1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+	sum=84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7
 	;;
 'Linux aarch64' | 'Linux arm64')
 	platform=linux-arm64
-	sum=248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90
+	sum=0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c
 	;;
 'Darwin arm64')
 	platform=macos-arm64
-	sum=7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128
+	sum=37dc883a2d77a5331526331da3afc10ed796ebaae739c5d676e05614f3cd4d92
 	;;
 *)
 	echo "install-blood.sh: Blood $version has no build for $(uname -sm)" >&2
