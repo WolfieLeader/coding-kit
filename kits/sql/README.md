@@ -128,7 +128,7 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 | Template | Run as | Fails when |
 | --- | --- | --- |
 | [utc.sql](templates/utc.sql) | the application's role | the session time zone is not UTC, or a column is `timestamp without time zone` |
-| [roles.sql](templates/roles.sql) | an administrator, with `PGOPTIONS='-c kit.runtime_role=<role>'` | the role is `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB`, or `REPLICATION`, or a member of a role that is; reads or writes every table or the server's files; owns a table or is a member of its owner; has `TRUNCATE`, or `CREATE` on a schema or the database; has an MD5 password; or lacks its own `TimeZone`, `statement_timeout`, or `idle_in_transaction_session_timeout` (`0` in any unit is none) |
+| [roles.sql](templates/roles.sql) | an administrator, with `PGOPTIONS='-c kit.runtime_role=<role>'` | the role is `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB`, or `REPLICATION`, or a member of a role that is; reads or writes every table or the server's files; owns a table or is a member of its owner; has `TRUNCATE`, or `CREATE` on a schema or the database; has an MD5 password; or lacks its own `TimeZone`, `statement_timeout`, or `idle_in_transaction_session_timeout` (`0` in any unit is none, and what `ALTER ROLE … IN DATABASE` sets for this database wins) |
 | [query-plans.sql](templates/query-plans.sql) | any role that reads the tables | a listed query's generic plan, with sequential scans off, does not use the index named for it |
 
 `KIT_POSTGRES=1 go test -run TestTemplates ./kits/sql/` tests all three against PostgreSQL 18.7 and 19.0 in Docker (images pinned by digest).

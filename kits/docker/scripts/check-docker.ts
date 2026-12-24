@@ -243,9 +243,18 @@ function heredocs(args: string, escape: string): { strip: boolean; end: string }
   });
 }
 
+// BuildKit drops an empty line and a comment before it joins lines, so neither continues.
+const SKIPPED_RE = /^\s*(?:#|$)/;
+
+// continues reports whether a line goes on in the next one: not when its last escape is itself
+// escaped (BuildKit's parser.go, lineContinuationRegex).
+function continues(line: string, escape: string): boolean {
+  return line.endsWith(escape) && !line.endsWith(escape + escape);
+}
+
 // instructions reads a Dockerfile's parser directives and its instructions: it joins continued
-// lines, skips comments and empty lines, and skips the body of each heredoc. After a #! line,
-// BuildKit reads a # syntax= line but no # escape= one.
+// lines, skips comments and empty lines, and skips the body of each heredoc.
+// After a #! line, BuildKit reads a # syntax= line but no # escape= one.
 function instructions(text: string): { directives: Map<string, Instruction>; list: Instruction[]; escape: string } {
   const lines = text.split(/\r?\n/);
   const directives = new Map<string, Instruction>();
@@ -261,19 +270,23 @@ function instructions(text: string): { directives: Map<string, Instruction>; lis
   const list: Instruction[] = [];
   while (i < lines.length) {
     const line = i + 1;
+    if (SKIPPED_RE.test(lines[i] ?? "")) {
+      i += 1;
+      continue;
+    }
     let joined = "";
     for (let current = (lines[i] ?? "").trimEnd(); ; current = (lines[i] ?? "").trimEnd()) {
       i += 1;
-      if (!current.endsWith(escape) || i >= lines.length) {
+      if (!continues(current, escape) || i >= lines.length) {
         joined = (joined + current).trim();
         break;
       }
       joined += current.slice(0, -1);
-      while (i < lines.length && /^\s*(?:#|$)/.test(lines[i] ?? "")) {
+      while (i < lines.length && SKIPPED_RE.test(lines[i] ?? "")) {
         i += 1;
       }
     }
-    if (joined === "" || joined.startsWith("#")) {
+    if (joined === "") {
       continue;
     }
 

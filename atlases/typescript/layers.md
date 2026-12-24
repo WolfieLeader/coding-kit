@@ -176,7 +176,7 @@ Node v26.15.0 bundles undici 8.14.1 (NODE `src/undici_version.h`). `globals.md` 
 | Check | Source | What it says or does |
 | --- | --- | --- |
 | `no-floating-promises` | CFD `docs/workers/best-practices.mdx` L776 | "Enable the `no-floating-promises` lint rule to catch these at development time. If you use ESLint, enable `@typescript-eslint/no-floating-promises`. If you use oxlint, enable `typescript/no-floating-promises`." |
-| `@cloudflare/oxlint-config` 0.3.0 (2026-12-12, Apache-2.0) | [cloudflare/oxlint-config v0.3.0 index.js](https://github.com/cloudflare/oxlint-config/blob/v0.3.0/index.js) | Sets `typescript/consistent-type-imports`, `typescript/no-misused-promises` and `typescript/no-floating-promises` to `error`. Peers: `oxlint ^1.94.0`, `tsrs >=7.1.0-beta.tsrs2`, `vite-plus >=1.7.0`. The README calls it a "Shared Oxlint config for JavaScript and TypeScript projects", so it is not specific to Workers. |
+| `@cloudflare/oxlint-config` 0.4.0 (2026-12-23, Apache-2.0) | [cloudflare/oxlint-config v0.4.0 index.js](https://github.com/cloudflare/oxlint-config/blob/v0.4.0/index.js) | Sets `typescript/consistent-type-imports`, `typescript/no-misused-promises` and `typescript/no-floating-promises` to `error`. New in 0.4.0: `import/no-duplicates`, `promise/no-new-statics` and `typescript/no-useless-empty-export` are errors, and `no-console` is off. Peers, all optional: `oxlint ^1.94.0`, `tsrs ^7.1.0`, `vite-plus >=1.7.0`. The README calls it a "Shared Oxlint config for JavaScript and TypeScript projects", so it is not specific to Workers. Read 2026-12-24. |
 | `wrangler types --check` | above | Fails when `worker-configuration.d.ts` is stale. |
 | `wrangler check startup` | CFD `docs/workers/wrangler/commands/workers.mdx` | Reports bundle size and a local CPU profile. |
 | `wrangler deploy --dry-run` | same | "Compile a project without actually deploying". |
@@ -198,8 +198,8 @@ Short names used in this section:
 | `react`, `react-dom` | 19.3.1 (2026-10-14). 19.3.0 was released 2026-09-09. | 292,772,599 (`react`) |
 | `babel-plugin-react-compiler` | 1.0.0 (2025-10-07) | 32,826,034 |
 | `eslint-plugin-react-hooks` | 7.1.1 (2026-04-17) | 124,459,922 |
-| `@vitejs/plugin-react` | 6.3.1 (2026-12-02) | 155,462,849 |
-| `oxc-transform-react` | 0.162.0 (2026-12-12) | 4,009,437 |
+| `@vitejs/plugin-react` | 6.4.0 (2026-12-22), read 2026-12-24 | 155,462,849 |
+| `oxc-transform-react` | 0.164.0 (2026-12-21), read 2026-12-24 | 4,009,437 |
 
 ### React Compiler
 
@@ -220,7 +220,16 @@ Short names used in this section:
   | Expo | "Babel is automatically configured in Expo SDK 54 and later." "React Compiler lint rules are included by default with `eslint-config-expo` in SDK 55 and later." | [docs.expo.dev/guides/react-compiler](https://docs.expo.dev/guides/react-compiler/) |
   | Oxc (no Babel) | "The package `oxc-transform-react` applies React Compiler's automatic memoization. It is more than 10 times faster than Babel in our preliminary benchmark." It is turned on in `@vitejs/plugin-react` 6.1.0+ (Vite 8) with `react({ compiler: true })`, which the post calls "the experimental integration". The post also says the React team's Rust port "was also unfinished, had bugs, and did not yet conform to the original Babel implementation". | [oxc.rs blog, 2026-08-18](https://oxc.rs/blog/2026-08-18-react-compiler-support.html) |
 
-  `@vitejs/plugin-react` 6.3.1 declares the optional peer `oxc-transform-react >=0.152.0 <0.157.0`. The latest `oxc-transform-react`, 0.162.0, is outside that range.
+  `@vitejs/plugin-react` 6.4.0 widened the optional peer `oxc-transform-react` from `>=0.152.0 <0.157.0` to `>=0.152.0 <0.165.0`, so the latest, 0.164.0, is inside it. It also added `compiler.experimentalSsrTransform` ([CHANGELOG](https://github.com/vitejs/vite-plugin-react/blob/plugin-react@6.4.0/packages/plugin-react/CHANGELOG.md)).
+- **The Rust port has its own repository** (read 2026-12-24): [react/compiler](https://github.com/react/compiler), "Rust port of the React Compiler on top of Oxc", MIT, created 2026-12-19 in the `react` organization. Its [README](https://github.com/react/compiler/blob/1b0219680d63876a5254cb44dea15bc566f69f43/README.md) says "This repo is the source of truth", that it holds the `oxc-transform-react` npm package, and that "Oxlint's React rules use this compiler": Oxc keeps a copy of the crate. Open there:
+
+  | Issue or PR | Fact |
+  | --- | --- |
+  | [#4](https://github.com/react/compiler/issues/4) | With `outputMode: 'ssr'`, an object method returned from `useMemo` makes the transform panic, and the Node process exits. |
+  | [#5](https://github.com/react/compiler/issues/5) | With `outputMode: 'ssr'`, 0.164.0 drops the setter of `useState` and still passes it as a prop. The build reports nothing, and rendering throws a `ReferenceError`. |
+  | [#38](https://github.com/react/compiler/issues/38) | `const $ = _c(N)` has no source mapping, so a component stack in an error tracker stays minified. |
+  | [#42](https://github.com/react/compiler/issues/42) | From 0.157.0 to 0.163.0, memory grows with the square of the component's size when a nested function assigns a captured variable. The issue is open, and 0.164.0 no longer does it: its reproduction with 500 ternaries, run here on Node 26.15.1 (macOS arm64), peaked at 160 MiB on 0.156.0, 1,745 MiB on 0.163.0 and 74 MiB on 0.164.0. |
+  | [#50](https://github.com/react/compiler/pull/50) | A pull request that takes a shared core out of the Oxc crate and adds an experimental SWC frontend. |
 - **React 19.3:** the word "compiler" appears neither in the 19.3 blog post ([REACTDEV @fde7662 blog/2026/09/09/react-19-3.md](https://github.com/reactjs/react.dev/blob/fde76629141c5879fa67dd5c0266f39afbb984b6/src/content/blog/2026/09/09/react-19-3.md)) nor in the `19.3.0` CHANGELOG section ([react/react @e8738f0 CHANGELOG.md](https://github.com/react/react/blob/e8738f0c628b4c321c5ce8077390ba48a8208341/CHANGELOG.md)). The CHANGELOG has no 19.3.1 entry.
 
 ### Hook rules as implemented

@@ -1,4 +1,3 @@
 @AGENTS.md
 
-- Be extremely concise.
-- You may read and write gitignored files in this project.
+- You may read and write gitignored files in this project. Secret files stay closed (`AGENTS.md`).

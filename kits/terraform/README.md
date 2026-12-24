@@ -66,7 +66,7 @@ In addition to the TFLint rulesets in [`rules/`](rules), [`check-terraform.ts`](
 | --- | --- |
 | [`lock-file`](RULES.md#lock-file) | A root module using providers or modules without a tracked `.terraform.lock.hcl`, a provider from the other engine's registry, or fewer `h1:` checksums than target platforms. |
 | [`state-locking`](RULES.md#state-locking) | A folder with a `provider` block and no `backend` or `cloud` block, whose state is then a local file (not a module a call names, nor a folder under `examples` or `tests`); `local` and `inmem` backends; `s3` without `use_lockfile = true`; `http` without `lock_address`; `oss` without `tablestore_table`; `consul` with `lock = false`. Partial backend blocks pass when every sibling `*.tfbackend` file configures locking. |
-| [`module-source-pin`](RULES.md#module-source-pin) | A Git or Mercurial module source without `?ref=` pinned to a full commit ID, or an `oci://` one without `?digest=sha256:…`. |
+| [`module-source-pin`](RULES.md#module-source-pin) | A Git or Mercurial module source without `?ref=` pinned to a full commit ID, an `oci://` one without `?digest=sha256:…`, or an `https://….git` one without `git::`, whose `?ref=` no engine reads. |
 | [`literal-pins`](RULES.md#literal-pins) | Variables, locals, or functions in module `source`/`version`, provider requirements, or `required_version`. |
 | [`secret-variables`](RULES.md#secret-variables) | A `sensitive` or `ephemeral` variable with a default other than `null` or an empty one, or a variable named like a secret (`password`, `token`, `api_key`, …) marked as neither. A `bool` holds no secret. |
 | [`state-in-git`](RULES.md#state-in-git) | Tracked state files, state backups, or anything under `.terraform/`. |

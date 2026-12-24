@@ -203,7 +203,7 @@ From [Workers best practices](https://developers.cloudflare.com/workers/best-pra
 - "Do not store request-scoped state in global scope… This causes cross-request data leaks, stale state, and "Cannot perform I/O on behalf of a different request" errors."
 - "Always await or waitUntil your Promises"; it recommends `@cloudflare/oxlint-config` for `typescript/no-floating-promises`. Destructuring `ctx` "loses the `this` binding and throws "Illegal invocation"".
 - "Do not use passThroughOnException as error handling… it hides bugs."
-- `@cloudflare/oxlint-config` 0.3.0 (2026-12-12) has no Workers-specific rules: it spreads `@nkzw/oxlint-config` and turns on `no-eval`, `typescript/no-floating-promises`, `typescript/unbound-method`, `typescript/no-unsafe-*` and others (`index.js:49-90`).
+- `@cloudflare/oxlint-config` 0.4.0 (2026-12-23) has no Workers-specific rules: it spreads `@nkzw/oxlint-config` and turns on `no-eval`, `typescript/no-floating-promises`, `typescript/unbound-method`, `typescript/no-unsafe-*` and others (`index.js:49-92`).
 
 ## Not determined
 

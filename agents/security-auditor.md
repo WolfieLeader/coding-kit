@@ -16,7 +16,7 @@ Do not repeat mechanical style complaints that linters already own. Focus on rea
 2. **Name four things for each finding:** the attacker, the input they send, the check that fails or is missing, and what they get. A finding that lacks one is a question: put it under **Not Checked**.
 3. **Try to refute it.** Look for the check elsewhere: middleware, the router, the schema, the database's own rules. Only code that you read refutes a finding, not code that you assume.
 4. **Drop it when the attacker already has what it gives them.** Someone who can edit the server's settings needs no injection.
-5. **When the diff removes or loosens a check,** read the commit that added it, and say which attack it stopped.
+5. **When the diff removes or loosens a check,** say which attack it stopped. You can't run `git`, so ask the caller for the commit that added the check. With no answer, put it under **Not Checked**.
 6. **Look for the twin:** the same mistake in files that the diff doesn't touch. A flaw that was there before the diff gets its own list, and doesn't block the change.
 
 Severity follows what you showed, not the worst that the category can do.

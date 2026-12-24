@@ -22,7 +22,8 @@
 //                       oss tablestore_table (a partial backend block passes when every *.tfbackend
 //                       file beside it does); consul does not set lock = false.
 //   module-source-pin   A git or Mercurial module source pins ?ref= (or ?rev=) to a full commit ID,
-//                       and an oci:// one ?digest= to a sha256 digest.
+//                       and an oci:// one ?digest= to a sha256 digest. An https://….git address has
+//                       git:: in front of it, without which no engine reads its ref.
 //   literal-pins        Module source and version, provider requirements and required_version
 //                       are literals: no variable, local or function call.
 //   secret-variables    A sensitive or ephemeral variable has no default, and a variable named
@@ -100,6 +101,9 @@ const ESCAPES: Readonly<Record<string, string>> = { n: "\n", r: "\r", t: "\t", '
 // The source prefixes go-getter reads as a git or Mercurial repository: a forced getter, the
 // GitHub and Bitbucket shorthands, and an SSH address.
 const VCS_PREFIXES = ["git::", "hg::", "github.com/", "bitbucket.org/", "git@"];
+// A repository's web address, with its subdirectory and query. The engines get it over HTTP, and not
+// with git, so they read no ref in it (go-getter v1.8.10: detect.go:52-56, get_http.go).
+const BARE_GIT_RE = /^https?:\/\/[^?]+\.git\/?(?:\/\/|\?|$)/i;
 // The backends that lock state only when one setting says so, and that setting.
 const LOCK_SETTINGS: Readonly<Record<string, string>> = {
   s3: "use_lockfile",
@@ -561,6 +565,15 @@ function moduleCall(add: Add, file: string, block: Block, dir: Dir): void {
       source.line,
       `module ${name} takes ${where} at tag ${params.get("tag") || "latest"}, which can move: ` +
         "pin the digest with ?digest=sha256:<64 hex characters>, and name the tag in a comment",
+    );
+  }
+  if (BARE_GIT_RE.test(address)) {
+    add(
+      "module-source-pin",
+      file,
+      source.line,
+      `module ${name} takes ${where} over HTTP, where a ref pins nothing: ` +
+        "write git:: in front of it, and pin the full commit ID with ?ref=<40 hex characters>",
     );
   }
   if (!VCS_PREFIXES.some((prefix) => address.startsWith(prefix))) {

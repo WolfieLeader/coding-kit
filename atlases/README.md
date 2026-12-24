@@ -11,9 +11,9 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 | [terraform](terraform/README.md) | Linting, testing, security scanning and module practice in Terraform and OpenTofu | 2026-12-13 |
 | [docker](docker/README.md) | Image builds, Dockerfile linting, image scanning, signing and Compose practice | 2026-12-13 |
 | [kubernetes](kubernetes/README.md) | Manifest and Helm chart linting, validation, policy and security practice in Kubernetes | 2026-12-13 |
-| [typescript](typescript/README.md) | Type checking, linting, formatting and agent practice in TypeScript, and the facts behind the first slice's open picks | 2026-12-13 |
+| [typescript](typescript/README.md) | Type checking, linting, formatting and agent practice in TypeScript, and the facts behind the first slice's open picks | 2026-12-13 (React Compiler, Vite+ and Rolldown 2026-12-24) |
 | [html-css](html-css/README.md) | Linting, validation, formatting, accessibility and browser-compatibility checks for HTML (with htmx and templates) and CSS (with Tailwind CSS v4) | 2026-12-13 |
-| [picks](picks/README.md) | One library, service or tool per job: data and infra clients, service providers, application libraries | 2026-12-14 |
+| [picks](picks/README.md) | One library, service or tool per job: data and infra clients, service providers, application libraries | 2026-12-14 (Cloudflare limits 2026-12-24) |
 | [sql](sql/README.md) | Linting, checking and testing SQL migrations and queries, PostgreSQL first, and the decisions the SQL kit needs | 2026-12-15 |
 | [agent-sdlc](agent-sdlc/README.md) | Agentic software engineering, harness engineering, software factories, empirical build field reports and recurring practices | 2026-12-18 (lab guidance 2026-12-22) |
 | [skills](skills/README.md) | Agent Skills specification, distribution tooling, public skill repositories, security scanners and evaluation evidence | 2026-12-18 |

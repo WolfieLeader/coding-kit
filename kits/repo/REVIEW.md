@@ -16,6 +16,11 @@ Then only the lines whose left side matches the diff. Each came from something t
 | The shape of stored data | Rows written by the last release still load | Example: the incident or pull request |
 | A query | It is limited to one customer | |
 
+## Report
+
+- **Each finding** names its `file:line`, who it hurts and how, and the fix in one line. Without a line it is a question.
+- **One round:** the first review holds every finding. A second look reads the fixes, and not the whole change again.
+
 ## Leave out
 
 - Types, format, lint and anything else that a check reports.

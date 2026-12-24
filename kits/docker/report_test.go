@@ -118,6 +118,26 @@ func TestCheckDockerReport(t *testing.T) {
 			[]string{"Dockerfile:7: pinned-image: alpine:3" + pinMessage},
 		},
 		{
+			// BuildKit drops a comment before it looks for the escape at its end, and reads two escapes at the end of
+			// a line as one escaped character (parser.go, isComment and lineContinuationRegex).
+			"continued lines: neither a comment nor an escaped escape continues",
+			map[string]string{
+				"Dockerfile":    "# the base \\\nFROM ubuntu:latest\nUSER 65532\n  # why root \\\nUSER root\n",
+				"escaped.df":    "FROM scratch\nUSER 65532\nRUN echo \\\\\nUSER root\n",
+				"tick.df":       "# escape=`\nFROM scratch\nUSER 65532\n# C:\\app`\nUSER root\n",
+				"joined.df":     "FROM scratch\nUSER 65532\nRUN echo a \\\n  # a comment \\\nUSER root\n",
+				".dockerignore": "*\n",
+			},
+			[]string{"Dockerfile", "escaped.df", "tick.df", "joined.df"},
+			1,
+			[]string{
+				"Dockerfile:2: pinned-image: ubuntu:latest" + pinMessage,
+				"Dockerfile:5: final-user: the final stage runs as USER root" + userMessage,
+				"escaped.df:4: final-user: the final stage runs as USER root" + userMessage,
+				"tick.df:5: final-user: the final stage runs as USER root" + userMessage,
+			},
+		},
+		{
 			"heredocs: a word of its own opens one, and a << in a string, or a shift, does not",
 			map[string]string{
 				"Dockerfile": "FROM scratch AS build\nRUN python3 - <<'EOF' && echo done\nUSER root\nEOF\nCOPY <<-\"END\" /motd\nUSER root\n\tEND\n" +

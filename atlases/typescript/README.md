@@ -4,7 +4,7 @@ How open-source TypeScript projects and companies type-check, lint, format and t
 
 ## Snapshot
 
-- Date: 2026-12-13, for repository default branches, release tags, npm registry metadata, download counts and web pages. Links into source code are pinned to a tag or a commit.
+- Date: 2026-12-13, for repository default branches, release tags, npm registry metadata, download counts and web pages. Links into source code are pinned to a tag or a commit. Facts read on 2026-12-24 say so: the React Compiler and Cloudflare's Oxlint config in [layers.md](layers.md), Vite+ and Rolldown in [tools.md](tools.md).
 - Reference versions: TypeScript 7.0.2, oxlint 1.97.0 with oxlint-tsgolint 7.0.2009, typescript-eslint 8.75.0, ESLint 10.17.0, `@effect/tsgo` 0.78.0, Node.js 26, Hono 5.0.2, Effect 4.2.1. Each file lists the versions it read.
 
 ## Numbers

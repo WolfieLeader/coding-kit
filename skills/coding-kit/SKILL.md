@@ -133,9 +133,8 @@ Skip these for plain CRUD, configuration wiring and layout code: unit and integr
 
 Before calling adoption done:
 
-1. Run the full verify (`pnpm verify --full` or `make verify`) and see it pass.
-2. Plant one defect per layer you set up: a bare `fetch(url)` with no `signal` in TypeScript, an `http.Client{}` with no timeout in Go, an action pinned to a tag in a workflow, and the planted bugs of section 5. See each check fail with a message that names the fix.
-3. Revert each defect and see the full verify pass again.
+1. Plant one defect per layer you set up: a bare `fetch(url)` with no `signal` in TypeScript, an `http.Client{}` with no timeout in Go, an action pinned to a tag in a workflow, and the planted bugs of section 5. Run the check that owns each one, and see it fail with a message that names the fix.
+2. Revert each defect, then run the full verify once (`pnpm verify --full` or `make full`) and see it pass.
 
 ## 7. Keep copied files current
 
