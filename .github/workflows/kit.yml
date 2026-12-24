@@ -54,8 +54,8 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/go.sum', 'kits/repo/tools/tools.tsv') }}
-          restore-keys: go-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-
+          key: build-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/go.sum', 'kits/repo/tools/tools.tsv') }}
+          restore-keys: build-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-
       - name: Use the BuildKit release the Docker kit decides for
         if: matrix.part == 'go-root'
         # CopyIgnoredFile reports from BuildKit v0.27.0 on; the runner's Docker may ship an older one.
