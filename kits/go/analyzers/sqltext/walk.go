@@ -310,7 +310,7 @@ func (c *checker) call(call *ast.CallExpr, result int, joined bool) source {
 
 	src := known.From
 
-	for _, p := range c.flows(fn).Gives {
+	for _, p := range flowsOf(c.pass, fn).Gives {
 		if p.At >= len(call.Args) {
 			continue
 		}

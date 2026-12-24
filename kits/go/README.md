@@ -17,6 +17,7 @@ Targets Go 1.27 (`go1.27.5`) and `golangci-lint` v2.16.0, and nothing older.
 | `templates/Makefile` | Copy-and-adapt parallel verification Makefile (`make verify`, `make full`, `make fix`). |
 | `templates/service/` | Copy-and-adapt entrypoint of a service: timeouts, health routes, and a shutdown that finishes the running requests. |
 | `templates/routes/` | Copy-and-adapt test that knocks on every route, and fails for one that answers a caller with no session and isn't on a reviewed public list. |
+| `templates/query/` | Copy-and-adapt type for SQL whose text changes, such as a filter or a sort order. The compiler refuses a value in it. |
 | `templates/architecture/` | Copy-and-adapt test that holds package folders, `doc.go`, and which modules may import each other. |
 | [`templates/proto/buf.yaml`](templates/proto/buf.yaml) | Copy-and-adapt `buf` v2 config (`STANDARD` lint with `PROTOVALIDATE`, `FILE` breaking); with it at the root, `verify.ts` runs `buf format`, `buf lint` and `buf breaking` against the merge base, so a removed or renumbered field fails. Copy to `buf.yaml`. |
 
@@ -68,6 +69,7 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
 4. **Copy structural templates** where they fit:
    - `templates/service/main.go.tmpl`: copy to `cmd/<name>/main.go` for a new service. It has every server timeout, and finishes the running requests on SIGTERM.
    - `templates/routes/`: copy `routes.go`, `walk_test.go` and `routes_test.go` into your HTTP server package, and register every route through `Mux`. Rename the package in all three to yours, and import your package in `routes_test.go` in place of the kit's. No test can import `package main`: there, the two tests are `package main` too. In `routes_test.go`, build your handler, sign in, and list the public routes with a reason. The test sends each other route a request with no session (401) and a write from another site (403). It also checks body limits (413), shared caches, page headers and debug pages.
+   - `templates/query/`: copy both files as they are, for a query whose text changes. `make verify` asks of every query whether its text was written in the code ([strict](analyzers/docs/sqltext.md#strict-nothing-to-guess)).
    - `templates/architecture/architecture_test.go.tmpl` — copy next to `go.mod` as `architecture_test.go`. With Go files beside it, name its package after theirs (`main_test` beside `package main`). Then set `policy`, whose folders are examples, and a pattern that matches no package fails: the `folders` that may hold a package, the `modules` that import each other only through an edge, the `roots` that may import them all, and the `edges`, each with its reason. Shared code imports no module. The TypeScript kit's [`checkArchitecture()`](../typescript/coding-kit/README.md#module-boundaries) holds the same policy.
 
 5. **Install the pinned CLI tools** (`golangci-lint`, `betterleaks`, `govulncheck`, `actionlint`, `zizmor`, `hadolint`) using [kits/repo/tools/README.md](../repo/tools/README.md).

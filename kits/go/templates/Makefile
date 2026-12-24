@@ -52,8 +52,10 @@ fuzz: prepare
 lint: prepare
 	golangci-lint run ./...
 
+# Strict: the text of every query was written in the code, or is a query.SQL (templates/query).
+# Leave the flag out of a project that builds its queries as text, until it has moved.
 coding-kit: prepare
-	CODING_KIT_ROLE=$(ROLE) go tool coding-kit ./...
+	CODING_KIT_ROLE=$(ROLE) go tool coding-kit -sqltext.strict ./...
 
 # Compile build-tagged tests without running them so they never bit-rot.
 tagged-tests: prepare

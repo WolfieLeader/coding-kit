@@ -94,3 +94,44 @@ A function that only runs or returns the text of its caller isn't reported. Its 
 - settings: the arguments of `New…` and `Open…`, and the fields of a type named `…Config`, `…Options` or `…Settings`, unless you put the request in one.
 
 **It misses** a value behind an interface or a method in a variable (`run := db.Query`) that lands outside quotes, a whole struct printed with `%v`, a `quote…` or `valid…` function that is wrong itself, and a parameter whose name says that it holds SQL (`where`, `query`, `clause`), when no caller in sight fills it with something else.
+
+## Strict: nothing to guess
+
+`coding-kit -sqltext.strict ./...` also asks one question of every query: was its text written in the code? It doesn't ask where another text comes from, so there is nothing to guess. The kit's [`Makefile`](../../templates/Makefile) turns it on.
+
+- **Written in the code** is a constant, a file that `//go:embed` puts in an unexported `string`, and a variable that is only ever given such text, also with `+=` or by a loop over `[]string{"…", "…"}`. Queries compiled by `sqlc` pass as they are.
+- **A text that a caller picks**, such as a sort order, is a `query.SQL`, as below. Copy the folder [`templates/query`](../../templates/query) into your project. The compiler refuses a value in it.
+- **A wrapper passes** when it is declared with a name, and takes and returns what the driver does: `func Run(ctx context.Context, sql string, args ...any) (pgx.Rows, error)`. The rule holds each of its calls instead. A helper that returns something else takes a `query.SQL`.
+- **A function that runs a query isn't passed on**, as in `load(text, db.Prepare)`: who gets it can give it any text. Pass `db`, or an interface with its method.
+- **It reports safe code too:** a text that a function returns, or that a struct, a list or an exported variable holds; `sqlx.In` and `Rebind`; and a function of your own that only looks like the driver's, such as `byStatus(ctx context.Context, status string, ids ...any) (pgx.Rows, error)`. With `pgx`, write `id = ANY($1)` and send the list. A project that builds its queries as text can have hundreds of places to change, so start there with the default mode.
+
+**Strict misses:**
+
+- a driver other than `database/sql`, `pgx` and `sqlx`;
+- two libraries that the kit's [lint profile](../../picks.yaml) bans: `squirrel`, which runs its own text after `RunWith(db)`, and what only `sqlx` has (`Get`, `Select`, `NamedExec`) behind an interface of your own;
+- the inside of a driver: a `pgx.QueuedQuery` or `pgx.TxOptions` that you fill in, a `pgx.QueryRewriter` of your own, `(*sql.Conn).Raw`, `pgproto3`, and `pgconn` behind an interface of your own;
+- a library that takes its queries as a list or hides them behind an interface, and an interface with a type parameter in place of the driver's type (`Query(sql string, args ...any) (R, error)`);
+- a type of your own that is named `SQL` and takes any text.
+
+It skips tests and generated code. A sort order that passes:
+
+```go
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+
+	"example.com/app/query"
+)
+
+var orders = map[string]query.SQL{"name": query.Text("name"), "newest": query.Text("created_at DESC")}
+
+func sorted(ctx context.Context, conn *pgx.Conn, order string) (pgx.Rows, error) {
+	by, ok := orders[order]
+	if !ok {
+		by = query.Text("id")
+	}
+
+	return conn.Query(ctx, query.Join(" ORDER BY ", query.Text("SELECT id FROM users"), by).String())
+}
+```

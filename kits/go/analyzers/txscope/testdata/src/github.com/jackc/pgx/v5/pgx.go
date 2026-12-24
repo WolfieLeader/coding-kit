@@ -11,7 +11,9 @@ type TxOptions struct{}
 
 type Batch struct{}
 
-func (*Batch) Queue(query string, args ...any) {}
+type QueuedQuery struct{}
+
+func (*Batch) Queue(query string, args ...any) *QueuedQuery { return nil }
 
 type Identifier []string
 
@@ -26,10 +28,12 @@ type Tx interface {
 
 type Conn struct{}
 
-func (*Conn) Exec(context.Context, string, ...any) (CommandTag, error) { return CommandTag{}, nil }
-func (*Conn) Query(context.Context, string, ...any) (Rows, error)      { return nil, nil }
-func (*Conn) Begin(context.Context) (Tx, error)                        { return nil, nil }
-func (*Conn) BeginTx(context.Context, TxOptions) (Tx, error)           { return nil, nil }
+func (*Conn) Exec(ctx context.Context, sql string, args ...any) (CommandTag, error) {
+	return CommandTag{}, nil
+}
+func (*Conn) Query(ctx context.Context, sql string, args ...any) (Rows, error) { return nil, nil }
+func (*Conn) Begin(context.Context) (Tx, error)                                { return nil, nil }
+func (*Conn) BeginTx(context.Context, TxOptions) (Tx, error)                   { return nil, nil }
 
 func BeginFunc(ctx context.Context, db interface {
 	Begin(ctx context.Context) (Tx, error)

@@ -26,6 +26,12 @@ Disable a single analyzer when investigating:
 coding-kit -slogsafe=false ./...
 ```
 
+Hold every query to a text that was written in the code ([strict](docs/sqltext.md#strict-nothing-to-guess)):
+
+```sh
+coding-kit -sqltext.strict ./...
+```
+
 Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an analyzer on purpose; `shutdown` and `httperrortext` skip `cli`:
 
 ```sh
