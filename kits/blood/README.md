@@ -1,6 +1,6 @@
 # Blood kit
 
-**Experimental, and thin on purpose.** [Blood](https://blood-lang.org/) already has most of what a kit adds: a compiler that refuses hidden file, network and clock access, a linter, a test runner, a package manager, and a skill that ships with each release. This kit adds what Blood `0.0.19` misses, and it is a Blood package itself.
+**Experimental, and thin on purpose.** [Blood](https://blood-lang.org/) already has most of what a kit adds: a compiler that refuses hidden file, network and clock access, a linter, a test runner, a package manager, and a skill that ships with each release. This kit adds what Blood `0.0.20` misses, and it is a Blood package itself.
 
 **The one rule:** pin the compiler, and don't ship it to production yet. Blood calls itself "early pre-alpha", deletes old syntax without a deprecation, and says its own [TLS and cryptography are unaudited](https://github.com/anomalyco/blood/blob/a8c7ce6ff357d75f3cebb35ce35b2744b13e9bd6/.github/SECURITY.md#L36-L48). It tells you to put Caddy, nginx or Cloudflare in front of a server.
 
@@ -18,7 +18,7 @@
    ```sh
    sh scripts/install-blood.sh
    export PATH="$HOME/.local/bin:$PATH"
-   blood toolchain use 0.0.19
+   blood toolchain use 0.0.20
    ```
 
 2. The kit reads your queries with Blood's own SQLite. Allow that in `package.blood`, unless a `Grant` there already ends in `"bsqlite"`:
@@ -63,7 +63,7 @@
 
    ```sh
    mkdir -p .claude/skills
-   cp -R "$HOME/.local/blood-0.0.19/share/skill" .claude/skills/blood
+   cp -R "$HOME/.local/blood-0.0.20/share/skill" .claude/skills/blood
    ```
 
 To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a comment that says why. In one file only, name it too: `["--allow", "sql-required-column:src/db.blood"]`. That is the way for a migration that has already run, which Blood refuses once it changes.
@@ -107,7 +107,7 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`deadline-off`](RULES.md#deadline-off) | 🟠 High | `http.ClientTimeout` with `total_ms: 0` and no `idle_ms` beside it | A limit, `ClientTimeout.streaming()`, or an `idle_ms` for a stream |
 | [`stop-signal`](RULES.md#stop-signal) | 🟡 Medium | `Signals.open` that has `.Int` and no `.Term` | `[.Int, .Term]` |
 | [`metric-label`](RULES.md#metric-label) | 🟡 Medium | A metric label such as `user_id` or `request_id` | A log field or a trace |
-| [`toolchain-pin`](RULES.md#toolchain-pin) | ⚪ Low | A project with no `toolchain` | `blood toolchain use 0.0.19` |
+| [`toolchain-pin`](RULES.md#toolchain-pin) | ⚪ Low | A project with no `toolchain` | `blood toolchain use 0.0.20` |
 | [`store-in-git`](RULES.md#store-in-git) | 🟡 Medium | Tracked files under `.blood/` | `.blood/` in `.gitignore` |
 
 **The checks of attacks run your code, and don't guess from its words.** The kit gives each part of a request the texts that an attacker would send, and follows them through your conditions, loops and functions to the file, the address or the page. Only a text that gets through is a finding, and the report shows it. This one is a redirect that refuses `//` and `/\`, and forgot that a browser skips a tab:
@@ -155,7 +155,7 @@ Nothing happens for real: the kit reads the function step by step, and opens no 
 
 Run it on every pull request until the old program is gone. In a Blood project a test does it: `assert coding_kit.run(".", ["compare", "port.json"]) == 0`. [`compare.blood`](src/compare.blood) has the details, and [blood-ports.md](../../atlases/craft-orgs/blood-ports.md) has the rewrites it learned from.
 
-## Traps in 0.0.19
+## Traps in 0.0.20
 
 Each is an open issue in safe code that compiles. Drop the line when the issue closes.
 
@@ -164,7 +164,6 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 | Let the last use of a `Vec` be the C call that keeps its pointer | It is freed after its last use, not at the end of the scope | [#717](https://github.com/anomalyco/blood/issues/717) |
 | Pass `v` and `mut v` in one call, as in `f(v, g(mut v))` | `f` sees the changed `v`, with no error | [#917](https://github.com/anomalyco/blood/issues/917) |
 | Use `Map` for keys that a user chooses | Its hash is predictable, so a few chosen keys make it slow. `std.SecureMap` is for that | [#1482](https://github.com/anomalyco/blood/issues/1482) |
-| Keep data you can't lose in `pkg/bsqlite` | A `DELETE` can remove rows that SQLite keeps | [#1769](https://github.com/anomalyco/blood/issues/1769) |
 | Read `requires` and `ensures` as proofs | They are checks at run time | [SECURITY.md](https://github.com/anomalyco/blood/blob/a8c7ce6ff357d75f3cebb35ce35b2744b13e9bd6/.github/SECURITY.md#L31) |
 
 ## Known limits
