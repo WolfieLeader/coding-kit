@@ -38,7 +38,7 @@ Source: [api-security.owasp.org](https://api-security.owasp.org/editions/2023/en
 | API6 Unrestricted Access to Sensitive Business Flows | [brute-force](samples.md#brute-force), [race](samples.md#race) | 0 of 2 | 0 of 2 | 0 of 1 | — |
 | API7 Server Side Request Forgery | [ssrf](samples.md#ssrf) | 1 of 1 | 1 of 1 | 0 of 1 | — |
 | API8 Security Misconfiguration | [7 of A02](bench.md#a02-security-misconfiguration) | 4 of 7 | 2 of 5 | 0 of 3 | [Configuration](#checks-outside-application-code) |
-| API9 Improper Inventory Management | — | · | · | · | [`routes.go`](../../kits/go/templates/routes/routes.go) lists every route of a Go service in a reviewed file |
+| API9 Improper Inventory Management | — | · | · | · | [`routes.go`](../../kits/go/templates/routes/routes.go) lists every route of a Go service, and its test knocks on each one |
 | API10 Unsafe Consumption of APIs | [tls-off](samples.md#tls-off), [plain-http](samples.md#plain-http), [deserialize](samples.md#deserialize) | 1 of 3 | 1 of 3 | 0 of 1 | — |
 
 ## OWASP Top 10 for Agentic Applications 2026

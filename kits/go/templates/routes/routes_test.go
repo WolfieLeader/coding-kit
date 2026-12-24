@@ -1,80 +1,73 @@
 package routes_test
 
 import (
+	"errors"
+	"io"
 	"net/http"
-	"net/http/httptest"
-	"reflect"
-	"slices"
 	"testing"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/templates/routes"
 )
 
-// reviewed is every route the service serves. A change here is a change to
-// what the service exposes: the pull request that makes it says why, and a
-// person reviews it.
-var reviewed = []string{
-	"GET /health",
-	"POST /orders",
+// public is every route that answers a caller with no session, and why it may.
+// The pull request that adds one says who calls it, and a person reviews it.
+var public = map[string]string{
+	"GET /healthz": "the load balancer has no session",
+	"GET /readyz":  "the load balancer has no session",
 }
 
-// newHandler stands for the service's own constructor, the one main calls.
-func newHandler() *routes.Mux {
+// newHandler stands for the service's own constructor, the one main calls. It
+// returns the handler with everything around it, and the patterns of its Mux.
+func newHandler() (http.Handler, []string) {
 	mux := routes.NewMux()
-	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("GET /healthz", noContent)
+	mux.HandleFunc("GET /readyz", noContent)
+	mux.Handle("GET /orders/{id}", signedIn(http.NotFoundHandler()))
+	mux.Handle("POST /orders", signedIn(http.HandlerFunc(readBody)))
 
-	mux.Handle("GET /health", ok)
-	mux.Handle("POST /orders", ok)
-
-	return mux
+	return http.NewCrossOriginProtection().Handler(http.MaxBytesHandler(mux, 1<<20)), mux.Patterns()
 }
 
-// TestRoutesAreReviewed is the test a service copies.
-func TestRoutesAreReviewed(t *testing.T) {
+// signIn puts a session on the request. The walk calls it before each request
+// that needs one, because the request before may have signed out. Where the
+// service takes a cookie and a bearer token, use the cookie: a browser adds
+// that one for another site too.
+func signIn(r *http.Request) { r.AddCookie(&http.Cookie{Name: "session", Value: "test"}) }
+
+// TestRoutesRefuseStrangers is the test a service copies.
+func TestRoutesRefuseStrangers(t *testing.T) {
 	t.Parallel()
 
-	added, removed := routes.Unreviewed(newHandler().Patterns(), reviewed)
-	for _, p := range added {
-		t.Errorf("%s is served and not reviewed: add it to reviewed, and say in the pull request who may call it", p)
-	}
-
-	for _, p := range removed {
-		t.Errorf("%s is reviewed and no longer served: remove it from reviewed", p)
-	}
-}
-
-// TestUnreviewedFindsTheDifference proves that the copied test fails for a
-// route added without review, and for a reviewed route that went away.
-func TestUnreviewedFindsTheDifference(t *testing.T) {
-	t.Parallel()
-
-	mux := newHandler()
-	mux.Handle("DELETE /orders/{id}", http.NotFoundHandler())
-	mux.HandleFunc("GET /internal/debug", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})
-
-	added, removed := routes.Unreviewed(mux.Patterns(), append(slices.Clone(reviewed), "GET /metrics"))
-	if !slices.Equal(added, []string{"DELETE /orders/{id}", "GET /internal/debug"}) || !slices.Equal(removed, []string{"GET /metrics"}) {
-		t.Errorf("added %q, removed %q", added, removed)
+	handler, patterns := newHandler()
+	for _, problem := range walk(t, handler, patterns, signIn, public) {
+		t.Error(problem)
 	}
 }
 
-// TestMuxServesOnlyWhatItLists proves that Mux serves its routes, and lends no
-// *http.ServeMux that would take one without listing it.
-func TestMuxServesOnlyWhatItLists(t *testing.T) {
-	t.Parallel()
-
-	res := httptest.NewRecorder()
-	newHandler().ServeHTTP(res, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health", http.NoBody))
-
-	if res.Code != http.StatusNoContent {
-		t.Errorf("GET /health answers %d", res.Code)
-	}
-
-	for _, f := range reflect.VisibleFields(reflect.TypeFor[routes.Mux]()) {
-		if f.IsExported() {
-			t.Errorf("Mux exports %s, which takes routes that Patterns doesn't list", f.Name)
+func signedIn(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, err := r.Cookie("session"); err != nil || c.Value != "test" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
 		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+func noContent(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
+
+func readBody(w http.ResponseWriter, r *http.Request) {
+	if _, err := io.ReadAll(r.Body); err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+
+		w.WriteHeader(http.StatusBadRequest)
+
+		return
 	}
+
+	w.WriteHeader(http.StatusNoContent)
 }

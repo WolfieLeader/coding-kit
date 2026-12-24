@@ -1,10 +1,11 @@
-// Package routes is the kit's template for a service's reviewed routes: a
-// test fails when the routes the service serves differ from a list that a
-// person reviewed, so a route an agent adds is never public unseen.
+// Package routes is the kit's template for a service's routes: a test walks
+// every one and knocks, so a route an agent adds fails until it refuses a
+// caller with no session, or a person puts it on the public list.
 //
 // Copy this file into the package that builds the service's handler, and
-// register every route through Mux. Copy routes_test.go beside it, build the
-// handler the way main does, and list the routes in reviewed.
+// register every route through Mux. Copy walk_test.go beside it as it is, and
+// routes_test.go, where you build the handler the way main does, sign in, and
+// list the public routes.
 package routes
 
 import (
@@ -41,21 +42,3 @@ func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) { m.mux.ServeHTT
 
 // Patterns returns the patterns the Mux serves, sorted.
 func (m *Mux) Patterns() []string { return slices.Sorted(slices.Values(m.patterns)) }
-
-// Unreviewed returns the patterns served and not reviewed, and those reviewed
-// and no longer served.
-func Unreviewed(served, reviewed []string) (added, removed []string) {
-	for _, p := range served {
-		if !slices.Contains(reviewed, p) {
-			added = append(added, p)
-		}
-	}
-
-	for _, p := range reviewed {
-		if !slices.Contains(served, p) {
-			removed = append(removed, p)
-		}
-	}
-
-	return added, removed
-}
