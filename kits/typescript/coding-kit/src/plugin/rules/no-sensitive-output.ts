@@ -41,8 +41,20 @@ const EFFECT_LOG_METHODS = new Set(["log", "logInfo", "logWarning", "logError", 
 const DEFAULT_CONTEXT_NAMES = new Set(["c", "ctx", "context", "res", "response", "reply", "HttpServerResponse"]);
 const RESPONSE_METHODS = new Set(["json", "text", "html", "body", "send", "unsafeJson", "raw"]);
 
+/** Hashes of what a person picks or types. Whoever has one tries a list of guesses against it. */
+const GUESSED_HASHES = [
+  "bcrypthash",
+  "otphash",
+  "passhash",
+  "passphrasehash",
+  "passwdhash",
+  "passwordhash",
+  "pinhash",
+  "pwdhash",
+  "recoverycodehash",
+];
 /** The stored hash of a secret is one too: a password or a PIN is guessed from it, and `file_hash` opens nothing. */
-const SECRET_HASHES = ["passhash", "passwdhash", "passwordhash", "pinhash", "pwdhash", "secrethash", "tokenhash"];
+const SECRET_HASHES = [...GUESSED_HASHES, "apikeyhash", "jwthash", "secrethash", "tokenhash"];
 
 const DEFAULT_SENSITIVE_WORDS = new Set([
   ...SECRET_HASHES,
@@ -199,15 +211,18 @@ function describesValue(name: string): boolean {
 
 const lastTwo = (words: readonly string[]): string => words.slice(-2).join("");
 
-/** `user.passwordHash` and `reset_token_hash`. */
-const namesSecretHash = (name: string): boolean => SECRET_HASHES.includes(lastTwo(splitIdentifierWords(name)));
+/** The hash that a name ends in: `user.passwordHash`, `reset_token_hash` and `api_key_hash`. */
+function secretHash(name: string): string | undefined {
+  const words = splitIdentifierWords(name);
+  return SECRET_HASHES.find((hash) => hash === lastTwo(words) || hash === words.slice(-3).join(""));
+}
 
 function isSensitiveName(name: string, sensitiveWords: ReadonlySet<string>): boolean {
   const words = splitIdentifierWords(name);
   if (words.length === 0) return false;
   const first = words[0];
   if (first !== undefined && SAFE_FLAG_PREFIXES.has(first)) return false;
-  if (namesSecretHash(name) && sensitiveWords.has(lastTwo(words))) return true;
+  if (sensitiveWords.has(secretHash(name) ?? "")) return true;
   if (SAFE_METADATA_WORDS.has(words.at(-1) ?? "")) return false;
   if (words.at(-1) === "token" && words.length >= 2 && words.slice(0, -1).some((w) => SAFE_TOKEN_PREFIXES.has(w))) {
     return false;
@@ -223,7 +238,6 @@ function isSensitiveName(name: string, sensitiveWords: ReadonlySet<string>): boo
  * reset token goes by email: in the answer, it lets anyone take over the account.
  */
 const NEVER_ANSWERED = new Set([
-  ...SECRET_HASHES,
   "authorization",
   "cookie",
   "jwtsecret",
@@ -237,7 +251,8 @@ const NEVER_ANSWERED = new Set([
 
 function isAnswerable(name: string): boolean {
   const words = splitIdentifierWords(name);
-  return !NEVER_ANSWERED.has(lastTwo(words)) && !words.some((word) => NEVER_ANSWERED.has(word));
+  if (secretHash(name) !== undefined || NEVER_ANSWERED.has(lastTwo(words))) return false;
+  return !words.some((word) => NEVER_ANSWERED.has(word));
 }
 
 function isWholeEnvNode(node: AstNode): boolean {
@@ -517,10 +532,26 @@ function inspectMemberOutput(node: AstNode, cfg: InspectConfig): void {
   }
 }
 
-/** `{ passwordHash: user.passwordHash }` and `{ passwordHash: hash }`. A log line may make a hash to name a token by. */
-function isStoredHash(key: string, value: AstNode | undefined): boolean {
+/** The helpers that make a hash: `hashToken`, `sha256`, `crypto.hash`, `computeHash`, and the `digest` of `createHash`. */
+const MAKES_HASH = /^(?:hash|hmac|digest|sha\d|(?:compute|create|derive|make)\w*(?:hash|hmac|digest))/i;
+
+/**
+ * `const tokenHash = hashToken(token)`: a log line may name a token by a hash that this code makes, because nobody
+ * guesses a random token. What a person picks is guessed, so `const pinHash = sha256(pin)` stays out of the log.
+ */
+function isHashMadeHere(names: readonly string[], node: AstNode | undefined, cfg: InspectConfig): boolean {
+  if (cfg.sink !== "log" || names.some((name) => GUESSED_HASHES.includes(secretHash(name) ?? ""))) return false;
+  let value = resolveConstExpr(node, cfg.context);
+  if (value?.type === "AwaitExpression") value = unwrapExpression(value.argument);
+  return value?.type === "CallExpression" && MAKES_HASH.test(nameOf(value.callee) ?? "");
+}
+
+/** `{ passwordHash: user.passwordHash }` and `{ passwordHash: hash }`. */
+function isStoredHash(key: string, value: AstNode | undefined, cfg: InspectConfig): boolean {
   const name = getIdentifierName(value) ?? getMemberPropertyName(value) ?? "";
-  return namesSecretHash(name) || (namesSecretHash(key) && splitIdentifierWords(name).at(-1) === "hash");
+  const holdsHash =
+    secretHash(name) !== undefined || (secretHash(key) !== undefined && splitIdentifierWords(name).at(-1) === "hash");
+  return holdsHash && !isHashMadeHere([key, name], value, cfg);
 }
 
 function inspectObjectOutput(node: AstNode, cfg: InspectConfig): void {
@@ -538,7 +569,7 @@ function inspectObjectOutput(node: AstNode, cfg: InspectConfig): void {
       // server's own log.
       const isHidden =
         cfg.sink === "log"
-          ? hidesSecret(unwrappedVal) && !isStoredHash(key, unwrappedVal)
+          ? hidesSecret(unwrappedVal) && !isStoredHash(key, unwrappedVal, cfg)
           : unwrappedVal?.type === "Literal";
       if (isHidden) continue;
       cfg.report(prop, "sensitiveValue", { name: key });
@@ -657,7 +688,9 @@ function inspectOutputExpr(rawNode: AstNode | null | undefined, cfg: InspectConf
     }
     const name = getIdentifierName(node);
     if (name !== undefined && emitsSecret(name, cfg)) {
-      cfg.report(node, "sensitiveValue", { name });
+      if (secretHash(name) === undefined || !isHashMadeHere([name], node, cfg)) {
+        cfg.report(node, "sensitiveValue", { name });
+      }
       return;
     }
     inspectConst(node, cfg);

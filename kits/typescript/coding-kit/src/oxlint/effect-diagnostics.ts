@@ -296,7 +296,7 @@ export const effectDiagnostics: Readonly<Record<string, EffectDiagnosticDecision
   },
   missingEffectServiceDependency: {
     on: ["effect"],
-    why: "An `Effect.Service` whose dependencies do not cover its layer's inputs fails when the layer is built.",
+    why: "Effect 3's `Effect.Service` fails when its layer is built and its `dependencies` do not cover what the layer needs. Effect 4 has `Context.Service` in its place, whose layers `missingLayerContext` checks, so this reports Effect 3 code only.",
   },
   missingLayerContext: {
     on: ["effect"],
@@ -324,7 +324,7 @@ export const effectDiagnostics: Readonly<Record<string, EffectDiagnosticDecision
     off: "Taste: another spelling of the same program, with no bug behind it.",
   },
   newPromise: {
-    off: "Wrapping a callback API needs `new Promise`, and `Effect.async` code still meets promises at the edges.",
+    off: "`Effect.callback` wraps a callback API inside Effect code, and code at the program's edge that must return a promise still needs `new Promise`.",
   },
   newSchemaClass: {
     off: "Taste: another spelling of the same program, with no bug behind it.",
