@@ -52,4 +52,4 @@ func TestRetry(t *testing.T) {
 
 ## Details
 
-Wall-clock sleep/ticker disguises in unit `*_test.go` (`<-time.After`, `<-time.NewTimer(d).C`, `time.Tick`) outside `testing/synctest` bubbles and integration/e2e tests (an `integration` or `e2e` build tag, or one built on it such as `integration_tests` or `e2e_test`, but not `!integration`, file suffix, or folder below the module root). A pause between two looks at a condition passes, unless the loop looks only at the clock, its own counter or a table's row.
+Wall-clock sleep/ticker disguises in unit `*_test.go` (`<-time.After`, `<-time.NewTimer(d).C`, `time.Tick`) outside `testing/synctest` bubbles and integration/e2e tests (an `integration` or `e2e` build tag, or one built on it such as `integration_tests` or `e2e_test`, but not `!integration`, file suffix, or folder below the module root). A pause between two looks at a condition passes, unless the loop looks only at the clock, its own counter or a table's row. So does a constant wait of 10 minutes or more: `go test` has killed the test by then, so it is a process that hangs on purpose.

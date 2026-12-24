@@ -1,6 +1,7 @@
 package a
 
 import (
+	"os"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -147,4 +148,25 @@ outer:
 
 		<-time.After(10 * time.Millisecond)
 	}
+}
+
+const never = 24 * time.Hour
+
+// go test kills a test after 10 minutes, so nothing here waits for the time to pass.
+func TestChildThatHangs(t *testing.T) {
+	if os.Getenv("CHILD") == "" {
+		return
+	}
+
+	<-time.After(time.Hour)
+	<-time.After(never)
+	<-time.NewTimer(10 * time.Minute).C
+}
+
+func TestLongWaits(t *testing.T) {
+	wait := time.Hour
+
+	<-time.After(10*time.Minute - 1) // want "bare <-time.After is a wall-clock sleep"
+	<-time.After(wait)               // want "bare <-time.After is a wall-clock sleep"
+	<-time.NewTimer(time.Minute).C   // want "bare <-time.NewTimer\\(...\\).C is a wall-clock sleep"
 }

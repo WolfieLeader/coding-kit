@@ -23,8 +23,10 @@
 // all the same, since another request may have done so. In a transaction only a
 // version and an unused token count, since the function has seen the row; one
 // that is handed something to run on (q Querier, and not a DB, Pool or Conn) may
-// be in one. A row that is already as the UPDATE leaves it (SET deleted_at =
-// now() WHERE id = $1 AND deleted_at IS NULL) is fine too.
+// be in one, and so may a value that it built from a transaction. A row that is
+// already as the UPDATE leaves it (SET deleted_at = now() WHERE id = $1 AND
+// deleted_at IS NULL) is fine too, and so is one that only empties columns (SET
+// claimed_at = NULL): a row that is gone holds nothing.
 //
 // DELETE is left out on purpose: a delete that
 // matches no row usually is the result the caller wants (idempotent cleanup,
@@ -136,11 +138,11 @@ func isUpdateCall(info *types.Info, call *ast.CallExpr, stack []ast.Node) bool {
 			return true
 		}
 
-		if inTransaction(info, call) || setsTerm(sql, where, nullTerm) {
+		if inTransaction(info, call, stack) || setsTerm(sql, where, nullTerm) {
 			return false
 		}
 
-		return setsTerm(sql, where, stateTerm) || !foundRow(info, idArg(call.Args[at+1:], sql), stack)
+		return setsTerm(sql, where, stateTerm) || !empties(sql) && !foundRow(info, idArg(call.Args[at+1:], sql), stack)
 	}
 
 	return false
@@ -148,8 +150,8 @@ func isUpdateCall(info *types.Info, call *ast.CallExpr, stack []ast.Node) bool {
 
 // inTransaction says whether the call may run on a transaction: the value or
 // its type is named so (tx, *sql.Tx, transactionQueries), or it is a parameter
-// that is no DB, Pool or Conn.
-func inTransaction(info *types.Info, call *ast.CallExpr) bool {
+// that is no DB, Pool or Conn, or it is built from one.
+func inTransaction(info *types.Info, call *ast.CallExpr, stack []ast.Node) bool {
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return false
@@ -157,7 +159,7 @@ func inTransaction(info *types.Info, call *ast.CallExpr) bool {
 
 	typeName := types.TypeString(info.TypeOf(sel.X), func(*types.Package) string { return "" })
 	if id, ok := ast.Unparen(sel.X).(*ast.Ident); ok && !database.MatchString(typeName) {
-		if v, ok := info.Uses[id].(*types.Var); ok && v.Kind() == types.ParamVar {
+		if v, ok := info.Uses[id].(*types.Var); ok && (v.Kind() == types.ParamVar || builtFromTx(info, v, stack[1])) {
 			return true
 		}
 	}
@@ -165,6 +167,86 @@ func inTransaction(info *types.Info, call *ast.CallExpr) bool {
 	return slices.ContainsFunc(append(typeutil.Words(types.ExprString(sel.X)), typeutil.Words(typeName)...), func(w string) bool {
 		return w == "tx" || w == "transaction"
 	})
+}
+
+// builtFromTx says whether every value of v holds a transaction and no
+// database: q := boundQuerier{ctx: ctx, q: tx}.
+func builtFromTx(info *types.Info, v *types.Var, decl ast.Node) bool {
+	values, fromTx := 0, 0
+	set := func(to ast.Expr, value func() bool) {
+		part, isPart := to.(*ast.SelectorExpr)
+		if isPart {
+			to = part.X
+		}
+
+		if id, ok := to.(*ast.Ident); ok && info.ObjectOf(id) == v {
+			values++
+
+			if !isPart && value() {
+				fromTx++
+			}
+		}
+	}
+
+	ast.Inspect(decl, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for i, to := range n.Lhs {
+				set(to, func() bool { return len(n.Lhs) == len(n.Rhs) && holdsTx(info, n.Rhs[i]) })
+			}
+		case *ast.ValueSpec:
+			for i, to := range n.Names {
+				set(to, func() bool { return len(n.Names) == len(n.Values) && holdsTx(info, n.Values[i]) })
+			}
+		}
+
+		return true
+	})
+
+	return values > 0 && values == fromTx
+}
+
+func holdsTx(info *types.Info, value ast.Expr) bool {
+	value = ast.Unparen(value)
+	if ref, ok := value.(*ast.UnaryExpr); ok && ref.Op == token.AND {
+		value = ref.X
+	}
+
+	lit, ok := value.(*ast.CompositeLit)
+	if !ok {
+		return false
+	}
+
+	found := false
+
+	for _, elt := range lit.Elts {
+		if kv, isKeyed := elt.(*ast.KeyValueExpr); isKeyed {
+			elt = kv.Value
+		}
+
+		t := info.TypeOf(elt)
+		if p, isPtr := types.Unalias(t).(*types.Pointer); isPtr {
+			t = p.Elem()
+		}
+
+		name := types.TypeString(t, func(*types.Package) string { return "" })
+		if database.MatchString(name) {
+			return false
+		}
+
+		words := typeutil.Words(name)
+		found = found || slices.Contains([]string{"tx", "transaction"}, words[len(words)-1])
+	}
+
+	return found
+}
+
+// empties says whether the UPDATE only sets columns to NULL or ”. A row that
+// it brings back (deleted_at = NULL) must be there.
+func empties(sql string) bool {
+	set := sql[:len(sql)-len(whereStart.FindString(sql))]
+
+	return emptied.MatchString(set) && !broughtBack.MatchString(set)
 }
 
 // setsTerm says whether the UPDATE sets a column that a term of its own WHERE
@@ -301,6 +383,8 @@ var (
 	decoder     = regexp.MustCompile(`^(?:Decode|Unmarshal|Bind|ShouldBind|ReadJSON)`)
 	database    = regexp.MustCompile(`(?i)(?:db|pool|conn)$`)
 	whereStart  = regexp.MustCompile(`(?is)\sWHERE\s.*$`)
+	emptied     = regexp.MustCompile(`(?is)^UPDATE\s.*?\sSET(?:\s+` + column + `\s*=\s*(?:NULL|'')\s*(?:,|$))+$`)
+	broughtBack = regexp.MustCompile(`(?i)(?:delet|remov|archiv)\w*"?\s*=`)
 	nullTerm    = regexp.MustCompile(`(?i)([\w"]+)\s+IS\s+(?:NOT\s+)?NULL`)
 	stateTerm   = regexp.MustCompile(`(?i)(status|state)\s*=\s*''`)
 	// comments matches a comment, or a string literal to keep, since a

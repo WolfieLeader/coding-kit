@@ -48,4 +48,4 @@ func count(r io.Reader) (int, error) {
 
 ## Details
 
-`bufio.Scanner` loop missing a final `sc.Err()` check.
+`bufio.Scanner` loop missing a final `sc.Err()` check. Test files are left out: a test whose scan was cut short misses the line that it asks for, and fails.

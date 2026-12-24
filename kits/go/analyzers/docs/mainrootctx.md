@@ -49,4 +49,4 @@ func serve(ctx context.Context) { <-ctx.Done() }
 
 ## Details
 
-`context.Background()` / `context.TODO()` in `package main`'s `main.go` outside `func main()` (closes `forbidigo`'s `main.go` allow-list loophole; `forbidigo` reports the other files). Shutdown work that must outlive the signal context uses `context.WithTimeout(context.WithoutCancel(ctx), d)`.
+`context.Background()` / `context.TODO()` in `package main`'s `main.go` outside `func main()` (closes `forbidigo`'s `main.go` allow-list loophole; `forbidigo` reports the other files). `signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)` passes in a function that gets no context, such as a `run()` that returns the exit code: it is the root, and the signal ends it. Shutdown work that must outlive the signal context uses `context.WithTimeout(context.WithoutCancel(ctx), d)`.

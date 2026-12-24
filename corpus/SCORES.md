@@ -118,19 +118,17 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
-| `jsonv2omitempty` | 🔧 noisy | 8.0 | 485 | 42 | 76% |  |
-| `httperrortext` | 🔧 noisy | 3.6 | 57 | 57 | 8% |  |
+| `jsonv2omitempty` | 🔧 noisy | 5.7 | 457 | 39 | 82% |  |
 | `secretequal` | ✅ quiet | 1.0 | 18 | 18 | 22% |  |
-| `pgxrowsaffected` | ✅ quiet | 0.8 | 16 | 16 | 25% | 1 |
 | `httpclienttimeout` | ✅ quiet | 0.8 | 13 | 13 | 15% | 1 |
-| `scannererr` | ✅ quiet | 0.7 | 18 | 18 | 44% |  |
-| `mainrootctx` | ✅ quiet | 0.5 | 8 | 8 | 12% |  |
-| `testclock` | ✅ quiet | 0.3 | 5 | 5 | 0% | 3 |
+| `pgxrowsaffected` | ✅ quiet | 0.4 | 10 | 10 | 40% | 1 |
 | `boundedio` | ✅ quiet | 0.3 | 23 | 23 | 82% | 2 |
-| `timeequal` | ✅ quiet | 0.3 | 4 | 4 | 0% |  |
+| `httperrortext` | ✅ quiet | 0.3 | 9 | 9 | 55% |  |
+| `mainrootctx` | ✅ quiet | 0.3 | 5 | 5 | 20% |  |
 | `shutdown` | ✅ quiet | 0.2 | 6 | 6 | 50% |  |
 | `slogsafe` | ✅ quiet | 0.2 | 3 | 3 | 0% |  |
 | `unfailabletest` | ✅ quiet | 0.1 | 7 | 7 | 71% |  |
+| `scannererr` | ✅ quiet | 0.1 | 10 | 10 | 80% |  |
 | `jsonduration` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `sqltext` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `sqlrowserr` | ✅ quiet | 0.0 | 17 | 17 | 100% |  |
@@ -141,6 +139,8 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `invisiblechar` | ➖ no report |  | 0 | 0 |  |  |
 | `protojson` | ➖ no report |  | 0 | 0 |  |  |
 | `telemetrykeys` | ➖ no report |  | 0 | 0 |  |  |
+| `testclock` | ➖ no report |  | 0 | 0 |  | 3 |
+| `timeequal` | ➖ no report |  | 0 | 0 |  |  |
 | `txscope` | ➖ no report |  | 0 | 0 |  |  |
 | `validatetag` | ➖ no report |  | 0 | 0 |  |  |
 | `websocketorigin` | ➖ no report |  | 0 | 0 |  |  |
@@ -148,5 +148,4 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Noisy rule | Why it stays on |
 | --- | --- |
-| `jsonv2omitempty` | 3 in 4 are right. The others are structs that are only read, never written as JSON, and another package can decide that. |
-| `httperrortext` | It guards server details in public answers, and both public servers that send them do it through a helper of their own. The false ones are almost all in two single-user programs, where the client is the owner and wants to read what failed. |
+| `jsonv2omitempty` | 4 in 5 are right. The others are structs that are only read, never written as JSON, and another package can decide that. |

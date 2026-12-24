@@ -4,14 +4,8 @@ false	kenn-io/agentsview/internal/db/sessions.go:3312:2	the importer has just re
 false	kenn-io/agentsview/internal/db/sessions.go:3549:2	Callers stamp a session they just wrote; a deleted one needs none
 false	kenn-io/agentsview/internal/postgres/store.go:458:2	The only handler checks the session before and after the rename
 false	kenn-io/msgvault/internal/store/loops.go:818:2	Comment says a stale save must be dropped
-false	kenn-io/msgvault/internal/store/messages.go:2894:6	runs in the transaction that has just written the message
-false	kenn-io/msgvault/internal/store/messages.go:4601:3	the message was read earlier in the same transaction
 false	kenn-io/msgvault/internal/store/meta_comment_replies.go:69:2	the comment says that only a reply still being sent takes a result
 dropped	kenn-io/msgvault/internal/store/sync.go:1022:3	A missing run loses the saved progress yet reports success. The function is handed what it runs on, so the check takes it to be in a transaction
-false	kenn-io/msgvault/internal/store/visual_publications.go:361:4	runs in a transaction that has read the row, under a lock
-false	kenn-io/msgvault/internal/store/visual_reconciliation.go:265:6	the row was read earlier in the same transaction
-false	kenn-io/roborev/internal/storage/ci_panels.go:454:2	clearing a claim that is gone changes nothing
-false	kenn-io/roborev/internal/storage/ci_panels.go:574:2	its two callers hold the panel they have just read
 real	kenn-io/roborev/internal/storage/jobs.go:1201:2	no caller outside the tests, and a wrong job reports success
 real	kenn-io/roborev/internal/storage/sync.go:388:2	no caller outside the tests, and a wrong repository reports success
 false	kenn-io/roborev/internal/storage/sync.go:663:2	Only tests call it, always with a job they just created

@@ -5,7 +5,8 @@
 // as <-time.After(...), <-time.NewTimer(...).C or time.Tick(...). A wait in a
 // loop that ends early when a condition holds is not reported, and neither is a
 // ticker in a variable: on public code it polls a real database or process,
-// which synctest can't drive.
+// which synctest can't drive. Nor is a wait of 10 minutes or more: go test has
+// killed the test by then, so it is a process that hangs on purpose.
 // Integration and end-to-end tests are skipped: files marked with
 // //go:build integration or e2e (or a tag built on one, integration_tests), files named *_integration_test.go or
 // *_e2e_test.go, and packages with a folder named integration or e2e below
@@ -14,9 +15,12 @@ package testclock
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
+	"go/types"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -95,12 +99,25 @@ func checkCall(pass *analysis.Pass, call *ast.CallExpr, stack []ast.Node) {
 	switch {
 	case typeutil.IsFunc(fn, "time", "Tick"):
 		pass.Reportf(call.Pos(), "time.Tick leaks and uses wall-clock time in unit tests; use testing/synctest or a fake clock")
-	case typeutil.IsFunc(fn, "time", "After") && isBareReceive(stack) && !pausesPolling(pass.TypesInfo, stack):
+	case typeutil.IsFunc(fn, "time", "After") && isBareReceive(stack) && !outlivesTest(pass.TypesInfo, call) && !pausesPolling(pass.TypesInfo, stack):
 		pass.Reportf(call.Pos(), "bare <-time.After is a wall-clock sleep in unit tests; use testing/synctest or synchronization")
 	case (typeutil.IsFunc(fn, "time", "NewTimer") || typeutil.IsFunc(fn, "time", "NewTicker")) &&
-		isBareReceive(stack[:len(stack)-1]) && !pausesPolling(pass.TypesInfo, stack):
+		isBareReceive(stack[:len(stack)-1]) && !outlivesTest(pass.TypesInfo, call) && !pausesPolling(pass.TypesInfo, stack):
 		pass.Reportf(call.Pos(), "bare <-time.%s(...).C is a wall-clock sleep in unit tests; use testing/synctest or synchronization", fn.Name())
 	}
+}
+
+// outlivesTest reports a constant wait as long as go test lets a test run: its
+// -timeout is 10 minutes unless the command says otherwise.
+func outlivesTest(info *types.Info, call *ast.CallExpr) bool {
+	value := info.Types[call.Args[0]].Value
+	if value == nil {
+		return false
+	}
+
+	wait, exact := constant.Int64Val(constant.ToInt(value))
+
+	return exact && time.Duration(wait) >= 10*time.Minute
 }
 
 // isBareReceive reports whether the last node of stack is directly received

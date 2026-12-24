@@ -10,7 +10,13 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 
 ### Fixed
 - **`invisiblechar` sees data hidden in joiners.** Four zero-width joiners in a row, one between two English letters, or one between two variation selectors passed.
-- **`httperrortext` sees the text on its way out.** An error's text in a variable, in your own `writeError(w, 500, err.Error())`, or written after `w.WriteHeader(500)` passed. It is louder now: on two single-user programs, where the client is the owner, that text is meant to be read.
+- **`httperrortext` sees the text on its way out.** An error's text in a variable, in your own `writeError(w, 500, err.Error())`, or written after `w.WriteHeader(500)` passed. In a `cli` it reports nothing: the client is the person who started the program, and wants to read what failed.
+- **`pgxrowsaffected` follows a transaction into a value of your own** (`q := querier{tx: tx}`), and passes an `UPDATE` that only empties columns, as it does a delete.
+- **`scannererr` leaves tests out.** A test whose scan was cut short fails on the line that it misses.
+- **`mainrootctx` passes the stop signal's own context:** `signal.NotifyContext(context.Background(), os.Interrupt)` in a `run()` that gets no context.
+- **`testclock` passes a constant wait of 10 minutes or more.** `go test` kills the test before that, so it stands for a process that hangs.
+- **`timeequal` passes the times of two files** (`a.ModTime() != b.ModTime()`), which hold no monotonic clock.
+- **`jsonv2omitempty` leaves out a private struct that only a test fills in.** The program just reads it.
 - **`txscope` knows a transaction by its type.** The callback of a helper with a name of its own passed, although it got a `pgx.Tx` or `*sql.Tx`. A `go` statement in the callback is no longer reported: a goroutine must not share the connection.
 - **`slogsafe` looks into lists and maps.** `slog.Info("paid", "cards", cards)` wrote every field of each card, also when the struct has a `LogValue`: slog calls it only on the value itself.
 

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/analysistest"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers"
 )
@@ -65,5 +66,16 @@ func TestREADMEListsEveryAnalyzer(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("README.md analyzer rows:\n got %v\nwant %v", got, want)
+	}
+}
+
+// TestScannerErrSkipsTests checks that a scan is held to its Err outside test files only.
+func TestScannerErrSkipsTests(t *testing.T) {
+	t.Parallel()
+
+	for _, a := range analyzers.All() {
+		if a.Name == "scannererr" {
+			analysistest.Run(t, analysistest.TestData(), a, "scan")
+		}
 	}
 }

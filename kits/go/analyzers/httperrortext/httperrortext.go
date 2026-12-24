@@ -12,7 +12,8 @@
 // an error passed to fmt's Sprint or Fprint functions, or a variable that is
 // only ever given such a text. A 4xx status is not reported: it names the
 // caller's own mistake, such as a body that failed to decode. Nor is a status
-// known only at run time.
+// known only at run time. In a cli (typeutil.RoleEnv) nothing is: its server
+// answers the person who started the program, and they need to read what failed.
 package httperrortext
 
 import (
@@ -42,6 +43,10 @@ const message = "%s sends the error's text to the client with a 5xx status, " +
 var errorType = types.Universe.Lookup("error").Type().Underlying().(*types.Interface) //nolint:forcetypeassert // the universe's error is an interface.
 
 func run(pass *analysis.Pass) (any, error) {
+	if typeutil.Role() == "cli" {
+		return nil, nil
+	}
+
 	c := &checker{pass: pass}
 
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {

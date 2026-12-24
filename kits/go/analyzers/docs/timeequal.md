@@ -30,4 +30,4 @@ func moved(before, after time.Time) bool {
 
 ## Details
 
-`time.Time` compared with `!=` (closes `staticcheck QF1009`'s `==`-only blind spot). `t != t.UTC()`, which asks whether `t` is already in UTC, passes.
+`time.Time` compared with `!=` (closes `staticcheck QF1009`'s `==`-only blind spot). `t != t.UTC()`, which asks whether `t` is already in UTC, passes, and so do the times of two files (`a.ModTime() != b.ModTime()`), which hold no monotonic clock.

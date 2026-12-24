@@ -42,9 +42,27 @@ const RoleEnv = typeutil.RoleEnv
 // wired into golangci-lint's govet plus the kit's custom analyzers.
 func All() []*analysis.Analyzer {
 	all := make([]*analysis.Analyzer, 0, 2+len(Custom()))
-	all = append(all, scannererr.Analyzer, sqlrowserr.Analyzer)
+	all = append(all, outsideTests(scannererr.Analyzer), sqlrowserr.Analyzer)
 
 	return append(all, Custom()...)
+}
+
+// outsideTests returns a without its reports in test files. A test whose scan
+// was cut short misses a line that it asks for, and fails for that.
+func outsideTests(a *analysis.Analyzer) *analysis.Analyzer {
+	outside := *a
+	outside.Run = func(pass *analysis.Pass) (any, error) {
+		filtered := *pass
+		filtered.Report = func(d analysis.Diagnostic) {
+			if !typeutil.IsTestPos(pass, d.Pos) {
+				pass.Report(d)
+			}
+		}
+
+		return a.Run(&filtered)
+	}
+
+	return &outside
 }
 
 // Custom returns the custom go/analysis passes authored in this module.

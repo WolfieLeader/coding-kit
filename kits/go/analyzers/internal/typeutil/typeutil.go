@@ -4,6 +4,7 @@ package typeutil
 import (
 	"go/ast"
 	"go/build/constraint"
+	"go/token"
 	"go/types"
 	"os"
 	"reflect"
@@ -86,6 +87,13 @@ func IsTestFile(pass *analysis.Pass, f *ast.File) bool {
 	}
 
 	return ImportsPath(f, "testing") && !slices.ContainsFunc(f.Decls, func(d ast.Decl) bool { return asksTesting(pass.TypesInfo, d) })
+}
+
+// IsTestPos reports whether pos is in a file of the pass that holds test code.
+func IsTestPos(pass *analysis.Pass, pos token.Pos) bool {
+	return slices.ContainsFunc(pass.Files, func(f *ast.File) bool {
+		return f.FileStart <= pos && pos < f.FileEnd && IsTestFile(pass, f)
+	})
 }
 
 func asksTesting(info *types.Info, decl ast.Decl) bool {
