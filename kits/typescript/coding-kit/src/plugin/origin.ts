@@ -443,7 +443,7 @@ function isEscapingReplace(call: AstNode, trust: Trust): boolean {
   const { source } = pattern;
   if (quote !== undefined) return source.includes(quote);
   if (replacement === "") return KEEPS_WORDS.test(source);
-  return (trust === "any" || trust === "site") && /^\(?\[(?!\^)[^(]*\(/.test(source) && /\]\)?$/.test(source);
+  return trust !== "sql" && trust !== "written" && /^\(?\[(?!\^)[^(]*\(/.test(source) && /\]\)?$/.test(source);
 }
 
 /** Comparisons whose other side is being read: in `if (a !== b) return`, each of the two asks about the other. */
@@ -560,8 +560,9 @@ function allows(
       if (!(node.arguments ?? []).flatMap(askedValues).some(isValue)) return false;
       const list = method !== undefined && ALLOWING_METHODS.has(method) ? callee?.object : undefined;
       if (list == null) {
-        const sent = (node.arguments ?? []).find(isValue);
-        const isWeak = trust === "site" && letsSiteThrough(node, sent, context);
+        const sent = (node.arguments ?? []).flatMap(askedValues).find(isValue);
+        const isPage = trust === "page";
+        const isWeak = (isPage || trust === "site") && letsSiteThrough(node, sent, context, isPage);
         return ALLOWS.test(method ?? getIdentifierName(callee) ?? "") && !isWeak;
       }
       // A list that the caller sends allows what the caller likes.
@@ -660,7 +661,13 @@ function replaces(statement: AstNode, use: AstNode, context: RuleContext): boole
   return isOwnValue && textOf(write.left, context) === textOf(use, context);
 }
 
-const LOOPS = new Set(["DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement"]);
+export const LOOPS = new Set([
+  "DoWhileStatement",
+  "ForInStatement",
+  "ForOfStatement",
+  "ForStatement",
+  "WhileStatement",
+]);
 
 /** The test in `assert(ALLOWED.has(next))`, or all of `await assertAllowed(next)`: past either, it was right. */
 function assertedBy(expression: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
@@ -828,7 +835,7 @@ export function letsAnyTextIn(node: AstNode | null | undefined, context: RuleCon
   return RANK[originOf(node, context)] >= RANK.text;
 }
 
-function isInside(node: AstNode, whole: AstNode | null | undefined): boolean {
+export function isInside(node: AstNode, whole: AstNode | null | undefined): boolean {
   return whole != null && whole.range[0] <= node.range[0] && node.range[1] <= whole.range[1];
 }
 
@@ -899,10 +906,10 @@ interface Frame {
 
 /**
  * What makes a value `fixed` besides being written in the code: an escape for `any` syntax, or one that holds for `html`
- * or `sql`, and a check by its name, which for a `site` may not let another one through. No escape keeps a text from
- * being an `option`. With `written`, only a number does.
+ * or `sql`, and a check by its name, which for a `site` may not let another one through, nor for a `page` a script. No
+ * escape keeps a text from being an `option`. With `written`, only a number does.
  */
-type Trust = "any" | "html" | "option" | "site" | "sql" | "written";
+type Trust = "any" | "html" | "option" | "page" | "site" | "sql" | "written";
 
 /** Says where a value comes from. A value made of several parts is as bad as its worst one. */
 export function originOf(node: AstNode | null | undefined, context: RuleContext, trust: Trust = "any"): Origin {

@@ -83,6 +83,24 @@ const chain = (step: (now: string, before: string) => string): string =>
     "const x = x60;",
   ].join("\n");
 
+/** Helpers that a rule runs on a few texts. Run without a limit, each takes hours, or all the memory. */
+const doubling = (first: string, step: (before: string) => string): string =>
+  [`const t0 = ${first};`, ...Array.from({ length: 60 }, (_, i) => `const t${i + 1} = ${step(`t${i}`)};`)].join(" ");
+const HEAVY: readonly string[] = [
+  String.raw`/^https:\/\/([\w-]+\.?)+\/$/.test(next) && next.startsWith("https://my-shop-checkout.example.com")`,
+  "`${t60}`.length > 0",
+  "t60.length > 0",
+  'next.replaceAll("", next.replaceAll("", "$\'$`$\'$`")).replaceAll("", next.replaceAll("", "$\'$`$\'$`")).length > 0',
+].map((test, index) => {
+  const before = [
+    "",
+    doubling("next", (last) => `[${last}, ${last}]`),
+    doubling("next", (last) => `${last} + ${last}`),
+    "",
+  ][index];
+  return `const safeUrl = (next) => { ${before} return ${test} ? next : "/"; }; const x = safeUrl(c.req.query("next"));`;
+});
+
 /** What the rules look at: each line gives `x` to another kind of call. */
 const USES = `
   exec(x); exec(\`ls \${x}\`); spawn("git", ["clone", x]); spawn("sh", ["-c", x]); spawn("cmd", ["/c", "a", x]);
@@ -178,6 +196,10 @@ describe("code that leads back to itself", () => {
 
   it("breaks no rule", () => {
     expect(broken(LOOPS)).toEqual([]);
+  }, 300_000);
+
+  it("runs no helper of the file for long", () => {
+    expect(broken(HEAVY)).toEqual([]);
   }, 300_000);
 
   it("takes no rule twice the time for each line", () => {

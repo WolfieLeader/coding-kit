@@ -11,6 +11,7 @@ import {
   isAstNode,
   resolveAllStaticStringValues,
   resolveConstExpr,
+  resolveStaticString,
   unwrapExpression,
   type AstNode,
   type RuleContext,
@@ -19,7 +20,7 @@ import {
   walkAst,
 } from "../ast.ts";
 import { letsSiteThrough } from "../attack.ts";
-import { originOf } from "../origin.ts";
+import { originOf, REQUEST_NAMES } from "../origin.ts";
 import { hostParts, isCheckedUrl, mayRunCode, readsHost } from "../url-host.ts";
 
 const TANSTACK_ROUTER_PACKAGES = new Set(["@tanstack/react-router", "@tanstack/router-core"]);
@@ -85,7 +86,7 @@ function isAwaitedAnswer(node: AstNode, context: RuleContext, depth = 0): boolea
  */
 function isHandedTarget(node: AstNode, inBrowser: boolean, context: RuleContext): boolean {
   if (readsHost(node, context)) return false;
-  const origin = originOf(node, context, "site");
+  const origin = originOf(node, context, inBrowser ? "page" : "site");
   if (origin === "request" || origin === "fixed") return origin === "request";
   const name = node.type === "MemberExpression" ? getMemberPropertyName(node) : getIdentifierName(node);
   return HANDED_TARGET.test(name ?? "") && !(inBrowser && isAwaitedAnswer(node, context));
@@ -109,6 +110,20 @@ function isHelperCall(node: AstNode, allowBuilders: ReadonlySet<string>, context
   if (node.type !== "CallExpression") return false;
   const name = nameOf(node.callee) ?? "";
   return allowBuilders.has(name) || (SAFE_HELPER_PATTERN.test(name) && decides(node, context));
+}
+
+/** `next` in `safePath(next)`, `safePath("/home", next)` and `safePath({ next, home: "/home" })`. */
+function sentPart(call: AstNode, inBrowser: boolean, context: RuleContext): AstNode | undefined {
+  const parts = (call.arguments ?? [])
+    .flatMap((argument) =>
+      argument.type === "ObjectExpression" ? (argument.properties ?? []).map(({ value }) => value) : [argument],
+    )
+    .filter(isAstNode);
+  return (
+    parts.find((part) => originOf(part, context, "site") === "request") ??
+    parts.find((part) => isHandedTarget(part, inBrowser, context)) ??
+    parts.find((part) => resolveStaticString(part, context) === undefined)
+  );
 }
 
 interface SafeRedirectOptions {
@@ -151,7 +166,10 @@ function isSafeRedirectTarget(
     if (originOf(target, context, "site") !== "request") return true;
   }
   // `if (new URL(target, SITE).origin !== SITE) return` names the variable, and not what it was made from.
-  if (node === undefined || target === undefined || isCheckedUrl(node, context)) return true;
+  if (node === undefined || target === undefined) return true;
+  if (isCheckedUrl(node, context)) {
+    return !inBrowser || isCheckedUrl(node, context, "page") || !isHandedTarget(node, inBrowser, context);
+  }
 
   const staticValues = resolveAllStaticStringValues(target, context);
   if (staticValues !== undefined && staticValues.length > 0) return staticValues.every(isFixedTarget);
@@ -171,10 +189,9 @@ function isSafeRedirectTarget(
   }
 
   if (target.type === "CallExpression") {
-    const { arguments: given = [] } = target;
-    const sent = given.find((argument) => originOf(argument, context, "site") === "request") ?? given[0];
+    const sent = sentPart(target, inBrowser, context);
     // `safePath(next)` that lets another site through is as safe as `next` is.
-    if (letsSiteThrough(target, sent, context) && !seen.has(target)) {
+    if (letsSiteThrough(target, sent, context, inBrowser) && !seen.has(target)) {
       seen.add(target);
       return isSafeRedirectTarget(sent, allowBuilders, context, inBrowser, seen);
     }
@@ -219,6 +236,14 @@ function isLocationHrefTarget(node: AstNode | null | undefined): boolean {
   return false;
 }
 
+/** `new URL(request.url)` and `request.nextUrl`: the address that the router matched. */
+function isRequestUrl(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const url = resolveConstExpr(node, context);
+  const isMade = url?.type === "NewExpression" && getIdentifierName(url.callee) === "URL";
+  const read = isMade ? resolveConstExpr(url.arguments?.[0], context) : url;
+  return getMemberPropertyName(read) === (isMade ? "url" : "nextUrl") && REQUEST_NAMES.has(nameOf(read?.object) ?? "");
+}
+
 /**
  * `url.pathname` in a loader that reads `params.id`: the router matched `/orders/:id` before, and `//evil.example`
  * doesn't match that. It does match the route `*`, whose part has no name.
@@ -228,6 +253,7 @@ function isMatchedPath(node: AstNode | undefined, context: RuleContext): boolean
   while (path?.type === "CallExpression") path = unwrapExpression(unwrapExpression(path.callee)?.object);
   const route = enclosingFunction(node);
   if (getMemberPropertyName(path) !== "pathname" || route === undefined) return false;
+  if (!isRequestUrl(path?.object, context)) return false;
   const text = context.sourceCode.getText(route);
   return /\bparams\.\w|\}\s*=\s*(?:\w+\.)?params\b/.test(text) && !/["']\*["']/.test(text);
 }
