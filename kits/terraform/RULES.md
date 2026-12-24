@@ -103,7 +103,23 @@ module "network" {
 }
 ```
 
-✅ The commit, with its release in a comment:
+❌ Without `git::`, the engine downloads the address over HTTP and never reads the `?ref=`:
+
+```hcl
+module "network" {
+  source = "https://github.com/acme/network.git?ref=4f2d1c9b8a7e6f5d4c3b2a1908f7e6d5c4b3a291"
+}
+```
+
+❌ A tag of an `oci://` image can move too. Only `?digest=` can't:
+
+```hcl
+module "network" {
+  source = "oci://ghcr.io/acme/network?tag=v2.1.0"
+}
+```
+
+✅ The commit, with its release in a comment. A Mercurial source (`hg::`) takes it in `?rev=`:
 
 ```hcl
 module "network" {
