@@ -1,0 +1,473 @@
+/// The checks of the SQL inside strings, which the compiler reads as plain text.
+namespace coding_kit
+
+/// What a hole of `sql"..."` puts into the query.
+@derive(Copy, Eq)
+priv enum Slot {
+    /// One value, which can't be NULL.
+    Value
+    /// An Option, which is NULL when it is `.None`.
+    Optional
+    /// A WHERE that is left out when every value in it is `.None`.
+    Filter
+    /// Perhaps another piece of SQL.
+    Unknown
+}
+
+/// One SQL statement of the code. Its text has the byte 0 for each slot.
+priv struct Statement {
+    file: str
+    line: u64
+    text: str
+    slots: Vec<Slot>
+    /// The `down:` of a migration, which no database here has run.
+    is_undo: bool
+    /// A part of a migration, or of a script that changes a table. The tables are then as the
+    /// statements before it left them, and not as the last one does.
+    is_step: bool
+}
+
+/// A word, a number or another character of SQL. Comments and strings are left out.
+priv struct Word {
+    /// In upper case.
+    text: str
+    at: u64
+    /// How many brackets are open around it. CASE and BEGIN open one, and END closes it.
+    depth: u64
+    /// "user", which is a name whatever it says.
+    is_quoted: bool
+}
+
+/// The words of a query, in upper case.
+priv fn words(sql: str) -> Vec<Word> {
+    let all: Vec<Word> = []
+    let depth: u64 = 0
+    let i: u64 = 0
+    while i < sql.len() {
+        let b = sql.byte(i)
+        let from = i
+        if sql.matches_at(i, "--") {
+            i = sql.find_from("\n", i) ?? sql.len()
+        } else if sql.matches_at(i, "/*") {
+            i = (sql.find_from("*/", i) ?? sql.len()) + 2
+        } else if b == '\'' || b == '"' || b == '`' || b == '[' {
+            let close: u8 = if b == '[' { ']' } else { b }
+            i += 1
+            while i < sql.len() && sql.byte(i) != close { i += 1 }
+            i += 1
+            if b != '\'' && i <= sql.len() {
+                all.push(Word { text: std.text.upper(sql[from + 1..i - 1]), at: from, depth, is_quoted: true })
+            }
+        } else if !std.text.is_ascii_space(b) {
+            i = if is_name_byte(b) { sql.skip_bytes(i, is_name_byte) } else { i + 1 }
+            while i < sql.len() && !sql.is_char_boundary(i) { i += 1 }
+            let text = std.text.upper(sql[from..i])
+            if text == ")" || text == "END" { depth = depth.saturating_sub(1) }
+            all.push(Word { text: text.clone(), at: from, depth, is_quoted: false })
+            if text == "(" || text == "CASE" || text == "BEGIN" { depth += 1 }
+        } else {
+            i += 1
+        }
+    }
+    all
+}
+
+priv fn is_word(all: [Word], i: u64, text: str) -> bool { i < all.len() && !all[i].is_quoted && all[i].text == text }
+
+/// Where this word is next, outside every bracket.
+priv fn find_word(all: [Word], from: u64, text: str) -> Option<u64> {
+    for i in from..all.len() {
+        if all[i].depth == 0 && is_word(all, i, text) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn has_word(all: [Word], text: str) -> bool { find_word(all, 0, text) is .Some(_) }
+
+priv fn says_not_null(all: [Word]) -> bool {
+    for i in 0..all.len() {
+        if is_word(all, i, "NOT") && is_word(all, i + 1, "NULL") { return true }
+    }
+    false
+}
+
+/// What a statement does: its first verb outside every bracket, so the DELETE after a WITH.
+priv fn verb(all: [Word]) -> str {
+    for w in all {
+        if w.depth == 0 && !w.is_quoted && starts_statement(w.text) && w.text != "WITH" { return w.text.clone() }
+    }
+    ""
+}
+
+priv fn starts_statement(word: str) -> bool {
+    match word {
+        "SELECT" | "INSERT" | "UPDATE" | "DELETE" | "REPLACE" | "WITH" | "CREATE" | "ALTER" | "DROP" => true
+        _ => false
+    }
+}
+
+/// Whether a call runs the query before it: `sql"...".exec()?`.
+priv fn runs_query(name: str) -> bool {
+    name == "exec" || name == "prepare" || name.starts_with("query_") || name.starts_with("scalar") || name.starts_with("returning_")
+}
+
+/// The statements in the strings of one definition. A piece such as `sql"WHERE id = $id"` is none.
+priv fn statements(code: [Token], constants: Set<str>, file: str, mut out: Vec<Statement>) {
+    for i in 0..code.len() {
+        let t = code[i]
+        if !(t.kind is .Text) { continue }
+        let after = i + 1
+        while is_at(code, after, "$${") { after = closing(code, after) + 1 }
+        // "...".concat(more) is only the start of a query.
+        if !t.is_sql && is_at(code, after, ".") { continue }
+        let is_run = t.is_sql && is_at(code, after, ".") && after + 1 < code.len() && runs_query(code[after + 1].text)
+        let is_argument = i >= 2 && is_at(code, i - 1, "(") && is_sql_run_before(code, i - 1)
+        let is_migration = i >= 2 && is_at(code, i - 1, ":") && (is_at(code, i - 2, "up") || is_at(code, i - 2, "down"))
+        let first = words(t.text)
+        let is_statement = !first.is_empty() && starts_statement(first[0].text)
+        if !(is_run || is_argument || is_migration || (t.is_sql && is_statement)) { continue }
+        let slots: Vec<Slot> = []
+        for hole in t.holes { slots.push(if t.is_sql { slot(code, constants, hole) } else { .Unknown }) }
+        split(t, first, move slots, file, is_migration, is_migration && is_at(code, i - 2, "down"), mut out)
+    }
+}
+
+/// Whether the bracket at `open` belongs to a call that takes a query as plain text.
+priv fn is_sql_run_before(code: [Token], open: u64) -> bool {
+    // sql.scalar<i64>( has its type in between.
+    let i = open - 1
+    while i > 0 && !takes_sql(code, i) && code[i].line == code[open].line { i -= 1 }
+    let args = arguments(code, i)
+    takes_sql(code, i) && !is_sql_piece(code[i].text) && !args.is_empty() && args[0].0 == open + 1
+}
+
+/// What a hole is, as far as the code around it says.
+priv fn slot(code: [Token], constants: Set<str>, hole: Hole) -> Slot {
+    if hole.tokens.len() == 1 && hole.tokens[0].kind is .Name {
+        for i in 0..code.len() {
+            if !is_at(code, i, hole.code) || !is_at(code, i + 1, ":") { continue }
+            if is_at(code, i + 2, "Option") || is_at(code, i + 2, "std.Option") { return .Optional }
+            if is_text(code, i + 2) || (i + 2 < code.len() && is_number_type(code[i + 2].text)) { return .Value }
+        }
+    }
+    if can_drop_out(code, hole) { return .Filter }
+    if value_source(code, constants, hole.tokens, MAX_STEPS) is .Fixed { .Value } else { .Unknown }
+}
+
+/// Whether a hole is `sql.where_all([sql.opt(...), ...])`, by itself or through a variable, in which
+/// every part is an `sql.opt`.
+priv fn can_drop_out(code: [Token], hole: Hole) -> bool {
+    let expr: [Token] = hole.tokens
+    if expr.len() == 1 {
+        for i in 0..code.len() {
+            if is_at(code, i, hole.code) && given_at(code, i) is .Some(from) { expr = code[from..expression_end(code, from)] }
+        }
+    }
+    if !is_at(expr, 0, "sql.where_all") && !is_at(expr, 0, "sql.where_any") { return false }
+    if !is_at(expr, 2, "[") { return false }
+    items(expr, 2).all({ part => is_at(expr, part.0, "sql.opt") })
+}
+
+/// Puts each statement of a script on its own. The body of a trigger or a function has semicolons too.
+priv fn split(t: Token, all: [Word], move slots: Vec<Slot>, file: str, is_migration: bool, is_undo: bool, mut out: Vec<Statement>) {
+    let is_step = is_migration
+    for i in 0..all.len() {
+        if is_schema(all[i..]) && (i == 0 || all[i - 1].text == ";") { is_step = true }
+    }
+    let has_body = all.any({ w => w.text == "TRIGGER" || w.text == "FUNCTION" || w.text == "PROCEDURE" })
+    let from: u64 = 0
+    let used: u64 = 0
+    for i in 0..all.len() + 1 {
+        let is_end = i == all.len()
+        if !is_end && (has_body || all[i].text != ";") { continue }
+        let to = if is_end { t.text.len() } else { all[i].at }
+        let text = t.text[from..to].clone()
+        let count = text.count("\0")
+        if !text.trim().is_empty() {
+            out.push(Statement {
+                file: file.clone(),
+                line: t.line + t.text[..from].count("\n"),
+                text: move text,
+                slots: slots.slice(used, used + count),
+                is_undo,
+                is_step,
+            })
+        }
+        used += count
+        from = to + 1
+    }
+}
+
+/// The mistakes that the words of a statement show, whatever the database.
+priv fn check_words(s: Statement, mut found: Vec<Finding>) {
+    let all = words(s.text)
+    if all.is_empty() { return }
+    let has_piece = s.slots.contains(.Unknown)
+    let does = verb(all)
+    if (does == "DELETE" || does == "UPDATE") && !has_piece && !has_word(all, "WHERE") && !s.is_undo {
+        let message = "this ${std.text.lower(does)}s every row of the table: add a WHERE, or write WHERE true when you mean all of them"
+        if s.slots.contains(.Filter) {
+            message = "with every filter .None this ${std.text.lower(does)}s every row of the table: keep one part of the WHERE that isn't sql.opt"
+        }
+        found.push(finding(s, 0, "sql-all-rows", message))
+    }
+    let limit = find_word(all, 0, "LIMIT") ?? all.len()
+    if does == "SELECT" && !has_piece && limit < all.len() && !asks_how_many(all, limit) && !has_word(all, "ORDER") {
+        found.push(finding(s, all[limit].at, "sql-no-order", "with no ORDER BY the database picks which rows come before the LIMIT, so pages repeat rows and miss others: add an ORDER BY that ends in a unique column"))
+    }
+    if all[0].text == "ALTER" { check_new_columns(s, all, mut found) }
+    check_conditions(s, all, mut found)
+}
+
+/// `LIMIT 1` asks for any row there is, and `LIMIT 2` whether there is more than one.
+priv fn asks_how_many(all: [Word], limit: u64) -> bool { is_word(all, limit + 1, "1") || is_word(all, limit + 1, "2") }
+
+/// `ALTER TABLE users ADD COLUMN email TEXT NOT NULL`, which has no value for the rows that are there.
+priv fn check_new_columns(s: Statement, all: [Word], mut found: Vec<Finding>) {
+    for i in 0..all.len() {
+        if !is_word(all, i, "ADD") || all[i].depth != 0 || is_word(all, i + 1, "CONSTRAINT") { continue }
+        let column = all[i..find_word(all, i, ",") ?? all.len()]
+        let has_value = column.any({ w => w.text == "DEFAULT" || w.text == "GENERATED" || w.text == "AS" || w.text.ends_with("SERIAL") })
+        if says_not_null(column) && !has_value {
+            found.push(finding(s, all[i].at, "sql-required-column", "this fails on a table that has rows, because they get no value: add a DEFAULT, or add the column without NOT NULL and fill it first"))
+        }
+    }
+}
+
+/// What the part of a statement that a word is in has had so far.
+@derive(Copy)
+priv struct Clause {
+    /// Here `=` compares, and after SET it gives.
+    is_condition: bool = false
+    has_and: bool = false
+    has_or: bool = false
+    /// The AND of BETWEEN is still to come.
+    is_between: bool = false
+}
+
+/// `parent = NULL`, and `a AND b OR c`.
+priv fn check_conditions(s: Statement, all: [Word], mut found: Vec<Finding>) {
+    // The clause at each depth.
+    let clauses: Vec<Clause> = [Clause {}]
+    let holes: u64 = 0
+    for i in 0..all.len() {
+        let depth = all[i].depth
+        clauses.truncate(depth + 1)
+        // `WHERE (a = b)` is a condition in the brackets too.
+        while clauses.len() <= depth { clauses.push(Clause { is_condition: clauses[clauses.len() - 1].is_condition }) }
+        let word = if all[i].is_quoted { "" } else { all[i].text }
+        match word {
+            "WHERE" | "ON" | "HAVING" | "WHEN" => { clauses[depth] = Clause { is_condition: true } }
+            "SET" | "SELECT" | "VALUES" | "ORDER" | "GROUP" | "RETURNING" | "THEN" | "ELSE" => { clauses[depth] = Clause {} }
+            "BETWEEN" => { clauses[depth].is_between = true }
+            "AND" => {
+                if !clauses[depth].is_between { clauses[depth].has_and = true }
+                clauses[depth].is_between = false
+            }
+            "OR" => { clauses[depth].has_or = true }
+            _ => {}
+        }
+        let clause = clauses[depth]
+        if (word == "AND" || word == "OR") && clause.is_condition && clause.has_and && clause.has_or {
+            found.push(finding(s, all[i].at, "sql-and-or", "AND goes before OR, so a row that only the part after the OR allows gets past the rest: put brackets around the parts that belong together"))
+            clauses[depth] = Clause {}
+        }
+        let is_hole = word == "\0"
+        let is_null = word == "NULL" || (is_hole && holes < s.slots.len() && s.slots[holes] is .Optional)
+        if is_hole { holes += 1 }
+        if !clause.is_condition || !is_null || i == 0 { continue }
+        let is_equal = is_word(all, i - 1, "=")
+        let is_different = is_word(all, i - 1, ">") && i >= 2 && is_word(all, i - 2, "<")
+        if !is_equal && !is_different { continue }
+        let is_not = is_different || (i >= 2 && is_word(all, i - 2, "!"))
+        let write = if is_not { "IS NOT" } else { "IS" }
+        let why = if is_hole { "this value is an Option, and nothing equals NULL, so .None matches no row" } else { "nothing equals NULL, so this matches no row" }
+        found.push(finding(s, all[i].at, "sql-null", "$why: write $write${if is_hole { ", or IS [NOT] DISTINCT FROM in PostgreSQL" } else { " NULL" }}"))
+    }
+}
+
+priv fn finding(s: Statement, at: u64, check: str, message: str) -> Finding {
+    let before = s.text[..s.text.floor_char_boundary(std.num.min(at, s.text.len()))]
+    // The blank lines at its start are not the statement's.
+    let lines = before.count("\n")
+    if at == 0 { lines = s.text[..s.text.len() - s.text.trim_start().len()].count("\n") }
+    Finding { file: s.file.clone(), line: s.line + lines, check: check.clone(), message: message.clone() }
+}
+
+/// Whether these words start with a change to a table, a view, an index or a trigger.
+priv fn is_schema(all: [Word]) -> bool { is_word(all, 0, "CREATE") || is_word(all, 0, "ALTER") || is_word(all, 0, "DROP") }
+
+/// The table or view that a CREATE, ALTER or DROP is about.
+priv fn schema_table(all: [Word]) -> Option<str> {
+    let at = (find_word(all, 0, "TABLE") ?? find_word(all, 0, "VIEW") ?? return .None) + 1
+    while is_word(all, at, "IF") || is_word(all, at, "NOT") || is_word(all, at, "EXISTS") { at += 1 }
+    if at < all.len() { .Some(all[at].text.clone()) } else { .None }
+}
+
+/// The tables that a statement reads or writes, without the names that its own WITH gives.
+priv fn used_tables(all: [Word]) -> Vec<str> {
+    let names: Vec<str> = []
+    // CREATE INDEX name ON table
+    let is_on_table = is_word(all, 0, "CREATE") && all.any({ w => w.text == "INDEX" || w.text == "TRIGGER" })
+    for i in 1..all.len() {
+        let is_after = match all[i - 1].text {
+            "FROM" | "JOIN" | "INTO" | "UPDATE" => true
+            "ON" => is_on_table
+            _ => false
+        }
+        // `DO UPDATE SET` names no table, and neither does `AFTER UPDATE ON`.
+        let is_name = all[i].is_quoted || (is_name_start(all[i].text.byte(0)) && !is_word(all, i, "SET") && !is_word(all, i, "ON") && !is_word(all, i, "OF"))
+        if !is_after || !is_name { continue }
+        let name = all[i].text.clone()
+        let is_with = false
+        for at in 0..all.len() {
+            if all[at].text == name && is_word(all, at + 1, "AS") && is_word(all, at + 2, "(") { is_with = true }
+        }
+        if !is_with { names.push(move name) }
+    }
+    names
+}
+
+/// The tables that the statements create.
+priv struct Tables {
+    /// The words of what created each.
+    created: Map<str, Vec<Word>>
+    /// Those that no single CREATE describes.
+    unsure: Set<str>
+}
+
+/// Whether a column of a table that is created here can be NULL.
+priv fn can_be_null(tables: Tables, table: str, column: str) -> bool {
+    if tables.unsure.contains(table) { return false }
+    let made = tables.created.get_view(table) ?? return false
+    let all = made.view_of()
+    for i in 1..all.len() {
+        let is_start = all[i].depth == 1 && (is_word(all, i - 1, "(") || is_word(all, i - 1, ","))
+        if !is_start || all[i].text != column { continue }
+        let to = i
+        while to < all.len() && !(all[to].depth == 1 && is_word(all, to, ",")) { to += 1 }
+        return !says_not_null(all[i..to]) && !all[i..to].any({ w => w.text == "PRIMARY" })
+    }
+    false
+}
+
+/// `NOT IN (SELECT parent_id FROM tasks)`, where one NULL makes the answer NULL for every row.
+priv fn check_not_in(s: Statement, all: [Word], tables: Tables, mut found: Vec<Finding>) {
+    for i in 0..all.len() {
+        if !(is_word(all, i, "NOT") && is_word(all, i + 1, "IN") && is_word(all, i + 2, "(") && is_word(all, i + 3, "SELECT")) { continue }
+        let end = i + 3
+        while end < all.len() && all[end].depth >= all[i + 3].depth { end += 1 }
+        let from = i + 4
+        while from < end && !is_word(all, from, "FROM") { from += 1 }
+        if from + 1 >= end || !can_be_null(tables, all[from + 1].text, all[from - 1].text) { continue }
+        // A condition on the column leaves its NULLs out.
+        if all[from..end].any({ w => w.text == all[from - 1].text }) { continue }
+        found.push(finding(s, all[i].at, "sql-not-in", "one NULL in the inner query and this matches no row at all: write NOT EXISTS, or add WHERE ... IS NOT NULL inside"))
+    }
+}
+
+/// Asks Blood's own SQLite whether it can run each statement, on a database in memory that has the
+/// tables which the statements create. It only prepares the others, so no query runs.
+priv fn check_with_sqlite(statements: [Statement], mut found: Vec<Finding>) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_memory_rw()?
+    defer bsqlite.Database.close(move db)
+    let tables = Tables { created: Map.new(), unsure: Set.new() }
+    for s in statements {
+        let all = words(s.text)
+        if s.is_undo || !s.is_step { continue }
+        if !is_schema(all) || !s.slots.is_empty() {
+            check_query(mut db, s, tables, mut found)
+            continue
+        }
+        let is_new = is_word(all, 0, "CREATE")
+        if is_new { check_query(mut db, s, tables, mut found) }
+        let table = schema_table(all) ?? ""
+        // Two databases can each have a table of this name, and a query can mean either.
+        let is_other = is_new && has_table(mut db, table) && !is_created_as(tables, table, all)
+        let is_done = (try db.exec(s.text)).is_ok()
+        if is_other || (is_word(all, 0, "ALTER") && !is_done) { let _ = tables.unsure.insert(table.clone()) }
+        if is_new && is_done { tables.created.insert(move table, move all) }
+    }
+    for s in statements {
+        if !s.is_step && !s.is_undo { check_query(mut db, s, tables, mut found) }
+    }
+}
+
+priv fn is_created_as(tables: Tables, name: str, all: [Word]) -> bool {
+    let before = tables.created.get_view(name) ?? return false
+    if before.len() != all.len() { return false }
+    for i in 0..all.len() { if before[i].text != all[i].text { return false } }
+    true
+}
+
+priv fn has_table(mut db: bsqlite.Database, name: str) -> bool needs { std.sys.Fs } {
+    !name.is_empty() && refusal(mut db, "SELECT 1 FROM \"$name\"") is .None
+}
+
+/// Reports a statement that SQLite can't run on the tables that are there now.
+priv fn check_query(mut db: bsqlite.Database, s: Statement, tables: Tables, mut found: Vec<Finding>) needs { std.sys.Fs } {
+    let all = words(s.text)
+    check_not_in(s, all, tables, mut found)
+    let used = used_tables(all)
+    if used.any({ t => tables.unsure.contains(t) }) { return }
+    let error = refusal(mut db, s.text.replace("\0", "?")) ?? return
+    let piece = first_piece(s)
+    let is_whole = piece == s.text.len()
+    match error {
+        .Sql { at } => if is_whole || at < piece {
+            found.push(finding(s, at, "sql-invalid", "SQLite can't read this query${place(s.text, at)}"))
+        }
+        .Unsupported => if is_whole {
+            found.push(finding(s, 0, "sql-invalid", "Blood's SQLite can't run this query: it uses something that bsqlite doesn't have"))
+        }
+        .NotFound => {
+            for table in used { if !has_table(mut db, table) { return } }
+            if is_whole { found.push(finding(s, 0, "sql-invalid", "this query names a column or a function that the tables created here don't have")) }
+        }
+        _ => {}
+    }
+}
+
+/// Where the first hole is that can be a piece of SQL, or the end.
+priv fn first_piece(s: Statement) -> u64 {
+    let at: u64 = 0
+    for slot in s.slots {
+        at = s.text.find_from("\0", at) ?? s.text.len()
+        if slot is .Unknown || slot is .Filter { return at }
+        at += 1
+    }
+    s.text.len()
+}
+
+/// Where SQLite stopped, in the words of the query.
+priv fn place(text: str, at: u64) -> str {
+    let from = text.floor_char_boundary(std.num.min(at, text.len()))
+    let to = text.floor_char_boundary(std.num.min(from + 30, text.len()))
+    let rest = text[from..to].clone().replace("\0", "?").replace("\n", " ").trim()
+    if rest.is_empty() { ", which ends too early" } else { ": it stops at `$rest`" }
+}
+
+/// Why SQLite refuses a query, or none.
+priv fn refusal(mut db: bsqlite.Database, sql: str) -> Option<bsqlite.Error> needs { std.sys.Fs } {
+    match move (try db.prepare(sql)) {
+        .Err(e) => .Some(e)
+        .Ok(statement) => {
+            match move bsqlite.Statement.finish(move statement, mut db) {
+                .Closed => .None
+                .Failed(e) => .Some(e)
+                .WrongOwner(still) => {
+                    release(move still)
+                    .None
+                }
+            }
+        }
+    }
+}
+
+/// A linear value has to end somewhere, and this one belongs to a database that is still open.
+priv fn release(move statement: bsqlite.Statement) {
+    match move bsqlite.Statement.release_closed(move statement) {
+        .None => {}
+        .Some(still) => release(move still)
+    }
+}

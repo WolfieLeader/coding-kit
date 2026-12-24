@@ -1,0 +1,37 @@
+namespace clean
+
+pub fn list(dir: str) -> std.sys.Command {
+    let cmd = std.sys.command("ls")
+    cmd.args = ["--", dir.clone()]
+    cmd
+}
+
+/// The script is fixed text, and the shell gets the value as `$1`.
+pub fn tally(dir: str) -> std.sys.Command {
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", "ls \"$$1\" | wc -l", "sh", dir.clone()]
+    cmd
+}
+
+/// `-c` is not a shell's here: the C compiler takes a file.
+pub fn compile(dir: str) -> std.sys.Command {
+    let cmd = std.sys.command("cc")
+    cmd.args = ["-c", "$dir/main.c"]
+    cmd
+}
+
+/// A number and a choice between fixed texts can't hold a command.
+pub fn head(count: u32, is_long: bool) -> std.sys.Command {
+    let flags = if is_long { "-l" } else { "" }
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", "ls $flags | head -n $count"]
+    cmd
+}
+
+/// The value is beside the command, and not in its script.
+pub fn counting(dir: str) -> (std.sys.Command, str) {
+    let script = "ls | wc -l"
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", script]
+    (cmd, "counting $dir")
+}

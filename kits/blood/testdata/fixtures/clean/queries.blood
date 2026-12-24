@@ -1,0 +1,87 @@
+namespace clean
+
+const COLUMNS: str = "id, name"
+
+/// The `sql` prefix binds the value: `name` never becomes SQL.
+pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"DELETE FROM users WHERE name = $name".exec()?
+}
+
+/// `$1` is a placeholder, not a value in the text, and `$$2` is a dollar and a 2.
+pub fn rename(id: i64, name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec("UPDATE users SET name = $$2 WHERE id = $1", [.Int(id), .Text(name.clone())])?
+}
+
+/// A constant holds the same text on every run.
+pub fn copy_all() -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec("INSERT INTO archive SELECT ${COLUMNS} FROM users", [])?
+}
+
+pub fn direction(is_newest: bool) -> sql.Query {
+    sql.unsafe_raw(if is_newest { "DESC" } else { "ASC" })
+}
+
+pub fn order(is_newest: bool) -> sql.Query {
+    let text = if is_newest { "DESC" } else { "ASC" }
+    sql.unsafe_raw(text)
+}
+
+// A comment is not code: sql.exec("DELETE FROM users WHERE name = '$name'", [])
+pub fn example() -> str {
+    r#"sql.exec("DELETE FROM users WHERE name = '$name'", [])"#
+}
+
+/// Text for a person, beside a query that has none of it.
+pub fn describe(name: str) -> str needs { sql.Db } fails { sql.Error } {
+    let text = "removed $name"
+    let _ = sql.exec("DELETE FROM archive WHERE true", [])?
+    text
+}
+
+@derive(Copy)
+pub enum Order {
+    Newest
+    Oldest
+}
+
+/// The caller picks one of two fixed texts.
+pub fn ordered(order: Order) -> sql.Query {
+    let direction = match order {
+        .Newest => "DESC"
+        .Oldest => "ASC"
+    }
+    sql.unsafe_raw("ORDER BY id $direction")
+}
+
+pub fn clear_all() needs { sql.Db } fails { sql.Error } {
+    for table in ["users", "archive"] {
+        let _ = sql.exec("DELETE FROM $table WHERE true", [])?
+    }
+}
+
+pub fn page(ids: Vec<i64>, number: u64) -> sql.Query {
+    sql.frag("LIMIT 20 OFFSET ${ids.len() + number * 20}")
+}
+
+pub service Greeter {
+    fn hello(name: str) -> str;
+}
+
+/// Each function of a layer has names of its own.
+pub layer Greeter.Live: Greeter {
+    fn hello(name: str) -> str {
+        let text = "hello $name"
+        text
+    }
+}
+
+pub fn purge() -> i64 needs { sql.Db } fails { sql.Error } {
+    let text = "DELETE FROM users WHERE true"
+    sql.exec(text, [])?
+}
+
+/// bsqlite has no piece of a query, so the pieces are pasted and the value is not.
+pub fn forget_direct(mut db: bsqlite.Database, name: str, is_old: bool) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    let table = if is_old { "old_users" } else { "users" }
+    db.exec_params("DELETE FROM $table WHERE name = ?1 AND kind <> 'none'", [bsqlite.OwnedVal.text(name)])?
+}

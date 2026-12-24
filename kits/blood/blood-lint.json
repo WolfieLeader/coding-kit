@@ -1,0 +1,24 @@
+{
+  "allow": [
+    "ambient_libc",
+    "banned_knob_name",
+    "derive_output_concat",
+    "endian_suffix_missing",
+    "error_other_variant",
+    "feature_other",
+    "indexed_for_mut",
+    "lex_banned_suffix",
+    "lex_make_constructor",
+    "lex_of_prefix",
+    "lex_stutter_error",
+    "lex_stutter_type",
+    "manual_for_else",
+    "multi_letter_generic",
+    "redundant_is_before_match",
+    "retired_std_alias",
+    "silent_vec_append",
+    "ui_hoisted_style",
+    "ui_paired_open_end",
+    "wildcard_enum_match"
+  ]
+}

@@ -379,6 +379,19 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     );
   }
 
+  // The Blood kit is a Blood package. One step after the other, because two runs in one package stop
+  // each other. CI has to have Blood.
+  if (matches(/^kits\/blood\//)) {
+    const blood = { program: "blood", cwd: "kits/blood", optional: process.env["CI"] === undefined };
+    steps.push(
+      { ...blood, name: "blood packages", args: ["pkg", "fetch"] },
+      { ...blood, name: "blood check", args: ["check"], after: "blood packages" },
+      { ...blood, name: "blood lint", args: ["lint", "coding_kit"], after: "blood check" },
+      // Some tests compile a new Blood project, which takes 12 s on CI. Blood's own limit is 30 s.
+      { ...blood, name: "blood test", args: ["test", "--timeout", "120"], after: "blood lint" },
+    );
+  }
+
   if (matches(/(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^kits\/|^\.golangci\.yml$)/)) {
     for (const dir of goModules) {
       const label = dir === "." ? "root" : dir;

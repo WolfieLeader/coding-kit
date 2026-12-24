@@ -1,0 +1,39 @@
+namespace flagged
+
+pub fn list(dir: str) -> std.sys.Command {
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", "ls $dir"]
+    cmd
+}
+
+pub fn archive(dir: str) -> std.sys.Command {
+    let cmd = std.sys.command("bash")
+    std.sys.arg(mut cmd, "-lc")
+    std.sys.arg(mut cmd, "tar cf out.tar ${dir}")
+    cmd
+}
+
+pub fn tally(dir: str) -> std.sys.Command needs { std.sys.Env } {
+    std.sys.shell_command("ls $dir | wc -l")
+}
+
+pub fn show(dir: str, is_all: bool) -> std.sys.Command {
+    let flags = if is_all { "-a" } else { "" }
+    flags = dir.clone()
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", "ls $flags"]
+    cmd
+}
+
+pub fn sizes(dir: str) -> std.sys.Command {
+    let script = "du -sh $dir"
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", script]
+    cmd
+}
+
+pub fn count_files(dir: str) -> std.sys.Command needs { std.sys.Env } {
+    let script = "ls "
+    script.push(dir)
+    std.sys.shell_command(script)
+}

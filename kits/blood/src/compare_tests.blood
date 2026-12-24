@@ -1,0 +1,141 @@
+/// The comparison on a small port, whose new program is the old one with a change.
+namespace coding_kit
+
+/// The program to replace: it says hello, counts what it reads, writes a file and tells where it is.
+priv const OLD: str = """
+    case "$$1" in
+    hello) echo "hello $$2" ;;
+    count) wc -c | tr -d ' ' ;;
+    save) tr a-z A-Z <in.txt >out.txt ;;
+    where) pwd ;;
+    *) echo "unknown command $$1" >&2; exit 2 ;;
+    esac
+    """
+
+priv const HELLO: str = r#"{ "name": "hello", "args": ["hello", "you"] }"#
+priv const COUNT: str = r#"{ "name": "count", "args": ["count"], "stdin": "abc" }"#
+priv const SAVE: str = r#"{ "name": "save", "args": ["save"], "files": "cases/one" }"#
+priv const WHERE: str = r#"{ "name": "where", "args": ["where"] }"#
+priv const BAD: str = r#"{ "name": "bad", "args": ["nope"] }"#
+
+/// Compares OLD with a new program: what the comparison says, and its exit code.
+priv fn compared(new: str, cases: str) -> (str, u8) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    compared_with(OLD, new, cases)?
+}
+
+priv fn compared_with(old: str, new: str, cases: str) -> (str, u8) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let t = std.r#test.TempDir.new()?
+    defer t.close_quiet()
+    let dir = t.path()
+    std.sys.Fs.make_dir_all("$dir/cases/one/deep")?
+    write_file("$dir/cases/one/in.txt", "text")?
+    write_file("$dir/old.sh", old)?
+    write_file("$dir/new.sh", new)?
+    write_file("$dir/port.json", "{ \"old\": [\"sh\", \"$$ROOT/old.sh\"], \"new\": [\"sh\", \"$$ROOT/new.sh\"], \"cases\": [$cases] }")?
+    let (said, code) = compare_file("$dir/port.json")
+    (said.replace("$dir/", ""), code)
+}
+
+test "a program that does the same passes" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        assert compared(OLD, "$HELLO, $COUNT, $SAVE, $WHERE, $BAD")? == ("5 cases: 0 failed, 0 refused so far, 0 different on purpose", 0)
+    }
+}
+
+test "a difference in each part is a finding" {
+    let all = "$HELLO, $COUNT, $SAVE, $BAD"
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        for (from, to, want) in [
+            ("echo \"hello", "echo \"Hello", "hello: stdout differs, line 1: old \"hello you\", new \"Hello you\""),
+            ("unknown", "bad", "bad: stderr differs, line 1: old \"unknown command nope\", new \"bad command nope\""),
+            ("exit 2", "exit 1", "bad: exit differs, line 1: old \"2\", new \"1\""),
+            ("tr a-z A-Z", "cat", "save: files differs, line 1: old \"out.txt 644: TEXT\", new \"out.txt 644: text\""),
+            (">out.txt", ">out.txt; chmod 600 out.txt", "save: files differs, line 1: old \"out.txt 644: TEXT\", new \"out.txt 600: TEXT\""),
+            (">out.txt", ">out.txt; rm in.txt", "save: files differs, line 2: old (the end), new \"in.txt is gone\""),
+        ] {
+            assert compared(OLD.replace(from, to), all)? == ("$want\n4 cases: 1 failed, 0 refused so far, 0 different on purpose", 1)
+        }
+    }
+}
+
+test "a difference with a reason is accepted in that part only, until it is gone" {
+    let meant = r#"{ "name": "bad", "args": ["nope"], "differs": { "stderr": "Shorter" } }"#
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        assert compared(OLD.replace("unknown", "bad"), "$HELLO, $meant")?.1 == 0
+        assert compared(OLD.replace("unknown", "bad").replace("exit 2", "exit 1"), "$HELLO, $meant")?.0.contains("bad: exit differs")
+        assert compared(OLD, "$HELLO, $meant")? == ("bad: stderr agrees now, so drop its reason in differs\n2 cases: 1 failed, 0 refused so far, 1 different on purpose", 1)
+    }
+}
+
+test "the new program can refuse a case, and never answer it wrong" {
+    let later = r#"{ "name": "save", "args": ["save"], "files": "cases/one", "refused": "not yet" }"#
+    let does = "tr a-z A-Z <in.txt >out.txt"
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        assert compared(OLD.replace(does, "echo 'save: not yet' >&2; exit 1"), "$HELLO, $later")?.1 == 0
+        for wrong in ["echo 0", "exit 1", "echo 'not yet' >&2", "echo 'not yet' >&2; echo x >out.txt; exit 1"] {
+            assert compared(OLD.replace(does, wrong), "$HELLO, $later")?.0.contains("save: has to refuse this")
+        }
+        assert compared(OLD, "$HELLO, $later")?.0.contains("save: works now, so drop its refused")
+    }
+}
+
+test "no reason covers a crash" {
+    let meant = r#"{ "name": "bad", "args": ["nope"], "differs": { "exit": "Another code", "stderr": "Shorter" } }"#
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        assert compared(OLD.replace("exit 2", "kill -SEGV $$$$"), "$HELLO, $meant")?.0.contains("bad: the new program was killed by signal 11")
+    }
+}
+
+test "an old program that can't judge is a finding" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        let unsteady = OLD.replace("echo \"hello $$2\"", "echo $$$$")
+        assert compared_with(unsteady, OLD, "$HELLO, $COUNT")?.0.contains("hello: the old program's own stdout changes between two runs")
+        // The files that a case starts with are no answer.
+        let same = "{ \"name\": \"with files\", \"args\": [\"nope\"], \"files\": \"cases/one\" }"
+        assert compared(OLD, "$BAD, $same")?.0.contains("the old program gives every case the same answer")
+    }
+}
+
+test "a port.json that would compare nothing is refused" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        for (cases, want) in [
+            ("", "nothing is compared"),
+            (r#"{ "name": "a", "difers": {} }"#, "difers"),
+            (r#"{ "name": "a", "differs": { "stdout": "" } }"#, "a: say why stdout differs"),
+            (r#"{ "name": "a" }, { "name": "a" }"#, "two cases are called \"a\""),
+            (r#"{ "name": "a", "files": "cases/two" }"#, "a: files is no folder"),
+        ] {
+            let (said, code) = compared(OLD, cases)?
+            assert said.contains(want) && code == 2
+        }
+    }
+}
+
+/// A program that writes through such a link would change your own file.
+test "files with a link that leads out of them are refused" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        for (target, is_fine) in [("in.txt", true), ("../in.txt", false), ("/etc/hosts", false)] {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            write_file(t.join("in.txt")?, "text")?
+            std.sys.Fs.make_dir_all(t.join("case/deep")?)?
+            std.sys.Fs.symlink(target, t.join("case/deep/link")?)?
+            write_file(t.join("port.json")?, r#"{ "old": ["ls", "-l"], "new": ["ls"], "cases": [{ "name": "a", "args": ["deep"], "files": "case" }] }"#)?
+            let (said, code) = compare_file(t.join("port.json")?)
+            assert (code == 1 && said.contains("a: stdout differs")) == is_fine
+            assert (code == 2 && said.contains("can lead out of the folder")) == !is_fine
+        }
+    }
+}
+
+test "a command that can't start, or that is the old one, compares nothing" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        for (new, want) in [("no-such-program", "can't use no-such-program"), ("true", "the same command")] {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            write_file(t.join("port.json")?, "{ \"old\": [\"true\"], \"new\": [\"$new\"], \"cases\": [$HELLO] }")?
+            let (said, code) = compare_file(t.join("port.json")?)
+            assert said.contains(want) && code == 2
+        }
+    }
+}

@@ -32,6 +32,7 @@ Pin the commit given, the one the catalog's row names, and read the folder at th
 | Protobuf, gRPC or Connect | [bufbuild/claude-plugins](https://github.com/bufbuild/claude-plugins) `plugins/protobuf` | `f11bef1` |
 | GitHub Actions | [basecamp/house-skills](https://github.com/basecamp/house-skills) `harden-github-actions`, a fix-or-suppress policy for each zizmor audit | `e57c404` |
 | Terraform or OpenTofu | [hashicorp/agent-skills](https://github.com/hashicorp/agent-skills) | `5e30fa5` |
+| Blood | Its own skill ships in each release: `share/skill` of the installed compiler ([Blood kit](kits/blood/README.md#quick-start)) | The compiler's version |
 | Docker or Compose | [docker/skills](https://github.com/docker/skills): the skill folders, not the plugin | `8dda034` |
 | Cloudflare Durable Objects | [cloudflare/skills](https://github.com/cloudflare/skills) `skills/durable-objects`: the folder, not the plugin | `632f781` |
 | A security review | [trailofbits/skills](https://github.com/trailofbits/skills), unedited (CC-BY-SA-4.0) | `c8b8821` |

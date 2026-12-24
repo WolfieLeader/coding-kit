@@ -1,0 +1,342 @@
+/// The checks that read one function at a time.
+namespace coding_kit
+
+/// A mistake, and where it is.
+@derive(Eq)
+pub struct Finding {
+    pub file: str
+    pub line: u64
+    pub check: str
+    pub message: str
+}
+
+/// What a check reports: the line, the check's name and the message.
+priv struct Report {
+    line: u64
+    check: str
+    message: str
+}
+
+/// Where each function, test and other definition starts and ends, with its attributes. A name means
+/// one thing in each. A `layer` or an `impl` ends where its first function starts.
+priv fn definitions(code: [Token]) -> Vec<(u64, u64)> {
+    let all: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    let depth: u64 = 0
+    // Where the attributes of the next definition start.
+    let attributes: Option<u64> = .None
+    for i in 0..code.len() {
+        let t = code[i]
+        if is_opener(t) { depth += 1 }
+        if is_closer(t) { depth = depth.saturating_sub(1) }
+        if is_at(code, i, "@") && attributes is .None && depth <= 1 { attributes = .Some(i) }
+        // `fn(A) -> B` is a type.
+        let is_function = is_at(code, i, "fn") && i + 1 < code.len() && code[i + 1].kind is .Name
+        if !is_function && !(depth == 0 && t.kind is .Name && is_definition(t.text)) { continue }
+        let start = attributes ?? i
+        if start > from { all.push((from, start)) }
+        from = start
+        attributes = .None
+    }
+    all.push((from, code.len()))
+    all
+}
+
+priv fn is_definition(word: str) -> bool {
+    match word {
+        "struct" | "enum" | "const" | "test" | "prop" | "service" | "layer" | "impl" | "trait" => true
+        _ => false
+    }
+}
+
+/// Every mistake in one definition.
+priv fn check_definition(code: [Token], constants: Set<str>, mut found: Vec<Report>) {
+    for i in 0..code.len() {
+        let t = code[i]
+        match t.kind {
+            .Text => if is_script_flag(t) { check_shell(code, constants, i, mut found) }
+            .Name => {
+                check_sql_text(code, constants, i, mut found)
+                check_shell_call(code, constants, i, mut found)
+                check_secret(code, i, mut found)
+                check_deadline(code, i, mut found)
+                check_signals(code, i, mut found)
+                check_labels(code, i, mut found)
+            }
+            .Other => {}
+        }
+    }
+}
+
+/// The functions of Blood's sql package that take SQL as plain text.
+priv fn is_sql_call(name: str) -> bool {
+    match name {
+        "sql.exec" | "sql.exec_script" | "sql.query_as" | "sql.query_one" | "sql.query_opt" => true
+        "sql.scalar" | "sql.scalar_opt" | "sql.returning_one" | "sql.returning_opt" | "sql.returning_all" => true
+        _ => is_sql_piece(name)
+    }
+}
+
+/// Whether the call at `i` takes SQL as plain text: `sql.exec(...)`, or `db.prepare("SELECT ...")` of
+/// bsqlite.
+priv fn takes_sql(code: [Token], i: u64) -> bool {
+    let name = code[i].text
+    if !(code[i].kind is .Name) || is_sql_call(name) { return code[i].kind is .Name }
+    match last_part(name) {
+        "exec" | "prepare" | "query" => {
+            let args = arguments(code, i)
+            if args.is_empty() || !name.contains(".") || !(code[args[0].0].kind is .Text) { return false }
+            let first = words(code[args[0].0].text)
+            !first.is_empty() && starts_statement(first[0].text)
+        }
+        _ => false
+    }
+}
+
+/// The two that paste a piece of text into a query.
+priv fn is_sql_piece(name: str) -> bool { name == "sql.frag" || name == "sql.unsafe_raw" }
+
+priv fn check_sql_text(code: [Token], constants: Set<str>, i: u64, mut found: Vec<Report>) {
+    let t = code[i]
+    if !takes_sql(code, i) { return }
+    let args = arguments(code, i)
+    if args.is_empty() { return }
+    let (from, to) = args[0]
+    let expr = code[from..to]
+    // bsqlite has no piece of a query, so a program that builds one from pieces it wrote has to paste.
+    if !is_sql_call(t.text) && !has_quoted_hole(expr[0].text) { return }
+    let text = source(code, constants, expr, MAX_STEPS)
+    if text is .Holds(value) {
+        let fix = "write sql\"... $$value\", which binds it, sql.ident for a name, or pick between fixed texts with if or match"
+        if !is_sql_call(t.text) { fix = "write ?1 without the quotes, and give the value as a parameter" }
+        found.push(Report { line: t.line, check: "sql-text", message: "`$value` becomes part of the SQL, so its text can change the query: $fix" })
+    } else if is_sql_piece(t.text) && expr.len() == 1 && is_text_parameter(code, expr[0].text) {
+        found.push(Report {
+            line: t.line,
+            check: "sql-text",
+            message: "the caller chooses the SQL in `${expr[0].text}`: take an enum or a bool, and pick the text here",
+        })
+    }
+}
+
+/// `'$name'`, a value that is pasted into the quotes of a query.
+priv fn has_quoted_hole(text: str) -> bool {
+    let is_quoted = false
+    for i in 0..text.len() {
+        if text.byte(i) == '\'' { is_quoted = !is_quoted }
+        if text.byte(i) == 0 && is_quoted { return true }
+    }
+    false
+}
+
+/// Whether a function takes its text from whoever calls it.
+priv fn is_text_parameter(code: [Token], name: str) -> bool {
+    for i in 0..body_start(code) {
+        if is_at(code, i, name) && is_at(code, i + 1, ":") { return is_text(code, i + 2) }
+    }
+    false
+}
+
+/// Whether the type at `at` is `str`, `view str` or an Option of one.
+priv fn is_text(code: [Token], at: u64) -> bool {
+    let i = at
+    if (is_at(code, i, "Option") || is_at(code, i, "std.Option")) && is_at(code, i + 1, "<") { i += 2 }
+    if is_at(code, i, "view") || is_at(code, i, "move") { i += 1 }
+    is_at(code, i, "str")
+}
+
+priv fn is_shell(t: Token) -> bool {
+    if !(t.kind is .Text) || !t.holes.is_empty() { return false }
+    let slash = t.text.rfind("/") ?? return is_shell_name(t.text)
+    is_shell_name(t.text[slash + 1..])
+}
+
+priv fn is_shell_name(name: str) -> bool {
+    match name {
+        "sh" | "bash" | "dash" | "ksh" | "zsh" => true
+        _ => false
+    }
+}
+
+/// `sh -c`, `bash -lc`, `sh -ec`: the next argument is a script.
+priv fn is_script_flag(t: Token) -> bool {
+    let end = t.text.len()
+    if end < 2 || !t.text.starts_with("-") || !t.text.ends_with("c") { return false }
+    for i in 1..end {
+        if !std.text.is_ascii_lower(t.text.byte(i)) { return false }
+    }
+    true
+}
+
+/// The script after `-c`, when the program before it is a shell.
+priv fn check_shell(code: [Token], constants: Set<str>, flag: u64, mut found: Vec<Report>) {
+    let shell = ""
+    for i in 0..flag {
+        if is_shell(code[i]) { shell = code[i].text.clone() }
+    }
+    if shell.is_empty() { return }
+    let (from, to) = script_after(code, flag) ?? return
+    if source(code, constants, code[from..to], MAX_STEPS) is .Holds(value) {
+        found.push(Report {
+            line: code[from].line,
+            check: "shell-text",
+            message: "$shell runs what is in `$value` as code: write \"$$1\" in the script and pass the value as an argument after it, or run the program with no shell",
+        })
+    }
+}
+
+/// The next item of the list that `-c` is in, or what the next call adds:
+/// `std.sys.arg(mut cmd, "-c")`, then `std.sys.arg(mut cmd, script)`.
+priv fn script_after(code: [Token], flag: u64) -> Option<(u64, u64)> {
+    let next = flag + 1
+    if is_at(code, next, ",") { return .Some((next + 1, expression_end(code, next + 1))) }
+    if !is_at(code, next, ")") || next + 1 >= code.len() { return .None }
+    let args = arguments(code, next + 1)
+    if args.is_empty() { .None } else { .Some(args[args.len() - 1]) }
+}
+
+/// The functions of the standard library that hand a whole script to a shell.
+priv fn check_shell_call(code: [Token], constants: Set<str>, i: u64, mut found: Vec<Report>) {
+    let t = code[i]
+    let is_call = t.text == "std.sys.shell_command" || t.text == "std.sys.shell_command_for" || t.text == "std.sys.Command.win_shell"
+    if !is_call { return }
+    for arg in arguments(code, i) {
+        if source(code, constants, code[arg.0..arg.1], MAX_STEPS) is .Holds(value) {
+            found.push(Report {
+                line: t.line,
+                check: "shell-text",
+                message: "the shell runs what is in `$value` as code: run the program with std.sys.command and pass the value in args",
+            })
+            return
+        }
+    }
+}
+
+/// The names that a secret goes by, also at the end of a longer name: `stripe_api_key`.
+priv const SECRETS: [str; 16] = [
+    "password", "passwd", "passphrase", "secret", "api_key", "apikey", "private_key", "secret_key",
+    "access_token", "refresh_token", "auth_token", "bearer_token", "session_token", "api_token",
+    "client_secret", "signing_key",
+]
+
+priv fn is_secret(name: str) -> bool {
+    for secret in SECRETS {
+        if name == secret || name.ends_with("_$secret") { return true }
+    }
+    false
+}
+
+priv fn check_secret(code: [Token], i: u64, mut found: Vec<Report>) {
+    let name = code[i].text
+    if !is_at(code, i + 1, ":") || !is_secret(name) || !is_text(code, i + 2) { return }
+    // A row or a request has plain text by its nature, and std.Redacted.new takes one.
+    if has_derive(code, "Json") || has_derive(code, "Row") || is_redacted_here(code, name) { return }
+    found.push(Report {
+        line: code[i].line,
+        check: "secret-type",
+        message: "`$name` is plain text, which == compares in a time that depends on it, and which a log can print: make it std.Redacted<str>",
+    })
+}
+
+/// Whether the definition's `@derive(...)` writes this trait, as `Json`, `std.Json` or `sql.Row`.
+priv fn has_derive(code: [Token], name: str) -> bool {
+    for i in 0..code.len() {
+        if is_at(code, i, "derive") {
+            for arg in arguments(code, i) {
+                if last_part(code[arg.0].text) == name { return true }
+            }
+        }
+    }
+    false
+}
+
+/// Whether this function puts the variable in a std.Redacted.
+priv fn is_redacted_here(code: [Token], name: str) -> bool {
+    for i in 0..code.len() {
+        if !is_at(code, i, "std.Redacted.new") && !is_at(code, i, "Redacted.new") { continue }
+        for at in i + 1..closing(code, i + 1) {
+            if is_at(code, at, name) || is_at(code, at, "$name.clone") { return true }
+        }
+    }
+    false
+}
+
+/// `http.ClientTimeout { total_ms: 0 }`, or `timeout.total_ms = 0` later.
+priv fn check_deadline(code: [Token], i: u64, mut found: Vec<Report>) {
+    let value: Option<u64> = .None
+    if last_part(code[i].text) == "ClientTimeout" && is_at(code, i + 1, "{") {
+        // The fields of what is inside it are not its own: `-> http.ClientTimeout {` starts a body.
+        for item in items(code, i + 1) {
+            if is_at(code, item.0, "total_ms") && is_at(code, item.0 + 1, ":") { value = .Some(item.0 + 2) }
+        }
+    } else if code[i].text.ends_with(".total_ms") && is_at(code, i + 1, "=") && is_client_timeout(code) {
+        value = .Some(i + 2)
+    }
+    let at = value ?? return
+    if !is_at(code, at, "0") && !is_at(code, at, "0u64") { return }
+    found.push(Report {
+        line: code[at].line,
+        check: "deadline-off",
+        message: "total_ms: 0 lets one slow server hold the request for ever: give it a limit, or use ClientTimeout.streaming() for a stream",
+    })
+}
+
+priv fn is_client_timeout(code: [Token]) -> bool {
+    for t in code {
+        if t.kind is .Name && t.text.contains("ClientTimeout") { return true }
+    }
+    false
+}
+
+priv fn check_signals(code: [Token], i: u64, mut found: Vec<Report>) {
+    if !code[i].text.ends_with("Signals.open") || !is_at(code, i + 2, "[") { return }
+    let has_int = false
+    for at in i + 3..closing(code, i + 2) {
+        if !(code[at].kind is .Name) { continue }
+        match last_part(code[at].text) {
+            "Int" => { has_int = true }
+            "Term" => return
+            _ => {}
+        }
+    }
+    if !has_int { return }
+    found.push(Report {
+        line: code[i].line,
+        check: "stop-signal",
+        message: "Kubernetes, Docker and systemd stop a program with SIGTERM, which this list leaves out: open [.Int, .Term]",
+    })
+}
+
+/// `metrics.CounterVec.new([...])`, and `registry.counter_vec(name, help, [...])`.
+priv fn is_metric_with_labels(name: str) -> bool {
+    match last_part(name) {
+        "counter_vec" | "float_counter_vec" | "gauge_vec" | "float_gauge_vec" | "histogram_vec" => true
+        "new" => name.ends_with("CounterVec.new") || name.ends_with("GaugeVec.new") || name.ends_with("HistogramVec.new")
+        _ => false
+    }
+}
+
+/// Labels with a value for each person, request or message.
+priv fn is_one_per_value(label: str) -> bool {
+    match label {
+        "email" | "ip" | "ip_address" | "user_id" | "account_id" | "customer_id" | "member_id" => true
+        "session_id" | "request_id" | "trace_id" | "span_id" | "order_id" | "message_id" => true
+        _ => false
+    }
+}
+
+priv fn check_labels(code: [Token], i: u64, mut found: Vec<Report>) {
+    if !is_metric_with_labels(code[i].text) { return }
+    for arg in arguments(code, i) {
+        if !is_at(code, arg.0, "[") { continue }
+        for at in arg.0..arg.1 {
+            let label = code[at]
+            if !(label.kind is .Text) || !is_one_per_value(label.text) { continue }
+            found.push(Report {
+                line: label.line,
+                check: "metric-label",
+                message: "each value of `${label.text}` makes a new time series, which stays in memory: put it in a log or a trace",
+            })
+        }
+    }
+}

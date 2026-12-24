@@ -1,0 +1,288 @@
+/// Follows a value inside one function: is the text it ends up in fixed, or can a caller choose it?
+namespace coding_kit
+
+/// Where the text of an expression comes from.
+priv enum Source {
+    /// Written in the code, a number, or a choice between such texts.
+    Fixed
+    /// It has this value in it, which isn't fixed.
+    Holds(str)
+    /// The code here doesn't say.
+    Unknown
+}
+
+/// Of two texts that can end up in one place, the one to worry about.
+priv fn worse(move a: Source, move b: Source) -> Source {
+    match a {
+        .Holds(_) => a
+        .Fixed => b
+        .Unknown => if b is .Holds(_) { b } else { a }
+    }
+}
+
+/// How many variables a value is followed through.
+priv const MAX_STEPS: u64 = 8
+
+priv fn is_opener(t: Token) -> bool {
+    t.kind == .Other && (t.text == "(" || t.text == "[" || t.text == "{" || t.text == "$${")
+}
+
+priv fn is_closer(t: Token) -> bool {
+    t.kind == .Other && (t.text == ")" || t.text == "]" || t.text == "}")
+}
+
+/// Whether the token at `i` is this name or character.
+priv fn is_at(code: [Token], i: u64, text: str) -> bool {
+    i < code.len() && !(code[i].kind is .Text) && code[i].text == text
+}
+
+/// Where the bracket at `open` closes, or the end.
+priv fn closing(code: [Token], open: u64) -> u64 {
+    let depth: u64 = 0
+    for i in open..code.len() {
+        if is_opener(code[i]) {
+            depth += 1
+        } else if is_closer(code[i]) {
+            if depth <= 1 { return i }
+            depth -= 1
+        }
+    }
+    code.len()
+}
+
+/// Where the expression at `from` ends: at a comma, a closing bracket or the end of its line.
+priv fn expression_end(code: [Token], from: u64) -> u64 {
+    let i = from
+    while i < code.len() {
+        let t = code[i]
+        if is_closer(t) || is_at(code, i, ",") || is_at(code, i, ";") { return i }
+        if i > from && t.line > last_line(code, i - 1) && !continues(code, i) { return i }
+        i = if is_opener(t) { closing(code, i) + 1 } else { i + 1 }
+    }
+    code.len()
+}
+
+/// The line a token ends on. A block string goes on over many.
+priv fn last_line(code: [Token], i: u64) -> u64 {
+    let t = code[i]
+    if t.kind is .Text { t.line + t.text.count("\n") } else { t.line }
+}
+
+/// Whether a line that starts with this token goes on with the expression of the line before.
+priv fn continues(code: [Token], i: u64) -> bool {
+    let word = code[i].text
+    code[i].kind != .Text && (word == "." || word == "?" || word == "&" || word == "|" || word == "else")
+        || (i > 0 && (is_at(code, i - 1, "=") || is_at(code, i - 1, "else")))
+}
+
+/// The arguments of the call whose function's name is at `at`, or none when it is no call.
+priv fn arguments(code: [Token], at: u64) -> Vec<(u64, u64)> {
+    let open = at + 1
+    // sql.scalar<i64>(...): the type before the arguments.
+    if is_at(code, open, "<") {
+        while open < code.len() && !(is_at(code, open - 1, ">") && is_at(code, open, "(")) { open += 1 }
+    }
+    if !is_at(code, open, "(") { return [] }
+    items(code, open)
+}
+
+/// Where each item between the brackets at `open` starts and ends.
+priv fn items(code: [Token], open: u64) -> Vec<(u64, u64)> {
+    let all: Vec<(u64, u64)> = []
+    let end = closing(code, open)
+    let from = open + 1
+    let i = from
+    while i < end {
+        if is_at(code, i, ",") {
+            all.push((from, i))
+            from = i + 1
+        }
+        i = if is_opener(code[i]) { closing(code, i) + 1 } else { i + 1 }
+    }
+    if from < end { all.push((from, end)) }
+    all
+}
+
+/// Where the text of an expression comes from. `code` is the function around it.
+priv fn source(code: [Token], constants: Set<str>, expr: [Token], steps: u64) -> Source {
+    if expr.len() == 0 || steps == 0 { return .Unknown }
+    let first = expr[0]
+    if first.kind is .Text { return text_source(code, constants, first, steps) }
+    match first.text {
+        "return" | "fail" | "break" | "continue" | "true" | "false" => .Fixed
+        "move" | "view" => source(code, constants, expr[1..], steps)
+        "if" => if_source(code, constants, expr, steps)
+        "match" => match_source(code, constants, expr, steps)
+        "[" => list_source(code, constants, expr, steps)
+        "{" => block_source(code, constants, expr[1..closing(expr, 0)], steps)
+        _ => value_source(code, constants, expr, steps)
+    }
+}
+
+/// A string is fixed when all it puts into its text is.
+priv fn text_source(code: [Token], constants: Set<str>, text: Token, steps: u64) -> Source {
+    for hole in text.holes {
+        if !(source(code, constants, hole.tokens, steps - 1) is .Fixed) { return .Holds(hole.code.clone()) }
+    }
+    .Fixed
+}
+
+/// `if a { "x" } else { "y" }` comes from each of its blocks.
+priv fn if_source(code: [Token], constants: Set<str>, expr: [Token], steps: u64) -> Source {
+    let found: Source = .Fixed
+    let i: u64 = 0
+    while i < expr.len() {
+        if is_at(expr, i, "{") {
+            let end = closing(expr, i)
+            found = worse(move found, block_source(code, constants, expr[i + 1..end], steps))
+            i = end
+        }
+        i += 1
+    }
+    found
+}
+
+/// `match a { .B => "x", .C => "y" }` comes from each of its arms.
+priv fn match_source(code: [Token], constants: Set<str>, expr: [Token], steps: u64) -> Source {
+    let found: Source = .Fixed
+    let i: u64 = 0
+    while i < expr.len() && !is_at(expr, i, "{") { i += 1 }
+    let end = closing(expr, i)
+    i += 1
+    while i + 1 < end {
+        if is_at(expr, i, "=") && is_at(expr, i + 1, ">") {
+            let to = expression_end(expr, i + 2)
+            found = worse(move found, source(code, constants, expr[i + 2..to], steps))
+            i = to
+        } else {
+            i += 1
+        }
+    }
+    found
+}
+
+/// `["a", "b"]`, for a loop over it.
+priv fn list_source(code: [Token], constants: Set<str>, expr: [Token], steps: u64) -> Source {
+    let found: Source = .Fixed
+    for item in items(expr, 0) { found = worse(move found, source(code, constants, expr[item.0..item.1], steps)) }
+    found
+}
+
+/// A block's value is its last line.
+priv fn block_source(code: [Token], constants: Set<str>, block: [Token], steps: u64) -> Source {
+    let from: u64 = 0
+    loop {
+        let to = expression_end(block, from)
+        if to >= block.len() { return source(code, constants, block[from..], steps) }
+        from = if to == from { to + 1 } else { to }
+    }
+}
+
+/// A name, a number, or a calculation with only numbers in it.
+priv fn value_source(code: [Token], constants: Set<str>, expr: [Token], steps: u64) -> Source {
+    let i: u64 = 0
+    let found: Source = .Fixed
+    while i < expr.len() {
+        let t = expr[i]
+        if t.kind is .Name {
+            let is_call = is_at(expr, i + 1, "(")
+            let method = last_part(t.text)
+            if is_call && is_number_method(method) {
+                i = closing(expr, i + 1)
+            } else if is_call && is_same_text_method(method) && t.text.contains(".") {
+                let owner = t.text[..t.text.len() - method.len() - 1]
+                found = worse(move found, name_source(code, constants, owner, steps - 1))
+                i = closing(expr, i + 1)
+            } else if is_call {
+                return .Unknown
+            } else {
+                found = worse(move found, name_source(code, constants, t.text, steps - 1))
+            }
+        } else if !std.text.is_ascii_digit(t.text.byte(0)) && !"+-*/%()".contains(t.text) {
+            return .Unknown
+        }
+        i += 1
+    }
+    found
+}
+
+/// `c` of `a.b.c`.
+priv fn last_part(path: str) -> str {
+    let dot = path.rfind(".") ?? return path.clone()
+    path[dot + 1..]
+}
+
+priv fn is_number_method(name: str) -> bool {
+    match name {
+        "len" | "count" | "to_u8" | "to_u16" | "to_u32" | "to_u64" | "to_i8" | "to_i16" | "to_i32" | "to_i64" => true
+        _ => false
+    }
+}
+
+priv fn is_same_text_method(name: str) -> bool {
+    match name {
+        "clone" | "to_owned" | "to_str" | "trim" => true
+        _ => false
+    }
+}
+
+priv fn is_number_type(name: str) -> bool {
+    match name {
+        "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64" | "f32" | "f64" | "bool" => true
+        _ => false
+    }
+}
+
+/// What a variable holds: everything that a line of this function gives it.
+priv fn name_source(code: [Token], constants: Set<str>, name: str, steps: u64) -> Source {
+    if constants.contains(last_part(name)) { return .Fixed }
+    if steps == 0 { return .Unknown }
+    let body = body_start(code)
+    let push = "$name.push"
+    let is_given = false
+    let found: Source = .Fixed
+    for i in 0..code.len() {
+        if !(code[i].kind is .Name) { continue }
+        if code[i].text == push {
+            let args = arguments(code, i)
+            if args.len() == 1 {
+                let (from, to) = args[0]
+                let more = source(code, constants, code[from..to], steps)
+                if more is .Unknown { more = .Holds(code[from].text.clone()) }
+                found = worse(move found, move more)
+            }
+        } else if code[i].text == name {
+            if is_at(code, i + 1, ":") && i + 2 < code.len() && is_number_type(code[i + 2].text) { return .Fixed }
+            let is_parameter = i < body && is_at(code, i + 1, ":")
+            let is_lent = i > body && is_at(code, i - 1, "mut")
+            if is_parameter || is_lent { found = worse(move found, .Unknown) }
+            if given_at(code, i) is .Some(from) {
+                is_given = true
+                found = worse(move found, source(code, constants, code[from..expression_end(code, from)], steps))
+            }
+        }
+    }
+    if is_given || found is .Holds(_) { found } else { .Unknown }
+}
+
+/// Where the value starts that a line gives the variable at `at`: `let x = ...`, `x = ...`, or the list
+/// in `for x in ["a", "b"]`.
+priv fn given_at(code: [Token], at: u64) -> Option<u64> {
+    if at > 0 && is_at(code, at - 1, "for") && is_at(code, at + 1, "in") { return .Some(at + 2) }
+    let i = at + 1
+    // let x: Option<str> = ...
+    if is_at(code, i, ":") && at > 0 && is_at(code, at - 1, "let") {
+        while i < code.len() && !is_at(code, i, "=") && code[i].line == code[at].line { i += 1 }
+    }
+    let is_compared = is_at(code, i + 1, "=") || is_at(code, i + 1, ">")
+    if is_at(code, i, "=") && !is_compared { .Some(i + 1) } else { .None }
+}
+
+/// Where a function's body starts, after its parameters.
+priv fn body_start(code: [Token]) -> u64 {
+    for i in 0..code.len() {
+        if is_at(code, i, "(") { return closing(code, i) }
+        if is_at(code, i, "{") { return i }
+    }
+    0
+}

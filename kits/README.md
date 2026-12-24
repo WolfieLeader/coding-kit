@@ -14,6 +14,7 @@ Every kit lives here, one folder per stack, with its decisions, its configs and 
 | [Docker](docker/README.md) | `hadolint`, ShellCheck, BuildKit, and Compose decisions, fixtures, copyable `.hadolint.yaml`, the `check-docker.ts` script for pinning, users, UTC, `.dockerignore` and Compose security, and distroless Go & Node Dockerfile templates |
 | [Kubernetes](kubernetes/README.md) | `kubeconform`, `kube-linter`, and Pod Security Admission decisions, fixtures, and Helm drain-budget test template |
 | [Terraform](terraform/README.md) | OpenTofu/Terraform and TFLint (4 rulesets) decisions, copyable `tflint/*.hcl`, the `check-terraform.ts` script, and fixtures |
+| [Blood](blood/README.md) | The `coding_kit` Blood package: 15 checks for what Blood 0.0.19 itself accepts, 8 of them in SQL, and a comparison for programs being rewritten. Every `blood lint` rule decided, a pinned installer, and fixtures |
 
 ## What every kit ships
 
@@ -25,7 +26,7 @@ A new kit, such as Python or Rust, is done when it has each of these. The root R
 | Decisions | Every rule of every tool on or off with a one-sentence reason, in YAML beside the kit |
 | Completeness test | Fails when a tool adds or removes a rule, until the rule is decided |
 | Fixtures | Bad and good examples, run against the decided config by the kit's tests |
-| Pins | Each tool's version in [`kits/repo/tools/tools.tsv`](repo/tools/tools.tsv) (checksum-verified), and the kit names the same version |
+| Pins | Each tool's version in [`kits/repo/tools/tools.tsv`](repo/tools/tools.tsv) (checksum-verified), and the kit names the same version. Blood is the exception: its release is a 125 MB folder with no Intel Mac build, so [its kit](blood/scripts/install-blood.sh) installs it |
 | Atlas | The dated facts its decisions cite, in [`atlases/`](../atlases/README.md) |
 | Release, if it ships a package | Its own `CHANGELOG.md`, a `<dir>/vX.Y.Z` tag, a workflow that refuses a tag off `main` or without notes, and a row in the root README's Releases table |
 

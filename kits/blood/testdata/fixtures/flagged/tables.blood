@@ -1,0 +1,91 @@
+/// Queries that compile, and that SQLite refuses, or that do something else than they say.
+namespace flagged
+
+@derive(sql.Row)
+pub struct Task {
+    pub title: str
+}
+
+pub fn migrate() -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL, parent_id INTEGER)".exec()?
+}
+
+pub fn all_titles() -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FORM tasks".query_as<Task>()?
+}
+
+pub fn title(id: i64) -> Option<str> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT titel FROM tasks WHERE id = $id".scalar_opt<str>()?
+}
+
+pub fn add(title: str, parent_id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"""
+        INSERT INTO tasks (title, parent_id)
+        VALUES ($title, $parent_id
+        """.exec()?
+}
+
+/// Blood's own SQLite has no recursive query.
+pub fn below(id: i64) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"WITH RECURSIVE t(n) AS (SELECT $id UNION SELECT id FROM tasks JOIN t ON parent_id = n) SELECT n FROM t".query_as<Task>()?
+}
+
+/// A misspelled word outside a table that this code creates.
+pub fn count_users() -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.scalar<i64>("SELECT count(*) FROM users WERE id > 0", [])?
+}
+
+pub fn finish(title: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"UPDATE tasks SET title = $title".exec()?
+}
+
+pub fn roots() -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FROM tasks WHERE parent_id = NULL".query_as<Task>()?
+}
+
+/// `.None` binds NULL.
+pub fn children(parent_id: Option<i64>) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FROM tasks WHERE parent_id = $parent_id".query_as<Task>()?
+}
+
+pub fn others(parent_id: Option<i64>) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FROM tasks WHERE parent_id <> $parent_id".query_as<Task>()?
+}
+
+/// The WHERE belongs to the inner query, so every row changes.
+pub fn number_children() -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"UPDATE tasks SET parent_id = (SELECT count(*) FROM tasks t WHERE t.parent_id = tasks.id)".exec()?
+}
+
+/// With both `.None` there is no WHERE left.
+pub fn erase(title: Option<str>, parent_id: Option<i64>) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filter = sql.where_all([
+        sql.opt(title, |t| sql.eq(sql.ident("title"), t)),
+        sql.opt(parent_id, |p| sql.eq(sql.ident("parent_id"), p)),
+    ])
+    sql"DELETE FROM tasks $filter".exec()?
+}
+
+/// One root task has no parent, and then this finds nothing.
+pub fn leaves() -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FROM tasks WHERE id NOT IN (SELECT parent_id FROM tasks) ORDER BY id".query_as<Task>()?
+}
+
+/// Finds the tasks of every parent with this title.
+pub fn search(parent_id: i64, title: str) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FROM tasks WHERE parent_id = $parent_id AND title = $title OR title LIKE $title ORDER BY id".query_as<Task>()?
+}
+
+pub fn page(size: i64, from: i64) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FROM tasks LIMIT $size OFFSET $from".query_as<Task>()?
+}
+
+pub fn changes() -> Vec<sql.Migration> {
+    [
+        sql.Migration { version: 1, name: "owners", up: "ALTER TABLE tasks ADD COLUMN owner TEXT NOT NULL" },
+        sql.Migration { version: 2, name: "count", up: """
+            CREATE TABLE totals (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+            INSERT INTO totals (id, amout) VALUES (1, 0);
+        """ },
+    ]
+}
