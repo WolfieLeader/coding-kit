@@ -134,6 +134,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `slogsafe` | ✅ quiet | 0.2 | 3 | 3 | 0% |  |
 | `unfailabletest` | ✅ quiet | 0.1 | 7 | 7 | 71% |  |
 | `jsonduration` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
+| `sqltext` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `sqlrowserr` | ✅ quiet | 0.0 | 17 | 17 | 100% |  |
 | `connectvalidate` | ➖ no report |  | 0 | 0 |  |  |
 | `connstream` | ➖ no report |  | 0 | 0 |  |  |

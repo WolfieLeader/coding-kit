@@ -158,6 +158,9 @@ func copyStubs(t *testing.T, gopath string) {
 	}
 
 	for _, dir := range append(stubs, own...) {
+		if info, err := os.Lstat(dir); err != nil || info.Mode()&os.ModeSymlink != 0 {
+			continue // a link to another analyzer's
+		}
 		if err := os.CopyFS(filepath.Join(gopath, "src", filepath.Base(dir)), os.DirFS(dir)); err != nil {
 			t.Fatal(err)
 		}

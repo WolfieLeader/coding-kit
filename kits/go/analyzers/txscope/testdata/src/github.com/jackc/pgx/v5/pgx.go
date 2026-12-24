@@ -5,14 +5,23 @@ import "context"
 
 type CommandTag struct{}
 
-type Rows interface{}
+type Rows interface{ Scan(dest ...any) error }
 
 type TxOptions struct{}
+
+type Batch struct{}
+
+func (*Batch) Queue(query string, args ...any) {}
+
+type Identifier []string
+
+func (Identifier) Sanitize() string { return "" }
 
 type Tx interface {
 	Begin(ctx context.Context) (Tx, error)
 	Exec(ctx context.Context, sql string, args ...any) (CommandTag, error)
 	Query(ctx context.Context, sql string, args ...any) (Rows, error)
+	Prepare(ctx context.Context, name, sql string) (any, error)
 }
 
 type Conn struct{}
