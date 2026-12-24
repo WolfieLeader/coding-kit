@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -37,6 +38,15 @@ var (
 type Fact struct {
 	Cond ast.Expr
 	Is   bool
+}
+
+// answers says, for each yes or no in a variable, whether it proves that a value is
+// one of ours. While we look for that, it counts as a yes.
+type answers map[answer]bool
+
+type answer struct {
+	in *types.Var
+	is bool
 }
 
 // Says reports whether f holds something that isIt knows in one of its parts: in
@@ -77,7 +87,7 @@ func (s *Scope) IsChecked(e ast.Expr) bool {
 
 // IsCheckedAt reports whether at runs only where e is one of ours.
 func (s *Scope) IsCheckedAt(e ast.Expr, at ast.Node) bool {
-	return slices.ContainsFunc(s.When(at), func(f Fact) bool { return s.proves(f, s.about(e), map[*types.Var]bool{}) })
+	return slices.ContainsFunc(s.When(at), func(f Fact) bool { return s.proves(f, s.about(e), answers{}) })
 }
 
 func (s *Scope) isChecked(e ast.Expr, seen map[*types.Var]bool) bool {
@@ -92,7 +102,7 @@ func (s *Scope) isChecked(e ast.Expr, seen map[*types.Var]bool) bool {
 
 	for _, f := range s.when(e, ends) {
 		isOlder := slices.ContainsFunc(given, func(held ast.Expr) bool { return f.Cond.End() < held.Pos() && held.Pos() < e.Pos() })
-		if !isOlder && s.proves(f, about, map[*types.Var]bool{}) {
+		if !isOlder && s.proves(f, about, answers{}) {
 			return true
 		}
 	}
@@ -131,7 +141,7 @@ func (s *Scope) replaces(body []ast.Stmt, v *types.Var) bool {
 	return slices.ContainsFunc(body, func(stmt ast.Stmt) bool {
 		assign, ok := stmt.(*ast.AssignStmt)
 
-		return ok && len(assign.Lhs) == 1 && len(assign.Rhs) == 1 && s.Var(assign.Lhs[0]) == v && s.Read(assign.Rhs[0]) == nil
+		return ok && assign.Tok == token.ASSIGN && len(assign.Lhs) == 1 && len(assign.Rhs) == 1 && s.Var(assign.Lhs[0]) == v && s.Read(assign.Rhs[0]) == nil
 	})
 }
 
@@ -361,7 +371,7 @@ func Leaves(body []ast.Stmt) bool {
 }
 
 // proves reports whether f says that a value is one of ours. isIt knows the value.
-func (s *Scope) proves(f Fact, isIt func(ast.Expr) bool, seen map[*types.Var]bool) bool {
+func (s *Scope) proves(f Fact, isIt func(ast.Expr) bool, seen answers) bool {
 	return f.Says(func(f Fact) bool {
 		switch e := f.Cond.(type) {
 		case *ast.BinaryExpr:
@@ -371,15 +381,12 @@ func (s *Scope) proves(f Fact, isIt func(ast.Expr) bool, seen map[*types.Var]boo
 
 				return s.isOurs(e.X, e.Y, isEqual, isIt) || s.isOurs(e.Y, e.X, isEqual, isIt)
 			case token.LSS, token.GEQ, token.GTR, token.LEQ:
-				// slices.Index(allowed, origin) >= 0
-				isFound := f.Is == (e.Op == token.GEQ || e.Op == token.GTR)
-
-				return isFound && s.finds(e.X, isIt)
+				return s.isFound(e.X, e.Op, s.Info.Types[e.Y].Value, f.Is, isIt)
 			}
 		case *ast.IndexExpr:
 			return f.Is && s.finds(e, isIt)
 		case *ast.CallExpr:
-			return s.vouches(e, f.Is, isIt)
+			return s.vouches(e, f.Is, isIt, seen)
 		case *ast.Ident:
 			return s.wasProved(s.Var(e), f.Is, isIt, seen)
 		}
@@ -389,22 +396,37 @@ func (s *Scope) proves(f Fact, isIt func(ast.Expr) bool, seen map[*types.Var]boo
 }
 
 // wasProved reports whether a yes or no in a variable was only given where the value is one of ours.
-func (s *Scope) wasProved(v *types.Var, is bool, isIt func(ast.Expr) bool, seen map[*types.Var]bool) bool {
-	if v == nil || seen[v] {
-		return v != nil // ok = ok || site == origin: as sure as the rest of it
+func (s *Scope) wasProved(v *types.Var, is bool, isIt func(ast.Expr) bool, seen answers) bool {
+	asked := answer{v, is}
+	if proved, ok := seen[asked]; ok {
+		return proved // ok = ok || site == origin: as sure as the rest of it
 	}
 
-	seen[v] = true
+	// Nobody here has checked what the caller gives. A variable without a value starts as a no.
+	if v == nil || !s.settled[v] && !(is && s.empty[v]) {
+		return false
+	}
+
+	within := maps.Clone(seen)
+	within[asked] = true
 
 	given := slices.DeleteFunc(slices.Clone(s.holds[v]), func(held ast.Expr) bool { return s.isAnswer(held, !is) })
-
-	return len(given) > 0 && !slices.ContainsFunc(given, func(held ast.Expr) bool {
-		if !s.isAnswer(held, is) && s.proves(Fact{held, is}, isIt, seen) {
+	proved := len(given) > 0 && !slices.ContainsFunc(given, func(held ast.Expr) bool {
+		if !s.isAnswer(held, is) && s.proves(Fact{held, is}, isIt, within) {
 			return false
 		}
 
-		return !slices.ContainsFunc(s.When(held), func(f Fact) bool { return s.proves(f, isIt, seen) })
+		return !slices.ContainsFunc(s.When(held), func(f Fact) bool { return s.proves(f, isIt, within) })
 	})
+
+	if !proved { // so what was only as sure as this one isn't either
+		maps.DeleteFunc(within, func(_ answer, proved bool) bool { return proved })
+	}
+
+	maps.Copy(seen, within)
+	seen[asked] = proved
+
+	return proved
 }
 
 func (s *Scope) isAnswer(e ast.Expr, is bool) bool {
@@ -424,10 +446,8 @@ func (s *Scope) isOurs(x, y ast.Expr, isEqual bool, isIt func(ast.Expr) bool) bo
 	switch value := s.Info.Types[y].Value; {
 	case s.isNothing(y): // tenants[host] != nil
 		return !isEqual && slices.ContainsFunc(s.Held(x), func(held ast.Expr) bool { return s.finds(held, isIt) })
-	case value != nil && value.Kind() == constant.Int: // slices.Index(allowed, origin) != -1
-		isYes := constant.Sign(value) > 0
-
-		return isEqual == isYes && s.finds(x, isIt)
+	case value != nil && value.Kind() == constant.Int:
+		return s.isFound(x, token.EQL, value, isEqual, isIt)
 	}
 
 	return isEqual && isIt(x) && (s.Read(y) == nil || s.isOwnHost(y) && !s.isOwnHost(x))
@@ -447,25 +467,57 @@ func (s *Scope) isNothing(e ast.Expr) bool {
 	return tv.IsNil() || tv.Value != nil && tv.Value.Kind() == constant.String && constant.StringVal(tv.Value) == ""
 }
 
-// finds reports whether e looks the value up in something of the program's own: known[name], siteByHost(host).
-func (s *Scope) finds(e ast.Expr, isIt func(ast.Expr) bool) bool {
-	switch e := ast.Unparen(e).(type) {
-	case *ast.IndexExpr:
-		_, isMap := typeutil.Under[*types.Map](s.Info.TypeOf(e.X))
-
-		return isMap && s.Read(e.X) == nil && isIt(e.Index)
-	case *ast.Ident:
-		return slices.ContainsFunc(s.holds[s.Var(e)], func(held ast.Expr) bool { return s.finds(held, isIt) })
-	case *ast.CallExpr:
-		fn := typeutil.CalleeFunc(s.Info, e)
-		if fn == nil || !slices.ContainsFunc(e.Args, isIt) {
-			return false
-		}
-
-		return !isOfGo(fn) || strings.HasPrefix(fn.FullName(), "slices.Index")
+// isFound reports whether x op y, answered with is, says that x has found the value:
+// slices.Index(allowed, origin) >= 0, visits[name] > 0. What x gives for a value that
+// isn't there has to be on the other side: 0 from a map, and -1 from slices.Index. A
+// function of the program's own can do either, and siteID(host) != 0 says which.
+func (s *Scope) isFound(x ast.Expr, op token.Token, y constant.Value, is bool, isIt func(ast.Expr) bool) bool {
+	look := s.lookup(x, isIt, map[*types.Var]bool{})
+	if look == nil || y == nil || y.Kind() != constant.Int && y.Kind() != constant.Float {
+		return false
 	}
 
-	return false
+	missing := int64(-1)
+	if call, isCall := look.(*ast.CallExpr); !isCall || op == token.EQL && constant.Sign(y) == 0 && !isOfGo(typeutil.CalleeFunc(s.Info, call)) {
+		missing = 0
+	}
+
+	return constant.Compare(constant.MakeInt64(missing), op, y) != is
+}
+
+// finds reports whether e looks the value up in something of the program's own: known[name], siteByHost(host).
+func (s *Scope) finds(e ast.Expr, isIt func(ast.Expr) bool) bool {
+	return s.lookup(e, isIt, map[*types.Var]bool{}) != nil
+}
+
+// lookup returns the place where e, or what the variable e was given, looks the value up, or nil.
+func (s *Scope) lookup(e ast.Expr, isIt func(ast.Expr) bool, seen map[*types.Var]bool) ast.Expr {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.IndexExpr:
+		if _, isMap := typeutil.Under[*types.Map](s.Info.TypeOf(e.X)); isMap && s.Read(e.X) == nil && isIt(e.Index) {
+			return e
+		}
+	case *ast.Ident:
+		v := s.Var(e)
+		if seen[v] {
+			return nil
+		}
+
+		seen[v] = true
+
+		for _, held := range s.holds[v] {
+			if look := s.lookup(held, isIt, seen); look != nil {
+				return look
+			}
+		}
+	case *ast.CallExpr:
+		fn := typeutil.CalleeFunc(s.Info, e)
+		if fn != nil && slices.ContainsFunc(e.Args, isIt) && (!isOfGo(fn) || strings.HasPrefix(fn.FullName(), "slices.Index")) {
+			return e
+		}
+	}
+
+	return nil
 }
 
 func isOfGo(fn *types.Func) bool {
@@ -473,10 +525,10 @@ func isOfGo(fn *types.Func) bool {
 }
 
 // vouches reports whether the answer of a call means that the value is one of ours.
-func (s *Scope) vouches(call *ast.CallExpr, is bool, isIt func(ast.Expr) bool) bool {
+func (s *Scope) vouches(call *ast.CallExpr, is bool, isIt func(ast.Expr) bool, seen answers) bool {
 	fn := typeutil.CalleeFunc(s.Info, call)
 	if !slices.ContainsFunc(call.Args, isIt) {
-		return fn != nil && is && fn.FullName() == "slices.ContainsFunc" && s.asksEach(call, isIt)
+		return fn != nil && is && fn.FullName() == "slices.ContainsFunc" && !s.isFilledByOne(call) && s.asksEach(call, isIt, seen)
 	}
 
 	if fn == nil {
@@ -492,7 +544,7 @@ func (s *Scope) vouches(call *ast.CallExpr, is bool, isIt func(ast.Expr) bool) b
 		return is != has(refuses) && !has(shapes)
 	}
 
-	if !is {
+	if !is || s.isFilledByOne(call) {
 		return false
 	}
 
@@ -607,7 +659,7 @@ func First(e ast.Expr) ast.Expr {
 }
 
 // asksEach reports slices.ContainsFunc(sites, func(site string) bool { return site == origin }).
-func (s *Scope) asksEach(call *ast.CallExpr, isIt func(ast.Expr) bool) bool {
+func (s *Scope) asksEach(call *ast.CallExpr, isIt func(ast.Expr) bool, seen answers) bool {
 	fn, ok := ast.Unparen(call.Args[1]).(*ast.FuncLit)
 	if !ok || len(fn.Body.List) != 1 {
 		return false
@@ -615,7 +667,7 @@ func (s *Scope) asksEach(call *ast.CallExpr, isIt func(ast.Expr) bool) bool {
 
 	ret, ok := fn.Body.List[0].(*ast.ReturnStmt)
 
-	return ok && len(ret.Results) == 1 && s.proves(Fact{ret.Results[0], true}, isIt, map[*types.Var]bool{})
+	return ok && len(ret.Results) == 1 && s.proves(Fact{ret.Results[0], true}, isIt, seen)
 }
 
 // accepts reports whether no error from call means that the value is one of
@@ -683,7 +735,8 @@ func (s *Scope) IsAnswer(f Fact) bool {
 		case *ast.BinaryExpr:
 			return f.Is == (e.Op == token.EQL) && isError(s.Info.TypeOf(e.X)) && noSuch.MatchString(types.ExprString(e.Y))
 		case *ast.CallExpr:
-			return f.Is && typeutil.IsFunc(typeutil.CalleeFunc(s.Info, e), "errors", "Is") && noSuch.MatchString(types.ExprString(e.Args[1]))
+			return f.Is && typeutil.IsFunc(typeutil.CalleeFunc(s.Info, e), "errors", "Is") && !s.isFilledByOne(e) &&
+				noSuch.MatchString(types.ExprString(e.Args[1]))
 		}
 
 		return false

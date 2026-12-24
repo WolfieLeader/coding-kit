@@ -8,7 +8,12 @@ import (
 	"net/http"
 	"os"
 	"plugin"
+	"slices"
+	"strings"
 	"text/template"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gofiber/fiber/v2"
 )
 
 type draft struct{ Subject, Body string }
@@ -47,3 +52,43 @@ func state(r *http.Request, into any) error {
 }
 
 func ownFile(f *os.File, into any) error { return gob.NewDecoder(f).Decode(into) }
+
+func fiberHeader(c *fiber.Ctx) error {
+	if _, err := plugin.Open(c.Locals("plugin").(string)); err != nil {
+		return err
+	}
+
+	_, err := plugin.Open(c.Get("X-Plugin")) // want `the request picks the code that is loaded`
+	return err
+}
+
+type handler struct{ c *fiber.Ctx }
+
+func (h handler) header() error {
+	_, err := plugin.Open(h.c.Get("X-Plugin")) // want `the request picks the code that is loaded`
+	return err
+}
+
+// A middleware put the name there.
+func ginStored(c *gin.Context) error {
+	_, err := plugin.Open(c.GetString("plugin"))
+	return err
+}
+
+type route struct{ Request *http.Request }
+
+func (route) Pair() (string, string) { return "", "" }
+
+func known() ([]string, func(string) bool) { return nil, nil }
+
+// One call fills both arguments, so the question says nothing about the name.
+func filledByOne(c route) {
+	name, _ := c.Pair()
+	if slices.ContainsFunc(known()) {
+		_, _ = plugin.Open(name) // want `the request picks the code that is loaded`
+	}
+
+	if strings.HasSuffix(c.Pair()) {
+		_, _ = plugin.Open(name) // want `the request picks the code that is loaded`
+	}
+}

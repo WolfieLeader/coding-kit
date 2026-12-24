@@ -47,3 +47,14 @@ func listedLater(w http.ResponseWriter, r *http.Request, sites []string) {
 func fromConfig(own corsOptions) []corsOptions {
 	return []corsOptions{{AllowOriginFunc: own.AllowOriginFunc, AllowCredentials: true}}
 }
+
+// The fields can be set after the options are made.
+func setLater(own func(*http.Request, string) bool) (*corsOptions, corsOptions) {
+	open := &corsOptions{AllowCredentials: true}
+	open.AllowOriginFunc = func(*http.Request, string) bool { return true } // want `every site may read this answer`
+
+	other := corsOptions{AllowOriginFunc: own}
+	other.AllowCredentials = true
+
+	return open, other
+}

@@ -145,3 +145,31 @@ func TestNoType(t *testing.T) {
 		t.Error("nothing is a type")
 	}
 }
+
+func TestTarget(t *testing.T) {
+	t.Parallel()
+
+	value, other := ast.NewIdent("value"), ast.NewIdent("other")
+	to := ast.NewIdent("to")
+	assign := &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent("_"), to}, Rhs: []ast.Expr{ast.NewIdent("first"), value}}
+	spec := &ast.ValueSpec{Names: []*ast.Ident{to}, Values: []ast.Expr{value}}
+
+	for name, tc := range map[string]struct {
+		stmt        ast.Node
+		value, want ast.Expr
+	}{
+		"assigned":               {assign, value, to},
+		"declared":               {spec, value, to},
+		"not in the assignment":  {assign, other, nil},
+		"not in the declaration": {spec, other, nil},
+		"another statement":      {&ast.ExprStmt{X: value}, value, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := typeutil.Target(tc.stmt, tc.value); got != tc.want {
+				t.Errorf("Target = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

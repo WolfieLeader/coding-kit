@@ -228,6 +228,42 @@ func chatMessage(w http.ResponseWriter, r *http.Request, h history) {
 	h.Add(in)
 }
 
+type post struct {
+	OwnerID int64 `db:"owner_id"`
+	Role    string
+	Content string
+}
+
+type gNote struct {
+	gorm.Model
+	Content string
+}
+
+type page struct {
+	Roles   []string
+	IsAdmin bool
+	Parts   []string
+}
+
+// Only the role of a message is a word of the chat. Whose it is, the caller still must not say.
+func ownedText(w http.ResponseWriter, r *http.Request, db *gorm.DB, saved *page) {
+	var in post
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil { // want `whoever sends the request sets OwnerID too: decod`
+		return
+	}
+	savePost(in)
+
+	var note gNote
+	if err := json.NewDecoder(r.Body).Decode(&note); err != nil { // want `whoever sends the request sets ID too: decod`
+		return
+	}
+	db.Create(&note)
+
+	json.NewDecoder(r.Body).Decode(saved) // want `whoever sends the request sets IsAdmin too: decod`
+}
+
+func savePost(post) {}
+
 func otherServer(c *http.Client, req *http.Request) {
 	resp, err := c.Do(req)
 	if err != nil {

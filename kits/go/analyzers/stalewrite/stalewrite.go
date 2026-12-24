@@ -165,11 +165,14 @@ func readRows(s *httpreq.Scope) map[types.Object]bool {
 	return read
 }
 
-// pointed returns the account of &account, and a variable that is a pointer itself.
+// pointed returns the account of &account, and a variable that is a pointer itself,
+// and nil for -balance and !ok.
 func pointed(info *types.Info, e ast.Expr) ast.Expr {
 	switch e := ast.Unparen(e).(type) {
 	case *ast.UnaryExpr:
-		return e.X
+		if e.Op == token.AND {
+			return e.X
+		}
 	case *ast.Ident:
 		if _, ok := typeutil.Under[*types.Pointer](info.TypeOf(e)); ok {
 			return e

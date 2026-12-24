@@ -96,3 +96,15 @@ func canView(find func() error) bool {
 
 	return false
 }
+
+func twoErrors() (error, error) { return nil, nil }
+
+// One call fills both arguments, so nothing here says which error it is.
+func canDelete() bool {
+	ok, err := check()
+	if err != nil && errors.Is(twoErrors()) {
+		return true // want `canDelete says yes when the check itself failed`
+	}
+
+	return ok
+}

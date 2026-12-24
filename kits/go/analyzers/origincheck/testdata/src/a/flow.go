@@ -440,3 +440,37 @@ func setForRoute(w http.ResponseWriter, r *http.Request, routes []route, kind st
 	w.Header().Set("Access-Control-Allow-Origin", "https://app.example.com")
 	w.Header().Set("Access-Control-Allow-Credentials", "true")
 }
+
+// The caller says whether every site is let in, and nothing holds that against a list.
+func whenOpen(w http.ResponseWriter, r *http.Request, allowAll bool) {
+	allowAll = allowAll && r.Method == http.MethodGet
+	if allowAll {
+		w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin")) // want `every site may read this answer`
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+	}
+}
+
+// slices.Index gives -1 for a site that isn't there, and a map gives 0.
+func foundAnywhere(w http.ResponseWriter, r *http.Request, sites []string, counts map[string]int) {
+	origin := r.Header.Get("Origin")
+	if slices.Index(sites, origin) >= -1 || counts[origin] >= 0 {
+		w.Header().Set("Access-Control-Allow-Origin", origin) // want `every site may read this answer`
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+	}
+}
+
+func foundFirst(w http.ResponseWriter, r *http.Request, sites []string) {
+	origin := r.Header.Get("Origin")
+	if slices.Index(sites, origin) == 0 {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+	}
+}
+
+func notFirst(w http.ResponseWriter, r *http.Request, sites []string) {
+	origin := r.Header.Get("Origin")
+	if slices.Index(sites, origin) != 0 {
+		w.Header().Set("Access-Control-Allow-Origin", origin) // want `every site may read this answer`
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+	}
+}
