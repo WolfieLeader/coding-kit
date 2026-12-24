@@ -126,7 +126,7 @@ Copy these templates again if you use them:
 - **`setups/tanstack-start.ts` sets no `gcTime`.** TanStack Query's own default is the same 5 minutes in a browser, and starts no timer on the server, where each query kept one running for 5 minutes.
 - **`go/profiles/*.golangci.yml` report less that is right.** The rest of each check stays on:
   - **`G101` is off.** Betterleaks finds secrets in the code, and this one also reported an address, such as `tokenURL = "https://auth.example.com/oauth/token"`.
-  - **`G204` accepts a program that the code names,** such as `exec.CommandContext(ctx, "git", "rev-parse", ref)`. It still reports a shell, also behind `env`, `sudo` or `docker exec`, and code for `python3 -c` or `node -e`.
+  - **`G204` accepts a program that the code names,** such as `exec.CommandContext(ctx, "git", "rev-parse", ref)`. It still reports a shell, also behind `env`, `sudo` or `docker exec`, and code for `python3 -c`, `bash -lc` or `node --eval`.
   - **`G404` accepts a spread between retries** (`rand.N(time.Second)`) and an order that a test repeats (`rand.New(rand.NewPCG(seed, seed))`). It still reports a letter or a number of a code, and a source that the clock seeds.
   - **`exhaustive` accepts a `default`** for `connect.Code`, `slog.Level`, `syscall.Errno` and `syscall.Signal`, which have more values than a switch can name.
 - **`go/templates/Makefile` waits for a lint in another worktree,** with `golangci-lint run --allow-serial-runners`. The second one ended with exit code 3.

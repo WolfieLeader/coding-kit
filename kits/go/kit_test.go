@@ -108,6 +108,28 @@ func TestEveryLinterIsDecided(t *testing.T) {
 	}
 }
 
+// TestRepositoryFollowsItsProfile fails when the repository's own configuration, a copy of the cli profile with
+// its own exclusions, holds an older pattern than the profile.
+func TestRepositoryFollowsItsProfile(t *testing.T) {
+	t.Parallel()
+
+	profile, err := os.ReadFile("profiles/cli.golangci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	own, err := os.ReadFile(filepath.Join(repoRoot, ConfigFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for line := range strings.Lines(string(profile)) {
+		if strings.Contains(line, " source: ") && !strings.Contains(string(own), line) {
+			t.Errorf("not in %s: %s", ConfigFile, strings.TrimSpace(line))
+		}
+	}
+}
+
 // TestGeneratedFilesAreCurrent fails when a generated file differs from what
 // the decisions and picks render to, or when a stand-in package is left over
 // from a pick that is gone.

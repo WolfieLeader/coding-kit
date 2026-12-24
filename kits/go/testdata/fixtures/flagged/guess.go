@@ -72,6 +72,14 @@ func Wrapped(ctx context.Context, container, script string) error {
 		return fmt.Errorf("sudo: %w", err)
 	}
 
+	if err := exec.CommandContext(ctx, "docker", "exec", container, "bash", "-lc", script).Run(); err != nil { // want gosec
+		return fmt.Errorf("docker: %w", err)
+	}
+
+	if err := exec.CommandContext(ctx, "env", "sh", "-ec", script).Run(); err != nil { // want gosec
+		return fmt.Errorf("env -e: %w", err)
+	}
+
 	return exec.CommandContext(ctx, "docker", "exec", container, "sh", "-c", script).Run() // want gosec
 }
 
@@ -79,6 +87,14 @@ func Wrapped(ctx context.Context, container, script string) error {
 func Evaluate(ctx context.Context, code string) error {
 	if err := exec.CommandContext(ctx, "python3", "-c", code).Run(); err != nil { // want gosec
 		return fmt.Errorf("python: %w", err)
+	}
+
+	if err := exec.CommandContext(ctx, "node", "--eval", code).Run(); err != nil { // want gosec
+		return fmt.Errorf("node --eval: %w", err)
+	}
+
+	if err := exec.CommandContext(ctx, "node", "--eval="+code).Run(); err != nil { // want gosec
+		return fmt.Errorf("node --eval=: %w", err)
 	}
 
 	return exec.CommandContext(ctx, "node", "-e", code).Run() // want gosec
