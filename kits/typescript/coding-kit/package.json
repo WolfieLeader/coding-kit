@@ -1,6 +1,6 @@
 {
   "name": "coding-kit",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Opinionated, composable TypeScript, HTML, and CSS lint, format, typecheck, and custom Oxlint plugin configs for humans and coding agents.",
   "keywords": [
     "oxlint",

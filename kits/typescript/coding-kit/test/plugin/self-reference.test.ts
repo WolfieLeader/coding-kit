@@ -149,12 +149,23 @@ describe("code that leads back to itself", () => {
       writeFileSync(file, `${imports}\nexport const run = async (c, req, res) => {\n${code}\n${USES}${end}\n};\n`);
       return file;
     });
-    const { stdout, error } = spawnSync(
-      join(packageRoot, "node_modules", ".bin", "oxlint"),
-      ["--config", join(folder, ".oxlintrc.json"), "--format", "json", ...files],
-      { encoding: "utf8", cwd: folder, maxBuffer: 2 ** 28, timeout: 30_000 },
+    // 30 seconds of processor time, and not of the clock: beside the other checks of `verify`, 3 seconds of work took 35.
+    const oxlint = join(packageRoot, "node_modules", ".bin", "oxlint");
+    const { stdout, error, signal } = spawnSync(
+      "sh",
+      [
+        "-c",
+        'ulimit -t 30 && exec "$0" "$@"',
+        oxlint,
+        "--config",
+        join(folder, ".oxlintrc.json"),
+        "--format",
+        "json",
+        ...files,
+      ],
+      { encoding: "utf8", cwd: folder, maxBuffer: 2 ** 28, timeout: 280_000 },
     );
-    if (error !== undefined) return [String(error)];
+    if (error !== undefined || signal !== null) return [`oxlint stopped: ${String(error ?? signal)}`];
     const { diagnostics } = JSON.parse(stdout) as {
       readonly diagnostics: readonly { readonly code?: string; readonly message: string; readonly filename: string }[];
     };
@@ -167,9 +178,9 @@ describe("code that leads back to itself", () => {
 
   it("breaks no rule", () => {
     expect(broken(LOOPS)).toEqual([]);
-  }, 40_000);
+  }, 300_000);
 
   it("takes no rule twice the time for each line", () => {
     expect(broken(STEPS.map(chain))).toEqual([]);
-  }, 40_000);
+  }, 300_000);
 });

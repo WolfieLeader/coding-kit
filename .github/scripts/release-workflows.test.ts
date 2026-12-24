@@ -69,6 +69,19 @@ describe("release workflows", () => {
     expect(tags.filter((tag) => !kept.some((pattern) => pattern.test(tag)))).toEqual([]);
   });
 
+  // A release runs only on a tag, so a tool that is missing there shows when it is too late.
+  it("checks a release with every tool that a pull request is checked with", () => {
+    const steps = (file: string) =>
+      (readFileSync(join(root, ".github/workflows", file), "utf8").split("run: pnpm verify:full")[0] ?? "")
+        .split("\n      - ")
+        .filter((step) => step.startsWith("name: ") && /^ {8}run:/m.test(step))
+        .map((step) => step.slice(step.indexOf("run:")).trimEnd());
+    const kit = steps("kit.yml");
+
+    expect(kit.length).toBeGreaterThanOrEqual(4);
+    expect(kit.filter((step) => !steps("publish.yml").includes(step))).toEqual([]);
+  });
+
   it("flags a publish on a push to main, beside a tag, or by hand", () => {
     const job = "jobs:\n  release:\n    steps:\n      - run: cargo publish\n";
     expect(untaggedRelease(`on:\n  push:\n    branches: [main]\n${job}`)).toBe(

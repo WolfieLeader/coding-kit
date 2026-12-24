@@ -2,9 +2,22 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
-## Unreleased
+## 0.4.0
+
+### Highlights
+- **Upgrade if you build SQL text.** 0.3.1 took `escapeRegExp(name)` for an escape, and it leaves `'` as it is, so that query passed.
+- **Eleven new rules for attacks that nothing reported.** They are on, so a project that passed 0.3.1 can get new reports.
+- **Fewer false reports:** 16% fewer on 6 public repositories that the rules had never seen.
+- **A page for every rule**, with bad code, good code and how bad the mistake is.
+- **Tests to copy for what no linter can see**, such as a route that forgot to ask who is calling.
+- **One version for everything:** this package, the Go analyzers, `validate` and the new Blood kit are all 0.4.0.
+
+### Breaking
+- **`ts/lifecycle.ts` requires `onComplete`.** Only if you copy the template again: pass a function that ends the process.
 
 ### Added
+- **A [Blood kit](https://github.com/WolfieLeader/coding-kit/blob/main/kits/blood/README.md)** *(experimental)*, written in Blood: 33 checks for what its compiler and linter accept, 10 of them in SQL. `blood pkg add` installs it from this release's tag.
+- **`go/templates/Makefile` holds every query to text that was written in the code**, with `-sqltext.strict` of the Go analyzers 0.4.0. Leave the flag out while an older project still builds its queries as text.
 - **A page for every rule**, in [`docs/rules`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/docs/rules/README.md) and in the package: why the rule is there, how bad the mistake is ([Critical, High, Medium or Low](https://github.com/WolfieLeader/coding-kit/blob/main/kits/README.md#severity)), a bad example and a good one. The tests run each example. The two Opengrep rules have [a page too](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/docs/opengrep.md). One list per tool says which rules of Oxlint, Effect, Stylelint and `html-validate` are on, and why.
 - **A test that knocks on every route**, for Hono (`testing/route-walk.ts`) and Go (`go/templates/routes/walk_test.go`). It asks the app for its routes, and a new one fails until it refuses a caller with no session, or a person puts it on the public list with a reason. It also reports a write that another site can send, a body with no limit, a signed-in answer that a shared cache may keep, a page that any site can frame, and a debug page. You give it your app, a way to sign in and the public list.
 - **Test helpers for what no linter can see**, for any app that answers a `Request` (`testing/abuse.ts`) and for Go (`go/templates/routes/abuse_test.go`). Each sends what an attacker would and returns a line for each problem: another customer's record by its ID, one password after another, an answer that says who has an account, a negative amount, and twenty requests at once for one coupon.

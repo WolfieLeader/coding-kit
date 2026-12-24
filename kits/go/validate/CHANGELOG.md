@@ -2,7 +2,9 @@
 
 All notable changes to the `validate` Go module (`github.com/WolfieLeader/coding-kit/kits/go/validate`) are documented in this file. A tag `kits/go/validate/vX.Y.Z` releases the `## X.Y.Z` section.
 
-## Unreleased
+## 0.4.0
+
+**Upgrade from 0.1.0**, which every project with this module has: a small body can fill its memory. There is no 0.2 or 0.3. From here on, the version is the one of the rest of `coding-kit`.
 
 ### Security
 - **A small body could fill a server's memory.** Documents under 1 MiB took gigabytes, in every parser of this module. Every version before this one is affected.

@@ -40,7 +40,7 @@ Each kit decides every rule of its tools, on or off, with a one-sentence reason.
 > Let your agent do it. Install the skill, then tell your agent: **"Adopt coding-kit in this repo."**
 
 ```bash
-npx skills add WolfieLeader/coding-kit@v0.3.1 --skill coding-kit
+npx skills add WolfieLeader/coding-kit@v0.4.0 --skill coding-kit
 ```
 
 The [`coding-kit`](./skills/coding-kit/SKILL.md) skill finds your stack, sets up each product that fits it, and plants a bug to prove the checks catch it before it calls the job done. The command installs into Claude Code, Codex, Cursor, Copilot and [other agents](https://www.skills.sh/agent); commit the `skills-lock.json` it writes. [Other ways to install](./SKILLS.md#install-the-coding-kit-skill).
@@ -89,7 +89,7 @@ Run Effect type-aware diagnostics with `pnpm exec effect-tsgo tsrs --noEmit` (or
 
 ```bash
 cp kits/go/profiles/service.golangci.yml .golangci.yml
-go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.3.1
+go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.4.0
 go tool coding-kit ./...
 ```
 
@@ -116,7 +116,7 @@ Copy the kit's files from a tagged commit into your repository and run its tools
 <summary><b>By hand: Blood</b></summary>
 
 ```bash
-blood pkg add https://github.com/WolfieLeader/coding-kit.git --branch main \
+blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag v0.4.0 \
   --path kits/blood --name coding_kit --test --caps Clock,Env,Fs,Process,Stdio
 ```
 

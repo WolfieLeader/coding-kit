@@ -2,7 +2,11 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
-## Unreleased
+## 0.4.0
+
+### Highlights
+- **SQL injection through `pgx` is reported.** Until now nothing in the kit saw it, `gosec` included.
+- **Twelve new analyzers.** They are on, so a project that passed 0.3.1 can get new reports.
 
 ### Added
 - **A page for every analyzer**, in [docs/](docs): what it catches and why, how bad the mistake is ([Critical, High, Medium or Low](https://github.com/WolfieLeader/coding-kit/blob/main/kits/README.md#severity)), code that it reports, and code that it accepts. A test runs every example, so a page can't be wrong.

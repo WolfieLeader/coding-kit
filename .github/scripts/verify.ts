@@ -443,8 +443,20 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       { ...blood, name: "blood packages", args: ["pkg", "fetch"] },
       { ...blood, name: "blood check", args: ["check"], after: "blood packages" },
       { ...blood, name: "blood lint", args: ["lint", "coding_kit"], after: "blood check" },
-      // Some tests compile a new Blood project, which takes 12 s on CI. Blood's own limit is 30 s.
-      { ...blood, name: "blood test", args: ["test", "--timeout", "120"], after: "blood lint" },
+      // Blood's own limit is 30 s. A test that compiles a new Blood project can take 40 s on CI, beside
+      // the other checks, and one test compiles three. The others keep a limit that a slow check fails.
+      {
+        ...blood,
+        name: "blood test",
+        args: [
+          "test",
+          "--timeout",
+          "120",
+          "--timeout",
+          "coding_kit.blood check and blood lint accept the fixtures=360",
+        ],
+        after: "blood lint",
+      },
     );
   }
 
