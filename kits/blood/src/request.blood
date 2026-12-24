@@ -3,12 +3,17 @@ namespace coding_kit
 
 /// How a value of the request gets into an expression.
 priv struct Trail {
+    /// The parameter to look for in place of the request, or "".
+    parameter: str = ""
     /// The variables it goes through.
     names: Vec<str> = []
     seen: Vec<str> = []
     /// `std.path.normalize` or a `resolve` took each `..` out on the way.
     is_normal: bool = false
 }
+
+/// How many variables a path is followed through.
+priv const MAX_NAMES: u64 = 50
 
 /// How many paths a call takes, which are its first arguments. `resolve` and `exists` open nothing.
 priv fn path_count(name: str) -> u64 {
@@ -24,12 +29,24 @@ priv fn path_count(name: str) -> u64 {
     }
 }
 
+/// Which arguments of the call at `i` are the path of a file, also of a call of our own function.
+priv fn path_arguments(code: [Token], program: Program, home: str, i: u64) -> Vec<u64> {
+    if !(code[i].kind is .Name) || call_open(code, i) is .None { return [] }
+    let count = path_count(code[i].text)
+    if count > 0 { return [at for at in 0..count] }
+    let called = callee(code, program, home, code[i].text) ?? return []
+    [at - called.1 for at in called.0.paths if at >= called.1]
+}
+
+/// Whether what the trail looks for gets into the path that is this argument, with no check before it.
+priv fn is_open_path(code: [Token], program: Program, home: str, i: u64, index: u64, move trail: Trail) -> bool {
+    let (from, to) = arguments(code, i).get(index) ?? return false
+    holds_request(code[..i], program, code[from..to], "", mut trail) && !is_checked(code, program, home, i, trail)
+}
+
 priv fn check_path(code: [Token], program: Program, home: str, i: u64, mut found: Vec<Report>) {
-    let args = arguments(code, i)
-    for at in 0..std.num.min(path_count(code[i].text), args.len()) {
-        let trail = Trail {}
-        let path = code[args[at].0..args[at].1]
-        if !holds_request(code[..i], program, path, "", mut trail) || is_checked(code, program, home, i, trail) { continue }
+    for index in path_arguments(code, program, home, i) {
+        if !is_open_path(code, program, home, i, index, Trail {}) { continue }
         found.push(Report {
             line: code[i].line,
             check: "file-path",
@@ -70,7 +87,7 @@ priv fn holds_request(code: [Token], program: Program, expr: [Token], field: str
         let is_struct = (method == "json" || method == "decode") && is_at(expr, i, "<")
         let is_text = !is_struct || is_at(expr, i + 1, "str") || program.texts.contains("${last_part(expr[i + 1].text)}.$field")
         if is_text && !is_harmless(expr, at) && !is_harmless_after(expr, open) {
-            if type_of(code, owner) == "http.Request" && is_from_caller(method) { return true }
+            if trail.parameter.is_empty() && type_of(code, owner) == "http.Request" && is_from_caller(method) { return true }
             if passes_text(name) {
                 if method == "normalize" || method == "resolve" { trail.is_normal = true }
                 continue
@@ -118,11 +135,15 @@ priv fn is_harmless_after(expr: [Token], open: u64) -> bool {
 /// Whether a line of the function gives a variable, or the struct that it is a field of, something of
 /// the request.
 priv fn is_sent(code: [Token], program: Program, name: str, mut trail: Trail) -> bool {
-    if trail.seen.contains(name) || is_number_type(type_of(code, name)) { return false }
+    if trail.seen.contains(name) || trail.seen.len() == MAX_NAMES || is_number_type(type_of(code, name)) { return false }
     trail.seen.push(name.clone())
+    if name == trail.parameter {
+        trail.names.push(name.clone())
+        return true
+    }
     let dot = name.find(".") ?? name.len()
     for i in 0..code.len() {
-        if !(code[i].kind is .Name) { continue }
+        if !(code[i].kind is .Name) || !code[i].text.starts_with(name[..dot]) { continue }
         let field = if code[i].text == name { "" } else { name[std.num.min(dot + 1, name.len())..].clone() }
         let given: Option<(u64, u64)> = if is_push(code[i].text, name) {
             let args = arguments(code, i)
@@ -132,7 +153,7 @@ priv fn is_sent(code: [Token], program: Program, name: str, mut trail: Trail) ->
         } else {
             .None
         }
-        if given is .Some(from) && holds_request(code, program, code[from.0..from.1], field, mut trail) {
+        if given is .Some(from) && from.0 < from.1 && holds_request(code, program, code[from.0..from.1], field, mut trail) {
             trail.names.push(name.clone())
             return true
         }
@@ -189,7 +210,7 @@ priv fn is_check(code: [Token], program: Program, home: str, i: u64, name: str, 
     if call.starts_with("std.path.") { return is_normal && call.starts_with("std.path.is_under") }
     match last_part(call) {
         "contains" | "get" | "get_view" => true
-        method => method.starts_with("is_") || (callee(code, program, home, call) is .Some(_) && (condition(code, i) is .Some(_) || is_at(code, closing(code, open) + 1, "?")))
+        method => method.starts_with("is_") || (callee(code, program, home, call) is .Some(called) && called.0.paths.is_empty() && (condition(code, i) is .Some(_) || is_at(code, closing(code, open) + 1, "?")))
     }
 }
 
@@ -205,7 +226,9 @@ priv fn condition(code: [Token], i: u64) -> Option<u64> {
 /// Whether the check at `i` decides if the call at `sink` runs, or what it gets.
 priv fn is_heeded(code: [Token], i: u64, sink: u64, name: str) -> bool {
     let head = condition(code, i) ?? return true
-    if expression_end(code, head) > sink || (head > 0 && is_at(code, head - 1, "=")) { return true }
+    // `let name = if ...`, and `.Some(name) => if ...`.
+    let is_value = head > 0 && (is_at(code, head - 1, "=") || is_at(code, head - 1, ">"))
+    if expression_end(code, head) > sink || is_value { return true }
     let open = body_open(code, head)
     for at in open..closing(code, open) {
         match code[at].text {

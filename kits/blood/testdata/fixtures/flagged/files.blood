@@ -81,3 +81,22 @@ pub fn read_stripped(req: http.Request) -> std.Vec<u8> needs { std.sys.Fs } fail
     let path = if name.is_empty() { "/srv/files/all" } else { "/srv/files/${name.replace("../", "")}" }
     std.sys.Fs.read(path)?
 }
+
+priv fn save_note(folder: str, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("$folder/$name", std.bytes.of_str(text))?
+}
+
+pub struct Shelf {
+    pub folder: str
+}
+
+priv fn Shelf.save(shelf: Shelf, name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    save_note(shelf.folder, "$name.txt", "")?
+}
+
+/// Our own function opens it, and another one of ours calls that.
+pub fn add_note(req: http.Request, shelf: Shelf) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let name = req.param(0) ?? ""
+    save_note("/srv/notes", name, "")?
+    shelf.save(name)?
+}

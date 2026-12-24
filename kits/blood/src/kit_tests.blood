@@ -104,6 +104,21 @@ pub fn first(found: Option<i64>) -> i64 {
     }
 }
 
+/// A new file is where the new mistakes are. An ignored one is no part of the project.
+test "reads a file that git doesn't track yet, and none that it ignores" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        copy_fixture("clean", t.path())?
+        write_file(t.join(".gitignore")?, ".blood/\nbuild.blood\n")?
+        std.sys.Fs.make_dir_all(t.join(".blood")?)?
+        for name in ["new.blood", "build.blood", ".blood/cached.blood"] {
+            write_file(t.join(name)?, "namespace clean\n\npub struct Login { pub password: str }\n")?
+        }
+        assert places(check_repository(t.path())?) == ["new.blood:3: secret-type"]
+    }
+}
+
 test "a file that was deleted and not staged is no error" {
     provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
         let t = std.r#test.TempDir.new()?
@@ -145,6 +160,16 @@ priv fn found_in(manifest: str, code: str) -> Vec<str> needs { std.sys.Fs } fail
 test "a file that stops inside a call is read to its end" {
     provide { std.sys.SystemFs } {
         assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", "fn f() {\n    g(")?.is_empty()
+    }
+}
+
+/// Blood refuses these files. A crash would hide what is wrong in all the others.
+test "code that Blood can't read stops nothing" {
+    let broken = ["fn f() { let é = 1 }", "fn f(req: http.Request) { std.sys.Fs.read(, x) for (a, b", "fn f() { db.exec(, a) }"]
+    provide { std.sys.SystemFs } {
+        for code in broken {
+            assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", "$code\nfn g() { http.ClientTimeout { total_ms: 0 } }")? == ["app/main.blood:2: deadline-off"]
+        }
     }
 }
 

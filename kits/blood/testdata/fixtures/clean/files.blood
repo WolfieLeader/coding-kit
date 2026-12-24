@@ -108,3 +108,27 @@ pub fn checked(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.Io
     check_name(name)?
     std.sys.Fs.read_text("/srv/files/$name")?
 }
+
+/// The check is in the arm that gives the name.
+pub fn matched(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = match req.param(0) {
+        .Some(given) => if given.contains("/") || given.contains("..") { "missing" } else { given }
+        .None => "index"
+    }
+    std.sys.Fs.read_text("/srv/files/$name")?
+}
+
+priv fn open_note(name: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if name.contains("/") || name.contains("..") { return .None }
+    .Some(std.sys.Fs.read_text("/srv/notes/$name")?)
+}
+
+priv fn save_note(folder: str, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("$folder/$name", std.bytes.of_str(text))?
+}
+
+/// Our own function checks the name, or gets what the caller sends as the text of the file.
+pub fn copy_note(req: http.Request) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = open_note(req.param(0) ?? "")? ?? ""
+    save_note("/srv/notes", "last.txt", "$text ${req.header("X-Note") ?? ""}")?
+}

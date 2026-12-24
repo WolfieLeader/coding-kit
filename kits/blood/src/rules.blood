@@ -305,16 +305,19 @@ priv fn is_redacted_here(code: [Token], name: str) -> bool {
 /// `http.ClientTimeout { total_ms: 0 }`, or `timeout.total_ms = 0` later.
 priv fn check_deadline(code: [Token], i: u64, mut found: Vec<Report>) {
     let value: Option<u64> = .None
+    let has_idle = false
     if last_part(code[i].text) == "ClientTimeout" && is_at(code, i + 1, "{") {
         // The fields of what is inside it are not its own: `-> http.ClientTimeout {` starts a body.
         for item in items(code, i + 1) {
             if is_at(code, item.0, "total_ms") && is_at(code, item.0 + 1, ":") { value = .Some(item.0 + 2) }
+            // A stream has no end, and a limit on the silence in it.
+            if is_at(code, item.0, "idle_ms") && !is_at(code, item.0 + 2, "0") { has_idle = true }
         }
     } else if code[i].text.ends_with(".total_ms") && is_at(code, i + 1, "=") && is_client_timeout(code) {
         value = .Some(i + 2)
     }
     let at = value ?? return
-    if !is_at(code, at, "0") && !is_at(code, at, "0u64") { return }
+    if has_idle || (!is_at(code, at, "0") && !is_at(code, at, "0u64")) { return }
     found.push(Report {
         line: code[at].line,
         check: "deadline-off",

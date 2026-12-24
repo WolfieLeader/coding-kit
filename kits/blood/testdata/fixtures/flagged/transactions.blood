@@ -87,3 +87,32 @@ pub fn close_both(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
         sql.tx(|mut inner: sql.Tx| -> () { let _ = inner.exec(sql"DELETE FROM accounts WHERE id = $to")? })?
     })?
 }
+
+/// Only one of its two callers puts it in a transaction.
+priv fn settle(id: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut inner: sql.Tx| -> () {
+        debit(id)?
+        let _ = inner.exec(sql"UPDATE accounts SET cents = 0 WHERE id = $id")?
+    })?
+}
+
+pub fn settle_both(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () { provide { sql.InTx(tx.id()) } { settle(from)? } })?
+    settle(to)?
+}
+
+pub bundle Store = { sql.Db, std.Log }
+
+pub bundle App = { Store, std.sys.Clock }
+
+priv fn log_visit(id: i64) needs { App } fails { sql.Error } {
+    let _ = sql"INSERT INTO visits (account_id) VALUES ($id)".exec()?
+}
+
+/// It asks for the database by the name of a bundle.
+pub fn visit(id: i64) needs { App } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        log_visit(id)?
+        let _ = tx.exec(sql"UPDATE accounts SET visits = visits + 1 WHERE id = $id")?
+    })?
+}

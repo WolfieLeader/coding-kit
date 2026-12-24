@@ -16,3 +16,8 @@ pub fn stop() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys
 pub fn requests() -> metrics.CounterVec fails { metrics.Error } {
     metrics.CounterVec.new(["route", "status"])?
 }
+
+/// A stream of our own, which ends when it says nothing for a while.
+pub fn events_timeout() -> http.ClientTimeout {
+    http.ClientTimeout { connect_ms: 5_000, headers_ms: 20_000, total_ms: 0, idle_ms: 90_000 }
+}

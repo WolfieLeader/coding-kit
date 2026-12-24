@@ -24,7 +24,7 @@ Every template is self-contained and dependency-free at runtime, except the two 
 | [`testing/route-walk.ts`](testing/route-walk.ts) | CI-tested (`route-walk.test.ts`) | Knocks on every route of a Hono app: 401 without a session unless it is on the reviewed public list, 403 to another site's write, 413 over the body limit, no shared cache, page headers, no debug page | `tests/route-walk.ts` |
 | [`testing/effect/body-limit.test.ts`](testing/effect/body-limit.test.ts) | CI-tested | `effect/http` body limit wired with `Layer.provideMerge` (`Layer.provide` is silently ignored): `limit + 1` bytes → `413`, `limit` bytes → `200` | `tests/body-limit.test.ts` |
 | [`testing/effect/ui-ssr.test.ts`](testing/effect/ui-ssr.test.ts) | CI-tested (`happy-dom`) | `effect/ui` page through `ssr()`, failing with `SsrError` on hydration mismatches that are silent in production | `tests/ssr.test.ts` |
-| [`setups/`](setups/README.md) | Typechecked (`queues.ts` & `auth.ts` CI-tested; DB/Valkey/Hono/TanStack scaffolds) | Recommended stack starters: PG 18 + Valkey 9 compose, Drizzle TLS pool, Hono + Effect bridge, TanStack Start + Query, Valkey cache, fenced queues, auth/JWT, `op://` `env.tpl` | repo root / `src/` |
+| [`setups/`](setups/README.md) | Typechecked (`queues.ts` & `auth.ts` CI-tested; DB/Valkey/Hono/TanStack scaffolds) | Recommended stack starters: PG 19 + Valkey 9 compose, Drizzle TLS pool, Hono + Effect bridge, TanStack Start + Query, Valkey cache, fenced queues, auth/JWT, `op://` `env.tpl` | repo root / `src/` |
 
 ## Runtime Helpers (`ts/`)
 
@@ -44,4 +44,13 @@ Every template is self-contained and dependency-free at runtime, except the two 
 
 ## Adopt
 
-Copy the files you want from the tables above, then update `scripts/feature-map.ts`. They pass the kit's lint and its [`tsconfig/node.json`](../coding-kit/README.md#typescript-bases-coding-kittsconfig) as they are: `pnpm verify` holds them to both.
+Copy the files you want from the tables above, and fix the relative imports of those you move apart. If you copied `verification/`, fill in `scripts/feature-map.ts`.
+
+They pass the kit's lint and its [`tsconfig/node.json`](../coding-kit/README.md#typescript-bases-coding-kittsconfig), and `pnpm verify` holds them to both. Three files do what the kit allows in one place only, so name their place in `oxlint.config.ts`:
+
+```ts
+paths: {
+  config: ["src/config.ts", "src/runtime/env.ts"], // reads process.env
+  schemaBoundary: ["src/runtime/errors.ts", "src/http.ts"], // type predicates; src/http.ts is setups/hono-service.ts
+},
+```

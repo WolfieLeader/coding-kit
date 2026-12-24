@@ -1,6 +1,9 @@
 package routes_test
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -84,6 +87,26 @@ func firstByte(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusInternalServerError)
 }
 
+// readJSON parses the body as JSON, whatever its type says.
+func readJSON(w http.ResponseWriter, r *http.Request) {
+	var value jsontext.Value
+
+	err := json.UnmarshalRead(r.Body, &value)
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	w.WriteHeader(http.StatusBadRequest)
+}
+
+// badRequest reads the whole body, and answers 400 whatever goes wrong.
+func badRequest(w http.ResponseWriter, r *http.Request) {
+	_, _ = io.Copy(io.Discard, r.Body)
+
+	w.WriteHeader(http.StatusBadRequest)
+}
+
 func TestWalk(t *testing.T) {
 	t.Parallel()
 
@@ -99,6 +122,7 @@ func TestWalk(t *testing.T) {
 		{name: "a service that holds"},
 		{name: "a write that never reads its body", add: map[string]http.Handler{"POST /logout": csrf.Handler(signedIn(ok))}},
 		{name: "a write that takes only JSON", add: map[string]http.Handler{"POST /json": signedIn(onlyType("application/json", limited(read)))}},
+		{name: "a write that parses JSON whatever the type says", add: map[string]http.Handler{"POST /json": csrf.Handler(signedIn(limited(http.HandlerFunc(readJSON))))}},
 		{name: "a private cache", add: map[string]http.Handler{"GET /me": signedIn(answerWith(http.StatusOK, "Cache-Control", "private, max-age=60"))}},
 		{name: "X-Frame-Options in place of frame-ancestors", add: map[string]http.Handler{
 			"GET /me": signedIn(page(map[string]string{"Content-Security-Policy": "default-src 'self'", "X-Frame-Options": "DENY"})),
@@ -134,6 +158,7 @@ func TestWalk(t *testing.T) {
 		},
 		{name: "no body limit", add: map[string]http.Handler{"POST /import": csrf.Handler(signedIn(read))}, want: "POST /import: reads all 64 MiB of a body (application/json)"},
 		{name: "a limit that answers something else", add: map[string]http.Handler{"POST /import": csrf.Handler(signedIn(http.HandlerFunc(firstByte)))}, want: "POST /import: answers 500 to a body over the limit (application/json)"},
+		{name: "a limit on an upload that answers 400", add: map[string]http.Handler{"POST /upload": csrf.Handler(signedIn(onlyType(multipartType, limited(http.HandlerFunc(badRequest)))))}, want: "POST /upload: answers 400 to a body over the limit (multipart/form-data"},
 		{
 			name:   "a public write with no body limit",
 			add:    map[string]http.Handler{"POST /webhook": read},

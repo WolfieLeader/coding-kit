@@ -267,6 +267,11 @@ func (w *walker) checkBodyLimit(pattern, method, target string) {
 			return
 		}
 
+		// A JSON route refuses the first bytes of a form, before any limit.
+		if got == http.StatusBadRequest && body.read < 64<<10 {
+			continue
+		}
+
 		if body.read > 0 && got != http.StatusRequestEntityTooLarge {
 			w.report(pattern, "answers %d to a body over the limit (%s), not 413", got, kind)
 			return

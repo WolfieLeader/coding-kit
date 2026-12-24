@@ -13,10 +13,11 @@
 
 ## Quick start
 
-1. Copy `install-blood.sh` into `scripts/`, and `blood-lint.json` next to your `package.blood`. Install Blood, and write its version into your project:
+1. Copy `install-blood.sh` into `scripts/`, and `blood-lint.json` next to your `package.blood`. Install Blood, and write its version into your project. `blood new app` starts one:
 
    ```sh
    sh scripts/install-blood.sh
+   export PATH="$HOME/.local/bin:$PATH"
    blood toolchain use 0.0.19
    ```
 
@@ -25,6 +26,8 @@
    ```text
    grants: [Grant { via: ["coding_kit", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }]
    ```
+
+   Blood takes one `Grant` for each package. If you add `sql.sqlite` later, change this one to `via: ["sql.sqlite", "bsqlite"]`, which then covers the kit too.
 
 3. Add the kit. `--test` keeps it out of the program you ship, and `package.lock` holds the exact commit:
 
@@ -54,7 +57,7 @@
    blood test
    ```
 
-   A mistake fails the test, and prints as `users.blood:12: sql-all-rows: ...`. `blood test` needs Clang. Without your namespace, `blood lint` also reports the packages you fetched.
+   The project must be a Git repository: the kit reads the files that Git doesn't ignore, new ones too. A mistake fails the test, and prints as `users.blood:12: sql-all-rows: ...`. `blood test` needs Clang. Without your namespace, `blood lint` also reports the packages you fetched.
 
 6. Give your agent Blood's own skill, which knows the exact version you run:
 
@@ -85,13 +88,13 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`shell-text`](RULES.md#shell-text) | A value inside a script that `sh -c` or `shell_command` runs | `std.sys.command` with `args`, or `$$1` in the script |
 | [`file-path`](RULES.md#file-path) | What an `http.Request` holds in the path that `std.sys.Fs` opens | A check that the name has no `/` and no `..`, `std.path.file_name`, or a `match` over your own names |
 | [`secret-type`](RULES.md#secret-type) | A `password`, `api_key`, `access_token` and the like of type `str` | `std.Redacted<str>` |
-| [`deadline-off`](RULES.md#deadline-off) | `http.ClientTimeout` with `total_ms: 0` | A limit, or `ClientTimeout.streaming()` |
+| [`deadline-off`](RULES.md#deadline-off) | `http.ClientTimeout` with `total_ms: 0` and no `idle_ms` beside it | A limit, `ClientTimeout.streaming()`, or an `idle_ms` for a stream |
 | [`stop-signal`](RULES.md#stop-signal) | `Signals.open` that has `.Int` and no `.Term` | `[.Int, .Term]` |
 | [`metric-label`](RULES.md#metric-label) | A metric label such as `user_id` or `request_id` | A log field or a trace |
 | [`toolchain-pin`](RULES.md#toolchain-pin) | A project with no `toolchain` | `blood toolchain use 0.0.19` |
 | [`store-in-git`](RULES.md#store-in-git) | Tracked files under `.blood/` | `.blood/` in `.gitignore` |
 
-**The tests keep the list honest.** They run `blood check` and `blood lint` on [80 planted mistakes](testdata/fixtures/flagged) and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
+**The tests keep the list honest.** They run `blood check` and `blood lint` on [93 planted mistakes](testdata/fixtures/flagged) and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
 
 **Blood catches these itself:**
 
@@ -142,13 +145,14 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 
 ## Known limits
 
-- The checks read text and know no types. They follow a value inside one function. `sql-text` also follows the text of a query through your own functions, but not through a service.
+- The checks read text and know no types. They follow a value inside one function. `sql-text` and `file-path` also follow the text of a query and a path through your own functions, but not through a service.
 - `file-path` knows what comes from an `http.Request`. A typed route hands its values over as plain parameters, which look like any other. A path that starts with a folder kept in a variable counts as checked.
-- `sql-tx` reads one block at a time. It also reports a transaction in a function whose callers all put it in `sql.InTx`.
+- `sql-tx` reads one block at a time. It knows the block of `sql.tx` and any block that gets a `sql.Tx`, and not one of your own that gets only the number of the transaction.
+- `sql-tx` is silent in a function that your code calls only in `provide { sql.InTx(...) }`. With another function of the same name in the program it can't tell, and reports.
 - They know the calls of Blood's `sql`, `bsqlite` and `std.sys`. Another driver called directly, such as `pg.Conn.query`, isn't checked.
 - `sql-invalid` runs where the package depends on `bsqlite` or `sql.sqlite`. A query for PostgreSQL gets the other SQL checks only.
 - `secret-type` goes by the name. A browser or a password manager has to hold a password as text, and allows that check.
-- Files under `testdata/` and tests aren't checked.
+- Files under `testdata/`, tests, and files that Git ignores aren't checked.
 - Nothing here checks the origin of a WebSocket upgrade.
 
 The facts behind this page are in [atlases/craft-orgs/blood.md](../../atlases/craft-orgs/blood.md).

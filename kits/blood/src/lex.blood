@@ -91,8 +91,7 @@ priv fn read_tokens(mut r: Reader, is_hole: bool) -> Vec<Token> {
                 if is_hole && depth == 0 { return tokens }
                 depth = depth.saturating_sub(1)
             }
-            let length = if b == '\'' { character_length(r) } else { 1 }
-            let text = r.take(length)
+            let text = if b == '\'' { r.take(character_length(r)) } else { r.take_char() }
             tokens.push(Token { kind: .Other, line, text })
         }
     }

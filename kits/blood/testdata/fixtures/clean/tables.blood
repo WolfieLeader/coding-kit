@@ -159,3 +159,27 @@ pub fn count_same(text: str) -> i64 needs { sql.Db } fails { sql.Error } {
     let title = title ?? return 0
     sql"SELECT count(*) FROM tasks WHERE title = $title".scalar<i64>()?
 }
+
+/// A task with no parent is found by the other branch, and `.None` finds only those.
+pub fn below_or_roots(parent_id: Option<i64>) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT title FROM tasks WHERE (parent_id IS NULL OR parent_id = $parent_id) ORDER BY id".query_as<Task>()?
+}
+
+/// The branch for `.None` is around the inner query.
+pub fn with_child(title: Option<str>) -> Vec<Task> needs { sql.Db } fails { sql.Error } {
+    sql"""
+        SELECT title FROM tasks t
+        WHERE ($title IS NULL OR EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = t.id AND c.title = $title))
+        ORDER BY id
+        """.query_as<Task>()?
+}
+
+pub fn count_below(parent_id: Option<i64>) -> i64 needs { sql.Db } fails { sql.Error } {
+    if parent_id is .None { return 0 }
+    sql"SELECT count(*) FROM tasks WHERE parent_id = $parent_id".scalar<i64>()?
+}
+
+/// SQLite stops at the list, and counts from the start of the inner query.
+pub fn count_titles(ids: Vec<i64>) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"SELECT count(*) FROM (SELECT DISTINCT title, parent_id FROM tasks WHERE id IN ${sql.list(ids)}) kinds".scalar<i64>()?
+}

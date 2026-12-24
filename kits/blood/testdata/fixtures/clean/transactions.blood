@@ -53,3 +53,22 @@ pub fn close(job: Job, id: i64) -> u64 needs { sql.Db, std.Log } fails { sql.Err
         job.exec()
     })?
 }
+
+priv fn settle_one(id: i64) needs { sql.Db } fails { sql.Error } { settle(id)? }
+
+/// Every caller puts it in a transaction, so this one is a savepoint, and each query is in it.
+priv fn settle(id: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut inner: sql.Tx| -> () {
+        debit(id)?
+        let _ = inner.exec(sql"UPDATE accounts SET cents = 0 WHERE id = $id")?
+    })?
+}
+
+pub fn settle_both(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        provide { sql.InTx(tx.id()) } {
+            settle(from)?
+            settle_one(to)?
+        }
+    })?
+}

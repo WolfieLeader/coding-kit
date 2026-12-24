@@ -16,6 +16,8 @@ files.blood:61: file-path
 files.blood:66: file-path
 files.blood:74: file-path
 files.blood:82: file-path
+files.blood:100: file-path
+files.blood:101: file-path
 package.blood:1: toolchain-pin
 queries.blood:4: sql-text
 queries.blood:8: sql-text
@@ -41,6 +43,10 @@ queries.blood:139: sql-text
 queries.blood:147: sql-text
 queries.blood:156: sql-text
 queries.blood:162: sql-text
+queries.blood:178: sql-text
+queries.blood:187: sql-text
+queries.blood:196: sql-text
+queries.blood:200: sql-text
 secrets.blood:5: secret-type
 secrets.blood:6: secret-type
 secrets.blood:10: secret-type
@@ -50,6 +56,7 @@ service.blood:8: stop-signal
 service.blood:12: metric-label
 service.blood:16: metric-label
 service.blood:21: deadline-off
+service.blood:26: deadline-off
 tables.blood:14: sql-invalid
 tables.blood:18: sql-invalid
 tables.blood:25: sql-invalid
@@ -67,6 +74,10 @@ tables.blood:80: sql-no-order
 tables.blood:85: sql-required-column
 tables.blood:88: sql-invalid
 tables.blood:95: sql-null
+tables.blood:100: sql-null
+tables.blood:104: sql-null
+tables.blood:110: sql-null
+tables.blood:118: sql-invalid
 transactions.blood:6: sql-tx
 transactions.blood:15: sql-tx
 transactions.blood:16: sql-tx
@@ -78,3 +89,5 @@ transactions.blood:51: sql-tx
 transactions.blood:67: sql-tx
 transactions.blood:79: sql-tx
 transactions.blood:87: sql-tx
+transactions.blood:94: sql-tx
+transactions.blood:115: sql-tx
