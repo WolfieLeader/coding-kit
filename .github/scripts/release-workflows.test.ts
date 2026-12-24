@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { VERIFY_PARTS } from "./verify.ts";
+import { selectSteps, VERIFY_PARTS } from "./verify.ts";
 
 // A merge to main never releases: only a workflow that runs on a pushed tag, and on nothing else, may publish a
 // package or a GitHub Release. A new registry (PyPI, crates.io) gets its own tag-triggered workflow.
@@ -74,7 +74,7 @@ describe("release workflows", () => {
       return [...block.matchAll(/- "(.+)"/g)].map((match) => `refs/tags/${(match[1] ?? "").replaceAll("*", "1")}`);
     });
 
-    expect(tags).toEqual(["refs/tags/v1.1.1", "refs/tags/kits/go/1/v1.1.1"]);
+    expect(tags).toEqual(["refs/tags/v1.1.1", "refs/tags/kits/blood/v1.1.1", "refs/tags/kits/go/1/v1.1.1"]);
     expect(tags.filter((tag) => !kept.some((pattern) => pattern.test(tag)))).toEqual([]);
   });
 
@@ -118,7 +118,7 @@ describe("release workflows", () => {
     const publishing = readdirSync(join(root, ".github/workflows"))
       .map((file) => [file, readFileSync(join(root, ".github/workflows", file), "utf8")] as const)
       .filter(([, text]) => PUBLISH.test(text));
-    expect(publishing.map(([file]) => file)).toEqual(["publish.yml", "release-go.yml"]);
+    expect(publishing.map(([file]) => file)).toEqual(["publish.yml", "release-blood.yml", "release-go.yml"]);
     expect(publishing.filter(([, text]) => /actions\/cache|^ *cache:/m.test(text)).map(([file]) => file)).toEqual([]);
   });
 
@@ -173,6 +173,112 @@ describe("the check that the branch rules require", () => {
     expect(script).toContain("$RESULT");
     expect(spawnSync("bash", ["-e", "-c", script], { env: { RESULT: result } }).status).toBe(status);
   });
+});
+
+// Whoever may push a tag can put it on any commit, so each release asks whether main has that commit.
+describe.each(["publish.yml", "release-blood.yml", "release-go.yml"])("%s", (file) => {
+  const text = () => readFileSync(join(root, ".github/workflows", file), "utf8");
+
+  it("refuses a tagged commit that is not on main, before it runs anything else", () => {
+    const [first = ""] = text().split("\n    steps:\n")[1]?.split("\n  release:\n") ?? [];
+    expect([...first.matchAll(/^ {6}- name: (.+)$/gm)].slice(0, 2).map((match) => match[1])).toEqual([
+      "Check out repository",
+      "Verify tagged commit is on main",
+    ]);
+
+    const temp = mkdtempSync(join(tmpdir(), "release-"));
+    try {
+      const env = { PATH: process.env["PATH"], GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
+      const git = (...args: readonly string[]) => {
+        const run = spawnSync("git", args, { cwd: temp, encoding: "utf8", env });
+        expect(run.status, run.stderr).toBe(0);
+        return run.stdout.trim();
+      };
+      git("init", "-q", "-b", "main");
+      git("config", "user.name", "Test");
+      git("config", "user.email", "test@example.com");
+      git("remote", "add", "origin", temp);
+      git("commit", "-q", "--allow-empty", "-m", "on main");
+      const merged = git("rev-parse", "HEAD");
+      git("switch", "-q", "-c", "side");
+      git("commit", "-q", "--allow-empty", "-m", "beside main");
+      const beside = git("rev-parse", "HEAD");
+
+      const script = join(temp, "step.sh");
+      writeFileSync(script, stepScript(`.github/workflows/${file}`, "Verify tagged commit is on main"));
+      const check = (sha: string) =>
+        spawnSync("bash", ["-eo", "pipefail", script], {
+          cwd: temp,
+          encoding: "utf8",
+          env: { ...env, GITHUB_REF_TYPE: "tag", GITHUB_REF_NAME: "v1.2.3", GITHUB_SHA: sha },
+        });
+      expect(check(merged).status).toBe(0);
+      expect(check(beside).status).toBe(1);
+      expect(check(beside).stdout).toContain("is not on origin/main");
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
+  it("starts with no rights, keeps no token on disk, and writes only after its first job", () => {
+    expect(text()).toMatch(/^permissions: \{\}$/m);
+    expect(text().match(/persist-credentials: false/g)).toHaveLength(text().match(/actions\/checkout@/g)?.length ?? 0);
+    const jobs = (text().split("\njobs:\n")[1] ?? "").split(/^(?= {2}[a-z]+:$)/m);
+    const writers = jobs.filter((job) => job.includes("contents: write"));
+    expect(writers).toHaveLength(1);
+    expect(writers.filter((job) => !/^ {4}needs: \w+$/m.test(job))).toEqual([]);
+  });
+});
+
+// The release tests the kit without `verify.ts`, which needs every other tool too.
+it("release-blood.yml runs the Blood kit's checks as a pull request does", () => {
+  const steps = selectSteps(["kits/blood/src/kit.blood"]).filter((step) => step.program === "blood");
+  const commands = steps.map((step) =>
+    ["blood", ...step.args.map((arg) => (arg.includes(" ") ? `"${arg}"` : arg))].join(" "),
+  );
+
+  expect(commands).toHaveLength(4);
+  expect(steps.every((step) => step.cwd === "kits/blood")).toBe(true);
+  const script = stepScript(".github/workflows/release-blood.yml", "Check, lint and test the kit");
+  expect(
+    script
+      .trim()
+      .split("\n")
+      .map((line) => line.trim()),
+  ).toEqual(["cd kits/blood", ...commands]);
+});
+
+// The README's badges find a release by its title, and only the npm package may be the Latest one.
+it.each([
+  ["release-blood.yml", "kits/blood/v0.4.0", "coding-kit-blood@v0.4.0", false],
+  ["release-blood.yml", "kits/blood/v0.5.0-rc.1", "coding-kit-blood@v0.5.0-rc.1", true],
+  ["release-go.yml", "kits/go/analyzers/v0.4.0", "coding-kit-go@v0.4.0", false],
+  ["release-go.yml", "kits/go/validate/v0.4.0", "coding-kit-validate-go@v0.4.0", false],
+  ["release-go.yml", "kits/go/other/v0.1.0", "kits/go/other@v0.1.0", false],
+])("%s titles the release of %s as %s", (file, tag, title, isPrerelease) => {
+  const temp = mkdtempSync(join(tmpdir(), "release-"));
+  try {
+    // `gh release view` fails until EXISTS is set, and any other command prints its arguments.
+    writeFileSync(join(temp, "gh"), '#!/bin/sh\n[ "$2" = view ] && exit "${EXISTS:-1}"\nprintf "%s\\n" "$@"\n', {
+      mode: 0o755,
+    });
+    const script = join(temp, "step.sh");
+    writeFileSync(script, stepScript(`.github/workflows/${file}`, "Create or update GitHub Release"));
+    const release = (env: Record<string, string>) => {
+      const run = spawnSync("bash", ["-eo", "pipefail", script], {
+        encoding: "utf8",
+        env: { PATH: `${temp}:${String(process.env["PATH"])}`, RUNNER_TEMP: "/tmp", GITHUB_REF_NAME: tag, ...env },
+      });
+      expect(run.status, run.stderr).toBe(0);
+      return run.stdout.trim().split("\n");
+    };
+    const args = ["--verify-tag", "--latest=false", "--title", title, "--notes-file", "/tmp/notes.md"];
+    const want = [tag, ...args, ...(isPrerelease ? ["--prerelease"] : [])];
+    expect(release({})).toEqual(["release", "create", ...want]);
+    expect(release({ EXISTS: "0" })).toEqual(["release", "edit", ...want]);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 });
 
 describe.each([".github/workflows/publish.yml", "kits/github-actions/templates/publish-npm.yml"])("%s", (workflow) => {

@@ -68,6 +68,9 @@ describe("selectSteps", () => {
     // .github/scripts/release-workflows.test.ts compares the workflows with the parts, and with the branch rules.
     [".github/scripts/verify.ts", "release unit tests"],
     [".github/rulesets/main.json", "release unit tests"],
+    // .github/scripts/release-notes.test.ts reads the Blood kit's version and its notes.
+    ["kits/blood/CHANGELOG.md", "release unit tests"],
+    ["kits/blood/package.blood", "release unit tests"],
   ])("a change to %s runs %s", (file, name) => {
     expect(selectSteps([file]).map((step) => step.name)).toContain(name);
   });

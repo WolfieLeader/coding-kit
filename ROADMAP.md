@@ -164,6 +164,6 @@ First check whether `kube-linter`, TFLint, Trivy or `hadolint` has it. A rule en
 ## Done
 
 - The facts-only [atlases](atlases/README.md), and the decisions, configs and tests of every kit in the table above.
-- One release per artifact, each with its own changelog: the npm package (`vX.Y.Z`, the tag that Blood installs its kit from too), the Go analyzers (`kits/go/analyzers/vX.Y.Z`) and `validate` (`kits/go/validate/vX.Y.Z`).
+- One release per artifact, each with its own changelog: the npm package (`vX.Y.Z`), the Go analyzers (`kits/go/analyzers/vX.Y.Z`), `validate` (`kits/go/validate/vX.Y.Z`) and the Blood kit (`kits/blood/vX.Y.Z`).
 - Pinned, checksum-verified installers for every tool ([`kits/repo/tools/`](kits/repo/tools/README.md)).
 - Bun 1.5 as a runtime (`bun`, `bun-compile`), with rules for `bun compile` and prebuilt Zod parsers ([atlas](atlases/bun/README.md)).

@@ -30,7 +30,7 @@ What a folder's own `README.md` doesn't say at once:
 | --- | --- |
 | `.githooks/` | A link to `kits/repo/githooks/`: this repository runs the hooks it ships |
 | `.agents/skills`, `.claude/skills` | Links to `skills/`. Claude Code reads only `.claude/skills` |
-| `kits/` | `kits/repo` is what every repository gets. `kits/typescript/coding-kit` is the npm package, with 100 custom Oxlint rules. `kits/go/analyzers` and `kits/go/validate` are Go modules with their own releases |
+| `kits/` | `kits/repo` is what every repository gets. `kits/typescript/coding-kit` is the npm package, with 100 custom Oxlint rules. `kits/go/analyzers` and `kits/go/validate` are Go modules, and `kits/blood` is a Blood package, each with its own releases |
 | `corpus/` | Every report that the TypeScript and Go rules make on 15 pinned public repositories, with labels, and each rule's score |
 | `invariants/` | Each rule that two or more kits share, with the cases that TypeScript, Go and Blood must agree on |
 
@@ -51,6 +51,6 @@ What a folder's own `README.md` doesn't say at once:
 - **Exact tool parity:** keep `kits/go/decisions.yaml` and `kits/repo/tools/tools.tsv` pinned to the same Go and `golangci-lint` releases (`sh kits/repo/tools/check.sh` fails otherwise); `kits/go/checks.yaml` lists the checks that release has.
 - **Worktrees:** reuse a worktree when possible. Remove a clean, merged worktree you created once done.
 - **Commits:** Conventional Commits, never on `main`, no AI/tool attribution lines.
-- **Releases:** a `vX.Y.Z` tag publishes the npm package (`publish.yml`) and a `kits/go/<module>/vX.Y.Z` tag releases that Go module, such as `kits/go/analyzers/v0.4.0` (`release-go.yml`); each needs a `## X.Y.Z` section in its `CHANGELOG.md`, and only maintainers push tags. A merge to `main` never releases: only a workflow that runs on a pushed tag alone may publish (`.github/scripts/release-workflows.test.ts`), so a new registry such as PyPI or crates.io gets its own tag workflow.
+- **Releases:** a `vX.Y.Z` tag publishes the npm package (`publish.yml`), a `kits/go/<module>/vX.Y.Z` tag releases that Go module, such as `kits/go/analyzers/v0.4.0` (`release-go.yml`), and a `kits/blood/vX.Y.Z` tag releases the Blood kit as `coding-kit-blood@vX.Y.Z` (`release-blood.yml`); each needs a `## X.Y.Z` section in its `CHANGELOG.md`, and only maintainers push tags. A merge to `main` never releases: only a workflow that runs on a pushed tag alone may publish (`.github/scripts/release-workflows.test.ts`), so a new registry such as PyPI or crates.io gets its own tag workflow.
 - **Agent permissions:** `.claude/settings.json` (a superset of `kits/repo/claude/settings.json`) denies secret reads, `--no-verify`, release tags, publishing, force pushes and git commands that throw work away, and asks before a merge or a deploy. When a rule denies or asks, take the safe path instead of rewording around it.
 - **Every harness:** never read secret files (`.env`, keys, credentials) or edit `.git/` with any tool; Codex has no permission rules here, only its sandbox.
