@@ -729,6 +729,17 @@ pub fn client_for(host: str) -> http.ClientFetchConfig {
 }
 ```
 
+✅ A client that only calls services in your own network needs an exception that says so. Compare the host first:
+
+```blood
+pub fn client_inside(host: str) -> http.ClientFetchConfig {
+    if host.ends_with(".svc.cluster.local") { return http.ClientFetchConfig { allow_http: true } }
+    http.ClientFetchConfig {}
+}
+```
+
+Where the code can't see the host, such as a service named `billing` in Compose, keep that client in a file of its own and allow the check there, with a comment that says why: `["--allow", "plain-http:src/internal_client.blood"]`.
+
 ## body-struct
 
 **Severity:** 🟠 High
@@ -932,7 +943,9 @@ pub fn issue(user: str, now: i64, key: jwt.SigningKey) -> str fails { jwt.Error 
 
 **Severity:** 🟠 High
 
-When the question itself fails, the answer is yes. Whoever can slow your database down is then an admin. `blood lint` reports the same in a `catch { _ => true }`, and not after `??`.
+When a call in the question fails, the answer is yes. Whoever can slow your database down is then an admin. `blood lint` reports the same in a `catch { _ => true }`, and not after `??`.
+
+The kit runs the question twice: once where the call fails, and once where it works. It reports a yes that the failure made. A write after the answer, such as `UPDATE users SET seen = 1`, can fail as it likes.
 
 ❌ No answer means yes:
 
@@ -942,11 +955,30 @@ pub fn is_admin(id: i64) -> bool needs { sql.Db } {
 }
 ```
 
+❌ No answer means no ban. The same goes for `?? .None` before `ban is .None`, and for `?? false` before `!banned`:
+
+```blood
+pub fn can_post(id: i64) -> bool needs { sql.Db } {
+    let bans = sql"SELECT count(*) FROM bans WHERE user_id = $id".scalar<i64>() ?? 0
+    bans == 0
+}
+```
+
 ✅ No answer means no:
 
 ```blood
 pub fn is_admin(id: i64) -> bool needs { sql.Db } {
     sql"SELECT is_admin FROM users WHERE id = $id".scalar<bool>() ?? false
+}
+```
+
+✅ The failure leaves with a no. The `true` at the end stays, for whoever isn't banned:
+
+```blood
+pub fn can_post(id: i64) -> bool needs { sql.Db } {
+    let is_banned = sql"SELECT is_banned FROM users WHERE id = $id".scalar<bool>() ?? return false
+    if is_banned { return false }
+    true
 }
 ```
 

@@ -41,7 +41,7 @@ priv enum Use {
     /// A hole of a query with `.None` in it, and one with a WHERE that has no filter. `from` is the number of the hole.
     NoValue
     NoFilter
-    /// The `true` that a question comes to when a call in it failed.
+    /// Where a question comes to a yes only because a call in it failed.
     Yes
     /// The JSON of a token that says no end.
     Endless
@@ -503,6 +503,60 @@ priv fn search(program: Program, code: [Token], place: Place, quest: Quest, want
 }
 
 priv fn run_once(program: Program, code: [Token], place: Place, quest: Quest, move choices: Vec<bool>) -> Run {
+    let (r, answer) = run_to_end(program, code, place, quest, move choices)
+    if quest.aim != .Broken { return r }
+    let .Some(failure) = r.broken else { return r }
+    let .Some(yes) = answer else { return r }
+    // What was asked after the failure can be the reason for the yes.
+    if failure.asked != r.asked || !(yes.what is .Truth(true)) { return r }
+    if yes_by_failure(program, code, place, quest, yes, failure, mut r) is .Some(at) { keep(Arrival { use: .Yes, at, from: at }, mut r) }
+    r
+}
+
+/// How many ways on from one failure are compared with it.
+priv const MAX_WAYS: u64 = 40
+
+/// Goes the way of a run again with its failed call working, and says where the failure alone made the yes: at
+/// the `true` that only a failure comes to, or at the call. After a best-effort write the yes stays, and it is .None.
+priv fn yes_by_failure(program: Program, code: [Token], place: Place, quest: Quest, yes: Value, failure: Failure, mut r: Run) -> Option<u64> {
+    let works = r.choices.slice(0, failure.asked - 1)
+    works.push(true)
+    let next: Vec<Vec<bool>> = [works]
+    let own: Option<u64> = try yes.type_name.parse_u64()
+    let is_no = false
+    for _ in 0..MAX_WAYS {
+        let choices = next.pop() ?? break
+        let count = choices.len()
+        let (other, answer) = run_to_end(program, code, place, quest, choices)
+        r.steps += other.steps
+        // A later failure has a run of its own.
+        if other.broken is .Some(later) && later.asked > failure.asked { continue }
+        if answer is .Some(value) {
+            // In `if banned { return false }; true` the `true` is right, and the lost failure is wrong.
+            if !(value.what is .Truth(true)) { is_no = true } else if value.type_name == yes.type_name { own = .None }
+        }
+        for k in count..other.asked {
+            let way = other.choices.slice(0, k)
+            way.push(false)
+            next.push(way)
+        }
+    }
+    if !is_no { return .None }
+    // No entry in a list is an answer. Only code that says yes to it in so many words lets a stranger in.
+    if own is .None && is_lookup(code, failure.at) { .None } else { .Some(own ?? failure.at) }
+}
+
+/// Whether the `??` at `at` stands after a look into a list or a map: `blocked.get(ip) ?? false`.
+priv fn is_lookup(code: [Token], at: u64) -> bool {
+    if !is_at(code, at, "?") || !is_at(code, at + 1, "?") { return false }
+    let open = opening(code, at - 1) ?? return false
+    let name = code[open.saturating_sub(1)].text.clone()
+    let method = last_part(name).clone()
+    !is_capital(name) && ["find", "get", "get_cloned", "get_view", "pop", "remove"].any({ own => own == method })
+}
+
+/// One run, and what the function comes to in it. .None is for a run that stops the program or takes too long.
+priv fn run_to_end(program: Program, code: [Token], place: Place, quest: Quest, move choices: Vec<bool>) -> (Run, Option<Value>) {
     let r = Run { quest: quest.clone(), home: place.home.clone(), offset: place.offset, call: (0, 0), choices }
     let start = body_start(code)
     for i in 1..start {
@@ -515,18 +569,15 @@ priv fn run_once(program: Program, code: [Token], place: Place, quest: Quest, mo
         r.names.push((name.clone(), value))
     }
     let open = body_open(code, start)
-    if open >= code.len() { return r }
-    let answer = match (try run_block(program, code, open, mut r)) {
-        .Ok(value) => value
-        .Err(Left.Return(value)) => value.clone()
-        .Err(_) => unit()
-    }
-    if quest.aim == .Broken && r.broken == .Some(r.asked) && answer.what is .Truth(true) && !answer.type_name.is_empty() {
-        let at = answer.type_name.parse_u64() catch { std.Overflow | std.Malformed => return r }
-        keep(Arrival { use: .Yes, at, from: at }, mut r)
+    if open >= code.len() { return (r, .None) }
+    let answer: Option<Value> = match (try run_block(program, code, open, mut r)) {
+        .Ok(value) => .Some(value)
+        .Err(Left.Return(value)) => .Some(value.clone())
+        .Err(Left.Fail(why)) => .Some(why.clone())
+        .Err(_) => .None
     }
     if !is_varied(r) { for item in r.cached.clone() { keep(item.0.clone(), mut r) } }
-    r
+    (r, answer)
 }
 
 /// Whether a function does any of what a run looks for. A value of a query matters only when it can be missing.

@@ -410,7 +410,7 @@ pub fn is_admin_of(id: i64) -> bool needs { sql.Db, std.sys.Stdio } {
         true // want fail-open
     } }
 }
-pub fn can_edit2(id: i64) -> bool needs { sql.Db } {
+pub fn can_edit_2(id: i64) -> bool needs { sql.Db } {
     let found = sql"SELECT may_edit FROM users WHERE id = $id".scalar<bool>()
         ?? true // want fail-open
     found
@@ -425,13 +425,13 @@ pub fn is_banned(id: i64) -> bool needs { sql.Db } {
     sql"SELECT is_banned FROM users WHERE id = $id".scalar<bool>() ?? false // a ban that fails open: want fail-open?
 }
 pub fn can_read(id: i64) -> bool needs { sql.Db } {
-    let count = sql"SELECT count(*) FROM bans WHERE user_id = $id".scalar<i64>() ?? 0
+    let count = sql"SELECT count(*) FROM bans WHERE user_id = $id".scalar<i64>() ?? 0 // want fail-open
     count == 0
 }
 pub fn f_ok1(id: i64) -> bool needs { sql.Db } {
     sql"SELECT show_ads FROM users WHERE id = $id".scalar<bool>() ?? true
 }
-pub fn can_edit3(id: i64, locked: Map<i64, bool>) -> bool {
+pub fn can_edit_3(id: i64, locked: Map<i64, bool>) -> bool {
     let is_locked = locked.get(id) ?? true
     !is_locked
 }

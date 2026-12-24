@@ -41,6 +41,8 @@ priv struct Value {
     place: str = ""
     /// Its type is no Option, so it can't be missing.
     is_there: bool = false
+    /// Whether the call that gave it worked, so it is an `.Ok`.
+    has_worked: bool = false
 }
 
 /// Why a line isn't the last one that runs before the next.
@@ -126,13 +128,20 @@ priv struct Run {
     /// The answers that a shared cache may keep, how deep in the stack each is, and what they vary by.
     cached: Vec<(Arrival, u64)> = []
     varies: str = ""
-    /// How many answers this run had taken when a call in the first function failed.
-    broken: Option<u64> = .None
+    /// The last call of the first function that failed.
+    broken: Option<Failure> = .None
     places: Vec<str> = []
     hints: Vec<Hint> = []
     /// The numbers that the length of the bad text is compared with.
     lengths: Vec<u64> = []
     found: Vec<Arrival> = []
+}
+
+/// A call that failed: how many answers the run had taken by then, and the token that says so, such as `??`.
+@derive(Copy)
+priv struct Failure {
+    asked: u64
+    at: u64
 }
 
 /// How long one run may take, how many functions deep it goes, and how often it goes round a loop.
@@ -462,7 +471,7 @@ priv fn eval(program: Program, code: [Token], from: u64, to: u64, mut r: Run) ->
             if is_missing(left, mut r) { return eval(program, code, right, to, mut r)? }
             let is_known = !(left.what is .Unknown) || left.owner == .Bad || !left.place.is_empty()
             // What stands in for a value that nobody knows can use the bad text, or leave.
-            let is_other = !is_known && if r.quest.aim == .Broken { can_fail(left, mut r) } else { does_more(code, right, to) && !choose(mut r) }
+            let is_other = !is_known && if r.quest.aim == .Broken { can_fail(left, at, mut r) } else { does_more(code, right, to) && !choose(mut r) }
             if is_other { eval(program, code, right, to, mut r)? } else { Value { place: if is_login(left.place) { left.place.clone() } else { "" }, ..left } }
         }
         .Or | .And => {
@@ -809,13 +818,13 @@ priv fn eval_after(program: Program, code: [Token], move first: Value, start: u6
         let is_call = next > 0 && is_closer(code[next - 1])
         if is_at(code, next, "?") {
             if is_case(value, "None") || is_case(value, "Err") { fail .Fail(value) }
-            if is_call && can_fail(value, mut r) { fail .Fail(failed(failure())) }
+            if is_call && can_fail(value, next, mut r) { fail .Fail(failed(failure())) }
             value.place = ""
             next += 1
         } else if is_at(code, next, "catch") && is_at(code, next + 1, "{") {
             if is_case(value, "Err") || is_case(value, "None") {
                 value = run_arms(program, code, next + 1, payload(value), mut r)?
-            } else if is_call && can_fail(value, mut r) {
+            } else if is_call && can_fail(value, next, mut r) {
                 value = run_arms(program, code, next + 1, failure(), mut r)?
             }
             next = closing(code, next + 1) + 1
@@ -850,9 +859,9 @@ priv fn failed(move why: Value) -> Value { case_value("Err", [("0", why)]) }
 priv fn payload(v: Value) -> Value { if v.what is .Parts { fields, .. } && !fields.is_empty() { fields[0].1.clone() } else { unit() } }
 
 /// Whether a call that nobody knows fails this time. Outside a `try` that would only end the run.
-priv fn can_fail(v: Value, mut r: Run) -> bool {
+priv fn can_fail(v: Value, at: u64, mut r: Run) -> bool {
     if !(v.what is .Unknown) || (r.nets == 0 && r.quest.aim != .Broken) || choose(mut r) { return false }
-    note_broken(v, mut r)
+    note_broken(v, at, mut r)
     true
 }
 
@@ -861,9 +870,9 @@ priv const FILE_STATE: str = "file state"
 
 /// Keeps that a call of the question itself failed. `can_create_file` may say yes when there is no such file, and
 /// `is_allowed` may not.
-priv fn note_broken(v: Value, mut r: Run) {
+priv fn note_broken(v: Value, at: u64, mut r: Run) {
     let is_about_file = v.type_name == FILE_STATE && !RIGHTS.any({ word => word != "can" && names_any(r.quest.question, [word.clone()]) })
-    if r.stack.is_empty() && !is_about_file { r.broken = .Some(r.asked) }
+    if r.stack.is_empty() && !is_about_file { r.broken = .Some(Failure { asked: r.asked, at }) }
 }
 
 /// `xs[i]` and `text[a..b]`.
@@ -984,7 +993,8 @@ priv fn eval_name(program: Program, code: [Token], i: u64, to: u64, mut r: Run) 
             if !is_at(code, i + 1, "{") {
                 let (first, next) = eval_word(program, code, i + 1, to, mut r)?
                 let value = eval_after(program, code, first, next, to, mut r)?
-                return (if can_fail(value, mut r) { failed(failure()) } else { value }, to)
+                if can_fail(value, i, mut r) { return (failed(failure()), to) }
+                return (Value { has_worked: true, ..value }, to)
             }
             return (caught(try run_block(program, code, i + 1, mut r))?, closing(code, i + 1) + 1)
         }
@@ -1182,16 +1192,23 @@ priv fn is_case_match(program: Program, code: [Token], at: u64, name: str, value
     if name == "None" && !(value.what is .Unknown) { return is_missing(value, mut r) }
     let inside = value.clone()
     if name == "Err" {
-        if !is_case(value, "Err") && !(value.what is .Unknown) { return false }
-        if value.what is .Unknown {
+        if !is_case(value, "Err") && (value.has_worked || !(value.what is .Unknown)) { return false }
+        // After an `.Ok` that didn't fit, nobody has to ask.
+        let has_failed = r.broken is .Some(last) && last.asked == r.asked
+        if value.what is .Unknown && !has_failed {
             if choose(mut r) { return false }
-            note_broken(value, mut r)
+            note_broken(value, at, mut r)
         }
         inside = if is_case(value, "Err") { payload(value) } else { failure() }
     } else if name == "None" {
         return is_missing(value, mut r) || (value.place.is_empty() && value.owner != .Bad && !choose(mut r))
     } else if is_full {
-        if value.what is .Unknown && value.place.is_empty() && value.owner != .Bad && !choose(mut r) { return false }
+        let is_ok = name == "Ok" && value.has_worked
+        if !is_ok && value.what is .Unknown && value.place.is_empty() && value.owner != .Bad && !choose(mut r) {
+            // What is no `.Ok` failed, and what is no `.Some` is only missing.
+            if name == "Ok" { note_broken(value, at, mut r) }
+            return false
+        }
         inside.place = ""
     } else if value.what is .Parts { name: own, .. } {
         if own != name { return false }

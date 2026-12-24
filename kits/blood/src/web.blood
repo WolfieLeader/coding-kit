@@ -180,7 +180,7 @@ priv fn check_plain_http(code: [Token], flags: Vec<Arrival>, i: u64, mut found: 
     found.push(Report {
         line: code[i].line,
         check: "plain-http",
-        message: "everyone on the way can read and change what goes over http://: leave $name out, and it is false",
+        message: "everyone on the way can read and change what goes over http://: leave $name out, and it is false. A client that only calls your own network needs an exception that says so: compare the host before you turn $name on, or run the kit with --allow plain-http:<this file>",
     })
 }
 

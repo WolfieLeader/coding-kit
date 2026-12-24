@@ -9,10 +9,17 @@ priv const RIGHTS: [str; 18] = [
 /// A limiter that lets a caller through while its store is down does so on purpose.
 priv const LIMITS: [str; 5] = ["cache", "limit", "limiter", "quota", "rate"]
 
-/// The words of a question whose yes stops someone: `is_login_required`.
-priv const STRICT: [str; 16] = [
-    "banned", "blocked", "denied", "disabled", "enabled", "expired", "invalid", "locked", "missing", "needed",
-    "needs", "private", "required", "requires", "restricted", "revoked",
+/// What someone who may do something does, as in the Go kit's failopen: `can_edit`, and not `can_retry`.
+priv const ACTS: [str; 28] = [
+    "act", "approve", "assign", "change", "comment", "create", "delete", "do", "download", "edit", "invite", "join",
+    "list", "manage", "modify", "open", "perform", "post", "publish", "read", "remove", "see", "send", "update",
+    "upload", "use", "view", "write",
+]
+
+/// The words of a question whose yes stops someone: `is_login_required`, `is_not_allowed`.
+priv const STRICT: [str; 20] = [
+    "banned", "blocked", "denied", "disabled", "enabled", "expired", "forbidden", "has_no", "invalid", "is_not",
+    "locked", "missing", "needed", "needs", "private", "refused", "required", "requires", "restricted", "revoked",
 ]
 
 /// The name of the function, when it is one that answers such a question with a yes or a no, or "".
@@ -26,7 +33,11 @@ priv fn question(code: [Token]) -> str {
 }
 
 /// Whether a yes to this lets someone in.
-priv fn lets_in(name: str) -> bool { names_any(name, RIGHTS) && !names_any(name, LIMITS) && !names_any(name, STRICT) }
+priv fn lets_in(name: str) -> bool {
+    let all = "_${name}_"
+    let is_right = RIGHTS.any({ word => word != "can" && all.contains("_${word}_") }) || ACTS.any({ act => all.contains("_can_${act}_") })
+    is_right && !names_any(name, LIMITS) && !names_any(name, STRICT)
+}
 
 priv fn names_any(name: str, words: [str]) -> bool {
     let all = "_${name}_"
@@ -49,12 +60,11 @@ priv fn asks_right(code: [Token], from: u64, to: u64) -> bool {
     t.kind is .Name && lets_in(name) && (is_question_name(name) || (is_at(code, from + 1, "(") && from + 1 < to))
 }
 
-/// `may(user) ?? true`, about who may do what, and a question that says yes when a call in it fails. `blood lint`
-/// reports `catch { _ => true }`.
+/// `may(user) ?? true`, about who may do what, and a question whose no turns into a yes when a call in it fails.
+/// `blood lint` reports `catch { _ => true }`.
 priv fn check_fail_open(code: [Token], program: Program, place: Place, mut found: Vec<Report>) {
     let name = question(code)
-    let has_yes = lets_in(name) && code.any({ t => t.kind is .Name && t.text == "true" })
-    let all = if has_yes { [a.at for a in search(program, code, place, Quest { aim: .Broken, question: name }, []).found if a.use == .Yes] } else { [] }
+    let all = if lets_in(name) { [a.at for a in search(program, code, place, Quest { aim: .Broken, question: name }, []).found if a.use == .Yes] } else { [] }
     for i in 3..code.len() {
         let is_default = is_at(code, i, "true") && is_at(code, i - 1, "?") && is_at(code, i - 2, "?") && asks_right(code, chain_start(code, i - 2), i - 2)
         // The lint has this one.
@@ -63,7 +73,7 @@ priv fn check_fail_open(code: [Token], program: Program, place: Place, mut found
         found.push(Report {
             line: code[i].line,
             check: "fail-open",
-            message: "when the question itself fails, the answer is yes, so whoever makes it fail gets in: say false there",
+            message: "when a call here fails, the answer is yes, so whoever makes it fail gets in: let a failure refuse on its own, as `?? return false` does",
         })
     }
 }

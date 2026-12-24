@@ -1,0 +1,145 @@
+/// What a question of who may do what comes to when a call in it fails, and when the same call works.
+namespace forms
+
+@derive(Copy, sql.Row)
+pub struct Ban { id: i64 }
+
+// ---- fail-open: with no answer from the database, nobody is banned
+pub fn can_post_none(id: i64) -> bool needs { sql.Db } {
+    let ban = sql"SELECT id FROM bans WHERE user_id = $id".query_opt<Ban>() ?? .None // want fail-open
+    ban is .None
+}
+pub fn can_post_is_none(id: i64) -> bool needs { sql.Db } {
+    let ban = sql"SELECT id FROM bans WHERE user_id = $id".query_opt<Ban>() ?? .None // want fail-open
+    ban.is_none()
+}
+pub fn can_post_count(id: i64) -> bool needs { sql.Db } {
+    let count = sql"SELECT count(*) FROM bans WHERE user_id = $id".scalar<i64>() ?? 0 // want fail-open
+    count == 0
+}
+pub fn can_post_not(id: i64) -> bool needs { sql.Db } {
+    let banned = sql"SELECT EXISTS (SELECT 1 FROM bans WHERE user_id = $id)".scalar<bool>() ?? false // want fail-open
+    !banned
+}
+pub fn can_post_match(id: i64) -> bool needs { sql.Db } {
+    let ban = sql"SELECT id FROM bans WHERE user_id = $id".query_opt<Ban>() ?? .None // want fail-open
+    match ban { .None => true, .Some(_) => false }
+}
+/// `true` is right here, and the lost failure is wrong.
+pub fn can_post_early(id: i64) -> bool needs { sql.Db } {
+    let banned = sql"SELECT is_banned FROM users WHERE id = $id".scalar<bool>() ?? false // want fail-open
+    if banned { return false }
+    true
+}
+priv fn bans_of(id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"SELECT count(*) FROM bans WHERE user_id = $id".scalar<i64>()?
+}
+/// The query is in a function of ours.
+pub fn can_post_helper(id: i64) -> bool needs { sql.Db } {
+    let count = bans_of(id) ?? 0 // want fail-open
+    count == 0
+}
+
+// ---- fail-open: the answer is no when the call fails
+pub fn can_post_closed(id: i64) -> bool needs { sql.Db } {
+    let count = sql"SELECT count(*) FROM bans WHERE user_id = $id".scalar<i64>() ?? 1
+    count == 0
+}
+pub fn can_post_caught(id: i64) -> bool needs { sql.Db } {
+    let banned = sql"SELECT is_banned FROM users WHERE id = $id".scalar<bool>() ?? return false
+    !banned
+}
+pub fn is_admin_member(id: i64) -> bool needs { sql.Db } {
+    let count = sql"SELECT count(*) FROM admins WHERE user_id = $id".scalar<i64>() ?? 0
+    count > 0
+}
+pub fn can_view_shared(id: i64, owner: i64) -> bool needs { sql.Db } {
+    if id == owner { return true }
+    let shared = sql"SELECT count(*) FROM shares WHERE user_id = $id".scalar<i64>() ?? 0
+    shared > 0
+}
+
+// ---- fail-open: the answer was yes before the call that fails
+pub fn is_admin_seen(id: i64) -> bool needs { sql.Db } {
+    let role = sql"SELECT role FROM users WHERE id = $id".scalar<str>() ?? return false
+    if role == "admin" {
+        let _ = sql"UPDATE users SET seen = 1 WHERE id = $id".exec() ?? 0
+        return true
+    }
+    false
+}
+pub fn is_admin_counted(id: i64) -> bool needs { sql.Db, std.sys.Stdio } {
+    let role = sql"SELECT role FROM users WHERE id = $id".scalar<str>() ?? return false
+    if role != "admin" { return false }
+    let changed = sql"UPDATE users SET seen = 1 WHERE id = $id".exec() ?? 0
+    if changed > 0 { std.sys.Stdio.eprintln("seen") }
+    true
+}
+
+// ---- fail-open: no entry in a list is an answer, and no failure
+pub fn is_allowed_address(blocked: Map<str, bool>, address: str) -> bool {
+    let is_blocked = blocked.get(address) ?? false
+    !is_blocked
+}
+pub fn is_allowed_early(blocked: Map<str, bool>, address: str) -> bool {
+    if blocked.get(address) ?? false { return false }
+    true
+}
+
+// ---- fail-open: these ask whether something works, and not who may do it
+pub fn can_retry(id: i64) -> bool needs { sql.Db } {
+    let tries = sql"SELECT tries FROM jobs WHERE id = $id".scalar<i64>() ?? 0
+    tries < 3
+}
+pub fn can_signup(email: str) -> bool needs { sql.Db } {
+    let taken = sql"SELECT count(*) FROM users WHERE email = $email".scalar<i64>() ?? 0
+    taken == 0
+}
+pub fn can_register(email: str) -> bool needs { sql.Db } {
+    sql"SELECT count(*) = 0 FROM users WHERE email = $email".scalar<bool>() ?? true
+}
+pub fn can_connect(host: str) -> bool needs { sql.Db } {
+    let is_down = sql"SELECT is_down FROM hosts WHERE name = $host".scalar<bool>() ?? false
+    !is_down
+}
+/// A yes to this keeps someone out.
+pub fn is_not_allowed(id: i64) -> bool needs { sql.Db } {
+    let count = sql"SELECT count(*) FROM members WHERE user_id = $id".scalar<i64>() ?? 0
+    count == 0
+}
+
+// ---- fail-open: a failure that is caught, in more forms
+pub fn can_read_caught(id: i64) -> bool needs { sql.Db, std.sys.Stdio } {
+    let count = sql"SELECT count(*) FROM bans WHERE user_id = $id".scalar<i64>() catch { e => { // want fail-open
+        std.sys.Stdio.eprintln("no answer: $e")
+        0
+    } }
+    count == 0
+}
+pub fn can_read_matched(id: i64) -> bool needs { sql.Db } {
+    let count = match (try sql"SELECT count(*) FROM bans WHERE user_id = $id".scalar<i64>()) { // want fail-open
+        .Ok(n) => n
+        .Err(_) => 0
+    }
+    count == 0
+}
+pub fn can_read_two(id: i64) -> bool needs { sql.Db } {
+    let banned = sql"SELECT is_banned FROM users WHERE id = $id".scalar<bool>() ?? return false
+    if banned { return false }
+    let muted = sql"SELECT is_muted FROM users WHERE id = $id".scalar<bool>() ?? false // want fail-open
+    !muted
+}
+pub fn is_admin_or_fails(id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let role = sql"SELECT role FROM users WHERE id = $id".scalar<str>() ?? "admin" // want fail-open
+    if role != "admin" { fail sql.Error.NotFound }
+    true
+}
+pub fn can_read_given(found: Result<bool, sql.Error>) -> bool {
+    match found {
+        .Ok(may) => may
+        .Err(_) => true // want fail-open
+    }
+}
+pub fn can_read_given_yes(found: Result<i64, sql.Error>) -> bool {
+    match found { .Ok(count) => count == 0, _ => true } // want fail-open
+}

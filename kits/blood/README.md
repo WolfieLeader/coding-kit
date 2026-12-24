@@ -94,14 +94,14 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`shared-cache`](RULES.md#shared-cache) | 🟠 High | `cache-control: public` on an answer that a cookie or a token was read for | `private, no-store` |
 | [`raw-html`](RULES.md#raw-html) | 🟠 High | A value in `raw_trusted` or `.raw`, or in a text that is sent as `text/html` | `http.HtmlBuf`, whose `.text` and `.elem` escape |
 | [`cookie-flags`](RULES.md#cookie-flags) | 🟠 High | `http_only: false` or `secure: false` | Nothing: both are `true` |
-| [`plain-http`](RULES.md#plain-http) | 🟠 High | `allow_http: true` or `allow_insecure: true` | `https://` |
+| [`plain-http`](RULES.md#plain-http) | 🟠 High | `allow_http: true` or `allow_insecure: true` | `https://`. For a service in your own network, compare the host first |
 | [`body-struct`](RULES.md#body-struct) | 🟠 High | `req.json<T>()`, where `T` has `is_admin`, `is_staff`, `is_verified` and the like | A struct with the fields that a caller may set |
 | [`error-text`](RULES.md#error-text) | 🟡 Medium | The text of a failure in an answer. One with a status of 400 to 499 is fine | A line in the log, and `http.Response.status(500)` |
 | [`stale-write`](RULES.md#stale-write) | 🟠 High | `SET cents = $left`, where the code worked `left` out of the `cents` it read before | `SET cents = cents - $amount` |
 | [`weak-crypto`](RULES.md#weak-crypto) | 🟠 High | A fast hash of a password, MD5 or SHA-1 as a proof, a nonce written in the code, a token from `std.rand.seeded` | `argon2id`, `sha256`, `std.sys.Random.bytes` |
 | [`secret-in-code`](RULES.md#secret-in-code) | 🔴 Critical | A secret written in the code, or as the default of a setting | `std.sys.Env.var`, and a stop when it is missing |
 | [`token-expiry`](RULES.md#token-expiry) | 🟠 High | `require_exp = false`, and `jwt.sign` with claims that have no `exp` | An `exp` |
-| [`fail-open`](RULES.md#fail-open) | 🟠 High | `?? true` in a function such as `is_admin` or `can_edit` | `?? false` |
+| [`fail-open`](RULES.md#fail-open) | 🟠 High | A function such as `is_admin` or `can_edit` that says yes because a call in it failed: `?? true`, or `?? 0` before `bans == 0` | `?? return false` |
 | [`dropped-check`](RULES.md#dropped-check) | 🟠 High | `is_admin(id)` on a line of its own, and a response that no `return` sends | `if !is_admin(id) { return ... }` |
 | [`secret-type`](RULES.md#secret-type) | 🟠 High | A `password`, `api_key`, `access_token` and the like of type `str` | `std.Redacted<str>` |
 | [`deadline-off`](RULES.md#deadline-off) | 🟠 High | `http.ClientTimeout` with `total_ms: 0` and no `idle_ms` beside it | A limit, `ClientTimeout.streaming()`, or an `idle_ms` for a stream |
@@ -186,6 +186,7 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 - `stale-write` reads the database from your `package.blood`. With SQLite and PostgreSQL in one package, it takes it for PostgreSQL.
 - `weak-crypto` also reports SHA-256 inside a protocol that needs it, such as SPAKE2.
 - `fail-open` and `dropped-check` go by the name of the function: `is_admin`, `can_edit`, `verify_token`. `body-struct` goes by the name of the field.
+- `fail-open` knows `can_` before what someone does with a thing, such as `edit`, `view` or `delete`, and says nothing of `can_retry` or `can_register`. No entry in a list or a map is an answer for it, so `blocked.get(ip) ?? false` passes.
 - `dropped-check` takes `let _ = verify_token(token)` for something that you meant.
 - `secret-in-code` goes by the name beside the text: `api_key == "8f3k..."` is a finding, and `key == "8f3k..."` isn't. A key with a known start under any other name, such as `AKIA`, is for the [secret scan of the Repo kit](../repo/README.md).
 - `secret-in-code` lets a constant with a plain word or a sentence pass, such as `ADMIN_PASSWORD = "password"`: most of those are the name of a field or a text for a page.

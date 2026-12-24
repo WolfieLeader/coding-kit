@@ -56,7 +56,7 @@ checks:
   - id: token-expiry
     why: jwt.verify wants an exp until require_exp is off, and jwt.sign writes a token without one.
   - id: fail-open
-    why: silent_catch reports `catch { _ => true }`, and nothing reports the same after ??. A rate limiter that lets callers through when its store is down is left out by its name.
+    why: silent_catch reports `catch { _ => true }`, and nothing reports a yes that comes from a default, such as ?? 0 before a count of bans is compared with 0. A rate limiter that lets callers through when its store is down is left out by its name.
   - id: dropped-check
     why: unused_pure_result knows only functions that ask for no service, and a check of who may do what asks the database.
   - id: secret-type
