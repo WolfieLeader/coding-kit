@@ -6,14 +6,15 @@
 ///     coding-kit compare port.json
 ///
 /// The checks read the files below a folder that git doesn't ignore, leaving out tests and `testdata`. Each
-/// finding prints as `file:line: check: message`. `--allow metric-label` turns a check off.
+/// finding prints as `file:line: check: message`. `--allow metric-label` turns a check off, and
+/// `--allow metric-label:src/stats.blood` in one file.
 ///
-/// They know no types. They follow a value inside one function, and the text of a query or the path of a
-/// file also into the functions that it is given to.
+/// The checks of attacks run a function on what an attacker would send (attack.blood, run.blood), and report
+/// what gets through. The others read its tokens (rules.blood, sql.blood, secrets.blood, stale.blood).
 namespace coding_kit
 
 /// Every check, and what it fails on. decisions.yaml has the reason for each.
-pub const CHECKS: [(str, str); 17] = [
+pub const CHECKS: [(str, str); 33] = [
     ("sql-text", "a value inside the text of a query"),
     ("sql-invalid", "a query that Blood's SQLite can't run"),
     ("sql-all-rows", "a DELETE or an UPDATE with no WHERE"),
@@ -25,6 +26,22 @@ pub const CHECKS: [(str, str); 17] = [
     ("sql-tx", "a query beside the transaction that it is written in"),
     ("shell-text", "a value inside a script that a shell runs"),
     ("file-path", "what a request sends in the path of a file"),
+    ("program-option", "what a request sends as an option of a program"),
+    ("request-url", "an address whose site the caller picks"),
+    ("host-link", "a link to the site that the Host header names"),
+    ("origin-check", "an answer or a check that lets other sites in"),
+    ("shared-cache", "an answer for one visitor that a shared cache may keep"),
+    ("raw-html", "a value in HTML that nothing escapes"),
+    ("cookie-flags", "a cookie that scripts or http:// can read"),
+    ("plain-http", "an HTTP client that may use http://"),
+    ("body-struct", "a request that can set is_admin"),
+    ("error-text", "the text of an error in an answer"),
+    ("stale-write", "a new value worked out from one that was read before"),
+    ("weak-crypto", "a fast hash of a password, MD5, a fixed nonce or a seed"),
+    ("secret-in-code", "a secret in a constant or as a default"),
+    ("token-expiry", "a token with no end"),
+    ("fail-open", "a question of who may do what, answered yes when it fails"),
+    ("dropped-check", "a check or an answer that nobody reads"),
     ("secret-type", "a password, a key or a token that is a str"),
     ("deadline-off", "an HTTP client with total_ms: 0"),
     ("stop-signal", "a program that waits for Int and not for Term"),
@@ -41,7 +58,7 @@ pub struct File {
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } { run(".", std.os.args()) }
 
-/// The program in a folder: `[]`, `["--allow", CHECK, ...]` or `["compare", "port.json"]`. Returns its
+/// The program in a folder: `[]`, `["--allow", CHECK, "--allow", CHECK:FILE, ...]` or `["compare", "port.json"]`. Returns its
 /// exit code, which is 0 for no finding, 1 for any and 2 when it can't run.
 pub fn run(root: str, args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if args.len() == 2 && args[0] == "compare" {
@@ -52,7 +69,7 @@ pub fn run(root: str, args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
     let allowed: Vec<str> = []
     let i: u64 = 0
     while i < args.len() {
-        let is_check = i + 1 < args.len() && CHECKS.any({ c => c.0 == args[i + 1] })
+        let is_check = i + 1 < args.len() && CHECKS.any({ c => c.0 == args[i + 1].split(":")[0] })
         if args[i] != "--allow" || !is_check { return usage() }
         allowed.push(args[i + 1].clone())
         i += 2
@@ -63,7 +80,7 @@ pub fn run(root: str, args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
             return 2
         }
     }
-    found.retain { f => !allowed.contains(f.check) }
+    found.retain { f => !allowed.contains(f.check) && !allowed.contains("${f.check}:${f.file}") }
     let report = ""
     for f in found { report.push("${f.file}:${f.line}: ${f.check}: ${f.message}\n") }
     try { std.sys.Stdio.write_out(report)? } catch { std.sys.IoError { .. } => return 2 }
@@ -71,7 +88,7 @@ pub fn run(root: str, args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
 }
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("usage: coding-kit [--allow CHECK]...")
+    std.sys.Stdio.eprintln("usage: coding-kit [--allow CHECK | --allow CHECK:FILE]...")
     std.sys.Stdio.eprintln("       coding-kit compare port.json")
     for check in CHECKS { std.sys.Stdio.eprintln("  ${check.0}: ${check.1}") }
     2
@@ -148,35 +165,42 @@ priv fn stores(paths: Vec<str>) -> Vec<Finding> {
 /// Every mistake in these files.
 pub fn check_files(files: Vec<File>) -> Vec<Finding> needs { std.sys.Fs } fails { Refused } {
     let found: Vec<Finding> = []
-    // The statements of each package that uses SQLite, by the folder of its manifest.
-    let databases: std.OrderedMap<str, Vec<Statement>> = std.OrderedMap.new()
+    // The statements of each package that has a database, by the folder of its manifest.
+    let databases: std.OrderedMap<str, (bool, Vec<Statement>)> = std.OrderedMap.new()
     let manifests: Vec<Manifest> = []
     for file in files {
         if is_manifest(file.path) { manifests.push(read_manifest(file)) }
     }
     check_pins(manifests, mut found)
     let units = [read_unit(file) for file in files if !is_test_file(file.path) && !is_manifest(file.path)]
-    let program = read_program(units, constant_names(files))
-    for file in units {
+    let program = read_program(move units, constant_names(files))
+    program.is_sqlite = manifests.any({ m => m.has_sqlite }) && !manifests.any({ m => m.has_postgres })
+    for u in 0..program.units.len() {
+        let file = program.units[u]
         let queries: Vec<Statement> = []
         for part in file.parts {
             let definition = file.code[part.from..part.to]
             if is_test(definition) { continue }
             let reports: Vec<Report> = []
-            check_definition(definition, program, part.home, mut reports)
+            let place = Place { home: part.home.clone(), offset: (u << 32) + part.from }
+            let all = attacked(program, definition, place)
+            check_definition(definition, program, place, all, mut reports)
             if program.in_tx.contains(part.name) { reports.retain { r => r.check != "sql-tx" } }
             for r in reports { found.push(Finding { file: file.path.clone(), line: r.line, check: r.check.clone(), message: r.message.clone() }) }
-            statements(definition, program, part.home, file.path, mut queries)
+            statements(definition, program, part.home, file.path, all, mut queries)
         }
         for query in queries { check_words(query, mut found) }
         let package = nearest(manifests, file.path) ?? continue
-        if !package.is_sqlite { continue }
-        let all = databases.remove(package.folder) ?? []
+        // A query for both has to be written for the smaller of the two, and nothing here knows which.
+        let (is_for_sqlite, all) = databases.remove(package.folder) ?? (package.has_sqlite && !package.has_postgres, [])
         all.append_move(move queries)
-        databases.insert(package.folder.clone(), move all)
+        databases.insert(package.folder.clone(), (is_for_sqlite, move all))
     }
     for entry in databases.into_entries() {
-        try { check_with_sqlite(entry.1, mut found)? } catch { _ => fail Refused { why: "SQLite can't open a database in memory" } }
+        let (is_for_sqlite, all) = entry.1
+        check_not_in(all, mut found)
+        if !is_for_sqlite { continue }
+        try { check_with_sqlite(all, mut found)? } catch { _ => fail Refused { why: "SQLite can't open a database in memory" } }
     }
     found
 }
@@ -216,7 +240,8 @@ priv struct Manifest {
     line: u64
     is_workspace: bool
     is_pinned: bool
-    is_sqlite: bool
+    has_sqlite: bool
+    has_postgres: bool
 }
 
 priv fn is_manifest(path: str) -> bool {
@@ -244,8 +269,8 @@ priv fn read_manifest(file: File) -> Manifest {
         line: if code.is_empty() { 1 } else { code[0].line },
         is_workspace: file.path.ends_with("workspace.blood"),
         is_pinned,
-        // A query for both has to be written for the smaller of the two, and nothing here knows which.
-        is_sqlite: has_sqlite && !has_postgres,
+        has_sqlite,
+        has_postgres,
     }
 }
 

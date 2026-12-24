@@ -1,4 +1,5 @@
 import {
+  calledFunction,
   closest,
   enclosingFunction,
   createBunTracker,
@@ -27,7 +28,6 @@ import {
   type RuleModule,
 } from "../ast.ts";
 import { namesSecret } from "../sensitive-names.ts";
-import { calledFunction } from "../url-host.ts";
 
 const CRYPTO_MODULES = new Set(["crypto", "node:crypto"]);
 /** Bun's hashing classes: `CryptoHasher` takes the algorithm, and `MD5` / `SHA1` are one each. */

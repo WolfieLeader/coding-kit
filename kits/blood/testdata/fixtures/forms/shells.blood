@@ -1,0 +1,124 @@
+/// Shells and programs that are started in many forms.
+/// The end of a line names the mistake in it. A function whose name starts with `ok_` has none.
+namespace forms
+
+const SHELL: str = "sh"
+const LIST: [str; 2] = ["-c", "ls | wc -l"]
+
+// ---- shell-text: the shell is not the program itself, or the script takes a detour
+pub fn sh10(dir: str) -> std.sys.Command {
+    let cmd = std.sys.command(SHELL)
+    cmd.args = ["-c", "ls $dir"] // want shell-text
+    cmd
+}
+pub fn sh11(dir: str) -> std.sys.Command {
+    let cmd = std.sys.command("docker")
+    cmd.args = ["exec", "web", "sh", "-c", "ls $dir"] // want shell-text
+    cmd
+}
+pub fn sh12(req: http.Request) -> std.sys.Command {
+    let cmd = std.sys.command("kubectl")
+    cmd.args = ["exec", "web-0", "--", "sh", "-c", "ls ${req.param(0) ?? ""}"] // want shell-text
+    cmd
+}
+pub fn sh13(dir: str) -> std.sys.Command {
+    let cmd = std.sys.command("/usr/bin/env")
+    cmd.args = ["bash", "-ec", "ls $dir"] // want shell-text
+    cmd
+}
+pub fn sh14(dir: str) -> std.sys.Command {
+    let args: Vec<str> = ["-c", "ls $dir"]
+    let cmd = std.sys.command("sh")
+    cmd.args = args // want shell-text
+    cmd
+}
+pub fn sh15(dir: str) -> std.sys.Command {
+    let args: Vec<str> = ["sh", "-c"]
+    args.push("ls $dir")
+    std.sys.argv_command(args) // want shell-text
+}
+pub fn sh16(dir: str) -> std.sys.Command { std.sys.Command { args: ["-c", "ls $dir"], ..std.sys.command("bash") } } // want shell-text
+priv fn run_script(script: str) -> std.sys.Command needs { std.sys.Env } { std.sys.shell_command(script) }
+priv fn run_with(script: str) -> std.sys.Command {
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", script.clone()]
+    cmd
+}
+pub fn sh17(req: http.Request) -> std.sys.Command needs { std.sys.Env } { run_script("git log ${req.param(0) ?? ""} | head") } // want shell-text
+pub fn sh18(dir: str) -> std.sys.Command { run_with("ls $dir") } // want shell-text
+pub fn sh19(req: http.Request) -> std.sys.Command needs { std.sys.Env } { run_script(req.param(0) ?? "") } // want shell-text
+/// Quotes that the value can close, and a check that looks for the wrong character.
+pub fn sh20(dir: str) -> std.sys.Command needs { std.sys.Env } { std.sys.shell_command("ls '$dir'") } // want shell-text
+pub fn sh21(dir: str) -> std.sys.Command needs { std.sys.Env } { std.sys.shell_command("ls \"$dir\"") } // want shell-text
+pub fn sh22(dir: str) -> std.sys.Command needs { std.sys.Env } {
+    let quoted = dir.replace("\"", "\\\"")
+    std.sys.shell_command("ls \"$quoted\"") // want shell-text
+}
+pub fn sh23(dir: str) -> Option<std.sys.Command> needs { std.sys.Env } {
+    if dir.contains(";") || dir.contains("|") { return .None }
+    .Some(std.sys.shell_command("ls $dir")) // want shell-text
+}
+pub fn sh24(dir: str) -> std.sys.Command needs { std.sys.Env } { std.sys.shell_command("ls \"${std.os.shell_quote(dir)}\"") } // want shell-text
+pub fn ok_sh10(dir: str) -> std.sys.Command needs { std.sys.Env } { std.sys.shell_command("ls ${std.os.shell_quote(dir)} | wc -l") }
+pub fn ok_sh11(text: str) -> Option<std.sys.Command> {
+    let seconds = text.parse_u64() catch { std.Overflow | std.Malformed => return .None }
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", "sleep $seconds; ls"]
+    .Some(cmd)
+}
+pub fn ok_sh12(kind: str) -> Option<std.sys.Command> {
+    if !["build", "test"].any({ k => k == kind }) { return .None }
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", "make $kind"]
+    .Some(cmd)
+}
+pub fn ok_sh13(name: str) -> Option<std.sys.Command> {
+    if name.is_empty() || name.skip_bytes(0, { b => std.text.is_ascii_alnum(b) }) < name.len() { return .None }
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", "ls /srv/$name"]
+    .Some(cmd)
+}
+pub fn ok_sh14() -> std.sys.Command {
+    let cmd = std.sys.command(SHELL)
+    cmd.args = LIST.to_vec()
+    cmd
+}
+pub fn ok_sh15(dir: str) -> std.sys.Command { std.sys.argv_command(["sh", "-c", "ls \"$$1\"", "sh", dir.clone()]) }
+pub fn ok_sh16() -> std.sys.Command { run_with("ls /srv | wc -l") }
+/// The value stays inside the quotes.
+pub fn ok_sh17(dir: str) -> std.sys.Command needs { std.sys.Env } {
+    let quoted = dir.replace("'", "'\\''")
+    std.sys.shell_command("ls '$quoted'")
+}
+
+// ---- program-option: options that are a letter, or many in one
+pub fn op10(req: http.Request, dir: str) -> std.sys.Command {
+    let cmd = std.sys.command("grep")
+    cmd.args = ["-rn", req.param(0) ?? "", dir.clone()] // want program-option
+    cmd
+}
+pub fn op11(req: http.Request) -> std.sys.Command {
+    let cmd = std.sys.command("rg")
+    cmd.args = ["-n", req.param(0) ?? "", "/srv"] // want program-option
+    cmd
+}
+pub fn op12(req: http.Request) -> std.sys.Command {
+    let cmd = std.sys.command("ls")
+    cmd.args = ["-lh", req.param(0) ?? ""] // want program-option
+    cmd
+}
+pub fn op13(req: http.Request) -> std.sys.Command {
+    let cmd = std.sys.command("git")
+    cmd.args = ["-c", "core.pager=cat", "fetch", "origin", req.param(0) ?? ""] // want program-option
+    cmd
+}
+pub fn ok_op10(req: http.Request) -> std.sys.Command {
+    let cmd = std.sys.command("grep")
+    cmd.args = ["-rn", "-e", req.param(0) ?? "", "/srv"]
+    cmd
+}
+pub fn ok_op11(req: http.Request) -> std.sys.Command {
+    let cmd = std.sys.command("ffmpeg")
+    cmd.args = ["-ss", req.param(0) ?? "", "-i", "in.mp4", "out.mp4"]
+    cmd
+}

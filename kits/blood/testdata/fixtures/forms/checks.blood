@@ -1,0 +1,103 @@
+/// Checks of a value: which of them hold when the line below runs?
+/// The end of a line names the mistake in it. A function whose name starts with `ok_` has none.
+namespace forms
+
+priv fn is_known_site(url: str) -> bool { url == "https://a.example.com/feed" || url == "https://b.example.com/feed" }
+
+/// The check only writes a line.
+pub fn k1(req: http.Request) -> u16 needs { http.Client, std.sys.Stdio } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if !is_known_site(url) { std.sys.Stdio.eprintln("unknown site") }
+    http.Client.get(url)?.status // want request-url
+}
+/// The value changes after the check.
+pub fn k2(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if !is_known_site(url) { return 400 }
+    url = req.header("x-mirror") ?? ""
+    http.Client.get(url)?.status // want request-url
+}
+/// The check is about another value.
+pub fn k3(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    let mirror = req.header("x-mirror") ?? ""
+    if !is_known_site(mirror) { return 400 }
+    http.Client.get(url)?.status // want request-url
+}
+/// Only one of the two ways has the check.
+pub fn k4(req: http.Request, is_new: bool) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if is_new {
+        if !is_known_site(url) { return 400 }
+    }
+    http.Client.get(url)?.status // want request-url
+}
+/// An `||` lets one side through without the other.
+pub fn k5(req: http.Request, is_new: bool) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if is_known_site(url) || is_new { return http.Client.get(url)?.status } // want request-url
+    404
+}
+/// The wrong way around.
+pub fn k6(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if is_known_site(url) { return 400 }
+    http.Client.get(url)?.status // want request-url
+}
+/// The inner one is a new variable with an old name.
+pub fn k7(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = match req.header("x-target") { .Some(url) => url.clone(), .None => "" }
+    http.Client.get(url)?.status // want request-url
+}
+pub fn k8(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let sum: u16 = 0
+    for url in (req.header("x-targets") ?? "").split(",") {
+        if !is_known_site(url) { sum += 1 }
+        sum += http.Client.get(url)?.status // want request-url
+    }
+    sum
+}
+pub fn ok_k1(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    let is_right = is_known_site(url)
+    if !is_right { return 400 }
+    http.Client.get(url)?.status
+}
+pub fn ok_k2(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let sum: u16 = 0
+    for url in (req.header("x-targets") ?? "").split(",") {
+        if !is_known_site(url) { continue }
+        sum += http.Client.get(url)?.status
+    }
+    sum
+}
+pub fn ok_k3(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if is_known_site(url) { http.Client.get(url)?.status } else { 400 }
+}
+pub fn ok_k4(req: http.Request, is_new: bool) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if is_new && is_known_site(url) { return http.Client.get(url)?.status }
+    404
+}
+priv fn known_or_stop(url: str) fails { std.NotFound } { if !is_known_site(url) { fail std.NotFound {} } }
+pub fn ok_k5(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError, std.NotFound } {
+    let url = req.header("x-target") ?? ""
+    known_or_stop(url)?
+    http.Client.get(url)?.status
+}
+
+/// Two structs that hand each other their next part.
+pub struct Node { url: str, next: Vec<Node> }
+priv fn walk(node: Node, depth: u64) -> u16 needs { http.Client } fails { http.ClientError } {
+    if depth > 9 { return 0 }
+    for next in node.next { let _ = step(next, depth)? }
+    http.Client.get(node.url)?.status
+}
+priv fn step(node: Node, depth: u64) -> u16 needs { http.Client } fails { http.ClientError } {
+    for next in node.next { let _ = walk(next, depth + 1)? }
+    http.Client.get(node.url)?.status
+}
+pub fn k9(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    walk(Node { url: req.header("x-target") ?? "", next: [] }, 0)? // want request-url
+}

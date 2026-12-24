@@ -58,6 +58,33 @@ test "a difference in each part is a finding" {
     }
 }
 
+/// A byte of an old encoding isn't the same as the letter it stands for.
+test "bytes that are not UTF-8 are never the same as text" {
+    let old = OLD.replace("echo \"hello $$2\"", "printf 'caf\\303\\251'")
+    let new = OLD.replace("echo \"hello $$2\"", "printf 'caf\\351'")
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        assert compared_with(old, new, "$HELLO, $COUNT")?.0.contains("hello: stdout differs, line 1: old \"café\", new \"(not UTF-8) caf\\xe9\"")
+    }
+}
+
+/// Each run has a folder of its own, in what it writes too.
+test "a program that writes its own folder into a file does the same" {
+    let program = OLD.replace("tr a-z A-Z <in.txt", "pwd")
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        assert compared_with(program, program, "$HELLO, $SAVE")?.1 == 0
+    }
+}
+
+/// The second run of the old program is the only one that says something else here.
+test "a part that changes by itself keeps its reason" {
+    let unsteady = OLD.replace("echo \"hello $$2\"", "case \"$$(pwd)\" in */1/work) echo b;; *) echo a;; esac")
+    let steady = OLD.replace("echo \"hello $$2\"", "echo a")
+    let meant = r#"{ "name": "hello", "args": ["hello", "you"], "differs": { "stdout": "The time" } }"#
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        assert compared_with(unsteady, steady, "$meant, $COUNT")?.1 == 0
+    }
+}
+
 test "a difference with a reason is accepted in that part only, until it is gone" {
     let meant = r#"{ "name": "bad", "args": ["nope"], "differs": { "stderr": "Shorter" } }"#
     provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {

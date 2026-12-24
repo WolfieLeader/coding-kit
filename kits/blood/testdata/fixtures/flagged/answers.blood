@@ -1,0 +1,39 @@
+namespace flagged
+
+/// When the table can't be read, everyone is an admin.
+pub fn is_admin(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_admin FROM users WHERE id = $id".scalar<bool>() ?? true
+}
+
+pub fn can_edit(rights: Map<str, bool>, user: str) -> bool {
+    rights.get(user) ?? true
+}
+
+/// Nobody reads whether they are.
+pub fn remove_user(id: i64, caller: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    is_admin(caller)
+    let _ = sql"DELETE FROM users WHERE id = $id".exec()?
+    http.Response.no_content()
+}
+
+priv fn refuse(caller: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO refusals (caller) VALUES ($caller)".exec()?
+    http.Response.status(403)
+}
+
+/// The 403 goes nowhere, and the row is gone.
+pub fn remove_user_loud(id: i64, caller: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    if !is_admin(caller) { refuse(caller)? }
+    let _ = sql"DELETE FROM users WHERE id = $id".exec()?
+    http.Response.no_content()
+}
+
+priv fn guard(caller: i64) -> Option<http.Response> needs { sql.Db } fails { sql.Error } {
+    if is_admin(caller) { .None } else { .Some(refuse(caller)?) }
+}
+
+pub fn rename_user(id: i64, caller: i64, name: str) -> http.Response needs { sql.Db } fails { sql.Error } {
+    guard(caller)?
+    let _ = sql"UPDATE users SET name = $name WHERE id = $id".exec()?
+    http.Response.no_content()
+}

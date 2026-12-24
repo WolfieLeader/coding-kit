@@ -1,0 +1,1244 @@
+/// Runs a function on a bad value, to see where that value gets. What a condition lets through is worked out
+/// on a text that an attacker would send, and never guessed from the words of the condition.
+namespace coding_kit
+
+/// Whose a value is.
+@derive(Copy, Eq)
+priv enum Owner {
+    /// The program's: from its code, its settings or its tables.
+    Ours
+    /// The caller's, and not what this run is about.
+    Theirs
+    /// The bad one.
+    Bad
+}
+
+/// These two stand for a text that nobody knows here. A site and a folder can have such a name.
+priv const OUR_TEXT: str = "ours.example"
+priv const THEIR_TEXT: str = "theirs.example"
+/// Whatever the attacker likes.
+priv const ANY_TEXT: str = "\x03"
+/// What a failure says of itself.
+priv const FAILURE: str = "\x04"
+
+priv enum What {
+    Unknown
+    Text(str)
+    Number(i64)
+    Truth(bool)
+    /// A list, a tuple, or the bytes of a text.
+    Items(Vec<Value>)
+    /// A struct, or a case of an enum. `.Some(x)` and `.Ok(x)` are `x` itself.
+    Parts { name: str, fields: Vec<(str, Value)> }
+}
+
+priv struct Value {
+    what: What
+    owner: Owner = .Ours
+    /// The struct that an unknown value is one of, or `LENGTH`.
+    type_name: str = ""
+    /// What it is, while nobody knows if it is there, if it is true, or if something is in it: `header host`.
+    place: str = ""
+}
+
+/// Why a line isn't the last one that runs before the next.
+priv enum Left {
+    Return(Value)
+    Fail(Value)
+    Break(Value)
+    Continue(Value)
+    /// Nothing runs after it: an `assert` that is wrong, or a run that takes too long.
+    Stop
+}
+
+/// What a run is there to find out.
+@derive(Copy, Eq)
+priv enum Aim {
+    /// Where the bad text gets.
+    Attack
+    /// What runs on a server, and not on the computer of whoever writes the code.
+    Live
+    /// What runs for a visitor who has no rights.
+    Stranger
+    /// What a question comes to when a call in it fails.
+    Broken
+}
+
+priv struct Quest {
+    aim: Aim = .Attack
+    /// The part of the request that is bad: `param 0`, or `OWN_TEXTS`.
+    place: str = ""
+    text: str = ""
+    /// The folder that the text is after, or "".
+    goal: str = ""
+}
+
+/// Where a value got.
+@derive(Eq)
+priv struct Arrival {
+    use: Use
+    /// The token that uses it, and the one where the argument starts.
+    at: u64
+    from: u64
+    /// The attack that got there.
+    text: str = ""
+}
+
+/// A text of ours that the bad one is compared with, and where in the bad one it has to be.
+@derive(Eq)
+priv struct Hint {
+    is_start: bool
+    is_end: bool
+    text: str
+}
+
+/// One run of a function.
+priv struct Run {
+    quest: Quest
+    /// The namespace of the function that runs.
+    home: str
+    /// The variables, the newest last, and where those of this function start.
+    names: Vec<(str, Value)> = []
+    base: u64 = 0
+    /// The answers to what nobody knows here, and how many of them this run took.
+    choices: Vec<bool> = []
+    asked: u64 = 0
+    /// Where in the code each of them was asked for.
+    sites: Vec<u64> = []
+    /// What was asked by name, so that the same question has one answer.
+    facts: Vec<(str, bool)> = []
+    offset: u64 = 0
+    site: u64 = 0
+    steps: u64 = 0
+    /// The functions that called this one, and the call in the first of them.
+    stack: Vec<str> = []
+    call: (u64, u64)
+    /// How deep in the stack the bad text was read, or came back to.
+    depth: u64 = 0
+    /// How many `try` and `catch` are around this line.
+    nets: u64 = 0
+    /// What says who the visitor is, and was there, with how deep in the stack it was read.
+    logins: Vec<(str, u64)> = []
+    /// The answers that a shared cache may keep, how deep in the stack each is, and what they vary by.
+    cached: Vec<(Arrival, u64)> = []
+    varies: str = ""
+    /// How many answers this run had taken when a call in the first function failed.
+    broken: Option<u64> = .None
+    places: Vec<str> = []
+    hints: Vec<Hint> = []
+    /// The numbers that the length of the bad text is compared with.
+    lengths: Vec<u64> = []
+    found: Vec<Arrival> = []
+}
+
+/// How long one run may take, how many functions deep it goes, and how often it goes round a loop.
+priv const MAX_RUN_STEPS: u64 = 20_000
+priv const MAX_STACK: u64 = 10
+priv const MAX_ROUNDS: u64 = 300
+
+priv fn unknown(owner: Owner) -> Value { Value { what: .Unknown, owner } }
+
+/// How long a text gets, and a list, before a run takes it for one that nobody knows.
+priv const MAX_LENGTH: u64 = 20_000
+
+priv fn text_value(move text: str, owner: Owner) -> Value { if text.len() > MAX_LENGTH { unknown(owner) } else { Value { what: .Text(text), owner } } }
+
+priv fn number_value(n: i64) -> Value { Value { what: .Number(n) } }
+
+priv fn truth_value(is_yes: bool) -> Value { Value { what: .Truth(is_yes) } }
+
+priv fn case_value(move name: str, move fields: Vec<(str, Value)>) -> Value { Value { what: .Parts { name, fields } } }
+
+/// `.None`.
+priv fn nothing() -> Value { case_value("None", []) }
+
+/// What a line comes to that gives nothing back.
+priv fn unit() -> Value { Value { what: .Items([]) } }
+
+priv fn is_case(v: Value, name: str) -> bool { v.what is .Parts { name: own, .. } && own == name }
+
+/// Whether some of a value is the bad text.
+priv fn is_bad(v: Value) -> bool {
+    if v.owner == .Bad { return true }
+    match v.what {
+        .Items(all) => all.any({ item => is_bad(item) })
+        .Parts { fields, .. } => fields.any({ f => is_bad(f.1) })
+        _ => false
+    }
+}
+
+/// Whether a text has a part that can be anything.
+priv fn is_loose(text: str) -> bool { text.contains(ANY_TEXT) || text.contains(FAILURE) }
+
+/// The text of a value in a text around it.
+priv fn shown(v: Value) -> str {
+    match v.what {
+        .Text(text) => text.clone()
+        .Number(n) => "$n"
+        .Truth(is_yes) => "$is_yes"
+        .Items(all) => bytes_text(all) ?? (if is_bad(v) { ANY_TEXT.clone() } else { OUR_TEXT.clone() })
+        .Parts { fields, .. } => {
+            for f in fields { if shown(f.1).contains(FAILURE) { return FAILURE.clone() } }
+            if is_bad(v) { ANY_TEXT.clone() } else { OUR_TEXT.clone() }
+        }
+        .Unknown => match v.owner { .Bad => ANY_TEXT.clone(), .Theirs => THEIR_TEXT.clone(), .Ours => OUR_TEXT.clone() }
+    }
+}
+
+/// The text whose bytes these are.
+priv fn bytes_text(all: Vec<Value>) -> Option<str> {
+    let text = ""
+    for item in all {
+        let .Number(n) = item.what else { return .None }
+        if n < 0 || n > 127 { return .None }
+        text.push_byte(n.to_u8())
+    }
+    .Some(text)
+}
+
+/// An answer to a question that the code doesn't settle. Each run takes other ones.
+priv fn choose(mut r: Run) -> bool {
+    if r.asked == r.choices.len() { r.choices.push(true) }
+    r.asked += 1
+    r.sites.push(r.site)
+    r.choices[r.asked - 1]
+}
+
+/// The same, for a question that can be asked again.
+priv fn decide(question: str, mut r: Run) -> bool {
+    for f in r.facts { if f.0 == question { return f.1 } }
+    let is_so = choose(mut r)
+    r.facts.push((question.clone(), is_so))
+    is_so
+}
+
+priv fn is_yes(v: Value, mut r: Run) -> bool {
+    if v.what is .Truth(is_so) { return is_so }
+    if is_case(v, "Err") { false } else if v.place.is_empty() { choose(mut r) } else { decide("yes ${v.place}", mut r) }
+}
+
+/// Whether an Option has nothing in it, or a call failed. A browser always says which site it is on.
+priv fn is_missing(v: Value, mut r: Run) -> bool {
+    if is_case(v, "None") || is_case(v, "Err") { return true }
+    if v.place.is_empty() || v.place == r.quest.place || (!r.quest.place.is_empty() && v.place == "header host") || decide("there ${v.place}", mut r) { return false }
+    // Without the cookie `session`, the header with the cookies says nothing.
+    r.logins.retain { login => !v.place.starts_with(login.0) }
+    true
+}
+
+/// Whether nobody knows if this list has something in it, and this run says no.
+priv fn is_empty_list(v: Value, mut r: Run) -> bool { v.what is .Unknown && !v.place.is_empty() && !decide("full ${v.place}", mut r) }
+
+/// The lines of a block, whose own variables end with it. It comes to its last line.
+priv fn run_block(program: Program, code: [Token], open: u64, mut r: Run) -> Value fails { Left } {
+    let count = r.names.len()
+    let result = try run_lines(program, code, open + 1, closing(code, open), mut r)
+    r.names.truncate(count)
+    match result {
+        .Ok(value) => value
+        .Err(left) => fail left
+    }
+}
+
+priv fn run_lines(program: Program, code: [Token], from: u64, to: u64, mut r: Run) -> Value fails { Left } {
+    let last = unit()
+    let i = from
+    while i < to {
+        let end = std.num.min(expression_end(code, i), to)
+        if end > i { last = run_line(program, code, i, end, mut r)? }
+        i = std.num.max(end, i + 1)
+    }
+    last
+}
+
+priv fn run_line(program: Program, code: [Token], from: u64, to: u64, mut r: Run) -> Value fails { Left } {
+    if is_at(code, from, "let") {
+        run_let(program, code, from, to, mut r)?
+        return unit()
+    }
+    let sign = assignment(code, from, to) ?? return eval(program, code, from, to, mut r)?
+    let start = if is_at(code, sign, "=") { sign + 1 } else { sign + 2 }
+    let value = eval(program, code, start, to, mut r)?
+    let name = code[from].text
+    if start == sign + 2 { value = calculated(code[sign].text, variable_value(program, code, from, mut r), value) }
+    if start == sign + 1 && last_part(name) == "args" { take_options(code, from, start, value, 0, program_of(name, r), mut r) }
+    if start == sign + 1 && last_part(name) == "allow_origins" { arrive(.Reader, from, start, value, mut r) }
+    if start == sign + 1 && name.contains(".") { arrive_flag(from, last_part(name), value, mut r) }
+    if from + 1 == sign { assign(name, value, mut r) } else if is_bad(value) { assign(name, unknown(.Bad), mut r) } else { assign(name, unknown(.Ours), mut r) }
+    unit()
+}
+
+/// Where the `=` or the `+=` is of `x.y = e`, `xs[i] = e` and `x += e`.
+priv fn assignment(code: [Token], from: u64, to: u64) -> Option<u64> {
+    if from >= to || !(code[from].kind is .Name) { return .None }
+    let i = from + 1
+    while i < to && is_at(code, i, "[") { i = closing(code, i) + 1 }
+    if i >= to { return .None }
+    if is_at(code, i, "=") { return if is_at(code, i + 1, "=") || is_at(code, i + 1, ">") { .None } else { .Some(i) } }
+    if ["+", "-", "*", "/", "%", "|", "&"].any({ sign => is_at(code, i, sign) }) && is_at(code, i + 1, "=") { .Some(i) } else { .None }
+}
+
+/// `let x = e`, `let x: T = e`, `let (a, b) = e` and `let .Some(x) = e else { ... }`.
+priv fn run_let(program: Program, code: [Token], from: u64, to: u64, mut r: Run) fails { Left } {
+    let sign = from + 1
+    while sign < to && !is_at(code, sign, "=") { sign = after_group(code, sign) }
+    let is_typed = is_at(code, from + 2, ":")
+    if sign >= to {
+        if from + 1 < code.len() && code[from + 1].kind is .Name { r.names.push((code[from + 1].text.clone(), unknown(.Ours))) }
+        return
+    }
+    let other = sign + 1
+    while other < to && !is_at(code, other, "else") { other = after_group(code, if is_at(code, other, "if") || is_at(code, other, "match") { construct_end(code, other) - 1 } else { other }) }
+    let value = eval(program, code, sign + 1, std.num.min(other, to), mut r)?
+    if is_typed || sign == from + 2 {
+        if is_typed && value.type_name.is_empty() { value.type_name = inner_type(code, from + 3) }
+        r.names.push((code[from + 1].text.clone(), value))
+        return
+    }
+    if other >= to {
+        bind(program, code, from + 1, sign, value, mut r)
+    } else if !is_match(program, code, from + 1, sign, value, mut r) {
+        let _ = run_block(program, code, other + 1, mut r)?
+        // The block of an `else` never goes on.
+        fail .Stop
+    }
+}
+
+/// Where an `if`, a `match`, a loop or a block at `i` ends, with each `else` and `catch` of it.
+priv fn construct_end(code: [Token], i: u64) -> u64 {
+    let open = if is_at(code, i, "{") { i } else { body_open(code, i + 1) }
+    let end = closing(code, open) + 1
+    while is_at(code, end, "else") || (is_at(code, end, "catch") && is_at(code, i, "try")) {
+        end = closing(code, body_open(code, end + 1)) + 1
+    }
+    std.num.min(end, code.len())
+}
+
+@derive(Copy, Eq)
+priv enum Operator {
+    Range
+    Default
+    Or
+    And
+    Is
+    Same
+    Other
+    Less
+    LessOrSame
+    More
+    MoreOrSame
+    Bits
+    Plus
+    Minus
+    Times
+    Divide
+    Rest
+}
+
+/// How tight an operator binds.
+priv fn tightness(o: Operator) -> u64 {
+    match o {
+        .Range => 0
+        .Default => 1
+        .Or => 2
+        .And => 3
+        .Is => 4
+        .Same | .Other => 5
+        .Less | .LessOrSame | .More | .MoreOrSame => 6
+        .Bits => 7
+        .Plus | .Minus => 8
+        .Times | .Divide | .Rest => 9
+    }
+}
+
+/// The operator at `i`, and how many tokens it has.
+priv fn operator_at(code: [Token], i: u64) -> Option<(Operator, u64)> {
+    if code[i].kind is .Text { return .None }
+    let is_double = is_at(code, i + 1, code[i].text)
+    let has_equals = is_at(code, i + 1, "=")
+    match code[i].text {
+        "is" => .Some((.Is, 1))
+        "." => if is_double { .Some((.Range, if is_at(code, i + 2, "=") { 3 } else { 2 })) } else { .None }
+        "?" => if is_double { .Some((.Default, 2)) } else { .None }
+        "|" => .Some(if is_double { (.Or, 2) } else { (.Bits, 1) })
+        "&" => .Some(if is_double { (.And, 2) } else { (.Bits, 1) })
+        "^" => .Some((.Bits, 1))
+        "=" => if is_double { .Some((.Same, 2)) } else { .None }
+        "!" => if has_equals { .Some((.Other, 2)) } else { .None }
+        "<" => .Some(if is_double { (.Bits, 2) } else if has_equals { (.LessOrSame, 2) } else { (.Less, 1) })
+        ">" => .Some(if is_double { (.Bits, 2) } else if has_equals { (.MoreOrSame, 2) } else { (.More, 1) })
+        "+" => .Some((.Plus, 1))
+        "-" => .Some((.Minus, 1))
+        "*" => .Some((.Times, 1))
+        "/" => .Some((.Divide, 1))
+        "%" => .Some((.Rest, 1))
+        _ => .None
+    }
+}
+
+/// The operator of an expression that is worked out last: where it is, where its right side starts, and which.
+priv fn last_operator(code: [Token], from: u64, to: u64) -> Option<(u64, u64, Operator)> {
+    let found: Option<(u64, u64, Operator)> = .None
+    let i = from
+    let is_operand = false
+    while i < to {
+        if code[i].kind is .Name {
+            match code[i].text {
+                "return" | "fail" | "break" | "continue" => return found
+                "if" | "match" | "for" | "while" | "loop" => {
+                    i = construct_end(code, i)
+                    is_operand = true
+                    continue
+                }
+                "try" | "move" | "view" | "mut" => {
+                    i += 1
+                    continue
+                }
+                _ => {}
+            }
+        }
+        if is_operand && operator_at(code, i) is .Some((sign, length)) {
+            let is_later = if found is .Some(last) { tightness(sign) < tightness(last.2) || (tightness(sign) == tightness(last.2) && sign != .Default) } else { true }
+            if is_later { found = .Some((i, i + length, sign)) }
+            // What `is` asks for goes on to the next `&&`.
+            i += length
+            is_operand = false
+            continue
+        }
+        is_operand = is_operand || !(is_at(code, i, "!") || is_at(code, i, "-"))
+        // `scalar<i64>()`, and `Vec<str>.new()`.
+        if code[i].kind is .Name && is_at(code, i + 1, "<") {
+            if call_open(code, i) is .Some(open) {
+                i = open
+            } else if is_capital(last_part(code[i].text)) {
+                i = generic_end(code, i + 1)
+                continue
+            }
+        }
+        i = after_group(code, i)
+    }
+    found
+}
+
+/// What comes after the `>` of the `<` at `i`.
+priv fn generic_end(code: [Token], i: u64) -> u64 {
+    let depth: u64 = 0
+    for at in i..code.len() {
+        if is_at(code, at, "<") { depth += 1 }
+        if is_at(code, at, ">") { depth -= 1 }
+        if depth == 0 { return at + 1 }
+    }
+    code.len()
+}
+
+/// What an expression comes to.
+priv fn eval(program: Program, code: [Token], from: u64, to: u64, mut r: Run) -> Value fails { Left } {
+    r.steps += 1
+    if r.steps > MAX_RUN_STEPS { fail .Stop }
+    if from >= to { return unit() }
+    r.site = r.offset + from
+    let (at, right, sign) = last_operator(code, from, to) ?? return eval_term(program, code, from, to, mut r)?
+    match sign {
+        .Default => {
+            let left = eval(program, code, from, at, mut r)?
+            if is_missing(left, mut r) { return eval(program, code, right, to, mut r)? }
+            let is_known = !(left.what is .Unknown) || left.owner == .Bad || !left.place.is_empty()
+            // What stands in for a value that nobody knows can use the bad text, or leave.
+            let is_other = !is_known && if r.quest.aim == .Broken { can_fail(left, mut r) } else { does_more(code, right, to) && !choose(mut r) }
+            if is_other { eval(program, code, right, to, mut r)? } else { Value { place: if is_login(left.place) { left.place.clone() } else { "" }, ..left } }
+        }
+        .Or => truth_value(is_yes(eval(program, code, from, at, mut r)?, mut r) || is_yes(eval(program, code, right, to, mut r)?, mut r))
+        .And => truth_value(is_yes(eval(program, code, from, at, mut r)?, mut r) && is_yes(eval(program, code, right, to, mut r)?, mut r))
+        .Is => {
+            let left = eval(program, code, from, at, mut r)?
+            truth_value(is_match(program, code, right, to, left, mut r))
+        }
+        .Range => {
+            let first = if at == from { number_value(0) } else { eval(program, code, from, at, mut r)? }
+            let last = eval(program, code, right, to, mut r)?
+            range_value(first, last, right == at + 3)
+        }
+        _ => {
+            let left = eval(program, code, from, at, mut r)?
+            let other = eval(program, code, right, to, mut r)?
+            if tightness(sign) >= tightness(.Bits) { return calculated(code[at].text, left, other) }
+            truth_value(holds(sign, left, other, mut r))
+        }
+    }
+}
+
+/// Whether code calls something, or leaves.
+priv fn does_more(code: [Token], from: u64, to: u64) -> bool {
+    for i in from..to { if is_at(code, i, "return") || is_at(code, i, "fail") || is_at(code, i, "continue") || is_at(code, i, "break") || (code[i].kind is .Name && call_open(code, i) is .Some(_)) { return true } }
+    false
+}
+
+/// Two numbers, where both values are one.
+priv fn numbers(a: Value, b: Value) -> Option<(i64, i64)> { if a.what is .Number(x) && b.what is .Number(y) { .Some((x, y)) } else { .None } }
+
+priv fn range_value(first: Value, last: Value, is_closed: bool) -> Value {
+    let (from, to) = numbers(first, last) ?? { return unknown(.Ours) }
+    if is_too_large(from) || is_too_large(to) || to - from > MAX_ROUNDS.to_i64() { return unknown(.Ours) }
+    let end = if is_closed { to + 1 } else { to }
+    Value { what: .Items([number_value(n) for n in from..end]) }
+}
+
+/// The length of a text or a list that nobody knows.
+priv const LENGTH: str = "length"
+
+/// The largest number that is worked out, so that nothing here is too large itself.
+priv const MAX_NUMBER: i64 = 1_000_000_000
+
+priv fn is_too_large(n: i64) -> bool { n > MAX_NUMBER || n < -MAX_NUMBER }
+
+priv fn calculated(sign: str, a: Value, b: Value) -> Value {
+    let (x, y) = numbers(a, b) ?? { return Value { what: .Unknown, type_name: "i64" } }
+    if is_too_large(x) || is_too_large(y) { return unknown(.Ours) }
+    match sign {
+        "+" => number_value(x + y)
+        "-" => number_value(x - y)
+        "*" => number_value(x * y)
+        "/" => if y == 0 { unknown(.Ours) } else { number_value(x / y) }
+        "%" => if y == 0 { unknown(.Ours) } else { number_value(x % y) }
+        _ => unknown(.Ours)
+    }
+}
+
+priv fn holds(sign: Operator, a: Value, b: Value, mut r: Run) -> bool {
+    if (sign == .Same || sign == .Other) && a.type_name != LENGTH { return (is_same(a, b, mut r) ?? choose(mut r)) == (sign == .Same) }
+    if a.type_name == LENGTH && b.what is .Number(n) {
+        if !a.place.is_empty() {
+            if is_empty_list(a, mut r) { return holds(sign, number_value(0), b, mut r) }
+            // One or more: that says all about 0, and `< 1`.
+            if n < 1 || (n == 1 && (sign == .Less || sign == .MoreOrSame)) { return holds(sign, number_value(1), b, mut r) }
+        } else if n > 1 && n < 5000 && r.lengths.len() < 8 && !r.lengths.contains(n.to_u64()) {
+            r.lengths.push(n.to_u64())
+        }
+    }
+    let (x, y) = numbers(a, b) ?? { return choose(mut r) }
+    match sign {
+        .Same => x == y
+        .Other => x != y
+        .Less => x < y
+        .LessOrSame => x <= y
+        .More => x > y
+        _ => x >= y
+    }
+}
+
+/// Whether two values are the same, where the code says that. The bad text is in no setting and no table.
+priv fn is_same(a: Value, b: Value, mut r: Run) -> Option<bool> {
+    // `session == ""` asks whether someone has signed in, and here they have.
+    if (a.what is .Text("") && is_login(b.place)) || (b.what is .Text("") && is_login(a.place)) { return .Some(false) }
+    match (a.what, b.what) {
+        (.Number(x), .Number(y)) => .Some(x == y)
+        (.Truth(x), .Truth(y)) => .Some(x == y)
+        (.Text(x), .Text(y)) => {
+            give_hint(a, b, true, true, mut r)
+            give_hint(b, a, true, true, mut r)
+            if is_loose(x) || is_loose(y) { return .None }
+            if (x.contains(OUR_TEXT) || y.contains(OUR_TEXT)) && a.owner != .Bad && b.owner != .Bad { return .None }
+            .Some(x == y)
+        }
+        (.Parts { name: x, .. }, .Parts { name: y, .. }) => if x != y { .Some(false) } else { .None }
+        (.Text(x), .Unknown) => if is_loose(x) { .None } else { word_answer(a, b, r) }
+        (.Unknown, .Text(y)) => if is_loose(y) { .None } else { word_answer(b, a, r) }
+        (.Items(x), .Items(y)) => if x.len() != y.len() {
+            .Some(false)
+        } else {
+            for i in 0..x.len() { if !(is_same(x[i], y[i], mut r) ?? return .None) { return .Some(false) } }
+            .Some(true)
+        }
+        _ => .None
+    }
+}
+
+/// Whether a known text is the same as a value that nobody knows.
+priv fn word_answer(known: Value, other: Value, r: Run) -> Option<bool> {
+    if known.owner == .Bad && other.owner == .Ours { return .Some(false) }
+    if r.quest.aim == .Live && known.what is .Text(text) && says_home(text) is .Some(is_home) { return .Some(!is_home) }
+    if r.quest.aim == .Stranger && known.what is .Text(text) && is_right(text) { return .Some(false) }
+    .None
+}
+
+/// Keeps a text of ours that the bad one is held against.
+priv fn give_hint(bad: Value, own: Value, is_start: bool, is_end: bool, mut r: Run) {
+    if bad.owner != .Bad || own.owner != .Ours { return }
+    let .Text(text) = own.what else { return }
+    let hint = Hint { is_start, is_end, text: text.clone() }
+    if !text.is_empty() && !is_loose(text) && !text.contains(OUR_TEXT) && r.hints.len() < 16 && !r.hints.contains(hint) { r.hints.push(hint) }
+}
+
+/// An expression with no operator between its parts.
+priv fn eval_term(program: Program, code: [Token], from: u64, to: u64, mut r: Run) -> Value fails { Left } {
+    let word = from
+    while word < to && (is_at(code, word, "!") || is_at(code, word, "-")) { word += 1 }
+    if word >= to { return unknown(.Ours) }
+    if word > from {
+        let value = eval_term(program, code, word, to, mut r)?
+        while word > from {
+            word -= 1
+            value = if is_at(code, word, "!") { truth_value(!is_yes(value, mut r)) } else { calculated("-", number_value(0), value) }
+        }
+        return value
+    }
+    let has_net = is_at(code, from, "try")
+    let i = from
+    while i < to && !has_net {
+        has_net = is_at(code, i, "catch")
+        i = after_group(code, i)
+    }
+    if has_net { r.nets += 1 }
+    let result = try eval_word(program, code, from, to, mut r)
+    if has_net { r.nets -= 1 }
+    let (value, next) = match result {
+        .Ok(pair) => pair
+        .Err(left) => fail left
+    }
+    eval_after(program, code, move value, next, to, mut r)?
+}
+
+/// What a failure is that no code of ours made.
+priv fn failure() -> Value { text_value(FAILURE.clone(), .Ours) }
+
+/// The first part of an expression, and where the next starts.
+priv fn eval_word(program: Program, code: [Token], i: u64, to: u64, mut r: Run) -> (Value, u64) fails { Left } {
+    if i >= code.len() { return (unknown(.Ours), i) }
+    let t = code[i]
+    match t.kind {
+        .Text => return eval_text(program, code, i, mut r)?
+        .Name => return eval_name(program, code, i, to, mut r)?
+        .Other => {}
+    }
+    let end = closing(code, i) + 1
+    match t.text {
+        "(" => {
+            let all = items(code, i)
+            if all.len() == 1 && !is_at(code, end - 2, ",") { return (eval(program, code, all[0].0, all[0].1, mut r)?, end) }
+            let values: Vec<Value> = []
+            for (from, last) in all { values.push(eval(program, code, from, last, mut r)?) }
+            (Value { what: .Items(values) }, end)
+        }
+        "[" => (eval_list(program, code, i, mut r)?, end)
+        "{" => (run_block(program, code, i, mut r)?, end)
+        // `.Some(x)`, `.None` and `.Paid { at: 3 }`.
+        "." => if i + 1 < to && code[i + 1].kind is .Name { eval_case(program, code, i + 1, mut r)? } else { (unknown(.Ours), i + 1) }
+        _ => (literal(t.text), i + 1)
+    }
+}
+
+/// A number, or a character, which is one too.
+priv fn literal(text: str) -> Value {
+    if text.starts_with("'") {
+        if text.len() < 3 { return unknown(.Ours) }
+        let char = text[1..text.len() - 1]
+        if char.byte(0) != '\\' || char.len() < 2 { return number_value(char.byte(0).to_i64()) }
+        return match char.byte(1) {
+            'n' => number_value(10)
+            't' => number_value(9)
+            'r' => number_value(13)
+            '0' => number_value(0)
+            'x' => unknown(.Ours)
+            other => number_value(other.to_i64())
+        }
+    }
+    let end = text.skip_bytes(0, { b => std.text.is_ascii_digit(b) || b == '_' })
+    let is_whole = end == text.len() || text.byte(end) == 'u' || text.byte(end) == 'i'
+    if end == 0 || !is_whole { return unknown(.Ours) }
+    number_value(text[..end].clone().replace("_", "").parse_i64() catch { std.Overflow | std.Malformed => return unknown(.Ours) })
+}
+
+/// `[a, b]`, and `[f(x) for x in xs if g(x)]`.
+priv fn eval_list(program: Program, code: [Token], open: u64, mut r: Run) -> Value fails { Left } {
+    let end = closing(code, open)
+    let word = open + 1
+    while word < end && !is_at(code, word, "for") && !is_at(code, word, ";") { word = after_group(code, word) }
+    if is_at(code, word, ";") { return unknown(.Ours) }
+    if word >= end {
+        let values: Vec<Value> = []
+        for (from, to) in items(code, open) { values.push(eval(program, code, from, to, mut r)?) }
+        return Value { what: .Items(values) }
+    }
+    let within = word + 1
+    while within < end && !is_at(code, within, "in") { within = after_group(code, within) }
+    let question = within + 1
+    while question < end && !is_at(code, question, "if") { question = after_group(code, question) }
+    let list = eval(program, code, within + 1, question, mut r)?
+    let values: Vec<Value> = []
+    for item in elements(list, mut r) {
+        let count = r.names.len()
+        bind(program, code, word + 1, within, item, mut r)
+        let is_in = question >= end || is_yes(eval(program, code, question + 1, end, mut r)?, mut r)
+        if is_in { values.push(eval(program, code, open + 1, word, mut r)?) }
+        r.names.truncate(count)
+    }
+    Value { what: .Items(values), owner: list.owner }
+}
+
+/// What a loop over a value goes through. Of a list that nobody knows, one is enough, or none.
+priv fn elements(list: Value, mut r: Run) -> Vec<Value> {
+    match list.what {
+        .Items(all) => all.clone()
+        .Text(text) => text_bytes(text, list.owner)
+        _ => {
+            let is_empty = if list.place.is_empty() { !choose(mut r) } else { is_empty_list(list, mut r) }
+            if is_empty { [] } else { [element(list, r)] }
+        }
+    }
+}
+
+priv fn element(list: Value, r: Run) -> Value {
+    if list.owner == .Bad && (list.type_name.is_empty() || list.type_name == "str") { return bad_text(r) }
+    if list.type_name == "str" { own_text(r) } else { Value { place: "", ..list.clone() } }
+}
+
+/// A text of ours, from a parameter or a table. A visitor can have written it there.
+priv fn own_text(r: Run) -> Value { if r.quest.place == OWN_TEXTS { bad_text(r) } else { Value { what: .Unknown, type_name: "str" } } }
+
+priv fn text_bytes(text: str, owner: Owner) -> Vec<Value> {
+    if is_loose(text) { return [unknown(owner)] }
+    [byte_value(text, i) for i in 0..text.len()]
+}
+
+/// A case of an enum, whose name is at `i`.
+priv fn eval_case(program: Program, code: [Token], i: u64, mut r: Run) -> (Value, u64) fails { Left } {
+    let name = last_part(code[i].text).clone()
+    if is_at(code, i + 1, "{") { return (eval_struct(program, code, i, mut r)?, closing(code, i + 1) + 1) }
+    let open = call_open(code, i) ?? return (case_value(name, []), i + 1)
+    let end = closing(code, open) + 1
+    let values: Vec<(str, Value)> = []
+    for (from, to) in items(code, open) { values.push(("${values.len()}", eval(program, code, from, to, mut r)?)) }
+    if (name == "Some" || name == "Ok") && values.len() == 1 { return (values[0].1.clone(), end) }
+    (case_value(name, values), end)
+}
+
+/// `Upload { name: x, size, ..old }`.
+priv fn eval_struct(program: Program, code: [Token], i: u64, mut r: Run) -> Value fails { Left } {
+    let name = code[i].text
+    let fields: Vec<(str, Value)> = []
+    let url = client_url(code, i)
+    let list: Option<(u64, u64)> = .None
+    for (from, to) in items(code, i + 1) {
+        if is_at(code, from, ".") {
+            if eval(program, code, from + 2, to, mut r)?.what is .Parts { fields: old, .. } { for f in old { if !fields.any({ own => own.0 == f.0 }) { fields.push(f.clone()) } } }
+            continue
+        }
+        let start = if is_at(code, from + 1, ":") { from + 2 } else { from }
+        let value = eval(program, code, start, to, mut r)?
+        match last_part(code[from].text) {
+            "allow_origins" => arrive(.Reader, from, start, value, mut r)
+            "http_only" | "secure" if last_part(name) != "CookieOptions" => {}
+            "http_only" | "secure" | "allow_http" | "allow_insecure" => arrive_flag(from, last_part(code[from].text), value, mut r)
+            "args" => { list = .Some((from, start)) }
+            _ => if url is .Some(place) && place.0 == start { arrive(.Address, i, start, value, mut r) }
+        }
+        fields.push((code[from].text.clone(), value))
+    }
+    let made = case_value(last_part(name).clone(), fields)
+    if list is .Some(at) && last_part(name) == "Command" { take_options(code, at.0, at.1, field_of(made, "args") ?? unit(), 0, shown(field_of(made, "program") ?? text_value("", .Ours)), mut r) }
+    made
+}
+
+/// A text, with what its holes put there.
+priv fn eval_text(program: Program, code: [Token], i: u64, mut r: Run) -> (Value, u64) fails { Left } {
+    let t = code[i]
+    let next = i + 1
+    let holes: Vec<Value> = []
+    for _ in t.holes {
+        let end = closing(code, next)
+        holes.push(eval(program, code, next + 1, end, mut r)?)
+        next = end + 1
+    }
+    if t.is_sql {
+        for k in 0..holes.len() {
+            let use = if is_case(holes[k], NO_FILTER) { Use.NoFilter } else if is_missing(holes[k], mut r) { Use.NoValue } else { continue }
+            if r.stack.is_empty() { keep(Arrival { use, at: i, from: k }, mut r) }
+        }
+        let is_asked = r.quest.place != OWN_TEXTS && holes.any({ h => is_bad(h) }) && t.text.trim_start().upper().starts_with("SELECT")
+        return (Value { what: .Unknown, type_name: if is_asked { "sql.Select" } else { "sql.Query" } }, next)
+    }
+    let value = text_value("", .Ours)
+    let count: u64 = 0
+    for part in t.text.split("\0") {
+        if count > 0 { value = joined(value, holes[count - 1]) }
+        value = joined(value, text_value(part.clone(), .Ours))
+        count += 1
+    }
+    if !holes.any({ h => is_link(h) }) { arrive_link(i, value, mut r) }
+    (value, next)
+}
+
+/// One text after another.
+priv fn joined(a: Value, b: Value) -> Value {
+    let owner = if is_bad(a) || is_bad(b) { Owner.Bad } else if a.owner == .Ours { b.owner } else { a.owner }
+    text_value(shown(a).concat(shown(b)), owner)
+}
+
+/// What comes after the first part: `?`, `catch { ... }`, `.field`, `.method(...)` and `[i]`.
+priv fn eval_after(program: Program, code: [Token], move first: Value, start: u64, to: u64, mut r: Run) -> Value fails { Left } {
+    let value = first
+    let next = start
+    while next < to {
+        let is_call = next > 0 && is_closer(code[next - 1])
+        if is_at(code, next, "?") {
+            if is_case(value, "None") || is_case(value, "Err") { fail .Fail(value) }
+            if is_call && can_fail(value, mut r) { fail .Fail(failed(failure())) }
+            value.place = ""
+            next += 1
+        } else if is_at(code, next, "catch") && is_at(code, next + 1, "{") {
+            if is_case(value, "Err") || is_case(value, "None") {
+                value = run_arms(program, code, next + 1, payload(value), mut r)?
+            } else if is_call && can_fail(value, mut r) {
+                value = run_arms(program, code, next + 1, failure(), mut r)?
+            }
+            next = closing(code, next + 1) + 1
+        } else if is_at(code, next, "[") {
+            value = indexed(program, code, next, value, mut r)?
+            next = closing(code, next) + 1
+        } else if is_at(code, next, ".") && next + 1 < to && code[next + 1].kind is .Name {
+            let path = code[next + 1].text
+            let method = last_part(path)
+            let owner = path[..path.len().saturating_sub(method.len() + 1)].clone()
+            if !owner.is_empty() { value = part_of(program, value, owner, r) }
+            if has_arguments(code, next + 1) {
+                let args = eval_arguments(program, code, next + 1, mut r)?
+                value = call_method(program, code, next + 1, "", value, args, mut r)?
+                next = call_end(code, next + 1)
+            } else {
+                value = part_of(program, value, method, r)
+                next += 2
+            }
+        } else if is_at(code, next, ".") && next + 1 < to {
+            value = part_of(program, value, code[next + 1].text, r)
+            next += 2
+        } else {
+            return value
+        }
+    }
+    value
+}
+
+priv fn failed(move why: Value) -> Value { case_value("Err", [("0", why)]) }
+
+priv fn payload(v: Value) -> Value { if v.what is .Parts { fields, .. } && !fields.is_empty() { fields[0].1.clone() } else { unit() } }
+
+/// Whether a call that nobody knows fails this time. Outside a `try` that would only end the run.
+priv fn can_fail(v: Value, mut r: Run) -> bool {
+    if !(v.what is .Unknown) || (r.nets == 0 && r.quest.aim != .Broken) || choose(mut r) { return false }
+    if r.stack.is_empty() { r.broken = .Some(r.asked) }
+    true
+}
+
+/// `xs[i]` and `text[a..b]`.
+priv fn indexed(program: Program, code: [Token], open: u64, value: Value, mut r: Run) -> Value fails { Left } {
+    let end = closing(code, open)
+    let dots = open + 1
+    while dots < end && !(is_at(code, dots, ".") && is_at(code, dots + 1, ".")) { dots = after_group(code, dots) }
+    let is_slice = dots < end
+    let first = if dots == open + 1 { number_value(0) } else { eval(program, code, open + 1, dots, mut r)? }
+    let last = if !is_slice || dots + 2 >= end { number_value(-1) } else { eval(program, code, dots + 2, end, mut r)? }
+    let (from, to) = numbers(first, last) ?? { return Value { place: "", ..loose(value) } }
+    match value.what {
+        .Text(text) => {
+            if is_loose(text) { return loose(value) }
+            let stop = if to < 0 { text.len() } else { to.to_u64() }
+            // A slice past the end stops the program.
+            if from < 0 || from.to_u64() > stop || stop > text.len() || !text.is_char_boundary(from.to_u64()) || !text.is_char_boundary(stop) { fail .Stop }
+            if is_slice { text_value(text[from.to_u64()..stop].clone(), value.owner) } else if from.to_u64() < text.len() { byte_value(text, from.to_u64()) } else { fail .Stop }
+        }
+        .Items(all) => {
+            let stop = if to < 0 { all.len() } else { to.to_u64() }
+            if from < 0 || from.to_u64() > stop || stop > all.len() || (!is_slice && from.to_u64() == all.len()) { fail .Stop }
+            if is_slice { Value { what: .Items([all[at].clone() for at in from.to_u64()..stop]), owner: value.owner } } else { all[from.to_u64()].clone() }
+        }
+        _ => element(value, r)
+    }
+}
+
+/// The same value, when nothing more is known of it than whose it is.
+priv fn loose(v: Value) -> Value { if v.what is .Text(_) { text_value(if is_bad(v) { ANY_TEXT.clone() } else { shown(v) }, v.owner) } else { unknown(if is_bad(v) { .Bad } else { v.owner }) } }
+
+/// A field that a struct has.
+priv fn field_of(v: Value, name: str) -> Option<Value> {
+    let .Parts { fields, .. } = v.what else { return .None }
+    for f in fields { if f.0 == name { return .Some(f.1.clone()) } }
+    .None
+}
+
+/// The field of a struct, or the item of a tuple.
+priv fn part_of(program: Program, value: Value, path: str, r: Run) -> Value {
+    let v = value.clone()
+    for name in path.split(".") {
+        let next = match v.what {
+            .Parts { .. } => field_of(v, name) ?? unknown(.Ours)
+            .Items(all) => if name == "len" { number_value(all.len().to_i64()) } else { all.get(name.parse_u64() catch { std.Overflow | std.Malformed => return unknown(v.owner) }) ?? unknown(v.owner) }
+            .Text(text) => if name != "len" { v.clone() } else if is_loose(text) { Value { what: .Unknown, type_name: LENGTH } } else { number_value(text.len().to_i64()) }
+            .Number(_) | .Truth(_) => unknown(.Ours)
+            .Unknown => field_value(program, v, name, r)
+        }
+        v = next
+    }
+    v
+}
+
+/// The field of a struct that nobody knows, by its type.
+priv fn field_value(program: Program, v: Value, name: str, r: Run) -> Value {
+    if r.quest.aim == .Live && says_home(name) is .Some(is_home) { return truth_value(!is_home) }
+    if r.quest.aim == .Stranger && is_right(name) { return truth_value(false) }
+    let place = program.fields.get("${last_part(v.type_name)}.$name") ?? return if v.owner == .Bad { bad_text(r) } else { unknown(v.owner) }
+    let code = program.units[place.0].code
+    let value = typed_value(code, place.1, v.owner, r)
+    if can_be_open(code, place.1) && value.owner != .Bad { value.place = "field ${v.type_name}.$name" }
+    value
+}
+
+/// Whether a value of the type at `at` can be `.None`, false or an empty list.
+priv fn can_be_open(code: [Token], at: u64) -> bool {
+    let i = at
+    while is_at(code, i, "view") || is_at(code, i, "move") || is_at(code, i, "mut") { i += 1 }
+    ["Option", "std.Option", "Vec", "[", "Set", "bool"].any({ word => is_at(code, i, word) })
+}
+
+/// A value of the type that is written at `at`.
+priv fn typed_value(code: [Token], at: u64, owner: Owner, r: Run) -> Value {
+    let i = at
+    while ["Option", "std.Option", "Box", "<", "view", "move", "mut"].any({ word => is_at(code, i, word) }) { i += 1 }
+    if i >= code.len() { return unknown(owner) }
+    let name = last_part(code[i].text)
+    if name == "Vec" || name == "[" || name == "Set" { return if owner == .Bad { Value { what: .Items([typed_value(code, i + 1, owner, r)]), owner } } else { Value { what: .Unknown, owner, type_name: inner_type(code, i) } } }
+    if name == "str" || name == "u8" && is_at(code, i - 1, "[") { return if owner == .Bad { bad_text(r) } else if owner == .Ours && name == "str" { own_text(r) } else { unknown(owner) } }
+    if is_number_type(name) { return Value { what: .Unknown, owner: .Ours, type_name: name.clone() } }
+    Value { what: .Unknown, owner, type_name: code[i].text.clone() }
+}
+
+/// A word: a keyword, a struct, a call or a variable.
+priv fn eval_name(program: Program, code: [Token], i: u64, to: u64, mut r: Run) -> (Value, u64) fails { Left } {
+    let name = code[i].text
+    match name {
+        // It says where it is, for whoever asks where an answer comes from.
+        "true" | "false" => return (Value { type_name: if r.stack.is_empty() { "$i" } else { "" }, ..truth_value(name == "true") }, i + 1)
+        "move" | "view" | "mut" => return eval_word(program, code, i + 1, to, mut r)?
+        "return" => {
+            let value = eval(program, code, i + 1, to, mut r)?
+            fail .Return(value)
+        }
+        "fail" => {
+            let value = eval(program, code, i + 1, to, mut r)?
+            fail .Fail(failed(value))
+        }
+        "break" => {
+            let value = eval(program, code, i + 1, to, mut r)?
+            fail .Break(value)
+        }
+        "continue" => {
+            let value = Value { what: .Items([]) }
+            if is_at(code, i + 1, "(") { value = Value { what: .Items([eval(program, code, item.0, item.1, mut r)? for item in items(code, i + 1)]) } }
+            fail .Continue(value)
+        }
+        "assert" => {
+            if !is_yes(eval(program, code, i + 1, to, mut r)?, mut r) { fail .Stop }
+            return (unit(), to)
+        }
+        "defer" | "errdefer" => {
+            let _ = eval(program, code, i + 1, to, mut r)?
+            return (unit(), to)
+        }
+        "try" => {
+            if !is_at(code, i + 1, "{") {
+                let (first, next) = eval_word(program, code, i + 1, to, mut r)?
+                let value = eval_after(program, code, first, next, to, mut r)?
+                return (if can_fail(value, mut r) { failed(failure()) } else { value }, to)
+            }
+            return (caught(try run_block(program, code, i + 1, mut r))?, closing(code, i + 1) + 1)
+        }
+        "if" => return (run_if(program, code, i, mut r)?, construct_end(code, i))
+        "match" => {
+            let open = condition_end(code, i)
+            let value = eval(program, code, i + 1, open, mut r)?
+            return (run_arms(program, code, open, value, mut r)?, closing(code, open) + 1)
+        }
+        "for" => return (run_for(program, code, i, mut r)?, construct_end(code, i))
+        "while" | "loop" => return (run_loop(program, code, i, mut r)?, construct_end(code, i))
+        "provide" | "scope" | "race" | "all" if is_at(code, i + 1, "{") => {
+            let open = if is_at(code, closing(code, i + 1) + 1, "{") { closing(code, i + 1) + 1 } else { i + 1 }
+            return (run_block(program, code, open, mut r)?, closing(code, open) + 1)
+        }
+        _ => {}
+    }
+    let is_type = is_capital(last_part(name))
+    if is_type && is_at(code, i + 1, "{") && !is_closure(code, i + 1) { return (eval_struct(program, code, i, mut r)?, closing(code, i + 1) + 1) }
+    if has_arguments(code, i) { return (eval_call(program, code, i, mut r)?, call_end(code, i)) }
+    if is_type && is_at(code, i + 1, "<") { return (unknown(.Ours), generic_end(code, i + 1)) }
+    (variable_value(program, code, i, mut r), i + 1)
+}
+
+/// What a `try` makes of the way that a block ended.
+priv fn caught(move result: Result<Value, Left>) -> Value fails { Left } {
+    match result {
+        .Ok(value) => value
+        .Err(Left.Fail(why)) => why.clone()
+        .Err(left) => fail left
+    }
+}
+
+priv fn run_if(program: Program, code: [Token], i: u64, mut r: Run) -> Value fails { Left } {
+    let open = condition_end(code, i)
+    let count = r.names.len()
+    let is_so = is_yes(eval(program, code, i + 1, open, mut r)?, mut r)
+    let other = closing(code, open) + 1
+    let result: Result<Value, Left> = if is_so {
+        try run_block(program, code, open, mut r)
+    } else if !is_at(code, other, "else") {
+        .Ok(unit())
+    } else if is_at(code, other + 1, "if") {
+        try run_if(program, code, other + 1, mut r)
+    } else {
+        try run_block(program, code, other + 1, mut r)
+    }
+    r.names.truncate(count)
+    match result {
+        .Ok(value) => value
+        .Err(left) => fail left
+    }
+}
+
+/// The arm of a `match` or a `catch` that fits. The last one does when no other did.
+priv fn run_arms(program: Program, code: [Token], open: u64, value: Value, mut r: Run) -> Value fails { Left } {
+    let all = arms(code, open)
+    for k in 0..all.len() {
+        let (from, arrow, to) = all[k]
+        let guard = from
+        while guard < arrow && !is_at(code, guard, "if") { guard = after_group(code, guard) }
+        let count = r.names.len()
+        let is_last = k + 1 == all.len()
+        let is_fit = is_match(program, code, from, guard, value, mut r) && (guard >= arrow || is_yes(eval(program, code, guard + 1, arrow, mut r)?, mut r))
+        if !is_fit && !is_last {
+            r.names.truncate(count)
+            continue
+        }
+        if !is_fit { bind(program, code, from, guard, value, mut r) }
+        // `_ => ?` hands the failure on.
+        if is_at(code, arrow + 2, "?") { fail .Fail(failed(value.clone())) }
+        let result = try run_line(program, code, arrow + 2, to, mut r)
+        r.names.truncate(count)
+        return match result {
+            .Ok(given) => given
+            .Err(left) => fail left
+        }
+    }
+    unknown(.Ours)
+}
+
+priv fn run_for(program: Program, code: [Token], i: u64, mut r: Run) -> Value fails { Left } {
+    let within = i + 1
+    while within < code.len() && !is_at(code, within, "in") { within = after_group(code, within) }
+    let open = body_open(code, within)
+    let list = eval(program, code, within + 1, open, mut r)?
+    let rounds: u64 = 0
+    for item in elements(list, mut r) {
+        rounds += 1
+        if rounds > MAX_ROUNDS { break }
+        let count = r.names.len()
+        bind(program, code, i + 1, within, item, mut r)
+        let result = try run_block(program, code, open, mut r)
+        r.names.truncate(count)
+        match result {
+            .Ok(_) | .Err(Left.Continue(_)) => {}
+            .Err(Left.Break(value)) => return value.clone()
+            .Err(left) => fail left
+        }
+    }
+    let other = closing(code, open) + 1
+    if is_at(code, other, "else") { run_block(program, code, other + 1, mut r)? } else { unit() }
+}
+
+/// `while c { ... }`, `loop { ... }` and `loop (i: u64 = 0) { ... }`.
+priv fn run_loop(program: Program, code: [Token], i: u64, mut r: Run) -> Value fails { Left } {
+    let is_while = is_at(code, i, "while")
+    let open = if is_while { condition_end(code, i) } else { body_open(code, i + 1) }
+    let count = r.names.len()
+    let states: Vec<u64> = []
+    if !is_while && is_at(code, i + 1, "(") {
+        for (from, to) in items(code, i + 1) {
+            let sign = from
+            while sign < to && !is_at(code, sign, "=") { sign += 1 }
+            states.push(r.names.len())
+            r.names.push((code[from].text.clone(), eval(program, code, sign + 1, to, mut r)?))
+        }
+    }
+    let outer = r.names.len()
+    let given = unit()
+    for round in 0..MAX_ROUNDS {
+        let asked = r.asked
+        if is_while {
+            let is_on = is_yes(eval(program, code, i + 1, open, mut r)?, mut r)
+            // Nobody knows how often it goes round, and twice is like once.
+            if !is_on || (round > 0 && r.asked > asked) { break }
+        }
+        let result = try run_block(program, code, open, mut r)
+        r.names.truncate(outer)
+        match result {
+            .Ok(_) => {}
+            .Err(Left.Continue(next)) => if next.what is .Items(values) { for k in 0..std.num.min(values.len(), states.len()) { r.names[states[k]].1 = values[k].clone() } }
+            .Err(Left.Break(value)) => {
+                given = value.clone()
+                break
+            }
+            .Err(left) => fail left
+        }
+        if round > 0 && r.asked > asked { fail .Stop }
+    }
+    r.names.truncate(count)
+    given
+}
+
+/// Whether a value has this shape. Gives the names in it their values.
+priv fn is_match(program: Program, code: [Token], from: u64, to: u64, value: Value, mut r: Run) -> bool {
+    let start = from
+    let i = from
+    while i < to {
+        // `"a" | "b"`.
+        if i > start && is_at(code, i, "|") {
+            if is_one_match(program, code, start, i, value, mut r) { return true }
+            start = i + 1
+        }
+        i = after_group(code, i)
+    }
+    is_one_match(program, code, start, to, value, mut r)
+}
+
+priv fn is_one_match(program: Program, code: [Token], from: u64, to: u64, value: Value, mut r: Run) -> bool {
+    let i = if is_at(code, from, "mut") || is_at(code, from, "move") || is_at(code, from, "view") { from + 1 } else { from }
+    if i >= to { return true }
+    let t = code[i]
+    if t.kind is .Text { return is_same(value, text_value(t.text.clone(), .Ours), mut r) ?? choose(mut r) }
+    if t.kind is .Other && t.text == "(" {
+        let all = items(code, i)
+        for k in 0..all.len() {
+            let part = if value.what is .Items(values) && k < values.len() { values[k].clone() } else { Value { place: "", ..value.clone() } }
+            if !is_match(program, code, all[k].0, all[k].1, part, mut r) { return false }
+        }
+        return true
+    }
+    if t.kind is .Other && t.text != "." {
+        let own = if t.text == "-" && i + 1 < to { calculated("-", number_value(0), literal(code[i + 1].text)) } else { literal(t.text) }
+        return is_same(value, own, mut r) ?? choose(mut r)
+    }
+    let at = if t.kind is .Other { i + 1 } else { i }
+    if at >= to { return true }
+    let name = last_part(code[at].text)
+    if name == "_" { return true }
+    if name == "true" || name == "false" { return is_yes(value, mut r) == (name == "true") }
+    if !is_capital(name) {
+        r.names.push((name.clone(), value.clone()))
+        return true
+    }
+    if at == i && name == std.text.upper(name) && constant_value(program, code[at].text, mut r) is .Some(own) { return is_same(value, own, mut r) ?? choose(mut r) }
+    is_case_match(program, code, at, name, value, mut r)
+}
+
+/// `.Some(x)`, `.None`, `.Paid { at }` and `Upload { name, .. }`.
+priv fn is_case_match(program: Program, code: [Token], at: u64, name: str, value: Value, mut r: Run) -> bool {
+    let is_full = name == "Some" || name == "Ok"
+    if r.quest.aim == .Stranger && is_right(name.lower()) { return false }
+    if is_full && is_missing(value, mut r) { return false }
+    if name == "None" && !(value.what is .Unknown) { return is_missing(value, mut r) }
+    let inside = value.clone()
+    if name == "Err" {
+        if !is_case(value, "Err") && !(value.what is .Unknown) { return false }
+        if value.what is .Unknown {
+            if choose(mut r) { return false }
+            if r.stack.is_empty() { r.broken = .Some(r.asked) }
+        }
+        inside = if is_case(value, "Err") { payload(value) } else { failure() }
+    } else if name == "None" {
+        return is_missing(value, mut r) || (value.place.is_empty() && value.owner != .Bad && !choose(mut r))
+    } else if is_full {
+        if value.what is .Unknown && value.place.is_empty() && value.owner != .Bad && !choose(mut r) { return false }
+        inside.place = ""
+    } else if value.what is .Parts { name: own, .. } {
+        if own != name { return false }
+    } else if value.type_name.is_empty() || last_part(value.type_name) != name {
+        // A struct has one shape, and a case of an enum can be another.
+        if !choose(mut r) { return false }
+    }
+    if !is_at(code, at + 1, "(") && !is_at(code, at + 1, "{") { return true }
+    let all = items(code, at + 1)
+    for k in 0..all.len() {
+        let (from, to) = all[k]
+        if is_at(code, from, ".") && is_at(code, from + 1, ".") { continue }
+        let is_field = is_at(code, at + 1, "{")
+        let part = if is_full || name == "Err" { inside.clone() } else { part_of(program, inside, if is_field { code[from].text.clone() } else { "$k" }, r) }
+        let start = if is_field && is_at(code, from + 1, ":") { from + 2 } else { from }
+        if !is_match(program, code, start, to, part, mut r) { return false }
+    }
+    true
+}
+
+/// Gives the names of a pattern their values, where nobody asks if it fits.
+priv fn bind(program: Program, code: [Token], from: u64, to: u64, value: Value, mut r: Run) {
+    let asked = r.asked
+    let choices = r.choices.clone()
+    let facts = r.facts.clone()
+    if is_match(program, code, from, to, value, mut r) { return }
+    r.asked = asked
+    r.choices = choices
+    r.facts = facts
+    r.sites.truncate(asked)
+    for i in from..to { if code[i].kind is .Name && std.text.is_ascii_lower(code[i].text.byte(0)) { r.names.push((code[i].text.clone(), loose(value))) } }
+}
+
+/// Where in the list of variables this one is.
+priv fn place_of(r: Run, name: str) -> Option<u64> {
+    let i = r.names.len()
+    while i > r.base {
+        i -= 1
+        if r.names[i].0 == name { return .Some(i) }
+    }
+    .None
+}
+
+/// Gives a variable, or its field, another value.
+priv fn assign(path: str, move value: Value, mut r: Run) {
+    let first = path[..path.find(".") ?? path.len()].clone()
+    let at = place_of(r, first) ?? return
+    r.names[at].1 = if first.len() == path.len() { value } else { with_part(r.names[at].1, path[first.len() + 1..], value) }
+}
+
+priv fn with_part(v: Value, path: str, move part: Value) -> Value {
+    let name = path[..path.find(".") ?? path.len()].clone()
+    let (type_name, fields): (str, Vec<(str, Value)>) = if v.what is .Parts { name: own, fields: old } { (own.clone(), [f.clone() for f in old if f.0 != name]) } else { (last_part(v.type_name).clone(), []) }
+    let inner = if name.len() == path.len() { part } else { with_part(field_of(v, name) ?? unknown(.Ours), path[name.len() + 1..], part) }
+    fields.push((name, inner))
+    Value { what: .Parts { name: type_name, fields }, owner: v.owner }
+}
+
+/// The value of a name: a variable and its fields, a constant, or a case of an enum.
+priv fn variable_value(program: Program, code: [Token], i: u64, mut r: Run) -> Value {
+    let name = code[i].text
+    let first = name[..name.find(".") ?? name.len()].clone()
+    let last = last_part(name).clone()
+    // `is_dev` of a program on a server.
+    let is_known = r.quest.aim == .Live && says_home(last) is .Some(_)
+    if r.quest.aim == .Stranger && is_right(name) && is_question_name(last_part(name)) { return truth_value(false) }
+    if place_of(r, first) is .Some(at) {
+        let value = r.names[at].1.clone()
+        if first.len() == name.len() { return if value.what is .Unknown && is_known { truth_value(says_home(last) != .Some(true)) } else { value } }
+        if value.type_name.is_empty() && value.what is .Unknown { value.type_name = type_of(code, first) }
+        return part_of(program, value, name[first.len() + 1..], r)
+    }
+    if constant_value(program, name, mut r) is .Some(value) { return value }
+    if is_capital(last) && last.len() < name.len() { return case_value(last, []) }
+    if is_known { truth_value(says_home(last) != .Some(true)) } else { unknown(.Ours) }
+}
+
+/// The value of a constant.
+priv fn constant_value(program: Program, name: str, mut r: Run) -> Option<Value> {
+    if !is_capital(last_part(name)) { return .None }
+    let (unit, from, to) = constant_at(program, r.home, name) ?? return .None
+    let base = r.base
+    r.base = r.names.len()
+    let value = try eval(program, program.units[unit].code, from, to, mut r)
+    r.base = base
+    .Some(match value { .Ok(own) => own, .Err(_) => unknown(.Ours) })
+}

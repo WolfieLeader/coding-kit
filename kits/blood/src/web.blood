@@ -1,0 +1,240 @@
+/// The checks of what a server answers and which addresses it opens: its headers, its links and its pages.
+namespace coding_kit
+
+/// A text with each tab and line end in it as `\t` and `\n`.
+priv fn printed(text: str) -> str { text.replace("\t", "\\t").replace("\n", "\\n") }
+
+/// The reports of what an attacker's text gets to.
+priv fn report_attacks(code: [Token], all: Vec<Arrival>, mut found: Vec<Report>) {
+    for a in all {
+        let (at, check, message) = match a.use {
+            .Path | .Folder => (a.at, "file-path", "the caller names this file, and a `..` in the name leaves the folder: refuse a name with / or .., keep only its std.path.file_name, or match it with names of your own")
+            .Address | .Location => (a.from, "request-url", "the caller picks the site that this server calls, or that its visitor is sent to: write the site here, or match it with sites of your own")
+            .Reader => (a.from, "origin-check", "every site is allowed to read this answer: list yours in http.CorsConfig, and call req.apply_cors")
+            .Argument => (a.from, "program-option", "a value that starts with a - is an option of the program, and one like --upload-pack=... runs a command: put \"--\" before it")
+            .Program => (a.from, "program-option", "the caller picks the program that runs: match the name with programs of your own")
+            .Shell => (a.from, "shell-text", "the shell runs what is in this text as code: write \"$$1\" in the script and pass the value as an argument after it, or run the program with no shell")
+            .Link => (a.at, "host-link", "whoever sends the request writes the Host header, so this link can lead to their site: take the site from your own settings")
+            .Answer => (a.at, "error-text", "the text of a failure tells a stranger about your tables, files and addresses: write it to the log, and answer http.Response.status(500)")
+            .Page => (a.at, "raw-html", "a tag in this text runs as code in the page: write the text with http.HtmlBuf, whose .text(...) and .elem(...) escape it, and answer with http.Response.html")
+            .Sql => (a.at, "sql-text", "whoever writes this text writes a part of the query: take an enum or a bool and pick the text here, write sql.ident for a name, or bind a value with sql\"... $$value\"")
+            .Cached => (a.from, "shared-cache", "a cache between you and your visitors gives this one's answer to the next: write private, or no-store")
+            .Cookie => (a.from, "cookie-flags", "this cookie says who the visitor is: write it with http.Cookie.format, which adds HttpOnly and Secure")
+            .Endless => (a.at, "token-expiry", "a token that was stolen once works for ever: give each token an exp, and leave require_exp on")
+            // The checks of these look at them themselves.
+            .Body | .Flag | .NoValue | .NoFilter | .Yes => continue
+        }
+        if a.use == .Link && is_sent_back(code, at) { continue }
+        let line = code[at].line
+        if found.any({ r => r.line == line && r.check == check }) { continue }
+        let detail = if a.text.is_empty() { "" } else if a.use == .Cookie { " (it has no ${a.text})" } else { " (it lets `${printed(a.text)}` through)" }
+        found.push(Report { line, check, message: "$message$detail" })
+    }
+}
+
+/// Whether the text at `i` is only compared: `origin == "https://$host"`, `!= .Some("https://$host")`, or
+/// `(origin ?? own) != own`.
+priv fn is_compared(code: [Token], i: u64) -> bool {
+    let end = i + 1
+    while is_at(code, end, "$${") { end = closing(code, end) + 1 }
+    let from = if i > 2 && is_at(code, i - 1, "(") && is_at(code, i - 2, "Some") { i - 3 } else { i }
+    if is_at(code, i.saturating_sub(1), "?") && is_at(code, end, ")") && opening(code, i) is .Some(open) && (open == 0 || !(code[open - 1].kind is .Name) || is_at(code, open - 1, "if") || is_at(code, open - 1, "return")) {
+        end += 1
+        from = open
+    }
+    is_comparison(code, end) || (from > 1 && is_comparison(code, from - 2))
+}
+
+/// `==` or `!=`.
+priv fn is_comparison(code: [Token], at: u64) -> bool { (is_at(code, at, "=") || is_at(code, at, "!")) && is_at(code, at + 1, "=") }
+
+/// Whether a text is only compared, or goes to a log, or back to the one who wrote the header, or into another
+/// text, which is looked at by itself.
+priv fn is_sent_back(code: [Token], i: u64) -> bool {
+    if is_compared(code, i) { return true }
+    let open = i
+    while opening(code, open) is .Some(outer) && !is_at(code, outer, "{") {
+        open = outer
+        if is_at(code, open, "$${") {
+            // The text that this is a hole of.
+            open -= 1
+            while is_closer(code[open]) { open = (opening(code, open) ?? return false) - 1 }
+            continue
+        }
+        if open == 0 || !(code[open - 1].kind is .Name) { continue }
+        if ["print", "println", "eprint", "eprintln", "debug", "info", "warn", "error", "trace", "log"].any({ word => last_part(code[open - 1].text) == word }) { return true }
+        if header_value(code, open - 1, "location") is .Some(to) && to.0 <= i && i < to.1 { return true }
+    }
+    if open < 3 || !is_at(code, open - 1, "=") || !is_at(code, open - 3, "let") { return false }
+    let name = code[open - 2].text
+    let uses = [at for at in expression_end(code, open)..code.len() if code[at].kind is .Name && (code[at].text == name || code[at].text.starts_with("$name."))]
+    !uses.is_empty() && uses.all({ at => is_sent_back(code, at) })
+}
+
+/// Names that hold the site of someone else. `mail_host.contains("outlook.com")` only picks an icon.
+priv fn is_site_name(name: str, method: str) -> bool {
+    if names_any(name, ["email", "mail"]) { return false }
+    let words = "_$name"
+    ["origin", "referer", "referrer"].any({ n => words.ends_with("_$n") }) || (method != "contains" && ["host", "hostname", "domain"].any({ n => words.ends_with("_$n") }))
+}
+
+/// Whether an expression reads one of these headers of a request, also through a variable.
+priv fn reads_header(code: [Token], expr: [Token], names: [str], mut seen: Vec<str>) -> bool {
+    for i in 0..expr.len() {
+        if !(expr[i].kind is .Name) { continue }
+        let name = expr[i].text
+        if last_part(name) == "header" && arguments(expr, i).any({ a => names.any({ n => is_called(expr[a.0], n) }) }) { return true }
+        if seen.contains(name) { continue }
+        seen.push(name.clone())
+        for at in 0..code.len() {
+            if !is_at(code, at, name) { continue }
+            if giver(code, at) is .Some(from) && from.0 < from.1 && reads_header(code, code[from.0..from.1], names, mut seen) { return true }
+        }
+    }
+    false
+}
+
+/// `origin.ends_with("example.com")`.
+priv fn check_origin(code: [Token], program: Program, home: str, i: u64, mut found: Vec<Report>) {
+    let name = code[i].text
+    let method = last_part(name)
+    if method != "ends_with" && method != "starts_with" && method != "contains" { return }
+    // `(req.header("origin") ?? "").ends_with(...)`.
+    let owner = name[..name.len().saturating_sub(method.len() + 1)]
+    let from = if owner.is_empty() { chain_start(code, i.saturating_sub(1)) } else { code.find_index({ t => t.kind is .Name && t.text == owner }) ?? i }
+    let is_read = from < i && reads_header(code, code[from..if owner.is_empty() { i } else { from + 1 }], ["origin", "referer"], mut [])
+    // `origin.lower().ends_with(...)`.
+    let first = code[from].text
+    if owner.is_empty() && from < i && code[from].kind is .Name { owner = first[..first.len().saturating_sub(last_part(first).len() + 1)] }
+    if !is_read && (owner.is_empty() || !is_site_name(last_part(owner), method)) { return }
+    let args = arguments(code, i)
+    if args.is_empty() || !written(code, program, home, args[0].0, MAX_STEPS).any({ part => is_loose_end(code, i, method, part) }) { return }
+    found.push(Report {
+        line: code[i].line,
+        check: "origin-check",
+        message: "a longer name passes this too, such as evil-example.com or example.com.evil.net: compare the whole of it with ==, or the end with a dot before it",
+    })
+}
+
+/// Whether the check at `i` for this part of an address lets a longer name through.
+priv fn is_loose_end(code: [Token], i: u64, method: str, part: str) -> bool {
+    let dot = part.find(".") ?? 0
+    dot > 0 && dot + 1 < part.len() && match method {
+        "ends_with" => site_of(part) is .None
+        "starts_with" => site_of(part) is .Some(site) && !site.contains(":") && part.count("/") == 2
+        // `if referer.contains("google.com") { "search" }` lets nobody in.
+        _ => is_decided(code, i)
+    }
+}
+
+/// Cookies that hold a choice of the visitor, or that a page has to read.
+priv fn is_page_cookie(name: str) -> bool {
+    ["theme", "lang", "locale", "consent", "csrf", "xsrf", "sidebar", "timezone", "username", "user_name"].any({ part => name.contains(part) })
+}
+
+/// Cookies that say who the visitor is.
+priv fn is_login_cookie(name: str) -> bool {
+    !is_page_cookie(name) && ["sess", "sid", "token", "auth", "jwt", "login", "remember", "user"].any({ part => name.contains(part) })
+}
+
+/// The name of the cookie that the options at `i` are for, in small letters: of `Cookie.format(name, value, options)`.
+priv fn cookie_name(code: [Token], program: Program, home: str, i: u64) -> Option<str> {
+    let at = i
+    let options = if is_at(code, i + 1, "=") { code[i].text[..code[i].text.find(".") ?? 0].clone() } else { "" }
+    if options.is_empty() {
+        let open = opening(code, i) ?? return .None
+        if open > 2 && is_at(code, open - 2, "=") { options = code[open - 3].text.clone() }
+        at = open
+    }
+    if !options.is_empty() {
+        at = code.len()
+        for use in i..code.len() { if at == code.len() && is_at(code, use, options) && opening(code, use) is .Some(open) && is_at(code, open, "(") { at = use } }
+        if at == code.len() { return .None }
+    }
+    let call = opening(code, at) ?? return .None
+    if call == 0 || !is_at(code, call, "(") { return .None }
+    let (from, _) = arguments(code, call - 1).get(0) ?? return .None
+    if from >= at { return .None }
+    .Some((written(code, program, home, from, MAX_STEPS).get(0) ?? code[from].text.clone()).lower())
+}
+
+/// `CookieOptions { secure: false }`, or `options.http_only = false` later.
+priv fn check_cookie(code: [Token], program: Program, home: str, flags: Vec<Arrival>, i: u64, mut found: Vec<Report>) {
+    let name = last_part(code[i].text)
+    if (name != "http_only" && name != "secure") || !flags.any({ a => a.at == i }) || !code.any({ t => t.kind is .Name && t.text.contains("CookieOptions") }) { return }
+    if name == "http_only" && cookie_name(code, program, home, i) is .Some(cookie) && !is_login_cookie(cookie) { return }
+    let why = if name == "secure" { "a request over http:// carries this cookie, where everyone on the way can read it" } else { "any script on the page can read this cookie, one that an attacker put there too" }
+    found.push(Report { line: code[i].line, check: "cookie-flags", message: "$why: leave $name out, and it is true" })
+}
+
+/// `allow_http: true`, which Blood's HTTP client has off. On the own computer and in the own cluster nobody is
+/// on the way.
+priv fn check_plain_http(code: [Token], flags: Vec<Arrival>, i: u64, mut found: Vec<Report>) {
+    let name = last_part(code[i].text)
+    if name == "http_only" || name == "secure" || !flags.any({ a => a.at == i }) || is_beside_home(code, i) { return }
+    found.push(Report {
+        line: code[i].line,
+        check: "plain-http",
+        message: "everyone on the way can read and change what goes over http://: leave $name out, and it is false",
+    })
+}
+
+/// Whether the address beside the flag at `i`, or the name of the function, is of the own computer, or the client
+/// may only go to private addresses.
+priv fn is_beside_home(code: [Token], i: u64) -> bool {
+    let (from, to) = if is_at(code, i + 1, ":") && opening(code, i) is .Some(open) {
+        (open, closing(code, open))
+    } else {
+        (if i > 0 && is_at(code, i - 1, ".") { chain_start(code, i - 1) } else { i }, expression_end(code, i))
+    }
+    for at in from..to { if (last_part(code[at].text).ends_with("allow_private_ips") && is_at(code, at + 2, "true")) || (code[at].kind is .Text && says_home(code[at].text) == .Some(true)) { return true } }
+    let name = keyword(code) + 1
+    name < code.len() && says_home(code[name].text) == .Some(true)
+}
+
+/// The struct that a body is read into: of `req.json<User>()`, `let user: User = req.json()?`, and
+/// `-> User { req.json()? }`.
+priv fn body_type(code: [Token], i: u64) -> str {
+    if is_at(code, i + 1, "<") { return inner_type(code, i + 2) }
+    let at = i
+    while at > 0 && code[at - 1].line == code[i].line && !is_at(code, at - 1, "let") && !is_at(code, at - 1, "{") { at -= 1 }
+    if at > 0 && is_at(code, at - 1, "let") { return if is_at(code, at + 1, ":") { inner_type(code, at + 2) } else { "" } }
+    inner_type(code, body_start(code) + 3)
+}
+
+/// `req.json<User>()`, where a `User` has fields that only the program may set.
+priv fn check_body(code: [Token], program: Program, place: Place, i: u64, mut found: Vec<Report>) {
+    let name = code[i].text
+    if call_open(code, i) is .None { return }
+    let is_body = name == "http.body_value" || (name.ends_with(".json") && is_request(type_of(code, name[..name.len() - 5])))
+    if !is_body && !name.starts_with("std.json.decode") { return }
+    let field = program.guarded.get(last_part(body_type(code, i))) ?? return
+    // An admin may say who is one.
+    if !search(program, code, place, Quest { aim: .Stranger }, []).found.any({ a => a.use == .Body && a.at == i }) { return }
+    found.push(Report {
+        line: code[i].line,
+        check: "body-struct",
+        message: "the caller can send `$field` too: read the body into a struct that has only the fields a caller may set",
+    })
+}
+
+/// The value that the call at `i` gives a header: `answer.with_header("Location", to)`,
+/// `headers.set("Location", to)`, or `http.push_header(mut tx, w, "Location", to)`.
+priv fn header_value(code: [Token], i: u64, name: str) -> Option<(u64, u64)> {
+    let method = last_part(code[i].text)
+    if !method.contains("header") && method != "set" && method != "push" { return .None }
+    let args = arguments(code, i)
+    let is_next = false
+    for arg in args {
+        if is_next { return .Some(arg) }
+        is_next = is_called(code[arg.0], name)
+    }
+    .None
+}
+
+/// `example.com` of `https://example.com/a`, or .None when the text has no scheme.
+priv fn site_of(text: str) -> Option<str> {
+    let from = (text.find("://") ?? return .None) + 3
+    let to = text.find_from("/", from) ?? text.len()
+    .Some(text[from..to].clone())
+}

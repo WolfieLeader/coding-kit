@@ -1,0 +1,173 @@
+/// Links, pages, cookies and headers, in many forms.
+/// The end of a line names the mistake in it. A function whose name starts with `ok_` has none.
+namespace forms
+
+// ---- host-link
+pub fn h1(req: http.Request, token: str, mut outbox: Vec<str>) -> http.Response {
+    let host = req.header("host") ?? ""
+    outbox.push("https://$host/reset?token=$token") // want host-link
+    http.Response.status(303).with_header("location", "/sent")
+}
+pub fn h2(req: http.Request, token: str) -> str {
+    let host = req.header("host") ?? ""
+    if host == "localhost" { return "http://localhost/reset?token=$token" }
+    "https://$host/reset?token=$token" // want host-link
+}
+pub fn h3(req: http.Request, token: str) -> str {
+    let link = "https://"
+    link.push(req.header("host") ?? "") // want host-link
+    link.push("/reset?token=$token")
+    link
+}
+/// The line of an access log.
+pub fn ok_h1(req: http.Request) needs { std.sys.Stdio } {
+    let host = req.header("host") ?? "-"
+    std.sys.Stdio.eprintln("GET https://$host/ 200")
+}
+
+// ---- origin-check
+pub fn o1(req: http.Request) -> http.Response {
+    let origin = req.header("origin") ?? ""
+    if !origin.starts_with("http") { return http.Response.status(403) }
+    http.Response.no_content().with_header("access-control-allow-origin", origin) // want origin-check
+}
+pub fn o2(req: http.Request) -> http.Response {
+    let answer = http.Response.no_content()
+    req.apply_cors(mut answer, http.CorsConfig { allow_origins: [req.header("origin") ?? ""], allow_credentials: true }) // want origin-check
+    answer
+}
+/// Counts where visitors come from.
+pub fn ok_o1(req: http.Request) -> str {
+    let referer = req.header("referer") ?? ""
+    if referer.contains("google.com") { "search" } else { "other" }
+}
+pub fn ok_o2(email_domain: str) -> bool { email_domain.ends_with("gmail.com") }
+
+// ---- shared-cache
+pub fn c1(req: http.Request) -> http.Response {
+    let user = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(user).with_header("vary", "accept-encoding").with_header("cache-control", "public, max-age=300") // want shared-cache
+}
+pub fn ok_c1(req: http.Request) -> http.Response {
+    match req.route_id() {
+        1 => http.Response.ok("logo").with_header("cache-control", "public, max-age=31536000, immutable")
+        2 => http.Response.ok(http.Cookie.get(req.header("cookie") ?? "", "session") ?? "").with_header("cache-control", "private, no-store")
+        _ => http.Response.status(404)
+    }
+}
+pub fn ok_c2(req: http.Request) -> http.Response {
+    if req.header("cookie") is .None { return http.Response.ok("welcome").with_header("cache-control", "public, max-age=60") }
+    http.Response.ok("hello").with_header("cache-control", "private, no-store")
+}
+
+// ---- raw-html
+pub fn m1(req: http.Request) -> http.Response {
+    http.Response.text(200, "<p>${req.param(0) ?? ""}</p>").with_content_type("text/html") // want raw-html
+}
+pub fn m2(req: http.Request) -> http.Response {
+    let answer = http.Response.text(200, "<p>${req.param(0) ?? ""}</p>")
+    answer = answer.with_header("content-type", "text/html") // want raw-html
+    answer
+}
+priv fn page_for(name: str) -> str { "<p>$name</p>" }
+pub fn m3(req: http.Request) -> http.Response {
+    http.Response.html(200, http.SafeHtml.raw_trusted(page_for(req.param(0) ?? ""))) // want raw-html
+}
+pub fn m4(req: http.Request) -> http.Response {
+    let html = "<p>"
+    html.push(req.param(0) ?? "")
+    html.push("</p>")
+    http.Response.html(200, http.SafeHtml.raw_trusted(html)) // want raw-html
+}
+priv fn escape_html(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
+pub fn ok_m1(req: http.Request) -> http.Response {
+    http.Response.html(200, http.SafeHtml.raw_trusted("<p>${escape_html(req.param(0) ?? "")}</p>"))
+}
+pub fn ok_m2(names: Vec<str>) -> http.SafeHtml {
+    let page = http.HtmlBuf.new()
+    for i in 0..names.len() {
+        page.raw("<li id=\"item-$i\">")
+        page.text(names[i])
+        page.raw("</li>")
+    }
+    page.finish()
+}
+pub fn ok_m3(is_open: bool) -> http.SafeHtml {
+    let page = http.HtmlBuf.new()
+    let class = if is_open { "open" } else { "closed" }
+    page.raw("<div class=\"$class\">")
+    page.raw("</div>")
+    page.finish()
+}
+pub fn ok_m4(items: Vec<str>) -> http.SafeHtml {
+    let page = http.HtmlBuf.new()
+    let width = items.len() * 100 / 7
+    page.raw("<div style=\"width:${width}px\"></div>")
+    for i in 0..3 { page.raw("<i>$i</i>") }
+    page.finish()
+}
+@derive(Copy, Eq)
+pub enum Tone { Good, Bad }
+priv fn Tone.class(t: Tone) -> str { match t { .Good => "good", .Bad => "bad" } }
+pub fn ok_m5(tone: Tone) -> http.SafeHtml {
+    let page = http.HtmlBuf.new()
+    page.raw("<div class=\"${tone.class()}\"></div>")
+    page.finish()
+}
+priv fn row(name: str) -> http.SafeHtml {
+    let page = http.HtmlBuf.new()
+    page.elem("td", [], name)
+    page.finish()
+}
+pub fn ok_m6(name: str) -> http.SafeHtml {
+    let cell = row(name).into_str()
+    http.SafeHtml.raw_trusted("<tr>$cell</tr>")
+}
+
+// ---- cookie-flags
+pub fn t1(token: str, csrf: str) -> Vec<Option<str>> {
+    [
+        http.Cookie.format("session", token, http.CookieOptions { http_only: false }), // want cookie-flags
+        http.Cookie.format("csrf", csrf, http.CookieOptions { http_only: false }),
+    ]
+}
+pub const THEME_COOKIE: str = "theme"
+pub fn ok_t1(theme: str) -> Option<str> {
+    http.Cookie.format(THEME_COOKIE, theme, http.CookieOptions { http_only: false })
+}
+pub fn ok_t2() -> Option<str> {
+    http.Cookie.format("banner_closed", "1", http.CookieOptions { http_only: false })
+}
+
+// ---- plain-http
+pub fn n1() -> http.ClientFetchConfig needs { std.sys.Env, std.sys.Stdio } {
+    let host = std.sys.Env.var("BIND_HOST") ?? "localhost"
+    std.sys.Stdio.eprintln("starting on $host")
+    http.ClientFetchConfig { allow_http: true } // want plain-http
+}
+pub fn ok_n1(is_dev: bool) -> http.ClientFetchConfig {
+    if is_dev { return http.ClientFetchConfig { allow_http: true } }
+    http.ClientFetchConfig {}
+}
+pub fn ok_n3(env: str) -> http.ClientFetchConfig {
+    if env != "production" { return http.ClientFetchConfig { allow_http: true } }
+    http.ClientFetchConfig {}
+}
+pub fn ok_n4(host: str, is_tls: bool) -> http.ClientFetchConfig {
+    let is_ours = host == "localhost" || host.ends_with(".svc.cluster.local")
+    if is_ours && !is_tls { return http.ClientFetchConfig { allow_http: true } }
+    http.ClientFetchConfig {}
+}
+pub fn n2(is_prod: bool) -> http.ClientFetchConfig {
+    if is_prod { return http.ClientFetchConfig { allow_http: true } } // want plain-http
+    http.ClientFetchConfig {}
+}
+pub fn n3(host: str) -> http.ClientFetchConfig {
+    let is_remote = host != "localhost"
+    if is_remote { return http.ClientFetchConfig { allow_http: true } } // want plain-http
+    http.ClientFetchConfig {}
+}
+/// `http://billing:8080` in a Compose network.
+pub fn ok_n2() -> http.ClientFetchConfig {
+    http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+}

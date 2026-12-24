@@ -220,3 +220,18 @@ pub fn forget_added(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
 pub fn run_pieces(pieces: Vec<str>) needs { sql.Db } fails { sql.Error } {
     let _ = sql.exec(std.text.join(pieces, " "), [])?
 }
+
+/// Someone wrote this title into the table, and it is a part of the next query.
+pub fn remove_same_title(id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    let title = sql"SELECT title FROM tasks WHERE id = $id".scalar<str>()?
+    sql.exec("DELETE FROM tasks WHERE title = '$title'", [])?
+}
+
+/// With no wish there is no filter, and every user goes.
+pub fn remove_wanted(wanted: Option<str>, ids: Vec<i64>) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filters: Vec<sql.Query> = []
+    if wanted is .Some(name) { filters.push(sql"name = $name") }
+    let gone = sql"DELETE FROM users ${sql.where_all(filters)}".exec()?
+    let picked: Vec<sql.Query> = [sql"id = $id" for id in ids]
+    gone + sql"DELETE FROM users ${sql.where_clause(sql.or_all(picked))}".exec()?
+}

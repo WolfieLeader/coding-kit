@@ -2,7 +2,7 @@
 
 A database's error names tables, hosts and values. Log it, and tell the caller only that something went wrong.
 
-Checked by `no-sensitive-output` (TypeScript), `httperrortext` (Go) and nothing yet (Blood).
+Checked by `no-sensitive-output` (TypeScript), `httperrortext` (Go) and `error-text` (Blood).
 
 ## Bad: the caller reads our error
 
@@ -28,8 +28,8 @@ func count(w http.ResponseWriter, _ *http.Request, run func() error) {
 namespace app
 
 pub fn count() -> http.Response needs { sql.Db } {
-    let text = try { "${sql"SELECT count(*) FROM users WHERE true".scalar<i64>()?}" } catch { e => "failed: $e" } // bad
-    http.Response.ok(text)
+    let text = try { "${sql"SELECT count(*) FROM users WHERE true".scalar<i64>()?}" } catch { e => "failed: $e" }
+    http.Response.ok(text) // bad
 }
 ```
 

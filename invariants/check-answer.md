@@ -2,9 +2,7 @@
 
 A check only protects us when the code stops on a no. Alone on its line, it compares two values and changes nothing.
 
-Checked by `no-dropped-check` (TypeScript) and `droppedcheck` (Go).
-
-> **No Blood case:** its kit has no rule to compare yet.
+Checked by `no-dropped-check` (TypeScript), `droppedcheck` (Go) and `dropped-check` or `unused_pure_result` (Blood).
 
 ## Bad: the signature is compared, and the code goes on
 
@@ -27,6 +25,15 @@ import "crypto/hmac"
 func handle(sent, wanted []byte, ship func()) {
 	hmac.Equal(sent, wanted) // bad
 	ship()
+}
+```
+
+```blood
+namespace app
+
+pub fn handle(sent: [u8], wanted: [u8]) -> http.Response {
+    std.crypto.ct_eq(sent, wanted) // bad
+    http.Response.no_content()
 }
 ```
 
@@ -56,6 +63,15 @@ func handle(sent, wanted []byte, ship func()) {
 }
 ```
 
+```blood
+namespace app
+
+pub fn handle(sent: [u8], wanted: [u8]) -> http.Response {
+    if !std.crypto.ct_eq(sent, wanted) { return http.Response.status(401) }
+    http.Response.no_content()
+}
+```
+
 ## Look-alike: the answer goes to the caller
 
 ```ts
@@ -74,4 +90,10 @@ import "crypto/hmac"
 func isOurs(sent, wanted []byte) bool {
 	return hmac.Equal(sent, wanted)
 }
+```
+
+```blood
+namespace app
+
+pub fn is_ours(sent: [u8], wanted: [u8]) -> bool { std.crypto.ct_eq(sent, wanted) }
 ```

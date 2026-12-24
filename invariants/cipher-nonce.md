@@ -2,7 +2,7 @@
 
 Two messages under one key and one nonce give away the difference between them, and with it the key that proves who wrote a message.
 
-Checked by `no-weak-crypto` (TypeScript), `G407` (Go) and nothing yet (Blood).
+Checked by `no-weak-crypto` (TypeScript), `G407` (Go) and `weak-crypto` (Blood).
 
 ## Bad: the same nonce each time
 

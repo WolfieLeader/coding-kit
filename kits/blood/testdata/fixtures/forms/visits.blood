@@ -1,0 +1,169 @@
+/// What a server says to a visitor, in more forms: failures, links to its own site, pages, cookies and caches.
+/// The end of a line names the mistake in it. A function whose name starts with `ok_` has none.
+namespace forms
+
+// ---- error-text through a function of ours
+priv fn server_error(why: str) -> http.Response { http.Response.error_json(500, "internal", why) }
+priv fn answer_with(status: u16, why: str) -> http.Response { http.Response.text(status, why.clone()) }
+pub fn vi10() -> http.Response needs { sql.Db } {
+    let count = count_all() catch { e => return server_error("$e") } // want error-text
+    http.Response.ok("$count")
+}
+pub fn vi11() -> http.Response needs { sql.Db } {
+    let count = count_all() catch { e => return answer_with(500, "could not count: $e") } // want error-text
+    http.Response.ok("$count")
+}
+pub fn ok_vi10() -> http.Response needs { sql.Db, std.sys.Stdio } {
+    let count = count_all() catch {
+        e => {
+            std.sys.Stdio.eprintln("$e")
+            return server_error("try again later")
+        }
+    }
+    http.Response.ok("$count")
+}
+pub fn ok_vi11(id: i64) -> http.Response {
+    book(id) catch { e => return answer_with(409, e.why.clone()) }
+    http.Response.no_content()
+}
+
+// ---- file-path and raw-html from the path of the request
+pub fn vi20(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = std.bytes.to_str(req.path()) ?? "/"
+    http.Response.ok(std.sys.Fs.read_text("/srv/www$path")?) // want file-path
+}
+pub fn vi21(req: http.Request) -> http.Response fails { std.Malformed } {
+    let path = ""
+    std.url.decode_component(std.bytes.to_str(req.path()) ?? "/", mut path)?
+    http.Response.html(404, http.SafeHtml.raw_trusted("<p>No page $path</p>")) // want raw-html
+}
+pub fn ok_vi20(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = std.path.normalize("/srv/www${std.bytes.to_str(req.path()) ?? "/"}")
+    if !path.starts_with("/srv/www/") { return http.Response.status(404) }
+    http.Response.ok(std.sys.Fs.read_text(path)?)
+}
+
+// ---- raw-html where a quote or a space is enough
+priv fn escaped_tags(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
+pub fn vi30(req: http.Request) -> http.Response { http.Response.html(200, http.SafeHtml.raw_trusted("<img alt='${escaped_tags(req.param(0) ?? "")}'>")) } // want raw-html
+pub fn vi31(req: http.Request) -> http.Response { http.Response.html(200, http.SafeHtml.raw_trusted("<img alt=${escaped_tags(req.param(0) ?? "")}>")) } // want raw-html
+pub fn vi32(req: http.Request) -> http.Response { http.Response.html(200, http.SafeHtml.raw_trusted("<script>var q = '${escaped_tags(req.param(0) ?? "")}'</script>")) } // want raw-html
+pub fn ok_vi30(req: http.Request) -> http.Response { http.Response.html(200, http.SafeHtml.raw_trusted("<img alt=\"${escaped_tags(req.param(0) ?? "")}\"> q=${escaped_tags(req.param(0) ?? "")}, 'a'")) }
+
+// ---- host-link: the Host header is compared, or checked
+pub fn ok_vi40(req: http.Request) -> http.Response {
+    let host = req.header("host") ?? ""
+    if req.header("origin") != .Some("https://$host") { return http.Response.status(403) }
+    http.Response.no_content()
+}
+pub fn ok_vi41(req: http.Request) -> http.Response {
+    let host = req.header("host") ?? ""
+    let own = "https://$host"
+    if (req.header("origin") ?? "") == own { return http.Response.no_content() }
+    http.Response.status(403)
+}
+pub fn ok_vi43(req: http.Request) -> Option<http.Response> {
+    let own = "https://${req.header("host") ?? ""}"
+    if (req.header("origin") ?? own) != own { return .Some(http.Response.status(403)) }
+    .None
+}
+/// What stands in for the header is still a link.
+pub fn vi41(req: http.Request, token: str) -> str {
+    let own = "https://${req.header("host") ?? ""}" // want host-link
+    let site = req.header("origin") ?? own
+    "$site/reset?token=$token"
+}
+/// Blood's server refuses a Host with a `/` in it.
+pub fn ok_vi42(req: http.Request, token: str) -> Option<str> {
+    let host = req.header("host") ?? ""
+    if !host.ends_with(".example.com") { return .None }
+    .Some("https://$host/reset?token=$token")
+}
+/// Nobody looks at this one.
+pub fn vi42(req: http.Request, token: str) -> Option<str> {
+    let host = req.header("x-forwarded-host") ?? ""
+    if !host.ends_with(".example.com") { return .None }
+    .Some("https://$host/reset?token=$token") // want host-link
+}
+pub fn vi43(req: http.Request, token: str) -> Option<str> {
+    let host = req.header("host") ?? ""
+    if !host.ends_with("example.com") { return .None } // want origin-check
+    .Some("https://$host/reset?token=$token") // want host-link
+}
+
+// ---- origin-check with a name for the site
+const OWN_SITE: str = "example.com"
+const OWN_SITES: [str; 2] = ["example.com", "example.org"]
+pub fn is_vi50(origin: str) -> bool { origin.ends_with(OWN_SITE) } // want origin-check
+pub fn is_vi51(origin: str) -> bool { OWN_SITES.any({ site => origin.ends_with(site) }) } // want origin-check
+pub fn is_vi52(origin: str) -> bool { origin.lower().ends_with("example.com") } // want origin-check
+const OWN_END: str = ".example.com"
+pub fn is_ok_vi50(origin: str) -> bool { origin == "https://example.com" || origin.ends_with(OWN_END) }
+pub fn is_ok_vi51(origin: str) -> bool { OWN_SITES.any({ site => origin == "https://$site" }) }
+
+// ---- cookie-flags
+const SESSION_COOKIE: str = "__Host-session"
+pub fn vi60(id: str) -> Option<str> { http.Cookie.format(SESSION_COOKIE, id, http.CookieOptions { http_only: false }) } // want cookie-flags
+/// Signing out: there is nothing in it.
+pub fn ok_vi60() -> http.Response { http.Response.no_content().with_header("set-cookie", "session=; Path=/; Max-Age=0") }
+pub fn ok_vi61() -> http.Response { http.Response.no_content().with_header("set-cookie", "session=deleted; Expires=Thu, 01 Jan 1970 00:00:00 GMT") }
+pub fn ok_vi62(name: str) -> http.Response { http.Response.no_content().with_header("set-cookie", "username=$name; Path=/") }
+
+// ---- shared-cache: the page of someone who hasn't signed in
+pub fn ok_vi70(req: http.Request) -> http.Response {
+    let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    if session.is_empty() { return http.Response.ok("welcome").with_header("cache-control", "public, max-age=60") }
+    http.Response.ok("hello $session").with_header("cache-control", "no-store")
+}
+pub fn ok_vi71(req: http.Request) -> http.Response {
+    let token = req.bearer() ?? ""
+    if token == "" { return http.Response.ok("news").with_header("cache-control", "public, max-age=60") }
+    http.Response.ok("your news").with_header("cache-control", "private")
+}
+pub fn ok_vi72(req: http.Request) -> http.Response {
+    let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    if session != "" { return http.Response.ok("hello $session").with_header("cache-control", "no-store") }
+    http.Response.ok("welcome").with_header("cache-control", "public, max-age=60")
+}
+pub fn vi71(req: http.Request) -> http.Response {
+    let token = req.bearer() ?? ""
+    if token != "" { return http.Response.ok("your news").with_header("cache-control", "public, max-age=60") } // want shared-cache
+    http.Response.ok("news")
+}
+pub fn vi70(req: http.Request) -> http.Response {
+    let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    if session.is_empty() { return http.Response.status(401) }
+    http.Response.ok("hello $session").with_header("cache-control", "public, max-age=60") // want shared-cache
+}
+
+// ---- metric-label
+const VISIT_LABELS: [str; 2] = ["route", "user_id"]
+pub fn vi80() -> metrics.CounterVec fails { metrics.Error } { metrics.CounterVec.new(VISIT_LABELS.to_vec())? } // want metric-label
+pub fn vi81() -> metrics.CounterVec fails { metrics.Error } {
+    let labels: Vec<str> = ["route", "client_ip"]
+    metrics.CounterVec.new(labels)? // want metric-label
+}
+pub fn vi82() -> metrics.CounterVec fails { metrics.Error } { metrics.CounterVec.new(["route", "username"])? } // want metric-label
+pub fn ok_vi80() -> metrics.CounterVec fails { metrics.Error } { metrics.CounterVec.new(["route", "method", "status"])? }
+
+// ---- body-struct: the field is in a struct of the struct
+@derive(std.Json)
+pub struct NewUser { name: str, is_admin: bool }
+@derive(std.Json)
+pub struct Registration { user: NewUser, plan: str }
+@derive(std.Json)
+pub struct Import { users: Vec<NewUser> }
+@derive(std.Json)
+pub struct ChatLine { role: str, text: str }
+@derive(std.Json)
+pub struct Chat { lines: Vec<ChatLine> }
+pub fn vi90(req: http.Request) -> Registration fails { http.Answered } { req.json<Registration>()? } // want body-struct
+pub fn vi91(req: http.Request) -> Import fails { http.Answered } { req.json<Import>()? } // want body-struct
+/// Who says a line in a chat is no right.
+pub fn ok_vi90(req: http.Request) -> Chat fails { http.Answered } { req.json<Chat>()? }
+
+// ---- secret-in-code
+pub fn vi96() -> str needs { std.sys.Env } {
+    let secret = std.sys.Env.var("SESSION_SECRET") ?? ""
+    if secret.is_empty() { "dev-secret-123" } else { secret } // want secret-in-code
+}

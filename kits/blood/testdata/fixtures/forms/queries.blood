@@ -1,0 +1,132 @@
+/// SQL whose values and pieces come in many forms.
+/// The end of a line names the mistake in it. A function whose name starts with `ok_` has none.
+namespace forms
+
+@derive(sql.Row)
+pub struct Shift { pub id: i64, pub note: str }
+pub struct Page { pub size: i64, pub owner: i64, pub order: sql.Query }
+
+pub fn shift_tables() -> Vec<sql.Migration> {
+    [
+        sql.Migration { version: 1, name: "shifts", up: "CREATE TABLE shifts (id BIGINT PRIMARY KEY, note TEXT, owner BIGINT NOT NULL, parent BIGINT, begin BIGINT NOT NULL)" },
+        sql.Migration { version: 2, name: "swaps", up: "ALTER TABLE shifts ADD COLUMN swapped_with BIGINT" },
+        sql.Migration { version: 3, name: "notes", up: MORE_NOTES },
+        sql.Migration { version: 4, name: "helpers", up: "CREATE TABLE helpers (id BIGINT PRIMARY KEY, shift BIGINT)" },
+        sql.Migration { version: 5, name: "every_helper", up: "ALTER TABLE helpers ALTER COLUMN shift SET NOT NULL" },
+    ]
+}
+const MORE_NOTES: str = "ALTER TABLE shifts ADD COLUMN remark TEXT NOT NULL" // want sql-required-column
+
+// ---- sql-all-rows: the type of the value is not on this line
+pub fn q10(shift: Shift) -> i64 needs { sql.Db } fails { sql.Error } { sql"UPDATE shifts SET note = ${shift.note}".exec()? } // want sql-all-rows
+pub fn q11(shift: Shift) -> i64 needs { sql.Db } fails { sql.Error } {
+    let note = shift.note.trim()
+    sql"UPDATE shifts SET note = $note".exec()? // want sql-all-rows
+}
+pub fn q12(req: http.Request) -> i64 needs { sql.Db } fails { sql.Error } {
+    let note = req.param(0) ?? "none"
+    sql"UPDATE shifts SET note = $note".exec()? // want sql-all-rows
+}
+pub fn q13(req: http.Request, is_kept: bool) -> i64 needs { sql.Db } fails { sql.Error } {
+    let note = if is_kept { req.param(0) ?? "" } else { "" }
+    sql"UPDATE shifts SET note = $note, owner = ${1i64 + 1}".exec()? // want sql-all-rows
+}
+/// The WHERE is in the piece.
+pub fn ok_q10(owner: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    let mine = sql"WHERE owner = $owner"
+    sql"DELETE FROM shifts $mine".exec()?
+}
+priv fn only(owner: i64) -> sql.Query { sql"WHERE owner = $owner" }
+pub fn ok_q11(owner: i64) -> i64 needs { sql.Db } fails { sql.Error } { sql"DELETE FROM shifts ${only(owner)}".exec()? }
+pub fn ok_q12(owner: i64, is_old: bool) -> i64 needs { sql.Db } fails { sql.Error } {
+    let which = if is_old { sql"WHERE id < 100" } else { only(owner) }
+    sql"DELETE FROM shifts $which".exec()?
+}
+
+// ---- sql-no-order
+pub fn q20(page: Page) -> Vec<Shift> needs { sql.Db } fails { sql.Error } { sql"SELECT id, note FROM shifts LIMIT ${page.size}".query_as<Shift>()? } // want sql-no-order
+pub fn q21(page: Page, number: i64) -> Vec<Shift> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, note FROM shifts WHERE owner = ${page.owner} LIMIT 20 OFFSET ${number * page.size}".query_as<Shift>()? // want sql-no-order
+}
+pub fn q22(from: i64) -> Vec<Shift> needs { sql.Db } fails { sql.Error } { sql"SELECT id, begin FROM shifts LIMIT 20 OFFSET $from".query_as<Shift>()? } // want sql-no-order
+pub fn ok_q20(page: Page) -> Vec<Shift> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, note FROM shifts ${page.order} LIMIT ${page.size}".query_as<Shift>()?
+}
+pub fn ok_q21(is_new: bool, size: i64) -> Vec<Shift> needs { sql.Db } fails { sql.Error } {
+    let order = if is_new { sql"ORDER BY id DESC" } else { sql"ORDER BY id" }
+    sql"SELECT id, note FROM shifts $order LIMIT $size".query_as<Shift>()?
+}
+pub fn ok_q22(order: sql.Query, size: i64) -> Vec<Shift> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, note FROM shifts $order LIMIT $size".query_as<Shift>()?
+}
+/// Columns with the names `begin` and `end` open and close nothing.
+pub fn ok_q23(from: i64) -> Vec<Shift> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, begin FROM shifts ORDER BY id LIMIT 20 OFFSET $from".query_as<Shift>()?
+}
+pub fn ok_q24(id: i64, begin: i64) -> i64 needs { sql.Db } fails { sql.Error } { sql"UPDATE shifts SET begin = $begin WHERE id = $id".exec()? }
+pub fn ok_q25(id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"UPDATE shifts SET note = CASE WHEN owner = 1 THEN 'mine' ELSE 'other' END WHERE id = $id".exec()?
+}
+
+// ---- sql-and-or
+pub fn q30(owner: i64, text: str) -> Vec<Shift> needs { sql.Db } fails { sql.Error } {
+    let has_text = sql"note LIKE $text OR remark LIKE $text"
+    sql"SELECT id, note FROM shifts WHERE owner = $owner AND $has_text".query_as<Shift>()? // want sql-and-or
+}
+pub fn q31(owner: i64, text: str) -> Vec<Shift> needs { sql.Db } fails { sql.Error } {
+    let filter = sql"WHERE owner = $owner AND note LIKE $text OR remark LIKE $text" // want sql-and-or
+    sql"SELECT id, note FROM shifts $filter".query_as<Shift>()?
+}
+pub fn q32(owner: i64, text: str) -> Vec<Shift> needs { sql.Db } fails { sql.Error } {
+    let filters: Vec<sql.Query> = [sql"owner = $owner AND note LIKE $text OR remark LIKE $text"] // want sql-and-or
+    sql"SELECT id, note FROM shifts ${sql.where_all(filters)}".query_as<Shift>()?
+}
+pub fn q33(owner: i64, text: str) -> Vec<Shift> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, note FROM shifts WHERE owner = $owner AND ${sql"note LIKE $text OR remark LIKE $text"}".query_as<Shift>()? // want sql-and-or
+}
+pub fn ok_q30(owner: i64, text: str) -> Vec<Shift> needs { sql.Db } fails { sql.Error } {
+    let has_text = sql"(note LIKE $text OR remark LIKE $text)"
+    sql"SELECT id, note FROM shifts WHERE owner = $owner AND $has_text".query_as<Shift>()?
+}
+pub fn ok_q31(owner: i64, text: str) -> Vec<Shift> needs { sql.Db } fails { sql.Error } {
+    let has_text = sql"note LIKE $text OR remark LIKE $text"
+    sql"SELECT id, note FROM shifts WHERE owner = $owner AND ($has_text)".query_as<Shift>()?
+}
+/// `and_all` puts brackets around each of its parts.
+pub fn ok_q32(owner: i64, text: str) -> Vec<Shift> needs { sql.Db } fails { sql.Error } {
+    let filters: Vec<sql.Query> = [sql"owner = $owner", sql"note LIKE $text OR remark LIKE $text"]
+    sql"SELECT id, note FROM shifts ${sql.where_all(filters)}".query_as<Shift>()?
+}
+pub fn ok_q33(text: str) -> Vec<Shift> needs { sql.Db } fails { sql.Error } {
+    let has_text = sql"note LIKE $text OR remark LIKE $text"
+    sql"SELECT id, note FROM shifts WHERE $has_text".query_as<Shift>()?
+}
+
+// ---- sql-not-in
+pub fn q40() -> i64 needs { sql.Db } fails { sql.Error } { sql"SELECT count(*) FROM shifts WHERE id NOT IN (SELECT parent FROM shifts)".scalar<i64>()? } // want sql-not-in
+pub fn q41() -> i64 needs { sql.Db } fails { sql.Error } { sql"SELECT count(*) FROM shifts WHERE id NOT IN (SELECT swapped_with FROM shifts)".scalar<i64>()? } // want sql-not-in
+pub fn q42() -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"SELECT count(*) FROM shifts WHERE id NOT IN (SELECT parent FROM shifts GROUP BY parent ORDER BY parent)".scalar<i64>()? // want sql-not-in
+}
+pub fn q43() -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"SELECT count(*) FROM shifts WHERE id NOT IN (SELECT DISTINCT s.parent FROM shifts AS s WHERE s.owner = 1)".scalar<i64>()? // want sql-not-in
+}
+pub fn ok_q40() -> i64 needs { sql.Db } fails { sql.Error } { sql"SELECT count(*) FROM shifts WHERE id NOT IN (SELECT owner FROM shifts)".scalar<i64>()? }
+pub fn ok_q41() -> i64 needs { sql.Db } fails { sql.Error } { sql"SELECT count(*) FROM shifts WHERE id NOT IN (SELECT parent FROM shifts WHERE parent IS NOT NULL)".scalar<i64>()? }
+pub fn ok_q42() -> i64 needs { sql.Db } fails { sql.Error } { sql"SELECT count(*) FROM shifts WHERE id NOT IN (SELECT shift FROM helpers)".scalar<i64>()? }
+
+// ---- sql-tx: a helper that gets the handle and runs a query beside it
+priv fn debit(mut tx: sql.Tx, id: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = tx.exec(sql"DELETE FROM helpers WHERE id = $id")?
+    let _ = sql"DELETE FROM shifts WHERE id = $id".exec()? // want sql-tx
+}
+priv fn ok_credit(mut tx: sql.Tx, id: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = tx.exec(sql"DELETE FROM helpers WHERE id = $id")?
+    provide { sql.InTx(tx.id()) } { let _ = sql"DELETE FROM shifts WHERE id = $id".exec()? }
+}
+pub fn q50(id: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        debit(mut tx, id)?
+        ok_credit(mut tx, id)?
+    })?
+}

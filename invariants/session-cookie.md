@@ -2,7 +2,7 @@
 
 Without `HttpOnly` a script on the page reads the session, without `Secure` the network does, and with `SameSite=None` any other site can send it.
 
-Checked by `require-secure-cookie-flags` (TypeScript), `G124` (Go) and nothing yet (Blood).
+Checked by `require-secure-cookie-flags` (TypeScript), `G124` (Go) and `cookie-flags` (Blood).
 
 ## Bad: every protection is off
 

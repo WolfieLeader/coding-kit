@@ -362,6 +362,16 @@ export function findVariable(node: AstNode, context: RuleContext): ScopeVariable
   return undefined;
 }
 
+/** The function of this file that a call runs, or undefined for one that another file has, or that a value stands for. */
+export function calledFunction(call: AstNode, context: RuleContext): AstNode | undefined {
+  const callee = unwrapExpression(call.callee);
+  const variable = callee?.type === "Identifier" ? findVariable(callee, context) : undefined;
+  const defined = variable?.defs?.[0]?.node;
+  const isReplaced = variable?.references.some((ref) => ref.init !== true && ref.isWrite?.() === true) === true;
+  const fn = defined?.type === "VariableDeclarator" ? unwrapExpression(defined.init) : defined;
+  return fn === undefined || isReplaced || !FUNCTION_TYPES.has(fn.type) ? undefined : fn;
+}
+
 /**
  * Resolve a local `const` or single-assigned `let` identifier (via lexical scope analysis) to its
  * initializer AST node. Returns the original unwrapped node otherwise.

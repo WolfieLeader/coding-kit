@@ -1,0 +1,101 @@
+/// Finds `NOT IN (SELECT ...)` over a column that can be NULL. It reads the statements themselves, so it works for
+/// every database.
+namespace coding_kit
+
+/// `NOT IN (SELECT parent_id FROM tasks)`, where one NULL makes the answer NULL for every row.
+priv fn check_not_in(statements: [Statement], mut found: Vec<Finding>) {
+    // Whether each column can be NULL, by table and column: `TASKS.PARENT_ID`.
+    let columns: Map<str, bool> = Map.new()
+    for s in statements {
+        if s.is_undo || !s.is_step { continue }
+        let all = words(s.text)
+        find_not_in(s, all, columns, mut found)
+        change_columns(all, mut columns)
+    }
+    for s in statements { if !s.is_undo && !s.is_step { find_not_in(s, words(s.text), columns, mut found) } }
+}
+
+priv fn find_not_in(s: Statement, all: [Word], columns: Map<str, bool>, mut found: Vec<Finding>) {
+    for i in 0..all.len() {
+        if !(is_word(all, i, "NOT") && is_word(all, i + 1, "IN") && is_word(all, i + 2, "(") && is_word(all, i + 3, "SELECT")) { continue }
+        let end = i + 3
+        while end < all.len() && all[end].depth >= all[i + 3].depth { end += 1 }
+        let from = i + 4
+        while from < end && !is_word(all, from, "FROM") { from += 1 }
+        if from + 1 >= end { continue }
+        let column = all[from - 1].text
+        if !(columns.get("${all[from + 1].text}.$column") ?? false) { continue }
+        // A condition on the column leaves its NULLs out, and the order of the rows doesn't.
+        let to = from
+        while to < end && !is_word(all, to, "GROUP") && !is_word(all, to, "ORDER") { to += 1 }
+        if all[from..to].any({ w => w.text == column }) { continue }
+        found.push(finding(s, all[i].at, "sql-not-in", "one NULL in the inner query and this matches no row at all: write NOT EXISTS, or add WHERE ... IS NOT NULL inside"))
+    }
+}
+
+/// What a CREATE, an ALTER or a DROP does to the columns.
+priv fn change_columns(all: [Word], mut columns: Map<str, bool>) {
+    if !is_schema(all) || find_word(all, 0, "TABLE") is .None { return }
+    let table = schema_table(all) ?? return
+    if table == "\0" {
+        // ALTER TABLE $table: it can be any of them. One more column changes nothing in the others.
+        if is_word(all, 0, "ALTER") && !has_word(all, "ADD") { columns = Map.new() }
+        return
+    }
+    if is_word(all, 0, "DROP") {
+        rename_columns(table, "", mut columns)
+        return
+    }
+    if is_word(all, 0, "CREATE") {
+        for i in 1..all.len() {
+            let is_start = all[i].depth == 1 && (is_word(all, i - 1, "(") || is_word(all, i - 1, ","))
+            if is_start { add_column(table, all[i..], mut columns) }
+        }
+        return
+    }
+    for i in 0..all.len() {
+        if all[i].depth != 0 || all[i].is_quoted { continue }
+        let name = if is_word(all, i + 1, "COLUMN") { i + 2 } else { i + 1 }
+        while is_word(all, name, "IF") || is_word(all, name, "NOT") || is_word(all, name, "EXISTS") { name += 1 }
+        if name >= all.len() { continue }
+        let key = "$table.${all[name].text}"
+        match all[i].text {
+            "ADD" => add_column(table, all[name..], mut columns)
+            // ALTER COLUMN note SET NOT NULL, and DROP NOT NULL.
+            "ALTER" if i > 0 && is_word(all, name + 2, "NOT") => { columns.insert(key, is_word(all, name + 1, "DROP")) }
+            "DROP" if !is_word(all, i + 1, "NOT") => { let _ = columns.remove(key) }
+            "RENAME" => {
+                if is_word(all, name, "TO") && name + 1 < all.len() {
+                    rename_columns(table, all[name + 1].text, mut columns)
+                } else if is_word(all, name + 1, "TO") && name + 2 < all.len() && columns.remove(key) is .Some(can_be_null) {
+                    columns.insert("$table.${all[name + 2].text}", can_be_null)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The column that these words start with, or the key of the table.
+priv fn add_column(table: str, words: [Word], mut columns: Map<str, bool>) {
+    let to: u64 = 1
+    while to < words.len() && words[to].depth >= words[0].depth && !(words[to].depth == words[0].depth && is_word(words, to, ",")) { to += 1 }
+    if is_word(words, 0, "PRIMARY") || is_word(words, 0, "CONSTRAINT") {
+        if !words[..to].any({ w => w.text == "PRIMARY" }) { return }
+        for w in words[..to] { if w.depth > words[0].depth { columns.insert("$table.${w.text}", false) } }
+        return
+    }
+    let key = "$table.${words[0].text}"
+    let can_be_null = !says_not_null(words[..to]) && !words[..to].any({ w => w.text == "PRIMARY" || w.text.ends_with("SERIAL") })
+    // Two databases can each have a table of this name.
+    columns.insert(key.clone(), can_be_null && (columns.get(key) ?? true))
+}
+
+/// Gives the columns of a table to another, or to none.
+priv fn rename_columns(from: str, to: str, mut columns: Map<str, bool>) {
+    let next: Map<str, bool> = Map.new()
+    for entry in columns.entries() {
+        if !entry.0.starts_with("$from.") { next.insert(entry.0.clone(), entry.1) } else if !to.is_empty() { next.insert("$to${entry.0[from.len()..]}", entry.1) }
+    }
+    columns = next
+}

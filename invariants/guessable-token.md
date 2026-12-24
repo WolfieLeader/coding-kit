@@ -2,7 +2,7 @@
 
 A fast generator is a formula: from a few of its numbers, anyone can work out the next ones, and so the next reset link.
 
-Checked by `no-restricted-properties` (TypeScript), `G404` (Go) and nothing yet (Blood).
+Checked by `no-restricted-properties` (TypeScript), `G404` (Go) and `weak-crypto` (Blood).
 
 ## Bad: a reset token from a fast generator
 

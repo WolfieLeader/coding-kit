@@ -2,9 +2,7 @@
 
 SHA-256 is made to be fast. With a leaked table, one graphics card tries billions of passwords a second against it.
 
-Checked by `no-weak-crypto` (TypeScript) and `passwordhash` (Go).
-
-> **No Blood case:** its kit has no rule to compare yet.
+Checked by `no-weak-crypto` (TypeScript), `passwordhash` (Go) and `weak-crypto` (Blood).
 
 ## Bad: SHA-256 of a password
 
@@ -23,6 +21,15 @@ import "crypto/sha256"
 
 func hash(password string) [32]byte {
 	return sha256.Sum256([]byte(password)) // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn hash(password: std.Redacted<str>) -> [u8; 32] {
+    let bytes = std.bytes.of_str(password.expose())
+    std.crypto.sha256(bytes.view_of()) // bad
 }
 ```
 
@@ -55,6 +62,15 @@ func hash(password string) ([]byte, error) {
 }
 ```
 
+```blood
+namespace app
+
+pub fn hash(password: std.Redacted<str>, salt: [u8]) -> Vec<u8> fails { std.crypto.Argon2Error } {
+    let bytes = std.bytes.of_str(password.expose())
+    std.crypto.argon2id(bytes.view_of(), salt, 19_456, 2, 1, 32)?
+}
+```
+
 ## Look-alike: a token that nobody can guess
 
 ```ts
@@ -72,5 +88,14 @@ import "crypto/sha256"
 
 func hashToken(token string) [32]byte {
 	return sha256.Sum256([]byte(token))
+}
+```
+
+```blood
+namespace app
+
+pub fn hash_token(token: str) -> [u8; 32] {
+    let bytes = std.bytes.of_str(token)
+    std.crypto.sha256(bytes.view_of())
 }
 ```

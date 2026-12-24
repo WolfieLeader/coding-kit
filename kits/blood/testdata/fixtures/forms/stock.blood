@@ -1,0 +1,171 @@
+/// Numbers that two requests change at the same time. The end of a line names the mistake in it, and every other line is right.
+namespace forms
+
+@derive(sql.Row, Copy)
+pub struct Shelf { id: i64, stock: u64, version: i64 }
+
+pub fn sa1(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    let stock = sql"SELECT stock FROM shelves WHERE id = $id".scalar<u64>()?
+    let left = stock.saturating_sub(count)
+    let _ = sql"UPDATE shelves SET stock = $left WHERE id = $id".exec()? // want stale-write
+}
+pub fn sa2(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    let stock = sql"SELECT stock FROM shelves WHERE id = $id".scalar<u64>()?
+    let left = stock - count
+    let _ = sql"UPDATE shelves SET stock = $left WHERE id = $id AND stock >= $count".exec()? // want stale-write
+}
+pub fn sa3(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    let stock = sql"SELECT stock FROM shelves WHERE id = $id".scalar<u64>()?
+    let left = stock - count
+    let _ = sql"UPDATE shelves SET stock = $left WHERE id = $id AND is_blocked = false".exec()? // want stale-write
+}
+pub fn sa4(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    let stock = sql"SELECT stock FROM shelves WHERE id = $id".scalar<u64>()?
+    let _ = sql"UPDATE shelves SET stock = ${std.num.max(stock, count) - count} WHERE id = $id".exec()? // want stale-write
+}
+pub fn sa5(id: i64) needs { sql.Db } fails { sql.Error } {
+    let stock = sql"SELECT stock FROM shelves WHERE id = $id".scalar<u64>()?
+    let _ = sql"UPDATE shelves SET stock = ${stock / 2} WHERE id = $id".exec()? // want stale-write
+}
+pub fn sa6(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    let shelf = sql"SELECT id, stock, version FROM shelves WHERE id = $id".query_one<Shelf>()?
+    shelf.stock -= count
+    let _ = sql"UPDATE shelves SET stock = ${shelf.stock} WHERE id = $id".exec()? // want stale-write
+}
+pub fn sa7(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    let .Some(shelf) = sql"SELECT id, stock, version FROM shelves WHERE id = $id".query_opt<Shelf>()? else { return }
+    let _ = sql"UPDATE shelves SET stock = ${shelf.stock - count} WHERE id = $id".exec()? // want stale-write
+}
+pub fn sa8(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    for shelf in sql"SELECT id, stock, version FROM shelves WHERE id > $id".query_as<Shelf>()? {
+        let _ = sql"UPDATE shelves SET stock = ${shelf.stock - count} WHERE id = ${shelf.id}".exec()? // want stale-write
+    }
+}
+priv fn left_after(stock: u64, count: u64) -> u64 { if stock < count { 0 } else { stock - count } }
+pub fn sa9(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    let stock = sql"SELECT stock FROM shelves WHERE id = $id".scalar<u64>()?
+    let left = left_after(stock, count)
+    let _ = sql"UPDATE shelves SET stock = $left WHERE id = $id".exec()? // want stale-write
+}
+pub fn sa10(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"SELECT id FROM shops WHERE id = 1 FOR UPDATE".scalar<i64>()?
+    let stock = sql"SELECT stock FROM shelves WHERE id = $id".scalar<u64>()?
+    let _ = sql"UPDATE shelves SET stock = ${stock - count} WHERE id = $id".exec()? // want stale-write
+}
+pub fn sa11(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    let stock = sql"SELECT stock FROM shelves WHERE id = $id FOR UPDATE".scalar<u64>()?
+    let _ = sql"UPDATE shelves SET stock = ${stock - count} WHERE id = $id".exec()? // want stale-write
+}
+pub fn sa12(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    let stock = sql"SELECT stock FROM shelves WHERE id = $id".scalar<u64>()?
+    let left = if stock > count { stock - count } else { 0 }
+    let _ = sql"UPDATE shelves SET stock = $left, seen_at = now() WHERE id = $id".exec()? // want stale-write
+}
+pub fn sa13(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    let stock = sql"SELECT stock FROM shelves WHERE id = $id".scalar<u64>()?
+    let _ = sql"UPDATE shelves SET stock = ${stock - count} WHERE id = $id RETURNING version".scalar<i64>()? // want stale-write
+}
+pub fn sa14(id: i64, note: str) needs { sql.Db } fails { sql.Error } {
+    let old = sql"SELECT note FROM shelves WHERE id = $id".scalar<str>()?
+    let _ = sql"UPDATE shelves SET note = ${"$old\n$note"} WHERE id = $id".exec()? // a text that grows: want stale-write?
+}
+pub fn so1(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    let shelf = sql"SELECT id, stock, version FROM shelves WHERE id = $id".query_one<Shelf>()?
+    let _ = sql"UPDATE shelves SET stock = ${shelf.stock - count}, version = ${shelf.version + 1} WHERE id = $id AND version = ${shelf.version}".exec()?
+}
+pub fn so2(id: i64, count: u64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let stock = tx.scalar<u64>(sql"SELECT stock FROM shelves WHERE id = $id FOR UPDATE")?
+        let _ = tx.exec(sql"UPDATE shelves SET stock = ${stock - count} WHERE id = $id")?
+    })?
+}
+pub fn so3(id: i64, stock: u64) needs { sql.Db } fails { sql.Error } {
+    let old = sql"SELECT stock FROM shelves WHERE id = $id".scalar<u64>()?
+    if old == stock { return }
+    let _ = sql"UPDATE shelves SET stock = $stock WHERE id = $id".exec()?
+}
+pub fn so4(id: i64) needs { sql.Db } fails { sql.Error } {
+    let stock = sql"SELECT stock FROM shelves WHERE id = $id".scalar<u64>()?
+    let price = stock * 3
+    let _ = sql"UPDATE shelves SET price = $price WHERE id = $id".exec()?
+}
+// ---- sql-all-rows / sql-null
+pub fn ra1(owner: Option<str>, is_forced: bool) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filters: Vec<sql.Query> = []
+    if owner is .Some(name) { filters.push(sql"owner = $name") }
+    if filters.is_empty() && !is_forced { return 0 }
+    sql"DELETE FROM tasks ${sql.where_all(filters)}".exec()? // want sql-all-rows
+}
+pub fn ra2(owner: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filters: Vec<sql.Query> = []
+    if owner is .Some(name) { filters.push(sql"owner = $name") }
+    if !filters.is_empty() { return 0 }
+    sql"DELETE FROM tasks ${sql.where_all(filters)}".exec()? // want sql-all-rows
+}
+pub fn ra3(ids: [i64]) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filters: Vec<sql.Query> = []
+    for id in ids { filters.push(sql"id = $id") }
+    if ids.len() > 1 { return 0 }
+    sql"DELETE FROM tasks ${sql.where_any(filters)}".exec()? // want sql-all-rows
+}
+pub fn ra4(owner: Option<str>, team: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    if owner is .None && team is .None { return 0 }
+    let filters: Vec<sql.Query> = []
+    if owner is .Some(name) { filters.push(sql"owner = $name") }
+    sql"DELETE FROM tasks ${sql.where_all(filters)}".exec()? // want sql-all-rows
+}
+pub fn ro1(owner: Option<str>, team: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filters: Vec<sql.Query> = []
+    if owner is .Some(name) { filters.push(sql"owner = $name") }
+    if team is .Some(name) { filters.push(sql"team = $name") }
+    if filters.is_empty() { return 0 }
+    sql"DELETE FROM tasks ${sql.where_all(filters)}".exec()?
+}
+pub fn ro2(owner: Option<str>, team: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    if owner is .None && team is .None { return 0 }
+    let filters: Vec<sql.Query> = []
+    if owner is .Some(name) { filters.push(sql"owner = $name") }
+    if team is .Some(name) { filters.push(sql"team = $name") }
+    sql"DELETE FROM tasks ${sql.where_all(filters)}".exec()?
+}
+pub fn ro3(owner: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filters: Vec<sql.Query> = []
+    if owner is .Some(name) { filters.push(sql"owner = $name") } else { return 0 }
+    sql"DELETE FROM tasks ${sql.where_all(filters)}".exec()?
+}
+pub fn ro4(ids: [i64]) -> i64 needs { sql.Db } fails { sql.Error } {
+    if ids.len() == 0 { return 0 }
+    let filters = [ sql"id = $id" for id in ids ]
+    sql"DELETE FROM tasks ${sql.where_any(filters)}".exec()?
+}
+pub fn na1(owner: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    if owner is .Some(_) { return 0 }
+    sql"SELECT count(*) FROM tasks WHERE owner = $owner".scalar<i64>()? // want sql-null
+}
+pub fn na2(owner: Option<str>, is_all: bool) -> i64 needs { sql.Db } fails { sql.Error } {
+    if owner is .None && is_all { return 0 }
+    sql"SELECT count(*) FROM tasks WHERE owner = $owner".scalar<i64>()? // want sql-null
+}
+pub fn no1(owner: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    if owner is .None { return sql"SELECT count(*) FROM tasks WHERE owner IS NULL".scalar<i64>()? }
+    sql"SELECT count(*) FROM tasks WHERE owner = $owner".scalar<i64>()?
+}
+pub fn no2(owner: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    match owner {
+        .None => sql"SELECT count(*) FROM tasks WHERE owner IS NULL".scalar<i64>()?
+        .Some(o) => sql"SELECT count(*) FROM tasks WHERE owner = $o".scalar<i64>()?
+    }
+}
+pub fn no3(owner: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    match owner {
+        .None => 0
+        .Some(_) => sql"SELECT count(*) FROM tasks WHERE owner = $owner".scalar<i64>()?
+    }
+}
+pub fn no4(owner: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    if owner is .None {
+        0
+    } else {
+        sql"SELECT count(*) FROM tasks WHERE owner = $owner".scalar<i64>()?
+    }
+}

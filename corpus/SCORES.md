@@ -18,9 +18,9 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-pending-disabled` | 🔧 noisy | 1.5 | 206 | 36 | 91% | 1 |
 | `no-json-parse-cast` | 🔧 noisy | 1.3 | 29 | 29 | 48% |  |
 | `no-plain-secret-compare` | 🔧 noisy | 1.2 | 16 | 16 | 12% |  |
+| `safe-redirect` | 🔧 noisy | 1.0 | 23 | 23 | 47% |  |
 | `no-unguarded-throwing-builtin` | ✅ quiet | 0.9 | 20 | 20 | 45% |  |
 | `no-sensitive-output` | ✅ quiet | 0.9 | 21 | 21 | 52% |  |
-| `safe-redirect` | ✅ quiet | 0.9 | 20 | 20 | 50% |  |
 | `require-server-input-validation` | ✅ quiet | 0.7 | 17 | 17 | 52% |  |
 | `disable-needs-reason` | ✅ trusted | 0.6 | 290 | 40 | 97% | 5 |
 | `design-system-footguns` | ✅ quiet | 0.6 | 58 | 58 | 87% | 8 |
@@ -120,6 +120,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
 | `no-json-parse-cast` | It guards data from outside. The false ones read what the program itself wrote, or are checked field by field where they are used. |
 | `no-plain-secret-compare` | Both real ones let an attacker guess a secret by timing. The false ones compare the caller's own two values, a value that is no secret, or a test server's key. |
+| `safe-redirect` | Half of them let a stranger pick the site, or run a script URL. In the others another file wrote the address or checked it, and a saved `returnTo` looks the same either way. |
 
 ## Go
 

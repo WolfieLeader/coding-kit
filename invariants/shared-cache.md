@@ -2,9 +2,7 @@
 
 A cache in front of the server looks at the address alone. With `Cache-Control: public`, the next visitor gets the first one's page.
 
-Checked by `no-public-cache-with-cookie` (TypeScript) and `sharedcache` (Go).
-
-> **No Blood case:** its kit has no rule to compare yet.
+Checked by `no-public-cache-with-cookie` (TypeScript), `sharedcache` (Go) and `shared-cache` (Blood).
 
 ## Bad: an answer from the session is public
 
@@ -34,6 +32,15 @@ func me(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "public, max-age=300") // bad
 	w.Header().Set("X-User", session.Value)
+}
+```
+
+```blood
+namespace app
+
+pub fn me(req: http.Request) -> http.Response {
+    let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(session).with_header("cache-control", "public, max-age=300") // bad
 }
 ```
 
@@ -68,6 +75,15 @@ func me(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```blood
+namespace app
+
+pub fn me(req: http.Request) -> http.Response {
+    let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(session).with_header("cache-control", "private, no-store")
+}
+```
+
 ## Look-alike: the same file for everyone
 
 ```ts
@@ -87,5 +103,13 @@ import "net/http"
 func logo(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.WriteHeader(http.StatusNoContent)
+}
+```
+
+```blood
+namespace app
+
+pub fn logo() -> http.Response {
+    http.Response.no_content().with_header("cache-control", "public, max-age=31536000, immutable")
 }
 ```

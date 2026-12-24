@@ -1,0 +1,157 @@
+namespace clean
+
+/// The code writes the site, and the caller only what comes after it.
+pub fn avatar(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    http.Client.get("https://img.example.com/${req.param(0) ?? ""}.png")?.status
+}
+
+/// A name of our own for each address.
+pub fn proxy(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = match req.param(0) ?? "" {
+        "rates" => "https://rates.example.com/today"
+        _ => return 404
+    }
+    http.Client.get(url)?.status
+}
+
+/// Compared with the one site that is right.
+pub fn proxy_same(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if url != "https://rates.example.com/today" { return 400 }
+    http.Client.get(url)?.status
+}
+
+/// The site is a setting, and the path and the query come from the request.
+pub fn forward(req: http.Request, base: str) -> u16 needs { http.Client } fails { http.ClientError } {
+    let origin = base.trim_end()
+    http.Client.get("$origin/v1/${req.param(0) ?? ""}")?.status
+}
+
+/// A page of the own site, as a browser reads the address.
+pub fn back(req: http.Request) -> http.Response fails { std.Malformed } {
+    let to = std.url.resolve("https://app.example.com/", req.param(0) ?? "/")?
+    if to.origin() != "https://app.example.com" { return http.Response.status(400) }
+    http.Response.status(302).with_header("location", to.href())
+}
+
+/// The site is fixed, and the page isn't.
+pub fn to_page(req: http.Request) -> http.Response {
+    http.Response.status(302).with_header("location", "/pages/${req.param(0) ?? ""}")
+}
+
+/// The visitor stays on the site that they asked for.
+pub fn to_https(req: http.Request) -> http.Response {
+    let host = req.header("host") ?? ""
+    http.Response.status(308).with_header("location", "https://$host/")
+}
+
+pub fn reset_link(site: str, token: str) -> str {
+    "https://$site/reset?token=$token"
+}
+
+/// The dot is part of the name.
+pub fn is_own_origin(origin: str) -> bool {
+    origin == "https://example.com" || (origin.starts_with("https://") && origin.ends_with(".example.com"))
+}
+
+/// Which picture to show beside a mail server.
+pub fn is_outlook(mail_host: str) -> bool { mail_host.contains("outlook.com") }
+
+/// Blood's own list of sites.
+pub fn share(req: http.Request) -> http.Response {
+    let answer = http.Response.no_content()
+    req.apply_cors(mut answer, http.CorsConfig { allow_origins: ["https://app.example.com"], allow_credentials: true })
+    answer
+}
+
+pub fn share_one(req: http.Request) -> http.Response {
+    let origin = req.header("origin") ?? ""
+    if origin != "https://app.example.com" { return http.Response.status(403) }
+    http.Response.no_content().with_header("access-control-allow-origin", origin)
+}
+
+pub fn account(req: http.Request) -> http.Response {
+    let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(session).with_header("cache-control", "private, no-store")
+}
+
+/// The same file for everyone.
+pub fn logo() -> http.Response {
+    http.Response.ok("logo").with_header("cache-control", "public, max-age=31536000, immutable")
+}
+
+pub fn hello(req: http.Request) -> http.Response {
+    let page = http.HtmlBuf.new()
+    page.raw("<main>")
+    page.elem("p", [], req.param(0) ?? "")
+    page.raw("</main>")
+    http.Response.html(200, page.finish())
+}
+
+pub fn wrap(inner: http.SafeHtml) -> http.SafeHtml {
+    http.SafeHtml.raw_trusted("<main>${inner.as_str()}</main>")
+}
+
+pub fn session_cookie(token: str) -> Option<str> {
+    http.Cookie.format("session", token, http.CookieOptions { same_site: .Strict })
+}
+
+/// A script of the page reads this one.
+pub fn theme_cookie(theme: str) -> Option<str> {
+    http.Cookie.format("theme", theme, http.CookieOptions { http_only: false })
+}
+
+/// Nobody is between the program and itself.
+pub fn client_for(host: str) -> http.ClientFetchConfig {
+    if host == "127.0.0.1" { return http.ClientFetchConfig { allow_http: true } }
+    http.ClientFetchConfig {}
+}
+
+/// What a user may change about themselves.
+@derive(std.Json)
+pub struct Profile { name: str, bio: str }
+
+pub fn update_profile(req: http.Request) -> Profile fails { http.Answered } { req.json<Profile>()? }
+
+/// The program reads its own row, and no request fills it.
+@derive(std.Json)
+pub struct Member { name: str, is_admin: bool }
+
+pub fn read_member(row: str) -> Member fails { std.json.Bad } { std.json.decode<Member>(row)? }
+
+/// The log has the reason, and the caller gets a number.
+pub fn count_users() -> http.Response needs { sql.Db, std.sys.Stdio } {
+    try { http.Response.ok("${sql"SELECT count(*) FROM users WHERE true".scalar<i64>()?}") } catch { e => {
+        std.sys.Stdio.eprintln("count failed: $e")
+        http.Response.status(500)
+    } }
+}
+
+/// What is wrong with the request is for the caller.
+pub fn read_body(text: str) -> http.Response {
+    try { http.Response.ok(std.json.decode<Profile>(text)?.name.clone()) } catch { e => http.Response.text(400, "$e") }
+}
+
+/// The path of a request starts with a /, so the site ends before it.
+pub fn forward_path(req: http.Request, upstream: str) -> u16 needs { http.Client } fails { http.ClientError } {
+    let path = std.bytes.to_str(req.path()) ?? "/"
+    http.Client.get("$upstream$path")?.status
+}
+
+/// The site and a folder are in a variable.
+pub fn find_member(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let base = "https://api.example.com/members/"
+    http.Client.get("$base${req.param(0) ?? ""}")?.status
+}
+
+priv fn redirect(to: str) -> http.Response { http.Response.status(303).with_header("location", to) }
+
+pub fn to_member(req: http.Request) -> http.Response { redirect("/members/${req.param(0) ?? ""}") }
+
+/// A helper that refuses another site.
+priv fn redirect_here(to: str) -> http.Response {
+    if !to.starts_with("/pages/") { return http.Response.status(400) }
+    http.Response.status(303).with_header("location", to)
+}
+
+pub fn back_here(req: http.Request) -> http.Response { redirect_here(req.header("x-next") ?? "/") }

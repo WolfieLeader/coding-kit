@@ -1,0 +1,582 @@
+/// What an attacker would send, and what that does in the code. A function runs (run.blood) once to see which
+/// parts of the request get to a file, an address, a program or a page, and then again with the texts that do
+/// harm there. Only a text that gets through is a finding.
+namespace coding_kit
+
+/// What a value is used for.
+@derive(Copy, Eq)
+priv enum Use {
+    /// The path of a file.
+    Path
+    /// The path of something that is listed, or removed with all in it.
+    Folder
+    /// The address that the program calls.
+    Address
+    /// The address that a visitor is sent to.
+    Location
+    /// The site that may read an answer.
+    Reader
+    /// An argument of a program.
+    Argument
+    /// The program itself.
+    Program
+    /// A script for a shell.
+    Shell
+    /// A text that is HTML already.
+    Page
+    /// The site in a link: `"https://$host/reset"`.
+    Link
+    /// The text of an answer, with that of a failure in it.
+    Answer
+    /// What is read into a struct: `std.json.decode<User>(body)`.
+    Body
+    /// The text of a query, or a piece of one.
+    Sql
+    /// A cookie that says who the visitor is, and has no `HttpOnly` or no `Secure`.
+    Cookie
+    /// An answer for one visitor that a shared cache may keep.
+    Cached
+    /// An option that is turned the wrong way: `allow_http: true`.
+    Flag
+    /// A hole of a query with `.None` in it, and one with a WHERE that has no filter. `from` is the number of the hole.
+    NoValue
+    NoFilter
+    /// The `true` that a question comes to when a call in it failed.
+    Yes
+    /// The JSON of a token that says no end.
+    Endless
+}
+
+/// The part of the request that stands for each text from a parameter or a table.
+priv const OWN_TEXTS: str = "own texts"
+
+/// The type of a text that is all of a parameter. Whoever puts a script together reports it, and not whoever runs it.
+priv const GIVEN: str = "given"
+
+/// What the attacks try to get to: a file that isn't in the folder, and a site that isn't ours.
+priv const GOAL: str = "outside"
+priv const EVIL: str = "evil.example"
+
+/// The headers that name the site which a visitor asked for. A link can't change them, and a program can.
+priv const HOST_HEADERS: [str; 2] = ["host", "x-forwarded-host"]
+
+/// How many ways through a function are tried for one text, how many steps all of them may take, and how many
+/// all the texts may take.
+priv const MAX_RUNS: u64 = 160
+priv const MAX_ATTACK_STEPS: u64 = 4_000_000
+priv const MAX_ALL_STEPS: u64 = 400_000
+
+priv fn is_one_of(name: str, all: [str]) -> bool { all.any({ other => other == name }) }
+
+priv fn is_request(name: str) -> bool { name == "http.Request" || name == "http.At" }
+
+/// The methods of an `http.Request` that read what the caller wrote.
+priv fn is_from_caller(method: str) -> bool {
+    match method {
+        "param" | "query" | "header" | "bearer" | "path" | "body_bytes" | "json" => true
+        _ => false
+    }
+}
+
+/// The functions of Blood whose result has the text of their arguments.
+priv fn passes_text(name: str) -> bool { ["std.text.", "std.path.", "std.bytes.", "std.json.", "std.url.", "std.enc.", "http."].any({ p => name.starts_with(p) }) }
+
+/// How many paths a call takes, which are its first arguments. `resolve` and `exists` open nothing.
+priv fn path_count(name: str) -> u64 {
+    if !name.starts_with("std.sys.Fs.") { return 0 }
+    let end = if name.ends_with("_os") { name.len() - 3 } else { name.len() }
+    match name["std.sys.Fs.".len()..end] {
+        "rename" | "exchange" | "copy_file" | "copy_file_with" | "link" | "symlink" => 2
+        "read" | "read_into" | "read_text" | "read_link" | "open" | "open_mode" | "mmap_ro" => 1
+        "read_regular_bounded" | "read_regular_bounded_nofollow" | "list" | "list_lossless" => 1
+        "write" | "write_atomic" | "write_durable" | "create_dir" | "create_dir_mode" | "make_dir_all" => 1
+        "remove" | "remove_tree" | "stat" | "stat_follow" | "lstat" | "set_times" | "set_times_nofollow" => 1
+        _ => 0
+    }
+}
+
+/// Whether a token is this text, in small or in capital letters.
+priv fn is_called(t: Token, text: str) -> bool { t.kind is .Text && t.text.eq_ignore_ascii_case(text) }
+
+/// The address that the call or the struct at `i` sends a request to.
+priv fn client_url(code: [Token], i: u64) -> Option<(u64, u64)> {
+    let name = code[i].text
+    if last_part(name) == "ClientRequest" && is_at(code, i + 1, "{") {
+        for (from, to) in items(code, i + 1) { if is_at(code, from, "url") { return .Some((if to > from + 1 { from + 2 } else { from }, to)) } }
+        return .None
+    }
+    let is_client = name.starts_with("http.Client.") || name.starts_with("http.ClientRequest.")
+    let index: u64 = match last_part(name) {
+        "get" | "post" | "put" | "patch" | "delete" | "head" => if is_client { 0 } else { return .None }
+        "new" => if is_client { 1 } else { return .None }
+        "connect" => if name == "http.WsConn.connect" { 0 } else { return .None }
+        _ => return .None
+    }
+    let args = arguments(code, i)
+    if index < args.len() { .Some(args[index]) } else { .None }
+}
+
+/// Keeps what the call at `i` does with its arguments.
+priv fn take_call(code: [Token], i: u64, args: Vec<Argument>, mut r: Run) {
+    if args.is_empty() { return }
+    let name = code[i].text
+    let method = last_part(name)
+    if name.starts_with("std.json.decode") || name == "http.body_value" { arrive_body(i, args[args.len() - 1].value, mut r) }
+    arrive_flag(i, method, args[args.len() - 1].value, mut r)
+    if r.quest.aim != .Attack { return }
+    let is_folder = method.starts_with("list") || method.starts_with("remove")
+    for k in 0..std.num.min(path_count(name), args.len()) { arrive(if is_folder { .Folder } else { .Path }, i, args[k].from, args[k].value, mut r) }
+    if method.contains("header") || method == "set" || method == "push" {
+        for k in 1..args.len() {
+            let .Text(header) = args[k - 1].value.what else { continue }
+            match header.lower() {
+                "location" => arrive(.Location, i, args[k].from, args[k].value, mut r)
+                "access-control-allow-origin" => arrive(.Reader, i, args[k].from, args[k].value, mut r)
+                "set-cookie" => {
+                    let gap = cookie_gap(shown(args[k].value).lower())
+                    if !gap.is_empty() && r.stack.is_empty() { keep(Arrival { use: .Cookie, at: i, from: args[k].from, text: gap }, mut r) }
+                }
+                "vary" => r.varies.push(shown(args[k].value).lower())
+                "cache-control" => arrive_cached(i, args[k].from, shown(args[k].value).lower(), mut r)
+                _ => {}
+            }
+        }
+    }
+    if client_url(code, i) is .Some(url) { for arg in args { if arg.from == url.0 { arrive(.Address, i, arg.from, arg.value, mut r) } } }
+    if name == "std.sys.command" { arrive(.Program, i, args[0].from, args[0].value, mut r) }
+    if name == "std.sys.argv_command" && args[0].value.what is .Items(all) && !all.is_empty() {
+        arrive(.Program, i, args[0].from, all[0], mut r)
+        take_options(code, i, args[0].from, args[0].value, 1, if all[0].what is .Text(program) { program.clone() } else { "" }, mut r)
+    }
+    if name.starts_with("std.sys.shell_command") || name == "std.sys.Command.win_shell" { arrive(.Shell, i, args[args.len() - 1].from, args[args.len() - 1].value, mut r) }
+    if method == "raw_trusted" { arrive(.Page, i, args[0].from, args[0].value, mut r) }
+    // `sql.exec(text)` runs what it is given, and whoever puts the text together reports it.
+    if is_sql_piece(name) || (is_sql_call(name) && shown(args[0].value) != r.quest.text) { arrive(.Sql, i, args[0].from, args[0].value, mut r) }
+    if name.starts_with("jwt.sign_raw_payload") && args.len() > 1 && r.stack.is_empty() && args[1].value.what is .Text(json) && json.starts_with("{") && !json.contains("\"exp\"") { keep(Arrival { use: .Endless, at: i, from: i }, mut r) }
+    if name.starts_with("http.Response.") { take_answer(i, method, args, mut r) }
+}
+
+/// The text of a failure in an answer. One that says what is wrong with the request (400) is for the caller.
+priv fn take_answer(i: u64, method: str, args: Vec<Argument>, mut r: Run) {
+    let first: u64 = match method {
+        "ok" => 0
+        "text" | "json" | "html" | "problem_json" | "error_json" | "bytes" | "new" => 1
+        _ => return
+    }
+    if first == 1 && args[0].value.what is .Number(status) && status >= 400 && status < 500 { return }
+    for k in first..args.len() { arrive(.Answer, i, args[k].from, args[k].value, mut r) }
+}
+
+/// What this cookie leaves out, when it says who the visitor is.
+priv fn cookie_gap(text: str) -> str {
+    let parts = text.split(";")
+    // Signing out leaves nothing in it.
+    if parts.any({ part => part.trim() == "max-age=0" || (part.contains("expires=") && part.contains("1970")) }) { return "" }
+    if !text.contains("=") || !is_login_cookie(parts[0].split("=")[0]) { return "" }
+    if !parts.any({ part => part.trim() == "httponly" }) { "HttpOnly" } else if !parts.any({ part => part.trim() == "secure" }) { "Secure" } else { "" }
+}
+
+/// `cache-control: public`. A function of ours that also reads who the visitor is reports it itself.
+priv fn arrive_cached(at: u64, from: u64, text: str, mut r: Run) {
+    let depth = r.stack.len()
+    if !text.contains("public") && !text.contains("s-maxage") { return }
+    if depth > 0 && !r.logins.any({ login => login.1 < depth }) { return }
+    let place = if depth == 0 { (at, from) } else { r.call }
+    r.cached.push((Arrival { use: .Cached, at: place.0, from: place.1 }, depth))
+}
+
+/// Whether the answer says that a cache has to look at each header that said who the visitor is.
+priv fn is_varied(r: Run) -> bool {
+    r.logins.all({ login => {
+        let name = if login.0.starts_with("bearer") { "authorization" } else if login.0.contains("cookie") { "cookie" } else { login.0.replace("header ", "") }
+        r.varies.contains("*") || r.varies.contains(name)
+    } })
+}
+
+/// An option of a client or a cookie that the code turns by itself, in a run on a server.
+priv fn arrive_flag(at: u64, name: str, value: Value, mut r: Run) {
+    let .Truth(is_on) = value.what else { return }
+    let is_wrong = match name {
+        "allow_http" | "allow_insecure" | "with_allow_http" => is_on
+        "http_only" | "secure" => !is_on
+        _ => false
+    }
+    if is_wrong && !value.type_name.is_empty() && r.quest.aim == .Live && r.stack.is_empty() { keep(Arrival { use: .Flag, at, from: at }, mut r) }
+}
+
+/// A body that is read into a struct, in a run for a stranger.
+priv fn arrive_body(at: u64, value: Value, mut r: Run) { if value.owner != .Ours && r.quest.aim == .Stranger && r.stack.is_empty() { keep(Arrival { use: .Body, at, from: at }, mut r) } }
+
+priv fn keep(move arrival: Arrival, mut r: Run) { if !r.found.contains(arrival) { r.found.push(arrival) } }
+
+/// The arguments from number `start` on that the program can read as an option, and the script among them that a
+/// shell runs. Past `--` nothing is an option, and `--grep` takes the next as its value.
+priv fn take_options(code: [Token], at: u64, from: u64, list: Value, start: u64, program: str, mut r: Run) {
+    let .Items(all) = list.what else {
+        arrive(.Argument, at, from, list, mut r)
+        return
+    }
+    let items = if is_at(code, from, "[") { items(code, from) } else { [] }
+    let places = if items.len() == all.len() { [item.0 for item in items] } else { [from for _ in all] }
+    let tool = last_part(program.replace("/", "."))
+    // Of `docker exec web sh -c "..."` too.
+    let is_in_shell = is_shell_name(tool)
+    let is_past = false
+    let is_value = false
+    for k in 0..all.len() {
+        let text = if all[k].what is .Text(text) && !is_bad(all[k]) { text.clone() } else { "" }
+        if is_in_shell && is_script(text) {
+            if k + 1 < all.len() && k + 1 >= start { arrive(.Shell, at, places[k + 1], all[k + 1], mut r) }
+            return
+        }
+        // Nobody knows what `-c` is to a program that nobody knows.
+        if tool.is_empty() && is_script(text) { return }
+        if is_shell_name(last_part(text.replace("/", "."))) { is_in_shell = true }
+        if text == "--" { is_past = true }
+        if k >= start && !is_value && !is_past { arrive(.Argument, at, places[k], all[k], mut r) }
+        is_value = text.starts_with("-") && takes_value(text, tool)
+    }
+}
+
+/// `-c` of `sh -c`: what comes after it is a script, and then what the script gets.
+priv fn is_script(text: str) -> bool { text.len() > 1 && text.starts_with("-") && text.ends_with("c") && text.skip_bytes(1, { b => std.text.is_ascii_lower(b) }) == text.len() }
+
+/// Whether an option takes the next argument as its value.
+priv fn takes_value(flag: str, program: str) -> bool {
+    if flag.contains("=") || flag.starts_with("--no-") { return false }
+    if program == "git" && flag.starts_with("--") { return is_one_of(flag, GIT_VALUES) }
+    // `-rn` is `-r` and `-n`.
+    if is_one_of(program, LETTERS) && !flag.starts_with("--") { return ["e", "f", "m", "g", "A", "B", "C"].any({ end => flag.ends_with(end) }) }
+    match flag {
+        "-q" | "-v" | "-s" | "-a" | "-l" | "-L" | "-y" | "-rf" | "-fr" | "-r" | "-fsSL" | "-sSL" => false
+        "--all" | "--bare" | "--cached" | "--detach" | "--dry-run" | "--fail" | "--follow" | "--force" | "--hard" => false
+        "--help" | "--json" | "--location" | "--mirror" | "--porcelain" | "--progress" | "--prune" | "--quiet" => false
+        "--recursive" | "--silent" | "--single-branch" | "--soft" | "--staged" | "--tags" | "--verbose" | "--yes" => false
+        _ => true
+    }
+}
+
+/// Programs whose options are letters, most of them with no value.
+priv const LETTERS: [str; 14] = ["cat", "cp", "du", "egrep", "fgrep", "grep", "ls", "mkdir", "mv", "rg", "rm", "stat", "touch", "wc"]
+
+/// The long options of git with a value after a space.
+priv const GIT_VALUES: [str; 24] = [
+    "--after", "--author", "--before", "--branch", "--committer", "--config", "--date", "--depth", "--exec", "--file",
+    "--git-dir", "--grep", "--max-count", "--message", "--namespace", "--origin", "--output", "--reference", "--since",
+    "--skip", "--source", "--until", "--upload-pack", "--work-tree",
+]
+
+/// Keeps where the bad text got, when it does harm there. In the first run each place counts.
+priv fn arrive(use: Use, at: u64, from: u64, value: Value, mut r: Run) {
+    if r.quest.aim != .Attack { return }
+    if use == .Reader && value.what is .Items(all) {
+        for item in all { arrive(use, at, from, item, mut r) }
+        return
+    }
+    let is_here = r.stack.is_empty()
+    let is_first = r.quest.text.is_empty()
+    let text = shown(value)
+    let is_there = match use {
+        // A function of ours that got the text of the failure from here.
+        .Answer => text.contains(FAILURE) && (is_here || r.call.0 != r.call.1)
+        // Any text that isn't written in the code can be one that a visitor wrote.
+        .Shell if !is_first => (is_here || r.depth == 0) && (r.quest.place != OWN_TEXTS || (value.type_name != GIVEN && (is_here || r.call.0 != r.call.1))) && does_harm(use, text, r.quest)
+        .Shell => (is_here || r.depth == 0) && (is_bad(value) || text.contains(OUR_TEXT) || text.contains(THEIR_TEXT))
+        .Page | .Sql => is_here && if is_first { is_bad(value) || text.contains(OUR_TEXT) || text.contains(THEIR_TEXT) } else { does_harm(use, text, r.quest) }
+        // The function that read it reports it.
+        _ => is_bad(value) && (is_here || r.depth == 0) && (is_first || does_harm(use, text, r.quest))
+    }
+    if !is_there { return }
+    // In the first run nobody knows yet which argument it is.
+    let place = if is_here { (at, from) } else if use == .Shell { (r.call.0, r.call.0) } else { r.call }
+    keep(Arrival { use, at: place.0, from: place.1 }, mut r)
+}
+
+/// Whether a text names a whole address.
+priv fn is_link(v: Value) -> bool { v.what is .Text(text) && (text.contains("://") || text.starts_with("//")) }
+
+/// `"https://$host/reset"`, where the text of a hole is no link itself.
+priv fn arrive_link(at: u64, value: Value, mut r: Run) { if is_link(value) { arrive(.Link, at, at, value, mut r) } }
+
+/// Whether a text does harm in this use.
+priv fn does_harm(use: Use, text: str, quest: Quest) -> bool {
+    if text.contains(ANY_TEXT) { return true }
+    let goal = quest.goal
+    match use {
+        .Path | .Folder => {
+            let path = std.path.normalize_in(.Posix, text)
+            if use == .Folder && (text == ".." || text.ends_with("/..")) { return true }
+            if !goal.is_empty() { return path.starts_with(goal) }
+            path.starts_with("/$GOAL") || (path.starts_with("../") && path.contains(GOAL)) || text.contains("/../$GOAL") || text.starts_with("../$GOAL")
+        }
+        .Address | .Reader => read_url(text) is .Some(url) && url.host.contains("evil")
+        .Location => (if text.starts_with(OUR_TEXT) { read_url(text) } else { resolved("https://$OUR_TEXT/a/b", text) }) is .Some(url) && url.host.contains("evil")
+        // The end of `--author=$name` is only the name.
+        .Argument => text.starts_with("-evil") || text.starts_with("--evil")
+        .Program => text.contains("evil")
+        .Page => text.contains("<evil") || text.contains("=\"\" evil=") || is_outside_quotes(text)
+        .Shell => runs_evil(text)
+        .Sql => text.contains(quest.text)
+        .Link => {
+            let at = text.find("//") ?? return false
+            read_url("https:${text[at..]}") is .Some(url) && url.host.contains("evil")
+        }
+        _ => true
+    }
+}
+
+/// Whether the attack ends the value of an attribute, or a text of a script, that it was put in: `alt='' evil='1'`,
+/// `alt=x evil=1` and `var q = '';evil//'`.
+priv fn is_outside_quotes(page: str) -> bool {
+    for start in ["='' evil=", "=x evil="] {
+        let at = page.find(start) ?? continue
+        let tag = page[page[..at].rfind("<") ?? at..at]
+        if !tag.is_empty() && !tag.contains(">") && tag.count("\"") % 2 == 0 && tag.count("'") % 2 == 0 { return true }
+    }
+    for start in ["'';evil//", "\"\";evil//"] {
+        let before = page[..page.find(start) ?? continue]
+        if (before.rfind("<script") ?? continue) >= (before.rfind("</script") ?? 0) { return true }
+    }
+    false
+}
+
+/// Whether a shell runs the command `evil` of a script. In `'...'` nothing starts a command, and in `"..."` only
+/// `$(...)` and backticks do.
+priv fn runs_evil(script: str) -> bool {
+    let quote: u8 = 0
+    let is_start = true
+    let i: u64 = 0
+    while i < script.len() {
+        let b = script.byte(i)
+        if is_start && script.matches_at(i, "evil") { return true }
+        i += 1
+        if quote == '\'' {
+            if b == quote { quote = 0 }
+            is_start = false
+        } else if b == '\\' {
+            i += 1
+            is_start = false
+        } else if b == '`' || (b == '(' && i > 1 && script.byte(i - 2) == '$') {
+            is_start = true
+        } else if quote != 0 {
+            if b == quote { quote = 0 }
+            is_start = false
+        } else if b == '"' || b == '\'' {
+            quote = b
+        } else if b == ';' || b == '|' || b == '&' || b == '\n' || b == '(' {
+            is_start = true
+        } else if !std.text.is_ascii_space(b) {
+            is_start = false
+        }
+    }
+    false
+}
+
+/// The texts to try, each with the folder that it is after. The checks in the code say what a text has to start
+/// or to end with.
+priv fn attack_texts(use: Use, hints: Vec<Hint>, lengths: Vec<u64>) -> Vec<(str, str)> {
+    let up = "../".repeat(12)
+    let cores: Vec<str> = match use {
+        .Path => ["$up$GOAL/passwd", "/$up$GOAL/passwd", "../$GOAL", "x/$up$GOAL", "/$GOAL/passwd", "${"....//".repeat(12)}$GOAL", "${"..././".repeat(12)}$GOAL", "${"%2e%2e%2f".repeat(12)}$GOAL", " $up$GOAL"]
+        .Folder => ["..", "$up$GOAL/passwd", "/$up$GOAL/passwd", "../$GOAL", "x/$up$GOAL", "/$GOAL/passwd", "${"....//".repeat(12)}$GOAL", "${"..././".repeat(12)}$GOAL", "${"%2e%2e%2f".repeat(12)}$GOAL"]
+        .Reader => ["https://$EVIL", "http://$EVIL"]
+        .Address => ["https://$EVIL/", "https://$EVIL", "http://$EVIL/", ".$EVIL/", "@$EVIL/", EVIL.clone(), "https%3a%2f%2f$EVIL%2f"]
+        .Location => ["https://$EVIL/", "//$EVIL/", "/\\$EVIL/", "\\\\$EVIL/", "\\\\$EVIL", "/\t/$EVIL/", "\t//$EVIL/", "/$EVIL/", "\\$EVIL", ".$EVIL/", "@$EVIL/", "https:\\\\$EVIL/", "%2f%2f$EVIL%2f", "/%2f$EVIL%2f", "/%5c$EVIL"]
+        .Argument => ["--evil=1", "-evil", " --evil=1", "evil=1"]
+        .Program => ["evil", "/evil", "../evil"]
+        .Shell => ["evil", "x; evil", "x\nevil", "x | evil", "x && evil", "$$(evil)", "`evil`", "x'; evil; '", "x\"; evil; \""]
+        // A browser writes the `<` in a path as %3C.
+        .Page => ["<evil x=1>", "\" evil=\"1", "\"><evil x=1>", "</script><evil x=1>", "/%3Cevil%20x=1%3E", "' evil='1", "x evil=1", "';evil//", "\";evil//"]
+        .Link => [EVIL.clone(), "$EVIL:443"]
+        .Sql => ["x' OR evil--", "evil; --", "(SELECT evil)"]
+        _ => []
+    }
+    let all: Vec<(str, str)> = [(core.clone(), "") for core in cores]
+    for length in lengths {
+        for wanted in [length, length + 1] {
+            let (start, fill, end) = match use {
+                .Path | .Folder => ("../", "/", "../../../../$GOAL")
+                .Address => ("https://$EVIL/", "a", "")
+                .Location => ("//$EVIL/", "a", "")
+                .Argument => ("--evil=", "a", "")
+                .Shell => ("x; evil ", "a", "")
+                .Page => ("<evil x=", "1", ">")
+                .Sql => ("x' OR evil--", " ", "")
+                _ => continue
+            }
+            all.push((std.text.join([start.clone(), fill.repeat(wanted.saturating_sub(start.len() + end.len())), end.clone()], ""), ""))
+        }
+    }
+    let starts: Vec<str> = [""]
+    let ends: Vec<str> = [""]
+    for hint in hints {
+        if (hint.is_start || !hint.is_end) && !starts.contains(hint.text) { starts.push(hint.text.clone()) }
+        if (hint.is_end || !hint.is_start) && !ends.contains(hint.text) { ends.push(hint.text.clone()) }
+    }
+    for start in starts {
+        for end in ends {
+            if start.is_empty() && end.is_empty() { continue }
+            let texts: Vec<str> = match use {
+                .Path | .Folder => ["$start/$up$GOAL/x$end", "$start$up$GOAL/x$end", "$start../$GOAL$end", "$start/$GOAL$end", "$start/$up$GOAL.$end"]
+                .Reader => ["$start$EVIL", "$start.$EVIL", "https://$start.$EVIL", if end.starts_with(".") { "" } else { "https://evil$end" }]
+                .Address | .Location => ["$start$EVIL/$end", "$start/$EVIL/$end", "$start.$EVIL/$end", "$start@$EVIL/$end", "$start://$EVIL/$end", "${start}https://$EVIL/$end", if end.starts_with(".") { "" } else { "${start}https://evil$end" }, "${start}https://$EVIL/?$end", "/$start/$EVIL/$end"]
+                .Argument => ["$start--evil=$end", "--evil=$start$end"]
+                .Program => ["$start/../evil$end", "evil$end"]
+                .Shell => ["$start; evil $end"]
+                .Page => ["$start<evil x=1>$end"]
+                .Link => ["$start.$EVIL", if end.starts_with(".") { "" } else { "evil$end" }, "$EVIL/$end"]
+                .Sql => ["$start' OR evil--$end", "$start; evil $end"]
+                _ => []
+            }
+            for text in texts { if !text.is_empty() { all.push((text.clone(), "")) } }
+            // `starts_with("/srv/files")` lets `/srv/files-old` through.
+            if (use == .Path || use == .Folder) && !start.is_empty() && !start.ends_with("/") {
+                let parts = start.split("/")
+                let folder = parts.pop() ?? ""
+                all.push(("../$folder-$GOAL/x$end", "$start-$GOAL/"))
+                all.push(("$start-$GOAL/x$end", "$start-$GOAL/"))
+            }
+        }
+    }
+    all
+}
+
+/// Whether an attack fits a part of the request.
+priv fn is_fit(use: Use, place: str, text: str) -> bool {
+    let is_host = HOST_HEADERS.any({ name => place == "header $name" })
+    if place == OWN_TEXTS { return use == .Page || use == .Sql || use == .Shell }
+    match use {
+        // Blood's server refuses a Host with anything else in it.
+        .Link => is_host && (place != "header host" || text.skip_bytes(0, { b => std.text.is_ascii_alnum(b) || b == '.' || b == '-' || b == ':' }) == text.len())
+        // A browser sends a scheme and a host, and nothing after them.
+        .Reader => read_url(text) is .Some(url) && url.origin() == text
+        // The visitor is on this site already, or comes from there.
+        .Location => !is_host && place != "header referer" && (!place.starts_with("path") || text.starts_with("/"))
+        _ => !place.starts_with("path") || text.starts_with("/")
+    }
+}
+
+/// What the runs of a function found.
+priv struct Search {
+    found: Vec<Arrival> = []
+    places: Vec<str> = []
+    hints: Vec<Hint> = []
+    lengths: Vec<u64> = []
+    steps: u64 = 0
+}
+
+/// Where a function is: its tokens, its namespace, and a number that no other has.
+priv struct Place {
+    home: str
+    offset: u64
+}
+
+/// Runs a function on each way through it, first on those with a new answer. Stops when it has all that is wanted.
+priv fn search(program: Program, code: [Token], place: Place, quest: Quest, wanted: Vec<Arrival>) -> Search {
+    let all = Search {}
+    let next: Vec<Vec<bool>> = [[]]
+    let later: Vec<Vec<bool>> = []
+    let seen: Set<u64> = Set.new()
+    for _ in 0..MAX_RUNS {
+        let choices = next.pop() ?? later.pop() ?? return all
+        let count = choices.len()
+        let r = run_once(program, code, place, quest, choices)
+        all.steps += r.steps
+        for a in r.found { if !all.found.contains(a) { all.found.push(a.clone()) } }
+        for p in r.places { if !all.places.contains(p) { all.places.push(p.clone()) } }
+        for h in r.hints { if !all.hints.contains(h) { all.hints.push(h.clone()) } }
+        for n in r.lengths { if !all.lengths.contains(n) { all.lengths.push(n) } }
+        if !wanted.is_empty() && wanted.all({ a => all.found.contains(a) }) { return all }
+        if all.steps > MAX_ALL_STEPS { return all }
+        for k in count..r.asked {
+            let other = r.choices.slice(0, k)
+            other.push(false)
+            if seen.insert(r.sites[k]) { next.push(other) } else { later.push(other) }
+        }
+    }
+    all
+}
+
+priv fn run_once(program: Program, code: [Token], place: Place, quest: Quest, move choices: Vec<bool>) -> Run {
+    let r = Run { quest: quest.clone(), home: place.home.clone(), offset: place.offset, call: (0, 0), choices }
+    let start = body_start(code)
+    for i in 1..start {
+        if !is_at(code, i, ":") || !(code[i - 1].kind is .Name) || opening(code, i) is .None { continue }
+        let name = code[i - 1].text
+        let value = typed_value(code, i + 1, .Ours, r)
+        if can_be_open(code, i + 1) { value.place = "argument $name" }
+        if value.what is .Text(_) { value.type_name = GIVEN.clone() }
+        r.names.push((name.clone(), value))
+    }
+    let open = body_open(code, start)
+    if open >= code.len() { return r }
+    let answer = match (try run_block(program, code, open, mut r)) {
+        .Ok(value) => value
+        .Err(Left.Return(value)) => value.clone()
+        .Err(_) => unit()
+    }
+    if quest.aim == .Broken && r.broken == .Some(r.asked) && answer.what is .Truth(true) && !answer.type_name.is_empty() {
+        let at = answer.type_name.parse_u64() catch { std.Overflow | std.Malformed => return r }
+        keep(Arrival { use: .Yes, at, from: at }, mut r)
+    }
+    if !is_varied(r) { for item in r.cached.clone() { keep(item.0.clone(), mut r) } }
+    r
+}
+
+/// Whether a function with this in it can do any of what a run looks for.
+priv fn is_worth_running(t: Token) -> bool {
+    if t.is_sql { return !t.holes.is_empty() }
+    t.kind is .Name && (is_request(t.text) || t.text.starts_with("std.sys.shell_command") || t.text.starts_with("std.sys.argv_command") || last_part(t.text) == "Command" || t.text == "std.sys.command" || is_sql_call(t.text) || t.text.ends_with(".raw_trusted") || ["http.Response.", "http.Cookie.", "http.HtmlBuf", "jwt.sign_raw"].any({ start => t.text.starts_with(start) }))
+}
+
+/// Where the text of a caller does harm in this function, and what else the first runs of it show.
+priv fn attacked(program: Program, code: [Token], place: Place) -> Vec<Arrival> {
+    if !code.any({ t => is_worth_running(t) || (t.kind is .Name && program.shells.contains(last_part(t.text))) }) { return [] }
+    let first = search(program, code, place, Quest {}, [])
+    let attacks: Vec<Use> = [.Path, .Folder, .Address, .Location, .Reader, .Argument, .Program, .Shell, .Page, .Link, .Sql]
+    let found = [a.clone() for a in first.found if !attacks.contains(a.use)]
+    let steps: u64 = 0
+    first.places.push(OWN_TEXTS.clone())
+    for use in attacks {
+        let open = [a.clone() for a in first.found if a.use == use]
+        if open.is_empty() { continue }
+        for (text, goal) in attack_texts(use, first.hints, first.lengths) {
+            for part in first.places {
+                if open.is_empty() || steps > MAX_ATTACK_STEPS || !is_fit(use, part, text) { continue }
+                let runs = search(program, code, place, Quest { place: part.clone(), text: text.clone(), goal: goal.clone() }, open)
+                steps += runs.steps
+                for a in runs.found {
+                    if !open.contains(a) { continue }
+                    open.retain({ other => other != a })
+                    found.push(Arrival { text: text.clone(), ..a.clone() })
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The parameters of a function.
+priv fn parameters(code: [Token]) -> Vec<str> {
+    let open = keyword(code)
+    while open < code.len() && !is_at(code, open, "(") { open += 1 }
+    let all: Vec<str> = []
+    for item in items(code, open) {
+        // `mut text: str`. A comma in `Map<str, str>` starts no parameter.
+        let name = if is_at(code, item.0 + 1, ":") { item.0 } else { item.0 + 1 }
+        if is_at(code, name + 1, ":") { all.push(code[name].text.clone()) }
+    }
+    all
+}
+
+/// The type in `Vec<User>`, `[User]` and `Option<User>`.
+priv fn inner_type(code: [Token], at: u64) -> str {
+    let i = at
+    while i < code.len() {
+        match last_part(code[i].text) {
+            "Vec" | "Option" | "Set" | "[" | "<" | "view" | "move" | "mut" => { i += 1 }
+            _ => return if code[i].kind is .Name { code[i].text.clone() } else { "" }
+        }
+    }
+    ""
+}

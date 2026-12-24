@@ -1,0 +1,60 @@
+namespace flagged
+
+pub fn hash_password(password: std.Redacted<str>) -> [u8; 32] {
+    let bytes = std.bytes.of_str(password.expose())
+    std.crypto.sha256(bytes.view_of())
+}
+
+pub fn reset_token(now: u64) -> str {
+    let rng = std.rand.seeded(now)
+    "${rng.next()}"
+}
+
+pub fn is_signed(file: [u8], signed: [u8; 16]) -> bool {
+    std.crypto.md5(file) == signed
+}
+
+pub fn seal(key: [u8], plain: [u8]) -> std.bytes.Bytes fails { std.crypto.AeadError } {
+    let out = std.bytes.Bytes.new()
+    std.crypto.aes_gcm_seal(key, [0u8; 12], [], plain, mut out)?
+    out
+}
+
+/// The nonce has a name, and is the same each time.
+pub fn seal_named(key: [u8], plain: [u8]) -> std.bytes.Bytes fails { std.crypto.AeadError } {
+    let out = std.bytes.Bytes.new()
+    let nonce = [7u8; 12]
+    std.crypto.aes_gcm_seal(key, nonce, [], plain, mut out)?
+    out
+}
+
+pub const JWT_SECRET: str = "8f3kQz71LmXw0RtY5vNc2Bd9HsJp4GaE"
+
+pub fn stripe_key() -> std.Redacted<str> { std.Redacted.new("8f3kQz71LmXw0RtY5vNc2Bd9") }
+
+pub fn session_secret() -> str needs { std.sys.Env } { std.sys.Env.var("SESSION_SECRET") ?? "dev-secret" }
+
+pub fn read_token(token: str, key: jwt.VerifyingKey, now: i64) -> jwt.Token fails { jwt.Error } {
+    let checks = jwt.Validation.new(.HS256, now)
+    checks.require_exp = false
+    jwt.verify(token, key, checks)?
+}
+
+/// The claims say who, and not until when.
+pub fn issue_token(user: str, key: jwt.SigningKey) -> str fails { jwt.Error } {
+    let header = jwt.Header { alg: .HS256 }
+    jwt.sign(header, jwt.Claims { sub: .Some(user.clone()) }, key)?
+}
+
+pub fn issue_later(user: str, key: jwt.SigningKey) -> str fails { jwt.Error } {
+    let claims = jwt.Claims.empty()
+    claims.sub = .Some(user.clone())
+    jwt.sign(jwt.Header { alg: .HS256 }, claims, key)?
+}
+
+pub fn signer() -> jwt.SigningKey fails { jwt.Error } { jwt.SigningKey.hs256(b"8f3kQz71LmXw0RtY5vNc2Bd9HsJp4GaE")? }
+
+pub fn signer_named() -> jwt.SigningKey fails { jwt.Error } {
+    let secret = "8f3kQz71LmXw0RtY5vNc2Bd9HsJp4GaE"
+    jwt.SigningKey.hs256(std.bytes.of_str(secret).view_of())?
+}

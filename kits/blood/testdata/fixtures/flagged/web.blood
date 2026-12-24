@@ -1,0 +1,167 @@
+namespace flagged
+
+/// The whole address comes from a header.
+pub fn proxy(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    http.Client.get(url)?.status
+}
+
+/// The caller picks the site after `https://`.
+pub fn preview(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    http.Client.get("https://${req.param(0) ?? ""}/preview")?.status
+}
+
+/// `example.com@evil.example` is a user of another site.
+pub fn avatar(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let user = req.param(0) ?? ""
+    let address = "https://img.example.com$user"
+    http.Client.get(address)?.status
+}
+
+/// A longer name begins with the same letters: https://example.com.evil.net.
+pub fn proxy_begins(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if !url.starts_with("https://example.com") { return 400 }
+    http.Client.get(url)?.status
+}
+
+pub fn back(req: http.Request) -> http.Response {
+    let to = http.Form.get_cloned(http.Form.parse(std.bytes.to_str(req.query()) ?? ""), "next") ?? "/"
+    http.Response.status(302).with_header("location", to)
+}
+
+/// `//evil.example` starts with one / too.
+pub fn back_slash(req: http.Request) -> http.Response {
+    let to = req.param(0) ?? "/"
+    if !to.starts_with("/") { return http.Response.status(400) }
+    http.Response.status(302).with_header("Location", to)
+}
+
+pub fn reset_link(req: http.Request, token: str) -> str {
+    let host = req.header("host") ?? ""
+    "https://$host/reset?token=$token"
+}
+
+pub fn invite_link(req: http.Request, code: str) -> str {
+    "https://${req.header("X-Forwarded-Host") ?? "example.com"}/join/$code"
+}
+
+/// evil-example.com ends the same way.
+pub fn is_own_origin(origin: str) -> bool { origin.ends_with("example.com") }
+
+/// And https://example.com.evil.net starts the same way.
+pub fn is_near_origin(origin: str) -> bool { origin.starts_with("https://example.com") }
+
+pub fn has_own_site(referer: str) -> bool { referer.contains("example.com") }
+
+pub fn share(req: http.Request) -> http.Response {
+    let origin = req.header("origin") ?? ""
+    http.Response.no_content().with_header("access-control-allow-origin", origin).with_header("access-control-allow-credentials", "true")
+}
+
+pub fn show_account(req: http.Request) -> http.Response {
+    let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(session).with_header("cache-control", "public, max-age=300")
+}
+
+pub fn show_account_shared(req: http.Request) -> http.Response {
+    let user = req.header("authorization") ?? ""
+    http.Response.ok(user).with_header("Cache-Control", "s-maxage=60")
+}
+
+pub fn hello(req: http.Request) -> http.Response {
+    let name = req.param(0) ?? ""
+    http.Response.html(200, http.SafeHtml.raw_trusted("<p>$name</p>"))
+}
+
+/// The text of a row, which a user wrote.
+pub fn comment(id: i64) -> http.SafeHtml needs { sql.Db } fails { sql.Error } {
+    let body = sql"SELECT body FROM comments WHERE id = $id".scalar<str>()?
+    http.SafeHtml.raw_trusted("<p>$body</p>")
+}
+
+pub fn bold(name: str) -> http.SafeHtml {
+    http.SafeHtml.raw_trusted("<b>".concat(name).concat("</b>"))
+}
+
+pub fn session_cookie(token: str) -> Option<str> {
+    http.Cookie.format("session", token, http.CookieOptions { http_only: false, same_site: .Lax })
+}
+
+pub fn session_later(token: str) -> Option<str> {
+    let options = http.CookieOptions {}
+    options.secure = false
+    http.Cookie.format("session", token, options)
+}
+
+pub fn payments() -> http.ClientFetchConfig {
+    http.ClientFetchConfig { allow_http: true }
+}
+
+pub fn payments_later() -> http.ClientFetchConfig {
+    http.ClientFetchConfig.default().with_allow_http(true)
+}
+
+@derive(std.Json)
+pub struct User { name: str, is_admin: bool }
+
+pub fn update_user(req: http.Request) -> User fails { http.Answered } { req.json<User>()? }
+
+pub fn count_loud() -> http.Response needs { sql.Db } {
+    let text = try { "${sql"SELECT count(*) FROM users WHERE true".scalar<i64>()?}" } catch { e => "failed: $e" }
+    http.Response.ok(text)
+}
+
+pub fn count_louder() -> http.Response needs { sql.Db } {
+    try { http.Response.ok("${sql"SELECT count(*) FROM users WHERE true".scalar<i64>()?}") } catch { e => http.Response.text(500, "$e") }
+}
+
+/// The address goes into a function of ours, which opens it.
+priv fn fetch(url: str) -> u16 needs { http.Client } fails { http.ClientError } { http.Client.get(url)?.status }
+
+pub fn proxy_helped(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    fetch(req.header("x-target") ?? "")?
+}
+
+priv fn redirect(to: str) -> http.Response { http.Response.status(303).with_header("location", to) }
+
+pub fn back_helped(req: http.Request) -> http.Response { redirect(req.header("x-next") ?? "/") }
+
+pub fn proxy_joined(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = "https://".concat(req.header("x-site") ?? "").concat("/status")
+    http.Client.get(url)?.status
+}
+
+/// That it isn't empty says nothing about the site.
+pub fn proxy_filled(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if url == "" { return 400 }
+    http.Client.get(url)?.status
+}
+
+pub fn reset_joined(req: http.Request, token: str) -> str {
+    let base = "https://".concat(req.header("host") ?? "")
+    "$base/reset?token=$token"
+}
+
+pub fn reset_any_scheme(req: http.Request, token: str) -> str {
+    let scheme = req.header("x-forwarded-proto") ?? "https"
+    "$scheme://${req.header("host") ?? ""}/reset?token=$token"
+}
+
+pub fn is_from_own_site(req: http.Request) -> bool { (req.header("origin") ?? "").ends_with("example.com") }
+
+pub fn share_some(req: http.Request) -> http.Response {
+    if req.header("origin") is .Some(origin) {
+        return http.Response.no_content().with_header("access-control-allow-origin", origin)
+    }
+    http.Response.no_content()
+}
+
+pub fn hello_typed(req: http.Request) -> http.Response {
+    http.Response.text(200, "<p>${req.param(0) ?? ""}</p>").with_header("content-type", "text/html")
+}
+
+pub fn read_user(req: http.Request) -> User fails { std.json.Bad, std.Malformed } {
+    std.json.decode<User>(std.bytes.to_str(req.body_bytes())?)?
+}

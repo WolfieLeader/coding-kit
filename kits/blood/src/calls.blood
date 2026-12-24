@@ -1,0 +1,489 @@
+/// What a call comes to in a run (run.blood): one of our own functions, a list and the blocks that it runs, or
+/// a query.
+namespace coding_kit
+
+/// An argument of a call.
+priv struct Argument {
+    value: Value
+    from: u64
+    /// Where the block opens that the call runs.
+    block: Option<u64> = .None
+    /// The variable that the call may change: `mut text`.
+    lent: str = ""
+}
+
+/// Whether a block that a call runs starts at `i`: `{ x => ... }` or `|x| ...`.
+priv fn is_closure(code: [Token], i: u64) -> bool {
+    if is_at(code, i, "|") { return true }
+    // The block of `match name { x => ... }` is none.
+    if !is_at(code, i, "{") || head_of(code, i) is .Some(_) { return false }
+    let at = i + 1
+    while at < closing(code, i) {
+        if is_arrow(code, at) { return true }
+        if code[at].kind is .Text || is_at(code, at, "{") || is_at(code, at, "=") { return false }
+        at = after_group(code, at)
+    }
+    false
+}
+
+/// Whether the name at `i` is called: `f(x)`, `scalar<i64>()` or `xs.map { x => ... }`.
+priv fn has_arguments(code: [Token], i: u64) -> bool { call_open(code, i) is .Some(_) || is_at(code, i + 1, "{") && is_closure(code, i + 1) }
+
+/// The block after the arguments of the call at `i`: `sql.tx() { ... }`.
+priv fn trailing_block(code: [Token], i: u64) -> Option<u64> {
+    let next = if call_open(code, i) is .Some(open) { closing(code, open) + 1 } else { i + 1 }
+    if next < code.len() && is_at(code, next, "{") && is_closure(code, next) && code[next].line == last_line(code, next - 1) { .Some(next) } else { .None }
+}
+
+/// What comes after the call at `i`.
+priv fn call_end(code: [Token], i: u64) -> u64 {
+    let open = trailing_block(code, i) ?? call_open(code, i) ?? return i + 1
+    closing(code, open) + 1
+}
+
+priv fn eval_arguments(program: Program, code: [Token], i: u64, mut r: Run) -> Vec<Argument> fails { Left } {
+    let all: Vec<Argument> = []
+    for (from, to) in arguments(code, i) {
+        // `gap: 8`.
+        let start = if is_at(code, from + 1, ":") && to > from + 2 { from + 2 } else { from }
+        if is_closure(code, start) {
+            all.push(Argument { value: unknown(.Ours), from: start, block: .Some(start) })
+            continue
+        }
+        let lent = if is_at(code, start, "mut") && start + 1 < to { code[start + 1].text.clone() } else { "" }
+        all.push(Argument { value: eval(program, code, start, to, mut r)?, from: start, lent })
+    }
+    if trailing_block(code, i) is .Some(open) { all.push(Argument { value: unknown(.Ours), from: open, block: .Some(open) }) }
+    all
+}
+
+/// Runs the block at `open` with these values.
+priv fn run_closure(program: Program, code: [Token], open: u64, values: Vec<Value>, mut r: Run) -> Value fails { Left } {
+    let is_bars = is_at(code, open, "|")
+    let end = open + 1
+    while end < code.len() && !(is_bars && is_at(code, end, "|")) && !(!is_bars && is_arrow(code, end)) { end = after_group(code, end) }
+    let count = r.names.len()
+    let k: u64 = 0
+    let is_next = true
+    for i in open + 1..end {
+        if is_at(code, i, ",") { is_next = true }
+        if !is_next || !(code[i].kind is .Name) || is_at(code, i, "mut") || is_at(code, i, "move") || is_at(code, i, "view") { continue }
+        let value = values.get(k) ?? unknown(.Ours)
+        if is_at(code, i + 1, ":") && value.what is .Unknown && value.type_name.is_empty() { value.type_name = type_at(code, i + 2) }
+        r.names.push((code[i].text.clone(), value))
+        k += 1
+        is_next = false
+    }
+    let result = if !is_bars {
+        try run_lines(program, code, end + 2, closing(code, open), mut r)
+    } else {
+        let body = if is_at(code, end + 1, "-") { body_open(code, end) } else { end + 1 }
+        try eval(program, code, body, expression_end(code, body), mut r)
+    }
+    r.names.truncate(count)
+    match result {
+        .Ok(value) => value
+        .Err(Left.Return(value)) => value.clone()
+        .Err(Left.Continue(_)) => unit()
+        .Err(left) => fail left
+    }
+}
+
+/// Runs the block, or the function, that a call was given.
+priv fn run_given(program: Program, code: [Token], arg: Argument, values: Vec<Value>, mut r: Run) -> Value fails { Left } {
+    if arg.block is .Some(open) { return run_closure(program, code, open, values, mut r)? }
+    if !(code[arg.from].kind is .Name) { return unknown(.Ours) }
+    let name = code[arg.from].text
+    let all = [Argument { value: value.clone(), from: arg.from } for value in values]
+    if find_name(program, r.home, name) is .Some(key) { return call_own(program, key, all, mut r)? }
+    call_known(program, code, arg.from, name, all, mut r)?
+}
+
+/// The call of the name at `i`.
+priv fn eval_call(program: Program, code: [Token], i: u64, mut r: Run) -> Value fails { Left } {
+    let name = code[i].text
+    let method = last_part(name).clone()
+    let owner = name[..name.len().saturating_sub(method.len() + 1)].clone()
+    let args = eval_arguments(program, code, i, mut r)?
+    let first = owner[..owner.find(".") ?? owner.len()].clone()
+    if place_of(r, first) is .Some(at) {
+        let value = r.names[at].1.clone()
+        if first.len() < owner.len() { value = part_of(program, value, owner[first.len() + 1..], r) }
+        return call_method(program, code, i, owner, value, args, mut r)?
+    }
+    if constant_value(program, owner, mut r) is .Some(value) { return call_method(program, code, i, "", value, args, mut r)? }
+    mark_call(i, args, mut r)
+    take_call(code, i, args, mut r)
+    if r.quest.aim != .Attack && answer_by_name(method, false, r) is .Some(value) { return value }
+    if find_name(program, r.home, name) is .Some(key) { return call_own(program, key, args, mut r)? }
+    // `Paid(at)` and `Some(x)`.
+    if is_capital(method) {
+        if (method == "Some" || method == "Ok") && args.len() == 1 { return args[0].value.clone() }
+        return case_value(method, [("$k", args[k].value.clone()) for k in 0..args.len()])
+    }
+    call_known(program, code, i, name, args, mut r)?
+}
+
+/// Keeps which call of the first function this is, and its argument with the bad text, or with that of a failure.
+priv fn mark_call(i: u64, args: Vec<Argument>, mut r: Run) {
+    if !r.stack.is_empty() { return }
+    r.call = (i, i)
+    for arg in args { if r.call.1 == i && (is_bad(arg.value) || shown(arg.value).contains(FAILURE)) { r.call.1 = arg.from } }
+}
+
+/// The call of the method at `i` of a value. `path` is the variable that has it, or "".
+priv fn call_method(program: Program, code: [Token], i: u64, path: str, value: Value, args: Vec<Argument>, mut r: Run) -> Value fails { Left } {
+    let method = last_part(code[i].text).clone()
+    if is_request(value.type_name) && is_from_caller(method) {
+        if method == "json" { arrive_body(i, unknown(.Theirs), mut r) }
+        return read_request(program, code, i, method, args, mut r)
+    }
+    let whole: Vec<Argument> = [Argument { value: value.clone(), from: i, lent: path.clone() }]
+    for arg in args { whole.push(arg.clone()) }
+    mark_call(i, whole, mut r)
+    take_call(code, i, args, mut r)
+    if r.quest.aim != .Attack && answer_by_name(method, false, r) is .Some(answer) { return answer }
+    let type_name = if value.what is .Parts { name, .. } { name.clone() } else { value.type_name.clone() }
+    if method == "raw" && last_part(type_name) == "HtmlBuf" && !args.is_empty() { arrive(.Page, i, args[0].from, args[0].value, mut r) }
+    if !type_name.is_empty() && find_name(program, r.home, "$type_name.$method") is .Some(key) { return call_own(program, key, whole, mut r)? }
+    if type_name == "sql.Select" { return found_nothing(code, i, method) }
+    for arg in args { if arg.value.type_name == "sql.Select" { return found_nothing(code, i, method) } }
+    if value.what is .Parts { name, .. } && (name == "None" || name == "Err") { return missing_call(program, code, method, value, args, mut r)? }
+    if by_option(method) && !(value.what is .Items(_)) { return option_call(program, code, method, value, args, mut r)? }
+    let has_block = args.any({ a => a.block is .Some(_) })
+    match value.what {
+        .Text(_) => text_call(program, code, method, whole, mut r)?
+        .Number(_) if method == "clone" || method.starts_with("to_") => value.clone()
+        .Items(_) => list_call(program, code, method, path, value, args, mut r)?
+        .Parts { name, .. } if name == "Url" => url_method(method, value, args, mut r)
+        .Parts { name, .. } if name == "Response" => answer_call(i, method, value, args, mut r)
+        .Parts { name, .. } if name == "HeaderBuf" => {
+            if (method == "set" || method == "push") && args.len() == 2 { assign(path, with_part(value, shown(args[0].value).lower(), args[1].value.clone()), mut r) }
+            unknown(.Ours)
+        }
+        .Unknown if is_list_method(method) || (value.owner == .Ours && (method == "is_empty" || method == "len")) || (has_block && value.owner != .Bad) => list_call(program, code, method, path, value, args, mut r)?
+        _ => if value.what is .Unknown && (value.owner != .Ours || value.type_name == "str" || method == "starts_with" || method == "ends_with") { text_call(program, code, method, whole, mut r)? } else { call_known(program, code, i, code[i].text, whole, mut r)? }
+    }
+}
+
+/// Runs one of our own functions. `name` is its whole name.
+priv fn call_own(program: Program, name: str, args: Vec<Argument>, mut r: Run) -> Value fails { Left } {
+    let f = program.functions.get_view(name) ?? return unknown(.Ours)
+    let is_given = args.any({ a => is_bad(a.value) })
+    // It has no body, calls itself, or is too deep.
+    if f.from == f.to || r.stack.len() == MAX_STACK || r.stack.contains(name) { return if is_given { bad_text(r) } else { unknown(.Ours) } }
+    let code = program.units[f.unit].code[f.from..f.to]
+    let open = body_open(code, body_start(code))
+    if open >= code.len() { return if is_given { bad_text(r) } else { unknown(.Ours) } }
+    let base = r.base
+    let home = r.home.clone()
+    let offset = r.offset
+    let values: Vec<(str, Value)> = []
+    for k in 0..f.parameters.len() {
+        let value = if k < args.len() { args[k].value.clone() } else { unknown(.Ours) }
+        if value.what is .Unknown && value.type_name.is_empty() { value.type_name = type_of(code, f.parameters[k]) }
+        values.push((f.parameters[k].clone(), value))
+    }
+    r.base = r.names.len()
+    r.home = f.home.clone()
+    r.offset = (f.unit << 32) + f.from
+    r.stack.push(name.clone())
+    let count = r.base
+    r.names.append_move(values)
+    let result = try run_block(program, code, open, mut r)
+    let changed: Vec<(str, Value)> = []
+    for k in 0..std.num.min(args.len(), f.parameters.len()) { if !args[k].lent.is_empty() && is_lent(code, f.parameters[k]) { changed.push((args[k].lent.clone(), r.names[count + k].1.clone())) } }
+    r.names.truncate(count)
+    let _ = r.stack.pop() ?? ""
+    r.base = base
+    r.home = home
+    r.offset = offset
+    let value = match result {
+        .Ok(value) => value
+        .Err(Left.Return(value)) => value.clone()
+        .Err(Left.Fail(why)) => why.clone()
+        .Err(left) => fail left
+    }
+    r.logins = [(login.0.clone(), std.num.min(login.1, r.stack.len())) for login in r.logins]
+    // The bad text came back to this function.
+    if (is_bad(value) || changed.any({ c => is_bad(c.1) })) && r.depth > r.stack.len() { r.depth = r.stack.len() }
+    for c in changed { assign(c.0, c.1.clone(), mut r) }
+    value
+}
+
+/// Whether a function may change this parameter of it: `mut text: str`.
+priv fn is_lent(code: [Token], name: str) -> bool {
+    for i in 1..body_start(code) { if is_at(code, i, name) && is_at(code, i + 1, ":") { return is_at(code, i - 1, "mut") } }
+    false
+}
+
+/// What a query gives when nothing in the table is like the bad text that it asks for.
+priv fn found_nothing(code: [Token], i: u64, method: str) -> Value {
+    let is_typed = is_at(code, i + 1, "<")
+    if method.starts_with("scalar") && is_typed && is_at(code, i + 2, "bool") { return truth_value(false) }
+    if method.starts_with("scalar") && is_typed && is_number(code, i + 2) { return number_value(0) }
+    if method.ends_with("_opt") { return nothing() }
+    if method == "query_as" || method.ends_with("_all") { return Value { what: .Items([]) } }
+    failed(case_value("NotFound", []))
+}
+
+/// The methods of an Option or a Result.
+priv fn by_option(method: str) -> bool {
+    match method {
+        "is_some" | "is_none" | "is_ok" | "is_err" | "ok" | "err" | "ok_or" | "unwrap" | "expect" | "unwrap_or" | "and_then" | "or" | "or_else" | "unwrap_or_else" => true
+        _ => false
+    }
+}
+
+/// A method of `.None` or of a failure.
+priv fn missing_call(program: Program, code: [Token], method: str, value: Value, args: Vec<Argument>, mut r: Run) -> Value fails { Left } {
+    match method {
+        "is_none" | "is_err" => truth_value(true)
+        "is_some" | "is_ok" => truth_value(false)
+        "err" => payload(value)
+        "unwrap" | "expect" => fail .Stop
+        "ok" => nothing()
+        "unwrap_or" | "or" if !args.is_empty() => args[0].value.clone()
+        "ok_or" if !args.is_empty() => failed(args[0].value.clone())
+        "unwrap_or_else" | "or_else" if !args.is_empty() => run_given(program, code, args[0], [], mut r)?
+        _ => value.clone()
+    }
+}
+
+/// A method of an Option or a Result that can have something in it.
+priv fn option_call(program: Program, code: [Token], method: str, value: Value, args: Vec<Argument>, mut r: Run) -> Value fails { Left } {
+    // Nobody knows if there is one, unless it is the bad text.
+    let is_open = value.what is .Unknown && value.owner != .Bad
+    let is_there = if !value.place.is_empty() { !is_missing(value, mut r) } else { !is_open || choose(mut r) }
+    if !is_there { return missing_call(program, code, method, if method == "is_err" { failed(failure()) } else { nothing() }, args, mut r)? }
+    match method {
+        "is_some" | "is_ok" => truth_value(true)
+        "is_none" | "is_err" => truth_value(false)
+        "err" => nothing()
+        "and_then" if !args.is_empty() => run_given(program, code, args[0], [Value { place: "", ..value.clone() }], mut r)?
+        _ => Value { place: "", ..value.clone() }
+    }
+}
+
+priv fn is_list_method(method: str) -> bool {
+    match method {
+        "any" | "all" | "map" | "filter" | "for_each" | "find" | "find_index" | "position" | "filter_map" | "flat_map" | "contains" | "get" | "get_view" | "first" | "push" => true
+        _ => false
+    }
+}
+
+/// A method of a list, a set or a map. Nothing in ours is like the bad text.
+priv fn list_call(program: Program, code: [Token], method: str, path: str, list: Value, args: Vec<Argument>, mut r: Run) -> Value fails { Left } {
+    let is_known = list.what is .Items(_)
+    let all = if list.what is .Items(items) { items.clone() } else { [] }
+    match method {
+        "len" | "count" if args.is_empty() => return if is_known { number_value(all.len().to_i64()) } else { Value { what: .Unknown, type_name: LENGTH, place: list.place.clone() } }
+        "is_empty" => return if is_known { truth_value(all.is_empty()) } else if list.place.is_empty() { unknown(.Ours) } else { truth_value(is_empty_list(list, mut r)) }
+        "push" | "append" | "append_move" | "extend" | "insert" => return add_to(code, method, path, list, args, mut r)
+        "get" | "get_view" | "contains" | "remove" | "contains_key" if !args.is_empty() => {
+            let wanted = args[0].value
+            if is_known && method.starts_with("get") { return if wanted.what is .Number(n) { if n >= 0 && n.to_u64() < all.len() { all[n.to_u64()].clone() } else { nothing() } } else { element(list, r) } }
+            if is_known {
+                for item in all { if is_same(item, wanted, mut r) ?? choose(mut r) { return truth_value(true) } }
+                return truth_value(false)
+            }
+            // Whoever gives a function a text of theirs can give it the list too.
+            let is_strange = is_bad(wanted) && list.owner == .Ours && !(r.quest.place == OWN_TEXTS && list.place.starts_with("argument "))
+            if method.starts_with("get") { return if is_strange { nothing() } else { element(list, r) } }
+            return if is_strange { truth_value(false) } else { unknown(.Ours) }
+        }
+        "first" => return if all.is_empty() { if is_known { nothing() } else { element(list, r) } } else { all[0].clone() }
+        "last" | "pop" => return if all.is_empty() { if is_known { nothing() } else { element(list, r) } } else { all[all.len() - 1].clone() }
+        "join" => {
+            let text = text_value("", .Ours)
+            for k in 0..all.len() {
+                if k > 0 && !args.is_empty() { text = joined(text, args[0].value) }
+                text = joined(text, all[k])
+            }
+            if is_known { arrive_link(r.call.0, text, mut r) }
+            return if is_known { text } else { Value { type_name: "", ..list.clone() } }
+        }
+        _ => {}
+    }
+    let given = args.get(args.len().saturating_sub(1)) ?? return list.clone()
+    let kept: Vec<Value> = []
+    let k: u64 = 0
+    for item in if is_known { all } else { elements(list, mut r) } {
+        let answer = run_given(program, code, given, [item.clone()], mut r)?
+        match method {
+            "any" => if is_yes(answer, mut r) { return truth_value(true) }
+            "all" => if !is_yes(answer, mut r) { return truth_value(false) }
+            "find" => if is_yes(answer, mut r) { return item.clone() }
+            "find_index" | "position" => if is_yes(answer, mut r) { return number_value(k.to_i64()) }
+            "filter" | "retain" => if is_yes(answer, mut r) { kept.push(item.clone()) }
+            "map" => kept.push(answer)
+            "filter_map" => if !is_case(answer, "None") { kept.push(answer) }
+            "flat_map" => if answer.what is .Items(more) { for one in more { kept.push(one.clone()) } } else { kept.push(answer) }
+            _ => {}
+        }
+        k += 1
+    }
+    match method {
+        "any" => truth_value(false)
+        "all" => truth_value(true)
+        "find" | "find_index" | "position" => nothing()
+        "for_each" => unit()
+        "retain" => {
+            assign(path, Value { what: .Items(kept), owner: list.owner }, mut r)
+            unit()
+        }
+        "filter" | "map" | "filter_map" | "flat_map" => Value { what: .Items(kept), owner: list.owner }
+        _ => list.clone()
+    }
+}
+
+/// `xs.push(x)`, `xs.append_move(more)` and `seen.insert(x)`, which says yes for what is new.
+priv fn add_to(code: [Token], method: str, path: str, list: Value, args: Vec<Argument>, mut r: Run) -> Value {
+    if args.is_empty() { return unit() }
+    let added = args[args.len() - 1].value
+    let is_one = method == "push" || method == "insert"
+    let .Items(all) = list.what else {
+        if is_bad(added) { assign(path, unknown(.Bad), mut r) }
+        return if method == "insert" && is_bad(added) { truth_value(true) } else { unknown(.Ours) }
+    }
+    let more = all.clone()
+    if !is_one && added.what is .Items(items) { for item in items { more.push(item.clone()) } } else { more.push(added.clone()) }
+    let next = if more.len() > MAX_LENGTH { unknown(if is_bad(list) || is_bad(added) { .Bad } else { .Ours }) } else { Value { what: .Items(more), owner: list.owner } }
+    if path.ends_with(".args") { take_options(code, args[args.len() - 1].from, args[args.len() - 1].from, next, all.len(), program_of(path, r), mut r) }
+    assign(path, next, mut r)
+    if method == "insert" { truth_value(true) } else { unit() }
+}
+
+/// What `sql.opt` and `sql.where_all` come to when they have no filter to add.
+priv const NO_FILTER: str = "NoFilter"
+
+/// The pieces of a query that can be left out.
+priv fn filter_call(method: str, args: Vec<Argument>, mut r: Run) -> Option<Value> {
+    let value = args[0].value
+    let is_none = match method {
+        "opt" => is_missing(value, mut r) || (value.what is .Unknown && value.place.is_empty() && !choose(mut r))
+        "where_clause" => is_case(value, NO_FILTER)
+        "where_all" | "where_any" | "and_all" | "or_all" => if value.what is .Items(all) { all.all({ item => is_case(item, NO_FILTER) }) } else { is_empty_list(value, mut r) }
+        _ => return .None
+    }
+    .Some(if is_none { case_value(NO_FILTER.clone(), []) } else { Value { what: .Unknown, type_name: "sql.Query" } })
+}
+
+/// An answer, with the text of its body.
+priv fn answer_value(method: str, args: Vec<Argument>) -> Value {
+    let has_text = !args.is_empty() && method != "status" && method != "empty" && method != "html"
+    case_value("Response", [("body", if has_text { args[args.len() - 1].value.clone() } else { text_value("", .Ours) })])
+}
+
+/// A method of an answer. One that says that its text is HTML goes past http.SafeHtml.
+priv fn answer_call(i: u64, method: str, answer: Value, args: Vec<Argument>, mut r: Run) -> Value {
+    let body = field_of(answer, "body") ?? return unknown(.Ours)
+    let kind = ""
+    if method == "with_content_type" && !args.is_empty() { kind = shown(args[0].value) }
+    if method.ends_with("_header") && args.len() == 2 && shown(args[0].value).eq_ignore_ascii_case("content-type") { kind = shown(args[1].value) }
+    if method == "with_headers" && !args.is_empty() && args[0].value.what is .Parts { fields, .. } { for f in fields { if f.0 == "content-type" { kind = shown(f.1) } } }
+    if kind.lower().contains("html") { arrive(.Page, i, i, body, mut r) }
+    if method.starts_with("with_") { answer.clone() } else { unknown(.Ours) }
+}
+
+/// The part of the request that a method reads. In the first run, all of it is bad.
+priv fn read_request(program: Program, code: [Token], i: u64, method: str, args: Vec<Argument>, mut r: Run) -> Value {
+    let what = if args.is_empty() { "" } else { shown(args[args.len() - 1].value).lower() }
+    let place = "$method $what"
+    if is_login(place) { r.logins.push((place.clone(), r.stack.len())) }
+    if !r.places.contains(place) { r.places.push(place.clone()) }
+    let is_it = r.quest.aim == .Attack && (r.quest.place.is_empty() || r.quest.place == place)
+    if is_it { r.depth = r.stack.len() }
+    let owner: Owner = if is_it { .Bad } else { .Theirs }
+    if method.contains("json") || method.contains("form") || is_at(code, i + 1, "<") {
+        let value = if is_at(code, i + 1, "<") { typed_value(code, i + 2, owner, r) } else { unknown(owner) }
+        return if value.what is .Unknown && value.owner == .Theirs { Value { place, ..value } } else { value }
+    }
+    if is_it { Value { place, ..bad_text(r) } } else { Value { what: .Unknown, owner, place } }
+}
+
+/// Whether a part of the request says who the visitor is.
+priv fn is_login(place: str) -> bool { place.starts_with("bearer") || place.contains("cookie") || place == "header authorization" || place == "header x-forwarded-host" }
+
+/// The bad text of this run.
+priv fn bad_text(r: Run) -> Value { text_value(if r.quest.text.is_empty() { ANY_TEXT.clone() } else { r.quest.text.clone() }, .Bad) }
+
+/// The program that a command is for: of `cmd` in `cmd.args`.
+priv fn program_of(path: str, r: Run) -> str {
+    let at = place_of(r, path[..path.find(".") ?? path.len()]) ?? return ""
+    let program = field_of(r.names[at].1, "program") ?? return ""
+    if program.what is .Text(name) { name.clone() } else { "" }
+}
+
+/// A call of a function that isn't in the program.
+priv fn call_known(program: Program, code: [Token], i: u64, name: str, args: Vec<Argument>, mut r: Run) -> Value fails { Left } {
+    let method = last_part(name).clone()
+    let has_bad = args.any({ a => is_bad(a.value) })
+    if !args.is_empty() && is_request(args[0].value.type_name) && passes_text(name) && (method.contains("header") || method.contains("cookie") || method.contains("query") || method.contains("body") || method.contains("form")) { return read_request(program, code, i, method, args[1..].to_vec(), mut r) }
+    for arg in args { if arg.value.type_name == "sql.Select" { return found_nothing(code, i, method) } }
+    if name == "http.Cookie.get" && args.len() == 2 && is_login(args[0].value.place) { return Value { place: "${args[0].value.place} ${shown(args[1].value)}", ..args[0].value.clone() } }
+    if name == "std.text.with_capacity" || name.starts_with("std.text.Builder.new") || name.starts_with("std.text.Builder.with") || name == "std.path.OsPath.new" || name.starts_with("std.bytes.Bytes.new") || name.starts_with("std.bytes.Bytes.with") { return text_value("", .Ours) }
+    if name.starts_with("std.text.join") && args.len() == 2 { return list_call(program, code, "join", "", args[0].value, args[1..].to_vec(), mut r)? }
+    if (name.starts_with("std.text.") || name.starts_with("std.bytes.") || name.starts_with("std.enc.")) && !args.is_empty() { return text_call(program, code, method, args, mut r)? }
+    if name == "std.os.shell_quote" && settled(args) is .Some(texts) { return changed(std.os.shell_quote(texts[0]), args[0].value) }
+    if name.starts_with("std.path.") && !args.is_empty() { return path_call(method, args, r) ?? text_call(program, code, method, args, mut r)? }
+    if name == "std.sys.Fs.resolve" && !args.is_empty() { return path_call("resolve", args, r) ?? unknown(.Ours) }
+    if (name.starts_with("std.url.") || name == "http.parse_url") && !args.is_empty() { return url_call(method, args, mut r) }
+    if name == "std.json.encode" && args.len() == 1 && settled(args) is .Some(texts) && args[0].value.what is .Text(_) { return text_value(std.json.encode(texts[0]), args[0].value.owner) }
+    if name.starts_with("http.Response.") { return answer_value(method, args) }
+    // Each name and each value of a form is the caller's.
+    if name == "http.Form.parse" { return if has_bad { Value { what: .Items([Value { what: .Items([unknown(.Theirs), bad_text(r)]) }, Value { what: .Items([bad_text(r), unknown(.Theirs)]) }]), owner: .Bad } } else { unknown(.Theirs) } }
+    if name.starts_with("http.HeaderBuf.") || name.starts_with("http.HtmlBuf.") { return case_value(if name.contains("Header") { "HeaderBuf" } else { "HtmlBuf" }, []) }
+    if name.starts_with("sql.") && !args.is_empty() && filter_call(method, args, mut r) is .Some(value) { return value }
+    if name == "std.sys.command" && !args.is_empty() { return case_value("Command", [("program", args[0].value.clone()), ("args", Value { what: .Items([]) })]) }
+    if name == "std.sys.arg" && args.len() == 2 {
+        let path = "${args[0].lent}.args"
+        let list = part_of(program, args[0].value, "args", r)
+        return add_to(code, "push", path, list, args[1..].to_vec(), mut r)
+    }
+    if method.starts_with("parse") && !args.is_empty() && !passes_text(name) { return text_call(program, code, method, args, mut r)? }
+    if (method == "min" || method == "max") && args.len() == 2 && args[0].value.what is .Number(x) && args[1].value.what is .Number(y) { return number_value(if (x < y) == (method == "min") { x } else { y }) }
+    if !passes_text(name) && answer_by_name(method, has_bad, r) is .Some(value) { return value }
+    // A transaction, a route or a retry runs its block, and can fail itself.
+    for arg in args {
+        let open = arg.block ?? continue
+        let value = run_closure(program, code, open, [], mut r)?
+        return if (r.nets > 0 || r.quest.aim == .Broken) && !choose(mut r) { failed(failure()) } else { value }
+    }
+    for arg in args { if has_bad && !arg.lent.is_empty() && passes_text(name) { assign(arg.lent, bad_text(r), mut r) } }
+    let is_through = has_bad && passes_text(name) && !is_number_method(method) && !names_any(method, HARMLESS)
+    // `query_one<User>()`.
+    if is_at(code, i + 1, "<") { return typed_value(code, i + 2, if is_through { .Bad } else { .Ours }, r) }
+    if is_through { bad_text(r) } else { unknown(.Ours) }
+}
+
+/// The words of a function that gives a text back with nothing in it that does harm.
+priv const HARMLESS: [str; 14] = ["blake3", "digest", "encode", "encoded", "escape", "escaped", "hash", "hex", "hmac", "md5", "quote", "sanitize", "sha256", "uuid"]
+
+/// The words of a question whose yes says that a text is wrong, and those of a list with what is wrong, where the
+/// bad text isn't.
+priv const WRONG: [str; 9] = ["bad", "external", "foreign", "illegal", "invalid", "malicious", "suspicious", "unsafe", "wrong"]
+priv const LISTED: [str; 9] = ["banned", "blocked", "denied", "forbidden", "internal", "local", "loopback", "private", "reserved"]
+
+/// Whether a function is there to look at a value.
+priv fn is_check_name(name: str) -> bool { names_any(name, ["allow", "allowed", "allows", "assert", "check", "ensure", "guard", "require", "safe", "trusted", "valid", "validate", "verify"]) }
+
+/// Whether a name asks for more than a visitor may do.
+priv fn is_right(name: str) -> bool { names_any(last_part(name), ["admin", "admins", "manage", "permission", "permissions", "permitted", "staff", "superuser", "role", "roles"]) }
+
+/// What the call of a function outside the program says, where its name says that.
+priv fn answer_by_name(name: str, has_bad: bool, r: Run) -> Option<Value> {
+    if r.quest.aim == .Live && says_home(name) is .Some(is_home) { return .Some(truth_value(!is_home)) }
+    if r.quest.aim == .Stranger && is_right(name) { return .Some(if is_question_name(name) { truth_value(false) } else { failed(failure()) }) }
+    if !has_bad { return .None }
+    if names_any(name, LISTED) { return .Some(truth_value(false)) }
+    if names_any(name, WRONG) { return .Some(truth_value(true)) }
+    if !is_check_name(name) { return .None }
+    .Some(if is_question_name(name) || name == "allows" { truth_value(false) } else { failed(failure()) })
+}
+
+/// What a word says of where the code runs: yes for the computer of whoever writes it, and no for a server.
+priv fn says_home(word: str) -> Option<bool> {
+    if ["127.0.0.1", "localhost", "loopback", "cluster.local"].any({ own => word.contains(own) }) || names_any(word, ["dev", "development", "test", "local", "debug"]) { return .Some(true) }
+    if names_any(word, ["prod", "production"]) { .Some(false) } else { .None }
+}

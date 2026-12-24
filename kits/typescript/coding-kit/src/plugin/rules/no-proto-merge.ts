@@ -1,4 +1,5 @@
 import {
+  calledFunction,
   enclosingFunction,
   findVariable,
   FUNCTION_TYPES,
@@ -17,7 +18,6 @@ import {
   type RuleModule,
 } from "../ast.ts";
 import { matchedBy } from "../origin.ts";
-import { calledFunction } from "../url-host.ts";
 
 /** What another file says about a key, by its name. Lists of `protocols` and `blocks` say nothing. */
 const ASKS_KEY = /allow|block(?!s$)|danger|forbid|proto(?!c)|safe/i;

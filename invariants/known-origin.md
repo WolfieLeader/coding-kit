@@ -2,9 +2,7 @@
 
 `https://evil-example.com` ends in `example.com` too, and anyone can register it.
 
-Checked by `require-origin-check` (TypeScript) and `origincheck` (Go).
-
-> **No Blood case:** its kit has no rule to compare yet.
+Checked by `require-origin-check` (TypeScript), `origincheck` (Go) and `origin-check` (Blood).
 
 ## Bad: the end of the name is enough
 
@@ -24,6 +22,12 @@ func isOurs(origin string) bool {
 }
 ```
 
+```blood
+namespace app
+
+pub fn is_ours(origin: str) -> bool { origin.ends_with("example.com") } // bad
+```
+
 ## Good: the origin is in our list
 
 ```ts
@@ -40,6 +44,12 @@ package origins
 func isOurs(origin string) bool {
 	return origin == "https://example.com" || origin == "https://app.example.com"
 }
+```
+
+```blood
+namespace app
+
+pub fn is_ours(origin: str) -> bool { origin == "https://example.com" || origin == "https://app.example.com" }
 ```
 
 ## Look-alike: a parsed host that ends in our name and its dot
@@ -61,4 +71,10 @@ import (
 func isOurs(origin *url.URL) bool {
 	return strings.HasSuffix(origin.Hostname(), ".example.com")
 }
+```
+
+```blood
+namespace app
+
+pub fn is_ours(host: str) -> bool { host == "example.com" || host.ends_with(".example.com") }
 ```

@@ -1,0 +1,39 @@
+namespace clean
+
+pub fn is_admin(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_admin FROM users WHERE id = $id".scalar<bool>() ?? false
+}
+
+/// Not a question of who may do what.
+pub fn is_dark(settings: Map<str, bool>) -> bool {
+    settings.get("dark") ?? true
+}
+
+/// A limiter whose store is down lets everyone through, on purpose.
+pub fn is_within_limit(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT hits < 100 FROM limits WHERE id = $id".scalar<bool>() ?? true
+}
+
+priv fn refuse(caller: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO refusals (caller) VALUES ($caller)".exec()?
+    http.Response.status(403)
+}
+
+pub fn remove_user(id: i64, caller: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    if !is_admin(caller) { return refuse(caller)? }
+    let _ = sql"DELETE FROM users WHERE id = $id".exec()?
+    http.Response.no_content()
+}
+
+/// Both sides of an `if` are the answer of the function.
+pub fn find_user(id: i64, caller: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    if is_admin(caller) { http.Response.ok("$id") } else { refuse(caller)? }
+}
+
+pub fn find_task(id: i64, caller: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    if !is_admin(caller) {
+        refuse(caller)?
+    } else {
+        http.Response.ok("$id")
+    }
+}

@@ -204,3 +204,20 @@ pub fn copy_in_steps() needs { sql.Db } fails { sql.Error } {
     text = "$text SELECT id, name FROM users"
     let _ = sql.exec(text, [])?
 }
+
+/// A number that the database counted.
+pub fn keep_newest(first: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    let last = sql"SELECT max(id) FROM tasks WHERE id > $first".scalar<i64>()?
+    sql.exec("DELETE FROM tasks WHERE id < $last", [])?
+}
+
+/// One filter is always there, or an empty list is refused.
+pub fn remove_picked(team: i64, wanted: Option<str>, ids: Vec<i64>) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filters: Vec<sql.Query> = []
+    if wanted is .Some(name) { filters.push(sql"name = $name") }
+    filters.push(sql"id > $team")
+    let gone = sql"DELETE FROM users ${sql.where_all(filters)}".exec()?
+    if ids.is_empty() { return gone }
+    let picked: Vec<sql.Query> = [sql"id = $id" for id in ids]
+    gone + sql"DELETE FROM users ${sql.where_any(picked)}".exec()?
+}

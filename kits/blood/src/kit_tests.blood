@@ -11,10 +11,13 @@ priv fn call(dir: str, program: str, args: Vec<str>) -> (str, u8) needs { std.sy
     ("${out.stdout}${out.stderr}", if out.status is .Code(code) { code } else { 255 })
 }
 
-/// Copies testdata/fixtures/<name> and blood-lint.json into a new repository.
+/// Copies testdata/fixtures/<name> and blood-lint.json into a new repository, and not the packages that
+/// `blood check` keeps beside the fixture.
 priv fn copy_fixture(name: str, dir: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let from = "testdata/fixtures/$name"
-    for entry in std.sys.Fs.list(from)? { let _ = std.sys.Fs.copy_file("$from/${entry.name}", "$dir/${entry.name}")? }
+    for entry in std.sys.Fs.list(from)? {
+        if entry.name != ".blood" { let _ = std.sys.Fs.copy_file("$from/${entry.name}", "$dir/${entry.name}")? }
+    }
     let _ = std.sys.Fs.copy_file("blood-lint.json", "$dir/blood-lint.json")?
     let _ = call(dir, "git", ["init", "-q"])?
     let _ = call(dir, "git", ["add", "--force", "--all"])?
@@ -32,14 +35,39 @@ test "finds every planted mistake" {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         copy_fixture("flagged", t.path())?
-        std.sys.Fs.make_dir_all(t.join("app/.blood/db")?)?
-        write_file(t.join("app/.blood/db/head")?, "")?
-        write_file(t.join("app/.blood/db/log")?, "")?
+        // Reports come in the order of the files, and `a/` comes before each file of the fixture.
+        std.sys.Fs.make_dir_all(t.join("a/.blood/db")?)?
+        write_file(t.join("a/.blood/db/head")?, "")?
+        write_file(t.join("a/.blood/db/log")?, "")?
         let _ = call(t.path(), "git", ["add", "--force", "--all"])?
-        let want: Vec<str> = ["app/.blood:1: store-in-git"]
+        let want: Vec<str> = ["a/.blood:1: store-in-git"]
         want.append_move(std.sys.Fs.read_text("testdata/fixtures/flagged/want.txt")?.trim().split("\n"))
         assert places(check_repository(t.path())?) == want
         for check in CHECKS { assert want.any({ line => line.ends_with(": ${check.0}") }) }
+    }
+}
+
+/// Each file has the same few mistakes in many forms, and correct code beside them. The end of a line
+/// names what is wrong in it, and every other line has to stay silent.
+test "finds a mistake in every form that it is written in" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        copy_fixture("forms", t.path())?
+        let want: Vec<str> = []
+        for entry in std.sys.Fs.list(t.path())? {
+            if !entry.name.ends_with(".blood") { continue }
+            let line: i64 = 0
+            for text in std.sys.Fs.read_text(t.join(entry.name)?)?.lines() {
+                line += 1
+                let at = text.find("// want ") ?? continue
+                for check in text[at + 8..].clone().split(", ") { want.push("${entry.name}:$line: $check") }
+            }
+        }
+        want.sort()
+        let found = places(check_repository(t.path())?)
+        found.sort()
+        assert !want.is_empty() && found == want
     }
 }
 
@@ -61,9 +89,9 @@ test "is silent on correct code" {
 
 /// Blood itself accepts the planted mistakes, which is why these checks exist. When a release starts
 /// to report one, this fails, and the check that Blood now has goes away.
-test "blood check and blood lint accept both fixtures" {
+test "blood check and blood lint accept the fixtures" {
     provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
-        for name in ["flagged", "clean"] {
+        for name in ["flagged", "clean", "forms"] {
             let t = std.r#test.TempDir.new()?
             defer t.close_quiet()
             copy_fixture(name, t.path())?
@@ -140,6 +168,9 @@ test "the program exits 1 for a finding, 0 without one and 2 when it can't run" 
         assert run(t.path(), []) == 1
         assert run(t.path(), ["--allow", "toolchain-pin"]) == 0
         assert run(t.path(), ["--allow", "toolchain-pins"]) == 2
+        assert run(t.path(), ["--allow", "toolchain-pin:package.blood"]) == 0
+        assert run(t.path(), ["--allow", "toolchain-pin:other/package.blood"]) == 1
+        assert run(t.path(), ["--allow", "toolchain-pins:package.blood"]) == 2
         assert run(t.path(), ["--allow"]) == 2
         assert run(t.path(), ["compare", "port.json"]) == 2
         write_file(t.join("port.json")?, r#"{"old": ["echo"], "new": ["printf", "%s\n"], "cases": [{"name": "a word", "args": ["hi"]}]}"#)?
@@ -173,12 +204,55 @@ test "code that Blood can't read stops nothing" {
     }
 }
 
+/// A value that is made of itself has no first line. Reading back for one never ended.
+test "code that refers to itself is read to its end" {
+    let own = "fn f(req: http.Request) { let url = match url { .Some(x) => x, .None => url } http.Client.get(url)? }"
+    let calls = "fn a(req: http.Request, x: A) { b(req, B { x, y: x.y }) } fn b(req: http.Request, z: B) { a(req, A { y: z, z: z.x }) http.Client.get(z.x.y)? }"
+    let chain = "fn f(id: i64) { let a = b let b = a sql\"UPDATE t SET n = $$a WHERE id = $$id\".exec()? }"
+    provide { std.sys.SystemFs } {
+        for code in [own, calls, chain] {
+            assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", "$code\nfn g() { http.ClientTimeout { total_ms: 0 } }")?.contains("app/main.blood:2: deadline-off")
+        }
+    }
+}
+
 /// Each line reads the text of the one before, so reading all of them for each took minutes.
 test "a text that many lines add to is read once" {
     let lines = "    text = text.concat(\" AND seen\")\n".repeat(200)
     let code = "fn f() needs { sql.Db } {\n    let text = \"SELECT id FROM users WHERE active\"\n${lines}    sql.exec(text, [])?\n}"
     provide { std.sys.SystemFs } {
         assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", code)?.is_empty()
+    }
+}
+
+/// Someone can send a file that only wants to keep the kit busy, and an editor saves one that is half written.
+test "a strange file is read in no time" {
+    let head = "fn f(req: http.Request) -> u16 needs { http.Client } {\n    let v0 = req.header(\"x\") ?? \"\"\n"
+    let doubled = ""
+    for i in 0..60 { doubled.push("    let v${i + 1} = \"$$v$i$$v$i\"\n") }
+    let deep = "(".repeat(100_000)
+    let holes = "\"$${".repeat(3000)
+    provide { std.sys.SystemFs } {
+        for end in ["$doubled    http.Client.get(v60)?.status\n}", "    let x = $deep", "    let x = $holes", "    match v0 { .Some(given) =>", "    let", "    try", "    v0 is ..", "    sql\"UPDATE$${(}$$id\"", "    std.json.encode()\n}", "    std.path.file_name_in(.Posix)\n}"] {
+            assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", "$head$end")?.len() <= 1
+        }
+    }
+}
+
+/// SQLite refuses the second of two transactions that read a row and then write it. PostgreSQL lets both.
+test "a transaction protects a balance in SQLite, and not in PostgreSQL" {
+    let head = "Package { name: \"app\" toolchain: \"0.0.19\" deps: ["
+    let code = r#"fn spend(id: i64, amount: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let cents = tx.scalar<i64>(sql"SELECT cents FROM accounts WHERE id = $id")?
+        let _ = tx.exec(sql"UPDATE accounts SET cents = ${cents - amount} WHERE id = $id")?
+    })?
+}
+fn make() needs { sql.Db } fails { sql.Error } { sql.exec("CREATE TABLE accounts (id INTEGER, cents INTEGER)", [])? }"#
+    provide { std.sys.SystemFs } {
+        assert found_in("$head Dep { name: \"sql.sqlite\" }] }", code)?.is_empty()
+        assert found_in("$head Dep { name: \"sql.pg\" }] }", code)? == ["app/main.blood:4: stale-write"]
+        assert found_in("$head Dep { name: \"sql.sqlite\" }, Dep { name: \"sql.pg\" }] }", code)? == ["app/main.blood:4: stale-write"]
     }
 }
 
@@ -221,6 +295,23 @@ test "a table that is created twice in two ways is not used" {
     provide { std.sys.SystemFs } {
         assert found_in(manifest, ask)? == ["app/main.blood:1: sql-invalid"]
         assert found_in(manifest, "$ask\n$other")?.is_empty()
+    }
+}
+
+/// `ensure("jobs", "priority")` adds a column that no single statement here names.
+test "a helper that adds columns makes the columns of its tables unsure" {
+    let manifest = "Package { name: \"app\" toolchain: \"0.0.19\" deps: [Dep { name: \"sql.sqlite\" }] }"
+    let ask = "fn f() needs { sql.Db } fails { sql.Error } { sql.exec_script(\"CREATE TABLE jobs (id INTEGER)\")? }\nfn g() -> i64 needs { sql.Db } fails { sql.Error } { sql\"SELECT max(priority) FROM jobs\".scalar<i64>()? }"
+    let any = "fn e(t: str, c: str) needs { sql.Db } fails { sql.Error } { let _ = sql\"ALTER TABLE $${sql.ident(t)} ADD COLUMN $${sql.ident(c)} TEXT\".exec()? }"
+    let jobs = "fn e(c: str) needs { sql.Db } fails { sql.Error } { let _ = sql\"ALTER TABLE jobs ADD COLUMN $${sql.ident(c)} TEXT\".exec()? }"
+    let notes = jobs.replace("jobs", "notes")
+    let broken = "fn h() -> i64 needs { sql.Db } fails { sql.Error } { sql\"SELECT max(id) FROM jobs GROUP\".scalar<i64>()? }"
+    provide { std.sys.SystemFs } {
+        assert found_in(manifest, ask)? == ["app/main.blood:2: sql-invalid"]
+        assert found_in(manifest, "$ask\n$any")?.is_empty()
+        assert found_in(manifest, "$ask\n$jobs")?.is_empty()
+        assert found_in(manifest, "$ask\n$notes")? == ["app/main.blood:2: sql-invalid"]
+        assert found_in(manifest, "$ask\n$any\n$broken")? == ["app/main.blood:4: sql-invalid"]
     }
 }
 

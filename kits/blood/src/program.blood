@@ -16,19 +16,41 @@ priv struct Part {
     /// Its name with the namespace, or "" where a call doesn't say which function it means: the caller of
     /// a service names the service, and not the layer that answers.
     name: str
+    /// What it calls, by the last part of each name.
+    calls: Vec<str>
 }
 
 priv struct Program {
     known: Known
     /// By name, with its namespace: `shop.cart.add`, `shop.cart.Line.total`.
     functions: Map<str, Function>
+    /// The last part of each of those names: most calls are of none of them.
+    names: Set<str>
+    /// The same for the functions of a type, `total` of `Line.total`.
+    methods: Set<str>
     /// The fields of its structs that are text: `Upload.name`.
     texts: Set<str>
+    /// The structs that a request may not fill, with the field that says so: `User` with `is_admin`.
+    guarded: Map<str, str>
     /// The functions that each caller calls in `provide { sql.InTx(...) }`, so their queries are in
     /// its transaction.
     in_tx: Set<str>
     /// The names whose text runs as a query somewhere: `CLEAR` of `sql.exec(CLEAR, [])`.
     queried: Set<str>
+    units: Vec<Unit>
+    /// Where the value of each constant is, by its name with and without its namespace: the unit, and from
+    /// where to where.
+    constants: Map<str, (u64, u64, u64)>
+    /// Where the type of each field is: `Upload.name`.
+    fields: Map<str, (u64, u64)>
+    /// The names of the fields that hold a piece of a query: `filter` of `filter: sql.Query`.
+    queries: Set<str>
+    /// The functions that start a shell.
+    shells: Set<str>
+    /// The structs with no `exp`, so a token of one never ends.
+    endless: Set<str>
+    /// Its database is SQLite, and in no place PostgreSQL.
+    is_sqlite: bool = false
 }
 
 /// What a call of a function has to know.
@@ -36,26 +58,25 @@ priv struct Function {
     parameters: Vec<str> = []
     /// It asks for `sql.Db`, and gets no `sql.Tx`.
     needs_db: bool = false
+    /// The queries in it that read a table.
+    reads: Vec<str> = []
     /// It returns a `sql.Query`, which hasn't run.
     gives_query: bool = false
+    /// It says whether someone may do something, or answers a request.
+    gives_answer: bool = false
+    /// That answer is a yes or a no.
+    is_question: bool = false
+    /// It makes the claims of a token that never ends.
+    gives_endless: bool = false
     /// Which of its parameters it runs as the text of a query.
     texts: Vec<QueryText> = []
-    /// Which of its parameters it opens as the path of a file, with no check of what is in them.
-    paths: Vec<PathPart> = []
-    /// Which of its parameters are in the text that it returns, with no check either.
-    gives: Vec<PathPart> = []
-}
-
-/// An argument of a call that gets into a path.
-@derive(Copy, Eq)
-priv struct PathPart {
-    index: u64
-    /// It is the `http.Request`, and what the caller sent in it gets there.
-    is_request: bool = false
-    /// Other text comes before it, so a slash at its start leaves no folder.
-    is_after: bool = false
-    /// `std.path.normalize` or a `resolve` took each `..` out on the way.
-    is_normal: bool = false
+    /// Which of its parameters it makes a fast hash of.
+    hashes: Vec<u64> = []
+    /// Where it is, or nowhere when two have its name.
+    home: str = ""
+    unit: u64 = 0
+    from: u64 = 0
+    to: u64 = 0
 }
 
 /// The argument of a call that is the text of a query.
@@ -81,7 +102,8 @@ priv fn read_unit(file: File) -> Unit {
                 _ => { name = full_name(home, code[at + 1].text) }
             }
         }
-        parts.push(Part { from, to, home: home.clone(), name: move name })
+        let calls = [last_part(code[i].text).clone() for i in from..to if code[i].kind is .Name && call_open(code, i) is .Some(_)]
+        parts.push(Part { from, to, home: home.clone(), name: move name, calls })
         for i in from..to {
             if is_at(code, i, "namespace") && i + 1 < to { home = code[i + 1].text.clone() }
         }
@@ -89,41 +111,96 @@ priv fn read_unit(file: File) -> Unit {
     Unit { path: file.path.clone(), code: move code, parts: move parts }
 }
 
-priv fn read_program(units: Vec<Unit>, move constants: Set<str>) -> Program {
-    let known = Known { fixed: move constants, built: Set.new() }
+priv fn read_program(move units: Vec<Unit>, move constant_names: Set<str>) -> Program {
+    let known = Known { fixed: move constant_names, built: Set.new() }
     let functions: Map<str, Function> = Map.new()
     let texts: Set<str> = Set.new()
+    let guarded: Map<str, str> = Map.new()
+    let constants: Map<str, (u64, u64, u64)> = Map.new()
+    let fields: Map<str, (u64, u64)> = Map.new()
+    let endless: Set<str> = Set.new()
+    let queries: Set<str> = Set.new()
+    let shells: Set<str> = Set.new()
     let databases = database_names(units)
-    for unit in units {
+    for u in 0..units.len() {
+        let unit = units[u]
         for part in unit.parts {
             if part.name.is_empty() { continue }
             let code = unit.code[part.from..part.to]
             let at = keyword(code)
             if is_at(code, at, "fn") {
-                add_function(mut functions, part.name, read_function(code, at, databases))
+                if code.any({ t => (t.kind is .Text && is_script(t.text)) || t.text.starts_with("std.sys.shell_command") }) { let _ = shells.insert(last_part(part.name).clone()) }
+                add_function(mut functions, part.name, Function { home: part.home.clone(), unit: u, from: part.from, to: part.to, ..read_function(code, at, databases) })
+            }
+            if is_at(code, at, "const") {
+                let sign = at + 2
+                while sign < code.len() && !is_at(code, sign, "=") { sign = after_group(code, sign) }
+                let place = (u, part.from + sign + 1, part.from + expression_end(code, sign + 1))
+                // Two constants of one name are told apart by the namespace.
+                for name in [part.name.clone(), code[at + 1].text.clone()] { constants.insert(name.clone(), if constants.contains(name) && name != part.name { (0, 0, 0) } else { place }) }
             }
             if !is_at(code, at, "struct") { continue }
+            if !has_end(code) { let _ = endless.insert(last_part(code[at + 1].text).clone()) }
             for i in at + 2..code.len() {
+                if is_at(code, i, ":") { fields.insert("${last_part(code[at + 1].text)}.${code[i - 1].text}", (u, part.from + i + 1)) }
+                if is_at(code, i, ":") && is_query_type(code, i + 1) { let _ = queries.insert(code[i - 1].text.clone()) }
                 if is_at(code, i, ":") && is_text(code, i + 1) { let _ = texts.insert("${code[at + 1].text}.${code[i - 1].text}") }
+                if is_at(code, i, ":") && is_guarded_field(code[i - 1].text) { guarded.insert(last_part(code[at + 1].text).clone(), code[i - 1].text.clone()) }
             }
             if has_derive(code, "Table") {
-                for method in ["find", "insert", "update", "delete"] {
+                for method in TABLE_METHODS {
                     add_function(mut functions, "${part.name}.$method", Function { needs_db: true })
                 }
             }
         }
     }
+    while add_guarded(units, fields, mut guarded) {}
     while add_constants(units, mut known) {}
     while add_built(units, mut known) {}
     let in_tx = in_transactions(units, functions)
-    let program = Program { known, functions, texts, in_tx, queried: Set.new() }
-    while add_uses(units, mut program) {}
+    let names: Set<str> = Set.new()
+    let methods: Set<str> = Set.new()
+    for method in TABLE_METHODS { let _ = names.insert(method.clone()) }
     for unit in units {
         for part in unit.parts {
-            for name in queried_names(unit.code[part.from..part.to], program, part.home) { let _ = program.queried.insert(last_part(name).clone()) }
+            let name = last_part(part.name).clone()
+            let owner = last_part(part.name[..part.name.len() - std.num.min(name.len() + 1, part.name.len())])
+            if is_capital(owner) { let _ = methods.insert(name.clone()) }
+            let _ = names.insert(move name)
         }
     }
+    let program = Program { known, functions, names, methods, texts, guarded, in_tx, queried: Set.new(), units: move units, constants, fields, queries, shells, endless }
+    while add_texts(mut program) {}
+    let queried: Set<str> = Set.new()
+    for unit in program.units {
+        for part in unit.parts {
+            for name in queried_names(unit.code[part.from..part.to], program, part.home) { let _ = queried.insert(last_part(name).clone()) }
+        }
+    }
+    program.queried = queried
     program
+}
+
+/// What `@derive(sql.Table)` writes for a struct.
+priv const TABLE_METHODS: [str; 4] = ["find", "insert", "update", "delete"]
+
+/// What only the program may say about a user.
+priv fn is_guarded_field(name: str) -> bool { ["is_admin", "is_staff", "is_superuser", "is_verified", "email_verified", "role", "roles", "permissions"].any({ field => name == field }) }
+
+/// The structs that have a guarded one in a field: `Registration` with `user.is_admin`. Returns whether it found one
+/// more. A `role` there says who wrote a line of a chat, or what someone does in a film.
+priv fn add_guarded(units: Vec<Unit>, fields: Map<str, (u64, u64)>, mut guarded: Map<str, str>) -> bool {
+    let is_new = false
+    for entry in fields.entries() {
+        let field = last_part(entry.0)
+        let owner = entry.0[..entry.0.len() - field.len() - 1]
+        if guarded.contains(owner) { continue }
+        let inner = guarded.get(last_part(inner_type(units[entry.1.0].code, entry.1.1))) ?? continue
+        if last_part(inner).starts_with("role") { continue }
+        guarded.insert(owner.clone(), "$field.$inner")
+        is_new = true
+    }
+    is_new
 }
 
 /// `sql.Db`, and each `bundle App = { sql.Db, ... }` that has it.
@@ -258,15 +335,15 @@ priv fn in_transactions(units: Vec<Unit>, functions: Map<str, Function>) -> Set<
     found
 }
 
-/// A function that runs its parameter as the text of a query, or opens it as a path, hands that on to its
-/// callers, and each of those to its own. Returns whether it found one more.
-priv fn add_uses(units: Vec<Unit>, mut program: Program) -> bool {
-    let is_new = false
-    for unit in units {
+/// A function that runs its parameter as the text of a query hands that on to its callers, and each of those to
+/// its own. Returns whether it found one more.
+priv fn add_texts(mut program: Program) -> bool {
+    let found: Vec<(str, QueryText)> = []
+    for unit in program.units {
         for part in unit.parts {
-            let code = unit.code[part.from..part.to]
-            let f = (program.functions.get_view(part.name) ?? continue).to_owned()
+            let f = program.functions.get_view(part.name) ?? continue
             if f.parameters.is_empty() { continue }
+            let code = unit.code[part.from..part.to]
             for i in body_start(code)..code.len() {
                 let args = arguments(code, i)
                 for text in query_texts(code, program, part.home, i) {
@@ -274,39 +351,20 @@ priv fn add_uses(units: Vec<Unit>, mut program: Program) -> bool {
                     let (from, to) = args[text.index]
                     let .Given(given) = source(code, program.known, code[from..to], []) else { continue }
                     let own = QueryText { index: f.parameters.find_index({ p => p == given }) ?? continue, is_direct: text.is_direct }
-                    if f.texts.contains(own) { continue }
-                    f.texts.push(own)
-                    is_new = true
-                }
-                for path in path_arguments(code, program, part.home, i) {
-                    for at in 0..f.parameters.len() {
-                        if f.paths.any({ p => p.index == at }) { continue }
-                        let trail = open_path(code, program, part.home, i, path, f.parameters[at]) ?? continue
-                        f.paths.push(PathPart { index: at, is_after: trail.is_after })
-                        is_new = true
-                    }
+                    if !f.texts.contains(own) { found.push((part.name.clone(), own)) }
                 }
             }
-            for at in 0..f.parameters.len() {
-                if !gives_text(code) || f.gives.any({ p => p.index == at }) { continue }
-                f.gives.push(given_back(code, program, part.home, f.parameters[at], at) ?? continue)
-                is_new = true
-            }
-            program.functions.insert(part.name.clone(), move f)
         }
     }
-    is_new
-}
-
-/// Whether a function puts a parameter into the text that it returns, with no check of what is in it.
-priv fn given_back(code: [Token], program: Program, home: str, parameter: str, index: u64) -> Option<PathPart> {
-    let is_request = type_of(code, parameter) == "http.Request"
-    for (from, to) in returned(code) {
-        let trail = Trail { home: home.clone(), parameter: if is_request { "" } else { parameter.clone() } }
-        if !holds_request(code[..from], program, code[from..to], "", mut trail) || is_checked(code, program, from, trail) { continue }
-        return .Some(PathPart { index, is_request, is_after: trail.is_after, is_normal: trail.is_normal })
+    let is_new = false
+    for (name, text) in found {
+        let f = (program.functions.get_view(name) ?? continue).to_owned()
+        if f.texts.contains(text) { continue }
+        f.texts.push(text)
+        is_new = true
+        program.functions.insert(name.clone(), f)
     }
-    .None
+    is_new
 }
 
 /// Two packages of a repository can each have a function of one name, and a call can mean either.
@@ -339,20 +397,11 @@ priv fn body_open(code: [Token], from: u64) -> u64 {
 priv fn read_function(code: [Token], at: u64, databases: Set<str>) -> Function {
     let end = body_start(code)
     let head = code[..body_open(code, at)]
-    let f = Function {}
-    let gets_handle = false
-    let open = at
-    while open < end && !is_at(code, open, "(") { open += 1 }
-    for item in items(code, open) {
-        // `mut text: str`. A comma in `Map<str, str>` starts no parameter.
-        let name = if is_at(code, item.0 + 1, ":") { item.0 } else { item.0 + 1 }
-        if !is_at(code, name + 1, ":") { continue }
-        f.parameters.push(code[name].text.clone())
-        if type_at(code, name + 2) == "sql.Tx" { gets_handle = true }
-    }
+    let f = Function { reads: [t.text.clone() for t in code if t.is_sql && t.text.lower().contains("select")], gives_answer: gives_answer(code), is_question: !question(code).is_empty(), gives_endless: gives_endless(code), parameters: parameters(code), hashes: hashed(code) }
+    let gets_handle = f.parameters.any({ name => type_of(code, name) == "sql.Tx" })
     for i in end..head.len() {
         if head[i].kind is .Name && is_database(databases, head[i].text) && !gets_handle { f.needs_db = true }
-        if is_at(head, i, "sql.Query") && is_at(head, i - 1, ">") && is_at(head, i - 2, "-") { f.gives_query = true }
+        if is_at(head, i, ">") && is_at(head, i - 1, "-") && is_query_type(head, i + 1) { f.gives_query = true }
     }
     f
 }
@@ -364,20 +413,33 @@ priv fn type_at(code: [Token], at: u64) -> str {
     if i < code.len() && code[i].kind is .Name { code[i].text.clone() } else { "" }
 }
 
-/// The type that this function writes for a variable, or "".
+/// The type that this function writes for a variable, or "": `user: User`, `for user in users` where those
+/// are a `Vec<User>`, and `let user = sql"...".query_one<User>()?`.
 priv fn type_of(code: [Token], name: str) -> str {
     for i in 0..code.len() {
-        if is_at(code, i, name) && is_at(code, i + 1, ":") { return type_at(code, i + 2) }
+        if !is_at(code, i, name) { continue }
+        if is_at(code, i + 1, ":") { return type_at(code, i + 2) }
+        if i > 0 && is_at(code, i - 1, "for") && is_at(code, i + 1, "in") && i + 2 < code.len() && code[i + 2].text != name { return type_in(code, code[i + 2].text) }
+        if i > 0 && is_at(code, i - 1, "let") && is_at(code, i + 1, "=") {
+            for at in i + 2..expression_end(code, i + 2) { if is_at(code, at, "query_one") && is_at(code, at + 1, "<") { return type_at(code, at + 2) } }
+        }
     }
+    ""
+}
+
+/// The type of what is in a list.
+priv fn type_in(code: [Token], list: str) -> str {
+    for i in 0..code.len() { if is_at(code, i, list) && is_at(code, i + 1, ":") { return inner_type(code, i + 2) } }
     ""
 }
 
 /// The function of the program that a name calls, and how many of its parameters are before the first
 /// argument: 1 for `store.add(name)`, which calls `Store.add(store, name)`.
 priv fn callee(code: [Token], program: Program, home: str, name: str) -> Option<(Function, u64)> {
-    if find_function(program, home, name) is .Some(f) { return .Some((f, 0)) }
     let method = last_part(name)
-    if method.len() == name.len() { return .None }
+    if !program.names.contains(method) { return .None }
+    if find_function(program, home, name) is .Some(f) { return .Some((f, 0)) }
+    if method.len() == name.len() || !program.methods.contains(method) { return .None }
     let type_name = type_of(code, name[..name.len() - method.len() - 1])
     if type_name.is_empty() { return .None }
     let f = find_function(program, home, "$type_name.$method") ?? return .None
@@ -385,6 +447,19 @@ priv fn callee(code: [Token], program: Program, home: str, name: str) -> Option<
 }
 
 priv fn find_function(program: Program, home: str, name: str) -> Option<Function> {
-    if program.functions.get_view(full_name(home, name)) is .Some(f) { return .Some(f.to_owned()) }
-    if program.functions.get_view(name) is .Some(f) { .Some(f.to_owned()) } else { .None }
+    .Some((program.functions.get_view(find_name(program, home, name) ?? return .None) ?? return .None).to_owned())
+}
+
+/// Where the value of a constant is: the unit, and from where to where.
+priv fn constant_at(program: Program, home: str, name: str) -> Option<(u64, u64, u64)> {
+    let place = program.constants.get(full_name(home, name)) ?? program.constants.get(name) ?? return .None
+    if place.1 < place.2 { .Some(place) } else { .None }
+}
+
+/// The whole name of the function that this one means in a namespace.
+priv fn find_name(program: Program, home: str, name: str) -> Option<str> {
+    if !program.names.contains(last_part(name)) { return .None }
+    let whole = full_name(home, name)
+    if program.functions.contains(whole) { return .Some(whole) }
+    if program.functions.contains(name) { .Some(name.clone()) } else { .None }
 }

@@ -60,3 +60,25 @@ pub fn commit_as(name: str) -> (std.sys.Command, std.sys.Command) {
 
 /// The first argument is the program, and the script after it is fixed.
 pub fn list_windows(root: str) -> std.sys.Command { std.sys.Command.win_shell("$root\\cmd.exe", "dir") }
+
+/// After `--`, git takes everything as a name.
+pub fn fetch_branch(req: http.Request) -> std.sys.Command {
+    let cmd = std.sys.command("git")
+    cmd.args = ["fetch", "origin", "--", req.param(0) ?? ""]
+    cmd
+}
+
+pub fn fetch_tag(req: http.Request) -> Option<std.sys.Command> {
+    let tag = req.header("x-tag") ?? ""
+    if tag.starts_with("-") { return .None }
+    let cmd = std.sys.command("git")
+    cmd.args = ["fetch", "origin", tag]
+    .Some(cmd)
+}
+
+/// The value belongs to the option before it, or is glued to one.
+pub fn search_log(req: http.Request) -> std.sys.Command {
+    let cmd = std.sys.command("git")
+    cmd.args = ["log", "--grep", req.param(0) ?? "", "--author=${req.param(1) ?? ""}"]
+    cmd
+}
