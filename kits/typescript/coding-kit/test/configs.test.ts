@@ -798,6 +798,18 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(testOv?.rules?.[rule]).toBe("off");
   });
 
+  it("asks for a linear regex in what is shipped, and not in tests and scripts", () => {
+    const rule = "regexp/no-super-linear-move";
+    const config = defineCodingKitConfig({ ...NODE, paths: { scripts: ["tools/**"] } });
+    expect(config.rules?.[rule]).toBe("error");
+    const lifts = config.overrides?.filter((entry) => entry.rules?.[rule] === "off").map((entry) => entry.files);
+    expect(lifts).toEqual([[...TEST_FILES], [...SCRIPT_FILES], ["tools/**"]]);
+    // A pattern that can hang freezes a test and a script too.
+    expect(JSON.stringify(config.overrides)).not.toContain("regexp/no-super-linear-backtracking");
+    const checked = checkEffectiveConfig(JSON.parse(JSON.stringify(config)), { requiredRules: [rule] });
+    expect(checked.violations).toEqual([]);
+  });
+
   it("lifts the rules on code that serves people in the folders that `paths.scripts` names, and declares why", () => {
     const config = defineCodingKitConfig({ ...NODE, paths: { scripts: ["tools/**"] } });
     const lift = config.overrides?.find((entry) => entry.files.includes("tools/**"));

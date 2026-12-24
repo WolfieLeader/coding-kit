@@ -300,7 +300,7 @@ describe("end-to-end consumer monorepo proof", () => {
   });
 
   it("passes the release workflow's smoke check on the packed tarball", async () => {
-    await expect(smokeTarball(join(root, "node_modules", "coding-kit"))).resolves.toBeGreaterThanOrEqual(70);
+    await expect(smokeTarball(join(root, "node_modules", "coding-kit"))).resolves.toBeGreaterThanOrEqual(100);
   });
 
   it("passes clean API files and lifts env-only-in-config via override()", () => {

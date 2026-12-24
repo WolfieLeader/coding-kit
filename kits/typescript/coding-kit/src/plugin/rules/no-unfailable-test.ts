@@ -1,5 +1,6 @@
 import {
   FUNCTION_TYPES,
+  closest,
   enclosingFunction,
   findVariable,
   getIdentifierName,
@@ -109,33 +110,69 @@ function localFunction(callee: AstNode | undefined, context: RuleContext): AstNo
   return fn !== undefined && FUNCTION_TYPES.has(fn.type) ? fn : undefined;
 }
 
-function isImported(node: AstNode, context: RuleContext): boolean {
+/** The module that a name is imported from. */
+function moduleOf(name: AstNode, context: RuleContext): string | undefined {
+  const specifier = findVariable(name, context)?.defs?.[0]?.node;
+  return specifier?.type.startsWith("Import") === true ? getStringValue(specifier.parent?.source) : undefined;
+}
+
+/** The module of the constant in `limits.api.max`. */
+function moduleOfConstant(node: AstNode, context: RuleContext): string | undefined {
   let root = unwrapExpression(node);
   while (root?.type === "MemberExpression") {
     // `User.ast.annotations?.identifier`: what Effect's Schema made of the code, and not the constant itself.
-    if (getMemberPropertyName(root) === "ast") return false;
+    if (getMemberPropertyName(root) === "ast") return undefined;
     root = unwrapExpression(root.object);
   }
-  const variable = root === undefined ? undefined : findVariable(root, context);
-  const specifier = variable?.defs?.[0]?.node;
-  if (specifier?.type.startsWith("Import") !== true) return false;
+  const from = root === undefined ? undefined : moduleOf(root, context);
   // `requests` from `./fixture` records what the code under test did.
-  return !TEST_HELPERS.test(getStringValue(specifier.parent?.source) ?? "");
+  return from === undefined || TEST_HELPERS.test(from) ? undefined : from;
 }
 
-/** `expect(limiter.inFlight).toBe(0)` after the test awaited something: a count or a switch of a `limiter` can move. */
-function mayHaveMoved(actual: AstNode, expected: AstNode | undefined): boolean {
-  const isCount = expected?.type === "Literal" && ["boolean", "number"].includes(typeof expected.value);
-  if (!isCount || actual.type !== "MemberExpression" || !/^[a-z]/.test(getRootIdentifierName(actual) ?? "")) {
-    return false;
-  }
-  const body = enclosingFunction(actual)?.body;
-  let hasWaited = false;
-  walkAst(isAstNode(body) ? body : undefined, (node) => {
-    hasWaited ||= node.type === "AwaitExpression" && node.range[0] < actual.range[0];
-    return !hasWaited;
+/** `expect(kindEnum.enumValues).toEqual([...KINDS])`: `KINDS` of another module than `own` can drift apart from it. */
+function namesOtherModule(expected: AstNode | undefined, own: string, context: RuleContext): boolean {
+  let isOther = false;
+  walkAst(expected, (node) => {
+    // `{ KINDS: 1 }` and `row.KINDS` only look like the import.
+    const { parent } = node;
+    const isLabel = parent?.computed !== true && (parent?.property === node || parent?.key === node);
+    const from = isLabel ? undefined : moduleOf(node, context);
+    isOther ||= from !== undefined && from !== own;
+    return !isOther;
   });
-  return hasWaited;
+  return isOther;
+}
+
+/** `expect(add(1))` and `expect(add(1)).toBe(2)`. */
+function isCheck({ type, callee }: AstNode): boolean {
+  const called = type === "CallExpression" ? unwrapExpression(callee) : undefined;
+  return called !== undefined && (getIdentifierName(called) === "expect" || findExpectCall(called) !== undefined);
+}
+
+/** They read an array, and leave it as it is. */
+const ARRAY_READS = /^(?:at|concat|entries|every|filter|find\w*|flat\w*|includes|indexOf|join|map|reduce|slice|some)$/;
+
+/**
+ * `cache.set("a", 1); expect(cache.size).toBe(1)`: a call on the `cache` can change all that it holds. Any other call
+ * before the check, or a wait, can change a count, a switch or a list. `MAX_WIDTH` and `limits.name` stay as they were.
+ */
+function mayHaveMoved(actual: AstNode, expected: AstNode | undefined): boolean {
+  const own = getRootIdentifierName(actual);
+  if (actual.type !== "MemberExpression" || own === undefined || !/^[a-z]/.test(own)) return false;
+  const isText = getStringValue(expected) !== undefined;
+  const body = enclosingFunction(actual)?.body;
+  let hasRun = false;
+  walkAst(isAstNode(body) ? body : undefined, (node) => {
+    if (hasRun || node.range[0] >= actual.range[0]) return false;
+    const callee = node.type === "CallExpression" ? unwrapExpression(node.callee) : undefined;
+    if (callee?.type === "MemberExpression" && getRootIdentifierName(callee) === own) {
+      hasRun = !ARRAY_READS.test(getMemberPropertyName(callee) ?? "");
+    } else if (node.type === "AwaitExpression" || node.type === "CallExpression") {
+      hasRun = !isText && closest(node, isCheck) === undefined;
+    }
+    return !hasRun;
+  });
+  return hasRun;
 }
 
 /** `sleep(50)` and `page.waitForTimeout(1000)` only wait. */
@@ -249,10 +286,11 @@ export const noUnfailableTest: RuleModule = {
         }
 
         const expected = node.arguments?.[0];
+        if (!COMPARING_MATCHERS.has(matcherName) || !isLiteralExpected(expected)) return;
+        const own = moduleOfConstant(actual, context);
         if (
-          COMPARING_MATCHERS.has(matcherName) &&
-          isLiteralExpected(expected) &&
-          isImported(actual, context) &&
+          own !== undefined &&
+          !namesOtherModule(expected, own, context) &&
           !mayHaveMoved(actual, unwrapExpression(expected))
         ) {
           context.report({

@@ -33,4 +33,4 @@ it("adds an order", () => {
 
 ## Details
 
-Refuse a test that calls code, waits for nothing and checks nothing, and constant or restated assertions. A wait for a condition counts, and a wait for time (`waitForTimeout`) doesn't. A test whose title claims that nothing throws ("accepts an empty patch") may have no check. A count or a switch of an imported object passes after an `await`: `expect(limiter.inFlight).toBe(0)`.
+Refuse a test that calls code, waits for nothing and checks nothing, and constant or restated assertions. A wait for a condition counts, and a wait for time (`waitForTimeout`) doesn't. A test whose title claims that nothing throws ("accepts an empty patch") may have no check. A count or a switch of an imported object passes after an `await` or a call that may change it: `reset(); expect(limiter.inFlight).toBe(0)`. So does a list of one module held against another's: `expect(KINDS).toEqual([...SMALL, "large"])`.

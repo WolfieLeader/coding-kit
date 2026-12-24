@@ -1366,6 +1366,55 @@ tester.run("drizzle-write-needs-where (a condition that every branch sets)", get
   })),
 });
 
+/** `filters` in the delete, after `code` had its turn with the list. */
+const withFilters = (code: string): string =>
+  `export async function stop(db, f) { let filters: SQL[] = []; let others: SQL[] = []; if (f.id) filters.push(eq(users.id, f.id)); ${code} await db.delete(users).where(and(...filters)); }`;
+const MINE = "eq(users.id, me)";
+tester.run("drizzle-write-needs-where (an empty list gets its first filter)", getRule("drizzle-write-needs-where"), {
+  valid: [
+    // The way past each `if` is the one where the list has a filter already.
+    `if (filters.length === 0) filters.push(${MINE});`,
+    `if (0 === filters.length) { filters.push(${MINE}); }`,
+    `if (!filters.length) filters.push(${MINE});`,
+    `if (filters.length < 1) filters.push(${MINE});`,
+    `if (filters.length <= 0) filters.unshift(${MINE});`,
+    `if (filters.length === 0) filters = [${MINE}];`,
+    `if (filters.length === 0) { log(f); filters.push(${MINE}); }`,
+    `if (filters.length === 0 || f.mine) filters.push(${MINE});`,
+    `if (filters.length > 0) {} else { filters.push(${MINE}); }`,
+    `if (filters.length > 0) log(f); else filters.push(${MINE});`,
+    `if (filters.length) { log(f); } else { filters = [${MINE}]; }`,
+    `filters.length === 0 && filters.push(${MINE});`,
+    `filters.length > 0 || filters.push(${MINE});`,
+    `filters.length > 0 ? log(f) : filters.push(${MINE});`,
+    `const isEmpty = filters.length === 0; if (isEmpty) filters.push(${MINE});`,
+  ].map(withFilters),
+  invalid: [
+    // An empty list goes past these.
+    `if (filters.length === 0 && f.ok) filters.push(${MINE});`,
+    `if (filters.length > 0) filters.push(${MINE});`,
+    `if (filters.length) filters.push(${MINE});`,
+    `if (filters.length < 1) {} else { filters.push(${MINE}); }`,
+    `if (filters.length > 1) {} else if (f.ok) { filters.push(${MINE}); }`,
+    `filters.length > 0 && filters.push(${MINE});`,
+    `filters.length === 0 || filters.push(${MINE});`,
+    `filters.length > 0 ? filters.push(${MINE}) : log(f);`,
+    `if (filters.length === 0) { if (f.ok) filters.push(${MINE}); }`,
+    // It is empty again.
+    `if (filters.length === 0) filters.push(${MINE}); filters.length = 0;`,
+    `if (filters.length === 0) filters.push(${MINE}); filters.pop();`,
+    `if (filters.length === 0) filters.push(${MINE}); filters = [];`,
+    // Another list was asked, or got the filter.
+    `if (others.length === 0) filters.push(${MINE});`,
+    `if (filters.length === 0) others.push(${MINE});`,
+    // The answer is older than what happened to the list.
+    `const isEmpty = filters.length === 0; filters = []; if (isEmpty) filters.push(${MINE});`,
+    `if (filters.length === 0) filters.push(undefined);`,
+    // It has a length, so nothing is pushed.
+    `filters.length ?? filters.push(${MINE});`,
+  ].map((code) => ({ code: withFilters(code), errors: [{ messageId: "deleteMissingWhere" }] })),
+});
+
 tester.run("effect-pipe (the fix keeps the order of the parts)", getRule("effect-pipe"), {
   valid: [],
   invalid: [
@@ -1838,6 +1887,70 @@ tester.run("no-unfailable-test (a value that moved)", getRule("no-unfailable-tes
     'import { limits } from "./limits"; test("allows a hundred", async () => { expect(limits.api).toEqual({ max: 100 }); await run(); });',
     'import { MAX } from "./limits"; test("allows a hundred", async () => { await run(); expect(MAX).toBe(100); });',
   ].map((code) => ({ code, errors: 1 })),
+});
+
+const CACHE = 'import { cache } from "./cache";';
+const KINDS = 'import { kindEnum } from "./schema"; import { KINDS } from "./kinds";';
+tester.run("no-unfailable-test (a call before it, and a list of another module)", getRule("no-unfailable-test"), {
+  valid: [
+    // The call may have changed the object.
+    `${CACHE} test("keeps one", () => { cache.set("a", 1); expect(cache.size).toBe(1); });`,
+    `${CACHE} test("keeps one", () => { cache.set("a", "b"); expect(cache.last).toBe("b"); });`,
+    `${CACHE} test("keeps one", () => { cache.set("a", 1); expect(cache.keys).toEqual(["a"]); });`,
+    `${CACHE} test("keeps one", () => { cache?.set("a", 1); expect(cache.stats.size).toBe(1); });`,
+    `${CACHE} import { save } from "./save"; test("keeps one", () => { save("a"); expect(cache.size).toBe(1); });`,
+    `${CACHE} import { save } from "./save"; test("keeps one", () => { save("a"); expect(cache.isDirty).toBe(true); });`,
+    `${CACHE} import { save } from "./save"; test("keeps one", () => { save("a"); expect(cache.keys).toStrictEqual(["a"]); });`,
+    `${CACHE} test("keeps one", () => { expect(cache.set("a", 1)).toBe(true); expect(cache.size).toBe(1); });`,
+    // Two modules must agree, and a change to one of them breaks the test.
+    `${KINDS} test("has every kind", () => { expect(kindEnum.enumValues).toEqual([...KINDS]); });`,
+    `${KINDS} test("has every kind", () => { expect(kindEnum.enumValues).toEqual([KINDS.first, "other"]); });`,
+    `${KINDS} test("has every kind", () => { expect(kindEnum).toMatchObject({ enumValues: KINDS }); });`,
+  ],
+  invalid: [
+    // Nothing ran before it.
+    `${CACHE} test("keeps one", () => { expect(cache.size).toBe(1); });`,
+    `${CACHE} test("keeps one", () => { expect(cache.size).toBe(1); cache.set("a", 1); });`,
+    `${CACHE} test("keeps one", () => { expect(cache.name).toBe("a"); expect(cache.size).toBe(1); });`,
+    // A constant stays what it was, and so does a name when another object was called.
+    'import { LIMITS } from "./limits"; test("allows a hundred", () => { run(); expect(LIMITS.max).toBe(100); });',
+    'import { MAX } from "./limits"; test("allows a hundred", () => { run(); expect(MAX).toBe(100); });',
+    'import { limits } from "./limits"; test("allows a hundred", () => { run(); expect(limits.name).toBe("api"); });',
+    // The same module on both sides, or a name of this test.
+    'import { kinds, FIRST } from "./kinds"; test("has every kind", () => { expect(kinds.all).toEqual([FIRST, "other"]); });',
+    'import { kinds } from "./kinds"; test("has every kind", () => { expect(kinds.all).toEqual([kinds.first, "other"]); });',
+    'import { kinds } from "./kinds"; const FIRST = "a"; test("has every kind", () => { expect(kinds.all).toEqual([FIRST, "other"]); });',
+    // A key and a field only look like the import.
+    `${KINDS} test("has every kind", () => { expect(kindEnum.enumValues).toEqual([{ KINDS: 1 }]); });`,
+  ].map((code) => ({ code, errors: code.includes('"a"); expect(cache.size)') ? 2 : 1 })),
+});
+
+/** `passwordHash`, `password_hash` and `PASSWORD_HASH`. */
+const spelled = (word: string): readonly string[] => [`${word}Hash`, `${word}_hash`, `${word.toUpperCase()}_HASH`];
+const HASHES_OF_SECRETS = ["password", "pass", "pwd", "pin", "secret", "token", "passwd"].flatMap(spelled);
+const PLAIN_HASHES = ["hash", ...["commit", "content", "etag", "file", "git", "block"].flatMap(spelled)];
+tester.run("no-sensitive-output (the hash of a secret)", getRule("no-sensitive-output"), {
+  valid: [
+    ...PLAIN_HASHES.flatMap((name) => [`c.json({ ${name}: file.${name} });`, `logger.info({ ${name} }, "saved");`]),
+    'c.json({ hasPasswordHash: user.passwordHash !== null, passwordHash: "is set by the server" });',
+    'logger.info({ passwordHash: user.passwordHash !== null, passwordHashVersion: 2 }, "signed in");',
+    "c.json({ hashAlgorithm, passwordHashedAt: user.passwordHashedAt });",
+    // A log line may name a token by a hash that it makes.
+    'logger.info({ tokenHash: hashToken(token) }, "used");',
+    'logger.info({ passwordHash: redact(user.passwordHash), hash: user.avatarHash }, "saved");',
+    // The project's own list replaces this one.
+    { code: "c.json({ tokenHash: session.tokenHash });", options: [{ sensitiveWords: ["ssn"] }] },
+  ],
+  invalid: HASHES_OF_SECRETS.flatMap((name) => [
+    `c.json({ ${name}: user.${name} });`,
+    `c.json({ value: user.${name} });`,
+    `res.json(user.${name});`,
+    `logger.info({ ${name}: user.${name} }, "signed in");`,
+    `logger.info(${name});`,
+    `logger.info({ ${name}: hash }, "signed in");`,
+    `logger.info({ password: user.${name} }, "signed in");`,
+    `c.json({ user_${name}: user.user_${name} });`,
+  ]).map((code) => ({ code, errors: [{ messageId: "sensitiveValue" }] })),
 });
 
 tester.run("no-sensitive-output (what is no secret beside one)", getRule("no-sensitive-output"), {

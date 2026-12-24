@@ -8,10 +8,15 @@ import {
   type RuleModule,
 } from "../ast.ts";
 
+/** `const auth = pgSchema("auth")` makes tables: `auth.table("users", {})`. */
+const SCHEMA_MAKERS = ["pgSchema", "mysqlSchema"];
+/** `const createTable = pgTableCreator(…)` makes them too: `createTable("users", {})`. */
+const TABLE_CREATORS = ["pgTableCreator", "mysqlTableCreator", "sqliteTableCreator"];
 const DEFAULT_BUILDERS = [
+  ...SCHEMA_MAKERS,
+  ...TABLE_CREATORS,
   "pgTable",
   "pgEnum",
-  "pgSchema",
   "pgRole",
   "pgView",
   "pgMaterializedView",
@@ -23,11 +28,26 @@ const DEFAULT_BUILDERS = [
   "mysqlView",
   "relations",
   "defineRelations",
+  "defineRelationsPart",
   "customType",
 ];
 
 const SCHEMA_BUILDER_METHODS = new Set(["table", "enum", "view", "materializedView", "sequence"]);
-const CHAINED_SCHEMA_MODIFIERS = new Set(["existing", "withRLS"]);
+/** What a table, a view and a policy still have to say about themselves: `pgView("active").with({ … }).as(…)`. */
+const CHAINED_SCHEMA_MODIFIERS = new Set([
+  "algorithm",
+  "as",
+  "enableRLS",
+  "existing",
+  "link",
+  "sqlSecurity",
+  "tablespace",
+  "using",
+  "with",
+  "withCheckOption",
+  "withNoData",
+  "withRLS",
+]);
 
 interface SchemaTableExportsOptions {
   readonly helperFiles?: readonly string[];
@@ -75,7 +95,7 @@ function isDefinition(method: string, [name, parts]: readonly AstNode[]): boolea
 }
 
 /**
- * `pgTable(…)`, `pgTable.withRLS(…)`, `pgView(…).existing()` and `auth.table(…)` of `const auth = pgSchema("auth")`. An
+ * `pgTable(…)`, `pgTable.withRLS(…)`, `pgView(…).as(…)` and `auth.table(…)` of `const auth = pgSchema("auth")`. An
  * `auth` from another file counts when the code defines something with it: nothing here shows what made it.
  */
 function isAllowedSchemaInit(
@@ -128,7 +148,8 @@ export const schemaTableExports: RuleModule = {
 
     const allowedBuilderNames = new Set<string>(options.builders ?? DEFAULT_BUILDERS);
     const importedBuilders = new Set<string>();
-    /** The local names of `pgSchema`, and of what it made. */
+    /** The local names of `pgTableCreator` and `pgSchema`, and of what `pgSchema` made. */
+    const tableCreators = new Set<string>();
     const schemaMakers = new Set<string>();
     const schemaVars = new Set<string>();
     /** `appSchema` from `import { appSchema } from "./schema.ts"`. */
@@ -147,13 +168,17 @@ export const schemaTableExports: RuleModule = {
           const local = getIdentifierName(spec.local);
           if (imported !== undefined && local !== undefined && allowedBuilderNames.has(imported)) {
             importedBuilders.add(local);
-            if (imported === "pgSchema") schemaMakers.add(local);
+            if (SCHEMA_MAKERS.includes(imported)) schemaMakers.add(local);
+            if (TABLE_CREATORS.includes(imported)) tableCreators.add(local);
           }
         }
       },
       VariableDeclarator(node) {
         const name = getIdentifierName(node.id);
-        if (name !== undefined && schemaMakers.has(readChain(node.init).root)) schemaVars.add(name);
+        if (name === undefined) return;
+        const { root } = readChain(node.init);
+        if (schemaMakers.has(root)) schemaVars.add(name);
+        if (tableCreators.has(root)) importedBuilders.add(name);
       },
       ExportDefaultDeclaration(node) {
         context.report({ node, messageId: "defaultExport" });

@@ -92,7 +92,9 @@ forms("no-raw-colors", {
 
 forms("no-arbitrary-values", {
   options: [{ allowValues: ["w-[347px]"] }],
-  invalid: { arbitraryValue: ['cn("p-1 w-[348px]");', '<p className={cn(["h-[3px]"])} />'] },
+  invalid: {
+    arbitraryValue: ['cn("p-1 w-[348px]");', '<p className={cn(["h-[3px]"])} />', 'cn("transition-[width,height]");'],
+  },
   valid: ['cn("md:w-[347px]");', 'cn("w-[var(--width)] p-1");', "cn();", 'cn("w-full");'],
 });
 
@@ -117,6 +119,37 @@ forms("no-inline-styles", {
     "<p style />",
     "<p width={{ width: 1 }} />",
   ],
+});
+
+// The rule asks for `--*` properties, so a const of nothing else passes. Any other key in it is one like in the prop.
+forms("no-inline-styles", {
+  invalid: {
+    dynamicStyle: [
+      'const vars = { "--gap": gap, width: 1 }; <p style={vars} />',
+      "const vars = { width: 1 }; <p style={vars} />",
+      'const vars = { "--gap": gap, ...position }; <p style={vars} />',
+      'const vars = { "--gap": gap, [side]: 1 }; <p style={vars} />',
+      "const vars = makeVars(gap); <p style={vars} />",
+      'import { vars } from "./vars"; <p style={vars} />',
+      // It can hold something else by then.
+      'let vars = { "--gap": gap }; vars = position; <p style={vars} />',
+      'const vars = { "--gap": gap }; vars.width = 1; <p style={vars} />',
+      'const vars = { "--gap": gap }; Object.assign(vars, position); <p style={vars} />',
+    ],
+  },
+  valid: [
+    'const vars = { "--c": color }; <i style={vars} />',
+    'const vars = { "--c": color, "--gap": 1 } as React.CSSProperties; <i style={vars} />',
+    'const vars = { "--c": color } satisfies Vars; const all = vars; <i style={all} />',
+    'function Dot({ color }) { const vars = { "--c": color }; return <i style={vars} />; }',
+    'const vars = { "--c": color }; <i style={isOn ? vars : undefined} />',
+    'const vars = { "--c": color }; <i style={{ ...vars, "--gap": 1 }} />',
+    'const vars = { "--c": color }; <div style={vars}><i style={vars} /></div>',
+  ],
+});
+forms("no-inline-styles", {
+  options: [{ allowCustomProperties: false }],
+  invalid: { dynamicStyle: ['const vars = { "--c": color }; <i style={vars} />'] },
 });
 
 forms("no-inline-styles", {
@@ -914,6 +947,54 @@ forms("schema-table-exports", {
   ],
 });
 
+const PG = `import { defineRelationsPart, sql } from "drizzle-orm";
+import { pgMaterializedView, pgPolicy, pgSchema, pgTable, pgTableCreator, pgView } from "drizzle-orm/pg-core";
+import { users } from "./users.ts";
+import { db } from "../db.ts";
+`;
+const MYSQL = 'import { mysqlSchema, mysqlTableCreator, mysqlView } from "drizzle-orm/mysql-core";\n';
+const SQLITE = 'import { sqliteTableCreator, sqliteView } from "drizzle-orm/sqlite-core";\n';
+const ACTIVE = "(qb) => qb.select().from(users).where(eq(users.isActive, true))";
+
+// What defines a view, a policy or a table in code, and not in the database.
+forms("schema-table-exports", {
+  filename: "src/db/schema.ts",
+  valid: [
+    `${PG} export const active = pgView("active").as(${ACTIVE});`,
+    `${PG} export const active = pgView("active", { id: text("id") }).as(sql\`SELECT id FROM users\`);`,
+    `${PG} export const active = pgView("active").with({ securityInvoker: true }).as(${ACTIVE});`,
+    `${PG} export const daily = pgMaterializedView("daily").using("heap").with({ fillfactor: 90 }).tablespace("fast").withNoData().as(${ACTIVE});`,
+    `${PG} export const auth = pgSchema("auth"); export const active = auth.view("active").as(${ACTIVE});`,
+    `${PG} export const auth = pgSchema("auth"); export const daily = auth.materializedView("daily").withNoData().as(${ACTIVE});`,
+    `${PG} import { auth } from "./auth.ts"; export const active = auth.view("active").as(${ACTIVE});`,
+    `${PG} export const own = pgPolicy("own", { for: "select" }).link(users);`,
+    `${PG} export const teams = pgTable("teams", {}).enableRLS();`,
+    `${PG} export const createTable = pgTableCreator((name) => \`shop_\${name}\`); export const carts = createTable("carts", {});`,
+    `${PG} const createTable = pgTableCreator((name) => \`shop_\${name}\`); export const carts = createTable("carts", {}).enableRLS();`,
+    `${PG} export const userRelations = defineRelationsPart({ users }, (r) => ({ users: { carts: r.many.carts() } }));`,
+    `${MYSQL} export const active = mysqlView("active").algorithm("merge").sqlSecurity("invoker").withCheckOption("cascaded").as(${ACTIVE});`,
+    `${MYSQL} export const shop = mysqlSchema("shop"); export const carts = shop.table("carts", {});`,
+    `${MYSQL} export const createTable = mysqlTableCreator((name) => name); export const carts = createTable("carts", {});`,
+    `${SQLITE} export const active = sqliteView("active").as(${ACTIVE});`,
+    `${SQLITE} export const createTable = sqliteTableCreator((name) => name); export const carts = createTable("carts", {});`,
+  ],
+  invalid: {
+    nonTableExport: [
+      // A query, however it ends.
+      `${PG} export const active = db.select().from(users).as("active");`,
+      `${PG} export const active = db.$with("active").as(${ACTIVE});`,
+      `${PG} export const rows = await pgView("active").as(${ACTIVE}).findMany();`,
+      `${PG} export const own = pgPolicy("own").link(users).run();`,
+      // The function that makes the names, and a method of a creator that is not Drizzle's.
+      `${PG} export const nameOf = (name) => \`shop_\${name}\`;`,
+      `${PG} const createTable = makeCreator(); export const carts = createTable("carts", {});`,
+      `${PG} const createTable = pgTableCreator((name) => name); export const make = createTable;`,
+      'import { pgView } from "./views.ts"; export const active = pgView("active").as(build);',
+      'const shop = mysqlSchema("shop"); export const carts = shop.table("carts", {});',
+    ],
+  },
+});
+
 forms("schema-table-exports", {
   filename: "src/db/columns.ts",
   valid: ["export const id = () => uuid();"],
@@ -1281,6 +1362,140 @@ forms("no-style-assertions", {
     'expect(alert).toContain("Error: no name; try again");',
     'expect(output).toContain("id: string; name: string;");',
   ],
+});
+// English and HTTP have hyphens too, and share their first words with Tailwind.
+const WORDS_WITH_HYPHENS = [
+  "content-type",
+  "content-length",
+  "content-security-policy",
+  "self-service",
+  "self-hosted",
+  "top-rated",
+  "top-level",
+  "bottom-line",
+  "left-handed",
+  "right-click",
+  "start-up",
+  "end-user",
+  "end-to-end",
+  "from-scratch",
+  "via-proxy",
+  "to-do",
+  "to-be-announced",
+  "me-too",
+  "text-based",
+  "text-only",
+  "border-crossing",
+  "ring-fenced",
+  "fill-in",
+  "size-dependent",
+  "gap-year",
+  "object-oriented",
+  "object-storage",
+  "select-one",
+  "scale-out",
+  "tracking-number",
+  "leading-edge",
+  "text-1",
+  // Names that tests of public projects look for.
+  "content-placeholder-rect",
+  "object-src",
+  "text-delta",
+  "from-first",
+  "pt-BR",
+  "pl-PL",
+  "shadow-ban",
+  "items-per-page",
+  "transition-period",
+  "cursor-based",
+  "opacity-free",
+  "w-9-form",
+  "p-value",
+  "h-index",
+  "z-score",
+  "m-commerce",
+  "hidden content-type",
+];
+const CLASS_LISTS = [
+  "p-4",
+  "-mt-2",
+  "p-px",
+  "px-2.5",
+  "w-1/2",
+  "w-full",
+  "h-dvh",
+  "max-w-screen-lg",
+  "max-w-7xl",
+  "m-auto",
+  "size-4",
+  "gap-x-2",
+  "text-sm",
+  "text-2xl",
+  "text-center",
+  "text-red-500",
+  "text-muted-foreground",
+  "text-[13px]",
+  "bg-red-500",
+  "bg-red-500/50",
+  "bg-primary",
+  "bg-white",
+  "bg-(--brand)",
+  "border-2",
+  "border-b",
+  "border-border",
+  "border-dashed",
+  "ring-1",
+  "ring-offset-2",
+  "rounded-lg",
+  "rounded-t-md",
+  "shadow-md",
+  "opacity-50",
+  "font-bold",
+  "leading-tight",
+  "tracking-wide",
+  "items-center",
+  "justify-between",
+  "self-start",
+  "content-center",
+  "object-cover",
+  "overflow-hidden",
+  "cursor-pointer",
+  "pointer-events-none",
+  "select-none",
+  "top-0",
+  "left-1/2",
+  "inset-0",
+  "z-50",
+  "end-4",
+  "from-sky-400",
+  "via-transparent",
+  "to-pink-500/50",
+  "to-90%",
+  "grid-cols-3",
+  "col-span-2",
+  "col-span-full",
+  "transition-colors",
+  "duration-200",
+  "ease-in-out",
+  "animate-spin",
+  "scale-95",
+  "rotate-45",
+  "aspect-video",
+  "hover:bg-red-500",
+  "md:hover:p-4",
+  "dark:text-white",
+  "group-hover:opacity-100",
+  "flex p-4",
+  "order-2",
+  // A name of the theme beside a sure class.
+  "text-ink p-4",
+  "text-ink/50",
+  "bg-white/[0.03]",
+  "justify-self-end",
+];
+forms("no-style-assertions", {
+  invalid: { styleAssertion: CLASS_LISTS.map((list) => `expect(html).toContain("${list}");`) },
+  valid: WORDS_WITH_HYPHENS.map((text) => `expect(text).toContain("${text}");`),
 });
 forms("no-style-assertions", {
   options: [{ matchers: ["toEqual"] }],

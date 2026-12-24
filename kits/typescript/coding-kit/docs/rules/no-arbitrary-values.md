@@ -27,3 +27,5 @@ const panel = <div className="w-[var(--sidebar-width)]" />;
 ## Details
 
 Refuse arbitrary Tailwind bracket values (`w-[347px]`) while permitting `var(--*)`/`--spacing()`.
+
+`transition-[width,height]` lists names, and no scale has those. With `allowKeywordProperties: true` a value of names alone passes, `grid-cols-[auto_1fr]` included. Don't write `transition-all` instead: it animates every property that changes.

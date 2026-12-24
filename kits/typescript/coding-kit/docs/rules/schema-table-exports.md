@@ -36,4 +36,4 @@ export const audit = appSchema.table("audit", { id: text("id") });
 
 ## Details
 
-Restrict DB schema files to exporting Drizzle table/enum/schema/view/relation definitions and types. A `pgSchema` from another file counts where the code defines something with it: `appSchema.table("audit", { … })`.
+Restrict DB schema files to exporting Drizzle table/enum/schema/view/relation definitions and types. A `pgSchema` from another file counts where the code defines something with it: `appSchema.table("audit", { … })`. Views (`pgView("active").as(…)`), policies (`pgPolicy("own").link(orders)`), `defineRelationsPart` and tables of a `pgTableCreator` count too. The MySQL and SQLite builders count the same.

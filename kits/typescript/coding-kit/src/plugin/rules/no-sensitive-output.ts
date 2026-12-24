@@ -41,7 +41,11 @@ const EFFECT_LOG_METHODS = new Set(["log", "logInfo", "logWarning", "logError", 
 const DEFAULT_CONTEXT_NAMES = new Set(["c", "ctx", "context", "res", "response", "reply", "HttpServerResponse"]);
 const RESPONSE_METHODS = new Set(["json", "text", "html", "body", "send", "unsafeJson", "raw"]);
 
+/** The stored hash of a secret is one too: a password or a PIN is guessed from it, and `file_hash` opens nothing. */
+const SECRET_HASHES = ["passhash", "passwdhash", "passwordhash", "pinhash", "pwdhash", "secrethash", "tokenhash"];
+
 const DEFAULT_SENSITIVE_WORDS = new Set([
+  ...SECRET_HASHES,
   "password",
   "passwd",
   "passphrase",
@@ -193,11 +197,17 @@ function describesValue(name: string): boolean {
   return SAFE_METADATA_WORDS.has(last) && (words.length === 1 || !VALUE_WORDS.has(last));
 }
 
+const lastTwo = (words: readonly string[]): string => words.slice(-2).join("");
+
+/** `user.passwordHash` and `reset_token_hash`. */
+const namesSecretHash = (name: string): boolean => SECRET_HASHES.includes(lastTwo(splitIdentifierWords(name)));
+
 function isSensitiveName(name: string, sensitiveWords: ReadonlySet<string>): boolean {
   const words = splitIdentifierWords(name);
   if (words.length === 0) return false;
   const first = words[0];
   if (first !== undefined && SAFE_FLAG_PREFIXES.has(first)) return false;
+  if (namesSecretHash(name) && sensitiveWords.has(lastTwo(words))) return true;
   if (SAFE_METADATA_WORDS.has(words.at(-1) ?? "")) return false;
   if (words.at(-1) === "token" && words.length >= 2 && words.slice(0, -1).some((w) => SAFE_TOKEN_PREFIXES.has(w))) {
     return false;
@@ -213,6 +223,7 @@ function isSensitiveName(name: string, sensitiveWords: ReadonlySet<string>): boo
  * reset token goes by email: in the answer, it lets anyone take over the account.
  */
 const NEVER_ANSWERED = new Set([
+  ...SECRET_HASHES,
   "authorization",
   "cookie",
   "jwtsecret",
@@ -226,7 +237,7 @@ const NEVER_ANSWERED = new Set([
 
 function isAnswerable(name: string): boolean {
   const words = splitIdentifierWords(name);
-  return !NEVER_ANSWERED.has(words.slice(-2).join("")) && !words.some((word) => NEVER_ANSWERED.has(word));
+  return !NEVER_ANSWERED.has(lastTwo(words)) && !words.some((word) => NEVER_ANSWERED.has(word));
 }
 
 function isWholeEnvNode(node: AstNode): boolean {
@@ -506,6 +517,12 @@ function inspectMemberOutput(node: AstNode, cfg: InspectConfig): void {
   }
 }
 
+/** `{ passwordHash: user.passwordHash }` and `{ passwordHash: hash }`. A log line may make a hash to name a token by. */
+function isStoredHash(key: string, value: AstNode | undefined): boolean {
+  const name = getIdentifierName(value) ?? getMemberPropertyName(value) ?? "";
+  return namesSecretHash(name) || (namesSecretHash(key) && splitIdentifierWords(name).at(-1) === "hash");
+}
+
 function inspectObjectOutput(node: AstNode, cfg: InspectConfig): void {
   for (const prop of node.properties ?? []) {
     if (prop.type === "SpreadElement") {
@@ -517,8 +534,13 @@ function inspectObjectOutput(node: AstNode, cfg: InspectConfig): void {
     if (unwrappedVal !== undefined && isRedactedMakeCall(unwrappedVal)) continue;
     const key = getPropertyName(prop.key, Boolean(prop.computed));
     if (key !== undefined && emitsSecret(key, cfg)) {
-      // A fixed text, such as "is too short", tells a visitor what to fix, and a hash is for the server's own log.
-      if (cfg.sink === "log" ? hidesSecret(unwrappedVal) : unwrappedVal?.type === "Literal") continue;
+      // A fixed text, such as "is too short", tells a visitor what to fix, and a hash that the line makes is for the
+      // server's own log.
+      const isHidden =
+        cfg.sink === "log"
+          ? hidesSecret(unwrappedVal) && !isStoredHash(key, unwrappedVal)
+          : unwrappedVal?.type === "Literal";
+      if (isHidden) continue;
       cfg.report(prop, "sensitiveValue", { name: key });
       continue;
     }
