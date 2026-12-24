@@ -22,4 +22,4 @@ expect(button).toHaveAccessibleName("Save");
 
 ## Details
 
-Refuse asserting Tailwind classes or CSS rules in UI tests.
+Refuse asserting Tailwind classes or CSS rules in UI tests. A text is a list of classes when each word looks like one, and one of them has a value that Tailwind writes: `p-4`, `text-sm`, `bg-red-500`. So `content-type`, `self-service`, `top-rated` and the id `text-1` pass.

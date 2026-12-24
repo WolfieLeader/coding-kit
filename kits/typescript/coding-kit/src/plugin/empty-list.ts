@@ -13,7 +13,7 @@ import {
   type RuleContext,
   type ScopeVariable,
 } from "./ast.ts";
-import { isGuarded, isInside, leaves, LOOPS } from "./origin.ts";
+import { implies, isGuarded, isInside, leaves, LOOPS } from "./origin.ts";
 
 interface Question {
   readonly context: RuleContext;
@@ -115,14 +115,28 @@ interface Change {
   readonly kind: "empties" | "fills" | "hands";
 }
 
+/** Whether a test says that the list has something in it: `filters.length > 0`, or with `negated` a false one. */
+type SaysFilled = (test: AstNode, negated: boolean) => boolean;
+
+/** `if (filters.length === 0) filters.push(…)`: the way past `part` is one where the list has something already. */
+function isFilledWithout(part: AstNode, parent: AstNode, saysFilled: SaysFilled, context: RuleContext): boolean {
+  const { type, operator } = parent;
+  if (type === "LogicalExpression") {
+    return operator !== "??" && implies(parent.left, saysFilled, operator === "&&", context);
+  }
+  const isBranch = type === "IfStatement" || type === "ConditionalExpression";
+  return isBranch && implies(parent.test, saysFilled, parent.consequent === part, context);
+}
+
 /**
  * Whether every way through `around` runs `change`, or one of `changes` in the other branch of an `if`. A branch that
- * leaves the function needs none.
+ * leaves the function needs none, and neither does the way past a test that finds something in the list.
  */
 function alwaysRuns(
   change: AstNode,
   around: AstNode | undefined,
   changes: readonly AstNode[],
+  saysFilled: SaysFilled,
   context: RuleContext,
 ): boolean {
   let part = change;
@@ -134,8 +148,8 @@ function alwaysRuns(
       parent.type === "IfStatement" &&
       isAstNode(other) &&
       (leaves(other, context) ||
-        changes.some((same) => isInside(same, other) && alwaysRuns(same, other, changes, context)));
-    if (isSkipped && !isInBoth) return false;
+        changes.some((same) => isInside(same, other) && alwaysRuns(same, other, changes, saysFilled, context)));
+    if (isSkipped && !isInBoth && !isFilledWithout(part, parent, saysFilled, context)) return false;
     // A `try` may have stopped before it, when the `catch` goes on.
     if (parent.block === part && isAstNode(parent.handler?.body) && !leaves(parent.handler.body, context)) return false;
     part = parent;
@@ -275,17 +289,16 @@ function isVariableEmpty(variable: ScopeVariable, use: AstNode, question: Questi
           (loop !== undefined && isInside(at, loop) && leadsTo(at, use, true))),
     );
   };
+  const isKnown: SaysFilled = (part, negated) => saysNotEmpty(part, negated, variable.name, context) && !isLost(part);
   const fills = changes.filter(({ kind }) => kind === "fills").map(({ at }) => at);
   const isSure = ({ at, kind }: Change): boolean => {
     if (kind === "empties" || !isBefore(at, use)) return false;
     // `names.map((name) => addName(filters, name))` runs its callback, as far as this file shows.
     if (kind === "hands") return leadsTo(widest(use, at, FUNCTION_TYPES) ?? at, use);
     const around = closest(at, (node) => isInside(use, node));
-    return leadsTo(at, use) && alwaysRuns(at, around, fills, context);
+    return leadsTo(at, use) && alwaysRuns(at, around, fills, isKnown, context);
   };
   if (changes.some((change) => isSure(change) && !isLost(change.at))) return false;
-  const isKnown = (part: AstNode, negated: boolean): boolean =>
-    saysNotEmpty(part, negated, variable.name, context) && !isLost(part);
   if (isGuarded(use, context, isKnown)) return false;
   const [definition] = variable.defs ?? [];
   const name = definition?.name;

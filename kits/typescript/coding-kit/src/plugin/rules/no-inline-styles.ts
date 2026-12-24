@@ -1,10 +1,13 @@
 import {
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
   isAstNode,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -19,10 +22,27 @@ function isStylePassthrough(node: AstNode): boolean {
   return false;
 }
 
+/** What writes to an object after it is made: `vars.width = 1` and `Object.assign(vars, position)`. */
+const WRITING_PARENTS = new Set(["CallExpression", "MemberExpression"]);
+
+/** `const vars = { "--gap": gap }`: nothing but custom properties, and nothing else gets in later. */
+function holdsOnlyCustomProperties(node: AstNode, context: RuleContext): boolean {
+  const value = resolveConstExpr(node, context);
+  if (value === node || value?.type !== "ObjectExpression") return false;
+  const isWritten = findVariable(node, context)?.references.some(({ identifier: { parent } }) =>
+    WRITING_PARENTS.has(parent?.type ?? ""),
+  );
+  if (isWritten === true) return false;
+  return (value.properties ?? []).every(
+    (prop) => prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed))?.startsWith("--") === true,
+  );
+}
+
 function inspectStyleExpr(
   rawNode: AstNode | null | undefined,
   allowCustomProps: boolean,
   allowKeys: ReadonlySet<string>,
+  context: RuleContext,
   report: (node: AstNode, messageId: string, data?: Record<string, string>) => void,
 ): void {
   const node = unwrapExpression(rawNode);
@@ -32,22 +52,22 @@ function inspectStyleExpr(
   if (isStylePassthrough(node)) return;
 
   if (node.type === "JSXExpressionContainer") {
-    inspectStyleExpr(node.expression, allowCustomProps, allowKeys, report);
+    inspectStyleExpr(node.expression, allowCustomProps, allowKeys, context, report);
     return;
   }
 
   if (node.type === "ConditionalExpression") {
-    if (isAstNode(node.consequent)) inspectStyleExpr(node.consequent, allowCustomProps, allowKeys, report);
-    inspectStyleExpr(node.alternate, allowCustomProps, allowKeys, report);
+    if (isAstNode(node.consequent)) inspectStyleExpr(node.consequent, allowCustomProps, allowKeys, context, report);
+    inspectStyleExpr(node.alternate, allowCustomProps, allowKeys, context, report);
     return;
   }
 
   if (node.type === "LogicalExpression") {
     if (node.operator === "&&") {
-      inspectStyleExpr(node.right, allowCustomProps, allowKeys, report);
+      inspectStyleExpr(node.right, allowCustomProps, allowKeys, context, report);
     } else {
-      inspectStyleExpr(node.left, allowCustomProps, allowKeys, report);
-      inspectStyleExpr(node.right, allowCustomProps, allowKeys, report);
+      inspectStyleExpr(node.left, allowCustomProps, allowKeys, context, report);
+      inspectStyleExpr(node.right, allowCustomProps, allowKeys, context, report);
     }
     return;
   }
@@ -55,7 +75,7 @@ function inspectStyleExpr(
   if (node.type === "ObjectExpression") {
     for (const prop of node.properties ?? []) {
       if (prop.type === "SpreadElement") {
-        inspectStyleExpr(prop.argument, allowCustomProps, allowKeys, report);
+        inspectStyleExpr(prop.argument, allowCustomProps, allowKeys, context, report);
         continue;
       }
       if (prop.type !== "Property") continue;
@@ -71,6 +91,7 @@ function inspectStyleExpr(
     return;
   }
 
+  if (allowCustomProps && holdsOnlyCustomProperties(node, context)) return;
   report(node, "dynamicStyle");
 }
 
@@ -85,7 +106,7 @@ export const noInlineStyles: RuleModule = {
       inlineStyle:
         "Avoid inline JSX style property `{{key}}`; use design-system classes or pass a CSS custom property (`--*`).",
       dynamicStyle:
-        "Avoid opaque dynamic `style` objects that hide inline CSS properties; pass literal `--*` CSS custom properties or forward the component's `style` prop.",
+        "Avoid opaque dynamic `style` objects that hide inline CSS properties; pass literal `--*` CSS custom properties, in place or in a `const` of this file, or forward the component's `style` prop.",
     },
     schema: [
       {
@@ -113,7 +134,7 @@ export const noInlineStyles: RuleModule = {
             : undefined;
         if (attrName !== "style") return;
         const val = isAstNode(node.value) ? node.value : undefined;
-        inspectStyleExpr(val, allowCustomProps, allowKeys, (target, messageId, data) => {
+        inspectStyleExpr(val, allowCustomProps, allowKeys, context, (target, messageId, data) => {
           if (data !== undefined) {
             context.report({ node: target, messageId, data });
           } else {

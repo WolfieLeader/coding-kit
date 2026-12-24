@@ -18,6 +18,10 @@ logger.info({ env }, "started");
 c.json({ detail: err.message }, 500);
 ```
 
+```ts
+c.json({ passwordHash: user.passwordHash });
+```
+
 ## ✅ Good
 
 ```ts
@@ -31,4 +35,10 @@ c.json({ error: "payment_failed" }, 500);
 
 ## Details
 
-Refuse whole `env`, whole `req`, env secrets and credentials in logs and responses, and error internals in responses (including `Bun.serve({ development: true })` without an `error` handler). The message of an error class that the project wrote may be sent past an `instanceof` that surely holds, its stack never. It follows a `const`, an error from `.catch((e) => ...)` or `onError`, and all headers at once (`c.req.header()`). A field named for a secret passes in a log when its value shows none: a fixed text, a yes or no, a hash, or the secret's name. A `const error` that holds only fixed texts and an error's `code` may be sent, and so may an `error: string`, unless a caller in the same file passes `String(err)`, `err.toString()`, `` `Failed: ${err}` `` or `err.message`.
+Refuse whole `env`, whole `req`, env secrets and credentials in logs and responses, and error internals in responses (including `Bun.serve({ development: true })` without an `error` handler). The message of an error class that the project wrote may be sent past an `instanceof` that surely holds, its stack never. It follows a `const`, an error from `.catch((e) => ...)` or `onError`, and all headers at once (`c.req.header()`). A field named for a secret passes in a log when its value shows none: a fixed text, a yes or no, a hash that the line makes (`hashToken(token)`), or the secret's name.
+
+The stored hash of a password, PIN, token or secret is a credential too: people guess the password from it. So `passwordHash`, `pin_hash` and `tokenHash` are reported in logs and answers, and `commitHash`, `contentHash` or a plain `hash` isn't.
+
+An answer with a `token`, `secret` or `apiKey`, such as `c.json({ token })`, passes on purpose: an endpoint may hand its owner a new one, or repeat what the request sent, and one line can't tell these from a leak. A secret that surely belongs to the server is reported: an environment secret, a password, a private key, a cookie, a reset token or a stored hash.
+
+A `const error` that holds only fixed texts and an error's `code` may be sent, and so may an `error: string`, unless a caller in the same file passes `String(err)`, `err.toString()`, `` `Failed: ${err}` `` or `err.message`.

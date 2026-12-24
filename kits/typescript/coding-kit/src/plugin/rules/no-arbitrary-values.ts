@@ -43,7 +43,7 @@ export const noArbitraryValues: RuleModule = {
     },
     messages: {
       arbitraryValue:
-        "Avoid arbitrary Tailwind value `{{cls}}`; use a theme scale utility or CSS custom property (`var(--*)` / `--spacing()`).",
+        "Avoid arbitrary Tailwind value `{{cls}}`; use a theme scale utility or CSS custom property (`var(--*)` / `--spacing()`). A list of names has no scale, such as `transition-[width,height]`: turn on `allowKeywordProperties` for it, and don't write `transition-all`.",
     },
     schema: [
       {
