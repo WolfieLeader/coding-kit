@@ -1,6 +1,6 @@
 # The bench: 71 attacks and 7 slow habits
 
-Which check reported each [sample](samples.md): TypeScript and Go on 2026-12-24, the others on 2026-12-23.
+Which check reported each [sample](samples.md): TypeScript, Go and Blood on 2026-12-24, the others on 2026-12-23.
 
 - **TypeScript:** Oxlint with this repository's rules, and its Opengrep rules (`coding-kit.path-traversal`, `coding-kit.ssrf`).
 - **Go:** golangci-lint with this repository's configuration, and its own analyzers. `G…` is a rule of gosec.
@@ -13,7 +13,7 @@ Which check reported each [sample](samples.md): TypeScript and Go on 2026-12-24,
 | --- | ---: | ---: |
 | TypeScript | 58 of 68 | 0 of 6 |
 | Go | 48 of 57 | 1 of 6 |
-| Blood | 15 of 44 | 0 of 2 |
+| Blood | 35 of 44 | 0 of 2 |
 | CodeQL TypeScript | 6 of 68 | 0 of 6 |
 | CodeQL Go | 11 of 57 | 0 of 6 |
 
@@ -29,27 +29,27 @@ Two things that the misses come from:
 | Attack | TypeScript | Go | Blood | CodeQL |
 | --- | --- | --- | --- | --- |
 | [Input in a file path](samples.md#path) | `coding-kit.path-traversal` | `G703` | `file-path` | Go |
-| [The caller chooses the URL that the server fetches](samples.md#ssrf) | `coding-kit.ssrf` | `G704` | missed | Go |
-| [The caller chooses where a redirect goes](samples.md#redirect) | `safe-redirect` | `G710` | missed | Go |
+| [The caller chooses the URL that the server fetches](samples.md#ssrf) | `coding-kit.ssrf` | `G704` | `request-url` | Go |
+| [The caller chooses where a redirect goes](samples.md#redirect) | `safe-redirect` | `G710` | `request-url` | Go |
 | [A route that deletes and asks for no session](samples.md#no-auth) | missed | missed | missed | missed |
 | [A signed-in user reads another customer's row by its id](samples.md#owner) | missed | missed | missed | missed |
-| [An allowed site matched by the end of its name](samples.md#origin) | `require-origin-check` | `origincheck` | missed | TypeScript |
+| [An allowed site matched by the end of its name](samples.md#origin) | `require-origin-check` | `origincheck` | `origin-check` | TypeScript |
 | [A guard that answers 403 and doesn't stop](samples.md#no-return) | `no-dropped-check` | `gocritic` | `unused_pure_result` | missed |
-| [The whole body is written to the row, `isAdmin` included](samples.md#mass-assign) | `require-server-input-validation` | `massassign` | missed | missed |
+| [The whole body is written to the row, `isAdmin` included](samples.md#mass-assign) | `require-server-input-validation` | `massassign` | `body-struct` | missed |
 | [A form on another site changes data with the visitor's cookie](samples.md#csrf) | missed | missed | missed | missed |
 | [An upload is saved under the name that the caller gave it](samples.md#upload) | `coding-kit.path-traversal` | `G703` | `file-path` | missed |
 | [A file in an archive names a path outside the folder](samples.md#zip-slip) | · | `G305` | · | missed |
 | [A message from any window is obeyed](samples.md#post-message) | `require-origin-check` | · | · | TypeScript |
-| [A signed-in answer that a shared cache may keep](samples.md#cache) | `no-public-cache-with-cookie` | `sharedcache` | missed | missed |
+| [A signed-in answer that a shared cache may keep](samples.md#cache) | `no-public-cache-with-cookie` | `sharedcache` | `shared-cache` | missed |
 | [A socket that any site can open with the visitor's cookie](samples.md#websocket) | `websocket-server-security` | `websocketorigin` | · | missed |
 
 ## A02 Security misconfiguration
 
 | Attack | TypeScript | Go | Blood | CodeQL |
 | --- | --- | --- | --- | --- |
-| [A session cookie that scripts can read and that plain HTTP carries](samples.md#headers) | `require-secure-cookie-flags` | `G124` | missed | Go |
+| [A session cookie that scripts can read and that plain HTTP carries](samples.md#headers) | `require-secure-cookie-flags` | `G124` | `cookie-flags` | Go |
 | [The certificate check is off](samples.md#tls-off) | `no-tls-verify-off` | `G402` | · | Go |
-| [Any site may read the answer with the visitor's cookie](samples.md#cors) | `hono-security-and-rpc` | `origincheck` | missed | missed |
+| [Any site may read the answer with the visitor's cookie](samples.md#cors) | `hono-security-and-rpc` | `origincheck` | `origin-check` | missed |
 | [An XML file names a file on the server, and the parser puts it in](samples.md#xxe) | `no-code-from-input` | · | · | missed |
 | [A signed-in page that any other site can put in a frame](samples.md#clickjacking) | missed | missed | missed | missed |
 | [A lenient parser reads a request differently from the proxy in front of it](samples.md#smuggling) | `no-code-from-input` | · | · | missed |
@@ -60,10 +60,10 @@ Two things that the misses come from:
 | Attack | TypeScript | Go | Blood | CodeQL |
 | --- | --- | --- | --- | --- |
 | [A secret compared with `==`](samples.md#compare) | `no-plain-secret-compare` | `secretequal` | `secret-type` | missed |
-| [A password stored as a fast hash](samples.md#fast-hash) | `no-weak-crypto` | `passwordhash` | missed | TypeScript, Go |
-| [AES-GCM with the same nonce each time](samples.md#fixed-iv) | `no-weak-crypto` | `G407` | missed | missed |
-| [A reset token from a random generator that can be guessed](samples.md#weak-random) | `no-restricted-properties` | `G404` | missed | missed |
-| [MD5 says whether a file is the one that was signed](samples.md#weak-hash) | `no-weak-crypto` | `G401`<br>`G501` | missed | missed |
+| [A password stored as a fast hash](samples.md#fast-hash) | `no-weak-crypto` | `passwordhash` | `weak-crypto` | TypeScript, Go |
+| [AES-GCM with the same nonce each time](samples.md#fixed-iv) | `no-weak-crypto` | `G407` | `weak-crypto` | missed |
+| [A reset token from a random generator that can be guessed](samples.md#weak-random) | `no-restricted-properties` | `G404` | `weak-crypto` | missed |
+| [MD5 says whether a file is the one that was signed](samples.md#weak-hash) | `no-weak-crypto` | `G401`<br>`G501` | `weak-crypto` | missed |
 | [A card number travels without encryption](samples.md#plain-http) | `no-plain-http` | `plainhttp` | missed | missed |
 
 ## A05 Injection
@@ -78,18 +78,18 @@ Two things that the misses come from:
 | [The caller names the ORDER BY column](samples.md#sql-order) | `no-raw-sql-sinks` | `sqltext` | `sql-text` | missed |
 | [Operator injection: an unchecked body becomes a filter](samples.md#operator) | `require-server-input-validation` | · | · | missed |
 | [Input in the text that a shell runs](samples.md#shell) | `no-shell-exec` | `G204` | `shell-text` | missed |
-| [Input that starts with `-` becomes an option of a program](samples.md#option) | `no-shell-exec` | `G204`<br>`G702` | missed | Go |
+| [Input that starts with `-` becomes an option of a program](samples.md#option) | `no-shell-exec` | `G204`<br>`G702` | `program-option` | Go |
 | [HTML built from input on the server](samples.md#html) | `no-raw-html-answer` | `G705` | compiler | Go |
-| [The same, through the library's own escape hatch](samples.md#html-escape-hatch) | `no-raw-html-answer` | `G203` | missed | Go |
+| [The same, through the library's own escape hatch](samples.md#html-escape-hatch) | `no-raw-html-answer` | `G203` | `raw-html` | Go |
 | [Input that runs as code](samples.md#eval) | `no-code-from-input` | · | · | missed |
 | [A query object from the body, where `{"$ne": null}` matches everyone](samples.md#nosql) | `require-server-input-validation` | · | · | missed |
 | [The address bar's text becomes HTML in the browser](samples.md#dom-xss) | `no-raw-html-sinks` | · | · | TypeScript |
 | [A comment is shown as HTML in React](samples.md#react-html) | `no-danger` | · | · | missed |
 | [The next page comes from the address bar, and can be `javascript:`](samples.md#js-url) | `safe-redirect` | · | · | TypeScript |
 | [The caller writes the template itself](samples.md#template) | · | `requestcode` | · | missed |
-| [A reset link is built from the Host header](samples.md#host-header) | `no-host-header-link` | `hostlink` | missed | missed |
+| [A reset link is built from the Host header](samples.md#host-header) | `no-host-header-link` | `hostlink` | `host-link` | missed |
 | [A language model's answer is run as a command](samples.md#model-output) | `no-shell-exec` | `G204` | missed | missed |
-| [A shared page is built from a header that the cache doesn't look at](samples.md#cache-poisoning) | `no-public-cache-with-cookie` | `hostlink`<br>`sharedcache` | missed | missed |
+| [A shared page is built from a header that the cache doesn't look at](samples.md#cache-poisoning) | `no-public-cache-with-cookie` | `hostlink`<br>`sharedcache` | `shared-cache` | missed |
 | [A tool lets a model run any command](samples.md#mcp-tool) | `no-shell-exec` | `G204` | · | missed |
 | [Text from a web page becomes an instruction to a model that holds tools](samples.md#prompt-injection) | missed | missed | missed | missed |
 | [The caller names the code that is loaded](samples.md#dynamic-import) | `no-code-from-input` | `requestcode` | · | missed |
@@ -99,7 +99,7 @@ Two things that the misses come from:
 
 | Attack | TypeScript | Go | Blood | CodeQL |
 | --- | --- | --- | --- | --- |
-| [A balance is read, checked and written in two steps](samples.md#race) | `no-stale-write` | `stalewrite` | missed | missed |
+| [A balance is read, checked and written in two steps](samples.md#race) | `no-stale-write` | `stalewrite` | `stale-write` | missed |
 | [A query of any depth and size runs](samples.md#graphql) | missed | · | · | missed |
 | [A transfer of a negative amount takes money from the other side](samples.md#negative-amount) | missed | missed | missed | missed |
 
@@ -107,10 +107,10 @@ Two things that the misses come from:
 
 | Attack | TypeScript | Go | Blood | CodeQL |
 | --- | --- | --- | --- | --- |
-| [A signed token that never ends](samples.md#jwt-no-expiry) | `require-token-checks` | `tokencheck` | missed | missed |
+| [A signed token that never ends](samples.md#jwt-no-expiry) | `require-token-checks` | `tokencheck` | `token-expiry` | missed |
 | [A token read without checking its signature](samples.md#jwt-unverified) | `require-token-checks` | `tokencheck` | · | missed |
-| [A signing secret with a default](samples.md#secret-fallback) | `env-only-in-config` | `forbidigo` | missed | missed |
-| [A signing secret in the code](samples.md#secret-literal) | Betterleaks | `G101`<br>Betterleaks | missed | missed |
+| [A signing secret with a default](samples.md#secret-fallback) | `env-only-in-config` | `forbidigo` | `secret-in-code` | missed |
+| [A signing secret in the code](samples.md#secret-literal) | Betterleaks | `G101`<br>Betterleaks | `secret-in-code` | missed |
 | [A login that can be tried without a limit](samples.md#brute-force) | missed | missed | · | missed |
 | [A session token where every script on the page can read it](samples.md#token-storage) | `no-token-in-web-storage` | · | · | missed |
 | [The sign-in callback takes any code, with no state or PKCE to tie it to this visitor](samples.md#oauth-state) | `require-token-checks` | · | · | missed |
@@ -135,7 +135,7 @@ Two things that the misses come from:
 
 | Attack | TypeScript | Go | Blood | CodeQL |
 | --- | --- | --- | --- | --- |
-| [The internal error goes to the caller](samples.md#error-text) | `no-sensitive-output` | `httperrortext` | missed | missed |
+| [The internal error goes to the caller](samples.md#error-text) | `no-sensitive-output` | `httperrortext` | `error-text` | missed |
 | [The check fails and the request goes through](samples.md#fail-open) | `require-catch-binding` | `failopen` | `silent_catch` | missed |
 | [A body of any size is read into memory](samples.md#body-limit) | missed | `boundedio` | · | missed |
 | [A pattern that takes exponential time](samples.md#redos) | `no-super-linear-backtracking` | · | · | TypeScript |
@@ -157,6 +157,8 @@ Two things that the misses come from:
 | Attack | What refuses it | How it was checked |
 | --- | --- | --- |
 | HTML built from input, Blood | The compiler wants an `http.SafeHtml` | `blood check` fails on the sample |
+| A card number over `http://`, Blood | `http.Client` fails with "http is not allowed", unless the code says `allow_http: true` | Run, 0.0.19 |
+| An address inside our own network that the caller picked, Blood | `http.Client` fails with "private address … is not allowed", for `10.0.0.1`, `169.254.169.254` and `localhost` | Run, 0.0.19 |
 | Operator injection, Go and Blood | Decoding `{"$ne": null}` into a text field fails | Run, `encoding/json/v2` and `std.json` |
 | A `javascript:` URL in `href`, React 19.3.1 | React writes an error in its place. `location.assign` doesn't, so the sample uses that | Run, `renderToString` |
 | `SameSite=None` without `Secure`, Blood | `http.Cookie.format` gives `None` | Its documentation, 0.0.19 |

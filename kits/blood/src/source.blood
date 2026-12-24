@@ -48,18 +48,16 @@ priv fn is_at(code: [Token], i: u64, text: str) -> bool {
     i < code.len() && !(code[i].kind is .Text) && code[i].text == text
 }
 
-/// Where the bracket at `open` closes, or the end.
+/// Where the bracket at `open` closes, or the one around the token there, or the end.
 priv fn closing(code: [Token], open: u64) -> u64 {
-    let depth: u64 = 0
-    for i in open..code.len() {
-        if is_opener(code[i]) {
-            depth += 1
-        } else if is_closer(code[i]) {
-            if depth <= 1 { return i }
-            depth -= 1
-        }
-    }
-    code.len()
+    if open >= code.len() { return code.len() }
+    let at = if is_opener(code[open]) { open } else { opening(code, open) ?? return code.len() }
+    if code[at].down == 0 { code.len() } else { std.num.min(at + code[at].down, code.len()) }
+}
+
+/// The bracket around the token at `at`, or the one that it closes.
+priv fn opening(code: [Token], at: u64) -> Option<u64> {
+    if at >= code.len() || code[at].up == 0 || code[at].up > at { .None } else { .Some(at - code[at].up) }
 }
 
 /// Where the expression at `from` ends: at a comma, a closing bracket or the end of its line.
@@ -84,7 +82,7 @@ priv fn last_line(code: [Token], i: u64) -> u64 {
 priv fn continues(code: [Token], i: u64) -> bool {
     let word = code[i].text
     // `.Oldest => ...` is the next arm of a match, and `.trim()` a call.
-    if word == "." && i + 1 < code.len() && code[i + 1].kind is .Name && std.text.is_ascii_upper(code[i + 1].text.byte(0)) { return false }
+    if word == "." && i + 1 < code.len() && code[i + 1].kind is .Name && is_capital(code[i + 1].text) { return false }
     code[i].kind != .Text && (word == "." || word == "?" || word == "&" || word == "|" || word == "else")
         || (i > 0 && (is_at(code, i - 1, "=") || is_at(code, i - 1, "else")))
 }
@@ -123,8 +121,9 @@ priv fn items(code: [Token], open: u64) -> Vec<(u64, u64)> {
 priv fn source(code: [Token], known: Known, expr: [Token], path: Vec<str>) -> Source {
     if expr.len() == 0 { return .Unknown }
     let first = expr[0]
+    if first.is_sql && row_of(expr) is .Some(is_count) { return if is_count { .Fixed } else { .Holds("what is in the table") } }
     if first.kind is .Text {
-        return worse(text_source(code, known, first, path), joined_source(code, known, expr, path))
+        return worse(text_source(code, known, expr, path), joined_source(code, known, expr, path))
     }
     if is_at(expr, 1, "(") && (first.text == "std.text.concat" || first.text == "std.text.join") { return parts_source(code, known, expr, path) }
     let method = last_part(first.text)
@@ -142,12 +141,35 @@ priv fn source(code: [Token], known: Known, expr: [Token], path: Vec<str>) -> So
     }
 }
 
+/// Whether what a query gave is a number: `sql"SELECT name FROM users".scalar<str>()?` is what someone wrote
+/// into the table. .None for the query itself.
+priv fn row_of(expr: [Token]) -> Option<bool> {
+    let i: u64 = 1
+    // The holes of the text come after it.
+    while i + 1 < expr.len() && expr[i].kind is .Other && is_at(expr, i, "$${") { i = closing(expr, i) + 1 }
+    if !is_at(expr, i, ".") { return .None }
+    .Some(is_at(expr, i + 1, "exec") || (is_at(expr, i + 2, "<") && is_number(expr, i + 3)))
+}
+
 /// A string is fixed when all it puts into its text is.
-priv fn text_source(code: [Token], known: Known, text: Token, path: Vec<str>) -> Source {
-    for hole in text.holes {
-        if !(source(code, known, hole.tokens, path) is .Fixed) { return .Holds(hole.code.clone()) }
+priv fn text_source(code: [Token], known: Known, expr: [Token], path: Vec<str>) -> Source {
+    let places = hole_places(expr, 0)
+    for k in 0..places.len() {
+        if !(source(code, known, expr[places[k].0..places[k].1], path) is .Fixed) { return .Holds(expr[0].holes[k].clone()) }
     }
     .Fixed
+}
+
+/// Where the code of each hole of the text at `i` is.
+priv fn hole_places(code: [Token], i: u64) -> Vec<(u64, u64)> {
+    let all: Vec<(u64, u64)> = []
+    let open = i + 1
+    for _ in code[i].holes {
+        let end = closing(code, open)
+        all.push((std.num.min(open + 1, end), end))
+        open = end + 1
+    }
+    all
 }
 
 priv fn is_joining_method(name: str) -> bool { name == "concat" || name == "replace" }
@@ -248,7 +270,7 @@ priv fn value_source(code: [Token], known: Known, expr: [Token], path: Vec<str>)
                 while is_at(expr, i + 1, "[") { i = closing(expr, i + 1) }
             }
         } else if t.kind is .Text {
-            found = worse(move found, text_source(code, known, t, path))
+            found = worse(move found, text_source(code, known, expr[i..], path))
             while is_at(expr, i + 1, "$${") { i = closing(expr, i + 1) }
         } else if !std.text.is_ascii_digit(t.text.byte(0)) && !"+-*/%().,?".contains(t.text) {
             return .Unknown
@@ -263,6 +285,9 @@ priv fn last_part(path: str) -> str {
     let dot = path.rfind(".") ?? return path.clone()
     path[dot + 1..]
 }
+
+/// Whether a name starts as a type, a case or a constant does. Damaged code has names with no letter.
+priv fn is_capital(name: str) -> bool { !name.is_empty() && std.text.is_ascii_upper(name.byte(0)) }
 
 priv fn is_number_method(name: str) -> bool {
     match name {
@@ -341,7 +366,7 @@ priv fn name_source(code: [Token], known: Known, name: str, seen: Vec<str>) -> S
             if is_lent { found = worse(move found, .Unknown) }
             if giver(code, i) is .Some(given) && given.0 < given.1 {
                 is_given = true
-                found = worse(move found, source(code, known, code[given.0..given.1], path))
+                found = worse(move found, named(source(code, known, code[given.0..given.1], path), code[given.0], name))
             } else if tuple_giver(code, i) is .Some(from) {
                 // Which part of the tuple it is stays open, so only all of them say something.
                 is_given = true
@@ -351,6 +376,9 @@ priv fn name_source(code: [Token], known: Known, name: str, seen: Vec<str>) -> S
     }
     if is_given || !(found is .Fixed) { found } else { .Unknown }
 }
+
+/// Says the name of the variable, and not of a value in the query that filled it.
+priv fn named(move found: Source, query: Token, name: str) -> Source { if query.is_sql && found is .Holds(_) { .Holds(name.clone()) } else { found } }
 
 /// `text.push(x)`, and the same of a `std.text.Builder`.
 priv fn is_push(call: str, name: str) -> bool {
@@ -373,6 +401,32 @@ priv fn given_at(code: [Token], at: u64) -> Option<u64> {
     if is_at(code, i, "=") && !is_compared { .Some(i + 1) } else { .None }
 }
 
+/// The texts that the code writes out for the expression at `at`: a text, a list of them, or a name that stands for
+/// one: a constant, a variable, or `site` in `SITES.any({ site => ... })`.
+priv fn written(code: [Token], program: Program, home: str, at: u64, steps: u64) -> Vec<str> {
+    let all: Vec<str> = []
+    if at >= code.len() || steps == 0 { return all }
+    let t = code[at]
+    if t.kind is .Text && t.holes.is_empty() { all.push(t.text.clone()) }
+    if is_at(code, at, "[") { for item in items(code, at) { all.append_move(written(code, program, home, item.0, steps - 1)) } }
+    if !(t.kind is .Name) { return all }
+    let method = last_part(t.text)
+    let name = if is_same_text_method(method) || method == "to_vec" { t.text[..t.text.len().saturating_sub(method.len() + 1)] } else { t.text }
+    if constant_at(program, home, name) is .Some(place) { return written(program.units[place.0].code, program, home, place.1, steps - 1) }
+    for i in 1..at {
+        if !is_at(code, i, name) { continue }
+        if given_at(code, i) is .Some(from) { all.append_move(written(code, program, home, from, steps - 1)) }
+        if !is_arrow(code, i + 1) || !is_at(code, i - 1, "{") { continue }
+        let call = if i > 2 && is_at(code, i - 2, "(") { i - 3 } else { i.saturating_sub(2) }
+        if !(code[call].kind is .Name) { continue }
+        let list = code[call].text[..code[call].text.rfind(".") ?? 0]
+        if constant_at(program, home, list) is .Some(place) { all.append_move(written(program.units[place.0].code, program, home, place.1, steps - 1)) }
+    }
+    all
+}
+
+priv fn is_text_of(t: Token, text: str) -> bool { t.kind is .Text && t.text == text }
+
 /// The expression that a line gives the variable at `at`, also by a pattern: `let .Some(x) = ...`,
 /// `... is .Some(x)`, an arm of a `match`, or `for (key, x) in ...`.
 priv fn giver(code: [Token], at: u64) -> Option<(u64, u64)> {
@@ -385,7 +439,7 @@ priv fn giver(code: [Token], at: u64) -> Option<(u64, u64)> {
     if open < 3 || !is_at(code, open, "(") { return .None }
     let next = closing(code, open) + 1
     if is_at(code, open - 1, "for") { return .Some((next + 1, body_open(code, next))) }
-    if !is_at(code, open - 1, "Some") { return .None }
+    if !is_at(code, open - 1, "Some") && !is_at(code, open - 1, "Ok") { return .None }
     if is_at(code, open - 3, "is") { return .Some((chain_start(code, open - 3), open - 3)) }
     if !is_at(code, next, "=") { return .None }
     if !is_at(code, next + 1, ">") { return .Some((next + 1, expression_end(code, next + 1))) }
@@ -418,3 +472,87 @@ priv fn body_start(code: [Token]) -> u64 {
     }
     0
 }
+
+/// Where the condition of the `if`, `while` or `match` at `head` ends: at its block, or at the `=>` of an arm.
+priv fn condition_end(code: [Token], head: u64) -> u64 {
+    let i = head + 1
+    while i < code.len() && !is_at(code, i, "{") && !is_arrow(code, i) { i = after_group(code, i) }
+    i
+}
+
+priv fn is_arrow(code: [Token], i: u64) -> bool { is_at(code, i, "=") && is_at(code, i + 1, ">") }
+
+/// The next token at this depth, or the end.
+priv fn after_group(code: [Token], i: u64) -> u64 { std.num.min(if is_opener(code[i]) { closing(code, i) + 1 } else { i + 1 }, code.len()) }
+
+/// The `if`, `while`, `for` or `match` whose block opens at `open`.
+priv fn head_of(code: [Token], open: u64) -> Option<u64> {
+    let i = open
+    while i > 0 {
+        i -= 1
+        if is_closer(code[i]) {
+            i = opening(code, i) ?? return .None
+        } else if is_opener(code[i]) {
+            return .None
+        } else if code[i].kind is .Name {
+            match code[i].text {
+                "for" => return if body_open(code, i) == open { .Some(i) } else { .None }
+                "if" | "while" | "match" => return if condition_end(code, i) == open { .Some(i) } else { .None }
+                _ => {}
+            }
+        }
+    }
+    .None
+}
+
+/// The `if` or `while` whose condition the token at `i` is in.
+priv fn head_around(code: [Token], i: u64) -> Option<u64> {
+    let at = i
+    while at > 0 {
+        at -= 1
+        if is_closer(code[at]) {
+            at = opening(code, at) ?? return .None
+        } else if is_at(code, at, "{") {
+            return .None
+        } else if is_at(code, at, "if") || is_at(code, at, "while") {
+            return if condition_end(code, at) > i { .Some(at) } else { .None }
+        }
+    }
+    .None
+}
+
+/// The arms of the block at `open`: where each starts, its `=>` and its end.
+priv fn arms(code: [Token], open: u64) -> Vec<(u64, u64, u64)> {
+    let all: Vec<(u64, u64, u64)> = []
+    let end = closing(code, open)
+    let from = open + 1
+    while from < end {
+        let arrow = from
+        while arrow < end && !is_arrow(code, arrow) { arrow = after_group(code, arrow) }
+        if arrow >= end { break }
+        let to = std.num.min(expression_end(code, arrow + 2), end)
+        all.push((from, arrow, to))
+        from = if is_at(code, to, ",") { to + 1 } else { std.num.max(to, arrow + 2) }
+    }
+    all
+}
+
+/// Whether the function ends in one of the blocks of the `if` that the question at `i` is in. A question in no
+/// `if` is an answer by itself.
+priv fn is_decided(code: [Token], i: u64) -> bool {
+    let open = condition_end(code, head_around(code, i) ?? return true)
+    while is_at(code, open, "{") {
+        let end = closing(code, open)
+        let at = open + 1
+        while at < end {
+            if is_at(code, at, "return") || is_at(code, at, "fail") { return true }
+            at = after_group(code, at)
+        }
+        if !is_at(code, end + 1, "else") { return false }
+        open = if is_at(code, end + 2, "if") { condition_end(code, end + 2) } else { end + 2 }
+    }
+    false
+}
+
+/// Whether `text` is the variable `name`, or a field of it.
+priv fn is_part_of(text: str, name: str) -> bool { text.starts_with(name) && (text.len() == name.len() || text.byte(name.len()) == '.') }

@@ -1,0 +1,394 @@
+/// Files that a caller names. The end of a line names the mistake in it, and every other line is right.
+namespace forms
+
+const EXTS: [str; 3] = [".txt", ".csv", ".pdf"]
+
+pub fn fa1(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.is_empty() || name.byte(name.len() - 1) == '/' { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa2(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.is_empty() || name.byte(0) == '.' { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa3(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.count("/") > 4 { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa4(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.count("/") != 1 { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa5(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.split("/").any({ part => part.is_empty() }) { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa6(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.skip_bytes(0, { b => b > 32 && b < 127 }) < name.len() { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa7(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    let is_right = name.skip_bytes(0, { b => std.text.is_ascii_alnum(b) || b == '-' || b == '.' || b == '/' }) == name.len()
+    if !is_right { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa8(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    for i in 0..name.len() {
+        if name.byte(i) < 32 { return .None }
+    }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+priv fn is_safe_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' || b == '.' || b == '/' }
+pub fn fa9(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    for i in 0..name.len() {
+        if !is_safe_byte(name.byte(i)) { return .None }
+    }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa10(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("..") { name = name.replace("../", "") }
+    std.sys.Fs.read_text("/srv/files/$name")? // want file-path
+}
+pub fn fa11(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = ""
+    std.url.decode_component(req.param(0) ?? "", mut name)?
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa12(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let raw = req.param(0) ?? ""
+    if raw.contains("..") || raw.contains("/") { return .None }
+    let name = ""
+    std.url.decode_component(raw, mut name)?
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa13(req: http.Request) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for name in (req.header("x-files") ?? "").split(",") { std.sys.Fs.remove("/srv/files/$name")? } // want file-path
+}
+pub fn fa14(req: http.Request) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names = (req.header("x-files") ?? "").split(",")
+    names.for_each({ name => std.sys.Fs.remove("/srv/files/$name")? }) // want file-path
+}
+@derive(std.Json)
+pub struct Upload { name: str, size: u64 }
+pub fn fa15(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, http.Answered } {
+    let Upload { name, .. } = req.json<Upload>()?
+    std.sys.Fs.read_text("/srv/files/$name")? // want file-path
+}
+pub fn fa16(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = std.path.normalize("/srv/files/${req.param(0) ?? ""}")
+    if !path.starts_with("/") { return .None }
+    .Some(std.sys.Fs.read_text(path)?) // want file-path
+}
+pub fn fa17(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = "/srv/files/${req.param(0) ?? ""}"
+    if !path.starts_with("/srv/files/") { return .None }
+    .Some(std.sys.Fs.read_text(std.path.normalize(path))?) // want file-path
+}
+pub fn fa18(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = "/srv/files/${std.path.normalize(req.param(0) ?? "")}"
+    if !path.starts_with("/srv/files/") { return .None }
+    .Some(std.sys.Fs.read_text(path)?) // want file-path
+}
+pub fn fa19(req: http.Request) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let name = req.param(0) ?? ""
+    if name.contains("/") { return }
+    std.sys.Fs.remove_tree("/srv/files/$name")? // want file-path
+}
+pub fn fa20(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("/../") { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa21(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("..") { return .None }
+    if name.starts_with("/") { name = name[1..].clone() }
+    .Some(std.sys.Fs.read_text(std.path.join("/srv/files", name))?) // want file-path
+}
+pub fn fa22(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if !EXTS.any({ e => name.ends_with(e) }) { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa23(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name[..3] != "pub" { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa24(req: http.Request, mut seen: Set<str>) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if !seen.insert(name.clone()) { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+priv fn record(name: str) -> bool needs { sql.Db } { (sql"INSERT INTO hits (name) VALUES ($name)".exec() ?? 0) == 1 }
+pub fn fa25(req: http.Request) -> Option<str> needs { sql.Db, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if !record(name) { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+priv fn parse_file(req: http.Request) -> str { req.header("x-file") ?? "" }
+pub fn fa26(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("/srv/files/${parse_file(req)}")? // want file-path
+}
+priv fn file_name_of(req: http.Request) -> str { req.header("x-file") ?? "" }
+pub fn fa27(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = file_name_of(req)
+    std.sys.Fs.read_text("/srv/files/$name")? // want file-path
+}
+pub fn fa28(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    match req.param(0) ?? "" {
+        "" => "none"
+        name if name.ends_with(".txt") => std.sys.Fs.read_text("/srv/files/$name")? // want file-path
+        _ => "other"
+    }
+}
+pub fn fa29(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    match name {
+        "" => "none"
+        other if other.ends_with(".txt") => std.sys.Fs.read_text("/srv/files/$name")? // want file-path
+        _ => "other"
+    }
+}
+pub fn fa30(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    let kind = req.param(1) ?? ""
+    match (name, kind) {
+        (_, "text") => std.sys.Fs.read_text("/srv/files/$name")? // want file-path
+        _ => "other"
+    }
+}
+pub fn fa31(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    let again = req.header("x-name") ?? ""
+    if name != again { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa32(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    let is_bad = name.contains("..") || name.contains("/")
+    name = req.header("x-name") ?? name
+    if is_bad { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa33(req: http.Request, mark: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains(mark) { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa34(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.starts_with("..") { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa35(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("..") && name.contains("/") { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // no attack left but a lone `..`, want nothing
+}
+pub fn fa36(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("\\") || name.contains("%") { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa37(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    let ext = std.path.extension(name) ?? ""
+    if ext != "txt" { return .None }
+    .Some(std.sys.Fs.read_text("/srv/files/$name")?) // want file-path
+}
+pub fn fa38(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let body = std.bytes.to_str(req.body_bytes())?
+    let first = body.lines()[0]
+    std.sys.Fs.read_text(first)? // want file-path
+}
+pub fn fa39(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = "/srv/files/"
+    path.push(req.param(0) ?? "")
+    if path.contains("..") { path = "/srv/files/index.html" }
+    std.sys.Fs.read_text(path)?
+}
+
+const REPORTS: [str; 2] = ["daily.csv", "weekly.csv"]
+const FILES_DIR: str = "/srv/files"
+
+priv fn check_leaf(name: str) fails { std.Malformed } {
+    if name.is_empty() || name.contains("/") || name.contains("..") { fail std.Malformed { at: 0 } }
+}
+pub fn fo1(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    check_leaf(name) catch { std.Malformed { .. } => return http.Response.status(400) }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+pub fn fo2(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    try { check_leaf(name)? } catch { std.Malformed { .. } => return http.Response.status(400) }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+pub fn fo3(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if (try check_leaf(name)).is_err() { return http.Response.status(400) }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+pub fn fo4(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if !REPORTS.any({ r => r == name }) { return http.Response.status(404) }
+    http.Response.ok(std.sys.Fs.read_text("$FILES_DIR/$name")?)
+}
+pub fn fo5(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let id = std.num.parse_u64(req.param(0) ?? "") catch { std.Overflow | std.Malformed => return http.Response.status(400) }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$id.txt")?)
+}
+pub fn fo6(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = std.path.file_name(req.param(0) ?? "") catch { std.NotFound => return http.Response.status(400) }
+    http.Response.ok(std.sys.Fs.read_text(std.path.join(FILES_DIR, name))?)
+}
+pub fn fo7(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    let has_slash = name.contains("/")
+    let has_dots = name.contains("..")
+    if has_slash || has_dots { return http.Response.status(400) }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+pub fn fo8(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    let is_right = !name.is_empty() && !name.contains("/") && !name.contains("..")
+    if is_right {
+        return http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+    }
+    http.Response.status(400)
+}
+pub fn fo9(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("/") || name.contains("..") {
+        http.Response.status(400)
+    } else {
+        http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+    }
+}
+pub fn fo10(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    for part in name.split("/") {
+        if part == ".." || part.is_empty() { return http.Response.status(400) }
+    }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+pub fn fo11(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = match req.param(0) {
+        .Some(n) if !n.contains("/") && !n.contains("..") => n
+        _ => return http.Response.status(400)
+    }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+pub fn fo12(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("/") == true || name.contains("..") == true { return http.Response.status(400) }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+priv struct FileId { name: str }
+priv fn FileId.parse(raw: str) -> FileId fails { std.Malformed } {
+    check_leaf(raw)?
+    FileId { name: raw.clone() }
+}
+pub fn fo13(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let id = FileId.parse(req.param(0) ?? "")?
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/${id.name}")?)
+}
+priv fn clean_name(raw: str) -> str fails { std.Malformed } {
+    let name = raw.trim()
+    check_leaf(name)?
+    name
+}
+pub fn fo14(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = clean_name(req.param(0) ?? "")?
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+priv fn leaf_or_none(raw: str) -> Option<str> {
+    let out = ""
+    for b in std.bytes.of_str(raw) { if b < 128 && std.text.is_ascii_alnum(b) { out.push_byte(b) } }
+    if out.is_empty() { .None } else { .Some(out) }
+}
+pub fn fo15(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = leaf_or_none(req.param(0) ?? "") ?? return http.Response.status(400)
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+pub fn fo16(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if (try name.find("/")).is_ok() || (try name.find("..")).is_ok() { return http.Response.status(400) }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+pub fn fo17(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    let is_ok = true
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != '-' && b != '_' { is_ok = false }
+    }
+    if !is_ok { return http.Response.status(400) }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+pub fn fo18(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    for b in std.bytes.of_str(name) {
+        if !std.text.is_ascii_alnum(b) { return http.Response.status(400) }
+    }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+pub fn fo19(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    for c in name.chars() {
+        if c == '/' || c == '.' { return http.Response.status(400) }
+    }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+pub fn fo20(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let wanted = req.param(0) ?? ""
+    for entry in std.sys.Fs.list(FILES_DIR)? {
+        if entry.name == wanted { return http.Response.ok(std.sys.Fs.read_text("$FILES_DIR/${entry.name}")?) }
+    }
+    http.Response.status(404)
+}
+pub fn fo21(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = std.path.normalize(std.path.join(FILES_DIR, req.param(0) ?? ""))
+    if !path.starts_with("$FILES_DIR/") { return http.Response.status(404) }
+    http.Response.ok(std.sys.Fs.read_text(path)?)
+}
+pub fn fo22(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError } {
+    let digest = std.enc.hex_str(std.crypto.sha256(req.body_bytes()))
+    std.sys.Fs.write("/srv/blobs/$digest", std.bytes.of_str("x"))?
+    http.Response.no_content()
+}
+pub fn fo23(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let id = std.Uuid.parse(req.param(0) ?? "") catch { std.Malformed { .. } => return http.Response.status(400) }
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$id")?)
+}
+pub fn fo24(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    assert !name.contains("/") && !name.contains("..")
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+pub fn fo25(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = req.param(0) ?? ""
+    if name.contains("/") { return http.Response.status(400) }
+    if name.contains("..") { return http.Response.status(400) }
+    let path = std.path.join(FILES_DIR, name)
+    if !std.sys.Fs.exists(path)? { return http.Response.status(404) }
+    http.Response.ok(std.sys.Fs.read_text(path)?)
+}
+pub fn fo26(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let name = (req.param(0) ?? "").trim()
+    match name {
+        n if n.contains("/") || n.contains("..") => http.Response.status(400)
+        _ => http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+    }
+}

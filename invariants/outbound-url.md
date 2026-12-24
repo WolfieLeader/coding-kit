@@ -2,7 +2,7 @@
 
 A server that fetches any address it is given also fetches the ones only it can reach: the cloud's metadata service and every internal API. Choose the host in the code.
 
-Checked by `coding-kit.ssrf` (TypeScript), `G704` (Go) and nothing yet (Blood).
+Checked by `coding-kit.ssrf` (TypeScript), `G704` (Go) and `request-url` (Blood).
 
 ## Bad: the caller sends the address
 
@@ -92,7 +92,17 @@ func send(w http.ResponseWriter, r *http.Request, client *http.Client) {
 
 > **Go differs:** gosec follows what the request's own methods return, and not a body that is decoded into a struct.
 
-> **No Blood case:** its kit has no rule to compare yet.
+```blood
+namespace app
+
+@derive(std.Json)
+pub struct Hook { url: str }
+
+pub fn send(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError, http.Answered } {
+    let hook = req.json<Hook>()?
+    http.Client.get(hook.url)?.status // bad
+}
+```
 
 ## Good: the host is ours
 

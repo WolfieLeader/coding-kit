@@ -1,0 +1,58 @@
+namespace clean
+
+pub fn hash_password(password: std.Redacted<str>, salt: [u8]) -> Vec<u8> fails { std.crypto.Argon2Error } {
+    let bytes = std.bytes.of_str(password.expose())
+    std.crypto.argon2id(bytes.view_of(), salt, 19_456, 2, 1, 32)?
+}
+
+pub fn reset_token() -> Vec<u8> needs { std.sys.Random } fails { std.os.Errno } { std.sys.Random.bytes(32)? }
+
+/// The same numbers each time, for a picture.
+pub fn pick_colour(day: u64) -> u64 {
+    let rng = std.rand.seeded(day)
+    rng.next() % 6
+}
+
+/// Names a file by what is in it. Nobody trusts the file for its name.
+pub fn cache_name(file: [u8]) -> [u8; 16] { std.crypto.md5(file) }
+
+/// The handshake of a WebSocket wants SHA-1.
+pub fn accept_key(key: str) -> [u8; 20] {
+    let bytes = std.bytes.of_str("${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+    std.crypto.sha1(bytes.view_of())
+}
+
+pub fn seal(key: [u8], plain: [u8]) -> std.bytes.Bytes needs { std.sys.Random } fails { std.crypto.AeadError, std.os.Errno } {
+    let out = std.bytes.Bytes.new()
+    let nonce = std.sys.Random.bytes(12)?
+    std.crypto.aes_gcm_seal(key, nonce, [], plain, mut out)?
+    out
+}
+
+/// The name of a setting, and not what is in it.
+pub const API_KEY: str = "OPENAI_API_KEY"
+
+pub fn session_secret() -> Option<std.Redacted<str>> needs { std.sys.Env } {
+    let secret = std.sys.Env.var("SESSION_SECRET") ?? return .None
+    .Some(std.Redacted.new(move secret))
+}
+
+pub fn read_token(token: str, key: jwt.VerifyingKey, now: i64) -> jwt.Token fails { jwt.Error } {
+    jwt.verify(token, key, jwt.Validation.new(.HS256, now))?
+}
+
+pub fn issue_token(user: str, now: i64, key: jwt.SigningKey) -> str fails { jwt.Error } {
+    let claims = jwt.Claims { sub: .Some(user.clone()), exp: .Some(now + 900) }
+    jwt.sign(jwt.Header { alg: .HS256 }, claims, key)?
+}
+
+/// How long a retry waits, in a function that has a token too.
+pub fn wait_ms(token: str, seed: u64) -> u64 {
+    let rng = std.rand.seeded(seed)
+    rng.next() % 1000 + token.len()
+}
+
+pub const PASSWORD_LABEL: str = "Password"
+pub const CSRF_TOKEN: str = "x-csrf-token"
+pub const DB_PASSWORD: str = "projects/app/secrets/db"
+pub const NEW_PASSWORD: str = "At least 12 characters"

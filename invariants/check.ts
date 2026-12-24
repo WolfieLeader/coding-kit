@@ -100,5 +100,5 @@ try {
   if (!hasBlood) console.log("Blood isn't installed, so its cases did not run. CI runs them.");
   if (failed) process.exitCode = 1;
 } finally {
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 }

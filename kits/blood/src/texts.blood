@@ -1,0 +1,320 @@
+/// What Blood's functions of text, paths and addresses give for a text of a run (run.blood). It calls the
+/// functions themselves, so it can't be wrong about one.
+namespace coding_kit
+
+/// The texts of a call, where what it comes to is certain. A text of ours counts as a word that is in no text of
+/// the caller.
+priv fn settled(args: Vec<Argument>) -> Option<Vec<str>> {
+    let is_about_bad = args.any({ a => is_bad(a.value) })
+    let all: Vec<str> = []
+    for arg in args {
+        if arg.block is .Some(_) { return .None }
+        let text = shown(arg.value)
+        let is_open = is_loose(text) || arg.value.owner == .Theirs || (!is_about_bad && (text.contains(OUR_TEXT) || arg.value.what is .Unknown))
+        if is_open { return .None }
+        all.push(text)
+    }
+    .Some(all)
+}
+
+/// The same text with something done to it.
+priv fn changed(move text: str, v: Value) -> Value { Value { type_name: v.type_name.clone(), ..text_value(text, v.owner) } }
+
+priv fn missing(name: str) -> Value { failed(case_value(name.clone(), [])) }
+
+/// A function of std.text, or the method of a text. Its first argument is the text.
+priv fn text_call(program: Program, code: [Token], method: str, args: Vec<Argument>, mut r: Run) -> Value fails { Left } {
+    let value = args[0].value
+    let path = args[0].lent
+    let given = if args.len() > 1 { args[1].value.clone() } else { text_value("", .Ours) }
+    match method {
+        "clone" | "to_owned" | "to_str" | "finish" | "as_str" | "as_bytes" | "bytes" | "view_of" | "into_bytes" | "into_str" | "into_vec" | "to_vec" | "of_str" | "from_vec" | "from_str" | "from_utf8" | "from_utf8_lossy" | "from_utf8_slice" | "from_bytes" | "to_str_lossy" | "into_str_lossy" | "to_str_ascii" | "expose" | "chars" | "iter" | "fold" => return value.clone()
+        "concat" | "join_raw" => {
+            let next = joined(value, given)
+            if !is_bad(value) || !is_link(value) { arrive_link(r.call.0, next, mut r) }
+            return next
+        }
+        "push" | "push_str" | "push_bytes" | "push_utf8" | "push_utf8_lossy" | "push_char" | "push_u64" | "push_i64" | "push_line" => {
+            let next = joined(value, given)
+            if is_bad(given) && !is_link(given) { arrive_link(r.call.0, next, mut r) }
+            assign(path, if method == "push_line" { joined(next, text_value("\n", .Ours)) } else { next }, mut r)
+            return unit()
+        }
+        "push_byte" | "push_ascii" | "push_scalar" => {
+            assign(path, joined(value, if bytes_text([given.clone()]) is .Some(text) { text_value(text, given.owner) } else { given.clone() }), mut r)
+            return unit()
+        }
+        "clear" | "zeroize" => {
+            assign(path, text_value("", .Ours), mut r)
+            return unit()
+        }
+        "skip_bytes" | "rskip_bytes" | "find_byte_from" | "trim_bytes" | "any" | "all" | "filter" | "map" | "for_each" | "find_index" | "position" => return by_bytes(program, code, method, args, mut r)?
+        "is_ascii_digit" | "is_ascii_alnum" | "is_ascii_alpha" | "is_ascii_upper" | "is_ascii_lower" | "is_ascii_space" | "is_ascii_hexdigit" | "ascii_lower" | "ascii_upper" => return byte_call(method, value)
+        _ => {}
+    }
+    if (method == "join" || method == "join_str" || method == "normalize" || method == "file_name" || method == "extension" || method == "parent" || method == "is_abs") && path_call(method, args, r) is .Some(found) { return found }
+    let texts = settled(args) ?? return unsettled_call(method, value, given, args.any({ a => is_bad(a.value) }), mut r)
+    let text = texts[0]
+    let other = if texts.len() > 1 { texts[1].clone() } else { "" }
+    match method {
+        "contains" => truth_value(text.contains(other))
+        "starts_with" => truth_value(text.starts_with(other))
+        "ends_with" => truth_value(text.ends_with(other))
+        "eq" => truth_value(text == other)
+        "eq_ignore_ascii_case" => truth_value(text.eq_ignore_ascii_case(other))
+        "is_empty" => truth_value(text.is_empty())
+        "is_ascii" => truth_value(text.is_ascii())
+        "is_char_boundary" => truth_value(true)
+        "len" | "char_count" => number_value(text.len().to_i64())
+        "count" => number_value(text.count(other).to_i64())
+        "byte" | "get" => if given.what is .Number(n) && n >= 0 && n.to_u64() < text.len() { number_value(text.byte(n.to_u64()).to_i64()) } else if method == "get" { nothing() } else { fail .Stop }
+        "find" => number_value((text.find(other) catch { std.NotFound => return missing("NotFound") }).to_i64())
+        "rfind" => number_value((text.rfind(other) catch { std.NotFound => return missing("NotFound") }).to_i64())
+        "find_from" => {
+            let .Number(from) = (if args.len() > 2 { args[2].value.clone() } else { number_value(0) }).what else { return unknown(.Ours) }
+            number_value((text.find_from(other, from.to_u64()) catch { std.NotFound => return missing("NotFound") }).to_i64())
+        }
+        "strip_prefix" => if text.starts_with(other) { changed(text[other.len()..].clone(), value) } else { missing("NotFound") }
+        "strip_suffix" => if text.ends_with(other) { changed(text[..text.len() - other.len()].clone(), value) } else { missing("NotFound") }
+        "trim" | "trim_view" => changed(text.trim(), value)
+        "trim_start" | "trim_start_view" => changed(text.trim_start(), value)
+        "trim_end" | "trim_end_view" => changed(text.trim_end(), value)
+        "trim_matches" => changed(text.trim_matches(other), value)
+        "lower" | "ascii_lower_str" => changed(text.lower(), value)
+        "upper" | "ascii_upper_str" => changed(text.upper(), value)
+        "replace" => if other.is_empty() || texts.len() < 3 { value.clone() } else { text_value(text.replace(other, texts[2]), if is_bad(value) || is_bad(args[2].value) { .Bad } else { .Ours }) }
+        "replace_ascii_byte" => {
+            let from = bytes_text([given.clone()]) ?? return value.clone()
+            let to = bytes_text([args[args.len() - 1].value.clone()]) ?? return value.clone()
+            changed(text.replace(from, to), value)
+        }
+        "split" | "split_views" => text_list(if other.is_empty() { [text.clone()] } else { text.split(other) }, value)
+        "splitn" => {
+            let .Number(n) = args[args.len() - 1].value.what else { return unknown(value.owner) }
+            text_list(if other.is_empty() || n < 1 { [text.clone()] } else { text.splitn(other, n.to_u64()) }, value)
+        }
+        "lines" | "lines_views" => text_list(text.lines(), value)
+        "split_whitespace" | "words_views" => text_list(text.split_whitespace(), value)
+        "split_once" | "rsplit_once" => {
+            let at = (if method == "split_once" { text.find(other) ?? text.len() } else { text.rfind(other) ?? text.len() })
+            if at == text.len() { return missing("NotFound") }
+            case_value("Pair", [("before", changed(text[..at].clone(), value)), ("after", changed(text[at + other.len()..].clone(), value))])
+        }
+        "cmp" => unknown(.Ours)
+        _ => other_text_call(method, text, args, r)
+    }
+}
+
+priv fn text_list(move texts: Vec<str>, v: Value) -> Value { Value { what: .Items([changed(text.clone(), v) for text in texts]), owner: v.owner } }
+
+/// A method that isn't in the list above.
+priv fn other_text_call(method: str, text: str, args: Vec<Argument>, r: Run) -> Value {
+    if method == "parse_u64" || method == "parse_i64" || method == "parse_u32" || method == "parse_i32" || method == "parse_u16" || method == "parse_u8" {
+        let n = text.parse_i64() catch { std.Overflow | std.Malformed => return missing("Malformed") }
+        return if n < 0 && method.starts_with("parse_u") { missing("Malformed") } else { number_value(n) }
+    }
+    let has_bad = args.any({ a => is_bad(a.value) })
+    if answer_by_name(method, has_bad, r) is .Some(value) { return value }
+    // A text that does harm is no date, no number and no UUID.
+    if method.starts_with("parse") && has_bad { return missing("Malformed") }
+    if !has_bad || is_number_method(method) || names_any(method, HARMLESS) { unknown(.Ours) } else { bad_text(r) }
+}
+
+/// What a method says of a text that nobody knows, or only a part of.
+priv fn unsettled_call(method: str, value: Value, given: Value, has_bad: bool, mut r: Run) -> Value {
+    let text = shown(value)
+    let other = shown(given)
+    match method {
+        "contains" => give_hint(value, given, false, false, mut r)
+        "starts_with" | "strip_prefix" => give_hint(value, given, true, false, mut r)
+        "ends_with" | "strip_suffix" => give_hint(value, given, false, true, mut r)
+        "eq_ignore_ascii_case" | "eq" => give_hint(value, given, true, true, mut r)
+        "split_once" | "rsplit_once" => {
+            give_hint(value, given, false, false, mut r)
+            return case_value("Pair", [("before", loose(value)), ("after", loose(value))])
+        }
+        "split" | "splitn" | "split_views" | "lines" | "lines_views" | "split_whitespace" => return unknown(value.owner)
+        "len" | "char_count" if is_bad(value) => return Value { what: .Unknown, type_name: LENGTH }
+        "find" | "rfind" | "find_from" | "count" => {
+            give_hint(value, given, false, false, mut r)
+            return unknown(.Ours)
+        }
+        "byte" | "get" | "len" | "char_count" => return unknown(.Ours)
+        _ => {}
+    }
+    if method.starts_with("parse_") || is_number_method(method) || names_any(method, HARMLESS) { return unknown(.Ours) }
+    if answer_by_name(method, has_bad, r) is .Some(answer) { return answer }
+    // Someone without a session has none, and no empty one.
+    if method == "is_empty" && is_login(value.place) { return truth_value(false) }
+    let is_question = ["contains", "starts_with", "ends_with", "eq", "eq_ignore_ascii_case", "is_empty", "is_ascii"].any({ word => word == method })
+    if !is_question { return if has_bad { bad_text(r) } else if text.contains(FAILURE) { value.clone() } else { unknown(value.owner) } }
+    if r.quest.aim == .Live && says_home(other) is .Some(is_home) { return truth_value(!is_home) }
+    // The part that is known can be enough.
+    if is_loose(other) || other.contains(OUR_TEXT) || given.owner == .Theirs { return unknown(.Ours) }
+    let start = text[..first_loose(text)]
+    match method {
+        "contains" => if text.contains(other) { truth_value(true) } else { unknown(.Ours) }
+        "starts_with" => if start.starts_with(other) { truth_value(true) } else if start.len() >= other.len() || !other.starts_with(start) { truth_value(false) } else { unknown(.Ours) }
+        _ => unknown(.Ours)
+    }
+}
+
+/// Where the first part of a text is that nobody knows.
+priv fn first_loose(text: str) -> u64 {
+    let at = text.len()
+    for part in [ANY_TEXT, THEIR_TEXT, OUR_TEXT, FAILURE] { at = std.num.min(at, text.find(part) ?? at) }
+    at
+}
+
+/// The methods that ask about each byte.
+priv fn by_bytes(program: Program, code: [Token], method: str, args: Vec<Argument>, mut r: Run) -> Value fails { Left } {
+    let value = args[0].value
+    let given = args[args.len() - 1]
+    let whole = shown(value)
+    if is_loose(whole) || (value.owner != .Bad && whole.contains(OUR_TEXT)) { return if method == "trim_bytes" || method == "filter" || method == "map" { value.clone() } else { unknown(.Ours) } }
+    let start: u64 = if args.len() > 2 && args[1].value.what is .Number(n) && n >= 0 { std.num.min(n.to_u64(), whole.len()) } else { 0 }
+    let kept: Vec<Value> = []
+    if method == "trim_bytes" || method == "rskip_bytes" {
+        let end = if method == "rskip_bytes" { start } else { whole.len() }
+        while end > 0 && is_yes(run_given(program, code, given, [byte_value(whole, end - 1)], mut r)?, mut r) { end -= 1 }
+        if method == "rskip_bytes" { return number_value(end.to_i64()) }
+        start = 0
+        while start < end && is_yes(run_given(program, code, given, [byte_value(whole, start)], mut r)?, mut r) { start += 1 }
+        return changed(whole[start..end].clone(), value)
+    }
+    for i in start..whole.len() {
+        let answer = run_given(program, code, given, [byte_value(whole, i)], mut r)?
+        match method {
+            "skip_bytes" => if !is_yes(answer, mut r) { return number_value(i.to_i64()) }
+            "find_byte_from" | "find_index" | "position" => if is_yes(answer, mut r) { return number_value(i.to_i64()) }
+            "any" => if is_yes(answer, mut r) { return truth_value(true) }
+            "all" => if !is_yes(answer, mut r) { return truth_value(false) }
+            "filter" => if is_yes(answer, mut r) { kept.push(byte_value(whole, i)) }
+            "map" => kept.push(answer)
+            _ => {}
+        }
+    }
+    match method {
+        "skip_bytes" => number_value(whole.len().to_i64())
+        "any" => truth_value(false)
+        "all" => truth_value(true)
+        "filter" | "map" => Value { what: .Items(kept), owner: value.owner }
+        _ => nothing()
+    }
+}
+
+priv fn byte_value(text: str, i: u64) -> Value { number_value(text.byte(i).to_i64()) }
+
+/// A question about one byte.
+priv fn byte_call(method: str, value: Value) -> Value {
+    let .Number(n) = value.what else { return unknown(.Ours) }
+    if n < 0 || n > 255 { return unknown(.Ours) }
+    let b = n.to_u8()
+    match method {
+        "is_ascii_digit" => truth_value(std.text.is_ascii_digit(b))
+        "is_ascii_alnum" => truth_value(std.text.is_ascii_alnum(b))
+        "is_ascii_alpha" => truth_value(std.text.is_ascii_alpha(b))
+        "is_ascii_upper" => truth_value(std.text.is_ascii_upper(b))
+        "is_ascii_lower" => truth_value(std.text.is_ascii_lower(b))
+        "is_ascii_space" => truth_value(std.text.is_ascii_space(b))
+        "is_ascii_hexdigit" => truth_value(std.text.is_ascii_hexdigit(b))
+        "ascii_lower" => number_value(std.text.ascii_lower(b).to_i64())
+        _ => number_value(std.text.ascii_upper(b).to_i64())
+    }
+}
+
+/// A function of std.path, on a server.
+priv fn path_call(method: str, args: Vec<Argument>, r: Run) -> Option<Value> {
+    // `file_name_in(.Posix, path)`.
+    let own = if method.ends_with("_in") { args[1..].to_vec() } else { args.clone() }
+    if own.is_empty() { return .None }
+    let name = method.replace("_in", "").replace("_view", "")
+    let value = own[0].value
+    let owner = if own.any({ a => is_bad(a.value) }) { Owner.Bad } else { value.owner }
+    let texts = settled(own) ?? return if ["join", "join_str", "normalize", "resolve", "file_name", "parent", "relative"].any({ word => word == name }) {
+        .Some(if owner == .Bad { bad_text(r) } else { unknown(owner) })
+    } else if name == "extension" {
+        .Some(loose(value))
+    } else {
+        .None
+    }
+    let text = texts[0]
+    let other = if texts.len() > 1 { texts[1].clone() } else { "" }
+    let found = match name {
+        "join" | "join_str" => std.path.join_in(.Posix, text, other)
+        "normalize" => std.path.normalize_in(.Posix, text)
+        "resolve" => std.path.normalize_in(.Posix, std.path.join_in(.Posix, "/$OUR_TEXT", text))
+        "relative" => std.path.relative_in(.Posix, text, other)
+        "file_name" => std.path.file_name_in(.Posix, text) catch { std.NotFound => return .Some(missing("NotFound")) }
+        "extension" => std.path.extension_in(.Posix, text) catch { std.NotFound => return .Some(missing("NotFound")) }
+        "parent" => std.path.parent_in(.Posix, text) catch { std.NotFound => return .Some(missing("NotFound")) }
+        "with_extension" => std.path.with_extension_in(.Posix, text, other) catch { std.NotFound => return .Some(missing("NotFound")) }
+        "is_abs" => return .Some(truth_value(std.path.is_abs_in(.Posix, text)))
+        "is_under" => return .Some(truth_value(std.path.is_under_in(.Posix, text, other)))
+        _ => return .None
+    }
+    .Some(text_value(found, owner))
+}
+
+/// An address, as the browser and Blood's HTTP client read it. A text of ours that starts one is a whole site.
+priv fn read_url(text: str) -> Option<std.url.Url> {
+    let whole = if text.starts_with(OUR_TEXT) || text.starts_with(THEIR_TEXT) { "https://$text" } else { text.clone() }
+    .Some(std.url.parse(whole) catch { std.Malformed => return .None })
+}
+
+priv fn url_part(name: str, text: str, owner: Owner) -> (str, Value) { (name.clone(), text_value(text.clone(), owner)) }
+
+priv fn url_value(url: std.url.Url, owner: Owner) -> Value {
+    let port = if url.port is .Some(n) { number_value(n.to_i64()) } else { nothing() }
+    case_value("Url", [url_part("text", url.text, owner), url_part("scheme", url.scheme, owner), url_part("userinfo", url.userinfo, owner), url_part("host", url.host, owner), ("port", port), url_part("path", url.path, owner), url_part("target", url.path, owner), url_part("query", url.query ?? "", owner), url_part("fragment", url.fragment ?? "", owner)])
+}
+
+/// A function of std.url.
+priv fn url_call(method: str, args: Vec<Argument>, mut r: Run) -> Value {
+    let owner = if args.any({ a => is_bad(a.value) }) { Owner.Bad } else { args[0].value.owner }
+    let last = args[args.len() - 1]
+    match method {
+        "parse" | "parse_bytes" | "parse_view" | "parse_url" | "resolve" => {
+            let texts = settled(args) ?? return Value { what: .Unknown, owner, type_name: "std.url.Url" }
+            let url = if method == "resolve" { resolved(texts[0], texts[texts.len() - 1]) } else { read_url(texts[0]) }
+            if url is .Some(found) { url_value(found, owner) } else { missing("Malformed") }
+        }
+        "decode_component" | "decode_segment" | "decode_form" if args.len() == 2 => {
+            let texts = settled(args) ?? {
+                assign(last.lent, if owner == .Bad { bad_text(r) } else { unknown(owner) }, mut r)
+                return unit()
+            }
+            let text = ""
+            std.url.decode_component(texts[0], mut text) catch { std.Malformed => return missing("Malformed") }
+            assign(last.lent, joined(last.value, text_value(text, args[0].value.owner)), mut r)
+            unit()
+        }
+        _ => {
+            // What is encoded has no `/`, and no name of a site.
+            if !args[0].lent.is_empty() { assign(args[0].lent, joined(args[0].value, unknown(.Ours)), mut r) }
+            if !args[0].lent.is_empty() || method.contains("encode") || owner != .Bad { return unknown(.Ours) }
+            if method == "next_param" { case_value("Param", [("key", loose(args[0].value)), ("value", bad_text(r))]) } else { bad_text(r) }
+        }
+    }
+}
+
+priv fn resolved(base: str, reference: str) -> Option<std.url.Url> {
+    let site = read_url(base) ?? return .None
+    .Some(std.url.resolve(site.href(), reference) catch { std.Malformed => return .None })
+}
+
+/// A method of an address.
+priv fn url_method(method: str, value: Value, args: Vec<Argument>, mut r: Run) -> Value {
+    let text = field_of(value, "text") ?? return unknown(value.owner)
+    let url = read_url(shown(text)) ?? return unknown(.Ours)
+    match method {
+        "origin" => changed(url.origin(), text)
+        "href" | "to_str" | "clone_text" => changed(url.href(), text)
+        "resolve" => {
+            let whole: Vec<Argument> = [Argument { value: text.clone(), from: 0 }]
+            for arg in args { whole.push(arg.clone()) }
+            url_call("resolve", whole, mut r)
+        }
+        _ => value.clone()
+    }
+}

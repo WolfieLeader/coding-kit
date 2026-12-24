@@ -2,9 +2,7 @@
 
 The middle part of a JSON Web Token is plain text that anyone can write. Only the signature says that we wrote it.
 
-Checked by `require-token-checks` (TypeScript) and `tokencheck` (Go).
-
-> **No Blood case:** its kit has no rule to compare yet.
+Checked by `require-token-checks` (TypeScript), `tokencheck` (Go) and `token-expiry` (Blood).
 
 ## Bad: the token is read and nothing is checked
 
@@ -34,6 +32,8 @@ func userOf(raw string) (string, error) {
 }
 ```
 
+> **No Blood case:** its `jwt` package reads only the header of a token without checking it, and never the claims.
+
 ## Bad: a token that works forever
 
 ```ts
@@ -51,6 +51,14 @@ import "github.com/golang-jwt/jwt/v5"
 
 func issue(userID string, key []byte) (string, error) {
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": userID}).SignedString(key) // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn issue(user: str, key: jwt.SigningKey) -> str fails { jwt.Error } {
+    jwt.sign(jwt.Header { alg: .HS256 }, jwt.Claims { sub: .Some(user.clone()) }, key)? // bad
 }
 ```
 
@@ -93,6 +101,19 @@ func userOf(raw string, key jwt.Keyfunc) (string, error) {
 }
 ```
 
+```blood
+namespace app
+
+pub fn issue(user: str, now: i64, key: jwt.SigningKey) -> str fails { jwt.Error } {
+    let claims = jwt.Claims { sub: .Some(user.clone()), exp: .Some(now + 900) }
+    jwt.sign(jwt.Header { alg: .HS256 }, claims, key)?
+}
+
+pub fn read(token: str, now: i64, key: jwt.VerifyingKey) -> jwt.Token fails { jwt.Error } {
+    jwt.verify(token, key, jwt.Validation.new(.HS256, now))?
+}
+```
+
 ## Look-alike: the token says which key checks it
 
 ```ts
@@ -130,5 +151,14 @@ func userOf(raw string, keys map[string]jwt.Keyfunc) (string, error) {
 		return "", fmt.Errorf("check token: %w", err)
 	}
 	return token.Claims.GetSubject()
+}
+```
+
+```blood
+namespace app
+
+pub fn read(token: str, now: i64, keys: Map<str, jwt.VerifyingKey>) -> jwt.Token fails { jwt.Error, std.NotFound } {
+    let name = jwt.peek_header(token)?.kid ?? fail std.NotFound {}
+    jwt.verify(token, keys.get_view(name) ?? fail std.NotFound {}, jwt.Validation.new(.HS256, now))?
 }
 ```

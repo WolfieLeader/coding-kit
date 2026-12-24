@@ -116,3 +116,23 @@ pub fn visit(id: i64) needs { App } fails { sql.Error } {
         let _ = tx.exec(sql"UPDATE accounts SET visits = visits + 1 WHERE id = $id")?
     })?
 }
+
+/// Two requests at once read the same balance, and one of the two is lost.
+pub fn spend(id: i64, amount: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let balance = sql"SELECT cents FROM accounts WHERE id = $id".scalar<i64>()?
+    if balance < amount { return false }
+    let left = balance - amount
+    let _ = sql"UPDATE accounts SET cents = $left WHERE id = $id".exec()?
+    true
+}
+
+pub fn like(id: i64) needs { sql.Db } fails { sql.Error } {
+    let balance = sql"SELECT cents FROM accounts WHERE id = $id".scalar<i64>()?
+    let _ = sql"UPDATE accounts SET cents = ${balance + 1} WHERE id = $id".exec()?
+}
+
+/// The values are in a list, and one is a sum with the old value.
+pub fn take(id: i64, amount: i64) needs { sql.Db } fails { sql.Error } {
+    let cents = sql"SELECT cents FROM accounts WHERE id = $id".scalar<i64>()?
+    let _ = sql.exec("UPDATE accounts SET cents = ? WHERE id = ?", [.Int(cents - amount), .Int(id)])?
+}

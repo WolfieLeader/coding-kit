@@ -52,3 +52,18 @@ pub fn hooked(name: str) -> (std.sys.Command, std.sys.Command) {
     cmd.args = ["status"]
     (hook, cmd)
 }
+
+/// `--upload-pack=...` is an option of git that runs a command.
+pub fn fetch_branch(req: http.Request) -> std.sys.Command {
+    let cmd = std.sys.command("git")
+    cmd.args = ["fetch", "origin", req.param(0) ?? ""]
+    cmd
+}
+
+pub fn fetch_tag(req: http.Request) -> std.sys.Command {
+    let tag = req.header("x-tag") ?? ""
+    let cmd = std.sys.command("git")
+    cmd.args.push("fetch")
+    cmd.args.push(tag)
+    cmd
+}

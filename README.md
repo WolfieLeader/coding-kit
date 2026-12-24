@@ -214,7 +214,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | [**Docker**](./kits/docker/README.md) *(experimental)* | `hadolint`, ShellCheck, BuildKit, Compose | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates | Copy |
 | [**Kubernetes**](./kits/kubernetes/README.md) *(experimental)* | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values and graceful-drain test templates | Copy |
 | [**Terraform**](./kits/terraform/README.md) *(experimental)* | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets | Copy |
-| [**Blood**](./kits/blood/README.md) *(experimental)* | Blood 0.0.19 | A Blood package with 17 checks for what the compiler and linter accept, 9 of them in SQL (a `DELETE` with no `WHERE`, a misspelled column), a comparison for rewrites, every `blood lint` rule decided, pinned installer | `blood pkg add` |
+| [**Blood**](./kits/blood/README.md) *(experimental)* | Blood 0.0.19 | A Blood package with 33 checks for what the compiler and linter accept: SQL (a `DELETE` with no `WHERE`, a misspelled column), attacks (a redirect to any site, a reset link from the `Host` header) and secrets, a comparison for rewrites, every `blood lint` rule decided, pinned installer | `blood pkg add` |
 | **Python** *(planned)* | — | — | — |
 | **Rust** *(planned)* | — | — | — |
 

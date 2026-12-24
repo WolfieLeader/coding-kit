@@ -72,3 +72,36 @@ pub fn settle_both(from: i64, to: i64) needs { sql.Db } fails { sql.Error } {
         }
     })?
 }
+
+/// The database does the sum, and the WHERE says what has to be true.
+pub fn spend(id: i64, amount: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    sql"UPDATE accounts SET cents = cents - $amount WHERE id = $id AND cents >= $amount".exec()? == 1
+}
+
+/// The row must still have what was read.
+pub fn like(id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let cents = sql"SELECT cents FROM accounts WHERE id = $id".scalar<i64>()?
+    let next = cents + 1
+    sql"UPDATE accounts SET cents = $next WHERE id = $id AND cents = $cents".exec()? == 1
+}
+
+/// A new value that has nothing to do with the old one.
+pub fn rename_account(id: i64, name: str) needs { sql.Db } fails { sql.Error } {
+    let old = sql"SELECT name FROM accounts WHERE id = $id".scalar<str>()?
+    if old == name { return }
+    let _ = sql"UPDATE accounts SET name = $name WHERE id = $id".exec()?
+}
+
+/// PostgreSQL refuses the second of two such transactions.
+pub fn spend_held(id: i64, amount: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx_with(.Exclusive, |mut tx: sql.Tx| -> () {
+        let cents = tx.scalar<i64>(sql"SELECT cents FROM accounts WHERE id = $id")?
+        let _ = tx.exec(sql"UPDATE accounts SET cents = ${cents - amount} WHERE id = $id")?
+    })?
+}
+
+/// A count of other rows.
+pub fn count_entries(id: i64) needs { sql.Db } fails { sql.Error } {
+    let count = sql"SELECT count(*) FROM entries WHERE account = $id".scalar<i64>()?
+    let _ = sql"UPDATE accounts SET entries = $count WHERE id = $id".exec()?
+}

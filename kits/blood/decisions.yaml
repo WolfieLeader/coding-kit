@@ -27,6 +27,38 @@ checks:
     why: std.sys runs a program without a shell, but nothing stops a value from landing inside the script that sh -c is given.
   - id: file-path
     why: std.sys.Fs opens the path it gets, and std.path.join keeps every `..` in it, so a name from a request can walk out of the folder.
+  - id: program-option
+    why: std.sys runs a program without a shell, and the program still reads a value that starts with a - as an option. git, curl and tar have options that run a command.
+  - id: request-url
+    why: http.Client refuses private addresses, and calls any other site for whoever picks it. Nothing looks at a Location header, and //evil.example passes a check for a / at the start.
+  - id: host-link
+    why: The Host header is whatever the caller writes, so a link that is built from it can lead to their site with a reset token in it.
+  - id: origin-check
+    why: http.CorsConfig compares the whole Origin and refuses a * with cookies. A check by hand with ends_with lets evil-example.com in, and a header that repeats the Origin lets everyone in.
+  - id: shared-cache
+    why: with_header takes any text, and a public answer that was made from a cookie goes to the next visitor.
+  - id: raw-html
+    why: The compiler wants an http.SafeHtml for a page, and raw_trusted, HtmlBuf.raw and a text/html written by hand give it any text.
+  - id: cookie-flags
+    why: CookieOptions is safe when nothing is set, so a false is always a choice. A cookie that a page has to read, such as a theme, is left out.
+  - id: plain-http
+    why: The client refuses http:// until someone turns that off, which takes one word that no compiler asks about.
+  - id: body-struct
+    why: req.json<T> refuses a body that isn't a T, and lets a caller set every field that T has.
+  - id: error-text
+    why: A caught failure prints as text, and http.Response takes any text, so a stranger reads the names of tables and files.
+  - id: stale-write
+    why: Two queries with a sum between them pass every test that sends one request at a time, and lose a write when two come at once.
+  - id: weak-crypto
+    why: std.crypto has argon2id beside sha256 and md5, and aes_gcm_seal takes any 12 bytes as its nonce, so the wrong one compiles.
+  - id: secret-in-code
+    why: Betterleaks doesn't know Blood's syntax and missed `pub const JWT_SECRET`, and no scanner reports a default such as "dev-secret".
+  - id: token-expiry
+    why: jwt.verify wants an exp until require_exp is off, and jwt.sign writes a token without one.
+  - id: fail-open
+    why: silent_catch reports `catch { _ => true }`, and nothing reports the same after ??. A rate limiter that lets callers through when its store is down is left out by its name.
+  - id: dropped-check
+    why: unused_pure_result knows only functions that ask for no service, and a check of who may do what asks the database.
   - id: secret-type
     why: std.Redacted has no ==, prints <REDACTED>, and doesn't fit in a log field. A secret kept as str loses all three.
   - id: deadline-off

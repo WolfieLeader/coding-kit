@@ -1,0 +1,135 @@
+/// Finds a number that the code read, changed and wrote back, while another request did the same.
+namespace coding_kit
+
+/// `UPDATE accounts SET balance = $left`, where the code worked `left` out of a balance that it read before:
+/// of two requests at once, one is lost.
+priv fn check_stale_write(code: [Token], program: Program, home: str, i: u64, mut found: Vec<Report>) {
+    let t = code[i]
+    if !t.text.lower().contains("update") { return }
+    let all = words(t.text)
+    if verb(all) != "UPDATE" { return }
+    let set = find_word(all, 0, "SET") ?? return
+    let where = find_word(all, set, "WHERE") ?? all.len()
+    let end = find_word(all, where, "RETURNING") ?? all.len()
+    // `sql.exec("UPDATE ... SET balance = ?", [.Int(left)])` has its values in a list.
+    let values = if t.is_sql { hole_places(code, i) } else if is_at(code, i + 1, ",") && is_at(code, i + 2, "[") { items(code, i + 2) } else { return }
+    for at in set + 3..where {
+        let is_hole = all[at].text == "\0" || (!t.is_sql && (is_word(all, at, "?") || is_word(all, at, "$$")))
+        if !is_hole || !is_word(all, at - 1, "=") || !(at + 1 >= where || is_word(all, at + 1, ",") || std.text.is_ascii_digit(all[at + 1].text.byte(0))) { continue }
+        let column = all[at - 2].text.lower()
+        let (from, to) = values.get(hole_index(t.text, all, at)) ?? continue
+        let table = (used_tables(all).get(0) ?? return).clone()
+        let read = old_read(code, program, home, i, from, to, column, table, mut []) ?? continue
+        // `WHERE balance = $balance`, or the version of the row.
+        for k in where..end { if is_word(all, k + 1, "=") && (all[k].text.lower() == column || names_any(all[k].text.lower(), ["version", "revision", "updated_at", "xmin", "etag", "lease", "lock"])) { return } }
+        if is_held(code, program, home, table, read, i) { return }
+        found.push(Report {
+            line: t.line,
+            check: "stale-write",
+            message: "two requests at once both read the old `$column`, and one of the two writes is lost: write SET $column = $column + $$change, and put what has to be true in the WHERE",
+        })
+        return
+    }
+}
+
+/// Which value the hole at `at` takes: `$2` the second, and `?` or a hole of `sql"..."` the next one.
+priv fn hole_index(text: str, all: [Word], at: u64) -> u64 {
+    if all[at].text == "\0" { return text[..all[at].at].count("\0") }
+    let before = text[..all[at].at].count("?")
+    if at + 1 >= all.len() { return before }
+    let number = all[at + 1].text.parse_u64() catch { std.Overflow | std.Malformed => return before }
+    number.saturating_sub(1)
+}
+
+priv fn is_sign(t: Token) -> bool { t.kind is .Other && ["+", "-", "*", "/", "%"].any({ sign => t.text == sign }) }
+
+/// Whether code works a number out: `stock - 1`, `stock.saturating_sub(1)`, or a function of ours that does.
+priv fn calculates(code: [Token], program: Program, home: str, from: u64, to: u64) -> bool {
+    for i in from..to {
+        if is_sign(code[i]) { return true }
+        if !(code[i].kind is .Name) || call_open(code, i) is .None { continue }
+        if ["saturating_", "wrapping_", "checked_"].any({ start => last_part(code[i].text).starts_with(start) }) { return true }
+        let (called, _) = callee(code, program, home, code[i].text) ?? continue
+        let own = program.units[called.unit].code[called.from..called.to]
+        if own[std.num.min(body_open(own, body_start(own)), own.len())..].any(is_sign) { return true }
+    }
+    false
+}
+
+/// The query that read this column of this table before, when the value `from..to` is a calculation with
+/// what it gave. `seen` has the lines that were followed.
+priv fn old_read(code: [Token], program: Program, home: str, sink: u64, from: u64, to: u64, column: str, table: str, mut seen: Vec<u64>) -> Option<u64> {
+    let is_sum = calculates(code, program, home, from, to)
+    for i in from..to {
+        if !(code[i].kind is .Name) { continue }
+        let name = code[i].text
+        let base = name[..name.find(".") ?? name.len()].clone()
+        let read: Option<u64> = .None
+        let is_changed = false
+        for at in 0..sink {
+            if !is_at(code, at, base) && !is_at(code, at, name) { continue }
+            // `cents -= amount`.
+            if at + 2 < code.len() && is_sign(code[at + 1]) && is_at(code, at + 2, "=") { is_changed = true }
+            let given = giver(code, at) ?? continue
+            if given.0 >= given.1 || given.1 > sink { continue }
+            if query_of(code, program, home, given.0, given.1, column, table, if name == base || is_at(code, i + 1, "(") { "" } else { name[base.len() + 1..] }) is .Some(query) {
+                read = .Some(query)
+                // `let left = sql"...".scalar<i64>()? - amount`.
+                let next = given.0
+                while next < given.1 {
+                    if is_sign(code[next]) || (code[next].kind is .Name && !(next == query) && calculates(code, program, home, next, next + 1)) { is_changed = true }
+                    next = after_group(code, next)
+                }
+            } else if !seen.contains(at) {
+                seen.push(at)
+                if old_read(code, program, home, at, given.0, given.1, column, table, mut seen) is .Some(query) { return .Some(query) }
+            }
+        }
+        if read is .Some(query) && (is_sum || is_changed) { return .Some(query) }
+    }
+    .None
+}
+
+/// The query in `from..to` that reads this column of this table, or the call of our own function that does.
+/// `field` is what the code takes of its row, or "".
+priv fn query_of(code: [Token], program: Program, home: str, from: u64, to: u64, column: str, table: str, field: str) -> Option<u64> {
+    if !field.is_empty() && !field.eq_ignore_ascii_case(column) { return .None }
+    for i in from..to {
+        let is_read = if code[i].kind is .Text {
+            reads_column(code[i].text, column, table)
+        } else {
+            call_open(code, i) is .Some(_) && callee(code, program, home, code[i].text) is .Some(called) && called.0.reads.any({ text => reads_column(text, column, table) && !is_lock(text, table) })
+        }
+        if is_read { return .Some(i) }
+    }
+    .None
+}
+
+priv fn reads_column(text: str, column: str, table: str) -> bool {
+    if !text.lower().contains("select") { return false }
+    let all = words(text)
+    let end = find_word(all, 0, "FROM") ?? all.len()
+    verb(all) == "SELECT" && used_tables(all).contains(table) && all[..end].any({ w => w.text.lower() == column || (w.text == "*" && w.depth == 0) })
+}
+
+/// Whether a query holds the rows of this table that it reads, or a lock of the database: `SELECT ... FOR UPDATE`.
+priv fn is_lock(text: str, table: str) -> bool {
+    let all = words(text)
+    for at in 0..all.len() { if (is_word(all, at, "FOR") && all[at..].any({ w => w.text == "UPDATE" }) && used_tables(all).contains(table)) || all[at].text.starts_with("PG_ADVISORY") { return true } }
+    false
+}
+
+/// Whether nobody else can write between the read and the write: the row is locked, or both are in one
+/// transaction that is strict enough. SQLite refuses the second of two, and PostgreSQL does so only when it
+/// is asked to. A lock ends with its transaction, and alone a query is one by itself.
+priv fn is_held(code: [Token], program: Program, home: str, table: str, read: u64, write: u64) -> bool {
+    let is_locked = code[..read + 1].any({ t => t.kind is .Text && is_lock(t.text, table) })
+    let name = code[std.num.min(keyword(code) + 1, code.len() - 1)].text
+    if (program.is_sqlite || is_locked) && (program.in_tx.contains(full_name(home, name)) || parameters(code).any({ own => type_of(code, own) == "sql.Tx" })) { return true }
+    for i in 0..read {
+        let (handle, end) = if code[i].kind is .Name { transaction_block(code, i) ?? continue } else { continue }
+        if handle > read || end < write { continue }
+        if program.is_sqlite || is_locked || code[i..handle].any({ t => ["Exclusive", "Serializable", "RepeatableRead"].any({ mode => last_part(t.text) == mode }) }) { return true }
+    }
+    false
+}

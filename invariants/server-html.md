@@ -2,7 +2,7 @@
 
 A value pasted into a page is read as HTML, so a name that holds a `<script>` runs in every visitor's browser. Use what escapes each value by itself.
 
-Checked by nothing yet (TypeScript), `G203` or `G705` (Go) and `blood check` (Blood).
+Checked by nothing yet (TypeScript), `G203` or `G705` (Go) and `blood check` or `raw-html` (Blood).
 
 ## Bad: a value pasted into the page
 
@@ -69,8 +69,6 @@ pub fn hello(req: http.Request) -> http.Response {
     http.Response.html(200, http.SafeHtml.raw_trusted("<p>$name</p>")) // bad
 }
 ```
-
-> **Blood differs:** `raw_trusted` takes any text, and nothing reads what goes into it yet.
 
 ## Good: each value is escaped
 

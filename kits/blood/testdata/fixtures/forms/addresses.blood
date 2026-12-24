@@ -1,0 +1,160 @@
+/// Addresses that a caller picks, in many forms.
+/// The end of a line names the mistake in it. A function whose name starts with `ok_` has none.
+namespace forms
+
+// ---- request-url attacks
+pub fn u1(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if !url.starts_with("http") { return 400 }
+    http.Client.get(url)?.status // want request-url
+}
+pub fn u2(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if !url.ends_with(".png") { return 400 }
+    http.Client.get(url)?.status // want request-url
+}
+pub fn u3(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError, std.Malformed } {
+    let url = req.header("x-target") ?? ""
+    let _ = std.url.parse(url)?
+    http.Client.get(url)?.status // want request-url
+}
+pub fn u4(req: http.Request, cache: Map<str, u16>) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if cache.get_view(url) is .Some(hit) { return hit.to_owned() }
+    http.Client.get(url)?.status // want request-url
+}
+priv fn save_link(url: str) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO links (url) VALUES ($url)".exec()?
+}
+pub fn u5(req: http.Request) -> u16 needs { http.Client, sql.Db } fails { http.ClientError, sql.Error } {
+    let url = req.header("x-target") ?? ""
+    save_link(url)?
+    http.Client.get(url)?.status // want request-url
+}
+pub fn u6(req: http.Request) -> http.Response {
+    let to = "/"
+    if req.header("x-next") is .Some(next) { to = next.clone() }
+    http.Response.status(303).with_header("location", to) // want request-url
+}
+pub fn u7(req: http.Request) -> http.Response {
+    let to = req.header("x-next") ?? "/"
+    if to == "/login" { return http.Response.status(400) }
+    http.Response.status(303).with_header("location", to) // want request-url
+}
+pub fn u8(req: http.Request) -> http.Response {
+    let next = req.header("x-next") ?? ""
+    let to = match next { "" => "/home", other => other }
+    http.Response.status(303).with_header("location", to) // want request-url
+}
+pub fn u9(req: http.Request) -> http.Response {
+    let to = req.header("x-next") ?? "/"
+    if to.starts_with("javascript:") { return http.Response.status(400) }
+    http.Response.status(303).with_header("location", to) // want request-url
+}
+pub fn u10(req: http.Request) -> http.Response fails { std.Malformed, std.NotFound } {
+    let query = std.bytes.to_str(req.query())?
+    let to = std.url.query_param(query, "next")?
+    http.Response.status(303).with_header("location", to) // want request-url
+}
+pub fn u11(req: http.Request) -> http.Response {
+    let to = req.header("x-next") ?? "/"
+    if !to.starts_with("/") || to.starts_with("//") { return http.Response.status(400) }
+    http.Response.status(303).with_header("location", to) // want request-url
+}
+pub fn u12(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = "https://"
+    url.push(req.header("x-shop") ?? "")
+    url.push("/feed.json")
+    http.Client.get(url)?.status // want request-url
+}
+pub fn u13(req: http.Request) -> http.Response {
+    let headers = http.HeaderBuf.new()
+    let _ = headers.set("location", req.header("x-next") ?? "/") // want request-url
+    http.Response.status(303).with_headers(move headers)
+}
+@derive(std.Json)
+pub struct Fetch { path: str }
+pub fn u14(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError, http.Answered } {
+    let body = req.json<Fetch>()?
+    http.Client.get("https://api.example.com${body.path}")?.status // want request-url
+}
+pub fn u15(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if url.starts_with("http://169.254.169.254/") { return 400 }
+    http.Client.get(url)?.status // want request-url
+}
+pub fn u16a(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let form = http.Form.parse(std.bytes.to_str(req.query()) ?? "")
+    let url = http.Form.get_cloned(form, "url") ?? ""
+    http.Client.get(url)?.status // want request-url
+}
+pub fn u17<R>(req: http.At<R>) -> u16 needs { http.Client } fails { http.ClientError } {
+    http.Client.get(req.header("x-target") ?? "")?.status // want request-url
+}
+priv fn target_of(req: http.Request) -> str { req.header("x-target") ?? "" }
+pub fn u18(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    http.Client.get(target_of(req))?.status // want request-url
+}
+priv struct Job { url: str, tries: u64 }
+priv fn run_job(job: Job) -> u16 needs { http.Client } fails { http.ClientError } { http.Client.get(job.url)?.status }
+pub fn u19(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    run_job(Job { url: req.header("x-target") ?? "", tries: 0 })? // want request-url
+}
+
+// ---- request-url correct code
+pub fn ok_u1(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let path = req.header("x-path") ?? "/"
+    if !path.starts_with("/") { return 400 }
+    http.Client.get("https://api.example.com$path")?.status
+}
+pub fn ok_u2(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let tenant = req.header("x-tenant") ?? ""
+    if tenant.is_empty() || tenant.skip_bytes(0, { b => std.text.is_ascii_alnum(b) }) < tenant.len() { return 400 }
+    http.Client.get("https://$tenant.example.com/feed")?.status
+}
+priv fn is_allowed_site(url: str) -> bool { url.starts_with("https://a.example.com/") || url.starts_with("https://b.example.com/") }
+pub fn ok_u3(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    if !is_allowed_site(url) { return 400 }
+    http.Client.get(url)?.status
+}
+/// A browser skips the tab in `/\t/evil.example`, and then it starts with two.
+priv fn one_slash(to: str) -> str {
+    if to.starts_with("/") && !to.starts_with("//") && !to.starts_with("/\\") { to.clone() } else { "/" }
+}
+pub fn u4_tab(req: http.Request) -> http.Response {
+    http.Response.status(303).with_header("location", one_slash(req.header("x-next") ?? "/")) // want request-url
+}
+priv fn safe_next(to: str) -> str {
+    let url = std.url.resolve("https://app.example.com/", to) catch { std.Malformed => return "/" }
+    if url.origin() == "https://app.example.com" { url.href() } else { "/" }
+}
+pub fn ok_u4(req: http.Request) -> http.Response {
+    http.Response.status(303).with_header("location", safe_next(req.header("x-next") ?? "/"))
+}
+pub fn ok_u5(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError, std.Malformed } {
+    let url = std.url.parse(req.header("x-target") ?? "")?
+    if url.origin() != "https://api.example.com" { return 400 }
+    http.Client.get(url.href())?.status
+}
+pub fn ok_u6(req: http.Request) -> http.Response {
+    let id = (req.param(0) ?? "").parse_u64() ?? return http.Response.status(400)
+    http.Response.status(303).with_header("location", "/orders/$id")
+}
+pub fn ok_u7(req: http.Request) -> http.Response {
+    let lang = req.header("accept-language") ?? "en"
+    let to = if lang.starts_with("he") { "/he/" } else { "/en/" }
+    http.Response.status(303).with_header("location", to)
+}
+pub fn ok_u8(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let zone = match req.param(0) ?? "" { "eu" => "eu", "us" => "us", _ => return 404 }
+    http.Client.get("https://$zone.api.example.com/v1")?.status
+}
+pub const SITE: str = "https://www.example.com"
+pub fn ok_u9(req: http.Request) -> http.Response {
+    http.Response.status(301).with_header("location", "$SITE/${req.param(0) ?? ""}")
+}
+pub fn ok_u10(req: http.Request) -> http.Response {
+    let path = std.bytes.to_str(req.path()) ?? "/"
+    http.Response.status(301).with_header("location", "$SITE$path")
+}

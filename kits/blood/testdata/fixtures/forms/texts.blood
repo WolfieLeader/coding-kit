@@ -1,0 +1,88 @@
+/// Paths, headers, and texts from a table, in many forms.
+/// The end of a line names the mistake in it. A function whose name starts with `ok_` has none.
+namespace forms
+
+@derive(sql.Row)
+pub struct Note { id: i64, body: str }
+
+// raw-html from a table and through a loop
+pub fn r1(notes: Vec<Note>) -> http.SafeHtml {
+    let page = http.HtmlBuf.new()
+    for note in notes { page.raw("<li>${note.body}</li>") } // want raw-html
+    page.finish()
+}
+pub fn r2(notes: Vec<Note>) -> http.SafeHtml {
+    let page = http.HtmlBuf.new()
+    page.raw(notes[0].body) // want raw-html
+    page.finish()
+}
+pub fn r3(notes: Vec<Note>) -> http.SafeHtml {
+    let unescaped = notes[0].body.clone()
+    http.SafeHtml.raw_trusted("<li>$unescaped</li>") // want raw-html
+}
+pub fn r4(id: i64) -> http.SafeHtml needs { sql.Db } fails { sql.Error } {
+    let bio = sql"SELECT bio FROM users WHERE id = $id".scalar<str>()?
+    http.SafeHtml.raw_trusted(bio) // want raw-html
+}
+/// Numbers and parts of our own.
+pub fn ok_r1(notes: Vec<Note>) -> http.SafeHtml {
+    let page = http.HtmlBuf.new()
+    for note in notes {
+        page.raw("<li id=\"note-${note.id}\">")
+        page.text(note.body)
+        page.raw("</li>")
+    }
+    page.finish()
+}
+pub fn ok_r2(cents: i64) -> http.SafeHtml {
+    let page = http.HtmlBuf.new()
+    let whole = cents / 100
+    page.raw("<b>$whole</b>")
+    let share = std.num.min(cents, 100)
+    page.raw("<b>$share</b>")
+    page.finish()
+}
+pub fn ok_r3(parts: Vec<http.SafeHtml>) -> http.SafeHtml {
+    let page = http.HtmlBuf.new()
+    for part in parts { page.raw(part.as_str()) }
+    page.finish()
+}
+pub fn ok_r4(rows: http.SafeHtml) -> http.SafeHtml {
+    let inner = rows.as_str()
+    http.SafeHtml.raw_trusted("<table>$inner</table>")
+}
+priv fn icon(name: str) -> str { match name { "home" => "<svg id=\"home\"/>", _ => "<svg/>" } }
+pub fn ok_r5(name: str) -> http.SafeHtml { http.SafeHtml.raw_trusted("<i>${icon(name)}</i>") }
+
+// options with a layer
+layer Site: http.App {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { b.add(.Get, "/go", 0)? }
+    fn handle(mut req: http.Request) -> http.Response {
+        http.Response.status(303).with_header("location", req.header("x-next") ?? "/") // want request-url
+    }
+}
+/// Polarity: refuses only one bad host.
+pub fn q1(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let host = req.header("x-host") ?? ""
+    if host == "169.254.169.254" { return 400 }
+    http.Client.get("http://$host/")?.status // want request-url
+}
+pub fn q2(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let host = req.header("x-host") ?? ""
+    if ["localhost", "127.0.0.1"].any({ h => h == host }) { return 400 }
+    http.Client.get("http://$host/")?.status // want request-url
+}
+/// file-path with the same reader of a query.
+pub fn q3(req: http.Request) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.NotFound } {
+    let name = std.url.query_param(std.bytes.to_str(req.query())?, "name")?
+    std.sys.Fs.read_text("/srv/files/$name")? // want file-path
+}
+/// A Cookie header written by hand.
+pub fn q4(token: str) -> http.Response {
+    http.Response.no_content().with_header("set-cookie", "session=$token; Path=/") // want cookie-flags
+}
+pub fn ok_q1(req: http.Request) -> http.Response {
+    let to = req.header("x-next") ?? "/"
+    let is_local = to.starts_with("/") && to.skip_bytes(1, { b => std.text.is_ascii_alnum(b) }) == to.len()
+    http.Response.status(303).with_header("location", if is_local { to } else { "/" })
+}

@@ -1,0 +1,223 @@
+/// Writes, programs, error texts and answers, in many forms.
+/// The end of a line names the mistake in it. A function whose name starts with `ok_` has none.
+namespace forms
+
+@derive(sql.Row, Copy)
+pub struct Wallet { id: i64, cents: i64 }
+
+// ---- stale-write
+pub fn w10(id: i64, amount: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let cents = sql"SELECT cents FROM wallets WHERE id = $id".scalar<i64>()?
+    if cents < amount { return false }
+    cents -= amount
+    sql"UPDATE wallets SET cents = $cents WHERE id = $id".exec()? == 1 // want stale-write
+}
+pub fn w11(id: i64, amount: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let wallet = sql"SELECT * FROM wallets WHERE id = $id".query_one<Wallet>()?
+    if wallet.cents < amount { return false }
+    sql"UPDATE wallets SET cents = ${wallet.cents - amount} WHERE id = $id".exec()? == 1 // want stale-write
+}
+pub fn w12(id: i64, amount: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let wallet = sql"SELECT id, cents FROM wallets WHERE id = $id".query_one<Wallet>()?
+    let left = wallet.cents - amount
+    if left < 0 { return false }
+    sql"UPDATE wallets SET cents = $left WHERE id = $id".exec()? == 1 // want stale-write
+}
+pub fn w13(stock_id: i64, count: i64) needs { sql.Db } fails { sql.Error } {
+    let stock = sql"SELECT stock FROM shelves WHERE stock_id = $stock_id".scalar<i64>()?
+    let _ = sql"UPDATE shelves SET stock = ${stock - count} WHERE stock_id = $stock_id".exec()? // want stale-write
+}
+/// Placeholders with a number.
+pub fn w14(id: i64, amount: i64) needs { sql.Db } fails { sql.Error } {
+    let cents = sql"SELECT cents FROM wallets WHERE id = $id".scalar<i64>()?
+    let left = cents - amount
+    let _ = sql.exec("UPDATE wallets SET seen = true, cents = $$2 WHERE id = $$1", [.Int(id), .Int(left)])? // want stale-write
+}
+/// Another function reads the row.
+priv fn find_wallet(id: i64) -> Wallet needs { sql.Db } fails { sql.Error } { sql"SELECT id, cents FROM wallets WHERE id = $id".query_one<Wallet>()? }
+pub fn w15(id: i64, amount: i64) needs { sql.Db } fails { sql.Error } {
+    let wallet = find_wallet(id)?
+    let _ = sql"UPDATE wallets SET cents = ${wallet.cents - amount} WHERE id = $id".exec()? // want stale-write
+}
+/// PostgreSQL lets two such transactions read the same balance.
+pub fn w16(id: i64, amount: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let cents = tx.scalar<i64>(sql"SELECT cents FROM wallets WHERE id = $id")?
+        let _ = tx.exec(sql"UPDATE wallets SET cents = ${cents - amount} WHERE id = $id")? // want stale-write
+    })?
+}
+pub fn ok_w11(id: i64, amount: i64) needs { sql.Db } fails { sql.Error } {
+    let wallet = find_wallet(id)?
+    let _ = sql"UPDATE wallets SET cents = ${wallet.cents - amount} WHERE id = $id AND cents = ${wallet.cents}".exec()?
+}
+/// Another table: the order line keeps the price of today.
+pub fn ok_w10(product: i64, line: i64, count: i64) needs { sql.Db } fails { sql.Error } {
+    let price = sql"SELECT price FROM products WHERE id = $product".scalar<i64>()?
+    let _ = sql"UPDATE order_lines SET price = ${price * count} WHERE id = $line".exec()?
+}
+
+// ---- program-option
+pub fn p10(req: http.Request) -> std.sys.Command {
+    let cmd = std.sys.command("git")
+    cmd.args = ["clone", "--quiet", req.header("x-repo") ?? ""] // want program-option
+    cmd
+}
+pub fn p11(req: http.Request) -> std.sys.Command {
+    let args: Vec<str> = ["fetch", "origin"]
+    args.push(req.header("x-branch") ?? "")
+    let cmd = std.sys.command("git")
+    cmd.args = move args // want program-option
+    cmd
+}
+pub fn p12(req: http.Request) -> std.sys.Command {
+    std.sys.argv_command(["git", "fetch", "origin", req.header("x-branch") ?? ""]) // want program-option
+}
+priv fn git(args: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command("git")
+    cmd.args = args.clone()
+    cmd
+}
+pub fn p13(req: http.Request) -> std.sys.Command { git(["fetch", "origin", req.header("x-branch") ?? ""]) } // want program-option
+pub fn p14(req: http.Request) -> std.sys.Command {
+    let branch = req.header("x-branch") ?? ""
+    let cmd = std.sys.command("git")
+    if branch == "main" { return cmd }
+    cmd.args = ["fetch", "origin", branch] // want program-option
+    cmd
+}
+pub fn ok_p10(req: http.Request) -> Option<std.sys.Command> {
+    let branch = req.header("x-branch") ?? ""
+    if branch.is_empty() || branch.byte(0) == '-' { return .None }
+    let cmd = std.sys.command("git")
+    cmd.args = ["fetch", "origin", branch]
+    .Some(cmd)
+}
+pub fn ok_p11(req: http.Request) -> Option<std.sys.Command> {
+    let tag = req.header("x-tag") ?? ""
+    if tag.is_empty() || tag.skip_bytes(0, { b => std.text.is_ascii_alnum(b) }) < tag.len() { return .None }
+    let cmd = std.sys.command("git")
+    cmd.args = ["fetch", "origin", tag]
+    .Some(cmd)
+}
+
+// ---- error-text
+priv fn count_all() -> i64 needs { sql.Db } fails { sql.Error } { sql"SELECT count(*) FROM users WHERE true".scalar<i64>()? }
+pub fn e10() -> http.Response needs { sql.Db } {
+    match (try count_all()) {
+        .Ok(n) => http.Response.ok("$n")
+        .Err(e) => http.Response.text(500, "$e") // want error-text
+    }
+}
+pub fn e11() -> http.Response needs { sql.Db } {
+    try { http.Response.ok("${count_all()?}") } catch {
+        e => http.Response.text(500, "could not count: ".concat("$e")) // want error-text
+    }
+}
+pub fn e12() -> http.Response needs { sql.Db } {
+    let count = count_all() catch { e => return http.Response.text(500, "$e") } // want error-text
+    http.Response.ok("$count")
+}
+priv struct Refusal { why: str }
+impl http.Status for Refusal { fn status(_e: Self) -> u16 { 409 } }
+priv fn Refusal.code(r: Refusal) -> u16 { if r.why.is_empty() { 500 } else { 409 } }
+priv fn book(id: i64) fails { Refusal } { if id == 0 { fail Refusal { why: "full" } } }
+pub fn ok_e10(id: i64) -> http.Response {
+    try { book(id)? } catch { e => return http.Response.status_json_of(e) }
+    http.Response.no_content()
+}
+pub fn ok_e11(id: i64) -> http.Response {
+    try { book(id)? } catch { e => return http.Response.status(e.code()) }
+    http.Response.no_content()
+}
+/// The caller made this mistake: 409, from a variable.
+pub fn ok_e12(id: i64) -> http.Response {
+    let conflict: u16 = 409
+    try { book(id)? } catch { e => return http.Response.text(conflict, e.why.clone()) }
+    http.Response.no_content()
+}
+
+// ---- dropped-check
+priv fn is_owner_allowed(id: i64) -> bool needs { sql.Db } { sql"SELECT is_owner FROM users WHERE id = $id".scalar<bool>() ?? false }
+priv fn deny(id: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO refusals (caller) VALUES ($id)".exec()?
+    http.Response.status(403)
+}
+pub fn d10(id: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    if !is_owner_allowed(id)
+    {
+        deny(id)? // want dropped-check
+    }
+    let _ = sql"DELETE FROM users WHERE id = $id".exec()?
+    http.Response.no_content()
+}
+pub fn d11(id: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let _ = is_owner_allowed(id) // want dropped-check
+    let _ = sql"DELETE FROM users WHERE id = $id".exec()?
+    http.Response.no_content()
+}
+pub fn ok_d10(id: i64, kind: str) -> http.Response needs { sql.Db } fails { sql.Error } {
+    match kind {
+        "a" if id == 0 => { deny(id)? }
+        _ => http.Response.no_content()
+    }
+}
+pub fn ok_d11(id: i64) -> http.Response needs { sql.Db, std.sys.Stdio } {
+    try {
+        if id == 0 { return deny(id)? }
+        deny(id)?
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("$e")
+            http.Response.status(500)
+        }
+    }
+}
+pub fn ok_d12(id: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let answer = if id == 0 {
+        deny(id)?
+    }
+    else {
+        http.Response.no_content()
+    }
+    answer
+}
+
+// ---- regressions: text that a table holds
+pub fn g1(id: i64) needs { sql.Db } fails { sql.Error } {
+    let query = sql"SELECT query FROM reports WHERE id = $id".scalar<str>()?
+    let _ = sql.exec(query, [])? // want sql-text
+}
+pub fn g2(id: i64) needs { sql.Db } fails { sql.Error } {
+    let name = sql"SELECT name FROM reports WHERE id = $id".scalar<str>()?
+    let _ = sql.exec("DROP TABLE $name", [])? // want sql-text
+}
+pub fn g3(id: i64) needs { sql.Db } fails { sql.Error } {
+    let column = sql"SELECT col FROM reports WHERE id = $id".scalar<str>()?
+    let _ = sql"SELECT id FROM reports ORDER BY ${sql.unsafe_raw(column)}".scalar<i64>()? // want sql-text
+}
+pub fn g4(id: i64) -> std.sys.Command needs { sql.Db } fails { sql.Error } {
+    let script = sql"SELECT script FROM jobs WHERE id = $id".scalar<str>()?
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", script] // want shell-text
+    cmd
+}
+pub fn g5(id: i64) -> std.sys.Command needs { sql.Db, std.sys.Env } fails { sql.Error } {
+    std.sys.shell_command(sql"SELECT script FROM jobs WHERE id = $id".scalar<str>()?) // want shell-text
+}
+pub fn g6(name: str) needs { sql.Db } fails { sql.Error } {
+    let query = sql"SELECT query FROM reports WHERE name = $name".scalar<str>()?
+    let _ = sql.exec(query, [])? // want sql-text
+}
+pub fn g7(name: str) -> std.sys.Command needs { sql.Db, std.sys.Env } fails { sql.Error } {
+    std.sys.shell_command(sql"SELECT script FROM jobs WHERE name = $name".scalar<str>()?) // want shell-text
+}
+pub fn g8(name: str) -> std.sys.Command needs { sql.Db } fails { sql.Error } {
+    let script = sql"SELECT script FROM jobs WHERE name = $name".scalar<str>()?
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", script] // want shell-text
+    cmd
+}
+pub fn g9(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let part = sql"SELECT col FROM reports WHERE name = $name".scalar<str>()?
+    sql"SELECT id FROM reports ORDER BY ${sql.unsafe_raw(part)}".scalar<i64>()? // want sql-text
+}

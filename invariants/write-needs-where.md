@@ -99,6 +99,32 @@ pub fn remove(name: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+## Bad: a list of filters that can stay empty
+
+```ts
+import { and, eq, type SQL } from "drizzle-orm";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { users } from "./schema.ts";
+
+export async function remove(db: NodePgDatabase, name?: string) {
+  const filters: SQL[] = [];
+  if (name !== undefined) filters.push(eq(users.name, name));
+  await db.delete(users).where(and(...filters)); // bad
+}
+```
+
+> **No Go case:** the filter is text, and an empty one is the delete of every row above.
+
+```blood
+namespace app
+
+pub fn remove(wanted: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filters: Vec<sql.Query> = []
+    if wanted is .Some(name) { filters.push(sql"name = $name") }
+    sql"DELETE FROM users ${sql.where_all(filters)}".exec()? // bad
+}
+```
+
 ## Good: one row
 
 ```ts
@@ -133,6 +159,32 @@ namespace app
 
 pub fn remove(id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
     sql"DELETE FROM users WHERE id = $id".exec()?
+}
+```
+
+## Look-alike: a list that always has one filter
+
+```ts
+import { and, eq, type SQL } from "drizzle-orm";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { users } from "./schema.ts";
+
+export async function remove(db: NodePgDatabase, team: string, name?: string) {
+  const filters: SQL[] = [eq(users.team, team)];
+  if (name !== undefined) filters.push(eq(users.name, name));
+  await db.delete(users).where(and(...filters));
+}
+```
+
+> **No Go case:** the filter is text, and an empty one is the delete of every row above.
+
+```blood
+namespace app
+
+pub fn remove(team: i64, wanted: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filters: Vec<sql.Query> = [sql"team = $team"]
+    if wanted is .Some(name) { filters.push(sql"name = $name") }
+    sql"DELETE FROM users ${sql.where_all(filters)}".exec()?
 }
 ```
 

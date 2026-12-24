@@ -1,0 +1,88 @@
+/// Says what stands in a hole of `sql"..."`: a value, which Blood binds, or one more piece of SQL.
+namespace coding_kit
+
+/// What a hole of the query at `query` is.
+priv fn slot(code: [Token], program: Program, home: str, hole: [Token], query: u64) -> Slot {
+    if is_value(code[..query], program, home, hole, []) { return .Value }
+    if has_open_or(code[..query], hole) { .Either } else { .Unknown }
+}
+
+/// Whether an expression can't be SQL: only a `sql.Query` is, and what this can't follow may be one. `code` is
+/// the function up to the query, and `seen` has the variables that led here.
+priv fn is_value(code: [Token], program: Program, home: str, expr: [Token], seen: Vec<str>) -> bool {
+    if expr.is_empty() || seen.len() == MAX_STEPS { return false }
+    let first = expr[0]
+    if first.is_sql { return row_of(expr) is .Some(_) }
+    // `name ?? "none"`, `count + 1`.
+    for i in 1..expr.len() {
+        if is_at(expr, i, "?") && is_at(expr, i + 1, "?") && opening(expr, i) is .None { return is_value(code, program, home, expr[i + 2..], seen) }
+    }
+    if first.kind is .Text || std.text.is_ascii_digit(first.text.byte(0)) || is_at(expr, 0, "-") { return true }
+    match first.text {
+        "true" | "false" => return true
+        "move" | "view" | "&" | "(" => return is_value(code, program, home, expr[1..], seen)
+        "if" | "match" | "{" | "[" => {
+            let all = if first.text == "[" { items(expr, 0) } else { results(expr) }
+            return !all.is_empty() && all.all({ r => is_at(expr, r.0, "return") || is_at(expr, r.0, "fail") || is_value(code, program, home, expr[r.0..r.1], seen) })
+        }
+        _ => {}
+    }
+    if !(first.kind is .Name) { return false }
+    if call_open(expr, 0) is .None { return is_value_name(code, program, home, first.text, seen) }
+    if callee(code, program, home, first.text) is .Some(called) { return !called.0.gives_query }
+    if first.text.starts_with("std.") || first.text.starts_with("http.") { return true }
+    let method = last_part(first.text)
+    if first.text.starts_with("sql.") || method.len() == first.text.len() { return false }
+    let owner = first.text[..first.text.len() - method.len() - 1]
+    is_request(type_of(code, owner)) || is_value_name(code, program, home, owner, seen)
+}
+
+/// The same for a variable, a constant or a field.
+priv fn is_value_name(code: [Token], program: Program, home: str, name: str, seen: Vec<str>) -> bool {
+    if seen.contains(name) || program.known.fixed.contains(name) { return true }
+    let root = name[..name.find(".") ?? name.len()]
+    if root.len() < name.len() {
+        // `task.title` is a value, unless some struct has a query in a field of this name.
+        let field = last_part(name)
+        return !std.text.is_ascii_digit(field.byte(0)) && !program.queries.contains(field)
+    }
+    let path = seen.clone()
+    path.push(name.clone())
+    let is_given = false
+    for i in 0..code.len() {
+        if !is_at(code, i, name) { continue }
+        // A parameter, or `let title: str`. In `Task { title: ... }` the name is a field.
+        let is_field = i > body_start(code) && (is_at(code, i - 1, "{") || is_at(code, i - 1, ","))
+        if is_at(code, i + 1, ":") && !is_field { return !is_query_type(code, i + 2) }
+        let (from, to) = giver(code, i) ?? continue
+        if from >= to || !is_value(code, program, home, code[from..to], path) { return false }
+        is_given = true
+    }
+    is_given
+}
+
+/// Whether the type at `at` has a `sql.Query` in it: `Vec<sql.Query>`.
+priv fn is_query_type(code: [Token], at: u64) -> bool {
+    let i = at
+    while i < code.len() && code[i].line == code[at].line && !is_at(code, i, ",") && !is_at(code, i, ")") && !is_at(code, i, "=") && !is_at(code, i, "}") {
+        if code[i].kind is .Name && last_part(code[i].text) == "Query" { return true }
+        i += 1
+    }
+    false
+}
+
+/// Whether a piece of SQL has an OR outside every bracket, so that an AND beside it takes only its one side.
+/// `sql.and_all` and its like add the brackets themselves.
+priv fn has_open_or(code: [Token], hole: [Token]) -> bool {
+    if hole.is_empty() { return false }
+    if hole[0].is_sql { return has_word(words(hole[0].text), "OR") }
+    if is_at(hole, 0, "if") || is_at(hole, 0, "match") { return results(hole).any({ r => r.0 < r.1 && hole[r.0].is_sql && has_open_or(code, hole[r.0..r.1]) }) }
+    if hole.len() > 1 || !(hole[0].kind is .Name) { return false }
+    for i in 0..code.len() {
+        if is_at(code, i, hole[0].text) && given_at(code, i) is .Some(from) && from < code.len() {
+            let to = expression_end(code, from)
+            if from < to && !(code[from].kind is .Name && to == from + 1) && has_open_or(code, code[from..to]) { return true }
+        }
+    }
+    false
+}

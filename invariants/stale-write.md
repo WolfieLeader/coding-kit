@@ -2,9 +2,7 @@
 
 Two requests read the same balance, and the second one writes over what the first took away. Let the database add to what is there by then, or lock the row first.
 
-Checked by `no-stale-write` (TypeScript) and `stalewrite` (Go).
-
-> **No Blood case:** its kit has no rule to compare yet.
+Checked by `no-stale-write` (TypeScript), `stalewrite` (Go) and `stale-write` (Blood).
 
 ## Bad: a balance is read, and written back smaller
 
@@ -42,6 +40,15 @@ func spend(ctx context.Context, db *sql.DB, id, amount int64) error {
 }
 ```
 
+```blood
+namespace app
+
+pub fn spend(id: i64, amount: i64) needs { sql.Db } fails { sql.Error } {
+    let balance = sql"SELECT balance FROM accounts WHERE id = $id".scalar<i64>()?
+    let _ = sql"UPDATE accounts SET balance = ${balance - amount} WHERE id = $id".exec()? // bad
+}
+```
+
 ## Good: the database takes it away
 
 ```ts
@@ -71,6 +78,14 @@ func spend(ctx context.Context, db *sql.DB, id, amount int64) error {
 		return fmt.Errorf("spend: %w", err)
 	}
 	return nil
+}
+```
+
+```blood
+namespace app
+
+pub fn spend(id: i64, amount: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    sql"UPDATE accounts SET balance = balance - $amount WHERE id = $id AND balance >= $amount".exec()? == 1
 }
 ```
 
@@ -111,6 +126,17 @@ func spend(ctx context.Context, tx *sql.Tx, id, amount int64) error {
 }
 ```
 
+```blood
+namespace app
+
+pub fn spend(id: i64, amount: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let balance = tx.scalar<i64>(sql"SELECT balance FROM accounts WHERE id = $id FOR UPDATE")?
+        let _ = tx.exec(sql"UPDATE accounts SET balance = ${balance - amount} WHERE id = $id")?
+    })?
+}
+```
+
 ## Look-alike: the write fails when someone else was faster
 
 ```ts
@@ -147,5 +173,14 @@ func spend(ctx context.Context, db *sql.DB, id, amount int64) error {
 		return fmt.Errorf("write balance: %w", err)
 	}
 	return nil
+}
+```
+
+```blood
+namespace app
+
+pub fn spend(id: i64, amount: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let balance = sql"SELECT balance FROM accounts WHERE id = $id".scalar<i64>()?
+    sql"UPDATE accounts SET balance = ${balance - amount} WHERE id = $id AND balance = $balance".exec()? == 1
 }
 ```

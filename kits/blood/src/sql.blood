@@ -8,10 +8,12 @@ priv enum Slot {
     Value
     /// An Option, which is NULL when it is `.None`.
     Optional
-    /// A WHERE that is left out when every value in it is `.None`.
+    /// A WHERE that is left out when it has no filter, or each one is `.None`.
     Filter
     /// Perhaps another piece of SQL.
     Unknown
+    /// A piece of SQL with an OR outside its brackets.
+    Either
 }
 
 /// One SQL statement of the code. Its text has the byte 0 for each slot.
@@ -27,6 +29,8 @@ priv struct Statement {
     /// A part of a migration, or of a script that changes a table. The tables are then as the
     /// statements before it left them, and not as the last one does.
     is_step: bool
+    /// Only a part of a query: `sql"WHERE id = $id"`.
+    is_piece: bool
 }
 
 /// A word, a number or another character of SQL. Comments and strings are left out.
@@ -34,7 +38,8 @@ priv struct Word {
     /// In upper case.
     text: str
     at: u64
-    /// How many brackets are open around it. CASE and BEGIN open one, and END closes it.
+    /// How many brackets are open around it. CASE opens one, and so does BEGIN in a trigger or a function, and
+    /// END closes it. Elsewhere `begin` and `end` are columns.
     depth: u64
     /// "user", which is a name whatever it says.
     is_quoted: bool
@@ -44,6 +49,9 @@ priv struct Word {
 priv fn words(sql: str) -> Vec<Word> {
     let all: Vec<Word> = []
     let depth: u64 = 0
+    // The CASE and BEGIN that are still open.
+    let blocks: u64 = 0
+    let has_body = false
     let i: u64 = 0
     while i < sql.len() {
         let b = sql.byte(i)
@@ -64,9 +72,14 @@ priv fn words(sql: str) -> Vec<Word> {
             i = if is_name_byte(b) { sql.skip_bytes(i, is_name_byte) } else { i + 1 }
             while i < sql.len() && !sql.is_char_boundary(i) { i += 1 }
             let text = std.text.upper(sql[from..i])
-            if text == ")" || text == "END" { depth = depth.saturating_sub(1) }
+            let is_block = text == "CASE" || (text == "BEGIN" && has_body)
+            let is_end = text == "END" && blocks > 0
+            if text == ")" || is_end { depth = depth.saturating_sub(1) }
+            if is_end { blocks -= 1 }
+            if text == "TRIGGER" || text == "FUNCTION" || text == "PROCEDURE" { has_body = true }
             all.push(Word { text: text.clone(), at: from, depth, is_quoted: false })
-            if text == "(" || text == "CASE" || text == "BEGIN" { depth += 1 }
+            if text == "(" || is_block { depth += 1 }
+            if is_block { blocks += 1 }
         } else {
             i += 1
         }
@@ -124,8 +137,8 @@ priv fn runs_query(name: str) -> bool {
     name == "exec" || name == "prepare" || name.starts_with("query_") || name.starts_with("scalar") || name.starts_with("returning_")
 }
 
-/// The statements in the strings of one definition. A piece such as `sql"WHERE id = $id"` is none.
-priv fn statements(code: [Token], program: Program, home: str, file: str, mut out: Vec<Statement>) {
+/// The statements and the pieces of them in the strings of one definition.
+priv fn statements(code: [Token], program: Program, home: str, file: str, all: Vec<Arrival>, mut out: Vec<Statement>) {
     for i in 0..code.len() {
         let t = code[i]
         if !(t.kind is .Text) { continue }
@@ -140,10 +153,26 @@ priv fn statements(code: [Token], program: Program, home: str, file: str, mut ou
         let is_migration = i >= 2 && is_at(code, i - 1, ":") && (is_at(code, i - 2, "up") || is_at(code, i - 2, "down"))
         let first = words(t.text)
         let is_statement = !first.is_empty() && starts_statement(first[0].text)
-        if !(is_run || is_argument || is_migration || (is_statement && (t.is_sql || is_queried(code, program, home, i)))) { continue }
+        let is_query = is_run || is_argument || is_migration || (is_statement && (t.is_sql || is_queried(code, program, home, i)))
+        if !is_query && !t.is_sql { continue }
         let slots: Vec<Slot> = []
-        for hole in t.holes { slots.push(if t.is_sql { slot(code, program.known, hole, i) } else { .Unknown }) }
-        split(t, first, move slots, file, is_migration, is_migration && is_at(code, i - 2, "down"), mut out)
+        let places = hole_places(code, i)
+        for k in 0..places.len() {
+            slots.push(if !t.is_sql {
+                .Unknown
+            } else if all.any({ a => a.use == .NoValue && a.at == i && a.from == k }) {
+                .Optional
+            } else if all.any({ a => a.use == .NoFilter && a.at == i && a.from == k }) {
+                .Filter
+            } else {
+                slot(code, program, home, code[places[k].0..places[k].1], i)
+            })
+        }
+        if is_query {
+            split(t, first, move slots, file, is_migration, is_migration && is_at(code, i - 2, "down"), mut out)
+        } else {
+            out.push(Statement { file: file.clone(), line: t.line, text: t.text.clone(), slots, codes: t.holes.clone(), is_undo: false, is_step: false, is_piece: true })
+        }
     }
 }
 
@@ -155,6 +184,8 @@ priv fn queried_names(code: [Token], program: Program, home: str) -> Vec<str> {
             let (from, to) = arguments(code, i).get(text.index) ?? continue
             if to == from + 1 && code[from].kind is .Name && !is_sql_piece(code[i].text) { names.push(code[from].text.clone()) }
         }
+        // sql.Migration { version: 2, up: ADD_NOTES }
+        if is_at(code, i, "up") && is_at(code, i + 1, ":") && i + 2 < code.len() && code[i + 2].kind is .Name && expression_end(code, i + 2) == i + 3 { names.push(code[i + 2].text.clone()) }
     }
     names
 }
@@ -187,53 +218,6 @@ priv fn is_sql_run_before(code: [Token], open: u64) -> bool {
     takes_sql(code, i) && !is_sql_piece(code[i].text) && !args.is_empty() && args[0].0 == open + 1
 }
 
-/// What a hole of the query at `query` is, as far as the code around it says.
-priv fn slot(code: [Token], known: Known, hole: Hole, query: u64) -> Slot {
-    if hole.tokens.len() == 1 && hole.tokens[0].kind is .Name {
-        for i in 0..query {
-            if !is_at(code, i, hole.code) || !is_at(code, i + 1, ":") { continue }
-            if is_at(code, i + 2, "Option") || is_at(code, i + 2, "std.Option") {
-                return if is_named_again(code[i + 1..query], hole.code) || is_tested(code, query, hole.code) { .Unknown } else { .Optional }
-            }
-            if is_text(code, i + 2) || (i + 2 < code.len() && is_number_type(code[i + 2].text)) { return .Value }
-        }
-    }
-    if can_drop_out(code, hole) { return .Filter }
-    if value_source(code, known, hole.tokens, []) is .Fixed { .Value } else { .Unknown }
-}
-
-/// Whether `let x = x ?? ...` or `.Some(x)` gives the name to another value.
-priv fn is_named_again(code: [Token], name: str) -> bool {
-    for i in 2..code.len() {
-        let is_new = is_at(code, i - 1, "let") && is_at(code, i + 1, "=")
-        if is_at(code, i, name) && (is_new || (is_at(code, i - 1, "(") && is_at(code, i - 2, "Some"))) { return true }
-    }
-    false
-}
-
-/// Whether an `if` before the query, or around it, asks for the .None: `if x is .None { return 0 }`.
-priv fn is_tested(code: [Token], query: u64, name: str) -> bool {
-    for i in 0..query {
-        let is_test = (is_at(code, i, name) && is_at(code, i + 1, "is")) || is_at(code, i, "$name.is_none") || is_at(code, i, "$name.is_some")
-        if is_test && condition(code, i) is .Some(_) && is_heeded(code, i, query, name) { return true }
-    }
-    false
-}
-
-/// Whether a hole is `sql.where_all([sql.opt(...), ...])`, by itself or through a variable, in which
-/// every part is an `sql.opt`.
-priv fn can_drop_out(code: [Token], hole: Hole) -> bool {
-    let expr: [Token] = hole.tokens
-    if expr.len() == 1 {
-        for i in 0..code.len() {
-            if is_at(code, i, hole.code) && given_at(code, i) is .Some(from) { expr = code[from..expression_end(code, from)] }
-        }
-    }
-    if !is_at(expr, 0, "sql.where_all") && !is_at(expr, 0, "sql.where_any") { return false }
-    if !is_at(expr, 2, "[") { return false }
-    items(expr, 2).all({ part => is_at(expr, part.0, "sql.opt") })
-}
-
 /// Puts each statement of a script on its own. The body of a trigger or a function has semicolons too.
 priv fn split(t: Token, all: [Word], move slots: Vec<Slot>, file: str, is_migration: bool, is_undo: bool, mut out: Vec<Statement>) {
     let is_step = is_migration
@@ -255,9 +239,10 @@ priv fn split(t: Token, all: [Word], move slots: Vec<Slot>, file: str, is_migrat
                 line: t.line + t.text[..from].count("\n"),
                 text: move text,
                 slots: slots.slice(used, used + count),
-                codes: [hole.code.clone() for hole in t.holes[used..used + count]],
+                codes: t.holes.slice(used, used + count),
                 is_undo,
                 is_step,
+                is_piece: false,
             })
         }
         used += count
@@ -269,14 +254,16 @@ priv fn split(t: Token, all: [Word], move slots: Vec<Slot>, file: str, is_migrat
 priv fn check_words(s: Statement, mut found: Vec<Finding>) {
     let all = words(s.text)
     if all.is_empty() { return }
-    let has_piece = s.slots.contains(.Unknown)
+    check_conditions(s, all, mut found)
+    if s.is_piece { return }
+    let has_piece = s.slots.contains(.Unknown) || s.slots.contains(.Either)
     let does = verb(all)
     if (does == "DELETE" || does == "UPDATE") && !has_piece && !has_word(all, "WHERE") && !s.is_undo {
         let message = "this ${std.text.lower(does)}s every row of the table: add a WHERE, or write WHERE true when you mean all of them"
         if s.slots.contains(.Filter) {
-            message = "with every filter .None this ${std.text.lower(does)}s every row of the table: keep one part of the WHERE that isn't sql.opt"
+            message = "with no filter there is no WHERE, and this ${std.text.lower(does)}s every row of the table: add a part that is always there, or stop when the list is empty"
         }
-        found.push(finding(s, 0, "sql-all-rows", message))
+        found.push(finding(s, 0, "sql-all-rows", "$message${if_run(s, "sql-all-rows")}"))
     }
     for i in 2..all.len() {
         let is_write = is_word(all, i, "DELETE") || is_word(all, i, "UPDATE")
@@ -288,7 +275,11 @@ priv fn check_words(s: Statement, mut found: Vec<Finding>) {
         found.push(finding(s, all[limit].at, "sql-no-order", "with no ORDER BY the database picks which rows come before the LIMIT, so pages repeat rows and miss others: add an ORDER BY that ends in a unique column"))
     }
     if all[0].text == "ALTER" { check_new_columns(s, all, mut found) }
-    check_conditions(s, all, mut found)
+}
+
+/// What to do about a migration that has already run. Blood refuses to go on when one of those changes.
+priv fn if_run(s: Statement, check: str) -> str {
+    if s.is_step { ". If this migration has already run, leave it as it is, and pass --allow $check:${s.file}" } else { "" }
 }
 
 /// Whether the statement that these words start with has a WHERE, before the brackets around it close.
@@ -310,7 +301,7 @@ priv fn check_new_columns(s: Statement, all: [Word], mut found: Vec<Finding>) {
         let column = all[i..find_word(all, i, ",") ?? all.len()]
         let has_value = column.any({ w => w.text == "DEFAULT" || w.text == "GENERATED" || w.text == "AS" || w.text.ends_with("SERIAL") })
         if says_not_null(column) && !has_value {
-            found.push(finding(s, all[i].at, "sql-required-column", "this fails on a table that has rows, because they get no value: add a DEFAULT, or add the column without NOT NULL and fill it first"))
+            found.push(finding(s, all[i].at, "sql-required-column", "this fails on a table that has rows, because they get no value: add a DEFAULT, or add the column without NOT NULL and fill it first${if_run(s, "sql-required-column")}"))
         }
     }
 }
@@ -328,15 +319,16 @@ priv struct Clause {
 
 /// `parent = NULL`, and `a AND b OR c`.
 priv fn check_conditions(s: Statement, all: [Word], mut found: Vec<Finding>) {
-    // The clause at each depth.
-    let clauses: Vec<Clause> = [Clause {}]
+    // The clause at each depth. A piece with an AND is a condition, and a list for SET has none.
+    let clauses: Vec<Clause> = [Clause { is_condition: s.is_piece && (has_word(all, "AND") || has_word(all, "OR")) }]
     let holes: u64 = 0
     for i in 0..all.len() {
         let depth = all[i].depth
         clauses.truncate(depth + 1)
         // `WHERE (a = b)` is a condition in the brackets too.
         while clauses.len() <= depth { clauses.push(Clause { is_condition: clauses[clauses.len() - 1].is_condition }) }
-        let word = if all[i].is_quoted { "" } else { all[i].text }
+        let is_or = is_word(all, i, "\0") && holes < s.slots.len() && s.slots[holes] is .Either
+        let word = if all[i].is_quoted { "" } else if is_or { "OR" } else { all[i].text }
         match word {
             "WHERE" | "ON" | "HAVING" | "WHEN" => { clauses[depth] = Clause { is_condition: true } }
             "SET" | "SELECT" | "VALUES" | "ORDER" | "GROUP" | "RETURNING" | "THEN" | "ELSE" => { clauses[depth] = Clause {} }
@@ -353,7 +345,7 @@ priv fn check_conditions(s: Statement, all: [Word], mut found: Vec<Finding>) {
             found.push(finding(s, all[i].at, "sql-and-or", "AND goes before OR, so a row that only the part after the OR allows gets past the rest: put brackets around the parts that belong together"))
             clauses[depth] = Clause {}
         }
-        let is_hole = word == "\0"
+        let is_hole = all[i].text == "\0"
         let is_null = word == "NULL" || (is_hole && holes < s.slots.len() && s.slots[holes] is .Optional)
         if is_hole { holes += 1 }
         if !clause.is_condition || !is_null || i == 0 || (is_hole && has_null_branch(s, all, i)) { continue }
@@ -445,38 +437,8 @@ priv fn used_tables(all: [Word]) -> Vec<str> {
 priv struct Tables {
     /// The words of what created each.
     created: Map<str, Vec<Word>>
-    /// Those that no single CREATE describes.
+    /// Those that no single CREATE describes, and "\0" when that can be any of them.
     unsure: Set<str>
-}
-
-/// Whether a column of a table that is created here can be NULL.
-priv fn can_be_null(tables: Tables, table: str, column: str) -> bool {
-    if tables.unsure.contains(table) { return false }
-    let made = tables.created.get_view(table) ?? return false
-    let all = made.view_of()
-    for i in 1..all.len() {
-        let is_start = all[i].depth == 1 && (is_word(all, i - 1, "(") || is_word(all, i - 1, ","))
-        if !is_start || all[i].text != column { continue }
-        let to = i
-        while to < all.len() && !(all[to].depth == 1 && is_word(all, to, ",")) { to += 1 }
-        return !says_not_null(all[i..to]) && !all[i..to].any({ w => w.text == "PRIMARY" })
-    }
-    false
-}
-
-/// `NOT IN (SELECT parent_id FROM tasks)`, where one NULL makes the answer NULL for every row.
-priv fn check_not_in(s: Statement, all: [Word], tables: Tables, mut found: Vec<Finding>) {
-    for i in 0..all.len() {
-        if !(is_word(all, i, "NOT") && is_word(all, i + 1, "IN") && is_word(all, i + 2, "(") && is_word(all, i + 3, "SELECT")) { continue }
-        let end = i + 3
-        while end < all.len() && all[end].depth >= all[i + 3].depth { end += 1 }
-        let from = i + 4
-        while from < end && !is_word(all, from, "FROM") { from += 1 }
-        if from + 1 >= end || !can_be_null(tables, all[from + 1].text, all[from - 1].text) { continue }
-        // A condition on the column leaves its NULLs out.
-        if all[from..end].any({ w => w.text == all[from - 1].text }) { continue }
-        found.push(finding(s, all[i].at, "sql-not-in", "one NULL in the inner query and this matches no row at all: write NOT EXISTS, or add WHERE ... IS NOT NULL inside"))
-    }
 }
 
 /// Asks Blood's own SQLite whether it can run each statement, on a database in memory that has the
@@ -485,6 +447,11 @@ priv fn check_with_sqlite(statements: [Statement], mut found: Vec<Finding>) need
     let db = bsqlite.Database.open_memory_rw()?
     defer bsqlite.Database.close(move db)
     let tables = Tables { created: Map.new(), unsure: Set.new() }
+    for s in statements {
+        let all = words(s.text)
+        // `ALTER TABLE $table ADD COLUMN $column` of a helper, whose callers name both.
+        if is_word(all, 0, "ALTER") && !s.slots.is_empty() { let _ = tables.unsure.insert(schema_table(all) ?? "\0") }
+    }
     for s in statements {
         let all = words(s.text)
         if s.is_undo || !s.is_step { continue }
@@ -502,7 +469,7 @@ priv fn check_with_sqlite(statements: [Statement], mut found: Vec<Finding>) need
         if is_new && is_done { tables.created.insert(move table, move all) }
     }
     for s in statements {
-        if !s.is_step && !s.is_undo { check_query(mut db, s, tables, mut found) }
+        if !s.is_step && !s.is_undo && !s.is_piece { check_query(mut db, s, tables, mut found) }
     }
 }
 
@@ -520,7 +487,6 @@ priv fn has_table(mut db: bsqlite.Database, name: str) -> bool needs { std.sys.F
 /// Reports a statement that SQLite can't run on the tables that are there now.
 priv fn check_query(mut db: bsqlite.Database, s: Statement, tables: Tables, mut found: Vec<Finding>) needs { std.sys.Fs } {
     let all = words(s.text)
-    check_not_in(s, all, tables, mut found)
     let used = used_tables(all)
     if used.any({ t => tables.unsure.contains(t) }) { return }
     let error = refusal(mut db, s.text.replace("\0", "?")) ?? return
@@ -537,6 +503,7 @@ priv fn check_query(mut db: bsqlite.Database, s: Statement, tables: Tables, mut 
             found.push(finding(s, 0, "sql-invalid", "Blood's SQLite can't run this query: it uses something that bsqlite doesn't have"))
         }
         .NotFound => {
+            if tables.unsure.contains("\0") { return }
             for table in used { if !has_table(mut db, table) { return } }
             if is_whole { found.push(finding(s, 0, "sql-invalid", "this query names a column or a function that the tables created here don't have")) }
         }
@@ -567,7 +534,7 @@ priv fn first_piece(s: Statement) -> u64 {
     let at: u64 = 0
     for slot in s.slots {
         at = s.text.find_from("\0", at) ?? s.text.len()
-        if slot is .Unknown || slot is .Filter { return at }
+        if !(slot is .Value || slot is .Optional) { return at }
         at += 1
     }
     s.text.len()

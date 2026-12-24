@@ -1,0 +1,185 @@
+/// Pages, links and headers of an answer. The end of a line names the mistake in it, and every other line is right.
+namespace forms
+
+const ORIGINS: [str; 2] = ["https://a.example.com", "https://b.example.com"]
+@derive(sql.Row)
+pub struct Post { id: i64, title: str, body: str }
+priv fn escape(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
+
+pub fn ha1(post: Post) -> http.SafeHtml {
+    let page = http.HtmlBuf.new()
+    page.raw("<h1>${escape(post.title)}</h1><p>${post.body}</p>") // want raw-html
+    page.finish()
+}
+pub fn ha2(post: Post) -> http.SafeHtml {
+    let html = std.text.Builder.new()
+    html.push_str("<p>")
+    html.push_str(post.body)
+    html.push_str("</p>")
+    http.SafeHtml.raw_trusted(html.to_str()) // want raw-html
+}
+pub fn ha3(req: http.Request) -> http.Response {
+    let name = req.param(0) ?? ""
+    let page = http.HtmlBuf.new()
+    page.raw("<script>const name = ${std.json.encode(name)}</script>") // want raw-html
+    http.Response.html(200, page.finish())
+}
+pub fn ha4(post: Post) -> http.Response {
+    http.Response.ok("<p>${post.body}</p>").with_content_type("text/html; charset=utf-8") // want raw-html
+}
+pub fn ha5(post: Post) -> http.Response {
+    http.Response.bytes(200, std.bytes.of_str("<p>${post.body}</p>")).with_header("Content-Type", "text/html") // want raw-html
+}
+pub fn ha6(req: http.Request) -> http.Response {
+    let name = req.param(0) ?? ""
+    if name.skip_bytes(0, { b => b >= 32 && b < 127 }) < name.len() { return http.Response.status(400) }
+    http.Response.html(200, http.SafeHtml.raw_trusted("<p>$name</p>")) // want raw-html
+}
+pub fn ha7(post: Post) -> http.Response {
+    let html = "<p>".concat(post.body).concat("</p>")
+    http.Response.html(200, http.SafeHtml.raw_trusted(html)) // want raw-html
+}
+pub fn ha8(posts: Vec<Post>) -> http.SafeHtml {
+    let rows = [ "<li>${p.title}</li>" for p in posts ]
+    http.SafeHtml.raw_trusted(std.text.join(rows, "")) // want raw-html
+}
+const ROW: str = "<li>{title}</li>"
+pub fn ha9(post: Post) -> http.SafeHtml {
+    http.SafeHtml.raw_trusted(ROW.replace("{title}", post.title)) // want raw-html
+}
+pub fn ha10(post: Post) -> http.Response {
+    let headers = http.HeaderBuf.new()
+    let _ = headers.set("content-type", "text/html")
+    http.Response.text(200, "<p>${post.body}</p>").with_headers(move headers) // want raw-html
+}
+pub fn ha11(post: Post) -> http.SafeHtml {
+    let title = escape(post.title)
+    let row = "<li>$title ${post.body}</li>"
+    http.SafeHtml.raw_trusted(row) // want raw-html
+}
+pub fn ha12(req: http.Request) -> http.Response {
+    let q = req.header("x-q") ?? ""
+    if q == "" { return http.Response.status(400) }
+    http.Response.html(200, http.SafeHtml.raw_trusted("<b>${escape(q)}</b><input value=\"$q\">")) // want raw-html
+}
+pub fn ho1(post: Post) -> http.SafeHtml {
+    http.SafeHtml.raw_trusted("<h1>${escape(post.title)}</h1><p>${escape(post.body)}</p>")
+}
+pub fn ho2(post: Post) -> http.SafeHtml {
+    let title = escape(post.title)
+    let body = escape(post.body)
+    http.SafeHtml.raw_trusted("<h1>$title</h1><p>$body</p>")
+}
+pub fn ho3(posts: Vec<Post>) -> http.SafeHtml {
+    let page = http.HtmlBuf.new()
+    page.raw("<p>${posts.len()} posts</p>")
+    page.raw(if posts.is_empty() { "<i>none</i>" } else { "<ul>" })
+    page.finish()
+}
+pub fn ho4(post: Post) -> http.SafeHtml {
+    let page = http.HtmlBuf.new()
+    let id = post.id
+    let is_new = id > 100
+    page.raw("<p class=\"${if is_new { "new" } else { "old" }}\">$id</p>")
+    page.finish()
+}
+pub fn ho5(posts: Vec<Post>) -> http.SafeHtml {
+    let html = "<ul>"
+    for p in posts { html.push("<li>${escape(p.title)}</li>") }
+    html.push("</ul>")
+    http.SafeHtml.raw_trusted(html)
+}
+// ---- cookies
+pub fn ca1(token: str) -> http.Response {
+    http.Response.no_content().with_header("set-cookie", "__Secure-session=$token; HttpOnly; Path=/") // want cookie-flags
+}
+pub fn ca2(token: str) -> http.Response {
+    let cookie = "session=$token; Path=/"
+    http.Response.no_content().with_header("set-cookie", cookie) // want cookie-flags
+}
+pub fn ca3(token: str) -> Option<str> {
+    let options = http.CookieOptions {}
+    options.http_only = false // want cookie-flags
+    http.Cookie.format("session", token, options)
+}
+pub fn ca4(token: str) -> Option<str> {
+    let is_script_blind = false
+    http.Cookie.format("session", token, http.CookieOptions { http_only: is_script_blind }) // want cookie-flags
+}
+pub fn co1(token: str, is_dev: bool) -> Option<str> {
+    http.Cookie.format("session", token, http.CookieOptions { secure: !is_dev })
+}
+pub fn co2(token: str, is_dev: bool) -> Option<str> {
+    if is_dev { return http.Cookie.format("session", token, http.CookieOptions { secure: false }) }
+    http.Cookie.format("session", token, http.CookieOptions {})
+}
+// ---- origin-check
+pub fn oa1(req: http.Request) -> http.Response {
+    let from = req.header("origin") ?? ""
+    if !from.ends_with("example.com") { return http.Response.status(403) } // want origin-check
+    http.Response.no_content()
+}
+pub fn oa2(req: http.Request) -> http.Response {
+    let origin = req.header("origin") ?? ""
+    if origin.len() < 5 || origin[..5] != "https" { return http.Response.status(403) }
+    http.Response.no_content().with_header("access-control-allow-origin", origin) // want origin-check
+}
+pub fn oa3(req: http.Request) -> http.Response {
+    let origin = req.header("origin") ?? ""
+    if !ORIGINS.any({ o => origin.starts_with(o) }) { return http.Response.status(403) }
+    http.Response.no_content().with_header("access-control-allow-origin", origin) // want origin-check
+}
+pub fn oa4(req: http.Request) -> http.Response {
+    let origin = req.header("origin") ?? ""
+    if (origin.find("example.com") ?? 0u64) == 0 { return http.Response.status(403) }
+    http.Response.no_content().with_header("access-control-allow-origin", origin) // want origin-check
+}
+pub fn oo1(req: http.Request) -> http.Response {
+    let origin = req.header("origin") ?? ""
+    let answer = http.Response.no_content()
+    if ORIGINS.any({ o => o == origin }) { answer = answer.with_header("access-control-allow-origin", origin) }
+    answer
+}
+pub fn oo2(req: http.Request) -> http.Response {
+    let origin = req.header("origin") ?? ""
+    if origin != "https://a.example.com" && !origin.ends_with(".example.com") { return http.Response.status(403) }
+    http.Response.no_content().with_header("access-control-allow-origin", origin)
+}
+// ---- host-link
+pub fn la1(req: http.Request, token: str, mut outbox: Vec<str>) {
+    let base = "https://${req.header("host") ?? ""}" // want host-link
+    outbox.push("$base/reset?token=$token")
+}
+pub fn la2(req: http.Request, token: str, mut outbox: Vec<str>) {
+    let host = req.header("x-forwarded-host") ?? req.header("host") ?? ""
+    let link = std.text.concat("https://", host) // want host-link
+    outbox.push(link.concat("/reset?token=").concat(token))
+}
+const HTTPS: str = "https://"
+pub fn la3(req: http.Request, token: str, mut outbox: Vec<str>) {
+    let host = req.header("host") ?? ""
+    outbox.push(HTTPS.concat(host).concat("/reset?token=").concat(token)) // want host-link
+}
+pub fn la4(req: http.Request, token: str, mut outbox: Vec<str>) {
+    let host = req.header("host") ?? ""
+    if !host.contains("example.com") { return }
+    outbox.push("https://$host/reset?token=$token") // want host-link
+}
+pub fn la5(req: http.Request, token: str, mut outbox: Vec<str>) {
+    let host = req.header("host") ?? ""
+    outbox.push(std.text.join(["https://", host, "/reset?token=", token.clone()], "")) // want host-link
+}
+pub fn la6(req: http.Request, token: str, mut outbox: Vec<str>) {
+    let host = req.header("host") ?? ""
+    outbox.push("//$host/reset?token=$token") // want host-link
+}
+pub fn lo1(req: http.Request, token: str, mut outbox: Vec<str>) {
+    let host = req.header("host") ?? ""
+    if host != "a.example.com" && host != "b.example.com" { return }
+    outbox.push("https://$host/reset?token=$token")
+}
+pub fn lo2(req: http.Request, token: str, mut outbox: Vec<str>) {
+    let host = req.header("host") ?? ""
+    let site = if host.starts_with("staging.") { "https://staging.example.com" } else { "https://www.example.com" }
+    outbox.push("$site/reset?token=$token")
+}

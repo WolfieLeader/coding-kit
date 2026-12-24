@@ -222,10 +222,10 @@ priv fn answer(end: std.sys.Output, place: str, before: Vec<str>) -> Answer need
         .Signal { number } => "killed by signal $number"
         .Unknown => "unknown"
     }
-    // Each run has its own folder, and a program that prints it says the same.
+    // Each run has its own folder, and a program that prints or saves it says the same.
     let stdout = read_exact(std.path.join(place, "stdout"))?.replace(work, "$$PWD")
     let stderr = read_exact(std.path.join(place, "stderr"))?.replace(work, "$$PWD")
-    let after = snapshot(work, "")?
+    let after = [line.replace(work, "$$PWD") for line in snapshot(work, "")?]
     let changes = [line.clone() for line in after if !before.contains(line)]
     for line in before {
         let name = entry_name(line)
@@ -238,14 +238,22 @@ priv fn answer(end: std.sys.Output, place: str, before: Vec<str>) -> Answer need
     }
 }
 
-/// A file as text. One that isn't UTF-8 is a character for each byte, so two different ones differ.
+/// A file as text. One that isn't UTF-8 says so, and has `\xe9` for a byte that is no ASCII, so it is never the
+/// same as a text.
 priv fn read_exact(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
     let text = ""
     try { std.text.push_utf8(mut text, bytes)? } catch {
         Malformed { .. } => {
-            text = ""
-            for b in bytes { text.push_char(std.text.Char(b.to_u32())) }
+            text = "(not UTF-8) "
+            for b in bytes {
+                if b < 128 {
+                    text.push_char(std.text.Char(b.to_u32()))
+                    continue
+                }
+                text.push("\\x")
+                for digit in [std.enc.hex_digit_lower(b.to_u64() / 16), std.enc.hex_digit_lower(b.to_u64())] { text.push_char(std.text.Char(digit.to_u32())) }
+            }
         }
     }
     text
@@ -293,7 +301,8 @@ priv fn judge(c: Case, old: Answer, again: Answer, now: Answer) -> Vec<str> {
         let is_same = old.parts[part] == now.parts[part]
         let is_meant = reason(c, part) is .Some(_)
         if !is_same && !is_meant { problems.push("${PARTS[part]} differs, ${difference(old.parts[part], now.parts[part])}") }
-        if is_same && is_meant { problems.push("${PARTS[part]} agrees now, so drop its reason in differs") }
+        // One that changes by itself can be the same by chance.
+        if is_same && is_meant && old.parts[part] == again.parts[part] { problems.push("${PARTS[part]} agrees now, so drop its reason in differs") }
     }
     problems
 }

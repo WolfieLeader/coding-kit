@@ -2,9 +2,7 @@
 
 Everyone between us and the other machine can read and change what goes over `http://`, the token in its header included.
 
-Checked by `no-plain-http` (TypeScript) and `plainhttp` (Go).
-
-> **No Blood case:** its kit has no rule to compare yet.
+Checked by `no-plain-http` (TypeScript), `plainhttp` (Go) and `plain-http` (Blood).
 
 ## Bad: a payment over http://
 
@@ -27,6 +25,14 @@ func charge(ctx context.Context) (*http.Request, error) {
 }
 ```
 
+```blood
+namespace app
+
+pub fn payments() -> http.ClientFetchConfig {
+    http.ClientFetchConfig { allow_http: true } // bad
+}
+```
+
 ## Good: over https://
 
 ```ts
@@ -45,6 +51,14 @@ import (
 
 func charge(ctx context.Context) (*http.Request, error) {
 	return http.NewRequestWithContext(ctx, http.MethodPost, "https://payments.example.com/charge", http.NoBody)
+}
+```
+
+```blood
+namespace app
+
+pub fn charge(move card: http.ClientBody) -> u16 needs { http.Client } fails { http.ClientError } {
+    http.Client.post("https://payments.example.com/charge", card)?.status
 }
 ```
 
@@ -73,5 +87,15 @@ func health(ctx context.Context) (*http.Request, error) {
 
 func billing(ctx context.Context) (*http.Request, error) {
 	return http.NewRequestWithContext(ctx, http.MethodGet, "http://billing.default.svc.cluster.local/health", http.NoBody)
+}
+```
+
+```blood
+namespace app
+
+pub fn client_for(host: str) -> http.ClientFetchConfig {
+    let is_ours = host == "localhost" || host.ends_with(".svc.cluster.local")
+    if is_ours { return http.ClientFetchConfig { allow_http: true } }
+    http.ClientFetchConfig {}
 }
 ```

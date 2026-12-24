@@ -2,7 +2,7 @@
 
 A link to our own login page with `?next=https://evil.example` ends on another site, with our name on the way in. Redirect to a path of ours, or to one from a fixed list.
 
-Checked by `safe-redirect` (TypeScript), `G710` (Go) and nothing yet (Blood).
+Checked by `safe-redirect` (TypeScript), `G710` (Go) and `request-url` (Blood).
 
 ## Bad: the caller names the page
 
@@ -28,6 +28,55 @@ namespace app
 pub fn back(req: http.Request) -> http.Response {
     let to = req.header("x-next") ?? "/"
     http.Response.status(302).with_header("location", to) // bad
+}
+```
+
+## Bad: the check only looks for slashes
+
+A browser reads `/\evil.example` as `//evil.example`, and drops the tab of `/<tab>/evil.example`.
+
+```ts
+import { Hono } from "hono";
+
+const isLocalPath = (path: string): boolean => path.startsWith("/") && !path.startsWith("//");
+
+export const app = new Hono().get("/back", (c) => {
+  const next = c.req.query("next") ?? "/";
+  if (!isLocalPath(next)) return c.redirect("/");
+  return c.redirect(next); // bad
+});
+```
+
+```go
+package back
+
+import (
+	"net/http"
+	"strings"
+)
+
+func isLocalPath(path string) bool {
+	return strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//")
+}
+
+func back(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	if !isLocalPath(next) {
+		next = "/"
+	}
+	http.Redirect(w, r, next, http.StatusFound) // bad
+}
+```
+
+```blood
+namespace app
+
+fn is_local_path(path: str) -> bool { path.starts_with("/") && !path.starts_with("//") }
+
+pub fn back(req: http.Request) -> http.Response {
+    let next = req.header("x-next") ?? "/"
+    if !is_local_path(next) { return http.Response.status(302).with_header("location", "/") }
+    http.Response.status(302).with_header("location", next) // bad
 }
 ```
 
@@ -123,4 +172,12 @@ func back(w http.ResponseWriter, r *http.Request) {
 
 > **Go differs:** gosec sees neither the check nor the fixed host in front.
 
-> **No Blood case:** its kit has no rule to compare yet.
+```blood
+namespace app
+
+pub fn back(req: http.Request) -> http.Response {
+    let to = req.header("x-next") ?? "/"
+    let page = if to.starts_with("https://app.example.com/") { to } else { "/" }
+    http.Response.status(302).with_header("location", page)
+}
+```

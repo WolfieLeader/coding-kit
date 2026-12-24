@@ -10,26 +10,26 @@ priv enum Kind {
     Other
 }
 
-/// What a string puts into its text: the code of one `$name` or `${...}`.
-priv struct Hole {
-    code: str
-    tokens: Vec<Token>
-}
-
 priv struct Token {
     kind: Kind
     line: u64
-    /// A string's text has the byte 0 where each of its holes was.
+    /// A string's text has the byte 0 where each of its holes was, `$name` or `${...}`, whose code is in `holes`.
     text: str
-    holes: Vec<Hole> = []
+    holes: Vec<str> = []
     /// `sql"..."`, which binds its holes as values.
     is_sql: bool = false
+    /// How many tokens before this one the bracket around it opens, or its own when it closes one. 0 for none.
+    up: u64 = 0
+    /// How many tokens after this bracket it closes, or 0.
+    down: u64 = 0
 }
 
 priv struct Reader {
     src: str
     at: u64
     line: u64
+    /// How many strings are around this code.
+    depth: u64
 }
 
 priv fn Reader.peek(r: Reader, ahead: u64) -> u8 {
@@ -59,14 +59,34 @@ priv fn Reader.take_word(mut r: Reader) -> str {
     r.take(end - r.at)
 }
 
-/// The tokens of a whole file.
+/// How many brackets are around each other at most. Blood refuses a file with 200 itself.
+priv const MAX_DEPTH: u64 = 256
+
+/// The tokens of a whole file. A file that Blood refuses for its brackets has none.
 priv fn tokenize(src: str) -> Vec<Token> {
-    let r = Reader { src: src.clone(), at: 0, line: 1 }
-    read_tokens(mut r, false)
+    let r = Reader { src: src.clone(), at: 0, line: 1, depth: 0 }
+    let tokens = split_tokens(mut r)
+    if pair_brackets(mut tokens) { tokens } else { [] }
+}
+
+/// Tells each token where the bracket around it is, and each bracket where it closes. Says no when there are
+/// too many around each other.
+priv fn pair_brackets(mut tokens: Vec<Token>) -> bool {
+    let around: Vec<u64> = []
+    for i in 0..tokens.len() {
+        let open = if around.is_empty() { i } else { around[around.len() - 1] }
+        tokens[i].up = i - open
+        if is_opener(tokens[i]) { around.push(i) }
+        if around.len() > MAX_DEPTH { return false }
+        if !is_closer(tokens[i]) || around.is_empty() { continue }
+        tokens[open].down = i - open
+        around.truncate(around.len() - 1)
+    }
+    true
 }
 
 /// The tokens up to the end, or up to the `}` that closes a hole.
-priv fn read_tokens(mut r: Reader, is_hole: bool) -> Vec<Token> {
+priv fn split_tokens(mut r: Reader) -> Vec<Token> {
     let tokens: Vec<Token> = []
     let depth: u64 = 0
     while r.at < r.src.len() {
@@ -88,7 +108,7 @@ priv fn read_tokens(mut r: Reader, is_hole: bool) -> Vec<Token> {
         } else {
             if b == '{' { depth += 1 }
             if b == '}' {
-                if is_hole && depth == 0 { return tokens }
+                if r.depth > 0 && depth == 0 { return tokens }
                 depth = depth.saturating_sub(1)
             }
             let text = if b == '\'' { r.take(character_length(r)) } else { r.take_char() }
@@ -161,7 +181,8 @@ priv fn read_string(mut r: Reader, mut tokens: Vec<Token>, is_sql: bool) {
     let quote = if r.has("\"\"\"") { "\"\"\"" } else { "\"" }
     let _ = r.take(quote.len())
     let text = std.text.Builder.new()
-    let holes: Vec<Hole> = []
+    let holes: Vec<str> = []
+    let codes: Vec<Token> = []
     while r.at < r.src.len() && !r.has(quote) {
         let next = r.peek(1)
         if r.peek(0) == '\\' || r.has("$$$$") {
@@ -170,27 +191,29 @@ priv fn read_string(mut r: Reader, mut tokens: Vec<Token>, is_sql: bool) {
         } else if r.has("$${") {
             let _ = r.take(2)
             let from = r.at
-            let inner = read_tokens(mut r, true)
-            holes.push(Hole { code: r.src[from..r.at].trim(), tokens: move inner })
+            r.depth += 1
+            if r.depth > MAX_DEPTH { r.at = r.src.len() }
+            codes.push(Token { kind: .Other, line, text: "$${" })
+            codes.append_move(split_tokens(mut r))
+            codes.push(Token { kind: .Other, line, text: "}" })
+            r.depth -= 1
+            holes.push(r.src[from..r.at].trim())
             let _ = r.take(1)
             text.push_byte(0)
         } else if r.peek(0) == '$' && is_name_start(next) {
             let _ = r.take(1)
             let at = r.line
             let name = r.take_word()
-            holes.push(Hole { code: name.clone(), tokens: [Token { kind: .Name, line: at, text: move name }] })
+            codes.push(Token { kind: .Other, line, text: "$${" })
+            codes.push(Token { kind: .Name, line: at, text: name.clone() })
+            codes.push(Token { kind: .Other, line, text: "}" })
+            holes.push(move name)
             text.push_byte(0)
         } else {
             text.push_str(r.take_char())
         }
     }
     let _ = r.take(quote.len())
-    let codes: Vec<Token> = []
-    for hole in holes {
-        codes.push(Token { kind: .Other, line, text: "$${" })
-        for token in hole.tokens { codes.push(token.clone()) }
-        codes.push(Token { kind: .Other, line, text: "}" })
-    }
     tokens.push(Token { kind: .Text, line, text: text.to_str(), holes: move holes, is_sql })
     tokens.append_move(move codes)
 }

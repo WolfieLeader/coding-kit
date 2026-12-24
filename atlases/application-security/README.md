@@ -18,7 +18,7 @@ Attacks on applications, and what stops them in TypeScript, Go and Blood: nine p
 | 71 | Attacks with a sample in at least one of TypeScript, Go and Blood |
 | 58 of 68 | TypeScript samples of an attack that this repository's checks name |
 | 48 of 57 | Go samples of an attack that they name |
-| 15 of 44 | Blood samples of an attack that they name, the compiler included |
+| 35 of 44 | Blood samples of an attack that they name, the compiler included |
 | 6 of 68, 11 of 57 | The same TypeScript and Go samples that CodeQL names. It lists neither Hono nor pgx as supported |
 | 6 of 6, 6 of 6, 6 of 6 | SQL injection samples that the checks name in TypeScript, Go (through pgx) and Blood |
 | 9 of 71 | Attacks that nothing in the bench reports, in any language |

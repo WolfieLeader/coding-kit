@@ -27,6 +27,16 @@ pub fn remove(owner: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+❌ The list of filters can stay empty, which leaves no `WHERE` either:
+
+```blood
+pub fn remove_some(owner: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filters: Vec<sql.Query> = []
+    if owner is .Some(name) { filters.push(sql"owner = $name") }
+    sql"DELETE FROM tasks ${sql.where_all(filters)}".exec()?
+}
+```
+
 ❌ The query is in a constant:
 
 ```blood
@@ -44,6 +54,16 @@ pub fn rename(id: i64, title: str) -> i64 needs { sql.Db } fails { sql.Error } {
 
 pub fn clear() -> i64 needs { sql.Db } fails { sql.Error } {
     sql"DELETE FROM tasks WHERE true".exec()?
+}
+```
+
+✅ Start the list with a filter that is always there, or stop when it is empty:
+
+```blood
+pub fn remove_some(team: i64, owner: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
+    let filters: Vec<sql.Query> = [sql"team = $team"]
+    if owner is .Some(name) { filters.push(sql"owner = $name") }
+    sql"DELETE FROM tasks ${sql.where_all(filters)}".exec()?
 }
 ```
 
@@ -258,6 +278,8 @@ pub fn page(from: i64) -> sql.Query {
 
 The change works in a test, because the table is empty. In production the table has rows, and what would they get?
 
+A migration that has already run stays as it is: Blood stops with `MigrationMismatch` when one changes. [Allow the check in that file](README.md#quick-start), and write the next one right.
+
 ❌ It fails on the first table with a row:
 
 ```blood
@@ -357,7 +379,17 @@ pub fn list(dir: str) -> std.sys.Command {
 }
 ```
 
-✅ Leave the shell out, or give it the value beside the script:
+❌ Quotes don't help, because a `'` in the name ends them:
+
+```blood
+pub fn count(dir: str) -> std.sys.Command {
+    let cmd = std.sys.command("docker")
+    cmd.args = ["exec", "web", "sh", "-c", "ls '$dir' | wc -l"]
+    cmd
+}
+```
+
+✅ Leave the shell out, or give it the value beside the script. `std.os.shell_quote` is right too, where a script has to be one text:
 
 ```blood
 pub fn list(dir: str) -> std.sys.Command {
@@ -369,6 +401,12 @@ pub fn list(dir: str) -> std.sys.Command {
 pub fn count(dir: str) -> std.sys.Command {
     let cmd = std.sys.command("sh")
     cmd.args = ["-c", "ls \"$$1\" | wc -l", "sh", dir.clone()]
+    cmd
+}
+
+pub fn count_there(host: str, dir: str) -> std.sys.Command {
+    let cmd = std.sys.command("docker")
+    cmd.args = ["exec", host.clone(), "sh", "-c", "ls ${std.os.shell_quote(dir)} | wc -l"]
     cmd
 }
 ```
@@ -442,6 +480,510 @@ pub fn inside(req: http.Request) -> Option<str> needs { std.sys.Fs } fails { std
 }
 ```
 
+## program-option
+
+**Severity:** 🔴 Critical
+
+A value that starts with a `-` is an option of the program, and some options run a command. The branch `--upload-pack=touch /tmp/x` makes `git fetch` do it.
+
+❌ The branch can be an option:
+
+```blood
+pub fn fetch_branch(req: http.Request) -> std.sys.Command {
+    let cmd = std.sys.command("git")
+    cmd.args = ["fetch", "origin", req.param(0) ?? ""]
+    cmd
+}
+```
+
+✅ After `--`, git takes everything as a name:
+
+```blood
+pub fn fetch_branch(req: http.Request) -> std.sys.Command {
+    let cmd = std.sys.command("git")
+    cmd.args = ["fetch", "origin", "--", req.param(0) ?? ""]
+    cmd
+}
+```
+
+✅ Or refuse a name that starts with one:
+
+```blood
+pub fn fetch_branch(req: http.Request) -> Option<std.sys.Command> {
+    let branch = req.param(0) ?? ""
+    if branch.starts_with("-") { return .None }
+    let cmd = std.sys.command("git")
+    cmd.args = ["fetch", "origin", branch]
+    .Some(cmd)
+}
+```
+
+## request-url
+
+**Severity:** 🟠 High
+
+When the caller picks the site, your server opens addresses that only it can reach, and a link to your site sends its visitor to a copy of your sign-in page.
+
+❌ The server calls any address:
+
+```blood
+pub fn preview(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    let url = req.header("x-target") ?? ""
+    http.Client.get(url)?.status
+}
+```
+
+❌ `//evil.example` starts with a `/` and is another site. So is `/\evil.example`, and a browser skips the tab in `/<tab>/evil.example`:
+
+```blood
+pub fn back(req: http.Request) -> http.Response {
+    let to = req.header("x-next") ?? "/"
+    if !to.starts_with("/") { return http.Response.status(400) }
+    http.Response.status(303).with_header("location", to)
+}
+```
+
+✅ Write the site, and let the caller pick what comes after it:
+
+```blood
+pub fn avatar(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError } {
+    http.Client.get("https://img.example.com/${req.param(0) ?? ""}.png")?.status
+}
+```
+
+✅ Go back only to a page of your own. `std.url.resolve` reads the address as a browser does:
+
+```blood
+pub fn back(req: http.Request) -> http.Response fails { std.Malformed } {
+    let to = std.url.resolve("https://app.example.com/", req.header("x-next") ?? "/")?
+    if to.origin() != "https://app.example.com" { return http.Response.status(400) }
+    http.Response.status(303).with_header("location", to.href())
+}
+```
+
+## host-link
+
+**Severity:** 🟠 High
+
+Whoever sends a request writes its `Host` header. Someone asks for a new password in your user's name, and the email links to their site, with the token.
+
+❌ The link goes where the header says:
+
+```blood
+pub fn reset_link(req: http.Request, token: str) -> str {
+    let host = req.header("host") ?? ""
+    "https://$host/reset?token=$token"
+}
+```
+
+✅ The site is a setting:
+
+```blood
+pub fn reset_link(site: str, token: str) -> str {
+    "https://$site/reset?token=$token"
+}
+```
+
+## origin-check
+
+**Severity:** 🟠 High
+
+A check of a part of a name lets longer names in, and an answer that repeats the `Origin` header lets every site read it with your visitor's cookie.
+
+❌ `evil-example.com` ends the same way:
+
+```blood
+pub fn is_own_origin(origin: str) -> bool { origin.ends_with("example.com") }
+```
+
+❌ Every site is allowed:
+
+```blood
+pub fn share(req: http.Request) -> http.Response {
+    let origin = req.header("origin") ?? ""
+    http.Response.no_content().with_header("access-control-allow-origin", origin)
+}
+```
+
+✅ Compare all of it, or its end with the dot:
+
+```blood
+pub fn is_own_origin(origin: str) -> bool {
+    origin == "https://example.com" || (origin.starts_with("https://") && origin.ends_with(".example.com"))
+}
+```
+
+✅ Blood compares the header with your list:
+
+```blood
+pub fn share(req: http.Request) -> http.Response {
+    let answer = http.Response.no_content()
+    req.apply_cors(mut answer, http.CorsConfig { allow_origins: ["https://app.example.com"], allow_credentials: true })
+    answer
+}
+```
+
+## shared-cache
+
+**Severity:** 🟠 High
+
+A cache between you and your visitors keeps a `public` answer, and gives one visitor's account to the next. It is the same when a function of yours reads the cookie.
+
+❌ The answer is made from a cookie:
+
+```blood
+pub fn account(req: http.Request) -> http.Response {
+    let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(session).with_header("cache-control", "public, max-age=300")
+}
+```
+
+✅ Nobody else keeps it. `vary: cookie` works too, where the cache follows it:
+
+```blood
+pub fn account(req: http.Request) -> http.Response {
+    let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(session).with_header("cache-control", "private, no-store")
+}
+```
+
+## raw-html
+
+**Severity:** 🟠 High
+
+`http.SafeHtml` is Blood's promise that a text was escaped. `raw_trusted` and `.raw` give it to any text, and a tag in a name then runs as code in the page.
+
+❌ The name isn't escaped:
+
+```blood
+pub fn hello(req: http.Request) -> http.Response {
+    let name = req.param(0) ?? ""
+    http.Response.html(200, http.SafeHtml.raw_trusted("<p>$name</p>"))
+}
+```
+
+❌ The type goes past `http.SafeHtml`:
+
+```blood
+pub fn hello(req: http.Request) -> http.Response {
+    http.Response.text(200, "<p>${req.param(0) ?? ""}</p>").with_header("content-type", "text/html")
+}
+```
+
+✅ `.elem` and `.text` escape what they get:
+
+```blood
+pub fn hello(req: http.Request) -> http.Response {
+    let page = http.HtmlBuf.new()
+    page.elem("p", [], req.param(0) ?? "")
+    http.Response.html(200, page.finish())
+}
+```
+
+## cookie-flags
+
+**Severity:** 🟠 High
+
+`http.Cookie.format` hides a cookie from scripts, and keeps it off `http://`. With `false`, one bad script or one open network has the session.
+
+❌ Every script on the page can read the session:
+
+```blood
+pub fn session_cookie(token: str) -> Option<str> {
+    http.Cookie.format("session", token, http.CookieOptions { http_only: false })
+}
+```
+
+✅ Leave it out, and it is `true`. A cookie that a page has to read, such as `theme` or a CSRF token, is fine:
+
+```blood
+pub fn session_cookie(token: str) -> Option<str> {
+    http.Cookie.format("session", token, http.CookieOptions { same_site: .Strict })
+}
+
+pub fn theme_cookie(theme: str) -> Option<str> {
+    http.Cookie.format("theme", theme, http.CookieOptions { http_only: false })
+}
+```
+
+## plain-http
+
+**Severity:** 🟠 High
+
+Blood's HTTP client refuses `http://`. With `allow_http`, everyone on the way can read a request and change its answer.
+
+❌ The client may go without encryption:
+
+```blood
+pub fn payments() -> http.ClientFetchConfig {
+    http.ClientFetchConfig { allow_http: true }
+}
+```
+
+✅ Keep the default. Your own computer is fine, where nobody is on the way, and so is a client with `allow_private_ips: true`:
+
+```blood
+pub fn client_for(host: str) -> http.ClientFetchConfig {
+    if host == "127.0.0.1" { return http.ClientFetchConfig { allow_http: true } }
+    http.ClientFetchConfig {}
+}
+```
+
+## body-struct
+
+**Severity:** 🟠 High
+
+A caller sends any field that the struct has, also in a struct inside it. With `is_admin` in one, a caller makes themselves an admin.
+
+❌ The body can set `is_admin`:
+
+```blood
+@derive(std.Json)
+pub struct Member { name: str, is_admin: bool }
+
+pub fn update(req: http.Request) -> Member fails { http.Answered } { req.json<Member>()? }
+```
+
+✅ The body has a struct of its own:
+
+```blood
+@derive(std.Json)
+pub struct Profile { name: str, bio: str }
+
+pub fn update(req: http.Request) -> Profile fails { http.Answered } { req.json<Profile>()? }
+```
+
+## error-text
+
+**Severity:** 🟡 Medium
+
+The text of a failure names your tables, files and addresses, and a stranger reads it.
+
+❌ The caller gets the error of the database:
+
+```blood
+pub fn count() -> http.Response needs { sql.Db } {
+    try { http.Response.ok("${sql"SELECT count(*) FROM users WHERE true".scalar<i64>()?}") } catch { e => http.Response.text(500, "$e") }
+}
+```
+
+✅ The log gets the error, and the caller a number:
+
+```blood
+pub fn count() -> http.Response needs { sql.Db, std.sys.Stdio } {
+    try { http.Response.ok("${sql"SELECT count(*) FROM users WHERE true".scalar<i64>()?}") } catch { e => {
+        std.sys.Stdio.eprintln("count failed: $e")
+        http.Response.status(500)
+    } }
+}
+```
+
+## stale-write
+
+**Severity:** 🟠 High
+
+Two requests at once read the same balance. Both see enough money, and the second write undoes the first.
+
+A plain `sql.tx` doesn't help on PostgreSQL, where both transactions read the old balance. SQLite refuses the second one, so this check is silent there.
+
+❌ The code does the sum:
+
+```blood
+pub fn spend(id: i64, amount: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let cents = sql"SELECT cents FROM accounts WHERE id = $id".scalar<i64>()?
+    if cents < amount { return false }
+    let left = cents - amount
+    sql"UPDATE accounts SET cents = $left WHERE id = $id".exec()? == 1
+}
+```
+
+✅ The database does the sum and the check:
+
+```blood
+pub fn spend(id: i64, amount: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    sql"UPDATE accounts SET cents = cents - $amount WHERE id = $id AND cents >= $amount".exec()? == 1
+}
+```
+
+✅ When the sum has to be in the code, take the strictest transaction, and try again when the database refuses it. `SELECT ... FOR UPDATE` in a `sql.tx` works too. Outside of one, its lock is gone before the write:
+
+```blood
+pub fn spend(id: i64, amount: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx_with(.Exclusive, |mut tx: sql.Tx| -> () {
+        let cents = tx.scalar<i64>(sql"SELECT cents FROM accounts WHERE id = $id")?
+        let _ = tx.exec(sql"UPDATE accounts SET cents = ${cents - amount} WHERE id = $id")?
+    })?
+}
+```
+
+## weak-crypto
+
+**Severity:** 🟠 High
+
+Four ways to do cryptography that look right: a fast hash of a password, MD5 or SHA-1 as a proof, a nonce that is always the same, and a token from numbers with a seed.
+
+❌ A graphics card tries billions of passwords a second against SHA-256:
+
+```blood
+pub fn hash_password(password: std.Redacted<str>) -> [u8; 32] {
+    let bytes = std.bytes.of_str(password.expose())
+    std.crypto.sha256(bytes.view_of())
+}
+```
+
+❌ Two messages with one nonce give away what is in both:
+
+```blood
+pub fn seal(key: [u8], plain: [u8]) -> std.bytes.Bytes fails { std.crypto.AeadError } {
+    let out = std.bytes.Bytes.new()
+    std.crypto.aes_gcm_seal(key, [0u8; 12], [], plain, mut out)?
+    out
+}
+```
+
+❌ Whoever guesses the time has the token:
+
+```blood
+pub fn reset_token(now: u64) -> str {
+    let rng = std.rand.seeded(now)
+    "${rng.next()}"
+}
+```
+
+✅ A slow hash, a new nonce for each message, and bytes that nobody can guess. SHA-1 is fine to look a password up in a list of leaked ones:
+
+```blood
+pub fn hash_password(password: std.Redacted<str>, salt: [u8]) -> Vec<u8> fails { std.crypto.Argon2Error } {
+    let bytes = std.bytes.of_str(password.expose())
+    std.crypto.argon2id(bytes.view_of(), salt, 19_456, 2, 1, 32)?
+}
+
+pub fn seal(key: [u8], plain: [u8]) -> std.bytes.Bytes needs { std.sys.Random } fails { std.crypto.AeadError, std.os.Errno } {
+    let out = std.bytes.Bytes.new()
+    let nonce = std.sys.Random.bytes(12)?
+    std.crypto.aes_gcm_seal(key, nonce, [], plain, mut out)?
+    out
+}
+
+pub fn reset_token() -> Vec<u8> needs { std.sys.Random } fails { std.os.Errno } { std.sys.Random.bytes(32)? }
+```
+
+## secret-in-code
+
+**Severity:** 🔴 Critical
+
+Everyone who can read the repository has the secret, and git keeps it after you delete it. With a default, a server that lost its setting signs sessions with a word that is in your code.
+
+❌ The secret is in the code. An address with a password in it, `postgres://app:...@db/app`, is one too:
+
+```blood
+pub const JWT_SECRET: str = "8f3kQz71LmXw0RtY5vNc2Bd9HsJp4GaE"
+```
+
+❌ The setting has a default:
+
+```blood
+pub fn session_secret() -> str needs { std.sys.Env } { std.sys.Env.var("SESSION_SECRET") ?? "dev-secret" }
+```
+
+✅ Read it, and stop when it isn't there. A key that everyone may see, such as `public_key` or `sort_key`, is no secret:
+
+```blood
+pub fn session_secret() -> std.Redacted<str> needs { std.sys.Env } fails { std.NotFound } {
+    let secret = std.sys.Env.var("SESSION_SECRET") ?? fail std.NotFound {}
+    std.Redacted.new(move secret)
+}
+```
+
+## token-expiry
+
+**Severity:** 🟠 High
+
+A token that was stolen once works for ever when it has no end, or when nobody asks for it.
+
+❌ A token with no `exp` passes:
+
+```blood
+pub fn read(token: str, key: jwt.VerifyingKey, now: i64) -> jwt.Token fails { jwt.Error } {
+    let checks = jwt.Validation.new(.HS256, now)
+    checks.require_exp = false
+    jwt.verify(token, key, checks)?
+}
+```
+
+❌ The token says who, and not until when. The JSON that `jwt.sign_raw_payload` gets needs an `exp` too:
+
+```blood
+pub fn issue(user: str, key: jwt.SigningKey) -> str fails { jwt.Error } {
+    jwt.sign(jwt.Header { alg: .HS256 }, jwt.Claims { sub: .Some(user.clone()) }, key)?
+}
+```
+
+✅ It ends in 15 minutes:
+
+```blood
+pub fn issue(user: str, now: i64, key: jwt.SigningKey) -> str fails { jwt.Error } {
+    let claims = jwt.Claims { sub: .Some(user.clone()), exp: .Some(now + 900) }
+    jwt.sign(jwt.Header { alg: .HS256 }, claims, key)?
+}
+```
+
+## fail-open
+
+**Severity:** 🟠 High
+
+When the question itself fails, the answer is yes. Whoever can slow your database down is then an admin. `blood lint` reports the same in a `catch { _ => true }`, and not after `??`.
+
+❌ No answer means yes:
+
+```blood
+pub fn is_admin(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_admin FROM users WHERE id = $id".scalar<bool>() ?? true
+}
+```
+
+✅ No answer means no:
+
+```blood
+pub fn is_admin(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_admin FROM users WHERE id = $id".scalar<bool>() ?? false
+}
+```
+
+## dropped-check
+
+**Severity:** 🟠 High
+
+A check that nobody reads stops nobody. `blood lint` reports a dropped answer of a function that asks for no service (`unused_pure_result`). This check has the rest: a function with `needs` that says whether someone may do something, or that answers a request.
+
+❌ The row goes, whoever asks:
+
+```blood
+priv fn is_admin(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_admin FROM users WHERE id = $id".scalar<bool>() ?? false
+}
+
+pub fn remove(id: i64, caller: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    is_admin(caller)
+    let _ = sql"DELETE FROM users WHERE id = $id".exec()?
+    http.Response.no_content()
+}
+```
+
+✅ The answer decides:
+
+```blood
+priv fn is_admin(id: i64) -> bool needs { sql.Db } {
+    sql"SELECT is_admin FROM users WHERE id = $id".scalar<bool>() ?? false
+}
+
+pub fn remove(id: i64, caller: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    if !is_admin(caller) { return http.Response.status(403) }
+    let _ = sql"DELETE FROM users WHERE id = $id".exec()?
+    http.Response.no_content()
+}
+```
+
 ## secret-type
 
 **Severity:** 🟠 High
@@ -474,7 +1016,7 @@ pub fn is_allowed(settings: Settings, given: str) -> bool {
 
 **Severity:** 🟠 High
 
-The HTTP client gives up on an answer after a minute. `total_ms: 0` turns that off, and one server that sends a byte now and then holds the task forever.
+The HTTP client gives up on an answer after a minute, or after 30 seconds with nothing new. `total_ms: 0` turns the first off, and one server that sends a byte now and then holds the task forever.
 
 ❌ It has no end:
 
@@ -484,7 +1026,7 @@ pub fn timeout() -> http.ClientTimeout {
 }
 ```
 
-✅ Give it a limit. A stream, which has no end, has its own setting. With an `idle_ms` of your own it ends when nothing comes for that long:
+✅ Give it a limit. A stream, which has no end, has its own setting. An `idle_ms` beside the `0` says that you mean one:
 
 ```blood
 pub fn timeout() -> http.ClientTimeout {

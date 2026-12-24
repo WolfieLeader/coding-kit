@@ -1,0 +1,118 @@
+/// The checks of what code does with the answer to a question: may they, and is it right.
+namespace coding_kit
+
+/// The words of a function that says whether someone may do something: `is_admin`, `can_edit`.
+priv const RIGHTS: [str; 18] = [
+    "access", "admin", "allow", "allowed", "allows", "auth", "authenticated", "authorize", "authorized",
+    "can", "permission", "permissions", "permitted", "signature", "signed", "trusted", "verified", "verify",
+]
+/// A limiter that lets a caller through while its store is down does so on purpose.
+priv const LIMITS: [str; 5] = ["cache", "limit", "limiter", "quota", "rate"]
+
+/// The words of a question whose yes stops someone: `is_login_required`.
+priv const STRICT: [str; 16] = [
+    "banned", "blocked", "denied", "disabled", "enabled", "expired", "invalid", "locked", "missing", "needed",
+    "needs", "private", "required", "requires", "restricted", "revoked",
+]
+
+/// The name of the function, when it is one that answers such a question with a yes or a no, or "".
+priv fn question(code: [Token]) -> str {
+    let at = keyword(code)
+    if !is_at(code, at, "fn") || at + 2 >= code.len() { return "" }
+    let after = closing(code, call_open(code, at + 1) ?? return "") + 1
+    let is_question = is_at(code, after, "-") && is_at(code, after + 1, ">") && is_at(code, after + 2, "bool")
+    let name = last_part(code[at + 1].text)
+    if is_question && names_any(name, RIGHTS) && !names_any(name, LIMITS) { name.clone() } else { "" }
+}
+
+/// Whether a yes to this lets someone in.
+priv fn lets_in(name: str) -> bool { names_any(name, RIGHTS) && !names_any(name, LIMITS) && !names_any(name, STRICT) }
+
+priv fn names_any(name: str, words: [str]) -> bool {
+    let all = "_${name}_"
+    words.any({ word => all.contains("_${word}_") })
+}
+
+/// Whether a name is a question itself: `is_admin`, and not `verify_all`.
+priv fn is_question_name(name: str) -> bool { name.starts_with("is_") || name.starts_with("can_") || name.starts_with("may_") || name.starts_with("has_") }
+
+/// Whether an expression asks if someone may do something: `is_admin(id)`, `user.is_admin`, or a query for
+/// such a column.
+priv fn asks_right(code: [Token], from: u64, to: u64) -> bool {
+    let t = code[from]
+    if t.is_sql {
+        let all = words(t.text)
+        let end = find_word(all, 0, "FROM") ?? all.len()
+        return verb(all) == "SELECT" && all[..end].any({ w => lets_in(w.text.lower()) })
+    }
+    let name = last_part(t.text)
+    t.kind is .Name && lets_in(name) && (is_question_name(name) || (is_at(code, from + 1, "(") && from + 1 < to))
+}
+
+/// `may(user) ?? true`, about who may do what, and a question that says yes when a call in it fails. `blood lint`
+/// reports `catch { _ => true }`.
+priv fn check_fail_open(code: [Token], program: Program, place: Place, mut found: Vec<Report>) {
+    let all = if lets_in(question(code)) { [a.at for a in search(program, code, place, Quest { aim: .Broken }, []).found if a.use == .Yes] } else { [] }
+    for i in 3..code.len() {
+        let is_default = is_at(code, i, "true") && is_at(code, i - 1, "?") && is_at(code, i - 2, "?") && asks_right(code, chain_start(code, i - 2), i - 2)
+        // The lint has this one.
+        let is_linted = is_arrow(code, i - 2) && is_at(code, i - 3, "_") && arm_is_caught(code, i)
+        if is_linted || !(is_default || all.contains(i)) || found.any({ r => r.line == code[i].line && r.check == "fail-open" }) { continue }
+        found.push(Report {
+            line: code[i].line,
+            check: "fail-open",
+            message: "when the question itself fails, the answer is yes, so whoever makes it fail gets in: say false there",
+        })
+    }
+}
+
+/// Whether the token at `i` is in the block of a `catch`.
+priv fn arm_is_caught(code: [Token], i: u64) -> bool { opening(code, i) is .Some(open) && open > 0 && is_at(code, open - 1, "catch") }
+
+/// Whether the definition is a function whose answer someone has to read, and that asks a service for it.
+/// `blood lint` reports a dropped answer of one that asks for nothing.
+priv fn gives_answer(code: [Token]) -> bool {
+    let type_from = body_start(code) + 3
+    let is_response = is_at(code, type_from, "http.Response") || (is_at(code, type_from, "Option") && is_at(code, type_from + 2, "http.Response"))
+    let end = body_open(code, keyword(code))
+    code[..end].any({ t => t.kind is .Name && t.text == "needs" }) && (is_response || !question(code).is_empty())
+}
+
+/// Whether a line begins with the token at `i`, and goes on with no expression of the line before.
+priv fn is_statement(code: [Token], i: u64) -> bool {
+    if i == 0 || is_at(code, i - 1, "{") || is_at(code, i - 1, "}") { return true }
+    code[i].line > last_line(code, i - 1) && (!(code[i - 1].kind is .Other) || is_closer(code[i - 1]))
+}
+
+/// What comes after the call at `i` and its methods: `.with_header(...)?`.
+priv fn after_call(code: [Token], i: u64) -> Option<u64> {
+    let next = closing(code, call_open(code, i) ?? return .None) + 1
+    while is_at(code, next, "?") || is_at(code, next, ".") {
+        next = if is_at(code, next, "?") { next + 1 } else { closing(code, call_open(code, next + 1) ?? return .None) + 1 }
+    }
+    .Some(next)
+}
+
+/// `is_admin(id)?`, `let _ = is_admin(id)` and `if !is_open { refuse()? }`: the code goes on as if the answer
+/// was right, or was sent.
+priv fn check_dropped(code: [Token], program: Program, home: str, i: u64, mut found: Vec<Report>) {
+    let is_unread = i > 2 && is_at(code, i - 1, "=") && is_at(code, i - 2, "_") && is_at(code, i - 3, "let")
+    if !is_unread && !is_statement(code, i) { return }
+    let called = callee(code, program, home, code[i].text) ?? return
+    if !called.0.gives_answer || (is_unread && !(called.0.is_question && is_question_name(last_part(code[i].text)))) { return }
+    let next = after_call(code, i) ?? return
+    if next >= code.len() { return }
+    if is_at(code, next, "}") {
+        // The last line of a block is what the block comes to. An `if` with no `else` comes to nothing.
+        let open = opening(code, next) ?? return
+        let is_if = head_of(code, open) is .Some(head) && is_at(code, head, "if")
+        if !is_unread && (!is_if || is_at(code, next + 1, "else")) { return }
+    } else if code[next].line == last_line(code, next - 1) || continues(code, next) {
+        return
+    }
+    found.push(Report {
+        line: code[i].line,
+        check: "dropped-check",
+        message: "nobody reads this answer, and the lines after it run for everyone: write if !... { return ... } around a yes or no, and return before a response",
+    })
+}

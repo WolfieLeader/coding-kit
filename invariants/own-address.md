@@ -2,9 +2,7 @@
 
 Whoever sends a request writes its Host header too. A link in a mail that is built from it opens the site that they picked, with the token in it.
 
-Checked by `no-host-header-link` (TypeScript) and `hostlink` (Go).
-
-> **No Blood case:** its kit has no rule to compare yet.
+Checked by `no-host-header-link` (TypeScript), `hostlink` (Go) and `host-link` (Blood).
 
 ## Bad: the reset link starts with the Host header
 
@@ -29,6 +27,15 @@ func forgot(r *http.Request, token string, mail func(string) error) error {
 }
 ```
 
+```blood
+namespace app
+
+pub fn reset_link(req: http.Request, token: str) -> str {
+    let host = req.header("host") ?? ""
+    "https://$host/reset?token=$token" // bad
+}
+```
+
 ## Good: our address comes from the config
 
 ```ts
@@ -49,6 +56,12 @@ package reset
 func forgot(site, token string, mail func(string) error) error {
 	return mail(site + "/reset?token=" + token)
 }
+```
+
+```blood
+namespace app
+
+pub fn reset_link(site: str, token: str) -> str { "$site/reset?token=$token" }
 ```
 
 ## Look-alike: a host from our own list
@@ -78,5 +91,15 @@ func forgot(r *http.Request, hosts map[string]bool, token string, mail func(stri
 		return nil
 	}
 	return mail("https://" + r.Host + "/reset?token=" + token)
+}
+```
+
+```blood
+namespace app
+
+pub fn reset_link(req: http.Request, hosts: Vec<str>, token: str) -> Option<str> {
+    let host = req.header("host") ?? ""
+    if !hosts.contains(host) { return .None }
+    .Some("https://$host/reset?token=$token")
 }
 ```
