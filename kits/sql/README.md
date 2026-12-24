@@ -16,6 +16,7 @@ What `scripts/check-migrations.sh` runs:
 
 - Runs `squawk` v2.75.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) always runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it. Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
 - Runs the kit's own migration checks below on `squawk`'s parse of each file (`squawk --debug parse`), so a string or a comment never reads as a statement.
+- Reads the statements in a `DO` block like any other, and passes `ENABLE ROW LEVEL SECURITY` and `REVOKE` on an object the same file creates, which no client uses yet.
 - Verifies migration immutability against `origin/main` (or `origin/$GITHUB_BASE_REF` in GitHub Actions, configurable via `BASE_REF`): fails if a merged migration was modified or deleted, or if a new migration sorts before the latest merged one in its folder.
 
 To run `squawk` directly on a single file:
@@ -66,7 +67,7 @@ The kit's own checks are in [checks.yaml](checks.yaml), and [RULES.md](RULES.md)
 | [`table-rewrite`](RULES.md#table-rewrite) | `VACUUM FULL` or `CLUSTER` on PostgreSQL 18 (`squawk`'s `prefer-repack` reports them from 19) |
 | [`postgres-19`](RULES.md#postgres-19) | `REPACK` when targeting PostgreSQL 18 |
 | [`set-expression`](RULES.md#set-expression) | `ALTER COLUMN ... SET EXPRESSION` |
-| [`view-security-invoker`](RULES.md#view-security-invoker) | a `CREATE VIEW` without `WITH (security_invoker = true)`, which checks the view owner's permissions and row-level security instead of the caller's |
+| [`view-security-invoker`](RULES.md#view-security-invoker) | a `CREATE VIEW` without `WITH (security_invoker = true)`, or an `ALTER` that turns it off, which checks the view owner's permissions and row-level security instead of the caller's |
 
 The linters a project already runs hold the rest of the decisions, in its code:
 
@@ -126,13 +127,14 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 | Template | Run as | Fails when |
 | --- | --- | --- |
 | [utc.sql](templates/utc.sql) | the application's role | the session time zone is not UTC, or a column is `timestamp without time zone` |
-| [roles.sql](templates/roles.sql) | an administrator, with `PGOPTIONS='-c kit.runtime_role=<role>'` | the role is `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB`, or `REPLICATION`; reads or writes every table or the server's files; owns a table or is a member of its owner; has `TRUNCATE` or `CREATE` on a schema; has an MD5 password; or lacks its own `TimeZone`, `statement_timeout`, or `idle_in_transaction_session_timeout` |
+| [roles.sql](templates/roles.sql) | an administrator, with `PGOPTIONS='-c kit.runtime_role=<role>'` | the role is `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB`, or `REPLICATION`, or a member of a role that is; reads or writes every table or the server's files; owns a table or is a member of its owner; has `TRUNCATE`, or `CREATE` on a schema or the database; has an MD5 password; or lacks its own `TimeZone`, `statement_timeout`, or `idle_in_transaction_session_timeout` (`0` in any unit is none) |
 | [query-plans.sql](templates/query-plans.sql) | any role that reads the tables | a listed query's generic plan, with sequential scans off, does not use the index named for it |
 
 `KIT_POSTGRES=1 go test -run TestTemplates ./kits/sql/` tests all three against PostgreSQL 18.7 and 19.0 in Docker (images pinned by digest).
 
 ## Known limits
 
+- The script does not read SQL that a `DO` block runs from a string with `EXECUTE`, or the body of a function.
 - `goose`'s command line runs a `NO TRANSACTION` file's statements on a connection pool (`migration_sql.go` at v3.30.2), so a session `SET` may in theory reach a different connection than the statement after it. `goose.Provider` runs them on one connection.
 - `squawk` v2.75.0 knows PostgreSQL 19 (`prefer-repack`) and parses its syntax. What it misses: no rule checks that a statement exists in the declared release (covered for `REPACK` by `postgres-19`), and `adding-not-nullable-field` names the `CHECK` path rather than 18's `NOT NULL ... NOT VALID`.
 

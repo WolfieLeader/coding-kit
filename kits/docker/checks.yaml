@@ -14,7 +14,7 @@ rules:
     why: "A tag moves when its publisher pushes again, so a build from the same Dockerfile pulls other code; a digest names one image for good, and a tag beside it says which release it is (atlases/docker/recurring-checks.md, entry 4)."
   - rule: final-user
     state: on
-    why: "A container runs as root unless its image names another user, and Kubernetes refuses to start one with runAsNonRoot when the user is a name it cannot check (pkg/kubelet/kuberuntime/security_context_others.go at v1.37.4); 1445 of 1884 surveyed Dockerfiles end with no non-root user (atlases/docker/README.md)."
+    why: "A container runs as root unless its image names another user, and Kubernetes refuses to start one with runAsNonRoot when the user is a name it cannot check (pkg/kubelet/kuberuntime/security_context_others.go at v1.37.4); 1445 of 1884 surveyed Dockerfiles end with no non-root user (atlases/docker/README.md); a Compose service's user replaces the image's."
   - rule: dockerignore
     state: on
     why: "Without a .dockerignore the whole folder is sent to the build, .env files and .git included, and COPY . puts them in the image; 183 of 232 surveyed repos have one (atlases/docker/repos.md)."
@@ -29,7 +29,7 @@ rules:
     why: "seccomp:unconfined, apparmor:unconfined, label:disable and systempaths=unconfined turn off the kernel filters and masks that keep a container from the host."
   - rule: compose-docker-socket
     state: on
-    why: "A container with the Docker or Podman socket mounted can start a privileged container on the host: the socket is root on the host."
+    why: "A container that reaches the Docker or Podman socket, by its own mount, its folder's or use_api_socket, can start a privileged container on the host: the socket is root on the host."
   - rule: compose-host-namespace
     state: on
     why: "network_mode, pid, ipc, uts, cgroup or userns_mode set to host shares that namespace with the host: the container sees and reaches the host's processes, network or memory."

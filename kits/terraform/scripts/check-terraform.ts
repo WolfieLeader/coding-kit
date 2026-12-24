@@ -16,14 +16,18 @@
 //   lock-file           A root module that uses a provider or a module has a tracked
 //                       .terraform.lock.hcl, whose providers come from the engine's registry and
 //                       hold an h1: checksum for each platform.
-//   state-locking       No local or inmem backend; s3 sets use_lockfile = true, http lock_address,
+//   state-locking       A directory with a provider block has a backend or cloud block, unless a module
+//                       call names it or it is under an examples or test folder. No local or inmem
+//                       backend; s3 sets use_lockfile = true, http lock_address,
 //                       oss tablestore_table (a partial backend block passes when every *.tfbackend
 //                       file beside it does); consul does not set lock = false.
-//   module-source-pin   A git or Mercurial module source pins ?ref= (or ?rev=) to a full commit ID.
+//   module-source-pin   A git or Mercurial module source pins ?ref= (or ?rev=) to a full commit ID,
+//                       and an oci:// one ?digest= to a sha256 digest.
 //   literal-pins        Module source and version, provider requirements and required_version
 //                       are literals: no variable, local or function call.
 //   secret-variables    A sensitive or ephemeral variable has no default, and a variable named
 //                       like a secret (password, token, api_key, ...) is sensitive or ephemeral.
+//                       A bool holds no secret, and null and an empty default give none away.
 //   state-in-git        No state file, state backup, or file under .terraform/ is tracked.
 //   inline-suppression  No tflint-ignore, trivy:ignore, tfsec:ignore, checkov:skip,
 //                       bridgecrew:skip, cortex:skip or kics-scan comment.
@@ -77,6 +81,9 @@ const DEFAULT_PLATFORMS = ["linux_amd64", "linux_arm64", "darwin_arm64"];
 
 const LOCK_FILE = ".terraform.lock.hcl";
 const COMMIT_ID_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
+// The folders that hold a module's examples and tests, which keep no state.
+const TRIAL_DIR_RE = /(?:^|\/)(?:examples?|tests?)(?:\/|$)/;
 const PLATFORM_RE = /^[a-z0-9]+_[a-z0-9]+$/;
 const SECRET_NAME_RE =
   /(?:^|_)(?:password|passwd|secret|token|api_key|apikey|private_key|access_key|secret_key|client_secret)$/;
@@ -137,6 +144,8 @@ type Expr = {
   readonly line: number;
   readonly literal: boolean;
   readonly value: Value;
+  // Its tokens as written, less the blanks and the quotes: bool, or {}.
+  readonly text: string;
 };
 
 type Body = {
@@ -157,6 +166,10 @@ type Dir = {
   backendLine: number;
   backendAttrs: Map<string, Expr>;
   needsProviders: boolean;
+  // The first provider block, as the file and the line it is on.
+  provider: readonly [string, number] | undefined;
+  // The local directories its module calls name.
+  readonly calls: string[];
 };
 
 // lex splits HCL's native syntax into tokens.
@@ -331,7 +344,8 @@ function readExpr(tokens: readonly Token[], start: number, line: number): [Expr,
         isPunct(range[k + 1], "=") ||
         isPunct(range[k + 1], ":")),
   );
-  return [{ line: range[0]?.line ?? line, literal, value: literal ? valueOf(range) : undefined }, end];
+  const text = range.map((t) => t.text).join("");
+  return [{ line: range[0]?.line ?? line, literal, value: literal ? valueOf(range) : undefined, text }, end];
 }
 
 // valueOf reads a string, a bool, null, or a list of strings from a literal's tokens.
@@ -449,39 +463,53 @@ function jsonExpr(node: JSONNode): Expr {
         line: node.line,
         literal: !node.token.template,
         value: node.token.template ? undefined : valueOf([node.token]),
+        text: node.token.text,
       };
     case "array": {
       const items = node.items.map(jsonExpr);
       const strings = items.flatMap((e) => (typeof e.value === "string" ? [e.value] : []));
-      return { line: node.line, literal: items.every((e) => e.literal), value: strings };
+      return {
+        line: node.line,
+        literal: items.every((e) => e.literal),
+        value: strings,
+        text: items.length === 0 ? "[]" : "[...]",
+      };
     }
-    case "object":
-      return { line: node.line, literal: node.entries.every(([, n]) => jsonExpr(n).literal), value: undefined };
+    case "object": {
+      const literal = node.entries.every(([, n]) => jsonExpr(n).literal);
+      return { line: node.line, literal, value: undefined, text: node.entries.length === 0 ? "{}" : "{...}" };
+    }
   }
 }
 
 // jsonBody reads an object of a JSON configuration as a body: a key that names a block type holds
-// an object per label, then the block's body or a list of them.
+// an object per label, then the block's body. Each of these may be a list of them.
 function jsonBody(node: JSONNode): Body {
   const body: Body = { attrs: new Map(), blocks: [] };
-  if (node.kind !== "object") {
+  if (node.kind === "array") {
+    for (const part of node.items.map(jsonBody)) {
+      part.attrs.forEach((expr, name) => body.attrs.set(name, expr));
+      body.blocks.push(...part.blocks);
+    }
     return body;
   }
-  for (const [key, value] of node.entries) {
+  for (const [key, value] of node.kind === "object" ? node.entries : []) {
     const labels = BLOCK_LABELS[key];
-    if (labels === undefined || value.kind !== "object") {
+    if (labels === undefined || value.kind === "scalar") {
       body.attrs.set(key, jsonExpr(value));
       continue;
     }
     const descend = (n: JSONNode, found: readonly string[]): void => {
-      if (found.length < labels && n.kind === "object") {
+      if (n.kind === "array") {
+        for (const item of n.items) {
+          descend(item, found);
+        }
+      } else if (found.length < labels && n.kind === "object") {
         for (const [label, inner] of n.entries) {
           descend(inner, [...found, label]);
         }
-        return;
-      }
-      for (const b of n.kind === "array" ? n.items : [n]) {
-        body.blocks.push({ type: key, labels: found, line: b.line, body: jsonBody(b) });
+      } else {
+        body.blocks.push({ type: key, labels: found, line: n.line, body: jsonBody(n) });
       }
     };
     descend(value, []);
@@ -509,7 +537,7 @@ function literal(add: Add, file: string, expr: Expr, what: string): boolean {
   return expr.literal;
 }
 
-function moduleCall(add: Add, file: string, block: Block): void {
+function moduleCall(add: Add, file: string, block: Block, dir: Dir): void {
   const name = block.labels[0] ?? "";
   const version = block.body.attrs.get("version");
   if (version) {
@@ -520,11 +548,24 @@ function moduleCall(add: Add, file: string, block: Block): void {
     return;
   }
   const address = source.value;
-  if (!VCS_PREFIXES.some((prefix) => address.startsWith(prefix))) {
+  if (address.startsWith(".")) {
+    dir.calls.push(join(dirname(file), address, "."));
     return;
   }
   const [where = "", query = ""] = address.split("?", 2);
   const params = new URLSearchParams(query);
+  if (address.startsWith("oci://") && !DIGEST_RE.test(params.get("digest") ?? "")) {
+    add(
+      "module-source-pin",
+      file,
+      source.line,
+      `module ${name} takes ${where} at tag ${params.get("tag") || "latest"}, which can move: ` +
+        "pin the digest with ?digest=sha256:<64 hex characters>, and name the tag in a comment",
+    );
+  }
+  if (!VCS_PREFIXES.some((prefix) => address.startsWith(prefix))) {
+    return;
+  }
   const ref = params.get("ref") || params.get("rev") || "";
   if (!COMMIT_ID_RE.test(ref)) {
     add(
@@ -542,7 +583,10 @@ function variable(add: Add, file: string, block: Block): void {
   const { attrs } = block.body;
   const marked = attrs.get("sensitive")?.value === true || attrs.get("ephemeral")?.value === true;
   const def = attrs.get("default");
-  if (marked && def && !(def.literal && (def.value === null || def.value === ""))) {
+  if (attrs.get("type")?.text === "bool" || typeof def?.value === "boolean") {
+    return;
+  }
+  if (marked && def && !(def.literal && ["null", "", "[]", "{}"].includes(def.text))) {
     add(
       "secret-variables",
       file,
@@ -609,13 +653,14 @@ function configuration(add: Add, file: string, body: Body, dir: Dir): void {
         break;
       case "module":
         dir.needsProviders = true;
-        moduleCall(add, file, block);
+        moduleCall(add, file, block, dir);
         break;
       case "variable":
         variable(add, file, block);
         break;
       case "provider":
         dir.needsProviders = true;
+        dir.provider ??= [file, block.line];
         break;
       case "resource":
       case "data":
@@ -789,14 +834,25 @@ function main(): void {
         backendLine: 0,
         backendAttrs: new Map<string, Expr>(),
         needsProviders: false,
+        provider: undefined,
+        calls: [],
       };
       dirs.set(dirname(file), dir);
       configuration(add, file, json ? parseJSONConfig(src) : parseHCL(tokens), dir);
     }
   }
 
+  const called = new Set([...dirs.values()].flatMap((dir) => dir.calls));
   for (const [name, dir] of dirs) {
     if (dir.backend === "") {
+      if (dir.provider !== undefined && !called.has(name) && !TRIAL_DIR_RE.test(name)) {
+        add(
+          "state-locking",
+          ...dir.provider,
+          `${name} configures a provider and no backend, so its state is a file on one machine, where nobody else sees it or its lock: ` +
+            "add a remote backend that locks, or a cloud block",
+        );
+      }
       continue;
     }
     const lock = join(name, LOCK_FILE);

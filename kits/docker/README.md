@@ -56,13 +56,13 @@ The kit's own checks. [RULES.md](RULES.md) shows bad and good code for each, and
 | Check | Fails on |
 | --- | --- |
 | [`pinned-image`](RULES.md#pinned-image) | a `FROM`, `COPY --from`, `RUN --mount=from=`, or `# syntax=` image without both a tag and a `@sha256:` digest, or using `latest` |
-| [`final-user`](RULES.md#final-user) | a deployed stage that ends with no `USER` or with a non-numeric / root (`0`) user |
+| [`final-user`](RULES.md#final-user) | a deployed stage that ends with no `USER` or with a non-numeric / root (`0`) user, or a Compose service that builds one and sets a root `user:` over it |
 | [`utc-timezone`](RULES.md#utc-timezone) | a deployed stage that sets `ENV TZ` to a timezone other than UTC |
 | [`dockerignore`](RULES.md#dockerignore) | a build with no `.dockerignore` or `<Dockerfile>.dockerignore` |
 | [`compose-schema`](RULES.md#compose-schema) | a Compose file `docker compose config` rejects |
 | [`compose-privileged`](RULES.md#compose-privileged) | `privileged: true`, a privileged hook, or `cap_add: [ALL]` |
 | [`compose-unconfined`](RULES.md#compose-unconfined) | `seccomp:unconfined`, `apparmor:unconfined`, `label:disable`, or `systempaths=unconfined` |
-| [`compose-docker-socket`](RULES.md#compose-docker-socket) | a bind mount of `docker.sock` or `podman.sock` |
+| [`compose-docker-socket`](RULES.md#compose-docker-socket) | a mount of `docker.sock` or `podman.sock`, of the folder that holds it (`/run`, `/var/run`) or of `/` with write access, a volume whose `device` is one of those, or `use_api_socket: true` |
 | [`compose-host-namespace`](RULES.md#compose-host-namespace) | `network_mode`, `pid`, `ipc`, `uts`, `cgroup`, or `userns_mode` set to `host` |
 | [`compose-pinned-image`](RULES.md#compose-pinned-image) | a service image without a tag and digest (variable-interpolated images are left to the deployer) |
 | [`compose-inline-dockerfile`](RULES.md#compose-inline-dockerfile) | `dockerfile_inline`, which Dockerfile linters do not read |

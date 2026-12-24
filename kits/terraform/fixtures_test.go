@@ -413,6 +413,31 @@ func TestChecks(t *testing.T) {
 			"main.tf": "module \"a\" {\n  source = \"hg::https://example.com/r?rev=tip\"\n}\n" +
 				"module \"b\" {\n  source = \"git::https://example.com/r.git//sub?ref=0123456789abcdef0123456789abcdef01234567\"\n}\n",
 		}, []string{"main.tf:2: module-source-pin"}},
+		{"OCI sources: a tag moves, a digest does not", map[string]string{
+			"main.tf": "module \"a\" {\n  source = \"oci://ghcr.io/org/a?tag=v1.2.0\"\n}\nmodule \"b\" {\n  source = \"oci://ghcr.io/org/b\"\n}\n" +
+				"module \"c\" {\n  source = \"oci://ghcr.io/org/c//sub?digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n}\n",
+		}, []string{"main.tf:2: module-source-pin", "main.tf:5: module-source-pin"}},
+		{"blocks in JSON arrays, at every level", map[string]string{
+			"live/main.tf.json": "{\n  \"terraform\": [{\"backend\": [{\n    \"local\": [{}]}]}],\n  \"module\": [{\n    \"a\": [{\"source\": \"github.com/org/a\"}]}],\n" +
+				"  \"variable\": [{\n    \"password\": [{\n      \"type\": \"string\"}]}]\n}\n",
+			"top/main.tf.json":  "[{\"terraform\": {\n  \"backend\": {\"inmem\": {}}}}]\n",
+			"good/main.tf.json": "[{\"terraform\": [{\"backend\": [{\"s3\": [{\"use_lockfile\": true}]}]}], \"output\": [{\"module\": [{\"value\": [\"a\"]}]}]}]\n",
+		}, []string{
+			"live/.terraform.lock.hcl:1: lock-file", "live/main.tf.json:3: state-locking", "live/main.tf.json:5: module-source-pin",
+			"live/main.tf.json:7: secret-variables", "top/main.tf.json:2: state-locking",
+		}},
+		{"a root with a provider block and no backend keeps local state", map[string]string{
+			"live/main.tf":      "resource \"aws_s3_bucket\" \"b\" {}\nmodule \"m\" {\n  source = local.source\n}\n",
+			"live/providers.tf": "\nprovider \"aws\" {}\nprovider \"null\" {}\n",
+		}, []string{"live/main.tf:3: literal-pins", "live/providers.tf:2: state-locking"}},
+		{"a provider block in a called module, an example and a test", map[string]string{
+			"main.tf":                "terraform {\n  cloud {}\n}\nmodule \"a\" {\n  source = \"./modules/a/\"\n}\n",
+			".terraform.lock.hcl":    lock,
+			"modules/a/main.tf":      "provider \"aws\" {}\n",
+			"examples/basic/main.tf": "provider \"aws\" {}\n",
+			"modules/a/test/main.tf": "provider \"aws\" {}\n",
+			"modules/b/main.tf":      "resource \"aws_s3_bucket\" \"b\" {}\n",
+		}, nil},
 		{"registry, local and archive sources", map[string]string{
 			"main.tf": "module \"a\" {\n  source  = \"org/name/aws\"\n  version = \"1.0.0\"\n}\nmodule \"b\" {\n  source = \"../b\"\n}\nmodule \"c\" {\n  source = \"https://example.com/m.zip\"\n}\n",
 		}, nil},
@@ -423,6 +448,12 @@ func TestChecks(t *testing.T) {
 				"variable \"github_token\" {\n  type = string\n}\n" +
 				"variable \"key\" {\n  sensitive = true\n  default   = {\n    a = \"b\"\n  }\n}\n",
 		}, []string{"main.tf:13: secret-variables", "main.tf:18: secret-variables"}},
+		{"switches and empty defaults hold no secret", map[string]string{
+			"main.tf": "variable \"enable_api_token\" {\n  type = bool\n}\nvariable \"create_secret\" {\n  default = true\n}\n" +
+				"variable \"keys\" {\n  type      = map(string)\n  sensitive = true\n  default   = {\n  }\n}\nvariable \"tokens\" {\n  sensitive = true\n  default   = []\n}\n" +
+				"variable \"pins\" {\n  sensitive = true\n  default   = [1234]\n}\n",
+			"more.tf.json": "{\"variable\": {\"rotate_password\": {\"type\": \"bool\"}, \"keys\": {\"sensitive\": true, \"default\": {}}}}\n",
+		}, []string{"main.tf:19: secret-variables"}},
 		{"suppressions in comments, not in strings or heredocs", map[string]string{
 			"main.tf": "locals {\n  a = \"tflint-ignore: all # // /*\" # trivy:ignore:AVD-AWS-0001\n  // checkov:skip=CKV_AWS_1\n  /* one\n  kics-scan ignore */\n" +
 				"  b = <<-EOT\n    # tflint-ignore: all\n    ${\"}\"} # tfsec:ignore\n  EOT\n  c = \"${lookup(local.m, \"#tflint-ignore\")}\"\n  # bridgecrew:skip=X\n}\n",

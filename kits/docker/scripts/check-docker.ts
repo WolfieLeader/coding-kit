@@ -18,7 +18,8 @@
 //   final-user                 Every deployed stage runs as USER <uid>[:<gid>], uid a number
 //                              other than 0, set in it or in a stage it builds on. The deployed
 //                              stages are the last, each --target, and the build.target of each
-//                              Compose service that builds the Dockerfile.
+//                              Compose service that builds the Dockerfile, whose own user is not
+//                              root either.
 //   utc-timezone               No deployed stage sets ENV TZ to a timezone other than UTC.
 //   dockerignore               Every build reads an ignore file: <Dockerfile>.dockerignore beside
 //                              the Dockerfile, or a .dockerignore in its folder or one above (for
@@ -27,7 +28,9 @@
 //   compose-privileged         No service sets privileged: true, a privileged hook or cap_add ALL.
 //   compose-unconfined         No security_opt turns seccomp, AppArmor, SELinux labels or the
 //                              masked system paths off.
-//   compose-docker-socket      No service bind-mounts docker.sock or podman.sock.
+//   compose-docker-socket      No service gets docker.sock or podman.sock: by a mount of it, of the
+//                              folder that holds it, or of / with write access, by a volume with one
+//                              of those as its device, or by use_api_socket.
 //   compose-host-namespace     No network_mode, pid, ipc, uts, cgroup or userns_mode is host.
 //   compose-pinned-image       Every service that pulls an image names a tag and a digest.
 //   compose-inline-dockerfile  No build sets dockerfile_inline, which no Dockerfile check reads.
@@ -63,13 +66,13 @@ type Finding = {
 const MESSAGES = {
   "pinned-image":
     "pin it by tag and digest, as name:tag@sha256:<digest>; `docker buildx imagetools inspect name:tag` prints the digest",
-  "final-user": "end the final stage with USER <uid>:<gid>, a number other than 0, e.g. USER 65532:65532",
+  "final-user": "set a numeric user other than 0, e.g. 65532:65532",
   "utc-timezone": "set ENV TZ=UTC (or omit TZ to inherit the container UTC default)",
   dockerignore: "add a .dockerignore to the build context, or a <Dockerfile>.dockerignore beside the Dockerfile",
   "compose-schema": "fix the file so that it loads",
   "compose-privileged": "remove privileged and cap_add: [ALL], and add only the capabilities the service needs",
   "compose-unconfined": "remove the security_opt entry",
-  "compose-docker-socket": "do not mount the container engine's socket",
+  "compose-docker-socket": "do not give it the container engine's socket: mount only the paths it needs",
   "compose-host-namespace": "remove the host namespace and publish the ports the service needs",
   "compose-pinned-image":
     "pin it by tag and digest, as name:tag@sha256:<digest>; `docker buildx imagetools inspect name:tag` prints the digest",
@@ -84,10 +87,14 @@ const DEFAULT_FILES = ["Dockerfile", "compose.yaml", "compose.yml", "docker-comp
 const PINNED_RE =
   /^(?:(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*|\[[0-9A-Fa-f:]+\])(?::\d+)?\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*:(\w[\w.-]{0,127})@(?:sha256:[a-f0-9]{64}|sha384:[a-f0-9]{96}|sha512:[a-f0-9]{128})$/;
 const DIRECTIVE_RE = /^#\s*([A-Za-z]+)\s*=(.*)$/;
-const HEREDOC_RE = /(?<!<)<<(?!<)(-?)\s*(["']?)([A-Za-z_]\w*)\2/g;
+// BuildKit's own, for one word of an instruction (parser.go, reHeredoc).
+const HEREDOC_RE = /^\d*<<(-?)([^<-][^<]*)$/;
 const NAME_RE = /^[A-Za-z_]\w*/;
 const KEY_RE = /^(\s*)["']?([^"'\s:#]+)["']?:(?:\s|$)/;
 const UNCONFINED_RE = /^(?:(?:seccomp|apparmor)[:=]unconfined|label[:=]disable|systempaths[:=]unconfined)$/;
+// The engine's socket, also as the default of a variable, or the folder that holds it.
+const SOCKET_RE = /\/(?:docker|podman)\.sock\}?$|^(?:\/var)?\/run(?:\/podman)?\/?$/;
+const ROOT_USER_RE = /^(?:root|0+)(?::|$)/;
 const UTC_ZONES = new Set(["UTC", "ETC/UTC", "UTC0", "GMT", "GMT0", "ETC/GMT", "ETC/GMT+0", "ETC/GMT-0", "ETC/GMT0", "Z"]);
 const HOST_KEYS = ["network_mode", "pid", "ipc", "uts", "cgroup", "userns_mode"];
 
@@ -216,18 +223,29 @@ function flagValues(ws: readonly string[], name: string): string[] {
   return out;
 }
 
+// heredocs returns the line that ends each heredoc an instruction opens, and whether tabs before
+// it are cut.
+function heredocs(args: string, escape: string): { strip: boolean; end: string }[] {
+  return words(args, escape).flatMap((word) => {
+    const m = HEREDOC_RE.exec(word);
+    return m ? [{ strip: m[1] === "-", end: (m[2] ?? "").replaceAll(/["']/g, "") }] : [];
+  });
+}
+
 // instructions reads a Dockerfile's parser directives and its instructions: it joins continued
-// lines, skips comments and empty lines, and skips the body of each heredoc.
+// lines, skips comments and empty lines, and skips the body of each heredoc. After a #! line,
+// BuildKit reads a # syntax= line but no # escape= one.
 function instructions(text: string): { directives: Map<string, Instruction>; list: Instruction[]; escape: string } {
   const lines = text.split(/\r?\n/);
   const directives = new Map<string, Instruction>();
-  let i = 0;
-  for (let m = DIRECTIVE_RE.exec(lines[0] ?? ""); m; m = DIRECTIVE_RE.exec(lines[i] ?? "")) {
+  const shebang = text.startsWith("#!");
+  let i = Number(shebang);
+  for (let m = DIRECTIVE_RE.exec(lines[i] ?? ""); m; m = DIRECTIVE_RE.exec(lines[i] ?? "")) {
     const keyword = (m[1] ?? "").toLowerCase();
     directives.set(keyword, { line: i + 1, keyword, args: (m[2] ?? "").trim() });
     i += 1;
   }
-  const escape = directives.get("escape")?.args === "`" ? "`" : "\\";
+  const escape = !shebang && directives.get("escape")?.args === "`" ? "`" : "\\";
 
   const list: Instruction[] = [];
   while (i < lines.length) {
@@ -253,11 +271,10 @@ function instructions(text: string): { directives: Map<string, Instruction>; lis
     list.push({ line, keyword, args });
 
     if (keyword === "RUN" || keyword === "COPY" || keyword === "ADD") {
-      for (const m of args.matchAll(HEREDOC_RE)) {
-        const strip = m[1] === "-";
+      for (const { strip, end } of heredocs(args, escape)) {
         for (let body = lines[i]; body !== undefined; body = lines[i]) {
           i += 1;
-          if ((strip ? body.replace(/^\t+/, "") : body) === m[3]) {
+          if ((strip ? body.replace(/^\t+/, "") : body) === end) {
             break;
           }
         }
@@ -519,8 +536,8 @@ function keyLine(lines: readonly string[], service: string, key: string): number
 }
 
 // serviceFindings checks what a service's settings give it of the host's powers and isolation,
-// and where its image comes from.
-function serviceFindings(s: unknown, at: (key: string, rule: Rule, what: string) => Finding): Finding[] {
+// where its image comes from, and the user it sets over the one of the Dockerfile it builds.
+function serviceFindings(s: unknown, volumes: unknown, at: (key: string, rule: Rule, what: string) => Finding): Finding[] {
   const out: Finding[] = [];
   if (field(s, "privileged") === true) {
     out.push(at("privileged", "compose-privileged", "privileged: true"));
@@ -539,10 +556,18 @@ function serviceFindings(s: unknown, at: (key: string, rule: Rule, what: string)
     }
   }
   for (const v of list(field(s, "volumes"))) {
-    const source = text(field(v, "source"));
-    if (field(v, "type") === "bind" && ["docker.sock", "podman.sock"].includes(basename(source))) {
-      out.push(at("volumes", "compose-docker-socket", `mounts ${source}`));
+    const [from, target] = [text(field(v, "source")), text(field(v, "target"))];
+    // Compose 2.38, which GitHub's runners have, cuts "${VAR:-/path}:/target" at the first colon.
+    const source = /\$\{[^}]*$/.test(from) ? `${from}:${target}` : from;
+    const path = text(field(field(field(volumes, source), "driver_opts"), "device")) || source;
+    // A monitor reads the host's disks through / mounted read-only.
+    const writableRoot = path === "/" && field(v, "read_only") !== true;
+    if (SOCKET_RE.test(path) || target.endsWith("/docker.sock") || writableRoot) {
+      out.push(at("volumes", "compose-docker-socket", `mounts ${path}`));
     }
+  }
+  if (field(s, "use_api_socket") === true) {
+    out.push(at("use_api_socket", "compose-docker-socket", "use_api_socket: true"));
   }
   for (const key of HOST_KEYS) {
     if (field(s, key) === "host") {
@@ -554,6 +579,10 @@ function serviceFindings(s: unknown, at: (key: string, rule: Rule, what: string)
   // A variable in the image is the deployer's to pin.
   if (field(s, "build") === undefined && image !== "" && !image.includes("$") && !pinned(image)) {
     out.push(at("image", "compose-pinned-image", `image ${image}`));
+  }
+  const user = text(field(s, "user"));
+  if (field(s, "build") !== undefined && ROOT_USER_RE.test(user)) {
+    out.push(at("user", "final-user", `user: ${user}`));
   }
   if (text(field(field(s, "build"), "dockerfile_inline")) !== "") {
     out.push(at("build", "compose-inline-dockerfile", "dockerfile_inline"));
@@ -594,7 +623,7 @@ function checkCompose(file: string): { findings: Finding[]; builds: Map<string, 
     const s = field(services, name);
     const at = (key: string, rule: Rule, what: string): Finding =>
       finding(file, keyLine(lines, name, key), rule, `service ${name}: ${what}`);
-    findings.push(...serviceFindings(s, at));
+    findings.push(...serviceFindings(s, field(config, "volumes"), at));
 
     // A build from a Git URL or a folder outside the repository has nothing here to read.
     const build = field(s, "build");

@@ -8,7 +8,7 @@ The one rule: fix what a check reports in the manifest or chart rather than addi
 | [`decisions.yaml`](decisions.yaml) | The 63 `kube-linter` checks, 19 Pod Security checks, and 7 kit checks, on or off with reasons, and the pinned releases. |
 | [`kube-linter.yaml`](kube-linter.yaml) | Copyable `kube-linter` config matching [`decisions.yaml`](decisions.yaml): `doNotAutoAddDefaults: true` and exactly the 18 checks that are on. |
 | [`schemas/`](schemas) | The strict schemas of every Kubernetes `v1.38.0` kind for `kubeconform`, so it asks no network. |
-| [`templates/kubernetes_test.go.tmpl`](templates/kubernetes_test.go.tmpl) | Copyable Go test: renders each chart with `helm template` per values file, reads plain manifests, and runs the Pod Security `restricted` checks and the kit checks. Each finding fails the test as `file: Kind/name: check: message`. Its header lists the checks, the `go.mod` requirements, and its limits. |
+| [`templates/kubernetes_test.go.tmpl`](templates/kubernetes_test.go.tmpl) | Copyable Go test: renders each chart with `helm template` per values file, reads plain manifests, fails on a manifest or values file it would not read, and runs the Pod Security `restricted` checks and the kit checks. Each finding fails the test as `file: Kind/name: check: message`. Its header lists the checks, the `go.mod` requirements, and its limits. |
 | [`templates/helm_drain_test.go.tmpl`](templates/helm_drain_test.go.tmpl) | Copyable Go test for drain budgets and dangerous values. |
 | [`testdata/fixtures/`](testdata/fixtures) | A flagged and a clean project. `go test ./kits/kubernetes/...` runs the quick start over each, with the copied template in a Go module of its own. |
 
@@ -88,6 +88,7 @@ Each active check was run across 67 charts and manifest folders from 9 public re
 - Liveness probes are not required: Kubernetes docs warn they should be used with caution because a misconfigured probe restarts healthy containers.
 - `kubeconform` validates a custom resource only against its CRD's schema: add a `-schema-location` for it, from [datreeio/CRDs-catalog](https://github.com/datreeio/CRDs-catalog) or converted from the CRD with `kubeconform`'s `openapi2jsonschema` ([kubeconform v0.8.0 README, CRD support](https://github.com/yannh/kubeconform/blob/v0.8.0/Readme.md#customresourcedefinition-crd-support)). Without one it reports `could not find schema`.
 - `yannh/kubernetes-json-schema` has no schema for `CustomResourceDefinition` itself ([yannh/kubernetes-json-schema#39](https://github.com/yannh/kubernetes-json-schema/issues/39)), so the quick start skips that kind.
+- The template renders `values.yaml` and each `values-*.yaml` beside it, not a values file outside the chart.
 - The template's header lists its own limits: it matches a Service to its pods, and a pod to its ServiceAccount, within one manifest folder or render.
 - `helm dependency update` needs network access: vendor dependencies into `charts/` for offline rendering.
 

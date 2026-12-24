@@ -70,6 +70,14 @@ terraform {
 }
 ```
 
+❌ With no backend at all, it's only on your computer too:
+
+```hcl
+provider "aws" {
+  region = "eu-west-1"
+}
+```
+
 ✅ Ask for the lock:
 
 ```hcl

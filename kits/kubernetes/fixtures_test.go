@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/WolfieLeader/coding-kit/internal/ruledocs"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/fixtures/want-flagged.txt")
@@ -368,5 +370,86 @@ func TestTemplateVersion(t *testing.T) {
 
 	if want := "const kubernetesVersion = \"" + load(t).Kubernetes + "\"\n"; !strings.Contains(string(data), want) {
 		t.Errorf("templates/kubernetes_test.go.tmpl does not hold %q", want)
+	}
+}
+
+// TestUnread holds that a file the template would not read fails it, and that
+// a file it reads another way, or that is no manifest or values file, does not.
+func TestUnread(t *testing.T) {
+	t.Parallel()
+
+	const (
+		account = "apiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: jobs\n  namespace: shop\nautomountServiceAccountToken: false\n"
+		inJSON  = `{"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": "jobs", "namespace": "shop"}, "automountServiceAccountToken": false}`
+	)
+
+	for _, tt := range []struct {
+		name      string
+		manifests []string
+		files     map[string]string
+		want      []string
+	}{
+		{
+			"files no step reads",
+			[]string{"manifests"},
+			map[string]string{
+				"manifests/jobs/account.yaml":      account,
+				"manifests/jobs/old/account.json":  inJSON,
+				"chart/values.staging.yaml":        "{}\n",
+				"chart/values-eu.yml":              "{}\n",
+				"chart/envs/staging.yaml":          "{}\n",
+				"chart/values/staging/shop.yaml":   "{}\n",
+				"chart/charts/sub/values-prod.yml": "{}\n",
+			},
+			[]string{
+				"go test chart: chart/envs/staging.yaml: no render uses this values file: name it values-<environment>.yaml beside values.yaml",
+				"go test chart: chart/values-eu.yml: no render uses this values file: name it values-<environment>.yaml beside values.yaml",
+				"go test chart: chart/values.staging.yaml: no render uses this values file: name it values-<environment>.yaml beside values.yaml",
+				"go test chart: chart/values/staging/shop.yaml: no render uses this values file: name it values-<environment>.yaml beside values.yaml",
+				"go test manifests: manifests/jobs/account.yaml: no test reads this manifest: add manifests/jobs to manifestDirs",
+				"go test manifests: manifests/jobs/old/account.json: no test reads this manifest: add manifests/jobs/old to manifestDirs",
+			},
+		},
+		{
+			"files read, or no manifest",
+			[]string{"manifests", "./manifests/jobs/"},
+			map[string]string{
+				"manifests/jobs/account.yaml":        account,
+				"manifests/dashboards/orders.json":   `{"title": "Orders"}`,
+				"chart/values-eu.yaml":               "{}\n",
+				"chart/ci/test-values.yaml":          "{}\n",
+				"chart/files/environments/shop.yaml": "{}\n",
+			},
+			nil,
+		},
+		{
+			"a chart below the manifests",
+			[]string{".", "manifests"},
+			map[string]string{"account.yaml": account},
+			nil,
+		},
+		{
+			"a manifest in JSON",
+			[]string{"manifests"},
+			map[string]string{"manifests/a.json": inJSON, "manifests/b.yaml": account},
+			[]string{"go test manifests: manifests/b.yaml: ServiceAccount/shop/jobs: duplicate-object: an object of the same kind, namespace and name is in " +
+				"manifests/a.json: applying both keeps one; rename or remove one; files that are applied one at a time, as alternatives, go in folders of their own"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := project(t, "clean")
+			deploy := filepath.Join(dir, "deploy")
+			ruledocs.Example{Files: tt.files}.Write(t, deploy)
+			setDirs(t, filepath.Join(deploy, "kubernetes_test.go"), []string{"chart"}, tt.manifests)
+
+			got := goTest(t, dir)
+			slices.Sort(got)
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(tt.want, "\n"))
+			}
+		})
 	}
 }

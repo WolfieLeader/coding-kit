@@ -84,6 +84,12 @@ func TestTemplates(t *testing.T) {
 					"GRANT owner TO app", "REVOKE owner FROM app", "member of the owner of, shop.orders",
 				},
 				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"CREATE ROLE support BYPASSRLS ROLE app", "DROP ROLE support", "member of a privileged role: support",
+				},
+				{
 					"query-plans.sql", "app", nil,
 					"SELECT pg_temp.kit_check_plan('SELECT id FROM shop.orders WHERE account_id = $1', 'orders_account_idx');\n",
 					"DROP INDEX shop.orders_account_idx", "CREATE INDEX orders_account_idx ON shop.orders (account_id)", "is not served by orders_account_idx",

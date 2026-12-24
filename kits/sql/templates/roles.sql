@@ -12,11 +12,12 @@
 -- planted violation raises KIT02. PostgreSQL 18 and 19.
 
 -- kit_check_role raises KIT01 with every way a role can do more than read and
--- write rows: an attribute that bypasses privileges or row security, a
--- predefined role that reads or writes every table or the server's files, a
--- table it owns or could take over, TRUNCATE, CREATE on a schema, an MD5
--- password, which PostgreSQL 18 deprecates, or no TimeZone, statement_timeout
--- or idle_in_transaction_session_timeout of its own.
+-- write rows: an attribute that bypasses privileges or row security, its own
+-- or of a role it can SET ROLE to, a predefined role that reads or writes every
+-- table or the server's files, a table it owns or could take over, TRUNCATE,
+-- CREATE on a schema or the database, an MD5 password, which PostgreSQL 18
+-- deprecates, or no TimeZone, statement_timeout or
+-- idle_in_transaction_session_timeout of its own.
 CREATE FUNCTION pg_temp.kit_check_role(name text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
     r pg_authid;
@@ -34,6 +35,13 @@ BEGIN
     IF r.rolcreaterole THEN problems := array_append(problems, 'CREATEROLE'); END IF;
     IF r.rolcreatedb THEN problems := array_append(problems, 'CREATEDB'); END IF;
     IF r.rolreplication THEN problems := array_append(problems, 'REPLICATION'); END IF;
+    -- A role inherits no attribute, but SET ROLE takes them all.
+    SELECT string_agg(quote_ident(m.rolname), ', ' ORDER BY m.rolname) INTO hits
+    FROM pg_roles AS m
+    WHERE (m.rolsuper OR m.rolbypassrls OR m.rolcreaterole OR m.rolcreatedb OR m.rolreplication)
+      AND m.oid <> r.oid AND NOT r.rolsuper AND pg_has_role(r.oid, m.oid, 'MEMBER');
+    IF hits IS NOT NULL THEN problems := array_append(problems, ('member of a privileged role: ' || hits)); END IF;
+
     IF r.rolpassword LIKE 'md5%' THEN problems := array_append(problems, 'an MD5 password: set one with SCRAM'); END IF;
 
     SELECT string_agg(p, ', ' ORDER BY p) INTO hits
@@ -62,11 +70,15 @@ BEGIN
       AND has_schema_privilege(r.oid, n.oid, 'CREATE');
     IF hits IS NOT NULL THEN problems := array_append(problems, ('CREATE on schema ' || hits)); END IF;
 
+    IF has_database_privilege(r.oid, current_database(), 'CREATE') THEN
+        problems := array_append(problems, 'CREATE on the database');
+    END IF;
+
     FOREACH setting IN ARRAY ARRAY['TimeZone', 'statement_timeout', 'idle_in_transaction_session_timeout'] LOOP
         IF NOT EXISTS (
             SELECT FROM pg_db_role_setting AS s, unnest(s.setconfig) AS c
             WHERE s.setrole = r.oid AND s.setdatabase IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))
-              AND lower(c) LIKE lower(setting) || '=%' AND c NOT LIKE '%=0'
+              AND lower(c) LIKE lower(setting) || '=%' AND c !~ '=0+ *[a-z]*$'
         ) THEN
             problems := array_append(problems, format('no %s of its own: ALTER ROLE %I SET %s = ...', setting, name, setting));
         END IF;
@@ -86,7 +98,8 @@ DECLARE
     plant text;
 BEGIN
     BEGIN
-        CREATE ROLE kit_planted LOGIN;
+        CREATE ROLE kit_planted_readers;
+        CREATE ROLE kit_planted LOGIN IN ROLE kit_planted_readers;
         ALTER ROLE kit_planted SET TimeZone = 'UTC';
         ALTER ROLE kit_planted SET statement_timeout = '5s';
         ALTER ROLE kit_planted SET idle_in_transaction_session_timeout = '10s';
@@ -101,11 +114,16 @@ BEGIN
             'ALTER ROLE kit_planted PASSWORD ''md5' || md5('secret' || 'kit_planted') || '''',
             'GRANT pg_write_all_data TO kit_planted',
             'GRANT pg_read_server_files TO kit_planted',
+            'CREATE ROLE kit_planted_group SUPERUSER; GRANT kit_planted_group TO kit_planted',
+            'CREATE ROLE kit_planted_group BYPASSRLS; GRANT kit_planted_group TO kit_planted',
+            'CREATE ROLE kit_planted_group CREATEROLE; GRANT kit_planted_group TO kit_planted',
             'CREATE TABLE kit_planted_owned (id bigint); ALTER TABLE kit_planted_owned OWNER TO kit_planted',
             'CREATE TABLE kit_planted_rows (id bigint); GRANT TRUNCATE ON kit_planted_rows TO kit_planted',
             'CREATE SCHEMA kit_planted_schema; GRANT CREATE ON SCHEMA kit_planted_schema TO kit_planted',
+            format('GRANT CREATE ON DATABASE %I TO kit_planted', current_database()),
             'ALTER ROLE kit_planted RESET statement_timeout',
-            'ALTER ROLE kit_planted SET idle_in_transaction_session_timeout = 0'
+            'ALTER ROLE kit_planted SET idle_in_transaction_session_timeout = 0',
+            'ALTER ROLE kit_planted SET statement_timeout = ''0ms'''
         ] LOOP
             BEGIN
                 EXECUTE plant;

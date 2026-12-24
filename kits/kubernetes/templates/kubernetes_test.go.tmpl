@@ -26,14 +26,17 @@
 //	duplicate-object          two objects of one kind, namespace and name in
 //	                          one manifest folder or render
 //
-// A check that is wrong for the project goes in off, with the reason.
+// A check that is wrong for the project goes in off, with the reason. A file it
+// would not read fails the test too: a manifest in a subfolder manifestDirs does
+// not name, and a values file in a chart that no render uses.
 //
-// Limits: a pod template inside a custom resource (such as an Argo Rollout)
-// is not checked. A Service and the pods it selects, and a pod and its
-// ServiceAccount, are matched only within one manifest folder or one render.
-// A finding in a render names the chart template, not a line. A chart's
-// dependencies must be in its charts/ folder (helm dependency build), since
-// helm template does not fetch them.
+// Limits: a values file outside its chart, or in the chart's ci/ folder, which
+// chart-testing renders, is not rendered. A pod template inside a custom
+// resource (such as an Argo Rollout) is not checked. A Service and the pods it
+// selects, and a pod and its ServiceAccount, are matched only within one
+// manifest folder or one render. A finding in a render names the chart
+// template, not a line. A chart's dependencies must be in its charts/ folder
+// (helm dependency build), since helm template does not fetch them.
 package deploy_test
 
 import (
@@ -68,8 +71,8 @@ const kubernetesVersion = "v1.38.0"
 var (
 	// chartDirs are the Helm charts, relative to this file's folder.
 	chartDirs = []string{"chart"}
-	// manifestDirs are folders of plain manifests: every .yaml and .yml file
-	// directly in each, applied together.
+	// manifestDirs are folders of plain manifests: every .yaml, .yml and .json
+	// file directly in each, applied together.
 	manifestDirs = []string{"manifests"}
 	// off turns checks off, by the name their findings carry, each with the
 	// reason, for example:
@@ -102,13 +105,9 @@ func TestKubernetes(t *testing.T) {
 		t.Run(dir, func(t *testing.T) {
 			t.Parallel()
 
-			files, err := filepath.Glob(filepath.Join(dir, "*.y*ml"))
-			if err != nil {
-				t.Fatal(err)
-			}
-
+			files := manifestFiles(t, dir)
 			if len(files) == 0 {
-				t.Fatalf("%s holds no .yaml or .yml file", dir)
+				t.Fatalf("%s holds no .yaml, .yml or .json file", dir)
 			}
 
 			var objects []object
@@ -147,6 +146,40 @@ func TestKubernetes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// manifestFiles returns the manifests directly in a folder, and fails the test
+// for each one below it in a folder that manifestDirs does not name.
+func manifestFiles(t *testing.T, dir string) []string {
+	t.Helper()
+
+	var files []string
+
+	err := filepath.WalkDir(dir, func(file string, entry fs.DirEntry, err error) error {
+		if slices.ContainsFunc(chartDirs, func(chart string) bool { return filepath.Clean(chart) == file }) {
+			return fs.SkipDir
+		}
+
+		if err != nil || entry.IsDir() || !slices.Contains([]string{".yaml", ".yml", ".json"}, filepath.Ext(file)) {
+			return err
+		}
+
+		in := filepath.Dir(file)
+		reads := func(named string) bool { return filepath.Clean(named) == in }
+
+		if reads(dir) {
+			files = append(files, file)
+		} else if !slices.ContainsFunc(manifestDirs, reads) && bytes.Contains(read(t, file), []byte("apiVersion")) {
+			t.Errorf("%s: no test reads this manifest: add %s to manifestDirs", file, in)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return files
 }
 
 // report fails the test with one finding, unless its check is off.
@@ -524,8 +557,12 @@ func duplicates(t *testing.T, objects []object) {
 	}
 }
 
+// valuesFile matches the path, in its chart, of a file that holds values.
+var valuesFile = regexp.MustCompile(`(?i)^([^/]*values[^/]*|(values|env[a-z]*)/.+)\.ya?ml$`)
+
 // checkChartFiles runs the checks on the files of a chart and of the charts
-// in its charts/ folder: suppressions, values schemas and dependency versions.
+// in its charts/ folder: suppressions, values schemas, dependency versions and
+// values files that no render uses.
 func checkChartFiles(t *testing.T, dir string) {
 	t.Helper()
 
@@ -541,7 +578,12 @@ func checkChartFiles(t *testing.T, dir string) {
 			chartFile(t, file, data)
 		}
 
-		return nil
+		in, err := filepath.Rel(dir, file)
+		if overlay, _ := filepath.Match("values-*.yaml", in); valuesFile.MatchString(filepath.ToSlash(in)) && !overlay && in != "values.yaml" {
+			t.Errorf("%s: no render uses this values file: name it values-<environment>.yaml beside values.yaml", file)
+		}
+
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)

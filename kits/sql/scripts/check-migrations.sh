@@ -16,6 +16,9 @@
 #      refuses in a file that runs in one, one such statement alone in a NO
 #      TRANSACTION file, no two files with one goose version, security_invoker
 #      views, no SET EXPRESSION, and no table rewrite before PostgreSQL 19.
+#      Both read the statements in a DO block like any other, but not those
+#      EXECUTE runs from a string. ENABLE ROW LEVEL SECURITY and REVOKE pass on
+#      an object the same file creates: no client uses it yet.
 #   3. Checks migration immutability against BASE_REF (default: origin/main,
 #      or origin/$GITHUB_BASE_REF in GitHub Actions): fails if an already-merged
 #      migration was edited or deleted, or if a new migration sorts before the
@@ -56,7 +59,7 @@ migration_version="two migrations in this folder have the same version: give thi
 table_rewrite="VACUUM FULL and CLUSTER block reads and writes for the whole rewrite: take it out of the migrations, or set PG_VERSION=19.0 and write REPACK (CONCURRENTLY) in a NO TRANSACTION file"
 postgres_19="REPACK needs PostgreSQL 19: set PG_VERSION=19.0 once every database the migrations run on is 19"
 set_expression="SET EXPRESSION changes what existing clients read: add a new generated column with the new expression and move the readers to it"
-view_security_invoker="add WITH (security_invoker = true) before AS so the view enforces the caller's permissions and row-level security"
+view_security_invoker="set security_invoker = true on the view, WITH (security_invoker = true) before AS in CREATE VIEW, so it enforces the caller's permissions and row-level security"
 
 if ! command -v squawk >/dev/null 2>&1; then
 	echo "error: squawk is not installed (see kits/repo/tools/tools.tsv for the pinned release)" >&2
@@ -114,6 +117,141 @@ annotations() {
 		END { print notx + 0, down + 0 }' "$1"
 }
 
+# text is awk that reads a file whole into src, where an offset of squawk's
+# parse is a byte, and blanks a stretch of it, so the rest keeps its place.
+text='
+	function slurp(name, line, all) {
+		while ((getline line <name) > 0) all = all line "\n"
+		return all
+	}
+	function blank(text) {
+		gsub(/[^\n]/, " ", text)
+		return text
+	}
+	function put(from, new) {
+		src = substr(src, 1, from) new substr(src, from + length(new) + 1)
+	}
+	function erase(from, to) {
+		put(from, blank(substr(src, from + 1, to - from)))
+	}
+	function span(node) {
+		sub(/.*@/, "", node)
+		split(node, at, /\.\./)
+		return at[1] + 0
+	}
+'
+
+# unwrap prints a file with each DO block replaced by the statements in it
+# that change the schema, each at its own place:
+#   DO $$ BEGIN DROP TABLE a; END $$;   ->   DO'';       DROP TABLE a;
+unwrap() {
+	# The blocks' bodies alone, for squawk to split into words.
+	LC_ALL=C awk -v file="$1" "$text"'
+		BEGIN { src = slurp(file) }
+		/^  [A-Z_]+@/ { block = $1 ~ /^DO@/ }
+		block && $1 ~ /^(DOLLAR_QUOTED_)?STRING@/ {
+			from = span($1)
+			body = substr(src, from + 1, at[2] - from)
+			erase(end, from)
+			end = at[2]
+			if (match(body, /^\$[^$]*\$/)) {
+				erase(from, from + RLENGTH)
+				erase(end - RLENGTH, end)
+			} else {
+				# Two quotes are one inside a quoted body.
+				body = substr(body, 2, length(body) - 2)
+				gsub(/\047\047/, " \047", body)
+				put(from, " " body " ")
+			}
+		}
+		END {
+			erase(end, length(src))
+			printf "%s", src
+		}' "$work/parse" >"$work/bodies.sql"
+	squawk --pg-version "$PG_VERSION" --debug parse "$work/bodies.sql" >"$work/words"
+	LC_ALL=C awk -v file="$1" -v bodies="$work/bodies.sql" "$text"'
+		BEGIN {
+			src = slurp(file)
+			body = slurp(bodies)
+		}
+		NR == FNR {
+			if (/^  DO@/) {
+				from = span($1)
+				erase(from, at[2])
+				put(from, "DO\047\047;")
+			}
+			next
+		}
+		$2 !~ /^"/ || $1 ~ /^(WHITESPACE|COMMENT)@/ { next }
+		{ from = span($1) }
+		inside {
+			if ($1 !~ /^SEMICOLON@/) next
+			put(start, substr(body, start + 1, at[2] - start))
+			inside = 0
+			first = 1
+			next
+		}
+		first && $1 ~ /^(ALTER|CLUSTER|CREATE|DROP|REINDEX|REVOKE|TRUNCATE)_KW@/ {
+			start = from
+			inside = 1
+			next
+		}
+		{ first = $1 ~ /^SEMICOLON@/ || toupper($2) ~ /^"(BEGIN|THEN|ELSE|LOOP)"$/ }
+		END { printf "%s", src }' "$work/parse" "$work/words"
+}
+
+# settled prints a file without its ENABLE and FORCE ROW LEVEL SECURITY and
+# its REVOKE on an object it creates itself, for squawk, which reports them as
+# a change for clients that object does not have yet.
+settled() {
+	LC_ALL=C awk -v file="$1" "$text"'
+		BEGIN { src = slurp(file) }
+		# key names an object by its kind and its name, where a view or a
+		# sequence is a kind of table, as in GRANT.
+		function key(node, name) {
+			name = substr(src, span(node) + 1, at[2] - at[1])
+			if (name !~ /"/) name = tolower(name)
+			gsub(/"/, "", name)
+			kind = node ~ /FUNCTION|PROCEDURE|ROUTINE/ ? "f" : node ~ /SCHEMA/ ? "s" : node ~ /TYPE/ ? "t" : "r"
+			return kind " " name
+		}
+		function flush() {
+			if (names && !other) erase(begin, end)
+			names = other = 0
+		}
+		/^  [A-Z_]+@/ {
+			flush()
+			statement = $1
+			begin = span($1)
+			end = at[2]
+			named = objects = 0
+			next
+		}
+		statement ~ /^CREATE_(TABLE|TABLE_AS|VIEW|MATERIALIZED_VIEW|SEQUENCE|FUNCTION|PROCEDURE|SCHEMA|TYPE)@/ && !named {
+			if ($1 ~ /^(OR_REPLACE|IF_NOT_EXISTS)@/) named = 1
+			if ($1 ~ /^([A-Z]+_NAME|NAMED_SCHEMA|VIEW|SEQUENCE)@/) {
+				named = 1
+				created[key($1)] = 1
+			}
+		}
+		statement ~ /^ALTER_TABLE@/ {
+			if ($1 ~ /^TABLE_NAME_REF@/) refer($1)
+			if (/^    [A-Z_]+@/ && $2 == "" && $1 !~ /^(TABLE_RELATION_NAME|IF_EXISTS|ENABLE_RLS|FORCE_RLS)@/) other = 1
+		}
+		statement ~ /^REVOKE@/ {
+			if (/^    [A-Z_]+@/) objects = $1 ~ /^ON_PRIVILEGE_OBJECTS_CLAUSE@/
+			if (objects && $1 ~ /^([A-Z]+_NAME|SCHEMA|SEQUENCE)_REF@/) refer($1)
+		}
+		function refer(node) {
+			names = 1
+			if (!(key(node) in created)) other = 1
+		}
+		END {
+			flush()
+			printf "%s", src
+		}' "$work/parse"
+}
+
 # statements runs the checks on squawk's parse of a file's Up section, one
 # node or token a line, where a statement is a node of the first depth.
 statements() {
@@ -147,7 +285,7 @@ statements() {
 				workoutside = outside
 			}
 			if (setexpression) report(line, "set-expression", m_set_expression)
-			if (kind == "CREATE_VIEW" && invoker != "on") report(line, "view-security-invoker", m_view)
+			if ((kind == "CREATE_VIEW" && invoker != "on") || (kind == "ALTER_TABLE" && invoker == "off")) report(line, "view-security-invoker", m_view)
 			if (major < 19 && kind == "REPACK") report(line, "postgres-19", m_postgres_19)
 			if (major < 19 && (kind == "CLUSTER" || (kind == "VACUUM" && full))) report(line, "table-rewrite", m_table_rewrite)
 			kind = ""
@@ -160,8 +298,8 @@ statements() {
 			split(node[2], span, ".")
 			for (line = lines; line > 1 && start[line] > span[1] + 0; line--)
 				continue
-			concurrent = whole = full = setexpression = after = watch = 0
-			invoker = previous = ""
+			concurrent = whole = full = setexpression = watch = 0
+			invoker = previous = options = ""
 			next
 		}
 		kind == "" || NF < 2 { next }
@@ -171,16 +309,16 @@ statements() {
 		token[1] == "SYSTEM_KW" || token[1] == "DATABASE_KW" { whole = 1 }
 		token[1] == "FULL_KW" { full = 1 }
 		token[1] == "EXPRESSION_KW" && previous == "SET_KW" { setexpression = 1 }
-		kind == "CREATE_VIEW" && !after {
-			# The options before the view query decide: security_invoker
-			# alone, or with any value PostgreSQL does not read as false: a
-			# prefix of false or no, of or off, or 0 (bool.c).
+		token[1] == "L_PAREN" && previous ~ /^(WITH|SET|RESET)_KW$/ { options = previous }
+		token[1] == "R_PAREN" { options = "" }
+		options != "" {
+			# The options of a view, which ALTER TABLE sets too, decide:
+			# security_invoker alone, or with any value PostgreSQL does not
+			# read as false: a prefix of false or no, of or off, or 0 (bool.c).
 			value = tolower($2)
 			gsub(/[^a-z0-9_]/, "", value)
-			if (token[1] == "AS_KW") {
-				after = 1
-			} else if (token[1] == "IDENT" && value == "security_invoker") {
-				invoker = "on"
+			if (token[1] == "IDENT" && value == "security_invoker") {
+				invoker = options == "RESET_KW" ? "off" : "on"
 				watch = 1
 			} else if (watch && token[1] != "EQ") {
 				watch = 0
@@ -228,6 +366,11 @@ while IFS= read -r file; do
 	*) path=./$file ;;
 	esac
 	squawk --pg-version "$PG_VERSION" --debug parse "$path" >"$work/parse"
+	cat "$path" >"$work/file.sql"
+	if grep '^  DO@' "$work/parse" >/dev/null; then
+		unwrap "$path" >"$work/file.sql"
+		squawk --pg-version "$PG_VERSION" --debug parse "$work/file.sql" >"$work/parse"
+	fi
 	own=$(statements "$file" "$notx" "$down" "$drizzle")
 	if [ -n "$own" ]; then
 		printf '%s\n' "$own"
@@ -247,6 +390,7 @@ while IFS= read -r file; do
 			exclude="$exclude,require-lock-timeout,require-statement-timeout"
 		fi
 	fi
+	settled "$work/file.sql" >"$work/lint.sql"
 	report=$(squawk \
 		--config /dev/null \
 		--pg-version "$PG_VERSION" \
@@ -254,7 +398,7 @@ while IFS= read -r file; do
 		"$tx" \
 		--include "$SQUAWK_INCLUDE" \
 		--exclude "$exclude" \
-		"$path") || failed=1
+		--stdin-filepath="$file" <"$work/lint.sql") || failed=1
 	if [ "$SQUAWK_REPORTER" = gcc ]; then
 		# squawk v2.75.0's gcc report counts lines and columns from 0; editors
 		# and this script's own findings count from 1.
