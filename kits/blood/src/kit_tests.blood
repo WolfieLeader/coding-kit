@@ -196,7 +196,9 @@ test "a file that stops inside a call is read to its end" {
 
 /// Blood refuses these files. A crash would hide what is wrong in all the others.
 test "code that Blood can't read stops nothing" {
-    let broken = ["fn f() { let é = 1 }", "fn f(req: http.Request) { std.sys.Fs.read(, x) for (a, b", "fn f() { db.exec(, a) }"]
+    let broken: Vec<str> = ["fn f() { let é = 1 }", "fn f(req: http.Request) { std.sys.Fs.read(, x) for (a, b", "fn f() { db.exec(, a) }", "fn f(n: str) { http.Response.ok(\"a\0$$n\") }"]
+    // A name in quotes with nothing between them.
+    for name in ["\"\"", "``", "[]"] { broken.push("fn f(id: i64) { sql\"UPDATE a SET b = $$id ${name.replace("\"", "\\\"")} WHERE id = $$id\" }") }
     provide { std.sys.SystemFs } {
         for code in broken {
             assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", "$code\nfn g() { http.ClientTimeout { total_ms: 0 } }")? == ["app/main.blood:2: deadline-off"]
@@ -222,6 +224,67 @@ test "a text that many lines add to is read once" {
     let code = "fn f() needs { sql.Db } {\n    let text = \"SELECT id FROM users WHERE active\"\n${lines}    sql.exec(text, [])?\n}"
     provide { std.sys.SystemFs } {
         assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", code)?.is_empty()
+    }
+}
+
+/// `é` is two bytes, and SQLite counts bytes.
+test "a name with a letter of two bytes is stepped over whole" {
+    let text = "\"é\" BAD"
+    provide { std.sys.SystemFs } {
+        let db = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move db)
+        for at in 0..text.len() { assert (stop_of(mut db, text, words(text), at) ?? 0) <= text.len() }
+    }
+}
+
+/// Bytes are an argument, and `$` in them is a letter.
+test "bytes are one token with no holes" {
+    let code = tokenize("f(b\"$${\\\"$$x\", key)")
+    assert [t.text.clone() for t in code] == ["f", "(", "$${\"$$x", ",", "key", ")"]
+    assert code[2].kind is .Text && code[2].holes.is_empty() && arguments(code, 0).len() == 2
+}
+
+/// `main` has a `-c` of its own, and `compile` gives one to a compiler.
+test "only a function that starts a shell counts as one" {
+    let code = r#"const SHELL: str = "/bin/bash"
+fn main() -> u8 { match arg(1) { "-c" => 1, _ => 0 } }
+fn compile(file: str) { let cmd = std.sys.command("cc") cmd.args = ["-c", file] }
+fn by_name(script: str) { let cmd = std.sys.command("/bin/sh") cmd.args = ["-c", script] }
+fn by_constant(script: str) { let cmd = std.sys.command(SHELL) cmd.args = ["-c", script] }
+fn by_caller(shell: str, script: str) { let cmd = std.sys.command(shell) cmd.args = ["-c", script] }
+fn by_blood(script: str) { std.sys.shell_command(script) }"#
+    let program = read_program([read_unit(File { path: "main.blood", text: code })], Set.new())
+    let shells = program.shells.items()
+    shells.sort()
+    assert shells == ["by_blood", "by_caller", "by_constant", "by_name"]
+}
+
+/// A handler with two checks on each part of a request, and `own` on the one that names a file.
+priv fn large_handler(own: str) -> str {
+    let lines: Vec<str> = ["fn show(req: http.Request) -> http.Response needs { std.sys.Fs } {"]
+    for n in 0..6 { lines.push("    let v$n = req.param($n) ?? \"\"") }
+    for n in 0..10 {
+        let v = "v${1 + n % 5}"
+        lines.push("    if $v.contains(\"$n..\") || $v.ends_with(\".x$n\") || !$v.starts_with(\"p-\") { return http.Response.status(400) }")
+    }
+    lines.push("    if $own { return http.Response.status(400) }")
+    lines.push("    http.Response.ok(std.sys.Fs.read_text(\"/srv/files/$$v0\")?)\n}")
+    std.text.join(lines, "\n")
+}
+
+/// Every attack is tried on a careful handler, so a large one has to stop somewhere, and not before the
+/// mistake of a careless one is found.
+test "a large handler is attacked in few steps, and its mistake is found" {
+    let careful = large_handler("v0.contains(\"/\") || v0.contains(\"..\")")
+    let program = read_program([read_unit(File { path: "main.blood", text: careful })], Set.new())
+    let place = Place { home: program.units[0].parts[0].home.clone(), offset: 0 }
+    let all = attacked(program, program.units[0].code, place)
+    assert all.found.is_empty()
+    assert all.steps > 10_000 && all.steps < 1_000_000
+    provide { std.sys.SystemFs } {
+        for own in ["!v0.ends_with(\".txt\")", "!v0.starts_with(\"pub/\")", "!v0.starts_with(\"pub/\") || !v0.ends_with(\".txt\")"] {
+            assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", large_handler(own))? == ["app/main.blood:19: file-path"]
+        }
     }
 }
 
@@ -254,6 +317,42 @@ fn make() needs { sql.Db } fails { sql.Error } { sql.exec("CREATE TABLE accounts
         assert found_in("$head Dep { name: \"sql.pg\" }] }", code)? == ["app/main.blood:4: stale-write"]
         assert found_in("$head Dep { name: \"sql.sqlite\" }, Dep { name: \"sql.pg\" }] }", code)? == ["app/main.blood:4: stale-write"]
     }
+}
+
+/// One package of a repository has SQLite, and the one beside it PostgreSQL.
+test "each package has its own database" {
+    let spend = r#"fn spend(id: i64, amount: i64) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let cents = tx.scalar<i64>(sql"SELECT cents FROM accounts WHERE id = $id")?
+        let _ = tx.exec(sql"UPDATE accounts SET cents = ${cents - amount} WHERE id = $id")?
+    })?
+}"#
+    let files: Vec<File> = [File { path: "workspace.blood", text: "Workspace { toolchain: \"0.0.19\" }" }]
+    for (folder, database) in [("a", "sql.sqlite"), ("b", "sql.pg")] {
+        files.push(File { path: "$folder/package.blood", text: "Package { name: \"$folder\" deps: [Dep { name: \"$database\" }] }" })
+        files.push(File { path: "$folder/main.blood", text: "namespace $folder\n$spend" })
+    }
+    provide { std.sys.SystemFs } { assert places(check_files(files)?) == ["b/main.blood:5: stale-write"] }
+}
+
+/// A test names a constant as it likes, and a parameter of the program can have the same name.
+test "a constant of a test says nothing of the program" {
+    let manifest = File { path: "package.blood", text: "Package { name: \"app\" toolchain: \"0.0.19\" }" }
+    let main = File { path: "main.blood", text: "fn f(key: [u8], nonce: [u8], plain: [u8], mut out: std.bytes.Bytes) { std.crypto.aes_gcm_seal(key, nonce, [], plain, mut out)? }" }
+    let own = File { path: "main_tests.blood", text: "const nonce: [u8; 12] = [0u8; 12]" }
+    provide { std.sys.SystemFs } { assert check_files([manifest, main, own])?.is_empty() }
+}
+
+/// A pool has its own list of certificates, which the packages of the fixtures don't name.
+test "an address that a WebSocket calls with its own certificates is one of the caller" {
+    let code = "fn f(req: http.Request, roots: tls.TrustStore) { http.WsConn.connect_with_roots(req.header(\"x-target\") ?? \"\", [], .None, http.WsDialConfig {}, roots)? }"
+    provide { std.sys.SystemFs } { assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", code)? == ["app/main.blood:1: request-url"] }
+}
+
+/// The text four tokens on belongs to another line.
+test "a variable with no value yet holds no secret" {
+    let code = "fn f() -> str {\n    let signing_key: std.Redacted<str>\n    let session_secret: str\n    return \"k3JxfQz71LmXw0RtY5vNc2Bd9HsJp4Ga\"\n}"
+    provide { std.sys.SystemFs } { assert !found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", code)?.any({ f => f.ends_with("secret-in-code") }) }
 }
 
 /// SQLite can't read every query that PostgreSQL can.

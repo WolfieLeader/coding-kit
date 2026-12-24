@@ -172,29 +172,31 @@ pub fn check_files(files: Vec<File>) -> Vec<Finding> needs { std.sys.Fs } fails 
         if is_manifest(file.path) { manifests.push(read_manifest(file)) }
     }
     check_pins(manifests, mut found)
-    let units = [read_unit(file) for file in files if !is_test_file(file.path) && !is_manifest(file.path)]
-    let program = read_program(move units, constant_names(files))
-    program.is_sqlite = manifests.any({ m => m.has_sqlite }) && !manifests.any({ m => m.has_postgres })
+    // A test has names and values of its own.
+    let own = [file.clone() for file in files if !is_test_file(file.path) && !is_manifest(file.path)]
+    let program = read_program([read_unit(file) for file in own], constant_names(own))
     for u in 0..program.units.len() {
         let file = program.units[u]
+        let package = nearest(manifests, file.path)
+        program.is_sqlite = is_on_sqlite(manifests, package)
         let queries: Vec<Statement> = []
         for part in file.parts {
             let definition = file.code[part.from..part.to]
             if is_test(definition) { continue }
             let reports: Vec<Report> = []
             let place = Place { home: part.home.clone(), offset: (u << 32) + part.from }
-            let all = attacked(program, definition, place)
+            let all = attacked(program, definition, place).found
             check_definition(definition, program, place, all, mut reports)
             if program.in_tx.contains(part.name) { reports.retain { r => r.check != "sql-tx" } }
             for r in reports { found.push(Finding { file: file.path.clone(), line: r.line, check: r.check.clone(), message: r.message.clone() }) }
             statements(definition, program, part.home, file.path, all, mut queries)
         }
         for query in queries { check_words(query, mut found) }
-        let package = nearest(manifests, file.path) ?? continue
+        let home = package ?? continue
         // A query for both has to be written for the smaller of the two, and nothing here knows which.
-        let (is_for_sqlite, all) = databases.remove(package.folder) ?? (package.has_sqlite && !package.has_postgres, [])
+        let (is_for_sqlite, all) = databases.remove(home.folder) ?? (home.has_sqlite && !home.has_postgres, [])
         all.append_move(move queries)
-        databases.insert(package.folder.clone(), (is_for_sqlite, move all))
+        databases.insert(home.folder.clone(), (is_for_sqlite, move all))
     }
     for entry in databases.into_entries() {
         let (is_for_sqlite, all) = entry.1
@@ -203,6 +205,13 @@ pub fn check_files(files: Vec<File>) -> Vec<Finding> needs { std.sys.Fs } fails 
         try { check_with_sqlite(all, mut found)? } catch { _ => fail Refused { why: "SQLite can't open a database in memory" } }
     }
     found
+}
+
+/// Whether the code of a package runs on SQLite, and nowhere on PostgreSQL. A package that names no database has that
+/// of the packages which use it, and here that is any.
+priv fn is_on_sqlite(manifests: Vec<Manifest>, package: Option<Manifest>) -> bool {
+    if package is .Some(own) && (own.has_sqlite || own.has_postgres) { return own.has_sqlite && !own.has_postgres }
+    manifests.any({ m => m.has_sqlite }) && !manifests.any({ m => m.has_postgres })
 }
 
 /// The names of the constants in every file. A constant holds the same text on every run.

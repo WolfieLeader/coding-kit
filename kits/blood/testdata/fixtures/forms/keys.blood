@@ -1,0 +1,92 @@
+/// Bytes, nonces, secrets and tokens, in more forms.
+/// The end of a line names the mistake in it. A function whose name starts with `ok_` has none.
+namespace forms
+
+// ---- bytes: b"..." is an argument like any other, and has no holes
+priv fn trace_bytes(bytes: [u8], text: str) -> u64 { bytes.len() + text.len() }
+/// Nothing opens a hole in bytes, so the lines after it are still read.
+pub fn ky1(dir: str) -> (u64, std.sys.Command) needs { std.sys.Env } {
+    let size = trace_bytes(b"${", dir)
+    (size, std.sys.shell_command("ls $dir")) // want shell-text
+}
+pub fn ky2(key: [u8], plain: [u8], mut out: std.bytes.Bytes) fails { std.crypto.AeadError } {
+    std.crypto.aes_gcm_seal(key, b"fixed-nonce!", b"header", plain, mut out)? // want weak-crypto
+}
+pub fn ky3(data: [u8]) -> [u8; 32] { std.crypto.hmac_sha256(b"k3JxfQz71LmXw0RtY5vNc2Bd9HsJp4Ga", data) } // want secret-in-code
+pub fn ky4(key: jwt.SigningKey) -> str fails { jwt.Error } {
+    jwt.sign_raw_payload(jwt.Header { alg: .HS256 }, b"{\"sub\":\"1\"}", key)? // want token-expiry
+}
+/// The bytes are the first argument, and the nonce is still the second.
+pub fn ok_ky1(nonce: [u8], plain: [u8], mut out: std.bytes.Bytes) fails { std.crypto.AeadError } {
+    std.crypto.aes_gcm_seal(b"0123456789abcdef", nonce, [], plain, mut out)?
+}
+pub fn ok_ky2(key: jwt.SigningKey) -> str fails { jwt.Error } {
+    jwt.sign_raw_payload(jwt.Header { alg: .HS256 }, b"{\"sub\":\"1\",\"exp\":1}", key)?
+}
+
+// ---- weak-crypto: a nonce of a prepared key, and of ChaCha20
+priv struct Vault { key: std.crypto.AesGcmKey }
+pub fn kn1(key: std.crypto.AesGcmKey, plain: [u8], mut out: std.bytes.Bytes) fails { std.crypto.AeadError } {
+    key.seal([0u8; 12], [], plain, mut out)? // want weak-crypto
+}
+pub fn kn2(raw: [u8], plain: [u8], mut out: [u8]) fails { std.crypto.AeadError } {
+    let key = std.crypto.AesGcmKey.new(raw)?
+    key.seal_into(b"fixed-nonce!", [], plain, mut out)? // want weak-crypto
+}
+pub fn kn3(hoisted: std.crypto.AesGcmHoisted, plain: [u8], mut out: std.bytes.Bytes) fails { std.crypto.AeadError } {
+    let nonce: [u8; 12] = [0u8; 12]
+    hoisted.seal_spans(nonce, [], plain, [], [], mut out)? // want weak-crypto
+}
+pub fn kn4(vault: Vault, plain: [u8], mut out: std.bytes.Bytes) fails { std.crypto.AeadError } {
+    vault.key.seal([0u8; 12], [], plain, mut out)? // want weak-crypto
+}
+pub fn kn5(key: [u8; 32], data: [u8], mut out: std.bytes.Bytes) fails { std.crypto.AeadError } {
+    std.crypto.chacha20_xor(key, 1, [0u8; 12], data, mut out)? // want weak-crypto
+}
+pub fn kn6(key: [u8; 32], data: [u8], mut out: [u8]) fails { std.crypto.AeadSealError } {
+    std.crypto.chacha20_xor_into(key, 1, b"fixed-nonce!", data, mut out)? // want weak-crypto
+}
+pub fn kn7(key: std.crypto.AesGcmKey, plain: [u8], mut out: std.bytes.Bytes) fails { std.crypto.AeadError } {
+    std.crypto.AesGcmKey.seal(key, [0u8; 12], [], plain, mut out)? // want weak-crypto
+}
+/// What is sealed may be fixed, and the nonce is new.
+pub fn ok_kn1(key: std.crypto.AesGcmKey, stream: [u8; 32], nonce: [u8; 12], mut out: std.bytes.Bytes) fails { std.crypto.AeadError } {
+    key.seal(nonce, b"header", [0u8; 16], mut out)?
+    std.crypto.chacha20_xor(stream, 1, nonce, [0u8; 64], mut out)?
+}
+@derive(Copy)
+priv struct Envelope { size: u64 }
+priv fn Envelope.seal(e: Envelope, stamp: [u8]) -> u64 { e.size + stamp.len() }
+/// The seal of another type has no nonce.
+pub fn ok_kn2(envelope: Envelope) -> u64 { envelope.seal([1u8, 2u8]) }
+
+// ---- secret-in-code: the type of a constant, and a key of a JWT that is made of a text
+const COOKIE_SECRET: view str = "k3JxfQz71LmXw0RtY5vNc2Bd9HsJp4Ga" // want secret-in-code
+pub fn ks1() -> jwt.SigningKey fails { jwt.Error } {
+    jwt.SigningKey.hs256(std.bytes.of_str("k3JxfQz71LmXw0RtY5vNc2Bd9HsJp4Ga"))? // want secret-in-code
+}
+pub fn ks2() -> jwt.SigningKey fails { jwt.Error } {
+    jwt.SigningKey.hs512(std.bytes.of_str("only-for-dev").view_of())? // want secret-in-code
+}
+pub fn ok_ks1(secret: std.Redacted<str>) -> jwt.SigningKey fails { jwt.Error } {
+    jwt.SigningKey.hs256(std.bytes.of_str(secret.expose()))?
+}
+
+// ---- token-expiry: no end, said in full
+pub fn ke1(user: str, key: jwt.SigningKey) -> str fails { jwt.Error } {
+    let claims = jwt.Claims { sub: .Some(user.clone()), exp: std.Option.None } // want token-expiry
+    jwt.sign(jwt.Header { alg: .HS256 }, claims, key)?
+}
+pub fn ke2(user: str, key: jwt.SigningKey) -> str fails { jwt.Error } {
+    let claims = jwt.Claims { sub: .Some(user.clone()), exp: Option.None } // want token-expiry
+    jwt.sign(jwt.Header { alg: .HS256 }, claims, key)?
+}
+pub fn ke3(mut claims: jwt.Claims, key: jwt.SigningKey) -> str fails { jwt.Error } {
+    claims.exp = .None // want token-expiry
+    jwt.sign(jwt.Header { alg: .HS256 }, claims, key)?
+}
+pub fn ke4(user: str, key: jwt.SigningKey) -> str fails { jwt.Error } {
+    let claims = jwt.Claims { sub: .Some(user.clone()) } // want token-expiry
+    claims.exp = .None
+    jwt.sign(jwt.Header { alg: .HS256 }, claims, key)?
+}

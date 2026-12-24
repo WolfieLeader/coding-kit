@@ -452,6 +452,7 @@ priv fn call_known(program: Program, code: [Token], i: u64, name: str, args: Vec
     }
     for arg in args { if has_bad && !arg.lent.is_empty() && passes_text(name) { assign(arg.lent, bad_text(r), mut r) } }
     let is_through = has_bad && passes_text(name) && !is_number_method(method) && !names_any(method, HARMLESS)
+    if name.starts_with("std.sys.Fs.stat") || name.starts_with("std.sys.Fs.lstat") || name.starts_with("std.sys.Fs.exists") { return Value { what: .Unknown, type_name: FILE_STATE } }
     // `query_one<User>()`.
     if is_at(code, i + 1, "<") { return typed_value(code, i + 2, if is_through { .Bad } else { .Ours }, r) }
     if is_through { bad_text(r) } else { unknown(.Ours) }
@@ -473,7 +474,7 @@ priv fn is_right(name: str) -> bool { names_any(last_part(name), ["admin", "admi
 
 /// What the call of a function outside the program says, where its name says that.
 priv fn answer_by_name(name: str, has_bad: bool, r: Run) -> Option<Value> {
-    if r.quest.aim == .Live && says_home(name) is .Some(is_home) { return .Some(truth_value(!is_home)) }
+    if r.quest.aim == .Live && says_home(name) is .Some(is_home) { return .Some(sure_value(!is_home)) }
     if r.quest.aim == .Stranger && is_right(name) { return .Some(if is_question_name(name) { truth_value(false) } else { failed(failure()) }) }
     if !has_bad { return .None }
     if names_any(name, LISTED) { return .Some(truth_value(false)) }

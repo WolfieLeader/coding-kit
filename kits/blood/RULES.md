@@ -720,7 +720,7 @@ pub fn payments() -> http.ClientFetchConfig {
 }
 ```
 
-✅ Keep the default. Your own computer is fine, where nobody is on the way, and so is a client with `allow_private_ips: true`:
+✅ Keep the default. Your own computer is fine, where nobody is on the way. `allow_private_ips: true` is no excuse: such a client may call every public address too:
 
 ```blood
 pub fn client_for(host: str) -> http.ClientFetchConfig {

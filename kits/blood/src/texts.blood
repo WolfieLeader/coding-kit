@@ -148,7 +148,7 @@ priv fn unsettled_call(method: str, value: Value, given: Value, has_bad: bool, m
     if method == "is_empty" && is_login(value.place) { return truth_value(false) }
     let is_question = ["contains", "starts_with", "ends_with", "eq", "eq_ignore_ascii_case", "is_empty", "is_ascii"].any({ word => word == method })
     if !is_question { return if has_bad { bad_text(r) } else if text.contains(FAILURE) { value.clone() } else { unknown(value.owner) } }
-    if r.quest.aim == .Live && says_home(other) is .Some(is_home) { return truth_value(!is_home) }
+    if r.quest.aim == .Live && says_home(other) is .Some(is_home) { return sure_value(!is_home) }
     // The part that is known can be enough.
     if is_loose(other) || other.contains(OUR_TEXT) || given.owner == .Theirs { return unknown(.Ours) }
     let start = text[..first_loose(text)]
@@ -180,6 +180,8 @@ priv fn by_bytes(program: Program, code: [Token], method: str, args: Vec<Argumen
         if method == "rskip_bytes" { return number_value(end.to_i64()) }
         start = 0
         while start < end && is_yes(run_given(program, code, given, [byte_value(whole, start)], mut r)?, mut r) { start += 1 }
+        // It asks about each byte, and `é` has two.
+        if !whole.is_char_boundary(start) || !whole.is_char_boundary(end) { return loose(value) }
         return changed(whole[start..end].clone(), value)
     }
     for i in start..whole.len() {
