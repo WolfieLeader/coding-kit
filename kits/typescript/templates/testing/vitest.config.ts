@@ -24,7 +24,7 @@ export const vitestConfig = {
       TZ: "UTC",
       LC_ALL: "C",
     },
-    include: ["src/**/*.{test,spec}.ts", "test/**/*.{test,spec}.ts"],
+    include: ["src/**/*.{test,spec}.ts", "test/**/*.{test,spec}.ts", "tests/**/*.{test,spec}.{ts,tsx}"],
     exclude: ["**/node_modules/**", "**/dist/**", "e2e/**"],
     forceRerunTriggers: ["**/package.json", "**/vitest.config.*", "**/vite.config.*"],
     clearMocks: true,

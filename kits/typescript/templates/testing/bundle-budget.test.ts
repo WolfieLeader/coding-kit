@@ -33,6 +33,48 @@ describe("bundle-budget", () => {
     expect(firstPartyChunkCycleProblem({ code: "OTHER", message: firstParty.message })).toBeUndefined();
   });
 
+  // The format of Rolldown 1.6.0:
+  // https://github.com/rolldown/rolldown/blob/v1.6.0/crates/rolldown_error/src/build_diagnostic/events/ineffective_chunk_optimization.rs
+  it("reads an edge that nothing uses, and says so", () => {
+    const problem = firstPartyChunkCycleProblem({
+      code: "INEFFECTIVE_CHUNK_OPTIMIZATION",
+      message: [
+        "`avoidRedundantChunkLoads` cannot fold modules into the chunks that already load them: the chunk graph it plans on has 1 import cycle(s) before any fold.",
+        "  Cycle 1:",
+        "    src/ui/index.ts re-exports from src/ui/dialog.tsx, and nothing uses that re-export",
+        "    src/ui/dialog.tsx re-exports from src/ui/index.ts, and nothing uses that re-export",
+      ].join("\n"),
+    });
+    expect(problem).toContain(
+      "src/ui/index.ts re-exports from src/ui/dialog.tsx, and nothing uses that re-export; src/ui/dialog.tsx re-exports from src/ui/index.ts",
+    );
+  });
+
+  it("allows a cycle that goes through a dependency, also when one of its edges is first-party", () => {
+    const mixed = [
+      "  Cycle 1:",
+      "    src/ui/sheet.tsx imports src/ui/motion.tsx",
+      "    src/ui/motion.tsx imports ../../node_modules/motion/index.mjs",
+      "    ../../node_modules/motion/index.mjs re-exports from ../../node_modules/motion/dom.mjs",
+      "    ../../node_modules/motion/dom.mjs imports ../../node_modules/motion/index.mjs",
+    ];
+    const own = ["  Cycle 2:", "    src/a.ts imports src/b.ts", "    src/b.ts imports src/a.ts", "  ... and 3 more"];
+    const read = (lines: readonly string[]): string | undefined =>
+      firstPartyChunkCycleProblem({ code: "INEFFECTIVE_CHUNK_OPTIMIZATION", message: lines.join("\n") });
+
+    expect(read(mixed)).toBeUndefined();
+    // The cycle after it is judged by its own edges.
+    const problem = read([...mixed, ...own]);
+    expect(problem).toContain("src/a.ts imports src/b.ts; src/b.ts imports src/a.ts.");
+    expect(problem).not.toContain("src/ui/sheet.tsx");
+  });
+
+  it("fails when there is no entry chunk to measure", async () => {
+    const lazy = { fileName: "assets/lazy.js", isEntry: false, imports: [], code: "export {};" };
+    await expect(firstLoadBudgetProblem([], 500)).resolves.toContain("No entry chunk among the 0 chunks");
+    await expect(firstLoadBudgetProblem([lazy], 500)).resolves.toContain("No entry chunk among the 1 chunks");
+  });
+
   it("fails when an entry static closure exceeds the gzip budget and passes under budget", async () => {
     // High-entropy string that does not collapse to a few bytes under gzip.
     const heavyCode = Array.from({ length: 400 }, (_, i) => `export const v${String(i)} = "${String(i * 7919)}";`).join(

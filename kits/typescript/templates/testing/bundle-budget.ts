@@ -16,25 +16,23 @@ export interface BuiltChunkSummary {
   readonly code: string;
 }
 
-const CHUNK_CYCLE_EDGE = /^\s+(\S+)\s+(?:imports|re-exports from)\s+(\S+)\s*$/;
-const THIRD_PARTY_PATH = /(?:^|\/)node_modules\//;
+/** `src/a.ts imports src/b.ts`, or `src/index.ts re-exports from src/b.ts, and nothing uses that re-export`. */
+const CHUNK_CYCLE_EDGE = / (?:imports|re-exports from) /;
+const THIRD_PARTY_PATH = /(?:^|[\s/])node_modules\//;
 
 /**
  * Returns an actionable error when a Rolldown `INEFFECTIVE_CHUNK_OPTIMIZATION` warning contains
- * an import edge between two first-party modules, while allowing upstream-only `node_modules/` cycles.
+ * a cycle of first-party modules alone. One that goes through `node_modules/` is not yours to break.
  */
 export function firstPartyChunkCycleProblem(log: RolldownLogEntry): string | undefined {
   if (log.code !== "INEFFECTIVE_CHUNK_OPTIMIZATION") {
     return undefined;
   }
 
-  const edges = log.message.split("\n").flatMap((line) => {
-    const match = CHUNK_CYCLE_EDGE.exec(line);
-    const from = match?.[1];
-    const to = match?.[2];
-    return from !== undefined && to !== undefined && !THIRD_PARTY_PATH.test(from) && !THIRD_PARTY_PATH.test(to)
-      ? [line.trim()]
-      : [];
+  const [, ...cycles] = log.message.split(/^[ \t]*Cycle \d+:$/m);
+  const edges = cycles.flatMap((cycle) => {
+    const lines = cycle.split("\n").filter((line) => CHUNK_CYCLE_EDGE.test(line));
+    return lines.some((line) => THIRD_PARTY_PATH.test(line)) ? [] : lines.map((line) => line.trim());
   });
 
   if (edges.length === 0) {
@@ -64,7 +62,7 @@ function staticClosure(entry: BuiltChunkSummary, byName: ReadonlyMap<string, Bui
 
 /**
  * Computes the static gzip closure of every entry chunk and returns an actionable error
- * naming the largest chunks if any entry exceeds `maxGzipBytes`.
+ * naming the largest chunks if any entry exceeds `maxGzipBytes`, or if there is no entry to measure.
  */
 export async function firstLoadBudgetProblem(
   chunks: readonly BuiltChunkSummary[],
@@ -72,6 +70,9 @@ export async function firstLoadBudgetProblem(
 ): Promise<string | undefined> {
   const byName = new Map(chunks.map((chunk) => [chunk.fileName, chunk] as const));
   const entries = chunks.filter((chunk) => chunk.isEntry);
+  if (entries.length === 0) {
+    return `No entry chunk among the ${String(chunks.length)} chunks, so nothing was measured. Pass every chunk of the client build, with its \`isEntry\`.`;
+  }
 
   const loads = await Promise.all(
     entries.map(async (entry) => {
