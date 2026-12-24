@@ -189,6 +189,7 @@ it.each([
   ["release-blood.yml", "kits/blood/v0.4.0", "coding-kit-blood@v0.4.0", false],
   ["release-blood.yml", "kits/blood/v0.5.0-rc.1", "coding-kit-blood@v0.5.0-rc.1", true],
   ["release-go.yml", "kits/go/analyzers/v0.4.0", "coding-kit-go@v0.4.0", false],
+  ["release-go.yml", "kits/go/validate/v0.4.0", "coding-kit-validate-go@v0.4.0", false],
   ["release-go.yml", "kits/go/other/v0.1.0", "kits/go/other@v0.1.0", false],
 ])("%s titles the release of %s as %s", (file, tag, title, isPrerelease) => {
   const temp = mkdtempSync(join(tmpdir(), "release-"));
