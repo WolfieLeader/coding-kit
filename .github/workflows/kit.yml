@@ -48,7 +48,8 @@ jobs:
           key: ${{ steps.tools-cache.outputs.cache-primary-key }}
       - name: Restore Go cache
         id: go-cache
-        if: matrix.part != 'repo'
+        # The other Go parts spend their time in the tests, and take as long with a cache.
+        if: matrix.part == 'go-root' || matrix.part == 'blood'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -77,7 +78,7 @@ jobs:
         if: always() && !cancelled()
         run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }
       - name: Save Go cache on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.part != 'repo' && steps.go-cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outcome == 'success' && steps.go-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
