@@ -54,6 +54,7 @@ ban-uncommitted-transaction
 changing-column-type
 constraint-missing-not-valid
 disallowed-unique-constraint
+dropping-foreign-key-constraint
 identifier-too-long
 prefer-bigint-over-int
 prefer-bigint-over-smallint

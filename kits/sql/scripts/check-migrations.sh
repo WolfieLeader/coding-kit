@@ -48,7 +48,7 @@ fi
 SQUAWK_INCLUDE="ban-add-composite-attribute,ban-alter-database-options,ban-alter-extension,ban-alter-function-options,ban-alter-policy-condition,ban-alter-policy-roles,ban-alter-role-options,ban-alter-row-level-security,ban-alter-sequence-values,ban-alter-system-options,ban-alter-view-options,ban-detach-inheritance,ban-disable-trigger,ban-drop-index,ban-drop-policy,ban-drop-trigger,ban-replica-identity,ban-revoke"
 
 # Default rules turned off in kits/sql/squawk.yaml.
-SQUAWK_EXCLUDE="ban-concurrent-index-creation-in-transaction,prefer-robust-stmts,prefer-text-field,require-enum-value-ordering"
+SQUAWK_EXCLUDE="ban-concurrent-index-creation-in-transaction,dropping-foreign-key-constraint,prefer-robust-stmts,prefer-text-field,require-enum-value-ordering"
 
 # The messages of the kit's own checks (kits/sql/checks.yaml).
 squawk_ignore="squawk-ignore is not allowed: fix the migration, or turn the rule off in your copy of this script and say why"
@@ -444,7 +444,7 @@ while IFS= read -r file; do
 		--exclude "$exclude" \
 		--stdin-filepath="$file" <"$work/lint.sql") || failed=1
 	if [ "$SQUAWK_REPORTER" = gcc ]; then
-		# squawk v2.75.0's gcc report counts lines and columns from 0; editors
+		# squawk v2.76.0's gcc report counts lines and columns from 0; editors
 		# and this script's own findings count from 1.
 		report=$(printf '%s\n' "$report" | awk 'match($0, /:[0-9]+:[0-9]+: /) {
 			split(substr($0, RSTART + 1, RLENGTH - 3), at, ":")

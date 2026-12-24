@@ -6,5 +6,6 @@ ALTER TABLE orders ADD CONSTRAINT orders_account_fk FOREIGN KEY (account_id) REF
 ALTER TABLE orders ADD CONSTRAINT orders_total_chk CHECK (total >= 0);
 ALTER TABLE orders ADD CONSTRAINT orders_ref_key UNIQUE (ref);
 ALTER TABLE orders DROP CONSTRAINT orders_old_chk;
+ALTER TABLE orders DROP CONSTRAINT orders_user_id_fkey;
 ALTER DOMAIN positive ADD CONSTRAINT positive_chk CHECK (VALUE > 0);
 CREATE DOMAIN cents AS bigint CHECK (VALUE >= 0);

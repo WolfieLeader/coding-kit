@@ -14,7 +14,7 @@ sh scripts/check-migrations.sh migrations
 
 What `scripts/check-migrations.sh` runs:
 
-- Runs `squawk` v2.75.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) always runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it. Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
+- Runs `squawk` v2.76.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) always runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it. Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
 - Runs the kit's own migration checks below on `squawk`'s parse of each file (`squawk --debug parse`), so a string or a comment never reads as a statement.
 - Reads the statements in a `DO` block like any other, and passes `ENABLE ROW LEVEL SECURITY` and `REVOKE` on an object the same file creates, which no client uses yet.
 - Verifies migration immutability against `origin/main` (or `origin/$GITHUB_BASE_REF` in GitHub Actions, configurable via `BASE_REF`): fails if a merged migration was modified or deleted, or if a new migration sorts before the latest merged one in its folder.
@@ -24,7 +24,7 @@ To run `squawk` directly on a single file:
 ```sh
 squawk --config /dev/null --pg-version 18.0 --assume-in-transaction \
   --include ban-add-composite-attribute,ban-alter-database-options,ban-alter-extension,ban-alter-function-options,ban-alter-policy-condition,ban-alter-policy-roles,ban-alter-role-options,ban-alter-row-level-security,ban-alter-sequence-values,ban-alter-system-options,ban-alter-view-options,ban-detach-inheritance,ban-disable-trigger,ban-drop-index,ban-drop-policy,ban-drop-trigger,ban-replica-identity,ban-revoke \
-  --exclude ban-concurrent-index-creation-in-transaction,prefer-robust-stmts,prefer-text-field,require-enum-value-ordering \
+  --exclude ban-concurrent-index-creation-in-transaction,dropping-foreign-key-constraint,prefer-robust-stmts,prefer-text-field,require-enum-value-ordering \
   migrations/001_init.sql
 ```
 
@@ -41,7 +41,7 @@ squawk --config /dev/null --pg-version 18.0 --assume-in-transaction \
 | 2 | **Timeouts live in each migration.** `squawk`'s `require-lock-timeout` and `require-statement-timeout` stay on. | A migration that waits for a lock queues every query behind it; the file that takes the lock is where its limit is read and reviewed. |
 | 3 | **No down migrations.** A `-- +goose Down` section fails `no-down`. | A Down section is code no test runs, and running one on a database with data loses what was written since the Up section ran. |
 | 4 | **`timestamptz` and `bigint`**, in SQL (`squawk`'s `prefer-timestamp-tz`, `prefer-bigint-over-int`, `prefer-bigint-over-smallint`) and in Drizzle schemas (the TypeScript kit's `coding-kit/drizzle-column-types`). | A timestamp without a zone stores a wall-clock time from no known zone, and a 32-bit key runs out; catching it in the schema avoids rewriting generated SQL. |
-| 5 | **`squawk` is the only migration linter.** Every one of its 78 rules is decided in [squawk.yaml](squawk.yaml). | One owner per finding. |
+| 5 | **`squawk` is the only migration linter.** Every one of its 79 rules is decided in [squawk.yaml](squawk.yaml). | One owner per finding. |
 | 6 | **Database tests are templates** (UTC, role posture, query plans), each of which plants its violations first and fails unless it catches them. | 0 of 28 surveyed repos assert their runtime role or session time zone ([atlas](../../atlases/sql/README.md)). |
 | 7 | **Migration lint stays offline.** The DB invariant templates run in the project's own database tests. | A static lint check that needs a live database gives a different answer on each machine. |
 | 8 | **No query linter.** `sqlc` checks Go queries (`sqlc vet` with the kit's [sqlc.yaml](templates/sqlc.yaml)), and Drizzle builds TypeScript queries from the schema. | Both read the schema the migrations make, which a text linter does not. |
@@ -52,7 +52,7 @@ squawk --config /dev/null --pg-version 18.0 --assume-in-transaction \
 
 ## Decided rules
 
-`squawk` v2.75.0 has 78 rules, all decided in [squawk.yaml](squawk.yaml): 65 on (47 of 51 default-on, 18 of 27 opt-in) and 13 off.
+`squawk` v2.76.0 has 79 rules, all decided in [squawk.yaml](squawk.yaml): 65 on (47 of 52 default-on, 18 of 27 opt-in) and 14 off.
 
 The kit's own checks are in [checks.yaml](checks.yaml), and [RULES.md](RULES.md) shows bad and good SQL for each. `scripts/check-migrations.sh` runs them, and the fixture tests run the script itself on [testdata/fixtures](testdata/fixtures):
 
@@ -137,7 +137,7 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 
 - The script does not read SQL that a `DO` block runs from a string with `EXECUTE`, or the body of a function.
 - `goose`'s command line runs a `NO TRANSACTION` file's statements on a connection pool (`migration_sql.go` at v3.30.2), so a session `SET` may in theory reach a different connection than the statement after it. `goose.Provider` runs them on one connection.
-- `squawk` v2.75.0 knows PostgreSQL 19 (`prefer-repack`) and parses its syntax. What it misses: no rule checks that a statement exists in the declared release (covered for `REPACK` by `postgres-19`), and `adding-not-nullable-field` names the `CHECK` path rather than 18's `NOT NULL ... NOT VALID`.
+- `squawk` v2.76.0 knows PostgreSQL 19 (`prefer-repack`) and parses its syntax. What it misses: no rule checks that a statement exists in the declared release (covered for `REPACK` by `postgres-19`), and `adding-not-nullable-field` names the `CHECK` path rather than 18's `NOT NULL ... NOT VALID`.
 
 ## Picks
 
@@ -146,7 +146,7 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 | Apply Go migrations | `goose` v3.30.2 | `golang-migrate`, Atlas, `sql-migrate`, `dbmate` |
 | Apply TypeScript migrations | Drizzle's migrator (drizzle-orm 1.0.0-rc.6) | `dbmate`, `graphile-migrate`, `drizzle-kit push` |
 | Generate TypeScript migrations | `drizzle-kit` 1.0.0-rc.6 | unreviewed schema pushes |
-| Lint migrations | `squawk` v2.75.0 | a second migration linter |
+| Lint migrations | `squawk` v2.76.0 | a second migration linter |
 | Check Go queries | `sqlc` v1.31.1 | a SQL text linter |
 
 The facts behind each are in [atlases/sql/](../../atlases/sql/README.md).
