@@ -152,18 +152,24 @@ describe("worktree local dev isolation", () => {
         project: "app-11111111",
         existsOnDisk: true,
         mergedIntoMain: false,
+        dirty: false,
+        unpushedCommits: 0,
       },
       {
         path: "/workspace/wt-gone",
         project: "app-22222222",
         existsOnDisk: false,
         mergedIntoMain: false,
+        dirty: false,
+        unpushedCommits: 0,
       },
       {
         path: "/workspace/wt-merged",
         project: "app-33333333",
         existsOnDisk: true,
         mergedIntoMain: true,
+        dirty: false,
+        unpushedCommits: 0,
       },
     ]);
 
@@ -171,12 +177,66 @@ describe("worktree local dev isolation", () => {
       "compose-down:app-22222222",
       "compose-down:app-33333333",
       "worktree-remove:/workspace/wt-merged",
+      "worktree-prune:git-worktrees",
     ]);
     // Never includes `-v` (volume destruction) or `--force` in automated GC plans.
     for (const action of actions) {
       expect(action.command).not.toContain("-v");
       expect(action.command).not.toContain("--force");
     }
+  });
+
+  const noWork = { dirty: false, unpushedCommits: 0 };
+  const merged = { path: "/workspace/wt", project: "app-1", existsOnDisk: true, mergedIntoMain: true, ...noWork };
+  const gone = { path: "/workspace/gone-a", project: "app-a", existsOnDisk: false, mergedIntoMain: false, ...noWork };
+  const work = [
+    { dirty: true },
+    { unpushedCommits: 1 },
+    { dirty: true, unpushedCommits: 2 },
+    // Counts that no `git rev-list --count` prints: the caller failed to read them.
+    { unpushedCommits: Number.NaN },
+    { unpushedCommits: -1 },
+    { unpushedCommits: Number.POSITIVE_INFINITY },
+    { unpushedCommits: Number.NEGATIVE_INFINITY },
+    { unpushedCommits: 1.5 },
+  ];
+
+  it.each(work)("leaves a merged worktree alone that still holds work: %o", (held) => {
+    expect(planWorktreeGc([{ ...merged, ...held }])).toStrictEqual([]);
+  });
+
+  it.each(work)("prunes nothing while one missing worktree may only have moved, with work in it: %o", (held) => {
+    const moved = { ...gone, path: "/workspace/moved", project: "app-m", ...held };
+    const actions = planWorktreeGc([gone, moved]);
+    expect(actions.map(({ kind, target }) => `${kind}:${target}`)).toStrictEqual([
+      "compose-down:app-a",
+      "compose-down:app-m",
+    ]);
+  });
+
+  it("removes a merged worktree that holds no work", () => {
+    const actions = planWorktreeGc([merged]);
+    expect(actions.map(({ kind, target }) => `${kind}:${target}`)).toStrictEqual([
+      "compose-down:app-1",
+      "worktree-remove:/workspace/wt",
+    ]);
+  });
+
+  it("prunes once, and last, however many worktrees are gone", () => {
+    const actions = planWorktreeGc([gone, { ...gone, path: "/workspace/gone-b", project: "app-b" }, merged]);
+    expect(actions.map(({ kind, target }) => `${kind}:${target}`)).toStrictEqual([
+      "compose-down:app-a",
+      "compose-down:app-b",
+      "compose-down:app-1",
+      "worktree-remove:/workspace/wt",
+      "worktree-prune:git-worktrees",
+    ]);
+    expect(actions.at(-1)).toStrictEqual({
+      kind: "worktree-prune",
+      target: "git-worktrees",
+      command: ["git", "worktree", "prune"],
+      reason: "one or more worktree paths no longer exist on disk",
+    });
   });
 
   it("verifies PID ownership before sending a shutdown signal", () => {
