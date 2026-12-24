@@ -16,8 +16,6 @@ priv struct Part {
     /// Its name with the namespace, or "" where a call doesn't say which function it means: the caller of
     /// a service names the service, and not the layer that answers.
     name: str
-    /// What it calls, by the last part of each name.
-    calls: Vec<str>
 }
 
 priv struct Program {
@@ -28,8 +26,6 @@ priv struct Program {
     names: Set<str>
     /// The same for the functions of a type, `total` of `Line.total`.
     methods: Set<str>
-    /// The fields of its structs that are text: `Upload.name`.
-    texts: Set<str>
     /// The structs that a request may not fill, with the field that says so: `User` with `is_admin`.
     guarded: Map<str, str>
     /// The functions that each caller calls in `provide { sql.InTx(...) }`, so their queries are in
@@ -45,6 +41,9 @@ priv struct Program {
     fields: Map<str, (u64, u64)>
     /// The names of the fields that hold a piece of a query: `filter` of `filter: sql.Query`.
     queries: Set<str>
+    /// The names of the fields and the functions that can come to nothing in a query: `Filter.owner`, which is an
+    /// `Option`, and `only_mine()`, which gives a `sql.Query`.
+    open: Set<str>
     /// The functions that start a shell.
     shells: Set<str>
     /// The structs with no `exp`, so a token of one never ends.
@@ -102,8 +101,7 @@ priv fn read_unit(file: File) -> Unit {
                 _ => { name = full_name(home, code[at + 1].text) }
             }
         }
-        let calls = [last_part(code[i].text).clone() for i in from..to if code[i].kind is .Name && call_open(code, i) is .Some(_)]
-        parts.push(Part { from, to, home: home.clone(), name: move name, calls })
+        parts.push(Part { from, to, home: home.clone(), name: move name })
         for i in from..to {
             if is_at(code, i, "namespace") && i + 1 < to { home = code[i + 1].text.clone() }
         }
@@ -114,13 +112,12 @@ priv fn read_unit(file: File) -> Unit {
 priv fn read_program(move units: Vec<Unit>, move constant_names: Set<str>) -> Program {
     let known = Known { fixed: move constant_names, built: Set.new() }
     let functions: Map<str, Function> = Map.new()
-    let texts: Set<str> = Set.new()
     let guarded: Map<str, str> = Map.new()
     let constants: Map<str, (u64, u64, u64)> = Map.new()
     let fields: Map<str, (u64, u64)> = Map.new()
     let endless: Set<str> = Set.new()
     let queries: Set<str> = Set.new()
-    let shells: Set<str> = Set.new()
+    let open: Set<str> = Set.new()
     let databases = database_names(units)
     for u in 0..units.len() {
         let unit = units[u]
@@ -129,7 +126,8 @@ priv fn read_program(move units: Vec<Unit>, move constant_names: Set<str>) -> Pr
             let code = unit.code[part.from..part.to]
             let at = keyword(code)
             if is_at(code, at, "fn") {
-                if code.any({ t => (t.kind is .Text && is_script(t.text)) || t.text.starts_with("std.sys.shell_command") }) { let _ = shells.insert(last_part(part.name).clone()) }
+                let given = body_start(code) + 3
+                if is_at(code, given - 1, ">") && (is_option(code, given) || is_query_type(code, given)) { let _ = open.insert(last_part(part.name).clone()) }
                 add_function(mut functions, part.name, Function { home: part.home.clone(), unit: u, from: part.from, to: part.to, ..read_function(code, at, databases) })
             }
             if is_at(code, at, "const") {
@@ -144,7 +142,7 @@ priv fn read_program(move units: Vec<Unit>, move constant_names: Set<str>) -> Pr
             for i in at + 2..code.len() {
                 if is_at(code, i, ":") { fields.insert("${last_part(code[at + 1].text)}.${code[i - 1].text}", (u, part.from + i + 1)) }
                 if is_at(code, i, ":") && is_query_type(code, i + 1) { let _ = queries.insert(code[i - 1].text.clone()) }
-                if is_at(code, i, ":") && is_text(code, i + 1) { let _ = texts.insert("${code[at + 1].text}.${code[i - 1].text}") }
+                if is_at(code, i, ":") && is_option(code, i + 1) { let _ = open.insert(code[i - 1].text.clone()) }
                 if is_at(code, i, ":") && is_guarded_field(code[i - 1].text) { guarded.insert(last_part(code[at + 1].text).clone(), code[i - 1].text.clone()) }
             }
             if has_derive(code, "Table") {
@@ -169,7 +167,8 @@ priv fn read_program(move units: Vec<Unit>, move constant_names: Set<str>) -> Pr
             let _ = names.insert(move name)
         }
     }
-    let program = Program { known, functions, names, methods, texts, guarded, in_tx, queried: Set.new(), units: move units, constants, fields, queries, shells, endless }
+    let program = Program { known, functions, names, methods, guarded, in_tx, queried: Set.new(), units: move units, constants, fields, queries, open, shells: Set.new(), endless }
+    program.shells = shells_of(program)
     while add_texts(mut program) {}
     let queried: Set<str> = Set.new()
     for unit in program.units {
@@ -180,6 +179,39 @@ priv fn read_program(move units: Vec<Unit>, move constant_names: Set<str>) -> Pr
     program.queried = queried
     program
 }
+
+/// The functions that give a script to a shell: with `std.sys.shell_command`, or after the `-c` of a program that is one.
+priv fn shells_of(program: Program) -> Set<str> {
+    let found: Set<str> = Set.new()
+    for unit in program.units {
+        for part in unit.parts {
+            let code = unit.code[part.from..part.to]
+            if part.name.is_empty() || !is_at(code, keyword(code), "fn") { continue }
+            let is_shell = code.any({ t => t.kind is .Name && t.text.starts_with("std.sys.shell_command") }) || (code.any({ t => t.kind is .Text && is_script(t.text) }) && names_shell(code, program, part.home))
+            if is_shell { let _ = found.insert(last_part(part.name).clone()) }
+        }
+    }
+    found
+}
+
+/// Whether a function names a shell: in a text, with a constant, or as the program that its caller picks.
+priv fn names_shell(code: [Token], program: Program, home: str) -> bool {
+    let own = parameters(code)
+    for i in 0..code.len() {
+        let t = code[i]
+        if t.kind is .Text && is_shell_path(t.text) { return true }
+        if !(t.kind is .Name) { continue }
+        if constant_at(program, home, t.text) is .Some(place) && is_shell_path(program.units[place.0].code[place.1].text) { return true }
+        // `std.sys.command(shell)` and `std.sys.argv_command([shell, "-c", script])`.
+        if t.text != "std.sys.command" && t.text != "std.sys.argv_command" { continue }
+        let at = if is_at(code, i + 2, "[") { i + 3 } else { i + 2 }
+        if at < code.len() && own.contains(code[at].text) { return true }
+    }
+    false
+}
+
+/// `sh`, and `/bin/sh`.
+priv fn is_shell_path(path: str) -> bool { is_shell_name(last_part(path.replace("/", "."))) }
 
 /// What `@derive(sql.Table)` writes for a struct.
 priv const TABLE_METHODS: [str; 4] = ["find", "insert", "update", "delete"]
@@ -256,7 +288,7 @@ priv fn add_built(units: Vec<Unit>, mut known: Known) -> bool {
             let code = unit.code[part.from..part.to]
             let at = keyword(code)
             if part.name.is_empty() || !is_at(code, at, "fn") { continue }
-            let is_built = gives_text(code) && returned(code).any({ r => source(code, known, code[r.0..r.1], []) is .Holds(_) })
+            let is_built = known.built.contains("${part.name}()") || gives_text(code) && returned(code).any({ r => source(code, known, code[r.0..r.1], []) is .Holds(_) })
             for name in ["${code[at + 1].text}()", "${part.name}()"] { found.insert(name.clone(), is_built && (found.get(name) ?? true)) }
         }
     }
@@ -406,10 +438,16 @@ priv fn read_function(code: [Token], at: u64, databases: Set<str>) -> Function {
     f
 }
 
-/// The type that is written at `at`, without its `mut`, `move` or `view`.
-priv fn type_at(code: [Token], at: u64) -> str {
+/// Where the type at `at` starts, after its `mut`, `move` or `view`.
+priv fn type_start(code: [Token], at: u64) -> u64 {
     let i = at
     while is_at(code, i, "mut") || is_at(code, i, "move") || is_at(code, i, "view") { i += 1 }
+    i
+}
+
+/// The type that is written at `at`.
+priv fn type_at(code: [Token], at: u64) -> str {
+    let i = type_start(code, at)
     if i < code.len() && code[i].kind is .Name { code[i].text.clone() } else { "" }
 }
 
@@ -431,6 +469,17 @@ priv fn type_of(code: [Token], name: str) -> str {
 priv fn type_in(code: [Token], list: str) -> str {
     for i in 0..code.len() { if is_at(code, i, list) && is_at(code, i + 1, ":") { return inner_type(code, i + 2) } }
     ""
+}
+
+/// The type of a variable or of a field in it, or "": of `vault.key`, by the fields of the program's structs.
+priv fn type_of_path(code: [Token], program: Program, path: str) -> str {
+    let names = path.split(".")
+    let type_name = type_of(code, names[0])
+    for name in names[1..] {
+        let (unit, at) = program.fields.get("${last_part(type_name)}.$name") ?? return ""
+        type_name = type_at(program.units[unit].code, at)
+    }
+    type_name
 }
 
 /// The function of the program that a name calls, and how many of its parameters are before the first

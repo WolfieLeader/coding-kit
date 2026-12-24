@@ -118,7 +118,7 @@ login.blood:12: request-url: the caller picks the site ... (it lets `/\t/evil.ex
 
 Nothing happens for real: the kit reads the function step by step, and opens no file and no address.
 
-**The tests keep the list honest.** They run `blood check` and `blood lint` on 536 planted mistakes, [one after the other](testdata/fixtures/flagged) and [in many forms](testdata/fixtures/forms), and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
+**The tests keep the list honest.** They run `blood check` and `blood lint` on 569 planted mistakes, [one after the other](testdata/fixtures/flagged) and [in many forms](testdata/fixtures/forms), and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
 
 **Blood catches these itself:**
 
@@ -182,12 +182,12 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 - `shell-text` reads the script after the `-c` of a shell, also behind `docker exec` or `env`. It doesn't read what `ssh`, `python3 -c` or `cmd /c` gets.
 - `origin-check` goes by names such as `host` and `domain`. It also reports `host.ends_with("github.com")` where that only picks an icon: allow the check in that file.
 - `shared-cache` knows a cookie, a `Bearer` token and `public`. It doesn't know a header of your own, such as `x-api-key`, or `max-age` alone.
-- `request-url` knows Blood's `http.Client`, `http.WsConn` and the `Location` header. An address from your own database counts as yours, also when a user wrote it.
-- `stale-write` reads the database from your `package.blood`. With SQLite and PostgreSQL in one project, it takes it for PostgreSQL.
+- `request-url` knows Blood's `http.Client`, `http.FetchRequest`, `http.WsConn` and the `Location` header. An address from your own database counts as yours, also when a user wrote it.
+- `stale-write` reads the database from your `package.blood`. With SQLite and PostgreSQL in one package, it takes it for PostgreSQL.
 - `weak-crypto` also reports SHA-256 inside a protocol that needs it, such as SPAKE2.
 - `fail-open` and `dropped-check` go by the name of the function: `is_admin`, `can_edit`, `verify_token`. `body-struct` goes by the name of the field.
 - `dropped-check` takes `let _ = verify_token(token)` for something that you meant.
-- `secret-in-code` leaves a key with a known start, such as `AKIA`, to the [secret scan of the Repo kit](../repo/README.md). It doesn't see one that is only compared: `key == "8f3k..."`.
+- `secret-in-code` goes by the name beside the text: `api_key == "8f3k..."` is a finding, and `key == "8f3k..."` isn't. A key with a known start under any other name, such as `AKIA`, is for the [secret scan of the Repo kit](../repo/README.md).
 - `secret-in-code` lets a constant with a plain word or a sentence pass, such as `ADMIN_PASSWORD = "password"`: most of those are the name of a field or a text for a page.
 - `deadline-off` and `stop-signal` read the struct or the list where it is written, and not one that another function puts together.
 - No check asks whether a route has a sign-in, whether a row belongs to the caller, or whether an amount can be negative. Code can't say what it forgot: write a test for each route.

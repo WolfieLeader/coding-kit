@@ -52,7 +52,9 @@ priv fn asks_right(code: [Token], from: u64, to: u64) -> bool {
 /// `may(user) ?? true`, about who may do what, and a question that says yes when a call in it fails. `blood lint`
 /// reports `catch { _ => true }`.
 priv fn check_fail_open(code: [Token], program: Program, place: Place, mut found: Vec<Report>) {
-    let all = if lets_in(question(code)) { [a.at for a in search(program, code, place, Quest { aim: .Broken }, []).found if a.use == .Yes] } else { [] }
+    let name = question(code)
+    let has_yes = lets_in(name) && code.any({ t => t.kind is .Name && t.text == "true" })
+    let all = if has_yes { [a.at for a in search(program, code, place, Quest { aim: .Broken, question: name }, []).found if a.use == .Yes] } else { [] }
     for i in 3..code.len() {
         let is_default = is_at(code, i, "true") && is_at(code, i - 1, "?") && is_at(code, i - 2, "?") && asks_right(code, chain_start(code, i - 2), i - 2)
         // The lint has this one.
@@ -81,13 +83,17 @@ priv fn gives_answer(code: [Token]) -> bool {
 /// Whether a line begins with the token at `i`, and goes on with no expression of the line before.
 priv fn is_statement(code: [Token], i: u64) -> bool {
     if i == 0 || is_at(code, i - 1, "{") || is_at(code, i - 1, "}") { return true }
-    code[i].line > last_line(code, i - 1) && (!(code[i - 1].kind is .Other) || is_closer(code[i - 1]))
+    let last = code[i - 1]
+    // `left -= 1` and `save(id)?` are whole, and `id ??` isn't.
+    let is_whole = !(last.kind is .Other) || is_closer(last) || std.text.is_ascii_digit(last.text.byte(0)) || (last.text == "?" && !is_at(code, i.saturating_sub(2), "?"))
+    code[i].line > last_line(code, i - 1) && is_whole
 }
 
-/// What comes after the call at `i` and its methods: `.with_header(...)?`.
+/// What comes after the call at `i`, its methods and its default: `.with_header(...)?`, and `?? false`.
 priv fn after_call(code: [Token], i: u64) -> Option<u64> {
     let next = closing(code, call_open(code, i) ?? return .None) + 1
     while is_at(code, next, "?") || is_at(code, next, ".") {
+        if is_at(code, next, "?") && is_at(code, next + 1, "?") { return .Some(expression_end(code, next + 2)) }
         next = if is_at(code, next, "?") { next + 1 } else { closing(code, call_open(code, next + 1) ?? return .None) + 1 }
     }
     .Some(next)
@@ -103,10 +109,10 @@ priv fn check_dropped(code: [Token], program: Program, home: str, i: u64, mut fo
     let next = after_call(code, i) ?? return
     if next >= code.len() { return }
     if is_at(code, next, "}") {
-        // The last line of a block is what the block comes to. An `if` with no `else` comes to nothing.
-        let open = opening(code, next) ?? return
-        let is_if = head_of(code, open) is .Some(head) && is_at(code, head, "if")
-        if !is_unread && (!is_if || is_at(code, next + 1, "else")) { return }
+        // The last line of a block is what the block comes to. A loop, and an `if` with no `else`, comes to nothing.
+        let head = head_of(code, opening(code, next) ?? return) ?? code.len()
+        let is_loop = ["for", "while", "loop"].any({ word => is_at(code, head, word) })
+        if !is_unread && !is_loop && (!is_at(code, head, "if") || is_at(code, next + 1, "else")) { return }
     } else if code[next].line == last_line(code, next - 1) || continues(code, next) {
         return
     }

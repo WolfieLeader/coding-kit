@@ -38,6 +38,8 @@ priv struct Word {
     /// In upper case.
     text: str
     at: u64
+    /// Where it ends, with its quotes.
+    to: u64
     /// How many brackets are open around it. CASE opens one, and so does BEGIN in a trigger or a function, and
     /// END closes it. Elsewhere `begin` and `end` are columns.
     depth: u64
@@ -66,7 +68,7 @@ priv fn words(sql: str) -> Vec<Word> {
             while i < sql.len() && sql.byte(i) != close { i += 1 }
             i += 1
             if b != '\'' && i <= sql.len() {
-                all.push(Word { text: std.text.upper(sql[from + 1..i - 1]), at: from, depth, is_quoted: true })
+                all.push(Word { text: std.text.upper(sql[from + 1..i - 1]), at: from, to: i, depth, is_quoted: true })
             }
         } else if !std.text.is_ascii_space(b) {
             i = if is_name_byte(b) { sql.skip_bytes(i, is_name_byte) } else { i + 1 }
@@ -77,7 +79,7 @@ priv fn words(sql: str) -> Vec<Word> {
             if text == ")" || is_end { depth = depth.saturating_sub(1) }
             if is_end { blocks -= 1 }
             if text == "TRIGGER" || text == "FUNCTION" || text == "PROCEDURE" { has_body = true }
-            all.push(Word { text: text.clone(), at: from, depth, is_quoted: false })
+            all.push(Word { text: text.clone(), at: from, to: i, depth, is_quoted: false })
             if text == "(" || is_block { depth += 1 }
             if is_block { blocks += 1 }
         } else {
@@ -519,7 +521,7 @@ priv fn stop_of(mut db: bsqlite.Database, text: str, all: [Word], at: u64) -> Op
         if i > 0 && !is_inner { continue }
         let from = if i == 0 { 0 } else { all[i - 1].at + 1 }
         if moves(mut db, text, from, at) { return .Some(from + at) }
-        if moves(mut db, text, all[i].at + all[i].text.len(), at) { return .Some(all[i].at + at) }
+        if moves(mut db, text, all[i].to, at) { return .Some(all[i].at + at) }
     }
     .None
 }

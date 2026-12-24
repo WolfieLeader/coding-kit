@@ -100,6 +100,8 @@ priv fn call_open(code: [Token], at: u64) -> Option<u64> {
 /// The arguments of the call whose function's name is at `at`, or none when it is no call.
 priv fn arguments(code: [Token], at: u64) -> Vec<(u64, u64)> { items(code, call_open(code, at) ?? return []) }
 
+priv fn first_argument(code: [Token], at: u64) -> Option<(u64, u64)> { .Some(arguments(code, at).get(0) ?? return .None) }
+
 /// Where each item between the brackets at `open` starts and ends.
 priv fn items(code: [Token], open: u64) -> Vec<(u64, u64)> {
     let all: Vec<(u64, u64)> = []
@@ -394,7 +396,7 @@ priv fn given_at(code: [Token], at: u64) -> Option<u64> {
     if at > 0 && is_at(code, at - 1, "for") && is_at(code, at + 1, "in") { return .Some(at + 2) }
     let i = at + 1
     // let x: Option<str> = ...
-    if is_at(code, i, ":") && at > 0 && is_at(code, at - 1, "let") {
+    if is_at(code, i, ":") && at > 0 && (is_at(code, at - 1, "let") || is_at(code, at - 1, "const")) {
         while i < code.len() && !is_at(code, i, "=") && code[i].line == code[at].line { i += 1 }
     }
     let is_compared = is_at(code, i + 1, "=") || is_at(code, i + 1, ">")
@@ -485,7 +487,7 @@ priv fn is_arrow(code: [Token], i: u64) -> bool { is_at(code, i, "=") && is_at(c
 /// The next token at this depth, or the end.
 priv fn after_group(code: [Token], i: u64) -> u64 { std.num.min(if is_opener(code[i]) { closing(code, i) + 1 } else { i + 1 }, code.len()) }
 
-/// The `if`, `while`, `for` or `match` whose block opens at `open`.
+/// The `if`, `while`, `for`, `loop` or `match` whose block opens at `open`.
 priv fn head_of(code: [Token], open: u64) -> Option<u64> {
     let i = open
     while i > 0 {
@@ -496,7 +498,7 @@ priv fn head_of(code: [Token], open: u64) -> Option<u64> {
             return .None
         } else if code[i].kind is .Name {
             match code[i].text {
-                "for" => return if body_open(code, i) == open { .Some(i) } else { .None }
+                "for" | "loop" => return if body_open(code, i) == open { .Some(i) } else { .None }
                 "if" | "while" | "match" => return if condition_end(code, i) == open { .Some(i) } else { .None }
                 _ => {}
             }

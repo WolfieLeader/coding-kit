@@ -52,7 +52,8 @@ priv fn is_definition(word: str) -> bool {
 /// Every mistake in one definition.
 priv fn check_definition(code: [Token], program: Program, place: Place, all: Vec<Arrival>, mut found: Vec<Report>) {
     let home = place.home
-    let has_flag = code.any({ t => t.kind is .Name && ["allow_http", "allow_insecure", "with_allow_http", "http_only", "secure"].any({ name => last_part(t.text) == name }) })
+    let has_cookie = code.any({ t => t.kind is .Name && t.text.contains("CookieOptions") })
+    let has_flag = code.any({ t => t.kind is .Name && match last_part(t.text) { "allow_http" | "allow_insecure" | "with_allow_http" => true, "http_only" | "secure" => has_cookie, _ => false } })
     let flags = if has_flag { search(program, code, place, Quest { aim: .Live }, []).found } else { [] }
     report_attacks(code, all, mut found)
     check_fail_open(code, program, place, mut found)
@@ -146,8 +147,8 @@ priv fn query_texts(code: [Token], program: Program, home: str, i: u64) -> Vec<Q
 
 priv fn check_sql_text(code: [Token], program: Program, home: str, i: u64, mut found: Vec<Report>) {
     let t = code[i]
-    let args = arguments(code, i)
     for query in query_texts(code, program, home, i) {
+        let args = arguments(code, i)
         if query.index >= args.len() { continue }
         let expr = code[args[query.index].0..args[query.index].1]
         if query.is_direct && !has_quoted_hole(first_text(code, expr) ?? continue) { continue }
@@ -175,10 +176,12 @@ priv fn has_quoted_hole(text: str) -> bool {
 /// Whether the type at `at` is `str`, `view str` or an Option of one.
 priv fn is_text(code: [Token], at: u64) -> bool {
     let i = at
-    if (is_at(code, i, "Option") || is_at(code, i, "std.Option")) && is_at(code, i + 1, "<") { i += 2 }
+    if is_option(code, i) && is_at(code, i + 1, "<") { i += 2 }
     if is_at(code, i, "view") || is_at(code, i, "move") { i += 1 }
     is_at(code, i, "str")
 }
+
+priv fn is_option(code: [Token], at: u64) -> bool { is_at(code, at, "Option") || is_at(code, at, "std.Option") }
 
 /// Whether a program is a shell: `sh`, and not `/bin/sh`.
 priv fn is_shell_name(name: str) -> bool {

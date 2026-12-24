@@ -137,8 +137,8 @@ priv fn is_login_cookie(name: str) -> bool {
     !is_page_cookie(name) && ["sess", "sid", "token", "auth", "jwt", "login", "remember", "user"].any({ part => name.contains(part) })
 }
 
-/// The name of the cookie that the options at `i` are for, in small letters: of `Cookie.format(name, value, options)`.
-priv fn cookie_name(code: [Token], program: Program, home: str, i: u64) -> Option<str> {
+/// Where the name is of the cookie that the options at `i` are for: of `Cookie.format(name, value, options)`.
+priv fn cookie_name(code: [Token], i: u64) -> Option<u64> {
     let at = i
     let options = if is_at(code, i + 1, "=") { code[i].text[..code[i].text.find(".") ?? 0].clone() } else { "" }
     if options.is_empty() {
@@ -154,21 +154,26 @@ priv fn cookie_name(code: [Token], program: Program, home: str, i: u64) -> Optio
     let call = opening(code, at) ?? return .None
     if call == 0 || !is_at(code, call, "(") { return .None }
     let (from, _) = arguments(code, call - 1).get(0) ?? return .None
-    if from >= at { return .None }
-    .Some((written(code, program, home, from, MAX_STEPS).get(0) ?? code[from].text.clone()).lower())
+    if from < at { .Some(from) } else { .None }
+}
+
+/// Whether a script may read the cookie whose name is at `at`. Of a name that the code doesn't write out nobody knows
+/// that, unless the variable says it: `csrf_name`.
+priv fn is_open_cookie(code: [Token], program: Program, home: str, at: u64) -> bool {
+    let names: Vec<str> = if code[at].kind is .Text { [code[at].text.clone()] } else { written(code, program, home, at, MAX_STEPS) }
+    if names.is_empty() { is_page_cookie(code[at].text.lower()) } else { names.all({ name => !is_login_cookie(name.lower()) }) }
 }
 
 /// `CookieOptions { secure: false }`, or `options.http_only = false` later.
 priv fn check_cookie(code: [Token], program: Program, home: str, flags: Vec<Arrival>, i: u64, mut found: Vec<Report>) {
     let name = last_part(code[i].text)
     if (name != "http_only" && name != "secure") || !flags.any({ a => a.at == i }) || !code.any({ t => t.kind is .Name && t.text.contains("CookieOptions") }) { return }
-    if name == "http_only" && cookie_name(code, program, home, i) is .Some(cookie) && !is_login_cookie(cookie) { return }
+    if name == "http_only" && cookie_name(code, i) is .Some(at) && is_open_cookie(code, program, home, at) { return }
     let why = if name == "secure" { "a request over http:// carries this cookie, where everyone on the way can read it" } else { "any script on the page can read this cookie, one that an attacker put there too" }
     found.push(Report { line: code[i].line, check: "cookie-flags", message: "$why: leave $name out, and it is true" })
 }
 
-/// `allow_http: true`, which Blood's HTTP client has off. On the own computer and in the own cluster nobody is
-/// on the way.
+/// `allow_http: true`, which Blood's HTTP client has off. On the own computer nobody is on the way.
 priv fn check_plain_http(code: [Token], flags: Vec<Arrival>, i: u64, mut found: Vec<Report>) {
     let name = last_part(code[i].text)
     if name == "http_only" || name == "secure" || !flags.any({ a => a.at == i }) || is_beside_home(code, i) { return }
@@ -179,15 +184,16 @@ priv fn check_plain_http(code: [Token], flags: Vec<Arrival>, i: u64, mut found: 
     })
 }
 
-/// Whether the address beside the flag at `i`, or the name of the function, is of the own computer, or the client
-/// may only go to private addresses.
+/// Whether the address beside the flag at `i`, or the name of the function, is of the own computer.
 priv fn is_beside_home(code: [Token], i: u64) -> bool {
     let (from, to) = if is_at(code, i + 1, ":") && opening(code, i) is .Some(open) {
         (open, closing(code, open))
     } else {
         (if i > 0 && is_at(code, i - 1, ".") { chain_start(code, i - 1) } else { i }, expression_end(code, i))
     }
-    for at in from..to { if (last_part(code[at].text).ends_with("allow_private_ips") && is_at(code, at + 2, "true")) || (code[at].kind is .Text && says_home(code[at].text) == .Some(true)) { return true } }
+    // `allow_http: env != "dev"` names no address.
+    let end = expression_end(code, i + 2)
+    for at in from..to { if (at < i || at >= end) && code[at].kind is .Text && says_home(code[at].text) == .Some(true) { return true } }
     let name = keyword(code) + 1
     name < code.len() && says_home(code[name].text) == .Some(true)
 }

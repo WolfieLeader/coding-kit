@@ -1,0 +1,100 @@
+/// Settings, addresses and answers that the code works out, in more forms.
+/// The end of a line names the mistake in it. A function whose name starts with `ok_` has none.
+namespace forms
+
+// ---- plain-http: the flag is worked out, and on a server it is on
+priv struct Setup { is_dev: bool, is_prod: bool, is_cheap: bool, env: str }
+pub fn se1(is_dev: bool) -> http.ClientFetchConfig { http.ClientFetchConfig { allow_http: !is_dev } } // want plain-http
+pub fn se2(env: str) -> http.ClientFetchConfig { http.ClientFetchConfig { allow_http: env != "dev" } } // want plain-http
+pub fn se3(setup: Setup) -> http.ClientFetchConfig { http.ClientFetchConfig.default().with_allow_http(!setup.is_dev) } // want plain-http
+pub fn se4(setup: Setup) -> http.WsDialConfig {
+    let is_open = setup.env == "production"
+    http.WsDialConfig { allow_insecure: is_open } // want plain-http
+}
+pub fn se5(setup: Setup) -> http.ClientFetchConfig { http.ClientFetchConfig { allow_http: !setup.is_dev && setup.is_prod } } // want plain-http
+pub fn ok_se1(is_dev: bool) -> http.ClientFetchConfig { http.ClientFetchConfig { allow_http: is_dev } }
+pub fn ok_se2(env: str) -> http.ClientFetchConfig { http.ClientFetchConfig { allow_http: env == "dev" } }
+/// Nobody knows here what these are on a server.
+pub fn ok_se3(is_plain: bool, scheme: str) -> http.ClientFetchConfig {
+    if scheme != "https" { return http.ClientFetchConfig { allow_http: !is_plain } }
+    http.ClientFetchConfig { allow_http: scheme == "http" }
+}
+pub fn ok_se4(setup: Setup) -> http.ClientFetchConfig { http.ClientFetchConfig { allow_http: !setup.is_dev && setup.is_cheap } }
+/// It lets the client go to a private address too, and still to every other one.
+pub fn se6() -> http.WsDialConfig { http.WsDialConfig { allow_insecure: true, allow_private_ips: true } } // want plain-http
+pub fn ok_se5() -> http.FetchRequest { http.FetchRequest { url: "http://localhost:8080/health", allow_http: true } }
+
+// ---- cookie-flags: a flag that is worked out, and a cookie with a name that nobody knows here
+pub fn sc1(token: str, is_dev: bool) -> Option<str> { http.Cookie.format("session", token, http.CookieOptions { secure: is_dev }) } // want cookie-flags
+pub fn sc2(name: str, value: str) -> Option<str> { http.Cookie.format(name, value, http.CookieOptions { http_only: false }) } // want cookie-flags
+pub fn ok_sc1(token: str, is_https: bool) -> Option<str> { http.Cookie.format("session", token, http.CookieOptions { secure: is_https }) }
+pub fn ok_sc2(token: str, is_plain: bool) -> Option<str> { http.Cookie.format("session", token, http.CookieOptions { secure: !is_plain }) }
+
+// ---- request-url: a request that a pool sends
+pub fn su1(req: http.Request) -> http.FetchRequest { http.FetchRequest { url: req.header("x-target") ?? "" } } // want request-url
+pub fn ok_su1(req: http.Request) -> http.FetchRequest { http.FetchRequest { url: "https://img.example.com/${req.param(0) ?? ""}" } }
+
+// ---- error-text: the answer comes from helpers only
+priv fn page_of(count: i64) -> http.Response { http.Response.ok("$count") }
+pub fn st1() -> http.Response needs { sql.Db } { try { page_of(count_all()?) } catch { e => server_error("$e") } } // want error-text
+pub fn ok_st1() -> http.Response needs { sql.Db, std.sys.Stdio } {
+    try { page_of(count_all()?) } catch { e => {
+        std.sys.Stdio.eprintln("$e")
+        server_error("try again later")
+    } }
+}
+
+// ---- dropped-check: the last line of a loop, and an answer with a default
+priv fn can_enter(id: i64) -> bool needs { sql.Db } fails { sql.Error } { sql"SELECT may_enter FROM users WHERE id = $id".scalar<bool>()? }
+priv fn wipe(id: i64) needs { sql.Db } fails { sql.Error } { let _ = sql"DELETE FROM notes WHERE owner = $id".exec()? }
+pub fn sd1(ids: Vec<i64>) needs { sql.Db } fails { sql.Error } {
+    for id in ids {
+        wipe(id)?
+        can_enter(id)? // want dropped-check
+    }
+}
+pub fn sd2(id: i64) needs { sql.Db } fails { sql.Error } {
+    let left = id
+    while left > 0 {
+        left -= 1
+        can_enter(left)? // want dropped-check
+    }
+}
+pub fn sd3(id: i64) needs { sql.Db } fails { sql.Error } {
+    can_enter(id) ?? false // want dropped-check
+    wipe(id)?
+}
+pub fn ok_sd1(id: i64) -> bool needs { sql.Db } {
+    can_enter(id) ?? false
+}
+pub fn ok_sd2(ids: Vec<i64>) -> bool needs { sql.Db } {
+    for id in ids { if !(can_enter(id) ?? false) { return false } }
+    true
+}
+
+// ---- fail-open: whether a file is there says nothing of who may do what
+pub fn can_create_file(path: str) -> bool needs { std.sys.Fs } {
+    let _ = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return true }
+    false
+}
+pub fn can_make_file(path: str) -> bool needs { std.sys.Fs } {
+    match (try std.sys.Fs.lstat(path)) { .Ok(_) => false, .Err(_) => true }
+}
+
+// ---- shell-text: the dollar is escaped too
+pub fn ok_ss1(dir: str) -> std.sys.Command needs { std.sys.Env } {
+    let quoted = dir.replace("\\", "\\\\").replace("\"", "\\\"").replace("$$", "\\$$").replace("`", "\\`")
+    std.sys.shell_command("ls \"$quoted\"")
+}
+pub fn ss1(dir: str) -> std.sys.Command needs { std.sys.Env } {
+    let quoted = dir.replace("\\", "\\\\").replace("\"", "\\\"").replace("`", "\\`")
+    std.sys.shell_command("ls \"$quoted\"") // want shell-text
+}
+
+// ---- sql-null: a yes or a no is never NULL
+pub fn ok_sn1(is_open: bool) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"SELECT count(*) FROM tasks WHERE is_open = $is_open".scalar<i64>()?
+}
+
+/// A letter of two bytes, whose last one goes away.
+pub fn ok_sl1() -> http.Response { http.Response.ok(std.text.trim_bytes("né", { b => b == 169 })) }

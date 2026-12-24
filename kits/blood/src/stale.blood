@@ -15,7 +15,7 @@ priv fn check_stale_write(code: [Token], program: Program, home: str, i: u64, mu
     let values = if t.is_sql { hole_places(code, i) } else if is_at(code, i + 1, ",") && is_at(code, i + 2, "[") { items(code, i + 2) } else { return }
     for at in set + 3..where {
         let is_hole = all[at].text == "\0" || (!t.is_sql && (is_word(all, at, "?") || is_word(all, at, "$$")))
-        if !is_hole || !is_word(all, at - 1, "=") || !(at + 1 >= where || is_word(all, at + 1, ",") || std.text.is_ascii_digit(all[at + 1].text.byte(0))) { continue }
+        if !is_hole || !is_word(all, at - 1, "=") || !(at + 1 >= where || is_word(all, at + 1, ",") || (!all[at + 1].text.is_empty() && std.text.is_ascii_digit(all[at + 1].text.byte(0)))) { continue }
         let column = all[at - 2].text.lower()
         let (from, to) = values.get(hole_index(t.text, all, at)) ?? continue
         let table = (used_tables(all).get(0) ?? return).clone()

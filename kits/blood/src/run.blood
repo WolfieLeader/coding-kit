@@ -39,6 +39,8 @@ priv struct Value {
     type_name: str = ""
     /// What it is, while nobody knows if it is there, if it is true, or if something is in it: `header host`.
     place: str = ""
+    /// Its type is no Option, so it can't be missing.
+    is_there: bool = false
 }
 
 /// Why a line isn't the last one that runs before the next.
@@ -71,6 +73,8 @@ priv struct Quest {
     text: str = ""
     /// The folder that the text is after, or "".
     goal: str = ""
+    /// The question that can fail: `can_edit`.
+    question: str = ""
 }
 
 /// Where a value got.
@@ -147,6 +151,20 @@ priv fn number_value(n: i64) -> Value { Value { what: .Number(n) } }
 
 priv fn truth_value(is_yes: bool) -> Value { Value { what: .Truth(is_yes) } }
 
+/// The type of a yes or a no that the code says itself, or that holds on every server. Others are a guess of this run.
+priv const SURE: str = "sure"
+
+priv fn sure_value(is_yes: bool) -> Value { Value { what: .Truth(is_yes), type_name: SURE.clone() } }
+
+/// Whether the answer to a value is this one, which is as sure as the answer.
+priv fn answered(v: Value, wanted: bool, mut r: Run) -> Value {
+    let is_sure = v.what is .Truth(_) && !is_guess(v)
+    let is_so = is_yes(v, mut r) == wanted
+    if is_sure { sure_value(is_so) } else { truth_value(is_so) }
+}
+
+priv fn is_guess(v: Value) -> bool { v.what is .Truth(_) && v.type_name.is_empty() }
+
 priv fn case_value(move name: str, move fields: Vec<(str, Value)>) -> Value { Value { what: .Parts { name, fields } } }
 
 /// `.None`.
@@ -220,7 +238,7 @@ priv fn is_yes(v: Value, mut r: Run) -> bool {
 /// Whether an Option has nothing in it, or a call failed. A browser always says which site it is on.
 priv fn is_missing(v: Value, mut r: Run) -> bool {
     if is_case(v, "None") || is_case(v, "Err") { return true }
-    if v.place.is_empty() || v.place == r.quest.place || (!r.quest.place.is_empty() && v.place == "header host") || decide("there ${v.place}", mut r) { return false }
+    if v.is_there || v.place.is_empty() || v.place == r.quest.place || (!r.quest.place.is_empty() && v.place == "header host") || decide("there ${v.place}", mut r) { return false }
     // Without the cookie `session`, the header with the cookies says nothing.
     r.logins.retain { login => !v.place.starts_with(login.0) }
     true
@@ -447,8 +465,14 @@ priv fn eval(program: Program, code: [Token], from: u64, to: u64, mut r: Run) ->
             let is_other = !is_known && if r.quest.aim == .Broken { can_fail(left, mut r) } else { does_more(code, right, to) && !choose(mut r) }
             if is_other { eval(program, code, right, to, mut r)? } else { Value { place: if is_login(left.place) { left.place.clone() } else { "" }, ..left } }
         }
-        .Or => truth_value(is_yes(eval(program, code, from, at, mut r)?, mut r) || is_yes(eval(program, code, right, to, mut r)?, mut r))
-        .And => truth_value(is_yes(eval(program, code, from, at, mut r)?, mut r) && is_yes(eval(program, code, right, to, mut r)?, mut r))
+        .Or | .And => {
+            // A yes settles an `||`, and a no an `&&`.
+            let is_end = sign == .Or
+            let left = answered(eval(program, code, from, at, mut r)?, true, mut r)
+            if left.what is .Truth(is_so) && is_so == is_end { return left }
+            let other = answered(eval(program, code, right, to, mut r)?, true, mut r)
+            if other.what is .Truth(is_so) && (is_so == is_end || !is_guess(left)) { other } else { truth_value(!is_end) }
+        }
         .Is => {
             let left = eval(program, code, from, at, mut r)?
             truth_value(is_match(program, code, right, to, left, mut r))
@@ -462,7 +486,10 @@ priv fn eval(program: Program, code: [Token], from: u64, to: u64, mut r: Run) ->
             let left = eval(program, code, from, at, mut r)?
             let other = eval(program, code, right, to, mut r)?
             if tightness(sign) >= tightness(.Bits) { return calculated(code[at].text, left, other) }
-            truth_value(holds(sign, left, other, mut r))
+            let asked = r.asked
+            let is_so = holds(sign, left, other, mut r)
+            let is_sure = (sign == .Same || sign == .Other) && left.type_name != LENGTH && r.asked == asked && !is_guess(left) && !is_guess(other)
+            if is_sure { sure_value(is_so) } else { truth_value(is_so) }
         }
     }
 }
@@ -578,7 +605,7 @@ priv fn eval_term(program: Program, code: [Token], from: u64, to: u64, mut r: Ru
         let value = eval_term(program, code, word, to, mut r)?
         while word > from {
             word -= 1
-            value = if is_at(code, word, "!") { truth_value(!is_yes(value, mut r)) } else { calculated("-", number_value(0), value) }
+            value = if is_at(code, word, "!") { answered(value, false, mut r) } else { calculated("-", number_value(0), value) }
         }
         return value
     }
@@ -825,8 +852,18 @@ priv fn payload(v: Value) -> Value { if v.what is .Parts { fields, .. } && !fiel
 /// Whether a call that nobody knows fails this time. Outside a `try` that would only end the run.
 priv fn can_fail(v: Value, mut r: Run) -> bool {
     if !(v.what is .Unknown) || (r.nets == 0 && r.quest.aim != .Broken) || choose(mut r) { return false }
-    if r.stack.is_empty() { r.broken = .Some(r.asked) }
+    note_broken(v, mut r)
     true
+}
+
+/// The type of what a call says of a file: whether it is there, and how large it is.
+priv const FILE_STATE: str = "file state"
+
+/// Keeps that a call of the question itself failed. `can_create_file` may say yes when there is no such file, and
+/// `is_allowed` may not.
+priv fn note_broken(v: Value, mut r: Run) {
+    let is_about_file = v.type_name == FILE_STATE && !RIGHTS.any({ word => word != "can" && names_any(r.quest.question, [word.clone()]) })
+    if r.stack.is_empty() && !is_about_file { r.broken = .Some(r.asked) }
 }
 
 /// `xs[i]` and `text[a..b]`.
@@ -883,20 +920,20 @@ priv fn part_of(program: Program, value: Value, path: str, r: Run) -> Value {
 
 /// The field of a struct that nobody knows, by its type.
 priv fn field_value(program: Program, v: Value, name: str, r: Run) -> Value {
-    if r.quest.aim == .Live && says_home(name) is .Some(is_home) { return truth_value(!is_home) }
+    if r.quest.aim == .Live && says_home(name) is .Some(is_home) { return sure_value(!is_home) }
     if r.quest.aim == .Stranger && is_right(name) { return truth_value(false) }
     let place = program.fields.get("${last_part(v.type_name)}.$name") ?? return if v.owner == .Bad { bad_text(r) } else { unknown(v.owner) }
     let code = program.units[place.0].code
     let value = typed_value(code, place.1, v.owner, r)
     if can_be_open(code, place.1) && value.owner != .Bad { value.place = "field ${v.type_name}.$name" }
+    value.is_there = !is_option(code, type_start(code, place.1))
     value
 }
 
 /// Whether a value of the type at `at` can be `.None`, false or an empty list.
 priv fn can_be_open(code: [Token], at: u64) -> bool {
-    let i = at
-    while is_at(code, i, "view") || is_at(code, i, "move") || is_at(code, i, "mut") { i += 1 }
-    ["Option", "std.Option", "Vec", "[", "Set", "bool"].any({ word => is_at(code, i, word) })
+    let i = type_start(code, at)
+    is_option(code, i) || ["Vec", "[", "Set", "bool"].any({ word => is_at(code, i, word) })
 }
 
 /// A value of the type that is written at `at`.
@@ -1148,7 +1185,7 @@ priv fn is_case_match(program: Program, code: [Token], at: u64, name: str, value
         if !is_case(value, "Err") && !(value.what is .Unknown) { return false }
         if value.what is .Unknown {
             if choose(mut r) { return false }
-            if r.stack.is_empty() { r.broken = .Some(r.asked) }
+            note_broken(value, mut r)
         }
         inside = if is_case(value, "Err") { payload(value) } else { failure() }
     } else if name == "None" {
@@ -1223,13 +1260,13 @@ priv fn variable_value(program: Program, code: [Token], i: u64, mut r: Run) -> V
     if r.quest.aim == .Stranger && is_right(name) && is_question_name(last_part(name)) { return truth_value(false) }
     if place_of(r, first) is .Some(at) {
         let value = r.names[at].1.clone()
-        if first.len() == name.len() { return if value.what is .Unknown && is_known { truth_value(says_home(last) != .Some(true)) } else { value } }
+        if first.len() == name.len() { return if value.what is .Unknown && is_known { sure_value(says_home(last) != .Some(true)) } else { value } }
         if value.type_name.is_empty() && value.what is .Unknown { value.type_name = type_of(code, first) }
         return part_of(program, value, name[first.len() + 1..], r)
     }
     if constant_value(program, name, mut r) is .Some(value) { return value }
     if is_capital(last) && last.len() < name.len() { return case_value(last, []) }
-    if is_known { truth_value(says_home(last) != .Some(true)) } else { unknown(.Ours) }
+    if is_known { sure_value(says_home(last) != .Some(true)) } else { unknown(.Ours) }
 }
 
 /// The value of a constant.

@@ -61,10 +61,11 @@ priv const EVIL: str = "evil.example"
 priv const HOST_HEADERS: [str; 2] = ["host", "x-forwarded-host"]
 
 /// How many ways through a function are tried for one text, how many steps all of them may take, and how many
-/// all the texts may take.
+/// all the texts may take. A mistake behind 16 checks of 8 parameters needs 206 thousand, and a careful
+/// function that large would take millions.
 priv const MAX_RUNS: u64 = 160
-priv const MAX_ATTACK_STEPS: u64 = 4_000_000
 priv const MAX_ALL_STEPS: u64 = 400_000
+priv const MAX_ATTACK_STEPS: u64 = 500_000
 
 priv fn is_one_of(name: str, all: [str]) -> bool { all.any({ other => other == name }) }
 
@@ -101,7 +102,7 @@ priv fn is_called(t: Token, text: str) -> bool { t.kind is .Text && t.text.eq_ig
 /// The address that the call or the struct at `i` sends a request to.
 priv fn client_url(code: [Token], i: u64) -> Option<(u64, u64)> {
     let name = code[i].text
-    if last_part(name) == "ClientRequest" && is_at(code, i + 1, "{") {
+    if (last_part(name) == "ClientRequest" || last_part(name) == "FetchRequest") && is_at(code, i + 1, "{") {
         for (from, to) in items(code, i + 1) { if is_at(code, from, "url") { return .Some((if to > from + 1 { from + 2 } else { from }, to)) } }
         return .None
     }
@@ -109,7 +110,7 @@ priv fn client_url(code: [Token], i: u64) -> Option<(u64, u64)> {
     let index: u64 = match last_part(name) {
         "get" | "post" | "put" | "patch" | "delete" | "head" => if is_client { 0 } else { return .None }
         "new" => if is_client { 1 } else { return .None }
-        "connect" => if name == "http.WsConn.connect" { 0 } else { return .None }
+        "connect" | "connect_with_roots" => if name.starts_with("http.WsConn.") { 0 } else { return .None }
         _ => return .None
     }
     let args = arguments(code, i)
@@ -231,7 +232,7 @@ priv fn take_options(code: [Token], at: u64, from: u64, list: Value, start: u64,
         }
         // Nobody knows what `-c` is to a program that nobody knows.
         if tool.is_empty() && is_script(text) { return }
-        if is_shell_name(last_part(text.replace("/", "."))) { is_in_shell = true }
+        if is_shell_path(text) { is_in_shell = true }
         if text == "--" { is_past = true }
         if k >= start && !is_value && !is_past { arrive(.Argument, at, places[k], all[k], mut r) }
         is_value = text.starts_with("-") && takes_value(text, tool)
@@ -345,18 +346,22 @@ priv fn is_outside_quotes(page: str) -> bool {
 priv fn runs_evil(script: str) -> bool {
     let quote: u8 = 0
     let is_start = true
+    // `$` before this byte, and no `\$`, which is a letter, or `$$`, which is a number.
+    let is_dollar = false
     let i: u64 = 0
     while i < script.len() {
         let b = script.byte(i)
         if is_start && script.matches_at(i, "evil") { return true }
         i += 1
+        let is_command = b == '(' && is_dollar
+        is_dollar = b == '$' && !is_dollar
         if quote == '\'' {
             if b == quote { quote = 0 }
             is_start = false
         } else if b == '\\' {
             i += 1
             is_start = false
-        } else if b == '`' || (b == '(' && i > 1 && script.byte(i - 2) == '$') {
+        } else if b == '`' || is_command {
             is_start = true
         } else if quote != 0 {
             if b == quote { quote = 0 }
@@ -505,6 +510,7 @@ priv fn run_once(program: Program, code: [Token], place: Place, quest: Quest, mo
         let name = code[i - 1].text
         let value = typed_value(code, i + 1, .Ours, r)
         if can_be_open(code, i + 1) { value.place = "argument $name" }
+        value.is_there = !is_option(code, type_start(code, i + 1))
         if value.what is .Text(_) { value.type_name = GIVEN.clone() }
         r.names.push((name.clone(), value))
     }
@@ -523,37 +529,56 @@ priv fn run_once(program: Program, code: [Token], place: Place, quest: Quest, mo
     r
 }
 
-/// Whether a function with this in it can do any of what a run looks for.
-priv fn is_worth_running(t: Token) -> bool {
-    if t.is_sql { return !t.holes.is_empty() }
-    t.kind is .Name && (is_request(t.text) || t.text.starts_with("std.sys.shell_command") || t.text.starts_with("std.sys.argv_command") || last_part(t.text) == "Command" || t.text == "std.sys.command" || is_sql_call(t.text) || t.text.ends_with(".raw_trusted") || ["http.Response.", "http.Cookie.", "http.HtmlBuf", "jwt.sign_raw"].any({ start => t.text.starts_with(start) }))
+/// Whether a function does any of what a run looks for. A value of a query matters only when it can be missing.
+priv fn is_worth_running(code: [Token], program: Program) -> bool {
+    let has_query = false
+    let has_gap = false
+    for i in 0..code.len() {
+        let t = code[i]
+        if t.is_sql && !t.holes.is_empty() { has_query = true }
+        if !(t.kind is .Name) { continue }
+        let name = t.text
+        if is_request(name) || name == "http.Response" || name == "std.sys.command" || name.ends_with("sys.Command") || name.ends_with(".raw_trusted") || is_sql_call(name) { return true }
+        if ["http.Response.", "http.Cookie.", "http.HtmlBuf", "jwt.sign_raw", "std.sys.shell_command", "std.sys.argv_command", "std.sys.Command."].any({ start => name.starts_with(start) }) { return true }
+        let last = last_part(name)
+        if program.shells.contains(last) && call_open(code, i) is .Some(_) { return true }
+        if program.open.contains(last) || last == "Option" || last == "None" || last == "Some" || ["sql.opt", "sql.where_", "sql.and_all", "sql.or_all"].any({ start => name.starts_with(start) }) { has_gap = true }
+    }
+    has_query && has_gap
 }
 
 /// Where the text of a caller does harm in this function, and what else the first runs of it show.
-priv fn attacked(program: Program, code: [Token], place: Place) -> Vec<Arrival> {
-    if !code.any({ t => is_worth_running(t) || (t.kind is .Name && program.shells.contains(last_part(t.text))) }) { return [] }
+priv fn attacked(program: Program, code: [Token], place: Place) -> Search {
+    if !is_worth_running(code, program) { return Search {} }
     let first = search(program, code, place, Quest {}, [])
     let attacks: Vec<Use> = [.Path, .Folder, .Address, .Location, .Reader, .Argument, .Program, .Shell, .Page, .Link, .Sql]
     let found = [a.clone() for a in first.found if !attacks.contains(a.use)]
-    let steps: u64 = 0
+    let open = [a.clone() for a in first.found if attacks.contains(a.use)]
+    let steps = first.steps
     first.places.push(OWN_TEXTS.clone())
-    for use in attacks {
-        let open = [a.clone() for a in first.found if a.use == use]
-        if open.is_empty() { continue }
-        for (text, goal) in attack_texts(use, first.hints, first.lengths) {
-            for part in first.places {
-                if open.is_empty() || steps > MAX_ATTACK_STEPS || !is_fit(use, part, text) { continue }
-                let runs = search(program, code, place, Quest { place: part.clone(), text: text.clone(), goal: goal.clone() }, open)
+    for part in first.places {
+        if open.is_empty() || steps > MAX_ATTACK_STEPS { break }
+        // Where this part alone gets, and what it is compared with on the way.
+        let own = search(program, code, place, Quest { place: part.clone() }, [])
+        steps += own.steps
+        for use in attacks {
+            let wanted = [a.clone() for a in open if a.use == use && own.found.contains(a)]
+            if wanted.is_empty() { continue }
+            for (text, goal) in attack_texts(use, own.hints, own.lengths) {
+                if wanted.is_empty() || steps > MAX_ATTACK_STEPS { break }
+                if !is_fit(use, part, text) { continue }
+                let runs = search(program, code, place, Quest { place: part.clone(), text: text.clone(), goal: goal.clone() }, wanted)
                 steps += runs.steps
                 for a in runs.found {
-                    if !open.contains(a) { continue }
+                    if !wanted.contains(a) { continue }
+                    wanted.retain({ other => other != a })
                     open.retain({ other => other != a })
                     found.push(Arrival { text: text.clone(), ..a.clone() })
                 }
             }
         }
     }
-    found
+    Search { found, steps }
 }
 
 /// The parameters of a function.

@@ -167,7 +167,7 @@ pub fn n3(host: str) -> http.ClientFetchConfig {
     if is_remote { return http.ClientFetchConfig { allow_http: true } } // want plain-http
     http.ClientFetchConfig {}
 }
-/// `http://billing:8080` in a Compose network.
-pub fn ok_n2() -> http.ClientFetchConfig {
-    http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+/// `http://billing:8080` in a Compose network, and also each address outside it.
+pub fn n4() -> http.ClientFetchConfig {
+    http.ClientFetchConfig { allow_http: true, allow_private_ips: true } // want plain-http
 }
