@@ -3,33 +3,22 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import process from "node:process";
 
-import { findDisallowedDisables, runSteps, type Step } from "../../kits/repo/verify/verify.ts";
+import { withSuiteLock } from "../../kits/repo/verify/suite-lock.ts";
+import {
+  buildStepEnv,
+  findDisallowedDisables,
+  localGoPackages,
+  localWorkerLimit,
+  runSteps,
+  type Step,
+} from "../../kits/repo/verify/verify.ts";
 
 export const args = new Set(process.argv.slice(2));
 const full = args.has("--full");
 const quiet = args.has("--quiet");
+const SUITE_LOCK_TIMEOUT_MS = 10 * 60_000;
 
-function cleanGitEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  const res = spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" });
-  if (res.status === 0) {
-    for (const key of res.stdout
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean)) {
-      delete env[key];
-    }
-  } else {
-    delete env["GIT_DIR"];
-    delete env["GIT_WORK_TREE"];
-    delete env["GIT_INDEX_FILE"];
-    delete env["GIT_COMMON_DIR"];
-  }
-  env["GOWORK"] = "off";
-  return env;
-}
-
-const STEP_ENV = cleanGitEnv();
+const STEP_ENV: NodeJS.ProcessEnv = { ...buildStepEnv(process.env), GOWORK: "off" };
 
 function gitLines(gitArgs: readonly string[]): { readonly ok: boolean; readonly lines: string[] } {
   const res = spawnSync("git", ["-c", "core.quotePath=false", ...gitArgs], {
@@ -79,16 +68,38 @@ const goModules = gitLines(["ls-files", "go.mod", "*/go.mod"])
 const coverageFloor = 90;
 const publishedGoModules = ["kits/go/analyzers", "kits/go/validate"];
 
-// Runs a module's tests, then compares the total of `go tool cover` with $1.
+// Runs a module's tests, then compares the total of `go tool cover` with $2. Optional $1 caps `-p`.
 const goTestWithFloor = `
 profile=$(mktemp) || exit
 trap 'rm -f "$profile"' EXIT
-go test -race -count=1 -coverpkg=./... -coverprofile="$profile" ./... || exit
-go tool cover -func="$profile" | awk -v floor="$1" '
+if [ -n "$1" ]; then
+  go test -p "$1" -race -count=1 -coverpkg=./... -coverprofile="$profile" ./... || exit
+else
+  go test -race -count=1 -coverpkg=./... -coverprofile="$profile" ./... || exit
+fi
+go tool cover -func="$profile" | awk -v floor="$2" '
   /^total:/ { seen++; reached = $NF + 0 }
   END { if (seen != 1) { print "go tool cover printed no total"; exit 1 }
     print "the tests reach " reached "% of the code, and at least " floor "% is asked"; exit reached < floor }'
 `;
+
+function localVitestArgs(env: NodeJS.ProcessEnv = process.env): readonly string[] {
+  return env["CI"] === undefined ? [`--maxWorkers=${String(localWorkerLimit())}`] : [];
+}
+
+function localThreadsArgs(env: NodeJS.ProcessEnv = process.env): readonly string[] {
+  return env["CI"] === undefined ? [`--threads=${String(localWorkerLimit())}`] : [];
+}
+
+function goModuleTrigger(dir: string): RegExp {
+  if (dir === "kits/go/analyzers") {
+    return /^(?:kits\/go\/analyzers\/|go\.(?:mod|sum)$|\.golangci\.yml$)/;
+  }
+  if (dir === "kits/go/validate") {
+    return /^(?:kits\/go\/validate\/|\.golangci\.yml$)/;
+  }
+  return /(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^kits\/(?:docker|github-actions|go|kubernetes|repo\/tools|sql|terraform)\/|^\.golangci\.yml$)/;
+}
 
 // The tracked Markdown files, listed once per process.
 let markdown: readonly string[] | undefined;
@@ -142,6 +153,8 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     }
   }
 
+  const threadsCap = localThreadsArgs();
+
   // The package checks its own src and test. Everything else is copied into projects that run this formatter.
   const script = /^(?!kits\/typescript\/coding-kit\/(?:src|test)\/).+\.[cm]?[jt]sx?$/;
   const scripts = runFull ? gitLines(["ls-files"]).lines.filter((file) => script.test(file)) : matchingFiles(script);
@@ -149,7 +162,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     steps.push({
       name: "oxfmt",
       program: "./kits/typescript/coding-kit/node_modules/.bin/oxfmt",
-      args: ["--config", "kits/typescript/coding-kit/oxfmt.config.ts", "--check", ...scripts],
+      args: [...threadsCap, "--config", "kits/typescript/coding-kit/oxfmt.config.ts", "--check", ...scripts],
     });
   }
 
@@ -227,6 +240,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     steps.push({
       name: "opengrep",
       program: "opengrep",
+      suite: true,
       args: [
         "scan",
         "--config",
@@ -242,6 +256,8 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     });
   }
 
+  const vitestCap = localVitestArgs();
+
   if (
     existsSync(".github/scripts/check-skills.ts") &&
     matches(/^(?:skills\/|agents\/|\.github\/scripts\/check-skills(?:\.test)?\.ts$)/)
@@ -255,7 +271,16 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       {
         name: "skills & agents unit tests",
         program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
-        args: ["run", "--exclude", ".claude/**", "--exclude", ".local/**", ".github/scripts/check-skills.test.ts"],
+        suite: true,
+        args: [
+          "run",
+          ...vitestCap,
+          "--exclude",
+          ".claude/**",
+          "--exclude",
+          ".local/**",
+          ".github/scripts/check-skills.test.ts",
+        ],
       },
     );
   }
@@ -264,7 +289,16 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     steps.push({
       name: "verify unit tests",
       program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
-      args: ["run", "--exclude", ".claude/**", "--exclude", ".local/**", ".github/scripts/verify.test.ts"],
+      suite: true,
+      args: [
+        "run",
+        ...vitestCap,
+        "--exclude",
+        ".claude/**",
+        "--exclude",
+        ".local/**",
+        ".github/scripts/verify.test.ts",
+      ],
     });
   }
 
@@ -272,7 +306,8 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     steps.push({
       name: "corpus & invariants unit tests",
       program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
-      args: ["run", "--exclude", ".claude/**", "corpus/reports.test.ts", "invariants/cases.test.ts"],
+      suite: true,
+      args: ["run", ...vitestCap, "--exclude", ".claude/**", "corpus/reports.test.ts", "invariants/cases.test.ts"],
     });
   }
 
@@ -282,7 +317,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       /^(?:invariants\/|corpus\/(?:lint|repos)\.ts$|kits\/blood\/|kits\/go\/(?:analyzers|profiles)\/|kits\/typescript\/coding-kit\/(?:src|opengrep)\/)/,
     )
   ) {
-    steps.push({ name: "invariants", program: "node", args: ["invariants/check.ts"] });
+    steps.push({ name: "invariants", program: "node", args: ["invariants/check.ts"], suite: true });
   }
 
   if (
@@ -294,8 +329,10 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     steps.push({
       name: "release unit tests",
       program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
+      suite: true,
       args: [
         "run",
+        ...vitestCap,
         "--exclude",
         ".claude/**",
         "--exclude",
@@ -313,6 +350,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       /^(?:kits\/(?:repo|typescript\/(?:templates|coding-kit\/src))\/|kits\/[^/]+\/scripts\/|(?:oxlint\.config\.ts|tsconfig\.json|pnpm-lock\.yaml)$)/,
     )
   ) {
+    const oxlintThreads = threadsCap[0] === undefined ? "" : ` ${threadsCap[0]}`;
     steps.push({
       name: "templates lint",
       program: "pnpm",
@@ -323,7 +361,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
         "exec",
         "sh",
         "-c",
-        "cd ../../.. && oxlint --type-aware --deny-warnings --disable-nested-config kits",
+        `cd ../../.. && oxlint${oxlintThreads} --type-aware --deny-warnings --disable-nested-config kits`,
       ],
     });
   }
@@ -347,8 +385,10 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       {
         name: "templates tests",
         program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
+        suite: true,
         args: [
           "run",
+          ...vitestCap,
           "--exclude",
           ".claude/**",
           "--exclude",
@@ -442,6 +482,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
         name: "coding-kit package test",
         program: "pnpm",
         args: ["--filter", "coding-kit", "test"],
+        suite: true,
         // Its consumer test packs the build.
         after: "coding-kit package check",
       },
@@ -465,6 +506,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
       {
         ...blood,
         name: "blood test",
+        suite: true,
         args: [
           "test",
           "--timeout",
@@ -477,15 +519,24 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     );
   }
 
-  if (matches(/(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^kits\/|^\.golangci\.yml$)/)) {
-    for (const dir of goModules) {
-      const label = dir === "." ? "root" : dir;
-      const test =
-        runFull && publishedGoModules.includes(dir)
-          ? { program: "sh", args: ["-c", goTestWithFloor, "sh", String(coverageFloor)] }
-          : { program: "go", args: runFull ? ["test", "-race", "-count=1", "./..."] : ["test", "./..."] };
-      steps.push({ ...test, name: `go test (${label})`, cwd: dir });
-    }
+  const goPackageCap = process.env["CI"] === undefined ? String(localGoPackages()) : "";
+  for (const dir of goModules) {
+    if (!matches(goModuleTrigger(dir))) continue;
+    const label = dir === "." ? "root" : dir;
+    const goArgs = [
+      "test",
+      ...(goPackageCap === "" ? [] : ["-p", goPackageCap]),
+      ...(runFull ? ["-race", "-count=1"] : []),
+      "./...",
+    ];
+    const test =
+      runFull && publishedGoModules.includes(dir)
+        ? {
+            program: "sh",
+            args: ["-c", goTestWithFloor, "sh", goPackageCap, String(coverageFloor)],
+          }
+        : { program: "go", args: goArgs };
+    steps.push({ ...test, name: `go test (${label})`, cwd: dir, suite: true });
   }
 
   return steps;
@@ -526,7 +577,17 @@ async function main(): Promise<void> {
     console.log(`ok    locked disable directives (${String(disableScanFiles.length)} files)`);
   }
 
-  failed += await runSteps(steps, { quiet, env: STEP_ENV });
+  const lightSteps = steps.filter((step) => step.suite !== true);
+  const suiteSteps = steps.filter((step) => step.suite === true);
+
+  failed += await runSteps(lightSteps, { quiet, env: STEP_ENV });
+
+  if (suiteSteps.length > 0) {
+    const suiteLimit = process.env["CI"] !== undefined ? 2 : 1;
+    failed += await withSuiteLock({ name: "coding-kit-verify", timeoutMs: SUITE_LOCK_TIMEOUT_MS }, async () =>
+      runSteps(suiteSteps, { quiet, env: STEP_ENV, limit: suiteLimit }),
+    );
+  }
 
   if (failed > 0) {
     console.error(`\nverify: ${failed} of ${steps.length + 1} checks failed`);
