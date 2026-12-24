@@ -43,7 +43,8 @@ const root = resolve(import.meta.dirname, "..", "..");
 /** The text of a job of a workflow, and the ids of all its jobs. */
 function readJob(file: string, id: string): { readonly text: string; readonly ids: readonly string[] } {
   const jobs = readFileSync(join(root, ".github/workflows", file), "utf8").split(/^jobs:\n/m)[1] ?? "";
-  const blocks = new Map(jobs.split(/^(?= {2}[\w-]+:$)/m).map((text) => [text.slice(2, text.indexOf(":")), text]));
+  // Whatever starts at this depth is a job, also with a comment after its name.
+  const blocks = new Map(jobs.split(/^(?= {2}[^ #])/m).map((text) => [text.slice(2, text.indexOf(":")), text]));
   return { text: blocks.get(id) ?? "", ids: [...blocks.keys()] };
 }
 
@@ -122,6 +123,17 @@ describe("release workflows", () => {
     expect(publishing.filter(([, text]) => /actions\/cache|^ *cache:/m.test(text)).map(([file]) => file)).toEqual([]);
   });
 
+  // A cache that a pull request wrote would be code that nobody reviewed. actions/cache saves too, after the job.
+  it("saves a cache only on a push to main", () => {
+    const saves = readdirSync(join(root, ".github/workflows"))
+      .flatMap((file) => readFileSync(join(root, ".github/workflows", file), "utf8").split("\n      - "))
+      .filter((step) => /uses: actions\/cache(?:\/save)?@/.test(step));
+    expect(saves).toHaveLength(2);
+    for (const step of saves) {
+      expect(step).toMatch(/^ {8}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && [^|]+$/m);
+    }
+  });
+
   it("flags a publish on a push to main, beside a tag, or by hand", () => {
     const job = "jobs:\n  release:\n    steps:\n      - run: cargo publish\n";
     expect(untaggedRelease(`on:\n  push:\n    branches: [main]\n${job}`)).toBe(
@@ -158,7 +170,9 @@ describe("the check that the branch rules require", () => {
     // It reads the result of this one job, so another job's failure would pass.
     expect(ids).toEqual(["verify", "check"]);
     expect(text).toMatch(/^ {4}needs: verify$/m);
-    expect(text).toMatch(/^ {4}if: always\(\)$/m);
+    // The job's own condition is the only one: a step that is skipped, or may fail, leaves the job green.
+    expect(text.match(/^.*\bif: .+$/gm)).toEqual(["    if: always()"]);
+    expect(text).not.toContain("continue-on-error");
     expect(text).toMatch(/^ {10}RESULT: \$\{\{ needs\.verify\.result \}\}$/m);
   });
 
@@ -181,10 +195,16 @@ describe.each(["publish.yml", "release-blood.yml", "release-go.yml"])("%s", (fil
 
   it("refuses a tagged commit that is not on main, before it runs anything else", () => {
     const [first = ""] = text().split("\n    steps:\n")[1]?.split("\n  release:\n") ?? [];
-    expect([...first.matchAll(/^ {6}- name: (.+)$/gm)].slice(0, 2).map((match) => match[1])).toEqual([
+    const steps = first.split(/^ {6}- /m).slice(1);
+    expect(steps.slice(0, 2).map((step) => /^name: (.+)$/m.exec(step)?.[1])).toEqual([
       "Check out repository",
       "Verify tagged commit is on main",
     ]);
+    expect(steps[1]).not.toMatch(/^ {8}(?:if|continue-on-error):/m);
+    // The next question, whether the tag has notes and the manifest's version, is asked on every run too.
+    expect(steps.find((step) => step.includes("release-notes.ts"))).toMatch(
+      /^name: .+\n {8}run: node \.github\/scripts\/release-notes\.ts "\$GITHUB_REF_NAME" > \/dev\/null\n$/,
+    );
 
     const temp = mkdtempSync(join(tmpdir(), "release-"));
     try {
