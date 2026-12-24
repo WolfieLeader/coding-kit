@@ -315,6 +315,44 @@ describe("prebuildZodParsers", () => {
     }
   });
 
+  it("writes an object without a prototype and a key named __proto__ as they are", () => {
+    // zod keeps what a check was made from, and the parser reads it.
+    const write = (extra: unknown): string =>
+      prebuildZodParsers({ Link: z.url({ extra } as never) }, { schemasImport: "./s.ts" }).js;
+    expect(write({ a: 1 })).toContain('"extra": { "a": 1 }');
+    expect(write(Object.create(null))).toContain('"extra": { __proto__: null }');
+    expect(write(Object.assign(Object.create(null) as object, { a: 1 }))).toContain(
+      '"extra": { __proto__: null, "a": 1 }',
+    );
+    // `{ "__proto__": … }` would set the prototype.
+    expect(write(JSON.parse('{ "__proto__": { "isAdmin": true } }'))).toContain(
+      '"extra": { ["__proto__"]: { "isAdmin": true } }',
+    );
+  });
+
+  it("uses the schema's own value when it leads back to itself, or when its class has no name", () => {
+    const loop: Record<string, unknown> = {};
+    loop["again"] = [loop];
+    for (const extra of [loop, new Set([Object.create(Object.create(null))])]) {
+      const { built, js } = prebuildZodParsers({ Link: z.url({ extra } as never) }, { schemasImport: "./s.ts" });
+      expect(built).toEqual(["Link"]);
+      expect(js).toMatch(/schemas\.Link\._zod\.def/u);
+    }
+  });
+
+  it("keeps a reason with line breaks in one comment", () => {
+    const Late = z.string();
+    Object.defineProperty(Late._zod.def, "checks", {
+      get: () => {
+        throw new Error("not registered\nprocess.exit(1)\u2028process.exit(2)");
+      },
+    });
+    const { js, skipped } = prebuildZodParsers({ Late }, { schemasImport: "./s.ts" });
+    expect(skipped).toHaveLength(1);
+    expect(js).toMatch(/^\/\/ Keeps zod's parser: .*not registered process\.exit\(1\) process\.exit\(2\)\.$/mu);
+    expect(js).not.toMatch(/^process|\u2028/mu);
+  });
+
   it("refuses an export that generated code could not name", () => {
     expect(() => prebuildZodParsers({ "user-name": z.string() }, { schemasImport: "./s.ts" })).toThrow(
       'export "user-name" is not an identifier',
@@ -379,6 +417,38 @@ describe("coding-kit zod-prebuild", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
       fs.rmSync(out, { force: true });
       fs.rmSync(`${tmp}.zod.gen.d.ts`, { force: true });
+    }
+  });
+
+  it("answers a wrong call with its usage, and no stack trace", () => {
+    const fixture = path.join(fixtureDir, "schemas.ts");
+    const calls = [
+      ["toString"],
+      ["__proto__", fixture, "--out", "x.zod.gen.js"],
+      ["zod-prebuild", fixture, "--output", "x.zod.gen.js"],
+      ["zod-prebuild", fixture, "--out"],
+      ["zod-prebuild", fixture, "--out", "x.zod.gen.js", "--check=yes"],
+    ];
+    for (const args of calls) {
+      const { code, output } = run(args);
+      expect(code, args.join(" ")).toBe(2);
+      expect(output, args.join(" ")).toMatch(
+        /^(?:.+\n)?usage: coding-kit zod-prebuild .*\nusage: coding-kit effect-prebuild .*\n$/u,
+      );
+    }
+  });
+
+  it("makes the folder of the output, and only when it writes", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "coding-kit-zod-prebuild-"));
+    try {
+      const out = path.join(tmp, "generated", "deep", "schemas.zod.gen.js");
+      const args = ["zod-prebuild", path.join(fixtureDir, "schemas.ts"), "--out", out];
+      expect(run([...args, "--check"]).code).toBe(1);
+      expect(fs.readdirSync(tmp)).toEqual([]);
+      expect(run(args)).toEqual({ code: 0, output: expect.stringContaining("Prebuilt") });
+      expect(run([...args, "--check"]).code).toBe(0);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 

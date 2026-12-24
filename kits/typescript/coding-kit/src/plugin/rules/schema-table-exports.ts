@@ -49,29 +49,47 @@ function isDrizzleCoreSource(source: string): boolean {
   );
 }
 
-/** What a chain of calls starts with, and the methods after it: `auth` and `table` for `auth.table("users", {})`. */
-function readChain(init: AstNode | null | undefined): { readonly root: string; readonly methods: readonly string[] } {
+interface Chain {
+  readonly root: string;
+  readonly methods: readonly string[];
+  /** What the first call gets. */
+  readonly given: readonly AstNode[];
+}
+
+/** `auth`, `table` and `"users", {}` for `auth.table("users", {}).existing()`. */
+function readChain(init: AstNode | null | undefined): Chain {
   const methods: string[] = [];
+  let given: readonly AstNode[] = [];
   let node = unwrapExpression(init);
   while (node?.type === "CallExpression" || node?.type === "MemberExpression") {
     if (node.type === "MemberExpression") methods.unshift(getMemberPropertyName(node) ?? "");
+    else given = node.arguments ?? [];
     node = unwrapExpression(node.type === "MemberExpression" ? node.object : node.callee);
   }
-  return { root: getIdentifierName(node) ?? "", methods };
+  return { root: getIdentifierName(node) ?? "", methods, given };
 }
 
-/** `pgTable(…)`, `pgTable.withRLS(…)`, `pgView(…).existing()` and `auth.table(…)` of `const auth = pgSchema("auth")`. */
+/** `"audit", { … }` for a table, and at least a name for a view or a sequence: `z.enum([…])` has none. */
+function isDefinition(method: string, [name, parts]: readonly AstNode[]): boolean {
+  return getStringValue(name) !== undefined && (parts !== undefined || (method !== "table" && method !== "enum"));
+}
+
+/**
+ * `pgTable(…)`, `pgTable.withRLS(…)`, `pgView(…).existing()` and `auth.table(…)` of `const auth = pgSchema("auth")`. An
+ * `auth` from another file counts when the code defines something with it: nothing here shows what made it.
+ */
 function isAllowedSchemaInit(
   init: AstNode | null | undefined,
   importedBuilders: ReadonlySet<string>,
   schemaVars: ReadonlySet<string>,
+  importedNames: ReadonlySet<string>,
 ): boolean {
   if (unwrapExpression(init)?.type !== "CallExpression") return false;
-  const { root, methods } = readChain(init);
+  const { root, methods, given } = readChain(init);
   const [first = "", ...rest] = methods;
   if (importedBuilders.has(root)) return methods.every((method) => CHAINED_SCHEMA_MODIFIERS.has(method));
   return (
-    schemaVars.has(root) &&
+    (schemaVars.has(root) || (importedNames.has(root) && isDefinition(first, given))) &&
     SCHEMA_BUILDER_METHODS.has(first) &&
     rest.every((method) => CHAINED_SCHEMA_MODIFIERS.has(method))
   );
@@ -113,9 +131,14 @@ export const schemaTableExports: RuleModule = {
     /** The local names of `pgSchema`, and of what it made. */
     const schemaMakers = new Set<string>();
     const schemaVars = new Set<string>();
+    /** `appSchema` from `import { appSchema } from "./schema.ts"`. */
+    const importedNames = new Set<string>();
 
     return {
       ImportDeclaration(node) {
+        for (const { type, local } of node.specifiers ?? []) {
+          if (type !== "ImportNamespaceSpecifier") importedNames.add(getIdentifierName(local) ?? "");
+        }
         const source = getStringValue(node.source);
         if (source === undefined || !isDrizzleCoreSource(source)) return;
         for (const spec of node.specifiers ?? []) {
@@ -150,7 +173,7 @@ export const schemaTableExports: RuleModule = {
           if (decl.type === "VariableDeclaration") {
             if ((decl as AstNode & { readonly declare?: boolean }).declare === true) return;
             for (const d of decl.declarations ?? []) {
-              if (!isAllowedSchemaInit(d.init, importedBuilders, schemaVars)) {
+              if (!isAllowedSchemaInit(d.init, importedBuilders, schemaVars, importedNames)) {
                 context.report({ node: d, messageId: "nonTableExport" });
               }
             }

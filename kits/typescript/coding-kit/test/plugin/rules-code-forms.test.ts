@@ -1003,6 +1003,16 @@ forms("no-mocked-api-in-journeys", {
       'await page.route("**/api/cart", (route) => route.fulfill({ json: [] }));',
       "await page.route(/\\/api\\/cart/, (route) => route.fulfill({ json: [] }));",
       "await page.route(`${base}/api/cart`, (route) => route.fulfill({ json: [] }));",
+      // The app itself, or any site.
+      ...[
+        String.raw`/^https?:\/\/[^/]+\/api\/cart/`,
+        String.raw`/^http:\/\/localhost:3000\/api\/cart/`,
+        String.raw`/^http:\/\/127\.0\.0\.1:3000\/api\/cart/`,
+        String.raw`/http:\/\/127\.0\.0\.1:3000\/api\/cart/`,
+        String.raw`/^https:\/\/(?:localhost|app\.example\.com)\/api\/cart/`,
+        String.raw`/^\/api\/cart$/`,
+        String.raw`/\/\/[^/]+\/api\/cart/`,
+      ].map((pattern) => `await page.route(${pattern}, (route) => route.fulfill({ json: [] }));`),
       'await context.route("http://localhost:3000/api/cart", (route) => route.fulfill());',
       'await page.route("**/api/cart", answer);',
       'await page.route("**/api/cart", ({ fulfill }) => fulfill());',
@@ -1018,6 +1028,12 @@ forms("no-mocked-api-in-journeys", {
     'await page.route("**/api/cart", (route) => route.continue());',
     'await page.route("**/api/cart", async (route) => { const response = await route.fetch(); const json = await response.json(); await route.fulfill({ response, json: { ...json, late: true } }); });',
     'await page.route("https://cdn.example.com/api/a.js", (route) => route.fulfill());',
+    ...[
+      String.raw`/^https:\/\/stripe\.com\/api\/v1/`,
+      String.raw`/^https?:\/\/api\.stripe\.com\/api\/v1/`,
+      String.raw`/^https:\/\/(?:[\w-]+\.)?stripe\.com:443\/api\//`,
+      String.raw`/https:\/\/stripe\.com\/api\/v1/`,
+    ].map((pattern) => `await page.route(${pattern}, (route) => route.fulfill());`),
     'await page.route("**/*.png", (route) => route.abort());',
     "await page.route(isApi, answer);",
     "await page.route();",
@@ -1026,6 +1042,19 @@ forms("no-mocked-api-in-journeys", {
     'page.goto("/api/cart");',
   ],
 });
+
+const mocksCart = 'await page.route("**/api/cart", (route) => route.fulfill({ json: [] }));';
+for (const filename of [
+  "tests/journeys/cart.ts",
+  "src/cart-e2e.ts",
+  "cart.e2e.mjs",
+  String.raw`C:\\shop\\E2E\\cart.ts`,
+]) {
+  forms("no-mocked-api-in-journeys", { filename, invalid: { mockedApi: [mocksCart] }, valid: [] });
+}
+for (const filename of ["src/e2etools/cart.ts", "src/cart.e2e.ts.snap.ts", "src/e2e.ts"]) {
+  forms("no-mocked-api-in-journeys", { filename, invalid: {}, valid: [mocksCart] });
+}
 
 forms("no-mocked-api-in-journeys", {
   ...journey,

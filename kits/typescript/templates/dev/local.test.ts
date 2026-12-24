@@ -1,10 +1,19 @@
 import { once } from "node:events";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   BROWSER_BLOCKED_PORTS,
@@ -14,6 +23,102 @@ import {
   portsOf,
   reserveWorktreePorts,
 } from "./local.ts";
+
+/** What happens to a lockfile just before the code reads it, or writes the owner into it. */
+const before = vi.hoisted(() => ({ read: (_file: unknown): void => {}, write: (): void => {} }));
+
+vi.mock(import("node:fs"), async (original) => {
+  const fs = await original();
+  const openSync: typeof fs.openSync = (file, flags, mode) => {
+    if ((Number(flags) & fs.constants.O_CREAT) === 0) before.read(file);
+    return fs.openSync(file, flags, mode);
+  };
+  const writeSync: typeof fs.writeFileSync = (file, text, options) => {
+    if (typeof file === "number") before.write();
+    fs.writeFileSync(file, text, options);
+  };
+  return { ...fs, openSync, writeFileSync: writeSync };
+});
+
+describe("the lockfiles of worktree ports", () => {
+  let folder = "";
+  let lockDir = "";
+  const mine = "/workspace/mine";
+  const reserve = async (worktree = mine) => reserveWorktreePorts(worktree, { lockDir, probeTcp: false });
+
+  beforeEach(() => {
+    folder = mkdtempSync(path.join(tmpdir(), "coding-kit-locks-"));
+    lockDir = path.join(folder, "slots");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    before.read = () => {};
+    before.write = () => {};
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  it.skipIf(process.platform === "win32")("keeps them where only this user can write", async () => {
+    for (const [runtime, parent] of [
+      [path.join(folder, "run"), path.join(folder, "run")],
+      ["", path.join(folder, ".cache")],
+    ] as const) {
+      vi.stubEnv("HOME", folder);
+      vi.stubEnv("XDG_RUNTIME_DIR", runtime);
+      const { lockFile, release } = await reserveWorktreePorts(mine, { probeTcp: false });
+      expect(path.dirname(lockFile)).toBe(path.join(parent, "coding-kit-worktree-slots"));
+      expect(statSync(path.dirname(lockFile)).mode & 0o777).toBe(0o700);
+      expect(statSync(lockFile).mode & 0o777).toBe(0o600);
+      release();
+    }
+  });
+
+  it("takes a slot that its owner gives back while this one reads who has it", async () => {
+    const { lockFile, ports } = await reserve();
+    writeFileSync(lockFile, "/workspace/other\n");
+    before.read = (file) => {
+      if (file === lockFile) rmSync(lockFile, { force: true });
+    };
+    const taken = await reserve();
+    expect(taken.ports).toStrictEqual(ports);
+    before.read = () => {};
+    expect(readFileSync(lockFile, "utf8")).toBe(`${mine}\n`);
+  });
+
+  it("leaves no empty lock behind when it can't write one", async () => {
+    before.write = () => {
+      throw new Error("ENOSPC: no space left on device");
+    };
+    await expect(reserve()).rejects.toThrow("ENOSPC");
+    expect(readdirSync(lockDir)).toStrictEqual([]);
+  });
+
+  it("gives back only its own reservation, and only once", async () => {
+    const first = await reserve();
+    first.release();
+    const second = await reserve();
+    first.release();
+    expect(existsSync(second.lockFile)).toBe(true);
+    second.release();
+    expect(existsSync(second.lockFile)).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")("follows no symbolic link", async () => {
+    const { lockFile, ports, release } = await reserve();
+    release();
+    const target = path.join(folder, "target");
+    for (const text of [`${mine}\n`, undefined]) {
+      rmSync(target, { force: true });
+      rmSync(lockFile, { force: true });
+      if (text !== undefined) writeFileSync(target, text);
+      symlinkSync(target, lockFile);
+      const next = await reserve();
+      expect(next.ports.slot).not.toBe(ports.slot);
+      next.release();
+      expect(existsSync(target)).toBe(text !== undefined);
+    }
+  });
+});
 
 describe("worktree local dev isolation", () => {
   it("allocates deterministic, collision-resistant ports and skips browser-blocked port 10080", () => {
@@ -42,9 +147,24 @@ describe("worktree local dev isolation", () => {
 
   it("plans non-destructive dry-run GC actions for orphaned and merged worktrees only", () => {
     const actions = planWorktreeGc([
-      { path: "/workspace/wt-active", project: "app-11111111", existsOnDisk: true, mergedIntoMain: false },
-      { path: "/workspace/wt-gone", project: "app-22222222", existsOnDisk: false, mergedIntoMain: false },
-      { path: "/workspace/wt-merged", project: "app-33333333", existsOnDisk: true, mergedIntoMain: true },
+      {
+        path: "/workspace/wt-active",
+        project: "app-11111111",
+        existsOnDisk: true,
+        mergedIntoMain: false,
+      },
+      {
+        path: "/workspace/wt-gone",
+        project: "app-22222222",
+        existsOnDisk: false,
+        mergedIntoMain: false,
+      },
+      {
+        path: "/workspace/wt-merged",
+        project: "app-33333333",
+        existsOnDisk: true,
+        mergedIntoMain: true,
+      },
     ]);
 
     expect(actions.map((a) => `${a.kind}:${a.target}`)).toStrictEqual([

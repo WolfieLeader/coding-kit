@@ -44,6 +44,17 @@ import jwt from "jsonwebtoken";
 const token = jwt.sign({ sub: user.id }, env.SECRET, { expiresIn: "15m" });
 ```
 
+A provider token for Apple's push service has no `exp`: Apple counts an hour from `iat`.
+
+```ts
+import { SignJWT } from "jose";
+
+const token = await new SignJWT({ iss: env.APPLE_TEAM_ID })
+  .setProtectedHeader({ alg: "ES256", kid: env.APPLE_KEY_ID })
+  .setIssuedAt()
+  .sign(key);
+```
+
 ```ts
 if (c.req.query("state") !== getCookie(c, "state")) return c.text("Sign in again", 400);
 const body = new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier });
@@ -51,4 +62,4 @@ const body = new URLSearchParams({ grant_type: "authorization_code", code, code_
 
 ## Details
 
-Reports `decodeJwt` and `UnsecuredJWT.decode` of `jose`, and `decode` of `jsonwebtoken`, `hono/jwt` and `jwt-decode`. These pass: a read of only the times (`exp`, `iat`) or of the `header`, which says which key to check with (`if (!decoded) return` alone is no such read: anyone can write a token that is there); a token that the same function also verifies, unless an empty `catch` drops that answer, or has just signed; an `id_token` that came straight from the provider; and code of a page, which has no key to check with. Reports a token that is signed with no end, when the claims and the options are written in the same place. Checking for `exp` where the token is read is not asked for: the signer decides it. Reports an exchange of an `authorization_code` in a file that never mentions `state`, `nonce` or a `code_verifier`. The rule sees one file: when another one checks the `state`, say so in a disable with a reason.
+Reports `decodeJwt` and `UnsecuredJWT.decode` of `jose`, and `decode` of `jsonwebtoken`, `hono/jwt` and `jwt-decode`. These pass: a read of only the times (`exp`, `iat`) or of the `header`, which says which key to check with (`if (!decoded) return` alone is no such read: anyone can write a token that is there); a token that the same function also verifies, unless an empty `catch` drops that answer, or has just signed; an `id_token` that came straight from the provider; and code of a page, which has no key to check with. Reports a token that is signed with no end, when the claims and the options are written in the same place. One token passes without an end: `iss` and `iat` and no other claim, signed with `ES256` and a `kid`. That is [the provider token of Apple's push service](https://developer.apple.com/documentation/usernotifications/establishing-a-token-based-connection-to-apns), which refuses it an hour after `iat`, and it says nothing about a user. With a `sub`, an `aud` or any other claim it needs an end. Checking for `exp` where the token is read is not asked for: the signer decides it. Reports an exchange of an `authorization_code` in a file that never mentions `state`, `nonce` or a `code_verifier`. The rule sees one file: when another one checks the `state`, say so in a disable with a reason.

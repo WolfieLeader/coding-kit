@@ -157,9 +157,30 @@ interface Capture {
   readonly paths: ReadonlyMap<unknown, string>;
   /** The imports the written code uses. */
   readonly used: Set<string>;
+  /** The values around the one being written. */
+  readonly open: Set<unknown>;
 }
 
 function serialize(value: unknown, capture: Capture): string {
+  if (capture.open.has(value)) throw new Unsupported("its parser holds a value that leads back to itself");
+  capture.open.add(value);
+  try {
+    return write(value, capture);
+  } finally {
+    capture.open.delete(value);
+  }
+}
+
+/** In a literal, a bare `"__proto__": value` sets the prototype, and `["__proto__"]: value` is a key like any other. */
+function writeObject(value: object, capture: Capture): string {
+  const entries = plainEntries(value).map(([key, item]) => {
+    const name = key === "__proto__" ? '["__proto__"]' : JSON.stringify(key);
+    return `${name}: ${serialize(item, capture)}`;
+  });
+  return `{ ${[...(Object.getPrototypeOf(value) === null ? ["__proto__: null"] : []), ...entries].join(", ")} }`;
+}
+
+function write(value: unknown, capture: Capture): string {
   const known = capture.known.get(value);
   if (known !== undefined) {
     if (known.owner !== undefined) capture.used.add(known.owner);
@@ -187,9 +208,7 @@ function serialize(value: unknown, capture: Capture): string {
   const path = capture.paths.get(value);
   if ((proto === Object.prototype || proto === null) && typeof value === "object" && value !== null) {
     try {
-      return `{ ${plainEntries(value)
-        .map(([key, item]) => `${JSON.stringify(key)}: ${serialize(item, capture)}`)
-        .join(", ")} }`;
+      return writeObject(value, capture);
     } catch (err: unknown) {
       if (path === undefined || !(err instanceof Unsupported)) throw err;
       return path;
@@ -211,7 +230,8 @@ function serialize(value: unknown, capture: Capture): string {
       "its parser calls a function the schemas module does not hold in a data property, such as one zod builds while compiling a .default(), .transform() or .superRefine(), which cannot be written to a file",
     );
   }
-  const kind = typeof value === "object" && value !== null ? value.constructor.name : typeof value;
+  const made: unknown = typeof value === "object" && value !== null ? Reflect.get(value, "constructor") : undefined;
+  const kind = typeof made === "function" ? made.name : typeof value;
   throw new Unsupported(`its parser holds a value of class ${kind}, which cannot be written to a file`);
 }
 
@@ -255,7 +275,7 @@ function generateParser(
   }
   // Collect imports in a copy, so a schema that turns out unsupported adds none.
   const usedHere = new Set<string>();
-  const code = serialize(parser, { known, factories, paths, used: usedHere });
+  const code = serialize(parser, { known, factories, paths, used: usedHere, open: new Set() });
   for (const owner of usedHere) used.add(owner);
   return code;
 }
@@ -293,7 +313,8 @@ export function prebuildZodParsers(schemas: object, options: PrebuildOptions): P
       built.push(name);
     } catch (err: unknown) {
       if (!(err instanceof Unsupported)) throw err;
-      consts.push(`// Keeps zod's parser: ${err.message}.\nconst $${name} = schemas.${name};`);
+      // The message of an error that the schemas threw can have line breaks, which would end the comment.
+      consts.push(`// Keeps zod's parser: ${err.message.replaceAll(/\s+/g, " ")}.\nconst $${name} = schemas.${name};`);
       skipped.push({ name, reason: err.message });
     }
   }

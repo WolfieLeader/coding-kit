@@ -189,9 +189,18 @@ export function isTransparentWrapper(node: AstNode): boolean {
   return TRANSPARENT_WRAPPERS.has(node.type);
 }
 
-/** The path without symbolic links. A file that isn't on disk yet (an unsaved editor buffer) goes by its folder. */
+/**
+ * The path without symbolic links. A file that isn't on disk yet (an unsaved editor buffer), or that nobody may read,
+ * goes by its folder. The root has none: a drive that isn't there.
+ */
 function realPath(target: string): string {
-  return existsSync(target) ? realpathSync(target) : join(realPath(dirname(target)), basename(target));
+  const folder = dirname(target);
+  if (folder === target) return target;
+  try {
+    return realpathSync(target);
+  } catch {
+    return join(realPath(folder), basename(target));
+  }
 }
 
 /** The names Oxlint looks for beside a file and in each folder above it. */
@@ -239,7 +248,8 @@ export function configRelativePaths(context: Pick<RuleContext, "cwd" | "filename
 
 function pathInside(folder: string, file: string): readonly string[] {
   const path = relative(folder, file).replaceAll("\\", "/");
-  return path.startsWith("../") || isAbsolute(path) ? [] : [path];
+  const isOutside = path === "" || path === ".." || path.startsWith("../") || isAbsolute(path);
+  return isOutside ? [] : [path];
 }
 
 /**

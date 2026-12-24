@@ -37,7 +37,7 @@ All notable changes to `coding-kit` are documented in this file.
   - **`no-plain-http`:** a request to another machine over `http://` or `ws://`.
   - **`no-token-in-web-storage`:** a sign-in token in `localStorage` or `sessionStorage`.
 - **Three rules see more of the same mistake.** `no-weak-crypto` reports a password with a fast hash. `no-shell-exec` reports input that can start with `-` and become an option of the program (`--upload-pack=…` makes `git fetch` run another one); put `"--"` before it. `no-raw-sql-sinks` follows `text += …`.
-- **`safe-redirect` runs your own check.** `safePath(next)` and `isSafePath(next)` counted by their name. When the function is in the same file, the rule now runs it on addresses of another site, and reports the redirect when one gets through: `startsWith("/") && !startsWith("//")` lets `/\evil.example` and `/<tab>/evil.example` pass, and a browser opens evil.example for both. Compare `new URL(next, SITE).origin` instead. The rule also reads the `redirect` of React Router and Remix.
+- **`safe-redirect` runs your own check.** `safePath(next)` and `isSafePath(next)` counted by their name. When the function is in the same file, the rule now runs it on addresses of another site, and reports the redirect when one gets through: `startsWith("/") && !startsWith("//")` lets `/\evil.example` and `/<tab>/evil.example` pass, and a browser opens evil.example for both. Compare `new URL(next, SITE).origin` instead. In a page it tries `javascript:` addresses too. The rule also reads the `redirect` of React Router and Remix.
 
 ### Fixed
 - **Fourteen rules make fewer false reports**, measured on [7 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md). None of them lost a right one there:
@@ -106,8 +106,14 @@ All notable changes to `coding-kit` are documented in this file.
 - **`import-boundaries` reads `[.-\w]` as JavaScript does,** and refuses a range that runs backwards (`[z-a]`).
 - **`checkEffectiveConfig()` refuses an `allowPaths` that covers nearly every source file,** as `src/**`, `src` or `{src,lib}` does, on each rule of the kit. It looked at two of them.
 - **`check-workflows.ts` skips the text of a `run: |` block.** An `image:` or `uses:` in a file that a step writes was read as the workflow's own.
+- **`safe-redirect` reads a header in any case.** `LOCATION` passed when nothing else in the file spoke of a redirect.
+- **`schema-table-exports` accepts a table of a `pgSchema` from another file:** `appSchema.table("audit", { … })`.
+- **`no-mocked-api-in-journeys` accepts a pattern for another site,** such as `/^https:\/\/stripe\.com\/api\//`. It now reports one for `127.0.0.1`.
+- **`zod-prebuild` writes an object as it is:** one with no prototype, one with a key named `__proto__`, and one that leads back to itself, which ended in "Maximum call stack size exceeded". A line break in a reason no longer breaks the generated file.
+- **`coding-kit` answers a wrong call with its usage** and exit code 2, and makes the folder of `--out`. An unknown option, or a command named `toString`, printed a stack trace.
 
 Copy these templates again if you use them:
+- **`setups/tanstack-start.ts` turns on the React Compiler.** `@vitejs/plugin-react` 6 ignores the Babel option that it had, so nothing was compiled. Install `oxc-transform-react` and write `react({ compiler: true })`.
 - **`go/templates/service/main.go.tmpl` finishes its requests on SIGTERM.** The signal's context was every request's context too, so the drain cancelled what it waited for.
 - **`go/templates/routes/routes_test.go` lists only the public routes.** A route that refuses a caller with no session needs no line, so `Unreviewed` is gone.
 - **`go/templates/routes/routes.go` keeps its `ServeMux` private.** A route registered on the one inside was served, and missing from the reviewed list.
@@ -134,6 +140,7 @@ Copy these templates again if you use them:
 
 ### Security
 Copy these files again if you use them:
+- **`dev/local.ts`:** the locks of worktree ports were in the shared `/tmp`, where another user could take them or leave a link. They are in a folder of your own now. Calling `release()` twice no longer frees a slot that someone else took since.
 - **`ts/errors.ts`:** an error with no `publicMessage` sent its internal message to the caller, unless its code was `INTERNAL`. The caller now gets a sentence that fits the code. Set `publicMessage` where you want your own.
 - **`setups/auth.ts`:** `constantTimeEqual("", "")` was true, so a secret that was never set let an empty token in. `verifyPassword` takes `undefined` for an unknown user and does the same work, and the `jose` example requires `exp`.
 - **`setups/hono-service.ts`:** a 401, 403 or 413 from Hono's own middleware became a 500. Answers also get `Strict-Transport-Security`, and `frame-ancestors 'none'` when they have no policy of their own.

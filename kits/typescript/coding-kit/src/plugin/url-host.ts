@@ -177,9 +177,12 @@ function isCheckedPath(use: AstNode, context: RuleContext): boolean {
   });
 }
 
-/** Whether the code compared this text, or the site of the URL that it makes, with one of its own. */
-export function isCheckedUrl(use: AstNode, context: RuleContext): boolean {
-  return isChecked(use, context, [], "site") || isCheckedAsUrl(use, context);
+/**
+ * Whether the code compared this text, or the site of the URL that it makes, with one of its own. For a `page`, the
+ * check has to refuse scripts too.
+ */
+export function isCheckedUrl(use: AstNode, context: RuleContext, trust: "page" | "site" = "site"): boolean {
+  return isChecked(use, context, [], trust) || isCheckedAsUrl(use, context);
 }
 
 /** `host` in `host.split(":")[0]` and `host.replace("www.", "")`: what the code cuts a text out of. */

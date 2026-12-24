@@ -29,4 +29,4 @@ await expect(page.getByText("Order sent")).toBeVisible();
 
 ## Details
 
-Refuse `page.route()`/`context.route()` answering first-party API endpoints with an invented success in E2E journey tests; injected faults and changed copies of a real answer pass.
+Refuse `page.route()`/`context.route()` answering first-party API endpoints with an invented success in E2E journey tests; injected faults and changed copies of a real answer pass. So does the API of another site, also as a pattern: `/^https:\/\/stripe\.com\/api\//`.

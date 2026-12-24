@@ -20,6 +20,8 @@ function hasAnyOrUnicodeEscape(text: string, needles: readonly string[]): boolea
   return text.includes("\\u") || hasAny(text, needles);
 }
 
+const LOCATION = /location/i;
+
 /**
  * Sound per-rule `before()` fast-skip predicates for Oxlint's `createOnce` API.
  *
@@ -35,7 +37,9 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "require-fetch-deadline": (text) => hasAnyOrUnicodeEscape(text, ["fetch", "upstash", "connectrpc"]),
   "fetch-body-consumed": (text) => hasAnyOrUnicodeEscape(text, ["fetch"]),
   "no-dynamic-regexp": (text) => hasAnyOrUnicodeEscape(text, ["RegExp", "match", "search"]),
-  "safe-redirect": (text) => hasAnyOrUnicodeEscape(text, ["redirect", "Redirect", "location", "Location", "href"]),
+  // React Router's `replace(next)`, and a header in any case: `LOCATION`.
+  "safe-redirect": (text) =>
+    hasAnyOrUnicodeEscape(text, ["redirect", "Redirect", "replace", "href"]) || LOCATION.test(text),
   "drizzle-no-outer-db-in-tx": (text) => hasAnyOrUnicodeEscape(text, ["transaction", "tx", "trx"]),
   "drizzle-write-needs-where": (text) => hasAnyOrUnicodeEscape(text, ["update", "delete"]),
   "drizzle-sql-traps": (text) => hasAnyOrUnicodeEscape(text, ["and", "or"]),
