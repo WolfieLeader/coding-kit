@@ -94,6 +94,10 @@ func Apply(ctx context.Context, dir, name string) error {
 		return fmt.Errorf("apply %s: %w", name, err)
 	}
 
+	if err := exec.CommandContext(ctx, "helm", "template", "-cert", dir, "-ca-file", dir, "--cached", name).Run(); err != nil {
+		return fmt.Errorf("render %s: %w", name, err)
+	}
+
 	return nil
 }
 

@@ -155,12 +155,12 @@ exclusions:
   # exec.CommandContext(ctx, "git", "rev-parse", ref), hands the value on as one argument, and
   # nothing runs it. What stays is a program that a variable names, a shell, which is a name that
   # ends in sh, md (cmd), ll (powershell) or xe (.exe), and any program with an option that runs a
-  # value as code: -c, also behind the letters e, i, l, u and x of a shell, -e and --eval. So env
-  # sh -ec, docker exec c bash -lc, python3 -c and node --eval stay. G702 follows what a request
-  # says into any program.
+  # value as code: -c, also behind the letters e, i, l, u and x of a shell or before its e and x,
+  # -e and --eval. So env sh -ec, docker exec c sh -ce, bash -lc, python3 -c and node --eval stay.
+  # G702 follows what a request says into any program.
   - linters: [gosec]
     text: ^G204
-    source: '\bexec\.Command(\(|Context\([^,"]+, )"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"([^"]|"([^-]|-(([ilux]|[eilux]{2,})?"|[eilux]*([^-ceilux"]|c[^"])|[eilux]+-|-([^e]|e[^v]|ev[^a]|eva[^l]))))*$'
+    source: '\bexec\.Command(\(|Context\([^,"]+, )"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"([^"]|"([^-]|-(([ilux]|[eilux]{2,})?"|[eilux]*([^-ceilux"]|c([^"ex]|[ex]+[^"ex]))|[eilux]+-|-([^e]|e[^v]|ev[^a]|eva[^l]))))*$'
   # math/rand/v2 is the kit's pick for what nobody gains from guessing. This lifts G404 from a
   # spread between retries, which is rand.N of a time or of a name such as delay or jitter, and
   # from an order that a test repeats, which is rand.New with a seed. G404 still reports the rest:
