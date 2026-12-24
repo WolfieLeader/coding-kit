@@ -3,6 +3,10 @@
 // Wire with `oxc-transform-react` 0.162.0 or later in your Vitest suite so every component and hook stays compiled:
 // call `collectReactSourceFiles(root)` and pass the result to
 // `findReactCompilerBailouts(files, readSource, transform)`, then assert `bailouts` is empty.
+//
+// `reportCompilationOutcomes` came with 0.162.0. An older release leaves the outcomes out, and each file fails here.
+// Astro: `@astrojs/react` 7.1.11 asks for `oxc-transform-react` below 0.157.0, so this gate can't run on the release
+// that its build uses. Install the newer one under another name for this test alone, until that range moves.
 import { readdirSync } from "node:fs";
 
 export interface CompilerDiagnostic {

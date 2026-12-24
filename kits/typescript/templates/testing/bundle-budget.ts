@@ -19,10 +19,13 @@ export interface BuiltChunkSummary {
 /** `src/a.ts imports src/b.ts`, or `src/index.ts re-exports from src/b.ts, and nothing uses that re-export`. */
 const CHUNK_CYCLE_EDGE = / (?:imports|re-exports from) /;
 const THIRD_PARTY_PATH = /(?:^|[\s/])node_modules\//;
+/** Rolldown names the first 5 cycles, and only counts the others. */
+const UNNAMED_CYCLES = /^[ \t]*\.\.\. and (\d+) more$/m;
 
 /**
  * Returns an actionable error when a Rolldown `INEFFECTIVE_CHUNK_OPTIMIZATION` warning contains
  * a cycle of first-party modules alone. One that goes through `node_modules/` is not yours to break.
+ * A cycle that the warning only counts can be first-party too, so that is an error as well.
  */
 export function firstPartyChunkCycleProblem(log: RolldownLogEntry): string | undefined {
   if (log.code !== "INEFFECTIVE_CHUNK_OPTIMIZATION") {
@@ -35,11 +38,19 @@ export function firstPartyChunkCycleProblem(log: RolldownLogEntry): string | und
     return lines.some((line) => THIRD_PARTY_PATH.test(line)) ? [] : lines.map((line) => line.trim());
   });
 
-  if (edges.length === 0) {
-    return undefined;
+  const problems: string[] = [];
+  if (edges.length > 0) {
+    problems.push(
+      `Client chunk graph has a first-party import cycle blocking Rolldown chunk folding: ${edges.join("; ")}. Import directly from the defining module instead of a barrel or shared helper.`,
+    );
   }
-
-  return `Client chunk graph has a first-party import cycle blocking Rolldown chunk folding: ${edges.join("; ")}. Import directly from the defining module instead of a barrel or shared helper.`;
+  const unnamed = UNNAMED_CYCLES.exec(log.message)?.[1];
+  if (unnamed !== undefined) {
+    problems.push(
+      `Rolldown doesn't name ${unnamed} more import cycle${unnamed === "1" ? "" : "s"}, and a first-party one can be among them. Break the cycles it names until it names them all.`,
+    );
+  }
+  return problems.length === 0 ? undefined : problems.join(" ");
 }
 
 async function gzipByteLength(code: string): Promise<number> {
