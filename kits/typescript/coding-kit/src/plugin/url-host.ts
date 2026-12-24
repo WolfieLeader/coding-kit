@@ -1,14 +1,17 @@
 import {
+  findVariable,
+  FUNCTION_TYPES,
   getIdentifierName,
   getMemberPropertyName,
   getStringValue,
   isAstNode,
   resolveConstExpr,
   unwrapExpression,
+  walkAst,
   type AstNode,
   type RuleContext,
 } from "./ast.ts";
-import { isChecked, letsAnyTextIn, originOf } from "./origin.ts";
+import { isChecked, isGuarded, letsAnyTextIn, originOf } from "./origin.ts";
 
 const TRUSTED_URL_BASE_OWNERS = new Set(["req", "request", "location"]);
 const TRUSTED_URL_BASE_PROPS = new Set(["url", "origin"]);
@@ -72,11 +75,100 @@ function newUrlHostParts([path, base]: readonly AstNode[], context: RuleContext)
 }
 
 /**
+ * `next` past `if (new URL(next, SITE).origin !== SITE) return`, also with the URL in a const. Its host alone is not
+ * enough: `javascript://example.com/%0aalert(1)` has the right one.
+ */
+function isCheckedAsUrl(use: AstNode, context: RuleContext): boolean {
+  const text = context.sourceCode.getText(use);
+  return isGuarded(use, (part, negated) => {
+    if (part.type !== "BinaryExpression" || part.operator !== (negated ? "!==" : "===")) return false;
+    const sides = [part.left, part.right].map((side) => unwrapExpression(side));
+    return sides.some((side, index) => {
+      if (side === undefined || getMemberPropertyName(side) !== "origin") return false;
+      const url = resolveConstExpr(side.object, context);
+      const isMade = url?.type === "NewExpression" && getIdentifierName(url.callee) === "URL";
+      const [made] = url?.arguments ?? [];
+      return (
+        isMade &&
+        made !== undefined &&
+        context.sourceCode.getText(made) === text &&
+        !letsAnyTextIn(sides[1 - index], context)
+      );
+    });
+  });
+}
+
+/**
+ * `location.href = url.href` past a check of `url.host` alone: in a browser, `javascript://example.com/%0aalert(1)`
+ * has the right host and runs code. A server's redirect can't do that.
+ */
+export function mayRunCode(target: AstNode, context: RuleContext): boolean {
+  const callee = target.type === "CallExpression" ? unwrapExpression(target.callee) : target;
+  const url = URL_TEXTS.has(getMemberPropertyName(callee) ?? "") ? callee?.object : target;
+  const isPast = (part: string): boolean => isAstNode(url) && isChecked(url, context, [part]);
+  return (isPast("host") || isPast("hostname")) && !isPast("origin") && !isPast("protocol");
+}
+
+/** Whether the code compared this text, or the site of the URL that it makes, with one of its own. */
+export function isCheckedUrl(use: AstNode, context: RuleContext): boolean {
+  return isChecked(use, context) || isCheckedAsUrl(use, context);
+}
+
+/** What a function of this file returns, or undefined for one that another file has, or that a value stands for. */
+function returnsOf(call: AstNode, context: RuleContext): readonly AstNode[] | undefined {
+  const callee = unwrapExpression(call.callee);
+  const variable = callee?.type === "Identifier" ? findVariable(callee, context) : undefined;
+  const defined = variable?.defs?.[0]?.node;
+  const isReplaced = variable?.references.some((ref) => ref.init !== true && ref.isWrite?.() === true) === true;
+  const fn = defined?.type === "VariableDeclarator" ? unwrapExpression(defined.init) : defined;
+  if (fn === undefined || isReplaced || !FUNCTION_TYPES.has(fn.type) || !isAstNode(fn.body)) return undefined;
+  if (fn.async === true || fn.generator === true) return undefined;
+  if (fn.body.type !== "BlockStatement") return [fn.body];
+  const returned: AstNode[] = [];
+  walkAst(fn.body, (inner) => {
+    if (FUNCTION_TYPES.has(inner.type)) return false;
+    if (inner.type === "ReturnStatement" && isAstNode(inner.argument)) returned.push(inner.argument);
+    return undefined;
+  });
+  return returned;
+}
+
+/** Functions whose results are being read: one that calls itself shows nothing. */
+const reading = new Set<AstNode>();
+
+/** What the callers of a function pass for the parameter `name`, when all of them are in this file. */
+function argumentsOf(name: AstNode, context: RuleContext): readonly AstNode[] | undefined {
+  const { node: fn, name: param } = findVariable(name, context)?.defs?.[0] ?? {};
+  const index = param === undefined ? -1 : (fn?.params?.indexOf(param) ?? -1);
+  if (fn?.type !== "FunctionDeclaration" || index < 0 || fn.id == null) return undefined;
+  if (fn.parent?.type.startsWith("Export") === true) return undefined;
+  const uses = (findVariable(fn.id, context)?.references ?? []).map(({ identifier }) => identifier);
+  const passed = uses.map((use) =>
+    use.parent?.type === "CallExpression" && use.parent.callee === use ? use.parent.arguments?.[index] : undefined,
+  );
+  return passed.length > 0 && passed.every((argument) => argument !== undefined && argument.type !== "SpreadElement")
+    ? passed.filter((argument) => argument !== undefined)
+    : undefined;
+}
+
+/** The parts that decide the site in what a function of this file returns, or in what its callers pass on. */
+function tracedHostParts(target: AstNode, context: RuleContext): readonly AstNode[] | undefined {
+  const isCall = target.type === "CallExpression";
+  const from = isCall ? returnsOf(target, context) : argumentsOf(target, context);
+  const first = from?.[0];
+  if (from === undefined || first === undefined || from.some((part) => reading.has(part))) return undefined;
+  for (const part of from) reading.add(part);
+  const parts = from.flatMap((part) => hostParts(part, context));
+  for (const part of from) reading.delete(part);
+  return parts;
+}
+
+/**
  * The parts of a URL that decide which site it opens: `base` in `${base}/teams`, and `name` in `/${name}`, where a
  * leading slash makes another host. `https://example.com/${id}` has none, and neither has the request's own URL.
  */
 export function hostParts(node: AstNode | null | undefined, context: RuleContext): readonly AstNode[] {
-  if (isAstNode(node) && isChecked(node, context)) return [];
+  if (isAstNode(node) && isCheckedUrl(node, context)) return [];
   const target = resolveConstExpr(node, context);
   if (target === undefined || getStringValue(target) !== undefined) return [];
   if (target.type === "TemplateLiteral") return templateHostParts(target, context);
@@ -99,6 +191,8 @@ export function hostParts(node: AstNode | null | undefined, context: RuleContext
     if (isAstNode(url) && URL_HOSTS.some((part) => isChecked(url, context, [part]))) return [];
     return hostParts(url, context);
   }
+  const traced = tracedHostParts(target, context);
+  if (traced !== undefined) return traced;
   // `const { redirectPath } = await read(c)`: the name says as much as what it holds.
   const named = unwrapExpression(node);
   return named === undefined || named === target ? [target] : [named, target];

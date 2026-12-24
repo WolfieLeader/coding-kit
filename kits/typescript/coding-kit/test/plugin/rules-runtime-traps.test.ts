@@ -38,7 +38,7 @@ tester.run("hono-security-and-rpc", getRule("hono-security-and-rpc"), {
   ],
   invalid: [
     {
-      code: 'import { sValidator } from "@hono/standard-validator"; const schema = z.object({ password: z.string() }); app.post("/", sValidator("json", schema), handler);',
+      code: 'import { sValidator } from "@hono/standard-validator"; const schema = z.object({ password: z.string().min(8) }); app.post("/", sValidator("json", schema), handler);',
       errors: [{ messageId: "validatorEchoesInput", data: { name: "sValidator" } }],
     },
     {
@@ -52,7 +52,7 @@ tester.run("hono-security-and-rpc", getRule("hono-security-and-rpc"), {
     },
     {
       // hono-openapi's `validator` wraps `sValidator`.
-      code: 'import { validator } from "hono-openapi"; app.post("/", validator("json", z.object({ apiKey: z.string() })), handler);',
+      code: 'import { validator } from "hono-openapi"; app.post("/", validator("json", z.object({ apiKey: z.string().min(20) })), handler);',
       errors: [{ messageId: "validatorEchoesInput", data: { name: "validator" } }],
     },
   ],

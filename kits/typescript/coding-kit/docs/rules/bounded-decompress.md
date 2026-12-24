@@ -38,4 +38,4 @@ source.pipe(createGunzip()).pipe(limitBytes);
 
 ## Details
 
-Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform guard), and `readMaxBytes` on Connect servers (default ~4 GiB per message).
+Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform guard), and `readMaxBytes` on Connect servers (default ~4 GiB per message). Data that is written in the code passes.

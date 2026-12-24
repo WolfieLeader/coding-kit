@@ -108,13 +108,30 @@ function isZeroDelay(delay: AstNode | undefined): boolean {
   return value?.type === "Literal" && value.value === 0;
 }
 
+/** `windowMs - (Date.now() % windowMs)`: it waits for the real clock to reach a mark, and then the test starts. */
+function waitsForClockMark(delay: AstNode | undefined, context: RuleContext): boolean {
+  const textOf = (node: AstNode | null | undefined): string | undefined => {
+    const target = unwrapExpression(node);
+    return target === undefined ? undefined : context.sourceCode.getText(target);
+  };
+  const value = resolveConstExpr(delay, context);
+  if (value?.type !== "BinaryExpression") return false;
+  if (value.operator === "+") {
+    return [value.left, value.right].some((side) => waitsForClockMark(side ?? undefined, context));
+  }
+  const past = value.operator === "-" ? resolveConstExpr(value.right, context) : undefined;
+  return past?.operator === "%" && textOf(past.left) === "Date.now()" && textOf(past.right) === textOf(value.left);
+}
+
 /** A pause for a set time: not zero, not a limit on another wait, and not between two looks at a condition. */
 function isFixedWait(call: AstNode, context: RuleContext): boolean {
   // The global timer takes the function first, and a sleep only the time.
   const callback = unwrapExpression(call.arguments?.[0]);
   const takesFunction = callback !== undefined && (call.arguments?.length ?? 0) > 1 && callback.type !== "Literal";
+  const delay = call.arguments?.[takesFunction ? 1 : 0];
   return (
-    !isZeroDelay(call.arguments?.[takesFunction ? 1 : 0]) &&
+    !isZeroDelay(delay) &&
+    !waitsForClockMark(delay, context) &&
     !isDeadline(call) &&
     !provesAbsence(call, context) &&
     !pausesPolling(call, context)

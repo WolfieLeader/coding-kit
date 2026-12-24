@@ -54,4 +54,4 @@ The kit sets `requireManualRedirect` for services. The rule then also wants `red
 
 ## Details
 
-Require a `signal` on `fetch()`, and in services `redirect: "error"` or `"manual"` where the address is open or a key goes along. A page that asks its own site passes. Also a `signal` on every Upstash `Redis` client (a function at module scope), and `defaultTimeoutMs` on Connect transports.
+Require a `signal` on `fetch()`, and in services `redirect: "error"` or `"manual"` where the address is open or a key goes along. A page that asks its own site passes. Also a `signal` on every Upstash `Redis` client (a function at module scope), and `defaultTimeoutMs` on Connect transports. `new URL(path, base)` is its own site only when the base is: `location`, `import.meta.url` or the request's URL. A browser extension's `runtime.getURL()` passes.

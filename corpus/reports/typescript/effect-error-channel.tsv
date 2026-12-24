@@ -1,5 +1,3 @@
-false	anomalyco/browse/cli/src/cli/relay.ts:12:74	loading the program's own module doesn't fail in use
--	anomalyco/browse/cli/src/cli/relay.ts:13:7
 -	anomalyco/browse/cli/src/execute.ts:345:33
 real	anomalyco/browse/cli/src/execute.ts:347:32	a failed request for help says only "An unknown error occurred"
 -	anomalyco/browse/cli/src/execute.ts:354:16
@@ -53,7 +51,6 @@ real	anomalyco/browse/cli/src/execute.ts:347:32	a failed request for help says o
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/export.ts:30:33
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/export.ts:40:33
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/export.ts:59:33
-false	anomalyco/opencode/packages/cli/src/commands/handlers/session/export.ts:72:27	raw cause is turned into a printed message a few lines below
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/import.ts:39:29
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/import.ts:53:23
 -	anomalyco/opencode/packages/cli/src/commands/handlers/session/import.ts:55:14
@@ -106,8 +103,6 @@ false	anomalyco/opencode/packages/core/src/codemode/agents.ts:349:99	closes a wo
 -	anomalyco/opencode/packages/core/src/codemode/fetch.ts:74:27
 -	anomalyco/opencode/packages/core/src/codemode/fetch.ts:79:94
 -	anomalyco/opencode/packages/core/src/codemode/repl.ts:240:63
-false	anomalyco/opencode/packages/core/src/codemode/repl.ts:329:5	loop is already over batches sized to the bound-parameter limit
--	anomalyco/opencode/packages/core/src/codemode/repl.ts:817:22
 -	anomalyco/opencode/packages/core/src/codemode/tool.ts:1110:15
 -	anomalyco/opencode/packages/core/src/codemode/tool.ts:1113:21
 false	anomalyco/opencode/packages/core/src/codemode/tool.ts:398:61	best effort, on a run that is being thrown away
@@ -200,29 +195,18 @@ real	anomalyco/opencode/packages/core/src/plugin/provider/xai.ts:193:14	reading 
 -	anomalyco/opencode/packages/core/src/rpc.ts:206:108
 -	anomalyco/opencode/packages/core/src/rpc.ts:208:101
 -	anomalyco/opencode/packages/core/src/rpc.ts:223:23
--	anomalyco/opencode/packages/core/src/session/blob.ts:154:25
-false	anomalyco/opencode/packages/core/src/session/blob.ts:187:25	the rows are read in batches already
--	anomalyco/opencode/packages/core/src/session/blob.ts:264:19
--	anomalyco/opencode/packages/core/src/session/blob.ts:281:21
--	anomalyco/opencode/packages/core/src/session/blob.ts:571:23
 -	anomalyco/opencode/packages/core/src/session/execution/restart.ts:1669:26
 -	anomalyco/opencode/packages/core/src/session/execution/restart.ts:1673:13
--	anomalyco/opencode/packages/core/src/session/history.ts:142:22
 -	anomalyco/opencode/packages/core/src/session/instruction-entry.ts:127:9
 -	anomalyco/opencode/packages/core/src/session/model-request.ts:678:47
 -	anomalyco/opencode/packages/core/src/session/projector.ts:46:8
 -	anomalyco/opencode/packages/core/src/session/run-coordinator.ts:287:56
 -	anomalyco/opencode/packages/core/src/session/run-coordinator.ts:339:52
--	anomalyco/opencode/packages/core/src/session/transfer.ts:88:25
 -	anomalyco/opencode/packages/core/src/shell.ts:1148:11
 real	anomalyco/opencode/packages/core/src/tool.ts:352:15	empty success branch disappears with Effect.onError, same behaviour on failure and interrupt
 -	anomalyco/opencode/packages/core/src/tool.ts:355:21
 -	anomalyco/opencode/packages/core/src/tool.ts:495:24
 -	anomalyco/opencode/packages/core/src/tool/plugin/read.ts:171:19
--	anomalyco/opencode/packages/core/src/tool/plugin/webfetch.ts:146:35
--	anomalyco/opencode/packages/core/src/tool/plugin/webfetch.ts:184:35
--	anomalyco/opencode/packages/core/src/tool/runtime.ts:241:106
-false	anomalyco/opencode/packages/core/src/tool/runtime.ts:242:104	raw error is turned into validation issues by Effect.match right below
 dropped	anomalyco/opencode/packages/core/test/generate.test.ts:450:21	many stubs all die with bare "unused"; an Error would show which was hit. Tests may fail with any value
 dropped	anomalyco/opencode/packages/core/test/generate.test.ts:454:21	many stubs all die with bare "unused"; an Error would show which was hit. Tests may fail with any value
 -	anomalyco/opencode/packages/data/core/src/migrate.ts:7:1
@@ -249,8 +233,6 @@ real	anomalyco/opencode/packages/http-recorder/src/websocket/recorder.ts:329:19	
 -	anomalyco/opencode/packages/httpapi-codegen/src/index.ts:1815:38
 -	anomalyco/opencode/packages/httpapi-codegen/src/index.ts:1829:7
 -	anomalyco/opencode/packages/plugin-browser/src/connection.ts:458:17
--	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:226:85
--	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:227:11
 -	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:377:103
 -	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:524:103
 -	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:538:108

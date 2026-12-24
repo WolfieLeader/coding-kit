@@ -225,20 +225,28 @@ function sendsKeptSecret(context: RuleContext, init: AstNode | undefined): boole
   );
 }
 
+const OWN_BASE = /(?:^|\.)(?:location(?:\.(?:href|origin))?|baseURI|(?:req|request)\.url)$|^import\.meta\.url$/;
+
 /** The start of the address, when it is written here: `/api/` in `/api/${id}`. */
 function addressStart(context: RuleContext, node: AstNode | undefined): string {
   const target = resolveConstExpr(node, context);
   if (target?.type === "TemplateLiteral") return target.quasis?.[0]?.value.cooked ?? "";
   if (target?.type === "BinaryExpression") return addressStart(context, target.left ?? undefined);
   if (target?.type === "NewExpression" && getIdentifierName(unwrapExpression(target.callee)) === "URL") {
-    return addressStart(context, target.arguments?.[0]);
+    const [path, base] = target.arguments ?? [];
+    // The base picks the host: `new URL("/users", API_URL)`.
+    return base === undefined || OWN_BASE.test(context.sourceCode.getText(base)) ? addressStart(context, path) : "";
   }
   return getStringValue(target) ?? "";
 }
 
 /** `fetch("/logo.svg")` is a page asking its own site, where the visitor sees the wait and can leave. */
 function asksOwnSite(context: RuleContext, node: AstNode | undefined): boolean {
-  return /^(?:\/(?!\/)|\.{1,2}\/|data:)/.test(addressStart(context, node));
+  return (
+    /^(?:\/(?!\/)|\.{1,2}\/|[\w-]+[./]|data:)/.test(addressStart(context, node)) ||
+    // A browser extension reads its own package.
+    /^(?:browser|chrome)\.runtime\.getURL\(/.test(context.sourceCode.getText(resolveConstExpr(node, context) ?? node))
+  );
 }
 
 /**

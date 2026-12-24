@@ -35,4 +35,4 @@ window.location.href = returnTo;
 
 ## Details
 
-Refuse a redirect to a site someone else may pick: a value from the request, or a name that says it was handed on (`next`, `returnTo`). `Astro.redirect` and `context.redirect` included. A target that was checked against a list first passes, and so does a URL whose `origin` or `host` was compared with yours.
+Refuse a redirect to a site someone else may pick: a value from the request, or a name that says it was handed on (`next`, `returnTo`). `Astro.redirect` and `context.redirect` included. A target that was checked against a list first passes, and so does a URL whose `origin` was compared with yours. In a browser, a check of the `host` alone is not enough: `javascript://your-host/%0aalert(1)` has the right one and runs code. Compare the `origin`, or the `protocol` too. The rule reads the functions of the same file, so an address that they build on a fixed start passes.

@@ -10,36 +10,36 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | --- | --- | --- | --- | --- | --- | --- |
 | `require-catch-binding` | 🔧 noisy | 21.0 | 611 | 20 | 60% | 3 |
 | `env-only-in-config` | 🔧 noisy | 15.8 | 710 | 27 | 74% |  |
-| `effect-error-channel` | 🔧 noisy | 15.2 | 305 | 19 | 42% | 3 |
-| `no-real-time-wait-in-tests` | 🔧 noisy | 13.0 | 399 | 29 | 62% | 2 |
-| `require-fetch-deadline` | 🔧 noisy | 6.8 | 172 | 24 | 54% | 3 |
+| `no-real-time-wait-in-tests` | 🔧 noisy | 11.2 | 391 | 27 | 66% | 2 |
+| `effect-error-channel` | 🔧 noisy | 10.6 | 287 | 14 | 57% | 3 |
+| `require-fetch-deadline` | 🔧 noisy | 5.4 | 169 | 24 | 62% | 3 |
 | `structured-logs` | ✅ trusted | 2.0 | 532 | 23 | 95% |  |
-| `no-unguarded-throwing-builtin` | 🔧 noisy | 2.0 | 32 | 32 | 28% |  |
-| `no-plain-secret-compare` | 🔧 noisy | 2.0 | 25 | 25 | 8% |  |
-| `no-json-parse-cast` | 🔧 noisy | 1.9 | 36 | 36 | 38% |  |
-| `safe-redirect` | 🔧 noisy | 1.7 | 30 | 30 | 33% |  |
+| `no-plain-secret-compare` | 🔧 noisy | 1.8 | 23 | 23 | 8% |  |
+| `no-json-parse-cast` | 🔧 noisy | 1.5 | 32 | 32 | 43% |  |
 | `no-junk-drawer-folders` | 🔧 noisy | 1.5 | 91 | 52 | 80% | 19 |
 | `no-pending-disabled` | 🔧 noisy | 1.5 | 206 | 36 | 91% | 1 |
-| `design-system-footguns` | 🔧 noisy | 1.5 | 70 | 70 | 75% | 6 |
-| `hono-security-and-rpc` | 🔧 noisy | 1.2 | 18 | 18 | 22% |  |
-| `no-sensitive-output` | ✅ quiet | 0.9 | 22 | 22 | 50% |  |
-| `react-effect-discipline` | ✅ quiet | 0.9 | 18 | 18 | 38% |  |
-| `bounded-decompress` | ✅ quiet | 0.9 | 10 | 10 | 0% |  |
+| `no-unguarded-throwing-builtin` | 🔧 noisy | 1.5 | 26 | 26 | 34% |  |
+| `design-system-footguns` | 🔧 noisy | 1.4 | 69 | 69 | 76% | 6 |
+| `safe-redirect` | ✅ quiet | 0.9 | 21 | 21 | 47% |  |
+| `no-sensitive-output` | ✅ quiet | 0.9 | 21 | 21 | 52% |  |
 | `require-server-input-validation` | ✅ quiet | 0.8 | 18 | 18 | 50% |  |
-| `require-secure-cookie-flags` | ✅ quiet | 0.8 | 15 | 15 | 40% |  |
-| `no-shell-exec` | ✅ quiet | 0.8 | 9 | 9 | 0% |  |
+| `bounded-decompress` | ✅ quiet | 0.8 | 9 | 9 | 0% |  |
 | `require-image-dimensions` | ✅ quiet | 0.7 | 12 | 12 | 33% |  |
 | `no-raw-html-sinks` | ✅ quiet | 0.7 | 8 | 8 | 0% |  |
 | `disable-needs-reason` | ✅ trusted | 0.6 | 290 | 40 | 97% | 5 |
 | `require-select-columns` | ✅ quiet | 0.6 | 36 | 36 | 80% | 9 |
 | `no-static-element-id` | ✅ quiet | 0.6 | 10 | 10 | 30% | 2 |
 | `no-dynamic-member-write` | ✅ quiet | 0.6 | 8 | 8 | 12% | 3 |
+| `hono-security-and-rpc` | ✅ quiet | 0.5 | 10 | 10 | 40% |  |
 | `drizzle-sql-traps` | ✅ quiet | 0.5 | 8 | 8 | 25% |  |
 | `prefer-zod-validate` | ✅ quiet | 0.5 | 8 | 8 | 25% | 29 |
 | `no-dynamic-regexp` | ✅ quiet | 0.5 | 6 | 6 | 0% |  |
+| `react-effect-discipline` | ✅ quiet | 0.4 | 12 | 12 | 58% |  |
 | `no-confusable-identifiers` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
 | `no-raw-sql-sinks` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
+| `no-shell-exec` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
 | `no-weak-crypto` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
+| `require-secure-cookie-flags` | ✅ quiet | 0.3 | 10 | 10 | 60% |  |
 | `drizzle-write-needs-where` | ✅ quiet | 0.3 | 4 | 4 | 0% |  |
 | `websocket-server-security` | ✅ quiet | 0.3 | 4 | 4 | 0% |  |
 | `fetch-body-consumed` | ✅ quiet | 0.3 | 20 | 20 | 85% | 3 |
@@ -102,17 +102,15 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | --- | --- |
 | `require-catch-binding` | 3 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule. |
 | `env-only-in-config` | A convention: one module reads the environment. 3 in 4 reports are right, in repositories that never adopted it. |
-| `effect-error-channel` | It finds errors that disappear, such as a `tryPromise` with no `catch`, whose users read only "An unknown error occurred". The false ones drop a failure on purpose while cleaning up, or give it a message a few lines below. |
 | `no-real-time-wait-in-tests` | 3 in 5 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock. |
+| `effect-error-channel` | It finds errors that disappear, such as a `tryPromise` with no `catch`, whose users read only "An unknown error occurred". The false ones drop a failure on purpose while cleaning up, or give it a message a few lines below. |
 | `require-fetch-deadline` | Half can hang for good. The others load the page's own files, or make no request at all. |
-| `no-unguarded-throwing-builtin` | It finds input that crashes a request. The false ones read what the program itself wrote, or were checked by signature first. |
 | `no-plain-secret-compare` | Both real ones let an attacker guess a secret by timing. The false ones compare the caller's own two values, a value that is no secret, or a test server's key. |
-| `no-json-parse-cast` | It guards data from outside. The false ones are checked right after, or read what the program itself wrote. |
-| `safe-redirect` | It guards sign-in redirects. The false ones were checked before, or built from the program's own address. |
+| `no-json-parse-cast` | It guards data from outside. The false ones read what the program itself wrote, or are checked field by field where they are used. |
 | `no-junk-drawer-folders` | 8 in 10 are right. One app keeps 37 files on billing, teams and signing in a single `lib/utils/`, where nobody looks for them. The false ones hold one subject, which the folder above names. |
 | `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
+| `no-unguarded-throwing-builtin` | It finds input that crashes a request. The false ones read what the program itself wrote, or a header that its own host set. |
 | `design-system-footguns` | 3 in 4 are right. On a phone, a centered card 100vh tall sits low and scrolls for nothing. The false ones show inside a frame, or hold more than a screen. |
-| `hono-security-and-rpc` | It guards passwords in error responses. The false ones are bodies that only a broken client gets wrong, or whose schema is in another file. |
 
 ## Go
 

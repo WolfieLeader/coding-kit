@@ -1,17 +1,11 @@
 real	anomalyco/nightmail/app/src/features/flows/FlowGraph.tsx:72:3	rebuilds the size observer on every animation frame while nodes glide
-false	anomalyco/nightmail/app/src/features/inbound/threads.tsx:192:5	cleanup could cancel the scroll, which runs only once per message
-false	anomalyco/nightmail/app/src/features/score/about.tsx:60:40	one-frame scroll that is null-safe; a late one does no harm
 real	documenso/documenso/apps/remix/app/components/general/pdf-viewer/pdf-viewer.tsx:115:34	big file download in an effect goes on after the file changes
 false	midday-ai/midday/apps/dashboard/src/components/export-status.tsx:247:7	cleanup would cancel the final toast when the export result arrives
 real	midday-ai/midday/apps/dashboard/src/components/loading-transactions-event.tsx:54:7	closing within the second still clears the address parameters later
 real	midday-ai/midday/apps/dashboard/src/components/metrics/metrics-view.tsx:260:9	retries go on after leaving or after the target changed
 false	midday-ai/midday/apps/dashboard/src/components/modals/export-transactions-modal.tsx:125:7	closing the dialog would cancel the timer that clears the shared export state
-false	midday-ai/midday/apps/dashboard/src/components/modals/import-modal/index.tsx:206:34	timer sits in a ref that another effect clears on unmount
-false	midday-ai/midday/apps/dashboard/src/components/modals/import-modal/index.tsx:269:33	timer sits in a ref that another effect clears on unmount
 false	midday-ai/midday/apps/dashboard/src/components/tables/transactions/export-bar.tsx:196:7	cleanup on leaving would keep the shared export state set
 real	midday-ai/midday/apps/dashboard/src/components/teller-connect.tsx:61:7	leaving within the second still opens the bank window
-false	midday-ai/midday/apps/website/src/components/agents.tsx:451:5	scroll after 30 ms is null-safe; a late one does no harm
-false	midday-ai/midday/apps/website/src/components/computer.tsx:408:5	scroll after 30 ms is null-safe; a late one does no harm
 real	midday-ai/midday/packages/ui/src/components/animations/ai-assistant-animation.tsx:252:9	reruns for every typed word and piles up card timers
 real	midday-ai/midday/packages/ui/src/components/animations/assistant-question-animation.tsx:250:9	reruns for every typed word and piles up card timers
 false	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:1721:27	decorative weather in a package with no loader or query library, with cancel guard

@@ -13,6 +13,7 @@ import {
   unwrapExpression,
 } from "../ast.ts";
 import { CONNECT_SERVER_MODULES, resolveConnectServer } from "../connect.ts";
+import { originOf } from "../origin.ts";
 
 const ZLIB_SPECIFIERS = new Set(["node:zlib", "zlib"]);
 const FFLATE_SPECIFIERS = new Set(["fflate"]);
@@ -136,6 +137,16 @@ function isPipedIntoAnotherTransform(node: AstNode): boolean {
   return false;
 }
 
+/** `new Blob([bytes])` in `new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))`: what is unpacked. */
+function pipedBytes(node: AstNode, context: RuleContext): AstNode | undefined {
+  const pipe = node.parent?.type === "CallExpression" ? unwrapExpression(node.parent.callee) : undefined;
+  const stream = getMemberPropertyName(pipe) === "pipeThrough" ? resolveConstExpr(pipe?.object, context) : undefined;
+  const callee = stream?.type === "CallExpression" ? unwrapExpression(stream.callee) : undefined;
+  const blob = getMemberPropertyName(callee) === "stream" ? resolveConstExpr(callee?.object, context) : undefined;
+  const isBlob = blob?.type === "NewExpression" && getIdentifierName(unwrapExpression(blob.callee)) === "Blob";
+  return isBlob ? blob.arguments?.[0] : undefined;
+}
+
 export const boundedDecompress: RuleModule = {
   meta: {
     type: "problem",
@@ -186,6 +197,9 @@ export const boundedDecompress: RuleModule = {
             ? getMemberPropertyName(callee)
             : getIdentifierName(callee);
         if (ctor === "DecompressionStream" && !isPipedIntoAnotherTransform(node)) {
+          const bytes = pipedBytes(node, context);
+          // An asset that ships in the code is as large as it was yesterday.
+          if (bytes !== undefined && originOf(bytes, context) === "fixed") return;
           context.report({ node, messageId: "unboundedWebStream" });
         }
       },
@@ -193,6 +207,7 @@ export const boundedDecompress: RuleModule = {
         const zlibCall = zlibTracker.resolveCall(node, context);
         if (zlibCall !== undefined) {
           const { name: fnName, args } = zlibCall;
+          if (args[0] !== undefined && originOf(args[0], context) === "fixed") return;
           if (BUFFER_DECOMPRESS_SYNC.has(fnName)) {
             if (!checkOptionsArg(context, args[1])) {
               context.report({ node, messageId: "unboundedDecompress", data: { method: fnName } });

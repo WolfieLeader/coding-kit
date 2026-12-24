@@ -81,12 +81,23 @@ function isStringOrTemplateNode(node: AstNode | null | undefined): boolean {
   return (target.type === "Literal" && typeof target.value === "string") || target.type === "TemplateLiteral";
 }
 
+/** `Promise.all([import("./a.ts"), import("./b.ts")])`, which fails no more than one `import()` does. */
+function loadsOwnModules(call: AstNode): boolean {
+  const list = unwrapExpression(call.arguments?.[0]);
+  const items = list?.type === "ArrayExpression" ? (list.elements ?? []) : [];
+  return (
+    items.length > 0 &&
+    items.every((item) => item?.type === "ImportExpression" && getStringValue(item.source) !== undefined)
+  );
+}
+
 function getPromiseConcurrencyMethod(node: AstNode): string | undefined {
   const callee = unwrapExpression(node.callee);
   if (callee?.type !== "MemberExpression") return undefined;
   if (getIdentifierName(unwrapExpression(callee.object)) !== "Promise") return undefined;
   const method = getMemberPropertyName(callee);
-  return method !== undefined && PROMISE_CONCURRENCY_METHODS.has(method) ? method : undefined;
+  const isJoin = method !== undefined && PROMISE_CONCURRENCY_METHODS.has(method) && !loadsOwnModules(node);
+  return isJoin ? method : undefined;
 }
 
 function getEffectMethod(node: AstNode | null | undefined, effectNames: ReadonlySet<string>): string | undefined {
@@ -235,6 +246,19 @@ function stopsEarly(loop: AstNode, effectNames: ReadonlySet<string>): boolean {
   return stops;
 }
 
+/** `for (const batch of batches) yield* db.….where(inArray(users.id, batch))` asks for many at once already. */
+function asksPerBatch(loop: AstNode, query: AstNode): boolean {
+  const declared = loop.left?.type === "VariableDeclaration" ? loop.left.declarations?.[0]?.id : undefined;
+  const batch = getIdentifierName(declared);
+  let asks = false;
+  walkAst(query, (node) => {
+    const isList = node.type === "CallExpression" && getLastName(unwrapExpression(node.callee)) === "inArray";
+    if (isList && batch !== undefined && getIdentifierName(unwrapExpression(node.arguments?.[1])) === batch)
+      asks = true;
+  });
+  return asks;
+}
+
 /**
  * True when `node` runs once per item of a list. A `while`, `do` or `for (;;)` loop (queue worker, polling, paging)
  * has no list, and each round depends on the one before.
@@ -247,7 +271,7 @@ function runsOncePerItem(node: AstNode, effectNames: ReadonlySet<string>): boole
     const isListLoop =
       ((cur.type === "ForOfStatement" || cur.type === "ForInStatement") && cur.right !== child) ||
       (cur.type === "ForStatement" && cur.init !== child && test !== null && test !== undefined);
-    if (isListLoop && !stopsEarly(cur, effectNames)) return true;
+    if (isListLoop && !stopsEarly(cur, effectNames) && !asksPerBatch(cur, node)) return true;
   }
   return false;
 }
@@ -321,7 +345,7 @@ function findRejectingCallInCallback(fn: AstNode | undefined): string | undefine
       return false;
     }
     if (current.type === "CallExpression") {
-      if (isCaughtByPromiseCatch(current)) return false;
+      if (isCaughtByPromiseCatch(current) || loadsOwnModules(current)) return false;
       const callee = unwrapExpression(current.callee);
       const name = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
       if (name !== undefined && REJECTING_CALLS.has(name)) {
@@ -342,15 +366,47 @@ function findRejectingCallInCallback(fn: AstNode | undefined): string | undefine
   return state.hit;
 }
 
-/** Whether a later step of the same pipe handles the failure of `node`, or gives it a type. */
-function isHandledInPipe(node: AstNode, effectNames: ReadonlySet<string>): boolean {
+/** The `Effect` method of a pipe step, called or not. */
+function getStepMethod(step: AstNode, effectNames: ReadonlySet<string>): string {
+  const callee = unwrapExpression(step.type === "CallExpression" ? step.callee : step);
+  const isEffect = effectNames.has(getIdentifierName(unwrapExpression(callee?.object)) ?? "");
+  return callee?.type === "MemberExpression" && isEffect ? (getMemberPropertyName(callee) ?? "") : "";
+}
+
+/** The steps after `node` in `node.pipe(...)`. */
+function stepsAfter(node: AstNode): readonly AstNode[] {
   const pipe = node.parent;
   const call = pipe?.type === "MemberExpression" && getMemberPropertyName(pipe) === "pipe" ? pipe.parent : undefined;
-  return (call?.arguments ?? []).some((step) => {
-    const callee = unwrapExpression(step.type === "CallExpression" ? step.callee : step);
-    const method = callee?.type === "MemberExpression" ? (getMemberPropertyName(callee) ?? "") : "";
-    const isEffect = effectNames.has(getIdentifierName(unwrapExpression(callee?.object)) ?? "");
-    return isEffect && (RECOVERY_PIPE_METHOD.test(method) || TYPES_FAILURE.test(method));
+  return call?.arguments ?? [];
+}
+
+const TAKES_ANY_ERROR = new Set(["catch", "catchCause", "mapError", "match", "matchCause", "matchEffect"]);
+
+/** Whether the pipe of the generator around `node` takes every error of it, and reads that error. */
+function isReadAfterGenerator(node: AstNode, effectNames: ReadonlySet<string>): boolean {
+  const generator = enclosingEffectGenerator(node, effectNames)?.parent;
+  const taker = (isAstNode(generator) ? stepsAfter(generator) : []).find((step) =>
+    TAKES_ANY_ERROR.has(getStepMethod(step, effectNames)),
+  );
+  const given = unwrapExpression(taker?.arguments?.[0]);
+  const onFailure = given?.type === "ObjectExpression" ? getObjectProperty(given, "onFailure")?.value : given;
+  const param = isAstNode(onFailure) ? unwrapExpression(onFailure)?.params?.[0] : undefined;
+  return param !== undefined && isAstNode(onFailure) && usesName(onFailure, getIdentifierName(param));
+}
+
+function usesName(fn: AstNode, name: string | undefined): boolean {
+  let uses = 0;
+  walkAst(fn, (node) => {
+    if (name !== undefined && getIdentifierName(node) === name) uses += 1;
+  });
+  return uses > 1;
+}
+
+/** Whether a later step of the same pipe handles the failure of `node`, or gives it a type. */
+function isHandledInPipe(node: AstNode, effectNames: ReadonlySet<string>): boolean {
+  return stepsAfter(node).some((step) => {
+    const method = getStepMethod(step, effectNames);
+    return RECOVERY_PIPE_METHOD.test(method) || TYPES_FAILURE.test(method);
   });
 }
 
@@ -478,7 +534,8 @@ function inspectTryCall(
   const firstParam = catchFn !== undefined ? getIdentifierName(catchFn.params?.[0]) : undefined;
   for (const retExpr of getCallbackReturnedExpressions(catchFn)) {
     const kind = getUntypedFailureKind(retExpr, firstParam);
-    if (kind !== undefined) {
+    const isRaw = getIdentifierName(unwrapExpression(retExpr)) === firstParam;
+    if (kind !== undefined && !(isRaw && isReadAfterGenerator(node, effectNames))) {
       report(retExpr, "untypedFail", { kind });
     }
   }
