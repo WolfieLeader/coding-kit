@@ -34,9 +34,13 @@ esac
 
 target="$prefix/blood-$version"
 if [ ! -x "$target/blood" ]; then
-	work="$(mktemp -d)"
+	# Beside the target, so that the last step is a rename and never half a copy.
+	mkdir -p "$prefix"
+	work="$(mktemp -d "$prefix/.blood-install.XXXXXX")"
 	trap 'rm -rf "$work"' EXIT
-	curl --fail --silent --show-error --location \
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
 		--connect-timeout 15 --max-time 300 \
 		--retry 4 --retry-delay 2 --retry-all-errors \
 		--output "$work/blood.tar.gz" \
@@ -50,10 +54,11 @@ if [ ! -x "$target/blood" ]; then
 
 	mkdir "$work/blood"
 	tar -xzf "$work/blood.tar.gz" -C "$work/blood"
-	mkdir -p "$prefix"
+	# A folder without the compiler is half a release, and `mv` would put the whole one inside it.
+	rm -rf "$target"
 	mv "$work/blood" "$target"
 fi
 
 mkdir -p "$prefix/bin"
-ln -sf "$target/blood" "$prefix/bin/blood"
+ln -sf "../blood-$version/blood" "$prefix/bin/blood"
 "$prefix/bin/blood" --version

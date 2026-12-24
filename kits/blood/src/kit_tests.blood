@@ -482,3 +482,49 @@ test "every file here names the same version of Blood" {
         assert std.sys.Fs.read_text("README.md")?.contains("blood toolchain use $version\n")
     }
 }
+
+/// A release that only says its name, a `curl` that copies it, and the installer with the sum of it. With a
+/// file `stop` the download is interrupted. `kept` is the installer with its own sums.
+priv const RELEASE: str = r#"mkdir -p release stub here/blood-0.0.19/lib
+printf '#!/bin/sh\necho release\n' >release/blood
+chmod +x release/blood
+tar -czf release.tar.gz -C release .
+cat >stub/curl <<'END'
+#!/bin/sh
+echo "$*" >>curl.log
+while [ "$1" != --output ]; do shift; done
+cp release.tar.gz "$2"
+if mv stop stopped 2>/dev/null; then kill -TERM "$PPID"; fi
+END
+chmod +x stub/curl
+sum="$(shasum -a 256 release.tar.gz 2>/dev/null || sha256sum release.tar.gz)"
+sed "s/^\(.*\)sum=[0-9a-f]*$/\1sum=${sum%% *}/; s/^version=.*/version=0.0.19/" kept >install
+touch here/blood-0.0.19/lib/old"#
+
+priv fn names_in(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.list(dir)?.map({ entry => entry.name.clone() }) }
+
+/// The half of a release is what an older installer left when it was stopped.
+test "the installer replaces half a release, and leaves nothing when it fails" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let _ = std.sys.Fs.copy_file("scripts/install-blood.sh", t.join("kept")?)?
+        assert call(t.path(), "sh", ["-euc", RELEASE])? == ("", 0)
+        let install = "PATH=\"$$PWD/stub:$$PATH\" PREFIX=here sh"
+
+        assert call(t.path(), "sh", ["-c", "$install kept"])?.1 == 1
+        assert names_in(t.join("here")?)? == ["blood-0.0.19"]
+
+        write_file(t.join("stop")?, "")?
+        assert call(t.path(), "sh", ["-c", "$install install"])?.1 == 143
+        assert names_in(t.join("here")?)? == ["blood-0.0.19"]
+
+        assert call(t.path(), "sh", ["-c", "$install install"])? == ("release\n", 0)
+        assert names_in(t.join("here/blood-0.0.19")?)? == ["blood"]
+        assert call("/", t.join("here/bin/blood")?, [])? == ("release\n", 0)
+        assert !names_in(t.join("here")?)?.any({ name => name.starts_with(".") })
+        for line in std.sys.Fs.read_text(t.join("curl.log")?)?.trim().split("\n") {
+            assert line.starts_with("--proto =https --tlsv1.2 ") && line.contains(" --output here/.blood-install.")
+        }
+    }
+}
