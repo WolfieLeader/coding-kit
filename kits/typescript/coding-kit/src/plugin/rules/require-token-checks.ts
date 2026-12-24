@@ -15,6 +15,7 @@ import {
   isClientStatement,
   nameOf,
   resolveConstExpr,
+  resolveStaticString,
   unwrapExpression,
   walkAst,
   type AstNode,
@@ -144,14 +145,95 @@ function leavesOut(node: AstNode | undefined, key: string, context: RuleContext)
   return getObjectProperty(target, key) === undefined;
 }
 
-/** The names of the calls after `new SignJWT(claims)`: `setIssuedAt`, `setExpirationTime`, `sign`. */
-function stepsAfter(made: AstNode): readonly string[] {
-  const names: string[] = [];
+/** The calls after `new SignJWT(claims)`, by name: `setIssuedAt`, `setExpirationTime`, `sign`. */
+function stepsAfter(made: AstNode): ReadonlyMap<string, AstNode> {
+  const steps = new Map<string, AstNode>();
   for (let at = made; at.parent?.type === "MemberExpression" && at.parent.parent?.callee === at.parent;) {
-    names.push(getMemberPropertyName(at.parent) ?? "");
+    steps.set(getMemberPropertyName(at.parent) ?? "", at.parent.parent);
     at = at.parent.parent;
   }
-  return names;
+  return steps;
+}
+
+type Parts = ReadonlyMap<string, unknown>;
+
+/** Every part of an object that is written here, or undefined when the file may not show all of them. */
+function partsOf(node: AstNode | undefined, context: RuleContext): Parts | undefined {
+  if (node === undefined) return new Map();
+  const target = resolveConstExpr(node, context);
+  // A second use of its name can add a part: `claims.sub = user.id`.
+  const uses = findVariable(node, context)?.references.filter(({ init }) => init !== true) ?? [];
+  if (target?.type !== "ObjectExpression" || uses.length > 1) return undefined;
+  const parts = new Map<string, unknown>();
+  for (const { key, computed, value } of target.properties ?? []) {
+    const name = getPropertyName(key, computed);
+    if (name === undefined) return undefined;
+    parts.set(name, value);
+  }
+  return parts;
+}
+
+const PROVIDER_CLAIMS = new Set(["iat", "iss"]);
+const PROVIDER_HEADERS = new Set(["alg", "kid", "typ"]);
+
+/**
+ * A provider token for Apple's push service: `iss` and `iat`, signed with `ES256` and a `kid`. Apple takes no `exp`, and
+ * refuses the token an hour after its `iat`. One more claim, and the token says something about someone, and needs an
+ * end: https://developer.apple.com/documentation/usernotifications/establishing-a-token-based-connection-to-apns
+ */
+function isForApplePush(claims: Parts, header: Parts, context: RuleContext): boolean {
+  const textOf = (name: string): string | undefined => {
+    const value = header.get(name);
+    return isAstNode(value) ? resolveStaticString(value, context) : undefined;
+  };
+  return (
+    claims.size === PROVIDER_CLAIMS.size &&
+    [...claims.keys()].every((name) => PROVIDER_CLAIMS.has(name)) &&
+    [...header.keys()].every((name) => PROVIDER_HEADERS.has(name)) &&
+    textOf("alg") === "ES256" &&
+    header.has("kid") &&
+    (!header.has("typ") || textOf("typ") === "JWT")
+  );
+}
+
+/** What each step of `jose` adds to the claims, or to nothing in them. */
+const JOSE_STEPS = new Map([
+  ["setIssuedAt", "iat"],
+  ["setIssuer", "iss"],
+  ["setProtectedHeader", undefined],
+  ["sign", undefined],
+]);
+
+/** `new SignJWT({ iss, iat }).setProtectedHeader({ alg: "ES256", kid }).sign(key)`. */
+function isJoseForApplePush(claims: AstNode | undefined, steps: Parts, context: RuleContext): boolean {
+  const written = partsOf(claims, context);
+  const made = steps.get("setProtectedHeader");
+  const header = isAstNode(made) ? partsOf(made.arguments?.[0], context) : undefined;
+  if (written === undefined || header === undefined) return false;
+  if (![...steps.keys()].every((step) => JOSE_STEPS.has(step))) return false;
+  const added = [...steps].flatMap(([step, call]): [string, unknown][] => {
+    const claim = JOSE_STEPS.get(step);
+    return claim === undefined ? [] : [[claim, call]];
+  });
+  return isForApplePush(new Map([...written, ...added]), header, context);
+}
+
+const PROVIDER_OPTIONS = new Set(["algorithm", "header", "issuer", "keyid"]);
+
+/** `jwt.sign({ iss }, key, { algorithm: "ES256", keyid })`, which writes `iat` by itself. */
+function isJsonwebtokenForApplePush(claims: AstNode, options: AstNode | undefined, context: RuleContext): boolean {
+  const written = partsOf(claims, context);
+  const given = partsOf(options, context);
+  const own = given?.get("header");
+  const header = isAstNode(own) ? partsOf(own, context) : new Map<string, unknown>();
+  if (written === undefined || given === undefined || header === undefined) return false;
+  if (![...given.keys()].every((name) => PROVIDER_OPTIONS.has(name))) return false;
+  const rename = (from: string, to: string): [string, unknown][] => (given.has(from) ? [[to, given.get(from)]] : []);
+  return isForApplePush(
+    new Map([["iat", undefined], ...written, ...rename("issuer", "iss")]),
+    new Map([...header, ...rename("algorithm", "alg"), ...rename("keyid", "kid")]),
+    context,
+  );
 }
 
 export const requireTokenChecks: RuleModule = {
@@ -202,7 +284,8 @@ export const requireTokenChecks: RuleModule = {
         const hasNoOptions =
           options === undefined || FUNCTION_TYPES.has(options.type) || leavesOut(options, "expiresIn", context);
         const isEndless = (from === "jsonwebtoken" && hasNoOptions) || from === "hono/jwt";
-        if (name === "sign" && isEndless && leavesOut(token, "exp", context)) {
+        const isForApple = from === "jsonwebtoken" && isJsonwebtokenForApplePush(token, options, context);
+        if (name === "sign" && isEndless && leavesOut(token, "exp", context) && !isForApple) {
           context.report({ node, messageId: "endless" });
         }
         // `body.set("grant_type", "authorization_code")`.
@@ -213,9 +296,10 @@ export const requireTokenChecks: RuleModule = {
       },
       NewExpression(node) {
         const { from, name } = importedName(node.callee, context) ?? {};
-        const steps = from === "jose" && name === "SignJWT" ? stepsAfter(node) : [];
-        if (!steps.includes("sign") || steps.includes("setExpirationTime")) return;
+        const steps = from === "jose" && name === "SignJWT" ? stepsAfter(node) : new Map<string, AstNode>();
+        if (!steps.has("sign") || steps.has("setExpirationTime")) return;
         const [claims] = node.arguments ?? [];
+        if (isJoseForApplePush(claims, steps, context)) return;
         if (claims === undefined || leavesOut(claims, "exp", context)) context.report({ node, messageId: "endless" });
       },
       ObjectExpression(node) {

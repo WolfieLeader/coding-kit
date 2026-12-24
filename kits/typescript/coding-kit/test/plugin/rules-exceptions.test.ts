@@ -460,3 +460,78 @@ run(
     sortBy('const sort = c.req.query("sort"); const isUnknown = !COLUMNS.has(sort);', "isUnknown || isBusy"),
   ],
 );
+
+/** A token of `jose`, and one of `jsonwebtoken`. */
+const jose = (code: string): string => `import { SignJWT } from "jose"; export const token = await ${code};`;
+const jwt = (code: string): string => `import jwt from "jsonwebtoken"; export const token = ${code};`;
+const withKey = '.setProtectedHeader({ alg: "ES256", kid: KEY_ID })';
+
+// Apple's push service counts an hour from `iat`, and refuses the token after it. It asks for these parts and no `exp`:
+// https://developer.apple.com/documentation/usernotifications/establishing-a-token-based-connection-to-apns
+run(
+  "require-token-checks",
+  "endless",
+  [
+    // It says who someone is, or what they may do.
+    jose(`new SignJWT({ iss: TEAM_ID, iat: now, sub: user.id })${withKey}.sign(key)`),
+    jose(`new SignJWT({ iss: TEAM_ID, iat: now })${withKey}.setSubject(user.id).sign(key)`),
+    jose(`new SignJWT({ iss: TEAM_ID, iat: now, role: "admin" })${withKey}.sign(key)`),
+    jose(`new SignJWT({ iss: TEAM_ID })${withKey}.setIssuedAt().setAudience("api").sign(key)`),
+    // It has no time to count from, or nobody who made it.
+    jose(`new SignJWT({ iss: TEAM_ID })${withKey}.sign(key)`),
+    jose(`new SignJWT()${withKey}.setIssuedAt().sign(key)`),
+    // Any other service takes a token with these headers, and Apple's doesn't.
+    jose(`new SignJWT({ iss: SITE, iat: now }).setProtectedHeader({ alg: "HS256", kid: KEY_ID }).sign(key)`),
+    jose(`new SignJWT({ iss: SITE, iat: now }).setProtectedHeader({ alg: "ES256" }).sign(key)`),
+    jose(`new SignJWT({ iss: SITE, iat: now }).setProtectedHeader({ alg: "ES256", kid, typ: "at+jwt" }).sign(key)`),
+    jose(`new SignJWT({ iss: SITE, iat: now }).setProtectedHeader({ alg: "ES256", kid, jwk }).sign(key)`),
+    jose(`new SignJWT({ iss: SITE, iat: now }).setProtectedHeader({ kid: KEY_ID, ...header }).sign(key)`),
+    jose(`new SignJWT({ iss: SITE, iat: now }).sign(key)`),
+    `import { SignJWT } from "jose"; const claims = { iss: SITE, iat: now }; claims.sub = user.id; export const token = await new SignJWT(claims)${withKey}.sign(key);`,
+    jwt(`jwt.sign({ iss: TEAM_ID, sub: user.id }, key, { algorithm: "ES256", keyid: KEY_ID })`),
+    jwt(`jwt.sign({ iss: TEAM_ID }, key, { algorithm: "ES256", keyid: KEY_ID, subject: user.id })`),
+    jwt(`jwt.sign({ iss: TEAM_ID }, key, { algorithm: "ES256", keyid: KEY_ID, noTimestamp: true })`),
+    jwt(`jwt.sign({ iss: TEAM_ID }, key, { algorithm: "HS256", keyid: KEY_ID })`),
+    jwt(`jwt.sign({ iss: TEAM_ID }, key, { algorithm: "ES256" })`),
+    jwt(`jwt.sign({ iss: TEAM_ID }, key, { algorithm: "ES256", header: { kid: KEY_ID, typ: "at+jwt" } })`),
+    jwt(`jwt.sign({}, key, { algorithm: "ES256", keyid: KEY_ID })`),
+    jwt(`jwt.sign({ iss: TEAM_ID }, key)`),
+  ],
+  [
+    jose(`new SignJWT({ iss: TEAM_ID, iat: Math.floor(Date.now() / 1000) })${withKey}.sign(key)`),
+    jose(`new SignJWT({})${withKey}.setIssuer(TEAM_ID).setIssuedAt().sign(key)`),
+    jose(`new SignJWT()${withKey}.setIssuer(TEAM_ID).setIssuedAt().sign(key)`),
+    `import { SignJWT } from "jose"; const ALG = "ES256"; const claims = { iss: TEAM_ID, iat: now }; const header = { alg: ALG, kid: KEY_ID, typ: "JWT" }; export const token = await new SignJWT(claims).setProtectedHeader(header).sign(key);`,
+    // `jsonwebtoken` writes `iat` by itself.
+    jwt(`jwt.sign({ iss: TEAM_ID, iat: now }, key, { algorithm: "ES256", keyid: KEY_ID })`),
+    jwt(`jwt.sign({}, key, { algorithm: "ES256", issuer: TEAM_ID, header: { alg: "ES256", kid: KEY_ID } })`),
+  ],
+);
+
+run(
+  "schema-table-exports",
+  "nonTableExport",
+  [
+    // What came from another file is a schema only when the code makes a table with it, as `pgSchema` does.
+    `import { appSchema } from "./schema.ts"; export const audit = appSchema;`,
+    `import { appSchema } from "./schema.ts"; export const makeAudit = appSchema.table;`,
+    `import { appSchema } from "./schema.ts"; export const audit = appSchema.table({ name: "audit" }, {});`,
+    `import { appSchema } from "./schema.ts"; export const audit = appSchema.table(name, {});`,
+    `import { appSchema, audit } from "./schema.ts"; export const rows = appSchema.table("audit", {}).findMany();`,
+    `import { db } from "./db.ts"; export const users = db.table("users");`,
+    `import { db } from "./db.ts"; export const users = db.query.table("users", {});`,
+    `import { z } from "zod"; export const role = z.enum(["admin", "member"]);`,
+    `import * as schema from "./schema.ts"; export const audit = schema.table("audit", {});`,
+    `const appSchema = makeSchema(); export const audit = appSchema.table("audit", {});`,
+    `import { appSchema } from "./schema.ts"; export const auditFor = (appSchema: Schema) => appSchema.table("audit", {});`,
+    `import { appSchema } from "./schema.ts"; export function findAudit() { return appSchema.table("audit", {}); }`,
+  ],
+  [
+    `import { text } from "drizzle-orm/pg-core"; import { appSchema } from "./schema.ts"; export const audit = appSchema.table("audit", { id: text("id").primaryKey() }, (table) => [index().on(table.id)]);`,
+    `import { appSchema as app } from "../app/schema.ts"; export const role = app.enum("role", ["admin", "member"]);`,
+    `import appSchema from "./schema.ts"; export const audit = appSchema.table("audit", {});`,
+    `import { appSchema } from "./schema.ts"; export const audit = appSchema.table.withRLS("audit", {});`,
+    `import { appSchema } from "./schema.ts"; export const active = appSchema.view("active", {}).existing();`,
+    `import { appSchema } from "./schema.ts"; export const auditId = appSchema.sequence("audit_id");`,
+  ],
+);
