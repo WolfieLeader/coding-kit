@@ -12,20 +12,24 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** An unpacked package with as many rules, and without one of its files. */
-function unpacked(ruleCount: number, missing?: string): string {
+/** An unpacked package with as many rules, and without one of its files, or with another text in some. */
+function unpacked(ruleCount: number, missing?: string, changed: Readonly<Record<string, string>> = {}): string {
   const dir = mkdtempSync(join(tmpdir(), "smoke-"));
   dirs.push(dir);
   const files = {
     "dist/index.mjs":
       'export const defineCodingKitConfig = () => ({ settings: { "coding-kit": { managed: true } } });\n',
     "dist/plugin/index.mjs": `export const codingKitPlugin = { rules: { ...Array(${String(ruleCount)}).fill({}) } };\n`,
+    "dist/architecture/index.mjs": "",
+    "dist/vite-plus/index.mjs":
+      'export const defineVitePlusCodingKit = () => ({ lint: { settings: { "coding-kit": { managed: true } } }, fmt: { printWidth: 120 } });\n',
     "dist/bin/coding-kit.mjs": "",
     "dist/tsconfig/effect.json": "{}",
     "docs/opengrep.md": "",
     "docs/rules/README.md": "",
     "opengrep/request-input.yaml": "",
     "skills/coding-kit/SKILL.md": "",
+    ...changed,
   };
   for (const [file, text] of Object.entries(files)) {
     if (file === missing) continue;
@@ -45,6 +49,17 @@ describe("smokeTarball", () => {
   });
 
   it.each([
+    ["an unmanaged lint block", "{ lint: {}, fmt: { printWidth: 120 } }"],
+    ["no fmt block", '{ lint: { settings: { "coding-kit": { managed: true } } } }'],
+  ])("refuses a package whose Vite+ config has %s", async (_, config) => {
+    const text = `export const defineVitePlusCodingKit = () => (${config});\n`;
+    const dir = unpacked(100, undefined, { "dist/vite-plus/index.mjs": text });
+    await expect(smokeTarball(dir)).rejects.toThrow("defineVitePlusCodingKit()");
+  });
+
+  it.each([
+    "dist/architecture/index.mjs",
+    "dist/vite-plus/index.mjs",
     "dist/bin/coding-kit.mjs",
     "dist/tsconfig/effect.json",
     "docs/opengrep.md",
