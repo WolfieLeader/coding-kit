@@ -244,10 +244,17 @@ export type WorktreeState = {
   readonly project: string;
   readonly existsOnDisk: boolean;
   readonly mergedIntoMain: boolean;
-  /** `git status --porcelain` prints something. It hides ignored files, such as `.env`, and Git removes those unasked. */
-  readonly dirty?: boolean;
-  /** `git rev-list --count HEAD --not --remotes`, after `git fetch --prune`: commits that no remote has. */
-  readonly unpushedCommits?: number;
+  /**
+   * `git -C <path> status --porcelain --untracked-files=normal` prints something. Without the option, a repository with
+   * `status.showUntrackedFiles=no` shows no untracked files, and Git removes them unasked. It does so with ignored ones
+   * too, such as `.env`: `--ignored` lists those. For a folder that is gone, `true` unless you know it was deleted.
+   */
+  readonly dirty: boolean;
+  /**
+   * `git rev-list --count <HEAD> --not --remotes`, after `git fetch --prune`: commits that no remote has. `git worktree
+   * list --porcelain` prints the `HEAD`, also of a worktree whose folder is gone.
+   */
+  readonly unpushedCommits: number;
 };
 
 export type GcAction = {
@@ -257,14 +264,25 @@ export type GcAction = {
   readonly reason: string;
 };
 
+/** Any count but 0 is work, also `NaN` or a negative one from a caller that failed to read it. */
+function holdsWork(state: WorktreeState): boolean {
+  return state.dirty || state.unpushedCommits !== 0;
+}
+
 /**
  * Plan stale Compose project and merged-worktree cleanup.
  * Returns executable argv arrays without running anything so callers stay dry-run by default
  * and require explicit `--apply` before removing resources.
  *
  * A merged worktree that still holds work stays as it is, with its containers: someone can go on in it after the merge.
- * Fill in `dirty` and `unpushedCommits`, since the plan can't tell a worktree without work from one nobody looked at.
  * After a squash merge, the branch's own commits count as unpushed once its remote branch is gone: a person decides.
+ *
+ * `git worktree prune` forgets every missing worktree, with the commits of a detached `HEAD`, so pass them all: one that
+ * may hold work holds it back. `git worktree repair <new path>` finds a folder that moved, and `git worktree lock <path>`
+ * keeps one on a drive that isn't mounted.
+ *
+ * The plan can't see a process that runs in a worktree (`lsof +D <path>`, from outside it, lists them), or that a
+ * worktree is new: with no commits of its own, it looks merged and without work.
  */
 export function planWorktreeGc(states: readonly WorktreeState[]): readonly GcAction[] {
   const actions: GcAction[] = [];
@@ -280,9 +298,7 @@ export function planWorktreeGc(states: readonly WorktreeState[]): readonly GcAct
       continue;
     }
 
-    // Any count but 0 keeps it, also `NaN` or a negative one from a caller that failed to read it.
-    const holdsWork = state.dirty === true || (state.unpushedCommits ?? 0) !== 0;
-    if (state.mergedIntoMain && !holdsWork) {
+    if (state.mergedIntoMain && !holdsWork(state)) {
       actions.push(
         {
           kind: "compose-down",
@@ -300,7 +316,8 @@ export function planWorktreeGc(states: readonly WorktreeState[]): readonly GcAct
     }
   }
 
-  if (states.some((state) => !state.existsOnDisk)) {
+  const missing = states.filter((state) => !state.existsOnDisk);
+  if (missing.length > 0 && !missing.some(holdsWork)) {
     actions.push({
       kind: "worktree-prune",
       target: "git-worktrees",
