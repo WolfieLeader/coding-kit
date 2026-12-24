@@ -1,8 +1,9 @@
 name: Publish
 
 # Secretless OIDC publishing for `coding-kit`:
-# - `build` refuses a tag whose version differs from `kits/typescript/coding-kit/package.json` or that has no
-#   `## <version>` changelog section, then verifies the full repository and packs with zero secrets.
+# - `verify` refuses a tag whose version differs from `kits/typescript/coding-kit/package.json` or that has no
+#   `## <version>` changelog section, then runs the parts of `pnpm verify --full` side by side, with zero secrets
+#   and no cache, which an earlier run could have written to. The `repo` part packs the build that it tested.
 # - `publish` runs in the protected `npm` environment with `id-token: write`, never checks out
 #   untrusted code or runs lifecycle scripts, verifies the packed tarball manifest as data,
 #   and publishes directly via npm Trusted Publishing (`--provenance`).
@@ -23,12 +24,16 @@ defaults:
     shell: bash
 
 jobs:
-  build:
-    name: Verify and pack coding-kit
+  verify:
+    name: Verify (${{ matrix.part }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [repo, blood, go-root, go-analyzers, go-validate]
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,9 +56,11 @@ jobs:
           PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - name: Use the BuildKit release the Docker kit decides for
+        if: matrix.part == 'go-root'
         # CopyIgnoredFile reports from BuildKit v0.27.0 on; the runner's Docker may ship an older one.
         run: docker buildx create --use --driver docker-container --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       - name: Install the Blood release the Blood kit decides for
+        if: matrix.part == 'blood'
         # Not in tools.tsv: a release is a folder of 125 MB, and has no build for an Intel Mac.
         run: |
           PREFIX="$RUNNER_TEMP/blood" sh kits/blood/scripts/install-blood.sh
@@ -61,10 +68,17 @@ jobs:
       - name: Verify tag matches package version and has changelog notes
         run: node .github/scripts/release-notes.ts "$GITHUB_REF_NAME" > /dev/null
       - name: Install workspace packages
+        if: matrix.part == 'repo' || matrix.part == 'blood'
         run: pnpm install --frozen-lockfile
-      - name: Run full offline verification
-        run: pnpm verify:full
+      - name: Run this part of the full offline verification
+        run: node --run verify:full -- "--part=$PART"
+        env:
+          PART: ${{ matrix.part }}
+      - name: Check for a clean worktree
+        if: always() && !cancelled()
+        run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }
       - name: Pack and smoke-test exact release tarball
+        if: matrix.part == 'repo'
         run: |
           mkdir -p "$RUNNER_TEMP/pack" "$RUNNER_TEMP/smoke"
           (cd kits/typescript/coding-kit && npm pack --pack-destination "$RUNNER_TEMP/pack")
@@ -78,6 +92,7 @@ jobs:
           tar -xzf "$tarball" --strip-components=1 -C "$RUNNER_TEMP/smoke/node_modules/coding-kit"
           node .github/scripts/smoke-tarball.ts "$RUNNER_TEMP/smoke/node_modules/coding-kit"
       - name: Upload packed tarball
+        if: matrix.part == 'repo'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coding-kit-tarball
@@ -87,7 +102,7 @@ jobs:
 
   publish:
     name: Publish coding-kit via OIDC
-    needs: build
+    needs: verify # every part of it
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: npm

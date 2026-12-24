@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import process from "node:process";
+import { parseArgs } from "node:util";
 
 import {
   buildStepEnv,
@@ -13,10 +14,6 @@ import {
   type Step,
   SUITE_LOCK,
 } from "../../kits/repo/verify/verify.ts";
-
-export const args = new Set(process.argv.slice(2));
-const full = args.has("--full");
-const quiet = args.has("--quiet");
 
 const STEP_ENV: NodeJS.ProcessEnv = { ...buildStepEnv(process.env), GOWORK: "off" };
 
@@ -103,12 +100,26 @@ function goModuleTrigger(dir: string): RegExp {
   return /(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^atlases\/go-lint\/|^kits\/(?:docker|github-actions|go|kubernetes|repo\/tools|sql|terraform)\/|^\.golangci\.yml$)/;
 }
 
+/** The parts of a full run. CI runs each on a runner of its own (`--part=<name>`), side by side. */
+export const VERIFY_PARTS = ["repo", "blood", "go-root", "go-analyzers", "go-validate"] as const;
+export type VerifyPart = (typeof VERIFY_PARTS)[number];
+
+/** The part that runs a step. A step that nothing here names is in `repo`, so a new one can't be in none. */
+function partOf(step: string): VerifyPart {
+  // The invariants run every kit, and CI installs Blood for this part only.
+  if (step === "invariants" || step.startsWith("blood ")) return "blood";
+  if (step === "go test (root)") return "go-root";
+  if (step === "go test (kits/go/analyzers)") return "go-analyzers";
+  if (step === "go test (kits/go/validate)") return "go-validate";
+  return "repo";
+}
+
 // The tracked Markdown files, listed once per process.
 let markdown: readonly string[] | undefined;
 
 // selectSteps picks the checks for the changed files, run from the
-// repository root; undefined means every check, on every file.
-export function selectSteps(changed: readonly string[] | undefined): Step[] {
+// repository root; undefined means every check, on every file. With a part, only that part's.
+export function selectSteps(changed: readonly string[] | undefined, part?: VerifyPart): Step[] {
   const runFull = changed === undefined;
   const files = changed ?? [];
   const matches = (re: RegExp): boolean => runFull || files.some((file) => re.test(file));
@@ -326,7 +337,7 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
   if (
     existsSync(".github/scripts/release-notes.ts") &&
     matches(
-      /^(?:\.github\/scripts\/(?:release-(?:notes|workflows)|smoke-tarball)(?:\.test)?\.ts$|kits\/typescript\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|kits\/go\/[a-z]+\/CHANGELOG\.md$|\.github\/workflows\/|kits\/github-actions\/templates\/)/,
+      /^(?:\.github\/scripts\/(?:release-(?:notes|workflows)|smoke-tarball|verify)(?:\.test)?\.ts$|\.github\/rulesets\/|kits\/typescript\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|kits\/go\/[a-z]+\/CHANGELOG\.md$|\.github\/workflows\/|kits\/github-actions\/templates\/)/,
     )
   ) {
     steps.push({
@@ -547,15 +558,27 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
     steps.push({ ...test, name: `go test (${label})`, cwd: dir, suite: true });
   }
 
-  return steps;
+  return part === undefined ? steps : steps.filter((step) => partOf(step.name) === part);
 }
 
 async function main(): Promise<void> {
+  // Strict: ignored, a mistyped --full would run the small check and look like the big one.
+  const { values } = parseArgs({
+    args: process.argv.slice(2).filter((arg) => arg !== "--"),
+    options: { full: { type: "boolean" }, quiet: { type: "boolean" }, part: { type: "string" } },
+  });
+  const { full = false, quiet = false } = values;
+  const part = VERIFY_PARTS.find((name) => name === values.part);
+  if (part === undefined && values.part !== undefined) {
+    console.error(`verify: unknown part "${values.part}" (available: ${VERIFY_PARTS.join(", ")})`);
+    process.exit(2);
+  }
+
   const detected = full ? { fallbackFull: true, files: [] as string[] } : changedFiles();
   const runFull = full || detected.fallbackFull;
   const files = detected.files;
   const matchingFiles = (re: RegExp): string[] => files.filter((file) => re.test(file) && existsSync(file));
-  const steps = selectSteps(runFull ? undefined : files);
+  const steps = selectSteps(runFull ? undefined : files, part);
 
   // Scan TS/JS source comments outside Oxlint so blanket or locked-rule disables can never hide.
   const disableScanFiles = (

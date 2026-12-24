@@ -1,7 +1,7 @@
 name: Kit
 
-# The one status the branch rules require. No paths filter: a required
-# check that does not run leaves the pull request waiting forever.
+# `verify` runs the parts of `pnpm verify --full` side by side, and `check` is the one status the branch
+# rules require. No paths filter: a required check that does not run leaves the pull request waiting forever.
 on:
   pull_request:
   merge_group:
@@ -15,12 +15,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Check
+  verify:
+    name: Verify (${{ matrix.part }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [repo, blood, go-root, go-analyzers, go-validate]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,18 +46,58 @@ jobs:
         with:
           path: ${{ runner.temp }}/tools
           key: ${{ steps.tools-cache.outputs.cache-primary-key }}
+      - name: Restore Go cache
+        id: go-cache
+        if: matrix.part != 'repo'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/go.sum', 'kits/repo/tools/tools.tsv') }}
+          restore-keys: go-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-
       - name: Use the BuildKit release the Docker kit decides for
+        if: matrix.part == 'go-root'
         # CopyIgnoredFile reports from BuildKit v0.27.0 on; the runner's Docker may ship an older one.
         run: docker buildx create --use --driver docker-container --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       - name: Install the Blood release the Blood kit decides for
+        if: matrix.part == 'blood'
         # Not in tools.tsv: a release is a folder of 125 MB, and has no build for an Intel Mac.
         run: |
           PREFIX="$RUNNER_TEMP/blood" sh kits/blood/scripts/install-blood.sh
           echo "$RUNNER_TEMP/blood/bin" >> "$GITHUB_PATH"
       - name: Install workspace packages
+        if: matrix.part == 'repo' || matrix.part == 'blood'
         run: pnpm install --frozen-lockfile
-      - name: Run full offline verification
-        run: pnpm verify:full
+      - name: Run this part of the full offline verification
+        run: node --run verify:full -- "--part=$PART"
+        env:
+          PART: ${{ matrix.part }}
       - name: Check for a clean worktree
         if: always() && !cancelled()
         run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }
+      - name: Save Go cache on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.part != 'repo' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  check:
+    name: Check
+    needs: verify
+    # A required check that is skipped counts as passed, so this one runs also when a part failed.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every part passed
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error::The verification ended with: ${RESULT:-no result}."
+            exit 1
+          fi
+        env:
+          RESULT: ${{ needs.verify.result }}
