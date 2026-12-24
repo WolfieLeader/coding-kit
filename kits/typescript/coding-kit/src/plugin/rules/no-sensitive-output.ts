@@ -43,6 +43,7 @@ const RESPONSE_METHODS = new Set(["json", "text", "html", "body", "send", "unsaf
 
 /** Hashes of what a person picks or types. Whoever has one tries a list of guesses against it. */
 const GUESSED_HASHES = [
+  "argon2hash",
   "bcrypthash",
   "otphash",
   "passhash",
@@ -52,6 +53,7 @@ const GUESSED_HASHES = [
   "pinhash",
   "pwdhash",
   "recoverycodehash",
+  "scrypthash",
 ];
 /** The stored hash of a secret is one too: a password or a PIN is guessed from it, and `file_hash` opens nothing. */
 const SECRET_HASHES = [...GUESSED_HASHES, "apikeyhash", "jwthash", "secrethash", "tokenhash"];
@@ -535,15 +537,26 @@ function inspectMemberOutput(node: AstNode, cfg: InspectConfig): void {
 /** The helpers that make a hash: `hashToken`, `sha256`, `crypto.hash`, `computeHash`, and the `digest` of `createHash`. */
 const MAKES_HASH = /^(?:hash|hmac|digest|sha\d|(?:compute|create|derive|make)\w*(?:hash|hmac|digest))/i;
 
+/** `hashToken(token)`, also behind an `await` or in a const. */
+function makesHash(node: AstNode | undefined, context: RuleContext): boolean {
+  let value = resolveConstExpr(node, context);
+  if (value?.type === "AwaitExpression") value = unwrapExpression(value.argument);
+  return value?.type === "CallExpression" && MAKES_HASH.test(nameOf(value.callee) ?? "");
+}
+
 /**
  * `const tokenHash = hashToken(token)`: a log line may name a token by a hash that this code makes, because nobody
  * guesses a random token. What a person picks is guessed, so `const pinHash = sha256(pin)` stays out of the log.
  */
 function isHashMadeHere(names: readonly string[], node: AstNode | undefined, cfg: InspectConfig): boolean {
   if (cfg.sink !== "log" || names.some((name) => GUESSED_HASHES.includes(secretHash(name) ?? ""))) return false;
-  let value = resolveConstExpr(node, cfg.context);
-  if (value?.type === "AwaitExpression") value = unwrapExpression(value.argument);
-  return value?.type === "CallExpression" && MAKES_HASH.test(nameOf(value.callee) ?? "");
+  return makesHash(node, cfg.context);
+}
+
+/** `{ pinHash: sha256(pin) }` and `{ password: hashPassword(password) }`: the key says that a person picked it. */
+function isGuessedHash(key: string, value: AstNode | undefined, cfg: InspectConfig): boolean {
+  const hash = secretHash(`${key}_hash`) ?? secretHash(key) ?? "";
+  return GUESSED_HASHES.includes(hash) && makesHash(value, cfg.context);
 }
 
 /** `{ passwordHash: user.passwordHash }` and `{ passwordHash: hash }`. */
@@ -565,11 +578,11 @@ function inspectObjectOutput(node: AstNode, cfg: InspectConfig): void {
     if (unwrappedVal !== undefined && isRedactedMakeCall(unwrappedVal)) continue;
     const key = getPropertyName(prop.key, Boolean(prop.computed));
     if (key !== undefined && emitsSecret(key, cfg)) {
-      // A fixed text, such as "is too short", tells a visitor what to fix, and a hash that the line makes is for the
-      // server's own log.
+      // A fixed text, such as "is too short", tells a visitor what to fix, and the hash of a token that the line makes
+      // is for the server's own log.
       const isHidden =
         cfg.sink === "log"
-          ? hidesSecret(unwrappedVal) && !isStoredHash(key, unwrappedVal, cfg)
+          ? hidesSecret(unwrappedVal) && !isStoredHash(key, unwrappedVal, cfg) && !isGuessedHash(key, unwrappedVal, cfg)
           : unwrappedVal?.type === "Literal";
       if (isHidden) continue;
       cfg.report(prop, "sensitiveValue", { name: key });

@@ -1935,6 +1935,16 @@ tester.run("no-unfailable-test (a call that changes nothing before it)", getRule
     "vi.advanceTimersByTime(1000)",
     "vi.runAllTimers()",
     "jest.runOnlyPendingTimers()",
+    // A getter reads the environment, a global or the clock again.
+    'vi.stubEnv("MAX", "100")',
+    'vi.stubGlobal("navigator", { deviceMemory: 100 })',
+    "vi.useFakeTimers()",
+    'vi.setSystemTime(new Date("2026-01-01"))',
+    'vi.spyOn(Date, "now").mockReturnValue(5)',
+    'vi.spyOn(limits, "max", "get").mockReturnValue(100)',
+    "jest.useFakeTimers()",
+    "jest.setSystemTime(0)",
+    'jest.spyOn(limits, "max", "get")',
     // The code under test runs inside the call, or behind it.
     "console.log(run())",
     "vi.fn(run)()",
@@ -1949,9 +1959,10 @@ tester.run("no-unfailable-test (a call that changes nothing before it)", getRule
     "console.table(limits)",
     "expect.assertions(1)",
     "expect.hasAssertions()",
-    "vi.useFakeTimers()",
-    'vi.spyOn(Date, "now").mockReturnValue(5)',
+    "vi.fn()",
+    "vi.clearAllMocks()",
     "jest.clearAllMocks()",
+    "jest.setTimeout(1000)",
     "Math.max(1, 2)",
     'Number("1")',
     "String(1)",
@@ -1969,9 +1980,8 @@ tester.run("no-unfailable-test (a call that changes nothing before it)", getRule
 /** `passwordHash`, `password_hash` and `PASSWORD_HASH`. */
 const spelled = (word: string): readonly string[] => [`${word}Hash`, `${word}_hash`, `${word.toUpperCase()}_HASH`];
 const HASHES_OF_SECRETS = [
-  ...["password", "pass", "pwd", "pin", "secret", "token", "passwd", "otp", "jwt", "bcrypt", "passphrase"].flatMap(
-    spelled,
-  ),
+  ...["password", "pass", "pwd", "pin", "secret", "token", "passwd", "otp", "jwt", "passphrase"].flatMap(spelled),
+  ...["bcrypt", "argon2", "scrypt"].flatMap(spelled),
   ...["apiKeyHash", "api_key_hash", "apikey_hash", "API_KEY_HASH"],
   ...["recoveryCodeHash", "recovery_code_hash", "RECOVERY_CODE_HASH"],
 ];
@@ -2017,6 +2027,9 @@ tester.run("no-sensitive-output (a hash that a const makes)", getRule("no-sensit
     "const hash = hashToken(token); logger.info({ tokenHash: hash });",
     "const tokenHash = hashToken(token); logger.info({ token: tokenHash });",
     "const tokenHash = hashToken(token); const fields = { tokenHash }; logger.info(fields);",
+    "logger.info({ tokenHash: sha256(token) });",
+    "logger.info({ token: await hashToken(token), apiKeyHash: crypto.hash(key) });",
+    'logger.info({ passwordHash: redact(sha256(password)), password: "[redacted]" });',
   ],
   invalid: [
     // It comes from the store, so it is the one that a stolen log is compared with.
@@ -2031,6 +2044,15 @@ tester.run("no-sensitive-output (a hash that a const makes)", getRule("no-sensit
     "const pinHash = sha256(pin); logger.info({ pinHash });",
     "const otpHash = sha256(otp); logger.info(otpHash);",
     "const hash = await hashPassword(password); logger.info({ passwordHash: hash });",
+    "logger.info({ pinHash: sha256(pin) });",
+    "logger.info({ passwordHash: sha256(pw) });",
+    "logger.info({ otpHash: sha256(otp) });",
+    "logger.info({ otp_hash: await crypto.hash(otp) });",
+    'logger.info({ user: { passwordHash: createHash("sha256").update(pw).digest("hex") } });',
+    "const fields = { argon2Hash: await argon2.hash(pw) }; logger.info(fields);",
+    // The key says what it was made from.
+    "logger.info({ password: await hashPassword(password) });",
+    "const hash = sha256(password); logger.info({ user_password: hash });",
     // No visitor gets one.
     "const tokenHash = hashToken(token); c.json({ tokenHash });",
   ].map((code) => ({ code, errors: [{ messageId: "sensitiveValue" }] })),
