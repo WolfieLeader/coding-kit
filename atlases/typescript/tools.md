@@ -134,7 +134,7 @@ TypeScript 7.0 (2026-07-08) "does not ship with an API. We expect TypeScript 7.1
 - Type-aware linting was announced stable on 2026-07-22 ([tsgolint README:137](https://github.com/oxc-project/tsgolint/blob/v7.0.2009/README.md#L137)). The `tsrs` backend was announced on 2026-11-17 as "the Rust port of TypeScript" ([blog](https://github.com/oxc-project/website/blob/36a3aca1283d6fdcbb253f7c59f0949609cb9537/src/blog/2026-11-17-faster-type-aware-linting-with-tsrs.md#L10)). `tsrs` 7.1.0-rc.4 ships the bins `tsrs` and `tsrs-lint`.
 - JS plugins: the standalone binary runs "without external linter (no JS plugins)" ([main.rs:41](https://github.com/oxc-project/oxc/blob/oxlint_v1.97.0/apps/oxlint/src/main.rs#L41)). Configs that reference JS plugins "are accepted but the plugins themselves are not loaded" when the plugin store is disabled ([config_builder.rs:254-257](https://github.com/oxc-project/oxc/blob/oxlint_v1.97.0/crates/oxc_linter/src/config/config_builder.rs#L254-L257)).
 - Inline comments "cannot change rule options" ([ignore-comments.md:66-68](https://github.com/oxc-project/website/blob/36a3aca1283d6fdcbb253f7c59f0949609cb9537/src/docs/guide/usage/linter/ignore-comments.md#L66-L68)).
-- npm `oxlint` has optional peers `vite-plus` and `oxlint-tsgolint >=7.0.2008`. `vite-plus` 1.10.0 (2026-12-09) pins `oxlint` `=1.97.0`, `oxfmt` `=0.82.0` and `tsrs` `=7.1.0-rc.1`; its `vp lint` and `vp fmt` run them.
+- npm `oxlint` has optional peers `vite-plus` and `oxlint-tsgolint >=7.0.2008`. See [Vite+](#vite-1120).
 - GitHub artifact attestations exist for the 16 release assets of `oxlint_v1.97.0`. 61 stable npm releases in 2026.
 
 ### oxfmt 0.82.0
@@ -143,6 +143,45 @@ TypeScript 7.0 (2026-07-08) "does not ship with an API. We expect TypeScript 7.1
 - "Oxfmt uses Prettier's output as its baseline" and "about 99% of files match Prettier's output exactly, and every remaining difference is a recorded divergence" ([formatter.md:68-71](https://github.com/oxc-project/website/blob/36a3aca1283d6fdcbb253f7c59f0949609cb9537/src/docs/guide/usage/formatter.md#L68-L71)). [`DIVERGENCES.md`](https://github.com/oxc-project/oxc/blob/oxlint_v1.97.0/apps/oxfmt/DIVERGENCES.md) lists 48 divergences.
 - `--migrate` reads a Prettier or Biome configuration and writes `.oxfmtrc.json` ([command.rs](https://github.com/oxc-project/oxc/blob/oxlint_v1.97.0/apps/oxfmt/src/cli/command.rs)). The schema has `sortImports`, `sortPackageJson` and `sortTailwindcss` keys ([configuration_schema.json](https://github.com/oxc-project/oxc/blob/oxlint_v1.97.0/npm/oxfmt/configuration_schema.json)).
 - Optional peers: `svelte`, `vite-plus`, `@astrojs/compiler-rs`. 60 stable releases in 2026.
+
+### Vite+ 1.12.0
+
+Read 2026-12-24.
+
+- npm [`vite-plus`](https://www.npmjs.com/package/vite-plus) 1.12.0 (2026-12-24, MIT, SLSA provenance) is one CLI, `vp`, over Vite, Rolldown, Vitest, Oxlint and Oxfmt. It pins `oxlint =1.99.0`, `oxfmt =0.84.0`, `tsrs =7.1.0` and `vitest 5.1.2`, and brings its own build of Vite (`@voidzero-dev/vite-plus-core` 8.4.5000). `vp lint` and `vp fmt` run the pinned Oxlint and Oxfmt, set up under `lint` and `fmt` in `vite.config.ts`.
+- Seven minor versions came out from 2026-11-11 (1.6.0) to 2026-12-24.
+- Open issues about monorepos and Workers:
+
+  | Issue | Fact |
+  | --- | --- |
+  | [#3295](https://github.com/voidzero-dev/vite-plus/issues/3295) | No rules for which workspace package may depend on which, as `turbo boundaries` has. |
+  | [#2903](https://github.com/voidzero-dev/vite-plus/issues/2903) | `vp run --filter` has no changed-since selector (`...[<ref>]`). It reads one as a name that matches nothing, and exits 0. |
+  | [#2635](https://github.com/voidzero-dev/vite-plus/issues/2635) | A task that declares no `output` is cached too. A cache hit then reports success and doesn't bring its files back. |
+  | [#3374](https://github.com/voidzero-dev/vite-plus/issues/3374) | `vp build` and `vp pack` miss the task cache in a checkout at another path. |
+  | [#2481](https://github.com/voidzero-dev/vite-plus/issues/2481) | With `@cloudflare/vite-plugin`, the dev server hangs for good when a request arrives during a restart. Reported on 0.2.5. |
+
+### Rolldown 1.6.0
+
+Read 2026-12-24, from the [release notes](https://github.com/rolldown/rolldown/releases/tag/v1.6.0) and the [docs at v1.6.0](https://github.com/rolldown/rolldown/tree/v1.6.0/docs).
+
+- npm `rolldown` 1.6.0 (2026-12-23, MIT). Vite 8.4.6 (2026-12-24) depends on `rolldown ~1.6.0`.
+- **Memory:** "peak memory is 9% to 27% lower on our benchmarks" than with 1.5.1, and build times stay about the same.
+- **Standard decorators:** Oxc compiles them, and `accessor` fields, when `transform.target` is a version such as `es2022`. With `esnext` or no target they stay as written.
+- **[`@rolldown/workerd`](https://www.npmjs.com/package/@rolldown/workerd)** 0.1.0 (2026-12-23) runs Rolldown on one thread, in Cloudflare Workers and in web pages.
+- **`renderBundle`** (experimental) is a plugin hook that sees every chunk of an output at once, before minification and hashing.
+- **Breaking:** in CJS, IIFE and UMD output, an entry's `export * from '<external>'` is now an export. With a default export beside it, `require()` used to return the default, and now returns an object with `.default`.
+- **Fixed:** a panic on an unused re-export with `codeSplitting.inlineChunks` ([#12415](https://github.com/rolldown/rolldown/pull/12415)).
+
+What Rolldown has for a faster build, or a faster page:
+
+| Tool | State | Fact |
+| --- | --- | --- |
+| [Hook filters](https://github.com/rolldown/rolldown/blob/v1.6.0/docs/apis/plugin-api/hook-filters.md) | stable | A plugin's `filter` is tested in Rust, so a module that doesn't match never calls JavaScript. In [Rolldown's benchmark](https://github.com/rolldown/rolldown/blob/v1.6.0/docs/in-depth/why-plugin-hook-filter.md), 10 plugins without filters made a build 3.74 times slower. |
+| [`bundleAnalyzerPlugin`](https://github.com/rolldown/rolldown/blob/v1.6.0/docs/builtin-plugins/bundle-analyzer.md) | experimental, from `rolldown/experimental` | Writes the chunks, modules and what reaches them as JSON, or as Markdown for a language model. |
+| [`@rolldown/perf-kit`](https://github.com/rolldown/rolldown/blob/v1.6.0/docs/in-depth/perf-kit.md) 0.1.0 (2026-11-05) | experimental | Measures a page, a Node or Deno server or a Worker against a fixed baseline, and checks that the page still renders the same. It doesn't build the app. |
+| [`output.codeSplitting`](https://github.com/rolldown/rolldown/blob/v1.6.0/docs/in-depth/manual-code-splitting.md) with [`inlineChunks`](https://github.com/rolldown/rolldown/blob/v1.6.0/docs/in-depth/inline-chunks.md) | `inlineChunks` is off by default (`maxSize: 0`) | Copies a small common chunk into the files that use it, with one shared state. ESM output only. It turns on `strictExecutionOrder`, which can add files. |
+| [`experimental.lazyBarrel`](https://github.com/rolldown/rolldown/blob/v1.6.0/docs/in-depth/lazy-barrel-optimization.md) | experimental, off by default | Skips the re-exports of a side-effect-free barrel that nothing uses. For one `Button` from `antd`: 250 modules in place of 2,986. |
+| [`experimental.chunkImportMap`](https://github.com/rolldown/rolldown/blob/v1.6.0/packages/rolldown/src/options/input-options.ts), in Vite [`build.chunkImportMap`](https://github.com/vitejs/vite/blob/v8.4.6/docs/config/build-options.md) | experimental, off by default | A changed chunk no longer changes the name of each chunk that imports it. Vite puts the map into the HTML that it builds. A server that renders its own HTML has to add `importmap.json` [before the first module script](https://github.com/vitejs/vite/blob/v8.4.6/docs/guide/backend-integration.md). |
 
 ### Biome 2.6.11
 

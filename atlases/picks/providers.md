@@ -127,6 +127,11 @@ All facts read 2026-12-14 unless a cell gives another date. npm data from `npm v
 - HIPAA: "Yes. Cloudflare enters into a BAA with *Enterprise-level customers* whose use of our services involves PHI." The in-scope Developer Platform list names Workers and Durable Objects, not Containers ([HIPAA](https://www.cloudflare.com/trust-hub/compliance-resources/hipaa/)).
 - Containers sit behind a Worker and a Durable Object: "incoming requests to your containers are handled by your Worker, and each container has its own Durable Object." ([pricing](https://developers.cloudflare.com/containers/pricing/))
 
+- **Limits on requests, and what they can't hold** (read 2026-12-24):
+  - **[Global rate limiting](https://blog.cloudflare.com/global-rate-limiting/)** (2026-12-21) is in early access for customers of Advanced Rate Limiting, which is an [Enterprise plan](https://developers.cloudflare.com/waf/rate-limiting-rules/#availability). A rule counts worldwide when its `characteristics` leave out `cf.colo.id`, and it can't count by `ip.src` or `cf.unique_visitor_id`. "Global counting is asynchronous": counts can lag "during sharp spikes, letting extra requests through". The plan is to make it generally available "for Advanced Rate Limiting and Workers".
+  - **The Workers [rate limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)** counts for each Cloudflare location, and "requests can exceed your configured limit". For "one strict limit across all locations" its docs name Durable Objects. So neither one holds a hard limit, such as one on money: that takes a count in durable storage.
+  - **[Autonomous WAF](https://blog.cloudflare.com/autonomous-waf/)** (2026-12-22) is in closed beta for Enterprise customers. About every 10 minutes it compares a zone's traffic with its own baseline, with models on Workers AI. It sends an alert with a suggested rule, which it first replays against the zone's last seven days of traffic. In the beta, "It never blocks, challenges, or modifies requests".
+
 #### Fly.io
 - "HIPAA at no extra cost, with the BAA pre-signed. The BAA is in the Trust Center of your dashboard on every plan, and the SOC 2 report (under NDA) on paid plans." ([pricing](https://fly.io/pricing/))
 
