@@ -88,7 +88,8 @@ const ROUTE_PARTS = new Map([
 /** They return the text that goes in, in another form. */
 const DECODERS = new Set(["String", "atob", "decodeURI", "decodeURIComponent"]);
 /** `Query.parse(input)`, `v.safeParse(Query, input)` and `Schema.decodeUnknownSync(Query)(input)`. */
-const PARSES = /^(?:safe)?(?:decode|parser?|validate)(?:Unknown)?(?:Async|Effect|Either|Exit|Option|Promise|Sync)?$/i;
+export const PARSES =
+  /^(?:safe)?(?:decode|parser?|validate)(?:Unknown)?(?:Async|Effect|Either|Exit|Option|Promise|Sync)?$/i;
 /** Where `safeParse` keeps what it let through. */
 const PARSED = new Set(["data", "output", "value"]);
 

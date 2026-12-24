@@ -229,6 +229,35 @@ tsTester.run("require-server-input-validation", getRule("require-server-input-va
   ],
 });
 
+// Hono declares `json<T = unknown>()`, so TypeScript takes `T` from the code around the call.
+tsTester.run("require-server-input-validation (request body)", getRule("require-server-input-validation"), {
+  valid: [
+    "const body = await c.req.json();",
+    "const body = await c.req.json<unknown>();",
+    "const body: unknown = await c.req.json();",
+    "const body = await c.req.json<Record<string, unknown>>();",
+    "const body = zReset.parse(await c.req.json<Reset>());",
+    "const parsed = await zReset.safeParseAsync(await c.req.json<Reset>().catch(() => null));",
+    "const raw = await c.req.json<Reset>(); const body = zReset.parse(raw);",
+    "const body = Schema.decodeUnknownSync(Reset)(await c.req.json<Reset>());",
+    "async function read(c: Context): Promise<unknown> { return await c.req.json(); }",
+    "await db.update(users).set(zProfile.parse(await c.req.json()));",
+    "cache.set(id, await c.req.json());",
+    "const user = await response.json<User>();",
+  ],
+  invalid: [
+    "const body = await c.req.json<{ token: string }>();",
+    "const body = await request.json<Reset>().catch(() => null);",
+    "const raw = await c.req.json<Reset>(); const body = zReset.parse(raw); await reset(raw.token);",
+    "const body: Reset = await c.req.json();",
+    "async function read(c: Context): Promise<Reset> { return await c.req.json(); }",
+    "const read = (c: Context): Promise<Reset> => c.req.json();",
+    "await db.update(users).set(await c.req.json()).where(eq(users.id, id));",
+    "await db.update(users).set((await c.req.json()) as Profile);",
+    "await db.insert(users).values(await c.req.json());",
+  ].map((code) => ({ code, errors: [{ messageId: "typedBody" }] })),
+});
+
 // 6. no-mocked-api-in-journeys
 tsTester.run("no-mocked-api-in-journeys", getRule("no-mocked-api-in-journeys"), {
   valid: [

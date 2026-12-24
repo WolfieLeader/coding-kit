@@ -2,9 +2,17 @@ real	anomalyco/opencode/packages/data/app/src/component/model-compare-detail.tsx
 false	anomalyco/opencode/packages/data/app/src/routes/[lab]/[model].tsx:66:39	public read, any text is a valid lookup, bad types just fail
 false	anomalyco/opencode/packages/data/app/src/routes/[lab]/[model].tsx:66:57	public read, any text is a valid lookup, bad types just fail
 false	anomalyco/opencode/packages/data/app/src/routes/[lab]/index.tsx:51:37	public read, any text is a valid lookup, bad types just fail
+real	anomalyco/opencode/services/legacy/src/share.ts:165:24	a body with no sessionID throws, and the client gets a 500
+false	anomalyco/opencode/services/site/script/assets/stub-model.ts:59:32	a demo script serves only itself
 false	anomalyco/opencode/services/site/src/lib/changelog.ts:49:43	page is clamped to range, a bad value returns no entries
 false	anomalyco/opencode/services/site/src/lib/changelog.ts:49:57	public read, filter only compared with known areas, bad types just fail
 false	anomalyco/opencode/services/site/src/lib/changelog.ts:56:44	tag is only compared with known release tags
 false	anomalyco/opencode/services/site/src/lib/changelog.ts:63:46	public read, filter only compared with known areas, bad types just fail
 false	midday-ai/midday/apps/dashboard/src/actions/update-metrics-settings-action.ts:8:51	only the caller's own cookie, and its reader validates every item
 real	midday-ai/midday/apps/dashboard/src/actions/update-table-settings-action.ts:11:49	client picks any cookie name and value for the server to set
+real	midday-ai/midday/packages/workbench/src/api/router.ts:143:24	two fields are checked for being there, none for its type, and the whole body goes into the queue
+real	midday-ai/midday/packages/workbench/src/api/router.ts:293:24	any text passes as status, and grace may be text
+real	midday-ai/midday/packages/workbench/src/api/router.ts:312:24	a body with no jobs throws, and an item may lack its queue
+real	midday-ai/midday/packages/workbench/src/api/router.ts:326:24	a body with no jobs throws, and an item may lack its queue
+real	midday-ai/midday/packages/workbench/src/api/router.ts:340:24	a body with no jobs throws, and an item may lack its queue
+real	midday-ai/midday/packages/workbench/src/api/router.ts:423:24	children may be text or hold anything, and the whole body goes into the queue
