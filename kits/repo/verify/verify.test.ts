@@ -1,9 +1,18 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   bufSteps,
@@ -14,6 +23,7 @@ import {
   localWorkerLimit,
   parseArgs,
   runSteps,
+  runSuiteSteps,
   selectStepsByPart,
   type Step,
   versionWarning,
@@ -387,6 +397,50 @@ describe("runSteps", () => {
       failed: 0,
       said,
     });
+  });
+});
+
+describe("runSuiteSteps", () => {
+  const passing: Step = { name: "tests", program: "true", args: [] };
+
+  function lockFile(text?: string): { readonly lockPath: string; readonly [Symbol.dispose]: () => void } {
+    const folder = mkdtempSync(join(tmpdir(), "coding-kit-suites-"));
+    const lockPath = join(folder, "suite.lock");
+    if (text !== undefined) writeFileSync(lockPath, text);
+    return { lockPath, [Symbol.dispose]: () => rmSync(folder, { recursive: true, force: true }) };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("runs the steps under the lock, leaves it free, and counts failures", async () => {
+    using lock = lockFile();
+    const said = vi.spyOn(console, "error").mockReturnValue();
+    const held: Step = { name: "held", program: "test", args: ["-e", lock.lockPath] };
+    const free: Step = { name: "free", program: "test", args: ["!", "-e", lock.lockPath] };
+    expect(await runSuiteSteps({ lockPath: lock.lockPath }, [held, free], { quiet: true, env: process.env })).toBe(1);
+    expect(said.mock.calls).toStrictEqual([[expect.stringMatching(/^FAIL {2}free /)]]);
+    expect(existsSync(lock.lockPath)).toBe(false);
+  });
+
+  it("fails every step in one line, with no stack trace, when the lock never comes free", async () => {
+    using lock = lockFile(
+      JSON.stringify({ pid: process.pid, token: "a", acquiredAt: new Date().toISOString(), name: "x" }),
+    );
+    const said = vi.spyOn(console, "error").mockReturnValue();
+    const options = { name: "tests", lockPath: lock.lockPath, timeoutMs: 20, pollIntervalMs: 5 };
+    expect(await runSuiteSteps(options, [passing, passing], { quiet: true, env: process.env })).toBe(2);
+    expect(said.mock.calls).toStrictEqual([
+      [expect.stringMatching(/^waiting for tests lock /)],
+      [expect.stringMatching(/^FAIL {2}tests, tests\n {2}Timed out waiting for tests lock .*$/)],
+    ]);
+  });
+
+  it("passes on any other error", async () => {
+    using lock = lockFile();
+    const lockPath = join(lock.lockPath, "no-such-folder", "suite.lock");
+    await expect(runSuiteSteps({ lockPath }, [passing], { quiet: true, env: process.env })).rejects.toThrow("ENOENT");
   });
 });
 

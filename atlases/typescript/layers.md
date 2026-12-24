@@ -227,9 +227,15 @@ Short names used in this section:
   | --- | --- |
   | [#4](https://github.com/react/compiler/issues/4) | With `outputMode: 'ssr'`, an object method returned from `useMemo` makes the transform panic, and the Node process exits. |
   | [#5](https://github.com/react/compiler/issues/5) | With `outputMode: 'ssr'`, 0.164.0 drops the setter of `useState` and still passes it as a prop. The build reports nothing, and rendering throws a `ReferenceError`. |
+  | [#22](https://github.com/react/compiler/pull/22) | Spread children lose their spread: `<List>{...items}</List>` compiles to `<List>{items}</List>`, so `List` gets one value in place of one child for each item. Open fix. |
+  | [#29](https://github.com/react/compiler/pull/29) | `break label` in a `switch` inside the labeled loop compiles to a bare `break`, which ends only the `switch`, so the loop goes on: over `["a", "stop", "b"]`, a loop that ends at `"stop"` also collects `"b"`. Open fix. |
+  | [#31](https://github.com/react/compiler/pull/31) | In a file with its own `Symbol` (`const Symbol = '₹'`), the compiled component calls `Symbol.for` on that one and throws `TypeError: Symbol.for is not a function`. Open fix. |
   | [#38](https://github.com/react/compiler/issues/38) | `const $ = _c(N)` has no source mapping, so a component stack in an error tracker stays minified. |
   | [#42](https://github.com/react/compiler/issues/42) | From 0.157.0 to 0.163.0, memory grows with the square of the component's size when a nested function assigns a captured variable. The issue is open, and 0.164.0 no longer does it: its reproduction with 500 ternaries, run here on Node 26.15.1 (macOS arm64), peaked at 160 MiB on 0.156.0, 1,745 MiB on 0.163.0 and 74 MiB on 0.164.0. |
+  | [#43](https://github.com/react/compiler/issues/43) | Since 0.156.0, a callback `() => items?.[0].run()` passed to a hook makes the render read `items?.[0].run` as a cache key: with an empty list, it throws a `TypeError`. |
   | [#50](https://github.com/react/compiler/pull/50) | A pull request that takes a shared core out of the Oxc crate and adds an experimental SWC frontend. |
+
+  #22, #29, #31 and #43 were run here on 0.164.0 (Node 26.15.1, `react` 19.3.1, `reportDiagnostics: true`): each compiled with an empty `errors`, and rendered another result than the same component without the compiler.
 - **React 19.3:** the word "compiler" appears neither in the 19.3 blog post ([REACTDEV @fde7662 blog/2026/09/09/react-19-3.md](https://github.com/reactjs/react.dev/blob/fde76629141c5879fa67dd5c0266f39afbb984b6/src/content/blog/2026/09/09/react-19-3.md)) nor in the `19.3.0` CHANGELOG section ([react/react @e8738f0 CHANGELOG.md](https://github.com/react/react/blob/e8738f0c628b4c321c5ce8077390ba48a8208341/CHANGELOG.md)). The CHANGELOG has no 19.3.1 entry.
 
 ### Hook rules as implemented

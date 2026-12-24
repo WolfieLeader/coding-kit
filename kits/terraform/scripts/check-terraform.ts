@@ -579,14 +579,16 @@ function moduleCall(add: Add, file: string, block: Block, dir: Dir): void {
   if (!VCS_PREFIXES.some((prefix) => address.startsWith(prefix))) {
     return;
   }
-  const ref = params.get("ref") || params.get("rev") || "";
+  // Each getter reads its own parameter, and not the other's (go-getter v1.8.10: get_hg.go:59, get_git.go:71).
+  const parameter = address.startsWith("hg::") ? "rev" : "ref";
+  const ref = params.get(parameter) ?? "";
   if (!COMMIT_ID_RE.test(ref)) {
     add(
       "module-source-pin",
       file,
       source.line,
       `module ${name} takes ${where} at ${ref || "its default branch"}, which can move: ` +
-        "pin the full commit ID with ?ref=<40 hex characters>, and name the tag in a comment",
+        `pin the full commit ID with ?${parameter}=<40 hex characters>, and name the tag in a comment`,
     );
   }
 }

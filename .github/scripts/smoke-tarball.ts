@@ -7,8 +7,10 @@ import { pathToFileURL } from "node:url";
 // exact release tarball, and the consumer end-to-end test runs it on a fresh pack, so an API change
 // that breaks this call fails a pull request instead of a release.
 
-/** What a consumer runs, extends or reads by its path, and that no import below would miss. */
+/** What a consumer imports, runs, extends or reads by its path. */
 const SHIPPED = [
+  "dist/architecture/index.mjs",
+  "dist/vite-plus/index.mjs",
   "dist/bin/coding-kit.mjs",
   "dist/tsconfig/effect.json",
   "docs/opengrep.md",
@@ -19,6 +21,11 @@ const SHIPPED = [
 ] as const;
 
 export async function smokeTarball(packageDir: string): Promise<number> {
+  for (const file of SHIPPED) {
+    if (!existsSync(join(packageDir, file))) {
+      throw new Error(`Smoke check failed on packed tarball: ${file} is missing`);
+    }
+  }
   const load = (file: string) => import(pathToFileURL(join(packageDir, "dist", file)).href);
   const root = await load("index.mjs");
   const plugin = await load("plugin/index.mjs");
@@ -27,10 +34,10 @@ export async function smokeTarball(packageDir: string): Promise<number> {
   if (config.settings?.["coding-kit"]?.managed !== true || ruleCount < 100) {
     throw new Error(`Smoke check failed on packed tarball: rules=${ruleCount}`);
   }
-  for (const file of SHIPPED) {
-    if (!existsSync(join(packageDir, file))) {
-      throw new Error(`Smoke check failed on packed tarball: ${file} is missing`);
-    }
+  const vitePlus = await load("vite-plus/index.mjs");
+  const { lint, fmt } = vitePlus.defineVitePlusCodingKit({ lint: { runtime: ["node"], style: "plain" } });
+  if (lint?.settings?.["coding-kit"]?.managed !== true || fmt?.printWidth === undefined) {
+    throw new Error("Smoke check failed on packed tarball: defineVitePlusCodingKit() gives no managed lint and fmt");
   }
   return ruleCount;
 }

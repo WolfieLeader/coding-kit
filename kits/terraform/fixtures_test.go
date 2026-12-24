@@ -413,6 +413,14 @@ func TestChecks(t *testing.T) {
 			"main.tf": "module \"a\" {\n  source = \"hg::https://example.com/r?rev=tip\"\n}\n" +
 				"module \"b\" {\n  source = \"git::https://example.com/r.git//sub?ref=0123456789abcdef0123456789abcdef01234567\"\n}\n",
 		}, []string{"main.tf:2: module-source-pin"}},
+		// Each getter reads its own parameter, and takes the default branch when only the other one is there
+		// (go-getter v1.8.10: get_hg.go:59, get_git.go:71).
+		{"a commit in the parameter that the source's getter doesn't read", map[string]string{
+			"main.tf": "module \"a\" {\n  source = \"hg::https://example.com/a?ref=0123456789abcdef0123456789abcdef01234567\"\n}\n" +
+				"module \"b\" {\n  source = \"hg::https://example.com/b?rev=0123456789abcdef0123456789abcdef01234567\"\n}\n" +
+				"module \"c\" {\n  source = \"git::https://example.com/c.git?rev=0123456789abcdef0123456789abcdef01234567\"\n}\n" +
+				"module \"d\" {\n  source = \"github.com/org/d?rev=0123456789abcdef0123456789abcdef01234567\"\n}\n",
+		}, []string{"main.tf:2: module-source-pin", "main.tf:8: module-source-pin", "main.tf:11: module-source-pin"}},
 		// The engines get such an address over HTTP, so its ref pins nothing: only git:: makes it a repository.
 		{"a repository's https address without git::, whatever its ref", map[string]string{
 			"main.tf": "module \"a\" {\n  source = \"https://example.com/org/a.git\"\n}\nmodule \"b\" {\n  source = \"https://example.com/org/b.git?ref=main\"\n}\n" +
@@ -496,7 +504,8 @@ func TestCheckTerraformReport(t *testing.T) {
 	t.Parallel()
 
 	dir := project(t, map[string]string{
-		"main.tf":             "terraform {\n  backend \"local\" {}\n}\nmodule \"m\" {\n  source = \"github.com/org/m\"\n}\n",
+		"main.tf": "terraform {\n  backend \"local\" {}\n}\nmodule \"m\" {\n  source = \"github.com/org/m\"\n}\n" +
+			"module \"h\" {\n  source = \"hg::https://example.com/h?rev=tip\"\n}\n",
 		".terraform.lock.hcl": "provider \"registry.terraform.io/hashicorp/aws\" {\n  hashes = [\"h1:a\", \"h1:b\"]\n}\n",
 	})
 
@@ -506,6 +515,8 @@ func TestCheckTerraformReport(t *testing.T) {
 		"main.tf:2: state-locking: backend local keeps state on one machine, where nobody else sees it or its lock: use a remote backend that locks",
 		"main.tf:5: module-source-pin: module m takes github.com/org/m at its default branch, which can move: " +
 			"pin the full commit ID with ?ref=<40 hex characters>, and name the tag in a comment",
+		"main.tf:8: module-source-pin: module h takes hg::https://example.com/h at tip, which can move: " +
+			"pin the full commit ID with ?rev=<40 hex characters>, and name the tag in a comment",
 	}
 
 	var got []string

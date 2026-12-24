@@ -4,11 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
-import { withSuiteLock } from "./suite-lock.ts";
+import { SuiteLockTimeout, withSuiteLock } from "./suite-lock.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "coding-kit-lock-"));
+const said = vi.spyOn(console, "error").mockReturnValue();
+afterEach(() => {
+  said.mockClear();
+});
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
@@ -119,12 +123,38 @@ describe("withSuiteLock", () => {
     rmSync(lockPath);
   });
 
-  it("waits for a lock whose process runs, and says who has it", async () => {
+  // A push that waits for another worktree's tests looks hung when nothing says so.
+  it("says whom it waits for, and gets in when they are done", async () => {
+    const lockPath = join(dir, "held.lock");
+    const acquiredAt = new Date().toISOString();
+    writeFileSync(lockPath, JSON.stringify({ pid: process.pid, token: "a", acquiredAt, name: "x" }));
+    const waiting = withSuiteLock({ name: "tests", lockPath, timeoutMs: 10_000, pollIntervalMs: 1 }, () => "in");
+    await vi.waitFor(() => {
+      expect(said).toHaveBeenCalled();
+    });
+    rmSync(lockPath);
+    expect(await waiting).toBe("in");
+    expect(said.mock.calls).toStrictEqual([
+      [`waiting for tests lock (held by PID ${String(process.pid)}, since ${acquiredAt})`],
+    ]);
+  });
+
+  it("says nothing when the lock is free", async () => {
+    await withSuiteLock({ lockPath: join(dir, "free.lock") }, () => "in");
+    expect(said).not.toHaveBeenCalled();
+  });
+
+  it("ends with an error of its own that says who has the lock, and where it is", async () => {
     const lockPath = join(dir, "held.lock");
     await withSuiteLock({ lockPath }, async () => {
-      await expect(withSuiteLock({ lockPath, timeoutMs: 20, pollIntervalMs: 5 }, () => "in")).rejects.toThrow(
-        `held by PID ${String(process.pid)}`,
+      const late = withSuiteLock({ name: "tests", lockPath, timeoutMs: 20, pollIntervalMs: 5 }, () => "in");
+      await expect(late).rejects.toBeInstanceOf(SuiteLockTimeout);
+      await expect(late).rejects.toThrow(
+        new RegExp(String.raw`^Timed out waiting for tests lock \(held by PID ${String(process.pid)}, since \S+Z\): `),
       );
+      await expect(late).rejects.toThrow(lockPath);
+      // It looked several times, and spoke once.
+      expect(said).toHaveBeenCalledOnce();
     });
   });
 });

@@ -183,6 +183,20 @@ What Rolldown has for a faster build, or a faster page:
 | [`experimental.lazyBarrel`](https://github.com/rolldown/rolldown/blob/v1.6.0/docs/in-depth/lazy-barrel-optimization.md) | experimental, off by default | Skips the re-exports of a side-effect-free barrel that nothing uses. For one `Button` from `antd`: 250 modules in place of 2,986. |
 | [`experimental.chunkImportMap`](https://github.com/rolldown/rolldown/blob/v1.6.0/packages/rolldown/src/options/input-options.ts), in Vite [`build.chunkImportMap`](https://github.com/vitejs/vite/blob/v8.4.6/docs/config/build-options.md) | experimental, off by default | A changed chunk no longer changes the name of each chunk that imports it. Vite puts the map into the HTML that it builds. A server that renders its own HTML has to add `importmap.json` [before the first module script](https://github.com/vitejs/vite/blob/v8.4.6/docs/guide/backend-integration.md). |
 
+### Vitest 5.1.2, performance
+
+Read 2026-12-24, from the [docs at v5.1.2](https://github.com/vitest-dev/vitest/tree/v5.1.2/docs). npm `vitest` 5.1.2 (2026-11-25, MIT).
+
+| Topic | Fact |
+| --- | --- |
+| [Phases](https://github.com/vitest-dev/vitest/blob/v5.1.2/docs/guide/improving-performance.md#profile-first) | The `Duration` line gives each phase its share: `environment`, `import`, `transform`, `setup`, `worker` and `tests`. The shares are of the sum over all workers, which is usually longer than the run. "A run dominated by this phase [`tests`] has little to gain from configuration changes." |
+| [`vitest doctor`](https://github.com/vitest-dev/vitest/blob/v5.1.2/docs/guide/cli.md#vitest-doctor) | A command of Vitest itself. It runs the whole suite under other settings (`pool`, `isolate: false`, then fewer `maxWorkers`) and recommends the fastest one that passes. It runs `isolate: false` twice in a shuffled file order, and stops when the suite fails as it is. The npm package [`vitest-doctor`](https://www.npmjs.com/package/vitest-doctor) (0.4.3, 2026-09-18) is another project, and lists no repository. |
+| [`pool`](https://github.com/vitest-dev/vitest/blob/v5.1.2/docs/config/pool.md) | `forks` (child processes) is the default. `threads` talks to the main process faster, but has no `process.chdir()`, a change of `process.env.TZ` does nothing there, and some native libraries (`Prisma`, `bcrypt`, `canvas`) can crash. |
+| [`isolate`](https://github.com/vitest-dev/vitest/blob/v5.1.2/docs/config/isolate.md) | `true` by default: a new process or thread for each test file. With `false`, the files in one worker share modules and globals. It has no effect on `vmThreads` and `vmForks`. |
+| [`maxWorkers`](https://github.com/vitest-dev/vitest/blob/v5.1.2/docs/config/maxworkers.md) | All cores but one by default, and half of them in watch mode. Takes a number or a percentage. Every worker sends its transforms through one Vite server, "so past a certain count more workers make the run slower, not faster". |
+
+[perf.voidzero.dev](https://perf.voidzero.dev) has a prompt for coding agents for the first two rows: "Fix the slowest phase of your test run" and "Let vitest doctor tune your test suite".
+
 ### Biome 2.6.11
 
 - 895 lint rules in the schema; the docs metadata (`numberOrRules` 961) counts rules per language: js 569, html 141, jsx 102, ts 58, css 53, graphql 19, json 19 (879 unique group/rule names).
