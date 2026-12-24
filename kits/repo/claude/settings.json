@@ -59,6 +59,8 @@
       "Bash(gh repo delete *)",
       "Bash(terraform *apply*)",
       "Bash(terraform *destroy*)",
+      "Bash(tofu *apply*)",
+      "Bash(tofu *destroy*)",
       "Bash(kubectl *apply*)",
       "Bash(kubectl *delete*)",
       "Bash(helm *install*)",

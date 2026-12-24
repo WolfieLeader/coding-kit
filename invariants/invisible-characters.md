@@ -66,6 +66,42 @@ package role
 const flag = "🏴<U+E0061><U+E0064><U+E006D><U+E0069><U+E006E><U+E007F>" // bad
 ```
 
+## Bad: joiners in a row, which spell out hidden data
+
+```ts
+export const name = "ok<U+200C><U+200D><U+200C><U+200C>"; // bad
+```
+
+```go
+package role
+
+const name = "ok<U+200C><U+200D><U+200C><U+200C>" // bad
+```
+
+## Bad: a joiner between two English letters
+
+```ts
+export const role = "ad<U+200C>min"; // bad
+```
+
+```go
+package role
+
+const role = "ad<U+200C>min" // bad
+```
+
+## Bad: variation selectors with joiners between them
+
+```ts
+export const name = "ok<U+E0148><U+200D><U+E0165><U+200D><U+E016C>"; // bad
+```
+
+```go
+package role
+
+const name = "ok<U+E0148><U+200D><U+E0165><U+200D><U+E016C>" // bad
+```
+
 ## Bad: a direction override
 
 ```ts
@@ -95,13 +131,13 @@ const separator = "\u200b"
 ## Look-alike: an emoji made of several characters
 
 ```ts
-export const family = "👩<U+200D>💻 ❤<U+FE0F>";
+export const family = "👩<U+200D>💻 ❤<U+FE0F> 👁<U+FE0F><U+200D>🗨<U+FE0F>";
 ```
 
 ```go
 package role
 
-const family = "👩<U+200D>💻 ❤<U+FE0F>"
+const family = "👩<U+200D>💻 ❤<U+FE0F> 👁<U+FE0F><U+200D>🗨<U+FE0F>"
 ```
 
 ## Look-alike: a joiner that Persian needs
@@ -114,6 +150,18 @@ export const wants = "می<U+200C>خواهم";
 package role
 
 const wants = "می<U+200C>خواهم"
+```
+
+## Look-alike: a joiner between an English word and its Persian ending
+
+```ts
+export const plural = "API<U+200C>ها";
+```
+
+```go
+package role
+
+const plural = "API<U+200C>ها"
 ```
 
 ## Look-alike: the flag of Scotland

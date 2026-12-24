@@ -64,6 +64,11 @@ describe("AppError", () => {
     });
   });
 
+  it("keeps the internal message internal when a client error has no public one", () => {
+    const error = new AppError({ code: "NOT_FOUND", message: "Order ord_123 not found for tenant 7" });
+    expect(error.toPublicPayload().error.message).toBe("Resource not found");
+  });
+
   it("exposes safe public message for client errors without details", () => {
     const error = new AppError({
       code: "NOT_FOUND",

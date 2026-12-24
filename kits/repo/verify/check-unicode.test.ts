@@ -45,6 +45,32 @@ describe("check-unicode", () => {
     expect(scanTextForInvisibleChars("src/ok.ts", sample)).toStrictEqual([]);
   });
 
+  it("flags joiners that carry data", () => {
+    const sample = `const a = "ok\u200C\u200D\u200C\u200C";\nconst b = "ad\u200Cmin";\nconst c = "API\u200Cها";\n`;
+    expect(scanTextForInvisibleChars("src/a.ts", sample).map(({ line }) => line)).toStrictEqual([1, 2]);
+  });
+
+  // Git shows a file with a NUL byte as binary, so a reviewer sees no diff at all.
+  it.each(["a.ts", "a.svelte", "Dockerfile", "Makefile"])("reads %s with a NUL byte in it", (file) => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, file), "// \0\nexport const role = 1;\n");
+    expect(scanFilesForInvisibleChars(dir, [file])).toStrictEqual([{ file, line: 1, column: 4, codePoint: "U+0000" }]);
+  });
+
+  it("reads a script without an extension that has a NUL byte in it", () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, "deploy"), "#!/bin/sh\n# \0\n");
+    expect(scanFilesForInvisibleChars(dir, ["deploy"])).toHaveLength(1);
+  });
+
+  it("flags variation selectors that joiners keep apart", () => {
+    const hidden = [0xe0148, 0xe0165, 0xe016c].map((code) => `${String.fromCodePoint(code)}\u200D`).join("");
+    const sample = `const a = "ok${hidden}";\nconst b = "❤\uFE0F\u200D🔥";\nconst c = "👁\uFE0F\u200D🗨\uFE0F";\n`;
+    expect(scanTextForInvisibleChars("src/a.ts", sample)).toStrictEqual([
+      { file: "src/a.ts", line: 1, column: 14, codePoint: "U+E0148" },
+    ]);
+  });
+
   it("flags BOM after offset 0", () => {
     const findings = scanTextForInvisibleChars("src/bom.ts", "const a = 1;\n\uFEFFconst b = 2;\n");
     expect(findings).toStrictEqual([{ file: "src/bom.ts", line: 2, column: 1, codePoint: "U+FEFF" }]);

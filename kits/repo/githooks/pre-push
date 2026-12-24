@@ -13,6 +13,9 @@ terms="$(git rev-parse --git-common-dir)/info/private-terms"
 hooks=$(dirname "$0")
 msg=$(mktemp)
 trap 'rm -f "$msg"' EXIT
+# A commit that only another remote has is new to this one. Before the first fetch from a remote, all are.
+known="--remotes=$1"
+hint="if $1 has these commits already, run git fetch $1 first"
 
 while read -r local_ref local_sha remote_ref _remote_sha; do
 	case "$remote_ref" in
@@ -33,15 +36,21 @@ while read -r local_ref local_sha remote_ref _remote_sha; do
 				exit 1
 			fi
 		done
-		if git log -p "$local_sha" --not --remotes -- . ':!.githooks/pre-push' ':!kits/repo/githooks/pre-push' | grep -E '^\+' | grep -E "$HYGIENE_RE" >/dev/null 2>&1; then
-			echo "pre-push: outgoing diff contains a local workstation path or tailnet host" >&2
+		# --text and -a also read a file that .gitattributes or a NUL byte makes binary, and LC_ALL=C a line
+		# with a byte that is not UTF-8.
+		if git log -p --text "$local_sha" --not "$known" -- . ':!.githooks/pre-push' ':!kits/repo/githooks/pre-push' | LC_ALL=C grep -aE '^\+' | LC_ALL=C grep -aE "$HYGIENE_RE" >/dev/null 2>&1; then
+			echo "pre-push: outgoing diff contains a local workstation path or tailnet host; $hint" >&2
 			exit 1
 		fi
 		if [ -f "$terms" ]; then
-			if git log -p "$local_sha" --not --remotes | grep -Eif "$terms" >/dev/null 2>&1; then
-				echo "pre-push: outgoing commits matched a private term in .git/info/private-terms" >&2
-				exit 1
-			fi
+			status=0
+			git log -p --text "$local_sha" --not "$known" | LC_ALL=C grep -aEif "$terms" >/dev/null 2>&1 || status=$?
+			case "$status" in
+			0) echo "pre-push: outgoing commits matched a private term in .git/info/private-terms; $hint" >&2 ;;
+			1) continue ;;
+			*) echo "pre-push: grep can't read .git/info/private-terms; fix its pattern" >&2 ;;
+			esac
+			exit 1
 		fi
 	fi
 done

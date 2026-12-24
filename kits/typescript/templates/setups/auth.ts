@@ -1,4 +1,4 @@
-import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
+import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
 
 /**
  * Copy-and-adapt authentication primitives for Node 26+.
@@ -6,7 +6,8 @@ import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:c
  * - Passwords: use Node 26 native `crypto.argon2` when running on OpenSSL 3.2+ or `scrypt`
  *   as shown below with explicit OWASP cost parameters (`N=16384, r=8, p=5`) and constant-time
  *   digest comparison.
- * - JWT / JWS: use `jose` v6 (`jwtVerify` with explicit `algorithms`, `issuer`, and `audience`).
+ * - JWT / JWS: use `jose` v6 (`jwtVerify` with explicit `algorithms`, `issuer`, `audience` and a
+ *   required `exp`: without it, a token that never expires passes).
  * - Never use `bcrypt`/`bcryptjs` (72-byte silent truncation) or `jsonwebtoken`.
  */
 
@@ -56,7 +57,12 @@ export async function hashPassword(password: string): Promise<string> {
   return `scrypt$${String(DEFAULT_SCRYPT_N)}$${String(DEFAULT_SCRYPT_R)}$${String(DEFAULT_SCRYPT_P)}$${salt.toString("base64url")}$${derived.toString("base64url")}`;
 }
 
-export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
+/** Pass `undefined` when there is no such user: the same work is done, so the time doesn't tell. */
+export async function verifyPassword(password: string, storedHash: string | undefined): Promise<boolean> {
+  if (storedHash === undefined) {
+    await hashPassword(password);
+    return false;
+  }
   const parts = storedHash.split("$");
   if (parts.length !== 6 || parts[0] !== "scrypt") {
     return false;
@@ -104,14 +110,14 @@ export async function verifyPassword(password: string, storedHash: string): Prom
   }
 }
 
-/** Constant-time string comparison for bearer tokens, webhook HMAC digests, and API keys. */
+/**
+ * Constant-time string comparison for bearer tokens, webhook HMAC digests, and API keys. Digests are
+ * compared, so the time doesn't tell the length either. An empty string equals nothing: a secret that
+ * was never set must not let an empty token in.
+ */
 export function constantTimeEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, "utf8");
-  const bufB = Buffer.from(b, "utf8");
-  if (bufA.length !== bufB.length) {
-    return false;
-  }
-  return timingSafeEqual(bufA, bufB);
+  const digest = (text: string): Buffer => createHash("sha256").update(text).digest();
+  return timingSafeEqual(digest(a), digest(b)) && a !== "";
 }
 
 /**
@@ -124,6 +130,7 @@ export function constantTimeEqual(a: string, b: string): boolean {
  *   algorithms: ["EdDSA", "ES256"],
  *   issuer: config.jwtIssuer,
  *   audience: config.jwtAudience,
+ *   requiredClaims: ["exp"],
  * });
  * ```
  */

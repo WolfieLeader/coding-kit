@@ -29,7 +29,7 @@ function cleanGitEnv(): NodeJS.ProcessEnv {
 const STEP_ENV = cleanGitEnv();
 
 function gitLines(gitArgs: readonly string[]): { readonly ok: boolean; readonly lines: string[] } {
-  const res = spawnSync("git", gitArgs, { encoding: "utf8", env: STEP_ENV });
+  const res = spawnSync("git", ["-c", "core.quotePath=false", ...gitArgs], { encoding: "utf8", env: STEP_ENV });
   if (res.status !== 0) {
     return { ok: false, lines: [] };
   }

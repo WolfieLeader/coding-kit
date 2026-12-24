@@ -67,7 +67,7 @@ export function report(line: string): void {
 
 ## strict-option
 
-Turning off a strict option makes every error of that kind disappear, and the check is green. [`check-diff-integrity.ts`](verify/check-diff-integrity.ts) reads the branch's diff for it.
+Turning off a strict option makes every error of that kind disappear, and the check is green. [`check-diff-integrity.ts`](verify/check-diff-integrity.ts) compares each `tsconfig.json` with the main branch.
 
 ❌ No reason:
 
@@ -103,7 +103,7 @@ A baseline (`oxlint-suppressions.json`) lets an old repository start with the ru
 
 ## exotic-spec
 
-A package from a branch, from a web address, or at `latest` can be other code tomorrow. [`check-deps.ts`](verify/check-deps.ts) checks `package.json`.
+A package from a branch, from a web address, or at `latest` or `>=1` can be other code tomorrow. [`check-deps.ts`](verify/check-deps.ts) checks `package.json`, and `pnpm-lock.yaml` for the packages that a catalog, an override or another package asked for.
 
 ❌ Whatever is on that branch today:
 

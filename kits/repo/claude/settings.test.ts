@@ -24,6 +24,8 @@ describe("Claude Code settings template", () => {
     "terraform apply -auto-approve",
     "terraform -chdir=infra apply",
     "terraform -chdir=infra destroy -auto-approve",
+    "tofu apply -auto-approve",
+    "tofu -chdir=infra destroy",
     "kubectl -n prod apply -f app.yaml",
     "kubectl --context prod delete pod api",
     "helm -n prod upgrade --install api ./chart",

@@ -8,7 +8,7 @@ import { errorResponse, jsonResponse } from "../ts/respond.ts";
  *
  * Replace `handleGetInvoice` with your real HTTP handler (e.g., `app.request(...)`
  * in Hono or a TanStack Start server handler) and keep the full caller matrix:
- * anonymous -> 401, wrong role -> 403, cross-tenant -> 403/404, owner -> 200.
+ * anonymous -> 401, wrong role -> 403, cross-tenant -> 404, owner -> 200.
  */
 
 interface Principal {
@@ -33,9 +33,9 @@ function handleGetInvoice(principal: Principal | null, invoiceId: string): Respo
   if (invoice === undefined) {
     return errorResponse(new AppError({ code: "NOT_FOUND", message: "Invoice not found." }));
   }
-  // Enforce tenant isolation BEFORE role or field checks.
+  // Enforce tenant isolation BEFORE role or field checks. Not 403, which says that the invoice exists.
   if (invoice.tenantId !== principal.tenantId) {
-    return errorResponse(new AppError({ code: "FORBIDDEN", message: "Access denied." }));
+    return errorResponse(new AppError({ code: "NOT_FOUND", message: "Invoice of another tenant." }));
   }
   if (principal.role !== "admin") {
     return errorResponse(new AppError({ code: "FORBIDDEN", message: "Admin role required." }));
@@ -58,10 +58,10 @@ describe("authorization matrix and response security invariants", () => {
       expectedStatus: 403,
     },
     {
-      name: "admin from another tenant is rejected with 403 (cross-tenant isolation)",
+      name: "admin from another tenant gets the 404 of an invoice that doesn't exist (cross-tenant isolation)",
       principal: { userId: "u2", tenantId: "tenant_b", role: "admin" },
       invoiceId: "inv_1",
-      expectedStatus: 403,
+      expectedStatus: 404,
     },
     {
       name: "missing resource returns 404 for authenticated caller",

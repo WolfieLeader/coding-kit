@@ -31,6 +31,7 @@ const DECIDES_RE = new RegExp(
     String.raw`^scripts/(?:verify|check-[^/]+)\.[cm]?[tj]s$`,
     String.raw`(?:^|/)\.claude/settings\.json$`,
     String.raw`(?:^|/)CODEOWNERS$`,
+    String.raw`(?:^|/)\.gitattributes$`,
     String.raw`(?:^|/)(?:oxlint|eslint|vitest|playwright|stylelint|knip)(?:\.config)?\.[cm]?[tj]sx?$`,
     String.raw`(?:^|/)(?:\.oxlintrc|biome|knip|\.htmlvalidate)\.jsonc?$`,
     String.raw`(?:^|/)tsconfig(?:\.[^/]+)?\.json$`,
@@ -56,7 +57,40 @@ const STRICT_OPTION = [
   "erasableSyntaxOnly",
   "verbatimModuleSyntax",
 ].join("|");
-const OPTION_RE = new RegExp(String.raw`"(${STRICT_OPTION})"\s*:\s*(true|false)\b(?:[^/]*//\s*(\S.*))?`);
+const OPTION_RE = new RegExp(String.raw`"(${STRICT_OPTION})"\s*:\s*(true|false)\b`, "g");
+/** A string, which may hold "//", or a comment. */
+const COMMENT_RE = /"(?:[^"\\\n]|\\.)*"|\/\/.*|\/\*[\s\S]*?\*\//g;
+const TSCONFIG_RE = /(?:^|\/)tsconfig[^/]*\.json$/;
+
+/** Each strict option that a tsconfig sets, and the comment on the line of its value. */
+function strictOptions(text: string): Map<string, { readonly isOn: boolean; readonly reason: string | undefined }> {
+  const comments = [...text.matchAll(COMMENT_RE)].filter(([part]) => !part.startsWith('"'));
+  const bare = text.replace(COMMENT_RE, (part) => (part.startsWith('"') ? part : part.replaceAll(/[^\n]/g, " ")));
+  return new Map(
+    [...bare.matchAll(OPTION_RE)].map(({ 0: match, 1: option = "", 2: value, index }) => {
+      const end = index + match.length;
+      const next = comments.find((comment) => comment.index >= end);
+      const isBeside = next !== undefined && !text.slice(end, next.index).includes("\n");
+      return [option, { isOn: value === "true", reason: isBeside ? /^\/\/\s*(\S.*)/.exec(next[0])?.[1] : undefined }];
+    }),
+  );
+}
+
+/** Compares a tsconfig with what it was, since a diff can show a value without its option. */
+export function auditStrict(file: string, before: string, after: string): DiffAudit {
+  const stops: string[] = [];
+  const looks: string[] = [];
+  const was = strictOptions(before);
+  const is = strictOptions(after);
+  for (const [option, { isOn, reason }] of is) {
+    if (isOn || was.get(option)?.isOn === false) continue;
+    if (reason === undefined) stops.push(`${file} turns off "${option}": say why in a comment on that line`);
+    else looks.push(`${file} turns off "${option}": ${reason}`);
+  }
+  const gone = [...was].filter(([option, { isOn }]) => isOn && !is.has(option)).map(([option]) => option);
+  if (gone.length > 0) looks.push(`${file} no longer sets ${list(gone)}`);
+  return { stops, looks };
+}
 
 const SKIP_RE =
   /\b(?:it|test|describe|suite)(?:\.\w+)*\.(?:skip|only|todo|fails|fixme|skipIf|runIf)\b|\b(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|\bt\.Skip(?:f|Now)?\s*\(|^\/\/go:build\s+ignore\b/;
@@ -66,6 +100,8 @@ const ASSERTION_RE = /\b(?:expect(?:\.\w+)?|assert\w*(?:\.\w+)?|require\.\w+|t\.
 const WEAK_RE = /\.(?:toBeTruthy|toBeDefined)\s*\(\s*\)/;
 
 type FileDiff = {
+  /** Its name before the branch. */
+  readonly from: string;
   readonly file: string;
   isDeleted: boolean;
   readonly added: string[];
@@ -75,9 +111,9 @@ type FileDiff = {
 function parseDiff(diff: string): FileDiff[] {
   const files: FileDiff[] = [];
   for (const line of diff.split("\n")) {
-    const file = /^diff --git "?a\/.+? "?b\/(.+?)"?$/.exec(line)?.[1];
+    const [, from, file] = /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/.exec(line) ?? [];
     const current = files.at(-1);
-    if (file !== undefined) files.push({ file, isDeleted: false, added: [], removed: [] });
+    if (from !== undefined && file !== undefined) files.push({ from, file, isDeleted: false, added: [], removed: [] });
     else if (current === undefined || line.startsWith("--- ") || line.startsWith("+++ ")) continue;
     else if (line.startsWith("deleted file mode ")) current.isDeleted = true;
     else if (line.startsWith("+")) current.added.push(line.slice(1).trim());
@@ -102,24 +138,10 @@ function list(items: readonly string[]): string {
   return items.slice(0, 5).join("; ") + (more > 0 ? ` and ${String(more)} more` : "");
 }
 
-/** Reads a diff made with `git diff --unified=0 --find-renames`. */
-export function auditDiff(diff: string): DiffAudit {
-  const stops: string[] = [];
+/** What a reviewer should look at in a diff made with `git diff --text --unified=0 --find-renames`. */
+export function auditDiff(diff: string): readonly string[] {
   const looks: string[] = [];
   const files = parseDiff(diff);
-
-  for (const { file, added, removed } of files.filter((one) => /(?:^|\/)tsconfig[^/]*\.json$/.test(one.file))) {
-    for (const line of added) {
-      const [, option, value, reason] = OPTION_RE.exec(line) ?? [];
-      if (option === undefined || value !== "false") continue;
-      if (reason === undefined) stops.push(`${file} turns off "${option}": say why in a comment on that line`);
-      else looks.push(`${file} turns off "${option}": ${reason}`);
-    }
-    const kept = added.map((line) => OPTION_RE.exec(line)?.[1]);
-    const gone = removed.map((line) => OPTION_RE.exec(line)).filter((found) => found?.[2] === "true");
-    const names = gone.map((found) => found?.[1] ?? "").filter((name) => !kept.includes(name));
-    if (names.length > 0) looks.push(`${file} no longer sets ${list(names)}`);
-  }
 
   const tests = files.filter(({ file }) => TEST_FILE_RE.test(file));
   const deleted = tests.filter((one) => one.isDeleted).map(({ file }) => file);
@@ -144,7 +166,7 @@ export function auditDiff(diff: string): DiffAudit {
   const decides = files.map(({ file }) => file).filter((file) => DECIDES_RE.test(file));
   if (decides.length > 0) looks.push(`files that decide what passes: ${list(decides)}`);
 
-  return { stops, looks };
+  return looks;
 }
 
 /** Violations for each rule in Oxlint's `oxlint-suppressions.json`, whose files may move. */
@@ -186,13 +208,17 @@ function main(): void {
   const diff =
     base === undefined
       ? undefined
-      : git(["-c", "diff.noprefix=false", "diff", "--no-ext-diff", "--unified=0", "--find-renames", base]);
+      : git(["-c", "diff.noprefix=false", "diff", "--no-ext-diff", "--text", "--unified=0", "--find-renames", base]);
   if (base === undefined || diff === undefined) {
     console.error(`diff integrity: no commit in common with ${ref}: fetch it, or pass another base`);
     process.exit(2);
   }
 
-  const { stops, looks } = auditDiff(diff);
+  const strict = parseDiff(diff)
+    .filter(({ file, isDeleted }) => TSCONFIG_RE.test(file) && !isDeleted && existsSync(file))
+    .map(({ from, file }) => auditStrict(file, git(["show", `${base}:${from}`]) ?? "", readFileSync(file, "utf8")));
+  const stops = strict.flatMap((one) => one.stops);
+  const looks = [...strict.flatMap((one) => one.looks), ...auditDiff(diff)];
   const baselines = git(["ls-files", "--cached", "--others", "--exclude-standard", "*oxlint-suppressions.json"]) ?? "";
   const grown = baselines
     .split("\n")

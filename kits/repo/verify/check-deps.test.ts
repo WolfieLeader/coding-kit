@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { checkLockfileSingletons, checkPackageJsonDeps } from "./check-deps.ts";
+import { checkLockfileSingletons, checkLockfileSources, checkPackageJsonDeps } from "./check-deps.ts";
 
 describe("check-deps", () => {
   it("accepts exact registry and workspace specs and rejects exotic or wildcard specs", () => {
@@ -22,6 +22,96 @@ describe("check-deps", () => {
       },
     });
     expect(bad.map((v) => v.pkg).toSorted()).toStrictEqual(["bar", "baz", "foo", "qux"]);
+  });
+
+  it.each([
+    "owner/repo",
+    "owner/repo#semver:^1.0.0",
+    "git@github.com:owner/repo.git",
+    "git://example.com/repo.git",
+    "ssh://git@example.com/repo.git",
+    "gist:11081aaa281",
+    "file:../left-pad",
+    "npm:left-pad",
+    "npm:left-pad@latest",
+    "next",
+    "0.72-stable",
+    "x",
+    "",
+    ">=0",
+    "^1.0.0 || >=3",
+  ])("rejects %j, which can be other code tomorrow", (spec) => {
+    expect(checkPackageJsonDeps({ dependencies: { pkg: spec } })).toHaveLength(1);
+  });
+
+  it.each([
+    "1.2.3-beta.1+build.5",
+    "~1.2",
+    "1.x",
+    ">= 1.2.0 < 3",
+    "1.0.0 - 2.0.0",
+    "^18.0.0 || ^19.0.0",
+    "workspace:^",
+    "catalog:",
+    "catalog:react",
+    "npm:@scope/left-pad@^1.3.0",
+    "jsr:^1.0.0",
+  ])("accepts %j", (spec) => {
+    expect(checkPackageJsonDeps({ dependencies: { pkg: spec } })).toStrictEqual([]);
+  });
+
+  // A catalog, an override or another package's own dependency never shows in package.json.
+  it("rejects a locked package that no registry serves", () => {
+    const lock = [
+      "lockfileVersion: '9.0'",
+      "packages:",
+      "  '@scope/ok@1.2.3':",
+      "    resolution: {integrity: sha512-abc}",
+      "  a@https://codeload.github.com/acme/a/tar.gz/0123abc:",
+      "    resolution: {tarball: https://codeload.github.com/acme/a/tar.gz/0123abc}",
+      "  '@scope/b@git+https://example.com/b.git#0123abc':",
+      "    resolution: {type: git}",
+      "  c@file:../c:",
+      "    resolution: {directory: ../c, type: directory}",
+      "snapshots:",
+      "  d@https://example.com/d.tgz: {}",
+    ].join("\n");
+    expect(checkLockfileSources(lock).map(({ kind, pkg }) => `${kind} ${pkg}`)).toStrictEqual([
+      "exotic-spec a",
+      "exotic-spec @scope/b",
+      "exotic-spec c",
+    ]);
+  });
+
+  it("rejects a version whose tarball comes from no registry, and says from where", () => {
+    const lock = [
+      "packages:",
+      "  left-pad@1.3.0:",
+      "    resolution: {integrity: sha512-abc, tarball: https://example.com/left-pad-1.3.0.tgz}",
+      "  ok@1.0.0:",
+      "    resolution: {integrity: sha512-abc, tarball: https://registry.npmjs.org/ok/-/ok-1.0.0.tgz}",
+    ].join("\n");
+    expect(checkLockfileSources(lock)).toHaveLength(1);
+    expect(checkLockfileSources(lock)[0]?.detail).toContain('"https://example.com/left-pad-1.3.0.tgz"');
+    expect(checkLockfileSources(lock, ["registry.npmjs.org", "example.com"])).toStrictEqual([]);
+  });
+
+  // pnpm writes the first with `injectWorkspacePackages`, and the second for `devEngines.runtime`.
+  it("accepts the workspace's own package and a runtime, and no other folder", () => {
+    const lock = [
+      "importers:",
+      "  .: {}",
+      "  packages/ui:",
+      "    dependencies: {}",
+      "packages:",
+      "  '@acme/ui@file:packages/ui':",
+      "    resolution: {directory: packages/ui, type: directory}",
+      "  node@runtime:24.4.1:",
+      "    resolution: {type: variations}",
+      "  '@acme/other@file:../other':",
+      "    resolution: {directory: ../other, type: directory}",
+    ].join("\n");
+    expect(checkLockfileSources(lock).map(({ pkg }) => pkg)).toStrictEqual(["@acme/other"]);
   });
 
   it("detects duplicate singleton package versions in pnpm-lock.yaml", () => {

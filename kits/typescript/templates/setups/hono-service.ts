@@ -1,4 +1,4 @@
-import { AppError, isAppError } from "../ts/errors.ts";
+import { AppError, type ErrorCode, isAppError } from "../ts/errors.ts";
 import type { Logger } from "../ts/logger.ts";
 import { errorResponse, jsonResponse } from "../ts/respond.ts";
 
@@ -6,7 +6,7 @@ import { errorResponse, jsonResponse } from "../ts/respond.ts";
  * Copy-and-adapt Hono 5 service starter (+ optional Effect bridge).
  *
  * Wire into `new Hono()` in your service entrypoint:
- * - Register `bodyLimit` (from `hono/body-limit`) and `securityHeadersMiddleware` on all routes.
+ * - Register `bodyLimit` (from `hono/body-limit`) and `secureHeaders` (from `hono/secure-headers`) on all routes.
  * - Register `createErrorHandler(logger)` via `app.onError(...)`.
  * - Expose `/healthz` (process alive) and `/readyz` (dependencies reachable).
  * - Use `runEffectHandler` (or `ManagedRuntime` in full-Effect services) to run Effect 4 inside Hono routes.
@@ -23,6 +23,13 @@ export function applySecurityHeaders(response: Response, options: { readonly sen
   headers.set("x-content-type-options", "nosniff");
   headers.set("referrer-policy", "strict-origin-when-cross-origin");
   headers.set("x-frame-options", "DENY");
+  const defaults = {
+    "strict-transport-security": "max-age=31536000",
+    "content-security-policy": "frame-ancestors 'none'",
+  };
+  for (const [name, value] of Object.entries(defaults)) {
+    if (!headers.has(name)) headers.set(name, value);
+  }
   if (options.sensitive === true) {
     headers.set("cache-control", "no-store");
   }
@@ -33,6 +40,29 @@ export function applySecurityHeaders(response: Response, options: { readonly sen
   });
 }
 
+/** Hono's `HTTPException`: its middleware throws one for 401, 403 and 413, with the answer inside. */
+function isHttpException(err: unknown): err is Error & { readonly status: number; readonly getResponse: () => Response } {
+  return err instanceof Error && "getResponse" in err && "status" in err;
+}
+
+const REFUSAL_CODES: ReadonlyMap<number, ErrorCode> = new Map([
+  [401, "UNAUTHORIZED"],
+  [403, "FORBIDDEN"],
+  [404, "NOT_FOUND"],
+  [409, "CONFLICT"],
+  [429, "RATE_LIMITED"],
+]);
+
+/** Keeps its status and its headers, such as `www-authenticate`. Its message is for the log. */
+function refusal(err: { readonly status: number; readonly getResponse: () => Response }, requestId?: string): Response {
+  const code = REFUSAL_CODES.get(err.status) ?? "BAD_REQUEST";
+  const headers = new Headers(err.getResponse().headers);
+  headers.delete("content-length");
+  const options = requestId === undefined ? { headers } : { headers, requestId };
+  const answer = errorResponse(new AppError({ code, message: code }), options);
+  return new Response(answer.body, { status: err.status, headers: answer.headers });
+}
+
 export function createErrorHandler(logger: Logger): (err: unknown, requestId?: string) => Response {
   return (err: unknown, requestId?: string): Response => {
     const opts = requestId !== undefined ? { requestId } : {};
@@ -41,6 +71,11 @@ export function createErrorHandler(logger: Logger): (err: unknown, requestId?: s
         logger.error("request_failed", { code: err.code, status: err.status, requestId });
       }
       return errorResponse(err, opts);
+    }
+
+    if (isHttpException(err) && err.status < 500) {
+      logger.info("request_refused", { status: err.status, reason: err.message, requestId });
+      return refusal(err, requestId);
     }
 
     logger.error("unhandled_request_error", {

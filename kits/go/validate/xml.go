@@ -34,8 +34,8 @@ func ParseXML[T any](v *validator.Validate, data []byte) (T, error) {
 	}
 	typ := reflect.TypeFor[T]()
 	var out bytes.Buffer
-	w := xmlWriter{jsontext.NewEncoder(&out, jsontext.AllowDuplicateNames(true))}
-	if err := w.value(typ, root, ""); err != nil {
+	w := xmlWriter{enc: jsontext.NewEncoder(&out, jsontext.AllowDuplicateNames(true))}
+	if err := w.value(typ, root); err != nil {
 		if e, ok := errors.AsType[*Error](err); ok {
 			e.Issues = safeIssues(typ, e.Issues)
 
@@ -118,19 +118,22 @@ func xmlTree(data []byte) (*xmlNode, error) {
 
 // xmlWriter writes an element tree as the JSON a T decodes from, so that
 // Parse runs every check on it and reports each at its JSON path.
-type xmlWriter struct{ enc *jsontext.Encoder }
+type xmlWriter struct {
+	enc *jsontext.Encoder
+	at  trail
+}
 
-// value writes n as a t at path. A nil t is a member T does not have: n's own
-// shape decides what to write, and Parse reports the member as unknown_key.
-func (w xmlWriter) value(t reflect.Type, n *xmlNode, path string) error {
+// value writes n as a t. A nil t is a member T does not have: n's own shape
+// decides what to write, and Parse reports the member as unknown_key.
+func (w *xmlWriter) value(t reflect.Type, n *xmlNode) error {
 	t = derefAll(t)
 	switch {
 	case t != nil && n.structured() && n.hasText():
-		return fail(http.StatusBadRequest, path, "invalid_type")
+		return fail(http.StatusBadRequest, w.at.path(), "invalid_type")
 	case xmlList(t) && len(n.attrs) == 0 && !n.hasText():
-		return w.list(t.Elem(), n.children, path)
+		return w.list(t.Elem(), n.children)
 	case n.structured():
-		return w.object(t, n, path)
+		return w.object(t, n)
 	case xmlObject(t) && !n.hasText():
 		return errors.Join(w.enc.WriteToken(jsontext.BeginObject), w.enc.WriteToken(jsontext.EndObject))
 	default:
@@ -138,14 +141,16 @@ func (w xmlWriter) value(t reflect.Type, n *xmlNode, path string) error {
 	}
 }
 
-func (w xmlWriter) list(t reflect.Type, items []*xmlNode, path string) error {
+func (w *xmlWriter) list(t reflect.Type, items []*xmlNode) error {
 	if err := w.enc.WriteToken(jsontext.BeginArray); err != nil {
 		return err
 	}
 	for i, item := range items {
-		if err := w.value(t, item, path+"/"+strconv.Itoa(i)); err != nil {
+		w.at = append(w.at, strconv.Itoa(i))
+		if err := w.value(t, item); err != nil {
 			return err
 		}
+		w.at = w.at[:len(w.at)-1]
 	}
 
 	return w.enc.WriteToken(jsontext.EndArray)
@@ -153,12 +158,12 @@ func (w xmlWriter) list(t reflect.Type, items []*xmlNode, path string) error {
 
 // object writes n's attributes, then its children grouped by name in the
 // order each name first appears.
-func (w xmlWriter) object(t reflect.Type, n *xmlNode, path string) error {
+func (w *xmlWriter) object(t reflect.Type, n *xmlNode) error {
 	if err := w.enc.WriteToken(jsontext.BeginObject); err != nil {
 		return err
 	}
 	for _, a := range n.attrs {
-		if err := w.member(t, a.Name.Local, []*xmlNode{{text: []byte(a.Value)}}, path); err != nil {
+		if err := w.member(t, a.Name.Local, []*xmlNode{{text: []byte(a.Value)}}); err != nil {
 			return err
 		}
 	}
@@ -171,7 +176,7 @@ func (w xmlWriter) object(t reflect.Type, n *xmlNode, path string) error {
 		byName[c.name] = append(byName[c.name], c)
 	}
 	for _, name := range names {
-		if err := w.member(t, name, byName[name], path); err != nil {
+		if err := w.member(t, name, byName[name]); err != nil {
 			return err
 		}
 	}
@@ -181,9 +186,10 @@ func (w xmlWriter) object(t reflect.Type, n *xmlNode, path string) error {
 
 // member writes nodes as t's member name: as one list when the member is a
 // list, and otherwise each under the name, so Parse reports a repeat.
-func (w xmlWriter) member(t reflect.Type, name string, nodes []*xmlNode, path string) error {
+func (w *xmlWriter) member(t reflect.Type, name string, nodes []*xmlNode) error {
 	mt := xmlMember(t, name)
-	path += "/" + pointerToken(name)
+	w.at = append(w.at, name)
+	defer func() { w.at = w.at[:len(w.at)-1] }()
 	if lt := derefAll(mt); xmlList(lt) {
 		if err := w.enc.WriteToken(jsontext.String(name)); err != nil {
 			return err
@@ -192,13 +198,13 @@ func (w xmlWriter) member(t reflect.Type, name string, nodes []*xmlNode, path st
 			nodes = nil // a lone empty element is the empty list
 		}
 
-		return w.list(lt.Elem(), nodes, path)
+		return w.list(lt.Elem(), nodes)
 	}
 	for _, n := range nodes {
 		if err := w.enc.WriteToken(jsontext.String(name)); err != nil {
 			return err
 		}
-		if err := w.value(mt, n, path); err != nil {
+		if err := w.value(mt, n); err != nil {
 			return err
 		}
 	}
@@ -208,7 +214,7 @@ func (w xmlWriter) member(t reflect.Type, name string, nodes []*xmlNode, path st
 
 // scalar writes text as a number or a bool when t is one and the text spells
 // one, and as a string otherwise.
-func (w xmlWriter) scalar(t reflect.Type, text []byte) error {
+func (w *xmlWriter) scalar(t reflect.Type, text []byte) error {
 	if t != nil && !opaque(t) {
 		trimmed := jsontext.Value(bytes.Trim(text, xmlSpace))
 		switch t.Kind() {

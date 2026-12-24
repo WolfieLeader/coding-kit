@@ -48,8 +48,20 @@ export type RunVerificationOptions = {
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 256 * 1024;
 const SAFE_SEGMENT_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
-const SECRET_VALUE_RE =
-  /((?:bearer|token|api[_-]?key|secret|password|authorization)\s*[:=]\s*["']?)[^\s"',;}]+/gi;
+/**
+ * What follows one of the names: `token=x`, `"password": "x y"`, the same inside a JSON string, whose quotes
+ * are `\\"`, or a quoted value that was cut before its end.
+ */
+function secretAfter(names: string, unquoted: string): RegExp {
+  const quoted = String.raw`(\\*)(["'])[\s\S]*?(?:(?<!\\)\2\3|$)`;
+  return new RegExp(String.raw`((?:${names})\\*["']?\s*[:=]\s*)(?:${quoted}|${unquoted})`, "gi");
+}
+const SECRET_RES: readonly RegExp[] = [
+  // `Authorization: Bearer x`, or any other scheme.
+  secretAfter("authorization", String.raw`(?:[\w-]+[ \t]+)?[^\s",;}]+`),
+  secretAfter("token|api[_-]?key|secret|password|bearer", String.raw`[^\s",;}]+`),
+  /\b(bearer\s+)[\w.~+/-]+=*/gi,
+];
 
 function assertSafeSegment(value: string, label: string): string {
   if (!SAFE_SEGMENT_RE.test(value) || value.includes("..")) {
@@ -68,7 +80,7 @@ function sanitizeUrl(rawUrl: string): string {
 }
 
 function redactText(text: string): string {
-  return text.replace(SECRET_VALUE_RE, "$1[REDACTED]");
+  return SECRET_RES.reduce((redacted, secret) => redacted.replace(secret, "$1[REDACTED]"), text);
 }
 
 async function readBoundedText(response: Response, maxBytes: number): Promise<{ readonly text: string; readonly truncated: boolean }> {

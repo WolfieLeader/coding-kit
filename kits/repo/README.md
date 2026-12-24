@@ -38,7 +38,7 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
 | [`locked-disable`](RULES.md#locked-disable) | A comment that turns off a locked rule, or all of them |
 | [`strict-option`](RULES.md#strict-option) | A strict compiler option turned off with no reason |
 | [`lint-baseline`](RULES.md#lint-baseline) | New violations in the list of old ones |
-| [`exotic-spec`](RULES.md#exotic-spec) | A package from a branch, from a web address, or at `latest` |
+| [`exotic-spec`](RULES.md#exotic-spec) | A package from a branch, from a web address, or at `latest`, also one that another package brings |
 | [`duplicate-singleton`](RULES.md#duplicate-singleton) | Two versions of React, Effect or Drizzle |
 | [`invisible-character`](RULES.md#invisible-character) | A character that shows nothing or turns the text around |
 | [`bundle-leak`](RULES.md#bundle-leak) | A word that must never be in a bundle |
