@@ -12,15 +12,27 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+/** The entries of `package.json`, as the real one has them. */
+const ENTRIES = {
+  ".": { import: "./dist/index.mjs" },
+  "./architecture": { import: "./dist/architecture/index.mjs" },
+  "./plugin": { import: "./dist/plugin/index.mjs" },
+  "./vite-plus": { import: "./dist/vite-plus/index.mjs" },
+};
+
 /** An unpacked package with as many rules, and without one of its files, or with another text in some. */
 function unpacked(ruleCount: number, missing?: string, changed: Readonly<Record<string, string>> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "smoke-"));
-  dirs.push(dir);
+  const root = mkdtempSync(join(tmpdir(), "smoke-"));
+  dirs.push(root);
+  const dir = join(root, "node_modules", "coding-kit");
   const files = {
+    "package.json": JSON.stringify({ exports: ENTRIES }),
     "dist/index.mjs":
       'export const defineCodingKitConfig = () => ({ settings: { "coding-kit": { managed: true } } });\n',
     "dist/plugin/index.mjs": `export const codingKitPlugin = { rules: { ...Array(${String(ruleCount)}).fill({}) } };\n`,
-    "dist/architecture/index.mjs": "",
+    // The real one imports these two peers, which the tarball doesn't hold.
+    "dist/architecture/index.mjs":
+      'import "oxc-parser";\nimport "oxc-resolver";\nexport function checkArchitecture() { return []; }\n',
     "dist/vite-plus/index.mjs":
       'export const defineVitePlusCodingKit = () => ({ lint: { settings: { "coding-kit": { managed: true } } }, fmt: { printWidth: 120 } });\n',
     "dist/bin/coding-kit.mjs": "",
@@ -55,6 +67,24 @@ describe("smokeTarball", () => {
     const text = `export const defineVitePlusCodingKit = () => (${config});\n`;
     const dir = unpacked(100, undefined, { "dist/vite-plus/index.mjs": text });
     await expect(smokeTarball(dir)).rejects.toThrow("defineVitePlusCodingKit()");
+  });
+
+  it.each([
+    ["has no checkArchitecture()", { "dist/architecture/index.mjs": "export const check = () => [];\n" }],
+    ["has no function under that name", { "dist/architecture/index.mjs": "export const checkArchitecture = [];\n" }],
+  ])("refuses a package whose architecture entry %s", async (_, changed) => {
+    await expect(smokeTarball(unpacked(100, undefined, changed))).rejects.toThrow("gives no checkArchitecture()");
+  });
+
+  it("refuses a package whose architecture entry can't be loaded", async () => {
+    const dir = unpacked(100, undefined, { "dist/architecture/index.mjs": 'import "./gone.mjs";\n' });
+    await expect(smokeTarball(dir)).rejects.toThrow("gone.mjs");
+  });
+
+  it("refuses a package that doesn't export its architecture entry", async () => {
+    const { "./architecture": _, ...exports } = ENTRIES;
+    const dir = unpacked(100, undefined, { "package.json": JSON.stringify({ exports }) });
+    await expect(smokeTarball(dir)).rejects.toThrow("package.json exports no ./architecture");
   });
 
   it.each([

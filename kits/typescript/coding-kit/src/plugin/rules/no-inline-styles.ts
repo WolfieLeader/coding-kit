@@ -1,9 +1,11 @@
 import {
+  closest,
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
   isAstNode,
+  isTransparentWrapper,
   resolveConstExpr,
   unwrapExpression,
   type AstNode,
@@ -25,14 +27,32 @@ function isStylePassthrough(node: AstNode): boolean {
 /** What writes to an object after it is made: `vars.width = 1` and `Object.assign(vars, position)`. */
 const WRITING_PARENTS = new Set(["CallExpression", "MemberExpression"]);
 
+/** What a value is given to, past any cast: the member access in `(vars as any)[key] = 1`. */
+const givenTo = (value: AstNode): AstNode | undefined =>
+  closest(value.parent, (parent) => !isTransparentWrapper(parent));
+
+/** The name that a value gets: `ref` in `const ref = vars as Style` and in `ref = vars`. */
+function nameGiven(value: AstNode): AstNode | undefined {
+  const holder = givenTo(value);
+  if (holder?.type === "VariableDeclarator") return holder.id ?? undefined;
+  return holder?.type === "AssignmentExpression" && isAstNode(holder.left) ? holder.left : undefined;
+}
+
+/** Whether something writes to the object that `name` holds, by this name or by another that it gets. */
+function isWritten(name: AstNode | undefined, context: RuleContext, seen = new Set<unknown>()): boolean {
+  const variable = name === undefined ? undefined : findVariable(name, context);
+  if (variable === undefined || seen.has(variable)) return false;
+  seen.add(variable);
+  return variable.references.some(
+    ({ identifier }) =>
+      WRITING_PARENTS.has(givenTo(identifier)?.type ?? "") || isWritten(nameGiven(identifier), context, seen),
+  );
+}
+
 /** `const vars = { "--gap": gap }`: nothing but custom properties, and nothing else gets in later. */
 function holdsOnlyCustomProperties(node: AstNode, context: RuleContext): boolean {
   const value = resolveConstExpr(node, context);
-  if (value === node || value?.type !== "ObjectExpression") return false;
-  const isWritten = findVariable(node, context)?.references.some(({ identifier: { parent } }) =>
-    WRITING_PARENTS.has(parent?.type ?? ""),
-  );
-  if (isWritten === true) return false;
+  if (value === node || value?.type !== "ObjectExpression" || isWritten(nameGiven(value), context)) return false;
   return (value.properties ?? []).every(
     (prop) => prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed))?.startsWith("--") === true,
   );

@@ -69,6 +69,24 @@ describe("bundle-budget", () => {
     expect(problem).not.toContain("src/ui/sheet.tsx");
   });
 
+  // Rolldown names 5 cycles and counts the rest: `MAX_CYCLES` in the file above.
+  it("fails when a cycle that Rolldown doesn't name can be first-party", () => {
+    const upstream = Array.from({ length: 5 }, (_, i) => [
+      `  Cycle ${String(i + 1)}:`,
+      `    node_modules/pkg/${String(i)}.js imports node_modules/pkg/index.js`,
+      `    node_modules/pkg/index.js imports node_modules/pkg/${String(i)}.js`,
+    ]).flat();
+    const read = (lines: readonly string[]): string | undefined =>
+      firstPartyChunkCycleProblem({ code: "INEFFECTIVE_CHUNK_OPTIMIZATION", message: lines.join("\n") });
+
+    expect(read(upstream)).toBeUndefined();
+    expect(read([...upstream, "  ... and 1 more"])).toContain("doesn't name 1 more import cycle");
+    const own = ["  Cycle 1:", "    src/a.ts imports src/b.ts", "    src/b.ts imports src/a.ts"];
+    const both = read([...own, ...upstream.slice(3), "  ... and 12 more"]);
+    expect(both).toContain("src/a.ts imports src/b.ts; src/b.ts imports src/a.ts.");
+    expect(both).toContain("doesn't name 12 more import cycles");
+  });
+
   it("fails when there is no entry chunk to measure", async () => {
     const lazy = { fileName: "assets/lazy.js", isEntry: false, imports: [], code: "export {};" };
     await expect(firstLoadBudgetProblem([], 500)).resolves.toContain("No entry chunk among the 0 chunks");

@@ -919,11 +919,11 @@ linters:
       path: _test\.go$
     - linters:
       - gosec
-      source: \bexec\.Command(Context)?\(([^,"]+, )?"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"
+      source: \bexec\.Command(\(|Context\([^,"]+, )"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"([^"]|"([^-]|-([^ce"]|[ce][^"])))*$
       text: ^G204
     - linters:
       - gosec
-      source: \brand\.(N|New|Shuffle)\(
+      source: \brand\.(N\((\d+ ?\* ?)?(time\.|[\w.]*(?i:delay|wait|jitter|backoff|interval|duration))|New\(rand\.New(PCG|ChaCha8)\([\w.]*(?i:seed))
       text: ^G404
     - linters:
       - reassign

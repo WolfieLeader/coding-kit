@@ -152,11 +152,50 @@ function isCheck({ type, callee }: AstNode): boolean {
 /** They read an array, and leave it as it is. */
 const ARRAY_READS = /^(?:at|concat|entries|every|filter|find\w*|flat\w*|includes|indexOf|join|map|reduce|slice|some)$/;
 
+/** What drives the test, and not the code under test: `expect.assertions(1)`, `vi.useFakeTimers()`. */
+const RUNNERS = new Set(["expect", "jest", "vi"]);
+/** `vi.advanceTimersByTime(1000)` and `jest.runAllTimers()` run the code that waits for the clock. */
+const RUNS_CODE = /^(?:advance|run)/;
+const PURE_GLOBALS = new Set([
+  "Array",
+  "Boolean",
+  "Date",
+  "JSON",
+  "Math",
+  "Number",
+  "Object",
+  "RegExp",
+  "String",
+  "Symbol",
+  "console",
+]);
+/** `Object.assign(limits, …)` and `Object.defineProperty(limits, …)` write to their first argument. */
+const WRITES_TO_FIRST = /^(?:assign|define|set)/;
+
+/** `console.log("start")` or `Number("1")` before the check changes nothing of `own`, so the check is no stronger. */
+function changesNothing(call: AstNode, own: string, context: RuleContext): boolean {
+  const callee = unwrapExpression(call.callee);
+  const method = getMemberPropertyName(callee) ?? "";
+  const owner = callee?.type === "MemberExpression" ? unwrapExpression(callee.object) : callee;
+  // `vi.spyOn(Date, "now").mockReturnValue(5)` is a call on the runner too, and `vi.fn(run)()` is one of `run`.
+  let root = callee;
+  while (root?.type === "MemberExpression") {
+    const object = unwrapExpression(root.object);
+    root = object?.type === "CallExpression" ? unwrapExpression(object.callee) : object;
+  }
+  const name = getIdentifierName(root) ?? "";
+  if (RUNNERS.has(name)) return !RUNS_CODE.test(method);
+  // `Object.values(loaders).forEach(run)` calls `run`, and a `Number` of this file can be anything.
+  if (root !== owner || root === undefined || !PURE_GLOBALS.has(name)) return false;
+  if (findVariable(root, context) !== undefined) return false;
+  return !(name === "Object" && WRITES_TO_FIRST.test(method) && getRootIdentifierName(call.arguments?.[0]) === own);
+}
+
 /**
  * `cache.set("a", 1); expect(cache.size).toBe(1)`: a call on the `cache` can change all that it holds. Any other call
  * before the check, or a wait, can change a count, a switch or a list. `MAX_WIDTH` and `limits.name` stay as they were.
  */
-function mayHaveMoved(actual: AstNode, expected: AstNode | undefined): boolean {
+function mayHaveMoved(actual: AstNode, expected: AstNode | undefined, context: RuleContext): boolean {
   const own = getRootIdentifierName(actual);
   if (actual.type !== "MemberExpression" || own === undefined || !/^[a-z]/.test(own)) return false;
   const isText = getStringValue(expected) !== undefined;
@@ -167,7 +206,10 @@ function mayHaveMoved(actual: AstNode, expected: AstNode | undefined): boolean {
     const callee = node.type === "CallExpression" ? unwrapExpression(node.callee) : undefined;
     if (callee?.type === "MemberExpression" && getRootIdentifierName(callee) === own) {
       hasRun = !ARRAY_READS.test(getMemberPropertyName(callee) ?? "");
-    } else if (node.type === "AwaitExpression" || node.type === "CallExpression") {
+    } else if (
+      node.type === "AwaitExpression" ||
+      (node.type === "CallExpression" && !changesNothing(node, own, context))
+    ) {
       hasRun = !isText && closest(node, isCheck) === undefined;
     }
     return !hasRun;
@@ -291,7 +333,7 @@ export const noUnfailableTest: RuleModule = {
         if (
           own !== undefined &&
           !namesOtherModule(expected, own, context) &&
-          !mayHaveMoved(actual, unwrapExpression(expected))
+          !mayHaveMoved(actual, unwrapExpression(expected), context)
         ) {
           context.report({
             node: actual,

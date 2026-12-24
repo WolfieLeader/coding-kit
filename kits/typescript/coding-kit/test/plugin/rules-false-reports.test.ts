@@ -1925,10 +1925,62 @@ tester.run("no-unfailable-test (a call before it, and a list of another module)"
   ].map((code) => ({ code, errors: code.includes('"a"); expect(cache.size)') ? 2 : 1 })),
 });
 
+// A call that can change nothing of the import must not hide that the check restates it.
+const LIMIT = 'import { limits } from "./limits"; import { vi } from "vitest";';
+const restatedAfter = (call: string): string =>
+  `${LIMIT} test("allows a hundred", () => { ${call}; expect(limits.max).toBe(100); });`;
+tester.run("no-unfailable-test (a call that changes nothing before it)", getRule("no-unfailable-test"), {
+  valid: [
+    // Code that waited for the clock runs now.
+    "vi.advanceTimersByTime(1000)",
+    "vi.runAllTimers()",
+    "jest.runOnlyPendingTimers()",
+    // The code under test runs inside the call, or behind it.
+    "console.log(run())",
+    "vi.fn(run)()",
+    "Object.values(loaders).forEach(run)",
+    "Object.assign(limits, { max: 100 })",
+    'Object.defineProperty(limits, "max", { value: 100 })',
+    // A name of this file, and not the global.
+    "const Number = run; Number(1)",
+  ].map((call) => restatedAfter(call)),
+  invalid: [
+    'console.log("checks the limit")',
+    "console.table(limits)",
+    "expect.assertions(1)",
+    "expect.hasAssertions()",
+    "vi.useFakeTimers()",
+    'vi.spyOn(Date, "now").mockReturnValue(5)',
+    "jest.clearAllMocks()",
+    "Math.max(1, 2)",
+    'Number("1")',
+    "String(1)",
+    "Boolean(1)",
+    "Array.from([1])",
+    "Object.keys(limits)",
+    "Object.assign({}, limits)",
+    'JSON.stringify({ a: "b" })',
+    'Symbol("a")',
+    "Date.now()",
+    'RegExp("a")',
+  ].map((call) => ({ code: restatedAfter(call), errors: [{ messageId: "restated" }] })),
+});
+
 /** `passwordHash`, `password_hash` and `PASSWORD_HASH`. */
 const spelled = (word: string): readonly string[] => [`${word}Hash`, `${word}_hash`, `${word.toUpperCase()}_HASH`];
-const HASHES_OF_SECRETS = ["password", "pass", "pwd", "pin", "secret", "token", "passwd"].flatMap(spelled);
-const PLAIN_HASHES = ["hash", ...["commit", "content", "etag", "file", "git", "block"].flatMap(spelled)];
+const HASHES_OF_SECRETS = [
+  ...["password", "pass", "pwd", "pin", "secret", "token", "passwd", "otp", "jwt", "bcrypt", "passphrase"].flatMap(
+    spelled,
+  ),
+  ...["apiKeyHash", "api_key_hash", "apikey_hash", "API_KEY_HASH"],
+  ...["recoveryCodeHash", "recovery_code_hash", "RECOVERY_CODE_HASH"],
+];
+const PLAIN_HASHES = [
+  "hash",
+  "codeHash",
+  "cache_key_hash",
+  ...["commit", "content", "etag", "file", "git", "block"].flatMap(spelled),
+];
 tester.run("no-sensitive-output (the hash of a secret)", getRule("no-sensitive-output"), {
   valid: [
     ...PLAIN_HASHES.flatMap((name) => [`c.json({ ${name}: file.${name} });`, `logger.info({ ${name} }, "saved");`]),
@@ -1951,6 +2003,37 @@ tester.run("no-sensitive-output (the hash of a secret)", getRule("no-sensitive-o
     `logger.info({ password: user.${name} }, "signed in");`,
     `c.json({ user_${name}: user.user_${name} });`,
   ]).map((code) => ({ code, errors: [{ messageId: "sensitiveValue" }] })),
+});
+
+// The hash of a random token names it in a log and opens nothing, whether the line makes it or a const above.
+tester.run("no-sensitive-output (a hash that a const makes)", getRule("no-sensitive-output"), {
+  valid: [
+    "const tokenHash = hashToken(token); logger.info({ tokenHash });",
+    'const tokenHash = await hashToken(token); logger.info({ tokenHash }, "used");',
+    "const tokenHash = sha256(token); logger.info({ tokenHash: tokenHash });",
+    'const tokenHash = createHash("sha256").update(token).digest("hex"); logger.info(`used ${tokenHash}`);',
+    "const apiKeyHash = crypto.hash(key); logger.info({ apiKeyHash });",
+    "const jwt_hash = computeHash(jwt) as string; logger.info(jwt_hash);",
+    "const hash = hashToken(token); logger.info({ tokenHash: hash });",
+    "const tokenHash = hashToken(token); logger.info({ token: tokenHash });",
+    "const tokenHash = hashToken(token); const fields = { tokenHash }; logger.info(fields);",
+  ],
+  invalid: [
+    // It comes from the store, so it is the one that a stolen log is compared with.
+    "const tokenHash = user.tokenHash; logger.info({ tokenHash });",
+    "const tokenHash = await getTokenHash(user); logger.info({ tokenHash });",
+    "const tokenHash = await store.findHash(id); logger.info({ tokenHash });",
+    "const { tokenHash } = hashToken(token); logger.info({ tokenHash });",
+    "let tokenHash = hashToken(token); tokenHash = user.tokenHash; logger.info({ tokenHash });",
+    "function log(tokenHash: string) { logger.info({ tokenHash }); }",
+    // Whoever reads the log guesses what a person chose, or a code of a few digits.
+    "const passwordHash = await bcrypt.hash(password, 12); logger.info({ passwordHash });",
+    "const pinHash = sha256(pin); logger.info({ pinHash });",
+    "const otpHash = sha256(otp); logger.info(otpHash);",
+    "const hash = await hashPassword(password); logger.info({ passwordHash: hash });",
+    // No visitor gets one.
+    "const tokenHash = hashToken(token); c.json({ tokenHash });",
+  ].map((code) => ({ code, errors: [{ messageId: "sensitiveValue" }] })),
 });
 
 tester.run("no-sensitive-output (what is no secret beside one)", getRule("no-sensitive-output"), {
