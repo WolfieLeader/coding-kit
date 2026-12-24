@@ -4,7 +4,7 @@ How software engineering teams, AI labs, and tool builders structure the softwar
 
 ## Snapshot
 
-- Date: 2026-12-18 (the Claude Code team's and OpenAI's December posts, Cursor's two and one paper: 2026-12-22), for web pages, benchmark reports, and GitHub repository metadata (stars, licenses, default branches, and latest push dates).
+- Date: 2026-12-18 (the Claude Code team's and OpenAI's December posts, Cursor's two and one paper: 2026-12-22; the `fseventsd` issue: 2026-12-24), for web pages, benchmark reports, and GitHub repository metadata (stars, licenses, default branches, and latest push dates).
 - All quotes in this atlas are verbatim from the primary pages and repositories cited beside them.
 
 ## Numbers

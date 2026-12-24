@@ -23,7 +23,7 @@
 | Client IP | `src/runtime/client-ip.ts` | Anyone can send `X-Forwarded-For`; only the trusted proxies' part counts |
 | Shutdown | `src/runtime/lifecycle.ts` | Open work ends in reverse order, within a time limit |
 | Time and randomness | Pass in a `Clock` or an `Rng` | Tests run without waiting |
-| Test suites and parallel worktrees | `scripts/verify.ts` and `scripts/suite-lock.ts` | Two suites on one machine fight over CPU, RAM, ports and databases |
+| Test suites and parallel worktrees | `scripts/verify.ts` with `scripts/suite-lock.ts`, and `planWorktreeGc` in `scripts/local.ts` for the cleanup | Two suites on one machine fight over CPU, RAM, ports and databases, fill the caches, and can jam the system's file watcher. The plan keeps a merged worktree that still holds work |
 | Command-line tools | `--json` on stdout, progress on stderr, exit `0`, `1` (failed) or `2` (wrong usage) | An agent reads the answer without guessing. A tool that changes something only shows the change until it gets `--apply` |
 
 ## How to work
@@ -38,7 +38,7 @@
 - **An API you aren't sure of:** read the installed version. It decides what runs.
 - **Two failed tries at one fix:** stop, and show what you tried, what you saw and what you suspect.
 - **Warnings from tools and other agents** are things to check, not rules.
-- **Run browsers headless, and stop what you started.** Leave the processes you didn't start.
+- **Run browsers headless, and clean up what you started:** stop your servers and browsers, delete your temp folders (`chmod -R u+rwx` a read-only one first), and remove your worktrees once they are merged or abandoned. Never remove one with uncommitted changes or unpushed commits, and leave the processes you didn't start.
 
 ## Ask first
 

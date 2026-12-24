@@ -68,6 +68,13 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
 
 4. Make a person approve changes to the files that decide what passes. In `.github/CODEOWNERS`, give an owner to `/scripts/`, `/.github/`, `/.githooks/`, `/.claude/`, `tsconfig*.json`, `oxlint*` and `.golangci.yml`, and require code owner review in the branch rules.
 
+## Many worktrees on one computer
+
+Suites that run at once fill the caches and flood the system's file watcher with temp folders that come and go. On macOS, [people report](../../atlases/agent-sdlc/recurring-practices.md#oracles-review-and-economics) `fseventsd` at 24 GB with one core busy for days. Nobody has proved the cause, but most of the file events they traced were in temp folders.
+
+- **Prevent it:** [`suite-lock.ts`](verify/suite-lock.ts) makes heavy suites take turns, each test deletes its own temp folder, and `planWorktreeGc` in [`dev/local.ts`](../typescript/templates/dev/local.ts) lists the merged worktrees to remove. It keeps one with uncommitted changes or unpushed commits.
+- **Recover without a reboot (macOS):** `sudo kill -TERM $(pgrep -x fseventsd)`, and the system starts it again. Then restart your editors and agents, since their file watching can stay dead.
+
 ## What a green `verify` proves
 
 | A green run says | It doesn't say |
