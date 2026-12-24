@@ -68,6 +68,9 @@ type Locked = {
   tarball?: string;
 };
 
+/** The key and the address, on a line of their own or between braces. */
+const TARBALL_RE = /(?:^\s+|[{,]\s*)(?:tarball|'tarball'|"tarball"):\s+["']?([^\s,}"']+)/;
+
 /** The `packages:` of pnpm-lock.yaml v9, keyed `pkg@1.2.3:` or `'@scope/pkg@https://…':`, and the workspace's folders. */
 function readLockfile(lockfileYaml: string): {
   readonly packages: readonly Locked[];
@@ -76,15 +79,19 @@ function readLockfile(lockfileYaml: string): {
   const packages: Locked[] = [];
   const folders = new Set<string>();
   let section = "";
+  let isResolution = false;
   for (const line of lockfileYaml.split(/\r?\n/)) {
+    if (/^\s*(?:#|$)/.test(line)) continue;
     section = /^(\w+):/.exec(line)?.[1] ?? section;
-    const [, quoted, plain] = /^  (?:'([^']+)'|(\S+)):(?:\s|$)/.exec(line) ?? [];
-    const key = quoted ?? plain;
+    const [, single, double, plain] = /^  (?:'([^']+)'|"([^"]+)"|(\S+)):(?:\s|$)/.exec(line) ?? [];
+    const key = single ?? double ?? plain;
     if (section === "importers" && key !== undefined) folders.add(key);
     if (section !== "packages") continue;
     const at = key?.indexOf("@", 1) ?? -1;
     if (key !== undefined && at > 0) packages.push({ pkg: key.slice(0, at), source: key.slice(at + 1) });
-    const tarball = /^    resolution: .*\btarball: ([^\s,}]+)/.exec(line)?.[1];
+    // What follows `resolution:` belongs to it until the next key of the package.
+    if (/^ {0,4}\S/.test(line)) isResolution = /^ {4}(["']?)resolution\1:/.test(line);
+    const tarball = isResolution ? TARBALL_RE.exec(line)?.[1] : undefined;
     const last = packages.at(-1);
     if (tarball !== undefined && last !== undefined) last.tarball = tarball;
   }

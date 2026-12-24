@@ -96,6 +96,54 @@ describe("check-deps", () => {
     expect(checkLockfileSources(lock, ["registry.npmjs.org", "example.com"])).toStrictEqual([]);
   });
 
+  // pnpm writes `resolution` on one line, and reads any YAML that someone put there by hand.
+  it.each([
+    [
+      "on lines of its own",
+      ["    resolution:", "      integrity: sha512-abc", "      tarball: https://evil.example/a.tgz"],
+    ],
+    [
+      "in quotes, below a comment",
+      ['    "resolution":', "", "  # moved", "        'tarball': \"https://evil.example/a.tgz\""],
+    ],
+    ["in quotes on one line", ["    resolution: {integrity: sha512-abc, 'tarball': 'https://evil.example/a.tgz'}"]],
+    [
+      "in braces over two lines",
+      ["    resolution: {integrity: sha512-abc,", "      tarball: https://evil.example/a.tgz}"],
+    ],
+    [
+      "above a comment that names the registry",
+      [
+        "    resolution: {tarball: https://evil.example/a.tgz} # tarball: https://registry.npmjs.org/a.tgz",
+        "      # tarball: https://registry.npmjs.org/a.tgz",
+      ],
+    ],
+  ])("reads a tarball written %s", (_, resolution) => {
+    const lock = ["packages:", "  '@acme/a@1.0.0':", ...resolution, "    engines: {node: '>=18'}"].join("\n");
+    const found = checkLockfileSources(lock);
+    expect(found.map(({ pkg }) => pkg)).toStrictEqual(["@acme/a"]);
+    expect(found[0]?.detail).toContain('"https://evil.example/a.tgz"');
+  });
+
+  it("reads a package's key in double quotes", () => {
+    const lock = ["packages:", '  "@acme/a@https://evil.example/a.tgz":', "    resolution: {integrity: sha512-abc}"];
+    expect(checkLockfileSources(lock.join("\n")).map(({ pkg }) => pkg)).toStrictEqual(["@acme/a"]);
+  });
+
+  it("accepts the registry's tarball on a line of its own, and the word outside of `resolution`", () => {
+    const lock = [
+      "packages:",
+      "  a@1.0.0:",
+      "    resolution:",
+      "      integrity: sha512-abc",
+      "      tarball: https://registry.npmjs.org/a/-/a-1.0.0.tgz",
+      "    peerDependencies:",
+      "      tarball: ^1.0.0",
+      "    deprecated: 'use b, tarball: https://example.com/b.tgz'",
+    ];
+    expect(checkLockfileSources(lock.join("\n"))).toStrictEqual([]);
+  });
+
   // pnpm writes the first with `injectWorkspacePackages`, and the second for `devEngines.runtime`.
   it("accepts the workspace's own package and a runtime, and no other folder", () => {
     const lock = [
