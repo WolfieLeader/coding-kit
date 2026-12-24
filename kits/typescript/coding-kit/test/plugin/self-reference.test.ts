@@ -56,7 +56,7 @@ const LOOPS: readonly string[] = [
   "if (x === x && x.has(x)) {",
 ];
 
-/** Thirty lines that each use the one before twice. The time to read them must not double with each. */
+/** Sixty lines that each use the one before twice. The time to read them must not double with each. */
 const STEPS: readonly ((now: string, before: string) => string)[] = [
   (now, before) => `const ${now} = ${before} + ${before};`,
   (now, before) => `const ${now} = \`\${${before}}\${${before}}\`;`,
@@ -79,8 +79,8 @@ const STEPS: readonly ((now: string, before: string) => string)[] = [
 const chain = (step: (now: string, before: string) => string): string =>
   [
     "const x0 = c.req.query(q);",
-    ...Array.from({ length: 30 }, (_, i) => step(`x${i + 1}`, `x${i}`)),
-    "const x = x30;",
+    ...Array.from({ length: 60 }, (_, i) => step(`x${i + 1}`, `x${i}`)),
+    "const x = x60;",
   ].join("\n");
 
 /** What the rules look at: each line gives `x` to another kind of call. */

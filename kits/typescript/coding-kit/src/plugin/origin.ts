@@ -724,14 +724,23 @@ export function isGuarded(
   return false;
 }
 
+/** What `isChecked` found for each use. Thirty variables made of each other ask the same 100 things 200,000 times. */
+const checked = new WeakMap<AstNode, Map<string, boolean>>();
+
 /** `if (!COLUMNS.includes(sort)) return;` before the use, or `COLUMNS.includes(sort) ? sort : "name"` around it. */
 export function isChecked(use: AstNode, context: RuleContext, path: Path = [], trust: Trust = "any"): boolean {
+  const answers = checked.get(use) ?? new Map<string, boolean>();
+  const key = [trust, ...path].join("\0");
+  const found = answers.get(key);
+  if (found !== undefined) return found;
   // `const { sort } = data` reads what a check of `data.sort` allowed.
   const text = [textOf(use, context), ...path].join(".");
   const variable = rootVariable(use, context);
   // Another function can have a `sort` too.
   const isValue: IsValue = (part) => textOf(part, context) === text && rootVariable(part, context) === variable;
-  return isGuarded(use, context, (part, negated) => allows(part, isValue, context, trust, negated), path);
+  const isAllowed = isGuarded(use, context, (part, negated) => allows(part, isValue, context, trust, negated), path);
+  checked.set(use, answers.set(key, isAllowed));
+  return isAllowed;
 }
 
 /** `timingSafeEqual(a, b)`, `constantTimeEqual(a, b)`: nobody compares anything but proofs that way. */
