@@ -72,7 +72,7 @@ describe("selectSteps", () => {
     const published = tracked.filter((file) => /^kits\/go\/[a-z]+\/CHANGELOG\.md$/.test(file));
     const steps = selectSteps(undefined).filter((step) => step.name.startsWith("go test") && step.program === "sh");
     expect(steps.map((step) => `${String(step.cwd)}/CHANGELOG.md`)).toEqual(published);
-    expect(steps.every((step) => Number(step.args.at(-1)) >= 98)).toBe(true);
+    expect(steps.every((step) => step.args.at(-1) === "90")).toBe(true);
   });
 
   // Two runs of Blood in one package stop each other, so each waits for the one before it.

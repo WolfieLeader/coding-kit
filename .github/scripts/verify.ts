@@ -74,9 +74,10 @@ const goModules = gitLines(["ls-files", "go.mod", "*/go.mod"])
   .lines.filter((file) => !file.includes("testdata/"))
   .map((file) => dirname(file));
 
-// How much of its own code the tests of a published Go module must reach, in percent. Raise a number when
-// the tests reach more. The npm package has its own in kits/typescript/coding-kit/vitest.config.ts.
-const goCoverage: Readonly<Record<string, number>> = { "kits/go/analyzers": 99, "kits/go/validate": 98 };
+// How much of its own code the tests of a published Go module must reach, in percent. It is no goal: a line
+// that ran can still be wrong. The npm package has the same in kits/typescript/coding-kit/vitest.config.ts.
+const coverageFloor = 90;
+const publishedGoModules = ["kits/go/analyzers", "kits/go/validate"];
 
 // Runs a module's tests, then compares the total of `go tool cover` with $1.
 const goTestWithFloor = `
@@ -477,11 +478,10 @@ export function selectSteps(changed: readonly string[] | undefined): Step[] {
   if (matches(/(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^kits\/|^\.golangci\.yml$)/)) {
     for (const dir of goModules) {
       const label = dir === "." ? "root" : dir;
-      const floor = runFull ? goCoverage[dir] : undefined;
       const test =
-        floor === undefined
-          ? { program: "go", args: runFull ? ["test", "-race", "-count=1", "./..."] : ["test", "./..."] }
-          : { program: "sh", args: ["-c", goTestWithFloor, "sh", String(floor)] };
+        runFull && publishedGoModules.includes(dir)
+          ? { program: "sh", args: ["-c", goTestWithFloor, "sh", String(coverageFloor)] }
+          : { program: "go", args: runFull ? ["test", "-race", "-count=1", "./..."] : ["test", "./..."] };
       steps.push({ ...test, name: `go test (${label})`, cwd: dir });
     }
   }

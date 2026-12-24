@@ -39,7 +39,7 @@ This repository is public (`WolfieLeader/coding-kit`, npm package `coding-kit`).
 ## Commands
 
 - `pnpm verify` — fast, diff-aware offline checks on changed files. Run it when a change is done; the pre-push hook runs it again.
-- `pnpm verify --full` — full offline suite across docs, shell, workflows, packages, and Go tests. It fails when the tests reach less than 98% of the npm package's lines, 99% of the Go analyzers or 98% of `validate`: test the new code, or delete what nothing can reach.
+- `pnpm verify --full` — full offline suite across docs, shell, workflows, packages, and Go tests. It fails when the tests reach less than 90% of the npm package, the Go analyzers or `validate`. That says which lines ran, not that a test checks them: break the line and watch a test fail.
 - `sh kits/repo/tools/check.sh` — verify `kits/repo/tools/tools.tsv`, `kits/repo/tools/Brewfile`, `kits/repo/tools/macos.sh`, and Go pins agree.
 - `node corpus/run.ts typescript` (or `go`) — after changing a rule: rerun it on public code, then read and label the change in `corpus/reports/`.
 - `node invariants/check.ts [name]` — after changing a rule that two kits share: write the case first, and watch it fail.
