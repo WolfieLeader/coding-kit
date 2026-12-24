@@ -72,10 +72,15 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
 
 Suites that run at once fill the caches and flood the system's file watcher with temp folders that come and go. On macOS, [people report](../../atlases/agent-sdlc/recurring-practices.md#oracles-review-and-economics) `fseventsd` at 24 GB with one core busy for days. Nobody has proved the cause, but most of the file events they traced were in temp folders.
 
-- **Prevent it:** [`suite-lock.ts`](verify/suite-lock.ts) makes heavy suites take turns, each test deletes its own temp folder, and `planWorktreeGc` in [`dev/local.ts`](../typescript/templates/dev/local.ts) lists the merged worktrees to remove. It keeps one with uncommitted changes or unpushed commits.
-- **Clean worktrees safely:** run `git fetch --prune`. Before `git worktree remove <path>`, check in that worktree that `git status --porcelain` is empty, `git rev-list --count HEAD --not --remotes` is `0`, and `lsof +D <path>` shows no process. Git also deletes ignored files, such as a `.env`, without asking: `git status --porcelain --ignored` lists them. Then run `git worktree prune`. A squash-merged branch whose remote branch is gone counts as unpushed, so a person decides.
-- **Clean temp folders and idle caches:** check that `lsof +D <dir>` shows no process, and run `chmod -R u+rwx <dir>` on read-only test fixtures before `rm -rf <dir>`. Clear a cache only when no build or test that uses the tool is running: `go clean -cache && go clean -modcache`, `pnpm store prune`, `npm cache clean --force` or `docker builder prune -af`. Read the free space from `df -h`, since on APFS `du` counts each clone of a file in full.
-- **Recover without a reboot (macOS):** `sudo kill -TERM $(pgrep -x fseventsd)`, and the system starts it again. Then restart your editors and agents, since their file watching can stay dead.
+- **Lower the load:** [`suite-lock.ts`](verify/suite-lock.ts) makes heavy suites take turns. Share one temp folder per suite or test file, and not one per test, and delete it at the end. `planWorktreeGc` in [`dev/local.ts`](../typescript/templates/dev/local.ts) lists the merged worktrees to remove, and keeps one with uncommitted changes or unpushed commits.
+- **Clean worktrees safely:** run `git fetch --prune`, then check from outside the worktree, since `lsof` also lists your own shell in it:
+  - `git -C <path> status --porcelain --ignored --untracked-files=normal` prints nothing but `!!` lines. Those are ignored files, such as a `.env`, and Git deletes them without asking.
+  - `git -C <path> rev-list --count HEAD --not --remotes` prints `0`. A squash-merged branch whose remote branch is gone prints more, so a person decides.
+  - `lsof +D <path>` prints no process.
+
+  Then run `git worktree remove <path>`. `git worktree prune` forgets every worktree whose folder is missing, and the commits of a detached `HEAD` with it. So first run `git worktree repair <new path>` for a folder that moved, and `git worktree lock <path>` for one on a drive that isn't mounted.
+- **Clean temp folders and idle caches:** check from outside that `lsof +D <dir>` shows no process, and run `chmod -R u+rwx <dir>` on read-only test fixtures before `rm -rf <dir>`. Clear a cache only when no build or test that uses the tool is running: `go clean -cache && go clean -modcache`, `pnpm store prune`, `npm cache clean --force` or `docker builder prune -af`. Read the free space from `df -h`, since on APFS `du` counts each clone of a file in full.
+- **Recover without a reboot (macOS):** `sudo kill -TERM $(pgrep -x fseventsd)`, and the system starts it again. One report needed `kill -9` at 8.9 GB, and a restart can erase the event history. Then restart your editors and agents, since their file watching can stay dead.
 
 ## What a green `verify` proves
 
