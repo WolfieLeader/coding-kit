@@ -5,7 +5,7 @@
 // - Existing exceptions in `scripts/file-size-exceptions.txt` (`<path> <ceiling>`) ONLY ratchet
 //   downward unless `--allow-raise` is passed explicitly.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 
 export const FILE_WARN = 800;
@@ -117,6 +117,19 @@ export function ratchetExceptions(
   return next;
 }
 
+/** A file that is gone, and one below a folder that is a file now. */
+const NO_FILE = new Set<unknown>(["ENOENT", "ENOTDIR"]);
+
+/** The text of a file, or undefined when there is none. Asking first would leave a moment in which it can change. */
+function readIfPresent(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && NO_FILE.has(error.code)) return undefined;
+    throw error;
+  }
+}
+
 function runCli(): void {
   const args = new Set(process.argv.slice(2));
   const update = args.has("--update-exceptions");
@@ -134,11 +147,12 @@ function runCli(): void {
 
   const fileContents = new Map<string, string>();
   for (const rel of listed.stdout.split("\0")) {
-    if (!rel || !isSourceFile(rel) || !existsSync(rel)) continue;
-    fileContents.set(rel, readFileSync(rel, "utf8"));
+    if (!rel || !isSourceFile(rel)) continue;
+    const text = readIfPresent(rel);
+    if (text !== undefined) fileContents.set(rel, text);
   }
 
-  const existing = existsSync(excFile) ? parseExceptions(readFileSync(excFile, "utf8")) : new Map<string, number>();
+  const existing = parseExceptions(readIfPresent(excFile) ?? "");
 
   if (update) {
     const violations = new Map<string, number>();

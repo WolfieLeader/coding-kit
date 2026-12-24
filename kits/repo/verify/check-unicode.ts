@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
@@ -71,6 +71,29 @@ function matchesIgnorePrefix(rel: string, prefix: string): boolean {
   return `${rel}/`.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`);
 }
 
+/** A file that is gone, one below what is no folder, and a link that leads back to itself. */
+const NO_FILE = new Set<unknown>(["ENOENT", "ENOTDIR", "ELOOP"]);
+
+/**
+ * What the file holds, or undefined for a folder, a pipe or a file that is gone. It asks and reads through one handle,
+ * because the path can lead to another file a moment later. `O_NONBLOCK` opens a pipe at once, and is 0 on Windows.
+ */
+function readRegularFile(path: string): Buffer | undefined {
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && NO_FILE.has(error.code)) return undefined;
+    // A file that is there and can't be read must not pass as a clean one.
+    throw error;
+  }
+  try {
+    return fstatSync(fd).isFile() ? readFileSync(fd) : undefined;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function scanFilesForInvisibleChars(
   rootDir: string,
   relFiles: readonly string[],
@@ -81,17 +104,8 @@ export function scanFilesForInvisibleChars(
     if (ignorePrefixes.some((prefix) => matchesIgnorePrefix(rel, prefix))) {
       continue;
     }
-    const abs = resolve(rootDir, rel);
-    let stat;
-    try {
-      stat = statSync(abs);
-    } catch {
-      continue;
-    }
-    if (!stat.isFile()) continue;
-
-    const buf = readFileSync(abs);
-    if (isBinary(rel, buf)) continue;
+    const buf = readRegularFile(resolve(rootDir, rel));
+    if (buf === undefined || isBinary(rel, buf)) continue;
 
     const text = buf.toString("utf8");
     findings.push(...scanTextForInvisibleChars(rel, text));
