@@ -8,10 +8,12 @@ import {
   getObjectProperty,
   getPropertyName,
   getStringValue,
+  importedName,
   isAstNode,
   nameOf,
   onlyReturnedValue,
   resolveConstExpr,
+  resolveStaticString,
   splitWords,
   unwrapExpression,
   walkAst,
@@ -34,7 +36,10 @@ const RANK: Readonly<Record<Origin, number>> = { fixed: 0, unknown: 1, text: 2, 
 
 export const REQUEST_NAMES = new Set(["req", "request"]);
 const REQUEST_PARTS = new Set([
+  "arrayBuffer",
+  "blob",
   "body",
+  "bytes",
   "cookies",
   "formData",
   "get",
@@ -65,6 +70,7 @@ const FORMS = new Set(["formData", "searchParams"]);
 const FORM_READS = new Set(["get", "getAll", "entries", "values"]);
 /** What whoever wrote the link decides about a page's address. The path is one that the app has. */
 const ADDRESS_PARTS = new Set(["hash", "search"]);
+const OWN_SITE = new Set(["host", "hostname", "origin", "port", "protocol"]);
 /** React Router's and TanStack Router's read of that address, then Next.js's and Hono's of a request. */
 const REQUEST_READS = new Set(["useLocation", "useSearchParams", "cookies", "headers"]);
 /** `getCookie(c, "sort")`, or a helper around it: `getCsrfCookie(c)`. A `getUserFromCookie` returns a user. */
@@ -86,8 +92,10 @@ const ROUTE_PARTS = new Map([
   ["json", "body"],
   ["param", "params"],
 ]);
-/** They return the text that goes in, in another form. */
-const DECODERS = new Set(["String", "atob", "decodeURI", "decodeURIComponent"]);
+/** They put back what an escape took out: `%3C` is a `<` again. */
+const DECODERS = new Set(["atob", "decodeURI", "decodeURIComponent", "unescape"]);
+/** What is left of a text can begin with something else than the text did. */
+const CUTS = new Set(["replace", "replaceAll", "slice", "split", "substr", "substring"]);
 /** `Query.parse(input)`, `v.safeParse(Query, input)` and `Schema.decodeUnknownSync(Query)(input)`. */
 export const PARSES =
   /^(?:safe)?(?:decode|parser?|validate)(?:Unknown)?(?:Async|Effect|Either|Exit|Option|Promise|Sync)?$/i;
@@ -158,8 +166,10 @@ const ITEM_CALLBACKS = new Set([...MAPS, "every", "filter", "find", "findLast", 
 const OBJECT_LISTS = new Set(["entries", "fromEntries", "keys", "values"]);
 const OBJECT_COPIES = new Set(["assign", "freeze"]);
 /** Not `escapeHtml` or `sanitizeInput`: what one syntax calls safe, another still reads. */
-const ESCAPES = /(?:escape|quote)(?!_?(?:html|url))/i;
+const ESCAPES = /(?<!un)(?:escape|quote)(?!_?(?:html|url))/i;
 /** `escapeId`, `quote_literal` and `mysql_real_escape_string`: every word of the name is about SQL. */
+const HTML_ESCAPES =
+  /(?<!un)(?:escape|purify|sanitize)(?!_?(?:file|glob|like|path|reg_?exp?|shell|sql|url))|clean_?html|encode/i;
 const SQL_ESCAPE_WORDS = new Set(
   [
     ["escape", "escaped", "quote", "quoted", "quotes", "apostrophe", "single", "real", "as", "for"],
@@ -340,13 +350,94 @@ function wholePattern(name: AstNode): AstNode {
 /** `[^\w-]`, which leaves no quote and no space. */
 const KEEPS_WORDS = /^\[\^-?(?:(?:\\[dw]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)+-?)?\]\+?$/;
 
+/** `^[a-z][a-z0-9_]*$`: letters, digits and `_` from start to end. */
+const ONLY_WORDS =
+  /^\^(?:(?:\[(?:\\[dw]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)+\]|\\[dw]|\w)(?:[+*?]|\{\d+(?:,\d*)?\})?)+\$$/;
+/** The same with a `-`, which could begin an option, or a comment in SQL. */
+const WORDS_AND_DASHES =
+  /^\^(?:(?:\[-?(?:\\[dw-]|[a-z]-[a-z]|[A-Z]-[A-Z]|\d-\d|\w)+-?\]|\\[dw-]|[\w-])(?:[+*?]|\{\d+(?:,\d*)?\})?)+\$$/;
+
+/** One character of a pattern: `[a-z]`, `\d`, `@` or `v`. */
+const ONE = String.raw`(?:\[(?:\\.|[^\]\\])+\]|\\[dw]|[\w@/])`;
+/** The first one, after one that may be missing: `v?\d`, `(?:v)?\d`. */
+const FIRST = new RegExp(String.raw`^(?:(${ONE}|\((?:\?:)?${ONE}+\))[?*])?(${ONE})(?![?*]|\{0)`);
+
+/** Whether a pattern is one of several, `^a|b$`, and not only in a group: `^(?:a|b)$`. */
+function hasWays(source: string): boolean {
+  let depth = 0;
+  let isInList = false;
+  for (let at = 0; at < source.length; at += 1) {
+    const character = source.charAt(at);
+    if (character === "\\") at += 1;
+    else if (isInList) isInList = character !== "]";
+    else if (character === "[") isInList = true;
+    else if (character === "(") depth += 1;
+    else if (character === ")") depth -= 1;
+    else if (character === "|" && depth === 0) return true;
+  }
+  return false;
+}
+
+/** Whether no text that the pattern lets through begins with a `-`: `^[a-z0-9][a-z0-9-]*$`, `^(main|develop)$`. */
+export function refusesDash({ source, multiline }: RegExp): boolean {
+  if (multiline || !source.startsWith("^") || hasWays(source)) return false;
+  if (source.startsWith("^(?!-)")) return true;
+  const [, group] = /^\^\((?:\?:)?([^()]*)\)\$$/.exec(source) ?? [];
+  return (group?.split("|") ?? [source.slice(1)]).every((way) => {
+    const [, optional, first = "-"] = FIRST.exec(way) ?? [];
+    return ![optional ?? first, first].some((one) => new RegExp(one).test("-"));
+  });
+}
+
+/** `sort` and its pattern in `NAME.test(sort)` and in `sort.match(NAME)`. */
+export function matchedBy(
+  call: AstNode,
+  context: RuleContext,
+): { readonly text?: AstNode | undefined; readonly pattern?: RegExp } {
+  const callee = unwrapExpression(call.callee);
+  const method = getMemberPropertyName(callee);
+  const [argument] = call.arguments ?? [];
+  const isTest = method === "exec" || method === "test";
+  const [holder, text] = isTest ? [callee?.object, argument] : [argument, callee?.object ?? undefined];
+  const pattern = isTest || method === "match" ? resolveConstExpr(holder, context)?.value : undefined;
+  return pattern instanceof RegExp ? { text, pattern } : {};
+}
+
+/** `ref.slice(0, 40)`, `url.split("#")[0]` and `url.replace(/\/$/, "")` begin as before. */
+function keepsStart(call: AstNode, method: string, path: Path): boolean {
+  const [first, second] = (call.arguments ?? []).map((argument) => unwrapExpression(argument)?.value);
+  if (method === "split") return path[0] === "0";
+  if (method !== "replace") return first === 0;
+  return first instanceof RegExp && /^(?:\\\W|[\w-])+\+?\$$/.test(first.source) && second === "";
+}
+
+/** `<` or `[<>&"]` by itself, also as one of `&|<|>`. `<script>` and `<[^>]*>` leave `<img src=x onerror=…`. */
+function takesEveryTag(source: string): boolean {
+  const whole = source.replace(/^\((?:\?:)?([^()]*)\)$/, "$1");
+  return [whole, ...whole.split("|")].some((part) => /^(?:<|\[(?!\^)[^\]<]*<[^\]]*\]\+?)$/.test(part));
+}
+
+/** `[^\w\s]` takes everything that HTML reads as more than text. */
+function keepsNoSyntax({ source, flags }: RegExp): boolean {
+  if (!/^\[\^(?:\\.|[^\]\\])+\]\+?$/.test(source)) return false;
+  // Without `u`, `\p{L}` is a list of five characters. With `g`, a test begins where the last one ended.
+  const taken = new RegExp(source, flags.replaceAll(/[gy]/g, ""));
+  return ["<", ">", "&", '"', "'"].every((character) => taken.test(character));
+}
+
 /** `.replace(/[^\w]/g, "")`, `.replaceAll("'", "''")` and, but not for SQL, `.replace(/[.*+?^${}()|[\]\\]/g, …)`. */
 function isEscapingReplace(call: AstNode, trust: Trust): boolean {
   const [pattern, replacement] = (call.arguments ?? []).map((argument) => unwrapExpression(argument)?.value);
+  const isForAll = getMemberPropertyName(unwrapExpression(call.callee)) === "replaceAll";
+  if (trust === "option") return false;
+  if (trust === "html") {
+    if (!(pattern instanceof RegExp)) return isForAll && pattern === "<";
+    const isKept = keepsNoSyntax(pattern) && typeof replacement === "string" && !/[<>&"']/.test(replacement);
+    return pattern.global && (isKept || takesEveryTag(pattern.source));
+  }
   const quote = replacement === "''" || replacement === '""' ? replacement.charAt(0) : undefined;
   // `.replace("'", "''")` stops at the first quote.
-  if (quote !== undefined && pattern === quote)
-    return getMemberPropertyName(unwrapExpression(call.callee)) === "replaceAll";
+  if (quote !== undefined && pattern === quote) return isForAll;
   if (!(pattern instanceof RegExp) || !pattern.global) return false;
   const { source } = pattern;
   if (quote !== undefined) return source.includes(quote);
@@ -374,12 +465,19 @@ function isOwn(side: AstNode, check: AstNode, isSent: () => boolean): boolean {
   return isOurs;
 }
 
+/** `next` for `next as Path` and `next!`: a type changes nothing in what runs. */
+export function textOf(node: AstNode | null | undefined, context: RuleContext): string {
+  return context.sourceCode.getText(unwrapExpression(node));
+}
+
+/** Whether a part of a check is the value that the code uses later. */
+type IsValue = (part: AstNode) => boolean;
+
 /** `url.origin === SITE`, where the other side is no text that anyone can send. */
-function isEqualToOwn(comparison: AstNode, text: string, context: RuleContext): boolean {
+function isEqualToOwn(comparison: AstNode, isValue: IsValue, context: RuleContext): boolean {
   const { left, right } = comparison;
   if (left == null || right == null || comparing.has(comparison)) return false;
-  const [leftText, rightText] = [left, right].map((side) => context.sourceCode.getText(side));
-  const other = leftText === text ? right : rightText === text ? left : undefined;
+  const other = isValue(left) ? right : isValue(right) ? left : undefined;
   return other !== undefined && isOwn(other, comparison, () => letsAnyTextIn(other, context));
 }
 
@@ -392,18 +490,29 @@ export function implies(
   holds: (part: AstNode, negated: boolean) => boolean,
   negated = false,
   context?: RuleContext,
+  /** What each const says when it is true, and when it is false. */
+  known: readonly [Map<AstNode, boolean>, Map<AstNode, boolean>] = [new Map(), new Map()],
 ): boolean {
   const node = unwrapExpression(test);
   if (node?.type === "UnaryExpression" && node.operator === "!") {
-    return implies(node.argument, holds, !negated, context);
+    return implies(node.argument, holds, !negated, context, known);
   }
+  if (node?.type === "AwaitExpression") return implies(node.argument, holds, negated, context, known);
   if (node?.type === "LogicalExpression") {
-    const sides = [node.left, node.right].map((side) => implies(side, holds, negated, context));
+    const sides = [node.left, node.right].map((side) => implies(side, holds, negated, context, known));
     return node.operator === (negated ? "||" : "&&") ? sides.includes(true) : !sides.includes(false);
   }
   if (node === undefined || holds(node, negated)) return node !== undefined;
   const made = node.type === "Identifier" && context !== undefined ? resolveConstExpr(node, context) : undefined;
-  return made !== undefined && made.type !== "Identifier" && implies(made, holds, negated, context);
+  if (made === undefined || made.type === "Identifier") return false;
+  const answers = known[negated ? 1 : 0];
+  const before = answers.get(made);
+  if (before !== undefined) return before;
+  // `const isKnown = isKnown && …` leads back to itself.
+  answers.set(made, false);
+  const answer = implies(made, holds, negated, context, known);
+  answers.set(made, answer);
+  return answer;
 }
 
 /** What `isAllowed({ redirectPath: next, base })` asks about. In `isAllowed({ user, action, sort })`, that is the user. */
@@ -422,21 +531,32 @@ function askedValues(argument: AstNode): readonly AstNode[] {
 }
 
 /**
- * Whether the code allows the value written as `text` wherever `test` is true: past `if (!COLUMNS.has(sort)) return`,
- * and in `sort === "id" || sort === "name" ? sort : "id"`.
+ * Whether the code allows a value wherever `test` is true: past `if (!COLUMNS.has(sort)) return`, and in
+ * `sort === "id" || sort === "name" ? sort : "id"`.
  */
-function allows(test: AstNode | null | undefined, text: string, context: RuleContext, isNegated = false): boolean {
+function allows(
+  test: AstNode | null | undefined,
+  isValue: IsValue,
+  context: RuleContext,
+  trust: Trust = "any",
+  isNegated = false,
+): boolean {
   return implies(
     test,
     (node, negated) => {
+      // `if (next && !ALLOWED.has(next)) return`: past it, `next` is allowed, or empty.
+      if (negated && isValue(node)) return true;
       if (node.type === "BinaryExpression") {
-        return node.operator === (negated ? "!==" : "===") && isEqualToOwn(node, text, context);
+        return node.operator === (negated ? "!==" : "===") && isEqualToOwn(node, isValue, context);
       }
       if (node.type !== "CallExpression" || negated) return false;
       const callee = unwrapExpression(node.callee);
       const method = getMemberPropertyName(callee);
-      const checked = (node.arguments ?? []).flatMap(askedValues);
-      if (!checked.some((value) => context.sourceCode.getText(value) === text)) return false;
+      const { text, pattern } = matchedBy(node, context);
+      if (text !== undefined && isValue(text)) {
+        return pattern !== undefined && allowsOnlyWords(pattern, trust);
+      }
+      if (!(node.arguments ?? []).flatMap(askedValues).some(isValue)) return false;
       const list = method !== undefined && ALLOWING_METHODS.has(method) ? callee?.object : undefined;
       if (list == null) return ALLOWS.test(method ?? getIdentifierName(callee) ?? "");
       // A list that the caller sends allows what the caller likes.
@@ -446,10 +566,17 @@ function allows(test: AstNode | null | undefined, text: string, context: RuleCon
   );
 }
 
+/** A `-` begins an option, and two of them a comment in SQL. */
+function allowsOnlyWords({ source, multiline }: RegExp, trust: Trust): boolean {
+  return !multiline && (trust === "sql" || trust === "option" ? ONLY_WORDS : WORDS_AND_DASHES).test(source);
+}
+
 /** `(field) => COLUMNS.has(field)`, or for `at` a field of the item: `(row) => COLUMNS.has(row.name)`. */
-function allowsItem(fn: AstNode, at: Path, context: RuleContext): boolean {
+function allowsItem(fn: AstNode, at: Path, context: RuleContext, trust: Trust): boolean {
   const name = getIdentifierName(fn.params?.[0]);
-  return name !== undefined && allows(onlyReturnedValue(fn), [name, ...at].join("."), context);
+  const text = [name, ...at].join(".");
+  const isValue: IsValue = (part) => textOf(part, context) === text;
+  return name !== undefined && allows(onlyReturnedValue(fn), isValue, context, trust);
 }
 
 /** The function that a declaration names: `function run() {}`, `const run = () => {}`. */
@@ -458,28 +585,86 @@ function functionIn(defined: AstNode | undefined): AstNode | undefined {
   return FUNCTION_TYPES.has(body?.type ?? "") ? body : undefined;
 }
 
-/** Whether a statement leaves the function or the loop: `return`, or a block that ends in one. */
-export function leaves(statement: AstNode | readonly AstNode[] | null | undefined): boolean {
+/** They throw. SvelteKit's `fail(400)` returns an answer. */
+const THROWING = new Set([
+  "@sveltejs/kit error",
+  "@sveltejs/kit redirect",
+  "next/navigation forbidden",
+  "next/navigation notFound",
+  "next/navigation permanentRedirect",
+  "next/navigation redirect",
+  "next/navigation unauthorized",
+]);
+
+function lastStatement(statement: AstNode | readonly AstNode[] | null | undefined): AstNode | undefined {
   const only = isAstNode(statement) ? statement : undefined;
-  const last = only?.type === "BlockStatement" ? asNodeList(only.body).at(-1) : only;
+  return only?.type === "BlockStatement" ? asNodeList(only.body).at(-1) : only;
+}
+
+/** Whether a statement leaves the function or the loop: `return`, or a block that ends in one. */
+export function leaves(statement: AstNode | readonly AstNode[] | null | undefined, context?: RuleContext): boolean {
+  const last = lastStatement(statement);
+  const called = last?.type === "ExpressionStatement" ? unwrapExpression(last.expression)?.callee : undefined;
+  if (called != null && context !== undefined) {
+    const { from, name } = importedName(called, context) ?? {};
+    return THROWING.has(`${from} ${name}`);
+  }
   return ["ReturnStatement", "ThrowStatement", "ContinueStatement"].includes(last?.type ?? "");
 }
 
-/** Where the code gives `sort`, or the `data` of `data.sort`, another value. */
-function writesOf(use: AstNode, path: Path, context: RuleContext): readonly number[] {
-  const { getText } = context.sourceCode;
-  const text = `${[getText(use), ...path].join(".")}.`;
-  let root = unwrapExpression(use);
+/** The variable that `sort` or `data.sort` starts with. */
+function rootVariable(node: AstNode, context: RuleContext): ScopeVariable | undefined {
+  let root = unwrapExpression(node);
   while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
-  const references = root?.type === "Identifier" ? (findVariable(root, context)?.references ?? []) : [];
-  return references
+  return root?.type === "Identifier" ? findVariable(root, context) : undefined;
+}
+
+/** A write to one of them changes the others, and the whole URL: `url.host = next` changes `url.origin`. */
+const URL_SITE = /\.(?:host|hostname|href|origin)\.$/;
+
+/** Where the code gives `sort`, or the `data` of `data.sort`, another value. */
+function writesOf(use: AstNode, path: Path, context: RuleContext): readonly AstNode[] {
+  const { getText } = context.sourceCode;
+  const text = `${[textOf(use, context), ...path].join(".")}.`;
+  return (rootVariable(use, context)?.references ?? [])
     .filter((ref) => {
       const { whole } = wholeMember(ref.identifier);
+      const { parent } = whole;
+      // `Object.assign(data, input)`.
+      const isFilled = parent?.type === "CallExpression" && parent.arguments?.[0] === whole;
+      if (isFilled && getText(unwrapExpression(parent.callee)) === "Object.assign") return true;
       if (whole === ref.identifier) return ref.init !== true && ref.isWrite?.() === true;
-      const isSet = whole.parent?.type === "AssignmentExpression" && whole.parent.left === whole;
-      return isSet && text.startsWith(`${getText(whole)}.`);
+      if (parent?.type !== "AssignmentExpression" || parent.left !== whole) return false;
+      const written = `${getText(whole)}.`;
+      const url = written.replace(URL_SITE, ".");
+      const isSite = url !== written && [text, text.replace(URL_SITE, ".")].includes(url);
+      return isSite || text.startsWith(written.endsWith(".href.") ? url : written);
     })
-    .map(({ identifier }) => identifier.range[0]);
+    .map(({ identifier }) => identifier);
+}
+
+/** `next = "/"` in `if (!ALLOWED.has(next)) next = "/";`: past it, the value is an allowed one or this one. */
+function replaces(statement: AstNode, use: AstNode, context: RuleContext): boolean {
+  const write = unwrapExpression(lastStatement(statement)?.expression);
+  if (write?.type !== "AssignmentExpression" || write.operator !== "=") return false;
+  // `const DEFAULT = c.req.query("d")` in the function holds what someone sent.
+  const declared = write.right == null ? undefined : findVariable(write.right, context)?.defs?.[0]?.node;
+  const isConstant =
+    CONSTANT.test(nameOf(write.right) ?? "") && (declared === undefined || enclosingFunction(declared) === undefined);
+  const isOwnValue = isConstant || resolveStaticString(write.right, context) !== undefined;
+  return isOwnValue && textOf(write.left, context) === textOf(use, context);
+}
+
+const LOOPS = new Set(["DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement"]);
+
+/** The test in `assert(ALLOWED.has(next))`, or all of `await assertAllowed(next)`: past either, it was right. */
+function assertedBy(expression: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
+  const target = unwrapExpression(expression);
+  const call = target?.type === "AwaitExpression" ? unwrapExpression(target.argument) : target;
+  if (/^(?:assert(?:\.ok)?|invariant)$/.test(textOf(call?.callee, context))) return call?.arguments?.[0];
+  // `ensureSafePath(next)` gives back another one, and `ensureSafe(next)` says something about this one.
+  const isAsserting = /^assert|^ensure_?(?:allowed|safe|same_?(?:origin|site)|trusted\w*)$/i;
+  return isAsserting.test(nameOf(call?.callee) ?? "") ? call : undefined;
 }
 
 /**
@@ -493,39 +678,69 @@ export function isGuarded(
   path: Path = [],
 ): boolean {
   const writes = writesOf(use, path, context);
-  const says = (test: AstNode | null | undefined, isNegated = false): boolean =>
-    implies(
-      test,
-      (part, negated) => holds(part, negated) && !writes.some((at) => part.range[0] < at && at < use.range[0]),
-      isNegated,
-      context,
+  const variable = rootVariable(use, context);
+  const loops: AstNode[] = [];
+  // Written between the check and the use, or on the last round of a loop that doesn't check again.
+  const isOld = (part: AstNode, own?: AstNode): boolean =>
+    writes.some(
+      (write) =>
+        !isInside(write, own) &&
+        ((part.range[0] < write.range[0] && write.range[0] < use.range[0]) ||
+          loops.some((loop) => isInside(write, loop) && !isInside(part, loop))),
     );
-  for (
-    let child = use, parent = use.parent;
-    parent !== null && parent !== undefined && !FUNCTION_TYPES.has(parent.type);
-    child = parent, parent = parent.parent
-  ) {
+  /** `own` is a branch whose writes the test already decides about. */
+  const says = (test: AstNode | null | undefined, isNegated = false, own?: AstNode): boolean =>
+    implies(test, (part, negated) => holds(part, negated) && !isOld(part, own), isNegated, context);
+  const isPast = ({ type, consequent, test, expression }: AstNode): boolean => {
+    // `assertAllowed(next);` throws when it isn't.
+    if (type === "ExpressionStatement") return says(assertedBy(expression, context));
+    if (type !== "IfStatement" || !isAstNode(consequent)) return false;
+    // A `break` goes past the rest of this block. `break outer` can end one that this code is not in.
+    const last = lastStatement(consequent);
+    const isBreak = last?.type === "BreakStatement" && last.label == null;
+    return isBreak || leaves(consequent, context)
+      ? says(test, true)
+      : replaces(consequent, use, context) && says(test, true, consequent);
+  };
+  // A callback sees what was checked outside it, when nothing ever writes the value again.
+  const isSeenInside = (fn: AstNode): boolean =>
+    fn.type !== "FunctionDeclaration" &&
+    writes.length === 0 &&
+    variable !== undefined &&
+    variable.defs?.every(({ name }) => name != null && !isInside(name, fn)) === true;
+  for (let child = use, parent = use.parent; parent != null; child = parent, parent = parent.parent) {
+    if (FUNCTION_TYPES.has(parent.type) && !isSeenInside(parent)) return false;
+    if (LOOPS.has(parent.type)) loops.push(parent);
     const isBranch = parent.type === "ConditionalExpression" || parent.type === "IfStatement";
     if (isBranch && parent.consequent === child && says(parent.test)) return true;
     if (isBranch && parent.alternate === child && says(parent.test, true)) return true;
     if (parent.type === "LogicalExpression" && parent.right === child && parent.operator !== "??") {
       if (says(parent.left, parent.operator === "||")) return true;
     }
-    if (parent.type !== "BlockStatement" && parent.type !== "Program") continue;
-    const statements = asNodeList(parent.body);
-    const isPast = statements
-      .slice(0, statements.indexOf(child))
-      .some(({ type, consequent, test }) => type === "IfStatement" && leaves(consequent) && says(test, true));
-    if (isPast) return true;
+    if (!/^(?:BlockStatement|Program|SwitchCase)$/.test(parent.type)) continue;
+    const statements = asNodeList(parent.type === "SwitchCase" ? parent.consequent : parent.body);
+    if (statements.slice(0, statements.indexOf(child)).some(isPast)) return true;
   }
   return false;
 }
 
+/** What `isChecked` found for each use. Thirty variables made of each other ask the same 100 things 200,000 times. */
+const checked = new WeakMap<AstNode, Map<string, boolean>>();
+
 /** `if (!COLUMNS.includes(sort)) return;` before the use, or `COLUMNS.includes(sort) ? sort : "name"` around it. */
-export function isChecked(use: AstNode, context: RuleContext, path: Path = []): boolean {
+export function isChecked(use: AstNode, context: RuleContext, path: Path = [], trust: Trust = "any"): boolean {
+  const answers = checked.get(use) ?? new Map<string, boolean>();
+  const key = [trust, ...path].join("\0");
+  const found = answers.get(key);
+  if (found !== undefined) return found;
   // `const { sort } = data` reads what a check of `data.sort` allowed.
-  const text = [context.sourceCode.getText(use), ...path].join(".");
-  return isGuarded(use, context, (part, negated) => allows(part, text, context, negated), path);
+  const text = [textOf(use, context), ...path].join(".");
+  const variable = rootVariable(use, context);
+  // Another function can have a `sort` too.
+  const isValue: IsValue = (part) => textOf(part, context) === text && rootVariable(part, context) === variable;
+  const isAllowed = isGuarded(use, context, (part, negated) => allows(part, isValue, context, trust, negated), path);
+  checked.set(use, answers.set(key, isAllowed));
+  return isAllowed;
 }
 
 /** `timingSafeEqual(a, b)`, `constantTimeEqual(a, b)`: nobody compares anything but proofs that way. */
@@ -678,10 +893,10 @@ interface Frame {
 }
 
 /**
- * What makes a value `fixed` besides being written in the code: an escape for `any` syntax, or one that holds for `sql`,
- * and a check by its name. With `written`, only a number does.
+ * What makes a value `fixed` besides being written in the code: an escape for `any` syntax, or one that holds for `html`
+ * or `sql`, and a check by its name. No escape keeps a text from being an `option`. With `written`, only a number does.
  */
-type Trust = "any" | "sql" | "written";
+type Trust = "any" | "html" | "option" | "sql" | "written";
 
 /** Says where a value comes from. A value made of several parts is as bad as its worst one. */
 export function originOf(node: AstNode | null | undefined, context: RuleContext, trust: Trust = "any"): Origin {
@@ -694,8 +909,24 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
   const renamed = new Set<ScopeVariable>();
   /** Functions that parse, and are being read. */
   const asked = new Set<AstNode>();
+  /** Addresses of a URL that are being read: `const url = new URL(url.pathname)` leads back to itself. */
+  const addresses = new Set<AstNode>();
+  /** Whether the code decodes or cuts what is being read: an escape and a safe start no longer say anything about it. */
+  let isChanged = false;
 
-  const isEscape = (name: string) => !isWritten && (trust === "sql" ? escapesSql(name) : ESCAPES.test(name));
+  const changed = (read: () => Origin): Origin => {
+    const before = isChanged;
+    isChanged = true;
+    const origin = read();
+    isChanged = before;
+    return origin;
+  };
+
+  const isEscape = (name: string) =>
+    !isWritten &&
+    !isChanged &&
+    trust !== "option" &&
+    (trust === "sql" ? escapesSql(name) : (trust === "html" ? HTML_ESCAPES : ESCAPES).test(name));
 
   const within = (next: Frame, read: () => Origin): Origin => {
     const before = frame;
@@ -778,6 +1009,9 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     return argumentOf(unwrapExpression(at.call?.arguments?.[index]), at.outer);
   };
 
+  /** What is read at a path can depend on what becomes of it. */
+  const keyOf = (path: Path): string => [String(isChanged), ...path].join("\0");
+
   /** What a function returns, for a function written in place or named here. */
   const ofResult = (named: AstNode | undefined, path: Path, call?: AstNode): Origin => {
     const fn = argumentOf(named);
@@ -794,7 +1028,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     const gets = (way: Path): Origin => (call === undefined ? ofPassed(named, way) : ofArguments(call, way));
     const around = readingsOf(body);
     const at = around.length === 0 ? path : [];
-    const key = at.join("\0");
+    const key = keyOf(at);
     const before = entered.get(body) ?? new Set();
     // Looked at already, so only what goes in this time is new.
     if (around.some((reading) => reading.key === key) || (reads > MOST_READS && before.has(key))) return gets([""]);
@@ -914,8 +1148,11 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
         return origin !== "fixed";
       },
       allowsListed(fn, at) {
-        return !isWritten && allowsItem(fn, at, context);
+        return !isWritten && allowsItem(fn, at, context, trust);
       },
+      allowsPattern: (pattern) =>
+        (trust === "option" && !isChanged && refusesDash(pattern)) || allowsOnlyWords(pattern, trust),
+      allowsUrl: () => trust === "option" && !isChanged,
     });
   const ofSent = (schemas: readonly (AstNode | undefined)[], path: Path): Origin =>
     letsText(schemas, path) ? "request" : "fixed";
@@ -1045,13 +1282,18 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     const [first, second] = (call.arguments ?? []).map((argument) => unwrapExpression(argument));
     if (method === "reduce") return worst([ofResult(first, path), ofEach(parts, path)]);
     if (MAPS.has(method)) {
-      return getIdentifierName(first) === "String" ? of(callee.object, path) : ofResult(first, path.slice(1));
+      const name = first?.type === "Identifier" ? getIdentifierName(first) : undefined;
+      if (name === "String") return of(callee.object, path);
+      return DECODERS.has(name ?? "") ? changed(() => of(callee.object, path)) : ofResult(first, path.slice(1));
     }
+    if (trust === "option" && CUTS.has(method) && !isChanged && !keepsStart(call, method, path))
+      return changed(() => ofDerived(call, callee, path));
     if (REPLACES.has(method)) {
-      return !isWritten && isEscapingReplace(call, trust) ? "fixed" : worst([of(callee.object), of(second)]);
+      const isEscaping = !isWritten && !isChanged && isEscapingReplace(call, trust);
+      return isEscaping ? "fixed" : worst([of(callee.object), of(second)]);
     }
     // `fields.filter((field) => COLUMNS.has(field))`.
-    if (!isWritten && PICKING_METHODS.has(method) && first !== undefined && allowsItem(first, [], context))
+    if (!isWritten && PICKING_METHODS.has(method) && first !== undefined && allowsItem(first, [], context, trust))
       return "fixed";
     const inValue = method === "get" ? ["", "1", ...path] : ITEM_METHODS.has(method) ? ["", ...path] : [];
     const at = LIST_METHODS.has(method) ? [...withoutPositions(path.slice(0, 1)), ...path.slice(1)] : inValue;
@@ -1070,7 +1312,10 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     if (method === "valid") return ofSent([validatorSchema(call)], path);
     if (owner === "HttpServerRequest" && method.startsWith("schema")) return ofSent([first], path);
     if (PLAIN_METHODS.has(method) || PLAIN_OBJECTS.has(owner)) return "fixed";
-    if (isEscape(method) && !(trust === "sql" && owner === "CSS")) return "fixed";
+    // `new TextEncoder().encode(html)` makes bytes of it.
+    const isToBytes =
+      method === "encode" && /encoder/i.test(context.sourceCode.getText(resolveConstExpr(object, context)));
+    if (isEscape(method) && !isToBytes && !(trust === "sql" && owner === "CSS")) return "fixed";
     if (owner === "Object" && OBJECT_LISTS.has(method)) return ofEach(valuesIn(call));
     if (PASSING_OBJECTS.has(owner) || (owner === "Object" && OBJECT_COPIES.has(method))) {
       return ofEach(valuesIn(call), path);
@@ -1097,7 +1342,8 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     if (parsed !== undefined || name === undefined) return parsed ?? "unknown";
     if (REQUEST_READS.has(name) || COOKIE_READ.test(name)) return "request";
     if (name === "structuredClone") return ofEach(call.arguments, path);
-    return DECODERS.has(name) ? ofEach(call.arguments) : ofResult(callee, path, call);
+    if (name === "String") return of(call.arguments?.[0]);
+    return DECODERS.has(name) ? changed(() => of(call.arguments?.[0])) : ofResult(callee, path, call);
   };
 
   /** The declared type decides what the code leaves open. */
@@ -1125,7 +1371,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
   const ofIdentifier = (target: AstNode, path: Path): Origin => {
     const name = getIdentifierName(target) ?? "";
     if (name === "undefined") return "fixed";
-    if (!isWritten && (isChecked(target, context) || isChecked(target, context, path))) return "fixed";
+    if (!isWritten && [[], path].some((at) => isChecked(target, context, at, trust))) return "fixed";
     const variable = findVariable(target, context);
     // `const DIR = process.env.DIR` shows that nobody wrote it down.
     const isConstant = CONSTANT.test(name) && !(isWritten && variable?.defs?.[0]?.node?.type === "VariableDeclarator");
@@ -1144,7 +1390,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     const { known, open } = frame;
     const isOpen = open.has(variable);
     const at = isOpen ? [] : hasMoved(variable) ? withoutPositions(path) : path;
-    const key = at.join("\0");
+    const key = keyOf(at);
     const answers = known.get(variable) ?? new Map<string, Origin>();
     const found = answers.get(key);
     if (found !== undefined) return found;
@@ -1157,25 +1403,46 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     return origin;
   };
 
-  /** `new URL(c.req.url)`: the browser fills in the site, and the caller only what follows. */
-  const isOwnAddress = (url: AstNode | null | undefined): boolean => {
-    const made = resolveConstExpr(url, context);
-    const [address, ...others] = made?.type === "NewExpression" ? (made.arguments ?? []) : [];
+  /** `c.req.url`. */
+  const isRequestUrl = (address: AstNode | null | undefined): boolean => {
     const whole = unwrapExpression(address);
     return (
-      others.length === 0 &&
       whole?.type === "MemberExpression" &&
       getMemberPropertyName(whole) === "url" &&
       REQUEST_NAMES.has(nameOf(whole.object) ?? "")
     );
   };
 
+  /** `new URL(c.req.url)`: the browser fills in the site, and the caller only what follows. */
+  const isOwnAddress = (url: AstNode | null | undefined): boolean => {
+    const made = resolveConstExpr(url, context);
+    return made?.type === "NewExpression" && made.arguments?.length === 1 && isRequestUrl(made.arguments[0]);
+  };
+
+  /** A URL whose path holds `%3C`, and not `<`. In `a:<img src=x>`, which someone else can pick whole, nothing does that. */
+  const escapesPath = (target: AstNode): boolean => {
+    const made = resolveConstExpr(target, context);
+    const name = nameOf(made?.type === "NewExpression" ? made.callee : target) ?? "";
+    if (!/url$|^location$/i.test(name)) return false;
+    const [address] = made?.type === "NewExpression" ? (made.arguments ?? []) : [];
+    if (address === undefined || isRequestUrl(address)) return true;
+    if (addresses.has(address)) return false;
+    addresses.add(address);
+    const isUrl = resolveConstExpr(address, context)?.type === "NewExpression";
+    const isEscaped = isUrl ? escapesPath(address) : of(address) !== "request";
+    addresses.delete(address);
+    return isEscaped;
+  };
+
   const ofMember = (target: AstNode, path: Path): Origin => {
-    if (!isWritten && isChecked(target, context)) return "fixed";
+    if (!isWritten && isChecked(target, context, [], trust)) return "fixed";
     const name = getMemberPropertyName(target) ?? "";
     // The `size` of a set, and not the one in `?size=20`.
     const isCount = name === "size" && resolveConstExpr(target.object, context)?.type === "NewExpression";
     if (PLAIN_MEMBERS.has(name) || isCount || (name === "origin" && isOwnAddress(target.object))) return "fixed";
+    // `location.origin`: no link changes the site that a page is on.
+    const isPage = /^(?:(?:document|globalThis|self|window)\.)?location$/.test(textOf(target.object, context));
+    if (isPage && OWN_SITE.has(name) && rootVariable(target, context) === undefined) return "fixed";
     return typed(target, () => of(target.object, [name, ...path]));
   };
 
@@ -1240,6 +1507,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
   const of = (part: AstNode | null | undefined, path: Path = []): Origin => {
     const target = unwrapExpression(part);
     if (target === undefined) return "fixed";
+    if (trust === "html" && !isChanged && path[0] === "pathname" && escapesPath(target)) return "fixed";
     return path[0] !== undefined && isRequestPart(ownerName(target), path[0])
       ? "request"
       : (ofNode[target.type]?.(target, path) ?? "unknown");

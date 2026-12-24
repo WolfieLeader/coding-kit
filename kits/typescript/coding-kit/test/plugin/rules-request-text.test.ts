@@ -365,6 +365,8 @@ run(
     `const list = t.procedure.input(z.object({ id: z.number() })).input(z.object({ q: z.string() })).query(async ({ input }) => { ${order("Object.values(input).join()")} });`,
     imports + serverFn("z.object({ id: z.number() }).and(z.object({ q: z.string() }))", order("data[key]")),
     imports + serverFn('type({ id: "number" })', `for (const key of Object.keys(data)) { ${order("key")} }`),
+    // `id--` begins a comment.
+    sortBy("z.object({ sort: z.string().regex(/^[a-zA-Z0-9_-]+$/) })"),
     // `0-z` holds `;`, `=` and a backslash.
     sortBy("z.object({ sort: z.string().regex(/^[0-z]+$/) })"),
     // The same value under another name.
@@ -390,7 +392,7 @@ run(
     `${imports}${base}function validate(schema, input) { return schema.parse(input); } ${parsed("validate(Base, req.query)")}`,
     `${imports}${base}const parse = Base.parse; ${parsed("parse(req.query)")}`,
     `${imports}const decode = Schema.decodeUnknownSync(Schema.Struct({ sort: Schema.Literal("name") })); ${parsed("decode(req.query)")}`,
-    sortBy("z.object({ sort: z.string().regex(/^[a-zA-Z0-9_-]+$/) })"),
+    sortBy("z.object({ sort: z.string().regex(/^[a-zA-Z0-9_]+$/) })"),
     `const seen = new Map(); seen.set(req.query.key, 1); for (const [, count] of seen) { ${order("count")} }`,
     `const parts = ["name", req.query.sort]; ${order("parts[0]")}`,
     `const rows = [{ id: 1 }]; for (const row of rows) row.other = req.query.sort; ${order("rows[0].sort")}`,

@@ -1,6 +1,7 @@
 import {
   asNodeList,
   closest,
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -12,6 +13,7 @@ import {
   type AstNode,
   type RuleContext,
   type RuleModule,
+  type ScopeVariable,
 } from "../ast.ts";
 import { isChecked, originOf } from "../origin.ts";
 
@@ -184,17 +186,55 @@ function originMark(node: AstNode, context: RuleContext): string {
   return origin === "fixed" ? " fixed " : origin === "unknown" ? OPEN : ANY_TEXT;
 }
 
+/** What `text += part` and `text = text + part` put into a variable before this use of it. */
+function writesBefore(use: AstNode, context: RuleContext): readonly AstNode[] {
+  const { defs, references = [] } = findVariable(use, context) ?? {};
+  const start = defs?.[0]?.node?.init;
+  if (start == null) return [];
+  const writes = references.flatMap(({ identifier }) => {
+    const { parent } = identifier;
+    const isBefore = identifier.range[0] < use.range[0];
+    const isWrite = parent?.type === "AssignmentExpression" && parent.left === identifier;
+    return isBefore && isWrite && isAstNode(parent.right) ? [parent.right] : [];
+  });
+  return writes.length === 0 ? [] : [start, ...writes];
+}
+
+/** `"SELECT id FROM t".concat(rest)`, and `["SELECT id FROM t", rest].join(" ")`, where the code can add lines later. */
+function joinedText(
+  call: AstNode,
+  part: (inner: AstNode | null | undefined) => string,
+  context: RuleContext,
+): string | undefined {
+  const callee = call.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
+  const method = getMemberPropertyName(callee);
+  if (method === "concat") return part(callee?.object) + (call.arguments ?? []).map(part).join("");
+  const lines = method === "join" ? resolveConstExpr(callee?.object, context) : undefined;
+  if (lines?.type !== "ArrayExpression") return undefined;
+  return [...(lines.elements ?? []).map(part), originMark(call, context)].join(" ");
+}
+
 /** The text a string expression builds, with a mark for each part that the code doesn't fix. */
-function builtText(node: AstNode | null | undefined, context: RuleContext, depth = 0): string {
+function builtText(
+  node: AstNode | null | undefined,
+  context: RuleContext,
+  depth = 0,
+  open: ReadonlySet<ScopeVariable> = new Set(),
+): string {
   // `if (!COLUMNS.has(sort)) return` checked the variable, not the expression it came from.
-  if (isAstNode(node) && isChecked(node, context)) return " fixed ";
+  if (isAstNode(node) && isChecked(node, context, [], "sql")) return " fixed ";
   const target = resolveConstExpr(node, context);
-  if (target === undefined) return "";
+  const variable = target?.type === "Identifier" ? findVariable(target, context) : undefined;
+  // In `text = text + part`, the writes before it made the text so far, and they are being read.
+  if (target === undefined || (variable !== undefined && open.has(variable))) return "";
   const literal = getStringValue(target);
   if (literal !== undefined) return literal;
-  const part = (inner: AstNode | null | undefined): string => builtText(inner, context, depth + 1);
+  const within = variable === undefined ? open : new Set([...open, variable]);
+  const part = (inner: AstNode | null | undefined): string => builtText(inner, context, depth + 1, within);
 
   if (depth <= 6) {
+    const writes = target.type === "Identifier" ? writesBefore(target, context) : [];
+    if (writes.length > 0) return writes.map(part).join(" ");
     if (target.type === "TemplateLiteral") {
       const expressions = target.expressions ?? [];
       return (target.quasis ?? [])
@@ -205,14 +245,8 @@ function builtText(node: AstNode | null | undefined, context: RuleContext, depth
     if (target.type === "ConditionalExpression" && isAstNode(target.consequent)) {
       return `${part(target.consequent)} ${part(target.alternate)}`;
     }
-    const callee = target.type === "CallExpression" ? unwrapExpression(target.callee) : undefined;
-    const method = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : undefined;
-    if (method === "concat") return part(callee?.object) + (target.arguments ?? []).map(part).join("");
-    // `["SELECT id FROM t", `WHERE name = '${name}'`].join(" ")`, where the code can add lines later.
-    const lines = method === "join" ? resolveConstExpr(callee?.object, context) : undefined;
-    if (lines?.type === "ArrayExpression") {
-      return [...(lines.elements ?? []).map(part), originMark(target, context)].join(" ");
-    }
+    const joined = joinedText(target, part, context);
+    if (joined !== undefined) return joined;
   }
   return originMark(target, context);
 }

@@ -196,7 +196,12 @@ function isSetBefore(use: AstNode, context: RuleContext, known: Known): boolean 
 }
 
 /** Drizzle drops an undefined condition, and `and()`/`or()` of only undefined ones, and then writes every row. */
-function canVanish(context: RuleContext, arg: AstNode | null | undefined, known: Known = new Map()): boolean {
+function canVanish(
+  context: RuleContext,
+  arg: AstNode | null | undefined,
+  known: Known = new Map(),
+  answers = new Map<AstNode, boolean>(),
+): boolean {
   const named = unwrapExpression(arg);
   const isSet = known.get(getIdentifierName(named) ?? "");
   if (isSet !== undefined) return !isSet;
@@ -205,18 +210,21 @@ function canVanish(context: RuleContext, arg: AstNode | null | undefined, known:
   const node = resolveConstExpr(arg, context);
   if (node === undefined || isUndefinedNode(node)) return true;
   if (node.type === "Literal") return node.value === null;
-  if (node.type === "ConditionalExpression") {
-    return (
-      canVanish(context, isAstNode(node.consequent) ? node.consequent : undefined, known) ||
-      canVanish(context, node.alternate, known)
-    );
-  }
-  // `a && b` can be a falsy `a`; `a || b` and `a ?? b` fall back to `b`.
-  if (node.type === "LogicalExpression") return node.operator === "&&" || canVanish(context, node.right, known);
-  if (node.type === "CallExpression" && CONDITION_JOINERS.has(getIdentifierName(unwrapExpression(node.callee)) ?? "")) {
-    return (node.arguments ?? []).every((condition) => canVanish(context, condition, known));
-  }
-  return false;
+  const before = answers.get(node);
+  if (before !== undefined) return before;
+  // `const where = a ? where : b` leads back to itself.
+  answers.set(node, false);
+  const vanishes = (part: AstNode | null | undefined): boolean => canVanish(context, part, known, answers);
+  const isJoined = CONDITION_JOINERS.has(getIdentifierName(unwrapExpression(node.callee)) ?? "");
+  const answer =
+    node.type === "ConditionalExpression"
+      ? vanishes(isAstNode(node.consequent) ? node.consequent : undefined) || vanishes(node.alternate)
+      : // `a && b` can be a falsy `a`; `a || b` and `a ?? b` fall back to `b`.
+        node.type === "LogicalExpression"
+        ? node.operator === "&&" || vanishes(node.right)
+        : node.type === "CallExpression" && isJoined && (node.arguments ?? []).every(vanishes);
+  answers.set(node, answer);
+  return answer;
 }
 
 function contains(root: AstNode | null | undefined, test: (node: AstNode) => boolean): boolean {

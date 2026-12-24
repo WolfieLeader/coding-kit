@@ -109,15 +109,17 @@ function isZeroDelay(delay: AstNode | undefined): boolean {
 }
 
 /** `windowMs - (Date.now() % windowMs)`: it waits for the real clock to reach a mark, and then the test starts. */
-function waitsForClockMark(delay: AstNode | undefined, context: RuleContext): boolean {
+function waitsForClockMark(delay: AstNode | undefined, context: RuleContext, seen = new Set<AstNode>()): boolean {
   const textOf = (node: AstNode | null | undefined): string | undefined => {
     const target = unwrapExpression(node);
     return target === undefined ? undefined : context.sourceCode.getText(target);
   };
   const value = resolveConstExpr(delay, context);
-  if (value?.type !== "BinaryExpression") return false;
+  // `const ms = ms + 1` leads back to itself.
+  if (value?.type !== "BinaryExpression" || seen.has(value)) return false;
+  seen.add(value);
   if (value.operator === "+") {
-    return [value.left, value.right].some((side) => waitsForClockMark(side ?? undefined, context));
+    return [value.left, value.right].some((side) => waitsForClockMark(side ?? undefined, context, seen));
   }
   const past = value.operator === "-" ? resolveConstExpr(value.right, context) : undefined;
   return past?.operator === "%" && textOf(past.left) === "Date.now()" && textOf(past.right) === textOf(value.left);

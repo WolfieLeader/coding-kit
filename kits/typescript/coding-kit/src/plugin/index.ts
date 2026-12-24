@@ -27,11 +27,14 @@ import { noArbitraryValues } from "./rules/no-arbitrary-values.ts";
 import { noBlockingKdf } from "./rules/no-blocking-kdf.ts";
 import { noBooleanSortComparator } from "./rules/no-boolean-sort-comparator.ts";
 import { noCaseMismatchedCompare } from "./rules/no-case-mismatched-compare.ts";
+import { noCodeFromInput } from "./rules/no-code-from-input.ts";
 import { noConfusableIdentifiers } from "./rules/no-confusable-identifiers.ts";
 import { noConstantLookup } from "./rules/no-constant-lookup.ts";
 import { noCwdRelativeRead } from "./rules/no-cwd-relative-read.ts";
+import { noDroppedCheck } from "./rules/no-dropped-check.ts";
 import { noDynamicMemberWrite } from "./rules/no-dynamic-member-write.ts";
 import { noDynamicRegexp } from "./rules/no-dynamic-regexp.ts";
+import { noHostHeaderLink } from "./rules/no-host-header-link.ts";
 import { noIdenticalBranches } from "./rules/no-identical-branches.ts";
 import { noInlineStyles } from "./rules/no-inline-styles.ts";
 import { noInvisibleCharacters } from "./rules/no-invisible-characters.ts";
@@ -43,9 +46,13 @@ import { noLocalDateString } from "./rules/no-local-date-string.ts";
 import { noMockedApiInJourneys } from "./rules/no-mocked-api-in-journeys.ts";
 import { noModuleState } from "./rules/no-module-state.ts";
 import { noPendingDisabled } from "./rules/no-pending-disabled.ts";
+import { noPlainHttp } from "./rules/no-plain-http.ts";
 import { noPlainSecretCompare } from "./rules/no-plain-secret-compare.ts";
+import { noProtoMerge } from "./rules/no-proto-merge.ts";
+import { noPublicCacheWithCookie } from "./rules/no-public-cache-with-cookie.ts";
 import { noPublicEnvSecret } from "./rules/no-public-env-secret.ts";
 import { noRawColors } from "./rules/no-raw-colors.ts";
+import { noRawHtmlAnswer } from "./rules/no-raw-html-answer.ts";
 import { noRawHtmlSinks } from "./rules/no-raw-html-sinks.ts";
 import { noRawSqlSinks } from "./rules/no-raw-sql-sinks.ts";
 import { noRealTimeWaitInTests } from "./rules/no-real-time-wait-in-tests.ts";
@@ -53,10 +60,12 @@ import { noRedactedValue } from "./rules/no-redacted-value.ts";
 import { noRestrictedImportNames } from "./rules/no-restricted-import-names.ts";
 import { noSensitiveOutput } from "./rules/no-sensitive-output.ts";
 import { noShellExec } from "./rules/no-shell-exec.ts";
+import { noStaleWrite } from "./rules/no-stale-write.ts";
 import { noStaticElementId } from "./rules/no-static-element-id.ts";
 import { noStyleAssertions } from "./rules/no-style-assertions.ts";
 import { noTanstackQueryVoidQueryFn } from "./rules/no-tanstack-query-void-query-fn.ts";
 import { noTlsVerifyOff } from "./rules/no-tls-verify-off.ts";
+import { noTokenInWebStorage } from "./rules/no-token-in-web-storage.ts";
 import { noTypePredicates } from "./rules/no-type-predicates.ts";
 import { noUnconditionalSelfRecursion } from "./rules/no-unconditional-self-recursion.ts";
 import { noUnfailableTest } from "./rules/no-unfailable-test.ts";
@@ -72,11 +81,13 @@ import { requireCatchBinding } from "./rules/require-catch-binding.ts";
 import { requireFetchDeadline } from "./rules/require-fetch-deadline.ts";
 import { requireImageDimensions } from "./rules/require-image-dimensions.ts";
 import { requireOpenapiRoutes } from "./rules/require-openapi-routes.ts";
+import { requireOriginCheck } from "./rules/require-origin-check.ts";
 import { requireReadableSpacing } from "./rules/require-readable-spacing.ts";
 import { requireRouteSecurityTest } from "./rules/require-route-security-test.ts";
 import { requireSecureCookieFlags } from "./rules/require-secure-cookie-flags.ts";
 import { requireSelectColumns } from "./rules/require-select-columns.ts";
 import { requireServerInputValidation } from "./rules/require-server-input-validation.ts";
+import { requireTokenChecks } from "./rules/require-token-checks.ts";
 import { safeFileMode } from "./rules/safe-file-mode.ts";
 import { safeRedirect } from "./rules/safe-redirect.ts";
 import { safeTelemetryKeys } from "./rules/safe-telemetry-keys.ts";
@@ -107,11 +118,21 @@ export type {
 } from "./ast.ts";
 
 const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
+  "no-code-from-input": noCodeFromInput,
+  "no-dropped-check": noDroppedCheck,
+  "no-host-header-link": noHostHeaderLink,
   "no-local-date-string": noLocalDateString,
+  "no-plain-http": noPlainHttp,
+  "no-proto-merge": noProtoMerge,
+  "no-public-cache-with-cookie": noPublicCacheWithCookie,
+  "no-stale-write": noStaleWrite,
+  "no-token-in-web-storage": noTokenInWebStorage,
   "no-unfailable-test": noUnfailableTest,
   "require-fetch-deadline": requireFetchDeadline,
   "no-plain-secret-compare": noPlainSecretCompare,
   "no-dynamic-regexp": noDynamicRegexp,
+  "require-origin-check": requireOriginCheck,
+  "require-token-checks": requireTokenChecks,
   "safe-redirect": safeRedirect,
   "no-real-time-wait-in-tests": noRealTimeWaitInTests,
   "no-module-state": noModuleState,
@@ -135,6 +156,7 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "no-static-element-id": noStaticElementId,
   "no-pending-disabled": noPendingDisabled,
   "no-dynamic-member-write": noDynamicMemberWrite,
+  "no-raw-html-answer": noRawHtmlAnswer,
   "no-raw-html-sinks": noRawHtmlSinks,
   "disable-needs-reason": disableNeedsReason,
   "no-invisible-characters": noInvisibleCharacters,

@@ -2,7 +2,11 @@ import {
   type AstNode,
   createBunTracker,
   createModuleImportTracker,
+  getIdentifierName,
+  getMemberPropertyName,
   getObjectProperty,
+  getStringValue,
+  importedName,
   isAstNode,
   isTestFile,
   isUndefinedNode,
@@ -13,8 +17,9 @@ import {
   resolveStaticStringValues,
   type RuleContext,
   type RuleModule,
+  unwrapExpression,
 } from "../ast.ts";
-import { letsAnyTextIn, originOf } from "../origin.ts";
+import { isGuarded, letsAnyTextIn, matchedBy, originOf, refusesDash, textOf } from "../origin.ts";
 
 const CHILD_PROCESS_SPECIFIERS = new Set(["node:child_process", "child_process"]);
 const BUN_SPAWN_METHODS = new Set(["spawn", "spawnSync"]);
@@ -28,23 +33,9 @@ const SHELL_OPTION_METHODS: Readonly<Record<string, number>> = {
   execFileSync: 2,
 };
 
-const SHELL_BASENAMES = new Set([
-  "sh",
-  "bash",
-  "zsh",
-  "dash",
-  "ksh",
-  "ash",
-  "csh",
-  "tcsh",
-  "fish",
-  "cmd",
-  "cmd.exe",
-  "powershell",
-  "powershell.exe",
-  "pwsh",
-  "pwsh.exe",
-]);
+/** They join everything after `/c` or `-Command` into the script. For the others, it is `$0`, `$1` and so on. */
+const JOINING_SHELLS = new Set(["cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe"]);
+const SHELL_BASENAMES = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "csh", "tcsh", "fish", ...JOINING_SHELLS]);
 
 function executableBasename(program: string): string {
   const normalized = program.replaceAll("\\", "/");
@@ -125,10 +116,98 @@ function isDynamicShellCommand(
         if (isOpenScript(scriptArg, context)) {
           return true;
         }
+        const rest = JOINING_SHELLS.has(base) ? elements.slice(i + 2) : [];
+        if (rest.some((part) => originOf(part, context, "written") === "request")) return true;
       }
     }
   }
   return false;
+}
+
+/** Options that are whole by themselves. After any other, such as `-m`, the next argument is its value. */
+const WHOLE_OPTION =
+  /=|^--(?:all|bare|force|json|mirror|no-[\w-]+|prune|quiet|recursive|silent|tags|verbose|yes)$|^--?$/;
+
+/** `path.join` of `node:path` or `pathe`, and not of a variable that is called `path`. */
+function pathMethod(callee: AstNode | null | undefined, context: RuleContext): string | undefined {
+  const { from = "", name = "" } = importedName(callee, context) ?? {};
+  return /^(?:(?:node:)?path(?:\/posix)?|pathe)$/.test(from) ? name.split(".").at(-1) : undefined;
+}
+
+/** The part of an argument that decides its first character, or undefined when the code or a whole path does. */
+function firstPart(
+  item: AstNode | null | undefined,
+  context: RuleContext,
+  seen = new Set<AstNode>(),
+): AstNode | undefined {
+  const target = resolveConstExpr(item, context);
+  // `const name = name + "x"` leads back to itself.
+  if (target === undefined || seen.has(target) || getStringValue(target) !== undefined) return undefined;
+  seen.add(target);
+  if (target.type === "TemplateLiteral") {
+    return target.quasis?.[0]?.value.raw === "" ? firstPart(target.expressions?.[0], context, seen) : undefined;
+  }
+  if (target.type === "BinaryExpression" && target.operator === "+") {
+    return firstPart(resolveStaticString(target.left, context) === "" ? target.right : target.left, context, seen);
+  }
+  if (target.type === "CallExpression") {
+    if (getIdentifierName(target.callee) === "String") return firstPart(target.arguments?.[0], context, seen);
+    const method = pathMethod(target.callee, context);
+    if (method === "resolve") return undefined;
+    const [folder] = target.arguments ?? [];
+    // `path.join(ROOT, name)`. In `path.join("files", name)`, `../--force` leaves only the `--force`.
+    if (method === "join" && resolveStaticString(folder, context)?.startsWith("/") !== false) {
+      return firstPart(folder, context, seen);
+    }
+  }
+  // `new URL(address).href` begins with `https:`, and its `hostname` with what someone sent.
+  const member = target.type === "CallExpression" ? unwrapExpression(target.callee) : target;
+  const isWhole = /^(?:href|origin|toString)$/.test(getMemberPropertyName(member) ?? "");
+  const url = isWhole ? resolveConstExpr(member?.object, context) : target;
+  const isUrl = url?.type === "NewExpression" && getIdentifierName(url.callee) === "URL";
+  return isUrl ? undefined : unwrapExpression(item);
+}
+
+/** Past `if (!/^[a-z0-9]+$/.test(ref)) return`, `if (/^-/.test(ref)) throw …` and `if (!url.startsWith("https://")) …`. */
+function beginsWithWord(use: AstNode, context: RuleContext): boolean {
+  const text = textOf(use, context);
+  return isGuarded(use, context, (part, negated) => {
+    // `if (ref && ref.startsWith("-")) return`: an empty one is no option either.
+    if (negated && textOf(part, context) === text) return true;
+    const matched = matchedBy(part, context);
+    if (matched.pattern !== undefined) {
+      const isRight = negated ? /^\^-\+?$/.test(matched.pattern.source) : refusesDash(matched.pattern);
+      return isRight && textOf(matched.text, context) === text;
+    }
+    const callee = part.type === "CallExpression" ? unwrapExpression(part.callee) : undefined;
+    if (getMemberPropertyName(callee) !== "startsWith" || textOf(callee?.object, context) !== text) return false;
+    const start = resolveStaticString(part.arguments?.[0], context) ?? "";
+    return negated ? start === "-" : /^[^-]/.test(start);
+  });
+}
+
+/** The argument that a request fills whole, where a program looks for its options: `["fetch", "origin", branch]`. */
+function inputAsOption(
+  program: AstNode | null | undefined,
+  argv: readonly (AstNode | null)[],
+  context: RuleContext,
+): AstNode | undefined {
+  const names = resolveStaticStringValues(program, context).map(executableBasename);
+  const isShell = names.some((name) => name === "env" || (SHELL_BASENAMES.has(name) && !JOINING_SHELLS.has(name)));
+  for (const [index, item] of argv.entries()) {
+    const before = resolveStaticString(argv[index - 1], context) ?? "";
+    const text = resolveStaticString(item, context) ?? "";
+    // What follows the script in `sh -c 'echo "$1"' _ <text>` are arguments of the script.
+    if (text === "--" || (isShell && isShellCommandFlag(text))) return undefined;
+    // `gh pr list --json title` names the fields. Other programs have a `--json` without a value.
+    const takesValue = !WHOLE_OPTION.test(before) || (before === "--json" && names.includes("gh"));
+    const isValue = before.startsWith("-") && takesValue;
+    if (item === null || item.type === "SpreadElement" || isValue) continue;
+    const first = firstPart(item, context);
+    if (first === undefined || beginsWithWord(first, context) || beginsWithWord(item, context)) continue;
+    if ([item, first].every((part) => originOf(part, context, "option") === "request")) return item;
+  }
+  return undefined;
 }
 
 /** The argv of `Bun.spawn(argv, options)` or `Bun.spawn({ cmd: argv })`. */
@@ -190,6 +269,8 @@ export const noShellExec: RuleModule = {
         "Avoid `{{method}}()` with a value in the command: a shell reads it, so the value can run commands. Use `execFile`/`execFileSync` or `spawn` with an argv array.",
       noShellOption:
         "Avoid enabling `shell` in `{{method}}()`. Pass the executable and argv array directly without a subshell.",
+      inputAsOption:
+        'The request fills this argument whole, so it can be an option: `--upload-pack=<command>` makes `git fetch` run a command. Put `"--"` before it, or check it against a list or a pattern first.',
       noDynamicShell:
         "Avoid spawning a shell (`sh -c` / `cmd /c`) with a dynamic command string in `{{method}}()`. Invoke the target binary directly with an argv array or pass dynamic values as positional args.",
       noRawShell:
@@ -247,7 +328,10 @@ export const noShellExec: RuleModule = {
           const argv = bunSpawnArgv(node.arguments?.[0], context);
           if (argv !== undefined && isDynamicShellCommand(argv[0], argv.slice(1), context)) {
             context.report({ node, messageId: "noDynamicShell", data: { method: `Bun.${bunMethod}` } });
+            return;
           }
+          const option = argv === undefined ? undefined : inputAsOption(argv[0], argv.slice(1), context);
+          if (option !== undefined) context.report({ node: option, messageId: "inputAsOption" });
           return;
         }
         const resolved = cpTracker.resolveCall(node, context);
@@ -269,6 +353,11 @@ export const noShellExec: RuleModule = {
           context.report({ node, messageId: "noDynamicShell", data: { method: fnName } });
           return;
         }
+
+        const argv = resolveConstExpr(args[1], context);
+        const elements = argv?.type === "ArrayExpression" ? (argv.elements ?? []) : [];
+        const option = inputAsOption(args[0], elements, context);
+        if (option !== undefined) context.report({ node: option, messageId: "inputAsOption" });
 
         // `execFile(file, opts, cb)` or `spawn(cmd, args, opts)` can place options at index 1 or 2.
         const candidates = [args[optIndex], args[optIndex - 1]];

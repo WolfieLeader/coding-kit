@@ -190,6 +190,17 @@ const KIT_BASE_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/no-leaked-interval",
   "coding-kit/no-unguarded-throwing-builtin",
   "coding-kit/prefer-zod-validate",
+  "coding-kit/no-code-from-input",
+  "coding-kit/no-dropped-check",
+  "coding-kit/no-host-header-link",
+  "coding-kit/no-plain-http",
+  "coding-kit/no-proto-merge",
+  "coding-kit/no-public-cache-with-cookie",
+  "coding-kit/no-raw-html-answer",
+  "coding-kit/no-stale-write",
+  "coding-kit/no-token-in-web-storage",
+  "coding-kit/require-origin-check",
+  "coding-kit/require-token-checks",
 ];
 
 const KIT_BASE_TEST_ONLY_RULES: readonly string[] = [

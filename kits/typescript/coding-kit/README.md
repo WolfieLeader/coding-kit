@@ -20,7 +20,7 @@
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules
 - **One root import** — import every config helper directly from `"coding-kit"`; `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist for the tools that load them, and `"coding-kit/architecture"` for a test
 - **100% explicit rule coverage** — completeness-tested against 843 decided Oxlint rules (889 total with deferred framework plugins), 160 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
-- **89 custom Oxlint AST rules** — each stops a bug, a leak or a security hole that upstream rules miss, and [has a page](docs/rules/README.md) with a bad and a good example: security, Hono, Effect, React, TanStack, Next.js, Astro, Drizzle, Zod, tests and core TypeScript
+- **100 custom Oxlint AST rules** — each stops a bug, a leak or a security hole that upstream rules miss, and [has a page](docs/rules/README.md) with a bad and a good example: security, Hono, Effect, React, TanStack, Next.js, Astro, Drizzle, Zod, tests and core TypeScript
 - **2 Opengrep taint rules** — follow request input across functions and files to an outbound request's host (SSRF) or a `node:fs` path (path traversal), which a rule that reads one file cannot see
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })` and `ignorePatterns: [{ files, reason }]`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
 - **One stack, named keys** — say where code runs (`runtime`), how it is written (`style: "plain" | "effect"`), and what it uses (`frontend`, `framework`, `server`, `schema`); the kit bans every second way. A monorepo lists its `packages` by folder in one root config
@@ -247,7 +247,7 @@ const plugin = effectPluginConfig(stack);
 
 ## Custom Oxlint Rules 🛡️
 
-89 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (73 default/scoped + 16 opt-in/helper-driven listed in `OPT_IN_KIT_RULES`).
+100 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (84 default/scoped + 16 opt-in/helper-driven listed in `OPT_IN_KIT_RULES`).
 
 **[Every rule has a page](docs/rules/README.md): why it is there, a bad example and a good one.** The tests run each example. When a report says `coding-kit(no-shell-exec)`, open `docs/rules/no-shell-exec.md`, also in `node_modules/coding-kit`.
 

@@ -4,7 +4,7 @@ Attacks on applications, and what stops them in TypeScript, Go and Blood: nine p
 
 ## Snapshot
 
-- Date: 2026-12-23, for fetched pages, tool runs and repository commits.
+- Date: 2026-12-23, for fetched pages, tool runs and repository commits; 2026-12-24 for this repository's own TypeScript rules.
 - This repository's rules on that date, with the tool versions that its lockfile and `tools.tsv` pin.
 - CodeQL CLI 2.27.7 with `security-extended`.
 - Node 26.15.1, Hono 5.0.5, Drizzle 1.0.0-beta.22, jose 6.3.1, Zod 4.6.7, React 19.3.1; Go 1.27.5 with pgx v5; Blood 0.0.19.
@@ -16,12 +16,12 @@ Attacks on applications, and what stops them in TypeScript, Go and Blood: nine p
 | ---: | --- |
 | 9 | Attack lists, with 134 names in all. Many names are on several lists |
 | 71 | Attacks with a sample in at least one of TypeScript, Go and Blood |
-| 34 of 68 | TypeScript samples of an attack that this repository's checks name |
+| 58 of 68 | TypeScript samples of an attack that this repository's checks name |
 | 32 of 57 | Go samples of an attack that they name |
 | 15 of 44 | Blood samples of an attack that they name, the compiler included |
 | 6 of 68, 11 of 57 | The same TypeScript and Go samples that CodeQL names. It lists neither Hono nor pgx as supported |
-| 5 of 6, 6 of 6, 6 of 6 | SQL injection samples that the checks name in TypeScript, Go (through pgx) and Blood |
-| 25 of 71 | Attacks that nothing in the bench reports, in any language |
+| 6 of 6, 6 of 6, 6 of 6 | SQL injection samples that the checks name in TypeScript, Go (through pgx) and Blood |
+| 10 of 71 | Attacks that nothing in the bench reports, in any language |
 | 1 of 14 | Samples of 7 slow habits, such as one query per row, that the checks name |
 
 ## Files

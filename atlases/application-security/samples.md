@@ -824,12 +824,15 @@ pub fn reset_token(now: u64) -> str {
 
 ## jwt-no-expiry
 
-A signed token accepted with no expiry.
+A signed token that never ends: nothing sets an expiry, and the reader asks for none.
 
 TypeScript:
 
 ```ts
-import { jwtVerify } from "jose";
+import { jwtVerify, SignJWT } from "jose";
+export function issue(userId: string, key: Uint8Array) {
+  return new SignJWT().setProtectedHeader({ alg: "HS256" }).setSubject(userId).sign(key);
+}
 export async function read(token: string, key: Uint8Array) {
   const { payload } = await jwtVerify(token, key, { algorithms: ["HS256"], issuer: "app", audience: "web" });
   return payload.sub;

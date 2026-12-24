@@ -2,7 +2,7 @@
 
 # Rules
 
-The kit's own 89 rules, by stack. Each page says why, with a bad and a good example. The tests run every example, so a page can't be wrong about its rule.
+The kit's own 100 rules, by stack. Each page says why, with a bad and a good example. The tests run every example, so a page can't be wrong about its rule.
 
 - **Severity:** how bad one mistake is, [in four steps](https://github.com/WolfieLeader/coding-kit/blob/main/kits/README.md#severity).
 - **Always:** in every file.
@@ -38,19 +38,29 @@ The kit's own 89 rules, by stack. Each page says why, with a bad and a good exam
 | Rule | Severity | In one line | Runs |
 | --- | --- | --- | --- |
 | [`bounded-decompress`](bounded-decompress.md) | 🟠 High | Give every decompression a size limit. | Prod only |
+| [`no-code-from-input`](no-code-from-input.md) | 🔴 Critical | Never run or load what a request sends. | Prod only |
 | [`no-confusable-identifiers`](no-confusable-identifiers.md) | 🟠 High | Refuses a name that mixes alphabets to look like another name. | Always |
+| [`no-dropped-check`](no-dropped-check.md) | 🟠 High | Use the answer of every check, and return every answer that you make. | Prod only |
+| [`no-host-header-link`](no-host-header-link.md) | 🟠 High | Take the address of your site from the config, not from the request. | Prod only |
 | [`no-invisible-characters`](no-invisible-characters.md) | 🟠 High | Refuses characters that you can't see in the source. | Always |
+| [`no-plain-http`](no-plain-http.md) | 🟠 High | Call other machines over `https://` and `wss://`. | Prod only |
 | [`no-plain-secret-compare`](no-plain-secret-compare.md) | 🟠 High | Compare a secret with `crypto.timingSafeEqual`, not with `===`. | Prod only |
+| [`no-proto-merge`](no-proto-merge.md) | 🟠 High | Don't copy the key `__proto__` in a deep merge. | Prod only |
+| [`no-public-cache-with-cookie`](no-public-cache-with-cookie.md) | 🟠 High | Don't let a shared cache keep an answer that was made for one visitor. | Prod only |
 | [`no-public-env-secret`](no-public-env-secret.md) | 🔴 Critical | Don't give a secret a public prefix. | Web App (prod) |
+| [`no-raw-html-answer`](no-raw-html-answer.md) | 🟠 High | Escape what a request says before you show it on a page. | Prod only |
 | [`no-raw-html-sinks`](no-raw-html-sinks.md) | 🟠 High | Put text into the page as text, not as HTML. | Browser / React / Effect UI / Astro (prod) |
 | [`no-raw-sql-sinks`](no-raw-sql-sinks.md) | 🔴 Critical | Bind values into SQL. Never write them into its text. | Backend (prod) |
 | [`no-sensitive-output`](no-sensitive-output.md) | 🟠 High | Keep secrets, whole requests and error details out of logs and responses. | Backend (prod) |
 | [`no-shell-exec`](no-shell-exec.md) | 🔴 Critical | Run a program directly, with its arguments in a list. Don't go through a shell. | Always |
 | [`no-tls-verify-off`](no-tls-verify-off.md) | 🟠 High | Keep the check of a server's certificate on. | Always |
-| [`no-weak-crypto`](no-weak-crypto.md) | 🟠 High | Use SHA-256, AES-GCM and long keys where something is protected. | Always |
+| [`no-token-in-web-storage`](no-token-in-web-storage.md) | 🟡 Medium | Keep a sign-in token in a cookie that scripts can't read. | Prod only |
+| [`no-weak-crypto`](no-weak-crypto.md) | 🟠 High | Use SHA-256, AES-GCM and long keys where something is protected, and a slow hash for a password. | Always |
+| [`require-origin-check`](require-origin-check.md) | 🟠 High | Compare the whole origin, and ask every message where it comes from. | Prod only |
 | [`require-route-security-test`](require-route-security-test.md) | 🟡 Medium | Every route file needs a security test beside it. | Opt-in (Security) |
 | [`require-secure-cookie-flags`](require-secure-cookie-flags.md) | 🟠 High | Set `HttpOnly`, `Secure` and `SameSite` on every cookie the server sends. | Backend (prod) |
 | [`require-server-input-validation`](require-server-input-validation.md) | 🟠 High | Check what a client sends to a server function or a route before you use it. | Backend, TanStack Start, Next.js, Astro (prod) |
+| [`require-token-checks`](require-token-checks.md) | 🔴 Critical | Check a token before you believe it, and give it an end when you sign it. | Prod only |
 | [`safe-file-mode`](safe-file-mode.md) | 🟠 High | Write file permissions in octal, and let nobody else write. | Prod only |
 | [`safe-redirect`](safe-redirect.md) | 🟠 High | Redirect only to a path you wrote, or to a target you checked against a list. | Prod only |
 | [`websocket-server-security`](websocket-server-security.md) | 🟠 High | Check who opens a WebSocket, how much they send and whether they are still there. | Backend (prod) |
@@ -68,6 +78,8 @@ The kit's own 89 rules, by stack. Each page says why, with a bad and a good exam
 | [`shutdown-handles-sigterm`](shutdown-handles-sigterm.md) | 🟡 Medium | Stop cleanly on `SIGTERM`, not only on Ctrl-C. | Node or Bun + Service (prod) |
 | [`structured-logs`](structured-logs.md) | ⚪ Low | Log a fixed message and put the values in fields. | Prod only |
 
+**Also for Services:** [`no-code-from-input`](no-code-from-input.md), [`no-host-header-link`](no-host-header-link.md), [`no-public-cache-with-cookie`](no-public-cache-with-cookie.md), [`no-raw-html-answer`](no-raw-html-answer.md), [`no-stale-write`](no-stale-write.md), [`require-token-checks`](require-token-checks.md)
+
 **From other tools:** [Oxlint: Node.js](../tools/node.md) (1 on)
 
 ## Hono
@@ -77,7 +89,7 @@ The kit's own 89 rules, by stack. Each page says why, with a bad and a good exam
 | [`hono-security-and-rpc`](hono-security-and-rpc.md) | 🟠 High | Catches four Hono mistakes: open CORS, swallowed HTTP errors, echoed passwords and removed imports. | Backend (prod) |
 | [`require-openapi-routes`](require-openapi-routes.md) | ⚪ Low | Write Hono routes with `createRoute`, so each one is checked and documented. | Opt-in (Hono OpenAPI) |
 
-**Also for Hono:** [`no-sensitive-output`](no-sensitive-output.md), [`require-secure-cookie-flags`](require-secure-cookie-flags.md), [`require-server-input-validation`](require-server-input-validation.md), [`safe-redirect`](safe-redirect.md), [`websocket-server-security`](websocket-server-security.md)
+**Also for Hono:** [`no-dropped-check`](no-dropped-check.md), [`no-raw-html-answer`](no-raw-html-answer.md), [`no-sensitive-output`](no-sensitive-output.md), [`require-secure-cookie-flags`](require-secure-cookie-flags.md), [`require-server-input-validation`](require-server-input-validation.md), [`safe-redirect`](safe-redirect.md), [`websocket-server-security`](websocket-server-security.md)
 
 ## Effect
 
@@ -113,7 +125,7 @@ The kit's own 89 rules, by stack. Each page says why, with a bad and a good exam
 | [`react-effect-discipline`](react-effect-discipline.md) | 🟡 Medium | Clean up what `useEffect` starts, list what it depends on, and don't load data in it. | React |
 | [`react-no-leaked-render`](react-no-leaked-render.md) | 🟡 Medium | Compare a number before `&&` in JSX. | React (prod) |
 
-**Also for React:** [`design-system-footguns`](design-system-footguns.md), [`no-arbitrary-values`](no-arbitrary-values.md), [`no-inline-styles`](no-inline-styles.md), [`no-raw-colors`](no-raw-colors.md), [`no-raw-html-sinks`](no-raw-html-sinks.md), [`no-restricted-import-names`](no-restricted-import-names.md), [`require-image-dimensions`](require-image-dimensions.md)
+**Also for React:** [`design-system-footguns`](design-system-footguns.md), [`no-arbitrary-values`](no-arbitrary-values.md), [`no-inline-styles`](no-inline-styles.md), [`no-raw-colors`](no-raw-colors.md), [`no-raw-html-sinks`](no-raw-html-sinks.md), [`no-restricted-import-names`](no-restricted-import-names.md), [`no-token-in-web-storage`](no-token-in-web-storage.md), [`require-image-dimensions`](require-image-dimensions.md), [`require-origin-check`](require-origin-check.md)
 
 **From other tools:** [Oxlint: React](../tools/react.md) (33 on), [Oxlint: React performance](../tools/react-perf.md) (0 on), [Oxlint: accessibility](../tools/jsx-a11y.md) (29 on)
 
@@ -134,7 +146,7 @@ The kit's own 89 rules, by stack. Each page says why, with a bad and a good exam
 | --- | --- | --- | --- |
 | [`nextjs-security`](nextjs-security.md) | 🟠 High | Catches Next.js settings and calls that leak data or fail only in production. | Next.js (prod) |
 
-**Also for Next.js:** [`no-public-env-secret`](no-public-env-secret.md), [`no-zoom-lock`](no-zoom-lock.md), [`require-server-input-validation`](require-server-input-validation.md), [`throw-route-answers`](throw-route-answers.md)
+**Also for Next.js:** [`no-dropped-check`](no-dropped-check.md), [`no-public-env-secret`](no-public-env-secret.md), [`no-zoom-lock`](no-zoom-lock.md), [`require-server-input-validation`](require-server-input-validation.md), [`throw-route-answers`](throw-route-answers.md)
 
 **From other tools:** [Oxlint: Next.js](../tools/nextjs.md) (3 on)
 
@@ -157,6 +169,7 @@ The kit's own 89 rules, by stack. Each page says why, with a bad and a good exam
 | [`drizzle-sql-traps`](drizzle-sql-traps.md) | 🟠 High | Don't spread a list into `and(...)` or `or(...)`. | Backend |
 | [`drizzle-write-needs-where`](drizzle-write-needs-where.md) | 🔴 Critical | Give every Drizzle `update` and `delete` a `.where(...)` that is always set. | Backend (prod) |
 | [`no-append-only-writes`](no-append-only-writes.md) | 🟠 High | Only add rows to a table that is a history. | Opt-in (Drizzle) |
+| [`no-stale-write`](no-stale-write.md) | 🟠 High | Let the database count. Don't write a number that you read before. | Prod only |
 | [`require-select-columns`](require-select-columns.md) | 🟡 Medium | Ask the database for the columns you use. | Backend (prod) |
 | [`schema-table-exports`](schema-table-exports.md) | ⚪ Low | Keep queries and helpers out of the schema files. | Opt-in (Drizzle) |
 

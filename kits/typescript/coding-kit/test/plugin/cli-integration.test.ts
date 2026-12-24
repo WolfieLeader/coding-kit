@@ -101,11 +101,12 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 89 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 100 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
     const junkFile = join(tempDir, "src", "utils.ts");
+    const pageBadFile = join(tempDir, "src", "sign-in.ts");
     mkdirSync(join(tempDir, "e2e"), { recursive: true });
     mkdirSync(join(tempDir, "src", "routes"), { recursive: true });
     writeFileSync(
@@ -115,6 +116,12 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     );
     writeFileSync(routeBadFile, "export const handler = () => true;\n", "utf8");
     writeFileSync(junkFile, "export const half = 0.5, third = 0.33, tenth = 0.1;\n", "utf8");
+    // Page code has a file of its own: some rules leave a file with browser calls out.
+    writeFileSync(
+      pageBadFile,
+      'export const keep = (token: string) => {\n  localStorage.setItem("accessToken", token);\n  window.addEventListener("message", (event) => { keep(event.data); });\n};\n',
+      "utf8",
+    );
     writeFileSync(
       badFile,
       [
@@ -207,6 +214,14 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  logger.info({ accessToken: url });",
         "  try { helper(); } catch {}",
         "  useEffect(() => { setFullName(url); });",
+        '  await import(`./plugins/${c.req.query("name")}`);',
+        '  await mail(`https://${c.req.header("host")}/reset?token=${url}`);',
+        '  await fetch("http://api.example.com/rates");',
+        "  const merge = (into: any, from: any) => { for (const key in from) { into[key] = merge(into[key], from[key]); } return into; };",
+        '  app.get("/me", (c: any) => { c.header("Cache-Control", "public"); return c.json(getCookie(c, "session")); });',
+        '  c.html(`<p>${c.req.query("name")}</p>`);',
+        "  await db.update(users).set({ visits: url.visits + 1 }).where(helper(url.id));",
+        '  new URLSearchParams({ grant_type: "authorization_code", code: url });',
         "  void (Pool, pgTable({ n: integer().primaryKey() }), relations, ServiceMap, handle, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp, lookupChain, Html, inlineAction);",
         '  return <div id="fixed-panel" className="h-screen bg-red-500 w-[347px]" style={{ color: "red" }}>{users.length && <img src={url} alt="x" />}<button type="submit" disabled={isPending} />{users.map((user) => <i key={user} id="g" />)}<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /></div>;',
         "}",
@@ -215,7 +230,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
       "utf8",
     );
 
-    const result = runOxlint(configPath, [badFile, e2eBadFile, routeBadFile, junkFile], tempDir);
+    const result = runOxlint(configPath, [badFile, e2eBadFile, routeBadFile, junkFile, pageBadFile], tempDir);
     const counts = new Map<string, number>();
     for (const diag of result.diagnostics) {
       const normalized = diag.code.replace(/^coding-kit\((.+)\)$/, "coding-kit/$1");
@@ -228,7 +243,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 89 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 100 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -286,7 +301,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  expect(formatInvoice(100)).toBe('$1.00');",
         '  const healthRes = await fetch("/api/health", { method: "HEAD", signal: AbortSignal.timeout(5000), redirect: "manual" });',
         "  const maxTokens = 4096;",
-        "  if (maxTokens === 4096) { c.redirect(safeRedirectUrl(nextUrl)); }",
+        "  if (maxTokens === 4096) { return c.redirect(safeRedirectUrl(nextUrl)); }",
         "  const filter = and(eq(users.id, id), eq(users.active, true));",
         "  await db.select({ id: users.id }).from(users).where(filter);",
         "  await db.update(users).set({ active: true }).where(eq(users.id, id));",

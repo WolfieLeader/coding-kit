@@ -1,0 +1,1 @@
+real	midday-ai/midday/apps/api/src/rest/routers/desktop.ts:146:7	the download links are built from X-Forwarded-Proto, and a shared cache keeps the answer for 5 minutes
