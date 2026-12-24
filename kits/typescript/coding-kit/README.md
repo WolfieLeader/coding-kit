@@ -350,7 +350,7 @@ Compose strict TypeScript 7 (`tsrs`) configs via array `extends`:
 | `node.json` | Node 26 `nodenext` resolution & types |
 | `bun.json` | Bun 1.5 types (`@types/bun`), on `base.json`'s `module: preserve` bundler resolution |
 | `cloudflare-workers.json` | Cloudflare Workers `esnext` runtime settings (declare your own generated types path in consumer `tsconfig.json`) |
-| `browser.json` | DOM + `esnext` + `isolatedModules` browser bundle settings |
+| `browser.json` | DOM + `esnext` + `isolatedModules` browser bundle settings, with Vite's client types. Without Vite, set `"types": []` in your own `compilerOptions` |
 | `react.json` | React 19 `react-jsx` |
 | `tanstack-start.json` | TanStack Start bundler settings (`isolatedModules: true`, `verbatimModuleSyntax: false`) |
 | `nextjs.json` | Next.js DOM `lib` and the `next` editor plugin, with no Vite types; `base.json` and `react.json` already meet what `next build` requires (`module: preserve`, `jsx: react-jsx`), and Next leaves an extending tsconfig alone. Include `next-env.d.ts` and `.next/types/**/*.ts` |

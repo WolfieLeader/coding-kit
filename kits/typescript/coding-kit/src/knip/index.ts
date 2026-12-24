@@ -21,23 +21,18 @@ export const DEFAULT_KNIP_RULES: NonNullable<KnipConfiguration["rules"]> = {
   cycles: "error",
 };
 
+/** Generated files, which may have no importer. */
 export const DEFAULT_KNIP_IGNORE_FILES: readonly string[] = [
   "**/*.gen.ts",
   "**/routeTree.gen.ts",
   "worker-configuration.d.ts",
 ];
 
-function toArray(value: string | readonly string[] | undefined): string[] {
-  if (value === undefined) return [];
-  return typeof value === "string" ? [value] : [...value];
-}
-
 export function knipConfig(overrides: KnipConfiguration = {}): KnipConfiguration {
-  const ignoreFiles: string[] = [...DEFAULT_KNIP_IGNORE_FILES];
-  for (const pattern of toArray(overrides.ignoreFiles)) {
-    if (!ignoreFiles.includes(pattern)) {
-      ignoreFiles.push(pattern);
-    }
+  // In `ignoreFiles`, Knip gives a hint for each pattern that hides nothing, and hints are errors here.
+  const ignoreIssues: NonNullable<KnipConfiguration["ignoreIssues"]> = { ...overrides.ignoreIssues };
+  for (const pattern of DEFAULT_KNIP_IGNORE_FILES) {
+    ignoreIssues[pattern] = ["files", ...(ignoreIssues[pattern] ?? [])];
   }
 
   return {
@@ -48,7 +43,7 @@ export function knipConfig(overrides: KnipConfiguration = {}): KnipConfiguration
       type: true,
     },
     ...overrides,
-    ignoreFiles,
+    ignoreIssues,
     rules: {
       ...DEFAULT_KNIP_RULES,
       ...overrides.rules,

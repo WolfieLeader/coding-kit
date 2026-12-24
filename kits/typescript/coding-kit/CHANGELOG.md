@@ -2,6 +2,12 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## Unreleased
+
+### Fixed
+- **`coding-kit/tsconfig/effect.json` accepts a CLI written with Effect.** The kit sends you to `effect/cli` and `@effect/platform-node`, then refused the first and every service of the second with `unstableApiUsage`. It now approves `effect/cli`, `effect/process`, `FileSystem`, `Path`, `PlatformError`, `Stdio`, `Terminal` and `@effect/vitest`.
+- **`knipConfig()` passes in a project whose generated files are all imported, or that has none.** Knip gave a hint for each of the kit's own patterns that hid nothing, and the kit makes hints fail. A pattern that you add to `ignoreFiles` still has to hide something.
+
 ## 0.4.0
 
 ### Highlights

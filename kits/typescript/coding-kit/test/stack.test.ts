@@ -656,12 +656,20 @@ describe("effect style", () => {
 });
 
 describe("effectPluginConfig()", () => {
-  it("allows Effect's platform packages and HttpApi, and needs the Effect style", () => {
+  it("allows Effect's platform packages and their services, its CLI and HttpApi, and needs the Effect style", () => {
     const plugin = effectPluginConfig({ runtime: ["node"], style: "effect", kind: "service" });
     expect(plugin.allowedUnstableApis).toEqual([
       "effect/http",
       "effect/observability",
       "effect/http-api",
+      "effect/FileSystem",
+      "effect/Path",
+      "effect/PlatformError",
+      "effect/Stdio",
+      "effect/Terminal",
+      "effect/process",
+      "effect/cli",
+      "@effect/vitest",
       "@effect/platform-node",
       "@effect/platform-bun",
       "@effect/platform-browser",

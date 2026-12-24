@@ -8,12 +8,22 @@ import type {
 
 /**
  * Unstable Effect 4 modules the kit uses. The platform packages hold `runMain` and the HTTP servers, so without
- * them every Effect service on Node or Bun fails `unstableApiUsage`. A module entry covers its descendants.
+ * them every Effect service on Node or Bun fails `unstableApiUsage`. `FileSystem` to `process` are the services that
+ * they provide (`NodeServices`) and the error these fail with. `effect/cli` is where the kit's ban of `@effect/cli`
+ * sends a CLI. A module entry covers its descendants.
  */
 export const DEFAULT_ALLOWED_EFFECT_UNSTABLE_APIS: readonly string[] = [
   "effect/http",
   "effect/observability",
   "effect/http-api",
+  "effect/FileSystem",
+  "effect/Path",
+  "effect/PlatformError",
+  "effect/Stdio",
+  "effect/Terminal",
+  "effect/process",
+  "effect/cli",
+  "@effect/vitest",
   "@effect/platform-node",
   "@effect/platform-bun",
   "@effect/platform-browser",
