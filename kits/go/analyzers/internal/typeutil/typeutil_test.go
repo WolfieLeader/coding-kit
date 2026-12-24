@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"slices"
 	"testing"
 
@@ -112,5 +113,35 @@ func TestWords(t *testing.T) {
 		if got := typeutil.Words(name); !slices.Equal(got, want) {
 			t.Errorf("Words(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+// TestIsNamedTypeSuffix asks for the pgconn.CommandTag of any version of pgx.
+func TestIsNamedTypeSuffix(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		path, name string
+		want       bool
+	}{
+		{"github.com/jackc/pgx/v5/pgconn", "CommandTag", true},
+		{"github.com/jackc/pgx/v5/pgconn", "PgConn", false},
+		{"example.com/other", "CommandTag", false},
+	} {
+		pkg := types.NewPackage(tc.path, "pgconn")
+
+		named := types.NewNamed(types.NewTypeName(token.NoPos, pkg, tc.name, nil), types.Typ[types.String], nil)
+		if got := typeutil.IsNamedTypeSuffix(named, "pgconn", "CommandTag"); got != tc.want {
+			t.Errorf("%s.%s: IsNamedTypeSuffix = %v, want %v", tc.path, tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestNoType asks about what has no type, such as the _ of _ = r.
+func TestNoType(t *testing.T) {
+	t.Parallel()
+
+	if _, ok := typeutil.Under[*types.Basic](nil); ok || typeutil.IsNamedType(nil, "", "") || typeutil.IsNamedOrPtr(nil, "", "") || typeutil.IsNamedTypeSuffix(nil, "", "") {
+		t.Error("nothing is a type")
 	}
 }

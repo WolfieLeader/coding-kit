@@ -1,13 +1,13 @@
 // Package shutdown reports common graceful-shutdown bugs in Go services:
 //
 //  1. signal.Notify or signal.NotifyContext listing os.Interrupt / SIGINT
-//     without SIGTERM (containers and orchestrators send SIGTERM), when no
-//     other call in the package's non-test files handles SIGTERM. A program
-//     often catches SIGINT in a cross-platform file and SIGTERM in a
+//     without SIGTERM (containers and orchestrators send SIGTERM), also in a
+//     variable, when nothing else in the package's non-test files handles it.
+//     A program often catches SIGINT in a cross-platform file and SIGTERM in a
 //     build-tagged one, so one call alone says nothing. Skipped when the
 //     project's role is cli (typeutil.RoleEnv).
 //  2. (*http.Server).Shutdown called with context.Background() or context.TODO()
-//     instead of a bounded context.WithTimeout.
+//     instead of a bounded context.WithTimeout, also through a variable.
 //  3. (*http.Server).Close called outside tests in a function that does not
 //     also drain with Shutdown, unless it is a method of a type whose other
 //     methods drain with Shutdown (a wrapper's Close beside its Shutdown).
@@ -15,77 +15,59 @@ package shutdown
 
 import (
 	"go/ast"
+	"go/constant"
+	"go/token"
 	"go/types"
-	"slices"
+	"syscall"
 
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/passes/inspect"
-	"golang.org/x/tools/go/ast/inspector"
 
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/httpreq"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
 // Analyzer reports graceful-shutdown defects in non-test Go code.
 var Analyzer = &analysis.Analyzer{
-	Name:     "shutdown",
-	Doc:      "report packages that catch SIGINT but never SIGTERM, unbounded http.Server.Shutdown, and hard http.Server.Close",
-	Requires: []*analysis.Analyzer{inspect.Analyzer},
-	Run:      run,
+	Name: "shutdown",
+	Doc:  "report packages that catch SIGINT but never SIGTERM, unbounded http.Server.Shutdown, and hard http.Server.Close",
+	Run:  run,
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
-		var (
-			signals signalCalls
-			closes  []serverClose
-			drains  = map[*types.TypeName]bool{} // receiver types with a method that calls Shutdown
-		)
+	var (
+		signals signalLists
+		closes  []serverClose
+		drains  = map[*types.TypeName]bool{} // receiver types with a method that calls Shutdown
+	)
 
-		nodes := []ast.Node{
-			(*ast.File)(nil),
-			(*ast.CallExpr)(nil),
-		}
-
-		insp.WithStack(nodes, func(n ast.Node, push bool, stack []ast.Node) bool {
-			if !push {
-				return false
-			}
-
-			if f, isFile := n.(*ast.File); isFile {
-				return !typeutil.IsGenerated(f) && !typeutil.IsTestFile(pass, f)
-			}
-
-			call, isCall := n.(*ast.CallExpr)
-			if !isCall {
-				return true
-			}
-
-			fn := typeutil.CalleeFunc(pass.TypesInfo, call)
-			if fn == nil {
-				return true
-			}
-
+	httpreq.Decls(pass, func(s *httpreq.Scope) {
+		for call, fn := range s.Calls {
 			switch {
 			case typeutil.IsFunc(fn, "os/signal", "Notify") || typeutil.IsFunc(fn, "os/signal", "NotifyContext"):
-				signals.add(pass, call)
-			case typeutil.IsMethod(fn, "net/http", "Server", "Shutdown"):
-				checkServerShutdown(pass, call)
-				if recv := receiver(pass.TypesInfo, stack); recv != nil {
-					drains[recv] = true
+				signals.add(s, call)
+			case isServerMethod(fn, "Shutdown"):
+				drains[receiver(s)] = true
+
+				if hasNoLimit(s, call.Args[0]) {
+					pass.Reportf(call.Args[0].Pos(), "http.Server.Shutdown called with unbounded context; pass a context.WithTimeout")
 				}
-			case typeutil.IsMethod(fn, "net/http", "Server", "Close"):
-				closes = append(closes, serverClose{call, enclosingFunc(stack), receiver(pass.TypesInfo, stack)})
+			case isServerMethod(fn, "Close"):
+				closes = append(closes, serverClose{call, s.Func(call), receiver(s)})
 			}
-
-			return true
-		})
-
-		signals.report(pass)
-
-		for _, c := range closes {
-			checkServerClose(pass, c, drains)
 		}
 	})
+
+	signals.report(pass)
+
+	for _, c := range closes {
+		// Close is right after a Shutdown that ran out of time, and as a
+		// method beside another one that drains.
+		if !callsServerShutdown(pass.TypesInfo, c.fn) && (c.recv == nil || !drains[c.recv]) {
+			pass.Reportf(c.call.Pos(), "http.Server.Close immediately terminates active connections; prefer Shutdown with a timeout")
+		}
+	}
+
+	return nil, nil
 }
 
 // serverClose is an http.Server.Close call, the function it is in, and that
@@ -96,164 +78,113 @@ type serverClose struct {
 	recv *types.TypeName
 }
 
-// receiver returns the receiver type of the method the stack is in, or nil.
-func receiver(info *types.Info, stack []ast.Node) *types.TypeName {
-	for _, n := range stack {
-		decl, ok := n.(*ast.FuncDecl)
-		if !ok || decl.Recv == nil || len(decl.Recv.List) == 0 {
-			continue
-		}
+func isServerMethod(fn *types.Func, name string) bool {
+	return typeutil.IsMethod(fn, "net/http", "Server", name)
+}
 
-		t := info.TypeOf(decl.Recv.List[0].Type)
-		if ptr, isPtr := types.Unalias(t).(*types.Pointer); isPtr {
-			t = ptr.Elem()
-		}
-
-		if named, isNamed := types.Unalias(t).(*types.Named); isNamed {
-			return named.Origin().Obj()
-		}
+// receiver returns the receiver type of the method that s is, or nil.
+func receiver(s *httpreq.Scope) *types.TypeName {
+	decl, ok := s.Decl.(*ast.FuncDecl)
+	if !ok || decl.Recv == nil {
+		return nil
 	}
 
-	return nil
+	t := s.Info.TypeOf(decl.Recv.List[0].Type)
+	if ptr, isPtr := types.Unalias(t).(*types.Pointer); isPtr {
+		t = ptr.Elem()
+	}
+
+	named, _ := types.Unalias(t).(*types.Named) // Go lets only a named type have methods
+
+	return named.Origin().Obj()
 }
 
-// signalCalls gathers a package's signal.Notify and NotifyContext calls.
-type signalCalls struct {
-	intOnly     []*ast.CallExpr // calls that catch SIGINT without SIGTERM
-	handlesTerm bool            // some call catches SIGTERM
+// signalLists gathers the signals that a package catches with signal.Notify and
+// NotifyContext.
+type signalLists struct {
+	intOnly    []ast.Node // calls with SIGINT and without SIGTERM
+	handleTerm bool       // something catches SIGTERM, or can
 }
 
-func (s *signalCalls) add(pass *analysis.Pass, call *ast.CallExpr) {
-	hasInt, hasTerm := notifySignals(pass, call)
-	s.handlesTerm = s.handlesTerm || hasTerm
+func (l *signalLists) add(s *httpreq.Scope, call *ast.CallExpr) {
+	signals := call.Args[1:]
+
+	if call.Ellipsis.IsValid() {
+		var items []ast.Expr
+
+		if !s.Always(signals[0], func(e ast.Expr) bool {
+			list, ok := e.(*ast.CompositeLit)
+			if ok {
+				items = append(items, list.Elts...)
+			}
+
+			return ok
+		}) { // from elsewhere, or with more added
+			l.handleTerm = true
+
+			return
+		}
+
+		signals = items
+	}
+
+	hasInt, hasTerm := false, len(signals) == 0 // with no list, it catches every signal
+
+	for _, e := range signals {
+		hasInt = hasInt || isInterrupt(s.Info, e) || isSignal(s.Info, e, syscall.SIGINT)
+		hasTerm = hasTerm || isSignal(s.Info, e, syscall.SIGTERM)
+	}
+
+	l.handleTerm = l.handleTerm || hasTerm
 
 	if hasInt && !hasTerm {
-		s.intOnly = append(s.intOnly, call)
+		l.intOnly = append(l.intOnly, call)
 	}
 }
 
-// report flags the SIGINT-only calls when no call in the package catches
+// report flags the SIGINT-only lists when nothing in the package catches
 // SIGTERM. A cli is skipped: a person stops it with Ctrl-C, and a SIGINT
 // handler there restores a terminal or cancels a prompt.
-func (s *signalCalls) report(pass *analysis.Pass) {
-	if s.handlesTerm || typeutil.Role() == "cli" {
+func (l *signalLists) report(pass *analysis.Pass) {
+	if l.handleTerm || typeutil.Role() == "cli" {
 		return
 	}
 
-	for _, call := range s.intOnly {
-		pass.Reportf(call.Pos(), "signal handler listens for SIGINT/Interrupt and no call in this package catches syscall.SIGTERM; containers send SIGTERM")
+	for _, at := range l.intOnly {
+		pass.Reportf(at.Pos(), "signal handler listens for SIGINT/Interrupt and no call in this package catches syscall.SIGTERM; containers send SIGTERM")
 	}
 }
 
-// notifySignals says whether a signal.Notify or signal.NotifyContext call
-// lists SIGINT (or os.Interrupt) and SIGTERM.
-func notifySignals(pass *analysis.Pass, call *ast.CallExpr) (hasInt, hasTerm bool) {
-	// First arg is chan<- os.Signal (Notify) or context.Context (NotifyContext).
-	if len(call.Args) <= 1 {
-		return false, false
-	}
+// isInterrupt matches os.Interrupt, which is a variable.
+func isInterrupt(info *types.Info, e ast.Expr) bool {
+	id := typeutil.UsedIdent(e)
 
-	for _, arg := range call.Args[1:] {
-		if isSignal(pass.TypesInfo, arg, "os", "Interrupt") ||
-			isSignal(pass.TypesInfo, arg, "syscall", "SIGINT") ||
-			isSignalSuffix(pass.TypesInfo, arg, "unix", "SIGINT") {
-			hasInt = true
-		}
-
-		if isSignal(pass.TypesInfo, arg, "syscall", "SIGTERM") ||
-			isSignalSuffix(pass.TypesInfo, arg, "unix", "SIGTERM") {
-			hasTerm = true
-		}
-	}
-
-	return hasInt, hasTerm
+	return id != nil && id.Name == "Interrupt" && typeutil.IsNamedType(info.TypeOf(e), "os", "Signal")
 }
 
-func checkServerShutdown(pass *analysis.Pass, call *ast.CallExpr) {
-	if len(call.Args) != 1 {
-		return
-	}
+// isSignal matches syscall.SIGTERM, unix.SIGTERM and a constant made of one.
+func isSignal(info *types.Info, e ast.Expr, want syscall.Signal) bool {
+	number := info.Types[e].Value
 
-	argCall, ok := ast.Unparen(call.Args[0]).(*ast.CallExpr)
-	if !ok {
-		return
-	}
-
-	if typeutil.IsContextRoot(pass.TypesInfo, argCall) {
-		pass.Reportf(call.Args[0].Pos(), "http.Server.Shutdown called with unbounded context; pass a context.WithTimeout")
-	}
+	return number != nil && typeutil.IsNamedType(info.TypeOf(e), "syscall", "Signal") &&
+		constant.Compare(number, token.EQL, constant.MakeInt64(int64(want)))
 }
 
-func checkServerClose(pass *analysis.Pass, c serverClose, drains map[*types.TypeName]bool) {
-	// Allow Close() when the enclosing function also calls Shutdown() (e.g.
-	// fallback hard-close after a timed-out graceful drain), or when another
-	// method of the same type drains with Shutdown.
-	if c.fn != nil && callsServerShutdown(pass.TypesInfo, c.fn) || c.recv != nil && drains[c.recv] {
-		return
-	}
+// hasNoLimit reports context.Background() and TODO(), also kept in a variable.
+func hasNoLimit(s *httpreq.Scope, ctx ast.Expr) bool {
+	return s.Always(ctx, func(e ast.Expr) bool {
+		call, ok := ast.Unparen(e).(*ast.CallExpr)
 
-	pass.Reportf(c.call.Pos(), "http.Server.Close immediately terminates active connections; prefer Shutdown with a timeout")
-}
-
-func enclosingFunc(stack []ast.Node) ast.Node {
-	for _, n := range slices.Backward(stack) {
-		switch n.(type) {
-		case *ast.FuncDecl, *ast.FuncLit:
-			return n
-		}
-	}
-
-	return nil
+		return ok && typeutil.IsContextRoot(s.Info, call)
+	})
 }
 
 func callsServerShutdown(info *types.Info, root ast.Node) bool {
-	found := false
-
-	ast.Inspect(root, func(n ast.Node) bool {
-		if found {
-			return false
-		}
-
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
+	for n := range ast.Preorder(root) {
+		if call, ok := n.(*ast.CallExpr); ok && isServerMethod(typeutil.CalleeFunc(info, call), "Shutdown") {
 			return true
 		}
-
-		if typeutil.IsMethod(typeutil.CalleeFunc(info, call), "net/http", "Server", "Shutdown") {
-			found = true
-
-			return false
-		}
-
-		return true
-	})
-
-	return found
-}
-
-func isSignal(info *types.Info, expr ast.Expr, pkgPath, name string) bool {
-	sel, ok := ast.Unparen(expr).(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != name {
-		return false
 	}
 
-	obj := info.Uses[sel.Sel]
-
-	return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == pkgPath
-}
-
-func isSignalSuffix(info *types.Info, expr ast.Expr, pkgSuffix, name string) bool {
-	sel, ok := ast.Unparen(expr).(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != name {
-		return false
-	}
-
-	obj := info.Uses[sel.Sel]
-	if obj == nil || obj.Pkg() == nil {
-		return false
-	}
-
-	p := obj.Pkg().Path()
-
-	return p == pkgSuffix || slices.Contains([]string{"golang.org/x/sys/" + pkgSuffix}, p)
+	return false
 }

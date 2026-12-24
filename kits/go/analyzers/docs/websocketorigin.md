@@ -38,4 +38,4 @@ func accept(w http.ResponseWriter, r *http.Request) (*websocket.Conn, error) {
 
 ## Details
 
-`github.com/coder/websocket` (the kit's WebSocket pick) `AcceptOptions` with `InsecureSkipVerify: true` or an `OriginPatterns` entry `"*"`: any web page can open the socket with a visitor's cookies (cross-site WebSocket hijacking). Fix: list the allowed origins in `OriginPatterns`; a client with no `Origin` header is accepted by default.
+`github.com/coder/websocket` (the kit's WebSocket pick) `AcceptOptions` with `InsecureSkipVerify: true` or an `OriginPatterns` entry `"*"`: any web page can open the socket with a visitor's cookies (cross-site WebSocket hijacking). A constant counts through a variable too. A value that the program reads or picks when it runs passes. Fix: list the allowed origins in `OriginPatterns`; a client with no `Origin` header is accepted by default.

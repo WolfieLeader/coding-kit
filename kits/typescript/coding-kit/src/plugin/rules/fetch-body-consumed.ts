@@ -107,9 +107,7 @@ export const fetchBodyConsumed: RuleModule = {
           return;
         }
         if (id?.type !== "Identifier") return;
-        const references = (context.sourceCode.getDeclaredVariables?.(node) ?? []).flatMap(
-          (variable) => variable.references,
-        );
+        const references = context.sourceCode.getDeclaredVariables(node).flatMap((variable) => variable.references);
         if (
           references.filter((reference) => !reference.init).every((reference) => readsOnlyHead(reference.identifier))
         ) {

@@ -58,13 +58,8 @@ function isEffectHookCall(node: AstNode): boolean {
 }
 
 function returnsCleanupValue(arg: AstNode | null | undefined): boolean {
-  if (arg === null || arg === undefined) return false;
-  if (isUndefinedNode(arg)) return false;
   const target = unwrapExpression(arg);
-  if (target === undefined) return false;
-  if (target.type === "Literal") return false;
-  if (target.type === "UnaryExpression" && target.operator === "void") return false;
-  return true;
+  return target !== undefined && target.type !== "Literal" && !isUndefinedNode(target);
 }
 
 function hasDirectCleanupReturn(callback: AstNode): boolean {

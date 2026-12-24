@@ -128,7 +128,6 @@ export interface BanSpec {
   /** A module; a trailing `*` bans every specifier that starts with the rest (`effect/Schema*`, `fp-ts/*`). */
   readonly import?: string;
   readonly names?: readonly string[];
-  readonly global?: string;
   readonly property?: string;
   readonly use: string;
   readonly why: string;

@@ -36,23 +36,19 @@ function getJsxAttributeText(attr: AstNode): string | undefined {
   return undefined;
 }
 
+function isMetaElement({ name }: AstNode): boolean {
+  return (
+    isAstNode(name) &&
+    name.type === "JSXIdentifier" &&
+    typeof name.name === "string" &&
+    name.name.toLowerCase() === "meta"
+  );
+}
+
 function isInsideMetaJsxAttribute(node: AstNode): boolean {
   let current = node.parent;
-  while (current !== null && current !== undefined) {
-    if (current.type === "JSXOpeningElement") {
-      return (
-        isAstNode(current.name) &&
-        current.name.type === "JSXIdentifier" &&
-        typeof current.name.name === "string" &&
-        current.name.name.toLowerCase() === "meta"
-      );
-    }
-    if (current.type !== "JSXAttribute" && current.type !== "JSXExpressionContainer") {
-      return false;
-    }
-    current = current.parent;
-  }
-  return false;
+  while (current?.type === "JSXAttribute" || current?.type === "JSXExpressionContainer") current = current.parent;
+  return current?.type === "JSXOpeningElement" && isMetaElement(current);
 }
 
 export const noZoomLock: RuleModule = {
@@ -80,14 +76,7 @@ export const noZoomLock: RuleModule = {
 
     return {
       JSXOpeningElement(node) {
-        if (
-          !isAstNode(node.name) ||
-          node.name.type !== "JSXIdentifier" ||
-          typeof node.name.name !== "string" ||
-          node.name.name.toLowerCase() !== "meta"
-        ) {
-          return;
-        }
+        if (!isMetaElement(node)) return;
 
         let isViewport = false;
         let contentAttr: AstNode | undefined;

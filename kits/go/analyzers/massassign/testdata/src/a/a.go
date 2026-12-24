@@ -120,3 +120,31 @@ func right(r *http.Request, saved *user, file []byte) error {
 
 // The answer of another server isn't a request, though http.Response has a field Request.
 func answer(res *http.Response, saved *user) error { return json.NewDecoder(res.Body).Decode(saved) }
+
+var current user
+
+func shared(r *http.Request) error {
+	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20)).Decode(&current) // want `whoever sends the request sets IsAdmin too`
+}
+
+func copied(r *http.Request, stored user, queue <-chan user) error {
+	next := stored
+	if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20)).Decode(&next); err != nil { // want `whoever sends the request sets IsAdmin too`
+		return err
+	}
+
+	queued := <-queue
+
+	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20)).Decode(&queued) // want `whoever sends the request sets IsAdmin too`
+}
+
+func hides(r *http.Request) error {
+	var in hidden
+	if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20)).Decode(&in); err != nil {
+		return err
+	}
+
+	return saveHidden(in)
+}
+
+func saveHidden(hidden) error { return nil }

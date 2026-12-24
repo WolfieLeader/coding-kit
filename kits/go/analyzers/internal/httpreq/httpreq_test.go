@@ -44,6 +44,15 @@ func TestNames(t *testing.T) {
 	}
 }
 
+// TestNoType asks about what has no type, such as the _ of _ = r.
+func TestNoType(t *testing.T) {
+	t.Parallel()
+
+	if IsText(nil) || IsReader(nil) || IsRequest(nil) {
+		t.Error("nothing is a text, a reader or a request")
+	}
+}
+
 // TestScope reports, for each sink(value) of the test data, where the value reads the request.
 func TestScope(t *testing.T) {
 	t.Parallel()

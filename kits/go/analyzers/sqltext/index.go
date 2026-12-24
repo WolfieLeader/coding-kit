@@ -130,15 +130,13 @@ func (c *checker) varOf(e ast.Expr) *types.Var {
 // nameOf returns e as the code writes it, without what only points to it.
 func nameOf(e ast.Expr) string {
 	for {
-		switch x := e.(type) {
-		case *ast.ParenExpr:
-			e = x.X
+		switch x := ast.Unparen(e).(type) {
 		case *ast.StarExpr:
 			e = x.X
 		case *ast.UnaryExpr:
 			e = x.X
 		default:
-			return types.ExprString(e)
+			return types.ExprString(x)
 		}
 	}
 }
@@ -395,10 +393,9 @@ func (c *checker) cases(s *ast.SwitchStmt) {
 	isOther := func(e ast.Expr) bool { return c.pass.TypesInfo.Types[e].Value == nil }
 
 	for _, stmt := range s.Body.List {
-		clause, ok := stmt.(*ast.CaseClause)
+		clause, _ := stmt.(*ast.CaseClause)
 
 		switch {
-		case !ok:
 		case clause.List != nil:
 			if !slices.ContainsFunc(clause.List, isOther) {
 				c.check(s.Tag, span{s.Tag.End(), clause.Pos(), clause.End(), false})

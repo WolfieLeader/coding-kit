@@ -14,6 +14,7 @@ All notable changes to `coding-kit` are documented in this file.
 
 ### Breaking
 - **`ts/lifecycle.ts` requires `onComplete`.** Only if you copy the template again: pass a function that ends the process.
+- **`checkEffectiveConfig()` has no `testFiles` option.** It changed nothing: delete it from your call.
 
 ### Added
 - **A [Blood kit](https://github.com/WolfieLeader/coding-kit/blob/main/kits/blood/README.md)** *(experimental)*, written in Blood: 33 checks for what its compiler and linter accept, 10 of them in SQL. `blood pkg add` installs it from this release's tag.
@@ -98,6 +99,12 @@ All notable changes to `coding-kit` are documented in this file.
   - **`safe-redirect` and `no-raw-sql-sinks`:** a value compared with the allowed ones (`url.origin !== SITE`, `order === "asc" || order === "desc"`), not only one looked up in a list.
   - **`no-sensitive-output`:** a secret's name over a value that shows none (`password: "[redacted]"`, `token: hashToken(token)`), and names such as `passwordAgeDays` and `cookieConsent`.
   - **`coding-kit.ssrf` and `coding-kit.path-traversal`:** input that is a number, the key of a fixed table, in an allowed list, or checked by a schema or a whole-text regex with no room for a `/`.
+- **More ways to write the same code.** Almost every line of the rules has a test now, and writing them showed what these rules read wrong:
+  - **Reported now:** `!bg-red-500`, `bg-red-500!` and `bg-[#ff0000]/50` (`no-raw-colors`), and `!h-screen` (`design-system-footguns`); `"false"`, which Bun reads as off (`no-tls-verify-off`); `timestamp("at").notNull().defaultNow()` (`database-clock`); a handler kept in a const, `const { data } = ctx` and `ctx["data"]` (`require-server-input-validation`); `Effect.annotateSpans(program, "email", email)` (`safe-telemetry-keys`); a client made inside `memo` or `forwardRef` (`use-tanstack-query-stable-client`); a route given as a pattern (`no-mocked-api-in-journeys`); `Effect.tryPromise(async () => …)` (`try-holds-only-io`); and `expect(-1).toBe(-1)` or `expect(!0).toBe(true)` (`no-unfailable-test`).
+  - **Accepted now:** an empty `NODE_TLS_REJECT_UNAUTHORIZED`, which leaves the check on (`no-tls-verify-off`); `.pipe(Effect.ignore)` as an answer to a failure (`effect-error-channel`); an `export type` (`no-redacted-value`); `pgTable.withRLS(…)`, and `pgSchema` under another name (`schema-table-exports`); `id: string;` in a text (`no-style-assertions`); an async function that waits for something before it calls itself (`no-unconditional-self-recursion`); and `ctx.database` (`require-server-input-validation`).
+- **`import-boundaries` and `deep-module-boundaries` hold wherever you start Oxlint.** Started in a package, with folders written from the root of the repository, they reported nothing.
+- **`import-boundaries` reads `[.-\w]` as JavaScript does,** and refuses a range that runs backwards (`[z-a]`).
+- **`checkEffectiveConfig()` refuses an `allowPaths` that covers nearly every source file,** as `src/**`, `src` or `{src,lib}` does, on each rule of the kit. It looked at two of them.
 - **`check-workflows.ts` skips the text of a `run: |` block.** An `image:` or `uses:` in a file that a step writes was read as the workflow's own.
 
 Copy these templates again if you use them:
@@ -108,7 +115,8 @@ Copy these templates again if you use them:
 - **`ts/env.ts` keeps the value out of its errors.** A malformed URL was printed whole when startup failed, with its password.
 - **`setups/hono-service.ts` answers `/readyz` at its time limit.** A database check that ignored the abort signal held the answer forever.
 - **`ts/respond.ts` answers `undefined` with a 204.** It threw, so a handler that returned nothing answered 500 after its work was done. A status that takes no body, such as 204, threw too.
-- **`ts/subprocess.ts` stops every grandchild.** One that ignored SIGTERM, or outlived its parent, kept running. Beside `ts/lifecycle.ts`, it also ended the process before the shutdown was done.
+- **`ts/subprocess.ts` stops every grandchild.** One that ignored SIGTERM, or outlived its parent, kept running. Beside `ts/lifecycle.ts`, it also ended the process before the shutdown was done. A command that can't start is an error now, unless you listen for it: it failed without a word.
+- **`dev/local.ts` finds free ports on Linux.** `reserveWorktreePorts()` failed there each time, because its own probes of one port got in each other's way.
 - **`setups/docker-compose.dev.yml` starts.** PostgreSQL 18 and later refuse a volume at `/var/lib/postgresql/data`.
 - **`setups/valkey.ts` has a time limit.** A cache that hung held the request forever.
 - **`ts/logger.ts` never throws, and loses less.** An invalid date or a very deep value threw from the log call, an object in two fields was written once and then as `[Circular]`, and an error's `cause` was left out. It also redacts a secret in a list of pairs, such as `[...headers]`, and a key that holds `jwt`.

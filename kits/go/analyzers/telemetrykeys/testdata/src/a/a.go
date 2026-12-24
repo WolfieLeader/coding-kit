@@ -101,3 +101,68 @@ func badWholeWords(span trace.Span, value string) metric.MeasurementOption {
 
 	return metric.WithAttributes(attribute.String("user_id_hash", value)) // want `metric label "user_id_hash" takes a new value`
 }
+
+var perUser, perRoute = []string{"method", "user_id"}, []string{"method"}
+
+func held(span trace.Span, email string, isKnown bool, given []attribute.KeyValue) metric.MeasurementOption {
+	_ = promauto.NewCounterVec(prometheus.CounterOpts{Name: "logins_total"}, perUser) // want `metric label "user_id" takes a new value`
+	_ = promauto.NewCounterVec(prometheus.CounterOpts{Name: "requests_total"}, perRoute)
+	_ = promauto.NewCounterVec(prometheus.CounterOpts{Name: "sessions_total"}, append(perRoute, "session_id")) // want `metric label "session_id" takes a new value`
+
+	attr := attribute.String("user.email", email)
+	span.SetAttributes(attr, attribute.String("app.version", "1")) // want `span attribute "user.email" names personal data`
+
+	attrs := []attribute.KeyValue{attribute.String("app.version", "1")}
+	if isKnown {
+		attrs = append(attrs, attribute.String("user.phone", email))
+	}
+	span.SetAttributes(attrs...) // want `span attribute "user.phone" names personal data`
+	span.SetAttributes(given...)
+	span.SetAttributes(attribute.KeyValue{Key: "app.version", Value: "1"})
+
+	return metric.WithAttributes(attrs...) // want `metric label "user.phone" names personal data or a secret`
+}
+
+type recorder struct{}
+
+func (recorder) SetAttributes(pairs map[string]string) {}
+
+func ownRecorder(email string) { recorder{}.SetAttributes(map[string]string{"user.email": email}) }
+
+type batch struct{}
+
+func (batch) SetAttributes(attrs []attribute.KeyValue) {}
+
+type named struct{}
+
+func (named) SetAttributes(name string, attrs ...attribute.KeyValue) {}
+
+func ownBatch(email string) {
+	batch{}.SetAttributes([]attribute.KeyValue{attribute.String("user.email", email)}) // want `span attribute "user.email" names personal data`
+	named{}.SetAttributes("log", attribute.String("user.email", email))
+}
+
+const plan = attribute.Key("plan")
+
+var mailKey = attribute.Key("user.email")
+
+func keptKeys(span trace.Span, email, given string) {
+	name, picked := "user.email", "plan"
+	if given != "" {
+		picked = given
+	}
+
+	span.SetAttributes(mailKey.String(email))         // want `span attribute "user.email" names personal data`
+	span.SetAttributes(attribute.String(name, email)) // want `span attribute "user.email" names personal data`
+	span.SetAttributes(attribute.String(picked, email))
+	span.SetAttributes(plan.String(email))
+
+	base := []attribute.KeyValue{attribute.String("user.email", email)}
+	all := append(base, plan.String("free"))
+	span.SetAttributes(all...) // want `span attribute "user.email" names personal data`
+
+	first, second := all, base
+	first = append(second, plan.String("free"))
+	second = append(first, plan.String("free"))
+	span.SetAttributes(first...) // want `span attribute "user.email" names personal data`
+}

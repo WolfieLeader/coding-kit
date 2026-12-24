@@ -43,3 +43,7 @@ func listedLater(w http.ResponseWriter, r *http.Request, sites []string) {
 	w.Header().Set("Access-Control-Allow-Origin", allowed)
 	w.Header().Set("Access-Control-Allow-Credentials", "true")
 }
+
+func fromConfig(own corsOptions) []corsOptions {
+	return []corsOptions{{AllowOriginFunc: own.AllowOriginFunc, AllowCredentials: true}}
+}

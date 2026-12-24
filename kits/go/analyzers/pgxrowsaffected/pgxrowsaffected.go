@@ -100,13 +100,8 @@ func checkAssign(pass *analysis.Pass, assign *ast.AssignStmt, stack []ast.Node) 
 }
 
 func firstReturnResultKind(info *types.Info, call *ast.CallExpr) string {
-	t := info.TypeOf(call)
-	tuple, ok := t.(*types.Tuple)
-	if !ok || tuple.Len() < 2 {
-		return ""
-	}
-
-	first := tuple.At(0).Type()
+	results, _ := info.TypeOf(call).(*types.Tuple) // two names take two results
+	first := results.At(0).Type()
 	switch {
 	case typeutil.IsNamedType(first, "database/sql", "Result"):
 		return "sql.Result"

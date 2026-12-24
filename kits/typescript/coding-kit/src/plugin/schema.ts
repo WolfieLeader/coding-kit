@@ -5,6 +5,7 @@
 import {
   findVariable,
   FUNCTION_TYPES,
+  functionOf,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -281,15 +282,6 @@ function isBuilt(node: AstNode | undefined, context: RuleContext, depth = 0): bo
   const defined = findVariable(start, context)?.defs?.[0]?.node;
   const from = defined?.type === "ClassDeclaration" ? defined.superClass : defined?.init;
   return isAstNode(from) && isBuilt(from, context, depth + 1);
-}
-
-/** The function itself, or the one that a name stands for in this file. */
-function functionOf(node: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
-  const found = resolveConstExpr(node, context);
-  const defined = found?.type === "Identifier" ? findVariable(found, context)?.defs?.[0] : undefined;
-  // A parameter is defined by its function too, and stands for something else.
-  const named = defined !== undefined && defined.name === defined.node?.id ? defined.node : found;
-  return named !== undefined && FUNCTION_TYPES.has(named.type) ? named : undefined;
 }
 
 /** The names in `{ sort: true }`, `["sort"]` or `"sort"`, or undefined when the file doesn't show them. */

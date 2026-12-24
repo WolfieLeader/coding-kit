@@ -248,8 +248,8 @@ export function optimizeRule(name: string, rule: RuleModule): RuleModule {
         ...handlers,
         before(): boolean | undefined {
           if (precheck !== undefined) {
-            const text = context.sourceCode.text ?? context.sourceCode.getText();
-            const filename = context.filename ?? "";
+            const text = context.sourceCode.text;
+            const filename = context.filename;
             if (!precheck(text, filename)) {
               active = undefined;
               return false;

@@ -149,10 +149,7 @@ func checkStruct(pass *analysis.Pass, custom map[string]bool, n *ast.StructType,
 		if f.Tag == nil || len(f.Names) > 0 && !typeutil.IsExportedField(f) {
 			continue
 		}
-		raw, err := strconv.Unquote(f.Tag.Value)
-		if err != nil {
-			continue
-		}
+		raw, _ := strconv.Unquote(f.Tag.Value) // the parser has read it
 		for _, key := range tagKeys(raw) {
 			if key != tagKey && distance(key, tagKey) <= 2 {
 				pass.Reportf(f.Tag.Pos(), "struct tag key %q is not %q: validator never reads these rules", key, tagKey)
@@ -453,9 +450,6 @@ func (c *checker) uniqueField(param string, t types.Type) {
 // hashable reports whether a value of type t, after one pointer, can key a
 // map. An interface or a type parameter may hold anything, so it counts.
 func hashable(t types.Type) bool {
-	if t == nil {
-		return true
-	}
 	if p, ok := t.Underlying().(*types.Pointer); ok {
 		t = p.Elem()
 	}

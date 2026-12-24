@@ -57,48 +57,25 @@ const SQL_INSERT_TABLE_RE = /\bINSERT\s+INTO\s+(?:["`]?\w+["`]?\.)?["`]?(\w+)["`
 const SQL_DO_UPDATE_RE = /\bDO\s+UPDATE\b/i;
 
 function findSqlAppendOnlyViolation(text: string, sqlTables: ReadonlySet<string>): string | undefined {
-  if (sqlTables.size === 0) return undefined;
-  const cleaned = stripSqlCommentsAndStrings(text);
-  for (const statement of cleaned.split(";")) {
-    SQL_WRITE_TABLE_RE.lastIndex = 0;
-    let match = SQL_WRITE_TABLE_RE.exec(statement);
-    while (match !== null) {
-      const table = match[1];
-      if (table !== undefined && sqlTables.has(table.toLowerCase())) {
-        return table;
-      }
-      match = SQL_WRITE_TABLE_RE.exec(statement);
-    }
-
-    // Check each INSERT clause independently up to the next INSERT so CTEs inserting into an
-    // append-only table followed by an upsert into a mutable table do not false-positive.
-    SQL_INSERT_TABLE_RE.lastIndex = 0;
-    const inserts: { readonly table: string; readonly index: number }[] = [];
-    let insMatch = SQL_INSERT_TABLE_RE.exec(statement);
-    while (insMatch !== null) {
-      if (insMatch[1] !== undefined) {
-        inserts.push({ table: insMatch[1], index: insMatch.index });
-      }
-      insMatch = SQL_INSERT_TABLE_RE.exec(statement);
-    }
-    for (let i = 0; i < inserts.length; i += 1) {
-      const cur = inserts[i];
-      if (cur === undefined) continue;
-      const sliceEnd = inserts[i + 1]?.index ?? statement.length;
-      const segment = statement.slice(cur.index, sliceEnd);
-      if (SQL_DO_UPDATE_RE.test(segment) && sqlTables.has(cur.table.toLowerCase())) {
-        return cur.table;
-      }
-    }
+  const isAppendOnly = (table = ""): boolean => sqlTables.has(table.toLowerCase());
+  for (const statement of stripSqlCommentsAndStrings(text).split(";")) {
+    const write = [...statement.matchAll(SQL_WRITE_TABLE_RE)].find(([, table]) => isAppendOnly(table));
+    if (write !== undefined) return write[1];
+    // Each INSERT reaches to the next one, so a CTE that inserts into an append-only table can stand before an upsert
+    // of another table.
+    const inserts = [...statement.matchAll(SQL_INSERT_TABLE_RE)];
+    const upsert = inserts.find(
+      ({ 1: table, index }, i) =>
+        isAppendOnly(table) && SQL_DO_UPDATE_RE.test(statement.slice(index, inserts[i + 1]?.index)),
+    );
+    if (upsert !== undefined) return upsert[1];
   }
   return undefined;
 }
 
 function getTargetTableName(node: AstNode | undefined): string | undefined {
   const target = unwrapExpression(node);
-  if (target === undefined) return undefined;
-  if (target.type === "MemberExpression") return getMemberPropertyName(target);
-  return getIdentifierName(target);
+  return getMemberPropertyName(target) ?? getIdentifierName(target);
 }
 
 function getRawSqlText(node: AstNode | undefined): string | undefined {
@@ -188,9 +165,7 @@ export const noAppendOnlyWrites: RuleModule = {
       TaggedTemplateExpression(node) {
         const tag = getIdentifierName(unwrapExpression(node.tag));
         if (tag === undefined || !sqlTags.has(tag)) return;
-        const quasi = node.quasi;
-        if (quasi === null || quasi === undefined) return;
-        const combined = (quasi.quasis ?? []).map((q) => q.value.cooked ?? q.value.raw).join(" $EXPR ");
+        const combined = (node.quasi?.quasis ?? []).map((q) => q.value.cooked ?? q.value.raw).join(" $EXPR ");
         const hit = findSqlAppendOnlyViolation(combined, sqlTables);
         if (hit !== undefined) {
           context.report({ node, messageId: "immutableWrite", data: { table: hit } });

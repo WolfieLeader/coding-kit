@@ -17,7 +17,6 @@ import {
   boundaryPolicySymbol,
   getBoundaryPolicy,
   getOverrideReason,
-  hasValidOverrideReason,
   MIN_OVERRIDE_REASON_LENGTH,
   normalizeMeaningfulReason,
   overrideReason,
@@ -458,19 +457,6 @@ function buildImportNameBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[str
   return paths.length === 0 ? undefined : ["error", { paths }];
 }
 
-function buildGlobalBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string] {
-  const entries: Record<string, unknown>[] = [];
-  const seen = new Set<string>();
-
-  for (const ban of bans) {
-    if (ban.global === undefined || seen.has(ban.global)) continue;
-    seen.add(ban.global);
-    entries.push({ name: ban.global, message: banMessage(ban) });
-  }
-
-  return ["error", ...entries];
-}
-
 function buildPropertyBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string] {
   const entries: Record<string, unknown>[] = [];
   const seen = new Set<string>();
@@ -743,6 +729,17 @@ function canonicalRestrictionKeys<T extends OxlintOverride>(ov: T): T {
   return { ...ov, rules };
 }
 
+/** Why an override exists, in the words it gave `override()` or a boundary helper gave for it. */
+function reasonOf(ov: OxlintOverride, where: string): string {
+  const reason = getOverrideReason(ov);
+  if (reason === undefined) {
+    throw new Error(
+      `coding-kit: every entry in ${where} must come from override({ files, rules, reason }), domainPurity(), coreOnlyImports(), or boundaries() so the exception says why.`,
+    );
+  }
+  return reason;
+}
+
 function mergeRestrictionRuleWithRoot(
   ruleName: string,
   rootValue: DummyRuleMap[string],
@@ -798,7 +795,6 @@ function buildConfigForLayers(
   options: {
     readonly isBaseIncluded: boolean;
     readonly choices: StackChoices;
-    readonly isManaged?: boolean;
     readonly pluginSpecifier?: string;
     readonly paths?: CodingKitPaths;
     readonly units?: readonly ConfigUnit[];
@@ -836,7 +832,6 @@ function buildConfigForLayers(
 
   const bans = collectBans(decisionLayers, options.isBaseIncluded, options.choices);
   const hasImportBans = bans.some((b) => b.import !== undefined);
-  const hasGlobalBans = bans.some((b) => b.global !== undefined);
   const hasPropertyBans = bans.some((b) => b.property !== undefined);
 
   if (options.isBaseIncluded || hasImportBans) {
@@ -847,9 +842,9 @@ function buildConfigForLayers(
   if (importNameBans !== undefined) {
     rules[RULE_IMPORT_NAMES] = importNameBans;
   }
-  if (options.isBaseIncluded || hasGlobalBans) {
-    plugins.add("eslint");
-    rules[RULE_GLOBALS] = buildGlobalBanRuleValue(bans);
+  if (options.isBaseIncluded) {
+    // The kit bans no global everywhere. Set, so a project's own list goes through override(), which says why.
+    rules[RULE_GLOBALS] = ["error"];
   }
   if (options.isBaseIncluded || hasPropertyBans) {
     plugins.add("eslint");
@@ -951,7 +946,6 @@ function buildConfigForLayers(
   // A package's own overrides follow the test-file override, as the root's do, so they can change test-only rules.
   const unitUserOverrides: OxlintOverride[] = [];
   const boundaryPolicies: ImportBoundaryPolicy[] = [];
-  const unitRestrictedRules = new Set<string>();
   const extraRestrictedRules = new Set<string>();
 
   const stripImportRule = (ov: OxlintOverride): OxlintOverride | undefined => {
@@ -1017,7 +1011,6 @@ function buildConfigForLayers(
     const unitRules: DummyRuleMap = { ...unitCfg.rules };
     const mergedUnitBans = collectBans(["base", ...unitLayers], options.isBaseIncluded, unit.choices);
     unitRules[RULE_IMPORTS] = buildImportBanRuleValue(mergedUnitBans);
-    unitRestrictedRules.add(RULE_IMPORTS);
     const unitBanNames = new Set(importBanNames(unitRules[RULE_IMPORTS]));
     const lifts = importBanNames(rules[RULE_IMPORTS]).filter((name) => !unitBanNames.has(name));
     if (unitRules[RULE_MODULE_STATE] === "off") lifts.push(RULE_MODULE_STATE);
@@ -1029,14 +1022,6 @@ function buildConfigForLayers(
     } else if (RULE_IMPORT_NAMES in rules) {
       // No bans of its own: replace the root's, as "off" would read as a weakened kit rule.
       unitRules[RULE_IMPORT_NAMES] = ["error", { paths: [] }];
-    }
-    if (RULE_GLOBALS in unitRules) {
-      unitRules[RULE_GLOBALS] = buildGlobalBanRuleValue(mergedUnitBans);
-      unitRestrictedRules.add(RULE_GLOBALS);
-    }
-    if (RULE_PROPERTIES in unitRules) {
-      unitRules[RULE_PROPERTIES] = buildPropertyBanRuleValue(mergedUnitBans);
-      unitRestrictedRules.add(RULE_PROPERTIES);
     }
 
     const unitEntry: OxlintOverride = {
@@ -1059,12 +1044,7 @@ function buildConfigForLayers(
     const unitExtraRestricted = new Set<string>();
     for (const unitOv of unit.overrides ?? []) {
       const ov = canonicalRestrictionKeys(unitOv);
-      const reason = getOverrideReason(ov);
-      if (reason === undefined) {
-        throw new Error(
-          "coding-kit: every entry in a package's `overrides` must come from override({ files, rules, reason }), domainPurity(), coreOnlyImports(), or boundaries() so the exception says why.",
-        );
-      }
+      const reason = reasonOf(ov, "a package's `overrides`");
       const policy = getBoundaryPolicy(ov);
       if (policy !== undefined) {
         boundaryPolicies.push({
@@ -1184,36 +1164,21 @@ function buildConfigForLayers(
 
   for (const extraOv of options.extraOverrides ?? []) {
     const extra = canonicalRestrictionKeys(extraOv);
-    const reason = getOverrideReason(extra);
-    const changed = Object.entries(extra.rules ?? {}).find(([name, value]) => changesKitRule(name, value));
-    if (changed !== undefined && reason === undefined) {
-      throw new Error(
-        `coding-kit: a custom layer's override changes ${changed[0]}, which the kit sets. Make it with override({ files, rules, reason }) so the change says why.`,
-      );
-    }
+    const reason = reasonOf(extra, "`overrides`");
     const policy = getBoundaryPolicy(extra);
     if (policy !== undefined) {
       boundaryPolicies.push(policy);
       const remainder = stripImportRule(extra);
       if (remainder !== undefined) {
-        for (const key of [RULE_GLOBALS, RULE_PROPERTIES]) {
-          if (key in (remainder.rules ?? {}) && unitRestrictedRules.has(key)) {
-            throw new Error(
-              `coding-kit: top-level override sets '${key}' while \`packages\` also configure '${key}'. Move domainPurity() into the matching package's \`overrides\` so its restrictions are not replaced.`,
-            );
-          }
-        }
         const mergedRemainder = mergeExtraOverrideBans(remainder, rules);
-        if (reason !== undefined) {
-          recordException(mergedRemainder, reason);
-        }
+        recordException(mergedRemainder, reason);
         overrides.push(mergedRemainder);
       }
       continue;
     }
     for (const key of [RULE_IMPORTS, RULE_GLOBALS, RULE_PROPERTIES]) {
       if (key in (extra.rules ?? {})) {
-        if (unitRestrictedRules.has(key)) {
+        if (key === RULE_IMPORTS && unitOverrides.length > 0) {
           throw new Error(
             `coding-kit: top-level override sets '${key}' while \`packages\` also configure '${key}'. Because Oxlint overrides replace restriction options rather than merging them, this would drop the packages' restrictions. Use boundaries(), coreOnlyImports(), or domainPurity() for additive import boundaries, or move the override into the matching package's \`overrides\`.`,
           );
@@ -1226,9 +1191,7 @@ function buildConfigForLayers(
         extraRestrictedRules.add(key);
       }
     }
-    if (reason !== undefined) {
-      recordException(extra, reason);
-    }
+    recordException(extra, reason);
     overrides.push(mergeExtraOverrideBans(extra, rules));
   }
 
@@ -1264,14 +1227,12 @@ function buildConfigForLayers(
   }
 
   const mergedSettings: Record<string, unknown> = { ...options.extraSettings };
-  if (options.isManaged === true) {
+  if (options.isBaseIncluded) {
     mergedSettings["coding-kit"] = {
       managed: true,
       exceptions: declaredExceptions,
       ...(packageLifts.length > 0 ? { packageLifts } : {}),
     };
-  } else if (options.isBaseIncluded && (declaredExceptions.length > 0 || Object.keys(mergedSettings).length > 0)) {
-    mergedSettings["coding-kit"] = { exceptions: declaredExceptions };
   }
   if (Object.keys(mergedSettings).length > 0) {
     config.settings = mergedSettings;
@@ -1409,7 +1370,6 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions): OxlintCo
   assertNoLegacyKeys(options);
   const root = resolveStack(options, {}, "the root config");
 
-  const extraOverrides: OxlintOverride[] = [];
   const mergedExtraRules: DummyRuleMap = {};
   const mergedExtraSettings: Record<string, unknown> = {};
 
@@ -1421,16 +1381,6 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions): OxlintCo
     }
   }
 
-  if (options.overrides !== undefined) {
-    for (const entry of options.overrides) {
-      if (!hasValidOverrideReason(entry)) {
-        throw new Error(
-          "coding-kit: every entry in `overrides` must come from override({ files, rules, reason }), domainPurity(), or boundaries() so the exception says why.",
-        );
-      }
-      extraOverrides.push(entry);
-    }
-  }
   if (options.rules !== undefined) {
     for (const [key, value] of Object.entries(options.rules)) {
       if (value !== undefined) {
@@ -1442,12 +1392,11 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions): OxlintCo
   const units = packageUnits(options, root);
   return buildConfigForLayers(units.length === 0 ? root.layers : ["base"], {
     isBaseIncluded: true,
-    isManaged: true,
     choices: root,
     extraPlugins: [...(options.plugins ?? [])],
     extraJsPlugins: [...(options.jsPlugins ?? [])],
     extraIgnores: (options.ignorePatterns ?? []).map(reasonedIgnore),
-    extraOverrides,
+    extraOverrides: options.overrides ?? [],
     extraRules: mergedExtraRules,
     extraSettings: mergedExtraSettings,
     ...(units.length > 0 ? { units } : {}),

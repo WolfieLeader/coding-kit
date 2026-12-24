@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 )
 
 const maxFrame = 1 << 20
@@ -236,4 +237,57 @@ func goodInlinePrinted(b []byte) ([]byte, error) {
 	b = make([]byte, binary.BigEndian.Uint32(b))
 
 	return b, nil
+}
+
+func badSlicesGrow(header, buf []byte) []byte {
+	n := int(binary.BigEndian.Uint32(header))
+
+	return slices.Grow(buf, n) // want "n comes from the wire"
+}
+
+func badPair(header []byte) ([]byte, []byte) {
+	keys, vals := binary.BigEndian.Uint32(header), binary.BigEndian.Uint32(header[4:])
+
+	return make([]byte, keys), make([]byte, vals) // want "keys comes from the wire" "vals comes from the wire"
+}
+
+func badVar(header []byte) []byte {
+	var n = binary.BigEndian.Uint32(header)
+
+	return make([]byte, n) // want "n comes from the wire"
+}
+
+type frame struct{ Kind, Flags uint8 }
+
+func goodStruct(r io.Reader, target *frame) error {
+	var f frame
+	if err := binary.Read(r, binary.BigEndian, &f); err != nil {
+		return err
+	}
+
+	return binary.Read(r, binary.BigEndian, target)
+}
+
+type limits struct{}
+
+func (limits) clamp(n int) int { return min(n, maxFrame) }
+
+func badOwnLimit(header []byte, l limits) []byte {
+	n := int(binary.BigEndian.Uint32(header))
+
+	return make([]byte, l.clamp(n)) // want "n comes from the wire"
+}
+
+func ownBuiltins(header []byte) []byte {
+	make := func(kind string, n int) []byte { return nil }
+	n := int(binary.BigEndian.Uint32(header))
+
+	return make("frame", n)
+}
+
+func badOwnMin(header []byte) []byte {
+	min := func(n, most int) int { return n }
+	n := int(binary.BigEndian.Uint32(header))
+
+	return make([]byte, min(n, maxFrame)) // want "n comes from the wire"
 }

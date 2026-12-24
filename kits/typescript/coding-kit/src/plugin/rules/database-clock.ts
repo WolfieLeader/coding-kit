@@ -14,6 +14,17 @@ const TX_START_CLOCK_SQL =
   /\b(?:now\s*\(\s*\)|transaction_timestamp\s*\(\s*\)|statement_timestamp\s*\(\s*\)|current_timestamp\b|localtimestamp\b)/i;
 const PREDICATE_SQL = /(?:<>|!=|<=|>=|[<>]|(?<!=)=(?!=)|\b(?:SELECT|BETWEEN|IS|IN|LIKE|AND|OR|NOT)\b)/i;
 
+/** `updated_at` for `timestamp("updated_at", { withTimezone: true }).notNull()`, the column that a chain builds. */
+function builtColumn(node: AstNode | null | undefined): string | undefined {
+  const call = unwrapExpression(node);
+  if (call?.type !== "CallExpression") return undefined;
+  const callee = unwrapExpression(call.callee);
+  return (
+    (callee?.type === "MemberExpression" ? builtColumn(callee.object) : undefined) ??
+    getStringValue(call.arguments?.[0])
+  );
+}
+
 interface DatabaseClockOptions {
   readonly columnSuffix?: string;
   readonly clockIdentifier?: string;
@@ -113,9 +124,7 @@ export const databaseClock: RuleModule = {
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
         if (callee?.type !== "MemberExpression" || getMemberPropertyName(callee) !== "defaultNow") return;
-        const receiver = unwrapExpression(callee.object);
-        if (receiver?.type !== "CallExpression") return;
-        const colName = getStringValue(receiver.arguments?.[0]);
+        const colName = builtColumn(callee.object);
         if (colName !== undefined && !allowedDefaults.has(colName)) {
           context.report({
             node,

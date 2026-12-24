@@ -71,11 +71,7 @@ function literal(value: unknown): string | undefined {
     case "bigint":
       return `${value.toString()}n`;
     case "number":
-      if (Object.is(value, -0)) return "-0";
-      if (Number.isNaN(value)) return "Number.NaN";
-      if (value === Number.POSITIVE_INFINITY) return "Number.POSITIVE_INFINITY";
-      if (value === Number.NEGATIVE_INFINITY) return "Number.NEGATIVE_INFINITY";
-      return String(value);
+      return Object.is(value, -0) ? "-0" : String(value);
     default:
       return value === null ? "null" : undefined;
   }

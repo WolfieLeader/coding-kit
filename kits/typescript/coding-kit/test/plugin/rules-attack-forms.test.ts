@@ -184,6 +184,9 @@ forms("require-origin-check", {
   },
   valid: [
     listen("const { origin, data } = event; if (origin !== SITE) return; run(data.command);"),
+    // A listener that comes from elsewhere can't be read here.
+    "function listen(listener) { window.onmessage = listener; run(listener.data.command); }",
+    'let listener = (event) => run(event.data.command); listener = checked; window.addEventListener("message", listener);',
     listen("if ((event as MessageEvent).origin !== SITE) return; run(event.data.command);"),
     listen('switch (event.data) { case "close": close(); break; }'),
     listen('const { type } = event.data; if (type === "close") close();'),

@@ -61,4 +61,4 @@ func serve(ctx context.Context, server *http.Server) error {
 
 ## Details
 
-`signal.Notify`/`NotifyContext` catching `SIGINT`/`os.Interrupt` when no call in the package's non-test files catches `SIGTERM` (skipped for the `cli` role), `http.Server.Shutdown(context.Background()/TODO())`, and `http.Server.Close()` without `Shutdown` in the same function or in another method of the same type (a wrapper's `Close` beside its `Shutdown`).
+`signal.Notify`/`NotifyContext` catching `SIGINT`/`os.Interrupt` when no call in the package's non-test files catches `SIGTERM` (skipped for the `cli` role, and when a call gets its signals from elsewhere, so that `SIGTERM` can be one of them), `http.Server.Shutdown(context.Background()/TODO())`, also through a variable, and `http.Server.Close()` without `Shutdown` in the same function or in another method of the same type (a wrapper's `Close` beside its `Shutdown`).

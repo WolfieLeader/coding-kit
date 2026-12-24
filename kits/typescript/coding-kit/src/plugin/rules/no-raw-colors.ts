@@ -13,7 +13,8 @@ const RAW_PALETTE_COLOR =
   /^(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|100|200|300|400|500|600|700|800|900|950)(?:\/[\w.[\]%]+)?$/;
 
 const RAW_WHITE_BLACK = /^(?:white|black)(?:\/[\w.[\]%]+)?$/;
-const ARBITRARY_COLOR_VALUE = /^\[(?:color:)?(?:#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]+\))\]$/i;
+const ARBITRARY_COLOR_VALUE =
+  /^\[(?:color:)?(?:#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]+\))\](?:\/[\w.[\]%]+)?$/i;
 
 interface NoRawColorsOptions {
   readonly classFunctions?: readonly string[];

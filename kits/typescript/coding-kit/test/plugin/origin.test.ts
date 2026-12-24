@@ -67,12 +67,32 @@ const CASES: Readonly<Record<Origin, readonly string[]>> = {
     // A type and a function that name themselves.
     "type Tree = 1 | Tree[]; export const f = (tree: Tree) => see('a');",
     "const walk = (n: number): string => (n === 0 ? '' : `x${walk(n - 1)}`); see(walk(3));",
+    "enum Order { Asc = 'asc' } see(Order.Asc);",
+    // Half-typed code names itself.
+    "const { user } = user; see(user);",
+    "export const f = (n: number) => see(n++);",
+    "let key; for (key in { a: 1, b: 2 }) see(key);",
+    "(function (table) { see(table); })('users');",
+    "Array.from(['a', 'b'], (part) => see(part));",
+    "Array.from(rows, (row, index) => see(index));",
+    "load().then((row, index) => see(index));",
+    "['a', 'b'].reduce((all, part, index) => see(index), '');",
+    "see(['a', 'b'].map(String).join('|'));",
+    "see([...['a', 'b']].join('|'));",
+    "const read = () => { const other = () => req.query.sort; return 'a'; }; see(read());",
+    "const Query = type({ sort: \"'a' | 'b'\" }); app.get('/', (req) => see(Query.assert(req.query).sort));",
   ],
   unknown: [
     "import { column } from './columns'; see(column);",
+    // It is run in place, and calls itself with something else.
+    "(function page(after) { see(after); page(load()); })('');",
     "import type { Table } from './tables'; export const f = (table: Table) => see(table);",
     "see(process.env.PATTERN);",
     "import { load } from './load'; const row = await load(); see(row.name);",
+    "const handlers = { run(value) { see(value); } };",
+    "run((value) => see(value));",
+    "rows.visit((value) => see(value));",
+    "app.get('/', (req) => see(z.object({ sort: z.string() }).safeParse(req.query).success));",
   ],
   text: [
     "export const f = (sort: string) => see(sort);",
@@ -98,6 +118,14 @@ const CASES: Readonly<Record<Origin, readonly string[]>> = {
   request: [
     "function read(c: Context) { const sort = c.req.query('sort'); return { sort }; } export const f = (c: Context) => { const { sort } = read(c); see(sort); };",
     "app.get('/', (c) => see(c.req.query('sort')));",
+    "app.get('/', (c) => see([...c.req.queries('sort')].join('|')));",
+    "app.get('/', (c) => ((sort: string) => see(sort))(c.req.query('sort')));",
+    "app.get('/', (c) => see(c.req.queries('sort').map(String).join('|')));",
+    "app.get('/', (c) => { Array.from(c.req.queries('sort'), (part) => see(part)); });",
+    "app.get('/', (c) => { let part; for (part of c.req.queries('sort')) see(part); });",
+    "socket.on('message', (text) => see(text));",
+    "const Query = type({ sort: 'string' }); app.get('/', (req) => see(Query.assert(req.query).sort));",
+    "app.get('/', (req) => see(z.object({ sort: z.string() }).safeParse(req.query).data.sort));",
     "app.get('/', (c) => { const { sort } = c.req.query(); see(`ORDER BY ${sort}`); });",
     "app.post('/', async (c) => { const body = await c.req.json(); see(body.sort); });",
     "export async function POST(request: Request) { const { sort } = await request.json(); see(sort); }",
@@ -117,6 +145,53 @@ const CASES: Readonly<Record<Origin, readonly string[]>> = {
     "export default async function Page(props: Props) { const query = await props.searchParams; see(query?.viewer as string); }",
   ],
 };
+
+/** Schemas of `{ sort }`, by what they let through: only what the code lists, or any text a client sends. */
+const SCHEMAS: Readonly<Record<"fixed" | "request", readonly string[]>> = {
+  fixed: [
+    "z.pick(z.object({ sort: z.enum(['a']), q: z.string() }), ['sort'])",
+    "z.object({ sort: z.enum(['a']), q: z.string() }).pick({ sort: true })",
+    "z.codec(z.string(), z.object({ sort: z.enum(['a']) }))",
+    "z.preprocess(JSON.parse, z.object({ sort: z.enum(['a']) }))",
+    "z.object({ sort: z.string() }).transform(Input, z.object({ sort: z.number() })).pipe(z.object({ sort: z.enum(['a']) }))",
+    "z.object({ sort: z.catch(z.enum(['a']), 'a') })",
+    "v.object({ sort: v.fallback(v.picklist(['a']), 'a') })",
+    "z.object({ sort: z.templateLiteral(['page-', z.number()]) })",
+    "z.object({ sort: z.instanceof(Date) })",
+    "z.object({ sort: isOld ? z.enum(['a']) : z.enum(['b']) })",
+    "z.record(z.string(), z.enum(['a']))",
+    "type({ sort: \"'a' | 'b'\", '+': 'reject' })",
+  ],
+  request: [
+    "z.pick(z.object({ sort: z.string() }), ['sort'])",
+    "z.object({ sort: z.string() }).pick(mask)",
+    "z.codec(z.string(), z.object({ sort: z.string() }))",
+    "z.preprocess(JSON.parse, z.object({ sort: z.string() }))",
+    "z.object({ sort: z.catch(z.enum(['a']), (failure) => failure.input) })",
+    "z.object({ sort: z.templateLiteral(['page-', z.string()]) })",
+    "z.object({ sort: z.instanceof(Name) })",
+    "z.object({ sort: isOld ? z.enum(['a']) : z.string() })",
+    "z.record(z.enum(['sort']), z.string())",
+    "type({ sort: 'string', '+': 'reject' })",
+    "type({ page: 'number' })",
+  ],
+};
+/** Lists, whose first item goes to `see`. */
+const LISTS: typeof SCHEMAS = {
+  fixed: ["z.enum(['a']).array()", "z.tuple([z.enum(['a'])]).rest(z.number())"],
+  request: ["z.string().array()", "z.tuple([z.enum(['a'])]).rest(z.string())", "z.map(z.string(), z.number())"],
+};
+const handled = (schemas: typeof SCHEMAS, read: string) =>
+  Object.entries(schemas).flatMap(([origin, codes]) =>
+    codes.map((schema) => ({
+      code: `createServerFn().validator(${schema}).handler((ctx) => see(${read}));`,
+      errors: [{ message: origin }],
+    })),
+  );
+tester.run("originOf (what a schema lets through)", seeOrigin as unknown as Parameters<RuleTester["run"]>[1], {
+  valid: [],
+  invalid: [...handled(SCHEMAS, "ctx.data.sort"), ...handled(LISTS, "ctx.data[0]")],
+});
 
 tester.run("originOf", seeOrigin as unknown as Parameters<RuleTester["run"]>[1], {
   valid: ["other(value);"],

@@ -43,7 +43,7 @@ export const noJunkDrawerFolders: RuleModule = {
   create(context) {
     return {
       Program(node) {
-        const [file = "", folder = "", root = ""] = (context.filename ?? "").split(/[\\/]/).toReversed();
+        const [file = "", folder = "", root = ""] = context.filename.split(/[\\/]/).toReversed();
         const base = file.replace(EXTENSION_SUFFIX, "").toLowerCase();
         const isIndex = base === "index" && CATCH_ALL_NAMES.has(folder.toLowerCase());
         if (isIndex || CATCH_ALL_NAMES.has(base)) {

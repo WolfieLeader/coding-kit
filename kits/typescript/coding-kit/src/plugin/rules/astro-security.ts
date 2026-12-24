@@ -139,7 +139,7 @@ export const astroSecurity: RuleModule = {
   create(context) {
     const middlewareModule = createModuleImportTracker(new Set(["astro:middleware"]));
     const middleware = new Set<AstNode>();
-    let astroConfig = ASTRO_CONFIG_FILE.test(context.filename ?? "");
+    let astroConfig = ASTRO_CONFIG_FILE.test(context.filename);
 
     const addMiddleware = (fn: AstNode | null | undefined): void => {
       const target = unwrapExpression(fn);

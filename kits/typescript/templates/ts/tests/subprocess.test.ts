@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
 import process from "node:process";
@@ -36,6 +36,17 @@ describe("ProcessScope", () => {
 
     expect(scope.activeCount).toBe(0);
     await scope.dispose();
+  });
+
+  it("lets a command that can't start end a program that doesn't handle it", () => {
+    const source =
+      'const { ProcessScope } = await import("./subprocess.ts"); new ProcessScope().spawn("no-such-command");';
+    const { status, stderr } = spawnSync(process.execPath, ["--input-type=module", "-e", source], {
+      cwd: join(import.meta.dirname, ".."),
+      encoding: "utf8",
+    });
+    expect(stderr).toContain("spawn no-such-command ENOENT");
+    expect(status).toBe(1);
   });
 
   it("terminates spawned grandchildren via POSIX process group on dispose", async () => {

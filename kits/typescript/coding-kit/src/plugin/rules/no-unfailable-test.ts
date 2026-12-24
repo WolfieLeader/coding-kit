@@ -59,19 +59,15 @@ function findExpectCall(callee: AstNode): AstNode | undefined {
   return name === "expect" ? current : undefined;
 }
 
-function isLiteralExpected(node: AstNode | undefined): boolean {
+/** A text, a number or the like, also behind an operator: `-1`, `!0`, `typeof 1`. */
+function isConstant(node: AstNode | undefined): boolean {
   const target = unwrapExpression(node);
-  if (target === undefined) return false;
-  if (isConstantLiteral(target)) return true;
-  if (target.type === "ObjectExpression" || target.type === "ArrayExpression") return true;
-  if (
-    target.type === "UnaryExpression" &&
-    (target.operator === "-" || target.operator === "+") &&
-    isConstantLiteral(target.argument)
-  ) {
-    return true;
-  }
-  return false;
+  return isConstantLiteral(target?.type === "UnaryExpression" ? target.argument : target);
+}
+
+function isLiteralExpected(node: AstNode | undefined): boolean {
+  const type = unwrapExpression(node)?.type;
+  return isConstant(node) || type === "ObjectExpression" || type === "ArrayExpression";
 }
 
 function getTestCallback(node: AstNode): AstNode | undefined {
@@ -247,7 +243,7 @@ export const noUnfailableTest: RuleModule = {
         const actual = expectCall.arguments?.[0];
         if (actual === undefined) return;
 
-        if (isConstantLiteral(actual)) {
+        if (isConstant(actual)) {
           context.report({ node: actual, messageId: "constant" });
           return;
         }

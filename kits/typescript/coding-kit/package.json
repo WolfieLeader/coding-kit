@@ -92,6 +92,7 @@
     "@arethetypeswrong/cli": "0.18.6",
     "@effect/tsgo": "0.79.0",
     "@types/node": "26.6.12",
+    "@vitest/coverage-v8": "5.1.2",
     "effect": "4.2.1",
     "eslint-plugin-regexp": "3.3.3",
     "happy-dom": "21.0.4",
@@ -117,6 +118,6 @@
     "fmt": "oxfmt --write src test",
     "check:pkg": "publint --strict && node -e 'import { execFileSync } from \"node:child_process\"; import { mkdtempSync, rmSync } from \"node:fs\"; import { tmpdir } from \"node:os\"; import { join } from \"node:path\"; const dir = mkdtempSync(join(tmpdir(), \"ck-attw-\")); try { const name = execFileSync(\"npm\", [\"pack\", \"--silent\", \"--pack-destination\", dir], { encoding: \"utf8\", env: { ...process.env, HOME: dir, NPM_CONFIG_CACHE: join(dir, \".npm-cache\"), npm_config_userconfig: join(dir, \".npmrc\") } }).trim().split(\"\\n\").pop(); execFileSync(\"attw\", [join(dir, name), \"--profile\", \"esm-only\"], { stdio: \"inherit\" }); } finally { rmSync(dir, { recursive: true, force: true }); }'",
     "check": "pnpm run typecheck && pnpm run fmt:check && pnpm run build && pnpm run lint && pnpm run check:pkg",
-    "test": "vitest run"
+    "test": "vitest run --coverage"
   }
 }

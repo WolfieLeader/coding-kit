@@ -100,7 +100,7 @@ export const nextjsSecurity: RuleModule = {
   create(context) {
     const nextHeaders = createModuleImportTracker(new Set(["next/headers"]));
     const nextServer = createModuleImportTracker(new Set(["next/server"]));
-    const filename = context.filename ?? "";
+    const filename = context.filename;
     const isNextConfig = NEXT_CONFIG_FILE.test(filename);
     const isPage = PAGE_FILE.test(filename);
     let fileDirective: string | undefined;

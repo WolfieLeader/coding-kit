@@ -234,21 +234,12 @@ func hasMethod(t *types.Named, methods []string) bool {
 
 // encodesItself says whether st is the body of a type declared with a JSON method of its own.
 func encodesItself(pass *analysis.Pass, st *ast.StructType, stack []ast.Node) bool {
-	if len(stack) < 2 {
-		return false
-	}
-
 	spec, ok := stack[len(stack)-2].(*ast.TypeSpec)
 	if !ok {
 		return false
 	}
 
-	obj := pass.TypesInfo.Defs[spec.Name]
-	if obj == nil {
-		return false
-	}
-
-	named, ok := types.Unalias(obj.Type()).(*types.Named)
+	named, ok := types.Unalias(pass.TypesInfo.Defs[spec.Name].Type()).(*types.Named)
 
 	return ok && spec.Type == st && (hasMethod(named, marshalMethods) || hasMethod(named, unmarshalMethods))
 }

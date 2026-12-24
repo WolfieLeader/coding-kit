@@ -11,7 +11,13 @@ const DEFAULT_MATCHERS = new Set(["toContain", "toMatch", "toHaveClass"]);
 const EXPECT_WRAPPED_STRING_METHODS = new Set(["includes", "match", "matchAll"]);
 
 const STYLESHEET_SYNTAX =
-  /@(?:keyframes|media|container|layer|starting-style)\b|\.[a-z][\w-]*:(?:hover|focus|active|before|after)|(?<![a-z-])[a-z-]+\s*:\s*[^\s;][^;\n]*;/i;
+  /@(?:keyframes|media|container|layer|starting-style)\b|\.[a-z][\w-]*:(?:hover|focus|active|before|after)/i;
+/**
+ * `color: red;`, and neither `Error: no name; try again` on a page nor `id: string;` in generated code. For that reason
+ * a property that is a common word, such as `content` or `order`, isn't in the list.
+ */
+const CSS_DECLARATION =
+  /(?<![\w-])(?:--[\w-]+|-(?:moz|ms|webkit)-[a-z-]+|(?:accent|caret|list|mix|tab|table|user)-[a-z-]+|(?:align|animation|aspect|backdrop|background|border|bottom|box|clip|color|cursor|display|fill|filter|flex|float|font|gap|grid|height|inset|justify|left|letter|line|margin|max|min|object|opacity|outline|overflow|padding|place|pointer|position|right|scroll|stroke|text|top|touch|transform|transition|vertical|visibility|white|width|will|word|z)(?:-[a-z]+)*)\s*:\s*[^\s;][^;\n]*;/;
 
 // Parameterized Tailwind utility classes (excludes plain English words and avoids `order-123` ID FPs).
 const TAILWIND_PARAM_UTILITY =
@@ -34,14 +40,8 @@ function isInsideExpectCall(node: AstNode): boolean {
 }
 
 function getAssertedPatternText(arg: AstNode | undefined): string | undefined {
-  const target = unwrapExpression(arg);
-  if (target === undefined) return undefined;
-  const str = getStringValue(target);
-  if (str !== undefined) return str;
-  if (target.type === "Literal" && target.value instanceof RegExp) {
-    return target.value.source;
-  }
-  return undefined;
+  const value = unwrapExpression(arg)?.value;
+  return value instanceof RegExp ? value.source : getStringValue(arg);
 }
 
 function looksLikeTailwindClassAssertion(text: string): boolean {
@@ -49,7 +49,6 @@ function looksLikeTailwindClassAssertion(text: string): boolean {
     .trim()
     .split(/\s+/)
     .filter((t) => t.length > 0);
-  if (tokens.length === 0) return false;
   let hasParamUtility = false;
   for (const token of tokens) {
     if (TAILWIND_PARAM_UTILITY.test(token)) {
@@ -109,7 +108,7 @@ export const noStyleAssertions: RuleModule = {
         const text = getAssertedPatternText(node.arguments?.[0]);
         if (text === undefined) return;
 
-        if (STYLESHEET_SYNTAX.test(text) || looksLikeTailwindClassAssertion(text)) {
+        if (STYLESHEET_SYNTAX.test(text) || CSS_DECLARATION.test(text) || looksLikeTailwindClassAssertion(text)) {
           context.report({ node: node.arguments?.[0] ?? node, messageId: "styleAssertion", data: { sample: text } });
         }
       },

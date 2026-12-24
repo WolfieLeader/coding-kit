@@ -64,7 +64,6 @@ export const noWriteOnlyCollection: RuleModule = {
         const name = getIdentifierName(node.id);
         if (name === undefined || name.startsWith("_")) return;
         if (!isLocalCollectionInit(node.init)) return;
-        if (typeof context.sourceCode.getDeclaredVariables !== "function") return;
 
         const vars = context.sourceCode.getDeclaredVariables(node);
         const variable = vars.find((v) => v.name === name);

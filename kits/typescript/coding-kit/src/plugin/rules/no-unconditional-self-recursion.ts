@@ -1,9 +1,11 @@
 import {
+  FUNCTION_TYPES,
   getBlockStatements,
   getIdentifierName,
   isAstNode,
   patternContainsName,
   unwrapExpression,
+  walkAst,
   type AstNode,
   type RuleModule,
 } from "../ast.ts";
@@ -54,6 +56,17 @@ function isTerminationOrBranch(stmt: AstNode): boolean {
   );
 }
 
+/** `await sleep(1000)` gives the stack back, so a call after it can go on for ever: `await step(); return poll();`. */
+function pauses(stmt: AstNode): boolean {
+  let found = false;
+  walkAst(stmt, (node) => {
+    if (FUNCTION_TYPES.has(node.type)) return false;
+    found ||= node.type === "AwaitExpression";
+    return !found;
+  });
+  return found;
+}
+
 function hasUnconditionalSelfCall(body: AstNode, fnName: string): AstNode | undefined {
   if (body.type !== "BlockStatement") {
     return isDirectSelfCall(body, fnName) ? body : undefined;
@@ -79,6 +92,7 @@ function hasUnconditionalSelfCall(body: AstNode, fnName: string): AstNode | unde
         }
       }
     }
+    if (pauses(stmt)) return undefined;
   }
   return undefined;
 }

@@ -72,3 +72,36 @@ func badDerived() {
 	defer stop()
 	run(stopped)
 }
+
+var signals = []os.Signal{os.Interrupt, syscall.SIGTERM}
+
+func untilListed() {
+	ctx, stop := signal.NotifyContext(context.Background(), signals...)
+	defer stop()
+	run(ctx)
+}
+
+func badOneOfList() {
+	ctx, stop := signal.NotifyContext(context.Background(), signals[0]) // want "only allowed in func main"
+	defer stop()
+	run(ctx)
+}
+
+func badPicked() {
+	ctx, stop := signal.NotifyContext(context.Background(), pick()) // want "only allowed in func main"
+	defer stop()
+	run(ctx)
+}
+
+func pick() os.Signal { return os.Interrupt }
+
+var kept = context.Background() // want "only allowed in func main"
+
+var stopped, stopKept = signal.NotifyContext(context.Background(), os.Interrupt) // want "only allowed in func main"
+
+func reloads() {
+	ctx, stop := signal.NotifyContext(context.Background(), []os.Signal{syscall.SIGHUP}...) // want "only allowed in func main"
+	defer stop()
+
+	<-ctx.Done()
+}

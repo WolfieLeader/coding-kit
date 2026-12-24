@@ -1,5 +1,5 @@
 import { existsSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 
 export interface AstPosition {
   readonly line: number;
@@ -112,17 +112,17 @@ export interface AstScope {
 }
 
 export interface RuleSourceCode {
-  readonly text?: string;
+  readonly text: string;
   readonly getText: (node?: AstNode) => string;
-  readonly getAllComments?: () => readonly AstComment[];
+  readonly getAllComments: () => readonly AstComment[];
   readonly getLocFromIndex: (offset: number) => AstPosition;
-  readonly getDeclaredVariables?: (node: AstNode) => readonly ScopeVariable[];
-  readonly getScope?: (node: AstNode) => AstScope | null | undefined;
+  readonly getDeclaredVariables: (node: AstNode) => readonly ScopeVariable[];
+  readonly getScope: (node: AstNode) => AstScope | null | undefined;
 }
 
 export interface RuleFixer {
   readonly replaceText: (node: AstNode, text: string) => unknown;
-  readonly insertTextBeforeRange?: (range: [number, number], text: string) => unknown;
+  readonly insertTextBeforeRange: (range: [number, number], text: string) => unknown;
 }
 
 export interface RuleReportDescriptor {
@@ -134,8 +134,8 @@ export interface RuleReportDescriptor {
 }
 
 export interface RuleContext {
-  readonly filename?: string;
-  readonly cwd?: string;
+  readonly filename: string;
+  readonly cwd: string;
   readonly options?: readonly unknown[];
   readonly sourceCode: RuleSourceCode;
   readonly report: (descriptor: RuleReportDescriptor) => void;
@@ -189,39 +189,29 @@ export function isTransparentWrapper(node: AstNode): boolean {
   return TRANSPARENT_WRAPPERS.has(node.type);
 }
 
-function tryRealpath(target: string): string {
-  return existsSync(target) ? realpathSync(target) : target;
+/** The path without symbolic links. A file that isn't on disk yet (an unsaved editor buffer) goes by its folder. */
+function realPath(target: string): string {
+  return existsSync(target) ? realpathSync(target) : join(realPath(dirname(target)), basename(target));
 }
 
-function findWorkspaceRoot(startDir: string): string | undefined {
-  let current = tryRealpath(resolve(startDir));
-  let firstGitRoot: string | undefined;
-  for (let depth = 0; depth < 16; depth += 1) {
-    if (existsSync(join(current, "pnpm-workspace.yaml"))) {
-      return current;
-    }
-    if (firstGitRoot === undefined && existsSync(join(current, ".git"))) {
-      firstGitRoot = current;
-    }
-    const parent = dirname(current);
-    if (parent === current) break;
-    current = parent;
+/** The names Oxlint looks for beside a file and in each folder above it. */
+const OXLINT_CONFIGS = [".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts", "oxlint.config.mts"];
+
+const nearestFolders = new Map<string, string | undefined>();
+
+/** The closest folder, `folder` itself included, that holds one of `names`. */
+function nearestFolderWith(names: readonly string[], folder: string): string | undefined {
+  const key = [folder, ...names].join("\0");
+  if (!nearestFolders.has(key)) {
+    const parent = dirname(folder);
+    const above = (): string | undefined => (parent === folder ? undefined : nearestFolderWith(names, parent));
+    nearestFolders.set(key, names.some((name) => existsSync(join(folder, name))) ? folder : above());
   }
-  return firstGitRoot;
+  return nearestFolders.get(key);
 }
 
 /** Each entry is a file, a folder (`src/core/schemas`) or a glob of either (`src/core/schemas/**`, `src/*\/schemas`). */
 function matchesAllowPath(relPath: string, allowPaths: readonly string[]): boolean {
-  const normalized = relPath.replaceAll("\\", "/").replace(/^\.\//, "");
-  if (
-    normalized.length === 0 ||
-    normalized.startsWith("/") ||
-    normalized === ".." ||
-    normalized.startsWith("../") ||
-    /^[A-Za-z]:\//.test(normalized)
-  ) {
-    return false;
-  }
   return allowPaths.some((entry) => {
     const clean = entry
       .replaceAll("\\", "/")
@@ -230,56 +220,43 @@ function matchesAllowPath(relPath: string, allowPaths: readonly string[]): boole
     if (clean.length === 0) return false;
     // Brackets are part of a route folder's name (`[slug]`). Node's matcher has no backslash escape, so `[[]` stands for `[`.
     const glob = clean.replace(/[[\]]/g, "[$&]");
-    return posix.matchesGlob(normalized, glob) || posix.matchesGlob(normalized, `${glob}/**`);
+    return posix.matchesGlob(relPath, glob) || posix.matchesGlob(relPath, `${glob}/**`);
   });
 }
 
-function relativeInsideBase(baseDir: string, absFile: string): string | undefined {
-  const resolvedBase = tryRealpath(resolve(baseDir));
-  const resolvedFile = tryRealpath(resolve(absFile));
-  const rel = relative(resolvedBase, resolvedFile);
-  if (rel.length === 0 || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\") || isAbsolute(rel)) {
-    return undefined;
-  }
-  return rel.replaceAll("\\", "/");
+/**
+ * The linted file's path in each way a config may write it: from the folder the linter runs in, from the workspace
+ * root, and from the folder of its Oxlint config. A monorepo runs one config from several folders, so a rule that read
+ * only one of the three would say nothing from the others. A folder that doesn't hold the file adds no path.
+ */
+export function configRelativePaths(context: Pick<RuleContext, "cwd" | "filename">): readonly string[] {
+  const cwd = realPath(context.cwd);
+  const file = realPath(resolve(context.cwd, context.filename));
+  const workspace = nearestFolderWith(["pnpm-workspace.yaml"], cwd) ?? nearestFolderWith([".git"], cwd);
+  const folders = new Set([cwd, workspace, nearestFolderWith(OXLINT_CONFIGS, dirname(file))]);
+  return [...folders].flatMap((folder) => (folder === undefined ? [] : pathInside(folder, file)));
+}
+
+function pathInside(folder: string, file: string): readonly string[] {
+  const path = relative(folder, file).replaceAll("\\", "/");
+  return path.startsWith("../") || isAbsolute(path) ? [] : [path];
 }
 
 /**
- * Match `context.filename` relative to `context.cwd` (and nearest workspace root when inside a
- * monorepo package) against configured directory or file prefixes. Normalizes `..` segments,
- * rejects paths outside `cwd`/workspace root, and supports single-file allowlists.
+ * The paths that a boundary holds for: `configRelativePaths`, and the one that a linked folder gives the file.
+ * `isAllowedRelativePath` leaves that one out, so that no link can lift a rule.
  */
-export function isAllowedRelativePath(context: RuleContext, allowPaths: readonly string[]): boolean {
-  const rawFilename = context.filename ?? "";
-  if (rawFilename.length === 0) return false;
-  const rawCwd = context.cwd;
+export function boundaryPaths(context: Pick<RuleContext, "cwd" | "filename">): readonly string[] {
+  const linked = pathInside(context.cwd, resolve(context.cwd, context.filename));
+  return [...new Set([...configRelativePaths(context), ...linked])];
+}
 
-  if (rawCwd !== undefined && rawCwd.length > 0) {
-    const absFile = isAbsolute(rawFilename) ? resolve(rawFilename) : resolve(rawCwd, rawFilename);
-    const relFromCwd = relativeInsideBase(rawCwd, absFile);
-    if (relFromCwd !== undefined && matchesAllowPath(relFromCwd, allowPaths)) {
-      return true;
-    }
-    const workspaceRoot = findWorkspaceRoot(rawCwd);
-    if (workspaceRoot !== undefined) {
-      const relFromWorkspace = relativeInsideBase(workspaceRoot, absFile);
-      if (relFromWorkspace !== undefined && matchesAllowPath(relFromWorkspace, allowPaths)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  if (isAbsolute(rawFilename)) {
-    const absFile = resolve(rawFilename);
-    const workspaceRoot = findWorkspaceRoot(dirname(absFile));
-    if (workspaceRoot === undefined) return false;
-    const relFromWorkspace = relativeInsideBase(workspaceRoot, absFile);
-    return relFromWorkspace !== undefined && matchesAllowPath(relFromWorkspace, allowPaths);
-  }
-
-  const normalizedRel = relative(".", resolve(".", rawFilename)).replaceAll("\\", "/");
-  return matchesAllowPath(normalizedRel, allowPaths);
+/** True when `allowPaths` names the linted file or a folder that holds it. */
+export function isAllowedRelativePath(
+  context: Pick<RuleContext, "cwd" | "filename">,
+  allowPaths: readonly string[],
+): boolean {
+  return configRelativePaths(context).some((path) => matchesAllowPath(path, allowPaths));
 }
 
 /** Unwrap TypeScript type assertions, non-null assertions, and optional chain wrappers. */
@@ -351,7 +328,7 @@ function getSingleAssignedInit(
 export function findVariable(node: AstNode, context: RuleContext): ScopeVariable | undefined {
   const name = getIdentifierName(node);
   if (name === undefined) return undefined;
-  let scope = context.sourceCode.getScope?.(node);
+  let scope = context.sourceCode.getScope(node);
   // Inside a class its name is a second variable, which only the class body uses.
   if (node.parent?.type === "ClassDeclaration" && node.parent.id === node) scope = scope?.upper;
   while (scope !== null && scope !== undefined) {
@@ -362,14 +339,20 @@ export function findVariable(node: AstNode, context: RuleContext): ScopeVariable
   return undefined;
 }
 
+/** The function that a value is: written in place, or one of this file by its name, unless the name gets another. */
+export function functionOf(node: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
+  const found = resolveConstExpr(node, context);
+  const variable = found?.type === "Identifier" ? findVariable(found, context) : undefined;
+  if (variable?.references.some((ref) => ref.init !== true && ref.isWrite?.() === true) === true) return undefined;
+  const defined = variable?.defs?.[0];
+  // A parameter is defined by its function too, and stands for something else.
+  const fn = defined !== undefined && defined.name === defined.node?.id ? defined.node : found;
+  return fn !== undefined && FUNCTION_TYPES.has(fn.type) ? fn : undefined;
+}
+
 /** The function of this file that a call runs, or undefined for one that another file has, or that a value stands for. */
 export function calledFunction(call: AstNode, context: RuleContext): AstNode | undefined {
-  const callee = unwrapExpression(call.callee);
-  const variable = callee?.type === "Identifier" ? findVariable(callee, context) : undefined;
-  const defined = variable?.defs?.[0]?.node;
-  const isReplaced = variable?.references.some((ref) => ref.init !== true && ref.isWrite?.() === true) === true;
-  const fn = defined?.type === "VariableDeclarator" ? unwrapExpression(defined.init) : defined;
-  return fn === undefined || isReplaced || !FUNCTION_TYPES.has(fn.type) ? undefined : fn;
+  return functionOf(call.callee, context);
 }
 
 /**
@@ -382,9 +365,7 @@ export function resolveConstExpr(
   maxDepth = 4,
 ): AstNode | undefined {
   let current = unwrapExpression(node);
-  if (current === undefined || typeof context.sourceCode.getScope !== "function") {
-    return current;
-  }
+  if (current === undefined) return undefined;
 
   const visitedDefs = new Set<AstNode>();
   for (let depth = 0; depth < maxDepth && current.type === "Identifier"; depth += 1) {
@@ -641,7 +622,7 @@ export function answersRequests(program: AstNode): boolean {
 }
 
 export function isTestFile(context: RuleContext): boolean {
-  return /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(context.filename ?? "");
+  return /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(context.filename);
 }
 
 /** `parse` in `Query.parse`, and `parse` itself: the last name of an expression. */
@@ -680,48 +661,17 @@ export function patternContainsName(pattern: AstNode | null | undefined, target:
   return false;
 }
 
-function statementDeclaresName(stmt: AstNode, name: string): boolean {
-  if (stmt.type === "VariableDeclaration") {
-    return (stmt.declarations ?? []).some((decl) => patternContainsName(decl.id, name));
-  }
-  if (stmt.type === "FunctionDeclaration" || stmt.type === "ClassDeclaration") {
-    return getIdentifierName(stmt.id) === name;
-  }
-  if (stmt.type === "ImportDeclaration") {
-    return (stmt.specifiers ?? []).some((spec) => getIdentifierName(spec.local) === name);
-  }
-  return false;
-}
-
 /**
  * True when an identifier name is lexically declared in an enclosing scope (parameter, local
  * variable, function/class declaration, or import) rather than referring to a global binding.
  */
 export function isShadowedIdentifier(context: RuleContext, node: AstNode, name: string): boolean {
-  if (typeof context.sourceCode.getScope === "function") {
-    let scope = context.sourceCode.getScope(node);
-    while (scope !== null && scope !== undefined) {
-      if (scope.variables.some((v) => v.name === name && (v.defs?.length ?? 0) > 0)) {
-        return true;
-      }
-      scope = scope.upper;
+  let scope = context.sourceCode.getScope(node);
+  while (scope !== null && scope !== undefined) {
+    if (scope.variables.some((v) => v.name === name && (v.defs?.length ?? 0) > 0)) {
+      return true;
     }
-    return false;
-  }
-
-  for (let cur = node.parent; cur !== null && cur !== undefined; cur = cur.parent) {
-    if (
-      cur.type === "FunctionDeclaration" ||
-      cur.type === "FunctionExpression" ||
-      cur.type === "ArrowFunctionExpression"
-    ) {
-      if (getIdentifierName(cur.id) === name) return true;
-      if ((cur.params ?? []).some((param) => patternContainsName(param, name))) return true;
-    } else if (cur.type === "CatchClause") {
-      if (patternContainsName(cur.param, name)) return true;
-    } else if (cur.type === "BlockStatement" || cur.type === "Program") {
-      if (getBlockStatements(cur).some((stmt) => statementDeclaresName(stmt, name))) return true;
-    }
+    scope = scope.upper;
   }
   return false;
 }
@@ -786,8 +736,8 @@ export function isNullishOrEmpty(node: AstNode | null | undefined): boolean {
 }
 
 /** Find the last (effective) named property on an ObjectExpression. */
-export function getObjectProperty(obj: AstNode, propName: string): AstNode | undefined {
-  if (obj.type !== "ObjectExpression" || obj.properties === undefined) return undefined;
+export function getObjectProperty(obj: AstNode | null | undefined, propName: string): AstNode | undefined {
+  if (obj?.type !== "ObjectExpression" || obj.properties === undefined) return undefined;
   let found: AstNode | undefined;
   for (const prop of obj.properties) {
     if (prop.type !== "Property") continue;
@@ -1014,7 +964,6 @@ function isShadowedByUntrackedBinding(
   name: string,
   trackedDefNodes: ReadonlySet<AstNode>,
 ): boolean {
-  if (typeof context.sourceCode.getScope !== "function") return false;
   let scope = context.sourceCode.getScope(node);
   while (scope !== null && scope !== undefined) {
     const variable = scope.variables.find((v) => v.name === name && (v.defs?.length ?? 0) > 0);

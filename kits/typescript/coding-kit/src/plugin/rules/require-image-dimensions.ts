@@ -118,7 +118,7 @@ export const requireImageDimensions: RuleModule = {
     schema: [],
   },
   create(context) {
-    if (DRAWN_FILE_RE.test(context.filename ?? "")) return {};
+    if (DRAWN_FILE_RE.test(context.filename)) return {};
     return {
       JSXOpeningElement(node) {
         if (getJsxTagName(node) !== "img") return;

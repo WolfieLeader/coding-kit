@@ -274,8 +274,7 @@ function hasValidWhere(context: RuleContext, steps: readonly ChainStep[]): boole
 function getsWhereLater(context: RuleContext, write: AstNode, steps: readonly ChainStep[]): boolean {
   const declarator = (steps.at(-1)?.call ?? write).parent;
   if (declarator?.type !== "VariableDeclarator") return false;
-  const references =
-    context.sourceCode.getDeclaredVariables?.(declarator).flatMap((variable) => variable.references) ?? [];
+  const references = context.sourceCode.getDeclaredVariables(declarator).flatMap((variable) => variable.references);
   return references.some((reference) => hasValidWhere(context, walkFluentChainSteps(reference.identifier)));
 }
 

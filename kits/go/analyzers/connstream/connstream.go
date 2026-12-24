@@ -143,10 +143,6 @@ func isBufferedConn(info *types.Info, call *ast.CallExpr) bool {
 
 // isConn says whether t has the methods that mark a net.Conn.
 func isConn(t types.Type) bool {
-	if t == nil {
-		return false
-	}
-
 	methods := types.NewMethodSet(t)
 	if _, isInterface := t.Underlying().(*types.Interface); !isInterface {
 		methods = types.NewMethodSet(types.NewPointer(t))

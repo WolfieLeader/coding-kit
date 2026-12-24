@@ -132,8 +132,6 @@ func (l *loop) canChange(expr ast.Expr, seen []types.Object) bool {
 		}
 
 		switch n := n.(type) {
-		case *ast.FuncLit:
-			return false
 		case *ast.BinaryExpr:
 			return n.Op == token.LAND || n.Op == token.LOR || !l.counts(n)
 		case *ast.UnaryExpr:

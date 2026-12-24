@@ -36,14 +36,8 @@ function isHonoImportSource(source: string): boolean {
 
 function isRequestObject(node: AstNode | null | undefined): boolean {
   const target = unwrapExpression(node);
-  if (target === undefined) return false;
-  if (getIdentifierName(target) === "req") return true;
-  if (target.type === "MemberExpression") {
-    const prop = getMemberPropertyName(target);
-    if (prop === "req") return true;
-    if (prop === "raw" && isRequestObject(target.object)) return true;
-  }
-  return false;
+  const name = getMemberPropertyName(target) ?? getIdentifierName(target);
+  return name === "req" || (name === "raw" && isRequestObject(target?.object));
 }
 
 function isPathArgument(arg: AstNode | undefined): boolean {

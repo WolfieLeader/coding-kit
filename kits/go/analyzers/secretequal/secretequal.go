@@ -428,8 +428,8 @@ func olderCopy(info *types.Info, kept map[types.Object]bool, op token.Token, was
 func condition(stack []ast.Node) ast.Expr {
 	var cond ast.Expr
 
-	for _, n := range slices.Backward(stack) {
-		switch n := n.(type) {
+	for i := len(stack) - 1; ; i-- { // the file stands first
+		switch n := stack[i].(type) {
 		case *ast.ParenExpr:
 			cond = n
 		case *ast.BinaryExpr:
@@ -441,8 +441,6 @@ func condition(stack []ast.Node) ast.Expr {
 			return cond
 		}
 	}
-
-	return cond
 }
 
 // public says whether e is a digest that a Hash function returns, whose timing
@@ -581,10 +579,6 @@ func constant(pass *analysis.Pass, e ast.Expr) bool {
 
 // textual says whether t is a string or a byte slice, named or not.
 func textual(t types.Type) bool {
-	if t == nil {
-		return false
-	}
-
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
 		return u.Info()&types.IsString != 0

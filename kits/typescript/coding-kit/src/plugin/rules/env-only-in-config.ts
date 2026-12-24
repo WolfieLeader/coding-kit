@@ -135,7 +135,7 @@ export const envOnlyInConfig: RuleModule = {
     ],
   },
   create(context) {
-    if (CONFIG_FILE_RE.test(context.filename ?? "")) {
+    if (CONFIG_FILE_RE.test(context.filename)) {
       return {};
     }
     const opts = (context.options?.[0] ?? {}) as { readonly astro?: boolean };

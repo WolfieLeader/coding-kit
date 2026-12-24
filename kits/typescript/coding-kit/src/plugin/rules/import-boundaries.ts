@@ -1,6 +1,13 @@
 import { posix } from "node:path";
 
-import { getIdentifierName, getStringValue, unwrapExpression, type AstNode, type RuleModule } from "../ast.ts";
+import {
+  boundaryPaths,
+  getIdentifierName,
+  getStringValue,
+  unwrapExpression,
+  type AstNode,
+  type RuleModule,
+} from "../ast.ts";
 
 export interface ImportBoundaryPattern {
   readonly regex: string;
@@ -50,225 +57,133 @@ function escapeMatcher(ch: string): Matcher {
   return (c) => c === ch;
 }
 
-function parseCharClass(source: string, startIdx: number): { readonly match: Matcher; readonly nextIdx: number } {
-  let i = startIdx + 1;
-  const negated = source[i] === "^";
-  if (negated) i += 1;
+interface CharClass {
+  readonly match: Matcher;
+  readonly nextIdx: number;
+  /** What in it the matcher cannot run. */
+  readonly problem: string | undefined;
+}
+
+/** Reads `[a-z_]` the way `RegExp` does: in `[.-\w]` the `-` is a dash, because `\w` can't end a range. */
+function parseCharClass(source: string, startIdx: number): CharClass {
+  const negated = source[startIdx + 1] === "^";
   const checks: Matcher[] = [];
+  let i = startIdx + (negated ? 2 : 1);
+  let problem: string | undefined;
+
+  const readAtom = (): { readonly ch: string; readonly isSet: boolean; readonly match: Matcher } => {
+    const isEscaped = source[i] === "\\";
+    if (isEscaped) problem ??= unsupportedEscape(source[i + 1]);
+    const ch = source[isEscaped ? i + 1 : i] ?? "";
+    i += isEscaped ? 2 : 1;
+    return {
+      ch,
+      isSet: isEscaped && (ch === "d" || ch === "w" || ch === "s"),
+      match: isEscaped ? escapeMatcher(ch) : (c) => c === ch,
+    };
+  };
 
   while (i < source.length && source[i] !== "]") {
-    let ch = source[i] ?? "";
-    if (ch === "\\" && i + 1 < source.length) {
-      const esc = source[i + 1] ?? "";
-      i += 2;
-      if (esc === "d" || esc === "w" || esc === "s") {
-        checks.push(escapeMatcher(esc));
-        continue;
-      }
-      ch = esc;
-    } else {
-      i += 1;
+    const from = readAtom();
+    if (source[i] !== "-" || source[i + 1] === "]" || i + 1 >= source.length) {
+      checks.push(from.match);
+      continue;
     }
-
-    if (source[i] === "-" && i + 1 < source.length && source[i + 1] !== "]") {
-      i += 1;
-      let endCh = source[i] ?? "";
-      if (endCh === "\\" && i + 1 < source.length) {
-        endCh = source[i + 1] ?? "";
-        i += 2;
-      } else {
-        i += 1;
-      }
-      const lo = ch;
-      const hi = endCh;
-      checks.push((c) => c >= lo && c <= hi);
+    i += 1;
+    const to = readAtom();
+    if (from.isSet || to.isSet) {
+      checks.push(from.match, (c) => c === "-", to.match);
     } else {
-      const lit = ch;
-      checks.push((c) => c === lit);
+      if (from.ch > to.ch) problem ??= `the reversed range \`${from.ch}-${to.ch}\``;
+      checks.push((c) => c >= from.ch && c <= to.ch);
     }
   }
+  if (i >= source.length) problem ??= "an unclosed `[`";
 
-  const nextIdx = i < source.length && source[i] === "]" ? i + 1 : i;
-  const match: Matcher = (c) => {
-    const hit = checks.some((fn) => fn(c));
-    return negated ? !hit : hit;
-  };
-  return { match, nextIdx };
+  return { match: (c) => checks.some((check) => check(c)) !== negated, nextIdx: i + 1, problem };
 }
 
 function compileLinearPattern(source: string): CompiledNfa {
   const states: NfaState[] = [];
   let pos = 0;
 
-  const addState = (state: NfaState): number => {
-    states.push(state);
-    return states.length - 1;
+  const addState = (state: NfaState): number => states.push(state) - 1;
+
+  const patch = (outs: NfaFragment["outs"], target: number): void => {
+    for (const setOut of outs) setOut(target);
   };
 
-  const patch = (outs: readonly ((target: number) => void)[], target: number): void => {
-    for (const fn of outs) fn(target);
-  };
+  /** One state with one way out. */
+  const step = (state: Exclude<NfaState, { kind: "accept" | "split" }>): NfaFragment => ({
+    start: addState(state),
+    outs: [
+      (target) => {
+        state.out = target;
+      },
+    ],
+  });
 
   const emptyFrag = (): NfaFragment => {
-    const s = addState({ kind: "split", out1: -1, out2: -1 });
-    const st = states[s];
-    return {
-      start: s,
-      outs: [
-        (t) => {
-          if (st?.kind === "split") {
-            st.out1 = t;
-            st.out2 = t;
-          }
-        },
-      ],
+    const split = { kind: "split" as const, out1: -1, out2: -1 };
+    const setBoth = (target: number): void => {
+      split.out1 = target;
+      split.out2 = target;
     };
+    return { start: addState(split), outs: [setBoth] };
   };
 
-  const parseAtom = (): NfaFragment | undefined => {
-    if (pos >= source.length) return undefined;
+  const parseAtom = (): NfaFragment => {
     const ch = source[pos] ?? "";
-    if (ch === "|" || ch === ")") return undefined;
-
-    if (ch === "(") {
-      pos += 1;
-      if (source[pos] === "?" && source[pos + 1] === ":") {
-        pos += 2;
-      }
-      const inner = parseAlternation();
-      if (source[pos] === ")") pos += 1;
-      return inner;
-    }
-
-    if (ch === "^") {
-      pos += 1;
-      const s = addState({ kind: "anchorStart", out: -1 });
-      const st = states[s];
-      return {
-        start: s,
-        outs: [
-          (t) => {
-            if (st?.kind === "anchorStart") st.out = t;
-          },
-        ],
-      };
-    }
-
-    if (ch === "$") {
-      pos += 1;
-      const s = addState({ kind: "anchorEnd", out: -1 });
-      const st = states[s];
-      return {
-        start: s,
-        outs: [
-          (t) => {
-            if (st?.kind === "anchorEnd") st.out = t;
-          },
-        ],
-      };
-    }
 
     if (ch === "[") {
-      const cls = parseCharClass(source, pos);
-      pos = cls.nextIdx;
-      const s = addState({ kind: "char", match: cls.match, out: -1 });
-      const st = states[s];
-      return {
-        start: s,
-        outs: [
-          (t) => {
-            if (st?.kind === "char") st.out = t;
-          },
-        ],
-      };
+      const { match, nextIdx } = parseCharClass(source, pos);
+      pos = nextIdx;
+      return step({ kind: "char", match, out: -1 });
     }
-
-    let match: Matcher;
-    if (ch === ".") {
-      pos += 1;
-      match = (c) => c !== "\n";
-    } else if (ch === "\\" && pos + 1 < source.length) {
-      match = escapeMatcher(source[pos + 1] ?? "");
+    if (ch === "\\") {
+      const match = escapeMatcher(source[pos + 1] ?? "");
       pos += 2;
-    } else {
-      pos += 1;
-      match = (c) => c === ch;
+      return step({ kind: "char", match, out: -1 });
     }
 
-    const s = addState({ kind: "char", match, out: -1 });
-    const st = states[s];
-    return {
-      start: s,
-      outs: [
-        (t) => {
-          if (st?.kind === "char") st.out = t;
-        },
-      ],
-    };
+    pos += 1;
+    if (ch === "(") {
+      if (source.startsWith("?:", pos)) pos += 2;
+      const inner = parseAlternation();
+      // Past the `)`.
+      pos += 1;
+      return inner;
+    }
+    if (ch === "^") return step({ kind: "anchorStart", out: -1 });
+    if (ch === "$") return step({ kind: "anchorEnd", out: -1 });
+    return step({ kind: "char", match: ch === "." ? (c) => c !== "\n" : (c) => c === ch, out: -1 });
   };
 
-  const parseQuantified = (): NfaFragment | undefined => {
+  const parseQuantified = (): NfaFragment => {
     const atom = parseAtom();
-    if (atom === undefined) return undefined;
-    const q = source[pos];
-    if (q !== "*" && q !== "+" && q !== "?") return atom;
-    pos += 1;
-    if (source[pos] === "?") pos += 1;
+    const quantifier = source[pos];
+    if (quantifier !== "*" && quantifier !== "+" && quantifier !== "?") return atom;
+    // A lazy `*?` matches the same texts.
+    pos += source[pos + 1] === "?" ? 2 : 1;
 
-    if (q === "?") {
-      const s = addState({ kind: "split", out1: atom.start, out2: -1 });
-      const st = states[s];
-      return {
-        start: s,
-        outs: [
-          ...atom.outs,
-          (t) => {
-            if (st?.kind === "split") st.out2 = t;
-          },
-        ],
-      };
-    }
-
-    if (q === "*") {
-      const s = addState({ kind: "split", out1: atom.start, out2: -1 });
-      const st = states[s];
-      patch(atom.outs, s);
-      return {
-        start: s,
-        outs: [
-          (t) => {
-            if (st?.kind === "split") st.out2 = t;
-          },
-        ],
-      };
-    }
-
-    const s = addState({ kind: "split", out1: atom.start, out2: -1 });
-    const st = states[s];
-    patch(atom.outs, s);
-    return {
-      start: atom.start,
-      outs: [
-        (t) => {
-          if (st?.kind === "split") st.out2 = t;
-        },
-      ],
+    const split = { kind: "split" as const, out1: atom.start, out2: -1 };
+    const start = addState(split);
+    const setSkip = (target: number): void => {
+      split.out2 = target;
     };
+    if (quantifier === "?") return { start, outs: [...atom.outs, setSkip] };
+    patch(atom.outs, start);
+    return { start: quantifier === "*" ? start : atom.start, outs: [setSkip] };
   };
 
   const parseConcat = (): NfaFragment => {
-    let acc: NfaFragment | undefined;
+    let whole: NfaFragment | undefined;
     while (pos < source.length && source[pos] !== "|" && source[pos] !== ")") {
       const next = parseQuantified();
-      if (next === undefined) break;
-      if (acc === undefined) {
-        acc = next;
-      } else {
-        patch(acc.outs, next.start);
-        acc = { start: acc.start, outs: next.outs };
-      }
+      if (whole !== undefined) patch(whole.outs, next.start);
+      whole = { start: whole?.start ?? next.start, outs: next.outs };
     }
-    return acc ?? emptyFrag();
+    return whole ?? emptyFrag();
   };
 
   const parseAlternation = (): NfaFragment => {
@@ -276,43 +191,29 @@ function compileLinearPattern(source: string): CompiledNfa {
     while (source[pos] === "|") {
       pos += 1;
       const right = parseConcat();
-      const s = addState({ kind: "split", out1: left.start, out2: right.start });
-      left = { start: s, outs: [...left.outs, ...right.outs] };
+      const start = addState({ kind: "split", out1: left.start, out2: right.start });
+      left = { start, outs: [...left.outs, ...right.outs] };
     }
     return left;
   };
 
   const body = parseAlternation();
-  const accept = addState({ kind: "accept" });
-  patch(body.outs, accept);
+  patch(body.outs, addState({ kind: "accept" }));
   return { states, start: body.start };
 }
 
 function addClosure(nfa: CompiledNfa, target: Set<number>, stateId: number, index: number, inputLength: number): void {
-  if (stateId < 0 || target.has(stateId)) return;
   const state = nfa.states[stateId];
-  if (state === undefined) return;
+  if (state === undefined || target.has(stateId)) return;
+  if (state.kind === "anchorStart" && index !== 0) return;
+  if (state.kind === "anchorEnd" && index !== inputLength) return;
+  target.add(stateId);
   if (state.kind === "split") {
-    target.add(stateId);
     addClosure(nfa, target, state.out1, index, inputLength);
     addClosure(nfa, target, state.out2, index, inputLength);
-    return;
+  } else if (state.kind === "anchorStart" || state.kind === "anchorEnd") {
+    addClosure(nfa, target, state.out, index, inputLength);
   }
-  if (state.kind === "anchorStart") {
-    if (index === 0) {
-      target.add(stateId);
-      addClosure(nfa, target, state.out, index, inputLength);
-    }
-    return;
-  }
-  if (state.kind === "anchorEnd") {
-    if (index === inputLength) {
-      target.add(stateId);
-      addClosure(nfa, target, state.out, index, inputLength);
-    }
-    return;
-  }
-  target.add(stateId);
 }
 
 function isAccepting(nfa: CompiledNfa, states: ReadonlySet<number>): boolean {
@@ -346,17 +247,9 @@ export function unsupportedPatternSyntax(source: string): string | undefined {
       i += 1;
       canRepeat = true;
     } else if (ch === "[") {
-      let j = i + 1;
-      while (j < source.length && source[j] !== "]") {
-        if (source[j] === "\\") {
-          const problem = unsupportedEscape(source[j + 1]);
-          if (problem !== undefined) return problem;
-          j += 1;
-        }
-        j += 1;
-      }
-      if (j >= source.length) return "an unclosed `[`";
-      i = j;
+      const { nextIdx, problem } = parseCharClass(source, i);
+      if (problem !== undefined) return problem;
+      i = nextIdx - 1;
       canRepeat = true;
     } else if (ch === "(") {
       if (source[i + 1] === "?") {
@@ -413,43 +306,15 @@ function runCompiledNfa(nfa: CompiledNfa, input: string): boolean {
 // Path matching & AST rule
 // ---------------------------------------------------------------------------
 
-function normalizePosix(value: string): string {
-  return value.replaceAll("\\", "/");
+function matchesAny(paths: readonly string[], globs: readonly string[] | undefined): boolean {
+  return globs?.some((glob) => paths.some((path) => posix.matchesGlob(path, glob))) === true;
 }
 
-function toRelativePosixPath(filename: string, cwd: string | undefined): string {
-  const normFile = normalizePosix(filename);
-  if (cwd !== undefined && cwd.length > 0) {
-    const normCwd = normalizePosix(cwd).replace(/(?<!\/)\/+$/, "");
-    if (normFile.startsWith(`${normCwd}/`)) {
-      return normFile.slice(normCwd.length + 1);
-    }
-  }
-  return normFile.replace(/^\.\//, "");
-}
-
-function matchesGlobList(relPath: string, globs: readonly string[]): boolean {
-  const stripped = relPath.startsWith("/") ? relPath.slice(1) : relPath;
-  for (const glob of globs) {
-    if (posix.matchesGlob(relPath, glob) || posix.matchesGlob(stripped, glob)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function policyMatchesFile(policy: ImportBoundaryPolicy, relPath: string): boolean {
-  if (policy.scopeFiles !== undefined && policy.scopeFiles.length > 0) {
-    if (!matchesGlobList(relPath, policy.scopeFiles)) return false;
-    if (policy.scopeExcludeFiles !== undefined && matchesGlobList(relPath, policy.scopeExcludeFiles)) {
-      return false;
-    }
-  }
-  if (!matchesGlobList(relPath, policy.files)) return false;
-  if (policy.excludeFiles !== undefined && matchesGlobList(relPath, policy.excludeFiles)) {
-    return false;
-  }
-  return true;
+function policyMatchesFile(policy: ImportBoundaryPolicy, paths: readonly string[]): boolean {
+  const inScope =
+    policy.scopeFiles === undefined || policy.scopeFiles.length === 0 || matchesAny(paths, policy.scopeFiles);
+  const excluded = matchesAny(paths, policy.scopeExcludeFiles) || matchesAny(paths, policy.excludeFiles);
+  return inScope && !excluded && matchesAny(paths, policy.files);
 }
 
 export const importBoundaries: RuleModule = {
@@ -502,10 +367,10 @@ export const importBoundaries: RuleModule = {
     const allPolicies = opts.policies ?? [];
     if (allPolicies.length === 0) return {};
 
-    const relPath = toRelativePosixPath(context.filename ?? "", context.cwd);
+    const paths = boundaryPaths(context);
     const activePatterns: { readonly nfa: CompiledNfa; readonly message: string }[] = [];
     for (const policy of allPolicies) {
-      if (policyMatchesFile(policy, relPath)) {
+      if (policyMatchesFile(policy, paths)) {
         for (const p of policy.patterns) {
           activePatterns.push({ nfa: compileLinearPattern(p.regex), message: p.message });
         }

@@ -181,14 +181,14 @@ export const disableNeedsReason: RuleModule = {
 
     return {
       Program() {
-        const comments = context.sourceCode.getAllComments?.() ?? [];
+        const comments = context.sourceCode.getAllComments();
         for (const [index, comment] of comments.entries()) {
           const issue = inspectDisableComment(comment, index, comments, locked);
           if (issue !== undefined) {
             if (issue.kind === "self") {
               // Oxlint drops reports on the directive's own comment and on the Program, but no
               // disable directive reaches the end of the file, so report there and name the line.
-              const end = context.sourceCode.getLocFromIndex(context.sourceCode.text?.length ?? 0);
+              const end = context.sourceCode.getLocFromIndex(context.sourceCode.text.length);
               context.report({
                 loc: { start: end, end },
                 messageId: "selfSuppress",

@@ -29,29 +29,24 @@ function isFunctionNode(node: AstNode): boolean {
   );
 }
 
-function isTryPropertyOfTryPromise(node: AstNode | null | undefined, effectNames: ReadonlySet<string>): boolean {
-  if (node?.type !== "Property" || getPropertyName(node.key, Boolean(node.computed)) !== "try") {
-    return false;
-  }
-  const obj = node.parent;
-  const call = obj?.parent;
-  if (call?.type !== "CallExpression" || call.arguments?.[0] !== obj) {
-    return false;
-  }
-  const callee = unwrapExpression(call.callee);
-  const objName = callee?.type === "MemberExpression" ? getIdentifierName(unwrapExpression(callee.object)) : undefined;
+/** The function in `Effect.tryPromise({ try: … })`, and the one in `Effect.tryPromise(…)` itself. */
+function isTryCallback(fn: AstNode, effectNames: ReadonlySet<string>): boolean {
+  const { parent } = fn;
+  const isOption = parent?.type === "Property" && getPropertyName(parent.key, Boolean(parent.computed)) === "try";
+  const given = isOption ? parent.parent : fn;
+  const call = given?.parent;
+  const callee = call?.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
   return (
-    callee?.type === "MemberExpression" &&
-    objName !== undefined &&
-    effectNames.has(objName) &&
-    getMemberPropertyName(callee) === "tryPromise"
+    call?.arguments?.[0] === given &&
+    getMemberPropertyName(callee) === "tryPromise" &&
+    effectNames.has(getIdentifierName(unwrapExpression(callee?.object)) ?? "")
   );
 }
 
 function isInsideTryPromiseTry(node: AstNode, effectNames: ReadonlySet<string>): boolean {
   for (let current = node.parent; current !== null && current !== undefined; current = current.parent) {
     if (!isFunctionNode(current)) continue;
-    if (isTryPropertyOfTryPromise(current.parent, effectNames)) return true;
+    if (isTryCallback(current, effectNames)) return true;
     // `{ onSave: (next) => Effect.runPromise(save(next)) }` hands a function to someone else, who calls it later.
     if (current.parent?.type === "Property" || current.parent?.type === "VariableDeclarator") return false;
   }
@@ -99,18 +94,15 @@ export const tryHoldsOnlyIo: RuleModule = {
         if (!isInsideTryPromiseTry(node, effectNames)) return;
 
         const callee = unwrapExpression(node.callee);
-        if (callee?.type !== "MemberExpression") return;
-        const method = getMemberPropertyName(callee);
-        if (method === undefined) return;
-
-        const objName = getIdentifierName(unwrapExpression(callee.object));
+        const method = getMemberPropertyName(callee) ?? "";
+        const objName = getIdentifierName(unwrapExpression(callee?.object));
         if (objName !== undefined && effectNames.has(objName) && EFFECT_RUNNER.test(method)) {
           context.report({ node, messageId: "nestedRunInTry", data: { name: method } });
           return;
         }
 
         if (SCHEMA_PARSE_METHODS.has(method)) {
-          const root = getRootIdentifierName(callee.object);
+          const root = getRootIdentifierName(callee?.object);
           if (root === undefined || !NON_SCHEMA_PARSERS.has(root)) {
             context.report({ node, messageId: "parsedInTry", data: { name: method } });
           }

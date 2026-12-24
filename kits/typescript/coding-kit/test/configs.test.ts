@@ -798,6 +798,92 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(testOv?.rules?.[rule]).toBe("off");
   });
 
+  it("lifts the rules on code that serves people in the folders that `paths.scripts` names, and declares why", () => {
+    const config = defineCodingKitConfig({ ...NODE, paths: { scripts: ["tools/**"] } });
+    const lift = config.overrides?.find((entry) => entry.files.includes("tools/**"));
+    expect(lift?.rules).toMatchObject({ "coding-kit/env-only-in-config": "off", "coding-kit/safe-redirect": "off" });
+    expect(lift?.rules).not.toHaveProperty("coding-kit/no-shell-exec");
+    expect(checkEffectiveConfig(JSON.parse(JSON.stringify(config)))).toMatchObject({ ok: true, exceptionCount: 1 });
+    expect(() => defineCodingKitConfig({ ...NODE, paths: { scripts: ["src/**"] } })).toThrow(
+      /`paths\.scripts` glob 'src/,
+    );
+  });
+
+  it("loads a project's own JS plugins beside the kit's, each once", () => {
+    const own = { name: "own", specifier: "./lint/own.ts" };
+    const { jsPlugins } = defineCodingKitConfig({ ...NODE, jsPlugins: [own, "coding-kit/plugin", own] });
+    expect(jsPlugins?.filter((entry) => entry === "coding-kit/plugin")).toHaveLength(1);
+    expect(jsPlugins?.filter((entry) => typeof entry !== "string")).toEqual([own]);
+  });
+
+  describe("restriction lists, which Oxlint replaces instead of merging", () => {
+    const reason = "Dates in this folder come from the shared clock.";
+    const dates = { files: ["src/dates.ts"], reason };
+    const dateParse = { object: "Date", property: "parse", message: "Use the clock." };
+    const globals: ["error", string] = ["error", "event"];
+
+    it("keeps the kit's bans in an override that adds its own, under either name of the rule", () => {
+      const config = defineCodingKitConfig({
+        ...NODE,
+        overrides: [
+          override({
+            ...dates,
+            rules: { "no-restricted-properties": ["error", dateParse], "no-restricted-globals": globals },
+          }),
+        ],
+      });
+      const rules = config.overrides?.at(-1)?.rules;
+      const kitBans = config.rules?.["eslint/no-restricted-properties"] as readonly unknown[];
+      expect(rules?.["eslint/no-restricted-properties"]).toEqual([...kitBans, dateParse]);
+      expect(rules?.["eslint/no-restricted-globals"]).toEqual(globals);
+    });
+
+    it("leaves a list that an override turns off", () => {
+      const off = override({
+        ...dates,
+        rules: { "eslint/no-restricted-properties": "off", "no-restricted-globals": [0] },
+      });
+      const rules = defineCodingKitConfig({ ...NODE, overrides: [off] }).overrides?.at(-1)?.rules;
+      expect(rules).toEqual({ "eslint/no-restricted-properties": "off", "eslint/no-restricted-globals": [0] });
+    });
+
+    it("refuses one override that names a rule twice", () => {
+      const twice = { "no-restricted-globals": globals, "eslint/no-restricted-globals": globals };
+      expect(() => defineCodingKitConfig({ ...NODE, overrides: [override({ ...dates, rules: twice })] })).toThrow(
+        "an override sets 'eslint/no-restricted-globals' twice",
+      );
+    });
+
+    it("refuses a second override of the same list, at the root and in a package", () => {
+      const entry = override({ ...dates, rules: { "no-restricted-globals": globals } });
+      expect(() => defineCodingKitConfig({ ...NODE, overrides: [entry, entry] })).toThrow(
+        "multiple overrides set 'eslint/no-restricted-globals'",
+      );
+      const packages = { "apps/api": { runtime: ["node"] as const, overrides: [entry, entry] } };
+      expect(() => defineCodingKitConfig({ ...NODE, packages })).toThrow(
+        "multiple overrides in one package set 'eslint/no-restricted-globals'",
+      );
+    });
+
+    it("refuses a root override that would replace the packages' import bans", () => {
+      const imports = override({ ...dates, rules: { "no-restricted-imports": ["error", "luxon"] } });
+      const packages = { "apps/api": { runtime: ["node"] as const } };
+      expect(() => defineCodingKitConfig({ ...NODE, packages, overrides: [imports] })).toThrow(
+        "top-level override sets 'eslint/no-restricted-imports' while `packages` also configure",
+      );
+    });
+
+    it("refuses an override that doesn't say why", () => {
+      const bare = {
+        files: ["src/dates.ts"],
+        rules: { "no-restricted-globals": globals },
+      } as unknown as ReasonedOverride;
+      expect(() => defineCodingKitConfig({ ...NODE, overrides: [bare] })).toThrow("every entry in `overrides`");
+      const packages = { "apps/api": { runtime: ["node"] as const, overrides: [bare] } };
+      expect(() => defineCodingKitConfig({ ...NODE, packages })).toThrow("every entry in a package's `overrides`");
+    });
+  });
+
   it("builds native Oxlint overrides from domainPurity() and boundaries()", () => {
     const purity = domainPurity({
       files: ["src/domain/**/*.ts"],

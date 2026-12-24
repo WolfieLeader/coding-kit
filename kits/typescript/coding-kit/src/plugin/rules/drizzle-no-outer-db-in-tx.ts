@@ -62,10 +62,7 @@ function receiverPath(node: AstNode | null | undefined): string | undefined {
 
 function firstParamName(fnNode: AstNode): string | undefined {
   const first = fnNode.params?.[0];
-  if (first === undefined) return undefined;
-  if (first.type === "Identifier") return getIdentifierName(first);
-  if (first.type === "AssignmentPattern") return getIdentifierName(first.left);
-  return undefined;
+  return getIdentifierName(first?.type === "AssignmentPattern" ? first.left : first);
 }
 
 /** `withRetries(async (tx) => { await tx.insert(users)... })`. */
@@ -138,8 +135,7 @@ function passedValues(call: AstNode): AstNode[] {
 }
 
 function isDrizzleUsage(member: AstNode): boolean {
-  const prop = getMemberPropertyName(member);
-  if (prop === undefined) return false;
+  const prop = getMemberPropertyName(member) ?? "";
   if (prop === "query") {
     return member.parent?.type === "MemberExpression" && member.parent.object === member;
   }
@@ -230,9 +226,7 @@ export const drizzleNoOuterDbInTx: RuleModule = {
         const objectKey = receiverPath(node.object);
         if (objectKey === undefined) return;
 
-        for (let i = scopeStack.length - 1; i >= 0; i -= 1) {
-          const scope = scopeStack[i];
-          if (scope === undefined) continue;
+        for (const scope of scopeStack.toReversed()) {
           if (scope.txParamName !== undefined && objectKey === scope.txParamName) {
             return;
           }

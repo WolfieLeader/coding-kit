@@ -25,3 +25,27 @@ type Custom struct {
 }
 
 func (c Custom) MarshalJSON() ([]byte, error) { return []byte(`"` + c.Wait.String() + `"`), nil }
+
+type Lists struct {
+	Array [2]Item         `json:"array"`
+	Map   map[string]Kept `json:"map"`
+	*Base
+	Named  Outer
+	anonym struct{ Wait time.Duration }
+}
+
+type Item struct {
+	Every time.Duration `json:"every"`
+}
+
+type Kept struct {
+	Until time.Duration `json:"until"`
+}
+
+type Base struct {
+	Since time.Duration `json:"since"`
+}
+
+type Outer = struct {
+	Limit time.Duration `json:"limit"`
+}

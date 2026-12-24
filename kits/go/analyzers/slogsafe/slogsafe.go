@@ -52,10 +52,7 @@ func run(pass *analysis.Pass) (any, error) {
 				return !typeutil.IsGenerated(f) && !typeutil.IsTestFile(pass, f)
 			}
 
-			call, isCall := n.(*ast.CallExpr)
-			if !isCall {
-				return true
-			}
+			call, _ := n.(*ast.CallExpr)
 
 			fn := typeutil.CalleeFunc(pass.TypesInfo, call)
 			if fn == nil {
@@ -196,10 +193,6 @@ func checkLoggedValue(pass *analysis.Pass, expr ast.Expr) {
 	}
 
 	t := pass.TypesInfo.TypeOf(expr)
-	if t == nil {
-		return
-	}
-
 	if typeutil.IsNamedType(t, "net/http", "Header") {
 		pass.Reportf(expr.Pos(), "logging net/http.Header may leak Authorization/Cookie headers; log specific safe header values instead")
 
@@ -252,10 +245,6 @@ func isUnsafeURLExpr(info *types.Info, expr ast.Expr) bool {
 }
 
 func isUnsafeStruct(t types.Type) bool {
-	if typeutil.IsNamedType(t, "log/slog", "Attr") || typeutil.IsNamedType(t, "log/slog", "Value") {
-		return false
-	}
-
 	return !hasMethod(t, "LogValue", "Error", "String") && holdsText(t)
 }
 

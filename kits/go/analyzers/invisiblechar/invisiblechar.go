@@ -139,9 +139,6 @@ func run(pass *analysis.Pass) (any, error) {
 
 func check(pass *analysis.Pass, file *ast.File) error {
 	tf := pass.Fset.File(file.Pos())
-	if tf == nil {
-		return nil
-	}
 	src, err := pass.ReadFile(tf.Name())
 	if err != nil {
 		return fmt.Errorf("invisiblechar: %w", err)

@@ -108,10 +108,6 @@ func hasMethod(t types.Type, methods []string) bool {
 // isMessage says whether t, or a pointer to it, has the method
 // ProtoReflect() protoreflect.Message.
 func isMessage(t types.Type) bool {
-	if t == nil {
-		return false
-	}
-
 	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
 		t = ptr.Elem()
 	}

@@ -1,25 +1,20 @@
-import { getIdentifierName, getMemberPropertyName, unwrapExpression, type AstNode, type RuleModule } from "../ast.ts";
+import { getIdentifierName, nameOf, unwrapExpression, type AstNode, type RuleModule } from "../ast.ts";
 
 const COMPONENT_NAME = /^[A-Z][A-Za-z0-9]*$/;
+const WRAPPERS = new Set(["forwardRef", "memo"]);
 const STABLE_HOOKS = new Set(["useState", "useRef", "useMemo"]);
 
+/** The name that JSX uses for a function, also for `const App = memo(() => …)`. */
 function getFunctionName(fn: AstNode): string | undefined {
-  if (fn.type === "FunctionDeclaration") return getIdentifierName(fn.id);
-  const parent = fn.parent;
-  if (parent?.type === "VariableDeclarator" && parent.init === fn) {
-    return getIdentifierName(parent.id);
-  }
-  return getIdentifierName(fn.id);
+  let made = fn;
+  while (made.parent?.type === "CallExpression" && WRAPPERS.has(nameOf(made.parent.callee) ?? "")) made = made.parent;
+  return (made.parent?.type === "VariableDeclarator" ? nameOf(made.parent.id) : undefined) ?? getIdentifierName(fn.id);
 }
 
 function isInsideStableHookInitializer(node: AstNode, boundaryFn: AstNode): boolean {
   for (let cur = node.parent; cur !== null && cur !== undefined && cur !== boundaryFn; cur = cur.parent) {
     if (cur.type === "CallExpression") {
-      const callee = unwrapExpression(cur.callee);
-      const name = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
-      if (name !== undefined && STABLE_HOOKS.has(name)) {
-        return true;
-      }
+      if (STABLE_HOOKS.has(nameOf(cur.callee) ?? "")) return true;
     }
   }
   return false;
@@ -35,16 +30,6 @@ function findEnclosingReactComponent(node: AstNode): AstNode | undefined {
       const name = getFunctionName(cur);
       if (name !== undefined && COMPONENT_NAME.test(name)) {
         return cur;
-      }
-      // Stop at inner helper/callback if it is inside a stable hook initializer.
-      const parent = cur.parent;
-      if (parent?.type === "CallExpression") {
-        const callee = unwrapExpression(parent.callee);
-        const callName =
-          callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
-        if (callName !== undefined && STABLE_HOOKS.has(callName)) {
-          return undefined;
-        }
       }
     }
   }

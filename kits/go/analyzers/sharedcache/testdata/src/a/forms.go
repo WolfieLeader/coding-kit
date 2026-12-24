@@ -21,3 +21,44 @@ func variesByAll(w http.ResponseWriter, r *http.Request, names string) {
 	w.Header().Add("Vary", names)
 	w.Header().Set("Cache-Control", "public, max-age=300")
 }
+
+func strangerBySession(w http.ResponseWriter, r *http.Request) {
+	session := r.Header.Get("Authorization")
+	if session == "" {
+		w.Header().Set("Cache-Control", "public, max-age=300")
+	}
+}
+
+func strangerByLogin(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := r.BasicAuth()
+	if !ok {
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		return
+	}
+
+	w.Header().Set("X-User", user)
+}
+
+func longSession(w http.ResponseWriter, r *http.Request) {
+	session := r.Header.Get("Authorization")
+	if len(session) > 10 {
+		w.Header().Set("Cache-Control", "public, max-age=300") // want `this answer is made from what one visitor sent`
+	}
+}
+
+func otherText(w http.ResponseWriter, r *http.Request, page string) {
+	_, _ = r.Cookie("session")
+	if page == "" {
+		w.Header().Set("Cache-Control", "public, max-age=300") // want `this answer is made from what one visitor sent`
+	}
+}
+
+func title() string { return "" }
+
+func ownText(w http.ResponseWriter, r *http.Request) {
+	_, _ = r.Cookie("session")
+	page := title()
+	if page == "" {
+		w.Header().Set("Cache-Control", "public, max-age=300") // want `this answer is made from what one visitor sent`
+	}
+}

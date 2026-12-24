@@ -297,10 +297,6 @@ func fieldOf(sf reflect.StructField, index []int) (f field, embed reflect.Type, 
 		return field{}, ft, true
 	case slices.Contains(options, "embed"):
 		return field{index: index, typ: sf.Type, fallback: true}, nil, true
-	case !sf.IsExported() && ft.Kind() != reflect.Struct:
-		// Of the unexported fields, only an embedded struct with a JSON name
-		// is a member (v2 fields.go handleField).
-		return field{}, nil, false
 	}
 	tagged := hasTag && name != ""
 	if !tagged {

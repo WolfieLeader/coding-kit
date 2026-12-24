@@ -1,6 +1,7 @@
 // Package txscope reports database or query calls inside a transaction
 // callback closure that use an outer pool, database, or query handle instead
-// of the callback's transaction parameter.
+// of the callback's transaction parameter. The handle may be a field, a variable of
+// a package, or what a function returns, and GORM's *gorm.DB counts as one.
 //
 // Using the outer handle inside a transaction silently executes statements
 // outside the transaction (and can deadlock when the connection pool is full).
@@ -28,6 +29,8 @@ var Analyzer = &analysis.Analyzer{
 	Run:      run,
 }
 
+const gormPath = "gorm.io/gorm"
+
 var txHelperNames = []string{
 	"tx", "intx", "withtx", "transaction", "runintx", "transact",
 	"beginfunc", "begintxfunc", "txfunc", "inreadtx", "inwritetx", "withreadtx", "withwritetx",
@@ -39,6 +42,13 @@ var dbMethodNames = []string{
 	"QueryRow", "QueryRowContext",
 	"SendBatch", "CopyFrom",
 	"Prepare", "PrepareContext",
+}
+
+// gormRuns are the methods of GORM's DB that send a query. The others only write one.
+var gormRuns = []string{
+	"Begin", "Count", "Create", "CreateInBatches", "Delete", "Exec", "Find", "FindInBatches", "First", "FirstOrCreate",
+	"FirstOrInit", "Last", "Pluck", "Row", "Rows", "Save", "Scan", "Take", "Transaction", "Update", "UpdateColumn",
+	"UpdateColumns", "Updates",
 }
 
 // reporter reports a place once: a transaction in a transaction has two callbacks around it.
@@ -88,7 +98,7 @@ func checkTxCall(pass *analysis.Pass, call *ast.CallExpr, report reporter) {
 }
 
 // isTx reports a driver's own transaction: whatever calls the callback with
-// one, its body runs in it.
+// one, its body runs in it. GORM's has the type of its handle.
 func isTx(t types.Type) bool {
 	return typeutil.IsNamedOrPtr(t, "database/sql", "Tx") || typeutil.IsNamedOrPtr(t, "github.com/jackc/pgx/v5", "Tx")
 }
@@ -109,10 +119,6 @@ func isTxHelperCall(call *ast.CallExpr) bool {
 }
 
 func findTxParam(info *types.Info, fn *ast.FuncLit) *types.Var {
-	if fn.Type == nil || fn.Type.Params == nil {
-		return nil
-	}
-
 	for _, field := range fn.Type.Params.List {
 		t := info.TypeOf(field.Type)
 		if typeutil.IsNamedType(t, "context", "Context") {
@@ -122,10 +128,6 @@ func findTxParam(info *types.Info, fn *ast.FuncLit) *types.Var {
 		typeMatch := looksLikeTxType(t)
 
 		for _, id := range field.Names {
-			if id.Name == "_" {
-				continue
-			}
-
 			lower := strings.ToLower(id.Name)
 			nameMatch := lower == "tx" || strings.HasSuffix(lower, "tx") || lower == "q" || lower == "queries"
 
@@ -141,20 +143,7 @@ func findTxParam(info *types.Info, fn *ast.FuncLit) *types.Var {
 }
 
 func looksLikeTxType(t types.Type) bool {
-	if t == nil {
-		return false
-	}
-
-	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
-		t = ptr.Elem()
-	}
-
-	named, ok := types.Unalias(t).(*types.Named)
-	if !ok || named.Obj() == nil {
-		return false
-	}
-
-	name := named.Obj().Name()
+	name := typeutil.TypeName(t)
 
 	return strings.Contains(name, "Tx") || strings.Contains(name, "Queries") ||
 		strings.Contains(name, "Querier") || name == "DBTX"
@@ -179,14 +168,16 @@ func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, repor
 			return true
 		}
 
-		rootObj, rootName := rootOuterObject(pass.TypesInfo, fn, sel.X)
-		if rootObj == nil {
+		// queries.CreateUser(ctx, tx, …) runs on the handle that it gets.
+		if slices.ContainsFunc(call.Args, func(arg ast.Expr) bool {
+			return exprUsesObj(pass.TypesInfo, arg, txParam) && isHandle(pass.TypesInfo.TypeOf(arg))
+		}) {
 			return true
 		}
 
-		if isOuterDBCall(pass.TypesInfo, sel, call) {
+		if isOuter(pass.TypesInfo, fn, sel.X) && isDBCall(pass.TypesInfo, sel, call) {
 			report(call.Pos(), "call %s inside transaction callback uses outer %s instead of transaction parameter %s",
-				methodName, rootName, txParam.Name())
+				methodName, types.ExprString(sel.X), txParam.Name())
 		}
 
 		return true
@@ -195,17 +186,16 @@ func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, repor
 
 // checkTxArgs reports a handle from outside the callback that the callback hands
 // to another function. bind(conn, tx) gets the transaction too, and runs on
-// that.
+// that; tx.Where("id IN (?)", db.Model(row)) writes the second query into its own.
 func checkTxArgs(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, report reporter) {
 	inspectCalls(fn.Body, func(call *ast.CallExpr) bool {
-		if slices.ContainsFunc(call.Args, func(arg ast.Expr) bool { return exprUsesObj(pass.TypesInfo, arg, txParam) }) {
+		if exprUsesObj(pass.TypesInfo, call, txParam) {
 			return true
 		}
 
 		for _, arg := range call.Args {
-			obj, name := rootOuterObject(pass.TypesInfo, fn, arg)
-			if obj != nil && looksLikeDBReceiver(pass.TypesInfo.TypeOf(arg)) {
-				report(arg.Pos(), "passes outer %s inside transaction callback instead of transaction parameter %s", name, txParam.Name())
+			if !pass.TypesInfo.Types[arg].IsType() && isOuter(pass.TypesInfo, fn, arg) && isHandle(pass.TypesInfo.TypeOf(arg)) {
+				report(arg.Pos(), "passes outer %s inside transaction callback instead of transaction parameter %s", types.ExprString(arg), txParam.Name())
 			}
 		}
 
@@ -253,44 +243,40 @@ func exprUsesObj(info *types.Info, expr ast.Expr, target types.Object) bool {
 	return found
 }
 
-// rootOuterObject returns the root identifier's object and printable receiver name
-// if expr starts at a variable/receiver declared outside fn.
-func rootOuterObject(info *types.Info, fn *ast.FuncLit, expr ast.Expr) (types.Object, string) {
-	cur := ast.Unparen(expr)
+// isOuter reports whether expr starts at something declared outside fn: s.db,
+// store.Pool, s.handle(). What a function makes of its arguments can hold the
+// transaction, as in handleFrom(ctx); a step of GORM's own db.WithContext(ctx)
+// can't.
+func isOuter(info *types.Info, fn *ast.FuncLit, expr ast.Expr) bool {
 	for {
-		switch e := cur.(type) {
+		switch e := ast.Unparen(expr).(type) {
 		case *ast.SelectorExpr:
-			cur = ast.Unparen(e.X)
+			expr = e.X
+		case *ast.CallExpr:
+			if len(e.Args) > 0 && !typeutil.IsNamedOrPtr(receiverType(info, e), gormPath, "DB") {
+				return false
+			}
+
+			expr = e.Fun
 		case *ast.Ident:
 			obj := info.Uses[e]
-			if obj == nil || obj.Pos() >= fn.Pos() && obj.Pos() <= fn.End() {
-				return nil, ""
-			}
 
-			// Package names are not outer variables (e.g. db.New(tx)).
-			if _, isPkg := obj.(*types.PkgName); isPkg {
-				return nil, ""
-			}
-
-			return obj, exprSummary(expr)
+			return obj.Pos() < fn.Pos() || obj.Pos() > fn.End()
 		default:
-			return nil, ""
+			return false
 		}
 	}
 }
 
-func exprSummary(expr ast.Expr) string {
-	switch e := ast.Unparen(expr).(type) {
-	case *ast.Ident:
-		return e.Name
-	case *ast.SelectorExpr:
-		return exprSummary(e.X) + "." + e.Sel.Name
-	default:
-		return "outer handle"
+func receiverType(info *types.Info, call *ast.CallExpr) types.Type {
+	if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
+		return info.TypeOf(sel.X)
 	}
+
+	return nil
 }
 
-func isOuterDBCall(info *types.Info, sel *ast.SelectorExpr, call *ast.CallExpr) bool {
+func isDBCall(info *types.Info, sel *ast.SelectorExpr, call *ast.CallExpr) bool {
 	// Standard DB execution methods (Exec, Query, QueryRow, SendBatch, etc.).
 	if slices.Contains(dbMethodNames, sel.Sel.Name) && hasDBMethodSet(info.TypeOf(sel.X)) {
 		return true
@@ -298,20 +284,13 @@ func isOuterDBCall(info *types.Info, sel *ast.SelectorExpr, call *ast.CallExpr) 
 
 	// Generated query-object method calls like s.queries.CreateUser(ctx, ...):
 	// a DB handle or sqlc's Queries/Querier type, and a context.Context first argument.
-	if hasContextFirstArg(info, call) && looksLikeDBReceiver(info.TypeOf(sel.X)) {
-		return true
-	}
-
-	return false
+	return hasContextFirstArg(info, call) && isHandle(info.TypeOf(sel.X)) ||
+		slices.Contains(gormRuns, sel.Sel.Name) && typeutil.IsNamedOrPtr(info.TypeOf(sel.X), gormPath, "DB")
 }
 
 // hasDBMethodSet reports whether t runs SQL: an Exec or Query method that
 // takes a context or the query text first (url.URL's Query takes neither).
 func hasDBMethodSet(t types.Type) bool {
-	if t == nil {
-		return false
-	}
-
 	mset := types.NewMethodSet(t)
 	if mset.Len() == 0 {
 		mset = types.NewMethodSet(types.NewPointer(t))
@@ -337,28 +316,14 @@ func hasDBMethodSet(t types.Type) bool {
 	return false
 }
 
-func looksLikeDBReceiver(t types.Type) bool {
-	if t == nil {
-		return false
-	}
+// isHandle reports what runs queries: a database, a transaction, sqlc's
+// Queries or GORM's DB.
+func isHandle(t types.Type) bool {
+	name := typeutil.TypeName(t)
 
-	if hasDBMethodSet(t) {
-		return true
-	}
-
-	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
-		t = ptr.Elem()
-	}
-
-	named, ok := types.Unalias(t).(*types.Named)
-
-	return ok && named.Obj() != nil && (named.Obj().Name() == "Queries" || named.Obj().Name() == "Querier")
+	return hasDBMethodSet(t) || name == "Queries" || name == "Querier" || typeutil.IsNamedOrPtr(t, gormPath, "DB")
 }
 
 func hasContextFirstArg(info *types.Info, call *ast.CallExpr) bool {
-	if len(call.Args) == 0 {
-		return false
-	}
-
-	return typeutil.IsNamedType(info.TypeOf(call.Args[0]), "context", "Context")
+	return len(call.Args) > 0 && typeutil.IsNamedType(info.TypeOf(call.Args[0]), "context", "Context")
 }

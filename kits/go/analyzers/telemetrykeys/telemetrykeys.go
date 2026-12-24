@@ -19,30 +19,27 @@
 // user.email, userEmail and user_email all end in the word email. A later word
 // (email.verified, password.length, email_hash) makes it a fact about the
 // data, not the data, and a Bool attribute holds none. Only keys written as
-// constants are read.
+// constants are read, in place or in a variable of the same function or package.
 package telemetrykeys
 
 import (
 	"go/ast"
-	"go/constant"
 	"go/types"
 	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/passes/inspect"
-	"golang.org/x/tools/go/ast/inspector"
 
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/httpreq"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/sensitive"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
 // Analyzer reports personal data in span attributes and IDs in metric labels.
 var Analyzer = &analysis.Analyzer{
-	Name:     "telemetrykeys",
-	Doc:      "report span attributes that name personal data and metric attributes or labels that hold IDs",
-	Requires: []*analysis.Analyzer{inspect.Analyzer},
-	Run:      run,
+	Name: "telemetrykeys",
+	Doc:  "report span attributes that name personal data and metric attributes or labels that hold IDs",
+	Run:  run,
 }
 
 const (
@@ -64,59 +61,93 @@ var entityWords = []string{
 var sameID = []string{"value", "raw", "hash"}
 
 func run(pass *analysis.Pass) (any, error) {
-	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
-		insp.WithStack([]ast.Node{(*ast.File)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node, push bool, _ []ast.Node) bool {
-			if !push {
-				return false
-			}
-
-			if f, isFile := n.(*ast.File); isFile {
-				return !typeutil.IsGenerated(f) && !typeutil.IsTestFile(pass, f)
-			}
-
-			if call, isCall := n.(*ast.CallExpr); isCall {
-				checkCall(pass, call)
-			}
-
-			return true
-		})
+	httpreq.Decls(pass, func(s *httpreq.Scope) {
+		for call, fn := range s.Calls {
+			checkCall(pass, s, call, fn)
+		}
 	})
+
+	return nil, nil
 }
 
-func checkCall(pass *analysis.Pass, call *ast.CallExpr) {
-	fn := typeutil.CalleeFunc(pass.TypesInfo, call)
-
+func checkCall(pass *analysis.Pass, s *httpreq.Scope, call *ast.CallExpr, fn *types.Func) {
 	switch {
 	case typeutil.IsFunc(fn, trace, "WithAttributes") || isSetAttributes(fn):
-		for _, arg := range call.Args {
-			if key, ok := attributeKey(pass.TypesInfo, arg); ok && sensitive.PersonalData(key) {
-				pass.Reportf(arg.Pos(), "span attribute %q names personal data: traces are kept and searched with "+
+		for _, p := range parts(s, call.Args) {
+			if key := attributeKey(s, p.value); sensitive.PersonalData(key) {
+				pass.Reportf(p.at.Pos(), "span attribute %q names personal data: traces are kept and searched with "+
 					"fewer access controls than the database; record the user's ID or a hash instead", key)
 			}
 		}
 	case typeutil.IsFunc(fn, metric, "WithAttributes"):
-		for _, arg := range call.Args {
-			if key, ok := attributeKey(pass.TypesInfo, arg); ok {
-				checkLabel(pass, arg, key)
-			}
+		for _, p := range parts(s, call.Args) {
+			checkLabel(pass, p.at, attributeKey(s, p.value))
 		}
-	case isPrometheusVec(fn) && len(call.Args) == 2:
-		checkLabels(pass, call.Args[1])
+	case isPrometheusVec(fn):
+		for _, p := range parts(s, call.Args[1:]) {
+			checkLabel(pass, p.at, s.Text(p.value))
+		}
 	}
 }
 
-// checkLabels reports each unbounded label in a Prometheus label list.
-func checkLabels(pass *analysis.Pass, list ast.Expr) {
-	labels, ok := ast.Unparen(list).(*ast.CompositeLit)
-	if !ok {
-		return
-	}
+// part is a value that a call gets, and the place to report it.
+type part struct{ at, value ast.Expr }
 
-	for _, elt := range labels.Elts {
-		if key, ok := constString(pass.TypesInfo, elt); ok {
-			checkLabel(pass, elt, key)
+// parts returns the values that each argument brings.
+func parts(s *httpreq.Scope, args []ast.Expr) []part {
+	var all []part
+
+	for _, arg := range args {
+		for _, value := range values(s, arg, map[ast.Expr]bool{}) {
+			at := arg
+			if arg.Pos() <= value.Pos() && value.End() <= arg.End() {
+				at = value
+			}
+
+			all = append(all, part{at, value})
 		}
 	}
+
+	return all
+}
+
+// values returns what e brings: itself, what its variable holds, the items of a list,
+// and those of what append adds to and gets.
+func values(s *httpreq.Scope, e ast.Expr, seen map[ast.Expr]bool) []ast.Expr {
+	var all []ast.Expr
+
+	for _, held := range s.Held(e) {
+		if seen[held] {
+			continue
+		}
+
+		seen[held] = true
+
+		var items []ast.Expr
+
+		switch held := held.(type) {
+		case *ast.Ident:
+			if s.Var(held) != nil {
+				items = []ast.Expr{held}
+			}
+		case *ast.CompositeLit:
+			items = held.Elts
+		case *ast.CallExpr:
+			if b, ok := s.Info.Uses[typeutil.UsedIdent(held.Fun)].(*types.Builtin); ok && b.Name() == "append" {
+				items = held.Args
+			}
+		}
+
+		if items == nil {
+			all = append(all, held)
+		}
+
+		for _, item := range items {
+			all = append(all, values(s, item, seen)...)
+		}
+	}
+
+	return all
 }
 
 func checkLabel(pass *analysis.Pass, at ast.Node, key string) {
@@ -130,19 +161,14 @@ func checkLabel(pass *analysis.Pass, at ast.Node, key string) {
 	}
 }
 
-// isSetAttributes says whether fn is a SetAttributes method that takes
+// isSetAttributes says whether fn is a SetAttributes that takes only
 // attribute.KeyValue values, such as trace.Span's.
 func isSetAttributes(fn *types.Func) bool {
-	if fn == nil || fn.Name() != "SetAttributes" {
+	if fn == nil || fn.Name() != "SetAttributes" || fn.Signature().Params().Len() != 1 {
 		return false
 	}
 
-	sig, ok := fn.Type().(*types.Signature)
-	if !ok || sig.Recv() == nil || !sig.Variadic() || sig.Params().Len() != 1 {
-		return false
-	}
-
-	slice, ok := sig.Params().At(0).Type().(*types.Slice)
+	slice, ok := fn.Signature().Params().At(0).Type().(*types.Slice)
 
 	return ok && typeutil.IsNamedType(slice.Elem(), attribute, "KeyValue")
 }
@@ -155,40 +181,36 @@ func isPrometheusVec(fn *types.Func) bool {
 }
 
 // attributeKey returns the constant key of attribute.String("k", v) (or Int,
-// Int64 ...), or of attribute.Key("k").String(v). A Bool or BoolSlice
-// attribute holds no data, and a number under a token's name counts tokens, so
-// neither has a key to read.
-func attributeKey(info *types.Info, e ast.Expr) (string, bool) {
-	call, ok := ast.Unparen(e).(*ast.CallExpr)
-	if !ok {
-		return "", false
-	}
+// Int64 ...), or of attribute.Key("k").String(v), and "" for anything else. A Bool or
+// BoolSlice attribute holds no data, and a number under a token's name counts tokens,
+// so neither has a key to read.
+func attributeKey(s *httpreq.Scope, e ast.Expr) string {
+	call, _ := ast.Unparen(e).(*ast.CallExpr)
 
-	fn := typeutil.CalleeFunc(info, call)
+	fn := typeutil.CalleeFunc(s.Info, call)
 	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != attribute || fn.Name() == "Bool" || fn.Name() == "BoolSlice" {
-		return "", false
+		return ""
 	}
 
-	var name ast.Expr
+	var name ast.Expr = call
 	if sel, isSel := ast.Unparen(call.Fun).(*ast.SelectorExpr); isSel && fn.Signature().Recv() != nil {
 		name = sel.X
 	} else if len(call.Args) > 0 {
 		name = call.Args[0]
 	}
 
-	key, ok := constString(info, name)
-	isNumber := strings.HasPrefix(fn.Name(), "Int") || strings.HasPrefix(fn.Name(), "Float")
-
-	return key, ok && !(isNumber && strings.HasSuffix(strings.ToLower(key), "token"))
-}
-
-func constString(info *types.Info, e ast.Expr) (string, bool) {
-	tv, ok := info.Types[e]
-	if !ok || tv.Value == nil || tv.Value.Kind() != constant.String {
-		return "", false
+	if held := s.Held(name); len(held) == 1 {
+		name = held[0]
 	}
 
-	return constant.StringVal(tv.Value), true
+	key := s.Text(name)
+
+	isNumber := strings.HasPrefix(fn.Name(), "Int") || strings.HasPrefix(fn.Name(), "Float")
+	if isNumber && strings.HasSuffix(strings.ToLower(key), "token") {
+		return ""
+	}
+
+	return key
 }
 
 // unbounded says whether a metric label with this name takes a new value for
@@ -197,10 +219,6 @@ func unbounded(key string) bool {
 	ws := typeutil.Words(key)
 	for len(ws) > 1 && slices.Contains(sameID, ws[len(ws)-1]) {
 		ws = ws[:len(ws)-1]
-	}
-
-	if len(ws) == 0 {
-		return false
 	}
 
 	last := ws[len(ws)-1]

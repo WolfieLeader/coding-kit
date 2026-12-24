@@ -42,7 +42,7 @@ function isPerItem(node: AstNode): boolean {
 const DRAWN_OFTEN = /icon|logo|badge|spinner|avatar/i;
 
 function isDrawnOften(node: AstNode, context: RuleContext): boolean {
-  if (DRAWN_OFTEN.test(context.filename?.split(/[/\\]/).at(-1) ?? "")) return true;
+  if (DRAWN_OFTEN.test(context.filename.split(/[/\\]/).at(-1) ?? "")) return true;
   const named = closest(node, ({ id }) => DRAWN_OFTEN.test(getIdentifierName(id) ?? ""));
   return named !== undefined;
 }

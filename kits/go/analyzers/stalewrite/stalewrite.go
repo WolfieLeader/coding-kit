@@ -33,6 +33,8 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
+const gormPath = "gorm.io/gorm"
+
 var (
 	update  = regexp.MustCompile(`(?is)^\s*(?:--[^\n]*\n\s*|/\*.*?\*/\s*)*UPDATE\s`)
 	selects = regexp.MustCompile(`(?is)^\s*(?:--[^\n]*\n\s*|/\*.*?\*/\s*)*(?:SELECT|WITH)\s`)
@@ -141,7 +143,8 @@ func addsTo(e ast.Expr, name string) bool {
 }
 
 // readRows returns the variables that a query fills: Scan(&balance), and
-// db.Get(&account, "SELECT …") and db.First(&account, id).
+// db.Get(&account, "SELECT …") and db.First(&account, id). A pointer without the &
+// can be only what the call reads for, as in limits.Get(ctx, order).
 func readRows(s *httpreq.Scope) map[types.Object]bool {
 	read := map[types.Object]bool{}
 
@@ -152,15 +155,28 @@ func readRows(s *httpreq.Scope) map[types.Object]bool {
 		}
 
 		for _, arg := range call.Args {
-			if addr, ok := ast.Unparen(arg).(*ast.UnaryExpr); ok && addr.Op == token.AND {
-				if obj := root(s, addr.X); obj != nil {
-					read[obj] = true
-				}
+			_, isAddress := ast.Unparen(arg).(*ast.UnaryExpr)
+			if obj := root(s, pointed(s.Info, arg)); obj != nil && (isAddress || isQuery || typeutil.IsMethod(fn, gormPath, "DB", fn.Name())) {
+				read[obj] = true
 			}
 		}
 	}
 
 	return read
+}
+
+// pointed returns the account of &account, and a variable that is a pointer itself.
+func pointed(info *types.Info, e ast.Expr) ast.Expr {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.UnaryExpr:
+		return e.X
+	case *ast.Ident:
+		if _, ok := typeutil.Under[*types.Pointer](info.TypeOf(e)); ok {
+			return e
+		}
+	}
+
+	return nil
 }
 
 // isRow reports a variable that a query filled, or that was made from its rows:
@@ -247,17 +263,17 @@ func place(text string, i int) (string, bool) {
 // staleRow returns account.Balance after db.First(&account, id), account.Balance -= amount and db.Save(&account).
 func (w write) staleRow(call *ast.CallExpr) ast.Expr {
 	fn := typeutil.CalleeFunc(w.Info, call)
-	if fn == nil || fn.Name() != "Save" || !typeutil.IsMethod(fn, "gorm.io/gorm", "DB", "Save") || len(call.Args) != 1 {
+	if !typeutil.IsMethod(fn, gormPath, "DB", "Save") || len(call.Args) != 1 {
 		return nil
 	}
 
-	addr, ok := ast.Unparen(call.Args[0]).(*ast.UnaryExpr)
-	if !ok || !w.read[root(w.Scope, addr.X)] {
+	row := root(w.Scope, pointed(w.Info, call.Args[0]))
+	if !w.read[row] {
 		return nil
 	}
 
 	for _, s := range w.steps {
-		if s.expr.Pos() < call.Pos() && root(w.Scope, s.expr) == root(w.Scope, addr.X) && !version.MatchString(lastName(s.expr)) {
+		if s.expr.Pos() < call.Pos() && root(w.Scope, s.expr) == row && !version.MatchString(lastName(s.expr)) {
 			return s.expr
 		}
 	}

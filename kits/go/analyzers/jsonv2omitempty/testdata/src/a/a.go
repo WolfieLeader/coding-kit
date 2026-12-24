@@ -17,6 +17,13 @@ type Event struct {
 	Ptr       *int      `json:"ptr,omitempty"`
 }
 
+type Pointed struct {
+	Size int `json:"size,omitempty"` // want "in encoding/json/v2, omitempty does not omit zero numeric values; use omitzero"
+}
+
+// The parts of a slice of pointers are pointers, though they are written without &.
+func Point() []*Pointed { return []*Pointed{{Size: 1}} }
+
 func Encode(e Event) ([]byte, error) {
 	return json.Marshal(e)
 }

@@ -1,34 +1,10 @@
-import {
-  asNodeList,
-  getMemberPropertyName,
-  isAstNode,
-  unwrapExpression,
-  type AstNode,
-  type RuleModule,
-} from "../ast.ts";
+import { getMemberPropertyName, onlyReturnedValue, unwrapExpression, type AstNode, type RuleModule } from "../ast.ts";
 
 const SORT_METHODS = new Set(["sort", "toSorted"]);
 const BOOLEAN_COMPARE_OPS = new Set(["<", "<=", ">", ">=", "==", "===", "!=", "!=="]);
 
-function isBooleanComparisonExpr(raw: AstNode | null | undefined): boolean {
-  const node = unwrapExpression(raw);
-  if (node === undefined) return false;
-  return node.type === "BinaryExpression" && node.operator !== undefined && BOOLEAN_COMPARE_OPS.has(node.operator);
-}
-
-function getReturnedBooleanComparison(fn: AstNode): AstNode | undefined {
-  const body = fn.body;
-  if (!isAstNode(body)) return undefined;
-  if (body.type !== "BlockStatement") {
-    return isBooleanComparisonExpr(body) ? body : undefined;
-  }
-  const stmts = asNodeList(body.body);
-  if (stmts.length !== 1) return undefined;
-  const only = stmts[0];
-  if (only?.type === "ReturnStatement" && isBooleanComparisonExpr(only.argument)) {
-    return only.argument ?? only;
-  }
-  return undefined;
+function isBooleanComparison(node: AstNode | undefined): boolean {
+  return node?.type === "BinaryExpression" && BOOLEAN_COMPARE_OPS.has(node.operator ?? "");
 }
 
 export const noBooleanSortComparator: RuleModule = {
@@ -61,10 +37,10 @@ export const noBooleanSortComparator: RuleModule = {
         }
         if ((comparator.params?.length ?? 0) !== 2) return;
 
-        const badReturn = getReturnedBooleanComparison(comparator);
-        if (badReturn !== undefined) {
+        const returned = onlyReturnedValue(comparator);
+        if (returned !== undefined && isBooleanComparison(returned)) {
           context.report({
-            node: badReturn,
+            node: returned,
             messageId: "booleanComparator",
             data: { method },
           });
