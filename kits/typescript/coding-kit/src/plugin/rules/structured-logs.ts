@@ -102,6 +102,16 @@ function collectFields(node: AstNode | null | undefined, context: RuleContext, f
   }
 }
 
+/** `err`, `new CardError()`, `toError(problem)`, and what a `catch` gets. */
+function isError(node: AstNode | undefined, context: RuleContext): boolean {
+  if (ERROR_NAME.test(extractReceiverName(node) ?? "")) return true;
+  const value = resolveConstExpr(node, context);
+  if (value?.type === "NewExpression" || value?.type === "CallExpression") {
+    return ERROR_NAME.test(extractReceiverName(value.callee) ?? "");
+  }
+  return value !== undefined && findVariable(value, context)?.defs?.[0]?.node?.type === "CatchClause";
+}
+
 /** Reports each required field that a log call doesn't write. What another file spreads into it is no proof. */
 function checkRequiredFields(
   context: RuleContext,
@@ -113,8 +123,8 @@ function checkRequiredFields(
   if (required.length === 0) return;
   const fields = new Set<string>();
   for (const arg of args) collectFields(arg, context, fields);
-  // `logger.error(err, "failed")`: Pino keeps an error that comes first under `err`.
-  const givesError = args.some((arg) => ERROR_NAME.test(extractReceiverName(arg) ?? ""));
+  // `logger.error(err, "failed")`: Pino keeps an error that comes first under `err`, and drops one after the message.
+  const givesError = isError(args[0], context);
   for (const field of required) {
     if (!fields.has(field) && !(givesError && field === "err")) context.report({ node, messageId, data: { field } });
   }
@@ -173,7 +183,7 @@ export const structuredLogs: RuleModule = {
       missingRequiredField:
         "Structured console log object is missing required field `{{field}}`. Write it in the object: a spread doesn't show that it is there.",
       missingErrorField:
-        "This error log is missing required field `{{field}}`. Write it in the call: a spread or a variable from another file doesn't show that it is there.",
+        "This error log is missing required field `{{field}}`. Write it in the call: a spread or a variable from another file doesn't show that it is there, and an error counts as `err` only when it is the first argument.",
     },
     schema: [
       {

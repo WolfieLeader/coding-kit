@@ -1,7 +1,8 @@
 import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import plugin from "../../src/plugin/index.ts";
+import { classesInPattern } from "../../src/plugin/rules/no-style-assertions.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -322,6 +323,10 @@ forms("no-type-predicates", {
       "const isUser = (value: unknown): value is User => !(value instanceof User);",
       "const isUser = (value: unknown): value is User => value instanceof User || isRecord(value);",
       "const isUser = (value: unknown): value is User | Account => value instanceof User || value.id;",
+      // Where it answers false, TypeScript rules out the other class too.
+      "const isKnown = (e: unknown): e is ApiError | DbError => e instanceof ApiError;",
+      "const isKnown = (e: unknown): e is ApiError | DbError | IoError => e instanceof ApiError || e instanceof IoError;",
+      "const isKnown = (e: unknown): e is ApiError | DbError => e instanceof ApiError || e instanceof ApiError;",
       // `instanceof` can't see what is in the map.
       "const isUsers = (value: unknown): value is Map<string, User> => value instanceof Map;",
       "function isUser(value: unknown): value is User { log(value); return value instanceof User; }",
@@ -338,7 +343,8 @@ forms("no-type-predicates", {
     "const isBusy = (e: unknown): e is ApiError => e instanceof ApiError && (e.status === 429 || e.status === 503);",
     "const files = found.filter((item): item is Found.File => item instanceof Found.File);",
     "const isKnown = (e: unknown): e is ApiError | DbError => e instanceof ApiError || e instanceof DbError;",
-    "const isKnown = (e: unknown): e is ApiError | DbError => e instanceof ApiError;",
+    "const isKnown = (e: unknown): e is ApiError | DbError => (e instanceof ApiError || e instanceof DbError) && e.status === 503;",
+    "const isKnown = (e: unknown): e is DbError => e instanceof Error && e instanceof DbError;",
     "const isPromise = (value: unknown): value is Promise<unknown> => value instanceof Promise;",
     "const is = { bytes(value: unknown): value is Uint8Array { return value instanceof Uint8Array; } };",
   ],
@@ -726,6 +732,12 @@ forms("structured-logs", {
       'logger.error(ctx, "payment failed");',
       'logger.error({ error }, "payment failed");',
       'const fields = { orderId }; logger.error(fields, "payment failed");',
+      // Pino drops an error that comes after the message.
+      'logger.error("payment failed", err);',
+      'logger.error("payment failed", new Error("no card"));',
+      "logger.error({ orderId }, err);",
+      'logger.error(toView(order), "payment failed");',
+      'logger.error(new Order(), "payment failed");',
     ],
   },
   valid: [
@@ -738,6 +750,12 @@ forms("structured-logs", {
     'logger.error(err, "payment failed");',
     'logger.error(error as Error, "payment failed");',
     'logger.error(dbError, "payment failed");',
+    'logger.error(new Error("no card"), "payment failed");',
+    'logger.error(new CardError(), "payment failed");',
+    'logger.error(toError(problem), "payment failed");',
+    'logger.error(errors.toError(problem), "payment failed");',
+    'const failure = new Error("no card"); logger.error(failure, "payment failed");',
+    'try { pay(); } catch (problem) { logger.error(problem, "payment failed"); }',
     'logger.warn({ orderId }, "retrying");',
     'cart.error("payment failed");',
     // Effect adds fields around the call: `Effect.annotateLogs`.
@@ -1403,6 +1421,14 @@ forms("no-mocked-api-in-journeys", {
       mocks("", '"**/shop/api/cart"'),
       // A dev server serves the app's own API client: another one in its place answers every call.
       mocks("", '"**/src/api/client.ts?*"'),
+      // The file is in the query, and the answer comes from the API.
+      mocks("", '"**/api/export?file=a.png"'),
+      mocks("", '"**/api/export#a.png"'),
+      mocks("", String.raw`/\/api\/export\?file=a\.png$/`),
+      // `.js` with more after it is `.json` too.
+      mocks("", '"**/api/*.json"'),
+      mocks("", '"**/api/*.js*"'),
+      mocks("", String.raw`/\/api\/.*\.js/`),
     ],
   },
   valid: [
@@ -1413,6 +1439,12 @@ forms("no-mocked-api-in-journeys", {
     // A file that the site serves, and a page about the API.
     mocks("", '"**/api/logo.png"'),
     mocks("", String.raw`/\/api\/.*\.js$/`),
+    mocks("", '"**/api/logo.png?v=1"'),
+    mocks("", '"**/api/logo.png*"'),
+    mocks("", '"**/api/client.js?*"'),
+    mocks("", String.raw`/\/api\/logo\.png/`),
+    mocks("", String.raw`/\/api\/logo\.png(?:\?.*)?$/`),
+    mocks("", String.raw`/\/api\/client\.js(\?|$)/`),
     mocks("", '"**/docs/api/orders"'),
     // Its callers know the pattern.
     "export const answer = (page, url) => page.route(url, (route) => route.fulfill({ json: [] }));",
@@ -1687,6 +1719,18 @@ forms("no-style-assertions", {
     String.raw`expect(html).toMatch(/<code[^>]*class="language-shell"/);`,
     String.raw`expect(html).toMatch(/w-\d+/);`,
   ],
+});
+describe("no-style-assertions (a pattern's classes)", () => {
+  it("keeps the classes, and nothing around them", () => {
+    const classes = (source: string) => classesInPattern(source).split(" ").filter(Boolean);
+    expect(classes('class="[^"]*w-full[^"]*aspect-video')).toEqual(["w-full", "aspect-video"]);
+    expect(classes(String.raw`(?:^|\s)bg-\[#fff\](?:\s|$)`)).toEqual(["bg-[#fff]"]);
+  });
+  it.each(["[^", "[", "(?", "\\", ".*", "class=", "class"])("reads 80,000 times `%s` at once", (part) => {
+    const start = performance.now();
+    classesInPattern(part.repeat(80_000));
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });
 // English and HTTP have hyphens too, and share their first words with Tailwind.
 const WORDS_WITH_HYPHENS = [

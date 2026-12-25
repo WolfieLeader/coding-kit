@@ -153,32 +153,40 @@ function claimedClasses(type: AstNode | null | undefined, context: RuleContext):
   return names;
 }
 
-/** Whether a condition can only hold for an instance of `classes`: `e instanceof DOMException && e.name === "AbortError"`. */
-function provesClass(
+/**
+ * The claimed classes that a condition checks, when it can only hold for an instance of one of them:
+ * `e instanceof DOMException && e.name === "AbortError"`.
+ */
+function checkedClasses(
   condition: AstNode | null | undefined,
   param: string,
-  classes: ReadonlySet<string>,
+  claimed: ReadonlySet<string>,
   context: RuleContext,
-): boolean {
+): ReadonlySet<string> | undefined {
   const node = unwrapExpression(condition);
   if (node?.type === "LogicalExpression") {
-    const left = provesClass(node.left, param, classes, context);
-    const right = provesClass(node.right, param, classes, context);
-    return node.operator === "&&" ? left || right : left && right;
+    const left = checkedClasses(node.left, param, claimed, context);
+    const right = checkedClasses(node.right, param, claimed, context);
+    if (node.operator === "&&") return left ?? right;
+    return left && right && new Set([...left, ...right]);
   }
-  if (node?.type !== "BinaryExpression" || node.operator !== "instanceof") return false;
+  if (node?.type !== "BinaryExpression" || node.operator !== "instanceof") return undefined;
   const right = unwrapExpression(node.right);
-  const isParam = getIdentifierName(unwrapExpression(node.left)) === param;
-  return isParam && right !== undefined && classes.has(context.sourceCode.getText(right));
+  if (right === undefined || getIdentifierName(unwrapExpression(node.left)) !== param) return undefined;
+  const name = context.sourceCode.getText(right);
+  return claimed.has(name) ? new Set([name]) : undefined;
 }
 
-/** `(e: unknown): e is DOMException => e instanceof DOMException`: the program checks what the predicate says. */
+/**
+ * `(e: unknown): e is DOMException => e instanceof DOMException`: the program checks what the predicate says, and each
+ * class of `e is A | B`. TypeScript takes a `false` for "none of them".
+ */
 function isInstanceofGuard(predicate: AstNode | null | undefined, context: RuleContext): boolean {
   const fn = predicate?.parent?.parent;
   const param = getIdentifierName(predicate?.parameterName);
   if (predicate?.type !== "TSTypePredicate" || predicate.asserts === true || !fn || param === undefined) return false;
-  const classes = claimedClasses(predicate.typeAnnotation?.typeAnnotation, context);
-  return classes !== undefined && provesClass(onlyReturnedValue(fn), param, classes, context);
+  const claimed = claimedClasses(predicate.typeAnnotation?.typeAnnotation, context);
+  return claimed !== undefined && checkedClasses(onlyReturnedValue(fn), param, claimed, context)?.size === claimed.size;
 }
 
 /** A function that only looks at a type, and doesn't prove what it says as `isInstanceofGuard` does. */

@@ -475,11 +475,17 @@ tester.run("require-select-columns (a query in a helper's callback)", getRule("r
   invalid: [
     ...[
       "export const list = () => runQuery(() => tx.select().from(users));",
-      "export const list = () => dbQuery(() => db.select().from(users));",
       "export const list = () => runQuery(async () => { const rows = await tx.select().from(users); return rows; });",
       "export const find = async (id: string) => { const [user] = await dbQuery(() => db.select().from(users).where(eq(users.id, id))); return user ?? null; };",
       "export const find = () => withRetry(() => db.query.users.findFirst());",
-      "export const list = (c: Context) => timed(c, 'users', () => db.select().from(users));",
+      ...["dbQuery", "measureQuery", "runQuery", "timedQuery", "withRetry", "withSpan", "withTimeout", "withTrace"].map(
+        (helper) => `export const list = () => ${helper}(() => db.select().from(users));`,
+      ),
+      // A name, a number and settings map no rows.
+      "export const list = () => withSpan('users.list', () => db.select().from(users));",
+      "export const list = (id: string) => withSpan(`users.${id}`, () => db.select().from(users));",
+      "export const list = () => withRetry(() => db.select().from(users), { retries: 3, wait: { ms: 50 } });",
+      "const LIMIT = 500; export const list = () => withTimeout(() => db.select().from(users), LIMIT);",
       "export const add = (row: NewUser) => dbQuery(() => db.insert(users).values(row).returning());",
       "export class Users { list() { return this.runQuery(() => db.select().from(users)); } }",
       // This file has the helper, so its name says nothing: what it returns does.
@@ -504,7 +510,21 @@ tester.run("require-select-columns (a query in a helper's callback)", getRule("r
     "export const find = () => dbQuery(() => db.query.users.findFirst()).pipe(Effect.map(toView));",
     'export const active = () => runQuery(() => db.select().from(users).as("active"));',
     "export const text = () => runQuery(() => db.select().from(users).toSQL());",
+    // Something else that it gets may map the rows, or name their columns.
+    "export const list = () => runQuery(() => db.select().from(users), toView);",
+    "export const list = () => withSchema(UserView, () => db.select().from(users));",
+    "export const list = () => runMapped(toView, () => db.select().from(users));",
+    "app.get('/', async (c) => c.json(await runQuery(() => db.select().from(users), toView)));",
+    "export const list = () => dbQuery(UserView, () => db.select().from(users));",
+    "export const list = () => dbQuery(() => db.select().from(users), (rows) => rows.map(toView));",
+    "export const list = () => dbQuery(() => db.select().from(users), { retries: 3, map: toView });",
+    "export const list = () => dbQuery(() => db.select().from(users), { ...options });",
+    "export const list = () => dbQuery(() => db.select().from(users), ...rest);",
+    "const runQuery = async (run: Run, map: Map) => map(await run()); export const list = () => runQuery(() => db.select().from(users), toView);",
     // Nothing says that it gives back what its callback returns.
+    "export const list = () => runJob(() => db.select().from(users));",
+    "export const list = () => loadQuery(() => db.select().from(users));",
+    "export const list = (c: Context) => timed(c, 'users', () => db.select().from(users));",
     "export const job = () => queue.handle(() => db.select().from(users));",
     "export const users = withAuth(() => db.select().from(users));",
     // This file shows that these don't.
@@ -526,6 +546,8 @@ tester.run("require-select-columns (columns from a spread)", getRule("require-se
     "const cols = { ...getTableColumns(users) }; await db.select({ ...cols }).from(users);",
     "const cols = { ...users }; await db.select({ found: { ...cols } }).from(users);",
     "const cols = { u: users }; await db.select({ ...cols }).from(users);",
+    "await db.select({ ...getColumns(users) }).from(users);",
+    'const sq = db.select({ id: visits.id }).from(visits).as("sq"); await db.select({ ...getColumns(sq), ...getColumns(users) }).from(users).innerJoin(sq, eq(sq.id, users.id));',
     "const base = { u: users }; const cols = { ...base }; await db.select(cols).from(users);",
     "await db.select({ id: users.id, ...(isAdmin ? getTableColumns(users) : {}) }).from(users);",
     "await db.select({ id: users.id, ...(isAdmin && { user: users }) }).from(users);",
@@ -541,6 +563,11 @@ tester.run("require-select-columns (columns from a spread)", getRule("require-se
     "const cols = { id: users.id, name: users.name }; await db.select({ found: { ...cols } }).from(users);",
     "const { id, name } = getTableColumns(users); await db.select({ id, name }).from(users);",
     "const { password, ...cols } = getTableColumns(users); await db.select({ ...cols }).from(users);",
+    // The subquery names its columns.
+    'const sq = db.select({ id: users.id }).from(users).as("sq"); await db.select({ ...getColumns(sq) }).from(sq);',
+    'const sq = db.select({ id: users.id }).from(users).as("sq"); await db.select({ found: { ...getTableColumns(sq) } }).from(sq);',
+    'const sq = db.select({ id: users.id }).from(users).as("sq"); const cols = getColumns(sq); await db.select(cols).from(sq);',
+    'const recent = db.$with("recent").as(db.select({ id: visits.id }).from(visits)); await db.with(recent).select({ ...getColumns(recent) }).from(recent);',
     // The file that has the columns names them.
     'import { userColumns } from "./columns"; await db.select({ ...userColumns, rank: visits.rank }).from(users);',
     "export const list = (cols: Columns) => db.select({ ...cols }).from(users);",

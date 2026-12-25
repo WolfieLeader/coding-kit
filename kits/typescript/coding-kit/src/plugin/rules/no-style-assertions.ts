@@ -18,7 +18,7 @@ const ASSERT_METHODS = new Set(["doesNotMatch", "include", "match", "notInclude"
 const ASSERTIONS = new Set(["assert", "expect"]);
 /** What stands around the classes in a pattern: a kept `\[`, then `class="[^"]*`, `\b`, `.*`, `(?:^|\s)` and the like. */
 const PATTERN_GLUE =
-  /\\([^\w\s])|\bclass(?:Name)?=|\[\^[^\]]*\][*+]?\??|\\[bBsS][*+?]?|\.[*+]\??|\(\?(?:[:=!]|<[=!])|[\^$|()"']/g;
+  /\\([^\w\s])|\bclass(?:Name)?=|\[\^[^[\]]*\][*+]?\??|\\[bBsS][*+?]?|\.[*+]\??|\(\?(?:[:=!]|<[=!])|[\^$|()"']/g;
 
 const STYLESHEET_SYNTAX =
   /@(?:keyframes|media|container|layer|starting-style)\b|\.[a-z][\w-]*:(?:hover|focus|active|before|after)/i;
@@ -83,6 +83,11 @@ function isAsserted(node: AstNode, context: RuleContext): boolean {
   const holder = closest(node, ({ type }) => type === "VariableDeclarator" || FUNCTION_TYPES.has(type));
   const variable = holder?.type === "VariableDeclarator" && holder.id ? findVariable(holder.id, context) : undefined;
   return variable?.references.some(({ identifier }) => isIn(identifier)) === true;
+}
+
+/** The classes that a pattern asks for, with a space for what stands around them. */
+export function classesInPattern(source: string): string {
+  return source.replaceAll(PATTERN_GLUE, (_, kept: string | undefined) => kept ?? " ");
 }
 
 function looksLikeTailwindClassAssertion(text: string): boolean {
@@ -150,8 +155,7 @@ export const noStyleAssertions: RuleModule = {
         }
         if (text === undefined) return;
 
-        const classes =
-          value instanceof RegExp ? text.replaceAll(PATTERN_GLUE, (_, kept: string | undefined) => kept ?? " ") : text;
+        const classes = value instanceof RegExp ? classesInPattern(text) : text;
         if (STYLESHEET_SYNTAX.test(text) || CSS_DECLARATION.test(text) || looksLikeTailwindClassAssertion(classes)) {
           context.report({ node: wanted ?? node, messageId: "styleAssertion", data: { sample: text } });
         }

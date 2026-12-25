@@ -105,11 +105,14 @@ function ctesOf(select: AstNode): readonly AstNode[] {
   return isWith ? (before.arguments ?? []) : [];
 }
 
-/** `getTableColumns(users)`, also in a const. */
+/** `getTableColumns(users)`, also in a const, and not `getColumns(recent)` of a subquery. */
 function isTableColumns(node: AstNode | undefined, context: RuleContext): boolean {
   const made = resolveConstExpr(node, context);
   const name = made?.type === "CallExpression" ? nameOf(made.callee) : undefined;
-  return name === "getTableColumns" || name === "getColumns";
+  const source = made?.arguments?.[0];
+  return (
+    (name === "getTableColumns" || name === "getColumns") && (source === undefined || !isSubquery(source, context))
+  );
 }
 
 type WholeTable = "flat" | "nested" | undefined;
@@ -274,8 +277,27 @@ function leavesFile(fn: AstNode): boolean {
   return parent?.type.startsWith("Export") === true;
 }
 
-/** Names of helpers that run a query and give back its rows: `dbQuery(() => …)`, `withRetry(() => …)`. No React hook. */
-const RUNNER_NAME = /^(?:run|with|retry|timed|traced|measured)(?![a-z])|^(?!use[A-Z])\w*[qQ]uery$/;
+/** Names of helpers that run a query and give back its rows. The docs page lists them too. */
+const RUNNERS = new Set([
+  "dbQuery",
+  "measureQuery",
+  "runQuery",
+  "timedQuery",
+  "withRetry",
+  "withSpan",
+  "withTimeout",
+  "withTrace",
+]);
+
+/** `"users.list"`, `3` and `{ retries: 3 }`. Anything else that a helper gets may map the rows, such as `toView`. */
+function isPlainValue(node: AstNode, context: RuleContext, depth = 4): boolean {
+  const value = resolveConstExpr(node, context);
+  if (value?.type === "Literal" || value?.type === "TemplateLiteral") return true;
+  if (value?.type !== "ObjectExpression" || depth === 0) return false;
+  return (value.properties ?? []).every(
+    (prop) => isAstNode(prop.value) && isPlainValue(prop.value, context, depth - 1),
+  );
+}
 
 /** Whether `fn` returns this value: in place, awaited, under a name, or as the result of a transaction in it. */
 function isReturnedBy(fn: AstNode, value: AstNode, context: RuleContext, depth = 6): boolean {
@@ -317,7 +339,9 @@ function useOfCall(call: AstNode, callback: AstNode, many: boolean, reading: Rea
     const param = helper.params?.[call.arguments?.indexOf(callback) ?? -1];
     return givesBack(helper, param, reading.context) ? useOf(call, many, reading) : undefined;
   }
-  const use = RUNNER_NAME.test(name) ? useOf(call, many, reading) : undefined;
+  const isRunner =
+    RUNNERS.has(name) && call.arguments?.every((arg) => arg === callback || isPlainValue(arg, reading.context));
+  const use = isRunner === true ? useOf(call, many, reading) : undefined;
   // It may put something around the rows, such as `{ data, error }`, so what is read here is no column.
   return typeof use === "object" ? undefined : use;
 }

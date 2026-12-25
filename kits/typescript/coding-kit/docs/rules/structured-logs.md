@@ -39,6 +39,6 @@ Require structured fields + static messages, and refuse logging `req.headers`, a
 Two options name fields that a log must have. Both are empty at first, and neither is about Effect's logs, which get their fields from `Effect.annotateLogs`:
 
 - `requiredFields: ["orgId"]` is for each log.
-- `requiredOnError: ["err"]` is for `.error()` and `.fatal()` alone. In Pino's `logger.error(err, "payment failed")` the error itself is the `err`.
+- `requiredOnError: ["err"]` is for `.error()` and `.fatal()` alone. In Pino's `logger.error(err, "payment failed")` the error itself is the `err`, and so is `new Error("no card")` or `toError(problem)` there. Pino drops one that comes after the message, `logger.error("payment failed", err)`, so that is reported.
 
 A spread counts for the fields that this file shows: `{ ...ctx }` has an `orgId` when `const ctx = { orgId }` is there, and hasn't when `ctx` comes from a parameter or another file. Write `{ ...ctx, orgId }` then.

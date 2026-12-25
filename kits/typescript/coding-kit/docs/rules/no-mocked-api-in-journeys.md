@@ -37,4 +37,4 @@ await expect(page.getByText("Order sent")).toBeVisible();
 
 Refuse `page.route()`/`context.route()` answering first-party API endpoints with an invented success in E2E journey tests; injected faults and changed copies of a real answer pass. So does the API of another site, also as a pattern: `/^https:\/\/stripe\.com\/api\//`.
 
-A pattern in a `const` of the same file is read, also in parts: `` `${api}/orders` ``. One that a helper gets from its callers isn't. Files that the site serves pass, `/api/logo.png` and `/assets/api/`, and so does a page about the API, `/docs/api/orders`.
+A pattern in a `const` of the same file is read, also in parts: `` `${api}/orders` ``. One that a helper gets from its callers isn't. Files that the site serves pass, `/api/logo.png` and `/assets/api/`, and so does a page about the API, `/docs/api/orders`. A file in the query, `/api/export?file=a.png`, makes no static file, and neither does `.json` or `.js*`.
