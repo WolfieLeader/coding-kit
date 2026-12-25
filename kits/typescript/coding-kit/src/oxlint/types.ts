@@ -240,5 +240,7 @@ export interface CodingKitConfigOptions extends CodingKitStack {
   readonly jsPlugins?: readonly ExternalPluginEntry[];
   readonly rules?: DummyRuleMap;
   readonly settings?: OxlintConfig["settings"];
+  /** Oxlint reports the TypeScript compiler's own errors too. Off by default: `tsrs --noEmit` already does. */
+  readonly typeCheck?: boolean;
   readonly pluginSpecifier?: string;
 }

@@ -9,7 +9,8 @@
 //   });
 //
 // When using `vitest run --changed`, extend `forceRerunTriggers` with runtime-read fixtures and configs
-// (spreading `...configDefaults.forceRerunTriggers` from `vitest/config`).
+// (spreading `...configDefaults.forceRerunTriggers` from `vitest/config`). Vitest matches them against absolute
+// paths, so `**/` also finds the lockfile of the workspace around this package.
 import { availableParallelism } from "node:os";
 
 // Half the cores. Of two, Vitest itself needs the other one.
@@ -26,7 +27,13 @@ export const vitestConfig = {
     },
     include: ["src/**/*.{test,spec}.ts", "test/**/*.{test,spec}.ts", "tests/**/*.{test,spec}.{ts,tsx}"],
     exclude: ["**/node_modules/**", "**/dist/**", "e2e/**"],
-    forceRerunTriggers: ["**/package.json", "**/vitest.config.*", "**/vite.config.*"],
+    forceRerunTriggers: [
+      "**/package.json",
+      "**/pnpm-lock.yaml",
+      "**/pnpm-workspace.yaml",
+      "**/vitest.config.*",
+      "**/vite.config.*",
+    ],
     clearMocks: true,
     restoreMocks: true,
     unstubEnvs: true,

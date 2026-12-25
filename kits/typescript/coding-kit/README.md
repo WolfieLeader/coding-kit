@@ -136,6 +136,8 @@ pnpm exec oxfmt --check .
 pnpm exec oxlint --type-aware --format agent
 ```
 
+`defineCodingKitConfig({ …, typeCheck: true })` makes Oxlint report the TypeScript compiler's own errors as well. It is off by default, because `tsrs --noEmit` already reports them.
+
 ## Imports 📥
 
 Only **5 entry points** exist — no tool-by-tool subpath guessing:

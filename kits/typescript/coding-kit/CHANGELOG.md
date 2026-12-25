@@ -2,6 +2,25 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## Unreleased
+
+### Added
+- **`require-select-columns` reads a query inside a helper that only runs it:** `runQuery(() => tx.select().from(users))` passed as if the helper picked the columns. A helper in the same file is read by what it returns. One from another file is read when it is named `dbQuery`, `measureQuery`, `runQuery`, `timedQuery`, `withRetry`, `withSpan`, `withTimeout` or `withTrace`, and gets nothing that could map the rows: `runQuery(() => …, toView)` passes. So does a mapper after it, `(await …).map(toView)` or `.then(toViews)`.
+- **`require-select-columns` reads a spread among the columns:** `select({ ...getTableColumns(users) })`, `select({ found: { ...users } })` and `.returning({ users })` load every column. A spread of columns from another file passes, and so does `getColumns(recent)` of a subquery.
+- **`try-holds-only-io` takes `wrappers`,** the names of your own helpers that do the I/O. With `{ wrappers: ["parsedRows"] }`, `parsedRows.parse(query)` may stand in `try`. A schema's `.parse()` there is still reported.
+- **`structured-logs` takes `requiredOnError`,** the fields that `.error()` and `.fatal()` must have, such as `["err"]`. An error as the first argument is the `err`, as in Pino. One after the message isn't: Pino drops it.
+- **`no-arbitrary-values` follows classes to a `const` of the file:** `const box = "p-[13px]"; <div className={box} />`. It also reports a size in a custom property, `[--gap:13px]`.
+- **`no-style-assertions` reads more ways to ask for a class:** a pattern (`expect(html).toMatch(/min-h-14/)`), `assert.match(html, …)`, and `.includes()` or `.match()` inside `assert(…)` or behind a name that a test asserts.
+- **`no-mocked-api-in-journeys` follows a route's pattern to a `const` of the file,** also in parts: `` `${api}/orders` ``.
+
+### Fixed
+- **`require-select-columns` no longer takes `.pipe(…)` for a column** after a query for one row: `findFirst().pipe(Effect.map(toView))`.
+- **`structured-logs` no longer takes `{ ...ctx }` for a required field.** With `requiredFields`, a spread counts only for the fields that the file shows, so a project that uses the option can get new reports.
+- **`no-inline-styles` no longer accepts every `x.style`.** `item.style` hid any property. The component's own `style` still passes: `props.style`, `rest.style`, `({ style })`, and Solid's `splitProps`.
+- **`no-inline-styles` accepts custom properties in more forms:** `` [`--${name}`] ``, `vars["--gap"] = gap`, a choice between two objects, and a function or a `useMemo` that returns nothing else.
+- **`no-type-predicates` accepts a guard that checks what it says:** `(e: unknown): e is DOMException => e instanceof DOMException`. For `e is A | B` it has to check both.
+- **`no-mocked-api-in-journeys` accepts files and pages about the API:** `/api/logo.png`, `/assets/api/` and `/docs/api/orders`. The API of another site passes when its address is in a `const`, too.
+
 ## 0.4.1
 
 ### Highlights

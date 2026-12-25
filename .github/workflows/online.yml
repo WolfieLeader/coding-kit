@@ -2,8 +2,24 @@ name: Online
 
 # Tests that require network access or Docker: Go proxy pick checks, online
 # zizmor fixtures, and PostgreSQL 18/19 database invariant template runs.
+# A pull request runs them when it changes what the root Go module's tests read, the same files as
+# goModuleTrigger in .github/scripts/verify.ts. Not a required check, so it may be left out.
 on:
   pull_request:
+    paths:
+      - .github/workflows/online.yml
+      - .golangci.yml
+      - "**/*.go"
+      - "**/go.mod"
+      - "**/go.sum"
+      - atlases/go-lint/**
+      - kits/docker/**
+      - kits/github-actions/**
+      - kits/go/**
+      - kits/kubernetes/**
+      - kits/repo/tools/**
+      - kits/sql/**
+      - kits/terraform/**
   push:
     branches: [main]
 
