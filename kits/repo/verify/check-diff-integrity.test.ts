@@ -185,13 +185,48 @@ describe("auditDiff", () => {
     "apps/web/CLAUDE.md",
     "REVIEW.md",
     "deploy/kubernetes_test.go",
+    "deploy/chart/helm_drain_test.go",
+    "architecture_test.go",
+    "Makefile",
+    "blood-lint.json",
+    "buf.yaml",
+    "zizmor.yml",
+    ".github/actionlint.yaml",
+    "scripts/code-shape.ts",
+    "scripts/install-blood.sh",
+    // The version and the SHA-256 of each tool that checks.
+    "tools/tools.tsv",
+    "kits/repo/tools/tools.tsv",
+    // What drives the app, and the list of flows it must reach.
+    "scripts/verify-cli.ts",
+    "scripts/feature-map.ts",
+    // Where the kit keeps them: a link such as `.githooks` makes these run as they are.
+    "kits/repo/githooks/pre-push",
+    "kits/repo/verify/verify.ts",
+    "kits/repo/verify/check-diff-integrity.ts",
+    "kits/repo/claude/settings.json",
   ])("lists a file that decides what passes: %s", (file) => {
     expect(auditDiff(change(file, "+x"))).toStrictEqual([`files that decide what passes: ${file}`]);
   });
 
   it("says nothing about ordinary work", () => {
     const work =
-      ["src/verify.ts", "scripts/seed.sh", "docs/hooks/use-pay.md", "deploy/pay_test.go", "deploy/web.yaml"]
+      [
+        "src/verify.ts",
+        "src/verify/feature-map.ts",
+        "src/githooks/parse.ts",
+        "scripts/seed.sh",
+        "scripts/verify-email.ts",
+        "docs/hooks/use-pay.md",
+        "deploy/pay_test.go",
+        "deploy/web.yaml",
+        "deploy/buf-values.yaml",
+        "docs/Makefile.md",
+        "scripts/install-fonts.sh",
+        "src/architecture.go",
+        "src/code-shape.ts",
+        "data/tools.tsv",
+      ]
         .map((file) => change(file, "+pay();"))
         .join("") + change("a.test.ts", "-expect(a).toBe(1);", "+expect(a).toBe(2);");
     expect(auditDiff(work)).toStrictEqual([]);

@@ -10,8 +10,8 @@ import { describe, expect, it } from "vitest";
  *
  * Enforces high-leverage CI contracts without extra YAML dependencies:
  * 1. Exact allowed workflow triggers (prevents accidental duplicate push + pull_request runs).
- * 2. Draft PRs skip heavy CI jobs and include `draft` in the concurrency key so marking ready
- *    never cancels or collides with a draft run.
+ * 2. No job skips a draft PR, unless the workflow runs again when the PR is ready. GitHub counts a
+ *    skipped required check as passed, so the draft could merge with nothing checked.
  * 3. Every Linux runner is pinned to ARM64 (`ubuntu-24.04-arm` — faster wall clock, lower cost).
  * 4. Every `actions/cache` `key` and `restore-keys` entry includes `runner.arch` to prevent
  *    cross-architecture binary cache poisoning.
@@ -23,7 +23,6 @@ export interface WorkflowContract {
   readonly expectedTriggers: readonly string[];
   readonly expectedJobs: readonly string[];
   readonly allowedRunners: readonly string[];
-  readonly requireDraftSkip?: boolean;
   readonly requireCleanWorktreeStep?: boolean;
   readonly requireJobTimeouts?: boolean;
   readonly requireCheckoutNoPersistCredentials?: boolean;
@@ -56,6 +55,20 @@ function extractIndentedKeys(section: string, indentSpaces: number): string[] {
     if (match?.[1] !== undefined) keys.push(match[1]);
   }
   return keys;
+}
+
+/** https://docs.github.com/en/pull-requests/reference/status-checks: a skipped job "will report its status as Success". */
+export function findDraftSkip(yaml: string): WorkflowViolation[] {
+  const code = yaml.replaceAll(/(^|\s)#.*$/gm, "$1");
+  const skipsDraft = extractTopLevelSection(code, "jobs").includes("pull_request.draft");
+  if (!skipsDraft || extractTopLevelSection(code, "on").includes("ready_for_review")) return [];
+  return [
+    {
+      rule: "draft-skip",
+      detail:
+        "a skipped required check counts as passed, and nothing runs again when a draft PR is ready: drop the draft condition, or list `ready_for_review` under `on.pull_request.types`",
+    },
+  ];
 }
 
 export function checkWorkflowContract(yaml: string, contract: WorkflowContract): WorkflowViolation[] {
@@ -92,21 +105,7 @@ export function checkWorkflowContract(yaml: string, contract: WorkflowContract):
     }
   }
 
-  if (contract.requireDraftSkip === true) {
-    const concurrencySection = extractTopLevelSection(yaml, "concurrency");
-    if (!concurrencySection.includes("pull_request.draft")) {
-      violations.push({
-        rule: "draft-concurrency-key",
-        detail: "concurrency group must include github.event.pull_request.draft when skipping draft PRs",
-      });
-    }
-    if (!/pull_request\.draft\s*==\s*false|!github\.event\.pull_request\.draft/.test(jobsSection)) {
-      violations.push({
-        rule: "draft-skip",
-        detail: "heavy CI jobs must skip draft PRs via pull_request.draft == false",
-      });
-    }
-  }
+  violations.push(...findDraftSkip(yaml));
 
   if (contract.requireCleanWorktreeStep === true && !yaml.includes("git status --porcelain")) {
     violations.push({
@@ -238,7 +237,7 @@ export function checkSingleSharedDbContainer(
 }
 
 describe("CI workflow & container guards", () => {
-  it("verifies kits/github-actions/templates/verify.yml honors ARM64 runner, triggers, draft skip, and clean-worktree gate", () => {
+  it("verifies kits/github-actions/templates/verify.yml honors ARM64 runner, triggers, and clean-worktree gate", () => {
     const verifyYmlPath = resolve(
       fileURLToPath(new URL("../../../github-actions/templates/verify.yml", import.meta.url)),
     );
@@ -249,7 +248,6 @@ describe("CI workflow & container guards", () => {
         expectedTriggers: ["merge_group", "pull_request", "push"],
         expectedJobs: ["verify"],
         allowedRunners: ["ubuntu-24.04-arm"],
-        requireDraftSkip: true,
         requireCleanWorktreeStep: true,
         requireJobTimeouts: true,
         requireCheckoutNoPersistCredentials: true,
@@ -258,7 +256,7 @@ describe("CI workflow & container guards", () => {
     ).toStrictEqual([]);
   });
 
-  it("verifies kits/github-actions/templates/image.yml honors ARM64 runner, triggers, draft skip, timeouts, and a separate publish job", () => {
+  it("verifies kits/github-actions/templates/image.yml honors ARM64 runner, triggers, timeouts, and a separate publish job", () => {
     const imageYmlPath = resolve(
       fileURLToPath(new URL("../../../github-actions/templates/image.yml", import.meta.url)),
     );
@@ -269,7 +267,6 @@ describe("CI workflow & container guards", () => {
         expectedTriggers: ["merge_group", "pull_request", "push"],
         expectedJobs: ["image", "publish"],
         allowedRunners: ["ubuntu-24.04-arm"],
-        requireDraftSkip: true,
         requireJobTimeouts: true,
         requireCheckoutNoPersistCredentials: true,
         forbidWorkflowLevelPrPaths: true,
@@ -277,7 +274,7 @@ describe("CI workflow & container guards", () => {
     ).toStrictEqual([]);
   });
 
-  it("rejects x86 runners, missing runner.arch in cache keys, missing draft skip, missing timeouts/persist-credentials, workflow PR paths, and extra jobs", () => {
+  it("rejects x86 runners, missing runner.arch in cache keys, a draft skip, missing timeouts/persist-credentials, workflow PR paths, and extra jobs", () => {
     const badYaml = `name: Bad
 on:
   pull_request:
@@ -288,6 +285,7 @@ concurrency:
   group: ci-\${{ github.ref }}
 jobs:
   verify:
+    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
@@ -304,7 +302,6 @@ jobs:
       expectedTriggers: ["pull_request"],
       expectedJobs: ["verify"],
       allowedRunners: ["ubuntu-24.04-arm"],
-      requireDraftSkip: true,
       requireCleanWorktreeStep: true,
       requireJobTimeouts: true,
       requireCheckoutNoPersistCredentials: true,
@@ -317,7 +314,6 @@ jobs:
         "triggers",
         "jobs",
         "runner-pin",
-        "draft-concurrency-key",
         "draft-skip",
         "clean-worktree-gate",
         "workflow-level-pr-paths",
@@ -327,6 +323,37 @@ jobs:
         "cache-restore-key-arch",
       ]),
     );
+  });
+
+  it("finds a workflow template that skips a draft and doesn't run again when it is ready: none", () => {
+    const templates = fileURLToPath(new URL("../../../github-actions/templates/", import.meta.url));
+    const files = readdirSync(templates).filter((file) => file.endsWith(".yml"));
+    expect(files).toContain("verify.yml");
+    expect(files.filter((file) => findDraftSkip(readFileSync(join(templates, file), "utf8")).length > 0)).toStrictEqual(
+      [],
+    );
+  });
+
+  const guarded = (on: string, condition: string): string =>
+    `on:\n${on}\njobs:\n  verify:\n    ${condition}\n    runs-on: ubuntu-24.04-arm\n`;
+  const SKIP = "if: github.event_name != 'pull_request' || github.event.pull_request.draft == false";
+
+  it.each([
+    ["no list of events", "  pull_request:", SKIP],
+    ["a list without ready_for_review", "  pull_request:\n    types: [opened, synchronize, reopened]", SKIP],
+    ["ready_for_review only in a comment", "  pull_request: # not ready_for_review", SKIP],
+    ["another way to write it", "  pull_request:", `if: \${{ !github.event.pull_request.draft }}`],
+    ["a condition over two lines", "  pull_request:", "if: >-\n      !github.event.pull_request.draft"],
+  ])("reports a job that skips a draft, with %s", (_, on, condition) => {
+    expect(findDraftSkip(guarded(on, condition)).map(({ rule }) => rule)).toStrictEqual(["draft-skip"]);
+  });
+
+  it.each([
+    ["runs again when the draft is ready", "  pull_request:\n    types: [synchronize, ready_for_review]", SKIP],
+    ["checks a draft too", "  pull_request:", "if: github.event_name == 'pull_request'"],
+    ["names a draft in a comment", "  pull_request:", "# No pull_request.draft condition here."],
+  ])("accepts a workflow that %s", (_, on, condition) => {
+    expect(findDraftSkip(guarded(on, condition))).toStrictEqual([]);
   });
 
   it("flags test files spawning per-file DB containers unless allowlisted", () => {

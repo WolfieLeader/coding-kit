@@ -12,8 +12,20 @@ All notable changes to `coding-kit` are documented in this file.
 - **`no-arbitrary-values` follows classes to a `const` of the file:** `const box = "p-[13px]"; <div className={box} />`. It also reports a size in a custom property, `[--gap:13px]`.
 - **`no-style-assertions` reads more ways to ask for a class:** a pattern (`expect(html).toMatch(/min-h-14/)`), `assert.match(html, …)`, and `.includes()` or `.match()` inside `assert(…)` or behind a name that a test asserts.
 - **`no-mocked-api-in-journeys` follows a route's pattern to a `const` of the file,** also in parts: `` `${api}/orders` ``.
+- **`defineCodingKitConfig()` takes `typeCheck: true`** (default `false`) to run Oxlint type-checking in the same pass.
+- **`repo/claude/hooks/git-restore.mts` stops `git restore src/a.ts`,** which throws away changes that no commit has, also behind `xargs`, `time` or `do`. A deny rule can't tell it from `git restore --staged`, which still passes. Copy it to `.claude/hooks/` with the new `settings.json`: from Claude Code v2.1.295 on, a missing hook stops the command.
+- **`repo/verify/suite-lock.ts` reads `SUITE_LOCK_DIR`,** or takes `lockDir`, so a test never touches the lock that your worktrees share.
+
+### Changed
+- **`repo/claude/settings.json` closes more ways to lose work:** `git checkout main -- src/a.ts`, and `git -C <path>` before `checkout --`, `push --tags` or `push --follow-tags`. It also stops a pushed Go module tag, such as `api/v0.4.0`. It asks before every form of `git worktree remove -f`.
+- **`repo/verify/check-diff-integrity.ts` lists changes to more files that decide what passes,** such as `scripts/verify-cli.ts`, `Makefile`, `zizmor.yml` and `tools/tools.tsv`.
+- **`repo/verify/suite-lock.ts` lets a run inside another run wait half as long.** It waits for a lock that the outer run holds, and now says so while that one still listens.
+- **`repo/REVIEW.md` names the worst failure, and stops at five nits.** `repo/AGENTS.md` lets an agent try another explanation after a failed fix, and asks for no extra checks except on risky work.
 
 ### Fixed
+- **`templates/testing/vitest.config.ts` reruns tests on `**/pnpm-lock.yaml` and `**/pnpm-workspace.yaml` changes.** Dependency bumps under `--changed` previously ran zero tests.
+- **`github-actions/templates/verify.yml` and `image.yml` check draft pull requests too.** They skipped them, GitHub counts a skipped required check as passed, and nothing ran again when the draft was ready: it could merge unchecked. If you copied one, delete the job's `if:` line.
+- **`repo/verify/suite-lock.ts` takes over the lock of a crashed run whose process number the system gave to a new process.** The next run waited until its time was up.
 - **`require-select-columns` no longer takes `.pipe(…)` for a column** after a query for one row: `findFirst().pipe(Effect.map(toView))`.
 - **`structured-logs` no longer takes `{ ...ctx }` for a required field.** With `requiredFields`, a spread counts only for the fields that the file shows, so a project that uses the option can get new reports.
 - **`no-inline-styles` no longer accepts every `x.style`.** `item.style` hid any property. The component's own `style` still passes: `props.style`, `rest.style`, `({ style })`, and Solid's `splitProps`.

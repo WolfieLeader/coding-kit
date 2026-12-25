@@ -24,15 +24,11 @@ This repository is public (`WolfieLeader/coding-kit`, npm package `coding-kit`).
 
 ## Map
 
-What a folder's own `README.md` doesn't say at once:
+What the folders don't show:
 
-| Path | Know this |
-| --- | --- |
-| `.githooks/` | A link to `kits/repo/githooks/`: this repository runs the hooks it ships |
-| `.agents/skills`, `.claude/skills` | Links to `skills/`. Claude Code reads only `.claude/skills` |
-| `kits/` | `kits/repo` is what every repository gets. `kits/typescript/coding-kit` is the npm package, with 100 custom Oxlint rules. `kits/go/analyzers` and `kits/go/validate` are Go modules, and `kits/blood` is a Blood package, each with its own releases |
-| `corpus/` | Every report that the TypeScript and Go rules make on 15 pinned public repositories, with labels, and each rule's score |
-| `invariants/` | Each rule that two or more kits share, with the cases that TypeScript, Go and Blood must agree on |
+- **Links:** `.githooks`, `.betterleaks.toml` and `.claude/hooks` lead into `kits/repo/`, so an edit there also changes what this repository runs. `.agents/skills` and `.claude/skills` lead to `skills/`; Claude Code reads only the second.
+- **Releases:** the npm package `kits/typescript/coding-kit`, with 100 custom Oxlint rules, the Go modules `kits/go/analyzers` and `kits/go/validate`, and the Blood package `kits/blood` each have their own. People copy the rest from a commit.
+- **Shared rules:** a rule that two or more kits have needs its cases in `invariants/`, where TypeScript, Go and Blood must agree.
 
 ## Commands
 

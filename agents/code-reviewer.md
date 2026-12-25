@@ -16,10 +16,10 @@ Read the full diff and inspect surrounding context for every modified file:
 
 1. **Premise validity:**
    - Check whether the diff solves the real root cause or papers over a symptom.
-   - Verify every assumption about upstream callers, downstream APIs, library behavior, and error paths against the actual codebase.
+   - Verify the assumptions that the change depends on, about its callers, the APIs it uses, and their errors, against the actual codebase.
 2. **Correctness and edge cases:**
-   - Off-by-one bounds, nil/undefined/empty inputs, zero values, encoding/escaping, timezone/UTC handling, resource cleanup (`Close`, abort signals, leaked timers/goroutines), and partial error handling.
-   - Behavior under concurrent calls or unexpected ordering.
+   - Report a failure that a real caller, input or order of events can reach, and name it. Leave out what a type, a check upstream or the framework already rules out.
+   - Look where this diff can plausibly break: bounds and empty values, encoding and time zones, cleanup and partial errors, and concurrent calls when the code can have them.
 3. **Test quality and regression proof:**
    - For bug fixes: would the new regression test genuinely **fail** without the production fix and **pass** with it?
    - For each test added or changed: which realistic mistake in the code would make it fail? If there is none, say to delete or rewrite it. Don't ask for more tests to have more.

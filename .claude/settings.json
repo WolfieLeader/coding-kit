@@ -11,6 +11,23 @@
     "**/vendor/**/CLAUDE.md",
     "**/vendor/**/AGENTS.md"
   ],
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*restore*)",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/git-restore.mts"],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  },
   "permissions": {
     "allow": [
       "mcp__gopls__go_diagnostics",
@@ -85,9 +102,13 @@
       "Bash(gh pr merge *--admin*)",
       "Bash(git push *--tags*)",
       "Bash(git push *--follow-tags*)",
+      "Bash(git -C * push *--tags*)",
+      "Bash(git -C * push *--follow-tags*)",
       "Bash(git push *refs/tags/*)",
       "Bash(git push * v0.*)",
       "Bash(git push * v1.*)",
+      "Bash(git push * */v0.*.*)",
+      "Bash(git push * */v1.*.*)",
       "Bash(git push * kits/go/*)",
       "Bash(git push * kits/blood/*)",
       "Bash(git push *--force)",
@@ -103,7 +124,9 @@
       "Bash(git clean -*f*)",
       "Bash(git checkout .)",
       "Bash(git checkout -- *)",
-      "Bash(git checkout HEAD -- *)",
+      "Bash(git checkout * -- *)",
+      "Bash(git -C * checkout -- *)",
+      "Bash(git -C * checkout * -- *)",
       "Bash(git checkout -f *)",
       "Bash(git checkout --force *)",
       "Bash(git switch --discard-changes *)",
@@ -127,7 +150,12 @@
       "Bash(git stash clear*)"
     ],
     "ask": [
-      "Bash(git worktree remove --force *)",
+      "Bash(git worktree remove *--force*)",
+      "Bash(git worktree remove -f*)",
+      "Bash(git worktree remove * -f*)",
+      "Bash(git -C * worktree remove *--force*)",
+      "Bash(git -C * worktree remove -f*)",
+      "Bash(git -C * worktree remove * -f*)",
       "Bash(git branch -D *)",
       "Bash(git config *core.hooksPath*)",
       "Bash(gh pr merge *)",

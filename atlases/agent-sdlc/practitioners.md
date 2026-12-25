@@ -120,7 +120,7 @@ Essays, guides, and architectural frameworks published by AI labs, platform engi
 
 ## Claude Code team — Instructions, harness structure, verification and review
 
-Four posts on claude.dev, read on 2026-12-22. The benchmark numbers are the authors' own, on what they call "a toy support-desk benchmark".
+Five posts on claude.dev, read on 2026-12-22; the fifth, and what the second says about cloud sessions and Stop hooks, on 2026-12-25. The numbers are the authors' own. The first post's come from what it calls "a toy support-desk benchmark".
 
 - **Lance Martin, "Unhobbling agent harnesses", 2026-12-08**, https://claude.dev/blog/unhobbling-agent-harnesses/
   - **Structure that stopped helping:** "a verification ritual telling the agent to look the order up again after any refund or escalation raised cost by ~23% per ticket", "a reviewer that checks every tool call raised cost per ticket by ~89% and didn’t improve accuracy", a mandate to delegate fact-finding raised it ~55%, and a booster ("be extra careful on every ticket") 11%.
@@ -129,6 +129,13 @@ Four posts on claude.dev, read on 2026-12-22. The benchmark numbers are the auth
 - **Lydia Hallie, "Rethinking Claude Code best practices", 2026-12-16**, https://claude.dev/blog/rethinking-claude-code-best-practices/
   - **What belongs in the file:** "Your CLAUDE.md file should really only include the things that Claude cannot see from your code".
   - **Hard rules:** "A never or always in your CLAUDE.md is still up to the model. So if it really can't be broken, it should be a deny rule, a hook or a CI check."
+  - **Exit code of a Stop hook:** after `0` Claude stops; after `2` it "can't stop yet, so it reads what's on stderr and tries again"; after "1 or anything else" Claude Code "assumes the hook itself broke, not your check", and Claude "just finishes without trying again".
+  - **Limits of a Stop hook:** the post's script gives up after three tries ("we do the same on our team"), which "does mean failing code can still get past this hook". "A hook gets cancelled after ten minutes, and then Claude can just stop." Hooks run outside the sandbox, so the script runs the checks only when `CLAUDE_CODE_REMOTE` is `true`.
+  - **What a cloud session inherits:** with one repository it reads the deny rules and hooks of the repository's `.claude/settings.json`. "Your deny rules and hooks only come along when the session has one repo. They also don't cover the built-in GitHub tools, so it's your branch rules that really stop a merge." `~/.claude/settings.json` and the sandbox settings stay behind.
+  - **What a project's cloud thread inherits:** the root `CLAUDE.md`, "usually" the skills, and CI on the pull request, but no deny rules and no hooks from the repository.
+  - **Files off limits:** the post denies `Edit` on `/.claude/hooks/**`, `/.claude/settings*.json` and `/scripts/check.sh`, and adds that in the cloud "a script could still change those tests".
+  - **Required checks:** "A skipped job also counts as passed, so you don't want it behind a condition." For people who work alone: "you can't approve your own PR, so then you can skip the review, as long as a merge doesn't deploy by itself."
+  - **`REVIEW.md`:** its example says what failure means in the repository, asks for a file and a line, and ends: "Style and naming are a Nit. Report five of those at most." One of the team's pull requests "went through more than fifty rounds of review and fixes overnight".
 - **Addy Osmani, "How the Claude Code team thinks about verification", 2026-11-16**, https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/
   - **Out of reach:** "If a change can modify the check that judges it, the check is broken. Code Review reads the REVIEW.md file from the base or default branch, never from the pull request's changes."
   - **Triggers:** the team keeps "a reliability checklist with 39 items, each with a trigger that can be read from a diff, a check, and the incidents or PRs behind it"; the reviewer checks only the items whose trigger matches, "usually 3 to 10".
@@ -138,6 +145,15 @@ Four posts on claude.dev, read on 2026-12-22. The benchmark numbers are the auth
   - **What to measure against:** review comments "can be subjective", so the team built its eval from outcomes: incidents, public issues, reverts, fix-forwards and failed canary releases.
   - **Reported results:** "By the end of September, Code Review was catching close to 80% of the real incidents in our eval." Reverts per 1,000 merged changes fell from 4.9 in June to 1.6 in October 2026, over more than seven times as many changes.
   - **A simpler gate worked better:** a decision tree over files, risk and size had fine recall, but "we were flagging too many safe changes as issues".
+- **Addy Osmani, "Getting the most out of Opus 5.6", 2026-12-21**, https://claude.dev/blog/getting-the-most-out-of-opus-5-6/
+  - **More checking by default:** "Opus 5.6 does more checks than Opus 5.5 and waits for them to finish, so some tasks take longer."
+  - **Its example for `CLAUDE.md`:** "Run the tests for what you changed, once. Run the full suite once at the end." "Don't benchmark, compare old and new, or re-run passing tests unless I ask." "For a bug that's hard to reproduce, or a risky change like a migration, check as much as you need to."
+  - **Deference to other agents:** "Opus 5.6 will stop if an agent objects, even if the objection isn't valid." The post's line against it: "Do independent thinking. Don't just blindly trust/obey other bots." One team of agents "asked another agent for permission 61,435 times in a single day".
+  - **Goal over steps:** "when there's a score, a failing test, or a number to beat, give it that, but keep the rest open-ended."
+  - **A named slowdown:** asked to measure first and fix the biggest cause in Python-Markdown 3.11.4, Opus 5.6 found the biggest one in 5 of 5 runs, and Opus 5.5 in 2 of 5, both at medium effort.
+  - **Effort:** medium is the default. "The levels don't map across models", so the post says to test again what was set for Opus 5.5.
+  - **Old writing rules:** "A rule like \"sacrifice grammar\" can make Opus 5.6's replies hard to read." `/doctor prompt-audit` "can find rules like that".
+  - **Which model:** Opus 5.6 at medium for "Common features and bug fixes"; Fable 5.2 for "Managing a large team of agents, or days of unattended work".
 
 ## OpenAI — Rethinking skills and prompts for GPT-6 Astra
 

@@ -6,13 +6,15 @@ Read-only specialist reviewer prompts designed to run in a **fresh context windo
 
 | Reviewer | Focus | Trigger when |
 | --- | --- | --- |
-| [`security-auditor`](security-auditor.md) | Auth, trust boundaries, secrets, injection (SQLi/SSRF/XSS/redirect/ReDoS), permissions, supply chain | Diff adds or modifies unverified security-sensitive logic, external inputs, auth, or dependency/CI pins |
-| [`data-integrity-reviewer`](data-integrity-reviewer.md) | DB schemas, migrations, locks/rewrites, idempotency, race conditions, append-only and erasure invariants | Diff touches SQL migrations, ORM writes, transactions, queues, webhooks, or billing/ledger state |
-| [`invariant-reviewer`](invariant-reviewer.md) | Repository invariants, state-machine transitions, cross-module contracts | Diff modifies state transitions, shared domain types, or multi-module contracts |
-| [`plan-reviewer`](plan-reviewer.md) | Pre-code architectural plan critique (premises, failure modes, KISS/YAGNI, testability, rollback) | Before implementing large, multi-file, security-sensitive, or hard-to-reverse changes |
-| [`code-reviewer`](code-reviewer.md) | General diff correctness, edge cases, premise validity, test quality, and dead code | Non-trivial implementation diffs before opening or merging a PR |
+| [`security-auditor`](security-auditor.md) | Auth, trust boundaries, secrets, injection (SQLi/SSRF/XSS/redirect/ReDoS), permissions, supply chain | New logic for auth, external input, permissions or secrets, or a new source for a dependency or CI pin |
+| [`data-integrity-reviewer`](data-integrity-reviewer.md) | DB schemas, migrations, locks/rewrites, idempotency, race conditions, append-only and erasure invariants | New logic in migrations, transactions, queues, webhooks, or billing/ledger state |
+| [`invariant-reviewer`](invariant-reviewer.md) | Repository invariants, state-machine transitions, cross-module contracts | New state transitions, or a changed contract that several modules rely on |
+| [`plan-reviewer`](plan-reviewer.md) | Pre-code architectural plan critique (premises, failure modes, KISS/YAGNI, testability, rollback) | Before a change that is hard to reverse, or that sets a contract between modules |
+| [`code-reviewer`](code-reviewer.md) | General diff correctness, edge cases, premise validity, test quality, and dead code | New logic on another high-risk path, such as concurrency or infrastructure |
 
 ## When to run vs. skip
+
+These are tools for risky changes that nobody has verified yet, and not a team that every change must pass. Pick the one whose row fits; take a second only for a second, separate risk.
 
 **Run a fresh-context reviewer when:**
 

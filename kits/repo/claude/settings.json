@@ -5,6 +5,23 @@
     "pr": "",
     "sessionUrl": false
   },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*restore*)",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/git-restore.mts"],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  },
   "permissions": {
     "deny": [
       "Read(**/.env)",
@@ -46,9 +63,13 @@
       "Bash(gh pr merge *--admin*)",
       "Bash(git push *--tags*)",
       "Bash(git push *--follow-tags*)",
+      "Bash(git -C * push *--tags*)",
+      "Bash(git -C * push *--follow-tags*)",
       "Bash(git push *refs/tags/*)",
       "Bash(git push * v0.*)",
       "Bash(git push * v1.*)",
+      "Bash(git push * */v0.*.*)",
+      "Bash(git push * */v1.*.*)",
       "Bash(git push *--force)",
       "Bash(git push *--force *)",
       "Bash(git push -f *)",
@@ -62,7 +83,9 @@
       "Bash(git clean -*f*)",
       "Bash(git checkout .)",
       "Bash(git checkout -- *)",
-      "Bash(git checkout HEAD -- *)",
+      "Bash(git checkout * -- *)",
+      "Bash(git -C * checkout -- *)",
+      "Bash(git -C * checkout * -- *)",
       "Bash(git checkout -f *)",
       "Bash(git checkout --force *)",
       "Bash(git switch --discard-changes *)",
@@ -87,7 +110,12 @@
     ],
     "ask": [
       "Bash(git branch -D *)",
-      "Bash(git worktree remove --force *)",
+      "Bash(git worktree remove *--force*)",
+      "Bash(git worktree remove -f*)",
+      "Bash(git worktree remove * -f*)",
+      "Bash(git -C * worktree remove *--force*)",
+      "Bash(git -C * worktree remove -f*)",
+      "Bash(git -C * worktree remove * -f*)",
       "Bash(git config *core.hooksPath*)",
       "Bash(gh pr merge *)",
       "Bash(gh repo delete *)",

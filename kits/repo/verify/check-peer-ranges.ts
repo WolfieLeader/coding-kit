@@ -42,16 +42,6 @@ function parseSemver(raw: string): ParsedSemver | undefined {
   };
 }
 
-export function parseBaseSemver(raw: string): SemverTuple | undefined {
-  const stripped = raw
-    .trim()
-    .replace(/^[~^=]/, "")
-    .trim();
-  const parsed = parseSemver(stripped);
-  if (parsed === undefined) return undefined;
-  return [parsed.major, parsed.minor, parsed.patch];
-}
-
 function comparePrerelease(a: string | undefined, b: string | undefined): number {
   if (a === b) return 0;
   // A release version is always greater than a prerelease of the same core tuple.

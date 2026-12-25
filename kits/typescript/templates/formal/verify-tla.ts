@@ -11,6 +11,11 @@ export type TlcCommand = {
   readonly baseArgs: readonly string[];
 };
 
+/**
+ * Where package managers and images put the Java checker. The `tla-ts` package needs no jar, and your lockfile pins it.
+ * To download the jar yourself, check it against a SHA-256 that you keep, or take it from a release that GitHub marks
+ * immutable. A tag is no pin: `tlaplus/tlaplus` builds the files of its `v1.8.0` release again as `master` moves.
+ */
 const DEFAULT_JAR_LOCATIONS: readonly string[] = [
   "/usr/local/lib/tla2tools.jar",
   "/opt/homebrew/share/tla2tools.jar",
@@ -151,7 +156,7 @@ function main(): void {
   const tlc = resolveTlcCommand();
   if (tlc === null) {
     console.error(
-      "verify-tla: neither `tla` (`tla-ts`) nor `tlc` / TLA2TOOLS_JAR found. Install `tla` or TLC to run formal checks.",
+      "verify-tla: neither `tla` (`tla-ts`) nor `tlc` / TLA2TOOLS_JAR found. Install `tla` or TLC to run formal checks, and check a downloaded tla2tools.jar against a SHA-256: the files of its v1.8.0 release change.",
     );
     process.exit(1);
   }
