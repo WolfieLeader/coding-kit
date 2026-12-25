@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
@@ -66,6 +67,9 @@ describe("selectSteps", () => {
     // .github/scripts/verify.ts runs its steps with these two.
     ["kits/repo/verify/verify.ts", "verify unit tests"],
     ["kits/repo/verify/suite-lock.ts", "verify unit tests"],
+    // This file runs the secret scan of each template.
+    ["kits/go/templates/Makefile", "verify unit tests"],
+    ["kits/github-actions/templates/security.yml", "verify unit tests"],
     // .github/scripts/release-workflows.test.ts compares the workflows with the parts, and with the branch rules.
     [".github/scripts/verify.ts", "release unit tests"],
     [".github/rulesets/main.json", "release unit tests"],
@@ -233,6 +237,62 @@ describe("selectSteps", () => {
       expect(vitestStep?.args.some((arg) => arg.startsWith("--maxWorkers="))).toBe(true);
       const oxfmtStep = fullSteps.find((step) => step.name === "oxfmt");
       expect(oxfmtStep?.args.some((arg) => arg.startsWith("--threads="))).toBe(true);
+    }
+  });
+});
+
+// betterleaks reads no merge commit unless it is told to, so a secret typed while a conflict is solved stays unseen.
+describe("the secret scan", () => {
+  const step = selectSteps([]).find(({ name }) => name === "betterleaks");
+  const commandIn = (file: string): readonly string[] => {
+    const command = /betterleaks git .*/.exec(readFileSync(resolve(root, file), "utf8"))?.[0];
+    return ["sh", "-c", command ?? "exit 2"];
+  };
+
+  it.each([
+    [".github/scripts/verify.ts", ["betterleaks", ...(step?.args ?? [])]],
+    [
+      "kits/repo/verify/verify.ts",
+      [process.execPath, resolve(root, "kits/repo/verify/verify.ts"), "--base=origin/main", "--part=betterleaks"],
+    ],
+    ["kits/go/templates/Makefile", commandIn("kits/go/templates/Makefile")],
+    ["kits/github-actions/templates/security.yml", commandIn("kits/github-actions/templates/security.yml")],
+  ])("of %s finds a secret that only a merge commit adds", (_, [program = "", ...args]) => {
+    const dir = mkdtempSync(join(tmpdir(), "merge-secret-"));
+    const env = { ...process.env, CI: "true", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
+    const git = (...given: readonly string[]): number | null =>
+      spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...given], { cwd: dir, env })
+        .status;
+    const save = (text: string, ...commit: readonly string[]): void => {
+      writeFileSync(join(dir, "a.txt"), text);
+      git("add", ".");
+      expect(git("commit", "-q", ...commit)).toBe(0);
+    };
+    const scan = (): { readonly status: number | null; readonly said: string } => {
+      const { status, stdout, stderr } = spawnSync(program, args, { cwd: dir, env, encoding: "utf8" });
+      return { status, said: `${stdout}${stderr}` };
+    };
+    try {
+      git("init", "-q", "-b", "main");
+      copyFileSync(resolve(root, "kits/repo/betterleaks.toml"), join(dir, ".betterleaks.toml"));
+      save("base\n", "-m", "init");
+      git("switch", "-q", "-c", "feature");
+      save("feature\n", "-m", "feature");
+      git("switch", "-q", "main");
+      save("main\n", "-m", "main");
+      git("update-ref", "refs/remotes/origin/main", "main");
+      git("switch", "-q", "feature");
+      expect(git("merge", "main")).toBe(1);
+      save("both\n", "-m", "merge");
+      expect(scan()).toMatchObject({ status: 0 });
+
+      const token = `ghp_${createHash("sha256").update("made up").digest("hex").slice(0, 36)}`;
+      save(`token = ${token}\n`, "--amend", "--no-edit");
+      const { status, said } = scan();
+      expect(said).toContain("github-pat");
+      expect(status).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

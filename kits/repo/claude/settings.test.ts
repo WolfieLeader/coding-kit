@@ -1,10 +1,10 @@
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import repo from "../../../.claude/settings.json" with { type: "json" };
 import template from "./settings.json" with { type: "json" };
@@ -30,8 +30,13 @@ const LOSES_WORK =
 const ROOT = join(import.meta.dirname, "../../..");
 
 /** The hooks that see a shell command before it runs. */
-function bashHooks({ hooks }: Settings): readonly Hook[] {
+function bashHandlers({ hooks }: Settings): readonly Hook[] {
   return hooks.PreToolUse.filter(({ matcher }) => matcher === "Bash").flatMap((group) => group.hooks);
+}
+
+/** The programs that they run, each once: an `if` holds one rule, so a program that reads two commands has two hooks. */
+function bashHooks(settings: Settings): readonly Hook[] {
+  return [...new Map(bashHandlers(settings).map((hook) => [hook.args.join(" "), hook])).values()];
 }
 
 /**
@@ -42,8 +47,8 @@ function argsOf(hook: Hook, root = ROOT): string[] {
   return hook.args.map((arg) => arg.replace(/^\$\{CLAUDE_PROJECT_DIR\}/, root));
 }
 
-function bashCall(command: string): string {
-  return JSON.stringify({ tool_name: "Bash", tool_input: { command } });
+function bashCall(command: string, cwd = ROOT): string {
+  return JSON.stringify({ cwd, tool_name: "Bash", tool_input: { command } });
 }
 
 function runHookOn(hook: Hook, input: string, root = ROOT): { readonly status: number | null; readonly said: string } {
@@ -60,10 +65,10 @@ function runHook(hook: Hook, command: string, root = ROOT): ReturnType<typeof ru
 
 /** A hook that stops a command comes before every rule, and deny rules before ask rules, whatever their order. */
 function decide(settings: Settings, command: string): "deny" | "ask" | "neither" {
-  const ran = bashHooks(settings)
+  const ran = bashHandlers(settings)
     .filter((hook) => matches(hook.if, command))
     .map((hook) => runHook(hook, command));
-  // Any other code is a hook that broke, and then the command runs.
+  // Any other code is a hook that broke. `onFailure` stops the command then, but not for what is in it.
   expect(ran.filter(({ status }) => status !== 0 && status !== 2)).toStrictEqual([]);
   if (ran.some(({ status }) => status === 2)) return "deny";
   const { permissions } = settings;
@@ -241,6 +246,31 @@ describe("Claude Code settings template", () => {
     "git push origin +feature",
     "git commit --no-verify -m x",
     "gh pr merge 12 --admin",
+    // The same in another folder.
+    "git -C ../w push --force",
+    "git -C ../w push --force origin feature",
+    "git -C ../w push origin feature --force",
+    "git -C ../w push -f",
+    "git -C ../w push -f origin feature",
+    "git -C ../w push origin feature -f",
+    "git -C ../w push origin -f feature",
+    "git -C ../w push origin +feature",
+    "git -C ../w clean -fd",
+    "git -C ../w clean -xdf",
+    "git -C ../w clean -d --force",
+    "git -C ../w stash drop",
+    "git -C ../w stash drop stash@{1}",
+    "git -C ../w stash clear",
+    "git -C ../w checkout .",
+    "git -C ../w checkout -f",
+    "git -C ../w checkout -f main",
+    "git -C ../w checkout --force",
+    "git -C ../w checkout --force main",
+    "git -C ../w switch --discard-changes main",
+    "git -C ../w switch -f main",
+    "git -C ../w switch --force main",
+    "git -C ../w switch main -f",
+    "git -C ../w switch main --force",
   ])("denies %j", (command) => {
     expect(decide(template, command)).toBe("deny");
   });
@@ -299,6 +329,17 @@ describe("Claude Code settings template", () => {
     "git stash push -u -m wip",
     "git branch -d merged",
     "gh pr view 12",
+    "git -C ../w push",
+    "git -C ../w push --force-with-lease",
+    "git -C ../w push --force-with-lease origin feature",
+    "git -C ../w push origin feature --force-with-lease --force-if-includes",
+    "git -C ../w push -u origin fix/first-force",
+    "git -C ../w clean -nd",
+    "git -C ../w stash list",
+    "git -C ../w stash push -u -m wip",
+    "git -C ../w checkout -b fix/new",
+    "git -C ../w switch main",
+    "git -C ../w switch -c fix/new-flag",
     "terraform plan",
     "kubectl get pods",
   ])("leaves %j alone", (command) => {
@@ -382,7 +423,7 @@ describe("Claude Code settings template", () => {
   // https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails: without it, a hook that is missing,
   // crashes or takes too long lets the command run.
   it("stops the command when a hook fails or hangs", () => {
-    for (const hook of bashHooks(template)) expect(hook).toMatchObject({ onFailure: "block", timeout: 10 });
+    for (const hook of bashHandlers(template)) expect(hook).toMatchObject({ onFailure: "block", timeout: 10 });
   });
 
   // Far more than a command has. A hook that reads a part again for each part before it takes minutes here.
@@ -407,7 +448,7 @@ describe("Claude Code settings template", () => {
     [50, LOSES_WORK],
     [
       50_000,
-      "The hook that looks for git restore can't read this command, so it doesn't run. RangeError: its commands are nested too deep",
+      "The hook that looks for git restore and git checkout can't read this command, so it doesn't run. RangeError: its commands are nested too deep",
     ],
   ])("answers a git restore that is %i commands deep", (depth, said) => {
     const input = bashCall(`${"$(".repeat(depth)}git restore a.ts${")".repeat(depth)}`);
@@ -452,6 +493,106 @@ describe("Claude Code settings template", () => {
     expect(bashHooks(template).map((hook) => runHook(hook, "git restore src/a.ts").said)).toStrictEqual([LOSES_WORK]);
   });
 
+  describe("a git checkout in a repository", () => {
+    let dir = "";
+    const git = (...args: readonly string[]): unknown =>
+      execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+        cwd: dir,
+        env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
+      });
+
+    beforeAll(() => {
+      dir = mkdtempSync(join(tmpdir(), "coding-kit-checkout-"));
+      for (const folder of ["src", "web", "main", "docs"]) mkdirSync(join(dir, folder));
+      for (const file of ["src/a.ts", "src/a b.ts", "web/app.ts", "main/x.ts", "docs/x.md"]) {
+        writeFileSync(join(dir, file), "");
+      }
+      git("init", "-q", "-b", "main");
+      git("add", ".");
+      git("commit", "-q", "--no-verify", "-m", "init");
+    });
+    afterAll(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    it.each([
+      "git checkout src/a.ts",
+      "git checkout HEAD src/a.ts",
+      "git checkout HEAD~1 gone.ts src/a.ts",
+      "git checkout -q src/a.ts",
+      "git checkout --ours src/a.ts",
+      "git checkout 'src/a b.ts'",
+      "git checkout src",
+      "git checkout ./main",
+      // A folder that no branch is named after.
+      "git checkout docs",
+      // With a second name, the first is where the files come from.
+      "git checkout main docs",
+      "git checkout HEAD .",
+      // The shell or git finds the files, and no branch can have such a name.
+      "git checkout src/*.ts",
+      "git checkout HEAD 'src/?.ts'",
+      "git checkout src/{a,b}.ts",
+      "git checkout ':(glob)src/**'",
+      "git checkout :/",
+      "git checkout --pathspec-from-file=list.txt",
+      "git -c core.pager=cat checkout -- gone.ts",
+      "git -C web checkout app.ts",
+      "git -C web -C ../src checkout a.ts",
+      "git -C src checkout ../web/app.ts",
+      "cd web && git checkout app.ts",
+      "(cd web && ls); git checkout src/a.ts",
+      // A folder that only the shell knows.
+      "git -C $(git rev-parse --show-toplevel) checkout src/a.ts",
+      'cd "$root" && git checkout src/a.ts',
+      "git status && git checkout src/a.ts",
+      "git checkout -b fix/new && git checkout src/a.ts",
+    ])("stops %j", (command) => {
+      expect(bashHooks(template).map((hook) => runHookOn(hook, bashCall(command, dir)))).toStrictEqual([
+        {
+          status: 2,
+          said: "git checkout with a file throws away its changes that no commit has: commit them first. To change to a branch, use git switch.",
+        },
+      ]);
+    });
+
+    it.each([
+      // There is a folder with this name too, and git changes to the branch.
+      "git checkout main",
+      "git checkout main --",
+      "git -C web checkout main",
+      "git -C .. checkout main",
+      "git checkout other",
+      "git checkout -",
+      "git checkout HEAD~1",
+      "git checkout HEAD gone.ts",
+      "git checkout v1.0.0",
+      "git checkout",
+      // A new branch may have the name of a folder, or start at one that has it.
+      "git checkout -b docs",
+      "git checkout -qb docs main",
+      "git checkout -B docs",
+      "git checkout --orphan docs",
+      "git checkout --orph docs",
+      "git checkout -t origin/docs",
+      "git checkout --track origin/docs",
+      "git checkout --detach main",
+      "git commit -m 'git checkout src/a.ts'",
+      "echo checkout src/a.ts",
+      "git log checkout src/a.ts",
+    ])("lets %j pass", (command) => {
+      expect(bashHooks(template).map((hook) => runHookOn(hook, bashCall(command, dir)))).toStrictEqual([
+        { status: 0, said: "" },
+      ]);
+    });
+
+    it("runs its hook for a git checkout, in another folder too", () => {
+      for (const command of ["git checkout src/a.ts", "git -C web checkout app.ts"]) {
+        expect(bashHandlers(template).filter((hook) => matches(hook.if, command))).toHaveLength(1);
+      }
+    });
+  });
+
   it("stops this repository's Go module and Blood kit tags, and no branch or path beside them", () => {
     expect(decide(repo, "git push origin kits/go/analyzers/v0.4.0")).toBe("deny");
     expect(decide(repo, "git push origin kits/blood/v0.4.0")).toBe("deny");
@@ -459,7 +600,8 @@ describe("Claude Code settings template", () => {
     expect(decide(repo, "git add kits/go/README.md")).toBe("neither");
   });
 
-  // `.gitignore` hides what else is in `.claude/`. A hook that a clone doesn't have fails, and then the command runs.
+  // `.gitignore` hides what else is in `.claude/`. A hook that a clone doesn't have fails, and then no
+  // command that it reads can run.
   it("runs only hooks that are in git", () => {
     const files = bashHooks(repo).flatMap((hook) =>
       hook.args.map((arg) => arg.replace(/^\$\{CLAUDE_PROJECT_DIR\}\//, "")),

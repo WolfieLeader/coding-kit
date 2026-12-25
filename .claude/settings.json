@@ -23,6 +23,14 @@
             "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/git-restore.mts"],
             "timeout": 10,
             "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "if": "Bash(*checkout*)",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/git-restore.mts"],
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       }
@@ -117,11 +125,18 @@
       "Bash(git push * -f)",
       "Bash(git push * -f *)",
       "Bash(git push * +*)",
+      "Bash(git -C * push *--force)",
+      "Bash(git -C * push *--force *)",
+      "Bash(git -C * push -f*)",
+      "Bash(git -C * push * -f)",
+      "Bash(git -C * push * -f *)",
+      "Bash(git -C * push * +*)",
       "Bash(npm publish*)",
       "Bash(pnpm publish*)",
       "Bash(pnpm * publish*)",
       "Bash(git * --hard*)",
       "Bash(git clean -*f*)",
+      "Bash(git -C * clean -*f*)",
       "Bash(git checkout .)",
       "Bash(git checkout -- *)",
       "Bash(git checkout * -- *)",
@@ -129,11 +144,20 @@
       "Bash(git -C * checkout * -- *)",
       "Bash(git checkout -f *)",
       "Bash(git checkout --force *)",
+      "Bash(git -C * checkout .)",
+      "Bash(git -C * checkout -f*)",
+      "Bash(git -C * checkout --force)",
+      "Bash(git -C * checkout --force *)",
       "Bash(git switch --discard-changes *)",
       "Bash(git switch -f *)",
       "Bash(git switch --force *)",
       "Bash(git switch * -f*)",
       "Bash(git switch * --force*)",
+      "Bash(git -C * switch --discard-changes *)",
+      "Bash(git -C * switch -f*)",
+      "Bash(git -C * switch --force *)",
+      "Bash(git -C * switch * -f*)",
+      "Bash(git -C * switch * --force*)",
       "Bash(git restore .)",
       "Bash(git restore -- *)",
       "Bash(git restore *--worktree*)",
@@ -147,7 +171,9 @@
       "Bash(git restore --source=*)",
       "Bash(git restore -s *)",
       "Bash(git stash drop*)",
-      "Bash(git stash clear*)"
+      "Bash(git stash clear*)",
+      "Bash(git -C * stash drop*)",
+      "Bash(git -C * stash clear*)"
     ],
     "ask": [
       "Bash(git worktree remove *--force*)",
