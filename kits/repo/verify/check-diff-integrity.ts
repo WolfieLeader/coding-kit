@@ -29,7 +29,9 @@ const DECIDES_RE = new RegExp(
   [
     String.raw`^\.github/(?:workflows|actions|scripts)/`,
     String.raw`^\.(?:githooks|husky)/`,
-    String.raw`^scripts/(?:verify|suite-lock|check-[^/]+)\.(?:[cm]?[tj]s|sh)$`,
+    String.raw`^scripts/(?:verify|verify-cli|feature-map|suite-lock|check-[^/]+)\.(?:[cm]?[tj]s|sh)$`,
+    // Where the kit keeps them: a link such as `.githooks` runs them from here.
+    String.raw`^kits/repo/(?:claude|githooks|verify)/`,
     String.raw`(?:^|/)\.claude/(?:settings\.json$|hooks/)`,
     String.raw`(?:^|/)\.mcp\.json$`,
     String.raw`(?:^|/)(?:AGENTS|CLAUDE|REVIEW)\.md$`,
