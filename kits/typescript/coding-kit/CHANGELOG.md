@@ -5,7 +5,7 @@ All notable changes to `coding-kit` are documented in this file.
 ## Unreleased
 
 ### Added
-- **`repo/claude/hooks/git-restore.ts` stops `git restore src/a.ts`,** which throws away changes that no commit has. A deny rule can't tell it from `git restore --staged`, which still passes. Copy it to `.claude/hooks/` with the new `settings.json`.
+- **`repo/claude/hooks/git-restore.mts` stops `git restore src/a.ts`,** which throws away changes that no commit has, also behind `xargs`, `time` or `do`. A deny rule can't tell it from `git restore --staged`, which still passes. Copy it to `.claude/hooks/` with the new `settings.json`: from Claude Code v2.1.295 on, a missing hook stops the command.
 - **`repo/verify/suite-lock.ts` reads `SUITE_LOCK_DIR`,** or takes `lockDir`, so a test never touches the lock that your worktrees share.
 
 ### Changed

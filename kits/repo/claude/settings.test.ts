@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -13,7 +15,7 @@ function matches(rule: string, command: string): boolean {
   if (pattern === undefined) return false;
   const parts = pattern.split("*").map((part) => part.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`));
   const bare = parts.length === 2 && pattern.endsWith(" *");
-  return new RegExp(bare ? `^${parts[0]?.slice(0, -1)}(?: .*)?$` : `^${parts.join(".*")}$`).test(command);
+  return new RegExp(bare ? `^${parts[0]?.slice(0, -1)}(?: .*)?$` : `^${parts.join(".*")}$`, "s").test(command);
 }
 
 type Settings = Pick<typeof template, "hooks"> & {
@@ -32,11 +34,14 @@ function bashHooks({ hooks }: Settings): readonly Hook[] {
  * Exit code 2 stops the command, and Claude reads what stderr says:
  * https://code.claude.com/docs/en/hooks ("Exit code 2 behavior per event").
  */
-function runHook(hook: Hook, command: string): { readonly status: number | null; readonly said: string } {
-  const args = hook.args.map((arg) => arg.replace(/^\$\{CLAUDE_PROJECT_DIR\}/, ROOT));
-  const input = JSON.stringify({ tool_name: "Bash", tool_input: { command } });
-  const { status, stderr } = spawnSync(hook.command, args, { input, encoding: "utf8" });
+function runHookOn(hook: Hook, input: string, root = ROOT): { readonly status: number | null; readonly said: string } {
+  const args = hook.args.map((arg) => arg.replace(/^\$\{CLAUDE_PROJECT_DIR\}/, root));
+  const { status, stderr } = spawnSync(hook.command, args, { input, encoding: "utf8", timeout: 10_000 });
   return { status, said: stderr.trim() };
+}
+
+function runHook(hook: Hook, command: string, root = ROOT): ReturnType<typeof runHookOn> {
+  return runHookOn(hook, JSON.stringify({ tool_name: "Bash", tool_input: { command } }), root);
 }
 
 /** A hook that stops a command comes before every rule, and deny rules before ask rules, whatever their order. */
@@ -160,6 +165,49 @@ describe("Claude Code settings template", () => {
     "git restore --source HEAD~1 src/a.ts",
     "git restore --source=HEAD~1 src/a.ts",
     "git restore -s HEAD~1 src/a.ts",
+    // `s` takes the rest as its value, and this one isn't `-S`.
+    "git restore -sStaging src/a.ts",
+    // git takes the start of an option for the whole.
+    "git restore --staged --w src/a.ts",
+    "git restore --staged --work src/a.ts",
+    "git restore --staged --worktre src/a.ts",
+    // Git's own options that take the next word.
+    "git --git-dir .git restore src/a.ts",
+    "git --work-tree . restore src/a.ts",
+    "git --namespace x restore src/a.ts",
+    "git --super-prefix x/ restore src/a.ts",
+    "git --config-env a.b=HOME restore src/a.ts",
+    "git --attr-source HEAD restore src/a.ts",
+    "git --shallow-file x restore src/a.ts",
+    'git -C "" restore src/a.ts',
+    "git -C $(git rev-parse --show-toplevel) restore src/a.ts",
+    "git -C `pwd` restore src/a.ts",
+    // Something in front of it.
+    "for f in a.ts; do git restore $f; done",
+    "if true; then git restore a.ts; else git restore b.ts; fi",
+    "{ git restore a.ts; }",
+    "! git restore a.ts",
+    "(git restore a.ts)",
+    "case x in x)git restore a.ts;; esac",
+    "command git restore a.ts",
+    "time git restore a.ts",
+    "timeout -k 5 5 git restore a.ts",
+    "nice -n 10 git restore a.ts",
+    "nohup git restore a.ts",
+    "env -u HOME FOO=1 git restore a.ts",
+    "git diff --name-only | xargs git restore",
+    "find . -name '*.ts' -exec git restore {} +",
+    "/usr/bin/git restore a.ts",
+    "git.exe restore a.ts",
+    "git\trestore a.ts",
+    String.raw`\git restore a.ts`,
+    'git "restore" a.ts',
+    // The shell drops these before git sees them.
+    "git restore a.ts # not --staged",
+    "git restore a.ts > --staged",
+    "git 2>/dev/null restore a.ts",
+    "git \\\n  restore a.ts",
+    "git restore -- --staged",
     "git stash drop",
     "git stash drop stash@{1}",
     "git stash clear",
@@ -208,7 +256,20 @@ describe("Claude Code settings template", () => {
     "git -C ../other restore --staged src/a.ts",
     "git -C ../other restore -S .",
     "git restore --help",
+    "git restore -h",
+    "legit restore src/a.ts",
+    "git restore -Sq src/a.ts",
+    "git restore -qS src/a.ts",
+    "git restore --st src/a.ts",
+    "git restore --staged -sHEAD~1 src/a.ts",
+    "git restore \\\n  --staged src/a.ts",
+    "git restore $(git diff --name-only) --staged",
+    "git restore 2>/dev/null --staged src/a.ts",
+    "git restore src/a.ts 2>&1 --staged",
     "git commit -m 'fix: git restore src/a.ts'",
+    'git commit -m "costs $5; git restore a stops"',
+    "git commit -m 'costs 5; git restore a stops'",
+    String.raw`git commit -m "say \"no\"; git restore a stops"`,
     "git worktree remove ../my-feature",
     "git worktree remove ../fix-force",
     "git -C ../main worktree remove ../old",
@@ -232,6 +293,8 @@ describe("Claude Code settings template", () => {
     ["cd web\ngit restore src/a.ts", 2],
     ["echo $(git restore src/a.ts)", 2],
     ["git restore -S -W src/a.ts", 2],
+    ["git restore src/a.ts && git diff --staged", 2],
+    ["git restore src/a.ts | rg -S x", 2],
     ["git restore --staged src/a.ts && git status", 0],
     ["git restore --staged src/a.ts 2>&1 | tail -1", 0],
     ["echo $(date)", 0],
@@ -244,10 +307,78 @@ describe("Claude Code settings template", () => {
     ["cat > a.md <<EOF\ngit restore a.ts\nEOF\ngit restore b.ts", 2],
     ["cat <<-EOF > a.md && git restore b.ts\n\ttext\n\tEOF", 2],
     ["cat <<< text\ngit restore b.ts", 2],
+    ["git restore --staged -- src/a.ts -W", 0],
+    ["git restore --staged src/a.ts # and not -W", 0],
     ['echo "$(git restore src/a.ts)"', 2],
+    ['echo "`git restore src/a.ts`" done', 2],
+    ["echo `echo \\`git restore src/a.ts\\``", 2],
+    ["cat <(git restore src/a.ts)", 2],
+    ['echo "$( (true); git restore src/a.ts)"', 2],
+    [String.raw`echo 'a\'; git restore src/a.ts`, 2],
+    ["# don't\ngit restore a.ts\n# it's", 2],
+    ["true # `it's`\ngit restore a.ts", 2],
+    ["echo `true # x`; git restore a.ts", 2],
+    ["echo a#'b'; git restore a.ts", 2],
+    [String.raw`echo $'it\'s'; git restore a.ts`, 2],
+    ["echo 'a' \"it's\"; git restore a.ts", 2],
+    // The shell runs `$(…)` in the text of a heredoc, but not when its name is in quotes.
+    ["cat <<EOF\nIt's $(git restore a.ts)\nEOF", 2],
+    ["cat <<'EOF'\nIt's $(git restore a.ts)\nEOF", 0],
+    ["gh pr create --body \"$(cat <<'EOF'\nIt's `git restore a.ts`;\ngit restore a.ts\nEOF\n)\"", 0],
+    ["gh pr create --body \"$(cat <<'EOF'\nIt's\nEOF\n)\" && git restore a.ts", 2],
+    ["cat <<A <<B\ngit restore a.ts\nA\ngit restore b.ts\nB", 0],
+    // A shift, and no heredoc.
+    ["echo $((1<<n))\ngit restore a.ts", 2],
   ])("reads each part of %j", (command, status) => {
     expect(bashHooks(template).map((hook) => runHook(hook, command).status)).toStrictEqual([status]);
   });
+
+  // Only 2 stops the command, so a hook that can't read its input must say 2 as well.
+  it.each([
+    ["nothing", "", 2],
+    ["broken JSON", '{"tool_name": "Bash"', 2],
+    ["no object", "null", 2],
+    ["a Bash call with no command", '{"tool_name": "Bash", "tool_input": {}}', 2],
+    ["another tool", '{"tool_name": "Read", "tool_input": {"file_path": "git restore a.ts"}}', 0],
+  ])("answers %s", (_, input, status) => {
+    expect(bashHooks(template).map((hook) => runHookOn(hook, input).status)).toStrictEqual([status]);
+  });
+
+  // The hook is `.mts`: in this folder Node reads a `.ts` file as CommonJS, and `import` fails.
+  it("works in a repository whose code is CommonJS", () => {
+    const dir = mkdtempSync(join(tmpdir(), "coding-kit-hook-"));
+    try {
+      cpSync(import.meta.dirname, join(dir, ".claude"), { recursive: true });
+      writeFileSync(join(dir, "package.json"), '{"type": "commonjs"}');
+      const run = (command: string): unknown => bashHooks(template).map((hook) => runHook(hook, command, dir).status);
+      expect(run("git restore src/a.ts")).toStrictEqual([2]);
+      expect(run("git restore --staged src/a.ts")).toStrictEqual([0]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails: without it, a hook that is missing,
+  // crashes or takes too long lets the command run.
+  it("stops the command when a hook fails or hangs", () => {
+    for (const hook of bashHooks(template)) expect(hook).toMatchObject({ onFailure: "block", timeout: 10 });
+  });
+
+  // Far more than a command has. A hook that reads a part again for each part before it takes minutes here.
+  it.each([
+    ["options", `git ${"-C -a ".repeat(50_000)}restore a.ts`],
+    ["git", `${"git -C ".repeat(50_001)}x restore a.ts`],
+    ["heredocs that never end", `${"cat <<a\n".repeat(50_000)}git restore a.ts`],
+    ["quotes", `${"'a' \"b\" ".repeat(50_000)}; git restore a.ts`],
+    ["comments", `${"# it's\n".repeat(50_000)}git restore a.ts`],
+    ["nested commands", `${"$(".repeat(50_000)}git restore a.ts`],
+  ])(
+    "reads a command with 50,000 %s in time",
+    (_, command) => {
+      expect(bashHooks(template).map((hook) => runHook(hook, command).status)).toStrictEqual([2]);
+    },
+    20_000,
+  );
 
   it("says what to do in place of a git restore that it stops", () => {
     expect(bashHooks(template).map((hook) => runHook(hook, "git restore src/a.ts").said)).toStrictEqual([
@@ -267,7 +398,7 @@ describe("Claude Code settings template", () => {
     const files = bashHooks(repo).flatMap((hook) =>
       hook.args.map((arg) => arg.replace(/^\$\{CLAUDE_PROJECT_DIR\}\//, "")),
     );
-    expect(files).toStrictEqual([".claude/hooks/git-restore.ts"]);
+    expect(files).toStrictEqual([".claude/hooks/git-restore.mts"]);
     for (const path of [".claude/hooks", ...files.map((file) => file.replace(".claude/", "kits/repo/claude/"))]) {
       const ignored = spawnSync("git", ["check-ignore", "--no-index", "-q", path], { cwd: ROOT });
       expect({ path, status: ignored.status }).toStrictEqual({ path, status: 1 });
