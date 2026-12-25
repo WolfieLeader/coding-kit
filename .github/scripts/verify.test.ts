@@ -18,6 +18,7 @@ const always = new Set(["betterleaks", "lychee", "unicode safety"]);
 // agent harness settings, issue forms and the banner.
 const unchecked = new Set([
   ".agents/skills",
+  ".claude/hooks",
   ".claude/skills",
   ".githooks",
   ".codex/config.toml",
