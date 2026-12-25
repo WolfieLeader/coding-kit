@@ -100,12 +100,12 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`body-struct`](RULES.md#body-struct) | 🟠 High | `req.json<T>()`, where `T` has `is_admin`, `is_staff`, `is_verified` and the like | A struct with the fields that a caller may set |
 | [`error-text`](RULES.md#error-text) | 🟡 Medium | The text of a failure in an answer. One with a status of 400 to 499 is fine | A line in the log, and `http.Response.status(500)` |
 | [`stale-write`](RULES.md#stale-write) | 🟠 High | `SET cents = $left`, where the code worked `left` out of the `cents` it read before | `SET cents = cents - $amount` |
-| [`weak-crypto`](RULES.md#weak-crypto) | 🟠 High | A fast hash of a password, MD5 or SHA-1 as a proof, a nonce written in the code, a token from `std.rand.seeded` | `argon2id`, `sha256`, `std.sys.Random.bytes` |
+| [`weak-crypto`](RULES.md#weak-crypto) | 🟠 High | A fast hash of a password, MD5 or SHA-1 of a login code or as a proof, a nonce written in the code, a token from `std.rand.seeded` | `argon2id`, `sha256`, `std.sys.Random.bytes` |
 | [`secret-in-code`](RULES.md#secret-in-code) | 🔴 Critical | A secret written in the code, or as the default of a setting | `std.sys.Env.var`, and a stop when it is missing |
 | [`token-expiry`](RULES.md#token-expiry) | 🟠 High | `require_exp = false`, and `jwt.sign` with claims that have no `exp` | An `exp` |
 | [`fail-open`](RULES.md#fail-open) | 🟠 High | A function such as `is_admin` or `can_edit` that says yes because a call in it failed: `?? true`, or `?? 0` before `bans == 0` | `?? return false` |
 | [`dropped-check`](RULES.md#dropped-check) | 🟠 High | `is_admin(id)` on a line of its own, and a response that no `return` sends | `if !is_admin(id) { return ... }` |
-| [`secret-type`](RULES.md#secret-type) | 🟠 High | A `password`, `api_key`, `access_token` and the like of type `str` | `std.Redacted<str>` |
+| [`secret-type`](RULES.md#secret-type) | 🟠 High | A `password`, `api_key`, `access_token` and the like of type `str`, and `expose()` in a log line or as a whole answer | `std.Redacted<str>` |
 | [`deadline-off`](RULES.md#deadline-off) | 🟠 High | `http.ClientTimeout` with `total_ms: 0` and no `idle_ms` beside it | A limit, `ClientTimeout.streaming()`, or an `idle_ms` for a stream |
 | [`stop-signal`](RULES.md#stop-signal) | 🟡 Medium | `Signals.open` that has `.Int` and no `.Term` | `[.Int, .Term]` |
 | [`metric-label`](RULES.md#metric-label) | 🟡 Medium | A metric label such as `user_id` or `request_id` | A log field or a trace |
@@ -120,7 +120,7 @@ login.blood:12: request-url: the caller picks the site ... (it lets `/\t/evil.ex
 
 Nothing happens for real: the kit reads the function step by step, and opens no file and no address.
 
-**The tests keep the list honest.** They run `blood check` and `blood lint` on 590 planted mistakes, [one after the other](testdata/fixtures/flagged) and [in many forms](testdata/fixtures/forms), and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
+**The tests keep the list honest.** They run `blood check` and `blood lint` on more than 600 planted mistakes, [one after the other](testdata/fixtures/flagged) and [in many forms](testdata/fixtures/forms), and expect silence. When a new release starts to report one, the test fails, and that check goes away. [Correct code that looks like them](testdata/fixtures/clean) has to stay silent.
 
 **Blood catches these itself:**
 
@@ -195,6 +195,7 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 - `deadline-off` and `stop-signal` read the struct or the list where it is written, and not one that another function puts together.
 - No check asks whether a route has a sign-in, whether a row belongs to the caller, or whether an amount can be negative. Code can't say what it forgot: write a test for each route.
 - `secret-type` goes by the name. A browser or a password manager has to hold a password as text, and allows that check.
+- `secret-type` follows `expose()` through a variable, and not into another function, nor through a longer text: `let header = "Bearer ${key.expose()}"` and then `header` in the log passes. In an answer, a token with a name passes, as in `{"access_token": ...}`: its owner has to get it once.
 - Files under `testdata/`, tests, and files that Git ignores aren't checked.
 - Nothing here checks the origin of a WebSocket upgrade.
 

@@ -27,6 +27,16 @@ var (
 		"urlfull", "urlquery", "httpurl", "fullurl", "rawurl",
 	}
 
+	passwords = []string{"password", "passwd", "passphrase"}
+	// passwordHashes are what a name of a stored password ends in: whoever has
+	// the hash can test a list of guesses against it.
+	passwordHashes = []string{
+		"passwordhash", "passwdhash", "passphrasehash", "passhash", "pwdhash", "hashedpassword", "hashpassword",
+	}
+
+	// acts are first words of a text about a password: reset_password is a link.
+	acts = []string{"change", "create", "forgot", "forgotten", "need", "needs", "require", "requires", "reset", "set", "show", "update"}
+
 	// sameData are last words that still mean the data itself: phone_number.
 	sameData = []string{"number", "address", "value", "raw"}
 	// hidden are first words that leave no secret in it: has_password says yes
@@ -48,6 +58,25 @@ func Secret(name string) bool {
 	at := find(words, secrets)
 
 	return at >= 0 && (words[at] != "token" || at == 0 || !slices.Contains(opensNothing, words[at-1]))
+}
+
+// Password says whether something with this name holds a password: user_password
+// does, reset_password doesn't.
+func Password(name string) bool {
+	words := typeutil.Words(name)
+
+	return find(words, passwords) >= 0 && !slices.Contains(acts, words[0])
+}
+
+// PasswordHash says whether something with this name holds the hash of a
+// password, or makes one: password_hash and hashedPassword do, commit_hash and
+// has_password_hash don't.
+func PasswordHash(name string) bool {
+	words := typeutil.Words(name)
+	last := len(words) - 1
+
+	return words[0] != "has" && words[0] != "is" &&
+		(slices.Contains(passwordHashes, words[last]) || last > 0 && slices.Contains(passwordHashes, words[last-1]+words[last]))
 }
 
 // PersonalData says whether something with this name holds a secret or

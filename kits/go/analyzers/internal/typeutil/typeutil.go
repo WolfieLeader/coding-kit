@@ -320,6 +320,132 @@ func JSONTag(field *ast.Field) (string, []string, bool) {
 	return parts[0], parts[1:], true
 }
 
+// MaxTypes ends a walk through the types in a type: a generic one can hold a new one of itself each time.
+const MaxTypes = 1000
+
+// IsText reports a text or bytes, also behind a pointer.
+func IsText(t types.Type) bool {
+	if ptr, ok := Under[*types.Pointer](t); ok {
+		t = ptr.Elem()
+	}
+
+	if list, ok := Under[*types.Slice](t); ok {
+		basic, isBasic := Under[*types.Basic](list.Elem())
+
+		return isBasic && basic.Kind() == types.Byte
+	}
+
+	basic, ok := Under[*types.Basic](t)
+
+	return ok && basic.Info()&types.IsString != 0
+}
+
+// OwnJSON are the methods with which a type writes its own JSON, also inside
+// another value: of json.Marshaler, json/v2's MarshalerTo and encoding.TextMarshaler.
+var OwnJSON = []string{"MarshalJSON", "MarshalJSONTo", "MarshalText"}
+
+// HasMethod reports whether a value of type t has one of the named methods. One
+// that has a pointer as its receiver isn't in the method set of the value.
+func HasMethod(t types.Type, names ...string) bool {
+	methods := types.NewMethodSet(t)
+
+	return slices.ContainsFunc(names, func(name string) bool { return methods.Lookup(nil, name) != nil })
+}
+
+// WritesOwnJSON reports a type that decides what JSON shows of it. A method with
+// a pointer as its receiver needs an addressable value: one behind a pointer or in
+// a slice, and not one in a map.
+func WritesOwnJSON(t types.Type, isAddressable bool) bool {
+	return HasMethod(t, OwnJSON...) || isAddressable && HasMethod(types.NewPointer(t), OwnJSON...)
+}
+
+// JSONField is a field that JSON writes, under the name it writes.
+type JSONField struct {
+	Name string
+	Var  *types.Var
+}
+
+// JSONFields returns the fields that JSON writes for s, those of its embedded
+// structs included. As in encoding/json, the one with the fewest structs around
+// it hides others of its name, then the one with a tag, and two alike hide each other.
+func JSONFields(s *types.Struct) []JSONField {
+	var fields []JSONField
+
+	names, structs := map[string]bool{}, map[*types.Struct]bool{}
+
+	for level := []*types.Struct{s}; len(level) > 0; {
+		var next []*types.Struct
+
+		found, tagged := map[string][]JSONField{}, map[string][]JSONField{}
+
+		var order []string
+
+		for _, str := range level {
+			if structs[str] {
+				continue
+			}
+
+			structs[str] = true
+
+			for i := range str.NumFields() {
+				field, tag := str.Field(i), reflect.StructTag(str.Tag(i)).Get("json")
+				name, _, _ := strings.Cut(tag, ",")
+				inner := embedded(field)
+
+				switch {
+				case tag == "-" || inner == nil && !field.Exported():
+					continue
+				case inner != nil && name == "":
+					next = append(next, inner)
+
+					continue
+				case name != "":
+					tagged[name] = append(tagged[name], JSONField{name, field})
+				default:
+					name = field.Name()
+				}
+
+				found[name] = append(found[name], JSONField{name, field})
+				order = append(order, name)
+			}
+		}
+
+		for _, name := range order {
+			if names[name] {
+				continue
+			}
+
+			names[name] = true
+
+			if len(found[name]) == 1 {
+				fields = append(fields, found[name][0])
+			} else if len(tagged[name]) == 1 {
+				fields = append(fields, tagged[name][0])
+			}
+		}
+
+		level = next
+	}
+
+	return fields
+}
+
+// embedded returns the struct that a field embeds, also by a pointer, or nil.
+func embedded(field *types.Var) *types.Struct {
+	if !field.Embedded() {
+		return nil
+	}
+
+	t := field.Type()
+	if ptr, ok := Under[*types.Pointer](t); ok {
+		t = ptr.Elem()
+	}
+
+	str, _ := Under[*types.Struct](t)
+
+	return str
+}
+
 // HasTagOption reports whether opts contains opt or an option with prefix opt+":".
 func HasTagOption(opts []string, opt string) bool {
 	return slices.ContainsFunc(opts, func(s string) bool {

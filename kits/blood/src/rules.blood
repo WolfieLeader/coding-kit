@@ -68,6 +68,7 @@ priv fn check_definition(code: [Token], program: Program, place: Place, all: Vec
                 check_sql_text(code, program, home, i, mut found)
                 check_transaction(code, program, home, i, mut found)
                 check_secret(code, i, mut found)
+                check_exposed(code, i, mut found)
                 check_deadline(code, i, mut found)
                 check_signals(code, i, mut found)
                 check_labels(code, program, home, i, mut found)
@@ -215,6 +216,73 @@ priv fn check_secret(code: [Token], i: u64, mut found: Vec<Report>) {
         check: "secret-type",
         message: "`$name` is plain text, which == compares in a time that depends on it, and which a log can print: make it std.Redacted<str>",
     })
+}
+
+/// Whether the token at `at` gives the secret itself: `token.expose()`, or, for the log, `req.bearer()`. An answer
+/// with the caller's own token tells them nothing.
+priv fn is_exposed(code: [Token], at: u64, is_log: bool) -> bool {
+    let method = last_part(code[at].text)
+    code[at].kind is .Name && (method == "expose" || (is_log && method == "bearer")) && is_at(code, at + 1, "(") && is_at(code, at + 2, ")")
+}
+
+/// Whether the text around the hole that opens at `open` has nothing else in it: `"${key.expose()}"`.
+priv fn is_whole_text(code: [Token], open: u64) -> bool {
+    let at = open.saturating_sub(1)
+    while is_at(code, at, "}") { at = (opening(code, at) ?? return false).saturating_sub(1) }
+    code[at].text == "\0"
+}
+
+/// Whether nothing cuts, counts or compares the value that ends before `end`: `token.expose().to_owned()`, and
+/// not `token.expose().len()`.
+priv fn is_untouched(code: [Token], end: u64) -> bool {
+    let next = if is_at(code, end, ".") && end + 1 < code.len() && is_same_text_method(code[end + 1].text) { closing(code, end + 2) + 1 } else { end }
+    next >= code.len() || is_closer(code[next]) || is_at(code, next, ",") || is_at(code, next, "?") || code[next].line > code[end - 1].line
+}
+
+/// The name of the secret that the token at `at` gives whole, by itself or in a variable. What a variable was
+/// given last counts.
+priv fn shown_secret(code: [Token], at: u64, is_log: bool) -> Option<str> {
+    if is_exposed(code, at, is_log) { return if is_untouched(code, at + 3) { .Some(code[at].text.clone()) } else { .None } }
+    if !(code[at].kind is .Name) { return .None }
+    // `token.clone()` is one name.
+    let name = code[at].text
+    let is_copy = is_same_text_method(last_part(name)) && is_at(code, at + 1, "(")
+    if is_copy { name = name[..name.rfind(".") ?? return .None] }
+    if !is_untouched(code, if is_copy { at + 3 } else { at + 1 }) { return .None }
+    let given: Option<str> = .None
+    for line in 1..at {
+        if !is_at(code, line, name) { continue }
+        let (from, to) = giver(code, line) ?? continue
+        given = .None
+        for k in from..to { if is_exposed(code, k, is_log) && opening(code, k) == opening(code, from) && (k + 3 >= to || is_untouched(code, k + 3)) { given = .Some(code[k].text.clone()) } }
+    }
+    given
+}
+
+/// A secret itself in a line of the log, or as the whole answer. In `{"api_key": "..."}` the name says that its
+/// owner gets it, and a password goes back to nobody.
+priv fn check_exposed(code: [Token], i: u64, mut found: Vec<Report>) {
+    let name = code[i].text
+    let is_log = name.starts_with("std.Log.")
+    if !is_log && name != "http.Response.ok" && name != "http.Response.text" { return }
+    let call = call_open(code, i) ?? return
+    for at in call + 1..closing(code, call) {
+        let shown = shown_secret(code, at, is_log) ?? continue
+        // What is around it, up to the call: a list, a field or a text, and no function that makes something else.
+        let is_whole = true
+        let open = opening(code, at) ?? continue
+        while open > call && (is_at(code, open, "[") || is_at(code, open, "$${") || last_part(code[open - 1].text) == "Str") {
+            if is_at(code, open, "$${") && !is_whole_text(code, open) { is_whole = false }
+            open = opening(code, open) ?? break
+        }
+        if open != call { continue }
+        let secret = in_words(shown)
+        if !is_log && (names_any(secret, ["csrf", "public", "publishable", "xsrf"]) || !(is_whole || is_password(secret))) { continue }
+        let line = code[at].line
+        if found.any({ r => r.line == line && r.check == "secret-type" }) { continue }
+        let message = if is_log { "this writes the secret itself to the log, which more people read than the database: log the std.Redacted, which prints <REDACTED>, or an id" } else { "this gives the secret itself to whoever asks: leave it out, or send it to its owner as a named field of JSON" }
+        found.push(Report { line, check: "secret-type", message })
+    }
 }
 
 /// Whether the definition's `@derive(...)` writes this trait, as `Json`, `std.Json` or `sql.Row`.

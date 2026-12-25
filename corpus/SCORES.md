@@ -158,6 +158,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `plainhttp` | ➖ no report |  | 0 | 0 |  |  |
 | `protojson` | ➖ no report |  | 0 | 0 |  |  |
 | `requestcode` | ➖ no report |  | 0 | 0 |  |  |
+| `secretanswer` | ➖ no report |  | 0 | 0 |  |  |
 | `sharedcache` | ➖ no report |  | 0 | 0 |  |  |
 | `stalewrite` | ➖ no report |  | 0 | 0 |  |  |
 | `telemetrykeys` | ➖ no report |  | 0 | 0 |  |  |

@@ -842,6 +842,15 @@ pub fn hash_password(password: std.Redacted<str>) -> [u8; 32] {
 }
 ```
 
+❌ Two texts can share one MD5, and all six-digit codes hash in a second. The same goes for an `otp`, a `passcode` or a `reset_code`:
+
+```blood
+pub fn hash_login_code(otp: std.Redacted<str>) -> [u8; 16] {
+    let bytes = std.bytes.of_str(otp.expose())
+    std.crypto.md5(bytes.view_of())
+}
+```
+
 ❌ Two messages with one nonce give away what is in both:
 
 ```blood
@@ -1020,7 +1029,7 @@ pub fn remove(id: i64, caller: i64) -> http.Response needs { sql.Db } fails { sq
 
 **Severity:** 🟠 High
 
-A secret that is a `str` can land in a log, and `==` on it tells an attacker how many letters were right.
+A secret that is a `str` can land in a log, and `==` on it tells an attacker how many letters were right. `expose()` gives that text back, so a log line or an answer with it holds the secret again.
 
 ❌ Nothing protects the key:
 
@@ -1029,6 +1038,20 @@ pub struct Settings {
     pub url: str,
     pub api_key: str,
 }
+```
+
+❌ Everyone who reads the log has the key:
+
+```blood
+pub fn connect(api_key: std.Redacted<str>) needs { std.Log } {
+    std.Log.info("connecting", [.Str("api_key", api_key.expose())])
+}
+```
+
+❌ The key is the whole answer:
+
+```blood
+pub fn show(api_key: std.Redacted<str>) -> http.Response { http.Response.ok("${api_key.expose()}") }
 ```
 
 ✅ `std.Redacted` prints `<REDACTED>`, and has no `==`:
@@ -1042,6 +1065,8 @@ pub struct Settings {
 pub fn is_allowed(settings: Settings, given: str) -> bool {
     settings.api_key.eq_str(given)
 }
+
+pub fn connect(settings: Settings) needs { std.Log } { std.Log.info("connecting with ${settings.api_key}") }
 ```
 
 ## deadline-off

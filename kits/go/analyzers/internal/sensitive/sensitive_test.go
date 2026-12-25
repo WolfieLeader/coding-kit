@@ -38,3 +38,28 @@ func TestNames(t *testing.T) {
 		}
 	}
 }
+
+func TestPassword(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string]bool{
+		"password": true, "newPassword": true, "db.passwd": true, "token": false, "password_hash": false, "has_password": false, "": false,
+	} {
+		if got := sensitive.Password(name); got != want {
+			t.Errorf("Password(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestPasswordHash(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string]bool{
+		"password_hash": true, "user.passwordHash": true, "hashedPassword": true, "passwordhash": true, "hashPassword": true,
+		"commit_hash": false, "hash": false, "password": false, "has_password_hash": false, "password_hash_algorithm": false, "": false,
+	} {
+		if got := sensitive.PasswordHash(name); got != want {
+			t.Errorf("PasswordHash(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

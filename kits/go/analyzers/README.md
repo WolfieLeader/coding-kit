@@ -38,7 +38,7 @@ Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an anal
 CODING_KIT_ROLE=cli coding-kit ./...
 ```
 
-## Included analyzers (38)
+## Included analyzers (39)
 
 Each name opens its page: why the analyzer is there, a bad example, a good one, and exactly what it reports. The tests run each example.
 
@@ -67,6 +67,7 @@ Each name opens its page: why the analyzer is there, a bad example, a good one, 
 | [`plainhttp`](docs/plainhttp.md) | 🟠 High | custom | Call other machines over `https://` and `wss://`. |
 | [`protojson`](docs/protojson.md) | 🟡 Medium | custom | Write protobuf messages as JSON with `protojson`. |
 | [`requestcode`](docs/requestcode.md) | 🔴 Critical | custom | Don't run or load what a request sends. |
+| [`secretanswer`](docs/secretanswer.md) | 🟠 High | custom | Keep passwords, their hashes and bare tokens out of an answer. |
 | [`secretequal`](docs/secretequal.md) | 🟠 High | custom | Compare a secret in constant time. |
 | [`sharedcache`](docs/sharedcache.md) | 🟠 High | custom | Don't let a shared cache keep an answer that was made for one visitor. |
 | [`shutdown`](docs/shutdown.md) | 🟡 Medium | custom | Stop a server cleanly on `SIGTERM`, within a time limit. |

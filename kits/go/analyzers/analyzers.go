@@ -28,6 +28,7 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/plainhttp"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/protojson"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/requestcode"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/secretanswer"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/secretequal"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/sharedcache"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/shutdown"
@@ -100,6 +101,7 @@ func Custom() []*analysis.Analyzer {
 		plainhttp.Analyzer,
 		protojson.Analyzer,
 		requestcode.Analyzer,
+		secretanswer.Analyzer,
 		secretequal.Analyzer,
 		sharedcache.Analyzer,
 		shutdown.Analyzer,

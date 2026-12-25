@@ -2,6 +2,11 @@
 
 All notable changes to the Blood kit (the Blood package `coding_kit` in `kits/blood`) are documented in this file. A tag `kits/blood/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## Unreleased
+
+- **`secret-type` reports a secret that `expose()` puts in a log line or an answer:** `std.Log.info("connecting", [.Str("api_key", api_key.expose())])`, and `http.Response.ok("${api_key.expose()}")`. The caller's `req.bearer()` in a log line counts too. `{"access_token": ...}` passes: its owner has to get it once.
+- **`weak-crypto` knows the codes that open an account:** MD5 or SHA-1 of an `otp`, a `passcode`, a `reset_code`, a `verification_code`, a `two_factor_code` or a `one_time_code`. A `status_code` and a `zip_code` still pass.
+
 ## 0.4.0
 
 The first release of the kit, for Blood `0.0.22`. **Experimental:** Blood calls itself "early pre-alpha", so pin the compiler, and don't ship it to production yet.

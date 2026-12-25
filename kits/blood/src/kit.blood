@@ -42,7 +42,7 @@ pub const CHECKS: [(str, str); 33] = [
     ("token-expiry", "a token with no end"),
     ("fail-open", "a question of who may do what, answered yes when it fails"),
     ("dropped-check", "a check or an answer that nobody reads"),
-    ("secret-type", "a password, a key or a token that is a str"),
+    ("secret-type", "a password, a key or a token that is a str, or exposed in a log or an answer"),
     ("deadline-off", "an HTTP client with total_ms: 0"),
     ("stop-signal", "a program that waits for Int and not for Term"),
     ("metric-label", "a metric label with a value for each user or request"),

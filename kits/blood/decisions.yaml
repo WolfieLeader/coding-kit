@@ -60,7 +60,7 @@ checks:
   - id: dropped-check
     why: unused_pure_result knows only functions that ask for no service, and a check of who may do what asks the database.
   - id: secret-type
-    why: std.Redacted has no ==, prints <REDACTED>, and doesn't fit in a log field. A secret kept as str loses all three.
+    why: std.Redacted has no ==, prints <REDACTED>, and doesn't fit in a log field. A secret kept as str loses all three, and so does one that expose() puts in a log line or an answer.
   - id: deadline-off
     why: The HTTP client has a deadline by default, and total_ms 0 is how a caller turns it off for a request that isn't a stream.
   - id: stop-signal
