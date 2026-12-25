@@ -2,7 +2,11 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
-## Unreleased
+## 0.4.1
+
+### Highlights
+- **Five rules are stricter about data that gets out:** whole rows, bare tokens, lists that keep every caller, weak hashes of login codes, and messages that crash a handler. They are on, so a project that passed 0.4.0 can get new reports.
+- **An Effect CLI and a project with no generated files pass.** 0.4.0 refused both.
 
 ### Added
 - **`require-select-columns` reports whole rows that a function returns to other files:** `export const find = () => db.select().from(users)`, also from `.returning()`, `findFirst()`, a transaction, a method or a factory such as `createUsers(db)`. `.then((rows) => …)` is read like `await`. For a function that only its own file calls, it reads what the callers do with the rows. A mapper such as `toViews(rows)` or `.then(toViews)` still passes. On public code about 3 in 4 of the new reports load columns that no caller reads, or send all of them to a client. Name the columns that the callers need.

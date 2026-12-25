@@ -41,7 +41,7 @@ Each kit decides every rule of its tools, on or off, with a one-sentence reason.
 > Let your agent do it. Install the skill, then tell your agent: **"Adopt coding-kit in this repo."**
 
 ```bash
-npx skills add WolfieLeader/coding-kit@v0.4.0 --skill coding-kit
+npx skills add WolfieLeader/coding-kit@v0.4.1 --skill coding-kit
 ```
 
 The [`coding-kit`](./skills/coding-kit/SKILL.md) skill finds your stack, sets up each product that fits it, and plants a bug to prove the checks catch it before it calls the job done. The command installs into Claude Code, Codex, Cursor, Copilot and [other agents](https://www.skills.sh/agent); commit the `skills-lock.json` it writes. [Other ways to install](./SKILLS.md#install-the-coding-kit-skill).
