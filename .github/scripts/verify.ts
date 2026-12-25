@@ -128,7 +128,8 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
   const steps: Step[] = [];
 
   // Always scan the branch's commits for secrets (HEAD's whole history on a full run); `--revision`
-  // keeps out unrelated local refs. Allow comments are off, so only .betterleaks.toml can wave a finding.
+  // keeps out unrelated local refs, and `--include=merges` reads what only a merge commit adds. Allow
+  // comments are off, so only .betterleaks.toml can wave a finding.
   steps.push({
     name: "betterleaks",
     program: "betterleaks",
@@ -138,6 +139,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       "--no-color",
       "--redact",
       "--no-allow-signatures",
+      "--include=merges",
       "--config",
       ".betterleaks.toml",
       `--revision=${runFull ? "HEAD" : `${process.env["VERIFY_BASE"] ?? "origin/main"}..HEAD`}`,
@@ -299,10 +301,10 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
   }
 
   // This script runs its steps and takes its lock with the code in kits/repo/verify, which keeps a list of
-  // locked rules that has to agree with the package's two.
+  // locked rules that has to agree with the package's two. Its tests run the secret scan of the two templates.
   if (
     matches(
-      /^(?:\.github\/scripts\/(?:verify(?:\.test)?|locked-rules\.test)\.ts$|kits\/repo\/verify\/.*\.ts$|kits\/typescript\/coding-kit\/src\/(?:oxlint\/effective-config|plugin\/rules\/disable-needs-reason)\.ts$)/,
+      /^(?:\.github\/scripts\/(?:verify(?:\.test)?|locked-rules\.test)\.ts$|kits\/repo\/verify\/.*\.ts$|kits\/(?:go\/templates\/Makefile|github-actions\/templates\/security\.yml)$|kits\/typescript\/coding-kit\/src\/(?:oxlint\/effective-config|plugin\/rules\/disable-needs-reason)\.ts$)/,
     )
   ) {
     steps.push({

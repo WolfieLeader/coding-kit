@@ -80,7 +80,7 @@ tidy:
 	go mod tidy -diff
 
 betterleaks:
-	betterleaks git --no-banner --redact --no-allow-signatures --config .betterleaks.toml
+	betterleaks git --no-banner --redact --no-allow-signatures --include=merges --config .betterleaks.toml
 
 actionlint:
 	@if [ -d .github/workflows ]; then actionlint; fi
