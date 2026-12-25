@@ -2,6 +2,17 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## Unreleased
+
+### Added
+- **`secretanswer` reports a secret in an HTTP answer:** a struct with a `Password` or a `PasswordHash` that `encoding/json/v2` writes to an `http.ResponseWriter`, and a token that is the whole answer, as in `fmt.Fprint(w, accessToken)`. It follows the value through a variable, `json.Marshal` and your own `writeJSON`. `{"access_token": …}` passes: an endpoint may hand its owner a new token.
+- **`slogsafe` reports `os.Environ()`, an `http.Cookie`, and a field named for the hash of a password,** such as `password_hash`.
+
+### Fixed
+- **`slogsafe` no longer trusts `String()`.** `slog.NewJSONHandler` never calls it, so a struct with a `Password` and a `String` that hides it was written as `{"Password":"hunter2"}`. Give the type a `LogValue`. A struct with a `String` and no field named for a secret still passes.
+- **`slogsafe` reports a value whose `LogValue` has a pointer receiver:** `slog` can't call it on the value. Log the pointer, or give `LogValue` a value receiver.
+- **`slogsafe` accepts a struct that writes its own JSON,** with `MarshalJSON`, `MarshalJSONTo` or `MarshalText`. `slog.NewTextHandler` calls only the last one.
+
 ## 0.4.0
 
 ### Highlights

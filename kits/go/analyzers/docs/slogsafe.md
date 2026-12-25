@@ -31,6 +31,20 @@ func logUser(user User) {
 }
 ```
 
+`slog.NewJSONHandler` never calls `String`: this writes `{"Name":"ada","Password":"hunter2"}`.
+
+```go
+import "log/slog"
+
+type Login struct{ Name, Password string }
+
+func (l Login) String() string { return l.Name }
+
+func logLogin(login Login) {
+	slog.Info("signed in", "login", login)
+}
+```
+
 ## ✅ Good
 
 ```go
@@ -60,4 +74,11 @@ func logUser(user User) {
 
 ## Details
 
-Logging raw URLs or queries (`r.URL`, `r.URL.String()`, `r.URL.Redacted()`, `r.URL.RawQuery`, `r.URL.Query()`, `r.URL.User`, `r.Form`, `r.Form.Encode()`, `r.RequestURI`), `net/http.Header`, structs without `slog.LogValuer`/`error`/`fmt.Stringer` (a struct of only numbers and flags passes), a list or a map of such structs, where slog doesn't call `LogValue`, or a field whose name ends in a secret (`auth_token`, `x-api-key`) unless a redacting or hashing call hides the value. A `url.URL` is reported though it is a `fmt.Stringer`: `String` keeps the password and the query.
+Reported in a call of `log/slog`:
+
+- **A URL or its query:** `r.URL`, `r.URL.String()`, `r.URL.Redacted()`, `r.URL.RawQuery`, `r.URL.Query()`, `r.URL.User`, `r.Form`, `r.Form.Encode()`, `r.RequestURI`. A `url.URL` keeps the password and the query in its `String`.
+- **Headers and cookies:** `net/http.Header`, and an `http.Cookie`, also in a list or as `cookie.String()`.
+- **The environment:** `os.Environ()`, also in `strings.Join`.
+- **A field named for a secret:** one whose name ends in `auth_token`, `x-api-key` and the like passes only when a call that redacts or hashes hides the value. The hash of a password (`password_hash`) is a secret itself, so there only a call that redacts or masks helps.
+- **A whole struct,** unless it says how it is written, with `LogValue`, `Error`, `MarshalJSON`, `MarshalJSONTo` or `MarshalText`. `String` isn't one of them: a struct that has it, such as `token.Position`, passes only when JSON writes no text of it that is named for a secret. A method with a pointer receiver doesn't count for a value, because `slog` can't call it there. A struct of only numbers and flags passes. `slog.NewTextHandler` calls neither `MarshalJSON` nor `MarshalJSONTo`: with that handler, write a `LogValue`.
+- **A list or a map of such structs,** where `slog` calls neither `LogValue` nor `Error` of what is in it.

@@ -6,12 +6,17 @@
 //     r.Form.Encode(), r.RequestURI), which routinely carry tokens, OAuth
 //     codes, signed parameters or a password. Log r.URL.Path instead.
 //  2. Logging net/http.Header directly (leaks Authorization and Cookie headers).
-//  3. Logging a field named for a secret (password, access_token).
-//  4. Logging a whole struct value that does not implement slog.LogValuer,
-//     error, or fmt.Stringer (dumps all fields including secrets/PII), unless
-//     its fields hold only numbers and flags.
-//  5. Logging a list or a map of such structs. slog calls LogValue only on the
-//     value itself, so a LogValue on the struct doesn't help here.
+//  3. Logging an http.Cookie, whose value is often the session itself, or
+//     os.Environ(), which holds every secret of the process.
+//  4. Logging a field named for a secret (password, access_token), or for the
+//     hash of a password, which anyone can test guesses against.
+//  5. Logging a whole struct value that doesn't say how it is written: with
+//     LogValue, Error, MarshalJSON, MarshalJSONTo or MarshalText. The JSON
+//     handler never calls String, so a struct that has only that one passes
+//     when JSON writes no text of it that is named for a secret. A struct of
+//     numbers and flags passes.
+//  6. Logging a list or a map of such structs. slog calls LogValue and Error
+//     only on the value itself, so on the struct they don't help here.
 package slogsafe
 
 import (
@@ -31,7 +36,7 @@ import (
 // Analyzer reports unsafe log/slog attribute values (raw URLs/queries, http.Header, raw structs).
 var Analyzer = &analysis.Analyzer{
 	Name:     "slogsafe",
-	Doc:      "report log/slog calls logging raw URL queries, http.Header, or structs without LogValuer",
+	Doc:      "report log/slog calls logging raw URL queries, headers, cookies, the environment, or structs without LogValuer",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run:      run,
 }
@@ -60,8 +65,12 @@ func run(pass *analysis.Pass) (any, error) {
 			}
 
 			for _, field := range slogFields(pass.TypesInfo, fn, call) {
-				if holdsSecret(pass.TypesInfo, field) {
-					pass.Reportf(field.value.Pos(), "logging a field named for a secret; leave it out, or log a hash of it")
+				if name := secretIn(pass.TypesInfo, field); name != "" {
+					if sensitive.PasswordHash(name) {
+						pass.Reportf(field.value.Pos(), "logging the hash of a password; leave it out: whoever reads it can test guesses against it")
+					} else {
+						pass.Reportf(field.value.Pos(), "logging a field named for a secret; leave it out, or log a hash of it")
+					}
 
 					continue
 				}
@@ -78,30 +87,37 @@ func run(pass *analysis.Pass) (any, error) {
 type logField struct{ key, value ast.Expr }
 
 // hides are words of a helper or a value that hides a secret: redact(token),
-// maskedToken. describes are last words of a value that tells about a secret,
+// maskedToken. masks are those that also hide a password: a hash of it can be
+// guessed. describes are last words of a value that tells about a secret,
 // and is not the secret: secret.Name.
 var (
 	hides     = []string{"redact", "redacted", "mask", "masked", "hash", "hashed", "digest", "sha256"}
+	masks     = []string{"redact", "redacted", "mask", "masked"}
 	describes = []string{"name", "id", "type", "kind"}
 )
 
-// holdsSecret says whether the key names a secret and the value is text that
-// may hold it: no constant, no number or flag, no error, no type with its own
-// LogValue, and nothing that hides or only describes it.
-func holdsSecret(info *types.Info, field logField) bool {
+// secretIn returns the name of the secret that the field holds, or "": its key
+// names one, and the value is text that may hold it: no constant, no number or
+// flag, no error, no type with its own LogValue, and nothing that hides or only
+// describes it.
+func secretIn(info *types.Info, field logField) string {
 	key := info.Types[field.key].Value
-	if key == nil || key.Kind() != constant.String || !sensitive.Secret(constant.StringVal(key)) {
-		return false
+	if key == nil || key.Kind() != constant.String {
+		return ""
+	}
+
+	name := constant.StringVal(key)
+	if !sensitive.Secret(name) && !sensitive.PasswordHash(name) {
+		return ""
 	}
 
 	value := info.Types[field.value]
 	if basic, ok := value.Type.Underlying().(*types.Basic); value.Value != nil || ok && basic.Info()&types.IsString == 0 {
-		return false
+		return ""
 	}
 
-	methods := types.NewMethodSet(value.Type)
-	if methods.Lookup(nil, "LogValue") != nil || methods.Lookup(nil, "Error") != nil {
-		return false
+	if typeutil.HasMethod(value.Type, "LogValue", "Error") {
+		return ""
 	}
 
 	source := ast.Unparen(field.value)
@@ -117,13 +133,24 @@ func holdsSecret(info *types.Info, field logField) bool {
 
 	id, ok := source.(*ast.Ident)
 	if !ok {
-		return true
+		return name
 	}
 
-	words := typeutil.Words(id.Name)
+	words, hiding := typeutil.Words(id.Name), hides
+	if sensitive.PasswordHash(id.Name) {
+		name = id.Name
+	}
 
-	return !slices.ContainsFunc(words, func(w string) bool { return slices.Contains(hides, w) }) &&
-		(isCall || !slices.Contains(describes, words[len(words)-1]))
+	if sensitive.PasswordHash(name) {
+		hiding = masks
+	}
+
+	if slices.ContainsFunc(words, func(w string) bool { return slices.Contains(hiding, w) }) ||
+		!isCall && slices.Contains(describes, words[len(words)-1]) {
+		return ""
+	}
+
+	return name
 }
 
 // slogFields extracts the fields logged by a log/slog function or Logger method.
@@ -192,6 +219,18 @@ func checkLoggedValue(pass *analysis.Pass, expr ast.Expr) {
 		return
 	}
 
+	if readsEnviron(pass.TypesInfo, expr) {
+		pass.Reportf(expr.Pos(), "logging every variable of the environment writes each secret in it; log the settings you need by name")
+
+		return
+	}
+
+	if holdsCookie(pass.TypesInfo, expr) {
+		pass.Reportf(expr.Pos(), "logging an http.Cookie writes its value, which can be the session itself; log its Name")
+
+		return
+	}
+
 	t := pass.TypesInfo.TypeOf(expr)
 	if typeutil.IsNamedType(t, "net/http", "Header") {
 		pass.Reportf(expr.Pos(), "logging net/http.Header may leak Authorization/Cookie headers; log specific safe header values instead")
@@ -200,17 +239,44 @@ func checkLoggedValue(pass *analysis.Pass, expr ast.Expr) {
 	}
 
 	if isUnsafeStruct(t) {
-		pass.Reportf(expr.Pos(), "logging struct %s directly may leak sensitive fields; implement slog.LogValuer or log explicit fields",
+		pass.Reportf(expr.Pos(), "logging struct %s directly may leak sensitive fields; implement slog.LogValuer or log explicit fields (the JSON handler never calls String)",
 			types.TypeString(t, (*types.Package).Name))
 
 		return
 	}
 
-	if item := itemType(t); item != nil && !hasMethod(t, "LogValue", "Error", "String") &&
-		!hasMethod(item, "Error", "String") && holdsText(item) {
+	if item, isAddressable := itemType(t); item != nil && !saysItself(t) && !typeutil.WritesOwnJSON(item, isAddressable) && holdsText(item) {
 		pass.Reportf(expr.Pos(), "logging %s writes every field of each %s, and slog doesn't call LogValue inside a list or a map; log their IDs or a count",
 			types.TypeString(t, (*types.Package).Name), types.TypeString(item, (*types.Package).Name))
 	}
+}
+
+// readsEnviron reports os.Environ(), also joined into one text.
+func readsEnviron(info *types.Info, expr ast.Expr) bool {
+	call, ok := ast.Unparen(expr).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+
+	fn := typeutil.CalleeFunc(info, call)
+
+	return typeutil.IsFunc(fn, "os", "Environ") || typeutil.IsFunc(fn, "strings", "Join") && readsEnviron(info, call.Args[0])
+}
+
+// holdsCookie reports a cookie, a list of them, and cookie.String().
+func holdsCookie(info *types.Info, expr ast.Expr) bool {
+	t := info.TypeOf(expr)
+	if item, _ := itemType(t); item != nil {
+		t = item
+	}
+
+	if typeutil.IsNamedOrPtr(t, "net/http", "Cookie") {
+		return true
+	}
+
+	call, ok := ast.Unparen(expr).(*ast.CallExpr)
+
+	return ok && typeutil.IsMethod(typeutil.CalleeFunc(info, call), "net/http", "Cookie", "String")
 }
 
 func isUnsafeURLExpr(info *types.Info, expr ast.Expr) bool {
@@ -244,36 +310,39 @@ func isUnsafeURLExpr(info *types.Info, expr ast.Expr) bool {
 	return false
 }
 
-func isUnsafeStruct(t types.Type) bool {
-	return !hasMethod(t, "LogValue", "Error", "String") && holdsText(t)
+func isUnsafeStruct(t types.Type) bool { return !saysItself(t) && holdsText(t) }
+
+// saysItself reports a value that slog's JSON handler asks what to write.
+func saysItself(t types.Type) bool {
+	return typeutil.HasMethod(t, "LogValue", "Error") || typeutil.HasMethod(t, typeutil.OwnJSON...)
 }
 
 // itemType is what a list or a map holds, through any number of them, and nil
-// for a type that is neither.
-func itemType(t types.Type) types.Type {
-	var item types.Type
-
+// for a type that is neither. JSON can take the address of what a slice holds,
+// and not of what a map holds.
+func itemType(t types.Type) (item types.Type, isAddressable bool) {
 	// A type can hold itself: type tree map[string]tree.
 	for range 4 {
 		switch u := t.Underlying().(type) {
 		case *types.Slice:
-			item = u.Elem()
+			item, isAddressable = u.Elem(), true
 		case *types.Array:
 			item = u.Elem()
 		case *types.Map:
-			item = u.Elem()
+			item, isAddressable = u.Elem(), false
 		default:
-			return item
+			return item, isAddressable
 		}
 
 		t = item
 	}
 
-	return item
+	return item, isAddressable
 }
 
 // holdsText says whether t is a struct, or a pointer to one, with a field that
-// is more than a number or a flag, or that is named for a secret.
+// is more than a number or a flag, or that is named for a secret. With a String
+// method, which the text handler calls, only a secret that JSON writes counts.
 func holdsText(t types.Type) bool {
 	base := types.Unalias(t)
 	if ptr, ok := base.(*types.Pointer); ok {
@@ -283,6 +352,10 @@ func holdsText(t types.Type) bool {
 	str, isStruct := base.Underlying().(*types.Struct)
 	if !isStruct {
 		return false
+	}
+
+	if typeutil.HasMethod(t, "String") {
+		return showsSecret(t, map[types.Type]bool{})
 	}
 
 	for field := range str.Fields() {
@@ -295,13 +368,29 @@ func holdsText(t types.Type) bool {
 	return false
 }
 
-// hasMethod reports whether t (or *t) has one of the named methods.
-func hasMethod(t types.Type, names ...string) bool {
-	for _, candidate := range []types.Type{t, types.NewPointer(t)} {
-		methods := types.NewMethodSet(candidate)
-		if slices.ContainsFunc(names, func(name string) bool { return methods.Lookup(nil, name) != nil }) {
-			return true
-		}
+// showsSecret says whether JSON writes a text that is named for a secret, at any depth in t.
+func showsSecret(t types.Type, seen map[types.Type]bool) bool {
+	if seen[t] || len(seen) > typeutil.MaxTypes || len(seen) > 0 && typeutil.WritesOwnJSON(t, true) {
+		return false
+	}
+
+	seen[t] = true
+
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		return showsSecret(u.Elem(), seen)
+	case *types.Slice:
+		return showsSecret(u.Elem(), seen)
+	case *types.Array:
+		return showsSecret(u.Elem(), seen)
+	case *types.Map:
+		return showsSecret(u.Elem(), seen)
+	case *types.Struct:
+		return slices.ContainsFunc(typeutil.JSONFields(u), func(field typeutil.JSONField) bool {
+			isSecret := sensitive.Secret(field.Name) || sensitive.Secret(field.Var.Name()) || sensitive.PasswordHash(field.Var.Name())
+
+			return isSecret && typeutil.IsText(field.Var.Type()) || showsSecret(field.Var.Type(), seen)
+		})
 	}
 
 	return false
