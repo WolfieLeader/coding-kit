@@ -7,7 +7,7 @@ All notable changes to `coding-kit` are documented in this file.
 ### Highlights
 - **Draft pull requests are checked.** The `verify.yml` and `image.yml` templates skipped them, and GitHub counts a skipped check as passed. If you copied one, delete the `if:` line that names `pull_request.draft`.
 - **Five rules follow code further:** `require-select-columns`, `no-arbitrary-values`, `no-style-assertions`, `no-inline-styles` and `no-mocked-api-in-journeys`. A project that passed 0.4.1 can get new reports.
-- **An agent loses less of your work:** a hook stops `git restore src/a.ts`, and the settings close more ways around the deny rules.
+- **An agent loses less of your work:** a hook stops `git restore src/a.ts` and `git checkout src/a.ts`, and the settings close more ways around the deny rules.
 
 ### Added
 - **`require-select-columns` reads a query inside a helper that only runs it:** `runQuery(() => tx.select().from(users))` passed as if the helper picked the columns. A helper in the same file is read by what it returns. One from another file is read when it is named `dbQuery`, `measureQuery`, `runQuery`, `timedQuery`, `withRetry`, `withSpan`, `withTimeout` or `withTrace`, and gets nothing that could map the rows: `runQuery(() => …, toView)` passes. So does a mapper after it, `(await …).map(toView)` or `.then(toViews)`.
@@ -19,6 +19,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **`no-mocked-api-in-journeys` follows a route's pattern to a `const` of the file,** also in parts: `` `${api}/orders` ``.
 - **`defineCodingKitConfig()` takes `typeCheck: true`** (default `false`) to run Oxlint type-checking in the same pass.
 - **`repo/claude/hooks/git-restore.mts` stops `git restore src/a.ts`,** which throws away changes that no commit has, also behind `xargs`, `time` or `do`. A deny rule can't tell it from `git restore --staged`, which still passes. Copy it to `.claude/hooks/` with the new `settings.json`: from Claude Code v2.1.295 on, a missing hook stops the command.
+- **`repo/claude` stops `git checkout <file>`, `git checkout <ref> <file>` and a forced `git checkout`,** and denies pushed release tags, forced pushes, `clean -f`, `stash drop`, `checkout .` and `switch -f` with `git -C <folder>` too. Copy `settings.json` and `hooks/git-restore.mts` together.
 - **`repo/verify/suite-lock.ts` reads `SUITE_LOCK_DIR`,** or takes `lockDir`, so a test never touches the lock that your worktrees share.
 
 ### Changed
@@ -30,6 +31,7 @@ All notable changes to `coding-kit` are documented in this file.
 ### Fixed
 - **`templates/testing/vitest.config.ts` reruns tests on `**/pnpm-lock.yaml` and `**/pnpm-workspace.yaml` changes.** Dependency bumps under `--changed` previously ran zero tests.
 - **`github-actions/templates/verify.yml` and `image.yml` check draft pull requests too.** They skipped them, GitHub counts a skipped required check as passed, and nothing ran again when the draft was ready: it could merge unchecked. If you copied one, delete the `if:` line that names `pull_request.draft`.
+- **The secret scan reads merge commits** (`betterleaks --include=merges`), in `verify.ts`, the Go `Makefile` and `security.yml`: a secret typed while solving a conflict passed before.
 - **`repo/verify/suite-lock.ts` takes over the lock of a crashed run whose process number the system gave to a new process.** The next run waited until its time was up.
 - **`require-select-columns` no longer takes `.pipe(…)` for a column** after a query for one row: `findFirst().pipe(Effect.map(toView))`.
 - **`structured-logs` no longer takes `{ ...ctx }` for a required field.** With `requiredFields`, a spread counts only for the fields that the file shows, so a project that uses the option can get new reports.
