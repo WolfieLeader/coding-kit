@@ -147,7 +147,7 @@ First check whether `kube-linter`, TFLint, Trivy or `hadolint` has it. A rule en
 
 ### Agent settings and supply chain
 
-- [ ] **Dangerous git commands written another way:** `git -c … push --force`, `git -C . push origin v1.2.3` and `git checkout main -f` pass the patterns. A hook that parses the command holds this better than a longer list
+- [ ] **Dangerous git commands written another way:** `git -c … push --force` and `git switch -qf main` pass the patterns. A hook that parses the command holds this better than a longer list
 - [ ] **No rule keeps an agent from editing** `.claude/` or `.githooks/`
 - [ ] **How long to wait for a new release:** pnpm waits 1 day and Dependabot 7. Decide on one
 - [ ] **What gets installed:** an unpinned server in `.mcp.json`, `curl … | bash`, and flags that turn a certificate check off
