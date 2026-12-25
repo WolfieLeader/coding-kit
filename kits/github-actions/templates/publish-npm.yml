@@ -1,11 +1,13 @@
 name: Publish npm
 
 # Copy to .github/workflows/publish-npm.yml.
-# Two-stage secretless OIDC publishing:
-# - `build` runs repository code and `npm pack` with zero secrets, environment, or OIDC token.
+# Secretless OIDC publishing, in three jobs:
+# - `build` runs repository code and `npm pack` with zero secrets, environment, or OIDC token, and refuses a
+#   tag that has no `## <version>` section in CHANGELOG.md.
 # - `publish` runs in the protected `npm` environment with `id-token: write`, NEVER checks out
 #   repository code or runs package scripts, verifies the packed tarball manifest as data,
 #   and publishes directly via npm Trusted Publishing (--provenance).
+# - `release` writes the GitHub Release for the tag from that changelog section.
 on:
   push:
     tags:
@@ -45,6 +47,15 @@ jobs:
             echo "::error::Refusing to publish tag ${GITHUB_REF_NAME}: commit ${GITHUB_SHA} is not on origin/main."
             exit 1
           fi
+      - name: Read the release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p "$RUNNER_TEMP/pack"
+          awk -v title="## $version" '/^## /{found = $0 == title; next} found' CHANGELOG.md > "$RUNNER_TEMP/pack/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/pack/notes.md"; then
+            echo "::error::CHANGELOG.md has nothing under \"## $version\"."
+            exit 1
+          fi
       - name: Install pinned toolchain
         run: |
           PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
@@ -77,13 +88,13 @@ jobs:
           if pnpm exec attw --version >/dev/null 2>&1; then
             pnpm exec attw "$tarball" --profile esm-only
           fi
-      - name: Upload packed tarball
+      - name: Upload packed tarball and release notes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-tarball
-          path: ${{ runner.temp }}/pack/*.tgz
+          path: ${{ runner.temp }}/pack
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 30 # As long as GitHub can run a failed job again.
 
   publish:
     name: Publish tarball via OIDC
@@ -133,10 +144,41 @@ jobs:
         run: |
           tarball=$(find "$RUNNER_TEMP/package" -maxdepth 1 -name '*.tgz' -print -quit)
           tag_version="${GITHUB_REF_NAME#v}"
-          base_version="${tag_version%%+*}"
-          dist_tag="latest"
-          if [[ "$base_version" == *-* ]]; then
-            dist_tag="next"
+          args=(--provenance --access public)
+          # Without a tag npm makes the version `latest`, and refuses one that is older than another release.
+          # With `--tag latest` it would not refuse, and everybody would install the older one.
+          if [[ "${tag_version%%+*}" == *-* ]]; then
+            args+=(--tag next)
           fi
           printf 'registry=https://registry.npmjs.org/\n' > "$RUNNER_TEMP/npmrc"
-          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm publish "$tarball" --provenance --access public --tag "$dist_tag"
+          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm publish "$tarball" "${args[@]}"
+
+  release:
+    name: Write GitHub Release from changelog
+    needs: publish
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: write # Required to create or edit the GitHub Release for this tag.
+    steps:
+      - name: Download release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-tarball
+          path: ${{ runner.temp }}/package
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          args=(--verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/package/notes.md")
+          if [[ "${tag_version%%+*}" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          # A re-run edits the release it already made instead of failing.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" "${args[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" "${args[@]}"
+          fi

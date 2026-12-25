@@ -151,13 +151,14 @@ jobs:
         run: |
           tarball=$(find "$RUNNER_TEMP/package" -maxdepth 1 -name '*.tgz' -print -quit)
           tag_version="${GITHUB_REF_NAME#v}"
-          base_version="${tag_version%%+*}"
-          dist_tag="latest"
-          if [[ "$base_version" == *-* ]]; then
-            dist_tag="next"
+          args=(--provenance --access public)
+          # Without a tag npm makes the version `latest`, and refuses one that is older than another release.
+          # With `--tag latest` it would not refuse, and everybody would install the older one.
+          if [[ "${tag_version%%+*}" == *-* ]]; then
+            args+=(--tag next)
           fi
           printf 'registry=https://registry.npmjs.org/\n' > "$RUNNER_TEMP/npmrc"
-          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm publish "$tarball" --provenance --access public --tag "$dist_tag"
+          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm publish "$tarball" "${args[@]}"
 
   release:
     name: Write GitHub Release from changelog

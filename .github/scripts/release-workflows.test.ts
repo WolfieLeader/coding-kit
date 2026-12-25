@@ -441,3 +441,66 @@ describe.each([".github/workflows/publish.yml", "kits/github-actions/templates/p
     }
   });
 });
+
+// npm refuses to make an older version `latest`, but only while the command names no tag (npm's lib/commands/publish.js).
+describe.each([".github/workflows/publish.yml", "kits/github-actions/templates/publish-npm.yml"])("%s", (workflow) => {
+  it.each([
+    ["v1.2.3", []],
+    ["v1.2.3+build-5", []],
+    ["v1.2.3-rc.1", ["--tag", "next"]],
+  ])("leaves the npm tag of a release to npm, and gives a prerelease its own: %s", (tag, npmTag) => {
+    const temp = mkdtempSync(join(tmpdir(), "publish-"));
+    try {
+      writeFileSync(join(temp, "npm"), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+      mkdirSync(join(temp, "package"));
+      writeFileSync(join(temp, "package", "a.tgz"), "");
+      const run = spawnSync("bash", ["-eo", "pipefail", "-c", stepScript(workflow, "Publish with OIDC provenance")], {
+        encoding: "utf8",
+        env: { PATH: `${temp}:${String(process.env["PATH"])}`, RUNNER_TEMP: temp, GITHUB_REF_NAME: tag },
+      });
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout.trim().split("\n")).toEqual([
+        "publish",
+        join(temp, "package", "a.tgz"),
+        "--provenance",
+        "--access",
+        "public",
+        ...npmTag,
+      ]);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the template that publishes to npm", () => {
+  const template = "kits/github-actions/templates/publish-npm.yml";
+
+  it.each([
+    ["the section of the version", "# Changelog\n\n## 1.2.3\n\n- New.\n\n## 1.2.2\n\n- Old.\n", 0, "\n- New.\n\n"],
+    ["a version that only starts the same", "## 1.2.30\n\n- Other.\n", 1, ""],
+    ["an empty section", "## 1.2.3\n\n## 1.2.2\n\n- Old.\n", 1, "\n"],
+  ])("takes the release notes from CHANGELOG.md, before it publishes: %s", (_name, changelog, status, notes) => {
+    const temp = mkdtempSync(join(tmpdir(), "notes-"));
+    try {
+      writeFileSync(join(temp, "CHANGELOG.md"), changelog);
+      const run = spawnSync("bash", ["-eo", "pipefail", "-c", stepScript(template, "Read the release notes")], {
+        cwd: temp,
+        encoding: "utf8",
+        env: { PATH: process.env["PATH"], RUNNER_TEMP: temp, GITHUB_REF_NAME: "v1.2.3" },
+      });
+      expect(run.status, run.stderr).toBe(status);
+      expect(readFileSync(join(temp, "pack", "notes.md"), "utf8")).toBe(notes);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
+  it("writes the GitHub Release only after npm has the version", () => {
+    const jobs = readFileSync(join(root, template), "utf8").split(/^(?= {2}[a-z]+:$)/m);
+    const release = jobs.find((job) => job.startsWith("  release:"));
+    expect(release).toMatch(/^ {4}needs: publish$/m);
+    expect(release).not.toMatch(/^ {4}if:/m);
+    expect(jobs.filter((job) => job.includes("contents: write"))).toEqual([release]);
+  });
+});
