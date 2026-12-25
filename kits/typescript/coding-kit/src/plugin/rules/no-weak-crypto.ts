@@ -1,4 +1,5 @@
 import {
+  bindingOf,
   calledFunction,
   closest,
   enclosingFunction,
@@ -61,11 +62,14 @@ const GUARDED_WORDS = new Set([
   "signed",
   "token",
 ]);
-/** A code that opens an account: `resetCode`, `one_time_code`. A `statusCode` or a `zipCode` opens nothing. */
+/** A code that opens an account: `resetCode`, `user_2fa_code`. A `statusCode` or a `zipCode` opens nothing. */
 const OPENING_CODE =
-  /(?:^|_)(?:2fa|access|activation|authorization|backup|confirm(?:ation)?|device|email|invitation|login|mfa|one_time|pairing|recovery|reset|security|sign_?(?:in|up)|sms|totp|verif(?:y|ication))_codes?$/;
-/** A bare `code` is source code as often, so a name beside it says what it opens: `login(email, code)`. */
-const ACCOUNT_WORDS = new Set(["account", "email", "login", "otps", "phone", "reset", "sms", "verification", "verify"]);
+  /(?:^|_)(?:[a-z]*2_?fa|access|activation|authenticat(?:ion|or)|authorization|backup|confirm(?:ation)?|device|email|invitation|login|magic(?:_link)?|mfa|o_?auth|one_time|pairing|recovery|reset|security|sign_?(?:in|up)|sms|tfa|totp|two_(?:fa|factor|step)|verif(?:y|ication))_codes?$/;
+/**
+ * A bare `code` is source code as often, so a name beside it says what it opens: `login(email, code)`. `reset` and
+ * `verify` don't: code resets a cache and verifies a bundle.
+ */
+const ACCOUNT_WORDS = new Set(["account", "email", "login", "otps", "phone", "sms", "verification"]);
 const PASSWORD_WORDS = new Set(["passphrase", "passwd", "password", "pwd"]);
 /** Calls that give back the same text in another form. */
 const SAME_TEXT = new Set(["String", "concat", "encode", "from", "normalize", "toString", "trim"]);
@@ -135,7 +139,7 @@ function asksLeakedList(node: AstNode, context: RuleContext): boolean {
   if (!/sha-?1\b/i.test(context.sourceCode.getText(node))) return false;
   const maker = enclosingFunction(node) ?? closest(node, ({ type }) => type === "Program");
   if (maker === undefined) return false;
-  const name = nameNode(maker);
+  const name = bindingOf(maker);
   const callers = name === undefined ? [] : (findVariable(name, context)?.references ?? []);
   const users = [maker, ...callers.map(({ identifier }) => enclosingFunction(identifier))];
   return users.some((fn) => fn !== undefined && asksList(fn, context));
@@ -190,12 +194,6 @@ function holdsPassword(value: AstNode, context: RuleContext, seen = new Set<AstN
   return found;
 }
 
-/** The name of a function, or of the const that holds it. */
-function nameNode(fn: AstNode | undefined): AstNode | undefined {
-  const name = fn?.id ?? (fn?.parent?.type === "VariableDeclarator" ? fn.parent.id : undefined);
-  return name ?? undefined;
-}
-
 /** `"PBKDF2"` and `{ name: "PBKDF2" }`. HKDF is made for keys, and fast. */
 function isPbkdf2(algorithm: AstNode | undefined, context: RuleContext): boolean {
   const made = resolveConstExpr(algorithm, context);
@@ -241,7 +239,7 @@ function reachesSlowHash(node: AstNode, context: RuleContext, seen = new Set<Ast
   });
   if (end?.type === "CallExpression") return true;
   const fn = end?.type === "ReturnStatement" ? enclosingFunction(end) : end;
-  const name = fn?.type === "VariableDeclarator" ? (fn.id ?? undefined) : nameNode(fn);
+  const name = fn?.type === "VariableDeclarator" ? (fn.id ?? undefined) : bindingOf(fn);
   const uses = name === undefined ? [] : (findVariable(name, context)?.references ?? []);
   return uses.some(({ identifier, init }) => init !== true && reachesSlowHash(identifier, context, seen));
 }

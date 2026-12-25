@@ -31,6 +31,7 @@ export interface AstNode {
   readonly operator?: string;
   readonly kind?: string;
   readonly computed?: boolean;
+  readonly accessibility?: string;
   readonly optional?: boolean;
   readonly shorthand?: boolean;
   readonly async?: boolean;
@@ -358,6 +359,12 @@ export function functionOf(node: AstNode | null | undefined, context: RuleContex
   // A parameter is defined by its function too, and stands for something else.
   const fn = defined !== undefined && defined.name === defined.node?.id ? defined.node : found;
   return fn !== undefined && FUNCTION_TYPES.has(fn.type) ? fn : undefined;
+}
+
+/** The name that the rest of the file calls a function by: `load` in `const load = function loadUsers() {}`. */
+export function bindingOf(fn: AstNode | undefined): AstNode | undefined {
+  if (fn?.type === "FunctionDeclaration") return fn.id ?? undefined;
+  return fn?.parent?.type === "VariableDeclarator" ? (fn.parent.id ?? undefined) : undefined;
 }
 
 /** The function of this file that a call runs, or undefined for one that another file has, or that a value stands for. */

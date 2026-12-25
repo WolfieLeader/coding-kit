@@ -1,4 +1,5 @@
 import {
+  bindingOf,
   enclosingFunction,
   findVariable,
   getBlockStatements,
@@ -7,6 +8,7 @@ import {
   getObjectProperty,
   getPropertyName,
   getStringValue,
+  FUNCTION_TYPES,
   hasUseServerDirective,
   isAstNode,
   isTransparentWrapper,
@@ -41,6 +43,14 @@ function isDrizzleReceiver(node: AstNode | null | undefined): boolean {
 }
 
 const JOINS = new Set(["leftJoin", "innerJoin", "rightJoin", "fullJoin", "crossJoin"]);
+/** What comes after a query: `.then(…)` and `.pipe(…)` get its rows, and `.as("recent")` and `.toSQL()` give none. */
+const AFTER_QUERY = new Set(["as", "getSQL", "pipe", "then", "toSQL"]);
+
+/** `.where` in `db.select().from(t).where(…)`, and not `.then`. */
+function isNextStep(member: AstNode, chain: AstNode): boolean {
+  if (member.type !== "MemberExpression" || member.object !== chain) return false;
+  return !AFTER_QUERY.has(getMemberPropertyName(member) ?? "");
+}
 
 /** The outermost call of the chain a query starts: all of `db.select().from(t).where(…)`. */
 function wholeChain(node: AstNode, onCall?: (method: string | undefined, call: AstNode) => void): AstNode {
@@ -49,7 +59,7 @@ function wholeChain(node: AstNode, onCall?: (method: string | undefined, call: A
   while (current !== null && current !== undefined) {
     if (current.type === "CallExpression" && current.callee === chain) {
       onCall?.(getMemberPropertyName(unwrapExpression(current.callee)), current);
-    } else if (!isTransparentWrapper(current) && !(current.type === "MemberExpression" && current.object === chain)) {
+    } else if (!isTransparentWrapper(current) && !isNextStep(current, chain)) {
       break;
     }
     chain = current;
@@ -77,31 +87,45 @@ function isSubquery(source: AstNode, context: RuleContext): boolean {
   return callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "as";
 }
 
-/** `getTableColumns(users)`. */
-function isTableColumns(node: AstNode | undefined): boolean {
-  const name = node?.type === "CallExpression" ? nameOf(node.callee) : undefined;
+/** `recent` in `db.with(recent).select()`: a CTE, also when another file has its query. */
+function ctesOf(select: AstNode): readonly AstNode[] {
+  const before = unwrapExpression(unwrapExpression(select.callee)?.object);
+  const isWith = before?.type === "CallExpression" && nameOf(before.callee) === "with";
+  return isWith ? (before.arguments ?? []) : [];
+}
+
+/** `getTableColumns(users)`, also in a const. */
+function isTableColumns(node: AstNode | undefined, context: RuleContext): boolean {
+  const made = resolveConstExpr(node, context);
+  const name = made?.type === "CallExpression" ? nameOf(made.callee) : undefined;
   return name === "getTableColumns" || name === "getColumns";
 }
 
+/** Whether a value has every column of a table: `users`, `mine ? users : visits` and `{ user: { ...users } }`. */
+function holdsTable(node: unknown, tables: ReadonlySet<string>, context: RuleContext): boolean {
+  const value = isAstNode(node) ? unwrapExpression(node) : undefined;
+  if (value === undefined) return false;
+  if (tables.has(context.sourceCode.getText(value)) || isTableColumns(value, context)) return true;
+  const parts =
+    value.type === "ConditionalExpression"
+      ? [value.consequent, value.alternate]
+      : value.type === "LogicalExpression"
+        ? [value.left, value.right]
+        : (value.properties ?? []).map((prop) => (prop.type === "SpreadElement" ? prop.argument : prop.value));
+  return parts.some((part) => holdsTable(part, tables, context));
+}
+
 /** `{ u: users }` over `.from(users)` selects every column of the table, at any depth: `{ by: { user: users } }`. */
-function namesWholeTable(fields: AstNode | undefined, sources: readonly AstNode[], context: RuleContext): boolean {
-  const textOf = (node: AstNode): string => context.sourceCode.getText(unwrapExpression(node));
-  const tables = new Set(sources.filter((source) => !isSubquery(source, context)).map(textOf));
-  const holdsTable = (object: AstNode | undefined): boolean =>
-    (object?.properties ?? []).some((prop) => {
-      const value = isAstNode(prop.value) ? unwrapExpression(prop.value) : undefined;
-      return value !== undefined && (isTableColumns(value) || tables.has(textOf(value)) || holdsTable(value));
-    });
-  return holdsTable(unwrapExpression(fields));
+function namesWholeTable(fields: AstNode | undefined, tables: ReadonlySet<string>, context: RuleContext): boolean {
+  return (fields?.properties ?? []).some((prop) => holdsTable(prop.value, tables, context));
 }
 
 /** `getTableColumns(users)`, alone or spread into the columns. */
-function takesTableColumns(fields: AstNode | undefined): boolean {
-  const target = unwrapExpression(fields);
+function takesTableColumns(fields: AstNode | undefined, context: RuleContext): boolean {
   return (
-    isTableColumns(target) ||
-    (target?.properties ?? []).some(
-      (prop) => prop.type === "SpreadElement" && takesTableColumns(prop.argument ?? undefined),
+    isTableColumns(fields, context) ||
+    (fields?.properties ?? []).some(
+      (prop) => prop.type === "SpreadElement" && takesTableColumns(unwrapExpression(prop.argument), context),
     )
   );
 }
@@ -188,9 +212,12 @@ const HOLDS_FUNCTION = new Set([
   "MethodDefinition",
   "ObjectExpression",
   "Property",
+  "PropertyDefinition",
   "VariableDeclaration",
   "VariableDeclarator",
 ]);
+/** Calls that give what their callback returns: `db.transaction(async (tx) => …)` and `query.then((rows) => …)`. */
+const GIVES_RESULT = new Set(["then", "transaction"]);
 /** What takes a function and sends its result to the client: a server function's `.handler()`, a tRPC procedure's rest. */
 const SENDS_RESULT = new Set(["handler", "mutation", "query"]);
 /** A route's functions, by property or by export, whose result the router sends to the page. */
@@ -210,10 +237,24 @@ function answersClient(fn: AstNode): boolean {
   return ROUTE_DATA.has(name ?? "") || hasUseServerDirective(getBlockStatements(exported.parent));
 }
 
-/** Whether another file can call this function: it is exported, by itself, in an object or as a method of a class. */
+/** `#load()`, `private load()` and `protected load()`: no other file calls it. */
+function isPrivateMember({ key, accessibility }: AstNode): boolean {
+  return key?.type === "PrivateIdentifier" || accessibility === "private" || accessibility === "protected";
+}
+
+/**
+ * Whether another file can call this function, or the one that this name stands for: it is exported, by itself, in an
+ * object, as a method of a class, or in what an exported function returns.
+ */
 function leavesFile(fn: AstNode): boolean {
   let parent = fn.parent;
-  while (parent != null && (HOLDS_FUNCTION.has(parent.type) || isTransparentWrapper(parent))) parent = parent.parent;
+  while (parent != null && (HOLDS_FUNCTION.has(parent.type) || isTransparentWrapper(parent))) {
+    if (isPrivateMember(parent)) return false;
+    parent = parent.parent;
+  }
+  // `export const createUsers = (db) => ({ list: () => … })`.
+  const factory = parent?.type === "ReturnStatement" ? enclosingFunction(parent) : parent;
+  if (factory != null && FUNCTION_TYPES.has(factory.type)) return leavesFile(factory);
   return parent?.type.startsWith("Export") === true;
 }
 
@@ -224,12 +265,11 @@ function useOfResult(fn: AstNode, many: boolean, reading: Reading): RowUse {
   if (reading.seen.has(fn)) return NOTHING_READ;
   reading.seen.add(fn);
   const holder = fn.parent;
-  // `db.transaction(async (tx) => …)` returns what its callback returns.
   if (holder?.type === "CallExpression") {
-    return nameOf(holder.callee) === "transaction" ? useOf(holder, many, reading) : undefined;
+    return GIVES_RESULT.has(nameOf(holder.callee) ?? "") ? useOf(holder, many, reading) : undefined;
   }
-  const name = fn.id ?? (holder?.type === "VariableDeclarator" ? holder.id : undefined);
-  const uses = isAstNode(name) ? findVariable(name, reading.context)?.references : undefined;
+  const name = bindingOf(fn);
+  const uses = name === undefined ? undefined : findVariable(name, reading.context)?.references;
   if (uses === undefined) return undefined;
   const callers = uses.filter(({ init }) => init !== true).map(({ identifier }) => identifier);
   if (callers.length === 0) return "returned";
@@ -237,7 +277,7 @@ function useOfResult(fn: AstNode, many: boolean, reading: Reading): RowUse {
     callers.map((caller) => {
       const { parent } = caller;
       if (parent?.type === "CallExpression" && parent.callee === caller) return useOf(parent, many, reading);
-      return parent?.type.startsWith("Export") === true ? "returned" : undefined;
+      return leavesFile(caller) ? "returned" : undefined;
     }),
   );
 }
@@ -247,8 +287,8 @@ function useOfWhole(node: AstNode, many: boolean, reading: Reading): RowUse {
   let value = node;
   let parent = node.parent;
   let isBare = true;
-  while (parent != null && HOLDS_ROW.has(parent.type)) {
-    isBare &&= KEEPS_VALUE.has(parent.type);
+  while (parent != null && (HOLDS_ROW.has(parent.type) || isTransparentWrapper(parent))) {
+    isBare &&= KEEPS_VALUE.has(parent.type) || isTransparentWrapper(parent);
     value = parent;
     parent = parent.parent;
   }
@@ -263,13 +303,17 @@ function useOfWhole(node: AstNode, many: boolean, reading: Reading): RowUse {
   return callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "json" ? "answered" : undefined;
 }
 
-/** What `row.name`, `rows[0]`, `rows.length` and `rows.map(…)` do with the value before the dot. */
+/** What `row.name`, `rows[0]`, `rows.length`, `rows.map(…)` and `query.then(…)` do with the value before the dot. */
 function useOfMember(member: AstNode, many: boolean, reading: Reading): RowUse {
   const method = member.computed === true ? undefined : getMemberPropertyName(member);
+  const call = member.parent;
+  if (call?.type === "CallExpression" && call.callee === member) {
+    if (method === "then") return useOfName(unwrapExpression(call.arguments?.[0])?.params?.[0], many, reading);
+    if (method === "catch" || method === "finally") return useOf(call, many, reading);
+  }
   if (!many) return method === undefined ? undefined : new Set([method]);
   if (member.computed === true) return useOf(member, false, reading);
   if (method === "length") return NOTHING_READ;
-  const call = member.parent;
   if (method === undefined || call?.type !== "CallExpression" || call.callee !== member) return undefined;
   if (method === "slice") return useOf(call, true, reading);
   if (!PER_ROW.has(method)) return undefined;
@@ -363,12 +407,18 @@ export const requireSelectColumns: RuleModule = {
       if (value === undefined || (picks.length > 0 && dropsOnly)) check(node, name, name === "findMany", false);
     };
 
-    const checkSelect = (node: AstNode, fields: AstNode | undefined, name: string): void => {
+    const checkSelect = (node: AstNode, columns: AstNode | undefined, name: string): void => {
       const sources = selectSources(node);
       if (sources === undefined) return;
-      const wholeTable = namesWholeTable(fields, sources, context);
-      const all = fields === undefined && !sources.every((source) => isSubquery(source, context));
-      if (all || wholeTable || takesTableColumns(fields)) check(node, name, true, wholeTable || sources.length > 1);
+      const textOf = (source: AstNode): string => context.sourceCode.getText(unwrapExpression(source));
+      const tables = new Set(sources.filter((source) => !isSubquery(source, context)).map(textOf));
+      for (const cte of ctesOf(node)) tables.delete(textOf(cte));
+      const fields = resolveConstExpr(columns, context);
+      const wholeTable = namesWholeTable(fields, tables, context);
+      const all = fields === undefined && tables.size > 0;
+      if (all || wholeTable || takesTableColumns(fields, context)) {
+        check(node, name, true, wholeTable || sources.length > 1);
+      }
     };
 
     return {
@@ -392,8 +442,8 @@ export const requireSelectColumns: RuleModule = {
         if (name === "returning") {
           const chain = isChainedFromWriteMethod(node);
           if (!chain.fromWrite || (!usesDrizzle && !chain.hasDrizzleHandle)) return;
-          const fields = node.arguments?.[0];
-          if (fields === undefined || takesTableColumns(fields)) check(node, name, true, false);
+          const fields = resolveConstExpr(node.arguments?.[0], context);
+          if (fields === undefined || takesTableColumns(fields, context)) check(node, name, true, false);
           return;
         }
 

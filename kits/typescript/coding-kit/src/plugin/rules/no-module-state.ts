@@ -8,6 +8,7 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
+  isTransparentWrapper,
   splitWords,
   unwrapExpression,
   walkAst,
@@ -243,6 +244,26 @@ function isRead(node: AstNode): boolean {
   return parent?.type === "ReturnStatement" || parent?.type === "SpreadElement" || parent?.body === node;
 }
 
+/** The values in an entry: `order.user` in `{ owner: order.user, paid: true }`. A key names a field, and no caller. */
+function valuesOf(node: unknown): readonly AstNode[] {
+  const value = isAstNode(node) ? unwrapExpression(node) : undefined;
+  if (value?.type !== "ObjectExpression") return value === undefined ? [] : [value];
+  return (value.properties ?? []).flatMap((prop) =>
+    valuesOf(prop.type === "SpreadElement" ? prop.argument : prop.value),
+  );
+}
+
+/** The names and texts that a value is made of, with no types. `make.onRequest` is a handler, whoever asks. */
+function namesIn(value: AstNode): readonly string[] {
+  const names: string[] = [];
+  walkAst(value, (part) => {
+    if (FUNCTION_TYPES.has(part.type) || (part.type.startsWith("TS") && !isTransparentWrapper(part))) return false;
+    names.push(getIdentifierName(part) ?? getStringValue(part) ?? "", ...(part.quasis ?? []).map((q) => q.value.raw));
+    return undefined;
+  });
+  return names.filter((name) => !/^on[A-Z]/.test(name));
+}
+
 /** The first call that adds an entry per caller to a collection from which nothing is ever taken out. */
 function growsPerCall(variable: ScopeVariable, context: RuleContext): AstNode | undefined {
   let adds: AstNode | undefined;
@@ -256,10 +277,9 @@ function growsPerCall(variable: ScopeVariable, context: RuleContext): AstNode | 
     const call = member.parent;
     if (call?.type !== "CallExpression" || call.callee !== member || !ADDS.has(method ?? "")) continue;
     // `members.set(id, member)`: a bare `id` names nobody, and the value beside it does.
-    const isCallers = (part: AstNode): boolean =>
-      comesFromCall(part, context) && namesCaller([context.sourceCode.getText(part)]);
+    const isCallers = (value: AstNode): boolean => comesFromCall(value, context) && namesCaller(namesIn(value));
     const args = call.arguments ?? [];
-    if (runsPerCall(call) && comesFromCall(args[0], context) && args.some(isCallers)) adds ??= call;
+    if (runsPerCall(call) && comesFromCall(args[0], context) && args.flatMap(valuesOf).some(isCallers)) adds ??= call;
   }
   return adds;
 }

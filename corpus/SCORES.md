@@ -116,7 +116,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-real-time-wait-in-tests` | 2 in 3 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock. |
 | `effect-error-channel` | It finds errors that disappear, such as a `tryPromise` with no `catch`, whose users read only "An unknown error occurred". The false ones drop a failure on purpose while cleaning up, or give it a message a few lines below. |
 | `require-fetch-deadline` | 3 in 5 can hang for good. The others load the page's own files, or make no request at all. |
-| `require-select-columns` | 8 in 10 load columns that no caller reads, or send all of them to a client: one sends a connected app's access token, another the numbers of bank accounts. In the others the table is small, or its callers need most of the row, and the file with the query shows neither. |
+| `require-select-columns` | 8 in 10 load columns that no caller reads, or send all of them to a client: one sends a connected app's access token, another every bank account's routing number and its encrypted account number. In the others the table is small, or its callers need most of the row, and the file with the query shows neither. |
 | `no-junk-drawer-folders` | 8 in 10 are right. One app keeps 37 files on billing, teams and signing in a single `lib/utils/`, where nobody looks for them. The false ones hold one subject, which the folder above names. |
 | `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
 | `no-json-parse-cast` | It guards data from outside. The false ones read what the program itself wrote, or are checked field by field where they are used. |

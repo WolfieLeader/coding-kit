@@ -78,10 +78,10 @@ real	midday-ai/midday/packages/db/src/queries/apps.ts:552:26	caller only checks 
 real	midday-ai/midday/packages/db/src/queries/apps.ts:602:26	its caller ignores the row, which holds the tokens it just saved
 -	midday-ai/midday/packages/db/src/queries/apps.ts:83:26
 -	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:118:10
-real	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:22:26	sends the account's number and IBAN columns to the client with the rest
+real	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:22:26	sends the account's routing number, and its encrypted number and IBAN, to the client with the rest
 -	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:49:26
 -	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:75:26
-real	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:96:10	sends the number and IBAN columns of every account to the client with the rest
+real	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:96:10	sends the routing number, and the encrypted number and IBAN, of every account to the client with the rest
 -	midday-ai/midday/packages/db/src/queries/bank-connections.ts:143:34
 -	midday-ai/midday/packages/db/src/queries/bank-connections.ts:267:10
 false	midday-ai/midday/packages/db/src/queries/document-tag-assignments.ts:15:26	three-column table, all three values came from the caller

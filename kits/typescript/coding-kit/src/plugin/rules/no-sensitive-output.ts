@@ -8,6 +8,8 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
+  isGlobalOrBareIdentifier,
+  isShadowedIdentifier,
   nameOf,
   resolveBunApi,
   resolveConstExpr,
@@ -19,7 +21,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 import { isGuarded } from "../origin.ts";
-import { hidesSecret } from "../sensitive-names.ts";
+import { hidesSecret, namesSecret } from "../sensitive-names.ts";
 
 const LOG_OBJECTS = new Set(["console", "Console", "logger", "log", "pino", "Sentry"]);
 
@@ -436,10 +438,18 @@ function unwrapFluentReceiverName(rawObj: AstNode | null | undefined): string | 
   return undefined;
 }
 
-function classifySink(node: AstNode, contextNames: ReadonlySet<string>): "log" | "response" | undefined {
-  if (node.type === "NewExpression" && getIdentifierName(unwrapExpression(node.callee)) === "Response") {
-    return "response";
-  }
+/** The platform's own `Response`, and no class of that name that the file has or imports. */
+function isResponseClass(node: AstNode | undefined, context: RuleContext): boolean {
+  if (!isGlobalOrBareIdentifier(node, "Response")) return false;
+  return node?.type !== "Identifier" || !isShadowedIdentifier(context, node, "Response");
+}
+
+function classifySink(
+  node: AstNode,
+  contextNames: ReadonlySet<string>,
+  context: RuleContext,
+): "log" | "response" | undefined {
+  if (node.type === "NewExpression" && isResponseClass(unwrapExpression(node.callee), context)) return "response";
   if (node.type !== "CallExpression") return undefined;
   const callee = unwrapExpression(node.callee);
   if (callee?.type !== "MemberExpression") return undefined;
@@ -449,7 +459,7 @@ function classifySink(node: AstNode, contextNames: ReadonlySet<string>): "log" |
   const obj = unwrapExpression(callee.object);
   const objName = getIdentifierName(obj);
 
-  if (objName === "Response" && prop === "json") return "response";
+  if (prop === "json" && isResponseClass(obj, context)) return "response";
   if (RESPONSE_METHODS.has(prop)) {
     const rootName = unwrapFluentReceiverName(obj);
     if (rootName !== undefined && contextNames.has(rootName)) return "response";
@@ -475,7 +485,7 @@ function classifySink(node: AstNode, contextNames: ReadonlySet<string>): "log" |
 interface InspectConfig {
   readonly context: RuleContext;
   readonly sink: "log" | "response";
-  /** The value is the whole answer, as in `new Response(token)`: no name next to it says that it is handed over. */
+  /** The value is the whole text of an answer, as in `new Response(token)`: no key says that it is handed over. */
   readonly isBody?: boolean;
   readonly sensitiveWords: ReadonlySet<string>;
   readonly catchParams: ReadonlySet<string>;
@@ -492,13 +502,17 @@ const FOR_THE_PAGE = new Set(["csrf", "public", "publishable", "xsrf"]);
 function emitsSecret(name: string, cfg: InspectConfig): boolean {
   if (!isSensitiveName(name, cfg.sensitiveWords)) return false;
   if (cfg.sink === "log" || !isAnswerable(name)) return true;
-  return cfg.isBody === true && !splitIdentifierWords(name).some((word) => FOR_THE_PAGE.has(word));
+  // `tokenResponse.body` is what another server answered.
+  return cfg.isBody === true && namesSecret(name) && !splitIdentifierWords(name).some((word) => FOR_THE_PAGE.has(word));
 }
 
-/** `cache.put(key, new Response(token))` keeps the token on the server. */
-function isKept(response: AstNode): boolean {
-  const call = response.parent;
-  return call?.type === "CallExpression" && getMemberPropertyName(unwrapExpression(call.callee)) === "put";
+/** They take a text. In `c.json(apiKey)` and `res.send(apiKey)`, the name can be a row's, with the columns it may show. */
+const TAKES_TEXT = new Set(["body", "html", "text"]);
+
+/** `new Response(token)` and `c.text(token)`. A `cache.put(key, new Response(token))` keeps it on the server. */
+function isTextAnswer(sink: AstNode): boolean {
+  if (sink.type !== "NewExpression") return TAKES_TEXT.has(nameOf(sink.callee) ?? "");
+  return sink.parent?.type !== "CallExpression" || nameOf(sink.parent.callee) !== "put";
 }
 
 const VALUELESS_BINARY_OPS = new Set(["===", "!==", "==", "!=", "<", "<=", ">", ">=", "in", "instanceof"]);
@@ -652,7 +666,7 @@ function inspectCompoundOutput(node: AstNode, cfg: InspectConfig): void {
     if (callee?.type === "MemberExpression") {
       const method = getMemberPropertyName(callee);
       if (getIdentifierName(unwrapExpression(callee.object)) === "JSON" && method === "stringify") {
-        inspectOutputExpr(node.arguments?.[0], cfg);
+        inspectOutputExpr(node.arguments?.[0], { ...cfg, isBody: false });
         return;
       }
       if (method !== undefined && TRANSPARENT_STRING_METHODS.has(method)) {
@@ -776,7 +790,7 @@ export const noSensitiveOutput: RuleModule = {
     const catchParamStack: (string | undefined)[] = [];
 
     const visitSink = (node: AstNode): void => {
-      const sink = classifySink(node, contextNames);
+      const sink = classifySink(node, contextNames, context);
       if (sink === undefined) return;
       const args = node.arguments ?? [];
       // For `new Response(body, init)` and `c.json(body, status)`, inspect the body arg(s).
@@ -788,7 +802,7 @@ export const noSensitiveOutput: RuleModule = {
       const cfg: InspectConfig = {
         context,
         sink,
-        isBody: sink === "response" && !isKept(node),
+        isBody: sink === "response" && isTextAnswer(node),
         sensitiveWords,
         catchParams,
         forbidErrorInResponses,

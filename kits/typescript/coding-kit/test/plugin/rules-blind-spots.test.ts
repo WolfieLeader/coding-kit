@@ -248,3 +248,210 @@ tester.run("no-weak-crypto (codes that open an account)", getRule("no-weak-crypt
     md5('export const cacheKey = (id, code) => createHash("md5").update(id).update(code).digest("hex");'),
   ],
 });
+
+// What a query hands to `.then()` is what `await` gives.
+tester.run("require-select-columns (rows in a promise chain)", getRule("require-select-columns"), {
+  invalid: [
+    ...[
+      "export const first = () => db.select().from(users).then((rows) => rows[0]);",
+      "export const list = () => db.select().from(users).then((rows) => rows);",
+      "export const first = () => db.select().from(users).then(([user]) => user ?? null);",
+      "export const first = () => db.select().from(users).then(async (rows) => { audit(rows); return rows[0]; });",
+      "export const first = () => db.select().from(users).then(function (rows) { return rows[0]; }).catch(fail);",
+      "export const list = () => db.select().from(users).catch(fail);",
+      "export const active = () => db.select().from(users).then((rows) => rows.filter((row) => row.active));",
+      "export const find = () => db.query.users.findFirst().then((user) => user ?? null);",
+      "export const add = (row: NewUser) => db.insert(users).values(row).returning().then((rows) => rows[0]);",
+      "const load = () => db.select().from(users); export const first = () => load().then((rows) => rows[0]);",
+    ].map((code) => reported("returned")(drizzle(code))),
+    reported("answered")(drizzle('app.get("/", (c) => db.select().from(users).then((rows) => c.json(rows)));')),
+    ...[
+      "export const names = () => db.select().from(users).then((rows) => rows.map((row) => row.name));",
+      "export const name = () => db.query.users.findFirst().then((user) => user?.name);",
+    ].map((code) => reported("fewColumns")(drizzle(code))),
+    // `const rows = await …; return rows.length > 0;` is reported the same way: one column answers it.
+    reported("noColumns")(drizzle("export const any = () => db.select().from(users).then((rows) => rows.length > 0);")),
+  ],
+  valid: [
+    "export const list = () => db.select().from(users).then((rows) => rows.map(toView));",
+    "export const list = () => db.select().from(users).then(toViews);",
+    "export const list = () => db.select().from(users).then((rows) => toViews(rows));",
+    "export const find = () => db.query.users.findFirst().then(toView);",
+    "export const list = () => db.select().from(users).then((rows) => rows.map(toView)).catch(fail);",
+    "export const list = () => db.select().from(users).pipe(Effect.map(toViews));",
+    "export const add = (row: NewUser) => db.insert(users).values(row).returning().pipe(Effect.map(toViews));",
+    "const load = () => db.query.users.findFirst(); export const find = () => load().then(toView);",
+  ].map(drizzle),
+});
+
+tester.run("require-select-columns (what a helper really returns)", getRule("require-select-columns"), {
+  invalid: [
+    "export class Users { public list() { return db.select().from(users); } }",
+    // A table beside the CTE is still whole.
+    "export const list = () => db.with(recent).select().from(users).innerJoin(recent, eq(recent.id, users.id));",
+    "export const list = () => db.with(recent).select({ user: users }).from(users);",
+  ].map((code) => reported("returned")(drizzle(code))),
+  valid: [
+    // No other file can call these.
+    "export class Users { #load() { return db.select().from(users); } }",
+    "export class Users { private load() { return db.select().from(users); } }",
+    "export class Users { protected load() { return db.select().from(users); } }",
+    "export class Users { #load = () => db.select().from(users); }",
+    "export class Users { private readonly load = () => db.select().from(users); }",
+    // A part of another query, and its text: no rows.
+    'export const active = () => db.select().from(users).where(eq(users.active, true)).as("active");',
+    "export const text = () => db.select().from(users).toSQL();",
+    "export const ids = () => db.select().from(users).getSQL();",
+    // A CTE of another file, whose own query names the columns.
+    "export const list = () => db.with(recent).select().from(recent);",
+    "export const list = () => db.with(recent, active).select().from(recent).innerJoin(active, eq(active.id, recent.id));",
+    "export const list = () => db.with(recent).select({ row: recent }).from(recent);",
+  ].map(drizzle),
+});
+
+tester.run("require-select-columns (more ways to write a whole table)", getRule("require-select-columns"), {
+  invalid: [
+    ...[
+      "await db.select({ row: isUser ? users : visits }).from(visits).innerJoin(users, eq(users.id, visits.userId));",
+      "await db.select({ row: isUser ? visits.id : users }).from(visits).innerJoin(users, eq(users.id, visits.userId));",
+      "await db.select({ row: picked ?? users }).from(users);",
+      "await db.select({ user: { ...getTableColumns(users) } }).from(users);",
+      "const cols = { u: users }; await db.select(cols).from(users);",
+      "const cols = getTableColumns(users); await db.select(cols).from(users);",
+      "const cols = getTableColumns(users); await db.select({ user: cols }).from(users);",
+    ].map((code) => reported("noColumns")(drizzle(code))),
+    ...[
+      "export const list = async () => { const rows = await db.select().from(users); return { data: rows } as const; };",
+      "export const list = async () => { const rows = await db.select().from(users); return { data: rows } satisfies Page; };",
+      "export const list = async () => ({ data: (await db.select().from(users)) as User[] });",
+      "const list = () => db.select().from(users); export const repo = { list };",
+      "async function list() { return db.select().from(users); } export default { list };",
+      "export const createRepo = (db) => ({ list: () => db.select().from(users) });",
+      "export function createRepo(db) { return { list: async () => db.select().from(users) }; }",
+      "export function createRepo(db) { const list = () => db.select().from(users); return { list }; }",
+      "export class Users { list = () => db.select().from(users); }",
+      // The inner name is only for the function itself.
+      "const load = function loadUsers() { return db.select().from(users); }; export const list = async () => { const rows = await load(); return rows; };",
+    ].map((code) => reported("returned")(drizzle(code))),
+    reported("fewColumns")(
+      drizzle(
+        "const load = async function loadUser() { const [row] = await db.select().from(users); return row; }; export async function name() { const user = await load(); return user.name; }",
+      ),
+    ),
+  ],
+  valid: [
+    "await db.select({ id: isUser ? users.id : visits.id }).from(visits).innerJoin(users, eq(users.id, visits.userId));",
+    "const cols = { id: users.id, name: users.name }; await db.select(cols).from(users);",
+    "const { password, ...rest } = getTableColumns(users); await db.select(rest).from(users);",
+    "const a = { ...b }; const b = { ...a }; await db.select(a).from(users);",
+    "const load = function loadUsers() { return db.select().from(users); }; export const list = async () => toViews(await load());",
+    // The factory stays in the file, and its caller isn't followed.
+    "const createRepo = (db) => ({ list: () => db.select().from(users) }); start(createRepo(db));",
+    "export const start = (db) => { queue.run({ list: () => db.select().from(users) }); };",
+  ].map(drizzle),
+});
+
+tester.run("no-sensitive-output (a row under the name of a secret)", getRule("no-sensitive-output"), {
+  invalid: [
+    'app.get("/", (c) => c.body(accessToken));',
+    "export const GET = async () => new Response(accessToken.trim());",
+    "export const GET = async () => new Response(accessToken.value);",
+    "export const GET = async () => new globalThis.Response(accessToken);",
+    "export const GET = async () => new Response(password);",
+    // A password is one in each form.
+    'app.get("/", (c) => c.json(password));',
+  ].map(reported("sensitiveValue")),
+  valid: [
+    'app.post("/", async (c) => { const tokenResponse = await exchange(c); return c.json(tokenResponse); });',
+    'app.post("/", async (c) => { const [apiKey] = await db.insert(apiKeys).values(v).returning({ id: apiKeys.id, name: apiKeys.name }); return c.json(apiKey, 201); });',
+    "export const GET = async () => Response.json(apiKey);",
+    "export const GET = async () => new Response(JSON.stringify(apiKey));",
+    "export const POST = async () => new Response(tokenResponse.body, { status: tokenResponse.status });",
+    // An object goes in there as often as a text.
+    'app.get("/", (req, res) => res.send(apiKey));',
+    // Another class of that name.
+    'import { Response } from "./dom-event.js"; export const made = new Response(accessToken);',
+    "class Response { constructor(readonly token: string) {} } export const made = new Response(accessToken);",
+    'import { Response } from "./dom-event.js"; export const made = Response.json({ password });',
+  ],
+});
+
+tester.run("no-module-state (what an entry holds)", getRule("no-module-state"), {
+  invalid: [
+    "const orders = new Map(); export function save(id, order) { orders.set(id, { owner: order.user, total: order.total }); }",
+    "const members = new Map(); export function save(id, member) { members.set(id, { member, at: Date.now() }); }",
+    "const members = new Map(); export function save(id, member) { members.set(id, { ...member }); }",
+    "const members = new Map(); export function save(id, member) { members.set(id, member as Row); }",
+    "const members = new Map(); export function save(id, member) { members.set(id, [member, 1]); }",
+    "const kept = new Map(); export function save(id, input) { kept.set(id, input.session); }",
+    "const seen = new Set(); export function mark(id) { seen.add(`user:${id}`); }",
+  ].map(reported("grows")),
+  valid: [
+    "const routes = new Map(); export function route(path, handler) { routes.set(path, { handler, auth: true }); }",
+    "const plugins = new Map(); export function plugin(name, make) { plugins.set(name, { onRequest: make.onRequest }); }",
+    "const routes = []; export function route(path, handler) { routes.push({ path, handler, auth: true }); }",
+    'const jobs = new Map(); export function job(id, run) { jobs.set(id, { run, kind: "session" }); }',
+    "const jobs = new Map(); export function job(id, run) { jobs.set(id, run as Handler<Session>); }",
+    "const jobs = new Map(); export function job(id, run) { jobs.set(id, wrap<Session>(run)); }",
+    "const jobs = new Map(); export function job(id, run) { jobs.set(id, { run, auth: authPlugin }); }",
+    "const jobs = new Map(); export function job(id, run) { jobs.set(id, { id, run: (session) => run(session) }); }",
+  ],
+});
+
+tester.run("no-weak-crypto (more codes, and what is only code)", getRule("no-weak-crypto"), {
+  invalid: [
+    ...[
+      "twoFactorCode",
+      "two_factor_code",
+      "user2faCode",
+      "user2FACode",
+      "twoFACode",
+      "tfaCode",
+      "twoStepCode",
+      "magicCode",
+      "magicLinkCode",
+      "oauthCode",
+      "oAuthCode",
+      "authenticationCode",
+      "authenticatorCode",
+    ].map(md5Of),
+    md5('function sendResetEmail(code) { return createHash("md5").update(code).digest("hex"); }'),
+    md5('function verifyLoginCode(code) { return createHash("md5").update(code).digest("hex"); }'),
+  ].map(reported("weakHash")),
+  valid: [
+    md5('function resetCache(code) { return createHash("md5").update(code).digest("hex"); }'),
+    md5('function verifyBundle(code) { return createHash("md5").update(code).digest("hex"); }'),
+    md5('export const verify = (chunk, code) => chunk.hash === createHash("md5").update(code).digest("hex");'),
+    ...["factorCode", "stepCode", "magicNumberCodec"].map(md5Of),
+  ],
+});
+
+tester.run("no-unguarded-throwing-builtin (more ways to get a message)", getRule("no-unguarded-throwing-builtin"), {
+  invalid: [
+    "export function receive(room: Room, event: MessageEvent) { return JSON.parse(event.data); }",
+    "export function receive(room: Room, { data }: MessageEvent<string>) { return JSON.parse(data); }",
+    "socket.onmessage = (e) => { const { data } = e; run(JSON.parse(data)); };",
+    "socket.onmessage = (e) => { const { data: text } = e; run(JSON.parse(text.trim())); };",
+    "socket.onmessage = (e) => { const raw = e.data; run(JSON.parse(raw.toString())); };",
+    "function handle(event) { run(JSON.parse(event.data)); } ws.onmessage = handle;",
+    "const handle = (event) => run(JSON.parse(event.data)); ws.onmessage = handle;",
+    'const handle = (event) => run(JSON.parse(event.data)); ws.addEventListener("message", handle);',
+    "self.onmessage = (event) => run(JSON.parse(event.data));",
+    "onmessage = (event) => run(JSON.parse(event.data));",
+    'ws.once("message", (data) => run(JSON.parse(data.toString())));',
+    'function handle(data) { run(JSON.parse(data.toString())); } ws.on("message", handle);',
+  ].map(reported("unguarded")),
+  valid: [
+    "function handle(event) { run(JSON.parse(event.data)); } ws.onclose = handle;",
+    'function handle(event) { run(JSON.parse(event.data)); } ws.addEventListener("close", handle);',
+    'ws.once("open", (data) => run(JSON.parse(data)));',
+    // Another `data` than the message's.
+    "socket.onmessage = ({ data }) => { audit(data); run(JSON.parse(row.data)); };",
+    // The other parameter is the program's own.
+    "export function receive(settings: string, event: MessageEvent) { return JSON.parse(settings); }",
+    // A schema checked the message.
+    "socket.onmessage = (e) => { const message = parse(e.data); total += BigInt(message.amount); };",
+    "socket.onmessage = (e) => { const { data } = e; try { run(JSON.parse(data)); } catch (error) { report(error); } };",
+    "const a = b.data; const b = a.data; JSON.parse(a);",
+  ],
+});

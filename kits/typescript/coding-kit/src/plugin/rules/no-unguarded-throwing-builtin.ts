@@ -1,4 +1,5 @@
 import {
+  bindingOf,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
@@ -19,6 +20,8 @@ import {
 import { isGuarded, isInside, isSigned, originOf } from "../origin.ts";
 
 const THROWING_GLOBALS = new Set(["atob", "BigInt", "decodeURIComponent"]);
+/** What takes a function for each message, or for the next one. */
+const LISTENS = new Set(["addEventListener", "on", "once"]);
 const EFFECT_TRY_METHODS = new Set(["try", "tryPromise"]);
 
 const IN_PLACE_ARRAY_METHODS = new Set([
@@ -63,23 +66,42 @@ function isInsideThrowing(node: AstNode, context: RuleContext): boolean {
   return outer?.type === "CallExpression" && getThrowingBuiltinName(context, outer.callee) !== undefined;
 }
 
-/** Whether a function gets each message of a socket, a window or a worker: `socket.onmessage = (event) => …`. */
-function handlesMessages(fn: AstNode): boolean {
-  const holder = fn.parent;
-  if (holder?.type === "AssignmentExpression") return getMemberPropertyName(holder.left) === "onmessage";
-  const isListener = holder?.type === "CallExpression" && nameOf(holder.callee) === "addEventListener";
-  return isListener && getStringValue(holder.arguments?.[0]) === "message";
+/** The place of a function, or of its name, that gets each message: `socket.onmessage = handle`. */
+function isMessageHandler(node: AstNode): boolean {
+  const holder = node.parent;
+  if (holder?.type === "AssignmentExpression") return holder.right === node && nameOf(holder.left) === "onmessage";
+  if (holder?.type !== "CallExpression" || !LISTENS.has(nameOf(holder.callee) ?? "")) return false;
+  return holder.callee !== node && getStringValue(holder.arguments?.[0]) === "message";
 }
 
-/** `event.data` of such a message, `data` in `({ data }) => …`, and the text of a parameter typed `MessageEvent`. */
-function isFromMessage(text: AstNode, context: RuleContext): boolean {
+/** Whether a function gets each message of a socket, a window or a worker, in place or by its name. */
+function handlesMessages(fn: AstNode, context: RuleContext): boolean {
+  const name = bindingOf(fn);
+  const uses = name === undefined ? [] : (findVariable(name, context)?.references ?? []);
+  return [fn, ...uses.map(({ identifier }) => identifier)].some(isMessageHandler);
+}
+
+/**
+ * `event.data` of such a message, `data` in `({ data }) => …` and in `const { data } = event`, and the text of a
+ * parameter typed `MessageEvent`.
+ */
+function isFromMessage(text: AstNode | null | undefined, context: RuleContext, depth = 3): boolean {
   let isSent = false;
   walkAst(text, (part) => {
-    const from = part.type === "Identifier" ? findVariable(part, context)?.defs?.[0] : undefined;
-    const event = from?.node?.params?.[0];
-    if (from?.node === undefined || from.name === undefined || !isInside(from.name, event)) return;
-    const type = getIdentifierName(event?.typeAnnotation?.typeAnnotation?.typeName);
-    isSent ||= type === "MessageEvent" || handlesMessages(from.node);
+    const isKey = part.parent?.type === "MemberExpression" && part.parent.property === part && !part.parent.computed;
+    const from = part.type === "Identifier" && !isKey ? findVariable(part, context)?.defs?.[0] : undefined;
+    const { name, node: holder } = from ?? {};
+    if (isSent || name === undefined || holder === undefined) return;
+    if (holder.type === "VariableDeclarator") {
+      // A call around it, such as `parse(event.data)`, may have checked it.
+      const isPart = depth > 0 && getRootIdentifierName(holder.init) !== undefined;
+      isSent = isPart && isFromMessage(holder.init, context, depth - 1);
+      return;
+    }
+    const position = holder.params?.findIndex((param) => isInside(name, param)) ?? -1;
+    const type = holder.params?.[position]?.typeAnnotation?.typeAnnotation;
+    isSent =
+      getIdentifierName(type?.typeName) === "MessageEvent" || (position === 0 && handlesMessages(holder, context));
   });
   return isSent;
 }
