@@ -189,6 +189,107 @@ describe("the check that the branch rules require", () => {
   });
 });
 
+/** Whether one of the globs of a workflow's `paths:` holds the file. */
+function matchesPaths(file: string, globs: readonly string[]): boolean {
+  return globs.some((glob) => {
+    const parts = glob.split(/(\*\*\/|\*\*|\*)/).map((part) => {
+      if (part === "**/") return "(?:.*/)?";
+      if (part === "**") return ".*";
+      return part === "*" ? "[^/]*" : RegExp.escape(part);
+    });
+    return new RegExp(`^${parts.join("")}$`).test(file);
+  });
+}
+
+describe("the workflows that leave pull requests out", () => {
+  const read = (file: string) => readFileSync(join(root, ".github/workflows", file), "utf8");
+
+  // The online tests are the root module's, so a file that runs those offline runs these too.
+  it("runs the online tests for each file that runs the root Go tests", () => {
+    const workflow = ".github/workflows/online.yml";
+    const block = /^ {2}pull_request:\n {4}paths:\n((?: {6}- .+\n)+) {2}push:\n {4}branches: \[main\]\n\n/m.exec(
+      read("online.yml"),
+    )?.[1];
+    const globs = [...(block ?? "").matchAll(/- "?([^"\n]+)"?$/gm)].map((match) => match[1] ?? "");
+    const tracked = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n");
+    const isRootGo = (file: string) => selectSteps([file], "go-root").length > 0;
+
+    expect(tracked.filter((file) => matchesPaths(file, globs))).toEqual(
+      tracked.filter((file) => file === workflow || isRootGo(file)),
+    );
+  });
+
+  it.each<[string, string, string, string[]]>([
+    ["skips Go when a pull request changes only a TypeScript rule", "pull_request", "kits/typescript/a.ts", []],
+    [
+      "skips Go when it changes only what the TypeScript rules report",
+      "pull_request",
+      "corpus/reports/typescript/a",
+      [],
+    ],
+    ["runs Go when it changes an analyzer", "pull_request", "kits/go/analyzers/go.mod", ["go"]],
+    ["runs Go when it changes what the analyzers report", "pull_request", "corpus/reports/go/a.tsv", ["go"]],
+    ["runs Go when it changes a repository or its commit", "pull_request", "corpus/repos.json", ["go"]],
+    ["runs Go when it changes the code that runs both", "pull_request", "corpus/lint.ts", ["go"]],
+    ["runs Go when it changes the workflow", "pull_request", ".github/workflows/corpus.yml", ["go"]],
+    ["runs Go on main, whatever changed", "push", "kits/typescript/a.ts", ["go"]],
+    ["runs Go by hand, whatever changed", "workflow_dispatch", "kits/typescript/a.ts", ["go"]],
+    ["runs Go when Git can't say what changed", "pull_request", "", ["go"]],
+  ])("the corpus %s", (_name, event, changed, go) => {
+    const temp = mkdtempSync(join(tmpdir(), "corpus-"));
+    try {
+      const env = {
+        PATH: process.env["PATH"],
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_SYSTEM: "/dev/null",
+        GITHUB_EVENT_NAME: event,
+        GITHUB_OUTPUT: join(temp, ".git", "output"),
+      };
+      const git = (...args: readonly string[]) => {
+        const run = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+          cwd: temp,
+          encoding: "utf8",
+          env,
+        });
+        expect(run.status, run.stderr).toBe(0);
+      };
+      git("init", "-q", "-b", "main");
+      git("commit", "-q", "--allow-empty", "-m", "main");
+      if (changed !== "") {
+        // GitHub checks out the merge of the pull request into main.
+        git("switch", "-q", "-c", "side");
+        mkdirSync(dirname(join(temp, changed)), { recursive: true });
+        writeFileSync(join(temp, changed), "changed\n");
+        git("add", ".");
+        git("commit", "-q", "-m", "side");
+        git("switch", "-q", "main");
+        // Main moved on: its own change is not the pull request's.
+        mkdirSync(join(temp, "kits/go/analyzers"), { recursive: true });
+        writeFileSync(join(temp, "kits/go/analyzers/main.go"), "package main\n");
+        git("add", ".");
+        git("commit", "-q", "-m", "main moves");
+        git("merge", "-q", "--no-ff", "-m", "merge", "side");
+      }
+
+      const script = stepScript(".github/workflows/corpus.yml", "Leave Go out when the pull request can't change it");
+      const run = spawnSync("bash", ["-eo", "pipefail", "-c", script], { cwd: temp, encoding: "utf8", env });
+      expect(run.status, run.stderr).toBe(0);
+      const output = readFileSync(join(temp, ".git", "output"), "utf8");
+      expect(JSON.parse(output.replace("kits=", ""))).toEqual(["typescript", ...go]);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
+  it("hands the corpus job the kits that were chosen, and enough history to choose", () => {
+    expect(readJob("corpus.yml", "kits").text).toMatch(/^ {10}fetch-depth: 2$/m);
+    expect(readJob("corpus.yml", "kits").text).toContain("      kits: ${{ steps.kits.outputs.kits }}\n");
+    const { text } = readJob("corpus.yml", "check");
+    expect(text).toMatch(/^ {4}needs: kits$/m);
+    expect(text).toContain("        kit: ${{ fromJSON(needs.kits.outputs.kits) }}\n");
+  });
+});
+
 // Whoever may push a tag can put it on any commit, so each release asks whether main has that commit.
 describe.each(["publish.yml", "release-blood.yml", "release-go.yml"])("%s", (file) => {
   const text = () => readFileSync(join(root, ".github/workflows", file), "utf8");

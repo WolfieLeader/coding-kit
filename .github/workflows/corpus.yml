@@ -20,8 +20,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The Go rules take most of the time, and most pull requests can't change what they report. The TypeScript run
+  # also compares SCORES.md and noisy.tsv, for both kits. Git failing to answer runs both.
+  kits:
+    name: Choose the kits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      kits: ${{ steps.kits.outputs.kits }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request is checked out as its merge into main, whose first parent is main.
+          fetch-depth: 2
+      - name: Leave Go out when the pull request can't change it
+        id: kits
+        run: |
+          kits='["typescript","go"]'
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+            .github/workflows/corpus.yml 'corpus/*.ts' corpus/repos.json corpus/reports/go kits/go/analyzers; then
+            kits='["typescript"]'
+          fi
+          echo "kits=$kits" >> "$GITHUB_OUTPUT"
+
   check:
     name: Corpus (${{ matrix.kit }})
+    needs: kits
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -29,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kit: [typescript, go]
+        kit: ${{ fromJSON(needs.kits.outputs.kits) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
