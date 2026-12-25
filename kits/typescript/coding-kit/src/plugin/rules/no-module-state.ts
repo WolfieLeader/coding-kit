@@ -244,12 +244,19 @@ function isRead(node: AstNode): boolean {
   return parent?.type === "ReturnStatement" || parent?.type === "SpreadElement" || parent?.body === node;
 }
 
-/** The values in an entry: `order.user` in `{ owner: order.user, paid: true }`. A key names a field, and no caller. */
-function valuesOf(node: unknown): readonly AstNode[] {
+interface EntryValue {
+  readonly key?: string | undefined;
+  readonly value: AstNode;
+}
+
+/** The values in an entry: `order.user` in `{ owner: order.user, paid: true }`, with each field's key beside its value. */
+function valuesOf(node: unknown, key?: string): readonly EntryValue[] {
   const value = isAstNode(node) ? unwrapExpression(node) : undefined;
-  if (value?.type !== "ObjectExpression") return value === undefined ? [] : [value];
+  if (value?.type !== "ObjectExpression") return value === undefined ? [] : [{ key, value }];
   return (value.properties ?? []).flatMap((prop) =>
-    valuesOf(prop.type === "SpreadElement" ? prop.argument : prop.value),
+    prop.type === "SpreadElement"
+      ? valuesOf(prop.argument)
+      : valuesOf(prop.value, getPropertyName(prop.key, prop.computed === true)),
   );
 }
 
@@ -276,10 +283,16 @@ function growsPerCall(variable: ScopeVariable, context: RuleContext): AstNode | 
     if (BOUNDS.has(method ?? "")) return undefined;
     const call = member.parent;
     if (call?.type !== "CallExpression" || call.callee !== member || !ADDS.has(method ?? "")) continue;
-    // `members.set(id, member)`: a bare `id` names nobody, and the value beside it does.
-    const isCallers = (value: AstNode): boolean => comesFromCall(value, context) && namesCaller(namesIn(value));
+    // `members.set(id, member)` and `seen.push({ userId: id })`: a field key counts when its value comes from the call.
+    const isCallers = ({ key, value }: EntryValue): boolean => {
+      if (!comesFromCall(value, context) || FUNCTION_TYPES.has(value.type)) return false;
+      const names = namesIn(value);
+      return namesCaller(key !== undefined && !/^on[A-Z]/.test(key) ? [...names, key] : names);
+    };
     const args = call.arguments ?? [];
-    if (runsPerCall(call) && comesFromCall(args[0], context) && args.flatMap(valuesOf).some(isCallers)) adds ??= call;
+    if (runsPerCall(call) && comesFromCall(args[0], context) && args.flatMap((arg) => valuesOf(arg)).some(isCallers)) {
+      adds ??= call;
+    }
   }
   return adds;
 }

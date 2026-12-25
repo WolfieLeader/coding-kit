@@ -306,6 +306,10 @@ tester.run("require-select-columns (what a helper really returns)", getRule("req
     "export const list = () => db.with(recent).select().from(recent);",
     "export const list = () => db.with(recent, active).select().from(recent).innerJoin(active, eq(active.id, recent.id));",
     "export const list = () => db.with(recent).select({ row: recent }).from(recent);",
+    // SQLite query terminators return the rows directly, so `.map(toView)` or `?.name` after them is not part of the query.
+    "export const list = () => db.select().from(users).all().map(toView);",
+    "export const list = () => db.select().from(users).sync().map(toView);",
+    "export const getName = () => db.select().from(users).get()?.name;",
   ].map(drizzle),
 });
 
@@ -330,6 +334,8 @@ tester.run("require-select-columns (more ways to write a whole table)", getRule(
       "export function createRepo(db) { return { list: async () => db.select().from(users) }; }",
       "export function createRepo(db) { const list = () => db.select().from(users); return { list }; }",
       "export class Users { list = () => db.select().from(users); }",
+      "export const list = () => db.select().from(users).all();",
+      "export const one = () => db.select().from(users).get();",
       // The inner name is only for the function itself.
       "const load = function loadUsers() { return db.select().from(users); }; export const list = async () => { const rows = await load(); return rows; };",
     ].map((code) => reported("returned")(drizzle(code))),
@@ -338,6 +344,7 @@ tester.run("require-select-columns (more ways to write a whole table)", getRule(
         "const load = async function loadUser() { const [row] = await db.select().from(users); return row; }; export async function name() { const user = await load(); return user.name; }",
       ),
     ),
+    reported("fewColumns")(drizzle("export const ids = () => db.select().from(users).all().map((u) => u.id);")),
   ],
   valid: [
     "await db.select({ id: isUser ? users.id : visits.id }).from(visits).innerJoin(users, eq(users.id, visits.userId));",
@@ -360,6 +367,10 @@ tester.run("no-sensitive-output (a row under the name of a secret)", getRule("no
     "export const GET = async () => new Response(password);",
     // A password is one in each form.
     'app.get("/", (c) => c.json(password));',
+    // Type-only declarations do not shadow the runtime Response global.
+    "interface Response { ok: boolean } export const GET = async () => Response.json({ password });",
+    "type Response = { ok: boolean }; export const GET = async () => new Response(accessToken);",
+    'import type { Response } from "./dom-event.js"; export const GET = async () => new Response(accessToken);',
   ].map(reported("sensitiveValue")),
   valid: [
     'app.post("/", async (c) => { const tokenResponse = await exchange(c); return c.json(tokenResponse); });',
@@ -385,6 +396,8 @@ tester.run("no-module-state (what an entry holds)", getRule("no-module-state"), 
     "const members = new Map(); export function save(id, member) { members.set(id, [member, 1]); }",
     "const kept = new Map(); export function save(id, input) { kept.set(id, input.session); }",
     "const seen = new Set(); export function mark(id) { seen.add(`user:${id}`); }",
+    "const seen = []; export function record(id) { seen.push({ userId: id }); }",
+    "const seen = new Map(); export function record(key, id) { seen.set(key, { memberId: id }); }",
   ].map(reported("grows")),
   valid: [
     "const routes = new Map(); export function route(path, handler) { routes.set(path, { handler, auth: true }); }",

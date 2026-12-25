@@ -9,7 +9,6 @@ import {
   getStringValue,
   isAstNode,
   isGlobalOrBareIdentifier,
-  isShadowedIdentifier,
   nameOf,
   resolveBunApi,
   resolveConstExpr,
@@ -438,10 +437,22 @@ function unwrapFluentReceiverName(rawObj: AstNode | null | undefined): string | 
   return undefined;
 }
 
-/** The platform's own `Response`, and no class of that name that the file has or imports. */
+const TYPE_ONLY_DECLS = new Set(["TSInterfaceDeclaration", "TSTypeAliasDeclaration", "TSTypeParameter"]);
+
+function isTypeOnlyDef(defNode: AstNode | undefined): boolean {
+  if (defNode === undefined) return false;
+  if (TYPE_ONLY_DECLS.has(defNode.type)) return true;
+  const nodeKind = (defNode as AstNode & { readonly importKind?: string }).importKind;
+  const parentKind = (defNode.parent as (AstNode & { readonly importKind?: string }) | null | undefined)?.importKind;
+  return nodeKind === "type" || parentKind === "type";
+}
+
+/** The platform's own `Response`, and no value of that name that the file has or imports (type-only declarations don't shadow it). */
 function isResponseClass(node: AstNode | undefined, context: RuleContext): boolean {
   if (!isGlobalOrBareIdentifier(node, "Response")) return false;
-  return node?.type !== "Identifier" || !isShadowedIdentifier(context, node, "Response");
+  if (node?.type !== "Identifier") return true;
+  const defs = findVariable(node, context)?.defs ?? [];
+  return !defs.some((def) => !isTypeOnlyDef(def.node));
 }
 
 function classifySink(

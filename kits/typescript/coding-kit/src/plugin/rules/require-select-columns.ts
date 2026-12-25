@@ -45,10 +45,13 @@ function isDrizzleReceiver(node: AstNode | null | undefined): boolean {
 const JOINS = new Set(["leftJoin", "innerJoin", "rightJoin", "fullJoin", "crossJoin"]);
 /** What comes after a query: `.then(…)` and `.pipe(…)` get its rows, and `.as("recent")` and `.toSQL()` give none. */
 const AFTER_QUERY = new Set(["as", "getSQL", "pipe", "then", "toSQL"]);
+/** Methods that run a query on SQLite and hand back its rows, so `.map(…)` after them reads the rows. */
+const GIVES_ROWS = new Set(["all", "get", "sync"]);
 
-/** `.where` in `db.select().from(t).where(…)`, and not `.then`. */
+/** `.where` in `db.select().from(t).where(…)`, and not `.then`, nor `.map` after `.all()`. */
 function isNextStep(member: AstNode, chain: AstNode): boolean {
   if (member.type !== "MemberExpression" || member.object !== chain) return false;
+  if (chain.type === "CallExpression" && GIVES_ROWS.has(nameOf(chain.callee) ?? "")) return false;
   return !AFTER_QUERY.has(getMemberPropertyName(member) ?? "");
 }
 
