@@ -5,8 +5,10 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
 } from "./ast.ts";
 
 export interface ClassToken {
@@ -42,9 +44,28 @@ function pushTokens(text: string, node: AstNode, out: ClassToken[]): void {
   }
 }
 
+/** What a part of a class list stands for: itself, or the value of its const. */
+export type Follow = (node: AstNode | null | undefined) => AstNode | undefined;
+
+/** Follows a name to its const in this file, once for each const: every use of it holds the same classes. */
+export function followConsts(context: RuleContext): Follow {
+  const followed = new Set<AstNode>();
+  return (node) => {
+    const value = resolveConstExpr(node, context);
+    if (value === undefined || value === unwrapExpression(node)) return value;
+    if (followed.has(value)) return undefined;
+    followed.add(value);
+    return value;
+  };
+}
+
 /** Extract static Tailwind class tokens from JSX attributes or `cn`/`clsx`/`cva` arguments. */
-export function extractClassTokens(rawNode: AstNode | null | undefined, out: ClassToken[]): void {
-  const node = unwrapExpression(rawNode);
+export function extractClassTokens(
+  rawNode: AstNode | null | undefined,
+  out: ClassToken[],
+  follow: Follow = unwrapExpression,
+): void {
+  const node = follow(rawNode);
   if (node === undefined) return;
 
   const str = getStringValue(node);
@@ -59,28 +80,28 @@ export function extractClassTokens(rawNode: AstNode | null | undefined, out: Cla
       if (cooked.length > 0) pushTokens(cooked, node, out);
     }
     for (const expr of node.expressions ?? []) {
-      extractClassTokens(expr, out);
+      extractClassTokens(expr, out, follow);
     }
     return;
   }
 
   if (node.type === "JSXExpressionContainer") {
-    extractClassTokens(node.expression, out);
+    extractClassTokens(node.expression, out, follow);
     return;
   }
 
   if (node.type === "ConditionalExpression") {
-    if (isAstNode(node.consequent)) extractClassTokens(node.consequent, out);
-    extractClassTokens(node.alternate, out);
+    if (isAstNode(node.consequent)) extractClassTokens(node.consequent, out, follow);
+    extractClassTokens(node.alternate, out, follow);
     return;
   }
 
   if (node.type === "LogicalExpression") {
     if (node.operator === "&&") {
-      extractClassTokens(node.right, out);
+      extractClassTokens(node.right, out, follow);
     } else {
-      extractClassTokens(node.left, out);
-      extractClassTokens(node.right, out);
+      extractClassTokens(node.left, out, follow);
+      extractClassTokens(node.right, out, follow);
     }
     return;
   }
@@ -88,9 +109,9 @@ export function extractClassTokens(rawNode: AstNode | null | undefined, out: Cla
   if (node.type === "ArrayExpression") {
     for (const element of node.elements ?? []) {
       if (element?.type === "SpreadElement") {
-        extractClassTokens(element.argument, out);
+        extractClassTokens(element.argument, out, follow);
       } else {
-        extractClassTokens(element, out);
+        extractClassTokens(element, out, follow);
       }
     }
     return;
@@ -105,7 +126,7 @@ export function extractClassTokens(rawNode: AstNode | null | undefined, out: Cla
   }
 }
 
-function extractCvaConfigTokens(configNode: AstNode | undefined, out: ClassToken[]): void {
+function extractCvaConfigTokens(configNode: AstNode | undefined, out: ClassToken[], follow?: Follow): void {
   const config = unwrapExpression(configNode);
   if (config?.type !== "ObjectExpression") return;
   const variantsProp = getObjectProperty(config, "variants");
@@ -117,7 +138,7 @@ function extractCvaConfigTokens(configNode: AstNode | undefined, out: ClassToken
       if (groupObj?.type !== "ObjectExpression") continue;
       for (const option of groupObj.properties ?? []) {
         if (option.type !== "Property") continue;
-        if (isAstNode(option.value)) extractClassTokens(option.value, out);
+        if (isAstNode(option.value)) extractClassTokens(option.value, out, follow);
       }
     }
   }
@@ -129,7 +150,7 @@ function extractCvaConfigTokens(configNode: AstNode | undefined, out: ClassToken
       if (obj?.type !== "ObjectExpression") continue;
       for (const field of ["class", "className"]) {
         const p = getObjectProperty(obj, field);
-        if (isAstNode(p?.value)) extractClassTokens(p.value, out);
+        if (isAstNode(p?.value)) extractClassTokens(p.value, out, follow);
       }
     }
   }
@@ -143,19 +164,19 @@ export function getClassListFunctionName(node: AstNode, customFunctions?: readon
   return name !== undefined && allowed.has(name) ? name : undefined;
 }
 
-export function collectCallClassTokens(callNode: AstNode, fnName: string): ClassToken[] {
+export function collectCallClassTokens(callNode: AstNode, fnName: string, follow?: Follow): ClassToken[] {
   const tokens: ClassToken[] = [];
   const args = callNode.arguments ?? [];
   if (fnName === "cva") {
-    extractClassTokens(args[0], tokens);
-    extractCvaConfigTokens(args[1], tokens);
+    extractClassTokens(args[0], tokens, follow);
+    extractCvaConfigTokens(args[1], tokens, follow);
     return tokens;
   }
   for (const arg of args) {
     if (arg.type === "SpreadElement") {
-      extractClassTokens(arg.argument, tokens);
+      extractClassTokens(arg.argument, tokens, follow);
     } else {
-      extractClassTokens(arg, tokens);
+      extractClassTokens(arg, tokens, follow);
     }
   }
   return tokens;
@@ -169,12 +190,12 @@ function getJsxAttributeName(node: AstNode): string | undefined {
   return undefined;
 }
 
-export function collectJsxClassAttributeTokens(attrNode: AstNode): ClassToken[] {
+export function collectJsxClassAttributeTokens(attrNode: AstNode, follow?: Follow): ClassToken[] {
   const attrName = getJsxAttributeName(attrNode);
   if (attrName !== "className" && attrName !== "class") return [];
   const valueNode = isAstNode(attrNode.value) ? attrNode.value : undefined;
   if (valueNode === undefined) return [];
   const tokens: ClassToken[] = [];
-  extractClassTokens(valueNode, tokens);
+  extractClassTokens(valueNode, tokens, follow);
   return tokens;
 }

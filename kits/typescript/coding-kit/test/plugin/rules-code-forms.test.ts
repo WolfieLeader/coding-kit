@@ -1,7 +1,8 @@
 import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import plugin from "../../src/plugin/index.ts";
+import { classesInPattern } from "../../src/plugin/rules/no-style-assertions.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -98,6 +99,43 @@ forms("no-arbitrary-values", {
   valid: ['cn("md:w-[347px]");', 'cn("w-[var(--width)] p-1");', "cn();", 'cn("w-full");'],
 });
 
+forms("no-arbitrary-values", {
+  invalid: {
+    arbitraryValue: [
+      'const cls = "p-[13px]"; <p className={cls} />',
+      "const cls = `flex p-[13px]`; <p className={cls} />",
+      'const cls = "p-[13px]"; cn("flex", cls);',
+      'const cls = "p-[13px]"; <p className={isOn ? cls : undefined} />',
+      'const cls = "p-[13px]"; <p className={`flex ${cls}`} />',
+      'const cls = "p-[13px]" as const; const all = cls; <p className={all} />',
+      'const cls = { "p-[13px]": isOn }; cn(cls);',
+      'cva("flex", { variants: { size: { sm: small } } }); const small = "p-[13px]";',
+      // One class to change, so one report.
+      'const cls = "p-[13px]"; <><p className={cls} /><b className={cn("flex", cls)} /></>',
+      '<p className="[--gap:13px]" />',
+      '<p className="md:[--gap:1.5rem]" />',
+      '<p className="[--gap:.5em]" />',
+      '<p className="[--gap:-13px]" />',
+      '<p className="[--gap:calc(var(--spacing)+13px)]" />',
+      '<p className="[--inset:0px_13px]" />',
+    ],
+  },
+  valid: [
+    'const cls = "p-4"; <p className={cls} />',
+    'import { cls } from "./cls"; <p className={cls} />',
+    "const Card = ({ cls }) => <p className={cls} />;",
+    // Text that no class list gets.
+    'const text = "p-[13px]"; <p title={text} />',
+    '<p className="[--gap:var(--spacing-4)]" />',
+    '<p className="[--gap:--spacing(4)]" />',
+    '<p className="[--gap:calc(var(--spacing)*4)]" />',
+    // Zero is zero in every theme, and these aren't sizes.
+    '<p className="[--gap:0px] [--inset:0.0rem]" />',
+    '<p className="[--columns:3] [--side:left] [--sheen:200_200_200] [--angle:90deg] [--at:50%]" />',
+  ],
+});
+forms("no-arbitrary-values", { options: [{ allowValues: ["[--gap:13px]"] }], valid: ['cn("[--gap:13px]");'] });
+
 forms("no-inline-styles", {
   invalid: {
     inlineStyle: [
@@ -179,10 +217,145 @@ forms("no-inline-styles", {
   invalid: { dynamicStyle: ['const vars = { "--c": color }; <i style={vars} />'] },
 });
 
+// Whoever passes `style` to a component writes it in a `style` prop, where this rule reads it. Nobody reads any other.
+forms("no-inline-styles", {
+  invalid: {
+    dynamicStyle: [
+      "<p style={item.style} />",
+      "items.map((item) => <p style={item.style} />);",
+      "<p style={{ ...item.style }} />",
+      "const Card = (props) => <p style={props.item.style} />;",
+      "const Card = ({ item }) => <p style={item.style} />;",
+      "const props = getProps(); <p style={props.style} />",
+      'const style = { color: "red" }; <p style={style} />',
+      "const style = item.style; <p style={style} />",
+      "const { style } = item; <p style={style} />",
+      "const style = getComputedStyle(node); <p style={style} />",
+      'let style; style = { color: "red" }; <p style={style} />',
+      'import { style } from "./card"; <p style={style} />',
+      "const Card = (props) => { const { item: { style } } = props; return <p style={style} />; };",
+      "const Card = ({ item: { style } }) => <p style={style} />;",
+      "const Card = memo((given, item) => <p style={item.style} />);",
+      "const card = place((item) => <p style={item.style} />);",
+      "const [item, others] = splitItems(props, []); <p style={item.style} />",
+      "const all = mergeProps(props, item); <p style={all.style} />",
+    ],
+  },
+  valid: [
+    "<p style={props.style} />",
+    "const Card = (props) => <p style={props.style} />;",
+    "const Card = (props = {}) => <p style={props?.style} />;",
+    "function Card(given) { return <p style={given.style} />; }",
+    "const Card = memo((given) => <p style={given.style} />);",
+    "const Card = memo(forwardRef((given, ref) => <p ref={ref} style={given.style} />));",
+    "export default memo(function Card(given) { return <p style={given.style} />; });",
+    "const Card = ({ style }) => <p style={style} />;",
+    "const Card = ({ style = {} }) => <p style={style} />;",
+    "const Card = ({ style: rootStyle }) => <p style={rootStyle} />;",
+    "const Card = ({ id, ...rest }) => <p style={rest.style} />;",
+    "const Card = (props) => { const { style } = props; return <p style={style} />; };",
+    "const Card = (props) => { const { id, ...rest } = props; return <p style={rest.style} />; };",
+    "const Card = (props) => { const style = props.style; return <p style={style} />; };",
+    "const Card = (props) => { const all = props; return <p style={all.style} />; };",
+    "const Card = ({ style, isOn }) => { const own = isOn ? style : undefined; return <p style={own} />; };",
+    "class Card { render() { return <p style={this.props.style} />; } }",
+    "class Card { render() { const { style } = this.props; return <p style={style} />; } }",
+    // Solid's way to take some props out.
+    'const Card = (props) => { const [local, rest] = splitProps(props, ["style"]); return <p style={local.style} />; };',
+    'const Card = (props) => { const all = mergeProps({ gap: 1 }, props); const [local] = splitProps(all, ["style"]); return <p style={local.style} />; };',
+    // A list that draws only what is on screen places each row with it.
+    "<List row={({ index, style }) => <p style={style}>{index}</p>} />",
+  ],
+});
+
+// Nothing but custom properties, in the other ways to write them.
+forms("no-inline-styles", {
+  invalid: {
+    dynamicStyle: [
+      'const vars: CssVariables = { "--gap": gap, color: "red" }; <p style={vars} />',
+      'const vars: CssVariables = {}; vars["--gap"] = gap; vars.color = "red"; <p style={vars} />',
+      "const vars: CssVariables = {}; vars[`${side}`] = gap; <p style={vars} />",
+      "const vars: CssVariables = {}; vars[side] = gap; <p style={vars} />",
+      "<p style={{ [`${name}`]: 1 }} />",
+      "<p style={{ [`x--${name}`]: 1 }} />",
+      'const toVars = () => ({ color: "red" }); <p style={toVars()} />',
+      "const toVars = (gap) => { if (!gap) return position; return { '--gap': gap }; }; <p style={toVars(1)} />",
+      'const vars = useMemo(() => ({ "--gap": gap, color: "red" }), [gap]); <p style={vars} />',
+      'const vars = isOn ? { "--gap": 1 } : position; <p style={vars} />',
+      'const vars = { "--gap": 1, ...(isOn ? position : {}) }; <p style={vars} />',
+      // A cast is only a claim.
+      "<p style={position as CssVariables} />",
+    ],
+    inlineStyle: ['<p style={{ color: "red" } as CssVariables} />'],
+  },
+  valid: [
+    'const vars: CssVariables = { "--gap": gap }; <p style={vars} />',
+    'const vars = { "--gap": gap } satisfies CssVariables; <p style={vars} />',
+    'const style: CssVariables = { "--gap": gap }; <p style={style} />',
+    'const vars: CssVariables = {}; vars["--gap"] = gap; <p style={vars} />',
+    "const vars: CssVariables = {}; for (const key of keys) vars[`--${key}`] = colors[key]; <p style={vars} />",
+    '<p style={{ ["--gap" as string]: 1 }} />',
+    "<p style={{ [`--${name}`]: 1 }} />",
+    '<p style={{ ["--" + name]: 1 }} />',
+    'const vars = { "--gap": gap }; <p style={vars} title={vars["--gap"]} />',
+    'const vars = isOn ? { "--gap": 1 } : undefined; <p style={vars} />',
+    'const vars = isOn && { "--gap": 1 }; <p style={vars} />',
+    'const vars = { "--gap": 1, ...(isOn ? { "--row": 2 } : {}) }; <p style={vars} />',
+    'const toVars = (gap: number): CssVariables => ({ "--gap": gap }); <p style={toVars(1)} />',
+    'function toVars(gap: number) { return { "--gap": gap }; } <p style={toVars(1)} />',
+    'const vars = useMemo<CssVariables>(() => ({ "--gap": gap }), [gap]); <p style={vars} />',
+  ],
+});
+
 forms("no-inline-styles", {
   options: [{ allowKeys: ["width"], allowCustomProperties: false }],
   invalid: { inlineStyle: ['<p style={{ width: 1, "--gap": 1 }} />', "<p style={{ width: 1, height: 1 }} />"] },
-  valid: ["<p style={{ width: 1 }} />"],
+  valid: ["<p style={{ width: 1 }} />", "const style = { width: 1 }; <p style={style} />"],
+});
+
+forms("no-type-predicates", {
+  invalid: {
+    typePredicate: [
+      "const isUser = (value: unknown): value is User => (value as User).id !== undefined;",
+      'const isUser = (value: unknown): value is User => typeof value === "object";',
+      "const isUser = (value: unknown): value is User => value instanceof Account;",
+      "const isUser = (value: unknown): value is User => other instanceof User;",
+      "const isUser = (value: unknown): value is User => !(value instanceof User);",
+      "const isUser = (value: unknown): value is User => value instanceof User || isRecord(value);",
+      "const isUser = (value: unknown): value is User | Account => value instanceof User || value.id;",
+      // Where it answers false, TypeScript rules out the other class too.
+      "const isKnown = (e: unknown): e is ApiError | DbError => e instanceof ApiError;",
+      "const isKnown = (e: unknown): e is ApiError | DbError | IoError => e instanceof ApiError || e instanceof IoError;",
+      "const isKnown = (e: unknown): e is ApiError | DbError => e instanceof ApiError || e instanceof ApiError;",
+      // `instanceof` can't see what is in the map.
+      "const isUsers = (value: unknown): value is Map<string, User> => value instanceof Map;",
+      "function isUser(value: unknown): value is User { log(value); return value instanceof User; }",
+      "function isUser(value: unknown): asserts value is User { return value instanceof User; }",
+      "function isUser(value: unknown): value is User;",
+      "type Guard = (value: unknown) => value is User;",
+      "class User { isAdmin(): this is Admin { return this instanceof Admin; } }",
+    ],
+  },
+  valid: [
+    "const isAbortError = (e: unknown): e is DOMException => e instanceof DOMException;",
+    "export function isAbortError(e: unknown): e is DOMException { return e instanceof DOMException; }",
+    'const isAbortError = (e: unknown): e is DOMException => e instanceof DOMException && e.name === "AbortError";',
+    "const isBusy = (e: unknown): e is ApiError => e instanceof ApiError && (e.status === 429 || e.status === 503);",
+    "const files = found.filter((item): item is Found.File => item instanceof Found.File);",
+    "const isKnown = (e: unknown): e is ApiError | DbError => e instanceof ApiError || e instanceof DbError;",
+    "const isKnown = (e: unknown): e is ApiError | DbError => (e instanceof ApiError || e instanceof DbError) && e.status === 503;",
+    "const isKnown = (e: unknown): e is DbError => e instanceof Error && e instanceof DbError;",
+    "const isPromise = (value: unknown): value is Promise<unknown> => value instanceof Promise;",
+    "const is = { bytes(value: unknown): value is Uint8Array { return value instanceof Uint8Array; } };",
+  ],
+});
+forms("no-type-predicates", {
+  options: [{ disallowIsHelpers: true }],
+  invalid: { isHelper: ["const isDate = (value: unknown) => value instanceof Date;"] },
+  valid: [
+    "const isDate = (value: unknown): value is Date => value instanceof Date;",
+    "function isDate(value: unknown): value is Date { return value instanceof Date; }",
+  ],
 });
 
 forms("no-type-predicates", {
@@ -531,10 +704,76 @@ forms("structured-logs", {
 forms("structured-logs", {
   options: [{ allowStructuredConsole: true, requiredFields: ["level", "message", ""] }],
   invalid: {
-    missingRequiredField: ['console.log({ level: "info" });', 'console.log({ "message": "in", [key]: 1 });'],
+    missingRequiredField: [
+      'console.log({ level: "info" });',
+      'console.log({ "message": "in", [key]: 1 });',
+      // Another file decides what a spread holds.
+      'console.log({ ...ctx, level: "info" });',
+      'const base = { level: "info" }; console.log({ ...base, id });',
+    ],
     noConsole: ['console.log("in");', 'console.log({ level: "info", message: "in" }, id);'],
   },
-  valid: ['console.log({ level: "info", message: "in" });', "console.log({ ...base });"],
+  valid: [
+    'console.log({ level: "info", message: "in" });',
+    'console.log({ ...ctx, level: "info", message: "in" });',
+    'const base = { level: "info" }; console.log({ ...base, message: "in" });',
+  ],
+});
+
+forms("structured-logs", {
+  options: [{ requiredOnError: ["err", ""] }],
+  invalid: {
+    missingErrorField: [
+      'logger.error("payment failed");',
+      'logger.error({ orderId }, "payment failed");',
+      'logger.error("payment failed", { orderId });',
+      'log.fatal({ orderId }, "no database");',
+      'logger.error({ ...ctx }, "payment failed");',
+      'logger.error(ctx, "payment failed");',
+      'logger.error({ error }, "payment failed");',
+      'const fields = { orderId }; logger.error(fields, "payment failed");',
+      // Pino drops an error that comes after the message.
+      'logger.error("payment failed", err);',
+      'logger.error("payment failed", new Error("no card"));',
+      "logger.error({ orderId }, err);",
+      'logger.error(toView(order), "payment failed");',
+      'logger.error(new Order(), "payment failed");',
+    ],
+  },
+  valid: [
+    'logger.error({ err, orderId }, "payment failed");',
+    'logger.error({ ...ctx, err }, "payment failed");',
+    'logger.error("payment failed", { err });',
+    'const fields = { err }; logger.error(fields, "payment failed");',
+    'const base = { err }; logger.error({ ...base, orderId }, "payment failed");',
+    // Pino keeps an error that comes first under `err`.
+    'logger.error(err, "payment failed");',
+    'logger.error(error as Error, "payment failed");',
+    'logger.error(dbError, "payment failed");',
+    'logger.error(new Error("no card"), "payment failed");',
+    'logger.error(new CardError(), "payment failed");',
+    'logger.error(toError(problem), "payment failed");',
+    'logger.error(errors.toError(problem), "payment failed");',
+    'const failure = new Error("no card"); logger.error(failure, "payment failed");',
+    'try { pay(); } catch (problem) { logger.error(problem, "payment failed"); }',
+    'logger.warn({ orderId }, "retrying");',
+    'cart.error("payment failed");',
+    // Effect adds fields around the call: `Effect.annotateLogs`.
+    'Effect.logError("payment failed");',
+  ],
+});
+forms("structured-logs", {
+  options: [{ allowStructuredConsole: true, requiredFields: ["message"], requiredOnError: ["err"] }],
+  invalid: {
+    missingErrorField: ['console.error({ message: "failed" });', 'console.error({ ...ctx, message: "failed" });'],
+    missingRequiredField: ["console.error({ err });"],
+  },
+  valid: ['console.error({ message: "failed", err });', 'console.info({ message: "in" });'],
+});
+// It asks for the fields of an error, and not for an error in the fields.
+forms("structured-logs", {
+  options: [{ requiredOnError: ["orderId"] }],
+  invalid: { missingErrorField: ['logger.error(err, "payment failed");'] },
 });
 
 const sqlOf = (code: string): string => `import { sql } from "drizzle-orm";\n${code}`;
@@ -1164,10 +1403,63 @@ for (const filename of ["src/e2etools/cart.ts", "src/cart.e2e.ts.snap.ts", "src/
   forms("no-mocked-api-in-journeys", { filename, invalid: {}, valid: [mocksCart] });
 }
 
+const mocks = (setup: string, pattern: string): string =>
+  `${setup} await page.route(${pattern}, (route) => route.fulfill({ json: [] }));`;
+forms("no-mocked-api-in-journeys", {
+  ...journey,
+  invalid: {
+    mockedApi: [
+      mocks('const url = "**/api/**";', "url"),
+      mocks("const url = /\\/api\\/cart/;", "url"),
+      mocks('const api = "**/api";', "`${api}/cart`"),
+      mocks('const api = "**/api";', 'api + "/cart"'),
+      mocks('const app = "http://localhost:3000"; const url = `${app}/api/cart`;', "url"),
+      // The part that comes from somewhere else could be any site, and ours is one.
+      mocks("", 'baseURL + "/api/cart"'),
+      mocks('const version = "v1";', "`/api/${version}/cart`"),
+      mocks("", '"**/api/files/report.pdf"'),
+      mocks("", '"**/shop/api/cart"'),
+      // A dev server serves the app's own API client: another one in its place answers every call.
+      mocks("", '"**/src/api/client.ts?*"'),
+      // The file is in the query, and the answer comes from the API.
+      mocks("", '"**/api/export?file=a.png"'),
+      mocks("", '"**/api/export#a.png"'),
+      mocks("", String.raw`/\/api\/export\?file=a\.png$/`),
+      // `.js` with more after it is `.json` too.
+      mocks("", '"**/api/*.json"'),
+      mocks("", '"**/api/*.js*"'),
+      mocks("", String.raw`/\/api\/.*\.js/`),
+    ],
+  },
+  valid: [
+    mocks('const url = "https://stripe.com/api/v1/charges";', "url"),
+    mocks('const stripe = "https://stripe.com";', "`${stripe}/api/v1/charges`"),
+    mocks('const stripe = "https://stripe.com";', 'stripe + "/api/v1/charges"'),
+    mocks('const url = "**/*.png";', "url"),
+    // A file that the site serves, and a page about the API.
+    mocks("", '"**/api/logo.png"'),
+    mocks("", String.raw`/\/api\/.*\.js$/`),
+    mocks("", '"**/api/logo.png?v=1"'),
+    mocks("", '"**/api/logo.png*"'),
+    mocks("", '"**/api/client.js?*"'),
+    mocks("", String.raw`/\/api\/logo\.png/`),
+    mocks("", String.raw`/\/api\/logo\.png(?:\?.*)?$/`),
+    mocks("", String.raw`/\/api\/client\.js(\?|$)/`),
+    mocks("", '"**/docs/api/orders"'),
+    // Its callers know the pattern.
+    "export const answer = (page, url) => page.route(url, (route) => route.fulfill({ json: [] }));",
+  ],
+});
+
 forms("no-mocked-api-in-journeys", {
   ...journey,
   options: [{ apiPrefixes: ["/rpc/"] }],
-  invalid: { mockedApi: ['await page.route("**/rpc/cart", (route) => route.fulfill());'] },
+  invalid: {
+    mockedApi: [
+      'await page.route("**/rpc/cart", (route) => route.fulfill());',
+      mocks('const url = "**/rpc/cart";', "url"),
+    ],
+  },
   valid: ['await page.route("**/api/cart", (route) => route.fulfill());'],
 });
 
@@ -1389,6 +1681,56 @@ forms("no-style-assertions", {
     'expect(alert).toContain("Error: no name; try again");',
     'expect(output).toContain("id: string; name: string;");',
   ],
+});
+
+// The same assertion without `expect()` around it, or with a pattern in the place of a text.
+forms("no-style-assertions", {
+  invalid: {
+    styleAssertion: [
+      'assert(html.includes("bg-red-500"));',
+      'assert(!html.includes("bg-red-500"));',
+      'assert.ok(html.includes("bg-red-500"));',
+      'assert.equal(html.includes("bg-red-500"), true);',
+      'expect.soft(html.includes("bg-red-500")).toBe(true);',
+      "assert(html.match(/min-h-14/));",
+      "assert.match(html, /min-h-14/);",
+      "assert.doesNotMatch(button.className, /min-h-14/);",
+      'assert.include(html, "bg-red-500");',
+      "const found = html.match(/min-h-14/); expect(found).not.toBeNull();",
+      'const isRed = html.includes("bg-red-500"); assert(isRed);',
+      String.raw`expect(html.match(/\bmin-h-14\b/)).toBeTruthy();`,
+      "expect(html).toMatch(/min-h-14|min-h-16/);",
+      String.raw`expect(html).toMatch(/(?:^|\s)p-4(?:\s|$)/);`,
+      String.raw`expect(html).toMatch(/bg-\[#fff\]/);`,
+      String.raw`expect(html).toMatch(/bg-\(--brand\)/);`,
+      'expect(html).toMatch(/class="[^"]*w-full[^"]*aspect-video/);',
+    ],
+  },
+  valid: [
+    'const isRed = html.includes("bg-red-500"); paint(isRed);',
+    'if (html.includes("bg-red-500")) paint();',
+    'const lines = rows.filter((row) => row.includes("p-4")); assert(lines);',
+    'assert(headers.includes("content-type"));',
+    "assert.match(line, /end-to-end/);",
+    "assert.match(html, wanted);",
+    "assert.match(html);",
+    'assert.equal(html, "p-4");',
+    'store.include(html, "bg-red-500");',
+    String.raw`expect(html).toMatch(/<code[^>]*class="language-shell"/);`,
+    String.raw`expect(html).toMatch(/w-\d+/);`,
+  ],
+});
+describe("no-style-assertions (a pattern's classes)", () => {
+  it("keeps the classes, and nothing around them", () => {
+    const classes = (source: string) => classesInPattern(source).split(" ").filter(Boolean);
+    expect(classes('class="[^"]*w-full[^"]*aspect-video')).toEqual(["w-full", "aspect-video"]);
+    expect(classes(String.raw`(?:^|\s)bg-\[#fff\](?:\s|$)`)).toEqual(["bg-[#fff]"]);
+  });
+  it.each(["[^", "[", "(?", "\\", ".*", "class=", "class"])("reads 80,000 times `%s` at once", (part) => {
+    const start = performance.now();
+    classesInPattern(part.repeat(80_000));
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });
 // English and HTTP have hyphens too, and share their first words with Tailwind.
 const WORDS_WITH_HYPHENS = [
@@ -2449,4 +2791,28 @@ forms("try-holds-only-io", {
       "export const a = Effect.tryPromise({ try: () => load(), catch: (cause) => new Bad({ at: Schema.decodeUnknownSync(At)(cause) }) });",
     ),
   ],
+});
+
+// Helpers that do the I/O themselves. What is written in a call to one is still checked.
+forms("try-holds-only-io", {
+  options: [{ wrappers: ["dbQuery", "parsedRows"] }],
+  invalid: {
+    parsedInTry: [
+      "Effect.tryPromise({ try: async () => zRow.parse(await dbQuery(q)), catch: toError });",
+      "Effect.tryPromise({ try: () => dbQuery(async () => zRow.parse(await load())), catch: toError });",
+      "Effect.tryPromise({ try: () => dbQuery(q).then((rows) => zRow.parse(rows)), catch: toError });",
+      "Effect.tryPromise({ try: async () => zRow.parse(JSON.parse(await dbQuery(q))), catch: toError });",
+      "Effect.tryPromise({ try: () => parsedRows.parse(zRow.parse(q)), catch: toError });",
+      "Effect.tryPromise({ try: () => dbQueryRow.parse(row), catch: toError });",
+    ],
+    nestedRunInTry: ["Effect.tryPromise({ try: () => Effect.runPromise(dbQuery(q)), catch: toError });"],
+  },
+  valid: [
+    "Effect.tryPromise({ try: () => dbQuery(() => tx.select()), catch: toError });",
+    "Effect.tryPromise({ try: () => parsedRows.parse(q), catch: toError });",
+    "Effect.tryPromise({ try: () => repo.parsedRows.decodeSync(q), catch: toError });",
+  ],
+});
+forms("try-holds-only-io", {
+  invalid: { parsedInTry: ["Effect.tryPromise({ try: () => parsedRows.parse(q), catch: toError });"] },
 });

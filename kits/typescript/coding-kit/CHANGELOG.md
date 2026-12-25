@@ -5,6 +5,14 @@ All notable changes to `coding-kit` are documented in this file.
 ## Unreleased
 
 ### Added
+- **`require-select-columns` reads a query inside a helper that only runs it:** `runQuery(() => tx.select().from(users))` passed as if the helper picked the columns. A helper in the same file is read by what it returns. One from another file is read when it is named `dbQuery`, `measureQuery`, `runQuery`, `timedQuery`, `withRetry`, `withSpan`, `withTimeout` or `withTrace`, and gets nothing that could map the rows: `runQuery(() => …, toView)` passes. So does a mapper after it, `(await …).map(toView)` or `.then(toViews)`.
+- **`require-select-columns` reads a spread among the columns:** `select({ ...getTableColumns(users) })`, `select({ found: { ...users } })` and `.returning({ users })` load every column. A spread of columns from another file passes, and so does `getColumns(recent)` of a subquery.
+- **`try-holds-only-io` takes `wrappers`,** the names of your own helpers that do the I/O. With `{ wrappers: ["parsedRows"] }`, `parsedRows.parse(query)` may stand in `try`. A schema's `.parse()` there is still reported.
+- **`structured-logs` takes `requiredOnError`,** the fields that `.error()` and `.fatal()` must have, such as `["err"]`. An error as the first argument is the `err`, as in Pino. One after the message isn't: Pino drops it.
+- **`no-arbitrary-values` follows classes to a `const` of the file:** `const box = "p-[13px]"; <div className={box} />`. It also reports a size in a custom property, `[--gap:13px]`.
+- **`no-style-assertions` reads more ways to ask for a class:** a pattern (`expect(html).toMatch(/min-h-14/)`), `assert.match(html, …)`, and `.includes()` or `.match()` inside `assert(…)` or behind a name that a test asserts.
+- **`no-mocked-api-in-journeys` follows a route's pattern to a `const` of the file,** also in parts: `` `${api}/orders` ``.
+- **`defineCodingKitConfig()` takes `typeCheck: true`** (default `false`) to run Oxlint type-checking in the same pass.
 - **`repo/claude/hooks/git-restore.mts` stops `git restore src/a.ts`,** which throws away changes that no commit has, also behind `xargs`, `time` or `do`. A deny rule can't tell it from `git restore --staged`, which still passes. Copy it to `.claude/hooks/` with the new `settings.json`: from Claude Code v2.1.295 on, a missing hook stops the command.
 - **`repo/verify/suite-lock.ts` reads `SUITE_LOCK_DIR`,** or takes `lockDir`, so a test never touches the lock that your worktrees share.
 
@@ -15,8 +23,15 @@ All notable changes to `coding-kit` are documented in this file.
 - **`repo/REVIEW.md` names the worst failure, and stops at five nits.** `repo/AGENTS.md` lets an agent try another explanation after a failed fix, and asks for no extra checks except on risky work.
 
 ### Fixed
+- **`templates/testing/vitest.config.ts` reruns tests on `**/pnpm-lock.yaml` and `**/pnpm-workspace.yaml` changes.** Dependency bumps under `--changed` previously ran zero tests.
 - **`github-actions/templates/verify.yml` and `image.yml` check draft pull requests too.** They skipped them, GitHub counts a skipped required check as passed, and nothing ran again when the draft was ready: it could merge unchecked. If you copied one, delete the job's `if:` line.
 - **`repo/verify/suite-lock.ts` takes over the lock of a crashed run whose process number the system gave to a new process.** The next run waited until its time was up.
+- **`require-select-columns` no longer takes `.pipe(…)` for a column** after a query for one row: `findFirst().pipe(Effect.map(toView))`.
+- **`structured-logs` no longer takes `{ ...ctx }` for a required field.** With `requiredFields`, a spread counts only for the fields that the file shows, so a project that uses the option can get new reports.
+- **`no-inline-styles` no longer accepts every `x.style`.** `item.style` hid any property. The component's own `style` still passes: `props.style`, `rest.style`, `({ style })`, and Solid's `splitProps`.
+- **`no-inline-styles` accepts custom properties in more forms:** `` [`--${name}`] ``, `vars["--gap"] = gap`, a choice between two objects, and a function or a `useMemo` that returns nothing else.
+- **`no-type-predicates` accepts a guard that checks what it says:** `(e: unknown): e is DOMException => e instanceof DOMException`. For `e is A | B` it has to check both.
+- **`no-mocked-api-in-journeys` accepts files and pages about the API:** `/api/logo.png`, `/assets/api/` and `/docs/api/orders`. The API of another site passes when its address is in a `const`, too.
 
 ## 0.4.1
 

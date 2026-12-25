@@ -279,6 +279,7 @@ tester.run("require-select-columns (rows in a promise chain)", getRule("require-
     "export const find = () => db.query.users.findFirst().then(toView);",
     "export const list = () => db.select().from(users).then((rows) => rows.map(toView)).catch(fail);",
     "export const list = () => db.select().from(users).pipe(Effect.map(toViews));",
+    "export const find = () => db.query.users.findFirst().pipe(Effect.map(toView));",
     "export const add = (row: NewUser) => db.insert(users).values(row).returning().pipe(Effect.map(toViews));",
     "const load = () => db.query.users.findFirst(); export const find = () => load().then(toView);",
   ].map(drizzle),
@@ -467,4 +468,115 @@ tester.run("no-unguarded-throwing-builtin (more ways to get a message)", getRule
     "socket.onmessage = (e) => { const { data } = e; try { run(JSON.parse(data)); } catch (error) { report(error); } };",
     "const a = b.data; const b = a.data; JSON.parse(a);",
   ],
+});
+
+// `runQuery(() => query)` adds a retry, a timer or an error type, and gives the rows as the query gave them.
+tester.run("require-select-columns (a query in a helper's callback)", getRule("require-select-columns"), {
+  invalid: [
+    ...[
+      "export const list = () => runQuery(() => tx.select().from(users));",
+      "export const list = () => runQuery(async () => { const rows = await tx.select().from(users); return rows; });",
+      "export const find = async (id: string) => { const [user] = await dbQuery(() => db.select().from(users).where(eq(users.id, id))); return user ?? null; };",
+      "export const find = () => withRetry(() => db.query.users.findFirst());",
+      ...["dbQuery", "measureQuery", "runQuery", "timedQuery", "withRetry", "withSpan", "withTimeout", "withTrace"].map(
+        (helper) => `export const list = () => ${helper}(() => db.select().from(users));`,
+      ),
+      // A name, a number and settings map no rows.
+      "export const list = () => withSpan('users.list', () => db.select().from(users));",
+      "export const list = (id: string) => withSpan(`users.${id}`, () => db.select().from(users));",
+      "export const list = () => withRetry(() => db.select().from(users), { retries: 3, wait: { ms: 50 } });",
+      "const LIMIT = 500; export const list = () => withTimeout(() => db.select().from(users), LIMIT);",
+      "export const add = (row: NewUser) => dbQuery(() => db.insert(users).values(row).returning());",
+      "export class Users { list() { return this.runQuery(() => db.select().from(users)); } }",
+      // This file has the helper, so its name says nothing: what it returns does.
+      "const guard = async (run: Run) => { try { return await run(); } catch (error) { throw toDbError(error); } }; export const list = () => guard(() => db.select().from(users));",
+      "function attempt(run: Run) { return run(); } export const list = () => attempt(() => db.select().from(users));",
+      "const guard = (name: string, run: Run) => run(); export const list = () => guard('users', () => db.select().from(users));",
+    ].map((code) => reported("returned")(drizzle(code))),
+    reported("answered")(drizzle("app.get('/', async (c) => c.json(await runQuery(() => db.select().from(users))));")),
+    reported("fewColumns")(
+      drizzle(
+        "const guard = (run: Run) => run(); export const names = async () => { const rows = await guard(() => db.select().from(users)); return rows.map((row) => row.name); };",
+      ),
+    ),
+  ],
+  valid: [
+    "export const list = () => runQuery(() => db.select({ id: users.id }).from(users));",
+    "export const list = async () => (await runQuery(() => db.select().from(users))).map(toView);",
+    "export const list = () => runQuery(async () => (await db.select().from(users)).map(toView));",
+    "export const list = () => runQuery(() => db.select().from(users).all().map(toView));",
+    "export const list = () => dbQuery(() => db.select().from(users)).then(toViews);",
+    "export const list = () => dbQuery(() => db.select().from(users)).pipe(Effect.map(toViews));",
+    "export const find = () => dbQuery(() => db.query.users.findFirst()).pipe(Effect.map(toView));",
+    'export const active = () => runQuery(() => db.select().from(users).as("active"));',
+    "export const text = () => runQuery(() => db.select().from(users).toSQL());",
+    // Something else that it gets may map the rows, or name their columns.
+    "export const list = () => runQuery(() => db.select().from(users), toView);",
+    "export const list = () => withSchema(UserView, () => db.select().from(users));",
+    "export const list = () => runMapped(toView, () => db.select().from(users));",
+    "app.get('/', async (c) => c.json(await runQuery(() => db.select().from(users), toView)));",
+    "export const list = () => dbQuery(UserView, () => db.select().from(users));",
+    "export const list = () => dbQuery(() => db.select().from(users), (rows) => rows.map(toView));",
+    "export const list = () => dbQuery(() => db.select().from(users), { retries: 3, map: toView });",
+    "export const list = () => dbQuery(() => db.select().from(users), { ...options });",
+    "export const list = () => dbQuery(() => db.select().from(users), ...rest);",
+    "const runQuery = async (run: Run, map: Map) => map(await run()); export const list = () => runQuery(() => db.select().from(users), toView);",
+    // Nothing says that it gives back what its callback returns.
+    "export const list = () => runJob(() => db.select().from(users));",
+    "export const list = () => loadQuery(() => db.select().from(users));",
+    "export const list = (c: Context) => timed(c, 'users', () => db.select().from(users));",
+    "export const job = () => queue.handle(() => db.select().from(users));",
+    "export const users = withAuth(() => db.select().from(users));",
+    // This file shows that these don't.
+    "const run = async (job: Run) => { await job(); }; export const warm = () => run(() => db.select().from(users));",
+    "const runQuery = async (run: Run) => toViews(await run()); export const list = () => runQuery(() => db.select().from(users));",
+    "const runQuery = (run: Run) => cache.wrap(run); export const list = () => runQuery(() => db.select().from(users));",
+    "const runQuery = (...runs: Run[]) => runs; export const list = () => runQuery(() => db.select().from(users));",
+    // `data` and `error` are what the helper returns, and no columns.
+    "export const find = async () => { const { data, error } = await runQuery(() => db.query.users.findFirst()); if (error) throw error; return toView(data); };",
+  ].map(drizzle),
+});
+
+tester.run("require-select-columns (columns from a spread)", getRule("require-select-columns"), {
+  invalid: [
+    "await db.select({ ...users }).from(users);",
+    "await db.select({ found: { ...users } }).from(users);",
+    "const cols = getTableColumns(users); await db.select({ ...cols }).from(users);",
+    "const cols = getTableColumns(users); await db.select({ found: { ...cols } }).from(users);",
+    "const cols = { ...getTableColumns(users) }; await db.select({ ...cols }).from(users);",
+    "const cols = { ...users }; await db.select({ found: { ...cols } }).from(users);",
+    "const cols = { u: users }; await db.select({ ...cols }).from(users);",
+    "await db.select({ ...getColumns(users) }).from(users);",
+    'const sq = db.select({ id: visits.id }).from(visits).as("sq"); await db.select({ ...getColumns(sq), ...getColumns(users) }).from(users).innerJoin(sq, eq(sq.id, users.id));',
+    "const base = { u: users }; const cols = { ...base }; await db.select(cols).from(users);",
+    "await db.select({ id: users.id, ...(isAdmin ? getTableColumns(users) : {}) }).from(users);",
+    "await db.select({ id: users.id, ...(isAdmin && { user: users }) }).from(users);",
+    "await db.insert(users).values(row).returning({ users });",
+    "await db.insert(users).values(row).returning({ user: users });",
+    "await db.insert(users).values(row).returning({ user: getTableColumns(users) });",
+    "await db.update(users).set(row).where(eq(users.id, id)).returning({ ...users });",
+    "await db.delete(schema.users).where(eq(schema.users.id, id)).returning({ user: schema.users });",
+    "await db.update(users).set(row).from(visits).returning({ id: users.id, visit: visits });",
+  ].map((code) => reported("noColumns")(drizzle(code))),
+  valid: [
+    "const cols = { id: users.id, name: users.name }; await db.select({ ...cols }).from(users);",
+    "const cols = { id: users.id, name: users.name }; await db.select({ found: { ...cols } }).from(users);",
+    "const { id, name } = getTableColumns(users); await db.select({ id, name }).from(users);",
+    "const { password, ...cols } = getTableColumns(users); await db.select({ ...cols }).from(users);",
+    // The subquery names its columns.
+    'const sq = db.select({ id: users.id }).from(users).as("sq"); await db.select({ ...getColumns(sq) }).from(sq);',
+    'const sq = db.select({ id: users.id }).from(users).as("sq"); await db.select({ found: { ...getTableColumns(sq) } }).from(sq);',
+    'const sq = db.select({ id: users.id }).from(users).as("sq"); const cols = getColumns(sq); await db.select(cols).from(sq);',
+    'const recent = db.$with("recent").as(db.select({ id: visits.id }).from(visits)); await db.with(recent).select({ ...getColumns(recent) }).from(recent);',
+    // The file that has the columns names them.
+    'import { userColumns } from "./columns"; await db.select({ ...userColumns, rank: visits.rank }).from(users);',
+    "export const list = (cols: Columns) => db.select({ ...cols }).from(users);",
+    "await db.insert(users).values(row).returning({ id: users.id, user: { name: users.name } });",
+    "const { rowid } = users; await db.insert(users).values(row).returning({ rowid });",
+    "await db.insert(users).values(row).returning({ ...userColumns });",
+    // The code reads the table under its name, and a table is no column.
+    "const [row] = await db.insert(users).values(user).returning({ user: users }); use(row.user.name);",
+    // It names itself, which no program does, and the rule still ends.
+    "const cols = { ...cols }; await db.select(cols).from(users);",
+  ].map(drizzle),
 });

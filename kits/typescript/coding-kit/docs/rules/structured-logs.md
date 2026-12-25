@@ -35,3 +35,10 @@ Effect.logInfo("worker ready");
 ## Details
 
 Require structured fields + static messages, and refuse logging `req.headers`, a whole request URL, or a field whose name ends in a secret (`authToken`, `x-api-key`) unless a redacting or hashing call hides it. A command may use `console`, and a page `console.error` and `console.warn`.
+
+Two options name fields that a log must have. Both are empty at first, and neither is about Effect's logs, which get their fields from `Effect.annotateLogs`:
+
+- `requiredFields: ["orgId"]` is for each log.
+- `requiredOnError: ["err"]` is for `.error()` and `.fatal()` alone. In Pino's `logger.error(err, "payment failed")` the error itself is the `err`, and so is `new Error("no card")` or `toError(problem)` there. Pino drops one that comes after the message, `logger.error("payment failed", err)`, so that is reported.
+
+A spread counts for the fields that this file shows: `{ ...ctx }` has an `orgId` when `const ctx = { orgId }` is there, and hasn't when `ctx` comes from a parameter or another file. Write `{ ...ctx, orgId }` then.
