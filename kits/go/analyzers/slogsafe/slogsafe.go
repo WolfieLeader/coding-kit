@@ -387,9 +387,12 @@ func showsSecret(t types.Type, seen map[types.Type]bool) bool {
 		return showsSecret(u.Elem(), seen)
 	case *types.Struct:
 		return slices.ContainsFunc(typeutil.JSONFields(u), func(field typeutil.JSONField) bool {
-			isSecret := sensitive.Secret(field.Name) || sensitive.Secret(field.Var.Name()) || sensitive.PasswordHash(field.Var.Name())
+			isSecret := slices.ContainsFunc([]string{field.Name, field.Var.Name()}, func(name string) bool {
+				return sensitive.Secret(name) || sensitive.PasswordHash(name)
+			})
 
-			return isSecret && typeutil.IsText(field.Var.Type()) || showsSecret(field.Var.Type(), seen)
+			return isSecret && typeutil.IsText(field.Var.Type()) && !typeutil.WritesOwnJSON(field.Var.Type(), true) ||
+				showsSecret(field.Var.Type(), seen)
 		})
 	}
 

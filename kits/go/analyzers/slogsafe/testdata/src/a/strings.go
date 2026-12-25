@@ -4,6 +4,8 @@ import (
 	"go/token"
 	"log/slog"
 	"net"
+	"net/http"
+	"os"
 )
 
 // String hides nothing here: no field is named for a secret.
@@ -64,4 +66,36 @@ func deepStrings(d deepSecrets, c cleanDeep, key string) {
 	slog.Info("seen", "deep", d) // want "logging struct a.deepSecrets directly"
 	slog.Info("seen", "clean", c)
 	slog.Info("seen", key, c)
+}
+
+// JSON writes "***" for this field, and String hides it from the text handler.
+type masked string
+
+func (masked) MarshalText() ([]byte, error) { return []byte("***"), nil }
+
+type maskedLogin struct {
+	Name     string
+	Password masked
+	Token    *masked
+}
+
+func (l maskedLogin) String() string { return l.Name }
+
+func goodMasked(l maskedLogin) { slog.Info("login", "login", l) }
+
+type taggedHash struct {
+	Name string
+	H    string `json:"password_hash"`
+}
+
+func (h taggedHash) String() string { return h.Name }
+
+func badTagged(h taggedHash) {
+	slog.Info("login", "login", h) // want "logging struct a.taggedHash directly"
+}
+
+// The analyzer reads a value where it is logged: docs/slogsafe.md says so.
+func unseen(cookie *http.Cookie) {
+	env := os.Environ()
+	slog.Info("seen", "env", env, "seen", cookie.Value)
 }

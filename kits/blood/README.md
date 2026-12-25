@@ -195,7 +195,7 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 - `deadline-off` and `stop-signal` read the struct or the list where it is written, and not one that another function puts together.
 - No check asks whether a route has a sign-in, whether a row belongs to the caller, or whether an amount can be negative. Code can't say what it forgot: write a test for each route.
 - `secret-type` goes by the name. A browser or a password manager has to hold a password as text, and allows that check.
-- `secret-type` follows `expose()` through a variable, and not into another function. In an answer, a token with a name passes, as in `{"access_token": ...}`: its owner has to get it once.
+- `secret-type` follows `expose()` through a variable, and not into another function, nor through a longer text: `let header = "Bearer ${key.expose()}"` and then `header` in the log passes. In an answer, a token with a name passes, as in `{"access_token": ...}`: its owner has to get it once.
 - Files under `testdata/`, tests, and files that Git ignores aren't checked.
 - Nothing here checks the origin of a WebSocket upgrade.
 

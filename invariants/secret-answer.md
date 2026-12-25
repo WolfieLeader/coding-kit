@@ -106,6 +106,42 @@ pub fn me(user: User) -> http.Response { http.Response.json(200, user) } // bad
 pub fn admin(row: Row) -> http.Response { http.Response.json(200, row) } // bad
 ```
 
+## Bad: a password under a key
+
+```ts
+import { Hono } from "hono";
+
+export const routes = (password: string, hash: string) =>
+  new Hono()
+    .get("/me", (c) => c.json({ password })) // bad
+    .get("/admin", (c) => c.json({ password_hash: hash })); // bad
+```
+
+```go
+package server
+
+import (
+	"encoding/json/v2"
+	"net/http"
+)
+
+func me(w http.ResponseWriter, password string) error {
+	return json.MarshalWrite(w, map[string]string{"password": password}) // bad
+}
+
+func admin(w http.ResponseWriter, hash string) error {
+	return json.MarshalWrite(w, map[string]string{"password_hash": hash}) // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn me(password: std.Redacted<str>) -> http.Response {
+    http.Response.ok("{\"password\":\"${password.expose()}\"}") // bad
+}
+```
+
 ## Good: the fields that the reader needs
 
 ```ts

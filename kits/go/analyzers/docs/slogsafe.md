@@ -82,3 +82,5 @@ Reported in a call of `log/slog`:
 - **A field named for a secret:** one whose name ends in `auth_token`, `x-api-key` and the like passes only when a call that redacts or hashes hides the value. The hash of a password (`password_hash`) is a secret itself, so there only a call that redacts or masks helps.
 - **A whole struct,** unless it says how it is written, with `LogValue`, `Error`, `MarshalJSON`, `MarshalJSONTo` or `MarshalText`. `String` isn't one of them: a struct that has it, such as `token.Position`, passes only when JSON writes no text of it that is named for a secret. A method with a pointer receiver doesn't count for a value, because `slog` can't call it there. A struct of only numbers and flags passes. `slog.NewTextHandler` calls neither `MarshalJSON` nor `MarshalJSONTo`: with that handler, write a `LogValue`.
 - **A list or a map of such structs,** where `slog` calls neither `LogValue` nor `Error` of what is in it.
+
+It reads the value where it is logged, so it doesn't see `env := os.Environ()` that is logged by its name, or `cookie.Value` under a key that names no secret.

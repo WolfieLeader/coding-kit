@@ -5,7 +5,7 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 ## Unreleased
 
 ### Added
-- **`secretanswer` reports a secret in an HTTP answer:** a struct with a `Password` or a `PasswordHash` that `encoding/json/v2` writes to an `http.ResponseWriter`, and a token that is the whole answer, as in `fmt.Fprint(w, accessToken)`. It follows the value through a variable, `json.Marshal` and your own `writeJSON`. `{"access_token": …}` passes: an endpoint may hand its owner a new token.
+- **`secretanswer` reports a secret in an HTTP answer:** a struct or a map with a `Password` or a `PasswordHash` that `encoding/json/v2` writes to an `http.ResponseWriter`, and a token that is the whole answer, as in `fmt.Fprint(w, accessToken)`. It follows the value through a variable, `json.Marshal` and your own `writeJSON`. `{"access_token": …}` passes: an endpoint may hand its owner a new token.
 - **`slogsafe` reports `os.Environ()`, an `http.Cookie`, and a field named for the hash of a password,** such as `password_hash`.
 
 ### Fixed

@@ -44,6 +44,9 @@ const (
 
 	// maxDepth ends a variable that is made of itself.
 	maxDepth = 8
+	// maxLeaks is how many fields with a password a value is asked for. One is enough
+	// for a report, and the others count when the code clears the first.
+	maxLeaks = 16
 )
 
 var (
@@ -82,10 +85,14 @@ type checker struct {
 	pass *analysis.Pass
 	// helpers are the functions of the package that write a parameter into the answer.
 	helpers map[*types.Func][]param
+	// uses are the places of each variable in a declaration, in their order.
+	uses map[*httpreq.Scope]map[*types.Var][]use
+	// clears are what a declaration takes a secret out of, by the variable that holds it.
+	clears map[*httpreq.Scope]map[*types.Var][]clearing
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	c := &checker{pass, map[*types.Func][]param{}}
+	c := &checker{pass, map[*types.Func][]param{}, map[*httpreq.Scope]map[*types.Var][]use{}, map[*httpreq.Scope]map[*types.Var][]clearing{}}
 
 	var scopes []*httpreq.Scope
 	httpreq.Decls(pass, func(s *httpreq.Scope) { scopes = append(scopes, s) })
@@ -127,6 +134,11 @@ func (c *checker) readHelper(s *httpreq.Scope) bool {
 	for call, callee := range s.Calls {
 		for _, sent := range c.sinks(s, call, callee) {
 			value, as := c.written(s, sent)
+			// A helper that takes a User is reported itself, or clears it.
+			if (as == asV1 || as == asV2) && len(c.answer(s, call, as).leaksIn(s.Info.TypeOf(value), true)) > 0 {
+				continue
+			}
+
 			for i := range fn.Signature().Params().Len() {
 				if p := (param{i, as}); s.Var(value) == fn.Signature().Params().At(i) && !slices.Contains(c.helpers[fn], p) {
 					c.helpers[fn] = append(c.helpers[fn], p)
@@ -145,6 +157,11 @@ func (c *checker) sinks(s *httpreq.Scope, call *ast.CallExpr, fn *types.Func) []
 	var to ast.Expr
 	if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && fn.Signature().Recv() != nil {
 		to = sel.X
+
+		// (*server).send(s, w, user) has its receiver before the arguments.
+		if chosen := s.Info.Selections[sel]; chosen != nil && chosen.Kind() == types.MethodExpr {
+			to, args = args[0], args[1:]
+		}
 	} else if len(args) > 0 {
 		to = args[0]
 	}
@@ -269,10 +286,13 @@ func (c *checker) check(s *httpreq.Scope, call *ast.CallExpr, sent sink) {
 	value, as := c.written(s, sent)
 
 	if as == asV1 || as == asV2 {
-		a := &answer{s, call, as, map[*types.Var]bool{}}
-		if field := a.fieldOf(value, false); field != "" && !a.isCleared(field) {
+		switch leaks := c.answer(s, call, as).leaksOf(value, false); {
+		case len(leaks) == 0:
+		case leaks[0].isKey:
+			c.pass.Reportf(sent.value.Pos(), "the answer sends %s to whoever asks: leave it out", leaks[0].name)
+		default:
 			c.pass.Reportf(sent.value.Pos(), "the answer sends the field %s to whoever asks: tag it `json:\"-\"`, "+
-				"or write a struct with only the fields that the caller needs", field)
+				"or write a struct with only the fields that the caller needs", leaks[0].name)
 		}
 
 		return
@@ -325,13 +345,8 @@ func parts(info *types.Info, e ast.Expr) []ast.Expr {
 // nameOf returns the name of a variable or a field, when it is one of a secret.
 // Neither secret["username"] nor errs.Password is one.
 func (c *checker) nameOf(e ast.Expr) string {
-	switch e := ast.Unparen(e).(type) {
-	case *ast.IndexExpr:
+	if _, isItem := ast.Unparen(e).(*ast.IndexExpr); isItem || isOfAbout(c.pass.TypesInfo, e) {
 		return ""
-	case *ast.SelectorExpr:
-		if of := typeutil.UsedIdent(e.X); of != nil && isAbout(of.Name) || isAbout(typeName(c.pass.TypesInfo.TypeOf(e.X))) {
-			return ""
-		}
 	}
 
 	id := typeutil.UsedIdent(e)
@@ -353,6 +368,24 @@ func hasWord(name string, words *regexp.Regexp) bool {
 }
 
 func isAbout(name string) bool { return hasWord(name, about) }
+
+// isOfAbout reports errs.Password and errs["password"].
+func isOfAbout(info *types.Info, e ast.Expr) bool {
+	var of ast.Expr
+
+	switch e := ast.Unparen(e).(type) {
+	case *ast.IndexExpr:
+		of = e.X
+	case *ast.SelectorExpr:
+		of = e.X
+	default:
+		return false
+	}
+
+	name := typeutil.UsedIdent(of)
+
+	return name != nil && isAbout(name.Name) || isAbout(typeName(info.TypeOf(of)))
+}
 
 // typeName returns User for User and *User, and "" for a type without a name.
 func typeName(t types.Type) string {
@@ -419,20 +452,90 @@ func isStreamed(s *httpreq.Scope, e ast.Expr, name string) bool {
 	})
 }
 
+// leak is a password that JSON writes.
+type leak struct {
+	name string
+	// isKey is a key of a map, and not a field.
+	isKey bool
+	// path leads to it from the value: Login and Password of account.Login.Password.
+	path []string
+	// top is the field at the start of the path.
+	top *types.Var
+}
+
+// under returns the leaks of a value as those of what holds it in the field or key step.
+func under(step string, top *types.Var, leaks []leak) []leak {
+	all := make([]leak, len(leaks))
+	for i, one := range leaks {
+		one.path, one.top = append([]string{step}, one.path...), top
+		all[i] = one
+	}
+
+	return all
+}
+
+// add adds more to leaks, each once.
+func add(leaks, more []leak) []leak {
+	for _, one := range more {
+		if len(leaks) >= maxLeaks {
+			break
+		}
+
+		if !slices.ContainsFunc(leaks, func(other leak) bool { return slices.Equal(one.path, other.path) }) {
+			leaks = append(leaks, one)
+		}
+	}
+
+	return leaks
+}
+
+// use is one place of a variable: the whole of v.Rows[0].ID, and what stands around it.
+type use struct {
+	id     *ast.Ident
+	used   ast.Expr
+	around ast.Node
+}
+
+// clearing is a place that takes a secret out of a variable: of the field at path,
+// and of all that is in it.
+type clearing struct {
+	end  token.Pos
+	path []string
+	// fields are the names of an embedded struct's fields, which stand beside those around it.
+	fields []string
+	// value is what users[i] = user puts there, which can still hold the secret.
+	value ast.Expr
+}
+
 // answer is one call that writes JSON into the answer.
 type answer struct {
 	*httpreq.Scope
-	call *ast.CallExpr
-	as   kind
-	// seen are the variables on the way: one can be made of itself.
-	seen map[*types.Var]bool
+	call   *ast.CallExpr
+	as     kind
+	uses   map[*types.Var][]use
+	clears map[*types.Var][]clearing
+	// known holds what each variable was found to leak, so that no variable is
+	// followed twice. One that is made of itself finds nothing there yet.
+	known map[*types.Var][]leak
+	// active are the variables that are being followed.
+	active map[*types.Var]bool
+	// clean says which values were found to hold no secret of their type.
+	clean map[ast.Expr]bool
 }
 
-// fieldOf returns the field with a password that JSON writes for e, or "".
-func (a *answer) fieldOf(e ast.Expr, isAddressable bool) string {
+func (c *checker) answer(s *httpreq.Scope, call *ast.CallExpr, as kind) *answer {
+	if c.uses[s] == nil {
+		c.uses[s], c.clears[s] = usesIn(s), clearsIn(s)
+	}
+
+	return &answer{s, call, as, c.uses[s], c.clears[s], map[*types.Var][]leak{}, map[*types.Var]bool{}, map[ast.Expr]bool{}}
+}
+
+// leaksOf returns the passwords that JSON writes for e.
+func (a *answer) leaksOf(e ast.Expr, isAddressable bool) []leak {
 	e = ast.Unparen(e)
 	if hidesSecret(e) {
-		return ""
+		return nil
 	}
 
 	if addr, ok := e.(*ast.UnaryExpr); ok && addr.Op == token.AND {
@@ -441,138 +544,169 @@ func (a *answer) fieldOf(e ast.Expr, isAddressable bool) string {
 
 	t := a.Info.TypeOf(e)
 	if t == nil || a.writesItself(t, isAddressable) {
-		return ""
+		return nil
 	}
 
-	if v := a.Var(e); v != nil {
-		if a.seen[v] { // the list of list = append(list, user)
-			return ""
-		}
-
-		a.seen[v] = true
-		field, isKnown := a.builtField(v)
-		delete(a.seen, v)
-
-		if isKnown {
-			return field
-		}
+	v := a.Var(e)
+	if v == nil {
+		return a.uncleared(e, a.leaksMade(e, t, isAddressable))
 	}
+
+	if leaks, isKnown := a.known[v]; isKnown {
+		return leaks
+	}
+
+	a.known[v], a.active[v] = nil, true
+	defer delete(a.active, v)
+
+	leaks, isBuilt := a.leaksBuilt(v)
+	if !isBuilt {
+		leaks = a.leaksIn(t, isAddressable)
+	}
+
+	// The text under errs["password"] is about one.
+	if isAbout(v.Name()) {
+		leaks = slices.DeleteFunc(leaks, func(one leak) bool { return one.isKey })
+	}
+
+	a.known[v] = a.uncleared(e, leaks)
+
+	return a.known[v]
+}
+
+// leaksMade returns the passwords in what e makes: a literal, append(list, user),
+// or another expression of type t.
+func (a *answer) leaksMade(e ast.Expr, t types.Type, isAddressable bool) []leak {
+	var leaks []leak
 
 	if call, ok := e.(*ast.CallExpr); ok {
 		if made, isMade := a.madeOf(call); isMade {
 			for _, part := range made {
-				if field := a.fieldOf(part, true); field != "" {
-					return field
-				}
+				leaks = add(leaks, a.leaksOf(part, true))
 			}
 
-			return ""
+			return leaks
 		}
 	}
 
 	list, isList := e.(*ast.CompositeLit)
 	if !isList {
-		return a.fieldIn(t, isAddressable)
+		return a.leaksIn(t, isAddressable)
 	}
 
 	str := structOf(t)
 	for i, item := range list.Elts {
 		pair, isPair := item.(*ast.KeyValueExpr)
-		if isPair {
-			item = pair.Value
-		}
-
-		field := ""
 
 		switch {
-		case str == nil:
-			field = a.fieldOf(item, true)
+		case str != nil && isPair:
+			leaks = add(leaks, a.leaksGiven(str, a.Var(pair.Key), pair.Value))
+		case str != nil:
+			leaks = add(leaks, a.leaksGiven(str, str.Field(i), item))
 		case isPair:
-			field = a.fieldGiven(str, a.Var(pair.Key), item)
+			leaks = add(leaks, a.leaksUnder(a.Text(pair.Key), pair.Value))
 		default:
-			field = a.fieldGiven(str, str.Field(i), item)
-		}
-
-		if field != "" {
-			return field
+			leaks = add(leaks, a.leaksOf(item, true))
 		}
 	}
 
-	return ""
+	return leaks
 }
 
 // madeOf returns the arguments of append, none for make and new, and false for another call.
 func (a *answer) madeOf(call *ast.CallExpr) (parts []ast.Expr, isMade bool) {
-	name := typeutil.UsedIdent(call.Fun)
-	if name == nil {
-		return nil, false
-	}
-
-	switch a.Info.Uses[name] {
-	case types.Universe.Lookup("append"):
+	switch builtin(a.Info, call) {
+	case "append":
 		return call.Args, true
-	case types.Universe.Lookup("make"), types.Universe.Lookup("new"):
+	case "make", "new":
 		return nil, true
 	}
 
 	return nil, false
 }
 
-// fieldGiven returns the field with a password that JSON writes for value, when it
-// stands in a field of str.
-func (a *answer) fieldGiven(str *types.Struct, to *types.Var, value ast.Expr) string {
-	shown := typeutil.JSONFields(str)
-	if i := slices.IndexFunc(shown, func(field typeutil.JSONField) bool { return field.Var == to }); i >= 0 {
-		if isWrittenOut(a.Scope, value) || isAbout(to.Name()) {
-			return ""
-		}
-
-		if a.isLeak(shown[i], false) {
-			if hidesSecret(value) {
-				return ""
-			}
-
-			return to.Name()
-		}
-
-		return a.fieldOf(value, true)
-	}
-
-	// What an embedded struct shows, the struct around it can hide.
-	field := ""
-	if to.Embedded() {
-		field = a.fieldOf(value, true)
-	}
-
-	if !slices.ContainsFunc(shown, func(one typeutil.JSONField) bool { return one.Var.Name() == field && a.isLeak(one, false) }) {
+// builtin returns the name of the function of Go itself that call calls, or "".
+func builtin(info *types.Info, call *ast.CallExpr) string {
+	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	if !ok {
 		return ""
 	}
 
-	return field
-}
-
-// builtField returns the field with a password in what this function put in v before
-// the call, and false when something else can fill v, such as rows.Scan(&v.ID).
-func (a *answer) builtField(v *types.Var) (field string, isKnown bool) {
-	isKnown = true
-
-	note := func(found string) {
-		if field == "" {
-			field = found
-		}
+	if _, ok = info.Uses[id].(*types.Builtin); !ok {
+		return ""
 	}
 
-	ast.PreorderStack(a.Decl, nil, func(n ast.Node, stack []ast.Node) bool {
-		if n.Pos() >= a.call.Pos() || !isKnown {
-			return false
+	return id.Name
+}
+
+// leaksUnder returns the passwords that JSON writes for value under a key of a map,
+// which is "" when the code doesn't show it.
+func (a *answer) leaksUnder(key string, value ast.Expr) []leak {
+	switch {
+	case key == "":
+		return a.leaksOf(value, true)
+	case isWrittenOut(a.Scope, value) || hidesSecret(value) || isAbout(key):
+		return nil
+	case !typeutil.IsText(a.Info.TypeOf(value)):
+		return under(quoted(key), nil, a.leaksOf(value, true))
+	}
+
+	isHash := sensitive.PasswordHash(key)
+	if !isHash && !(a.as == asV2 && sensitive.Password(key)) || isOfAbout(a.Info, value) {
+		return nil
+	}
+
+	// {"password": err.Error()} says what is wrong with one.
+	if call, ok := ast.Unparen(value).(*ast.CallExpr); ok && !isHash && !a.Info.Types[call.Fun].IsType() {
+		return nil
+	}
+
+	return []leak{{key, true, []string{quoted(key)}, nil}}
+}
+
+// quoted returns a key as a step of a path. No field has a name like it.
+func quoted(key string) string { return `"` + key }
+
+// leaksGiven returns the passwords that JSON writes for value, when it stands in a
+// field of str.
+func (a *answer) leaksGiven(str *types.Struct, to *types.Var, value ast.Expr) []leak {
+	shown := typeutil.JSONFields(str)
+	if i := slices.IndexFunc(shown, func(field typeutil.JSONField) bool { return field.Var == to }); i >= 0 {
+		switch {
+		case isWrittenOut(a.Scope, value) || isAbout(to.Name()) || hidesSecret(value):
+			return nil
+		case a.isLeak(shown[i], false):
+			return []leak{{to.Name(), false, []string{to.Name()}, to}}
 		}
 
+		return under(to.Name(), to, a.leaksOf(value, true))
+	}
+
+	if !to.Embedded() {
+		return nil
+	}
+
+	// What an embedded struct shows, the struct around it can hide.
+	return slices.DeleteFunc(slices.Clone(a.leaksOf(value, true)), func(one leak) bool {
+		return !slices.ContainsFunc(shown, func(field typeutil.JSONField) bool { return field.Var == one.top })
+	})
+}
+
+// usesIn returns the places of each variable in the declaration.
+func usesIn(s *httpreq.Scope) map[*types.Var][]use {
+	uses := map[*types.Var][]use{}
+
+	ast.PreorderStack(s.Decl, nil, func(n ast.Node, stack []ast.Node) bool {
 		id, ok := n.(*ast.Ident)
-		if !ok || a.Info.ObjectOf(id) != v {
+		if !ok {
 			return true
 		}
 
-		// The whole of v.Rows[0].ID, and what stands around it.
+		v, ok := s.Info.ObjectOf(id).(*types.Var)
+		if !ok {
+			return true
+		}
+
 		used, around := ast.Expr(id), stack[len(stack)-1]
 		for _, up := range slices.Backward(stack[:len(stack)-1]) {
 			outer, isExpr := around.(ast.Expr)
@@ -583,37 +717,63 @@ func (a *answer) builtField(v *types.Var) (field string, isKnown bool) {
 			used, around = outer, up
 		}
 
-		switch at := around.(type) {
-		case *ast.AssignStmt:
-			i := slices.Index(at.Lhs, used)
-			if i < 0 {
-				isKnown = !isPointer(a.Info.TypeOf(used))
-			} else if len(at.Lhs) != len(at.Rhs) {
-				isKnown = false
-			} else {
-				note(a.fieldPut(used, at.Rhs[i]))
-			}
-		case *ast.ValueSpec:
-			i := slices.Index(at.Names, id)
-			if i < 0 {
-				isKnown = !isPointer(a.Info.TypeOf(used))
-			} else if len(at.Values) == len(at.Names) {
-				note(a.fieldOf(at.Values[i], true))
-			} else {
-				isKnown = len(at.Values) == 0
-			}
-		case *ast.CallExpr:
-			isKnown = !isPointer(a.Info.TypeOf(used)) && !a.isPointerMethod(used)
-		case *ast.UnaryExpr:
-			isKnown = at.Op != token.AND
-		case *ast.Field, *ast.RangeStmt, *ast.CompositeLit, *ast.KeyValueExpr, *ast.ReturnStmt:
-			isKnown = !a.isGiven(around, id) && !isPointer(a.Info.TypeOf(used))
-		}
+		uses[v] = append(uses[v], use{id, used, around})
 
 		return true
 	})
 
-	return field, isKnown && a.Decl.Pos() <= v.Pos() && v.Pos() < a.Decl.End()
+	return uses
+}
+
+// leaksBuilt returns the passwords in what this function put in v before the call,
+// and false when something else can fill v, such as rows.Scan(&v.ID).
+func (a *answer) leaksBuilt(v *types.Var) (leaks []leak, isKnown bool) {
+	if v.Pos() < a.Decl.Pos() || a.Decl.End() <= v.Pos() {
+		return nil, false
+	}
+
+	for _, one := range a.uses[v] {
+		if one.id.Pos() >= a.call.Pos() {
+			break
+		}
+
+		isShared := isPointer(a.Info.TypeOf(one.used))
+
+		switch at := one.around.(type) {
+		case *ast.AssignStmt:
+			i := slices.Index(at.Lhs, one.used)
+
+			switch {
+			case i < 0 && isShared, i >= 0 && len(at.Lhs) != len(at.Rhs):
+				return nil, false
+			case i >= 0:
+				leaks = add(leaks, a.leaksPut(one.used, at.Rhs[i]))
+			}
+		case *ast.ValueSpec:
+			i := slices.Index(at.Names, one.id)
+
+			switch {
+			case i < 0 && isShared, i >= 0 && len(at.Values) > 0 && len(at.Values) != len(at.Names):
+				return nil, false
+			case i >= 0 && len(at.Values) > 0:
+				leaks = add(leaks, a.leaksOf(at.Values[i], true))
+			}
+		case *ast.CallExpr:
+			if isShared || a.isPointerMethod(one.used) {
+				return nil, false
+			}
+		case *ast.UnaryExpr:
+			if at.Op == token.AND {
+				return nil, false
+			}
+		case *ast.Field, *ast.RangeStmt, *ast.CompositeLit, *ast.KeyValueExpr, *ast.ReturnStmt:
+			if isShared || a.isGiven(at, one.id) {
+				return nil, false
+			}
+		}
+	}
+
+	return leaks, true
 }
 
 // isGiven reports the name of a parameter, and of what a loop gives.
@@ -624,31 +784,35 @@ func (a *answer) isGiven(around ast.Node, id *ast.Ident) bool {
 	return isParam || isLoop && (loop.Key == id || loop.Value == id)
 }
 
-// fieldPut returns the field with a password that value brings into to, which is
-// the variable, a field of it or something deeper.
-func (a *answer) fieldPut(to, value ast.Expr) string {
+// leaksPut returns the passwords that value brings into to, which is the variable,
+// a field of it or something deeper.
+func (a *answer) leaksPut(to, value ast.Expr) []leak {
+	if item, ok := to.(*ast.IndexExpr); ok {
+		return a.leaksUnder(a.Text(item.Index), value)
+	}
+
 	sel, ok := to.(*ast.SelectorExpr)
 	if !ok {
-		return a.fieldOf(value, true)
+		return a.leaksOf(value, true)
 	}
 
 	str, field := structOf(a.Info.TypeOf(sel.X)), a.Var(sel.Sel)
 	if str == nil || field == nil {
-		return ""
+		return nil
 	}
 
 	if slices.Contains(slices.Collect(str.Fields()), field) {
-		return a.fieldGiven(str, field, value)
+		return a.leaksGiven(str, field, value)
 	}
 
 	// One of an embedded struct.
 	for _, one := range typeutil.JSONFields(str) {
 		if one.Var == field {
-			return a.fieldGiven(types.NewStruct([]*types.Var{field}, []string{`json:"` + one.Name + `"`}), field, value)
+			return a.leaksGiven(types.NewStruct([]*types.Var{field}, []string{`json:"` + one.Name + `"`}), field, value)
 		}
 	}
 
-	return ""
+	return nil
 }
 
 // isPartOf reports x.f, x[i], *x and (x) for x.
@@ -700,51 +864,57 @@ func (a *answer) writesItself(t types.Type, isAddressable bool) bool {
 	return typeutil.WritesOwnJSON(t, isAddressable || a.as == asV2)
 }
 
-// fieldIn returns the field with a password that JSON writes for a value of type t, or "".
-func (a *answer) fieldIn(t types.Type, isAddressable bool) string {
+// leaksIn returns the passwords that JSON writes for a value of type t.
+func (a *answer) leaksIn(t types.Type, isAddressable bool) []leak {
 	type place struct {
 		types.Type
 		isAddressable bool
 	}
 
-	seen := map[place]bool{}
+	// A type that holds itself finds nothing there yet.
+	known := map[place][]leak{}
 
-	var in func(t types.Type, isAddressable bool) string
+	var in func(t types.Type, isAddressable bool) []leak
 
-	in = func(t types.Type, isAddressable bool) string {
+	in = func(t types.Type, isAddressable bool) []leak {
 		at := place{t, isAddressable}
-		if t == nil || seen[at] || len(seen) > typeutil.MaxTypes || a.writesItself(t, isAddressable) || isAbout(typeName(t)) {
-			return ""
+		if leaks, isKnown := known[at]; isKnown {
+			return leaks
 		}
 
-		seen[at] = true
+		if t == nil || len(known) > typeutil.MaxTypes || a.writesItself(t, isAddressable) || isAbout(typeName(t)) {
+			return nil
+		}
+
+		known[at] = nil
+
+		var leaks []leak
 
 		switch u := t.Underlying().(type) {
 		case *types.Pointer:
-			return in(u.Elem(), true)
+			leaks = in(u.Elem(), true)
 		case *types.Slice:
-			return in(u.Elem(), true)
+			leaks = in(u.Elem(), true)
 		case *types.Array:
-			return in(u.Elem(), isAddressable)
+			leaks = in(u.Elem(), isAddressable)
 		case *types.Map:
-			return in(u.Elem(), false)
+			leaks = in(u.Elem(), false)
 		case *types.Struct:
 			for _, field := range typeutil.JSONFields(u) {
-				if a.isLeak(field, isAddressable) {
-					return field.Var.Name()
-				}
+				name := field.Var.Name()
 
-				if isAbout(field.Var.Name()) {
-					continue
-				}
-
-				if found := in(field.Var.Type(), isAddressable); found != "" {
-					return found
+				switch {
+				case a.isLeak(field, isAddressable):
+					leaks = add(leaks, []leak{{name, false, []string{name}, field.Var}})
+				case !isAbout(name):
+					leaks = add(leaks, under(name, field.Var, in(field.Var.Type(), isAddressable)))
 				}
 			}
 		}
 
-		return ""
+		known[at] = leaks
+
+		return leaks
 	}
 
 	return in(t, isAddressable)
@@ -774,34 +944,154 @@ func hidesSecret(e ast.Expr) bool {
 	return name != nil && hasWord(name.Name, hides)
 }
 
-// isCleared reports user.Password = "", account.Login = nil, user = sanitize(user)
-// and user.Sanitize() before the answer is written.
-func (a *answer) isCleared(field string) bool {
-	// Whether e is the field, or holds it.
-	hasField := func(e ast.Expr) bool {
-		sel, ok := ast.Unparen(e).(*ast.SelectorExpr)
-
-		return ok && sel.Sel.Name == field || a.fieldIn(a.Info.TypeOf(e), true) == field
+// uncleared returns the leaks of e that the code doesn't clear before the answer is written.
+func (a *answer) uncleared(e ast.Expr, leaks []leak) []leak {
+	root, path := pathOf(a.Scope, e, 0)
+	if root == nil || len(a.clears[root]) == 0 {
+		return leaks
 	}
 
-	for n := range ast.Preorder(a.Decl) {
-		if n == nil || n.End() >= a.call.Pos() {
-			continue
-		}
+	return slices.DeleteFunc(slices.Clone(leaks), func(one leak) bool {
+		whole := slices.Concat(path, one.path)
 
-		switch n := n.(type) {
-		case *ast.AssignStmt:
-			for i, to := range n.Lhs {
-				if len(n.Lhs) == len(n.Rhs) && (isWrittenOut(a.Scope, n.Rhs[i]) || hidesSecret(n.Rhs[i])) && hasField(to) {
-					return true
-				}
-			}
-		case *ast.CallExpr:
-			if sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok && hasWord(sel.Sel.Name, hides) && hasField(sel.X) {
+		for i, cleared := range a.clears[root] {
+			if cleared.end < a.call.Pos() && cleared.covers(whole) && (cleared.value == nil || a.isClean(cleared, a.clears[root][i+1:])) {
 				return true
 			}
 		}
+
+		return false
+	})
+}
+
+// isClean reports user = User{ID: user.ID}, and users[i] = user after user.Password = "",
+// when nothing later before the call takes its place.
+func (a *answer) isClean(put clearing, later []clearing) bool {
+	if slices.ContainsFunc(later, func(next clearing) bool {
+		return next.value != nil && next.end < a.call.Pos() && slices.Equal(next.path, put.path)
+	}) {
+		return false
 	}
 
-	return false
+	if isClean, isKnown := a.clean[put.value]; isKnown {
+		return isClean
+	}
+
+	a.clean[put.value] = false
+	if a.active[a.Var(put.value)] || len(a.leaksIn(a.Info.TypeOf(put.value), true)) == 0 {
+		return false
+	}
+
+	a.clean[put.value] = len(a.leaksOf(put.value, true)) == 0
+
+	return a.clean[put.value]
+}
+
+// covers reports whether what was cleared holds the secret at path. The code can
+// clear byID["me"].Password where the path has only Password.
+func (c clearing) covers(path []string) bool {
+	for _, step := range c.path {
+		switch {
+		case len(path) > 0 && path[0] == step:
+			path = path[1:]
+		case !strings.HasPrefix(step, `"`) || len(path) > 0 && strings.HasPrefix(path[0], `"`):
+			return false
+		}
+	}
+
+	return c.fields == nil || len(path) > 0 && slices.Contains(c.fields, path[0])
+}
+
+// clearsIn returns what the declaration clears: user.Password = "", account.Login = nil,
+// user = sanitize(user), user.Sanitize() and delete(user, "password").
+func clearsIn(s *httpreq.Scope) map[*types.Var][]clearing {
+	clears := map[*types.Var][]clearing{}
+
+	note := func(at ast.Node, e, value ast.Expr, steps ...string) {
+		root, path := pathOf(s, e, 0)
+		if root == nil {
+			return
+		}
+
+		cleared := clearing{at.End(), append(path, steps...), nil, value}
+
+		if sel, ok := ast.Unparen(e).(*ast.SelectorExpr); ok && isInlined(s.Var(sel.Sel)) {
+			for _, field := range typeutil.JSONFields(structOf(s.Info.TypeOf(e))) {
+				cleared.fields = append(cleared.fields, field.Var.Name())
+			}
+		}
+
+		clears[root] = append(clears[root], cleared)
+	}
+
+	for n := range ast.Preorder(s.Decl) {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for i, to := range n.Lhs {
+				value := n.Rhs[min(i, len(n.Rhs)-1)]
+
+				switch {
+				case len(n.Lhs) == len(n.Rhs) && (isWrittenOut(s, value) || hidesSecret(value)):
+					note(n, to, nil)
+				case n.Tok == token.ASSIGN && !typeutil.IsText(s.Info.TypeOf(to)):
+					note(n, to, value)
+				}
+			}
+		case *ast.CallExpr:
+			if sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok && hasWord(sel.Sel.Name, hides) {
+				note(n, sel.X, nil)
+			} else if builtin(s.Info, n) == "delete" && s.Text(n.Args[1]) != "" {
+				note(n, n.Args[0], nil, quoted(s.Text(n.Args[1])))
+			}
+		}
+	}
+
+	return clears
+}
+
+// pathOf returns the variable that holds e, and the fields and keys from it to e:
+// account, and Login, for account.Login. The item of a list has no step of its own,
+// and a pointer stands for what it points to: each user of a []*User is in the list.
+func pathOf(s *httpreq.Scope, e ast.Expr, depth int) (root *types.Var, path []string) {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		v := s.Var(e)
+		if held := s.Held(e); v != nil && isPointer(v.Type()) && len(held) == 1 && depth < maxDepth {
+			if of, steps := pathOf(s, held[0], depth+1); of != nil && of != v {
+				return of, steps
+			}
+		}
+
+		return v, nil
+	case *ast.StarExpr:
+		return pathOf(s, e.X, depth)
+	case *ast.UnaryExpr:
+		return pathOf(s, e.X, depth)
+	case *ast.IndexExpr:
+		root, path = pathOf(s, e.X, depth)
+		if key := s.Text(e.Index); key != "" {
+			path = append(path, quoted(key))
+		}
+	case *ast.CallExpr:
+		if s.Info.Types[e.Fun].IsType() {
+			return pathOf(s, e.Args[0], depth)
+		}
+	case *ast.SelectorExpr:
+		v := s.Var(e.Sel)
+		if v == nil || !v.IsField() {
+			return v, nil
+		}
+
+		root, path = pathOf(s, e.X, depth)
+		if !isInlined(v) {
+			path = append(path, v.Name())
+		}
+	}
+
+	return root, path
+}
+
+// isInlined reports an embedded struct, whose fields JSON writes beside those around it.
+func isInlined(field *types.Var) bool {
+	return field != nil && field.Embedded() && structOf(field.Type()) != nil
 }
