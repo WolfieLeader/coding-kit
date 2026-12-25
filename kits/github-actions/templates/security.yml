@@ -36,7 +36,7 @@ jobs:
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
 
       - name: Scan git history for secrets (betterleaks)
-        run: betterleaks git --no-banner --no-color --redact --no-allow-signatures --config .betterleaks.toml
+        run: betterleaks git --no-banner --no-color --redact --no-allow-signatures --include=merges --config .betterleaks.toml
 
       - name: Scan lockfiles for known vulnerabilities (osv-scanner)
         run: osv-scanner scan source --lockfile=pnpm-lock.yaml

@@ -1,16 +1,25 @@
 /**
- * Stops a `git restore` that throws away changes to files, and lets one pass that only takes a file out of the next
- * commit. A permission rule can't tell the two apart: `*` is its one wildcard, so what matches `git restore a.ts` also
- * matches `git restore a.ts --staged`, and an allow rule can't make an exception to a deny rule
- * (https://code.claude.com/docs/en/permissions).
+ * Stops a `git restore` or `git checkout` that throws away changes to files, and lets a `git restore` pass that only
+ * takes a file out of the next commit. A permission rule can't tell the two apart: `*` is its one wildcard, so what
+ * matches `git restore a.ts` also matches `git restore a.ts --staged`, and an allow rule can't make an exception to a
+ * deny rule (https://code.claude.com/docs/en/permissions).
  *
- * It reads the command as typed. It can't see a `git restore` that only the shell puts together: one inside a string
+ * `git checkout a.ts` and `git checkout HEAD a.ts` throw away the same changes. Only the disk and the branches tell
+ * them from `git checkout main`, so it looks there, in each folder that a `cd` or `-C` may lead to. With `--force`
+ * any `git checkout` throws them away.
+ *
+ * It reads the command as typed. It can't see a git command that only the shell puts together: one inside a string
  * (`sh -c "…"`, `eval "…"`), a heredoc that a shell runs (`bash <<'EOF'`), a variable (`$g restore a.ts`), an alias of
- * the shell or of git, or a script that runs it.
+ * the shell or of git, or a script that runs it. What `git checkout "$name"` or `xargs git checkout` gets could
+ * be a branch as well, so those pass, and `xargs git checkout --` doesn't.
  *
  * The name ends in `.mts` because Node reads `.ts` as CommonJS in a package that is CommonJS, and then `import` fails.
  */
 
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { resolve } from "node:path";
 import process from "node:process";
 import { text } from "node:stream/consumers";
 
@@ -171,15 +180,30 @@ const TAKES_VALUE = new Set([
   "--work-tree",
 ]);
 
-/** What follows `git restore`, wherever `git` stands: so `do`, `{`, `time`, `xargs` or `find -exec` may come first. */
-function restoreArgs(words: readonly string[]): readonly string[] | undefined {
+/** A `git restore` or `git checkout`: what follows it, the folders of git's own `-C`, and whether `xargs` adds more. */
+type GitCall = {
+  readonly name: string;
+  readonly args: readonly string[];
+  readonly folders: readonly string[];
+  readonly getsMore: boolean;
+};
+
+/** The call in a command, wherever `git` stands: so `do`, `{`, `time`, `xargs` or `find -exec` may come first. */
+function gitCall(words: readonly string[]): GitCall | undefined {
   let at = 0;
   while (at < words.length) {
     const isGit = /(?:^|[\\/`])git(?:\.exe)?$/.test(words[at] ?? "");
     at += 1;
     if (!isGit) continue;
-    while (words[at]?.startsWith("-") === true) at += TAKES_VALUE.has(words[at] ?? "") ? 2 : 1;
-    if (words[at] === "restore") return words.slice(at + 1);
+    const folders: string[] = [];
+    while (words[at]?.startsWith("-") === true) {
+      if (words[at] === "-C") folders.push(words[at + 1] ?? "");
+      at += TAKES_VALUE.has(words[at] ?? "") ? 2 : 1;
+    }
+    const name = words[at];
+    if (name === "restore" || name === "checkout") {
+      return { name, args: words.slice(at + 1), folders, getsMore: words.slice(0, at).includes("xargs") };
+    }
   }
   return undefined;
 }
@@ -199,13 +223,100 @@ function changesFiles(args: readonly string[]): boolean {
   return !isStaged;
 }
 
-/** The command of a Bash call, as in https://code.claude.com/docs/en/hooks ("PreToolUse input"). Another tool has none. */
-function commandOf(input: unknown): string {
+/** Names of files that the shell or git looks up. No branch can have one: https://git-scm.com/docs/git-check-ref-format */
+const PATTERN_RE = /^:|[*?[]|\{[^{,]*,/;
+
+/** A path as the shell gives it to git. */
+function pathOf(folder: string, ...names: readonly string[]): string {
+  return resolve(folder, ...names.map((name) => name.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, () => homedir())));
+}
+
+/** Where a `cd` in a command goes, also in `{ cd web`, `if cd web` and `cd -P web`. */
+function cdTarget(words: readonly string[]): string | undefined {
+  const at = words.indexOf("cd");
+  if (at === -1) return undefined;
+  const args = words.slice(at + 1);
+  const end = args.indexOf("--");
+  return (end === -1 ? args.find((arg) => !/^-./.test(arg)) : args[end + 1]) ?? "~";
+}
+
+function isCommit(folder: string, name: string): boolean {
+  return spawnSync("git", ["rev-parse", "--verify", "--quiet", `${name}^{commit}`], { cwd: folder }).status === 0;
+}
+
+/** Whether an argument of `git checkout` is `--force`, or has `-f` in it. `-b` and `-B` take the rest as their value. */
+function isForce(arg: string): boolean {
+  return /^-[^-bB]*f/.test(arg) || (/^--f/.test(arg) && "--force".startsWith(arg));
+}
+
+/**
+ * Whether `git checkout` writes over files with these arguments, in one of these folders. A lone name of a commit is
+ * never a file to git, also when a file has that name (`parse_branchname_arg` in builtin/checkout.c).
+ */
+function overwritesFiles({ args, getsMore }: GitCall, folders: readonly string[]): boolean {
+  const end = args.indexOf("--");
+  if (args.slice(0, end === -1 ? args.length : end).some(isForce)) return true;
+  const names: string[] = [];
+  for (const [index, arg] of args.entries()) {
+    // Only files stand after it. `git checkout main --` has none, unless xargs adds them.
+    if (arg === "--") return getsMore || names.length === 0 || index + 1 < args.length;
+    const long = /^--([^=]+)/.exec(arg)?.[1];
+    if (long !== undefined && "pathspec-from-file".startsWith(long)) return true;
+    // These change to a branch or a commit, and git takes no files with them.
+    if (long !== undefined && ["orphan", "track", "detach"].some((option) => option.startsWith(long))) return false;
+    if (/^-[a-zA-Z]*[bBdt]/.test(arg)) return false;
+    if (!arg.startsWith("-")) names.push(arg);
+  }
+  return names.some(
+    (name) =>
+      PATTERN_RE.test(name) ||
+      (folders.some((folder) => existsSync(pathOf(folder, name))) &&
+        (names.length > 1 || !folders.some((folder) => isCommit(folder, name)))),
+  );
+}
+
+const RESTORE_LOSES_WORK =
+  "git restore throws away changes that no commit has: commit them first. To only take a file out of the next commit, use git restore --staged.";
+const CHECKOUT_LOSES_WORK =
+  "git checkout with a file or --force throws away changes that no commit has: commit them first. To change to a branch, use git switch.";
+
+/** Why a command must not run. */
+function lossOf(command: string, cwd: string): string | undefined {
+  // A folder that only the shell knows, such as `$dir`, isn't there: then it looks in the one before it.
+  const enter = (from: string, ...to: readonly string[]): string => {
+    const folder = pathOf(from, ...to);
+    return existsSync(folder) ? folder : from;
+  };
+  // Each folder that a `cd` may lead to, from any other: it can fail, or end with its `(…)`.
+  const visited = new Set([cwd]);
+  for (const words of commandsOf(command)) {
+    const target = cdTarget(words);
+    if (target !== undefined) {
+      // All first: a loop over a set goes on to what it adds.
+      const next = Array.from(visited, (folder) => enter(folder, target));
+      for (const folder of next) visited.add(folder);
+    }
+    const call = gitCall(words);
+    if (call?.name === "restore" && changesFiles(call.args)) return RESTORE_LOSES_WORK;
+    if (call?.name !== "checkout") continue;
+    const folders = [...new Set([...visited].map((folder) => enter(folder, ...call.folders)))];
+    if (overwritesFiles(call, folders)) return CHECKOUT_LOSES_WORK;
+  }
+  return undefined;
+}
+
+/** A Bash call's command and folder, as in https://code.claude.com/docs/en/hooks ("PreToolUse input"). Another tool has none. */
+function bashCallOf(input: unknown): { readonly command: string; readonly cwd: string } {
   if (typeof input !== "object" || input === null) throw new TypeError("the input is no object");
-  const { tool_name: tool, tool_input: given }: { readonly tool_name?: unknown; readonly tool_input?: unknown } = input;
-  if (tool !== "Bash") return "";
+  const {
+    cwd,
+    tool_name: tool,
+    tool_input: given,
+  }: { readonly cwd?: unknown; readonly tool_name?: unknown; readonly tool_input?: unknown } = input;
+  const folder = typeof cwd === "string" ? cwd : process.cwd();
+  if (tool !== "Bash") return { command: "", cwd: folder };
   if (typeof given === "object" && given !== null && "command" in given && typeof given.command === "string") {
-    return given.command;
+    return { command: given.command, cwd: folder };
   }
   throw new TypeError("the Bash call has no command");
 }
@@ -218,16 +329,11 @@ function stop(reason: string): void {
 
 try {
   // `readFileSync(0)` fails when the command isn't there yet, or is longer than a pipe holds.
-  const command = commandOf(JSON.parse(await text(process.stdin)));
-  const losesWork = commandsOf(command).some((words) => {
-    const args = restoreArgs(words);
-    return args !== undefined && changesFiles(args);
-  });
-  if (losesWork) {
-    stop(
-      "git restore throws away changes that no commit has: commit them first. To only take a file out of the next commit, use git restore --staged.",
-    );
-  }
+  const { command, cwd } = bashCallOf(JSON.parse(await text(process.stdin)));
+  const loss = lossOf(command, cwd);
+  if (loss !== undefined) stop(loss);
 } catch (error) {
-  stop(`The hook that looks for git restore can't read this command, so it doesn't run. ${String(error)}`);
+  stop(
+    `The hook that looks for git restore and git checkout can't read this command, so it doesn't run. ${String(error)}`,
+  );
 }

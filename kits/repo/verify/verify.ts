@@ -696,7 +696,8 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
   // A laptop may lack one of these tools. CI and a full run may not: they decide what merges.
   const optional = !options.full && process.env["CI"] === undefined;
 
-  // Secrets in the branch's commits (HEAD's whole history with --full). Allow comments are off, so a
+  // Secrets in the branch's commits (HEAD's whole history with --full), also in what only a merge commit adds, which
+  // betterleaks leaves out by itself. A revision or an object that git can't read fails the scan. Allow comments are off, so a
   // finding is waved only through .betterleaks.toml or a hashed .betterleaksignore entry.
   steps.push({
     name: "betterleaks",
@@ -708,6 +709,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
       "--no-color",
       "--redact",
       "--no-allow-signatures",
+      "--include=merges",
       ...(existsSync(".betterleaks.toml") ? ["--config", ".betterleaks.toml"] : []),
       ...(existsSync(".betterleaksignore") ? ["--ignore-file", ".betterleaksignore"] : []),
       `--revision=${runFull ? "HEAD" : `${options.baseRef}..HEAD`}`,
