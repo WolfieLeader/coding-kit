@@ -2,7 +2,12 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
-## Unreleased
+## 0.4.2
+
+### Highlights
+- **Draft pull requests are checked.** The `verify.yml` and `image.yml` templates skipped them, and GitHub counts a skipped check as passed. If you copied one, delete the job's `if:` line.
+- **Five rules follow code further:** `require-select-columns`, `no-arbitrary-values`, `no-style-assertions`, `no-inline-styles` and `no-mocked-api-in-journeys`. A project that passed 0.4.1 can get new reports.
+- **An agent loses less of your work:** a hook stops `git restore src/a.ts`, and the settings close more ways around the deny rules.
 
 ### Added
 - **`require-select-columns` reads a query inside a helper that only runs it:** `runQuery(() => tx.select().from(users))` passed as if the helper picked the columns. A helper in the same file is read by what it returns. One from another file is read when it is named `dbQuery`, `measureQuery`, `runQuery`, `timedQuery`, `withRetry`, `withSpan`, `withTimeout` or `withTrace`, and gets nothing that could map the rows: `runQuery(() => …, toView)` passes. So does a mapper after it, `(await …).map(toView)` or `.then(toViews)`.

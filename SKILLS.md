@@ -7,12 +7,12 @@
 ## Install the `coding-kit` skill
 
 ```sh
-npx skills add WolfieLeader/coding-kit@v0.4.1 --skill coding-kit
+npx skills add WolfieLeader/coding-kit@v0.4.2 --skill coding-kit
 ```
 
 Commit the `skills-lock.json` it writes, which locks the skill to a commit and a content hash. The installer sends an anonymous install count to [skills.sh](https://www.skills.sh/docs/cli); `DISABLE_TELEMETRY=1` turns that off. `coding-kit` itself sends nothing. Two other ways:
 
-- `gh skill install WolfieLeader/coding-kit coding-kit@v0.4.1`
+- `gh skill install WolfieLeader/coding-kit coding-kit@v0.4.2`
 - In a TypeScript repository, the npm package ships the same file at `node_modules/coding-kit/skills/coding-kit/SKILL.md`. pnpm 12.11+ links it into the agent skill folders that exist (`.agents/skills`, `.claude/skills`) once `pnpm-workspace.yaml` approves it by name: `permissions: { coding-kit: { skills: [coding-kit] } }`, as the [workspace template](kits/typescript/templates/pnpm-workspace.yaml) does.
 
 `node .github/scripts/check-skills.ts` validates the skill and the [reviewer agents](agents/README.md): frontmatter, and no load-time shell commands, `Bash` grants, floating `latest` pins, pipe-to-shell commands, remote instructions or frontmatter hooks.

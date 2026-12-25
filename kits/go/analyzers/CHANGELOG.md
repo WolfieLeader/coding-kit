@@ -2,7 +2,11 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
-## Unreleased
+## 0.4.1
+
+### Highlights
+- **Upgrade if you log structs with `slog`.** 0.4.0 trusted a `String()` that hides the password, and the JSON handler never calls it.
+- **One new analyzer, `secretanswer`,** for secrets in HTTP answers. It is on, so a project that passed 0.4.0 can get new reports.
 
 ### Added
 - **`secretanswer` reports a secret in an HTTP answer:** a struct or a map with a `Password` or a `PasswordHash` that `encoding/json/v2` writes to an `http.ResponseWriter`, and a token that is the whole answer, as in `fmt.Fprint(w, accessToken)`. It follows the value through a variable, `json.Marshal` and your own `writeJSON`. `{"access_token": …}` passes: an endpoint may hand its owner a new token.

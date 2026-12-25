@@ -1,7 +1,7 @@
 /// The checks of the Blood kit: mistakes that `blood check` and `blood lint` accept.
 Package {
     name: "coding_kit"
-    version: "0.4.0"
+    version: "0.4.1"
     toolchain: "0.0.22"
     entry: "coding_kit.main"
     src: "src"
