@@ -8,10 +8,12 @@ real	anomalyco/nightmail/app/src/features/settings/workspace.tsx:49:71	malformed
 false	anomalyco/opencode/packages/desktop/apps/browser-engine/scripts/serve.ts:14:38	local development server
 false	anomalyco/opencode/packages/desktop/apps/office-engine/scripts/serve.ts:11:22	local development server
 real	anomalyco/opencode/services/site/src/client/islands/press.ts:53:59	a broken percent code in the address throws uncaught
+false	anomalyco/opencode/services/site/src/component/site/card-morph.ts:120:19	the page before it in the same tab wrote it, and only an animation is lost
 real	anomalyco/opencode/services/site/src/component/site/contents-spy.ts:94:64	a broken percent code in the address throws uncaught
 real	anomalyco/opencode/services/site/src/component/site/settings-panel.tsx:822:24	corrupt browser storage throws while the settings panel renders
 false	anomalyco/opencode/services/site/src/component/video-editor/server.ts:34:10	development-only editor route; a bad URL just gives an error response
 real	anomalyco/opencode/services/site/src/docs/client.ts:272:59	a broken percent code in the address throws uncaught
+false	anomalyco/opencode/services/site/src/docs/client.ts:459:15	the same script wrote it, and only the footer's status is lost
 real	anomalyco/opencode/services/site/src/routes/press/index.tsx:73:62	a broken percent code in the address throws uncaught
 false	documenso/documenso/packages/ui/primitives/document-flow/field-item-advanced-settings.tsx:167:49	the same dialog wrote it
 false	midday-ai/midday/apps/api/src/rest/routers/webhooks/polar/index.ts:85:15	the signature was verified before this line

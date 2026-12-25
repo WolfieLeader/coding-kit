@@ -164,7 +164,7 @@ tester.run("require-select-columns (subqueries and whole tables)", getRule("requ
 // they go out as the answer: next month's `password_hash` column goes with them.
 tester.run("require-select-columns (what the code reads)", getRule("require-select-columns"), {
   valid: [
-    "async function f() { const [u] = await db.query.users.findMany(); return u; }",
+    "async function f() { const [u] = await db.query.users.findMany(); return u; } export const view = async () => toView(await f());",
     "async function f() { const rows = await db.query.users.findMany(); save(rows); }",
     "queue.handle(async () => db.query.users.findMany());",
     "createServerFn().handler(async () => toView(await db.query.users.findMany()));",

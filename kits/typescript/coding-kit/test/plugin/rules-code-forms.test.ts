@@ -848,9 +848,9 @@ forms("require-select-columns", {
       'import { eq } from "drizzle-orm";\nexport async function list() { "use server"; return db.select().from(users); }',
       'import { eq } from "drizzle-orm";\nexport const route = { loader: () => db.select().from(users) };',
     ],
+    returned: [db("const rows = await db.select().from(users); return rows;")],
   },
   valid: [
-    db("const rows = await db.select().from(users); return rows;"),
     db("const rows = await db.select().from(users); save(rows);"),
     db("const rows = await db.select().from(users); rows.sort(byName);"),
     db("const rows = await db.select().from(users); use(rows.length, rows[key]);"),

@@ -1,22 +1,27 @@
 import {
+  bindingOf,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
   getRootIdentifierName,
+  getStringValue,
   findVariable,
   isGlobalOrBareIdentifier,
   isShadowedIdentifier,
   isTransparentWrapper,
   resolveConstExpr,
   unwrapExpression,
+  walkAst,
   type AstNode,
   type RuleContext,
   type RuleModule,
   nameOf,
 } from "../ast.ts";
-import { isGuarded, isSigned, originOf } from "../origin.ts";
+import { isGuarded, isInside, isSigned, originOf } from "../origin.ts";
 
 const THROWING_GLOBALS = new Set(["atob", "BigInt", "decodeURIComponent"]);
+/** What takes a function for each message, or for the next one. */
+const LISTENS = new Set(["addEventListener", "on", "once"]);
 const EFFECT_TRY_METHODS = new Set(["try", "tryPromise"]);
 
 const IN_PLACE_ARRAY_METHODS = new Set([
@@ -61,11 +66,52 @@ function isInsideThrowing(node: AstNode, context: RuleContext): boolean {
   return outer?.type === "CallExpression" && getThrowingBuiltinName(context, outer.callee) !== undefined;
 }
 
-/** Text the program didn't write: from a request, or kept by an older release in the browser. */
+/** The place of a function, or of its name, that gets each message: `socket.onmessage = handle`. */
+function isMessageHandler(node: AstNode): boolean {
+  const holder = node.parent;
+  if (holder?.type === "AssignmentExpression") return holder.right === node && nameOf(holder.left) === "onmessage";
+  if (holder?.type !== "CallExpression" || !LISTENS.has(nameOf(holder.callee) ?? "")) return false;
+  return holder.callee !== node && getStringValue(holder.arguments?.[0]) === "message";
+}
+
+/** Whether a function gets each message of a socket, a window or a worker, in place or by its name. */
+function handlesMessages(fn: AstNode, context: RuleContext): boolean {
+  const name = bindingOf(fn);
+  const uses = name === undefined ? [] : (findVariable(name, context)?.references ?? []);
+  return [fn, ...uses.map(({ identifier }) => identifier)].some(isMessageHandler);
+}
+
+/**
+ * `event.data` of such a message, `data` in `({ data }) => …` and in `const { data } = event`, and the text of a
+ * parameter typed `MessageEvent`.
+ */
+function isFromMessage(text: AstNode | null | undefined, context: RuleContext, depth = 3): boolean {
+  let isSent = false;
+  walkAst(text, (part) => {
+    const isKey = part.parent?.type === "MemberExpression" && part.parent.property === part && !part.parent.computed;
+    const from = part.type === "Identifier" && !isKey ? findVariable(part, context)?.defs?.[0] : undefined;
+    const { name, node: holder } = from ?? {};
+    if (isSent || name === undefined || holder === undefined) return;
+    if (holder.type === "VariableDeclarator") {
+      // A call around it, such as `parse(event.data)`, may have checked it.
+      const isPart = depth > 0 && getRootIdentifierName(holder.init) !== undefined;
+      isSent = isPart && isFromMessage(holder.init, context, depth - 1);
+      return;
+    }
+    const position = holder.params?.findIndex((param) => isInside(name, param)) ?? -1;
+    const type = holder.params?.[position]?.typeAnnotation?.typeAnnotation;
+    isSent =
+      getIdentifierName(type?.typeName) === "MessageEvent" || (position === 0 && handlesMessages(holder, context));
+  });
+  return isSent;
+}
+
+/** Text the program didn't write: from a request or a message, or kept by an older release in the browser. */
 function isOutsideText(node: AstNode | undefined, context: RuleContext): boolean {
   if (originOf(node, context) === "request") return true;
   const target = resolveConstExpr(node, context);
-  return target !== undefined && /\blocalStorage\./.test(context.sourceCode.getText(target));
+  if (target === undefined) return false;
+  return /\b(?:local|session)Storage\./.test(context.sourceCode.getText(target)) || isFromMessage(target, context);
 }
 
 function getThrowingBuiltinName(context: RuleContext, rawNode: AstNode | null | undefined): string | undefined {
@@ -208,7 +254,7 @@ export const noUnguardedThrowingBuiltin: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Require `JSON.parse`, `decodeURIComponent`, `atob`, and `BigInt` with dynamic arguments to run inside a `try/catch` block or `Effect.try` / `Effect.tryPromise`.",
+        "Require `JSON.parse`, `decodeURIComponent`, `atob`, and `BigInt` on text from outside (a request, a message, browser storage) to run inside a `try/catch` block or `Effect.try` / `Effect.tryPromise`.",
     },
     messages: {
       unguarded:

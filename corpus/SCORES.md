@@ -13,18 +13,18 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-real-time-wait-in-tests` | 🔧 noisy | 11.2 | 391 | 27 | 66% | 2 |
 | `effect-error-channel` | 🔧 noisy | 9.4 | 286 | 13 | 61% | 3 |
 | `require-fetch-deadline` | 🔧 noisy | 5.4 | 169 | 24 | 62% | 3 |
+| `require-select-columns` | 🔧 noisy | 2.9 | 163 | 83 | 79% | 3 |
 | `structured-logs` | ✅ trusted | 2.0 | 530 | 23 | 95% |  |
 | `no-junk-drawer-folders` | 🔧 noisy | 1.5 | 91 | 52 | 80% | 19 |
 | `no-pending-disabled` | 🔧 noisy | 1.5 | 206 | 36 | 91% | 1 |
 | `no-json-parse-cast` | 🔧 noisy | 1.3 | 29 | 29 | 48% |  |
 | `no-plain-secret-compare` | 🔧 noisy | 1.2 | 16 | 16 | 12% |  |
+| `no-unguarded-throwing-builtin` | 🔧 noisy | 1.1 | 22 | 22 | 40% |  |
 | `safe-redirect` | 🔧 noisy | 1.0 | 23 | 23 | 47% |  |
-| `no-unguarded-throwing-builtin` | ✅ quiet | 0.9 | 20 | 20 | 45% |  |
 | `no-sensitive-output` | ✅ quiet | 0.9 | 21 | 21 | 52% |  |
 | `require-server-input-validation` | ✅ quiet | 0.7 | 17 | 17 | 52% |  |
 | `disable-needs-reason` | ✅ trusted | 0.6 | 290 | 40 | 97% | 5 |
 | `design-system-footguns` | ✅ quiet | 0.6 | 58 | 58 | 87% | 8 |
-| `require-select-columns` | ✅ quiet | 0.6 | 36 | 36 | 80% | 9 |
 | `bounded-decompress` | ✅ quiet | 0.6 | 7 | 7 | 0% |  |
 | `no-raw-html-sinks` | ✅ quiet | 0.6 | 7 | 7 | 0% |  |
 | `no-dynamic-regexp` | ✅ quiet | 0.5 | 6 | 6 | 0% |  |
@@ -116,10 +116,12 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-real-time-wait-in-tests` | 2 in 3 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock. |
 | `effect-error-channel` | It finds errors that disappear, such as a `tryPromise` with no `catch`, whose users read only "An unknown error occurred". The false ones drop a failure on purpose while cleaning up, or give it a message a few lines below. |
 | `require-fetch-deadline` | 3 in 5 can hang for good. The others load the page's own files, or make no request at all. |
+| `require-select-columns` | 8 in 10 load columns that no caller reads, or send all of them to a client: one sends a connected app's access token, another every bank account's routing number and its encrypted account number. In the others the table is small, or its callers need most of the row, and the file with the query shows neither. |
 | `no-junk-drawer-folders` | 8 in 10 are right. One app keeps 37 files on billing, teams and signing in a single `lib/utils/`, where nobody looks for them. The false ones hold one subject, which the folder above names. |
 | `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
 | `no-json-parse-cast` | It guards data from outside. The false ones read what the program itself wrote, or are checked field by field where they are used. |
 | `no-plain-secret-compare` | Both real ones let an attacker guess a secret by timing. The false ones compare the caller's own two values, a value that is no secret, or a test server's key. |
+| `no-unguarded-throwing-builtin` | 4 in 10 let a broken address or a stored value crash a page, or answer junk with a 500. The false ones read text that a signature, a schema of another file or the program itself already made sure of, and the file shows none of that. |
 | `safe-redirect` | Half of them let a stranger pick the site, or run a script URL. In the others another file wrote the address or checked it, and a saved `returnTo` looks the same either way. |
 
 ## Go

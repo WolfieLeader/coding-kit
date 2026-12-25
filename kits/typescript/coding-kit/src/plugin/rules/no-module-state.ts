@@ -8,6 +8,7 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
+  isTransparentWrapper,
   splitWords,
   unwrapExpression,
   walkAst,
@@ -232,21 +233,66 @@ function keepsCaller({ node, name, value }: Write, context: RuleContext): boolea
   return runsPerCall(node) && namesCaller([name, context.sourceCode.getText(value ?? undefined)]);
 }
 
+/** They read a whole list, and take nothing out of it: `Array.from(seen)`, `c.json(seen)`, `JSON.stringify(seen)`. */
+const READS = new Set(["from", "json", "stringify"]);
+
+/** `return seen`, `[...seen]`, `for (const user of seen)` and `c.json(seen)`: the whole collection, read and kept. */
+function isRead(node: AstNode): boolean {
+  const parent = node.parent;
+  if (parent?.type === "ForOfStatement") return parent.right === node;
+  if (parent?.type === "CallExpression") return READS.has(getMemberPropertyName(unwrapExpression(parent.callee)) ?? "");
+  return parent?.type === "ReturnStatement" || parent?.type === "SpreadElement" || parent?.body === node;
+}
+
+interface EntryValue {
+  readonly key?: string | undefined;
+  readonly value: AstNode;
+}
+
+/** The values in an entry: `order.user` in `{ owner: order.user, paid: true }`, with each field's key beside its value. */
+function valuesOf(node: unknown, key?: string): readonly EntryValue[] {
+  const value = isAstNode(node) ? unwrapExpression(node) : undefined;
+  if (value?.type !== "ObjectExpression") return value === undefined ? [] : [{ key, value }];
+  return (value.properties ?? []).flatMap((prop) =>
+    prop.type === "SpreadElement"
+      ? valuesOf(prop.argument)
+      : valuesOf(prop.value, getPropertyName(prop.key, prop.computed === true)),
+  );
+}
+
+/** The names and texts that a value is made of, with no types. `make.onRequest` is a handler, whoever asks. */
+function namesIn(value: AstNode): readonly string[] {
+  const names: string[] = [];
+  walkAst(value, (part) => {
+    if (FUNCTION_TYPES.has(part.type) || (part.type.startsWith("TS") && !isTransparentWrapper(part))) return false;
+    names.push(getIdentifierName(part) ?? getStringValue(part) ?? "", ...(part.quasis ?? []).map((q) => q.value.raw));
+    return undefined;
+  });
+  return names.filter((name) => !/^on[A-Z]/.test(name));
+}
+
 /** The first call that adds an entry per caller to a collection from which nothing is ever taken out. */
 function growsPerCall(variable: ScopeVariable, context: RuleContext): AstNode | undefined {
   let adds: AstNode | undefined;
   for (const { identifier, init } of variable.references) {
-    if (init === true) continue;
+    if (init === true || isRead(identifier)) continue;
     const member = identifier.parent;
-    // Passed on, returned or replaced: other code may empty it.
+    // Passed on or replaced: other code may empty it.
     if (member?.type !== "MemberExpression" || member.object !== identifier) return undefined;
     const method = getMemberPropertyName(member);
     if (BOUNDS.has(method ?? "")) return undefined;
     const call = member.parent;
     if (call?.type !== "CallExpression" || call.callee !== member || !ADDS.has(method ?? "")) continue;
-    const key = call.arguments?.[0];
-    if (runsPerCall(call) && comesFromCall(key, context) && namesCaller([context.sourceCode.getText(key)]))
+    // `members.set(id, member)` and `seen.push({ userId: id })`: a field key counts when its value comes from the call.
+    const isCallers = ({ key, value }: EntryValue): boolean => {
+      if (!comesFromCall(value, context) || FUNCTION_TYPES.has(value.type)) return false;
+      const names = namesIn(value);
+      return namesCaller(key !== undefined && !/^on[A-Z]/.test(key) ? [...names, key] : names);
+    };
+    const args = call.arguments ?? [];
+    if (runsPerCall(call) && comesFromCall(args[0], context) && args.flatMap((arg) => valuesOf(arg)).some(isCallers)) {
       adds ??= call;
+    }
   }
   return adds;
 }

@@ -990,7 +990,8 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     const [position = "", ...path] = way;
     const index = Number(position);
     const item = ["", ...path];
-    if (method === "on" && getStringValue(call.arguments[0]) === "message") return "request";
+    const listens = method === "on" || method === "once";
+    if (listens && getStringValue(call.arguments[0]) === "message") return "request";
     if (method === "then") return index === 0 ? of(callee.object, path) : "fixed";
     if (method === "from" && call.arguments[1] === fn) return index === 0 ? of(call.arguments[0], item) : "fixed";
     if (method === "reduce") {

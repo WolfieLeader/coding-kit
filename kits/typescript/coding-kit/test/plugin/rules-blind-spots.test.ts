@@ -1,0 +1,470 @@
+import { RuleTester } from "oxlint/plugins-dev";
+import { describe, it } from "vitest";
+
+import plugin from "../../src/plugin/index.ts";
+
+RuleTester.describe = describe;
+RuleTester.it = it;
+
+const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
+
+function getRule(name: string): Parameters<RuleTester["run"]>[1] {
+  const rule = plugin.rules[name];
+  if (rule === undefined) throw new Error(`missing rule: ${name}`);
+  return rule as unknown as Parameters<RuleTester["run"]>[1];
+}
+
+const reported = (messageId: string) => (code: string) => ({ code, errors: [{ messageId }] });
+
+const drizzle = (code: string): string => `import { eq } from "drizzle-orm"; ${code}`;
+
+// Whole rows that a helper returns: each caller gets every column, and so does the client that a caller answers.
+tester.run("require-select-columns (rows that leave the file)", getRule("require-select-columns"), {
+  invalid: [
+    "export const users = () => db.select().from(users);",
+    "export function list() { return db.selectDistinct().from(users).where(eq(users.active, true)); }",
+    "export const list = () => db.selectDistinctOn([users.email]).from(users);",
+    "export async function find(id: string) { const [row] = await db.select().from(users).where(eq(users.id, id)); return row ?? null; }",
+    "export async function find(id: string) { const row = await db.query.users.findFirst({ where: eq(users.id, id) }); if (!row) throw new NotFound(); return row; }",
+    "export const find = async (id: string) => ({ user: await db.query.users.findFirst({ columns: { password: false } }) });",
+    "export default async function list() { return await db.query.users.findMany(); }",
+    "export default () => db.select().from(users);",
+    "async function list() { return db.select().from(users); } export { list };",
+    "async function list() { return db.select().from(users); } export default list;",
+    "export const add = async (row: NewUser) => { const [user] = await db.insert(users).values(row).returning(); return user; };",
+    "export const remove = (id: string) => db.delete(users).where(eq(users.id, id)).returning();",
+    "export const list = () => db.select(getTableColumns(users)).from(users);",
+    "export const list = () => db.select({ u: users }).from(users);",
+    "export class Users { list() { return db.select().from(users); } }",
+    "export const users = { list: () => db.select().from(users) };",
+    "export default { list() { return db.select().from(users); } };",
+    // The transaction hands on what its callback returns.
+    "export const add = (row: NewUser) => db.transaction(async (tx) => { const [user] = await tx.insert(users).values(row).returning(); return user; });",
+    // One helper returns what another one read.
+    "const load = () => db.select().from(users); export const list = async () => { const rows = await load(); return rows; };",
+    // It logs the row too: the caller still gets all of it.
+    "export async function find() { const [row] = await db.select().from(users); audit(row); return row; }",
+    // No call in this file shows what is read.
+    "function list() { return db.select().from(users); }",
+  ].map((code) => reported("returned")(drizzle(code))),
+  valid: [
+    "export const list = () => db.select({ id: users.id, name: users.name }).from(users);",
+    "export const find = () => db.query.users.findFirst({ columns: { id: true, name: true } });",
+    "export const add = (row: NewUser) => db.insert(users).values(row).returning({ id: users.id });",
+    "export const count = () => db.select({ count: sql`count(*)` }).from(users);",
+    "export const rows = () => db.select({ rowid: users.rowid }).from(users);",
+    "export const page = () => { const { rowid } = users; return db.select({ rowid }).from(users); };",
+    'const sq = db.select({ id: users.id }).from(users).as("sq"); export const list = () => db.select().from(sq);',
+    'export const recent = db.$with("recent").as(db.select().from(users));',
+    // A mapper of another file picks the columns.
+    "export const list = async () => (await db.select().from(users)).map(toView);",
+    "export const list = async () => toView(await db.select().from(users));",
+    // Its one caller reads most of the row.
+    "const load = async () => { const [row] = await db.select().from(users); return row; }; export async function view() { const u = await load(); return [u.a, u.b, u.c, u.d, u.e, u.f]; }",
+    // The function goes somewhere else, and so do its rows.
+    "const load = () => db.select().from(users); export const start = () => cache.wrap(load);",
+    "queue.handle(async () => db.select().from(users));",
+    // Its callers read what is around the row.
+    "const load = async () => ({ user: await db.query.users.findFirst() }); export async function view() { const { user } = await load(); return toView(user); }",
+    // Each calls the other.
+    "function a(): Rows { return first ? db.select().from(users) : b(); } function b(): Rows { return a(); } export const run = () => save(b());",
+  ].map(drizzle),
+});
+
+tester.run("require-select-columns (a helper whose callers are in the file)", getRule("require-select-columns"), {
+  invalid: [
+    reported("fewColumns")(
+      drizzle(
+        "const load = async () => { const [row] = await db.select().from(users); return row; }; export async function name() { const user = await load(); return user.name; }",
+      ),
+    ),
+    reported("noColumns")(
+      drizzle(
+        "async function touch() { return db.update(users).set({ seen: now }).returning(); } export async function run() { await touch(); }",
+      ),
+    ),
+    reported("answered")(
+      drizzle(
+        "const load = () => db.select().from(users); app.get('/', async (c) => { const rows = await load(); return c.json(rows); });",
+      ),
+    ),
+    // It goes whole to the client, whatever else reads it.
+    reported("answered")(
+      drizzle(
+        "app.get('/', async (c) => { const rows = await db.select().from(users); audit(rows); return c.json(rows); });",
+      ),
+    ),
+  ],
+  valid: [],
+});
+
+tester.run("require-select-columns (a whole table among the columns)", getRule("require-select-columns"), {
+  invalid: [
+    "await tx.select({ row: users }).from(users);",
+    "await tx.select({ id: visits.id, users }).from(visits).innerJoin(users, eq(users.id, visits.userId));",
+    "await db.select({ id: visits.id, by: { user: users } }).from(visits).innerJoin(users, eq(users.id, visits.userId));",
+    "await db.select({ user: schema.users }).from(schema.users);",
+    "await db.select({ user: getTableColumns(users) }).from(users);",
+  ].map((code) => reported("noColumns")(drizzle(code))),
+  valid: [
+    "const { rowid } = users; await db.select({ rowid }).from(users);",
+    "await db.select({ count: sql`count(*)` }).from(users);",
+    "await db.select({ user: { id: users.id, name: users.name } }).from(users);",
+    "await db.select({ user: schema.users.id }).from(schema.users);",
+  ].map(drizzle),
+});
+
+tester.run("no-unguarded-throwing-builtin (messages and session storage)", getRule("no-unguarded-throwing-builtin"), {
+  invalid: [
+    'const draft = JSON.parse(sessionStorage.getItem("draft") ?? "null");',
+    'const saved = window.sessionStorage.getItem("draft"); if (saved) restore(JSON.parse(saved));',
+    'window.addEventListener("message", (event) => run(JSON.parse(event.data)));',
+    'socket.addEventListener("message", ({ data }) => run(JSON.parse(data)));',
+    "socket.onmessage = (event) => run(JSON.parse(event.data));",
+    "socket.onmessage = function ({ data: text }) { run(JSON.parse(text)); };",
+    'ws.on("message", (data) => run(JSON.parse(data.toString())));',
+    'ws.on("message", (data) => { const text = String(data); run(JSON.parse(text)); });',
+    "export function receive(event: MessageEvent<string>) { return JSON.parse(event.data); }",
+    'ws.on("message", (data) => run(BigInt(data)));',
+  ].map(reported("unguarded")),
+  valid: [
+    'ws.on("message", (data) => { try { run(JSON.parse(data.toString())); } catch (error) { ws.close(1007, "not JSON"); } });',
+    "socket.onmessage = (event) => { try { run(JSON.parse(event.data)); } catch (error) { report(error); } };",
+    // The text is no part of the message.
+    'ws.on("message", () => run(JSON.parse(settings)));',
+    'ws.on("message", (data) => run(data, JSON.parse(settings)));',
+    'emitter.on("ready", (config) => run(JSON.parse(config)));',
+    "socket.onclose = (event) => run(BigInt(event.code));",
+    "rows.map((row) => JSON.parse(row.payload));",
+  ],
+});
+
+tester.run("no-module-state (what a caller hands over)", getRule("no-module-state"), {
+  invalid: [
+    "const seen: Member[] = []; export function record(member: Member) { seen.push(member); } export const everyone = () => seen;",
+    "const members = new Map<string, Member>(); export function save(id: string, member: Member) { members.set(id, member); }",
+    "const seen: Member[] = []; export function record(member: Member) { seen.push(member); } export function everyone() { return seen; }",
+    "const seen = new Set<Member>(); export function record(member: Member) { seen.add(member); } export const everyone = () => [...seen];",
+    "const seen = new Set<Member>(); export function record(member: Member) { seen.add(member); } export const list = (c) => c.json(Array.from(seen));",
+    "const seen: Member[] = []; export function record(member: Member) { seen.push(member); } export function each(run) { for (const one of seen) run(one); }",
+    "const seen: Member[] = []; export function record(member: Member) { seen.push(member); } app.get('/', (c) => c.json(seen));",
+    "const seen: Member[] = []; export function record(member: Member) { seen.push(member); } export const dump = () => JSON.stringify(seen);",
+    "const orders = new Map(); export function save(id, order) { orders.set(id, { user: order.user, total: order.total }); }",
+  ].map(reported("grows")),
+  valid: [
+    // Another function may empty it.
+    "const seen: Member[] = []; export function record(member: Member) { seen.push(member); flush(seen); }",
+    "let seen: Member[] = []; export function record(member: Member) { seen.push(member); } export const reset = () => { seen = []; };",
+    "const members = new Map(); export function save(id, member) { members.set(id, member); } export const drop = (id) => members.delete(id);",
+    "const seen: Member[] = []; export function record(member: Member) { seen.push(member); if (seen.length > 100) seen.shift(); } export const everyone = () => seen;",
+    // An entry per route or per job, and none of them names a caller.
+    "const routes = new Map(); export function route(path, handler) { routes.set(path, handler); } export const all = () => routes;",
+    "const handlers = new Map(); export function on(name, run) { handlers.set(name, (ctx) => run(ctx)); }",
+    "const roles = new Map(); for (const role of ROLES) roles.set(role.id, role); export const all = () => roles;",
+  ],
+});
+
+tester.run("no-sensitive-output (a token as the whole body)", getRule("no-sensitive-output"), {
+  invalid: [
+    "export const GET = async () => new Response(accessToken);",
+    "export const GET = async () => new Response(session.accessToken, { status: 200 });",
+    "export const GET = async () => new Response(`${user.apiKey}`);",
+    "export const GET = async () => new Response(`token=${token}`);",
+    "export const GET = async () => new Response(fresh ? refreshToken : null);",
+    "store.put(request, response(new Response(accessToken)));",
+    'app.get("/key", (c) => c.text(apiKey));',
+  ].map(reported("sensitiveValue")),
+  valid: [
+    // The answer names what it hands over, so the endpoint means to.
+    "export const POST = async () => new Response(JSON.stringify({ token }));",
+    "export const POST = async () => Response.json({ token });",
+    "await cache.put(key, new Response(accessToken));",
+    "await caches.default.put(key, new Response(accessToken, { headers }));",
+    // Made to be read by the page.
+    "export const GET = async () => new Response(csrfToken);",
+    "export const GET = async () => new Response(nextPageToken);",
+    "export const GET = async () => new Response(body, { headers: { authorization: token } });",
+    "export const GET = async () => new Response(String(tokenCount));",
+  ],
+});
+
+const md5 = (code: string): string => `import { createHash } from "node:crypto"; ${code}`;
+const md5Of = (name: string): string => md5(`const kept = createHash("md5").update(${name}).digest("hex");`);
+
+tester.run("no-weak-crypto (codes that open an account)", getRule("no-weak-crypto"), {
+  invalid: [
+    ...[
+      "accessCode",
+      "activationCode",
+      "apiKey",
+      "authCode",
+      "authorizationCode",
+      "backupCode",
+      "confirmationCode",
+      "deviceCode",
+      "invitationCode",
+      "loginCode",
+      "mfaCode",
+      "oneTimeCode",
+      "one_time_code",
+      "pairingCode",
+      "passcode",
+      "recoveryCodes",
+      "resetCode",
+      "row.reset_code",
+      "signInCode",
+      "smsCode",
+      "totpCode",
+      "user.verificationCode",
+      "verifyCode",
+    ].map(md5Of),
+    'import { createHash } from "node:crypto"; const kept = createHash("sha1").update(resetCode).digest("hex");',
+    // A bare `code`, where the line or its function says what the code opens.
+    md5('export const verifyCode = (code) => createHash("md5").update(code).digest("hex");'),
+    md5('async function login(email, code) { return find(email, createHash("sha1").update(code).digest("hex")); }'),
+    md5('function resetPassword(code) { return createHash("md5").update(code).digest("hex"); }'),
+    md5('await db.insert(otps).values({ userId, hash: createHash("md5").update(code).digest("hex") });'),
+  ].map(reported("weakHash")),
+  valid: [
+    ...[
+      "statusCode",
+      "errorCode",
+      "countryCode",
+      "currencyCode",
+      "zipCode",
+      "postalCode",
+      "httpCode",
+      "exitCode",
+      "sourceCode",
+      "sort_code",
+      "languageCode",
+      "timeCode",
+      "phoneCode",
+      "promoCode",
+      "codec",
+      // Source code, as a bundler hashes it.
+      "code",
+    ].map(md5Of),
+    md5('export const cacheKey = (id, code) => createHash("md5").update(id).update(code).digest("hex");'),
+  ],
+});
+
+// What a query hands to `.then()` is what `await` gives.
+tester.run("require-select-columns (rows in a promise chain)", getRule("require-select-columns"), {
+  invalid: [
+    ...[
+      "export const first = () => db.select().from(users).then((rows) => rows[0]);",
+      "export const list = () => db.select().from(users).then((rows) => rows);",
+      "export const first = () => db.select().from(users).then(([user]) => user ?? null);",
+      "export const first = () => db.select().from(users).then(async (rows) => { audit(rows); return rows[0]; });",
+      "export const first = () => db.select().from(users).then(function (rows) { return rows[0]; }).catch(fail);",
+      "export const list = () => db.select().from(users).catch(fail);",
+      "export const active = () => db.select().from(users).then((rows) => rows.filter((row) => row.active));",
+      "export const find = () => db.query.users.findFirst().then((user) => user ?? null);",
+      "export const add = (row: NewUser) => db.insert(users).values(row).returning().then((rows) => rows[0]);",
+      "const load = () => db.select().from(users); export const first = () => load().then((rows) => rows[0]);",
+    ].map((code) => reported("returned")(drizzle(code))),
+    reported("answered")(drizzle('app.get("/", (c) => db.select().from(users).then((rows) => c.json(rows)));')),
+    ...[
+      "export const names = () => db.select().from(users).then((rows) => rows.map((row) => row.name));",
+      "export const name = () => db.query.users.findFirst().then((user) => user?.name);",
+    ].map((code) => reported("fewColumns")(drizzle(code))),
+    // `const rows = await …; return rows.length > 0;` is reported the same way: one column answers it.
+    reported("noColumns")(drizzle("export const any = () => db.select().from(users).then((rows) => rows.length > 0);")),
+  ],
+  valid: [
+    "export const list = () => db.select().from(users).then((rows) => rows.map(toView));",
+    "export const list = () => db.select().from(users).then(toViews);",
+    "export const list = () => db.select().from(users).then((rows) => toViews(rows));",
+    "export const find = () => db.query.users.findFirst().then(toView);",
+    "export const list = () => db.select().from(users).then((rows) => rows.map(toView)).catch(fail);",
+    "export const list = () => db.select().from(users).pipe(Effect.map(toViews));",
+    "export const add = (row: NewUser) => db.insert(users).values(row).returning().pipe(Effect.map(toViews));",
+    "const load = () => db.query.users.findFirst(); export const find = () => load().then(toView);",
+  ].map(drizzle),
+});
+
+tester.run("require-select-columns (what a helper really returns)", getRule("require-select-columns"), {
+  invalid: [
+    "export class Users { public list() { return db.select().from(users); } }",
+    // A table beside the CTE is still whole.
+    "export const list = () => db.with(recent).select().from(users).innerJoin(recent, eq(recent.id, users.id));",
+    "export const list = () => db.with(recent).select({ user: users }).from(users);",
+  ].map((code) => reported("returned")(drizzle(code))),
+  valid: [
+    // No other file can call these.
+    "export class Users { #load() { return db.select().from(users); } }",
+    "export class Users { private load() { return db.select().from(users); } }",
+    "export class Users { protected load() { return db.select().from(users); } }",
+    "export class Users { #load = () => db.select().from(users); }",
+    "export class Users { private readonly load = () => db.select().from(users); }",
+    // A part of another query, and its text: no rows.
+    'export const active = () => db.select().from(users).where(eq(users.active, true)).as("active");',
+    "export const text = () => db.select().from(users).toSQL();",
+    "export const ids = () => db.select().from(users).getSQL();",
+    // A CTE of another file, whose own query names the columns.
+    "export const list = () => db.with(recent).select().from(recent);",
+    "export const list = () => db.with(recent, active).select().from(recent).innerJoin(active, eq(active.id, recent.id));",
+    "export const list = () => db.with(recent).select({ row: recent }).from(recent);",
+    // SQLite query terminators return the rows directly, so `.map(toView)` or `?.name` after them is not part of the query.
+    "export const list = () => db.select().from(users).all().map(toView);",
+    "export const list = () => db.select().from(users).sync().map(toView);",
+    "export const getName = () => db.select().from(users).get()?.name;",
+  ].map(drizzle),
+});
+
+tester.run("require-select-columns (more ways to write a whole table)", getRule("require-select-columns"), {
+  invalid: [
+    ...[
+      "await db.select({ row: isUser ? users : visits }).from(visits).innerJoin(users, eq(users.id, visits.userId));",
+      "await db.select({ row: isUser ? visits.id : users }).from(visits).innerJoin(users, eq(users.id, visits.userId));",
+      "await db.select({ row: picked ?? users }).from(users);",
+      "await db.select({ user: { ...getTableColumns(users) } }).from(users);",
+      "const cols = { u: users }; await db.select(cols).from(users);",
+      "const cols = getTableColumns(users); await db.select(cols).from(users);",
+      "const cols = getTableColumns(users); await db.select({ user: cols }).from(users);",
+    ].map((code) => reported("noColumns")(drizzle(code))),
+    ...[
+      "export const list = async () => { const rows = await db.select().from(users); return { data: rows } as const; };",
+      "export const list = async () => { const rows = await db.select().from(users); return { data: rows } satisfies Page; };",
+      "export const list = async () => ({ data: (await db.select().from(users)) as User[] });",
+      "const list = () => db.select().from(users); export const repo = { list };",
+      "async function list() { return db.select().from(users); } export default { list };",
+      "export const createRepo = (db) => ({ list: () => db.select().from(users) });",
+      "export function createRepo(db) { return { list: async () => db.select().from(users) }; }",
+      "export function createRepo(db) { const list = () => db.select().from(users); return { list }; }",
+      "export class Users { list = () => db.select().from(users); }",
+      "export const list = () => db.select().from(users).all();",
+      "export const one = () => db.select().from(users).get();",
+      // The inner name is only for the function itself.
+      "const load = function loadUsers() { return db.select().from(users); }; export const list = async () => { const rows = await load(); return rows; };",
+    ].map((code) => reported("returned")(drizzle(code))),
+    reported("fewColumns")(
+      drizzle(
+        "const load = async function loadUser() { const [row] = await db.select().from(users); return row; }; export async function name() { const user = await load(); return user.name; }",
+      ),
+    ),
+    reported("fewColumns")(drizzle("export const ids = () => db.select().from(users).all().map((u) => u.id);")),
+  ],
+  valid: [
+    "await db.select({ id: isUser ? users.id : visits.id }).from(visits).innerJoin(users, eq(users.id, visits.userId));",
+    "const cols = { id: users.id, name: users.name }; await db.select(cols).from(users);",
+    "const { password, ...rest } = getTableColumns(users); await db.select(rest).from(users);",
+    "const a = { ...b }; const b = { ...a }; await db.select(a).from(users);",
+    "const load = function loadUsers() { return db.select().from(users); }; export const list = async () => toViews(await load());",
+    // The factory stays in the file, and its caller isn't followed.
+    "const createRepo = (db) => ({ list: () => db.select().from(users) }); start(createRepo(db));",
+    "export const start = (db) => { queue.run({ list: () => db.select().from(users) }); };",
+  ].map(drizzle),
+});
+
+tester.run("no-sensitive-output (a row under the name of a secret)", getRule("no-sensitive-output"), {
+  invalid: [
+    'app.get("/", (c) => c.body(accessToken));',
+    "export const GET = async () => new Response(accessToken.trim());",
+    "export const GET = async () => new Response(accessToken.value);",
+    "export const GET = async () => new globalThis.Response(accessToken);",
+    "export const GET = async () => new Response(password);",
+    // A password is one in each form.
+    'app.get("/", (c) => c.json(password));',
+    // Type-only declarations do not shadow the runtime Response global.
+    "interface Response { ok: boolean } export const GET = async () => Response.json({ password });",
+    "type Response = { ok: boolean }; export const GET = async () => new Response(accessToken);",
+    'import type { Response } from "./dom-event.js"; export const GET = async () => new Response(accessToken);',
+  ].map(reported("sensitiveValue")),
+  valid: [
+    'app.post("/", async (c) => { const tokenResponse = await exchange(c); return c.json(tokenResponse); });',
+    'app.post("/", async (c) => { const [apiKey] = await db.insert(apiKeys).values(v).returning({ id: apiKeys.id, name: apiKeys.name }); return c.json(apiKey, 201); });',
+    "export const GET = async () => Response.json(apiKey);",
+    "export const GET = async () => new Response(JSON.stringify(apiKey));",
+    "export const POST = async () => new Response(tokenResponse.body, { status: tokenResponse.status });",
+    // An object goes in there as often as a text.
+    'app.get("/", (req, res) => res.send(apiKey));',
+    // Another class of that name.
+    'import { Response } from "./dom-event.js"; export const made = new Response(accessToken);',
+    "class Response { constructor(readonly token: string) {} } export const made = new Response(accessToken);",
+    'import { Response } from "./dom-event.js"; export const made = Response.json({ password });',
+  ],
+});
+
+tester.run("no-module-state (what an entry holds)", getRule("no-module-state"), {
+  invalid: [
+    "const orders = new Map(); export function save(id, order) { orders.set(id, { owner: order.user, total: order.total }); }",
+    "const members = new Map(); export function save(id, member) { members.set(id, { member, at: Date.now() }); }",
+    "const members = new Map(); export function save(id, member) { members.set(id, { ...member }); }",
+    "const members = new Map(); export function save(id, member) { members.set(id, member as Row); }",
+    "const members = new Map(); export function save(id, member) { members.set(id, [member, 1]); }",
+    "const kept = new Map(); export function save(id, input) { kept.set(id, input.session); }",
+    "const seen = new Set(); export function mark(id) { seen.add(`user:${id}`); }",
+    "const seen = []; export function record(id) { seen.push({ userId: id }); }",
+    "const seen = new Map(); export function record(key, id) { seen.set(key, { memberId: id }); }",
+  ].map(reported("grows")),
+  valid: [
+    "const routes = new Map(); export function route(path, handler) { routes.set(path, { handler, auth: true }); }",
+    "const plugins = new Map(); export function plugin(name, make) { plugins.set(name, { onRequest: make.onRequest }); }",
+    "const routes = []; export function route(path, handler) { routes.push({ path, handler, auth: true }); }",
+    'const jobs = new Map(); export function job(id, run) { jobs.set(id, { run, kind: "session" }); }',
+    "const jobs = new Map(); export function job(id, run) { jobs.set(id, run as Handler<Session>); }",
+    "const jobs = new Map(); export function job(id, run) { jobs.set(id, wrap<Session>(run)); }",
+    "const jobs = new Map(); export function job(id, run) { jobs.set(id, { run, auth: authPlugin }); }",
+    "const jobs = new Map(); export function job(id, run) { jobs.set(id, { id, run: (session) => run(session) }); }",
+  ],
+});
+
+tester.run("no-weak-crypto (more codes, and what is only code)", getRule("no-weak-crypto"), {
+  invalid: [
+    ...[
+      "twoFactorCode",
+      "two_factor_code",
+      "user2faCode",
+      "user2FACode",
+      "twoFACode",
+      "tfaCode",
+      "twoStepCode",
+      "magicCode",
+      "magicLinkCode",
+      "oauthCode",
+      "oAuthCode",
+      "authenticationCode",
+      "authenticatorCode",
+    ].map(md5Of),
+    md5('function sendResetEmail(code) { return createHash("md5").update(code).digest("hex"); }'),
+    md5('function verifyLoginCode(code) { return createHash("md5").update(code).digest("hex"); }'),
+  ].map(reported("weakHash")),
+  valid: [
+    md5('function resetCache(code) { return createHash("md5").update(code).digest("hex"); }'),
+    md5('function verifyBundle(code) { return createHash("md5").update(code).digest("hex"); }'),
+    md5('export const verify = (chunk, code) => chunk.hash === createHash("md5").update(code).digest("hex");'),
+    ...["factorCode", "stepCode", "magicNumberCodec"].map(md5Of),
+  ],
+});
+
+tester.run("no-unguarded-throwing-builtin (more ways to get a message)", getRule("no-unguarded-throwing-builtin"), {
+  invalid: [
+    "export function receive(room: Room, event: MessageEvent) { return JSON.parse(event.data); }",
+    "export function receive(room: Room, { data }: MessageEvent<string>) { return JSON.parse(data); }",
+    "socket.onmessage = (e) => { const { data } = e; run(JSON.parse(data)); };",
+    "socket.onmessage = (e) => { const { data: text } = e; run(JSON.parse(text.trim())); };",
+    "socket.onmessage = (e) => { const raw = e.data; run(JSON.parse(raw.toString())); };",
+    "function handle(event) { run(JSON.parse(event.data)); } ws.onmessage = handle;",
+    "const handle = (event) => run(JSON.parse(event.data)); ws.onmessage = handle;",
+    'const handle = (event) => run(JSON.parse(event.data)); ws.addEventListener("message", handle);',
+    "self.onmessage = (event) => run(JSON.parse(event.data));",
+    "onmessage = (event) => run(JSON.parse(event.data));",
+    'ws.once("message", (data) => run(JSON.parse(data.toString())));',
+    'function handle(data) { run(JSON.parse(data.toString())); } ws.on("message", handle);',
+  ].map(reported("unguarded")),
+  valid: [
+    "function handle(event) { run(JSON.parse(event.data)); } ws.onclose = handle;",
+    'function handle(event) { run(JSON.parse(event.data)); } ws.addEventListener("close", handle);',
+    'ws.once("open", (data) => run(JSON.parse(data)));',
+    // Another `data` than the message's.
+    "socket.onmessage = ({ data }) => { audit(data); run(JSON.parse(row.data)); };",
+    // The other parameter is the program's own.
+    "export function receive(settings: string, event: MessageEvent) { return JSON.parse(settings); }",
+    // A schema checked the message.
+    "socket.onmessage = (e) => { const message = parse(e.data); total += BigInt(message.amount); };",
+    "socket.onmessage = (e) => { const { data } = e; try { run(JSON.parse(data)); } catch (error) { report(error); } };",
+    "const a = b.data; const b = a.data; JSON.parse(a);",
+  ],
+});

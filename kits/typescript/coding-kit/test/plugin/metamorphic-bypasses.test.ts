@@ -430,9 +430,6 @@ tsTester.run("require-select-columns (relational query API & bare returning)", g
   valid: [
     "db.query.users.findMany({ columns: { id: true, name: true } });",
     "db.insert(users).values(row).returning({ id: users.id });",
-    // The caller gets the whole row, so another file decides which columns it needs.
-    "export const create = (row) => db.insert(users).values(row).returning();",
-    "export const list = () => db.query.users.findMany();",
   ],
   invalid: [
     ...[

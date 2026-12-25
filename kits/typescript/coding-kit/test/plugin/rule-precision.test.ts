@@ -127,13 +127,13 @@ tsTester.run("no-raw-sql-sinks (English prose & assertions #133)", getRule("no-r
 tsTester.run("no-sensitive-output (answers that hand over a new token #134)", getRule("no-sensitive-output"), {
   valid: [
     "async function f() { return c.json({ token: await issue(user) }, 201); }",
-    "function f() { return new Response(providerJwt); }",
     'await cache.put(cacheKey, new Response(providerJwt, { headers: { "cache-control": "max-age=3000" } }));',
     "if (err instanceof AppError) return c.json({ message: err.message }, 400);",
     "const failed = (error: ApiError) => Response.json({ message: error.message });",
   ],
   invalid: [
     { code: "logger.info({ token });", errors: [{ messageId: "sensitiveValue" }] },
+    { code: "function f() { return new Response(providerJwt); }", errors: [{ messageId: "sensitiveValue" }] },
     { code: "return c.json({ id: user.id, password: user.password });", errors: [{ messageId: "sensitiveValue" }] },
     { code: "return c.json({ cookie: c.req.header('cookie') });", errors: [{ messageId: "sensitiveValue" }] },
     {
