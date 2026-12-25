@@ -4,8 +4,10 @@ import {
   getMemberPropertyName,
   isAllowedRelativePath,
   isAstNode,
+  onlyReturnedValue,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -135,12 +137,61 @@ function isPureTypeCheckFunction(fnNode: AstNode): boolean {
   return hasReturn && hasSignal;
 }
 
+/**
+ * The classes that a predicate names, or undefined when it claims more than `instanceof` can show: a `Map` may be one
+ * of anything, so `value is Map<string, User>` does, and `value is Promise<unknown>` doesn't.
+ */
+function claimedClasses(type: AstNode | null | undefined, context: RuleContext): ReadonlySet<string> | undefined {
+  const parts = type?.type === "TSUnionType" ? (type.types ?? []) : [type];
+  const names = new Set<string>();
+  for (const part of parts) {
+    const args = part?.typeArguments?.params ?? [];
+    if (part?.type !== "TSTypeReference" || part.typeName === null || part.typeName === undefined) return undefined;
+    if (args.some((arg) => arg.type !== "TSUnknownKeyword")) return undefined;
+    names.add(context.sourceCode.getText(part.typeName));
+  }
+  return names;
+}
+
+/** Whether a condition can only hold for an instance of `classes`: `e instanceof DOMException && e.name === "AbortError"`. */
+function provesClass(
+  condition: AstNode | null | undefined,
+  param: string,
+  classes: ReadonlySet<string>,
+  context: RuleContext,
+): boolean {
+  const node = unwrapExpression(condition);
+  if (node?.type === "LogicalExpression") {
+    const left = provesClass(node.left, param, classes, context);
+    const right = provesClass(node.right, param, classes, context);
+    return node.operator === "&&" ? left || right : left && right;
+  }
+  if (node?.type !== "BinaryExpression" || node.operator !== "instanceof") return false;
+  const right = unwrapExpression(node.right);
+  const isParam = getIdentifierName(unwrapExpression(node.left)) === param;
+  return isParam && right !== undefined && classes.has(context.sourceCode.getText(right));
+}
+
+/** `(e: unknown): e is DOMException => e instanceof DOMException`: the program checks what the predicate says. */
+function isInstanceofGuard(predicate: AstNode | null | undefined, context: RuleContext): boolean {
+  const fn = predicate?.parent?.parent;
+  const param = getIdentifierName(predicate?.parameterName);
+  if (predicate?.type !== "TSTypePredicate" || predicate.asserts === true || !fn || param === undefined) return false;
+  const classes = claimedClasses(predicate.typeAnnotation?.typeAnnotation, context);
+  return classes !== undefined && provesClass(onlyReturnedValue(fn), param, classes, context);
+}
+
+/** A function that only looks at a type, and doesn't prove what it says as `isInstanceofGuard` does. */
+function isTypeHelper(fn: AstNode, context: RuleContext): boolean {
+  return isPureTypeCheckFunction(fn) && !isInstanceofGuard(fn.returnType?.typeAnnotation, context);
+}
+
 export const noTypePredicates: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Disallow TypeScript type predicates (`x is T` and `asserts x is T`) outside configured schema/core boundary modules; validate untrusted values with a schema instead.",
+        "Disallow TypeScript type predicates (`x is T` and `asserts x is T`) outside configured schema/core boundary modules; validate untrusted values with a schema instead. A guard that returns `x instanceof T` passes.",
     },
     messages: {
       typePredicate:
@@ -173,6 +224,7 @@ export const noTypePredicates: RuleModule = {
 
     return {
       TSTypePredicate(node: AstNode) {
+        if (isInstanceofGuard(node, context)) return;
         inAllowedPath ??= allowPaths.length > 0 && isAllowedRelativePath(context, allowPaths);
         if (inAllowedPath) return;
         context.report({ node, messageId: "typePredicate" });
@@ -180,7 +232,7 @@ export const noTypePredicates: RuleModule = {
       FunctionDeclaration(node: AstNode) {
         if (!disallowIsHelpers) return;
         const name = getIdentifierName(node.id);
-        if (name !== undefined && IS_HELPER_NAME_RE.test(name) && isPureTypeCheckFunction(node)) {
+        if (name !== undefined && IS_HELPER_NAME_RE.test(name) && isTypeHelper(node, context)) {
           context.report({ node, messageId: "isHelper", data: { name } });
         }
       },
@@ -192,7 +244,7 @@ export const noTypePredicates: RuleModule = {
         if (
           init !== undefined &&
           (init.type === "ArrowFunctionExpression" || init.type === "FunctionExpression") &&
-          isPureTypeCheckFunction(init)
+          isTypeHelper(init, context)
         ) {
           context.report({ node, messageId: "isHelper", data: { name } });
         }

@@ -16,7 +16,13 @@ import {
 const PLAYWRIGHT_TARGETS = new Set(["page", "context", "browserContext"]);
 const E2E_FOLDER_RE = /(?:^|[\\/])(?:e2e|journeys)[\\/]/i;
 const E2E_NAME_RE = /[._-]e2e\.[cm]?[tj]sx?$/i;
-const DEFAULT_API_RE = /(?:^|\/|\*\*\/)api(?:\/|$|\?)|\/_serverFn(?:\/|$)/i;
+/** `**\/api/orders`, and neither a page about the API, `/docs/api/orders`, nor files, `/assets/api/`. */
+const DEFAULT_API_RE = /(?:^|(?<!(?:^|\/)(?:assets|docs|static))\/)api(?:\/|$|\?)|\/_serverFn(?:\/|$)/i;
+/**
+ * A file that the site serves, and no answer of its API: `/api/logo.png`. A `.ts` isn't one: a dev server serves the
+ * app's own API client by that name, and another file in its place answers every call.
+ */
+const STATIC_FILE_RE = /\.(?:avif|css|gif|html?|ico|jpe?g|m?js|map|png|svg|webp|woff2?)(?:$|[$?*])/i;
 const EXTERNAL_URL_RE = /^https?:\/\/([^/?#]+)/i;
 const LOCALHOST_HOST_RE = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
 
@@ -35,18 +41,21 @@ interface NoMockedApiOptions {
   readonly apiPrefixes?: readonly string[];
 }
 
-function extractRoutePatternText(node: AstNode | undefined): string | undefined {
-  if (node === undefined) return undefined;
-  const str = getStringValue(node);
-  if (str !== undefined) return str;
-  if (node.type === "Literal" && node.value instanceof RegExp) {
+/** The text of a route pattern, with `*` for each part that this file doesn't show. */
+function routePatternText(node: AstNode | null | undefined, context: RuleContext, depth = 6): string | undefined {
+  const pattern = resolveConstExpr(node, context);
+  const text = getStringValue(pattern);
+  if (pattern === undefined || text !== undefined || depth === 0) return text;
+  const partText = (part: AstNode | null | undefined): string => routePatternText(part, context, depth - 1) ?? "*";
+  if (pattern.type === "Literal" && pattern.value instanceof RegExp) {
     // `/\/api\/v1\.0/` is about the path `/api/v1.0`. A `\w` stays one.
-    return node.value.source.replaceAll(/\\([^\w])/g, "$1");
+    return pattern.value.source.replaceAll(/\\([^\w])/g, "$1");
   }
-  if (node.type === "TemplateLiteral") {
-    return (node.quasis ?? []).map((q) => q.value.cooked ?? q.value.raw).join("*");
+  if (pattern.type === "TemplateLiteral") {
+    const parts = (pattern.expressions ?? []).map((part) => partText(part));
+    return (pattern.quasis ?? []).map(({ value }, at) => (value.cooked ?? value.raw) + (parts[at] ?? "")).join("");
   }
-  return undefined;
+  return pattern.type === "BinaryExpression" ? partText(pattern.left) + partText(pattern.right) : undefined;
 }
 
 /** False for a name that is only a label: the `route` of `{ route: 1 }` and `x.route`. */
@@ -191,14 +200,15 @@ export const noMockedApiInJourneys: RuleModule = {
         const receiver = getIdentifierName(unwrapExpression(callee.object));
         if (receiver === undefined || !PLAYWRIGHT_TARGETS.has(receiver)) return;
 
-        const pattern = unwrapExpression(node.arguments?.[0]);
-        const patternText = extractRoutePatternText(pattern);
+        const pattern = resolveConstExpr(node.arguments?.[0], context);
+        const patternText = routePatternText(pattern, context);
         if (patternText === undefined) return;
         const matchesApi =
           customPrefixes.length > 0
             ? customPrefixes.some((p) => patternText.includes(p))
             : !isExternalThirdPartyUrl(patternText, pattern?.value instanceof RegExp) &&
-              DEFAULT_API_RE.test(patternText);
+              DEFAULT_API_RE.test(patternText) &&
+              !STATIC_FILE_RE.test(patternText);
         if (!matchesApi) return;
         if (isAllowedHandler(node.arguments?.[1], context)) return;
 

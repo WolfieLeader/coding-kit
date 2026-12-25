@@ -1,5 +1,6 @@
 import {
   bindingOf,
+  calledFunction,
   enclosingFunction,
   findVariable,
   getBlockStatements,
@@ -42,7 +43,8 @@ function isDrizzleReceiver(node: AstNode | null | undefined): boolean {
   return name !== undefined && DRIZZLE_HANDLE_NAME.test(name);
 }
 
-const JOINS = new Set(["leftJoin", "innerJoin", "rightJoin", "fullJoin", "crossJoin"]);
+/** Methods whose first argument is a table that the query reads. */
+const READS_TABLE = new Set(["from", "leftJoin", "innerJoin", "rightJoin", "fullJoin", "crossJoin"]);
 /** What comes after a query: `.then(…)` and `.pipe(…)` get its rows, and `.as("recent")` and `.toSQL()` give none. */
 const AFTER_QUERY = new Set(["as", "getSQL", "pipe", "then", "toSQL"]);
 /** Methods that run a query on SQLite and hand back its rows, so `.map(…)` after them reads the rows. */
@@ -78,7 +80,7 @@ function selectSources(node: AstNode): readonly AstNode[] | undefined {
   wholeChain(node, (method, call) => {
     methods.push(method);
     const source = call.arguments?.[0];
-    if (source !== undefined && (method === "from" || JOINS.has(method ?? ""))) sources.push(source);
+    if (source !== undefined && READS_TABLE.has(method ?? "")) sources.push(source);
   });
   return methods.includes("from") ? sources : undefined;
 }
@@ -88,6 +90,12 @@ function isSubquery(source: AstNode, context: RuleContext): boolean {
   const target = resolveConstExpr(source, context);
   const callee = target?.type === "CallExpression" ? unwrapExpression(target.callee) : undefined;
   return callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "as";
+}
+
+/** The tables among what a query reads, as the code writes them. */
+function tablesOf(sources: readonly AstNode[], context: RuleContext): Set<string> {
+  const tables = sources.filter((source) => !isSubquery(source, context));
+  return new Set(tables.map((table) => context.sourceCode.getText(unwrapExpression(table))));
 }
 
 /** `recent` in `db.with(recent).select()`: a CTE, also when another file has its query. */
@@ -104,58 +112,63 @@ function isTableColumns(node: AstNode | undefined, context: RuleContext): boolea
   return name === "getTableColumns" || name === "getColumns";
 }
 
-/** Whether a value has every column of a table: `users`, `mine ? users : visits` and `{ user: { ...users } }`. */
-function holdsTable(node: unknown, tables: ReadonlySet<string>, context: RuleContext): boolean {
-  const value = isAstNode(node) ? unwrapExpression(node) : undefined;
-  if (value === undefined) return false;
-  if (tables.has(context.sourceCode.getText(value)) || isTableColumns(value, context)) return true;
+type WholeTable = "flat" | "nested" | undefined;
+
+/**
+ * Whether the columns hold every column of a table: `flat`, as in `{ ...getTableColumns(users) }`, or `nested` under a
+ * name, as in `{ by: { user: users } }`. It follows a spread and a const to what this file has. `depth` ends a const
+ * that spreads itself.
+ */
+function wholeTableIn(node: unknown, tables: ReadonlySet<string>, context: RuleContext, depth = 8): WholeTable {
+  const given = isAstNode(node) ? unwrapExpression(node) : undefined;
+  if (given === undefined || depth === 0) return undefined;
+  if (tables.has(context.sourceCode.getText(given)) || isTableColumns(given, context)) return "flat";
+  const inside = (part: unknown): WholeTable => wholeTableIn(part, tables, context, depth - 1);
+  const value = resolveConstExpr(given, context);
+  if (value !== given) return inside(value);
   const parts =
-    value.type === "ConditionalExpression"
-      ? [value.consequent, value.alternate]
-      : value.type === "LogicalExpression"
-        ? [value.left, value.right]
-        : (value.properties ?? []).map((prop) => (prop.type === "SpreadElement" ? prop.argument : prop.value));
-  return parts.some((part) => holdsTable(part, tables, context));
-}
-
-/** `{ u: users }` over `.from(users)` selects every column of the table, at any depth: `{ by: { user: users } }`. */
-function namesWholeTable(fields: AstNode | undefined, tables: ReadonlySet<string>, context: RuleContext): boolean {
-  return (fields?.properties ?? []).some((prop) => holdsTable(prop.value, tables, context));
-}
-
-/** `getTableColumns(users)`, alone or spread into the columns. */
-function takesTableColumns(fields: AstNode | undefined, context: RuleContext): boolean {
-  return (
-    isTableColumns(fields, context) ||
-    (fields?.properties ?? []).some(
-      (prop) => prop.type === "SpreadElement" && takesTableColumns(unwrapExpression(prop.argument), context),
-    )
-  );
+    given.type === "ConditionalExpression"
+      ? [inside(given.consequent), inside(given.alternate)]
+      : given.type === "LogicalExpression"
+        ? [inside(given.left), inside(given.right)]
+        : (given.properties ?? []).map((prop) =>
+            prop.type === "SpreadElement" ? inside(prop.argument) : inside(prop.value) && "nested",
+          );
+  return parts.includes("nested") ? "nested" : parts.find((part) => part !== undefined);
 }
 
 const DRIZZLE_WRITE_METHODS = new Set(["insert", "update", "delete"]);
 
-function isChainedFromWriteMethod(node: AstNode): { readonly fromWrite: boolean; readonly hasDrizzleHandle: boolean } {
+interface WriteChain {
+  readonly fromWrite: boolean;
+  readonly hasDrizzleHandle: boolean;
+  /** `users` and `visits` in `db.update(users).set(row).from(visits)`. */
+  readonly sources: readonly AstNode[];
+}
+
+/** The write that a `.returning()` ends. */
+function writeChain(node: AstNode): WriteChain {
   let current: AstNode | undefined = unwrapExpression(node.callee);
   let fromWrite = false;
   let hasDrizzleHandle = false;
-  while (current !== undefined) {
+  const sources: AstNode[] = [];
+  while (current?.type === "MemberExpression" || current?.type === "CallExpression") {
     if (current.type === "MemberExpression") {
-      const prop = getMemberPropertyName(current);
-      if (prop !== undefined && DRIZZLE_WRITE_METHODS.has(prop)) {
-        fromWrite = true;
-        if (isDrizzleReceiver(current.object)) hasDrizzleHandle = true;
-      }
       current = unwrapExpression(current.object);
       continue;
     }
-    if (current.type === "CallExpression") {
-      current = unwrapExpression(current.callee);
-      continue;
+    const callee: AstNode | undefined = unwrapExpression(current.callee);
+    const method = getMemberPropertyName(callee) ?? "";
+    const isWrite = DRIZZLE_WRITE_METHODS.has(method);
+    if (isWrite) {
+      fromWrite = true;
+      if (isDrizzleReceiver(callee?.object)) hasDrizzleHandle = true;
     }
-    break;
+    const source = current.arguments?.[0];
+    if (source !== undefined && (isWrite || READS_TABLE.has(method))) sources.push(source);
+    current = callee;
   }
-  return { fromWrite, hasDrizzleHandle };
+  return { fromWrite, hasDrizzleHandle, sources };
 }
 
 /**
@@ -261,6 +274,54 @@ function leavesFile(fn: AstNode): boolean {
   return parent?.type.startsWith("Export") === true;
 }
 
+/** Names of helpers that run a query and give back its rows: `dbQuery(() => …)`, `withRetry(() => …)`. No React hook. */
+const RUNNER_NAME = /^(?:run|with|retry|timed|traced|measured)(?![a-z])|^(?!use[A-Z])\w*[qQ]uery$/;
+
+/** Whether `fn` returns this value: in place, awaited, under a name, or as the result of a transaction in it. */
+function isReturnedBy(fn: AstNode, value: AstNode, context: RuleContext, depth = 6): boolean {
+  let node = value;
+  let { parent } = value;
+  while (parent != null && (parent.type === "AwaitExpression" || isTransparentWrapper(parent))) {
+    node = parent;
+    ({ parent } = parent);
+  }
+  if (parent?.type === "ReturnStatement" || (parent?.type === "ArrowFunctionExpression" && parent.body === node)) {
+    const returning = enclosingFunction(node);
+    const call = returning?.parent;
+    if (returning === fn) return true;
+    return call?.type === "CallExpression" && GIVES_RESULT.has(nameOf(call.callee) ?? "") && depth > 0
+      ? isReturnedBy(fn, call, context, depth - 1)
+      : false;
+  }
+  const uses =
+    parent?.type === "VariableDeclarator" ? findVariable(parent.id ?? parent, context)?.references : undefined;
+  if (uses === undefined || depth === 0) return false;
+  return uses.some(({ identifier, init }) => init !== true && isReturnedBy(fn, identifier, context, depth - 1));
+}
+
+/** Whether a helper of this file gives what its callback returns: `async (run) => { try { return await run(); } … }`. */
+function givesBack(helper: AstNode, callback: AstNode | undefined, context: RuleContext): boolean {
+  const uses = callback === undefined ? undefined : findVariable(callback, context)?.references;
+  return (uses ?? []).some(({ identifier }) => {
+    const call = identifier.parent;
+    return call?.type === "CallExpression" && call.callee === identifier && isReturnedBy(helper, call, context);
+  });
+}
+
+/** What becomes of the rows that a callback returns to a call: `runQuery(() => db.select().from(users))`. */
+function useOfCall(call: AstNode, callback: AstNode, many: boolean, reading: Reading): RowUse {
+  const name = nameOf(call.callee) ?? "";
+  if (GIVES_RESULT.has(name)) return useOf(call, many, reading);
+  const helper = calledFunction(call, reading.context);
+  if (helper !== undefined) {
+    const param = helper.params?.[call.arguments?.indexOf(callback) ?? -1];
+    return givesBack(helper, param, reading.context) ? useOf(call, many, reading) : undefined;
+  }
+  const use = RUNNER_NAME.test(name) ? useOf(call, many, reading) : undefined;
+  // It may put something around the rows, such as `{ data, error }`, so what is read here is no column.
+  return typeof use === "object" ? undefined : use;
+}
+
 /** What the callers of a function do with the rows that it returns. */
 function useOfResult(fn: AstNode, many: boolean, reading: Reading): RowUse {
   if (answersClient(fn)) return "answered";
@@ -268,9 +329,7 @@ function useOfResult(fn: AstNode, many: boolean, reading: Reading): RowUse {
   if (reading.seen.has(fn)) return NOTHING_READ;
   reading.seen.add(fn);
   const holder = fn.parent;
-  if (holder?.type === "CallExpression") {
-    return GIVES_RESULT.has(nameOf(holder.callee) ?? "") ? useOf(holder, many, reading) : undefined;
-  }
+  if (holder?.type === "CallExpression") return useOfCall(holder, fn, many, reading);
   const name = bindingOf(fn);
   const uses = name === undefined ? undefined : findVariable(name, reading.context)?.references;
   if (uses === undefined) return undefined;
@@ -313,6 +372,7 @@ function useOfMember(member: AstNode, many: boolean, reading: Reading): RowUse {
   if (call?.type === "CallExpression" && call.callee === member) {
     if (method === "then") return useOfName(unwrapExpression(call.arguments?.[0])?.params?.[0], many, reading);
     if (method === "catch" || method === "finally") return useOf(call, many, reading);
+    if (method === "pipe") return undefined;
   }
   if (!many) return method === undefined ? undefined : new Set([method]);
   if (member.computed === true) return useOf(member, false, reading);
@@ -413,15 +473,10 @@ export const requireSelectColumns: RuleModule = {
     const checkSelect = (node: AstNode, columns: AstNode | undefined, name: string): void => {
       const sources = selectSources(node);
       if (sources === undefined) return;
-      const textOf = (source: AstNode): string => context.sourceCode.getText(unwrapExpression(source));
-      const tables = new Set(sources.filter((source) => !isSubquery(source, context)).map(textOf));
-      for (const cte of ctesOf(node)) tables.delete(textOf(cte));
-      const fields = resolveConstExpr(columns, context);
-      const wholeTable = namesWholeTable(fields, tables, context);
-      const all = fields === undefined && tables.size > 0;
-      if (all || wholeTable || takesTableColumns(fields, context)) {
-        check(node, name, true, wholeTable || sources.length > 1);
-      }
+      const tables = tablesOf(sources, context);
+      for (const cte of ctesOf(node)) tables.delete(context.sourceCode.getText(unwrapExpression(cte)));
+      const whole = columns === undefined && tables.size > 0 ? "flat" : wholeTableIn(columns, tables, context);
+      if (whole !== undefined) check(node, name, true, whole === "nested" || sources.length > 1);
     };
 
     return {
@@ -443,10 +498,12 @@ export const requireSelectColumns: RuleModule = {
         }
 
         if (name === "returning") {
-          const chain = isChainedFromWriteMethod(node);
+          const chain = writeChain(node);
           if (!chain.fromWrite || (!usesDrizzle && !chain.hasDrizzleHandle)) return;
-          const fields = resolveConstExpr(node.arguments?.[0], context);
-          if (fields === undefined || takesTableColumns(fields, context)) check(node, name, true, false);
+          const columns = node.arguments?.[0];
+          const whole =
+            columns === undefined ? "flat" : wholeTableIn(columns, tablesOf(chain.sources, context), context);
+          if (whole !== undefined) check(node, name, true, whole === "nested");
           return;
         }
 

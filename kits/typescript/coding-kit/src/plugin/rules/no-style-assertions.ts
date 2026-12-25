@@ -1,14 +1,24 @@
 import {
-  getIdentifierName,
+  closest,
+  findVariable,
+  FUNCTION_TYPES,
   getMemberPropertyName,
+  getRootIdentifierName,
   getStringValue,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
 const DEFAULT_MATCHERS = new Set(["toContain", "toMatch", "toHaveClass"]);
-const EXPECT_WRAPPED_STRING_METHODS = new Set(["includes", "match", "matchAll"]);
+const STRING_METHODS = new Set(["includes", "match", "matchAll"]);
+/** `assert.match(html, /p-4/)`: the pattern comes after the text. */
+const ASSERT_METHODS = new Set(["doesNotMatch", "include", "match", "notInclude"]);
+const ASSERTIONS = new Set(["assert", "expect"]);
+/** What stands around the classes in a pattern: a kept `\[`, then `class="[^"]*`, `\b`, `.*`, `(?:^|\s)` and the like. */
+const PATTERN_GLUE =
+  /\\([^\w\s])|\bclass(?:Name)?=|\[\^[^\]]*\][*+]?\??|\\[bBsS][*+?]?|\.[*+]\??|\(\?(?:[:=!]|<[=!])|[\^$|()"']/g;
 
 const STYLESHEET_SYNTAX =
   /@(?:keyframes|media|container|layer|starting-style)\b|\.[a-z][\w-]*:(?:hover|focus|active|before|after)/i;
@@ -21,7 +31,7 @@ const CSS_DECLARATION =
 
 /** What may be a Tailwind class with a value, and may be `content-type` or `self-service`. */
 const TAILWIND_PARAM_UTILITY =
-  /^(?:[a-z0-9-]+:)*(?:-?(?:bg|text|border|ring|outline|fill|stroke|from|via|to|p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|w|h|min-w|max-w|min-h|max-h|size|gap|gap-x|gap-y|space-x|space-y|inset|inset-x|inset-y|top|right|bottom|left|start|end|z|rounded|shadow|opacity|blur|scale|rotate|translate-x|translate-y|skew-x|skew-y|font|tracking|leading|duration|delay|ease|grid-cols|grid-rows|col-span|row-span|items|justify|content|self|place-items|place-content|overflow|cursor|pointer-events|select|aspect|object|transition|animate)-[\w/.\-[\]%()]+|order-(?:\d+|first|last|none))$/;
+  /^(?:[a-z0-9-]+:)*(?:-?(?:bg|text|border|ring|outline|fill|stroke|from|via|to|p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|w|h|min-w|max-w|min-h|max-h|size|gap|gap-x|gap-y|space-x|space-y|inset|inset-x|inset-y|top|right|bottom|left|start|end|z|rounded|shadow|opacity|blur|scale|rotate|translate-x|translate-y|skew-x|skew-y|font|tracking|leading|duration|delay|ease|grid-cols|grid-rows|col-span|row-span|items|justify|content|self|place-items|place-content|overflow|cursor|pointer-events|select|aspect|object|transition|animate)-[\w/.\-[\]%()#]+|order-(?:\d+|first|last|none))$/;
 
 const VARIANTS_AND_SIGN = /^(?:[a-z0-9-]+:)*-?/;
 /** The values that only Tailwind writes after such a name: a list of classes has at least one. */
@@ -61,18 +71,18 @@ interface NoStyleAssertionsOptions {
   readonly matchers?: readonly string[];
 }
 
-function isInsideExpectCall(node: AstNode): boolean {
-  for (let cur = node.parent; cur !== null && cur !== undefined; cur = cur.parent) {
-    if (cur.type === "CallExpression" && getIdentifierName(unwrapExpression(cur.callee)) === "expect") {
-      return true;
-    }
-  }
-  return false;
+/** `expect(…)`, `expect.soft(…)`, `assert(…)` and `assert.ok(…)`. */
+function isAssertion(node: AstNode): boolean {
+  return node.type === "CallExpression" && ASSERTIONS.has(getRootIdentifierName(node.callee) ?? "");
 }
 
-function getAssertedPatternText(arg: AstNode | undefined): string | undefined {
-  const value = unwrapExpression(arg)?.value;
-  return value instanceof RegExp ? value.source : getStringValue(arg);
+/** Whether a test asserts this value, in place or by the name that it gets: `const isRed = …; assert(isRed)`. */
+function isAsserted(node: AstNode, context: RuleContext): boolean {
+  const isIn = (value: AstNode): boolean => closest(value.parent, isAssertion) !== undefined;
+  if (isIn(node)) return true;
+  const holder = closest(node, ({ type }) => type === "VariableDeclarator" || FUNCTION_TYPES.has(type));
+  const variable = holder?.type === "VariableDeclarator" && holder.id ? findVariable(holder.id, context) : undefined;
+  return variable?.references.some(({ identifier }) => isIn(identifier)) === true;
 }
 
 function looksLikeTailwindClassAssertion(text: string): boolean {
@@ -127,21 +137,23 @@ export const noStyleAssertions: RuleModule = {
         const prop = getMemberPropertyName(callee);
         if (prop === undefined) return;
 
-        const isDirectMatcher = matchers.has(prop);
-        const isExpectStringMethod = EXPECT_WRAPPED_STRING_METHODS.has(prop) && isInsideExpectCall(node);
-        if (!isDirectMatcher && !isExpectStringMethod) return;
+        const isAssertMethod = ASSERT_METHODS.has(prop) && getRootIdentifierName(callee) === "assert";
+        const isStringMethod = STRING_METHODS.has(prop) && isAsserted(node, context);
+        if (!matchers.has(prop) && !isAssertMethod && !isStringMethod) return;
 
+        const wanted = node.arguments?.[isAssertMethod ? 1 : 0];
+        const value = unwrapExpression(wanted)?.value;
+        const text = value instanceof RegExp ? value.source : getStringValue(wanted);
         if (prop === "toHaveClass") {
-          const argText = getAssertedPatternText(node.arguments?.[0]) ?? "class";
-          context.report({ node, messageId: "styleAssertion", data: { sample: argText } });
+          context.report({ node, messageId: "styleAssertion", data: { sample: text ?? "class" } });
           return;
         }
-
-        const text = getAssertedPatternText(node.arguments?.[0]);
         if (text === undefined) return;
 
-        if (STYLESHEET_SYNTAX.test(text) || CSS_DECLARATION.test(text) || looksLikeTailwindClassAssertion(text)) {
-          context.report({ node: node.arguments?.[0] ?? node, messageId: "styleAssertion", data: { sample: text } });
+        const classes =
+          value instanceof RegExp ? text.replaceAll(PATTERN_GLUE, (_, kept: string | undefined) => kept ?? " ") : text;
+        if (STYLESHEET_SYNTAX.test(text) || CSS_DECLARATION.test(text) || looksLikeTailwindClassAssertion(classes)) {
+          context.report({ node: wanted ?? node, messageId: "styleAssertion", data: { sample: text } });
         }
       },
     };
