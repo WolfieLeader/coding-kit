@@ -8,6 +8,7 @@ import {
   isClientStatement,
   isGlobalOrBareIdentifier,
   isStaticString,
+  resolveConstExpr,
   unwrapExpression,
   walkAst,
   type AstNode,
@@ -17,6 +18,7 @@ import {
 import { hidesSecret, namesSecret } from "../sensitive-names.ts";
 
 const CONSOLE_METHODS = new Set(["log", "info", "warn", "error", "debug"]);
+const ERROR_METHODS = new Set(["error", "fatal"]);
 const LOGGER_METHODS = new Set(["trace", "debug", "info", "warn", "error", "fatal"]);
 const EFFECT_LOG_METHODS = new Set(["log", "logTrace", "logDebug", "logInfo", "logWarning", "logError", "logFatal"]);
 
@@ -89,21 +91,42 @@ function extractReceiverName(node: AstNode | null | undefined): string | undefin
   return undefined;
 }
 
-function checkRequiredConsoleFields(context: RuleContext, obj: AstNode, requiredFields: readonly string[]): void {
-  if (requiredFields.length === 0) return;
-  const props = obj.properties ?? [];
-  if (props.some((p) => p.type === "SpreadElement")) return;
-  const present = new Set<string>();
-  for (const prop of props) {
-    if (prop.type === "Property") {
-      const key = getPropertyName(prop.key, Boolean(prop.computed));
-      if (key !== undefined) present.add(key);
-    }
+/** Adds the fields that the code writes, in the object itself or in a const of this file that it spreads. */
+function collectFields(node: AstNode | null | undefined, context: RuleContext, fields: Set<string>, depth = 4): void {
+  const obj = resolveConstExpr(node, context);
+  if (obj?.type !== "ObjectExpression" || depth === 0) return;
+  for (const prop of obj.properties ?? []) {
+    if (prop.type === "SpreadElement") collectFields(prop.argument, context, fields, depth - 1);
+    const key = getPropertyName(prop.key, Boolean(prop.computed));
+    if (key !== undefined) fields.add(key);
   }
-  for (const field of requiredFields) {
-    if (!present.has(field)) {
-      context.report({ node: obj, messageId: "missingRequiredField", data: { field } });
-    }
+}
+
+/** `err`, `new CardError()`, `toError(problem)`, and what a `catch` gets. */
+function isError(node: AstNode | undefined, context: RuleContext): boolean {
+  if (ERROR_NAME.test(extractReceiverName(node) ?? "")) return true;
+  const value = resolveConstExpr(node, context);
+  if (value?.type === "NewExpression" || value?.type === "CallExpression") {
+    return ERROR_NAME.test(extractReceiverName(value.callee) ?? "");
+  }
+  return value !== undefined && findVariable(value, context)?.defs?.[0]?.node?.type === "CatchClause";
+}
+
+/** Reports each required field that a log call doesn't write. What another file spreads into it is no proof. */
+function checkRequiredFields(
+  context: RuleContext,
+  node: AstNode,
+  args: readonly AstNode[],
+  required: readonly string[],
+  messageId: "missingErrorField" | "missingRequiredField",
+): void {
+  if (required.length === 0) return;
+  const fields = new Set<string>();
+  for (const arg of args) collectFields(arg, context, fields);
+  // `logger.error(err, "failed")`: Pino keeps an error that comes first under `err`, and drops one after the message.
+  const givesError = isError(args[0], context);
+  for (const field of required) {
+    if (!fields.has(field) && !(givesError && field === "err")) context.report({ node, messageId, data: { field } });
   }
 }
 
@@ -130,6 +153,15 @@ const PAGE_GLOBALS = new Set(["document", "window"]);
 /** A page's own failure goes to the browser's console: no server logger runs there. */
 const PAGE_METHODS = new Set(["error", "warn"]);
 
+interface StructuredLogsOptions {
+  readonly allowConsole?: boolean;
+  readonly allowStructuredConsole?: boolean;
+  /** Fields that every structured console log writes. */
+  readonly requiredFields?: readonly string[];
+  /** Fields that every log of an error writes: `logger.error`, `logger.fatal` and a structured `console.error`. */
+  readonly requiredOnError?: readonly string[];
+}
+
 export const structuredLogs: RuleModule = {
   meta: {
     type: "suggestion",
@@ -148,7 +180,10 @@ export const structuredLogs: RuleModule = {
         "Do not log raw request headers (`req.headers` / `request.headers`), which contain Authorization tokens and cookies. Pick explicit non-sensitive headers instead.",
       rawUrl:
         "Do not log a request's whole URL: its query carries tokens, OAuth codes and signed parameters. Log the path (`new URL(req.url).pathname`) instead.",
-      missingRequiredField: "Structured console log object is missing required field `{{field}}`.",
+      missingRequiredField:
+        "Structured console log object is missing required field `{{field}}`. Write it in the object: a spread doesn't show that it is there.",
+      missingErrorField:
+        "This error log is missing required field `{{field}}`. Write it in the call: a spread or a variable from another file doesn't show that it is there, and an error counts as `err` only when it is the first argument.",
     },
     schema: [
       {
@@ -157,33 +192,17 @@ export const structuredLogs: RuleModule = {
           allowConsole: { type: "boolean" },
           allowStructuredConsole: { type: "boolean" },
           requiredFields: { type: "array", items: { type: "string" } },
+          requiredOnError: { type: "array", items: { type: "string" } },
         },
         additionalProperties: false,
       },
     ],
   },
   create(context) {
-    const firstOpt = context.options?.[0];
-    const allowConsole =
-      typeof firstOpt === "object" &&
-      firstOpt !== null &&
-      "allowConsole" in firstOpt &&
-      (firstOpt as { readonly allowConsole?: unknown }).allowConsole === true;
-    const allowStructuredConsole =
-      typeof firstOpt === "object" &&
-      firstOpt !== null &&
-      "allowStructuredConsole" in firstOpt &&
-      (firstOpt as { readonly allowStructuredConsole?: unknown }).allowStructuredConsole === true;
-    const rawRequired =
-      typeof firstOpt === "object" && firstOpt !== null && "requiredFields" in firstOpt
-        ? (firstOpt as { readonly requiredFields?: unknown }).requiredFields
-        : undefined;
-    const requiredFields: string[] = [];
-    if (Array.isArray(rawRequired)) {
-      for (const f of rawRequired) {
-        if (typeof f === "string" && f.length > 0) requiredFields.push(f);
-      }
-    }
+    const options = (context.options?.[0] ?? {}) as StructuredLogsOptions;
+    const { allowConsole = false, allowStructuredConsole = false } = options;
+    const requiredFields = (options.requiredFields ?? []).filter((field) => field !== "");
+    const requiredOnError = (options.requiredOnError ?? []).filter((field) => field !== "");
 
     let program: AstNode | undefined;
     let reader: ReturnType<typeof readerOf> | "unread" = "unread";
@@ -192,7 +211,8 @@ export const structuredLogs: RuleModule = {
       const fields = args.length === 1 ? unwrapExpression(args[0]) : undefined;
       if (allowStructuredConsole && fields?.type === "ObjectExpression") {
         checkLogObjectForSecrets(context, fields);
-        checkRequiredConsoleFields(context, fields, requiredFields);
+        checkRequiredFields(context, fields, args, requiredFields, "missingRequiredField");
+        if (method === "error") checkRequiredFields(context, fields, args, requiredOnError, "missingErrorField");
         return;
       }
       if (reader === "unread") reader = program === undefined ? undefined : readerOf(program, context);
@@ -234,6 +254,8 @@ export const structuredLogs: RuleModule = {
         if (!LOGGER_METHODS.has(method)) return;
         const receiverName = extractReceiverName(callee.object);
         if (receiverName === undefined || !LOGGER_RECEIVER_PATTERN.test(receiverName)) return;
+
+        if (ERROR_METHODS.has(method)) checkRequiredFields(context, node, args, requiredOnError, "missingErrorField");
 
         const first = unwrapExpression(args[0]);
         if (first !== undefined && isInterpolatedOrConcatenatedMessage(first)) {

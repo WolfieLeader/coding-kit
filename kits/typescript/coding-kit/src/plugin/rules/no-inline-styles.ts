@@ -1,10 +1,17 @@
 import {
+  bindingOf,
+  calledFunction,
   findVariable,
+  functionOf,
+  FUNCTION_TYPES,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
+  getStringValue,
   isAstNode,
   isTransparentWrapper,
+  nameOf,
+  onlyReturnedValue,
   resolveConstExpr,
   unwrapExpression,
   type AstNode,
@@ -17,10 +24,86 @@ interface NoInlineStylesOptions {
   readonly allowKeys?: readonly string[];
 }
 
-function isStylePassthrough(node: AstNode): boolean {
-  if (getIdentifierName(node) === "style") return true;
-  if (node.type === "MemberExpression" && getMemberPropertyName(node) === "style") return true;
-  return false;
+/** Whether a style may set this property. */
+type Allows = (key: string) => boolean;
+
+/** Their callback gets an item of a list, and no component's props. */
+const LIST_METHODS = new Set(["flatMap", "forEach", "map"]);
+
+function isListCallback(fn: AstNode): boolean {
+  const callee = fn.parent?.type === "CallExpression" ? unwrapExpression(fn.parent.callee) : undefined;
+  return LIST_METHODS.has(getMemberPropertyName(callee) ?? "");
+}
+
+/** The part of an object that a pattern gives a name: `style` for `{ style: rootStyle = {} }`, and `...` for the rest. */
+function partNamed(name: AstNode, declaration: AstNode): string | undefined {
+  const part = name.parent?.type === "AssignmentPattern" ? name.parent.parent : name.parent;
+  const pattern = part?.parent;
+  const holder = pattern?.parent?.type === "AssignmentPattern" ? pattern.parent.parent : pattern?.parent;
+  if (pattern?.type !== "ObjectPattern" || holder !== declaration) return undefined;
+  return part?.type === "RestElement" ? "..." : getPropertyName(part?.key, part?.computed === true);
+}
+
+/** Whether a function is a component by its name, also in `memo(forwardRef(…))`. */
+function isComponent(fn: AstNode): boolean {
+  let outer = fn;
+  while (outer.parent?.type === "CallExpression") outer = outer.parent;
+  return /^[A-Z]/.test(getIdentifierName(fn.id) ?? getIdentifierName(bindingOf(outer)) ?? "");
+}
+
+/** Whether a parameter holds what a component got: `props`, the first one of `Card`, and the `rest` of either. */
+function isPropsParam(name: AstNode, fn: AstNode): boolean {
+  if (!FUNCTION_TYPES.has(fn.type) || isListCallback(fn)) return false;
+  const part = partNamed(name, fn);
+  if (part !== undefined) return part === "...";
+  return name.name === "props" || ([name, name.parent].includes(fn.params?.[0]) && isComponent(fn));
+}
+
+/** Whether a value is what a component got: a parameter, `this.props`, or what this file makes of one. */
+function isProps(node: AstNode | null | undefined, context: RuleContext, depth = 6): boolean {
+  const value = unwrapExpression(node);
+  if (value === undefined || depth === 0) return false;
+  if (value.type === "MemberExpression") {
+    return value.object?.type === "ThisExpression" && getMemberPropertyName(value) === "props";
+  }
+  // Solid: `mergeProps({ gap: 1 }, props)` fills in what `props` leaves out.
+  if (value.type === "CallExpression" && nameOf(value.callee) === "mergeProps") {
+    return isProps(value.arguments?.at(-1), context, depth - 1);
+  }
+  if (value.type !== "Identifier") return false;
+  const { name, node: declaration } = findVariable(value, context)?.defs?.[0] ?? {};
+  if (name === undefined || declaration === undefined) return value.name === "props";
+  if (declaration.type !== "VariableDeclarator") return isPropsParam(name, declaration);
+  const init = unwrapExpression(declaration.init);
+  if (declaration.id === name || partNamed(name, declaration) === "...") return isProps(init, context, depth - 1);
+  // Solid: `const [local, others] = splitProps(props, ["style"])`.
+  const isSplit = declaration.id?.type === "ArrayPattern" && nameOf(init?.callee) === "splitProps";
+  return isSplit && isProps(init?.arguments?.[0], context, depth - 1);
+}
+
+/** The `style` that a component got: `props.style`, and the `style` or `rootStyle` of `({ style: rootStyle })`. */
+function isForwardedStyle(node: AstNode, context: RuleContext): boolean {
+  if (node.type === "MemberExpression") {
+    return getMemberPropertyName(node) === "style" && isProps(node.object, context);
+  }
+  if (node.type !== "Identifier") return false;
+  const { name, node: declaration } = findVariable(node, context)?.defs?.[0] ?? {};
+  if (name === undefined || declaration === undefined) return node.name === "style";
+  const part = partNamed(name, declaration);
+  if (declaration.type === "VariableDeclarator") return part === "style" && isProps(declaration.init, context);
+  if (!FUNCTION_TYPES.has(declaration.type) || isListCallback(declaration)) return false;
+  const isWhole = declaration.params?.some((param) => param === name || param === name.parent) === true;
+  return (isWhole ? name.name : part) === "style";
+}
+
+/** The name of a key, or how it starts when that is `--`: `--${name}` and `"--" + name` are custom properties. */
+function keyName(key: AstNode | null | undefined, isComputed: boolean): string | undefined {
+  const name = getPropertyName(key, isComputed);
+  if (name !== undefined) return name;
+  let start = unwrapExpression(key);
+  while (start?.type === "BinaryExpression") start = unwrapExpression(start.left);
+  const text = start?.type === "TemplateLiteral" ? start.quasis?.[0]?.value.raw : getStringValue(start);
+  return text?.startsWith("--") === true ? text : undefined;
 }
 
 /** What writes to an object after it is made: `vars.width = 1` and `Object.assign(vars, position)`. */
@@ -50,81 +133,95 @@ function nameGiven(value: AstNode): AstNode | undefined {
   return holder?.type === "AssignmentExpression" && isAstNode(holder.left) ? holder.left : undefined;
 }
 
-/** Whether something writes to the object that `name` holds, by this name or by another that it gets. */
-function isWritten(name: AstNode | undefined, context: RuleContext, seen = new Set<unknown>()): boolean {
+/** Whether something else may get into the object that `name` holds, by this name or by another that it gets. */
+function isWritten(
+  name: AstNode | undefined,
+  allows: Allows,
+  context: RuleContext,
+  seen = new Set<unknown>(),
+): boolean {
   const variable = name === undefined ? undefined : findVariable(name, context);
   if (variable === undefined || seen.has(variable)) return false;
   seen.add(variable);
-  return variable.references.some(
-    ({ identifier }) =>
-      WRITING_PARENTS.has(givenTo(identifier)?.type ?? "") || isWritten(nameGiven(identifier), context, seen),
-  );
+  return variable.references.some(({ identifier }) => {
+    const user = givenTo(identifier);
+    if (user?.type === "MemberExpression" && allows(keyName(user.property, user.computed === true) ?? "")) return false;
+    return WRITING_PARENTS.has(user?.type ?? "") || isWritten(nameGiven(identifier), allows, context, seen);
+  });
 }
 
-/** `const vars = { "--gap": gap }`: nothing but custom properties, and nothing else gets in later. */
-function holdsOnlyCustomProperties(node: AstNode, context: RuleContext): boolean {
-  const value = resolveConstExpr(node, context);
-  if (value === node || value?.type !== "ObjectExpression" || isWritten(nameGiven(value), context)) return false;
-  return (value.properties ?? []).every(
-    (prop) => prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed))?.startsWith("--") === true,
-  );
+function isNothing(node: AstNode): boolean {
+  return (node.type === "Literal" && node.value === null) || getIdentifierName(node) === "undefined";
 }
 
-function inspectStyleExpr(
-  rawNode: AstNode | null | undefined,
-  allowCustomProps: boolean,
-  allowKeys: ReadonlySet<string>,
-  context: RuleContext,
-  report: (node: AstNode, messageId: string, data?: Record<string, string>) => void,
-): void {
-  const node = unwrapExpression(rawNode);
+/** Whether a style that is made elsewhere in this file, in a const or a function, sets only what it may. */
+function isAllowedStyle(raw: unknown, allows: Allows, context: RuleContext, depth = 8): boolean {
+  const node = isAstNode(raw) ? unwrapExpression(raw) : undefined;
+  if (node === undefined || depth === 0) return false;
+  if (isNothing(node) || isForwardedStyle(node, context)) return true;
+  const inside = (part: unknown): boolean => isAllowedStyle(part, allows, context, depth - 1);
+  switch (node.type) {
+    case "ConditionalExpression":
+      return inside(node.consequent) && inside(node.alternate);
+    case "LogicalExpression":
+      return (node.operator === "&&" || inside(node.left)) && inside(node.right);
+    case "ObjectExpression":
+      return (node.properties ?? []).every((prop) =>
+        prop.type === "SpreadElement" ? inside(prop.argument) : allows(keyName(prop.key, prop.computed === true) ?? ""),
+      );
+    case "CallExpression": {
+      const isMemo = nameOf(node.callee) === "useMemo";
+      const fn = isMemo ? functionOf(node.arguments?.[0], context) : calledFunction(node, context);
+      return fn !== undefined && inside(onlyReturnedValue(fn));
+    }
+    case "Identifier": {
+      const value = resolveConstExpr(node, context);
+      return value !== undefined && value !== node && !isWritten(nameGiven(value), allows, context) && inside(value);
+    }
+    default:
+      return false;
+  }
+}
+
+type Report = (node: AstNode, messageId: "dynamicStyle" | "inlineStyle", data?: Record<string, string>) => void;
+
+function inspectStyleExpr(raw: unknown, allows: Allows, context: RuleContext, report: Report): void {
+  const node = isAstNode(raw) ? unwrapExpression(raw) : undefined;
   if (node === undefined) return;
-  if (node.type === "Literal" && node.value === null) return;
-  if (getIdentifierName(node) === "undefined") return;
-  if (isStylePassthrough(node)) return;
-
-  if (node.type === "JSXExpressionContainer") {
-    inspectStyleExpr(node.expression, allowCustomProps, allowKeys, context, report);
-    return;
-  }
-
-  if (node.type === "ConditionalExpression") {
-    if (isAstNode(node.consequent)) inspectStyleExpr(node.consequent, allowCustomProps, allowKeys, context, report);
-    inspectStyleExpr(node.alternate, allowCustomProps, allowKeys, context, report);
-    return;
-  }
-
-  if (node.type === "LogicalExpression") {
-    if (node.operator === "&&") {
-      inspectStyleExpr(node.right, allowCustomProps, allowKeys, context, report);
-    } else {
-      inspectStyleExpr(node.left, allowCustomProps, allowKeys, context, report);
-      inspectStyleExpr(node.right, allowCustomProps, allowKeys, context, report);
+  const inspect = (part: unknown): void => {
+    inspectStyleExpr(part, allows, context, report);
+  };
+  switch (node.type) {
+    case "JSXExpressionContainer": {
+      inspect(node.expression);
+      return;
     }
-    return;
-  }
-
-  if (node.type === "ObjectExpression") {
-    for (const prop of node.properties ?? []) {
-      if (prop.type === "SpreadElement") {
-        inspectStyleExpr(prop.argument, allowCustomProps, allowKeys, context, report);
-        continue;
-      }
-      if (prop.type !== "Property") continue;
-      const key = getPropertyName(prop.key, Boolean(prop.computed));
-      if (key === undefined) {
-        report(prop, "dynamicStyle");
-        continue;
-      }
-      if (allowCustomProps && key.startsWith("--")) continue;
-      if (allowKeys.has(key)) continue;
-      report(prop, "inlineStyle", { key });
+    case "ConditionalExpression": {
+      inspect(node.consequent);
+      inspect(node.alternate);
+      return;
     }
-    return;
+    case "LogicalExpression": {
+      if (node.operator !== "&&") inspect(node.left);
+      inspect(node.right);
+      return;
+    }
+    case "ObjectExpression": {
+      for (const prop of node.properties ?? []) {
+        if (prop.type === "SpreadElement") {
+          inspect(prop.argument);
+          continue;
+        }
+        const key = keyName(prop.key, prop.computed === true);
+        if (key === undefined) report(prop, "dynamicStyle");
+        else if (!allows(key)) report(prop, "inlineStyle", { key });
+      }
+      return;
+    }
+    default: {
+      if (!isAllowedStyle(node, allows, context)) report(node, "dynamicStyle");
+    }
   }
-
-  if (allowCustomProps && holdsOnlyCustomProperties(node, context)) return;
-  report(node, "dynamicStyle");
 }
 
 export const noInlineStyles: RuleModule = {
@@ -155,6 +252,7 @@ export const noInlineStyles: RuleModule = {
     const options = (context.options?.[0] ?? {}) as NoInlineStylesOptions;
     const allowCustomProps = options.allowCustomProperties !== false;
     const allowKeys = new Set<string>(options.allowKeys ?? []);
+    const allows: Allows = (key) => (allowCustomProps && key.startsWith("--")) || allowKeys.has(key);
 
     return {
       JSXAttribute(node) {
@@ -165,13 +263,8 @@ export const noInlineStyles: RuleModule = {
             ? node.name.name
             : undefined;
         if (attrName !== "style") return;
-        const val = isAstNode(node.value) ? node.value : undefined;
-        inspectStyleExpr(val, allowCustomProps, allowKeys, context, (target, messageId, data) => {
-          if (data !== undefined) {
-            context.report({ node: target, messageId, data });
-          } else {
-            context.report({ node: target, messageId });
-          }
+        inspectStyleExpr(node.value, allows, context, (target, messageId, data) => {
+          context.report({ node: target, messageId, ...(data !== undefined && { data }) });
         });
       },
     };

@@ -2,6 +2,7 @@ import type { RuleModule } from "../ast.ts";
 import {
   collectCallClassTokens,
   collectJsxClassAttributeTokens,
+  followConsts,
   getClassListFunctionName,
   type ClassToken,
 } from "../class-lists.ts";
@@ -10,6 +11,8 @@ const BRACKET_VALUE = /^[^[]*\[([^\]]+)\]/;
 const THEME_EXPR = /(?:var\(--[\w-]+(?:\s*,[^)]+)?\)|--spacing\([^)]+\)|env\(safe-area-inset-[a-z]+\))/g;
 const CUSTOM_PROP_DECL = /^--[\w-]+:/;
 const HAS_DIGIT = /\d/;
+/** `13px`, `1.5rem` and `.5em`, and not `0px`, which is the same in every theme. */
+const SIZE = /(?<![a-z\d.])(?!0+(?:\.0*)?(?:px|r?em)(?![a-z]))(?:\d+(?:\.\d+)?|\.\d+)(?:px|r?em)(?![a-z])/i;
 
 interface NoArbitraryValuesOptions {
   readonly classFunctions?: readonly string[];
@@ -21,9 +24,10 @@ function isDisallowedArbitraryUtility(utility: string, allowKeywordProperties: b
   const match = BRACKET_VALUE.exec(utility);
   if (match === null) return false;
   const inside = match[1] ?? "";
-  if (CUSTOM_PROP_DECL.test(inside)) return false;
-
   const stripped = inside.replace(THEME_EXPR, "");
+  // A custom property may hold any value, such as a count or a side. Only a size has a scale to come from.
+  if (CUSTOM_PROP_DECL.test(inside)) return SIZE.test(stripped);
+
   const hadThemeExpr = stripped !== inside;
   if (hadThemeExpr && !HAS_DIGIT.test(stripped)) return false;
 
@@ -39,7 +43,7 @@ export const noArbitraryValues: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow arbitrary Tailwind bracket values (`w-[347px]`, `scale-[0.92]`) while allowing theme variables (`var(--*)`, `--spacing()`, `env(safe-area-inset-*)`).",
+        "Disallow arbitrary Tailwind bracket values (`w-[347px]`, `scale-[0.92]`, `[--gap:13px]`), also in a const of the file, while allowing theme variables (`var(--*)`, `--spacing()`, `env(safe-area-inset-*)`).",
     },
     messages: {
       arbitraryValue:
@@ -61,6 +65,7 @@ export const noArbitraryValues: RuleModule = {
     const options = (context.options?.[0] ?? {}) as NoArbitraryValuesOptions;
     const allowKeywordProperties = options.allowKeywordProperties === true;
     const allowValues = new Set<string>(options.allowValues ?? []);
+    const follow = followConsts(context);
 
     const inspectTokens = (tokens: readonly ClassToken[]): void => {
       for (const token of tokens) {
@@ -74,13 +79,13 @@ export const noArbitraryValues: RuleModule = {
 
     return {
       JSXAttribute(node) {
-        const tokens = collectJsxClassAttributeTokens(node);
+        const tokens = collectJsxClassAttributeTokens(node, follow);
         if (tokens.length > 0) inspectTokens(tokens);
       },
       CallExpression(node) {
         const fnName = getClassListFunctionName(node, options.classFunctions);
         if (fnName === undefined) return;
-        const tokens = collectCallClassTokens(node, fnName);
+        const tokens = collectCallClassTokens(node, fnName, follow);
         if (tokens.length > 0) inspectTokens(tokens);
       },
     };

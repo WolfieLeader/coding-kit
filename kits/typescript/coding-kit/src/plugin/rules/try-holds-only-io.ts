@@ -4,6 +4,7 @@ import {
   getPropertyName,
   getRootIdentifierName,
   getStringValue,
+  nameOf,
   unwrapExpression,
   type AstNode,
   type RuleModule,
@@ -21,6 +22,11 @@ const SCHEMA_PARSE_METHODS = new Set([
 ]);
 
 const NON_SCHEMA_PARSERS = new Set(["JSON", "URL", "Date", "Number", "DateTime", "path", "qs"]);
+interface TryHoldsOnlyIoOptions {
+  /** Helpers that do the I/O themselves: `parsedRows` in `parsedRows.parse(query)`. */
+  readonly wrappers?: readonly string[];
+}
+
 const EFFECT_RUNNER = /^run(?:Promise|Sync|Fork|Callback)(?:Exit)?(?:With)?$/;
 
 function isFunctionNode(node: AstNode): boolean {
@@ -53,6 +59,11 @@ function isInsideTryPromiseTry(node: AstNode, effectNames: ReadonlySet<string>):
   return false;
 }
 
+/** `parsedRows.parse(query)` and `repo.parsedRows.parse(query)`, and not `parsedRows(query).parse(row)`. */
+function isWrapperCall(callee: AstNode | undefined, wrappers: ReadonlySet<string>): boolean {
+  return wrappers.has(nameOf(callee?.object) ?? "");
+}
+
 export const tryHoldsOnlyIo: RuleModule = {
   meta: {
     type: "problem",
@@ -66,9 +77,16 @@ export const tryHoldsOnlyIo: RuleModule = {
       nestedRunInTry:
         "Calling `Effect.{{name}}()` inside `Effect.tryPromise({ try })` swallows the inner Effect's typed failures and defects into `catch`. Compose the inner Effect with `yield*` or `Effect.flatMap` instead.",
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: { wrappers: { type: "array", items: { type: "string" } } },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
+    const wrappers = new Set(((context.options?.[0] ?? {}) as TryHoldsOnlyIoOptions).wrappers);
     const effectNames = new Set<string>(["Effect"]);
 
     return {
@@ -101,7 +119,7 @@ export const tryHoldsOnlyIo: RuleModule = {
           return;
         }
 
-        if (SCHEMA_PARSE_METHODS.has(method)) {
+        if (SCHEMA_PARSE_METHODS.has(method) && !isWrapperCall(callee, wrappers)) {
           const root = getRootIdentifierName(callee?.object);
           if (root === undefined || !NON_SCHEMA_PARSERS.has(root)) {
             context.report({ node, messageId: "parsedInTry", data: { name: method } });
