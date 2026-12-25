@@ -2,6 +2,8 @@
 
 What a reviewer of this repository must know, person or agent. Read this file from the default branch: a pull request can't accept its own risk.
 
+**The worst failure here:** for example, one customer sees another customer's data. What can lead there is *important*, however small the change.
+
 ## Look at
 
 - **What was asked:** the change does that, all of it, and nothing else.
@@ -19,13 +21,15 @@ Then only the lines whose left side matches the diff. Each came from something t
 ## Report
 
 - **Each finding** names its `file:line`, who it hurts and how, and the fix in one line. Without a line it is a question.
+- **Severity:** *important* can lead to the worst failure, lose data or break a caller. Style and names are a *nit*: five at most, because each one costs a commit and another look.
+- **The same problem in many places** is one finding that lists them all, so every place gets the fix.
 - **One round:** the first review holds every finding. A second look reads the fixes, and not the whole change again.
 
 ## Leave out
 
 - Types, format, lint and anything else that a check reports.
 - Taste, when the code around it does the same.
-- Generated files.
+- Generated files, and the lines of a lockfile that only follow a manifest. Do look at each package that is new or has a new source: who publishes it, and what it runs at install.
 
 ## Accepted risks
 

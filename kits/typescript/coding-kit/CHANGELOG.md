@@ -2,6 +2,22 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## Unreleased
+
+### Added
+- **`repo/claude/hooks/git-restore.ts` stops `git restore src/a.ts`,** which throws away changes that no commit has. A deny rule can't tell it from `git restore --staged`, which still passes. Copy it to `.claude/hooks/` with the new `settings.json`.
+- **`repo/verify/suite-lock.ts` reads `SUITE_LOCK_DIR`,** or takes `lockDir`, so a test never touches the lock that your worktrees share.
+
+### Changed
+- **`repo/claude/settings.json` closes more ways to lose work:** `git checkout main -- src/a.ts`, and `git -C <path>` before `checkout --`, `push --tags` or `push --follow-tags`. It asks before every form of `git worktree remove -f`.
+- **`repo/verify/check-diff-integrity.ts` also lists changes to `scripts/verify-cli.ts` and `scripts/feature-map.ts`.**
+- **`repo/verify/suite-lock.ts` lets a run inside another run wait half as long.** It waits for a lock that the outer run holds, and now says so while that one still listens.
+- **`repo/REVIEW.md` names the worst failure, and stops at five nits.** `repo/AGENTS.md` lets an agent try another explanation after a failed fix, and asks for no extra checks except on risky work.
+
+### Fixed
+- **`github-actions/templates/verify.yml` and `image.yml` check draft pull requests too.** They skipped them, GitHub counts a skipped required check as passed, and nothing ran again when the draft was ready: it could merge unchecked. If you copied one, delete the job's `if:` line.
+- **`repo/verify/suite-lock.ts` takes over the lock of a crashed run whose process number the system gave to a new process.** The next run waited until its time was up.
+
 ## 0.4.1
 
 ### Highlights

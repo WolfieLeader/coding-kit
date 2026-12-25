@@ -4,7 +4,7 @@ How software engineering teams, AI labs, and tool builders structure the softwar
 
 ## Snapshot
 
-- Date: 2026-12-18 (the Claude Code team's and OpenAI's December posts, Cursor's two and one paper: 2026-12-22; the `fseventsd` issue: 2026-12-24), for web pages, benchmark reports, and GitHub repository metadata (stars, licenses, default branches, and latest push dates).
+- Date: 2026-12-18 (the Claude Code team's and OpenAI's December posts, Cursor's two and one paper: 2026-12-22; the `fseventsd` issue: 2026-12-24; the Opus 5.6 post, and more of two of the Claude Code team's: 2026-12-25), for web pages, benchmark reports, and GitHub repository metadata (stars, licenses, default branches, and latest push dates).
 - All quotes in this atlas are verbatim from the primary pages and repositories cited beside them.
 
 ## Numbers
@@ -13,7 +13,7 @@ How software engineering teams, AI labs, and tool builders structure the softwar
 | ---: | --- |
 | 8 | Empirical build field reports and production agent deployments documented with quantitative telemetry ([field-reports.md](field-reports.md)): Quixote, Anthropic C compiler, OpenAI Harness Engineering, Stripe Minions, Ramp Inspect, StrongDM Software Factory, Warp WarpBench, and Agents on Rails. |
 | 16 | Labs, teams, practitioners and one paper whose methodology, harness, and workflow publications were surveyed ([practitioners.md](practitioners.md)). |
-| 16 | Public software-factory specs, agent harnesses, orchestrators, and reference repositories inventoried with live GitHub API metadata ([factories-and-harnesses.md](factories-and-harnesses.md)). |
+| 20 | Public software-factory specs, agent harnesses, orchestrators, and reference repositories inventoried with live GitHub API metadata ([factories-and-harnesses.md](factories-and-harnesses.md)). |
 | 13 | Recurring practices documented across companies, field reports, and practitioners ([recurring-practices.md](recurring-practices.md)). |
 
 ## Files
