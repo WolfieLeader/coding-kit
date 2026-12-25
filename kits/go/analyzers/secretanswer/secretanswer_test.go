@@ -1,13 +1,13 @@
 package secretanswer_test
 
 import (
+	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/analysistest"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/secretanswer"
@@ -20,25 +20,18 @@ func TestAnalyzer(t *testing.T) {
 }
 
 // Each variable holds the one before it twice, so a walk that follows every way
-// takes 2^200 steps. A walk that finds nothing can't stop early.
+// takes 2^200 steps, and one that finds nothing can't stop early. Only the walk is
+// timed: loading net/http takes longer than it on a busy machine.
 func TestLongChain(t *testing.T) {
 	t.Parallel()
 
-	for _, test := range []struct{ name, link, start, want string }{
-		{"list", "[]any{%s, %s}", "user", " // want `sends the field Password`"},
-		{"struct", "two{%s, %s}", "user", " // want `sends the field Password`"},
-		{"clean list", "[]any{%s, %s}", "string", ""},
-		{"clean struct", "two{%s, %s}", "string", ""},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
+	const (
+		links = 200
+		// limit is far more than the walk needs, and no limit is enough for every way.
+		limit = 10 * time.Second
+	)
 
-			var body strings.Builder
-			for i := range 200 {
-				fmt.Fprintf(&body, "\tv%d := %s\n", i+1, fmt.Sprintf(test.link, fmt.Sprintf("v%d", i), fmt.Sprintf("v%d", i)))
-			}
-
-			code := `package chain
+	code := `package chain
 
 import (
 	"encoding/json/v2"
@@ -48,32 +41,46 @@ import (
 type two struct{ A, B any }
 
 type user struct{ Password string }
+`
 
-func answer(w http.ResponseWriter, v0 ` + test.start + `) {
-` + body.String() + "\tjson.MarshalWrite(w, v200)" + test.want + "\n}\n"
+	for _, test := range []struct{ name, link, start, want string }{
+		{"list", "[]any{v%[2]d, v%[2]d}", "user", " // want `sends the field Password`"},
+		{"fields", "two{v%[2]d, v%[2]d}", "user", " // want `sends the field Password`"},
+		{"cleanList", "[]any{v%[2]d, v%[2]d}", "string", ""},
+		{"cleanFields", "two{v%[2]d, v%[2]d}", "string", ""},
+	} {
+		var body strings.Builder
+		for i := range links {
+			fmt.Fprintf(&body, "\tv%[1]d := "+test.link+"\n", i+1, i)
+		}
 
-			dir := filepath.Join(t.TempDir(), "src", "chain")
-			if err := os.MkdirAll(dir, 0o750); err != nil {
-				t.Fatal(err)
-			}
-
-			if err := os.WriteFile(filepath.Join(dir, "chain.go"), []byte(code), 0o600); err != nil {
-				t.Fatal(err)
-			}
-
-			done := make(chan struct{})
-
-			go func() {
-				defer close(done)
-
-				analysistest.Run(t, filepath.Dir(filepath.Dir(dir)), secretanswer.Analyzer, "chain")
-			}()
-
-			select {
-			case <-done:
-			case <-time.After(20 * time.Second):
-				t.Fatal("the walk follows every way through the variables")
-			}
-		})
+		code += fmt.Sprintf("\nfunc %s(w http.ResponseWriter, v0 %s) {\n%s\tjson.MarshalWrite(w, v%d)%s\n}\n",
+			test.name, test.start, body.String(), links, test.want)
 	}
+
+	dir, clean, err := analysistest.WriteFiles(map[string]string{"chain/chain.go": code})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(clean)
+
+	timed := *secretanswer.Analyzer
+	timed.Run = func(pass *analysis.Pass) (any, error) {
+		done := make(chan error, 1)
+
+		go func() {
+			_, err := secretanswer.Analyzer.Run(pass)
+			done <- err
+		}()
+
+		select {
+		case err := <-done:
+			return nil, err
+		case <-time.After(limit):
+			return nil, errors.New("the walk follows every way through the variables")
+		}
+	}
+
+	analysistest.Run(t, dir, &timed, "chain")
 }

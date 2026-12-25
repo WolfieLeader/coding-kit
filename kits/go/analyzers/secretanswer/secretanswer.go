@@ -47,6 +47,8 @@ const (
 	// maxLeaks is how many fields with a password a value is asked for. One is enough
 	// for a report, and the others count when the code clears the first.
 	maxLeaks = 16
+	// maxPath is how many steps to a password are kept. No code clears one deeper down.
+	maxPath = 32
 )
 
 var (
@@ -467,7 +469,7 @@ type leak struct {
 func under(step string, top *types.Var, leaks []leak) []leak {
 	all := make([]leak, len(leaks))
 	for i, one := range leaks {
-		one.path, one.top = append([]string{step}, one.path...), top
+		one.path, one.top = append([]string{step}, one.path[:min(len(one.path), maxPath-1)]...), top
 		all[i] = one
 	}
 
