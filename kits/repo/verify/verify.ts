@@ -617,7 +617,9 @@ export async function runSuiteSteps(
   options: RunOptions,
 ): Promise<number> {
   try {
-    return await withSuiteLock(lock, async () => runSteps(steps, options));
+    return await withSuiteLock(lock, async ({ env }) =>
+      runSteps(steps, { ...options, env: { ...options.env, ...env } }),
+    );
   } catch (error) {
     if (!(error instanceof SuiteLockTimeout)) throw error;
     console.error(`FAIL  ${steps.map(({ name }) => name).join(", ")}\n  ${error.message}`);

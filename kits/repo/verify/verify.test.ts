@@ -472,6 +472,15 @@ describe("runSuiteSteps", () => {
     expect(existsSync(lock.lockPath)).toBe(false);
   });
 
+  it("tells a verify inside a step to wait half as long", async () => {
+    using lock = lockFile();
+    vi.stubEnv("SUITE_LOCK_WAIT_MS", undefined);
+    const nested: Step = { name: "nested", program: "sh", args: ["-c", 'test "$SUITE_LOCK_WAIT_MS" = 600'] };
+    const options = { lockPath: lock.lockPath, timeoutMs: 600 };
+    expect(await runSuiteSteps(options, [nested], { quiet: true, env: process.env })).toBe(0);
+    vi.unstubAllEnvs();
+  });
+
   it("fails every step in one line, with no stack trace, when the lock never comes free", async () => {
     using lock = lockFile(
       JSON.stringify({ pid: process.pid, token: "a", acquiredAt: new Date().toISOString(), name: "x" }),
