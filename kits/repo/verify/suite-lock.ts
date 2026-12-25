@@ -6,7 +6,10 @@ import { join } from "node:path";
 
 export type SuiteLockOptions = {
   readonly name?: string;
-  /** Where the lock file goes: `SUITE_LOCK_DIR`, or the temp folder that every repository on this computer shares. */
+  /**
+   * Where the lock file goes: `SUITE_LOCK_DIR`, or the temp folder that every repository on this computer shares. It is
+   * there for tests. Runs wait for each other only when all of them have the same absolute folder.
+   */
   readonly lockDir?: string;
   /** The lock file itself, in place of a name in a folder. */
   readonly lockPath?: string;
@@ -14,13 +17,16 @@ export type SuiteLockOptions = {
   readonly pollIntervalMs?: number;
 };
 
+/** `linux-ticks:<n>` on Linux, and ms since 1970 elsewhere. */
+type ProcessStart = string | number;
+
 type LockPayload = {
   readonly pid: number;
   readonly token: string;
   readonly acquiredAt: string;
   readonly name: string;
-  /** When the process began, in ms. The system gives the number of a process that ended to a new one. */
-  readonly processStart?: number | undefined;
+  /** When the process began, since the system gives the number of a process that ended to a new one. */
+  readonly processStart?: ProcessStart | undefined;
 };
 
 export type SuiteLockHandle = {
@@ -60,8 +66,26 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
-/** Nothing when `ps` can't say, as on Windows, in BusyBox and in a sandbox. */
-function processStartTime(pid: number): number | undefined {
+/**
+ * The clock ticks from the start of the computer to that of the process: field 22 of
+ * https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html. `ps` turns them into a time with the clock, so there the
+ * same process gets another start when the clock is set.
+ */
+function linuxStart(pid: number): string | undefined {
+  let stat: string;
+  try {
+    stat = readFileSync(`/proc/${String(pid)}/stat`, "utf8");
+  } catch {
+    return undefined;
+  }
+  // Field 2 is the program's name in parentheses, which can have spaces and `)` in it. Field 3 follows the last one.
+  const ticks = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[22 - 3];
+  return ticks === undefined ? undefined : `linux-ticks:${ticks}`;
+}
+
+/** Nothing when the system can't say, as on Windows and in a sandbox. */
+function processStartOf(pid: number): ProcessStart | undefined {
+  if (process.platform === "linux") return linuxStart(pid);
   // `ps` prints local time in the user's language, and the other process can have its own settings.
   const env = { ...process.env, LC_ALL: "C", TZ: "UTC" };
   const { stdout } = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env });
@@ -72,8 +96,16 @@ function processStartTime(pid: number): number | undefined {
 /** Whether the process that made the lock is there. A new process that got its number is not that one. */
 function isHolderAlive({ pid, processStart }: LockPayload): boolean {
   if (!isProcessAlive(pid)) return false;
-  const start = processStart === undefined ? undefined : processStartTime(pid);
-  return processStart === undefined || start === undefined || Math.abs(start - processStart) <= START_SLACK_MS;
+  const start = processStart === undefined ? undefined : processStartOf(pid);
+  if (typeof start === "number" && typeof processStart === "number") {
+    return Math.abs(start - processStart) <= START_SLACK_MS;
+  }
+  // Two kinds can't be compared, and a lock that may be held is held.
+  return start === processStart || typeof start !== typeof processStart;
+}
+
+function isProcessStart(value: unknown): value is ProcessStart {
+  return typeof value === "string" || typeof value === "number";
 }
 
 /** Who has the lock: "nobody" when there is none, "another user" when only they can read it, `null` when it says nothing. */
@@ -89,7 +121,7 @@ function readLockPayload(lockPath: string): Holder {
       /^[\w-]+$/.test(token) &&
       typeof acquiredAt === "string" &&
       typeof name === "string"
-      ? { pid, token, acquiredAt, name, processStart: typeof processStart === "number" ? processStart : undefined }
+      ? { pid, token, acquiredAt, name, processStart: isProcessStart(processStart) ? processStart : undefined }
       : null;
   } catch (error) {
     if (codeOf(error) === "ENOENT") return "nobody";
@@ -190,7 +222,7 @@ export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_MS;
 
   const token = randomUUID();
-  const processStart = processStartTime(process.pid);
+  const processStart = processStartOf(process.pid);
   const deadline = Date.now() + timeoutMs;
   let told = false;
 

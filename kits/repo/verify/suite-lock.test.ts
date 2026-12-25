@@ -24,7 +24,10 @@ beforeEach(() => {
   vi.stubEnv("SUITE_LOCK_DIR", undefined);
   vi.stubEnv("SUITE_LOCK_WAIT_MS", undefined);
 });
+const realPlatform = Object.getOwnPropertyDescriptor(process, "platform") ?? {};
 afterEach(() => {
+  Object.defineProperty(process, "platform", realPlatform);
+  procFiles.clear();
   said.mockClear();
   vi.unstubAllEnvs();
 });
@@ -34,6 +37,8 @@ afterAll(() => {
 
 /** Runs once, right after the lock file at this path is written. */
 const written = vi.hoisted(() => new Map<unknown, () => void>());
+/** What a file in `/proc` holds, on a computer that has none. */
+const procFiles = vi.hoisted(() => new Map<unknown, string>());
 vi.mock(import("node:fs"), async (importOriginal) => {
   const fs = await importOriginal();
   const writeAndTell: typeof fs.writeFileSync = (path, ...rest) => {
@@ -42,8 +47,24 @@ vi.mock(import("node:fs"), async (importOriginal) => {
     written.delete(path);
     tell?.();
   };
-  return { ...fs, writeFileSync: writeAndTell };
+  const readOrFake = new Proxy(fs.readFileSync, {
+    apply: (read, self, args): unknown => procFiles.get(args[0]) ?? Reflect.apply(read, self, args),
+  });
+  return { ...fs, readFileSync: readOrFake, writeFileSync: writeAndTell };
 });
+
+const STAT_PATH = `/proc/${String(process.pid)}/stat`;
+
+/** `/proc/<pid>/stat`, in which the start is field 22: https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html */
+function statOf(program: string, startTicks: number): string {
+  return `7 (${program}) S 1 7 7 0 -1 4194560 10 11 12 13 14 15 16 17 20 0 21 0 ${String(startTicks)} 23 24 25\n`;
+}
+
+/** Makes this process one on Linux, with this text in its `/proc/<pid>/stat`. */
+function onLinux(stat: string): void {
+  vi.spyOn(process, "platform", "get").mockReturnValue("linux");
+  procFiles.set(STAT_PATH, stat);
+}
 
 const crashed = JSON.stringify({
   pid: 999_999_999,
@@ -104,7 +125,11 @@ describe("withSuiteLock", () => {
     [
       "whose process number was given to another process",
       ".lock",
-      JSON.stringify({ ...JSON.parse(crashed), pid: process.pid, processStart: 0 }),
+      JSON.stringify({
+        ...JSON.parse(crashed),
+        pid: process.pid,
+        processStart: process.platform === "linux" ? "linux-ticks:0" : 0,
+      }),
     ],
     ["whose process is gone, after a waiter crashed too", ".lock.a", crashed],
   ])("takes over a lock %s", async (_, file, text) => {
@@ -153,7 +178,7 @@ describe("withSuiteLock", () => {
     rmSync(lockPath, { recursive: true });
   });
 
-  // Windows and BusyBox have no `ps -o lstart`, and a sandbox can refuse it.
+  // Windows has no `ps`, and a sandbox can refuse it.
   it("waits for a lock whose process still runs, when nothing can say when that one began", async () => {
     const lockPath = join(dir, "kept.lock");
     writeFileSync(lockPath, JSON.stringify({ ...JSON.parse(crashed), pid: process.pid, processStart: 0 }));
@@ -161,6 +186,55 @@ describe("withSuiteLock", () => {
     await expect(withSuiteLock({ lockPath, timeoutMs: 20, pollIntervalMs: 5 }, () => "in")).rejects.toThrow(
       "Timed out waiting",
     );
+    rmSync(lockPath);
+  });
+
+  it.each(["node", "my node", "(foo (bar) baz)", "a) S 1 2 3"])(
+    "keeps the start that Linux gives for a program with the name %j",
+    async (program) => {
+      onLinux(statOf(program, 4242));
+      const lockPath = join(dir, "linux.lock");
+      await withSuiteLock({ lockPath }, () => {
+        expect(JSON.parse(readFileSync(lockPath, "utf8"))).toHaveProperty("processStart", "linux-ticks:4242");
+      });
+    },
+  );
+
+  it("takes over a lock on Linux whose process number was given to another process", async () => {
+    onLinux(statOf("node", 4242));
+    const lockPath = join(dir, "reused.lock");
+    writeFileSync(
+      lockPath,
+      JSON.stringify({ ...JSON.parse(crashed), pid: process.pid, processStart: "linux-ticks:4241" }),
+    );
+    expect(await withSuiteLock({ lockPath, timeoutMs: 20, pollIntervalMs: 5 }, () => "in")).toBe("in");
+  });
+
+  // `ps` on Linux counts from the clock, so the start of a process moves when the clock is set.
+  it("waits for a lock on Linux whose process still runs, after the clock was set", async () => {
+    onLinux(statOf("node", 4242));
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    const hourLater = `#!/bin/sh\necho >> "$0.calls"\nprintf 'Fri Dec 25 %02d:00:00 2026\\n' $(wc -l < "$0.calls")\n`;
+    writeFileSync(join(bin, "ps"), hourLater, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    const lockPath = join(dir, "clock.lock");
+    await withSuiteLock({ lockPath }, async () => {
+      const late = withSuiteLock({ lockPath, timeoutMs: 20, pollIntervalMs: 5 }, () => "in");
+      await expect(late).rejects.toBeInstanceOf(SuiteLockTimeout);
+    });
+    rmSync(bin, { recursive: true });
+  });
+
+  it.each([
+    ["when /proc doesn't say when that one began", "", "linux-ticks:4242"],
+    ["when an older version wrote it", statOf("node", 4242), 0],
+  ])("waits for a lock on Linux whose process still runs, %s", async (_, stat, processStart) => {
+    onLinux(stat);
+    const lockPath = join(dir, "unsure.lock");
+    writeFileSync(lockPath, JSON.stringify({ ...JSON.parse(crashed), pid: process.pid, processStart }));
+    const late = withSuiteLock({ lockPath, timeoutMs: 20, pollIntervalMs: 5 }, () => "in");
+    await expect(late).rejects.toBeInstanceOf(SuiteLockTimeout);
     rmSync(lockPath);
   });
 
