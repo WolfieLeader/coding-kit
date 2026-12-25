@@ -9,8 +9,8 @@ All notable changes to `coding-kit` are documented in this file.
 - **`repo/verify/suite-lock.ts` reads `SUITE_LOCK_DIR`,** or takes `lockDir`, so a test never touches the lock that your worktrees share.
 
 ### Changed
-- **`repo/claude/settings.json` closes more ways to lose work:** `git checkout main -- src/a.ts`, and `git -C <path>` before `checkout --`, `push --tags` or `push --follow-tags`. It asks before every form of `git worktree remove -f`.
-- **`repo/verify/check-diff-integrity.ts` also lists changes to `scripts/verify-cli.ts` and `scripts/feature-map.ts`.**
+- **`repo/claude/settings.json` closes more ways to lose work:** `git checkout main -- src/a.ts`, and `git -C <path>` before `checkout --`, `push --tags` or `push --follow-tags`. It also stops a pushed Go module tag, such as `api/v0.4.0`. It asks before every form of `git worktree remove -f`.
+- **`repo/verify/check-diff-integrity.ts` lists changes to more files that decide what passes,** such as `scripts/verify-cli.ts`, `Makefile`, `zizmor.yml` and `tools/tools.tsv`.
 - **`repo/verify/suite-lock.ts` lets a run inside another run wait half as long.** It waits for a lock that the outer run holds, and now says so while that one still listens.
 - **`repo/REVIEW.md` names the worst failure, and stops at five nits.** `repo/AGENTS.md` lets an agent try another explanation after a failed fix, and asks for no extra checks except on risky work.
 

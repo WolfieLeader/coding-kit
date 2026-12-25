@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,9 @@ type Settings = Pick<typeof template, "hooks"> & {
 };
 type Hook = Settings["hooks"]["PreToolUse"][number]["hooks"][number];
 
+const LOSES_WORK =
+  "git restore throws away changes that no commit has: commit them first. To only take a file out of the next commit, use git restore --staged.";
+
 const ROOT = join(import.meta.dirname, "../../..");
 
 /** The hooks that see a shell command before it runs. */
@@ -34,14 +38,24 @@ function bashHooks({ hooks }: Settings): readonly Hook[] {
  * Exit code 2 stops the command, and Claude reads what stderr says:
  * https://code.claude.com/docs/en/hooks ("Exit code 2 behavior per event").
  */
+function argsOf(hook: Hook, root = ROOT): string[] {
+  return hook.args.map((arg) => arg.replace(/^\$\{CLAUDE_PROJECT_DIR\}/, root));
+}
+
+function bashCall(command: string): string {
+  return JSON.stringify({ tool_name: "Bash", tool_input: { command } });
+}
+
 function runHookOn(hook: Hook, input: string, root = ROOT): { readonly status: number | null; readonly said: string } {
-  const args = hook.args.map((arg) => arg.replace(/^\$\{CLAUDE_PROJECT_DIR\}/, root));
-  const { status, stderr } = spawnSync(hook.command, args, { input, encoding: "utf8", timeout: 10_000 });
+  const { status, stderr } = spawnSync(hook.command, argsOf(hook, root), { input, encoding: "utf8", timeout: 10_000 });
   return { status, said: stderr.trim() };
 }
 
 function runHook(hook: Hook, command: string, root = ROOT): ReturnType<typeof runHookOn> {
-  return runHookOn(hook, JSON.stringify({ tool_name: "Bash", tool_input: { command } }), root);
+  const answer = runHookOn(hook, bashCall(command), root);
+  // It also says 2 when it read nothing, and then it says nothing about the command.
+  expect(answer.said).not.toContain("can't read");
+  return answer;
 }
 
 /** A hook that stops a command comes before every rule, and deny rules before ask rules, whatever their order. */
@@ -110,6 +124,11 @@ describe("Claude Code settings template", () => {
     "git push origin HEAD:refs/tags/v2.0.0",
     "git push origin v0.4.0",
     "git push origin tag v1.2.3",
+    // The tag of a Go module in a folder.
+    "git push origin analyzers/v0.4.0",
+    "git push origin pkg/api/v1.2.3",
+    "git push origin tag analyzers/v0.4.0",
+    "git push origin HEAD:refs/heads/main analyzers/v0.4.0",
     "npm publish",
     "npm publish --access public",
     "pnpm publish",
@@ -230,6 +249,8 @@ describe("Claude Code settings template", () => {
   it.each([
     "git push",
     "git push -u origin fix/first-tags",
+    "git push origin release/v1.2",
+    "git push -u origin docs/v0.4-notes",
     "git push --force-with-lease",
     "git push --force-with-lease origin feature",
     "git push origin feature --force-with-lease --force-if-includes",
@@ -366,24 +387,69 @@ describe("Claude Code settings template", () => {
 
   // Far more than a command has. A hook that reads a part again for each part before it takes minutes here.
   it.each([
-    ["options", `git ${"-C -a ".repeat(50_000)}restore a.ts`],
-    ["git", `${"git -C ".repeat(50_001)}x restore a.ts`],
-    ["heredocs that never end", `${"cat <<a\n".repeat(50_000)}git restore a.ts`],
-    ["quotes", `${"'a' \"b\" ".repeat(50_000)}; git restore a.ts`],
-    ["comments", `${"# it's\n".repeat(50_000)}git restore a.ts`],
-    ["nested commands", `${"$(".repeat(50_000)}git restore a.ts`],
+    ["options", `git ${"-C -a ".repeat(200_000)}restore a.ts`],
+    ["git", `${"git -C ".repeat(200_001)}x status; git restore a.ts`],
+    ["heredocs that never end", `${"cat <<a\n".repeat(200_000)}git restore a.ts`],
+    ["quotes", `${"'a' \"b\" ".repeat(200_000)}; git restore a.ts`],
+    ["comments", `${"# it's\n".repeat(200_000)}git restore a.ts`],
+    ["commands in it, side by side", `${"$(a) ".repeat(200_000)}; git restore a.ts`],
   ])(
-    "reads a command with 50,000 %s in time",
+    "reads a command with 200,000 %s in time",
     (_, command) => {
-      expect(bashHooks(template).map((hook) => runHook(hook, command).status)).toStrictEqual([2]);
+      expect(bashHooks(template).map((hook) => runHook(hook, command))).toStrictEqual([
+        { status: 2, said: LOSES_WORK },
+      ]);
     },
     20_000,
   );
 
+  it.each([
+    [50, LOSES_WORK],
+    [
+      50_000,
+      "The hook that looks for git restore can't read this command, so it doesn't run. RangeError: its commands are nested too deep",
+    ],
+  ])("answers a git restore that is %i commands deep", (depth, said) => {
+    const input = bashCall(`${"$(".repeat(depth)}git restore a.ts${")".repeat(depth)}`);
+    expect(bashHooks(template).map((hook) => runHookOn(hook, input))).toStrictEqual([{ status: 2, said }]);
+  });
+
+  // Claude Code starts the hook and then writes to it, so the hook can read before the command is there.
+  it("waits for a command that comes late and in parts", async () => {
+    const tellWhenRead = `
+      const { get } = Object.getOwnPropertyDescriptor(process, "stdin");
+      const read = function (...args) {
+        process.stdout.write("reads");
+        return Object.getPrototypeOf(this).read.apply(this, args);
+      };
+      const getAndWatch = () => Object.assign(get.call(process), { read });
+      Object.defineProperty(process, "stdin", { configurable: true, enumerable: true, get: getAndWatch });`;
+    const env = {
+      ...process.env,
+      NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(tellWhenRead)}`,
+    };
+    for (const hook of bashHooks(template)) {
+      const child = spawn(hook.command, argsOf(hook), { env });
+      const said: string[] = [];
+      child.stderr.on("data", (part) => said.push(String(part)));
+      const closed = once(child, "close");
+      await Promise.race([once(child.stdout, "data"), closed]);
+      const input = bashCall("echo restored");
+      child.stdin.write(input.slice(0, 20));
+      child.stdin.end(input.slice(20));
+      expect({ closed: await closed, said }).toStrictEqual({ closed: [0, null], said: [] });
+    }
+  });
+
+  it("reads a command of 1 MB", () => {
+    const long = "x".repeat(1_000_000);
+    const run = (command: string): unknown => bashHooks(template).map((hook) => runHook(hook, command).status);
+    expect(run(`echo restored ${long}`)).toStrictEqual([0]);
+    expect(run(`echo ${long}; git restore a.ts`)).toStrictEqual([2]);
+  });
+
   it("says what to do in place of a git restore that it stops", () => {
-    expect(bashHooks(template).map((hook) => runHook(hook, "git restore src/a.ts").said)).toStrictEqual([
-      "git restore throws away changes that no commit has: commit them first. To only take a file out of the next commit, use git restore --staged.",
-    ]);
+    expect(bashHooks(template).map((hook) => runHook(hook, "git restore src/a.ts").said)).toStrictEqual([LOSES_WORK]);
   });
 
   it("stops this repository's Go module and Blood kit tags, and no branch or path beside them", () => {

@@ -185,6 +185,18 @@ describe("auditDiff", () => {
     "apps/web/CLAUDE.md",
     "REVIEW.md",
     "deploy/kubernetes_test.go",
+    "deploy/chart/helm_drain_test.go",
+    "architecture_test.go",
+    "Makefile",
+    "blood-lint.json",
+    "buf.yaml",
+    "zizmor.yml",
+    ".github/actionlint.yaml",
+    "scripts/code-shape.ts",
+    "scripts/install-blood.sh",
+    // The version and the SHA-256 of each tool that checks.
+    "tools/tools.tsv",
+    "kits/repo/tools/tools.tsv",
     // What drives the app, and the list of flows it must reach.
     "scripts/verify-cli.ts",
     "scripts/feature-map.ts",
@@ -208,6 +220,12 @@ describe("auditDiff", () => {
         "docs/hooks/use-pay.md",
         "deploy/pay_test.go",
         "deploy/web.yaml",
+        "deploy/buf-values.yaml",
+        "docs/Makefile.md",
+        "scripts/install-fonts.sh",
+        "src/architecture.go",
+        "src/code-shape.ts",
+        "data/tools.tsv",
       ]
         .map((file) => change(file, "+pay();"))
         .join("") + change("a.test.ts", "-expect(a).toBe(1);", "+expect(a).toBe(2);");

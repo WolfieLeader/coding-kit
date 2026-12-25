@@ -5,24 +5,29 @@
  * (https://code.claude.com/docs/en/permissions).
  *
  * It reads the command as typed. It can't see a `git restore` that only the shell puts together: one inside a string
- * (`sh -c "…"`, `eval "…"`), a variable (`$g restore a.ts`), an alias of the shell or of git, or a script that runs it.
+ * (`sh -c "…"`, `eval "…"`), a heredoc that a shell runs (`bash <<'EOF'`), a variable (`$g restore a.ts`), an alias of
+ * the shell or of git, or a script that runs it.
  *
  * The name ends in `.mts` because Node reads `.ts` as CommonJS in a package that is CommonJS, and then `import` fails.
  */
 
-import { readFileSync } from "node:fs";
 import process from "node:process";
+import { text } from "node:stream/consumers";
 
 /** A heredoc whose text starts on the next line. When its name has quotes, `$(…)` in it is text too. */
 type Heredoc = { readonly name: string; readonly quoted: boolean };
 
 const HEREDOC_RE = /<-?[ \t]*(["'\\]?)([\w.-]+)["']?/y;
 
+/** Far deeper than a real command, and far less than what Node can call. */
+const MAX_DEPTH = 200;
+
 /** The commands in a piece of shell, each as the words that it gets: without quotes, comments and redirects. */
 function commandsOf(shell: string): readonly (readonly string[])[] {
   const commands: string[][] = [];
   let heredocs: Heredoc[] = [];
   let at = 0;
+  let depth = 0;
 
   const lineEnd = (from: number): number => {
     const end = shell.indexOf("\n", from);
@@ -76,6 +81,8 @@ function commandsOf(shell: string): readonly (readonly string[])[] {
   }
 
   function readCode(close = ""): void {
+    depth += 1;
+    if (depth > MAX_DEPTH) throw new RangeError("its commands are nested too deep");
     let words: string[] = [];
     let word: string | undefined;
     let isRedirect = false;
@@ -144,6 +151,7 @@ function commandsOf(shell: string): readonly (readonly string[])[] {
       }
     }
     endCommand();
+    depth -= 1;
   }
 
   readCode();
@@ -209,7 +217,9 @@ function stop(reason: string): void {
 }
 
 try {
-  const losesWork = commandsOf(commandOf(JSON.parse(readFileSync(0, "utf8")))).some((words) => {
+  // `readFileSync(0)` fails when the command isn't there yet, or is longer than a pipe holds.
+  const command = commandOf(JSON.parse(await text(process.stdin)));
+  const losesWork = commandsOf(command).some((words) => {
     const args = restoreArgs(words);
     return args !== undefined && changesFiles(args);
   });
