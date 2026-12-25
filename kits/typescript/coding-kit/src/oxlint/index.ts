@@ -794,6 +794,7 @@ function buildConfigForLayers(
   kitLayers: readonly DecisionLayerName[],
   options: {
     readonly isBaseIncluded: boolean;
+    readonly isTypeChecked?: boolean;
     readonly choices: StackChoices;
     readonly pluginSpecifier?: string;
     readonly paths?: CodingKitPaths;
@@ -1207,7 +1208,7 @@ function buildConfigForLayers(
     config.categories = { ...ALL_CATEGORIES_OFF };
     config.options = {
       typeAware: true,
-      typeCheck: false,
+      typeCheck: options.isTypeChecked === true,
       denyWarnings: true,
       reportUnusedDisableDirectives: "error",
     };
@@ -1394,6 +1395,7 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions): OxlintCo
   const units = packageUnits(options, root);
   return buildConfigForLayers(units.length === 0 ? root.layers : ["base"], {
     isBaseIncluded: true,
+    isTypeChecked: options.typeCheck === true,
     choices: root,
     extraPlugins: [...(options.plugins ?? [])],
     extraJsPlugins: [...(options.jsPlugins ?? [])],

@@ -298,8 +298,13 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
     );
   }
 
-  // This script runs its steps and takes its lock with the code in kits/repo/verify.
-  if (matches(/^(?:\.github\/scripts\/verify(?:\.test)?\.ts$|kits\/repo\/verify\/.*\.ts$)/)) {
+  // This script runs its steps and takes its lock with the code in kits/repo/verify, which keeps a list of
+  // locked rules that has to agree with the package's two.
+  if (
+    matches(
+      /^(?:\.github\/scripts\/(?:verify(?:\.test)?|locked-rules\.test)\.ts$|kits\/repo\/verify\/.*\.ts$|kits\/typescript\/coding-kit\/src\/(?:oxlint\/effective-config|plugin\/rules\/disable-needs-reason)\.ts$)/,
+    )
+  ) {
     steps.push({
       name: "verify unit tests",
       program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
@@ -312,6 +317,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
         "--exclude",
         ".local/**",
         ".github/scripts/verify.test.ts",
+        ".github/scripts/locked-rules.test.ts",
       ],
     });
   }

@@ -184,6 +184,8 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
       reportUnusedDisableDirectives: "error",
     });
 
+    expect(defineCodingKitConfig({ ...NODE, typeCheck: true }).options).toEqual({ ...base.options, typeCheck: true });
+
     expect(base.jsPlugins).toEqual([codingKitPlugin(), "eslint-plugin-regexp"]);
     expect(base.rules?.["regexp/no-super-linear-backtracking"]).toBe("error");
 
