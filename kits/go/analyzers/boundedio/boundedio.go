@@ -142,7 +142,7 @@ func findLimits(pass *analysis.Pass, files []*ast.File) *limits {
 	}
 
 	if len(l.limited) > 0 {
-		l.addHelpers(files)
+		l.addHelpers(files, pass.Pkg.Name() != "main")
 	}
 
 	return l
@@ -327,12 +327,14 @@ func (l *limits) usesIn(files []*ast.File) map[*ast.FuncDecl][]use {
 }
 
 // addHelpers adds the functions that get a limited request from every place that uses them. One that is
-// passed on as a value can get any, and so can an exported one, from another package.
-func (l *limits) addHelpers(files []*ast.File) {
+// passed on as a value can get any, and so can an exported one outside package main, from another package.
+func (l *limits) addHelpers(files []*ast.File, canBeImported bool) {
 	uses, helpers := l.usesIn(files), map[*ast.FuncDecl]bool{}
 	isLimited := func(u use) bool { return u.isLimited || u.passes && l.functions[u.in] }
 
-	maps.DeleteFunc(uses, func(fn *ast.FuncDecl, _ []use) bool { return fn.Name.IsExported() })
+	if canBeImported {
+		maps.DeleteFunc(uses, func(fn *ast.FuncDecl, _ []use) bool { return fn.Name.IsExported() })
+	}
 
 	// First those that some place hands a limited request, and then without those that another place doesn't.
 	for again := true; again; {

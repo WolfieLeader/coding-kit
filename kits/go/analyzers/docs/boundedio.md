@@ -82,8 +82,8 @@ A middleware of your own that sets `r.Body = http.MaxBytesReader(w, r.Body, n)` 
 | `read(r)`, and each place in the package that calls it sets the limit before | ✅ passes |
 | `read(r)`, and one place calls it without a limit | 🛑 reported |
 | `read`, handed on as a value | 🛑 reported: any request can reach it |
-| `ReadJSON(r)`, exported | 🛑 reported: another package can call it without a limit |
+| `ReadJSON(r)`, exported outside `package main` | 🛑 reported: another package can call it without a limit |
 
-So keep such a helper unexported, or set the limit in the helper itself.
+So keep such a helper unexported (outside `package main`), or set the limit in the helper itself.
 
 **It can't see** a limit that another package sets, such as a middleware of your router. Set one in the handler too, or read the body through the kit's [`validate`](../../validate/README.md) module.

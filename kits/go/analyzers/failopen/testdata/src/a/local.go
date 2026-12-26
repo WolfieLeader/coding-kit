@@ -301,3 +301,18 @@ func canRefund() bool {
 	}
 	return ok
 }
+
+func canWrite(tries int) bool {
+	n := 0
+again:
+	ok, err := check()
+	if err != nil {
+		ok = true
+		if n < tries {
+			n++
+			goto again
+		}
+	}
+	ok = cached()
+	return ok
+}

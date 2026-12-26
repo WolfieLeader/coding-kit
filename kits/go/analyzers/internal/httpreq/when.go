@@ -612,7 +612,7 @@ func (s *Scope) Skips(from, later ast.Node) bool {
 		}
 
 		if branch.Tok == token.GOTO {
-			if to := s.Info.Uses[branch.Label].Pos(); to < from.Pos() || later.Pos() < to {
+			if later.Pos() < s.Info.Uses[branch.Label].Pos() {
 				return true
 			}
 		} else if later.End() <= s.target(branch, nil).End() {

@@ -13,7 +13,7 @@ func TestAnalyzer(t *testing.T) {
 
 	for _, pkg := range []string{
 		"a", "dispatch", "keeper", "limited", "limiter", "middleware", "ownlimit", "ownlimitboth", "ownlimitcallback", "ownlimitcalls", "ownlimitclone",
-		"ownlimitcontext", "ownlimitcopy", "ownlimitexported", "ownlimitfunc", "ownlimitfuncs", "ownlimitgin", "ownlimitgincopy", "ownlimithelper", "ownlimitiface", "ownlimitshared", "perhandler", "server", "table",
+		"ownlimitcontext", "ownlimitcopy", "ownlimitexported", "ownlimitfunc", "ownlimitfuncs", "ownlimitgin", "ownlimitgincopy", "ownlimithelper", "ownlimitiface", "ownlimitmain", "ownlimitshared", "perhandler", "server", "table",
 	} {
 		t.Run(pkg, func(t *testing.T) {
 			t.Parallel()
