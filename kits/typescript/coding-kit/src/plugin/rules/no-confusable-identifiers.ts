@@ -24,10 +24,13 @@ const CONFUSABLE_CODEPOINTS = new Set([
 ]);
 
 /**
- * `Δt`, `θmax` and `ωmin`: ASCII, and the Greek letters of formulas that look like none of it. `σ` and `γ` are left out,
- * since Unicode lists them as look-alikes of `o` and `y` (https://www.unicode.org/Public/security/latest/confusables.txt).
+ * `Δt`, `θmax` and `τ_1`: the Greek letters of formulas, beside one Latin letter or a word that says which value it is.
+ * Inside a longer word each of them reads as a Latin letter: `usεr`, `τoken`. Only `Δ`, a change, may start any name.
+ * `σ` and `γ` are left out, since Unicode lists them as look-alikes of `o` and `y`
+ * (https://www.unicode.org/Public/security/latest/confusables.txt).
  */
-const FORMULA_NAME = /^[\w$ΓΔΘΛΞΠΣΦΨΩβδεζηθλμξπςτφψω]+$/;
+const FORMULA_NAME =
+  /^(?:[$_]*Δ\w+|(?:[\d$_ΓΔΘΛΞΠΣΦΨΩβδεζηθλμξπςτφψω]|(?<![A-Za-z])(?:[A-Za-z]|[Aa]vg|[Ee]nd|[Mm]ax|[Mm]in|[Ss]tart)(?![A-Za-z]))+)$/;
 
 function isFullwidthAsciiLetter(cp: number): boolean {
   return (cp >= 0xff21 && cp <= 0xff3a) || (cp >= 0xff41 && cp <= 0xff5a);

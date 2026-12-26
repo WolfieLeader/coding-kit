@@ -2233,6 +2233,9 @@ tester.run("database-clock (consts, another set, and createdAt)", getRule("datab
     "cache.set({ expiresAt: new Date() });",
     "new Map().set({ expiresAt: new Date() }, row);",
     "form.update().set({ sentAt: new Date() });",
+    "const row = { startedAt: new Date() }; Object.values(row);",
+    "new Sheet().values({ sentAt: new Date() });",
+    "const sheet = sheet.rows(); sheet.values({ sentAt: new Date() });",
     'timestamp("createdAt").notNull().defaultNow();',
     "const now = await readClock(tx); await tx.update(orders).set({ paidAt: now });",
     "const now = new Date(paid); await db.update(orders).set({ paidAt: now });",
@@ -2246,6 +2249,8 @@ tester.run("database-clock (consts, another set, and createdAt)", getRule("datab
       "const row = { id, paidAt: new Date() }; await db.insert(orders).values([row]);",
       "const changes = { paidAt: new Date() }; await db.with(recent).update(orders).set(changes);",
       "const query = db.update(orders); await query.set({ paidAt: new Date() });",
+      "const query = db.insert(orders); await query.values({ paidAt: new Date() });",
+      "await db.insert(orders).overridingSystemValue().values({ paidAt: new Date() });",
       // One mistake, and one report.
       "const now = new Date(); await db.insert(orders).values({ createdAt: now, updatedAt: now });",
       "const row = { paidAt: new Date() }; await db.insert(orders).values(row).onConflictDoUpdate({ target: orders.id, set: row });",
@@ -2340,6 +2345,10 @@ tester.run("no-confusable-identifiers (a letter of a formula)", getRule("no-conf
     "const max\u03B8_2 = 1;",
     "const $\u03BB1 = 1;",
     "class Wave { #\u03C9min = 1; }",
+    "const \u0394time = 1;",
+    "const \u03B50 = 1;",
+    "const \u03C4_max = 1;",
+    "const x\u03B8 = 1;",
   ],
   invalid: reported("confusable", [
     // These look like o, y, a, v and p.
@@ -2348,6 +2357,12 @@ tester.run("no-confusable-identifiers (a letter of a formula)", getRule("no-conf
     "const \u0394\u03B1mount = 1;",
     "const \u03BDalue = 1;",
     "const \u03C1age = 1;",
+    // Any letter of a Greek alphabet reads as a Latin one inside a word.
+    "const us\u03B5r = 1;",
+    "const \u03C4oken = 1;",
+    "const toke\u03B7 = 1;",
+    "const stat\u03BCs = 1;",
+    "const max\u03C4oken = 1;",
     // A Cyrillic letter, and a Latin one that isn't ASCII, beside the letter of a formula.
     "const \u0394\u0430t = 1;",
     "const \u0394\u0251t = 1;",
@@ -2360,6 +2375,7 @@ tester.run("nextjs-security (headers that are written out)", getRule("nextjs-sec
     'export const proxy = () => NextResponse.next({ headers: { "x-robots-tag": "noindex", "X-Frame-Options": "DENY" } });',
     'const HEADERS = { "x-robots-tag": "noindex" };\nexport const proxy = () => NextResponse.next({ headers: HEADERS });',
     'const TAG = "noindex";\nexport const proxy = () => NextResponse.next({ headers: { "x-robots-tag": TAG } });',
+    'const H = { "x-a": "b" };\nconst G = H;\nexport const proxy = () => NextResponse.next({ headers: G });',
   ].map((code) => nextResponse + code),
   invalid: reported(
     "responseHeaders",
@@ -2371,6 +2387,9 @@ tester.run("nextjs-security (headers that are written out)", getRule("nextjs-sec
       'export const proxy = () => NextResponse.next({ headers: { "Content-Type": "text/html" } });',
       'export const proxy = (request) => { const headers = { "x-a": "b" }; headers.cookie = request.headers.get("cookie"); return NextResponse.next({ headers }); };',
       'export const proxy = (request) => { const headers = { "x-a": "b" }; Object.assign(headers, all(request)); return NextResponse.next({ headers }); };',
+      // The same object under another name.
+      'export const proxy = (request) => { const H = { "x-a": "b" }; const G = H; G.cookie = request.headers.get("cookie"); return NextResponse.next({ headers: H }); };',
+      'export const proxy = (request) => { const H = { "x-a": "b" }; const G = H; H.cookie = request.headers.get("cookie"); return NextResponse.next({ headers: G }); };',
       'export const proxy = (request) => { const init = { headers: { "x-a": "b" } }; init.headers = request.headers; return NextResponse.next(init); };',
     ].map((code) => nextResponse + code),
   ),
@@ -2390,4 +2409,32 @@ tester.run("effect-error-channel (pipe as a function)", getRule("effect-error-ch
     // In a method's pipe the first argument is a step, and the next one handles another value's failure.
     `${PIPE} const user = first.pipe(Effect.tryPromise(() => load(id)), Effect.mapError(toError));`,
   ]),
+});
+
+tester.run("effect-error-channel (a runner at the end of a pipe)", getRule("effect-error-channel"), {
+  valid: [
+    `${PIPE} Effect.succeed(1).pipe(Effect.runPromise);`,
+    `${PIPE} Effect.succeed(1).pipe(Effect.asVoid).pipe(Effect.runFork);`,
+    `${PIPE} Effect.succeed(1).pipe(Effect.runPromiseWith(services));`,
+    `${PIPE} Effect.succeed(1).pipe(runtime.runPromise);`,
+    `${PIPE} Effect.succeed(1).pipe(Effect.provide(live), NodeRuntime.runMain);`,
+    `${PIPE} it("adds", () => Effect.succeed(1).pipe(Effect.runPromise));`,
+    `${PIPE} it("adds", () => { return Effect.succeed(1).pipe(Effect.runPromise); });`,
+    `${PIPE} const run = Effect.gen(function* () { onClose(() => Effect.succeed(1).pipe(Effect.runSync)); });`,
+  ],
+  invalid: [
+    ...reported("floatingEffect", [
+      `${PIPE} Effect.succeed(1).pipe(Effect.asVoid);`,
+      `${PIPE} Effect.succeed(1).pipe(Effect.map(Effect.runSync));`,
+    ]),
+    ...reported("testReturnsEffect", [
+      `${PIPE} it("adds", () => Effect.succeed(1).pipe(Effect.asVoid));`,
+      `${PIPE} it("adds", () => { return Effect.succeed(1).pipe(Effect.asVoid); });`,
+    ]),
+    // It runs, in a runtime of its own.
+    ...reported("nestedRun", [
+      `${PIPE} const run = Effect.gen(function* () { return Effect.succeed(1).pipe(Effect.runPromise); });`,
+      `${PIPE} const run = Effect.gen(function* () { Effect.succeed(1).pipe(Effect.runFork); });`,
+    ]),
+  ],
 });

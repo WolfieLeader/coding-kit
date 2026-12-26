@@ -36,7 +36,8 @@ const CALLBACK_EFFECT_METHODS = new Set([
   "callback",
 ]);
 const GENERATOR_OWNERS = new Set(["gen", "fn", "fnUntraced", "fnUntracedEager"]);
-const EFFECT_RUNNERS = /^run(?:Promise|Sync|Fork|Callback)(?:Exit)?(?:With)?$/;
+/** `Effect.runPromise`, `runtime.runFork` and `NodeRuntime.runMain`. */
+const EFFECT_RUNNERS = /^run(?:Main|(?:Promise|Sync|Fork|Callback)(?:Exit)?(?:With)?)$/;
 const RECOVERY_PIPE_METHOD = /^(?:catch|orElse|match|ignore|option|result|exit|eventually|retry|sandbox)/;
 const BREAK_OWNERS = new Set([
   "SwitchStatement",
@@ -120,23 +121,28 @@ function getEffectMethod(node: AstNode | null | undefined, effectNames: Readonly
   return isEffectModule(callee.object, effectNames) ? getMemberPropertyName(callee) : undefined;
 }
 
+/** What `effect.pipe(…).pipe(…)` starts with, and whether a step handles its failure. A `runner` step runs it. */
 function unwrapPipeChain(
   rawNode: AstNode | null | undefined,
   effectNames: ReadonlySet<string>,
-): { readonly root: AstNode | undefined; readonly hasRecovery: boolean } {
+): { readonly root: AstNode | undefined; readonly hasRecovery: boolean; readonly runner: string | undefined } {
   let current = unwrapExpression(rawNode);
   let hasRecovery = false;
+  let runner: string | undefined;
   while (current?.type === "CallExpression") {
     const callee = unwrapExpression(current.callee);
     if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "pipe") {
       const steps = current.arguments ?? [];
       hasRecovery ||= steps.some((step) => RECOVERY_PIPE_METHOD.test(getStepMethod(step, effectNames)));
+      runner ??= steps
+        .map((step) => nameOf(step.type === "CallExpression" ? step.callee : step))
+        .find((name) => EFFECT_RUNNERS.test(name ?? ""));
       current = unwrapExpression(callee.object);
       continue;
     }
     break;
   }
-  return { root: current, hasRecovery };
+  return { root: current, hasRecovery, runner };
 }
 
 function isEffectVoidOrUndefined(node: AstNode | null | undefined, effectNames: ReadonlySet<string>): boolean {
@@ -662,16 +668,16 @@ export const effectErrorChannel: RuleModule = {
       },
       ExpressionStatement(node) {
         if (!importsEffect) return;
-        const { root } = unwrapPipeChain(node.expression, effectNames);
-        const method = getEffectMethod(root, effectNames);
+        const { root, runner } = unwrapPipeChain(node.expression, effectNames);
+        const method = runner ?? getEffectMethod(root, effectNames);
         if (method !== undefined && !EFFECT_RUNNERS.test(method)) {
           context.report({ node, messageId: "floatingEffect", data: { method } });
         }
       },
       ReturnStatement(node) {
         if (!importsEffect) return;
-        const { root } = unwrapPipeChain(node.argument, effectNames);
-        const method = getEffectMethod(root, effectNames);
+        const { root, runner } = unwrapPipeChain(node.argument, effectNames);
+        const method = runner ?? getEffectMethod(root, effectNames);
         if (method === undefined || EFFECT_RUNNERS.test(method)) return;
         if (enclosingEffectGenerator(node, effectNames) !== undefined) {
           context.report({ node, messageId: "returnEffectInGenerator", data: { method } });
@@ -683,8 +689,8 @@ export const effectErrorChannel: RuleModule = {
       ArrowFunctionExpression(node) {
         if (!importsEffect) return;
         if (isAstNode(node.body) && node.body.type !== "BlockStatement" && isVitestCallback(node)) {
-          const { root } = unwrapPipeChain(node.body, effectNames);
-          const method = getEffectMethod(root, effectNames);
+          const { root, runner } = unwrapPipeChain(node.body, effectNames);
+          const method = runner ?? getEffectMethod(root, effectNames);
           if (method !== undefined && !EFFECT_RUNNERS.test(method)) {
             context.report({ node: node.body, messageId: "testReturnsEffect" });
           }
@@ -776,9 +782,10 @@ export const effectErrorChannel: RuleModule = {
       },
       MemberExpression(node) {
         if (!importsEffect) return;
-        const method = getMemberPropertyName(node);
-        if (method !== "ignoreCause" || !isEffectModule(node.object, effectNames)) return;
-        // Only flag `Effect.ignoreCause` passed as an uncalled pipe step when no prior step in the pipe observed errors.
+        const method = getMemberPropertyName(node) ?? "";
+        const isRunner = EFFECT_RUNNERS.test(method);
+        if ((method !== "ignoreCause" && !isRunner) || !isEffectModule(node.object, effectNames)) return;
+        // Only an uncalled step of a pipe: `CallExpression` reads the others.
         const parent = node.parent;
         if (parent?.type !== "CallExpression" || parent.callee === node) return;
         const pipeCallee = unwrapExpression(parent.callee);
@@ -786,6 +793,13 @@ export const effectErrorChannel: RuleModule = {
           getIdentifierName(pipeCallee) === "pipe" ||
           (pipeCallee?.type === "MemberExpression" && getMemberPropertyName(pipeCallee) === "pipe");
         if (!isPipeCall) return;
+        if (isRunner) {
+          if (enclosingEffectGenerator(node, effectNames) !== undefined) {
+            context.report({ node, messageId: "nestedRun", data: { method } });
+          }
+          return;
+        }
+        // A step before it may have looked at the error.
         const args = parent.arguments ?? [];
         const idx = args.indexOf(node);
         const priorObserved = args.slice(0, idx).some((prev) => {

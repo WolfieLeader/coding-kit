@@ -69,22 +69,33 @@ function unwrapBranchValues(rawNode: AstNode | null | undefined): AstNode[] {
   return [node];
 }
 
-/** What `.values(row)`, `.values([row])`, `db.update(table).set(row)` and `.onConflictDoUpdate({ set: row })` write. */
+/**
+ * Whether `db.insert(orders)` is what a chain starts with, also through a const and
+ * `db.insert(orders).overridingSystemValue()`. `Object.values(row)`, a cache and a `Map` write to no table.
+ */
+function isWriteTo(node: AstNode | null | undefined, method: "insert" | "update", context: RuleContext): boolean {
+  let call = resolveConstExpr(node, context);
+  for (let depth = 0; depth < 4 && call?.type === "CallExpression"; depth += 1) {
+    const callee = unwrapExpression(call.callee);
+    if (getMemberPropertyName(callee) === method) return call.arguments?.[0] !== undefined;
+    call = resolveConstExpr(callee?.object, context);
+  }
+  return false;
+}
+
+/** What `db.insert(table).values(row)`, `.values([row])`, `db.update(table).set(row)` and `.onConflictDoUpdate({ set: row })` write. */
 function writtenRows(call: AstNode, context: RuleContext): readonly AstNode[] {
   const callee = unwrapExpression(call.callee);
   const given = resolveConstExpr(call.arguments?.[0], context);
   let rows: readonly (AstNode | null | undefined)[] = [];
   switch (getMemberPropertyName(callee)) {
     case "values":
-      rows = given?.type === "ArrayExpression" ? (given.elements ?? []) : [given];
+      if (isWriteTo(callee?.object, "insert", context))
+        rows = given?.type === "ArrayExpression" ? (given.elements ?? []) : [given];
       break;
-    case "set": {
-      // A cache and a `Map` have a `set` too.
-      const update = resolveConstExpr(callee?.object, context);
-      const isUpdate = getMemberPropertyName(unwrapExpression(update?.callee)) === "update";
-      if (isUpdate && update?.arguments?.[0] !== undefined) rows = [given];
+    case "set":
+      if (isWriteTo(callee?.object, "update", context)) rows = [given];
       break;
-    }
     case "onConflictDoUpdate": {
       const set = getObjectProperty(given, "set")?.value;
       if (isAstNode(set)) rows = [set];

@@ -10,7 +10,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | --- | --- | --- | --- | --- | --- | --- |
 | `env-only-in-config` | 🔧 noisy | 11.4 | 666 | 25 | 80% |  |
 | `no-real-time-wait-in-tests` | 🔧 noisy | 11.2 | 391 | 27 | 66% | 2 |
-| `effect-error-channel` | 🔧 noisy | 9.4 | 286 | 13 | 61% | 3 |
+| `effect-error-channel` | 🔧 noisy | 9.4 | 285 | 13 | 61% | 3 |
 | `require-catch-binding` | 🔧 noisy | 9.3 | 541 | 20 | 80% | 3 |
 | `require-fetch-deadline` | 🔧 noisy | 5.4 | 169 | 24 | 62% | 3 |
 | `require-select-columns` | 🔧 noisy | 3.0 | 165 | 85 | 78% | 3 |
