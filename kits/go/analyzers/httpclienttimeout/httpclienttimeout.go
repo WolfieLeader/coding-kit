@@ -126,7 +126,7 @@ func isLimit(info *types.Info, field string, value ast.Expr) bool {
 	}
 
 	if lit, ok := value.(*ast.CompositeLit); ok {
-		return len(lit.Elts) > 0
+		return len(lit.Elts) > 0 || !typeutil.IsNamedType(info.TypeOf(lit), "net/http", "Transport")
 	}
 
 	obj := clientVar(info, value)

@@ -23,6 +23,24 @@ func badTransports() {
 	h.client.Transport = nil
 }
 
+type withEnd struct{}
+
+func (withEnd) RoundTrip(req *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithTimeout(req.Context(), time.Second)
+	defer cancel()
+
+	return http.DefaultTransport.RoundTrip(req.WithContext(ctx))
+}
+
+// A transport of the program's own says for itself how long it waits.
+func goodTransports() {
+	_ = &http.Client{Transport: withEnd{}}
+	_ = &http.Client{Transport: &withEnd{}}
+
+	client := &http.Client{}
+	client.Transport = withEnd{}
+}
+
 func goodWhole(limit time.Duration) (*http.Client, http.Client) {
 	var c http.Client
 
