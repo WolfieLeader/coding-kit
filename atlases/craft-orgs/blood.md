@@ -1,6 +1,6 @@
 # Blood (`blood-lang.org` / `anomalyco/blood`)
 
-Facts gathered on 2026-12-18 from `https://blood-lang.org/`, `https://github.com/anomalyco/blood`, and the public Blood-authored repositories `anomalyco/thorn`, `anomalyco/casket`, and `anomalyco/bpack`. The compiler came out on 2026-12-22, and the first section is about it. What other programs were rewritten in Blood is in [blood-ports.md](blood-ports.md).
+Facts gathered on 2026-12-18 from `https://blood-lang.org/`, `https://github.com/anomalyco/blood`, and the public Blood-authored repositories `anomalyco/thorn`, `anomalyco/casket`, and `anomalyco/bpack`. The compiler came out on 2026-12-22, and the first section is about it. The `thorn` section was read again on 2026-12-26. What other programs were rewritten in Blood is in [blood-ports.md](blood-ports.md).
 
 ## The public compiler, 0.0.19
 
@@ -67,10 +67,19 @@ Source: `anomalyco/casket` `README.md` (`4` stars, pushed 2026-12-18).
 
 ### `thorn` — package manager and build system
 
-Source: `anomalyco/thorn` `README.md` (`83` stars, pushed 2026-12-18).
+Source: `anomalyco/thorn` at [`09cbc7b`](https://github.com/anomalyco/thorn/tree/09cbc7b63f8d21a33768423d40206fd404f372fa), its releases and its issues, read on 2026-12-26 and not run (`142` stars, pushed 2026-12-26; `83` stars on 2026-12-18).
 
 - **Purpose:** Installs CLI tools for Linux x86-64 and Apple Silicon (macOS 26+) into immutable versioned store directories from JavaScript recipes. Built in Blood (`src/api.blood`), evaluating JS recipes via **Psychoscript** and executing isolated build actions via **Casket**.
+- **Version and age:** the repository was created on 2026-12-15. The newest of its 20 tags is `v0.3.15` (2026-12-26), seven releases after `v0.3.8` (2026-12-18). The 0.1 lockfile needs [`thorn update`](https://github.com/anomalyco/thorn/blob/09cbc7b63f8d21a33768423d40206fd404f372fa/README.md) after an upgrade.
+- **License:** the repository has no license file, and GitHub's license API finds none. [`THIRD_PARTY.md`](https://github.com/anomalyco/thorn/blob/09cbc7b63f8d21a33768423d40206fd404f372fa/THIRD_PARTY.md) covers only what the binary bundles.
+- **Release files:** binaries for Linux x86-64 and macOS arm64, with `SHA256SUMS` and a signature for each. Windows x64 builds from source only, and runs neither `script` steps nor fetch steps ([`WINDOWS.md`](https://github.com/anomalyco/thorn/blob/09cbc7b63f8d21a33768423d40206fd404f372fa/WINDOWS.md)).
 - **Two-phase fetch/build reproducibility:** Networked fetch steps run separately from offline build steps (recommending `--ignore-scripts` during fetch and running builds offline). `thorn lock` records canonical digests of fetch outputs in `thorn.lock` and fails if a subsequent fetch differs (`fetch output differs from thorn.lock`). `THORN_OFFLINE=1` fails any fetch step that is not already cached.
+- **Sandbox limits:** the README says "Only use trusted recipes. The sandbox isolates build inputs; it isn't a boundary for hostile programs." [`MACOS.md`](https://github.com/anomalyco/thorn/blob/09cbc7b63f8d21a33768423d40206fd404f372fa/MACOS.md) calls the macOS sandbox "weaker than Linux's": it has no PID namespace, so a process that calls `setsid` outlives the build and can still write files it opened in the output.
+- **Cache limits:** a restored cache record is checked by its digest, which "doesn't authenticate the publisher". Issues open on 2026-12-26, as reported there:
+  - [#15](https://github.com/anomalyco/thorn/issues/15): two hours after `v0.3.15`, the binary cache held 28 of 95 approved builds, so `thorn run hello` compiled `gcc`.
+  - [#16](https://github.com/anomalyco/thorn/issues/16): one build blocks every other `thorn` process on the machine, also for unrelated packages.
+  - [#17](https://github.com/anomalyco/thorn/issues/17): sources are downloaded before the cache is asked, about 100 MB for a cached `fzf`.
+  - [#14](https://github.com/anomalyco/thorn/issues/14): unpacking `gcc` fails on NixOS, which has no `C.UTF-8` locale in `/usr/lib/locale`.
 - **CLI ergonomics and exit codes:** `--json` on any command prints structured results or errors to stdout while progress goes to stderr; supports `NO_COLOR=1`; uniform exit codes (`0` success, `1` op failed, `2` usage error, `3` build failed, `130` cancelled).
 - **Offline test suite:** `tests/all.sh` runs offline tests against loopback HTTPS servers and disposable keys, ignoring inherited `THORN_*` env vars (`tests/lib.sh`); platform-specific skips exit `77`.
 
