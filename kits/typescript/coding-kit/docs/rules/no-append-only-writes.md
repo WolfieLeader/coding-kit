@@ -42,4 +42,4 @@ The examples use:
 
 ## Details
 
-Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables, in Drizzle calls, in `sql` templates and in the text of `.query(…)` and `.execute(…)`.
+Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables, in Drizzle calls, in `sql` templates and in the text of `.query(…)`, `.query({ text })`, `.execute(…)` and Prisma's `$executeRawUnsafe(…)` and `$queryRawUnsafe(…)`.

@@ -6,6 +6,7 @@ import {
   getStringValue,
   isAstNode,
   nameOf,
+  resolveConstExpr,
   unwrapExpression,
   walkAst,
   type AstComment,
@@ -42,12 +43,20 @@ const PROBES = new Set([
   "unlinkSync",
   "writeText",
 ]);
-/** Is this package there? `require.resolve`, `import.meta.resolve` and `createRequire(url).resolve`, and no promise's `resolve`. */
-const FINDS_MODULE = /^(?:import\.meta|(?:module\.)?createRequire\([^]*\)|\w*[rR]equire)\.resolve$/;
 /** `setCopied(true)` after `await navigator.clipboard.writeText(url)`: it shows the answer, and it doesn't throw. */
 const SHOWS = /^(?:clearTimeout|set[A-Z]\w*|toast)$/;
 /** `const text = readFileSync(path); return JSON.parse(text);`: more than this and the catch hides other failures. */
 const MOST_STATEMENTS = 2;
+
+/**
+ * What has a `resolve` that asks whether a package is there: `require`, `import.meta` and `createRequire(url)`, also in a
+ * const. A promise's `resolve` and `path.resolve` ask nothing.
+ */
+function findsModules(node: AstNode | null | undefined, context: RuleContext): boolean {
+  if (/[rR]equire$/.test(getIdentifierName(unwrapExpression(node)) ?? "")) return true;
+  const made = resolveConstExpr(node, context);
+  return made?.type === "MetaProperty" || (made?.type === "CallExpression" && nameOf(made.callee) === "createRequire");
+}
 
 /** True when a `try` only asks a question that a throw answers with no: is this JSON, a URL, a file that exists? */
 function isProbe(tryBlock: AstNode | null | undefined, context: RuleContext): boolean {
@@ -68,7 +77,7 @@ function isProbe(tryBlock: AstNode | null | undefined, context: RuleContext): bo
     const name = getMemberPropertyName(callee) ?? getIdentifierName(callee) ?? "";
     probes ||= owner === "JSON" && name === "stringify" && isAlone(node);
     probes ||= PROBES.has(name) || PROBES.has(owner ?? "") || PROBES.has(`${owner ?? ""}.${name}`);
-    probes ||= name === "resolve" && FINDS_MODULE.test(context.sourceCode.getText(callee));
+    probes ||= name === "resolve" && findsModules(callee?.object, context);
   });
   return probes;
 }

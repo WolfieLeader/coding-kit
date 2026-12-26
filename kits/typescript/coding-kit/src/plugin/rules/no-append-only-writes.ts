@@ -2,7 +2,9 @@ import {
   nameOf,
   getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
   getStringValue,
+  isAstNode,
   isTransparentWrapper,
   resolveConstExpr,
   unwrapExpression,
@@ -91,8 +93,8 @@ function getRawSqlText(node: AstNode | undefined, tables: ReadonlySet<string>): 
   return getStringValue(target) ?? (target?.type === "TemplateLiteral" ? templateText(target, tables) : undefined);
 }
 
-/** They send a text to the database as it is: `pool.query("…")` and `db.execute("…")`. */
-const SENDS_TEXT = new Set(["execute", "query"]);
+/** They send a text to the database as it is: `pool.query("…")`, `db.execute("…")` and Prisma's unsafe calls. */
+const SENDS_TEXT = new Set(["$executeRawUnsafe", "$queryRawUnsafe", "execute", "query"]);
 
 export const noAppendOnlyWrites: RuleModule = {
   meta: {
@@ -159,7 +161,10 @@ export const noAppendOnlyWrites: RuleModule = {
 
         const isRaw = method === "raw" && sqlTags.has(getIdentifierName(unwrapExpression(callee.object)) ?? "");
         if (!isRaw && !SENDS_TEXT.has(method)) return;
-        const rawText = getRawSqlText(resolveConstExpr(firstArg, context), tables);
+        const given = resolveConstExpr(firstArg, context);
+        // `pool.query({ text })` of node-postgres, and `{ sql }` of mysql2.
+        const field = (getObjectProperty(given, "text") ?? getObjectProperty(given, "sql"))?.value;
+        const rawText = getRawSqlText(isAstNode(field) ? resolveConstExpr(field, context) : given, tables);
         const hit = rawText === undefined ? undefined : findSqlAppendOnlyViolation(rawText, sqlTables);
         if (hit !== undefined) {
           context.report({ node, messageId: "immutableWrite", data: { table: hit } });

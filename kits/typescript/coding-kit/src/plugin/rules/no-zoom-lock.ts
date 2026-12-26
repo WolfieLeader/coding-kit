@@ -1,6 +1,6 @@
 import {
   closest,
-  getIdentifierName,
+  findVariable,
   getPropertyName,
   getStringValue,
   isAstNode,
@@ -62,20 +62,25 @@ function isInsideMetaJsxAttribute(node: AstNode): boolean {
   return current?.type === "JSXOpeningElement" && isMetaElement(current);
 }
 
-/** Next.js reads an exported `viewport`, or what an exported `generateViewport` returns. */
-function isNextViewport(object: AstNode | null | undefined): boolean {
+/** Next.js reads an exported `viewport`, or what an exported `generateViewport` returns, also through `export { viewport }`. */
+function isNextViewport(object: AstNode | null | undefined, context: RuleContext): boolean {
   const maker = closest(object, ({ type }) => type === "VariableDeclarator" || type === "FunctionDeclaration");
   const statement = maker?.type === "VariableDeclarator" ? maker.parent : maker;
-  const name = getIdentifierName(maker?.id) ?? "";
-  return /^(?:viewport|generateViewport)$/.test(name) && statement?.parent?.type === "ExportNamedDeclaration";
+  const uses = maker?.id == null ? [] : (findVariable(maker.id, context)?.references ?? []);
+  const exported = uses.map(({ identifier: { parent } }) =>
+    parent?.type === "ExportSpecifier" ? parent.exported : null,
+  );
+  if (statement?.parent?.type === "ExportNamedDeclaration") exported.push(maker?.id);
+  return exported.some((name) => /^(?:viewport|generateViewport)$/.test(getPropertyName(name) ?? ""));
 }
 
-/** `maximumScale: 1` and `userScalable: false`. */
+/** `maximumScale: 1`, `userScalable: false` and `userScalable: "no"`. Next.js leaves the number 0 out of the tag. */
 function locksZoom(property: AstNode, context: RuleContext): boolean {
   const value = isAstNode(property.value) ? property.value : undefined;
   const key = getPropertyName(property.key, Boolean(property.computed));
-  if (key === "userScalable") return resolveStaticBoolean(value, context) === false;
-  const scale = key === "maximumScale" ? resolveConstExpr(value, context)?.value : undefined;
+  const given = resolveConstExpr(value, context)?.value;
+  if (key === "userScalable") return resolveStaticBoolean(value, context) === false || given === "no" || given === "0";
+  const scale = key === "maximumScale" ? given : undefined;
   return typeof scale === "number" && scale <= 1;
 }
 
@@ -105,7 +110,7 @@ export const noZoomLock: RuleModule = {
     return {
       // `export const viewport = { maximumScale: 1 }`
       Property(node) {
-        if (!locksZoom(node, context) || !isNextViewport(node.parent)) return;
+        if (!locksZoom(node, context) || !isNextViewport(node.parent, context)) return;
         context.report({ node, messageId: "zoomLock", data: { directive: context.sourceCode.getText(node) } });
       },
       JSXOpeningElement(node) {

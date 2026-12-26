@@ -3,6 +3,7 @@ import {
   findVariable,
   getMemberPropertyName,
   getObjectProperty,
+  getPropertyName,
   isAstNode,
   resolveConstExpr,
   resolveStaticBoolean,
@@ -39,19 +40,30 @@ function withTimezone(args: readonly AstNode[], context: RuleContext): boolean {
   });
 }
 
-/** `serial` in `pgTable("orders", (t) => ({ id: t.serial() }))`, also for a table of `pgTableCreator`. */
+/** `pgTable`, `createTable` of `pgTableCreator`, and `auth.table` of `pgSchema("auth")`. */
+function makesTable(callee: AstNode | null | undefined, tracker: ModuleImportTracker, context: RuleContext): boolean {
+  if (tracker.resolveCallName(callee, context) === "pgTable") return true;
+  const maker = resolveConstExpr(callee, context);
+  const isOfSchema = getMemberPropertyName(maker) === "table";
+  const made = isOfSchema ? resolveConstExpr(maker?.object, context) : maker;
+  const from = made?.type === "CallExpression" ? tracker.resolveCallName(made.callee, context) : undefined;
+  return from === (isOfSchema ? "pgSchema" : "pgTableCreator");
+}
+
+/** `serial` in `pgTable("orders", (t) => ({ id: t.serial() }))` and `pgTable("orders", ({ serial }) => ({ id: serial() }))`. */
 function callbackBuilder(call: AstNode, tracker: ModuleImportTracker, context: RuleContext): string | undefined {
   const callee = unwrapExpression(call.callee);
-  const builders = unwrapExpression(callee?.object);
-  const defined = builders?.type === "Identifier" ? findVariable(builders, context)?.defs?.[0] : undefined;
+  const root = callee?.type === "MemberExpression" ? unwrapExpression(callee.object) : callee;
+  const defined = root?.type === "Identifier" ? findVariable(root, context)?.defs?.[0] : undefined;
   const fn = defined?.node;
   const table = fn?.parent?.type === "CallExpression" ? fn.parent : undefined;
-  if (table?.arguments?.[1] !== fn || defined?.name !== fn?.params?.[0]) return undefined;
-  const maker = resolveConstExpr(table?.callee, context);
-  const isTable =
-    tracker.resolveCallName(table?.callee, context) === "pgTable" ||
-    (maker?.type === "CallExpression" && tracker.resolveCallName(maker.callee, context) === "pgTableCreator");
-  return isTable ? getMemberPropertyName(callee) : undefined;
+  const builders = fn?.params?.[0];
+  if (builders === undefined || table?.arguments?.[1] !== fn || !makesTable(table?.callee, tracker, context)) {
+    return undefined;
+  }
+  if (root !== callee) return defined?.name === builders ? getMemberPropertyName(callee) : undefined;
+  const field = defined?.name?.parent;
+  return field?.type === "Property" && field.parent === builders ? getPropertyName(field.key) : undefined;
 }
 
 export const drizzleColumnTypes: RuleModule = {

@@ -14,10 +14,13 @@ const PUBLIC_PREFIX = /^(?:NEXT_PUBLIC|VITE|PUBLIC|EXPO_PUBLIC|REACT_APP|GATSBY)
 const SECRET_WORD = /SECRET|PASSWORD|PRIVATE_KEY|SERVICE_ROLE/;
 /** `RESET_PASSWORD_URL`, `PASSWORD_MIN_LENGTH` and `ENABLE_PASSWORD_LOGIN` say something about one, and hold none. */
 const HOLDS_NONE = /_(?:LENGTH|LOGIN|URL)$/;
+/** `SECRET_WEBHOOK_URL` is itself the secret, and `DB_PASSWORD_URL` has the password in it. */
+const HOLDS_ONE = /SECRET|PRIVATE_KEY|SERVICE_ROLE|_(?:DB|DATABASE)_/;
 
 /** The name when it is a secret under a public prefix. */
 function publicSecretName(name = ""): string | undefined {
-  return PUBLIC_PREFIX.test(name) && SECRET_WORD.test(name) && !HOLDS_NONE.test(name) ? name : undefined;
+  const isSecret = SECRET_WORD.test(name) && (HOLDS_ONE.test(name) || !HOLDS_NONE.test(name));
+  return PUBLIC_PREFIX.test(name) && isSecret ? name : undefined;
 }
 
 /** `process.env` or `import.meta.env`. */
