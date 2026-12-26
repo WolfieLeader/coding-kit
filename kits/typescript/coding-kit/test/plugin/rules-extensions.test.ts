@@ -77,6 +77,7 @@ tester.run("effect-error-channel (Effect under another name)", getRule("effect-e
 
 const built = '"SELECT id FROM users WHERE name = \'" + name + "\'"';
 const sqlCase = (messageId: string, code: string) => ({ code, errors: [{ messageId }] });
+const classes = 'import Cursor from "pg-cursor";\nimport QueryStream from "pg-query-stream";\n';
 tester.run("no-raw-sql-sinks (streams and cursors)", getRule("no-raw-sql-sinks"), {
   valid: [
     'export const rows = (name: string) => client.stream("SELECT id FROM users WHERE name = $1", [name]);',
@@ -106,6 +107,21 @@ tester.run("no-raw-sql-sinks (streams and cursors)", getRule("no-raw-sql-sinks")
     sqlCase(
       "interpolatedSql",
       "export const rows = (name: string) => client.stream(`SELECT id FROM users WHERE name = '${name}'`);",
+    ),
+    ...[
+      "client.query({ text: `SELECT pg_advisory_lock(${id})` })",
+      "client.query({ text: `SELECT pg_advisory_lock(${id})` as string })",
+      "client.query({ sql: `SELECT pg_advisory_lock(${id})` })",
+      "client.query({ text: `SELECT id FROM users WHERE name = '${id}'` as string })",
+      "client.query(`SELECT pg_advisory_lock(${id})` as string)",
+      "client.query(`SELECT pg_advisory_lock(${id})`)",
+      "new Cursor(`SELECT pg_advisory_lock(${id})`)",
+      "new Cursor(`SELECT id FROM users WHERE name = '${id}'`)",
+      "new QueryStream(`SELECT pg_advisory_lock(${id})`)",
+    ].map((query) => sqlCase("interpolatedSql", `${classes}export const run = (id: string) => ${query};`)),
+    sqlCase(
+      "interpolatedSql",
+      "export function run(id: string) { const query = { text: `SELECT pg_advisory_lock(${id})` }; return client.query(query); }",
     ),
   ],
 });

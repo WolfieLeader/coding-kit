@@ -374,13 +374,19 @@ export const noRawSqlSinks: RuleModule = {
         : querySinkAliases.has(getIdentifierName(callee) ?? "");
     };
 
-    /** A query built before the call, also in `{ text }`. `TemplateLiteral` reports the one that is written in it. */
+    /** The templates that the call around them reported, before `TemplateLiteral` gets to them. */
+    const reported = new Set<AstNode>();
+
+    /** The query that a call gets, also in `{ text }` and `{ sql }`. */
     const checkInterpolatedArg = (argument: AstNode, insideSink = true): void => {
       const given = resolveConstExpr(argument, context);
       const isConfig = given?.type === "ObjectExpression";
-      const text = isConfig ? (getObjectProperty(given, "text") ?? getObjectProperty(given, "sql"))?.value : argument;
-      if (!isAstNode(text) || text.type === "TemplateLiteral") return;
+      const value = isConfig ? (getObjectProperty(given, "text") ?? getObjectProperty(given, "sql"))?.value : argument;
+      const text = isAstNode(value) ? unwrapExpression(value) : undefined;
+      // Outside a sink a template counts wherever it stands, so `TemplateLiteral` reports it.
+      if (text === undefined || reported.has(text) || (text.type === "TemplateLiteral" && !insideSink)) return;
       if (looksLikeSqlTemplate(text, insideSink, context)) {
+        reported.add(text);
         context.report({ node: text, messageId: "interpolatedSql" });
       }
     };
@@ -392,7 +398,10 @@ export const noRawSqlSinks: RuleModule = {
         if (isDrizzleSource(source)) usesDrizzle = true;
         if (isPgDriverSource(source)) usesPgDriver = true;
         if (ROW_BY_ROW_PACKAGES.has(source)) {
-          for (const { local } of node.specifiers ?? []) rowByRowClasses.add(getIdentifierName(local) ?? "");
+          for (const { local } of node.specifiers ?? []) {
+            const name = getIdentifierName(local);
+            if (name !== undefined) rowByRowClasses.add(name);
+          }
         }
         if (TEXT_TAG_PACKAGES.has(source)) {
           for (const { local } of node.specifiers ?? []) sqlTags.delete(getIdentifierName(local) ?? "");
@@ -513,7 +522,7 @@ export const noRawSqlSinks: RuleModule = {
           checkInterpolatedArg(query);
       },
       TemplateLiteral(node) {
-        if ((node.expressions?.length ?? 0) === 0) return;
+        if ((node.expressions?.length ?? 0) === 0 || reported.has(node)) return;
         const parent = node.parent;
         if (parent?.type === "TaggedTemplateExpression") {
           // Only skip parameterized `sql` tags; non-SQL tags like `dedent` / `String.raw` still interpolate raw SQL.
@@ -541,6 +550,7 @@ export const noRawSqlSinks: RuleModule = {
         }
 
         if (looksLikeSqlTemplate(node, insideSink, context)) {
+          reported.add(node);
           context.report({ node, messageId: "interpolatedSql" });
         }
       },

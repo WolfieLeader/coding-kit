@@ -83,7 +83,7 @@ tsTester.run("no-raw-sql-sinks (English prose & assertions #133)", getRule("no-r
     },
     {
       code: "db.query(`(SELECT * FROM users WHERE id = ${id})` as string);",
-      errors: [{ messageId: "interpolatedSql" }, { messageId: "interpolatedSql" }],
+      errors: [{ messageId: "interpolatedSql" }],
     },
     {
       code: "const q = `EXPLAIN ANALYZE SELECT * FROM users WHERE id = ${id}`;",

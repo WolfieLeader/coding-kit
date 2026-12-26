@@ -26,7 +26,7 @@ All notable changes to `coding-kit` are documented in this file.
 
 - **`no-arbitrary-values` reads more ways to write a class:** `"p-2 " + extra`, `["p-2", extra].join(" ")`, `sizes[size]` of an object in the file, the settings of `cva()` in a `const`, `` `min-h-[${height}px]` `` and props such as `contentClassName`. A custom property is reported for a size in any unit of length, such as `[--cap:86dvh]` and `[--measure:30ch]`. `no-raw-colors` and `design-system-footguns` read the same forms, except those behind a `const`.
 - **`no-plain-secret-compare` reports `Object.is(token, stored)`,** and `signatures.includes(expected)` or `.indexOf()` when both sides hold a secret. On public code that found a webhook check that leaks its signature by timing.
-- **`no-raw-sql-sinks` reads `.stream()`, `.cursor()`, `.query({ text })`,** `new Cursor()` of `pg-cursor` and `new QueryStream()` of `pg-query-stream`.
+- **`no-raw-sql-sinks` reads `.stream()`, `.cursor()`, `.query({ text })`,** `new Cursor()` of `pg-cursor` and `new QueryStream()` of `pg-query-stream`. A template behind `as string` is reported once, not twice.
 - **`effect-error-channel` knows `E.Effect`** after `import * as E from "effect"`.
 - **`no-unfailable-test` reports checks that always hold:** `expect(list.length).toBeGreaterThanOrEqual(0)`, `.toBeGreaterThan(-1)` and `expect(total).toBe(total)`.
 - **`drizzle-no-outer-db-in-tx` takes `openers`,** the names of your own functions that open a transaction: `{ openers: ["withTenant"] }`.
@@ -43,11 +43,11 @@ All notable changes to `coding-kit` are documented in this file.
 
 ### Fixed
 - **Four rules skipped files that they are for,** because of a quick look at the text before they read the code: `create-route-property-order` with `createRoute()` or `createLazyFileRoute()` alone, `no-tanstack-query-void-query-fn` with `infiniteQueryOptions()`, `no-zoom-lock` with `User-Scalable=no`, and `throw-route-answers` with names of your own in `functions`. A test now gives each rule's quick look every case that the rule must report.
-- **`no-plain-secret-compare` reports `inputToken`, `outputToken` and `maxToken`,** and no longer reports a page that compares its own state.
+- **`no-plain-secret-compare` reports `inputToken`, `outputToken` and `maxToken`,** and no longer reports a page that compares its own state or address. In a file that a page and a server share, it still reports a value from a request.
 - **`env-only-in-config` makes one report for one read,** reads `{ ...process.env! }`, and names `Bun.env` as such.
 - **`hono-security-and-rpc` follows CORS settings to a `const`,** and `bounded-decompress` no longer takes `out: null` for a limit.
 - **`no-pending-disabled` no longer takes `backupNow()` for a way back,** nor `no-unfailable-test` `checkoutCart()` for a check.
-- **`require-catch-binding` sees an `error` that another variable hides.**
+- **`require-catch-binding` sees an `error` that another variable hides,** and one that only gets a value: `catch ({ message = "unknown" })`, `error = 1`.
 - **`no-unguarded-throwing-builtin` leaves `scripts/` alone,** except under `src/` and `app/`.
 - **`require-image-dimensions` no longer hangs on a page with many `<style>` tags:** 20,000 of them took 2.6 seconds, and now take a few milliseconds.
 - **`templates/testing/vitest.config.ts` reruns tests on `**/pnpm-lock.yaml` and `**/pnpm-workspace.yaml` changes.** Dependency bumps under `--changed` previously ran zero tests.

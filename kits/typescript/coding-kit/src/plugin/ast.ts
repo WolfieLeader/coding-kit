@@ -100,6 +100,7 @@ export interface AstComment {
 export interface ScopeReference {
   readonly identifier: AstNode;
   readonly init?: boolean;
+  readonly isRead?: () => boolean;
   readonly isWrite?: () => boolean;
 }
 

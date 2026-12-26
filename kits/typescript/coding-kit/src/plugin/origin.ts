@@ -72,8 +72,10 @@ const FORM_READS = new Set(["get", "getAll", "entries", "values"]);
 /** What whoever wrote the link decides about a page's address. The path is one that the app has. */
 const ADDRESS_PARTS = new Set(["hash", "search"]);
 const OWN_SITE = new Set(["host", "hostname", "origin", "port", "protocol"]);
-/** React Router's and TanStack Router's read of that address, then Next.js's and Hono's of a request. */
-const REQUEST_READS = new Set(["useLocation", "useSearchParams", "cookies", "headers"]);
+/** React Router's and TanStack Router's read of that address. */
+const ADDRESS_READS = new Set(["useLocation", "useSearchParams"]);
+/** Next.js's and Hono's read of a request. */
+const REQUEST_READS = new Set(["cookies", "headers"]);
 /** `getCookie(c, "sort")`, or a helper around it: `getCsrfCookie(c)`. A `getUserFromCookie` returns a user. */
 const COOKIE_READ = /^(?:get|read)(?!\w*From)\w*Cookies?$/;
 /** Callbacks that get what a request sent: Hono's `bearerAuth` and `basicAuth`, and its WebSocket messages. */
@@ -308,6 +310,42 @@ function isRequestPart(owner: string | undefined, part: string): boolean {
   if (part === "searchParams" || (owner === "location" && ADDRESS_PARTS.has(part))) return true;
   if (owner === "event" && EVENT_PARTS.has(part)) return true;
   return (REQUEST_NAMES.has(owner) && REQUEST_PARTS.has(part)) || (FORMS.has(owner) && FORM_READS.has(part));
+}
+
+const PAGE_OBJECTS = new Set(["document", "globalThis", "self", "window"]);
+
+/** Whether a value is read from the page's own address or form: `new URL(location.href).searchParams`. */
+function isPagesOwn(
+  node: AstNode | null | undefined,
+  context: RuleContext,
+  seen: ReadonlySet<AstNode> = new Set(),
+): boolean {
+  const target = unwrapExpression(node);
+  // `const url = new URL(url.pathname)` leads back to itself.
+  if (target === undefined || seen.has(target)) return false;
+  const reads = (part: AstNode | null | undefined): boolean => isPagesOwn(part, context, new Set([...seen, target]));
+  const callee = unwrapExpression(target.callee);
+  const name = nameOf(target.type === "CallExpression" || target.type === "NewExpression" ? callee : target) ?? "";
+  switch (target.type) {
+    case "Identifier": {
+      const variable = findVariable(target, context);
+      const defined = variable?.defs?.[0]?.node;
+      return variable === undefined
+        ? name === "location"
+        : defined?.type === "VariableDeclarator" && reads(defined.init);
+    }
+    case "MemberExpression": {
+      const owner = unwrapExpression(target.object);
+      const isGlobal = owner?.type === "Identifier" && findVariable(owner, context) === undefined;
+      return (isGlobal && name === "location" && PAGE_OBJECTS.has(nameOf(owner) ?? "")) || reads(owner);
+    }
+    case "NewExpression":
+      return name === "FormData" || (/^URL(?:SearchParams)?$/.test(name) && reads(target.arguments?.[0]));
+    case "CallExpression":
+      return ADDRESS_READS.has(name) || (callee?.type === "MemberExpression" && reads(callee.object));
+    default:
+      return false;
+  }
 }
 
 /** The arguments of a call that are no callback. */
@@ -907,9 +945,10 @@ interface Frame {
 /**
  * What makes a value `fixed` besides being written in the code: an escape for `any` syntax, or one that holds for `html`
  * or `sql`, and a check by its name, which for a `site` may not let another one through, nor for a `page` a script. No
- * escape keeps a text from being an `option`. With `written`, only a number does.
+ * escape keeps a text from being an `option`. With `written`, only a number does. With `caller`, what a page reads from
+ * its own address or form is no `request`: nobody else sent it.
  */
-type Trust = "any" | "html" | "option" | "page" | "site" | "sql" | "written";
+type Trust = "any" | "caller" | "html" | "option" | "page" | "site" | "sql" | "written";
 
 /** Says where a value comes from. A value made of several parts is as bad as its worst one. */
 export function originOf(node: AstNode | null | undefined, context: RuleContext, trust: Trust = "any"): Origin {
@@ -1323,7 +1362,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
   const ofMethodCall = (call: AstNode, callee: AstNode, path: Path): Origin => {
     const method = getMemberPropertyName(callee) ?? "";
     const object = unwrapExpression(callee.object);
-    if (isRequestPart(ownerName(object), method)) return "request";
+    if (isRequested(object, method)) return "request";
     const [first, second] = call.arguments ?? [];
     const owner = getIdentifierName(object) ?? "";
     if (method === "valid") return ofSent([validatorSchema(call)], path);
@@ -1358,6 +1397,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     const name = getIdentifierName(callee);
     if (parsed !== undefined || name === undefined) return parsed ?? "unknown";
     if (REQUEST_READS.has(name) || COOKIE_READ.test(name)) return "request";
+    if (ADDRESS_READS.has(name)) return trust === "caller" ? "unknown" : "request";
     if (name === "structuredClone") return ofEach(call.arguments, path);
     if (name === "String") return of(call.arguments?.[0]);
     return DECODERS.has(name) ? changed(() => of(call.arguments?.[0])) : ofResult(callee, path, call);
@@ -1381,6 +1421,9 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
       ? undefined
       : name;
   };
+
+  const isRequested = (target: AstNode | undefined, part: string): boolean =>
+    isRequestPart(ownerName(target), part) && !(trust === "caller" && isPagesOwn(target, context));
 
   const ofEach = (parts: readonly (AstNode | null)[] | null | undefined, path: Path = []): Origin =>
     worst((parts ?? []).map((part) => of(part, path)));
@@ -1525,7 +1568,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     const target = unwrapExpression(part);
     if (target === undefined) return "fixed";
     if (trust === "html" && !isChanged && path[0] === "pathname" && escapesPath(target)) return "fixed";
-    return path[0] !== undefined && isRequestPart(ownerName(target), path[0])
+    return path[0] !== undefined && isRequested(target, path[0])
       ? "request"
       : (ofNode[target.type]?.(target, path) ?? "unknown");
   };

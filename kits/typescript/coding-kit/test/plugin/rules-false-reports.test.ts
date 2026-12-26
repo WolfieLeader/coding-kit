@@ -2156,8 +2156,21 @@ tester.run("no-plain-secret-compare (a page and its own state)", getRule("no-pla
     inPage(
       'function isSame(state, event) { const sent = typeof event.authHeader === "string" ? event.authHeader : ""; return state.authHeader === sent; } export const same = isSame({ authHeader: params.get("auth") }, next);',
     ),
+    inPage('export const isSame = () => params.get("token") === state.token;'),
+    'export const isSame = () => new URL(window.location.href).searchParams.get("token") === state.token;',
+    'const query = new URL(window.location.href).searchParams; export const isSame = () => query.get("token") === state.token;',
+    'const searchParams = new URLSearchParams(location.search); export const isSame = () => window.name !== "" && searchParams.get("token") === state.token;',
+    'export function Page() { const [searchParams] = useSearchParams(); return window.name !== "" && searchParams.get("token") === state.token; }',
+    'export function Page() { const { hash: token } = useLocation(); return window.name !== "" && token === state.token; }',
+    'export function check(form) { const formData = new FormData(form); return window.name !== "" && formData.get("token") === state.token; }',
   ],
   invalid: [
+    // A helper that a server and a page share.
+    'export const lang = () => document.documentElement.lang; export const isKnown = (c: Context, session: Session) => getCookie(c, "session_token") === session.token;',
+    "export const width = () => window.innerWidth; export const isKnown = async (session: Session) => (await cookies()).get('token')?.value === session.token;",
+    'export const width = () => window.innerWidth; export const isKnown = (request: Request, session: Session) => new URL(request.url).searchParams.get("token") === session.token;',
+    'export const width = () => window.innerWidth; export const isKnown = (request: NextRequest, session: Session) => request.nextUrl.searchParams.get("token") === session.token;',
+    'export const width = () => window.innerWidth; export const isKnown = (request: Request, session: Session) => { const { searchParams } = new URL(request.url); return searchParams.get("token") === session.token; };',
     inPage("export const isAdmin = (req: Request) => req.headers.get('x-token') === config.adminToken;"),
     inPage("export const isAdmin = (token: string) => token === process.env.ADMIN_TOKEN;"),
   ].map((code) => ({ code, errors: [{ messageId: "plainCompare" }] })),

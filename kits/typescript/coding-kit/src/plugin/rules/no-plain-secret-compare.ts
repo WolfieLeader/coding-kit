@@ -504,11 +504,8 @@ function comparedSecret(
       isFileMark(node, node === left ? right : left, context),
   );
   if (isKnown || isNoGuess(left, right, context)) return undefined;
-  // `params.get("token")` of the page's own address looks like a request too, so its name has to say that it is one.
-  const asksCaller = operands.some(
-    (node) => originOf(node, context) === "request" && hasWord(originWords(node, context), REQUEST_WORDS),
-  );
-  const isServers = asksCaller || operands.some((node) => readsEnv(node, context));
+  // A file that a page and a server share gets a request all the same: `getCookie(c, "session_token")`.
+  const isServers = operands.some((node) => originOf(node, context, "caller") === "request" || readsEnv(node, context));
   if (!isServers && runsInPage(left, context)) return undefined;
   // Timing tells a secret only to someone who sends guesses. Two values of our own have no such someone.
   return operands.some((node) => letsAnyTextIn(node, context) || isSent(node, context)) ? secret : undefined;

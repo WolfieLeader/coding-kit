@@ -206,7 +206,10 @@ export const requireCatchBinding: RuleModule = {
         const [primaryName] = bound.map(({ name }) => name);
         if (primaryName === undefined) return;
 
-        const isUnused = bound.every(({ references }) => references.length === 0);
+        // The default in `catch ({ message = "unknown" })` and `error = 1` put something in, and read nothing.
+        const isUnused = bound.every(({ references }) =>
+          references.every((ref) => ref.identifier.range[0] < body.range[0] || ref.isRead?.() === false),
+        );
         if (isUnused || isVoidDiscardOnly(statements, new Set(bound.map(({ name }) => name)))) {
           context.report({
             node: node.param,

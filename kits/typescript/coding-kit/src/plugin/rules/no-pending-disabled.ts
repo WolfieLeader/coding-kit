@@ -66,7 +66,7 @@ function pendingSources(expression: AstNode | null | undefined): ReadonlySet<str
  * such a word only the name of a part of the page may come: `closeAccount()` and `backupNow()` are actions.
  */
 const LEAVES =
-  /\b(?:(?:cancel|close|back|previous|dismiss|keep)(?:Dialog|Drawer|Edit|Editing|Editor|Form|Menu|Modal|Panel|Popover|Sheet)?\b|(?:on|set)[A-Z]\w*\(false\))/i;
+  /\b(?:(?:cancel|close|(?:go)?back|previous|dismiss|keep)(?:Dialog|Drawer|Edit|Editing|Editor|Form|Menu|Modal|Panel|Popover|Sheet)?\b|(?:on|set)[A-Z]\w*\(false\))/i;
 
 function attribute(element: AstNode, name: string): AstNode | undefined {
   return (element.attributes ?? []).find((attr) => isAstNode(attr.name) && attr.name.name === name);

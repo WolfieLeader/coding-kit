@@ -643,7 +643,16 @@ createTester("tsx").run("no-pending-disabled (an action is no way back)", getRul
   invalid: ["backupNow()", "closeAccount()", "cancelSubscription()", "keepAll()"].map((action) =>
     reported("pendingDisabled")(saves(action)),
   ),
-  valid: ["back()", "router.back()", "close()", "closeModal()", "cancelDialog()", "onClose(false)"].map(saves),
+  valid: [
+    "back()",
+    "goBack()",
+    "router.back()",
+    "navigation.goBack()",
+    "close()",
+    "closeModal()",
+    "cancelDialog()",
+    "onClose(false)",
+  ].map(saves),
 });
 
 tester.run("no-unfailable-test (what looks like a check)", getRule("no-unfailable-test"), {
@@ -689,8 +698,14 @@ tester.run("require-catch-binding (another variable of the same name)", getRule(
     "try { save(); } catch (error) { { const error = 1; console.log(error); } }",
     "try { save(); } catch (error) { items.map((error) => error.id); }",
     "try { save(); } catch ({ message }) { log({ message: 'failed' }); }",
+    // A default and a write put something in, and neither reads what went wrong.
+    'try { save(); } catch ({ message = "unknown" }) { log("failed"); }',
+    'try { save(); } catch ({ message, label = message }) { log("failed"); }',
+    'try { save(); } catch (error) { error = 1; log("failed"); }',
   ].map(reported("unusedBinding")),
   valid: [
+    'try { save(); } catch ({ message = "unknown" }) { log(message); }',
+    "try { save(); } catch (error) { error = wrap(error); throw error; }",
     "try { save(); } catch (error) { { const cause = error; report(cause); } }",
     "try { save(); } catch (error) { later(() => report({ error })); }",
   ],
