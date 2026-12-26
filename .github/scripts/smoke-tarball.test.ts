@@ -41,6 +41,7 @@ function unpacked(ruleCount: number, missing?: string, changed: Readonly<Record<
     "docs/rules/README.md": "",
     "opengrep/request-input.yaml": "",
     "skills/coding-kit/SKILL.md": "",
+    "skills/coding-kit/references/typescript.md": "",
     ...changed,
   };
   for (const [file, text] of Object.entries(files)) {
@@ -96,6 +97,7 @@ describe("smokeTarball", () => {
     "docs/rules/README.md",
     "opengrep/request-input.yaml",
     "skills/coding-kit/SKILL.md",
+    "skills/coding-kit/references/typescript.md",
   ])("refuses a package without %s", async (file) => {
     await expect(smokeTarball(unpacked(100, file))).rejects.toThrow(`${file} is missing`);
   });
