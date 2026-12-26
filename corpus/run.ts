@@ -27,16 +27,11 @@ import {
   writeKit,
   writeScores,
 } from "./reports.ts";
-import { checkFiles, checkout, type GoRepo, pruneCache, REPOS, type TypeScriptRepo } from "./repos.ts";
+import { checkFiles, checkout, FILES, type GoRepo, pruneCache, REPOS, type TypeScriptRepo } from "./repos.ts";
 
 type Places = Map<string, Set<string>>;
 
 const TYPESCRIPT_FILES = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".astro", ".vue", ".svelte"];
-const FILES: Readonly<Record<Kit, number>> = {
-  typescript: REPOS.typescript.reduce((sum, { files }) => sum + files, 0),
-  go: REPOS.go.reduce((sum, { files }) => sum + files, 0),
-};
-
 function add(places: Places, rule: string, place: string): void {
   const set = places.get(rule);
   if (set === undefined) throw new Error(`Unknown rule: ${rule}`);

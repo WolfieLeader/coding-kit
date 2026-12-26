@@ -4,12 +4,6 @@ name: Corpus
 # corpus/reports no longer says what they report. It reads those repositories; it never runs their code.
 on:
   pull_request:
-    paths:
-      - .github/workflows/corpus.yml
-      - corpus/**
-      - kits/go/analyzers/**
-      - kits/typescript/coding-kit/src/**
-      - pnpm-lock.yaml
   push:
     branches: [main]
 
@@ -20,8 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The Go rules take most of the time, and most pull requests can't change what they report. The TypeScript run
-  # also compares SCORES.md and noisy.tsv, for both kits. Git failing to answer runs both.
+  # Check the full diff here so a long pull request cannot hide a kit change.
   kits:
     name: Choose the kits
     runs-on: ubuntu-24.04
@@ -36,19 +29,26 @@ jobs:
           persist-credentials: false
           # A pull request is checked out as its merge into main, whose first parent is main.
           fetch-depth: 2
-      - name: Leave Go out when the pull request can't change it
+      - name: Select affected kits
         id: kits
         run: |
           kits='["typescript","go"]'
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-            .github/workflows/corpus.yml 'corpus/*.ts' corpus/repos.json corpus/reports/go kits/go/analyzers; then
-            kits='["typescript"]'
+            .github/workflows/corpus.yml 'corpus/*.ts' corpus/repos.json; then
+            if git diff --quiet HEAD^1 HEAD -- kits/go/analyzers corpus/reports/go; then
+              kits='["typescript"]'
+            fi
+            if git diff --quiet HEAD^1 HEAD -- kits/typescript/coding-kit/src pnpm-lock.yaml \
+              corpus/reports/typescript corpus/SCORES.md corpus/noisy.tsv; then
+              if [ "$kits" = '["typescript"]' ]; then kits='[]'; else kits='["go"]'; fi
+            fi
           fi
           echo "kits=$kits" >> "$GITHUB_OUTPUT"
 
   check:
     name: Corpus (${{ matrix.kit }})
     needs: kits
+    if: needs.kits.outputs.kits != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -72,7 +72,39 @@ jobs:
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - name: Install workspace packages
         run: pnpm install --frozen-lockfile
+      - name: Restore pinned checkouts
+        id: checkouts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/coding-kit-corpus/*/*/*
+          key: corpus-${{ matrix.kit }}-${{ hashFiles('corpus/repos.json') }}
       - name: Compare the reports with the record
         run: node corpus/run.ts "$KIT" --check
         env:
           KIT: ${{ matrix.kit }}
+      - name: Save pinned checkouts on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.checkouts.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/coding-kit-corpus/*/*/*
+          key: ${{ steps.checkouts.outputs.cache-primary-key }}
+
+  result:
+    name: Corpus result
+    needs: [kits, check]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the selected kits
+        run: |
+          [ "$SELECTION" = success ] || exit 1
+          if [ "$KITS" = '[]' ]; then
+            [ "$RESULT" = skipped ]
+          else
+            [ "$RESULT" = success ]
+          fi
+        env:
+          SELECTION: ${{ needs.kits.result }}
+          KITS: ${{ needs.kits.outputs.kits }}
+          RESULT: ${{ needs.check.result }}
