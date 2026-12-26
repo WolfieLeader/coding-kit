@@ -51,16 +51,34 @@ config-variables:
 
 ## Workflow templates
 
-Copy-and-adapt workflows that pass this kit's checks. They install the pinned tools with `tools/ubuntu.sh` from [`kits/repo/tools/`](../repo/tools/README.md). In GitHub repository settings, configure the `npm` environment and npm Trusted Publisher binding before enabling `publish-npm.yml`.
+Copy-and-adapt workflows that pass this kit's checks. They install the pinned tools with `tools/ubuntu.sh` from [`kits/repo/tools/`](../repo/tools/README.md). `publish-npm.yml` needs [some settings](#before-the-first-npm-release) first.
 
 | Template | Verification | Purpose | Copy To |
 | --- | --- | --- | --- |
 | [`templates/verify.yml`](templates/verify.yml) | `actionlint` + `zizmor` + `workflows.unit.test.ts` | Hardened ARM64 PR/push CI workflow (SHA-pinned, checks drafts too, clean-worktree gate) | `.github/workflows/verify.yml` |
-| [`templates/publish-npm.yml`](templates/publish-npm.yml) | `actionlint` + `zizmor` | Two-stage secretless ARM64 npm release workflow (OIDC `--provenance`, Node 26) | `.github/workflows/publish-npm.yml` |
+| [`templates/publish-npm.yml`](templates/publish-npm.yml) | `actionlint` + `zizmor` + `release-workflows.test.ts` | Secretless ARM64 npm release workflow for a pushed `v*.*.*` tag (OIDC `--provenance`, Node 26). It also writes the GitHub Release from `CHANGELOG.md` | `.github/workflows/publish-npm.yml` |
 | [`templates/image.yml`](templates/image.yml) | `actionlint` + `zizmor` + `workflows.unit.test.ts` | ARM64 PR/push workflow that builds the Dockerfile, fails on vulnerabilities its distribution has fixed, starts the image read-only, non-root and with no capabilities until its health route answers, and fuzzes its OpenAPI operations with Schemathesis; on `main` it pushes the tested image to GHCR and signs its build provenance with `actions/attest` (private repositories need GitHub Enterprise Cloud) | `.github/workflows/image.yml` |
 | [`templates/security.yml`](templates/security.yml) | `actionlint` + `zizmor` | Weekly + PR `betterleaks`, `osv-scanner`, npm registry signatures, online `zizmor`, Opengrep taint rules, and `knip` dead-code workflow | `.github/workflows/security.yml` |
 | [`templates/codeql.yml`](templates/codeql.yml) | `actionlint` + `zizmor` | ARM64 PR, `main` and weekly CodeQL code scanning with the `security-extended` queries (free on public repositories; private ones need GitHub Code Security) | `.github/workflows/codeql.yml` |
 | [`templates/promote-prod.yml`](templates/promote-prod.yml) | `actionlint` + `zizmor` | Fast-forward green-SHA production readiness gate with `PROD_DEPLOY_ENABLED` freeze switch; `gh attestation verify` checks that `image.yml` built and signed the commit's image on `main`, and hands the deploy step its digest (append your deploy step) | `.github/workflows/promote-prod.yml` |
+
+### Before the first npm release
+
+With `publish-npm.yml` a pushed tag is a release, so first decide who may push one:
+
+1. **Tags:** add a tag ruleset for `v*` that restricts creations, updates and deletions, with only the roles that release on its bypass list. [This repository's](../../.github/rulesets/release-tags.json) is an example to import.
+2. **Environment:** make the environment `npm`, and let only the tags `v*.*.*` deploy to it.
+3. **npm:** tell npm to trust the workflow. The package has to be on npm already, and your account needs two-factor authentication. The repository has to be public, and `repository.url` in `package.json` has to name it exactly: npm [checks both](https://docs.npmjs.com/trusted-publishers#troubleshooting) when it publishes.
+
+   ```sh
+   npm trust github <package> --repo <owner>/<repo> \
+     --file publish-npm.yml --env npm --allow-publish
+   ```
+
+4. **Release within two days,** or [npm forgets that setting](https://docs.npmjs.com/trusted-publishers#trusted-publisher-configuration-expiry): push the tag of a commit that is on `main`, such as `v0.1.0`.
+5. **After it worked,** choose **Require two-factor authentication and disallow tokens** in the package's settings on npm.
+
+npm refuses a version that is older than another release, so nobody goes back to it by accident. Don't set `publishConfig.tag` in `package.json`: it turns that check off.
 
 ## What it enforces
 

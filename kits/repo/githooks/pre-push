@@ -62,4 +62,10 @@ while read -r local_ref local_sha remote_ref _remote_sha; do
 	fi
 done
 
+# Git tells a hook which repository it is about, in GIT_DIR and others. With them, a test that runs git in a
+# folder of its own changes this repository instead.
+for name in $(git rev-parse --local-env-vars); do
+	unset "$name"
+done
+
 node --run verify -- --quiet

@@ -79,6 +79,27 @@ describe("pre-push", () => {
     expect(res.stderr).toContain("Can't find package.json");
   });
 
+  // In a linked worktree git gives a hook GIT_DIR, and then `git -C <folder>` still changes the repository of the push.
+  it("keeps what the checks do with git out of the repository", () => {
+    const { dir } = repo("fix: a");
+    const [worktree, remote, other] = ["wt", "remote", "other"].map((name) =>
+      join(dir, "..", `${basename(dir)}-${name}`),
+    );
+    if (worktree === undefined || remote === undefined || other === undefined) throw new Error("no folders");
+    dirs.push(worktree, remote, other);
+    git(dir, "worktree", "add", "-q", "-b", "side", worktree);
+    git(dir, "init", "-q", "--bare", remote);
+    git(dir, "init", "-q", other);
+    git(dir, "remote", "add", "origin", remote);
+    const verify = `git -C "${other}" config core.bare true`;
+    writeFileSync(join(worktree, "package.json"), JSON.stringify({ scripts: { verify } }));
+
+    git(worktree, "-c", `core.hooksPath=${join(dir, ".githooks")}`, "push", "-q", "origin", "side");
+    expect(git(remote, "branch", "--list", "side")).toBe("side");
+    expect(git(dir, "config", "core.bare")).toBe("false");
+    expect(git(other, "config", "core.bare")).toBe("true");
+  });
+
   it("scans for private terms from a linked worktree", () => {
     const { dir } = repo("fix: a");
     writeFileSync(join(dir, ".git", "info", "private-terms"), "acme-internal\n");

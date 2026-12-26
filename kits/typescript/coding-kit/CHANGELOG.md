@@ -21,6 +21,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **`repo/claude/hooks/git-restore.mts` stops `git restore src/a.ts`,** which throws away changes that no commit has, also behind `xargs`, `time` or `do`. A deny rule can't tell it from `git restore --staged`, which still passes. Copy it to `.claude/hooks/` with the new `settings.json`: from Claude Code v2.1.295 on, a missing hook stops the command.
 - **`repo/claude` stops `git checkout <file>`, `git checkout <ref> <file>` and a forced `git checkout`,** and denies pushed release tags, forced pushes, `clean -f`, `stash drop`, `checkout .` and `switch -f` with `git -C <folder>` too. Copy `settings.json` and `hooks/git-restore.mts` together.
 - **`repo/verify/suite-lock.ts` reads `SUITE_LOCK_DIR`,** or takes `lockDir`, so a test never touches the lock that your worktrees share.
+- **`github-actions/templates/publish-npm.yml` writes the GitHub Release** from the `## <version>` section of `CHANGELOG.md`, and refuses a tag without one before it publishes. The kit's README lists the settings [to make before the first release](https://github.com/WolfieLeader/coding-kit/blob/main/kits/github-actions/README.md#before-the-first-npm-release).
 
 ### Changed
 - **`repo/claude/settings.json` closes more ways to lose work:** `git checkout main -- src/a.ts`, and `git -C <path>` before `checkout --`, `push --tags` or `push --follow-tags`. It also stops a pushed Go module tag, such as `api/v0.4.0`. It asks before every form of `git worktree remove -f`.
@@ -39,6 +40,8 @@ All notable changes to `coding-kit` are documented in this file.
 - **`no-inline-styles` accepts custom properties in more forms:** `` [`--${name}`] ``, `vars["--gap"] = gap`, a choice between two objects, and a function or a `useMemo` that returns nothing else.
 - **`no-type-predicates` accepts a guard that checks what it says:** `(e: unknown): e is DOMException => e instanceof DOMException`. For `e is A | B` it has to check both.
 - **`no-mocked-api-in-journeys` accepts files and pages about the API:** `/api/logo.png`, `/assets/api/` and `/docs/api/orders`. The API of another site passes when its address is in a `const`, too.
+- **`repo/githooks/pre-push` runs your checks without git's own variables.** On a push from a linked worktree, a test that ran `git init` or `git config` in a temp folder changed your repository instead, and could leave it with `core.bare = true`. `repo/verify/verify.ts` was safe, another `verify` script wasn't. Copy the hook again.
+- **`github-actions/templates/publish-npm.yml` no longer makes an older version `latest`.** It named the tag itself, which turns npm's own check off. If you copied it, take the new publish step.
 
 ## 0.4.1
 
