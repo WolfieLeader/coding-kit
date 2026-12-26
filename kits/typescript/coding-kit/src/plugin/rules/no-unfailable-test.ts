@@ -26,6 +26,11 @@ const COMPARING_MATCHERS = new Set([
   "toHaveLength",
 ]);
 
+const COUNTS = new Set(["length", "size"]);
+/** What can give another value each time it runs. */
+const MAKES_VALUE =
+  /^(?:Call|New|Await|Yield|TaggedTemplate|Import|Class|Function|ArrowFunction|Update|Assignment)Expression$/;
+
 const TEST_CALL_NAMES = new Set(["test", "it"]);
 /** The members of `test` that still declare a test; the rest are hooks (`beforeEach`), groups (`describe`) and tools (`mock`). */
 const TEST_MODIFIERS = new Set([
@@ -41,9 +46,10 @@ const TEST_MODIFIERS = new Set([
 ]);
 /**
  * Helpers named for a check, and waits that throw when the thing never happens: `page.waitForURL`, `vi.waitUntil`.
- * `page.waitForTimeout` only sleeps, and the `waitUntil` of a Worker's context returns nothing.
+ * `page.waitForTimeout` only sleeps, and the `waitUntil` of a Worker's context returns nothing. `checkoutCart()` buys.
  */
-const ASSERTION_HELPER_PATTERN = /(?:^|[^a-z])(?:expect|assert|verify|check|should|must|waitFor(?!Timeout))/i;
+const ASSERTION_HELPER_PATTERN =
+  /(?:^|[^a-z])(?:expect|assert|verify|check(?!out(?!come|put))|should|must|waitFor(?!Timeout))/i;
 /** A module that sets the test up. */
 const TEST_HELPERS = /(?:^|[/._-])(?:fake|fixture|harness|helper|lib|mock|setup|stub|support|test)s?(?:[/._-]|$)/i;
 const PAUSES = new Set(["delay", "pause", "setTimeout", "sleep", "waitForTimeout"]);
@@ -54,10 +60,7 @@ function findExpectCall(callee: AstNode): AstNode | undefined {
     current = unwrapExpression(current.object);
   }
   if (current?.type !== "CallExpression") return undefined;
-  const callCallee = unwrapExpression(current.callee);
-  const name =
-    callCallee?.type === "MemberExpression" ? getRootIdentifierName(callCallee) : getIdentifierName(callCallee);
-  return name === "expect" ? current : undefined;
+  return getRootIdentifierName(current.callee) === "expect" ? current : undefined;
 }
 
 /** A text, a number or the like, also behind an operator: `-1`, `!0`, `typeof 1`. */
@@ -71,10 +74,47 @@ function isLiteralExpected(node: AstNode | undefined): boolean {
   return isConstant(node) || type === "ObjectExpression" || type === "ArrayExpression";
 }
 
+/** `-1` and `0`, the numbers that an assertion compares with. */
+function numberOf(node: AstNode | undefined): number | undefined {
+  const target = unwrapExpression(node);
+  const isNegative = target?.type === "UnaryExpression" && target.operator === "-";
+  const { value } = (isNegative ? unwrapExpression(target.argument) : target) ?? {};
+  return typeof value !== "number" ? undefined : isNegative ? -value : value;
+}
+
+/** `expect(rows.length).toBeGreaterThanOrEqual(0)`: no list is shorter than that. */
+function asksForNoLess(actual: AstNode, matcher: string, expected: AstNode | undefined): boolean {
+  const limit = numberOf(expected);
+  const counted = unwrapExpression(actual);
+  if (limit === undefined || !COUNTS.has(getMemberPropertyName(counted) ?? "") || counted?.optional === true) {
+    return false;
+  }
+  return matcher === "toBeGreaterThanOrEqual" ? limit <= 0 : matcher === "toBeGreaterThan" && limit < 0;
+}
+
+/**
+ * `expect(order).toEqual(order)`. Two calls may answer differently, two functions are never equal, and
+ * `expect(store.state).toBe(store.state)` asks whether a getter keeps its object.
+ */
+function comparesWithItself(actual: AstNode, matcher: string, expected: AstNode, context: RuleContext): boolean {
+  const target = unwrapExpression(actual);
+  if (matcher !== "toEqual" && matcher !== "toStrictEqual" && !(matcher === "toBe" && target?.type === "Identifier")) {
+    return false;
+  }
+  const { getText } = context.sourceCode;
+  if (getText(target) !== getText(unwrapExpression(expected))) return false;
+  let isSame = true;
+  walkAst(target, ({ type }) => {
+    isSame &&= !MAKES_VALUE.test(type);
+    return isSame;
+  });
+  return isSame;
+}
+
 function getTestCallback(node: AstNode): AstNode | undefined {
   const callee = unwrapExpression(node.callee);
   if (callee === undefined) return undefined;
-  const root = callee.type === "MemberExpression" ? getRootIdentifierName(callee) : getIdentifierName(callee);
+  const root = getRootIdentifierName(callee);
   if (root === undefined || !TEST_CALL_NAMES.has(root)) return undefined;
 
   for (let part = callee; part.type === "MemberExpression";) {
@@ -244,13 +284,9 @@ function hasAnyAssertionOrHelper(
     if (current.type === "AwaitExpression" || current.type === "YieldExpression") found = !isPause(current.argument);
     if (current.type === "CallExpression") {
       const callee = unwrapExpression(current.callee);
-      const root = callee?.type === "MemberExpression" ? getRootIdentifierName(callee) : getIdentifierName(callee);
-      const method = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : undefined;
+      const root = getRootIdentifierName(callee);
+      const method = getMemberPropertyName(callee);
       if (
-        root === "expect" ||
-        root === "expectTypeOf" ||
-        root === "assert" ||
-        root === "assertType" ||
         (root !== undefined && (ASSERTION_HELPER_PATTERN.test(root) || extraAssertNames.has(root))) ||
         (method !== undefined && (ASSERTION_HELPER_PATTERN.test(method) || extraAssertNames.has(method))) ||
         ((method ?? root) === "waitUntil" && current.parent?.type === "AwaitExpression")
@@ -281,6 +317,10 @@ export const noUnfailableTest: RuleModule = {
         "This test calls code, waits for nothing and checks nothing, so it passes even if behavior breaks. Add an `expect(...)` on the outcome.",
       constant:
         "expect() receives a constant value so this assertion cannot fail; pass the value computed by the code under test.",
+      neverNegative:
+        "'{{name}}' is never below 0, so this assertion cannot fail; compare it with the count that the code should give.",
+      sameValue:
+        "This compares '{{name}}' with itself, so this assertion cannot fail; compare it with the value it should have.",
       restated:
         "This asserts that '{{name}}' equals a literal written in the test, which restates the constant rather than testing behavior; test the behavior '{{name}}' drives.",
     },
@@ -331,6 +371,16 @@ export const noUnfailableTest: RuleModule = {
         }
 
         const expected = node.arguments?.[0];
+        // `.not` and `.resolves` stand between the two.
+        if (unwrapExpression(callee.object) === expectCall && expected !== undefined) {
+          const messageId = asksForNoLess(actual, matcherName, expected)
+            ? "neverNegative"
+            : comparesWithItself(actual, matcherName, expected, context) && "sameValue";
+          if (messageId !== false) {
+            context.report({ node: actual, messageId, data: { name: context.sourceCode.getText(actual) } });
+            return;
+          }
+        }
         if (!COMPARING_MATCHERS.has(matcherName) || !isLiteralExpected(expected)) return;
         const own = moduleOfConstant(actual, context);
         if (

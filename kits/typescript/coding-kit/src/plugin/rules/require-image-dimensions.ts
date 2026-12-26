@@ -55,7 +55,8 @@ function isSizedOutside(opening: AstNode, getText: (n?: AstNode) => string): boo
   const inner = opening.parent;
   const box = closest(inner?.parent, ({ type }) => type === "JSXElement");
   if (box === undefined) return false;
-  if (/<style[\s>][^]*\bimg\b[^]+<\/style>/.test(getText(box))) return true;
+  // It never runs past the next `<style`, so that many of them take no longer than one.
+  if (/<style[\s>](?:(?!<\/?style)[^])*\bimg\b/.test(getText(box))) return true;
   return (box.openingElement?.attributes ?? []).some(
     (attr) =>
       ["className", "class"].includes(getJsxAttrName(attr) ?? "") && isFixedBox(getJsxAttrStringValue(attr) ?? ""),

@@ -8,6 +8,7 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
+  isDrizzleSource,
   resolveConstExpr,
   unwrapExpression,
   type AstNode,
@@ -126,9 +127,8 @@ function isNonSqlMessageContext(node: AstNode): boolean {
 
 const LOOSE_SQL_VERB_IN_SINK = /\b(?:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|DROP|ALTER|TRUNCATE)\b/i;
 
-function isDrizzleSource(source: string): boolean {
-  return source === "drizzle-orm" || source.startsWith("drizzle-orm/");
-}
+/** Every pattern above and `LOOSE_SQL_VERB_IN_SINK` need one of these. */
+const SQL_WORD = /SELECT|INSERT|REPLACE|MERGE|UPDATE|DELETE|WITH|CREATE|DROP|ALTER|TRUNCATE/i;
 
 const PG_DRIVER_SOURCES = new Set([
   "pg",
@@ -198,24 +198,29 @@ function joinedText(
   call: AstNode,
   part: (inner: AstNode | null | undefined) => string,
   context: RuleContext,
+  mark: typeof originMark,
 ): string | undefined {
   const callee = call.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
   const method = getMemberPropertyName(callee);
   if (method === "concat") return part(callee?.object) + (call.arguments ?? []).map(part).join("");
   const lines = method === "join" ? resolveConstExpr(callee?.object, context) : undefined;
   if (lines?.type !== "ArrayExpression") return undefined;
-  return [...(lines.elements ?? []).map(part), originMark(call, context)].join(" ");
+  return [...(lines.elements ?? []).map(part), mark(call, context)].join(" ");
 }
 
-/** The text a string expression builds, with a mark for each part that the code doesn't fix. */
+/**
+ * The text a string expression builds, with a mark for each part that the code doesn't fix. Where a part comes from
+ * takes far longer to find out than what the text says, so a caller that only wants the words gives its own `mark`.
+ */
 function builtText(
   node: AstNode | null | undefined,
   context: RuleContext,
+  mark: typeof originMark = originMark,
   depth = 0,
   open: ReadonlySet<ScopeVariable> = new Set(),
 ): string {
   // `if (!COLUMNS.has(sort)) return` checked the variable, not the expression it came from.
-  if (isAstNode(node) && isChecked(node, context, [], "sql")) return " fixed ";
+  if (mark === originMark && isAstNode(node) && isChecked(node, context, [], "sql")) return " fixed ";
   const target = resolveConstExpr(node, context);
   const variable = target?.type === "Identifier" ? findVariable(target, context) : undefined;
   // In `text = text + part`, the writes before it made the text so far, and they are being read.
@@ -223,7 +228,7 @@ function builtText(
   const literal = getStringValue(target);
   if (literal !== undefined) return literal;
   const within = variable === undefined ? open : new Set([...open, variable]);
-  const part = (inner: AstNode | null | undefined): string => builtText(inner, context, depth + 1, within);
+  const part = (inner: AstNode | null | undefined): string => builtText(inner, context, mark, depth + 1, within);
 
   if (depth <= 6) {
     const writes = target.type === "Identifier" ? writesBefore(target, context) : [];
@@ -238,10 +243,10 @@ function builtText(
     if (target.type === "ConditionalExpression" && isAstNode(target.consequent)) {
       return `${part(target.consequent)} ${part(target.alternate)}`;
     }
-    const joined = joinedText(target, part, context);
+    const joined = joinedText(target, part, context, mark);
     if (joined !== undefined) return joined;
   }
-  return originMark(target, context);
+  return mark(target, context);
 }
 
 function looksLikeSqlText(text: string, insideSink: boolean): boolean {
@@ -253,6 +258,8 @@ function looksLikeSqlText(text: string, insideSink: boolean): boolean {
 }
 
 function looksLikeSqlTemplate(node: AstNode, insideSink: boolean, context: RuleContext): boolean {
+  // Most templates hold no SQL.
+  if (!SQL_WORD.test(builtText(node, context, () => OPEN))) return false;
   const text = builtText(node, context);
   return letsInputIn(text) && looksLikeSqlText(text, insideSink);
 }
@@ -365,8 +372,7 @@ export const noRawSqlSinks: RuleModule = {
     /** A query built before the call. `TemplateLiteral` reports the one that is written in it. */
     const checkInterpolatedArg = (argument: AstNode): void => {
       if (argument.type === "TemplateLiteral") return;
-      const text = builtText(argument, context);
-      if (letsInputIn(text) && looksLikeSqlText(text, true)) {
+      if (looksLikeSqlTemplate(argument, true, context)) {
         context.report({ node: argument, messageId: "interpolatedSql" });
       }
     };

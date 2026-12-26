@@ -12,6 +12,7 @@ import {
   FUNCTION_TYPES,
   hasUseServerDirective,
   isAstNode,
+  isDrizzleSource,
   isTransparentWrapper,
   nameOf,
   resolveConstExpr,
@@ -31,10 +32,6 @@ const SELECT_COLUMNS_ARG_INDEX = new Map<string, number>([
 const RELATIONAL_FIND_METHODS = new Set(["findMany", "findFirst"]);
 
 const DRIZZLE_HANDLE_NAME = /^(?:db|tx|trx|drizzle|database)$|(?:Db|Tx)$/;
-
-function isDrizzleSource(source: string): boolean {
-  return source === "drizzle-orm" || source.startsWith("drizzle-orm/");
-}
 
 function isDrizzleReceiver(node: AstNode | null | undefined): boolean {
   const target = unwrapExpression(node);

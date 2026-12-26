@@ -10,6 +10,7 @@ import {
   hasSpreadElement,
   isAstNode,
   resolveConstExpr,
+  resolveStaticBoolean,
   unwrapExpression,
   walkAst,
   type AstNode,
@@ -106,11 +107,6 @@ function checksSecret(call: AstNode, context: RuleContext): boolean {
   for (const part of route) walkAst(part, visit);
   walkAst(resolveConstExpr(schema, context), visit);
   return found;
-}
-
-function isBooleanTrue(raw: AstNode | null | undefined): boolean {
-  const node = unwrapExpression(raw);
-  return node?.type === "Literal" && node.value === true;
 }
 
 /**
@@ -237,12 +233,11 @@ export const honoSecurityAndRpc: RuleModule = {
 
         // 2. cors({ origin: "*", credentials: true })
         if (directName === "cors") {
-          const opt = unwrapExpression(node.arguments?.[0]);
+          const opt = resolveConstExpr(node.arguments?.[0], context);
           if (opt?.type === "ObjectExpression") {
             const originProp = getObjectProperty(opt, "origin");
             const credsProp = getObjectProperty(opt, "credentials");
-            const credsVal =
-              credsProp !== undefined && isAstNode(credsProp.value) ? isBooleanTrue(credsProp.value) : false;
+            const credsVal = isAstNode(credsProp?.value) && resolveStaticBoolean(credsProp.value, context) === true;
             const namesNoSite = isAstNode(originProp?.value)
               ? allowsAnyOrigin(originProp.value, context)
               : !hasSpreadElement(opt);

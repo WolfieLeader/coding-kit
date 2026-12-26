@@ -831,12 +831,16 @@ tsTester.run("no-mocked-api-in-journeys (fault injection)", getRule("no-mocked-a
 
 // Playwright runs these callbacks in the page, where the test process's globals do not exist.
 tsTester.run("no-leaky-test-globals (browser callbacks)", getRule("no-leaky-test-globals"), {
+  // Each inside a test: the rule reads no file that declares none.
   valid: [
-    "await page.evaluate(() => { window.layoutShift = 0; });",
-    "await page.addInitScript(() => { new PerformanceObserver(() => { window.layoutShift += 1; }).observe({}); });",
-    "await page.waitForFunction(() => { globalThis.ready = true; return true; });",
-    "await page.locator('main').evaluateAll(() => { delete window.layoutShift; });",
-  ],
+    "page.evaluate(() => { window.layoutShift = 0; })",
+    "page.evaluateHandle(() => { window.layoutShift = 0; })",
+    "page.addInitScript(() => { new PerformanceObserver(() => { window.layoutShift += 1; }).observe({}); })",
+    "page.waitForFunction(() => { globalThis.ready = true; return true; })",
+    "page.locator('main').evaluateAll(() => { delete window.layoutShift; })",
+    "page.$eval('main', () => { window.layoutShift = 0; })",
+    "page.$$eval('main', () => { window.layoutShift = 0; })",
+  ].map((step) => `test("a", async () => { await ${step}; });`),
   invalid: [
     {
       code: "test('a', async () => { await page.evaluate(() => { process.env.API_URL = 'x'; }); });",

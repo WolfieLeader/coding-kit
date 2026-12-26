@@ -1,5 +1,6 @@
 import {
   bindingOf,
+  configRelativePaths,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
@@ -249,6 +250,17 @@ function isChecked(text: AstNode, name: string, context: RuleContext): boolean {
   );
 }
 
+/**
+ * A script that a person runs, such as a development server, fails in front of them. Astro keeps browser code in
+ * `src/scripts`, and `app/scripts/page.tsx` is a page.
+ */
+const SCRIPT_PATH = /^(?!(?:.*\/)?(?:app|src)\/)(?:.*\/)?scripts?\//;
+
+function isScript(context: RuleContext): boolean {
+  const paths = configRelativePaths(context);
+  return paths.length > 0 && paths.every((path) => SCRIPT_PATH.test(path));
+}
+
 export const noUnguardedThrowingBuiltin: RuleModule = {
   meta: {
     type: "problem",
@@ -263,6 +275,10 @@ export const noUnguardedThrowingBuiltin: RuleModule = {
     schema: [],
   },
   create(context) {
+    const report = (node: AstNode, name: string): void => {
+      if (!isScript(context)) context.report({ node, messageId: "unguarded", data: { name } });
+    };
+
     return {
       CallExpression(node) {
         const name = getThrowingBuiltinName(context, node.callee);
@@ -277,13 +293,13 @@ export const noUnguardedThrowingBuiltin: RuleModule = {
           !isInsideGuardedTry(node, context) &&
           !isChecked(text, name, context)
         ) {
-          context.report({ node, messageId: "unguarded", data: { name } });
+          report(node, name);
         }
 
         for (const arg of args) {
           const passed = getThrowingBuiltinName(context, arg);
           if (passed !== undefined && !isInsideGuardedTry(arg, context)) {
-            context.report({ node: arg, messageId: "unguarded", data: { name: passed } });
+            report(arg, passed);
           }
         }
       },

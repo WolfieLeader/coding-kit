@@ -4,9 +4,7 @@ jsonv2omitempty	4 in 5 are right. The others are structs that are only read, nev
 no-json-parse-cast	It guards data from outside. The false ones read what the program itself wrote, or are checked field by field where they are used.
 no-junk-drawer-folders	8 in 10 are right. One app keeps 37 files on billing, teams and signing in a single `lib/utils/`, where nobody looks for them. The false ones hold one subject, which the folder above names.
 no-pending-disabled	9 in 10 are right. It is noisy only because it finds so many.
-no-plain-secret-compare	Both real ones let an attacker guess a secret by timing. The false ones compare the caller's own two values, a value that is no secret, or a test server's key.
 no-real-time-wait-in-tests	2 in 3 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock.
-no-unguarded-throwing-builtin	4 in 10 let a broken address or a stored value crash a page, or answer junk with a 500. The false ones read text that a signature, a schema of another file or the program itself already made sure of, and the file shows none of that.
 require-catch-binding	4 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule.
 require-fetch-deadline	3 in 5 can hang for good. The others load the page's own files, or make no request at all.
 require-select-columns	8 in 10 load columns that no caller reads, or send all of them to a client: one sends a connected app's access token, another every bank account's routing number and its encrypted account number. In the others the table is small, or its callers need most of the row, and the file with the query shows neither.

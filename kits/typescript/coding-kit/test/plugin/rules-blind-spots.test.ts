@@ -568,3 +568,130 @@ tester.run("require-select-columns (columns from a spread)", getRule("require-se
     "const cols = { ...cols }; await db.select(cols).from(users);",
   ].map(drizzle),
 });
+
+// Each name alone in a file: the precheck of a rule must know every name that the rule does.
+tester.run("create-route-property-order (each creator alone)", getRule("create-route-property-order"), {
+  invalid: [
+    "createRoute({ loader, beforeLoad });",
+    "createRootRoute({ loader, beforeLoad });",
+    "createRootRouteWithContext<Context>()({ loader, beforeLoad });",
+    'createFileRoute("/orders")({ loader, beforeLoad });',
+    'createLazyFileRoute("/orders")({ loader, beforeLoad });',
+  ].map(reported("outOfOrder")),
+  valid: ["createRoute({ beforeLoad, loader });"],
+});
+
+tester.run("no-tanstack-query-void-query-fn (each call alone)", getRule("no-tanstack-query-void-query-fn"), {
+  invalid: [
+    "useQuery",
+    "useSuspenseQuery",
+    "useInfiniteQuery",
+    "useSuspenseInfiniteQuery",
+    "queryOptions",
+    "infiniteQueryOptions",
+  ].map((name) => reported("voidQueryFn")(`${name}({ queryKey, queryFn: async () => { await fetch("/orders"); } });`)),
+  valid: ["infiniteQueryOptions({ queryKey, queryFn: () => load() });"],
+});
+
+// HTML reads the names in any case.
+createTester("tsx").run("no-zoom-lock (in any case)", getRule("no-zoom-lock"), {
+  invalid: [
+    '<meta name="viewport" content="width=device-width, User-Scalable=no" />;',
+    '<meta name="viewport" content="width=device-width, MAXIMUM-SCALE=1" />;',
+  ].map(reported("zoomLock")),
+  valid: ['<meta name="viewport" content="width=device-width, Initial-Scale=1" />;'],
+});
+
+tester.run("no-plain-secret-compare (what was sent, not a model's tokens)", getRule("no-plain-secret-compare"), {
+  invalid: [
+    "export const isAdmin = (inputToken: string) => inputToken === process.env.ADMIN_TOKEN;",
+    "export const isAdmin = (outputToken: string) => outputToken === process.env.ADMIN_TOKEN;",
+    "export const isAdmin = (maxToken: string) => maxToken === process.env.ADMIN_TOKEN;",
+  ].map(reported("plainCompare")),
+  valid: [
+    "export const isFull = (inputTokens: number, usage: Usage) => inputTokens === usage.maxTokens;",
+    "export const isSame = (completionToken: string, row: Row) => completionToken === row.completionToken;",
+  ],
+});
+
+const cors = (code: string): string => `import { cors } from "hono/cors"; ${code}`;
+tester.run("hono-security-and-rpc (CORS options in a const)", getRule("hono-security-and-rpc"), {
+  invalid: [
+    'const options = { origin: "*", credentials: true }; app.use(cors(options));',
+    'const on = true; app.use(cors({ origin: "*", credentials: on }));',
+    'const every = "*"; const options = { origin: every, credentials: !0 }; app.use(cors(options));',
+  ].map((code) => reported("wildcardCorsCredentials")(cors(code))),
+  valid: [
+    'const options = { origin: "https://example.com", credentials: true }; app.use(cors(options));',
+    'const options = { origin: "*", credentials: false }; app.use(cors(options));',
+    "export const allow = (options: Options) => cors(options);",
+  ].map(cors),
+});
+
+tester.run("bounded-decompress (no size in `out`)", getRule("bounded-decompress"), {
+  invalid: [
+    'import { gunzipSync } from "fflate"; export const open = (body: Uint8Array) => gunzipSync(body, { out: null });',
+    'import { gunzip } from "fflate"; export const open = (body: Uint8Array) => gunzip(body, { out: null }, done);',
+  ].map(reported("unboundedFflate")),
+  valid: [
+    'import { gunzipSync } from "fflate"; export const open = (body: Uint8Array) => gunzipSync(body, { out: new Uint8Array(MAX) });',
+  ],
+});
+
+const saves = (action: string): string => `<button disabled={isPending} onClick={() => ${action}}>Go</button>;`;
+createTester("tsx").run("no-pending-disabled (an action is no way back)", getRule("no-pending-disabled"), {
+  invalid: ["backupNow()", "closeAccount()", "cancelSubscription()", "keepAll()"].map((action) =>
+    reported("pendingDisabled")(saves(action)),
+  ),
+  valid: ["back()", "router.back()", "close()", "closeModal()", "cancelDialog()", "onClose(false)"].map(saves),
+});
+
+tester.run("no-unfailable-test (what looks like a check)", getRule("no-unfailable-test"), {
+  invalid: [
+    ...['checkoutCart("a");', 'checkout("a");', 'shop.checkout("a");'].map((step) =>
+      reported("noAssertion")(`test("buys", () => { ${step} });`),
+    ),
+    ...[
+      "expect(rows.length).toBeGreaterThanOrEqual(0);",
+      "expect(seen.size).toBeGreaterThanOrEqual(0);",
+      "expect(rows.length).toBeGreaterThan(-1);",
+      "expect(page.rows.length).toBeGreaterThanOrEqual(-1);",
+    ].map((step) => reported("neverNegative")(`test("lists", () => { const rows = list(); ${step} });`)),
+    ...[
+      "expect(order).toEqual(order);",
+      "expect(order.total).toStrictEqual(order.total);",
+      "expect(order).toBe(order);",
+      "expect({ id: order.id }).toEqual({ id: order.id });",
+    ].map((step) => reported("sameValue")(`test("adds", () => { const order = add(); ${step} });`)),
+  ],
+  valid: [
+    ...["checkOrder(order);", "checkOutput(text);", "checkOutcome(run);", "check(order);"].map(
+      (step) => `test("adds", () => { ${step} });`,
+    ),
+    "expect(rows.length).toBeGreaterThan(0);",
+    "expect(rows.length).toBeGreaterThanOrEqual(1);",
+    "expect(rows.length).not.toBeGreaterThanOrEqual(0);",
+    // A balance can be below zero, and a missing list has no length.
+    "expect(balance.total).toBeGreaterThanOrEqual(0);",
+    "expect(rows?.length).toBeGreaterThanOrEqual(0);",
+    // Two calls may answer differently, and a getter may make a new object each time.
+    "expect(add(1)).toEqual(add(1));",
+    "expect(await load()).toEqual(await load());",
+    "expect(store.state).toBe(store.state);",
+    "expect(() => 1).toEqual(() => 1);",
+    "expect(order).not.toBe(order);",
+    "expect(order).toEqual(copy);",
+  ].map((step) => (step.startsWith("test(") ? step : `test("holds", async () => { ${step} });`)),
+});
+
+tester.run("require-catch-binding (another variable of the same name)", getRule("require-catch-binding"), {
+  invalid: [
+    "try { save(); } catch (error) { { const error = 1; console.log(error); } }",
+    "try { save(); } catch (error) { items.map((error) => error.id); }",
+    "try { save(); } catch ({ message }) { log({ message: 'failed' }); }",
+  ].map(reported("unusedBinding")),
+  valid: [
+    "try { save(); } catch (error) { { const cause = error; report(cause); } }",
+    "try { save(); } catch (error) { later(() => report({ error })); }",
+  ],
+});

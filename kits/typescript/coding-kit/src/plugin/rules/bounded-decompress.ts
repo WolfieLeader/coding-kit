@@ -111,17 +111,6 @@ function checkOptionsArg(context: RuleContext, arg: AstNode | undefined, key = "
   return true;
 }
 
-function checkFflateOptions(context: RuleContext, arg: AstNode | undefined): boolean {
-  const target = resolveConstExpr(arg, context);
-  if (target === undefined || isUndefinedNode(target)) return false;
-  if (target.type === "ObjectExpression") {
-    if (hasSpreadElement(target)) return true;
-    const outProp = getObjectProperty(target, "out");
-    return outProp !== undefined && isAstNode(outProp.value) && !isUndefinedNode(unwrapExpression(outProp.value));
-  }
-  return true;
-}
-
 function isPipedIntoAnotherTransform(node: AstNode): boolean {
   // Recognize `stream.pipeThrough(new DecompressionStream("gzip")).pipeThrough(byteLimitStream)`
   const pipeCall = node.parent;
@@ -251,13 +240,13 @@ export const boundedDecompress: RuleModule = {
         if (fflateCall === undefined) return;
         const { name: fflateName, args } = fflateCall;
         if (FFLATE_DECOMPRESS_SYNC.has(fflateName)) {
-          if (!checkFflateOptions(context, args[1])) {
+          if (!checkOptionsArg(context, args[1], "out")) {
             context.report({ node, messageId: "unboundedFflate", data: { method: fflateName } });
           }
           return;
         }
         if (FFLATE_DECOMPRESS_ASYNC.has(fflateName)) {
-          if (args.length < 3 || !checkFflateOptions(context, args[1])) {
+          if (args.length < 3 || !checkOptionsArg(context, args[1], "out")) {
             context.report({ node, messageId: "unboundedFflate", data: { method: fflateName } });
           }
         }

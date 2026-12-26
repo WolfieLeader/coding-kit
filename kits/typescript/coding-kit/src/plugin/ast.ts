@@ -614,6 +614,10 @@ export function getMemberPropertyName(node: AstNode | null | undefined): string 
   return getPropertyName(node.property, Boolean(node.computed));
 }
 
+export function isDrizzleSource(source: string): boolean {
+  return source === "drizzle-orm" || source.startsWith("drizzle-orm/");
+}
+
 /** `"use client"`, or an import of a hook from React: the file runs in a page. */
 export function isClientStatement(node: AstNode): boolean {
   if (node.type === "ExpressionStatement") return getStringValue(node.expression) === "use client";

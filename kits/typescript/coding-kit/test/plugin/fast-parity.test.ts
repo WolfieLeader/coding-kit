@@ -233,6 +233,11 @@ describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
     );
   });
 
+  it("reads no file that lacks what the rule needs", () => {
+    // "import" holds "or", which let every file through.
+    expect(RULE_PRECHECKS["drizzle-sql-traps"]?.('import { add } from "./add.ts";', "a.ts")).toBe(false);
+  });
+
   it("keeps require-readable-spacing autofix idempotent with oxfmt --check and preserves CRLF", () => {
     const cfgPath = join(tempDir, "spacing.oxlintrc.json");
     writeFileSync(

@@ -49,10 +49,6 @@ const NON_SECRET_TOKEN_QUALIFIERS = new Set([
   "css",
   "prompt",
   "completion",
-  "input",
-  "output",
-  "max",
-  "min",
 ]);
 
 function isExplicitlyNonSecretToken(name: string): boolean {
@@ -508,7 +504,10 @@ function comparedSecret(
       isFileMark(node, node === left ? right : left, context),
   );
   if (isKnown || isNoGuess(left, right, context)) return undefined;
-  const asksCaller = operands.some((node) => originOf(node, context) === "request");
+  // `params.get("token")` of the page's own address looks like a request too, so its name has to say that it is one.
+  const asksCaller = operands.some(
+    (node) => originOf(node, context) === "request" && hasWord(originWords(node, context), REQUEST_WORDS),
+  );
   const isServers = asksCaller || operands.some((node) => readsEnv(node, context));
   if (!isServers && runsInPage(left, context)) return undefined;
   // Timing tells a secret only to someone who sends guesses. Two values of our own have no such someone.

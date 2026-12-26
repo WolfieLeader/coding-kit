@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { classesInPattern } from "../../src/plugin/rules/no-style-assertions.ts";
-import { createTester, getRule } from "./rule-tester.ts";
+import { type Cases, createTester, getRule } from "./rule-tester.ts";
 
 const tester = createTester("tsx");
 
@@ -24,7 +24,7 @@ function forms(name: string, { filename, options, invalid = {}, valid = [] }: Fo
       codes.map((code) => ({ code, ...given, errors: [{ messageId }] })),
     ),
     valid: valid.map((code) => ({ code, ...given })),
-  });
+  } as Cases);
 }
 
 // One bad class per case. Each case hides it in another part of a class list.

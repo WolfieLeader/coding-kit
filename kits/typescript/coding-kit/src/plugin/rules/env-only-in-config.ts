@@ -5,6 +5,7 @@ import {
   getPropertyName,
   isAstNode,
   isGlobalOrBareIdentifier,
+  isTransparentWrapper,
   unwrapExpression,
   type AstNode,
   type RuleModule,
@@ -24,15 +25,7 @@ const WORKERS_CONTEXT_NAMES = new Set(["c", "ctx", "context"]);
 
 function isSpreadForwardingEnv(node: AstNode): boolean {
   let parent = node.parent;
-  while (
-    parent !== null &&
-    parent !== undefined &&
-    (parent.type === "ParenthesizedExpression" ||
-      parent.type === "TSAsExpression" ||
-      parent.type === "TSSatisfiesExpression")
-  ) {
-    parent = parent.parent;
-  }
+  while (parent != null && isTransparentWrapper(parent)) parent = parent.parent;
   return parent?.type === "SpreadElement";
 }
 
@@ -166,28 +159,20 @@ export const envOnlyInConfig: RuleModule = {
       VariableDeclarator(node) {
         const beforeNamedSize = envTracker.named.size;
         envTracker.onVariableDeclarator(node);
-        if (envTracker.named.size > beforeNamedSize && node.id?.type === "ObjectPattern") {
-          for (const prop of node.id.properties ?? []) {
-            if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "env") {
-              const local = isAstNode(prop.value) ? getIdentifierName(prop.value) : undefined;
-              if (local !== undefined && envTracker.named.get(local) === "env") {
-                context.report({ node: prop, messageId: messageIdFor("env"), data: { source: "env" } });
-              }
-            }
-          }
-        }
-        // Catch `const { env } = process`
         const init = unwrapExpression(node.init);
-        if (
-          node.id?.type === "ObjectPattern" &&
-          init !== undefined &&
-          (ENV_HOSTS.some((host) => isGlobalOrBareIdentifier(init, host)) ||
-            (init.type === "Identifier" && envTracker.namespaces.has(getIdentifierName(init) ?? "")))
-        ) {
+        if (node.id?.type === "ObjectPattern") {
+          // `const { env } = process`, `= proc` after an import, and `= require("node:process")`.
+          const initName = getIdentifierName(init);
+          const owner =
+            ENV_HOSTS.find((host) => isGlobalOrBareIdentifier(init, host)) ??
+            (envTracker.namespaces.has(initName ?? "") ? initName : undefined);
           for (const prop of node.id.properties ?? []) {
-            if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "env") {
-              context.report({ node: prop, messageId: messageIdFor("process.env"), data: { source: "process.env" } });
-            }
+            if (prop.type !== "Property" || getPropertyName(prop.key, Boolean(prop.computed)) !== "env") continue;
+            const local = isAstNode(prop.value) ? getIdentifierName(prop.value) : undefined;
+            const isLoaded = envTracker.named.size > beforeNamedSize && envTracker.named.get(local ?? "") === "env";
+            if (owner === undefined && !isLoaded) continue;
+            const source = owner === undefined ? "env" : `${owner}.env`;
+            context.report({ node: prop, messageId: messageIdFor(source), data: { source } });
           }
         }
         // Catch `const { API_SECRET, ...rest } = c.env` on Workers contexts

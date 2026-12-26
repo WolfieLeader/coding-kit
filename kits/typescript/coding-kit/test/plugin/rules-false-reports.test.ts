@@ -2128,3 +2128,53 @@ tester.run("no-real-time-wait-in-tests (a stand-in that takes a while)", getRule
     'test("one at a time", async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); }); expect(done).toBe(true); });',
   ].map((code) => ({ code, errors: 1 })),
 });
+
+const envRead = (code: string, source: string) => ({ code, errors: [{ messageId: "envAccess", data: { source } }] });
+tester.run("env-only-in-config (one report for one read)", getRule("env-only-in-config"), {
+  valid: [
+    "spawn(command, { env: { ...process.env! } });",
+    "spawn(command, { env: { ...(process.env as Env)! } });",
+    "spawn(command, { env: { ...(<Env>process.env) } });",
+  ].map((code) => ({ code, filename: "src/run.ts" })),
+  invalid: [
+    envRead('import proc from "node:process"; const { env } = proc;', "proc.env"),
+    envRead('import * as proc from "node:process"; const { env: vars } = proc;', "proc.env"),
+    envRead('import proc from "node:process"; const { env = {} } = proc;', "proc.env"),
+    envRead('import process from "node:process"; const { env } = process;', "process.env"),
+    envRead('const { env } = require("node:process");', "env"),
+    envRead("const { env } = process;", "process.env"),
+    envRead("const { env } = Bun;", "Bun.env"),
+    envRead("const { env } = globalThis.Deno;", "Deno.env"),
+  ].map((one) => ({ ...one, filename: "src/run.ts" })),
+});
+
+// Nobody can time what a page compares for its own visitor, also when it takes the value from its address.
+const inPage = (code: string): string => `const params = new URLSearchParams(window.location.search); ${code}`;
+tester.run("no-plain-secret-compare (a page and its own state)", getRule("no-plain-secret-compare"), {
+  valid: [
+    inPage("export const isSame = (state: State, event: AuthEvent) => state.authHeader === event.authHeader;"),
+    inPage(
+      'function isSame(state, event) { const sent = typeof event.authHeader === "string" ? event.authHeader : ""; return state.authHeader === sent; } export const same = isSame({ authHeader: params.get("auth") }, next);',
+    ),
+  ],
+  invalid: [
+    inPage("export const isAdmin = (req: Request) => req.headers.get('x-token') === config.adminToken;"),
+    inPage("export const isAdmin = (token: string) => token === process.env.ADMIN_TOKEN;"),
+  ].map((code) => ({ code, errors: [{ messageId: "plainCompare" }] })),
+});
+
+const readsPath = "export const file = (request: Request) => decodeURIComponent(new URL(request.url).pathname);";
+tester.run("no-unguarded-throwing-builtin (a script's own server)", getRule("no-unguarded-throwing-builtin"), {
+  valid: ["apps/desktop/engine/scripts/serve.ts", "tools/script/serve.ts"].map((filename) => ({
+    code: readsPath,
+    filename,
+  })),
+  // Astro keeps browser code in `src/scripts`, and `app/scripts/` can be a page.
+  invalid: ["src/scripts/menu.ts", "web/app/scripts/page.tsx", "src/routes/scripts/list.ts", "src/serve.ts"].map(
+    (filename) => ({
+      code: readsPath,
+      filename,
+      errors: [{ messageId: "unguarded", data: { name: "decodeURIComponent" } }],
+    }),
+  ),
+});

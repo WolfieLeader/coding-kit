@@ -8,7 +8,7 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 
 type OxlintRule = Parameters<RuleTester["run"]>[1];
-type Cases = Parameters<RuleTester["run"]>[2];
+export type Cases = Parameters<RuleTester["run"]>[2];
 
 interface NamedRule {
   readonly name: string;
