@@ -50,7 +50,9 @@ const REFUSED_REASONS = [
   "①②③④⑤⑥ ⑦⑧⑨⑩",
   "Ⅷ½¼¾ Ⅶ⅓⅔⅛ Ⅻ",
   "ああああああああああ",
+  "ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ",
   "不要",
+  "오류",
   "too short",
 ];
 
@@ -73,6 +75,8 @@ describe("what counts as a reason", () => {
     "类型有误",
     "第三方库的类型错误",
     "타입이 틀림",
+    // Korean has spaces, and people leave them out.
+    "타입오류입니다",
   ])("takes one in any language: %s", (reason) => {
     const exceptions = [{ rule: "block-no-empty", files: ["a.css"], reason }];
     expect(override({ files: ["a.ts"], rules: { "no-eval": "off" }, reason })[overrideReason]).toBe(reason);

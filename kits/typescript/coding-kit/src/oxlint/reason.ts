@@ -52,8 +52,11 @@ export function getBoundaryPolicy(entry: object): AttachedBoundaryPolicy | undef
 
 export const MIN_OVERRIDE_REASON_LENGTH = 10;
 
-/** Han, kana, Thai, Lao, Khmer and Burmese put no space between words, so there each letter counts as one. */
-const UNSPACED_CHAR = /[\p{sc=Han}\p{sc=Hira}\p{sc=Kana}\p{sc=Thai}\p{sc=Laoo}\p{sc=Khmr}\p{sc=Mymr}]/gu;
+/**
+ * Han, kana, Thai, Lao, Khmer and Burmese put no space between words, and Korean often goes without, so there each
+ * letter counts as one.
+ */
+const UNSPACED_CHAR = /[\p{sc=Han}\p{sc=Hira}\p{sc=Kana}\p{sc=Hang}\p{sc=Thai}\p{sc=Laoo}\p{sc=Khmr}\p{sc=Mymr}]/gu;
 const WORD_RE = /\p{L}[\p{L}\p{M}\p{N}_'-]*/gu;
 
 /**
