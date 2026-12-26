@@ -124,7 +124,7 @@ const VERIFIES =
   /\b(?:sha(?:256|384|512)sum|shasum|openssl\s+dgst|b[23]sum|gpg\s.*--verify|minisign|cosign\s+verify|gh\s+attestation\s+verify)/;
 /** Also behind `sudo -E`, `env A=1` or a path, as in `| sudo -u root /bin/sh`. */
 const UNPACKS_OR_RUNS =
-  /\|\s*(?:(?:sudo|env|command|exec)\s+(?:-u\s+\S+\s+|-\S+\s+|\w+=\S*\s+)*)*(?:\/\S*\/)?(?:(?:ba|da|z)?sh|tar|bsdtar|gunzip|gzip|xz|zstd)\b/;
+  /\|\s*(?:(?:sudo|env|command|exec)\s+(?:-u\s+[^\s|]+\s+|-(?!u\s)[^\s|]+\s+|\w+=[^\s|]*\s+)*)*(?:\/[^\s|]*\/)?(?:(?:ba|da|z)?sh|tar|bsdtar|gunzip|gzip|xz|zstd)\b/;
 const INSIDE_SHELL = /\b(?:eval|source|(?:ba|da|z)?sh(?:\s+-\S+)*)\s+["']?[<$]\($/;
 /** `curl` or `wget` as a word that no command runs. */
 const NAMED_ONLY = /\b(?:install|add|command\s+-v)\s[^;&|(]*$/;
@@ -637,12 +637,24 @@ jobs:
     ["a pipe to sudo with options", ["curl --retry 5 https://example.com/a | sudo -E bash -"], ["download-checksum"]],
     ["a pipe to sudo as a user", ["curl --retry 5 https://example.com/a | sudo -u root bash"], ["download-checksum"]],
     ["a pipe to a shell's path", ["curl --retry 5 https://example.com/a | /bin/sh"], ["download-checksum"]],
+    [
+      "a pipe to env without a variable",
+      ["curl --retry 5 https://example.com/a | env -i -u A B=1 sh"],
+      ["download-checksum"],
+    ],
     ["a pipe to env", ["curl --retry 5 https://example.com/a | env FOO=1 sh"], ["download-checksum"]],
     ["eval", ['eval "$(curl --retry 5 https://example.com/a)"'], ["download-checksum"]],
     ["a shell with options", ['sh -eu -c "$(curl --retry 5 https://example.com/a)"'], ["download-checksum"]],
     ["wget's timeout", ["wget -T 30 https://example.com/tool.tgz"], ["download-checksum"]],
   ])("reports a download with %s", (_, script, rules) => {
     expect(rulesOf(findUnsafeDownloads(step(...script)))).toStrictEqual(rules);
+  });
+
+  it("reads a long pipe to env in linear time", () => {
+    const script = `curl --retry 5 https://example.com/a |env ${"-u -! ".repeat(40)}`;
+    const start = performance.now();
+    expect(findUnsafeDownloads(step(script))).toStrictEqual([]);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 
   it.each([
