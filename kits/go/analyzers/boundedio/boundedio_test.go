@@ -11,6 +11,13 @@ import (
 func TestAnalyzer(t *testing.T) {
 	t.Parallel()
 
-	analysistest.Run(t, analysistest.TestData(), boundedio.Analyzer, "a", "dispatch", "keeper", "limited", "limiter", "middleware", "ownlimit",
-		"ownlimitgin", "ownlimithelper", "perhandler", "server", "table")
+	for _, pkg := range []string{
+		"a", "dispatch", "keeper", "limited", "limiter", "middleware", "ownlimit", "ownlimitboth", "ownlimitcalls", "ownlimitclone",
+		"ownlimitcontext", "ownlimitcopy", "ownlimitgin", "ownlimitgincopy", "ownlimithelper", "ownlimitiface", "ownlimitshared", "perhandler", "server", "table",
+	} {
+		t.Run(pkg, func(t *testing.T) {
+			t.Parallel()
+			analysistest.Run(t, analysistest.TestData(), boundedio.Analyzer, pkg)
+		})
+	}
 }
