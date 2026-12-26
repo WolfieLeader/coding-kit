@@ -117,7 +117,7 @@ type encoding struct {
 
 // add marks t as filled at pos.
 func (f filler) add(t types.Type, pos token.Pos) {
-	named, ok := t.(*types.Named)
+	named, ok := types.Unalias(t).(*types.Named)
 	if ok && (!typeutil.IsTestPos(f.pass, pos) || typeutil.IsTestPos(f.pass, named.Obj().Pos())) {
 		f.filled[named.Origin().Underlying()] = true
 	}
@@ -126,7 +126,7 @@ func (f filler) add(t types.Type, pos token.Pos) {
 // fill marks the type of e, or the one it points to.
 func (f filler) fill(e ast.Expr) {
 	t := f.pass.TypesInfo.TypeOf(e)
-	if p, ok := t.(*types.Pointer); ok {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
 		t = p.Elem()
 	}
 
@@ -136,15 +136,13 @@ func (f filler) fill(e ast.Expr) {
 // encode marks t and what encoding it reaches: the items of a list or a map,
 // and the fields of a struct. A type that encodes itself decides what it writes.
 func (f filler) encode(t types.Type, pos token.Pos) {
-	for _, name := range []string{"MarshalJSONTo", "MarshalJSON", "MarshalText", "AppendText"} {
-		if own, _, _ := types.LookupFieldOrMethod(t, true, f.pass.Pkg, name); own != nil {
-			return
-		}
+	if writesItself(t) {
+		return
 	}
 
 	f.add(t, pos)
 
-	if named, ok := t.(*types.Named); ok {
+	if named, ok := types.Unalias(t).(*types.Named); ok {
 		key := encoding{named.Obj(), typeutil.IsTestPos(f.pass, pos)}
 		if f.encoded[key] {
 			return
@@ -163,6 +161,15 @@ func (f filler) encode(t types.Type, pos token.Pos) {
 	case interface{ Elem() types.Type }: // a pointer, a list, an array or a map
 		f.encode(t.Elem(), pos)
 	}
+}
+
+// writesItself reports a type with a method that encoding/json/v2 calls to encode it.
+func writesItself(t types.Type) bool {
+	return slices.ContainsFunc([]string{"MarshalJSONTo", "MarshalJSON", "MarshalText", "AppendText"}, func(name string) bool {
+		own, _, _ := types.LookupFieldOrMethod(t, true, nil, name)
+
+		return own != nil
+	})
 }
 
 func checkFields(pass *analysis.Pass, fields []*ast.Field) {
@@ -188,7 +195,7 @@ func needsOmitZero(t types.Type) string {
 	}
 
 	basic, ok := t.Underlying().(*types.Basic)
-	if !ok {
+	if !ok || writesItself(t) {
 		return ""
 	}
 

@@ -133,12 +133,18 @@ func checkUse(pass *analysis.Pass, id *ast.Ident, stack []ast.Node, dialect stri
 	// The expression that names fn, goose.Up or a dot-imported Up, and the
 	// call it makes, if any.
 	var expr ast.Expr = id
-	parent := stack[len(stack)-2]
-	if sel, ok := parent.(*ast.SelectorExpr); ok && sel.Sel == id {
-		expr, parent = sel, stack[len(stack)-3]
+	above := stack[:len(stack)-1]
+	if sel, ok := above[len(above)-1].(*ast.SelectorExpr); ok && sel.Sel == id {
+		expr, above = sel, above[:len(above)-1]
 	}
-	call, ok := parent.(*ast.CallExpr)
-	if ok && call.Fun != expr {
+	for {
+		if _, ok := above[len(above)-1].(*ast.ParenExpr); !ok {
+			break
+		}
+		above = above[:len(above)-1]
+	}
+	call, ok := above[len(above)-1].(*ast.CallExpr)
+	if ok && ast.Unparen(call.Fun) != expr {
 		call = nil
 	}
 
@@ -155,7 +161,8 @@ func checkUse(pass *analysis.Pass, id *ast.Ident, stack []ast.Node, dialect stri
 }
 
 // applies reports whether a runner may apply a migration: any runner but a
-// Run call whose command is a constant that applies none.
+// Run call whose command is a constant that applies none. In Run(args()) one call
+// fills every argument, and no constant is in sight.
 func applies(pass *analysis.Pass, fn *types.Func, call *ast.CallExpr) bool {
 	if call == nil || !strings.HasPrefix(fn.Name(), "Run") {
 		return true
@@ -164,6 +171,9 @@ func applies(pass *analysis.Pass, fn *types.Func, call *ast.CallExpr) bool {
 	at := 0
 	if strings.HasSuffix(fn.Name(), "Context") {
 		at = 1
+	}
+	if at >= len(call.Args) {
+		return true
 	}
 
 	command, ok := constString(pass, call.Args[at])
