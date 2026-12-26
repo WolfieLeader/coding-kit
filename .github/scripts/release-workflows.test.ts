@@ -10,7 +10,7 @@ import { selectSteps, VERIFY_PARTS } from "./verify.ts";
 // A merge to main never releases: only a workflow that runs on a pushed tag, and on nothing else, may publish a
 // package or a GitHub Release. A new registry (PyPI, crates.io) gets its own tag-triggered workflow.
 const PUBLISH =
-  /\b(?:npm|pnpm|yarn) publish\b|\bcargo publish\b|\buv publish\b|\btwine upload\b|\bgh release (?:create|edit)\b|proxy\.golang\.org/;
+  /\b(?:npm|pnpm|yarn) publish\b|\bcargo publish\b|\buv publish\b|\btwine upload\b|\bpypa\/gh-action-pypi-publish@|\bdocker push\b|\bgh release (?:create|edit)\b|proxy\.golang\.org/;
 
 /** The keys of the `on:` block at the given indent, in order. */
 function triggerKeys(lines: readonly string[], indent: number): string[] {
@@ -49,12 +49,22 @@ function readJob(file: string, id: string): { readonly text: string; readonly id
 }
 
 describe("release workflows", () => {
-  it("publishes only from a workflow that runs on a pushed tag alone", () => {
+  it("releases only from a workflow that runs on a pushed tag alone", () => {
     const found: string[] = [];
     for (const dir of [".github/workflows", "kits/github-actions/templates"]) {
       for (const file of readdirSync(join(root, dir)).filter((name) => name.endsWith(".yml"))) {
-        const why = untaggedRelease(readFileSync(join(root, dir, file), "utf8"));
-        if (why !== undefined) found.push(`${dir}/${file}: ${why}`);
+        const text = readFileSync(join(root, dir, file), "utf8");
+        // The service template stages a commit image for promotion on main. No release or other push belongs there.
+        if (dir === "kits/github-actions/templates" && file === "image.yml") {
+          expect(text.split("\n").filter((line) => PUBLISH.test(line))).toEqual([
+            '          docker push "$image:$GITHUB_SHA"',
+          ]);
+          expect(text).toContain("  push:\n    branches: [main]\n");
+          expect(text).toMatch(/^  publish:\n    name: .+\n    needs: image\n    if: github\.event_name == 'push'\n/m);
+        } else {
+          const why = untaggedRelease(text);
+          if (why !== undefined) found.push(`${dir}/${file}: ${why}`);
+        }
       }
     }
 
@@ -128,11 +138,20 @@ describe("release workflows", () => {
     const saves = readdirSync(join(root, ".github/workflows"))
       .flatMap((file) => readFileSync(join(root, ".github/workflows", file), "utf8").split("\n      - "))
       .filter((step) => /uses: actions\/cache(?:\/save)?@/.test(step));
-    expect(saves).toHaveLength(2);
+    expect(saves).toHaveLength(3);
     for (const step of saves) {
       expect(step).toMatch(/^ {8}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && [^|]+$/m);
     }
   });
+
+  it.each(["uses: pypa/gh-action-pypi-publish@release/v1", "run: docker push example/app"])(
+    "restricts %s to tags",
+    (step) => {
+      const job = `jobs:\n  release:\n    steps:\n      - ${step}\n`;
+      expect(untaggedRelease(`on:\n  push:\n    branches: [main]\n${job}`)).toContain("branches");
+      expect(untaggedRelease(`on:\n  push:\n    tags: ["v*"]\n${job}`)).toBeUndefined();
+    },
+  );
 
   it("flags a publish on a push to main, beside a tag, or by hand", () => {
     const job = "jobs:\n  release:\n    steps:\n      - run: cargo publish\n";
@@ -220,22 +239,20 @@ describe("the workflows that leave pull requests out", () => {
   });
 
   it.each<[string, string, string, string[]]>([
-    ["skips Go when a pull request changes only a TypeScript rule", "pull_request", "kits/typescript/a.ts", []],
-    [
-      "skips Go when it changes only what the TypeScript rules report",
-      "pull_request",
-      "corpus/reports/typescript/a",
-      [],
-    ],
-    ["runs Go when it changes an analyzer", "pull_request", "kits/go/analyzers/go.mod", ["go"]],
-    ["runs Go when it changes what the analyzers report", "pull_request", "corpus/reports/go/a.tsv", ["go"]],
-    ["runs Go when it changes a repository or its commit", "pull_request", "corpus/repos.json", ["go"]],
-    ["runs Go when it changes the code that runs both", "pull_request", "corpus/lint.ts", ["go"]],
-    ["runs Go when it changes the workflow", "pull_request", ".github/workflows/corpus.yml", ["go"]],
-    ["runs Go on main, whatever changed", "push", "kits/typescript/a.ts", ["go"]],
-    ["runs Go by hand, whatever changed", "workflow_dispatch", "kits/typescript/a.ts", ["go"]],
-    ["runs Go when Git can't say what changed", "pull_request", "", ["go"]],
-  ])("the corpus %s", (_name, event, changed, go) => {
+    ["skips unrelated changes", "pull_request", "README.md", []],
+    ["runs TypeScript on a rule", "pull_request", "kits/typescript/coding-kit/src/a.ts", ["typescript"]],
+    ["runs TypeScript on its reports", "pull_request", "corpus/reports/typescript/a", ["typescript"]],
+    ["runs TypeScript on dependency changes", "pull_request", "pnpm-lock.yaml", ["typescript"]],
+    ["checks the scores", "pull_request", "corpus/SCORES.md", ["typescript"]],
+    ["runs Go on an analyzer", "pull_request", "kits/go/analyzers/go.mod", ["go"]],
+    ["runs Go on its reports", "pull_request", "corpus/reports/go/a.tsv", ["go"]],
+    ["runs both on repository changes", "pull_request", "corpus/repos.json", ["typescript", "go"]],
+    ["runs both on shared code", "pull_request", "corpus/lint.ts", ["typescript", "go"]],
+    ["runs both on the workflow", "pull_request", ".github/workflows/corpus.yml", ["typescript", "go"]],
+    ["runs both on main", "push", "README.md", ["typescript", "go"]],
+    ["runs both by hand", "workflow_dispatch", "README.md", ["typescript", "go"]],
+    ["runs both when Git can't say what changed", "pull_request", "", ["typescript", "go"]],
+  ])("the corpus %s", (_name, event, changed, kits) => {
     const temp = mkdtempSync(join(tmpdir(), "corpus-"));
     try {
       const env = {
@@ -271,14 +288,39 @@ describe("the workflows that leave pull requests out", () => {
         git("merge", "-q", "--no-ff", "-m", "merge", "side");
       }
 
-      const script = stepScript(".github/workflows/corpus.yml", "Leave Go out when the pull request can't change it");
+      const script = stepScript(".github/workflows/corpus.yml", "Select affected kits");
       const run = spawnSync("bash", ["-eo", "pipefail", "-c", script], { cwd: temp, encoding: "utf8", env });
       expect(run.status, run.stderr).toBe(0);
       const output = readFileSync(join(temp, ".git", "output"), "utf8");
-      expect(JSON.parse(output.replace("kits=", ""))).toEqual(["typescript", ...go]);
+      expect(JSON.parse(output.replace("kits=", ""))).toEqual(kits);
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
+  });
+
+  it.each([
+    ["success", "success", '["go"]', 0],
+    ["success", "skipped", "[]", 0],
+    ["failure", "skipped", "[]", 1],
+    ["success", "skipped", '["go"]', 1],
+    ["success", "failure", '["typescript"]', 1],
+    ["success", "cancelled", '["typescript"]', 1],
+  ] as const)("checks selection %s and matrix %s for %s", (selection, result, kits, status) => {
+    const script = stepScript(".github/workflows/corpus.yml", "Check the selected kits");
+    expect(script).toContain("$SELECTION");
+    expect(
+      spawnSync("bash", ["-e", "-c", script], { env: { SELECTION: selection, RESULT: result, KITS: kits } }).status,
+    ).toBe(status);
+  });
+
+  it("runs on every pull request and caches only the pinned checkouts per kit", () => {
+    expect(read("corpus.yml")).not.toContain("    paths:");
+    const { text } = readJob("corpus.yml", "result");
+    expect(text).toContain("    needs: [kits, check]");
+    expect(text).toContain("    if: always()");
+    expect(readJob("corpus.yml", "check").text).toContain(
+      "corpus-${{ matrix.kit }}-${{ hashFiles('corpus/repos.json') }}",
+    );
   });
 
   it("hands the corpus job the kits that were chosen, and enough history to choose", () => {
