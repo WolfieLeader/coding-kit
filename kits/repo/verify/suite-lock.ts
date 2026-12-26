@@ -213,7 +213,7 @@ function sleep(ms: number): Promise<void> {
  * Acquires a machine-wide lock file, which only one process can create, and takes over one whose process is gone.
  * While another process has it, says so once on stderr. Throws a {@link SuiteLockTimeout} when the time is up.
  */
-export async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<SuiteLockHandle> {
+async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<SuiteLockHandle> {
   const name = options.name ?? DEFAULT_LOCK_NAME;
   const safeName = name.replace(/[^a-zA-Z0-9._-]/g, "_");
   const lockDir = options.lockDir ?? (process.env["SUITE_LOCK_DIR"] || tmpdir());

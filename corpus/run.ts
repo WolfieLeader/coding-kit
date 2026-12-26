@@ -27,7 +27,7 @@ import {
   writeKit,
   writeScores,
 } from "./reports.ts";
-import { checkFiles, checkout, type GoRepo, REPOS, type TypeScriptRepo } from "./repos.ts";
+import { checkFiles, checkout, type GoRepo, pruneCache, REPOS, type TypeScriptRepo } from "./repos.ts";
 
 type Places = Map<string, Set<string>>;
 
@@ -45,6 +45,7 @@ function add(places: Places, rule: string, place: string): void {
 
 async function runTypeScript(repos: readonly TypeScriptRepo[]): Promise<Places> {
   const places: Places = new Map(Object.keys(plugin.rules).map((rule) => [rule, new Set()]));
+  pruneCache();
   // Oxlint runs these rules on one thread, so the repositories go side by side.
   await Promise.all(
     repos.map(async ({ config, ...repo }) => {

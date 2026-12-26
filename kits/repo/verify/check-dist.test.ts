@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -46,5 +47,17 @@ describe("check-dist production bundle leak guard", () => {
     expect(findForbiddenMarkers(dir, ["__authoring", "DEV_BYPASS"])).toStrictEqual([
       { file: path.join("chunks", "admin.js"), marker: "__authoring" },
     ]);
+  });
+
+  it("fails on a folder with no file in it, since a build that wrote nothing leaks nothing", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "check-dist-empty-"));
+    dirs.push(dir);
+    const run = () =>
+      spawnSync(process.execPath, [path.join(import.meta.dirname, "check-dist.ts"), dir], { encoding: "utf8" });
+    mkdirSync(path.join(dir, "assets"));
+    expect(run()).toMatchObject({ status: 1, stderr: `FAIL  check-dist: no files in ${dir}\n` });
+
+    writeFileSync(path.join(dir, "assets/app.js"), "export {};\n", "utf8");
+    expect(run()).toMatchObject({ status: 0, stdout: `ok    check-dist (${dir}, 1 file(s))\n` });
   });
 });

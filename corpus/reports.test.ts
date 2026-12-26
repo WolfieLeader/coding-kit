@@ -1,6 +1,12 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { checkReasons, formatReports, merge, parseReasons, parseReports, renderScores, score } from "./reports.ts";
+import { pruneCache, REPOS } from "./repos.ts";
 
 const RECORD = "false\ta/b/x.ts:2:1\ta fixed value\n-\ta/b/x.ts:3:1\nreal\ta/b/y.ts:1:1\ta token in a log\n";
 
@@ -90,5 +96,61 @@ describe("score", () => {
       "calm is not noisy: delete its reason.",
     ]);
     expect(() => parseReasons("loud\n")).toThrow("needs a reason");
+  });
+});
+
+describe("the cache", () => {
+  it("drops what a checkout of the kit left the day before, and keeps the rest", () => {
+    const cache = mkdtempSync(join(tmpdir(), "corpus-cache-"));
+    const DAY = 24 * 60 * 60 * 1000;
+    const write = (file: string, days: number): void => {
+      writeFileSync(join(cache, file), "");
+      const at = new Date(Date.now() - days * DAY);
+      utimesSync(join(cache, file), at, at);
+    };
+    try {
+      const [repo] = REPOS.typescript;
+      if (repo === undefined) throw new Error("repos.json has no TypeScript repository");
+      const checkout = join(repo.repo, repo.sha);
+      mkdirSync(join(cache, checkout), { recursive: true });
+      const old = ["coding-kit", "coding-kit-0a1b2c3d", join(checkout, "oxlint.corpus-0a1b2c3d.config.mts")];
+      const kept = [
+        ["coding-kit-4e5f6a7b", 0.5],
+        [join(checkout, "oxlint.corpus-4e5f6a7b.config.mts"), 0.5],
+        // Not the kit's: someone's notes, and files of the repository.
+        ["coding-kit-notes.md", 30],
+        [join(checkout, "oxlint.config.mts"), 30],
+        [join(checkout, "coding-kit-0a1b2c3d"), 30],
+      ] as const;
+      for (const file of old) write(file, 2);
+      for (const [file, days] of kept) write(file, days);
+
+      pruneCache(cache);
+      expect(old.filter((file) => existsSync(join(cache, file)))).toStrictEqual([]);
+      expect(kept.filter(([file]) => !existsSync(join(cache, file)))).toStrictEqual([]);
+      expect(readdirSync(cache)).toHaveLength(3);
+      // The first run has no cache yet.
+      expect(() => pruneCache(join(cache, "none"))).not.toThrow();
+    } finally {
+      rmSync(cache, { recursive: true, force: true });
+    }
+  });
+
+  it("is pruned by a run of the TypeScript kit alone", () => {
+    const cache = mkdtempSync(join(tmpdir(), "corpus-cache-"));
+    try {
+      const old = join(cache, "coding-kit-0a1b2c3d");
+      writeFileSync(old, "");
+      utimesSync(old, 0, 0);
+      // With no git to be found, the run stops before it fetches a repository.
+      const run = spawnSync(process.execPath, [join(import.meta.dirname, "run.ts"), "typescript"], {
+        encoding: "utf8",
+        env: { CORPUS_CACHE: cache, PATH: cache },
+      });
+      expect(run.stderr).toContain("spawn git ENOENT");
+      expect(existsSync(old)).toBe(false);
+    } finally {
+      rmSync(cache, { recursive: true, force: true });
+    }
   });
 });

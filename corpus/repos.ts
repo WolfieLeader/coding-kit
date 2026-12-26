@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -17,8 +17,27 @@ export const REPOS = JSON.parse(readFileSync(join(import.meta.dirname, "repos.js
 
 const exec = promisify(execFile);
 
-function checkoutDir({ repo, sha }: Repo): string {
-  return join(CACHE, repo, sha);
+function checkoutDir({ repo, sha }: Repo, cache = CACHE): string {
+  return join(cache, repo, sha);
+}
+
+/** What `lint.ts` writes for each checkout of the kit: a Go binary of 13 MB, and an Oxlint config in each repository. */
+const BINARY_RE = /^coding-kit(?:-[0-9a-f]{8})?$/;
+const CONFIG_RE = /^oxlint\.corpus(?:-[0-9a-f]{8})?\.config\.mts$/;
+/** Longer than any run, so nothing that another one still uses goes. A checkout that comes back writes its own again. */
+const LEFTOVER_AGE = 24 * 60 * 60 * 1000;
+
+/** Without this, each worktree that ever ran the corpus or the invariants keeps its binary. */
+export function pruneCache(cache = CACHE): void {
+  const repos = [...REPOS.typescript, ...REPOS.go].map((repo) => [checkoutDir(repo, cache), CONFIG_RE] as const);
+  for (const [folder, leftover] of [[cache, BINARY_RE] as const, ...repos]) {
+    if (!existsSync(folder)) continue;
+    for (const name of readdirSync(folder).filter((entry) => leftover.test(entry))) {
+      const path = join(folder, name);
+      const written = statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Infinity;
+      if (written < Date.now() - LEFTOVER_AGE) rmSync(path, { force: true });
+    }
+  }
 }
 
 /** The repository at its pinned commit, fetched once. */

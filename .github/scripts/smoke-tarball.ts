@@ -18,6 +18,8 @@ const SHIPPED = [
   // The README and the verify and security templates point Opengrep at this folder.
   "opengrep/request-input.yaml",
   "skills/coding-kit/SKILL.md",
+  // The skill sends the reader to the files beside it.
+  "skills/coding-kit/references/typescript.md",
 ] as const;
 
 /** Optional peers that `coding-kit/architecture` imports. Whoever uses it installs them beside the package. */

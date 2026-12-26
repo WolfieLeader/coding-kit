@@ -24,7 +24,10 @@ describe("auditStrict", () => {
     ["after a comment", '{ "strict": /* */ false }', "strict"],
     ["beside a web address", '{ "strict": false, "$schema": "https://json.schemastore.org/tsconfig" }', "strict"],
   ])("stops a strict option turned off without a reason, %s", (_, after, option) => {
-    expect(auditStrict("tsconfig.json", ON, after)).toStrictEqual({ stops: [stop(option)], looks: [] });
+    expect(auditStrict("tsconfig.json", ON, after)).toStrictEqual({
+      stops: [stop(option)],
+      looks: [],
+    });
   });
 
   it("lists one with a reason, and one that is no longer set", () => {
@@ -76,7 +79,11 @@ describe("auditDiff", () => {
   ])("reads a file that .gitattributes keeps out of a diff, %s", (_, settings) => {
     const dir = mkdtempSync(join(tmpdir(), "integrity-"));
     const run = (command: string, ...args: readonly string[]): ReturnType<typeof spawnSync> =>
-      spawnSync(command, args, { cwd: dir, encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: undefined } });
+      spawnSync(command, args, {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_STEP_SUMMARY: undefined },
+      });
     try {
       run("git", "init", "-q", "-b", "main");
       run("git", "config", "user.name", "Test");
@@ -107,7 +114,11 @@ describe("auditDiff", () => {
       writeFileSync(join(dir, "git"), "#!/bin/sh\necho changed\n", { mode: 0o755 });
       const env = { ...process.env, PATH: `${dir}:${process.env["PATH"] ?? ""}` };
       const script = join(import.meta.dirname, "check-diff-integrity.ts");
-      const { status, stderr } = spawnSync(process.execPath, [script], { cwd: dir, encoding: "utf8", env });
+      const { status, stderr } = spawnSync(process.execPath, [script], {
+        cwd: dir,
+        encoding: "utf8",
+        env,
+      });
       expect(stderr).toContain("can't read what git diff printed");
       expect(status).toBe(2);
     } finally {
@@ -230,6 +241,88 @@ describe("auditDiff", () => {
         .map((file) => change(file, "+pay();"))
         .join("") + change("a.test.ts", "-expect(a).toBe(1);", "+expect(a).toBe(2);");
     expect(auditDiff(work)).toStrictEqual([]);
+  });
+});
+
+describe("a mock's switch that nothing sets", () => {
+  const MOCK = "test/mock-agent.ts";
+  type Files = Readonly<Record<string, string>>;
+
+  /** What the guard says about the switches of a repository with `before`, after a branch writes `after`. */
+  function switches(before: Files, after: Files): readonly string[] {
+    const dir = mkdtempSync(join(tmpdir(), "integrity-"));
+    const env = { ...process.env, GITHUB_STEP_SUMMARY: undefined };
+    const run = (command: string, ...args: readonly string[]): string => {
+      const { status, stdout, stderr } = spawnSync(command, args, {
+        cwd: dir,
+        encoding: "utf8",
+        env,
+      });
+      expect({ status, stderr }).toStrictEqual({ status: 0, stderr: "" });
+      return stdout;
+    };
+    const write = (files: Files): void => {
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+      run("git", "add", ".");
+    };
+    try {
+      mkdirSync(join(dir, "test"));
+      mkdirSync(join(dir, "src"));
+      run("git", "init", "-q", "-b", "main");
+      run("git", "config", "user.name", "Test");
+      run("git", "config", "user.email", "test@example.com");
+      write(before);
+      run("git", "commit", "-q", "-n", "--allow-empty", "-m", "a");
+      write(after);
+      const said = run(process.execPath, join(import.meta.dirname, "check-diff-integrity.ts"), "main");
+      return said.split("\n").filter((line) => line.includes("switches"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  const read = (name: string): string => `if (process.env.${name} === "1") fail();\n`;
+  const sets = (name: string): string => `spawn("agent", { env: { ${name}: "1" } });\n`;
+  const look = (name: string): string => `look: switches of a mock that nothing sets: ${MOCK}: ${name}`;
+
+  it("lists one whose last test the branch deletes", () => {
+    const before = {
+      [MOCK]: read("MOCK_FAIL_LOGIN"),
+      "test/login.test.ts": sets("MOCK_FAIL_LOGIN"),
+    };
+    expect(switches(before, { "test/login.test.ts": "// gone\n" })).toStrictEqual([look("MOCK_FAIL_LOGIN")]);
+  });
+
+  it.each([
+    ["with a dot", read("MOCK_FAIL_LOGIN")],
+    ["with brackets", `if (process.env["MOCK_FAIL_LOGIN"]) fail();\n`],
+    ["twice", read("MOCK_FAIL_LOGIN").repeat(2)],
+    ["with a default", `const fail = process.env["MOCK_FAIL_LOGIN"] ?? process.env.MOCK_FAIL_LOGIN || "0";\n`],
+  ])("lists a new one, read %s", (_, text) => {
+    expect(switches({}, { [MOCK]: text })).toStrictEqual([look("MOCK_FAIL_LOGIN")]);
+  });
+
+  it.each([
+    ["a test sets", { [MOCK]: read("MOCK_FAIL"), "test/a.test.ts": sets("MOCK_FAIL") }],
+    ["the README tells people to set", { [MOCK]: read("MOCK_FAIL"), "README.md": "Set `MOCK_FAIL=1`.\n" }],
+    ["the mock itself sets", { [MOCK]: `process.env.MOCK_FAIL = "1";\n${read("MOCK_FAIL")}` }],
+    ["the product reads too", { [MOCK]: read("API_REGION"), "src/a.ts": read("API_REGION") }],
+    ["the system or a tool sets", { [MOCK]: `${read("HOME")}${read("NODE_ENV")}${read("GITHUB_ACTIONS")}` }],
+    ["someone sets by hand", { [MOCK]: `${read("MOCK_RECORD")}${read("PERF_RUNS")}${read("BENCH_MOCK")}` }],
+    ["is no switch of a mock", { "src/a.ts": read("API_REGION") }],
+  ])("says nothing about one that %s", (_, after) => {
+    expect(switches({}, after)).toStrictEqual([]);
+  });
+
+  // `noPropertyAccessFromIndexSignature` asks for the brackets.
+  it.each(["=", "??=", "||=", "&&="])("says nothing about one that the mock itself sets with %s", (sign) => {
+    for (const target of ["process.env.MOCK_FAIL", 'process.env["MOCK_FAIL"]']) {
+      expect(switches({}, { [MOCK]: `${target} ${sign} "1";\n${read("MOCK_FAIL")}` })).toStrictEqual([]);
+    }
+  });
+
+  it("says nothing about an old one that the branch leaves alone", () => {
+    expect(switches({ [MOCK]: read("MOCK_FAIL") }, { "src/a.ts": "pay();\n" })).toStrictEqual([]);
   });
 });
 

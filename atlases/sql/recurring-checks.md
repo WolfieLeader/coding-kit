@@ -11,7 +11,7 @@ What the 28 [surveyed repos](repos.md) and the [practitioners](practitioners.md)
 | [Lock-safe DDL](#1-lock-safe-ddl) | 17 | squawk, pgls, eugene `lint`, sqlfluff/sqruff `PG01`-`PG02`, strong_migrations, django-migration-linter | eugene `trace`, Atlas `migrate lint` |
 | [Timeouts and retries](#2-timeouts-and-retries) | 6 | squawk `require-lock-timeout`, `require-statement-timeout`; eugene E9; pgls | — |
 | [Expand and contract](#3-expand-and-contract) | 6 | squawk `renaming-*`, `ban-drop-*`; Atlas BC/DS codes; strong_migrations | — |
-| [Order and immutability of applied migrations](#4-order-and-immutability-of-applied-migrations) | 7 | kit `migration history`; `atlas migrate validate`; `drizzle-kit check` | — |
+| [Order and immutability of applied migrations](#4-order-and-immutability-of-applied-migrations) | 7 | the kit's `check-migrations.sh`; `atlas migrate validate`; `drizzle-kit check` | — |
 | [Down migrations](#5-down-migrations) | 4 | strong_migrations `check_down` | a test that runs down |
 | [Schema drift](#6-schema-drift) | 7 | `drizzle-kit generate`, `makemigrations --check`, `sqlc verify` | most |
 | [timestamptz and UTC](#7-timestamptz-and-utc) | 2 exclude the rule | squawk `prefer-timestamp-tz`; GitLab cop `datetime` | a test of the session time zone |
@@ -43,7 +43,7 @@ What the 28 [surveyed repos](repos.md) and the [practitioners](practitioners.md)
 
 **In surveyed repos.** squawk (7 repos), strong_migrations (4), GitLab's `add_concurrent_index` and `add_concurrent_foreign_key` cops, Sentry's safe schema editor, PostHog's risk analyzer, Sim's classifier, django-migration-linter's `CREATE_INDEX` codes (label-studio), Atlas (openmeter) and convoy's own check that keeps index operations out of transactional blocks: 17 of 28.
 
-**What the kit runs.** `squawk` on migration files with 18 opt-in rules added ([kits/sql/kit.go L178-L196](../../kits/sql/kit.go#L178-L196)) and `--assume-in-transaction` for goose Up sections.
+**What the kit runs.** `squawk` on migration files with 18 opt-in rules added ([squawk.yaml](../../kits/sql/squawk.yaml)) and `--assume-in-transaction` for goose Up sections.
 
 ## 2. Timeouts and retries
 
@@ -79,7 +79,7 @@ What the 28 [surveyed repos](repos.md) and the [practitioners](practitioners.md)
 
 | Check | Who |
 | --- | --- |
-| Applied files never change and new files sort after the base branch's last one | The kit's `migration history` step (`kits/sql/steps.go`), by blob hash against the default branch |
+| Applied files never change and new files sort after the base branch's last one | The kit's [check-migrations.sh](../../kits/sql/scripts/check-migrations.sh), by blob hash against the default branch |
 | Checksum file of the directory; `migrate validate` | Atlas `atlas.sum` ([Atlas docs](https://atlasgo.io/concepts/migration-directory-integrity)): "a workflow that enforces a *linear history*"; openmeter also fails when `atlas.sum` changes other than by appending |
 | Append-only journal | CapSoftware/Cap (Drizzle 0.x `_journal.json`); immich (`ORDER` file, `verify-order --append-only-from`) |
 | Lock file of the latest migration per app | Sentry `migrations_lockfile.txt`: "If you have a conflict in this file, it means that someone has committed a migration ahead of you." |
@@ -113,7 +113,8 @@ All but `drizzle-kit generate` and `makemigrations --check --dry-run` need a dat
 - The PostgreSQL wiki's "Don't Do This" (last edited 11 November 2026): "Don't use timestamp (without time zone)" and "Don't use timestamp (without time zone) to store UTC times" ([wiki](https://wiki.postgresql.org/wiki/Don%27t_Do_This#Don't_use_timestamp_(without_time_zone))).
 - squawk `prefer-timestamp-tz` is on by default. Two of five configs exclude it: discord/access ("every timestamp column is a `NaiveUTCDateTime` (naive, holding UTC)") and formbricks ("Prisma DateTime fields generate TIMESTAMP(3) columns by design").
 - GitLab has `datetime` and `timestamps` migration cops ([repos.md](repos.md#rails)).
-- No surveyed public repo tests the session `TimeZone` in CI. That test, and pinning `TimeZone = 'UTC'` on the role, appear in the [open questions](open-questions.md#6-utc-and-role-posture-tests).
+- No surveyed public repo tests the session `TimeZone` in CI. The kit ships that test as [utc.sql](../../kits/sql/templates/utc.sql).
+- Drizzle's `timestamp()` is `timestamp without time zone` unless `withTimezone: true` ([timestamp.ts L131-L136](https://github.com/drizzle-team/drizzle-orm/blob/v1.0.0-rc.6/drizzle-orm/src/pg-core/columns/timestamp.ts#L131-L136)), and `integer()` is `integer` ([integer.ts L29-L30](https://github.com/drizzle-team/drizzle-orm/blob/v1.0.0-rc.6/drizzle-orm/src/pg-core/columns/integer.ts#L29-L30)), so squawk's `prefer-timestamp-tz` and `prefer-bigint-over-int` fire on what they generate.
 
 ## 8. RLS and role posture
 

@@ -149,6 +149,42 @@ describe("a repository", () => {
     }
   });
 
+  it.each([
+    ["a.ts", true],
+    ["a.mts", true],
+    ["a.cts", true],
+    ["web/a.tsx", true],
+    ["data.json", true],
+    ["pnpm-lock.yaml", true],
+    ["README.md", false],
+    ["compose.yaml", false],
+  ])("that changed only %s: its scripts run is %s", (file, runs) => {
+    const repo = mkdtempSync(join(tmpdir(), "coding-kit-trigger-"));
+    try {
+      git(repo, ["init", "-b", "main"]);
+      const scripts = { typecheck: "tsc", lint: "oxlint", test: "vitest run" };
+      writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts }));
+      git(repo, ["add", "."]);
+      git(repo, ["commit", "-m", "init"]);
+      mkdirSync(join(repo, "web"));
+      writeFileSync(join(repo, file), "{}\n");
+      const planned = (): readonly string[] =>
+        spawnSync(process.execPath, [join(import.meta.dirname, "verify.ts"), "--base=main", "--quiet", "--part=none"], {
+          cwd: repo,
+          encoding: "utf8",
+        }).stderr.match(/pnpm (?:typecheck|lint|test)|turbo \(affected\)/g) ?? [];
+      expect(planned()).toStrictEqual(runs ? ["pnpm typecheck", "pnpm lint", "pnpm test"] : []);
+
+      writeFileSync(join(repo, "turbo.json"), "{}\n");
+      git(repo, ["add", "turbo.json"]);
+      git(repo, ["commit", "-m", "turbo"]);
+      git(repo, ["update-ref", "refs/heads/main", "HEAD"]);
+      expect(planned()).toStrictEqual(runs ? ["turbo (affected)"] : []);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it("that Git can't read is an error, and not an empty one", () => {
     const repo = mkdtempSync(join(tmpdir(), "coding-kit-none-"));
     try {
@@ -217,6 +253,18 @@ describe("versionWarning", () => {
     const toolsTsv = "zizmor\t1.33.1\tsha256\n";
     expect(versionWarning("zizmor", "zizmor 1.33.1", toolsTsv)).toBeUndefined();
     expect(versionWarning("zizmor", "zizmor 1.30.0", toolsTsv)).toContain("1.33.1");
+  });
+
+  // What each tool prints, beside the pin of the kit's own `tools.tsv`, where some have a `v` and some don't.
+  it.each([
+    ["actionlint", (version: string) => `${version}\ninstalled by downloading from release page`],
+    ["betterleaks", (version: string) => version],
+    ["zizmor", (version: string) => `zizmor ${version}`],
+  ])("knows the pinned release of %s, with or without a v", (tool, print) => {
+    const tsv = readFileSync(new URL("../tools/tools.tsv", import.meta.url), "utf8");
+    const pin = new RegExp(`^${tool}\\tv?(\\S+)`, "m").exec(tsv)?.[1] ?? "";
+    for (const installed of [pin, `v${pin}`]) expect(versionWarning(tool, print(installed), tsv)).toBeUndefined();
+    expect(versionWarning(tool, print("0.0.1"), tsv)).toContain(pin);
   });
 });
 

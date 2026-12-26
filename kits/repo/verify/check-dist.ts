@@ -47,6 +47,11 @@ export function findForbiddenMarkers(
 
 if (import.meta.main) {
   const targetDir = process.argv[2] ?? "dist";
+  const count = walkFiles(targetDir).length;
+  if (count === 0) {
+    console.error(`FAIL  check-dist: no files in ${targetDir}`);
+    process.exit(1);
+  }
   const findings = findForbiddenMarkers(targetDir);
   if (findings.length > 0) {
     for (const finding of findings) {
@@ -54,5 +59,5 @@ if (import.meta.main) {
     }
     process.exit(1);
   }
-  console.log(`ok    check-dist (${targetDir})`);
+  console.log(`ok    check-dist (${targetDir}, ${String(count)} file(s))`);
 }

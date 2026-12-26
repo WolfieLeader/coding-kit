@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -118,5 +118,41 @@ describe("check-unicode", () => {
     );
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatchObject({ file: "bad.ts", codePoint: "U+202E" });
+  });
+
+  describe("from the command line", () => {
+    const run = (...args: readonly string[]): { readonly status: number | null; readonly stderr: string } => {
+      const dir = makeTempDir();
+      execFileSync("git", ["init", "-q"], { cwd: dir });
+      mkdirSync(join(dir, "fixtures"));
+      writeFileSync(join(dir, "bad.ts"), "// \u202E\n");
+      writeFileSync(join(dir, "ok.ts"), "// ok\n");
+      return spawnSync(process.execPath, [join(import.meta.dirname, "check-unicode.ts"), ...args], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+    };
+
+    it.each([
+      [[], 1],
+      [["bad.ts"], 1],
+      [["ok.ts"], 0],
+      [["--ignore", "bad.ts"], 0],
+      [["--ignore", "fixtures", "--ignore", "bad.ts"], 0],
+    ])("reads the files that %j names", (args, status) => {
+      expect(run(...args).status).toBe(status);
+    });
+
+    it.each([
+      [["--ignored", "fixtures"], "--ignored"],
+      [["--ignore"], "--ignore"],
+      [["ok.ts", "nosuch.ts"], "nosuch.ts"],
+      // It reads no folder, so naming one checks nothing.
+      [["fixtures"], "fixtures"],
+    ])("refuses %j, which would check nothing", (args, said) => {
+      const { status, stderr } = run(...args);
+      expect(stderr).toContain(said);
+      expect(status).toBe(2);
+    });
   });
 });

@@ -3,7 +3,6 @@ name: Security & Dead Code
 # Copy-and-adapt security and hygiene workflow.
 # Runs betterleaks, osv-scanner, npm registry signatures, zizmor (with its online audits), the
 # coding-kit Opengrep taint rules, and knip on PRs and weekly.
-# Keep action SHAs in sync with .github/workflows/verify.yml.
 
 on:
   pull_request:

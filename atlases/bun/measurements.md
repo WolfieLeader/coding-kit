@@ -85,7 +85,7 @@ export async function load(): Promise<string> {
 
 ## Reproduce
 
-From `packages/coding-kit`, with `BUN` set to a Bun 1.5.0 binary:
+Check out `0c34e55` first: the package has moved since. From its `packages/coding-kit`, with `BUN` set to a Bun 1.5.0 binary:
 
 ```sh
 $BUN lint --no-script --doctor -c oxlint.config.ts

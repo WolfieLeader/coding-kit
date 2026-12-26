@@ -12,12 +12,10 @@ type Violation = {
 type FrontmatterField = {
   readonly line: number;
   readonly value: string;
-  readonly hasNested: boolean;
 };
 
 type ParsedFrontmatter = {
   readonly fields: Map<string, FrontmatterField>;
-  readonly endLine: number;
   readonly bodyStartLine: number;
 };
 
@@ -76,6 +74,11 @@ function unquoteScalar(raw: string): string {
   return trimmed;
 }
 
+/** Without its YAML comment. A `#` in quotes, or right after other text, starts none. */
+function withoutComment(text: string): string {
+  return text.replace(/("(?:[^"\\]|\\.)*"|'[^']*')|(?:^|\s+)#.*$/g, (_, quoted?: string) => quoted ?? "").trim();
+}
+
 function parseFrontmatter(lines: readonly string[]): {
   readonly parsed?: ParsedFrontmatter;
   readonly error?: { readonly line: number; readonly message: string };
@@ -119,7 +122,7 @@ function parseFrontmatter(lines: readonly string[]): {
     }
 
     const key = match[1] ?? "";
-    const rest = (match[2] ?? "").trim();
+    const rest = withoutComment(match[2] ?? "");
     const fieldLine = i + 1;
 
     if (fields.has(key)) {
@@ -148,13 +151,12 @@ function parseFrontmatter(lines: readonly string[]): {
       fields.set(key, {
         line: fieldLine,
         value: blockLines.join(joiner).trim(),
-        hasNested: false,
       });
       continue;
     }
 
     if (rest.length === 0) {
-      let hasNested = false;
+      const nested: string[] = [];
       i += 1;
       while (i < closingIndex) {
         const nextLine = lines[i] ?? "";
@@ -162,20 +164,20 @@ function parseFrontmatter(lines: readonly string[]): {
           i += 1;
           continue;
         }
-        if (!/^\s+/.test(nextLine)) {
+        // YAML lets a list start in the column of its key.
+        if (!/^(?:\s|- )/.test(nextLine)) {
           break;
         }
-        hasNested = true;
+        nested.push(withoutComment(nextLine.trim().replace(/^- +/, "")));
         i += 1;
       }
-      fields.set(key, { line: fieldLine, value: "", hasNested });
+      fields.set(key, { line: fieldLine, value: nested.join(" ") });
       continue;
     }
 
     fields.set(key, {
       line: fieldLine,
       value: unquoteScalar(rest),
-      hasNested: false,
     });
     i += 1;
   }
@@ -183,7 +185,6 @@ function parseFrontmatter(lines: readonly string[]): {
   return {
     parsed: {
       fields,
-      endLine: closingIndex + 1,
       bodyStartLine: closingIndex + 2,
     },
   };
@@ -290,7 +291,7 @@ function scanSecurityPatterns(file: string, lines: readonly string[], violations
 
     const allowedMatch = /^\s*allowed-tools\s*:(.*)$/i.exec(line);
     if (allowedMatch) {
-      const tokens = splitToolList(allowedMatch[1] ?? "");
+      const tokens = splitToolList(withoutComment(allowedMatch[1] ?? ""));
       for (const token of tokens) {
         if (UNRESTRICTED_BASH_TOKEN_RE.test(token)) {
           violations.push({

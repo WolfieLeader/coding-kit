@@ -67,7 +67,7 @@ Copy-and-adapt workflows that pass this kit's checks. They install the pinned to
 With `publish-npm.yml` a pushed tag is a release, so first decide who may push one:
 
 1. **Tags:** add a tag ruleset for `v*` that restricts creations, updates and deletions, with only the roles that release on its bypass list. [This repository's](../../.github/rulesets/release-tags.json) is an example to import.
-2. **Environment:** make the environment `npm`, and let only the tags `v*.*.*` deploy to it.
+2. **Environment:** make the environment `npm`, and let only the tags `v*.*.*` deploy to it. Add a [required reviewer](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#required-reviewers): the workflow then waits until a person approves, so nobody and no agent can publish with a tag alone. Who works alone names themselves, and leaves **Prevent self-review** off. A private repository needs GitHub Enterprise for it.
 3. **npm:** tell npm to trust the workflow. The package has to be on npm already, and your account needs two-factor authentication. The repository has to be public, and `repository.url` in `package.json` has to name it exactly: npm [checks both](https://docs.npmjs.com/trusted-publishers#troubleshooting) when it publishes.
 
    ```sh
