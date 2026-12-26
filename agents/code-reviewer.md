@@ -23,6 +23,7 @@ Read the full diff and inspect surrounding context for every modified file:
 3. **Test quality and regression proof:**
    - For bug fixes: would the new regression test genuinely **fail** without the production fix and **pass** with it?
    - For each test added or changed: which realistic mistake in the code would make it fail? If there is none, say to delete or rewrite it. Don't ask for more tests to have more.
+   - For each deleted test or assertion, name the `file:line` that still fails for the same mistake, or the stated reason it was dropped.
    - Flag unfailable tests, tests asserting constants or mock wiring instead of real behavior, overly broad catch-all mocks, or missing negative/error-path coverage.
 4. **Scope, simplicity, and dead code:**
    - Flag unused exports, unreachable branches, leftover debug code, redundant wrappers, or speculative abstractions unrelated to the task.
