@@ -18,7 +18,14 @@ func open(w http.ResponseWriter, r *http.Request, given []string) {
 	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{"*.com"}})     // want `OriginPatterns "\*\.com" accepts`
 	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{"*.org"}})     // want `OriginPatterns "\*\.org" accepts`
 
-	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: append(given, "*")})                     // want `OriginPatterns "\*" accepts`
+	// Any site on some port, and evilexample.com, which anyone can register.
+	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{"*:*"}})                  // want `OriginPatterns "\*:\*" accepts`
+	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{"*:3000"}})               // want `OriginPatterns "\*:3000" accepts`
+	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{"http://*:8443"}})        // want `OriginPatterns "http://\*:8443" accepts`
+	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{"*example.com"}})         // want `OriginPatterns "\*example\.com" accepts`
+	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{"https://*my-app.io:*"}}) // want `OriginPatterns "https://\*my-app\.io:\*" accepts`
+
+	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: append(given, "*")})                    // want `OriginPatterns "\*" accepts`
 	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: append([]string{"*"}, given...)})        // want `OriginPatterns "\*" accepts`
 	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: append(given, []string{"a.com", "*"}...)}) // want `OriginPatterns "\*" accepts`
 }
@@ -26,6 +33,7 @@ func open(w http.ResponseWriter, r *http.Request, given []string) {
 func closed(w http.ResponseWriter, r *http.Request, given []string) {
 	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{
 		"*.example.com", "https://*.example.com", "localhost:*", "chrome-extension://*", "vscode-webview://*", "example.*", "[", "",
+		"*.example.com:*", "https://*.example.com:3000", "*-preview.example.com", "*staging.example.com", "[::1]:*", "127.0.0.1:*",
 	}})
 	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: append(given, given...)})
 	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: join(given, "*")})

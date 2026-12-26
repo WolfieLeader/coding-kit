@@ -8,7 +8,7 @@
 // socket with a visitor's cookies (cross-site WebSocket hijacking). Two
 // settings do that: InsecureSkipVerify set to true, and a pattern in
 // OriginPatterns that matches a site that anyone can register, such as "*",
-// "https://*" and "*.com". The package's own docs warn against "*"
+// "https://*", "*:3000", "*.com" and "*example.com". The package's own docs warn against "*"
 // (accept.go:31-54). "*.example.com" and "chrome-extension://*" pass.
 // A constant is reported, also in a variable; a value read or picked at run time
 // is not. Test files are skipped.
@@ -18,7 +18,9 @@ import (
 	"go/ast"
 	"go/types"
 	"path"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -117,17 +119,39 @@ func firstOpen(s *httpreq.Scope, patterns []ast.Expr) string {
 // strangers are hosts that nobody would put on a list. A pattern that matches one matches any.
 var strangers = []string{"k7q3x9zt.com", "k7q3x9zt.net", "www.k7q3x9zt.org"}
 
-// isOpen asks path.Match, as the package does: about the host, or about the
-// scheme and the host when the pattern has a scheme (accept.go:239-261).
+// site is a name that someone registers, such as example.com, and not one inside of it, such as app.example.com.
+var site = regexp.MustCompile(`^[a-z\d][a-z\d-]*\.[a-z]+$`)
+
+// isOpen asks path.Match, as the package does: about the host with its port, or about the
+// scheme and both when the pattern has a scheme (accept.go:239-261).
 func isOpen(pattern string) bool {
 	pattern = strings.ToLower(pattern)
 
-	return slices.ContainsFunc(strangers, func(host string) bool {
-		if !strings.Contains(pattern, "://") {
-			return matches(pattern, host)
-		}
+	scheme, address, hasScheme := strings.Cut(pattern, "://")
+	if !hasScheme {
+		scheme, address = "", pattern
+	}
 
-		return matches(pattern, "https://"+host) || matches(pattern, "http://"+host)
+	hosts := strangers
+	host, port, _ := strings.Cut(address, ":")
+
+	// Anyone can register evilexample.com for *example.com, and nobody else a name under *.example.com.
+	if name := strings.TrimLeft(host, "*"); name != host && site.MatchString(name) {
+		hosts = append(slices.Clone(hosts), "evil"+name)
+	}
+
+	if _, err := strconv.Atoi(port); err != nil {
+		port = "3000"
+	}
+
+	return slices.ContainsFunc(hosts, func(host string) bool {
+		return slices.ContainsFunc([]string{host, host + ":" + port}, func(target string) bool {
+			if scheme == "" {
+				return matches(pattern, target)
+			}
+
+			return matches(pattern, "https://"+target) || matches(pattern, "http://"+target)
+		})
 	})
 }
 
