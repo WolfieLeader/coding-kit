@@ -186,6 +186,164 @@ func NextName(db *sql.DB, names []string) {
 	}
 }
 
+// The code below the switch runs: its own label, and a goto.
+func TaglessJumps(db *sql.DB, a, b, c string) {
+own:
+	switch {
+	case !validName(a):
+		break own
+	}
+
+	db.Query("SELECT " + a) // want "a becomes part"
+
+tagged:
+	switch b {
+	case "id", "name":
+	default:
+		break tagged
+	}
+
+	db.Query("SELECT " + b) // want "b becomes part"
+
+	switch {
+	case !validName(c):
+		goto done
+	}
+
+done:
+	db.Query("SELECT " + c) // want "c becomes part"
+}
+
+// A round of the loop ends, and the code below the loop runs.
+func TaglessRounds(db *sql.DB, xs []int, a, b, c, d string) {
+	for range xs {
+		switch {
+		case !validName(a):
+			continue
+		}
+
+		db.Query("SELECT " + a)
+
+		switch b {
+		case "id", "name":
+		default:
+			continue
+		}
+
+		db.Query("SELECT " + b)
+
+		switch {
+		case validName(c):
+		default:
+			continue
+		}
+
+		db.Query("SELECT " + c)
+	}
+
+	db.Query("SELECT " + a) // want "a becomes part"
+	db.Query("SELECT " + b) // want "b becomes part"
+	db.Query("SELECT " + c) // want "c becomes part"
+
+	for range xs {
+		switch {
+		case !validName(d):
+			return
+		}
+	}
+
+	db.Query("SELECT " + d)
+}
+
+func TaglessOuter(db *sql.DB, xs, ys []int, a, b, c, d string) {
+Outer:
+	for range xs {
+		for range ys {
+			switch {
+			case !validName(a):
+				break Outer
+			case !validName(b):
+				continue Outer
+			case !validName(c):
+				continue
+			}
+
+			db.Query("SELECT " + a + ", " + b + ", " + c)
+		}
+
+		db.Query("SELECT " + a)
+		db.Query("SELECT " + b)
+		db.Query("SELECT " + c) // want "c becomes part"
+	}
+
+	db.Query("SELECT " + a) // want "a becomes part"
+	db.Query("SELECT " + b) // want "b becomes part"
+
+Block:
+	switch {
+	default:
+		switch {
+		case !validName(d):
+			break Block
+		}
+
+		db.Query("SELECT " + d)
+	}
+
+	db.Query("SELECT " + d) // want "d becomes part"
+}
+
+// Some of the bad names go on, whatever the last line does.
+func TaglessSome(db *sql.DB, xs []int, a, b, c, d string, dry bool) {
+	switch {
+	case !validName(a):
+		if dry {
+			break
+		}
+
+		return
+	}
+
+	db.Query("SELECT " + a) // want "a becomes part"
+
+	for range xs {
+		switch {
+		case !validName(b):
+			if dry {
+				continue
+			}
+
+			return
+		}
+
+		db.Query("SELECT " + b)
+	}
+
+	db.Query("SELECT " + b) // want "b becomes part"
+
+	switch {
+	case !validName(c):
+		fallthrough
+	case dry:
+		log.Print("dry")
+	}
+
+	db.Query("SELECT " + c) // want "c becomes part"
+
+	switch {
+	case !validName(d):
+		for range xs {
+			if dry {
+				break
+			}
+		}
+
+		return
+	}
+
+	db.Query("SELECT " + d)
+}
+
 func mustValid(name string) {
 	if !validName(name) {
 		panic("not a name")

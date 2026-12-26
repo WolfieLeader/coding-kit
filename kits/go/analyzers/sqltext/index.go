@@ -601,23 +601,23 @@ func (c *checker) choose(s *ast.SwitchStmt, results *types.Tuple) {
 // condition holds, and those before it don't.
 func (c *checker) conditions(s *ast.SwitchStmt) {
 	var (
-		passes    []ast.Expr // the cases that go on after the switch
-		isRefused bool       // what no case names doesn't
+		passes  []ast.Expr // the cases that go on after the switch
+		refused = s.End()  // how far what no case names doesn't
 	)
 
 	for _, stmt := range s.Body.List {
 		clause, _ := stmt.(*ast.CaseClause)
-		leaves := c.leavesSwitch(clause.Body)
+		until := c.keptFrom(s, clause.Body)
 
 		if clause.List == nil {
-			isRefused = leaves
+			refused = until
 
 			continue
 		}
 
 		after := span{clause.End(), clause.End(), s.End(), false}
-		if leaves && len(passes) == 0 {
-			after.until, after.returns = c.until, c.ends(clause.Body)
+		if len(passes) == 0 {
+			after.until, after.returns = until, c.ends(clause.Body)
 		}
 
 		for _, cond := range clause.List {
@@ -628,13 +628,13 @@ func (c *checker) conditions(s *ast.SwitchStmt) {
 			}
 		}
 
-		if !leaves {
+		if until == s.End() {
 			passes = append(passes, clause.List...)
 		}
 	}
 
-	if isRefused && len(passes) == 1 {
-		c.proof(passes[0], true, span{s.End(), s.End(), c.until, false}, nil)
+	if len(passes) == 1 {
+		c.proof(passes[0], true, span{s.End(), s.End(), refused, false}, nil)
 	}
 }
 
@@ -651,10 +651,71 @@ func (c *checker) cases(s *ast.SwitchStmt) {
 			if !slices.ContainsFunc(clause.List, isOther) {
 				c.check(s.Tag, span{s.Tag.End(), clause.Pos(), clause.End(), false})
 			}
-		case c.leavesSwitch(clause.Body), slices.Contains(assigned(clause.Body), nameOf(s.Tag)):
+		case slices.Contains(assigned(clause.Body), nameOf(s.Tag)):
 			c.check(s.Tag, span{s.Tag.End(), s.End(), c.until, c.ends(clause.Body)})
+		default:
+			c.check(s.Tag, span{s.Tag.End(), s.End(), c.keptFrom(s, clause.Body), c.ends(clause.Body)})
 		}
 	}
+}
+
+// keptFrom returns the end of the code that a value doesn't get to after body, a case of s: the function after a
+// return, and the loop after a continue. It is the end of s when the code below s runs, as after a break or a goto.
+func (c *checker) keptFrom(s *ast.SwitchStmt, body []ast.Stmt) token.Pos {
+	if !c.leaves(body) {
+		return s.End()
+	}
+
+	until := c.until
+
+	for _, stmt := range body {
+		for n := range ast.Preorder(stmt) {
+			branch, ok := n.(*ast.BranchStmt)
+			if !ok {
+				continue
+			}
+
+			if branch.Tok == token.GOTO || branch.Tok == token.FALLTHROUGH {
+				return s.End()
+			}
+
+			if end := c.jumpEnd(branch); end >= s.End() { // and not that of a loop in body
+				until = min(until, end)
+			}
+		}
+	}
+
+	return until
+}
+
+// jumpEnd returns the end of the statement that a break or a continue ends or goes on with.
+func (c *checker) jumpEnd(branch *ast.BranchStmt) token.Pos {
+	var end token.Pos
+
+	ast.Inspect(c.around, func(n ast.Node) bool {
+		if n == nil || branch.Pos() < n.Pos() || n.End() < branch.End() {
+			return false
+		}
+
+		var isTarget bool
+
+		switch n := n.(type) {
+		case *ast.LabeledStmt:
+			isTarget = branch.Label != nil && n.Label.Name == branch.Label.Name
+		case *ast.ForStmt, *ast.RangeStmt:
+			isTarget = branch.Label == nil
+		case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+			isTarget = branch.Label == nil && branch.Tok == token.BREAK
+		}
+
+		if isTarget {
+			end = n.End()
+		}
+
+		return true
+	})
+
+	return end
 }
 
 func (c *checker) fields(lit *ast.CompositeLit) {
@@ -819,13 +880,6 @@ func (c *checker) leaves(body []ast.Stmt) bool {
 	_, isBranch := last(body).(*ast.BranchStmt)
 
 	return isBranch || c.ends(body)
-}
-
-// leavesSwitch reports a case after which the code below its switch doesn't run: a plain break goes on there.
-func (c *checker) leavesSwitch(body []ast.Stmt) bool {
-	branch, ok := last(body).(*ast.BranchStmt)
-
-	return ok && (branch.Tok == token.CONTINUE || branch.Label != nil) || c.ends(body)
 }
 
 var (
