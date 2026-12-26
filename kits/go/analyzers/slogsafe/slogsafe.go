@@ -341,7 +341,7 @@ func itemType(t types.Type) (item types.Type, isAddressable bool) {
 }
 
 // holdsText says whether t is a struct, or a pointer to one, with a field that
-// is more than a number or a flag, or that is named for a secret. With a String
+// is more than numbers, flags and times, or that is named for a secret. With a String
 // method, which the text handler calls, only a secret that JSON writes counts.
 func holdsText(t types.Type) bool {
 	base := types.Unalias(t)
@@ -349,8 +349,7 @@ func holdsText(t types.Type) bool {
 		base = types.Unalias(ptr.Elem())
 	}
 
-	str, isStruct := base.Underlying().(*types.Struct)
-	if !isStruct {
+	if _, isStruct := base.Underlying().(*types.Struct); !isStruct {
 		return false
 	}
 
@@ -358,14 +357,48 @@ func holdsText(t types.Type) bool {
 		return showsSecret(t, map[types.Type]bool{})
 	}
 
-	for field := range str.Fields() {
-		basic, isBasic := field.Type().Underlying().(*types.Basic)
-		if !isBasic || basic.Info()&(types.IsNumeric|types.IsBoolean) == 0 || sensitive.Secret(field.Name()) {
-			return true
+	return !isPlain(base, map[types.Type]bool{})
+}
+
+// isPlain says whether t holds numbers, flags and times only, at any depth, and none named for a secret.
+func isPlain(t types.Type, seen map[types.Type]bool) bool {
+	if seen[t] || typeutil.IsNamedType(t, "time", "Time") {
+		return true
+	}
+
+	if len(seen) > typeutil.MaxTypes {
+		return false
+	}
+
+	seen[t] = true
+
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return u.Info()&(types.IsNumeric|types.IsBoolean) != 0
+	case *types.Pointer:
+		return isPlain(u.Elem(), seen)
+	case *types.Slice:
+		return !isByte(u.Elem()) && isPlain(u.Elem(), seen)
+	case *types.Array:
+		return !isByte(u.Elem()) && isPlain(u.Elem(), seen)
+	case *types.Struct:
+		for field := range u.Fields() {
+			if sensitive.Secret(field.Name()) || !isPlain(field.Type(), seen) {
+				return false
+			}
 		}
+
+		return true
 	}
 
 	return false
+}
+
+// isByte reports a part of a text or a key.
+func isByte(t types.Type) bool {
+	basic, ok := t.Underlying().(*types.Basic)
+
+	return ok && basic.Kind() == types.Byte
 }
 
 // showsSecret says whether JSON writes a text that is named for a secret, at any depth in t.

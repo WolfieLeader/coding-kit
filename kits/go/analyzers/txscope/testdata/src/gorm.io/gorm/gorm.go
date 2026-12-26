@@ -15,6 +15,7 @@ type (
 
 func (*DB) Create(row any) *DB                   { return nil }
 func (*DB) Save(row any) *DB                     { return nil }
+func (*DB) Updates(values any) *DB               { return nil }
 func (*DB) First(into any, by ...any) *DB        { return nil }
 func (*DB) Find(into any, by ...any) *DB         { return nil }
 func (*DB) Count(into *int64) *DB                { return nil }

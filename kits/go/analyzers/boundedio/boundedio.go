@@ -4,11 +4,17 @@
 // Specifically it flags:
 //   - io.ReadAll / json.NewDecoder / json.UnmarshalRead / io.Copy (to non-Discard)
 //     on (*http.Request).Body unless wrapped with http.MaxBytesReader or io.LimitReader.
-//   - io.ReadAll / io.Copy on *compress/gzip.Reader unless wrapped with
+//   - io.ReadAll / io.Copy on *compress/gzip.Reader, and on what compress/zlib or
+//     compress/flate makes of a request's body, unless wrapped with
 //     io.LimitReader or http.MaxBytesReader (decompression bomb defense).
 //
+// A reader that hands on all that it gets, such as bufio.NewReader or
+// io.TeeReader, is no limit. The body of Gin's c.Request counts too.
+//
 // A response is left out: the program picked the host, and most hosts it picks
-// are its own or a vendor's fixed address.
+// are its own or a vendor's fixed address. So is a request that the program
+// sends: one from http.NewRequest, and the one that a RoundTrip gets. A body
+// that was put back from memory has a size already.
 //
 // The messages do not prescribe io.LimitReader: it "stops with EOF after n
 // bytes" (Go 1.27.5 src/io/io.go:458-459), so a body over the limit reads as
@@ -27,6 +33,7 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/httpreq"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
@@ -45,7 +52,10 @@ func run(pass *analysis.Pass) (any, error) {
 
 	for _, file := range files {
 		for _, decl := range file.Decls {
-			c := checker{pass, limits, limits.all || limits.functions[decl], map[types.Object]bool{}, map[types.Object]bool{}}
+			c := checker{
+				pass: pass, limits: limits, limited: limits.all || limits.functions[decl] || sends(pass.TypesInfo, decl),
+				bounded: map[types.Object]bool{}, raw: map[types.Object]bool{}, inflated: map[types.Object]bool{}, bodies: map[types.Object]bool{},
+			}
 			c.check(decl)
 		}
 	}
@@ -53,7 +63,24 @@ func run(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 
-// limits holds what http.MaxBytesHandler limits before a handler reads it.
+// sends reports a function that gets a request and returns the response to it, such
+// as a RoundTrip: the program made that request.
+func sends(info *types.Info, fn ast.Node) bool {
+	var sig *types.Signature
+
+	switch fn := fn.(type) {
+	case *ast.FuncDecl:
+		sig, _ = info.Defs[fn.Name].Type().(*types.Signature)
+	case *ast.FuncLit:
+		sig, _ = info.TypeOf(fn).(*types.Signature)
+	}
+
+	return sig != nil && sig.Params().Len() > 0 && isRequest(sig.Params().At(sig.Params().Len()-1).Type()) &&
+		sig.Results().Len() > 0 && typeutil.IsNamedOrPtr(sig.Results().At(0).Type(), "net/http", "Response")
+}
+
+// limits holds what http.MaxBytesHandler, or a middleware of the package, limits
+// before a handler reads it.
 type limits struct {
 	info *types.Info
 	// decls holds the package's own functions.
@@ -99,9 +126,38 @@ func findLimits(pass *analysis.Pass, files []*ast.File) *limits {
 
 			return true
 		})
+
+		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
+			if assign, ok := n.(*ast.AssignStmt); ok && limitsBody(l.info, assign) {
+				l.addNext(assign, stack)
+			}
+
+			return true
+		})
 	}
 
 	return l
+}
+
+// limitsBody reports r.Body = http.MaxBytesReader(w, r.Body, n).
+func limitsBody(info *types.Info, assign *ast.AssignStmt) bool {
+	return len(assign.Lhs) == 1 && requestBodyOwner(info, assign.Lhs[0]) != nil && isBoundingCall(info, assign.Rhs[0])
+}
+
+// addNext adds what the function around a limit hands its request on to, once it has set it.
+func (l *limits) addNext(limit ast.Node, stack []ast.Node) {
+	for _, around := range slices.Backward(stack) {
+		switch around.(type) {
+		case *ast.FuncDecl, *ast.FuncLit:
+			for n := range ast.Preorder(around) {
+				if call, ok := n.(*ast.CallExpr); ok && call.Pos() > limit.End() {
+					l.addCall(call)
+				}
+			}
+
+			return
+		}
+	}
 }
 
 // addHandler adds the function that handler calls. A mux, or a handler that
@@ -133,8 +189,7 @@ func (l *limits) addHandler(pkg *types.Package, handler ast.Expr) {
 	}
 }
 
-// add adds fn and the functions it hands its request on to. Behind an interface, that is each method
-// of the package with that name. A handler or a function from elsewhere can be any.
+// add adds fn and the functions it hands its request on to.
 func (l *limits) add(fn ast.Node) {
 	if l.functions[fn] {
 		return
@@ -142,27 +197,32 @@ func (l *limits) add(fn ast.Node) {
 
 	l.functions[fn] = true
 
-	ast.Inspect(fn, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok || !l.passesRequest(call) {
-			return true
+	for n := range ast.Preorder(fn) {
+		if call, ok := n.(*ast.CallExpr); ok {
+			l.addCall(call)
 		}
+	}
+}
 
-		callee := typeutil.CalleeFunc(l.info, call)
-		if decl := l.decls[callee]; decl != nil {
-			l.add(decl)
-		} else if callee == nil || callee.Name() == "ServeHTTP" {
-			l.all = true
-		} else if isInterfaceMethod(callee) {
-			for _, decl := range l.decls {
-				if decl.Recv != nil && decl.Name.Name == callee.Name() {
-					l.add(decl)
-				}
+// addCall adds the function that a call hands a request to. Behind an interface, that is each method
+// of the package with that name. A handler or a function from elsewhere can be any.
+func (l *limits) addCall(call *ast.CallExpr) {
+	if !l.passesRequest(call) {
+		return
+	}
+
+	callee := typeutil.CalleeFunc(l.info, call)
+	if decl := l.decls[callee]; decl != nil {
+		l.add(decl)
+	} else if callee == nil || callee.Name() == "ServeHTTP" || callee.Name() == "Next" {
+		l.all = true
+	} else if isInterfaceMethod(callee) {
+		for _, decl := range l.decls {
+			if decl.Recv != nil && decl.Name.Name == callee.Name() {
+				l.add(decl)
 			}
 		}
-
-		return true
-	})
+	}
 }
 
 // passesRequest says whether a call gets a request, or a struct that holds one, as an argument or as the
@@ -214,6 +274,8 @@ type checker struct {
 	bounded map[types.Object]bool
 	// raw holds each variable that is a request's body without one.
 	raw map[types.Object]bool
+	// bodies holds each variable made of a request's body, and inflated the ones that decompress it.
+	bodies, inflated map[types.Object]bool
 }
 
 // check walks a function, and the ones in it, in the order they are written.
@@ -226,7 +288,7 @@ func (c *checker) check(fn ast.Node) {
 			}
 
 			inner := *c
-			inner.limited = c.limited || c.limits.functions[n]
+			inner.limited = c.limited || c.limits.functions[n] || sends(c.pass.TypesInfo, n)
 			inner.check(n)
 
 			return false
@@ -252,18 +314,76 @@ func (c *checker) record(target, value ast.Expr) {
 		return
 	}
 
-	if isBoundingCall(c.pass.TypesInfo, value) {
+	if isBoundingCall(c.pass.TypesInfo, value) || isOwnRequest(c.pass.TypesInfo, value) {
 		c.bounded[obj] = true
 	}
 
 	if _, isVariable := ast.Unparen(target).(*ast.Ident); isVariable {
-		c.raw[obj] = c.isRaw(value)
+		c.raw[obj], c.inflated[obj], c.bodies[obj] = c.isRaw(value), c.isInflated(value), c.isOfBody(value)
+	}
+}
+
+// isOwnRequest reports a request that the program makes.
+func isOwnRequest(info *types.Info, e ast.Expr) bool {
+	call, _ := ast.Unparen(e).(*ast.CallExpr)
+	fn := typeutil.CalleeFunc(info, call)
+
+	return typeutil.IsFunc(fn, "net/http", "NewRequest") || typeutil.IsFunc(fn, "net/http", "NewRequestWithContext")
+}
+
+// isOfBody says whether something in e comes from a request's body, limited or not.
+func (c *checker) isOfBody(e ast.Expr) bool {
+	for n := range ast.Preorder(e) {
+		if part, ok := n.(ast.Expr); ok && requestBodyOwner(c.pass.TypesInfo, part) != nil {
+			return true
+		}
+
+		if id, ok := n.(*ast.Ident); ok && c.bodies[c.pass.TypesInfo.Uses[id]] {
+			return true
+		}
+	}
+
+	return false
+}
+
+// isInflated says whether e decompresses a request's body with zlib or flate, whose readers have no type of their own.
+func (c *checker) isInflated(e ast.Expr) bool {
+	switch e := unwrapped(c.pass.TypesInfo, e).(type) {
+	case *ast.Ident:
+		return c.inflated[c.pass.TypesInfo.Uses[e]]
+	case *ast.CallExpr:
+		fn := typeutil.CalleeFunc(c.pass.TypesInfo, e)
+		inflates := slices.ContainsFunc([]string{"NewReader", "NewReaderDict"}, func(name string) bool {
+			return typeutil.IsFunc(fn, "compress/zlib", name) || typeutil.IsFunc(fn, "compress/flate", name)
+		})
+
+		return inflates && c.isOfBody(e.Args[0])
+	}
+
+	return false
+}
+
+// unwrapped returns the reader that others only hand on: r.Body in bufio.NewReader(r.Body).
+func unwrapped(info *types.Info, e ast.Expr) ast.Expr {
+	for {
+		e = ast.Unparen(e)
+
+		call, _ := e.(*ast.CallExpr)
+
+		fn := typeutil.CalleeFunc(info, call)
+		if !typeutil.IsFunc(fn, "bufio", "NewReader") && !typeutil.IsFunc(fn, "bufio", "NewReaderSize") &&
+			!typeutil.IsFunc(fn, "io", "TeeReader") && !typeutil.IsFunc(fn, "io", "NopCloser") {
+			return e
+		}
+
+		e = call.Args[0]
 	}
 }
 
 // isRaw says whether e is a request's body that no limit stands before.
 func (c *checker) isRaw(e ast.Expr) bool {
-	if id, ok := ast.Unparen(e).(*ast.Ident); ok {
+	e = unwrapped(c.pass.TypesInfo, e)
+	if id, ok := e.(*ast.Ident); ok {
 		return c.raw[c.pass.TypesInfo.Uses[id]]
 	}
 
@@ -275,13 +395,7 @@ func (c *checker) isRaw(e ast.Expr) bool {
 func boundedTarget(info *types.Info, lhs ast.Expr) types.Object {
 	switch target := ast.Unparen(lhs).(type) {
 	case *ast.SelectorExpr:
-		if target.Sel.Name != "Body" {
-			return nil
-		}
-
-		if id, ok := ast.Unparen(target.X).(*ast.Ident); ok {
-			return info.Uses[id]
-		}
+		return requestBodyOwner(info, target)
 	case *ast.Ident:
 		if obj := info.Defs[target]; obj != nil {
 			return obj
@@ -293,7 +407,13 @@ func boundedTarget(info *types.Info, lhs ast.Expr) types.Object {
 	return nil
 }
 
+// isBoundingCall reports a reader with a limit, and one of bytes that are in memory already.
 func isBoundingCall(info *types.Info, expr ast.Expr) bool {
+	if t := info.TypeOf(expr); typeutil.IsNamedOrPtr(t, "io", "LimitedReader") || typeutil.IsNamedOrPtr(t, "bytes", "Reader") ||
+		typeutil.IsNamedOrPtr(t, "bytes", "Buffer") || typeutil.IsNamedOrPtr(t, "strings", "Reader") {
+		return true
+	}
+
 	call, ok := ast.Unparen(expr).(*ast.CallExpr)
 	if !ok {
 		return false
@@ -323,9 +443,12 @@ func (c *checker) checkCall(call *ast.CallExpr) {
 		return
 	}
 
-	if typeutil.IsNamedOrPtr(info.TypeOf(readerArg), "compress/gzip", "Reader") {
+	switch {
+	case typeutil.IsNamedOrPtr(info.TypeOf(unwrapped(info, readerArg)), "compress/gzip", "Reader"):
 		c.pass.Reportf(readerArg.Pos(), "unbounded read of *gzip.Reader risks decompression bombs; "+readAtMost)
-	} else if c.isRaw(readerArg) {
+	case c.isInflated(readerArg):
+		c.pass.Reportf(readerArg.Pos(), "unbounded read of a decompressed request body risks decompression bombs; "+readAtMost)
+	case c.isRaw(readerArg):
 		c.pass.Reportf(readerArg.Pos(), "unbounded read of http.Request.Body; wrap it with http.MaxBytesReader, which fails with *http.MaxBytesError past the limit")
 	}
 }
@@ -351,7 +474,8 @@ func readTarget(info *types.Info, fn *types.Func, call *ast.CallExpr) ast.Expr {
 	}
 }
 
-// requestBodyOwner returns the r of r.Body, when r is an http.Request.
+// requestBodyOwner returns the r of r.Body, when r is an http.Request, and the c of
+// c.Request.Body, when c is what a router makes of one.
 func requestBodyOwner(info *types.Info, expr ast.Expr) types.Object {
 	sel, ok := ast.Unparen(expr).(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "Body" {
@@ -362,7 +486,12 @@ func requestBodyOwner(info *types.Info, expr ast.Expr) types.Object {
 		return nil
 	}
 
-	id, ok := ast.Unparen(sel.X).(*ast.Ident)
+	owner := ast.Unparen(sel.X)
+	if router, isField := owner.(*ast.SelectorExpr); isField && httpreq.IsRequest(info.TypeOf(router.X)) {
+		owner = ast.Unparen(router.X)
+	}
+
+	id, ok := owner.(*ast.Ident)
 	if !ok {
 		return nil
 	}
