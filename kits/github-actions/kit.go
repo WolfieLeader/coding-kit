@@ -9,6 +9,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -62,15 +63,27 @@ type Gap struct {
 // Load reads the kit's decisions and checks that each is whole.
 func Load() (*Kit, error) {
 	var k Kit
-
-	decoder := yaml.NewDecoder(bytes.NewReader(decisionsFile))
-	decoder.KnownFields(true)
-
-	if err := decoder.Decode(&k); err != nil {
-		return nil, fmt.Errorf("read decisions.yaml: %w", err)
+	if err := decodeOne(decisionsFile, "decisions.yaml", &k); err != nil {
+		return nil, err
 	}
 
 	return &k, k.validate()
+}
+
+// decodeOne decodes one YAML document and refuses fields the type does not have.
+func decodeOne(data []byte, name string, into any) error {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+
+	if err := dec.Decode(into); err != nil {
+		return fmt.Errorf("parse %s: %w", name, err)
+	}
+
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%s holds more than one YAML document", name)
+	}
+
+	return nil
 }
 
 func (k *Kit) validate() error {

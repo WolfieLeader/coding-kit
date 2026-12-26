@@ -115,6 +115,27 @@ func TestDecisionsAreWhole(t *testing.T) {
 	}
 }
 
+// TestDecodeOne holds decisions.yaml to one document: a second one would be dropped without a word.
+func TestDecodeOne(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ name, data, want string }{
+		{"one document", "actionlint: v1\n", ""},
+		{"a second document", "actionlint: v1\n---\nzizmor: v1\n", "decisions.yaml holds more than one YAML document"},
+		{"an empty second document", "actionlint: v1\n---\n", "decisions.yaml holds more than one YAML document"},
+		{"a second document that does not parse", "actionlint: v1\n---\nzizmor: [v1\n", "decisions.yaml holds more than one YAML document"},
+		{"an unknown field", "actionlnt: v1\n", "parse decisions.yaml"},
+		{"no document", "", "parse decisions.yaml"},
+	} {
+		var k Kit
+
+		err := decodeOne([]byte(tt.data), "decisions.yaml", &k)
+		if (err == nil) != (tt.want == "") || err != nil && !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: decodeOne() = %v, want %q", tt.name, err, tt.want)
+		}
+	}
+}
+
 // TestToolsArePinned checks that kits/repo/tools/tools.tsv installs the releases the
 // decisions are about.
 func TestToolsArePinned(t *testing.T) {
