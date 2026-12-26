@@ -95,7 +95,9 @@ func droppedErrors(s *httpreq.Scope) []*ast.CallExpr {
 
 		switch n := n.(type) {
 		case *ast.SelectorExpr:
-			if t := s.Info.TypeOf(n.X); n.Sel.Name == "Valid" && t != nil && typeutil.TypeName(t) == "Token" {
+			// oauth2.Token has a method of that name, which says nothing of a signature.
+			if field, ok := s.Info.Uses[n.Sel].(*types.Var); ok && field.Name() == "Valid" && field.Pkg() != nil &&
+				golangJWT.MatchString(field.Pkg().Path()) {
 				return nil
 			}
 		case *ast.ExprStmt:
@@ -147,17 +149,28 @@ func tokenOf(call *ast.CallExpr, name string) ast.Expr {
 }
 
 // isFromProvider reports answer.Extra("id_token").(string), which needs no other
-// proof when it came over TLS (OpenID Connect Core 3.1.3.7).
+// proof when it came over TLS (OpenID Connect Core 3.1.3.7). A variable has to hold
+// nothing else: not what the caller gave, and not r.FormValue("id_token").
 func isFromProvider(s *httpreq.Scope, token ast.Expr) bool {
-	return token != nil && slices.ContainsFunc(append(s.Held(token), token), func(e ast.Expr) bool {
+	if token == nil {
+		return false
+	}
+
+	if v := s.Var(token); v != nil && !s.StartsHere(v) {
+		return false
+	}
+
+	held := slices.DeleteFunc(slices.Clone(s.Held(token)), s.IsNothing)
+
+	return len(held) > 0 && !slices.ContainsFunc(held, func(e ast.Expr) bool {
 		if text, ok := ast.Unparen(e).(*ast.TypeAssertExpr); ok {
 			e = text.X
 		}
 
 		call, ok := ast.Unparen(e).(*ast.CallExpr)
 
-		return ok && typeutil.IsMethod(typeutil.CalleeFunc(s.Info, call), "golang.org/x/oauth2", "Token", "Extra") &&
-			s.Text(call.Args[0]) == "id_token"
+		return !ok || !typeutil.IsMethod(typeutil.CalleeFunc(s.Info, call), "golang.org/x/oauth2", "Token", "Extra") ||
+			s.Text(call.Args[0]) != "id_token"
 	})
 }
 
@@ -168,7 +181,8 @@ func saysUnverified(s *httpreq.Scope) bool {
 }
 
 // isVerifiedToo reports whether the declaration also checks the token that call
-// reads. In if err != nil { ParseUnverified(…) } the check has just failed.
+// reads, on the same way through it. In if err != nil { ParseUnverified(…) } the
+// check has just failed.
 func isVerifiedToo(s *httpreq.Scope, call *ast.CallExpr, token ast.Expr) bool {
 	facts := s.When(call)
 
@@ -176,7 +190,7 @@ func isVerifiedToo(s *httpreq.Scope, call *ast.CallExpr, token ast.Expr) bool {
 		isCheck := fn.Pkg() != nil && jwtPackage.MatchString(fn.Pkg().Path()) && parses.MatchString(fn.Name()) ||
 			verifies.MatchString(fn.Name()) && !httpreq.IsShape(fn)
 
-		if isCheck && slices.ContainsFunc(append(slices.Clone(other.Args), receiver(other)), func(e ast.Expr) bool {
+		if isCheck && s.Together(call, other) && slices.ContainsFunc(append(slices.Clone(other.Args), receiver(other)), func(e ast.Expr) bool {
 			return e != nil && types.ExprString(e) == types.ExprString(token)
 		}) && !slices.ContainsFunc(facts, func(f httpreq.Fact) bool { return s.Failed(f) == other }) {
 			return true
@@ -258,8 +272,8 @@ func canEnd(t types.Type) bool {
 	return ok && end.IsField()
 }
 
-// setsEnd reports claims.ExpiresAt = …, claims["exp"] = … and a function that
-// gets the claims and may set it, anywhere in the declaration.
+// setsEnd reports claims.ExpiresAt = …, claims["exp"] = …, claims[k] = v, and a
+// function or a method that gets the claims and may set it, anywhere in the declaration.
 func setsEnd(s *httpreq.Scope, claims ast.Expr) bool {
 	name, ok := ast.Unparen(claims).(*ast.Ident)
 	if !ok {
@@ -271,6 +285,10 @@ func setsEnd(s *httpreq.Scope, claims ast.Expr) bool {
 			slices.ContainsFunc(call.Args, func(e ast.Expr) bool { return uses(s, e, name) }) {
 			return true
 		}
+
+		if on := receiver(call); on != nil && changes(fn) && uses(s, on, name) {
+			return true
+		}
 	}
 
 	return assigns(s, func(to ast.Expr) bool {
@@ -278,11 +296,36 @@ func setsEnd(s *httpreq.Scope, claims ast.Expr) bool {
 		case *ast.SelectorExpr:
 			return (to.Sel.Name == "ExpiresAt" || canEnd(s.Info.TypeOf(to))) && uses(s, to.X, name)
 		case *ast.IndexExpr:
-			return s.Text(to.Index) == "exp" && uses(s, to.X, name)
+			return maySetExp(s, to) && uses(s, to.X, name)
 		}
 
 		return false
 	})
+}
+
+// changes reports a method of the program's own that can change the claims it is
+// called on: c.setExpiry(ttl). Those of the package, such as GetSubject, only read.
+func changes(fn *types.Func) bool {
+	recv := fn.Signature().Recv()
+	if recv == nil || fn.Pkg() == nil || jwtPackage.MatchString(fn.Pkg().Path()) {
+		return false
+	}
+
+	_, isPointer := typeutil.Under[*types.Pointer](recv.Type())
+	_, isMap := typeutil.Under[*types.Map](recv.Type())
+
+	return isPointer || isMap
+}
+
+// maySetExp reports claims["exp"], and claims[k] of a loop that copies others.
+func maySetExp(s *httpreq.Scope, to *ast.IndexExpr) bool {
+	if s.Info.Types[to.Index].Value != nil {
+		return s.Text(to.Index) == "exp"
+	}
+
+	m, ok := typeutil.Under[*types.Map](s.Info.TypeOf(to.X))
+
+	return ok && types.IsInterface(m.Elem())
 }
 
 // assigns reports whether the declaration assigns to such a place.
@@ -317,7 +360,7 @@ func staysEndless(s *httpreq.Scope, made *ast.CallExpr) bool {
 		case *ast.SelectorExpr:
 			return to.Sel.Name == "ExpiresAt" || to.Sel.Name == "Claims"
 		case *ast.IndexExpr:
-			return s.Text(to.Index) == "exp"
+			return maySetExp(s, to)
 		}
 
 		return false

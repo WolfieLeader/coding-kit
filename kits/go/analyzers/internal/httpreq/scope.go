@@ -112,6 +112,14 @@ func (s *Scope) Always(e ast.Expr, is func(ast.Expr) bool) bool {
 	return !slices.ContainsFunc(held, func(e ast.Expr) bool { return !is(e) })
 }
 
+// StartsHere reports whether Given shows all that v can hold: it is no parameter,
+// and nothing writes into it through a pointer.
+func (s *Scope) StartsHere(v *types.Var) bool {
+	s.index()
+
+	return s.settled[v] || s.empty[v]
+}
+
 // Given returns what the declaration gives to v.
 func (s *Scope) Given(v *types.Var) []ast.Expr {
 	s.index()
