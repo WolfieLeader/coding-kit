@@ -1,4 +1,4 @@
-import { getIdentifierName, getPropertyName, type AstNode, type RuleModule } from "../ast.ts";
+import { getPropertyName, type AstNode, type RuleModule } from "../ast.ts";
 
 const HAS_LATIN = /\p{Script=Latin}/u;
 const HAS_CYRILLIC = /\p{Script=Cyrillic}/u;
@@ -98,8 +98,8 @@ export const noConfusableIdentifiers: RuleModule = {
   },
   create(context) {
     const checkName = (node: AstNode): void => {
-      const name = typeof node.name === "string" ? node.name : getIdentifierName(node);
-      if (name === undefined) return;
+      const { name } = node;
+      if (typeof name !== "string") return;
       const scripts = describeMixedScript(name);
       if (scripts !== undefined && (/[a-z]/i.test(name) || !isLetterOfTable(node, name))) {
         context.report({ node, messageId: "confusable", data: { name, scripts } });

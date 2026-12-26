@@ -76,4 +76,6 @@ const users = Effect.forEach(ids, loadUser, { concurrency: 4 });
 
 ## Details
 
+It knows `Effect` by each name that an import gives it: `import { Effect as Fx } from "effect"`, `import * as Fx from "effect/Effect"`, and `E.Effect` after `import * as E from "effect"`.
+
 No text or caught value as a failure (the compiler reports a plain `new Error()`: use `tsconfig/effect.json`), `Effect.try*` catch mappers, bounded concurrency, no database read or request per list item (queue, polling and first-match loops pass), no rejecting `Effect.promise`, no unrun Effects. `Effect.ignore` and a named `catchTag` say that a failure may be dropped, so they pass; `Effect.ignoreCause` and an empty `catchAll` don't, except in `Effect.addFinalizer`, where nobody is left to tell. A loop over batches passes (`inArray(users.id, batch)`), and so does a caught value that the pipe around the generator reads.

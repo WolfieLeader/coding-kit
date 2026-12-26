@@ -1,4 +1,5 @@
 import {
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -77,16 +78,6 @@ function readsVariable(node: AstNode): boolean {
   );
 }
 
-/** What the variable was declared from, also through `const { items } = ...`. */
-function declaredFrom(identifier: AstNode, context: RuleContext): AstNode | null | undefined {
-  const name = getIdentifierName(identifier);
-  for (let scope = context.sourceCode.getScope(identifier); scope; scope = scope.upper) {
-    const variable = scope.variables.find((v) => v.name === name);
-    if (variable !== undefined) return variable.defs?.[0]?.node?.init;
-  }
-  return undefined;
-}
-
 /** `response`, `await response.json()` and `{ ...json, late: true }` all come from `await route.fetch()`. */
 function comesFromServer(value: AstNode, routeName: string, context: RuleContext, depth = 4): boolean {
   let found = false;
@@ -96,7 +87,7 @@ function comesFromServer(value: AstNode, routeName: string, context: RuleContext
       found = node.parent?.type === "MemberExpression" && getMemberPropertyName(node.parent) === "fetch";
       return !found;
     }
-    const source = depth > 0 ? declaredFrom(node, context) : undefined;
+    const source = depth > 0 ? findVariable(node, context)?.defs?.[0]?.node?.init : undefined;
     found = isAstNode(source) && comesFromServer(source, routeName, context, depth - 1);
     return !found;
   });

@@ -1,18 +1,6 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
+import { createTester, getRule } from "./rule-tester.ts";
 
-import plugin from "../../src/plugin/index.ts";
-
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
-
-function getRule(name: string): Parameters<RuleTester["run"]>[1] {
-  const rule = plugin.rules[name];
-  if (rule === undefined) throw new Error(`missing rule: ${name}`);
-  return rule as unknown as Parameters<RuleTester["run"]>[1];
-}
+const tester = createTester("ts");
 
 /** Each attack of the application security atlas. The code next to it looks like it, and is right. */
 const attack = ([code = "", messageId = ""]: readonly string[]) => ({ code, errors: [{ messageId }] });

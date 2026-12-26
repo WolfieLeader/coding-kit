@@ -1,6 +1,6 @@
 import type { AstNode, RuleContext, RuleModule, RuleVisitor, RuleVisitorWithHooks } from "./ast.ts";
 
-export type RulePrecheck = (text: string, filename: string) => boolean;
+export type RulePrecheck = (text: string, filename: string, options: readonly unknown[]) => boolean;
 
 function hasNonAscii(text: string): boolean {
   for (let i = 0; i < text.length; i += 1) {
@@ -21,6 +21,7 @@ function hasAnyOrUnicodeEscape(text: string, needles: readonly string[]): boolea
 }
 
 const LOCATION = /location/i;
+const ZOOM_LOCK = /maximum-scale|user-scalable/i;
 
 /**
  * Sound per-rule `before()` fast-skip predicates for Oxlint's `createOnce` API.
@@ -40,9 +41,12 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   // React Router's `replace(next)`, and a header in any case: `LOCATION`.
   "safe-redirect": (text) =>
     hasAnyOrUnicodeEscape(text, ["redirect", "Redirect", "replace", "href"]) || LOCATION.test(text),
-  "drizzle-no-outer-db-in-tx": (text) => hasAnyOrUnicodeEscape(text, ["transaction", "tx", "trx"]),
+  "drizzle-no-outer-db-in-tx": (text, _filename, [given]) => {
+    const { openers = [] } = (given ?? {}) as { readonly openers?: readonly string[] };
+    return hasAnyOrUnicodeEscape(text, ["transaction", "tx", "trx", ...openers]);
+  },
   "drizzle-write-needs-where": (text) => hasAnyOrUnicodeEscape(text, ["update", "delete"]),
-  "drizzle-sql-traps": (text) => hasAnyOrUnicodeEscape(text, ["and", "or"]),
+  "drizzle-sql-traps": (text) => hasAnyOrUnicodeEscape(text, ["drizzle-orm"]),
   "drizzle-no-legacy-v0-api": (text) => hasAnyOrUnicodeEscape(text, ["relations", "enableRLS"]),
   "drizzle-column-types": (text) => hasAnyOrUnicodeEscape(text, ["pg-core"]),
   "require-select-columns": (text) => hasAnyOrUnicodeEscape(text, ["select", "findMany", "findFirst", "returning"]),
@@ -60,8 +64,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "no-pending-disabled": (text) => text.includes("<"),
   "require-image-dimensions": (text) => text.includes("<"),
   "no-inline-styles": (text) => text.includes("<"),
-  "no-zoom-lock": (text) =>
-    hasAnyOrUnicodeEscape(text, ["maximum-scale", "user-scalable", "maximumScale", "userScalable"]),
+  "no-zoom-lock": (text) => text.includes("\\u") || ZOOM_LOCK.test(text),
   "no-case-mismatched-compare": (text) =>
     hasAnyOrUnicodeEscape(text, ["toLowerCase", "toUpperCase", "toLocaleLowerCase", "toLocaleUpperCase"]),
   "safe-file-mode": (text) =>
@@ -125,8 +128,10 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "encrypt",
     ]),
   "require-secure-cookie-flags": (text) => hasAnyOrUnicodeEscape(text, ["cookie", "Cookie", "COOKIE"]),
-  "throw-route-answers": (text) =>
-    hasAnyOrUnicodeEscape(text, ["redirect", "Redirect", "notFound", "forbidden", "unauthorized"]),
+  "throw-route-answers": (text, _filename, [given]) => {
+    const { functions = [] } = (given ?? {}) as { readonly functions?: readonly string[] };
+    return hasAnyOrUnicodeEscape(text, ["redirect", "Redirect", "notFound", "forbidden", "unauthorized", ...functions]);
+  },
   "use-tanstack-query-stable-client": (text) => hasAnyOrUnicodeEscape(text, ["QueryClient"]),
   "no-tanstack-query-void-query-fn": (text) =>
     hasAnyOrUnicodeEscape(text, [
@@ -135,9 +140,10 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "useInfiniteQuery",
       "useSuspenseInfiniteQuery",
       "queryOptions",
+      "infiniteQueryOptions",
     ]),
   "create-route-property-order": (text) =>
-    hasAnyOrUnicodeEscape(text, ["createFileRoute", "createRootRoute", "createLazyFileRoute", "createLazyRoute"]),
+    hasAnyOrUnicodeEscape(text, ["createFileRoute", "createRootRoute", "createRoute", "createLazyFileRoute"]),
   "require-server-input-validation": (text) =>
     hasAnyOrUnicodeEscape(text, ["createServerFn", "defineAction", "use server", "connectrpc", "json"]),
   "nextjs-security": (text) =>
@@ -254,7 +260,7 @@ export function optimizeRule(name: string, rule: RuleModule): RuleModule {
           if (precheck !== undefined) {
             const text = context.sourceCode.text;
             const filename = context.filename;
-            if (!precheck(text, filename)) {
+            if (!precheck(text, filename, context.options ?? [])) {
               active = undefined;
               return false;
             }

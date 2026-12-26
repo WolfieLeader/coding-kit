@@ -6,6 +6,7 @@ import {
   getMemberPropertyName,
   getObjectProperty,
   isAstNode,
+  isDrizzleSource,
   onlyReturnedValue,
   resolveConstExpr,
   resolveStaticBoolean,
@@ -43,10 +44,6 @@ const OPERATORS = new Set([
   "notInArray",
   "notLike",
 ]);
-
-function isDrizzleSource(source: string): boolean {
-  return source === "drizzle-orm" || source.startsWith("drizzle-orm/");
-}
 
 /** `filter(Boolean)` and `filter((c) => c !== undefined)` take out what is no condition, and leave the conditions. */
 function dropsOnlyEmpty(test: AstNode, context: RuleContext): boolean {

@@ -49,10 +49,6 @@ const NON_SECRET_TOKEN_QUALIFIERS = new Set([
   "css",
   "prompt",
   "completion",
-  "input",
-  "output",
-  "max",
-  "min",
 ]);
 
 function isExplicitlyNonSecretToken(name: string): boolean {
@@ -508,11 +504,31 @@ function comparedSecret(
       isFileMark(node, node === left ? right : left, context),
   );
   if (isKnown || isNoGuess(left, right, context)) return undefined;
-  const asksCaller = operands.some((node) => originOf(node, context) === "request");
-  const isServers = asksCaller || operands.some((node) => readsEnv(node, context));
+  // A file that a page and a server share gets a request all the same: `getCookie(c, "session_token")`.
+  const isServers = operands.some((node) => originOf(node, context, "caller") === "request" || readsEnv(node, context));
   if (!isServers && runsInPage(left, context)) return undefined;
   // Timing tells a secret only to someone who sends guesses. Two values of our own have no such someone.
   return operands.some((node) => letsAnyTextIn(node, context) || isSent(node, context)) ? secret : undefined;
+}
+
+const SEARCHES = new Set(["includes", "indexOf"]);
+
+/**
+ * `signatures.includes(expected)` and `authHeader.includes(apiKey)`: each comes down to `===`. `token.includes(".")` asks
+ * what a text looks like, and `message.includes(token)` keeps a secret out of a message. `Set.has()` compares hashes.
+ */
+function isSecretAmongSecrets(
+  among: AstNode | null | undefined,
+  sought: AstNode | undefined,
+  context: RuleContext,
+): boolean {
+  if (getStringValue(resolveConstExpr(sought, context)) !== undefined) return false;
+  const holdsSecret = (node: AstNode | null | undefined): boolean => {
+    const names: string[] = [];
+    extractComparableNames(node, names, context);
+    return names.some((name) => isSecretLikeName(name.replace(/s$/, "")));
+  };
+  return holdsSecret(among) && (holdsSecret(sought) || isHmac(sought, context));
 }
 
 export const noPlainSecretCompare: RuleModule = {
@@ -572,6 +588,7 @@ export const noPlainSecretCompare: RuleModule = {
         let leftNode: AstNode | undefined;
         let rightNode: AstNode | undefined;
         let operatorLabel: string | undefined;
+        let throughBytes = true;
 
         if ((method === "equals" || method === "localeCompare") && args.length >= 1) {
           leftNode = callee.object ?? undefined;
@@ -590,11 +607,22 @@ export const noPlainSecretCompare: RuleModule = {
           leftNode = callee.object ?? undefined;
           rightNode = args[0];
           operatorLabel = ".compare()";
+        } else if (SEARCHES.has(method) && isSecretAmongSecrets(callee.object, args[0], context)) {
+          leftNode = callee.object ?? undefined;
+          rightNode = args[0];
+          operatorLabel = `.${method}()`;
+          throughBytes = false;
+        } else if (method === "is" && getIdentifierName(unwrapExpression(callee.object)) === "Object") {
+          leftNode = args[0];
+          rightNode = args[1];
+          operatorLabel = "Object.is()";
+          // Two buffers are never the same object, so their bytes are not what it compares.
+          throughBytes = false;
         } else {
           return;
         }
 
-        const secretName = comparedSecret(leftNode, rightNode, context, allowLiterals, true);
+        const secretName = comparedSecret(leftNode, rightNode, context, allowLiterals, throughBytes);
         if (secretName !== undefined) {
           context.report({
             node,

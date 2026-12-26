@@ -1,5 +1,5 @@
 import {
-  FUNCTION_TYPES,
+  enclosingFunction,
   type AstNode,
   createBunTracker,
   createModuleImportTracker,
@@ -24,14 +24,6 @@ const BUN_PASSWORD = new Map([
   ["verifySync", "Bun.password.verify"],
 ]);
 
-/** Module-level code runs once at load, before the service takes requests. */
-function isInsideFunction(node: AstNode): boolean {
-  for (let parent = node.parent; parent !== null && parent !== undefined; parent = parent.parent) {
-    if (FUNCTION_TYPES.has(parent.type)) return true;
-  }
-  return false;
-}
-
 export const noBlockingKdf: RuleModule = {
   meta: {
     type: "problem",
@@ -53,7 +45,8 @@ export const noBlockingKdf: RuleModule = {
     const trackers = [cryptoTracker, argon2Tracker, bunTracker];
 
     const report = (node: AstNode, name: string, replacement: string): void => {
-      if (isInsideFunction(node)) context.report({ node, messageId: "blockingKdf", data: { name, replacement } });
+      if (enclosingFunction(node) !== undefined)
+        context.report({ node, messageId: "blockingKdf", data: { name, replacement } });
     };
 
     return {

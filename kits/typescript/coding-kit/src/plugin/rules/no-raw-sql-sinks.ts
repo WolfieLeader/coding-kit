@@ -8,6 +8,7 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
+  isDrizzleSource,
   resolveConstExpr,
   unwrapExpression,
   type AstNode,
@@ -19,6 +20,10 @@ import { isChecked, originOf } from "../origin.ts";
 
 const RAW_SQL_RECEIVERS = new Set(["sql", "Prisma", "knex", "kysely"]);
 const QUERY_SINK_METHODS = new Set(["query", "execute", "exec", "prepare", "unsafe"]);
+/** They read rows one by one. A chat model has a `stream` too, so the text has to be a whole statement. */
+const ROW_BY_ROW_METHODS = new Set(["cursor", "stream"]);
+/** `client.query(new Cursor(text, values))`, and `new QueryStream(text, values)`. */
+const ROW_BY_ROW_PACKAGES = new Set(["pg-cursor", "pg-query-stream"]);
 const PG_DRIVER_METHODS = new Set(["query", "queryTyped", "stream", "copyFrom", "copyTo"]);
 
 const SQL_STATEMENT_START_PATTERNS: readonly RegExp[] = [
@@ -126,9 +131,8 @@ function isNonSqlMessageContext(node: AstNode): boolean {
 
 const LOOSE_SQL_VERB_IN_SINK = /\b(?:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|DROP|ALTER|TRUNCATE)\b/i;
 
-function isDrizzleSource(source: string): boolean {
-  return source === "drizzle-orm" || source.startsWith("drizzle-orm/");
-}
+/** Every pattern above and `LOOSE_SQL_VERB_IN_SINK` need one of these. */
+const SQL_WORD = /SELECT|INSERT|REPLACE|MERGE|UPDATE|DELETE|WITH|CREATE|DROP|ALTER|TRUNCATE/i;
 
 const PG_DRIVER_SOURCES = new Set([
   "pg",
@@ -198,24 +202,29 @@ function joinedText(
   call: AstNode,
   part: (inner: AstNode | null | undefined) => string,
   context: RuleContext,
+  mark: typeof originMark,
 ): string | undefined {
   const callee = call.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
   const method = getMemberPropertyName(callee);
   if (method === "concat") return part(callee?.object) + (call.arguments ?? []).map(part).join("");
   const lines = method === "join" ? resolveConstExpr(callee?.object, context) : undefined;
   if (lines?.type !== "ArrayExpression") return undefined;
-  return [...(lines.elements ?? []).map(part), originMark(call, context)].join(" ");
+  return [...(lines.elements ?? []).map(part), mark(call, context)].join(" ");
 }
 
-/** The text a string expression builds, with a mark for each part that the code doesn't fix. */
+/**
+ * The text a string expression builds, with a mark for each part that the code doesn't fix. Where a part comes from
+ * takes far longer to find out than what the text says, so a caller that only wants the words gives its own `mark`.
+ */
 function builtText(
   node: AstNode | null | undefined,
   context: RuleContext,
+  mark: typeof originMark = originMark,
   depth = 0,
   open: ReadonlySet<ScopeVariable> = new Set(),
 ): string {
   // `if (!COLUMNS.has(sort)) return` checked the variable, not the expression it came from.
-  if (isAstNode(node) && isChecked(node, context, [], "sql")) return " fixed ";
+  if (mark === originMark && isAstNode(node) && isChecked(node, context, [], "sql")) return " fixed ";
   const target = resolveConstExpr(node, context);
   const variable = target?.type === "Identifier" ? findVariable(target, context) : undefined;
   // In `text = text + part`, the writes before it made the text so far, and they are being read.
@@ -223,7 +232,7 @@ function builtText(
   const literal = getStringValue(target);
   if (literal !== undefined) return literal;
   const within = variable === undefined ? open : new Set([...open, variable]);
-  const part = (inner: AstNode | null | undefined): string => builtText(inner, context, depth + 1, within);
+  const part = (inner: AstNode | null | undefined): string => builtText(inner, context, mark, depth + 1, within);
 
   if (depth <= 6) {
     const writes = target.type === "Identifier" ? writesBefore(target, context) : [];
@@ -238,10 +247,10 @@ function builtText(
     if (target.type === "ConditionalExpression" && isAstNode(target.consequent)) {
       return `${part(target.consequent)} ${part(target.alternate)}`;
     }
-    const joined = joinedText(target, part, context);
+    const joined = joinedText(target, part, context, mark);
     if (joined !== undefined) return joined;
   }
-  return originMark(target, context);
+  return mark(target, context);
 }
 
 function looksLikeSqlText(text: string, insideSink: boolean): boolean {
@@ -253,6 +262,8 @@ function looksLikeSqlText(text: string, insideSink: boolean): boolean {
 }
 
 function looksLikeSqlTemplate(node: AstNode, insideSink: boolean, context: RuleContext): boolean {
+  // Most templates hold no SQL.
+  if (!SQL_WORD.test(builtText(node, context, () => OPEN))) return false;
   const text = builtText(node, context);
   return letsInputIn(text) && looksLikeSqlText(text, insideSink);
 }
@@ -280,7 +291,7 @@ function isBindingMember(tag: AstNode): boolean {
 function isSqlTaggedExpression(node: AstNode | undefined, sqlTags: ReadonlySet<string>): boolean {
   const target = unwrapExpression(node);
   if (target?.type !== "TaggedTemplateExpression") return false;
-  const tag = unwrapExpression((target as AstNode & { readonly tag?: AstNode | null }).tag);
+  const tag = unwrapExpression(target.tag);
   const method = tag?.type === "MemberExpression" ? getMemberPropertyName(tag) : undefined;
   if (tag?.type === "MemberExpression") return BINDING_TAGS.has(method ?? "") || isBindingMember(tag);
   const name = getIdentifierName(tag);
@@ -334,6 +345,7 @@ export const noRawSqlSinks: RuleModule = {
     const sqlIdentifierAliases = new Set<string>();
     const sqlObjectAliases = new Set<string>(RAW_SQL_RECEIVERS);
     const querySinkAliases = new Set<string>();
+    const rowByRowClasses = new Set<string>();
     let usesDrizzle = false;
     let usesPgDriver = false;
 
@@ -362,12 +374,20 @@ export const noRawSqlSinks: RuleModule = {
         : querySinkAliases.has(getIdentifierName(callee) ?? "");
     };
 
-    /** A query built before the call. `TemplateLiteral` reports the one that is written in it. */
-    const checkInterpolatedArg = (argument: AstNode): void => {
-      if (argument.type === "TemplateLiteral") return;
-      const text = builtText(argument, context);
-      if (letsInputIn(text) && looksLikeSqlText(text, true)) {
-        context.report({ node: argument, messageId: "interpolatedSql" });
+    /** The templates that the call around them reported, before `TemplateLiteral` gets to them. */
+    const reported = new Set<AstNode>();
+
+    /** The query that a call gets, also in `{ text }` and `{ sql }`. */
+    const checkInterpolatedArg = (argument: AstNode, insideSink = true): void => {
+      const given = resolveConstExpr(argument, context);
+      const isConfig = given?.type === "ObjectExpression";
+      const value = isConfig ? (getObjectProperty(given, "text") ?? getObjectProperty(given, "sql"))?.value : argument;
+      const text = isAstNode(value) ? unwrapExpression(value) : undefined;
+      // Outside a sink a template counts wherever it stands, so `TemplateLiteral` reports it.
+      if (text === undefined || reported.has(text) || (text.type === "TemplateLiteral" && !insideSink)) return;
+      if (looksLikeSqlTemplate(text, insideSink, context)) {
+        reported.add(text);
+        context.report({ node: text, messageId: "interpolatedSql" });
       }
     };
 
@@ -377,6 +397,12 @@ export const noRawSqlSinks: RuleModule = {
         if (source === undefined) return;
         if (isDrizzleSource(source)) usesDrizzle = true;
         if (isPgDriverSource(source)) usesPgDriver = true;
+        if (ROW_BY_ROW_PACKAGES.has(source)) {
+          for (const { local } of node.specifiers ?? []) {
+            const name = getIdentifierName(local);
+            if (name !== undefined) rowByRowClasses.add(name);
+          }
+        }
         if (TEXT_TAG_PACKAGES.has(source)) {
           for (const { local } of node.specifiers ?? []) sqlTags.delete(getIdentifierName(local) ?? "");
         }
@@ -386,8 +412,7 @@ export const noRawSqlSinks: RuleModule = {
           const local = getIdentifierName(spec.local);
           if (local === undefined) continue;
           if (spec.type === "ImportSpecifier") {
-            const importedNode = (spec as AstNode & { readonly imported?: AstNode | null }).imported;
-            const imported = getIdentifierName(importedNode) ?? getStringValue(importedNode);
+            const imported = getPropertyName(spec.imported);
             if (imported === "sql") {
               sqlTags.add(local);
               sqlObjectAliases.add(local);
@@ -489,9 +514,15 @@ export const noRawSqlSinks: RuleModule = {
           return;
         }
         if (isQuerySinkCall(node)) checkInterpolatedArg(firstArg);
+        else if (ROW_BY_ROW_METHODS.has(method ?? "")) checkInterpolatedArg(firstArg, false);
+      },
+      NewExpression(node) {
+        const query = node.arguments?.[0];
+        if (query !== undefined && rowByRowClasses.has(getIdentifierName(node.callee) ?? ""))
+          checkInterpolatedArg(query);
       },
       TemplateLiteral(node) {
-        if ((node.expressions?.length ?? 0) === 0) return;
+        if ((node.expressions?.length ?? 0) === 0 || reported.has(node)) return;
         const parent = node.parent;
         if (parent?.type === "TaggedTemplateExpression") {
           // Only skip parameterized `sql` tags; non-SQL tags like `dedent` / `String.raw` still interpolate raw SQL.
@@ -519,6 +550,7 @@ export const noRawSqlSinks: RuleModule = {
         }
 
         if (looksLikeSqlTemplate(node, insideSink, context)) {
+          reported.add(node);
           context.report({ node, messageId: "interpolatedSql" });
         }
       },

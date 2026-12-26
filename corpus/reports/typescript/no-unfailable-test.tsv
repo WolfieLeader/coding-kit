@@ -10,6 +10,7 @@ real	anomalyco/opencode/packages/ai/test/exports.test.ts:343:12	repeats the API 
 -	anomalyco/opencode/packages/core/test/plugin/provider-lmstudio.test.ts:29:12
 -	anomalyco/opencode/packages/core/test/plugin/provider-ollama.test.ts:82:18
 -	anomalyco/opencode/packages/core/test/plugin/provider-vllm.test.ts:68:18
+real	anomalyco/opencode/packages/core/test/shell-parse-syntax.test.ts:68:14	a length is never below zero, so only a throw can fail this test
 real	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:159:12	repeats a key of the alias table; other lines test the mapping
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:160:12
 -	anomalyco/opencode/packages/data/core/src/domain/inference.test.ts:193:12

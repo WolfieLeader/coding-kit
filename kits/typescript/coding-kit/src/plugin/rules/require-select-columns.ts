@@ -12,6 +12,7 @@ import {
   FUNCTION_TYPES,
   hasUseServerDirective,
   isAstNode,
+  isDrizzleSource,
   isTransparentWrapper,
   nameOf,
   resolveConstExpr,
@@ -22,6 +23,11 @@ import {
   type RuleModule,
 } from "../ast.ts";
 
+interface RequireSelectColumnsOptions {
+  /** Report each query that loads whole rows, also where this file doesn't show what becomes of them. */
+  readonly strict?: boolean;
+}
+
 const SELECT_COLUMNS_ARG_INDEX = new Map<string, number>([
   ["select", 0],
   ["selectDistinct", 0],
@@ -31,10 +37,6 @@ const SELECT_COLUMNS_ARG_INDEX = new Map<string, number>([
 const RELATIONAL_FIND_METHODS = new Set(["findMany", "findFirst"]);
 
 const DRIZZLE_HANDLE_NAME = /^(?:db|tx|trx|drizzle|database)$|(?:Db|Tx)$/;
-
-function isDrizzleSource(source: string): boolean {
-  return source === "drizzle-orm" || source.startsWith("drizzle-orm/");
-}
 
 function isDrizzleReceiver(node: AstNode | null | undefined): boolean {
   const target = unwrapExpression(node);
@@ -47,6 +49,8 @@ function isDrizzleReceiver(node: AstNode | null | undefined): boolean {
 const READS_TABLE = new Set(["from", "leftJoin", "innerJoin", "rightJoin", "fullJoin", "crossJoin"]);
 /** What comes after a query: `.then(…)` and `.pipe(…)` get its rows, and `.as("recent")` and `.toSQL()` give none. */
 const AFTER_QUERY = new Set(["as", "getSQL", "pipe", "then", "toSQL"]);
+/** What takes a query, or makes one of it, and reads none of its rows: `exists(query)` and `db.$with("recent").as(query)`. */
+const READS_NO_ROWS = new Set(["as", "exists", "getSQL", "notExists", "toSQL"]);
 /** Methods that run a query on SQLite and hand back its rows, so `.map(…)` after them reads the rows. */
 const GIVES_ROWS = new Set(["all", "get", "sync"]);
 
@@ -71,6 +75,13 @@ function wholeChain(node: AstNode, onCall?: (method: string | undefined, call: A
     current = current.parent;
   }
   return chain;
+}
+
+/** Whether a query is only a part of another one, or its text. */
+function givesNoRows(query: AstNode): boolean {
+  const { parent } = query;
+  const user = parent?.type === "CallExpression" && parent.callee !== query ? parent.callee : parent;
+  return READS_NO_ROWS.has(nameOf(user) ?? "");
 }
 
 /** The tables a `.select()` reads, from `.from(t)` and the joins after it, or undefined when it has no `.from()`. */
@@ -458,22 +469,27 @@ export const requireSelectColumns: RuleModule = {
         "`.{{name}}()` sends every column of the row to the client, and each column added later too. Name the columns that the client needs in the query.",
       returned:
         "`.{{name}}()` loads every column of the row, and this function returns them all, so each caller gets every column, and each column added later too. Name the columns that the callers need in the query.",
+      wholeRow:
+        "`.{{name}}()` loads every column of the row, and each column added later too. Name the columns in the query.",
     },
-    schema: [],
+    schema: [{ type: "object", properties: { strict: { type: "boolean" } }, additionalProperties: false }],
   },
   create(context) {
+    const isStrict = ((context.options?.[0] ?? {}) as RequireSelectColumnsOptions).strict === true;
     let usesDrizzle = false;
 
     const check = (node: AstNode, name: string, many: boolean, nested: boolean): void => {
-      const use = useOf(wholeChain(node), many, { context, seen: new Set() });
-      if (use === undefined) return;
+      const query = wholeChain(node);
+      const use = useOf(query, many, { context, seen: new Set() });
       if (use === "answered" || use === "returned") {
         context.report({ node, messageId: use, data: { name } });
-      } else if (use.size === 0) {
+      } else if (use?.size === 0) {
         context.report({ node, messageId: "noColumns", data: { name } });
-      } else if (!nested && use.size <= FEW_COLUMNS) {
+      } else if (use !== undefined && !nested && use.size <= FEW_COLUMNS) {
         const columns = [...use].map((column) => `\`${column}\``).join(", ");
         context.report({ node, messageId: "fewColumns", data: { name, columns } });
+      } else if (isStrict && !givesNoRows(query)) {
+        context.report({ node, messageId: "wholeRow", data: { name } });
       }
     };
 

@@ -1,4 +1,5 @@
 import {
+  nameOf,
   enclosingFunction,
   FUNCTION_TYPES,
   createBunTracker,
@@ -61,18 +62,12 @@ function enclosing(node: AstNode, types: ReadonlySet<string>): AstNode | undefin
 }
 
 function superClassName(cls: AstNode): string | undefined {
-  const superClass = (cls as AstNode & { readonly superClass?: AstNode | null }).superClass;
-  return getIdentifierName(unwrapExpression(superClass)) ?? getMemberPropertyName(unwrapExpression(superClass));
-}
-
-function calleeName(callee: AstNode | undefined): string | undefined {
-  if (callee?.type === "MemberExpression") return getMemberPropertyName(callee);
-  return getIdentifierName(callee);
+  return nameOf(cls.superClass);
 }
 
 /** A call, or an identifier passed to one (`app.get("/ws", checkOrigin, …)`), whose name matches. */
 function callNames(node: AstNode, pattern: RegExp): boolean {
-  const name = calleeName(unwrapExpression(node.callee));
+  const name = nameOf(node.callee);
   if (name !== undefined && pattern.test(name)) return true;
   return (node.arguments ?? []).some((arg) => {
     const argName = getIdentifierName(unwrapExpression(arg));
@@ -284,7 +279,7 @@ export const websocketServerSecurity: RuleModule = {
         if (!checksOrigin && readsOrigin(node, context)) checksOrigin = true;
         if (!pings && callNames(node, HEARTBEAT_NAME)) pings = true;
         const callee = unwrapExpression(node.callee);
-        const name = calleeName(callee);
+        const name = nameOf(callee);
         if (name === undefined || callee === undefined) return;
         if (name === "handleUpgrade") {
           if (ws.hasImport()) originSites.push(node);

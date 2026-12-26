@@ -1,4 +1,6 @@
 import {
+  closest,
+  FUNCTION_TYPES,
   createModuleImportTracker,
   getIdentifierName,
   getObjectProperty,
@@ -33,21 +35,8 @@ function getEffectiveParent(node: AstNode): AstNode | null | undefined {
 }
 
 function isInsideTryBlock(node: AstNode): boolean {
-  let current = node.parent;
-  while (current !== null && current !== undefined) {
-    if (
-      current.type === "FunctionDeclaration" ||
-      current.type === "FunctionExpression" ||
-      current.type === "ArrowFunctionExpression"
-    ) {
-      return false;
-    }
-    if (current.type === "TryStatement") {
-      return true;
-    }
-    current = current.parent;
-  }
-  return false;
+  const around = closest(node.parent, ({ type }) => type === "TryStatement" || FUNCTION_TYPES.has(type));
+  return around?.type === "TryStatement";
 }
 
 /** The `try` whose block holds `node` in the same function and has a `catch`, which receives what `node` throws. */
@@ -55,13 +44,7 @@ function getCatchingTry(node: AstNode): AstNode | undefined {
   let child = node;
   let current = node.parent;
   while (current !== null && current !== undefined) {
-    if (
-      current.type === "FunctionDeclaration" ||
-      current.type === "FunctionExpression" ||
-      current.type === "ArrowFunctionExpression"
-    ) {
-      return undefined;
-    }
+    if (FUNCTION_TYPES.has(current.type)) return undefined;
     if (current.type === "TryStatement" && current.block === child && isAstNode(current.handler)) return current;
     child = current;
     current = current.parent;

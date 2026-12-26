@@ -1,4 +1,5 @@
 import {
+  nameOf,
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
@@ -38,10 +39,9 @@ function rawRequestMessage(node: AstNode | undefined): string | undefined {
   const target = unwrapExpression(node);
   if (target?.type !== "MemberExpression") return undefined;
   const holder = unwrapExpression(target.object);
-  const name = extractReceiverName(holder);
+  const name = nameOf(holder);
   if (name !== "req" && name !== "request") return undefined;
-  if (holder?.type === "MemberExpression" && ERROR_NAME.test(extractReceiverName(holder.object) ?? ""))
-    return undefined;
+  if (holder?.type === "MemberExpression" && ERROR_NAME.test(nameOf(holder.object) ?? "")) return undefined;
   return REQUEST_MESSAGES.get(getMemberPropertyName(target) ?? "");
 }
 
@@ -83,14 +83,6 @@ function isInterpolatedOrConcatenatedMessage(node: AstNode | undefined): boolean
   return false;
 }
 
-function extractReceiverName(node: AstNode | null | undefined): string | undefined {
-  const target = unwrapExpression(node);
-  if (target === undefined) return undefined;
-  if (target.type === "Identifier") return getIdentifierName(target);
-  if (target.type === "MemberExpression") return getMemberPropertyName(target);
-  return undefined;
-}
-
 /** Adds the fields that the code writes, in the object itself or in a const of this file that it spreads. */
 function collectFields(node: AstNode | null | undefined, context: RuleContext, fields: Set<string>, depth = 4): void {
   const obj = resolveConstExpr(node, context);
@@ -104,10 +96,10 @@ function collectFields(node: AstNode | null | undefined, context: RuleContext, f
 
 /** `err`, `new CardError()`, `toError(problem)`, and what a `catch` gets. */
 function isError(node: AstNode | undefined, context: RuleContext): boolean {
-  if (ERROR_NAME.test(extractReceiverName(node) ?? "")) return true;
+  if (ERROR_NAME.test(nameOf(node) ?? "")) return true;
   const value = resolveConstExpr(node, context);
   if (value?.type === "NewExpression" || value?.type === "CallExpression") {
-    return ERROR_NAME.test(extractReceiverName(value.callee) ?? "");
+    return ERROR_NAME.test(nameOf(value.callee) ?? "");
   }
   return value !== undefined && findVariable(value, context)?.defs?.[0]?.node?.type === "CatchClause";
 }
@@ -252,7 +244,7 @@ export const structuredLogs: RuleModule = {
         }
 
         if (!LOGGER_METHODS.has(method)) return;
-        const receiverName = extractReceiverName(callee.object);
+        const receiverName = nameOf(callee.object);
         if (receiverName === undefined || !LOGGER_RECEIVER_PATTERN.test(receiverName)) return;
 
         if (ERROR_METHODS.has(method)) checkRequiredFields(context, node, args, requiredOnError, "missingErrorField");

@@ -48,3 +48,5 @@ The examples use:
 ## Details
 
 Restrict `Redacted.value()` / `makeEquivalence()` to configured `allowPaths` adapters.
+
+`revealMethods: ["open"]` replaces the methods that show a secret, `value` and `makeEquivalence`.

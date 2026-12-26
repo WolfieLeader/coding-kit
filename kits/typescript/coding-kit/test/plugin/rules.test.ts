@@ -1,47 +1,8 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, expect, it } from "vitest";
+import { createTester, getRule } from "./rule-tester.ts";
 
-import codingKitPlugin, { codingKitRules } from "../../src/plugin/index.ts";
+const tsTester = createTester("ts");
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const tsTester = new RuleTester({
-  languageOptions: {
-    parserOptions: {
-      lang: "ts",
-    },
-  },
-});
-
-const tsxTester = new RuleTester({
-  languageOptions: {
-    parserOptions: {
-      lang: "tsx",
-    },
-  },
-});
-
-describe("codingKitPlugin metadata", () => {
-  it("exports plugin name 'coding-kit' and all 100 rules with docs and messages", () => {
-    expect(codingKitPlugin.meta.name).toBe("coding-kit");
-    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(100);
-    expect(codingKitPlugin.rules).toBe(codingKitRules);
-
-    for (const [name, rule] of Object.entries(codingKitPlugin.rules)) {
-      expect(rule.meta.docs.description.length, `${name} docs.description`).toBeGreaterThan(10);
-      expect(Object.keys(rule.meta.messages).length, `${name} messages`).toBeGreaterThan(0);
-    }
-  });
-});
-
-function getRule(name: string) {
-  const rule = codingKitPlugin.rules[name];
-  if (rule === undefined) {
-    throw new Error(`Missing rule '${name}' in codingKitPlugin`);
-  }
-  return rule as unknown as Parameters<RuleTester["run"]>[1];
-}
+const tsxTester = createTester("tsx");
 
 // 1. no-local-date-string
 tsTester.run("no-local-date-string", getRule("no-local-date-string"), {

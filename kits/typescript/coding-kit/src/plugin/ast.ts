@@ -100,6 +100,7 @@ export interface AstComment {
 export interface ScopeReference {
   readonly identifier: AstNode;
   readonly init?: boolean;
+  readonly isRead?: () => boolean;
   readonly isWrite?: () => boolean;
 }
 
@@ -612,6 +613,10 @@ export function getPropertyName(node: AstNode | null | undefined, computed = fal
 export function getMemberPropertyName(node: AstNode | null | undefined): string | undefined {
   if (node?.type !== "MemberExpression") return undefined;
   return getPropertyName(node.property, Boolean(node.computed));
+}
+
+export function isDrizzleSource(source: string): boolean {
+  return source === "drizzle-orm" || source.startsWith("drizzle-orm/");
 }
 
 /** `"use client"`, or an import of a hook from React: the file runs in a page. */

@@ -1,13 +1,9 @@
-import { RuleTester } from "oxlint/plugins-dev";
 import { describe, expect, it } from "vitest";
 
-import plugin from "../../src/plugin/index.ts";
 import { classesInPattern } from "../../src/plugin/rules/no-style-assertions.ts";
+import { type Cases, createTester, getRule } from "./rule-tester.ts";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "tsx" } } });
+const tester = createTester("tsx");
 
 interface Forms {
   readonly filename?: string;
@@ -21,20 +17,14 @@ interface Forms {
  * behind a const, `import x = require()`, and each option. The right code next to them keeps the rule from guessing.
  */
 function forms(name: string, { filename, options, invalid = {}, valid = [] }: Forms): void {
-  const rule = plugin.rules[name];
-  if (rule === undefined) throw new Error(`missing rule: ${name}`);
   const title = options === undefined ? name : `${name} ${JSON.stringify(options)}`;
   const given = { ...(options && { options: [...options] }), ...(filename !== undefined && { filename }) };
-  tester.run(
-    `${title} (code forms)`,
-    rule as unknown as Parameters<RuleTester["run"]>[1],
-    {
-      invalid: Object.entries(invalid).flatMap(([messageId, codes]) =>
-        codes.map((code) => ({ code, ...given, errors: [{ messageId }] })),
-      ),
-      valid: valid.map((code) => ({ code, ...given })),
-    } as Parameters<RuleTester["run"]>[2],
-  );
+  tester.run(`${title} (code forms)`, getRule(name), {
+    invalid: Object.entries(invalid).flatMap(([messageId, codes]) =>
+      codes.map((code) => ({ code, ...given, errors: [{ messageId }] })),
+    ),
+    valid: valid.map((code) => ({ code, ...given })),
+  } as Cases);
 }
 
 // One bad class per case. Each case hides it in another part of a class list.
@@ -2573,7 +2563,7 @@ forms("safe-redirect", {
   ],
 });
 
-const spacing = plugin.rules["require-readable-spacing"] as unknown as Parameters<RuleTester["run"]>[1];
+const spacing = getRule("require-readable-spacing");
 const inFunction = (body: string): string => `function run() {\n${body}\n}\n`;
 const BLOCK = "function load() {\n  return 1;\n}";
 
@@ -2655,22 +2645,18 @@ forms("no-unfailable-test", {
 });
 
 // `throw` in front of the call, or `throw: true` inside it, is the whole fix.
-tester.run(
-  "throw-route-answers (code forms)",
-  plugin.rules["throw-route-answers"] as unknown as Parameters<RuleTester["run"]>[1],
-  {
-    valid: [
-      'const { redirect } = require("@tanstack/react-router"); function load() { throw redirect({ to: "/login" })!; }',
-    ],
-    invalid: [
-      {
-        code: 'const { notFound } = require("@tanstack/react-router"); function load() { notFound(); }',
-        output: 'const { notFound } = require("@tanstack/react-router"); function load() { throw notFound(); }',
-        errors: [{ messageId: "discarded" }],
-      },
-    ],
-  },
-);
+tester.run("throw-route-answers (code forms)", getRule("throw-route-answers"), {
+  valid: [
+    'const { redirect } = require("@tanstack/react-router"); function load() { throw redirect({ to: "/login" })!; }',
+  ],
+  invalid: [
+    {
+      code: 'const { notFound } = require("@tanstack/react-router"); function load() { notFound(); }',
+      output: 'const { notFound } = require("@tanstack/react-router"); function load() { throw notFound(); }',
+      errors: [{ messageId: "discarded" }],
+    },
+  ],
+});
 
 forms("throw-route-answers", {
   options: [{ requireThrow: true }],

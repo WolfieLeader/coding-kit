@@ -1,4 +1,5 @@
 import {
+  FUNCTION_TYPES,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
@@ -29,12 +30,6 @@ interface TryHoldsOnlyIoOptions {
 
 const EFFECT_RUNNER = /^run(?:Promise|Sync|Fork|Callback)(?:Exit)?(?:With)?$/;
 
-function isFunctionNode(node: AstNode): boolean {
-  return (
-    node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression"
-  );
-}
-
 /** The function in `Effect.tryPromise({ try: … })`, and the one in `Effect.tryPromise(…)` itself. */
 function isTryCallback(fn: AstNode, effectNames: ReadonlySet<string>): boolean {
   const { parent } = fn;
@@ -51,7 +46,7 @@ function isTryCallback(fn: AstNode, effectNames: ReadonlySet<string>): boolean {
 
 function isInsideTryPromiseTry(node: AstNode, effectNames: ReadonlySet<string>): boolean {
   for (let current = node.parent; current !== null && current !== undefined; current = current.parent) {
-    if (!isFunctionNode(current)) continue;
+    if (!FUNCTION_TYPES.has(current.type)) continue;
     if (isTryCallback(current, effectNames)) return true;
     // `{ onSave: (next) => Effect.runPromise(save(next)) }` hands a function to someone else, who calls it later.
     if (current.parent?.type === "Property" || current.parent?.type === "VariableDeclarator") return false;

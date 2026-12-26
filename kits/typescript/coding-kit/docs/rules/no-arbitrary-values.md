@@ -23,6 +23,11 @@ const panel = <div className={box} />;
 const panel = <div className="[--gap:13px]" />;
 ```
 
+```tsx
+const heights = { half: "min-h-[43dvh]", full: "min-h-dvh" };
+const Panel = ({ size }: PanelProps) => <div className={heights[size]} />;
+```
+
 ## ✅ Good
 
 ```tsx
@@ -35,8 +40,8 @@ const panel = <div className="w-[var(--sidebar-width)]" />;
 
 ## Details
 
-Refuse arbitrary Tailwind bracket values (`w-[347px]`) while permitting `var(--*)`/`--spacing()`. Classes in a `const` of the same file are read where a `className` or `cn()` uses them, and reported once, at the `const`.
+Refuse arbitrary Tailwind bracket values (`w-[347px]`) while permitting `var(--*)`/`--spacing()`. Classes in a `const` of the same file are read where a `className` or `cn()` uses them, and reported once, at the `const`. So are `"p-2 " + extra`, `["p-2", extra].join(" ")`, `sizes.lg` and `sizes[size]` of an object in the file, the settings of `cva()`, and a prop such as `contentClassName`. A hole in the brackets is a number that nobody can check, and Tailwind makes no class for it: `` `min-h-[${height}px]` ``.
 
-A custom property is reported for a size in `px`, `rem` or `em` that isn't zero: `[--gap:13px]`. Any other value passes, such as `[--columns:3]`, `[--angle:45deg]` and `[--gap:--spacing(3)]`.
+A custom property is reported for a size in any unit of length: `[--gap:13px]`, `[--cap:86dvh]` and `[--measure:30ch]`. Zero passes, and so does the whole screen or box (`100dvh`, `100cqw`). Any other value passes too, such as `[--columns:3]`, `[--angle:45deg]` and `[--gap:--spacing(3)]`.
 
 `transition-[width,height]` lists names, and no scale has those. With `allowKeywordProperties: true` a value of names alone passes, `grid-cols-[auto_1fr]` included. Don't write `transition-all` instead: it animates every property that changes.

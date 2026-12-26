@@ -34,4 +34,4 @@ const button = <button disabled={!isValid}>Save</button>;
 
 ## Details
 
-Refuse `disabled` tied to a running action on the element that holds the focus when it starts: the button that starts it, a text input whose Enter submits, or the fieldset around them. The browser drops the focus. A button that only changes what the page shows passes.
+Refuse `disabled` tied to a running action on the element that holds the focus when it starts: the button that starts it, a text input whose Enter submits, or the fieldset around them. The browser drops the focus. A button that only changes what the page shows passes, such as one that calls `goBack()` or `closeDialog()`. One that calls `backupNow()` doesn't.

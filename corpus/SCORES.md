@@ -18,9 +18,9 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-junk-drawer-folders` | 🔧 noisy | 1.5 | 91 | 52 | 80% | 19 |
 | `no-pending-disabled` | 🔧 noisy | 1.5 | 206 | 36 | 91% | 1 |
 | `no-json-parse-cast` | 🔧 noisy | 1.3 | 29 | 29 | 48% |  |
-| `no-plain-secret-compare` | 🔧 noisy | 1.2 | 16 | 16 | 12% |  |
-| `no-unguarded-throwing-builtin` | 🔧 noisy | 1.1 | 22 | 22 | 40% |  |
 | `safe-redirect` | 🔧 noisy | 1.0 | 23 | 23 | 47% |  |
+| `no-unguarded-throwing-builtin` | ✅ quiet | 0.9 | 20 | 20 | 45% |  |
+| `no-plain-secret-compare` | ✅ quiet | 0.9 | 14 | 14 | 21% |  |
 | `no-sensitive-output` | ✅ quiet | 0.9 | 21 | 21 | 52% |  |
 | `require-server-input-validation` | ✅ quiet | 0.7 | 17 | 17 | 52% |  |
 | `disable-needs-reason` | ✅ trusted | 0.6 | 290 | 40 | 97% | 5 |
@@ -50,7 +50,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `react-no-leaked-render` | ✅ quiet | 0.1 | 5 | 5 | 80% |  |
 | `no-identical-branches` | ✅ trusted | 0.1 | 22 | 22 | 95% |  |
 | `no-restricted-import-names` | ✅ trusted | 0.0 | 324 | 42 | 100% |  |
-| `no-unfailable-test` | ✅ trusted | 0.0 | 99 | 20 | 100% | 1 |
+| `no-unfailable-test` | ✅ trusted | 0.0 | 100 | 21 | 100% | 1 |
 | `no-invisible-characters` | ✅ trusted | 0.0 | 27 | 27 | 100% |  |
 | `no-tls-verify-off` | ✅ quiet | 0.0 | 6 | 6 | 100% |  |
 | `require-secure-cookie-flags` | ✅ quiet | 0.0 | 6 | 6 | 100% |  |
@@ -120,8 +120,6 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-junk-drawer-folders` | 8 in 10 are right. One app keeps 37 files on billing, teams and signing in a single `lib/utils/`, where nobody looks for them. The false ones hold one subject, which the folder above names. |
 | `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
 | `no-json-parse-cast` | It guards data from outside. The false ones read what the program itself wrote, or are checked field by field where they are used. |
-| `no-plain-secret-compare` | Both real ones let an attacker guess a secret by timing. The false ones compare the caller's own two values, a value that is no secret, or a test server's key. |
-| `no-unguarded-throwing-builtin` | 4 in 10 let a broken address or a stored value crash a page, or answer junk with a 500. The false ones read text that a signature, a schema of another file or the program itself already made sure of, and the file shows none of that. |
 | `safe-redirect` | Half of them let a stranger pick the site, or run a script URL. In the others another file wrote the address or checked it, and a saved `returnTo` looks the same either way. |
 
 ## Go

@@ -37,3 +37,6 @@ export const audit = appSchema.table("audit", { id: text("id") });
 ## Details
 
 Restrict DB schema files to exporting Drizzle table/enum/schema/view/relation definitions and types. A `pgSchema` from another file counts where the code defines something with it: `appSchema.table("audit", { … })`. Views (`pgView("active").as(…)`), policies (`pgPolicy("own").link(orders)`), `defineRelationsPart` and tables of a `pgTableCreator` count too. The MySQL and SQLite builders count the same.
+
+- `helperFiles: ["parts.ts"]` names the files in the schema folder that may hold functions. It replaces the default, `columns.ts`. No schema file may export them again.
+- `builders: ["pgTable", "pgEnum"]` replaces the list of Drizzle functions whose result may be exported.

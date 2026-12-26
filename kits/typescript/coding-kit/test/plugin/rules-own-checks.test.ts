@@ -1,18 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
+import { createTester, getRule } from "./rule-tester.ts";
 
-import plugin from "../../src/plugin/index.ts";
-
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
+const tester = createTester("ts");
 
 /** Checks and lists that a file writes itself: the mistakes that get through them, and the ones that hold. */
 function run(rule: string, title: string, messageId: string, mistakes: readonly string[], fine: readonly string[]) {
-  const found = plugin.rules[rule];
-  if (found === undefined) throw new Error(`missing rule: ${rule}`);
-  tester.run(`${rule} (${title})`, found as unknown as Parameters<RuleTester["run"]>[1], {
+  tester.run(`${rule} (${title})`, getRule(rule), {
     valid: [...fine],
     invalid: mistakes.map((code) => ({ code, errors: [{ messageId }] })),
   });

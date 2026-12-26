@@ -42,3 +42,5 @@ Two options name fields that a log must have. Both are empty at first, and neith
 - `requiredOnError: ["err"]` is for `.error()` and `.fatal()` alone. In Pino's `logger.error(err, "payment failed")` the error itself is the `err`, and so is `new Error("no card")` or `toError(problem)` there. Pino drops one that comes after the message, `logger.error("payment failed", err)`, so that is reported.
 
 A spread counts for the fields that this file shows: `{ ...ctx }` has an `orgId` when `const ctx = { orgId }` is there, and hasn't when `ctx` comes from a parameter or another file. Write `{ ...ctx, orgId }` then.
+
+`allowConsole: true` lets `console.log()` pass, for a command-line program.

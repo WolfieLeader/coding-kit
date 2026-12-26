@@ -1,4 +1,5 @@
 import {
+  nameOf,
   getIdentifierName,
   getMemberPropertyName,
   getStringValue,
@@ -73,11 +74,6 @@ function findSqlAppendOnlyViolation(text: string, sqlTables: ReadonlySet<string>
   return undefined;
 }
 
-function getTargetTableName(node: AstNode | undefined): string | undefined {
-  const target = unwrapExpression(node);
-  return getMemberPropertyName(target) ?? getIdentifierName(target);
-}
-
 function getRawSqlText(node: AstNode | undefined): string | undefined {
   const direct = getStringValue(node);
   if (direct !== undefined) return direct;
@@ -135,7 +131,7 @@ export const noAppendOnlyWrites: RuleModule = {
         const firstArg = node.arguments?.[0];
         if (method === undefined || firstArg === undefined) return;
 
-        const targetName = getTargetTableName(firstArg);
+        const targetName = nameOf(firstArg);
         if ((method === "update" || method === "delete") && targetName !== undefined && tables.has(targetName)) {
           context.report({ node, messageId: "immutableWrite", data: { table: targetName } });
           return;

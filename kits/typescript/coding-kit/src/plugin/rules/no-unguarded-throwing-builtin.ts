@@ -1,5 +1,8 @@
 import {
+  isAstNode,
+  FUNCTION_TYPES,
   bindingOf,
+  configRelativePaths,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
@@ -41,12 +44,6 @@ const IN_PLACE_ARRAY_METHODS = new Set([
   "sort",
   "toSorted",
 ]);
-
-function isFunctionNode(node: AstNode): boolean {
-  return (
-    node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression"
-  );
-}
 
 /** `JSON.parse(JSON.stringify(row))`, also with one call around the inner one: the text was written a moment ago. */
 function isOwnJson(node: AstNode | undefined, context: RuleContext): boolean {
@@ -206,14 +203,9 @@ function isInsideGuardedTry(node: AstNode, context: RuleContext, seen = new Set<
     child = current, current = current.parent
   ) {
     if (current.type === "TryStatement") {
-      const tryBlock = (current as AstNode & { readonly block?: AstNode | null; readonly handler?: AstNode | null })
-        .block;
-      const handler = (current as AstNode & { readonly handler?: AstNode | null }).handler;
-      if (tryBlock === child && handler !== null && handler !== undefined) {
-        return true;
-      }
+      if (current.block === child && isAstNode(current.handler)) return true;
     }
-    if (isFunctionNode(current) && !runsInPlace(current)) {
+    if (FUNCTION_TYPES.has(current.type) && !runsInPlace(current)) {
       if (isEffectTryCallback(current)) return true;
       if (current.generator === true || seen.has(current)) return false;
       seen.add(current);
@@ -249,6 +241,17 @@ function isChecked(text: AstNode, name: string, context: RuleContext): boolean {
   );
 }
 
+/**
+ * A script that a person runs, such as a development server, fails in front of them. Astro keeps browser code in
+ * `src/scripts`, and `app/scripts/page.tsx` is a page.
+ */
+const SCRIPT_PATH = /^(?!(?:.*\/)?(?:app|src)\/)(?:.*\/)?scripts?\//;
+
+function isScript(context: RuleContext): boolean {
+  const paths = configRelativePaths(context);
+  return paths.length > 0 && paths.every((path) => SCRIPT_PATH.test(path));
+}
+
 export const noUnguardedThrowingBuiltin: RuleModule = {
   meta: {
     type: "problem",
@@ -263,6 +266,10 @@ export const noUnguardedThrowingBuiltin: RuleModule = {
     schema: [],
   },
   create(context) {
+    const report = (node: AstNode, name: string): void => {
+      if (!isScript(context)) context.report({ node, messageId: "unguarded", data: { name } });
+    };
+
     return {
       CallExpression(node) {
         const name = getThrowingBuiltinName(context, node.callee);
@@ -277,13 +284,13 @@ export const noUnguardedThrowingBuiltin: RuleModule = {
           !isInsideGuardedTry(node, context) &&
           !isChecked(text, name, context)
         ) {
-          context.report({ node, messageId: "unguarded", data: { name } });
+          report(node, name);
         }
 
         for (const arg of args) {
           const passed = getThrowingBuiltinName(context, arg);
           if (passed !== undefined && !isInsideGuardedTry(arg, context)) {
-            context.report({ node: arg, messageId: "unguarded", data: { name: passed } });
+            report(arg, passed);
           }
         }
       },

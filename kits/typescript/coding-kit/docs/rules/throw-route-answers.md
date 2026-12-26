@@ -61,3 +61,5 @@ async function save() {
 ## Details
 
 Catch discarded TanStack `notFound()` / `redirect()` calls, and TanStack or `next/navigation` route answers (`redirect`, `permanentRedirect`, `notFound`, `forbidden`, `unauthorized`) thrown into a `catch` that neither rethrows nor calls `unstable_rethrow` (opt-in `{ requireThrow: true }` enforces `throw` over `return`).
+
+`packages: ["./router.ts"]` and `functions: ["leave"]` name a wrapper of your own. Each replaces its default: the packages of TanStack Router, and `redirect` and `notFound`.

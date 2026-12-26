@@ -40,7 +40,7 @@ function isZodSchemaExpression(raw: AstNode | null | undefined, zodRoots: Readon
   if (obj === undefined) return false;
   const rootName = getIdentifierName(obj);
   if (rootName !== undefined && zodRoots.has(rootName)) {
-    return method !== "toJSONSchema" && method !== "config" && method !== "registry" && method !== "globalRegistry";
+    return method !== "config" && method !== "registry" && method !== "globalRegistry";
   }
   return isZodSchemaExpression(obj, zodRoots, depth + 1);
 }
