@@ -19,6 +19,28 @@ function matches(rule: string, command: string): boolean {
   return new RegExp(bare ? `^${parts[0]?.slice(0, -1)}(?: .*)?$` : `^${parts.join(".*")}$`, "s").test(command);
 }
 
+/**
+ * Whether the settings keep Claude, working in `cwd`, from reading a file. A rule is a gitignore pattern: `//` starts
+ * at the root of the disk, and anything else at `cwd`. The last relative rule that matches wins, and one that starts
+ * with `!` lets the file through: https://code.claude.com/docs/en/permissions ("Read and Edit").
+ */
+function isReadDenied({ permissions }: Settings, path: string, cwd = "/work/app"): boolean {
+  let isDenied = false;
+  for (const rule of permissions.deny) {
+    const [, bang, root, glob] = /^Read\((!?)(\/\/)?((?!~).+)\)$/.exec(rule) ?? [];
+    if (glob === undefined) continue;
+    const source = glob
+      .split(/(\*\*\/|\*)/)
+      .map((part) => (part === "**/" ? "(?:.*/)?" : part === "*" ? "[^/]*" : RegExp.escape(part)))
+      .join("");
+    const from = root === undefined ? `${cwd}/` : "/";
+    if (!path.startsWith(from) || !new RegExp(`^${source}$`).test(path.slice(from.length))) continue;
+    if (root !== undefined) return true;
+    isDenied = bang === "";
+  }
+  return isDenied;
+}
+
 type Settings = Pick<typeof template, "hooks"> & {
   readonly permissions: { readonly deny: readonly string[]; readonly ask: readonly string[] };
 };
@@ -94,15 +116,71 @@ describe("Claude Code settings template", () => {
     expect(Object.values(template.attribution).filter(Boolean)).toStrictEqual([]);
   });
 
-  it("lists each Read exception after a relative rule it can carve from", () => {
+  it.each([
+    ["the template", template],
+    ["this repository", repo],
+  ])("lists each Read exception after a relative rule it can carve from, in %s", (_, settings) => {
     // A `!` rule reads its pattern as relative and carves only from relative rules listed
     // before it: https://code.claude.com/docs/en/permissions ("Special characters and `!` negation").
-    const reads = template.permissions.deny.filter((rule) => rule.startsWith("Read("));
+    const reads = settings.permissions.deny.filter((rule) => rule.startsWith("Read("));
     for (const [index, rule] of reads.entries()) {
       if (!rule.startsWith("Read(!")) continue;
       expect(rule).not.toMatch(/^Read\(!(?:\/|~)/);
       expect(reads.slice(0, index).some((before) => !/^Read\((?:!|\/|~)/.test(before))).toBe(true);
     }
+  });
+
+  describe.each([
+    ["the template", template],
+    ["this repository", repo],
+  ])("in %s", (_, settings) => {
+    // Another worktree of the repository, and a folder that Claude Code was not started in.
+    it.each(["/work/app/", "/work/app/packages/api/", "/work/app-fix/", "/work/app/.claude/worktrees/fix/", "/etc/x/"])(
+      "keeps the secrets in %s closed",
+      (folder) => {
+        const secrets = [".env", ".env.local", ".env.production.local", ".env.staging", ".env.production"]
+          .concat([".env.development", ".env.test", ".dev.vars", ".dev.vars.local", ".dev.vars.staging"])
+          .concat([".dev.vars.production", "tls.pem", "AuthKey.p8", "cert.p12", "tls.key"])
+          .concat(["terraform.tfstate", "terraform.tfstate.backup", "terraform.tfstate.1700000000.backup"]);
+        expect(secrets.filter((name) => !isReadDenied(settings, folder + name))).toStrictEqual([]);
+      },
+    );
+
+    it.each(["/work/app/", "/work/app/packages/api/", "/work/app-fix/"])("leaves the examples in %s open", (folder) => {
+      const examples = [".env.example", ".env.local.example", ".env.sample", ".env.template", ".dev.vars.example"];
+      const names = [...examples, "env.ts", ".environment", "keys.ts", "main.tf"];
+      expect(names.filter((name) => isReadDenied(settings, folder + name))).toStrictEqual([]);
+    });
+
+    it("closes any other .env file of the project it was started in", () => {
+      expect(isReadDenied(settings, "/work/app/.env.prod-eu")).toBe(true);
+      expect(isReadDenied(settings, "/work/app/.dev.vars.eu")).toBe(true);
+    });
+
+    // An option can follow what it is about.
+    it.each([
+      ["git clean . -f", "deny"],
+      ["git clean -d src -f", "deny"],
+      ["git clean src --force", "deny"],
+      ["git -C ../w clean src -f", "deny"],
+      ["git branch old -D", "ask"],
+      ["git branch -q old -D", "ask"],
+      ["git branch --delete --force old", "ask"],
+      ["git branch --force --delete old", "ask"],
+      ["git branch old --delete --force", "ask"],
+      ["git branch --delete old --force", "ask"],
+      ["git -C ../w branch old -D", "ask"],
+      ["git -C ../w branch --delete --force old", "ask"],
+      ["git -C ../w branch old --force --delete", "ask"],
+      ["git branch --delete merged", "neither"],
+      ["git branch -d fix/force-Delete", "neither"],
+      ["git branch -m old-D new", "neither"],
+      ["git branch --list 'fix-D*'", "neither"],
+      ["git branch --force main origin/main", "neither"],
+      ["git clean src -n", "neither"],
+    ])("reads %j as %s", (command, answer) => {
+      expect(decide(settings, command)).toBe(answer);
+    });
   });
 
   it.each([
