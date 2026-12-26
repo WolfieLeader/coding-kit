@@ -18,3 +18,11 @@ func asserts(ok bool) {
 	go isRight(ok, "%d left", 3)
 	go func() { _ = hasAll("a") }()
 }
+
+type role interface{}
+
+func hasAnyRole(user string, roles ...role) bool { return false }
+
+func namedRoles() {
+	hasAnyRole("u", "admin") // want "nobody reads the answer of hasAnyRole"
+}

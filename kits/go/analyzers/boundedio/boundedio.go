@@ -139,23 +139,102 @@ func findLimits(pass *analysis.Pass, files []*ast.File) *limits {
 	return l
 }
 
-// limitsBody reports r.Body = http.MaxBytesReader(w, r.Body, n).
+// limitsBody reports r.Body = http.MaxBytesReader(w, r.Body, n) or io.LimitReader / &io.LimitedReader{}.
+// It intentionally ignores in-memory replacements like io.NopCloser(bytes.NewReader(b)), which are not middleware limits.
 func limitsBody(info *types.Info, assign *ast.AssignStmt) bool {
-	return len(assign.Lhs) == 1 && requestBodyOwner(info, assign.Lhs[0]) != nil && isBoundingCall(info, assign.Rhs[0])
+	return len(assign.Lhs) == 1 && requestBodyOwner(info, assign.Lhs[0]) != nil && isExplicitLimit(info, assign.Rhs[0])
+}
+
+func isExplicitLimit(info *types.Info, expr ast.Expr) bool {
+	if t := info.TypeOf(expr); typeutil.IsNamedOrPtr(t, "io", "LimitedReader") {
+		return true
+	}
+
+	call, ok := ast.Unparen(expr).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+
+	fn := typeutil.CalleeFunc(info, call)
+	if typeutil.IsFunc(fn, "net/http", "MaxBytesReader") || typeutil.IsFunc(fn, "io", "LimitReader") {
+		return true
+	}
+
+	if typeutil.IsFunc(fn, "io", "NopCloser") && len(call.Args) == 1 {
+		return isExplicitLimit(info, call.Args[0])
+	}
+
+	return false
 }
 
 // addNext adds what the function around a limit hands its request on to, once it has set it.
+// Only a real middleware (calling a handler parameter's ServeHTTP or Gin's c.Next) marks the whole package limited.
 func (l *limits) addNext(limit ast.Node, stack []ast.Node) {
+	middlewareParams := map[types.Object]bool{}
+	for _, around := range slices.Backward(stack) {
+		var params *ast.FieldList
+		switch fn := around.(type) {
+		case *ast.FuncDecl:
+			params = fn.Type.Params
+		case *ast.FuncLit:
+			params = fn.Type.Params
+		}
+		if params != nil {
+			for _, field := range params.List {
+				for _, name := range field.Names {
+					if obj := l.info.Defs[name]; obj != nil {
+						middlewareParams[obj] = true
+					}
+				}
+			}
+		}
+	}
+
 	for _, around := range slices.Backward(stack) {
 		switch around.(type) {
 		case *ast.FuncDecl, *ast.FuncLit:
 			for n := range ast.Preorder(around) {
 				if call, ok := n.(*ast.CallExpr); ok && call.Pos() > limit.End() {
-					l.addCall(call)
+					l.addNextCall(call, middlewareParams)
 				}
 			}
 
 			return
+		}
+	}
+}
+
+func (l *limits) addNextCall(call *ast.CallExpr, middlewareParams map[types.Object]bool) {
+	if !l.passesRequest(call) {
+		return
+	}
+
+	callee := typeutil.CalleeFunc(l.info, call)
+	if decl := l.decls[callee]; decl != nil {
+		l.add(decl, false)
+		return
+	}
+
+	if callee != nil && callee.Name() == "Next" {
+		if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok &&
+			typeutil.IsNamedOrPtr(l.info.TypeOf(sel.X), "github.com/gin-gonic/gin", "Context") {
+			l.all = true
+		}
+		return
+	}
+
+	if callee != nil && callee.Name() == "ServeHTTP" {
+		if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
+			if id := typeutil.UsedIdent(sel.X); id != nil && middlewareParams[l.info.Uses[id]] {
+				l.all = true
+			}
+		}
+		return
+	}
+
+	if callee == nil {
+		if id := typeutil.UsedIdent(call.Fun); id != nil && middlewareParams[l.info.Uses[id]] {
+			l.all = true
 		}
 	}
 }
@@ -168,7 +247,7 @@ func (l *limits) addHandler(pkg *types.Package, handler ast.Expr) {
 	}
 
 	if lit, ok := ast.Unparen(handler).(*ast.FuncLit); ok {
-		l.add(lit)
+		l.add(lit, true)
 
 		return
 	}
@@ -183,14 +262,14 @@ func (l *limits) addHandler(pkg *types.Package, handler ast.Expr) {
 	}
 
 	if decl := l.decls[fn]; decl != nil {
-		l.add(decl)
+		l.add(decl, true)
 	} else {
 		l.all = true
 	}
 }
 
 // add adds fn and the functions it hands its request on to.
-func (l *limits) add(fn ast.Node) {
+func (l *limits) add(fn ast.Node, allowAll bool) {
 	if l.functions[fn] {
 		return
 	}
@@ -199,27 +278,27 @@ func (l *limits) add(fn ast.Node) {
 
 	for n := range ast.Preorder(fn) {
 		if call, ok := n.(*ast.CallExpr); ok {
-			l.addCall(call)
+			l.addCall(call, allowAll)
 		}
 	}
 }
 
 // addCall adds the function that a call hands a request to. Behind an interface, that is each method
-// of the package with that name. A handler or a function from elsewhere can be any.
-func (l *limits) addCall(call *ast.CallExpr) {
+// of the package with that name. A handler or a function from elsewhere can be any when allowAll is set.
+func (l *limits) addCall(call *ast.CallExpr, allowAll bool) {
 	if !l.passesRequest(call) {
 		return
 	}
 
 	callee := typeutil.CalleeFunc(l.info, call)
 	if decl := l.decls[callee]; decl != nil {
-		l.add(decl)
-	} else if callee == nil || callee.Name() == "ServeHTTP" || callee.Name() == "Next" {
+		l.add(decl, allowAll)
+	} else if allowAll && (callee == nil || callee.Name() == "ServeHTTP" || callee.Name() == "Next") {
 		l.all = true
 	} else if isInterfaceMethod(callee) {
 		for _, decl := range l.decls {
 			if decl.Recv != nil && decl.Name.Name == callee.Name() {
-				l.add(decl)
+				l.add(decl, allowAll)
 			}
 		}
 	}

@@ -94,12 +94,7 @@ func takesFormat(sig *types.Signature) bool {
 		return false
 	}
 
-	args, ok := typeutil.Under[*types.Slice](sig.Params().At(n - 1).Type())
-	if !ok {
-		return false
-	}
-
-	if arg, ok := typeutil.Under[*types.Interface](args.Elem()); !ok || !arg.Empty() {
+	if !types.Identical(sig.Params().At(n-1).Type(), types.NewSlice(types.Universe.Lookup("any").Type())) {
 		return false
 	}
 

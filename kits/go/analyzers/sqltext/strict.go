@@ -32,9 +32,10 @@ func reportUnwritten(pass *analysis.Pass, files []*ast.File) {
 
 				called[typeutil.UsedIdent(n.Fun)] = true
 
-				for _, at := range textArgs(pass, typeutil.CalleeFunc(pass.TypesInfo, n), sig) {
+				fn := typeutil.CalleeFunc(pass.TypesInfo, n)
+				for _, at := range textArgs(pass, fn, sig) {
 					text := n.Args[min(at, len(n.Args)-1)] // run(both()) has one argument
-					if !vars.isWritten(text) {
+					if isQueryText(pass.TypesInfo, fn, text) && !vars.isWritten(text) {
 						pass.Reportf(text.Pos(), "%s isn't written in the code: use a constant, send values as parameters, and build a text that changes from query.SQL, the type in coding-kit's kits/go/templates/query/", types.ExprString(text))
 					}
 				}
@@ -55,6 +56,12 @@ func reportUnwritten(pass *analysis.Pass, files []*ast.File) {
 func textArgs(pass *analysis.Pass, fn *types.Func, sig *types.Signature) []int {
 	params := slices.Collect(sig.Params().Variables())
 
+	if fn != nil && fn.Pkg() != nil && (fn.Pkg().Path() == "gorm.io/gorm" || fn.Pkg().Path() == "github.com/uptrace/bun") {
+		if at := queryArg(fn); at >= 0 {
+			return []int{at + len(params) - fn.Signature().Params().Len()}
+		}
+		return nil
+	}
 	if fn != nil && fn.Pkg() != nil && drivers.MatchString(fn.Pkg().Path()) {
 		if at := slices.IndexFunc(params, func(v *types.Var) bool {
 			return isString(v.Type()) && (v.Name() == "query" || v.Name() == "sql") // so in all of them

@@ -90,20 +90,31 @@ func run(pass *analysis.Pass) (any, error) {
 				if fn, ok := s.Info.Defs[n.Name].(*types.Func); ok && n.Body != nil {
 					check(pass, s, question{n.Name.Name, fn.Signature(), n.Type, n.Body})
 				}
-			case *ast.AssignStmt: // isAdmin := func(id string) bool { … }
+			case *ast.AssignStmt:
 				for i, e := range n.Rhs {
-					fn, isFunc := ast.Unparen(e).(*ast.FuncLit)
-					name, isName := n.Lhs[i].(*ast.Ident)
-
-					if sig, ok := s.Info.TypeOf(e).(*types.Signature); ok && isFunc && isName {
-						check(pass, s, question{name.Name, sig, fn.Type, fn.Body})
-					}
+					checkLiteral(pass, s, n.Lhs[i], e)
 				}
+			case *ast.ValueSpec:
+				for i, e := range n.Values {
+					checkLiteral(pass, s, n.Names[i], e)
+				}
+			case *ast.KeyValueExpr:
+				checkLiteral(pass, s, n.Key, n.Value)
 			}
 		}
 	})
 
 	return nil, nil
+}
+
+func checkLiteral(pass *analysis.Pass, s *httpreq.Scope, key, value ast.Expr) {
+	fn, ok := ast.Unparen(value).(*ast.FuncLit)
+	name, named := key.(*ast.Ident)
+	if ok && named {
+		if sig, ok := s.Info.TypeOf(fn).(*types.Signature); ok {
+			check(pass, s, question{name.Name, sig, fn.Type, fn.Body})
+		}
+	}
 }
 
 // question is a function and its name.
@@ -148,6 +159,10 @@ func (q question) asksRight() bool {
 
 	words := typeutil.Words(q.name)
 	first, last := words[0], words[len(words)-1]
+
+	if last == "error" || first == "should" && last == "auth" || slices.Contains(words, "access") && slices.Contains(words, "log") && last == "enabled" {
+		return false
+	}
 
 	asks := slices.ContainsFunc(words, isOneOf(rightWords)) || first == "is" && slices.Contains(people, last) ||
 		first == "has" && slices.Contains(held, last) || first == "can" && len(words) > 1 && (slices.Contains(acts, words[1]) || slices.Contains(who, words[1]) && slices.Contains(acts, last))
@@ -209,7 +224,7 @@ func saysYes(s *httpreq.Scope, q question) []ast.Node {
 			return false
 		case *ast.ReturnStmt:
 			if len(n.Results) > 0 && !(len(n.Results) == 2 && !s.Info.Types[n.Results[1]].IsNil()) &&
-				(typeutil.IsTrue(s.Info, n.Results[0]) && isAfterFailure(s, n) || orFailed(s, n.Results[0])) {
+				(q.returnsYes(s, n) || orFailed(s, n.Results[0])) {
 				yes = append(yes, n)
 			}
 		case *ast.AssignStmt: // allowed = true, for the result (allowed bool)
@@ -222,6 +237,26 @@ func saysYes(s *httpreq.Scope, q question) []ast.Node {
 	})
 
 	return yes
+}
+
+// returnsYes also follows a local set to true in the failure branch.
+func (q question) returnsYes(s *httpreq.Scope, ret *ast.ReturnStmt) bool {
+	e := ret.Results[0]
+	if typeutil.IsTrue(s.Info, e) {
+		return isAfterFailure(s, ret)
+	}
+	v := s.Var(e)
+	if v == nil || v.Pos() < q.body.Pos() || !s.StartsHere(v) {
+		return false
+	}
+	given := s.Given(v)
+	for _, value := range given {
+		if value.Pos() < ret.Pos() && typeutil.IsTrue(s.Info, value) && s.Together(value, ret) &&
+			(isAfterFailure(s, value) || len(given) == 1 && isAfterFailure(s, ret)) {
+			return true
+		}
+	}
+	return false
 }
 
 func isAfterFailure(s *httpreq.Scope, n ast.Node) bool {

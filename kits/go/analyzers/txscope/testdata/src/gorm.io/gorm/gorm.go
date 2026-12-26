@@ -29,3 +29,6 @@ func (*DB) WithContext(ctx context.Context) *DB  { return nil }
 func (*DB) Transaction(run func(tx *DB) error, options ...*sql.TxOptions) error {
 	return nil
 }
+func (*DB) Raw(sql string, values ...any) *DB { return nil }
+func (*DB) Order(value any) *DB               { return nil }
+func (*DB) Get(key string) (any, bool)        { return nil, false }

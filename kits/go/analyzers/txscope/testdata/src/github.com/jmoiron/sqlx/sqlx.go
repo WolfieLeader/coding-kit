@@ -19,3 +19,12 @@ func (db *DB) Select(to any, query string, args ...any) error {
 
 	return err
 }
+
+type Tx struct{ *sql.Tx }
+
+func (db *DB) NamedExec(query string, arg any) (sql.Result, error) { return nil, nil }
+func (db *DB) Get(dest any, query string, args ...any) error       { return nil }
+
+type NamedStmt struct{}
+
+func (db *DB) PrepareNamed(query string) (*NamedStmt, error) { return nil, nil }

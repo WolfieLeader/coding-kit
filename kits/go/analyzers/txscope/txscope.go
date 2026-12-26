@@ -32,7 +32,7 @@ var Analyzer = &analysis.Analyzer{
 const gormPath = "gorm.io/gorm"
 
 var txHelperNames = []string{
-	"tx", "intx", "withtx", "transaction", "runintx", "transact",
+	"tx", "intx", "exectx", "withtx", "transaction", "runintx", "transact",
 	"beginfunc", "begintxfunc", "txfunc", "inreadtx", "inwritetx", "withreadtx", "withwritetx",
 }
 
@@ -42,6 +42,12 @@ var dbMethodNames = []string{
 	"QueryRow", "QueryRowContext",
 	"SendBatch", "CopyFrom",
 	"Prepare", "PrepareContext",
+}
+
+var sqlxMethods = []string{
+	"Get", "GetContext", "Select", "SelectContext", "Queryx", "QueryxContext", "QueryRowx", "QueryRowxContext",
+	"NamedExec", "NamedExecContext", "NamedQuery", "NamedQueryContext", "PrepareNamed", "PrepareNamedContext",
+	"Preparex", "PreparexContext", "MustExec", "MustExecContext",
 }
 
 // gormRuns are the methods of GORM's DB that send a query. The others only write one.
@@ -91,8 +97,9 @@ func checkTxCall(pass *analysis.Pass, call *ast.CallExpr, report reporter) {
 		}
 
 		if txParam := findTxParam(pass.TypesInfo, fnLit); txParam != nil && (isTx(txParam.Type()) || isTxHelperCall(call)) {
-			checkTxBody(pass, fnLit, txParam, report)
-			checkTxArgs(pass, fnLit, txParam, report)
+			outer := outerHandles(pass.TypesInfo, fnLit)
+			checkTxBody(pass, fnLit, txParam, outer, report)
+			checkTxArgs(pass, fnLit, txParam, outer, report)
 		}
 	}
 }
@@ -100,7 +107,7 @@ func checkTxCall(pass *analysis.Pass, call *ast.CallExpr, report reporter) {
 // isTx reports a driver's own transaction: whatever calls the callback with
 // one, its body runs in it. GORM's has the type of its handle.
 func isTx(t types.Type) bool {
-	return typeutil.IsNamedOrPtr(t, "database/sql", "Tx") || typeutil.IsNamedOrPtr(t, "github.com/jackc/pgx/v5", "Tx")
+	return typeutil.IsNamedOrPtr(t, "database/sql", "Tx") || typeutil.IsNamedOrPtr(t, "github.com/jmoiron/sqlx", "Tx") || typeutil.IsNamedOrPtr(t, "github.com/jackc/pgx/v5", "Tx")
 }
 
 func isTxHelperCall(call *ast.CallExpr) bool {
@@ -149,7 +156,7 @@ func looksLikeTxType(t types.Type) bool {
 		strings.Contains(name, "Querier") || name == "DBTX"
 }
 
-func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, report reporter) {
+func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, outer func(ast.Expr) bool, report reporter) {
 	inspectCalls(fn.Body, func(call *ast.CallExpr) bool {
 		sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 		if !ok {
@@ -175,7 +182,7 @@ func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, repor
 			return true
 		}
 
-		if isOuter(pass.TypesInfo, fn, sel.X) && isDBCall(pass.TypesInfo, sel, call) {
+		if outer(sel.X) && isDBCall(pass.TypesInfo, sel, call) {
 			report(call.Pos(), "call %s inside transaction callback uses outer %s instead of transaction parameter %s",
 				methodName, types.ExprString(sel.X), txParam.Name())
 		}
@@ -187,14 +194,14 @@ func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, repor
 // checkTxArgs reports a handle from outside the callback that the callback hands
 // to another function. bind(conn, tx) gets the transaction too, and runs on
 // that; tx.Where("id IN (?)", db.Model(row)) writes the second query into its own.
-func checkTxArgs(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, report reporter) {
+func checkTxArgs(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, outer func(ast.Expr) bool, report reporter) {
 	inspectCalls(fn.Body, func(call *ast.CallExpr) bool {
 		if typeutil.Uses(pass.TypesInfo, call, txParam) {
 			return true
 		}
 
 		for _, arg := range call.Args {
-			if !pass.TypesInfo.Types[arg].IsType() && isOuter(pass.TypesInfo, fn, arg) && isHandle(pass.TypesInfo.TypeOf(arg)) {
+			if !pass.TypesInfo.Types[arg].IsType() && outer(arg) && isHandle(pass.TypesInfo.TypeOf(arg)) {
 				report(arg.Pos(), "passes outer %s inside transaction callback instead of transaction parameter %s", types.ExprString(arg), txParam.Name())
 			}
 		}
@@ -223,11 +230,33 @@ func inspectCalls(body ast.Node, visit func(*ast.CallExpr) bool) {
 	})
 }
 
+// outerHandles follows local copies such as pool := s.db. A reassignment
+// can switch the copy to the transaction, so only trust a single definition.
+func outerHandles(info *types.Info, fn *ast.FuncLit) func(ast.Expr) bool {
+	copies := map[types.Object]ast.Expr{}
+	for n := range ast.Preorder(fn.Body) {
+		a, ok := n.(*ast.AssignStmt)
+		if !ok {
+			continue
+		}
+		for i, to := range a.Lhs {
+			if id, ok := ast.Unparen(to).(*ast.Ident); ok {
+				if obj := info.Defs[id]; obj != nil && len(a.Lhs) == len(a.Rhs) {
+					copies[obj] = a.Rhs[i]
+				} else {
+					delete(copies, info.Uses[id])
+				}
+			}
+		}
+	}
+	return func(e ast.Expr) bool { return isOuter(info, fn, copies, e) }
+}
+
 // isOuter reports whether expr starts at something declared outside fn: s.db,
 // store.Pool, s.handle(). What a function makes of its arguments can hold the
 // transaction, as in handleFrom(ctx); a step of GORM's own db.WithContext(ctx)
 // can't.
-func isOuter(info *types.Info, fn *ast.FuncLit, expr ast.Expr) bool {
+func isOuter(info *types.Info, fn *ast.FuncLit, copies map[types.Object]ast.Expr, expr ast.Expr) bool {
 	for {
 		switch e := ast.Unparen(expr).(type) {
 		case *ast.SelectorExpr:
@@ -240,6 +269,10 @@ func isOuter(info *types.Info, fn *ast.FuncLit, expr ast.Expr) bool {
 			expr = e.Fun
 		case *ast.Ident:
 			obj := info.Uses[e]
+			if from := copies[obj]; from != nil {
+				expr = from
+				continue
+			}
 
 			return obj.Pos() < fn.Pos() || obj.Pos() > fn.End()
 		default:
@@ -257,6 +290,9 @@ func receiverType(info *types.Info, call *ast.CallExpr) types.Type {
 }
 
 func isDBCall(info *types.Info, sel *ast.SelectorExpr, call *ast.CallExpr) bool {
+	if fn := typeutil.CalleeFunc(info, call); fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "github.com/jmoiron/sqlx" && slices.Contains(sqlxMethods, fn.Name()) {
+		return true
+	}
 	// Standard DB execution methods (Exec, Query, QueryRow, SendBatch, etc.).
 	if slices.Contains(dbMethodNames, sel.Sel.Name) && hasDBMethodSet(info.TypeOf(sel.X)) {
 		return true
