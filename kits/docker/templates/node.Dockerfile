@@ -3,7 +3,7 @@
 # package.json as Dockerfile, with node.Dockerfile.dockerignore as .dockerignore. The pnpm steps
 # follow https://github.com/pnpm/pnpm.io/blob/b828c6f0924f15b47554c88ef22533b44eacaa3e/docs/docker.md.
 FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS base
-RUN npm install --global pnpm@12.30.1
+RUN npm install --global pnpm@12.31.0
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 

@@ -4,7 +4,7 @@
 # point. The base is `cc`, not `base`: native add-ons such as @node-rs/argon2 need libgcc_s.so.1.
 FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 COPY --from=oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d /usr/local/bin/bun /usr/local/bin/bun
-RUN npm install --global pnpm@12.30.1
+RUN npm install --global pnpm@12.31.0
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=pnpm,target=/var/cache/pnpm \
