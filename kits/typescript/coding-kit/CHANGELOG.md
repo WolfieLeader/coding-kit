@@ -6,7 +6,8 @@ All notable changes to `coding-kit` are documented in this file.
 
 ### Highlights
 - **Draft pull requests are checked.** The `verify.yml` and `image.yml` templates skipped them, and GitHub counts a skipped check as passed. If you copied one, delete the `if:` line that names `pull_request.draft`.
-- **Five rules follow code further:** `require-select-columns`, `no-arbitrary-values`, `no-style-assertions`, `no-inline-styles` and `no-mocked-api-in-journeys`. A project that passed 0.4.1 can get new reports.
+- **Eight rules follow code further:** `require-select-columns`, `no-arbitrary-values`, `no-style-assertions`, `no-inline-styles`, `no-mocked-api-in-journeys`, `no-plain-secret-compare`, `no-raw-sql-sinks` and `effect-error-channel`. A project that passed 0.4.1 can get new reports.
+- **Twelve rules missed code that they are for.** They report it now, and some reports that were wrong are gone. The list is under Fixed.
 - **An agent loses less of your work:** a hook stops `git restore src/a.ts` and `git checkout src/a.ts`, and the settings close more ways around the deny rules.
 
 ### Added
@@ -23,6 +24,16 @@ All notable changes to `coding-kit` are documented in this file.
 - **`repo/verify/suite-lock.ts` reads `SUITE_LOCK_DIR`,** or takes `lockDir`, so a test never touches the lock that your worktrees share.
 - **`github-actions/templates/publish-npm.yml` writes the GitHub Release** from the `## <version>` section of `CHANGELOG.md`, and refuses a tag without one before it publishes. The kit's README lists the settings [to make before the first release](https://github.com/WolfieLeader/coding-kit/blob/main/kits/github-actions/README.md#before-the-first-npm-release).
 
+- **`no-arbitrary-values` reads more ways to write a class:** `"p-2 " + extra`, `["p-2", extra].join(" ")`, `sizes[size]` of an object in the file, the settings of `cva()` in a `const`, `` `min-h-[${height}px]` `` and props such as `contentClassName`. A custom property is reported for a size in any unit of length, such as `[--cap:86dvh]` and `[--measure:30ch]`. `no-raw-colors` and `design-system-footguns` read the same forms, except those behind a `const`.
+- **`no-plain-secret-compare` reports `Object.is(token, stored)`,** and `signatures.includes(expected)` or `.indexOf()` when both sides hold a secret. On public code that found a webhook check that leaks its signature by timing.
+- **`no-raw-sql-sinks` reads `.stream()`, `.cursor()`, `.query({ text })`,** `new Cursor()` of `pg-cursor` and `new QueryStream()` of `pg-query-stream`.
+- **`effect-error-channel` knows `E.Effect`** after `import * as E from "effect"`.
+- **`no-unfailable-test` reports checks that always hold:** `expect(list.length).toBeGreaterThanOrEqual(0)`, `.toBeGreaterThan(-1)` and `expect(total).toBe(total)`.
+- **`drizzle-no-outer-db-in-tx` takes `openers`,** the names of your own functions that open a transaction: `{ openers: ["withTenant"] }`.
+- **`no-inline-styles` takes `allowForwarded: false`,** which also refuses `style={props.style}`, whatever type the prop has. The default stays: a component's own `style` passes.
+- **`require-select-columns` takes `strict: true`,** which reports each query that loads whole rows, also where the file doesn't show what becomes of them.
+- **`require-route-security-test` finds the test in a `tests` folder beside the route,** too.
+
 ### Changed
 - **`knipConfig()` no longer calls the hooks in `.claude/hooks/` unused files.** `settings.json` runs them, and Knip can't see that.
 - **`repo/claude/settings.json` closes more ways to lose work:** `git checkout main -- src/a.ts`, and `git -C <path>` before `checkout --`, `push --tags` or `push --follow-tags`. It also stops a pushed Go module tag, such as `api/v0.4.0`. It asks before every form of `git worktree remove -f`.
@@ -31,6 +42,14 @@ All notable changes to `coding-kit` are documented in this file.
 - **`repo/REVIEW.md` names the worst failure, and stops at five nits.** `repo/AGENTS.md` lets an agent try another explanation after a failed fix, and asks for no extra checks except on risky work.
 
 ### Fixed
+- **Four rules skipped files that they are for,** because of a quick look at the text before they read the code: `create-route-property-order` with `createRoute()` or `createLazyFileRoute()` alone, `no-tanstack-query-void-query-fn` with `infiniteQueryOptions()`, `no-zoom-lock` with `User-Scalable=no`, and `throw-route-answers` with names of your own in `functions`. A test now gives each rule's quick look every case that the rule must report.
+- **`no-plain-secret-compare` reports `inputToken`, `outputToken` and `maxToken`,** and no longer reports a page that compares its own state.
+- **`env-only-in-config` makes one report for one read,** reads `{ ...process.env! }`, and names `Bun.env` as such.
+- **`hono-security-and-rpc` follows CORS settings to a `const`,** and `bounded-decompress` no longer takes `out: null` for a limit.
+- **`no-pending-disabled` no longer takes `backupNow()` for a way back,** nor `no-unfailable-test` `checkoutCart()` for a check.
+- **`require-catch-binding` sees an `error` that another variable hides.**
+- **`no-unguarded-throwing-builtin` leaves `scripts/` alone,** except under `src/` and `app/`.
+- **`require-image-dimensions` no longer hangs on a page with many `<style>` tags:** 20,000 of them took 2.6 seconds, and now take a few milliseconds.
 - **`templates/testing/vitest.config.ts` reruns tests on `**/pnpm-lock.yaml` and `**/pnpm-workspace.yaml` changes.** Dependency bumps under `--changed` previously ran zero tests.
 - **`github-actions/templates/verify.yml` and `image.yml` check draft pull requests too.** They skipped them, GitHub counts a skipped required check as passed, and nothing ran again when the draft was ready: it could merge unchecked. If you copied one, delete the `if:` line that names `pull_request.draft`.
 - **The secret scan reads merge commits** (`betterleaks --include=merges`), in `verify.ts`, the Go `Makefile` and `security.yml`: a secret typed while solving a conflict passed before.

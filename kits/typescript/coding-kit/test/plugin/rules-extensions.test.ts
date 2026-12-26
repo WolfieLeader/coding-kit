@@ -292,3 +292,114 @@ tester.run("no-arbitrary-values (every length, in every form)", getRule("no-arbi
     'const Sheet = () => <Dialog contentClassName="min-h-[86dvh]" />;',
   ].map((code) => ({ code, errors: arbitrary })),
 });
+
+const reported = (messageId: string) => [{ messageId }];
+const inTest = 'it("checks the cart", () => { looksLike(cart, saved); });';
+const noAssertion = 'it("checks the cart", () => { cart.add(1); });';
+tester.run("no-unfailable-test assertFunctionNames", getRule("no-unfailable-test"), {
+  valid: [{ code: inTest, options: [{ assertFunctionNames: ["looksLike"] }] }],
+  invalid: [
+    { code: inTest, errors: reported("noAssertion") },
+    { code: noAssertion, options: [{ assertFunctionNames: ["looksLike"] }], errors: reported("noAssertion") },
+  ],
+});
+
+const sendsEnv = "export const show = (answer) => answer.json(process.env);";
+tester.run("no-sensitive-output contextNames", getRule("no-sensitive-output"), {
+  valid: [{ code: sendsEnv }],
+  invalid: [{ code: sendsEnv, options: [{ contextNames: ["answer"] }], errors: reported("wholeEnv") }],
+});
+
+tester.run("design-system-footguns banFootgunClasses and allowZZero", getRule("design-system-footguns"), {
+  valid: [
+    { code: '<p className="h-screen" />', options: [{ banFootgunClasses: false }] },
+    { code: '<p className="z-0" />', options: [{ banNumericZIndex: true }] },
+    { code: '<p className="z-0" />', options: [{ allowZZero: false }] },
+  ],
+  invalid: [
+    { code: '<p className="h-screen" />', options: [{ banFootgunClasses: true }], errors: reported("footgunClass") },
+    {
+      code: '<p className="z-0" />',
+      options: [{ banNumericZIndex: true, allowZZero: false }],
+      errors: reported("numericZIndex"),
+    },
+  ],
+});
+
+const redacted = 'import { Redacted } from "effect"; ';
+tester.run("no-redacted-value revealMethods", getRule("no-redacted-value"), {
+  valid: [{ code: `${redacted}Redacted.make(key);`, options: [{ revealMethods: ["open"] }] }],
+  invalid: [
+    { code: `${redacted}Redacted.open(key);`, options: [{ revealMethods: ["open"] }], errors: reported("reveal") },
+    // Without the option, a member that the rule doesn't know is only refused as a use of the whole module.
+    { code: `${redacted}Redacted.open(key);`, errors: reported("whole") },
+  ],
+});
+
+const helper = "export const createdAt = () => timestamp();";
+const makesTable = 'import { appTable } from "drizzle-orm/pg-core"; export const users = appTable("users", {});';
+tester.run("schema-table-exports helperFiles and builders", getRule("schema-table-exports"), {
+  valid: [
+    { code: helper, filename: "src/db/parts.ts", options: [{ helperFiles: ["parts.ts"] }] },
+    { code: makesTable, filename: "src/db/schema.ts", options: [{ builders: ["appTable"] }] },
+  ],
+  invalid: [
+    { code: helper, filename: "src/db/parts.ts", errors: reported("nonTableExport") },
+    // The option takes the place of the default, `columns.ts`.
+    {
+      code: helper,
+      filename: "src/db/columns.ts",
+      options: [{ helperFiles: ["parts.ts"] }],
+      errors: reported("nonTableExport"),
+    },
+    {
+      code: 'export * from "./parts.ts";',
+      filename: "src/db/schema.ts",
+      options: [{ helperFiles: ["parts.ts"] }],
+      errors: reported("nonTableExport"),
+    },
+    { code: makesTable, filename: "src/db/schema.ts", errors: reported("nonTableExport") },
+  ],
+});
+
+const usesFixture = { code: 'import { cart } from "../cart/checks/cart.ts";', filename: "src/modules/orders/add.ts" };
+tester.run("deep-module-boundaries testFolders", getRule("deep-module-boundaries"), {
+  valid: [],
+  invalid: [
+    {
+      ...usesFixture,
+      options: [{ roots: ["src/modules"], testFolders: ["checks"] }],
+      errors: reported("crossModuleFixture"),
+    },
+    { ...usesFixture, options: [{ roots: ["src/modules"] }], errors: reported("internalImport") },
+  ],
+});
+
+tester.run("structured-logs allowConsole", getRule("structured-logs"), {
+  valid: [{ code: 'console.log("ready");', options: [{ allowConsole: true }] }],
+  invalid: [{ code: 'console.log("ready");', errors: reported("noConsole") }],
+});
+
+const disabled = "// oxlint-disable-next-line no-debugger -- the test needs a real stop\ndebugger;";
+tester.run("disable-needs-reason lockedRules", getRule("disable-needs-reason"), {
+  valid: [{ code: disabled }],
+  invalid: [{ code: disabled, options: [{ lockedRules: ["no-debugger"] }], errors: reported("lockedRule") }],
+});
+
+const discards = 'import { leave } from "./router.ts"; export const load = () => { leave("/login"); };';
+const own = { packages: ["./router.ts"], functions: ["leave"] };
+tester.run("throw-route-answers packages and functions", getRule("throw-route-answers"), {
+  valid: [
+    { code: discards },
+    { code: discards, options: [{ packages: own.packages }] },
+    { code: discards, options: [{ functions: own.functions }] },
+  ],
+  invalid: [
+    {
+      code: discards,
+      options: [own],
+      errors: reported("discarded"),
+      output: discards.replace(" leave(", " throw leave("),
+    },
+  ],
+});

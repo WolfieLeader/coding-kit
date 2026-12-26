@@ -44,3 +44,5 @@ The examples use:
 ## Details
 
 Import modules only through root entry files; block cross-module test fixtures and `export *` internals. It reads the text of an import; [`checkArchitecture()`](../../README.md#module-boundaries) follows it to the file.
+
+`testFolders: ["checks"]` names the folders whose files are tests and fixtures. It replaces the default, `tests` and `__tests__`.

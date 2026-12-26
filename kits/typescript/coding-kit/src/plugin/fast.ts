@@ -128,8 +128,10 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "encrypt",
     ]),
   "require-secure-cookie-flags": (text) => hasAnyOrUnicodeEscape(text, ["cookie", "Cookie", "COOKIE"]),
-  "throw-route-answers": (text) =>
-    hasAnyOrUnicodeEscape(text, ["redirect", "Redirect", "notFound", "forbidden", "unauthorized"]),
+  "throw-route-answers": (text, _filename, [given]) => {
+    const { functions = [] } = (given ?? {}) as { readonly functions?: readonly string[] };
+    return hasAnyOrUnicodeEscape(text, ["redirect", "Redirect", "notFound", "forbidden", "unauthorized", ...functions]);
+  },
   "use-tanstack-query-stable-client": (text) => hasAnyOrUnicodeEscape(text, ["QueryClient"]),
   "no-tanstack-query-void-query-fn": (text) =>
     hasAnyOrUnicodeEscape(text, [

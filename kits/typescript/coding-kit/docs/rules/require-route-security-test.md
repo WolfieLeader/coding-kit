@@ -40,4 +40,8 @@ The examples use:
 
 ## Details
 
-Require a matching `.security.test.ts` file for every route module under a configured `routesDir`.
+Require a matching `.security.test.ts` file for every route module under a configured `routesDir`. For `src/routes/admin/audit.ts` it may be one of these:
+
+- beside the route: `src/routes/admin/audit.security.test.ts`;
+- in a `tests` folder beside it: `src/routes/admin/tests/audit.security.test.ts`;
+- in `testsDir`, or `tests/security` without that option, under the same folders: `tests/security/admin/audit.security.test.ts`.
