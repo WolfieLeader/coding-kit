@@ -130,15 +130,15 @@ function isMethod(call: AstNode | null | undefined, name: string): boolean {
   return call?.type === "CallExpression" && getMemberPropertyName(unwrapExpression(call.callee)) === name;
 }
 
-/** The new values of `db.update(table).set(values)` and `prisma.post.update({ where, data })`. */
-function writtenValues(call: AstNode): AstNode | undefined {
-  const [first] = call.arguments ?? [];
-  const values = unwrapExpression(first);
+/** The new values of `db.update(table).set(values)` and `prisma.post.update({ where, data })`, also from a const. */
+function writtenValues(call: AstNode, context: RuleContext): AstNode | undefined {
+  if (!/^(?:set|update|updateMany)$/.test(getMemberPropertyName(unwrapExpression(call.callee)) ?? "")) return undefined;
+  const values = resolveConstExpr(call.arguments?.[0], context);
   if (values?.type !== "ObjectExpression") return undefined;
   const callee = unwrapExpression(call.callee);
   if (isMethod(call, "set")) return isMethod(unwrapExpression(callee?.object), "update") ? values : undefined;
   const data = isMethod(call, "update") || isMethod(call, "updateMany") ? getObjectProperty(values, "data") : undefined;
-  return isAstNode(data?.value) ? unwrapExpression(data.value) : undefined;
+  return isAstNode(data?.value) ? resolveConstExpr(data.value, context) : undefined;
 }
 
 export const noStaleWrite: RuleModule = {
@@ -158,7 +158,7 @@ export const noStaleWrite: RuleModule = {
     const { getText } = context.sourceCode;
     return {
       CallExpression(node) {
-        const values = writtenValues(node);
+        const values = writtenValues(node, context);
         if (values?.type !== "ObjectExpression") return;
         const statement = closest(node, ({ type }) => /Statement$|Declaration$/.test(type)) ?? node;
         const within = enclosingFunction(enclosingFunction(node)) ?? enclosingFunction(node);

@@ -36,4 +36,4 @@ export const orders = pgTable("orders", {
 
 ## Details
 
-Refuse `timestamp()` without `withTimezone: true`, and a key held in 32 or 16 bits (`serial()`, or `integer()` as a primary key), from `drizzle-orm/pg-core`, which squawk otherwise sees only in the generated SQL. A count or a size may be an `integer()`.
+Refuse `timestamp()` without `withTimezone: true`, and a key held in 32 or 16 bits (`serial()`, or `integer()` as a primary key), from `drizzle-orm/pg-core`, which squawk otherwise sees only in the generated SQL. It reads `pgTable("orders", (t) => ({ id: t.serial() }))` too. A count or a size may be an `integer()`.

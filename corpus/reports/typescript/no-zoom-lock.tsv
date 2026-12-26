@@ -1,0 +1,2 @@
+real	midday-ai/midday/apps/dashboard/src/app/[locale]/layout.tsx:76:3	every page of the dashboard refuses to zoom past its first size
+real	midday-ai/midday/apps/dashboard/src/app/[locale]/layout.tsx:77:3	every page of the dashboard refuses pinch-to-zoom

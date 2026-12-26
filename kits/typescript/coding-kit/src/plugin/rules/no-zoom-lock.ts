@@ -1,4 +1,15 @@
-import { getStringValue, isAstNode, type AstNode, type RuleModule } from "../ast.ts";
+import {
+  closest,
+  getIdentifierName,
+  getPropertyName,
+  getStringValue,
+  isAstNode,
+  resolveConstExpr,
+  resolveStaticBoolean,
+  type AstNode,
+  type RuleContext,
+  type RuleModule,
+} from "../ast.ts";
 
 const USER_SCALABLE_LOCK = /(?:^|[\s,;"'])(user-scalable\s*=\s*(?:no|0))(?=$|[\s,;"'])/i;
 const MAX_SCALE_LOCK = /(?:^|[\s,;"'])(maximum-scale\s*=\s*(?:1(?:\.0+)?|0(?:\.\d+)?))(?=$|[\s,;"'])/i;
@@ -51,6 +62,23 @@ function isInsideMetaJsxAttribute(node: AstNode): boolean {
   return current?.type === "JSXOpeningElement" && isMetaElement(current);
 }
 
+/** Next.js reads an exported `viewport`, or what an exported `generateViewport` returns. */
+function isNextViewport(object: AstNode | null | undefined): boolean {
+  const maker = closest(object, ({ type }) => type === "VariableDeclarator" || type === "FunctionDeclaration");
+  const statement = maker?.type === "VariableDeclarator" ? maker.parent : maker;
+  const name = getIdentifierName(maker?.id) ?? "";
+  return /^(?:viewport|generateViewport)$/.test(name) && statement?.parent?.type === "ExportNamedDeclaration";
+}
+
+/** `maximumScale: 1` and `userScalable: false`. */
+function locksZoom(property: AstNode, context: RuleContext): boolean {
+  const value = isAstNode(property.value) ? property.value : undefined;
+  const key = getPropertyName(property.key, Boolean(property.computed));
+  if (key === "userScalable") return resolveStaticBoolean(value, context) === false;
+  const scale = key === "maximumScale" ? resolveConstExpr(value, context)?.value : undefined;
+  return typeof scale === "number" && scale <= 1;
+}
+
 export const noZoomLock: RuleModule = {
   meta: {
     type: "problem",
@@ -75,6 +103,11 @@ export const noZoomLock: RuleModule = {
     };
 
     return {
+      // `export const viewport = { maximumScale: 1 }`
+      Property(node) {
+        if (!locksZoom(node, context) || !isNextViewport(node.parent)) return;
+        context.report({ node, messageId: "zoomLock", data: { directive: context.sourceCode.getText(node) } });
+      },
       JSXOpeningElement(node) {
         if (!isMetaElement(node)) return;
 

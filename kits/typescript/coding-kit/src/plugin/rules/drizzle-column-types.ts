@@ -1,11 +1,14 @@
 import {
   createModuleImportTracker,
+  findVariable,
   getMemberPropertyName,
   getObjectProperty,
   isAstNode,
   resolveConstExpr,
   resolveStaticBoolean,
+  unwrapExpression,
   type AstNode,
+  type ModuleImportTracker,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
@@ -36,6 +39,21 @@ function withTimezone(args: readonly AstNode[], context: RuleContext): boolean {
   });
 }
 
+/** `serial` in `pgTable("orders", (t) => ({ id: t.serial() }))`, also for a table of `pgTableCreator`. */
+function callbackBuilder(call: AstNode, tracker: ModuleImportTracker, context: RuleContext): string | undefined {
+  const callee = unwrapExpression(call.callee);
+  const builders = unwrapExpression(callee?.object);
+  const defined = builders?.type === "Identifier" ? findVariable(builders, context)?.defs?.[0] : undefined;
+  const fn = defined?.node;
+  const table = fn?.parent?.type === "CallExpression" ? fn.parent : undefined;
+  if (table?.arguments?.[1] !== fn || defined?.name !== fn?.params?.[0]) return undefined;
+  const maker = resolveConstExpr(table?.callee, context);
+  const isTable =
+    tracker.resolveCallName(table?.callee, context) === "pgTable" ||
+    (maker?.type === "CallExpression" && tracker.resolveCallName(maker.callee, context) === "pgTableCreator");
+  return isTable ? getMemberPropertyName(callee) : undefined;
+}
+
 export const drizzleColumnTypes: RuleModule = {
   meta: {
     type: "problem",
@@ -62,7 +80,7 @@ export const drizzleColumnTypes: RuleModule = {
         tracker.onVariableDeclarator(node);
       },
       CallExpression(node) {
-        const name = tracker.resolveCallName(node.callee, context);
+        const name = tracker.resolveCallName(node.callee, context) ?? callbackBuilder(node, tracker, context);
         if (name !== undefined && NARROW.has(name) && isKey(name, node)) {
           context.report({ node, messageId: "narrow", data: { name } });
         } else if (name === "timestamp" && !withTimezone(node.arguments ?? [], context)) {

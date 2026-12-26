@@ -17,7 +17,7 @@ const meta = <meta name="viewport" content="width=device-width, user-scalable=no
 Next.js
 
 ```ts
-export const viewport = "width=device-width, initial-scale=1, maximum-scale=1";
+export const viewport = { width: "device-width", initialScale: 1, maximumScale: 1 };
 ```
 
 ## ✅ Good
@@ -28,4 +28,4 @@ const meta = <meta name="viewport" content="width=device-width, initial-scale=1"
 
 ## Details
 
-Refuse viewport meta tags that disable pinch-to-zoom.
+Refuse a viewport that disables pinch-to-zoom: in a meta tag, in a text, and in the `viewport` or `generateViewport` that a Next.js file exports (`maximumScale` of 1 or less, `userScalable: false`).

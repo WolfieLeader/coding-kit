@@ -8,10 +8,10 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
-| `require-catch-binding` | 🔧 noisy | 11.5 | 537 | 16 | 75% | 3 |
 | `env-only-in-config` | 🔧 noisy | 11.4 | 666 | 25 | 80% |  |
 | `no-real-time-wait-in-tests` | 🔧 noisy | 11.2 | 391 | 27 | 66% | 2 |
 | `effect-error-channel` | 🔧 noisy | 9.4 | 286 | 13 | 61% | 3 |
+| `require-catch-binding` | 🔧 noisy | 9.3 | 541 | 20 | 80% | 3 |
 | `require-fetch-deadline` | 🔧 noisy | 5.4 | 169 | 24 | 62% | 3 |
 | `require-select-columns` | 🔧 noisy | 3.0 | 165 | 85 | 78% | 3 |
 | `structured-logs` | ✅ trusted | 2.0 | 530 | 23 | 95% |  |
@@ -34,6 +34,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-shell-exec` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
 | `no-weak-crypto` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
 | `require-image-dimensions` | ✅ quiet | 0.3 | 8 | 8 | 50% |  |
+| `no-blocking-kdf` | ✅ quiet | 0.3 | 3 | 3 | 0% |  |
 | `fetch-body-consumed` | ✅ quiet | 0.2 | 19 | 19 | 89% | 3 |
 | `effect-pipe` | ✅ quiet | 0.2 | 5 | 5 | 60% | 4 |
 | `drizzle-sql-traps` | ✅ quiet | 0.2 | 4 | 4 | 50% |  |
@@ -42,7 +43,6 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-constant-lookup` | ✅ quiet | 0.1 | 3 | 3 | 66% |  |
 | `drizzle-no-outer-db-in-tx` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `effect-server-security` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
-| `no-blocking-kdf` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `shutdown-handles-sigterm` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `websocket-server-security` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `require-origin-check` | ✅ quiet | 0.1 | 10 | 10 | 90% |  |
@@ -59,6 +59,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `nextjs-security` | ✅ quiet | 0.0 | 3 | 3 | 100% |  |
 | `no-static-element-id` | ✅ quiet | 0.0 | 3 | 3 | 100% | 2 |
 | `no-stale-write` | ✅ quiet | 0.0 | 2 | 2 | 100% |  |
+| `no-zoom-lock` | ✅ quiet | 0.0 | 2 | 2 | 100% |  |
 | `prefer-zod-validate` | ✅ quiet | 0.0 | 2 | 2 | 100% | 29 |
 | `no-cwd-relative-read` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `no-public-cache-with-cookie` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
@@ -97,7 +98,6 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-token-in-web-storage` | ➖ no report |  | 0 | 0 |  |  |
 | `no-type-predicates` | ➖ no report |  | 0 | 0 |  | 1 |
 | `no-unconditional-self-recursion` | ➖ no report |  | 0 | 0 |  |  |
-| `no-zoom-lock` | ➖ no report |  | 0 | 0 |  |  |
 | `prefer-lookup-object` | ➖ no report |  | 0 | 0 |  |  |
 | `require-openapi-routes` | ➖ no report |  | 0 | 0 |  |  |
 | `require-readable-spacing` | ➖ no report |  | 0 | 0 |  |  |
@@ -111,10 +111,10 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Noisy rule | Why it stays on |
 | --- | --- |
-| `require-catch-binding` | 4 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule. |
 | `env-only-in-config` | A convention: one module reads the environment. 4 in 5 reports are right, in repositories that never adopted it. |
 | `no-real-time-wait-in-tests` | 2 in 3 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock. |
 | `effect-error-channel` | It finds errors that disappear, such as a `tryPromise` with no `catch`, whose users read only "An unknown error occurred". The false ones drop a failure on purpose while cleaning up, or give it a message a few lines below. |
+| `require-catch-binding` | 4 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule. |
 | `require-fetch-deadline` | 3 in 5 can hang for good. The others load the page's own files, or make no request at all. |
 | `require-select-columns` | 8 in 10 load columns that no caller reads, or send all of them to a client: one sends a connected app's access token, another every bank account's routing number and its encrypted account number. In the others the table is small, or its callers need most of the row, and the file with the query shows neither. |
 | `no-junk-drawer-folders` | 8 in 10 are right. One app keeps 37 files on billing, teams and signing in a single `lib/utils/`, where nobody looks for them. The false ones hold one subject, which the folder above names. |

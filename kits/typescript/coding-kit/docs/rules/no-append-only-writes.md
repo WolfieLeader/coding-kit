@@ -18,6 +18,10 @@ await db.delete(auditEvents).where(eq(auditEvents.id, id));
 const query = sql`UPDATE audit_events SET actor = ${actor}`;
 ```
 
+```ts
+const query = sql`DELETE FROM ${auditEvents} WHERE id = ${id}`;
+```
+
 ## ✅ Good
 
 ```ts
@@ -38,4 +42,4 @@ The examples use:
 
 ## Details
 
-Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables.
+Refuse `UPDATE`/`DELETE`/`TRUNCATE`/`MERGE`/`onConflictDoUpdate` on configured append-only tables, in Drizzle calls, in `sql` templates and in the text of `.query(…)` and `.execute(…)`.

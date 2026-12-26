@@ -150,6 +150,7 @@ real	anomalyco/nightmail/api/src/app.ts:369:157	warning is logged without the er
 -	anomalyco/nightmail/api/src/log.ts:91:5
 -	anomalyco/nightmail/api/src/logs/fold.ts:140:5
 -	anomalyco/nightmail/api/src/logs/routes.ts:100:5
+real	anomalyco/nightmail/api/src/mailbox/dns.ts:80:3	a timeout and a refused lookup become the same fixed text, and the error is recorded nowhere
 -	anomalyco/nightmail/api/src/mailbox/inbound/overview.ts:109:5
 -	anomalyco/nightmail/api/src/mailbox/inbound/overview.ts:75:5
 -	anomalyco/nightmail/api/src/mailbox/ingest/pipeline.ts:494:3
@@ -167,6 +168,7 @@ real	anomalyco/nightmail/api/src/app.ts:369:157	warning is logged without the er
 -	anomalyco/nightmail/api/src/operator/health/routes.ts:715:5
 -	anomalyco/nightmail/api/src/operator/mention.ts:77:5
 -	anomalyco/nightmail/api/src/operator/overrides.ts:675:5
+real	anomalyco/nightmail/api/src/protocol/mx.ts:468:7	warning is logged without the error, so the wake failure's cause is lost
 -	anomalyco/nightmail/api/src/protocol/smtp-refusals.ts:62:7
 -	anomalyco/nightmail/api/src/protocol/submit.ts:122:90
 -	anomalyco/nightmail/api/src/rituals/engine.ts:306:38
@@ -260,6 +262,7 @@ dropped	anomalyco/nightmail/api/src/ses/byo/regional.ts:642:91	JSON, schema and 
 -	anomalyco/opencode/packages/client/src/promise/service.ts:133:5
 -	anomalyco/opencode/packages/client/src/promise/service.ts:140:5
 -	anomalyco/opencode/packages/codemode/src/codemode/tool-schema.ts:268:5
+real	anomalyco/opencode/packages/core/src/filesystem/watcher.ts:176:13	a watcher that fails to unsubscribe counts as closed, and nothing says so
 -	anomalyco/opencode/packages/core/src/machine/worker-client.ts:176:11
 -	anomalyco/opencode/packages/core/src/pty.ts:121:11
 -	anomalyco/opencode/packages/core/src/pty.ts:132:11
@@ -538,3 +541,4 @@ dropped	midday-ai/midday/packages/banking/src/providers/plaid/plaid-api.ts:79:7	
 -	midday-ai/midday/packages/workbench/src/core/queue-manager.ts:2059:19
 -	midday-ai/midday/packages/workbench/src/core/queue-manager.ts:2067:13
 -	openauthjs/openauth/examples/client/astro/src/middleware.ts:24:5
+real	openauthjs/openauth/examples/client/sveltekit/src/hooks.server.ts:25:5	an issuer that is down looks like a visitor who isn't signed in, and nothing is logged

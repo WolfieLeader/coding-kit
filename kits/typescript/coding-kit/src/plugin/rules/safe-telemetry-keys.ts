@@ -50,6 +50,9 @@ const OBJECT_METHODS = new Set([
   "withAttributes",
 ]);
 
+/** They take a new span's keys as `{ attributes }`: Effect's, and OpenTelemetry's two. */
+const STARTS_SPAN = new Set(["startActiveSpan", "startSpan", "withSpan"]);
+
 /** Metric-tagging methods (Effect Metric / Prometheus / OTel meters) where unbounded IDs explode cardinality. */
 const METRIC_TAG_METHODS = new Set(["tagged", "taggedWithLabels"]);
 const METRIC_RECEIVER_PATTERN =
@@ -115,7 +118,13 @@ export const safeTelemetryKeys: RuleModule = {
           const key = args.at(-2);
           reportKey(context, key, getStringValue(key), METRIC_TAG_METHODS.has(method));
         }
-        if (method === "withSpan") {
+        // `span.addEvent("sent", { … })` and `trace.getActiveSpan()?.addEvent(…)`. A calendar has an `addEvent` too.
+        const owner = unwrapExpression(callee?.object);
+        if (method === "addEvent" && /span$/i.test(nameOf(owner) ?? nameOf(owner?.callee) ?? "")) {
+          reportObjectKeys(context, args[1], false);
+          return;
+        }
+        if (STARTS_SPAN.has(method)) {
           for (const arg of args) {
             const attributes = getObjectProperty(unwrapExpression(arg), "attributes")?.value;
             if (isAstNode(attributes)) reportObjectKeys(context, attributes, false);

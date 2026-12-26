@@ -301,7 +301,11 @@ function isFilledLater(node: AstNode, arg: AstNode | undefined, context: RuleCon
   return (variable?.references ?? []).some(({ identifier: { parent } }) => {
     const fn = enclosingFunction(parent);
     const isAround = fn === undefined ? enclosingFunction(node) === undefined : closest(node, (at) => at === fn) === fn;
-    return (isAround || isMadeHere) && FILLS.has(calledName(parent));
+    // `iv.set(randomBytes(12))` copies them in.
+    const [copied] = getMemberPropertyName(parent) === "set" ? (parent?.parent?.arguments ?? []) : [];
+    const isCopied = MAKES_RANDOM.has(calledName(resolveConstExpr(copied, context)));
+    const isFilled = FILLS.has(calledName(parent)) || (isCopied && !isMadeOnce(node, copied, context));
+    return (isAround || isMadeHere) && isFilled;
   });
 }
 
@@ -346,14 +350,18 @@ function isStaticZeroOrLiteralIv(node: AstNode, arg: AstNode | undefined, contex
   return false;
 }
 
-function isSubtleCryptoObject(node: AstNode | null | undefined, subtleNames: ReadonlySet<string>): boolean {
-  const target = unwrapExpression(node);
-  if (target === undefined) return false;
-  const directName = getIdentifierName(target);
-  if (directName !== undefined && subtleNames.has(directName)) return true;
-  if (target.type !== "MemberExpression") return false;
-  if (getMemberPropertyName(target) !== "subtle") return false;
-  return isGlobalOrBareIdentifier(target.object, "crypto") || isGlobalOrBareIdentifier(target.object, "webcrypto");
+function isWebCrypto(node: AstNode | null | undefined): boolean {
+  return isGlobalOrBareIdentifier(node, "crypto") || isGlobalOrBareIdentifier(node, "webcrypto");
+}
+
+function isSubtleCryptoObject(
+  node: AstNode | null | undefined,
+  subtleNames: ReadonlySet<string>,
+  context: RuleContext,
+): boolean {
+  const target = resolveConstExpr(node, context);
+  if (subtleNames.has(getIdentifierName(target) ?? "")) return true;
+  return getMemberPropertyName(target) === "subtle" && isWebCrypto(target?.object);
 }
 
 export const noWeakCrypto: RuleModule = {
@@ -407,6 +415,12 @@ export const noWeakCrypto: RuleModule = {
       VariableDeclarator(node) {
         tracker.onVariableDeclarator(node);
         bunTracker.onVariableDeclarator(node);
+        // `const { subtle } = globalThis.crypto`
+        if (node.id?.type !== "ObjectPattern" || !isWebCrypto(node.init)) return;
+        for (const { key, value } of node.id.properties ?? []) {
+          const local = isAstNode(value) ? getIdentifierName(value) : undefined;
+          if (getPropertyName(key) === "subtle" && local !== undefined) subtleNames.add(local);
+        }
       },
       // `{ minVersion: "TLSv1" }` in any TLS options: `tls.connect`, `https.Agent`, database clients.
       Property(node) {
@@ -440,7 +454,7 @@ export const noWeakCrypto: RuleModule = {
         }
         const args = node.arguments ?? [];
         const callee = unwrapExpression(node.callee);
-        if (callee?.type === "MemberExpression" && isSubtleCryptoObject(callee.object, subtleNames)) {
+        if (callee?.type === "MemberExpression" && isSubtleCryptoObject(callee.object, subtleNames, context)) {
           inspectSubtleCryptoCall(node, getMemberPropertyName(callee), args, context);
         }
       },

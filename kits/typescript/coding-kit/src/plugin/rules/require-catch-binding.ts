@@ -10,6 +10,7 @@ import {
   walkAst,
   type AstComment,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 import { leaves, PARSES } from "../origin.ts";
@@ -34,7 +35,6 @@ const PROBES = new Set([
   "readFileSync",
   "realpath",
   "realpathSync",
-  "resolve",
   "sessionStorage",
   "stat",
   "statSync",
@@ -42,13 +42,15 @@ const PROBES = new Set([
   "unlinkSync",
   "writeText",
 ]);
+/** Is this package there? `require.resolve`, `import.meta.resolve` and `createRequire(url).resolve`, and no promise's `resolve`. */
+const FINDS_MODULE = /^(?:import\.meta|(?:module\.)?createRequire\([^]*\)|\w*[rR]equire)\.resolve$/;
 /** `setCopied(true)` after `await navigator.clipboard.writeText(url)`: it shows the answer, and it doesn't throw. */
 const SHOWS = /^(?:clearTimeout|set[A-Z]\w*|toast)$/;
 /** `const text = readFileSync(path); return JSON.parse(text);`: more than this and the catch hides other failures. */
 const MOST_STATEMENTS = 2;
 
 /** True when a `try` only asks a question that a throw answers with no: is this JSON, a URL, a file that exists? */
-function isProbe(tryBlock: AstNode | null | undefined): boolean {
+function isProbe(tryBlock: AstNode | null | undefined, context: RuleContext): boolean {
   const statements = getBlockStatements(tryBlock).filter(({ expression }) => {
     const shown = expression?.type === "AssignmentExpression" ? expression.right : expression;
     return !SHOWS.test(nameOf(unwrapExpression(unwrapExpression(shown)?.callee)) ?? "");
@@ -66,6 +68,7 @@ function isProbe(tryBlock: AstNode | null | undefined): boolean {
     const name = getMemberPropertyName(callee) ?? getIdentifierName(callee) ?? "";
     probes ||= owner === "JSON" && name === "stringify" && isAlone(node);
     probes ||= PROBES.has(name) || PROBES.has(owner ?? "") || PROBES.has(`${owner ?? ""}.${name}`);
+    probes ||= name === "resolve" && FINDS_MODULE.test(context.sourceCode.getText(callee));
   });
   return probes;
 }
@@ -185,7 +188,7 @@ export const requireCatchBinding: RuleModule = {
         // A comment in the block says why the error is dropped.
         comments ??= context.sourceCode.getAllComments();
         const isExplained = comments.some(({ range }) => range[0] > node.range[0] && range[1] < node.range[1]);
-        const dropsOnPurpose = isExplained || isProbe(node.parent?.block);
+        const dropsOnPurpose = isExplained || isProbe(node.parent?.block, context);
 
         const statements = getBlockStatements(body);
         if (statements.length === 0) {

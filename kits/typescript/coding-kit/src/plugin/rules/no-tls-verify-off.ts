@@ -150,7 +150,7 @@ function isProcessEnvObject(
   if (obj.type === "MemberExpression" && getMemberPropertyName(obj) === "env") {
     const root = unwrapExpression(obj.object);
     const rootName = getIdentifierName(root);
-    if (rootName === "process" || (rootName !== undefined && processNamespaces.has(rootName))) {
+    if (rootName !== undefined && processNamespaces.has(rootName)) {
       return true;
     }
     if (
@@ -195,6 +195,8 @@ export const noTlsVerifyOff: RuleModule = {
   },
   create(context) {
     const processTracker = createModuleImportTracker(PROCESS_SPECIFIERS);
+    // The global one too: `const env = process.env` and `const { env } = process`.
+    processTracker.namespaces.add("process");
     const envBindings = new Set<string>();
     let importsDrizzlePostgres = false;
     const options = (context.options?.[0] ?? {}) as NoTlsVerifyOffOptions;
