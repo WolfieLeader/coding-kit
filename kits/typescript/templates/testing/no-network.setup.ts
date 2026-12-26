@@ -12,8 +12,15 @@ export function isLoopbackUrl(input: string | URL | Request): boolean {
   return URL.canParse(raw) && LOOPBACK_HOSTS.has(new URL(raw).hostname.toLowerCase());
 }
 
-/** From before the last line of this file, so that no guard asks another one. */
-const originalFetch = globalThis.fetch;
+const ORIGINAL_FETCH = Symbol.for("coding-kit.no-network.originalFetch");
+const scope: typeof globalThis & { [ORIGINAL_FETCH]?: typeof fetch } = globalThis;
+
+/**
+ * From before the last line of this file, so that no guard asks another one. It stays on `globalThis`, because with
+ * `isolate: false` this file runs again where an earlier run has put its guard in place.
+ */
+scope[ORIGINAL_FETCH] ??= globalThis.fetch;
+const originalFetch = scope[ORIGINAL_FETCH];
 
 /** Call it again in a test to let `allowHosts` through: `const restore = installNoNetworkGuard({ allowHosts: […] })`. */
 export function installNoNetworkGuard(options: { readonly allowHosts?: readonly string[] } = {}): () => void {
@@ -30,7 +37,6 @@ export function installNoNetworkGuard(options: { readonly allowHosts?: readonly 
         ),
       );
     }
-    // oxlint-disable-next-line coding-kit/require-fetch-deadline -- Passes on the options of the code under test.
     return originalFetch(input, init);
   };
 
