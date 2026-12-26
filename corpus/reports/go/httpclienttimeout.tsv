@@ -12,3 +12,4 @@ false	kenn-io/msgvault/internal/emailpush/pubsub.go:75:24	Replaced at line 104, 
 false	kenn-io/msgvault/internal/update/update.go:256:11	Fallback client only; callers set a context deadline
 false	kenn-io/msgvault/internal/vector/rerank/jev.go:78:64	Each ranking runs under its own context deadline
 false	kenn-io/roborev/internal/update/update.go:233:11	Fallback client only; callers set a context deadline
+real	usememos/memos/provider/idp/oauth2/oauth2.go:86:51	OAuth2 token exchange client sets no Timeout and delegates to http.DefaultTransport, unlike UserInfo on line 103
