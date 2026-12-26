@@ -70,6 +70,8 @@ function commandsOf(shell: string): readonly (readonly string[])[] {
       if (char === close) break;
       if (char === "`" || (char === "$" && shell[at] === "(")) {
         readNested(char);
+        // What it gives is for the shell to know, as with a variable: `"$(pwd)/a.ts"` is not `/a.ts`.
+        text += "$";
       } else if (char === "\\") {
         at += 1;
       } else {
@@ -269,8 +271,11 @@ function cdTarget(words: readonly string[]): string | undefined {
   return (end === -1 ? args.find((arg) => !/^-./.test(arg)) : args[end + 1]) ?? "~";
 }
 
-function isCommit(folder: string, name: string): boolean {
-  return spawnSync("git", ["rev-parse", "--verify", "--quiet", `${name}^{commit}`], { cwd: folder }).status === 0;
+/** The commit that a name stands for, or nothing. */
+function commitOf(folder: string, name: string): string | undefined {
+  const parse = ["rev-parse", "--verify", "--quiet", `${name}^{commit}`];
+  const { status, stdout } = spawnSync("git", parse, { cwd: folder, encoding: "utf8" });
+  return status === 0 ? stdout.trim() : undefined;
 }
 
 /** Whether an argument of `git checkout` is `--force`, or has `-f` in it. `-b` and `-B` take the rest as their value. */
@@ -290,17 +295,22 @@ function overwritesFiles({ args, getsMore }: GitCall, folders: readonly string[]
     // Only files stand after it. `git checkout main --` has none, unless xargs adds them.
     if (arg === "--") return getsMore || names.length === 0 || index + 1 < args.length;
     const long = /^--([^=]+)/.exec(arg)?.[1];
-    if (long !== undefined && "pathspec-from-file".startsWith(long)) return true;
+    // Git takes only files with a side, which `-2` and `-3` pick too.
+    const takesFiles = ["pathspec-from-file", "ours", "theirs"];
+    if (long !== undefined && takesFiles.some((option) => option.startsWith(long))) return true;
+    if (/^-q?[23]/.test(arg)) return true;
     // These change to a branch or a commit, and git takes no files with them.
     if (long !== undefined && ["orphan", "track", "detach"].some((option) => option.startsWith(long))) return false;
     if (/^-[a-zA-Z]*[bBdt]/.test(arg)) return false;
     if (!arg.startsWith("-")) names.push(arg);
   }
   return names.some(
-    (name) =>
+    (name, index) =>
       PATTERN_RE.test(name) ||
+      // Only the first name can be a branch, so what the shell puts after it is a file.
+      (index > 0 && name.includes("$")) ||
       (folders.some((folder) => existsSync(pathOf(folder, name))) &&
-        (names.length > 1 || !folders.some((folder) => isCommit(folder, name)))),
+        (names.length > 1 || !folders.some((folder) => commitOf(folder, name) !== undefined))),
   );
 }
 
@@ -317,27 +327,64 @@ function filesOfSide({ args, isPlain }: GitCall): readonly string[] {
   return names.some((name) => NOT_ONE_NAME_RE.test(name)) ? [] : names;
 }
 
-/** The files as the open merge, cherry-pick or rebase wrote them, made again from its commits: the name of a git tree. */
-function mergedTree(folder: string): string | undefined {
-  const side = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"].find((name) => isCommit(folder, name));
-  if (side === undefined) return undefined;
-  // The other two bring over what one commit changed.
-  const base = side === "MERGE_HEAD" ? [] : [`--merge-base=${side}^`];
-  const merge = ["merge-tree", "--write-tree", "--no-messages", ...base, "HEAD", side];
-  return /^\w+/.exec(spawnSync("git", merge, { cwd: folder, encoding: "utf8" }).stdout)?.[0];
+/** A side of a conflict: its name in the merge made again, which no other text has, and whether git may write another. */
+type Side = { readonly name: string; readonly isCalled: (label: string) => boolean };
+
+/**
+ * The open merge, cherry-pick or rebase, made again from its commits: its files as the name of a git tree, and the sides
+ * by the character that marks them. The base of a merge isn't there: git gives it the same name again.
+ */
+type Merge = { readonly tree: string; readonly sides: ReadonlyMap<string, Side> };
+
+function mergeAgain(folder: string): Merge | undefined {
+  const head = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"].find((name) => commitOf(folder, name) !== undefined);
+  if (head === undefined) return undefined;
+  const ours: Side = { name: "HEAD^{commit}", isCalled: (label) => label === "HEAD" };
+  const theirs = `${head}^{commit}`;
+  const base = `${head}^1`;
+  const sides = new Map([["<", ours]]);
+  if (head === "MERGE_HEAD") {
+    // `git merge` writes the name that it got: a branch, a tag or a commit.
+    const commit = commitOf(folder, head);
+    sides.set(">", { name: theirs, isCalled: (label) => commitOf(folder, label) === commit });
+  } else {
+    // The other two bring over what one commit changed. `git rebase --apply` writes the second name of each.
+    const show = ["rev-list", "-1", "--no-commit-header", "--format=%h%n%B", head];
+    const [id = "", subject = ""] = spawnSync("git", show, { cwd: folder, encoding: "utf8" }).stdout.split("\n");
+    const names = [`${id} (${subject})`, subject];
+    const baseNames = [`parent of ${id} (${subject})`, "constructed fake ancestor"];
+    sides.set(">", { name: theirs, isCalled: (label) => names.includes(label) });
+    sides.set("|", { name: base, isCalled: (label) => baseNames.includes(label) });
+  }
+  const from = head === "MERGE_HEAD" ? [] : [`--merge-base=${base}`];
+  const merge = ["merge-tree", "--write-tree", "--no-messages", ...from, ours.name, theirs];
+  const tree = /^\w+/.exec(spawnSync("git", merge, { cwd: folder, encoding: "utf8" }).stdout)?.[0];
+  return tree === undefined ? undefined : { tree, sides };
 }
 
-/** The text without the names of the two sides, which say `HEAD` in one command and a commit in another. */
-function withoutLabels(content: Buffer): string {
-  return content.toString("latin1").replace(/^(<{7,}|\|{7,}|>{7,}) .*$/gm, "$1");
+/** Whether a line is the one that git wrote: the same, or the mark of a conflict with another name of the same side. */
+function isSameLine(line: string, again: string, sides: Merge["sides"]): boolean {
+  if (line === again) return true;
+  const [, mark = "", char = ""] = /^(([<|>])\2{6,} )/.exec(again) ?? [];
+  const side = sides.get(char);
+  if (side === undefined || !again.startsWith(mark + side.name)) return false;
+  // `:a.ts` when one side moved the file, and the `\r` of a CRLF.
+  const end = again.slice(mark.length + side.name.length);
+  if (!line.startsWith(mark) || !line.endsWith(end)) return false;
+  const label = line.slice(mark.length, line.length - end.length);
+  return side.isCalled(Buffer.from(label, "latin1").toString("utf8"));
 }
 
-/** Whether a file still is what git wrote in this tree, with the line ends and filters that git gives it on disk. */
-function isAsWritten(path: string, tree: string, folder: string): boolean {
+/** Whether a file still is what git wrote in this merge, with the line ends and filters that git gives it on disk. */
+function isAsWritten(path: string, { tree, sides }: Merge, folder: string): boolean {
   if (lstatSync(path, { throwIfNoEntry: false })?.isFile() !== true) return false;
   const show = ["cat-file", "--filters", `${tree}:./${relative(folder, path)}`];
   const { status, stdout } = spawnSync("git", show, { cwd: folder, maxBuffer: Number.POSITIVE_INFINITY });
-  return status === 0 && withoutLabels(stdout) === withoutLabels(readFileSync(path));
+  if (status !== 0) return false;
+  // Any other encoding makes some different bytes the same.
+  const lines = readFileSync(path).toString("latin1").split("\n");
+  const again = stdout.toString("latin1").split("\n");
+  return lines.length === again.length && lines.every((line, at) => isSameLine(line, again[at] ?? "", sides));
 }
 
 /**
@@ -359,8 +406,8 @@ function areUntouchedConflicts(names: readonly string[], folders: readonly strin
       found.add(path);
     }
     if (found.size === 0) continue;
-    const tree = mergedTree(folder);
-    if (tree === undefined || ![...found].every((path) => isAsWritten(path, tree, folder))) return false;
+    const merge = mergeAgain(folder);
+    if (merge === undefined || ![...found].every((path) => isAsWritten(path, merge, folder))) return false;
     isFound ||= found.size === wanted.size;
   }
   return isFound;

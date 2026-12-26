@@ -649,6 +649,10 @@ describe("Claude Code settings template", () => {
       "git diff --name-only -z | xargs -0 git checkout --",
       "git diff --name-only | xargs git checkout HEAD --",
       "git checkout HEAD -- gone.ts",
+      // Only the first name can be a branch, so what the shell puts after it is a file.
+      'git checkout HEAD "$(echo src/a.ts)"',
+      "git checkout HEAD $(echo src/a.ts)",
+      'git checkout HEAD "$file"',
     ])("stops %j", (command) => {
       expect(answers(command)).toStrictEqual([{ status: 2, said: CHECKOUT_LOSES_WORK }]);
     });
@@ -687,6 +691,13 @@ describe("Claude Code settings template", () => {
       "git -C nested checkout feat",
       "cd -P web && git checkout main",
       "git branch | xargs git checkout",
+      // Could be a branch, with quotes and without.
+      "git checkout $(cat branch)",
+      'git checkout "$(cat branch)"',
+      'git checkout "$branch"',
+      'git checkout -b "$(cat branch)"',
+      "git checkout -b fix/2",
+      "git checkout -b2",
     ])("lets %j pass", (command) => {
       expect(answers(command)).toStrictEqual([{ status: 0, said: "" }]);
     });
@@ -800,6 +811,15 @@ describe("Claude Code settings template", () => {
       "git -C web restore --ours b.ts",
       'cd "$dir" && git restore --ours a.ts',
       'git -C "$dir" restore --ours a.ts',
+      'cd "$(git rev-parse --show-toplevel)" && git checkout --ours a.ts',
+      'git -C "$(git rev-parse --show-toplevel)" checkout --theirs a.ts',
+      'cd "`git rev-parse --show-toplevel`" && git restore --ours a.ts',
+      // A file that only the shell knows. Git takes nothing but files with a side, however that is spelled.
+      'git checkout --ours "$(echo ../)a.ts"',
+      'git checkout --theirs "$name"',
+      'git checkout --our "$(echo ../)a.ts"',
+      'git checkout -2 "$(echo ../)a.ts"',
+      'git checkout -q3 "$(echo ../)a.ts"',
       "pushd web && git restore --ours a.ts",
       "cd - && git restore --ours a.ts",
       // Another repository, or another index.
@@ -868,11 +888,30 @@ describe("Claude Code settings template", () => {
       ["rebase", ["rebase", "-q", "other"]],
       ["rebase with patches", ["rebase", "-q", "--apply", "other"]],
       ["cherry-pick", ["cherry-pick", "other"]],
+      ["merge of a commit", ["merge", "-q", "other^0"]],
+      ["rebase that shows the base too", ["-c", "merge.conflictStyle=diff3", "rebase", "-q", "other"]],
+      [
+        "rebase with patches that shows the base too",
+        ["-c", "merge.conflictStyle=diff3", "rebase", "-q", "--apply", "other"],
+      ],
+      ["cherry-pick that shows the base too", ["-c", "merge.conflictStyle=diff3", "cherry-pick", "other"]],
     ])("passes in a %s until a file is edited by hand", (_name, start) => {
       if (start.includes("merge.conflictStyle=diff3")) git("config", "merge.conflictStyle", "diff3");
       git(...start);
       expect(unmerged()).toStrictEqual(ALL);
       for (const file of ALL) expect(answer(`git checkout --theirs ${file}`)).toStrictEqual(PASSES);
+
+      // A note beside the name of a side, on the line that git wrote.
+      const written = readFileSync(join(dir, "a.ts"), "utf8");
+      const markers = new Set(written.match(/^[<|>]{7} .*$/gm));
+      expect(markers.size).toBe(start.includes("merge.conflictStyle=diff3") ? 3 : 2);
+      for (const marker of markers) {
+        write(
+          "a.ts",
+          written.replace(marker, () => `${marker} and mine`),
+        );
+        expect({ marker, answer: answer("git checkout --ours a.ts") }).toStrictEqual({ marker, answer: STOPS });
+      }
 
       write("a.ts", lines("solved"));
       expect(unmerged()).toStrictEqual(ALL);
@@ -892,6 +931,46 @@ describe("Claude Code settings template", () => {
       const written = readFileSync(join(dir, "a.ts"), "utf8");
       write("a.ts", written.replace("last", "last, and mine"));
       expect(answer("git checkout --theirs a.ts")).toStrictEqual(STOPS);
+    });
+
+    it("stops after an edit of a line that only looks like the end of a conflict", () => {
+      const quotes = "<<<<<<< HEAD\n||||||| old quote\n>>>>>>> old quote\n";
+      write("a.ts", quotes + lines("main"));
+      commit("main quotes");
+      git("checkout", "-q", "other");
+      write("a.ts", quotes + lines("other"));
+      commit("other quotes");
+      git("checkout", "-q", "main");
+      git("merge", "-q", "other");
+      const written = readFileSync(join(dir, "a.ts"), "utf8");
+      expect(written).toContain(quotes);
+      expect(answer("git checkout --ours a.ts")).toStrictEqual(PASSES);
+      for (const [quote, edit] of [
+        [">>>>>>> old quote", ">>>>>>> MY EDIT"],
+        ["||||||| old quote", "||||||| MY EDIT"],
+        ["<<<<<<< HEAD", "<<<<<<< MY EDIT"],
+      ] as const) {
+        write("a.ts", written.replace(quote, edit));
+        expect({ quote, answer: answer("git checkout --ours a.ts") }).toStrictEqual({ quote, answer: STOPS });
+      }
+    });
+
+    // Then git writes `HEAD:moved.ts` for a side, and it takes the first line of a long subject.
+    it.each(["merge", "rebase", "cherry-pick"])("passes in a %s of a file that one side moved", (start) => {
+      const long = (text: string): string => `${"same\n".repeat(20)}${text}\nlast\n`;
+      write("long.ts", long("base"));
+      commit("long");
+      git("checkout", "-q", "-b", "right");
+      write("long.ts", long("right"));
+      commit("right: ünï\nover two lines\n\nand why");
+      git("checkout", "-q", "main");
+      git("mv", "long.ts", "moved.ts");
+      write("moved.ts", long("left"));
+      commit("left: ünï\nover two lines\n\nand why");
+      git(start, "right");
+      expect(unmerged()).toStrictEqual(["moved.ts"]);
+      expect(readFileSync(join(dir, "moved.ts"), "utf8")).toMatch(/^<{7} HEAD:.*\.ts$/m);
+      expect(answer("git checkout --ours moved.ts")).toStrictEqual(PASSES);
     });
 
     it("stops when a link stands where the file was", () => {
