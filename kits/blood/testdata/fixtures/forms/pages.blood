@@ -71,57 +71,57 @@ pub fn m2(req: http.Request) -> http.Response {
 }
 priv fn page_for(name: str) -> str { "<p>$name</p>" }
 pub fn m3(req: http.Request) -> http.Response {
-    http.Response.html(200, http.SafeHtml.raw_trusted(page_for(req.param(0) ?? ""))) // want raw-html
+    http.Response.html(200, html.Html.raw_trusted(page_for(req.param(0) ?? ""))) // want raw-html
 }
 pub fn m4(req: http.Request) -> http.Response {
-    let html = "<p>"
-    html.push(req.param(0) ?? "")
-    html.push("</p>")
-    http.Response.html(200, http.SafeHtml.raw_trusted(html)) // want raw-html
+    let markup = "<p>"
+    markup.push(req.param(0) ?? "")
+    markup.push("</p>")
+    http.Response.html(200, html.Html.raw_trusted(markup)) // want raw-html
 }
 priv fn escape_html(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
 pub fn ok_m1(req: http.Request) -> http.Response {
-    http.Response.html(200, http.SafeHtml.raw_trusted("<p>${escape_html(req.param(0) ?? "")}</p>"))
+    http.Response.html(200, html.Html.raw_trusted("<p>${escape_html(req.param(0) ?? "")}</p>"))
 }
-pub fn ok_m2(names: Vec<str>) -> http.SafeHtml {
-    let page = http.HtmlBuf.new()
+pub fn ok_m2(names: Vec<str>) -> html.Html {
+    let page = html.Buffer.new()
     for i in 0..names.len() {
-        page.raw("<li id=\"item-$i\">")
+        page.raw_trusted("<li id=\"item-$i\">")
         page.text(names[i])
-        page.raw("</li>")
+        page.raw_trusted("</li>")
     }
     page.finish()
 }
-pub fn ok_m3(is_open: bool) -> http.SafeHtml {
-    let page = http.HtmlBuf.new()
+pub fn ok_m3(is_open: bool) -> html.Html {
+    let page = html.Buffer.new()
     let class = if is_open { "open" } else { "closed" }
-    page.raw("<div class=\"$class\">")
-    page.raw("</div>")
+    page.raw_trusted("<div class=\"$class\">")
+    page.raw_trusted("</div>")
     page.finish()
 }
-pub fn ok_m4(items: Vec<str>) -> http.SafeHtml {
-    let page = http.HtmlBuf.new()
+pub fn ok_m4(items: Vec<str>) -> html.Html {
+    let page = html.Buffer.new()
     let width = items.len() * 100 / 7
-    page.raw("<div style=\"width:${width}px\"></div>")
-    for i in 0..3 { page.raw("<i>$i</i>") }
+    page.raw_trusted("<div style=\"width:${width}px\"></div>")
+    for i in 0..3 { page.raw_trusted("<i>$i</i>") }
     page.finish()
 }
 @derive(Copy, Eq)
 pub enum Tone { Good, Bad }
 priv fn Tone.class(t: Tone) -> str { match t { .Good => "good", .Bad => "bad" } }
-pub fn ok_m5(tone: Tone) -> http.SafeHtml {
-    let page = http.HtmlBuf.new()
-    page.raw("<div class=\"${tone.class()}\"></div>")
+pub fn ok_m5(tone: Tone) -> html.Html {
+    let page = html.Buffer.new()
+    page.raw_trusted("<div class=\"${tone.class()}\"></div>")
     page.finish()
 }
-priv fn row(name: str) -> http.SafeHtml {
-    let page = http.HtmlBuf.new()
-    page.elem("td", [], name)
+priv fn row(name: str) -> html.Html {
+    let page = html.Buffer.new()
+    page.element("td", [], name)
     page.finish()
 }
-pub fn ok_m6(name: str) -> http.SafeHtml {
+pub fn ok_m6(name: str) -> html.Html {
     let cell = row(name).into_str()
-    http.SafeHtml.raw_trusted("<tr>$cell</tr>")
+    html.Html.raw_trusted("<tr>$cell</tr>")
 }
 
 // ---- cookie-flags

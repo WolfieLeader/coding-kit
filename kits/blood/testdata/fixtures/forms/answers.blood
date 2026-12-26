@@ -6,22 +6,22 @@ const ORIGINS: [str; 2] = ["https://a.example.com", "https://b.example.com"]
 pub struct Post { id: i64, title: str, body: str }
 priv fn escape(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
 
-pub fn ha1(post: Post) -> http.SafeHtml {
-    let page = http.HtmlBuf.new()
-    page.raw("<h1>${escape(post.title)}</h1><p>${post.body}</p>") // want raw-html
+pub fn ha1(post: Post) -> html.Html {
+    let page = html.Buffer.new()
+    page.raw_trusted("<h1>${escape(post.title)}</h1><p>${post.body}</p>") // want raw-html
     page.finish()
 }
-pub fn ha2(post: Post) -> http.SafeHtml {
-    let html = std.text.Builder.new()
-    html.push_str("<p>")
-    html.push_str(post.body)
-    html.push_str("</p>")
-    http.SafeHtml.raw_trusted(html.to_str()) // want raw-html
+pub fn ha2(post: Post) -> html.Html {
+    let markup = std.text.Builder.new()
+    markup.push_str("<p>")
+    markup.push_str(post.body)
+    markup.push_str("</p>")
+    html.Html.raw_trusted(markup.to_str()) // want raw-html
 }
 pub fn ha3(req: http.Request) -> http.Response {
     let name = req.param(0) ?? ""
-    let page = http.HtmlBuf.new()
-    page.raw("<script>const name = ${std.json.encode(name)}</script>") // want raw-html
+    let page = html.Buffer.new()
+    page.raw_trusted("<script>const name = ${std.json.encode(name)}</script>") // want raw-html
     http.Response.html(200, page.finish())
 }
 pub fn ha4(post: Post) -> http.Response {
@@ -33,61 +33,61 @@ pub fn ha5(post: Post) -> http.Response {
 pub fn ha6(req: http.Request) -> http.Response {
     let name = req.param(0) ?? ""
     if name.skip_bytes(0, { b => b >= 32 && b < 127 }) < name.len() { return http.Response.status(400) }
-    http.Response.html(200, http.SafeHtml.raw_trusted("<p>$name</p>")) // want raw-html
+    http.Response.html(200, html.Html.raw_trusted("<p>$name</p>")) // want raw-html
 }
 pub fn ha7(post: Post) -> http.Response {
-    let html = "<p>".concat(post.body).concat("</p>")
-    http.Response.html(200, http.SafeHtml.raw_trusted(html)) // want raw-html
+    let markup = "<p>".concat(post.body).concat("</p>")
+    http.Response.html(200, html.Html.raw_trusted(markup)) // want raw-html
 }
-pub fn ha8(posts: Vec<Post>) -> http.SafeHtml {
+pub fn ha8(posts: Vec<Post>) -> html.Html {
     let rows = [ "<li>${p.title}</li>" for p in posts ]
-    http.SafeHtml.raw_trusted(std.text.join(rows, "")) // want raw-html
+    html.Html.raw_trusted(std.text.join(rows, "")) // want raw-html
 }
 const ROW: str = "<li>{title}</li>"
-pub fn ha9(post: Post) -> http.SafeHtml {
-    http.SafeHtml.raw_trusted(ROW.replace("{title}", post.title)) // want raw-html
+pub fn ha9(post: Post) -> html.Html {
+    html.Html.raw_trusted(ROW.replace("{title}", post.title)) // want raw-html
 }
 pub fn ha10(post: Post) -> http.Response {
     let headers = http.HeaderBuf.new()
     let _ = headers.set("content-type", "text/html")
     http.Response.text(200, "<p>${post.body}</p>").with_headers(move headers) // want raw-html
 }
-pub fn ha11(post: Post) -> http.SafeHtml {
+pub fn ha11(post: Post) -> html.Html {
     let title = escape(post.title)
     let row = "<li>$title ${post.body}</li>"
-    http.SafeHtml.raw_trusted(row) // want raw-html
+    html.Html.raw_trusted(row) // want raw-html
 }
 pub fn ha12(req: http.Request) -> http.Response {
     let q = req.header("x-q") ?? ""
     if q == "" { return http.Response.status(400) }
-    http.Response.html(200, http.SafeHtml.raw_trusted("<b>${escape(q)}</b><input value=\"$q\">")) // want raw-html
+    http.Response.html(200, html.Html.raw_trusted("<b>${escape(q)}</b><input value=\"$q\">")) // want raw-html
 }
-pub fn ho1(post: Post) -> http.SafeHtml {
-    http.SafeHtml.raw_trusted("<h1>${escape(post.title)}</h1><p>${escape(post.body)}</p>")
+pub fn ho1(post: Post) -> html.Html {
+    html.Html.raw_trusted("<h1>${escape(post.title)}</h1><p>${escape(post.body)}</p>")
 }
-pub fn ho2(post: Post) -> http.SafeHtml {
+pub fn ho2(post: Post) -> html.Html {
     let title = escape(post.title)
     let body = escape(post.body)
-    http.SafeHtml.raw_trusted("<h1>$title</h1><p>$body</p>")
+    html.Html.raw_trusted("<h1>$title</h1><p>$body</p>")
 }
-pub fn ho3(posts: Vec<Post>) -> http.SafeHtml {
-    let page = http.HtmlBuf.new()
-    page.raw("<p>${posts.len()} posts</p>")
-    page.raw(if posts.is_empty() { "<i>none</i>" } else { "<ul>" })
+pub fn ho3(posts: Vec<Post>) -> html.Html {
+    let page = html.Buffer.new()
+    page.raw_trusted("<p>${posts.len()} posts</p>")
+    page.raw_trusted(if posts.is_empty() { "<i>none</i>" } else { "<ul>" })
     page.finish()
 }
-pub fn ho4(post: Post) -> http.SafeHtml {
-    let page = http.HtmlBuf.new()
+pub fn ho4(post: Post) -> html.Html {
+    let page = html.Buffer.new()
     let id = post.id
     let is_new = id > 100
-    page.raw("<p class=\"${if is_new { "new" } else { "old" }}\">$id</p>")
+    page.raw_trusted("<p class=\"${if is_new { "new" } else { "old" }}\">$id</p>")
     page.finish()
 }
-pub fn ho5(posts: Vec<Post>) -> http.SafeHtml {
-    let html = "<ul>"
-    for p in posts { html.push("<li>${escape(p.title)}</li>") }
-    html.push("</ul>")
-    http.SafeHtml.raw_trusted(html)
+pub fn ho5(posts: Vec<Post>) -> html.Html {
+    let markup = "<ul>"
+    for p in posts { markup.push("<li>${escape(p.title)}</li>") }
+    markup.push("</ul>")
+    html.Html.raw_trusted(markup)
 }
 // ---- cookies
 pub fn ca1(token: str) -> http.Response {

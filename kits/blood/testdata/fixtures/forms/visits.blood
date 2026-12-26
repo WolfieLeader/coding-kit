@@ -35,7 +35,7 @@ pub fn vi20(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std
 pub fn vi21(req: http.Request) -> http.Response fails { std.Malformed } {
     let path = ""
     std.url.decode_component(std.bytes.to_str(req.path()) ?? "/", mut path)?
-    http.Response.html(404, http.SafeHtml.raw_trusted("<p>No page $path</p>")) // want raw-html
+    http.Response.html(404, html.Html.raw_trusted("<p>No page $path</p>")) // want raw-html
 }
 pub fn ok_vi20(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let path = std.path.normalize("/srv/www${std.bytes.to_str(req.path()) ?? "/"}")
@@ -45,10 +45,10 @@ pub fn ok_vi20(req: http.Request) -> http.Response needs { std.sys.Fs } fails { 
 
 // ---- raw-html where a quote or a space is enough
 priv fn escaped_tags(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
-pub fn vi30(req: http.Request) -> http.Response { http.Response.html(200, http.SafeHtml.raw_trusted("<img alt='${escaped_tags(req.param(0) ?? "")}'>")) } // want raw-html
-pub fn vi31(req: http.Request) -> http.Response { http.Response.html(200, http.SafeHtml.raw_trusted("<img alt=${escaped_tags(req.param(0) ?? "")}>")) } // want raw-html
-pub fn vi32(req: http.Request) -> http.Response { http.Response.html(200, http.SafeHtml.raw_trusted("<script>var q = '${escaped_tags(req.param(0) ?? "")}'</script>")) } // want raw-html
-pub fn ok_vi30(req: http.Request) -> http.Response { http.Response.html(200, http.SafeHtml.raw_trusted("<img alt=\"${escaped_tags(req.param(0) ?? "")}\"> q=${escaped_tags(req.param(0) ?? "")}, 'a'")) }
+pub fn vi30(req: http.Request) -> http.Response { http.Response.html(200, html.Html.raw_trusted("<img alt='${escaped_tags(req.param(0) ?? "")}'>")) } // want raw-html
+pub fn vi31(req: http.Request) -> http.Response { http.Response.html(200, html.Html.raw_trusted("<img alt=${escaped_tags(req.param(0) ?? "")}>")) } // want raw-html
+pub fn vi32(req: http.Request) -> http.Response { http.Response.html(200, html.Html.raw_trusted("<script>var q = '${escaped_tags(req.param(0) ?? "")}'</script>")) } // want raw-html
+pub fn ok_vi30(req: http.Request) -> http.Response { http.Response.html(200, html.Html.raw_trusted("<img alt=\"${escaped_tags(req.param(0) ?? "")}\"> q=${escaped_tags(req.param(0) ?? "")}, 'a'")) }
 
 // ---- host-link: the Host header is compared, or checked
 pub fn ok_vi40(req: http.Request) -> http.Response {

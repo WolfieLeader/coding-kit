@@ -127,8 +127,19 @@ export async function blood(dir: string): Promise<Found[]> {
   await exec("git", ["add", "--all", "--", "*.blood"], { cwd: dir });
   const lint = await report("blood", ["lint", "flagged"], dir);
   const own = await report(join(kit, "coding-kit"), [], dir);
+  // A report on a whole test names the test and no line: `flagged.failable_tests_1.adds an order: warning lint[...]`.
+  const wholeTests = [
+    ...`${lint.stdout}${lint.stderr}`.matchAll(/^flagged\.(\w+)\.(.+?): \w+ lint\[(\w+)\]/gm),
+  ].flatMap(([, folder = "", test = "", rule = ""]) =>
+    readdirSync(join(dir, folder)).flatMap((file) => {
+      const lines = readFileSync(join(dir, folder, file), "utf8").split("\n");
+      const line = lines.findIndex((text) => text.startsWith(`test "${test}"`)) + 1;
+      return line > 0 ? [found(rule, `${folder}/${file}`, String(line))] : [];
+    }),
+  );
   return [
     ...refused,
+    ...wholeTests,
     ...[...`${lint.stdout}${lint.stderr}`.matchAll(/^(\S+\.blood):(\d+):\d+: \w+ lint\[(\w+)\]/gm)].map(
       ([, file = "", line = "", rule = ""]) => found(rule, file, line),
     ),

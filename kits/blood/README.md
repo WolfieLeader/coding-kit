@@ -1,6 +1,6 @@
 # Blood kit
 
-**Experimental, and thin on purpose.** [Blood](https://blood-lang.org/) already has most of what a kit adds: a compiler that refuses hidden file, network and clock access, a linter, a test runner, a package manager, and a skill that ships with each release. This kit adds what Blood `0.0.22` misses, and it is a Blood package itself.
+**Experimental, and thin on purpose.** [Blood](https://blood-lang.org/) already has most of what a kit adds: a compiler that refuses hidden file, network and clock access, a linter, a test runner, a package manager, and a skill that ships with each release. This kit adds what Blood `0.0.23` misses, and it is a Blood package itself.
 
 **The one rule:** pin the compiler, and don't ship it to production yet. Blood calls itself "early pre-alpha", deletes old syntax without a deprecation, and says its own [TLS and cryptography are unaudited](https://github.com/anomalyco/blood/blob/a8c7ce6ff357d75f3cebb35ce35b2744b13e9bd6/.github/SECURITY.md#L36-L48). It tells you to put Caddy, nginx or Cloudflare in front of a server.
 
@@ -18,7 +18,7 @@
    ```sh
    sh scripts/install-blood.sh
    export PATH="$HOME/.local/bin:$PATH"
-   blood toolchain use 0.0.22
+   blood toolchain use 0.0.23
    ```
 
 2. The kit reads your queries with Blood's own SQLite. Allow that in `package.blood`, unless a `Grant` there already ends in `"bsqlite"`:
@@ -65,7 +65,7 @@
 
    ```sh
    mkdir -p .claude/skills
-   cp -R "$HOME/.local/blood-0.0.22/share/skill" .claude/skills/blood
+   cp -R "$HOME/.local/blood-0.0.23/share/skill" .claude/skills/blood
    ```
 
 To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a comment that says why. In one file only, name it too: `["--allow", "sql-required-column:src/db.blood"]`. That is the way for a migration that has already run, which Blood refuses once it changes.
@@ -94,7 +94,7 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`host-link`](RULES.md#host-link) | 🟠 High | `"https://$host/..."`, where `host` is the `Host` header | The site from your settings |
 | [`origin-check`](RULES.md#origin-check) | 🟠 High | `origin.ends_with("example.com")`, and an `access-control-allow-origin` that repeats the request's own | `==`, the dot before the name, or `req.apply_cors` |
 | [`shared-cache`](RULES.md#shared-cache) | 🟠 High | `cache-control: public` on an answer that a cookie or a token was read for | `private, no-store` |
-| [`raw-html`](RULES.md#raw-html) | 🟠 High | A value in `raw_trusted` or `.raw`, or in a text that is sent as `text/html` | `http.HtmlBuf`, whose `.text` and `.elem` escape |
+| [`raw-html`](RULES.md#raw-html) | 🟠 High | A value in `raw_trusted`, or in a text that is sent as `text/html` | `html.Buffer`, whose `.text` and `.element` escape |
 | [`cookie-flags`](RULES.md#cookie-flags) | 🟠 High | `http_only: false` or `secure: false` | Nothing: both are `true` |
 | [`plain-http`](RULES.md#plain-http) | 🟠 High | `allow_http: true` or `allow_insecure: true` | `https://`. For a service in your own network, compare the host first |
 | [`body-struct`](RULES.md#body-struct) | 🟠 High | `req.json<T>()`, where `T` has `is_admin`, `is_staff`, `is_verified` and the like | A struct with the fields that a caller may set |
@@ -109,8 +109,8 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`deadline-off`](RULES.md#deadline-off) | 🟠 High | `http.ClientTimeout` with `total_ms: 0` and no `idle_ms` beside it | A limit, `ClientTimeout.streaming()`, or an `idle_ms` for a stream |
 | [`stop-signal`](RULES.md#stop-signal) | 🟡 Medium | `Signals.open` that has `.Int` and no `.Term` | `[.Int, .Term]` |
 | [`metric-label`](RULES.md#metric-label) | 🟡 Medium | A metric label such as `user_id` or `request_id` | A log field or a trace |
-| [`toolchain-pin`](RULES.md#toolchain-pin) | ⚪ Low | A project with no `toolchain` | `blood toolchain use 0.0.22` |
-| [`store-in-git`](RULES.md#store-in-git) | 🟡 Medium | Tracked files under `.blood/` | `.blood/` in `.gitignore` |
+| [`toolchain-pin`](RULES.md#toolchain-pin) | ⚪ Low | A project with no `toolchain` | `blood toolchain use 0.0.23` |
+| [`store-in-git`](RULES.md#store-in-git) | 🟡 Medium | Tracked files under `.blood/`, where Blood before `0.0.23` kept its store | `.blood/` in `.gitignore` |
 
 **The checks of attacks run your code, and don't guess from its words.** The kit gives each part of a request the texts that an attacker would send, and follows them through your conditions, loops and functions to the file, the address or the page. Only a text that gets through is a finding, and the report shows it. This one is a redirect that refuses `//` and `/\`, and forgot that a browser skips a tab:
 
@@ -157,7 +157,7 @@ Nothing happens for real: the kit reads the function step by step, and opens no 
 
 Run it on every pull request until the old program is gone. In a Blood project a test does it: `assert coding_kit.run(".", ["compare", "port.json"]) == 0`. [`compare.blood`](src/compare.blood) has the details, and [blood-ports.md](../../atlases/craft-orgs/blood-ports.md) has the rewrites it learned from.
 
-## Traps in 0.0.22
+## Traps in 0.0.23
 
 Each is an open issue in safe code that compiles. Drop the line when the issue closes.
 
@@ -174,6 +174,7 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 - They try 160 ways through a function, first those with an answer that is new, and go 10 functions deep. In a longer one, an attack that needs a rare mix of answers can stay unseen.
 - A function that isn't in your program counts as what its name says: `is_safe_name(x)` refuses, and `escape(x)` escapes.
 - `sql-text` doesn't see what your own function builds for `bsqlite`, where a piece without quotes is often right.
+- `raw-html` reads the first argument of `raw_trusted`. `html.Attr.raw_trusted(name, value)` and `html.Attrs.raw_trusted(name, value)` take the value second, so a value from the caller in an `onclick` passes.
 - They know what comes from an `http.Request`. A typed route hands its values over as plain parameters, which look like any other.
 - `sql-tx` reads one block at a time. It knows the block of `sql.tx` and any block that gets a `sql.Tx`, and not one of your own that gets only the number of the transaction.
 - `sql-tx` is silent in a function that your code calls only in `provide { sql.InTx(...) }`. With another function of the same name in the program it can't tell, and reports.

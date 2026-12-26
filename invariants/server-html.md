@@ -66,7 +66,7 @@ namespace app
 
 pub fn hello(req: http.Request) -> http.Response {
     let name = req.param(0) ?? ""
-    http.Response.html(200, http.SafeHtml.raw_trusted("<p>$name</p>")) // bad
+    http.Response.html(200, html.Html.raw_trusted("<p>$name</p>")) // bad
 }
 ```
 
@@ -98,8 +98,8 @@ func hello(w http.ResponseWriter, r *http.Request, page *template.Template) {
 namespace app
 
 pub fn hello(req: http.Request) -> http.Response {
-    let page = http.HtmlBuf.new()
-    page.elem("p", [], req.param(0) ?? "")
+    let page = html.Buffer.new()
+    page.element("p", [], req.param(0) ?? "")
     http.Response.html(200, page.finish())
 }
 ```

@@ -81,15 +81,15 @@ pub fn logo() -> http.Response {
 }
 
 pub fn hello(req: http.Request) -> http.Response {
-    let page = http.HtmlBuf.new()
-    page.raw("<main>")
-    page.elem("p", [], req.param(0) ?? "")
-    page.raw("</main>")
+    let page = html.Buffer.new()
+    page.raw_trusted("<main>")
+    page.element("p", [], req.param(0) ?? "")
+    page.raw_trusted("</main>")
     http.Response.html(200, page.finish())
 }
 
-pub fn wrap(inner: http.SafeHtml) -> http.SafeHtml {
-    http.SafeHtml.raw_trusted("<main>${inner.as_str()}</main>")
+pub fn wrap(inner: html.Html) -> html.Html {
+    html.Html.raw_trusted("<main>${inner.as_str()}</main>")
 }
 
 pub fn session_cookie(token: str) -> Option<str> {

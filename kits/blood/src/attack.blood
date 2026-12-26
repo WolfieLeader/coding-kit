@@ -80,7 +80,7 @@ priv fn is_from_caller(method: str) -> bool {
 }
 
 /// The functions of Blood whose result has the text of their arguments.
-priv fn passes_text(name: str) -> bool { ["std.text.", "std.path.", "std.bytes.", "std.json.", "std.url.", "std.enc.", "http."].any({ p => name.starts_with(p) }) }
+priv fn passes_text(name: str) -> bool { ["std.text.", "std.path.", "std.bytes.", "std.json.", "std.url.", "std.enc.", "http.", "html."].any({ p => name.starts_with(p) }) }
 
 /// How many paths a call takes, which are its first arguments. `resolve` and `exists` open nothing.
 priv fn path_count(name: str) -> u64 {
@@ -590,7 +590,7 @@ priv fn is_worth_running(code: [Token], program: Program) -> bool {
         if !(t.kind is .Name) { continue }
         let name = t.text
         if is_request(name) || name == "http.Response" || name == "std.sys.command" || name.ends_with("sys.Command") || name.ends_with(".raw_trusted") || is_sql_call(name) { return true }
-        if ["http.Response.", "http.Cookie.", "http.HtmlBuf", "jwt.sign_raw", "std.sys.shell_command", "std.sys.argv_command", "std.sys.Command."].any({ start => name.starts_with(start) }) { return true }
+        if ["http.Response.", "http.Cookie.", "jwt.sign_raw", "std.sys.shell_command", "std.sys.argv_command", "std.sys.Command."].any({ start => name.starts_with(start) }) { return true }
         let last = last_part(name)
         if program.shells.contains(last) && call_open(code, i) is .Some(_) { return true }
         if program.open.contains(last) || last == "Option" || last == "None" || last == "Some" || ["sql.opt", "sql.where_", "sql.and_all", "sql.or_all"].any({ start => name.starts_with(start) }) { has_gap = true }

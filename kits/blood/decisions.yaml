@@ -1,6 +1,6 @@
 # The Blood kit's decisions. Blood is a pre-alpha: each release can change the language and the
 # rules, so everything here is about one version.
-blood: 0.0.22
+blood: 0.0.23
 
 # The checks of src/: mistakes that this version's `blood check` and `blood lint` both accept. A test
 # runs those two over testdata/fixtures/flagged, and fails on the day they report one.
@@ -38,7 +38,7 @@ checks:
   - id: shared-cache
     why: with_header takes any text, and a public answer that was made from a cookie goes to the next visitor.
   - id: raw-html
-    why: The compiler wants an http.SafeHtml for a page, and raw_trusted, HtmlBuf.raw and a text/html written by hand give it any text.
+    why: The compiler wants an html.Html for a page, and raw_trusted and a text/html written by hand give it any text.
   - id: cookie-flags
     why: CookieOptions is safe when nothing is set, so a false is always a choice. A cookie that a page has to read, such as a theme, is left out.
   - id: plain-http
@@ -70,7 +70,7 @@ checks:
   - id: toolchain-pin
     why: Blood deletes old syntax in the release that replaces it, and without a pin the next compiler reads this code.
   - id: store-in-git
-    why: The store under .blood/ holds results that later runs trust, so one from a pull request can hide an error.
+    why: A store under .blood/ holds results that later runs trust, so one from a pull request can hide an error. Since 0.0.23 the default store is in the user's cache folder, and a checkout that an older release used still has one.
 
 # Every rule of `blood lint`. A warning makes it exit 1, and an advice only prints.
 lint:
