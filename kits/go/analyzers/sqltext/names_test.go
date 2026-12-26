@@ -30,7 +30,8 @@ func TestNames(t *testing.T) {
 			"strconv.Itoa encoding/hex.EncodeToString html.EscapeString (*regexp.Regexp).FindString",
 		},
 		"plain":  {plain, "time strconv math/rand crypto/sha256 hash/fnv encoding/hex encoding/base64 embed os runtime/debug", "encoding/json text timeseries"},
-		"stops":  {stops, "log.Fatal log.Panicf (*log.Logger).Fatalf os.Exit runtime.Goexit", "exited log.Print Fatalf app.Fatal t.Fatalf"},
+		"stops":  {stops, "os.Exit runtime.Goexit", "exited Exit cli.Exit"},
+		"fatal":  {fatal, "Fatal Fatalf Fatalln Fatalw FatalFn FatalContext Panic Panicf Panicln", "Print Fatalities fatal DPanic PanicMode"},
 		"driver": {drivers, "database/sql github.com/jmoiron/sqlx github.com/jackc/pgx/v5 github.com/jackc/pgx/v5/pgxpool", "database/sql/driver github.com/jackc/pgconn"},
 	} {
 		t.Run(name, func(t *testing.T) {
