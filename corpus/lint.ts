@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
-import { CACHE } from "./repos.ts";
+import { CACHE, pruneCache } from "./repos.ts";
 
 export type Found = {
   readonly rule: string;
@@ -78,6 +78,7 @@ export async function lintTypeScript(dir: string, config: object, isOwn = true):
 /** Builds the Go analyzers for `lintGo`, and returns their names. */
 export async function buildGo(): Promise<string[]> {
   mkdirSync(CACHE, { recursive: true });
+  pruneCache();
   await exec("go", ["build", "-o", GO_BINARY, "./cmd/coding-kit"], { cwd: GO_KIT });
   const { stdout } = await exec(GO_BINARY, ["help"]);
   const names =

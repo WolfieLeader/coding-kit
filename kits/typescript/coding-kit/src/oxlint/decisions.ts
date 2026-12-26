@@ -820,28 +820,28 @@ export const oxlintDecisions: AllOxlintDecisions = {
   },
   jest: {
     "consistent-test-it": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "expect-expect": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "max-expects": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "max-nested-describe": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-alias-methods": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-commented-out-tests": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-conditional-expect": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-conditional-in-test": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-confusing-set-timeout": {
       off: "It reads `jest.setTimeout`, which Vitest does not have.",
@@ -850,109 +850,109 @@ export const oxlintDecisions: AllOxlintDecisions = {
       off: "It reports Jest APIs Jest removed; Vitest has its own.",
     },
     "no-disabled-tests": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-done-callback": {
       off: "Vitest has no `done` callback; a test that takes one fails with a message saying to return a promise.",
     },
     "no-duplicate-hooks": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-export": {
       off: "A test file that exports is imported elsewhere and runs its tests twice, but Vitest collects only files its `include` names, so the rule adds little; no vitest rule exists to own it.",
     },
     "no-focused-tests": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-hooks": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-identical-title": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-interpolation-in-snapshots": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-jasmine-globals": {
       off: "It reads Jasmine globals, which Vitest does not have.",
     },
     "no-large-snapshots": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-mocks-import": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-restricted-jest-methods": {
       off: "It reads `jest.*`, and the kit runs Vitest; the kit names no test method to refuse, so a project adds its own list to Vitest's rule.",
     },
     "no-restricted-matchers": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-standalone-expect": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-test-prefixes": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-test-return-statement": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-unneeded-async-expect-function": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "no-untyped-mock-factory": {
       off: "It reads `jest.mock`; Vitest types `vi.mock` factories.",
     },
     "padding-around-after-all-blocks": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "padding-around-after-each-blocks": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "padding-around-all": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "padding-around-before-all-blocks": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "padding-around-before-each-blocks": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "padding-around-describe-blocks": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "padding-around-expect-groups": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "padding-around-test-blocks": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-called-with": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-comparison-matcher": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-each": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-ending-with-an-expect": {
       off: "A test whose last line acts and whose check is earlier is fine, and the rule also wants every helper call to end in `expect`, 9,800 findings in the survey.",
     },
     "prefer-equality-matcher": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-expect-assertions": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-expect-resolves": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-hooks-in-order": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-hooks-on-top": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-importing-jest-globals": {
       off: "It wants imports from `@jest/globals`; the kit imports from `vitest`, and TypeScript reports an undeclared `test` since `types` is `[]`.",
@@ -961,61 +961,61 @@ export const oxlintDecisions: AllOxlintDecisions = {
       off: "It wants `jest.mocked`; Vitest has `vi.mocked`, and the type-aware rules already refuse an untyped mock.",
     },
     "prefer-lowercase-title": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-mock-promise-shorthand": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-mock-return-shorthand": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-snapshot-hint": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-spy-on": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-strict-equal": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-to-be": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-to-contain": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-to-have-been-called": {
       off: "It wants `toHaveBeenCalled()` over `toHaveBeenCalledTimes(...)` checks; the vitest plugin decides matcher style.",
     },
     "prefer-to-have-been-called-times": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-to-have-length": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "prefer-todo": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "require-hook": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "require-to-throw-message": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "require-top-level-describe": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "valid-describe-callback": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "valid-expect": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "valid-expect-in-promise": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
     "valid-title": {
-      off: "The kit runs Vitest; `rules/vitest.yaml` decides the same rule for it.",
+      off: "The kit runs Vitest; `docs/tools/vitest.md` has the decision for the same rule.",
     },
   },
   jsdoc: {
