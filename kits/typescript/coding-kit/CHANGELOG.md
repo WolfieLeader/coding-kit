@@ -2,22 +2,6 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
-## Unreleased
-
-### Added
-- **`repo/verify/check-diff-integrity.ts` lists a mock's switch that nothing sets,** such as `process.env.MOCK_FAIL_LOGIN` after its last test is gone. The code behind it looks tested, and isn't. It only lists them.
-
-### Changed
-- **`repo/claude/settings.json` denies more ways around its rules:** a tag or a release that GitHub makes (`gh release create`, `gh api …/git/refs`), git settings that skip the hooks (`-c include.path`, `GIT_CONFIG_GLOBAL=`, `git -C <folder> -c core.hooksPath`), and `git clean . -f`. Copy the file again to get them.
-- **The skill loads about half as much.** The steps for TypeScript, Go and GitHub are in `references/`, and an agent reads them when it needs them. A new page says how to replay, pin and export what a `tear` run finds.
-- **The Docker templates install pnpm 12.31.0,** which closes a hole in `minimumReleaseAge`: one version with no date turned it off for the whole package.
-
-### Fixed
-- **`repo/verify/verify.ts` runs typecheck, lint and test when only a `.mts`, a `.cts` or `pnpm-lock.yaml` changed.** It ran none of them.
-- **`repo/verify/verify.ts` no longer warns about a tool that has the pinned version.** `tools.tsv` says `v1.33.1`, and the tool prints `1.33.1`.
-- **`repo/verify/check-unicode.ts` fails on an option it doesn't know and on a name that is no file.** With a typo in `--ignore` it read nothing, and passed.
-- **`repo/verify/check-dist.ts` fails on an empty folder.** A build that wrote nothing passed.
-
 ## 0.4.2
 
 ### Highlights
@@ -39,7 +23,8 @@ All notable changes to `coding-kit` are documented in this file.
 - **`repo/claude` stops `git checkout <file>`, `git checkout <ref> <file>` and a forced `git checkout`,** and denies pushed release tags, forced pushes, `clean -f`, `stash drop`, `checkout .` and `switch -f` with `git -C <folder>` too. Copy `settings.json` and `hooks/git-restore.mts` together.
 - **`repo/verify/suite-lock.ts` reads `SUITE_LOCK_DIR`,** or takes `lockDir`, so a test never touches the lock that your worktrees share.
 - **`github-actions/templates/publish-npm.yml` writes the GitHub Release** from the `## <version>` section of `CHANGELOG.md`, and refuses a tag without one before it publishes. The kit's README lists the settings [to make before the first release](https://github.com/WolfieLeader/coding-kit/blob/main/kits/github-actions/README.md#before-the-first-npm-release).
-
+- **`repo/verify/check-diff-integrity.ts` lists a mock's switch that nothing sets,** such as `process.env.MOCK_FAIL_LOGIN` after its last test is gone. The code behind it looks tested, and isn't. It only lists them.
+- **`templates/testing/workflows.unit.test.ts` checks download retry and checksums, falsy ternaries in bare `if:`, and pull-request concurrency groups.**
 - **`no-arbitrary-values` reads more ways to write a class:** `"p-2 " + extra`, `["p-2", extra].join(" ")`, `sizes[size]` of an object in the file, the settings of `cva()` in a `const`, `` `min-h-[${height}px]` `` and props such as `contentClassName`. A custom property is reported for a size in any unit of length, such as `[--cap:86dvh]` and `[--measure:30ch]`. `no-raw-colors` and `design-system-footguns` read the same forms, except those behind a `const`.
 - **`no-plain-secret-compare` reports `Object.is(token, stored)`,** and `signatures.includes(expected)` or `.indexOf()` when both sides hold a secret. On public code that found a webhook check that leaks its signature by timing.
 - **`no-raw-sql-sinks` reads `.stream()`, `.cursor()`, `.query({ text })`,** `new Cursor()` of `pg-cursor` and `new QueryStream()` of `pg-query-stream`. A template behind `as string` is reported once, not twice.
@@ -52,12 +37,19 @@ All notable changes to `coding-kit` are documented in this file.
 
 ### Changed
 - **`knipConfig()` no longer calls the hooks in `.claude/hooks/` unused files.** `settings.json` runs them, and Knip can't see that.
+- **`repo/claude/settings.json` denies more ways around its rules:** a tag or a release that GitHub makes (`gh release create`, `gh release new`, `gh api …/git/refs`), git settings that skip the hooks (`-c include.path`, `includeIf`, `--config-env`, `GIT_CONFIG_*=`, `git -C <folder> -c core.hooksPath`), and `git clean . -f`. Copy the file again to get them.
+- **The skill loads about half as much.** The steps for TypeScript, Go and GitHub are in `references/`, and an agent reads them when it needs them. A new page says how to replay, pin and export what a `tear` run finds.
+- **The Docker templates install pnpm 12.31.0,** which closes a hole in `minimumReleaseAge`: one version with no date turned it off for the whole package.
 - **`repo/claude/settings.json` closes more ways to lose work:** `git checkout main -- src/a.ts`, and `git -C <path>` before `checkout --`, `push --tags` or `push --follow-tags`. It also stops a pushed Go module tag, such as `api/v0.4.0`. It asks before every form of `git worktree remove -f`.
 - **`repo/verify/check-diff-integrity.ts` lists changes to more files that decide what passes,** such as `scripts/verify-cli.ts`, `Makefile`, `zizmor.yml` and `tools/tools.tsv`.
 - **`repo/verify/suite-lock.ts` lets a run inside another run wait half as long.** It waits for a lock that the outer run holds, and now says so while that one still listens.
 - **`repo/REVIEW.md` names the worst failure, and stops at five nits.** `repo/AGENTS.md` lets an agent try another explanation after a failed fix, and asks for no extra checks except on risky work.
 
 ### Fixed
+- **`repo/verify/verify.ts` runs typecheck, lint and test when only a `.mts`, a `.cts` or `pnpm-lock.yaml` changed.** It ran none of them.
+- **`repo/verify/verify.ts` no longer warns about a tool that has the pinned version.** `tools.tsv` says `v1.33.1`, and the tool prints `1.33.1`.
+- **`repo/verify/check-unicode.ts` fails on an option it doesn't know and on a name that is no file.** With a typo in `--ignore` it read nothing, and passed.
+- **`repo/verify/check-dist.ts` fails on an empty folder.** A build that wrote nothing passed.
 - **Four rules skipped files that they are for,** because of a quick look at the text before they read the code: `create-route-property-order` with `createRoute()` or `createLazyFileRoute()` alone, `no-tanstack-query-void-query-fn` with `infiniteQueryOptions()`, `no-zoom-lock` with `User-Scalable=no`, and `throw-route-answers` with names of your own in `functions`. A test now gives each rule's quick look every case that the rule must report.
 - **`no-plain-secret-compare` reports `inputToken`, `outputToken` and `maxToken`,** and no longer reports a page that compares its own state or address. In a file that a page and a server share, it still reports a value from a request.
 - **`env-only-in-config` makes one report for one read,** reads `{ ...process.env! }`, and names `Bun.env` as such.
