@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -432,6 +432,47 @@ describe("end-to-end consumer monorepo proof", () => {
     expect(unused.status).not.toBe(0);
     expect(unused.output).toContain("src/forgotten.ts");
     expect(unused.output).not.toContain("schemas.gen.ts");
+  });
+
+  it("accepts the agent hook that a project copies, in Oxlint, tsrs and Knip", () => {
+    const appDir = join(root, "apps", "hook-app");
+    mkdirSync(join(appDir, "src"), { recursive: true });
+    mkdirSync(join(appDir, ".claude", "hooks"), { recursive: true });
+    copyFileSync(
+      resolve(pkgRoot, "../../repo/claude/hooks/git-restore.mts"),
+      join(appDir, ".claude", "hooks", "git-restore.mts"),
+    );
+    writeFileSync(
+      join(appDir, "package.json"),
+      JSON.stringify({ name: "hook-app", private: true, type: "module", devDependencies: { oxlint: "1.0.0" } }),
+    );
+    writeFileSync(
+      join(appDir, "tsconfig.json"),
+      JSON.stringify({
+        extends: ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/node.json"],
+        include: ["src/**/*.ts", "*.config.ts", ".claude/hooks/*.mts"],
+        compilerOptions: { typeRoots: [join(pkgRoot, "node_modules", "@types")] },
+      }),
+    );
+    writeFileSync(join(appDir, "src", "index.ts"), 'process.stdout.write("ok");\n');
+    writeFileSync(
+      join(appDir, "oxlint.config.ts"),
+      'import { defineCodingKitConfig } from "coding-kit";\n\nexport default defineCodingKitConfig({ runtime: ["node"], style: "effect", kind: "service" });\n',
+    );
+    writeFileSync(
+      join(appDir, "knip.config.ts"),
+      'import { knipConfig } from "coding-kit";\n\nexport default knipConfig({ ignoreDependencies: ["coding-kit", "oxlint"] });\n',
+    );
+
+    for (const [bin, args] of [
+      ["oxlint", ["--type-aware", ".claude"]],
+      ["tsrs", ["--noEmit"]],
+      ["knip", ["--no-progress"]],
+    ] as const) {
+      const run = runBin(bin, args, appDir);
+      expect(run.output.trim(), bin).not.toContain("git-restore.mts");
+      expect(run.status, `${bin}: ${run.output}`).toBe(0);
+    }
   });
 
   it("allows cloudflare:workers env reads in Workers tests and paths.config while flagging prod imports once", () => {
