@@ -255,17 +255,22 @@ func (l *limits) follow(to types.Object, from ast.Expr, held map[types.Object]bo
 
 // isNext reports a middleware's next(w, r), next.ServeHTTP(w, r), and Gin's c.Next(). A function that gets the
 // handler beside the request can run it on a request of its own, so there the limit must be on the one that it got.
+// Another function that it gets, such as decode(r), is no handler.
 func (l *limits) isNext(call *ast.CallExpr, params, held map[types.Object]bool) bool {
-	next := call.Fun
+	next, isHandler := call.Fun, handles(l.info.TypeOf(call.Fun))
 
 	if callee := typeutil.CalleeFunc(l.info, call); callee != nil {
 		sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-		if !ok || callee.Name() != "ServeHTTP" &&
-			!(callee.Name() == "Next" && typeutil.IsNamedOrPtr(l.info.TypeOf(sel.X), "github.com/gin-gonic/gin", "Context")) {
+		if !ok {
 			return false
 		}
 
-		next = sel.X
+		next, isHandler = sel.X, isHandler && callee.Name() == "ServeHTTP" ||
+			callee.Name() == "Next" && typeutil.IsNamedOrPtr(l.info.TypeOf(sel.X), "github.com/gin-gonic/gin", "Context")
+	}
+
+	if !isHandler {
+		return false
 	}
 
 	name := typeutil.UsedIdent(next)
@@ -282,6 +287,14 @@ func (l *limits) isNext(call *ast.CallExpr, params, held map[types.Object]bool) 
 	}))
 }
 
+// handles reports func(http.ResponseWriter, *http.Request), the type of an http.HandlerFunc and of each ServeHTTP.
+func handles(t types.Type) bool {
+	sig, ok := typeutil.Under[*types.Signature](t)
+
+	return ok && sig.Results().Len() == 0 && sig.Params().Len() == 2 &&
+		typeutil.IsNamedType(sig.Params().At(0).Type(), "net/http", "ResponseWriter") && isRequest(sig.Params().At(1).Type())
+}
+
 // use is a place that names a function, or a method of an interface that it may stand behind.
 type use struct {
 	in ast.Decl
@@ -289,8 +302,8 @@ type use struct {
 	passes, isLimited bool
 }
 
-func (l *limits) usesIn(files []*ast.File) map[ast.Node][]use {
-	uses := map[ast.Node][]use{}
+func (l *limits) usesIn(files []*ast.File) map[*ast.FuncDecl][]use {
+	uses := map[*ast.FuncDecl][]use{}
 
 	for _, file := range files {
 		for _, decl := range file.Decls {
@@ -314,10 +327,12 @@ func (l *limits) usesIn(files []*ast.File) map[ast.Node][]use {
 }
 
 // addHelpers adds the functions that get a limited request from every place that uses them. One that is
-// passed on as a value can get any.
+// passed on as a value can get any, and so can an exported one, from another package.
 func (l *limits) addHelpers(files []*ast.File) {
-	uses, helpers := l.usesIn(files), map[ast.Node]bool{}
+	uses, helpers := l.usesIn(files), map[*ast.FuncDecl]bool{}
 	isLimited := func(u use) bool { return u.isLimited || u.passes && l.functions[u.in] }
+
+	maps.DeleteFunc(uses, func(fn *ast.FuncDecl, _ []use) bool { return fn.Name.IsExported() })
 
 	// First those that some place hands a limited request, and then without those that another place doesn't.
 	for again := true; again; {
