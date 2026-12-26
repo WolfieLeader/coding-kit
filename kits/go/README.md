@@ -50,11 +50,12 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
 
    Every profile sets `run.relative-path-mode: gomod`, so paths stay relative to `go.mod`.
 
-2. **Install the Go analyzers (and `deadcode`) as Go tools** in `go.mod`:
+2. **Install the Go analyzers, `deadcode` and `govulncheck` as Go tools** in `go.mod`:
 
    ```sh
    go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.4.1
    go get -tool golang.org/x/tools/cmd/deadcode@v0.54.0
+   go get -tool golang.org/x/vuln/cmd/govulncheck@v1.11.0
    go mod tidy
    ```
 
@@ -73,7 +74,7 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
    - `templates/query/`: copy both files as they are, for a query whose text changes. The Makefile sets `-sqltext.strict`, so `make verify` asks of every query whether its text was written in the code ([strict](analyzers/docs/sqltext.md#strict-nothing-to-guess)). It needs `v0.4.0` of the analyzers. Leave it out while an older project still builds its queries as text.
    - `templates/architecture/architecture_test.go.tmpl` — copy next to `go.mod` as `architecture_test.go`. With Go files beside it, name its package after theirs (`main_test` beside `package main`). Then set `policy`, whose folders are examples, and a pattern that matches no package fails: the `folders` that may hold a package, the `modules` that import each other only through an edge, the `roots` that may import them all, and the `edges`, each with its reason. Shared code imports no module. The TypeScript kit's [`checkArchitecture()`](../typescript/coding-kit/README.md#module-boundaries) holds the same policy.
 
-5. **Install the pinned CLI tools** (`golangci-lint`, `betterleaks`, `govulncheck`, `actionlint`, `zizmor`, `hadolint`) using [kits/repo/tools/README.md](../repo/tools/README.md).
+5. **Install the pinned CLI tools** (`golangci-lint`, `betterleaks`, `actionlint`, `zizmor`, `hadolint`) using [kits/repo/tools/README.md](../repo/tools/README.md).
 
 ## Next.js Go routes
 
