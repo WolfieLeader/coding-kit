@@ -124,6 +124,7 @@ func TestMemory(t *testing.T) {
 	json := func(doc string) error { _, err := validate.Parse[Tree](v, []byte(doc)); return err }
 	inYAML := func(doc string) error { _, err := yaml.Parse[Tree](v, []byte(doc)); return err }
 	lines := func(doc string) error { _, err := validate.Parse[[]Sparse](v, []byte(doc)); return err }
+	grid := func(doc string) error { _, err := validate.Parse[[][]Sparse](v, []byte(doc)); return err }
 	need := func(doc string) error { _, err := validate.Parse[map[string][]Sparse](v, []byte(doc)); return err }
 	paid := func(doc string) error { _, err := validate.Parse[[]Paid](v, []byte(doc)); return err }
 	hidden := func(doc string) error { _, err := validate.Parse[[]Hidden](v, []byte(doc)); return err }
@@ -151,6 +152,7 @@ func TestMemory(t *testing.T) {
 		{"JSON of rule failures in a type that decodes itself", own, `{"` + strings.Repeat("k", 500_000) + `":{"tags":` + list(`""`, 1_200) + `}}`},
 		{"JSON of missing members under one long key", need, `{"` + strings.Repeat("/", 1_000_000) + `":` + list("null", 100) + `}`},
 		{"JSON of empty objects", lines, list("{}", 340_000)},
+		{"JSON of empty objects in lists of lists", grid, "[" + list("{}", 340_000) + "]"},
 		{"JSON of objects that owe what one member asks for", paid, list(`{"k":"c"}`, 100_000)},
 		{"JSON of objects whose rules no tag shows", hidden, list(`{"k":"c"}`, 100_000)},
 		{"JSON of objects whose struct rule reads the whole document", sheet, `{"kind":"a","rows":` + list("{}", 200_000) + "}"},
