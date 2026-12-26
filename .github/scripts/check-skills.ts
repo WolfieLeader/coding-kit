@@ -74,6 +74,11 @@ function unquoteScalar(raw: string): string {
   return trimmed;
 }
 
+/** Without its YAML comment. A `#` in quotes, or right after other text, starts none. */
+function withoutComment(text: string): string {
+  return text.replace(/("(?:[^"\\]|\\.)*"|'[^']*')|(?:^|\s+)#.*$/g, (_, quoted?: string) => quoted ?? "").trim();
+}
+
 function parseFrontmatter(lines: readonly string[]): {
   readonly parsed?: ParsedFrontmatter;
   readonly error?: { readonly line: number; readonly message: string };
@@ -117,7 +122,7 @@ function parseFrontmatter(lines: readonly string[]): {
     }
 
     const key = match[1] ?? "";
-    const rest = (match[2] ?? "").trim();
+    const rest = withoutComment(match[2] ?? "");
     const fieldLine = i + 1;
 
     if (fields.has(key)) {
@@ -163,7 +168,7 @@ function parseFrontmatter(lines: readonly string[]): {
         if (!/^(?:\s|- )/.test(nextLine)) {
           break;
         }
-        nested.push(nextLine.trim().replace(/^- +/, ""));
+        nested.push(withoutComment(nextLine.trim().replace(/^- +/, "")));
         i += 1;
       }
       fields.set(key, { line: fieldLine, value: nested.join(" ") });
@@ -286,7 +291,7 @@ function scanSecurityPatterns(file: string, lines: readonly string[], violations
 
     const allowedMatch = /^\s*allowed-tools\s*:(.*)$/i.exec(line);
     if (allowedMatch) {
-      const tokens = splitToolList(allowedMatch[1] ?? "");
+      const tokens = splitToolList(withoutComment(allowedMatch[1] ?? ""));
       for (const token of tokens) {
         if (UNRESTRICTED_BASH_TOKEN_RE.test(token)) {
           violations.push({

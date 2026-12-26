@@ -236,7 +236,7 @@ function git(args: readonly string[]): string | undefined {
 
 const MOCK_FILE_RE = /(?:mock|fake|stub)[^/]*\.[cm]?[jt]sx?$/i;
 /** `env.NAME` and `env["NAME"]`, but not where it gets its value. */
-const ENV_READ_RE = /\benv(?:\.|\[["'])([A-Z][A-Z0-9_]*)\b(?:["']\])?(?!\s*=[^=])/g;
+const ENV_READ_RE = /\benv(?:\.([A-Z][A-Z0-9_]*)\b|\[["']([A-Z][A-Z0-9_]*)["']\])(?!\s*(?:&&|\|\||\?\?)?=[^=])/g;
 /** What the system or a tool sets, and what someone sets by hand to record or to measure. */
 const SET_ELSEWHERE_RE = /^(?:NODE|NPM|XDG|GITHUB|RUNNER|VITEST|PLAYWRIGHT)_|^[A-Z0-9]+$|RECORD|PERF|BENCH/;
 
@@ -248,7 +248,9 @@ function auditMockSwitches(files: readonly FileDiff[]): readonly string[] {
   const touched = files.flatMap(({ added, removed }) => [...added, ...removed]).join("\n");
   const mocks = (git(["ls-files"]) ?? "").split("\n").filter((file) => MOCK_FILE_RE.test(file) && existsSync(file));
   const found = mocks.flatMap((file) => {
-    const names = new Set([...readFileSync(file, "utf8").matchAll(ENV_READ_RE)].map(([, name = ""]) => name));
+    const names = new Set(
+      [...readFileSync(file, "utf8").matchAll(ENV_READ_RE)].map(([, dot, bracket]) => dot ?? bracket ?? ""),
+    );
     return [...names]
       .filter((name) => !SET_ELSEWHERE_RE.test(name) && touched.includes(name) && isOnlyRead(name))
       .map((name) => `${file}: ${name}`);

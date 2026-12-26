@@ -139,6 +139,19 @@ describe(".github/scripts/check-skills.ts", () => {
     expect(rulesFor(...field)).toStrictEqual({ skill: [BASH], agent: [BASH] });
   });
 
+  it.each([
+    ["in a list", ["allowed-tools:", "  - Read # no Bash"]],
+    ["after a quoted tool", ["allowed-tools:", '  - "Read" # no Bash']],
+    ["on one line", ["allowed-tools: Read # no Bash"]],
+    ["before a list", ["allowed-tools: # no Bash", "  - Read"]],
+  ])("reads no tool in a comment %s", (_, field) => {
+    expect(rulesFor(...field)).toStrictEqual({ skill: [], agent: [] });
+  });
+
+  it("reads on after a # in quotes, which starts no comment", () => {
+    expect(rulesFor('allowed-tools: ["Bash(rg #x)", Bash]').skill).toStrictEqual([BASH]);
+  });
+
   it("refuses an agent's tools that write, as a list", () => {
     expect(rulesFor("tools:", "  - Read", "  - Write").agent).toStrictEqual(["agents/read-only-tools"]);
     expect(rulesFor("tools:", "  - Read", "  - Grep").agent).toStrictEqual([]);

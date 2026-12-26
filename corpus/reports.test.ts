@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -130,6 +131,24 @@ describe("the cache", () => {
       expect(readdirSync(cache)).toHaveLength(3);
       // The first run has no cache yet.
       expect(() => pruneCache(join(cache, "none"))).not.toThrow();
+    } finally {
+      rmSync(cache, { recursive: true, force: true });
+    }
+  });
+
+  it("is pruned by a run of the TypeScript kit alone", () => {
+    const cache = mkdtempSync(join(tmpdir(), "corpus-cache-"));
+    try {
+      const old = join(cache, "coding-kit-0a1b2c3d");
+      writeFileSync(old, "");
+      utimesSync(old, 0, 0);
+      // With no git to be found, the run stops before it fetches a repository.
+      const run = spawnSync(process.execPath, [join(import.meta.dirname, "run.ts"), "typescript"], {
+        encoding: "utf8",
+        env: { CORPUS_CACHE: cache, PATH: cache },
+      });
+      expect(run.stderr).toContain("spawn git ENOENT");
+      expect(existsSync(old)).toBe(false);
     } finally {
       rmSync(cache, { recursive: true, force: true });
     }

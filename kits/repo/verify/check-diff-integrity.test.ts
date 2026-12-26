@@ -297,6 +297,7 @@ describe("a mock's switch that nothing sets", () => {
     ["with a dot", read("MOCK_FAIL_LOGIN")],
     ["with brackets", `if (process.env["MOCK_FAIL_LOGIN"]) fail();\n`],
     ["twice", read("MOCK_FAIL_LOGIN").repeat(2)],
+    ["with a default", `const fail = process.env["MOCK_FAIL_LOGIN"] ?? process.env.MOCK_FAIL_LOGIN || "0";\n`],
   ])("lists a new one, read %s", (_, text) => {
     expect(switches({}, { [MOCK]: text })).toStrictEqual([look("MOCK_FAIL_LOGIN")]);
   });
@@ -311,6 +312,13 @@ describe("a mock's switch that nothing sets", () => {
     ["is no switch of a mock", { "src/a.ts": read("API_REGION") }],
   ])("says nothing about one that %s", (_, after) => {
     expect(switches({}, after)).toStrictEqual([]);
+  });
+
+  // `noPropertyAccessFromIndexSignature` asks for the brackets.
+  it.each(["=", "??=", "||=", "&&="])("says nothing about one that the mock itself sets with %s", (sign) => {
+    for (const target of ["process.env.MOCK_FAIL", 'process.env["MOCK_FAIL"]']) {
+      expect(switches({}, { [MOCK]: `${target} ${sign} "1";\n${read("MOCK_FAIL")}` })).toStrictEqual([]);
+    }
   });
 
   it("says nothing about an old one that the branch leaves alone", () => {
