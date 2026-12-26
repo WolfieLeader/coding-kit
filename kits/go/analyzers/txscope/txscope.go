@@ -169,9 +169,20 @@ func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, outer
 			return true
 		}
 
+		handle, at := sel.X, call.Pos()
+		if isSqlxFunc(pass.TypesInfo, call) {
+			// sqlx.Get(q, &n, …) and sqlx.GetContext(ctx, q, &n, …) run on q.
+			handle = call.Args[0]
+			if hasContextFirstArg(pass.TypesInfo, call) {
+				handle = call.Args[1]
+			}
+
+			at = handle.Pos()
+		}
+
 		// If any receiver sub-expression already derived a handle from txParam
 		// (e.g. s.queries.WithTx(tx).CreateUser(ctx, ...)), the call is scoped to tx.
-		if typeutil.Uses(pass.TypesInfo, sel.X, txParam) {
+		if typeutil.Uses(pass.TypesInfo, handle, txParam) {
 			return true
 		}
 
@@ -182,9 +193,9 @@ func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, outer
 			return true
 		}
 
-		if outer(sel.X) && isDBCall(pass.TypesInfo, sel, call) {
-			report(call.Pos(), "call %s inside transaction callback uses outer %s instead of transaction parameter %s",
-				methodName, types.ExprString(sel.X), txParam.Name())
+		if outer(handle) && isDBCall(pass.TypesInfo, sel, call) {
+			report(at, "call %s inside transaction callback uses outer %s instead of transaction parameter %s",
+				methodName, types.ExprString(handle), txParam.Name())
 		}
 
 		return true
@@ -289,8 +300,20 @@ func receiverType(info *types.Info, call *ast.CallExpr) types.Type {
 	return nil
 }
 
+// isSqlxQuery reports a method or a function of sqlx that runs a query.
+func isSqlxQuery(fn *types.Func) bool {
+	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "github.com/jmoiron/sqlx" && slices.Contains(sqlxMethods, fn.Name())
+}
+
+// isSqlxFunc reports the ones that get their handle as an argument. sqlx.Get(both()) shows none.
+func isSqlxFunc(info *types.Info, call *ast.CallExpr) bool {
+	fn := typeutil.CalleeFunc(info, call)
+
+	return isSqlxQuery(fn) && fn.Signature().Recv() == nil && len(call.Args) > 1
+}
+
 func isDBCall(info *types.Info, sel *ast.SelectorExpr, call *ast.CallExpr) bool {
-	if fn := typeutil.CalleeFunc(info, call); fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "github.com/jmoiron/sqlx" && slices.Contains(sqlxMethods, fn.Name()) {
+	if isSqlxQuery(typeutil.CalleeFunc(info, call)) {
 		return true
 	}
 	// Standard DB execution methods (Exec, Query, QueryRow, SendBatch, etc.).
