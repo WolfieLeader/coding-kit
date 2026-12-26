@@ -38,7 +38,7 @@ Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an anal
 CODING_KIT_ROLE=cli coding-kit ./...
 ```
 
-## Included analyzers (39)
+## Included analyzers (40)
 
 Each name opens its page: why the analyzer is there, a bad example, a good one, and exactly what it reports. The tests run each example.
 
@@ -80,6 +80,7 @@ Each name opens its page: why the analyzer is there, a bad example, a good one, 
 | [`tokencheck`](docs/tokencheck.md) | 🔴 Critical | custom | Check a token before you believe it, and give it an end when you sign it. |
 | [`txscope`](docs/txscope.md) | 🟠 High | custom | Inside a transaction, use `tx` and not the pool. |
 | [`unfailabletest`](docs/unfailabletest.md) | 🟡 Medium | custom | Write a test that can fail. |
+| [`unreadcase`](docs/unreadcase.md) | 🟡 Medium | custom | Read each field that a test's cases set. |
 | [`validatetag`](docs/validatetag.md) | 🟡 Medium | custom | Catches `validate` tags that panic or check nothing. |
 | [`websocketorigin`](docs/websocketorigin.md) | 🟠 High | custom | Say which sites may open a WebSocket. |
 | [`wirealloc`](docs/wirealloc.md) | 🟠 High | custom | Check a length from the network before you allocate it. |

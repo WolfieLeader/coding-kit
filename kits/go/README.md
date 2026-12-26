@@ -12,7 +12,7 @@ Targets Go 1.27 (`go1.27.5`) and `golangci-lint` v2.16.0, and nothing older.
 | `checks.yaml` | Every check inside the linters that have their own (`govet`, `staticcheck`, `gocritic`, `gosec`, `modernize`, `testifylint`, `revive`, `godoclint`), on or off with the reason. |
 | `settings.yaml` | Linter settings shared by every profile. |
 | `testdata/fixtures/` | A Go module the profiles are tested on: code that must be flagged, and code that must pass. |
-| [analyzers/](analyzers/README.md) | Go analyzers (`go tool coding-kit`): standalone Go module with 39 `go/analysis` passes: 37 custom Go analyzers and 2 upstream `x/tools` passes not wired into `golangci-lint`. |
+| [analyzers/](analyzers/README.md) | Go analyzers (`go tool coding-kit`): standalone Go module with 40 `go/analysis` passes: 38 custom Go analyzers and 2 upstream `x/tools` passes not wired into `golangci-lint`. |
 | [validate/](validate/README.md) | `validate`: Go module whose `Decode[T]` reads a JSON body with `encoding/json/v2`, requires every non-optional field and runs your own go-playground/validator, answering with JSON Pointer problems that never echo the input. XML, YAML, TOML and TOON get the same checks through the same `json` tags. |
 | `templates/Makefile` | Copy-and-adapt parallel verification Makefile (`make verify`, `make full`, `make fix`). |
 | `templates/service/` | Copy-and-adapt entrypoint of a service: timeouts, health routes, and a shutdown that finishes the running requests. |

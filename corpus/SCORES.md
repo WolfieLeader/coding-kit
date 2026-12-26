@@ -137,6 +137,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `boundedio` | ✅ quiet | 0.3 | 23 | 23 | 82% | 2 |
 | `httperrortext` | ✅ quiet | 0.3 | 9 | 9 | 55% |  |
 | `mainrootctx` | ✅ quiet | 0.3 | 5 | 5 | 20% |  |
+| `unreadcase` | ✅ quiet | 0.2 | 22 | 22 | 86% |  |
 | `shutdown` | ✅ quiet | 0.2 | 6 | 6 | 50% |  |
 | `slogsafe` | ✅ quiet | 0.2 | 3 | 3 | 0% |  |
 | `unfailabletest` | ✅ quiet | 0.1 | 7 | 7 | 71% |  |
