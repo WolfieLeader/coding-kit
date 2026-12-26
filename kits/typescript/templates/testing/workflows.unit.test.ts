@@ -64,8 +64,11 @@ function extractIndentedKeys(section: string, indentSpaces: number): string[] {
 /** https://docs.github.com/en/pull-requests/reference/status-checks: a skipped job "will report its status as Success". */
 export function findDraftSkip(yaml: string): WorkflowViolation[] {
   const code = withoutComments(yaml);
-  const skipsDraft = extractTopLevelSection(code, "jobs").includes("pull_request.draft");
-  if (!skipsDraft || extractTopLevelSection(code, "on").includes("ready_for_review")) return [];
+  if (
+    !readsDraft(valuesOf(extractTopLevelSection(code, "jobs"), "if")) ||
+    extractTopLevelSection(code, "on").includes("ready_for_review")
+  )
+    return [];
   return [
     {
       rule: "draft-skip",
@@ -88,11 +91,17 @@ function topLevelEntry(yaml: string, key: string): string {
   return lines.slice(start, length === -1 ? undefined : start + 1 + length).join("\n");
 }
 
+interface YamlValue {
+  readonly line: number;
+  readonly indent: number;
+  readonly text: string;
+}
+
 /** Every value of a key, at any depth, with the lines of a block (`run: |`) or a folded condition (`if: >-`). */
-function valuesOf(yaml: string, key: string): { readonly line: number; readonly text: string }[] {
+function valuesOf(yaml: string, key: string): YamlValue[] {
   const lines = yaml.split(/\r?\n/);
   const opening = new RegExp(`^(\\s*(?:-\\s+)?)${key}:(?:\\s+(.*))?$`);
-  const values: { readonly line: number; readonly text: string }[] = [];
+  const values: YamlValue[] = [];
   for (let i = 0; i < lines.length; i++) {
     const match = opening.exec(lines[i]!);
     if (match === null) continue;
@@ -102,39 +111,54 @@ function valuesOf(yaml: string, key: string): { readonly line: number; readonly 
       i++;
       text.push(lines[i]!);
     }
-    values.push({ line, text: text.join("\n") });
+    values.push({ line, indent: match[1]!.length, text: text.join("\n") });
   }
   return values;
 }
 
+function readsDraft(conditions: readonly YamlValue[]): boolean {
+  return conditions.some(({ text }) => text.includes("pull_request.draft"));
+}
+
 const VERIFIES =
   /\b(?:sha(?:256|384|512)sum|shasum|openssl\s+dgst|b[23]sum|gpg\s.*--verify|minisign|cosign\s+verify|gh\s+attestation\s+verify)/;
-const UNPACKS_OR_RUNS = /\|\s*(?:sudo\s+)?(?:(?:ba|da|z)?sh|tar|bsdtar|gunzip|gzip|xz|zstd)\b/;
-const INSIDE_SHELL = /\b(?:ba|da|z)?sh\s+(?:-c\s+)?["']?[<$]\($/;
+/** Also behind `sudo -E`, `env A=1` or a path, as in `| sudo -u root /bin/sh`. */
+const UNPACKS_OR_RUNS =
+  /\|\s*(?:(?:sudo|env|command|exec)\s+(?:-u\s+\S+\s+|-\S+\s+|\w+=\S*\s+)*)*(?:\/\S*\/)?(?:(?:ba|da|z)?sh|tar|bsdtar|gunzip|gzip|xz|zstd)\b/;
+const INSIDE_SHELL = /\b(?:eval|source|(?:ba|da|z)?sh(?:\s+-\S+)*)\s+["']?[<$]\($/;
+/** `curl` or `wget` as a word that no command runs. */
+const NAMED_ONLY = /\b(?:install|add|command\s+-v)\s[^;&|(]*$/;
 const LOOPBACK = /\/\/(?:localhost|127\.0\.0\.1|\[::1\])/;
 /** With a method or a body it is a call to an API. */
-const API_CALL = /\s(?:-X|--request|-d|--data[a-z-]*|--json|-F|--form|-T|--upload-file)\b/;
+const CURL_API_CALL = /\s(?:-X|--request|-d|--data[a-z-]*|--json|-F|--form|-T|--upload-file)\b/;
+/** With `--spider`, `wget` only asks whether the file is there. */
+const WGET_NO_FILE = /\s--(?:spider|method|post-data|post-file|body-data|body-file)\b/;
 /** The sums and signatures that the other files are checked against. */
 const PROOF_FILE = /(?:sums?(?:\.txt)?|\.(?:sha\d+|sig|asc|pem|minisig|sigstore))$/i;
 
-/** The name of the file that a `curl` or `wget` command writes; undefined when it writes none. */
+/** The file that a `curl` or `wget` command writes; undefined when it writes none. */
 function downloadedFile(command: string): string | undefined {
   const wget = command.startsWith("wget");
   const named = wget
     ? /\s(?:-[a-zA-Z]*O|--output-document[=\s])\s*(\S+)/.exec(command)
     : /\s(?:-[a-zA-Z]*o|--output[=\s])\s*(\S+)/.exec(command);
-  const file = named?.[1] ?? /[^\d&>]>\s*([^\s&>]+)/.exec(command)?.[1];
+  const file = named?.[1] ?? /[^\d&>]1?>>?\s*([^\s&>]+)/.exec(command)?.[1];
   const remoteName = wget || /\s(?:-[a-zA-Z]*O|--remote-name)\b/.test(command);
-  const path = file ?? (remoteName ? /https?:\/\/[^\s"']+/.exec(command)?.[0] : undefined);
-  if (path === undefined || /^["']?(?:-|\/dev\/\w+)["']?$/.test(path)) return undefined;
+  const url = /https?:\/\/[^\s"')]+/.exec(command) ?? /(?<=\s["']?)\$(?:\{\{[^}]*\}\})?[^\s"')]*/.exec(command);
+  const path = file ?? (remoteName ? url?.[0] : undefined);
+  if (path === undefined || /^["']?(?:-|\/dev\/\w+|\$\{?GITHUB_[A-Z_]+\}?)["']?$/.test(path)) return undefined;
   return path.replaceAll(/["']/g, "").split("/").at(-1);
 }
 
-/** Whether the rest of the step checks this file, or a whole file of sums (`sha256sum --check SHA256SUMS`). */
+/**
+ * Whether the rest of the step checks this file, or a whole file of sums (`sha256sum --check SHA256SUMS`).
+ * A name that is only in a variable can't be compared, so any check counts for it.
+ */
 function isVerified(file: string, rest: string): boolean {
   const lines = rest.split("\n");
   return lines.some((line, i) => {
     if (!VERIFIES.test(line)) return false;
+    if (file.startsWith("$")) return true;
     if (line.includes("<<")) return lines.slice(i).join("\n").includes(file);
     return line.includes(file) || (/\s(?:-c|--check)\b/.test(line) && !line.includes("|"));
   });
@@ -151,16 +175,18 @@ export function findUnsafeDownloads(yaml: string): WorkflowViolation[] {
     const script = withoutComments(text).replaceAll(/\\\n\s*/g, " ");
     for (const match of script.matchAll(/\b(?:curl|wget)\s(?:[^\n;&|]|&(?!&)|\|(?!\|))*/g)) {
       const command = match[0];
-      if (!/:\/\/|\$/.test(command) || LOOPBACK.test(command) || API_CALL.test(command)) continue;
+      // Only the first stage downloads: `-d` in `| base64 -d` is not `curl`'s.
+      const stage = command.split("|")[0]!;
+      const wget = stage.startsWith("wget");
       const before = script.slice(script.lastIndexOf("\n", match.index) + 1, match.index);
+      if (!/:\/\/|\$/.test(stage) || LOOPBACK.test(stage) || NAMED_ONLY.test(before)) continue;
+      if ((wget ? WGET_NO_FILE : CURL_API_CALL).test(stage)) continue;
       const piped = UNPACKS_OR_RUNS.test(command) || INSIDE_SHELL.test(before);
-      const file = downloadedFile(command);
+      const file = downloadedFile(stage);
       if (!piped && (file === undefined || file.endsWith(".json"))) continue;
 
       const where = `step at line ${String(line)}: the download of ${piped ? "a piped file" : `"${file ?? ""}"`}`;
-      const retries = command.startsWith("wget")
-        ? !/\s(?:-t|--tries)[=\s]*1\b/.test(command)
-        : /\s--retry[=\s]+[1-9]/.test(command);
+      const retries = wget ? !/\s(?:-t|--tries)[=\s]*1\b/.test(stage) : /\s--retry[=\s]+[1-9]/.test(stage);
       if (!retries && !/retry|\buntil\b/.test(before)) {
         violations.push({
           rule: "download-retry",
@@ -184,7 +210,11 @@ export function findUnsafeDownloads(yaml: string): WorkflowViolation[] {
  * this also reads an `if:` without the braces.
  */
 export function findFalsyTernaries(yaml: string): WorkflowViolation[] {
-  const code = withoutComments(yaml);
+  // In a value in single quotes, YAML writes each quote twice.
+  const code = withoutComments(yaml).replaceAll(
+    /^(\s*(?:-\s+)?[\w-]+:\s+)'(.*)'\s*$/gm,
+    (_, key: string, value: string) => key + value.replaceAll("''", "'"),
+  );
   const conditions = valuesOf(code, "if").map(({ text }) => text.replaceAll(/\$\{\{[\s\S]*?\}\}/g, ""));
   const expressions = [...code.matchAll(/\$\{\{[\s\S]*?\}\}/g)].map(([text]) => text);
   return [...expressions, ...conditions]
@@ -195,33 +225,58 @@ export function findFalsyTernaries(yaml: string): WorkflowViolation[] {
     }));
 }
 
+/** The group of a `concurrency` value that cancels a run in progress. */
+function cancellingGroup(concurrency: string): string | undefined {
+  const cancel = /cancel-in-progress:\s*(\$\{\{.*?\}\}|[^\s,}]+)/.exec(concurrency);
+  return cancel === null || cancel[1] === "false" ? undefined : concurrency.replace(cancel[0], "");
+}
+
+/** A job that only runs on another event, such as a deploy after a push to `main`. */
+function skipsPullRequests(condition: string): boolean {
+  return (
+    /\bgithub\.(?:event_name|ref|ref_name)\s*==\s*'|\bgithub\.event_name\s*!=\s*'pull_request/.test(condition) &&
+    !/==\s*'pull_request/.test(condition)
+  );
+}
+
 /** Runs of a pull request workflow that another run cancels, though nothing else checks what they check. */
 export function findUnsafeCancel(yaml: string): WorkflowViolation[] {
   const code = withoutComments(yaml);
   const on = topLevelEntry(code, "on");
-  const concurrency = topLevelEntry(code, "concurrency");
-  const cancel = /cancel-in-progress:\s*([^\s,}]+)/.exec(concurrency)?.[1];
-  if (!/\bpull_request(?:_target)?\b/.test(on) || cancel === undefined || cancel === "false") return [];
+  if (!/\bpull_request(?:_target)?\b/.test(on)) return [];
 
-  const violations: WorkflowViolation[] = [];
-  const group = concurrency.replace(/cancel-in-progress:.*/, "");
+  const jobs = extractTopLevelSection(code, "jobs");
+  const scopes = [{ concurrency: topLevelEntry(code, "concurrency"), conditions: valuesOf(jobs, "if") }];
+  for (const job of jobs.split(/(?=^ {2}[\w-]+:\s*$)/m)) {
+    const conditions = valuesOf(job, "if");
+    if (conditions.some(({ indent, text }) => indent === 4 && skipsPullRequests(text))) continue;
+    const concurrency = valuesOf(job, "concurrency").find(({ indent }) => indent === 4)?.text ?? "";
+    // GitHub's docs don't say whether a job that its own `if` skips enters its group: only its steps count.
+    scopes.push({ concurrency, conditions: conditions.filter(({ indent }) => indent > 4) });
+  }
+
   // On `pull_request_target`, `github.ref` and `github.sha` are the base branch's.
   const ownGroup = /\bpull_request_target\b/.test(on)
     ? /\bhead_ref\b|\brun_id\b|\bpull_request\.(?:number|id|head)\b|\bevent\.number\b/
     : /\bhead_ref\b|\brun_id\b|\bpull_request\.(?:number|id|head)\b|\bevent\.number\b|\bgithub\.(?:ref|ref_name|sha)\b/;
-  if (!ownGroup.test(group)) {
-    violations.push({
-      rule: "concurrency-shared",
-      detail:
-        "every pull request is in one concurrency group, so each cancels the others' runs: add `github.event.pull_request.number || github.ref` to the group",
-    });
-  }
-  if (topLevelEntry(code, "jobs").includes("pull_request.draft") && !group.includes("pull_request.draft")) {
-    violations.push({
-      rule: "concurrency-draft",
-      detail:
-        "a late run for the draft can cancel the run for the ready PR, and the jobs it skips count as passed: drop the draft condition, or add `github.event.pull_request.draft` to the group",
-    });
+  const violations: WorkflowViolation[] = [];
+  for (const { concurrency, conditions } of scopes) {
+    const group = cancellingGroup(concurrency);
+    if (group === undefined) continue;
+    if (!ownGroup.test(group)) {
+      violations.push({
+        rule: "concurrency-shared",
+        detail:
+          "every pull request is in one concurrency group, so each cancels the others' runs: add `github.event.pull_request.number || github.ref` to the group",
+      });
+    }
+    if (readsDraft(conditions) && !group.includes("pull_request.draft")) {
+      violations.push({
+        rule: "concurrency-draft",
+        detail:
+          "a late run for the draft can cancel the run for the ready PR, and what it skips counts as passed: drop the draft condition, or add `github.event.pull_request.draft` to the group",
+      });
+    }
   }
   return violations;
 }
@@ -520,6 +575,7 @@ jobs:
   it.each([
     ["runs again when the draft is ready", "  pull_request:\n    types: [synchronize, ready_for_review]", SKIP],
     ["checks a draft too", "  pull_request:", "if: github.event_name == 'pull_request'"],
+    ["only passes the draft flag on", "  pull_request:", `env:\n      DRAFT: \${{ github.event.pull_request.draft }}`],
     ["names a draft in a comment", "  pull_request:", "# No pull_request.draft condition here."],
   ])("accepts a workflow that %s", (_, on, condition) => {
     expect(findDraftSkip(guarded(on, condition))).toStrictEqual([]);
@@ -567,6 +623,24 @@ jobs:
     ["a pipe to a shell", ["curl --retry 5 -fsSL https://example.com/install.sh | sudo bash"], ["download-checksum"]],
     ["a pipe to tar", ["curl --retry 5 -fsSL https://example.com/tool.tgz | tar -xz"], ["download-checksum"]],
     ["a shell around it", ['sh -c "$(curl --retry 5 -fsSL https://example.com/install.sh)"'], ["download-checksum"]],
+    ["a variable URL", ['curl -fsSLO "$URL"'], ["download-retry", "download-checksum"]],
+    ["a variable URL and wget", ['wget -q "$URL"'], ["download-checksum"]],
+    ["an expression as its URL", [`curl --retry 5 -O \${{ inputs.url }}`], ["download-checksum"]],
+    ["`>>`", ["curl --retry 5 https://example.com/tool >> tool"], ["download-checksum"]],
+    ["`1>`", ["curl --retry 5 https://example.com/tool 1> tool"], ["download-checksum"]],
+    ["a pipe through base64", ["curl --retry 5 https://example.com/a | base64 -d | sh"], ["download-checksum"]],
+    [
+      "the retry of another command",
+      ["curl https://example.com/a | xargs curl --retry 5 | sh"],
+      ["download-retry", "download-checksum"],
+    ],
+    ["a pipe to sudo with options", ["curl --retry 5 https://example.com/a | sudo -E bash -"], ["download-checksum"]],
+    ["a pipe to sudo as a user", ["curl --retry 5 https://example.com/a | sudo -u root bash"], ["download-checksum"]],
+    ["a pipe to a shell's path", ["curl --retry 5 https://example.com/a | /bin/sh"], ["download-checksum"]],
+    ["a pipe to env", ["curl --retry 5 https://example.com/a | env FOO=1 sh"], ["download-checksum"]],
+    ["eval", ['eval "$(curl --retry 5 https://example.com/a)"'], ["download-checksum"]],
+    ["a shell with options", ['sh -eu -c "$(curl --retry 5 https://example.com/a)"'], ["download-checksum"]],
+    ["wget's timeout", ["wget -T 30 https://example.com/tool.tgz"], ["download-checksum"]],
   ])("reports a download with %s", (_, script, rules) => {
     expect(rulesOf(findUnsafeDownloads(step(...script)))).toStrictEqual(rules);
   });
@@ -595,6 +669,13 @@ jobs:
       ["curl -o answer -X POST https://example.com/api", "curl https://example.com/v.json | jq -r .version"],
     ],
     ["installs curl", ["apt-get -o Acquire::Retries=3 install -y curl jq"]],
+    ["installs wget and more", ['apt-get install -y curl wget "$EXTRA"']],
+    ["filters an answer", ['curl -fsSL https://example.com/version | grep -Eo "[0-9.]+"']],
+    ["filters an answer into an output", ['curl -fsSL https://example.com/v | jq -r .version > "$GITHUB_OUTPUT"']],
+    ["writes an answer to an output", ['curl -fsSL https://example.com/v >> "$GITHUB_OUTPUT"']],
+    ["only asks if a file is there", ["wget --spider https://example.com/tool.tgz"]],
+    ["posts with wget", ["wget --post-data=a=1 https://example.com/api"]],
+    ["checks a file with a variable URL", ['curl --retry 5 -fsSLO "$URL"', CHECKED]],
   ])("accepts a step that %s", (_, script) => {
     expect(findUnsafeDownloads(step(...script))).toStrictEqual([]);
   });
@@ -606,6 +687,8 @@ jobs:
     ["null over two lines", `env:\n  A: \${{ inputs.fast &&\n    null || 5 }}`],
     ["a condition without braces", "jobs:\n  a:\n    if: github.event_name == 'push' && false || inputs.run"],
     ["a folded condition", "jobs:\n  a:\n    if: >-\n      inputs.skip\n      && false || inputs.run"],
+    ["a quoted expression", `env:\n  A: '\${{ inputs.fast && '''' || ''b'' }}'`],
+    ["a quoted condition", "jobs:\n  a:\n    if: 'inputs.fast && '''' || inputs.run'"],
   ])("reports a ternary that can't give its middle value: %s", (_, yaml) => {
     expect(rulesOf(findFalsyTernaries(yaml))).toStrictEqual(["falsy-ternary"]);
   });
@@ -616,6 +699,7 @@ jobs:
     ["a number that starts with zero", `env:\n  A: \${{ inputs.fast && 0.5 || 1 }}`],
     ["a comment", `env:\n  # \${{ inputs.fast && '' || 'b' }}\n  A: b`],
     ["a shell command", step("test -f a && false || true")],
+    ["a quote as the middle value", `env:\n  A: \${{ inputs.fast && '''' || 'b' }}`],
   ])("accepts %s", (_, yaml) => {
     expect(findFalsyTernaries(yaml)).toStrictEqual([]);
   });
@@ -624,6 +708,10 @@ jobs:
     `on: ${on}\nconcurrency:\n  group: ${group}\n  cancel-in-progress: ${cancel}\njobs:\n  a:\n    if: ${condition}\n`;
   const REF = `ci-\${{ github.ref }}`;
   const READY = "github.event.pull_request.draft == false";
+  const jobCancels = (group: string, ...job: readonly string[]): string =>
+    ["on: pull_request", "jobs:", "  a:", "    concurrency:", `      group: ${group}`, "      cancel-in-progress: true"]
+      .concat(job.map((line) => `    ${line}`))
+      .join("\n");
 
   it.each([
     ["one group for all", cancels("pull_request", "ci"), "concurrency-shared"],
@@ -636,6 +724,22 @@ jobs:
     ["the base branch's ref", cancels("pull_request_target", REF), "concurrency-shared"],
     ["one line", `on: pull_request\nconcurrency: { group: ci, cancel-in-progress: true }\n`, "concurrency-shared"],
     ["a draft in the ready one's group", cancels("pull_request", REF, "true", READY), "concurrency-draft"],
+    [
+      "a draft that skips a step",
+      `${cancels("pull_request", REF)}    steps:\n      - if: ${READY}\n        run: a\n`,
+      "concurrency-draft",
+    ],
+    ["one group for a job", jobCancels("ci"), "concurrency-shared"],
+    [
+      "one group for a job that also runs on a push",
+      jobCancels("ci", "if: github.event_name == 'push' || github.event_name == 'pull_request'"),
+      "concurrency-shared",
+    ],
+    [
+      "a draft that skips a step of a job with a group",
+      jobCancels(REF, "steps:", `  - if: ${READY}`, "    run: a"),
+      "concurrency-draft",
+    ],
   ])("reports a run that a pull request can cancel, with %s", (_, yaml, rule) => {
     expect(rulesOf(findUnsafeCancel(yaml))).toStrictEqual([rule]);
   });
@@ -653,6 +757,18 @@ jobs:
     ["nothing cancelled", cancels("pull_request", "ci", "false", READY)],
     ["no pull request", cancels("push", "deploy")],
     ["no concurrency", "on: pull_request\njobs:\n  a:\n"],
+    ["one line that cancels first", `on: pull_request\nconcurrency: { cancel-in-progress: true, group: ${REF} }\n`],
+    [
+      "one line with an expression first",
+      `on: pull_request\nconcurrency: { cancel-in-progress: \${{ inputs.a || true }}, group: ${REF} }\n`,
+    ],
+    [
+      "the draft flag in a step's variables only",
+      `${cancels("pull_request", REF)}    steps:\n      - run: a\n        env:\n          DRAFT: \${{ github.event.pull_request.draft }}\n`,
+    ],
+    ["the ref in a job's group", jobCancels(REF)],
+    ["one group for a job that a pull request skips", jobCancels("deploy", "if: github.ref == 'refs/heads/main'")],
+    ["a job with a group that a draft skips", jobCancels(REF, `if: ${READY}`)],
   ])("accepts a workflow with %s", (_, yaml) => {
     expect(findUnsafeCancel(yaml)).toStrictEqual([]);
   });
