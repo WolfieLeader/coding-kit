@@ -9,8 +9,9 @@ import { selectSteps, VERIFY_PARTS } from "./verify.ts";
 
 // A merge to main never releases: only a workflow that runs on a pushed tag, and on nothing else, may publish a
 // package or a GitHub Release. A new registry (PyPI, crates.io) gets its own tag-triggered workflow.
+// The `--push` of a `docker build` can be on a later line of its step.
 const PUBLISH =
-  /\b(?:npm|pnpm|yarn) publish\b|\bcargo publish\b|\buv publish\b|\btwine upload\b|\bpypa\/gh-action-pypi-publish@|\bdocker push\b|\bgh release (?:create|edit)\b|proxy\.golang\.org/;
+  /\b(?:npm|pnpm|yarn) publish\b|\bcargo publish\b|\buv publish\b|\btwine upload\b|\bpypa\/gh-action-pypi-publish@|\bdocker push\b|\bdocker\/build-push-action@|\bdocker (?:buildx )?build\b(?:(?!\n *- )[^])*? --push\b|\bgh release (?:create|edit)\b|proxy\.golang\.org/;
 
 /** The keys of the `on:` block at the given indent, in order. */
 function triggerKeys(lines: readonly string[], indent: number): string[] {
@@ -144,14 +145,26 @@ describe("release workflows", () => {
     }
   });
 
-  it.each(["uses: pypa/gh-action-pypi-publish@release/v1", "run: docker push example/app"])(
-    "restricts %s to tags",
-    (step) => {
-      const job = `jobs:\n  release:\n    steps:\n      - ${step}\n`;
-      expect(untaggedRelease(`on:\n  push:\n    branches: [main]\n${job}`)).toContain("branches");
-      expect(untaggedRelease(`on:\n  push:\n    tags: ["v*"]\n${job}`)).toBeUndefined();
-    },
-  );
+  it.each([
+    "uses: pypa/gh-action-pypi-publish@release/v1",
+    "uses: docker/build-push-action@v6",
+    "run: docker push example/app",
+    "run: docker build --push --tag example/app .",
+    "run: docker buildx build --tag example/app --push .",
+    "run: |\n          docker buildx build \\\n            --tag example/app \\\n            --push .",
+    "run: >-\n          docker buildx build\n          --tag example/app --push .",
+  ])("restricts %j to tags", (step) => {
+    const job = `jobs:\n  release:\n    steps:\n      - ${step}\n`;
+    expect(untaggedRelease(`on:\n  push:\n    branches: [main]\n${job}`)).toContain("branches");
+    expect(untaggedRelease(`on:\n  push:\n    tags: ["v*"]\n${job}`)).toBeUndefined();
+  });
+
+  it("lets a workflow build an image that it doesn't push", () => {
+    const steps = "      - run: docker buildx build --load .\n      - run: ./sync --push\n";
+    expect(
+      untaggedRelease(`on:\n  push:\n    branches: [main]\njobs:\n  image:\n    steps:\n${steps}`),
+    ).toBeUndefined();
+  });
 
   it("flags a publish on a push to main, beside a tag, or by hand", () => {
     const job = "jobs:\n  release:\n    steps:\n      - run: cargo publish\n";
