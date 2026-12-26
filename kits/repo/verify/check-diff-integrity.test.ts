@@ -24,7 +24,10 @@ describe("auditStrict", () => {
     ["after a comment", '{ "strict": /* */ false }', "strict"],
     ["beside a web address", '{ "strict": false, "$schema": "https://json.schemastore.org/tsconfig" }', "strict"],
   ])("stops a strict option turned off without a reason, %s", (_, after, option) => {
-    expect(auditStrict("tsconfig.json", ON, after)).toStrictEqual({ stops: [stop(option)], looks: [] });
+    expect(auditStrict("tsconfig.json", ON, after)).toStrictEqual({
+      stops: [stop(option)],
+      looks: [],
+    });
   });
 
   it("lists one with a reason, and one that is no longer set", () => {
@@ -76,7 +79,11 @@ describe("auditDiff", () => {
   ])("reads a file that .gitattributes keeps out of a diff, %s", (_, settings) => {
     const dir = mkdtempSync(join(tmpdir(), "integrity-"));
     const run = (command: string, ...args: readonly string[]): ReturnType<typeof spawnSync> =>
-      spawnSync(command, args, { cwd: dir, encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: undefined } });
+      spawnSync(command, args, {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_STEP_SUMMARY: undefined },
+      });
     try {
       run("git", "init", "-q", "-b", "main");
       run("git", "config", "user.name", "Test");
@@ -107,7 +114,11 @@ describe("auditDiff", () => {
       writeFileSync(join(dir, "git"), "#!/bin/sh\necho changed\n", { mode: 0o755 });
       const env = { ...process.env, PATH: `${dir}:${process.env["PATH"] ?? ""}` };
       const script = join(import.meta.dirname, "check-diff-integrity.ts");
-      const { status, stderr } = spawnSync(process.execPath, [script], { cwd: dir, encoding: "utf8", env });
+      const { status, stderr } = spawnSync(process.execPath, [script], {
+        cwd: dir,
+        encoding: "utf8",
+        env,
+      });
       expect(stderr).toContain("can't read what git diff printed");
       expect(status).toBe(2);
     } finally {
@@ -242,7 +253,11 @@ describe("a mock's switch that nothing sets", () => {
     const dir = mkdtempSync(join(tmpdir(), "integrity-"));
     const env = { ...process.env, GITHUB_STEP_SUMMARY: undefined };
     const run = (command: string, ...args: readonly string[]): string => {
-      const { status, stdout, stderr } = spawnSync(command, args, { cwd: dir, encoding: "utf8", env });
+      const { status, stdout, stderr } = spawnSync(command, args, {
+        cwd: dir,
+        encoding: "utf8",
+        env,
+      });
       expect({ status, stderr }).toStrictEqual({ status: 0, stderr: "" });
       return stdout;
     };
@@ -268,11 +283,13 @@ describe("a mock's switch that nothing sets", () => {
 
   const read = (name: string): string => `if (process.env.${name} === "1") fail();\n`;
   const sets = (name: string): string => `spawn("agent", { env: { ${name}: "1" } });\n`;
-  const look = (name: string): string =>
-    `look: switches of a mock that nothing sets: ${MOCK}: ${name}`;
+  const look = (name: string): string => `look: switches of a mock that nothing sets: ${MOCK}: ${name}`;
 
   it("lists one whose last test the branch deletes", () => {
-    const before = { [MOCK]: read("MOCK_FAIL_LOGIN"), "test/login.test.ts": sets("MOCK_FAIL_LOGIN") };
+    const before = {
+      [MOCK]: read("MOCK_FAIL_LOGIN"),
+      "test/login.test.ts": sets("MOCK_FAIL_LOGIN"),
+    };
     expect(switches(before, { "test/login.test.ts": "// gone\n" })).toStrictEqual([look("MOCK_FAIL_LOGIN")]);
   });
 

@@ -151,7 +151,8 @@ describe("check-unicode", () => {
       [["fixtures"], "fixtures"],
     ])("refuses %j, which would check nothing", (args, said) => {
       const { status, stderr } = run(...args);
-      expect({ status, stderr }).toStrictEqual({ status: 2, stderr: expect.stringContaining(said) });
+      expect(stderr).toContain(said);
+      expect(status).toBe(2);
     });
   });
 });
