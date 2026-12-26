@@ -273,6 +273,35 @@ test "bytes are one token with no holes" {
     assert code[2].kind is .Text && code[2].holes.is_empty() && arguments(code, 0).len() == 2
 }
 
+/// Only the name right before the quote makes a command of a text: `log "text"` is a name and a text.
+test "a ShBuilder is one token, and no other name takes the text after it" {
+    let command = tokenize("std.sys.ShBuilder\"git clone $$url\"?")
+    assert command[0].is_command && command[0].text == "git clone \0" && command[0].holes == ["url"]
+    for code in ["MyShBuilder\"a $$b\"", "std.sys.ShBuilder \"a $$b\"", "log \"a $$b\"", "sql\"a $$b\"", "b\"a\""] {
+        assert !tokenize(code).any({ t => t.is_command })
+    }
+}
+
+/// Blood's own `ShBuilder` says what the arguments are. The byte 0 is a hole, with a space and a quote in its value.
+test "a ShBuilder has the arguments that Blood gives it" {
+    let value = "v '1"
+    for text in ["git  log\t-1 ", "a 'b \\\"c' \"d 'e\"", "a \"b\\\\ c\\\"d\" ''", "a é'è' b", "a --x=\0'\0 3' \0", "\0 \"\0\"", "'a b'c\n\"\" d"] {
+        let built = std.sys.ShBuilder.begin(0, text.len())
+        let count: u64 = 0
+        for part in text.split("\0") {
+            if count > 0 { std.sys.ShBuilder.val(mut built, value) }
+            std.sys.ShBuilder.lit(mut built, part)
+            count += 1
+        }
+        let want = std.sys.ShBuilder.finish(move built)?
+        let r = Run { quest: Quest {}, home: "", call: (0, 0) }
+        let holes = [text_value(value.clone(), .Ours) for _ in 1..count]
+        let own = eval_command([Token { kind: .Text, line: 1, text: text.clone(), is_command: true }], 0, holes, mut r)
+        let .Items(args) = (field_of(own, "args") ?? unit()).what else { fail std.NotFound {} }
+        assert shown(field_of(own, "program") ?? unit()) == want.program && args.map({ arg => shown(arg) }) == want.args
+    }
+}
+
 /// `main` has a `-c` of its own, and `compile` gives one to a compiler.
 test "only a function that starts a shell counts as one" {
     let code = r#"const SHELL: str = "/bin/bash"
@@ -281,11 +310,14 @@ fn compile(file: str) { let cmd = std.sys.command("cc") cmd.args = ["-c", file] 
 fn by_name(script: str) { let cmd = std.sys.command("/bin/sh") cmd.args = ["-c", script] }
 fn by_constant(script: str) { let cmd = std.sys.command(SHELL) cmd.args = ["-c", script] }
 fn by_caller(shell: str, script: str) { let cmd = std.sys.command(shell) cmd.args = ["-c", script] }
-fn by_blood(script: str) { std.sys.shell_command(script) }"#
+fn by_blood(script: str) { std.sys.shell_command(script) }
+fn by_bytes(script: str) { std.sys.raw_shell_command_for(.Posix, std.bytes.of_str(script)) }
+fn by_builder(script: str) { std.sys.ShBuilder"docker exec web sh -c $script"? }
+fn no_shell(file: str) { std.sys.ShBuilder"cc -c $file"? }"#
     let program = read_program([read_unit(File { path: "main.blood", text: code })], Set.new())
     let shells = program.shells.items()
     shells.sort()
-    assert shells == ["by_blood", "by_caller", "by_constant", "by_name"]
+    assert shells == ["by_blood", "by_builder", "by_bytes", "by_caller", "by_constant", "by_name"]
 }
 
 /// A handler with two checks on each part of a request, and `own` on the one that names a file.

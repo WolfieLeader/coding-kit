@@ -87,7 +87,7 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`sql-no-order`](RULES.md#sql-no-order) | 🟡 Medium | `LIMIT` with no `ORDER BY`. `LIMIT 1` and `LIMIT 2` are fine | `ORDER BY` a unique column |
 | [`sql-required-column`](RULES.md#sql-required-column) | 🟡 Medium | `ADD COLUMN ... NOT NULL` with no `DEFAULT`: it fails on a table that has rows | A `DEFAULT` |
 | [`sql-tx`](RULES.md#sql-tx) | 🟠 High | A query in the block of `sql.tx` that isn't given to the transaction, also in a function that the block calls | `tx.exec(sql"...")`, or `provide { sql.InTx(tx.id()) }` around the call |
-| [`shell-text`](RULES.md#shell-text) | 🔴 Critical | A value inside a script that `sh -c` or `shell_command` runs | `std.sys.command` with `args`, or `$$1` in the script |
+| [`shell-text`](RULES.md#shell-text) | 🔴 Critical | A value inside a script that `sh -c`, `shell_command` or `raw_shell_command_for` runs | `std.sys.command` with `args`, or `$$1` in the script |
 | [`file-path`](RULES.md#file-path) | 🟠 High | What an `http.Request` holds in the path that `std.sys.Fs` opens | A check that the name has no `/` and no `..`, `std.path.file_name`, or a `match` over your own names |
 | [`program-option`](RULES.md#program-option) | 🔴 Critical | What an `http.Request` holds as an argument of a program, with no `--` before it: a value that starts with `-` is an option | `"--"` before it |
 | [`request-url`](RULES.md#request-url) | 🟠 High | A caller who picks the site that `http.Client` calls, or that a `Location` header sends a visitor to | The site in the code, or `std.url.resolve` and a comparison of its `.origin()` |

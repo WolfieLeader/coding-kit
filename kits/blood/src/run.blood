@@ -793,6 +793,7 @@ priv fn eval_text(program: Program, code: [Token], i: u64, mut r: Run) -> (Value
         let is_asked = r.quest.place != OWN_TEXTS && holes.any({ h => is_bad(h) }) && t.text.trim_start().upper().starts_with("SELECT")
         return (Value { what: .Unknown, type_name: if is_asked { "sql.Select" } else { "sql.Query" } }, next)
     }
+    if t.is_command { return (eval_command(code, i, holes, mut r), next) }
     let value = text_value("", .Ours)
     let count: u64 = 0
     for part in t.text.split("\0") {
@@ -803,6 +804,52 @@ priv fn eval_text(program: Program, code: [Token], i: u64, mut r: Run) -> (Value
     if !holes.any({ h => is_link(h) }) { arrive_link(i, value, mut r) }
     (value, next)
 }
+
+/// The command of `std.sys.ShBuilder"git clone $url"`. No shell reads it: a space outside quotes ends an argument,
+/// and what a hole holds stays in the one that it is in.
+priv fn eval_command(code: [Token], i: u64, holes: Vec<Value>, mut r: Run) -> Value {
+    let text = code[i].text
+    let words: Vec<Value> = []
+    let word = text_value("", .Ours)
+    let is_word = false
+    let quote: u8 = 0
+    let count: u64 = 0
+    // Where the letters start that `word` doesn't have yet.
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let b = text.byte(at)
+        let is_end = quote == 0 && std.text.is_ascii_space(b)
+        let is_quote = if quote == 0 { b == '"' || b == '\'' } else { b == quote }
+        let is_escape = quote == '"' && b == '\\'
+        if b != 0 && !is_end && !is_quote && !is_escape {
+            is_word = true
+            at += 1
+            continue
+        }
+        word = added(word, text_value(text[from..at].clone(), .Ours))
+        from = at + 1
+        at += if is_escape { 2 } else { 1 }
+        if b == 0 {
+            word = added(word, holes[count])
+            count += 1
+        }
+        if is_quote { quote = if quote == 0 { b } else { 0 } }
+        if is_end && is_word {
+            words.push(word)
+            word = text_value("", .Ours)
+        }
+        is_word = !is_end
+    }
+    if is_word { words.push(added(word, text_value(text[from..].clone(), .Ours))) }
+    for own in words { arrive_link(i, own, mut r) }
+    start_program(code, i, i, Value { what: .Items(words.clone()) }, mut r)
+    if words.is_empty() { return unknown(.Ours) }
+    case_value("Command", [("program", words[0].clone()), ("args", Value { what: .Items(words[1..].to_vec()) })])
+}
+
+/// The same as `joined`, where a text with nothing added is still the text that a caller gave.
+priv fn added(a: Value, b: Value) -> Value { if shown(b).is_empty() { a.clone() } else if shown(a).is_empty() { b.clone() } else { joined(a, b) } }
 
 /// One text after another.
 priv fn joined(a: Value, b: Value) -> Value {

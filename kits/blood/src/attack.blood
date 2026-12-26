@@ -145,11 +145,17 @@ priv fn take_call(code: [Token], i: u64, args: Vec<Argument>, mut r: Run) {
     }
     if client_url(code, i) is .Some(url) { for arg in args { if arg.from == url.0 { arrive(.Address, i, arg.from, arg.value, mut r) } } }
     if name == "std.sys.command" { arrive(.Program, i, args[0].from, args[0].value, mut r) }
-    if name == "std.sys.argv_command" && args[0].value.what is .Items(all) && !all.is_empty() {
-        arrive(.Program, i, args[0].from, all[0], mut r)
-        take_options(code, i, args[0].from, args[0].value, 1, if all[0].what is .Text(program) { program.clone() } else { "" }, mut r)
+    if name == "std.sys.argv_command" || name == "std.sys.RawCommand.new" { start_program(code, i, args[0].from, args[0].value, mut r) }
+    if name == "std.sys.run_argvs" && args[0].value.what is .Items(all) {
+        let own = if is_at(code, args[0].from, "[") { items(code, args[0].from) } else { [] }
+        for k in 0..all.len() { start_program(code, i, if own.len() == all.len() { own[k].0 } else { args[0].from }, all[k], mut r) }
     }
-    if name.starts_with("std.sys.shell_command") || name == "std.sys.Command.win_shell" { arrive(.Shell, i, args[args.len() - 1].from, args[args.len() - 1].value, mut r) }
+    // The first of `argv` is only the name that the program sees.
+    if name == "std.sys.exec_replace" && args.len() > 1 {
+        arrive(.Program, i, args[0].from, args[0].value, mut r)
+        take_options(code, i, args[1].from, args[1].value, 1, known_text(args[0].value), mut r)
+    }
+    if is_shell_call(name) || name == "std.sys.Command.win_shell" { arrive(.Shell, i, args[args.len() - 1].from, args[args.len() - 1].value, mut r) }
     if method == "raw_trusted" { arrive(.Page, i, args[0].from, args[0].value, mut r) }
     // `sql.exec(text)` runs what it is given, and whoever puts the text together reports it.
     if is_sql_piece(name) || (is_sql_call(name) && shown(args[0].value) != r.quest.text) { arrive(.Sql, i, args[0].from, args[0].value, mut r) }
@@ -209,6 +215,19 @@ priv fn arrive_flag(at: u64, name: str, value: Value, mut r: Run) {
 priv fn arrive_body(at: u64, value: Value, mut r: Run) { if value.owner != .Ours && r.quest.aim == .Stranger && r.stack.is_empty() { keep(Arrival { use: .Body, at, from: at }, mut r) } }
 
 priv fn keep(move arrival: Arrival, mut r: Run) { if !r.found.contains(arrival) { r.found.push(arrival) } }
+
+/// The functions of Blood that give a script to a shell, which is their last argument.
+priv fn is_shell_call(name: str) -> bool { name.starts_with("std.sys.shell_command") || name == "std.sys.raw_shell_command_for" }
+
+/// A list whose first text is a program, and the others its arguments.
+priv fn start_program(code: [Token], at: u64, from: u64, list: Value, mut r: Run) {
+    let .Items(all) = list.what else { return }
+    if all.is_empty() { return }
+    arrive(.Program, at, from, all[0], mut r)
+    take_options(code, at, from, list, 1, known_text(all[0]), mut r)
+}
+
+priv fn known_text(v: Value) -> str { if v.what is .Text(text) { text.clone() } else { "" } }
 
 /// The arguments from number `start` on that the program can read as an option, and the script among them that a
 /// shell runs. Past `--` nothing is an option, and `--grep` takes the next as its value.
@@ -587,10 +606,11 @@ priv fn is_worth_running(code: [Token], program: Program) -> bool {
     for i in 0..code.len() {
         let t = code[i]
         if t.is_sql && !t.holes.is_empty() { has_query = true }
+        if t.is_command && !t.holes.is_empty() { return true }
         if !(t.kind is .Name) { continue }
         let name = t.text
         if is_request(name) || name == "http.Response" || name == "std.sys.command" || name.ends_with("sys.Command") || name.ends_with(".raw_trusted") || is_sql_call(name) { return true }
-        if ["http.Response.", "http.Cookie.", "jwt.sign_raw", "std.sys.shell_command", "std.sys.argv_command", "std.sys.Command."].any({ start => name.starts_with(start) }) { return true }
+        if ["http.Response.", "http.Cookie.", "jwt.sign_raw", "std.sys.argv_command", "std.sys.run_argvs", "std.sys.exec_replace", "std.sys.RawCommand.", "std.sys.Command."].any({ start => name.starts_with(start) }) || is_shell_call(name) { return true }
         let last = last_part(name)
         if program.shells.contains(last) && call_open(code, i) is .Some(_) { return true }
         if program.open.contains(last) || last == "Option" || last == "None" || last == "Some" || ["sql.opt", "sql.where_", "sql.and_all", "sql.or_all"].any({ start => name.starts_with(start) }) { has_gap = true }

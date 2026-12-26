@@ -122,3 +122,66 @@ pub fn ok_op11(req: http.Request) -> std.sys.Command {
     cmd.args = ["-ss", req.param(0) ?? "", "-i", "in.mp4", "out.mp4"]
     cmd
 }
+
+// ---- programs that Blood starts in other ways: `ShBuilder` makes a list of arguments, and no shell reads it
+pub fn sb10(req: http.Request) -> std.sys.Command fails { std.sys.ShError } {
+    let repo = req.header("x-repo") ?? ""
+    std.sys.ShBuilder"git clone $repo"? // want program-option
+}
+pub fn sb11(req: http.Request) -> std.sys.Command fails { std.sys.ShError } { std.sys.ShBuilder"${req.param(0) ?? ""} --version"? } // want program-option
+pub fn sb12(req: http.Request) -> std.sys.Command fails { std.sys.ShError } { std.sys.ShBuilder"sh -c '${req.param(0) ?? ""}'"? } // want shell-text
+pub fn sb13(dir: str) -> std.sys.Command fails { std.sys.ShError } { std.sys.ShBuilder"docker exec web sh -c 'ls $dir'"? } // want shell-text
+priv fn run_built(script: str) -> std.sys.Command fails { std.sys.ShError } { std.sys.ShBuilder"sh -c $script"? }
+pub fn sb14(dir: str) -> std.sys.Command fails { std.sys.ShError } { run_built("ls $dir")? } // want shell-text
+/// No shell reads these, so `;` is a letter, and a value that isn't the first in its argument is no option.
+pub fn ok_sb10(req: http.Request) -> std.sys.Command fails { std.sys.ShError } { std.sys.ShBuilder"git clone -- ${req.header("x-repo") ?? ""}"? }
+pub fn ok_sb11(req: http.Request) -> std.sys.Command fails { std.sys.ShError } { std.sys.ShBuilder"git log --author=${req.param(0) ?? ""}"? }
+pub fn ok_sb12(dir: str) -> std.sys.Command fails { std.sys.ShError } { std.sys.ShBuilder"ls -l $dir"? }
+pub fn ok_sb13(req: http.Request) -> std.sys.Command fails { std.sys.ShError } { std.sys.ShBuilder"git commit -m '${req.param(0) ?? ""}'"? }
+pub fn ok_sb14(req: http.Request) -> std.sys.Command fails { std.sys.ShError } { std.sys.ShBuilder"sh -c 'ls \"$$1\"' sh ${req.param(0) ?? ""}"? }
+
+pub fn ra10(req: http.Request) -> Vec<std.sys.Output> needs { std.sys.Process } fails { std.sys.IoError } {
+    std.sys.run_argvs([["git", "status"], ["git", "fetch", "origin", req.param(0) ?? ""]], 2)? // want program-option
+}
+pub fn ra11(req: http.Request) -> Vec<std.sys.Output> needs { std.sys.Process } fails { std.sys.IoError } {
+    let tool = req.param(0) ?? ""
+    std.sys.run_argvs([[tool, "--version"]], 1)? // want program-option
+}
+pub fn ra12(dir: str) -> Vec<std.sys.Output> needs { std.sys.Process } fails { std.sys.IoError } {
+    std.sys.run_argvs([["sh", "-c", "ls $dir"]], 1)? // want shell-text
+}
+pub fn ok_ra10(req: http.Request) -> Vec<std.sys.Output> needs { std.sys.Process } fails { std.sys.IoError } {
+    std.sys.run_argvs([["git", "status"], ["git", "fetch", "--", req.param(0) ?? ""]], 2)?
+}
+
+/// The first of `argv` is only the name that the program sees.
+pub fn er10(req: http.Request, env: std.sys.EnvMap) needs { std.sys.ProcSys } fails { std.os.Errno } {
+    std.sys.exec_replace(req.param(0) ?? "", ["tool"], env)? // want program-option
+}
+pub fn er11(req: http.Request, env: std.sys.EnvMap) needs { std.sys.ProcSys } fails { std.os.Errno } {
+    std.sys.exec_replace("/usr/bin/git", ["git", "fetch", req.param(0) ?? ""], env)? // want program-option
+}
+pub fn er12(dir: str, env: std.sys.EnvMap) needs { std.sys.ProcSys } fails { std.os.Errno } {
+    std.sys.exec_replace("/bin/sh", ["sh", "-c", "ls $dir"], env)? // want shell-text
+}
+pub fn ok_er10(req: http.Request, env: std.sys.EnvMap) needs { std.sys.ProcSys } fails { std.os.Errno } {
+    std.sys.exec_replace("/usr/bin/git", [req.param(0) ?? "", "status"], env)?
+}
+
+pub fn rs10(dir: str) -> std.sys.RawCommand needs { std.sys.Env } fails { std.sys.IoError } {
+    std.sys.raw_shell_command_for(.Posix, std.bytes.of_str("ls $dir"))? // want shell-text
+}
+priv fn run_raw(script: str) -> std.sys.RawCommand needs { std.sys.Env } fails { std.sys.IoError } { std.sys.raw_shell_command_for(.Posix, std.bytes.of_str(script))? }
+pub fn rs11(dir: str) -> std.sys.RawCommand needs { std.sys.Env } fails { std.sys.IoError } { run_raw("ls $dir")? } // want shell-text
+pub fn ok_rs10() -> std.sys.RawCommand needs { std.sys.Env } fails { std.sys.IoError } { run_raw("ls /srv | wc -l")? }
+
+priv fn raw(text: str) -> std.bytes.Bytes { std.bytes.Bytes.from_vec(std.bytes.of_str(text)) }
+pub fn rc10(req: http.Request) -> std.sys.RawCommand {
+    std.sys.RawCommand.new([raw("git"), raw("fetch"), raw(req.param(0) ?? "")]) // want program-option
+}
+pub fn rc11(dir: str) -> std.sys.RawCommand {
+    std.sys.RawCommand.new([raw("sh"), raw("-c"), raw("ls $dir")]) // want shell-text
+}
+pub fn ok_rc10(req: http.Request) -> std.sys.RawCommand {
+    std.sys.RawCommand.new([raw("git"), raw("fetch"), raw("--"), raw(req.param(0) ?? "")])
+}

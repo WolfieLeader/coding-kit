@@ -180,18 +180,24 @@ priv fn read_program(move units: Vec<Unit>, move constant_names: Set<str>) -> Pr
     program
 }
 
-/// The functions that give a script to a shell: with `std.sys.shell_command`, or after the `-c` of a program that is one.
+/// The functions that give a script to a shell: with `std.sys.shell_command` and its like, or after the `-c` of a program that is one.
 priv fn shells_of(program: Program) -> Set<str> {
     let found: Set<str> = Set.new()
     for unit in program.units {
         for part in unit.parts {
             let code = unit.code[part.from..part.to]
             if part.name.is_empty() || !is_at(code, keyword(code), "fn") { continue }
-            let is_shell = code.any({ t => t.kind is .Name && t.text.starts_with("std.sys.shell_command") }) || (code.any({ t => t.kind is .Text && is_script(t.text) }) && names_shell(code, program, part.home))
+            let is_shell = code.any({ t => (t.kind is .Name && is_shell_call(t.text)) || (t.is_command && starts_shell(t.text)) }) || (code.any({ t => t.kind is .Text && is_script(t.text) }) && names_shell(code, program, part.home))
             if is_shell { let _ = found.insert(last_part(part.name).clone()) }
         }
     }
     found
+}
+
+/// Whether the text of a `ShBuilder` starts a shell with a script: `sh -c $script`.
+priv fn starts_shell(text: str) -> bool {
+    let words = text.split_whitespace()
+    words.any({ word => is_shell_path(word) }) && words.any({ word => is_script(word) })
 }
 
 /// Whether a function names a shell: in a text, with a constant, or as the program that its caller picks.
@@ -202,8 +208,8 @@ priv fn names_shell(code: [Token], program: Program, home: str) -> bool {
         if t.kind is .Text && is_shell_path(t.text) { return true }
         if !(t.kind is .Name) { continue }
         if constant_at(program, home, t.text) is .Some(place) && is_shell_path(program.units[place.0].code[place.1].text) { return true }
-        // `std.sys.command(shell)` and `std.sys.argv_command([shell, "-c", script])`.
-        if t.text != "std.sys.command" && t.text != "std.sys.argv_command" { continue }
+        // `std.sys.command(shell)`, `std.sys.argv_command([shell, "-c", script])` and `std.sys.exec_replace(shell, ...)`.
+        if !is_one_of(t.text, ["std.sys.command", "std.sys.argv_command", "std.sys.RawCommand.new", "std.sys.exec_replace"]) { continue }
         let at = if is_at(code, i + 2, "[") { i + 3 } else { i + 2 }
         if at < code.len() && own.contains(code[at].text) { return true }
     }

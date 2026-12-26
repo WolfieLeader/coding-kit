@@ -496,6 +496,15 @@ pub fn fetch_branch(req: http.Request) -> std.sys.Command {
 }
 ```
 
+❌ `std.sys.ShBuilder` starts no shell, and the branch is still an option:
+
+```blood
+pub fn fetch_branch(req: http.Request) -> std.sys.Command fails { std.sys.ShError } {
+    let branch = req.param(0) ?? ""
+    std.sys.ShBuilder"git fetch origin $branch"?
+}
+```
+
 ✅ After `--`, git takes everything as a name:
 
 ```blood

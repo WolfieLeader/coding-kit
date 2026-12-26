@@ -18,6 +18,8 @@ priv struct Token {
     holes: Vec<str> = []
     /// `sql"..."`, which binds its holes as values.
     is_sql: bool = false
+    /// `std.sys.ShBuilder"..."`, a program and its arguments.
+    is_command: bool = false
     /// How many tokens before this one the bracket around it opens, or its own when it closes one. 0 for none.
     up: u64 = 0
     /// How many tokens after this bracket it closes, or 0.
@@ -119,7 +121,7 @@ priv fn split_tokens(mut r: Reader) -> Vec<Token> {
     tokens
 }
 
-/// `std.sys.command` is one name, and `sql"..."` and `b"..."` are strings.
+/// `std.sys.command` is one name, and `sql"..."`, `b"..."` and `std.sys.ShBuilder"..."` are strings.
 priv fn read_name(mut r: Reader, mut tokens: Vec<Token>) {
     let line = r.line
     let path = r.take_word()
@@ -134,6 +136,10 @@ priv fn read_name(mut r: Reader, mut tokens: Vec<Token>) {
         let _ = r.take(skip)
         path.push(".")
         path.push(r.take_word())
+    }
+    if r.peek(0) == '"' && last_part(path) == "ShBuilder" {
+        read_string(mut r, mut tokens, "ShBuilder")
+        return
     }
     tokens.push(Token { kind: .Name, line, text: path })
 }
@@ -173,7 +179,7 @@ priv fn read_raw(mut r: Reader) -> str {
 }
 
 /// A string, and after it the code of each `${...}` between `${` and `}`, where a check can see it. `prefix` is
-/// `sql`, `b` or "", and in `b"..."` a `$` is a letter.
+/// `sql`, `b`, `ShBuilder` or "", and in `b"..."` a `$` is a letter.
 priv fn read_string(mut r: Reader, mut tokens: Vec<Token>, prefix: str) {
     let line = r.line
     let has_holes = prefix != "b"
@@ -213,7 +219,7 @@ priv fn read_string(mut r: Reader, mut tokens: Vec<Token>, prefix: str) {
         }
     }
     let _ = r.take(quote.len())
-    tokens.push(Token { kind: .Text, line, text: text.to_str(), holes: move holes, is_sql: prefix == "sql" })
+    tokens.push(Token { kind: .Text, line, text: text.to_str(), holes: move holes, is_sql: prefix == "sql", is_command: prefix == "ShBuilder" })
     tokens.append_move(move codes)
 }
 
