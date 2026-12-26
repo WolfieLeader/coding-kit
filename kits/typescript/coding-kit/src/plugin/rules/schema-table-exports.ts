@@ -184,14 +184,14 @@ export const schemaTableExports: RuleModule = {
         context.report({ node, messageId: "defaultExport" });
       },
       ExportAllDeclaration(node) {
-        if ((node as AstNode & { readonly exportKind?: string }).exportKind === "type") return;
+        if (node.exportKind === "type") return;
         const source = getStringValue(node.source);
         if (source === undefined || !source.startsWith("./") || helperFiles.has(getBasename(source))) {
           context.report({ node, messageId: "nonTableExport" });
         }
       },
       ExportNamedDeclaration(node) {
-        if ((node as AstNode & { readonly exportKind?: string }).exportKind === "type") return;
+        if (node.exportKind === "type") return;
         const decl = node.declaration;
         if (decl !== null && decl !== undefined) {
           if (decl.type === "TSTypeAliasDeclaration" || decl.type === "TSInterfaceDeclaration") return;

@@ -30,6 +30,8 @@ export interface AstNode {
   readonly raw?: string;
   readonly operator?: string;
   readonly kind?: string;
+  readonly importKind?: "type" | "value" | null;
+  readonly exportKind?: "type" | "value" | null;
   readonly computed?: boolean;
   readonly accessibility?: string;
   readonly optional?: boolean;
@@ -57,6 +59,7 @@ export interface AstNode {
   readonly key?: AstNode | null;
   readonly params?: readonly AstNode[];
   readonly param?: AstNode | null;
+  readonly parameter?: AstNode | null;
   readonly body?: AstNode | readonly AstNode[] | null;
   readonly specifiers?: readonly AstNode[];
   readonly imported?: AstNode | null;
