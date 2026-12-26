@@ -26,14 +26,14 @@ Legend: ✅ fine · 🔧 small fix · ⚠️ needs a decision · 🛑 blocks · 
 ## Method
 
 - The release notes for [18](https://www.postgresql.org/docs/18/release-18.html), [19](https://www.postgresql.org/docs/19/release-19.html) and each 18.x minor were read as text. Docs links are pinned to the major version where the feature landed.
-- squawk v2.75.0 (the kit's pin) was **run** on small SQL files with `--pg-version 17`, `18` and `19`, with default rules and once with `--assume-in-transaction`. Source read at the tag.
+- squawk v2.75.0 (the kit's pin at the snapshot) was **run** on small SQL files with `--pg-version 17`, `18` and `19`, with default rules and once with `--assume-in-transaction`. Source read at the tag.
 - sqlc v1.31.1 (the kit's pin at the snapshot) was **run** with `sqlc compile` and `sqlc generate` on small projects, with no database.
 - Drizzle 1.0.0-rc.6 was read at tag `v1.0.0-rc.6`, not run.
 - Managed-service pages were fetched as text on 2026-12-15.
 
 ## What changes for agents
 
-Kit impact uses these names: **squawk** (the `squawk` step and its rules), **history** (the `migration history` step), **sqlc** (the `sqlc` step), **template** (a project template or test the SQL kit could ship), **none**.
+Kit impact uses these names: **squawk** (the `squawk` step and its rules), **history** (`check-migrations.sh`, which holds the order of the files), **sqlc** (the `sqlc` step), **template** (a project template or test the SQL kit could ship), **none**.
 
 ### Schema
 
@@ -131,20 +131,7 @@ Kit impact uses these names: **squawk** (the `squawk` step and its rules), **his
 | PlanetScale Postgres | production (with 17) | "available as a preview release for testing" | [Postgres compatibility](https://planetscale.com/docs/postgres/postgres-compatibility) |
 | Cloudflare Hyperdrive | supported | not listed: "Known supported versions `9.0` to `18.x`" | [supported databases](https://developers.cloudflare.com/hyperdrive/reference/supported-databases-and-features/) |
 
-## Recommendation
-
-Requested by the owner. The rest of this atlas records facts only.
-
-### 1. Minimum: PostgreSQL 18
-
-The kit requires 18 and supports 19.
-
-- **Why not 19.** Only Neon runs 19 in production. RDS and PlanetScale offer it as a preview; Cloud SQL and Hyperdrive don't list it ([table below](#3-what-each-managed-service-offers-today)).
-- **Why not 17.** The 18 features agents should use by default need 18: `uuidv7()`, explicit `VIRTUAL` columns, `NOT NULL ... NOT VALID`, `RETURNING old/new`, temporal keys, skip scan. MD5 deprecation and default checksums also start in 18.
-- **Supabase is the exception.** It offers 17 at most. A Supabase project can't meet an 18 floor until Supabase ships 18; the scope decision is in [open-questions.md](open-questions.md#9-mysql-and-sqlite).
-- **Declared minimum.** `PG_VERSION` in `check-migrations.sh` is the project's oldest release, `18.0` by default, and the script passes it to squawk as `--pg-version` ([check-migrations.sh](../../kits/sql/scripts/check-migrations.sh): `PG_VERSION` and both `--pg-version` flags).
-
-### 2. Gated on a declared minimum of 19
+## What needs 19
 
 Allowed only when the project declares `pg_version = "19"` or higher. Each fails or behaves differently on 18:
 
@@ -164,26 +151,10 @@ Allowed only when the project declares `pg_version = "19"` or higher. Each fails
 
 Behavior changes to plan for when a project moves to 19: `max_locks_per_transaction` capacity (double a tuned value), JIT off by default, `standard_conforming_strings` forced on, `io_workers` removed, `NOT IN` anti-join planning, `inet`/`cidr` index opclasses ([release 19, migration](https://www.postgresql.org/docs/19/release-19.html#RELEASE-19-MIGRATION)).
 
-### 3. What each managed service offers today
+## Tooling to watch
 
-On 2026-12-15:
-
-| Service | 18 | 19 | Meets an 18 floor |
-| --- | --- | --- | --- |
-| Amazon RDS | production (18.7) | preview environment | yes |
-| Google Cloud SQL | production, default (18.6) | no | yes |
-| Neon | production, default | production; no Data API, Realtime or anonymization yet | yes |
-| PlanetScale Postgres | production | preview | yes |
-| Cloudflare Hyperdrive (connects to the above) | listed ("`9.0` to `18.x`") | not listed | yes |
-| Supabase | no (15, 17, OrioleDB 17) | no | **no** |
-
-Sources are in [Managed services](#managed-services).
-
-### 4. Tooling to watch
-
-- sqlc v1.31.1 parses PostgreSQL 17 syntax only. A Go project can't put 18 syntax in sqlc schema or query files until sqlc moves to `pg_query_go` v18 ([#4140](https://github.com/sqlc-dev/sqlc/issues/4140) is open). The server can still be 18 or 19.
+- sqlc v1.31.1 parses PostgreSQL 17 syntax only. A Go project can't put 18 syntax in sqlc schema or query files until sqlc moves to `pg_query_go` v18 ([#4140](https://github.com/sqlc-dev/sqlc/issues/4140) is open). The server can still be 18 or 19. Since the snapshot, v1.32.0 parses 18's syntax ([oliphant](https://github.com/sqlc-dev/oliphant/tree/v0.2.1)).
 - Drizzle 1.0.0-rc.6 has no helper for `uuidv7()`, virtual columns, `RETURNING old/new` or temporal keys. Use `sql` defaults or hand-written migrations ([#5721](https://github.com/drizzle-team/drizzle-orm/issues/5721), [#5244](https://github.com/drizzle-team/drizzle-orm/pull/5244), [#6568](https://github.com/drizzle-team/drizzle-orm/pull/6568) are open).
-- squawk's `adding-not-nullable-field` advice predates 18; the kit's docs should point agents to `NOT NULL ... NOT VALID` instead.
 
 ## Not checked
 

@@ -1,6 +1,6 @@
-# HTTP server and HTTP client: the open choices
+# HTTP server and HTTP client
 
-Facts for the two choices that [ROADMAP.md](../../ROADMAP.md) leaves open for the TypeScript kit:
+Facts for two choices of the TypeScript kit, which [ROADMAP.md](../../ROADMAP.md) has made since:
 
 - (a) HTTP server: Hono, or Effect's HTTP server.
 - (b) HTTP client: `fetch`, axios, or Effect's HTTP client; on React Native, Expo's `fetch` or Nitro Fetch.
