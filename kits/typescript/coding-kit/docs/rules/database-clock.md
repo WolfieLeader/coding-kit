@@ -31,4 +31,6 @@ const createdAt = timestamp("created_at").defaultNow();
 
 ## Details
 
-Refuse app `new Date()`, tx-start `now()`, and non-creation `.defaultNow()` on DB writes.
+Refuse app `new Date()`, tx-start `now()`, and non-creation `.defaultNow()` on DB writes. It reads what `.values()`, `.update(table).set()` and `.onConflictDoUpdate({ set })` write, also through a `const` (`const now = new Date()`). A `set` without `.update(table)` before it is a cache or a `Map`, and passes.
+
+- `allowDefaultNowColumns: ["created_at"]` replaces the columns that may use `.defaultNow()`, `created_at` and `createdAt`.

@@ -1,6 +1,7 @@
 import {
   FUNCTION_TYPES,
   createModuleImportTracker,
+  findVariable,
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
@@ -9,9 +10,11 @@ import {
   isAstNode,
   resolveConstExpr,
   resolveStaticBoolean,
+  resolveStaticString,
   resolveStaticStringValues,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -64,6 +67,25 @@ function isPageSegmentFunction(fn: AstNode): boolean {
   return (
     name !== undefined && PAGE_SEGMENT_EXPORTS.has(name) && parent?.parent?.parent?.type === "ExportNamedDeclaration"
   );
+}
+
+/**
+ * `{ "x-robots-tag": "noindex" }`, in place or in a const that nothing writes to: no header of a request can be in it.
+ * Next sets the `Content-Type` itself.
+ */
+function areWrittenOut(headers: AstNode, context: RuleContext): boolean {
+  const name = unwrapExpression(headers);
+  const uses = name?.type === "Identifier" ? (findVariable(name, context)?.references ?? []) : [];
+  const isKept = uses.every(({ identifier: { parent } }) =>
+    /^(?:Property|VariableDeclarator)$/.test(parent?.type ?? ""),
+  );
+  const given = resolveConstExpr(headers, context);
+  if (!isKept || given?.type !== "ObjectExpression") return false;
+  return (given.properties ?? []).every((property) => {
+    const header = getPropertyName(property.key, Boolean(property.computed))?.toLowerCase();
+    const value = isAstNode(property.value) ? resolveStaticString(property.value, context) : undefined;
+    return header !== undefined && header !== "content-type" && value !== undefined;
+  });
 }
 
 /** True when the property sits in the object under a `serverActions` key. */
@@ -218,7 +240,10 @@ export const nextjsSecurity: RuleModule = {
         ) {
           const options = resolveConstExpr(node.arguments?.[0], context);
           const headers = options === undefined ? undefined : getObjectProperty(options, "headers");
-          if (headers !== undefined) context.report({ node: headers, messageId: "responseHeaders" });
+          // Options in a const can get other headers after it.
+          const isInPlace = options === unwrapExpression(node.arguments?.[0]);
+          const isFixed = isInPlace && isAstNode(headers?.value) && areWrittenOut(headers.value, context);
+          if (headers !== undefined && !isFixed) context.report({ node: headers, messageId: "responseHeaders" });
           return;
         }
         const api = nextHeaders.resolveCallName(callee, context) ?? nextServer.resolveCallName(callee, context);

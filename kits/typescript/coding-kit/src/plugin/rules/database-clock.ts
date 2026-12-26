@@ -1,15 +1,17 @@
 import {
   getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
   getPropertyName,
   getStringValue,
   isAstNode,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
-const DRIZZLE_WRITE_METHODS = new Set(["values", "set", "onConflictDoUpdate"]);
 const TX_START_CLOCK_SQL =
   /\b(?:now\s*\(\s*\)|transaction_timestamp\s*\(\s*\)|statement_timestamp\s*\(\s*\)|current_timestamp\b|localtimestamp\b)/i;
 const PREDICATE_SQL = /(?:<>|!=|<=|>=|[<>]|(?<!=)=(?!=)|\b(?:SELECT|BETWEEN|IS|IN|LIKE|AND|OR|NOT)\b)/i;
@@ -67,22 +69,33 @@ function unwrapBranchValues(rawNode: AstNode | null | undefined): AstNode[] {
   return [node];
 }
 
-function isInsideDrizzleWriteCall(objNode: AstNode): boolean {
-  const parent = objNode.parent;
-  if (parent?.type === "CallExpression") {
-    const callee = unwrapExpression(parent.callee);
-    if (callee?.type === "MemberExpression") {
-      const method = getMemberPropertyName(callee);
-      return method !== undefined && DRIZZLE_WRITE_METHODS.has(method);
+/** What `.values(row)`, `.values([row])`, `db.update(table).set(row)` and `.onConflictDoUpdate({ set: row })` write. */
+function writtenRows(call: AstNode, context: RuleContext): readonly AstNode[] {
+  const callee = unwrapExpression(call.callee);
+  const given = resolveConstExpr(call.arguments?.[0], context);
+  let rows: readonly (AstNode | null | undefined)[] = [];
+  switch (getMemberPropertyName(callee)) {
+    case "values":
+      rows = given?.type === "ArrayExpression" ? (given.elements ?? []) : [given];
+      break;
+    case "set": {
+      // A cache and a `Map` have a `set` too.
+      const update = resolveConstExpr(callee?.object, context);
+      const isUpdate = getMemberPropertyName(unwrapExpression(update?.callee)) === "update";
+      if (isUpdate && update?.arguments?.[0] !== undefined) rows = [given];
+      break;
     }
+    case "onConflictDoUpdate": {
+      const set = getObjectProperty(given, "set")?.value;
+      if (isAstNode(set)) rows = [set];
+      break;
+    }
+    default:
   }
-  if (parent?.type === "ArrayExpression") {
-    return isInsideDrizzleWriteCall(parent);
-  }
-  if (parent?.type === "Property" && getPropertyName(parent.key, Boolean(parent.computed)) === "set") {
-    return parent.parent !== null && parent.parent !== undefined && isInsideDrizzleWriteCall(parent.parent);
-  }
-  return false;
+  return rows.flatMap((row) => {
+    const literal = resolveConstExpr(row, context);
+    return literal?.type === "ObjectExpression" ? [literal] : [];
+  });
 }
 
 export const databaseClock: RuleModule = {
@@ -117,11 +130,33 @@ export const databaseClock: RuleModule = {
     const options = (context.options?.[0] ?? {}) as DatabaseClockOptions;
     const suffix = options.columnSuffix ?? "At";
     const clock = options.clockIdentifier ?? "the database clock";
-    const allowedDefaults = new Set<string>(options.allowDefaultNowColumns ?? ["created_at"]);
+    const allowedDefaults = new Set<string>(options.allowDefaultNowColumns ?? ["created_at", "createdAt"]);
     const sqlTags = new Set<string>(options.sqlTags ?? ["sql"]);
+    /** `const now = new Date()` can go to many columns, and is one mistake. */
+    const reported = new Set<AstNode>();
+
+    const checkRow = (row: AstNode): void => {
+      for (const prop of row.properties ?? []) {
+        if (prop.type !== "Property") continue;
+        const key = getPropertyName(prop.key, Boolean(prop.computed));
+        if (key === undefined || !key.endsWith(suffix)) continue;
+        const val = isAstNode(prop.value) ? resolveConstExpr(prop.value, context) : undefined;
+        for (const branch of unwrapBranchValues(val).map((part) => resolveConstExpr(part, context) ?? part)) {
+          if (reported.has(branch)) continue;
+          if (isNewDateZeroArgs(branch)) {
+            reported.add(branch);
+            context.report({ node: branch, messageId: "appClock", data: { column: key, clock } });
+          } else if (isTxStartClockTemplate(branch, sqlTags)) {
+            reported.add(branch);
+            context.report({ node: branch, messageId: "txStartClock" });
+          }
+        }
+      }
+    };
 
     return {
       CallExpression(node) {
+        for (const row of writtenRows(node, context)) checkRow(row);
         const callee = unwrapExpression(node.callee);
         if (callee?.type !== "MemberExpression" || getMemberPropertyName(callee) !== "defaultNow") return;
         const colName = builtColumn(callee.object);
@@ -131,22 +166,6 @@ export const databaseClock: RuleModule = {
             messageId: "nonCreationDefaultNow",
             data: { column: colName, allowed: [...allowedDefaults].join(", ") },
           });
-        }
-      },
-      ObjectExpression(node) {
-        if (!isInsideDrizzleWriteCall(node)) return;
-        for (const prop of node.properties ?? []) {
-          if (prop.type !== "Property") continue;
-          const key = getPropertyName(prop.key, Boolean(prop.computed));
-          if (key === undefined || !key.endsWith(suffix)) continue;
-          const val = isAstNode(prop.value) ? prop.value : undefined;
-          for (const branch of unwrapBranchValues(val)) {
-            if (isNewDateZeroArgs(branch)) {
-              context.report({ node: branch, messageId: "appClock", data: { column: key, clock } });
-            } else if (isTxStartClockTemplate(branch, sqlTags)) {
-              context.report({ node: branch, messageId: "txStartClock" });
-            }
-          }
         }
       },
     };

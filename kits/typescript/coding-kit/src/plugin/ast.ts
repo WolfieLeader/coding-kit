@@ -62,6 +62,7 @@ export interface AstNode {
   readonly imported?: AstNode | null;
   readonly local?: AstNode | null;
   readonly exported?: AstNode | null;
+  readonly exportKind?: string;
   readonly source?: AstNode | null;
   readonly meta?: AstNode | null;
   readonly tag?: AstNode | null;

@@ -342,9 +342,11 @@ function getStepMethod(step: AstNode, effectNames: ReadonlySet<string>): string 
     : "";
 }
 
-/** The steps after `node` in `node.pipe(...)`. */
+/** The steps after `node` in `node.pipe(...)` and `pipe(node, ...)`. */
 function stepsAfter(node: AstNode): readonly AstNode[] {
   const pipe = node.parent;
+  const [piped, ...steps] = pipe?.arguments ?? [];
+  if (piped === node && getIdentifierName(unwrapExpression(pipe?.callee)) === "pipe") return steps;
   const call = pipe?.type === "MemberExpression" && getMemberPropertyName(pipe) === "pipe" ? pipe.parent : undefined;
   return call?.arguments ?? [];
 }

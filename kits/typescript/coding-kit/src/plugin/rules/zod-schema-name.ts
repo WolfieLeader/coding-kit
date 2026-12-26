@@ -20,7 +20,18 @@ const VALUE_PRODUCING_METHODS = new Set([
   "decodeAsync",
   "encode",
   "encodeAsync",
+  "safeDecode",
+  "safeDecodeAsync",
+  "safeEncode",
+  "safeEncodeAsync",
   "toJSONSchema",
+  // A function that checks its arguments, and an error in another form.
+  "implement",
+  "implementAsync",
+  "flattenError",
+  "formatError",
+  "prettifyError",
+  "treeifyError",
 ]);
 
 interface ZodSchemaNameOptions {
