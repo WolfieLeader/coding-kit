@@ -251,13 +251,48 @@ func (q question) returnsYes(s *httpreq.Scope, ret *ast.ReturnStmt) bool {
 	}
 	given := s.Given(v)
 	for _, value := range given {
-		if value.Pos() < ret.Pos() && typeutil.IsTrue(s.Info, value) && s.Together(value, ret) &&
+		if value.Pos() < ret.Pos() && typeutil.IsTrue(s.Info, value) && s.Together(value, ret) && !q.isReplaced(s, v, value, ret) &&
 			(isAfterFailure(s, value) || len(given) == 1 && isAfterFailure(s, ret)) {
 			return true
 		}
 	}
 	return false
 }
+
+// isReplaced reports whether every way from value to ret gives v another answer, one that isn't made of the first:
+// ok = cached(), and not ok = ok || cached().
+func (q question) isReplaced(s *httpreq.Scope, v *types.Var, value ast.Expr, ret *ast.ReturnStmt) bool {
+	for n := range ast.Preorder(q.body) {
+		var list []ast.Stmt
+
+		switch n := n.(type) {
+		case *ast.BlockStmt:
+			list = n.List
+		case *ast.CaseClause:
+			list = n.Body
+		case *ast.CommClause:
+			list = n.Body
+		}
+
+		if !contains(n, value) && !contains(n, ret) {
+			continue
+		}
+
+		if slices.ContainsFunc(list, func(stmt ast.Stmt) bool {
+			assign, ok := stmt.(*ast.AssignStmt)
+
+			return ok && value.End() <= assign.Pos() && assign.End() <= ret.Pos() &&
+				slices.ContainsFunc(assign.Lhs, func(to ast.Expr) bool { return s.Var(to) == v }) &&
+				!slices.ContainsFunc(assign.Rhs, func(from ast.Expr) bool { return typeutil.Uses(s.Info, from, v) })
+		}) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func contains(around, n ast.Node) bool { return around.Pos() <= n.Pos() && n.End() <= around.End() }
 
 func isAfterFailure(s *httpreq.Scope, n ast.Node) bool {
 	facts := s.When(n)

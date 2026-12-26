@@ -342,10 +342,9 @@ func assigns(s *httpreq.Scope, isIt func(ast.Expr) bool) bool {
 // staysEndless reports token := jwt.New(method) that is signed here, when nothing here gives it an end.
 func staysEndless(s *httpreq.Scope, made *ast.CallExpr) bool {
 	isSigned := false
+	isIt := func(e ast.Expr) bool { return s.IsMadeOf(e, made) }
 
 	for call, fn := range s.Calls {
-		isIt := func(e ast.Expr) bool { return s.IsMadeOf(e, made) }
-
 		switch {
 		case call == made:
 		case fn.Name() == "SignedString" && isIt(receiver(call)):
@@ -358,9 +357,9 @@ func staysEndless(s *httpreq.Scope, made *ast.CallExpr) bool {
 	return isSigned && !assigns(s, func(to ast.Expr) bool {
 		switch to := to.(type) {
 		case *ast.SelectorExpr:
-			return to.Sel.Name == "ExpiresAt" || to.Sel.Name == "Claims"
+			return (to.Sel.Name == "ExpiresAt" || to.Sel.Name == "Claims") && isIt(to.X)
 		case *ast.IndexExpr:
-			return maySetExp(s, to)
+			return maySetExp(s, to) && isIt(to.X)
 		}
 
 		return false

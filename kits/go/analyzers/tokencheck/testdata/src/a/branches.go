@@ -116,6 +116,29 @@ func countsElsewhere(id string, key []byte, seen map[string]int) (string, error)
 	return token.SignedString(key)
 }
 
+// The end of something else is not the end of this token.
+func endsElsewhere(id string, key []byte, cache map[string]any, session *claims) (string, error) {
+	token := jwt.New(jwt.SigningMethodHS256) // want `this token has no end`
+	cache[id] = 1
+	cache["exp"] = 2
+	session.ExpiresAt = jwt.NewNumericDate(time.Now())
+
+	return token.SignedString(key)
+}
+
+func endsHere(key []byte, at time.Time) (string, string) {
+	byName := jwt.New(jwt.SigningMethodHS256)
+	mine, _ := byName.Claims.(jwt.MapClaims)
+	mine["exp"] = at.Unix()
+	first, _ := byName.SignedString(key)
+
+	atOnce := jwt.New(jwt.SigningMethodHS256)
+	atOnce.Claims.(jwt.MapClaims)["exp"] = at.Unix()
+	second, _ := atOnce.SignedString(key)
+
+	return first, second
+}
+
 func (c *claims) setExpiry(ttl time.Duration) {
 	c.ExpiresAt = jwt.NewNumericDate(time.Now().Add(ttl))
 }
