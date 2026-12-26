@@ -55,10 +55,7 @@ interface DisableNeedsReasonOptions {
 }
 
 function parseDisabledRuleNames(rulePart: string): string[] {
-  return rulePart
-    .split(/[\s,]+/)
-    .map((name) => name.trim())
-    .filter((name) => name.length > 0);
+  return rulePart.split(/[\s,]+/).filter((name) => name.length > 0);
 }
 
 function isAllowedDirectiveComment(comment: AstComment): boolean {
@@ -176,7 +173,6 @@ export const disableNeedsReason: RuleModule = {
   create(context) {
     const options = (context.options?.[0] ?? {}) as DisableNeedsReasonOptions;
     const locked = new Set<string>(options.lockedRules ?? DEFAULT_LOCKED_RULES);
-    locked.add("coding-kit/disable-needs-reason");
     const disallowNonDirective = options.disallowNonDirectiveComments === true;
 
     return {

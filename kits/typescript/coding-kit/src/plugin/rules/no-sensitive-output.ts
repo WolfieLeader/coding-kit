@@ -1,4 +1,5 @@
 import {
+  splitWords,
   createBunTracker,
   enclosingFunction,
   findVariable,
@@ -196,18 +197,9 @@ interface NoSensitiveOutputOptions {
   readonly forbidErrorMessageInLogs?: boolean;
 }
 
-function splitIdentifierWords(name: string): string[] {
-  return name
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/(?<![A-Z])([A-Z]+)([A-Z][a-z])/g, "$1 $2")
-    .split(/[^a-zA-Z0-9]+/)
-    .filter((w) => w.length > 0)
-    .map((w) => w.toLowerCase());
-}
-
 /** `secret.secret_name`, `token.expiresAt`: the field describes the secret it belongs to and does not hold it. */
 function describesValue(name: string): boolean {
-  const words = splitIdentifierWords(name);
+  const words = splitWords(name);
   const last = words.at(-1) ?? "";
   return SAFE_METADATA_WORDS.has(last) && (words.length === 1 || !VALUE_WORDS.has(last));
 }
@@ -216,12 +208,12 @@ const lastTwo = (words: readonly string[]): string => words.slice(-2).join("");
 
 /** The hash that a name ends in: `user.passwordHash`, `reset_token_hash` and `api_key_hash`. */
 function secretHash(name: string): string | undefined {
-  const words = splitIdentifierWords(name);
+  const words = splitWords(name);
   return SECRET_HASHES.find((hash) => hash === lastTwo(words) || hash === words.slice(-3).join(""));
 }
 
 function isSensitiveName(name: string, sensitiveWords: ReadonlySet<string>): boolean {
-  const words = splitIdentifierWords(name);
+  const words = splitWords(name);
   if (words.length === 0) return false;
   const first = words[0];
   if (first !== undefined && SAFE_FLAG_PREFIXES.has(first)) return false;
@@ -253,7 +245,7 @@ const NEVER_ANSWERED = new Set([
 ]);
 
 function isAnswerable(name: string): boolean {
-  const words = splitIdentifierWords(name);
+  const words = splitWords(name);
   if (secretHash(name) !== undefined || NEVER_ANSWERED.has(lastTwo(words))) return false;
   return !words.some((word) => NEVER_ANSWERED.has(word));
 }
@@ -514,7 +506,7 @@ function emitsSecret(name: string, cfg: InspectConfig): boolean {
   if (!isSensitiveName(name, cfg.sensitiveWords)) return false;
   if (cfg.sink === "log" || !isAnswerable(name)) return true;
   // `tokenResponse.body` is what another server answered.
-  return cfg.isBody === true && namesSecret(name) && !splitIdentifierWords(name).some((word) => FOR_THE_PAGE.has(word));
+  return cfg.isBody === true && namesSecret(name) && !splitWords(name).some((word) => FOR_THE_PAGE.has(word));
 }
 
 /** They take a text. In `c.json(apiKey)` and `res.send(apiKey)`, the name can be a row's, with the columns it may show. */
@@ -601,7 +593,7 @@ function isGuessedHash(key: string, value: AstNode | undefined, cfg: InspectConf
 function isStoredHash(key: string, value: AstNode | undefined, cfg: InspectConfig): boolean {
   const name = getIdentifierName(value) ?? getMemberPropertyName(value) ?? "";
   const holdsHash =
-    secretHash(name) !== undefined || (secretHash(key) !== undefined && splitIdentifierWords(name).at(-1) === "hash");
+    secretHash(name) !== undefined || (secretHash(key) !== undefined && splitWords(name).at(-1) === "hash");
   return holdsHash && !isHashMadeHere([key, name], value, cfg);
 }
 
@@ -872,8 +864,7 @@ export const noSensitiveOutput: RuleModule = {
         visitSink(node);
       },
       CatchClause(node) {
-        const param = (node as AstNode & { readonly param?: AstNode | null }).param;
-        catchParamStack.push(getIdentifierName(param));
+        catchParamStack.push(getIdentifierName(node.param));
       },
       "CatchClause:exit"() {
         catchParamStack.pop();

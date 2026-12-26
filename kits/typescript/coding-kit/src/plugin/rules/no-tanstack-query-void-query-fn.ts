@@ -1,4 +1,5 @@
 import {
+  FUNCTION_TYPES,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -27,13 +28,7 @@ function returnsExplicitValue(fn: AstNode): boolean {
   }
   const state = { hasExitValue: false };
   walkAst(body, (child) => {
-    if (
-      child.type === "FunctionDeclaration" ||
-      child.type === "FunctionExpression" ||
-      child.type === "ArrowFunctionExpression"
-    ) {
-      return false;
-    }
+    if (FUNCTION_TYPES.has(child.type)) return false;
     if (child.type === "ReturnStatement") {
       if (child.argument !== null && child.argument !== undefined && !isUndefinedNode(child.argument)) {
         state.hasExitValue = true;

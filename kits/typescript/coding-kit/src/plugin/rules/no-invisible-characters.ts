@@ -1,4 +1,4 @@
-import { getIdentifierName, walkAst, type AstNode, type RuleModule } from "../ast.ts";
+import { walkAst, type AstNode, type RuleModule } from "../ast.ts";
 
 /**
  * Flags Trojan Source BiDi override characters (CVE-2021-42574), invisible zero-width formatting
@@ -119,8 +119,8 @@ export const noInvisibleCharacters: RuleModule = {
     /** The names reported, so that the text's own search doesn't report them again. */
     const names: (readonly [number, number])[] = [];
     const checkIdentifier = (node: AstNode): void => {
-      const name = typeof node.name === "string" ? node.name : getIdentifierName(node);
-      if (name === undefined) return;
+      const { name } = node;
+      if (typeof name !== "string") return;
       const hit = findInvisibleInIdentifier(name);
       if (hit !== undefined) {
         names.push(node.range);

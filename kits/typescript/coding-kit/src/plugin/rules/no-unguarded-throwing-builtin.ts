@@ -1,4 +1,6 @@
 import {
+  isAstNode,
+  FUNCTION_TYPES,
   bindingOf,
   configRelativePaths,
   getIdentifierName,
@@ -42,12 +44,6 @@ const IN_PLACE_ARRAY_METHODS = new Set([
   "sort",
   "toSorted",
 ]);
-
-function isFunctionNode(node: AstNode): boolean {
-  return (
-    node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression"
-  );
-}
 
 /** `JSON.parse(JSON.stringify(row))`, also with one call around the inner one: the text was written a moment ago. */
 function isOwnJson(node: AstNode | undefined, context: RuleContext): boolean {
@@ -207,14 +203,9 @@ function isInsideGuardedTry(node: AstNode, context: RuleContext, seen = new Set<
     child = current, current = current.parent
   ) {
     if (current.type === "TryStatement") {
-      const tryBlock = (current as AstNode & { readonly block?: AstNode | null; readonly handler?: AstNode | null })
-        .block;
-      const handler = (current as AstNode & { readonly handler?: AstNode | null }).handler;
-      if (tryBlock === child && handler !== null && handler !== undefined) {
-        return true;
-      }
+      if (current.block === child && isAstNode(current.handler)) return true;
     }
-    if (isFunctionNode(current) && !runsInPlace(current)) {
+    if (FUNCTION_TYPES.has(current.type) && !runsInPlace(current)) {
       if (isEffectTryCallback(current)) return true;
       if (current.generator === true || seen.has(current)) return false;
       seen.add(current);

@@ -71,14 +71,7 @@ function hasDirectCleanupReturn(callback: AstNode): boolean {
   let found = false;
   walkAst(body, (current) => {
     if (found) return false;
-    if (
-      current !== body &&
-      (current.type === "ArrowFunctionExpression" ||
-        current.type === "FunctionExpression" ||
-        current.type === "FunctionDeclaration")
-    ) {
-      return false;
-    }
+    if (FUNCTION_TYPES.has(current.type)) return false;
     if (current.type === "ReturnStatement" && returnsCleanupValue(current.argument)) {
       found = true;
       return false;

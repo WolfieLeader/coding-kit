@@ -305,8 +305,7 @@ export const noRealTimeWaitInTests: RuleModule = {
           const local = getIdentifierName(spec.local);
           if (local === undefined) continue;
           if (spec.type === "ImportSpecifier") {
-            const importedNode = (spec as AstNode & { readonly imported?: AstNode | null }).imported;
-            const imported = getIdentifierName(importedNode) ?? getStringValue(importedNode) ?? local;
+            const imported = getPropertyName(spec.imported) ?? local;
             if (TIMERS.has(imported)) importedTimerFns.set(local, imported);
           } else {
             importedTimerNamespaces.add(local);

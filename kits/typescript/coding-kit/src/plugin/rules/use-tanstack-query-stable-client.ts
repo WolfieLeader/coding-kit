@@ -1,4 +1,4 @@
-import { getIdentifierName, nameOf, unwrapExpression, type AstNode, type RuleModule } from "../ast.ts";
+import { FUNCTION_TYPES, getIdentifierName, nameOf, unwrapExpression, type AstNode, type RuleModule } from "../ast.ts";
 
 const COMPONENT_NAME = /^[A-Z][A-Za-z0-9]*$/;
 const WRAPPERS = new Set(["forwardRef", "memo"]);
@@ -22,11 +22,7 @@ function isInsideStableHookInitializer(node: AstNode, boundaryFn: AstNode): bool
 
 function findEnclosingReactComponent(node: AstNode): AstNode | undefined {
   for (let cur = node.parent; cur !== null && cur !== undefined; cur = cur.parent) {
-    if (
-      cur.type === "FunctionDeclaration" ||
-      cur.type === "FunctionExpression" ||
-      cur.type === "ArrowFunctionExpression"
-    ) {
+    if (FUNCTION_TYPES.has(cur.type)) {
       const name = getFunctionName(cur);
       if (name !== undefined && COMPONENT_NAME.test(name)) {
         return cur;

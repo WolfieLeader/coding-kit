@@ -287,7 +287,7 @@ function isBindingMember(tag: AstNode): boolean {
 function isSqlTaggedExpression(node: AstNode | undefined, sqlTags: ReadonlySet<string>): boolean {
   const target = unwrapExpression(node);
   if (target?.type !== "TaggedTemplateExpression") return false;
-  const tag = unwrapExpression((target as AstNode & { readonly tag?: AstNode | null }).tag);
+  const tag = unwrapExpression(target.tag);
   const method = tag?.type === "MemberExpression" ? getMemberPropertyName(tag) : undefined;
   if (tag?.type === "MemberExpression") return BINDING_TAGS.has(method ?? "") || isBindingMember(tag);
   const name = getIdentifierName(tag);
@@ -392,8 +392,7 @@ export const noRawSqlSinks: RuleModule = {
           const local = getIdentifierName(spec.local);
           if (local === undefined) continue;
           if (spec.type === "ImportSpecifier") {
-            const importedNode = (spec as AstNode & { readonly imported?: AstNode | null }).imported;
-            const imported = getIdentifierName(importedNode) ?? getStringValue(importedNode);
+            const imported = getPropertyName(spec.imported);
             if (imported === "sql") {
               sqlTags.add(local);
               sqlObjectAliases.add(local);
