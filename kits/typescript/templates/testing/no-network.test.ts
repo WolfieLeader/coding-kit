@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { installNoNetworkGuard, isLoopbackUrl } from "./no-network.setup.ts";
+
+// `setupFiles` only imports the file, so the import above has to block by itself.
+it("blocks fetch as soon as the file is imported", async () => {
+  await expect(globalThis.fetch("https://api.invalid/v1/users")).rejects.toThrow(
+    /Blocked outbound network call in unit test/,
+  );
+});
 
 describe("no-network unit test guard", () => {
   it("recognizes loopback URLs and rejects external hosts", () => {
@@ -22,5 +29,24 @@ describe("no-network unit test guard", () => {
       restore();
     }
     expect(globalThis.fetch).toBe(original);
+  });
+
+  // The import has put its own guard in place already.
+  it("lets a host through that a second call allows, and blocks it again on teardown", async () => {
+    const real = vi.fn<typeof fetch>(() => Promise.resolve(new Response("ok")));
+    vi.stubGlobal("fetch", real);
+    vi.resetModules();
+    try {
+      const setup = await import("./no-network.setup.ts");
+      const restore = setup.installNoNetworkGuard({ allowHosts: ["api.example.com"] });
+      const answer = await globalThis.fetch("https://api.example.com/v1/users");
+      await expect(answer.text()).resolves.toBe("ok");
+      await expect(globalThis.fetch("https://other.example.com/")).rejects.toThrow(/Blocked outbound/);
+      restore();
+      await expect(globalThis.fetch("https://api.example.com/v1/users")).rejects.toThrow(/Blocked outbound/);
+      expect(real).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

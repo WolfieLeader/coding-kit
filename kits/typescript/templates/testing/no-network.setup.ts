@@ -1,7 +1,7 @@
 /**
  * Copy-and-adapt Vitest setup file that refuses outbound non-loopback network calls in unit tests.
  *
- * Wire via `setupFiles: ["./tests/no-network.setup.ts"]` in `vitest.config.ts`.
+ * Wire via `setupFiles: ["./tests/no-network.setup.ts"]` in `vitest.config.ts`: the last line turns it on.
  * Loopback hosts (`localhost`, `127.0.0.1`, `::1`, `[::1]`) stay permitted for local test servers.
  */
 
@@ -12,8 +12,12 @@ export function isLoopbackUrl(input: string | URL | Request): boolean {
   return URL.canParse(raw) && LOOPBACK_HOSTS.has(new URL(raw).hostname.toLowerCase());
 }
 
+/** From before the last line of this file, so that no guard asks another one. */
+const originalFetch = globalThis.fetch;
+
+/** Call it again in a test to let `allowHosts` through: `const restore = installNoNetworkGuard({ allowHosts: […] })`. */
 export function installNoNetworkGuard(options: { readonly allowHosts?: readonly string[] } = {}): () => void {
-  const originalFetch = globalThis.fetch;
+  const previousFetch = globalThis.fetch;
   const extraAllowed = new Set((options.allowHosts ?? []).map((h) => h.toLowerCase()));
 
   const guardedFetch: typeof fetch = (input, init) => {
@@ -32,6 +36,8 @@ export function installNoNetworkGuard(options: { readonly allowHosts?: readonly 
 
   globalThis.fetch = guardedFetch;
   return () => {
-    globalThis.fetch = originalFetch;
+    globalThis.fetch = previousFetch;
   };
 }
+
+installNoNetworkGuard();
