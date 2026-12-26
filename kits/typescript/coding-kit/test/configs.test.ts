@@ -1064,6 +1064,7 @@ describe("knipConfig()", () => {
       "**/*.gen.ts": ["files", "exports"],
       "**/routeTree.gen.ts": ["files"],
       "worker-configuration.d.ts": ["files"],
+      ".claude/hooks/*": ["files"],
       "src/api.ts": ["types"],
     });
     expect(config.rules?.files).toBe("error");

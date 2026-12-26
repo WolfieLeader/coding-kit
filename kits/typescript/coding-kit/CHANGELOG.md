@@ -18,12 +18,13 @@ All notable changes to `coding-kit` are documented in this file.
 - **`no-style-assertions` reads more ways to ask for a class:** a pattern (`expect(html).toMatch(/min-h-14/)`), `assert.match(html, …)`, and `.includes()` or `.match()` inside `assert(…)` or behind a name that a test asserts.
 - **`no-mocked-api-in-journeys` follows a route's pattern to a `const` of the file,** also in parts: `` `${api}/orders` ``.
 - **`defineCodingKitConfig()` takes `typeCheck: true`** (default `false`) to run Oxlint type-checking in the same pass.
-- **`repo/claude/hooks/git-restore.mts` stops `git restore src/a.ts`,** which throws away changes that no commit has, also behind `xargs`, `time` or `do`. A deny rule can't tell it from `git restore --staged`, which still passes. Copy it to `.claude/hooks/` with the new `settings.json`: from Claude Code v2.1.295 on, a missing hook stops the command.
+- **`repo/claude/hooks/git-restore.mts` stops `git restore src/a.ts`,** which throws away changes that no commit has, also behind `xargs`, `time` or `do`. A deny rule can't tell it from `git restore --staged`, which still passes. Copy it to `.claude/hooks/` with the new `settings.json`: from Claude Code v2.1.295 on, a missing hook stops the command. Add `.claude/hooks/*.mts` to `include` in your `tsconfig.json`, so that Oxlint knows its types.
 - **`repo/claude` stops `git checkout <file>`, `git checkout <ref> <file>` and a forced `git checkout`,** and denies pushed release tags, forced pushes, `clean -f`, `stash drop`, `checkout .` and `switch -f` with `git -C <folder>` too. Copy `settings.json` and `hooks/git-restore.mts` together.
 - **`repo/verify/suite-lock.ts` reads `SUITE_LOCK_DIR`,** or takes `lockDir`, so a test never touches the lock that your worktrees share.
 - **`github-actions/templates/publish-npm.yml` writes the GitHub Release** from the `## <version>` section of `CHANGELOG.md`, and refuses a tag without one before it publishes. The kit's README lists the settings [to make before the first release](https://github.com/WolfieLeader/coding-kit/blob/main/kits/github-actions/README.md#before-the-first-npm-release).
 
 ### Changed
+- **`knipConfig()` no longer calls the hooks in `.claude/hooks/` unused files.** `settings.json` runs them, and Knip can't see that.
 - **`repo/claude/settings.json` closes more ways to lose work:** `git checkout main -- src/a.ts`, and `git -C <path>` before `checkout --`, `push --tags` or `push --follow-tags`. It also stops a pushed Go module tag, such as `api/v0.4.0`. It asks before every form of `git worktree remove -f`.
 - **`repo/verify/check-diff-integrity.ts` lists changes to more files that decide what passes,** such as `scripts/verify-cli.ts`, `Makefile`, `zizmor.yml` and `tools/tools.tsv`.
 - **`repo/verify/suite-lock.ts` lets a run inside another run wait half as long.** It waits for a lock that the outer run holds, and now says so while that one still listens.

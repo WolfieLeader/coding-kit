@@ -323,7 +323,7 @@ function bashCallOf(input: unknown): { readonly command: string; readonly cwd: s
 
 /** Only 2 stops the command: after any other code it can run. */
 function stop(reason: string): void {
-  console.error(reason);
+  process.stderr.write(`${reason}\n`);
   process.exitCode = 2;
 }
 

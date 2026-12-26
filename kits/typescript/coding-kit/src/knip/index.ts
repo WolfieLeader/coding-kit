@@ -21,11 +21,12 @@ export const DEFAULT_KNIP_RULES: NonNullable<KnipConfiguration["rules"]> = {
   cycles: "error",
 };
 
-/** Generated files, which may have no importer. */
+/** Files that may have no importer: generated ones, and the hooks that `.claude/settings.json` runs. */
 export const DEFAULT_KNIP_IGNORE_FILES: readonly string[] = [
   "**/*.gen.ts",
   "**/routeTree.gen.ts",
   "worker-configuration.d.ts",
+  ".claude/hooks/*",
 ];
 
 export function knipConfig(overrides: KnipConfiguration = {}): KnipConfiguration {
