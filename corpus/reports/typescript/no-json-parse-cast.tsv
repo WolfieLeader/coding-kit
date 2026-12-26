@@ -24,6 +24,7 @@ real	kitlangton/motel/src/daemon.ts:201:11	another release of the daemon may hav
 real	kitlangton/motel/src/httpListPolicy.ts:57:10	the cursor comes with the request, and nothing checks it
 real	kitlangton/motel/src/registry.ts:79:18	other versions write this registry, url and version are never checked
 false	kitlangton/motel/src/services/TelemetryStore.ts:231:18	a column that the same code writes
+real	midday-ai/midday/apps/dashboard/src/utils/columns.ts:25:43	the cookie outlives releases, and an order that is no list breaks the table
 real	midday-ai/midday/packages/cache/src/redis-client.ts:56:14	shared Redis values cast to any type, old shapes survive a deploy
 real	midday-ai/midday/packages/cli/src/config/store.ts:43:12	credentials file on disk may be old or edited, fields unchecked
 real	midday-ai/midday/packages/cli/src/config/store.ts:66:12	another release may have written this file

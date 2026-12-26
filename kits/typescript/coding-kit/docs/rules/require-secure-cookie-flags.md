@@ -35,3 +35,5 @@ const cookie = Cookies.makeCookie("sid", session, { httpOnly: true, secure: true
 ## Details
 
 Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers, `setCookie()` calls, Astro's `Astro.cookies.set` / `context.cookies.set` and Effect's `Cookies.makeCookie`/`set`/`setAll` and `HttpServerResponse.setCookie`/`setCookies` (allows `httpOnly: false` with `secure: true` + `sameSite` on a cookie that page scripts must read, such as a CSRF token, and not on one that signs someone in). A cookie whose whole value is written in the code (`locale=en`), or that holds a visitor's choice by its name (`theme`, `sidebar_state`), passes, unless its name signs someone in.
+
+In Next.js, `(await cookies()).set(…)`, `jar.set(…)` after `const jar = await cookies()` and `response.cookies.set(…)` are read when the cookie's name signs someone in (`session`, `auth-token`). A call that takes the cookie away needs no flags: an empty value there, and `maxAge: 0`, a negative `maxAge` or `expires: new Date(0)` anywhere.

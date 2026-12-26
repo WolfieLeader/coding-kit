@@ -1,6 +1,7 @@
 import {
   FUNCTION_TYPES,
   closest,
+  collectPatternIdentifiers,
   enclosingFunction,
   findVariable,
   getIdentifierName,
@@ -44,12 +45,18 @@ const TEST_MODIFIERS = new Set([
   "scoped",
   "scopedLive",
 ]);
+/** The members of `test` that run the test once per row. */
+const TAKES_TABLE = new Set(["each", "for"]);
+/** The members of `test` whose call gives a function that declares a test: `test.each(cases)("%s", …)`. */
+const MAKES_TEST = new Set([...TAKES_TABLE, "skipIf", "runIf"]);
 /**
  * Helpers named for a check, and waits that throw when the thing never happens: `page.waitForURL`, `vi.waitUntil`.
  * `page.waitForTimeout` only sleeps, and the `waitUntil` of a Worker's context returns nothing. `checkoutCart()` buys.
  */
 const ASSERTION_HELPER_PATTERN =
   /(?:^|[^a-z])(?:expect|assert|verify|check(?!out(?!come|put))|should|must|waitFor(?!Timeout))/i;
+/** The check at the end of a longer name: `renderAndExpect`, `saveAndVerify`. `toggleCheckbox` checks nothing. */
+const ENDS_IN_CHECK = /[a-z\d](?:Expect|Assert)(?![a-z])|[a-z\d]And(?:Verify|Check)(?![a-z])/;
 /** A module that sets the test up. */
 const TEST_HELPERS = /(?:^|[/._-])(?:fake|fixture|harness|helper|lib|mock|setup|stub|support|test)s?(?:[/._-]|$)/i;
 const PAUSES = new Set(["delay", "pause", "setTimeout", "sleep", "waitForTimeout"]);
@@ -111,25 +118,36 @@ function comparesWithItself(actual: AstNode, matcher: string, expected: AstNode,
   return isSame;
 }
 
+/** `run` in `test.each(cases)("%s", (_name, run) => run())`: the row brings the check. */
+function callsOwnParameter(callback: AstNode): boolean {
+  const names = new Set<string>();
+  for (const param of callback.params ?? []) collectPatternIdentifiers(param, names);
+  let calls = false;
+  walkAst(isAstNode(callback.body) ? callback.body : undefined, (node) => {
+    calls ||= node.type === "CallExpression" && names.has(getRootIdentifierName(node.callee) ?? "");
+    return !calls;
+  });
+  return calls;
+}
+
 function getTestCallback(node: AstNode): AstNode | undefined {
-  const callee = unwrapExpression(node.callee);
-  if (callee === undefined) return undefined;
-  const root = getRootIdentifierName(callee);
-  if (root === undefined || !TEST_CALL_NAMES.has(root)) return undefined;
-
-  for (let part = callee; part.type === "MemberExpression";) {
-    const object = unwrapExpression(part.object);
-    if (object === undefined || !TEST_MODIFIERS.has(getMemberPropertyName(part) ?? "")) return undefined;
-    part = object;
+  let part = unwrapExpression(node.callee);
+  let hasTable = false;
+  while (part !== undefined && part.type !== "Identifier") {
+    // `test.each(cases)` and `` test.each`…` `` are called to get the function that declares the test.
+    const made = part.type === "CallExpression" ? part.callee : part.tag;
+    const member = unwrapExpression(made) ?? part;
+    const name = getMemberPropertyName(member) ?? "";
+    if (!(made == null ? TEST_MODIFIERS : MAKES_TEST).has(name)) return undefined;
+    hasTable ||= TAKES_TABLE.has(name);
+    part = unwrapExpression(member.object);
   }
+  if (!TEST_CALL_NAMES.has(getIdentifierName(part) ?? "")) return undefined;
 
-  for (const arg of node.arguments ?? []) {
-    const target = unwrapExpression(arg);
-    if (target?.type === "ArrowFunctionExpression" || target?.type === "FunctionExpression") {
-      return target;
-    }
-  }
-  return undefined;
+  const callback = (node.arguments ?? [])
+    .map((arg) => unwrapExpression(arg))
+    .find((arg) => arg?.type === "ArrowFunctionExpression" || arg?.type === "FunctionExpression");
+  return callback !== undefined && hasTable && callsOwnParameter(callback) ? undefined : callback;
 }
 
 /**
@@ -141,6 +159,13 @@ const CLAIMS_NO_THROW =
 
 interface NoUnfailableTestOptions {
   readonly assertFunctionNames?: readonly string[];
+  readonly duplicateBody?: boolean;
+  readonly resultShapeOnly?: boolean;
+}
+
+function namesCheck(name: string | undefined, extraAssertNames: ReadonlySet<string>): boolean {
+  if (name === undefined) return false;
+  return ASSERTION_HELPER_PATTERN.test(name) || ENDS_IN_CHECK.test(name) || extraAssertNames.has(name);
 }
 
 /** The function that `name(…)` calls, when this file declares it. */
@@ -287,8 +312,8 @@ function hasAnyAssertionOrHelper(
       const root = getRootIdentifierName(callee);
       const method = getMemberPropertyName(callee);
       if (
-        (root !== undefined && (ASSERTION_HELPER_PATTERN.test(root) || extraAssertNames.has(root))) ||
-        (method !== undefined && (ASSERTION_HELPER_PATTERN.test(method) || extraAssertNames.has(method))) ||
+        namesCheck(root, extraAssertNames) ||
+        namesCheck(method, extraAssertNames) ||
         ((method ?? root) === "waitUntil" && current.parent?.type === "AwaitExpression")
       ) {
         found = true;
@@ -305,6 +330,35 @@ function hasAnyAssertionOrHelper(
   return found;
 }
 
+/** `expect(user).toBeDefined()`: passes for any user. `expect(a === b).toBeTruthy()` compares two values. */
+function asksForShape(expectCall: AstNode, matcher: AstNode): boolean {
+  const name = getMemberPropertyName(matcher) ?? "";
+  if (getMemberPropertyName(unwrapExpression(matcher.object)) === "not") return name === "toThrow";
+  const actual = unwrapExpression(expectCall.arguments?.[0])?.type;
+  if (name === "toBeTruthy") return actual !== "BinaryExpression" && actual !== "UnaryExpression";
+  return name === "toBeDefined" || name === "toHaveBeenCalled";
+}
+
+/** Whether every check of a test asks only that there is a result, and none asks which. */
+function checksOnlyShape(callback: AstNode, extraAssertNames: ReadonlySet<string>, context: RuleContext): boolean {
+  /** For each check, whether it only asks for a shape. */
+  const checks: boolean[] = [];
+  walkAst(isAstNode(callback.body) ? callback.body : undefined, (node) => {
+    const callee = node.type === "CallExpression" ? unwrapExpression(node.callee) : undefined;
+    if (callee === undefined) return;
+    const expectCall = findExpectCall(callee);
+    const names = [getRootIdentifierName(callee), getMemberPropertyName(callee)];
+    if (expectCall !== undefined) {
+      checks.push(asksForShape(expectCall, callee));
+    } else if (names[0] !== "expect") {
+      const local = localFunction(callee, context);
+      const checksInside = local !== undefined && hasAnyAssertionOrHelper(local, extraAssertNames, context);
+      if (checksInside || names.some((name) => namesCheck(name, extraAssertNames))) checks.push(false);
+    }
+  });
+  return checks.length > 0 && checks.every(Boolean);
+}
+
 export const noUnfailableTest: RuleModule = {
   meta: {
     type: "problem",
@@ -315,6 +369,10 @@ export const noUnfailableTest: RuleModule = {
     messages: {
       noAssertion:
         "This test calls code, waits for nothing and checks nothing, so it passes even if behavior breaks. Add an `expect(...)` on the outcome.",
+      duplicateBody:
+        "This test does the same as {{first}} above it, so its own case is never tested. Give it the input that its name promises, or delete it.",
+      resultShapeOnly:
+        "This test only checks that there is a result, so it passes for a wrong one. Compare the result with the value it should have.",
       constant:
         "expect() receives a constant value so this assertion cannot fail; pass the value computed by the code under test.",
       neverNegative:
@@ -332,6 +390,8 @@ export const noUnfailableTest: RuleModule = {
             type: "array",
             items: { type: "string" },
           },
+          duplicateBody: { type: "boolean" },
+          resultShapeOnly: { type: "boolean" },
         },
         additionalProperties: false,
       },
@@ -340,6 +400,23 @@ export const noUnfailableTest: RuleModule = {
   create(context) {
     const options = (context.options?.[0] ?? {}) as NoUnfailableTestOptions;
     const extraAssertNames = new Set<string>(options.assertFunctionNames ?? []);
+    /** The tests of one block, by all that they are but their names. Another group may set up another state. */
+    const testsOf = new WeakMap<AstNode, Map<string, string>>();
+
+    /** The name of the test before this one that is the same but for its name. */
+    const sameTest = (test: AstNode): string | undefined => {
+      const block = test.parent?.type === "ExpressionStatement" ? test.parent.parent : undefined;
+      const [title, ...rest] = test.arguments ?? [];
+      if (block == null || title === undefined) return undefined;
+      const { getText } = context.sourceCode;
+      const name = getText(title);
+      const body = [test.callee ?? test, ...rest].map((part) => getText(part)).join("\n");
+      const tests = testsOf.get(block) ?? new Map<string, string>();
+      testsOf.set(block, tests);
+      const first = tests.get(body);
+      if (first === undefined) tests.set(body, name);
+      return first === name ? undefined : first;
+    };
 
     return {
       CallExpression(node) {
@@ -351,6 +428,18 @@ export const noUnfailableTest: RuleModule = {
           !hasAnyAssertionOrHelper(testCallback, extraAssertNames, context)
         ) {
           context.report({ node, messageId: "noAssertion" });
+          return;
+        }
+        if (testCallback !== undefined) {
+          const first = options.duplicateBody === false ? undefined : sameTest(node);
+          if (first !== undefined) context.report({ node, messageId: "duplicateBody", data: { first } });
+          if (
+            options.resultShapeOnly === true &&
+            !claimsNoThrow &&
+            checksOnlyShape(testCallback, extraAssertNames, context)
+          ) {
+            context.report({ node, messageId: "resultShapeOnly" });
+          }
           return;
         }
 

@@ -271,7 +271,25 @@ function namesIn(value: AstNode): readonly string[] {
   return names.filter((name) => !/^on[A-Z]/.test(name));
 }
 
-/** The first call that adds an entry per caller to a collection from which nothing is ever taken out. */
+interface Add {
+  readonly node: AstNode;
+  /** The entry's parts, with the one that tells entries apart first. */
+  readonly entry: readonly AstNode[];
+}
+
+/** What `seen.set(id, user)` and `seen[id] = user` add, for the member that reads the collection. */
+function addedBy(member: AstNode): Add | undefined {
+  const use = member.parent;
+  if (use?.type === "AssignmentExpression" && use.left === member && member.computed === true) {
+    return { node: use, entry: [member.property, use.right].filter(isAstNode) };
+  }
+  const isCall = use?.type === "CallExpression" && use.callee === member;
+  return isCall && ADDS.has(getMemberPropertyName(member) ?? "")
+    ? { node: use, entry: use.arguments ?? [] }
+    : undefined;
+}
+
+/** The first write that adds an entry per caller to a collection from which nothing is ever taken out. */
 function growsPerCall(variable: ScopeVariable, context: RuleContext): AstNode | undefined {
   let adds: AstNode | undefined;
   for (const { identifier, init } of variable.references) {
@@ -279,19 +297,20 @@ function growsPerCall(variable: ScopeVariable, context: RuleContext): AstNode | 
     const member = identifier.parent;
     // Passed on or replaced: other code may empty it.
     if (member?.type !== "MemberExpression" || member.object !== identifier) return undefined;
-    const method = getMemberPropertyName(member);
-    if (BOUNDS.has(method ?? "")) return undefined;
-    const call = member.parent;
-    if (call?.type !== "CallExpression" || call.callee !== member || !ADDS.has(method ?? "")) continue;
+    // `seen.delete(id)` and `delete seen[id]`.
+    const isDeleted = member.parent?.type === "UnaryExpression" && member.parent.operator === "delete";
+    if (isDeleted || BOUNDS.has(getMemberPropertyName(member) ?? "")) return undefined;
+    const added = addedBy(member);
+    if (added === undefined) continue;
+    const { node, entry } = added;
     // `members.set(id, member)` and `seen.push({ userId: id })`: a field key counts when its value comes from the call.
     const isCallers = ({ key, value }: EntryValue): boolean => {
       if (!comesFromCall(value, context) || FUNCTION_TYPES.has(value.type)) return false;
       const names = namesIn(value);
       return namesCaller(key !== undefined && !/^on[A-Z]/.test(key) ? [...names, key] : names);
     };
-    const args = call.arguments ?? [];
-    if (runsPerCall(call) && comesFromCall(args[0], context) && args.flatMap((arg) => valuesOf(arg)).some(isCallers)) {
-      adds ??= call;
+    if (runsPerCall(node) && comesFromCall(entry[0], context) && entry.flatMap((p) => valuesOf(p)).some(isCallers)) {
+      adds ??= node;
     }
   }
   return adds;
@@ -302,9 +321,10 @@ function isQueryClient(init: AstNode | undefined): boolean {
   return init?.type === "NewExpression" && getIdentifierName(unwrapExpression(init.callee)) === "QueryClient";
 }
 
-/** `new Map()`, `new Set()`, `[]`: a collection that starts empty. */
+/** `new Map()`, `new Set()`, `[]`, `{}`: a collection that starts empty. */
 function startsEmpty(init: AstNode | undefined): boolean {
   if (init?.type === "ArrayExpression") return (init.elements?.length ?? 0) === 0;
+  if (init?.type === "ObjectExpression") return (init.properties?.length ?? 0) === 0;
   if (init?.type !== "NewExpression" || !COLLECTIONS.has(getIdentifierName(unwrapExpression(init.callee)) ?? "")) {
     return false;
   }

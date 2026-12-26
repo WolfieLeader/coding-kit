@@ -87,6 +87,7 @@ real	midday-ai/midday/packages/db/src/queries/bank-accounts.ts:96:10	sends the r
 false	midday-ai/midday/packages/db/src/queries/document-tag-assignments.ts:15:26	three-column table, all three values came from the caller
 -	midday-ai/midday/packages/db/src/queries/document-tag-assignments.ts:37:26
 -	midday-ai/midday/packages/db/src/queries/document-tag-assignments.ts:65:10
+false	midday-ai/midday/packages/db/src/queries/documents.ts:142:11	the table of tags has five small columns
 real	midday-ai/midday/packages/db/src/queries/documents.ts:31:10	sends the document's text and four search vectors to the client with the rest
 real	midday-ai/midday/packages/db/src/queries/documents.ts:363:10	its caller ignores the rows, yet each comes back with the document's text
 -	midday-ai/midday/packages/db/src/queries/documents.ts:406:10
@@ -149,6 +150,7 @@ real	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:269:24	goes to 
 -	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:345:24
 -	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:458:24
 real	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:526:23	uses a few columns of a wide table
+real	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:52:7	sends the member's e-mail, time zone and settings to the client with each entry
 real	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:586:24	goes to the client as it is, so a column added later goes out too
 -	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:648:24
 real	midday-ai/midday/packages/db/src/queries/tracker-entries.ts:749:10	its caller reads two of 13 columns

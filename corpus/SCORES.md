@@ -13,15 +13,15 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-real-time-wait-in-tests` | 🔧 noisy | 11.2 | 391 | 27 | 66% | 2 |
 | `effect-error-channel` | 🔧 noisy | 9.4 | 286 | 13 | 61% | 3 |
 | `require-fetch-deadline` | 🔧 noisy | 5.4 | 169 | 24 | 62% | 3 |
-| `require-select-columns` | 🔧 noisy | 2.9 | 163 | 83 | 79% | 3 |
+| `require-select-columns` | 🔧 noisy | 3.0 | 165 | 85 | 78% | 3 |
 | `structured-logs` | ✅ trusted | 2.0 | 530 | 23 | 95% |  |
 | `no-junk-drawer-folders` | 🔧 noisy | 1.5 | 91 | 52 | 80% | 19 |
 | `no-pending-disabled` | 🔧 noisy | 1.5 | 206 | 36 | 91% | 1 |
-| `no-json-parse-cast` | 🔧 noisy | 1.3 | 29 | 29 | 48% |  |
+| `no-json-parse-cast` | 🔧 noisy | 1.3 | 30 | 30 | 50% |  |
 | `safe-redirect` | 🔧 noisy | 1.0 | 23 | 23 | 47% |  |
+| `no-sensitive-output` | ✅ quiet | 0.9 | 22 | 22 | 50% |  |
 | `no-unguarded-throwing-builtin` | ✅ quiet | 0.9 | 20 | 20 | 45% |  |
 | `no-plain-secret-compare` | ✅ quiet | 0.9 | 14 | 14 | 21% |  |
-| `no-sensitive-output` | ✅ quiet | 0.9 | 21 | 21 | 52% |  |
 | `require-server-input-validation` | ✅ quiet | 0.7 | 17 | 17 | 52% |  |
 | `disable-needs-reason` | ✅ trusted | 0.6 | 290 | 40 | 97% | 5 |
 | `design-system-footguns` | ✅ quiet | 0.6 | 58 | 58 | 87% | 8 |
@@ -50,7 +50,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `react-no-leaked-render` | ✅ quiet | 0.1 | 5 | 5 | 80% |  |
 | `no-identical-branches` | ✅ trusted | 0.1 | 22 | 22 | 95% |  |
 | `no-restricted-import-names` | ✅ trusted | 0.0 | 324 | 42 | 100% |  |
-| `no-unfailable-test` | ✅ trusted | 0.0 | 100 | 21 | 100% | 1 |
+| `no-unfailable-test` | ✅ trusted | 0.0 | 103 | 24 | 100% | 1 |
 | `no-invisible-characters` | ✅ trusted | 0.0 | 27 | 27 | 100% |  |
 | `no-tls-verify-off` | ✅ quiet | 0.0 | 6 | 6 | 100% |  |
 | `require-secure-cookie-flags` | ✅ quiet | 0.0 | 6 | 6 | 100% |  |

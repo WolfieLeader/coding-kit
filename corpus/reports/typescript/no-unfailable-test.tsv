@@ -85,6 +85,7 @@ real	midday-ai/midday/packages/accounting/src/providers/fortnox.test.ts:61:14	co
 -	midday-ai/midday/packages/accounting/src/providers/xero.test.ts:94:14
 -	midday-ai/midday/packages/accounting/src/providers/xero.test.ts:95:14
 -	midday-ai/midday/packages/accounting/src/providers/xero.test.ts:96:14
+real	midday-ai/midday/packages/banking/src/providers/enablebanking/transform.test.ts:56:1	the expense test holds the income transaction, so no expense is tested
 real	midday-ai/midday/packages/banking/src/utils/account.test.ts:40:14	copies an entry of the CASH_ACCOUNT_TYPES constant
 -	midday-ai/midday/packages/banking/src/utils/account.test.ts:41:14
 -	midday-ai/midday/packages/banking/src/utils/account.test.ts:45:14
@@ -97,5 +98,7 @@ real	midday-ai/midday/packages/banking/src/utils/account.test.ts:62:14	restates 
 -	midday-ai/midday/packages/banking/src/utils/account.test.ts:66:14
 -	midday-ai/midday/packages/banking/src/utils/account.test.ts:72:14
 real	midday-ai/midday/packages/banking/src/utils/account.test.ts:76:14	LOAN_ACCOUNT_TYPE is the constant 'loan', copied into the test
+real	midday-ai/midday/packages/db/src/test/reports.test.ts:1139:5	copies the net profit test, and checks nothing about the cost of goods
+real	midday-ai/midday/packages/db/src/test/reports.test.ts:1151:5	copies the net profit test, and checks nothing about converted currencies
 -	midday-ai/midday/packages/invoice/src/utils/currency.test.ts:15:14
 -	midday-ai/midday/packages/invoice/src/utils/currency.test.ts:33:14

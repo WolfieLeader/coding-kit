@@ -21,7 +21,7 @@ function hasAnyOrUnicodeEscape(text: string, needles: readonly string[]): boolea
 }
 
 const LOCATION = /location/i;
-const ZOOM_LOCK = /maximum-scale|user-scalable/i;
+const ZOOM_LOCK = /maximum-?scale|user-?scalable/i;
 
 /**
  * Sound per-rule `before()` fast-skip predicates for Oxlint's `createOnce` API.
@@ -72,7 +72,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "no-leaked-interval": (text) => hasAnyOrUnicodeEscape(text, ["setInterval"]),
   "shutdown-handles-sigterm": (text) => hasAnyOrUnicodeEscape(text, ["SIGINT", "launch"]),
   "no-blocking-kdf": (text) =>
-    hasAnyOrUnicodeEscape(text, ["pbkdf2Sync", "scryptSync", "argon2Sync", "hashSync", "verifySync"]),
+    hasAnyOrUnicodeEscape(text, ["pbkdf2Sync", "scryptSync", "argon2Sync", "hashSync", "verifySync", "compareSync"]),
   "no-cwd-relative-read": (text) => hasAnyOrUnicodeEscape(text, ["fs", "Bun", "bun"]),
   "no-tls-verify-off": (text) =>
     hasAnyOrUnicodeEscape(text, [
@@ -155,7 +155,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "exposeTestingApiInProductionBuild",
       "dangerouslyAllowSVG",
     ]),
-  "no-public-env-secret": (text) => hasAnyOrUnicodeEscape(text, ["PUBLIC_", "VITE_"]),
+  "no-public-env-secret": (text) => hasAnyOrUnicodeEscape(text, ["PUBLIC_", "VITE_", "REACT_APP_", "GATSBY_"]),
   "no-raw-html-sinks": (text) =>
     // `\x` too: a computed key such as `el["inner\x48TML"]` names the sink with a hex escape.
     text.includes("\\x") ||
