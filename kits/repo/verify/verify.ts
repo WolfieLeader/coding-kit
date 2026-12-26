@@ -219,6 +219,8 @@ export function versionWarning(tool: string, installed: string, workflow: string
 }
 
 /** What can change the answer of a package's typecheck, lint and test scripts. */
+/** Files whose comments can turn an Oxlint rule off. It reads those in an Astro file's scripts too. */
+const DISABLE_SCAN_RE = /\.(?:[cm]?[jt]sx?|astro)$/;
 const SCRIPT_INPUT_RE = /\.(?:[cm]?[jt]sx?|json)$|^pnpm-lock\.yaml$/;
 
 export const LOCKED_DISABLE_RULES: readonly string[] = [
@@ -862,17 +864,17 @@ async function main(): Promise<void> {
   const detected = options.full
     ? { fallbackFull: true, files: [] as readonly string[] }
     : detectChangedFiles(options.baseRef);
-  const tsFiles = (
+  const scripts = (
     options.full || detected.fallbackFull
       ? [
           ...new Set([
-            ...trackedFiles("*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs", "*.cts", "*.cjs"),
-            ...trackedFiles("--others", "--exclude-standard").filter((file) => /\.(?:[cm]?[tj]sx?)$/.test(file)),
+            ...trackedFiles("*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs", "*.cts", "*.cjs", "*.astro"),
+            ...trackedFiles("--others", "--exclude-standard").filter((file) => DISABLE_SCAN_RE.test(file)),
           ]),
         ]
-      : detected.files.filter((file) => /\.(?:[cm]?[tj]sx?)$/.test(file))
+      : detected.files.filter((file) => DISABLE_SCAN_RE.test(file))
   ).filter((file) => existsSync(file));
-  const disableViolations = tsFiles.flatMap((file) => findDisallowedDisables(file, readFileSync(file, "utf8")));
+  const disableViolations = scripts.flatMap((file) => findDisallowedDisables(file, readFileSync(file, "utf8")));
   if (disableViolations.length > 0) {
     console.error("FAIL  locked disable directives");
     for (const violation of disableViolations) {

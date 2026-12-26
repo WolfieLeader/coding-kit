@@ -127,6 +127,45 @@ describe("a repository", () => {
     }
   });
 
+  // Oxlint lints the frontmatter and the scripts of an Astro file, and follows the comments there.
+  it("with a locked rule disabled in an Astro file fails, changed or not, and one with a reason passes", () => {
+    const repo = mkdtempSync(join(tmpdir(), "coding-kit-astro-"));
+    const said = (...args: readonly string[]): string =>
+      spawnSync(process.execPath, [join(import.meta.dirname, "verify.ts"), "--quiet", "--part=none", ...args], {
+        cwd: repo,
+        encoding: "utf8",
+      }).stderr;
+    const page = (rule: string): string =>
+      [
+        "---",
+        "const { run } = Astro.props;",
+        "---",
+        "<style>a { background: url(//cdn.example.com/a.png); }</style>",
+        "<p>Don't panic</p>",
+        "<script>",
+        `  // oxlint-disable-next-line ${rule} -- a protocol's bit mask`,
+        "  run();",
+        "</script>",
+        "",
+      ].join("\n");
+    try {
+      git(repo, ["init", "-b", "main"]);
+      git(repo, ["commit", "--allow-empty", "-m", "init"]);
+      writeFileSync(join(repo, "index.astro"), page("coding-kit/no-shell-exec"));
+      const locked = "index.astro:7: inline disable of locked rule coding-kit/no-shell-exec";
+      expect(said("--base=main")).toContain(locked);
+      expect(said("--full")).toContain(locked);
+      git(repo, ["add", "."]);
+      git(repo, ["commit", "-m", "page"]);
+      expect(said("--full")).toContain(locked);
+
+      writeFileSync(join(repo, "index.astro"), page("eslint/no-bitwise"));
+      expect(said("--base=main")).not.toContain("locked");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it("with no workflow gets no check of workflows", () => {
     const repo = mkdtempSync(join(tmpdir(), "coding-kit-plain-"));
     try {
