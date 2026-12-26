@@ -6,8 +6,11 @@ if [ -z "${COMMIT_MSG_ONLY:-}" ]; then
 	branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
 	case "$branch" in
 	main | master)
-		echo "commit-msg: refusing to commit directly on $branch; create a feature branch" >&2
-		exit 1
+		# A new repository has to start somewhere. An orphan main beside other commits is no start.
+		if ! started=$(git rev-list -n 1 --all) || [ -n "$started" ]; then
+			echo "commit-msg: refusing to commit directly on $branch; create a feature branch" >&2
+			exit 1
+		fi
 		;;
 	esac
 fi
