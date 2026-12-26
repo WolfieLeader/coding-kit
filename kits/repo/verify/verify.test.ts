@@ -346,6 +346,43 @@ describe("findDisallowedDisables", () => {
     },
   );
 
+  // https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/loader/partial_loader/astro.rs
+  it.each<[string, readonly string[]]>([
+    ["text that looks like a comment", ["<p>accepts image/* files</p>", "<script>"]],
+    ["a template's backtick", ["<p>Press ` to open</p>", "<script>"]],
+    ["a script in an HTML comment", ["<!-- <script> --><p>image/*</p>", "<script>"]],
+    ["a script with no end tag", ['<script src="/a.js" /><p>image/*</p>', "<script>"]],
+    ["a script whose tag holds a >", ["<p>image/*</p>", '<script data-a="/>" onload={() => {}}>']],
+    ["another script that ends in a comment", ["<script>/* open</script><p></p>", "<script is:inline>"]],
+  ])("finds a disable in an Astro script after %s, on its own line", (_, before) => {
+    const lines = [
+      "---",
+      "const a = 1;",
+      "---",
+      ...before,
+      "// oxlint-disable-next-line coding-kit/no-shell-exec -- x",
+    ];
+    expect(findDisallowedDisables("a.astro", [...lines, "run();", "</script>"].join("\r\n"))).toStrictEqual([
+      `a.astro:${String(lines.length)}: inline disable of locked rule coding-kit/no-shell-exec`,
+    ]);
+  });
+
+  it("reads the frontmatter of an Astro file, and none of the text around its scripts", () => {
+    const disable = "// oxlint-disable-next-line coding-kit/no-shell-exec -- x";
+    expect(findDisallowedDisables("a.astro", ["", "---", disable, "---", ""].join("\n"))).toStrictEqual([
+      "a.astro:3: inline disable of locked rule coding-kit/no-shell-exec",
+    ]);
+    const text = [
+      `<pre>${disable}</pre>`,
+      `<!-- <script>${disable}`,
+      "</script> -->",
+      "<script>run();</script>",
+      disable,
+    ];
+    expect(findDisallowedDisables("a.astro", ["---", "---", ...text].join("\n"))).toStrictEqual([]);
+    expect(findDisallowedDisables("a.astro", text.join("\n"))).toStrictEqual([]);
+  });
+
   it("ends the rule list at the first -- like Oxlint, so `rule-- reason` still names the rule", () => {
     const findings = findDisallowedDisables(
       "src/a.ts",

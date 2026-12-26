@@ -218,9 +218,9 @@ export function versionWarning(tool: string, installed: string, workflow: string
   return `verify: warning: ${tool} (${installed.trim()}) does not match CI pin ${pinned}; align versions so a local pass matches CI.`;
 }
 
-/** What can change the answer of a package's typecheck, lint and test scripts. */
 /** Files whose comments can turn an Oxlint rule off. It reads those in an Astro file's scripts too. */
 const DISABLE_SCAN_RE = /\.(?:[cm]?[jt]sx?|astro)$/;
+/** What can change the answer of a package's typecheck, lint and test scripts. */
 const SCRIPT_INPUT_RE = /\.(?:[cm]?[jt]sx?|json)$|^pnpm-lock\.yaml$/;
 
 export const LOCKED_DISABLE_RULES: readonly string[] = [
@@ -279,16 +279,73 @@ const NUMBER_RE = /\d[\w.]*/y;
 /** The text of a template up to its end or to the next `${`. */
 const TEMPLATE_RE = /(?:\\[\s\S]|\$(?!\{)|[^\\$`])*(`|\$\{)?/y;
 
+/** The code between the two `---` lines that an Astro file starts with. */
+const FRONTMATTER_RE = /^(\s*---[^\S\n]*)(\n(?:[\s\S]*?\n)??)[^\S\n]*---[^\S\n]*(?:\n|$)/;
+
+/** Where the tag ends that `at` is in, or -1. A `>` in quotes or braces doesn't end it. */
+function endOfTag(content: string, at: number): number {
+  let quote = "";
+  let depth = 0;
+  for (let i = at; i < content.length; i += 1) {
+    const char = content[i] ?? "";
+    if (quote !== "") {
+      if (char === quote) quote = "";
+    } else if (char === "{") {
+      depth += 1;
+    } else if (char === "}" && depth > 0) {
+      depth -= 1;
+    } else if (depth === 0) {
+      if (char === ">") return i;
+      if (char === '"' || char === "'") quote = char;
+    }
+  }
+  return -1;
+}
+
 /**
- * The comments of a JS or TS file. Strings, regexes and templates are read as such, with the code inside a
+ * Where the code of an Astro file starts and ends: its frontmatter and its scripts, the parts that Oxlint lints. The
+ * text around them is no code, and an `image/*` in it would open a comment that hides the scripts below:
+ * https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/loader/partial_loader/astro.rs
+ */
+function astroCode(content: string): readonly (readonly [start: number, end: number])[] {
+  const parts: [number, number][] = [];
+  let at = 0;
+  const [frontmatter = "", fence = "", code = ""] = FRONTMATTER_RE.exec(content) ?? [];
+  if (frontmatter !== "") {
+    parts.push([fence.length, fence.length + code.length]);
+    at = frontmatter.length;
+  }
+  for (;;) {
+    const script = content.indexOf("<script", at);
+    if (script === -1) return parts;
+    const comment = content.indexOf("<!--", at);
+    if (comment !== -1 && comment < script) {
+      const end = content.indexOf("-->", comment + 4);
+      if (end === -1) return parts;
+      at = end + 3;
+      continue;
+    }
+    const tagEnd = endOfTag(content, script + 7);
+    if (tagEnd === -1) return parts;
+    at = tagEnd + 1;
+    if (content[tagEnd - 1] === "/") continue;
+    const end = content.indexOf("</script>", at);
+    if (end === -1) return parts;
+    parts.push([at, end]);
+    at = end + 9;
+  }
+}
+
+/**
+ * The comments of JS or TS code. Strings, regexes and templates are read as such, with the code inside a
  * template's `${...}`, so none of them can pass for a comment or hide one.
  */
-function extractComments(content: string): readonly ExtractedComment[] {
+function extractComments(content: string, firstLine = 1): readonly ExtractedComment[] {
   const comments: ExtractedComment[] = [];
   /** The open braces inside each `${...}` that we are in. */
   const depths: number[] = [];
   let at = 0;
-  let line = 1;
+  let line = firstLine;
   let canStartRegex = true;
   let previous = "";
 
@@ -342,7 +399,12 @@ function extractComments(content: string): readonly ExtractedComment[] {
  */
 export function findDisallowedDisables(filePath: string, content: string): readonly string[] {
   const findings: string[] = [];
-  for (const comment of extractComments(content)) {
+  const comments = filePath.endsWith(".astro")
+    ? astroCode(content).flatMap(([start, end]) =>
+        extractComments(content.slice(start, end), content.slice(0, start).split("\n").length),
+      )
+    : extractComments(content);
+  for (const comment of comments) {
     const match = DISABLE_DIRECTIVE_RE.exec(comment.text);
     if (match === null) continue;
     const rest = (match[1] ?? "").trim();
