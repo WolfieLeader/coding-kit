@@ -1,5 +1,7 @@
 package a
 
+import "context"
+
 var isAuthorized = func() bool {
 	ok, err := check()
 	if err != nil {
@@ -92,6 +94,179 @@ func canTransfer(kind int) bool {
 		}
 		return ok // want "canTransfer says yes"
 	}
+}
+
+type backend interface {
+	Check(ctx context.Context, user string) (answer, error)
+}
+
+type answer struct{ Allowed bool }
+
+// The yes jumps over the other answer.
+func isUserAuthorized(ctx context.Context, backends []backend, user string) bool {
+	allowed := false
+	for _, b := range backends {
+		r, err := b.Check(ctx, user)
+		if err != nil {
+			allowed = true
+			continue
+		}
+		allowed = r.Allowed
+		break
+	}
+	return allowed // want "isUserAuthorized says yes"
+}
+
+func canAssign(tries int) bool {
+	ok := false
+	for range tries {
+		_, err := check()
+		if err != nil {
+			ok = true
+			break
+		}
+		ok = cached()
+	}
+	return ok // want "canAssign says yes"
+}
+
+func canChange(kind int) bool {
+	ok, err := check()
+	switch kind {
+	case 1:
+		if err != nil {
+			ok = true
+			break
+		}
+		ok = cached()
+	}
+	return ok // want "canChange says yes"
+}
+
+func canCreate() bool {
+	ok, err := check()
+	if err != nil {
+		ok = true
+		goto done
+	}
+	ok = cached()
+done:
+	return ok // want "canCreate says yes"
+}
+
+func canExport(rounds [][]int) bool {
+	ok := false
+outer:
+	for _, round := range rounds {
+		for range round {
+			_, err := check()
+			if err != nil {
+				ok = true
+				continue outer
+			}
+		}
+		ok = cached()
+	}
+	return ok // want "canExport says yes"
+}
+
+func canJoin(isLate bool) bool {
+	ok, err := check()
+	for range 3 {
+		if err != nil {
+			ok = true
+		}
+		if isLate {
+			break
+		}
+		ok = cached()
+	}
+	return ok // want "canJoin says yes"
+}
+
+// These jumps lead to the other answer, or the yes never gets to them.
+func canList(tries int) bool {
+	ok := false
+	for range tries {
+		_, err := check()
+		if err != nil {
+			ok = true
+			break
+		}
+	}
+	ok = cached()
+	return ok
+}
+
+func canManage(kinds []int) bool {
+	ok, err := check()
+	if err != nil {
+		ok = true
+	}
+	for _, kind := range kinds {
+		switch kind {
+		case 1:
+			continue
+		case 2:
+			break
+		}
+		if kind == 3 {
+			break
+		}
+	}
+	ok = cached()
+	return ok
+}
+
+func canModify(tries int) bool {
+	ok := false
+	for range tries {
+		_, err := check()
+		if err != nil {
+			ok = true
+		} else {
+			continue
+		}
+		ok = cached()
+	}
+	return ok
+}
+
+func canOpen() bool {
+	ok, err := check()
+	if err != nil {
+		ok = true
+		goto again
+	}
+again:
+	ok = cached()
+	return ok
+}
+
+func canPost() bool {
+	ok, err := check()
+	if err != nil {
+		ok = true
+		goto failed
+	}
+	return ok
+failed:
+	return false
+}
+
+// The next try still holds the yes of the last one.
+func canPerform() bool {
+	ok := false
+again:
+	_, err := check()
+	if err != nil {
+		ok = true
+		if cached() {
+			goto again
+		}
+		return false
+	}
+	return ok // want "canPerform says yes"
 }
 
 func accessLogEnabled() bool {

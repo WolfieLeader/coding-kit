@@ -260,7 +260,7 @@ func (q question) returnsYes(s *httpreq.Scope, ret *ast.ReturnStmt) bool {
 }
 
 // isReplaced reports whether every way from value to ret gives v another answer, one that isn't made of the first:
-// ok = cached(), and not ok = ok || cached().
+// ok = cached(), and not ok = ok || cached(). A break, a continue or a goto on the way can jump over it.
 func (q question) isReplaced(s *httpreq.Scope, v *types.Var, value ast.Expr, ret *ast.ReturnStmt) bool {
 	for n := range ast.Preorder(q.body) {
 		var list []ast.Stmt
@@ -279,11 +279,16 @@ func (q question) isReplaced(s *httpreq.Scope, v *types.Var, value ast.Expr, ret
 		}
 
 		if slices.ContainsFunc(list, func(stmt ast.Stmt) bool {
+			if labeled, ok := stmt.(*ast.LabeledStmt); ok {
+				stmt = labeled.Stmt
+			}
+
 			assign, ok := stmt.(*ast.AssignStmt)
 
 			return ok && value.End() <= assign.Pos() && assign.End() <= ret.Pos() &&
 				slices.ContainsFunc(assign.Lhs, func(to ast.Expr) bool { return s.Var(to) == v }) &&
-				!slices.ContainsFunc(assign.Rhs, func(from ast.Expr) bool { return typeutil.Uses(s.Info, from, v) })
+				!slices.ContainsFunc(assign.Rhs, func(from ast.Expr) bool { return typeutil.Uses(s.Info, from, v) }) &&
+				!s.Skips(value, assign)
 		}) {
 			return true
 		}
