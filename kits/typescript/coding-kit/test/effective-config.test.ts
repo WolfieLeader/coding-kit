@@ -157,6 +157,13 @@ describe("checkEffectiveConfig()", () => {
       "services/*/**",
       "services/billing/src/**",
       "{apps,services}/billing/**",
+      "apps/backend/src/*/**",
+      "*/backend/**",
+      "apps/**/backend/**",
+      // Oxlint reads it as every file but these, tests or not.
+      "!zzz/**",
+      "!apps/other/**",
+      "!src/**/*.test.ts",
     ])("keeps every locked rule on in %s, whatever the reason", (glob) => {
       expect(reasoned([glob], "coding-kit/no-shell-exec")).toContain("over a catch-all source glob");
       expect(reasoned(["apps/e2e/**", glob], "coding-kit/no-shell-exec")).toContain("over a catch-all source glob");
@@ -166,14 +173,33 @@ describe("checkEffectiveConfig()", () => {
       // The tests' own packages.
       ["apps/e2e/**", "coding-kit/no-shell-exec"],
       ["packages/test-utils/**", "coding-kit/no-raw-sql-sinks"],
+      ["apps/web-e2e/**", "coding-kit/no-shell-exec"],
+      ["apps/*-e2e/**", "coding-kit/no-shell-exec"],
+      ["packages/test-helpers/**", "coding-kit/no-shell-exec"],
       // A folder or a file of the package.
       ["apps/backend/src/shell/**", "coding-kit/no-shell-exec"],
+      ["apps/backend/src/*/*.ts", "coding-kit/no-shell-exec"],
+      ["apps/*/migrations/**", "coding-kit/no-raw-sql-sinks"],
       ["apps/backend/drizzle.config.ts", "coding-kit/no-shell-exec"],
       ["apps/backend/**/*.sql.ts", "coding-kit/no-raw-sql-sinks"],
       // What to think of a design system's code is up to the repository.
       ["packages/ui/**", "coding-kit/no-inline-styles"],
     ])("lets %s turn %s off with a reason", (glob, rule) => {
       expect(reasoned([glob], rule)).toBe("");
+    });
+
+    it("of tests can stand in `paths.tests`, and an app that only sounds like one can't", () => {
+      const configFor = (glob: string) => defineCodingKitConfig({ ...STACK, paths: { tests: [glob] } });
+      for (const glob of ["apps/web-e2e/**", "packages/test-helpers/**"]) {
+        expect(checkEffectiveConfig(structuredClone(configFor(glob))).violations, glob).toEqual([]);
+      }
+      for (const glob of ["apps/test-prep/**", "apps/e2e-crypto/**", "!apps/web-e2e/**", "!src/**/*.test.ts"]) {
+        expect(() => configFor(glob), glob).toThrow("not an explicit test path");
+      }
+    });
+
+    it("of scripts is told about `paths.scripts`", () => {
+      expect(reasoned(["packages/scripts/**"], "coding-kit/no-shell-exec")).toContain("`paths.scripts`");
     });
 
     it("may turn a locked rule off when `paths.scripts` names it, and no other package may", () => {

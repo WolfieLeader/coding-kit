@@ -264,26 +264,30 @@ function matchesLintedFile(glob: string): boolean {
   });
 }
 
-/** Whether a glob holds all the code of a package, whatever its name: `apps/backend/**` or `services/*\/src/**`. */
+/**
+ * Whether a glob holds most of the code of a package, whatever its name: `apps/backend/**` or `services/*\/src/**`. The
+ * package can stand at any depth, so `apps/**\/backend/**` is one too.
+ */
 function isWholePackageGlob(glob: string): boolean {
   return expandSimpleBraces(glob.trim().replace(/^\.\//, "")).some((variant) => {
-    const inside = /^(?:apps|packages|services)\/[^/]+\/(.+)$/.exec(variant)?.[1];
-    return (
-      inside !== undefined &&
-      LINTED_EXTENSIONS.some((extension) =>
-        ["src/index", "src/routes/auth"].every((file) => posix.matchesGlob(`${file}.${extension}`, inside)),
-      )
-    );
+    const inside = /^(?:apps|packages|services|\*)\/(?:\*\*\/)?[^/]+\/(.+)$/.exec(variant)?.[1];
+    if (inside === undefined) return false;
+    return LINTED_EXTENSIONS.some((extension) => {
+      const files = ["src/index", "src/routes/auth", "src/core/db/client"].map((file) => `${file}.${extension}`);
+      return files.filter((file) => posix.matchesGlob(file, inside)).length >= 2;
+    });
   });
 }
 
 // Explicit test-only globs: `*.test.*` files and `__mocks__/**`, `__tests__/**`, `tests/**` or `test/**` folders under any
 // folders (`src/**/*.spec.ts`), and `e2e/**`, `e2e-tests/**`, `playwright/**`, `tear/**` (property tests) or `test-utils/**` under named or `*` folders (`services/api/e2e/**`).
+// Packages of tests too: `apps/web-e2e/**` and `packages/test-helpers/**`. An app such as `apps/test-prep/**` serves people.
 export const SAFE_TEST_FILE_GLOB_RE =
-  /^(?:(?:[^/*{}]+\/|\*\*?\/)*(?:\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:__mocks__|__tests__|tests?)\/\*\*)|(?:(?:[^/*{}]+|\*)\/)*(?:e2e(?:[-_]tests?)?|playwright|tear|test-utils)\/\*\*)$/;
+  /^(?:(?:[^/*{}]+\/|\*\*?\/)*(?:\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:__mocks__|__tests__|tests?)\/\*\*)|(?:(?:[^/*{}]+|\*)\/)*(?:e2e(?:[-_]tests?)?|playwright|tear|test-utils)\/\*\*|(?:(?:apps|packages|services)\/(?:[^/*{}]+|\*)-e2e|packages\/test-[^/*{}]+)\/\*\*)$/;
 
 export function isSafeTestFileGlob(glob: string): boolean {
-  if (glob.includes("..") || glob.startsWith("/") || isCatchAllSourceGlob(glob)) return false;
+  // Oxlint reads `!src/**/*.test.ts` as every file but the tests.
+  if (/^[!/]/.test(glob) || glob.includes("..") || isCatchAllSourceGlob(glob)) return false;
   return SAFE_TEST_FILE_GLOB_RE.test(glob);
 }
 
@@ -519,8 +523,10 @@ function checkEffectiveOverrides(
     const isTestOverride = files.length > 0 && files.every((glob) => isSafeTestFileGlob(glob));
     const isScriptOverride = sameStringList(files, SCRIPT_FILES);
     const hasCatchAllGlob = files.some((glob) => isCatchAllSourceGlob(glob));
+    // `!apps/web/**` holds every file but those.
     const hasWholePackage = files.some(
-      (glob) => isWholePackageGlob(glob) && !isSafeTestFileGlob(glob) && !scripts.includes(glob),
+      (glob) =>
+        glob.startsWith("!") || (isWholePackageGlob(glob) && !isSafeTestFileGlob(glob) && !scripts.includes(glob)),
     );
     const isTooBroadFor = (rule: string): boolean =>
       LOCKED_SET.has(rule) ? hasCatchAllGlob || hasWholePackage : hasCatchAllGlob && rule.startsWith("coding-kit/");
@@ -537,7 +543,7 @@ function checkEffectiveOverrides(
 
       if (isTooBroadFor(ruleName)) {
         violations.push(
-          `${where} weakens '${ruleName}' over a catch-all source glob; narrow the override to specific boundary files.`,
+          `${where} weakens '${ruleName}' over a catch-all source glob; narrow the override to specific boundary files, or name a package of scripts in \`paths.scripts\`.`,
         );
         continue;
       }
