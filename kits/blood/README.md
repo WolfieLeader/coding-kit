@@ -32,11 +32,11 @@
 3. Add the kit. `--test` keeps it out of the program you ship, and `package.lock` holds the exact commit:
 
    ```sh
-   blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag kits/blood/v0.4.0 \
+   blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag kits/blood/v0.4.1 \
      --path kits/blood --name coding_kit --test --caps Clock,Env,Fs,Process,Stdio
    ```
 
-   A tag `kits/blood/vX.Y.Z` is a release of this kit, with its notes in [CHANGELOG.md](CHANGELOG.md). A tag of the npm package holds the kit as it was on that day, so `--tag v0.4.0` also works.
+   A tag `kits/blood/vX.Y.Z` is a release of this kit, with its notes in [CHANGELOG.md](CHANGELOG.md). A tag of the npm package holds the kit as it was on that day, so `--tag v0.4.2` also works.
 
 4. Add one test, with your own namespace in the first line:
 
