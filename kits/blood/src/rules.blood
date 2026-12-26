@@ -317,7 +317,9 @@ priv fn side_start(code: [Token], end: u64) -> u64 {
     while i > 0 {
         let last = code[i - 1]
         let is_word = last.kind is .Name && ["if", "while", "match", "return", "else"].any({ word => last.text == word })
-        if is_word || last.line < code[i].line || is_opener(last) || (last.kind is .Other && "&|,;=".contains(last.text)) { return i }
+        // Only the `>` of `=>` ends it: `get<str>("k")` has one too.
+        let is_after_arrow = i > 1 && is_arrow(code, i - 2)
+        if is_word || is_after_arrow || last.line < code[i].line || is_opener(last) || (last.kind is .Other && "&|,;=".contains(last.text)) { return i }
         i = if is_closer(last) { opening(code, i - 1) ?? return i } else { i - 1 }
     }
     i
