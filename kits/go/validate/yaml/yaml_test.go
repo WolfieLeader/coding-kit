@@ -129,3 +129,16 @@ func TestManyKeys(t *testing.T) {
 		t.Errorf("%d keys: got %d in %v, %v", n, len(got), took, err)
 	}
 }
+
+// Only a mapping has keys: every other item of a list is none.
+func TestList(t *testing.T) {
+	t.Parallel()
+
+	v := validator.New()
+	if got, err := yaml.Parse[[]int](v, []byte("[1, 2, 3]")); err != nil || !slices.Equal(got, []int{1, 2, 3}) {
+		t.Errorf("numbers: got %v, %v", got, err)
+	}
+	if got, err := yaml.Parse[[]string](v, []byte("[a, b, a]")); err != nil || !slices.Equal(got, []string{"a", "b", "a"}) {
+		t.Errorf("an item twice: got %q, %v", got, err)
+	}
+}

@@ -57,12 +57,6 @@ func isSet(m *types.Map) bool {
 	return ok && b.Kind() == types.Bool
 }
 
-func isError(t types.Type) bool {
-	errorType, ok := typeutil.Under[*types.Interface](types.Universe.Lookup("error").Type())
-
-	return ok && types.Implements(t, errorType)
-}
-
 // isMessage reports a Protocol Buffers message, which the caller of an RPC fills in.
 func isMessage(recv *types.Var) bool {
 	if recv == nil {

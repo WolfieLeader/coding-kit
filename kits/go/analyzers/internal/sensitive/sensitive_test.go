@@ -20,6 +20,8 @@ func TestNames(t *testing.T) {
 		"ip":                  {false, true},
 		"token_count":         {false, false},
 		"next_page_token":     {false, false},
+		"last_password":       {true, true},
+		"server_email":        {false, true},
 		"time_to_first_token": {false, false},
 		"hasPassword":         {false, false},
 		"hashed_email":        {false, false},

@@ -380,7 +380,7 @@ func (s *Scope) give(to, from []ast.Expr) {
 
 		switch {
 		case v == nil:
-		case isError(v.Type()):
+		case typeutil.IsError(v.Type()):
 			s.errors[v] = append(s.errors[v], ast.Unparen(given))
 		default:
 			s.settled[v] = s.settled[v] || v.Pos() == e.Pos()
@@ -451,10 +451,4 @@ func pointed(e ast.Expr) ast.Expr {
 	}
 
 	return e
-}
-
-func isError(t types.Type) bool {
-	errorType, ok := typeutil.Under[*types.Interface](types.Universe.Lookup("error").Type())
-
-	return ok && t != nil && types.Implements(t, errorType)
 }

@@ -164,13 +164,13 @@ func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, repor
 
 		// If any receiver sub-expression already derived a handle from txParam
 		// (e.g. s.queries.WithTx(tx).CreateUser(ctx, ...)), the call is scoped to tx.
-		if exprUsesObj(pass.TypesInfo, sel.X, txParam) {
+		if typeutil.Uses(pass.TypesInfo, sel.X, txParam) {
 			return true
 		}
 
 		// queries.CreateUser(ctx, tx, …) runs on the handle that it gets.
 		if slices.ContainsFunc(call.Args, func(arg ast.Expr) bool {
-			return exprUsesObj(pass.TypesInfo, arg, txParam) && isHandle(pass.TypesInfo.TypeOf(arg))
+			return typeutil.Uses(pass.TypesInfo, arg, txParam) && isHandle(pass.TypesInfo.TypeOf(arg))
 		}) {
 			return true
 		}
@@ -189,7 +189,7 @@ func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, repor
 // that; tx.Where("id IN (?)", db.Model(row)) writes the second query into its own.
 func checkTxArgs(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, report reporter) {
 	inspectCalls(fn.Body, func(call *ast.CallExpr) bool {
-		if exprUsesObj(pass.TypesInfo, call, txParam) {
+		if typeutil.Uses(pass.TypesInfo, call, txParam) {
 			return true
 		}
 
@@ -221,26 +221,6 @@ func inspectCalls(body ast.Node, visit func(*ast.CallExpr) bool) {
 
 		return (!isMethod || sel.Sel.Name != "Go") && visit(call)
 	})
-}
-
-func exprUsesObj(info *types.Info, expr ast.Expr, target types.Object) bool {
-	found := false
-
-	ast.Inspect(expr, func(n ast.Node) bool {
-		if found {
-			return false
-		}
-
-		if id, ok := n.(*ast.Ident); ok && info.Uses[id] == target {
-			found = true
-
-			return false
-		}
-
-		return true
-	})
-
-	return found
 }
 
 // isOuter reports whether expr starts at something declared outside fn: s.db,

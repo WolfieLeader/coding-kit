@@ -444,3 +444,10 @@ func forms(ctx context.Context, db *sql.DB, exec run, active map[string]bool, ar
 type row struct{ ID string }
 
 func rows() []row { return nil }
+
+// A version alone names every row of that version, and none is a fine answer.
+func goodVersionAlone(ctx context.Context, p Pool) error {
+	_, err := p.Exec(ctx, "UPDATE reports SET stale = true WHERE version = $1", 3)
+
+	return err
+}

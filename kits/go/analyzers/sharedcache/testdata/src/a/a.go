@@ -63,3 +63,18 @@ func routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /me", func(w http.ResponseWriter, r *http.Request) { _, _ = r.Cookie("session") })
 	mux.HandleFunc("GET /logo", func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Cache-Control", forever) })
 }
+
+// A guest's cookie is a cookie too: the page can differ from one guest to the next.
+func guest(w http.ResponseWriter, r *http.Request) {
+	session := r.Header.Get("Authorization")
+	if session == "guest" {
+		w.Header().Set("Cache-Control", "public, max-age=300") // want `this answer is made from what one visitor sent`
+	}
+}
+
+func nobody(w http.ResponseWriter, r *http.Request) {
+	session := r.Header.Get("Authorization")
+	if session == "" {
+		w.Header().Set("Cache-Control", "public, max-age=300")
+	}
+}

@@ -46,3 +46,9 @@ func basicAuth(password, wantPassword string) bool {
 
 	return true
 }
+
+func storedAsHashed(password string, hashed []byte) bool {
+	given := sha256.Sum256([]byte(password)) // want `this hash is made to be fast`
+
+	return subtle.ConstantTimeCompare(given[:], hashed) == 1
+}

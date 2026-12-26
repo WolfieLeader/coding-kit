@@ -45,6 +45,20 @@ func goodContext(ctx context.Context, req *http.Request) (*http.Response, error)
 	return client.Do(req.WithContext(ctx))
 }
 
+func goodRequestWithContext(ctx context.Context) (*http.Response, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	client := &http.Client{}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://example.com", nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return client.Do(req)
+}
+
 // A context that can only be cancelled sets no limit.
 func badCancel(ctx context.Context, req *http.Request) (*http.Response, error) {
 	ctx, cancel := context.WithCancel(ctx)

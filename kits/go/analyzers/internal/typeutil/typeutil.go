@@ -518,6 +518,28 @@ func Under[T types.Type](t types.Type) (T, bool) {
 	return u, ok
 }
 
+// IsError reports a type that implements error.
+func IsError(t types.Type) bool {
+	errorType, ok := Under[*types.Interface](types.Universe.Lookup("error").Type())
+
+	return ok && t != nil && types.Implements(t, errorType)
+}
+
+// Uses reports whether n reads obj.
+func Uses(info *types.Info, n ast.Node, obj types.Object) bool {
+	found := false
+
+	ast.Inspect(n, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && info.Uses[id] == obj {
+			found = true
+		}
+
+		return !found
+	})
+
+	return found
+}
+
 // IsTrue reports a constant that is true.
 func IsTrue(info *types.Info, e ast.Expr) bool {
 	value := info.Types[e].Value

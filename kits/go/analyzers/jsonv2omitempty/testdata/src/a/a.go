@@ -12,6 +12,7 @@ type Event struct {
 	GoodCount int       `json:"good_count,omitzero"`
 	GoodFlag  bool      `json:"good_flag,omitzero"`
 	GoodTime  time.Time `json:"good_time,omitzero"`
+	Both      int       `json:"both,omitempty,omitzero"`
 	Name      string    `json:"name,omitempty"`
 	Tags      []string  `json:"tags,omitempty"`
 	Ptr       *int      `json:"ptr,omitempty"`

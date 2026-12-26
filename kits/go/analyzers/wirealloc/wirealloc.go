@@ -87,7 +87,7 @@ func checkBody(pass *analysis.Pass, body *ast.BlockStmt) {
 			}
 
 			for obj, defined := range lengths {
-				if uses(pass.TypesInfo, size, obj) && !clamped(pass.TypesInfo, size, obj) &&
+				if typeutil.Uses(pass.TypesInfo, size, obj) && !clamped(pass.TypesInfo, size, obj) &&
 					!checked(pass.TypesInfo, body, obj, defined, call) {
 					report(size, obj.Name())
 				}
@@ -247,7 +247,7 @@ func clamped(info *types.Info, e ast.Expr, obj types.Object) bool {
 		return false
 	}
 
-	return slices.ContainsFunc(call.Args, func(a ast.Expr) bool { return !uses(info, a, obj) })
+	return slices.ContainsFunc(call.Args, func(a ast.Expr) bool { return !typeutil.Uses(info, a, obj) })
 }
 
 // zero says whether e is the constant 0: n > 0 bounds nothing.
@@ -255,21 +255,6 @@ func zero(info *types.Info, e ast.Expr) bool {
 	v := info.Types[e].Value
 
 	return v != nil && (v.Kind() == constant.Int || v.Kind() == constant.Float) && constant.Sign(v) == 0
-}
-
-// uses says whether e refers to obj.
-func uses(info *types.Info, e ast.Expr, obj types.Object) bool {
-	found := false
-
-	ast.Inspect(e, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok && info.Uses[id] == obj {
-			found = true
-		}
-
-		return !found
-	})
-
-	return found
 }
 
 // limits says whether e compares what uses finds with anything but zero.
@@ -363,9 +348,9 @@ func checked(info *types.Info, body *ast.BlockStmt, obj types.Object, defined to
 
 		switch n := n.(type) {
 		case *ast.BinaryExpr:
-			found = before(n) && limits(info, n, func(e ast.Expr) bool { return uses(info, e, obj) })
+			found = before(n) && limits(info, n, func(e ast.Expr) bool { return typeutil.Uses(info, e, obj) })
 		case *ast.CallExpr:
-			if n != alloc && before(n) && slices.ContainsFunc(n.Args, func(a ast.Expr) bool { return uses(info, a, obj) }) {
+			if n != alloc && before(n) && slices.ContainsFunc(n.Args, func(a ast.Expr) bool { return typeutil.Uses(info, a, obj) }) {
 				_, isConv := info.Types[n.Fun]
 				found = !isConv || !info.Types[n.Fun].IsType()
 			}
