@@ -211,3 +211,19 @@ pub fn ok_cached7(req: http.Request) -> http.Response {
     let user = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
     http.Response.ok(user).with_header("cache-control", "x-public")
 }
+
+pub fn cached8(req: http.Request, ttl: u64) -> http.Response {
+    let user = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(user).with_header("cache-control", "s-maxage=$ttl") // want shared-cache
+}
+
+pub fn cached9(req: http.Request, ttl: u64) -> http.Response {
+    let user = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(user).with_header("cdn-cache-control", "max-age=$ttl") // want shared-cache
+}
+
+pub fn ok_cached10(req: http.Request) -> http.Response {
+    let user = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    let ttl: u64 = 0
+    http.Response.ok(user).with_header("cdn-cache-control", "max-age=$ttl")
+}

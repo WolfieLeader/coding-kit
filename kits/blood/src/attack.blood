@@ -198,8 +198,9 @@ priv fn arrive_cached(at: u64, from: u64, text: str, shared: bool, mut r: Run) {
         if directive == "private" || directive.starts_with("private=") || directive == "no-store" { return }
         if directive == "public" { kept = true }
         if directive.starts_with("s-maxage=") || (shared && directive.starts_with("max-age=")) {
+            // `s-maxage=$ttl` has no number here, and only a 0 keeps nothing.
             let age = directive.split("=")[1]
-            if !age.is_empty() && age.byte(0) >= '1' && age.byte(0) <= '9' { kept = true }
+            if !age.is_empty() && age.byte(0) != '0' { kept = true }
         }
     }
     if !kept { return }

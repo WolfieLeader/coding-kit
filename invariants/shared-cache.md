@@ -156,6 +156,50 @@ pub fn me(req: http.Request) -> http.Response {
 }
 ```
 
+## Bad: the code works out how long a shared cache keeps it
+
+```ts
+import { Hono } from "hono";
+import { getCookie } from "hono/cookie";
+
+import { nameOf } from "./sessions.ts";
+
+export const appWith = (ttl: number) =>
+  new Hono().get("/me", async (c) => {
+    const name = await nameOf(getCookie(c, "session"));
+    c.header("cache-control", `s-maxage=${ttl}`); // bad
+    return c.json({ name });
+  });
+```
+
+```go
+package me
+
+import (
+	"fmt"
+	"net/http"
+)
+
+func me(w http.ResponseWriter, r *http.Request, ttl int) {
+	session, err := r.Cookie("session")
+	if err != nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Cache-Control", fmt.Sprintf("s-maxage=%d", ttl)) // bad
+	w.Header().Set("X-User", session.Value)
+}
+```
+
+```blood
+namespace app
+
+pub fn me(req: http.Request, ttl: u64) -> http.Response {
+    let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(session).with_header("cache-control", "s-maxage=$ttl") // bad
+}
+```
+
 ## Good: a shared cache gets zero seconds
 
 ```ts
