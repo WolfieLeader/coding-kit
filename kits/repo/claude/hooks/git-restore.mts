@@ -21,7 +21,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve } from "node:path";
 import process from "node:process";
@@ -375,14 +375,30 @@ function isSameLine(line: string, again: string, sides: Merge["sides"]): boolean
   return side.isCalled(Buffer.from(label, "latin1").toString("utf8"));
 }
 
+/** Reads a regular file without following symlinks, returning undefined if absent, a symlink, or not a regular file. */
+function readRegularFile(path: string): Buffer | undefined {
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch {
+    return undefined;
+  }
+  try {
+    return fstatSync(fd).isFile() ? readFileSync(fd) : undefined;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** Whether a file still is what git wrote in this merge, with the line ends and filters that git gives it on disk. */
 function isAsWritten(path: string, { tree, sides }: Merge, folder: string): boolean {
-  if (lstatSync(path, { throwIfNoEntry: false })?.isFile() !== true) return false;
+  const bytes = readRegularFile(path);
+  if (bytes === undefined) return false;
   const show = ["cat-file", "--filters", `${tree}:./${relative(folder, path)}`];
   const { status, stdout } = spawnSync("git", show, { cwd: folder, maxBuffer: Number.POSITIVE_INFINITY });
   if (status !== 0) return false;
   // Any other encoding makes some different bytes the same.
-  const lines = readFileSync(path).toString("latin1").split("\n");
+  const lines = bytes.toString("latin1").split("\n");
   const again = stdout.toString("latin1").split("\n");
   return lines.length === again.length && lines.every((line, at) => isSameLine(line, again[at] ?? "", sides));
 }
