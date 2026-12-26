@@ -105,4 +105,46 @@ describe(".github/scripts/check-skills.ts", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  /** The rules that a skill with these lines of frontmatter breaks, and an agent with them. */
+  function rulesFor(...field: readonly string[]): { readonly skill: string[]; readonly agent: string[] } {
+    const root = mkdtempSync(join(tmpdir(), "coding-kit-skills-list-"));
+    const file = (name: string): string =>
+      ["---", `name: ${name}`, "description: A test.", ...field, "---", "", "# Test", ""].join("\n");
+    try {
+      mkdirSync(join(root, "skills", "one"), { recursive: true });
+      mkdirSync(join(root, "agents"));
+      writeFileSync(join(root, "skills", "one", "SKILL.md"), file("one"));
+      writeFileSync(join(root, "agents", "two.md"), file("two"));
+      const { output } = runCheck(root);
+      const rules = (path: string): string[] =>
+        [...output.matchAll(/^(\S+):\d+: \[(\S+)\]/gm)].flatMap(([, at, rule]) =>
+          at?.endsWith(path) === true && rule !== undefined ? [rule] : [],
+        );
+      return { skill: rules("SKILL.md"), agent: rules("two.md") };
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  const BASH = "security/unrestricted-bash";
+
+  it.each([
+    ["on one line", ["allowed-tools: Read, Bash"]],
+    ["as a list", ["allowed-tools:", "  - Read", "  - Bash"]],
+    ["as a list that isn't indented", ["allowed-tools:", "- Read", "- Bash", "license: MIT"]],
+    ["in quotes", ["allowed-tools:", '  - "Bash(*)"']],
+    ["after a comment", ["allowed-tools:", "  # the tools", "  - Bash # all of it"]],
+  ])("refuses a grant of every shell command %s", (_, field) => {
+    expect(rulesFor(...field)).toStrictEqual({ skill: [BASH], agent: [BASH] });
+  });
+
+  it("refuses an agent's tools that write, as a list", () => {
+    expect(rulesFor("tools:", "  - Read", "  - Write").agent).toStrictEqual(["agents/read-only-tools"]);
+    expect(rulesFor("tools:", "  - Read", "  - Grep").agent).toStrictEqual([]);
+  });
+
+  it("lets a skill run the commands that its list names", () => {
+    expect(rulesFor("allowed-tools:", "  - Read", "  - Bash(git diff *)").skill).toStrictEqual([]);
+  });
 });

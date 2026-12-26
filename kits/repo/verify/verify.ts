@@ -210,12 +210,16 @@ export function versionWarning(tool: string, installed: string, workflow: string
   if (pinned === undefined) {
     return undefined;
   }
-  const tokens = installed.trim().split(/\s+/);
-  if (tokens.includes(pinned) || tokens.includes(`v${pinned}`)) {
+  // A release tag is `v1.2.3`, and most tools print `1.2.3`.
+  const release = (version: string): string => version.replace(/^v/, "");
+  if (installed.trim().split(/\s+/).map(release).includes(release(pinned))) {
     return undefined;
   }
   return `verify: warning: ${tool} (${installed.trim()}) does not match CI pin ${pinned}; align versions so a local pass matches CI.`;
 }
+
+/** What can change the answer of a package's typecheck, lint and test scripts. */
+const SCRIPT_INPUT_RE = /\.(?:[cm]?[jt]sx?|json)$|^pnpm-lock\.yaml$/;
 
 export const LOCKED_DISABLE_RULES: readonly string[] = [
   "coding-kit/disable-needs-reason",
@@ -791,7 +795,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     steps.push(...bufSteps(options.baseRef));
   }
 
-  if (existsSync("turbo.json") && matches(/(?:\.(?:ts|tsx|js|jsx|mjs|cjs|json)$|^pnpm-lock\.yaml$)/)) {
+  if (existsSync("turbo.json") && matches(SCRIPT_INPUT_RE)) {
     const turboArgs = options.full
       ? ["exec", "turbo", "run", "typecheck", "lint", "test"]
       : ["exec", "turbo", "run", "typecheck", "lint", "test", "--affected"];
@@ -802,7 +806,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
       heavy: options.full,
       suite: true,
     });
-  } else if (existsSync("package.json") && matches(/\.(?:ts|tsx|js|jsx|mjs|cjs|json)$/)) {
+  } else if (existsSync("package.json") && matches(SCRIPT_INPUT_RE)) {
     for (const script of ["typecheck", "lint", "test"] as const) {
       if (hasPackageScript(script)) {
         steps.push({
@@ -825,7 +829,7 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
     "knip.config.ts",
     "knip.config.js",
   ].some((name) => existsSync(name));
-  if (hasKnipConfig && matches(/\.(?:ts|tsx|js|jsx|mjs|cjs|json)$/)) {
+  if (hasKnipConfig && matches(/\.(?:[cm]?[jt]sx?|json)$/)) {
     steps.push(
       {
         name: "knip",

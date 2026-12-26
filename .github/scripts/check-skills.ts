@@ -12,12 +12,10 @@ type Violation = {
 type FrontmatterField = {
   readonly line: number;
   readonly value: string;
-  readonly hasNested: boolean;
 };
 
 type ParsedFrontmatter = {
   readonly fields: Map<string, FrontmatterField>;
-  readonly endLine: number;
   readonly bodyStartLine: number;
 };
 
@@ -148,13 +146,12 @@ function parseFrontmatter(lines: readonly string[]): {
       fields.set(key, {
         line: fieldLine,
         value: blockLines.join(joiner).trim(),
-        hasNested: false,
       });
       continue;
     }
 
     if (rest.length === 0) {
-      let hasNested = false;
+      const nested: string[] = [];
       i += 1;
       while (i < closingIndex) {
         const nextLine = lines[i] ?? "";
@@ -162,20 +159,20 @@ function parseFrontmatter(lines: readonly string[]): {
           i += 1;
           continue;
         }
-        if (!/^\s+/.test(nextLine)) {
+        // YAML lets a list start in the column of its key.
+        if (!/^(?:\s|- )/.test(nextLine)) {
           break;
         }
-        hasNested = true;
+        nested.push(nextLine.trim().replace(/^- +/, ""));
         i += 1;
       }
-      fields.set(key, { line: fieldLine, value: "", hasNested });
+      fields.set(key, { line: fieldLine, value: nested.join(" ") });
       continue;
     }
 
     fields.set(key, {
       line: fieldLine,
       value: unquoteScalar(rest),
-      hasNested: false,
     });
     i += 1;
   }
@@ -183,7 +180,6 @@ function parseFrontmatter(lines: readonly string[]): {
   return {
     parsed: {
       fields,
-      endLine: closingIndex + 1,
       bodyStartLine: closingIndex + 2,
     },
   };

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import { parseArgs } from "node:util";
 
 /**
  * Trojan Source (CVE-2021-42574) BiDi controls, zero-width formatting characters, invisible Hangul
@@ -122,23 +123,25 @@ function listTrackedFiles(rootDir: string): readonly string[] {
   return out.split("\0").filter((entry) => entry.length > 0);
 }
 
-function parseArgs(argv: readonly string[]): { readonly ignore: readonly string[]; readonly files: readonly string[] } {
-  const ignore: string[] = [];
-  const files: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "--ignore" && argv[i + 1] !== undefined) {
-      ignore.push(argv[i + 1]!);
-      i += 1;
-    } else if (arg !== undefined && !arg.startsWith("-")) {
-      files.push(arg);
-    }
+/** Refuses what would check nothing and pass: an option it doesn't know, and a name that is no file. */
+function parseCli(args: readonly string[]): { readonly ignore: readonly string[]; readonly files: readonly string[] } {
+  try {
+    const { values, positionals: files } = parseArgs({
+      args: [...args],
+      options: { ignore: { type: "string", multiple: true } },
+      allowPositionals: true,
+    });
+    const missing = files.filter((file) => statSync(file, { throwIfNoEntry: false })?.isFile() !== true);
+    if (missing.length > 0) throw new Error(`no such file: ${missing.join(", ")}`);
+    return { ignore: values.ignore ?? [], files };
+  } catch (error) {
+    console.error(`check-unicode: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(2);
   }
-  return { ignore, files };
 }
 
 function runCli(): void {
-  const { ignore, files } = parseArgs(process.argv.slice(2));
+  const { ignore, files } = parseCli(process.argv.slice(2));
   const rootDir = process.cwd();
   const targets = files.length > 0 ? files : listTrackedFiles(rootDir);
   const findings = scanFilesForInvisibleChars(rootDir, targets, ignore);
