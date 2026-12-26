@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
-import { codingKitRules } from "../src/plugin/index.ts";
+import { preferZodValidate } from "../src/plugin/rules/prefer-zod-validate.ts";
 import { prebuildZodParsers } from "../src/zod/prebuild.ts";
 import * as schemas from "./fixtures/zod-prebuild/schemas.ts";
 import * as prebuilt from "./fixtures/zod-prebuild/schemas.zod.gen.js";
@@ -476,7 +476,7 @@ describe("why disallowCompile points to prebuilt parsers", () => {
     );
     expect(JSON.parse(output)).toEqual({ same: true, strict: "ZodCompileUnsupportedError" });
 
-    const message = codingKitRules["prefer-zod-validate"]?.meta.messages?.["disallowCompile"] ?? "";
+    const message = preferZodValidate.meta.messages["disallowCompile"] ?? "";
     expect(message).toContain("hands back the schema on its runtime parser");
     expect(message).toContain("ZodCompileUnsupportedError");
     expect(message).not.toContain("EvalError");

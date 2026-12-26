@@ -4,30 +4,15 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { RuleTester } from "oxlint/plugins-dev";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { checkEffectiveConfig } from "../../src/oxlint/effective-config.ts";
 import { defineCodingKitConfig } from "../../src/oxlint/index.ts";
 import { configRelativePaths, isAllowedRelativePath, type RuleContext } from "../../src/plugin/ast.ts";
-import plugin from "../../src/plugin/index.ts";
+import { noTypePredicates } from "../../src/plugin/rules/no-type-predicates.ts";
+import { createTester, getRule } from "./rule-tester.ts";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const tsTester = new RuleTester({
-  languageOptions: {
-    parserOptions: {
-      lang: "ts",
-    },
-  },
-});
-
-function getRule(name: string) {
-  const rule = plugin.rules[name];
-  if (rule === undefined) throw new Error(`missing rule: ${name}`);
-  return rule as unknown as Parameters<RuleTester["run"]>[1];
-}
+const tsTester = createTester("ts");
 
 // #132: no-real-time-wait-in-tests flags Cloudflare Workers scheduler.wait() even with fake timers or aliases
 tsTester.run("no-real-time-wait-in-tests (scheduler.wait #132)", getRule("no-real-time-wait-in-tests"), {
@@ -250,7 +235,7 @@ describe("no-type-predicates allowPaths", () => {
       },
       report: (descriptor: unknown) => reports.push(descriptor),
     } satisfies RuleContext;
-    const visitor = plugin.rules["no-type-predicates"]?.create(context);
+    const visitor = noTypePredicates.create(context);
     expect(filenameReads).toBe(0);
     const predicate = { type: "TSTypePredicate", range: [0, 0] } as const;
     visitor?.["TSTypePredicate"]?.(predicate as never);
@@ -908,7 +893,7 @@ tsTester.run("effect-error-channel (Promise.all outside an Effect)", getRule("ef
   ],
 });
 
-const tsxTester = new RuleTester({ languageOptions: { parserOptions: { lang: "tsx" } } });
+const tsxTester = createTester("tsx");
 const EFFECT = 'import { Effect } from "effect"; ';
 const inGen = (body: string): string => `${EFFECT}const p = Effect.gen(function* () { ${body} });`;
 

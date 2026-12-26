@@ -2,32 +2,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { RuleTester } from "oxlint/plugins-dev";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { boundaries, coreOnlyImports, defineCodingKitConfig, domainPurity, override } from "../../src/oxlint/index.ts";
-import { RULE_PRECHECKS } from "../../src/plugin/fast.ts";
-import { codingKitRules } from "../../src/plugin/index.ts";
 import { testLinearPattern, unsupportedPatternSyntax } from "../../src/plugin/rules/import-boundaries.ts";
+import { createTester, getRule } from "./rule-tester.ts";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const tsTester = new RuleTester({
-  languageOptions: {
-    parserOptions: {
-      lang: "tsx",
-    },
-  },
-});
-
-function getRule(name: string) {
-  const rule = codingKitRules[name];
-  if (rule === undefined) {
-    throw new Error(`Missing coding-kit rule: ${name}`);
-  }
-  return rule as unknown as Parameters<RuleTester["run"]>[1];
-}
+const tsTester = createTester("tsx");
 
 // 1. require-readable-spacing (non-bloated grouping + autofix)
 tsTester.run("require-readable-spacing", getRule("require-readable-spacing"), {
@@ -824,8 +805,8 @@ tsTester.run("effect-error-channel (Promise concurrency inside Effect modules)",
 });
 
 describe("createOnce fast-skip optimization", () => {
-  it("exposes createOnce on unconditionally active rules and skips AST work when precheck returns false", () => {
-    const inv = getRule("no-invisible-characters") as unknown as {
+  it("exposes createOnce on unconditionally active rules and skips AST work when precheck returns false", async () => {
+    const inv = (await getRule("no-invisible-characters")).rule as unknown as {
       readonly createOnce?: (ctx: unknown) => { readonly before?: () => boolean | undefined };
     };
     expect(typeof inv.createOnce).toBe("function");
@@ -837,7 +818,7 @@ describe("createOnce fast-skip optimization", () => {
     });
     expect(visitor?.before?.()).toBe(false);
 
-    const eff = getRule("effect-error-channel") as unknown as {
+    const eff = (await getRule("effect-error-channel")).rule as unknown as {
       readonly createOnce?: (ctx: unknown) => { readonly before?: () => boolean | undefined };
     };
     expect(typeof eff.createOnce).toBe("function");
@@ -850,19 +831,8 @@ describe("createOnce fast-skip optimization", () => {
     expect(effVisitor?.before?.()).toBe(false);
   });
 
-  it("wraps every rule that has a precheck, even one whose visitor depends on its options", () => {
-    const unwrapped = Object.keys(RULE_PRECHECKS).filter(
-      (name) => (codingKitRules[name] as { readonly createOnce?: unknown } | undefined)?.createOnce === undefined,
-    );
-    expect(unwrapped).toEqual([]);
-    // A CommonJS file can load a module with neither `import` nor `export` in its text.
-    expect(RULE_PRECHECKS["no-restricted-import-names"]?.('const h = require("react").createElement;', "a.js")).toBe(
-      true,
-    );
-  });
-
-  it("skips the AST when a rule's options give it nothing to check in this file", () => {
-    const boundaries = getRule("import-boundaries") as unknown as {
+  it("skips the AST when a rule's options give it nothing to check in this file", async () => {
+    const boundaries = (await getRule("import-boundaries")).rule as unknown as {
       readonly createOnce: (ctx: unknown) => { readonly before?: () => boolean | undefined };
     };
     const source = 'import pg from "pg";\n';

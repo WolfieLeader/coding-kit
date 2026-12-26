@@ -1,12 +1,6 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
+import { createTester, getRule } from "./rule-tester.ts";
 
-import plugin from "../../src/plugin/index.ts";
-
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
+const tester = createTester("ts");
 
 interface Forms {
   readonly invalid?: Readonly<Record<string, readonly string[]>>;
@@ -15,9 +9,7 @@ interface Forms {
 
 /** Other ways to write an attack that a rule knows, each under the message it gets, and the right code that looks like one. */
 function forms(name: string, { invalid = {}, valid = [] }: Forms): void {
-  const rule = plugin.rules[name];
-  if (rule === undefined) throw new Error(`missing rule: ${name}`);
-  tester.run(`${name} (other forms)`, rule as unknown as Parameters<RuleTester["run"]>[1], {
+  tester.run(`${name} (other forms)`, getRule(name), {
     invalid: Object.entries(invalid).flatMap(([messageId, codes]) =>
       codes.map((code) => ({ code, errors: [{ messageId }] })),
     ),

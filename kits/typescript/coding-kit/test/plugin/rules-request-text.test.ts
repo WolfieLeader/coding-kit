@@ -1,18 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
+import { createTester, getRule } from "./rule-tester.ts";
 
-import plugin from "../../src/plugin/index.ts";
-
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
+const tester = createTester("ts");
 
 /** Bugs that a narrower rule must still find, next to the same code with the fix that the rule's message names. */
 function run(rule: string, messageId: string, bugs: readonly string[], fixed: readonly string[]): void {
-  const found = plugin.rules[rule];
-  if (found === undefined) throw new Error(`missing rule: ${rule}`);
-  tester.run(`${rule} (what a request sends)`, found as unknown as Parameters<RuleTester["run"]>[1], {
+  tester.run(`${rule} (what a request sends)`, getRule(rule), {
     valid: [...fixed],
     invalid: bugs.map((code) => ({ code, errors: [{ messageId }] })),
   });
@@ -565,23 +557,19 @@ run(
 const keepsKey = (headers: string): string =>
   `await fetch("https://api.example.com/v1", { signal: AbortSignal.timeout(5000), headers: ${headers} });`;
 
-tester.run(
-  "require-fetch-deadline (a key that a redirect carries along)",
-  plugin.rules["require-fetch-deadline"] as unknown as Parameters<RuleTester["run"]>[1],
-  {
-    valid: [keepsKey("new Headers({ Authorization: key })"), keepsKey('[["accept", "text/html"]]')].map((code) => ({
-      code,
-      options: [{ requireManualRedirect: true }],
-    })),
-    invalid: [
-      keepsKey('new Headers({ "x-api-key": key })'),
-      keepsKey('[["x-api-key", key]]'),
-      `const headers = new Headers(); headers.set("x-api-key", key); ${keepsKey("headers")}`,
-      `const headers: Record<string, string> = {}; headers["x-api-key"] = key; ${keepsKey("headers")}`,
-    ].map((code) => ({
-      code,
-      options: [{ requireManualRedirect: true }],
-      errors: [{ messageId: "redirectNotManual" }],
-    })),
-  },
-);
+tester.run("require-fetch-deadline (a key that a redirect carries along)", getRule("require-fetch-deadline"), {
+  valid: [keepsKey("new Headers({ Authorization: key })"), keepsKey('[["accept", "text/html"]]')].map((code) => ({
+    code,
+    options: [{ requireManualRedirect: true }],
+  })),
+  invalid: [
+    keepsKey('new Headers({ "x-api-key": key })'),
+    keepsKey('[["x-api-key", key]]'),
+    `const headers = new Headers(); headers.set("x-api-key", key); ${keepsKey("headers")}`,
+    `const headers: Record<string, string> = {}; headers["x-api-key"] = key; ${keepsKey("headers")}`,
+  ].map((code) => ({
+    code,
+    options: [{ requireManualRedirect: true }],
+    errors: [{ messageId: "redirectNotManual" }],
+  })),
+});

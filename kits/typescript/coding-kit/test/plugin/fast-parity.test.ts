@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { RULE_PRECHECKS } from "../../src/plugin/fast.ts";
-import { codingKitRules } from "../../src/plugin/index.ts";
+import codingKitPlugin, { codingKitRules } from "../../src/plugin/index.ts";
 
 const packageRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const oxlintBin = join(packageRoot, "node_modules", ".bin", "oxlint");
@@ -31,6 +31,19 @@ function runOxlintJson(configPath: string, files: readonly string[], cwd: string
     throw err;
   }
 }
+
+describe("codingKitPlugin metadata", () => {
+  it("exports plugin name 'coding-kit' and all 100 rules with docs and messages", () => {
+    expect(codingKitPlugin.meta.name).toBe("coding-kit");
+    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(100);
+    expect(codingKitPlugin.rules).toBe(codingKitRules);
+
+    for (const [name, rule] of Object.entries(codingKitPlugin.rules)) {
+      expect(rule.meta.docs.description.length, `${name} docs.description`).toBeGreaterThan(10);
+      expect(Object.keys(rule.meta.messages).length, `${name} messages`).toBeGreaterThan(0);
+    }
+  });
+});
 
 describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
   let tempDir = "";
@@ -207,6 +220,17 @@ describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
     for (const key of Object.keys(RULE_PRECHECKS)) {
       expect(key in codingKitRules, `RULE_PRECHECKS contains unknown rule '${key}'`).toBe(true);
     }
+  });
+
+  it("wraps every rule that has a precheck, even one whose visitor depends on its options", () => {
+    const unwrapped = Object.keys(RULE_PRECHECKS).filter(
+      (name) => (codingKitRules[name] as { readonly createOnce?: unknown } | undefined)?.createOnce === undefined,
+    );
+    expect(unwrapped).toEqual([]);
+    // A CommonJS file can load a module with neither `import` nor `export` in its text.
+    expect(RULE_PRECHECKS["no-restricted-import-names"]?.('const h = require("react").createElement;', "a.js")).toBe(
+      true,
+    );
   });
 
   it("keeps require-readable-spacing autofix idempotent with oxfmt --check and preserves CRLF", () => {

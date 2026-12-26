@@ -1,20 +1,6 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
+import { createTester, getRule } from "./rule-tester.ts";
 
-import { codingKitRules } from "../../src/plugin/index.ts";
-
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "tsx" } } });
-
-function getRule(name: string) {
-  const rule = codingKitRules[name];
-  if (rule === undefined) {
-    throw new Error(`Missing coding-kit rule: ${name}`);
-  }
-  return rule as unknown as Parameters<RuleTester["run"]>[1];
-}
+const tester = createTester("tsx");
 
 const WS = 'import { WebSocketServer } from "ws";\ndeclare const verify: any;\n';
 const PING = "\nsetInterval(() => { for (const c of wss.clients) c.ping(); }, 30_000);";

@@ -1,26 +1,6 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
+import { createTester, getRule } from "./rule-tester.ts";
 
-import { codingKitRules } from "../../src/plugin/index.ts";
-
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const tsTester = new RuleTester({
-  languageOptions: {
-    parserOptions: {
-      lang: "tsx",
-    },
-  },
-});
-
-function getRule(name: string) {
-  const rule = codingKitRules[name];
-  if (rule === undefined) {
-    throw new Error(`Missing coding-kit rule: ${name}`);
-  }
-  return rule as unknown as Parameters<RuleTester["run"]>[1];
-}
+const tsTester = createTester("tsx");
 
 // 1. no-invisible-characters: ZWNJ/ZWJ/Variation Selectors in identifiers
 tsTester.run("no-invisible-characters (identifier bypasses)", getRule("no-invisible-characters"), {

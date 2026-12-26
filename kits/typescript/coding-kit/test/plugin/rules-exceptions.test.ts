@@ -1,12 +1,6 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
+import { createTester, getRule } from "./rule-tester.ts";
 
-import plugin from "../../src/plugin/index.ts";
-
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "tsx" } } });
+const tester = createTester("tsx");
 
 interface Case {
   readonly code: string;
@@ -15,10 +9,8 @@ interface Case {
 
 /** Each exception of a rule: the code that it is for, and the mistake that looks like it and must not get through. */
 function run(rule: string, messageId: string, mistakes: readonly (string | Case)[], fine: readonly (string | Case)[]) {
-  const found = plugin.rules[rule];
-  if (found === undefined) throw new Error(`missing rule: ${rule}`);
   const asCase = (entry: string | Case): Case => (typeof entry === "string" ? { code: entry } : entry);
-  tester.run(`${rule} (exceptions)`, found as unknown as Parameters<RuleTester["run"]>[1], {
+  tester.run(`${rule} (exceptions)`, getRule(rule), {
     valid: fine.map(asCase),
     invalid: mistakes.map((entry) => ({ ...asCase(entry), errors: [{ messageId }] })),
   });

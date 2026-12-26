@@ -1,18 +1,6 @@
-import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
+import { createTester, getRule } from "./rule-tester.ts";
 
-import plugin from "../../src/plugin/index.ts";
-
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
-
-function getRule(name: string): Parameters<RuleTester["run"]>[1] {
-  const rule = plugin.rules[name];
-  if (rule === undefined) throw new Error(`missing rule: ${name}`);
-  return rule as unknown as Parameters<RuleTester["run"]>[1];
-}
+const tester = createTester("ts");
 
 const reported = (messageId: string) => (code: string) => ({ code, errors: [{ messageId }] });
 
