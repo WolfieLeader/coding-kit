@@ -16,6 +16,7 @@
 # The gh, delve, hadolint, rumdl, osv-scanner, opentofu, node and pnpm rows were moved to their newest
 # releases on 2026-12-21: each sha256 matches GitHub's digest for the asset and the publisher's checksum
 # file (node's SHASUMS256.txt). rumdl and pnpm publish none; theirs were also computed from the downloads.
+# The pnpm rows were moved to 12.31.0 on 2026-12-26: both match GitHub's digests and were computed from the downloads.
 # The opengrep rows (2026-12-21) match GitHub's digest for each asset and were computed from the downloads;
 # Opengrep publishes no checksum file, only a Cosign signature per binary.
 # The betterleaks rows (2026-12-21), which replace gitleaks (security patches only since 8.30.1),

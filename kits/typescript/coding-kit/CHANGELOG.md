@@ -2,6 +2,22 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## Unreleased
+
+### Added
+- **`repo/verify/check-diff-integrity.ts` lists a mock's switch that nothing sets,** such as `process.env.MOCK_FAIL_LOGIN` after its last test is gone. The code behind it looks tested, and isn't. It only lists them.
+
+### Changed
+- **`repo/claude/settings.json` denies more ways around its rules:** a tag or a release that GitHub makes (`gh release create`, `gh api …/git/refs`), git settings that skip the hooks (`-c include.path`, `GIT_CONFIG_GLOBAL=`, `git -C <folder> -c core.hooksPath`), and `git clean . -f`. Copy the file again to get them.
+- **The skill loads about half as much.** The steps for TypeScript, Go and GitHub are in `references/`, and an agent reads them when it needs them. A new page says how to replay, pin and export what a `tear` run finds.
+- **The Docker templates install pnpm 12.31.0,** which closes a hole in `minimumReleaseAge`: one version with no date turned it off for the whole package.
+
+### Fixed
+- **`repo/verify/verify.ts` runs typecheck, lint and test when only a `.mts`, a `.cts` or `pnpm-lock.yaml` changed.** It ran none of them.
+- **`repo/verify/verify.ts` no longer warns about a tool that has the pinned version.** `tools.tsv` says `v1.33.1`, and the tool prints `1.33.1`.
+- **`repo/verify/check-unicode.ts` fails on an option it doesn't know and on a name that is no file.** With a typo in `--ignore` it read nothing, and passed.
+- **`repo/verify/check-dist.ts` fails on an empty folder.** A build that wrote nothing passed.
+
 ## 0.4.2
 
 ### Highlights

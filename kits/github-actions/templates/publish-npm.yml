@@ -4,7 +4,7 @@ name: Publish npm
 # Secretless OIDC publishing, in three jobs:
 # - `build` runs repository code and `npm pack` with zero secrets, environment, or OIDC token, and refuses a
 #   tag that has no `## <version>` section in CHANGELOG.md.
-# - `publish` runs in the protected `npm` environment with `id-token: write`, NEVER checks out
+# - `publish` waits for the required reviewer of the `npm` environment (you add one in its settings), runs with `id-token: write`, NEVER checks out
 #   repository code or runs package scripts, verifies the packed tarball manifest as data,
 #   and publishes directly via npm Trusted Publishing (--provenance).
 # - `release` writes the GitHub Release for the tag from that changelog section.

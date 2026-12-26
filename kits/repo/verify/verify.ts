@@ -23,7 +23,7 @@ export type Step = {
   readonly after?: string;
 };
 
-export type VerifyOptions = {
+type VerifyOptions = {
   readonly full: boolean;
   readonly fast: boolean;
   readonly quiet: boolean;
@@ -159,7 +159,7 @@ function hasYaml(dir: string): boolean {
   );
 }
 
-export type ChangedFilesResult = {
+type ChangedFilesResult = {
   readonly fallbackFull: boolean;
   readonly files: readonly string[];
 };
@@ -554,7 +554,7 @@ async function runStep(step: Step, env: NodeJS.ProcessEnv, running: Set<ChildPro
   };
 }
 
-export type RunOptions = {
+type RunOptions = {
   readonly quiet: boolean;
   readonly env: NodeJS.ProcessEnv;
   readonly limit?: number;
