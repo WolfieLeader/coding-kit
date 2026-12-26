@@ -8,16 +8,24 @@ const plugin = (file: string) => read(`typescript/coding-kit/src/plugin/${file}.
 const go = (file: string) => read(`go/analyzers/${file}.go`);
 const blood = read("blood/src/attack.blood");
 
-/** Read the named literal list in a Set, a Go slice or a Blood array. */
+/** Read the named literal list in a Set, a Go slice or a Blood array, with or without a type after its name. */
 function words(code: string, name: string): string[] {
-  const list = new RegExp(`\\b${name}(: \\[str; \\d+\\])?\\s*= (?:new Set\\(|\\[\\]string)?[\\[{]([^\\]}]+)`).exec(
-    code,
-  )?.[2];
+  const list = new RegExp(`\\b${name}(?::[^=]+)?\\s*= (?:new Set\\(|\\[\\]string)?[\\[{]([^\\]}]+)`).exec(code)?.[1];
   if (!list) throw new Error(`No list named ${name}`);
   const items = [...list.matchAll(/"([^"]+)"/g)].map(([, word = ""]) => word.toLowerCase());
   expect(items.length).toBeGreaterThan(0);
   return items.sort();
 }
+
+it.each([
+  ['const NAMES = new Set(["b", "A"]);'],
+  ['export const NAMES: ReadonlySet<string> = new Set([\n  "b",\n  "A",\n]);'],
+  ['export const NAMES: readonly string[] = ["b", "A"];'],
+  ['priv const NAMES: [str; 2] = ["b", "A"]'],
+  ['\tNAMES = []string{"b", "A"}'],
+])("reads the list in %j", (code) => {
+  expect(words(code, "NAMES")).toEqual(["a", "b"]);
+});
 
 it("recognizes the same host headers in links", () => {
   const headers = words(plugin("url-host"), "HOST_HEADERS");
